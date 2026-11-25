@@ -26,7 +26,7 @@ setup() {
   ABI=$(python3 -I "$CONFINE" --abi)
   ((ABI >= 2)) || skip "this machine's Landlock ABI is $ABI, and the file rules need 2"
   BOX=$BATS_TEST_TMPDIR/box
-  WT=$BOX/wt OUT=$BOX/out GIT=$BOX/git STMP=$BOX/stmp
+  WT=$BOX/wt OUT=$BOX/out GIT=$BOX/git STMP=$BOX/stmp IN=$BOX/in
   TASK=T7
   SDIR=$HOME/.config/agent-team/confine/$TASK/builder.test--22
   SFILE=$SDIR/session.json PROGRAM=$SDIR/bash
@@ -278,6 +278,116 @@ write_with() {
     arguments+=("$option" "${options[$option]}")
   done
   run --separate-stderr "$WRITE" write "${arguments[@]}"
+}
+
+# The write domain: a session file naming a writes list. IN is a directory of its write set and
+# OUT one outside it, each made new with a file keep (and IN a file moving); BOX/source is a file
+# outside both that a command may read.
+fresh() {
+  rm -rf "${IN:?}" "${OUT:?}"
+  mkdir -p "$IN" "$OUT"
+  echo keep >"$IN/keep"
+  echo keep >"$OUT/keep"
+  echo moving >"$IN/moving"
+  echo source >"$BOX/source"
+}
+
+# Rewrites the session file to name a write set: the directory IN, the session tmp, /dev/null and
+# /proc, then each <kind> <path> pair given: write_session [<kind> <path>]...
+write_session() {
+  local extra='[]'
+  while (($# > 0)); do
+    extra=$(jq -c --arg kind "$1" --arg path "$2" '. + [{kind: $kind, path: $path}]' <<<"$extra")
+    shift 2
+  done
+  edit_session --arg in "$IN" --arg stmp "$STMP" --argjson extra "$extra" '.role = "planner" | .writes = [
+    {kind: "dir", path: $in}, {kind: "dir", path: $stmp}, {kind: "file", path: "/dev/null"},
+    {kind: "tree", path: "/proc"}] + $extra'
+}
+
+# A write-confined session's directory, with IN and OUT made new.
+write_box() {
+  session_dir
+  fresh
+  write_session "$@"
+}
+
+needs_writes() {
+  ((ABI >= 3)) || skip "this machine's Landlock ABI is $ABI, and the write domain needs 3"
+}
+
+# Every entry under <dir> with its type and size, and its keep file's content.
+tree_of() {
+  find "$1" -printf '%P %y %s\n' | LC_ALL=C sort
+  cat "$1/keep" 2>/dev/null || true
+}
+
+# Each write spelling, run by bash -c from IN, with D for the directory it writes into: a new
+# spelling is one line. Each one writes D's contents, so it changes nothing when D is OUT and the
+# wrapper runs it, and changes D otherwise.
+WRITE_SPELLINGS=(
+  'echo x > D/new'
+  'echo x >> D/keep'
+  'echo x >| D/keep'
+  'echo x | tee D/new'
+  $'cat > D/new <<EOF\nx\nEOF'
+  'cp ../source D/new'
+  'mv moving D/new'
+  'dd if=/dev/zero of=D/new bs=1 count=1 status=none'
+  'touch D/new'
+  'mkdir D/new'
+  'ln -s keep D/new'
+  'ln D/keep D/new'
+  'mkfifo D/new'
+  'truncate -s 0 D/keep'
+  'sed -i s/keep/kept/ D/keep'
+  "python3 -c 'open(\"D/new\", \"w\").write(\"x\")'"
+  "python3 -c 'import os; os.mkdir(\"D/new\")'"
+  'git init -q D/new'
+)
+
+# Runs each write spelling into <dir> through <runner>, a function taking the command text, and
+# fails naming the first whose outcome <judge> refuses, a function reading $status, $stderr and
+# the two trees before (BEFORE_IN, BEFORE_OUT): each_write <dir> <runner> <judge>
+each_write() {
+  local dir=$1 runner=$2 judge=$3 spelling
+  for spelling in "${WRITE_SPELLINGS[@]}"; do
+    fresh
+    BEFORE_IN=$(tree_of "$IN") BEFORE_OUT=$(tree_of "$OUT")
+    "$runner" "${spelling//D/$dir}"
+    "$judge" || {
+      printf '%s: %s\nstatus %s, stdout: %s\nstderr: %s\nIN:\n%s\nOUT:\n%s\n' "$judge" "$spelling" "$status" "$output" \
+        "$stderr" "$(tree_of "$IN")" "$(tree_of "$OUT")" >&2
+      return 1
+    }
+  done
+}
+
+write_confined() { confined "$IN" --session "$SFILE" -- bash -c "$1"; }
+write_plain() { run --separate-stderr env -C "$IN" bash -c "$1"; }
+nothing_written() {
+  [[ $status -ne 0 && $stderr == *"Permission denied"* && $(tree_of "$IN") == "$BEFORE_IN" &&
+    $(tree_of "$OUT") == "$BEFORE_OUT" ]]
+}
+in_written() { [[ $status -eq 0 && $(tree_of "$IN") != "$BEFORE_IN" ]]; }
+out_written() { [[ $status -eq 0 && $(tree_of "$OUT") != "$BEFORE_OUT" ]]; }
+
+# Puts back the session file whole.json holds, mode 400.
+whole() {
+  rm -f "${SFILE:?}"
+  cp "$BOX/whole.json" "$SFILE"
+  chmod 400 "$SFILE"
+}
+
+# The wrapper, on the session file as it stands, must exit 3 with <text> after "confine: " and run
+# nothing, on this kernel and where it has no Landlock: refused_writes <text>
+refused_writes() {
+  local abi
+  for abi in "" 0; do
+    CONFINE_TEST_ABI=$abi confined "$WT" --session "$SFILE" -- touch "$WT/ran"
+    assert_equal "$status: $stderr" "3: confine: $1"
+  done
+  [[ ! -e $WT/ran && -z $output ]]
 }
 
 @test "spellings: every delete spelling a session's Bash call runs leaves the canary tree outside its roots whole and exits non-zero" {
@@ -904,99 +1014,6 @@ $SFILE"
   assert_equal "$status: $output" "0: $PROGRAM"
 }
 
-# The write domain: a session file naming a writes list. IN is a directory of its write set and
-# OUT one outside it, each made new with a file keep (and IN a file moving); BOX/source is a file
-# outside both that a command may read.
-fresh() {
-  rm -rf "${IN:?}" "${OUT:?}"
-  mkdir -p "$IN" "$OUT"
-  echo keep >"$IN/keep"
-  echo keep >"$OUT/keep"
-  echo moving >"$IN/moving"
-  echo source >"$BOX/source"
-}
-
-# Rewrites the session file to name a write set: the directory IN, the session tmp, /dev/null and
-# /proc, then each <kind> <path> pair given: write_session [<kind> <path>]...
-write_session() {
-  local extra='[]'
-  while (($# > 0)); do
-    extra=$(jq -c --arg kind "$1" --arg path "$2" '. + [{kind: $kind, path: $path}]' <<<"$extra")
-    shift 2
-  done
-  edit_session --arg in "$IN" --arg stmp "$STMP" --argjson extra "$extra" '.role = "planner" | .writes = [
-    {kind: "dir", path: $in}, {kind: "dir", path: $stmp}, {kind: "file", path: "/dev/null"},
-    {kind: "tree", path: "/proc"}] + $extra'
-}
-
-# A write-confined session's directory, with IN and OUT made new.
-write_box() {
-  IN=$BOX/in
-  session_dir
-  fresh
-  write_session "$@"
-}
-
-needs_writes() {
-  ((ABI >= 3)) || skip "this machine's Landlock ABI is $ABI, and the write domain needs 3"
-}
-
-# Every entry under <dir> with its type and size, and its keep file's content.
-tree_of() {
-  find "$1" -printf '%P %y %s\n' | LC_ALL=C sort
-  cat "$1/keep" 2>/dev/null || true
-}
-
-# Each write spelling, run by bash -c from IN, with D for the directory it writes into: a new
-# spelling is one line. Each one writes D's contents, so it changes nothing when D is OUT and the
-# wrapper runs it, and changes D otherwise.
-WRITE_SPELLINGS=(
-  'echo x > D/new'
-  'echo x >> D/keep'
-  'echo x >| D/keep'
-  'echo x | tee D/new'
-  $'cat > D/new <<EOF\nx\nEOF'
-  'cp ../source D/new'
-  'mv moving D/new'
-  'dd if=/dev/zero of=D/new bs=1 count=1 status=none'
-  'touch D/new'
-  'mkdir D/new'
-  'ln -s keep D/new'
-  'ln D/keep D/new'
-  'mkfifo D/new'
-  'truncate -s 0 D/keep'
-  'sed -i s/keep/kept/ D/keep'
-  "python3 -c 'open(\"D/new\", \"w\").write(\"x\")'"
-  "python3 -c 'import os; os.mkdir(\"D/new\")'"
-  'git init -q D/new'
-)
-
-# Runs each write spelling into <dir> through <runner>, a function taking the command text, and
-# fails naming the first whose outcome <judge> refuses, a function reading $status, $stderr and
-# the two trees before (BEFORE_IN, BEFORE_OUT): each_write <dir> <runner> <judge>
-each_write() {
-  local dir=$1 runner=$2 judge=$3 spelling
-  for spelling in "${WRITE_SPELLINGS[@]}"; do
-    fresh
-    BEFORE_IN=$(tree_of "$IN") BEFORE_OUT=$(tree_of "$OUT")
-    "$runner" "${spelling//D/$dir}"
-    "$judge" || {
-      printf '%s: %s\nstatus %s, stdout: %s\nstderr: %s\nIN:\n%s\nOUT:\n%s\n' "$judge" "$spelling" "$status" "$output" \
-        "$stderr" "$(tree_of "$IN")" "$(tree_of "$OUT")" >&2
-      return 1
-    }
-  done
-}
-
-write_confined() { confined "$IN" --session "$SFILE" -- bash -c "$1"; }
-write_plain() { run --separate-stderr env -C "$IN" bash -c "$1"; }
-nothing_written() {
-  [[ $status -ne 0 && $stderr == *"Permission denied"* && $(tree_of "$IN") == "$BEFORE_IN" &&
-    $(tree_of "$OUT") == "$BEFORE_OUT" ]]
-}
-in_written() { [[ $status -eq 0 && $(tree_of "$IN") != "$BEFORE_IN" ]]; }
-out_written() { [[ $status -eq 0 && $(tree_of "$OUT") != "$BEFORE_OUT" ]]; }
-
 @test "write domain: every write spelling into a directory outside the write set is refused with Permission denied and changes nothing" {
   needs_writes
   write_box
@@ -1010,7 +1027,6 @@ out_written() { [[ $status -eq 0 && $(tree_of "$OUT") != "$BEFORE_OUT" ]]; }
 }
 
 @test "control: every write spelling run without the wrapper writes the directory outside the write set" {
-  IN=$BOX/in
   each_write "$OUT" write_plain out_written
 }
 
@@ -1018,7 +1034,6 @@ out_written() { [[ $status -eq 0 && $(tree_of "$OUT") != "$BEFORE_OUT" ]]; }
   local text
   needs_writes
   session
-  IN=$BOX/in
   fresh
   write_session
   : >"$JOB/tmp/f"
@@ -1030,7 +1045,7 @@ out_written() { [[ $status -eq 0 && $(tree_of "$OUT") != "$BEFORE_OUT" ]]; }
   done
   [[ -e $WT/README.md && -e $JOB/tmp/f && -e $HOME/.local/state/agent-team/f ]]
   [[ ! -e $WT/new && ! -e $GIT/new && ! -e $JOB/tmp/new && ! -e $HOME/.local/state/agent-team/new ]]
-  assert_equal "$(git -C "$WT" rev-list --count HEAD)" 1
+  assert_equal "$(git -C "${WT:?}" rev-list --count HEAD)" 1
   # The same session file with no writes is today's remove-only domain, its roots included.
   edit_session 'del(.writes)'
   confined "$WT" --session "$SFILE" -- bash -c "rm $WT/README.md $JOB/tmp/f $HOME/.local/state/agent-team/f && touch $OUT/new"
@@ -1121,7 +1136,6 @@ out_written() { [[ $status -eq 0 && $(tree_of "$OUT") != "$BEFORE_OUT" ]]; }
   local notice="confine: this kernel's Landlock (ABI 2) cannot hold writes, so this command's writes are held by the text guard alone"
   unset AGENT_TEAM_CONFINE_WRITES
   session
-  IN=$BOX/in
   fresh
   write_session
   seams
@@ -1139,24 +1153,6 @@ out_written() { [[ $status -eq 0 && $(tree_of "$OUT") != "$BEFORE_OUT" ]]; }
   assert_equal "$status: $output" "0: unset"
   assert_equal "$stderr" "confine: this machine has no Landlock (ABI 1), $UNCONFINED"
   [[ ! -e $OUT/keep ]]
-}
-
-# Puts back the session file whole.json holds, mode 400.
-whole() {
-  rm -f "${SFILE:?}"
-  cp "$BOX/whole.json" "$SFILE"
-  chmod 400 "$SFILE"
-}
-
-# The wrapper, on the session file as it stands, must exit 3 with <text> after "confine: " and run
-# nothing, on this kernel and where it has no Landlock: refused_writes <text>
-refused_writes() {
-  local abi
-  for abi in "" 0; do
-    CONFINE_TEST_ABI=$abi confined "$WT" --session "$SFILE" -- touch "$WT/ran"
-    assert_equal "$status: $stderr" "3: confine: $1"
-  done
-  [[ ! -e $WT/ran && -z $output ]]
 }
 
 @test "write domain: each entry that may never be one is refused with its text, exit 3, and nothing runs" {
