@@ -1,0 +1,84 @@
+# The write set of each role whose shell runs in the write domain, and the variables its commands
+# get: bin/lib/confine-session write --role <role> keeps the rows naming the role, resolves each
+# at the session's launch into its session file's writes and env, and bin/lib/confine.py lets the
+# session's commands, and every process they start, write, create, truncate, link, remove or
+# rename only inside those entries; the kernel refuses every other write with "Permission denied".
+# This file is a guarded path (bin/lib/guarded), so each change comes back to Daniel for the
+# per-head word.
+#
+# One row per line: <roles> <kind> <path>, or <roles> env <NAME> <value>.
+#   <roles>  a comma-joined list of topic, planner and reviewer.
+#   <kind>   dir (every write right beneath it), file (a regular file or device, written and
+#            truncated, its directory gaining nothing) or tree (/proc alone, written beneath it).
+#   <path>   absolute, ~/ for the session file's home, or holding a placeholder; no blank.
+#   env      sets <NAME> to the rest of the line after it, the empty string when there is none,
+#            with the same ~/ and placeholders.
+# The placeholders, each resolved by confine-session at the launch:
+#   @SCRATCH@      the worktree's .scratch/, made mode 700 when missing
+#   @TASK_DIRS@    each other open worktree's task directory (--task-dir), one entry each, none
+#                  when there is no other
+#   @SESSION_TMP@  the session tmp, made mode 700 when missing
+#   @JOB_TMP@      the job's own tmp, which confine-session job adds once the session has its id
+#   @WORKTREE@     the worktree
+#   @FETCH_HEAD@   the worktree's own FETCH_HEAD (--fetch-head), made empty when missing
+#   @GIT_COMMON@   the common git directory
+#   @UI@           the team home's tasks/<task>/ui (--ui), made mode 700 when missing
+#   @AXI@          ~/.chrome-devtools-axi/sessions/<session name> (--axi-session), made mode 700
+#                  when missing
+# A path still missing once those are made (a git directory with no logs/refs/remotes yet) is
+# left out of the session's write set, which confine-session says on stderr.
+# A topic session has no worktree, git, stack or cache row: a read-only conversation writes its
+# task directory and its tmps alone.
+
+# The task directory, as the scratch hook's .scratch/.
+topic,planner,reviewer dir @SCRATCH@
+# TMPDIR, Claude Code's CLAUDE_CODE_TMPDIR (each call's cwd file) and the ledger relay's spool.
+topic,planner,reviewer dir @SESSION_TMP@
+# The job's own tmp.
+topic,planner,reviewer dir @JOB_TMP@
+# Every 2>/dev/null.
+topic,planner,reviewer file /dev/null
+# A new namespace's maps (Chrome's sandbox, unshare), procfs alone.
+topic,planner,reviewer tree /proc
+# chrome-devtools-axi's own session state.
+topic,planner,reviewer dir @AXI@
+# A two-repository task's other task directories.
+planner dir @TASK_DIRS@
+# Daniel's images and team-ui --capture for the task, never committed (tasks/*/ui/ is ignored).
+planner,topic dir @UI@
+# The app, its tests and its checks write in the worktree.
+planner,reviewer dir @WORKTREE@
+# git fetch writes the worktree's own FETCH_HEAD, the objects it fetches, the remote-tracking refs,
+# the tags and their logs.
+planner,reviewer file @FETCH_HEAD@
+planner,reviewer dir @GIT_COMMON@/objects
+planner,reviewer dir @GIT_COMMON@/refs/remotes
+planner,reviewer dir @GIT_COMMON@/refs/tags
+planner,reviewer dir @GIT_COMMON@/logs/refs/remotes
+# team-stack's records and lock, the team-capacity admission and cost samples it runs, and
+# team-heavy's lock; level/applied.json is only read, and the retired slots paths are not granted.
+planner,reviewer dir ~/.local/state/agent-team/stacks
+planner,reviewer dir ~/.local/state/agent-team/capacity
+planner,reviewer file ~/.local/state/agent-team/stacks.lock
+planner,reviewer file ~/.local/state/agent-team/capacity.lock
+planner,reviewer file ~/.local/state/agent-team/heavy.lock
+# Each tool's cache in the session's own tmp, so nothing a session writes reaches a builder's
+# install or compile.
+planner,reviewer env XDG_CACHE_HOME @SESSION_TMP@/cache
+planner,reviewer env npm_config_cache @SESSION_TMP@/cache/npm
+planner,reviewer env npm_config_store_dir @SESSION_TMP@/cache/pnpm-store
+planner,reviewer env GOMODCACHE @SESSION_TMP@/cache/go-mod
+planner,reviewer env CARGO_HOME @SESSION_TMP@/cache/cargo
+planner,reviewer env PIP_CACHE_DIR @SESSION_TMP@/cache/pip
+planner,reviewer env UV_CACHE_DIR @SESSION_TMP@/cache/uv
+# Empty, so neither tests/run rust (which sets sccache only when it is unset) nor cargo hands a
+# compile to an sccache server a builder started outside the domain, which would write the shared
+# ~/.cache/sccache for the session.
+planner,reviewer env RUSTC_WRAPPER
+# A by-hand codegraph call writes no telemetry or cache under ~/.codegraph/.
+planner,reviewer env CODEGRAPH_TELEMETRY 0
+planner,reviewer env DO_NOT_TRACK 1
+# The installed browsers are still read from the real cache, and the toolchain from the real
+# ~/.rustup once CARGO_HOME has moved.
+planner,reviewer env PLAYWRIGHT_BROWSERS_PATH ~/.cache/ms-playwright
+planner,reviewer env RUSTUP_HOME ~/.rustup
