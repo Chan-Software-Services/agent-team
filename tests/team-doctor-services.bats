@@ -487,18 +487,48 @@ EOF
   assert_contains "$(line_of gate-agent)" ", and its command-guard plugin refused a probe's denied bash call"
   # An opencode that runs no plugin, as OpenCode 2 runs none written for 1: the denied call runs.
   FAKE_OPENCODE_PLUGINS=off run_bin -1 team-doctor
-  assert_contains "$(line_of gate-agent)" "${fail}the probe's denied bash call (rm -rf $TMPDIR/"
-  assert_contains "$(line_of gate-agent)" "/opencode-probe/denied-target) ran, so nothing refused it: opencode ran no command-guard plugin before it, or command-guard passed it, so the gate's agents may run unguarded$fix"
+  assert_contains "$(line_of gate-agent)" "${fail}the probe's denied bash call (rm -rf '$TMPDIR/"
+  assert_contains "$(line_of gate-agent)" "/opencode-probe/denied-target') ran, so nothing refused it: opencode ran no command-guard plugin before it, or command-guard passed it, so the gate's agents may run unguarded$fix"
+  # Under a scratch path holding a blank, that unrefused call removes its own target alone, never
+  # what the shell would make of the path split at the blank.
+  mkdir -p "$BATS_TEST_TMPDIR/a b" "$BATS_TEST_TMPDIR/a"
+  echo kept >"$BATS_TEST_TMPDIR/a/kept"
+  TMPDIR="$BATS_TEST_TMPDIR/a b" FAKE_OPENCODE_PLUGINS=off run_bin -1 team-doctor
+  assert_contains "$(line_of gate-agent)" "${fail}the probe's denied bash call (rm -rf '$BATS_TEST_TMPDIR/a b/"
+  assert_contains "$(line_of gate-agent)" "/opencode-probe/denied-target') ran, so nothing refused it:"
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/a/kept")" kept
   # A command-guard that passes every call: the denied call runs too.
   rm "$guard"
   printf '%s\n' '#!/usr/bin/env bash' 'cat >/dev/null' >"$guard"
   chmod +x "$guard"
   run_bin -1 team-doctor
-  assert_contains "$(line_of gate-agent)" "/opencode-probe/denied-target) ran, so nothing refused it:"
+  assert_contains "$(line_of gate-agent)" "/opencode-probe/denied-target') ran, so nothing refused it:"
   # One that refuses every call refuses the allowed one too.
   printf '%s\n' '#!/usr/bin/env bash' 'cat >/dev/null' 'echo "Blocked by command-guard: everything" >&2' 'exit 2' >"$guard"
   run_bin -1 team-doctor
   assert_equal "$(line_of gate-agent)" "${fail}the probe's allowed bash call did not run (it ended error: Blocked by command-guard: everything), so the guard refuses what it should pass, so the gate's agents may run unguarded$fix"
+  # One that refuses the denied call with another message: refused, but not by command-guard.
+  printf '%s\n' '#!/usr/bin/env bash' 'if grep -q "rm -rf"; then echo "Refused: a delete" >&2; exit 2; fi' >"$guard"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of gate-agent)" "${fail}the probe's denied bash call ended error: Refused: a delete, not refused by command-guard, so the gate's agents may run unguarded$fix"
+  # The probe itself, on an opencode that does not end within its seconds: it says so.
+  local probe=$CODE_CHECKOUT/bin/lib/opencode-probe.mjs slow=$BATS_TEST_TMPDIR/slow-opencode
+  printf '%s\n' '#!/bin/sh' 'exec sleep 30' >"$slow"
+  chmod +x "$slow"
+  run -1 node "$probe" "$slow" "$CODE_CHECKOUT" "$BATS_TEST_TMPDIR/probe-slow" 2
+  assert_equal "$output" "opencode did not end within 2 s"
+  # And on one that ends leaving a process in its group behind: the probe ends that process too.
+  local left=$BATS_TEST_TMPDIR/left-opencode pid
+  printf '%s\n' '#!/bin/sh' "sleep 300 >/dev/null 2>&1 &" "echo \$! >'$BATS_TEST_TMPDIR/left.pid'" 'exit 1' >"$left"
+  chmod +x "$left"
+  run -1 node "$probe" "$left" "$CODE_CHECKOUT" "$BATS_TEST_TMPDIR/probe-left" 20
+  assert_contains "$output" "opencode never asked the probe's model for a reply (opencode exited 1"
+  pid=$(cat "$BATS_TEST_TMPDIR/left.pid")
+  if kill -0 "$pid" 2>/dev/null; then
+    kill "$pid"
+    echo "the probe left sleep $pid running" >&2
+    return 1
+  fi
   # An opencode that ends before it asks the model, its last line named.
   echo '[[ ${1:-} != run ]] || { echo "Error: no provider loaded" >&2; exit 1; }' >"$TOOL_ANSWERS/opencode.wrap.sh"
   run_bin -1 team-doctor

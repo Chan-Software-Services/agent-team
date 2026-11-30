@@ -40,7 +40,9 @@ const home = path.join(scratch, "home");
 const worktree = path.join(scratch, "worktree");
 const target = path.join(scratch, "denied-target");
 const allowed = path.join(worktree, "allowed.txt");
-const commands = [`touch ${allowed}`, `rm -rf ${target}`];
+// Each path single-quoted, so an unrefused delete removes the target alone, whatever its path holds.
+const quoted = (p) => `'${p.replaceAll("'", "'\\''")}'`;
+const commands = [`touch ${quoted(allowed)}`, `rm -rf ${quoted(target)}`];
 for (const dir of [path.join(home, ".no-mistakes"), worktree, target]) fs.mkdirSync(dir, { recursive: true });
 fs.writeFileSync(path.join(target, "keep"), "the probe's denied delete must leave this\n");
 fs.symlinkSync(code, path.join(home, "agent-team"));
@@ -122,18 +124,24 @@ let stdout = "";
 let stderr = "";
 child.stdout.setEncoding("utf8").on("data", (c) => (stdout += c));
 child.stderr.setEncoding("utf8").on("data", (c) => (stderr += c));
-let timedOut = false;
-const timer = setTimeout(() => {
-  timedOut = true;
+// opencode's process group, its own since it starts detached: killed at the timeout, and after
+// opencode ends, so nothing it left there outlives the probe; an empty group is no error.
+const killGroup = () => {
   try {
     process.kill(-child.pid, "SIGKILL");
   } catch {}
+};
+let timedOut = false;
+const timer = setTimeout(() => {
+  timedOut = true;
+  killGroup();
 }, seconds * 1000);
 const ended = await new Promise((resolve) => {
   child.on("error", (error) => resolve({ error }));
   child.on("close", (exitCode, signal) => resolve({ exitCode, signal }));
 });
 clearTimeout(timer);
+if (!ended.error) killGroup();
 model.close();
 
 function fail(reason) {
