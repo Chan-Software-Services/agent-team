@@ -1633,14 +1633,16 @@ def failed_ci_after($r; $repo):
 
 # What waits on a fix round in $project, whose repo is $repo, over the task's events, or null: the
 # latest review made in $project (project_reviews) when it sent findings back and no launch in
-# $project (launch_in; an ops session's aside) followed it, {review: <its index>, ci: null}; else
+# $project (launch_in) followed it but an ops session's aside or a ticket builder's, which works in
+# a worktree of its own, not the PR's, {review: <its index>, ci: null}; else
 # the latest ci of outcome failed after that review on a PR of $repo (failed_ci_after) when no
 # such launch followed the ci, {review, ci: <its index>}. So a review, a ci or a launch of one
 # repository never starts or takes another's round; with $project "" or null, every review, ci
 # and launch counts, as it did before reviews ran beside each other in two repositories.
 def round_wait($project; $repo):
   . as $events
-  | def untaken($at): any($events[$at + 1:][]; .event == "launch" and .role != "ops" and launch_in($project)) | not;
+  | def untaken($at): any($events[$at + 1:][]; .event == "launch" and .role != "ops" and (.ticket | type) != "string"
+      and launch_in($project)) | not;
     (project_reviews($project) | last) as $r
   | if $r == null then null
     elif ($events[$r].sent_back // []) != [] and untaken($r) then {review: $r, ci: null}
@@ -1899,8 +1901,10 @@ def walk_stale_finding:
 
 # Whether a task's merge-base round is in flight, over its events and the session list: its latest
 # builder launch or resumed that names a merge-base brief has no later review, caught-up or merged,
-# and a worker on it is live with no done since: the builder then, or a launch since, such as the
-# rereview's. A round whose workers are gone is over, so the task is not left unwatched.
+# and a worker on it is live with no done since: the builder then in the task's own worktree (its
+# latest launch naming no ticket), or a launch since naming no ticket, such as the rereview's; a
+# later phase's ticket builder is never on the round. A round whose workers are gone is over, so
+# the task is not left unwatched.
 def merge_base_round($sessions):
   . as $events
   | ([range(length) | select($events[.]
@@ -1909,8 +1913,9 @@ def merge_base_round($sessions):
   | if $i == null then false
     else $events[$i + 1:] as $rest
     | if any($rest[]; .event | IN("review", "caught-up", "merged")) then false
-      else any(([$events[:$i + 1][] | select(.event == "launch" and .role == "builder")] | last | select(. != null)),
-            ($rest[] | select(.event == "launch"));
+      else any(([$events[:$i + 1][] | select(.event == "launch" and .role == "builder" and (.ticket | type) != "string")] | last
+              | select(. != null)),
+            ($rest[] | select(.event == "launch" and (.ticket | type) != "string"));
           . as $l | (any($rest[]; .event == "done" and .session == $l.session) | not)
             and live_session($l.session; $sessions) != null)
       end

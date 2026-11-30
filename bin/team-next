@@ -209,7 +209,9 @@
 # latest reviewer launch in the verdict's project (team-log's refusal, naming it). The verdict's
 # project is its sender's launch's: its PR is that project's latest (team-state T<n> --json
 # --project <it>; the task's latest when the launch names none), and the holder of its work that
-# project's latest builder launch, so a verdict in one repository never reads another's PR. For
+# project's latest builder launch in the task's own worktree (one naming no ticket, so never a
+# later phase's ticket builder in a worktree of its own), so a verdict in one repository never
+# reads another's PR. For
 # a PR of a project the App posts for (own_bar in bin/lib/team.sh), once the review and its done
 # are logged it runs team-review-check on the reviewed head, success for a pass and failure for
 # findings, its summary "T<n>'s review of <head> passed" or "... found findings", and prints
@@ -219,7 +221,7 @@
 # team-review-check command, the review staying logged, and a rerun posts it again, but one whose
 # check run was posted and whose token alone was not revoked is said as posted, with why. Once
 # the review and its done are logged, the last line is what is left for the coordinator, the
-# holder being the task's latest builder launch, under the context mark (`bin/lib/context-mark`,
+# holder being the task's latest builder launch naming no ticket, under the context mark (`bin/lib/context-mark`,
 # 250,000 tokens today) while team-state reads its context under it or none, and gone when its
 # session is not live. For a pass on a PR,
 # whatever its checks show, the last line arms the checks wait and no
@@ -383,10 +385,11 @@
 # first review, which follows a pass.
 # A PAUSED stowed (its reason the word stowed, alone or with more after it) hands on the round of
 # the stowed builder's project: its launch's (the paused's session, as team-log names the sender),
-# else the task's latest builder launch's. While the latest review made in that project
-# (project_reviews) sent findings back, or a ci of outcome failed on a PR of its repo, or naming
-# none (--ci's round on a pass's checks), was logged after it, with no launch in that project
-# (launch_in) since that review or that ci but an ops session's (round_wait in bin/lib/ledger.jq),
+# else the task's latest builder launch's naming no ticket. While the latest review made in that
+# project (project_reviews) sent findings back, or a ci of outcome failed on a PR of its repo, or
+# naming none (--ci's round on a pass's checks), was logged after it, with no launch in that
+# project (launch_in) since that review or that ci but an ops session's or a ticket builder's
+# (round_wait in bin/lib/ledger.jq),
 # it launches the fix round: team-brief T<n> builder-round --name round-<k>, the lowest k from 1
 # whose brief no launch read, every fact derived (the findings, the newest findings file, or the
 # failed checks and their report, the PR and the plan's goal), in that project's worktree, as a
@@ -530,19 +533,22 @@ ci_report() {
 # hand-offs read of it for the review $review, each in a variable of its own. With a project, the
 # review's when it is known, the PR is that project's (team-state --project) and the holder its
 # latest builder launch there (one naming no project counts), the task's latest when it has none,
-# so a task with a PR in each of two repositories hands each review to its own.
+# so a task with a PR in each of two repositories hands each review to its own. The holder is
+# always a launch naming no ticket, in the task's own worktree, which holds the PR's branch: a
+# later phase's ticket builder, in a worktree of its own, never holds a review's work.
 read_state() {
   local in=${1:-} state_opts=() holder_session=''
   if [[ -n $in ]]; then
     state_opts=(--project "$in")
-    holder_session=$(jq -r --arg p "$in" '[.[] | select(.event == "launch" and .role == "builder")]
+    holder_session=$(jq -r --arg p "$in" '[.[] | select(.event == "launch" and .role == "builder" and (.ticket | type) != "string")]
       | (map(select(.project == null or .project == $p)) | last) // last | .session // empty' <<<"$events")
   fi
   state=$(sibling team-state "$task" --json "${state_opts[@]}") || exit
   state=$(jq -c --arg s "$holder_session" 'if $s == "" then . else .workers |= (map(select(.role != "builder"))
     + (map(select(.role == "builder")) | map(select(.session != $s)) + map(select(.session == $s)))) end' <<<"$state") || exit
   # In one jq run over the task's state: its PR (null when none); the builder who holds the
-  # worktree's context, the task's latest builder launch (holder, false when none), its session,
+  # worktree's context, the task's latest builder launch naming no ticket (holder, false when
+  # none), its session,
   # whether it holds it (live and under the mark: holds, else full or gone) and its context as
   # "<context>k"; whether GitHub could not be read for the PR, its url, error and head; whether
   # that head is the reviewed one; the fix round's findings (sent), the reviewed head's first 8
@@ -550,11 +556,12 @@ read_state() {
   # or, when GitHub cannot be read, the task's own branch in the PR's project.
   pr='' holder='' session='' holds='' context='' pr_error='' pr_url='' pr_reason='' live_head='' reviewed=''
   same='' sent='' short='' behind='' base='' pr_project='' branch='' pr_branch='' before='' queue=''
-  json_vars --ledger pr='.pr | if (.state? // "") == "merged" then null else . end | tojson' holder='[.workers[] | select(.role == "builder")] | last | . != null' \
-    session='[.workers[] | select(.role == "builder")] | last | .session | tostring' \
-    holds='[.workers[] | select(.role == "builder")] | last
+  local own='[.workers[] | select(.role == "builder" and (.ticket | type) != "string")] | last'
+  json_vars --ledger pr='.pr | if (.state? // "") == "merged" then null else . end | tojson' holder="$own"' | . != null' \
+    session="$own"' | .session | tostring' \
+    holds="$own"'
       | if .live | not then "gone" elif (.context | type) == "number" and .context >= $mark then "full" else "holds" end' \
-    context='[.workers[] | select(.role == "builder")] | last
+    context="$own"'
       | if .live | not then "gone" elif (.context | type) == "number" then "\(.context / 1000 | round)k" else "context unknown" end' \
     pr_error='.pr | objects | has("error")' pr_url='.pr | objects | .url | tostring' pr_reason='.pr | objects | .error | tostring' \
     live_head='.pr | objects | .head | tostring' reviewed='$review.head | tostring' \
@@ -569,7 +576,7 @@ read_state() {
     before='$review.before // [] | map(tostring)
       | if length < 2 then join("") else "\(.[:-1] | join(", ")) and \(.[-1])" end' \
     -- --argjson review "$review" --argjson mark "$mark" <<<"$state"
-  [[ $holder == true ]] || die "$task has no builder launch, so no builder holds the review's work"
+  [[ $holder == true ]] || die "$task has no builder launch in its own worktree, so no builder holds the review's work"
   who="$task-builder ($session, $context)"
   gone="$task-builder $session is gone: recover it (the recover-worker skill), then send it"
 }
@@ -1565,13 +1572,13 @@ fill() {
 }
 
 # A stow's round is of the stowed builder's project: its launch's (launch_project, the paused's
-# session as team-log names the sender), else the task's latest builder launch's; its repo is that
-# project's.
+# session as team-log names the sender), else the task's latest builder launch's naming no ticket;
+# its repo is that project's.
 round_project='' round_repo=''
 if [[ $handoff == round ]]; then
   round_project=$launch_project
   if [[ -z $round_project ]]; then
-    round_project=$(jq -r 'map(select(.event == "launch" and .role == "builder")) | last | .project // empty' <<<"$events")
+    round_project=$(jq -r 'map(select(.event == "launch" and .role == "builder" and (.ticket | type) != "string")) | last | .project // empty' <<<"$events")
   fi
   if [[ -n $round_project ]]; then round_repo=$(team_project "$round_project" repo) || exit 1; fi
 fi
@@ -1605,12 +1612,12 @@ ledger_jq 'plan_approval != null' -e <<<"$events" >/dev/null ||
   die "$task has no plan-approved, so no $handoff hand-off; approve the plan first (step 3 of the manual)"
 
 # holder_findings_file: the library's findings_file in the task directory of the worktree of the
-# task's latest builder launch in the verdict's project (the task's latest with none there), as
-# <task_dir>/<file>, or nothing; team-brief derives a round's from
-# the same function.
+# task's latest builder launch naming no ticket in the verdict's project (the task's latest such
+# with none there), as <task_dir>/<file>, or nothing; team-brief derives a round's from the same
+# function.
 holder_findings_file() {
   local launch dir newest
-  launch=$(ledger_jq 'map(select(.event == "launch" and .role == "builder"))
+  launch=$(ledger_jq 'map(select(.event == "launch" and .role == "builder" and (.ticket | type) != "string"))
     | (map(select($p == "" or .project == null or .project == $p)) | last) // last
     | {worktree: (.worktree | local_path($home)), project}' -c --arg p "$launch_project" <<<"$events")
   dir=$(team_project "$(jq -r .project <<<"$launch")" task_dir) || return 0
