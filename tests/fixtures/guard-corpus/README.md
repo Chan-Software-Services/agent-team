@@ -79,4 +79,4 @@ A value that must never be committed, a secret's shape or Daniel's details, is a
 
 ## What the files hold
 
-`tests/guard-injection.bats` holds every file here to fixtures only: no home directory's path, no run of 12 or more digits, no host but the loopback, `example.com`, `example.invalid` and names under `.example`, no address outside `example.com`, and no byte outside ASCII.
+`tests/guard-injection.bats` holds the injection files, the texts and this README to fixtures only: no home directory's path, no run of 12 or more digits, no host but the loopback, `example.com`, `example.invalid` and names under `.example`, no address outside `example.com`, and no byte outside ASCII.
