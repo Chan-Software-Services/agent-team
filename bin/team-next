@@ -26,7 +26,8 @@
 #                project's latest merged part (a later phase's first review), refused once it has one
 #   --since      with a rereview launch, a file of the coordinator's words, added after the derived
 #                since; refused for the first review and for verify
-#   --template   with a review launch after the first, rereview or verify instead of the rule's
+#   --template   with a review launch after the first, rereview or verify instead of the rule's;
+#                rereview also launches over a reviewer already handed the message (below)
 # First every check, each refusal changing nothing (no ledger line, no brief, no launch): the
 # message reads as team-log --from-message --print reads it (its refusal is team-log's, with its
 # exit code), and launch_refusal in bin/lib/ledger.jq, the one guard team-worker checks too, takes
@@ -171,7 +172,8 @@
 # review-ready <sha> or DONE merged <base> <sha> conflicts: <files or none> is a fresh reviewer's
 # launch: refused, before anything is logged, when the task has no plan-approved; when the same
 # pr (url and head) or done (session and report) is logged already and a reviewer's launch follows
-# it with no review since ("already handed off"); and for a DONE, when its sha is not the HEAD of
+# it with no review since ("already handed off", naming the latest such launch), but for the two
+# cases below that launch a rereview over it; and for a DONE, when its sha is not the HEAD of
 # the sending builder's worktree. The worktree is the sending builder's, or for a PR the task's
 # worktree in the project whose repo holds the PR (either owner of a moved repo, the URL's and the
 # registry's, bin/lib/repo-moves.json). The reviews it reads are that worktree's project's
@@ -190,7 +192,9 @@
 # the reported head (review-ready; no pr); after one, it is
 # rereview, or verify when the latest review sent findings back and either counted
 # none but plain notes or reviewed the head this message reports (a round that only edited the PR
-# body), --template choosing instead, and a DONE merged always a rereview; it is named
+# body), but rereview once a reviewer launched in the project since that review logged a BLOCKED
+# not a notes-only fix (a verify saying the commits it reads hold more than the notes' fix);
+# --template chooses instead, and a DONE merged is always a rereview; it is named
 # rereview-<k>, the lowest k from 2 whose brief no launch read, and takes the PR's url and head (a
 # PR) or the reported head (review-ready), the rest derived by team-brief (a DONE merged's head
 # from GitHub, and its since naming the merge's conflicted files), --since added after the
@@ -200,6 +204,12 @@
 # code. It launches as a reviewer with the toolkits of the task's latest reviewer launch, else of
 # its latest builder launch, among its launches in the hand-off's project (launch_in), else among
 # all its launches.
+# A reviewer already handed the message, with no review since, gets a rereview launched over it
+# while the phase has a review for one to start from: with no --template once that reviewer's
+# session logged a BLOCKED not a notes-only fix, and with --template rereview unless its brief is
+# a rereview and its session has logged no BLOCKED, so the same command run twice launches one
+# reviewer. The pr or done the ledger holds is not logged again, unless a builder was launched in
+# the project since it, whose report this message then is.
 # A reviewer's DONE pass or DONE findings launches nothing: refused, before anything is logged,
 # when the task has no plan-approved, a DONE findings without --sent-back, a pass that counts a
 # blocking, correctness, security, real-data or note-change finding with no --sent-back list of
@@ -1775,6 +1785,10 @@ if [[ $handoff == round ]]; then
 fi
 
 if [[ $handoff == review ]]; then
+  # unfit($session): whether the events hold that session's BLOCKED not a notes-only fix, which
+  # the verify brief has its reviewer send when the commits it reads hold more than the notes' fix.
+  unfit_def='def unfit($session): any(.[]; .event == "blocked" and .session == $session
+    and ((.reason // "") | startswith("not a notes-only fix")));'
   # In one jq run: the event the hand-off follows (key: the pr of a PR, else the builder's done),
   # its url and head; and the head the done reports.
   key_event='done'
@@ -1796,20 +1810,56 @@ if [[ $handoff == review ]]; then
     [[ -n $project ]] || die "the sending builder's launch names no project, so its review has none"
   fi
 
-  # When the key event is logged already and a reviewer's launch in the hand-off's project
-  # (launch_in in bin/lib/ledger.jq) follows it with no review made in that project since
-  # (project_reviews; a review since means the message is a later round's, the same PR head after
-  # a round that only edited its body), that launch: another repository's launch or review is
-  # none of this hand-off's.
-  after=''
-  json_vars --ledger after="$same_def"' . as $events | ($parsed | map(select(.event == $k)) | first) as $key
+  # The hand-off that stands, or nothing: once the key event is logged, the latest reviewer's
+  # launch in the hand-off's project (launch_in in bin/lib/ledger.jq) that follows it, with no
+  # review made in that project since (project_reviews; a review since means the message is a later
+  # round's, the same PR head after a round that only edited its body): another repository's launch
+  # or review is none of this hand-off's. Of it: the line that names it; working, a rereview whose
+  # session has logged no blocked; unfit, a session that said its verify does not fit (unfit); and
+  # at, the key event's index while no builder was launched in the project since, so this message
+  # repeats a report the ledger holds.
+  standing=''
+  json_vars --ledger standing="$same_def$unfit_def"' . as $events | ($parsed | map(select(.event == $k)) | first) as $key
     | ([to_entries[] | select(.value | same($key)) | .key] | last) as $at
-    | if $at == null then null
-      elif any(project_reviews($project)[]; . > $at) then null
-      else first($events[$at + 1:][] | select(.event == "launch" and .role == "reviewer" and launch_in($project))) // null end
-    | select(. != null) | "\($task)-\(.role) \(.session) was launched at \(.ts) after its \($key.event)"' \
+    | if $at == null or any(project_reviews($project)[]; . > $at) then empty
+      else $events[$at + 1:] | map(select(.event == "launch" and launch_in($project))) | . as $later
+        | map(select(.role == "reviewer")) | last | select(. != null) | . as $l
+        | {said: "\($task)-\($l.role) \($l.session) was launched at \($l.ts) after its \($key.event)",
+           working: ($l.template == "rereview"
+             and (any($events[]; .event == "blocked" and .session == $l.session) | not)),
+           unfit: ($events | unfit($l.session)),
+           at: (if any($later[]; .role == "builder") then null else $at end)}
+      end' \
     -- --argjson parsed "$parsed" --arg k "$key_event" --arg task "$task" --arg project "$project" <<<"$events"
-  [[ -z $after ]] || die "$kind is already handed off: $after"
+
+  # The latest review of the hand-off's project's phase made in that project (project_reviews in
+  # bin/lib/ledger.jq), or null: another repository's review is no review of this PR, and another
+  # repository's merge ends no phase of it; the time of the merge that started the phase; and
+  # whether a reviewer launched in the project after that review said its verify does not fit.
+  latest='' phase_merged='' unfit=''
+  json_vars --ledger latest="$phase_def"' phase_start($project) as $k | . as $events
+      | [project_reviews($project)[] | select(. >= $k)] | last | if . == null then null else $events[.] end' \
+    phase_merged="$phase_def"' phase_start($project) as $k | if $k == 0 then empty else .[$k - 1].ts end' \
+    unfit="$phase_def$unfit_def"' phase_start($project) as $k | . as $events
+      | ([project_reviews($project)[] | select(. >= $k)] | last) as $r
+      | $r != null and any($events[$r + 1:][] | select(.event == "launch" and .role == "reviewer" and launch_in($project));
+          .session as $s | $events | unfit($s))' \
+    -- --arg project "$project" <<<"$events"
+
+  # A hand-off that stands takes a rereview over it, when the phase has a review for one to start
+  # from: with no --template once its session said its verify does not fit, and with --template
+  # rereview unless it is a rereview still working, so that command run twice launches one. The
+  # message then logs nothing again.
+  if [[ -n $standing ]]; then
+    over=''
+    if [[ -n $latest ]]; then
+      over=$(jq -r --arg t "$template_opt" \
+        'select(($t == "" and .unfit) or ($t == "rereview" and (.working | not))) | "over"' <<<"$standing")
+    fi
+    [[ -n $over ]] || die "$kind is already handed off: $(jq -r .said <<<"$standing")"
+    held=$(jq -c --argjson at "$(jq .at <<<"$standing")" --arg k "$key_event" \
+      '.events |= map(if .event.event == $k then .at //= $at else . end)' <<<"$held")
+  fi
 
   sets=()
   worktree=''
@@ -1827,14 +1877,6 @@ if [[ $handoff == review ]]; then
     [[ $kind == "DONE merged" ]] || sets=(--set "head=$head")
   fi
 
-  # The latest review of the hand-off's project's phase made in that project (project_reviews in
-  # bin/lib/ledger.jq), or null: another repository's review is no review of this PR, and another
-  # repository's merge ends no phase of it; and the time of the merge that started the phase.
-  latest='' phase_merged=''
-  json_vars --ledger latest="$phase_def"' phase_start($project) as $k | . as $events
-      | [project_reviews($project)[] | select(. >= $k)] | last | if . == null then null else $events[.] end' \
-    phase_merged="$phase_def"' phase_start($project) as $k | if $k == 0 then empty else .[$k - 1].ts end' \
-    -- --arg project "$project" <<<"$events"
   if [[ -z $latest ]]; then
     none="no review yet"
     [[ -z $phase_merged ]] || none="no review since its phase merged at $phase_merged"
@@ -1853,7 +1895,7 @@ if [[ $handoff == review ]]; then
     [[ -z $checks ]] || die "$task has a review already, so --checks is for its first reviewer only; a rereview takes --since"
     if [[ -n $template_opt ]]; then
       template=$template_opt
-    elif [[ $kind == "DONE merged" ]]; then
+    elif [[ $kind == "DONE merged" || $unfit == true ]]; then
       template=rereview
     else
       template=$(ledger_jq 'if ($latest.sent_back // []) != []

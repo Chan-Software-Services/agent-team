@@ -477,6 +477,28 @@ launched T7-reviewer c0000001"
   assert_equal "$(bg_calls | wc -l)" 2
 }
 
+@test "another repository's verify that BLOCKs as not a notes-only fix hands this PR on to no rereview, at its head or a later one" {
+  local fix later
+  second_repo
+  # proj's review sent a plain note back, and the fix's PR launched proj's verify; other's
+  # reviewer, launched after it, says its own verify does not fit.
+  event pr "$(jq -cn --arg url "$url" --arg h "$sha" '{url: $url, head: $h}')"
+  launched r0000002 brief-review '[]' reviewer
+  reviewed_in r0000002 findings "$sha" '[1]' \
+    '{"findings": {"blocking": 0, "correctness": 0, "security": 0, "real-data": 0, "note-change": 1, "note-before": 0}}'
+  fix=$(commit two.txt "fix: the note")
+  on_github 9 "$fix"
+  run_bin -0 --separate-stderr team-next T7 --from b0000001 -- "T7 PR $url"
+  launched_in other r0000003 brief-rereview-3 reviewer
+  event blocked '{reason: "not a notes-only fix: a code file", cause: "worker", role: "reviewer", session: "r0000003"}'
+  refused "PR is already handed off: T7-reviewer c0000001 was launched at" T7 --from b0000001 -- "T7 PR $url"
+  later=$(commit three.txt "fix: the note's sentence")
+  on_github 9 "$later"
+  run_bin -0 --separate-stderr team-next T7 --from b0000001 -- "T7 PR $url"
+  assert_equal "$(jq -r 'select(.event == "launch" and (.session | startswith("c"))) | .template' "$TEAM_HOME/ledger.jsonl")" "verify
+verify"
+}
+
 @test "a PR's rerun after another repository's launch logs its pr once: the rerun's anchor is the latest launch in the PR's own repository" {
   second_repo
   on_github 9 "$sha"

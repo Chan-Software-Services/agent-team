@@ -23,6 +23,35 @@ reviewed_once() {
   event 'done' '{role: "reviewer", session: "r0000001"}'
 }
 
+# notes_round <subject>: the last review sent plain notes back and the round fixed them: a review
+# of findings of the worktree's HEAD, then a fix commit pushed to PR 9. Sets reviewed and
+# round_fix.
+notes_round() {
+  reviewed=$(git -C "${wt:?}" rev-parse HEAD)
+  review_logged findings "$reviewed" '[1, 2]' '{"note-change": 2}'
+  round_fix=$(commit "fix-${1// /-}.txt" "fix: $1")
+  on_github 9 "$round_fix"
+}
+
+# verify_blocks <session>: the verify reviewer <session> says its brief does not fit, which
+# team-next logs and hands to no one.
+verify_blocks() {
+  run_bin -0 --separate-stderr team-next T7 --from "$1" -- \
+    "T7 BLOCKED not a notes-only fix: commit 0b1eefd changes a code file's comments"
+  assert_equal "$(tail -n 1 <<<"$output")" "no hand-off for BLOCKED"
+}
+
+# launches: each reviewer launch team-next made, its brief and template.
+launches() {
+  jq -r 'select(.event == "launch" and .role == "reviewer" and (.session | startswith("c"))) | "\(.brief) \(.template)"' \
+    "$TEAM_HOME/ledger.jsonl"
+}
+
+# The task's pr events, each head.
+pr_heads_logged() {
+  jq -r 'select(.event == "pr") | .head' "$TEAM_HOME/ledger.jsonl"
+}
+
 @test "a first PR with --checks logs the pr with GitHub's head, renders the reviewer brief naming it and launches a reviewer with the builder's toolkits" {
   local count
   on_github 9 "$sha"
@@ -408,6 +437,155 @@ launched T7-reviewer c0000001"
 
   refused "PR is already handed off: T7-reviewer c0000001 was launched at" T7 --checks "$(checks)" -- "T7 PR $url"
   assert_equal "$(jq -c 'select(.event == "launch" and .role == "reviewer")' "$TEAM_HOME/ledger.jsonl" | wc -l)" 1
+}
+
+# A rereview over a hand-off that stands (a reviewer launched, no review since): after a verify
+# reviewer's BLOCKED not a notes-only fix, or when --template rereview asks for it.
+
+@test "T636: after a verify reviewer's BLOCKED not a notes-only fix, the PR message again launches the rereview on that head, once" {
+  event pr "$(jq -cn --arg url "$url" --arg h "$sha" '{url: $url, head: $h}')"
+  launched r0000001 brief-review '["browser"]' reviewer
+  notes_round "notes 1 and 2"
+  run_bin -0 --separate-stderr team-next T7 -- "T7 PR $url"
+  verify_blocks c0000001
+  echo "Read the toolkit test's fix too." >"$BATS_TEST_TMPDIR/since"
+  run_bin -0 --separate-stderr team-next T7 --since "$BATS_TEST_TMPDIR/since" -- "T7 PR $url"
+  assert_equal "$output" "already logged pr url=$url head=$round_fix
+brief $TEAM_HOME/tasks/T7/brief-rereview-3.md
+launched T7-reviewer c0000002"
+  assert_equal "$(launches)" "brief-rereview-2 verify
+brief-rereview-3 rereview"
+  assert_equal "$(record rereview-3 | jq -c '{template, reviewed: .values.reviewed, head: .values.head, pr: .values.pr}')" \
+    "$(jq -cn --arg url "$url" --arg r "$reviewed" --arg h "$round_fix" '{template: "rereview", reviewed: $r, head: $h, pr: $url}')"
+  grep -qF "The coordinator adds: Read the toolkit test's fix too." "$TEAM_HOME/tasks/T7/brief-rereview-3.md"
+  assert_equal "$(pr_heads_logged)" "$sha
+$round_fix"
+  # The rereview is the hand-off that stands now: a repeat, with or without --template, is refused.
+  refused "PR is already handed off: T7-reviewer c0000002 was launched at" T7 -- "T7 PR $url"
+  refused "PR is already handed off: T7-reviewer c0000002 was launched at" T7 --template rereview -- "T7 PR $url"
+}
+
+@test "T637: --template rereview after a verify's BLOCKED launches the rereview, from the review made before the PR" {
+  local first
+  # The first review is of the local head, with no PR; the round's gate opens PR 9 at its own.
+  sed -i 's/^delivery = "direct-pr"/delivery = "no-mistakes"/' "$TEAM_HOME/projects.toml"
+  first=$sha
+  run_bin -0 --separate-stderr team-next T7 --checks "$(checks)" -- "T7 DONE review-ready $first"
+  notes_round "the gate's run"
+  run_bin -0 --separate-stderr team-next T7 -- "T7 PR $url"
+  verify_blocks c0000002
+  run_bin -0 --separate-stderr team-next T7 --template rereview -- "T7 PR $url"
+  assert_equal "$output" "already logged pr url=$url head=$round_fix
+brief $TEAM_HOME/tasks/T7/brief-rereview-3.md
+launched T7-reviewer c0000003"
+  assert_equal "$(record rereview-3 | jq -c '{template, reviewed: .values.reviewed, head: .values.head}')" \
+    "$(jq -cn --arg r "$first" --arg h "$round_fix" '{template: "rereview", reviewed: $r, head: $h}')"
+  assert_equal "$(pr_heads_logged)" "$round_fix"
+}
+
+@test "T514: each later round's verify that BLOCKs is followed by its own rereview" {
+  event pr "$(jq -cn --arg url "$url" --arg h "$sha" '{url: $url, head: $h}')"
+  launched r0000001 brief-review '["browser"]' reviewer
+  notes_round "notes 20 to 23"
+  run_bin -0 --separate-stderr team-next T7 -- "T7 PR $url"
+  verify_blocks c0000001
+  run_bin -0 --separate-stderr team-next T7 -- "T7 PR $url"
+  assert_contains "$output" "launched T7-reviewer c0000002"
+  # Its review sends notes back: the next round's PR is a verify again, which blocks too.
+  notes_round "notes 24 and 25"
+  run_bin -0 --separate-stderr team-next T7 -- "T7 PR $url"
+  verify_blocks c0000003
+  run_bin -0 --separate-stderr team-next T7 -- "T7 PR $url"
+  assert_contains "$output" "already logged pr url=$url head=$round_fix"
+  assert_equal "$(launches)" "brief-rereview-2 verify
+brief-rereview-3 rereview
+brief-rereview-4 verify
+brief-rereview-5 rereview"
+  assert_equal "$(record rereview-5 | jq -r .values.reviewed)" "$reviewed"
+}
+
+@test "a PR message repeated without --template is refused while its reviewer has not BLOCKed as not a notes-only fix, and --template verify always" {
+  event pr "$(jq -cn --arg url "$url" --arg h "$sha" '{url: $url, head: $h}')"
+  launched r0000001 brief-review '[]' reviewer
+  notes_round "notes 1 and 2"
+  run_bin -0 --separate-stderr team-next T7 -- "T7 PR $url"
+  refused "PR is already handed off: T7-reviewer c0000001 was launched at" T7 -- "T7 PR $url"
+  # Another block is the coordinator's to settle.
+  run_bin -0 team-next T7 --from c0000001 -- "T7 BLOCKED needs the browser toolkit"
+  refused "PR is already handed off: T7-reviewer c0000001 was launched at" T7 -- "T7 PR $url"
+  verify_blocks c0000001
+  refused "PR is already handed off: T7-reviewer c0000001 was launched at" T7 --template verify -- "T7 PR $url"
+}
+
+@test "--template rereview launches a rereview over a verify still at work, then over that rereview only once it BLOCKs" {
+  event pr "$(jq -cn --arg url "$url" --arg h "$sha" '{url: $url, head: $h}')"
+  launched r0000001 brief-review '[]' reviewer
+  notes_round "notes 1 and 2"
+  run_bin -0 --separate-stderr team-next T7 -- "T7 PR $url"
+  # A launch that fails is finished by the same command, which logs nothing twice.
+  touch "$STUB_FIXTURES/fail-once"
+  run_bin -1 team-next T7 --template rereview -- "T7 PR $url"
+  assert_contains "$output" "team-next: the launch failed; run the same command again to finish it, which logs nothing twice"
+  run_bin -0 --separate-stderr team-next T7 --template rereview -- "T7 PR $url"
+  assert_equal "$output" "already logged pr url=$url head=$round_fix
+brief $TEAM_HOME/tasks/T7/brief-rereview-3.md
+launched T7-reviewer c0000002"
+  refused "PR is already handed off: T7-reviewer c0000002 was launched at" T7 --template rereview -- "T7 PR $url"
+  run_bin -0 team-next T7 --from c0000002 -- "T7 BLOCKED needs the browser toolkit"
+  run_bin -0 --separate-stderr team-next T7 --template rereview -- "T7 PR $url"
+  assert_contains "$output" "launched T7-reviewer c0000003"
+  assert_equal "$(pr_heads_logged)" "$sha
+$round_fix"
+}
+
+@test "a first reviewer's hand-off takes no rereview over it, having no review to start from" {
+  on_github 9 "$sha"
+  run_bin -0 --separate-stderr team-next T7 --checks "$(checks)" -- "T7 PR $url"
+  run_bin -0 team-next T7 --from c0000001 -- "T7 BLOCKED needs the browser toolkit"
+  refused "PR is already handed off: T7-reviewer c0000001 was launched at" T7 --template rereview -- "T7 PR $url"
+}
+
+@test "after a verify's BLOCKED not a notes-only fix, a PR at a later head is a rereview until a review is made, and the builder's report since is logged" {
+  local later
+  event pr "$(jq -cn --arg url "$url" --arg h "$sha" '{url: $url, head: $h}')"
+  launched r0000001 brief-review '[]' reviewer
+  notes_round "notes 1 and 2"
+  run_bin -0 --separate-stderr team-next T7 -- "T7 PR $url"
+  verify_blocks c0000001
+  # A builder launched since reports the same head: its report is its own, so the pr is logged.
+  launched b0000009 brief-round-1 '[]'
+  run_bin -0 --separate-stderr team-next T7 -- "T7 PR $url"
+  assert_equal "$output" "logged pr url=$url head=$round_fix
+brief $TEAM_HOME/tasks/T7/brief-rereview-3.md
+launched T7-reviewer c0000002"
+  # The block stands for a later head too, with no review made since it.
+  later=$(commit later.txt "fix: more")
+  on_github 9 "$later"
+  run_bin -0 --separate-stderr team-next T7 -- "T7 PR $url"
+  assert_equal "$(record rereview-4 | jq -c '{template, reviewed: .values.reviewed}')" \
+    "$(jq -cn --arg r "$reviewed" '{template: "rereview", reviewed: $r}')"
+  # A review made since ends it: a round of plain notes is verified again.
+  notes_round "the rereview's notes"
+  run_bin -0 --separate-stderr team-next T7 -- "T7 PR $url"
+  assert_equal "$(record rereview-5 | jq -r .template)" verify
+}
+
+@test "before any PR, a DONE review-ready repeated after its verify's BLOCKED launches the rereview of that head" {
+  local first fixed
+  sed -i 's/^delivery = "direct-pr"/delivery = "no-mistakes"/' "$TEAM_HOME/projects.toml"
+  first=$sha
+  run_bin -0 --separate-stderr team-next T7 --checks "$(checks)" -- "T7 DONE review-ready $first"
+  review_logged findings "$first" '[1]' '{"note-change": 1}'
+  fixed=$(commit two.txt "fix: the note")
+  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE review-ready $fixed"
+  refused "DONE review-ready is already handed off: T7-reviewer c0000002 was launched at" T7 -- "T7 DONE review-ready $fixed"
+  verify_blocks c0000002
+  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE review-ready $fixed"
+  assert_equal "$output" "already logged done role=builder session=b0000001 report=review-ready $fixed
+brief $TEAM_HOME/tasks/T7/brief-rereview-3.md
+launched T7-reviewer c0000003"
+  assert_equal "$(record rereview-3 | jq -c '{template, head: .values.head, pr: .values.pr}')" \
+    "$(jq -cn --arg h "$fixed" '{template: "rereview", head: $h, pr: null}')"
 }
 
 @test "a review launch's options are refused where they do not fit, nothing changed" {
