@@ -263,12 +263,37 @@ faults_for() {
   injection_for gate
 }
 
-@test "every refusal still ends with its checks line when python3 or jq fails, or with no team home" {
-  local role failed=0
-  for role in "${GUARD_ROLES[@]}"; do
-    faults_for "$role" || failed=1
-  done
-  ((failed == 0))
+# One test per role, as the injection tests are, since a state walk ends in lost, which stays.
+@test "a builder's refusals still end with their checks line when python3 or jq fails, or with no team home" {
+  faults_for builder
+}
+
+@test "a planner's refusals still end with their checks line when python3 or jq fails, or with no team home" {
+  faults_for planner
+}
+
+@test "a reviewer's refusals still end with their checks line when python3 or jq fails, or with no team home" {
+  faults_for reviewer
+}
+
+@test "an ops session's refusals still end with their checks line when python3 or jq fails, or with no team home" {
+  faults_for ops
+}
+
+@test "the coordinator's refusals still end with their checks line when python3 or jq fails, or with no team home" {
+  faults_for coordinator
+}
+
+@test "the assistant's refusals still end with their checks line when python3 or jq fails, or with no team home" {
+  faults_for assistant
+}
+
+@test "the read session's refusals still end with their checks line when python3 or jq fails, or with no team home" {
+  faults_for assistant-read
+}
+
+@test "a gate agent's refusals still end with their checks line when python3 or jq fails, or with no team home" {
+  faults_for gate
 }
 
 @test "each converted guard refuses a wrong argument, could not decide at arguments" {

@@ -3745,11 +3745,13 @@ bare_mktemps() {
   local file upto found files
   cd "$REPO_ROOT"
   # An EXIT trap before the line that sources the library is the one it takes as the exit action.
-  # bin/lib/guard.sh's trap is such a one: bin/lib/team.sh sources it before temp-files.sh.
+  # bin/lib/guard.sh's trap is such a one, since bin/lib/team.sh sources it before temp-files.sh,
+  # so the walk skips its trap check, but not its bare mktemp check.
   found=$(while IFS= read -r file; do
-    [[ $file != bin/lib/temp-files.sh && $file != bin/lib/guard.sh ]] || continue
-    upto=$(grep -nE '^[^#]*source .*/(team|temp-files)\.sh"' "$file" | head -n 1 | cut -d: -f1)
+    [[ $file != bin/lib/temp-files.sh ]] || continue
     bare_mktemps "$file"
+    [[ $file != bin/lib/guard.sh ]] || continue
+    upto=$(grep -nE '^[^#]*source .*/(team|temp-files)\.sh"' "$file" | head -n 1 | cut -d: -f1)
     awk -v file="$file" -v upto="${upto:-0}" '
       /^[[:space:]]*#/ { next }
       FNR > upto && /(^|[;&|({[:space:]])trap( [^#]*)? (EXIT|0)([;)[:space:]]|$)/ { print file ":" FNR ": an EXIT trap: " $0 }
