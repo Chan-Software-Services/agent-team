@@ -25,11 +25,19 @@
 //                              displayed and not hidden, never <proto-overlay>, <script>, <style>,
 //                              <link>, <meta> or <template>
 //   .lift(elements, rect)      the items of a box over `rect` that covers `elements`, each
-//                              { element, partial, covered }: those with no covered element around
-//                              them, each with the first 20 covered inside it; when there are none,
-//                              the one element innermost of those holding the whole rectangle (when
-//                              several are, the topmost at its middle, else the last of them; <body>
-//                              when none holds it), `partial`
+//                              { element, partial, covered }, `covered` the first 20 covered inside
+//                              it. Where a component holds what the box covers (the component's root
+//                              element standing for it, and for one with no single root, that of the
+//                              component around it): the covered roots, those inside another dropped;
+//                              when no such root is covered, the innermost component root around every
+//                              covered element that a component holds, `partial`; when no component
+//                              is around them all, each of their components' roots, those inside
+//                              another dropped, `partial`. A box that covers nothing takes the
+//                              component around the one element innermost of those holding the whole
+//                              rectangle (when several are, the topmost at its middle, else the last
+//                              of them; <body> when none holds it), `partial`. Where no component
+//                              holds any of this: the covered elements with none around them, or,
+//                              when there are none, that one element, `partial`
 //   .hold(items, source, shape)   makes these the pending selection, replacing any before, and
 //                              draws nothing: { count, more }, at most 12 held, in the order given,
 //                              each an element, whichever frame's document made it, or an item of
@@ -88,9 +96,12 @@
     return null;
   };
 
+  // The component holding the element and the adapter that knows it, { id, answer }, or null.
+  const holding = (element, found) => first(found, ["vue", "attr"], (adapter) => adapter.component?.(element));
+
   const known = (element, found) => {
     const sources = first(found, ["attr", "vue"], (adapter) => adapter.locate?.(element));
-    const component = first(found, ["vue", "attr"], (adapter) => adapter.component?.(element));
+    const component = holding(element, found);
     const chain = first(found, ["vue", "attr"], (adapter) => adapter.chain?.(element));
     return {
       adapter: component?.id ?? sources?.id ?? "none",
@@ -193,9 +204,43 @@
     return [...items].map(([element, inner]) => ({ element, partial: false, covered: inner.slice(0, coveredLimit) }));
   };
 
+  // The root of the component holding the element: for one with no single root element, that of
+  // the one around it. Null when no adapter knows a component there.
+  const holdingRoot = (element, found) => {
+    for (let node = element; node; node = node.parentElement) {
+      const component = holding(node, found)?.answer;
+      if (!component) return null;
+      if (component.root) return component.root;
+    }
+    return null;
+  };
+
+  // The innermost element that is a component's root and holds every one of `elements`, or null.
+  const rootAround = (elements, found) => {
+    let node = elements[0];
+    for (const each of elements) while (node && !node.contains(each)) node = node.parentElement;
+    while (node && holding(node, found)?.answer.root !== node) node = node.parentElement;
+    return node;
+  };
+
+  // The items of a box by the page's components, or null when none holds what it covers (or, when
+  // it covers nothing, the element holding the rectangle).
+  const byComponent = (elements, rect, found) => {
+    const rootOf = new Map(elements.map((each) => [each, holdingRoot(each, found)]));
+    const roots = new Set([...rootOf.values()].filter(Boolean));
+    const items = (tops, partial) => tops.map(({ element }) => ({ element, partial, covered: elements.filter((each) => each !== element && element.contains(each)).slice(0, coveredLimit) }));
+    const whole = outermost(elements.filter((each) => roots.has(each)));
+    if (whole.length) return items(whole, false);
+    const held = elements.length ? elements.filter((each) => rootOf.get(each)) : [holder(rect)];
+    const around = held.length ? rootAround(held, found) : null;
+    const parts = around ? [{ element: around }] : outermost([...roots]);
+    return parts.length ? items(parts, true) : null;
+  };
+
   const lift = (elements, rect) => {
-    const items = outermost(elements);
-    if (items.length) return items;
+    const all = [...elements];
+    const lifted = byComponent(all, rect, detected()) ?? outermost(all);
+    if (lifted.length) return lifted;
     const element = holder(rect);
     return element ? [{ element, partial: true, covered: [] }] : [];
   };

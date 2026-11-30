@@ -18,12 +18,16 @@
 //                                styles       each item's styles.md (styles.mjs, 10 s each)
 //                                history      console.jsonl and network.jsonl (10 s)
 //                                snapshot     snapshot.txt, the body's accessibility snapshot (10 s)
+//                                adapters     the host's side of the adapters (adapters.mjs): what
+//                                             the page lacks for one, and the files the items'
+//                                             components lead to, for sources.md (10 s each, at once)
 //                                write        sources.md, prompt.md and selection.json, checked
 //                                             against the schema
 //                              A part that fails or runs out of time is left out and named in
 //                              `absent` with why; a page that loads anew leaves out the step it was
 //                              in and every later one. Throws, with one line, when describe or write
 //                              fails or the window closes.
+import { hostJobs } from "./adapters.mjs";
 import { itemStyles } from "./styles.mjs";
 import { writeFile, writeSelection } from "./payload.mjs";
 import { targetText } from "./catalogue.mjs";
@@ -55,7 +59,7 @@ const pixelsOf = (area, visual, ratio, picture) => {
 };
 
 // sources.md: each related file once, in the order first named, with every reason for it.
-function sourcesText({ root, route, items }, stylesheets) {
+function sourcesText({ root, route, items }, related, stylesheets) {
   const files = new Map();
   const name = (file, line, why) => {
     if (!file) return;
@@ -66,6 +70,7 @@ function sourcesText({ root, route, items }, stylesheets) {
   };
   for (const [index, item] of items.entries()) name(item.component?.file, item.component?.line ?? null, `item ${index + 1}'s component, ${item.component?.name}`);
   for (const [index, item] of items.entries()) name(item.sources[0]?.file, item.sources[0]?.line ?? null, `item ${index + 1}'s element`);
+  for (const { file, why } of related) name(file, null, why);
   for (const { file, item } of stylesheets) name(file, null, `stylesheet of item ${item}'s matched rules`);
   for (const view of route ?? []) name(view.file, null, `the route's view, ${view.path}`);
   const lines = [...files].map(([file, { line, reasons }]) => `- ${file}${line === null ? "" : `:${line}`} - ${reasons.join("; ")}`);
@@ -201,9 +206,17 @@ export async function collect(page, driver, { dir, id, time, target, prompt, his
   const snapshot = await attempt(["snapshot.txt"], "the accessibility snapshot", stepMs, () => page.locator("body").ariaSnapshot({ timeout: stepMs }));
   if (snapshot) writeFile(dir, "snapshot.txt", `${snapshot.value}\n`);
 
+  await step("adapters");
+  const answers = await Promise.all(hostJobs(page, found).map((job) => attempt([job.part], job.part, stepMs, job.run)));
+  const related = [];
+  for (const { value } of answers.filter(Boolean)) {
+    for (const { part, reason } of value.absent) miss(part, reason);
+    related.push(...value.related);
+  }
+
   await step("write");
   open();
-  writeFile(dir, "sources.md", sourcesText(found, stylesheets));
+  writeFile(dir, "sources.md", sourcesText(found, related, stylesheets));
   writeFile(dir, "prompt.md", promptText(prompt, { engine: driver.name, target, url: found.url, time }));
   await writeSelection(dir, {
     schema: "selection.v1",
