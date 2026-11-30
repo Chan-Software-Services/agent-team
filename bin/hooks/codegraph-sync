@@ -29,7 +29,7 @@
 # Its codegraph calls run with CODEGRAPH_TELEMETRY=0 and DO_NOT_TRACK=1, so CodeGraph keeps no
 # usage counts in ~/.codegraph/ and sends none, whatever the machine's telemetry setting; in the
 # directory it writes only its own files in .codegraph/, and it starts no daemon.
-# Exit 0, so a session always starts, or 2 on any argument.
+# Exit 0, so a session always starts, or 2 on any argument but --help.
 set -euo pipefail
 # The team home is never read here, so a machine that names none still starts its sessions.
 # shellcheck disable=SC2034 # read by bin/lib/team.sh
