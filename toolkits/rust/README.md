@@ -43,7 +43,7 @@ No MCP server: none of the read-only crate-docs servers is worth a pin (each bui
 ## What it costs
 
 - The skill's description, about 50 tokens, in the starting context of every session that lists the toolkit.
-- When invoked, its body: 5.2 kB, about 1.3k tokens.
+- When invoked, its body: 5.4 kB, about 1.4k tokens.
 - The `LSP` tool is deferred in a worker session: its name alone is in the starting context, and its definition, about 2 kB (about 500 tokens), only once the session loads it with `ToolSearch`; `team-load-check --context --toolkit rust` measures what each role starts with.
 - Each `LSP` call costs what it returns: on the skeleton crate, a `documentSymbol` of `crates/team-core/src/lib.rs` returned its three symbols in 150 characters, and a `goToDefinition` one line of 42.
 - rust-analyzer starts on the session's first `LSP` call, never before, and that call's answer came within 4 s of its start on the skeleton workspace.
