@@ -36,7 +36,7 @@ every_tool_fails() {
     assert_equal "$(line_of docker)" "FAIL docker: docker is not installed; fix: the tool docker line's fix"
     assert_equal "$(line_of gate-agent)" "FAIL gate-agent: opencode is not installed, so the wrapper has nothing to run; fix: the tool opencode line's fix"
   fi
-  assert_equal "$(grep -v '^.... tool ' <<<"$output" | grep -v '^PASS ' | grep -v '^WARN 1password: op ' |
+  assert_equal "$(unpassed | grep -v '^.... tool ' | grep -v '^WARN 1password: op ' |
     grep -v '^FAIL docker: docker is not installed;' | grep -v '^FAIL gate-agent: opencode is not installed,' |
     { [[ $os == macos ]] && grep -v '^WARN confine: this machine has no Landlock (ABI 0),' || cat; } || true)" ""
 }
@@ -136,13 +136,14 @@ lock_has_its_shape() {
   run -1 lock_has_its_shape "$lock"
 }
 
-@test "on Arch with every tool at its version and everything set up, every line passes" {
+@test "on Arch with every tool at its version and everything set up, every line passes but the team home push line's warning" {
   tools_at arch
   run_bin -0 team-doctor
-  assert_equal "$(grep -v '^PASS ' <<<"$output")" ""
+  assert_equal "$(unpassed)" ""
+  assert_contains "$(line_of 'team home push')" "WARN team home push: the worker login is off, "
   local expected
   expected=$(printf '%s\n' os; lock_tools arch | cut -f1 | sed 's/^/tool /'
-    printf '%s\n' docker 'docker veth' chrome servers machine 'team home' 'moved origins' 'moved origin conventioner' 'moved origin site' 'team home fetch' 'team home history' 'team home pack' 'team home login' 'git hooks' 'guard hooks' confine 'records hooks' 'claude login' 'github login' 'worker login' 'review app' 'merge queue' config plugins memory 'memory index' discord 'own settings' 1password
+    printf '%s\n' docker 'docker veth' chrome servers machine 'team home' 'moved origins' 'moved origin conventioner' 'moved origin site' 'team home fetch' 'team home history' 'team home pack' 'team home login' 'git hooks' 'guard hooks' confine 'records hooks' 'claude login' 'github login' 'worker login' 'review app' 'merge queue' 'team home push' config plugins memory 'memory index' discord 'own settings' 1password
     secret_ids | sed 's/^/secret /'
     echo 'discord access'
     echo 'interview channel'
@@ -169,15 +170,15 @@ lock_has_its_shape() {
   assert_equal "$(line_of disk)" "PASS disk: no Go build cache at ~/.cache/go-build; 0 job tmps cleared today (0 MB)"
 }
 
-@test "on macOS with every tool at its version, every line passes, Homebrew's included, but the confine line's warning" {
+@test "on macOS with every tool at its version, every line passes, Homebrew's included, but the confine and team home push lines' warnings" {
   on_macos
   tools_at macos
   run_bin -0 team-doctor
   # macOS has no Landlock, so its workers have no kernel layer (T265 decides macOS).
-  assert_equal "$(grep -v '^PASS ' <<<"$output")" "WARN confine: this machine has no Landlock (ABI 0), so its workers run on the text guard alone (bin/lib/confine.py)"
+  assert_equal "$(unpassed)" "WARN confine: this machine has no Landlock (ABI 0), so its workers run on the text guard alone (bin/lib/confine.py)"
   local expected
   expected=$(printf '%s\n' os homebrew; lock_tools macos | cut -f1 | sed 's/^/tool /'
-    printf '%s\n' docker chrome servers machine 'team home' 'moved origins' 'moved origin conventioner' 'moved origin site' 'team home fetch' 'team home history' 'team home pack' 'team home login' 'git hooks' 'guard hooks' confine 'records hooks' 'claude login' 'github login' 'worker login' 'review app' 'merge queue' config plugins memory 'memory index' discord 'own settings' 1password
+    printf '%s\n' docker chrome servers machine 'team home' 'moved origins' 'moved origin conventioner' 'moved origin site' 'team home fetch' 'team home history' 'team home pack' 'team home login' 'git hooks' 'guard hooks' confine 'records hooks' 'claude login' 'github login' 'worker login' 'review app' 'merge queue' 'team home push' config plugins memory 'memory index' discord 'own settings' 1password
     secret_ids | sed 's/^/secret /'
     echo 'discord access'
     echo 'interview channel'
@@ -518,7 +519,7 @@ ${channel}0-x86_64-unknown-linux-gnu"
   answer "jq --version" "jq-1.6"
   # The whole doctor, since the assertion reads every line.
   TEAM_DOCTOR_CHECKS='' run_bin -1 team-doctor
-  assert_equal "$(grep -v '^PASS ' <<<"$output")" "FAIL tool jq: 1.6, below the minimum 1.8.1; fix: sudo pacman -S --needed jq"
+  assert_equal "$(unpassed)" "FAIL tool jq: 1.6, below the minimum 1.8.1; fix: sudo pacman -S --needed jq"
 
   answer "tmux -V" "tmux next-3.9"
   run_bin -1 team-doctor
@@ -551,7 +552,7 @@ exec "$(type -P -a timeout | grep -vxF "$0" | head -n 1)" "$@"
 EOF
 )" "$BATS_TEST_TMPDIR/first/timeout"
   HANG_CMD=$first_cmd TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/first run_bin -1 team-doctor
-  assert_equal "$(grep -v '^PASS ' <<<"$output")" \
+  assert_equal "$(unpassed)" \
     "FAIL tool $first: \`$first_cmd\` did not answer within 30 s; fix: $first_source"
   # The tool lines keep the lock's order.
   assert_equal "$(sed -nE 's/^(PASS|WARN|FAIL) tool ([^:]+):.*/\2/p' <<<"$output")" "$(lock_tools arch | cut -f1)"
@@ -676,5 +677,5 @@ $lavish"
   assert_contains "$stderr" "team-doctor: the current directory no longer exists; running from ~"
   assert_equal "$(line_of 'tool claude')" "PASS tool claude: $claude"
   assert_equal "$(line_of 'tool lavish-axi')" "PASS tool lavish-axi: $lavish"
-  assert_equal "$(grep -v '^PASS ' <<<"$output" || true)" ""
+  assert_equal "$(unpassed)" ""
 }
