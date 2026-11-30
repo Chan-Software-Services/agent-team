@@ -591,7 +591,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 1 | A language server for builders: rust-analyzer, pinned by `rust-toolchain.toml` | Paused: T658, a trial of TypeScript and Python language servers; done for Rust by step 1 |
 | 2 | The hashes of a plan's `plan.md`, `spec.md` and `scope.txt` at its approval are in the record, so a later edit can be named; whether its tickets' hashes join them is [Open](#open)'s | Paused: T653, with step 5 |
 | 3 | The Harness port owns every session operation (launch, list, stop, remove, logs) and the session list's shape | Paused: T656, whose `bin/lib/harness.sh` has its row in the port map |
-| 3 | Every command answers its help at a stated detail level, a brief level first and the full text on request, in a stable machine-readable form | Kept: T655, a convention of the rust toolkit's `rust-core` skill |
+| 3 | Every command answers its help at a stated detail level, a brief level first and the full text on request, in a stable machine-readable form | Kept: T655, which adds it as a convention of the rust toolkit's `rust-core` skill |
 | 3 | No worker credential can push to the team home, so no append bypasses `teamd` | Kept: T652's check that none can |
 | 3, 5 | The engine delivers its own hand-offs: a fix round goes to the live holder's session, the reviewer it hands off from is stopped, and the round is logged as that holder's running round | Paused: the queued item that `team-next` delivers its hand-offs |
 | 4 | A queued proposal is linked to an open task only when the task's plan cites it outside what it leaves out of scope | Paused: T660's proposal 1 |
