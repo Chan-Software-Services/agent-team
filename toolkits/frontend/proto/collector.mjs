@@ -6,10 +6,13 @@
 //                              words or null, `history` the page's (history.mjs), `step(name)`
 //                              awaited before each step (a test holds one there). In order, each with
 //                              its own limit:
-//                                describe     the kit's account of the selection (5 s)
-//                                screenshots  page.png (the viewport) and each item's element.png
-//                                             (its border box within the viewport), the overlay
-//                                             hidden, only while the page is visible (10 s each)
+//                                describe     the kit's account of the selection (5 s), then each
+//                                             item's element.html
+//                                screenshots  page.png (the viewport), the overlay hidden, only
+//                                             while the page is visible (10 s), and each item's
+//                                             element.png, its border box cut out of it (png.mjs)
+//                                             at the zoom it shows: the page's, but for Firefox,
+//                                             whose picture of a zoomed page is its full size
 //                                styles       each item's styles.md (styles.mjs, 10 s each)
 //                                history      console.jsonl and network.jsonl (10 s)
 //                                snapshot     snapshot.txt, the body's accessibility snapshot (10 s)
@@ -22,6 +25,8 @@
 import { itemStyles } from "./styles.mjs";
 import { writeFile, writeSelection } from "./payload.mjs";
 import { targetText } from "./catalogue.mjs";
+import { firstLine } from "./first-line.mjs";
+import { readPng } from "./png.mjs";
 import { within } from "./within.mjs";
 
 const describeMs = 5_000;
@@ -30,15 +35,19 @@ const navigatedReason = "the page navigated during the collection";
 const closedReason = "the window closed during the collection";
 const hiddenReason = "the tab was not visible; a browser paints no hidden tab";
 
-const oneLine = (error) => String(error?.message ?? error).split("\n")[0].replace(/^\w+\.\w+: /, "");
 const late = (what, ms) => `${what} did not come in ${ms / 1000} s`;
 
-// The part of an item's box that is in the viewport, or null.
-const clipTo = (box, viewport) => {
-  const x = Math.max(box.x, 0);
-  const y = Math.max(box.y, 0);
-  const width = Math.min(box.x + box.width, viewport.width) - x;
-  const height = Math.min(box.y + box.height, viewport.height) - y;
+// The pixels of the page's picture an item's box covers, whole ones, or null when none: the box is
+// in the page's CSS pixels, of which the picture shows `ratio` to one from `visual`'s offset on.
+const pixelsOf = (box, visual, ratio, picture) => {
+  // A hair within a pixel's edge is on it.
+  const edge = (value, round, size) => Math.min(Math.max(round(value), 0), size);
+  const left = (box.x - visual.x) * ratio;
+  const top = (box.y - visual.y) * ratio;
+  const x = edge(left + 0.001, Math.floor, picture.width);
+  const y = edge(top + 0.001, Math.floor, picture.height);
+  const width = edge(left + box.width * ratio - 0.001, Math.ceil, picture.width) - x;
+  const height = edge(top + box.height * ratio - 0.001, Math.ceil, picture.height) - y;
   return width > 0 && height > 0 ? { x, y, width, height } : null;
 };
 
@@ -87,7 +96,7 @@ export async function collect(page, driver, { dir, id, time, target, prompt, his
         if (!navigated()) return { value };
       } catch (error) {
         open(error);
-        reason = navigated() ? navigatedReason : oneLine(error);
+        reason = navigated() ? navigatedReason : firstLine(error);
       }
     }
     for (const part of parts) miss(part, reason);
@@ -100,7 +109,7 @@ export async function collect(page, driver, { dir, id, time, target, prompt, his
     found = await within(page.evaluate(() => window.__protoPage.describe()), describeMs, late("the page's account of the selection", describeMs));
   } catch (error) {
     open(error);
-    throw new Error(navigated() ? navigatedReason : `the selection could not be read: ${oneLine(error)}`);
+    throw new Error(navigated() ? navigatedReason : `the selection could not be read: ${firstLine(error)}`);
   }
   if (found.error) throw new Error(found.error);
   const viewport = target.width === null
@@ -127,21 +136,34 @@ export async function collect(page, driver, { dir, id, time, target, prompt, his
   if (found.visibility !== "visible") {
     for (const part of pictures) miss(part, hiddenReason);
   } else {
-    const shot = async (name, options) => {
-      const taken = await attempt([name], "the screenshot", stepMs, () => page.screenshot({ animations: "disabled", caret: "hide", timeout: stepMs, ...options }));
-      if (!taken) return;
-      writeFile(dir, name, taken.value);
+    const keep = (name, bytes) => {
+      writeFile(dir, name, bytes);
       shots.add(name);
     };
     const capturing = (on) => page.evaluate((value) => window.__protoPage.capturing(value), on);
     try {
-      if (await attempt(pictures, "hiding the overlay", stepMs, () => capturing(true))) {
-        await shot("page.png", {});
-        for (const [index, item] of found.items.entries()) {
+      const taken = await attempt(pictures, "hiding the overlay", stepMs, () => capturing(true))
+        && await attempt(pictures, "the screenshot", stepMs, () => page.screenshot({ caret: "hide", timeout: stepMs }));
+      if (taken) {
+        keep("page.png", taken.value);
+        // Cut from the page's picture, so both show one moment, whatever the page's zoom.
+        let picture = null;
+        try {
+          picture = readPng(taken.value);
+        } catch (error) {
+          for (const part of pictures.slice(1)) miss(part, firstLine(error));
+        }
+        // Playwright's Firefox pictures a zoomed page unzoomed, from its top left corner.
+        const unzoomed = driver.name === "firefox";
+        const visual = unzoomed ? { x: 0, y: 0, scale: 1 } : found.visual;
+        const outside = unzoomed && found.visual.scale !== 1
+          ? "Firefox pictures a zoomed-out page at its full size, and the element is past that picture"
+          : "the element is outside the viewport";
+        for (const [index, item] of picture ? found.items.entries() : []) {
           const name = `items/${index + 1}/element.png`;
-          const clip = clipTo(item.box, found.viewport);
-          if (clip) await shot(name, { clip });
-          else miss(name, "the element is outside the viewport");
+          const pixels = pixelsOf(item.box, visual, (picture.width / viewport.width) * visual.scale, picture);
+          if (pixels) keep(name, picture.crop(pixels));
+          else miss(name, outside);
         }
       }
     } finally {

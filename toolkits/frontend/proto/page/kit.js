@@ -1,6 +1,6 @@
 // The in-page kit: what the host knows about a page's elements, framework-blind, a plain script
-// with no build step. overlay-page.mjs adds it as an init script on every context the host makes,
-// and on the Agent Chrome's, so it is in before the page's own scripts; it runs in the top frame
+// with no build step. overlay-page.mjs adds it as an init script on the window's context, in a
+// launched browser or the Agent Chrome, so it is in before the page's own scripts; it runs in the top frame
 // alone, and a second run does nothing. A page's scripts can read and call it, and nothing it holds
 // is stored but by the overlay's own Send.
 //
@@ -23,7 +23,9 @@
 //                              draws nothing: { count, more }, at most 12 held, in the order given
 //   .element(k)                held item k's element, from 1, or null
 //   .describe()                the pending selection as data, { url, title, viewport: { width,
-//                              height, scale }, visibility, source, shape, adapters, root, route,
+//                              height, scale }, visual: { x, y, scale } (the part of it on screen,
+//                              by its offset and zoom: a pinch, or a phone shrinking a page with no
+//                              viewport of its own), visibility, source, shape, adapters, root, route,
 //                              items: [{ name, adapter, partial, selector, box, component, sources,
 //                              chain, covered, html, htmlLength }], more }, or { error } when none
 //                              is held or one of its elements left the page. `selector` is "#<id>"
@@ -144,6 +146,7 @@
       url: location.href,
       title: document.title,
       viewport: { width: window.innerWidth, height: window.innerHeight, scale: window.devicePixelRatio },
+      visual: { x: window.visualViewport.offsetLeft, y: window.visualViewport.offsetTop, scale: window.visualViewport.scale },
       visibility: document.visibilityState,
       source: held.source,
       shape: held.shape,

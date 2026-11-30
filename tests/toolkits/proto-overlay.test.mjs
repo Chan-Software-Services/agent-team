@@ -2,8 +2,8 @@
 // drives it: by role and accessible name through the host's test seam (POST /v1/test/toolbar),
 // the host headless in a runtime directory of each test's own (helpers/proto.mjs), against a
 // fixture site on 127.0.0.1 that records each request and the reports its pages send. It checks
-// that the overlay is in before the page's first script in the top frame alone, and draws nothing
-// in a page that is not the window's; the toolbar's controls, their roles and names, and an
+// that the overlay is in before the page's first script, in the window's own page and its top frame
+// alone; the toolbar's controls, their roles and names, and an
 // unavailable engine's option; that choosing an engine, a size or a custom size switches the
 // window as `proto set` does; the controls while a switch runs and the status of one that fails;
 // "Reload", "Hide toolbar" and the collapsed state across a reload and switches; the status of a
@@ -79,7 +79,8 @@ const hostileCss = `<style>
 
 // The fixture site: its pages on 127.0.0.1 and a frame on [::1]. Each request is recorded as
 // { origin, path, query }; each page's first script reports the type of window.__protoOverlay
-// (/report?first=), and each frame's (/report?frame=), both written before the page's load ends.
+// (/report?first=), each frame's (/report?frame=) and that of the page /opening opens
+// (/report?opened=), each written before its page's load ends.
 // /slow answers after 1.5 s; with `failing` set, a page's request is cut off.
 async function fixture(t) {
   const requests = [];
@@ -102,6 +103,10 @@ async function fixture(t) {
         return html(`<title>styled</title>${hostileCss}${first}${own}${styleProbe}`);
       case "/other":
         return html(`<title>other</title>${first}<p>other</p>`);
+      case "/opening":
+        return html(`<title>opening</title><p>opening</p><script>open("/opened")</script>`);
+      case "/opened":
+        return html(`<script>document.write('<img alt="" src="/report?opened=' + typeof window.__protoOverlay + '">')</script>opened`);
       case "/slow":
         return setTimeout(() => html(`<title>slow</title>${first}<p>slow</p>`), 1500);
       case "/frame":
@@ -157,7 +162,7 @@ const drawnIdle = (proto, why) => proto.toolbarUntil(idle, why);
 
 describe("the overlay's init script", () => {
   for (const engine of engines) {
-    test(`${engine}: is in before the page's first script, in the top frame alone, and draws nothing in a page that is not the window's`, async (t) => {
+    test(`${engine}: is in before the page's first script, in the window's own page and its top frame alone`, async (t) => {
       const proto = protoSession(t);
       const site = await fixture(t);
       if (!(await proto.engine(t, engine))) return;
@@ -172,8 +177,14 @@ describe("the overlay's init script", () => {
       const hello = await proto.page("send", { message: { type: "hello" } });
       assert.equal(hello.answer.show, true);
       assert.equal(hello.answer.current.engine, engine);
-      assert.deepEqual(await proto.page("popup", { url: `${site.url}other` }), { overlay: "object", shown: false, drawn: 0 });
+      assert.deepEqual(await proto.page("popup", { url: `${site.url}other` }), { overlay: "undefined", shown: null, drawn: 0 });
       assert.deepEqual(await proto.toolbar("read"), read, "the window's toolbar is as it was");
+
+      // Nor is it in a page the window's page opens.
+      const opening = site.mark();
+      await open(proto, `${site.url}opening`, `${engine}/laptop`);
+      for (const started = Date.now(); !site.reports(opening, "opened").length; await sleep(50)) assert.ok(Date.now() - started < 20_000, "the opened page's report never came");
+      assert.deepEqual(site.reports(opening, "opened"), ["undefined"]);
     });
   }
 });

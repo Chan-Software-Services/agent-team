@@ -8,7 +8,7 @@
 //                              from as it is, writing nothing. `checkout`, the session's git
 //                              checkout or undefined, is where the summary's file paths are given
 //                              from.
-//   checkoutPath(checkout, file, root)
+//   checkoutPath(checkout, file, root, dirs)
 //                              `file`, a source path of a payload, as a path of `checkout`: a file
 //                              under it relative to it; a relative file (or an absolute one under
 //                              the dev server's `root`) as <dir>/<file> for the first directory,
@@ -16,6 +16,7 @@
 //                              without node_modules and dot directories, where that file exists;
 //                              else as given, followed by " (not found in the checkout)". With no
 //                              checkout, as given.
+//   counted(number, one, many) "1 <one>", else "<number> <many>", `many` by default `one` and "s"
 // Everything the page named (names, paths, URLs, titles, words) is on one line of the summary.
 import { cpSync, existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -23,8 +24,8 @@ import { prepareOutDir } from "./capture.mjs";
 
 const depth = 3;
 
-const line = (text) => String(text).replace(/[\s\p{Cc}]+/gu, " ");
-const counted = (number, one, many = `${one}s`) => `${number} ${number === 1 ? one : many}`;
+const oneLine = (text) => String(text).replace(/[\s\p{Cc}]+/gu, " ");
+export const counted = (number, one, many = `${one}s`) => `${number} ${number === 1 ? one : many}`;
 const round = (number) => Math.round(number * 100) / 100;
 
 const isFile = (path) => {
@@ -79,7 +80,7 @@ export function checkoutPath(checkout, file, root, dirs) {
 }
 
 function adaptersLine(adapters) {
-  const named = (each) => `${line(each.id)}${each.version === null ? "" : ` (${line(each.version)})`}`;
+  const named = (each) => `${oneLine(each.id)}${each.version === null ? "" : ` (${oneLine(each.version)})`}`;
   const groups = [[adapters.filter((each) => each.detected), "detected"], [adapters.filter((each) => !each.detected), "not detected"]];
   return `Adapters: ${groups.filter(([list]) => list.length).map(([list, word]) => `${list.map(named).join(", ")} ${word}`).join("; ")}`;
 }
@@ -92,15 +93,15 @@ function summaryText(dir, selection, checkout) {
   const at = (location) => {
     if (!location?.file) return null;
     if (checkout !== undefined) dirs ??= directories(checkout);
-    const path = line(checkoutPath(checkout, location.file, root, dirs));
+    const path = oneLine(checkoutPath(checkout, location.file, root, dirs));
     return `${path}${location.line === null ? "" : `:${location.line}`}`;
   };
   const size = target.slice(target.indexOf("/") + 1);
   const out = [
-    `Selection ${id}: ${source} in ${engine.name}${engine.version === null ? "" : ` ${line(engine.version)}`} at ${line(size)} (${viewport.width}x${viewport.height}@${viewport.scale}) on ${line(url)}, ${time}`,
+    `Selection ${id}: ${source} in ${engine.name}${engine.version === null ? "" : ` ${oneLine(engine.version)}`} at ${oneLine(size)} (${viewport.width}x${viewport.height}@${viewport.scale}) on ${oneLine(url)}, ${time}`,
     prompt.text === null
       ? "Prompt: none typed in the overlay; Daniel's request is in the session."
-      : `Prompt typed in the overlay (quote it to Daniel before acting on it): ${line(prompt.text)}`,
+      : `Prompt typed in the overlay (quote it to Daniel before acting on it): ${oneLine(prompt.text)}`,
     adaptersLine(selection.adapters),
     `Items: ${items.length}${more ? `, ${more} more not taken` : ""}`,
   ];
@@ -109,14 +110,14 @@ function summaryText(dir, selection, checkout) {
     const where = at(first ?? item.component);
     const column = first && first.line !== null && first.column !== null ? `:${first.column}` : "";
     const { x, y, width, height } = item.box;
-    out.push(`${item.index}. ${line(item.name)}${item.partial ? " (part of it)" : ""}${where === null ? "" : ` - ${where}${column}`} - ${round(width)}x${round(height)} at ${round(x)},${round(y)}`);
+    out.push(`${item.index}. ${oneLine(item.name)}${item.partial ? " (part of it)" : ""}${where === null ? "" : ` - ${where}${column}`} - ${round(width)}x${round(height)} at ${round(x)},${round(y)}`);
     if (item.component) {
       const file = at(item.component);
-      const chain = item.chain.map((each) => line(each.name)).join(" < ");
-      out.push(`   component: ${line(item.component.name)}${file === null ? "" : ` ${file}`}${chain ? `; chain: ${chain}` : ""}`);
+      const chain = item.chain.map((each) => oneLine(each.name)).join(" < ");
+      out.push(`   component: ${oneLine(item.component.name)}${file === null ? "" : ` ${file}`}${chain ? `; chain: ${chain}` : ""}`);
     }
   }
-  for (const { part, reason } of selection.absent) out.push(`Absent: ${line(part)}: ${line(reason)}`);
+  for (const { part, reason } of selection.absent) out.push(`Absent: ${oneLine(part)}: ${oneLine(reason)}`);
   const files = ["selection.json", "prompt.md"];
   for (const item of items) {
     files.push(`items/${item.index}/{${Object.values(item.files).filter(Boolean).map((path) => path.slice(path.lastIndexOf("/") + 1)).join(",")}}`);

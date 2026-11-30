@@ -74,9 +74,9 @@
 //                      `message`, sent from the window page's own script
 //   POST /v1/test/toolbar { action, name, value } (PROTO_TEST_SEAM=1 only): an act on the
 //                      window's toolbar by role and accessible name, as a click there does:
-//                      "select" an option of the combobox `name`, "fill" the spinbutton `name`,
-//                      "click" the button `name`, "press" the key `value` on the window's keyboard,
-//                      -> { done }; "read" -> the toolbar's visible state,
+//                      "select" an option of the combobox `name`, "fill" the textbox or
+//                      spinbutton `name`, "click" the button `name`, "press" the key `value` on
+//                      the window's keyboard, -> { done }; "read" -> the toolbar's visible state,
 //                      { drawn, collapsed, status, controls, aria } (overlay-page.mjs)
 //   POST /v1/test/pointer { action, x, y, toX, toY } (PROTO_TEST_SEAM=1 only): the window's
 //                      mouse "move"s to x, y, "click"s there or "drag"s from there to toX, toY,
@@ -84,7 +84,7 @@
 //   POST /v1/test/hold { action, step } (PROTO_TEST_SEAM=1 only): "arm" holds the next collection
 //                      before its step (collector.mjs's), "wait" answers once it is held there,
 //                      "release" lets it go on, each -> { done }; a stop releases every hold
-// The overlay (overlay.js), an init script on the window's context, asks the host by its binding,
+// The overlay (overlay.js), an init script on the window's page, asks the host by its binding,
 // one message at a time, each dispatched on its `type` (overlay.js's header lists them, and an
 // unknown one is answered { error } and changes nothing, as every message is while the host
 // stops): hello is answered { show: false } for any page that is not the window's, the window's
@@ -94,10 +94,14 @@
 // across reloads and switches, and selection { key, prompt } collects the page's pending
 // selection into the store, answering { id, items } once it is stored. A selection is taken only
 // with `key`, the window's overlay's signature of the state's nonce and the prompt (mac.mjs;
-// `prompt` null or at most 4,000 characters), each nonce once: any other is refused "a selection
-// is sent from the overlay's Send alone" and stores nothing. The collection runs in the window's
-// queue, one at a time ("a selection is already being collected"), none while a switch is queued
-// or running. Each change of the state is pushed to the window's page while it is on localhost.
+// `prompt` null or at most 4,000 characters): any other is refused "a selection is sent from the
+// overlay's Send alone" and stores nothing, and the first message so signed spends the nonce,
+// taken or not. The collection runs in the window's queue, one at a time (a second is refused "a
+// selection is already being collected"), none begun while a switch is queued or running ("a
+// switch is already running"); its line in the status ("Sent selection <id>: <n> items" or why it
+// failed) stands until the next selection or the page loads anew, a switch that only resizes the
+// page showing it again. Each change of the state is pushed to the window's page while it is on
+// localhost.
 // A window whose page or browser Daniel closes is dropped (status's window null, "no window")
 // while the host runs on; `proto open` opens a new one.
 // An error answers { error: "<one line>" }: 400 a bad body, target or URL (one off localhost is
@@ -129,10 +133,11 @@ import { checkLocalUrl, checkRuntimeDir, refuseTeamSession, runtimeDir, runtimeP
 import { agentChromeDriver, defaultAgentChromeUrl } from "./agent-chrome.mjs";
 import { planCapture, prepareOutDir, runCapture } from "./capture.mjs";
 import { collect } from "./collector.mjs";
-import { firstLine, launchedDriver } from "./launched.mjs";
+import { firstLine } from "./first-line.mjs";
+import { launchedDriver } from "./launched.mjs";
 import { checkMac, mintNonce } from "./mac.mjs";
 import { selectionStore } from "./payload.mjs";
-import { exportSelection } from "./summary.mjs";
+import { counted, exportSelection } from "./summary.mjs";
 
 refuseTeamSession();
 
@@ -176,9 +181,12 @@ let switching = 0;
 let statusLine = null;
 let collapsed = false;
 let placing = null;
-// Whether a selection is being collected, and the last one stored, { id, items }.
+// Whether a selection is being collected, the last one stored, { id, items }, and the last
+// collection's line, which stands until the next selection or the page loads anew: a switch that
+// only resizes the page shows it again.
 let selecting = false;
 let lastSelection = null;
+let collectionLine = null;
 
 // One window operation at a time, in the order they came.
 let queue = Promise.resolve();
@@ -269,6 +277,7 @@ function windowHooks() {
       if (!mine()) return;
       current = null;
       statusLine = null;
+      collectionLine = null;
     },
     onBlocked: (url) => {
       if (!mine()) return;
@@ -276,7 +285,9 @@ function windowHooks() {
       pushState();
     },
     onNavigated: () => {
-      if (mine() && switching === 0) statusLine = null;
+      if (!mine()) return;
+      collectionLine = null;
+      if (switching === 0) statusLine = null;
     },
     onMessage: (message, { own }) => overlayMessage(message, own && (mine() || placing === record) ? record : null),
   };
@@ -309,13 +320,16 @@ const messages = {
   },
   selection: (message, record) => {
     checkMessage(message, ["key", "prompt"]);
-    if (switching > 0) throw new Refusal(409, "a switch is already running");
     if (record !== current) throw new Refusal(409, "this page is not the prototyping window's");
     const { key, prompt } = message;
     const words = prompt === null || (typeof prompt === "string" && prompt.length <= promptLimit);
     if (!words || !checkMac(record.handle.key, record.nonce, "selection", prompt, key)) throw new Refusal(400, "a selection is sent from the overlay's Send alone");
-    if (selecting) throw new Refusal(409, "a selection is already being collected");
+    // The nonce is spent on the first message signed with it, taken or not, so a page can hold
+    // none back to hand over later. A refused one's successor goes with the state pushed when the
+    // collection or the switch that refused it ends.
     record.nonce = mintNonce();
+    if (selecting) throw new Refusal(409, "a selection is already being collected");
+    if (switching > 0) throw new Refusal(409, "a switch is already running");
     return select(record, prompt);
   },
 };
@@ -334,6 +348,7 @@ async function holdAt(step) {
 // The window `record`'s pending selection collected into the store, in the window's queue.
 async function select(record, prompt) {
   selecting = true;
+  collectionLine = null;
   statusLine = "Collecting selection...";
   pushState();
   let line = null;
@@ -343,13 +358,14 @@ async function select(record, prompt) {
       return store.add(({ dir: into, id, time }) => collect(record.handle.page(), record.driver, { dir: into, id, time, target: record.target, prompt, history: record.handle.history, step: holdAt }));
     });
     lastSelection = stored;
-    line = `Sent selection ${stored.id}: ${stored.items === 1 ? "1 item" : `${stored.items} items`}`;
+    line = `Sent selection ${stored.id}: ${counted(stored.items, "item")}`;
     return stored;
   } catch (error) {
     line = firstLine(error);
     throw error;
   } finally {
     selecting = false;
+    if (current === record) collectionLine = line;
     // A switch under way says its own line.
     if (switching === 0) statusLine = line;
     pushState();
@@ -410,12 +426,13 @@ async function place(url, target, project) {
     placing = null;
   }
   current = record;
+  collectionLine = null;
   if (old) await old.handle.close().catch(() => {});
   return windowAnswer(record);
 }
 
 // A window operation that switches to `target`: queued, and counted while it waits and runs; the
-// toolbar shows it running, then its error, or nothing.
+// toolbar shows it running, then its error, or the collection's line while that stands.
 function switched(target, operation) {
   switching++;
   statusLine = `Opening ${target.engine} at ${target.size}...`;
@@ -423,7 +440,7 @@ function switched(target, operation) {
   const done = async (error) => {
     switching--;
     if (error) statusLine = error instanceof Refusal ? error.message : firstLine(error);
-    else if (switching === 0) statusLine = null;
+    else if (switching === 0) statusLine = collectionLine;
     await readToolbarEngines();
     pushState();
   };
@@ -525,11 +542,15 @@ async function capture(body) {
   return run.finally(() => capturing.delete(plan.outDir));
 }
 
+function checkAction(action, actions) {
+  if (!actions.includes(action)) throw new Refusal(400, `unknown action ${JSON.stringify(action)}; the actions are ${actions.join(", ")}`);
+}
+
 const testActions = ["metrics", "navigate", "close-browser", "popup", "send"];
 
 async function testPage(body) {
   checkBody(body, ["action", "url", "message"]);
-  if (!testActions.includes(body.action)) throw new Refusal(400, `unknown action ${JSON.stringify(body.action)}; the actions are ${testActions.join(", ")}`);
+  checkAction(body.action, testActions);
   if (!current) throw new Refusal(400, noWindow);
   const window = current;
   if (body.action === "metrics") return window.handle.metrics();
@@ -548,7 +569,7 @@ const pointerActions = ["move", "click", "drag"];
 
 async function testPointer(body) {
   checkBody(body, ["action", "x", "y", "toX", "toY"]);
-  if (!pointerActions.includes(body.action)) throw new Refusal(400, `unknown action ${JSON.stringify(body.action)}; the actions are ${pointerActions.join(", ")}`);
+  checkAction(body.action, pointerActions);
   const needed = body.action === "drag" ? ["x", "y", "toX", "toY"] : ["x", "y"];
   if (needed.some((key) => !Number.isFinite(body[key]))) throw new Refusal(400, `${body.action} takes ${needed.join(", ")}, numbers`);
   if (!current) throw new Refusal(400, noWindow);
@@ -559,7 +580,7 @@ const holdActions = ["arm", "wait", "release"];
 
 async function testHold(body) {
   checkBody(body, ["action", "step"]);
-  if (!holdActions.includes(body.action)) throw new Refusal(400, `unknown action ${JSON.stringify(body.action)}; the actions are ${holdActions.join(", ")}`);
+  checkAction(body.action, holdActions);
   if (typeof body.step !== "string") throw new Refusal(400, `${body.action} takes step, a collection's step`);
   if (body.action === "arm") {
     const hold = {};
@@ -601,7 +622,7 @@ const toolbarActions = ["select", "fill", "click", "press", "read"];
 
 async function testToolbar(body) {
   checkBody(body, ["action", "name", "value"]);
-  if (!toolbarActions.includes(body.action)) throw new Refusal(400, `unknown action ${JSON.stringify(body.action)}; the actions are ${toolbarActions.join(", ")}`);
+  checkAction(body.action, toolbarActions);
   if (!["read", "press"].includes(body.action) && typeof body.name !== "string") throw new Refusal(400, `${body.action} takes name, the control's accessible name`);
   if (!current) throw new Refusal(400, noWindow);
   try {

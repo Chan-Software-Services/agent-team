@@ -1,5 +1,5 @@
 // The prototyping window's overlay (M3): plain DOM in the page, framework-blind, no build step.
-// The host adds it as an init script on the window's context (overlay-page.mjs's installOverlay),
+// The host adds it as an init script on the window's page (overlay-page.mjs's installOverlay),
 // so it is in before the page's own scripts in every engine; it runs in the top frame alone, and
 // draws itself only once the host has answered that this page is its window's. The init script puts
 // it in one closure after page/mac.js and the window's secret, which gives it protoWindowKey and
@@ -199,13 +199,17 @@
   let markReady;
   const ready = new Promise((resolve) => (markReady = resolve));
 
-  async function send(message) {
-    let answer;
+  // The host's answer to a message, { error } with one line when the call itself fails.
+  async function ask(message) {
     try {
-      answer = await window.__protoHost(message);
+      return await window.__protoHost(message);
     } catch (error) {
-      answer = { error: String(error?.message ?? error).split("\n")[0] };
+      return { error: String(error?.message ?? error).split("\n")[0] };
     }
+  }
+
+  async function send(message) {
+    const answer = await ask(message);
     if (answer?.show === true) update(answer);
     else if (answer?.error && state) {
       local.error = answer.error;
@@ -217,12 +221,7 @@
   // "Send": a trusted click alone sends, signed for this state's nonce.
   async function submit(event) {
     if (!event.isTrusted || !pending) return;
-    let answer;
-    try {
-      answer = await window.__protoHost({ type: "selection", key: sign(state.nonce, "selection", null), prompt: null });
-    } catch (error) {
-      answer = { error: String(error?.message ?? error).split("\n")[0] };
-    }
+    const answer = await ask({ type: "selection", key: sign(state.nonce, "selection", null), prompt: null });
     if (answer?.id) pending = null;
     else if (!state.selecting) {
       local.error = answer?.error ?? "the selection was not sent";

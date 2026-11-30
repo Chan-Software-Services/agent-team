@@ -16,11 +16,12 @@
 //   const window = await driver.open(url, target, storageState, hooks)
 //                              attached over the DevTools protocol (Playwright's connectOverCDP,
 //                              with noDefaults, so the Chrome's downloads, focus and media are left
-//                              at its own settings), the overlay's binding and init script added to the Chrome's default
-//                              context, then the host's own tab opened (the one it opened before,
-//                              when it is still open, else a new one) at the target's size, loaded
-//                              at `url` (loaded again when that moved it within its document, so the
-//                              overlay in it is this installation's) and brought to the front. The storage state is never
+//                              at its own settings), then the host's own tab opened (the one it
+//                              opened before, when it is still open, else a new one) with the
+//                              overlay's binding and init scripts (overlay-page.mjs's
+//                              installOverlay), at the target's size, loaded at `url` (loaded again
+//                              when that moved it within its document, so the overlay in it is this
+//                              installation's) and brought to the front. The storage state is never
 //                              written into the Agent Chrome. On a failure a tab it opened is
 //                              closed and it detaches; a reused tab stays
 //   hooks                      as launched.mjs's, but for onBlocked, which never runs here
@@ -48,8 +49,8 @@
 // A size is applied by one DevTools protocol session of the host's on its tab:
 // Emulation.setDeviceMetricsOverride (width, height, scale and the mobile flag) and
 // Emulation.setTouchEmulationEnabled; `window` clears both, and a device's user agent is not
-// applied. No other tab is navigated, sized or closed: the binding and the init script reach the
-// context's other tabs, where the overlay asks the host and is told not to show itself.
+// applied. No other tab is navigated, sized or closed, and none gets the overlay: the binding and
+// the kit (page/kit.js) reach the context's other tabs.
 import { localStorageState, isLocalUrl } from "./guards.mjs";
 import { watchHistory } from "./history.mjs";
 import { installOverlay, pageMetrics, pointerAction, popupReport, pushState, testLink, toolbarAction } from "./overlay-page.mjs";
@@ -91,12 +92,12 @@ export function agentChromeDriver({ address = defaultAgentChromeUrl } = {}) {
       const [context] = browser.contexts();
       const tab = { browser, context, page: null, session: null, owner: null, key: null, history: null };
       try {
-        tab.key = await installOverlay(context, () => tab.page, (message, info) => tab.owner?.hooks.onMessage?.(message, info) ?? { show: false });
         page = await findTab(context, tabId);
         if (!page) {
           page = await context.newPage();
           opened = true;
         }
+        tab.key = await installOverlay(page, (message, info) => tab.owner?.hooks.onMessage?.(message, info) ?? { show: false });
         const session = await context.newCDPSession(page);
         Object.assign(tab, { page, session, history: watchHistory(page) });
         tabId = (await session.send("Target.getTargetInfo")).targetInfo.targetId;

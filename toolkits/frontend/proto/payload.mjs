@@ -23,7 +23,7 @@ import { dirname, join } from "node:path";
 
 const kept = 20;
 const idForm = /^\d{8}-\d{6}-[1-9]\d*$/;
-const promptLimit = 120;
+const listedPromptLength = 120;
 
 const schema = new URL("selection.v1.schema.json", import.meta.url);
 // The schema's checker, from the toolkits' own packages (servers/install).
@@ -109,7 +109,7 @@ export function selectionStore(runtimeDir) {
         url: selection.url,
         items: selection.items.length,
         more: selection.more,
-        prompt: selection.prompt.text === null ? null : selection.prompt.text.split("\n")[0].slice(0, promptLimit),
+        prompt: selection.prompt.text === null ? null : selection.prompt.text.split("\n")[0].slice(0, listedPromptLength),
       }));
     },
     find(id) {

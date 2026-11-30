@@ -5,7 +5,8 @@
 //                                        response, requestfinished and requestfailed events
 //   history.loads()              how many times the page loaded a new document since it was watched
 //   await history.read()         { consoleSince: "load", networkSince: "load", console, network },
-//                                once the bodies being read are in (5 s each at most)
+//                                once the bodies of the requests finished by then are read (5 s
+//                                each at most)
 //
 // A load clears what came before its navigation: when a main-frame navigation is answered with a
 // new document (any answer but a redirect, a 204, a 205 or a download), every entry older than the
@@ -18,7 +19,9 @@
 // status, failure, durationMs, requestHeaderNames, contentType, body, bodyNote }: `url` at most
 // 2,000 characters; no header's value but the response's content type; `body` the response text of
 // a fetch or xhr request whose content type is JSON, at most 16 KiB ("truncated from <n> bytes"),
-// for the last 20 such requests alone, `bodyNote` saying why when one could not be read.
+// for the last 20 such requests alone, read once the request finishes, `bodyNote` saying why one
+// could not be read, or that it had not come yet.
+import { firstLine } from "./first-line.mjs";
 import { within } from "./within.mjs";
 
 const entryLimit = 300;
@@ -27,9 +30,9 @@ const bodyLimit = 16 * 1024;
 const bodyCount = 20;
 const bodyWaitMs = 5_000;
 const jsonType = /^[^;]*[/+]json\s*(;|$)/i;
+const notCome = "the body had not come when the selection was collected";
 
 const cut = (text) => (text.length > textLimit ? text.slice(0, textLimit) : text);
-const oneLine = (text) => String(text).split("\n")[0].replace(/^\w+\.\w+: /, "");
 
 export function watchHistory(page) {
   let count = 0;
@@ -120,17 +123,21 @@ export function watchHistory(page) {
     row.entry.status = response.status();
     row.entry.contentType = response.headers()["content-type"] ?? null;
     const type = row.entry.resourceType;
-    if ((type !== "fetch" && type !== "xhr") || !jsonType.test(row.entry.contentType ?? "")) return;
-    row.json = true;
-    const read = within(response.body(), bodyWaitMs, `the body did not come in ${bodyWaitMs / 1000} s`).then((body) => {
+    if ((type === "fetch" || type === "xhr") && jsonType.test(row.entry.contentType ?? "")) row.response = response;
+  });
+
+  const unread = (row, why) => {
+    row.entry.bodyNote = `the body could not be read: ${why}`;
+  };
+  // A finished request's body is there to take; one still coming is waited for by nobody.
+  const take = (row) => {
+    const read = within(row.response.body(), bodyWaitMs, `the browser gave none in ${bodyWaitMs / 1000} s`).then((body) => {
       // A character cut in half at the limit is left out.
       row.entry.body = body.length > bodyLimit ? new TextDecoder().decode(body.subarray(0, bodyLimit), { stream: true }) : body.toString("utf8");
       if (body.length > bodyLimit) row.entry.bodyNote = `truncated from ${body.length} bytes`;
-    }, (error) => {
-      row.entry.bodyNote = `the body could not be read: ${oneLine(error.message)}`;
-    }).finally(() => pending.delete(read));
+    }, (error) => unread(row, firstLine(error))).finally(() => pending.delete(read));
     pending.add(read);
-  });
+  };
 
   const ended = (request, failure) => {
     const row = requests.get(request);
@@ -138,6 +145,10 @@ export function watchHistory(page) {
     const { responseEnd } = request.timing();
     row.entry.durationMs = Math.round(responseEnd >= 0 ? responseEnd : Date.now() - row.started);
     row.entry.failure = failure;
+    row.ended = true;
+    if (!row.response) return;
+    if (failure === null) take(row);
+    else unread(row, failure);
   };
   page.on("requestfinished", (request) => ended(request, null));
   page.on("requestfailed", (request) => ended(request, request.failure()?.errorText ?? "the request failed"));
@@ -146,12 +157,17 @@ export function watchHistory(page) {
     loads: () => loads,
     async read() {
       await Promise.all(pending);
-      const bodies = new Set(network.filter((row) => row.json).slice(-bodyCount));
+      const bodies = new Set(network.filter((row) => row.response).slice(-bodyCount));
+      const entry = (row) => {
+        if (!row.response) return { ...row.entry };
+        if (!bodies.has(row)) return { ...row.entry, body: null, bodyNote: null };
+        return row.ended ? { ...row.entry } : { ...row.entry, bodyNote: notCome };
+      };
       return {
         consoleSince: "load",
         networkSince: "load",
         console: console_.map((each) => ({ ...each.entry })),
-        network: network.map((row) => (row.json && !bodies.has(row) ? { ...row.entry, body: null, bodyNote: null } : { ...row.entry })),
+        network: network.map(entry),
       };
     },
   };

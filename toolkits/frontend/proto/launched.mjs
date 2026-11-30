@@ -83,8 +83,6 @@ import { checkWebkitLibs, lacksLine } from "./webkit-libs.mjs";
 const loadTimeoutMs = 30_000;
 const followTimeoutMs = 10_000;
 
-export const firstLine = (error) => String(error?.message ?? error).split("\n")[0].replace(/^\w+\.\w+: /, "");
-
 export function launchedDriver(name, { headless = false } = {}) {
   const type = () => playwright()[name];
   const version = () => pinnedBrowsers().find((browser) => browser.name === name).browserVersion;
@@ -149,14 +147,13 @@ export const guardContext = (context, onBlocked) => context.route((address) => !
 async function openWindow(browser, url, target, storageState, hooks = {}) {
   const context = await browser.newContext(contextOptions(target, storageState));
   const blockedWaiters = new Set();
-  let page = null;
   try {
-    const key = await installOverlay(context, () => page, hooks.onMessage);
     await guardContext(context, (address) => {
       hooks.onBlocked?.(address);
       for (const resolve of blockedWaiters) resolve(address);
     });
-    page = await context.newPage();
+    const page = await context.newPage();
+    const key = await installOverlay(page, hooks.onMessage);
     const history = watchHistory(page);
     await page.goto(url, { waitUntil: "load", timeout: loadTimeoutMs });
     return makeWindow(browser, context, page, { key, history }, hooks, blockedWaiters);

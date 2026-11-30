@@ -5,7 +5,7 @@
 // host attaches: a localhost page in its default context, the one the host attaches to, and one
 // in an off-the-record context. It checks the target's availability and version, the host's own
 // tab opened at the window's URL in front while every other tab keeps its page and gets no
-// toolbar, even reloaded, a size applied by emulation and `window` clearing it, a switch away and
+// overlay, even reloaded, a size applied by emulation and `window` clearing it, a switch away and
 // `proto stop` leaving the Agent Chrome as it was, the host's tab reused, no cookie or storage
 // written into it, the tab on a page off localhost getting no toolbar and its binding refused,
 // the Chrome quitting while attached, and the frontend toolkit's MCP server
@@ -83,12 +83,11 @@ async function until(check, why, timeoutMs = 20_000) {
   assert.fail(`${why}: not in ${timeoutMs / 1000} s`);
 }
 
-// What a tab shows of the host, read over a session of the test's own: its overlay script, the
-// answer to its hello, its <proto-overlay> elements, the binding, and its size.
+// What a tab shows of the host, read over a session of the test's own: its overlay script, its
+// <proto-overlay> elements, the binding, and its size.
 const probe = `(async () => ({
   url: location.href,
   overlay: typeof window.__protoOverlay,
-  shown: window.__protoOverlay ? await window.__protoOverlay.ready : null,
   drawn: document.querySelectorAll("proto-overlay").length,
   binding: typeof window.__protoHost,
   width: innerWidth,
@@ -195,7 +194,7 @@ describe("a window on the Agent Chrome", () => {
         assert.equal(seen.url, tab.url, `${tab.url} keeps its page`);
         assert.deepEqual([seen.width, seen.height, seen.scale], [unattached[index].width, unattached[index].height, unattached[index].scale], `${tab.url} keeps its size`);
         assert.equal(seen.drawn, 0, `${tab.url} has no toolbar (reloaded: ${reload})`);
-        assert.notEqual(seen.shown, true, `${tab.url} was not told to show it`);
+        assert.equal(seen.overlay, "undefined", `${tab.url} has no overlay (reloaded: ${reload})`);
       }
     }
     assert.deepEqual((await tabs(chrome)).map((tab) => tab.url).sort(), [...before.map((tab) => tab.url), url].sort());

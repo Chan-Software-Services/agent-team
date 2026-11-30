@@ -1,20 +1,20 @@
-// The overlay's Playwright side, one for every engine's driver: the init script and the binding
-// on a context, the state pushed to a page, the test seam's acts on a page's toolbar, by role and
-// accessible name as Daniel's clicks are, and its reading of a page and its link to follow.
+// The overlay's Playwright side, one for every engine's driver: the init scripts and the binding
+// of the window's page, the state pushed to a page, the test seam's acts on a page's toolbar, by
+// role and accessible name as Daniel's clicks are, and its reading of a page and its link to
+// follow.
 //
-//   await installOverlay(context, ownPage, onMessage)
-//                              adds the binding window.__protoHost, the kit (page/kit.js) and the
-//                              overlay as init scripts on `context`, so every page and frame of it
-//                              has them before its own scripts (both run in the top frame alone),
-//                              and answers the secret this installation's overlay signs with
-//                              (mac.mjs), new each time: the overlay's init script is one closure
-//                              holding it, page/mac.js and overlay.js, so a page's scripts have no
-//                              name for any of them; each message is answered by
-//                              onMessage(message, { own }),
-//                              `own` true only for the main frame of ownPage(), the window's page
-//                              (null while it is not made yet), while that frame is on localhost
-//                              (guards.mjs's isLocalUrl); a page that is not it is answered
-//                              { show: false } to hello by the host
+//   await installOverlay(page, onMessage)
+//                              adds to `page`'s context the binding window.__protoHost and the kit
+//                              (page/kit.js) as an init script, and to `page`, the window's, the
+//                              overlay as one, so it has them before its own scripts at every load
+//                              (both run in the top frame alone); the overlay is in no other page.
+//                              Answers the secret this installation's overlay signs with (mac.mjs),
+//                              new each time: the overlay's init script is one closure holding it,
+//                              page/mac.js and overlay.js, so a page's scripts have no name for
+//                              any of them; each message is answered by onMessage(message,
+//                              { own }), `own` true only for the main frame of `page` while that
+//                              frame is on localhost (guards.mjs's isLocalUrl); a frame that is not
+//                              it is answered { show: false } to hello by the host
 //   kitSource()                the kit's source, to run in a page that has no init script of it
 //   pushState(page, state)     window.__protoOverlay.update(state) in `page` while it is on
 //                              localhost, else nothing; a page between documents is skipped, its
@@ -22,13 +22,13 @@
 //   await toolbarAction(page, { action, name, value })
 //                              the test seam's act on the page's toolbar: "select" the option
 //                              `value` (its value or its text) of the combobox `name`, "fill" the
-//                              spinbutton `name` with `value`, "click" the button `name`, each by
-//                              Playwright's role locators inside <proto-overlay>, "press" the key
-//                              `value` on the page's keyboard; "read" answers
+//                              textbox or spinbutton `name` with `value`, "click" the button
+//                              `name`, each by Playwright's role locators inside <proto-overlay>,
+//                              "press" the key `value` on the page's keyboard; "read" answers
 //                              { drawn, collapsed, status, controls, aria }: each control by its
-//                              accessible name, { role, value, disabled }, a toggle's pressed, and a combobox's
-//                              options [{ value, text, disabled, title }], from Playwright's aria
-//                              snapshot of the element, which `aria` holds
+//                              accessible name, { role, value, disabled }, a toggle's pressed, and
+//                              a combobox's options [{ value, text, disabled, title }], from
+//                              Playwright's aria snapshot of the element, which `aria` holds
 //   await pointerAction(page, { action, x, y, toX, toY })
 //                              the test seam's act of the page's mouse, trusted input in every
 //                              engine, in CSS pixels of the viewport: "move" to x, y, "click" there,
@@ -61,19 +61,20 @@ ${source("./overlay.js")}
 `;
 
 const actionTimeoutMs = 5_000;
-const roles = ["combobox", "spinbutton", "button"];
+const roles = ["combobox", "spinbutton", "textbox", "button"];
 
-export async function installOverlay(context, ownPage, onMessage) {
+export async function installOverlay(page, onMessage) {
   const secret = mintSecret();
+  const context = page.context();
   await context.exposeBinding("__protoHost", async (source, message) => {
-    const page = ownPage();
     // The window's page off localhost (the Agent Chrome's tab, which no route guards, or a
     // redirect) is any other page: no toolbar, and its scripts drive nothing.
-    const own = page !== null && source.page === page && source.frame === page.mainFrame() && isLocalUrl(source.frame.url());
+    const own = source.page === page && source.frame === page.mainFrame() && isLocalUrl(source.frame.url());
     return onMessage ? onMessage(message, { own }) : { show: false };
   });
   await context.addInitScript({ content: kitSource() });
-  await context.addInitScript({ content: overlaySource(secret) });
+  // The overlay, with its secret, goes to the window's page alone.
+  await page.addInitScript({ content: overlaySource(secret) });
   return secret;
 }
 
@@ -128,7 +129,8 @@ export async function toolbarAction(page, { action, name, value }) {
     if (!match) throw new Error(`the ${name} select has no option ${JSON.stringify(value)}`);
     await select.selectOption(match[0], options);
   } else if (action === "fill") {
-    await overlay.getByRole("spinbutton", { name, exact: true }).fill(String(value), options);
+    const named = (role) => overlay.getByRole(role, { name, exact: true });
+    await named("textbox").or(named("spinbutton")).fill(String(value), options);
   } else if (action === "click") {
     await overlay.getByRole("button", { name, exact: true }).click(options);
   } else if (action === "press") {

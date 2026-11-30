@@ -79,6 +79,7 @@ import { join, relative } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { inflateSync } from "node:zlib";
 import Ajv2020 from "../../../servers/node_modules/ajv/dist/2020.js";
+import { protocol } from "../../../toolkits/frontend/proto/client.mjs";
 import { repoRoot, startServer, tempDir } from "./mcp.mjs";
 import { owned, ownedPid } from "./process.mjs";
 
@@ -153,7 +154,7 @@ export function protoSession(t, { env = {} } = {}) {
     try {
       const answer = await request("GET", "/v1/status");
       // A host of another protocol, such as a test's stub, is not this one's to end.
-      return answer.status === 200 && answer.body.protocol === 2 ? answer.body.pid : null;
+      return answer.status === 200 && answer.body.protocol === protocol ? answer.body.pid : null;
     } catch {
       return null;
     }

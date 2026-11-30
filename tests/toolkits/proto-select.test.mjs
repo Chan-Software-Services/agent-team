@@ -19,7 +19,15 @@ import { startChrome } from "./helpers/chrome.mjs";
 import { repoRoot, tempDir } from "./helpers/mcp.mjs";
 import { owned } from "./helpers/process.mjs";
 import { pngPixel, pngSize, protoSession, readSelection } from "./helpers/proto.mjs";
+import { presets } from "../../toolkits/frontend/proto/catalogue.mjs";
+import { collect } from "../../toolkits/frontend/proto/collector.mjs";
+import { launchedDriver } from "../../toolkits/frontend/proto/launched.mjs";
+import { toolbarAction } from "../../toolkits/frontend/proto/overlay-page.mjs";
+import { playwright } from "../../toolkits/frontend/proto/playwright.mjs";
 import { checkoutPath } from "../../toolkits/frontend/proto/summary.mjs";
+
+// Playwright in this process finds the browsers where the host does (helpers/proto.mjs).
+if (process.env.PROTO_BROWSERS_PATH) process.env.PLAYWRIGHT_BROWSERS_PATH = process.env.PROTO_BROWSERS_PATH;
 
 const protoDir = join(repoRoot, "toolkits", "frontend", "proto");
 const engines = ["chromium", "firefox", "webkit"];
@@ -190,6 +198,61 @@ describe("a click and Send", () => {
       assert.ok(item.htmlLength > 20_000, `the full length, ${item.htmlLength}`);
     });
 
+    test(`${engine}: an element's picture is that element on a phone page the browser zooms out, one with no viewport of its own`, async (t) => {
+      const proto = protoSession(t);
+      const blue = [0, 0, 255];
+      // No <meta name="viewport">: 980 CSS pixels wide, shrunk onto the phone's 390.
+      const block = (id, left, colour) => `<div id="${id}" style="position:absolute;left:${left}px;top:80px;width:240px;height:120px;background:rgb(${colour})"></div>`;
+      const site = await fixture(t, {
+        "/": `<!doctype html><title>wide</title><body style="margin:0;width:980px;height:1200px;background:rgb(${background})">${block("near", 40, green)}${block("far", 600, blue)}`,
+      });
+      if (!(await proto.engine(t, engine))) return;
+      // The collector itself on a window of the driver's: Playwright's Firefox aims a click on a
+      // zoomed-out page elsewhere, so the toolbar cannot be driven there.
+      const driver = launchedDriver(engine, { headless: true });
+      const target = { engine, size: "phone", ...presets.phone };
+      const window_ = await driver.open(site.url, target, undefined, {});
+      t.after(() => window_.close());
+      const page = window_.page();
+      const zoom = 390 / (await page.evaluate(() => innerWidth));
+      assert.ok(zoom < 0.5, `the page is zoomed out: ${zoom}`);
+      // Playwright's Firefox pictures such a page at its full size, its top left corner alone.
+      const shown = engine === "firefox" ? 1 : zoom;
+      for (const [id, colour] of [["near", green], ["far", blue]]) {
+        await page.evaluate((each) => window.__protoPage.hold([document.getElementById(each)], "click", { kind: "point", x: 0, y: 0 }), id);
+        const dir = tempDir(`proto-${id}`);
+        await collect(page, driver, { dir, id: "20261115-120000-1", time: "2026-11-15T12:00:00.000Z", target, prompt: null, history: window_.history });
+        const { selection } = readSelection(dir);
+        assert.equal(selection.items[0].selector, `#${id}`);
+        if (engine === "firefox" && id === "far") {
+          assert.equal(selection.items[0].files.png, null);
+          assert.deepEqual(selection.absent.filter((each) => each.part === "items.1.png" || each.part === "items/1/element.png"), [{ part: "items/1/element.png", reason: "Firefox pictures a zoomed-out page at its full size, and the element is past that picture" }]);
+          continue;
+        }
+        const picture = join(dir, "items/1/element.png");
+        const { width, height } = pngSize(picture);
+        // Three device pixels to a screen pixel, a pixel more where an edge falls between two.
+        for (const [side, size, css] of [["width", width, 240], ["height", height, 120]]) {
+          assert.ok(Math.abs(size - css * shown * 3) <= 2, `#${id}: the picture's ${side} is ${size}, not about ${css * shown * 3}`);
+        }
+        for (const [x, y] of [[3, 3], [width >> 1, height >> 1], [width - 4, height - 4], [3, height - 4], [width - 4, 3]]) {
+          assert.deepEqual(pngPixel(picture, x, y), colour, `#${id}: element.png at ${x},${y} of ${width}x${height}`);
+        }
+      }
+    });
+
+    test(`${engine}: its pictures show a running animation where Send found it, not at its end`, async (t) => {
+      const proto = protoSession(t);
+      // Green for ten minutes, blue only once it ends.
+      const site = await fixture(t, { "/": document_("<style>#save { animation: turn 600s steps(1, end) forwards } @keyframes turn { to { background: rgb(0, 0, 255) } }</style>") });
+      if (!(await proto.engine(t, engine))) return;
+      await open(proto, site.url, `${engine}/phone`);
+      await pick(proto);
+      const dir = proto.selectionDir(await send(proto));
+      assert.deepEqual(pngPixel(join(dir, "page.png"), 45 * 3, 45 * 3), green);
+      assert.deepEqual(pngPixel(join(dir, "items/1/element.png"), 15, 15), green);
+    });
+
     test(`${engine}: the selection carries the page's console and network since it last loaded, and no header's value`, async (t) => {
       const proto = protoSession(t);
       let loads = 0;
@@ -268,6 +331,43 @@ describe("a click and Send", () => {
       assert.ok(at("gone").failure, "the failed request says why");
       assert.doesNotMatch(readFileSync(join(dir, "network.jsonl"), "utf8"), /request-header-value|response-header-value/);
       assert.deepEqual([selection.capabilities.consoleSince, selection.capabilities.networkSince], ["load", "load"]);
+    });
+
+    test(`${engine}: a response body that came late is carried, and one that was cut off or is still coming says so`, async (t) => {
+      const proto = protoSession(t);
+      let finished;
+      const done = new Promise((resolve) => (finished = resolve));
+      const begun = (then) => (request, response) => {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.write('{"part":', () => then(request, response));
+      };
+      const site = await fixture(t, {
+        "/": document_(`<script>
+  fetch("/open.json");
+  const cut = fetch("/cut.json").then((answer) => answer.text()).catch(() => {});
+  const late = fetch("/late.json").then((answer) => answer.text());
+  Promise.all([cut, late]).then(() => fetch("/done"));
+</script>`),
+        // Later than any wait that begins at its headers would give it.
+        "/late.json": begun((request, response) => setTimeout(() => response.end("1}"), 6_000)),
+        "/cut.json": begun((request) => setTimeout(() => request.socket.destroy(), 200)),
+        "/open.json": begun(() => {}),
+        "/done": (request, response) => {
+          response.end();
+          finished();
+        },
+      });
+      if (!(await proto.engine(t, engine))) return;
+      await open(proto, site.url, `${engine}/laptop`);
+      await done;
+      await pick(proto);
+      const dir = proto.selectionDir(await send(proto));
+      const requests = readFileSync(join(dir, "network.jsonl"), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+      const at = (path) => requests.find((entry) => entry.url === `${site.url}${path}`);
+      assert.deepEqual([at("late.json").body, at("late.json").bodyNote], ['{"part":1}', null]);
+      assert.equal(at("cut.json").body, null, JSON.stringify(at("cut.json")));
+      assert.match(at("cut.json").bodyNote ?? "", /^the body could not be read: ./);
+      assert.deepEqual([at("open.json").status, at("open.json").body, at("open.json").bodyNote], [200, null, "the body had not come when the selection was collected"]);
     });
   }
 });
@@ -425,6 +525,40 @@ describe("a page's own script", () => {
       const listed = await proto.selections();
       assert.deepEqual(listed.map((each) => [each.id, each.prompt]), [[report.sent.id, null]]);
     });
+
+    test(`${engine}: a Send held back until a switch runs is refused, and is not taken later`, async (t) => {
+      const proto = protoSession(t);
+      // The page holds back Daniel's first message, begins a resize, hands the message over while
+      // it runs, behind a forged copy, then again once it is over.
+      const site = await reporting(t, `<script>{
+  const host = window.__protoHost;
+  let held = false;
+  window.__protoHost = async (message) => {
+    if (message.type !== "selection" || held) return host(message);
+    held = true;
+    const [, forged, during] = await Promise.all([
+      host({ type: "set_target", target: "1280x800" }),
+      host({ ...message, key: "0".repeat(64) }),
+      host(message),
+    ]);
+    while ((await host({ type: "hello" })).switching) await new Promise((resolve) => setTimeout(resolve, 25));
+    const later = await host(message);
+    fetch("/report", { method: "POST", body: JSON.stringify({ forged, during, later }) });
+    return during;
+  };
+}</script>`);
+      if (!(await proto.engine(t, engine))) return;
+      await open(proto, site.url, `${engine}/laptop`);
+      await pick(proto);
+      await proto.toolbar("click", { name: "Send" });
+      assert.deepEqual(await site.report(), { forged: { error: refused }, during: { error: "a switch is already running" }, later: { error: refused } });
+      assert.deepEqual(await proto.selections(), []);
+      // The overlay has the next nonce, so Daniel's next Send is taken.
+      await proto.toolbarUntil(idle, "the switch over");
+      await pick(proto);
+      await send(proto);
+      assert.equal((await proto.selections()).length, 1);
+    });
   }
 });
 
@@ -530,6 +664,31 @@ describe("Click mode", () => {
   }
 });
 
+describe("the toolbar seam", () => {
+  for (const engine of engines) {
+    test(`${engine}: fills a text box of the toolbar by its name, as it does a number's`, async (t) => {
+      const proto = protoSession(t);
+      const site = await fixture(t, {
+        // A stand-in toolbar: the shipped one has no text box to type in yet.
+        "/": `<!doctype html><meta charset="utf-8"><proto-overlay></proto-overlay><script>
+  document.querySelector("proto-overlay").attachShadow({ mode: "open" }).innerHTML =
+    '<div role="toolbar" aria-label="Prototype targets"><textarea aria-label="Prompt"></textarea><input type="number" aria-label="Width"></div>';
+</script>`,
+      });
+      if (!(await proto.engine(t, engine))) return;
+      // The driver alone, with no overlay of its own over the stand-in.
+      const browser = await playwright()[engine].launch({ headless: true });
+      t.after(() => browser.close());
+      const page = await browser.newPage();
+      await page.goto(site.url);
+      await toolbarAction(page, { action: "fill", name: "Prompt", value: "make it taller" });
+      await toolbarAction(page, { action: "fill", name: "Width", value: "320" });
+      const { controls } = await toolbarAction(page, { action: "read" });
+      assert.deepEqual([controls.Prompt, controls.Width], [{ role: "textbox", value: "make it taller", disabled: false }, { role: "spinbutton", value: "320", disabled: false }]);
+    });
+  }
+});
+
 // "Send", its collection held before `step` until the caller releases it.
 const sendHeld = async (proto, step) => {
   await proto.hold("arm", step);
@@ -602,6 +761,26 @@ describe("a collection", () => {
       assert.deepEqual([selection.viewport.width, selection.files.page], [1440, "page.png"]);
       assert.deepEqual(pngSize(join(proto.selectionDir(stored.id), "page.png")), { width: 1440, height: 900 });
       assert.equal((await proto.page("metrics")).innerWidth, 390);
+    });
+
+    test(`${engine}: its line stays through a resize that waited for it, until the page loads anew`, async (t) => {
+      const proto = protoSession(t);
+      const site = await fixture(t, { "/": document_(button("remove", 120, "Remove", `document.querySelector("#save")?.remove();`)) });
+      if (!(await proto.engine(t, engine))) return;
+      await open(proto, site.url, `${engine}/laptop`);
+      await pick(proto);
+      await sendHeld(proto, "describe");
+      await proto.pointer("click", below);
+      // The laptop's own context at another size: the same page, only resized.
+      const switching = proto.run(["set", "1280x800"]);
+      await proto.toolbarUntil((read) => read.controls.Engine?.disabled === true, "the switch queued");
+      await proto.hold("release", "describe");
+      assert.equal((await switching).status, 0);
+      assert.equal((await proto.page("metrics")).innerWidth, 1280);
+      const resized = await proto.toolbarUntil(idle, "the switch over");
+      assert.equal(resized.status, "the selected element left the page; select again");
+      await proto.toolbar("click", { name: "Reload" });
+      await proto.toolbarUntil((read) => idle(read) && read.status === null, "no line over the page loaded anew");
     });
 
     test(`${engine}: leaves out what a page that loads anew took with it`, async (t) => {

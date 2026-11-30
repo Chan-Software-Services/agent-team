@@ -46,7 +46,8 @@ import { mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { launchedEngines, presets, resolveTarget, sizeText, targetText } from "./catalogue.mjs";
 import { checkLocalUrl, isLocalUrl } from "./guards.mjs";
-import { contextOptions, firstLine, guardContext } from "./launched.mjs";
+import { firstLine } from "./first-line.mjs";
+import { contextOptions, guardContext } from "./launched.mjs";
 import { within } from "./within.mjs";
 
 const agentChromeRefusal = "the Agent Chrome is Daniel's window; a capture uses launched engines";
