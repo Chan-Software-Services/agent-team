@@ -891,7 +891,7 @@ passes() {
   guard -0 "cd ~/.config/agent-team"
 }
 
-HOME_GIT="the team home's records change only through the team's own scripts and the assistant (a git push, commit, fetch, merge, pull, update-ref or reset run in the team home, or a git push into it)"
+HOME_GIT="the team home's records change only through the team's own scripts and the assistant (a git push, commit, fetch, merge, pull, update-ref or reset run in the team home, or a git push into it; one beside a git push or env the guard cannot read plainly is refused as one)"
 
 # The hook on a Bash call of <command> run in <cwd>, as Claude Code sends it: guard_in <cwd> <status> <command>
 guard_in() {
@@ -923,13 +923,27 @@ guard_in() {
       'r='"$home"'; git push "$r" HEAD:refs/heads/dev' 'r='"$home"'; git push --repo="$r"' \
       'r=file://'"$home"'; git push "$r" HEAD:dev' \
       "env -C $home git commit -m x" "env --chdir=$home git push origin HEAD:refs/heads/dev" \
-      "env -C $home bash -c 'git push'" "env -iC$home git fetch" "env --chdir ${home%/*} git -C ${home##*/} pull" \
+      "env -C $home bash -c 'git push'" "env -0C$home git fetch" "env --chdir ${home%/*} git -C ${home##*/} pull" \
       "git push --repo=origin $home HEAD:refs/heads/dev" "git -C ~/wt push --repo origin $home HEAD:refs/heads/dev" \
       "env -C ~/wt bash -c 'cd $home${nl}git commit -m x'" "env --chdir=/tmp sh -c \"cd $home${nl}git push origin HEAD:refs/heads/dev\"" \
       "env -C \"\$d\" bash -c 'cd $home${nl}git commit -m x'" \
       "git push -qo ci.skip $home HEAD:refs/heads/dev" "git -C ~/wt push --recurse-submodules check $home HEAD:dev" \
-      "git push --repo=$home -qo ci.skip" "git push --repo $home --recurse-submodules no" "git push --rep=$home"
+      "git push --repo=$home -qo ci.skip" "git push --repo $home --recurse-submodules no" "git push --rep=$home" \
+      "env -C ~/wt bash -c 'true${nl}git commit -m x${nl}cd $home${nl}timeout 5 git commit -m x'" \
+      "env -C ~/wt bash -c 'true${nl}git commit -m x${nl}cd $home${nl}env -C . git commit -m x'" \
+      "env -C ~/wt bash -c 'cd $home${nl}bash -c \"true${nl}git commit -m x\"'" \
+      "env -C ~/wt bash -c 'cd $home${nl}trap \"git commit -m x\" EXIT'" "d=$home; env -C ~/wt bash -c \"cd \$d${nl}git commit -m x\"" \
+      "d=$home; env -C \"\$d\" bash -c 'git commit -m x'" \
+      "env -C $home bash <<'EOF'${nl}git commit -m x${nl}EOF" "echo 'git commit -m x' | env -C $home bash"
   done
+  # Closed by default (Daniel's decision): a git push or env the row cannot read plainly is
+  # refused, wherever it runs.
+  refuses_as builder "$HOME_GIT" "" \
+    "env -C $home bash -c 'cd ~/wt${nl}git commit -m x'" "env -C ~/wt timeout 5 git commit -m x" \
+    "echo x | env -C ~/wt xargs git commit -m" "env -C ~/wt -- git push origin HEAD:feat/T1-x" "env -S 'git push origin x'" \
+    'env -C "$d" git -C ~/wt commit -m x' "env --ch=$home git commit -m x" "env -C ~/wt npm test && env -C ~/wt sh -c 'npm test' && git -C ~/wt push" \
+    "git push --receive-pack=x origin HEAD:feat/T1-x" "git push --dry origin HEAD:feat/T1-x" "git push -qo ci.skip origin HEAD" \
+    'git push "$r" HEAD:feat/T1-x' "git push origin --mystery HEAD"
   # A worker whose directory is in the team home, or whose env moves it there: env keeps the last
   # directory it is given, read from where env starts.
   AGENT_TEAM_ROLE=builder guard_in "$home" -2 "env -C /tmp -C . git commit -m x"
@@ -980,8 +994,11 @@ guard_in() {
     "git -C ~/wt fetch $home dev" "git push https://github.com/o/r HEAD:x" "git push git@github.com:o/r.git HEAD:x" \
     "cd $home/tasks && ls; cd $HOME/wt && git commit -m x" "cd $home && git log -1; cd ~/wt && git push origin HEAD" \
     'r=origin; git push "$r" HEAD:feat/T1-x' "env -C ~/wt git commit -m x" "env -C $home git log -1" \
-    "git push --repo=$home origin HEAD:feat/T1-x" "env -C $home bash -c 'cd ~/wt${nl}git commit -m x'" \
-    "env -C $home -C . git commit -m x"; do
+    "git push --repo=$home origin HEAD:feat/T1-x" "env -C $home -C . git commit -m x" \
+    "git push -q origin HEAD:refs/heads/feat/T1-x" "git push --set-upstream origin feat/T1-x" "git push -uq origin feat/T1-x" \
+    "git push -o ci.skip origin feat/T1-x" "git push --push-option=ci.skip --follow-tags origin feat/T1-x" "git push" \
+    "env -u NODE_OPTIONS git push origin feat/T1-x" "env GIT_TRACE=1 git -C ~/wt push -q origin feat/T1-x" \
+    "env -C ~/wt npm test && git -C ~/wt push origin feat/T1-x" "env -C ~/wt bash -c 'npm test'"; do
     for role in builder ops ""; do
       AGENT_TEAM_ROLE=$role guard -0 "$command"
       assert_equal "$stderr" ""

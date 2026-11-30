@@ -12,8 +12,7 @@ directories a relative one is read against, as Bases, those of _candidates or, p
 follow, the rest) and Unread, which either raises, and find_paths (find's start paths among its
 words).
 bin/lib/command_rules.py's team-home-git row reads where a git command runs and what its paths name
-by expand, reachable and Unread too, on the call and on a command string as a call of its own, and
-by bases_at (the directories a relative path of one
+by expand, reachable and Unread too, and by bases_at (the directories a relative path of one
 command is read from: in a plain sequence the cwd and each cd before it in order, else those of
 _candidates) and within (whether a resolved path is a root or under it).
 A recursive delete passes only when every path it deletes resolves strictly inside a root (the
