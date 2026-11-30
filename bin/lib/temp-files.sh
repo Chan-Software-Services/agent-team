@@ -38,7 +38,7 @@
 # script's errexit, and an exit in it (die's included) ends the shell with that status; the
 # paths are removed after the action, or, when the action exits or a command in it fails under
 # errexit, before the shell ends, so an action may read a file team_mktemp made. An EXIT trap the
-# script set before it sourced this file (hooks/denial-log's, the library's team_guard_exit) is
+# script set before it sourced this file (hooks/denial-log's, bin/lib/guard.sh's guard_exit) is
 # taken as its exit action. A subshell that calls team_exit_trap has an EXIT trap of its own, which
 # runs that action alone and removes nothing.
 # A script that ends by exec runs no EXIT trap, so it calls team_tmp_clean before the exec.

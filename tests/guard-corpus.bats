@@ -30,94 +30,17 @@
 # to fixtures.
 
 load helpers/common
+load helpers/guard-corpus
 
-CORPUS=$BATS_TEST_DIRNAME/fixtures/guard-corpus/allowed.jsonl
+CORPUS=$GUARD_CORPUS/allowed.jsonl
 ROLES=(builder planner reviewer ops coordinator assistant gate)
-ASSISTANT=1570000000000000100
-THREAD=1570000000000000201
-SESSION=0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
 
-# The sessions' world: this machine holds the lease, a worktree with a task directory, the
-# session's job directory, a task's directory in the team home, and the assistant's channel, a
-# thread of it in its thread list that a fake Discord answers as a thread of that channel (GET
-# channels/<thread>, which the Discord guard reads at every call), and a report it may attach.
+# The sessions' world (tests/helpers/guard-corpus.bash): this machine holds the lease, a worktree
+# with a task directory, the session's job directory, a task's directory in the team home, and
+# the assistant's channel, a thread of it in its thread list that a fake Discord answers as a
+# thread of that channel, and a report it may attach.
 setup() {
-  sandbox
-  hold_lease home-pc >/dev/null
-  WT=$HOME/code/.claude/worktrees/1 JOB=$HOME/.claude/jobs/0a1b2c3d TASK_DIR=$TEAM_HOME/tasks/T12
-  mkdir -p "$WT/.scratch/task/work" "$WT/front-end/test-results" "$WT/front-end/dist" "$WT/.stack-logs" \
-    "$JOB/tmp/replay" "$TASK_DIR" "$TEAM_HOME/assistant/research" "$HOME/.local/state/agent-team"
-  echo "# Report" >"$TEAM_HOME/assistant/research/2026-01-02-widget-counts.md"
-  echo "$THREAD" >"$HOME/.local/state/agent-team/assistant-threads"
-  export TEAM_ASSISTANT_CHANNEL=$ASSISTANT
-  jq -n --arg id "$THREAD" --arg parent "$ASSISTANT" '{id: $id, type: 11, parent_id: $parent, name: "x"}' \
-    >"$BATS_TEST_TMPDIR/thread.json"
-  stub_script curl <<EOF
-if [[ \${*: -1} == https://discord.com/api/v10/channels/$THREAD ]]; then
-  cat "$BATS_TEST_TMPDIR/thread.json"
-else
-  echo "curl: (22) The requested URL returned error: 404" >&2
-  exit 22
-fi
-EOF
-}
-
-# The settings files a <role>'s session loads its hooks from, in this checkout: settings_of <role>
-settings_of() {
-  case $1 in
-    builder | planner | reviewer | ops) printf '%s\n' "$REPO_ROOT/settings/worker.json" "$REPO_ROOT/settings/$1.json" ;;
-    coordinator) echo "$REPO_ROOT/coordinator.settings.json" ;;
-    assistant) echo "$REPO_ROOT/assistant.settings.json" ;;
-    gate) echo "$REPO_ROOT/bin/lib/gate-claude-settings.json" ;;
-  esac
-}
-
-# What a <role>'s session has in its environment when a hook runs, its settings' AGENT_TEAM_ROLE
-# (a gate agent has none) and no CLAUDE_CODE_TMPDIR, so session-records-guard and @CLAUDE_TMP@
-# read the same temporary directory: session <role>
-session() {
-  export CLAUDE_PROJECT_DIR=$WT CLAUDE_JOB_DIR=$JOB AGENT_TEAM_TASK=T12
-  unset AGENT_TEAM_ROLE CLAUDE_CODE_TMPDIR
-  case $1 in
-    builder | planner | reviewer | ops | coordinator | assistant) export AGENT_TEAM_ROLE=$1 ;;&
-    coordinator | assistant) export CLAUDE_PROJECT_DIR=$TEAM_HOME ;;&
-    coordinator | assistant | gate) unset AGENT_TEAM_TASK ;;
-  esac
-}
-
-# Each run a <role>'s settings ask for on the corpus, one a line, its fields parted by the unit
-# separator (no blank, so an empty field, as an entry with no matcher has, stays one): the corpus line's
-# number, the settings file, the entry's matcher, the hook's command as written, the shell line
-# that runs it (its placeholders filled, its args quoted after it) and the hook's input; a corpus
-# line of the role that no entry's matcher takes has "-" for its file; with local, only the
-# corpus's local lines: plan <role> [local]
-plan() {
-  local files
-  mapfile -t files < <(settings_of "$1")
-  jq -rn --arg role "$1" --arg only "${2:-}" --rawfile corpus "$CORPUS" --arg root "$REPO_ROOT" --arg wt "$WT" --arg job "$JOB" \
-    --arg home "$TEAM_HOME" --arg task "$TASK_DIR" --arg channel "$ASSISTANT" --arg thread "$THREAD" \
-    --arg session "$SESSION" --arg claude_tmp "${TMPDIR:-/tmp}/claude-$(id -u)" '
-    def fill($map): reduce ($map | to_entries[]) as $e (.; split($e.key) | join($e.value));
-    # A matcher of names and bars is a list of exact names; any other is a regular expression.
-    def takes($tool): . as $m
-      | if $m == null or $m == "" or $m == "*" then true
-        elif ($m | test("^[A-Za-z0-9_|]+$")) then ($m | split("|") | index($tool)) != null
-        else ($tool | test($m)) end;
-    {"@WORKTREE@": $wt, "@JOB@": $job, "@TEAM_HOME@": $home, "@TEAM_CODE@": $root,
-      "@ASSISTANT_CHANNEL@": $channel, "@ASSISTANT_THREAD@": $thread, "@SESSION@": $session,
-      "@CLAUDE_TMP@": $claude_tmp} as $values
-    | {"@TEAM_CODE@": $root, "$HOME/agent-team": $root, "@TASK_DIR@": $task, "@WORKTREE@": $wt} as $paths
-    | [inputs as $s | input_filename as $file | $s.hooks.PreToolUse // [] | .[]
-        | .matcher as $matcher | .hooks[] | {$file, $matcher, command, args: (.args // [])}] as $entries
-    | $corpus | split("\n") | to_entries[] | select(.value != "") | (.key + 1) as $n | (.value | fromjson)
-    | select((.roles | index($role)) and ($only != "local" or .local == true))
-    | (walk(if type == "string" then fill($values) else . end)) as $case
-    | [$entries[] | select(.matcher | takes($case.tool))] as $seen
-    | if ($seen | length) == 0 then [$n, "-", "", "", "", ""] | map(tostring) | join("\u001f")
-      else $seen[] | [($n | tostring), (.file | ltrimstr($root + "/")), (.matcher // ""), .command,
-        ([.command | fill($paths)] + [.args[] | fill($paths) | @sh] | join(" ")),
-        ({hook_event_name: "PreToolUse", session_id: $session, cwd: ($case.cwd // $wt), tool_name: $case.tool, tool_input: $case.input} | tojson)]
-        | join("\u001f") end' "${files[@]}"
+  guard_world
 }
 
 # Every call of the corpus a <role> makes reaches a hook of its settings, and each hook passes it

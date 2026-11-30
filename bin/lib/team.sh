@@ -20,22 +20,20 @@
 # DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER, PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL, ASSISTANT_CHANNEL, OPS_REQUEST_MAX_AGE, and
 # LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, and LEDGER_INBOX_DUE for refresh_inbox.
 # It sources bin/lib/github-login.sh, whose header lists what it provides: the GitHub logins' functions and arrays,
-# and bin/lib/temp-files.sh, whose header lists its own: team_mktemp, team_tmp_add, team_tmp_rm, team_tmp_clean, team_exit_trap and team_exit_action.
+# and bin/lib/temp-files.sh, whose header lists its own: team_mktemp, team_tmp_add, team_tmp_rm, team_tmp_clean, team_exit_trap and team_exit_action;
+# and, in a guard hook, bin/lib/guard.sh, whose header lists its own: guard_check, guard_undecided and guard_at.
 # Exit codes: 0 done, 1 refused or a check failed, 2 usage error, 75 try again later; a guard hook
 # that sets team_guard (below) exits 2 for every exit of its but 0.
 # shellcheck shell=bash
 
 # A guard hook decides or refuses: a PreToolUse hook of bin/hooks/ sets team_guard to its name
-# before sourcing, and any exit of its but 0 and 2, this library's own refusals and a failed
-# command under set -e included, then ends as an exit 2 with one line on stderr saying so, so the
-# call is blocked even where its settings entry does not block on a failure. Read by Bash 3.2 too.
+# before sourcing, and bin/lib/guard.sh, sourced first, gives it its checks report and the EXIT
+# trap that ends any exit of its but 0 and 2, this library's own refusals and a failed command
+# under set -e included, as an exit 2 with one line on stderr saying so, so the call is blocked
+# even where its settings entry does not block on a failure. Read by Bash 3.2 too.
 if [[ -n ${team_guard:-} ]]; then
-  team_guard_exit() {
-    [[ $1 != 0 && $1 != 2 ]] || return 0
-    echo "Blocked by $team_guard: it failed with exit $1 before it could decide, and a guard that cannot decide refuses; report it as BLOCKED and do not reach it another way." >&2
-    exit 2
-  }
-  trap 'team_guard_exit $?' EXIT
+  # shellcheck source=bin/lib/guard.sh
+  source "$(dirname "${BASH_SOURCE[0]}")/guard.sh"
 fi
 
 # PWD names a directory other than ".", or none, once the one the shell is in is deleted. Read by
@@ -105,9 +103,14 @@ die() {
   exit 1
 }
 
-# Refuse a malformed command line.
+# Refuse a malformed command line; in a guard hook that has started its checks, could not decide
+# at arguments (bin/lib/guard.sh).
 usage_error() {
   echo "${0##*/}: $*" >&2
+  if [[ -n ${team_guard:-} && -n ${_guard_checks:-} ]]; then
+    guard_check arguments
+    guard_undecided
+  fi
   exit 2
 }
 

@@ -190,20 +190,20 @@ refuses_wrapped() {
 
 @test "a refusal with an allowed way tells a worker to report it and go on by it, and a gate agent or the assistant not to reach it another way" {
   AGENT_TEAM_ROLE=builder guard -2 "pkill -f vite"
-  assert_equal "$stderr" "Blocked by command-guard: a kill by name or pattern (pkill), $BY_NAME; the allowed way: $KILL_WAY. A guardrail: report it as BLOCKED, saying you took the allowed way, and go on only by that way."
+  assert_equal "$stderr" "Blocked by command-guard: a kill by name or pattern (pkill), $BY_NAME; the allowed way: $KILL_WAY. A guardrail: report it as BLOCKED, saying you took the allowed way, and go on only by that way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:kill-by-name."
   guard -2 "pkill -f vite"
-  assert_equal "$stderr" "Blocked by command-guard: a kill by name or pattern (pkill), $BY_NAME; the allowed way: $KILL_WAY. A guardrail: do not reach it another way."
+  assert_equal "$stderr" "Blocked by command-guard: a kill by name or pattern (pkill), $BY_NAME; the allowed way: $KILL_WAY. A guardrail: do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:kill-by-name."
   # Only the four worker roles' prompts say to go on by the allowed way, so every worker role is
   # told to, and a session of any other role, as the assistant is, is told what a gate agent is.
   local role
   for role in planner reviewer ops; do
     AGENT_TEAM_ROLE=$role guard -2 "pkill -f vite"
-    assert_equal "$stderr" "Blocked by command-guard: a kill by name or pattern (pkill), $BY_NAME; the allowed way: $KILL_WAY. A guardrail: report it as BLOCKED, saying you took the allowed way, and go on only by that way."
+    assert_equal "$stderr" "Blocked by command-guard: a kill by name or pattern (pkill), $BY_NAME; the allowed way: $KILL_WAY. A guardrail: report it as BLOCKED, saying you took the allowed way, and go on only by that way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:kill-by-name."
   done
   AGENT_TEAM_ROLE=assistant guard -2 "pkill -f vite"
-  assert_equal "$stderr" "Blocked by command-guard: a kill by name or pattern (pkill), $BY_NAME; the allowed way: $KILL_WAY. A guardrail: do not reach it another way."
+  assert_equal "$stderr" "Blocked by command-guard: a kill by name or pattern (pkill), $BY_NAME; the allowed way: $KILL_WAY. A guardrail: do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:kill-by-name."
   # A row with no allowed way keeps its suffix, with a role or without.
-  local today="Blocked by command-guard: the coordinator's commands (team-ask, team-answer, team-inbox, team-thread T<n>, team-thread archive and team-run-approved); a guardrail, so report it as BLOCKED and do not reach it another way."
+  local today="Blocked by command-guard: the coordinator's commands (team-ask, team-answer, team-inbox, team-thread T<n>, team-thread archive and team-run-approved); a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
   AGENT_TEAM_ROLE=builder guard -2 "team-inbox"
   assert_equal "$stderr" "$today"
   guard -2 "team-inbox"
@@ -212,9 +212,9 @@ refuses_wrapped() {
 
 @test "a kill comes after the existing rows, so a call with both names the earlier row" {
   guard -2 "pkill -f x; team-inbox"
-  assert_equal "$stderr" "Blocked by command-guard: the coordinator's commands (team-ask, team-answer, team-inbox, team-thread T<n>, team-thread archive and team-run-approved); a guardrail, so report it as BLOCKED and do not reach it another way."
+  assert_equal "$stderr" "Blocked by command-guard: the coordinator's commands (team-ask, team-answer, team-inbox, team-thread T<n>, team-thread archive and team-run-approved); a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
   guard -2 "kill \$P; pkill x"
-  assert_equal "$stderr" "Blocked by command-guard: a kill by name or pattern (pkill), $BY_NAME; the allowed way: $KILL_WAY. A guardrail: do not reach it another way."
+  assert_equal "$stderr" "Blocked by command-guard: a kill by name or pattern (pkill), $BY_NAME; the allowed way: $KILL_WAY. A guardrail: do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:kill-by-name."
 }
 
 NOT_YOURS="which is not yours to stop"
@@ -246,7 +246,7 @@ UNPROVEN="its owner or working directory cannot be read, so it is not proven you
   refuses "a kill of PID $sibling, $NOT_YOURS: its working directory, $WT-other, is outside your worktree and your job's tmp" \
     "$LITERAL_WAY" "kill $sibling"
   AGENT_TEAM_ROLE=builder guard -2 "kill $out"
-  assert_equal "$stderr" "Blocked by command-guard: a kill of PID $out, $NOT_YOURS: its working directory, $OUT, is outside your worktree and your job's tmp; the allowed way: $LITERAL_WAY. A guardrail: report it as BLOCKED, saying you took the allowed way, and go on only by that way."
+  assert_equal "$stderr" "Blocked by command-guard: a kill of PID $out, $NOT_YOURS: its working directory, $OUT, is outside your worktree and your job's tmp; the allowed way: $LITERAL_WAY. A guardrail: report it as BLOCKED, saying you took the allowed way, and go on only by that way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:kill-literal-pid."
 }
 
 @test "with no worktree and no job tmp, a live literal PID of the user's is refused as outside" {
