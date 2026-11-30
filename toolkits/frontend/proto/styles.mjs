@@ -9,13 +9,13 @@
 //       lowest priority first (<cdp or stylesheet walk>)": each rule that matches the element and
 //       declares something as "### `<selector>` - <file>[, specificity <a>,<b>,<c> (the walk)]
 //       [, @layer <name>][, @container <condition>]" over
-//       "- <property>: <value>[ !important][ [overridden]]", the element's own style last as
-//       "### element.style"; "(none)" when there is no such rule, "Not collected: <why>." when
-//       they could not be read. A nested rule's selector stands inside its parents', as
-//       "<parent> { <selector> }". A rule's line is not given, and no rule the element only
-//       inherits from or the browser's own is listed. `stylesheets` is each file its rules came
-//       from, once. `absent` is what could not be given, each { part: "matched rules", reason }:
-//       the rules never fail the computed styles.
+//       "- <property>: <value>[ !important][ [overridden]]", a rule's !important ones after its
+//       others (WebKit holds them so), the element's own style last as "### element.style";
+//       "(none)" when there is no such rule, "Not collected: <why>." when they could not be read.
+//       A nested rule's selector stands inside its parents', as "<parent> { <selector> }". A rule's
+//       line is not given, and no rule the element only inherits from or the browser's own is
+//       listed. `stylesheets` is each file its rules came from, once. `absent` is what could not be
+//       given, each { part: "matched rules", reason }: the rules never fail the computed styles.
 //
 // A rule's file is its sheet's URL's path, else its <style> element's data-vite-dev-id (Vite's
 // module id) without its query, either relative to the root when under it. One with neither is
@@ -281,7 +281,9 @@ async function matchedRules(page, k, { method, root }) {
       if (rule.layer) heading.push(`@layer ${oneLine(rule.layer)}`);
       for (const condition of rule.containers) heading.push(`@container ${oneLine(condition)}`);
     }
-    const lines = rule.declarations.map((declaration) => {
+    // WebKit holds a rule's !important declarations after its others: every engine lists them so.
+    const listed = [...rule.declarations].sort((one, other) => Number(one.important) - Number(other.important));
+    const lines = listed.map((declaration) => {
       const { name, value, important } = declaration;
       // A custom property's value may be empty; any other empty one is a value not held.
       const shown = value || name.startsWith("--") ? value : "(set by a shorthand with var(), which cannot be read here)";

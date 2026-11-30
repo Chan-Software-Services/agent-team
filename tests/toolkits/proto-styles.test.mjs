@@ -121,7 +121,7 @@ const cardRules = (walk, { viteFile = vite } = {}) => [
   [".card", "inline <style> 3", "0,1,0", ["z-index: 3"]],
   [".card", "inline <style> 3", "0,1,0", ["cursor: pointer"]],
   [".card", "a constructed stylesheet", "0,1,0", ["word-spacing: 1px"]],
-  ["div.card", "inline <style> 3", "0,1,1", ["color: rgb(5, 5, 5) !important", "padding: 4px"]],
+  ["div.card", "inline <style> 3", "0,1,1", ["padding: 4px", "color: rgb(5, 5, 5) !important"]],
   [".card[data-v-7ba5bd90]", viteFile, "0,2,0", ["color: rgb(4, 4, 4) [overridden]", "margin: 0px"]],
   [".card.primary", "inline <style> 3", "0,2,0", ["color: rgb(6, 6, 6) [overridden]", "padding-left: 2px"]],
   [".card { &.primary }", "inline <style> 3", "0,2,0", ["text-decoration-line: underline"]],
@@ -183,9 +183,9 @@ describe("an item's matched rules", () => {
       const style = "inline <style> 2";
       assert.equal(got.matched, section(walks(engine), [
         ["#card.card", style, "1,1,0", ["color: rgb(1, 1, 1) [overridden]", "z-index: 1 !important"], ", @layer reset"],
-        [".card", style, "0,1,0", ["color: rgb(2, 2, 2) [overridden]", "z-index: 2 !important [overridden]", "letter-spacing: 2px"], ", @layer theme"],
-        [".card", style, "0,1,0", ["column-gap: 1px !important", "row-gap: 1px [overridden]"], ", @layer (anonymous)"],
-        [".card", style, "0,1,0", ["column-gap: 2px !important [overridden]", "row-gap: 2px"], ", @layer (anonymous)"],
+        [".card", style, "0,1,0", ["color: rgb(2, 2, 2) [overridden]", "letter-spacing: 2px", "z-index: 2 !important [overridden]"], ", @layer theme"],
+        [".card", style, "0,1,0", ["row-gap: 1px [overridden]", "column-gap: 1px !important"], ", @layer (anonymous)"],
+        [".card", style, "0,1,0", ["row-gap: 2px", "column-gap: 2px !important [overridden]"], ", @layer (anonymous)"],
         ["#card", style, "1,0,0", ["text-indent: 1px [overridden]"], ", @layer outer.inner"],
         [".card", style, "0,1,0", ["text-indent: 3px"], ", @layer outer"],
         // "late" is declared after "last": a layer a rule that does not apply names is not declared.
@@ -342,10 +342,10 @@ body { container-type: inline-size }
       await open(proto, site.url, `${engine}/laptop`);
       const got = await sent(proto);
       const walk = walks(engine);
-      const host = [":host", "a shadow tree's <style>", null, ["color: rgb(7, 7, 7) !important", "z-index: 3 [overridden]"]];
+      const host = [":host", "a shadow tree's <style>", null, ["z-index: 3 [overridden]", "color: rgb(7, 7, 7) !important"]];
       assert.equal(got.matched, section(walk, [
         ...(walk ? [] : [host]),
-        [".card", "inline <style> 2", "0,1,0", [`color: rgb(1, 1, 1) !important${walk ? "" : " [overridden]"}`, "z-index: 2"]],
+        [".card", "inline <style> 2", "0,1,0", ["z-index: 2", `color: rgb(1, 1, 1) !important${walk ? "" : " [overridden]"}`]],
         [null, null, null, ["position: absolute", "left: 40px", "top: 40px", "width: 200px", "height: 80px"]],
       ]));
       assert.deepEqual([got.computed.color, got.computed["z-index"]], ["rgb(7, 7, 7)", "2"]);
@@ -383,8 +383,10 @@ body { container-type: inline-size }
       const broken = await sent(proto);
       assert.equal(broken.computed.position, "absolute");
       if (walks(engine)) {
-        assert.deepEqual(broken.absent, ["item 1: no sheets here"]);
-        assert.equal(broken.matched, "## Matched rules, lowest priority first (stylesheet walk)\n\nNot collected: no sheets here.\n");
+        // WebKit's message names the error's class too.
+        const why = engine === "webkit" ? "Error: no sheets here" : "no sheets here";
+        assert.deepEqual(broken.absent, [`item 1: ${why}`]);
+        assert.equal(broken.matched, `## Matched rules, lowest priority first (stylesheet walk)\n\nNot collected: ${why}.\n`);
       } else {
         assert.deepEqual(broken.absent, []);
         assert.match(broken.matched, /^### element\.style$/m);
