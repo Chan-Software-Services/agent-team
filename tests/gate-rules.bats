@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
-# bin/lib/gate-rules.md: the rules every agent of the gate reads, its CPU load cap, its kill by
-# the agent's own pid and its names without a task's; and the SessionStart hook of
-# bin/lib/gate-claude-settings.json that loads them on a Claude Code gate, run here as Claude Code
-# runs a hook's command. tests/opencode-gate.bats holds the instructions that load them on an
-# opencode gate.
+# bin/lib/gate-rules.md: the rules every agent of the gate reads, its CPU load cap, its scratch
+# under the worktree's .scratch/gate/, its kill by the agent's own pid and its names without a
+# task's; and the SessionStart hook of bin/lib/gate-claude-settings.json that loads them on a
+# Claude Code gate, run here as Claude Code runs a hook's command. tests/opencode-gate.bats holds
+# the instructions that load them on an opencode gate.
 
 load helpers/common
 
@@ -14,11 +14,14 @@ setup() {
   cp "$REPO_ROOT/bin/lib/gate-rules.md" "$RULES"
 }
 
-@test "the rules hold the team's load cap with its timeout, the kill by the agent's own pid, and names without a task's" {
+@test "the rules hold the team's load cap with its timeout, the scratch under .scratch/gate/, the kill by the agent's own pid, and names without a task's" {
   local rules
   rules=$(<"$REPO_ROOT/bin/lib/gate-rules.md")
   assert_contains "$rules" 'Add at most 4 busy CPU cores of load of your own beyond the project'"'"'s own test command'
   assert_contains "$rules" 'never one per core or `nproc`, and give it a timeout no longer than the run it loads.'
+  assert_contains "$rules" 'under your worktree'"'"'s `.scratch/gate/`, never under `/tmp`: `mkdir -p .scratch/gate && mktemp -d "$PWD/.scratch/gate/<name>.XXXXXX"`'
+  assert_contains "$rules" 'Start each server from inside that directory, note its pid (`$!`)'
+  assert_contains "$rules" 'and remove the directory by the path `mktemp` printed.'
   assert_contains "$rules" 'stop it by that pid alone once its run ends, never by `pkill`, `killall` or a kill of a `pgrep` or `ps` search'
   assert_contains "$rules" 'never after the branch, a task or ticket id (such as `TEAM_TASK`'"'"'s value)'
 }
