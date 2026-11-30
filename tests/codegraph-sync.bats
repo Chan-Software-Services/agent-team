@@ -142,6 +142,19 @@ status --json <dir>"
   assert_equal "$output" "CodeGraph: this worktree's index is stale (another rebuild is running; its last index run is indexing), so its answers may miss or misplace code; check them against the files, or locate code as usual."
 }
 
+@test "its status calls and its step together stay under the time limit settings/worker.json gives the hook" {
+  local entry step status_calls status_seconds
+  entry=$(jq '[.hooks.SessionStart[].hooks[] | select(.command | endswith("/bin/hooks/codegraph-sync")) | .timeout] | .[0]' \
+    "$REPO_ROOT/settings/worker.json")
+  step=$(sed -n 's/^step_seconds=\${TEAM_CODEGRAPH_STEP_SECONDS:-\([0-9]*\)}$/\1/p' "$REPO_ROOT/bin/hooks/codegraph-sync")
+  status_seconds=$(sed -n 's/.*\$(timeout \([0-9]*\) codegraph status --json .*/\1/p' "$REPO_ROOT/bin/hooks/codegraph-sync")
+  status_calls=$(grep -c '^read_status$' "$REPO_ROOT/bin/hooks/codegraph-sync")
+  [[ $entry =~ ^[0-9]+$ && $step =~ ^[0-9]+$ && $status_seconds =~ ^[0-9]+$ ]]
+  assert_equal "$status_calls" 2
+  # 5 seconds left for bash, the library, jq and the reaping of a stopped command.
+  ((2 * status_seconds + step + 5 <= entry))
+}
+
 @test "an index still stale after its step gets one line saying why" {
   project indexed stale 1 sticky 1
   sync_hook

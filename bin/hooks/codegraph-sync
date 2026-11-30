@@ -24,8 +24,8 @@
 # Prints nothing on a fresh index, one line saying why on a stale one, and one line naming the
 # command and its exit status when one fails, after which it runs nothing more. The commands'
 # own output is kept out of the session's context. Each status call has 10 seconds and the step
-# TEAM_CODEGRAPH_STEP_SECONDS (default 40), within the hook's 60-second timeout, and a command
-# stopped at its limit is named as exiting 124.
+# TEAM_CODEGRAPH_STEP_SECONDS (default 35), 55 seconds in all, within the hook's 60-second timeout,
+# and a command stopped at its limit is named as exiting 124.
 # Its codegraph calls run with CODEGRAPH_TELEMETRY=0 and DO_NOT_TRACK=1, so CodeGraph keeps no
 # usage counts in ~/.codegraph/ and sends none, whatever the machine's telemetry setting; in the
 # directory it writes only its own files in .codegraph/, and it starts no daemon.
@@ -47,7 +47,7 @@ dir=$(jq -r '.cwd // empty' <<<"$event" 2>/dev/null) || dir=
 [[ -n $dir ]] || dir=$PWD
 [[ -d $dir/.codegraph ]] || exit 0
 export CODEGRAPH_TELEMETRY=0 DO_NOT_TRACK=1
-step_seconds=${TEAM_CODEGRAPH_STEP_SECONDS:-40}
+step_seconds=${TEAM_CODEGRAPH_STEP_SECONDS:-35}
 
 # failed <command> <status>: the one line for a command that failed, and the hook's end.
 failed() {
