@@ -252,7 +252,7 @@ describe("the rust-core skill", () => {
   test("keeps real ids out: ids from the machine's config, made-up ones in tests, and a reviewer's search for longer numbers", () => {
     const text = section("## 6. Ids");
     assert.match(text, /No real id \(a Discord channel's, user's or guild's\) is written in the Rust tree/);
-    assert.match(text, /tests/);
+    assert.match(text, /comments, tests and fixtures included/);
     assert.match(text, /from the machine's config/);
     assert.match(text, /never from a literal or a default in the source/);
     assert.match(text, /A test's id is a made-up number of at most 16 digits, such as `1001`/);
