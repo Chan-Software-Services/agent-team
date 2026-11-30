@@ -606,6 +606,10 @@ Each row names the requirement and the step that builds it, and its note names t
 | After 3 | Workers' launch config gives them CodeGraph's read-only server, and their use of it is counted | Paused: the queued CodeGraph worker uptake |
 | After 3 | A reviewer runs on another harness beside Claude Code, as the measurement this section names | Paused: the queued OpenCode reviewer pilot |
 
+A proposal, which step 5 confirms (H280):
+A dependent task's planner starts once its prerequisite enters the merge queue, a condition named "prerequisite queued", instead of once the prerequisite merges.
+An option to weigh with it is a stacked build on the prerequisite's reviewed head: the dependent is rebased after the prerequisite is ejected from the queue, its review diffs are taken against the prerequisite's head, and a gate lets it merge only after the prerequisite.
+
 ## After the core
 
 Daniel's interface requirements and the web door wait until after the core ([Ports and adapters](#ports-and-adapters)).
@@ -1077,6 +1081,7 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | H273 Q13 | The Discord-named event kinds and the Discord fields become door-neutral at step 2, with an opaque reference and upcasters from the old names | - | [The record](#the-record) |
 | H273 Q14 | One template for every port; ports for the clock and timers, the link inbox's fetchers, Docker stacks, and the model provider and quota; `Vcs` its own port | H178's `Vcs` as a sibling inside Platform | [Ports and adapters](#ports-and-adapters) |
 | H279 | Bash work a core step replaces pauses until that step; each paused item, and each kept bash change that adds behaviour, has a line naming its requirement and the step that builds it | - | [The order of work](#the-order-of-work) |
+| H280 | A "prerequisite queued" condition, which starts a dependent task's planner once its prerequisite enters the merge queue, is not built now and is a proposal for the core, with a stacked build on the prerequisite's reviewed head as an option to weigh | - | [The order of work](#the-order-of-work) |
 | T648 Q1 | The doc has eighteen sections, and its data tables sit between markers, written by hand until the rule-registry task generates them | H178's sections | [How it is kept](#how-it-is-kept) |
 | T648 gap2 | One error type with four classes (refused, conflict, unavailable, bug), each with its exit code; an effect is retried only through its claim | - | [Effects and failure](#effects-and-failure) |
 | T648 gap4 | `teamd`'s own life: one writer task, an append of one write and one `fsync`, replay and reconcile before serving, one per machine, and no other writer when it is down | - | [The engine and its processes](#the-engine-and-its-processes) |
