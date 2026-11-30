@@ -71,7 +71,7 @@ function section(walk, rules) {
 }
 
 const walks = (engine) => engine !== "chromium";
-const rules = (engine) => (walks(engine) ? "stylesheet-walk" : "cdp");
+const capability = (engine) => (walks(engine) ? "stylesheet-walk" : "cdp");
 
 const vite = "/abs/app/src/components/Card.vue";
 
@@ -124,7 +124,7 @@ const cardRules = (walk, { viteFile = vite } = {}) => [
   ["div.card", "inline <style> 3", "0,1,1", ["color: rgb(5, 5, 5) !important", "padding: 4px"]],
   [".card[data-v-7ba5bd90]", viteFile, "0,2,0", ["color: rgb(4, 4, 4) [overridden]", "margin: 0px"]],
   [".card.primary", "inline <style> 3", "0,2,0", ["color: rgb(6, 6, 6) [overridden]", "padding-left: 2px"]],
-  ["&.primary", "inline <style> 3", "0,2,0", ["text-decoration-line: underline"]],
+  [".card { &.primary }", "inline <style> 3", "0,2,0", ["text-decoration-line: underline"]],
   [":is(#nobody, .card)", "inline <style> 3", "1,0,0", ["letter-spacing: 1px"]],
   [null, null, null, ["font-weight: 700", "outline-style: solid"]],
 ];
@@ -138,7 +138,7 @@ describe("an item's matched rules", () => {
       await open(proto, site.url, `${engine}/laptop`);
       const got = await sent(proto);
       assert.equal(got.matched, section(walks(engine), cardRules(walks(engine))));
-      assert.equal(got.selection.capabilities.matchedRules, rules(engine));
+      assert.equal(got.selection.capabilities.matchedRules, capability(engine));
       assert.equal(got.selection.capabilities.cssLines, false);
       assert.ok(got.styles.startsWith("# Item 1: div\n\n## Computed\n\n- display: block\n"), got.styles.slice(0, 80));
       assert.deepEqual(got.absent, walks(engine) ? [`${site.otherOrigin}: another origin's stylesheet cannot be read`] : []);
@@ -254,7 +254,7 @@ body { container: page / inline-size }
         [".card:not(#nobody, .other)", style, "1,1,0", ["--c: 1"]],
         [null, null, null, ["position: absolute", "left: 40px", "top: 40px", "width: 200px", "height: 80px"]],
       ]));
-      assert.deepEqual(got.absent, []);
+      assert.deepEqual(got.absent, walk ? ["@container page (min-width: 1px), @container (min-width: 2px): whether it applies cannot be asked, so its declarations override nothing here"] : []);
     });
 
     test(`${engine}: set a logical property against the physical one it names under the element's writing mode and direction`, async (t) => {
@@ -279,6 +279,77 @@ div { margin-top: 1px; margin-right: 2px; margin-bottom: 3px; min-height: 1px; b
       ]));
       const winners = { "margin-top": "1px", "margin-right": "5px", "margin-bottom": "6px", "margin-left": "4px", "min-height": "2px", "border-bottom-right-radius": "7px" };
       assert.deepEqual(Object.fromEntries(Object.keys(winners).map((name) => [name, got.computed[name]])), winners);
+    });
+
+    test(`${engine}: head a nested rule with its parents' selectors around its own`, async (t) => {
+      const proto = protoSession(t);
+      const site = await fixture(t, {
+        "/": page_(`<style>
+body { & .card { &[data-x] { --n: 1 } @media (min-width: 1px) { --m: 1 } } }
+</style>`, `<div class="card" data-x style="${geometry}">Card</div>`),
+      });
+      if (!(await proto.engine(t, engine))) return;
+      await open(proto, site.url, `${engine}/laptop`);
+      const got = await sent(proto);
+      const style = "inline <style> 2";
+      assert.equal(got.matched, section(walks(engine), [
+        ["body { & .card }", style, "0,1,1", ["--m: 1"]],
+        ["body { & .card { &[data-x] } }", style, "0,2,1", ["--n: 1"]],
+        [null, null, null, ["position: absolute", "left: 40px", "top: 40px", "width: 200px", "height: 80px"]],
+      ]));
+    });
+
+    test(`${engine}: mark nothing against a rule that may not apply, and nothing a revert-layer hands back to`, async (t) => {
+      const proto = protoSession(t);
+      const site = await fixture(t, {
+        "/": page_(`<style>
+body { container-type: inline-size }
+.card { color: rgb(1, 1, 1) }
+@container (min-width: 5000px) { .card { color: rgb(2, 2, 2) } }
+@layer a, b;
+@layer a { .card { z-index: 1 } }
+@layer b { .card { z-index: revert-layer } }
+:scope { color: rgb(9, 9, 9) !important }
+</style>`, `<div class="card" style="${geometry}">Card</div>`),
+      });
+      if (!(await proto.engine(t, engine))) return;
+      await open(proto, site.url, `${engine}/laptop`);
+      const got = await sent(proto);
+      const style = "inline <style> 2";
+      const walk = walks(engine);
+      // The browser drops the block that does not apply; the walk lists it and says it cannot tell.
+      const unasked = [".card", style, "0,1,0", ["color: rgb(2, 2, 2)"], ", @container (min-width: 5000px)"];
+      assert.equal(got.matched, section(walk, [
+        [".card", style, "0,1,0", ["z-index: 1"], ", @layer a"],
+        [".card", style, "0,1,0", ["z-index: revert-layer"], ", @layer b"],
+        [".card", style, "0,1,0", ["color: rgb(1, 1, 1)"]],
+        ...(walk ? [unasked] : []),
+        [null, null, null, ["position: absolute", "left: 40px", "top: 40px", "width: 200px", "height: 80px"]],
+      ]));
+      assert.deepEqual([got.computed.color, got.computed["z-index"]], ["rgb(1, 1, 1)", "1"]);
+      assert.deepEqual(got.absent, walk ? ["@container (min-width: 5000px): whether it applies cannot be asked, so its declarations override nothing here"] : []);
+    });
+
+    test(`${engine}: keep the !important of the element's own shadow tree above the page's`, async (t) => {
+      const proto = protoSession(t);
+      const site = await fixture(t, {
+        "/": page_(`<style>
+.card { color: rgb(1, 1, 1) !important; z-index: 2 }
+</style>`, `<div class="card" style="${geometry}">Card</div>
+<script>document.querySelector(".card").attachShadow({ mode: "open" }).innerHTML = "<style>:host { color: rgb(7, 7, 7) !important; z-index: 3 }</style><slot></slot>"</script>`),
+      });
+      if (!(await proto.engine(t, engine))) return;
+      await open(proto, site.url, `${engine}/laptop`);
+      const got = await sent(proto);
+      const walk = walks(engine);
+      const host = [":host", "a shadow tree's <style>", null, ["color: rgb(7, 7, 7) !important", "z-index: 3 [overridden]"]];
+      assert.equal(got.matched, section(walk, [
+        ...(walk ? [] : [host]),
+        [".card", "inline <style> 2", "0,1,0", [`color: rgb(1, 1, 1) !important${walk ? "" : " [overridden]"}`, "z-index: 2"]],
+        [null, null, null, ["position: absolute", "left: 40px", "top: 40px", "width: 200px", "height: 80px"]],
+      ]));
+      assert.deepEqual([got.computed.color, got.computed["z-index"]], ["rgb(7, 7, 7)", "2"]);
+      assert.deepEqual(got.absent, walk ? ["item 1: the rules of a shadow tree that styles the element are not walked"] : []);
     });
 
     test(`${engine}: say what could not be walked, and keep the computed styles when the rules cannot be read`, async (t) => {

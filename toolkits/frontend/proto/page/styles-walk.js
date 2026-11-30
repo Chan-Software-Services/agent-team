@@ -7,25 +7,30 @@
 //                                    lowest priority first as normal declarations cascade: by
 //                                    cascade layer (a layer's own rules after its sublayers',
 //                                    unlayered ones last), then specificity, then source order.
-//                                    Each { selector, sheet, layer, layerKey, containers,
-//                                    specificity, declarations }: `selector` the rule's as written
-//                                    (nested declarations' their parent's), `layer` its dotted
-//                                    name or null, `layerKey` the same for the same layer alone,
-//                                    `containers` the conditions of its @container blocks,
-//                                    outermost first, `specificity` [a, b, c] of the heaviest
-//                                    selector matched
+//                                    Each { selector, parents, sheet, layer, layerKey,
+//                                    containers, unasked, specificity, declarations }: `selector`
+//                                    the rule's as written (nested declarations' their parent's),
+//                                    `parents` the selectors it is nested under, outermost first,
+//                                    `layer` its dotted name or null, `layerKey` the same for the
+//                                    same layer alone, `containers` the conditions of its
+//                                    @container blocks, outermost first, `unasked` whether it has
+//                                    any, so whether it applies is not known, `specificity`
+//                                    [a, b, c] of the heaviest selector matched
 //                           inline   the declarations of the element's style attribute
-//                           gaps     what the walk could not give, each { sheet, why[, message] },
-//                                    `why` "origin" (another origin's rules), "unreadable"
-//                                    (`message` says why), "scope" (@scope rules, not walked) or
-//                                    "layers" (a sheet whose rules cannot be read comes before a
-//                                    layer is first named, so it may have ordered the layers)
+//                           gaps     what the walk could not give, each { why, sheet, ... }, `why`
+//                                    "origin" (another origin's rules), "unreadable" (`message`
+//                                    says why), "scope" (@scope rules, not walked), "container"
+//                                    (a rule inside the @container `conditions` is listed),
+//                                    "shadow" (a shadow tree's rules style the element; no sheet)
+//                                    or "layers" (another origin's sheet comes before a layer is
+//                                    first named, of more than one, so it may have ordered them)
 //
 // A sheet is { href, viteId, styleIndex, constructed }: its URL, else its <style> element's
-// data-vite-dev-id and its place among the document's, from 1. A declaration is { name, value,
-// important }, `value` empty where the object model holds none (a shorthand with var() that its
-// rule overrode in part). @media and @supports blocks are walked when their condition holds,
-// @container blocks always, since no call answers whether one applies.
+// data-vite-dev-id and its place among the document's, from 1, 0 inside a shadow tree. A
+// declaration is { name, value, important }, `value` empty where the object model holds none (a
+// shorthand with var() that its rule overrode in part). The declarations are the object model's:
+// it may write several longhands as one shorthand. @media and @supports blocks are walked when
+// their condition holds, @container blocks always, since no call answers whether one applies.
 function protoStylesWalk(item) {
   const element = window.__protoPage.element(item);
   if (!element?.isConnected) throw new Error("the selected element left the page");
@@ -33,13 +38,11 @@ function protoStylesWalk(item) {
   const isA = (rule, type) => typeof window[type] === "function" && rule instanceof window[type];
   const holds = (media) => !media?.mediaText || window.matchMedia(media.mediaText).matches;
 
-  // The parts of `text` between the separators that no bracket, string, comment or escape holds.
-  const split = (text, separator) => {
-    const parts = [];
-    let depth = 0;
+  // Reads `text` from `from`, calling `visit` on each character that no string, comment or escape
+  // holds, and answers where it first answered true, else the text's length.
+  const scan = (text, from, visit) => {
     let quote = "";
-    let from = 0;
-    for (let at = 0; at < text.length; at++) {
+    for (let at = from; at < text.length; at++) {
       const char = text[at];
       if (char === "\\") at++;
       else if (quote) {
@@ -48,28 +51,42 @@ function protoStylesWalk(item) {
         const end = text.indexOf("*/", at + 2);
         at = end < 0 ? text.length : end + 1;
       } else if (char === '"' || char === "'") quote = char;
-      else if ("([{".includes(char)) depth++;
+      else if (visit(char, at)) return at;
+    }
+    return text.length;
+  };
+
+  // The parts of `text` between the separators that no bracket holds either.
+  const split = (text, separator) => {
+    const parts = [];
+    let depth = 0;
+    let from = 0;
+    scan(text, 0, (char, at) => {
+      if ("([{".includes(char)) depth++;
       else if (")]}".includes(char)) depth--;
       else if (char === separator && depth === 0) {
         parts.push(text.slice(from, at));
         from = at + 1;
       }
-    }
+    });
     parts.push(text.slice(from));
     return parts.map((part) => part.trim()).filter(Boolean);
   };
 
+  // `selector` with each "&" and each other word `also` matches replaced, none in a string.
+  const replace = (selector, also, written) => {
+    const tokens = new RegExp(`\\\\[\\s\\S]|"(?:\\\\[\\s\\S]|[^"\\\\])*"|'(?:\\\\[\\s\\S]|[^'\\\\])*'|&${also}`, "gi");
+    return selector.replace(tokens, (token) => (/^[\\"']/.test(token) ? token : written));
+  };
+
   // A nested rule's selector, written out against its parent's.
   const nest = (selector, parent) => {
-    const tokens = /\\[\s\S]|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|&/g;
-    let named = false;
-    const written = selector.replace(tokens, (token) => {
-      if (token !== "&") return token;
-      named = true;
-      return `:is(${parent})`;
-    });
-    return named ? written : `:is(${parent}) ${written}`;
+    const written = replace(selector, "", `:is(${parent})`);
+    return written === selector ? `:is(${parent}) ${selector}` : written;
   };
+  // Outside any rule or @scope, "&" and :scope are the root, where matches() would read them as
+  // the element asked.
+  const rooted = (selector) => replace(selector, "|:scope(?![-\\w])", ":root");
 
   const identifier = /^(?:\\[0-9a-fA-F]{1,6}\s?|\\[\s\S]|[-\w]|[^\x00-\x7f])+/;
   const compare = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
@@ -90,17 +107,13 @@ function protoStylesWalk(item) {
     const inside = () => {
       const from = at + 1;
       let depth = 0;
-      let quote = "";
-      for (; at < selector.length; at++) {
-        const char = selector[at];
-        if (char === "\\") at++;
-        else if (quote) {
-          if (char === quote) quote = "";
-        } else if (char === '"' || char === "'") quote = char;
-        else if (char === "(" || char === "[") depth++;
-        else if ((char === ")" || char === "]") && --depth === 0) return selector.slice(from, at++);
-      }
-      return selector.slice(from);
+      const end = scan(selector, at, (char) => {
+        if (char === "(" || char === "[") depth++;
+        else if (char === ")" || char === "]") depth--;
+        return depth === 0;
+      });
+      at = end + 1;
+      return selector.slice(from, end);
     };
     while (at < selector.length) {
       const char = selector[at];
@@ -182,8 +195,8 @@ function protoStylesWalk(item) {
     return [{ name: found[1].trim(), value, important: value !== written }];
   }));
 
-  // The rule of `selectors`, if the element matches one of them.
-  const record = (selectors, selector, style, sheet, context) => {
+  // The rule of `selectors`, headed `selector` under `parents`, if the element matches one of them.
+  const record = (selectors, selector, parents, style, sheet, context) => {
     const matched = selectors.filter((each) => {
       try {
         return element.matches(each);
@@ -193,11 +206,15 @@ function protoStylesWalk(item) {
       }
     });
     if (matched.length === 0) return;
+    const unasked = context.containers.length > 0;
+    if (unasked) gaps.push({ why: "container", conditions: context.containers });
     rules.push({
       selector,
+      parents,
       sheet,
       layer: context.layer,
       containers: context.containers,
+      unasked,
       specificity: heaviest(matched.map(specificity)),
       declarations: declarations(style),
     });
@@ -207,11 +224,11 @@ function protoStylesWalk(item) {
     for (const rule of list) {
       if (isA(rule, "CSSStyleRule")) {
         const written = split(rule.selectorText, ",");
-        const selectors = context.selectors ? written.map((each) => nest(each, context.selectors.join(", "))) : written;
-        record(selectors, rule.selectorText, rule.style, sheet, context);
-        if (rule.cssRules?.length) walk(rule.cssRules, sheet, { ...context, selectors, selector: rule.selectorText });
+        const selectors = context.selectors ? written.map((each) => nest(each, context.selectors.join(", "))) : written.map(rooted);
+        record(selectors, rule.selectorText, context.headings, rule.style, sheet, context);
+        if (rule.cssRules?.length) walk(rule.cssRules, sheet, { ...context, selectors, headings: [...context.headings, rule.selectorText] });
       } else if (isA(rule, "CSSNestedDeclarations")) {
-        if (context.selectors) record(context.selectors, context.selector, rule.style, sheet, context);
+        if (context.selectors) record(context.selectors, context.headings.at(-1), context.headings.slice(0, -1), rule.style, sheet, context);
       } else if (isA(rule, "CSSImportRule")) {
         if (!holds(rule.media) || (rule.supportsText && !CSS.supports(rule.supportsText))) continue;
         const into = typeof rule.layerName === "string" ? declare(context.layer, rule.layerName) : context.layer;
@@ -227,7 +244,7 @@ function protoStylesWalk(item) {
       } else if (isA(rule, "CSSLayerStatementRule")) {
         for (const name of rule.nameList) declare(context.layer, name);
       } else if (isA(rule, "CSSScopeRule")) {
-        gaps.push({ sheet, why: "scope" });
+        gaps.push({ why: "scope", sheet });
       }
     }
   };
@@ -245,13 +262,13 @@ function protoStylesWalk(item) {
       list = from.cssRules;
     } catch (error) {
       if (error.name !== "SecurityError") {
-        gaps.push({ sheet, why: "unreadable", message: String(error.message) });
+        gaps.push({ why: "unreadable", sheet, message: String(error.message) });
         return;
       }
     }
     if (!list) {
       unread.push(sheet);
-      gaps.push({ sheet, why: "origin" });
+      gaps.push({ why: "origin", sheet });
       return;
     }
     walk(list, sheet, context);
@@ -259,8 +276,12 @@ function protoStylesWalk(item) {
 
   // The adopted sheets come after the document's own in the cascade.
   for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) {
-    if (!sheet.disabled && holds(sheet.media)) read(sheet, { layer: unlayered, containers: [], selectors: null, selector: null });
+    if (!sheet.disabled && holds(sheet.media)) read(sheet, { layer: unlayered, containers: [], selectors: null, headings: [] });
   }
+
+  // The element's own shadow tree styles it, and the one that slots it.
+  const styled = (tree) => Boolean(tree) && (tree.adoptedStyleSheets.length > 0 || Boolean(tree.querySelector("style, link[rel~=stylesheet]")));
+  if (styled(element.shadowRoot) || styled(element.assignedSlot?.getRootNode())) gaps.push({ why: "shadow" });
 
   let ranked = 0;
   const rank = (node) => {
@@ -268,7 +289,7 @@ function protoStylesWalk(item) {
     node.rank = ranked++;
   };
   rank(unlayered);
-  if (layers > 1) gaps.push(...unread.slice(0, unsure).map((sheet) => ({ sheet, why: "layers" })));
+  if (layers > 1) gaps.push(...unread.slice(0, unsure).map((sheet) => ({ why: "layers", sheet })));
 
   return {
     // The sort is stable, so rules of one layer and specificity keep their source order.

@@ -6,24 +6,32 @@
 //       the driver's capability, "cdp" or "stylesheet-walk", and `root` the dev server's root, or
 //       null. `markdown` is "# Item <k>: <name>"; "## Computed", one "- <property>: <value>" a line
 //       for the fixed list below, in its order, then the item's border box; and "## Matched rules,
-//       lowest priority first (<cdp or stylesheet walk>)": each rule that matches the element as
-//       "### `<selector>` - <file>[, specificity <a>,<b>,<c> (the walk)][, @layer <name>]
-//       [, @container <condition>]" over "- <property>: <value>[ !important][ [overridden]]", the
-//       element's own style last as "### element.style". A rule's line is not given, and no rule
-//       the element only inherits from or the browser's own is listed. `stylesheets` is each file
-//       its rules came from, once. `absent` is what could not be given, each
-//       { part: "matched rules", reason }: the rules never fail the computed styles.
+//       lowest priority first (<cdp or stylesheet walk>)": each rule that matches the element and
+//       declares something as "### `<selector>` - <file>[, specificity <a>,<b>,<c> (the walk)]
+//       [, @layer <name>][, @container <condition>]" over
+//       "- <property>: <value>[ !important][ [overridden]]", the element's own style last as
+//       "### element.style"; "(none)" when there is no such rule, "Not collected: <why>." when
+//       they could not be read. A nested rule's selector stands inside its parents', as
+//       "<parent> { <selector> }". A rule's line is not given, and no rule the element only
+//       inherits from or the browser's own is listed. `stylesheets` is each file its rules came
+//       from, once. `absent` is what could not be given, each { part: "matched rules", reason }:
+//       the rules never fail the computed styles.
 //
 // A rule's file is its sheet's URL's path, else its <style> element's data-vite-dev-id (Vite's
-// module id) without its query, either relative to the root when under it; a <style> with neither
-// is "inline <style> <n>", its place among the document's.
+// module id) without its query, either relative to the root when under it. One with neither is
+// "inline <style> <n>", its place among the document's, "a shadow tree's <style>" or "a
+// constructed stylesheet", and a sheet of a URL that is no file (data:, blob:) is
+// "a <protocol> stylesheet".
 //
 // Over "cdp" the browser answers which rules match, in cascade order, on a DevTools session of the
 // page's; the walk reads them from the object model (page/styles-walk.js). A declaration is marked
 // "[overridden]" when it wins none of the longhands it sets in the cascade of the listed rules: a
-// later rule wins; between !important ones the earlier layer's wins, and the element's own style
-// wins over every rule of its weight. A logical property competes with the physical one it names
-// under the element's writing mode and direction.
+// later rule wins; between !important ones the earlier layer's wins, the shadow tree's over the
+// page's, and the element's own style over every rule of its weight; a winning revert-layer
+// leaves the layers under it standing; a rule that may not apply (the walk's @container ones)
+// overrides nothing. A logical property competes with the physical one it names under the
+// element's writing mode and direction. A shorthand the walk reads is one declaration, marked only
+// when every longhand of it is overridden.
 import { readFileSync } from "node:fs";
 import { firstLine } from "./first-line.mjs";
 import { within } from "./within.mjs";
@@ -51,7 +59,6 @@ const rulesMs = 8_000;
 const round = (number) => Math.round(number * 100) / 100;
 // Page text on one line, so none of it reads as the file's own structure.
 const oneLine = (text) => String(text).replace(/\s*[\p{Cc}\p{Zl}\p{Zp}]+\s*/gu, " ").trim();
-const gone = "the selected element left the page";
 
 // The walk's answer, as page/styles-walk.js says.
 function fromWalk(page, k) {
@@ -70,7 +77,7 @@ async function fromDevTools(page, k) {
     await session.send("CSS.enable");
     await session.send("DOM.getDocument", { depth: 0 });
     const { result } = await session.send("Runtime.evaluate", { expression: `window.__protoPage.element(${k})` });
-    if (!result.objectId) throw new Error(gone);
+    if (!result.objectId) throw new Error("the selected element left the page");
     const { nodeId } = await session.send("DOM.requestNode", { objectId: result.objectId });
     const matched = await session.send("CSS.getMatchedStylesForNode", { nodeId });
 
@@ -89,13 +96,19 @@ async function fromDevTools(page, k) {
     for (const { rule } of matched.matchedCSSRules ?? []) {
       if (rule.origin === "user-agent") continue;
       const layers = rule.layers ?? [];
+      // A shadow tree's rules cascade apart from the page's, as a layer of their own does.
+      const shadow = /:host|::slotted/.test(rule.selectorList.text) ? "shadow " : "";
+      // Nested declarations carry no selector of their own, and name their parent's first among
+      // the ones they are nested under.
+      const bare = rule.selectorList.selectors.length === 0;
       rules.push({
         selector: rule.selectorList.text,
+        // The browser names the innermost parent first, and likewise the innermost container.
+        parents: (rule.nestingSelectors ?? []).slice(bare ? 1 : 0).reverse(),
         sheet: await sheetOf(rule.styleSheetId),
         layer: layers.map((each) => each.text || "(anonymous)").join(".") || null,
         // An anonymous layer is known by where it is written.
-        layerKey: layers.map((each) => each.text || `${each.styleSheetId}:${each.range?.startLine}:${each.range?.startColumn}`).join("."),
-        // The browser names the innermost block first.
+        layerKey: shadow + layers.map((each) => each.text || `${each.styleSheetId}:${each.range?.startLine}:${each.range?.startColumn}`).join("."),
         containers: (rule.containerQueries ?? []).map((each) => each.conditionText ?? [each.name, each.text].filter(Boolean).join(" ")).reverse(),
         declarations: declarations(rule.style),
       });
@@ -134,7 +147,7 @@ async function sheetFacts(session, header) {
 function fileOf({ href, viteId, styleIndex, constructed }, root) {
   const under = (path) => {
     const top = root?.replace(/\/+$/, "");
-    return { name: top && path.startsWith(`${top}/`) ? path.slice(top.length + 1) : path, file: true };
+    return { name: top && path.startsWith(`${top}/`) ? path.slice(top.length + 1) : path, isFile: true };
   };
   const url = URL.canParse(href) ? new URL(href) : null;
   if (url && ["http:", "https:", "file:"].includes(url.protocol)) {
@@ -146,13 +159,16 @@ function fileOf({ href, viteId, styleIndex, constructed }, root) {
     }
     return under(path);
   }
-  if (href) return { name: `a ${url?.protocol ?? "nameless:"} stylesheet`, file: false };
+  if (href) return { name: `a ${url?.protocol ?? "nameless:"} stylesheet`, isFile: false };
   if (viteId) return under(viteId.split("?")[0]);
-  if (styleIndex) return { name: `inline <style> ${styleIndex}`, file: false };
-  return { name: constructed ? "a constructed stylesheet" : "a stylesheet with no file", file: false };
+  if (styleIndex) return { name: `inline <style> ${styleIndex}`, isFile: false };
+  if (styleIndex === 0) return { name: "a shadow tree's <style>", isFile: false };
+  return { name: constructed ? "a constructed stylesheet" : "a stylesheet with no file", isFile: false };
 }
 
-function gapReason({ sheet, why, message }, root) {
+function gapReason({ why, sheet, message, conditions }, { k, root }) {
+  if (why === "shadow") return `item ${k}: the rules of a shadow tree that styles the element are not walked`;
+  if (why === "container") return `${conditions.map((each) => `@container ${oneLine(each)}`).join(", ")}: whether it applies cannot be asked, so its declarations override nothing here`;
   const name = () => oneLine(fileOf(sheet, root).name);
   if (why === "origin") return `${oneLine(sheet.href ?? name())}: another origin's stylesheet cannot be read`;
   if (why === "layers") return `${oneLine(sheet.href ?? name())}: its cascade layers are unknown, so the rules of the page's layers may be out of order`;
@@ -184,7 +200,20 @@ function physical(property, { mode, direction }) {
     .replace(/^(overflow|overscroll-behavior)-(block|inline)$/, (_, name, axis) => `${name}-${across(axis) ? "x" : "y"}`);
 }
 
-// The declarations that win a longhand, of rules lowest priority first.
+// Whether one claim on a longhand wins over another, each { rule, declaration, at }, `at` its place
+// in the listed order: !important first; between !important ones of two rules, the element's own
+// style, then the earlier layer's; else the later.
+function beats(one, other) {
+  const { important } = one.declaration;
+  if (important !== other.declaration.important) return important;
+  if (important && one.rule !== other.rule) {
+    if (one.rule.inline || other.rule.inline) return Boolean(one.rule.inline);
+    if (one.rule.layerKey !== other.rule.layerKey) return one.at < other.at;
+  }
+  return one.at > other.at;
+}
+
+// The declarations in effect on a longhand at least, of rules lowest priority first.
 async function winners(page, k, rules) {
   const names = [...new Set(rules.flatMap((rule) => rule.declarations.map((each) => each.name)))];
   const known = await page.evaluate(({ item, list }) => {
@@ -201,26 +230,42 @@ async function winners(page, k, rules) {
     };
   }, { item: k, list: names });
   const expanded = new Map(names.map((name, index) => [name, known.longhands[index].map((each) => physical(each, known))]));
-  const held = new Map();
+
+  // The claims on each longhand, and apart those of the rules that may not apply.
+  const claims = new Map();
+  const unasked = [];
+  let at = 0;
   for (const rule of rules) {
     for (const declaration of rule.declarations) {
+      const claim = { rule, declaration, at: at++ };
       for (const property of expanded.get(declaration.name)) {
-        const before = held.get(property);
-        // Rules come in the order normal declarations win in; layers rank the other way round for
-        // !important ones, and the element's own style is above every layer.
-        const wins = !before
-          || (declaration.important !== before.declaration.important
-            ? declaration.important
-            : !declaration.important || rule.inline || rule.layerKey === before.rule.layerKey);
-        if (wins) held.set(property, { rule, declaration });
+        if (rule.unasked) unasked.push({ property, claim });
+        else claims.set(property, [...(claims.get(property) ?? []), claim]);
       }
     }
   }
-  return new Set([...held.values()].map((each) => each.declaration));
+  const strongest = (list) => list.reduce((best, each) => (beats(each, best) ? each : best));
+  const won = new Set();
+  const first = new Map();
+  for (const [property, list] of claims) {
+    first.set(property, strongest(list));
+    let left = list;
+    while (left.length > 0) {
+      const winner = strongest(left);
+      won.add(winner.declaration);
+      if (winner.declaration.value !== "revert-layer") break;
+      // It hands the property back to the layers under its own.
+      left = left.filter((each) => each.rule.layerKey !== winner.rule.layerKey);
+    }
+  }
+  for (const { property, claim } of unasked) {
+    if (!first.has(property) || beats(claim, first.get(property))) won.add(claim.declaration);
+  }
+  return won;
 }
 
-async function matchedRules(page, k, { how, root }) {
-  const found = how === "cdp" ? await fromDevTools(page, k) : await fromWalk(page, k);
+async function matchedRules(page, k, { method, root }) {
+  const found = method === "cdp" ? await fromDevTools(page, k) : await fromWalk(page, k);
   const rules = [...found.rules, { inline: true, declarations: found.inline }].filter((rule) => rule.declarations.length > 0);
   const won = await winners(page, k, rules);
   const files = new Set();
@@ -228,9 +273,10 @@ async function matchedRules(page, k, { how, root }) {
     const heading = [];
     if (rule.inline) heading.push("### element.style");
     else {
-      const { name, file } = fileOf(rule.sheet, root);
-      if (file) files.add(oneLine(name));
-      heading.push(`### \`${oneLine(rule.selector)}\` - ${oneLine(name)}`);
+      const { name, isFile } = fileOf(rule.sheet, root);
+      if (isFile) files.add(oneLine(name));
+      const selector = rule.parents.reduceRight((inner, outer) => `${outer} { ${inner} }`, rule.selector);
+      heading.push(`### \`${oneLine(selector)}\` - ${oneLine(name)}`);
       if (rule.specificity) heading.push(`specificity ${rule.specificity.join(",")}`);
       if (rule.layer) heading.push(`@layer ${oneLine(rule.layer)}`);
       for (const condition of rule.containers) heading.push(`@container ${oneLine(condition)}`);
@@ -246,18 +292,18 @@ async function matchedRules(page, k, { how, root }) {
   return {
     text: blocks.join("\n") || "(none)\n",
     stylesheets: [...files],
-    reasons: found.gaps.map((gap) => gapReason(gap, root)),
+    reasons: [...new Set(found.gaps.map((gap) => gapReason(gap, { k, root })))],
   };
 }
 
-export async function itemStyles(page, k, { name, box }, { matchedRules: how, root }) {
+export async function itemStyles(page, k, { name, box }, { matchedRules: method, root }) {
   const computed = await page.evaluate(({ item, list }) => {
     const element = window.__protoPage.element(item);
     if (!element?.isConnected) throw new Error("the selected element left the page");
     const style = getComputedStyle(element);
     return list.map((property) => [property, style.getPropertyValue(property)]);
   }, { item: k, list: properties });
-  const matched = await within(matchedRules(page, k, { how, root }), rulesMs, `no answer in ${rulesMs / 1000} s`).catch((error) => {
+  const matched = await within(matchedRules(page, k, { method, root }), rulesMs, `no answer in ${rulesMs / 1000} s`).catch((error) => {
     const why = firstLine(error);
     return { text: `Not collected: ${why}.\n`, stylesheets: [], reasons: [`item ${k}: ${why}`] };
   });
@@ -269,7 +315,7 @@ export async function itemStyles(page, k, { name, box }, { matchedRules: how, ro
     ...computed.map(([property, value]) => `- ${property}: ${value}`),
     `- border box: ${round(box.width)}x${round(box.height)} at ${round(box.x)},${round(box.y)}`,
     "",
-    `## Matched rules, lowest priority first (${how === "cdp" ? "cdp" : "stylesheet walk"})`,
+    `## Matched rules, lowest priority first (${method === "cdp" ? "cdp" : "stylesheet walk"})`,
     "",
   ];
   return {

@@ -1,4 +1,5 @@
-// A time limit on a promise, for the capture, the collector's steps and the history's bodies.
+// A time limit on a promise, for the capture, the collector's steps, an item's matched rules and
+// the history's bodies.
 //
 //   await within(promise, ms, reason)   the promise's value, or an Error saying `reason` once `ms`
 //                                       passed with it still pending
