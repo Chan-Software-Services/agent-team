@@ -475,6 +475,25 @@ EOF
   assert_equal "$(line_of gate-agent)" "FAIL gate-agent: ~/.no-mistakes/bin/opencode-gate is not installed; fix: $install"
 }
 
+# under_seconds <seconds> <start>: less than <seconds> have passed since <start>, an EPOCHREALTIME.
+under_seconds() {
+  local now=$EPOCHREALTIME
+  (((${now/[.,]/} - ${2/[.,]/}) < $1 * 1000000)) || { echo "started at $2, still running at $now" >&2; return 1; }
+}
+
+# gone_or_zombie <pid>: within 5 s, process <pid> is gone, or at most a zombie its parent has yet
+# to reap, as a process another killed is for a moment.
+gone_or_zombie() {
+  local stat i
+  for ((i = 0; i < 50; i++)); do
+    stat=$(ps -o stat= -p "$1" || true)
+    [[ -n $stat && $stat != Z* ]] || return 0
+    sleep 0.1
+  done
+  echo "process $1 is still running: $stat" >&2
+  return 1
+}
+
 @test "on an opencode gate the gate-agent line passes only when a probe's denied bash call is refused by the command-guard plugin" {
   only_checks 170-gate-agent.sh
   tools_at arch
@@ -511,24 +530,38 @@ EOF
   printf '%s\n' '#!/usr/bin/env bash' 'if grep -q "rm -rf"; then echo "Refused: a delete" >&2; exit 2; fi' >"$guard"
   run_bin -1 team-doctor
   assert_equal "$(line_of gate-agent)" "${fail}the probe's denied bash call ended error: Refused: a delete, not refused by command-guard, so the gate's agents may run unguarded$fix"
-  # The probe itself, on an opencode that does not end within its seconds: it says so.
-  local probe=$CODE_CHECKOUT/bin/lib/opencode-probe.mjs slow=$BATS_TEST_TMPDIR/slow-opencode
-  printf '%s\n' '#!/bin/sh' 'exec sleep 30' >"$slow"
-  chmod +x "$slow"
+  # The probe itself, on an opencode that does not end within its seconds: it says so, and ends
+  # it then, long before the stub's own sleep would.
+  local probe=$CODE_CHECKOUT/bin/lib/opencode-probe.mjs slow start
+  slow=$(shared slow-opencode <<'EOF'
+#!/bin/sh
+exec sleep 30
+EOF
+)
+  start=$EPOCHREALTIME
   run -1 node "$probe" "$slow" "$CODE_CHECKOUT" "$BATS_TEST_TMPDIR/probe-slow" 2
   assert_equal "$output" "opencode did not end within 2 s"
-  # And on one that ends leaving a process in its group behind: the probe ends that process too.
+  under_seconds 15 "$start"
+  # And on one that ends leaving a process in its group behind, holding opencode's output: the
+  # probe ends that process as opencode ends, so it is not held to its limit.
   local left=$BATS_TEST_TMPDIR/left-opencode pid
-  printf '%s\n' '#!/bin/sh' "sleep 300 >/dev/null 2>&1 &" "echo \$! >'$BATS_TEST_TMPDIR/left.pid'" 'exit 1' >"$left"
+  printf '%s\n' '#!/bin/sh' "sleep 300 &" "echo \$! >'$BATS_TEST_TMPDIR/left.pid'" 'exit 1' >"$left"
   chmod +x "$left"
+  start=$EPOCHREALTIME
   run -1 node "$probe" "$left" "$CODE_CHECKOUT" "$BATS_TEST_TMPDIR/probe-left" 20
   assert_contains "$output" "opencode never asked the probe's model for a reply (opencode exited 1"
   pid=$(cat "$BATS_TEST_TMPDIR/left.pid")
-  if kill -0 "$pid" 2>/dev/null; then
-    kill "$pid"
-    echo "the probe left sleep $pid running" >&2
-    return 1
-  fi
+  gone_or_zombie "$pid" || { kill "$pid"; return 1; }
+  under_seconds 10 "$start"
+  # A zombie its parent has yet to reap counts as gone.
+  local parent zombie
+  bash -c 'sleep 0.2 & echo $! >"$1"; exec sleep 5' _ "$BATS_TEST_TMPDIR/zombie.pid" >/dev/null 2>&1 3>&- &
+  parent=$!
+  until [[ -s $BATS_TEST_TMPDIR/zombie.pid ]]; do sleep 0.1; done
+  zombie=$(cat "$BATS_TEST_TMPDIR/zombie.pid")
+  until [[ $(ps -o stat= -p "$zombie" || true) == Z* ]]; do sleep 0.1; done
+  gone_or_zombie "$zombie"
+  kill "$parent"
   # An opencode that ends before it asks the model, its last line named.
   echo '[[ ${1:-} != run ]] || { echo "Error: no provider loaded" >&2; exit 1; }' >"$TOOL_ANSWERS/opencode.wrap.sh"
   run_bin -1 team-doctor

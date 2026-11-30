@@ -124,8 +124,9 @@ let stdout = "";
 let stderr = "";
 child.stdout.setEncoding("utf8").on("data", (c) => (stdout += c));
 child.stderr.setEncoding("utf8").on("data", (c) => (stderr += c));
-// opencode's process group, its own since it starts detached: killed at the timeout, and after
-// opencode ends, so nothing it left there outlives the probe; an empty group is no error.
+// opencode's process group, its own since it starts detached: killed at the timeout, and as soon
+// as opencode exits, so nothing it left there outlives the probe or holds its output open; an
+// empty group is no error.
 const killGroup = () => {
   try {
     process.kill(-child.pid, "SIGKILL");
@@ -138,10 +139,10 @@ const timer = setTimeout(() => {
 }, seconds * 1000);
 const ended = await new Promise((resolve) => {
   child.on("error", (error) => resolve({ error }));
+  child.on("exit", killGroup);
   child.on("close", (exitCode, signal) => resolve({ exitCode, signal }));
 });
 clearTimeout(timer);
-if (!ended.error) killGroup();
 model.close();
 
 function fail(reason) {
