@@ -1,6 +1,6 @@
 // "Send" in the prototyping window (toolkits/frontend/proto), driven as proto-select.test.mjs
 // drives it, which checks what a Send stores: that no page's script can send a selection; "Click"
-// mode; what a collection refuses and survives; and the toolbar seam's filling and reading, on a
+// and "Box" modes; what a collection refuses and survives; and the toolbar seam's reading, on a
 // stand-in toolbar. Every engine the machine has runs; under CI=true a missing one fails, elsewhere
 // it skips with its reason.
 import assert from "node:assert/strict";
@@ -10,7 +10,7 @@ import { describe, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { pngSize, protoSession, readSelection } from "./helpers/proto.mjs";
-import { engines, document_, onSave, fixture, idle, open, until, statusIs, pick, send, storedNames } from "./helpers/selection.mjs";
+import { engines, document_, onSave, fixture, idle, open, until, statusIs, pick, drag, box, send, storedNames } from "./helpers/selection.mjs";
 import { toolbarAction } from "../../toolkits/frontend/proto/overlay-page.mjs";
 import { playwright } from "../../toolkits/frontend/proto/playwright.mjs";
 
@@ -66,12 +66,16 @@ async function reporting(t, body) {
 
 describe("a page's own script", () => {
   for (const engine of engines) {
-    test(`${engine}: sends no selection, by the binding or by a click on Send of its own`, async (t) => {
+    test(`${engine}: sends no selection, by the binding, or by a click on Send or a Ctrl+Enter in "Prompt" of its own`, async (t) => {
       const proto = protoSession(t);
       const site = await reporting(t, acting(`
-    const button = [...document.querySelector("proto-overlay").shadowRoot.querySelectorAll("button")].find((each) => each.textContent === "Send");
+    const root = document.querySelector("proto-overlay").shadowRoot;
+    const button = [...root.querySelectorAll("button")].find((each) => each.textContent === "Send");
     button.click();
     for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) button.dispatchEvent(new MouseEvent(type, { bubbles: true, composed: true }));
+    const box = root.querySelector("textarea");
+    box.value = "words of the page's";
+    for (const held of [{ ctrlKey: true }, { metaKey: true }]) box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, composed: true, ...held }));
     const state = await window.__protoHost({ type: "hello" });
     const key = "0".repeat(64);
     const answers = [];
@@ -92,8 +96,10 @@ describe("a page's own script", () => {
       await proto.pointer("click", onAct);
       assert.deepEqual(await site.report(), { selecting: false, answers: Array(6).fill({ error: refused }) });
       assert.deepEqual(await proto.selections(), []);
-      // Daniel's own selection is still pending, and theirs to send.
-      await statusIs(proto, "1 item selected");
+      // Daniel's own selection is still pending, and theirs to send, with the page's words in the
+      // box for them to see.
+      const pending = await statusIs(proto, "1 item selected");
+      assert.equal(pending.controls.Prompt.value, "words of the page's");
       await send(proto);
       assert.equal((await proto.selections()).length, 1);
     });
@@ -199,44 +205,70 @@ const watching = `<script>{
     }, true);
     document.querySelector("#save").addEventListener(type, () => events.push("save " + type));
   }
+  const rect = (node) => { const box = node.getBoundingClientRect(); return [box.x, box.y, box.width, box.height]; };
   let last;
+  let observed;
+  let dragged;
   setInterval(() => {
     const root = document.querySelector("proto-overlay")?.shadowRoot;
+    // The box last drawn under a drag; one begun at the left edge gets an Escape from the page.
+    if (root && !observed) {
+      observed = new MutationObserver(() => {
+        for (const node of root.querySelectorAll(".box")) {
+          dragged = rect(node);
+          if (dragged[0] === 5) dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+        }
+      });
+      observed.observe(root, { childList: true, subtree: true });
+    }
     const all = (selector) => [...(root?.querySelectorAll(selector) ?? [])];
     const drawn = JSON.stringify({
       events,
+      dragged,
+      boxes: all(".box").length,
       layer: all(".layer").length,
       tags: all(".tag").map((node) => node.textContent),
       badges: all(".badge").map((node) => node.textContent),
-      marks: all(".mark").map((node) => { const box = node.getBoundingClientRect(); return [box.x, box.y, box.width, box.height]; }),
+      marks: all(".mark").map(rect),
     });
     if (drawn !== last) fetch("/drawn", { method: "POST", body: (last = drawn) });
   }, 25);
 }</script>`;
 
+// A page of the fixture's with `watching` and `body`, and what it last posted:
+// { url, shows(expected, why) }.
+async function watched(t, body = "") {
+  let drawn;
+  const site = await fixture(t, {
+    "/": document_(`${body}${watching}`),
+    "/drawn": (request, response) => {
+      let text = "";
+      request.setEncoding("utf8").on("data", (chunk) => (text += chunk));
+      request.on("end", () => {
+        drawn = JSON.parse(text);
+        response.end();
+      });
+    },
+  });
+  return {
+    ...site,
+    events: () => drawn.events,
+    async shows(expected, why) {
+      const holds = () => drawn !== undefined && Object.entries(expected).every(([key, value]) => isDeepStrictEqual(drawn[key], value));
+      await until(holds, why).catch(() => assert.deepEqual(drawn, expected, why));
+    },
+  };
+}
+
 describe("Click mode", () => {
   for (const engine of engines) {
     test(`${engine}: outlines the element under the pointer with its label, keeps the page's events, and drops with Escape, "Clear", "Hide toolbar" and a switch`, async (t) => {
       const proto = protoSession(t);
-      let drawn;
-      const site = await fixture(t, {
-        "/": document_(watching),
-        "/drawn": (request, response) => {
-          let text = "";
-          request.setEncoding("utf8").on("data", (chunk) => (text += chunk));
-          request.on("end", () => {
-            drawn = JSON.parse(text);
-            response.end();
-          });
-        },
-      });
+      const site = await watched(t);
       if (!(await proto.engine(t, engine))) return;
       // A phone's size, whose touch emulation changes which events an engine gives a mouse.
       await open(proto, site.url, `${engine}/phone-small`);
-      const shows = async (expected, why) => {
-        const holds = () => drawn !== undefined && Object.entries(expected).every(([key, value]) => isDeepStrictEqual(drawn[key], value));
-        await until(holds, why).catch(() => assert.deepEqual(drawn, expected, why));
-      };
+      const { shows } = site;
       const button = [40, 40, 120, 40];
       const nothing = { layer: 0, tags: [], badges: [], marks: [] };
       const picked = { layer: 0, tags: [], badges: ["1"], marks: [button] };
@@ -284,7 +316,69 @@ describe("Click mode", () => {
       // With no mode and nothing pending the page has its pointer and its Escape.
       await proto.pointer("click", onSave);
       await proto.toolbar("press", { value: "Escape" });
-      await until(() => ["save click", "Escape"].every((event) => drawn.events.includes(event)), "the page's own events");
+      await until(() => ["save click", "Escape"].every((event) => site.events().includes(event)), "the page's own events");
+      assert.deepEqual(await proto.selections(), []);
+    });
+  }
+});
+
+// Two blocks side by side below "Save", for a box to cover.
+const blocks = [[40, 120], [160, 120]].map(([left, top]) => `<div style="position:absolute;left:${left}px;top:${top}px;width:100px;height:60px;background:#222"></div>`).join("");
+
+describe("Box mode", () => {
+  for (const engine of engines) {
+    test(`${engine}: draws the box being dragged, outlines and numbers what it selects, keeps the page's events and the prompt's keys, and drops with Escape, "Clear" and "Box" pressed again`, async (t) => {
+      const proto = protoSession(t);
+      const site = await watched(t, blocks);
+      if (!(await proto.engine(t, engine))) return;
+      // A phone's size, whose touch emulation changes which events an engine gives a mouse.
+      await open(proto, site.url, `${engine}/phone-small`);
+      const nothing = { layer: 0, boxes: 0, badges: [], marks: [] };
+      const dropped = async (why) => {
+        const read = await proto.toolbarUntil((each) => idle(each) && !("Send" in each.controls) && !("Prompt" in each.controls), why);
+        assert.deepEqual([read.controls.Click.pressed, read.controls.Box.pressed, read.controls.Clear.disabled, read.status], [false, false, true, null], why);
+        await site.shows(nothing, why);
+      };
+      await dropped("as opened");
+
+      // One mode at a time.
+      await proto.toolbar("click", { name: "Click" });
+      await proto.toolbar("click", { name: "Box" });
+      const boxing = await proto.toolbar("read");
+      assert.deepEqual([boxing.controls.Click.pressed, boxing.controls.Box.pressed], [false, true]);
+      await site.shows({ layer: 1 }, "Box mode's layer");
+      await proto.toolbar("click", { name: "Box" });
+      await dropped("Box pressed again");
+
+      const selected = async () => {
+        await box(proto, { x: 20, y: 110 }, { x: 300, y: 200 }, "2 items selected");
+        await site.shows({ layer: 0, boxes: 0, dragged: [20, 110, 280, 90], badges: ["1", "2"], marks: [[40, 120, 100, 60], [160, 120, 100, 60]], events: [] }, "the box drawn, its items outlined and numbered, and no event the page's");
+      };
+      await selected();
+      const pending = await proto.toolbar("read");
+      assert.deepEqual([pending.controls.Box.pressed, pending.controls.Clear.disabled, pending.controls.Prompt.disabled, pending.controls.Send.disabled], [false, false, false, false]);
+      // The keys typed in the box are the box's.
+      await proto.toolbar("fill", { name: "Prompt", value: "wider" });
+      await proto.toolbar("press", { value: "k" });
+      await proto.toolbar("press", { value: "Enter" });
+      assert.equal((await proto.toolbar("read")).controls.Prompt.value, "widerk\n");
+      await site.shows({ events: [] }, "no key of the prompt's the page's");
+      await proto.toolbar("press", { value: "Escape" });
+      await dropped("Escape in the prompt");
+
+      await selected();
+      await proto.toolbar("click", { name: "Clear" });
+      await dropped("Clear");
+
+      // An Escape during a drag leaves its release the toolbar's still.
+      await proto.toolbar("click", { name: "Box" });
+      await drag(proto, { x: 5, y: 110 }, { x: 300, y: 200 });
+      await dropped("Escape during a drag");
+      await site.shows({ events: [] }, "no event of the dropped drag the page's");
+
+      // With no mode the page has its pointer again.
+      await proto.pointer("click", onSave);
+      await until(() => site.events().includes("save click"), "the page's own click");
       assert.deepEqual(await proto.selections(), []);
     });
   }
@@ -292,27 +386,6 @@ describe("Click mode", () => {
 
 describe("the toolbar seam", () => {
   for (const engine of engines) {
-    test(`${engine}: fills a text box of the toolbar by its name, as it does a number's`, async (t) => {
-      const proto = protoSession(t);
-      const site = await fixture(t, {
-        // A stand-in toolbar: the shipped one has no text box to type in yet.
-        "/": `<!doctype html><meta charset="utf-8"><proto-overlay></proto-overlay><script>
-  document.querySelector("proto-overlay").attachShadow({ mode: "open" }).innerHTML =
-    '<div role="toolbar" aria-label="Prototype targets"><textarea aria-label="Prompt"></textarea><input type="number" aria-label="Width"></div>';
-</script>`,
-      });
-      if (!(await proto.engine(t, engine))) return;
-      // The driver alone, with no overlay of its own over the stand-in.
-      const browser = await playwright()[engine].launch({ headless: true });
-      t.after(() => browser.close());
-      const page = await browser.newPage();
-      await page.goto(site.url);
-      await toolbarAction(page, { action: "fill", name: "Prompt", value: "make it taller" });
-      await toolbarAction(page, { action: "fill", name: "Width", value: "320" });
-      const { controls } = await toolbarAction(page, { action: "read" });
-      assert.deepEqual([controls.Prompt, controls.Width], [{ role: "textbox", value: "make it taller", disabled: false }, { role: "spinbutton", value: "320", disabled: false }]);
-    });
-
     test(`${engine}: reads a toolbar anew when a control goes while it is read, as "Send" does once sent`, async (t) => {
       const proto = protoSession(t);
       const site = await fixture(t, {
@@ -369,8 +442,7 @@ describe("a collection", () => {
       await pick(proto);
       await sendHeld(proto, "write");
       const running = await statusIs(proto, "Collecting selection...");
-      assert.deepEqual(["Click", "Clear"].map((name) => running.controls[name].disabled), [true, true]);
-      assert.ok(!running.controls.Send || running.controls.Send.disabled, "Send waits");
+      assert.deepEqual(["Click", "Box", "Clear", "Prompt", "Send"].map((name) => running.controls[name].disabled), [true, true, true, true, true]);
       await proto.pointer("click", below);
       await proto.toolbarUntil((read) => read.controls.Click?.disabled === false, "the page's own unlocking");
       await proto.toolbar("click", { name: "Click" });

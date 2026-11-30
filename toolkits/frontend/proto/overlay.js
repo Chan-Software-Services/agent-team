@@ -25,8 +25,10 @@
 //   selection { key, prompt }    the pending selection sent: { id, items } or { error }. `key` is
 //                                page/mac.js's HMAC, under the window's secret, of the state's
 //                                nonce, the type and the prompt, so the host takes one message a
-//                                nonce, from this script alone. Sent only by a trusted click on
-//                                "Send"
+//                                nonce, from this script alone. `prompt` is the words of "Prompt",
+//                                trimmed and cut at 4,000 characters, or null when empty. Sent only
+//                                by a trusted click on "Send", or a trusted Ctrl+Enter or
+//                                Meta+Enter in "Prompt"
 // The state: { show: true, engines: [{ name, available, reason }], sizes: [{ id, width, height,
 // scale }], current: { engine, size, width, height, scale }, switching, status, collapsed, nonce,
 // selecting, lastSelection }.
@@ -42,9 +44,9 @@
 //             window's own size when no listed one, "window" on agent-chrome, and "Custom...",
 //             which shows "Width", "Height" and "Scale" and "Apply")
 //   reload    the "Reload" button
-//   select    the "Click" toggle (aria-pressed) and "Clear", enabled while a selection is pending,
-//             a row of their own
-//   send      "Send", while a selection is pending
+//   select    the "Click" and "Box" toggles (aria-pressed), one on at a time, and "Clear", enabled
+//             while a selection is pending, a row of their own
+//   send      the "Prompt" box and "Send", while a selection is pending
 //   collapse  the "Hide toolbar" button; collapsed, the toolbar is one "proto" button that shows
 //             it again
 //   status    the status line, role="status": what is happening ("Opening <engine> at
@@ -52,12 +54,15 @@
 //             selection ("2 items selected (3 more not taken)") or an error's one line; a host line
 //             shown before a selection stays out until the host says another; empty when idle
 // While a switch runs every control but "Hide toolbar" is disabled; while a selection is collected,
-// "Click", "Clear" and "Send".
-// Click mode: a layer over the viewport in the shadow root takes the pointer (cursor crosshair),
-// the app getting no pointer, mouse or touch event of it, a wheel still scrolling; the element under
-// the pointer is outlined with the kit's label; a click holds it and ends the mode. A pending
-// selection outlines each item with its number. Escape or "Clear" ends the mode and drops the
-// pending selection, as do a switch and "Hide toolbar".
+// "Click", "Box", "Clear", "Prompt" and "Send".
+// A mode: a layer over the viewport in the shadow root takes the pointer (cursor crosshair), the
+// app getting no pointer, mouse or touch event of it, a wheel still scrolling. In Click mode the
+// element under the pointer is outlined with the kit's label, and a click holds it. In Box mode a
+// drag draws a rectangle, and its release holds the items the kit lifts from what the rectangle
+// covers; a drag under 4 pixels both ways selects nothing. A selection ends the mode, and while it
+// is pending each of its items is outlined with its number. Escape or "Clear" ends the mode and
+// drops the pending selection and the words in "Prompt", as do a switch and "Hide toolbar". The
+// keys typed in "Prompt" reach none of the page's key listeners.
 (() => {
   if (window.top !== window || window.__protoOverlay) return;
 
@@ -65,7 +70,15 @@
   const createElement = Document.prototype.createElement.bind(document);
   const listen = Function.prototype.call.bind(EventTarget.prototype.addEventListener);
   const pathOf = Function.prototype.call.bind(Event.prototype.composedPath);
+  const wordsOf = Function.prototype.call.bind(Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").get);
+  const trim = Function.prototype.call.bind(String.prototype.trim);
+  const slice = Function.prototype.call.bind(String.prototype.slice);
+  const charCodeAt = Function.prototype.call.bind(String.prototype.charCodeAt);
+  const later = window.setTimeout.bind(window);
   const sign = protoSigner(protoWindowKey);
+  const promptLimit = 4000;
+  // The least a drag moves, in either direction, to be a box.
+  const dragMinimum = 4;
 
   const css = `
     :host {
@@ -81,6 +94,7 @@
     :host([data-proto-capturing]) { display: none !important; }
     * { box-sizing: border-box; }
     .layer { position: fixed; inset: 0; cursor: crosshair; }
+    .box { position: fixed; pointer-events: none; border: 1px solid #4c8dff; background: rgba(76, 141, 255, 0.12); }
     .mark { position: fixed; pointer-events: none; border: 2px solid #4c8dff; border-radius: 2px; }
     .tag, .badge {
       position: fixed;
@@ -108,7 +122,7 @@
       font: 12px/16px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
       box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
     }
-    select, input, button {
+    select, input, button, textarea {
       height: 24px;
       margin: 0;
       padding: 0 6px;
@@ -135,6 +149,10 @@
     select.size { width: 100px; }
     input { width: 60px; }
     input.scale { width: 48px; }
+    /* Two rows, beside "Send" at its foot. No padding above or below them, which a scrolled
+       textarea would fill with half a line. */
+    textarea { flex: 1; min-width: 0; height: 42px; padding: 0 6px; line-height: 20px; resize: none; }
+    .bar > .send { align-items: flex-end; }
     button { cursor: pointer; }
     button.icon { width: 24px; padding: 0; font-size: 14px; }
     button:hover:not(:disabled), select:hover:not(:disabled) { background: #31353d; }
@@ -190,10 +208,18 @@
   // What the page alone keeps: the custom size being typed, { width, height, scale }; the element
   // under the pointer in a mode; an answer's error; the host's line a selection put out of date.
   const local = { custom: null, hover: null, error: null, dismissed: null };
-  // The selection mode on ("click") or null, and the pending selection the kit holds, { count,
-  // more }, or null.
+  // The selection mode on ("click" or "box") or null, and the pending selection the kit holds,
+  // { count, more }, or null.
   let mode = null;
   let pending = null;
+  // The box being dragged, { x, y, toX, toY } in the viewport, or null; and whether the mouse's
+  // button, pressed on a mode's layer, is down still.
+  let drag = null;
+  let pressed = false;
+  // The "Prompt" box, made anew once its words are sent or dropped, and kept between drawings; and
+  // the nonce of the send under way, which no second click or key sends again.
+  let promptBox = null;
+  let sending = null;
   let layer = null;
   let marks = null;
   let markReady;
@@ -218,12 +244,30 @@
     return answer;
   }
 
-  // "Send": a trusted click alone sends, signed for this state's nonce.
+  // The words in "Prompt" as they are sent: trimmed, cut at the limit between characters, null
+  // when there are none.
+  const prompted = () => {
+    if (!promptBox) return null;
+    let words = trim(wordsOf(promptBox));
+    if (words.length > promptLimit) {
+      const last = charCodeAt(words, promptLimit - 1);
+      words = slice(words, 0, last >= 0xd800 && last < 0xdc00 ? promptLimit - 1 : promptLimit);
+    }
+    return words === "" ? null : words;
+  };
+
+  // "Send": a trusted click or Ctrl+Enter alone sends, signed for this state's nonce.
   async function submit(event) {
-    if (!event.isTrusted || !pending) return;
-    const answer = await ask({ type: "selection", key: sign(state.nonce, "selection", null), prompt: null });
-    if (answer?.id) pending = null;
-    else if (!state.selecting) {
+    const { nonce } = state;
+    if (!event.isTrusted || !pending || state.switching || state.selecting || sending === nonce) return;
+    sending = nonce;
+    const prompt = prompted();
+    const answer = await ask({ type: "selection", key: sign(nonce, "selection", prompt), prompt });
+    if (sending === nonce) sending = null;
+    if (answer?.id) {
+      pending = null;
+      promptBox = null;
+    } else if (!state.selecting) {
       local.error = answer?.error ?? "the selection was not sent";
       pending = null;
     }
@@ -233,11 +277,15 @@
   const drop = () => {
     mode = null;
     pending = null;
+    drag = null;
+    promptBox = null;
     local.hover = null;
   };
 
-  const take = (found, x, y) => {
-    pending = window.__protoPage.hold([found], "click", { kind: "point", x, y });
+  // The kit holds `items` as the pending selection, and the mode ends.
+  const take = (items, source, shape) => {
+    const held = window.__protoPage.hold(items, source, shape);
+    pending = held.count ? held : null;
     mode = null;
     local.hover = null;
     local.error = null;
@@ -245,44 +293,81 @@
     draw(state);
   };
 
+  const rectOf = ({ x, y, toX, toY }) => ({ x: Math.min(x, toX), y: Math.min(y, toY), width: Math.abs(toX - x), height: Math.abs(toY - y) });
+
+  // The drag released: its box's items are the selection.
+  const release = () => {
+    const rect = rectOf(drag);
+    drag = null;
+    if (rect.width < dragMinimum && rect.height < dragMinimum) return mark();
+    take(window.__protoPage.lift(window.__protoPage.cover(rect), rect), "box", { kind: "box", ...rect });
+  };
+
   // Every pointer, mouse and touch event of the mode's layer ends here, before any of the page's
-  // own listeners: the window's, in the capture phase, added before the page's scripts ran.
+  // own listeners: the window's, in the capture phase, added before the page's scripts ran. So does
+  // every one while a button pressed on the layer is down, wherever the pointer goes.
   const pointer = (event) => {
-    if (!layer || !pathOf(event).includes(layer)) return;
+    const onLayer = layer !== null && pathOf(event).includes(layer);
+    if (!onLayer && !pressed) return;
     event.stopImmediatePropagation();
     if (event.type === "mousedown" || event.type === "click") event.preventDefault();
-    // The mouse's own event: an engine emulating touch may give a moving mouse no pointer event.
-    if (event.type === "mousemove") {
-      local.hover = window.__protoPage.pick(event.clientX, event.clientY);
+    const { clientX: x, clientY: y } = event;
+    // The mouse's own events: an engine emulating touch may give a moving mouse no pointer event.
+    if (event.type === "mousedown" && event.button === 0) {
+      pressed = true;
+      if (mode === "box") drag = { x, y, toX: x, toY: y };
+    } else if (event.type === "mousemove") {
+      if (drag) Object.assign(drag, { toX: x, toY: y });
+      else if (mode === "click") local.hover = window.__protoPage.pick(x, y);
       mark();
-    } else if (event.type === "click") {
-      const found = window.__protoPage.pick(event.clientX, event.clientY);
-      if (found) take(found, event.clientX, event.clientY);
+    } else if (event.type === "mouseup" && event.button === 0) {
+      // Once the release's own click has passed.
+      later(() => (pressed = false));
+      if (drag) {
+        Object.assign(drag, { toX: x, toY: y });
+        release();
+      }
+    } else if (event.type === "click" && onLayer && mode === "click") {
+      const found = window.__protoPage.pick(x, y);
+      if (found) take([found], "click", { kind: "point", x, y });
     }
   };
   for (const type of ["pointerdown", "pointerup", "pointermove", "pointerover", "pointerout", "pointerenter", "pointerleave", "pointercancel",
     "mousedown", "mouseup", "mousemove", "mouseover", "mouseout", "click", "dblclick", "auxclick", "contextmenu",
     "touchstart", "touchmove", "touchend", "touchcancel"]) listen(window, type, pointer, true);
 
+  const inPrompt = (event) => promptBox !== null && pathOf(event)[0] === promptBox;
+
   listen(window, "keydown", (event) => {
-    if (event.key !== "Escape" || (!mode && !pending) || state?.selecting) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    drop();
-    draw(state);
+    // An Escape that ends an input method's composition is the composition's.
+    if (event.key === "Escape" && !event.isComposing && (mode || pending) && !state?.selecting) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      drop();
+      draw(state);
+    } else if (inPrompt(event)) {
+      event.stopImmediatePropagation();
+      if (event.key !== "Enter" || (!event.ctrlKey && !event.metaKey)) return;
+      event.preventDefault();
+      submit(event);
+    }
+  }, true);
+  for (const type of ["keypress", "keyup"]) listen(window, type, (event) => {
+    if (inPrompt(event)) event.stopImmediatePropagation();
   }, true);
   listen(window, "scroll", () => mark(), true);
   listen(window, "resize", () => mark());
 
   // The outlines: of the element under the pointer, with its label, and of each pending item, with
-  // its number.
+  // its number; and the box being dragged.
   function mark() {
     if (!marks?.isConnected) return;
-    const outline = ({ left, top, width, height }) => {
-      const node = element("div", { class: "mark" });
+    const placed = (name, left, top, width, height) => {
+      const node = element("div", { class: name });
       Object.assign(node.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
       return node;
     };
+    const outline = ({ left, top, width, height }) => placed("mark", left, top, width, height);
     const drawn = [];
     for (let k = 1; k <= (pending?.count ?? 0); k++) {
       const item = window.__protoPage.element(k);
@@ -295,6 +380,10 @@
     const under = mode && local.hover?.isConnected ? local.hover : null;
     const tag = under ? element("span", { class: "tag", text: window.__protoPage.label(under) }) : null;
     if (under) drawn.push(outline(under.getBoundingClientRect()), tag);
+    if (drag) {
+      const { x, y, width, height } = rectOf(drag);
+      drawn.push(placed("box", x, y, width, height));
+    }
     marks.replaceChildren(...drawn);
     if (!tag) return;
     // Above the element, or inside its top edge when there is no room, and within the viewport.
@@ -399,18 +488,19 @@
       onclick: () => send({ type: "reload" }),
     })],
     select: (view) => [element("div", { class: "group modes" }, [
-      element("button", {
+      ...[["click", "Click", "Select an element by clicking it"], ["box", "Box", "Select what a box covers"]].map(([name, text, title]) => element("button", {
         type: "button",
-        text: "Click",
-        title: "Select an element by clicking it",
-        "aria-pressed": mode === "click" ? "true" : "false",
+        text,
+        title,
+        "aria-pressed": mode === name ? "true" : "false",
         disabled: view.switching || view.selecting,
         onclick: () => {
-          mode = mode === "click" ? null : "click";
+          mode = mode === name ? null : name;
+          drag = null;
           local.hover = null;
           draw(state);
         },
-      }),
+      })),
       element("button", {
         type: "button",
         text: "Clear",
@@ -424,10 +514,12 @@
     ])],
     send: (view) => {
       if (!pending) return [];
-      const button = element("button", { type: "button", class: "primary", text: "Send", disabled: view.switching || view.selecting });
+      promptBox ??= element("textarea", { "aria-label": "Prompt", placeholder: "What should change?", rows: 2 });
+      promptBox.disabled = view.switching || view.selecting;
+      const button = element("button", { type: "button", class: "primary", text: "Send", title: "Send the selection (Ctrl+Enter in the prompt)", disabled: view.switching || view.selecting });
       // Put on the button itself, never among element()'s props.
       listen(button, "click", submit);
-      return [element("div", { class: "group send" }, [button])];
+      return [element("div", { class: "group send" }, [promptBox, button])];
     },
     collapse: () => [element("button", {
       type: "button",
@@ -448,6 +540,8 @@
     }
     if (!host.isConnected) document.documentElement.append(host);
     const style = element("style", { text: css });
+    // A drawing takes "Prompt" out and puts it back, which takes its focus.
+    const typing = promptBox !== null && shadow.activeElement === promptBox;
     layer = null;
     marks = null;
     if (view.collapsed) {
@@ -464,6 +558,7 @@
     if (mode) layer = element("div", { class: "layer" });
     marks = element("div", { class: "marks" });
     shadow.replaceChildren(style, ...(layer ? [layer] : []), marks, bar);
+    if (typing && promptBox?.isConnected) promptBox.focus({ preventScroll: true });
     mark();
   }
 

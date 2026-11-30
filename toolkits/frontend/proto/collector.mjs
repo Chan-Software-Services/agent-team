@@ -9,10 +9,12 @@
 //                                describe     the kit's account of the selection (5 s), then each
 //                                             item's element.html
 //                                screenshots  page.png (the viewport), the overlay hidden, only
-//                                             while the page is visible (10 s), and each item's
-//                                             element.png, its border box cut out of it (png.mjs)
-//                                             at the zoom it shows: the page's, but for Firefox,
-//                                             whose picture of a zoomed page is its full size
+//                                             while the page is visible (10 s), and cut out of it
+//                                             (png.mjs) each item's element.png, its border box,
+//                                             and a box selection's region.png, the part of its
+//                                             rectangle inside the viewport, at the zoom it shows:
+//                                             the page's, but for Firefox, whose picture of a
+//                                             zoomed page is its full size
 //                                styles       each item's styles.md (styles.mjs, 10 s each)
 //                                history      console.jsonl and network.jsonl (10 s)
 //                                snapshot     snapshot.txt, the body's accessibility snapshot (10 s)
@@ -37,8 +39,9 @@ const hiddenReason = "the tab was not visible; a browser paints no hidden tab";
 
 const late = (what, ms) => `${what} did not come in ${ms / 1000} s`;
 
-// The pixels of the page's picture an item's box covers, whole ones, or null when none: the box is
-// in the page's CSS pixels, of which the picture shows `ratio` to one from `visual`'s offset on.
+// The pixels of the page's picture an area covers, whole ones, or null when none: the area, an
+// item's border box or a box selection's rectangle, is in the page's CSS pixels, of which the
+// picture shows `ratio` to one from `visual`'s offset on.
 const pixelsOf = (box, visual, ratio, picture) => {
   // A hair within a pixel's edge is on it.
   const edge = (value, round, size) => Math.min(Math.max(round(value), 0), size);
@@ -132,7 +135,13 @@ export async function collect(page, driver, { dir, id, time, target, prompt, his
 
   await step("screenshots");
   const shots = new Set();
-  const pictures = ["page.png", ...found.items.map((_, index) => `items/${index + 1}/element.png`)];
+  // What is cut out of the page's picture: its name, the area in the page's CSS pixels, and what
+  // that area is.
+  const cuts = [
+    ...(found.shape.kind === "box" ? [["region.png", found.shape, "the box"]] : []),
+    ...found.items.map((item, index) => [`items/${index + 1}/element.png`, item.box, "the element"]),
+  ];
+  const pictures = ["page.png", ...cuts.map(([name]) => name)];
   if (found.visibility !== "visible") {
     for (const part of pictures) miss(part, hiddenReason);
   } else {
@@ -156,14 +165,13 @@ export async function collect(page, driver, { dir, id, time, target, prompt, his
         // Playwright's Firefox pictures a zoomed page unzoomed, from its top left corner.
         const unzoomed = driver.name === "firefox";
         const visual = unzoomed ? { x: 0, y: 0, scale: 1 } : found.visual;
-        const outside = unzoomed && found.visual.scale !== 1
-          ? "Firefox pictures a zoomed-out page at its full size, and the element is past that picture"
-          : "the element is outside the viewport";
-        for (const [index, item] of picture ? found.items.entries() : []) {
-          const name = `items/${index + 1}/element.png`;
-          const pixels = pixelsOf(item.box, visual, (picture.width / viewport.width) * visual.scale, picture);
+        const outside = (what) => (unzoomed && found.visual.scale !== 1
+          ? `Firefox pictures a zoomed-out page at its full size, and ${what} is past that picture`
+          : `${what} is outside the viewport`);
+        for (const [name, area, what] of picture ? cuts : []) {
+          const pixels = pixelsOf(area, visual, (picture.width / viewport.width) * visual.scale, picture);
           if (pixels) keep(name, picture.crop(pixels));
-          else miss(name, outside);
+          else miss(name, area.width > 0 && area.height > 0 ? outside(what) : `${what} has no area`);
         }
       }
     } finally {
@@ -237,7 +245,7 @@ export async function collect(page, driver, { dir, id, time, target, prompt, his
       sources: "sources.md",
       snapshot: snapshot ? "snapshot.txt" : null,
       page: shots.has("page.png") ? "page.png" : null,
-      region: null,
+      region: shots.has("region.png") ? "region.png" : null,
     },
   });
   return { items: found.items.length };

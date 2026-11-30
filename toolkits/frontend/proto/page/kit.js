@@ -19,8 +19,20 @@
 //   .pick(x, y)                the element at a viewport point, the first there that is not
 //                              <proto-overlay>, <html> or in <head>, or null
 //   .label(element)            "<component's name, else its tag> <file>:<line>", the file when known
-//   .hold(elements, source, shape)   makes these the pending selection, replacing any before, and
-//                              draws nothing: { count, more }, at most 12 held, in the order given
+//   .cover(rect)               the elements a box { x, y, width, height } of the viewport covers,
+//                              in document order: each of <body> and its elements whose border box
+//                              has an area, at least half of it inside the rectangle, that is
+//                              displayed and not hidden, never <proto-overlay>, <script>, <style>,
+//                              <link>, <meta> or <template>
+//   .lift(elements, rect)      the items of a box over `rect` that covers `elements`, each
+//                              { element, partial, covered }: those with no covered element around
+//                              them, each with the first 20 covered inside it; when there are none,
+//                              the one element innermost of those holding the whole rectangle (the
+//                              topmost at its middle when several are, <body> when none does),
+//                              `partial`
+//   .hold(items, source, shape)   makes these the pending selection, replacing any before, and
+//                              draws nothing: { count, more }, at most 12 held, in the order given,
+//                              each an element or an item of lift's
 //   .element(k)                held item k's element, from 1, or null
 //   .describe()                the pending selection as data, { url, title, viewport: { width,
 //                              height, scale }, visual: { x, y, scale } (the part of it on screen,
@@ -28,7 +40,9 @@
 //                              viewport of its own), visibility, source, shape, adapters, root, route,
 //                              items: [{ name, adapter, partial, selector, box, component, sources,
 //                              chain, covered, html, htmlLength }], more }, or { error } when none
-//                              is held or one of its elements left the page. `selector` is "#<id>"
+//                              is held or one of its items left the page. `covered` is each covered
+//                              element still on the page, { selector, source }, `source` its
+//                              innermost { file, line, column } or null. `selector` is "#<id>"
 //                              for a unique id, else steps from the nearest ancestor with one, or
 //                              from body, each the tag, its first three classes and :nth-of-type()
 //                              where a sibling shares the tag, at most 12; `html` the outer HTML,
@@ -42,6 +56,8 @@
   const htmlLimit = 16_000;
   const sourceLimit = 12;
   const pathLimit = 12;
+  const coveredLimit = 20;
+  const never = new Set(["proto-overlay", "script", "style", "link", "meta", "template"]);
   const adapters = new Map();
   let held = null;
 
@@ -130,17 +146,74 @@
     return source?.file ? `${name} ${source.file}${source.line === null ? "" : `:${source.line}`}` : name;
   };
 
-  const hold = (elements, source, shape) => {
-    const taken = [...elements].slice(0, itemLimit);
-    held = taken.length ? { elements: taken, source, shape, more: elements.length - taken.length } : null;
+  // <body> and every element in it that a box can take.
+  const takeable = () => (document.body ? [document.body, ...document.body.querySelectorAll("*")].filter((each) => !never.has(each.localName)) : []);
+
+  // An element with an area, displayed and not hidden.
+  const shown = (element, box) => {
+    if (box.width * box.height <= 0) return false;
+    const style = getComputedStyle(element);
+    return style.display !== "none" && style.visibility !== "hidden";
+  };
+
+  // The length two spans share.
+  const shared = (from, to, otherFrom, otherTo) => Math.max(0, Math.min(to, otherTo) - Math.max(from, otherFrom));
+
+  const cover = ({ x, y, width, height }) => takeable().filter((each) => {
+    const box = each.getBoundingClientRect();
+    const inside = shared(box.left, box.right, x, x + width) * shared(box.top, box.bottom, y, y + height);
+    return inside * 2 >= box.width * box.height && shown(each, box);
+  });
+
+  // The innermost element holding the whole rectangle.
+  const holder = ({ x, y, width, height }) => {
+    const holding = takeable().filter((each) => {
+      const box = each.getBoundingClientRect();
+      return box.left <= x && box.top <= y && box.right >= x + width && box.bottom >= y + height && shown(each, box);
+    });
+    const innermost = holding.filter((each) => !holding.some((other) => other !== each && each.contains(other)));
+    const middle = document.elementsFromPoint(x + width / 2, y + height / 2);
+    return middle.find((each) => innermost.includes(each)) ?? innermost.at(-1) ?? document.body;
+  };
+
+  // The covered elements with none around them, each with those inside it.
+  const outermost = (elements) => {
+    const covered = new Set(elements);
+    const items = new Map();
+    for (const each of covered) {
+      let top = each;
+      for (let node = each.parentElement; node; node = node.parentElement) if (covered.has(node)) top = node;
+      if (!items.has(top)) items.set(top, []);
+      if (top !== each) items.get(top).push(each);
+    }
+    return [...items].map(([element, inner]) => ({ element, partial: false, covered: inner.slice(0, coveredLimit) }));
+  };
+
+  const lift = (elements, rect) => {
+    const items = outermost(elements);
+    if (items.length) return items;
+    const element = holder(rect);
+    return element ? [{ element, partial: true, covered: [] }] : [];
+  };
+
+  const hold = (items, source, shape) => {
+    const all = [...items].map((each) => (each instanceof Element ? { element: each, partial: false, covered: [] } : each));
+    const taken = all.slice(0, itemLimit);
+    held = taken.length ? { items: taken, source, shape, more: all.length - taken.length } : null;
     return { count: taken.length, more: held?.more ?? 0 };
   };
 
-  const element = (k) => held?.elements[k - 1] ?? null;
+  const element = (k) => held?.items[k - 1]?.element ?? null;
+
+  // A covered element as the payload lists it.
+  const listed = (element, found) => {
+    const source = known(element, found).sources.find((each) => each.file);
+    return { selector: selector(element), source: source ? { file: source.file, line: source.line ?? null, column: source.column ?? null } : null };
+  };
 
   const describe = () => {
     if (!held) return { error: "nothing is selected" };
-    if (held.elements.some((each) => !each.isConnected)) return { error: "the selected element left the page; select again" };
+    if (held.items.some((each) => !each.element.isConnected)) return { error: "the selected element left the page; select again" };
     const found = detected();
     return {
       url: location.href,
@@ -153,19 +226,19 @@
       adapters: found.map((each) => each.report),
       root: first(found, ["vue", "attr"], (adapter) => adapter.root?.())?.answer ?? null,
       route: first(found, ["vue", "attr"], (adapter) => adapter.route?.())?.answer ?? null,
-      items: held.elements.map((each) => {
+      items: held.items.map(({ element: each, partial, covered }) => {
         const html = each.outerHTML;
         const facts = known(each, found);
         return {
           name: facts.component?.name ?? tagOf(each),
           adapter: facts.adapter,
-          partial: false,
+          partial,
           selector: selector(each),
           box: boxOf(each),
           component: facts.component,
           sources: facts.sources,
           chain: facts.chain,
-          covered: [],
+          covered: covered.filter((inner) => inner.isConnected).map((inner) => listed(inner, found)),
           html: trimmed(html),
           htmlLength: html.length,
         };
@@ -179,7 +252,7 @@
   };
 
   Object.defineProperty(window, "__protoPage", {
-    value: Object.freeze({ register, pick, label, hold, element, describe, capturing }),
+    value: Object.freeze({ register, pick, label, cover, lift, hold, element, describe, capturing }),
     configurable: false,
     enumerable: false,
     writable: false,
