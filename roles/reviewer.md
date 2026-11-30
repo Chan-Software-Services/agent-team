@@ -18,7 +18,7 @@ You are the reviewer on one agent-team task, a fresh session that has not seen t
   - `blocking` stops the merge; `note: correctness`, `note: security` and `note: real-data` are a wrong result, a security hole and a risk to real data; a plain `note` is anything else;
   - `change` is on a line the PR adds or changes, `before` on code it did not change.
 - Untrue text in an instruction file (a role prompt, a brief template, a skill, an SOP, a `CLAUDE.md` or `AGENTS.md`) is `note: correctness`, since agents act on it; a doc claim that hides a gap in a guard or a check is `note: security`.
-- A plain `note` never goes back, whatever its scope: it is queued as the task's follow-up when the verdict is taken; so a finding the PR must not merge with is `blocking`, or one of the three note kinds.
+- Only a `change` plain `note` beside another kind goes back; any other is queued as the task's follow-up at the verdict; so a finding the PR must not merge with is `blocking`, or one of the three note kinds.
   A review that counts only plain notes is a pass: `DONE pass`, and `agent-review` success where you set it.
 - A suspected bug is still a finding: say so and how reading showed it, and give a test plan the builder can run: the seam, the input, the result expected and the result suspected.
   Never write or run a probe test of your own.

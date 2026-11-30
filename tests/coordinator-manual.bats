@@ -762,7 +762,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qF '`verify` when the round only edited the PR body, else with `rereview`' "$manual"
   grep -qF 'ask Daniel in the thread to merge, with the full PR URL, naming the notes the merge line names' "$manual"
   grep -qF '`change` is on a line the PR adds or changes, `before` on code it did not change' <<<"$reviewer"
-  grep -qF 'A plain `note` never goes back, whatever its scope: it is queued as the task'"'"'s follow-up when the verdict is taken; so a finding the PR must not merge with is `blocking`, or one of the three note kinds.' <<<"$reviewer"
+  grep -qF 'Only a `change` plain `note` beside another kind goes back; any other is queued as the task'"'"'s follow-up at the verdict; so a finding the PR must not merge with is `blocking`, or one of the three note kinds.' <<<"$reviewer"
   grep -qF 'A review that counts only plain notes is a pass: `DONE pass`, and `agent-review` success where you set it.' <<<"$reviewer"
   grep -qF 'Untrue text in an instruction file (a role prompt, a brief template, a skill, an SOP, a `CLAUDE.md` or `AGENTS.md`) is `note: correctness`, since agents act on it; a doc claim that hides a gap in a guard or a check is `note: security`.' <<<"$reviewer"
   # Every review brief's DONE names both lists of plain notes, which team-next queues by number.
