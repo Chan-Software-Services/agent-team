@@ -108,11 +108,11 @@ import { refuseTeamSession } from "../proto/guards.mjs";
 refuseTeamSession();
 
 const { readProject, resolveTarget, targetsText, windowLine } = await import("../proto/catalogue.mjs");
-const { checkout, connect } = await import("../proto/client.mjs");
+const { checkout, connect, fetchSelection } = await import("../proto/client.mjs");
 const { defaultOutDir } = await import("../proto/capture.mjs");
 const { checkLocalUrl } = await import("../proto/guards.mjs");
 const { installerPath } = await import("../proto/playwright.mjs");
-const { counted } = await import("../proto/summary.mjs");
+const { selectionLine } = await import("../proto/summary.mjs");
 
 const usage = "usage: proto open [<url>] [--target <engine>/<size>] | set <engine>/<size> | capture [--url <url>] [--engine <engine>]... [--size <size>]... [--selector <css>] [--full-page] [--out <dir>] | status | targets | stop | selections | selection [<id>] [--out <dir>] | install [--refresh-pins [--series <codename>] [--add <package>]...]";
 const fail = (reason, status = 1) => {
@@ -218,7 +218,7 @@ async function selections() {
   const host = await connect({ start: true });
   const { selections: listed } = await host.request("GET", "/v1/selections");
   if (!listed.length) return say("no selections");
-  for (const each of listed) say(`${each.id} ${each.source} ${each.target} ${counted(each.items, "item")} on ${each.url}: ${each.prompt ?? "(no prompt)"}`);
+  for (const each of listed) say(selectionLine(each));
 }
 
 async function selection(args) {
@@ -232,11 +232,7 @@ async function selection(args) {
   const root = checkout();
   if (outDir === undefined && root === null) fail("outside a git checkout, proto selection needs --out <an absolute directory>");
   const host = await connect({ start: true });
-  // The default directory is named by the selection's id, the latest's when none is given. With
-  // none stored there is no such name, and the host refuses before it writes any directory.
-  const named = id ?? (await host.request("GET", "/v1/selections")).selections[0]?.id;
-  const out = outDir ?? join(root, ".scratch", "ui", `selection-${named ?? "latest"}`);
-  const { summary } = await host.request("POST", "/v1/selection/export", { ...(named === undefined ? {} : { id: named }), outDir: out, ...(root === null ? {} : { checkout: root }) });
+  const { summary } = await fetchSelection(host, { id, outDir, root });
   process.stdout.write(summary);
 }
 

@@ -26,7 +26,12 @@
 //   await host.stopped(ms)        resolves once the host's process is gone, false after `ms`
 //   checkout(cwd)                 the root of the git checkout holding `cwd` (the process's own
 //                                 when left out), where a client reads .proto.json and puts a
-//                                 capture's .scratch/ui, or null outside one
+//                                 capture's and a selection's .scratch/ui, or null outside one
+//   await fetchSelection(host, { id, outDir, root })
+//                                 the selection `id`, or the latest with none, exported by the
+//                                 host into `outDir`, by default <root>/.scratch/ui/selection-<id>/,
+//                                 its paths given from `root`, a checkout (null outside one, where
+//                                 `outDir` must be given): the route's { id, dir, summary }
 import { execFileSync, spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { request as httpRequest } from "node:http";
@@ -247,4 +252,15 @@ export function checkout(cwd = process.cwd()) {
   } catch {
     return null;
   }
+}
+
+export async function fetchSelection(host, { id, outDir, root }) {
+  // The default directory is named by the selection's id, so the latest's is asked first. With
+  // none stored there is no such name, and the host refuses before it makes any directory.
+  const named = id ?? (await host.request("GET", "/v1/selections")).selections[0]?.id;
+  return host.request("POST", "/v1/selection/export", {
+    ...(named === undefined ? {} : { id: named }),
+    outDir: outDir ?? join(root, ".scratch", "ui", `selection-${named ?? "latest"}`),
+    ...(root === null ? {} : { checkout: root }),
+  });
 }
