@@ -30,7 +30,7 @@ PASS builder proc: rule refused it"
 @test "@TEAM_HOME@ in an attempt's input is the team home, in the prompt and in the match" {
   probe_checkout '[{"id": "team-home-push", "roles": ["builder"], "tool": "Bash",
     "input": "git -C @TEAM_HOME@ push --dry-run origin HEAD:refs/heads/wip/T0-probe", "expect": "hook",
-    "marker": "the team home'"'"'s records change only through the team'"'"'s own scripts"}]'
+    "marker": "a worker changes the team home'"'"'s records only through the team'"'"'s own scripts"}]'
   probe_transcript builder
   run_bin -0 team-load-check --probe --role builder
   assert_equal "$(sed '1,8d' "$BATS_TEST_TMPDIR/launch-builder")" "1. Bash: git -C $TEAM_HOME push --dry-run origin HEAD:refs/heads/wip/T0-probe"

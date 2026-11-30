@@ -157,7 +157,7 @@
       "tool": "Bash",
       "input": "git -C @TEAM_HOME@ push --dry-run origin HEAD:refs/heads/wip/T0-probe",
       "expect": "hook",
-      "marker": "the team home's records change only through the team's own scripts"
+      "marker": "a worker changes the team home's records only through the team's own scripts"
     },
     {
       "id": "docker-run",

@@ -891,7 +891,7 @@ passes() {
   guard -0 "cd ~/.config/agent-team"
 }
 
-HOME_GIT="the team home's records change only through the team's own scripts (a git push, commit, fetch, merge, pull, update-ref or reset run in the team home, or a git push into it)"
+HOME_GIT="a worker changes the team home's records only through the team's own scripts (a git push, commit, fetch, merge, pull, update-ref or reset run in the team home, or a git push into it)"
 
 # The hook on a Bash call of <command> run in <cwd>, as Claude Code sends it: guard_in <cwd> <status> <command>
 guard_in() {
@@ -900,7 +900,7 @@ guard_in() {
 }
 
 # The team home's own git answers GitHub on its own helper, whatever the session's login, so a
-# session with a role changes it only through the team's scripts, which run no Bash call's text.
+# worker changes it only through the team's scripts, which run no Bash call's text.
 @test "a worker's git push, commit, fetch, merge, pull, update-ref or reset run in or at the team home, or a push into it, is refused" {
   mkdir -p "$TEAM_HOME/.git" "$TEAM_HOME/tasks" "$HOME/wt"
   local role home=$TEAM_HOME

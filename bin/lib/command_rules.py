@@ -127,8 +127,8 @@ The rows, in order:
     any cd or pushd target anywhere in the call, as delete_rules.reachable reads them, then each -C
     in turn), its --git-dir or --work-tree, or a GIT_DIR or GIT_WORK_TREE assigned before it (env's
     too), at or under the team home; or git push whose repository (its --repo or first operand) is
-    a path, a file:// URL's too, at or under it. Reason: the team home's records change only
-    through the team's own scripts, which run git there in their own processes, never in a Bash
+    a path, a file:// URL's too, at or under it. Reason: a worker changes the team home's records
+    only through the team's own scripts, which run git there in their own processes, never in a Bash
     call's text. A path the guard cannot read (a substitution, a variable the call leaves unread)
     is not judged, nor git's alias of one of those commands, a remote named for the team home's
     path, a GIT_DIR exported by an earlier command, or another command that changes its refs.
@@ -842,8 +842,8 @@ def _force_push(command, context):
     return any((args := _git_push(words)) is not None and _forces(args) for words in heads(command))
 
 
-# The git commands that change a repository's refs or its origin's, which a session with a role
-# never runs in or at the team home; and git push's options whose value is the next word.
+# The git commands that change a repository's refs or its origin's, which a worker never runs in
+# or at the team home; and git push's options whose value is the next word.
 # The worker roles the team-home-git row holds.
 WORKER_ROLES = frozenset(("planner", "builder", "reviewer", "ops"))
 HOME_GIT = frozenset(("push", "commit", "fetch", "merge", "pull", "update-ref", "reset"))
@@ -1029,8 +1029,8 @@ FORCE_WAY = (
     " name and carry your commits over"
 )
 HOME_GIT_REASON = (
-    "the team home's records change only through the team's own scripts (a git push, commit, fetch, merge, pull,"
-    " update-ref or reset run in the team home, or a git push into it)"
+    "a worker changes the team home's records only through the team's own scripts (a git push, commit, fetch, merge,"
+    " pull, update-ref or reset run in the team home, or a git push into it)"
 )
 DOCKER_REASON = (
     "a container started by hand outlives the session with its volumes, and the reaper never removes it"
