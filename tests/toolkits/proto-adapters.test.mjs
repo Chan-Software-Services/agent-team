@@ -2,7 +2,7 @@
 // merge (page/kit.js), the `attr` adapter (page/adapter-attr.js), which reads the source attributes
 // a build plugin writes, the component half of a box's lift rule, and the host's side of the
 // adapters (adapters.mjs), on static pages on 127.0.0.1 written in each plugin's attribute form,
-// with a stand-in "vue" adapter of a page's own where two adapters meet. Clicks and boxes are made
+// with a page's own stand-in for the "vue" adapter where two adapters meet. Clicks and boxes are made
 // as Daniel makes them, through the host's test seams (helpers/selection.mjs), and each Send's
 // payload is read back against selection.v1.schema.json, in every engine the machine has; the
 // host's side is asked in one of them, of the collector itself on a window of the driver's, with
@@ -160,7 +160,7 @@ describe("the attr adapter", () => {
       assert.deepEqual([plain.items[0].adapter, plain.items[0].component, plain.items[0].sources, plain.items[0].chain, plain.root, plain.route], ["none", null, [], [], null, null]);
       const absent = plain.absent.filter((each) => each.part !== "matched rules");
       assert.deepEqual(absent.map((each) => each.part), ["root", "route", "items.1.component", "items.1.sources", "items.1.chain"]);
-      for (const { reason } of absent) assert.match(reason, /^no adapter recognised the page \((vue, )?attr: not detected\)$/);
+      for (const { reason } of absent) assert.equal(reason, "no adapter recognised the page (vue, attr: not detected)");
       assert.equal(related, "# Related files\n");
       // The same keys at every level, but those below what no adapter gave.
       const [withAll, without] = [new Set(keys(marked)), new Set(keys(plain))];
@@ -261,7 +261,7 @@ describe("a box on a page with components", () => {
   }
 });
 
-// A page whose own script registers a "vue" adapter beside the kit's: its components are the
+// A page whose own script registers a "vue" adapter in the kit's place: its components are the
 // elements with data-component, one marked data-fragment having no single root element, its
 // sources one place of its own for any element.
 const standing = `<script>{

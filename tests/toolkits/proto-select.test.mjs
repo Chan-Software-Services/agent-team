@@ -53,6 +53,7 @@ describe("a click and Send", () => {
       assert.equal(selection.more, 0);
       assert.deepEqual(selection.prompt, { typedIn: "session", text: null });
       assert.deepEqual(selection.adapters, [
+        { id: "vue", detected: false, version: null, note: null },
         { id: "attr", detected: false, version: null, note: null },
         { id: "none", detected: true, version: null, note: null },
       ]);
@@ -66,7 +67,7 @@ describe("a click and Send", () => {
       assert.equal(item.component, null);
       assert.deepEqual(item.sources, []);
       for (const part of ["items.1.sources", "items.1.component"]) {
-        assert.deepEqual(selection.absent.filter((each) => each.part === part), [{ part, reason: "no adapter recognised the page (attr: not detected)" }]);
+        assert.deepEqual(selection.absent.filter((each) => each.part === part), [{ part, reason: "no adapter recognised the page (vue, attr: not detected)" }]);
       }
     });
 
@@ -626,11 +627,11 @@ describe("proto selections and proto selection", () => {
     assert.deepEqual(lines.slice(0, 5), [
       `Selection ${latest}: click in ${engine} ${selection.engine.version} at laptop (1440x900@1) on ${site.url}, ${selection.time}`,
       "Prompt: none typed in the overlay; Daniel's request is in the session.",
-      "Adapters: none detected; attr not detected",
+      "Adapters: none detected; vue, attr not detected",
       "Items: 1",
       "1. button - 120x40 at 40,40",
     ]);
-    const unknown = "no adapter recognised the page (attr: not detected)";
+    const unknown = "no adapter recognised the page (vue, attr: not detected)";
     assert.deepEqual(lines.slice(5, -1), [
       ...["root", "route", "items.1.component", "items.1.sources", "items.1.chain"].map((part) => `Absent: ${part}: ${unknown}`),
       "Absent: matched rules: not collected",
