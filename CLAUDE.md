@@ -104,6 +104,7 @@ One path per bullet and one thing per line, alphabetical within each list, so tw
     - `@foldkit/devtools-mcp`: Foldkit's DevTools MCP server, the version released with the `foldkit` that the Foldkit app the team builds pins, which the effect toolkit's wrapper starts confined to the session's worktree.
     - `@foldkit/vite-plugin`: the Vite plugin whose relay `@foldkit/devtools-mcp` reaches, for the fixture Foldkit app's dev servers.
     - `@vitejs/plugin-vue`: the Vue plugin of the frontend toolkit's fixture Vue app, which `proto-vue.test.mjs` runs.
+    - `acorn`: the parser the frontend toolkit's prototyping host reads a Vue component's imports with, from the module the dev server makes of it.
     - `chrome-devtools-axi`: the client the browser toolkit's test runs, since CI's runner has no global install; sessions run the one `tools.lock` pins, at the same version.
     - `chrome-devtools-mcp`: the sessions' MCP server, which their settings name by `CHROME_DEVTOOLS_AXI_MCP_PATH`.
     - `code-inspector-plugin`: the build plugin whose source attributes the fixture Vue app also writes, for the host's `attr` adapter.

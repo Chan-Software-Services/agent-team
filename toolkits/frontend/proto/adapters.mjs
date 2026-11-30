@@ -14,9 +14,9 @@
 //                         "attr" and "none" have neither. "vue" checks that an element of the page
 //                         carries the inspector's __v_inspector, and takes a component file's
 //                         imports from the module the dev server makes of it, <page origin>/<file>,
-//                         asked on localhost alone and for 5 s at most: the files its static and
-//                         dynamic imports name by a path from the server's root, but for packages
-//                         and Vite's own modules, each once and at most 20.
+//                         asked on localhost alone and for 5 s at most, and parsed: the files its
+//                         `import ... from` and `import()` name by a path from the server's root,
+//                         but for packages and Vite's own modules, each once and at most 20.
 //   hostJobs(page, found) the parts to ask for a selection, in order, each { part, run }: `run()`
 //                         answers { absent, related }, and `part` names it when it fails
 import { checkLocalUrl } from "./guards.mjs";
@@ -25,8 +25,34 @@ const noInspector = "this Vue dev build has no vite-plugin-vue-inspector; add `v
 const moduleMs = 5_000;
 const importLimit = 20;
 
-// A static import's or a dynamic one's path, in a module as the dev server writes it.
-const imports = /(?:^|;)[ \t]*import\b[\w$\s{},*]*?\bfrom\s*["']([^"'\n]+)["']|(?<![\w$.])import\(\s*["']([^"'\n]+)["']/gm;
+// The parser of a component's module, from the toolkits' own packages (servers/install).
+const acorn = new URL("../../../servers/node_modules/acorn/dist/acorn.mjs", import.meta.url);
+
+// Every node of a syntax tree of acorn's.
+function* nodes(node) {
+  yield node;
+  for (const value of Object.values(node)) {
+    for (const child of Array.isArray(value) ? value : [value]) {
+      if (typeof child?.type === "string") yield* nodes(child);
+    }
+  }
+}
+
+// The paths a module's `import ... from` and `import()` name as strings, in its order.
+const importPaths = async (code) => {
+  const { parse } = await import(acorn);
+  let tree;
+  try {
+    tree = parse(code, { ecmaVersion: "latest", sourceType: "module" });
+  } catch (error) {
+    throw new Error(`the dev server's module could not be read: ${error.message}`);
+  }
+  return [...nodes(tree)]
+    .filter((node) => node.type === "ImportExpression" || (node.type === "ImportDeclaration" && node.specifiers.length > 0))
+    .toSorted((a, b) => a.start - b.start)
+    .map((node) => node.source.value)
+    .filter((path) => typeof path === "string");
+};
 
 const vueCheck = async (page) => {
   const inspected = await page.evaluate(() => [...document.querySelectorAll("*")].some((each) => each.__vnode?.props?.__v_inspector));
@@ -35,7 +61,7 @@ const vueCheck = async (page) => {
 
 // The file under the server's root an import's path names, or null for a package's, Vite's own and
 // one outside it.
-const imported = (path, root) => {
+const fileOfImport = (path, root) => {
   const bare = path.replace(/[?#].*$/, "");
   if (bare.startsWith("/@fs/")) return root !== null && bare.startsWith(`/@fs${root}/`) ? bare.slice(`/@fs${root}/`.length) : null;
   return /^\/(?!\/|node_modules\/|@vite\/|@id\/)/.test(bare) ? bare.slice(1) : null;
@@ -47,17 +73,19 @@ const vueImports = async (file, found) => {
   // The path is set on the page's own URL, so no file name leads off its origin.
   const url = new URL(found.url);
   Object.assign(url, { pathname: file, search: "", hash: "" });
-  const response = await fetch(checkLocalUrl(url.href), { redirect: "manual", signal: AbortSignal.timeout(moduleMs) }).catch((error) => {
+  // The 5 s are the whole answer's, its body too.
+  const unanswered = (error) => {
     throw new Error(error.name === "TimeoutError" ? `the dev server gave no answer in ${moduleMs / 1000} s` : `the dev server could not be asked: ${error.cause?.message ?? error.message}`);
-  });
+  };
+  const response = await fetch(checkLocalUrl(url.href), { redirect: "manual", signal: AbortSignal.timeout(moduleMs) }).catch(unanswered);
+  // Read whatever it says, so no answer is left holding its connection.
+  const body = await response.text().catch(unanswered);
   if (response.status !== 200) throw new Error(`the dev server answered ${response.status}`);
   // A path it knows no file for is answered with the app's own page.
   if (!/javascript/.test(response.headers.get("content-type") ?? "")) throw new Error("the dev server answered with no module");
-  const files = new Set();
-  for (const [, from, dynamic] of (await response.text()).matchAll(imports)) {
-    const each = imported(from ?? dynamic, found.root);
-    if (each !== null && each !== file) files.add(each);
-  }
+  const files = new Set((await importPaths(body)).map((path) => fileOfImport(path, found.root)));
+  files.delete(null);
+  files.delete(file);
   return [...files].slice(0, importLimit).map((each) => ({ file: each, why: `imported by ${file}` }));
 };
 

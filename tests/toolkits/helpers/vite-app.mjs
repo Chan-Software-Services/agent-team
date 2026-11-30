@@ -6,8 +6,8 @@
 //                         a git repository of its own, gives it a node_modules of links to the
 //                         packages of servers/node_modules (servers/install), so Vite's cache
 //                         stays in the copy, and starts that Vite there on port 0 of 127.0.0.1,
-//                         its environment HOME and TMPDIR of its own, PATH and `env` alone:
-//                         { root, url, log() }, `root` the copy's real path, `url` the page's and
+//                         its environment HOME and TMPDIR of its own, PATH, NO_COLOR and `env`
+//                         alone: { root, url, log() }, `root` the copy's real path, `url` the page's and
 //                         `log()` what the server has printed. The process is handed to owned
 //                         (process.mjs) of test `t`. A start that loses the port Vite picked is
 //                         made again, three starts in all; one that ends or serves nothing in
@@ -55,7 +55,10 @@ async function start(t, root, env) {
   child.stdout.on("data", (chunk) => (printed += chunk));
   child.stderr.on("data", (chunk) => (printed += chunk));
   const log = () => printed;
-  for (const started = Date.now(); Date.now() - started < startMs && child.exitCode === null; await sleep(100)) {
+  // "close", not "exit": by then all a server that ended printed is read.
+  let closed = false;
+  child.on("close", () => (closed = true));
+  for (const started = Date.now(); Date.now() - started < startMs && !closed; await sleep(100)) {
     const url = printed.match(/Local:\s+(http:\/\/\S+)/)?.[1];
     if (url) return { url, log };
   }
