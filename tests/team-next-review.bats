@@ -230,6 +230,100 @@ launched T7-reviewer c0000002"
   assert_equal "$(jq -r 'select(.event == "launch") | .template' "$TEAM_HOME/ledger.jsonl" | tail -n 1)" rereview
 }
 
+# claims_report <head> <finding>... -- <answer>...: the builder's claims-check report in the task
+# directory, its head: <head>, each finding and answer a line under its heading, numbered.
+claims_report() {
+  local -a findings=() answers=()
+  while (($#)) && [[ $1 != -- ]]; do findings+=("$1") && shift; done
+  shift
+  answers=("$@")
+  {
+    printf '%s\n' "# Claims check" "" "reader: ran on opus" "code root: $wt" "base: origin/main ($sha)" \
+      "head: ${HEAD_SHA:?}" "pr body: $wt/.scratch/task/pr-body.md" "" "## Findings" ""
+    local i
+    for i in "${!findings[@]}"; do echo "$((i + 1)). ${findings[i]}"; done
+    printf '%s\n' "" "## Checked" "" "- bin/x: 2 sentences" "" "## Answers" ""
+    for i in "${!answers[@]}"; do echo "$((i + 1)). ${answers[i]}"; done
+  } >"$wt/.scratch/task/claims-check.md"
+}
+
+@test "a notes-only round whose claims check fixed or cut a finding in a code file, or that hand-resolved a merge, gets a rereview, not a verify" {
+  local fix rereview=0 note='- the code: x - fix: cut'
+  # notes_round <head>: a notes-only review of the head before this round, then the PR at <head>,
+  # whose brief's template the test reads.
+  notes_round() {
+    review_logged findings "$prev" '[3]' '{"note-change": 1}'
+    on_github 9 "$1"
+    run_bin -0 --separate-stderr team-next T7 "${@:2}" -- "T7 PR $url"
+    rereview=$((rereview + 1))
+    template=$(record "rereview-$((rereview + 1))" | jq -r .template)
+    prev=$1
+  }
+  reviewed_once "$sha" '[3]' '{"note-change": 1}'
+  prev=$sha
+
+  # A code file's finding fixed in this round: rereview.
+  fix=$(commit two.txt "fix: note 3")
+  HEAD_SHA=$fix claims_report "bin/x:3: \"It never fails.\" $note" "docs/x.md:1: \"Fast.\" $note" -- fixed fixed
+  notes_round "$fix"
+  assert_equal "$template" rereview
+
+  # A code file's finding cut: rereview; one kept is no fix.
+  fix=$(commit three.txt "fix: note 3")
+  HEAD_SHA=$fix claims_report "\`bin/y\`:3: \"It never fails.\" $note" "bin/x:5: \"Fast.\" $note" -- cut "kept: bin/x:9 that shows it"
+  notes_round "$fix"
+  assert_equal "$template" rereview
+  fix=$(commit four.txt "fix: note 3")
+  HEAD_SHA=$fix claims_report "bin/x:5: \"Fast.\" $note" -- "kept: bin/x:9 that shows it"
+  notes_round "$fix"
+  assert_equal "$template" verify
+
+  # Fixes in Markdown and the PR body alone: verify.
+  fix=$(commit five.txt "docs: note 3")
+  HEAD_SHA=$fix claims_report "docs/x.md:1: \"Fast.\" $note" "$wt/.scratch/task/pr-body.md:3: \"Fast.\" $note" -- fixed cut
+  notes_round "$fix"
+  assert_equal "$template" verify
+
+  # A report whose head: is outside the round (the reviewed head's report): ignored.
+  fix=$(commit six.txt "fix: note 3")
+  HEAD_SHA=$prev claims_report "bin/x:3: \"It never fails.\" $note" -- fixed
+  notes_round "$fix"
+  assert_equal "$template" verify
+
+  # --template verify chooses verify whatever the report says.
+  fix=$(commit seven.txt "fix: note 3")
+  HEAD_SHA=$fix claims_report "bin/x:3: \"It never fails.\" $note" -- fixed
+  notes_round "$fix" --template verify
+  assert_equal "$template" verify
+  rm "$wt/.scratch/task/claims-check.md"
+
+  # A clean merge of the base in the round: verify.
+  echo "base" >"$primary/eight.txt"
+  git -C "${primary:?}" add eight.txt
+  git -C "${primary:?}" commit -q -m "feat: eight on main"
+  git -C "${primary:?}" push -q origin main
+  git -C "${wt:?}" fetch -q origin
+  git -C "${wt:?}" merge -q --no-edit origin/main
+  notes_round "$(git -C "${wt:?}" rev-parse HEAD)"
+  assert_equal "$template" verify
+
+  # A merge whose conflict the builder resolved by hand: rereview.
+  echo "base" >"$primary/one.txt"
+  git -C "${primary:?}" add one.txt
+  git -C "${primary:?}" commit -q -m "feat: one on main"
+  git -C "${primary:?}" push -q origin main
+  echo "branch" >"$wt/one.txt"
+  git -C "${wt:?}" add one.txt
+  git -C "${wt:?}" commit -q -m "fix: one"
+  git -C "${wt:?}" fetch -q origin
+  git -C "${wt:?}" merge -q origin/main >/dev/null 2>&1 || true
+  echo "resolved" >"$wt/one.txt"
+  git -C "${wt:?}" add one.txt
+  git -C "${wt:?}" commit -q --no-edit
+  notes_round "$(git -C "${wt:?}" rev-parse HEAD)"
+  assert_equal "$template" rereview
+}
+
 @test "a DONE merged renders the next rereview, its since naming the merge's conflicts, and refuses a sha that is not the worktree's HEAD" {
   local merge
   event pr "$(jq -cn --arg url "$url" --arg h "$sha" '{url: $url, head: $h}')"
