@@ -10,8 +10,8 @@ doc=$REPO_ROOT/docs/rust-core.md
 # The table between the doc <doc>'s pair of markers named <name> ("<!-- data: <name> -->" and
 # "<!-- /data: <name> -->", each alone on its line): its header row and each data row, the rule
 # row left out, one per line as "<line><tab><row>", then "<line>: <reason>" for a marker of that
-# name with no partner or a name used again, and "0: <reason>" when the doc has no such pair. Only
-# the first pair's rows are printed, and only once it closes: data_rows <doc> <name>
+# name with no partner or a name used again, and "0: <reason>" when the doc has no marker of that
+# name at all. Only the first pair's rows are printed, and only once it closes: data_rows <doc> <name>
 data_rows() {
   awk -v name="$2" '
     BEGIN { open_tag = "<!-- data: " name " -->"; close_tag = "<!-- /data: " name " -->" }

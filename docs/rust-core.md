@@ -17,7 +17,7 @@ It states the design in the present tense, and what was decided when is in the [
 - A step of the port reads this doc first; when it replaces a script, it deletes the bash and the script's row together, and the crate's own docs take over.
 - The design sections bind a step; the crate names, the port map's rows and each statement a section marks as a proposal are proposals, which the step that reaches one confirms or changes in its own PR.
 - A choice still open is listed under [Open](#open) with the step that needs it and who decides, and is never written as decided.
-- `tests/rust-core-doc.bats` holds the doc to four rules: no retired name outside the glossary's table and the decisions index; every decision of the index lands in one section that exists and is cited there and nowhere else, and every citation is in the index; every port's subsection has the template's seven parts; and each step needs earlier steps only (T648 Q8).
+- `tests/rust-core-doc.bats` holds the doc to four rules: no retired name outside the glossary's table and the decisions index; every decision of the index lands in one section that exists and is cited there once and nowhere else, or lands in the index or is superseded by another row and is cited nowhere, and every citation is in the index; every port's subsection has the template's seven parts; and each step needs earlier steps only (T648 Q8).
 
 Sources, each a path in the team home, which this doc summarises and never replaces:
 
@@ -403,7 +403,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 The plan's usage windows are the provider port's, not the harness's.
 
 The guard input contract is the team's own documented format: `tool_name`, `tool_input`, `cwd`, `session_id` and `hook_event_name`, with the role and the task in the environment.
-Each harness's hook entry is an adapter of it, as `bin/lib/opencode-guard.js` already is.
+Each harness's hook entry is an adapter of it; `bin/lib/opencode-guard.js` already renders a bash call into its `tool_name`, `tool_input` and `cwd`, with no role or task.
 
 The usage record, `usage/<machine>/<day>.jsonl`, is the neutral form of read-transcript: each harness needs a parser into it, and nothing downstream changes.
 
@@ -815,7 +815,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/notice.jq` | `team-model` | `none` | 4 | Notices, a kind of item |
 | `bin/lib/notices.sh` | `team-core` | `api` | 4 | |
 | `bin/lib/opencode-gate` | `stays` | `none` | - | The gate's opencode wrapper |
-| `bin/lib/opencode-guard.js` | `harness-opencode` | `harness` | after | The first adapter of the guard input contract, today the gate's alone |
+| `bin/lib/opencode-guard.js` | `harness-opencode` | `harness` | after | A first, partial adapter of the guard input contract (a bash call's `tool_name`, `tool_input` and `cwd`), today the gate's alone |
 | `bin/lib/outbound.py` | `team-guard` | `harness` | 8 | |
 | `bin/lib/platform.sh` | `retires` | `platform` | 8 | Rust needs no GNU tools on macOS |
 | `bin/lib/prices.json` | `team-model` | `provider` | 5 | Config: model prices |
@@ -996,7 +996,7 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | Id | Says | Supersedes | Lands in |
 | - | - | - | - |
 | H1 d1 | Handoff between machines is a hard requirement, and macOS is a host | - | [The engine and its processes](#the-engine-and-its-processes) |
-| H1 d2 | The core is ported to Rust; the MCP servers and toolkits stay in TypeScript | - | [What the core is](#what-the-core-is) |
+| H1 d2 | The core is ported to Rust; the MCP servers and toolkits stay in JavaScript | - | [What the core is](#what-the-core-is) |
 | H1 d3 | The port begins with a toolkit for developing in Rust | - | [The order of work](#the-order-of-work) |
 | H1 d4 | Messages between agents are event-driven: the log is the transport, and a worker's report is checked by the engine before it is a fact | - | [What the core is](#what-the-core-is) |
 | H1 d5 | No standing team leads; project-scoped judgment sessions are tried first, and named measures decide later | - | [The engine and its processes](#the-engine-and-its-processes) |
