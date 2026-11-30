@@ -1,0 +1,3 @@
+{
+  "shell": {"command": "file-form-shell", "extensionToLanguage": {".sh": "shellscript"}}
+}

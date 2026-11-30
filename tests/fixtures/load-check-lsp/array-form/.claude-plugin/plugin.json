@@ -1,0 +1,9 @@
+{
+  "name": "array-form",
+  "version": "0.1.0",
+  "description": "A fixture toolkit whose language servers are a list of a file and an object.",
+  "lspServers": [
+    "./more.json",
+    {"toml": {"command": "array-form-toml", "extensionToLanguage": {".toml": "toml"}}}
+  ]
+}

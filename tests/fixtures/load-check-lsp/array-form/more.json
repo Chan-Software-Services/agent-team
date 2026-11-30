@@ -1,0 +1,3 @@
+{
+  "yaml": {"command": "array-form-yaml", "extensionToLanguage": {".yml": "yaml"}}
+}

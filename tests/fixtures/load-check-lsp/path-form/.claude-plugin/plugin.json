@@ -1,0 +1,6 @@
+{
+  "name": "path-form",
+  "version": "0.1.0",
+  "description": "A fixture toolkit whose language servers are in a file its manifest names.",
+  "lspServers": "./servers.json"
+}
