@@ -385,13 +385,13 @@
 # first review, which follows a pass.
 # A PAUSED stowed (its reason the word stowed, alone or with more after it) hands on the round of
 # the stowed builder's project: its launch's (the paused's session, as team-log names the sender),
-# else the task's latest builder launch's naming no ticket. While the latest review made in that
-# project (project_reviews) sent findings back, or a ci of outcome failed on a PR of its repo, or
-# naming none (--ci's round on a pass's checks), was logged after it, with no launch in that
-# project (launch_in) since that review or that ci but an ops session's or a ticket builder's
-# (round_wait in bin/lib/ledger.jq),
-# it launches the fix round: team-brief T<n> builder-round --name round-<k>, the lowest k from 1
-# whose brief no launch read, every fact derived (the findings, the newest findings file, or the
+# else the task's latest builder launch's naming no ticket. While the latest review made in
+# that project (project_reviews)
+# sent findings back, or a ci of outcome failed on a PR of its repo, or naming
+# none (--ci's round on a pass's checks), was logged after it, with no launch in that project
+# (launch_in) since that review or that ci but an ops session's or a ticket builder's (round_wait
+# in bin/lib/ledger.jq), it launches the fix round: team-brief T<n> builder-round --name
+# round-<k>, the lowest k from 1 whose brief no launch read, every fact derived (the findings, the newest findings file, or the
 # failed checks and their report, the PR and the plan's goal), in that project's worktree, as a
 # builder with the toolkits of the task's latest builder launch there; so another repository's
 # review, ci or launch never starts or takes the round. Any other PAUSED stowed has no hand-off. The builder's
