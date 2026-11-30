@@ -11,7 +11,13 @@
 //   statusIs(proto, status)     the toolbar once its status line reads `status`
 //   pick(proto, point)          "Click" in the toolbar, then a click at `point` (onSave): one
 //                               pending item
-//   send(proto)                 "Send", answered with the id of the selection the toolbar names
+//   drag(proto, from, to)       the window's mouse dragged from `from` to `to`
+//   box(proto, from, to, status)
+//                               "Box" in the toolbar, then that drag, answered once the status
+//                               line reads `status`, such as "2 items selected"
+//   send(proto, items)          "Send", answered with the id of the selection the toolbar names,
+//                               of `items`, by default "1 item"
+//   sent(proto, items)          that id alone, for a selection sent another way
 //   storedNames(proto)          what is under the selections' directory, half collected ones too
 //   until(holds, why)           waits until `holds()`, 20 s at most
 import assert from "node:assert/strict";
@@ -80,13 +86,29 @@ export const pick = async (proto, point = onSave) => {
   return statusIs(proto, "1 item selected");
 };
 
-// "Send", and the id of the selection the toolbar says it sent.
-export const send = async (proto) => {
-  await proto.toolbar("click", { name: "Send" });
+// A drag across the page from `from` to `to`, as "Box" takes one.
+export const drag = (proto, from, to) => proto.pointer("drag", { ...from, toX: to.x, toY: to.y });
+
+// "Box" in the toolbar, then a drag from `from` to `to`, and the toolbar once its status line
+// reads `status`.
+export const box = async (proto, from, to, status) => {
+  await proto.toolbar("click", { name: "Box" });
+  await drag(proto, from, to);
+  return statusIs(proto, status);
+};
+
+// The id of the selection the toolbar says it sent, of `items` ("1 item").
+export const sent = async (proto, items = "1 item") => {
   const read = await proto.toolbarUntil((each) => /^Sent selection /.test(each.status ?? ""), "the selection sent");
-  const [, id] = read.status.match(/^Sent selection (\d{8}-\d{6}-\d+): 1 item$/) ?? [];
-  assert.ok(id, `the status names the selection sent: ${read.status}`);
+  const [, id] = read.status.match(new RegExp(`^Sent selection (\\d{8}-\\d{6}-\\d+): ${items}$`)) ?? [];
+  assert.ok(id, `the status names the selection sent, of ${items}: ${read.status}`);
   return id;
+};
+
+// "Send", and the id of the selection the toolbar says it sent.
+export const send = async (proto, items) => {
+  await proto.toolbar("click", { name: "Send" });
+  return sent(proto, items);
 };
 
 // What is under the selections' directory, half collected ones included.

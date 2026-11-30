@@ -39,7 +39,9 @@ const properties = [
 ];
 
 // A page's last script: its own elements' computed styles now, before the overlay draws, then,
-// once the toolbar is in, its own again and the toolbar's, posted to /styles.
+// once the toolbar is in and idle, its own again and the toolbar's, posted to /styles. The page a
+// switch opens draws its toolbar busy first, with controls disabled and a status line, so two
+// pages read as soon as it is in can differ for that alone.
 const styleProbe = `<script>(() => {
   const properties = ${JSON.stringify(properties)};
   const read = (node) => {
@@ -52,7 +54,7 @@ const styleProbe = `<script>(() => {
   const wait = () => {
     const root = document.querySelector("proto-overlay")?.shadowRoot;
     const bar = root?.querySelector("[role=toolbar]");
-    if (!bar) {
+    if (!bar || bar.querySelector("select").disabled) {
       if (Date.now() - started < 15000) setTimeout(wait, 50);
       return;
     }
@@ -199,8 +201,8 @@ describe("the toolbar's controls", () => {
     const proto = protoSession(t, { env: { PROTO_BROWSERS_PATH: browsersWithout(missing) } });
     await open(proto, `${site.url}other`, `${first}/laptop`);
     const read = await drawnIdle(proto, "the toolbar");
-    assert.deepEqual(Object.keys(read.controls), ["Engine", "Size", "Reload", "Click", "Clear", "Hide toolbar"]);
-    assert.deepEqual(Object.values(read.controls).map((control) => control.role), ["combobox", "combobox", "button", "button", "button", "button"]);
+    assert.deepEqual(Object.keys(read.controls), ["Engine", "Size", "Reload", "Click", "Box", "Clear", "Hide toolbar"]);
+    assert.deepEqual(Object.values(read.controls).map((control) => control.role), ["combobox", "combobox", "button", "button", "button", "button", "button"]);
     assert.deepEqual([read.collapsed, read.status], [false, null]);
     const aria = JSON.stringify(read.aria);
     assert.match(aria, /"role":"toolbar","name":"Prototype targets"/);
@@ -224,7 +226,7 @@ describe("the toolbar's controls", () => {
     // "Custom..." takes a width, a height and a scale, from the window's own.
     await proto.toolbar("select", { name: "Size", value: "Custom..." });
     const custom = await proto.toolbarUntil((each) => "Width" in each.controls, "the custom size's fields");
-    assert.deepEqual(Object.keys(custom.controls), ["Engine", "Size", "Width", "Height", "Scale", "Apply", "Reload", "Click", "Clear", "Hide toolbar"]);
+    assert.deepEqual(Object.keys(custom.controls), ["Engine", "Size", "Width", "Height", "Scale", "Apply", "Reload", "Click", "Box", "Clear", "Hide toolbar"]);
     assert.deepEqual(["Width", "Height", "Scale"].map((name) => [custom.controls[name].role, custom.controls[name].value]), [["spinbutton", "1440"], ["spinbutton", "900"], ["spinbutton", "1"]]);
     assert.equal(custom.controls.Apply.role, "button");
     assert.equal(custom.controls.Size.value, "custom");
@@ -288,7 +290,7 @@ describe("a switch from the toolbar", () => {
     await proto.toolbar("select", { name: "Size", value: "phone" });
     const running = await proto.toolbarUntil((each) => each.drawn && each.status === `Opening ${engine} at phone...`, "the switch running");
     assert.deepEqual(Object.fromEntries(Object.entries(running.controls).map(([name, control]) => [name, control.disabled])), {
-      Engine: true, Size: true, Reload: true, Click: true, Clear: true, "Hide toolbar": false,
+      Engine: true, Size: true, Reload: true, Click: true, Box: true, Clear: true, "Hide toolbar": false,
     });
     const done = await proto.toolbarUntil((each) => idle(each) && each.controls.Size.value === "phone", "the switch done");
     assert.equal(done.status, null);
