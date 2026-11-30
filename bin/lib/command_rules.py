@@ -122,8 +122,8 @@ The rows, in order:
     and a gate agent, which has no role; the assistant, whose role has it write and commit its own
     files in the team home, passes): git, past its own options, running push, commit, fetch, merge,
     pull, update-ref or reset in or at the team home (TEAM_HOME from the hook's environment and the
-    first line of ~/.config/agent-team/home, relative to HOME unless absolute, each that names a
-    directory, resolved, as bin/lib/team.sh finds it): its directory (in a plain sequence, the cwd
+    first line of ~/.config/agent-team/home, relative to HOME unless absolute, as bin/lib/team.sh
+    reads that file, both, each that names a directory, resolved): its directory (in a plain sequence, the cwd
     and each cd or pushd before it in order, as the delete rows read it; else the cwd and any cd or
     pushd target anywhere in the call; then each -C in turn), its --git-dir or --work-tree, or a
     GIT_DIR or GIT_WORK_TREE assigned before it (env's too), at or under the team home; or git push
@@ -330,7 +330,8 @@ class Context:
     def team_homes(self):
         """The team home's paths, resolved, each that names a directory: TEAM_HOME from the hook's
         environment, and the first line of ~/.config/agent-team/home, relative to HOME unless it is
-        absolute, as bin/lib/team.sh finds it; both, so a session's environment hides neither."""
+        absolute, as bin/lib/team.sh reads that file; both, so a session's environment hides
+        neither."""
         found = [self.environ.get("TEAM_HOME", "")]
         home = self.environ.get("HOME")
         if home:
