@@ -891,7 +891,7 @@ passes() {
   guard -0 "cd ~/.config/agent-team"
 }
 
-HOME_GIT="a worker changes the team home's records only through the team's own scripts (a git push, commit, fetch, merge, pull, update-ref or reset run in the team home, or a git push into it)"
+HOME_GIT="the team home's records change only through the team's own scripts and the assistant (a git push, commit, fetch, merge, pull, update-ref or reset run in the team home, or a git push into it)"
 
 # The hook on a Bash call of <command> run in <cwd>, as Claude Code sends it: guard_in <cwd> <status> <command>
 guard_in() {
@@ -900,11 +900,12 @@ guard_in() {
 }
 
 # The team home's own git answers GitHub on its own helper, whatever the session's login, so a
-# worker changes it only through the team's scripts, which run no Bash call's text.
-@test "a worker's git push, commit, fetch, merge, pull, update-ref or reset run in or at the team home, or a push into it, is refused" {
+# worker, or a gate agent (no role), changes it only through the team's scripts, which run no Bash
+# call's text.
+@test "a worker's or gate agent's git push, commit, fetch, merge, pull, update-ref or reset run in or at the team home, or a push into it, is refused" {
   mkdir -p "$TEAM_HOME/.git" "$TEAM_HOME/tasks" "$HOME/wt"
   local role home=$TEAM_HOME
-  for role in planner builder reviewer ops; do
+  for role in planner builder reviewer ops ""; do
     refuses_as "$role" "$HOME_GIT" "" \
       "git -C $home push --dry-run origin HEAD:refs/heads/wip/T0-probe" "git -C '$home' commit -m x" \
       "git -C $home/tasks fetch origin" "git -C $home pull" "git -C $home merge origin/dev" \
@@ -916,7 +917,11 @@ guard_in() {
       "GIT_DIR=$home/.git git push origin HEAD:dev" "GIT_WORK_TREE=$home git commit -m x" \
       "env GIT_DIR=$home/.git git fetch" "bash -c 'git -C $home merge origin/dev'" \
       "git -C ~/wt push $home HEAD:refs/heads/dev" "git push file://$home HEAD:dev" "git push --repo=$home" \
-      "git push -o ci.skip ../${home##*/} HEAD:dev"
+      "git push -o ci.skip ../${home##*/} HEAD:dev" \
+      'git -C "$d" push '"$home"' HEAD:refs/heads/dev' 'git -C "$(pwd)" -C '"$home"' commit -m x' \
+      'git -C "$d" --git-dir='"$home"'/.git push origin HEAD:dev' \
+      'r='"$home"'; git push "$r" HEAD:refs/heads/dev' 'r='"$home"'; git push --repo="$r"' \
+      'r=file://'"$home"'; git push "$r" HEAD:dev'
   done
   # A worker whose directory is in the team home.
   AGENT_TEAM_ROLE=builder guard_in "$home" -2 "git commit -m x"
@@ -926,7 +931,7 @@ guard_in() {
 }
 
 # The assistant writes and commits its own files in the team home by its role (the guard corpus's
-# shape of it), so the row leaves it out, as it does a gate agent.
+# shape of it), so the row leaves it out.
 @test "the assistant's commit and push of its own files in the team home pass the team home row" {
   mkdir -p "$TEAM_HOME/.git"
   AGENT_TEAM_ROLE=assistant guard_in "$TEAM_HOME" -0 "cd ~/agent-team-records && git add assistant/research/2026-01-02-widget-counts.md manual-steps.md && git commit -qm \"docs: the widget spike's report\" && git push -q origin dev"
@@ -955,21 +960,21 @@ guard_in() {
   assert_equal "$stderr" ""
 }
 
-@test "a git call elsewhere, a read of the team home and a gate agent's call pass the team home row" {
-  mkdir -p "$TEAM_HOME/.git" "$HOME/wt"
+@test "a git call elsewhere and a read of the team home pass the team home row" {
+  mkdir -p "$TEAM_HOME/.git" "$TEAM_HOME/tasks" "$HOME/wt"
   local home=$TEAM_HOME command role
   for command in "git push origin feat/T1-x" "git -C ~/wt push -u origin HEAD" "git -C ~/wt commit -m 'git -C $home push'" \
     "git -C ~/wt fetch origin && git -C ~/wt merge --ff-only origin/feat/T1-x" "git -C ~/wt reset --hard HEAD~1" \
     "git -C $home log --oneline -5" "git -C $home status -sb" "git -C $home show HEAD:ledger.jsonl | tail -1" \
     "git -C $home diff origin/dev" "cd $home && git log -1" "grep -rn 'git push' $home/tasks" \
-    "git -C ~/wt fetch $home dev" "git push https://github.com/o/r HEAD:x" "git push git@github.com:o/r.git HEAD:x"; do
-    for role in builder ops; do
+    "git -C ~/wt fetch $home dev" "git push https://github.com/o/r HEAD:x" "git push git@github.com:o/r.git HEAD:x" \
+    "cd $home/tasks && ls; cd $HOME/wt && git commit -m x" "cd $home && git log -1; cd ~/wt && git push origin HEAD" \
+    'r=origin; git push "$r" HEAD:feat/T1-x'; do
+    for role in builder ops ""; do
       AGENT_TEAM_ROLE=$role guard -0 "$command"
       assert_equal "$stderr" ""
     done
   done
-  # A gate agent has no role, and runs in its own worktree.
-  guard -0 "git -C $home push origin HEAD:dev"
 }
 
 DOCKER_RUN="a container started by hand outlives the session with its volumes, and the reaper never removes it (docker run or docker create)"

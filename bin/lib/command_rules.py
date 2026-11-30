@@ -118,20 +118,22 @@ The rows, in order:
     letters or more, f among a short cluster's flags before -o's value (-f, -uf), or a refspec
     starting with + (after a -- too). Reason: it rewrites what others pushed. Its allowed way:
     push without forcing, or start a fresh local branch from the moved remote one.
-  team-home-git, for a worker alone (a planner, builder, reviewer or ops session; the assistant,
-    whose role has it write and commit its own files in the team home, and a gate agent, which has
-    no role and runs in its own worktree, pass): git, past its own options, running push, commit,
-    fetch, merge, pull, update-ref or reset in or at the team home (TEAM_HOME from the hook's
-    environment and the first line of ~/.config/agent-team/home, relative to HOME unless absolute,
-    each that names a directory, resolved, as bin/lib/team.sh finds it): its directory (the cwd, or
-    any cd or pushd target anywhere in the call, as delete_rules.reachable reads them, then each -C
-    in turn), its --git-dir or --work-tree, or a GIT_DIR or GIT_WORK_TREE assigned before it (env's
-    too), at or under the team home; or git push whose repository (its --repo or first operand) is
-    a path, a file:// URL's too, at or under it. Reason: a worker changes the team home's records
-    only through the team's own scripts, which run git there in their own processes, never in a Bash
-    call's text. A path the guard cannot read (a substitution, a variable the call leaves unread)
-    is not judged, nor git's alias of one of those commands, a remote named for the team home's
-    path, a GIT_DIR exported by an earlier command, or another command that changes its refs.
+  team-home-git, for every session but the assistant (a planner, builder, reviewer or ops session,
+    and a gate agent, which has no role; the assistant, whose role has it write and commit its own
+    files in the team home, passes): git, past its own options, running push, commit, fetch, merge,
+    pull, update-ref or reset in or at the team home (TEAM_HOME from the hook's environment and the
+    first line of ~/.config/agent-team/home, relative to HOME unless absolute, each that names a
+    directory, resolved, as bin/lib/team.sh finds it): its directory (in a plain sequence, the cwd
+    and each cd or pushd before it in order, as the delete rows read it; else the cwd and any cd or
+    pushd target anywhere in the call; then each -C in turn), its --git-dir or --work-tree, or a
+    GIT_DIR or GIT_WORK_TREE assigned before it (env's too), at or under the team home; or git push
+    whose repository (its --repo or first operand, its variables read) is a path, a file:// URL's
+    too, at or under it. An absolute path is judged after a -C the guard cannot read. Reason: the
+    team home's records change only through the team's own scripts, which run git there in their
+    own processes, never in a Bash call's text, and the assistant's own commits. A path the guard cannot read (a
+    substitution, a variable the call leaves unread, a relative path after a -C it cannot read) is
+    not judged, nor git's alias of one of those commands, a remote named for the team home's path,
+    a GIT_DIR exported by an earlier command, or another command that changes its refs.
   cd-secrets, for a session with a role: cd or pushd whose first operand, as written, holds
     .config/agent-team, or for a worker .claude/channels, or for the assistant whose last
     component is discord or discord-assistant. Reason: they hold the team's keys and the Discord
@@ -163,7 +165,7 @@ Each row is given the call's context (Context): the command's text, the hook inp
 worktree, the job tmp, the roots, the kept paths, the role and the team home's paths, each read on
 a row's first use of it; only the kill, delete and team-home-git rows read the process table or a
 file from it (the team-home-git row ~/.config/agent-team/home and where each cd target leads, only
-for a worker's call that runs one of its git commands), so any other call reads no process or file
+for a call by any session but the assistant that runs one of its git commands), so any other call reads no process or file
 for it.
 A row reads every command the walk yields, a shell's script file and a sourced one among them (a
 file named team-worker that bash runs is team-worker), but for the upload and delete rows, which
@@ -804,15 +806,32 @@ GIT_VALUED = frozenset(("-C", "-c", "--git-dir", "--work-tree", "--namespace", "
 FORCES = ("force", "force-with-lease", "force-if-includes")
 
 
-def _git_push(words):
-    """git push's words after push, when words run git push past git's own options, else None."""
+def _git_parts(words):
+    """git's words read: (each -C directory in order, each --git-dir and --work-tree path, the
+    command, its words), or None when the words run no git command."""
     words = list(words)
     if not words or command_name(words[0]) != "git":
         return None
-    k = 1
+    dirs, places, k = [], [], 1
     while k < len(words) and words[k].startswith("-"):
-        k += 2 if words[k] in GIT_VALUED else 1
-    return list(words[k + 1 :]) if words[k : k + 1] == ["push"] else None
+        word = words[k]
+        name, joined, value = word.partition("=")
+        if word in ("-C", "--git-dir", "--work-tree"):
+            if k + 1 < len(words):
+                (dirs if word == "-C" else places).append(words[k + 1])
+            k += 2
+        elif joined and name in ("--git-dir", "--work-tree"):
+            places.append(value)
+            k += 1
+        else:
+            k += 2 if word in GIT_VALUED else 1
+    return (dirs, places, words[k], list(words[k + 1 :])) if k < len(words) else None
+
+
+def _git_push(words):
+    """git push's words after push, when words run git push past git's own options, else None."""
+    parts = _git_parts(words)
+    return parts[3] if parts is not None and parts[2] == "push" else None
 
 
 def _forces(args):
@@ -842,36 +861,13 @@ def _force_push(command, context):
     return any((args := _git_push(words)) is not None and _forces(args) for words in heads(command))
 
 
-# The git commands that change a repository's refs or its origin's, which a worker never runs in
-# or at the team home; and git push's options whose value is the next word.
-# The worker roles the team-home-git row holds.
-WORKER_ROLES = frozenset(("planner", "builder", "reviewer", "ops"))
+# The git commands that change a repository's refs or its origin's, which a session other than the
+# assistant never runs in or at the team home.
 HOME_GIT = frozenset(("push", "commit", "fetch", "merge", "pull", "update-ref", "reset"))
-PUSH_VALUED = frozenset(("-o", "--push-option", "--receive-pack", "--exec", "--repo"))
+# git push's options before its repository whose value is the next word (--repo is read apart).
+PUSH_VALUED = frozenset(("-o", "--push-option", "--receive-pack", "--exec"))
 # The variables that name git's repository or work tree for the command they are assigned before.
 GIT_PLACES = ("GIT_DIR", "GIT_WORK_TREE")
-
-
-def _git_parts(words):
-    """git's words read: (each -C directory in order, each --git-dir and --work-tree path, the
-    command, its words), or None when the words run no git command."""
-    words = list(words)
-    if not words or command_name(words[0]) != "git":
-        return None
-    dirs, places, k = [], [], 1
-    while k < len(words) and words[k].startswith("-"):
-        word = words[k]
-        name, joined, value = word.partition("=")
-        if word in ("-C", "--git-dir", "--work-tree"):
-            if k + 1 < len(words):
-                (dirs if word == "-C" else places).append(words[k + 1])
-            k += 2
-        elif joined and name in ("--git-dir", "--work-tree"):
-            places.append(value)
-            k += 1
-        else:
-            k += 2 if word in GIT_VALUED else 1
-    return (dirs, places, words[k], list(words[k + 1 :])) if k < len(words) else None
 
 
 def _push_repository(args):
@@ -904,14 +900,38 @@ def _local_path(repository):
     return repository if "/" in repository or repository in (".", "..") else None
 
 
-def _paths(word, command, context, bases):
-    """The paths a word may name, a relative one read from each of bases; none when the guard
-    cannot read it."""
+def _expanded(word, command, context):
+    """The values a word may take where command stands; none when the guard cannot read it."""
     try:
-        expanded = delete_rules.expand(word, context, command)
+        return delete_rules.expand(word, context, command)
     except delete_rules.Unread:
         return []
-    return [os.path.realpath(os.path.join(base, path)) for path in expanded for base in bases]
+
+
+def _resolved(paths, bases):
+    """Each path resolved, an absolute one as it is and a relative one from each of bases."""
+    return [os.path.realpath(path if path.startswith("/") else os.path.join(base, path))
+            for path in paths for base in (bases if not path.startswith("/") else [""])]
+
+
+def _paths(word, command, context, bases):
+    """The paths a word may name, an absolute one whatever bases are and a relative one from each
+    of them; none when the guard cannot read it."""
+    return _resolved(_expanded(word, command, context), bases)
+
+
+def _directories(command, context):
+    """The directories the command may run in, before its own -C: in a plain sequence, from the
+    cwd and each cd before it in order (delete_rules' reading); else the cwd and every cd target
+    in the call; else, when a cd cannot be followed, the cwd and each that can be, or the cwd."""
+    try:
+        return [base.path for base in delete_rules._bases(context, command)]
+    except delete_rules.Unread:
+        pass
+    try:
+        return [base.path for base in delete_rules.reachable(context)]
+    except delete_rules.Unread:
+        return [context.cwd] if context.cwd else []
 
 
 def _in_team_home(paths, context):
@@ -919,21 +939,18 @@ def _in_team_home(paths, context):
 
 
 def _team_home_git(command, context):
-    """A worker's git push, commit, fetch, merge, pull, update-ref or reset run in or at the team
-    home (its directory, past each -C, its --git-dir, --work-tree, GIT_DIR or GIT_WORK_TREE), or a
-    git push into the team home's path; the assistant, the team home's own writer by its role, and
-    a gate agent, which has no role and runs in its own worktree, pass."""
-    if context.role not in WORKER_ROLES:
+    """A git push, commit, fetch, merge, pull, update-ref or reset run in or at the team home (its
+    directory, past each -C, its --git-dir, --work-tree, GIT_DIR or GIT_WORK_TREE), or a git push
+    into the team home's path, by any session but the assistant, the team home's own writer by its
+    role: a worker and a gate agent, which has no role, are held."""
+    if context.role == "assistant":
         return False
     for words in heads(command):
         parts = _git_parts(words)
         if parts is None or parts[2] not in HOME_GIT or not context.team_homes:
             continue
         dirs, places, name, args = parts
-        try:
-            bases = [base.path for base in delete_rules.reachable(context)]
-        except delete_rules.Unread:
-            bases = [context.cwd] if context.cwd else []
+        bases = _directories(command, context)
         for directory in dirs:
             bases = _paths(directory, command, context, bases)
         places = places + [
@@ -943,8 +960,9 @@ def _team_home_git(command, context):
         if _in_team_home(bases, context) or any(_in_team_home(_paths(p, command, context, bases), context) for p in places):
             return True
         repository = _push_repository(args) if name == "push" else None
-        local = _local_path(repository) if repository else None
-        if local is not None and _in_team_home(_paths(local, command, context, bases), context):
+        values = _expanded(repository, command, context) if repository else []
+        local = [path for value in values if (path := _local_path(value)) is not None]
+        if _in_team_home(_resolved(local, bases), context):
             return True
     return False
 
@@ -1029,8 +1047,8 @@ FORCE_WAY = (
     " name and carry your commits over"
 )
 HOME_GIT_REASON = (
-    "a worker changes the team home's records only through the team's own scripts (a git push, commit, fetch, merge,"
-    " pull, update-ref or reset run in the team home, or a git push into it)"
+    "the team home's records change only through the team's own scripts and the assistant (a git push, commit, fetch,"
+    " merge, pull, update-ref or reset run in the team home, or a git push into it)"
 )
 DOCKER_REASON = (
     "a container started by hand outlives the session with its volumes, and the reaper never removes it"

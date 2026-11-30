@@ -17,8 +17,8 @@
 #               malformed, or the worker login's file is not usable here, which the worker login and
 #               review app lines name. Other Apps installed on the owner are not judged: GitHub
 #               lists the repositories an installation chose only to that App's own token. A
-#               worker's own git run in the team home is command-guard's team-home-git row's
-#               (bin/lib/command_rules.py).
+#               worker's or gate agent's own git run in the team home is command-guard's
+#               team-home-git row's (bin/lib/command_rules.py).
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # err, the doctor's
 

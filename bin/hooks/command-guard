@@ -41,8 +41,8 @@
 # query it can read; any other group or subcommand that is no read, an unknown group among them), an
 # upload of a file or body to a host outside the team's own (as bin/lib/outbound.py reads it), a
 # worker's or the assistant's force push or cd into the team's keys' or the Discord bot's
-# directories, a worker's git push, commit, fetch, merge, pull, update-ref or reset run in or at the
-# team home, or push into it (the assistant, its own writer, passes), a planner's, builder's or reviewer's docker run or docker create past docker's global
+# directories, a worker's or gate agent's git push, commit, fetch, merge, pull, update-ref or reset
+# run in or at the team home, or push into it (the assistant, its own writer, passes), a planner's, builder's or reviewer's docker run or docker create past docker's global
 # options (a container started by hand, which outlives the session), a kill that reaches what is not
 # the session's own (by name or pattern, tmux's kill-*,
 # of PIDs read from input, of a PID it cannot read, of a process group, of a literal PID whose
