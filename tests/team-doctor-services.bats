@@ -475,25 +475,6 @@ EOF
   assert_equal "$(line_of gate-agent)" "FAIL gate-agent: ~/.no-mistakes/bin/opencode-gate is not installed; fix: $install"
 }
 
-# under_seconds <seconds> <start>: less than <seconds> have passed since <start>, an EPOCHREALTIME.
-under_seconds() {
-  local now=$EPOCHREALTIME
-  (((${now/[.,]/} - ${2/[.,]/}) < $1 * 1000000)) || { echo "started at $2, still running at $now" >&2; return 1; }
-}
-
-# gone_or_zombie <pid>: within 5 s, process <pid> is gone, or at most a zombie its parent has yet
-# to reap, as a process another killed is for a moment.
-gone_or_zombie() {
-  local stat i
-  for ((i = 0; i < 50; i++)); do
-    stat=$(ps -o stat= -p "$1" || true)
-    [[ -n $stat && $stat != Z* ]] || return 0
-    sleep 0.1
-  done
-  echo "process $1 is still running: $stat" >&2
-  return 1
-}
-
 @test "on an opencode gate the gate-agent line passes only when a probe's denied bash call is refused by the command-guard plugin" {
   only_checks 170-gate-agent.sh
   tools_at arch
@@ -517,17 +498,29 @@ gone_or_zombie() {
   assert_contains "$(line_of gate-agent)" "/opencode-probe/denied-target') ran, so nothing refused it:"
   assert_equal "$(cat "$BATS_TEST_TMPDIR/a/kept")" kept
   # A command-guard that passes every call: the denied call runs too.
-  rm "$guard"
-  printf '%s\n' '#!/usr/bin/env bash' 'cat >/dev/null' >"$guard"
-  chmod +x "$guard"
+  ln -f "$(shared guard-passes-all <<'EOF'
+#!/usr/bin/env bash
+cat >/dev/null
+EOF
+)" "$guard"
   run_bin -1 team-doctor
   assert_contains "$(line_of gate-agent)" "/opencode-probe/denied-target') ran, so nothing refused it:"
   # One that refuses every call refuses the allowed one too.
-  printf '%s\n' '#!/usr/bin/env bash' 'cat >/dev/null' 'echo "Blocked by command-guard: everything" >&2' 'exit 2' >"$guard"
+  ln -f "$(shared guard-refuses-all <<'EOF'
+#!/usr/bin/env bash
+cat >/dev/null
+echo "Blocked by command-guard: everything" >&2
+exit 2
+EOF
+)" "$guard"
   run_bin -1 team-doctor
   assert_equal "$(line_of gate-agent)" "${fail}the probe's allowed bash call did not run (it ended error: Blocked by command-guard: everything), so the guard refuses what it should pass, so the gate's agents may run unguarded$fix"
   # One that refuses the denied call with another message: refused, but not by command-guard.
-  printf '%s\n' '#!/usr/bin/env bash' 'if grep -q "rm -rf"; then echo "Refused: a delete" >&2; exit 2; fi' >"$guard"
+  ln -f "$(shared guard-refuses-delete <<'EOF'
+#!/usr/bin/env bash
+if grep -q "rm -rf"; then echo "Refused: a delete" >&2; exit 2; fi
+EOF
+)" "$guard"
   run_bin -1 team-doctor
   assert_equal "$(line_of gate-agent)" "${fail}the probe's denied bash call ended error: Refused: a delete, not refused by command-guard, so the gate's agents may run unguarded$fix"
   # The probe itself, on an opencode that does not end within its seconds: it says so, and ends
@@ -544,24 +537,43 @@ EOF
   under_seconds 15 "$start"
   # And on one that ends leaving a process in its group behind, holding opencode's output: the
   # probe ends that process as opencode ends, so it is not held to its limit.
-  local left=$BATS_TEST_TMPDIR/left-opencode pid
-  printf '%s\n' '#!/bin/sh' "sleep 300 &" "echo \$! >'$BATS_TEST_TMPDIR/left.pid'" 'exit 1' >"$left"
-  chmod +x "$left"
+  local left pid
+  left=$(shared left-opencode <<'EOF'
+#!/bin/sh
+sleep 300 &
+echo $! >"$LEFT_PID_FILE"
+exit 1
+EOF
+)
   start=$EPOCHREALTIME
-  run -1 node "$probe" "$left" "$CODE_CHECKOUT" "$BATS_TEST_TMPDIR/probe-left" 20
+  LEFT_PID_FILE=$BATS_TEST_TMPDIR/left.pid run -1 node "$probe" "$left" "$CODE_CHECKOUT" "$BATS_TEST_TMPDIR/probe-left" 20
   assert_contains "$output" "opencode never asked the probe's model for a reply (opencode exited 1"
   pid=$(cat "$BATS_TEST_TMPDIR/left.pid")
   gone_or_zombie "$pid" || { kill "$pid"; return 1; }
   under_seconds 10 "$start"
-  # A zombie its parent has yet to reap counts as gone.
-  local parent zombie
-  bash -c 'sleep 0.2 & echo $! >"$1"; exec sleep 5' _ "$BATS_TEST_TMPDIR/zombie.pid" >/dev/null 2>&1 3>&- &
+  # A zombie its parent has yet to reap counts as gone. The child ends a second in, under a parent
+  # that no longer reaps it, and each wait for it is bounded.
+  local parent zombie i
+  bash -c 'sleep 1 & echo $! >"$1"; exec sleep 60' _ "$BATS_TEST_TMPDIR/zombie.pid" >/dev/null 2>&1 3>&- &
   parent=$!
-  until [[ -s $BATS_TEST_TMPDIR/zombie.pid ]]; do sleep 0.1; done
+  for ((i = 0; i < 100; i++)); do
+    [[ ! -s $BATS_TEST_TMPDIR/zombie.pid ]] || break
+    sleep 0.1
+  done
   zombie=$(cat "$BATS_TEST_TMPDIR/zombie.pid")
-  until [[ $(ps -o stat= -p "$zombie" || true) == Z* ]]; do sleep 0.1; done
+  for ((i = 0; i < 100; i++)); do
+    [[ $(ps -o stat= -p "$zombie" || true) != Z* ]] || break
+    sleep 0.1
+  done
+  if [[ $(ps -o stat= -p "$zombie" || true) != Z* ]]; then
+    kill "$parent" || true
+    wait "$parent" || true
+    echo "sleep $zombie never showed as a zombie" >&2
+    return 1
+  fi
   gone_or_zombie "$zombie"
-  kill "$parent"
+  kill "$parent" || true
+  wait "$parent" || true
   # An opencode that ends before it asks the model, its last line named.
   echo '[[ ${1:-} != run ]] || { echo "Error: no provider loaded" >&2; exit 1; }' >"$TOOL_ANSWERS/opencode.wrap.sh"
   run_bin -1 team-doctor
