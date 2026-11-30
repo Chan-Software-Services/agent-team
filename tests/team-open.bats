@@ -862,10 +862,13 @@ From the queue: \`tasks/queued/fix-the-sign-in-limit.md\`: the summary of fix-th
   run_bin -1 --separate-stderr team-open proj small fix agent-team-proto "Only"
   assert_equal "$stderr" "$refused the branch fix/T<n>-agent-team-proto, $every; give another slug"
   nothing_taken
-  # A queued item's derived slug names the file it comes from.
+  # A queued item's file name is judged too, which its task's workers read, whatever slug is given.
   queued_item agent-team-proto-flake.md "Flake" "project: proj" "priority: 2" "size: S"
+  local file="$refused tasks/queued/agent-team-proto-flake.md, so its workers would be refused every such call; rename it, such as to flake.md"
+  run_bin -1 --separate-stderr team-open --queued agent-team-proto-flake.md proj small fix flake "Flake"
+  assert_equal "$stderr" "$file"
   run_bin -1 --separate-stderr team-open --queued agent-team-proto-flake.md
-  assert_equal "$stderr" "$refused the branch fix/T<n>-agent-team-proto-flake, $every; give a slug without it, such as \"flake\" (the slug is tasks/queued/agent-team-proto-flake.md's name: rename that file, which workers name too, or give every argument: team-open --queued agent-team-proto-flake.md <project> <path> <type> <slug> <title...>)"
+  assert_equal "$stderr" "$file"
   nothing_taken
   # Part of the word is no match.
   run_bin -0 --separate-stderr team-open proj small fix proto-switch-agent-team "Clean"
@@ -889,13 +892,32 @@ From the queue: \`tasks/queued/fix-the-sign-in-limit.md\`: the summary of fix-th
   run_bin -1 --separate-stderr team-open proj small fix bare "Bare"
   assert_contains "$stderr" 'the worker deny rule Bash(cat tasks/queued/bare.md *) (settings/reviewer.json) matches'
   nothing_taken
+  # A rule that matches the task's own number is not answered with the slug it refused.
+  jq '.permissions.deny += ["Bash(*T7-numbered*)"]' "$reviewer" >"$reviewer.new"
+  mv "$reviewer.new" "$reviewer"
+  run_bin -1 --separate-stderr team-open --task T7 --add proj fix numbered
+  assert_contains "$stderr" 'the worker deny rule Bash(*T7-numbered*) (settings/reviewer.json) matches'
+  assert_contains "$stderr" '; give another slug'
+  # A task's workers get worker.json and their role's rules: a topic's rules count for a topic
+  # alone, and the other roles' for every other task.
+  local topic=$CODE_CHECKOUT/settings/topic.json
+  jq '.permissions.deny += ["Bash(*talk-only*)"]' "$topic" >"$topic.new"
+  mv "$topic.new" "$topic"
+  run_bin -1 --separate-stderr team-open --daniel 1 --channel 2 proj topic research talk-only-x "Talk"
+  assert_contains "$stderr" 'the worker deny rule Bash(*talk-only*) (settings/topic.json) matches'
+  nothing_taken
+  # The reviewer's rule is no topic's: this open goes on to read Daniel's message.
+  run_bin -1 --separate-stderr team-open --daniel 1 --channel 2 proj topic research drop-lease "Talk"
+  assert_contains "$stderr" "Discord message 1 in channel 2"
   # \* is a literal asterisk, and a rule refusing every push is not the slug's doing.
   run_bin -0 --separate-stderr team-open proj small fix plain "Plain"
   assert_equal "$(jq -r .branch <<<"$output")" fix/T1-plain
+  run_bin -0 --separate-stderr team-open proj small fix talk-only "Talk"
+  assert_equal "$(jq -r .branch <<<"$output")" fix/T2-talk-only
   printf '{' >"$reviewer"
   run_bin -1 --separate-stderr team-open proj small fix other "Other"
   assert_contains "$stderr" "team-open: cannot read the workers' deny rules in $CODE_CHECKOUT/settings"
-  assert_equal "$(events opened | wc -l)" 1
+  assert_equal "$(events opened | wc -l)" 2
 }
 
 @test "a take that fails after the open is one line on stderr naming the command, and the open succeeds" {

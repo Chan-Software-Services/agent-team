@@ -181,7 +181,8 @@
 # first line), history_error (git's reason, as on stderr, else null), waits: [{file, waits,
 # since, days, source}]}. It exits 0 whatever it counts.
 # index, in both forms, and list also warn on stderr of each queued file no task opened whose name,
-# or the branch team-open --queued makes of it, a Bash deny rule of the workers' settings matches
+# or the branch team-open --queued makes of it, a Bash deny rule matches, of settings/worker.json
+# or of a role's file in settings/ but topic.json, since no queued item opens as a topic
 # (bin/lib/branch-names.jq), as "team-queue: warning: tasks/queued/<file>: the worker deny rule
 # <rule> (<settings file>) matches its name, or the branch team-open --queued makes of it, so
 # workers would be refused calls naming it; rename it" and, when there is one, ", such as to
@@ -363,13 +364,12 @@ warn_refused() {
   settings=$(dirname "$(dirname "$TEAM_LIB")")/settings
   jq -rn -L "$TEAM_LIB" --slurpfile cards <(cards) '
     include "branch-names";
-    deny_rules as $rules
+    deny_rules(false) as $rules
     | $cards[] | select(.keys.opened == null) | .file as $file
     | (if .keys.size == "S" then "fix" else "feat" end) as $type
     | ($file | rtrimstr(".md")) as $name
-    | refusing($rules; "\($type)/T<n>-\(queued_slug($file))"; $name) // empty
-    | "team-queue: warning: tasks/queued/\($file): the worker deny rule \(.rule) (\(.file)) matches its name, or the branch team-open --queued makes of it, so workers would be refused calls naming it; rename it"
-      + (suggested_slug($rules; $type; $name) | if . == null then "" else ", such as to \(.).md" end)' \
+    | refusing_file($rules; $name) // refusing_slug($rules; $type; "T<n>"; queued_slug($file)) // empty
+    | "team-queue: warning: tasks/queued/\($file): \(rule_label) matches its name, or the branch team-open --queued makes of it, so workers would be refused calls naming it; \(rename_advice($rules; $type; "T<n>"; $name))"' \
     "$settings"/*.json >&2 ||
     echo "team-queue: cannot check the queued names against the workers' deny rules in $settings" >&2
 }
