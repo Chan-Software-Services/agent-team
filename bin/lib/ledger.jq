@@ -171,13 +171,13 @@ def review_sent_back:
   then .verdict = "findings" else . end;
 
 # The notes a logged review queues for its task's review-notes follow-up, each {n, scope}, as a
-# stream: a pass's change numbers, then its before ones; a findings review's before ones less its
-# sent_back. team-next runs team-queue notes for a review with any, which records them.
+# stream: its change numbers, then its before ones, less its sent_back, which a pass has none of.
+# team-next runs team-queue notes for a review with any, which records them.
 def queued_notes:
   def numbered($scope): arrays | .[] | tonumber? | {n: ., $scope};
-  if .verdict == "pass" then (.change | numbered("change")), (.before | numbered("before"))
-  else [.sent_back | numbered("") | .n] as $back
-    | .before | numbered("before") | select(.n | IN($back[]) | not) end;
+  [.sent_back | numbered("") | .n] as $back
+  | (.change | numbered("change")), (.before | numbered("before"))
+  | select(.n | IN($back[]) | not);
 
 # The fields of a ledger line, read raw, that the contract types as whole numbers and that hold
 # strings, as {field: [those strings]}: {} for a line that has none, is not a JSON object or is of

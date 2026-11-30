@@ -107,8 +107,8 @@
 # "T<n> builds part of <file>") for each; taking an item the task already opened again changes
 # nothing. team-open --queued runs it once the task is open.
 # notes records the plain notes a review queued for a follow-up. It reads T<n>'s review logged at
-# <review ts> (when two were, the one made in <project>): a pass's change numbers, then its before
-# ones, and a findings review's before ones less its sent_back. With none it prints "T<n>'s review
+# <review ts> (when two were, the one made in <project>): its change numbers, then its before
+# ones, less its sent_back. With none it prints "T<n>'s review
 # of <head8> queues no note" and writes nothing. It refuses, with exit 1 and writing nothing, a
 # project team-project does not hold, a task with no opened ("T<n> has no opened in the ledger")
 # and a time with no review ("T<n> has no review logged at <ts>"). It appends one section to
@@ -440,8 +440,14 @@ edit_take() {
 
 # Whether <file>'s front matter holds an opened: key: front_opened <file>
 front_opened() {
-  awk 'NR == 1 { if ($0 != "---") exit; next } $0 == "---" { exit } /^opened:/ { found = 1; exit }
-    END { exit !found }' "$1"
+  jq -L "$TEAM_LIB" -Rne 'include "queue"; include "ledger"; [inputs] | queue_front_keys | has("opened")' "$1" >/dev/null
+}
+
+# Run <program> with queue.jq, $project and $task being those notes records for, over stdin's
+# lines when it reads inputs, printing its strings raw: notes_jq <program> [<jq option>...]
+notes_jq() {
+  jq -L "$TEAM_LIB" -Rnr --arg project "$notes_project" --arg task "$notes_task" "${@:2}" \
+    'include "queue"; include "ledger"; '"$1"
 }
 
 # Where notes' section goes, as the queue now is: sets notes_recorded to the item that holds the
@@ -449,19 +455,21 @@ front_opened() {
 # to, the first of <project>-t<n>-review-notes.md, -2.md and so on that no task opened and that has
 # not left the queue: notes_place
 notes_place() {
-  local base=$notes_project-${notes_task,,}-review-notes k=1
-  local -a items
-  shopt -s nullglob
-  items=("$queued/$base"*.md)
-  shopt -u nullglob
+  local k=1 names name
+  local -a items=()
+  names=$({ [[ ! -d $queued ]] || files; } | notes_jq '[inputs] | queue_notes_items($project; $task)[]') ||
+    die "cannot list $notes_task's review-notes items"
+  while IFS= read -r name; do [[ -z $name ]] || items+=("$queued/$name"); done <<<"$names"
   notes_recorded=''
   ((${#items[@]} == 0)) || notes_recorded=$(awk -v line="Review: $notes_at, " \
     'index($0, line) == 1 { name = FILENAME; sub(/.*\//, "", name); print name; exit }' "${items[@]}")
-  notes_item=$base.md
-  while compgen -G "$TEAM_HOME/tasks/T*/queued/$notes_item" >/dev/null ||
-    { [[ -f $queued/$notes_item ]] && front_opened "$queued/$notes_item"; }; do
+  while
+    notes_item=$(notes_jq 'queue_notes_name($project; $task; $k)' --argjson k "$k") ||
+      die "cannot name $notes_task's review-notes item"
+    compgen -G "$TEAM_HOME/tasks/T*/queued/$notes_item" >/dev/null ||
+      { [[ -f $queued/$notes_item ]] && front_opened "$queued/$notes_item"; }
+  do
     k=$((k + 1))
-    notes_item=$base-$k.md
   done
 }
 

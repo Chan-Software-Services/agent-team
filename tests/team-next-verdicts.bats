@@ -98,17 +98,18 @@ review_ts() {
   jq -r 'select(.event == "review") | .ts' "$TEAM_HOME/ledger.jsonl" | tail -n 1
 }
 
-@test "a pass counting only plain notes needs no --sent-back: logged with its change and before notes, its App check posted, the notes recorded from the newest findings file, the checks wait armed, and a rerun records nothing twice" {
+@test "a pass counting only plain notes needs no --sent-back: logged with its change and before notes, its App check posted, the notes recorded from review.md though a rereview is newer, the checks wait armed, and a rerun records nothing twice" {
   local count commit item=$TEAM_HOME/$item_file notes='findings=blocking:0,correctness:0,security:0,real-data:0,note-change:2,note-before:1'
   local message="T7 DONE pass $url $notes change=3,5 before=7 guarded=none"
   own_app
   reviewing "$sha"
   pr_on_github "$sha"
   live b0000001 120000
-  printf '%s\n' "3. **note**: the older file's three." >"$wt/.scratch/task/review.md"
-  touch -d 2026-11-01T10:00:00Z "$wt/.scratch/task/review.md"
+  # review.md holds every round's findings, the newer rereview-2.md its round's alone.
   printf '%s\n' "3. **note**: \`one.txt:1\`, three." "It goes on." "" "5. **note**: \`one.txt:2\`, five." \
-    "7. **note**: \`old.txt:1\`, seven." >"$wt/.scratch/task/rereview-2.md"
+    "7. **note**: \`old.txt:1\`, seven." >"$wt/.scratch/task/review.md"
+  touch -d 2026-11-01T10:00:00Z "$wt/.scratch/task/review.md"
+  echo "5. **note**: five, as rereview-2.md says." >"$wt/.scratch/task/rereview-2.md"
   refused "a review that counts only plain notes passes: its notes are queued as the task's review-notes follow-up, never sent back" \
     T7 --from r0000002 --sent-back 3,5 -- "$message"
   count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
@@ -120,7 +121,7 @@ $(recorded_line "3, 5 and 7")
 $(arm_line "$sha")"
   assert_equal "$(sed -n '/^## /,$p' "$item")" "## The review of ${sha:0:8}, pass
 
-Review: $(review_ts), head $sha, .scratch/task/rereview-2.md (archived at T7's close as tasks/T7/scratch/rereview-2.md)
+Review: $(review_ts), head $sha, .scratch/task/review.md (archived at T7's close as tasks/T7/scratch/review.md)
 
 - Note 3 (change): **note**: \`one.txt:1\`, three.
     It goes on.
@@ -138,21 +139,22 @@ $(arm_line "$sha")"
   assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$commit"
 }
 
-@test "a findings verdict queues only its before notes that did not go back, from the findings file its message names, and prints the round's line" {
+@test "a findings verdict queues the plain notes that did not go back, change and before ones, from the findings file its message names, and prints the round's line" {
   local item=$TEAM_HOME/$item_file found=${counts/blocking:0/blocking:1}
-  found="${found/note-change:0,note-before:0/note-change:1,note-before:1} change=2 before=3"
+  found="${found/note-change:0,note-before:0/note-change:2,note-before:1} change=2,4 before=3"
   reviewing "$sha"
   pr_on_github "$sha"
   live b0000001 120000
-  printf '%s\n' "1. **blocking**: one." "2. **note**: two." "3. **note**: three, as review.md says." \
+  printf '%s\n' "1. **blocking**: one." "2. **note**: two." "3. **note**: three, as review.md says." "4. **note**: four." \
     >"$wt/.scratch/task/review.md"
   # A newer findings file, which the message does not name.
   touch -d 2026-11-01T10:00:00Z "$wt/.scratch/task/review.md"
   echo "3. **note**: three, as rereview-2.md says." >"$wt/.scratch/task/rereview-2.md"
-  run_bin -0 --separate-stderr team-next T7 --sent-back 1,2 -- "T7 DONE findings .scratch/task/review.md $found guarded=none"
-  assert_equal "$(tail -n 2 <<<"$output")" "$(recorded_line 3)
-$(fix_line "1 and 2" .scratch/task/review.md)"
-  assert_equal "$(grep '^- Note ' "$item")" "- Note 3 (before): **note**: three, as review.md says."
+  run_bin -0 --separate-stderr team-next T7 --sent-back 1,4 -- "T7 DONE findings .scratch/task/review.md $found guarded=none"
+  assert_equal "$(tail -n 2 <<<"$output")" "$(recorded_line "2 and 3")
+$(fix_line "1 and 4" .scratch/task/review.md)"
+  assert_equal "$(grep '^- Note ' "$item")" "- Note 2 (change): **note**: two.
+- Note 3 (before): **note**: three, as review.md says."
   grep -qF ", head $sha, .scratch/task/review.md (archived at T7's close as tasks/T7/scratch/review.md)" "$item"
 }
 
@@ -184,6 +186,10 @@ SH
   then team-next T7 again for the next step, which logs nothing twice and records nothing twice"
   [[ $output != *"checks: arm"* ]]
   assert_equal "$(jq -c 'select(.event == "review" and .verdict == "pass")' "$TEAM_HOME/ledger.jsonl" | wc -l)" 1
+  # With no review.md, the newest rereview*.md.
+  echo "3. **note**: three." >"$wt/.scratch/task/rereview-2.md"
+  run_bin -1 --separate-stderr team-next T7 -- "$notes"
+  assert_contains "$stderr" "  run: $run $wt/.scratch/task/rereview-2.md"
   echo "3. **note**: three." >"$wt/.scratch/task/review.md"
   run_bin -1 --separate-stderr team-next T7 -- "$notes"
   assert_contains "$stderr" "  run: $run $wt/.scratch/task/review.md"

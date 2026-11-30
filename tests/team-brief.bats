@@ -1256,7 +1256,7 @@ EOF
   local expected line=0
   expected=$(
     cat <<'BRIEF'
-# T14 brief (reviewer): verify the notes fixed on the team's tooling
+# T14 brief (reviewer): verify the findings fixed on the team's tooling
 
 Path: feature; you are the reviewer of a fix round that only edited the PR body.
 Project: home (`Chan-Software-Services/agent-team`), base `main`.

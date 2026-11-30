@@ -245,13 +245,15 @@ note 5 of T7's review of abcdef12 was not found in .scratch/task/review.md: its 
   done
 }
 
-@test "a findings review queues its before notes it did not send back, and a review with nothing to queue writes nothing" {
+@test "a findings review queues the plain notes it did not send back, change and before ones, and a review with nothing to queue writes nothing" {
   # A number an old line holds as a string is the same number.
-  reviewed T7 "$at" findings "$head" '{"change": [3, 5], "before": ["7", "5"], "sent_back": [3, 5]}'
+  reviewed T7 "$at" findings "$head" '{"change": [3, 5], "before": ["7", "9"], "sent_back": [3, 9]}'
   run_bin -0 team-queue notes T7 proj "$at" "$review"
-  assert_equal "$output" "recorded notes 7 of T7's review of abcdef12 in tasks/queued/proj-t7-review-notes.md"
+  assert_equal "$output" "recorded notes 5 and 7 of T7's review of abcdef12 in tasks/queued/proj-t7-review-notes.md"
   assert_contains "$(cat "$item")" "## The review of abcdef12, findings"
-  assert_equal "$(section "$head" | sed -n '5,$p')" "- Note 7 (before): \`path:1\` - **note**, scope \`before\`: the note on old code."
+  assert_equal "$(section "$head" | sed -n '5,$p')" "- Note 5 (change): \`note\`, scope \`change\`: the heading's note.
+    - a bullet of it
+- Note 7 (before): \`path:1\` - **note**, scope \`before\`: the note on old code."
 
   # A findings review with only change notes, a pass with none and an old line with no lists.
   reviewed T7 2026-11-15T11:00:00Z findings "$second" '{"change": [3], "sent_back": [3], "before": []}'

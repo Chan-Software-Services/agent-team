@@ -1,4 +1,4 @@
-# {{task}} brief (reviewer): verify the notes fixed on {{title}}
+# {{task}} brief (reviewer): verify the findings fixed on {{title}}
 
 Path: {{path}}; you are the reviewer of a fix round that only edited the PR body.
 Project: {{project}} (`{{repo}}`), base `{{base}}`.

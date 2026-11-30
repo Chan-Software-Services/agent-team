@@ -220,12 +220,12 @@
 # team-review-check command, the review staying logged, and a rerun posts it again, but one whose
 # check run was posted and whose token alone was not revoked is said as posted, with why.
 # Then, before the hand-off line, a review with notes to queue (queued_notes in bin/lib/ledger.jq:
-# a pass's change and before notes; of findings, the before notes not sent back) has them recorded,
-# on every run of its verdict: team-next runs team-queue notes T<n> <project> <ts> <file>, with
-# the verdict's project, the review's ts as the ledger holds it and, made absolute, the findings
-# file the round would read (a DONE findings message's, a relative one from the reviewer's
-# worktree; for a pass the newest of review.md and rereview*.md in the holder's task directory), or
-# - with none, and prints its lines; team-queue notes records one review's notes once. When it
+# its change and before notes not sent back) has them recorded, on every run of its verdict:
+# team-next runs team-queue notes T<n> <project> <ts> <file>, with the verdict's project, the
+# review's ts as the ledger holds it and, made absolute, a DONE findings message's findings file (a
+# relative one from the reviewer's worktree), or, for a DONE pass, review.md in the holder's task
+# directory, which holds every round's findings, else the newest rereview*.md there, or - with
+# none, and prints its lines; team-queue notes records one review's notes once. When it
 # fails, team-next exits 1, the review staying logged, printing "T<n>'s review of <short> is
 # logged, but recording its notes failed: <its last stderr line>", "run: team-queue notes ..." and
 # "then team-next T<n> again for the next step, which logs nothing twice and records nothing
@@ -610,18 +610,22 @@ arm_line() {
 # order team-queue notes names them (the first, then -2, -3 and on), and each of their notes'
 # number and first line; nothing without one.
 notes_clause() {
-  local -a items
+  local -a queued items=()
+  local names name
   shopt -s nullglob
-  items=("$TEAM_HOME/tasks/queued/$pr_project-${task,,}-review-notes"*.md)
+  queued=("$TEAM_HOME/tasks/queued/"*.md)
   shopt -u nullglob
+  ((${#queued[@]} > 0)) || return 0
+  names=$(printf '%s\n' "${queued[@]##*/}" |
+    jq -L "$TEAM_LIB" -Rnr --arg project "$pr_project" --arg task "$task" \
+      'include "queue"; include "ledger"; [inputs] | queue_notes_items($project; $task)[]') || return 1
+  while IFS= read -r name; do [[ -z $name ]] || items+=("$TEAM_HOME/tasks/queued/$name"); done <<<"$names"
   ((${#items[@]} > 0)) || return 0
   # awk ends each file's last line, which jq -R would else join to the next file's first.
   awk '{ name = FILENAME; sub(/.*\//, "", name); print name "\t" $0 }' "${items[@]}" |
     jq -L "$TEAM_LIB" -Rnr --arg task "$task" 'include "queue"; include "ledger";
-      def front: if .[0] == "---" then .[1:] | .[:index("---") // length] else [] end;
-      def from_task: any(front[] | select(startswith("from:")) | .[5:] | queue_parts[]; . == $task);
       reduce (inputs | capture("^(?<file>[^\t]*)\t(?<line>.*)$")) as $l ({}; .[$l.file] += [$l.line])
-      | [to_entries | sort_by(.key | length, .)[] | select(.value | from_task)]
+      | [to_entries[] | select(.value | queue_front_keys | queue_from | any(.[]; . == $task))]
       | select(. != [])
       | [.[].value[] | capture("^- Note (?<n>[0-9]+) \\((change|before)\\): (?<text>.*)$")
           | "n\(.n) \(.text | if length > 100 then "\(.[:100])…" else . end)"] as $notes
@@ -1676,7 +1680,7 @@ round_findings_file() {
 
 # record_notes: records the review's queued notes (queued_notes in bin/lib/ledger.jq), when it has
 # any, through team-queue notes, which records one review's once, from the review as the ledger
-# holds it and the findings file the round would read, or - with none (see the header).
+# holds it and the findings file the header names, or - with none.
 record_notes() {
   local at file out rc said
   at=$(task_event_array "$task" | ledger_jq '. as $all | ('"$held_prog"')
@@ -1684,6 +1688,8 @@ record_notes() {
     -r --argjson parsed "$parsed" --arg anchor_project "$anchor_project") || exit 1
   [[ -n $at ]] || return 0
   file=$(round_findings_file absolute)
+  # A pass's notes are of every round, which review.md holds; a rereview*.md holds its own alone.
+  if [[ $kind != "DONE findings" && -f ${file%/*}/review.md ]]; then file=${file%/*}/review.md; fi
   sibling_said '' team-queue notes "$task" "$launch_project" "$at" "${file:--}"
   [[ -z $out ]] || printf '%s\n' "$out"
   if ((rc != 0)); then
