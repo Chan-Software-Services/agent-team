@@ -15,8 +15,9 @@
 //                               outDir not absolute, agent-chrome or an unknown engine, a bad size,
 //                               a URL off localhost (guards.mjs), a bad selector or fullPage, two
 //                               sizes that would write one file
-//   prepareOutDir(dir)          the directory made (its parents too), or throws when it exists and
-//                               is not an empty directory, so no capture overwrites another
+//   prepareOutDir(dir, writer)  the directory made (its parents too), or throws when it exists and
+//                               is not an empty directory, so no capture overwrites another;
+//                               `writer` ("a capture") names in that line who writes into it
 //   await runCapture(plan, { url, storageState, drivers, track })
 //                               the rows taken, engine by engine (`drivers`, the host's, by name):
 //                               an unavailable engine's rows are "unavailable: <reason>"; else one
@@ -46,6 +47,7 @@ import { basename, isAbsolute, join } from "node:path";
 import { launchedEngines, presets, resolveTarget, sizeText, targetText } from "./catalogue.mjs";
 import { checkLocalUrl, isLocalUrl } from "./guards.mjs";
 import { contextOptions, firstLine, guardContext } from "./launched.mjs";
+import { within } from "./within.mjs";
 
 const agentChromeRefusal = "the Agent Chrome is Daniel's window; a capture uses launched engines";
 const loadTimeoutMs = 30_000;
@@ -96,7 +98,7 @@ export function planCapture(body, project) {
   return { outDir: body.outDir, url, rows, selector: body.selector, fullPage: body.fullPage === true };
 }
 
-export function prepareOutDir(dir) {
+export function prepareOutDir(dir, writer = "a capture") {
   let entries = null;
   try {
     if (!statSync(dir).isDirectory()) throw new Error(`${dir} exists and is not a directory`);
@@ -106,15 +108,9 @@ export function prepareOutDir(dir) {
     else if (error.code) throw new Error(`${dir} cannot be read: ${error.code}`);
     else throw error;
   }
-  if (entries?.length) throw new Error(`${dir} exists and is not empty; a capture writes into a new or empty directory`);
+  if (entries?.length) throw new Error(`${dir} exists and is not empty; ${writer} writes into a new or empty directory`);
   mkdirSync(dir, { recursive: true });
 }
-
-const within = (promise, ms, reason) => {
-  let timer;
-  const late = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(reason)), ms)));
-  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
-};
 
 async function captureRow(browser, { target, file }, { url, storageState, selector, fullPage }) {
   const context = await browser.newContext(contextOptions(target, storageState));

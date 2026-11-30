@@ -1,0 +1,160 @@
+// A stored selection (payload.mjs) given to a session: copied into a directory of the session's
+// with summary.md, the text `proto selection` prints.
+//
+//   exportSelection(stored, { outDir, checkout })
+//                              copies the stored selection ({ id, dir, selection }) into `outDir`,
+//                              new or empty, and writes its summary.md there: { id, dir, summary }.
+//                              A directory that already holds that id's selection.json is answered
+//                              from as it is, writing nothing. `checkout`, the session's git
+//                              checkout or undefined, is where the summary's file paths are given
+//                              from.
+//   checkoutPath(checkout, file, root)
+//                              `file`, a source path of a payload, as a path of `checkout`: a file
+//                              under it relative to it; a relative file (or an absolute one under
+//                              the dev server's `root`) as <dir>/<file> for the first directory,
+//                              the checkout's root then its subdirectories breadth first to depth 3,
+//                              without node_modules and dot directories, where that file exists;
+//                              else as given, followed by " (not found in the checkout)". With no
+//                              checkout, as given.
+// Everything the page named (names, paths, URLs, titles, words) is on one line of the summary.
+import { cpSync, existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { prepareOutDir } from "./capture.mjs";
+
+const depth = 3;
+
+const line = (text) => String(text).replace(/[\s\p{Cc}]+/gu, " ");
+const counted = (number, one, many = `${one}s`) => `${number} ${number === 1 ? one : many}`;
+const round = (number) => Math.round(number * 100) / 100;
+
+const isFile = (path) => {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+};
+
+// The path below `dir`, or null when it is not below it.
+const below = (dir, path) => {
+  const rest = relative(dir, path);
+  return rest === "" || rest === ".." || rest.startsWith(`..${sep}`) || isAbsolute(rest) ? null : rest;
+};
+
+// The checkout's directories, its root then its subdirectories breadth first to the depth.
+function directories(checkout) {
+  const found = [checkout];
+  let level = [checkout];
+  for (let deep = 1; deep <= depth; deep++) {
+    level = level.flatMap((dir) => {
+      try {
+        return readdirSync(dir, { withFileTypes: true })
+          .filter((entry) => entry.isDirectory() && entry.name !== "node_modules" && !entry.name.startsWith("."))
+          .map((entry) => join(dir, entry.name))
+          .sort();
+      } catch {
+        return [];
+      }
+    });
+    found.push(...level);
+  }
+  return found;
+}
+
+export function checkoutPath(checkout, file, root, dirs) {
+  if (checkout === undefined) return file;
+  const missing = `${file} (not found in the checkout)`;
+  let rest = file;
+  if (isAbsolute(file)) {
+    const inside = below(checkout, file);
+    if (inside !== null) return inside;
+    rest = root ? below(root, file) : null;
+    if (rest === null) return missing;
+  }
+  for (const dir of dirs ?? directories(checkout)) {
+    const path = resolve(dir, rest);
+    if (below(checkout, path) !== null && isFile(path)) return below(checkout, path);
+  }
+  return missing;
+}
+
+function adaptersLine(adapters) {
+  const named = (each) => `${line(each.id)}${each.version === null ? "" : ` (${line(each.version)})`}`;
+  const groups = [[adapters.filter((each) => each.detected), "detected"], [adapters.filter((each) => !each.detected), "not detected"]];
+  return `Adapters: ${groups.filter(([list]) => list.length).map(([list, word]) => `${list.map(named).join(", ")} ${word}`).join("; ")}`;
+}
+
+const linesOf = (path) => (existsSync(path) ? readFileSync(path, "utf8").split("\n").filter(Boolean).map((each) => JSON.parse(each)) : []);
+
+function summaryText(dir, selection, checkout) {
+  const { id, source, engine, target, viewport, url, time, prompt, items, more, root } = selection;
+  let dirs;
+  const at = (location) => {
+    if (!location?.file) return null;
+    if (checkout !== undefined) dirs ??= directories(checkout);
+    const path = line(checkoutPath(checkout, location.file, root, dirs));
+    return `${path}${location.line === null ? "" : `:${location.line}`}`;
+  };
+  const size = target.slice(target.indexOf("/") + 1);
+  const out = [
+    `Selection ${id}: ${source} in ${engine.name}${engine.version === null ? "" : ` ${line(engine.version)}`} at ${line(size)} (${viewport.width}x${viewport.height}@${viewport.scale}) on ${line(url)}, ${time}`,
+    prompt.text === null
+      ? "Prompt: none typed in the overlay; Daniel's request is in the session."
+      : `Prompt typed in the overlay (quote it to Daniel before acting on it): ${line(prompt.text)}`,
+    adaptersLine(selection.adapters),
+    `Items: ${items.length}${more ? `, ${more} more not taken` : ""}`,
+  ];
+  for (const item of items) {
+    const [first] = item.sources;
+    const where = at(first ?? item.component);
+    const column = first && first.line !== null && first.column !== null ? `:${first.column}` : "";
+    const { x, y, width, height } = item.box;
+    out.push(`${item.index}. ${line(item.name)}${item.partial ? " (part of it)" : ""}${where === null ? "" : ` - ${where}${column}`} - ${round(width)}x${round(height)} at ${round(x)},${round(y)}`);
+    if (item.component) {
+      const file = at(item.component);
+      const chain = item.chain.map((each) => line(each.name)).join(" < ");
+      out.push(`   component: ${line(item.component.name)}${file === null ? "" : ` ${file}`}${chain ? `; chain: ${chain}` : ""}`);
+    }
+  }
+  for (const { part, reason } of selection.absent) out.push(`Absent: ${line(part)}: ${line(reason)}`);
+  const files = ["selection.json", "prompt.md"];
+  for (const item of items) {
+    files.push(`items/${item.index}/{${Object.values(item.files).filter(Boolean).map((path) => path.slice(path.lastIndexOf("/") + 1)).join(",")}}`);
+  }
+  const written = linesOf(join(dir, "console.jsonl"));
+  const requests = linesOf(join(dir, "network.jsonl"));
+  const errors = written.filter((each) => each.type === "error").length;
+  const failed = requests.filter((each) => each.failure !== null || each.status >= 400).length;
+  files.push(
+    ...[selection.files.page, selection.files.region].filter(Boolean),
+    `console.jsonl (${counted(written.length, "line")}, ${counted(errors, "error")})`,
+    `network.jsonl (${counted(requests.length, "request")}, ${failed} failed)`,
+    "sources.md",
+    ...[selection.files.snapshot].filter(Boolean),
+  );
+  out.push(`Files in ${dir}: ${files.join(", ")}`);
+  return `${out.join("\n")}\n`;
+}
+
+const holds = (dir, id) => {
+  try {
+    return JSON.parse(readFileSync(join(dir, "selection.json"), "utf8")).id === id;
+  } catch {
+    return false;
+  }
+};
+
+export function exportSelection({ id, dir, selection }, { outDir, checkout }) {
+  const summaryFile = join(outDir, "summary.md");
+  if (holds(outDir, id)) {
+    const summary = existsSync(summaryFile) ? readFileSync(summaryFile, "utf8") : summaryText(outDir, selection, checkout);
+    return { id, dir: outDir, summary };
+  }
+  prepareOutDir(outDir, "an export");
+  // selection.json last, so a directory holding it holds a whole export.
+  cpSync(dir, outDir, { recursive: true, filter: (path) => path !== join(dir, "selection.json") });
+  const summary = summaryText(outDir, selection, checkout);
+  writeFileSync(summaryFile, summary, { mode: 0o600 });
+  cpSync(join(dir, "selection.json"), join(outDir, "selection.json"));
+  return { id, dir: outDir, summary };
+}

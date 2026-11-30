@@ -19,12 +19,15 @@
 //                              at its own settings), the overlay's binding and init script added to the Chrome's default
 //                              context, then the host's own tab opened (the one it opened before,
 //                              when it is still open, else a new one) at the target's size, loaded
-//                              at `url` and brought to the front. The storage state is never
+//                              at `url` (loaded again when that moved it within its document, so the
+//                              overlay in it is this installation's) and brought to the front. The storage state is never
 //                              written into the Agent Chrome. On a failure a tab it opened is
 //                              closed and it detaches; a reused tab stays
 //   hooks                      as launched.mjs's, but for onBlocked, which never runs here
-//   window.url(), metrics(), reload(), push(state), toolbar(body), popup(url), send(message),
-//   follow(url), gone          as launched.mjs's window's; follow has no guard to meet
+//   window.key, page(), history, url(), metrics(), reload(), push(state), toolbar(body),
+//   pointer(body), popup(url), send(message), follow(url), gone
+//                              as launched.mjs's window's; follow has no guard to meet. A reopened
+//                              window keeps the tab's overlay secret and history
 //   window.resize(target)      the emulation set to the target, the page not loaded again
 //   await window.reopen(url, target, storageState, hooks)
 //                              the same tab, at the target's size and at `url` (loaded again only
@@ -48,7 +51,8 @@
 // applied. No other tab is navigated, sized or closed: the binding and the init script reach the
 // context's other tabs, where the overlay asks the host and is told not to show itself.
 import { localStorageState, isLocalUrl } from "./guards.mjs";
-import { installOverlay, pageMetrics, popupReport, pushState, testLink, toolbarAction } from "./overlay-page.mjs";
+import { watchHistory } from "./history.mjs";
+import { installOverlay, pageMetrics, pointerAction, popupReport, pushState, testLink, toolbarAction } from "./overlay-page.mjs";
 import { playwright } from "./playwright.mjs";
 
 export const defaultAgentChromeUrl = "http://127.0.0.1:9222";
@@ -85,22 +89,23 @@ export function agentChromeDriver({ address = defaultAgentChromeUrl } = {}) {
       let page = null;
       let opened = false;
       const [context] = browser.contexts();
-      const tab = { browser, context, page: null, session: null, owner: null };
+      const tab = { browser, context, page: null, session: null, owner: null, key: null, history: null };
       try {
-        await installOverlay(context, () => tab.page, (message, info) => tab.owner?.hooks.onMessage?.(message, info) ?? { show: false });
+        tab.key = await installOverlay(context, () => tab.page, (message, info) => tab.owner?.hooks.onMessage?.(message, info) ?? { show: false });
         page = await findTab(context, tabId);
         if (!page) {
           page = await context.newPage();
           opened = true;
         }
         const session = await context.newCDPSession(page);
-        Object.assign(tab, { page, session });
+        Object.assign(tab, { page, session, history: watchHistory(page) });
         tabId = (await session.send("Target.getTargetInfo")).targetInfo.targetId;
         await emulate(session, target);
         const handle = makeWindow(tab, hooks, target);
         tab.owner = handle;
         watch(tab);
-        await page.goto(url, { waitUntil: "load", timeout: loadTimeoutMs });
+        // No response: a move within the document, which still holds an earlier connection's overlay.
+        if (!(await page.goto(url, { waitUntil: "load", timeout: loadTimeoutMs }))) await page.reload({ waitUntil: "load", timeout: loadTimeoutMs });
         await page.bringToFront();
         return handle;
       } catch (error) {
@@ -169,6 +174,9 @@ function makeWindow(tab, hooks, target) {
   const handle = {
     hooks,
     target,
+    key: tab.key,
+    history: tab.history,
+    page: () => page,
     // Closed by someone else, the tab or the Chrome: the host is told, and the window let go.
     lost() {
       if (closed) return;
@@ -184,6 +192,7 @@ function makeWindow(tab, hooks, target) {
     reload: () => page.reload({ waitUntil: "load", timeout: loadTimeoutMs }),
     push: (state) => pushState(page, state),
     toolbar: (body) => toolbarAction(page, body),
+    pointer: (body) => pointerAction(page, body),
     popup: (url) => popupReport(context, url),
     send: (message) => page.evaluate((sent) => window.__protoHost(sent), message),
     async reopen(url, next, _storageState, newHooks) {

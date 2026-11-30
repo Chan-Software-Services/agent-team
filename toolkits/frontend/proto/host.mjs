@@ -53,6 +53,12 @@
 //                      Daniel's window; a capture uses launched engines") is refused 400 and
 //                      writes nothing, and a row that fails fails alone, its error on it.
 //                      Captures run one at a time, on a queue of their own beside the window's
+//   GET  /v1/selections   { selections: [{ id, time, source, target, url, items, more, prompt }] },
+//                      the stored ones, newest first (payload.mjs)
+//   POST /v1/selection/export { id?, outDir, checkout? } -> { id, dir, summary }: that selection,
+//                      or the latest, copied into outDir with its summary.md (summary.mjs), the
+//                      paths given from `checkout`; outDir and checkout absolute; 404 "no
+//                      selection yet; ..." and 404 "no selection <id>; ..."
 //   POST /v1/stop      { stopped: true }, then it closes its windows, removes the socket and the
 //                      token, and exits 0; SIGTERM, SIGINT and SIGHUP do the same
 //   POST /v1/test/page { action, url? } (PROTO_TEST_SEAM=1 only; 404 without it):
@@ -69,23 +75,38 @@
 //   POST /v1/test/toolbar { action, name, value } (PROTO_TEST_SEAM=1 only): an act on the
 //                      window's toolbar by role and accessible name, as a click there does:
 //                      "select" an option of the combobox `name`, "fill" the spinbutton `name`,
-//                      "click" the button `name`, -> { done }; "read" -> the toolbar's visible
-//                      state, { drawn, collapsed, status, controls, aria } (overlay-page.mjs)
+//                      "click" the button `name`, "press" the key `value` on the window's keyboard,
+//                      -> { done }; "read" -> the toolbar's visible state,
+//                      { drawn, collapsed, status, controls, aria } (overlay-page.mjs)
+//   POST /v1/test/pointer { action, x, y, toX, toY } (PROTO_TEST_SEAM=1 only): the window's
+//                      mouse "move"s to x, y, "click"s there or "drag"s from there to toX, toY,
+//                      -> { done }
+//   POST /v1/test/hold { action, step } (PROTO_TEST_SEAM=1 only): "arm" holds the next collection
+//                      before its step (collector.mjs's), "wait" answers once it is held there,
+//                      "release" lets it go on, each -> { done }; a stop releases every hold
 // The overlay (overlay.js), an init script on the window's context, asks the host by its binding,
 // one message at a time, each dispatched on its `type` (overlay.js's header lists them, and an
 // unknown one is answered { error } and changes nothing, as every message is while the host
 // stops): hello is answered { show: false } for any page that is not the window's, the window's
 // page off localhost included, else the state, { show, engines, sizes, current, switching,
-// status, collapsed }; set_target begins a switch as POST /v1/target does, reload reloads the
-// page, and collapse sets the collapsed flag the host keeps across reloads and switches. Each
-// change of the state is pushed to the window's page while it is on localhost.
+// status, collapsed, nonce, selecting, lastSelection }; set_target begins a switch as POST
+// /v1/target does, reload reloads the page, collapse sets the collapsed flag the host keeps
+// across reloads and switches, and selection { key, prompt } collects the page's pending
+// selection into the store, answering { id, items } once it is stored. A selection is taken only
+// with `key`, the window's overlay's signature of the state's nonce and the prompt (mac.mjs;
+// `prompt` null or at most 4,000 characters), each nonce once: any other is refused "a selection
+// is sent from the overlay's Send alone" and stores nothing. The collection runs in the window's
+// queue, one at a time ("a selection is already being collected"), none while a switch is queued
+// or running. Each change of the state is pushed to the window's page while it is on localhost.
 // A window whose page or browser Daniel closes is dropped (status's window null, "no window")
 // while the host runs on; `proto open` opens a new one.
 // An error answers { error: "<one line>" }: 400 a bad body, target or URL (one off localhost is
 // refused before anything opens), 401, 404, 503 an engine unavailable or failing to start or
 // load, with its reason; 409 a switch while another runs, or a capture into a directory another
 // capture is writing. Window operations run one at a time, in the order they came.
-// `protocol` is 1; a client refuses a host that answers another.
+// `protocol` is 2; a client refuses a host that answers another.
+// The selections are stored in the runtime directory (payload.mjs), where a stop leaves them; a
+// host removes what an earlier one left half collected once it holds the socket.
 //
 // It refuses to run in a team session (AGENT_TEAM_ROLE set), before anything is read.
 // Seams, read only from the environment:
@@ -97,16 +118,21 @@
 //                           so a test points an engine at an empty directory
 //   PROTO_LDD               the program WebKit's library check runs in place of ldd
 //                           (webkit-libs.mjs), so a test names a soname missing
-//   PROTO_TEST_SEAM=1       serve POST /v1/test/page and POST /v1/test/toolbar
+//   PROTO_TEST_SEAM=1       serve the POST /v1/test/ routes
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { isAbsolute } from "node:path";
 import { catalogue, checkProject, defaultTarget, launchedEngines, readProject, resolveTarget, targetText } from "./catalogue.mjs";
 import { protocol } from "./client.mjs";
 import { checkLocalUrl, checkRuntimeDir, refuseTeamSession, runtimeDir, runtimePaths } from "./guards.mjs";
 import { agentChromeDriver, defaultAgentChromeUrl } from "./agent-chrome.mjs";
 import { planCapture, prepareOutDir, runCapture } from "./capture.mjs";
+import { collect } from "./collector.mjs";
 import { firstLine, launchedDriver } from "./launched.mjs";
+import { checkMac, mintNonce } from "./mac.mjs";
+import { selectionStore } from "./payload.mjs";
+import { exportSelection } from "./summary.mjs";
 
 refuseTeamSession();
 
@@ -125,6 +151,7 @@ try {
   fail(error.message);
 }
 const paths = runtimePaths(dir);
+const store = selectionStore(dir);
 
 const headless = env.PROTO_HEADLESS === "1";
 const drivers = new Map(launchedEngines.map((name) => [name, launchedDriver(name, { headless })]));
@@ -137,7 +164,7 @@ class Refusal extends Error {
   }
 }
 
-// The window: { driver, handle, target, project }, or null. A switch changes its target and
+// The window: { driver, handle, target, project, nonce }, or null. A switch changes its target and
 // project in place, or puts a new one here.
 let current = null;
 const defaultProject = readProject(null);
@@ -149,6 +176,9 @@ let switching = 0;
 let statusLine = null;
 let collapsed = false;
 let placing = null;
+// Whether a selection is being collected, and the last one stored, { id, items }.
+let selecting = false;
+let lastSelection = null;
 
 // One window operation at a time, in the order they came.
 let queue = Promise.resolve();
@@ -204,6 +234,9 @@ const overlayState = (record = current) => ({
   switching: switching > 0,
   status: statusLine,
   collapsed,
+  nonce: record.nonce,
+  selecting,
+  lastSelection,
 });
 
 const pushState = () => {
@@ -229,7 +262,7 @@ function readRequestProject(project) {
 
 // The hooks of a window record not yet made: each acts only while it is the host's window.
 function windowHooks() {
-  const record = {};
+  const record = { nonce: mintNonce() };
   const mine = () => current !== null && current === record;
   record.hooks = {
     onGone: () => {
@@ -274,7 +307,54 @@ const messages = {
     pushState();
     return overlayState();
   },
+  selection: (message, record) => {
+    checkMessage(message, ["key", "prompt"]);
+    if (switching > 0) throw new Refusal(409, "a switch is already running");
+    if (record !== current) throw new Refusal(409, "this page is not the prototyping window's");
+    const { key, prompt } = message;
+    const words = prompt === null || (typeof prompt === "string" && prompt.length <= promptLimit);
+    if (!words || !checkMac(record.handle.key, record.nonce, "selection", prompt, key)) throw new Refusal(400, "a selection is sent from the overlay's Send alone");
+    if (selecting) throw new Refusal(409, "a selection is already being collected");
+    record.nonce = mintNonce();
+    return select(record, prompt);
+  },
 };
+
+const promptLimit = 4_000;
+
+// The test seam's holds of a collection, by step: { reached, reach, released, release }.
+const holds = new Map();
+async function holdAt(step) {
+  const hold = holds.get(step);
+  if (!hold) return;
+  hold.reach();
+  await hold.released;
+}
+
+// The window `record`'s pending selection collected into the store, in the window's queue.
+async function select(record, prompt) {
+  selecting = true;
+  statusLine = "Collecting selection...";
+  pushState();
+  let line = null;
+  try {
+    const stored = await queued(() => {
+      if (current !== record) throw new Refusal(409, "the window changed before the selection was collected");
+      return store.add(({ dir: into, id, time }) => collect(record.handle.page(), record.driver, { dir: into, id, time, target: record.target, prompt, history: record.handle.history, step: holdAt }));
+    });
+    lastSelection = stored;
+    line = `Sent selection ${stored.id}: ${stored.items === 1 ? "1 item" : `${stored.items} items`}`;
+    return stored;
+  } catch (error) {
+    line = firstLine(error);
+    throw error;
+  } finally {
+    selecting = false;
+    // A switch under way says its own line.
+    if (switching === 0) statusLine = line;
+    pushState();
+  }
+}
 
 function checkMessage(message, fields) {
   for (const key of Object.keys(message)) {
@@ -464,12 +544,65 @@ async function testPage(body) {
   return { ...(await window.handle.metrics()), status: statusLine };
 }
 
-const toolbarActions = ["select", "fill", "click", "read"];
+const pointerActions = ["move", "click", "drag"];
+
+async function testPointer(body) {
+  checkBody(body, ["action", "x", "y", "toX", "toY"]);
+  if (!pointerActions.includes(body.action)) throw new Refusal(400, `unknown action ${JSON.stringify(body.action)}; the actions are ${pointerActions.join(", ")}`);
+  const needed = body.action === "drag" ? ["x", "y", "toX", "toY"] : ["x", "y"];
+  if (needed.some((key) => !Number.isFinite(body[key]))) throw new Refusal(400, `${body.action} takes ${needed.join(", ")}, numbers`);
+  if (!current) throw new Refusal(400, noWindow);
+  return current.handle.pointer(body);
+}
+
+const holdActions = ["arm", "wait", "release"];
+
+async function testHold(body) {
+  checkBody(body, ["action", "step"]);
+  if (!holdActions.includes(body.action)) throw new Refusal(400, `unknown action ${JSON.stringify(body.action)}; the actions are ${holdActions.join(", ")}`);
+  if (typeof body.step !== "string") throw new Refusal(400, `${body.action} takes step, a collection's step`);
+  if (body.action === "arm") {
+    const hold = {};
+    hold.reached = new Promise((resolve) => (hold.reach = resolve));
+    hold.released = new Promise((resolve) => (hold.release = resolve));
+    holds.set(body.step, hold);
+    return { done: body.action };
+  }
+  const hold = holds.get(body.step);
+  if (!hold) throw new Refusal(400, `no hold is armed at ${JSON.stringify(body.step)}`);
+  if (body.action === "wait") {
+    await hold.reached;
+  } else {
+    holds.delete(body.step);
+    hold.release();
+  }
+  return { done: body.action };
+}
+
+async function exportStored(body) {
+  checkBody(body, ["id", "outDir", "checkout"]);
+  if (body.id !== undefined && typeof body.id !== "string") throw new Refusal(400, "id must be a selection's id");
+  if (typeof body.outDir !== "string" || !isAbsolute(body.outDir)) throw new Refusal(400, `outDir must be an absolute directory, not ${body.outDir}`);
+  if (body.checkout !== undefined && (typeof body.checkout !== "string" || !isAbsolute(body.checkout))) throw new Refusal(400, `checkout must be an absolute directory, not ${body.checkout}`);
+  const stored = store.find(body.id);
+  if (!stored) {
+    throw new Refusal(404, body.id === undefined
+      ? "no selection yet; select in the prototyping window (`proto open`), or inspect an element in the Agent Chrome"
+      : `no selection ${body.id}; \`proto selections\` lists them`);
+  }
+  try {
+    return exportSelection(stored, { outDir: body.outDir, checkout: body.checkout });
+  } catch (error) {
+    throw new Refusal(400, firstLine(error));
+  }
+}
+
+const toolbarActions = ["select", "fill", "click", "press", "read"];
 
 async function testToolbar(body) {
   checkBody(body, ["action", "name", "value"]);
   if (!toolbarActions.includes(body.action)) throw new Refusal(400, `unknown action ${JSON.stringify(body.action)}; the actions are ${toolbarActions.join(", ")}`);
-  if (body.action !== "read" && typeof body.name !== "string") throw new Refusal(400, `${body.action} takes name, the control's accessible name`);
+  if (!["read", "press"].includes(body.action) && typeof body.name !== "string") throw new Refusal(400, `${body.action} takes name, the control's accessible name`);
   if (!current) throw new Refusal(400, noWindow);
   try {
     return await current.handle.toolbar(body);
@@ -481,6 +614,8 @@ async function testToolbar(body) {
 async function stop() {
   if (stopping) return;
   stopping = true;
+  for (const hold of holds.values()) hold.release();
+  holds.clear();
   // The queue first, so an open under way ends before its window is closed; a capture's browser
   // is closed, so its rows left fail and it ends.
   await captureBrowser?.close().catch(() => {});
@@ -504,6 +639,8 @@ const routes = {
   "POST /v1/open": open,
   "POST /v1/target": beginSwitch,
   "POST /v1/capture": capture,
+  "GET /v1/selections": async () => ({ selections: store.list() }),
+  "POST /v1/selection/export": exportStored,
   "POST /v1/reload": async (body) => {
     checkBody(body, []);
     return reload();
@@ -512,7 +649,7 @@ const routes = {
     setImmediate(stop);
     return { stopped: true };
   },
-  ...(env.PROTO_TEST_SEAM === "1" ? { "POST /v1/test/page": testPage, "POST /v1/test/toolbar": testToolbar } : {}),
+  ...(env.PROTO_TEST_SEAM === "1" ? { "POST /v1/test/page": testPage, "POST /v1/test/toolbar": testToolbar, "POST /v1/test/pointer": testPointer, "POST /v1/test/hold": testHold } : {}),
 };
 
 const token = randomBytes(32).toString("hex");
@@ -586,6 +723,7 @@ server.listen(paths.socket, () => {
   const staged = `${paths.token}.${process.pid}`;
   writeFileSync(staged, `${token}\n`, { mode: 0o600 });
   renameSync(staged, paths.token);
+  store.sweep();
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, stop);
   process.stdout.write(`proto host: ${process.pid} on ${paths.socket}\n`);
   ready();

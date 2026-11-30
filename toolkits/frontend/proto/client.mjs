@@ -1,8 +1,8 @@
 // The client: the one way the CLI and the bridge reach the prototyping host, over its Unix
 // socket in the runtime directory (guards.mjs).
 //
-//   protocol                      1, the host API's number, which each connection checks
-//   const host = await connect({ start, env })
+//   protocol                      2, the host API's number, which each connection checks
+//   const host = await connect({ start, env, toStop })
 //                                 first, in a team session (AGENT_TEAM_ROLE set in the process's
 //                                 own environment), the gate's line on stderr and exit 1;
 //                                 then the running host, or null when none runs and `start` is false;
@@ -15,8 +15,10 @@
 //                                 finds the lock held waits up to 25 s for the host to answer.
 //                                 Throws a one-line reason: a host on another protocol ("a proto
 //                                 host of older code is running (protocol <n>); run `proto
-//                                 stop`, then retry"), a refused token, a host that never
-//                                 answered (naming host.log), or a runtime directory refused
+//                                 stop`, then retry"; with `toStop`, which `proto stop` asks, one
+//                                 on any protocol from 1, whose POST /v1/stop is the same, is
+//                                 answered), a refused token, a host that never answered (naming
+//                                 host.log), or a runtime directory refused
 //   host.pid, host.status         the host's pid, and its first /v1/status answer
 //   await host.request(method, path, body, { timeoutMs })
 //                                 one request, 30 s by default; resolves the answer's JSON, and
@@ -33,7 +35,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { checkRuntimeDir, refuseTeamSession, runtimeDir, runtimePaths } from "./guards.mjs";
 
-export const protocol = 1;
+export const protocol = 2;
 const hostScript = join(dirname(fileURLToPath(import.meta.url)), "host.mjs");
 const startWaitMs = 20_000;
 const heldWaitMs = 25_000;
@@ -108,8 +110,9 @@ function sendOnce(paths, token, method, path, body, { timeoutMs = 30_000 } = {})
 
 const notListening = (error) => error.code === "ENOENT" || error.code === "ECONNREFUSED";
 
-// The host's status, or null when none listens; throws for one on another protocol.
-async function probe(paths) {
+// The host's status, or null when none listens; throws for one on another protocol, but with
+// `toStop` for none from 1, the first, on.
+async function probe(paths, { toStop = false } = {}) {
   let status;
   try {
     status = await send(paths, "GET", "/v1/status", undefined, { timeoutMs: 5_000 });
@@ -117,7 +120,7 @@ async function probe(paths) {
     if (notListening(error)) return null;
     throw error;
   }
-  if (status.protocol !== protocol) {
+  if (status.protocol !== protocol && !(toStop && status.protocol >= 1)) {
     throw new HostError(`a proto host of older code is running (protocol ${status.protocol}); run \`proto stop\`, then retry`);
   }
   return status;
@@ -148,13 +151,13 @@ function handle(paths, status) {
   };
 }
 
-export async function connect({ start = false, env = process.env } = {}) {
+export async function connect({ start = false, env = process.env, toStop = false } = {}) {
   // The gate reads the process's own environment, never `env`, which a caller may have emptied.
   refuseTeamSession(process.env);
   const dir = runtimeDir(env);
   if (!checkRuntimeDir(dir, { create: start })) return null;
   const paths = runtimePaths(dir);
-  const status = await probe(paths);
+  const status = await probe(paths, { toStop });
   if (status) return handle(paths, status);
   if (!start) return null;
   return handle(paths, await startHost(paths, env));

@@ -32,7 +32,14 @@
 //                         `message`), failing the test unless 200
 //   await proto.toolbar(action, fields)   POST /v1/test/toolbar's answer body for `action`
 //                         ("select" or "fill" with `name` and `value`, "click" with `name`,
-//                         "read"), failing the test unless 200
+//                         "press" with `value`, a key, "read"), failing the test unless 200
+//   await proto.pointer(action, fields)   POST /v1/test/pointer: the window's mouse "move"s to
+//                         or "click"s at `x`, `y`, or "drag"s from there to `toX`, `toY`, in the
+//                         page's CSS pixels, failing the test unless 200
+//   await proto.hold(action, step)   POST /v1/test/hold: "arm" holds the next collection before
+//                         its step, "wait" answers once it is held there, "release" lets it go on
+//   await proto.selections()   GET /v1/selections' list, newest first
+//   proto.selectionDir(id)   the directory that selection is stored in
 //   await proto.toolbarUntil(check, why)   the toolbar's "read" again every 50 ms until
 //                         check(read) is true, and that read; an answer that is not 200 (the page
 //                         between documents in a switch) is read again; fails the test, naming
@@ -55,6 +62,9 @@
 //   pngSize(file)         a PNG's { width, height }, from its header
 //   pngPixel(file, x, y)  the [red, green, blue] of one pixel of a PNG of 8-bit RGB or RGBA, as
 //                         Playwright writes one, its image data inflated and unfiltered
+//   readSelection(dir)    the selection stored or exported in `dir`: { selection, files },
+//                         selection.json parsed and failing the test unless it passes
+//                         selection.v1.schema.json, and every file below `dir`, relative, sorted
 //   browsersWithout(name) a browsers directory for PROTO_BROWSERS_PATH holding a link to every
 //                         entry of Playwright's browsers path (PROTO_BROWSERS_PATH when the test
 //                         runs with one, else PLAYWRIGHT_BROWSERS_PATH, else Playwright's default
@@ -65,9 +75,10 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, symlinkSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { inflateSync } from "node:zlib";
+import Ajv2020 from "../../../servers/node_modules/ajv/dist/2020.js";
 import { repoRoot, startServer, tempDir } from "./mcp.mjs";
 import { owned, ownedPid } from "./process.mjs";
 
@@ -142,7 +153,7 @@ export function protoSession(t, { env = {} } = {}) {
     try {
       const answer = await request("GET", "/v1/status");
       // A host of another protocol, such as a test's stub, is not this one's to end.
-      return answer.status === 200 && answer.body.protocol === 1 ? answer.body.pid : null;
+      return answer.status === 200 && answer.body.protocol === 2 ? answer.body.pid : null;
     } catch {
       return null;
     }
@@ -201,6 +212,22 @@ export function protoSession(t, { env = {} } = {}) {
       assert.equal(answer.status, 200, `${action}: ${JSON.stringify(answer.body)}`);
       return answer.body;
     },
+    async pointer(action, fields) {
+      const answer = await request("POST", "/v1/test/pointer", { action, ...fields });
+      assert.equal(answer.status, 200, `pointer ${action}: ${JSON.stringify(answer.body)}`);
+      return answer.body;
+    },
+    async hold(action, step) {
+      const answer = await request("POST", "/v1/test/hold", { action, step });
+      assert.equal(answer.status, 200, `hold ${action} ${step}: ${JSON.stringify(answer.body)}`);
+      return answer.body;
+    },
+    async selections() {
+      const answer = await request("GET", "/v1/selections");
+      assert.equal(answer.status, 200, `selections: ${JSON.stringify(answer.body)}`);
+      return answer.body.selections;
+    },
+    selectionDir: (id) => join(dir, "selections", id),
     async toolbarUntil(check, why, { timeoutMs = 20_000 } = {}) {
       let last;
       for (const started = Date.now(); Date.now() - started < timeoutMs; await sleep(50)) {
@@ -222,6 +249,20 @@ export function protoSession(t, { env = {} } = {}) {
       return null;
     },
   };
+}
+
+let validator;
+
+export function readSelection(dir) {
+  validator ??= new Ajv2020({ allErrors: true, strict: true, allowUnionTypes: true })
+    .compile(JSON.parse(readFileSync(join(toolkit, "proto", "selection.v1.schema.json"), "utf8")));
+  const selection = JSON.parse(readFileSync(join(dir, "selection.json"), "utf8"));
+  assert.ok(validator(selection), `${dir}/selection.json fails the schema: ${JSON.stringify(validator.errors)}`);
+  const files = readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(dir, join(entry.parentPath, entry.name)))
+    .sort();
+  return { selection, files };
 }
 
 export function pngSize(file) {
