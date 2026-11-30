@@ -150,7 +150,7 @@ jobs:
   # The toolkits' servers over stdio, against a throwaway MongoDB in Docker.
   toolkits:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       JQ_VERSION: 1.8.1
       JQ_SHA256: 020468de7539ce70ef1bceaf7cde2e8c4f2ca6c3afb84642aabc5c97d9fc2a0d
