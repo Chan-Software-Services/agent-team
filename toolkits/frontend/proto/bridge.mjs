@@ -25,10 +25,12 @@
 //   get_selection { id? }         the latest selection the host stores, or that one, exported as
 //                                 `proto selection` does (client.mjs's fetchSelection) into
 //                                 <checkout>/.scratch/ui/selection-<id>/ of that checkout, one
-//                                 already there answered without writing; answers its summary
-//                                 (summary.mjs), the paths given from the checkout
+//                                 already there answered without writing, one holding anything
+//                                 else refused; answers its summary (summary.mjs), the paths given
+//                                 from the checkout
 //   list_selections               read-only: the lines `proto selections` prints, without their
-//                                 "proto: " (summary.mjs's selectionLine), or "no selections"
+//                                 "proto: " (summary.mjs's selectionLines): "no selections" with
+//                                 none
 // It answers paths rather than images, since a matrix of 15 would pass Claude Code's MCP output
 // budget; the session reads the files it needs. The project file is the working directory's
 // checkout's .proto.json, sent with every open and capture as the CLI sends it.
@@ -53,7 +55,7 @@ refuseTeamSession();
 const { readProject, targetsText, windowLine } = await import("./catalogue.mjs");
 const { checkout, connect, fetchSelection } = await import("./client.mjs");
 const { defaultOutDir } = await import("./capture.mjs");
-const { selectionLine } = await import("./summary.mjs");
+const { selectionLines } = await import("./summary.mjs");
 const { serversDir } = await import("./playwright.mjs");
 
 const sdkDir = join(serversDir, "node_modules", "@modelcontextprotocol", "sdk", "dist", "esm");
@@ -80,6 +82,9 @@ function session() {
 }
 
 class ToolRefusal extends Error {}
+
+// A tool that writes under the checkout's .scratch/ui, called outside one.
+const noCheckout = (tool, command) => new ToolRefusal(`the session's working directory ${process.cwd()} is in no git checkout, so ${tool} has no .scratch/ui to write in; run \`${command} --out <an absolute directory>\` there instead`);
 
 const tools = [
   {
@@ -139,7 +144,7 @@ const tools = [
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     async run({ url, engines, sizes, selector, full_page: fullPage }) {
       const { root, settings } = session();
-      if (root === null) throw new ToolRefusal(`the session's working directory ${process.cwd()} is in no git checkout, so capture_matrix has no .scratch/ui to write in; run \`proto capture --out <an absolute directory>\` there instead`);
+      if (root === null) throw noCheckout("capture_matrix", "proto capture");
       const body = { outDir: defaultOutDir(root), url, engines, sizes, selector, fullPage, project: projectBody(settings) };
       for (const key of Object.keys(body)) if (body[key] === undefined) delete body[key];
       const host = await connect({ start: true });
@@ -150,7 +155,7 @@ const tools = [
   },
   {
     name: "get_selection",
-    description: `Fetch what Daniel selected in the prototyping window (Click or Box): the latest selection, or the one named, written into .scratch/ui/selection-<id>/ of the session's git checkout, one already written there answered without writing it again. Answers its summary, also in summary.md there: each item with its component and its source as a path of this checkout, the words typed in the overlay, what is absent and why, and the directory's files to read (each item's HTML, styles and screenshot, the page's screenshot, console, network, related sources and accessibility snapshot). Starts the host when none runs. ${pageData}`,
+    description: `Fetch what Daniel selected: the latest selection, or the one named, written into .scratch/ui/selection-<id>/ of the session's git checkout, one already written there answered without writing it again. Answers its summary, also in summary.md there: each item with its component and its source as a path of this checkout, the words typed in the overlay, what is absent and why, and the directory's files to read (each item's HTML, styles and screenshot, the page's screenshot, console, network, related sources and accessibility snapshot). Starts the host when none runs. ${pageData}`,
     inputSchema: {
       type: "object",
       properties: { id: { type: "string", description: "The selection's id, as list_selections gives it; by default the latest." } },
@@ -159,7 +164,7 @@ const tools = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     async run({ id }) {
       const root = checkout();
-      if (root === null) throw new ToolRefusal(`the session's working directory ${process.cwd()} is in no git checkout, so get_selection has no .scratch/ui to write in; run \`proto selection --out <dir>\` there instead`);
+      if (root === null) throw noCheckout("get_selection", "proto selection");
       const host = await connect({ start: true });
       return { text: (await fetchSelection(host, { id, root })).summary };
     },
@@ -172,7 +177,7 @@ const tools = [
     async run() {
       const host = await connect({ start: true });
       const { selections } = await host.request("GET", "/v1/selections");
-      return { text: selections.length ? selections.map(selectionLine).join("\n") : "no selections" };
+      return { text: selectionLines(selections).join("\n") };
     },
   },
 ];

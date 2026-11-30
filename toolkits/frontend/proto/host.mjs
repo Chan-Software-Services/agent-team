@@ -128,7 +128,7 @@ import { chmodSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { isAbsolute } from "node:path";
 import { catalogue, checkProject, defaultTarget, launchedEngines, readProject, resolveTarget, targetText } from "./catalogue.mjs";
-import { protocol } from "./client.mjs";
+import { noSelection, protocol } from "./client.mjs";
 import { checkLocalUrl, checkRuntimeDir, refuseTeamSession, runtimeDir, runtimePaths } from "./guards.mjs";
 import { agentChromeDriver, defaultAgentChromeUrl } from "./agent-chrome.mjs";
 import { planCapture, prepareOutDir, runCapture } from "./capture.mjs";
@@ -607,9 +607,7 @@ async function exportStored(body) {
   if (body.checkout !== undefined && (typeof body.checkout !== "string" || !isAbsolute(body.checkout))) throw new Refusal(400, `checkout must be an absolute directory, not ${body.checkout}`);
   const stored = store.find(body.id);
   if (!stored) {
-    throw new Refusal(404, body.id === undefined
-      ? "no selection yet; select in the prototyping window (`proto open`), or inspect an element in the Agent Chrome"
-      : `no selection ${body.id}; \`proto selections\` lists them`);
+    throw new Refusal(404, body.id === undefined ? noSelection : `no selection ${body.id}; \`proto selections\` lists them`);
   }
   try {
     return exportSelection(stored, { outDir: body.outDir, checkout: body.checkout });

@@ -1,5 +1,5 @@
 // A stored selection (payload.mjs) given to a session: copied into a directory of the session's
-// with summary.md, the text `proto selection` prints.
+// with summary.md, the text `proto selection` prints and the bridge's get_selection answers.
 //
 //   exportSelection(stored, { outDir, checkout })
 //                              copies the stored selection ({ id, dir, selection }) into `outDir`,
@@ -16,13 +16,13 @@
 //                              without node_modules and dot directories, where that file exists;
 //                              else as given, followed by " (not found in the checkout)". With no
 //                              checkout, as given.
-//   selectionLine(listed)      one selection of GET /v1/selections as `proto selections` and the
-//                              bridge's list_selections give it: "<id> <source> <target> <n>
-//                              items on <url>: <the first line of the overlay's words, or
-//                              (no prompt)>"
+//   selectionLines(selections) the selections of GET /v1/selections as `proto selections` and the
+//                              bridge's list_selections give them, one line each: "<id> <source>
+//                              <target> <n> items on <url>: <the first line of the overlay's
+//                              words, or (no prompt)>"; with none, the one line "no selections"
 //   counted(number, one, many) "1 <one>", else "<number> <many>", `many` by default `one` and "s"
 // Everything the page named (names, paths, URLs, titles, words) is on one line, of the summary
-// and of a selection's line.
+// and of a selection's line, and so is a size's id, which a project file gives.
 import { cpSync, existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { prepareOutDir } from "./capture.mjs";
@@ -32,7 +32,8 @@ const depth = 3;
 const oneLine = (text) => String(text).replace(/[\s\p{Cc}]+/gu, " ");
 export const counted = (number, one, many = `${one}s`) => `${number} ${number === 1 ? one : many}`;
 const round = (number) => Math.round(number * 100) / 100;
-export const selectionLine = ({ id, source, target, items, url, prompt }) => `${id} ${source} ${target} ${counted(items, "item")} on ${oneLine(url)}: ${prompt === null ? "(no prompt)" : oneLine(prompt)}`;
+const selectionLine = ({ id, source, target, items, url, prompt }) => `${id} ${source} ${oneLine(target)} ${counted(items, "item")} on ${oneLine(url)}: ${prompt === null ? "(no prompt)" : oneLine(prompt)}`;
+export const selectionLines = (selections) => (selections.length ? selections.map(selectionLine) : ["no selections"]);
 
 const isFile = (path) => {
   try {

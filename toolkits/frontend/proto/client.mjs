@@ -31,7 +31,10 @@
 //                                 the selection `id`, or the latest with none, exported by the
 //                                 host into `outDir`, by default <root>/.scratch/ui/selection-<id>/,
 //                                 its paths given from `root`, a checkout (null outside one, where
-//                                 `outDir` must be given): the route's { id, dir, summary }
+//                                 `outDir` must be given): the route's { id, dir, summary }; with
+//                                 no `id`, no `outDir` and none stored, throws noSelection before
+//                                 it asks for an export
+//   noSelection                   the line that says none is stored yet, the host's 404 too
 import { execFileSync, spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { request as httpRequest } from "node:http";
@@ -41,6 +44,7 @@ import { fileURLToPath } from "node:url";
 import { checkRuntimeDir, refuseTeamSession, runtimeDir, runtimePaths } from "./guards.mjs";
 
 export const protocol = 2;
+export const noSelection = "no selection yet; select in the prototyping window (`proto open`), or inspect an element in the Agent Chrome";
 const hostScript = join(dirname(fileURLToPath(import.meta.url)), "host.mjs");
 const startWaitMs = 20_000;
 const heldWaitMs = 25_000;
@@ -255,12 +259,15 @@ export function checkout(cwd = process.cwd()) {
 }
 
 export async function fetchSelection(host, { id, outDir, root }) {
-  // The default directory is named by the selection's id, so the latest's is asked first. With
-  // none stored there is no such name, and the host refuses before it makes any directory.
-  const named = id ?? (await host.request("GET", "/v1/selections")).selections[0]?.id;
+  let named = id;
+  if (named === undefined && outDir === undefined) {
+    // The default directory is named by the selection's id, so the latest's is asked first.
+    named = (await host.request("GET", "/v1/selections")).selections[0]?.id;
+    if (named === undefined) throw new Error(noSelection);
+  }
   return host.request("POST", "/v1/selection/export", {
     ...(named === undefined ? {} : { id: named }),
-    outDir: outDir ?? join(root, ".scratch", "ui", `selection-${named ?? "latest"}`),
+    outDir: outDir ?? join(root, ".scratch", "ui", `selection-${named}`),
     ...(root === null ? {} : { checkout: root }),
   });
 }

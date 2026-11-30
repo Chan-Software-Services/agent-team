@@ -112,7 +112,7 @@ const { checkout, connect, fetchSelection } = await import("../proto/client.mjs"
 const { defaultOutDir } = await import("../proto/capture.mjs");
 const { checkLocalUrl } = await import("../proto/guards.mjs");
 const { installerPath } = await import("../proto/playwright.mjs");
-const { selectionLine } = await import("../proto/summary.mjs");
+const { selectionLines } = await import("../proto/summary.mjs");
 
 const usage = "usage: proto open [<url>] [--target <engine>/<size>] | set <engine>/<size> | capture [--url <url>] [--engine <engine>]... [--size <size>]... [--selector <css>] [--full-page] [--out <dir>] | status | targets | stop | selections | selection [<id>] [--out <dir>] | install [--refresh-pins [--series <codename>] [--add <package>]...]";
 const fail = (reason, status = 1) => {
@@ -217,8 +217,7 @@ async function stop() {
 async function selections() {
   const host = await connect({ start: true });
   const { selections: listed } = await host.request("GET", "/v1/selections");
-  if (!listed.length) return say("no selections");
-  for (const each of listed) say(selectionLine(each));
+  for (const line of selectionLines(listed)) say(line);
 }
 
 async function selection(args) {
