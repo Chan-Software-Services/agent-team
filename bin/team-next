@@ -206,10 +206,10 @@
 # all its launches.
 # A reviewer already handed the message, with no review since, gets a rereview launched over it
 # while the phase has a review for one to start from: with no --template once that reviewer's
-# session logged a BLOCKED not a notes-only fix, and with --template rereview unless its brief is
-# a rereview and its session has logged no BLOCKED, so the same command run twice launches one
-# reviewer. The pr or done the ledger holds is not logged again, unless a builder was launched in
-# the project since it, whose report this message then is.
+# session logged a BLOCKED not a notes-only fix, and with --template rereview unless its launch's
+# template is rereview and its session has logged no BLOCKED, so the same command run twice
+# launches one reviewer. The pr or done the ledger holds is not logged again, unless a builder was
+# launched in the project since it, whose report this message then is.
 # A reviewer's DONE pass or DONE findings launches nothing: refused, before anything is logged,
 # when the task has no plan-approved, a DONE findings without --sent-back, a pass that counts a
 # blocking, correctness, security, real-data or note-change finding with no --sent-back list of
@@ -1849,7 +1849,8 @@ if [[ $handoff == review ]]; then
   # A hand-off that stands takes a rereview over it, when the phase has a review for one to start
   # from: with no --template once its session said its verify does not fit, and with --template
   # rereview unless it is a rereview still working, so that command run twice launches one. The
-  # message then logs nothing again.
+  # message then logs nothing again, unless a builder was launched in the project since its key
+  # event.
   if [[ -n $standing ]]; then
     over=''
     if [[ -n $latest ]]; then
