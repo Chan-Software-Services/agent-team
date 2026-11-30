@@ -175,7 +175,7 @@ export async function collect(page, driver, { dir, id, time, target, prompt, his
   const stylesheets = [];
   for (const [index, item] of found.items.entries()) {
     const k = index + 1;
-    const taken = await attempt([`items.${k}.styles`], "the styles", stepMs, () => itemStyles(page, k, item));
+    const taken = await attempt([`items.${k}.styles`], "the styles", stepMs, () => itemStyles(page, k, item, { matchedRules: driver.capabilities.matchedRules, root: found.root }));
     writeFile(dir, `items/${k}/styles.md`, taken ? taken.value.markdown : `# Item ${k}: ${item.name}\n\nNot collected: ${absent.find((each) => each.part === `items.${k}.styles`).reason}.\n`);
     if (!taken) continue;
     for (const file of taken.value.stylesheets) stylesheets.push({ file, item: k });
