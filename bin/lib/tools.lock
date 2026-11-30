@@ -35,10 +35,10 @@
       "name": "codegraph",
       "version_cmd": "codegraph --version",
       "version_pattern": "^([0-9]+\\.[0-9]+\\.[0-9]+)$",
-      "pin": "1.6.0",
+      "pin": "1.6.5",
       "source": {
-        "arch": "npm install -g @colbymchenry/codegraph@1.6.0",
-        "macos": "npm install -g @colbymchenry/codegraph@1.6.0"
+        "arch": "npm install -g @colbymchenry/codegraph@1.6.5",
+        "macos": "npm install -g @colbymchenry/codegraph@1.6.5"
       }
     },
     {

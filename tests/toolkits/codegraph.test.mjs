@@ -1,10 +1,12 @@
 // The codegraph toolkit as team-worker --toolkit codegraph loads it: its plugin layout, and its one
 // SessionStart hook run as Claude Code runs a plugin's hook, with CLAUDE_PLUGIN_ROOT set to the
 // toolkit and the SessionStart event on stdin, on a stub codegraph that records its arguments, for
-// a builder, a reviewer and the roles it skips, with and without .codegraph/ and an index, and with
-// each command failing, its banner held to six lines; and, where a real codegraph is on PATH (not
-// on CI), once against it on a small project written here at run time, so the repository holds no
-// .codegraph/, checking the banner names only subcommands that CLI has.
+// a builder, a reviewer and the roles it skips, with and without .codegraph/ and an index, its
+// banner held to six lines and no codegraph run, since every worker session's own hook,
+// bin/hooks/codegraph-sync (tests/codegraph-sync.bats), syncs the index; and, where a real
+// codegraph is on PATH (not on CI), once against it, with that sync hook run as a worker session
+// runs it, on a small project written here at run time, so the repository holds no .codegraph/,
+// checking the banner and the sync name only subcommands that CLI has.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
@@ -89,7 +91,7 @@ const stubPath = (s) => [s.dir, tools, ...system].join(":");
 
 // The banner's sentences, in the order the spec gives them.
 const bannerOrder = [
-  /index is ready/,
+  /index is synced at each session start; another line starting "CodeGraph:" says so when it is stale or its sync failed/,
   /`codegraph explore "<symbol names or a question>"`/,
   /before grep, find or whole-file reads/,
   /`codegraph node <name>`/,
@@ -123,7 +125,7 @@ describe("the codegraph toolkit", () => {
     assert.deepEqual(hooks.hooks.SessionStart[0].hooks, [{
       type: "command",
       command: '"${CLAUDE_PLUGIN_ROOT}/scripts/codegraph-banner"',
-      timeout: 30,
+      timeout: 10,
     }]);
   });
 
@@ -134,59 +136,28 @@ describe("the codegraph toolkit", () => {
   });
 
   for (const role of ["builder", "reviewer"]) {
-    test(`for a ${role} in an uninitialised .codegraph/ it builds the index, then prints the banner`, () => {
-      const s = stub();
-      const dir = project();
-      const out = runHook({ role, cwd: dir, path: stubPath(s) });
-      assert.equal(out.status, 0, out.stderr);
-      assertBanner(out.stdout);
-      assert.equal(out.stderr, "");
-      assert.deepEqual(s.calls(), [`status --json ${dir}`, `init ${dir}`]);
-      // Each call runs with CodeGraph's telemetry off, whatever the machine's setting.
-      assert.deepEqual(s.env(), ["0 1", "0 1"]);
-    });
-
-    test(`for a ${role} with an index it syncs it, then prints the banner`, () => {
-      const s = stub();
-      const dir = project({ indexed: true });
-      const out = runHook({ role, cwd: dir, path: stubPath(s) });
-      assert.equal(out.status, 0, out.stderr);
-      assertBanner(out.stdout);
-      assert.deepEqual(s.calls(), [`status --json ${dir}`, `sync ${dir}`]);
-      assert.deepEqual(s.env(), ["0 1", "0 1"]);
-    });
+    for (const indexed of [false, true]) {
+      test(`for a ${role} in a .codegraph/ ${indexed ? "with" : "without"} an index it prints the banner and runs no codegraph`, () => {
+        const s = stub();
+        const dir = project({ indexed });
+        const out = runHook({ role, cwd: dir, path: stubPath(s) });
+        assert.equal(out.status, 0, out.stderr);
+        assertBanner(out.stdout);
+        assert.equal(out.stderr, "");
+        assert.deepEqual(s.calls(), []);
+      });
+    }
   }
 
   test("the event's cwd wins over the hook's working directory, which is the fallback", () => {
     const s = stub();
-    const dir = project({ indexed: true });
+    const dir = project();
     const elsewhere = project({ codegraph: false });
-    assert.equal(runHook({ cwd: elsewhere, eventCwd: dir, path: stubPath(s) }).status, 0);
-    assert.deepEqual(s.calls(), [`status --json ${dir}`, `sync ${dir}`]);
-    const t = stub();
-    const out = runHook({ cwd: dir, eventCwd: undefined, path: stubPath(t) });
-    assertBanner(out.stdout);
-    assert.deepEqual(t.calls(), [`status --json ${dir}`, `sync ${dir}`]);
+    assertBanner(runHook({ cwd: elsewhere, eventCwd: dir, path: stubPath(s) }).stdout);
+    assert.deepEqual(runHook({ cwd: dir, eventCwd: elsewhere, path: stubPath(s) }), { status: 0, stdout: "", stderr: "" });
+    assertBanner(runHook({ cwd: dir, eventCwd: undefined, path: stubPath(s) }).stdout);
+    assert.deepEqual(s.calls(), []);
   });
-
-  for (const [sub, indexed, code, command] of [
-    ["init", false, 3, "codegraph init"],
-    ["sync", true, 4, "codegraph sync"],
-    ["status", true, 5, "codegraph status --json"],
-  ]) {
-    test(`a failing codegraph ${sub} prints one line naming it and its status, and exits 0`, () => {
-      const s = stub();
-      s.fail(sub, code);
-      const dir = project({ indexed });
-      const out = runHook({ cwd: dir, path: stubPath(s) });
-      assert.equal(out.status, 0);
-      assert.equal(out.stderr, "");
-      const lines = out.stdout.trimEnd().split("\n");
-      assert.equal(lines.length, 1, out.stdout);
-      assert.ok(lines[0].includes(`\`${command} ${dir}\` exited ${code}`), lines[0]);
-      assert.match(lines[0], /locate code as usual/);
-    });
-  }
 
   test("with no .codegraph/ it prints nothing and calls nothing", () => {
     const s = stub();
@@ -237,21 +208,39 @@ describe("the codegraph toolkit on the installed codegraph", () => {
   const path = () => [dirname(real), dirname(process.execPath), tools, ...system].join(":");
   const env = { CODEGRAPH_TELEMETRY: "0", DO_NOT_TRACK: "1" };
 
-  test("builds a small project's index, prints the banner, then syncs it", { skip }, () => {
+  // The sync hook as settings/worker.json runs it for every worker session, beside the banner.
+  const syncHook = join(repoRoot, "bin", "hooks", "codegraph-sync");
+  const runSync = (dir) => {
+    const event = { session_id: "3169fcbd-0000-4000-8000-000000000000", hook_event_name: "SessionStart", source: "startup", cwd: dir };
+    const result = spawnSync(syncHook, [], {
+      cwd: dir,
+      encoding: "utf8",
+      input: JSON.stringify(event),
+      env: { HOME: tempDir("home"), PATH: path(), AGENT_TEAM_ROLE: "builder" },
+    });
+    return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+  };
+  const statusOf = (dir) => JSON.parse(execFileSync(real, ["status", "--json", dir], { encoding: "utf8", env: { ...process.env, ...env } }));
+
+  test("the sync hook builds a small project's index, then syncs an edit into it, printing nothing; the banner prints beside it", { skip }, () => {
     const dir = project();
     writeFileSync(join(dir, "greet.ts"), "export function hello() {\n  return 1;\n}\nexport function world() {\n  return hello();\n}\n");
-    const first = runHook({ cwd: dir, path: path() });
-    assert.equal(first.status, 0, first.stderr);
-    assertBanner(first.stdout);
+    assert.deepEqual(runSync(dir), { status: 0, stdout: "", stderr: "" });
     assert.ok(statSync(join(dir, ".codegraph", "codegraph.db")).size > 0, "no index was built");
-    const status = JSON.parse(execFileSync(real, ["status", "--json", dir], { encoding: "utf8", env: { ...process.env, ...env } }));
+    let status = statusOf(dir);
     assert.equal(status.initialized, true);
     assert.equal(status.fileCount, 1);
+    assert.equal(status.index.reindexRecommended, false);
     const found = execFileSync(real, ["explore", "--path", dir, "world"], { encoding: "utf8", env: { ...process.env, ...env } });
     assert.match(found, /greet\.ts/);
-    const second = runHook({ cwd: dir, path: path() });
-    assert.equal(second.status, 0, second.stderr);
-    assertBanner(second.stdout);
+    writeFileSync(join(dir, "more.ts"), "export const more = 2;\n");
+    assert.deepEqual(runSync(dir), { status: 0, stdout: "", stderr: "" });
+    status = statusOf(dir);
+    assert.equal(status.fileCount, 2);
+    assert.deepEqual(status.pendingChanges, { added: 0, modified: 0, removed: 0 });
+    const banner = runHook({ cwd: dir, path: path() });
+    assert.equal(banner.status, 0, banner.stderr);
+    assertBanner(banner.stdout);
   });
 
   test("names only subcommands the installed codegraph has", { skip }, () => {
@@ -260,7 +249,7 @@ describe("the codegraph toolkit on the installed codegraph", () => {
     const out = runHook({ cwd: project({ indexed: true }), path: stubPath(stub()) }).stdout;
     const named = [...out.matchAll(/`codegraph ([a-z]+)/g)].map(([, name]) => name);
     assert.deepEqual(named, ["explore", "node", "sync"]);
-    // The banner's, and the ones the hook runs itself.
-    for (const name of [...named, "status", "init"]) assert.ok(commands.has(name), `codegraph has no ${name} subcommand`);
+    // The banner's, and the ones the sync hook runs.
+    for (const name of [...named, "status", "init", "index"]) assert.ok(commands.has(name), `codegraph has no ${name} subcommand`);
   });
 });
