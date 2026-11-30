@@ -994,7 +994,8 @@ def _directories(command, context):
 
 def _env_bases(wrappers, command, context, bases):
     """bases moved by each env among wrappers that has a directory, the outermost first, each read
-    from where the one before left it; none past a directory the guard cannot read."""
+    from where the one before left it; none past a directory the guard cannot read, until a later
+    env's absolute one."""
     for wrapper in wrappers:
         directory = _env_directory(wrapper) if wrapper and command_name(wrapper[0]) == "env" else None
         if directory is not None:
