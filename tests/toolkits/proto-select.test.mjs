@@ -95,8 +95,8 @@ describe("a click and Send", () => {
       const styles = text("items/1/styles.md").split("\n");
       assert.deepEqual(styles.slice(0, 5), ["# Item 1: button", "", "## Computed", "", "- display: block"]);
       for (const line of ["- position: absolute", "- width: 120px", `- background-color: rgb(${green.join(", ")})`, "- border box: 120x40 at 40,40"]) assert.ok(styles.includes(line), `styles.md has ${line}`);
-      assert.ok(!styles.some((line) => line.includes("Matched rules")), "no matched rules section");
-      assert.deepEqual(selection.absent.filter((each) => each.part === "matched rules"), [{ part: "matched rules", reason: "not collected" }]);
+      assert.ok(styles.some((line) => line.startsWith("### `#save` - inline <style> 1")), "styles.md has the button's rule");
+      assert.deepEqual(selection.absent.filter((each) => each.part === "matched rules"), []);
 
       // Device pixels, three to a CSS pixel. The toolbar sat at the bottom right, the outline and
       // its number around the button's top left corner: none of them is in a picture.
@@ -634,7 +634,6 @@ describe("proto selections and proto selection", () => {
     const unknown = "no adapter recognised the page (vue, attr: not detected)";
     assert.deepEqual(lines.slice(5, -1), [
       ...["root", "route", "items.1.component", "items.1.sources", "items.1.chain"].map((part) => `Absent: ${part}: ${unknown}`),
-      "Absent: matched rules: not collected",
     ]);
     assert.ok(lines.at(-1).startsWith(`Files in ${out}: selection.json, prompt.md, items/1/{element.html,styles.md,element.png}, page.png, console.jsonl (0 lines, 0 errors), network.jsonl (`), lines.at(-1));
     assert.match(lines.at(-1), /, network\.jsonl \(\d+ requests?, \d+ failed\), sources\.md, snapshot\.txt$/);
