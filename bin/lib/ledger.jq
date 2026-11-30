@@ -1217,6 +1217,66 @@ def plan_approval:
          discord_message: (.discord_message // null), plan: (.plan // null), scope: (.scope // null),
          parallel: (.parallel // null), ts, legacy: $legacy} end;
 
+# The task whose events are the input, when team-state and team-sweep compare its plan's files now
+# with those its approval recorded (plan_change): open, not merged with no phase left, its approval
+# standing (plan_approval) with a plan recorded. As {task, project (its opened's), worktree (the
+# latest open worktree of its own there, no ticket's, as a path on this machine, whose home is
+# $home, or null), by (the approval's)}, else nothing. plans_now in bin/lib/team.sh reads the files.
+def plan_check($home):
+  . as $events
+  | plan_approval
+  | select(. != null and .state == "approved" and .plan != null)
+  | .by as $by
+  # A task with a closed never reopens, so most tasks are passed over without a fold.
+  | select(all($events[]; .event != "closed") and ($events | lifecycle | .phase) != "merged")
+  | ([$events[] | select(.event == "opened") | .project | strings] | first) as $project
+  | {task: $events[0].task, project: $project,
+     worktree: ([open_worktrees($events[]; $home) | select(.project == $project and .ticket == null)] | last | .worktree?),
+     by: $by};
+
+# The paths whose sha256 differ between $then, the plan an approval recorded, and $now, the files
+# as they are (plan_files in bin/lib/team.sh): each edited, gone or new, $then's in its order, then
+# $now's new ones. team-merge, team-state and team-sweep all judge a changed plan by it.
+def plan_changed($then; $now):
+  reduce (($then | keys_unsorted[]), ($now | keys_unsorted[])) as $k ([]; if IN(.[]; $k) then . else . + [$k] end)
+  | map(select($then[.] != $now[.]));
+
+# Why the default word does not hold once the files $files (plan_changed's) differ from the plan
+# approved at $since.
+def plan_changed_reason($since; $files):
+  "the plan changed since its approval at \($since) (\($files | join(", "))): approve it again";
+
+# The change of the plan of the task whose events are the input since its standing approval, or
+# null. $now is the task's files as they are, its entry of plans_now's object, {files, dir} (dir
+# the task directory's path in the repository, or null when no task directory was read, and then the
+# team home's plan.md alone is compared), or null for a task not checked (plan_check). $own is
+# own_projects' {projects, app}, or null when the registry cannot be read. As {since (the
+# approval's ts), by, ask, files (plan_changed's), next}: next is the step, asking Daniel, with ask
+# the id of the ask they answered, when the approval is Daniel's and a project of the task's opened
+# or worktree-added events is the team's own, or $own is null, since the coordinator's approval is
+# no merge word on the team's own project; else the coordinator's approval, with ask null. The
+# step names the standing approval's caps (parallel), which a later approval without them drops.
+def plan_change($now; $own):
+  . as $events
+  | plan_approval as $approval
+  | if $now == null or $approval == null or $approval.state != "approved" or $approval.plan == null then null
+    else $events[0].task as $task
+    | ($approval.plan
+       | if $now.dir == null then with_entries(select(.key == "tasks/\($task)/plan.md")) else . end) as $then
+    | plan_changed($then; $now.files) as $files
+    | if $files == [] then null
+      else (if $approval.parallel == null then "" else " parallel=\($approval.parallel)" end) as $caps
+      | ($approval.by == "Daniel"
+         and ($own == null
+              or any($events[] | select(.event == "opened" or .event == "worktree-added") | .project;
+                     IN($own.projects[])))) as $daniel
+      | {since: $approval.ts, by: $approval.by, ask: (if $daniel then $approval.ask else null end), files: $files,
+         next: (if $daniel then
+             "ask Daniel to approve it again with team-ask \($task) \($approval.ask) --file <question>, then log their yes with team-log \($task) plan-approved by=Daniel ask=\($approval.ask) discord_message=<id>\($caps)"
+           else "read the change, then approve it again with team-log \($task) plan-approved by=coordinator\($caps)" end)}
+      end
+    end;
+
 # Whether a merge-default-withdrawn or merge-default-restored covers the PRs of task $task in
 # project $project: its scope is task and it is logged under $task, its scope is $project, or all.
 # An empty $task or $project names none, so a scope of that kind never covers it.
@@ -1778,7 +1838,7 @@ def numbered_parts:
     | $parts[$i] | if .text == "" then .text = (first($parts[$i + 1:][] | .text | select(. != "")) // "") else . end];
 
 # A task's state from its events and the session list, its worktrees as paths on this machine,
-# whose home directory is $home (local_worktree); team-state adds the pr part.
+# whose home directory is $home (local_worktree); team-state adds the pr part and plan_changed.
 def task_state($sessions; $home):
   map(local_worktree($home))
   | (map(select(.event == "opened")) | first) as $opened
@@ -1789,7 +1849,7 @@ def task_state($sessions; $home):
      thread: (map(select(.event == "thread") | .discord_thread) | last),
      workers: $workers, last_event: last, pending_asks: ($state | lifecycle_pending_asks),
      waiting: ($state | lifecycle_waiting), parks: ($state | lifecycle_parks), stowing: ($state | lifecycle_stowing), walk: qc_walk,
-     interview: qc_interview, rehome_failures: rehome_failures, checks_wait: checks_wait, pr: null,
+     interview: qc_interview, rehome_failures: rehome_failures, checks_wait: checks_wait, plan_changed: null, pr: null,
      progress: progress($workers)};
 
 # A task's state (team-state's JSON) as one line of text, each live worker's context in thousands
@@ -1797,8 +1857,8 @@ def task_state($sessions; $home):
 # the latest review, the PR, the state of the checks wait of its latest pass while one stands
 # ("checks <state>", checks_wait's), the PR's place in the merge queue while it stands in it
 # ("in the merge queue since <ts>, team-merge is waiting", or ", no team-merge waits on it: run
-# team-merge T<n>", the pr's queued), the words on the PR, the walk, a stow under way, and last
-# the standing parks:
+# team-merge T<n>", the pr's queued), the words on the PR, a plan changed since its approval with
+# its step (plan_changed, plan_change's), the walk, a stow under way, and last the standing parks:
 # T14 agent-team feature building | T14-builder idle 302k on build-04 | tickets 3/7, graph stale | review 4 findings, sent back 5, 6 | PR #5 a1b2c3d 16 behind dev checks 2/2 agent-review missing
 def state_line:
   .task as $task
@@ -1847,6 +1907,8 @@ def state_line:
          elif .facts.withdrawn != null then " | default word withdrawn"
          else " | default word does not cover it: \(.reasons[0])"
            + (.reasons | length | if . > 1 then " (and \(. - 1) more)" else "" end) end) // "" end)
+  + (if .plan_changed == null then ""
+     else .plan_changed | " | plan changed since its approval at \(.since) (\(.files | join(", "))): \(.next)" end)
   + (if .walk == null then "" else " | walk on since \(.walk.since)\(if .walk.thread then " in its \(.walk.thread) thread" else "" end)" end)
   + (if .stowing == null then "" else " | stowing since \(.stowing.since)" end)
   + (.parks // [] | if . == [] then ""
@@ -1946,17 +2008,17 @@ def merge_due_step($due; $behind):
 # ledger (default_holds, merge_authority's word: the plan approved, the team's own project's by
 # Daniel with the reviewer App on and never with it off, not withdrawn for the task, its project or
 # all, the task's branch logged, and no review-side reason, as team-state and team-merge read them:
-# the sweep reads no GitHub, so a guarded path a reviewer did not name, a plan changed since its
-# approval, Daniel's message not reading back or the App's check is team-merge's to find, and of two
-# open PRs the later review stands for both); only such PRs are named, and none that stands in the
-# merge queue (queued_prs), which team-merge is landing or queue-wait names, and none the queue
-# dropped for a failure of its own (trial_failed_prs), which trial-failed names, or for a check the
-# base's rules require and no workflow made on the trial commit (trial_rules_prs), which trial-rules
-# names; nor any PR of a task whose merge lock is held ($landing, the tasks a team-merge is landing
-# a PR of now). A named PR the queue dropped for a runner backlog (queue_state's runners_due) is
-# said as dropped, with merge_due_step's next step. $withdrawals is default_events' and $own
-# own_projects' {projects, app} (own_in), or null when the registry cannot be read, which raises
-# none.
+# the sweep reads no GitHub, so a guarded path a reviewer did not name, Daniel's message not
+# reading back or the App's check is team-merge's to find, and of two open PRs the later review
+# stands for both; sweep asks it of no task whose plan changed since its approval, plan_change);
+# only such PRs are named, and none that stands in the merge queue (queued_prs), which team-merge
+# is landing or queue-wait names, and none the queue dropped for a failure of its own
+# (trial_failed_prs), which trial-failed names, or for a check the base's rules require and no
+# workflow made on the trial commit (trial_rules_prs), which trial-rules names; nor any PR of a
+# task whose merge lock is held ($landing, the tasks a team-merge is landing a PR of now). A named
+# PR the queue dropped for a runner backlog (queue_state's runners_due) is said as dropped, with
+# merge_due_step's next step. $withdrawals is default_events' and $own own_projects' {projects,
+# app} (own_in), or null when the registry cannot be read, which raises none.
 def merge_due_finding($withdrawals; $sessions; $own; $landing):
   .[0].task as $task
   | . as $events
@@ -2063,6 +2125,16 @@ def stowing_finding:
   | select(. != null and .state == "stowing" and now - (.since | fromdate) >= 1800)
   | finding($task; "stowing"; null; null; "stowing since \(.since) (\(.cause)), with no stowed";
       "run team-stow \($task), which finishes the stow or logs stow-failed");
+
+# team-sweep's plan-changed finding, over a task's events, for the change of its plan $change
+# (plan_change's), whatever parks the task, with session null; nothing for no change, or while the
+# ask its next step names is open again, which waits on Daniel's answer.
+def plan_changed_finding($change):
+  .[0].task as $task
+  | select($change != null)
+  | select($change.ask == null or all(lifecycle.asks[]; .id != $change.ask))
+  | finding($task; "plan-changed"; null; null;
+      "its plan changed since its approval at \($change.since) (\($change.files | join(", ")))"; $change.next);
 
 # A duration in seconds as <h>h<mm>m, or <m>m under an hour.
 def duration:
@@ -2469,8 +2541,9 @@ def assistant_twin_lines($self):
 
 # team-sweep's findings, over every ledger event as one array, the session list, the stow plan
 # ($plan, as level_findings takes it) and session-activity's object ($activity, as task_findings
-# takes it): each open task's stowing finding, then its merge-due (on the default word, judged with
-# every task's withdrawals), else its findings unless it is parked, then its queue-wait,
+# takes it): each open task's stowing finding, then its plan-changed (plan_changed_finding), then,
+# for a plan not changed, its merge-due (on the default word, judged with every task's
+# withdrawals), else its findings unless it is parked, then its queue-wait,
 # trial-unmarked, trial-failed and trial-rules findings, then its walk-stale, parked or not, since a parked task's
 # walk still needs asking about, then its ci-due, then its park-over, parked or not, since the park
 # is what it names, then the stray sessions (named like a team worker
@@ -2479,15 +2552,18 @@ def assistant_twin_lines($self):
 # assistant-twin, activity, level, retro-due and health findings. $own is the registered projects
 # that are the team's own, or null, as merge_due_finding takes it, $health the health view, as
 # health_findings takes it, $self the sweep's own session id, as coordinator_twin_findings takes it,
-# and $landing the tasks whose merge lock a process holds, as merge_due_finding takes it.
-def sweep($sessions; $plan; $activity; $own; $health; $self; $landing):
+# $landing the tasks whose merge lock a process holds, as merge_due_finding takes it, and $plans
+# the files now of the plans sweep_reads checks, plans_now's object.
+def sweep($sessions; $plan; $activity; $own; $health; $self; $landing; $plans):
   . as $events
   | by_task as $tasks
   | default_events as $withdrawals
   | ([($tasks[] | select(is_open) | stowing_finding,
-        ([merge_due_finding($withdrawals; $sessions; $own; $landing)] as $due
-         | if $due != [] then $due[] elif parked then empty
-           else task_findings($sessions; $activity) end),
+        (plan_change($plans[.[0].task]; $own) as $change
+         | plan_changed_finding($change),
+           ([select($change == null) | merge_due_finding($withdrawals; $sessions; $own; $landing)] as $due
+            | if $due != [] then $due[] elif parked then empty
+              else task_findings($sessions; $activity) end)),
         queue_wait_findings($landing),
         trial_unmarked_findings,
         trial_failed_findings($sessions),
@@ -2745,6 +2821,14 @@ def snapshot_text:
 # awaits merge with its plan approved. team-sweep and team-inbox read the registry for own_in only
 # then.
 def default_may_hold: by_task | any(.[]; is_open and phase == "awaiting-merge" and plan_approval.state == "approved");
+
+# What team-sweep reads beside the ledger for plan-changed and merge-due, over every ledger event
+# as one array, on this machine, whose home is $home: {plans (the plan_check of each task that has
+# one, whose files plans_now in bin/lib/team.sh reads), own (whether the team's own projects are
+# needed: a default word may hold, default_may_hold, or an approval it checks is Daniel's)}.
+def sweep_reads($home):
+  [by_task[] | plan_check($home)] as $plans
+  | {plans: $plans, own: (any($plans[]; .by == "Daniel") or default_may_hold)};
 
 # The following defs serve team-inbox, a task's events as an array, then every ledger event as one.
 

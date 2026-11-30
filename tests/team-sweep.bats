@@ -993,9 +993,17 @@ passed_pr() {
   ci "$1" passed
 }
 
-# Task <task>'s plan approved by the coordinator, as team-log records it.
+# Task <task>'s plan written in the team home, and its files as an approval records them, as JSON:
+# plan_record <task>
+plan_record() {
+  mkdir -p "$TEAM_HOME/tasks/$1"
+  echo "# the plan" >"$TEAM_HOME/tasks/$1/plan.md"
+  jq -cn --arg path "tasks/$1/plan.md" --arg sum "$(sha256sum "$TEAM_HOME/tasks/$1/plan.md" | cut -d' ' -f1)" '{($path): $sum}'
+}
+
+# Task <task>'s plan approved by the coordinator, as team-log records it, and unedited since.
 approved() {
-  event "$1" plan-approved '{by: "coordinator", plan: {"tasks/T3/plan.md": "0000"}, scope: ["src/"]}'
+  event "$1" plan-approved "{by: \"coordinator\", plan: $(plan_record "$1"), scope: [\"src/\"]}"
 }
 
 # Task <task>'s PR 5 of proj reviewed and passed at its head, its plan approved: the default word
@@ -1464,7 +1472,7 @@ rules_drop() {
   assert_equal "$stderr" ""
   # Nor with Daniel's.
   event T3 asked '{id: "plan", text: "Approve the plan?"}'
-  event T3 plan-approved '{by: "Daniel", ask: "plan", discord_message: "1563000000000000001", plan: {"tasks/T3/plan.md": "0000"}}'
+  event T3 plan-approved "{by: \"Daniel\", ask: \"plan\", discord_message: \"1563000000000000001\", plan: $(plan_record T3)}"
   run_bin -0 team-sweep
 
   # proj is the team's own by the code checkout's repo, and conv by its path.
@@ -2016,7 +2024,7 @@ EOF
   code_checkout
   local lib=$BATS_TEST_TMPDIR/code/bin/lib
   rm -f "$lib/ledger.jq"
-  { cat "$REPO_ROOT/bin/lib/ledger.jq"; echo 'def sweep($a; $b; $c; $d; $e; $f; $g): "" | halt_error(4);'; } >"$lib/ledger.jq"
+  { cat "$REPO_ROOT/bin/lib/ledger.jq"; echo 'def sweep($a; $b; $c; $d; $e; $f; $g; $h): "" | halt_error(4);'; } >"$lib/ledger.jq"
   looks '[]'
   run_bin -1 --separate-stderr team-sweep --wait
   assert_equal "$stderr" "team-sweep: a look failed with exit 4 and nothing on stderr, for 5 minutes running"
@@ -2029,7 +2037,7 @@ EOF
   # A merge replaces the library under the running watch, and its next look fails on the new
   # definitions, as PR 111's change of own_covered's shape did on 2026-11-12.
   local code=$BATS_TEST_TMPDIR/code lib=$BATS_TEST_TMPDIR/code/bin/lib
-  printf '%s\n' "{ cat '$lib/ledger.jq'; echo 'def sweep(\$a; \$b; \$c; \$d; \$e; \$f; \$g): error(\"Cannot index array\");'; } >'$lib/ledger.jq.new'" \
+  printf '%s\n' "{ cat '$lib/ledger.jq'; echo 'def sweep(\$a; \$b; \$c; \$d; \$e; \$f; \$g; \$h): error(\"Cannot index array\");'; } >'$lib/ledger.jq.new'" \
     "mv '$lib/ledger.jq.new' '$lib/ledger.jq'" >"$BATS_TEST_TMPDIR/at-look.2"
   run_bin -1 --separate-stderr team-sweep --wait
   assert_equal "$output" ""
@@ -3294,4 +3302,130 @@ hand-off H1 (task) from the assistant has waited 45 min: read it with team-assis
   run_bin -0 team-sweep --wait
   assert_contains "$output" "T3 no-worker: "
   assert_equal "$(find "$TMPDIR" -mindepth 1)" ""
+}
+
+# T3 opened in proj with its worktree at $BATS_TEST_TMPDIR/wt, its plan in the team home and
+# spec.md in the task directory (task_dir), and its builder at work: planned
+planned() {
+  task_dir=$BATS_TEST_TMPDIR/wt/.scratch/task
+  mkdir -p "$task_dir" "$TEAM_HOME/tasks/T3"
+  echo "# the plan" >"$TEAM_HOME/tasks/T3/plan.md"
+  echo "# the spec" >"$task_dir/spec.md"
+  ledger_line --arg wt "$BATS_TEST_TMPDIR/wt" '{ts: "2026-10-22T02:00:00Z", task: "T3", event: "opened",
+    project: "proj", path: "feature", type: "feat", title: "Work", branch: "feat/T3-work", base: "main",
+    base_sha: "0123456", worktree: $wt}'
+  launch T3 builder 11111111
+  sessions "$(session 11111111 T3-builder busy)"
+}
+
+# T3's plan-changed line, naming <files> changed since its latest plan-approved, with the step
+# <next>: changed <files> <next>
+changed() {
+  local at
+  at=$(jq -r 'select(.event == "plan-approved") | .ts' "$TEAM_HOME/ledger.jsonl" | tail -n 1)
+  echo "T3 plan-changed: its plan changed since its approval at $at ($1); next: $2"
+}
+
+by_coordinator="read the change, then approve it again with team-log T3 plan-approved by=coordinator"
+
+@test "plan-changed: a plan edited after its approval is found with the step, parked or not, until it is approved again" {
+  planned
+  run_bin -0 team-log T3 plan-approved by=coordinator parallel=2
+  run_bin -0 team-sweep
+  assert_equal "$output" ""
+
+  echo "# the plan, fixed" >"$TEAM_HOME/tasks/T3/plan.md"
+  run_bin -1 team-sweep
+  assert_equal "$output" "$(changed tasks/T3/plan.md "$by_coordinator parallel=2")"
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c 'map([.task, .kind, .session, .name, .next])' <<<"$output")" \
+    "[[\"T3\",\"plan-changed\",null,null,\"$by_coordinator parallel=2\"]]"
+  event T3 held '{reason: "OS update"}'
+  echo "# the spec, fixed" >"$task_dir/spec.md"
+  run_bin -1 team-sweep
+  assert_equal "$output" "$(changed "tasks/T3/plan.md, .scratch/task/spec.md" "$by_coordinator parallel=2")"
+  event T3 resumed
+
+  run_bin -0 team-log T3 plan-approved by=coordinator parallel=2
+  run_bin -0 team-sweep
+  assert_equal "$output" ""
+  no_github
+}
+
+@test "plan-changed: the task's own worktree is read, never a ticket worktree's copy of the spec" {
+  planned
+  run_bin -0 team-log T3 plan-approved by=coordinator
+  mkdir -p "$BATS_TEST_TMPDIR/wt--01/.scratch/task"
+  echo "# a stale copy" >"$BATS_TEST_TMPDIR/wt--01/.scratch/task/spec.md"
+  event T3 worktree-added "{project: \"proj\", branch: \"feat/T3-work--01\", base: \"feat/T3-work\",
+    base_sha: \"0123456\", worktree: \"$BATS_TEST_TMPDIR/wt--01\", ticket: \"01\"}"
+  run_bin -0 team-sweep
+  assert_equal "$output" ""
+  echo "# the spec, fixed" >"$task_dir/spec.md"
+  run_bin -1 team-sweep
+  assert_equal "$output" "$(changed .scratch/task/spec.md "$by_coordinator")"
+}
+
+@test "plan-changed: Daniel's approval on the team's own project goes back to Daniel, quiet while that ask is open again" {
+  planned
+  export CODE_CHECKOUT
+  CODE_CHECKOUT=$(make_repo proj-code)
+  copy_bin "$CODE_CHECKOUT/bin"
+  git -C "${CODE_CHECKOUT:?}" remote set-url origin git@github.com:owner/proj.git
+  event T3 asked '{id: "plan", text: "Approve the plan?"}'
+  event T3 plan-approved "{by: \"Daniel\", ask: \"plan\", discord_message: \"1563000000000000001\", plan: $(plan_record T3)}"
+  event T3 answered '{id: "plan", answer: "yes"}'
+  echo "# the plan, fixed" >"$TEAM_HOME/tasks/T3/plan.md"
+  # The spec, which the approval did not record, is a change too.
+  local line
+  line=$(changed "tasks/T3/plan.md, .scratch/task/spec.md" "ask Daniel to approve it again with team-ask T3 plan --file <question>, then log their yes with team-log T3 plan-approved by=Daniel ask=plan discord_message=<id>")
+  run_bin -1 team-sweep
+  assert_equal "$output" "$line"
+
+  # Another question open silences nothing; the re-ask does, until it is settled.
+  event T3 asked '{id: "q1", text: "Which name?"}'
+  run_bin -1 team-sweep
+  assert_equal "$output" "$line"
+  event T3 asked '{id: "plan", text: "Approve the changed plan?"}'
+  run_bin -0 team-sweep
+  assert_equal "$output" ""
+  event T3 answered '{id: "plan", answer: "no, cut the second part"}'
+  run_bin -1 team-sweep
+  assert_equal "$output" "$line"
+  no_github
+}
+
+@test "plan-changed: none for an approval withdrawn, or a task merged or closed" {
+  planned
+  run_bin -0 team-log T3 plan-approved by=coordinator
+  echo "# the plan, fixed" >"$TEAM_HOME/tasks/T3/plan.md"
+  run_bin -1 team-sweep
+  assert_contains "$output" "T3 plan-changed"
+  event T3 plan-approval-withdrawn '{discord_message: "1563000000000000002"}'
+  run_bin team-sweep
+  [[ $output != *plan-changed* ]]
+  event T3 plan-approved "$(jq -c 'select(.event == "plan-approved") | {by, plan}' "$TEAM_HOME/ledger.jsonl")"
+  run_bin -1 team-sweep
+  assert_contains "$output" "T3 plan-changed"
+  event T3 merged '{pr: 5, merge: "b2c3d4e5f60718293a4b5c6d7e8f90123456789a"}'
+  run_bin team-sweep
+  [[ $output != *plan-changed* ]]
+  event T3 closed
+  sessions
+  run_bin -0 team-sweep
+  assert_equal "$output" ""
+}
+
+@test "plan-changed: an awaiting-merge task whose plan changed is not merge-due, since team-merge would refuse it" {
+  opened T3
+  launch T3 reviewer 11111111
+  approved_pr T3
+  sessions "$(session 11111111 T3-reviewer idle)"
+  echo "# the plan, fixed" >"$TEAM_HOME/tasks/T3/plan.md"
+  run_bin -1 team-sweep
+  assert_equal "$output" "$(changed tasks/T3/plan.md "$by_coordinator")"
+  echo "# the plan" >"$TEAM_HOME/tasks/T3/plan.md"
+  run_bin -1 team-sweep
+  assert_equal "$output" "$(due)"
+  no_github
 }

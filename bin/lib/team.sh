@@ -10,7 +10,7 @@
 # TEAM_HOME (unless already set, the first line of ~/.config/agent-team/home under
 # HOME) and TEAM_HOME_FROM, answers --help with the calling script's header (then runs
 # the script's help_more, if it defined one before sourcing), and provides die, usage_error, team_project, ledger_jq, json_vars, email_kind, refused_emails, ledger_append, ledger_push,
-# task_events, task_event_array, known_task_events, open_task_events, task_status, task_worktrees, own_worktree, plan_task_dir, plan_files, script_place_refusal, local_path,
+# task_events, task_event_array, known_task_events, open_task_events, task_status, task_worktrees, own_worktree, plan_task_dir, plan_hashes, plan_files, plans_now, script_place_refusal, local_path,
 # archive_left_out, rsync_rule, archive_task_dir, machine_name, os_release, team_os, claude_cache_dir, tool_dirs,
 # team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_gate, worktree_changes, memory_setting, same_path, bounded, docker_bounded, docker_silence, trust_probe,
 # pool_name, pool_status, pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin,
@@ -440,23 +440,66 @@ plan_task_dir() {
 }
 
 # The files of a task's plan, as one compact JSON object of each file's path to its sha256, in
-# this order, each one only when it exists: tasks/T<n>/plan.md in the team home, by that path, and
-# spec.md and scope.txt in its task directory (plan_task_dir), by their paths in the repository
-# (<task_dir>/spec.md). team-log records them on a plan-approved, and team-merge compares them at
-# the merge, so both read the same files the same way. Fails as plan_task_dir does: plan_files T<n>
-plan_files() {
-  local task=$1 found file
+# this order, each one only when it exists: tasks/T<n>/plan.md in the team home, by that path, and,
+# with a task directory <dir> given, spec.md and scope.txt in it, by their paths in the repository
+# (<in repo>/spec.md). Fails on a file it cannot read: plan_hashes T<n> [<dir> <in repo>]
+plan_hashes() {
+  local task=$1 dir=${2:-} in_repo=${3:-} path sum
   local -a pairs=()
-  [[ ! -f $TEAM_HOME/tasks/$task/plan.md ]] ||
-    pairs+=("tasks/$task/plan.md" "$(sha256sum -- "$TEAM_HOME/tasks/$task/plan.md" | cut -d' ' -f1)")
-  found=$(plan_task_dir "$task") || return 1
-  if [[ -n $found ]]; then
-    for file in spec.md scope.txt; do
-      [[ ! -f ${found%%$'\t'*}/$file ]] ||
-        pairs+=("${found#*$'\t'}/$file" "$(sha256sum -- "${found%%$'\t'*}/$file" | cut -d' ' -f1)")
-    done
-  fi
+  set -- "$TEAM_HOME/tasks/$task/plan.md" "tasks/$task/plan.md"
+  if [[ -n $dir ]]; then set -- "$@" "$dir/spec.md" "$in_repo/spec.md" "$dir/scope.txt" "$in_repo/scope.txt"; fi
+  while (($#)); do
+    path=$1
+    if [[ -f $path ]]; then
+      sum=$(sha256sum <"$path") || return 1
+      pairs+=("$2" "${sum%% *}")
+    fi
+    shift 2
+  done
   jq -nc '$ARGS.positional as $p | reduce range(0; $p | length; 2) as $i ({}; .[$p[$i]] = $p[$i + 1])' --args "${pairs[@]}"
+}
+
+# The files of a task's plan (plan_hashes), with its task directory (plan_task_dir) when it has
+# one on this machine. team-log records them on a plan-approved, and team-merge compares them at
+# the merge, so both read the same files the same way. Fails as plan_task_dir and plan_hashes do:
+# plan_files T<n>
+plan_files() {
+  local found
+  found=$(plan_task_dir "$1") || return 1
+  if [[ -n $found ]]; then
+    plan_hashes "$1" "${found%%$'\t'*}" "${found#*$'\t'}"
+  else
+    plan_hashes "$1"
+  fi
+}
+
+# The files now of each task whose plan_check (bin/lib/ledger.jq) is on stdin, one object each, as
+# one compact JSON object {T<n>: {files, dir}}: files as plan_hashes reads them, with the task
+# directory in the check's worktree, dir its path in the repository. dir is null, and the team
+# home's plan.md alone read, when that worktree is not a directory on this machine, or when the
+# registry gives no task_dir for the project, which a line on stderr says. A task whose files
+# cannot be read is left out, with a line on stderr. It reads no ledger: plans_now
+plans_now() {
+  local task project worktree dir files
+  local -a plans_now_rows=()
+  local -A plans_now_dirs=()
+  while IFS=$'\t' read -r task project worktree; do
+    dir=''
+    if [[ -n $project && -n $worktree && -d $worktree ]]; then
+      if [[ ! -v plans_now_dirs[$project] ]]; then
+        plans_now_dirs[$project]=$(team_project "$project" task_dir </dev/null 2>/dev/null) ||
+          echo "${0##*/}: compares only tasks/$task/plan.md of $task's plan, since the registry gives no task_dir for $project" >&2
+      fi
+      dir=${plans_now_dirs[$project]%/}
+    fi
+    if files=$(plan_hashes "$task" ${dir:+"$worktree/$dir" "$dir"}); then
+      plans_now_rows+=("$task" "$dir" "$files")
+    else
+      echo "${0##*/}: cannot tell whether $task's plan changed since its approval, since its files cannot be read" >&2
+    fi
+  done < <(jq -r '[.task, .project // "", .worktree // ""] | @tsv')
+  jq -nc '$ARGS.positional as $r | reduce range(0; $r | length; 3) as $i ({};
+    .[$r[$i]] = {dir: ($r[$i + 1] | if . == "" then null else . end), files: ($r[$i + 2] | fromjson)})' --args "${plans_now_rows[@]}"
 }
 
 # Why team-run-approved would never run the script at <path>, a file, for <task>, or fail when it
@@ -2802,7 +2845,7 @@ merge_locks_held() {
 # the task's merge lock (merge_lock_held), else null: task_state_json '<events>' [<project>]
 task_state_json() (
   local events=$1 pr_project=${2:-} pr_repo='' state pr dir session_id context contexts=() out authority
-  local in_queue waited_on
+  local in_queue waited_on check now own change
   local task tickets graph_dir html png fresh page_digest
   live_sessions
   while IFS= read -r session_id; do
@@ -2812,8 +2855,9 @@ task_state_json() (
   if [[ -n $pr_project ]]; then
     pr_repo=$(team_project "$pr_project" repo) || exit 1
   fi
-  # In one jq run, a line each: the state, with each live session's context; the task; and its
-  # latest pr event, in the project when one is given (null when none).
+  # In one jq run, a line each: the state, with each live session's context; the task; its
+  # latest pr event, in the project when one is given (null when none); and its plan_check (null
+  # when its plan is not checked).
   out=$(ledger_jq '. as $events
     | ($ARGS.positional | [range(0; length; 2) as $i | {key: .[$i], value: (.[$i + 1] | tonumber)}] | from_entries) as $contexts
     | ($sessions | map(if type == "object" then
@@ -2823,10 +2867,21 @@ task_state_json() (
       ($events | map(select(.event == "pr" and ($project == ""
           or (if .project != null then .project == $project
               else (.url | strings | canonical_url | ascii_downcase
-                | startswith("https://github.com/\($repo | canonical_repo | ascii_downcase)/pull/")) end)))) | last | tojson)' \
+                | startswith("https://github.com/\($repo | canonical_repo | ascii_downcase)/pull/")) end)))) | last | tojson),
+      ([$events | plan_check($home)] | first | tojson)' \
     -r --argjson sessions "$LIVE_SESSIONS" --arg project "$pr_project" --arg repo "$pr_repo" \
     --args "${contexts[@]}" <<<"$events") || exit 1
-  { IFS= read -r state && IFS= read -r task && IFS= read -r pr; } <<<"$out"
+  { IFS= read -r state && IFS= read -r task && IFS= read -r pr && IFS= read -r check; } <<<"$out"
+  # A plan changed since its approval (plan_change). Only Daniel's approval needs the team's own
+  # projects, for its next step; a registry that cannot name them leaves it to Daniel.
+  if [[ $check != null ]]; then
+    now=$(plans_now <<<"$check") || exit 1
+    own=null
+    if [[ $(jq -r .by <<<"$check") == Daniel ]]; then own=$(own_projects) || own=null; fi
+    change=$(ledger_jq 'plan_change($now[.[0].task]; $own)' -c --argjson now "$now" --argjson own "$own" <<<"$events") ||
+      exit 1
+    state=$(jq -c --argjson change "$change" '.plan_changed = $change' <<<"$state") || exit 1
+  fi
   # The ticket total: the ticket files team-tickets reads, null when it refuses them. The graph:
   # the page team-tickets --graph wrote in the task directory of the first ticket, fresh while it
   # was drawn from the tickets as they stand and its PNG is no older than it; null with no page.
@@ -2870,11 +2925,11 @@ task_state_json() (
 # word (default_events_json) and the bar the PR's project is held to (own_bar), on the
 # head GitHub shows (the ledger's when GitHub cannot be read), or null for a PR of no registered
 # project. While the task awaits merge and the default word holds on the ledger, the reasons
-# team-merge finds beyond the ledger in GitHub's view are added to it, and holds and word follow:
-# GitHub unreadable, the PR from a branch not the task's, the changed-file reasons (the list not
-# read in full, a guarded path of bin/lib/guarded for the project, pr_file_reasons) and each path
-# outside the approved plan's scope (scope_reasons). Daniel's messages are not read back, the
-# plan's files are not hashed and the checks are not judged:
+# team-merge finds beyond the ledger are added to it, and holds and word follow: a plan changed
+# since its approval (the state's plan_changed), and, in GitHub's view, GitHub unreadable, the PR
+# from a branch not the task's, the changed-file reasons (the list not read in full, a guarded
+# path of bin/lib/guarded for the project, pr_file_reasons) and each path outside the approved
+# plan's scope (scope_reasons). Daniel's messages are not read back and the checks are not judged:
 # pr_merge_authority '<events>' '<state>' '<pr part>' <dir>
 pr_merge_authority() {
   local events=$1 state=$2 pr=$3 dir=$4 project own withdrawals authority out rc=0 reasons=()
@@ -2890,6 +2945,8 @@ pr_merge_authority() {
     printf '%s\n' "$authority"
     return
   fi
+  out=$(ledger_jq '.plan_changed | select(. != null) | plan_changed_reason(.since; .files)' -r <<<"$state") || return 1
+  if [[ -n $out ]]; then reasons+=("$out"); fi
   if jq -e 'has("error")' <<<"$pr" >/dev/null; then
     reasons+=("GitHub cannot be read: $(jq -r .error <<<"$pr")")
   else

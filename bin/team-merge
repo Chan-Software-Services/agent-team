@@ -577,10 +577,9 @@ if ! jq -e .applies <<<"$head_word" >/dev/null || ((${#head_reasons[@]})); then
   if jq -e .applies <<<"$default_word" >/dev/null && [[ -z $own_off ]]; then
     # The plan's files now, hashed as team-log hashed them at the approval (plan_files).
     if plan_now=$(plan_files "$task" 2>"$scratch/plan"); then
-      add_reasons default_reasons --argjson now "$plan_now" '.facts | . as $f | select(.plan != null) | .plan as $then
-        | reduce (($then | keys_unsorted[]), ($now | keys_unsorted[])) as $k ([]; if IN(.[]; $k) then . else . + [$k] end)
-        | map(select($then[.] != $now[.])) | select(length > 0)
-        | "the plan changed since its approval at \($f.ts) (\(join(", "))): approve it again"' <<<"$default_word"
+      changed=$(ledger_jq '.facts | .ts as $at | .plan | select(. != null) | plan_changed(.; $now) | select(. != [])
+        | plan_changed_reason($at; .)' -r --argjson now "$plan_now" <<<"$default_word") || jq_failed $?
+      [[ -z $changed ]] || default_reasons+=("$changed")
     else
       later default_reasons "the plan's files cannot be read ($(grep -m 1 . "$scratch/plan" || echo "plan_files failed")), so whether the plan changed since its approval at $(jq -r .facts.ts <<<"$default_word") is not known"
     fi

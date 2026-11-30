@@ -171,7 +171,8 @@ review_facts() {
     thread: "1563",
     last_event: {ts: "2026-10-22T02:00:00Z", task: "T14", event: "answered", id: "q1", answer: "team-state"},
     pending_asks: [{id: "q2", text: "Ship it?", ts: "2026-10-22T02:00:00Z"}],
-    waiting: null, parks: [], stowing: null, walk: null, interview: null, rehome_failures: [], checks_wait: null, pr: null,
+    waiting: null, parks: [], stowing: null, walk: null, interview: null, rehome_failures: [], checks_wait: null,
+    plan_changed: null, pr: null,
     progress: {tickets: {done: [], total: 0, graph: null}, on: [],
       reviews: {count: 0, verdict: null, head: null, sent_back: null}}}')"
   assert_equal "$(stub_calls gh)" ""
@@ -1045,9 +1046,12 @@ pr_files() {
   printf '%s\n' "$@" | jq -R '{filename: .}' | jq -cs . >"$GH_FILES"
 }
 
-# T14's plan approved by the coordinator, as team-log records it, its scope src/ and README.md.
+# T14's plan approved by the coordinator, as team-log records it, its plan.md unedited since and
+# its scope src/ and README.md.
 approved() {
-  event T14 plan-approved '{by: "coordinator", plan: {"tasks/T14/plan.md": "0000"}, scope: ["src/", "README.md"]}'
+  mkdir -p "$TEAM_HOME/tasks/T14"
+  echo "# the plan" >"$TEAM_HOME/tasks/T14/plan.md"
+  event T14 plan-approved "{by: \"coordinator\", plan: {\"tasks/T14/plan.md\": \"$(sha256sum -- "$TEAM_HOME/tasks/T14/plan.md" | cut -d' ' -f1)\"}, scope: [\"src/\", \"README.md\"]}"
 }
 
 # A withdrawal of the default word or its giving back, of <task> (T14): said <kind> <scope> <message> [<task>],
@@ -1525,4 +1529,137 @@ SH
   stub_github
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c '.pr | [.project, .checks.failing, .advisory]' <<<"$output")" '["proj",["rust-macos"],null]'
+}
+
+# T14 opened and building, its worktree now $BATS_TEST_TMPDIR/wt, with the plan in the team home
+# and spec.md and scope.txt in the task directory: planned
+planned() {
+  task_dir=$BATS_TEST_TMPDIR/wt/.scratch/task
+  mkdir -p "$task_dir" "$TEAM_HOME/tasks/T14"
+  echo "# the plan" >"$TEAM_HOME/tasks/T14/plan.md"
+  echo "# the spec" >"$task_dir/spec.md"
+  echo "src/" >"$task_dir/scope.txt"
+  open_task
+  ledger_line --arg wt "$BATS_TEST_TMPDIR/wt" '{ts: "2026-10-22T02:00:00Z", task: "T14", event: "worktree-moved",
+    project: "proj", branch: "feat/T14-tooling", from: "/w/1", worktree: $wt, machine: "home-pc"}'
+}
+
+# A Discord message id sent a minute from now, so after every ask logged before it: soon
+soon() {
+  echo $(((($(date -u +%s) + 60 - 1420070400) * 1000) << 22))
+}
+
+# The latest plan-approved's ts: approved_at
+approved_at() {
+  jq -r 'select(.event == "plan-approved") | .ts' "$TEAM_HOME/ledger.jsonl" | tail -n 1
+}
+
+# team-state's plan_changed for T14 is <expected> as JSON: plan_changed_is <expected>
+plan_changed_is() {
+  local state
+  state=$("${CODE_CHECKOUT:-$REPO_ROOT}/bin/team-state" T14 --json)
+  assert_equal "$(jq -c .plan_changed <<<"$state")" "$1"
+}
+
+@test "a plan edited after its approval is named with the files and the step, until it is approved again" {
+  planned
+  plan_changed_is null
+  run_bin -0 team-log T14 plan-approved by=coordinator parallel=2,1
+  plan_changed_is null
+  run_bin -0 team-state T14
+  assert_equal "$output" "T14 proj feature building | no live worker"
+
+  # One line of the plan fixed after the approval.
+  sed -i 's/the plan/the plan, fixed/' "$TEAM_HOME/tasks/T14/plan.md"
+  local at next
+  at=$(approved_at)
+  next="read the change, then approve it again with team-log T14 plan-approved by=coordinator parallel=2,1"
+  plan_changed_is "$(jq -cn --arg at "$at" --arg next "$next" \
+    '{since: $at, by: "coordinator", ask: null, files: ["tasks/T14/plan.md"], next: $next}')"
+  run_bin -0 team-state T14
+  assert_equal "$output" \
+    "T14 proj feature building | no live worker | plan changed since its approval at $at (tasks/T14/plan.md): $next"
+
+  # An edited spec, a removed scope.txt, in the approval's order; the plan undone is no change.
+  echo "# the plan" >"$TEAM_HOME/tasks/T14/plan.md"
+  echo "# the spec, fixed" >"$task_dir/spec.md"
+  rm "$task_dir/scope.txt"
+  run_bin -0 team-state T14 --json
+  assert_equal "$(jq -c .plan_changed.files <<<"$output")" '[".scratch/task/spec.md",".scratch/task/scope.txt"]'
+
+  # Approving it again clears it.
+  run_bin -0 team-log T14 plan-approved by=coordinator parallel=2,1
+  plan_changed_is null
+  # A file of the plan that was not there at the approval is a change too.
+  echo "src/" >"$task_dir/scope.txt"
+  run_bin -0 team-state T14 --json
+  assert_equal "$(jq -c .plan_changed.files <<<"$output")" '[".scratch/task/scope.txt"]'
+}
+
+@test "a changed plan Daniel approved comes back to Daniel only for the team's own project" {
+  planned
+  run_bin -0 team-log T14 asked id=plan 'text=Approve the plan?'
+  run_bin -0 team-log T14 plan-approved by=Daniel ask=plan discord_message="$(soon)"
+  echo "# the spec, fixed" >"$task_dir/spec.md"
+  # On a product project the coordinator may approve it again.
+  run_bin -0 team-state T14 --json
+  assert_equal "$(jq -c '.plan_changed | [.by, .ask, .next]' <<<"$output")" \
+    '["Daniel",null,"read the change, then approve it again with team-log T14 plan-approved by=coordinator"]'
+
+  # proj's repo is the code checkout's origin, so proj is the team's own: only Daniel's approval
+  # is a merge word.
+  code_checkout
+  git -C "${CODE_CHECKOUT:?}" remote set-url origin https://github.com/owner/proj.git
+  run_bin -0 team-state T14 --json
+  assert_equal "$(jq -c '.plan_changed | [.by, .ask, .next]' <<<"$output")" \
+    '["Daniel","plan","ask Daniel to approve it again with team-ask T14 plan --file <question>, then log their yes with team-log T14 plan-approved by=Daniel ask=plan discord_message=<id>"]'
+  # The coordinator's own approval there starts the build alone, and it gives it again itself.
+  run_bin -0 team-log T14 plan-approved by=coordinator
+  echo "# the spec, fixed again" >"$task_dir/spec.md"
+  run_bin -0 team-state T14 --json
+  assert_equal "$(jq -c '.plan_changed | [.by, .ask, .next]' <<<"$output")" \
+    '["coordinator",null,"read the change, then approve it again with team-log T14 plan-approved by=coordinator"]'
+}
+
+@test "no changed plan for an approval withdrawn or legacy, or a task merged or closed" {
+  planned
+  # A legacy approval, logged with no plan, has none to compare.
+  event T14 plan-approved '{by: "Daniel"}'
+  plan_changed_is null
+  run_bin -0 team-log T14 plan-approved by=coordinator
+  echo "# the spec, fixed" >"$task_dir/spec.md"
+  run_bin -0 team-state T14 --json
+  assert_equal "$(jq -c .plan_changed.files <<<"$output")" '[".scratch/task/spec.md"]'
+  event T14 plan-approval-withdrawn '{discord_message: "1563000000000000002"}'
+  plan_changed_is null
+  event T14 plan-approved "$(jq -c 'select(.event == "plan-approved" and .plan != null) | {by, plan}' "$TEAM_HOME/ledger.jsonl")"
+  run_bin -0 team-state T14 --json
+  assert_equal "$(jq -c .plan_changed.files <<<"$output")" '[".scratch/task/spec.md"]'
+  # Merged, the plan has no merge left to cover.
+  event T14 merged '{pr: 5, merge: "b2c3d4e5f60718293a4b5c6d7e8f90123456789a"}'
+  plan_changed_is null
+  event T14 closed
+  plan_changed_is null
+}
+
+@test "with the task's worktree not on this machine, only the team home's plan is compared" {
+  planned
+  run_bin -0 team-log T14 plan-approved by=coordinator
+  rm -r "${BATS_TEST_TMPDIR:?}/wt"
+  plan_changed_is null
+  echo "# the plan, fixed" >"$TEAM_HOME/tasks/T14/plan.md"
+  run_bin -0 team-state T14 --json
+  assert_equal "$(jq -c .plan_changed.files <<<"$output")" '["tasks/T14/plan.md"]'
+}
+
+@test "a task awaiting merge whose plan changed since its approval is not covered by the default word, and says the step" {
+  awaiting_merge
+  approved
+  echo "# the plan, fixed" >"$TEAM_HOME/tasks/T14/plan.md"
+  run_bin -0 team-state T14 --json
+  assert_equal "$(jq -c '.pr.merge_authority | [.word, .words[1].holds, .words[1].reasons]' <<<"$output")" \
+    '[null,false,["the plan changed since its approval at 2026-10-22T02:00:00Z (tasks/T14/plan.md): approve it again"]]'
+  run_bin -0 team-state T14
+  assert_equal "${output#*agent-review missing}" \
+    " | checks waiting | default word does not cover it: the plan changed since its approval at 2026-10-22T02:00:00Z (tasks/T14/plan.md): approve it again | plan changed since its approval at 2026-10-22T02:00:00Z (tasks/T14/plan.md): read the change, then approve it again with team-log T14 plan-approved by=coordinator"
 }

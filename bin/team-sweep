@@ -8,7 +8,9 @@
 # readings), team-timers health --json (the health view, from the heartbeat's health record, the
 # lease record and the fence file, asked for at most 10 s, and only on a machine with a team
 # name), the registry and bin/lib/review-app while an open task awaits merge with its plan approved
-# (which projects are the team's own and whether the reviewer App is on, for merge-due, below),
+# or an open task's standing plan approval is Daniel's (which projects are the team's own and
+# whether the reviewer App is on, for merge-due and plan-changed, below), the plan files of the
+# tasks plan-changed checks, below, with the registry's task_dir for each of their worktrees,
 # team-queue list --json --plan <its plan> while tasks/queued/ exists (the queue, the registry and
 # team-capacity costs --json), team-current check --json and team-current due --json --list
 # coordinator while tasks/current.md exists, team-assistant list --open --to coordinator --json
@@ -70,6 +72,21 @@
 #                  run, logged it) has stood 30 minutes with no stowed or stow-failed, whatever
 #                  parks it, with session null: "stowing since <its time> (<cause>), with no
 #                  stowed; next: run team-stow T<n>, which finishes the stow or logs stow-failed"
+#   plan-changed   an open task, parked or not, not merged with no phase left, whose plan files
+#                  differ from those its standing plan-approved recorded (plan_change in
+#                  bin/lib/ledger.jq, team-state's and team-merge's rule: tasks/T<n>/plan.md in the
+#                  team home, and spec.md and scope.txt in the task directory of the task's own
+#                  worktree in its first project, only plan.md when that worktree is not a
+#                  directory on this machine or the registry gives no task_dir, which a line on
+#                  stderr says; none for a withdrawn approval or one that records no plan), with
+#                  session null: "its plan changed since its approval at <the approval's time>
+#                  (<files>); next: " then, for Daniel's approval when a project of the task is
+#                  the team's own, or the registry cannot be read, "ask Daniel to approve it again
+#                  with team-ask T<n> <the ask they answered> --file <question>, then log their yes
+#                  with team-log T<n> plan-approved by=Daniel ask=<ask> discord_message=<id>",
+#                  and else "read the change, then approve it again with team-log T<n>
+#                  plan-approved by=coordinator", either with the approval's parallel=<caps> when
+#                  it records them; none while the ask that step names is open again
 #   walk-stale     an open task, parked or not, with session null, whose walk is on with no message
 #                  from Daniel for over 4 hours (walk_holds in bin/lib/ledger.jq: since the latest of
 #                  its start and its walk-note events), so it no longer keeps its stack up or stows
@@ -95,11 +112,12 @@
 #                  real-data finding or left its counts out), with session null:
 #                  "awaiting the merge of <those PRs' URLs> on the default word, the approved
 #                  plan, with no ask open; next: run team-merge T<n>; on a refusal, ask Daniel for
-#                  the per-head word with team-ask", and no other finding of the task's. GitHub,
-#                  Discord and the plan's files are not read: team-merge says when a changed path
-#                  is guarded or outside the plan's scope, the plan changed since its approval, or
-#                  a message does not read back. When the registry cannot be read, no task is
-#                  merge-due and a line on stderr says why. A PR that stands in the merge queue
+#                  the per-head word with team-ask", and no other finding of the task's. None for a
+#                  task whose plan changed since its approval (plan-changed's rule, its re-ask open
+#                  or not), whose default word team-merge would refuse. GitHub and Discord are not
+#                  read: team-merge says when a changed path is guarded or outside the plan's
+#                  scope, or a message does not read back. When the registry cannot be read, no
+#                  task is merge-due and a line on stderr says why. A PR that stands in the merge queue
 #                  (queue_state in bin/lib/ledger.jq: the task's latest queued, dequeued or merged
 #                  of it is a queued, with no other head logged since, by a pr event of the PR
 #                  or by any review of the task) is
@@ -493,28 +511,31 @@ handoffs_view() {
   rm -f "$out" "$err"
 }
 
-# The registered projects that are the team's own and the reviewer App's id, own_projects' JSON in
-# bin/lib/team.sh, read only while an open task awaits merge with its plan approved
-# (default_may_hold), else no project and no App; null with a registry it cannot read, saying why
-# on stderr.
-own_covered() {
-  local found err
-  if ! ledger_jq 'ledger_events | default_may_hold' -nRe "$ledger" >/dev/null; then echo '{"projects": [], "app": null}'; return; fi
-  run_file err own.err
-  if found=$(own_projects 2>"$err"); then
-    printf '%s\n' "$found"
-  else
-    echo "team-sweep: finds no task merge-due, since the registry cannot be read: $(grep -m 1 . "$err" || echo "team-project failed")" >&2
-    echo null
+# What the sweep reads beside the ledger for plan-changed and merge-due (sweep_reads in
+# bin/lib/ledger.jq), as one JSON object {own, plans}: own, the registered projects that are the
+# team's own and the reviewer App's id, own_projects' JSON in bin/lib/team.sh, read only when
+# sweep_reads needs it, else no project and no App, and null with a registry it cannot read,
+# saying why on stderr; plans, the files now of each plan it checks (plans_now): plan_reads
+plan_reads() {
+  local reads own='{"projects": [], "app": null}' plans err
+  reads=$(ledger_jq 'ledger_events | sweep_reads($home)' -nRc "$ledger") || return
+  if jq -e .own <<<"$reads" >/dev/null; then
+    run_file err own.err
+    if ! own=$(own_projects 2>"$err"); then
+      echo "team-sweep: finds no task merge-due, since the registry cannot be read: $(grep -m 1 . "$err" || echo "team-project failed")" >&2
+      own=null
+    fi
+    rm -f "$err"
   fi
-  rm -f "$err"
+  plans=$(jq -c '.plans[]' <<<"$reads" | plans_now) || return
+  jq -cn --argjson own "$own" --argjson plans "$plans" '{own: $own, plans: $plans}'
 }
 
 # The findings now, as JSON in FINDINGS, from the ledger, a fresh read of the session list, the
 # stow plan and the live sessions' transcripts; fails with the reason on stderr when the session
 # list cannot be read, and with the sweep's exit code when its jq fails.
 look() {
-  local sessions plan activity plan_file own health plan_pid health_pid activity_pid own_pid queue current
+  local sessions plan activity plan_file reads health plan_pid health_pid activity_pid reads_pid queue current
   local due handoffs queue_pid='' current_pid='' due_pid='' handoffs_pid='' found landing rc=0
   sessions=$(LIVE_SESSIONS='' && live_sessions && printf '%s' "$LIVE_SESSIONS") || return 1
   run_file plan_file plan
@@ -539,8 +560,8 @@ look() {
   fi
   TMPDIR=$run_tmp session_activity "$sessions" >"$plan_file.activity" &
   activity_pid=$!
-  TMPDIR=$run_tmp own_covered >"$plan_file.own" &
-  own_pid=$!
+  TMPDIR=$run_tmp plan_reads >"$plan_file.reads" &
+  reads_pid=$!
   wait "$plan_pid" || true
   # The queue reads the plan just written, beside the ledger pass below.
   if [[ -d $TEAM_HOME/tasks/queued ]]; then
@@ -553,14 +574,14 @@ look() {
   [[ -n $plan ]] || plan='{"error": "team-capacity plan printed nothing"}'
   [[ -n $health ]] || health='{"error": "team-timers health printed nothing"}'
   wait "$activity_pid" || true
-  wait "$own_pid" || true
+  wait "$reads_pid" || rc=$?
   activity=$(cat "$plan_file.activity")
-  own=$(cat "$plan_file.own")
+  reads=$(cat "$plan_file.reads")
   [[ -n $activity ]] || activity='{"error": "session-activity printed nothing"}'
-  [[ -n $own ]] || own=null
   landing=$(merge_locks_held)
-  found=$(ledger_jq 'ledger_events | sweep($sessions; $plan; $activity; $own; $health; $self; $landing)' -nRc \
-    --argjson sessions "$sessions" --argjson plan "$plan" --argjson activity "$activity" --argjson own "$own" \
+  ((rc)) || found=$(ledger_jq '$reads as {$own, $plans}
+      | ledger_events | sweep($sessions; $plan; $activity; $own; $health; $self; $landing; $plans)' -nRc \
+    --argjson sessions "$sessions" --argjson plan "$plan" --argjson activity "$activity" --argjson reads "$reads" \
     --argjson health "$health" --arg self "${CLAUDE_CODE_SESSION_ID:-}" --argjson landing "$landing" "$ledger") || rc=$?
   [[ -z $queue_pid ]] || wait "$queue_pid" || true
   [[ -z $current_pid ]] || wait "$current_pid" || true
@@ -570,7 +591,7 @@ look() {
   current=$(cat "$plan_file.current")
   due=$(cat "$plan_file.due")
   handoffs=$(cat "$plan_file.handoffs")
-  rm -f "$plan_file" "$plan_file.sessions" "$plan_file.health" "$plan_file.activity" "$plan_file.own" \
+  rm -f "$plan_file" "$plan_file.sessions" "$plan_file.health" "$plan_file.activity" "$plan_file.reads" \
     "$plan_file.queue" "$plan_file.current" "$plan_file.due" "$plan_file.handoffs"
   # A failed sweep fails the look with its exit code, once its scripts are waited for and its
   # files gone: --wait calls it as a condition, where set -e stops nothing.

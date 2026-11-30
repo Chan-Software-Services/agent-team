@@ -6,7 +6,8 @@
 # Discord stubbed. Every reader must say the same of the default word: whether it holds on the
 # ledger, with the same ledger reasons, which team-merge names when it refuses; team-merge then
 # merges or refuses as the case says, on what the ledger cannot show (Discord, git, the plan's
-# files) as well.
+# files) as well. A plan changed since its approval is the one such thing team-sweep and
+# team-state read too, while team-next reads the ledger alone.
 
 load helpers/common
 load helpers/inbox
@@ -43,8 +44,9 @@ said() {
 # passed (success, or a case's own review_shown: with the reviewer App on, the check team-next
 # posts at the pass, team-review-check the stub, is read back from GitHub's stub), <merge> being
 # "default" or "head" (team-merge merges on that word) or "refused" (it refuses, naming each
-# ledger reason, then any further reason given after it): readers <holds> <reasons> <merge>
-# [<team-merge's reason>...]
+# ledger reason, then any further reason given after it). For a case team-sweep and team-state
+# read past the ledger, sweep_shown is team-sweep's output and state_shown team-state's
+# [holds, reasons] of the default word: readers <holds> <reasons> <merge> [<team-merge's reason>...]
 readers() {
   local holds=$1 reasons=$2 merge=$3 shown=${review_shown:-success}
   stub_reply claude '[]'
@@ -63,7 +65,10 @@ readers() {
   fi
 
   # team-sweep sends the coordinator to the merge only on a default word that holds.
-  if [[ $holds == true ]]; then
+  if [[ -n ${sweep_shown:-} ]]; then
+    run_bin -1 team-sweep
+    assert_equal "$output" "$sweep_shown"
+  elif [[ $holds == true ]]; then
     run_bin -1 team-sweep
     assert_equal "$output" "T14 merge-due: awaiting the merge of https://github.com/owner/proj/pull/5 on the default word, the approved plan, with no ask open; next: run team-merge T14; on a refusal, ask Daniel for the per-head word with team-ask"
   else
@@ -74,7 +79,7 @@ readers() {
   # team-state says the same, with the same ledger reasons.
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c '.pr.merge_authority.words[] | select(.word == "default") | [.holds, .reasons]' <<<"$output")" \
-    "$(jq -c --argjson holds "$holds" '[$holds, .]' <<<"$reasons")"
+    "${state_shown:-$(jq -c --argjson holds "$holds" '[$holds, .]' <<<"$reasons")}"
 
   # team-merge merges on the word the case names, or refuses naming each reason.
   : >"$STUB_CALLS/gh.log"
@@ -184,12 +189,16 @@ readers() {
   readers true '[]' default
 }
 
-@test "a plan changed since its approval holds on the ledger for every reader, and team-merge refuses it, to approve it again" {
+@test "a plan changed since its approval holds on the ledger, but team-sweep and team-state name it, and team-merge refuses it, to approve it again" {
   default_word coordinator
   launches
   echo "# T14 spec, edited" >"$BATS_TEST_TMPDIR/wt/.scratch/task/spec.md"
-  readers true '[]' refused \
-    "the plan changed since its approval at 2026-10-22T02:00:00Z (.scratch/task/spec.md): approve it again" "$(ask_per_head)"
+  local at='2026-10-22T02:00:00Z (.scratch/task/spec.md)'
+  local refusal="the plan changed since its approval at $at: approve it again"
+  local sweep_shown="T14 plan-changed: its plan changed since its approval at $at; next: read the change, then approve it again with team-log T14 plan-approved by=coordinator"
+  local state_shown
+  state_shown=$(jq -cn --arg r "$refusal" '[false, [$r]]')
+  readers true '[]' refused "$refusal" "$(ask_per_head)"
 }
 
 @test "Daniel's approval on the team's own project, with the reviewer App on: the default word holds for every reader, and merges behind the App's check" {

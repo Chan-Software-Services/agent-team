@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tell where a task stands, from its ledger events, the live session list and GitHub.
+# Tell where a task stands, from its ledger events, the live session list, its plan's files and
+# GitHub.
 #
 # Usage: team-state T<n> [--json] [--project <name>]
 # Prints one line: the task, its project and path, its phase, its live workers, its progress and
@@ -18,7 +19,8 @@
 # ticket worktree, else null, live when claude agents --json lists its session, with that
 # session's status, state and context, the tokens its latest main-conversation reply read, from
 # its transcript, or null, and the brief its launch logged, or null), last_event, pending_asks,
-# waiting, parks, stowing, walk, interview, rehome_failures, checks_wait, pr, and progress;
+# waiting, parks, stowing, walk, interview, rehome_failures, checks_wait, plan_changed, pr, and
+# progress;
 # pending_asks are the asks no later event settles, an answered or a
 # merge-preapproved with the ask's id or a merge-approved whose url its text names.
 # progress is where the task is: tickets (done, the ticket numbers with a ticket-done, each once,
@@ -86,11 +88,12 @@
 # null. It is read from the task's events, every task's merge-default-withdrawn and
 # merge-default-restored, and the bar the PR's project is held to (own_bar in bin/lib/team.sh: the
 # team's own, and whether the reviewer App is on), on the head GitHub shows. Only while the phase is
-# awaiting-merge and the default word holds on the ledger, the reasons team-merge would find in
-# GitHub's view are added to it (GitHub unreadable, the PR from a branch not the task's, GitHub's
-# list of the PR's files not read in full, a guarded path of bin/lib/guarded, a path outside the
-# approved plan's scope), and its holds and the word follow them; Daniel's messages are not read
-# back, the plan's files are not hashed and the checks are not judged. While awaiting merge with the
+# awaiting-merge and the default word holds on the ledger, the reasons team-merge would find
+# beyond the ledger are added to it (a plan changed since its approval, plan_changed; and in
+# GitHub's view, GitHub unreadable, the PR from a branch not the task's, GitHub's list of the PR's
+# files not read in full, a guarded path of bin/lib/guarded, a path outside the approved plan's
+# scope), and its holds and the word follow them; Daniel's messages are not read back and the
+# checks are not judged. While awaiting merge with the
 # plan approved (the default word applies), the text form says the first
 # that holds of "default word covers it", "default word withdrawn" (the default withdrawn for the
 # task, its project or every project) and "default word does not cover it: <the first reason>"
@@ -128,6 +131,21 @@
 # reviewed, head, since, state, reruns}, state the outcome of the latest ci team-next T<n> --ci
 # logged of head (passed, failed, infrastructure or pending), or waiting with none; the text form
 # says "checks <state>" while one stands, after the PR part.
+# plan_changed is the change of the task's plan since its standing approval, as plan_change in
+# bin/lib/ledger.jq reads it for team-sweep too, by the rule team-merge refuses on: {since, by,
+# ask, files, next}, since and by the approval's ts and by, files the paths whose sha256 differ
+# from those its plan-approved recorded, each edited, gone or new (tasks/T<n>/plan.md in the team
+# home, and spec.md and scope.txt in the task directory of the task's own worktree in its first
+# project, never a ticket worktree's copy), and next the step. For Daniel's approval when a project
+# of the task is the team's own, or the registry cannot say, next is to ask them again and log
+# their yes with team-log's plan-approved by=Daniel, and ask the id of the ask they answered; else
+# next is the coordinator's approval and ask is null; either names the approval's parallel=<caps>
+# when it records them. null with no change, for a task closed, or merged with no phase left, and
+# for a withdrawn approval or one that records no plan. Only tasks/T<n>/plan.md is compared when
+# that worktree is not a directory on this machine, or the registry gives no task_dir for its
+# project, which a line on stderr says; a plan file that cannot be read leaves plan_changed null,
+# which a line on stderr says too. The text form says "plan changed since its approval at <since>
+# (<files>): <next>" after the default word's clause, before the walk.
 # Exit 1 for a task with no events, or when the live session list or the registry cannot be read.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
