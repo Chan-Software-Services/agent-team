@@ -8,10 +8,9 @@
 #     timeout or a closed terminal does, and to its process group for INT, as Ctrl-C does; then
 #     releases the stub and waits for the command, setting status to its exit status, as run does.
 #     The command starts with <signal> at its default (env --default-signal), whatever this shell
-#     has ignored: a bats file started as a script's background job (bats <file> &, or tests/run
-#     where GNU timeout is 9.10 or later) inherits INT ignored, and one under nohup HUP, and Bash
-#     cannot take an ignored signal back, so the command would run on past it. <command> is
-#     therefore a program env can run, never a shell function.
+#     has ignored (INT in a script's background job, HUP under nohup), since Bash cannot take an
+#     ignored signal back and the command would run on past it; <command> is therefore a program
+#     env can run, never a shell function.
 #   stalled <started>
 #     the text of a stub script's body (stub_script) that makes <started> and waits until
 #     signalled releases it, so the command is caught in the middle of that call. It waits in the
