@@ -846,6 +846,58 @@ From the queue: \`tasks/queued/fix-the-sign-in-limit.md\`: the summary of fix-th
   assert_equal "$(grep '^opened:' "$TEAM_HOME/tasks/queued/Big_Item.md")" "opened: T1"
 }
 
+@test "a slug a worker Bash deny rule matches is refused, naming the rule and a slug without the word, before anything is taken; a clean one opens as before" {
+  local refused='team-open: the worker deny rule Bash(*agent-team-proto*) (settings/worker.json) matches a command naming'
+  local every='so its workers would be refused every such call, the push included'
+  run_bin -1 --separate-stderr team-open proj small fix agent-team-proto-x "Proto"
+  assert_equal "$stderr" "$refused the branch fix/T<n>-agent-team-proto-x, $every; give a slug without it, such as \"x\""
+  assert_equal "$output" ""
+  # --add too, whose task is not read first.
+  run_bin -1 --separate-stderr team-open --task T7 --add proj fix switch-agent-team-proto-flake
+  assert_equal "$stderr" "$refused the branch fix/T7-switch-agent-team-proto-flake, $every; give a slug without it, such as \"switch-flake\""
+  # A word left in the slug by the first removal is removed too, and a slug that is only the word
+  # has no suggestion.
+  run_bin -1 --separate-stderr team-open proj small fix agent-agent-team-prototeam-proto-end "Twice"
+  assert_contains "$stderr" '; give a slug without it, such as "end"'
+  run_bin -1 --separate-stderr team-open proj small fix agent-team-proto "Only"
+  assert_equal "$stderr" "$refused the branch fix/T<n>-agent-team-proto, $every; give another slug"
+  nothing_taken
+  # A queued item's derived slug names the file it comes from.
+  queued_item agent-team-proto-flake.md "Flake" "project: proj" "priority: 2" "size: S"
+  run_bin -1 --separate-stderr team-open --queued agent-team-proto-flake.md
+  assert_equal "$stderr" "$refused the branch fix/T<n>-agent-team-proto-flake, $every; give a slug without it, such as \"flake\" (the slug is tasks/queued/agent-team-proto-flake.md's name: rename that file, which workers name too, or give every argument: team-open --queued agent-team-proto-flake.md <project> <path> <type> <slug> <title...>)"
+  nothing_taken
+  # Part of the word is no match.
+  run_bin -0 --separate-stderr team-open proj small fix proto-switch-agent-team "Clean"
+  assert_equal "$(jq -r .branch <<<"$output")" fix/T1-proto-switch-agent-team
+}
+
+@test "every role's deny rules count, matched as Claude Code matches them; one that refuses a call whatever it names refuses no slug, and settings that do not read refuse the open" {
+  CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
+  mkdir -p "$CODE_CHECKOUT"
+  copy_bin "$CODE_CHECKOUT/bin"
+  cp -R "$REPO_ROOT/settings" "$REPO_ROOT/templates" "$CODE_CHECKOUT/"
+  local reviewer=$CODE_CHECKOUT/settings/reviewer.json
+  jq '.permissions.deny += ["Bash(git push *)", "Bash(git push -u origin *-lease)", "Bash(cat tasks/queued/bare.md *)",
+    "Bash(*plain\\**)"]' "$reviewer" >"$reviewer.new"
+  mv "$reviewer.new" "$reviewer"
+  # A rule anchored at both ends: the branch's push ends in -lease.
+  run_bin -1 --separate-stderr team-open proj small fix drop-lease "Drop"
+  assert_contains "$stderr" 'the worker deny rule Bash(git push -u origin *-lease) (settings/reviewer.json) matches'
+  assert_contains "$stderr" '; give a slug without it, such as "drop"'
+  # A rule whose one * ends it after a space matches the command with nothing there.
+  run_bin -1 --separate-stderr team-open proj small fix bare "Bare"
+  assert_contains "$stderr" 'the worker deny rule Bash(cat tasks/queued/bare.md *) (settings/reviewer.json) matches'
+  nothing_taken
+  # \* is a literal asterisk, and a rule refusing every push is not the slug's doing.
+  run_bin -0 --separate-stderr team-open proj small fix plain "Plain"
+  assert_equal "$(jq -r .branch <<<"$output")" fix/T1-plain
+  printf '{' >"$reviewer"
+  run_bin -1 --separate-stderr team-open proj small fix other "Other"
+  assert_contains "$stderr" "team-open: cannot read the workers' deny rules in $CODE_CHECKOUT/settings"
+  assert_equal "$(events opened | wc -l)" 1
+}
+
 @test "a take that fails after the open is one line on stderr naming the command, and the open succeeds" {
   queued_item hook-refused.md "Hook refused" "project: proj" "priority: 2" "size: S"
   printf '#!/bin/sh\necho "refused by the test hook" >&2\nexit 1\n' >"$TEAM_HOME/.git/hooks/pre-commit"

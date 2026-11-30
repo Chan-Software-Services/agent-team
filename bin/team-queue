@@ -180,6 +180,14 @@
 # then by file. --json prints one line, {schema: "team-queue-waits/1", days, count, says (that
 # first line), history_error (git's reason, as on stderr, else null), waits: [{file, waits,
 # since, days, source}]}. It exits 0 whatever it counts.
+# index, in both forms, and list also warn on stderr of each queued file no task opened whose name,
+# or the branch team-open --queued makes of it, a Bash deny rule of the workers' settings matches
+# (bin/lib/branch-names.jq), as "team-queue: warning: tasks/queued/<file>: the worker deny rule
+# <rule> (<settings file>) matches its name, or the branch team-open --queued makes of it, so
+# workers would be refused calls naming it; rename it" and, when there is one, ", such as to
+# <name>.md". A warning changes no item's state, output or exit code; deny rules that cannot be read
+# are one line on stderr, "team-queue: cannot check the queued names against the workers' deny rules
+# in <directory>", after jq's own, and fail nothing either.
 # A push that fails keeps the commit for the next checkpoint to push, saying so on stderr, and
 # exits 0; a commit that fails (the team home's hooks refuse it) leaves the change written for the
 # next checkpoint to commit, saying so on stderr, and exits 1.
@@ -345,6 +353,25 @@ edit_index() {
     rm -f "$index.$$"
     die "cannot write $index"
   fi
+}
+
+# Warn on stderr of each queued file no task opened whose name, or the branch team-open --queued
+# makes of it, a worker deny rule matches (bin/lib/branch-names.jq); a check that cannot be made is
+# said there too, and fails nothing: warn_refused
+warn_refused() {
+  local settings
+  settings=$(dirname "$(dirname "$TEAM_LIB")")/settings
+  jq -rn -L "$TEAM_LIB" --slurpfile cards <(cards) '
+    include "branch-names";
+    deny_rules as $rules
+    | $cards[] | select(.keys.opened == null) | .file as $file
+    | (if .keys.size == "S" then "fix" else "feat" end) as $type
+    | ($file | rtrimstr(".md")) as $name
+    | refusing($rules; "\($type)/T<n>-\(queued_slug($file))"; $name) // empty
+    | "team-queue: warning: tasks/queued/\($file): the worker deny rule \(.rule) (\(.file)) matches its name, or the branch team-open --queued makes of it, so workers would be refused calls naming it; rename it"
+      + (suggested_slug($rules; $type; $name) | if . == null then "" else ", such as to \(.).md" end)' \
+    "$settings"/*.json >&2 ||
+    echo "team-queue: cannot check the queued names against the workers' deny rules in $settings" >&2
 }
 
 # How many files the index lists, as "<n> files": counted
@@ -548,6 +575,7 @@ case $command in
       problems=$(queue_jq -r '($items | queue_problem_lines($registry_error)),
         (select($current != ($items | queue_view | queue_index_text)) | "'"$index_rel"': not as team-queue index writes it")') ||
         exit 1
+      warn_refused
       [[ -n $problems ]] || exit 0
       printf '%s\n' "$problems"
       exit 1
@@ -557,6 +585,7 @@ case $command in
     records_edit=edit_index
     commit "chore: queued index" "$index_rel"
     echo "wrote $index_rel: $(counted)"
+    warn_refused
     ;;
   set)
     (($# == 1)) || usage_error "$usage"
@@ -689,6 +718,7 @@ case $command in
     else
       list_view "$json" "$full_json"
     fi
+    warn_refused
     ;;
   waits)
     json=false days=''

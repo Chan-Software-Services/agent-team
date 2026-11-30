@@ -67,6 +67,13 @@
 # default, the settings' word, when no line names one; a models.toml that does not read is said on
 # stderr, the open going on with default. It goes only with a new task (a usage error with --add,
 # --resume or --ticket).
+# A new task and --add also refuse, before anything is taken, a slug or the branch it makes that a
+# Bash deny rule of the workers' settings (settings/*.json) matches as Claude Code does, since every
+# worker call naming it would be refused, the push included: the refusal names the rule, with a slug
+# without its word when there is one (bin/lib/branch-names.jq; the commands judged are a push of the
+# branch, a read of its ref and of the queued file of the slug, a number not yet claimed standing as
+# T<n>; a rule that would refuse them whatever they named counts for none). --resume and --ticket
+# take the branch the task has. Deny rules that cannot be read refuse the open.
 # Prints the task's facts as JSON; the project's other open tasks go to stderr, each with the files
 # its branch changes against the base (git diff --name-only origin/<base>...<branch>, origin's
 # branch when pushed, else the local one), or "no branch yet". Exit 75 when a new task has no room
@@ -166,6 +173,7 @@ ticket_usage="usage: team-open --task T<n> --ticket <NN>"
 queued_usage="usage: team-open [--task T<n>] [--story E<nn>/F<nn>/S<nn>] [--builder-model <model>] --queued <file> [<project> <path> <type> <slug> <title...>]"
 
 task='' add='' resume='' story='' ticket='' queued_file='' queued_given='' builder_model='' builder_model_given=''
+slug_from_file=''
 while [[ ${1:-} == --task || ${1:-} == --story || ${1:-} == --add || ${1:-} == --resume || ${1:-} == --ticket ||
   ${1:-} == --queued || ${1:-} == --builder-model ]]; do
   case $1 in
@@ -279,11 +287,8 @@ if [[ -n $queued_given ]]; then
   if [[ -z $project ]]; then
     project=$item_project
     if [[ $item_size == S ]]; then path=small type=fix; else path=feature type=feat; fi
-    slug=${queued_file%.md}
-    if ((${#slug} > 40)); then
-      slug=${slug:0:41}
-      if [[ ${slug:40} == - ]]; then slug=${slug:0:40}; else slug=${slug:0:40} slug=${slug%-*}; fi
-    fi
+    slug=$(jq -rn -L "$TEAM_LIB" --arg file "$queued_file" 'include "branch-names"; queued_slug($file)')
+    slug_from_file=1
     [[ $slug =~ ^[a-z0-9]+(-[a-z0-9]+)*$ && ${#slug} -le 40 ]] ||
       die "the slug \"$slug\" from $queued_file is not lower-case kebab case of at most 40 characters; give every argument: team-open --queued $queued_file <project> <path> <type> <slug> <title...>"
     title=${item_title:-$item_summary}
@@ -297,6 +302,21 @@ if [[ -z $resume && -z $ticket ]]; then
     usage_error "type must be feat, fix, docs, chore, build, ci, test, refactor, perf or research, got '$type'"
   [[ $slug =~ ^[a-z0-9]+(-[a-z0-9]+)*$ && ${#slug} -le 40 ]] ||
     usage_error "slug must be lower-case kebab case of at most 40 characters, got '$slug'"
+  # A branch or slug a worker deny rule matches is refused before anything is taken (see the
+  # header). An unclaimed number stands as T<n>.
+  code=$(dirname "$bin")
+  denied=$(jq -rn -L "$TEAM_LIB" --arg type "$type" --arg branch "$type/${task:-T<n>}-$slug" --arg slug "$slug" '
+    include "branch-names";
+    deny_rules as $rules
+    | refusing($rules; $branch; $slug) // empty
+    | "the worker deny rule \(.rule) (\(.file)) matches a command naming the branch \($branch), so its workers would be refused every such call, the push included; "
+      + (suggested_slug($rules; $type; $slug)
+        | if . == null then "give another slug" else "give a slug without it, such as \"\(.)\"" end)' \
+    "$code"/settings/*.json) || die "cannot read the workers' deny rules in $code/settings"
+  if [[ -n $denied && -n $slug_from_file ]]; then
+    denied+=" (the slug is tasks/queued/$queued_file's name: rename that file, which workers name too, or give every argument: team-open --queued $queued_file <project> <path> <type> <slug> <title...>)"
+  fi
+  [[ -z $denied ]] || die "$denied"
 fi
 
 # team-project refuses a broken registry itself, with every problem on stderr.
