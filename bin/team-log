@@ -73,8 +73,8 @@
 # task's opened or worktree-added events, its branch is the task's there now (the latest opened,
 # worktree-added or branch-renamed of the project), does not name the task, or is no branch name git
 # takes (git check-ref-format --branch). A review whose sent_back names any finding is logged with
-# verdict findings, a pass's too, since a pass whose notes go back before the merge is not ready to
-# merge. A review's findings, when given, must count exactly blocking, correctness, security,
+# verdict findings, a pass's too, since a pass whose findings go back before the merge is not ready
+# to merge. A review's findings, when given, must count exactly blocking, correctness, security,
 # real-data, note-change and note-before, each a whole number, and its guarded list only ci,
 # migrations, deploy, permissions, secrets and guardrails, the areas of bin/lib/guarded
 # (dependencies and settings are retired); its change, the numbers of its plain notes on lines the

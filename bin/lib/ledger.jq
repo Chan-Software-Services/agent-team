@@ -163,7 +163,7 @@ def typed_value($name; $want):
     else . end;
 
 # A typed review line whose sent_back names any finding as verdict findings, whatever the
-# reviewer's word: a pass whose notes go back before the merge is not ready to merge, so every
+# reviewer's word: a pass whose findings go back before the merge is not ready to merge, so every
 # reader of a review's verdict (phase, team-sweep, team-inbox, team-merge) holds it back. team-log
 # applies it to every review it logs, by hand or from a worker's message; any other line is left.
 def review_sent_back:
