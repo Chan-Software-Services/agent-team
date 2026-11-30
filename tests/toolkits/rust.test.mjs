@@ -254,49 +254,43 @@ describe("the rust-core skill", () => {
     assert.match(text, /No real id \(a Discord channel's, user's or guild's\) is written in the Rust tree/);
     assert.match(text, /tests/);
     assert.match(text, /from the machine's config/);
-    assert.match(text, /no literal or default in the source/);
+    assert.match(text, /never from a literal or a default in the source/);
     assert.match(text, /A test's id is a made-up number of at most 16 digits, such as `1001`/);
     assert.match(text, /head under review/);
     assert.doesNotMatch(skill, /[0-9](_?[0-9]){16}/, "the skill writes a number as long as an id");
 
-    const search = text.match(/`(git diff [^`]*)`/)?.[1];
+    const search = text.match(/`(git grep [^`]*)`/)?.[1];
     assert.ok(search, "section 6 gives the reviewer no search");
     const repo = realpathSync(tempDir("ids"));
-    const env = { PATH: testPath({ withOp: false }), HOME: repo, GIT_CONFIG_NOSYSTEM: "1",
-      GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid",
-      GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.invalid" };
+    const env = { PATH: testPath({ withOp: false }), HOME: repo, GIT_CONFIG_NOSYSTEM: "1" };
     const git = (...args) => {
       const run = spawnSync("git", args, { cwd: repo, env, encoding: "utf8" });
       assert.equal(run.status, 0, run.stderr);
     };
-    const commit = (files) => {
-      for (const [path, content] of Object.entries(files)) {
-        mkdirSync(dirname(join(repo, path)), { recursive: true });
-        writeFileSync(join(repo, path), content);
-      }
-      git("add", ".");
-      git("commit", "-qm", "files");
-    };
     const long = "9".repeat(17);
     const grouped = `9_${"999_".repeat(5)}999`;
-    const old = `const OLD: u64 = ${long};\n`;
-    git("init", "-q");
-    commit({ "crates/a/src/lib.rs": old });
-    git("update-ref", "refs/remotes/origin/dev", "HEAD");
-    commit({
-      "crates/a/src/lib.rs": `${old}const CHANNEL: u64 = ${long};\nconst USER: u64 = ${grouped};\n` +
+    const files = {
+      "Cargo.toml": `# ${long}\n`,
+      "crates/a/src/lib.rs": `const CHANNEL: u64 = ${long};\nconst USER: u64 = ${grouped};\n` +
         `const MADE_UP: u64 = ${"9".repeat(16)};\n`,
       "crates/a/tests/fixtures/guild.json": `{"guild": "${long}"}\n`,
       "tools/probe.rs": `// ${long}\n`,
       "notes.txt": `${long}\n`,
-    });
+    };
+    git("init", "-q");
+    for (const [path, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(repo, path)), { recursive: true });
+      writeFileSync(join(repo, path), content);
+    }
+    git("add", ".");
     const run = spawnSync("bash", ["-c", search], { cwd: repo, env, encoding: "utf8" });
     assert.equal(run.status, 0, run.stderr);
     assert.deepEqual(run.stdout.split("\n").filter(Boolean).sort(), [
-      `+// ${long}`,
-      `+const CHANNEL: u64 = ${long};`,
-      `+const USER: u64 = ${grouped};`,
-      `+{"guild": "${long}"}`,
+      `Cargo.toml:1:# ${long}`,
+      `crates/a/src/lib.rs:1:const CHANNEL: u64 = ${long};`,
+      `crates/a/src/lib.rs:2:const USER: u64 = ${grouped};`,
+      `crates/a/tests/fixtures/guild.json:1:{"guild": "${long}"}`,
+      `tools/probe.rs:1:// ${long}`,
     ].sort());
   });
 
