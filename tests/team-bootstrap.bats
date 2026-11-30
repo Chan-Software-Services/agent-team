@@ -38,7 +38,7 @@ heartbeat: done: enabled, and this machine holds the lease"
   # A WARN is passed on, as Daniel's step where it is one, and still changes nothing.
   rm "$TEAM_CHROME"
   run_bin -0 team-bootstrap
-  assert_equal "$(stage_lines check | grep -v -e '^doctor: [0-9]' -e '^doctor: WARN team home push: ')" "Daniel 1: chrome: Daniel installs google-chrome from the AUR, or runs sudo pacman -S --needed chromium (neither Google Chrome nor Chromium is installed, so chrome-devtools-axi has no browser)
+  assert_equal "$(stage_lines check | grep -v -e '^doctor: [0-9]' -e '^doctor: WARN team home push: the worker login is off, ')" "Daniel 1: chrome: Daniel installs google-chrome from the AUR, or runs sudo pacman -S --needed chromium (neither Google Chrome nor Chromium is installed, so chrome-devtools-axi has no browser)
 doctor: WARN chrome: neither Google Chrome nor Chromium is installed, so chrome-devtools-axi has no browser; fix: Daniel installs google-chrome from the AUR, or runs sudo pacman -S --needed chromium
 summary: set up, and this machine holds the lease"
   assert_equal "$(install_calls)" ""
