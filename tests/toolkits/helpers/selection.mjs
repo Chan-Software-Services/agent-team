@@ -12,8 +12,9 @@
 //   pick(proto, point)          "Click" in the toolbar, then a click at `point` (onSave): one
 //                               pending item
 //   drag(proto, from, to)       the window's mouse dragged from `from` to `to`
-//   box(proto, from, to, count) "Box" in the toolbar, then that drag, answered once the status
-//                               line reads `count`, such as "2 items selected"
+//   box(proto, from, to, status)
+//                               "Box" in the toolbar, then that drag, answered once the status
+//                               line reads `status`, such as "2 items selected"
 //   send(proto, items)          "Send", answered with the id of the selection the toolbar names,
 //                               of `items`, by default "1 item"
 //   sent(proto, items)          that id alone, for a selection sent another way
@@ -88,12 +89,12 @@ export const pick = async (proto, point = onSave) => {
 // A drag across the page from `from` to `to`, as "Box" takes one.
 export const drag = (proto, from, to) => proto.pointer("drag", { ...from, toX: to.x, toY: to.y });
 
-// "Box" in the toolbar, then a drag from `from` to `to`, and the toolbar once it says `count`
-// items are selected.
-export const box = async (proto, from, to, count) => {
+// "Box" in the toolbar, then a drag from `from` to `to`, and the toolbar once its status line
+// reads `status`.
+export const box = async (proto, from, to, status) => {
   await proto.toolbar("click", { name: "Box" });
   await drag(proto, from, to);
-  return statusIs(proto, count);
+  return statusIs(proto, status);
 };
 
 // The id of the selection the toolbar says it sent, of `items` ("1 item").

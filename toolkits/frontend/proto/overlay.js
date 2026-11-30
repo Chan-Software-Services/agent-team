@@ -61,8 +61,10 @@
 // drag draws a rectangle, and its release holds the items the kit lifts from what the rectangle
 // covers; a drag under 4 pixels both ways selects nothing. A selection ends the mode, and while it
 // is pending each of its items is outlined with its number. Escape or "Clear" ends the mode and
-// drops the pending selection and the words in "Prompt", as do a switch and "Hide toolbar". The
-// keys typed in "Prompt" reach none of the page's key listeners.
+// drops the pending selection and the words in "Prompt", as do a switch and "Hide toolbar". A
+// "Send" that fails drops the selection and keeps the words for the next one. A new press of the
+// main button ends one whose release never came. The keys typed in "Prompt", and the Escape that
+// drops a selection or a mode, reach none of the page's key listeners, their releases neither.
 (() => {
   if (window.top !== window || window.__protoOverlay) return;
 
@@ -256,10 +258,13 @@
     return words === "" ? null : words;
   };
 
+  // No selection is made or sent while a switch runs or a selection is collected.
+  const locked = (view) => view.switching || view.selecting;
+
   // "Send": a trusted click or Ctrl+Enter alone sends, signed for this state's nonce.
   async function submit(event) {
     const { nonce } = state;
-    if (!event.isTrusted || !pending || state.switching || state.selecting || sending === nonce) return;
+    if (!event.isTrusted || !pending || locked(state) || sending === nonce) return;
     sending = nonce;
     const prompt = prompted();
     const answer = await ask({ type: "selection", key: sign(nonce, "selection", prompt), prompt });
@@ -307,6 +312,14 @@
   // own listeners: the window's, in the capture phase, added before the page's scripts ran. So does
   // every one while a button pressed on the layer is down, wherever the pointer goes.
   const pointer = (event) => {
+    // A new press of the main button ends one whose release never came (a context menu took it).
+    if (event.type === "mousedown" && event.button === 0) {
+      pressed = false;
+      if (drag) {
+        drag = null;
+        mark();
+      }
+    }
     const onLayer = layer !== null && pathOf(event).includes(layer);
     if (!onLayer && !pressed) return;
     event.stopImmediatePropagation();
@@ -338,22 +351,26 @@
 
   const inPrompt = (event) => promptBox !== null && pathOf(event)[0] === promptBox;
 
+  // By code, whether each key's last press was the toolbar's: its release is then the toolbar's
+  // too, wherever the focus has gone since.
+  const taken = { __proto__: null };
   listen(window, "keydown", (event) => {
     // An Escape that ends an input method's composition is the composition's.
-    if (event.key === "Escape" && !event.isComposing && (mode || pending) && !state?.selecting) {
+    const dropping = event.key === "Escape" && !event.isComposing && (mode || pending) && !state?.selecting;
+    taken[event.code] = dropping || inPrompt(event);
+    if (!taken[event.code]) return;
+    event.stopImmediatePropagation();
+    if (dropping) {
       event.preventDefault();
-      event.stopImmediatePropagation();
       drop();
       draw(state);
-    } else if (inPrompt(event)) {
-      event.stopImmediatePropagation();
-      if (event.key !== "Enter" || (!event.ctrlKey && !event.metaKey)) return;
+    } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
       submit(event);
     }
   }, true);
   for (const type of ["keypress", "keyup"]) listen(window, type, (event) => {
-    if (inPrompt(event)) event.stopImmediatePropagation();
+    if (taken[event.code] || inPrompt(event)) event.stopImmediatePropagation();
   }, true);
   listen(window, "scroll", () => mark(), true);
   listen(window, "resize", () => mark());
@@ -493,7 +510,7 @@
         text,
         title,
         "aria-pressed": mode === name ? "true" : "false",
-        disabled: view.switching || view.selecting,
+        disabled: locked(view),
         onclick: () => {
           mode = mode === name ? null : name;
           drag = null;
@@ -505,7 +522,7 @@
         type: "button",
         text: "Clear",
         title: "Drop the selection (Escape)",
-        disabled: !pending || view.switching || view.selecting,
+        disabled: !pending || locked(view),
         onclick: () => {
           drop();
           draw(state);
@@ -515,8 +532,8 @@
     send: (view) => {
       if (!pending) return [];
       promptBox ??= element("textarea", { "aria-label": "Prompt", placeholder: "What should change?", rows: 2 });
-      promptBox.disabled = view.switching || view.selecting;
-      const button = element("button", { type: "button", class: "primary", text: "Send", title: "Send the selection (Ctrl+Enter in the prompt)", disabled: view.switching || view.selecting });
+      promptBox.disabled = locked(view);
+      const button = element("button", { type: "button", class: "primary", text: "Send", title: "Send the selection (Ctrl+Enter in the prompt)", disabled: locked(view) });
       // Put on the button itself, never among element()'s props.
       listen(button, "click", submit);
       return [element("div", { class: "group send" }, [promptBox, button])];

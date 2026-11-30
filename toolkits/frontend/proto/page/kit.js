@@ -27,26 +27,30 @@
 //   .lift(elements, rect)      the items of a box over `rect` that covers `elements`, each
 //                              { element, partial, covered }: those with no covered element around
 //                              them, each with the first 20 covered inside it; when there are none,
-//                              the one element innermost of those holding the whole rectangle (the
-//                              topmost at its middle when several are, <body> when none does),
-//                              `partial`
+//                              the one element innermost of those holding the whole rectangle (when
+//                              several are, the topmost at its middle, else the last of them; <body>
+//                              when none holds it), `partial`
 //   .hold(items, source, shape)   makes these the pending selection, replacing any before, and
 //                              draws nothing: { count, more }, at most 12 held, in the order given,
-//                              each an element or an item of lift's
+//                              each an element, whichever frame's document made it, or an item of
+//                              lift's
 //   .element(k)                held item k's element, from 1, or null
 //   .describe()                the pending selection as data, { url, title, viewport: { width,
 //                              height, scale }, visual: { x, y, scale } (the part of it on screen,
 //                              by its offset and zoom: a pinch, or a phone shrinking a page with no
 //                              viewport of its own), visibility, source, shape, adapters, root, route,
 //                              items: [{ name, adapter, partial, selector, box, component, sources,
-//                              chain, covered, html, htmlLength }], more }, or { error } when none
-//                              is held or one of its items left the page. `covered` is each covered
-//                              element still on the page, { selector, source }, `source` its
-//                              innermost { file, line, column } or null. `selector` is "#<id>"
-//                              for a unique id, else steps from the nearest ancestor with one, or
-//                              from body, each the tag, its first three classes and :nth-of-type()
-//                              where a sibling shares the tag, at most 12; `html` the outer HTML,
-//                              at most 16,000 characters
+//                              chain, covered, html, htmlLength }], more, absent: [{ part, reason }]
+//                              }, or { error } when none is held or one of its items left the page.
+//                              `shape` is the one held, its point or box moved as far as the first
+//                              item's element has since (a scroll, say), so it and each item's `box`
+//                              are of the same instant. `covered` is each covered element still on
+//                              the page, { selector, source }, `source` its innermost { file, line,
+//                              column } or null; `absent` says how many an item lost. `selector` is
+//                              "#<id>" for a unique id, else steps from the nearest ancestor with
+//                              one, or from body, each the tag, its first three classes and
+//                              :nth-of-type() where a sibling shares the tag, at most 12; `html` the
+//                              outer HTML, at most 16,000 characters
 //   .capturing(on)             hides <proto-overlay> for the host's screenshots, or shows it again
 (() => {
   "use strict";
@@ -197,9 +201,10 @@
   };
 
   const hold = (items, source, shape) => {
-    const all = [...items].map((each) => (each instanceof Element ? { element: each, partial: false, covered: [] } : each));
+    // Told by its node type: an element another frame's document made is no instance of Element.
+    const all = [...items].map((each) => (each.nodeType === 1 ? { element: each, partial: false, covered: [] } : each));
     const taken = all.slice(0, itemLimit);
-    held = taken.length ? { items: taken, source, shape, more: all.length - taken.length } : null;
+    held = taken.length ? { items: taken, source, shape, from: boxOf(taken[0].element), more: all.length - taken.length } : null;
     return { count: taken.length, more: held?.more ?? 0 };
   };
 
@@ -211,10 +216,18 @@
     return { selector: selector(element), source: source ? { file: source.file, line: source.line ?? null, column: source.column ?? null } : null };
   };
 
+  // The shape held, a point or a box moved as far as the first item's element has since.
+  const placed = ({ shape, from, items }) => {
+    if (shape.x === undefined) return shape;
+    const now = boxOf(items[0].element);
+    return { ...shape, x: shape.x + now.x - from.x, y: shape.y + now.y - from.y };
+  };
+
   const describe = () => {
     if (!held) return { error: "nothing is selected" };
     if (held.items.some((each) => !each.element.isConnected)) return { error: "the selected element left the page; select again" };
     const found = detected();
+    const absent = [];
     return {
       url: location.href,
       title: document.title,
@@ -222,13 +235,16 @@
       visual: { x: window.visualViewport.offsetLeft, y: window.visualViewport.offsetTop, scale: window.visualViewport.scale },
       visibility: document.visibilityState,
       source: held.source,
-      shape: held.shape,
+      shape: placed(held),
       adapters: found.map((each) => each.report),
       root: first(found, ["vue", "attr"], (adapter) => adapter.root?.())?.answer ?? null,
       route: first(found, ["vue", "attr"], (adapter) => adapter.route?.())?.answer ?? null,
-      items: held.items.map(({ element: each, partial, covered }) => {
+      items: held.items.map(({ element: each, partial, covered }, index) => {
         const html = each.outerHTML;
         const facts = known(each, found);
+        const there = covered.filter((inner) => inner.isConnected);
+        const left = covered.length - there.length;
+        if (left) absent.push({ part: `items.${index + 1}.covered`, reason: `${left} of the elements it covered left the page before Send` });
         return {
           name: facts.component?.name ?? tagOf(each),
           adapter: facts.adapter,
@@ -238,12 +254,13 @@
           component: facts.component,
           sources: facts.sources,
           chain: facts.chain,
-          covered: covered.filter((inner) => inner.isConnected).map((inner) => listed(inner, found)),
+          covered: there.map((inner) => listed(inner, found)),
           html: trimmed(html),
           htmlLength: html.length,
         };
       }),
       more: held.more,
+      absent,
     };
   };
 

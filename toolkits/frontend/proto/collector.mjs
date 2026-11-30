@@ -42,15 +42,15 @@ const late = (what, ms) => `${what} did not come in ${ms / 1000} s`;
 // The pixels of the page's picture an area covers, whole ones, or null when none: the area, an
 // item's border box or a box selection's rectangle, is in the page's CSS pixels, of which the
 // picture shows `ratio` to one from `visual`'s offset on.
-const pixelsOf = (box, visual, ratio, picture) => {
+const pixelsOf = (area, visual, ratio, picture) => {
   // A hair within a pixel's edge is on it.
   const edge = (value, round, size) => Math.min(Math.max(round(value), 0), size);
-  const left = (box.x - visual.x) * ratio;
-  const top = (box.y - visual.y) * ratio;
+  const left = (area.x - visual.x) * ratio;
+  const top = (area.y - visual.y) * ratio;
   const x = edge(left + 0.001, Math.floor, picture.width);
   const y = edge(top + 0.001, Math.floor, picture.height);
-  const width = edge(left + box.width * ratio - 0.001, Math.ceil, picture.width) - x;
-  const height = edge(top + box.height * ratio - 0.001, Math.ceil, picture.height) - y;
+  const width = edge(left + area.width * ratio - 0.001, Math.ceil, picture.width) - x;
+  const height = edge(top + area.height * ratio - 0.001, Math.ceil, picture.height) - y;
   return width > 0 && height > 0 ? { x, y, width, height } : null;
 };
 
@@ -115,6 +115,7 @@ export async function collect(page, driver, { dir, id, time, target, prompt, his
     throw new Error(navigated() ? navigatedReason : `the selection could not be read: ${firstLine(error)}`);
   }
   if (found.error) throw new Error(found.error);
+  for (const { part, reason } of found.absent) miss(part, reason);
   const viewport = target.width === null
     ? { ...found.viewport, mobile: target.mobile, touch: target.touch }
     : { width: target.width, height: target.height, scale: target.scale, mobile: target.mobile, touch: target.touch };

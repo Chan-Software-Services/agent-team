@@ -199,9 +199,12 @@ describe("a page's own script", () => {
 // both when they change.
 const watching = `<script>{
   const events = [];
-  for (const type of ["pointerdown", "pointerup", "pointermove", "mousedown", "mouseup", "mousemove", "click", "keydown"]) {
+  for (const type of ["pointerdown", "pointerup", "pointermove", "mousedown", "mouseup", "mousemove", "click", "keydown", "keypress", "keyup"]) {
     addEventListener(type, (event) => {
-      if (type === "keydown" || !event.composedPath().some((node) => node.getAttribute?.("role") === "toolbar")) events.push(event.key ?? type);
+      // A key wherever it is typed, as its name (what follows its press with the event's type); a
+      // pointer's event outside the toolbar alone.
+      const key = type.startsWith("key");
+      if (key || !event.composedPath().some((node) => node.getAttribute?.("role") === "toolbar")) events.push(!key ? type : type === "keydown" ? event.key : type + " " + event.key);
     }, true);
     document.querySelector("#save").addEventListener(type, () => events.push("save " + type));
   }
@@ -325,6 +328,18 @@ describe("Click mode", () => {
 // Two blocks side by side below "Save", for a box to cover.
 const blocks = [[40, 120], [160, 120]].map(([left, top]) => `<div style="position:absolute;left:${left}px;top:${top}px;width:100px;height:60px;background:#222"></div>`).join("");
 
+// A page which presses on the first layer the toolbar draws and never releases, as a context menu
+// that swallowed the release leaves it, and posts to /pressed.
+const pressing = `<script>{
+  const timer = setInterval(() => {
+    const layer = document.querySelector("proto-overlay")?.shadowRoot.querySelector(".layer");
+    if (!layer) return;
+    clearInterval(timer);
+    layer.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, composed: true, button: 0 }));
+    fetch("/pressed", { method: "POST" });
+  }, 25);
+}</script>`;
+
 describe("Box mode", () => {
   for (const engine of engines) {
     test(`${engine}: draws the box being dragged, outlines and numbers what it selects, keeps the page's events and the prompt's keys, and drops with Escape, "Clear" and "Box" pressed again`, async (t) => {
@@ -380,6 +395,25 @@ describe("Box mode", () => {
       await proto.pointer("click", onSave);
       await until(() => site.events().includes("save click"), "the page's own click");
       assert.deepEqual(await proto.selections(), []);
+    });
+
+    test(`${engine}: a press on the layer whose release never comes costs the toolbar no click`, async (t) => {
+      const proto = protoSession(t);
+      let pressed = false;
+      const site = await fixture(t, {
+        "/": document_(pressing),
+        "/pressed": (request, response) => {
+          pressed = true;
+          response.end();
+        },
+      });
+      if (!(await proto.engine(t, engine))) return;
+      await open(proto, site.url, `${engine}/laptop`);
+      await proto.toolbar("click", { name: "Box" });
+      await until(() => pressed, "the page's press on the layer");
+      await proto.toolbar("click", { name: "Box" });
+      const read = await proto.toolbar("read");
+      assert.deepEqual([read.controls.Box.pressed, read.controls.Clear.disabled], [false, true]);
     });
   }
 });
