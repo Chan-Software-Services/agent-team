@@ -99,7 +99,8 @@ One path per bullet and one thing per line, alphabetical within each list, so tw
 - `roles/`: the role prompts each session's system prompt is appended with, one per role, the coordinator's, the assistant's and its read session's included; `team-worker` follows a planner's, builder's or reviewer's with its project's root `CLAUDE.md` and `AGENTS.md` as `origin/<base>` has them.
 - `rust-toolchain.toml`: the Rust toolchain every checkout builds with, its channel, profile and components, which rustup reads below the root and `team-doctor`'s `tool rust-toolchain` line checks.
 - `servers/`: the MCP servers the toolkits and sessions run, the MCP client `ui-capture` speaks with, the `chrome-devtools-axi` client the browser toolkit's test runs, and the packages the effect toolkit's tests check its skill, hook and Foldkit DevTools server against.
-  - `install`: puts them in the gitignored `servers/node_modules/`, as `team-bootstrap` does while `team-doctor`'s `servers` line fails.
+  - `install`: puts them in the gitignored `servers/node_modules/`, and `lsp/`'s in `servers/lsp/node_modules/`, staged and swapped in together, as `team-bootstrap` does while `team-doctor`'s `servers` line fails.
+  - `lsp/`: the `lsp` toolkit's language servers, `typescript-language-server` over TypeScript 6 and `pyright`, a package of its own beside TypeScript 7's, pinned by its `package-lock.json`, on no PATH.
   - `package.json` and `package-lock.json`: the packages and their pins, among them:
     - `@effect/platform-browser`: the Effect browser platform `foldkit` takes as a peer, for the effect toolkit's fixture Foldkit app.
     - `@effect/tsgo`: Effect's language service on TypeScript 7, whose `effect-tsgo` the effect toolkit's test runs its post-edit hook and the `effect-v4` skill's check against.

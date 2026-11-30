@@ -198,7 +198,7 @@ shell_scripts() {
       head -n 1 "$root/$file" | grep -Eq '^#!.*\b(ba)?sh\b'; then
       echo "$file"
     fi
-  done < <(cd "$root" && find bin tests servers toolkits \( -path tests/vendor -o -path servers/node_modules -o -path 'servers/.*' \) -prune -o -type f -print | sort)
+  done < <(cd "$root" && find bin tests servers toolkits \( -path tests/vendor -o -path servers/node_modules -o -path servers/lsp/node_modules -o -path 'servers/.*' \) -prune -o -type f -print | sort)
 }
 
 # The tests/*.bats files to run, the slowest first (so none of them starts last), one path per

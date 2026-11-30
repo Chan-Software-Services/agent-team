@@ -206,7 +206,7 @@ fresh() {
   fi
   tools_at "$1" -
   rm -rf "${HOME:?}/.claude/settings.json" "${HOME:?}/.claude/skills" "${HOME:?}/.no-mistakes" "${CONVENTIONER:?}" "${SITE:?}"
-  rm -rf "${CODE_CHECKOUT:?}/servers/node_modules"
+  rm -rf "${CODE_CHECKOUT:?}/servers/node_modules" "${CODE_CHECKOUT:?}/servers/lsp/node_modules"
   echo '[]' >"$STUB_FIXTURES/plugins.json"
   echo '[]' >"$STUB_FIXTURES/marketplaces.json"
   : >"$STUB_FIXTURES/gates"
