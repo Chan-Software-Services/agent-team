@@ -1,17 +1,20 @@
 // The framework adapters of a selection (toolkits/frontend/proto): the in-page kit's registry and
 // merge (page/kit.js), the `attr` adapter (page/adapter-attr.js), which reads the source attributes
 // a build plugin writes, the component half of a box's lift rule, and the host's side of the
-// adapters (adapters.mjs). Clicks and boxes are made as Daniel makes them, through the host's test
-// seams (helpers/selection.mjs), on static pages on 127.0.0.1 written in each plugin's attribute
-// form, and each Send's payload is read back against selection.v1.schema.json. Every engine the
-// machine has runs; under CI=true a missing one fails, elsewhere it skips with its reason.
+// adapters (adapters.mjs), on static pages on 127.0.0.1 written in each plugin's attribute form,
+// with a stand-in "vue" adapter of a page's own where two adapters meet. Clicks and boxes are made
+// as Daniel makes them, through the host's test seams (helpers/selection.mjs), and each Send's
+// payload is read back against selection.v1.schema.json, in every engine the machine has; the
+// host's side is asked in one of them, of the collector itself on a window of the driver's, with
+// parts the test gives `attr`. Under CI=true a missing engine fails, elsewhere it skips with its
+// reason.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { tempDir } from "./helpers/mcp.mjs";
 import { protoSession, readSelection } from "./helpers/proto.mjs";
-import { engines, document_, onSave, fixture, idle, open, until, pick, box, send } from "./helpers/selection.mjs";
+import { engines, document_, onSave, fixture, posted, idle, open, until, pick, box, send } from "./helpers/selection.mjs";
 import { hostAdapters } from "../../toolkits/frontend/proto/adapters.mjs";
 import { presets } from "../../toolkits/frontend/proto/catalogue.mjs";
 import { collect } from "../../toolkits/frontend/proto/collector.mjs";
@@ -101,14 +104,7 @@ describe("the attr adapter", () => {
       const site = await fixture(t, {
         "/": `${titled("data-insp-path")}${watching}`,
         "/long": `${longNamed}${watching}`,
-        "/drawn": (request, response) => {
-          let text = "";
-          request.setEncoding("utf8").on("data", (chunk) => (text += chunk));
-          request.on("end", () => {
-            label = JSON.parse(text);
-            response.end();
-          });
-        },
+        "/drawn": posted((drawn) => (label = drawn)),
         "/inspector": titled("data-v-inspector"),
         "/solid": titled("data-source-loc"),
         "/mixed": mixed,
@@ -185,13 +181,20 @@ const cardAt = (id, left) => `<section id="${id}" ${mark("data-insp-path", card,
 const cards = page(`<div id="app" ${mark("data-insp-path", app, 2, 3)} ${place(0, 0, 700, 400)}>${cardAt("alpha", 40)}${cardAt("beta", 260)}</div>
 <p id="outside" ${place(720, 90, 100, 20)}>outside</p>`);
 
+// Two cards no app's root holds.
+const unwrapped = page(`${cardAt("alpha", 40)}${cardAt("beta", 260)}`);
+
+// An app's root taller than the element it is mounted in, which no file wrote.
+const overflowing = page(`<div id="mount" ${place(0, 0, 700, 300)}><div id="app" ${mark("data-insp-path", app, 2, 3)} ${place(0, 0, 700, 900)}>
+<p ${mark("data-insp-path", app, 3, 5, "p")} ${place(0, 0, 600, 100)}>top</p></div></div>`);
+
 const titles = ({ items }) => items.map((item) => [item.name, item.selector, item.partial]);
 
 describe("a box on a page with components", () => {
   for (const engine of engines) {
-    test(`${engine}: gives one item for each outermost component it covers the root of, else the innermost component around what it covers, else the elements`, async (t) => {
+    test(`${engine}: gives one item for each outermost component it covers the root of, else the innermost component around what it covers, else those it covers part of, else the elements`, async (t) => {
       const proto = protoSession(t);
-      const site = await fixture(t, { "/": cards });
+      const site = await fixture(t, { "/": cards, "/loose": unwrapped, "/overflowing": overflowing });
       if (!(await proto.engine(t, engine))) return;
       await open(proto, site.url, `${engine}/laptop`);
       const boxed = async (from, to, items = "1 item") => {
@@ -237,13 +240,23 @@ describe("a box on a page with components", () => {
       const beside = await boxed({ x: 710, y: 80 }, { x: 830, y: 115 });
       assert.deepEqual(titles(beside.selection), [["p", "#outside", false]]);
       assert.deepEqual([beside.selection.items[0].adapter, beside.selection.items[0].component], ["none", null]);
-      // Over it and lines of both cards, which no component holds together: the elements.
-      const apart = await boxed({ x: 60, y: 85 }, { x: 830, y: 112 }, "3 items");
-      assert.deepEqual(titles(apart.selection), [
-        ["Card", "#alpha > p.first:nth-of-type(1)", false],
-        ["Card", "#beta > p.first:nth-of-type(1)", false],
-        ["p", "#outside", false],
-      ]);
+      // Over it and lines of both cards: it, in no component, is left out.
+      const past = await boxed({ x: 60, y: 85 }, { x: 830, y: 112 });
+      assert.deepEqual(titles(past.selection), [["App", "#app", true]]);
+      assert.deepEqual(past.selection.items[0].covered.map((each) => each.selector), ["#alpha > p.first:nth-of-type(1)", "#beta > p.first:nth-of-type(1)"]);
+
+      // Over lines of two cards no component holds together: each card, in part.
+      await open(proto, new URL("/loose", site.url).href, `${engine}/laptop`);
+      const loose = await boxed({ x: 60, y: 85 }, { x: 440, y: 112 }, "2 items");
+      assert.deepEqual(titles(loose.selection), [["Card", "#alpha", true], ["Card", "#beta", true]]);
+      assert.deepEqual(loose.selection.items.map((item) => item.covered.map((each) => each.selector)), [["#alpha > p.first:nth-of-type(1)"], ["#beta > p.first:nth-of-type(1)"]]);
+
+      // Over an element no file wrote and, inside it, a line of an app too tall to be covered: the
+      // app, in part.
+      await open(proto, new URL("/overflowing", site.url).href, `${engine}/laptop`);
+      const over = await boxed({ x: 5, y: 5 }, { x: 600, y: 200 });
+      assert.deepEqual(titles(over.selection), [["App", "#app", true]]);
+      assert.deepEqual(over.selection.items[0].covered.map((each) => each.selector), ["#app > p"]);
     });
   }
 });

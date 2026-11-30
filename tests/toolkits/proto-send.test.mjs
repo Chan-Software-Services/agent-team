@@ -10,7 +10,7 @@ import { describe, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { pngSize, protoSession, readSelection } from "./helpers/proto.mjs";
-import { engines, document_, onSave, fixture, idle, open, until, statusIs, pick, drag, box, send, storedNames } from "./helpers/selection.mjs";
+import { engines, document_, onSave, fixture, posted, idle, open, until, statusIs, pick, drag, box, send, storedNames } from "./helpers/selection.mjs";
 import { toolbarAction } from "../../toolkits/frontend/proto/overlay-page.mjs";
 import { playwright } from "../../toolkits/frontend/proto/playwright.mjs";
 
@@ -46,14 +46,7 @@ async function reporting(t, body) {
   const reports = [];
   const site = await fixture(t, {
     "/": document_(body),
-    "/report": (request, response) => {
-      let text = "";
-      request.setEncoding("utf8").on("data", (chunk) => (text += chunk));
-      request.on("end", () => {
-        reports.push(JSON.parse(text));
-        response.end();
-      });
-    },
+    "/report": posted((report) => reports.push(report)),
   });
   return {
     ...site,
@@ -244,14 +237,7 @@ async function watched(t, body = "") {
   let drawn;
   const site = await fixture(t, {
     "/": document_(`${body}${watching}`),
-    "/drawn": (request, response) => {
-      let text = "";
-      request.setEncoding("utf8").on("data", (chunk) => (text += chunk));
-      request.on("end", () => {
-        drawn = JSON.parse(text);
-        response.end();
-      });
-    },
+    "/drawn": posted((each) => (drawn = each)),
   });
   return {
     ...site,

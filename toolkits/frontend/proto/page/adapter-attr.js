@@ -47,14 +47,14 @@
     }
   }
 
-  const named = (file) => file.slice(Math.max(file.lastIndexOf("/"), file.lastIndexOf("\\")) + 1).replace(/(?<=.)\.[^.]*$/, "");
+  const nameOf = (file) => file.slice(Math.max(file.lastIndexOf("/"), file.lastIndexOf("\\")) + 1).replace(/(?<=.)\.[^.]*$/, "");
 
   const locate = (element) => {
     const sources = [];
     for (const { place } of places(element)) {
       const before = sources.at(-1);
       if (before && before.file === place.file && before.line === place.line && before.column === place.column) continue;
-      sources.push({ ...place, component: named(place.file) });
+      sources.push({ ...place, component: nameOf(place.file) });
     }
     return sources;
   };
@@ -67,13 +67,13 @@
     }
     if (!outermost) return null;
     const { node, place } = outermost;
-    return { name: named(place.file), ...place, root: node };
+    return { name: nameOf(place.file), ...place, root: node };
   };
 
   const chain = (element) => {
     const files = new Set();
     for (const { place } of places(element)) files.add(place.file);
-    return [...files].map((file) => ({ name: named(file), file }));
+    return [...files].map((file) => ({ name: nameOf(file), file }));
   };
 
   const detect = () => {

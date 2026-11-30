@@ -1,10 +1,11 @@
-// What the selection tests (proto-select.test.mjs, proto-send.test.mjs) drive a selection with, on
-// a session of proto.mjs's:
+// What the selection tests (proto-select.test.mjs, proto-send.test.mjs, proto-adapters.test.mjs)
+// drive a selection with, on a session of proto.mjs's:
 //
 //   engines                     the launched engines, by name
 //   fixture(t, routes)          a fixture site on 127.0.0.1, { url }: a path of `routes` answered by
 //                               its function, or as an HTML page by its string; "/" is the fixture
 //                               page; anything else is a 404
+//   posted(take)                a route of the fixture's that hands `take` the JSON a page posts it
 //   document_(body)             that page's HTML: a solid `background`, and a solid `green` "Save"
 //                               button, whose middle is `onSave`, with `body` after it
 //   open(proto, url, target)    `proto open`, answered once the window's toolbar is `idle`
@@ -62,6 +63,15 @@ export async function fixture(t, routes = {}) {
   });
   return { url: `http://127.0.0.1:${server.address().port}/` };
 }
+
+export const posted = (take) => (request, response) => {
+  let text = "";
+  request.setEncoding("utf8").on("data", (chunk) => (text += chunk));
+  request.on("end", () => {
+    take(JSON.parse(text));
+    response.end();
+  });
+};
 
 // The toolbar drawn and idle: every control of the target's section enabled.
 export const idle = (read) => read.drawn && !read.collapsed && read.controls.Engine && !read.controls.Engine.disabled;
