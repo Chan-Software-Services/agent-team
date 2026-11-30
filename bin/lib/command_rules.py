@@ -892,8 +892,8 @@ def _push_repository(args):
     return repo
 
 
-# env's long options, which getopt_long takes by any prefix that names one alone, and its short
-# options that take a value (command_text's STRING_OPTIONS reading of env).
+# env's long options, which getopt_long takes by any prefix that names one alone, as command_text's
+# STRING_OPTIONS reads env.
 ENV_LONG = ("--chdir", "--unset", "--split-string", "--argv0", "--ignore-environment", "--null", "--block-signal",
             "--default-signal", "--ignore-signal", "--list-signal-handling", "--debug", "--help", "--version")
 
