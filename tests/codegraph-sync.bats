@@ -81,7 +81,8 @@ calls() {
 @test "for a planner, a builder and a reviewer it builds an uninitialised index and prints nothing" {
   local role
   for role in planner builder reviewer; do
-    rm -rf "${PROJECT:?}" "$STUB_CALLS/codegraph.log"
+    rm -rf "${PROJECT:?}"
+    rm -f "$STUB_CALLS/codegraph.log"
     project
     sync_hook "$role"
     assert_equal "$output$stderr" ""
