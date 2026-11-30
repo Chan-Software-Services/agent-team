@@ -20,7 +20,7 @@ red_logged() {
 
 # ci_fix <who> <head>: the fix message --ci prints to the holder <who> for red_checks on <head>.
 ci_fix() {
-  echo "send to $1: T7 fix the failed checks test-shards (2), build, data and lint of ${2:0:8} in $TEAM_HOME/tasks/T7/ci-${2:0:8}.md on the same branch, each as narrowly as it asks (a fix that would reach shapes it does not name is a T7 QUESTION first), then deliver again as your brief says"
+  echo "send to $1: T7 fix the failed checks test-shards (2), build, data and lint of ${2:0:8} in $TEAM_HOME/tasks/T7/ci-${2:0:8}.md on the same branch, each as narrowly as it asks (a fix that would reach shapes it does not name is a T7 QUESTION first), then deliver again as your brief says$(ff_step)"
 }
 
 # ci_ends <end>...: the team-ci-wait stub answers its calls with these ends of $sha in turn, the

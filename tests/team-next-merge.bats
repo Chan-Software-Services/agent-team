@@ -382,8 +382,9 @@ merge on the default word: run team-merge T7 for $url at $sha, agent-review succ
   run_bin -0 --separate-stderr team-next T7 --sent-back 1,2,3 -- "T7 DONE pass $url $back before=none guarded=none"
   assert_equal "$(logged_from $((count + 1)) | jq -c 'select(.event == "review") | {verdict, sent_back}')" '{"verdict":"findings","sent_back":[1,2,3]}'
   assert_equal "$(tail -n 1 <<<"$output")" \
-    "send to T7-builder (b0000001, 120k): T7 fix findings 1, 2 and 3 in .scratch/task/review.md on the same branch, each as narrowly as it asks (a fix that would reach shapes it does not name is a T7 QUESTION first), then deliver again as your brief says"
-  [[ $output != *merge* ]]
+    "send to T7-builder (b0000001, 120k): T7 fix findings 1, 2 and 3 in .scratch/task/review.md on the same branch, each as narrowly as it asks (a fix that would reach shapes it does not name is a T7 QUESTION first), then deliver again as your brief says$(ff_step)"
+  # No merge line: the fix message's only merge is its ff-only step.
+  [[ ${output//git merge --ff-only/} != *merge* ]]
   # The holder's stow launches the round, as after findings.
   run_bin -0 --separate-stderr team-next T7 -- "T7 PAUSED stowed"
   assert_contains "$output" "brief $TEAM_HOME/tasks/T7/brief-round-1.md"
@@ -400,7 +401,7 @@ merge on the default word: run team-merge T7 for $url at $sha, agent-review succ
   touch -d 2026-11-01T10:00:00Z "$wt/.scratch/task/review.md" "$wt/.scratch/task/rereview-2.md"
   run_bin -0 --separate-stderr team-next T7 --sent-back 1 -- "T7 DONE pass $url ${counts/correctness:0/correctness:1} before=none guarded=none"
   assert_equal "$(tail -n 1 <<<"$output")" \
-    "send to T7-builder (b0000001, 120k): T7 fix findings 1 in .scratch/task/rereview-2.md on the same branch, each as narrowly as it asks (a fix that would reach shapes it does not name is a T7 QUESTION first), then deliver again as your brief says"
+    "send to T7-builder (b0000001, 120k): T7 fix findings 1 in .scratch/task/rereview-2.md on the same branch, each as narrowly as it asks (a fix that would reach shapes it does not name is a T7 QUESTION first), then deliver again as your brief says$(ff_step)"
   run_bin -0 --separate-stderr team-next T7 -- "T7 PAUSED stowed"
   assert_equal "$(record round-1 | jq -r .values.findings_file)" .scratch/task/rereview-2.md
 }
