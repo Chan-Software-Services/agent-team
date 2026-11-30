@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+# The heartbeat posts the posted digest, what waits on Daniel and the team's news, in #assistant
+# at the times the team home's assistant/digest.json names (sops/digest.md); it is not the
+# assistant's SessionStart digest (bin/hooks/assistant-digest).
+#
+# Usage: team-digest next [--count <n>]
+#        team-digest draft
+#        team-digest run
+#
+# The schedule is assistant/digest.json in the team home, {"zone": "<IANA zone>", "times":
+# ["HH:MM", ...]}: the zone an IANA name, such as Asia/Taipei, whose zoneinfo file
+# /usr/share/zoneinfo/<zone> is a regular file and whose name holds only letters, digits, _, -, +
+# and /; the times one to six distinct wall times of that zone, 00:00 to 23:59, in any order.
+# With no such file the digest is off. A file that breaks a rule is one line on stderr, exit 1:
+# "team-digest: assistant/digest.json: <field>: <why>", or "...: not a JSON object".
+#
+# A slot is one time of one day in the zone: its instant is that wall time converted to UTC by GNU
+# date under TZ=<zone>, never the machine's own zone or TZ. A wall time a clock change skips takes
+# the offset in force before the change (02:30 on a spring-forward night posts at 03:30), and one
+# a clock change repeats takes the first; either is said in the slot's line. A slot's label
+# follows its place in the day: the first time "overnight progress", the last "before the night",
+# any between "check-in"; with one time only, "check-in".
+#
+# next: the next <n> slots after now (1 to 20, default 3), one per line,
+#   <local date> <HH:MM> <zone> = <UTC date> <HH:MM> UTC (<label>[; <clock change>])
+# so 2026-11-25 06:00 Asia/Taipei = 2026-11-24 22:00 UTC (overnight progress), the clock change
+# "<HH:MM> does not occur that day" or "<HH:MM> occurs twice that day, the first taken". With no
+# schedule it prints "the digest is off: no <team home>/assistant/digest.json" and exits 0.
+#
+# draft and run are not built yet: each is a usage error.
+#
+# TEAM_DIGEST_NOW, the clock seam every subcommand reads, is now in seconds since the epoch; any
+# other value is refused, exit 1.
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
+
+USAGE="usage: team-digest next [--count <n>] | draft | run"
+SCHEDULE=$TEAM_HOME/assistant/digest.json
+ZONEINFO=/usr/share/zoneinfo
+# date reads its zone files from TZDIR when set: the zone checked is the zone used.
+unset TZDIR
+
+NOW=${TEAM_DIGEST_NOW:-$(date +%s)}
+[[ $NOW =~ ^[0-9]+$ ]] || die "TEAM_DIGEST_NOW must be seconds since the epoch, not $NOW"
+
+# Read the schedule into ZONE and TIMES (sorted), or say the digest is off and return 1, or die
+# naming the rule the file breaks.
+read_schedule() {
+  if [[ ! -f $SCHEDULE ]]; then
+    echo "the digest is off: no $SCHEDULE"
+    return 1
+  fi
+  local checked
+  checked=$(jq -r '
+    def no_time: "times: \(tojson) is no time: a time is HH:MM from 00:00 to 23:59";
+    if type != "object" then "not a JSON object"
+    elif (.zone | type) != "string" then "zone: missing or not a string"
+    elif (.zone | test("^[A-Za-z0-9_+/-]+$") | not)
+    then "zone: \(.zone | tojson) is no zone name: an IANA name holds only letters, digits, _, -, + and /"
+    elif (.times | type) != "array" then "times: missing or not a list"
+    elif (.times | length) < 1 or (.times | length) > 6
+    then "times: \(.times | length) times, and the list takes 1 to 6"
+    else
+      (first(.times[] | select(type != "string" or (test("^([01][0-9]|2[0-3]):[0-5][0-9]$") | not)))
+        | no_time) //
+      (.times | group_by(.) | map(select(length > 1) | .[0]) | first
+        | select(. != null) | "times: \(tojson) is listed twice") //
+      "ok \(.zone) \(.times | sort | join(" "))"
+    end' "$SCHEDULE" 2>/dev/null) || checked="not a JSON object"
+  [[ $checked == "ok "* ]] || die "assistant/digest.json: $checked"
+  read -r _ ZONE TIMES <<<"$checked"
+  [[ -f $ZONEINFO/$ZONE ]] ||
+    die "assistant/digest.json: zone: \"$ZONE\" has no zoneinfo file $ZONEINFO/$ZONE"
+}
+
+# Set <name> to a UTC offset as date's %z prints it (+0800), in seconds: offset_seconds <name>
+# <offset>
+offset_seconds() {
+  local seconds=$((10#${2:1:2} * 3600 + 10#${2:3:2} * 60))
+  [[ ${2:0:1} != - ]] || seconds=$((-seconds))
+  printf -v "$1" '%d' "$seconds"
+}
+
+# Print the slots of the zone's local days from <first> to <last> days after today's (negative
+# for earlier days), in order, one per line, tab-separated: instant (epoch seconds), local date,
+# local HH:MM, UTC date, UTC HH:MM, label and clock change note (empty for most): slots <first>
+# <last>. Seven date runs whatever the count: each but the first reads its many dates from stdin.
+slots() {
+  local today days=() times=() day i
+  read -ra times <<<"$TIMES"
+  today=$(TZ=$ZONE date -d "@$NOW" +%F)
+  mapfile -t days < <(for ((i = $1; i <= $2; i++)); do echo "$today $i days"; done | TZ=UTC date -f - +%F)
+  local walls=() labels=() n=${#times[@]}
+  for day in "${days[@]}"; do
+    for ((i = 0; i < n; i++)); do
+      walls+=("$day ${times[i]}")
+      if ((n == 1 || (i > 0 && i < n - 1))); then labels+=(check-in)
+      elif ((i == 0)); then labels+=("overnight progress")
+      else labels+=("before the night"); fi
+    done
+  done
+  # Each wall time read as if it were UTC, then the zone's offset 30 hours either side of it: the
+  # instant is the wall time less one of those offsets, and the one that reads back as the wall
+  # time in the zone is it, the first of two, or, with none (a skipped time), the earlier offset's.
+  local as_utc=() offsets=() local_reads=() candidates=() before after
+  mapfile -t as_utc < <(printf '%s\n' "${walls[@]}" | TZ=UTC date -f - +%s)
+  mapfile -t offsets < <(for i in "${as_utc[@]}"; do echo "@$((i - 108000))"; echo "@$((i + 108000))"; done |
+    TZ=$ZONE date -f - +%z)
+  for ((i = 0; i < ${#walls[@]}; i++)); do
+    offset_seconds before "${offsets[2 * i]}"
+    offset_seconds after "${offsets[2 * i + 1]}"
+    candidates+=("$((as_utc[i] - before))" "$((as_utc[i] - after))")
+  done
+  mapfile -t local_reads < <(printf '@%s\n' "${candidates[@]}" | TZ=$ZONE date -f - '+%F %H:%M')
+  local chosen=() notes=() a b
+  for ((i = 0; i < ${#walls[@]}; i++)); do
+    a=${candidates[2 * i]} b=${candidates[2 * i + 1]}
+    if [[ ${local_reads[2 * i]} == "${walls[i]}" && ${local_reads[2 * i + 1]} == "${walls[i]}" ]] && ((a != b)); then
+      chosen+=("$((a < b ? a : b))") notes+=("; ${walls[i]#* } occurs twice that day, the first taken")
+    elif [[ ${local_reads[2 * i]} == "${walls[i]}" ]]; then
+      chosen+=("$a") notes+=("")
+    elif [[ ${local_reads[2 * i + 1]} == "${walls[i]}" ]]; then
+      chosen+=("$b") notes+=("")
+    else
+      chosen+=("$a") notes+=("; ${walls[i]#* } does not occur that day")
+    fi
+  done
+  local here=() there=()
+  mapfile -t here < <(printf '@%s\n' "${chosen[@]}" | TZ=$ZONE date -f - '+%F %H:%M')
+  mapfile -t there < <(printf '@%s\n' "${chosen[@]}" | TZ=UTC date -f - '+%F %H:%M')
+  for ((i = 0; i < ${#walls[@]}; i++)); do
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "${chosen[i]}" "${here[i]% *}" "${here[i]#* }" \
+      "${there[i]% *}" "${there[i]#* }" "${labels[i]}" "${notes[i]}"
+  done
+}
+
+next() {
+  local count=3
+  while (($#)); do
+    case $1 in
+      --count)
+        if (($# < 2)) || [[ ! $2 =~ ^[0-9]{1,2}$ ]] || ((10#$2 < 1 || 10#$2 > 20)); then
+          usage_error "--count takes a whole number from 1 to 20"
+        fi
+        count=$((10#$2))
+        shift 2
+        ;;
+      *) usage_error "$USAGE" ;;
+    esac
+  done
+  read_schedule || return 0
+  local -a times
+  read -ra times <<<"$TIMES"
+  # Today and enough days after it for <count> slots, whatever is left of today.
+  local instant day hm uday uhm label note shown=0
+  while IFS=$'\t' read -r instant day hm uday uhm label note; do
+    ((instant > NOW)) || continue
+    echo "$day $hm $ZONE = $uday $uhm UTC ($label$note)"
+    ((++shown < count)) || break
+  done < <(slots 0 $(((count + ${#times[@]} - 1) / ${#times[@]} + 1)))
+}
+
+case ${1:-} in
+  next) next "${@:2}" ;;
+  draft | run) usage_error "team-digest $1 is not built yet" ;;
+  *) usage_error "$USAGE" ;;
+esac
