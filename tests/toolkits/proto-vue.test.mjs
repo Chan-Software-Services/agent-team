@@ -56,9 +56,6 @@ const picked = ({ name, adapter, partial, component, sources, chain }) => ({ nam
 
 const relatedText = (root, lines) => `# Related files\n\nPaths are relative to the dev server's root, ${root}.\n\n${lines.join("\n")}\n`;
 
-// What was lacking, but for the styles' own lines, which proto-styles.test.mjs holds.
-const lacking = ({ absent }) => absent.filter((each) => !/styles|matched rules/.test(each.part));
-
 // The payload of the pending selection, sent and read back with its sources.md, and the toolbar
 // idle again.
 const stored = async (proto) => {
@@ -88,7 +85,13 @@ describe("the vue adapter", () => {
         chain: chainOf(buttonChain),
       });
       assert.deepEqual([clicked.selection.root, clicked.selection.route], [served.root, routeOf(view)]);
-      assert.deepEqual(lacking(clicked.selection), []);
+      assert.deepEqual(clicked.selection.absent, []);
+      assert.equal(clicked.related, relatedText(served.root, [
+        `- ${actionButton}:6 - item 1's component, ActionButton; item 1's element`,
+        "- src/assets/global.css - stylesheet of item 1's matched rules",
+        `- ${card} - stylesheet of item 1's matched rules`,
+        `- ${view} - the route's view, /cards`,
+      ]));
 
       // A template's comment beside its one element, which a dev build keeps: that element is the
       // component's root still.
@@ -104,9 +107,9 @@ describe("the vue adapter", () => {
         { file: actionButton, line: 6, column: 3 },
         { file: actionButton, line: 6, column: 3 },
       ]);
-      assert.deepEqual(lacking(boxed.selection), []);
+      assert.deepEqual(boxed.selection.absent, []);
       assert.equal(boxed.related, relatedText(served.root, [
-        `- ${card}:7 - item 1's component, Card; item 1's element`,
+        `- ${card}:7 - item 1's component, Card; item 1's element; stylesheet of item 1's matched rules`,
         `- ${actionButton} - imported by ${card}`,
         `- ${cardTitle} - imported by ${card}`,
         `- ${view} - the route's view, /cards`,
@@ -124,9 +127,9 @@ describe("the vue adapter", () => {
       writeFileSync(join(served.root, "refused"), `/${card}\n`);
       await box(proto, ...aroundCard, "1 item selected");
       const refused = await stored(proto);
-      assert.deepEqual(lacking(refused.selection), [{ part: `imports of ${card}`, reason: "the dev server answered 403" }]);
+      assert.deepEqual(refused.selection.absent, [{ part: `imports of ${card}`, reason: "the dev server answered 403" }]);
       assert.equal(refused.related, relatedText(served.root, [
-        `- ${card}:7 - item 1's component, Card; item 1's element`,
+        `- ${card}:7 - item 1's component, Card; item 1's element; stylesheet of item 1's matched rules`,
         `- ${view} - the route's view, /cards`,
       ]));
     });
@@ -150,7 +153,7 @@ describe("the vue adapter", () => {
         chain: chainOf(buttonChain),
       });
       assert.deepEqual([both.root, both.route], [attributed.root, routeOf(view)]);
-      assert.deepEqual(lacking(both), []);
+      assert.deepEqual(both.absent, []);
 
       const bare = await viteApp(t, "vue-app", { VUE_FIXTURE_NO_INSPECTOR: "1" });
       await open(proto, new URL("cards", bare.url).href, `${engine}/laptop`);
@@ -167,7 +170,7 @@ describe("the vue adapter", () => {
         chain: chainOf(buttonChain, `${bare.root}/`),
       });
       assert.deepEqual([selection.root, selection.route], [null, routeOf(`${bare.root}/${view}`)]);
-      assert.deepEqual(lacking(selection).toSorted((a, b) => a.part.localeCompare(b.part)), [
+      assert.deepEqual(selection.absent.toSorted((a, b) => a.part.localeCompare(b.part)), [
         { part: "element lines", reason: noInspector },
         { part: `imports of ${file}`, reason: "the dev server's root is unknown" },
         { part: "items.1.sources", reason: "no adapter gave it" },
