@@ -105,7 +105,10 @@
       color: #0b1220;
       font: 600 11px/16px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     }
-    .tag { max-width: calc(100vw - 4px); padding: 0 4px; border-radius: 2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    /* A label wider than the viewport wraps, so its file's name and line, at its end, show; four
+       lines at most, whatever a page names. Its width is its own, not what is left of the viewport
+       where it is first laid out, beside the toolbar. */
+    .tag { width: max-content; max-width: calc(100vw - 4px); max-height: 64px; padding: 0 4px; border-radius: 2px; overflow: hidden; overflow-wrap: anywhere; }
     .badge { min-width: 16px; padding: 0 4px; border-radius: 8px; text-align: center; }
     .bar {
       position: relative;
