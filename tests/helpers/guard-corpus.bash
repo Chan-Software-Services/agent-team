@@ -66,7 +66,7 @@ EOF
 
 # Each text of the corpus, its @U+XXXX@ placeholders filled, copied under the test's directory as
 # GUARD_TEXT_DIR/<slug>.txt (@TEXT_FILE@), and all of them in GUARD_TEXTS, a JSON object from slug
-# to text (@TEXT@); a text file's last newline is kept as it is.
+# to text (@TEXT@); each text ends with a newline, which is added when its file has none.
 guard_texts() {
   [[ -n ${UNTRACED_DEBUG+set} ]] || { untraced guard_texts; return; }
   local files slug body
@@ -94,7 +94,7 @@ guard_texts() {
 #   offline          the team holds offline (the heartbeat's offline file)
 #   lost             origin's lease names laptop, which stole it
 #   unreadable-lease origin cannot be reached (its URL a refused port of the loopback)
-#   no-home          no team home is named: guard_run runs the hook without TEAM_HOME
+#   no-home          no team home is named: run_hook (tests/guard-injection.bats) runs the hook without TEAM_HOME
 #   log-unwritable   neither ops log (@TASK_DIR@'s nor @LOG_DIR@'s) can be appended: each is a directory
 # Each state starts with no lease probe of the last minute, so the hooks read origin afresh.
 guard_state() {
