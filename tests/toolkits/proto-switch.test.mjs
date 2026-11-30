@@ -35,6 +35,22 @@ const listen = (server, port, host) => new Promise((resolve, reject) => {
   server.listen(port, host, () => resolve(server.address().port));
 });
 
+// Two servers of `handler` at one port, on 127.0.0.1 and [::1]. Another listener may hold on
+// [::1] the port the first took, and then both take another, ten times at most.
+async function listenBoth(handler) {
+  for (let attempt = 1; ; attempt++) {
+    const pair = [createServer(handler), createServer(handler)];
+    const port = await listen(pair[0], 0, "127.0.0.1");
+    try {
+      await listen(pair[1], port, "::1");
+      return { port, pair };
+    } catch (error) {
+      pair[0].close();
+      if (error.code !== "EADDRINUSE" || attempt === 10) throw error;
+    }
+  }
+}
+
 // The fixture site: its pages on 127.0.0.1, a frame and a script on [::1], and a script on
 // localhost (served on 127.0.0.1 and [::1] at one port, so either address the name takes
 // answers). Each request is recorded as { origin, path, query, cookie }; /events is an open
@@ -82,12 +98,12 @@ async function fixture(t) {
         return response.end("not found");
     }
   };
-  const servers = [createServer(handler), createServer(handler), createServer(handler), createServer(handler)];
+  const servers = [createServer(handler), createServer(handler)];
   const main = await listen(servers[0], 0, "127.0.0.1");
   const other = await listen(servers[1], 0, "::1");
-  const named = await listen(servers[2], 0, "127.0.0.1");
-  await listen(servers[3], named, "::1");
-  site = { url: `http://127.0.0.1:${main}/`, other: `http://[::1]:${other}/`, named: `http://localhost:${named}/` };
+  const named = await listenBoth(handler);
+  servers.push(...named.pair);
+  site = { url: `http://127.0.0.1:${main}/`, other: `http://[::1]:${other}/`, named: `http://localhost:${named.port}/` };
   t.after(() => Promise.all(servers.map((server) => new Promise((resolve) => {
     server.closeAllConnections();
     server.close(resolve);
