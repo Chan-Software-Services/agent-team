@@ -136,11 +136,81 @@ Four senses of a word are retired too, while the word keeps its other meaning (T
 
 ## The record
 
-Written by a later ticket of this task.
+One ledger, `ledger.jsonl` in the team home, append-only, is the only truth; every other store is a projection that replay rebuilds or a metric declared outside the truth ([P1](#principles)).
+
+Events are one closed enum in `team-model`, one variant per kind.
+A schema for clients that are not Rust is generated from the enum, as `ledger-contract.json` is the contract today.
+Every line carries a schema version from step 2's first event, `team-model` holds an upcaster from each old version to the current one, and the ledger is never rewritten (H271 Q4).
+Lines written before step 2 carry none and read as version 0.
+The kinds and fields named for Discord (`thread`, `interview-thread`, `walk-note`, `image-posted`, `image-retracted`, and the Discord fields of 22 kinds) are door-neutral from step 2: they are renamed in the enum, with upcasters from the old names, and each reference to a door's message or conversation is an opaque reference, the door's kind and its id (H273 Q13).
+
+A proposal, which step 2 confirms (T648 gap8):
+Every entity has a team id (a task, a ticket, a session, an item, an effect, a word), and an id from outside (a harness's session, a door's message, a PR) is an opaque reference with its adapter's kind, stored once, on the entity it belongs to.
+
+Each line carries the hash of the line before it, and the first chained line carries the hash of the ledger's bytes before it, so nothing is rewritten.
+A handoff or a checkpoint writes the last sequence number and the chain head into the lease, and a resuming `teamd` refuses a ledger that does not extend it (H259 r4).
+The chain shows a rewrite or a deletion in the middle and, with the lease, a truncation; it does not stop a forged append, which only `teamd` being the only writer does, and no worker's credentials reaching the team home (H258).
+Until step 7 the chain is unanchored ([The order of work](#the-order-of-work)).
+There is one append path, and from step 3 `teamd` is the only writer ([Migration](#migration)).
+
+Each side store becomes ledger events, a projection, a declared metric or text, but the lease, which is none of these (H272 Q9):
+
+| Store | What it becomes |
+| - | - |
+| `sessions.jsonl` | Ledger events |
+| `assistant/handoffs.jsonl` | Ledger events |
+| `assistant/topics.jsonl` | Ledger events |
+| `drills.jsonl` | Ledger events |
+| `waiting.json` | A projection |
+| `waiting.md` | A projection |
+| `notices.json` | A projection |
+| `level.jsonl` | A declared metric |
+| `usage/` | A declared metric |
+| `manual-steps.md` | Text |
+| `memory/` | Text |
+| The role prompts | Text |
+| The lease | None of these, its own record ([The engine and its processes](#the-engine-and-its-processes)) |
+
+The read models are the folds of the machines over the ledger, held in memory or in a store beside it, always rebuildable by replay; no command filters events itself.
+If step 2 keeps its read model in SQLite, full-text search over the events' text is one more index (H259 r9).
 
 ## The machines
 
-Written by a later ticket of this task.
+Every stateful thing is a typed machine in `team-model`, its states and allowed transitions as data or enums, tested the way `tests/lifecycle.bats` tests the lifecycle table; each is stored, its transitions being events, or derived on read from other events (H261).
+
+The table gives each machine its states, whether it is stored or derived, where it is today and the step that builds it.
+A proposal, which step 2 confirms (T648 Q4):
+
+<!-- data: machines -->
+
+| Machine | States | Stored or derived | Today | Step |
+| - | - | - | - | - |
+| Task lifecycle | The statuses and phases of the lifecycle table, with its park causes | Stored | `bin/lib/lifecycle.json`, `bin/lib/ledger.jq` | 2 |
+| Plan | Drafted, approved, withdrawn, replaced by a later version | Stored | `plan-approved` and its withdrawal | 2 |
+| Ticket | Blocked, waiting, ready, running, done | Derived, from the plan's files, the launches and `ticket-done` | `bin/team-tickets` | 5 |
+| Proposal | Proposed, approved, opened, dropped, expired | Stored; its readiness in the queue (waiting, ready, taken) derived | Queue files and `bin/lib/queue.jq`, derived on every read | 4 |
+| Item (request, attention item, notice, hand-off) | Opened, surfaced, reminded, answered or expired, closed | Stored | `asked` and `answered`, `bin/lib/notice.jq`, `team-sweep`'s findings, `team-assistant`, `team-current` | 4 to 6 |
+| Finding | Sent back, kept as a proposal, let go, expired | Stored | A review's notes | 4 |
+| Effect | Claimed, settled; interrupted derived, a claim with no settle at a start or takeover | Stored | None | 2, 3, 5 |
+| Word | Logged, voided, deferred | Stored | The message ids in events | 4 |
+| Session | Its life (launched, resumed, stowed, ended) stored; its activity (busy, idle, stalled, waiting on a permission) derived | Both | `launch`, `sessions.jsonl`, the rules of `team-sweep` | 3 |
+| Drill | Run, with its verdict; due derived | Stored | `drills.jsonl`, `bin/lib/drills.jq` | 7 |
+| Health problem | Raised, alerting after a count of runs or a time, cleared | Derived, from each probe run and the machine's record of the last one; outside the ledger | `bin/lib/health.jq` | 3 |
+| Lease and fence | Held or released, with its epoch; stale, lost, fenced, offline | Stored, in the lease's own record, outside the ledger | `bin/team-lease`, `team-timers`' offline and back steps | 7 |
+
+<!-- /data: machines -->
+
+Requests, attention items, notices and hand-offs are four kinds of one item with one lifecycle (opened, surfaced, reminded, answered or expired, closed) and per-kind data: who owes, who waits, a priority, an expiry, a target.
+Current items retire into requests at step 4, and health problems stay their own machine, since nobody answers one (H273 Q11).
+
+A proposal, which step 5 confirms:
+An attention item and a notice are opened by a rule over the read model, as `team-sweep` derives its findings today, and `teamd` records each transition as an event under a stable key (the kind and the target), so an item's wait is measured and replayed.
+
+What the core observes of a session, without asking it: its harness's list (state, harness id, start time), the time since its transcript was last written and the tool calls still running, its context size, a pending permission request, and whether its process tree is alive.
+
+A workspace type and a deliverable type, each deliverable with its own check, are the route to work other than code, and a playbook's run fits them directly (H259 r10).
+
+A memory proposal is a proposal of kind `fact` or `rule`; a `rule` is checked for whether a script or a hook could enforce it and becomes a ticket if one can; `MEMORY.md` has a size cap and is scanned for invisible Unicode (H259 r8).
 
 ## Authority
 
