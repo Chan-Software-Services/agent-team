@@ -332,20 +332,30 @@ notes_round() {
   assert_equal "$template" rereview
 }
 
-@test "a notes-only round whose claims check fixed a finding in a Markdown file a session takes as its instructions gets a rereview" {
-  local fix rereview=0 note='- the code: x - fix: cut'
+# instruction_rounds <doc>...: after a notes-only review, one round per <doc> whose claims check
+# fixed a finding in it and in docs/x.md, each of which must get a rereview, since verify refuses a
+# sentence fix in a Markdown file a session takes as its instructions. The stub's launch ids allow
+# nine launches in one test.
+instruction_rounds() {
+  local fix rereview=0 note='- the code: x - fix: cut' doc n=0
   reviewed_once "$sha" '[3]' '{"note-change": 1}'
   prev=$sha
-  # A fix in a Markdown file a session takes as its instructions, which verify refuses: rereview.
-  local doc n=0
-  for doc in sops/x.md roles/x.md templates/briefs/x.md toolkits/t/skills/s/SKILL.md toolkits/t/skills/s/ref.md \
-    CLAUDE.md front-end/CLAUDE.md docs/AGENTS.md; do
+  for doc in "$@"; do
     n=$((n + 1))
     fix=$(commit "doc$n.txt" "docs: note 3")
     HEAD_SHA=$fix claims_report "docs/x.md:1: \"Fast.\" $note" "$doc:2: \"Fast.\" $note" -- fixed fixed
     notes_round "$fix"
     assert_equal "$doc $template" "$doc rereview"
   done
+}
+
+@test "a notes-only round whose claims check fixed a finding in a Markdown file a session takes as its instructions gets a rereview" {
+  instruction_rounds sops/x.md roles/x.md templates/briefs/x.md toolkits/t/skills/s/SKILL.md toolkits/t/skills/s/ref.md \
+    CLAUDE.md front-end/CLAUDE.md docs/AGENTS.md
+}
+
+@test "a notes-only round whose claims check fixed a finding in an agent definition, the gate's rules, a CLAUDE.local.md or Markdown under .claude/ gets a rereview" {
+  instruction_rounds toolkits/t/agents/x.md bin/lib/gate-rules.md CLAUDE.local.md front-end/.claude/rules/x.md
 }
 
 @test "a DONE merged renders the next rereview, its since naming the merge's conflicts, and refuses a sha that is not the worktree's HEAD" {

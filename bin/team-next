@@ -1610,10 +1610,11 @@ ledger_jq 'plan_approval != null' -e <<<"$events" >/dev/null ||
 # verify needs a rereview instead: the round's claims-check report, <task_dir>/claims-check.md in
 # <worktree> whose head: is a commit of <reviewed>..<head>, marks fixed or cut a finding whose path
 # is not a .md file, or is one a session takes as its instructions, which verify's brief refuses (a
-# template, role prompt, SOP or skill: a path under templates/, roles/ or sops/, under a skills/
-# directory, or a CLAUDE.md, AGENTS.md or SKILL.md at any depth), or a merge in <reviewed>..<head>
-# needed a hand resolution (its git show --remerge-diff prints something). A head <worktree>
-# cannot read is no reason for one.
+# template, role prompt, SOP, skill, agent definition or the gate's rules: a path under templates/,
+# roles/ or sops/, under a skills/, agents/ or .claude/ directory, a CLAUDE.md, CLAUDE.local.md,
+# AGENTS.md or SKILL.md at any depth, or bin/lib/gate-rules.md), or a merge in <reviewed>..<head>
+# needed a hand resolution (its git show --remerge-diff prints something). A head <worktree> cannot
+# read is no reason for one.
 round_needs_rereview() {
   local wt=$1 reviewed head range dir report report_head merge
   reviewed=$(git -C "$wt" rev-parse -q --verify "$2^{commit}" 2>/dev/null) || return 1
@@ -1633,7 +1634,8 @@ round_needs_rereview() {
       }
       section == "## Answers" && match($0, /^[0-9]+\. (fixed|cut)([^a-z]|$)/) { done[substr($0, 1, index($0, ".") - 1)] = 1 }
       function instructions(path) {
-        return path ~ /^(templates|roles|sops)\// || path ~ /(^|\/)skills\// || path ~ /(^|\/)(CLAUDE|AGENTS|SKILL)\.md$/
+        return path ~ /^(templates|roles|sops)\// || path ~ /(^|\/)(skills|agents|\.claude)\// ||
+          path ~ /(^|\/)(CLAUDE|CLAUDE\.local|AGENTS|SKILL)\.md$/ || path == "bin/lib/gate-rules.md"
       }
       END { for (n in done) if ((n in paths) && (paths[n] !~ /\.md$/ || instructions(paths[n]))) found = 1; exit !found }' "$report" && return 0
   fi
