@@ -3725,8 +3725,9 @@ bare_mktemps() {
   local file upto found files
   cd "$REPO_ROOT"
   # An EXIT trap before the line that sources the library is the one it takes as the exit action.
+  # bin/lib/guard.sh's trap is such a one: bin/lib/team.sh sources it before temp-files.sh.
   found=$(while IFS= read -r file; do
-    [[ $file != bin/lib/temp-files.sh ]] || continue
+    [[ $file != bin/lib/temp-files.sh && $file != bin/lib/guard.sh ]] || continue
     upto=$(grep -nE '^[^#]*source .*/(team|temp-files)\.sh"' "$file" | head -n 1 | cut -d: -f1)
     bare_mktemps "$file"
     awk -v file="$file" -v upto="${upto:-0}" '
@@ -3735,6 +3736,7 @@ bare_mktemps() {
     ' "$file"
   done < <(library_shell_files))
   assert_equal "$found" ""
+  (($(grep -n '^[^#]*source .*/guard\.sh"' bin/lib/team.sh | cut -d: -f1) < $(grep -n '^[^#]*source .*/temp-files\.sh"' bin/lib/team.sh | cut -d: -f1)))
   # The walk reads the scripts it holds to, and none that never sources the library outside bin/.
   files=$(library_shell_files)
   grep -qx bin/team-merge <<<"$files"
