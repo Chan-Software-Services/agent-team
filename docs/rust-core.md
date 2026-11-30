@@ -514,49 +514,145 @@ Rust is installed under the home directory with rustup, the toolchain and its ru
 
 ## Verification
 
-Written by a later ticket of this task.
+The core is checked in layers, each with the steps it runs at:
+
+| Layer | What it checks | When |
+| - | - | - |
+| Types | A closed enum and a `match` with no catch-all arm refuse a missed case at compile time | Step 2 on |
+| Tables | Each machine's states and transitions are data, tested both ways against the code | Step 2 |
+| Property tests | Each typed machine against its table, by generated sequences | Step 2 |
+| The fold check | The Rust fold against the jq fold, on the real ledger | Step 2, until each jq fold is deleted |
+| Replay | `teamd` replays the whole ledger through the typed machines and names every event a table forbids, in every schema version present | Step 3 on, a standing check |
+| The lease's spec | A Quint spec of the epoch fence, the steal, offline and a draining successor, checked with Apalache and driven against `team-core`'s lease code through `quint-connect`, so the spec cannot drift | Step 7 |
+| The injection corpus | `team-guard` against the corpus built for today's hooks; every guard fails closed and says which checks ran | Step 8 |
+| Port contract suites | Every adapter and the fake of a port pass the port's one suite | With each port |
+| The drills | A handoff and a steal on the two machines | Step 7 |
+
+The property tests, the fold check and the replay hold the typed machines to their tables and to the jq fold they replace (H263 L4-5).
+The lease's spec is checked with Apalache and driven against `team-core`'s lease code (H263 Q3).
+The injection corpus built for today's hooks is `team-guard`'s acceptance suite (H257).
+No property is to be proven for now, so Lean and Aeneas stay off the plan until Daniel names one (H263 Q5).
+
+CI checks the workspace on Linux, and that check is required.
+No macOS test runs on a Mac, and no macOS CI is required until Daniel says (T370 d1).
+One macOS job, `rust-macos`, runs for the workspace on GitHub's runners and is required by nothing, its findings fixed without blocking a merge (H194).
 
 ## Migration
 
-Written by a later ticket of this task.
+There is one append path during the port: from step 2 bash's `ledger_append` calls the Rust append, one binary, one lock, one chain; from step 3 it goes through `teamd`; and the jq fold stays the oracle until each read model's step deletes it (H271 Q3).
+
+Each step deletes the bash it replaces in the same step, so no part has two paths for good.
+An engine handler starts by proposing its action to the coordinator, and acts alone once a week of its record is clean.
+No new feature goes into a bash file the next step replaces.
+The retro judges each step by the measures taken before step 1 (H1 rules).
+
+From step 3 `teamd` is the one scheduler: it runs each step of today's heartbeat that is still bash, until the step that ports it.
+
+The port runs one task at a time, at queue priority 1 (T370 d5).
 
 ## The order of work
 
-H1's steps, each of which deletes the bash it replaces in the same step, so no part has two paths for good:
+The steps are H1's (H1 steps), begun with the toolkit (H1 d3).
+They are ordered so that each needs earlier steps only: the platform port and its Linux adapter start at steps 2 and 3, the harness port at step 3, and step 7 holds the lease, the fence, macOS and the drills (H273 Q12).
 
-| Step | What | Ends when |
+<!-- data: steps -->
+
+| Step | What | Needs | Ends when |
+| - | - | - | - |
+| 0 | Sort the open and queued agent-team work against the port; done, by T359 | - | Daniel has a list to approve |
+| 1 | The Rust toolkit, the build setup, CI; done, by T370 | 0 | A builder with the toolkit passes its evals |
+| 2 | The model and the record: `team-model` (the event enum with schema versions, upcasters and door-neutral kinds, every typed machine with its table, the folds, the error type, the authority tables' types), the Rust append (contract, hash chain, lock) that bash's `ledger_append` calls, Platform's paths, locks and file semantics with the Linux adapter, the Clock port | 1 | The Rust fold agrees with the jq fold on the real ledger, and every append goes through the Rust append |
+| 3 | The engine service: `teamd` installed and supervised through Platform (service lifecycle, the socket with peer credentials, the process primitive; Linux), `team-api` and the `team` command, bash's appends through `teamd`, the Vcs port, the Harness port with its Claude Code adapter and the session machine, effects with the reconciler, the replay check, workers' reports kind by kind | 2 | The coordinator pastes no worker message |
+| 4 | What waits on someone: the item family (requests, the inbox, notices), `current.md`'s asks and owes retired, the verifier of Daniel's words with the re-check at the source, proposals in place of queue files, memory proposals, findings that can expire, and `door-discord`'s first half (it renders asks and notices, posts, and reads a word's source back) | 3 | `current.md` holds no request, and no review note is a hand-made file |
+| 5 | Lifecycle steps move into the engine one at a time, each claiming its effects first: the launch with its admission and limits, the Docker stacks port, the provider and quota port, merge and close; the tier table for `teamd`'s own actions; attention items and judgment sessions | 4 | The manual holds judgment only |
+| 6 | The assistant's commands and researchers, hand-offs as items, interviews as lists, and `door-discord`'s second half (conversation through `send_to_session`, permission answers by buttons), which retires the channel plugin | 5 | No session waits on a thread |
+| 7 | The lease and the fence in `team-core` with their Quint spec, the hash chain anchored in the lease, the macOS platform adapter, the drills on both machines | 3 | A handoff and a steal drill pass on the two machines |
+| 8 | Confinement as the boundary: the tiers and taint enforced by `team-guard` behind every harness's hook, each role's write and read rights, then the deny rules deleted; and a fresh machine's setup, one binary once the bash is gone | 5, 7 | The shell-reading hook is gone on Linux |
+
+<!-- /data: steps -->
+
+`door-discord` is built in two halves, at steps 4 and 6, and every script of the [port map](#the-port-map) has a step, the operations scripts among them (T648 Q5).
+
+The hash chain is unanchored until step 7.
+The reviewer pilot on another harness is a measurement, and the switch of a harness comes after the core.
+Every step's row in the [port map](#the-port-map) says which bash it deletes.
+
+Step 7 needs step 3 alone and is run straight after it, for 2026-12-18, the day Daniel leaves the home PC and the team must run on the MacBook (T648 Q9).
+Until step 5 `teamd` runs today's bash stow in a lease handoff, as it runs every step still in bash ([Migration](#migration)).
+Once the macOS adapter exists, a step that adds a platform operation adds it to both adapters, and the drills run again after step 5 changes what a lease handoff stows.
+
+A fresh machine's setup is step 8's: until the bash is gone a fresh machine needs every bash tool, and one binary is true only at the end.
+
+Bash work that a step replaces waits for that step, and the step builds its requirement; so does a kept bash change that adds behaviour (H279).
+Each row names the requirement and the step that builds it, and its note names the bash work it covers:
+
+| Step | The requirement it builds | Note |
 | - | - | - |
-| 0 | Sort the open and queued agent-team work against the port | Daniel has a list to approve |
-| 1 | The Rust toolkit, the build setup, CI (T370) | A builder with the toolkit passes its evals |
-| 2 | The first crate: the log's append and contract, the read model, with the domain model's kinds and states | It agrees with the jq fold on the real ledger |
-| 3 | The engine service, and workers' reports as claims, kind by kind | The coordinator pastes no worker message |
-| 4 | Requests and the one inbox; proposals in place of queue files; findings that can expire | `current.md` holds no request |
-| 5 | Lifecycle steps move into the engine one at a time; the attention queue; judgment sessions | The manual holds judgment only |
-| 6 | The assistant's commands and researchers; interviews as lists | No session waits on a thread |
-| 7 | The lease, the fence and the platform seam, the macOS backend, the drills on both machines | A handoff and a steal drill pass on the two machines |
-| 8 | Confinement, then the deny rules deleted | The shell-reading hook is gone on Linux |
+| 1 | A language server for builders: rust-analyzer, pinned by `rust-toolchain.toml` | Paused: T658, a trial of TypeScript and Python language servers; done for Rust by step 1 |
+| 2 | The hashes of a plan's files at its approval are in the record, so a later edit can be named | Paused: T653, with step 5 |
+| 3 | The Harness port owns every session operation (launch, list, stop, remove, logs) and the session list's shape | Paused: T656, whose `bin/lib/harness.sh` has its row in the port map |
+| 3 | Every command answers its help at a stated detail level, a brief level first and the full text on request, in a stable machine-readable form | Kept: T655, a convention of the rust toolkit's `rust-core` skill |
+| 3 | No worker credential can push to the team home, so no append bypasses `teamd` | Kept: T652's check that none can |
+| 3, 5 | The engine delivers its own hand-offs: a fix round goes to the live holder's session, the reviewer it hands off from is stopped, and the round is logged as that holder's running round | Paused: the queued item that `team-next` delivers its hand-offs |
+| 4 | A queued proposal is linked to an open task only when the task's plan cites it outside what it leaves out of scope | Paused: T660's proposal 1 |
+| 5 | The coordinator's mechanical rules are the engine's checks, and the manual keeps judgment only | Paused: T662; its inventory of the coordinator's 36 rules is this step's input |
+| 5 | A plan edited after its approval is named when it happens, with the way on: approve it again, or ask Daniel | Paused: T653, with step 2 |
+| 5 | A rereview can follow a PR already handed off, on its current head | Paused: T654 |
+| 5 | A fix round that changes a code file, or resolves a merge of the base by hand, gets a rereview, never a verify | Kept: T660's proposal 2 |
+| 5 | A review whose findings are only notes passes, each note recorded for the next ticket's brief or a follow-up | Kept: T659 |
+| 8 | Each session's writes are confined to its own roots by the kernel, on Linux | Kept: T586, this step's Linux half |
+| 8 | The hook injection corpus is data that `team-guard`'s tests read ([Verification](#verification)) | Kept: T657 |
+| 8 | A post is scanned for Daniel's details and secrets before it leaves, by patterns that are data `team-guard` reuses | Kept: the queued outbound content scanner |
+| After 3 | Workers' launch config gives them CodeGraph's read-only server, and their use of it is counted | Paused: the queued CodeGraph worker uptake |
+| After 3 | A reviewer runs on another harness beside Claude Code, as the measurement this section names | Paused: the queued OpenCode reviewer pilot |
 
 ## After the core
 
-Written by a later ticket of this task.
+Daniel's interface requirements and the web door wait until after the core ([Ports and adapters](#ports-and-adapters)).
+
+Toolkits and playbooks become domain objects, data in `team-model`.
+Access is a grant apart from toolkits, which never carry authority; a playbook's run is a task on a `playbook` path with its steps as checkpoints; and a toolkit's OS-specific parts go through the platform port (H179).
+
+A link inbox: Daniel shares a link into its own channel, and each link starts a research task, whose fetchers are a port (H180).
+
+The team is mixed: Claude Code and OpenCode run side by side for a long time, workers moving first and the coordinator and the assistant last, once the door carries conversation (H267 Q5).
+
+Testing skills with and without them, and searching session transcripts once they are redacted, come after the core (H259 after).
+
+Other kinds of task come in order: team chores (releases, drills, backups), then read-only chores (research, digests, the link inbox), then chores that send things; a standby host would be one more lease holder, with no new seam (H259 other-tasks).
 
 ## Open
 
-- Where `team-guard` lives: its own small binary, for the start time a PreToolUse hook needs, or a subcommand of the `team` binary.
-- Where the `Vcs` trait's implementation lives: in `team-platform` beside the trait, or a crate of its own.
-- How macOS workers are confined (H1's open question 8).
-- How an event's Discord reference (a thread, Daniel's message) stays behind the interface seam: an adapter-opaque reference, its adapter's kind and its id, inside the event or the `Attestation`, is one shape.
-- Where a guard of one adapter's tools lives, as `bin/hooks/assistant-discord-guard` is of Discord's: in `team-guard` behind the same kind of reference, or with its adapter.
-- Which of the 16 interface proposals Daniel keeps.
-- Whether a ticket's identity includes its text, for step 5's ticket scheduling: today whether a ticket is running or done comes from its number alone (`bin/team-tickets`), and `plan-approved` records the sha256 of `plan.md`, `spec.md` and `scope.txt` but of no ticket file (`bin/lib/ledger-contract.json`).
-  One proposal: record each ticket file's hash at approval, and have the engine name a done ticket whose file changed since then, and its dependents, instead of letting it stay done unseen.
-  The idea comes from omo's DAG engine note, which keys a node by a fingerprint of its definition: https://github.com/code-yeongyu/oh-my-openagent/blob/9b85b90dc4e3e6593e35ca3830b0c2c92f1d1656/packages/senpi-task/src/dag/AGENTS.md.
-- Whether the engine bounds a ticket builder's relaunches, for step 5, where a relaunch becomes automatic: today `team-next` names them `resume-build-NN`, then `-2`, `-3` and so on, with no bound.
-  One proposal: the engine counts them, and past a bound hands the ticket to the coordinator's `recover-worker` judgment instead of relaunching again.
-  The idea comes from omo's DAG engine note, where a lost child is readmitted at most three times: https://github.com/code-yeongyu/oh-my-openagent/blob/9b85b90dc4e3e6593e35ca3830b0c2c92f1d1656/packages/senpi-task/src/dag/AGENTS.md.
-- How a successor `teamd` meets a lease its predecessor still holds while draining, for step 7's lease.
-  One proposal: it treats the refusal as one to retry, never as final, watching the holder's pid and claiming the lease again once that process is gone, and never watching its own pid.
-  The idea comes from omo's DAG engine note's rule for a lease held by a live holder: https://github.com/code-yeongyu/oh-my-openagent/blob/9b85b90dc4e3e6593e35ca3830b0c2c92f1d1656/packages/senpi-task/src/dag/AGENTS.md.
+Each choice still open, with the step that needs it and who decides:
+
+| Open | Step | Who decides |
+| - | - | - |
+| Whether the read model is held in SQLite, with full-text search as one more index | 2 | Step 2's planner |
+| The door-neutral names of the five Discord-named kinds | 2 | Step 2's planner |
+| The async runtime, serialization, the command-line parser, an error helper crate, logging | 2 and 3 | Each step's planner, a ticket naming each crate |
+| How the Claude Code adapter sends to an idle session | 3 | Step 3's planner, after a probe |
+| Where `team-guard` lives: its own binary or a subcommand of `team` | 7 | Step 7's planner, since the fence is the first guard in Rust |
+| Whether a ticket's identity includes its text | 5 | Daniel |
+| Whether the engine bounds a builder's relaunches | 5 | Daniel |
+| Whether the tiers move to Cedar | 5 | Daniel, only if they outgrow a `match` |
+| Where a guard of one door's tools lives | 6 | Step 6's planner |
+| How a successor `teamd` meets a lease its predecessor still holds while draining | 7 | Daniel, from the Quint spec's finding |
+| How macOS workers are confined | 7 and 8 | Daniel, after research |
+| How the sessions with no task (the coordinator, the assistant, a topic session) are confined | 8 | Daniel |
+| Whether a harness can run on the Claude subscription | after the core | The reviewer pilot's result |
+| Which of the 16 interface proposals Daniel keeps | after the core | Daniel |
+
+Whether a ticket's identity includes its text: whether a ticket is running or done comes from its number alone (`bin/team-tickets`), and `plan-approved` records the sha256 of `plan.md`, `spec.md` and `scope.txt` but of no ticket file (`bin/lib/ledger-contract.json`).
+One proposal: record each ticket file's hash at approval, and have the engine name a done ticket whose file changed since then, and its dependents, instead of letting it stay done unseen.
+The idea comes from omo's DAG engine note, which keys a node by a fingerprint of its definition: https://github.com/code-yeongyu/oh-my-openagent/blob/9b85b90dc4e3e6593e35ca3830b0c2c92f1d1656/packages/senpi-task/src/dag/AGENTS.md.
+
+Whether the engine bounds a builder's relaunches, where a relaunch becomes automatic: `team-next` names them `resume-build-NN`, then `-2`, `-3` and so on, with no bound.
+One proposal: the engine counts them, and past a bound hands the ticket to the coordinator's `recover-worker` judgment instead of relaunching again.
+The idea comes from omo's DAG engine note, where a lost child is readmitted at most three times: https://github.com/code-yeongyu/oh-my-openagent/blob/9b85b90dc4e3e6593e35ca3830b0c2c92f1d1656/packages/senpi-task/src/dag/AGENTS.md.
+
+How a successor `teamd` meets a lease its predecessor still holds while draining.
+One proposal: it treats the refusal as one to retry, never as final, watching the holder's pid and claiming the lease again once that process is gone, and never watching its own pid.
+The idea comes from omo's DAG engine note's rule for a lease held by a live holder: https://github.com/code-yeongyu/oh-my-openagent/blob/9b85b90dc4e3e6593e35ca3830b0c2c92f1d1656/packages/senpi-task/src/dag/AGENTS.md.
 
 ## The port map
 
