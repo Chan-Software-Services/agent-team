@@ -1034,7 +1034,7 @@ def _directories(command, context):
 def _env_bases(command, context, bases):
     """bases moved by the env the command runs behind, when it has a directory: the plain env
     right before git, whose last -C or --chdir is read from where it starts (_unreadable refuses
-    every other env with one)."""
+    every other env with one, but one that empties the environment, which is login-emptied's)."""
     for wrapper in command.wrappers:
         directory = _env_read(wrapper)[1] if wrapper and command_name(wrapper[0]) == "env" else None
         if directory is not None:
@@ -1053,7 +1053,7 @@ def _team_home_git(command, context):
     decision, one the row cannot read plainly (_unreadable's env, a push that is not plain or whose
     repository it cannot read), by any session but the assistant, the team home's own writer by its
     role: a worker and a gate agent, which has no role, are held."""
-    if context.role == "assistant" or not context.team_homes or not _home_git(command):
+    if context.role == "assistant" or not _home_git(command) or not context.team_homes:
         return False
     if _unreadable(context):
         return True
