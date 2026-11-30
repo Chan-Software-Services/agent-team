@@ -28,6 +28,8 @@ A missing or wrong one is `team-doctor`'s line to report: quote its `tool` line 
 - No `#[allow(...)]` to silence a lint without a comment on the same line saying why, so a reviewer can judge each exception.
 - Code for one operating system lives only in a platform's crate, which a later step adds; until then no `cfg(target_os)` anywhere and nothing asks which system it runs on, so the core builds the same on every machine.
 - No dependency unless the ticket names the crate and its version, `Cargo.lock` stays committed, and every `cargo` command takes `--locked`, since a crate runs its build script and macros on the machine and `cargo-deny` checks only licenses, advisories, bans and sources.
+- Every command and subcommand answers its help at a stated detail level, `brief` or `full`: `--help` answers `brief`, the default (one sentence saying what it does, one line for each form of its call, and a last line naming `--help=full`), and `--help=full` answers `full` (the brief text, then what each flag does, each exit code, what it reads and writes and what it refuses), so an agent reads a short summary first and the full text only when it needs it.
+- `--help --json` and `--help=full --json` answer the same level as one JSON object with the keys `command` (its name as called), `detail` (`brief` or `full`), `summary` (that sentence), `usage` (a list, one string for each form) and, at `full` alone, `text` (what `full` adds), and a key may be added but never renamed, removed or given a new meaning, so whatever parses it keeps working.
 
 ## 4. Not decided yet
 
