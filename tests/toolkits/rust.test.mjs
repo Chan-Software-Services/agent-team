@@ -232,8 +232,10 @@ describe("the rust-core skill", () => {
   test("answers a command's help at a stated detail level, brief by default and full on request, with a stable JSON form", () => {
     const levels = rules().find((line) => line.includes("`--help=full`")) ?? "";
     assert.match(levels, /Every command and subcommand of the workspace's binaries answers its help at a stated detail level, `brief` or `full`/);
-    assert.match(levels, /`--help` \(or `--help=brief`\) answers `brief`, the default/);
+    assert.match(levels, /`--help` \(or `-h`, or `--help=brief`\) answers `brief`, the default/);
     assert.match(levels, /`--help=full` answers `full` \(the brief text without that last line,/);
+    assert.match(levels, /either level goes to stdout with exit status 0/);
+    assert.match(levels, /any other level, an empty `--help=` included, is a malformed command line and exits 2/);
     const form = rules().find((line) => line.includes("`--help --json`")) ?? "";
     assert.match(form, /`--help=full --json`/);
     assert.match(form, /one JSON object/);
