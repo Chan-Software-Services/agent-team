@@ -7,6 +7,11 @@
 #     waits (stalled, below); sends <signal> to the command alone for TERM and HUP, as a hook's
 #     timeout or a closed terminal does, and to its process group for INT, as Ctrl-C does; then
 #     releases the stub and waits for the command, setting status to its exit status, as run does.
+#     The command starts with <signal> at its default (env --default-signal), whatever this shell
+#     has ignored: a bats file started as a script's background job (bats <file> &, or tests/run
+#     where GNU timeout is 9.10 or later) inherits INT ignored, and one under nohup HUP, and Bash
+#     cannot take an ignored signal back, so the command would run on past it. <command> is
+#     therefore a program env can run, never a shell function.
 #   stalled <started>
 #     the text of a stub script's body (stub_script) that makes <started> and waits until
 #     signalled releases it, so the command is caught in the middle of that call. It waits in the
@@ -21,7 +26,7 @@ signalled() {
   shift 2
   [[ -p $BATS_TEST_TMPDIR/signalled.fifo ]] || mkfifo "$BATS_TEST_TMPDIR/signalled.fifo"
   set -m
-  "$@" <"${SIGNAL_INPUT:-/dev/null}" >"$BATS_TEST_TMPDIR/signalled.out" 2>"$BATS_TEST_TMPDIR/signalled.err" 3>&- &
+  env --default-signal="$sig" "$@" <"${SIGNAL_INPUT:-/dev/null}" >"$BATS_TEST_TMPDIR/signalled.out" 2>"$BATS_TEST_TMPDIR/signalled.err" 3>&- &
   pid=$!
   set +m
   until [[ -e $started ]]; do
