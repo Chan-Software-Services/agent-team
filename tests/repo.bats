@@ -895,7 +895,7 @@ role_matrix() {
 # reads there (one is pinned below) and any other read holding the word are refused too, since text
 # cannot tell a read from a write.
 # A deleting or forced push naming the gate's remote anywhere, a branch of that name on origin too,
-# is refused. Deny rules are a speed bump, as CLAUDE.md says of git's, and a role's "When something
+# is refused. Deny rules are a speed bump, as git's are, and a role's "When something
 # is denied" stands behind them.
 @test "no worker role writes to the gate's mirrors, by path, by its remote's URL, in a run worktree or by a deleting push" {
   # shellcheck disable=SC2088,SC2016 # the paths are text, as an agent types them
@@ -1337,8 +1337,8 @@ assert_denies() {
   done
 }
 
-# The deny rules are a speed bump, not the guard: git's hooks and dev's protection on GitHub are
-# (CLAUDE.md). Each rule matches the commands it is for; the commands below them stay allowed.
+# The deny rules are a speed bump, not the guard: git's hooks and dev's protection on GitHub are.
+# Each rule matches the commands it is for; the commands below them stay allowed.
 
 @test "the git hooks' deny rule: --no-verify last, on any git command" {
   assert_denies 'Bash(git * --no-verify)' 'git commit --no-verify' 'git commit -a -m "x" --no-verify' \

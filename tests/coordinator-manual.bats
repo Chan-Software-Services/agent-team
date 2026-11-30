@@ -543,11 +543,10 @@ $WORKER_INSTRUCTIONS"
   grep -E "grep -Eiq '[^']*\b$name\b[^']*'" "$REPO_ROOT/bin/team-load-check"
 }
 
-@test "the root CLAUDE.md gives the tests' rules and the conventions, points to the layout, and addresses nobody as the coordinator" {
+@test "the root CLAUDE.md gives the conventions, points to the layout, and addresses nobody as the coordinator" {
   local doc=$REPO_ROOT/CLAUDE.md
   [[ -f $doc ]]
   grep -q 'LAYOUT.md' "$doc"
-  grep -q 'tests/run' "$doc"
   grep -q 'bin/lib/team.sh' "$doc"
   grep -q 'TEAM_HOME' "$doc"
   grep -q -- '--help' "$doc"

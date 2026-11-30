@@ -1,9 +1,9 @@
 # The tests
 
 The reference for writing or changing a test, a test helper or a CI job.
-`CLAUDE.md`, "Tests and shellcheck" and "Script conventions", has the rules every change keeps, in short; this file gives the reasons behind the sandbox, path variable, `wait`, jq include, macOS and hook entry rules, and says how the suite runs, what CI runs and what the sandbox gives a test.
-The one-file and one-test commands, the fixture-address rule and the repo invariants with the byte caps are in `CLAUDE.md` alone.
-Exact commands are in each script's header (`tests/run --help`).
+It holds every rule a test, a test helper or a CI job keeps, with the reasons behind the sandbox, path variable, `wait`, jq include, macOS and hook entry rules, and says how the suite runs, what CI runs and what the sandbox gives a test; `CLAUDE.md` keeps the script conventions only.
+The repo invariants, the byte caps among them, are tests in `tests/repo.bats` and `tests/coordinator-manual.bats`.
+Exact commands are in each script's header (`tests/run --help`), and a builder's brief gives the one-file and one-test commands, from the registry's `changed_tests`.
 
 ## How `tests/run` runs
 
@@ -65,6 +65,8 @@ The sandbox refuses a TMPDIR under `/home` or `/Users` (a job's own tmp under HO
 A script run from this checkout has the reviewer App on, since `bin/lib/review-app` names it, while a copy of `bin/` (`copy_bin`) has it off: a test that needs either says so, with `review_app_on` or `review_app_off`.
 A copy of `bin/` has the worker login off too, whatever this checkout commits: a test that needs it on says so with `worker_login_on`, which also writes the login's file into the sandbox's HOME.
 `tests/helpers/common.bash` documents the helpers.
+A test that needs an address uses `example.com`, `example.invalid` or another fixture domain `bin/lib/data-check`'s header lists, and builds one at a real provider from a variable, so the file never holds one written out.
+No test reaches 1Password or production.
 No test reads the records of the checkout it runs in, so the suite passes on the code alone: a test that needs a real-shaped registry or secrets manifest copies it from `tests/fixtures/`, and `team-doctor`'s `records` line checks the team home's real ledger, registry and secrets description.
 
 ## macOS
