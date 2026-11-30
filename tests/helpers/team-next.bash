@@ -356,9 +356,14 @@ churn_line() {
   echo "churn: findings $1 of the review of ${2:0:8} sit in what the fix since the last review added, as findings $3 of the review of ${sha:0:8} did: $4 whether to narrow them (the holder makes each a documented limit in the code's header instead of widening the fix, and the next rereview's --since says so), revert the fix that widened, or run one more round: $5"
 }
 
+# ff_step: the step a holder's fix message on PR 9 ends with, bringing feat/T7-toil to the PR's head.
+ff_step() {
+  echo "; before you start, bring the branch to the PR's head with \`git fetch origin && git merge --ff-only origin/feat/T7-toil\`, and send T7 BLOCKED <git's reason> if it fails"
+}
+
 # fix_line <findings> <file>: the fix message to the holder b0000001 at 120k.
 fix_line() {
-  echo "send to T7-builder (b0000001, 120k): T7 fix findings $1 in $2 on the same branch, each as narrowly as it asks (a fix that would reach shapes it does not name is a T7 QUESTION first), then deliver again as your brief says"
+  echo "send to T7-builder (b0000001, 120k): T7 fix findings $1 in $2 on the same branch, each as narrowly as it asks (a fix that would reach shapes it does not name is a T7 QUESTION first), then deliver again as your brief says$(ff_step)"
 }
 
 # fill_ready [<parallel>]: T7 ready for --fill, ticket 01 done: a pool of six slots, the task
