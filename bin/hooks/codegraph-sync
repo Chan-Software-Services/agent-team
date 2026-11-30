@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# SessionStart hook for every planner, builder and reviewer: bring the worktree's own CodeGraph
+# index up to date, and say when it is stale or a command failed.
+#
+# Usage: codegraph-sync, with Claude Code's SessionStart event on stdin
+#
+# settings/worker.json runs it for every worker session, whatever its toolkits, so an indexed slot's
+# index is fresh for each session the user CLAUDE.md's CodeGraph section points at it; the codegraph
+# toolkit's own hook only prints its banner, how to use the index. The directory is the event's
+# cwd, else the hook's working directory. In order:
+#   1. nothing unless AGENT_TEAM_ROLE is planner, builder or reviewer (an ops session has no shell);
+#   2. nothing unless codegraph is on PATH;
+#   3. nothing unless the directory has a .codegraph/ directory at its root, the project's own sign
+#      that Daniel chose CodeGraph for it, so a project that did not is never indexed;
+#   4. `codegraph status --json <dir>`, then one step: `codegraph init <dir>` when it reports the
+#      directory uninitialised, without --yes, whose default would install git sync hooks where
+#      file watching is off; `codegraph index <dir>`, a full rebuild, when it recommends a re-index
+#      (an older CodeGraph built the index, which a sync does not mend, since it re-reads changed
+#      files only) or the last index run did not complete; else `codegraph sync <dir>`;
+#   5. `codegraph status --json <dir>` again: the index is stale when it is uninitialised, a
+#      rebuild is running or recommended, its last index run did not complete, files changed since
+#      it was synced, or the status cannot be read.
+# Prints nothing on a fresh index, one line saying why on a stale one, and one line naming the
+# command and its exit status when one fails, after which it runs nothing more. The commands'
+# own output is kept out of the session's context. Each status call has 10 seconds and the step
+# TEAM_CODEGRAPH_STEP_SECONDS (default 40), within the hook's 60-second timeout, and a command
+# stopped at its limit is named as exiting 124.
+# Its codegraph calls run with CODEGRAPH_TELEMETRY=0 and DO_NOT_TRACK=1, so CodeGraph keeps no
+# usage counts in ~/.codegraph/ and sends none, whatever the machine's telemetry setting; in the
+# directory it writes only its own files in .codegraph/, and it starts no daemon.
+# Exit 0, so a session always starts, or 2 on any argument.
+set -euo pipefail
+# The team home is never read here, so a machine that names none still starts its sessions.
+# shellcheck disable=SC2034 # read by bin/lib/team.sh
+team_home_report=1
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/team.sh" "$@"
+
+[[ $# -eq 0 ]] || usage_error "usage: codegraph-sync, with the SessionStart event on stdin"
+
+case ${AGENT_TEAM_ROLE:-} in planner | builder | reviewer) ;; *) exit 0 ;; esac
+command -v codegraph >/dev/null || exit 0
+
+event=''
+IFS= read -r -d '' event || true
+dir=$(jq -r '.cwd // empty' <<<"$event" 2>/dev/null) || dir=
+[[ -n $dir ]] || dir=$PWD
+[[ -d $dir/.codegraph ]] || exit 0
+export CODEGRAPH_TELEMETRY=0 DO_NOT_TRACK=1
+step_seconds=${TEAM_CODEGRAPH_STEP_SECONDS:-40}
+
+# failed <command> <status>: the one line for a command that failed, and the hook's end.
+failed() {
+  echo "CodeGraph: \`$1\` exited $2, so this worktree's index may be stale or missing; locate code as usual."
+  exit 0
+}
+
+# read_status: codegraph status --json of the directory into status, or the failed line.
+read_status() {
+  status=$(timeout 10 codegraph status --json "$dir" 2>/dev/null </dev/null) ||
+    failed "codegraph status --json $dir" "$?"
+}
+
+read_status
+step=$(jq -r 'if .initialized == false then "init"
+  elif .index.reindexRecommended == true or (.index.state | IN("indexing", "partial", "failed")) then "index"
+  else "sync" end' <<<"$status" 2>/dev/null) || step=sync
+code=0
+timeout "$step_seconds" codegraph "$step" "$dir" >/dev/null 2>&1 </dev/null || code=$?
+((code == 0)) || failed "codegraph $step $dir" "$code"
+
+read_status
+why=$(jq -r '[
+    if .initialized != true then "it is not built" else empty end,
+    if .rebuildInProgress == true then "another rebuild is running" else empty end,
+    if .index.reindexRecommended == true then "an older CodeGraph built it" else empty end,
+    (.index.state | select(IN("indexing", "partial", "failed")) | "its last index run is \(.)"),
+    ((.pendingChanges // {}) | [.added, .modified, .removed] | add // 0
+      | select(. > 0) | "\(.) file\(if . == 1 then "" else "s" end) changed since it was synced")
+  ] | join("; ")' <<<"$status" 2>/dev/null) || why="its status could not be read"
+[[ -z $why ]] ||
+  echo "CodeGraph: this worktree's index is stale ($why), so its answers may miss or misplace code; check them against the files, or locate code as usual."
+exit 0

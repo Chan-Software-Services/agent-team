@@ -523,7 +523,10 @@
   "hooks": {
     "SessionStart": [
       {
-        "hooks": [{ "type": "command", "command": "@TEAM_CODE@/bin/hooks/axi-banner", "args": ["gh-axi"], "timeout": 10 }]
+        "hooks": [
+          { "type": "command", "command": "@TEAM_CODE@/bin/hooks/axi-banner", "args": ["gh-axi"], "timeout": 10 },
+          { "type": "command", "command": "@TEAM_CODE@/bin/hooks/codegraph-sync", "args": [], "timeout": 60 }
+        ]
       }
     ],
     "PreToolUse": [

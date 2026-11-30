@@ -208,6 +208,7 @@ Each `team-<name>` command becomes `team <name>` of `team-cli` unless its line s
 | `bin/hooks/assistant-discord-guard` | `team-guard` | `interface` | Discord-specific: its place is open |
 | `bin/hooks/assistant-stop` | `team-cli` | `none` | |
 | `bin/hooks/axi-banner` | `team-cli` | `none` | |
+| `bin/hooks/codegraph-sync` | `team-cli` | `none` | |
 | `bin/hooks/command-guard` | `team-guard` | `platform` | The rule table confinement does not hold (step 8) |
 | `bin/hooks/compact-hold` | `team-cli` | `none` | |
 | `bin/hooks/denial-log` | `team-cli` | `none` | Logs `denied` |
