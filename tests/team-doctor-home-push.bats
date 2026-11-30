@@ -26,7 +26,8 @@ setup() {
   stub_script gh <<'EOF'
 printf '%s GH_CONFIG_DIR=<%s> GH_TOKEN=<%s> GITHUB_TOKEN=<%s>\n' "$*" "${GH_CONFIG_DIR-unset}" "${GH_TOKEN-unset}" \
   "${GITHUB_TOKEN-unset}" >>"$STUB_CALLS/gh.env"
-# What the worker login may do on the records repository: a status of 404, 403, none (no answer),
+# What the worker login may do on the records repository: a status of 404, 403, 401, 502, limit
+# (GitHub's rate limit, a 403), none (no answer),
 # raw (an answer that is not GitHub's JSON) or a role (push, pull), whose permissions GitHub
 # answers. A .raw fixture is printed as it is, a page that is not GitHub's JSON.
 case $* in
@@ -34,6 +35,9 @@ case $* in
     case $(cat "$STUB_FIXTURES/records-status") in
       404) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
       403) echo "gh: Resource not accessible by personal access token (HTTP 403)" >&2; exit 1 ;;
+      401) echo "gh: Bad credentials (HTTP 401)" >&2; exit 1 ;;
+      502) echo "gh: Server Error (HTTP 502)" >&2; exit 1 ;;
+      limit) echo "gh: API rate limit exceeded for user ID 1. (HTTP 403)" >&2; exit 1 ;;
       raw) echo '<html>a proxy page</html>' ;;
       none) echo "error connecting to api.github.com" >&2; exit 1 ;;
       push) echo '{"permissions": {"admin": false, "maintain": false, "push": true, "triage": true, "pull": true}}' ;;
@@ -92,6 +96,20 @@ api --paginate repos/$RECORDS/keys --jq .[] $owner"
     echo "$status" >"$STUB_FIXTURES/records-status"
     fails_with "the worker login team-worker-bot reaches $RECORDS, which it must not see at all" \
       "Daniel removes team-worker-bot's access to $RECORDS on GitHub"
+  done
+}
+
+@test "the team home push line fails as unanswered, never as reaching, when GitHub refuses the worker login's token, errs or is rate limited" {
+  local status error
+  for status in 401 502 limit; do
+    echo "$status" >"$STUB_FIXTURES/records-status"
+    case $status in
+      401) error="gh: Bad credentials (HTTP 401)" ;;
+      502) error="gh: Server Error (HTTP 502)" ;;
+      limit) error="gh: API rate limit exceeded for user ID 1. (HTTP 403)" ;;
+    esac
+    fails_with "GitHub did not answer whether the worker login reaches $RECORDS: $error" \
+      "run team-doctor again once GitHub answers"
   done
 }
 
