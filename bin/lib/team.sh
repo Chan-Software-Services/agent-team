@@ -10,7 +10,7 @@
 # TEAM_HOME (unless already set, the first line of ~/.config/agent-team/home under
 # HOME) and TEAM_HOME_FROM, answers --help with the calling script's header (then runs
 # the script's help_more, if it defined one before sourcing), and provides die, usage_error, team_project, ledger_jq, json_vars, email_kind, refused_emails, ledger_append, ledger_push,
-# task_events, task_event_array, known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir, plan_files, script_place_refusal, local_path,
+# task_events, task_event_array, known_task_events, open_task_events, task_status, task_worktrees, own_worktree, plan_task_dir, plan_files, script_place_refusal, local_path,
 # archive_left_out, rsync_rule, archive_task_dir, machine_name, os_release, team_os, claude_cache_dir, tool_dirs,
 # team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_gate, worktree_changes, memory_setting, same_path, bounded, docker_bounded, docker_silence, trust_probe,
 # pool_name, pool_status, pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin,
@@ -417,16 +417,22 @@ task_worktrees() {
     ledger_jq 'open_worktrees(inputs | select(.task == $task); $home)' -nc --arg task "$1" "$TEAM_HOME/ledger.jsonl"
 }
 
-# The task directory of a task's open worktree in its first project (its opened's project; the
-# latest of that project's open worktrees, task_worktrees), as <worktree>/<task_dir>, with
-# <task_dir>, the registry's, after a tab; nothing when the task has no opened, or no open worktree
-# there that is a directory on this machine. Fails when the registry has no task_dir for that
-# project: plan_task_dir T<n>
+# The task's own open worktree (never a ticket worktree, whose spec.md and scope.txt are copies)
+# in project <project>, the latest of them (task_worktrees), or nothing: own_worktree T<n> <project>
+own_worktree() {
+  task_worktrees "$1" |
+    jq -r --arg p "$2" 'select(.project == $p and .ticket == null) | .worktree | strings' | tail -n 1
+}
+
+# The task directory of a task's own open worktree in its first project (its opened's project;
+# own_worktree), as <worktree>/<task_dir>, with <task_dir>, the registry's, after a tab; nothing
+# when the task has no opened, or no such worktree that is a directory on this machine. Fails when
+# the registry has no task_dir for that project: plan_task_dir T<n>
 plan_task_dir() {
   local project worktree dir
   project=$(task_event_array "$1" | jq -r 'first(.[] | select(.event == "opened") | .project | strings) // empty')
   [[ -n $project ]] || return 0
-  worktree=$(task_worktrees "$1" | jq -r --arg p "$project" 'select(.project == $p) | .worktree | strings' | tail -n 1)
+  worktree=$(own_worktree "$1" "$project")
   [[ -n $worktree && -d $worktree ]] || return 0
   dir=$(team_project "$project" task_dir) || return 1
   dir=${dir%/}

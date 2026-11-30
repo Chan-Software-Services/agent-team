@@ -50,7 +50,7 @@
 #   when Discord shows its message from an allowFrom author in #coordinator or the thread of the
 #   task it was logged under, else it is refused naming why; the plan's files now (plan_files in
 #   bin/lib/team.sh: tasks/T<n>/plan.md, and spec.md and scope.txt in the task directory of its
-#   first project's worktree) hash as the approval recorded, each one that differs, is new or is
+#   own worktree in its first project) hash as the approval recorded, each one that differs, is new or is
 #   gone named, to approve it again, and files that cannot be read are refused (a legacy approval,
 #   logged before T276 with no plan, has none to compare and no scope, and reads as the
 #   coordinator's); an approval of Daniel's has its discord_message sent no earlier than the latest

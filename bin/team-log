@@ -488,7 +488,7 @@ if [[ $event == plan-approved ]]; then
   if [[ -z $found ]]; then
     plan_project=$(jq -r 'first(.[] | select(.event == "opened") | .project | strings) // empty' <<<"$TASK_EVENTS")
     if [[ -n $plan_project ]]; then
-      plan_worktree=$(task_worktrees "$task" | jq -r --arg p "$plan_project" 'select(.project == $p) | .worktree | strings' | tail -n 1)
+      plan_worktree=$(own_worktree "$task" "$plan_project")
       [[ -n $plan_worktree ]] ||
         die "$task has no open worktree of $plan_project, so its spec.md and scope.txt cannot be hashed"
       die "$task's worktree of $plan_project, $plan_worktree, is not a directory on this machine, so its spec.md and scope.txt cannot be hashed: approve the plan on the machine that holds it"

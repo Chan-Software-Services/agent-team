@@ -1018,6 +1018,15 @@ sha() {
   run_bin -0 team-log T14 plan-approved by=coordinator
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c '[.plan | keys_unsorted, .scope]')" \
     '[["tasks/T14/plan.md",".scratch/task/spec.md"],null]'
+  # A ticket worktree added since holds a copy of the spec, never the plan.
+  mkdir -p "$BATS_TEST_TMPDIR/wt--01/.scratch/task"
+  echo "# a ticket's copy" >"$BATS_TEST_TMPDIR/wt--01/.scratch/task/spec.md"
+  jq -cn --arg wt "$BATS_TEST_TMPDIR/wt--01" '{ts: (now | todate), task: "T14", event: "worktree-added", project: "proj",
+    branch: "feat/T14-x--01", base: "feat/T14-x", base_sha: "0123456", worktree: $wt, ticket: "01"}' >>"$TEAM_HOME/ledger.jsonl"
+  echo "# the moved spec, changed" >"$BATS_TEST_TMPDIR/wt2/.scratch/task/spec.md"
+  run_bin -0 team-log T14 plan-approved by=coordinator
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r '.plan[".scratch/task/spec.md"]')" \
+    "$(sha "$BATS_TEST_TMPDIR/wt2/.scratch/task/spec.md")"
 }
 
 @test "plan-approved is refused, logging nothing, for a wrong by, Daniel's missing or bad ask or message, the coordinator's with either, a plan or scope given, a closed task and no plan" {
