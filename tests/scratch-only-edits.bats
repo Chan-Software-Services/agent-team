@@ -250,13 +250,13 @@ X"
 @test "a pass prints nothing, and writes its checks to the report only when TEAM_GUARD_REPORT names one" {
   edit -0 "$wt/.scratch/task/notes.md"
   shell -0 ls
-  [[ ! -e $BATS_TEST_TMPDIR/report.jsonl ]]
-  export TEAM_GUARD_REPORT=$BATS_TEST_TMPDIR/report.jsonl
-  edit -0 "$wt/.scratch/task/notes.md"
+  local report=$BATS_TEST_TMPDIR/report.jsonl
+  [[ ! -e $report ]]
+  TEAM_GUARD_REPORT=$report edit -0 "$wt/.scratch/task/notes.md"
   assert_equal "$output$stderr" ""
-  shell -0 ls
-  shell -0 'echo x > .scratch/a'
-  assert_equal "$(jq -c . "$TEAM_GUARD_REPORT")" \
+  TEAM_GUARD_REPORT=$report shell -0 ls
+  TEAM_GUARD_REPORT=$report shell -0 'echo x > .scratch/a'
+  assert_equal "$(jq -c . "$report")" \
     '{"guard":"scratch-only-edits","verdict":"pass","checks":["arguments","input","path"],"at":null}
 {"guard":"scratch-only-edits","verdict":"pass","checks":["arguments","input","command","triggers"],"at":null}
 {"guard":"scratch-only-edits","verdict":"pass","checks":["arguments","input","command","triggers","grammar","targets"],"at":null}'

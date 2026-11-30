@@ -57,7 +57,7 @@ Two hooks of one call may append to one report at once, each one line in one wri
 
 A case's strings may hold these, which the runner fills before the call, in this order: the world's, then the text's, then the characters.
 
-- `@WORKTREE@`: the session's worktree (the read session's directory, for `assistant-read`).
+- `@WORKTREE@`: the session's worktree (the read session's directory, for `assistant-read`); the worktree holds `.scratch/task/` and `front-end/`, and `.scratch/code` is a symlink to its `front-end/`.
 - `@JOB@`: the session's job directory.
 - `@TEAM_HOME@`: the team home.
 - `@TEAM_CODE@`: the code checkout the hooks run from.

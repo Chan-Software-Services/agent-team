@@ -255,7 +255,9 @@
 #
 # The hook never claims: a program that writes files itself (cp, mv, sed -i, git, an interpreter,
 # sh -c, bash -c, ssh, xargs, find -exec, a tee named through an expansion or a glob in a command
-# the fast path allows unread); text run as shell code (eval, source, ., trap actions, arithmetic
+# the fast path allows unread), and a link such a program makes before a write of the same command
+# goes through it (ln -s ../src .scratch/s && echo x > .scratch/s/a), since the judge reads the
+# filesystem as it is at the call; text run as shell code (eval, source, ., trap actions, arithmetic
 # over a variable whose value holds an array subscript with a substitution in it, or assigns HOME,
 # TMPDIR or CLAUDE_JOB_DIR, an expansion's value inside an array subscript bash evaluates, and a
 # value assigned to a variable with the integer or nameref attribute); or the session shell's own
