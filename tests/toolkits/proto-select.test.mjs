@@ -4,8 +4,9 @@
 // runtime directory of each test's own (helpers/proto.mjs), against a fixture site on 127.0.0.1. It
 // checks the payload each Send stores, against selection.v1.schema.json, and each of its files; that
 // no page's script can send one; what a collection refuses and survives; the store's limits; and
-// `proto selections` and `proto selection`. The page-side signer is checked on its own. Every engine
-// the machine has runs; under CI=true a missing one fails, elsewhere it skips with its reason.
+// `proto selections` and `proto selection`. The page-side signer is checked on its own, and the
+// toolbar seam's filling and reading on a stand-in toolbar. Every engine the machine has runs; under
+// CI=true a missing one fails, elsewhere it skips with its reason.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
@@ -685,6 +686,25 @@ describe("the toolbar seam", () => {
       await toolbarAction(page, { action: "fill", name: "Width", value: "320" });
       const { controls } = await toolbarAction(page, { action: "read" });
       assert.deepEqual([controls.Prompt, controls.Width], [{ role: "textbox", value: "make it taller", disabled: false }, { role: "spinbutton", value: "320", disabled: false }]);
+    });
+
+    test(`${engine}: reads a toolbar anew when a control goes while it is read, as "Send" does once sent`, async (t) => {
+      const proto = protoSession(t);
+      const site = await fixture(t, {
+        // A stand-in toolbar whose "Send" goes as its box's value, read first, is taken.
+        "/": `<!doctype html><meta charset="utf-8"><proto-overlay></proto-overlay><script>
+  const root = document.querySelector("proto-overlay").attachShadow({ mode: "open" });
+  root.innerHTML = '<div role="toolbar" aria-label="Prototype targets"><input type="number" aria-label="Width"><button>Send</button></div>';
+  Object.defineProperty(root.querySelector("input"), "value", { get: () => (root.querySelector("button")?.remove(), "320") });
+</script>`,
+      });
+      if (!(await proto.engine(t, engine))) return;
+      const browser = await playwright()[engine].launch({ headless: true });
+      t.after(() => browser.close());
+      const page = await browser.newPage();
+      await page.goto(site.url);
+      const { controls } = await toolbarAction(page, { action: "read" });
+      assert.deepEqual(controls, { Width: { role: "spinbutton", value: "320", disabled: false } });
     });
   }
 });

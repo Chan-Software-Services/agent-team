@@ -28,7 +28,8 @@
 //                              { drawn, collapsed, status, controls, aria }: each control by its
 //                              accessible name, { role, value, disabled }, a toggle's pressed, and
 //                              a combobox's options [{ value, text, disabled, title }], from
-//                              Playwright's aria snapshot of the element, which `aria` holds
+//                              Playwright's aria snapshot of the element, which `aria` holds, taken
+//                              anew when a control of it goes before it is read
 //   await pointerAction(page, { action, x, y, toX, toY })
 //                              the test seam's act of the page's mouse, trusted input in every
 //                              engine, in CSS pixels of the viewport: "move" to x, y, "click" there,
@@ -61,6 +62,7 @@ ${source("./overlay.js")}
 `;
 
 const actionTimeoutMs = 5_000;
+const readings = 10;
 const roles = ["combobox", "spinbutton", "textbox", "button"];
 
 export async function installOverlay(page, onMessage) {
@@ -92,9 +94,8 @@ function* nodes(list) {
   }
 }
 
-async function read(page) {
-  const overlay = page.locator("proto-overlay");
-  if ((await overlay.count()) === 0) return { drawn: false };
+// One reading of the toolbar, or null when a control of its snapshot is no longer there to be read.
+async function readOnce(overlay) {
   const aria = await overlay.ariaSnapshotJSON({ timeout: actionTimeoutMs });
   const controls = {};
   let status = null;
@@ -103,8 +104,8 @@ async function read(page) {
     if (node.role === "toolbar" && node.name === "Prototype targets") toolbar = true;
     if (node.role === "status") status = [...nodes(node.children ?? [])].filter((each) => each.role === "text").map((each) => each.text).join("") || node.text || null;
     if (!roles.includes(node.role) || !node.name) continue;
-    const control = overlay.getByRole(node.role, { name: node.name, exact: true });
-    controls[node.name] = await control.evaluate((field, role) => ({
+    // evaluateAll waits for nothing: a control that has gone answers none at once.
+    const found = await overlay.getByRole(node.role, { name: node.name, exact: true }).evaluateAll((fields, role) => fields.map((field) => ({
       role,
       value: field.tagName === "BUTTON" ? null : field.value,
       disabled: field.disabled,
@@ -112,9 +113,23 @@ async function read(page) {
       ...(field.tagName === "SELECT"
         ? { options: [...field.options].map((option) => ({ value: option.value, text: option.text, disabled: option.disabled, title: option.title || null })) }
         : {}),
-    }), node.role, { timeout: actionTimeoutMs });
+    })), node.role);
+    if (found.length === 0) return null;
+    if (found.length > 1) throw new Error(`the toolbar has ${found.length} controls of role ${node.role} named ${node.name}`);
+    [controls[node.name]] = found;
   }
   return { drawn: true, collapsed: !toolbar && "proto" in controls, status, controls, aria };
+}
+
+async function read(page) {
+  const overlay = page.locator("proto-overlay");
+  if ((await overlay.count()) === 0) return { drawn: false };
+  // The overlay draws its toolbar anew under a reading, as when a selection is sent.
+  for (let reading = 1; reading <= readings; reading++) {
+    const answer = await readOnce(overlay);
+    if (answer) return answer;
+  }
+  throw new Error(`the toolbar's controls kept changing through ${readings} readings`);
 }
 
 export async function toolbarAction(page, { action, name, value }) {
