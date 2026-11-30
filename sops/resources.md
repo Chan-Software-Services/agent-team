@@ -176,10 +176,11 @@ A user manager or a session list that does not answer is said in the reading (`"
 ## Learned costs
 
 So that admission can rest on what work costs on this machine, each reading also keeps what it saw running in `capacity/live.json`, and each item that ended adds one line to `capacity/costs.jsonl`: `{at, kind, peak_bytes, cpu_seconds, seconds, measure}`, its `measure` `docker` for a stack (`docker stats`' use) and `working_set` for the rest.
+A session's line also has `session`, the id `capacity/live.json` kept it under, and `task`, the task the readings placed it in, so a session's peak can be joined to its launch and its task; no other kind's line has them, no estimate reads them, and a session's line from before them is a sample as before.
 
 | Kind | Ends when | Its peak |
 | - | - | - |
-| `session:<role>` | the session list no longer has the session | the highest working set the readings saw its scope use (its tree's memory elsewhere) |
+| `session:<role>` | the session list no longer has the session | the highest working set the readings saw its scope use (its tree's memory elsewhere); its line also names its `session` and `task` |
 | `stack:<project>` | Docker no longer runs the stack | the highest memory the readings saw it use |
 | `gate` | no gate pipeline runs | the highest memory its daemon used while one ran |
 | `heavy:<kind>` | `team-heavy run` ends | the highest of its scope's working set, sampled every 10 seconds from the first look that reads any and once more inside the scope as the command ends (elsewhere its process tree's resident memory, its process group and every descendant of the command, one GNU `timeout` moved to a group of its own included, sampled the same way) |
