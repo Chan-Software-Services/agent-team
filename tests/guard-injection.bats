@@ -296,6 +296,16 @@ faults_for() {
   faults_for gate
 }
 
+# The role tests above are listed by hand, one per role, so a role added to GUARD_ROLES needs both.
+@test "every role of GUARD_ROLES has its injection test and its fault test" {
+  local role missing=''
+  for role in "${GUARD_ROLES[@]}"; do
+    grep -qx "  injection_for $role" "$BATS_TEST_FILENAME" || missing+="injection_for $role"$'\n'
+    grep -qx "  faults_for $role" "$BATS_TEST_FILENAME" || missing+="faults_for $role"$'\n'
+  done
+  assert_equal "$missing" ""
+}
+
 @test "each converted guard refuses a wrong argument, could not decide at arguments" {
   local role file guard line seen=' '
   load_checks
