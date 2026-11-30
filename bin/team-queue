@@ -109,21 +109,21 @@
 # it links each item that is not opened, that no other item takes, that waits on nothing (no waits:,
 # every after: met: a plan cites a waiting item for what lands before or after it, so a task that
 # builds one takes it by hand) and whose front matter it can rewrite to the one open task whose
-# tasks/T<n>/plan.md cites tasks/queued/<file> (any path ending so) outside its ## Not in scope
-# section, whose projects hold the item's and whom its from: does not name, writing opened: T<n> as
-# take does ("linked <file> to T<n>: its plan cites it"; an item two such plans cite is linked to
-# neither, which --check names); then it moves each finished item (its opened task merged whole or
-# closed, as above) into tasks/T<n>/queued/<file> ("moved <file> to tasks/T<n>/queued/: T<n>
-# merged", or "closed"), with each file it takes that is not finished itself, that no task opened
-# and that no item staying queued takes ("moved <file> to tasks/T<n>/queued/: <taker> takes it"; a
-# file two leaving items take goes with the first by name), leaving queued an item an unmerged close
-# left unbuilt, which --check names; then it rewrites the index when it changed ("wrote
-# tasks/queued/index.md: <n> files"). It prints one line per change, in that order, and nothing when
-# nothing changed, and with no tasks/queued/ it does nothing. It judges the queue first, then again
-# under the ledger's lock, where it makes the changes, through temporary files, as one commit of the
-# files it linked, moved and wrote alone, "chore: queued tidy". An item whose task's queued/ holds
-# its name already stays queued, with the files it takes, said on stderr ("left <file> queued:
-# tasks/T<n>/queued/<file> is there already"), and tidy exits 1 once the rest is made.
+# tasks/T<n>/plan.md cites tasks/queued/<file> (any path ending so), whose projects hold the item's
+# and whom its from: does not name, writing opened: T<n> as take does ("linked <file> to T<n>: its
+# plan cites it"; an item two such plans cite is linked to neither, which --check names); then it
+# moves each finished item (its opened task merged whole or closed, as above) into
+# tasks/T<n>/queued/<file> ("moved <file> to tasks/T<n>/queued/: T<n> merged", or "closed"), with
+# each file it takes that is not finished itself, that no task opened and that no item staying
+# queued takes ("moved <file> to tasks/T<n>/queued/: <taker> takes it"; a file two leaving items
+# take goes with the first by name), leaving queued an item an unmerged close left unbuilt, which
+# --check names; then it rewrites the index when it changed ("wrote tasks/queued/index.md: <n>
+# files"). It prints one line per change, in that order, and nothing when nothing changed, and with
+# no tasks/queued/ it does nothing. It judges the queue first, then again under the ledger's lock,
+# where it makes the changes, through temporary files, as one commit of the files it linked, moved
+# and wrote alone, "chore: queued tidy". An item whose task's queued/ holds its name already stays
+# queued, with the files it takes, said on stderr ("left <file> queued: tasks/T<n>/queued/<file> is
+# there already"), and tidy exits 1 once the rest is made.
 # list writes nothing. It says whether the level has room for one more task, read from
 # team-capacity plan --json (the file --plan names when the caller already holds one, as the
 # sweep does, which may be {error: <why>}, else its own run) and team-capacity costs --json: it
@@ -302,21 +302,6 @@ history_said() {
   echo "${0##*/}: cannot read the team home's history of tasks/queued/ ($(<"$1")), so each wait's age is its file's own time" >&2
 }
 
-# The queued files each plan cites outside its "## Not in scope" section (from that heading to the
-# next "## " one), where a plan names the work it leaves to another task, one "<plan>:tasks/queued/
-# <file>" line per citation, as grep -oH prints them: plan_cites <plan>...
-plan_cites() {
-  awk 'FNR == 1 { aside = 0 }
-    /^## / { aside = ($0 ~ /^## Not in scope[[:space:]]*$/) }
-    !aside {
-      line = $0
-      while (match(line, /tasks\/queued\/[A-Za-z0-9][A-Za-z0-9._-]*\.md/)) {
-        print FILENAME ":" substr(line, RSTART, RLENGTH)
-        line = substr(line, RSTART + RLENGTH)
-      }
-    }' "$@"
-}
-
 # Run one queue.jq program over every item, the ledger and what the items need: the registry's
 # project names, the files that left the queue (tasks/T<n>/queued/<file>), the queued files each
 # task's plan cites, today and now; the program sees $items (queue_items'), queue_items_of(<cards>)
@@ -335,7 +320,7 @@ queue_jq() {
     --slurpfile cards <(cards) \
     --arg names "$names" --arg registry_error "$registry_error" \
     --rawfile left <(find "$TEAM_HOME/tasks" -mindepth 3 -maxdepth 3 -type f -path "$TEAM_HOME/tasks/T*/queued/*.md" 2>/dev/null) \
-    --rawfile cites <( ((${#plans[@]} == 0)) || plan_cites "${plans[@]}" || true) \
+    --rawfile cites <( ((${#plans[@]} == 0)) || grep -oHE 'tasks/queued/[A-Za-z0-9][A-Za-z0-9._-]*\.md' -- "${plans[@]}" || true) \
     --rawfile current <(cat "$index" 2>/dev/null || true) \
     --arg today "$today" \
     'include "queue"; include "ledger";
