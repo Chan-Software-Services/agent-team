@@ -123,17 +123,19 @@ The rows, in order:
     files in the team home, passes): git, past its own options, running push, commit, fetch, merge,
     pull, update-ref or reset in or at the team home (TEAM_HOME from the hook's environment and the
     first line of ~/.config/agent-team/home, relative to HOME unless absolute, as bin/lib/team.sh
-    reads that file, both, each that names a directory, resolved): its directory (in a plain sequence, the cwd
-    and each cd or pushd before it in order, as the delete rows read it; else the cwd and any cd or
-    pushd target anywhere in the call; then each -C in turn), its --git-dir or --work-tree, or a
+    reads that file, both, each that names a directory, resolved): its directory (in a plain
+    sequence, the cwd and each cd or pushd before it in order, as the delete rows read it; else the
+    cwd and any cd or pushd target anywhere in the call; then the -C or --chdir of each env it runs
+    behind, the outermost first, and each of its own -C in turn), its --git-dir or --work-tree, or a
     GIT_DIR or GIT_WORK_TREE assigned before it (env's too), at or under the team home; or git push
-    whose repository (its --repo or first operand, its variables read) is a path, a file:// URL's
-    too, at or under it. An absolute path is judged after a -C the guard cannot read. Reason: the
-    team home's records change only through the team's own scripts, which run git there in their
-    own processes, never in a Bash call's text, and the assistant's own commits. A path the guard cannot read (a
-    substitution, a variable the call leaves unread, a relative path after a -C it cannot read) is
-    not judged, nor git's alias of one of those commands, a remote named for the team home's path,
-    a GIT_DIR exported by an earlier command, or another command that changes its refs.
+    whose repository (its first operand, or without one its --repo, as git takes them, its variables
+    read) is a path, a file:// URL's too, at or under it. An absolute path is judged after a -C the
+    guard cannot read. Reason: the team home's records change only through the team's own scripts,
+    which run git there in their own processes, never in a Bash call's text, and the assistant's own
+    commits. A path the guard cannot read (a substitution, a variable the call leaves unread, a
+    relative path after a -C it cannot read) is not judged, nor git's alias of one of those
+    commands, a remote named for the team home's path, a GIT_DIR exported by an earlier command, or
+    another command that changes its refs.
   cd-secrets, for a session with a role: cd or pushd whose first operand, as written, holds
     .config/agent-team, or for a worker .claude/channels, or for the assistant whose last
     component is discord or discord-assistant. Reason: they hold the team's keys and the Discord
@@ -214,7 +216,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from command_text import (  # noqa: E402
     ASSIGNMENT, call_commands, command_name, commands, from_wrappers, has_blank, heads, leads, read_command,
-    short_cluster,
+    long_options, short_cluster,
 )
 import delete_rules  # noqa: E402
 import kill_rules  # noqa: E402
@@ -872,20 +874,58 @@ GIT_PLACES = ("GIT_DIR", "GIT_WORK_TREE")
 
 
 def _push_repository(args):
-    """The repository a git push's words name, its --repo's or its first operand, or None."""
-    k = 0
+    """The repository a git push's words name: its first operand, which git takes over --repo, or
+    else its last --repo's value; None with neither."""
+    k, repo = 0, None
     while k < len(args):
         word = args[k]
         if word == "--":
-            return args[k + 1] if k + 1 < len(args) else None
+            return args[k + 1] if k + 1 < len(args) else repo
         if word.startswith("--repo="):
-            return word[len("--repo=") :]
-        if word == "--repo":
-            return args[k + 1] if k + 1 < len(args) else None
-        if not word.startswith("-"):
+            repo = word[len("--repo=") :]
+        elif word == "--repo":
+            repo = args[k + 1] if k + 1 < len(args) else repo
+            k += 1
+        elif not word.startswith("-"):
             return word
         k += 2 if word in PUSH_VALUED else 1
-    return None
+    return repo
+
+
+# env's long options, which getopt_long takes by any prefix that names one alone, and its short
+# options that take a value (command_text's STRING_OPTIONS reading of env).
+ENV_LONG = ("--chdir", "--unset", "--split-string", "--argv0", "--ignore-environment", "--null", "--block-signal",
+            "--default-signal", "--ignore-signal", "--list-signal-handling", "--debug", "--help", "--version")
+
+
+def _env_directories(command):
+    """The directories env's -C or --chdir (a prefix of it from --ch) moves the command to, from
+    each env it runs behind, the outermost first."""
+    for wrapper in command.wrappers:
+        if not wrapper or command_name(wrapper[0]) != "env":
+            continue
+        words, k = list(wrapper[1:]), 0
+        while k < len(words):
+            word = words[k]
+            name, joined, value = word.partition("=")
+            if word == "--" or not word.startswith("-") or word == "-":
+                break
+            if word.startswith("--"):
+                matched = long_options(name, ENV_LONG)
+                if matched == {"--chdir"} and joined:
+                    yield value
+                elif matched == {"--chdir"} and k + 1 < len(words):
+                    yield words[k + 1]
+                if matched in ({"--chdir"}, {"--unset"}, {"--split-string"}, {"--argv0"}) and not joined:
+                    k += 1
+            else:
+                _, flag, rest = short_cluster(word, "aCSu")
+                if flag is not None and not rest:
+                    rest = words[k + 1] if k + 1 < len(words) else ""
+                    k += 1
+                if flag == "C" and rest:
+                    yield rest
+            k += 1
 
 
 def _local_path(repository):
@@ -926,7 +966,7 @@ def _directories(command, context):
     cwd and each cd before it in order (delete_rules' reading); else the cwd and every cd target
     in the call; else, when a cd cannot be followed, the cwd and each that can be, or the cwd."""
     try:
-        return [base.path for base in delete_rules._bases(context, command)]
+        return [base.path for base in delete_rules.bases_at(context, command)]
     except delete_rules.Unread:
         pass
     try:
@@ -936,7 +976,7 @@ def _directories(command, context):
 
 
 def _in_team_home(paths, context):
-    return any(delete_rules._within(path, home) for path in paths for home in context.team_homes)
+    return any(delete_rules.within(path, home) for path in paths for home in context.team_homes)
 
 
 def _team_home_git(command, context):
@@ -952,7 +992,7 @@ def _team_home_git(command, context):
             continue
         dirs, places, name, args = parts
         bases = _directories(command, context)
-        for directory in dirs:
+        for directory in list(_env_directories(command)) + dirs:
             bases = _paths(directory, command, context, bases)
         places = places + [
             value for assignment in command.assignments

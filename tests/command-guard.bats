@@ -921,7 +921,10 @@ guard_in() {
       'git -C "$d" push '"$home"' HEAD:refs/heads/dev' 'git -C "$(pwd)" -C '"$home"' commit -m x' \
       'git -C "$d" --git-dir='"$home"'/.git push origin HEAD:dev' \
       'r='"$home"'; git push "$r" HEAD:refs/heads/dev' 'r='"$home"'; git push --repo="$r"' \
-      'r=file://'"$home"'; git push "$r" HEAD:dev'
+      'r=file://'"$home"'; git push "$r" HEAD:dev' \
+      "env -C $home git commit -m x" "env --chdir=$home git push origin HEAD:refs/heads/dev" \
+      "env -C $home bash -c 'git push'" "env -iC$home git fetch" "env --chdir ${home%/*} git -C ${home##*/} pull" \
+      "git push --repo=origin $home HEAD:refs/heads/dev" "git -C ~/wt push --repo origin $home HEAD:refs/heads/dev"
   done
   # A worker whose directory is in the team home.
   AGENT_TEAM_ROLE=builder guard_in "$home" -2 "git commit -m x"
@@ -969,7 +972,8 @@ guard_in() {
     "git -C $home diff origin/dev" "cd $home && git log -1" "grep -rn 'git push' $home/tasks" \
     "git -C ~/wt fetch $home dev" "git push https://github.com/o/r HEAD:x" "git push git@github.com:o/r.git HEAD:x" \
     "cd $home/tasks && ls; cd $HOME/wt && git commit -m x" "cd $home && git log -1; cd ~/wt && git push origin HEAD" \
-    'r=origin; git push "$r" HEAD:feat/T1-x'; do
+    'r=origin; git push "$r" HEAD:feat/T1-x' "env -C ~/wt git commit -m x" "env -C $home git log -1" \
+    "git push --repo=$home origin HEAD:feat/T1-x"; do
     for role in builder ops ""; do
       AGENT_TEAM_ROLE=$role guard -0 "$command"
       assert_equal "$stderr" ""
