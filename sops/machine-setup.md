@@ -100,7 +100,7 @@ Last, `servers/install` puts the pinned MCP servers in `~/agent-team/servers/nod
 
 ### Stage 5: projects
 
-`~/agent-team/bin/team-bootstrap --stage projects`: each project in `projects.toml` cloned from `https://github.com/<repo>.git` to its registry path (treehouse names its pool from that exact origin, so the registry's slots hold here), its task directory added to `.git/info/exclude` (and, for a git pool, `.claude/worktrees/`, where `team-open` makes its worktrees on demand, with the folder of any registered slot inside the checkout, each unless git already ignores it), and for a no-mistakes project `.scratch/gate/` there too, where the gate's agents make their scratch, unless git already ignores it, and `no-mistakes init`.
+`~/agent-team/bin/team-bootstrap --stage projects`: each project in `projects.toml` cloned from `https://github.com/<repo>.git` to its registry path (treehouse names its pool from that exact origin, so the registry's slots hold here), its task directory added to `.git/info/exclude` (and, for a git pool, `.claude/worktrees/`, where `team-open` makes its worktrees on demand, with the folder of any registered slot inside the checkout, each unless git already ignores it), and for a no-mistakes project `.scratch/gate/` there too, where the gate's agents make their scratch, unless git already ignores it, and `no-mistakes init` when it has no gate.
 
 - It needs the GitHub login from stage 1; a missing one stops it, and stage 1's step 4 is the fix.
 - A folder already in a project's way is Daniel's: show the doctor's line and ask whether to move it.
