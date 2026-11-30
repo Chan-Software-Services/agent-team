@@ -191,10 +191,12 @@ def numbers_fixed($contract):
 # The shapes team-log holds beyond the contract's types, each *_problems def yielding
 # "<value>: <problem>" lines.
 
-# The finding kinds a review's findings counts, and the guarded areas its guarded may name, the
+# The finding kinds a review's findings counts, the serious ones first, which alone send a review
+# back (one that counts none of them is a pass), and the guarded areas its guarded may name, the
 # areas of bin/lib/guarded in its order; dependencies and settings are retired (T276), so a review
 # logged before naming them holds nothing back.
-def finding_kinds: ["blocking", "correctness", "security", "real-data", "note-change", "note-before"];
+def serious_kinds: ["blocking", "correctness", "security", "real-data"];
+def finding_kinds: serious_kinds + ["note-change", "note-before"];
 def guarded_areas: ["ci", "migrations", "deploy", "permissions", "secrets", "guardrails"];
 
 # How a review's findings, an object, is not the count of each finding kind, exactly.
@@ -205,8 +207,9 @@ def findings_problems:
     (finding_kinds[] | select(in($findings) | not) | "\(.): missing"),
     (keys_unsorted[] | select(IN(finding_kinds[]) | not) | "\(.): not a finding kind");
 
-# How a review's before, a list, is not the numbers of its plain before notes, each once.
-def before_problems:
+# How a list of a review's finding numbers (change, before or widening) holds something other than
+# whole numbers above 0, each once.
+def finding_numbers_problems:
   (.[] | select(type != "number" or . < 1 or . != floor) | "\(tojson): not a finding number"),
   (map(numbers) | group_by(.) | .[] | select(length > 1) | "\(first): listed twice");
 

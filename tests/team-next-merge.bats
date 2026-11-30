@@ -371,8 +371,8 @@ merge on the default word: run team-merge T7 for $url at $sha, agent-review succ
   live b0000001 120000
   echo "# review" >"$wt/.scratch/task/review.md"
   back=${counts/correctness:0/correctness:1}
-  back=${back/note-change:0/note-change:2}
-  local why="the pass counts 1 correctness and 2 note-change findings, which go back to the builder before the merge (step 5), so there is no merge yet: run it again with --sent-back <their numbers>, and the round goes as a DONE findings' does, through the holder or builder-round"
+  back="${back/note-change:0/note-change:2} change=2,3"
+  local why="the pass counts 1 correctness finding, which goes back to the builder before the merge (step 5), so there is no merge yet: run it again with --sent-back <their numbers>, and the round goes as a DONE findings' does, through the holder or builder-round"
   refused "$why" T7 -- "T7 DONE pass $url $back before=none guarded=none"
   refused "$why" T7 --sent-back none -- "T7 DONE pass $url $back before=none guarded=none"
   refused "the pass counts 1 security finding, which goes back" T7 -- "T7 DONE pass $url ${counts/security:0/security:1} before=none guarded=none"

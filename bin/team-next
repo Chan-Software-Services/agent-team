@@ -15,8 +15,9 @@
 #   --relay      with an ops session's DONE, the Discord id of the message that relayed its answer,
 #                logged as its done's relay, as team-log --from-message takes it
 #   --sent-back  with a DONE findings message, required, the numbers sent back (none for none), logged
-#                as the review's sent_back; with a DONE pass, the findings it counts that go back
-#                before the merge, required while it counts any
+#                as the review's sent_back; with a DONE pass, the numbers that go back before the
+#                merge, required while it counts a blocking, correctness, security or real-data
+#                finding. A review that counts only plain notes passes and sends nothing back
 #   --next       with a builder's DONE <NN> or --fill, the ticket to launch next (first) instead of
 #                the lowest-numbered ready one; a ticket with a Waits for: line is launched only so
 #   --fill       relaunch each running ticket's stowed or crashed builder, then launch the ready
@@ -188,9 +189,9 @@
 # since its phase merged at <ts>", "so its first reviewer needs --checks <file>, ..."), the
 # PR's url and head (a PR, which on a gated project team-brief briefs as a review of that PR) or
 # the reported head (review-ready; no pr); after one, it is
-# rereview, or verify when the latest review sent findings back and either counted
-# none but plain notes or reviewed the head this message reports (a round that only edited the PR
-# body), --template choosing instead, and a DONE merged always a rereview; it is named
+# rereview, or verify when the latest review sent findings back and reviewed the head this message
+# reports (a round that only edited the PR body), --template choosing instead, and a DONE merged
+# always a rereview; it is named
 # rereview-<k>, the lowest k from 2 whose brief no launch read, and takes the PR's url and head (a
 # PR) or the reported head (review-ready), the rest derived by team-brief (a DONE merged's head
 # from GitHub, and its since naming the merge's conflicted files), --since added after the
@@ -202,8 +203,8 @@
 # all its launches.
 # A reviewer's DONE pass or DONE findings launches nothing: refused, before anything is logged,
 # when the task has no plan-approved, a DONE findings without --sent-back, a pass that counts a
-# blocking, correctness, security, real-data or note-change finding with no --sent-back list of
-# them (they go back before the merge, so it prints no merge line), and a pass whose PR head on
+# blocking, correctness, security or real-data finding with no --sent-back list of the numbers
+# that go back (before the merge, so it prints no merge line), and a pass whose PR head on
 # GitHub is not the reviewed head, naming both (exit 75 when GitHub cannot be read); on a project
 # whose agent-review the reviewer App posts, a verdict whose --from is not the session id of the
 # latest reviewer launch in the verdict's project (team-log's refusal, naming it). The verdict's
@@ -364,9 +365,9 @@
 # The churn rule: when this review sent back a finding its widening= marks (one in what the last
 # fix added), the task's previous review in the verdict's project (project_reviews: the latest
 # made there before this one, on a rerun the latest before the line that holds it, another
-# repository's review standing between them being none of this chain) sent back one of its own, and every finding this one sent back
-# outside its widening may be a plain note, the last line is instead "churn: findings <W> of the
-# review of <head> sit in what the fix since the last review added, as findings <P> of the
+# repository's review standing between them being none of this chain) sent back one of its own, and
+# this one sent back nothing outside its widening, the last line is instead "churn: findings <W> of
+# the review of <head> sit in what the fix since the last review added, as findings <P> of the
 # review of <previous head> did: decide whether to narrow them (the holder makes each a
 # documented limit in the code's header instead of widening the fix, and the next rereview's
 # --since says so), revert the fix that widened, or run one more round: <the line above>", each
@@ -374,11 +375,9 @@
 # "the review found guarded areas <them>, so ask Daniel with team-ask T<n> <an id> --file <the
 # question>" for decide when its guarded names guardrails, permissions or secrets. Nothing is
 # launched either way. Its documented limit: the counts do not say which number is which kind,
-# so a sent-back finding outside widening is taken as a plain note only when the review counts
-# no blocking, correctness, security or real-data finding, and a round whose serious findings
-# are all widening but which sends back a plain note outside it is a plain fix round. A verify
-# review, or a first review, marks no widening, so either breaks a chain, and so does a phase's
-# first review, which follows a pass.
+# so a round whose serious findings are all widening but which sends back a plain note outside
+# it is a plain fix round. A verify review, or a first review, marks no widening, so either breaks
+# a chain, and so does a phase's first review, which follows a pass.
 # A PAUSED stowed (its reason the word stowed, alone or with more after it) hands on the round of
 # the stowed builder's project: its launch's (the paused's session, as team-log names the sender),
 # else the task's latest builder launch's. While the latest review made in that project
@@ -1035,8 +1034,7 @@ json_vars --ledger kind='$message | gsub("^\\s+"; "") | [splits("\\s+")] | .[1:3
   | if . == "PAUSED" and any($parsed[]; .event == "paused" and park_cause == "stow")
     then "PAUSED stowed" else tostring end' \
   back='$parsed | map(select(.event == "review")) | first | select((.sent_back // []) == [])
-    | [(.findings // {}) as $f | "blocking", "correctness", "security", "real-data", "note-change"
-        | select(($f[.] // 0) > 0) | {kind: ., n: $f[.]}]
+    | [(.findings // {}) as $f | serious_kinds[] | select(($f[.] // 0) > 0) | {kind: ., n: $f[.]}]
     | select(. != []) | (map(.n) | add) as $total
     | map("\(.n) \(.kind)") | (if length < 2 then join("") else "\(.[:-1] | join(", ")) and \(.[-1])" end)
     | "\(.) finding\(if $total == 1 then ", which goes" else "s, which go" end) back"' \
@@ -1090,7 +1088,8 @@ refusal=''
 json_vars --ledger refusal='[launch_refusal($task; $role; [])] | join("; ")' -- --arg task "$task" --arg role "$launch_role" <<<"$events"
 [[ -z $refusal ]] || die "$refusal"
 # A pass that counts a finding which goes back before the merge (a blocking, correctness, security
-# or real-data one, or a plain note on a changed line) takes --sent-back with them, never a merge.
+# or real-data one) takes --sent-back with them, never a merge. One that counts only plain notes
+# sends nothing back: team-log refuses a --sent-back list on it, before anything is logged.
 if [[ $kind == "DONE pass" ]]; then
   [[ -z $back ]] ||
     die "the pass counts $back to the builder before the merge (step 5), so there is no merge yet: run it again with --sent-back <their numbers>, and the round goes as a DONE findings' does, through the holder or builder-round"
@@ -1727,10 +1726,8 @@ if [[ $handoff == verdict ]]; then
         | ([project_reviews($project)[] | select($at == null or . < $at)] | last | if . == null then null else $events[.] end) as $prev
         | ($review | sent_widening) as $w
         | (($prev // {}) | sent_widening) as $p
-        | ($review.findings // {}) as $f
-        | any("blocking", "correctness", "security", "real-data"; ($f[.] // 0) > 0) as $serious
         | any(($review.sent_back // [])[]; IN($w[]) | not) as $outside
-        | select($w != [] and $p != [] and (($serious and $outside) | not))
+        | select($w != [] and $p != [] and ($outside | not))
         | {w: $w, p: $p, short: $review.head[:8], prev_short: $prev.head[:8],
            areas: [($review.guarded // [])[] | select(IN("guardrails", "permissions", "secrets"))]}' \
         -c --argjson review "$review" --argjson held "$held" --arg project "$launch_project" <<<"$events") || exit 1
@@ -1856,9 +1853,7 @@ if [[ $handoff == review ]]; then
     elif [[ $kind == "DONE merged" ]]; then
       template=rereview
     else
-      template=$(ledger_jq 'if ($latest.sent_back // []) != []
-          and ((($latest.findings // {}) as $f | ["blocking", "correctness", "security", "real-data"] | all(.[]; $f[.] == 0))
-            or same_head($latest.head; $head))
+      template=$(ledger_jq 'if ($latest.sent_back // []) != [] and same_head($latest.head; $head)
         then "verify" else "rereview" end' -nr --argjson latest "$latest" --arg head "$head")
     fi
     [[ $template == rereview || $kind != "DONE merged" ]] ||

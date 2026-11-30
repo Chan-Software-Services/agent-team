@@ -73,13 +73,29 @@ SH
   assert_contains "$(tail -n 1 <<<"$output")" "T7 the review of ${later:0:8} passed: go on with your delivery"
 }
 
+@test "a pass counting only plain notes needs no --sent-back: logged with its change and before notes, and the checks wait armed" {
+  local count notes='findings=blocking:0,correctness:0,security:0,real-data:0,note-change:2,note-before:1'
+  local message="T7 DONE pass $url $notes change=3,5 before=7 guarded=none"
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 120000
+  refused "a review that counts only plain notes passes: its notes are queued as the task's review-notes follow-up, never sent back" \
+    T7 --sent-back 3,5 -- "$message"
+  count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  run_bin -0 --separate-stderr team-next T7 -- "$message"
+  assert_equal "$(logged_from $((count + 1)) | jq -c 'select(.event == "review") | {verdict, head, change, before, sent_back}')" \
+    "$(jq -cn --arg h "$sha" '{verdict: "pass", head: $h, change: [3, 5], before: [7], sent_back: null}')"
+  assert_equal "$(tail -n 1 <<<"$output")" "$(arm_line "$sha")"
+  assert_equal "$(bg_calls)" ""
+}
+
 @test "a findings verdict needs --sent-back, logs it as numbers and routes the findings to the holder under 250k" {
   local count
   reviewing "$sha"
   pr_on_github "$sha"
   live b0000001 120000
   refused "a DONE findings needs --sent-back <list>, the numbers that go back to the builder (none for no fix round)" \
-    T7 -- "T7 DONE findings .scratch/task/review.md $counts before=none guarded=none"
+    T7 -- "T7 DONE findings .scratch/task/review.md ${counts/blocking:0/blocking:2} before=none guarded=none"
   count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
   run_bin -0 --separate-stderr team-next T7 --sent-back 3,5 -- "T7 DONE findings .scratch/task/review.md ${counts/blocking:0/blocking:2} before=none guarded=none"
   assert_equal "$(logged_from $((count + 1)) | jq -c 'select(.event == "review") | {verdict, head, sent_back}')" \
@@ -107,7 +123,7 @@ SH
   assert_equal "$(tail -n 1 <<<"$output")" \
     "T7-builder b0000001 is gone: recover it (the recover-worker skill), then send it T7 STOW; its PAUSED stowed goes to team-next, which launches the round"
   # Nothing sent back: no round.
-  run_bin -0 --separate-stderr team-next T7 --sent-back none -- "T7 DONE findings .scratch/task/review.md ${counts/note-before:0/note-before:1} before=2 guarded=none"
+  run_bin -0 --separate-stderr team-next T7 --sent-back none -- "T7 DONE findings .scratch/task/review.md ${counts/blocking:0/blocking:1} before=none guarded=none"
   assert_equal "$(tail -n 1 <<<"$output")" "no hand-off: the review sent nothing back, so there is no fix round"
 }
 
@@ -244,7 +260,7 @@ The PR's failures, \`test-shards (2)\` and \`lint\`, are \`blocking\` findings o
   rereviewing "$fix" '[1, 2]'
   look_red "$fix"
   run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- \
-    "T7 DONE pass $url ${counts/note-change:0/note-change:1} before=none guarded=none"
+    "T7 DONE pass $url ${counts/correctness:0/correctness:1} before=none guarded=none"
   assert_equal "$(tail -n 1 <<<"$output")" \
     "$(fix_line 3 ".scratch/task/rereview-2.md, and the failed checks test-shards (2) and lint of ${fix:0:8} in $TEAM_HOME/tasks/T7/ci-${fix:0:8}.md")"
   assert_equal "$(jq -c 'select(.event == "ci") | [.head, .outcome, .look]' "$TEAM_HOME/ledger.jsonl")" \
@@ -328,7 +344,7 @@ rereviewing() {
     "$(churn_line 3 "$fix" "1 and 2" decide "$(fix_line 3 .scratch/task/rereview-2.md)")"
 }
 
-@test "a widening round after a review that sent back none, a widening one not sent back, or a serious finding outside widening, prints the plain fix line" {
+@test "a widening round after a review that sent back none, a widening one not sent back, or a finding sent back outside widening, prints the plain fix line" {
   local fix ledger=$BATS_TEST_TMPDIR/ledger-before earlier
   fix=$(commit two.txt "fix: findings 1 and 2")
   cp "$TEAM_HOME/ledger.jsonl" "$ledger"
@@ -341,8 +357,8 @@ rereviewing() {
       "T7 DONE findings .scratch/task/rereview-2.md ${counts/blocking:0/blocking:1} before=none guarded=none widening=3"
     assert_equal "$(tail -n 1 <<<"$output")" "$(fix_line 3 .scratch/task/rereview-2.md)"
   done
-  # After a widening round: this one's widening finding not sent back, and one that counts a
-  # blocking finding outside its widening.
+  # After a widening round: this one's widening finding not sent back, and one that sends back a
+  # finding outside its widening.
   cp "$ledger" "$TEAM_HOME/ledger.jsonl"
   rereviewing "$fix" '[1, 2]' '{widening: [2]}'
   run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- \
@@ -353,14 +369,14 @@ rereviewing() {
   run_bin -0 --separate-stderr team-next T7 --sent-back 3,5 -- \
     "T7 DONE findings .scratch/task/rereview-2.md ${counts/blocking:0/blocking:1} before=none guarded=none widening=3"
   assert_equal "$(tail -n 1 <<<"$output")" "$(fix_line "3 and 5" .scratch/task/rereview-2.md)"
-  # The same round with its one finding outside widening a plain note, and no serious finding
-  # counted, is churn.
+  # The counts do not say which number is which kind, so a plain note sent back outside widening
+  # beside a serious finding in it is a plain fix round too.
   cp "$ledger" "$TEAM_HOME/ledger.jsonl"
   rereviewing "$fix" '[1, 2]' '{widening: [2]}'
+  local mixed=${counts/blocking:0/blocking:1}
   run_bin -0 --separate-stderr team-next T7 --sent-back 3,5 -- \
-    "T7 DONE findings .scratch/task/rereview-2.md ${counts/note-change:0/note-change:2} before=none guarded=none widening=3"
-  assert_equal "$(tail -n 1 <<<"$output")" \
-    "$(churn_line 3 "$fix" 2 decide "$(fix_line "3 and 5" .scratch/task/rereview-2.md)")"
+    "T7 DONE findings .scratch/task/rereview-2.md ${mixed/note-change:0/note-change:1} change=5 before=none guarded=none widening=3"
+  assert_equal "$(tail -n 1 <<<"$output")" "$(fix_line "3 and 5" .scratch/task/rereview-2.md)"
 }
 
 @test "a pass that sends back widening findings on the second widening round in a row prints the churn line" {
@@ -368,7 +384,7 @@ rereviewing() {
   fix=$(commit two.txt "fix: findings 1 and 2")
   rereviewing "$fix" '[1, 2]' '{widening: [1]}'
   run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- \
-    "T7 DONE pass $url ${counts/note-change:0/note-change:1} before=none guarded=none widening=3"
+    "T7 DONE pass $url ${counts/correctness:0/correctness:1} before=none guarded=none widening=3"
   assert_equal "$(tail -n 1 <<<"$output")" \
     "$(churn_line 3 "$fix" 1 decide "$(fix_line 3 .scratch/task/rereview-2.md)")"
   [[ $output != *merge* ]]
