@@ -12,9 +12,10 @@
 #   2. nothing unless codegraph is on PATH;
 #   3. nothing unless the directory has a .codegraph/ directory at its root, the project's own sign
 #      that Daniel chose CodeGraph for it, so a project that did not is never indexed;
-#   4. `codegraph status --json <dir>`, then one step: `codegraph init <dir>` when it reports the
-#      directory uninitialised, without --yes, whose default would install git sync hooks where
-#      file watching is off; `codegraph index <dir>`, a full rebuild, when it recommends a re-index
+#   4. `codegraph status --json <dir>`, then at most one step: none while it reports another
+#      process rebuilding the index, which holds CodeGraph's rebuild lock; `codegraph init <dir>`
+#      when it reports the directory uninitialised, without --yes, whose default would install git
+#      sync hooks where file watching is off; `codegraph index <dir>`, a full rebuild, when it recommends a re-index
 #      (an older CodeGraph built the index, which a sync does not mend, since it re-reads changed
 #      files only) or the last index run did not complete; else `codegraph sync <dir>`;
 #   5. `codegraph status --json <dir>` again: the index is stale when it is uninitialised, a
@@ -61,12 +62,15 @@ read_status() {
 }
 
 read_status
-step=$(jq -r 'if .initialized == false then "init"
+step=$(jq -r 'if .rebuildInProgress == true then "none"
+  elif .initialized == false then "init"
   elif .index.reindexRecommended == true or (.index.state | IN("indexing", "partial", "failed")) then "index"
   else "sync" end' <<<"$status" 2>/dev/null) || step=sync
-code=0
-timeout "$step_seconds" codegraph "$step" "$dir" >/dev/null 2>&1 </dev/null || code=$?
-((code == 0)) || failed "codegraph $step $dir" "$code"
+if [[ $step != none ]]; then
+  code=0
+  timeout "$step_seconds" codegraph "$step" "$dir" >/dev/null 2>&1 </dev/null || code=$?
+  ((code == 0)) || failed "codegraph $step $dir" "$code"
+fi
 
 read_status
 why=$(jq -r '[

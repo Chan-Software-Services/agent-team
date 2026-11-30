@@ -123,6 +123,25 @@ status --json <dir>"
   done
 }
 
+@test "while another process rebuilds the index it runs no step, and says the index is stale because of that rebuild" {
+  project indexed
+  # As 1.6.5 does: status reports the running rebuild, and a second index is refused at its lock.
+  stub_script codegraph <<'EOF'
+if [[ $1 == status ]]; then
+  jq -cn '{initialized: true, pendingChanges: {added: 0, modified: 0, removed: 0}, rebuildInProgress: true,
+    index: {reindexRecommended: false, state: "indexing"}}'
+elif [[ $1 == index ]]; then
+  echo "Another index rebuild is already in progress." >&2
+  exit 1
+fi
+EOF
+  sync_hook
+  assert_equal "$stderr" ""
+  assert_equal "$(calls)" "status --json <dir>
+status --json <dir>"
+  assert_equal "$output" "CodeGraph: this worktree's index is stale (another rebuild is running; its last index run is indexing), so its answers may miss or misplace code; check them against the files, or locate code as usual."
+}
+
 @test "an index still stale after its step gets one line saying why" {
   project indexed stale 1 sticky 1
   sync_hook

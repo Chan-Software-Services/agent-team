@@ -21,7 +21,7 @@ It runs no `codegraph` command and always exits 0, within the hook's 10-second t
 ## Who keeps the index
 
 `bin/hooks/codegraph-sync`, a SessionStart hook of every worker session (`settings/worker.json`), runs at the same time as this toolkit's, so a slot's index is up to date for every session the user CLAUDE.md's CodeGraph section points at it, in either arm of a trial.
-For a planner, builder or reviewer in a directory with a `.codegraph/` directory and `codegraph` on PATH, it runs `codegraph init` on an uninitialised directory, `codegraph index` (a full rebuild) when `codegraph status --json` recommends a re-index or the last index run did not complete, and `codegraph sync` otherwise.
+For a planner, builder or reviewer in a directory with a `.codegraph/` directory and `codegraph` on PATH, it runs nothing while `codegraph status --json` reports another process rebuilding the index, else `codegraph init` on an uninitialised directory, `codegraph index` (a full rebuild) when `codegraph status --json` recommends a re-index or the last index run did not complete, and `codegraph sync` otherwise.
 A rebuild is what an upgrade of CodeGraph needs: each release from 1.6.1 to 1.6.5 changed what indexing writes, a sync re-reads only changed files, and `status` flags an index an older version built until `codegraph index` rebuilds it.
 It prints nothing on a fresh index, one line saying why when the index is still stale after its step, and one line naming the command and its exit status when one fails or runs past its time limit; its header gives the limits.
 `tests/codegraph-sync.bats` checks it on a stub `codegraph`.
