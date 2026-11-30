@@ -415,7 +415,7 @@ EOF
   local setting="agent_path_override: {opencode: $wrapper}" tools="$CODE_CHECKOUT/bin/team-bootstrap --stage tools"
   tools_at arch
   run_bin -0 team-doctor
-  assert_equal "$(line_of gate-agent)" "PASS gate-agent: config.yaml runs the gate on opencode through ~/.no-mistakes/bin/opencode-gate, the code's bin/lib/opencode-gate, and opencode is installed"
+  assert_equal "$(line_of gate-agent)" "PASS gate-agent: config.yaml runs the gate on opencode through ~/.no-mistakes/bin/opencode-gate, the code's bin/lib/opencode-gate, opencode is installed, and its command-guard plugin refused a probe's denied bash call"
   # The flow form, quoted, is read too; a comment after it is not part of the path.
   printf '%s\n' 'agent: opencode' "agent_path_override: {codex: /x/codex, opencode: \"$wrapper\"} # the gate's" >"$config"
   run_bin -0 team-doctor
@@ -473,6 +473,40 @@ EOF
   tools_at macos
   run_bin -1 team-doctor
   assert_equal "$(line_of gate-agent)" "FAIL gate-agent: ~/.no-mistakes/bin/opencode-gate is not installed; fix: $install"
+}
+
+@test "on an opencode gate the gate-agent line passes only when a probe's denied bash call is refused by the command-guard plugin" {
+  only_checks 170-gate-agent.sh
+  tools_at arch
+  local fail="FAIL gate-agent: config.yaml runs the gate on opencode through ~/.no-mistakes/bin/opencode-gate, but a probe of its command-guard plugin on a fake model failed: "
+  local fix="; fix: keep opencode at the tool opencode line's pin (OpenCode 2 runs no plugin written for 1, so bin/lib/opencode-guard.js needs its port first), fix what the probe names, then run team-doctor again"
+  local guard=$CODE_CHECKOUT/bin/hooks/command-guard
+  # The wrapper's opencode runs the plugin, which runs the code's command-guard on each call.
+  run_bin -0 team-doctor
+  assert_contains "$(line_of gate-agent)" "PASS gate-agent: "
+  assert_contains "$(line_of gate-agent)" ", and its command-guard plugin refused a probe's denied bash call"
+  # An opencode that runs no plugin, as OpenCode 2 runs none written for 1: the denied call runs.
+  FAKE_OPENCODE_PLUGINS=off run_bin -1 team-doctor
+  assert_contains "$(line_of gate-agent)" "${fail}the probe's denied bash call (rm -rf $TMPDIR/"
+  assert_contains "$(line_of gate-agent)" "/opencode-probe/denied-target) ran, so nothing refused it: opencode ran no command-guard plugin before it, or command-guard passed it, so the gate's agents may run unguarded$fix"
+  # A command-guard that passes every call: the denied call runs too.
+  rm "$guard"
+  printf '%s\n' '#!/usr/bin/env bash' 'cat >/dev/null' >"$guard"
+  chmod +x "$guard"
+  run_bin -1 team-doctor
+  assert_contains "$(line_of gate-agent)" "/opencode-probe/denied-target) ran, so nothing refused it:"
+  # One that refuses every call refuses the allowed one too.
+  printf '%s\n' '#!/usr/bin/env bash' 'cat >/dev/null' 'echo "Blocked by command-guard: everything" >&2' 'exit 2' >"$guard"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of gate-agent)" "${fail}the probe's allowed bash call did not run (it ended error: Blocked by command-guard: everything), so the guard refuses what it should pass, so the gate's agents may run unguarded$fix"
+  # An opencode that ends before it asks the model, its last line named.
+  echo '[[ ${1:-} != run ]] || { echo "Error: no provider loaded" >&2; exit 1; }' >"$TOOL_ANSWERS/opencode.wrap.sh"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of gate-agent)" "${fail}opencode never asked the probe's model for a reply (opencode exited 1, its last line: Error: no provider loaded), so the gate's agents may run unguarded$fix"
+  # With no node, the probe cannot run.
+  answer "node --version"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of gate-agent)" "FAIL gate-agent: node is not installed, so the probe of the gate's command-guard plugin cannot run; fix: the tool node line's fix"
 }
 
 @test "on a Claude gate the gate-agent line requires --settings naming a file with commit attribution off" {

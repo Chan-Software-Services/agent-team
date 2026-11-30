@@ -264,6 +264,7 @@ Each `team-<name>` command becomes `team <name>` of `team-cli` unless its line s
 | `bin/lib/notices.sh` | `team-core` | `interface` | `Notifier` |
 | `bin/lib/opencode-gate` | stays | `none` | The gate's opencode wrapper |
 | `bin/lib/opencode-guard.js` | stays | `none` | An opencode plugin |
+| `bin/lib/opencode-probe.mjs` | stays | `none` | The doctor's probe of that plugin through opencode |
 | `bin/lib/outbound.py` | `team-guard` | `platform` | |
 | `bin/lib/platform.sh` | `team-platform` | `platform` | Retires: Rust needs no GNU tools on macOS |
 | `bin/lib/prices.json` | `team-model` | `none` | Config: model prices |
