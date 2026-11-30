@@ -904,7 +904,7 @@ guard_in() {
 # call's text.
 @test "a worker's or gate agent's git push, commit, fetch, merge, pull, update-ref or reset run in or at the team home, or a push into it, is refused" {
   mkdir -p "$TEAM_HOME/.git" "$TEAM_HOME/tasks" "$HOME/wt"
-  local role home=$TEAM_HOME
+  local role home=$TEAM_HOME nl=$'\n'
   for role in planner builder reviewer ops ""; do
     refuses_as "$role" "$HOME_GIT" "" \
       "git -C $home push --dry-run origin HEAD:refs/heads/wip/T0-probe" "git -C '$home' commit -m x" \
@@ -924,9 +924,16 @@ guard_in() {
       'r=file://'"$home"'; git push "$r" HEAD:dev' \
       "env -C $home git commit -m x" "env --chdir=$home git push origin HEAD:refs/heads/dev" \
       "env -C $home bash -c 'git push'" "env -iC$home git fetch" "env --chdir ${home%/*} git -C ${home##*/} pull" \
-      "git push --repo=origin $home HEAD:refs/heads/dev" "git -C ~/wt push --repo origin $home HEAD:refs/heads/dev"
+      "git push --repo=origin $home HEAD:refs/heads/dev" "git -C ~/wt push --repo origin $home HEAD:refs/heads/dev" \
+      "env -C ~/wt bash -c 'cd $home${nl}git commit -m x'" "env --chdir=/tmp sh -c \"cd $home${nl}git push origin HEAD:refs/heads/dev\"" \
+      "env -C \"\$d\" bash -c 'cd $home${nl}git commit -m x'" \
+      "git push -qo ci.skip $home HEAD:refs/heads/dev" "git -C ~/wt push --recurse-submodules check $home HEAD:dev" \
+      "git push --repo=$home -qo ci.skip" "git push --repo $home --recurse-submodules no" "git push --rep=$home"
   done
-  # A worker whose directory is in the team home.
+  # A worker whose directory is in the team home, or whose env moves it there: env keeps the last
+  # directory it is given, read from where env starts.
+  AGENT_TEAM_ROLE=builder guard_in "$home" -2 "env -C /tmp -C . git commit -m x"
+  AGENT_TEAM_ROLE=builder guard_in "${home%/*}" -2 "env -C /tmp -C ${home##*/} git commit -m x"
   AGENT_TEAM_ROLE=builder guard_in "$home" -2 "git commit -m x"
   assert_equal "${stderr%%$'\n'*}" "Blocked by command-guard: $HOME_GIT; a guardrail, so report it as BLOCKED and do not reach it another way."
   AGENT_TEAM_ROLE=reviewer guard_in "$home/tasks" -2 "git fetch -q origin"
@@ -965,7 +972,7 @@ guard_in() {
 
 @test "a git call elsewhere and a read of the team home pass the team home row" {
   mkdir -p "$TEAM_HOME/.git" "$TEAM_HOME/tasks" "$HOME/wt"
-  local home=$TEAM_HOME command role
+  local home=$TEAM_HOME command role nl=$'\n'
   for command in "git push origin feat/T1-x" "git -C ~/wt push -u origin HEAD" "git -C ~/wt commit -m 'git -C $home push'" \
     "git -C ~/wt fetch origin && git -C ~/wt merge --ff-only origin/feat/T1-x" "git -C ~/wt reset --hard HEAD~1" \
     "git -C $home log --oneline -5" "git -C $home status -sb" "git -C $home show HEAD:ledger.jsonl | tail -1" \
@@ -973,7 +980,8 @@ guard_in() {
     "git -C ~/wt fetch $home dev" "git push https://github.com/o/r HEAD:x" "git push git@github.com:o/r.git HEAD:x" \
     "cd $home/tasks && ls; cd $HOME/wt && git commit -m x" "cd $home && git log -1; cd ~/wt && git push origin HEAD" \
     'r=origin; git push "$r" HEAD:feat/T1-x' "env -C ~/wt git commit -m x" "env -C $home git log -1" \
-    "git push --repo=$home origin HEAD:feat/T1-x"; do
+    "git push --repo=$home origin HEAD:feat/T1-x" "env -C $home bash -c 'cd ~/wt${nl}git commit -m x'" \
+    "env -C $home -C . git commit -m x"; do
     for role in builder ops ""; do
       AGENT_TEAM_ROLE=$role guard -0 "$command"
       assert_equal "$stderr" ""
