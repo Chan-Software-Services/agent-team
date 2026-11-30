@@ -1,5 +1,5 @@
 {
-  "description": "At session start, for a builder or reviewer in a worktree with a .codegraph/ directory, builds or syncs the worktree's CodeGraph index and prints the banner, or one line when the index fails; nothing otherwise.",
+  "description": "At session start, for a builder or reviewer in a worktree with a .codegraph/ directory, prints the banner telling it to locate code with the worktree's CodeGraph index; nothing otherwise. Every worker session's own hook, bin/hooks/codegraph-sync, syncs the index.",
   "hooks": {
     "SessionStart": [
       {
@@ -7,7 +7,7 @@
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/codegraph-banner\"",
-            "timeout": 30
+            "timeout": 10
           }
         ]
       }

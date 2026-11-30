@@ -130,8 +130,9 @@ The coordinator tells Daniel at once when the trial arm's findings share or its 
 ### The first setup trial: CodeGraph on Conventioner
 
 - The arm is `--toolkit codegraph` on Conventioner's builders and reviewers, which the coordinator gives only once it lists `codegraph` in the project's `toolkits`.
-  The toolkit (`toolkits/codegraph/README.md`) builds or syncs the worktree's own CodeGraph index at session start and prints a banner to locate code with `codegraph explore` first.
+  The toolkit (`toolkits/codegraph/README.md`) prints a banner at session start to locate code with `codegraph explore` first.
 - Both arms already carry the user CLAUDE.md's CodeGraph instruction, to reach for CodeGraph where a `.codegraph/` directory exists, and on 2026-11-09 every Conventioner slot had one holding only its tracked `.gitignore`, with no index.
-  So the trial tests a built index plus the banner against today's uninitialised slots, never CodeGraph against no mention of it.
+  So the trial began as a built index plus the banner against uninitialised slots, never CodeGraph against no mention of it.
+  Since the change that pinned CodeGraph 1.6.5, on Daniel's word (2026-11-29), every worker session's own hook, `bin/hooks/codegraph-sync`, builds or syncs its slot's index in either arm, so from then on the arms differ by the banner alone.
 - It is a builder-side and reviewer-side change, so it runs to 40 tickets done and 40 reviews per arm unless Daniel picks another size, and its notes are `projects/conventioner/setup-trials/<YYYY-MM-DD>-builder-codegraph.md` and `-reviewer-codegraph.md`.
 - It needs Daniel's word on its start and its size, as every setup trial does.
