@@ -31,15 +31,14 @@ section() {
 # message. Each cap is a ratchet: it only comes down, the assistant's at Daniel's 8 KB and the
 # others at their size after the cut by Daniel's rule (sops/worker-events.md holds the rare events),
 # but the assistant-read, builder, planner and reviewer caps, which Daniel set on 2026-11-30 at
-# their size once dev's later lines were merged in, and the topic's, set at its size when the role
-# came in on 2026-12-01, until a trim by the rule brings them down.
+# their size once dev's later lines were merged in, until a trim by the rule brings them down.
 ROLE_CAPS="assistant 8192
 assistant-read 4482
 builder 4665
 ops 5800
 planner 3937
 reviewer 5306
-topic 7188"
+topic 6198"
 
 @test "each role prompt but the coordinator's is at most its cap in bytes" {
   local role cap over=()
@@ -226,7 +225,7 @@ events_section() {
 # what a session does on a STOW, a hold, a resume or a twin coordinator is in the SOP, read then.
 @test "each worker role points its rare events at sops/worker-events.md, which says what to do on STOW and on a resume" {
   local role body
-  for role in builder planner reviewer; do
+  for role in builder planner reviewer topic; do
     grep -qxF "On \`T<n> STOW\`, \`HOLD\` or \`RESUME\`, a resume, GitHub unreachable or a send that finds two coordinators, read \`~/agent-team/sops/worker-events.md\` and do as it says for the $role." <<<"$(section "$role" 'Rare events')"
     if section "$role" 'What you do' | grep -F 'STOW'; then return 1; fi
   done
@@ -421,6 +420,11 @@ $WORKER_INSTRUCTIONS"
   for role in coordinator ops; do
     grep -qF -- "$OUTSIDE_TEXT$OWN_FILES" "$REPO_ROOT/roles/$role.md"
   done
+}
+
+@test "the assistant's role says when a topic session is right and points at sops/topic-sessions.md" {
+  grep -qxF -- '- A deep, long design or research conversation may run as a topic session, never a quick question, status or walk: before you offer, open or close one, and on a topic'"'"'s `SUMMARY`, `HANDOFF` or `REPORT`, read `~/agent-team/sops/topic-sessions.md` and do as it says.' \
+    <<<"$(section assistant 'Topic sessions')"
 }
 
 @test "the builder, planner and reviewer point at docker.md's rules for agents, which hold the stack rules" {

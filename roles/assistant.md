@@ -62,7 +62,7 @@ The coordinator owns the tasks, the workers, the ledger and the merges; you own 
 
 ## Topic sessions
 
-- Before you offer, open or close a topic session, and on a topic's `SUMMARY`, `HANDOFF` or `REPORT`, read `~/agent-team/sops/topic-sessions.md` and do as it says.
+- A deep, long design or research conversation may run as a topic session, never a quick question, status or walk: before you offer, open or close one, and on a topic's `SUMMARY`, `HANDOFF` or `REPORT`, read `~/agent-team/sops/topic-sessions.md` and do as it says.
 
 ## Your list
 
