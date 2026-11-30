@@ -247,18 +247,20 @@ claims_report() {
   } >"$wt/.scratch/task/claims-check.md"
 }
 
+# notes_round <head> [<option>...]: a notes-only review of $prev, then the PR at <head>, sent
+# with the options; sets template to the launched brief's, and prev to <head>. The test sets
+# rereview to 0 and prev to the first review's head.
+notes_round() {
+  review_logged findings "$prev" '[3]' '{"note-change": 1}'
+  on_github 9 "$1"
+  run_bin -0 --separate-stderr team-next T7 "${@:2}" -- "T7 PR $url"
+  rereview=$((rereview + 1))
+  template=$(record "rereview-$((rereview + 1))" | jq -r .template)
+  prev=$1
+}
+
 @test "a notes-only round whose claims check fixed or cut a finding in a code file, or that hand-resolved a merge, gets a rereview, not a verify" {
   local fix rereview=0 note='- the code: x - fix: cut'
-  # notes_round <head>: a notes-only review of the head before this round, then the PR at <head>,
-  # whose brief's template the test reads.
-  notes_round() {
-    review_logged findings "$prev" '[3]' '{"note-change": 1}'
-    on_github 9 "$1"
-    run_bin -0 --separate-stderr team-next T7 "${@:2}" -- "T7 PR $url"
-    rereview=$((rereview + 1))
-    template=$(record "rereview-$((rereview + 1))" | jq -r .template)
-    prev=$1
-  }
   reviewed_once "$sha" '[3]' '{"note-change": 1}'
   prev=$sha
 
@@ -288,6 +290,12 @@ claims_report() {
   fix=$(commit six.txt "fix: note 3")
   HEAD_SHA=$prev claims_report "bin/x:3: \"It never fails.\" $note" -- fixed
   notes_round "$fix"
+  assert_equal "$template" verify
+
+  # A round that only edited the PR body: the report at the reviewed head is the reviewed round's
+  # own, whose code fix the last review read, so it is no reason for a rereview.
+  HEAD_SHA=$prev claims_report "bin/x:3: \"It never fails.\" $note" -- fixed
+  notes_round "$prev"
   assert_equal "$template" verify
 
   # --template verify chooses verify whatever the report says.
@@ -322,6 +330,22 @@ claims_report() {
   git -C "${wt:?}" commit -q --no-edit
   notes_round "$(git -C "${wt:?}" rev-parse HEAD)"
   assert_equal "$template" rereview
+}
+
+@test "a notes-only round whose claims check fixed a finding in a Markdown file a session takes as its instructions gets a rereview" {
+  local fix rereview=0 note='- the code: x - fix: cut'
+  reviewed_once "$sha" '[3]' '{"note-change": 1}'
+  prev=$sha
+  # A fix in a Markdown file a session takes as its instructions, which verify refuses: rereview.
+  local doc n=0
+  for doc in sops/x.md roles/x.md templates/briefs/x.md toolkits/t/skills/s/SKILL.md toolkits/t/skills/s/ref.md \
+    CLAUDE.md front-end/CLAUDE.md docs/AGENTS.md; do
+    n=$((n + 1))
+    fix=$(commit "doc$n.txt" "docs: note 3")
+    HEAD_SHA=$fix claims_report "docs/x.md:1: \"Fast.\" $note" "$doc:2: \"Fast.\" $note" -- fixed fixed
+    notes_round "$fix"
+    assert_equal "$doc $template" "$doc rereview"
+  done
 }
 
 @test "a DONE merged renders the next rereview, its since naming the merge's conflicts, and refuses a sha that is not the worktree's HEAD" {
