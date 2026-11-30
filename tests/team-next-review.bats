@@ -230,8 +230,8 @@ launched T7-reviewer c0000002"
   assert_equal "$(jq -r 'select(.event == "launch") | .template' "$TEAM_HOME/ledger.jsonl" | tail -n 1)" rereview
 }
 
-# claims_report <head> <finding>... -- <answer>...: the builder's claims-check report in the task
-# directory, its head: <head>, each finding and answer a line under its heading, numbered.
+# HEAD_SHA=<head> claims_report <finding>... -- <answer>...: the builder's claims-check report in
+# the task directory, its head: <head>, each finding and answer a line under its heading, numbered.
 claims_report() {
   local -a findings=() answers=()
   while (($#)) && [[ $1 != -- ]]; do findings+=("$1") && shift; done
