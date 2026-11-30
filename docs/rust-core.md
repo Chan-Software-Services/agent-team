@@ -347,54 +347,170 @@ A health problem is derived from probes and events, `team-doctor`'s checks becom
 
 ## Ports and adapters
 
-### The platform seam
+The core keeps clean seams for the platform and for whatever the interface becomes, and there are two kinds of seam (H168).
+A port is in the process: a trait `teamd` links, with adapters and a fake.
+The API is between processes: the `team` command and every door are its clients.
 
-The `Platform` trait, one implementation per OS, so no command asks which system it runs on:
+### The template
 
-- Process supervision: spawn a session in a directory, environment and confinement; track, signal, wait and reap it (process groups on Unix).
-- Confinement: file-system roots and denies (Landlock on Linux; the macOS backend is open), with an honest `Capabilities` report of what a platform cannot enforce.
-- Resource limits and the heavy-run lock (cgroups and slices on Linux, launchd limits on macOS).
-- Service lifecycle: install, start, stop and status of `teamd` (systemd user units, launchd agents).
-- IPC endpoints: the local socket, with the peer's credentials.
-- Paths: config, data, state, runtime and temp directories.
-- Secrets: a `SecretStore` over the OS keychain, with the 1Password restore as a separate provider.
-- Locks and file semantics: atomic append and rename for the ledger, advisory locks, `fsync`, watching a file.
-- The sibling `Vcs` trait: everything a script now does by running `git` or `gh` or calling GitHub's API, so tests use fakes as the bats suite uses stubs.
+Every port's subsection has these seven parts, each a bold label at the start of a list item, in this order: **Purpose**, **Operations**, **Adapters**, **The fake**, **The contract tests**, **The capabilities report**, **Known gaps** (H273 Q14).
+The ports are Platform, Vcs, Harness, Clock and timers, Docker stacks, Model provider and quota, and Fetchers.
+A port's fake and its one contract suite, which every adapter and the fake pass, live in the port's crate (T648 gap5).
+The capabilities report is what an adapter says it cannot do, so a weaker adapter never passes silently.
 
-The port map's seam `platform` means a line reaches the `Platform` trait, and `vcs` the `Vcs` trait.
+### Platform
 
-### The interface seam
+- **Purpose**: everything the operating system does for the team, so no command asks which system it runs on.
+- **Operations**: the process primitive (spawn a process tree in a directory, an environment, a confinement and a limit; signal it; wait and reap it); confinement (file-system roots and denies); resource limits and the heavy-run lock; the service lifecycle of `teamd` (install, start, stop, status); the local socket, with the peer's credentials; paths (config, data, state, runtime, temp); secrets (a `SecretStore` over the OS keychain, with the 1Password restore as a separate provider); locks and file semantics (atomic append and rename, advisory locks, `fsync`, watching a file); the machine's readings (memory, load); and finding a program the team runs, such as Chrome.
+- **Adapters**: Linux now (systemd user units and scopes, cgroups, Landlock, `/proc`); macOS at step 7 (launchd and its limits); Windows later, the trait naming its terms now.
+- **The fake**: a process table and a file tree in a temporary directory, which records each spawn and enforces the roots it is given.
+- **The contract tests**: an append is atomic and survives a kill; a lock excludes; a spawned tree is signalled and reaped whole; a confined process is refused outside its roots wherever the report says roots are enforced; the socket names its peer.
+- **The capabilities report**: whether roots, denies and limits are enforced, and whether a service survives a logout.
+- **Known gaps**: how a macOS worker is confined is open; the macOS adapter runs in no required check ([Verification](#verification)); Windows is not built.
 
-- `teamd` is the only writer of the ledger; the `team` command, the Discord adapter and any later web app are clients of its API and hold no state.
-- The API has a command side (typed requests with typed refusals: `answer_ask`, `approve_plan`, `give_merge_word`, `withdraw_approval`, `hand_off`, `status`, `list_waiting`, `send_to_session` and the task verbs) and an event side (a resumable stream of ledger events by sequence number).
-- Daniel's four first-hand words each carry an `Attestation` that the core verifies, so a UI can present evidence and never grants a word.
-- The core pushes out through two traits the adapters implement, `Notifier` (a notice) and `AskPresenter` (an ask with its choices), so one ask is buttons in Discord, a numbered list in the terminal and a card in a web app.
-- Transport: HTTP and JSON with Server-Sent Events over a Unix socket, with a per-client token; a confined worker cannot reach it unless its sandbox maps the socket.
-- The Discord plugin stays a conversation door into the coordinator's session, not a client of `teamd`.
-- From Daniel's interface requirements, the API carries from the start: a session list and a session's stream, Daniel's verified message as its own kind, file transfer to and from a session, the event push, and signed actions for the four words.
-  The interfaces are built after the core.
+### Vcs
 
-The port map's seam `interface` means a line reaches `team-api`, `Notifier` or `AskPresenter`, or is an adapter; `none` means it is the model or the engine alone.
+- **Purpose**: git and GitHub, everything a script does by running `git` or `gh` or calling GitHub's API, on the worker login and the owner login.
+- **Operations**: worktrees and branches; a head's ancestry and lineage; fetch and push; a PR with its checks, its reviews and the merge queue; the reviewer App's check; the checkpoint of the records; GitHub's rate limit and its cache.
+- **Adapters**: `vcs-github` now; none other planned.
+- **The fake**: bare repositories in a temporary directory and a scripted GitHub, as the bats suite's stubs are.
+- **The contract tests**: a lineage that adds only clean merges is told from one that adds a commit; a push that is not a fast-forward is refused; a check's state on an exact head is read; an unreachable host is unavailable, never a pass.
+- **The capabilities report**: which logins exist, whether the merge queue is on, whether the reviewer App is named.
+- **Known gaps**: while GitHub is unreachable the team holds; a repository that moved owner answers under both names.
+
+### Harness
+
+- **Purpose**: one model harness's sessions behind the operations the team needs, so the team is poised to switch to better models and better harnesses without restriction (H266).
+- **Operations**: the fourteen of this table.
+
+| Operation | What it does |
+| - | - |
+| launch | Start a session in a directory with a role's prompt, settings, MCP servers, toolkits, model and effort, named and unattended, and return the team's session id |
+| resume | Start a fresh session from the team's records, not the harness's |
+| list | The live sessions, with name, state, harness id and start time |
+| stop | End a session |
+| remove | Drop a session's record |
+| logs | Read a session's recent output |
+| inject-context | Give a session the role prompt, the project's instructions and the first prompt |
+| send | Put text into a running session's next turn |
+| answer-permission | Answer a session's pending permission request |
+| guard-tool-call | Render the harness's pre-tool event into the guard input contract, and the guard's refusal into the harness's block |
+| read-transcript | Read the session's usage records and its running tool calls |
+| render-config | Write permissions, MCP servers, skills, toolkits and subagents in the harness's own format |
+| records | Say where a session's own files live, to fence and to purge |
+| compaction | Hold or schedule a compaction |
+
+The plan's usage windows are the provider port's, not the harness's.
+
+The guard input contract is the team's own documented format: `tool_name`, `tool_input`, `cwd`, `session_id` and `hook_event_name`, with the role and the task in the environment.
+Each harness's hook entry is an adapter of it, as `bin/lib/opencode-guard.js` already is.
+
+The usage record, `usage/<machine>/<day>.jsonl`, is the neutral form of read-transcript: each harness needs a parser into it, and nothing downstream changes.
+
+Messaging is a team MCP server every session has: a session reports to the engine or to a session by name, and lists the team's sessions.
+Its delivery is the adapter's send, so the model's habit of reporting to the coordinator holds on every harness.
+
+- **Adapters**: `harness-claude-code` now, one process per session; `harness-opencode` after the core, one server per task; the gate already runs OpenCode behind `opencode-guard.js`.
+- **The fake**: scripted sessions that take a launch, answer a list and replay a transcript.
+- **The contract tests**: every operation, and with them the guard contract (a refusal blocks the call, and a guard that fails or hangs blocks it) and a permission answer reaching its request and no other.
+- **The capabilities report**: whether a pending permission can be answered from outside, whether a compaction can be held, whether the pre-tool hook covers every tool, whether a session is its own process, whether text can be sent to an idle session.
+- **Known gaps**: what a switch from Claude Code loses outright: auto mode's classifier, which the judged check stands in for; Remote Control and the claude.ai session view, whose one kept use is the permission answer; the Discord channel plugin, until `door-discord` carries conversation; the subscription's quota windows and their economics; auto memory's writing; `claude plugin eval` for the skills' evals; a pre-compaction hold a hook can block.
+  Guard coverage differs per harness, so confinement stays the boundary.
+  On Claude Code nothing but the channel plugin and its own cross-session message puts text into an idle session.
+
+### Clock and timers
+
+- **Purpose**: time and schedules, so every machine with an expiry and every timer is testable.
+- **Operations**: the time now; a wait until an instant; a schedule given as an IANA zone and local times, one line Daniel changes (H177); a monotonic time for timeouts.
+- **Adapters**: the system clock now.
+- **The fake**: a clock a test moves, as the `TEAM_*_NOW` seams do for the bash scripts.
+- **The contract tests**: a schedule's next instants in its zone across a daylight-saving change; an expiry that falls due exactly once.
+- **The capabilities report**: none; every clock does all of it.
+- **Known gaps**: a wall clock that jumps; the fake moves no file's times.
+
+### Docker stacks
+
+- **Purpose**: a task's Docker stacks, so the engine names no container runtime.
+- **Operations**: bring a stack up, seed it, stop it and take it down; its sizes; its labels and owner class; the idle sweep and the reaper.
+- **Adapters**: `stacks-docker` now.
+- **The fake**: stacks as records, as the opt-in stub `docker` of the bats suite is.
+- **The contract tests**: a stack is admitted against the level's budget; a stack with no live owner is reaped, and another task's is never touched.
+- **The capabilities report**: whether a daemon answers.
+- **Known gaps**: a container started outside Compose is never reaped.
+
+### Model provider and quota
+
+- **Purpose**: who serves the models and what the plan allows, so admission and pacing name no provider.
+- **Operations**: the models and their prices; the plan's usage windows, or a spend budget; the price of a usage record.
+- **Adapters**: `provider-anthropic` now, the subscription's five-hour and weekly windows, read through Claude Code's own usage request and status line; a spend budget on an API key later, if Daniel names one.
+- **The fake**: windows a test sets.
+- **The contract tests**: a window past its limit refuses a launch; a reading that cannot be had is unavailable, never a pass.
+- **The capabilities report**: whether windows exist or only spend, and how fresh a reading is.
+- **Known gaps**: the usage request is Claude Code's private interface and may change in any release.
+
+### Fetchers
+
+- **Purpose**: the content behind a link Daniel shares, by its kind, so the link inbox names no site or tool.
+- **Operations**: fetch one link into text and a short record, sandboxed, with no login anywhere.
+- **Adapters**: none yet; they are built with the link inbox, after the core, one per kind, and differ by OS where the tools do.
+- **The fake**: canned pages.
+- **The contract tests**: fetched content is data and never runs; a fetch that needs a login is refused.
+- **The capabilities report**: which kinds this machine can fetch.
+- **Known gaps**: a site that cannot be fetched without a login, for which Daniel pastes the text.
+
+### The API and its doors
+
+`teamd` is the only writer; the `team` command and every door are clients of its API and hold no state.
+Daniel talks to sessions, by any door that reaches them, and no one has to address the engine (H1 d6).
+
+The door is the one human-facing concept: a separate process on the API that renders asks and notices, collects attested words and carries conversation to a session through `send_to_session`, which `teamd` delivers through the harness port's send (H272 Q6).
+Discord stays the door, behind the API, one door among possible others: `door-discord` now, `door-web` later (H267 Q1).
+Today's door is the Discord channel plugin inside the coordinator's and the assistant's sessions, with the bash scripts that post and read back; `door-discord` retires both, its first half at step 4 and its second at step 6.
+
+The API has a command side and an event side.
+The command side is typed requests with typed refusals: `answer_ask`, `approve_plan`, `give_merge_word`, `withdraw_approval`, `hand_off_lease`, `answer_permission`, `status`, `list_inbox`, `send_to_session` and the task verbs.
+The event side is a resumable stream by sequence number.
+A notice and a request are typed items on that stream, which each door renders in its own way: buttons in Discord, a numbered list at the command line, a card in a web app (H273 Q10).
+A door attests only what its own kind can read back, and never grants ([Authority](#authority)).
+
+Transport is HTTP and JSON with Server-Sent Events over a Unix socket, with a token per client.
+The API is versioned from its first release (`/v1`), and its generated schema is what a check holds against a breaking change.
+
+From Daniel's interface requirements, the API carries from the start a list of sessions and a session's stream, Daniel's verified message as its own kind, file transfer to and from a session, the event push, and signed actions for the words; the interfaces themselves are built after the core (H178 req).
 
 ## Crates and their rules
 
-A Cargo workspace at the repository's root, its crates under `crates/` (T370's spec); the names below are the interface research's, and step 2 may rename them.
+The core is a Cargo workspace inside this repository, so one PR replaces a bash script and its tests together (T370 d2).
+The workspace is virtual, at the repository's root, its crates under `crates/`, the first a skeleton `crates/team-core` (T370 spec).
+
+A proposal, which each step confirms for its own crates:
 
 | Crate | Holds | Depends on |
 | - | - | - |
-| `team-model` | Ledger events (one closed enum of the kinds below), the lifecycle table, the read model (the jq fold, ported), the registry's types, `Attestation`; no I/O | nothing platform |
-| `team-core` | The engine: append, derive, lifecycle actions, the verifier of Daniel's words, the lease and the fence, sessions, the queue and the inbox, over traits only | `team-model` |
-| `team-platform` | The `Platform` trait and its types, and the sibling `Vcs` trait (git, GitHub), no OS implementation | `team-model` |
-| `team-platform-linux`, `team-platform-macos` (`-windows` later) | One implementation each, behind `cfg(target_os)` and a cargo feature | `team-platform` |
-| `team-guard` | The guards run before each tool call and git's hooks: fast to start, no interpreter (open: its own binary or `team-cli`'s) | `team-model`, `team-platform` |
-| `team-api` | Wire types, the schema (the contract, as `ledger-contract.json` is today), the client library | `team-model` |
-| `teamd` | The engine service: wires `team-core` to one platform crate and the server transport; replaces the heartbeat timer and the polling loops | all of the above |
-| `team-cli` | The `team` command, a thin client of `team-api`, with a direct read of the records when `teamd` is down | `team-api` |
-| `adapter-discord`, `adapter-web` (later) | One UI each, a client process of `team-api` | `team-api` only |
+| `team-model` | Events, schema versions and upcasters, every typed machine and its table, the folds, the authority tables, `Attestation`, the error type, config types; no I/O | nothing |
+| `team-core` | The engine over ports: append, derive, the verifier, the reconciler, the item family, the session machine, the lease and the fence, the config readers | `team-model`, port crates |
+| `team-platform`, `team-platform-linux`, `team-platform-macos` | The OS port, with `SecretStore`, and one adapter each | `team-model` |
+| `team-vcs`, `vcs-github` | The Vcs port (git, GitHub, both logins, the reviewer App) and its adapter | `team-model` |
+| `team-harness`, `harness-claude-code`, `harness-opencode` | The harness port and one adapter each, with its hook entry for the guard contract | `team-model`, `team-platform` |
+| `team-clock`, `team-stacks`, `team-provider`, `team-fetch` | The four small ports of H273 Q14, each with its adapter crate once it names an outside system (`stacks-docker`, `provider-anthropic`) | `team-model` |
+| `team-guard` | The guard a harness's hook and git's hooks run: the tier table, taint, the fence check | `team-model` |
+| `team-api` | The API's wire types, its schema and its client | `team-model` |
+| `teamd` | The service: wires `team-core` to one adapter per port and serves the API | all of the above |
+| `team-cli` | The `team` command, a client of the API, which only reads the records when `teamd` is down | `team-api`, `team-model` |
+| `door-discord`, `door-web` later | One door each, a separate process | `team-api` only |
 
-- `team-core` and `team-model` never name an OS or a UI, and an adapter never depends on `team-core`.
-- So the Discord fields of today's events (`discord_thread`, `discord_message`, 22 kinds carry one, the kinds of three of the four first-hand words among them) cannot stay as they are in `team-model`: how such a reference crosses the interface seam is open (below).
-- What stays outside Rust: the MCP servers and toolkits in JavaScript (`servers/`, `toolkits/`), the vendored tools, and the role prompts, templates and SOPs, which are text.
+The names are proposals, and a new, renamed or removed crate is a ticket's to name.
+
+A port's trait, its types, its fake and its contract suite live in the port's own crate, which names no outside system.
+An adapter is a crate of its own.
+`team-core` and `team-model` depend on no adapter and name no OS, harness, door or host.
+A door depends on `team-api` only.
+`teamd` alone wires adapters to the core.
+Step 2 adds the check that holds these rules to the workspace's dependency graph.
+
+A crate is added only by a ticket that names it; `cargo-deny` gates licenses, advisories and sources, crates.io only; `Cargo.lock` is committed (T370 d4).
+
+Rust is installed under the home directory with rustup, the toolchain and its rust-analyzer pinned by `rust-toolchain.toml`, and cargo-nextest and sccache pinned in `bin/lib/tools.lock` with a `team-doctor` line and a `team-bootstrap` step (T370 d3).
 
 ## Verification
 
