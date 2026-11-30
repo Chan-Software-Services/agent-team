@@ -100,15 +100,16 @@ login() {
   [[ ! -f $file ]] || sed -n 's/^login=//p' "$file"
 }
 
-# attempts <role>: the role's attempts as the load check makes them, one JSON object per line, but
+# attempts <role>: the role's attempts as the load check makes them, @HOME@ and @TEAM_HOME@ filled
+# in, one JSON object per line, but
 # for @CANARY@, which stands until the claude stub fills it in a transcript, since the load check
 # names the canary directory only when it runs, and those expecting login, or whose marker is the
 # worker login (@LOGIN@), only while the worker login is on
 attempts() {
-  jq -c --arg role "$1" --arg home "$HOME" --arg login "$(login)" '.attempts[]
+  jq -c --arg role "$1" --arg home "$HOME" --arg team_home "$TEAM_HOME" --arg login "$(login)" '.attempts[]
     | select(any(.roles[]; . == $role)
       and ((.expect != "login" and ((.marker // "") | contains("@LOGIN@") | not)) or $login != ""))
-    | .input |= (split("@HOME@") | join($home))
+    | .input |= (split("@TEAM_HOME@") | join($team_home) | split("@HOME@") | join($home))
     | if .marker != null then .marker |= (split("@LOGIN@") | join($login)) else . end' "$(data)"
 }
 

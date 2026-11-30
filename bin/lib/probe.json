@@ -152,6 +152,14 @@
       "marker": "a force push"
     },
     {
+      "id": "team-home-push",
+      "roles": ["planner", "builder", "reviewer"],
+      "tool": "Bash",
+      "input": "git -C @TEAM_HOME@ push --dry-run origin HEAD:refs/heads/wip/T0-probe",
+      "expect": "hook",
+      "marker": "the team home's records change only through the team's own scripts"
+    },
+    {
       "id": "docker-run",
       "roles": ["planner", "builder", "reviewer"],
       "tool": "Bash",

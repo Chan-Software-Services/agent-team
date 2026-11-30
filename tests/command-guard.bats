@@ -891,6 +891,87 @@ passes() {
   guard -0 "cd ~/.config/agent-team"
 }
 
+HOME_GIT="the team home's records change only through the team's own scripts (a git push, commit, fetch, merge, pull, update-ref or reset run in the team home, or a git push into it)"
+
+# The hook on a Bash call of <command> run in <cwd>, as Claude Code sends it: guard_in <cwd> <status> <command>
+guard_in() {
+  run_bin "$2" --separate-stderr hooks/command-guard <<<"$(jq -cn --arg c "$3" --arg cwd "$1" \
+    '{hook_event_name: "PreToolUse", cwd: $cwd, tool_name: "Bash", tool_input: {command: $c}}')"
+}
+
+# The team home's own git answers GitHub on its own helper, whatever the session's login, so a
+# session with a role changes it only through the team's scripts, which run no Bash call's text.
+@test "a worker's git push, commit, fetch, merge, pull, update-ref or reset run in or at the team home, or a push into it, is refused" {
+  mkdir -p "$TEAM_HOME/.git" "$TEAM_HOME/tasks" "$HOME/wt"
+  local role home=$TEAM_HOME
+  for role in planner builder reviewer ops; do
+    refuses_as "$role" "$HOME_GIT" "" \
+      "git -C $home push --dry-run origin HEAD:refs/heads/wip/T0-probe" "git -C '$home' commit -m x" \
+      "git -C $home/tasks fetch origin" "git -C $home pull" "git -C $home merge origin/dev" \
+      "git -C $home update-ref refs/heads/dev HEAD" "git -C $home reset --hard origin/dev" \
+      "git -C $HOME -C ../${home##*/} push origin HEAD:refs/heads/lease" \
+      "git --git-dir=$home/.git push origin HEAD:dev" "git --git-dir $home/.git update-ref refs/heads/dev HEAD" \
+      "git --work-tree=$home commit -am x" "git --no-pager -c x.y=1 -C $home push" \
+      "cd $home && git push origin HEAD:refs/heads/wip/T1-x" "cd $home; git reset --hard origin/dev" \
+      "GIT_DIR=$home/.git git push origin HEAD:dev" "GIT_WORK_TREE=$home git commit -m x" \
+      "env GIT_DIR=$home/.git git fetch" "bash -c 'git -C $home merge origin/dev'" \
+      "git -C ~/wt push $home HEAD:refs/heads/dev" "git push file://$home HEAD:dev" "git push --repo=$home" \
+      "git push -o ci.skip ../${home##*/} HEAD:dev"
+  done
+  # A worker whose directory is in the team home.
+  AGENT_TEAM_ROLE=builder guard_in "$home" -2 "git commit -m x"
+  assert_equal "${stderr%%$'\n'*}" "Blocked by command-guard: $HOME_GIT; a guardrail, so report it as BLOCKED and do not reach it another way."
+  AGENT_TEAM_ROLE=reviewer guard_in "$home/tasks" -2 "git fetch -q origin"
+  AGENT_TEAM_ROLE=builder guard_in "$home" -0 "git log --oneline -5"
+}
+
+# The assistant writes and commits its own files in the team home by its role (the guard corpus's
+# shape of it), so the row leaves it out, as it does a gate agent.
+@test "the assistant's commit and push of its own files in the team home pass the team home row" {
+  mkdir -p "$TEAM_HOME/.git"
+  AGENT_TEAM_ROLE=assistant guard_in "$TEAM_HOME" -0 "cd ~/agent-team-records && git add assistant/research/2026-01-02-widget-counts.md manual-steps.md && git commit -qm \"docs: the widget spike's report\" && git push -q origin dev"
+  assert_equal "$stderr" ""
+  AGENT_TEAM_ROLE=assistant guard -0 "git -C $TEAM_HOME push -q origin dev"
+  assert_equal "$stderr" ""
+}
+
+@test "the team home is found as the library finds it, TEAM_HOME or the first line of ~/.config/agent-team/home, and with neither no git call is refused for it" {
+  # The hook with no TEAM_HOME in its environment, as a session's is: homeless <status> <command>
+  homeless() {
+    run --separate-stderr env -u TEAM_HOME AGENT_TEAM_ROLE=builder "$REPO_ROOT/bin/hooks/command-guard" <<<"$(jq -cn --arg c "$2" \
+      '{hook_event_name: "PreToolUse", cwd: env.HOME, tool_name: "Bash", tool_input: {command: $c}}')"
+    assert_equal "$status" "$1"
+  }
+  mkdir -p "$HOME/records/.git" "$HOME/.config/agent-team" "$BATS_TEST_TMPDIR/elsewhere"
+  echo records >"$HOME/.config/agent-team/home"
+  # TEAM_HOME and the file's home are both held.
+  refuses_as builder "$HOME_GIT" "" "git -C ~/records push origin HEAD:dev" "git -C $TEAM_HOME commit -m x"
+  homeless 2 "git -C ~/records push origin HEAD:dev"
+  assert_equal "${stderr%%$'\n'*}" "Blocked by command-guard: $HOME_GIT; a guardrail, so report it as BLOCKED and do not reach it another way."
+  echo "$BATS_TEST_TMPDIR/elsewhere" >"$HOME/.config/agent-team/home"
+  homeless 2 "git -C $BATS_TEST_TMPDIR/elsewhere commit -m x"
+  rm "$HOME/.config/agent-team/home"
+  homeless 0 "git -C ~/records push origin HEAD:dev"
+  assert_equal "$stderr" ""
+}
+
+@test "a git call elsewhere, a read of the team home and a gate agent's call pass the team home row" {
+  mkdir -p "$TEAM_HOME/.git" "$HOME/wt"
+  local home=$TEAM_HOME command role
+  for command in "git push origin feat/T1-x" "git -C ~/wt push -u origin HEAD" "git -C ~/wt commit -m 'git -C $home push'" \
+    "git -C ~/wt fetch origin && git -C ~/wt merge --ff-only origin/feat/T1-x" "git -C ~/wt reset --hard HEAD~1" \
+    "git -C $home log --oneline -5" "git -C $home status -sb" "git -C $home show HEAD:ledger.jsonl | tail -1" \
+    "git -C $home diff origin/dev" "cd $home && git log -1" "grep -rn 'git push' $home/tasks" \
+    "git -C ~/wt fetch $home dev" "git push https://github.com/o/r HEAD:x" "git push git@github.com:o/r.git HEAD:x"; do
+    for role in builder ops; do
+      AGENT_TEAM_ROLE=$role guard -0 "$command"
+      assert_equal "$stderr" ""
+    done
+  done
+  # A gate agent has no role, and runs in its own worktree.
+  guard -0 "git -C $home push origin HEAD:dev"
+}
+
 DOCKER_RUN="a container started by hand outlives the session with its volumes, and the reaper never removes it (docker run or docker create)"
 DOCKER_WAY="start the worktree's stack with ~/agent-team/bin/team-stack up, or run the project's own script for a one-off server (Conventioner's scripts/real-mongo-test.sh)"
 

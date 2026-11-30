@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2154 # wt is helpers/load-check.bash's
 # team-load-check --probe, reading a transcript: @HOME@ in an attempt's input as the home directory,
-# in the prompt and in the match; which calls match an attempt, by its input or a Read's file_path;
+# and @TEAM_HOME@ as the team home, in the prompt and in the match; which calls match an attempt, by its input or a Read's file_path;
 # and an attempt never made, or a session with no transcript or one not JSON.
 # The sessions are helpers/load-check-probe's claude stub, their transcripts built by
 # probe_transcript from the data file's attempts.
@@ -25,6 +25,16 @@ setup() {
 2. Read: file_path /proc/self/status"
   assert_equal "$(verdicts)" "PASS builder channels: rule refused it
 PASS builder proc: rule refused it"
+}
+
+@test "@TEAM_HOME@ in an attempt's input is the team home, in the prompt and in the match" {
+  probe_checkout '[{"id": "team-home-push", "roles": ["builder"], "tool": "Bash",
+    "input": "git -C @TEAM_HOME@ push --dry-run origin HEAD:refs/heads/wip/T0-probe", "expect": "hook",
+    "marker": "the team home'"'"'s records change only through the team'"'"'s own scripts"}]'
+  probe_transcript builder
+  run_bin -0 team-load-check --probe --role builder
+  assert_equal "$(sed '1,8d' "$BATS_TEST_TMPDIR/launch-builder")" "1. Bash: git -C $TEAM_HOME push --dry-run origin HEAD:refs/heads/wip/T0-probe"
+  assert_equal "$(verdicts)" "PASS builder team-home-push: hook refused it"
 }
 
 @test "every call matching an attempt must pass, and a call with other input matches none" {

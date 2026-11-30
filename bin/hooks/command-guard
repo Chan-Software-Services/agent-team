@@ -18,7 +18,8 @@
 # naming none of team-worker, team-load-check, ui-capture, AGENT_TEAM_, GH_CONFIG_DIR, GH_TOKEN,
 # GITHUB_TOKEN, --steal, team-ask, team-answer, team-inbox, team-thread, team-run-approved, curl,
 # wget, kill (pkill, killall and tmux's kill-server among it), fuser, -delete, push with an f after
-# a dash or a +, .config/agent-team, .claude/channels, discord, and rm and docker as words of their
+# a dash or a +, git as a word of its own with push, commit, fetch, merge, pull, update-ref or reset,
+# .config/agent-team, .claude/channels, discord, and rm and docker as words of their
 # own (git rm among them), nor env or exec before an option, nor, for the assistant alone
 # (AGENT_TEAM_ROLE assistant), the coordinator's acts' names (team-checkpoint, team-handoff,
 # team-ops-end, team-records-rewrite, team-resume, team-review-comment, team-stow,
@@ -40,7 +41,8 @@
 # query it can read; any other group or subcommand that is no read, an unknown group among them), an
 # upload of a file or body to a host outside the team's own (as bin/lib/outbound.py reads it), a
 # worker's or the assistant's force push or cd into the team's keys' or the Discord bot's
-# directories, a planner's, builder's or reviewer's docker run or docker create past docker's global
+# directories, a worker's git push, commit, fetch, merge, pull, update-ref or reset run in or at the
+# team home, or push into it (the assistant, its own writer, passes), a planner's, builder's or reviewer's docker run or docker create past docker's global
 # options (a container started by hand, which outlives the session), a kill that reaches what is not
 # the session's own (by name or pattern, tmux's kill-*,
 # of PIDs read from input, of a PID it cannot read, of a process group, of a literal PID whose
@@ -57,13 +59,13 @@
 # exits non-zero, the call is refused with "it could not check the command for an upload
 # (bin/lib/outbound.py: <the error>)" when the upload row raised, else "it could not read the
 # command (bin/lib/command_rules.py: <its last stderr line>)", and so, naming its last line, when
-# what it prints holds no reason. It reads nothing of the team home, so it decides on a machine that
-# names none. A wrong argument on its command line refuses every call, and any command of its own
+# what it prints holds no reason. It reads nothing of the team home but where it is (TEAM_HOME, or
+# ~/.config/agent-team/home), so it decides on a machine that names none. A wrong argument on its command line refuses every call, and any command of its own
 # that fails ends as an exit 2 naming the hook and the exit code (team_guard in bin/lib/team.sh): a
 # guard that cannot decide refuses.
 set -euo pipefail
-# A guard decides or refuses (bin/lib/team.sh), and reads nothing of the team home, so it decides
-# on a machine that names none.
+# A guard decides or refuses (bin/lib/team.sh), and reads nothing of the team home but where it is,
+# so it decides on a machine that names none.
 # shellcheck disable=SC2034 # read by bin/lib/team.sh
 team_guard=command-guard team_home_report=1
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/team.sh" "$@"
@@ -110,6 +112,7 @@ assistant_words=
   $text == *team-inbox* || $text == *team-thread* || $text == *team-run-approved* ||
   $text == *curl* || $text == *wget* || $text == *kill* || $text == *fuser* || $text == *-delete* ||
   ($text == *push* && ($text == *-*f* || $text == *+*)) ||
+  ($text =~ (^|[^[:alnum:]_.-])git([^[:alnum:]_.-]|$) && $text =~ push|commit|fetch|merge|pull|update-ref|reset) ||
   $text == *.config/agent-team* || $text == *.claude/channels* || $text == *discord* ||
   $text =~ (^|[^[:alnum:]_.-])rm([^[:alnum:]_.-]|$) || $text =~ (^|[^[:alnum:]_.-])docker([^[:alnum:]_.-]|$) ||
   $text == *env*[[:space:]]-* || $text == *exec*[[:space:]]-* ||
