@@ -1650,7 +1650,7 @@ role_texts() {
   done
 }
 
-@test "every role's settings name its role in AGENT_TEAM_ROLE, print the gh-axi banner at session start and log each denial" {
+@test "every role's settings name its role in AGENT_TEAM_ROLE, print the gh-axi banner and sync CodeGraph at session start and log each denial" {
   open_task T7
   ops_stub
   local role settings
@@ -1663,12 +1663,12 @@ role_texts() {
     settings=$(generated settings "$role")
     assert_equal "$(jq -r .env.AGENT_TEAM_ROLE "$settings")" "$role"
     assert_equal "$(jq -c '[.hooks.SessionStart[].hooks[] | [.command, .timeout]]' "$settings")" \
-      "$(jq -cn --arg code "$REPO_ROOT" '[["\($code)/bin/hooks/axi-banner", 10]]')"
-    assert_equal "$(jq -c '[.hooks.SessionStart[].hooks[].args]' "$settings")" '[["gh-axi"]]'
+      "$(jq -cn --arg code "$REPO_ROOT" '[["\($code)/bin/hooks/axi-banner", 10], ["\($code)/bin/hooks/codegraph-sync", 60]]')"
+    assert_equal "$(jq -c '[.hooks.SessionStart[].hooks[].args]' "$settings")" '[["gh-axi"],[]]'
     assert_equal "$(jq -c '[.hooks.PermissionDenied[] | [.matcher, (.hooks[] | .command, .timeout)]]' "$settings")" \
       "$(jq -cn --arg code "$REPO_ROOT" '[[null, "\($code)/bin/hooks/denial-log", 10]]')"
   done
-  [[ -x $REPO_ROOT/bin/hooks/axi-banner && -x $REPO_ROOT/bin/hooks/denial-log ]]
+  [[ -x $REPO_ROOT/bin/hooks/axi-banner && -x $REPO_ROOT/bin/hooks/codegraph-sync && -x $REPO_ROOT/bin/hooks/denial-log ]]
 }
 
 # What a launch's settings <file> give its shell commands, as JSON: the shell, the prefix, the
