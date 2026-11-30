@@ -20,7 +20,8 @@
 # DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER, PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL, ASSISTANT_CHANNEL, OPS_REQUEST_MAX_AGE, and
 # LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, and LEDGER_INBOX_DUE for refresh_inbox.
 # It sources bin/lib/github-login.sh, whose header lists what it provides: the GitHub logins' functions and arrays,
-# and bin/lib/temp-files.sh, whose header lists its own: team_mktemp, team_tmp_add, team_tmp_rm, team_tmp_clean, team_exit_trap and team_exit_action.
+# bin/lib/temp-files.sh, whose header lists its own: team_mktemp, team_tmp_add, team_tmp_rm, team_tmp_clean, team_exit_trap and team_exit_action,
+# and bin/lib/harness.sh, whose header lists its own: harness_launch, harness_list, harness_stop, harness_remove, harness_logs, harness_session_id, harness_untrusted, harness_promptless and the HARNESS_*_WORDS.
 # Exit codes: 0 done, 1 refused or a check failed, 2 usage error, 75 try again later; a guard hook
 # that sets team_guard (below) exits 2 for every exit of its but 0.
 # shellcheck shell=bash
@@ -81,6 +82,9 @@ source "$TEAM_LIB/github-login.sh"
 # Temporary files that go however the script ends, and the script's own exit action beside them.
 # shellcheck source=bin/lib/temp-files.sh
 source "$TEAM_LIB/temp-files.sh"
+# The session commands: every launch, list, stop and remove of a session, and the words for each.
+# shellcheck source=bin/lib/harness.sh
+source "$TEAM_LIB/harness.sh"
 # The extensions of an image, an extended regular expression's alternatives matched in any case:
 # the records hook refuses them (data-check) and a task's archive leaves them out
 # (archive_left_out), so a screenshot never reaches the team home's history.
@@ -386,8 +390,8 @@ task_status() {
 LIVE_SESSIONS=''
 live_sessions() {
   [[ -z ${LIVE_SESSIONS:-} ]] || return 0
-  LIVE_SESSIONS=$(claude agents --json | jq -ce 'select(type == "array")' 2>/dev/null) ||
-    die "cannot read the live session list (claude agents --json)"
+  LIVE_SESSIONS=$(harness_list | jq -ce 'select(type == "array")' 2>/dev/null) ||
+    die "cannot read the live session list ($HARNESS_LIST_WORDS)"
 }
 
 # The team's resource level as one compact line: team-level status --stored --json's object, read
@@ -1135,15 +1139,14 @@ trust_probe() {
   local name=$2 id line probe_ids=() probe_kept=()
   local -A probe_seen=()
   trust_rc=0 trust_left=()
-  trust_out=$(cd "$1" && bounded 60 claude --bg --name "$name" --settings '{"remoteControlAtStartup":false}' 2>&1 </dev/null) ||
+  trust_out=$(harness_launch --dir "$1" --timeout 60 --name "$name" --settings '{"remoteControlAtStartup":false}' 2>&1 </dev/null) ||
     trust_rc=$?
-  # The first 8 hex digits of the start's output that stand as a word, then each live session of
-  # the probe's name, read with builtins but for the session list's jq; each kept once, no blank.
-  if [[ $trust_out != *"Workspace not trusted"* &&
-    $trust_out =~ (^|[^A-Za-z0-9_])([0-9a-f]{8})([^A-Za-z0-9_]|$) ]]; then
-    probe_ids+=("${BASH_REMATCH[2]}")
+  # The session id the start printed, then each live session of the probe's name, read with
+  # builtins but for the session list's jq; each kept once, no blank.
+  if ! harness_untrusted "$trust_out" && id=$(harness_session_id "$trust_out"); then
+    probe_ids+=("$id")
   fi
-  while IFS= read -r line; do probe_ids+=("$line"); done < <(bounded 30 claude agents --json 2>/dev/null </dev/null |
+  while IFS= read -r line; do probe_ids+=("$line"); done < <(harness_list --timeout 30 2>/dev/null </dev/null |
     jq -r --arg name "$name" 'arrays | .[] | objects
       | select(.name == $name) | .id // ((.sessionId // "")[:8]) | strings' 2>/dev/null || true)
   for line in ${probe_ids[@]+"${probe_ids[@]}"}; do
@@ -1152,10 +1155,10 @@ trust_probe() {
   done
   # shellcheck disable=SC2048 # split as the lines were before: an id is one word
   for id in ${probe_kept[*]}; do
-    bounded 30 claude stop "$id" >/dev/null 2>&1 </dev/null || true
-    bounded 30 claude rm "$id" >/dev/null 2>&1 </dev/null || trust_left+=("$id")
+    harness_stop --timeout 30 "$id" >/dev/null 2>&1 </dev/null || true
+    harness_remove --timeout 30 "$id" >/dev/null 2>&1 </dev/null || trust_left+=("$id")
   done
-  if [[ $trust_out == *"Workspace not trusted"* ]]; then
+  if harness_untrusted "$trust_out"; then
     trust_verdict=untrusted
   elif ((trust_rc == 0 && ${#probe_kept[@]} > 0)); then
     trust_verdict=trusted

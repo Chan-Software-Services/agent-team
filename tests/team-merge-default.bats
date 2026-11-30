@@ -582,7 +582,7 @@ file_reasons() {
   own_by_repo
   local path paths=() expected=()
   for path in bin/team-merge bin/team-checks bin/team-heavy bin/team-review-status bin/team-ask bin/team-run-approved \
-    bin/team-worker bin/team-lease bin/claude-coordinator bin/claude-assistant bin/lib/launch.sh bin/lib/guarded \
+    bin/team-worker bin/team-lease bin/claude-coordinator bin/claude-assistant bin/lib/launch.sh bin/lib/harness.sh bin/lib/guarded \
     bin/lib/ledger-contract.json bin/lib/data-check bin/lib/records bin/lib/code bin/lib/command_rules.py \
     bin/lib/command_text.py bin/lib/outbound.py bin/lib/kill_rules.py bin/lib/delete_rules.py \
     bin/lib/gate-claude-settings.json bin/lib/gate-rules.md bin/lib/opencode-gate bin/lib/opencode-guard.js bin/lib/confine.py \
