@@ -3,18 +3,22 @@
 #               home's origin, team_home_url in bin/lib/team.sh), whose every branch (dev, lease,
 #               wip/*) a resuming machine reads, by asking GitHub what each may do, never by reading
 #               a credential. Its findings, each from GitHub on the login named, every call bounded
-#               to 30 s: the worker login (on that login) reaches the records repository with push;
-#               the reviewer App's installation on the records repository's owner (on the owner
-#               login, orgs/<owner>/installations) holds contents or administration write; a deploy
-#               key of the records repository (on the owner login) is not read-only. Fails on the
-#               first finding, with Daniel's fix, or when GitHub does not answer one of those
-#               questions; warns, where it would pass, while bin/lib/worker-login names no login,
-#               since every session then runs on the machine's own login, the owner's, which the
-#               team home's own pushes need, until Daniel sets up the worker login. Left out while
-#               bin/lib/worker-login or bin/lib/review-app is malformed, or the worker login's file
-#               is not usable here, which the worker login and review app lines name.
-#               Other Apps installed on the owner are not judged: GitHub lists the repositories an
-#               installation chose only to that App's own token.
+#               to 30 s: the worker login (on that login) reaches the records repository at all,
+#               judged by the one answer the worker login line takes too (worker_records_reach in
+#               bin/team-doctor, asked once a run), since GitHub answers 404 to a login that cannot
+#               see a repository; the reviewer App's installation on the records repository's owner
+#               (on the owner login, orgs/<owner>/installations) holds contents or administration
+#               write; a deploy key of the records repository (on the owner login) is not
+#               read-only. Fails on the first finding, with Daniel's fix, or when GitHub does not
+#               answer one of those questions; warns, where it would pass, while
+#               bin/lib/worker-login names no login, since every session then runs on the machine's
+#               own login, the owner's, which the team home's own pushes need, until Daniel sets up
+#               the worker login. Left out while bin/lib/worker-login or bin/lib/review-app is
+#               malformed, or the worker login's file is not usable here, which the worker login and
+#               review app lines name. Other Apps installed on the owner are not judged: GitHub
+#               lists the repositories an installation chose only to that App's own token. A
+#               worker's own git run in the team home is command-guard's team-home-git row's
+#               (bin/lib/command_rules.py).
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # err, the doctor's
 
@@ -26,19 +30,22 @@ team_home_push_check() {
   records=$(team_home_url) records=${records#https://github.com/} records=${records%.git}
   owner=${records%%/*}
 
-  # The worker login: GitHub answers it 404 for a repository it cannot see.
+  # The worker login, by the worker login line's own reading (worker_records_reach in
+  # bin/team-doctor): it must not see the records repository at all, so reaching it is a finding.
   if [[ -n $login ]]; then
-    if ! reply=$(with_worker_login bounded 30 gh api "repos/$records" 2>"$err" </dev/null); then
-      if ! grep -q '(HTTP 404)' "$err"; then
-        report "team home push" FAIL "GitHub did not answer what the worker login may do on $records: $(first_error)" \
+    worker_records_reach
+    case $worker_records in
+      reaches)
+        report "team home push" FAIL "the worker login $login reaches $records, which it must not see at all" \
+          "Daniel removes $login's access to $records on GitHub"
+        return
+        ;;
+      unanswered)
+        report "team home push" FAIL "GitHub did not answer whether the worker login reaches $records: $worker_records_error" \
           "run team-doctor again once GitHub answers"
         return
-      fi
-    elif ! jq -e '.permissions.push == false' <<<"$reply" >/dev/null 2>&1; then
-      report "team home push" FAIL "the worker login $login may push to $records" \
-        "Daniel removes $login's access to $records on GitHub"
-      return
-    fi
+        ;;
+    esac
   fi
 
   # The reviewer App: what its installation on the records repository's owner may write.
@@ -86,7 +93,7 @@ team_home_push_check() {
       "Daniel sets up the worker login, as $doc says"
     return
   fi
-  local said="the worker login $login cannot push there"
+  local said="the worker login $login cannot see it"
   [[ -z $app ]] || said+=", the reviewer App's installation holds no contents or administration write"
   report "team home push" PASS "no worker credential may push to $records: $said, and no deploy key writes"
 }

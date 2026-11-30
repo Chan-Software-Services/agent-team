@@ -230,6 +230,16 @@ fails_with() {
   fails_with "the worker login reaches the records repository" "$fix"
 }
 
+@test "the worker login and team home push lines ask GitHub once a run about the records repository, and judge its answer alike" {
+  only_checks 111-worker-login.sh 114-team-home-push.sh
+  review_app_off
+  echo 403 >"$STUB_FIXTURES/records-status"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of 'worker login' | cut -d: -f1)" "FAIL worker login"
+  assert_equal "$(line_of 'team home push' | cut -d: -f1)" "FAIL team home push"
+  assert_equal "$(stub_calls gh | grep -cFx '["api","repos/Chan-Software-Services/agent-team-records"]')" 1
+}
+
 @test "the worker login line fails on a project it cannot push to, or cannot see" {
   repo_facts "$CONVENTIONER_REPO" public Organization pull
   fails_with "the worker login cannot push to $CONVENTIONER_REPO" "Daniel gives team-worker-bot the Write role on $CONVENTIONER_REPO, as $DOC says"

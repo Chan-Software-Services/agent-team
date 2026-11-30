@@ -104,6 +104,23 @@ project_registry() {
   registry_kept[$key]=$registry_reply
 }
 
+# Whether the worker login reaches the records repository (team_home_url), asked of GitHub on that
+# login once a run, bounded to 30 s, so the worker login and team home push lines judge the one
+# answer: sets worker_records to none (GitHub answers 404), reaches (any other answer, a refusal's
+# HTTP status included) or unanswered (no answer, its reason in worker_records_error).
+worker_records='' worker_records_error=''
+worker_records_reach() {
+  local records
+  [[ -z $worker_records ]] || return 0
+  records=$(team_home_url) records=${records#https://github.com/} records=${records%.git}
+  if with_worker_login bounded 30 gh api "repos/$records" >/dev/null 2>"$err" </dev/null || grep -q '(HTTP [0-9]*)' "$err"; then
+    if grep -q '(HTTP 404)' "$err"; then worker_records=none; else worker_records=reaches; fi
+  else
+    # shellcheck disable=SC2034 # read by the worker login and team home push checks
+    worker_records=unanswered worker_records_error=$(first_error)
+  fi
+}
+
 # The trust line of <project> (or "team home"), from trust_probe in its root <path> with the probe
 # session <name> (team-doctor-trust-<project> by default).
 probe_trust() {

@@ -26,13 +26,15 @@ setup() {
   stub_script gh <<'EOF'
 printf '%s GH_CONFIG_DIR=<%s> GH_TOKEN=<%s> GITHUB_TOKEN=<%s>\n' "$*" "${GH_CONFIG_DIR-unset}" "${GH_TOKEN-unset}" \
   "${GITHUB_TOKEN-unset}" >>"$STUB_CALLS/gh.env"
-# What the worker login may do on the records repository: a status of 404, none (no answer) or a
-# role (push, pull), whose permissions GitHub answers. A .raw fixture is printed as it is, a page
-# that is not GitHub's JSON.
+# What the worker login may do on the records repository: a status of 404, 403, none (no answer),
+# raw (an answer that is not GitHub's JSON) or a role (push, pull), whose permissions GitHub
+# answers. A .raw fixture is printed as it is, a page that is not GitHub's JSON.
 case $* in
   'api repos/Chan-Software-Services/agent-team-records')
     case $(cat "$STUB_FIXTURES/records-status") in
       404) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+      403) echo "gh: Resource not accessible by personal access token (HTTP 403)" >&2; exit 1 ;;
+      raw) echo '<html>a proxy page</html>' ;;
       none) echo "error connecting to api.github.com" >&2; exit 1 ;;
       push) echo '{"permissions": {"admin": false, "maintain": false, "push": true, "triage": true, "pull": true}}' ;;
       pull) echo '{"permissions": {"admin": false, "maintain": false, "push": false, "triage": false, "pull": true}}' ;;
@@ -70,7 +72,7 @@ fails_with() {
 
 @test "the team home push line passes when no worker credential may push to the records repository, asking each on its login" {
   run_bin -0 team-doctor
-  assert_equal "$(line_of 'team home push')" "PASS team home push: no worker credential may push to $RECORDS: the worker login team-worker-bot cannot push there, the reviewer App's installation holds no contents or administration write, and no deploy key writes"
+  assert_equal "$(line_of 'team home push')" "PASS team home push: no worker credential may push to $RECORDS: the worker login team-worker-bot cannot see it, the reviewer App's installation holds no contents or administration write, and no deploy key writes"
   local worker="GH_CONFIG_DIR=<$HOME/.config/agent-team/gh-worker> GH_TOKEN=<> GITHUB_TOKEN=<>"
   local owner='GH_CONFIG_DIR=<unset> GH_TOKEN=<unset> GITHUB_TOKEN=<unset>'
   assert_equal "$(cat "$STUB_CALLS/gh.env")" "api repos/$RECORDS $worker
@@ -78,21 +80,24 @@ api --paginate orgs/Chan-Software-Services/installations --jq .installations[] $
 api --paginate repos/$RECORDS/keys --jq .[] $owner"
 }
 
-@test "the team home push line passes when the worker login reads the records repository but may not push, or the App is not installed there" {
-  echo pull >"$STUB_FIXTURES/records-status"
+@test "the team home push line passes when the reviewer App is not installed on the owner" {
   installations null
   run_bin -0 team-doctor
-  assert_equal "$(line_of 'team home push' | cut -d: -f1)" "PASS team home push"
+  assert_equal "$(line_of 'team home push')" "PASS team home push: no worker credential may push to $RECORDS: the worker login team-worker-bot cannot see it, the reviewer App's installation holds no contents or administration write, and no deploy key writes"
 }
 
-@test "the team home push line fails when the worker login may push to the records repository" {
-  echo push >"$STUB_FIXTURES/records-status"
-  fails_with "the worker login team-worker-bot may push to $RECORDS" "Daniel removes team-worker-bot's access to $RECORDS on GitHub"
+@test "the team home push line fails when the worker login reaches the records repository by any answer but 404, as the worker login line does" {
+  local status
+  for status in push pull 403 raw; do
+    echo "$status" >"$STUB_FIXTURES/records-status"
+    fails_with "the worker login team-worker-bot reaches $RECORDS, which it must not see at all" \
+      "Daniel removes team-worker-bot's access to $RECORDS on GitHub"
+  done
 }
 
 @test "the team home push line fails when GitHub gives no answer for the worker login" {
   echo none >"$STUB_FIXTURES/records-status"
-  fails_with "GitHub did not answer what the worker login may do on $RECORDS: error connecting to api.github.com" \
+  fails_with "GitHub did not answer whether the worker login reaches $RECORDS: error connecting to api.github.com" \
     "run team-doctor again once GitHub answers"
 }
 
@@ -145,7 +150,7 @@ api --paginate repos/$RECORDS/keys --jq .[] $owner"
 @test "with the reviewer App off the team home push line asks nothing of App installations" {
   review_app_off
   run_bin -0 team-doctor
-  assert_equal "$(line_of 'team home push')" "PASS team home push: no worker credential may push to $RECORDS: the worker login team-worker-bot cannot push there, and no deploy key writes"
+  assert_equal "$(line_of 'team home push')" "PASS team home push: no worker credential may push to $RECORDS: the worker login team-worker-bot cannot see it, and no deploy key writes"
   assert_equal "$(grep -c installations "$STUB_CALLS/gh.env")" 0
 }
 
