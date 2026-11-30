@@ -241,13 +241,19 @@ events_section() {
   grep -qF 'A test or gate run killed or aborted while a `T<n> STOW` waits is never a failure to fix: note it in `handoff.md` and run it again on resume.' <<<"$body"
   # A planner and a reviewer have nothing to commit: their stow is the handoff note alone.
   grep -qxF -- '- On `T<n> STOW`, write `.scratch/task/handoff.md` (done, next, anything odd) and reply `T<n> PAUSED stowed`.' <<<"$body"
+  grep -qxF -- '- On `T<n> STOW`, write `.scratch/task/handoff.md` (where the conversation stands, the last message id you read, what you were about to post) and reply `T<n> PAUSED stowed`.' <<<"$body"
   grep -qF 'On `ASSISTANT STOW`, write `assistant/handoff.md` in the team home' <<<"$body"
   grep -qF 'reply `ASSISTANT PAUSED stowed` to `coordinator`' <<<"$body"
-  grep -qF 'read `.scratch/task/handoff.md` first when it exists, and delete it once the work it describes is done.' <<<"$(events_section 'On a resume')"
+  body=$(events_section 'On a resume')
+  grep -qF 'read `.scratch/task/handoff.md` first when it exists, and delete it once the work it describes is done.' <<<"$body"
+  grep -qxF 'For the topic: read `.scratch/task/handoff.md` when it exists, `notes.md` and `team-thread history T<n>` before you post, then tell Daniel in a line that you are back and where you were; delete `handoff.md` once you have.' <<<"$body"
+  [[ $(grep -B1 -F "The assistant's digest prints its stow note" <<<"$body" | head -n 1) == 'For the builder, the planner and the reviewer:'* ]]
   body=$(events_section 'When GitHub is unreachable')
   grep -qF 'send `T<n> PAUSED offline <what failed>` and wait, without retrying' <<<"$body"
   grep -qF 'reply `T<n> PAUSED held`' <<<"$body"
   grep -qF 'On `T<n> RESUME`' <<<"$body"
+  grep -qxF 'For the builder, the planner, the reviewer and the topic:' <<<"$body"
+  grep -qF 'the planner, the reviewer and the topic go on where `handoff.md` says' <<<"$body"
 }
 
 # The statement every role prompt carries, without its end: the coordinator and ops go on with

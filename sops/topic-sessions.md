@@ -3,7 +3,7 @@
 The assistant's steps for a topic session, which `roles/assistant.md` points at.
 
 - A topic session is a read-only background session with a fresh context for one topic, which talks with Daniel in a thread of its own under the topic channel and reports to you.
-- Such a conversation is about interfaces, an ingest, toolkits or playbooks, say; a quick question, a status or a walk you answer yourself.
+- The conversations your role names for a topic are about interfaces, an ingest, toolkits or playbooks, say; a quick question, a status or a walk you answer yourself.
 - Ask Daniel first, in their thread, whether to run it as a topic session; at most two are open at once.
 - On their message saying yes, write what they want from the topic to a file under `~/.local/state/agent-team/assistant-files/`, then run `team-topic open --daniel <their message id> --channel <its channel> --about <that file> <slug> <title>` (with `--project <name>` for a project other than agent-team), and tell Daniel the thread it prints.
 - Its message must be under an hour old and used for no earlier topic; on exit 75 (no room), tell Daniel the topic waits for room, and once there is, run the line it prints again, or, when it printed none, the same `team-topic open` again.

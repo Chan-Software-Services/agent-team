@@ -37,8 +37,8 @@ An ops session is never stowed: `team-stow` and `team-handoff` end it.
 ## On a resume
 
 For the builder, the planner and the reviewer: read `.scratch/task/handoff.md` first when it exists, and delete it once the work it describes is done.
-For the topic: read `.scratch/task/handoff.md` when it exists, `notes.md` and `team-thread history T<n>` before you post, then tell Daniel in a line that you are back and where you were; delete `handoff.md` once you have.
 The assistant's digest prints its stow note, with the same rule.
+For the topic: read `.scratch/task/handoff.md` when it exists, `notes.md` and `team-thread history T<n>` before you post, then tell Daniel in a line that you are back and where you were; delete `handoff.md` once you have.
 
 ## When GitHub is unreachable
 
