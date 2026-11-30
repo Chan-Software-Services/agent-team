@@ -29,12 +29,13 @@ merge ask: $url at $sha, agent-review success, checks green; the review found gu
   assert_equal "$(bg_calls)" ""
 }
 
-@test "a pass with before notes and pending checks names them, a rerun logs nothing twice, and a rerun of --ci logs only a new end" {
+@test "a pass with before notes and pending checks names both, a rerun logs nothing twice, and a rerun of --ci logs only a new end" {
   reviewing "$sha"
+  printf '%s\n' "4. **note**: four." "5. **note**: five." >"$wt/.scratch/task/review.md"
   pr_on_github "$sha" 0 '[{"name": "agent-review", "bucket": "pass", "state": "SUCCESS"}, {"name": "test", "bucket": "pending", "state": "PENDING"}]'
   passed -- "T7 DONE pass $url ${counts%:0}:2 before=4,5 guarded=none"
   assert_equal "$(tail -n 1 <<<"$output")" \
-    "merge on the default word: run team-merge T7 for $url at $sha, agent-review success, checks pending: test; queue before notes 4 and 5 as follow-ups and say where each went"
+    "merge on the default word: run team-merge T7 for $url at $sha, agent-review success, checks pending: test; plain notes queued in tasks/queued/proj-t7-review-notes.md: n4 **note**: four.; n5 **note**: five.; say so in the ask"
   run_bin -0 --separate-stderr team-next T7 -- "T7 DONE pass $url ${counts%:0}:2 before=4,5 guarded=none"
   assert_contains "$output" "already logged review verdict=pass head=$sha"
   assert_contains "$output" "already logged done role=reviewer session=r0000002"
@@ -81,9 +82,10 @@ then, once the checks pass on its merge: merge on the default word: run team-mer
   assert_equal "$(outside_calls)" ""
 }
 
-@test "--ci on a PR behind its base that merges it cleanly still says the review's before notes, guarded areas and words" {
+@test "--ci on a PR behind its base that merges it cleanly still says the review's queued notes, guarded areas and words" {
   on_origin
   reviewing "$sha"
+  printf '%s\n' "4. **note**: four." "5. **note**: five." >"$wt/.scratch/task/review.md"
   pr_on_github "$sha" 3
   live b0000001 120000
   passed -- "T7 DONE pass $url $counts before=none guarded=none"
@@ -94,7 +96,7 @@ then, once the checks pass on its merge: merge on the default word: run team-mer
   passed -- "T7 DONE pass $url ${counts/note-before:0/note-before:2} before=4,5 guarded=ci"
   assert_equal "$(tail -n 2 <<<"$output")" \
     "merge base: $url is 3 behind main, and merges it cleanly: run team-catch-up T7, which needs no rereview (step 6)
-then, once the checks pass on its merge: merge ask: $url at $sha; the review found guarded areas: ci, so the default word does not hold; queue before notes 4 and 5 as follow-ups and say where each went"
+then, once the checks pass on its merge: merge ask: $url at $sha; the review found guarded areas: ci, so the default word does not hold; plain notes queued in tasks/queued/proj-t7-review-notes.md: n4 **note**: four.; n5 **note**: five.; say so in the ask"
   assert_equal "$(outside_calls)" ""
 }
 

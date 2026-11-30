@@ -429,18 +429,39 @@ launched T7-builder c0000001"
   assert_contains "$stderr" "T7's latest review is not a pass on an open PR, so no checks wait for a merge"
   assert_equal "$(ci_logged)" ""
   [[ ! -e $TEAM_HOME/tasks/T7/ci-${sha:0:8}.md ]]
-  # A new pass of the head logged meanwhile: the merge line takes its before notes.
+  # A new pass of the head logged meanwhile: the merge line takes its guarded areas.
   review_logged pass "$sha" '[]'
   ci_ends passed
-  during_wait review "{verdict: \"pass\", head: \"$sha\", findings: {blocking: 0, \"note-before\": 1}, before: [3], guarded: []}"
+  during_wait review "{verdict: \"pass\", head: \"$sha\", findings: {blocking: 0}, guarded: [\"ci\"]}"
   run_bin -0 --separate-stderr team-next T7 --ci
-  assert_equal "$(tail -n 1 <<<"$output")" "merge on the default word: run team-merge T7 for $url at $sha, agent-review success, checks green; queue before notes 3 as follow-ups and say where each went"
+  assert_equal "$(tail -n 1 <<<"$output")" "merge ask: $url at $sha, agent-review success, checks green; the review found guarded areas: ci, so the default word does not hold"
   # A catch-up logged meanwhile moves the wait to its merge: arm it again.
   review_logged pass "$sha" '[]'
   ci_ends passed
   during_wait caught-up "{url: \"$url\", from: \"$sha\", head: \"f00ba47a00000000000000000000000000000000\", base: \"0e0e0e0e\"}"
   run_bin -1 --separate-stderr team-next T7 --ci
   assert_contains "$stderr" "the checks wait of T7 moved to $url at f00ba47a while it waited on ${sha:0:8}: arm team-next T7 --ci again"
+}
+
+@test "the merge line of --ci names each queued review-notes item from the task, and each note's number and first line, cut at 100 characters" {
+  local ninety long item=$TEAM_HOME/tasks/queued/proj-t7-review-notes
+  local notes=${counts/note-change:0,note-before:0/note-change:1,note-before:1}
+  ninety=$(printf 'é%.0s' {1..90})
+  reviewing "$sha"
+  pr_on_github "$sha"
+  # The first line of note 3 is 100 characters and more, of two bytes each past its start.
+  long="**note**: ${ninety}${ninety}"
+  printf '%s\n' "3. $long" "Its second line." "5. **note**: five." >"$wt/.scratch/task/review.md"
+  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE pass $url $notes change=5 before=3 guarded=none"
+  # Later items of the task's, one that other tasks' reviews fed too, and one not from T7.
+  # One saved with no final newline, whose last line is its own.
+  printf '%s\n%s\n%s\n%s\n%s' --- "from: T7" --- "# notes" "- Note 9 (before): nine." >"$item-10.md"
+  printf '%s\n' --- "summary: more" "from: T3, T7" --- "# notes" "" "## A review" "" "- Note 8 (change): eight." \
+    "    - Note 99 (change): a note's own text." >"$item-2.md"
+  printf '%s\n' --- "from: T70" --- "# notes" "- Note 6 (before): another's." >"$item-3.md"
+  ci_wait_ends passed "$sha"
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_equal "$(tail -n 1 <<<"$output")" "merge on the default word: run team-merge T7 for $url at $sha, agent-review success, checks green; plain notes queued in tasks/queued/proj-t7-review-notes.md, proj-t7-review-notes-2.md, proj-t7-review-notes-10.md: n5 **note**: five.; n3 **note**: ${ninety}…; n8 eight.; n9 nine.; say so in the ask"
 }
 
 @test "a second --ci while one waits on the task's checks says so and ends, waiting on nothing" {

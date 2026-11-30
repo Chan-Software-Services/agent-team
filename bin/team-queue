@@ -763,7 +763,6 @@ case $command in
     events=$(task_event_array "$notes_task")
     # The review's queued numbers, "<n>:<scope>" each, and what the section says of the review.
     judged=$(ledger_jq '
-      def numbered($scope): arrays | .[] | tonumber? | {n: ., $scope};
       . as $events
       | (map(select(.event == "opened")) | first) as $opened
       | [range(length) | select($events[.] | .event == "review" and .ts == $at)] as $logged
@@ -772,9 +771,7 @@ case $command in
       | if $opened == null then {refused: "\($task) has no opened in the ledger"}
         elif $i == null then {refused: "\($task) has no review logged at \($at)"}
         else $events[$i]
-          | (if .verdict == "pass" then [(.change | numbered("change")), (.before | numbered("before"))]
-             else [.sent_back | numbered("")] as $back
-             | [.before | numbered("before") | select(.n | IN($back[].n) | not)] end) as $notes
+          | [queued_notes] as $notes
           | [$notes[].n | tostring] as $numbers
           | {verdict, head, wanted: ([$notes[] | "\(.n):\(.scope)"] | join(" ")),
              list: ($numbers | if length < 2 then join("") else "\(.[:-1] | join(", ")) and \(last)" end),

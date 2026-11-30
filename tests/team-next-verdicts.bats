@@ -73,20 +73,127 @@ SH
   assert_contains "$(tail -n 1 <<<"$output")" "T7 the review of ${later:0:8} passed: go on with your delivery"
 }
 
-@test "a pass counting only plain notes needs no --sent-back: logged with its change and before notes, and the checks wait armed" {
-  local count notes='findings=blocking:0,correctness:0,security:0,real-data:0,note-change:2,note-before:1'
+# The task's review-notes item in the team home, and the line team-queue notes prints on recording
+# the notes <list> of $sha's review into it.
+item_file=tasks/queued/proj-t7-review-notes.md
+recorded_line() {
+  echo "recorded notes $1 of T7's review of ${sha:0:8} in $item_file"
+}
+
+# The time the ledger holds T7's latest review at.
+review_ts() {
+  jq -r 'select(.event == "review") | .ts' "$TEAM_HOME/ledger.jsonl" | tail -n 1
+}
+
+@test "a pass counting only plain notes needs no --sent-back: logged with its change and before notes, its App check posted, the notes recorded from the newest findings file, the checks wait armed, and a rerun records nothing twice" {
+  local count commit item=$TEAM_HOME/$item_file notes='findings=blocking:0,correctness:0,security:0,real-data:0,note-change:2,note-before:1'
   local message="T7 DONE pass $url $notes change=3,5 before=7 guarded=none"
+  own_app
   reviewing "$sha"
   pr_on_github "$sha"
   live b0000001 120000
+  printf '%s\n' "3. **note**: the older file's three." >"$wt/.scratch/task/review.md"
+  touch -d 2026-11-01T10:00:00Z "$wt/.scratch/task/review.md"
+  printf '%s\n' "3. **note**: \`one.txt:1\`, three." "It goes on." "" "5. **note**: \`one.txt:2\`, five." \
+    "7. **note**: \`old.txt:1\`, seven." >"$wt/.scratch/task/rereview-2.md"
   refused "a review that counts only plain notes passes: its notes are queued as the task's review-notes follow-up, never sent back" \
-    T7 --sent-back 3,5 -- "$message"
+    T7 --from r0000002 --sent-back 3,5 -- "$message"
   count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
-  run_bin -0 --separate-stderr team-next T7 -- "$message"
+  run_bin -0 --separate-stderr team-next T7 --from r0000002 -- "$message"
   assert_equal "$(logged_from $((count + 1)) | jq -c 'select(.event == "review") | {verdict, head, change, before, sent_back}')" \
     "$(jq -cn --arg h "$sha" '{verdict: "pass", head: $h, change: [3, 5], before: [7], sent_back: null}')"
-  assert_equal "$(tail -n 1 <<<"$output")" "$(arm_line "$sha")"
+  assert_equal "$(tail -n 3 <<<"$output")" "posted agent-review success on ${sha:0:8} as the reviewer App's check run 4242
+$(recorded_line "3, 5 and 7")
+$(arm_line "$sha")"
+  assert_equal "$(sed -n '/^## /,$p' "$item")" "## The review of ${sha:0:8}, pass
+
+Review: $(review_ts), head $sha, .scratch/task/rereview-2.md (archived at T7's close as tasks/T7/scratch/rereview-2.md)
+
+- Note 3 (change): **note**: \`one.txt:1\`, three.
+    It goes on.
+- Note 5 (change): **note**: \`one.txt:2\`, five.
+- Note 7 (before): **note**: \`old.txt:1\`, seven."
+  # The holder is sent nothing: the checks wait is the next step.
+  [[ $output != *"send to"* ]]
   assert_equal "$(bg_calls)" ""
+  count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  commit=$(git -C "${TEAM_HOME:?}" rev-parse HEAD)
+  run_bin -0 --separate-stderr team-next T7 --from r0000002 -- "$message"
+  assert_equal "$(tail -n 2 <<<"$output")" "already recorded T7's review of ${sha:0:8} in $item_file
+$(arm_line "$sha")"
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$count"
+  assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$commit"
+}
+
+@test "a findings verdict queues only its before notes that did not go back, from the findings file its message names, and prints the round's line" {
+  local item=$TEAM_HOME/$item_file found=${counts/blocking:0/blocking:1}
+  found="${found/note-change:0,note-before:0/note-change:1,note-before:1} change=2 before=3"
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 120000
+  printf '%s\n' "1. **blocking**: one." "2. **note**: two." "3. **note**: three, as review.md says." \
+    >"$wt/.scratch/task/review.md"
+  # A newer findings file, which the message does not name.
+  touch -d 2026-11-01T10:00:00Z "$wt/.scratch/task/review.md"
+  echo "3. **note**: three, as rereview-2.md says." >"$wt/.scratch/task/rereview-2.md"
+  run_bin -0 --separate-stderr team-next T7 --sent-back 1,2 -- "T7 DONE findings .scratch/task/review.md $found guarded=none"
+  assert_equal "$(tail -n 2 <<<"$output")" "$(recorded_line 3)
+$(fix_line "1 and 2" .scratch/task/review.md)"
+  assert_equal "$(grep '^- Note ' "$item")" "- Note 3 (before): **note**: three, as review.md says."
+  grep -qF ", head $sha, .scratch/task/review.md (archived at T7's close as tasks/T7/scratch/review.md)" "$item"
+}
+
+@test "a verdict that queues no note runs no team-queue notes; one that fails exits 1 naming the command that finishes it, the review logged, and a rerun records the notes" {
+  local clean="T7 DONE findings .scratch/task/review.md ${counts/blocking:0/blocking:1} before=none guarded=none"
+  local notes="T7 DONE pass $url ${counts/note-change:0/note-change:1} change=3 before=none guarded=none" run
+  code_checkout
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 120000
+  rm -f "$CODE_CHECKOUT/bin/team-queue"
+  shared_make stub "$REPO_ROOT/tests/helpers/stub"
+  ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-queue"
+  stub_script team-queue <<'SH'
+echo "team-queue: a warning first" >&2
+echo "team-queue: cannot write the item" >&2
+exit 75
+SH
+  # A blocking finding alone, and one with its change note sent back with it, queue nothing.
+  run_bin -0 --separate-stderr team-next T7 --sent-back 1 -- "$clean"
+  assert_equal "$(stub_calls team-queue)" ""
+  launched r0000003 brief-review '["browser"]' reviewer
+  # With no findings file in the holder's task directory, the file is -.
+  run_bin -1 --separate-stderr team-next T7 -- "$notes"
+  run="team-queue notes T7 proj $(review_ts)"
+  assert_equal "$(stub_calls team-queue)" "$(jq -cn --arg ts "$(review_ts)" '["notes", "T7", "proj", $ts, "-"]')"
+  assert_contains "$stderr" "team-next: T7's review of ${sha:0:8} is logged, but recording its notes failed: team-queue: cannot write the item
+  run: $run -
+  then team-next T7 again for the next step, which logs nothing twice and records nothing twice"
+  [[ $output != *"checks: arm"* ]]
+  assert_equal "$(jq -c 'select(.event == "review" and .verdict == "pass")' "$TEAM_HOME/ledger.jsonl" | wc -l)" 1
+  echo "3. **note**: three." >"$wt/.scratch/task/review.md"
+  run_bin -1 --separate-stderr team-next T7 -- "$notes"
+  assert_contains "$stderr" "  run: $run $wt/.scratch/task/review.md"
+  # The real script back, the same message records them.
+  rm -f "$CODE_CHECKOUT/bin/team-queue"
+  ln -f "$BATS_RUN_TMPDIR/shared/bin/team-queue" "$CODE_CHECKOUT/bin/team-queue"
+  run_bin -0 --separate-stderr team-next T7 -- "$notes"
+  assert_contains "$output" "already logged review verdict=pass"
+  assert_equal "$(tail -n 2 <<<"$output")" "$(recorded_line 3)
+$(arm_line "$sha")"
+  assert_equal "$(grep '^- Note ' "$TEAM_HOME/$item_file")" "- Note 3 (change): **note**: three."
+  # A findings message's path is made absolute too: one from home, and one that is whole already.
+  rm -f "$CODE_CHECKOUT/bin/team-queue"
+  ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-queue"
+  local path n=3 found="${counts/blocking:0/blocking:1}"
+  found="${found/note-before:0/note-before:1} change=none before=3"
+  for path in \~/notes/review.md /elsewhere/review.md; do
+    n=$((n + 1))
+    launched "r000000$n" brief-review '["browser"]' reviewer
+    run_bin -1 --separate-stderr team-next T7 --sent-back 1 -- "T7 DONE findings $path $found guarded=none"
+    assert_equal "$(stub_calls team-queue | tail -n 1 | jq -r '.[4]')" "${path/#\~/$HOME}"
+    [[ $output != *"send to"* ]]
+  done
 }
 
 @test "a findings verdict needs --sent-back, logs it as numbers and routes the findings to the holder under 250k" {

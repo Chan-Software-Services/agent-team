@@ -218,11 +218,21 @@
 # merge line then names as GitHub shows it; findings on a head the PR moved past, and a review
 # naming its head by a prefix, not in full, post nothing and say so; a post that fails exits 1 after naming the
 # team-review-check command, the review staying logged, and a rerun posts it again, but one whose
-# check run was posted and whose token alone was not revoked is said as posted, with why. Once
-# the review and its done are logged, the last line is what is left for the coordinator, the
-# holder being the task's latest builder launch, under the context mark (`bin/lib/context-mark`,
-# 250,000 tokens today) while team-state reads its context under it or none, and gone when its
-# session is not live. For a pass on a PR,
+# check run was posted and whose token alone was not revoked is said as posted, with why.
+# Then, before the hand-off line, a review with notes to queue (queued_notes in bin/lib/ledger.jq:
+# a pass's change and before notes; of findings, the before notes not sent back) has them recorded,
+# on every run of its verdict: team-next runs team-queue notes T<n> <project> <ts> <file>, with
+# the verdict's project, the review's ts as the ledger holds it and, made absolute, the findings
+# file the round would read (a DONE findings message's, a relative one from the reviewer's
+# worktree; for a pass the newest of review.md and rereview*.md in the holder's task directory), or
+# - with none, and prints its lines; team-queue notes records one review's notes once. When it
+# fails, team-next exits 1, the review staying logged, printing "T<n>'s review of <short> is
+# logged, but recording its notes failed: <its last stderr line>", "run: team-queue notes ..." and
+# "then team-next T<n> again for the next step, which logs nothing twice and records nothing
+# twice". Once the review and its done are logged, the last line is what is left for the
+# coordinator, the holder being the task's latest builder launch, under the context mark
+# (`bin/lib/context-mark`, 250,000 tokens today) while team-state reads its context under it or
+# none, and gone when its session is not live. For a pass on a PR,
 # whatever its checks show, the last line arms the checks wait and no
 # merge line is printed: "checks: arm team-next T<n> --ci with Bash run_in_background unless it
 # is already running: it waits on the checks of <url> at <short>, then prints the merge ask or
@@ -326,13 +336,16 @@
 # review found no guarded area and no review of the task counted a security or real-data finding
 # or logged no counts); on a merge ask, each guarded area of the six bin/lib/guarded names and
 # each such review named, with ", so the default word does not hold" while the plan stands
-# approved on a project not the team's own, or the team's own with the reviewer App on, and the
-# before notes to queue as follow-ups; for a PR
-# behind its base, "merge base: ..." instead, read with base_merge in the project's primary checkout
-# once the PR's branch and the base are fetched there: "run team-catch-up T<n>, which needs no
-# rereview" when the reviewed head merges the base cleanly, then "then, once the checks pass on its
+# approved on a project not the team's own, or the team's own with the reviewer App on; and at the
+# end of either, when tasks/queued/ holds a <project>-t<n>-review-notes*.md of the PR's project
+# whose from: names the task, "; plain notes queued in tasks/queued/<file>[, <file>]: <notes>; say
+# so in the ask", the files the first, then -2, -3 and on, and <notes> each of their "- Note" lines
+# in file order as "n<number> <its first line, cut at 100 characters with …>", joined by "; "; for
+# a PR behind its base, "merge base: ..." instead, read with base_merge in the project's primary
+# checkout once the PR's branch and the base are fetched there: "run team-catch-up T<n>, which
+# needs no rereview" when the reviewed head merges the base cleanly, then "then, once the checks pass on its
 # merge: " and the merge line above for the reviewed head with no checks (its guarded areas, risky
-# reviews and before notes as they are), or, on a base with a merge queue (the pr part's queue),
+# reviews and queued notes as they are), or, on a base with a merge queue (the pr part's queue),
 # which needs no catch-up, the merge line above alone, as for a PR up to date; else the
 # builder-merge-base brief for the holder under the mark, else a fresh builder, after the holder's STOW
 # when it is live, with "conflicts on <files>" after the behind count for a conflict, or "(whether
@@ -545,7 +558,7 @@ read_state() {
   # that head is the reviewed one; the fix round's findings (sent), the reviewed head's first 8
   # characters, and the PR's facts for a merge base.
   pr='' holder='' session='' holds='' context='' pr_error='' pr_url='' pr_reason='' live_head='' reviewed=''
-  same='' sent='' short='' behind='' base='' pr_project='' branch='' before='' queue=''
+  same='' sent='' short='' behind='' base='' pr_project='' branch='' queue=''
   json_vars --ledger pr='.pr | if (.state? // "") == "merged" then null else . end | tojson' holder='[.workers[] | select(.role == "builder")] | last | . != null' \
     session='[.workers[] | select(.role == "builder")] | last | .session | tostring' \
     holds='[.workers[] | select(.role == "builder")] | last
@@ -559,8 +572,6 @@ read_state() {
     behind='.pr | objects | .behind_by // 0' base='.pr | objects | .base | tostring' \
     pr_project='.pr | objects | .project // empty' branch='.pr | objects | .branch // empty' \
     queue='.pr | objects | .queue != null' \
-    before='$review.before // [] | map(tostring)
-      | if length < 2 then join("") else "\(.[:-1] | join(", ")) and \(.[-1])" end' \
     -- --argjson review "$review" --argjson mark "$mark" <<<"$state"
   [[ $holder == true ]] || die "$task has no builder launch, so no builder holds the review's work"
   who="$task-builder ($session, $context)"
@@ -584,11 +595,34 @@ arm_line() {
   echo "checks: arm team-next $task --ci with Bash run_in_background unless it is already running: it waits on the checks of $1 at $2, then prints the merge ask or hands a red check back as a round"
 }
 
+# notes_clause: the merge line's clause on the task's queued review notes (see the header): each
+# review-notes item of the task's in the PR's project in tasks/queued/ whose from: names it, in the
+# order team-queue notes names them (the first, then -2, -3 and on), and each of their notes'
+# number and first line; nothing without one.
+notes_clause() {
+  local -a items
+  shopt -s nullglob
+  items=("$TEAM_HOME/tasks/queued/$pr_project-${task,,}-review-notes"*.md)
+  shopt -u nullglob
+  ((${#items[@]} > 0)) || return 0
+  # awk ends each file's last line, which jq -R would else join to the next file's first.
+  awk '{ name = FILENAME; sub(/.*\//, "", name); print name "\t" $0 }' "${items[@]}" |
+    jq -L "$TEAM_LIB" -Rnr --arg task "$task" 'include "queue"; include "ledger";
+      def front: if .[0] == "---" then .[1:] | .[:index("---") // length] else [] end;
+      def from_task: any(front[] | select(startswith("from:")) | .[5:] | queue_parts[]; . == $task);
+      reduce (inputs | capture("^(?<file>[^\t]*)\t(?<line>.*)$")) as $l ({}; .[$l.file] += [$l.line])
+      | [to_entries | sort_by(.key | length, .)[] | select(.value | from_task)]
+      | select(. != [])
+      | [.[].value[] | capture("^- Note (?<n>[0-9]+) \\((change|before)\\): (?<text>.*)$")
+          | "n\(.n) \(.text | if length > 100 then "\(.[:100])…" else . end)"] as $notes
+      | "; plain notes queued in tasks/queued/\(map(.key) | join(", ")): \($notes | join("; ")); say so in the ask"'
+}
+
 # merge_line: what is left once the checks of the reviewed head ($reviewed, in full) passed, from
 # read_state's variables and the task's events: the merge ask or the default word's merge, or for a
 # PR behind its base the merge base step (see the header).
 merge_line() {
-  local url target caught behind_by project primary rc fetched merged step risky default own withdrawals no_catch_up trial rules runners repo
+  local url target caught behind_by project primary rc fetched merged step risky default own withdrawals no_catch_up trial rules runners repo notes
   url=$pr_url
   caught='' no_catch_up=''
   # What each step below that names team-merge gives it to act on this PR.
@@ -688,6 +722,8 @@ merge_line() {
       | .words[] | select(.word == "default") | .own = $own' -c --arg url "${url%/}" --arg head "$reviewed" \
       --arg project "$pr_project" --argjson own "$own" --argjson withdrawals "$withdrawals") || exit 1
   fi
+  notes=''
+  [[ -z $pr_project ]] || notes=$(notes_clause) || exit 1
   # The merge ask's facts at the reviewed head, or the default word's merge; after a clean
   # catch-up's line, the same for once the merge's checks pass, with no checks of the head it was
   # made from.
@@ -711,9 +747,9 @@ merge_line() {
     + (if $guarded == [] then ""
        else "; the review found guarded areas: \($guarded | join(", "))\($held)" end)
     + (if $held != "" and $risky != [] then "; \($risky | and_text)\($held)" else "" end)
-    + (if $before == "" then "" else "; queue before notes \($before) as follow-ups and say where each went" end)' \
+    + $notes' \
     -r --arg merge "$target" --argjson review "$review" --argjson risky "$risky" --arg caught "$caught" \
-    --arg before "$before" --argjson default "$default" --arg at "$reviewed" <<<"$state"
+    --arg notes "$notes" --argjson default "$default" --arg at "$reviewed" <<<"$state"
 }
 
 events=$(task_event_array "$task")
@@ -1593,18 +1629,61 @@ plan_withdrawn_refusal
 ledger_jq 'plan_approval != null' -e <<<"$events" >/dev/null ||
   die "$task has no plan-approved, so no $handoff hand-off; approve the plan first (step 3 of the manual)"
 
-# holder_findings_file: the library's findings_file in the task directory of the worktree of the
-# task's latest builder launch in the verdict's project (the task's latest with none there), as
-# <task_dir>/<file>, or nothing; team-brief derives a round's from
-# the same function.
+# holder_findings_file [absolute]: the library's findings_file in the task directory of the
+# worktree of the task's latest builder launch in the verdict's project (the task's latest with
+# none there), as <task_dir>/<file>, with absolute as the whole path, or nothing; team-brief
+# derives a round's from the same function.
 holder_findings_file() {
-  local launch dir newest
+  local launch worktree dir newest
   launch=$(ledger_jq 'map(select(.event == "launch" and .role == "builder"))
     | (map(select($p == "" or .project == null or .project == $p)) | last) // last
     | {worktree: (.worktree | local_path($home)), project}' -c --arg p "$launch_project" <<<"$events")
   dir=$(team_project "$(jq -r .project <<<"$launch")" task_dir) || return 0
-  newest=$(findings_file "$(jq -r .worktree <<<"$launch")/$dir")
-  if [[ -n $newest ]]; then echo "$dir/$newest"; fi
+  worktree=$(jq -r .worktree <<<"$launch")
+  newest=$(findings_file "$worktree/$dir")
+  if [[ -n $newest ]]; then echo "${1:+$worktree/}$dir/$newest"; fi
+}
+
+# round_findings_file [absolute]: the findings file the verdict's round reads: a DONE findings
+# message's, as it writes it, else holder_findings_file's; with absolute as a whole path, a
+# message's relative one being the reviewer's, from its worktree; nothing with none.
+round_findings_file() {
+  local file
+  if [[ $kind != "DONE findings" ]]; then
+    holder_findings_file "$@"
+    return
+  fi
+  file=$(jq -rn --arg m "$message" '$m | gsub("^\\s+"; "") | [splits("\\s+")] | .[3]')
+  if (($#)); then
+    case $file in
+      /*) ;;
+      \~/*) file=$HOME${file#\~} ;;
+      *) file=$sender_wt/$file ;;
+    esac
+  fi
+  echo "$file"
+}
+
+# record_notes: records the review's queued notes (queued_notes in bin/lib/ledger.jq), when it has
+# any, through team-queue notes, which records one review's once, from the review as the ledger
+# holds it and the findings file the round would read, or - with none (see the header).
+record_notes() {
+  local at file out rc said
+  at=$(task_event_array "$task" | ledger_jq '. as $all | ('"$held_prog"')
+    | .events[] | select(.event.event == "review") | $all[.at] | select([queued_notes] != []) | .ts' \
+    -r --argjson parsed "$parsed" --arg anchor_project "$anchor_project") || exit 1
+  [[ -n $at ]] || return 0
+  file=$(round_findings_file absolute)
+  sibling_said '' team-queue notes "$task" "$launch_project" "$at" "${file:--}"
+  [[ -z $out ]] || printf '%s\n' "$out"
+  if ((rc != 0)); then
+    {
+      echo "${0##*/}: $task's review of $short is logged, but recording its notes failed: ${said:-team-queue failed}"
+      printf '  run: team-queue notes %s %s %s %q\n' "$task" "$launch_project" "$at" "${file:--}"
+      echo "  then team-next $task again for the next step, which logs nothing twice and records nothing twice"
+    } >&2
+    exit 1
+  fi
 }
 
 # findings_look: the findings round's look at the reviewed head of the PR (see the header), once
@@ -1705,15 +1784,12 @@ if [[ $handoff == verdict ]]; then
     fi
   fi
 
+  record_notes
   if [[ $kind == "DONE findings" || $sent != '[]' ]]; then
     if [[ $sent == '[]' ]]; then
       echo "no hand-off: the review sent nothing back, so there is no fix round"
     else
-      if [[ $kind == "DONE findings" ]]; then
-        file=$(jq -rn --arg m "$message" '$m | gsub("^\\s+"; "") | [splits("\\s+")] | .[3]')
-      else
-        file=$(holder_findings_file)
-      fi
+      file=$(round_findings_file)
       where=${file:+in $file}
       findings_look
       fix="$(round_line "findings $(and_list "$sent") ${where:-of the review of $short}$look_what")$look_note"
