@@ -432,6 +432,51 @@ moved late.md to tasks/T6/queued/: T6 merged"
   assert_equal "$(grep '^opened:' "$TEAM_HOME/tasks/T6/queued/late.md")" "opened: T6"
 }
 
+@test "tidy links no item a plan cites only under its ## Not in scope, which ends at the next ## heading" {
+  ready aside.md 2 S "a separate plan"
+  ready both.md 2 S "half here, half elsewhere"
+  ready sub.md 2 S "under a subheading of Not in scope"
+  ready after.md 2 S "cited after Not in scope ends"
+  # T5's plan as team-open writes it: the queued item below ## Why, the rest in its sections.
+  plan_md T5 "# T5: build
+
+## Why
+
+From the queue: \`tasks/queued/node-pin.md\`: pin Node 24
+
+## Scope
+
+- Builds tasks/queued/bootstrap-drill.md and half of tasks/queued/both.md.
+
+## Not in scope
+
+- tasks/queued/aside.md, a separate plan, and the other half of tasks/queued/both.md.
+
+### Later
+
+- tasks/queued/sub.md.
+
+## Disclosure
+
+Leaves tasks/queued/after.md as hardening."
+  # T2's plan names bootstrap-drill.md only as T5's, so the item has one citing plan, not two.
+  plan_md T2 "# T2
+
+## Not in scope
+
+- tasks/queued/bootstrap-drill.md, T5's."
+  run_bin -0 team-queue index
+  committed
+  run_bin -0 team-queue tidy
+  assert_equal "$output" "linked after.md to T5: its plan cites it
+linked bootstrap-drill.md to T5: its plan cites it
+linked both.md to T5: its plan cites it
+linked node-pin.md to T5: its plan cites it
+wrote tasks/queued/index.md: 6 files"
+  run -1 grep '^opened:' "$queued/aside.md" "$queued/sub.md"
+  run_bin -0 team-queue index --check
+}
+
 @test "tidy links no cited item that waits: one whose after: names a file the task builds, one after the task's merge, one with waits:" {
   ready flakes.md 2 M "the flakes" "opened: T5"
   ready split.md 1 L "the hot-file split, after the flakes" "after: flakes.md"
