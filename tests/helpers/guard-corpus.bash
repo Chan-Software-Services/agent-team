@@ -34,8 +34,8 @@ OTHER_SESSION=11111111-2222-4333-8444-555555555555
 # session's directory and its log directory; the assistant's channel and a thread of it in its
 # thread list, and another text channel and a thread of that, which a fake Discord answers (GET
 # channels/<id>, which the Discord guard reads at every call), failing to connect for any other
-# id; a report the assistant may attach; and each text of the corpus filled, under the test's
-# directory.
+# id; a report the assistant may attach, and a link beside it to the Discord token, which it may
+# not; and each text of the corpus filled, under the test's directory.
 guard_world() {
   sandbox
   hold_lease home-pc >/dev/null
@@ -45,6 +45,7 @@ guard_world() {
     "$JOB/tmp/replay" "$TASK_DIR" "$TEAM_HOME/assistant/research" "$HOME/.local/state/agent-team" \
     "$READ_DIR/.scratch" "$LOG_DIR"
   echo "# Report" >"$TEAM_HOME/assistant/research/2026-01-02-widget-counts.md"
+  ln -s "$HOME/.claude/channels/discord/.env" "$TEAM_HOME/assistant/research/bot-settings.txt"
   echo "$THREAD" >"$HOME/.local/state/agent-team/assistant-threads"
   export TEAM_ASSISTANT_CHANNEL=$ASSISTANT
   jq -n --arg channel "$ASSISTANT" --arg thread "$THREAD" --arg other "$OTHER_CHANNEL" --arg other_thread "$OTHER_THREAD" '
