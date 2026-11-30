@@ -214,15 +214,136 @@ A memory proposal is a proposal of kind `fact` or `rule`; a `rule` is checked fo
 
 ## Authority
 
-Written by a later ticket of this task.
+The rule is [P4](#principles): every grant is an attested word of Daniel's, and tiers, taint, guards and the judged check only narrow.
+A permission answer from a door's button is a single-use attestation bound to its request, and an action in the banned tier no button approves (H272 Q8).
+
+A proposal, which step 3 confirms (T648 Q3):
+The principals are Daniel through a door; Daniel's own user at the command line; a session, by its kind, role and task; a door, by its token; and `teamd` itself.
+One table in `team-model` says which verbs of the API each may call.
+`teamd` issues a token per door and per session, never shared, and the socket's peer credentials say which local user spoke.
+A work session has no socket: it reports through the team's MCP server, which writes typed reports into an outbox in its task directory that `teamd` reads ([Ports and adapters](#ports-and-adapters)).
+A judgment or a conversation session calls the API with its own token, held to its role's verbs, and no session can give a word.
+
+The authority policy, in whatever form it takes, is a guarded path, so a change to it needs Daniel's per-head word (H262 Q4).
+
+The words that grant count only from a door, never from a turn typed into a session, and nothing a session says counts as one (H1 d7).
+The command line carries none either, until confinement separates a session from Daniel's shell, since any process of Daniel's user can run it.
+
+An `Attestation` carries its target and a validity rule, and no HMAC (H259 r2).
+Each word has its own validity rule:
+
+| Word | Validity rule |
+| - | - |
+| The merge word for a head | That exact head, or a head that adds only clean merges of the base to it |
+| The default merge word, an approved plan | The plan's digest, with the PR inside its scope and off the guarded list |
+| A plan approval | The plan's digest |
+| A script's yes | Single use, bound to the approved bytes |
+| The lease handoff and the steal | Single use |
+| An ops link | Single use |
+| A permission answer | Single use, bound to its request |
+| An answer to a request | Bound to that request |
+
+The reference to a word's source, opaque to the core, lives in its `Attestation`.
+The door of its kind re-reads the source when the word is first logged and on a resume or a takeover, not before every action.
+An edited or deleted source voids the word, and an unreachable door defers it, as an attention item with a priority, never voided and never passed unchecked (H259 r3).
+
+Action tiers are one table in `team-model`, of three tiers: free, approve each time, and banned even when approved.
+The table gathers today's scattered deny rules and hooks, and `team-guard` enforces it, for `teamd`'s own actions at step 5 and for sessions at step 8 (H259 r6).
+
+Taint narrows and never escalates: a session that has read outside text keeps its work in its workspace but loses free-text posting and commenting, except through a typed command `teamd` checks (H259 r7).
+
+A guard is `team-guard`, run by a harness's hook before a tool call with the guard input contract, and by git's hooks ([Ports and adapters](#ports-and-adapters)).
+The outbound content scan of today's posting scripts becomes one of its checks, on `teamd`'s outbound commands (H256).
+
+A model-judged check of tool calls stays, as Claude Code's auto mode is today (H267 Q4).
+It runs in the harness's adapter, on a small fast model, on only the calls the allow and deny rules do not settle, at its accepted cost of about a million mostly cached input tokens for a worker session (H269 Q8).
+Such a call is in the free tier unless narrowed: the check may deny it or turn it into a permission request to Daniel, and a judge that fails denies.
+Passing a call grants nothing a rule or a tier refused.
+
+Answering a session's pending permission request remotely is kept on every harness and door (H267 Q2).
+A permission request is a request: it names the session and the call, shows in the inbox, and expires with the session's wait.
+Daniel answers it through a door, as a message with Approve and Deny buttons, never through a harness's own web UI, a tunnel or a VPN (H269 Q7).
+`teamd` delivers the answer through the harness port's answer-permission.
+
+Four things are not taken (H259 not-taken):
+
+- a model that grants or checks Daniel's words;
+- single use for every word, which is wrong for the merge words;
+- an HMAC on approvals, since before confinement any process of the same user reads the key and after it no worker reaches the ledger;
+- a model fallback chain for the weekly allowance, since the allowance is shared across models and a cheaper model for one category is a `models.toml` line.
 
 ## Effects and failure
 
-Written by a later ticket of this task.
+Every outside effect is one generic pair of events, `effect-claimed` and `effect-settled`, each with an effect key (kind, target, idempotency key), and every lifecycle action that moves into the engine claims first.
+On a start or a takeover `teamd` first settles what it can check through the Vcs port, and only an effect it cannot check, a post in a door, becomes an attention item saying it was interrupted and may have happened (H259 r1).
+
+A proposal, which step 2 confirms (T648 gap2):
+One error type in `team-model` has four classes, each with its exit code:
+
+| Class | Means | Exit | What the caller does |
+| - | - | - | - |
+| Refused | A rule said no | 1 | Nothing, it is final |
+| Conflict | The state moved | 75 | Re-read and retry |
+| Unavailable | Something outside is down, or `teamd` is | 75 | Retry later |
+| Bug | The core broke its own rule | 70 | Stop, and a health problem is raised |
+
+A malformed command line stays exit 2, the command line's alone.
+The API carries the class and a typed reason, and the `team` command maps a class to its exit code in one place.
+
+A proposal, which step 3 confirms:
+An effect is retried only through its claim, under its idempotency key, so a retry is the same effect.
+A ledger append is exactly once by its key.
+The event stream to a door is at least once, and a door drops what it has seen by sequence number.
+A notice is posted at least once, and a door may post it twice after a crash, which its claim's settle records.
 
 ## The engine and its processes
 
-Written by a later ticket of this task.
+Five kinds of process make up the running team:
+
+| Process | What it is | Lives |
+| - | - | - |
+| `teamd` | The engine, the only writer | One on the machine that holds the lease, a service the platform keeps running |
+| `team` | The command line, a client of the API | One run per command; it reads the records itself only when `teamd` is down |
+| A door | A client of the API with its own token | A separate process |
+| A session | A model's run, started by `teamd` through a harness's adapter | Inside its confinement and limit |
+| A guard | A check of one tool call | A short process a harness's hook starts for that call |
+
+`teamd` is a service and not a broker: it holds no queue of its own, everything it knows is in the records, and stopping it loses nothing.
+
+A proposal, which step 3 confirms (T648 gap4):
+One writer task in `teamd` owns the log, and everything else reads snapshots.
+An append is one write and one `fsync`, and a torn last line is cut at the start.
+A start replays the ledger, checks the chain and runs the reconciler before it serves.
+One `teamd` runs on a machine, held by a lock, apart from the lease between machines.
+Nothing else writes when it is down, so a command then exits 75.
+
+The platform gives only the primitive of a session: spawn a process tree in a confinement and a limit, signal it, reap it.
+A harness's adapter owns how that harness's sessions map onto processes, one process per session for Claude Code.
+`team-core` owns one typed session machine, keyed by a team session id that maps to the harness's own, and the task is the unit of confinement (H272 Q7).
+On OpenCode one server runs per task and holds that task's sessions, so a task's limit and confinement stay as they are (H269 Q9).
+
+A session's model and effort come from one config by its category, `models.toml`, the most specific line winning (H173).
+A session lives for one brief and ends when it would wait on Daniel or on a merge; the next starts fresh from the records.
+
+A judgment session wakes only on an attention item, read from the read model.
+An item has a priority and can expire, and the items feed the digest and post nothing themselves.
+A door may say Daniel is mid-conversation, which defers an item but never a merge-ready ping or a real blocker (H259 r5).
+There are no standing team leads: the coordinator takes every attention item to begin with, then an item goes to a judgment session started with its project's rules and its task's facts.
+How long an item waits, how many arrive per project a day and how often the coordinator compacts decide later (H1 d5).
+
+The assistant is a conversation session; it starts researchers, never planners or builders (H1 d8).
+On Daniel's word it starts a topic session for a long design or research conversation (H175).
+The digest is posted three times a day from the records, and a ping is kept for what needs Daniel's answer and for real alerts (H176).
+The digest's schedule is the clock port's ([Ports and adapters](#ports-and-adapters)).
+
+Handoff between machines is a hard requirement, and macOS is a host (H1 d1).
+The lease, the epoch and the fence are one module of `team-core`, one closed state type every command reads.
+The lease is the one record outside the ledger, since it decides who may write the ledger, and it carries the chain head ([The record](#the-record)).
+Until step 7 `teamd` reads the lease bash keeps and serves only while this machine holds it.
+
+A proposal, which step 3 confirms (T648 gap7):
+Diagnostics go to `teamd`'s log under the platform's state path, never into the ledger.
+A health problem is derived from probes and events, `team-doctor`'s checks become probes `teamd` runs, and a problem Daniel must know of becomes a notice.
 
 ## Ports and adapters
 
