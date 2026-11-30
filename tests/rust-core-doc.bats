@@ -1,0 +1,322 @@
+#!/usr/bin/env bats
+# docs/rust-core.md held to its own rules ("How it is kept"): no retired name, each decision of its
+# index cited once in the section it lands in, each port in the template's seven parts, each step
+# needing earlier steps only. Each check reads a doc's path and prints one line per problem, as
+# "<line>: <reason>", or nothing; it runs on the real doc and on printf fixtures of each problem.
+load helpers/common
+
+doc=$REPO_ROOT/docs/rust-core.md
+
+# The table between the doc <doc>'s pair of markers named <name> ("<!-- data: <name> -->" and
+# "<!-- /data: <name> -->", each alone on its line): its header row and each data row, the rule
+# row left out, one per line as "<line><tab><row>", then "<line>: <reason>" for a marker of that
+# name with no partner or a name used again, and "0: <reason>" when the doc has no such pair. Only
+# the first pair's rows are printed, and only once it closes: data_rows <doc> <name>
+data_rows() {
+  awk -v name="$2" '
+    BEGIN { open_tag = "<!-- data: " name " -->"; close_tag = "<!-- /data: " name " -->" }
+    $0 == open_tag {
+      if (pending) problem[++n] = pending ": the marker <!-- data: " name " --> has no closing marker"
+      if (first) problem[++n] = NR ": the marker name " name " is used again, first on line " first
+      else { first = NR; inside = 1 }
+      pending = NR
+      next
+    }
+    $0 == close_tag {
+      if (!pending) { problem[++n] = NR ": the marker <!-- /data: " name " --> has no opening marker"; next }
+      if (inside) { for (i = 1; i <= rows; i++) print row[i]; inside = 0 }
+      pending = 0
+      next
+    }
+    inside && /^\|/ && !/^\|( *:?-+:? *\|)+ *$/ { row[++rows] = NR "\t" $0 }
+    END {
+      if (pending) problem[++n] = pending ": the marker <!-- data: " name " --> has no closing marker"
+      if (!first && !n) problem[++n] = "0: no table sits between markers named " name
+      for (i = 1; i <= n; i++) print problem[i]
+    }' "$1"
+}
+
+# The awk functions a check over data_rows' output shares. read_row(s) passes a problem line
+# through and returns 0; the header row maps each column's name to its index in col[] and names
+# each of the columns the check's variable want lists ("A|B") that the table lacks, after which
+# every row is passed over; a data row sets row_line and the trimmed cells in cell[] and returns 1.
+TABLE_AWK='
+function read_row(s,   tab, n, i, w, names) {
+  if (s ~ /^[0-9]+: /) { print s; return 0 }
+  tab = index(s, "\t")
+  row_line = substr(s, 1, tab - 1)
+  n = split(substr(s, tab + 1), cell, "|")
+  for (i = 1; i <= n; i++) gsub(/^ +| +$/, "", cell[i])
+  if (header_seen) return !broken
+  header_seen = 1
+  for (i = 1; i <= n; i++) col[cell[i]] = i
+  w = split(want, names, "|")
+  for (i = 1; i <= w; i++)
+    if (!(names[i] in col)) { print row_line ": the table has no " names[i] " column"; broken = 1 }
+  return 0
+}'
+
+# The lines of the doc <doc> outside its retired-names and decisions tables that hold a retired
+# name, a first cell of the retired-names table with its backticks dropped, as a fixed string in
+# any case: retired_name_lines <doc>
+retired_name_lines() {
+  awk -v want=Retired "$TABLE_AWK"'
+    FILENAME == ARGV[1] {
+      if (read_row($0)) { term = cell[col["Retired"]]; gsub(/`/, "", term); if (term != "") terms[++n] = term }
+      next
+    }
+    /^<!-- data: (retired-names|decisions) -->$/ { skip = 1; next }
+    /^<!-- \/data: (retired-names|decisions) -->$/ { skip = 0; next }
+    skip { next }
+    { text = tolower($0); for (i = 1; i <= n; i++) if (index(text, tolower(terms[i]))) print FNR ": " terms[i] " is a retired name" }
+  ' <(data_rows "$1" retired-names) "$1" | sort -t: -k1,1n -s
+}
+
+# The problems of the doc <doc>'s decisions index against its text outside the index. An Id cell
+# of several ids joined by ", " is a row for each. An id may be in one row; its "Lands in" cell
+# is a link to a second-level heading's slug or the word superseded; an id landing in a section
+# is cited, as "(<id>)", exactly once, in that section; one landing in decisions-index or
+# superseded is cited nowhere; a superseded id is named in another row's Supersedes cell; and
+# every citation is an id of the index: decision_lines <doc>
+decision_lines() {
+  awk -v want='Id|Supersedes|Lands in' "$TABLE_AWK"'
+    function slug(s) { s = tolower(s); gsub(/[^a-z0-9 -]/, "", s); gsub(/ /, "-", s); return s }
+    function out(line, reason) { print line ": " reason }
+    FILENAME == ARGV[1] {
+      if (!read_row($0)) next
+      rows++
+      sup[rows] = cell[col["Supersedes"]]
+      lands_cell = cell[col["Lands in"]]
+      if (lands_cell == "superseded") where = "superseded"
+      else if (lands_cell ~ /^\[[^]]*\]\(#[a-z0-9-]+\)$/) { where = lands_cell; sub(/^.*\(#/, "", where); sub(/\)$/, "", where) }
+      else where = ""
+      k = split(cell[col["Id"]], these, ", ")
+      for (i = 1; i <= k; i++) {
+        id = these[i]
+        if (id in id_line) { out(row_line, id " is in two rows, first on line " id_line[id]); continue }
+        ids[++nids] = id; id_line[id] = row_line; id_row[id] = rows; lands[id] = where
+        if (where == "") out(row_line, id " lands in neither a link to a section nor superseded")
+      }
+      next
+    }
+    /^<!-- data: decisions -->$/ { skip = 1; next }
+    /^<!-- \/data: decisions -->$/ { skip = 0; next }
+    skip { next }
+    /^## / { section = slug(substr($0, 4)); heading[section] = substr($0, 4); next }
+    {
+      s = $0
+      while (match(s, /\((H|T)[0-9]+( [A-Za-z0-9-]+)?\)/)) {
+        cites++; cite_id[cites] = substr(s, RSTART + 1, RLENGTH - 2); cite_line[cites] = FNR; cite_in[cites] = section
+        s = substr(s, RSTART + RLENGTH)
+      }
+    }
+    END {
+      for (i = 1; i <= nids; i++) {
+        id = ids[i]; w = lands[id]
+        if (w != "" && w != "superseded" && !(w in heading)) { out(id_line[id], id " lands in #" w ", which is no second-level heading"); lands[id] = "" }
+      }
+      for (i = 1; i <= cites; i++) {
+        id = cite_id[i]; w = lands[id]; line = cite_line[i]
+        if (!(id in id_line)) { out(line, id " is cited, but no row of the decisions index has it"); continue }
+        cited[id]++
+        if (w == "") continue
+        if (w == "superseded") { out(line, id " is cited, but it is superseded"); continue }
+        if (w == "decisions-index") { out(line, id " is cited, but it lands in the decisions index"); continue }
+        if (cite_in[i] != w) {
+          here = cite_in[i] == "" ? "the opening" : heading[cite_in[i]]
+          out(line, id " is cited in " here ", but lands in " heading[w]); continue
+        }
+        if (id in cited_at) { out(line, id " is cited again, first on line " cited_at[id]); continue }
+        cited_at[id] = line
+      }
+      for (i = 1; i <= nids; i++) {
+        id = ids[i]; w = lands[id]
+        if (w != "" && w != "superseded" && w != "decisions-index" && !cited[id]) out(id_line[id], id " is cited nowhere, but lands in " heading[w])
+        if (w != "superseded") continue
+        named = 0
+        for (r = 1; r <= rows; r++)
+          if (r != id_row[id] && sup[r] ~ ("(^|[^A-Za-z0-9-])" id "([^A-Za-z0-9-]|$)")) named = 1
+        if (!named) out(id_line[id], id " is superseded, but no other row supersedes it")
+      }
+    }
+  ' <(data_rows "$1" decisions) "$1" | sort -t: -k1,1n -s
+}
+
+# The problems of the port subsections of the doc <doc>: under "## Ports and adapters", each
+# "### " subsection but "The template" and "The API and its doors" holds the template's seven bold
+# labels, each once, each at the start of a list item, in order: port_lines <doc>
+port_lines() {
+  awk '
+    BEGIN {
+      labels = split("Purpose|Operations|Adapters|The fake|The contract tests|The capabilities report|Known gaps", label, "|")
+      for (i = 1; i <= labels; i++) order[label[i]] = i
+    }
+    function finish(   i) {
+      if (port != "") for (i = 1; i <= labels; i++) if (!(label[i] in seen)) print port_line ": " port " has no " label[i]
+      port = ""
+    }
+    /^## / { finish(); in_ports = ($0 == "## Ports and adapters"); if (in_ports) section_line = FNR; next }
+    !in_ports { next }
+    /^### / {
+      finish()
+      name = substr($0, 5)
+      if (name != "The template" && name != "The API and its doors") { port = name; port_line = FNR; ports++; split("", seen); last = 0 }
+      next
+    }
+    port != "" && match($0, /^ *[-*] \*\*[^*]+\*\*/) {
+      l = substr($0, RSTART, RLENGTH); sub(/^ *[-*] \*\*/, "", l); sub(/\*\*$/, "", l)
+      if (!(l in order)) next
+      if (l in seen) { print FNR ": " port " has " l " again, first on line " seen[l]; next }
+      seen[l] = FNR
+      if (order[l] < last) print FNR ": " port " has " l " after " label[last]
+      else last = order[l]
+    }
+    END {
+      finish()
+      if (!section_line) print "0: the doc has no Ports and adapters section"
+      else if (!ports) print section_line ": Ports and adapters has no port subsection"
+    }' "$1" | sort -t: -k1,1n -s
+}
+
+# The problems of the doc <doc>'s steps table: each Step cell a whole number, rising; each Needs
+# cell "-" or step numbers joined by ", ", each a step of the table and lower than its row's own:
+# step_lines <doc>
+step_lines() {
+  data_rows "$1" steps | awk -v want='Step|Needs' "$TABLE_AWK"'
+    read_row($0) { n++; line[n] = row_line; step[n] = cell[col["Step"]]; needs[n] = cell[col["Needs"]]; if (step[n] ~ /^[0-9]+$/) known[step[n] + 0] = 1 }
+    END {
+      prev = ""
+      for (i = 1; i <= n; i++) {
+        if (step[i] !~ /^[0-9]+$/) { print line[i] ": step " step[i] " is not a whole number"; continue }
+        s = step[i] + 0
+        if (prev != "" && s <= prev) print line[i] ": step " s " comes after step " prev
+        prev = s
+        if (needs[i] == "-") continue
+        if (needs[i] !~ /^[0-9]+(, [0-9]+)*$/) { print line[i] ": step " s " needs " needs[i] ", which is neither - nor steps joined by a comma"; continue }
+        k = split(needs[i], need, ", ")
+        for (j = 1; j <= k; j++) {
+          m = need[j] + 0
+          if (m == s) print line[i] ": step " s " needs itself"
+          else if (!(m in known)) print line[i] ": step " s " needs step " m ", which is no step of the table"
+          else if (m > s) print line[i] ": step " s " needs step " m ", a later step"
+        }
+      }
+    }' | sort -t: -k1,1n -s
+}
+
+@test "the real doc holds no retired name outside its retired-names and decisions tables" {
+  assert_equal "$(retired_name_lines "$doc")" ""
+}
+
+@test "the real doc cites each decision of its index once, in the section it lands in" {
+  assert_equal "$(decision_lines "$doc")" ""
+}
+
+@test "the real doc gives each port subsection the template's seven parts in order" {
+  assert_equal "$(port_lines "$doc")" ""
+}
+
+@test "the real doc's steps rise and each needs earlier steps only" {
+  assert_equal "$(step_lines "$doc")" ""
+}
+
+@test "a retired name in a section is named, and one in the retired-names or decisions table is not" {
+  printf '%s\n' '# Doc' '' '## Glossary' '' '<!-- data: retired-names -->' '' '| Retired | Use |' '| - | - |' \
+    '| `Notifier` | a notice |' '| two seams | the ports and the API |' '' '<!-- /data: retired-names -->' '' \
+    '## Ports' '' 'The NOTIFIER posts across the Two Seams.' 'A `notifier` here.' '' '<!-- data: decisions -->' '' \
+    '| Id | Says | Supersedes | Lands in |' '| - | - | - | - |' "| H1 | Drops the Notifier | H0's two seams | superseded |" \
+    '' '<!-- /data: decisions -->' >"$BATS_TEST_TMPDIR/doc.md"
+  assert_equal "$(retired_name_lines "$BATS_TEST_TMPDIR/doc.md")" "$(
+    printf '%s\n' '16: Notifier is a retired name' '16: two seams is a retired name' '17: Notifier is a retired name'
+  )"
+}
+
+@test "a decision in two rows, landing nowhere, cited twice, elsewhere, nowhere or when it must not be, and a citation of no row are named" {
+  printf '%s\n' '# Doc' '' 'Opening (H9).' '' '## What the core is' '' 'The core is (H1 a).' 'It runs (H2) and again (H2).' \
+    'It holds (H3).' 'It reads (H5).' '' '## Authority' '' 'Daniel grants (H7).' '' '## Decisions index' '' \
+    '<!-- data: decisions -->' '' '| Id | Says | Supersedes | Lands in |' '| - | - | - | - |' \
+    '| H1 a | Not read as a citation (H99) | - | [What the core is](#what-the-core-is) |' \
+    '| H2 | x | H7 | [What the core is](#what-the-core-is) |' '| H3, H6 | x | - | [Authority](#authority) |' \
+    '| H1 a | x | - | [Authority](#authority) |' '| H5 | x | - | [Decisions index](#decisions-index) |' \
+    '| H7 | x | - | superseded |' '| H8 | x | - | superseded |' '| H10 | x | H8x | [Open](#open) |' \
+    '| H11 | x | - | Authority |' '' '<!-- /data: decisions -->' >"$BATS_TEST_TMPDIR/doc.md"
+  assert_equal "$(decision_lines "$BATS_TEST_TMPDIR/doc.md")" "$(
+    printf '%s\n' '3: H9 is cited, but no row of the decisions index has it' '8: H2 is cited again, first on line 8' \
+      '9: H3 is cited in What the core is, but lands in Authority' '10: H5 is cited, but it lands in the decisions index' \
+      '14: H7 is cited, but it is superseded' '24: H6 is cited nowhere, but lands in Authority' \
+      '25: H1 a is in two rows, first on line 22' '28: H8 is superseded, but no other row supersedes it' \
+      '29: H10 lands in #open, which is no second-level heading' \
+      '30: H11 lands in neither a link to a section nor superseded'
+  )"
+}
+
+@test "a port subsection missing a label, doubling one or holding two out of order, and a doc with no port subsection, are named" {
+  printf '%s\n' '# Doc' '' '## Ports and adapters' '' '### The template' '' '- **Purpose**: not a port.' '' \
+    '### Platform' '' '- **Purpose**: p.' '- **Operations**: o.' '- **Adapters**: a.' '- **The fake**: f.' \
+    '- **The contract tests**: c.' '- **The capabilities report**: r.' '' '### Vcs' '' '- **Purpose**: p.' \
+    '- **Adapters**: a.' '- **Operations**: o.' '- **The fake**: f.' '- **The fake**: f again.' \
+    '- **The contract tests**: c.' '- **The capabilities report**: r.' '- **Known gaps**: g.' '' \
+    '### The API and its doors' '' 'No labels here.' '' '## Crates' '' '### Elsewhere' '' '- **Purpose**: not a port.' \
+    >"$BATS_TEST_TMPDIR/doc.md"
+  assert_equal "$(port_lines "$BATS_TEST_TMPDIR/doc.md")" "$(
+    printf '%s\n' '9: Platform has no Known gaps' '22: Vcs has Operations after Adapters' \
+      '24: Vcs has The fake again, first on line 23'
+  )"
+  printf '%s\n' '# Doc' '' '## Ports and adapters' '' '### The template' '' '### The API and its doors' \
+    >"$BATS_TEST_TMPDIR/none.md"
+  assert_equal "$(port_lines "$BATS_TEST_TMPDIR/none.md")" '3: Ports and adapters has no port subsection'
+  printf '%s\n' '# Doc' '' '## Crates' >"$BATS_TEST_TMPDIR/no-section.md"
+  assert_equal "$(port_lines "$BATS_TEST_TMPDIR/no-section.md")" '0: the doc has no Ports and adapters section'
+}
+
+@test "a step that needs itself, a later step or one not in the table, and steps out of order, are named" {
+  printf '%s\n' '## The order of work' '' '<!-- data: steps -->' '' '| Step | What | Needs | Ends when |' '| - | - | - | - |' \
+    '| 0 | a | - | x |' '| 1 | b | 1 | x |' '| 3 | c | 4 | x |' '| 2 | d | 0, 9 | x |' '| 4 | e | 0 and 1 | x |' \
+    '| x | f | - | x |' '' '<!-- /data: steps -->' >"$BATS_TEST_TMPDIR/doc.md"
+  assert_equal "$(step_lines "$BATS_TEST_TMPDIR/doc.md")" "$(
+    printf '%s\n' '8: step 1 needs itself' '9: step 3 needs step 4, a later step' '10: step 2 comes after step 3' \
+      '10: step 2 needs step 9, which is no step of the table' \
+      '11: step 4 needs 0 and 1, which is neither - nor steps joined by a comma' '12: step x is not a whole number'
+  )"
+}
+
+@test "a marker with no partner, a marker name used again, a missing table and a missing column are named" {
+  printf '%s\n' '<!-- data: steps -->' '' '| Step | Needs |' '| - | - |' '| 0 | - |' '' '<!-- /data: steps -->' \
+    '<!-- data: steps -->' '| Step | Needs |' '<!-- /data: steps -->' '<!-- /data: steps -->' '<!-- data: steps -->' \
+    >"$BATS_TEST_TMPDIR/doc.md"
+  assert_equal "$(data_rows "$BATS_TEST_TMPDIR/doc.md" steps)" "$(
+    printf '%s\n' $'3\t| Step | Needs |' $'5\t| 0 | - |' '8: the marker name steps is used again, first on line 1' \
+      '11: the marker <!-- /data: steps --> has no opening marker' \
+      '12: the marker name steps is used again, first on line 1' \
+      '12: the marker <!-- data: steps --> has no closing marker'
+  )"
+  assert_equal "$(step_lines "$BATS_TEST_TMPDIR/doc.md")" "$(
+    printf '%s\n' '8: the marker name steps is used again, first on line 1' \
+      '11: the marker <!-- /data: steps --> has no opening marker' \
+      '12: the marker name steps is used again, first on line 1' \
+      '12: the marker <!-- data: steps --> has no closing marker'
+  )"
+  assert_equal "$(decision_lines "$BATS_TEST_TMPDIR/doc.md")" '0: no table sits between markers named decisions'
+  printf '%s\n' '<!-- data: steps -->' '| Step | What |' '| - | - |' '| 0 | a |' '<!-- /data: steps -->' \
+    >"$BATS_TEST_TMPDIR/columns.md"
+  assert_equal "$(step_lines "$BATS_TEST_TMPDIR/columns.md")" '2: the table has no Needs column'
+}
+
+@test "a clean doc prints nothing under every check" {
+  printf '%s\n' '# Doc' '' 'Opening.' '' '## Glossary' '' 'A notice is an item (H1).' '' '<!-- data: retired-names -->' '' \
+    '| Retired | Use |' '| - | - |' '| `Notifier` | a notice |' '' '<!-- /data: retired-names -->' '' \
+    '## Ports and adapters' '' '### The template' '' 'Seven parts.' '' '### Platform' '' '- **Purpose**: p.' \
+    '- **Operations**: o.' '' '| Operation | What it does |' '| - | - |' '| spawn | starts (not a citation) |' '' \
+    '- **Adapters**: a.' '- **The fake**: f.' '- **The contract tests**: c.' '- **The capabilities report**: r.' \
+    '- **Known gaps**: g.' '' '#### More' '' 'Still Platform.' '' '### The API and its doors' '' 'Doors.' '' \
+    '## The order of work' '' 'Steps (H2 q1).' '' '<!-- data: steps -->' '' '| Step | What | Needs | Ends when |' \
+    '| - | - | - | - |' '| 0 | a | - | x |' '| 1 | b | 0 | x |' '| 3 | c | 0, 1 | x |' '' '<!-- /data: steps -->' '' \
+    '## Decisions index' '' '<!-- data: decisions -->' '' '| Id | Says | Supersedes | Lands in |' '| - | - | - | - |' \
+    '| H1 | Drops the Notifier | H0, H3 | [Glossary](#glossary) |' '| H2 q1 | x | - | [The order of work](#the-order-of-work) |' \
+    '| H3, H4 | x | - | superseded |' '| H5 | x | H4 | [Decisions index](#decisions-index) |' '' \
+    '<!-- /data: decisions -->' >"$BATS_TEST_TMPDIR/doc.md"
+  local check
+  for check in retired_name_lines decision_lines port_lines step_lines; do
+    assert_equal "$check: $("$check" "$BATS_TEST_TMPDIR/doc.md")" "$check: "
+  done
+}
