@@ -1,10 +1,14 @@
 #!/usr/bin/env bats
+# shellcheck disable=SC2030,SC2031 # guard_run moves a refusal's checks line out of bats' stderr; each test is a subshell of its own, so what one sets is its own
 # hooks/lease-fence: the PreToolUse hook that keeps a machine that lost the lease quiet. It blocks
 # the coordinator's Discord posts, and its git push, team-merge, team-land, team-catch-up, team-open
 # and team-close, when this machine is fenced or the lease on origin names another holder, the
 # assistant's git push, team-assistant and team-current then too, a worker's git push when fenced,
 # and a worker's git push, gh and team-thread wait, and the assistant's git push and gh, while the
-# team holds offline. home-pc holds the lease on a bare origin; laptop is the other machine.
+# team holds offline. A call the lease decides is refused, could not decide at lease, when the
+# hook cannot read the lease: origin unreachable, no origin remote, no machine name, or a lease
+# commit it cannot fetch or show. Every refusal ends with its checks line (bin/lib/guard.sh), which
+# guard_run moves to checks. home-pc holds the lease on a bare origin; laptop is the other machine.
 
 load helpers/common
 
@@ -26,10 +30,24 @@ EOF
   chmod +x "$BATS_TEST_TMPDIR/stubs/git"
 }
 
+# A run of the hook, judged as a guard's: a pass prints nothing, and a refusal's last stderr line is
+# its checks line, which is moved to checks, leaving the hook's message in stderr: guard_run <args>...
+guard_run() {
+  run_bin "$@"
+  checks=''
+  if ((status == 0)); then
+    [[ -z $stderr ]] || { echo "a pass printed: $stderr" >&2; return 1; }
+  elif ((status == 2)); then
+    checks=${stderr##*$'\n'}
+    [[ $checks == "lease-fence checks: "* ]] || { echo "a refusal with no checks line: $stderr" >&2; return 1; }
+    if [[ $stderr == *$'\n'* ]]; then stderr=${stderr%$'\n'*}; else stderr=''; fi
+  fi
+}
+
 # The hook on a call to <tool> with <input> (JSON), as Claude Code sends it:
-# hook <status> <tool> [<input>]
+# hook <status> <tool> [<input>] [<argument>]
 hook() {
-  run_bin "$1" --separate-stderr hooks/lease-fence <<<"$(jq -cn --arg tool "$2" --argjson input "${3:-"{}"}" \
+  guard_run "$1" --separate-stderr hooks/lease-fence ${4:+"$4"} <<<"$(jq -cn --arg tool "$2" --argjson input "${3:-"{}"}" \
     '{hook_event_name: "PreToolUse", cwd: env.HOME, tool_name: $tool, tool_input: $input}')"
 }
 
@@ -43,7 +61,7 @@ bash_call() {
 
 # The hook on the coordinator's Bash call <command>, with --coordinator: coordinator_call <status> <command>
 coordinator_call() {
-  run_bin "$1" --separate-stderr hooks/lease-fence --coordinator <<<"$(jq -cn --arg c "$2" \
+  guard_run "$1" --separate-stderr hooks/lease-fence --coordinator <<<"$(jq -cn --arg c "$2" \
     '{hook_event_name: "PreToolUse", cwd: env.HOME, tool_name: "Bash", tool_input: {command: $c}}')"
 }
 
@@ -102,25 +120,110 @@ age_probe() {
   assert_contains "$stderr" "origin names laptop (released, epoch 2)"
 }
 
-@test "without its lease record the holder named decides; without a machine name only the fence does" {
+@test "without its lease record the holder named decides; without a machine name the fence still refuses first" {
   steal_lease laptop home-pc
   rm "$state/lease.json"
   reply -2
   assert_contains "$stderr" "home-pc no longer holds the lease: origin names laptop (held, epoch 2)"
+  assert_equal "$checks" "lease-fence checks: arguments, input, lease; refused at lease:post."
 
   rm "$HOME/.config/agent-team/machine" "$state/probe.json"
-  reply -0
   fence
   reply -2
   assert_contains "$stderr" "Blocked: this machine is fenced since 2026-10-22T14:00:00Z (holder seen laptop, epoch 2)"
+  assert_equal "$checks" "lease-fence checks: arguments, input, lease; refused at lease:post."
 }
 
-@test "a reply is allowed when origin is unreachable: the heartbeat owns offline" {
-  steal_lease laptop home-pc
+# What the hook says when it cannot read the lease for <cause>, on <machine> (home-pc), with the
+# tail <then> (waiting for GitHub): unread <cause> [<machine>] [<then>]
+unread() {
+  echo "Blocked: lease-fence cannot read the lease on origin ($1), so it cannot tell whether ${2:-home-pc} still holds it; a guard that cannot decide refuses, so ${3:-wait for GitHub to answer and do not reach it another way.}"
+}
+
+# Every call the lease decides that the coordinator and the assistant make while GitHub is down,
+# each refused, could not decide at lease, with <message>; and the others, which read no lease,
+# passing: lease_decided_refused <message>
+lease_decided_refused() {
+  local tool
+  for tool in reply react edit_message; do
+    hook -2 "mcp__plugin_discord_discord__$tool" '{"chat_id": "1563", "message_id": "9", "text": "on it"}' --coordinator
+    assert_equal "$stderr:$checks" "$1:lease-fence checks: arguments, input, lease; could not decide at lease."
+    hook -2 "mcp__plugin_discord_discord__$tool" '{"chat_id": "1563", "message_id": "9", "text": "on it"}' --assistant
+    assert_equal "$stderr" "$1"
+  done
+  coordinator_call -2 "team-post --coordinator --file q.md"
+  assert_equal "$stderr:$checks" "$1:lease-fence checks: arguments, input, command, triggers, classes, lease; could not decide at lease."
+  coordinator_call -2 "team-merge T7"
+  assert_equal "$stderr:$checks" "$1:lease-fence checks: arguments, input, command, triggers, classes, lease; could not decide at lease."
+  coordinator_call -2 "team-answer T7 sign-in 1564000000000000001"
+  assert_equal "$stderr" "$1"
+  assistant_call -2 "git push"
+  assert_equal "$stderr:$checks" "$1:lease-fence checks: arguments, input, command, triggers, classes, lease; could not decide at lease."
+  bash_call -2 "team-post T7 --file q.md"
+  assert_equal "$stderr" "$1"
+  # A worker's push and gh read only the fence and the offline hold, and the rest no lease.
+  bash_call -0 "git push"
+  bash_call -0 "gh pr view 6"
+  coordinator_call -0 "git status"
+  assistant_call -0 "gh pr view 6"
+}
+
+@test "with origin unreachable, now or at the cached probe, every call the lease decides is refused, naming the cause; it passed before" {
   git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git
-  reply -0
-  assert_equal "$stderr" ""
+  reply -2
+  assert_equal "$stderr" "$(unread "origin did not answer")"
+  assert_equal "$checks" "lease-fence checks: arguments, input, lease; could not decide at lease."
   jq -e '.reachable == false' "$state/probe.json"
+  # Within the minute the cached probe decides, and says so; origin is not asked again.
+  local checked
+  checked=$(jq -r .checked_at "$state/probe.json")
+  : >"$STUB_CALLS/git-net.log"
+  lease_decided_refused "$(unread "origin did not answer its probe at $checked, which is asked again at most once a minute")"
+  assert_equal "$(probes)" 0
+  # Once origin answers a probe again, the calls pass.
+  git -C "${TEAM_HOME:?}" remote set-url origin "$BATS_TEST_TMPDIR/origin/agent-team.git"
+  age_probe 61
+  reply -0
+  coordinator_call -0 "team-merge T7"
+}
+
+@test "with no origin remote or no machine name, every call the lease decides is refused, naming the cause; it passed before" {
+  git -C "${TEAM_HOME:?}" remote remove origin
+  lease_decided_refused "$(unread "the team home has no origin remote" home-pc "report it as BLOCKED and do not reach it another way.")"
+  assert_equal "$(probes)" 0
+  git -C "${TEAM_HOME:?}" remote add origin "$BATS_TEST_TMPDIR/origin/agent-team.git"
+  reply -0
+  rm "$HOME/.config/agent-team/machine"
+  lease_decided_refused "$(unread "this machine has no team name" "this machine" "report it as BLOCKED and do not reach it another way.")"
+}
+
+@test "a lease commit it cannot fetch or show is refused, naming the commit; it passed before" {
+  local missing=0123456789abcdef0123456789abcdef01234567 dev
+  # Origin's tip, by a probe of the last minute, is a commit this machine does not have, and the
+  # cached probe fetches nothing.
+  jq -n --arg tip "$missing" '{checked_at: (now | floor | todate), reachable: true, tip: $tip}' >"$state/probe.json"
+  reply -2
+  assert_equal "$stderr" "$(unread "its lease commit 0123456789ab could not be fetched")"
+  assert_equal "$checks" "lease-fence checks: arguments, input, lease; could not decide at lease."
+  # Origin's tip is a commit with no lease.json.
+  dev=$(git -C "${TEAM_HOME:?}" rev-parse HEAD)
+  jq -n --arg tip "$dev" '{checked_at: (now | floor | todate), reachable: true, tip: $tip}' >"$state/probe.json"
+  coordinator_call -2 "team-post --coordinator --file q.md"
+  assert_equal "$stderr" "$(unread "its lease commit ${dev:0:12} holds no lease.json it can read")"
+  # Asked afresh, origin's real tip is fetched and read: held.
+  age_probe 61
+  reply -0
+}
+
+@test "a reachable origin with no lease branch reads as released, and a call the lease decides passes in silence" {
+  git clone -q --bare --single-branch --branch dev "$BATS_TEST_TMPDIR/origin/agent-team.git" "$BATS_TEST_TMPDIR/no-lease.git"
+  git -C "${TEAM_HOME:?}" remote set-url origin "$BATS_TEST_TMPDIR/no-lease.git"
+  run git ls-remote "$BATS_TEST_TMPDIR/no-lease.git" refs/heads/lease
+  assert_equal "$output" ""
+  reply -0
+  coordinator_call -0 "team-merge T7"
+  assistant_call -0 "git push"
+  jq -e '.reachable == true and .tip == ""' "$state/probe.json"
 }
 
 @test "with no team home named, a call the lease decides is blocked, saying the hook cannot tell; the others are judged as ever" {
@@ -162,27 +265,102 @@ age_probe() {
   assert_contains "$stderr" "since the team home $BATS_TEST_TMPDIR/gone is not a directory; a guard"
 }
 
-@test "input it cannot read is refused, naming why" {
+@test "input it cannot read is refused, naming why, could not decide at input" {
   local input
   for input in 'not json' '' '[]' '{}' '{"tool_input": {"command": "git push"}}' '{"tool_name": 5}' '"Bash"'; do
-    run_bin -2 --separate-stderr hooks/lease-fence <<<"$input"
-    [[ $stderr == "Blocked: lease-fence could not read the hook's input (JSON with a tool_name); a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way." ]] ||
-      { printf 'input %s: stderr %s\n' "$input" "$stderr" >&2; return 1; }
+    guard_run -2 --separate-stderr hooks/lease-fence <<<"$input"
+    [[ $stderr == "Blocked: lease-fence could not read the hook's input (JSON with a tool_name); a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way." &&
+      $checks == "lease-fence checks: arguments, input; could not decide at input." ]] ||
+      { printf 'input %s: stderr %s, %s\n' "$input" "$stderr" "$checks" >&2; return 1; }
   done
 }
 
-@test "a command failing inside it is a refusal that names the hook and the exit code" {
-  # The read of the Bash call's command fails, after its input was read.
+@test "a Bash call whose command is missing or not a string is refused, could not decide at command; it passed before" {
+  local input
+  for input in '{}' '{"command": null}' '{"command": ["git", "push"]}' '{"command": 5}' '{"command": {"run": "team-post"}}'; do
+    hook -2 Bash "$input" --coordinator
+    assert_equal "$stderr" "Blocked: lease-fence could not read the Bash call's command (a string at tool_input.command); a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way."
+    assert_equal "$checks" "lease-fence checks: arguments, input, command; could not decide at command."
+    hook -2 Bash "$input"
+  done
+  # An empty command is a string, and runs nothing.
+  hook -0 Bash '{"command": ""}'
+}
+
+@test "a wrong argument on its command line refuses every call, could not decide at arguments" {
+  guard_run -2 --separate-stderr hooks/lease-fence --bogus <<<'{"tool_name": "Read", "tool_input": {}}'
+  assert_equal "$stderr" "lease-fence: usage: lease-fence [--coordinator | --assistant]"
+  assert_equal "$checks" "lease-fence checks: arguments; could not decide at arguments."
+}
+
+@test "the read of its command failing is a refusal, could not decide at command" {
   fails_on_call jq .tool_input.command
   bash_call -2 ls
   assert_equal "$output" ""
-  assert_equal "$stderr" "Blocked by lease-fence: it failed with exit 5 before it could decide, and a guard that cannot decide refuses; report it as BLOCKED and do not reach it another way."
+  assert_equal "$checks" "lease-fence checks: arguments, input, command; could not decide at command."
   assert_equal "$(wc -l <"$STUB_CALLS/jq.failed")" 1
 }
 
-@test "a wrong argument on its command line refuses every call" {
-  run_bin -2 --separate-stderr hooks/lease-fence --bogus <<<'{"tool_name": "Read", "tool_input": {}}'
-  assert_equal "$stderr" "lease-fence: usage: lease-fence [--coordinator | --assistant]"
+@test "its --help names its checks, and each refusal ends with its checks line, at the row that refused" {
+  run_bin -0 hooks/lease-fence --help
+  assert_contains "$output" "Checks: arguments, input, command, triggers, classes, lease, fence, offline, in the order they"
+  local lease="lease-fence checks: arguments, input, command, triggers, classes, lease; refused at"
+  fence
+  reply -2
+  assert_equal "$checks" "lease-fence checks: arguments, input, lease; refused at lease:post."
+  bash_call -2 "team-post T7 --file q.md"
+  assert_equal "$checks" "$lease lease:post."
+  coordinator_call -2 "team-answer T7 sign-in 1564000000000000001"
+  assert_equal "$checks" "$lease lease:answer."
+  coordinator_call -2 "team-thread wait T7"
+  assert_equal "$checks" "$lease lease:wait."
+  coordinator_call -2 "team-thread archive"
+  assert_equal "$checks" "$lease lease:archive."
+  coordinator_call -2 "team-merge T7"
+  assert_equal "$checks" "$lease lease:push."
+  assistant_call -2 "team-current"
+  assert_equal "$checks" "$lease lease:push."
+  bash_call -2 "git push"
+  assert_equal "$checks" "lease-fence checks: arguments, input, command, triggers, classes, fence; refused at fence:push."
+  rm "$state/fenced"
+  echo '{"since": "2026-10-22T13:05:00Z", "posted": true}' >"$state/offline"
+  local offline="lease-fence checks: arguments, input, command, triggers, classes, fence, offline; refused at"
+  bash_call -2 "git push"
+  assert_equal "$checks" "$offline offline:push."
+  bash_call -2 "gh pr view 6"
+  assert_equal "$checks" "$offline offline:gh."
+  bash_call -2 "team-ci-wait https://github.com/o/p/pull/6"
+  assert_equal "$checks" "$offline offline:ci-wait."
+  bash_call -2 "team-thread wait T7"
+  assert_equal "$checks" "lease-fence checks: arguments, input, command, triggers, classes, lease, fence, offline; refused at offline:wait."
+  assistant_call -2 "gh pr view 6"
+  assert_equal "$checks" "lease-fence checks: arguments, input, command, triggers, classes, offline; refused at offline:gh."
+  assistant_call -2 "git push"
+  assert_equal "$checks" "lease-fence checks: arguments, input, command, triggers, classes, lease, offline; refused at offline:push."
+  # The reader failing, could not decide at classes.
+  bash_call -2 "gh pr view {1..5000}"
+  assert_equal "$checks" "lease-fence checks: arguments, input, command, triggers, classes; could not decide at classes."
+}
+
+@test "a pass prints nothing and writes its checks to the report only when TEAM_GUARD_REPORT names one" {
+  local report=$BATS_TEST_TMPDIR/report.jsonl
+  bash_call -0 "ls"
+  [[ ! -e $report ]]
+  export TEAM_GUARD_REPORT=$report
+  bash_call -0 "ls"
+  reply -0
+  hook -0 Read '{"file_path": "/etc/hosts"}'
+  coordinator_call -0 "team-merge T7"
+  bash_call -0 "git push"
+  assert_equal "$(jq -c '[.guard, .verdict, (.checks | join(" ")), .at]' "$report")" "$(printf '%s\n' \
+    '["lease-fence","pass","arguments input command triggers",null]' \
+    '["lease-fence","pass","arguments input lease",null]' \
+    '["lease-fence","pass","arguments input",null]' \
+    '["lease-fence","pass","arguments input command triggers classes lease",null]' \
+    '["lease-fence","pass","arguments input command triggers classes fence offline",null]')"
+  fence
+  reply -2
+  assert_equal "$(tail -n 1 "$report" | jq -c .)" '{"guard":"lease-fence","verdict":"refused","checks":["arguments","input","lease"],"at":"lease:post"}'
 }
 
 @test "origin is asked at most once a minute: a reply within it uses the cached probe" {
@@ -481,7 +659,7 @@ age_probe() {
 
 # The hook on the assistant's Bash call <command>, with --assistant: assistant_call <status> <command>
 assistant_call() {
-  run_bin "$1" --separate-stderr hooks/lease-fence --assistant <<<"$(jq -cn --arg c "$2" \
+  guard_run "$1" --separate-stderr hooks/lease-fence --assistant <<<"$(jq -cn --arg c "$2" \
     '{hook_event_name: "PreToolUse", cwd: env.TEAM_HOME, tool_name: "Bash", tool_input: {command: $c}}')"
 }
 
@@ -522,7 +700,7 @@ assistant_call() {
   # Its Discord posts, with its settings' --assistant, say the same.
   local tool
   for tool in reply react edit_message; do
-    run_bin -2 --separate-stderr hooks/lease-fence --assistant <<<"$(jq -cn --arg tool "mcp__plugin_discord_discord__$tool" \
+    guard_run -2 --separate-stderr hooks/lease-fence --assistant <<<"$(jq -cn --arg tool "mcp__plugin_discord_discord__$tool" \
       '{hook_event_name: "PreToolUse", cwd: env.HOME, tool_name: $tool, tool_input: {chat_id: "1563", text: "x"}}')"
     assert_equal "$stderr" "Blocked: home-pc is fenced since 2026-10-22T14:00:00Z (holder seen laptop, epoch 2): a fenced machine posts nothing to Discord; the assistant on the holder answers #assistant."
   done
