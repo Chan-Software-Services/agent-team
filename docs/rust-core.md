@@ -189,7 +189,7 @@ A proposal, which step 2 confirms (T648 Q4):
 | Plan | Drafted, approved, withdrawn, replaced by a later version | Stored | `plan-approved` and its withdrawal | 2 |
 | Ticket | Blocked, waiting, ready, running, done | Derived, from the plan's files, the launches and `ticket-done` | `bin/team-tickets` | 5 |
 | Proposal | Proposed, approved, opened, dropped, expired | Stored; its readiness in the queue (waiting, ready, taken) derived | Queue files and `bin/lib/queue.jq`, derived on every read | 4 |
-| Item (request, attention item, notice, hand-off) | Opened, surfaced, reminded, answered or expired, closed | Stored | `asked` and `answered`, `bin/lib/notice.jq`, `team-sweep`'s findings, `team-assistant`, `team-current` | 4 to 6 |
+| Item (request, attention item, notice, hand-off) | Opened, surfaced, reminded, answered or expired, closed | Stored | `asked` and `answered`, `bin/lib/notice.jq`, the problems `team-sweep` derives, `team-assistant`, `team-current` | 4 to 6 |
 | Finding | Sent back, kept as a proposal, let go, expired | Stored | A review's notes | 4 |
 | Effect | Claimed, settled; interrupted derived, a claim with no settle at a start or takeover | Stored | None | 2, 3, 5 |
 | Word | Logged, voided, deferred | Stored | The message ids in events | 4 |
@@ -204,7 +204,7 @@ Requests, attention items, notices and hand-offs are four kinds of one item with
 Current items retire into requests at step 4, and health problems stay their own machine, since nobody answers one (H273 Q11).
 
 A proposal, which step 5 confirms:
-An attention item and a notice are opened by a rule over the read model, as `team-sweep` derives its findings today, and `teamd` records each transition as an event under a stable key (the kind and the target), so an item's wait is measured and replayed.
+An attention item and a notice are opened by a rule over the read model, as `team-sweep` derives its problems today, and `teamd` records each transition as an event under a stable key (the kind and the target), so an item's wait is measured and replayed.
 
 What the core observes of a session, without asking it: its harness's list (state, harness id, start time), the time since its transcript was last written and the tool calls still running, its context size, a pending permission request, and whether its process tree is alive.
 
@@ -535,7 +535,7 @@ No property is to be proven for now, so Lean and Aeneas stay off the plan until 
 
 CI checks the workspace on Linux, and that check is required.
 No macOS test runs on a Mac, and no macOS CI is required until Daniel says (T370 d1).
-One macOS job, `rust-macos`, runs for the workspace on GitHub's runners and is required by nothing, its findings fixed without blocking a merge (H194).
+One macOS job, `rust-macos`, runs for the workspace on GitHub's runners and is required by nothing, and a red run of it is fixed without blocking a merge (H194).
 
 ## Migration
 
@@ -589,7 +589,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | Step | The requirement it builds | Note |
 | - | - | - |
 | 1 | A language server for builders: rust-analyzer, pinned by `rust-toolchain.toml` | Paused: T658, a trial of TypeScript and Python language servers; done for Rust by step 1 |
-| 2 | The hashes of a plan's files at its approval are in the record, so a later edit can be named | Paused: T653, with step 5 |
+| 2 | The hashes of a plan's `plan.md`, `spec.md` and `scope.txt` at its approval are in the record, so a later edit can be named; whether its tickets' hashes join them is [Open](#open)'s | Paused: T653, with step 5 |
 | 3 | The Harness port owns every session operation (launch, list, stop, remove, logs) and the session list's shape | Paused: T656, whose `bin/lib/harness.sh` has its row in the port map |
 | 3 | Every command answers its help at a stated detail level, a brief level first and the full text on request, in a stable machine-readable form | Kept: T655, a convention of the rust toolkit's `rust-core` skill |
 | 3 | No worker credential can push to the team home, so no append bypasses `teamd` | Kept: T652's check that none can |
@@ -636,7 +636,7 @@ Each choice still open, with the step that needs it and who decides:
 | Whether the engine bounds a builder's relaunches | 5 | Daniel |
 | Whether the tiers move to Cedar | 5 | Daniel, only if they outgrow a `match` |
 | Where a guard of one door's tools lives | 6 | Step 6's planner |
-| How a successor `teamd` meets a lease its predecessor still holds while draining | 7 | Daniel, from the Quint spec's finding |
+| How a successor `teamd` meets a lease its predecessor still holds while draining | 7 | Daniel, from the Quint spec's result |
 | How macOS workers are confined | 7 and 8 | Daniel, after research |
 | How the sessions with no task (the coordinator, the assistant, a topic session) are confined | 8 | Daniel |
 | Whether a harness can run on the Claude subscription | after the core | The reviewer pilot's result |
