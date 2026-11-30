@@ -51,7 +51,7 @@ Each measure is taken per review, for the trial's reviews and for the baseline's
 
 | Measure | Where it comes from |
 | - | - |
-| Blocking findings and notes sent back | The ledger's `review` events: the share with `verdict` `findings`, and the notes sent back per review, the length of `sent_back` |
+| Blocking findings and notes sent back | The ledger's `review` events: the share with `verdict` `findings`, and the notes sent back per review, the length of `sent_back`; since T659's merge a review sends back no plain note alone, so a span across it counts only the serious findings sent back |
 | Re-review rounds per PR | `team-time --json`'s `reviews` (reviews and findings per PR, a review's PR the latest `pr` event before it), and `team-tokens --json`'s `rereviews` |
 | Issues found after a passing review that it should have caught | By the gate after the pass (a later `gate-run` on the PR with a `cause` of `review`, `notes` or `gate-finding`), by a later review of the same PR, or by Daniel; the coordinator judges each and lists it with where it was found |
 | $w per review | `team-tokens --json --task T<n>` for each of the project's tasks in the window: `outcomes.reviewer_models`, the trial model's row against the baseline's (`default`, or the baseline's model by name for a launch since 2026-11-17), whose `reply_models` must show the model each ran on |
@@ -106,7 +106,7 @@ In each task's report the arm's rows are those whose `toolkits` hold the trial's
 | - | - |
 | Builder $w per ticket done | `team-tokens --json --task T<n>`: `outcomes.builder_toolkits`, its rows by `project` and `toolkits`, their `tickets_done` and `w` (a ticket done counted for the builder launch that delivered it), summed over each arm's tasks |
 | Reviewer $w per review | The same report's `outcomes.reviewer_toolkits`: `reviews` and `w` (a review counted for the reviewer launch that wrote it), summed over each arm's tasks |
-| Findings share and notes sent back per review | The ledger's `review` events, as the model trial's measures are taken: the share with `verdict` `findings` (which `outcomes.reviewer_toolkits`'s `findings` over `reviews` gives per task), and the notes sent back per review, the length of `sent_back`, over each arm's tasks |
+| Findings share and notes sent back per review | The ledger's `review` events, as the model trial's measures are taken: the share with `verdict` `findings` (which `outcomes.reviewer_toolkits`'s `findings` over `reviews` gives per task), and the notes sent back per review, the length of `sent_back`, over each arm's tasks; since T659's merge a review sends back no plain note alone, so a span across it counts only the serious findings sent back |
 | Re-review rounds per PR | `team-time --json --task T<n>`'s `reviews` and `team-tokens --json --task T<n>`'s `rereviews`, for each of the arm's tasks |
 | Wall time per worker | `team-time --json --task T<n>`: `workers.lifetimes`, each lifetime's `minutes` by its `role` and `toolkits`, over each arm's tasks |
 
