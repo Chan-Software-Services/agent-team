@@ -1,1 +1,792 @@
+use std::fmt;
 
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Number, Value};
+
+use crate::contract::FieldType;
+use crate::ids::{DoorRef, TaskId, Ts};
+
+pub trait WireField {
+    const FIELD_TYPE: FieldType;
+    const OPTIONAL: bool = false;
+
+    fn absent(&self) -> bool {
+        false
+    }
+}
+
+impl WireField for String {
+    const FIELD_TYPE: FieldType = FieldType::String;
+}
+
+impl WireField for Number {
+    const FIELD_TYPE: FieldType = FieldType::Number;
+}
+
+impl WireField for Vec<Value> {
+    const FIELD_TYPE: FieldType = FieldType::Array;
+}
+
+impl WireField for Vec<u64> {
+    const FIELD_TYPE: FieldType = FieldType::Numbers;
+}
+
+impl WireField for Map<String, Value> {
+    const FIELD_TYPE: FieldType = FieldType::Object;
+}
+
+impl WireField for bool {
+    const FIELD_TYPE: FieldType = FieldType::Boolean;
+}
+
+impl WireField for DoorRef {
+    const FIELD_TYPE: FieldType = FieldType::Id;
+}
+
+impl WireField for Digits {
+    const FIELD_TYPE: FieldType = FieldType::Digits;
+}
+
+impl<T: WireField> WireField for Option<T> {
+    const FIELD_TYPE: FieldType = T::FIELD_TYPE;
+    const OPTIONAL: bool = true;
+
+    fn absent(&self) -> bool {
+        self.is_none()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct Digits(String);
+
+impl Digits {
+    pub fn new(text: impl Into<String>) -> Result<Self, DigitsError> {
+        let text = text.into();
+        if !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit()) {
+            Ok(Self(text))
+        } else {
+            Err(DigitsError(text))
+        }
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for Digits {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl TryFrom<String> for Digits {
+    type Error = DigitsError;
+
+    fn try_from(text: String) -> Result<Self, DigitsError> {
+        Self::new(text)
+    }
+}
+
+impl From<Digits> for String {
+    fn from(digits: Digits) -> String {
+        digits.0
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DigitsError(String);
+
+impl fmt::Display for DigitsError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "'{}' is not a whole number written in digits",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for DigitsError {}
+
+macro_rules! one_of {
+    ($($name:ident { $($variant:ident = $wire:literal),+ $(,)? }),+ $(,)?) => {
+        $(
+            #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+            pub enum $name {
+                $(
+                    #[serde(rename = $wire)]
+                    $variant,
+                )+
+            }
+
+            impl $name {
+                pub const CHOICES: &[&str] = &[$($wire),+];
+
+                #[must_use]
+                pub fn as_str(self) -> &'static str {
+                    match self {
+                        $($name::$variant => $wire,)+
+                    }
+                }
+            }
+
+            impl WireField for $name {
+                const FIELD_TYPE: FieldType = FieldType::OneOf(Self::CHOICES);
+            }
+        )+
+    };
+}
+
+pub type FieldSpec = (&'static str, FieldType, bool);
+
+macro_rules! events {
+    ($($variant:ident = $kind:literal { $($field:ident : $type:ty = $wire:literal),* $(,)? }),+ $(,)?) => {
+        $(
+            #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+            pub struct $variant {
+                $(
+                    #[serde(rename = $wire, skip_serializing_if = "WireField::absent")]
+                    pub $field: $type,
+                )*
+            }
+
+            impl $variant {
+                pub const KIND: &str = $kind;
+                pub const FIELDS: &[FieldSpec] = &[
+                    $(($wire, <$type as WireField>::FIELD_TYPE, <$type as WireField>::OPTIONAL),)*
+                ];
+            }
+        )+
+
+        #[derive(Debug, Clone, PartialEq)]
+        pub enum EventKind {
+            $($variant($variant),)+
+            Unknown { kind: String },
+        }
+
+        pub const KINDS: &[(&str, &str, &[FieldSpec])] = &[$(($kind, stringify!($variant), $variant::FIELDS),)+];
+
+        impl EventKind {
+            #[must_use]
+            pub fn kind(&self) -> &str {
+                match self {
+                    $(EventKind::$variant(_) => $kind,)+
+                    EventKind::Unknown { kind } => kind,
+                }
+            }
+
+            #[must_use]
+            pub fn variant(&self) -> &'static str {
+                match self {
+                    $(EventKind::$variant(_) => stringify!($variant),)+
+                    EventKind::Unknown { .. } => "Unknown",
+                }
+            }
+
+            pub fn read(kind: &str, line: &Value) -> Result<EventKind, serde_json::Error> {
+                match kind {
+                    $($kind => $variant::deserialize(line).map(EventKind::$variant),)+
+                    other => Ok(EventKind::Unknown { kind: other.to_owned() }),
+                }
+            }
+
+            pub fn fields(&self) -> Result<Value, serde_json::Error> {
+                match self {
+                    $(EventKind::$variant(fields) => serde_json::to_value(fields),)+
+                    EventKind::Unknown { .. } => Ok(Value::Object(Map::new())),
+                }
+            }
+        }
+    };
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Event {
+    pub ts: Ts,
+    pub task: TaskId,
+    pub kind: EventKind,
+}
+
+pub const LEGACY_GAPS: &[(&str, &str)] = &[
+    ("closed", "returned"),
+    ("closed", "kept"),
+    ("closed", "archive"),
+    ("merged", "head"),
+    ("history-rewritten", "old_head"),
+    ("history-rewritten", "branch"),
+];
+
+pub const DOOR_NEUTRAL: &[(&str, &str)] = &[
+    ("thread", "Conversation"),
+    ("interview-thread", "InterviewConversation"),
+    ("walk-note", "WalkMessage"),
+    ("image-posted", "AttachmentPosted"),
+    ("image-retracted", "AttachmentRetracted"),
+];
+
+one_of! {
+    LaunchModelFrom {
+        Task = "task",
+        Launch = "launch",
+        Config = "config",
+        Registry = "registry",
+        Settings = "settings",
+        Default = "default",
+    },
+    LaunchEffortFrom {
+        Config = "config",
+        Settings = "settings",
+        Default = "default",
+    },
+    MergedApproval {
+        Head = "head",
+        Default = "default",
+        Plan = "plan",
+        Standing = "standing",
+    },
+    TrialUnmarkedChecks {
+        Passed = "passed",
+        Pending = "pending",
+        Failed = "failed",
+        Unknown = "unknown",
+    },
+    HandoffKind {
+        Task = "task",
+        Decision = "decision",
+        Research = "research",
+        Note = "note",
+        Walkthrough = "walkthrough",
+        Spike = "spike",
+    },
+    HandoffFrom {
+        Assistant = "assistant",
+        Coordinator = "coordinator",
+    },
+    HandoffState {
+        Sent = "sent",
+        Answered = "answered",
+    },
+    PlanApprovedBy {
+        Daniel = "Daniel",
+        Coordinator = "coordinator",
+    },
+    PausedCause {
+        Worker = "worker",
+        Room = "room",
+        Stow = "stow",
+        CoordinatorHold = "coordinator-hold",
+        Offline = "offline",
+        Limit = "limit",
+        Machine = "machine",
+        Shutdown = "shutdown",
+    },
+    BlockedCause {
+        Task = "task",
+        Worker = "worker",
+        Denial = "denial",
+    },
+    HeldCause {
+        DanielHold = "daniel-hold",
+    },
+    WaitingCause {
+        Ask = "ask",
+        Daniel = "daniel",
+        Outside = "outside",
+    },
+    ReviewVerdict {
+        Pass = "pass",
+        Findings = "findings",
+    },
+    GateRunOutcome {
+        Pushed = "pushed",
+        Red = "red",
+        Aborted = "aborted",
+        StoppedGreen = "stopped-green",
+    },
+    GateRunCause {
+        Review = "review",
+        Notes = "notes",
+        GateFinding = "gate-finding",
+        Load = "load",
+        Tooling = "tooling",
+        BaseMerge = "base-merge",
+        Other = "other",
+    },
+    CiOutcome {
+        Passed = "passed",
+        Failed = "failed",
+        Infrastructure = "infrastructure",
+        Pending = "pending",
+    },
+    StowingCause {
+        Level = "level",
+        Handoff = "handoff",
+    },
+    StowedCause {
+        Level = "level",
+        Handoff = "handoff",
+    },
+    WalkState {
+        On = "on",
+        Off = "off",
+    },
+    WalkThread {
+        Interview = "interview",
+    },
+    AttachmentPostedThread {
+        Interview = "interview",
+        Task = "task",
+    },
+    AttachmentRetractedThread {
+        Interview = "interview",
+    },
+    EffectSettledOutcome {
+        Done = "done",
+        Failed = "failed",
+    },
+}
+
+events! {
+    Opened = "opened" {
+        project: String = "project",
+        path: String = "path",
+        r#type: String = "type",
+        title: String = "title",
+        branch: String = "branch",
+        base: String = "base",
+        base_sha: String = "base_sha",
+        worktree: String = "worktree",
+        story: Option<String> = "story",
+        builder_model: Option<String> = "builder_model",
+        message: Option<DoorRef> = "discord_message",
+        channel: Option<DoorRef> = "discord_channel",
+        note: Option<String> = "note",
+    },
+    WorktreeAdded = "worktree-added" {
+        project: String = "project",
+        branch: String = "branch",
+        base: String = "base",
+        base_sha: String = "base_sha",
+        worktree: String = "worktree",
+        ticket: Option<String> = "ticket",
+        note: Option<String> = "note",
+    },
+    Conversation = "thread" {
+        conversation: DoorRef = "discord_thread",
+        note: Option<String> = "note",
+    },
+    InterviewConversation = "interview-thread" {
+        conversation: DoorRef = "discord_thread",
+        note: Option<String> = "note",
+    },
+    Launch = "launch" {
+        role: String = "role",
+        session: String = "session",
+        worktree: String = "worktree",
+        toolkits: Vec<Value> = "toolkits",
+        project: Option<String> = "project",
+        branch: Option<String> = "branch",
+        machine: Option<String> = "machine",
+        category: Option<String> = "category",
+        model: Option<String> = "model",
+        model_from: Option<LaunchModelFrom> = "model_from",
+        effort: Option<String> = "effort",
+        effort_from: Option<LaunchEffortFrom> = "effort_from",
+        subagent_model: Option<String> = "subagent_model",
+        subagent_effort: Option<String> = "subagent_effort",
+        request: Option<String> = "request",
+        message: Option<DoorRef> = "discord_message",
+        brief: Option<String> = "brief",
+        template: Option<String> = "template",
+        admission: Option<String> = "admission",
+        past_ask: Option<Vec<Value>> = "past_ask",
+        ticket: Option<String> = "ticket",
+        autocompact: Option<String> = "autocompact",
+        note: Option<String> = "note",
+    },
+    WorktreeReturned = "worktree-returned" {
+        project: String = "project",
+        worktree: String = "worktree",
+        branch: Option<String> = "branch",
+        ticket: Option<String> = "ticket",
+        note: Option<String> = "note",
+    },
+    Closed = "closed" {
+        archive: Option<Vec<Value>> = "archive",
+        returned: Option<Vec<Value>> = "returned",
+        kept: Option<Vec<Value>> = "kept",
+        threads: Option<Vec<Value>> = "threads",
+        note: Option<String> = "note",
+    },
+    Merged = "merged" {
+        pr: Number = "pr",
+        merge: String = "merge",
+        head: Option<String> = "head",
+        by: String = "by",
+        project: Option<String> = "project",
+        branch: Option<String> = "branch",
+        message: Option<DoorRef> = "discord_message",
+        channel: Option<DoorRef> = "discord_channel",
+        url: Option<String> = "url",
+        local_checks: Option<Vec<Value>> = "local_checks",
+        approval: Option<MergedApproval> = "approval",
+        phases_left: Option<Vec<u64>> = "phases_left",
+        check_run: Option<Number> = "check_run",
+        note: Option<String> = "note",
+    },
+    Queued = "queued" {
+        url: String = "url",
+        head: String = "head",
+        project: Option<String> = "project",
+        note: Option<String> = "note",
+    },
+    Dequeued = "dequeued" {
+        url: String = "url",
+        head: String = "head",
+        reason: String = "reason",
+        failed: Option<Vec<Value>> = "failed",
+        note: Option<String> = "note",
+    },
+    TrialUnmarked = "trial-unmarked" {
+        url: String = "url",
+        head: String = "head",
+        trial: String = "trial",
+        reason: String = "reason",
+        since: String = "since",
+        checks: TrialUnmarkedChecks = "checks",
+        note: Option<String> = "note",
+    },
+    TrialMarked = "trial-marked" {
+        url: String = "url",
+        head: String = "head",
+        trial: String = "trial",
+        note: Option<String> = "note",
+    },
+    HistoryRewritten = "history-rewritten" {
+        branch: Option<String> = "branch",
+        old_head: Option<String> = "old_head",
+        head: String = "head",
+        project: Option<String> = "project",
+        note: Option<String> = "note",
+    },
+    GateLaneCleared = "gate-lane-cleared" {
+        branch: String = "branch",
+        head: String = "head",
+        tag: String = "tag",
+        project: Option<String> = "project",
+        note: Option<String> = "note",
+    },
+    CaughtUp = "caught-up" {
+        url: String = "url",
+        from: String = "from",
+        head: String = "head",
+        base: String = "base",
+        note: Option<String> = "note",
+    },
+    Done = "done" {
+        role: String = "role",
+        session: String = "session",
+        report: Option<String> = "report",
+        report_chars: Option<Number> = "report_chars",
+        relay: Option<DoorRef> = "relay",
+        note: Option<String> = "note",
+    },
+    TicketDone = "ticket-done" {
+        ticket: String = "ticket",
+        commits: Vec<Value> = "commits",
+        repo: Option<String> = "repo",
+        head: Option<String> = "head",
+        pr: Option<String> = "pr",
+        note: Option<String> = "note",
+    },
+    Question = "question" {
+        role: String = "role",
+        text: Option<String> = "text",
+        chars: Option<Number> = "chars",
+        message: Option<DoorRef> = "discord_message",
+        note: Option<String> = "note",
+    },
+    Asked = "asked" {
+        id: String = "id",
+        text: String = "text",
+        message: Option<DoorRef> = "discord_message",
+        script: Option<String> = "script",
+        sha256: Option<String> = "sha256",
+        tickets: Option<Vec<Value>> = "tickets",
+        note: Option<String> = "note",
+    },
+    Answered = "answered" {
+        id: String = "id",
+        answer: String = "answer",
+        message: Option<DoorRef> = "discord_message",
+        item: Option<Number> = "item",
+        note: Option<String> = "note",
+    },
+    Handoff = "handoff" {
+        id: String = "id",
+        kind: HandoffKind = "kind",
+        from: HandoffFrom = "from",
+        state: HandoffState = "state",
+        note: Option<String> = "note",
+    },
+    Ran = "ran" {
+        id: String = "id",
+        exit: Number = "exit",
+        note: Option<String> = "note",
+    },
+    PlanApproved = "plan-approved" {
+        by: PlanApprovedBy = "by",
+        ask: Option<String> = "ask",
+        message: Option<DoorRef> = "discord_message",
+        plan: Option<Map<String, Value>> = "plan",
+        scope: Option<Vec<Value>> = "scope",
+        parallel: Option<String> = "parallel",
+        note: Option<String> = "note",
+    },
+    PlanApprovalWithdrawn = "plan-approval-withdrawn" {
+        message: DoorRef = "discord_message",
+        note: Option<String> = "note",
+    },
+    Paused = "paused" {
+        reason: String = "reason",
+        cause: Option<PausedCause> = "cause",
+        role: Option<String> = "role",
+        session: Option<String> = "session",
+        brief: Option<String> = "brief",
+        since: Option<String> = "since",
+        note: Option<String> = "note",
+    },
+    Blocked = "blocked" {
+        reason: String = "reason",
+        cause: Option<BlockedCause> = "cause",
+        role: Option<String> = "role",
+        session: Option<String> = "session",
+        since: Option<String> = "since",
+        note: Option<String> = "note",
+    },
+    Denied = "denied" {
+        role: String = "role",
+        what: String = "what",
+        why: String = "why",
+        session: Option<String> = "session",
+        way: Option<String> = "way",
+        note: Option<String> = "note",
+    },
+    Held = "held" {
+        reason: String = "reason",
+        cause: Option<HeldCause> = "cause",
+        message: Option<DoorRef> = "discord_message",
+        head: Option<String> = "head",
+        since: Option<String> = "since",
+        note: Option<String> = "note",
+    },
+    Waiting = "waiting" {
+        on: String = "on",
+        reason: String = "reason",
+        cause: Option<WaitingCause> = "cause",
+        ask: Option<String> = "ask",
+        since: Option<String> = "since",
+        note: Option<String> = "note",
+    },
+    Resumed = "resumed" {
+        id: Option<String> = "id",
+        all: Option<bool> = "all",
+        message: Option<DoorRef> = "discord_message",
+        brief: Option<String> = "brief",
+        note: Option<String> = "note",
+    },
+    Pr = "pr" {
+        url: String = "url",
+        head: String = "head",
+        note: Option<String> = "note",
+    },
+    Review = "review" {
+        verdict: ReviewVerdict = "verdict",
+        head: String = "head",
+        agent_review: Option<String> = "agent_review",
+        sent_back: Option<Vec<u64>> = "sent_back",
+        findings: Option<Map<String, Value>> = "findings",
+        before: Option<Vec<u64>> = "before",
+        guarded: Option<Vec<Value>> = "guarded",
+        widening: Option<Vec<u64>> = "widening",
+        memory: Option<String> = "memory",
+        note: Option<String> = "note",
+    },
+    GateRun = "gate-run" {
+        run: String = "run",
+        head: String = "head",
+        outcome: GateRunOutcome = "outcome",
+        cause: Option<GateRunCause> = "cause",
+        minutes: Option<Map<String, Value>> = "minutes",
+        approved: Option<Vec<Value>> = "approved",
+        note: Option<String> = "note",
+    },
+    Ci = "ci" {
+        url: String = "url",
+        head: String = "head",
+        outcome: CiOutcome = "outcome",
+        failed: Option<Vec<Value>> = "failed",
+        look: Option<bool> = "look",
+        note: Option<String> = "note",
+    },
+    CiRerun = "ci-rerun" {
+        url: String = "url",
+        head: String = "head",
+        check: String = "check",
+        run: Digits = "run",
+        job: Digits = "job",
+        note: Option<String> = "note",
+    },
+    MergeApproved = "merge-approved" {
+        url: String = "url",
+        message: DoorRef = "discord_message",
+        head: Option<String> = "head",
+        note: Option<String> = "note",
+    },
+    MergePreapproved = "merge-preapproved" {
+        project: String = "project",
+        ask: String = "ask",
+        message: DoorRef = "discord_message",
+        scope: Vec<Value> = "scope",
+        note: Option<String> = "note",
+    },
+    MergePreapprovalWithdrawn = "merge-preapproval-withdrawn" {
+        project: String = "project",
+        message: DoorRef = "discord_message",
+        note: Option<String> = "note",
+    },
+    MergeStanding = "merge-standing" {
+        project: String = "project",
+        message: DoorRef = "discord_message",
+        channel: DoorRef = "discord_channel",
+        note: Option<String> = "note",
+    },
+    MergeStandingWithdrawn = "merge-standing-withdrawn" {
+        project: String = "project",
+        message: DoorRef = "discord_message",
+        channel: DoorRef = "discord_channel",
+        note: Option<String> = "note",
+    },
+    MergeDefaultWithdrawn = "merge-default-withdrawn" {
+        scope: String = "scope",
+        message: DoorRef = "discord_message",
+        channel: DoorRef = "discord_channel",
+        note: Option<String> = "note",
+    },
+    MergeDefaultRestored = "merge-default-restored" {
+        scope: String = "scope",
+        message: DoorRef = "discord_message",
+        channel: DoorRef = "discord_channel",
+        note: Option<String> = "note",
+    },
+    BranchRenamed = "branch-renamed" {
+        project: String = "project",
+        branch: String = "branch",
+        note: Option<String> = "note",
+    },
+    Failed = "failed" {
+        reason: String = "reason",
+        note: Option<String> = "note",
+    },
+    RetroSchedule = "retro-schedule" {
+        every_hours: Number = "every_hours",
+        message: DoorRef = "discord_message",
+        note: Option<String> = "note",
+    },
+    RetroChange = "retro-change" {
+        retro: String = "retro",
+        proposals: String = "proposals",
+        note: Option<String> = "note",
+    },
+    Stowing = "stowing" {
+        machine: String = "machine",
+        cause: StowingCause = "cause",
+        roles: Vec<Value> = "roles",
+        note: Option<String> = "note",
+    },
+    Stowed = "stowed" {
+        machine: String = "machine",
+        worktrees: Vec<Value> = "worktrees",
+        roles: Vec<Value> = "roles",
+        sessions: Option<Vec<Value>> = "sessions",
+        cause: Option<StowedCause> = "cause",
+        note: Option<String> = "note",
+    },
+    StowFailed = "stow-failed" {
+        machine: String = "machine",
+        reason: String = "reason",
+        note: Option<String> = "note",
+    },
+    WorktreeMoved = "worktree-moved" {
+        project: String = "project",
+        branch: String = "branch",
+        from: String = "from",
+        worktree: String = "worktree",
+        machine: String = "machine",
+        ticket: Option<String> = "ticket",
+        note: Option<String> = "note",
+    },
+    Injection = "injection" {
+        role: String = "role",
+        source: String = "source",
+        text: String = "text",
+        note: Option<String> = "note",
+    },
+    RehomeFailed = "rehome-failed" {
+        project: String = "project",
+        branch: String = "branch",
+        machine: String = "machine",
+        reason: String = "reason",
+        ticket: Option<String> = "ticket",
+        note: Option<String> = "note",
+    },
+    Rehomed = "rehomed" {
+        project: String = "project",
+        branch: String = "branch",
+        worktree: String = "worktree",
+        machine: String = "machine",
+        ticket: Option<String> = "ticket",
+        note: Option<String> = "note",
+    },
+    Walk = "walk" {
+        state: WalkState = "state",
+        thread: Option<WalkThread> = "thread",
+        reseeded: Option<DoorRef> = "reseeded",
+        reseeded_port: Option<Number> = "reseeded_port",
+        note: Option<String> = "note",
+    },
+    WalkMessage = "walk-note" {
+        message: Option<DoorRef> = "discord_message",
+        note: Option<String> = "note",
+    },
+    AttachmentPosted = "image-posted" {
+        thread: AttachmentPostedThread = "thread",
+        conversation: DoorRef = "discord_thread",
+        message: DoorRef = "discord_message",
+        file: String = "file",
+        note: Option<String> = "note",
+    },
+    AttachmentRetracted = "image-retracted" {
+        thread: AttachmentRetractedThread = "thread",
+        conversation: DoorRef = "discord_thread",
+        message: DoorRef = "discord_message",
+        note: Option<String> = "note",
+    },
+    EffectClaimed = "effect-claimed" {
+        effect: String = "effect",
+        target: String = "target",
+        key: String = "key",
+        note: Option<String> = "note",
+    },
+    EffectSettled = "effect-settled" {
+        effect: String = "effect",
+        target: String = "target",
+        key: String = "key",
+        outcome: EffectSettledOutcome = "outcome",
+        detail: Option<String> = "detail",
+        note: Option<String> = "note",
+    },
+}

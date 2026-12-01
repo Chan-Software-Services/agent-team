@@ -39,6 +39,8 @@ pub enum Reason {
     UnknownAdapter(String),
     InvalidExternalId { adapter: Adapter, id: String },
     NotADoor(Adapter),
+    NewerSchema { line: usize, version: u64 },
+    UnreadableLine { line: usize, problem: String },
 }
 
 impl fmt::Display for Reason {
@@ -86,6 +88,17 @@ impl fmt::Display for Reason {
                 formatter,
                 "a door's reference needs a door's adapter, not {adapter}"
             ),
+            Reason::NewerSchema { line, version } => write!(
+                formatter,
+                "line {line} is schema version {version}, newer than this team-model's {}: build the current teamd",
+                crate::upcast::CURRENT_VERSION
+            ),
+            Reason::UnreadableLine { line, problem } => {
+                write!(
+                    formatter,
+                    "line {line} does not read as an event: {problem}"
+                )
+            }
         }
     }
 }
@@ -221,6 +234,20 @@ mod tests {
             (
                 Reason::NotADoor(Adapter::HarnessClaudeCode),
                 "a door's reference needs a door's adapter, not harness-claude-code",
+            ),
+            (
+                Reason::NewerSchema {
+                    line: 3,
+                    version: 2,
+                },
+                "line 3 is schema version 2, newer than this team-model's 1: build the current teamd",
+            ),
+            (
+                Reason::UnreadableLine {
+                    line: 4,
+                    problem: "missing ts".to_owned(),
+                },
+                "line 4 does not read as an event: missing ts",
             ),
         ];
         for (reason, words) in cases {

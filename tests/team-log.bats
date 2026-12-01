@@ -200,6 +200,8 @@ walk team-ui state
 walk-note team-thread,team-ui
 image-posted team-post thread discord_thread discord_message file
 image-retracted team-post thread discord_thread discord_message
+effect-claimed teamd effect target key
+effect-settled teamd effect target key outcome
 TABLE
   )
   actual=$(jq -r '.kinds | to_entries[] | [.key, ([.value.writer] | flatten | join(",")), (.value.required | keys_unsorted[])] | join(" ")' "$CONTRACT")
