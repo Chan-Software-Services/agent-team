@@ -199,8 +199,8 @@
 # checkpoint commits with the records; a story that reads so already is said and left. A story that
 # cannot be marked (no such file, no front matter, a pr: line that is no [...] list) is said on
 # stderr with why; the merge stands and the exit stays 0. Then, on the default word
-# only, team-post posts one message to the task's thread, none to #coordinator, where the posted
-# digest (bin/team-digest) lists what merged: the task, the PR's
+# only, team-post posts one message to the task's thread and none to #coordinator (the posted
+# digest, bin/team-digest, lists the merge in #assistant): the task, the PR's
 # URL, the approval it merged on ("on the plan you approved," Daniel's message as a link, its guild
 # the one team-inbox keeps in inbox.json, else #coordinator's channel's, its channel the one the
 # message was read in, with none the message named and a line on stderr saying why; or "on the plan

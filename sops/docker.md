@@ -293,7 +293,7 @@ The heartbeat runs it once a day once Daniel turns `heartbeat_janitor` on ("The 
   | `removal` | a removal the reaper could not make |
 
 - The alerts go to the digest: each is a line of the report's Alerts section, such as `- disk: 40.0 GB free of 1.0 TB (3.9%) on the file system of /var/lib/docker, under 15% or 50 GB`, none is posted, and the assistant's posted digest lists the day's report's alerts under "Usage and warnings" (`sops/digest.md`).
-- The run exits 1 only when the reaper or a removal failed, a part of the report could not be read, or the report could not be written.
+- The run exits 1 when Docker does not answer, `docker events` failed, the reaper or a removal failed, a part of the report could not be read, or the report could not be written.
 - An `oom` alert of `not checked: ...` (`docker events` failed) is in the report, and the run exits 1.
 - Docker not answering is the report's one line and the summary's, and it exits 1.
 - `--dry-run` runs the reaper's dry run, writes `<local date>-dry-run.md` (never the day's real report) with "Would remove" for "Removed".
