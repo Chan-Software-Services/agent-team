@@ -28,16 +28,16 @@ section() {
 # but the coordinator's, whose caps are below, is held, one line per role: its name and its cap in
 # bytes. The list is held to the roles/ directory, so a new role prompt fails until it has a cap.
 # The helper over_cap (tests/helpers/common.bash) words the failure, and tests/repo.bats tests its
-# message. Each cap is a ratchet: it only comes down, the assistant's at Daniel's 8 KB and the
-# others at their size after the cut by Daniel's rule (sops/worker-events.md holds the rare events),
-# but the assistant-read, builder, planner and reviewer caps, which Daniel set on 2026-11-30 at
-# their size once dev's later lines were merged in, until a trim by the rule brings them down.
+# message. Each cap is a ratchet: it only comes down. Each is its role's size after the cut by
+# Daniel's rule, the assistant's under Daniel's 8 KB (sops/worker-events.md holds the rare events).
+# A toolkit's duty for a role lives in toolkits/<kit>/roles/<role>.md, which team-worker appends
+# only for a session that loads that toolkit and which no cap here holds.
 ROLE_CAPS="assistant 8192
 assistant-read 4482
-builder 4665
-ops 5800
-planner 3937
-reviewer 5306"
+builder 3770
+ops 5741
+planner 3176
+reviewer 4299"
 
 @test "each role prompt but the coordinator's is at most its cap in bytes" {
   local role cap over=()

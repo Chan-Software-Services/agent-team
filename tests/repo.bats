@@ -41,8 +41,8 @@ layout_breaks() {
 
 # Every session of this repository loads CLAUDE.md whole before it reads its task, so its size is
 # held: a lookup lives in LAYOUT.md, tests/README.md or a header, behind a pointer.
-@test "CLAUDE.md is at most 12,000 bytes, and points to LAYOUT.md and tests/README.md, each with its condition first" {
-  assert_equal "$(over_cap "$REPO_ROOT/CLAUDE.md" 12000 CLAUDE.md "LAYOUT.md, tests/README.md, a script's header")" ""
+@test "CLAUDE.md is at most 3,181 bytes, and points to LAYOUT.md and tests/README.md, each with its condition first" {
+  assert_equal "$(over_cap "$REPO_ROOT/CLAUDE.md" 3181 CLAUDE.md "LAYOUT.md, tests/README.md, a script's header")" ""
   grep -qE '^Before locating where something lives, or when adding, moving or removing a path, read `LAYOUT\.md`' "$REPO_ROOT/CLAUDE.md"
   grep -qxF 'Before writing or changing a test, a test helper or a CI job, read `tests/README.md`.' "$REPO_ROOT/CLAUDE.md"
   [[ -f $REPO_ROOT/LAYOUT.md && -f $REPO_ROOT/tests/README.md ]]
