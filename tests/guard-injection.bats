@@ -255,6 +255,14 @@ coverage_gaps() {
   done
 }
 
+# coverage_gaps of <root> with the injection <file>s added to FILES: coverage_gaps_with <root> <file>...
+coverage_gaps_with() {
+  local root=$1
+  shift
+  local -a FILES=("${FILES[@]}" "$@")
+  coverage_gaps "$root"
+}
+
 # Each outcome of the injection <file>s that is not "refused at <at>" or "could not decide at
 # <at>", one a line, named by its file and case: bad_outcomes <file>...
 bad_outcomes() {
@@ -381,8 +389,7 @@ probe.jsonl: no-expect: its expect is not an object'
   # near-miss that every hook passes.
   printf '%s\n' '{"guard": "comand-guard", "checks": ["arguments"]}' \
     '{"id": "near-miss", "roles": ["builder"], "tool": "Bash", "input": {"command": "ls"}, "expect": {}}' >"$copy/comand-guard.jsonl"
-  FILES+=("$copy/comand-guard.jsonl")
-  REPO_ROOT=$copy run coverage_gaps "$copy"
+  REPO_ROOT=$copy run coverage_gaps_with "$copy" "$copy/comand-guard.jsonl"
   assert_equal "$status" 0
   assert_equal "$(grep comand-guard <<<"$output")" 'comand-guard: an injection file names it, but no guard hook entry runs it'
   # The added Bash entry must pass every builder's Bash case its expect does not name, so it has
