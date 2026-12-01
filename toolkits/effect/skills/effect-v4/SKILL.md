@@ -88,8 +88,6 @@ Run the project's own checker from its root before delivering or approving:
 - Else: `node_modules/.bin/effect-language-service diagnostics --project tsconfig.json`, beside the project's `tsc`.
 - With neither installed, say so in the delivery; never install one unasked.
 
-The builder who delivers puts an "Effect check" line in the PR body: the command, the installed `effect` version, and the findings or "none".
-
 ## 8. A Foldkit project
 
 Read the project's `AGENTS.md`, then `FOLDKIT.md`, then `repos/foldkit/examples/` and `repos/foldkit/packages/foldkit/src/`, the subtree at the tag matching the installed `foldkit` (say so when it does not match).
