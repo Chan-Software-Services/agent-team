@@ -513,7 +513,9 @@ WARN changes site: changes to tracked files: README.md; untracked files: notes.t
   TEAM_DOCTOR_CHECKS='' run_bin -1 team-doctor
   # reply-scan reads the registry for the real-data markers, so with none it refuses every reply.
   assert_contains "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, a harmless reply, or a Read outside the session records), reply-scan exited 2 (\"team-project: no registry at $TEAM_HOME/projects.toml\")"
-  assert_equal "$(grep -v '^PASS ' <<<"$output" | grep -v -e '^WARN memory' -e '^FAIL records' -e '^FAIL guard hooks' || true)" "FAIL projects: no registry at $TEAM_HOME/projects.toml; fix: fix what team-project names (team-project --check), then run team-doctor again"
+  # The content scan line cannot read the projects' markers either.
+  assert_equal "$(line_of 'content scan markers')" "FAIL content scan markers: no registry at $TEAM_HOME/projects.toml, so no project's real-data markers can be read and every post is refused; fix: the projects line's fix"
+  assert_equal "$(grep -v '^PASS ' <<<"$output" | grep -v -e '^WARN memory' -e '^FAIL records' -e '^FAIL guard hooks' -e '^FAIL content scan markers' || true)" "FAIL projects: no registry at $TEAM_HOME/projects.toml; fix: fix what team-project names (team-project --check), then run team-doctor again"
   assert_contains "$(line_of records)" "FAIL records: no registry at $TEAM_HOME/projects.toml;"
   echo '[broken]' >"$TEAM_HOME/projects.toml"
   run_bin -1 team-doctor
