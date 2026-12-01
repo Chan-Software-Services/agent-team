@@ -255,43 +255,47 @@ LEDGER_TASKS=() LEDGER_KINDS=() LEDGER_PUSH_DUE='' LEDGER_INBOX_DUE=''
 # which the script's ledger_push makes, and one of a kind it marks inbox sets LEDGER_INBOX_DUE:
 # ledger_append <event> [<seconds>]
 ledger_append() {
-  local checked problems push inbox task event writer=${0##*/} append_build_wait=() append_lock_wait=()
+  # Every local is prefixed, since a caller's exit action that runs from a die in here sees these
+  # in place of its own variables of the same names (a task, an event).
+  local append_object append_refused append_push append_inbox append_task append_kind
+  local append_writer=${0##*/} append_build_wait=() append_lock_wait=()
   [[ -z ${2:-} ]] || append_build_wait=(-w "$2") append_lock_wait=(--wait "$2")
   if [[ $1 =~ $DATA_EMAIL ]]; then
     # The objects the input holds, as teamd's append finds them, so a refusal of their count is in
     # its words; then the one object's contract refusal, then the address.
-    checked=$(jq -c 'objects' <<<"$1" 2>/dev/null) || checked=''
-    [[ -n $checked ]] || die "not a JSON object for the ledger: $1"
-    [[ $checked != *$'\n'* ]] || die "not one JSON object for the ledger: $1"
-    teamd_run "${append_build_wait[@]}" ledger check --writer "$writer" <<<"$checked"
-    problems=$(ledger_refused_data "$TEAMD_OUT")
-    [[ -z $problems ]] ||
-      die "refusing a ledger event: $problems, which the records never take and the append-only ledger could never drop; give it without the address"
+    append_object=$(jq -c 'objects' <<<"$1" 2>/dev/null) || append_object=''
+    [[ -n $append_object ]] || die "not a JSON object for the ledger: $1"
+    [[ $append_object != *$'\n'* ]] || die "not one JSON object for the ledger: $1"
+    teamd_run "${append_build_wait[@]}" ledger check --writer "$append_writer" <<<"$append_object"
+    append_refused=$(ledger_refused_data "$TEAMD_OUT")
+    [[ -z $append_refused ]] ||
+      die "refusing a ledger event: $append_refused, which the records never take and the append-only ledger could never drop; give it without the address"
   fi
-  teamd_run "${append_build_wait[@]}" ledger append --writer "$writer" "${append_lock_wait[@]}" <<<"$1"
-  read -r push inbox task event <<<"$TEAMD_OUT"
-  [[ " ${LEDGER_TASKS[*]} " == *" $task "* ]] || LEDGER_TASKS+=("$task")
-  [[ " ${LEDGER_KINDS[*]} " == *" $event "* ]] || LEDGER_KINDS+=("$event")
-  [[ $push != true ]] || LEDGER_PUSH_DUE=1
+  teamd_run "${append_build_wait[@]}" ledger append --writer "$append_writer" "${append_lock_wait[@]}" <<<"$1"
+  read -r append_push append_inbox append_task append_kind <<<"$TEAMD_OUT"
+  [[ " ${LEDGER_TASKS[*]} " == *" $append_task "* ]] || LEDGER_TASKS+=("$append_task")
+  [[ " ${LEDGER_KINDS[*]} " == *" $append_kind "* ]] || LEDGER_KINDS+=("$append_kind")
+  [[ $append_push != true ]] || LEDGER_PUSH_DUE=1
   # shellcheck disable=SC2034 # read by team-log
-  [[ $inbox != true ]] || LEDGER_INBOX_DUE=1
+  [[ $append_inbox != true ]] || LEDGER_INBOX_DUE=1
 }
 
 # Run teamd (teamd_path, built first when it is missing or stale) with <args>, TEAM_HOME in its
 # environment and the caller's stdin, its stdout in TEAMD_OUT, its trailing newline stripped, and
 # what it says on stderr when it succeeds (an append's lifecycle warnings) on stderr. On any
 # failure, of the build or of teamd, whatever its exit, it dies with the last line of its stderr.
-# With -w <seconds>, a build another script holds is waited on at most that long:
+# With -w <seconds>, a build another script holds is waited on at most that long. Its locals are
+# prefixed, as ledger_append's are, for a caller's exit action:
 # teamd_run [-w <seconds>] <args>...
 TEAMD_OUT=''
 teamd_run() {
-  local teamd err run_build_wait=()
+  local run_teamd run_err run_build_wait=()
   if [[ $1 == -w ]]; then run_build_wait=("$2") && shift 2; fi
-  err=$(team_mktemp)
-  teamd=$(teamd_path "${run_build_wait[@]}" 2>"$err") || die "$(tail -n 1 "$err")"
-  TEAMD_OUT=$(TEAM_HOME=$TEAM_HOME "$teamd" "$@" 2>"$err") || die "$(tail -n 1 "$err")"
-  cat "$err" >&2
-  team_tmp_rm "$err"
+  run_err=$(team_mktemp)
+  run_teamd=$(teamd_path "${run_build_wait[@]}" 2>"$run_err") || die "$(tail -n 1 "$run_err")"
+  TEAMD_OUT=$(TEAM_HOME=$TEAM_HOME "$run_teamd" "$@" 2>"$run_err") || die "$(tail -n 1 "$run_err")"
+  cat "$run_err" >&2
+  team_tmp_rm "$run_err"
 }
 
 # Commit and push the ledger at once when this script appended an event of a kind the contract
