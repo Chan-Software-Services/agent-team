@@ -111,11 +111,12 @@ jobs:
           overwrite: true
           retention-days: 30
 
-  # The teamd every bats job runs (TEAM_TEAMD), built once on the pinned toolchain. Its limit is
-  # about twice a cold release build on a runner.
+  # The teamd every bats job runs (TEAM_TEAMD), built once on the pinned toolchain. Its first runs
+  # took about 40 s, the toolchain's download and a cold release build; its limit leaves room for a
+  # slow download, as the rust job's does.
   teamd:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
