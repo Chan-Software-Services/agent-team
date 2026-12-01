@@ -18,9 +18,10 @@
 #                       CI's prebuilt binary), that path, which must be an executable file, and
 #                       nothing else is checked. Otherwise the checkout's binary, built first when
 #                       it is missing or stale; the freshness test runs again once the build lock
-#                       is held, so two scripts at once build it once. With <seconds> (as
-#                       ledger_append's wait), the lock is waited for at most that long, else
-#                       for as long as the build holds it.
+#                       is held, so two scripts at once build it once, waiting for the lock for
+#                       as long as the build holds it. With <seconds> (as ledger_append's wait),
+#                       a missing or stale binary is refused, never built, so a caller that
+#                       bounds its wait (a hook) never runs a build or waits on one.
 #   teamd_build [<seconds>]
 #                       builds the checkout's binary under the same lock, current or not:
 #                       team-merge after its fast-forward, team-bootstrap's teamd stage.
@@ -32,6 +33,7 @@
 # On failure teamd_path and teamd_build return 1 with one line on stderr, no script name before
 # it, for the caller to die with or say:
 #   teamd is being built (target/teamd-build.lock); try again once it ends
+#   teamd is stale: <teamd_stale's reason>; a script with no wait builds it, or run cargo build --release --locked --bin teamd in <checkout>
 #   cannot build teamd: <the log's last line>; the log: <path>; run cargo build --release --locked --bin teamd in <checkout>
 #   TEAM_TEAMD names <path>, which is not an executable file
 # shellcheck shell=bash
@@ -96,8 +98,13 @@ teamd_path() {
     printf '%s\n' "$TEAM_TEAMD"
     return 0
   fi
-  if teamd_stale >/dev/null; then
-    _teamd_locked_build if-stale "${1:-}" || return 1
+  local teamd_stale_reason
+  if teamd_stale_reason=$(teamd_stale); then
+    if [[ -n ${1:-} ]]; then
+      echo "teamd is stale: $teamd_stale_reason; a script with no wait builds it, or run cargo build --release --locked --bin teamd in $_teamd_code" >&2
+      return 1
+    fi
+    _teamd_locked_build if-stale || return 1
   fi
   printf '%s\n' "$_teamd_code/target/release/teamd"
 }

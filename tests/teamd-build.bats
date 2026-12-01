@@ -170,11 +170,8 @@ error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error"
   exec {held}>>"$code/target/teamd-build.lock"
   flock -x "$held"
   start=$EPOCHREALTIME
-  teamd teamd_path 1
-  under_seconds 5 "$start"
-  assert_equal "$status" 1
-  assert_equal "$stderr" "teamd is being built (target/teamd-build.lock); try again once it ends"
   teamd teamd_build 1
+  under_seconds 5 "$start"
   assert_equal "$status" 1
   assert_equal "$stderr" "teamd is being built (target/teamd-build.lock); try again once it ends"
   # A fresh one needs no lock.
@@ -184,6 +181,29 @@ error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error"
   assert_equal "$output" "$binary"
   exec {held}>&-
   assert_equal "$(cargo_calls)" ""
+}
+
+# wall-clock: freshness compares file times, which a test sets through touch -d from the moved
+# clock while the kernel writes a new file's, and the build's stamp, from the real one.
+# bats test_tags=wall-clock
+@test "with a wait, a missing or stale teamd is refused naming why, building nothing and taking no lock" {
+  local start
+  start=$EPOCHREALTIME
+  teamd teamd_path 1
+  under_seconds 5 "$start"
+  assert_equal "$status" 1
+  assert_equal "$stderr" "teamd is stale: target/release/teamd is not built; a script with no wait builds it, or run cargo build --release --locked --bin teamd in $code"
+  built stale
+  teamd teamd_path 1
+  assert_equal "$status" 1
+  assert_equal "$stderr" "teamd is stale: target/release/teamd is older than crates; a script with no wait builds it, or run cargo build --release --locked --bin teamd in $code"
+  assert_equal "$(cargo_calls)" ""
+  [[ ! -e $code/target/teamd-build.lock ]]
+  # With no wait it is built.
+  teamd teamd_path
+  assert_equal "$status" 0
+  assert_equal "$output" "$binary"
+  assert_equal "$(cargo_calls | wc -l)" 1
 }
 
 @test "teamd_build builds a fresh teamd too" {

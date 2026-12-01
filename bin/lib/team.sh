@@ -246,8 +246,8 @@ LEDGER_TASKS=() LEDGER_KINDS=() LEDGER_PUSH_DUE='' LEDGER_INBOX_DUE=''
 # problem, "<script>: lifecycle: <problem> (logged anyway; bin/lib/lifecycle.json refuses it from
 # its lifecycle_from, not set yet)", or "..., <lifecycle_from>)". Any other writer acted before it
 # logs, so its event is appended unchecked, saying nothing, and team-log --check-lifecycle names
-# it. With <seconds>, the lock is waited on at most that long (teamd's --wait), and so is a build
-# of teamd that another script holds; a lock still held then is a refusal, before any lifecycle
+# it. With <seconds>, the lock is waited on at most that long (teamd's --wait), and a missing or
+# stale teamd is refused, never built; a lock still held then is a refusal, before any lifecycle
 # check, and so is a lock or ledger that cannot be written, or a torn last line, nothing appended,
 # whatever the caller's set -e. Every refusal of teamd's, and a build of it that fails, dies with
 # its last line on stderr, exit 1, whatever teamd's exit (teamd_run). An
@@ -285,7 +285,7 @@ ledger_append() {
 # what it says on stderr when it succeeds (an append's lifecycle warnings) on stderr. On any
 # failure, of the build or of teamd, whatever its exit, it dies with the last line of its stderr,
 # or, when teamd said nothing there (a signal killed it), "teamd exited <n> and said nothing".
-# With -w <seconds>, a build another script holds is waited on at most that long. Its locals are
+# With -w <seconds>, a missing or stale teamd is refused, never built (teamd_path). Its locals are
 # prefixed, as ledger_append's are, for a caller's exit action:
 # teamd_run [-w <seconds>] <args>...
 TEAMD_OUT=''
