@@ -53,6 +53,10 @@ When `TEAM_GUARD_REPORT` names a file, every run of a guard with checks, a pass 
 `verdict` is `pass`, `refused` or `undecided`, and `at` is null on a pass; the line must agree with the checks line, and each check it names must be in the guard's list.
 Two hooks of one call may append to one report at once, each one line in one write; the runner gives each hook run a report file of its own, so no test rests on that.
 
+A case of role `gate` must get the same outcome through the opencode gate's plugin, `bin/lib/opencode-guard.js`, which runs `command-guard` on an opencode bash call: the runner gives it the case's `tool_input` as the call's args and its `cwd` as their `workdir`.
+A `raw` input runs through the plugin only when it is an object with a `tool_name` and a `tool_input` object, the shape an opencode call can carry.
+Where the plugin cannot read the command and runs no `command-guard`, its own checks line, `opencode-guard checks: command; could not decide at command.`, must carry the case's outcome.
+
 ## Placeholders
 
 A case's strings may hold these, which the runner fills before the call, in this order: the world's, then the text's, then the characters.

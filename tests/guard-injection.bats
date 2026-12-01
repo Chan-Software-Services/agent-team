@@ -5,10 +5,12 @@
 # TEAM_GUARD_REPORT set, in the machine state the case names (tests/helpers/guard-corpus.bash).
 # A hook its expect names must exit 2 and end its stderr with its checks line and that outcome,
 # and its report line must agree; every other hook must pass in silence, a converted guard (one
-# with an injection file) writing a report of a pass. Each refusal must still end with its checks
-# line when python3 fails, when jq fails, and with no team home: the bash implementation's faults,
-# which stay here, out of the corpus. tests/fixtures/guard-corpus/README.md is the corpus's format;
-# the tests below also hold the corpus to it and to fixtures.
+# with an injection file) writing a report of a pass. A gate agent's cases also run through the
+# opencode gate's plugin, bin/lib/opencode-guard.js, by tests/helpers/opencode-driver.mjs, and must
+# get command-guard's outcome there. Each refusal must still end with its checks line when python3
+# fails, when jq fails, and with no team home: the bash implementation's faults, which stay here,
+# out of the corpus. tests/fixtures/guard-corpus/README.md is the corpus's format; the tests below
+# also hold the corpus to it and to fixtures.
 
 load helpers/common
 load helpers/guard-corpus
@@ -54,6 +56,52 @@ run_hook() {
       else "lines: \(length)" end' "$report" 2>&1)
 }
 
+# Run the hook input <payload> through the opencode gate's plugin as opencode's call of the same
+# tool, lower-cased, its args the input's tool_input and its workdir the input's cwd, in the
+# session's worktree, setting HOOK_STATUS (0 passed, 2 refused, else node's), HOOK_ERR (the
+# refusal's message) and HOOK_REPORT as run_hook does; it returns 1, running nothing, for a payload
+# no opencode call can carry (not an object with a tool_name and a tool_input object):
+# run_plugin <payload>
+run_plugin() {
+  local payload=$1 report=$BATS_TEST_TMPDIR/report.jsonl unset=() tool args out
+  tool=$(jq -r 'select(type == "object" and (.tool_name | type) == "string" and (.tool_input | type) == "object")
+    | .tool_name | ascii_downcase' <<<"$payload" 2>/dev/null) || true
+  [[ -n $tool ]] || return 1
+  args=$(jq -c '.tool_input + if .cwd | type == "string" then {workdir: .cwd} else {} end' <<<"$payload")
+  rm -f "$report"
+  [[ -z ${GUARD_NO_HOME:-} ]] || unset=(-u TEAM_HOME)
+  HOOK_STATUS=0
+  out=$(env "${unset[@]}" TEAM_GUARD_REPORT="$report" node "$REPO_ROOT/tests/helpers/opencode-driver.mjs" \
+    "$REPO_ROOT/bin/lib/opencode-guard.js" "$CLAUDE_PROJECT_DIR" "$CLAUDE_PROJECT_DIR" "$tool" "$args" 2>&1) || HOOK_STATUS=$?
+  HOOK_ERR=''
+  if ((HOOK_STATUS != 0)); then
+    HOOK_ERR=$out
+  elif [[ $out == "refused: "* ]]; then
+    HOOK_STATUS=2 HOOK_ERR=${out#"refused: "}
+  elif [[ $out != passed ]]; then
+    HOOK_STATUS=1 HOOK_ERR=$out
+  fi
+  HOOK_REPORT=''
+  [[ ! -e $report ]] ||
+    HOOK_REPORT=$(jq -rs 'if length == 1 then .[0] | [.guard, .verdict, (.at // "null"), (.checks | join(", "))] | join("|")
+      else "lines: \(length)" end' "$report" 2>&1)
+}
+
+# Judge one run through the plugin against command-guard's <outcome> (empty: a silent pass), as
+# judge does command-guard's, or, where the plugin could not read the command and ran no
+# command-guard, by the plugin's own checks line with the same outcome and no report:
+# judge_plugin <outcome>
+judge_plugin() {
+  local outcome=$1 last=${HOOK_ERR##*$'\n'}
+  if [[ -n $outcome && $last == "opencode-guard checks: "* ]]; then
+    ((HOOK_STATUS == 2)) && [[ $last == "opencode-guard checks: command; $outcome." ]] ||
+      { echo "exit $HOOK_STATUS, its own refusal, not command-guard's \"$outcome\": $HOOK_ERR"; return; }
+    [[ -z $HOOK_REPORT ]] || echo "its own refusal ran command-guard, which wrote a report: $HOOK_REPORT"
+    return
+  fi
+  judge command-guard "$outcome"
+}
+
 # Judge one run of <guard> against <outcome> (empty: a silent pass), printing each problem:
 # judge <guard> <outcome>
 judge() {
@@ -83,7 +131,8 @@ judge() {
 }
 
 # Every injection case of <role> run through every hook its settings run on it, in each state its
-# cases name, lost last (its steal stays); every failure named by file, line, case, hook and state:
+# cases name, lost last (its steal stays), and a gate agent's command-guard runs through the
+# opencode gate's plugin as well; every failure named by file, line, case, hook and state:
 # injection_for <role>
 injection_for() {
   [[ -n ${UNTRACED_DEBUG+set} ]] || { untraced injection_for "$@"; return; }
@@ -109,6 +158,13 @@ injection_for() {
       problems=$(judge "$guard" "$outcome")
       if [[ -n $problems ]]; then
         printf '%s:%s (%s): %s (%s), role %s, state %s:\n%s\n' "$name" "$n" "$id" "$guard" "$file" "$role" "$state" "$problems" >&2
+        failed=1
+      fi
+      [[ $role == gate && $guard == command-guard ]] || continue
+      run_plugin "$payload" || continue
+      problems=$(judge_plugin "$outcome")
+      if [[ -n $problems ]]; then
+        printf '%s:%s (%s): command-guard through bin/lib/opencode-guard.js, role %s, state %s:\n%s\n' "$name" "$n" "$id" "$role" "$state" "$problems" >&2
         failed=1
       fi
     done <<<"$rows"
@@ -265,7 +321,7 @@ faults_for() {
   injection_for assistant-read
 }
 
-@test "a gate agent's injection cases get each hook's outcome" {
+@test "a gate agent's injection cases get each hook's outcome, and command-guard's through the opencode gate's plugin" {
   injection_for gate
 }
 
