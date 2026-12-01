@@ -27,7 +27,9 @@
 # assistant's production read), the lease, the hooks and the guard hooks' checks report and exit
 # trap (bin/lib/guard.sh), the library's one EXIT trap that runs it (bin/lib/temp-files.sh), the
 # permission settings, the role prompts,
-# the ledger contract and the lifecycle table (lifecycle.json) the ledger holds events to,
+# the ledger contract and the lifecycle table (lifecycle.json) the ledger holds events to, and the
+# Rust append that applies them: bin/lib/teamd.sh, which picks the binary bash runs, and the
+# sources of team-model, team-core, team-platform, team-platform-linux and teamd,
 # data-check, the records and code lists, the command guard's readers
 # (command_rules.py, command_text.py, outbound.py, kill_rules.py, delete_rules.py), the session
 # records guard's table (session_records.py), the lease fence's (fence_rules.py), the kernel
@@ -65,3 +67,5 @@ guardrails@own bin/lib/(team\.sh|guard\.sh|temp-files\.sh|platform\.sh|launch\.s
 guardrails@own bin/team-(next|catch-up|review-check|land)
 guardrails@own roles/.*
 guardrails@own (.*/)?(deny\.toml|rust-toolchain(\.toml)?|\.cargo/config(\.toml)?)
+guardrails@own bin/lib/teamd\.sh
+guardrails@own crates/(team-model|team-core|team-platform(-linux)?|teamd)/src/.*
