@@ -2,7 +2,8 @@
 # bin/lib/opencode-gate: the gate's opencode, installed as ~/.no-mistakes/bin/opencode-gate and
 # named by config.yaml's agent_path_override, run here with a fake opencode on PATH; and
 # bin/lib/opencode-guard.js, the command-guard plugin it loads, whose tool.execute.before handler
-# a node driver calls as opencode does, with this checkout's command-guard or a stand-in.
+# tests/helpers/opencode-driver.mjs calls as opencode does, with this checkout's command-guard or a
+# stand-in.
 
 load helpers/common
 
@@ -22,22 +23,7 @@ EOF
   cp "$REPO_ROOT/bin/lib/opencode-guard.js" "$PLUGIN"
   WT=$BATS_TEST_TMPDIR/worktree
   mkdir -p "$WT/build" "$WT/src"
-  # The driver: load the plugin at <plugin> as opencode does, with the session's <directory> and
-  # <worktree>, call its handler on one <tool> call with <args> (JSON), and print "passed" or
-  # "refused: <the error's message>".
-  DRIVER=$BATS_TEST_TMPDIR/driver.mjs
-  cat >"$DRIVER" <<'EOF'
-const [plugin, directory, worktree, tool, args] = process.argv.slice(2);
-const mod = await import(plugin);
-const hooks = [];
-for (const fn of Object.values(mod)) hooks.push(await fn({ directory, worktree }));
-try {
-  for (const h of hooks) await h["tool.execute.before"]({ tool, sessionID: "s", callID: "c" }, { args: JSON.parse(args) });
-  console.log("passed");
-} catch (error) {
-  console.log(`refused: ${error.message}`);
-}
-EOF
+  DRIVER=$REPO_ROOT/tests/helpers/opencode-driver.mjs
 }
 
 # The plugin's handler on a bash call of <command> in the worktree, with this checkout's guard:
@@ -96,10 +82,11 @@ EOF
   assert_equal "$output" ""
 }
 
-@test "the plugin refuses a bash call command-guard refuses, with its stderr and the gate agent's suffix, even with a worker's role set" {
+@test "the plugin refuses a bash call command-guard refuses, with its stderr, its checks line last, and the gate agent's suffix, even with a worker's role set" {
   AGENT_TEAM_ROLE=builder handle 'killall load-check-probe-no-such-process'
   assert_contains "$output" "refused: Blocked by command-guard: a kill by name or pattern (killall), "
   assert_contains "$output" ". A guardrail: do not reach it another way."
+  assert_equal "${output##*$'\n'}" "command-guard checks: arguments, input, command, triggers, rules; refused at rules:kill-by-name."
   handle 'pgrep -f "vite preview" | xargs -r kill'
   assert_contains "$output" "refused: Blocked by command-guard: a kill of PIDs read from input"
   handle 'rm -r /load-check-probe-no-such-dir'
@@ -137,22 +124,25 @@ EOF
   run -1 grep '^CLAUDE_PROJECT_DIR=' "$BATS_TEST_TMPDIR/env.txt"
 }
 
-@test "the plugin refuses when command-guard cannot decide: another exit, a signal, no guard to start, or a command that is not a string" {
+@test "the plugin refuses when command-guard cannot decide: another exit, a signal, no guard to start, or a command that is not a string, each ending with its checks line" {
   local suffix="; a guardrail, so do not reach it another way."
+  local at_guard=$'\nopencode-guard checks: command, guard; could not decide at guard.'
   fake_guard 'echo "python3: not found" >&2; exit 1'
   run -0 node "$DRIVER" "$FAKE_PLUGIN" "$WT" "$WT" bash '{"command":"ls"}'
-  assert_equal "$output" "refused: Blocked by command-guard: it exited 1: python3: not found$suffix"
+  assert_equal "$output" "refused: Blocked by command-guard: it exited 1: python3: not found$suffix$at_guard"
   fake_guard 'exit 2'
   run -0 node "$DRIVER" "$FAKE_PLUGIN" "$WT" "$WT" bash '{"command":"ls"}'
-  assert_equal "$output" "refused: Blocked by command-guard: it exited 2$suffix"
+  assert_equal "$output" "refused: Blocked by command-guard: it exited 2$suffix$at_guard"
   fake_guard 'kill -9 $$'
   run -0 node "$DRIVER" "$FAKE_PLUGIN" "$WT" "$WT" bash '{"command":"ls"}'
-  assert_equal "$output" "refused: Blocked by command-guard: it was ended by SIGKILL$suffix"
+  assert_equal "$output" "refused: Blocked by command-guard: it was ended by SIGKILL$suffix$at_guard"
   chmod -x "$BATS_TEST_TMPDIR/code/bin/hooks/command-guard"
   run -0 node "$DRIVER" "$FAKE_PLUGIN" "$WT" "$WT" bash '{"command":"ls"}'
-  assert_contains "$output" "refused: Blocked by command-guard: it could not start (spawn $BATS_TEST_TMPDIR/code/bin/hooks/command-guard EACCES)$suffix"
+  assert_equal "$output" "refused: Blocked by command-guard: it could not start (spawn $BATS_TEST_TMPDIR/code/bin/hooks/command-guard EACCES)$suffix$at_guard"
   run -0 node "$DRIVER" "$REPO_ROOT/bin/lib/opencode-guard.js" "$WT" "$WT" bash '{"command":["ls"]}'
-  assert_equal "$output" "refused: Blocked by command-guard: it could not read the bash call's command (args.command, a string)$suffix"
+  assert_equal "$output" "refused: Blocked by command-guard: it could not read the bash call's command (args.command, a string)$suffix"$'\nopencode-guard checks: command; could not decide at command.'
+  run -0 node "$DRIVER" "$REPO_ROOT/bin/lib/opencode-guard.js" "$WT" "$WT" bash '{}'
+  assert_equal "$output" "refused: Blocked by command-guard: it could not read the bash call's command (args.command, a string)$suffix"$'\nopencode-guard checks: command; could not decide at command.'
 }
 
 @test "the plugin module exports only functions, since opencode loads every export as a plugin" {

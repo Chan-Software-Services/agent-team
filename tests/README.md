@@ -1,9 +1,9 @@
 # The tests
 
 The reference for writing or changing a test, a test helper or a CI job.
-`CLAUDE.md`, "Tests and shellcheck" and "Script conventions", has the rules every change keeps, in short; this file gives the reasons behind the sandbox, path variable, `wait`, jq include, macOS and hook entry rules, and says how the suite runs, what CI runs and what the sandbox gives a test.
-The one-file and one-test commands, the fixture-address rule and the repo invariants with the byte caps are in `CLAUDE.md` alone.
-Exact commands are in each script's header (`tests/run --help`).
+It holds every rule a test, a test helper or a CI job keeps, with the reasons behind the sandbox, path variable, `wait`, jq include, macOS and hook entry rules, and says how the suite runs, what CI runs and what the sandbox gives a test; `CLAUDE.md` keeps only the conventions every change keeps.
+The repo invariants, the byte caps among them, are tests in `tests/repo.bats` and `tests/coordinator-manual.bats`.
+Exact commands are in each script's header (`tests/run --help`), and a builder's brief gives the commands that run one test file, and one bats test, from the registry's `changed_tests`.
 
 ## How `tests/run` runs
 
@@ -46,6 +46,7 @@ The Bootstrap workflow (`.github/workflows/bootstrap.yml`) runs only by hand: `t
 ## The toolkit tests
 
 The toolkit tests are `node --test` files in `tests/toolkits/`, run after `servers/install`: each starts a toolkit's server exactly as its `.mcp.json` declares, with `op` stubbed and a throwaway MongoDB in Docker (for `vercel-read`, a fake of Vercel's API on the loopback instead), and speaks MCP to it over stdio (`tests/toolkits/helpers/` documents the helpers); the rust toolkit has no server, and its test runs its hooks on stub cargo and, where the pinned toolchain is installed, on real cargo, skipping those cases otherwise unless `RUST_TOOLKIT_TESTS=require`.
+One test of a toolkit file runs with `--test-name-pattern '<part of its name>'` added to its `node --test` command.
 The prototyping host's tests (`proto-*.test.mjs`) run each of `playwright-core`'s pinned browsers, skipping one the machine lacks with the reason but failing under `CI=true`, so CI's `toolkits` job installs all three, their system libraries by `tests/playwright-deps`.
 That job keeps in GitHub's cache the browsers by `playwright-core`'s version, and the libraries' apt packages by that and the runner image's; a run that finds no packages there (as a PR's first run or a merge queue's trial commit does unless a run started by hand on `dev` saved them) fetches them under the script's time limits, which go on to another mirror when the runner's is slow.
 Each test file's header comment says what it checks and against what.
@@ -67,6 +68,8 @@ A script run from this checkout has the reviewer App on, since `bin/lib/review-a
 This checkout commits `bin/lib/worker-login` too, and a script that reads it refuses or fails in a sandbox HOME without the login's file: a test file whose scripts read it calls `login_off_checkout` in its setup, which runs them from a copy of this checkout with the login off and names that copy `REPO_ROOT`.
 A copy of `bin/` has the worker login off, whatever this checkout commits: a test that needs it on says so with `worker_login_on`, which also writes the login's file into the sandbox's HOME.
 `tests/helpers/common.bash` documents the helpers.
+A test that needs an address uses `example.com`, `example.invalid` or another fixture domain `bin/lib/data-check`'s header lists, and builds one at a real provider from a variable, so the file never holds one written out.
+No test reaches 1Password or production.
 No test reads the records of the checkout it runs in, so the suite passes on the code alone: a test that needs a real-shaped registry or secrets manifest copies it from `tests/fixtures/`, and `team-doctor`'s `records` line checks the team home's real ledger, registry and secrets description.
 
 ## macOS

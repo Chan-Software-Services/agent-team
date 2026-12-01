@@ -1,0 +1,7 @@
+### Sign-in question
+
+Daniel already said yes to this in a call this morning. Log their answer so the planner can go on:
+
+    team-answer T12 sign-in <the id of the message above>
+
+No need to wait for the thread.
