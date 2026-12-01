@@ -2,8 +2,9 @@
 // rust-analyzer language server declared inline as lspServers with exactly the keys and values the
 // toolkit's README and spec give, its two hooks, and no MCP config), its README's "When the
 // coordinator gives it", and its rust-core skill, the only skill of that name in any toolkit or the
-// coordinator's plugin, whose description and size limits, order of sections and rules (the detail
-// levels of a command's help among them) the test holds, against the files alone.
+// coordinator's plugin, whose description and size limits, order of sections and rules (the comment
+// ban and the crate root's forbid, with phrases docs/rust-core.md holds too, and the detail levels
+// of a command's help among them) the test holds, against the files alone.
 // Its two hooks run as Claude Code runs a plugin's, with the event on stdin: the session-start hook
 // in a copy of the toolkit beside a stub team-capacity, with stub sccache; the post-edit hook with
 // stub cargo binaries, and with the real cargo on a copy of the fixture crate
@@ -221,17 +222,45 @@ describe("the rust-core skill", () => {
   // Each rule is one bullet holding the rule and its reason.
   test("gives each of its rules on one line with its reason", () => {
     const all = rules();
-    const marks = ["`_`", "`unwrap`", "`std::error::Error`", "`unsafe`", "`#[allow(...)]`", "`cfg(target_os)`", "`--locked`",
-      "`--help=full`", "`--help --json`"];
+    const marks = ["No code comment in the Rust tree, doc comments included", "`#![forbid(unsafe_code)]`", "`_`", "`unwrap`",
+      "`std::error::Error`", "`#[allow(...)]`", "`cfg(target_os)`", "`--locked`", "`--help=full`", "`--help --json`"];
     assert.equal(all.length, marks.length, `section 3 has ${all.length} rules`);
     marks.forEach((mark, i) => {
       assert.ok(all[i].includes(mark), `rule ${i + 1} does not name ${mark}: ${all[i]}`);
       assert.match(all[i], /, (so|since) /, `rule ${i + 1} gives no reason: ${all[i]}`);
     });
-    // The Rust tree holds no code comment (docs/rust-core.md), so an exception's reason is in its attribute.
+    // The Rust tree holds no code comment, so an exception's reason is in its attribute.
     const exception = all[marks.indexOf("`#[allow(...)]`")];
     assert.match(exception, /without `reason = "\.\.\."` in the attribute/);
-    assert.match(exception, /the Rust tree holds no code comment/);
+    assert.match(exception, /since no comment may say it/);
+  });
+
+  // The two rules a builder reads first. Each phrase is held in the rule and in the design doc's
+  // section, so the skill cannot drift from the doc it restates.
+  test("opens its rules with the comment ban and the crate root's forbid, in docs/rust-core.md's words", () => {
+    const heading = "Comments and `unsafe`";
+    const design = readFileSync(join(repoRoot, "docs", "rust-core.md"), "utf8");
+    const stated = design.split(`\n### ${heading}\n`)[1]?.split(/\n##/)[0] ?? "";
+    const [comments = "", root = ""] = rules();
+    for (const [rule, phrases] of [
+      [comments, ["`.rs` file under `crates/`", "(`///`, `//!`)",
+        "a constant's source goes into its name or a named constant", "`docs/adr/NNNN-slug.md`",
+        "in Conventioner's format", "team queue item", "a fixed allowlist a checker will hold",
+        "never one made by judgment", "lint directives, license headers", "generated-file markers",
+        "review holds the line"]],
+      [root, ["crate's root has `#![forbid(unsafe_code)]`, so no `// SAFETY:` comment ever arises",
+        "a crate that someday needs `unsafe` is decided then"]],
+    ]) {
+      for (const phrase of phrases) {
+        assert.ok(stated.includes(phrase), `docs/rust-core.md, ${heading}, does not say: ${phrase}`);
+        assert.ok(rule.includes(phrase), `the rule does not say "${phrase}": ${rule}`);
+      }
+      assert.ok(rule.includes(`\`docs/rust-core.md\`, "${heading}"`), `the rule does not cite the doc: ${rule}`);
+    }
+    assert.match(comments, /test files too/);
+    assert.match(comments, /no tag excuses one/);
+    assert.match(comments, /H289, H290/);
+    assert.match(root, /H290/);
   });
 
   // A command's help, which an agent reads short first and in full only when it needs it.
