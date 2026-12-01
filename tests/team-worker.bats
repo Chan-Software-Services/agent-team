@@ -2563,11 +2563,6 @@ echo "Started background session 5b3c0d2f (${*: -2:1}). Attach with: claude atta
 SH
 }
 
-# The claude --bg calls made, without claude agents.
-bg_calls() {
-  stub_calls claude | jq -c 'select(.[0] == "--bg")'
-}
-
 # prod-write's tools in both naming forms: the --mcp-config form and the plugin form.
 PROD_WRITE_TOOLS=(insert-many update-many delete-many create-index drop-index)
 prod_write_names() {
