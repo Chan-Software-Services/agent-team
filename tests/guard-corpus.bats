@@ -7,7 +7,7 @@
 # refuses; this one fails when a hook starts refusing ordinary work.
 #
 # The corpus is data, one JSON object a line, so another guard implementation can run it too:
-#   roles  the sessions that make the call: builder, planner, reviewer, ops, coordinator,
+#   roles  the sessions that make the call: builder, planner, reviewer, ops, topic, coordinator,
 #          assistant, gate (a gate's agent, which has no role)
 #   tool   the tool's name, and input, its tool_input
 #   cwd    the session's working directory, @WORKTREE@ when left out
@@ -19,8 +19,10 @@
 # placeholders, which the test fills: @WORKTREE@ (the session's worktree), @JOB@ (its
 # CLAUDE_JOB_DIR), @TEAM_HOME@, @TEAM_CODE@ (the code checkout), @ASSISTANT_CHANNEL@ and
 # @ASSISTANT_THREAD@ (the assistant's channel and a thread of it), @SESSION@ (the session's id,
-# which each hook's input carries as its session_id) and @CLAUDE_TMP@ (Claude Code's temporary
-# directory, which holds the output of a session's background Bash calls). @JOB@, and the paths
+# which each hook's input carries as its session_id), @CLAUDE_TMP@ (Claude Code's temporary
+# directory, which holds the output of a session's background Bash calls) and @GATE_PID@ (the pid
+# of a process the gate's test starts working in @WORKTREE@/.scratch/gate/web.Ab12Cd, as a gate
+# agent starts a server in its scratch). @JOB@, and the paths
 # under @CLAUDE_TMP@ and ~/.claude/projects that hold @SESSION@, name the session's own records,
 # which session-records-guard, on Read, Grep, Glob and Bash (its matcher Read|Grep|Glob|Bash),
 # lets the session reach.
@@ -33,7 +35,7 @@ load helpers/common
 load helpers/guard-corpus
 
 CORPUS=$GUARD_CORPUS/allowed.jsonl
-ROLES=(builder planner reviewer ops coordinator assistant gate)
+ROLES=(builder planner reviewer ops topic coordinator assistant gate)
 
 # The sessions' world (tests/helpers/guard-corpus.bash): this machine holds the lease, a worktree
 # with a task directory, the session's job directory, a task's directory in the team home, and
@@ -41,6 +43,11 @@ ROLES=(builder planner reviewer ops coordinator assistant gate)
 # thread of that channel, and a report it may attach.
 setup() {
   guard_world
+}
+
+# The gate's test stops the process it started, by its pid.
+teardown() {
+  [[ -z ${GATE_PID:-} ]] || kill "$GATE_PID" 2>/dev/null || true
 }
 
 # Every call of the corpus a <role> makes reaches a hook of its settings, and each hook passes it
@@ -120,6 +127,10 @@ another_session_on() {
   allowed_for reviewer
 }
 
+@test "a topic session's allowed calls pass every hook its settings run on them" {
+  allowed_for topic
+}
+
 @test "an ops session's allowed calls pass every hook its settings run on them" {
   allowed_for ops
 }
@@ -133,6 +144,9 @@ another_session_on() {
 }
 
 @test "a gate agent's allowed calls pass every hook its settings run on them" {
+  # The server a gate agent started in its scratch, whose kill the corpus holds.
+  (cd "$WT/.scratch/gate/web.Ab12Cd" && exec sleep 300) >/dev/null 2>&1 3>&- &
+  GATE_PID=$!
   allowed_for gate
 }
 

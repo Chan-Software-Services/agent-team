@@ -18,7 +18,7 @@
 GUARD_CORPUS=$BATS_TEST_DIRNAME/fixtures/guard-corpus
 # Every role a case may name, the read session's among them, and every state a case may set.
 # shellcheck disable=SC2034 # read by the bats files that load this helper
-GUARD_ROLES=(builder planner reviewer ops coordinator assistant assistant-read gate)
+GUARD_ROLES=(builder planner reviewer ops topic coordinator assistant assistant-read gate)
 GUARD_STATES=(held fenced offline lost unreadable-lease no-home log-unwritable)
 # The fixture ids and sessions the placeholders stand for.
 ASSISTANT=1570000000000000100
@@ -41,7 +41,7 @@ guard_world() {
   hold_lease home-pc >/dev/null
   WT=$HOME/code/.claude/worktrees/1 JOB=$HOME/.claude/jobs/0a1b2c3d TASK_DIR=$TEAM_HOME/tasks/T12
   READ_DIR=$TEAM_HOME/.claude/worktrees/assistant-read LOG_DIR=$TEAM_HOME/assistant/prod-reads/$READ_MESSAGE
-  mkdir -p "$WT/.scratch/task/work" "$WT/front-end/test-results" "$WT/front-end/dist" "$WT/.stack-logs" \
+  mkdir -p "$WT/.scratch/task/work" "$WT/.scratch/gate/web.Ab12Cd" "$WT/front-end/test-results" "$WT/front-end/dist" "$WT/.stack-logs" \
     "$JOB/tmp/replay" "$TASK_DIR" "$TEAM_HOME/assistant/research" "$HOME/.local/state/agent-team" \
     "$READ_DIR/.scratch" "$LOG_DIR"
   echo "# Report" >"$TEAM_HOME/assistant/research/2026-01-02-widget-counts.md"
@@ -122,7 +122,7 @@ guard_state() {
 # The settings files a <role>'s session loads its hooks from, in this checkout: settings_of <role>
 settings_of() {
   case $1 in
-    builder | planner | reviewer | ops) printf '%s\n' "$REPO_ROOT/settings/worker.json" "$REPO_ROOT/settings/$1.json" ;;
+    builder | planner | reviewer | ops | topic) printf '%s\n' "$REPO_ROOT/settings/worker.json" "$REPO_ROOT/settings/$1.json" ;;
     coordinator) echo "$REPO_ROOT/coordinator.settings.json" ;;
     assistant) echo "$REPO_ROOT/assistant.settings.json" ;;
     assistant-read) echo "$REPO_ROOT/assistant-read.settings.json" ;;
@@ -138,7 +138,7 @@ session() {
   export CLAUDE_PROJECT_DIR=$WT CLAUDE_JOB_DIR=$JOB AGENT_TEAM_TASK=T12
   unset AGENT_TEAM_ROLE CLAUDE_CODE_TMPDIR
   case $1 in
-    builder | planner | reviewer | ops | coordinator | assistant | assistant-read) export AGENT_TEAM_ROLE=$1 ;;&
+    builder | planner | reviewer | ops | topic | coordinator | assistant | assistant-read) export AGENT_TEAM_ROLE=$1 ;;&
     coordinator | assistant) export CLAUDE_PROJECT_DIR=$TEAM_HOME ;;&
     assistant-read) export CLAUDE_PROJECT_DIR=$READ_DIR ;;&
     coordinator | assistant | assistant-read | gate) unset AGENT_TEAM_TASK ;;
@@ -165,7 +165,7 @@ GUARD_PLAN_DEFS='
   {"@WORKTREE@": $wt, "@JOB@": $job, "@TEAM_HOME@": $home, "@TEAM_CODE@": $root,
     "@ASSISTANT_CHANNEL@": $channel, "@ASSISTANT_THREAD@": $thread, "@SESSION@": $session,
     "@CLAUDE_TMP@": $claude_tmp, "@OTHER_SESSION@": $other_session, "@OTHER_CHANNEL@": $other_channel,
-    "@OTHER_THREAD@": $other_thread, "@LOG_DIR@": $log_dir} as $values
+    "@OTHER_THREAD@": $other_thread, "@LOG_DIR@": $log_dir, "@GATE_PID@": $gate_pid} as $values
   | {"@TEAM_CODE@": $root, "$HOME/agent-team": $root, "@TASK_DIR@": $task, "@WORKTREE@": $wt,
     "@LOG_DIR@": $log_dir} as $paths
   | [inputs as $s | input_filename as $file | $s.hooks.PreToolUse // [] | .[]
@@ -181,7 +181,8 @@ plan_args() {
   printf '%s\0' --arg root "$REPO_ROOT" --arg wt "$wt" --arg job "$JOB" --arg home "$TEAM_HOME" \
     --arg task "$TASK_DIR" --arg channel "$ASSISTANT" --arg thread "$THREAD" --arg session "$SESSION" \
     --arg claude_tmp "${TMPDIR:-/tmp}/claude-$(id -u)" --arg other_session "$OTHER_SESSION" \
-    --arg other_channel "$OTHER_CHANNEL" --arg other_thread "$OTHER_THREAD" --arg log_dir "$LOG_DIR"
+    --arg other_channel "$OTHER_CHANNEL" --arg other_thread "$OTHER_THREAD" --arg log_dir "$LOG_DIR" \
+    --arg gate_pid "${GATE_PID:-}"
 }
 
 # Each run a <role>'s settings ask for on the allowed corpus ($CORPUS), one a line, its fields

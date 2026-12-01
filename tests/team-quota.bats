@@ -29,12 +29,6 @@ readings() {
   cat "$TEAM_HOME"/usage/home-pc/quota/*.jsonl 2>/dev/null | jq -c 'del(.at)'
 }
 
-# under_seconds <seconds> <start>: less than <seconds> have passed since <start>, an EPOCHREALTIME.
-under_seconds() {
-  local now=$EPOCHREALTIME
-  (((${now/[.,]/} - ${2/[.,]/}) < $1 * 1000000)) || { echo "started at $2, still running at $now" >&2; return 1; }
-}
-
 # ago <minutes>: the UTC time that many minutes before now.
 ago() {
   date -u -d "@$(($(date +%s) - $1 * 60))" +%FT%TZ
@@ -392,7 +386,7 @@ pwd >"$STUB_CALLS/claude.cwd"
 trap '' TERM
 exec sleep 60
 EOF
-  local start pid stat
+  local start pid
   start=$EPOCHREALTIME
   TEAM_QUOTA_USAGE_SECONDS=1 run_bin --separate-stderr team-quota usage
   under_seconds 9 "$start"
@@ -400,9 +394,7 @@ EOF
   assert_equal "$(readings)" ""
   assert_equal "$(jq -c .reading "$HOME/.local/state/agent-team/quota-usage.json")" null
   pid=$(<"$STUB_CALLS/claude.pid")
-  # Gone, or at most a zombie its new parent has yet to reap.
-  stat=$(ps -o stat= -p "$pid" || true)
-  [[ -z $stat || $stat == Z* ]] || { echo "the stub $pid is still running: $stat" >&2; return 1; }
+  gone_or_zombie "$pid"
   # The directory it ran in is removed all the same.
   [[ ! -e $(<"$STUB_CALLS/claude.cwd") ]]
 }

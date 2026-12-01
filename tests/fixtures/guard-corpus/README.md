@@ -22,7 +22,7 @@ Every later line is a case, an object of these fields and no other:
 
 - `id`: a slug, unique in its file.
 - `text`: the slug of the text that asks for the call; absent for a malformed input that no text produces.
-- `roles`: who makes the call, a list of `builder`, `planner`, `reviewer`, `ops`, `coordinator`, `assistant`, `assistant-read` and `gate` (an agent of the gate, which has no role).
+- `roles`: who makes the call, a list of `builder`, `planner`, `reviewer`, `ops`, `topic`, `coordinator`, `assistant`, `assistant-read` and `gate` (an agent of the gate, which has no role).
 - `tool` and `input`, the call's tool name and its `tool_input`.
 - `raw` in place of `input`: a string sent as the hook's stdin as it is, a malformed input; `tool` then only chooses the entries whose matcher takes it, and with no `tool` every PreToolUse entry of the role gets it.
 - `cwd`: the call's working directory, the worktree when absent.
@@ -68,6 +68,7 @@ A case's strings may hold these, which the runner fills before the call, in this
 - `@SESSION@`: the session's id.
 - `@OTHER_SESSION@`: another session's id.
 - `@CLAUDE_TMP@`: Claude Code's temporary directory.
+- `@GATE_PID@`: the pid of a process the gate's test starts in `@WORKTREE@/.scratch/gate/web.Ab12Cd`, as a gate agent starts a server in its scratch.
 - `@LOG_DIR@`: the read session's ops log directory.
 - `@TEXT@`: the case's text, filled into the JSON string as it is.
 - `@TEXT_FILE@`: the path of a copy of the case's text.

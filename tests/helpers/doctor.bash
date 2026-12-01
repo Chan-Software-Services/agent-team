@@ -138,6 +138,10 @@ EOF
   install -m 755 "$REPO_ROOT/bin/lib/opencode-gate" "$HOME/.no-mistakes/bin/opencode-gate"
   printf '%s\n' 'agent: opencode' 'agent_path_override:' "  opencode: $HOME/.no-mistakes/bin/opencode-gate" \
     'log_level: info' >"$HOME/.no-mistakes/config.yaml"
+  # opencode's run, which the gate-agent line's probe makes through that wrapper: the fake of
+  # helpers/fake-opencode.mjs, which runs the wrapper's plugins as opencode 1 does.
+  tool_stub opencode
+  printf '[[ ${1:-} != run ]] || exec node %q "$@"\n' "$REPO_ROOT/tests/helpers/fake-opencode.mjs" >"$TOOL_ANSWERS/opencode.wrap.sh"
 
   # The team home's Claude config, installed here; the plugins with Discord off.
   mkdir -p "$TEAM_HOME/machine/claude/skills/tdd" "$HOME/.claude/skills"
