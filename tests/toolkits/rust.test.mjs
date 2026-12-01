@@ -2,8 +2,8 @@
 // rust-analyzer language server declared inline as lspServers with exactly the keys and values the
 // toolkit's README and spec give, its two hooks, and no MCP config), its README's "When the
 // coordinator gives it", and its rust-core skill, the only skill of that name in any toolkit or the
-// coordinator's plugin, whose description and size limits and order of sections the test holds,
-// against the files alone.
+// coordinator's plugin, whose description and size limits, order of sections and rules (the detail
+// levels of a command's help among them) the test holds, against the files alone.
 // Its two hooks run as Claude Code runs a plugin's, with the event on stdin: the session-start hook
 // in a copy of the toolkit beside a stub team-capacity, with stub sccache; the post-edit hook with
 // stub cargo binaries, and with the real cargo on a copy of the fixture crate
@@ -161,6 +161,7 @@ describe("the rust toolkit", () => {
 const frontmatter = skill.match(/^---\n([\s\S]*?)\n---\n/)?.[1] ?? "";
 const field = (name) => frontmatter.match(new RegExp(`^${name}: (.*)$`, "m"))?.[1];
 const section = (heading) => skill.split(`\n${heading}\n`)[1]?.split("\n## ")[0] ?? "";
+const rules = () => section("## 3. The rules").split("\n").filter((line) => line.startsWith("- "));
 
 describe("the rust-core skill", () => {
   test("is named rust-core, its description under 250 characters and its whole file under 8 kB", () => {
@@ -219,13 +220,31 @@ describe("the rust-core skill", () => {
 
   // Each rule is one bullet holding the rule and its reason.
   test("gives each of its rules on one line with its reason", () => {
-    const rules = section("## 3. The rules").split("\n").filter((line) => line.startsWith("- "));
-    const marks = ["`_`", "`unwrap`", "`std::error::Error`", "`unsafe`", "`#[allow(...)]`", "`cfg(target_os)`", "`--locked`"];
-    assert.equal(rules.length, marks.length, `section 3 has ${rules.length} rules`);
+    const all = rules();
+    const marks = ["`_`", "`unwrap`", "`std::error::Error`", "`unsafe`", "`#[allow(...)]`", "`cfg(target_os)`", "`--locked`",
+      "`--help=full`", "`--help --json`"];
+    assert.equal(all.length, marks.length, `section 3 has ${all.length} rules`);
     marks.forEach((mark, i) => {
-      assert.ok(rules[i].includes(mark), `rule ${i + 1} does not name ${mark}: ${rules[i]}`);
-      assert.match(rules[i], /, (so|since) /, `rule ${i + 1} gives no reason: ${rules[i]}`);
+      assert.ok(all[i].includes(mark), `rule ${i + 1} does not name ${mark}: ${all[i]}`);
+      assert.match(all[i], /, (so|since) /, `rule ${i + 1} gives no reason: ${all[i]}`);
     });
+  });
+
+  // A command's help, which an agent reads short first and in full only when it needs it.
+  test("answers a command's help at a stated detail level, brief by default and full on request, with a stable JSON form", () => {
+    const levels = rules().find((line) => line.includes("`--help=full`")) ?? "";
+    assert.match(levels, /Every command and subcommand of the workspace's binaries answers its help at a stated detail level, `brief` or `full`/);
+    assert.match(levels, /`--help` \(or `-h`, or `--help=brief`\) answers `brief`, the default/);
+    assert.match(levels, /`--help=full` answers `full` \(the brief text without that last line,/);
+    assert.match(levels, /either level goes to stdout with exit status 0/);
+    assert.match(levels, /any other level, an empty `--help=` included, is a malformed command line and exits 2/);
+    const form = rules().find((line) => line.includes("`--help --json`")) ?? "";
+    assert.match(form, /`--help=full --json`/);
+    assert.match(form, /one JSON object/);
+    for (const key of ["`command`", "`detail`", "`summary`", "`usage`", "`text`"]) {
+      assert.ok(form.includes(key), `the JSON form does not name its key ${key}`);
+    }
+    assert.match(form, /never renamed, removed or given a new type or meaning/);
   });
 
   test("names the choices not made yet and says to ask", () => {
