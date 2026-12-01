@@ -212,7 +212,7 @@ A selection is a directory, described by `proto/selection.v1.schema.json` (JSON 
 - `summary.md`, added by an export (below), the text `get_selection`, `take_inspected` and `proto selection` answer.
 
 A value nothing could give is null or empty, and `absent` names the part and why; a part that fails or takes too long is left out and named there.
-Only the page's account of the selection and the payload's write fail a collection, which then leaves nothing behind.
+Only the page's account of the selection, the payload's write and the window closing fail a collection, which then leaves nothing behind.
 
 #### The store and export
 
