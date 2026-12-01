@@ -110,10 +110,12 @@ fake_janitor() {
   lines=$(tmp_lines "$output")
   assert_equal "$(sed -n 1,2p <<<"$lines")" "removed $TMP_ROOT/nm-cli-home-123 (0 MB, untouched 2 h; no-mistakes)
 removed $VAR_ROOT/git-template-4 (0 MB, untouched 2 h; no-mistakes)"
-  [[ $(sed -n 3p <<<"$lines") =~ ^"posted to #coordinator (message "[0-9]+"): /tmp is 52% full"$ ]]
+  assert_equal "$(sed -n 3p <<<"$lines")" "kept for the digest: /tmp is 52% full"
   assert_equal "$(wc -l <<<"$lines")" 3
   [[ ! -e $TMP_ROOT/nm-cli-home-123 && ! -e $VAR_ROOT/git-template-4 ]]
-  [[ $(jq -r .content "$STUB_FIXTURES/inbox/$(tail -n 1 "$STUB_FIXTURES/inbox/alerts").json") == "/tmp on home-pc is 52% full "* ]]
+  # The notice is kept for the posted digest, and no alert reached Discord.
+  [[ $(jq -r '.notices.tmp.text' "$state/notices.json") == "/tmp on home-pc is 52% full "* ]]
+  [[ ! -s $STUB_FIXTURES/inbox/alerts ]]
   jq -e '(.steps | has("tmp") | not) and .last_run.ended == "ok"' "$state/health.json"
 }
 

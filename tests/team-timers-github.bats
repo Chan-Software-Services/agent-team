@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
 # team-timers' github step: on the holder after the quota step, gh api rate_limit (which GitHub
 # does not count), its core and graphql written to bin/lib/github-api.sh's budget.json, and each of
-# them past 70% or 90% of its hour's limit a notice of the github source (bin/lib/notice.jq), posted
-# once to #coordinator with the top spenders of the reader's call log and what no log accounts for,
-# and closed with no post once its reset passes. The heartbeat suite's setup, as
+# them past 70% or 90% of its hour's limit a notice of the github source (bin/lib/notice.jq), kept
+# for the posted digest, never posted, its text naming the top spenders of the reader's call log
+# and what no log accounts for, and closed once its reset passes. The heartbeat suite's setup, as
 # team-timers-quota.bats has it: home-pc holds the lease on a bare origin, the stub claude lists the
 # coordinator and the assistant, a usage read of the model windows was just taken
 # (usage_read_now), so the quota step starts no Claude Code, and Discord is the inbox helper's
@@ -49,6 +49,11 @@ github_keys() {
   jq -c '[.notices[] | select(.source == "github") | .key] | sort' "$state/notices.json"
 }
 
+# The texts of the github notices the record holds, one per line, by key.
+github_texts() {
+  jq -r '[.notices[] | select(.source == "github")] | sort_by(.key) | .[].text' "$state/notices.json"
+}
+
 # An epoch time as the notice keys write it, and as the posts show it.
 utc() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
 local_clock() { date -d "@$1" +%H:%M; }
@@ -70,9 +75,9 @@ gh_calls() {
   jq -r 'join(" ")' "$STUB_CALLS/gh.log"
 }
 
-@test "notice.jq's table has the github source: its open post retried, no end action, never reminded" {
+@test "notice.jq's table has the github source for the digest, no end action" {
   run -0 jq -cn -L "$REPO_ROOT/bin/lib" 'include "notice"; notice_sources.github'
-  assert_equal "$output" '{"retry_open":true,"end":null,"unposted_end":false,"retry_end":false}'
+  assert_equal "$output" '{"post":"digest","retry_open":true,"end":null,"unposted_end":false,"retry_end":false}'
 }
 
 @test "health.jq's steps have github after quota, before inbox" {
@@ -93,7 +98,7 @@ gh_calls() {
     and .graphql == {limit: 5000, remaining: 4990, used: 10, reset: $reset, at: $now}' "$github/budget.json"
 }
 
-@test "core past 70% posts once with its local reset, the top three spenders with their subjects counted, and the rest not logged" {
+@test "core past 70% is kept for the digest, never posted, with its local reset, the top three spenders with their subjects counted, and the rest not logged" {
   github_budget core 5000 3600 "$reset"
   logged 600 team-ci-wait owner/proj#1 core
   logged 500 team-ci-wait owner/proj#2 core
@@ -111,67 +116,55 @@ gh_calls() {
   local key text
   key=core/70/$(utc "$reset")
   text="GitHub's API: core requests at 72% of 5,000 for the hour, past 70%; it resets at $(local_clock "$reset"). Most: team-ci-wait 3 (2), team-ci-run 2 (1), team-next 1 (0); 3,593 not logged (workers' own gh and other scripts)."
-  assert_equal "$(alerts_posted)" "$text"
+  assert_equal "$(alerts_posted)" ""
+  assert_equal "$(github_texts)" "$text"
   assert_equal "$(github_keys)" "[\"$key\"]"
-  grep -E "^[0-9T:-]+Z github: $key: posted to #coordinator \(message [0-9]+\)$" "$log"
-  jq -e '.allowed_mentions == {parse: []}' "$STUB_FIXTURES/inbox/$(head -n 1 "$STUB_FIXTURES/inbox/alerts").json"
+  assert_equal "$(grep ' github: ' "$log" | sed -E 's/^[0-9T:-]+Z //')" "github: $key: kept for the digest"
 
-  # The same window at a higher reading below 90% posts nothing more.
+  # The same window at a higher reading below 90% keeps it as it is.
   github_budget core 5000 4000 "$reset"
   run_bin -0 team-timers run
-  assert_equal "$(alerts_posted)" "$text"
+  assert_equal "$(github_texts)" "$text"
+  assert_equal "$(alerts_posted)" ""
 }
 
-@test "past 90% in the same window posts again, a lower reading after posts nothing, and the reset closes both with no post" {
+@test "past 90% in the same window replaces the 70% notice, a lower reading after changes nothing, and the reset closes it" {
   github_budget core 5000 3600 "$reset"
   run_bin -0 team-timers run
   github_budget core 5000 4600 "$reset"
   run_bin -0 team-timers run
   local at
   at=$(local_clock "$reset")
-  assert_equal "$(alerts_posted)" "GitHub's API: core requests at 72% of 5,000 for the hour, past 70%; it resets at $at. 3,600 not logged (workers' own gh and other scripts).
-GitHub's API: core requests at 92% of 5,000 for the hour, past 90%; it resets at $at. 4,600 not logged (workers' own gh and other scripts)."
-  assert_equal "$(github_keys)" "[\"core/70/$(utc "$reset")\",\"core/90/$(utc "$reset")\"]"
+  assert_equal "$(github_texts)" "GitHub's API: core requests at 92% of 5,000 for the hour, past 90%; it resets at $at. 4,600 not logged (workers' own gh and other scripts)."
+  assert_equal "$(github_keys)" "[\"core/90/$(utc "$reset")\"]"
+  grep -E "github: core/70/$(utc "$reset"): closed \(a higher threshold of its window was crossed\)$" "$log"
 
   # A lower reading of the same window, as a later one never is but a stale one may be.
   github_budget core 5000 3700 "$reset"
   run_bin -0 team-timers run
-  assert_equal "$(alerts_posted | wc -l)" 2
+  assert_equal "$(github_keys)" "[\"core/90/$(utc "$reset")\"]"
 
-  # The reset passes: the new hour reads low, and both notices close with no post.
+  # The reset passes: the new hour reads low, and the notice closes.
   github_clock $((reset + 1))
   now=$((reset + 1))
   github_budget core 5000 100 $((now + 3600))
   run_bin -0 team-timers run
-  assert_equal "$(alerts_posted | wc -l)" 2
   assert_equal "$(github_keys)" "[]"
-  grep -E "github: core/70/$(utc "$reset"): closed with no post \(its window reset\)$" "$log"
-  grep -E "github: core/90/$(utc "$reset"): closed with no post \(its window reset\)$" "$log"
-  assert_equal "$(grep -c '^PATCH ' "$STUB_FIXTURES/inbox/calls" || true)" 0
+  grep -E "github: core/90/$(utc "$reset"): closed \(its window reset\)$" "$log"
+  assert_equal "$(alerts_posted)" ""
+  assert_equal "$(cat "$STUB_FIXTURES/inbox/calls" 2>/dev/null | grep -c '^POST \|^PATCH ' || true)" 0
 }
 
-@test "a first reading already past 90% posts that one crossing alone, GraphQL points worded so, the rest left out when 0" {
+@test "a first reading already past 90% keeps that one crossing alone, GraphQL points worded so, the rest left out when 0" {
   github_budget graphql 10 10 "$reset"
   local i
   for i in 1 2 3 4 5 6 7 8 9 10; do logged "$((i * 10))" team-ci-run "owner/proj fix/b" graphql; done
   run_bin -0 team-timers run
-  assert_equal "$(alerts_posted)" "GitHub's API: GraphQL points at 100% of 10 for the hour, past 90%; it resets at $(local_clock "$reset"). Most: team-ci-run 10 (1)."
+  assert_equal "$(github_texts)" "GitHub's API: GraphQL points at 100% of 10 for the hour, past 90%; it resets at $(local_clock "$reset"). Most: team-ci-run 10 (1)."
   assert_equal "$(github_keys)" "[\"graphql/90/$(utc "$reset")\"]"
 }
 
-@test "a crossing whose post failed is dropped with no post once a higher one of its window is wanted" {
-  github_budget core 5000 3600 "$reset"
-  echo "1 503" >"$STUB_FIXTURES/inbox/fail-post"
-  run_bin -0 team-timers run
-  rm "$STUB_FIXTURES/inbox/fail-post"
-  github_budget core 5000 4600 "$reset"
-  run_bin -0 team-timers run
-  assert_equal "$(alerts_posted)" "GitHub's API: core requests at 92% of 5,000 for the hour, past 90%; it resets at $(local_clock "$reset"). 4,600 not logged (workers' own gh and other scripts)."
-  assert_equal "$(github_keys)" "[\"core/90/$(utc "$reset")\"]"
-  grep -E "github: core/70/$(utc "$reset"): closed with no post \(a higher threshold of its window was crossed before it was posted\)$" "$log"
-}
-
-@test "with the worker login on, each login's reading goes to its own budget, and each crossing posts under its own key and spenders" {
+@test "with the worker login on, each login's reading goes to its own budget, and each crossing is kept under its own key and spenders" {
   worker_login_on
   local worker=$state/github-worker at
   at=$(local_clock "$reset")
@@ -186,25 +179,26 @@ GitHub's API: core requests at 92% of 5,000 for the hour, past 90%; it resets at
 api rate_limit"
   jq -e '.core.used == 1000 and .graphql.used == 0' "$github/budget.json"
   jq -e '.core.used == 3600 and .graphql.used == 10' "$worker/budget.json"
-  assert_equal "$(alerts_posted)" "GitHub's API on the worker login team-worker-bot: core requests at 72% of 5,000 for the hour, past 70%; it resets at $at. Most: team-ci-wait 2 (2); 3,598 not logged (workers' own gh and other scripts)."
+  assert_equal "$(github_texts)" "GitHub's API on the worker login team-worker-bot: core requests at 72% of 5,000 for the hour, past 70%; it resets at $at. Most: team-ci-wait 2 (2); 3,598 not logged (workers' own gh and other scripts)."
   assert_equal "$(github_keys)" "[\"worker/core/70/$(utc "$reset")\"]"
-  grep -E "github: worker/core/70/$(utc "$reset"): posted to #coordinator \(message [0-9]+\)$" "$log"
+  grep -E "github: worker/core/70/$(utc "$reset"): kept for the digest$" "$log"
 
   # The owner login crossing the same threshold of the same window is a notice of its own.
   github_budget core 5000 3700 "$reset"
   run_bin -0 team-timers run
-  assert_equal "$(alerts_posted | tail -n 1)" "GitHub's API: core requests at 74% of 5,000 for the hour, past 70%; it resets at $at. Most: team-ci-run 1 (1); 3,699 not logged (Daniel's own gh and other scripts)."
+  assert_equal "$(github_texts)" "GitHub's API: core requests at 74% of 5,000 for the hour, past 70%; it resets at $at. Most: team-ci-run 1 (1); 3,699 not logged (Daniel's own gh and other scripts).
+GitHub's API on the worker login team-worker-bot: core requests at 72% of 5,000 for the hour, past 70%; it resets at $at. Most: team-ci-wait 2 (2); 3,598 not logged (workers' own gh and other scripts)."
   assert_equal "$(github_keys)" "[\"core/70/$(utc "$reset")\",\"worker/core/70/$(utc "$reset")\"]"
-  # Neither posts again in its window, and the reset closes both.
+  # Neither is posted, and the reset closes both.
   run_bin -0 team-timers run
-  assert_equal "$(alerts_posted | wc -l)" 2
+  assert_equal "$(alerts_posted)" ""
   github_clock $((reset + 1))
   now=$((reset + 1))
   github_budget core 5000 0 $((now + 3600))
   github_budget --worker core 5000 0 $((now + 3600))
   run_bin -0 team-timers run
   assert_equal "$(github_keys)" "[]"
-  grep -E "github: worker/core/70/$(utc "$reset"): closed with no post \(its window reset\)$" "$log"
+  grep -E "github: worker/core/70/$(utc "$reset"): closed \(its window reset\)$" "$log"
   jq -e '.steps | has("github") | not' "$state/health.json"
 }
 
@@ -234,7 +228,7 @@ STUB
   jq -e '.steps.github.runs == 2' "$state/health.json"
   # The owner's reading of that run is written and judged all the same.
   jq -e '.core.used == 4600' "$github/budget.json"
-  assert_equal "$(github_keys)" "[\"core/70/$(utc "$reset")\",\"core/90/$(utc "$reset")\"]"
+  assert_equal "$(github_keys)" "[\"core/90/$(utc "$reset")\"]"
 }
 
 @test "an owner read that fails fails the step, the worker login's reading still written and judged" {
@@ -251,7 +245,7 @@ STUB
   [[ ! -e $github/budget.json ]]
   jq -e '.core.used == 3600' "$state/github-worker/budget.json"
   assert_equal "$(github_keys)" "[\"worker/core/70/$(utc "$reset")\"]"
-  grep -E "github: worker/core/70/$(utc "$reset"): posted to #coordinator \(message [0-9]+\)$" "$log"
+  grep -E "github: worker/core/70/$(utc "$reset"): kept for the digest$" "$log"
   jq -e '.steps.github.runs == 1' "$state/health.json"
 }
 
@@ -265,19 +259,6 @@ STUB
   jq -e '.core.used == 1000' "$github/budget.json"
   [[ ! -e $state/github-worker/budget.json ]]
   jq -e '.steps.github.runs == 1' "$state/health.json"
-}
-
-@test "a post Discord refuses fails the step alone, never the run, and is tried again at the next run" {
-  github_budget core 5000 3600 "$reset"
-  echo "1 503" >"$STUB_FIXTURES/inbox/fail-post"
-  run_bin -0 team-timers run
-  grep -E "github: core/70/$(utc "$reset"): the post to #coordinator failed \(.*\); it is tried again next run$" "$log"
-  grep -E "github: failed: the post of core/70/$(utc "$reset") to #coordinator failed \(.*\)$" "$log"
-  jq -e '.steps.github.runs == 1' "$state/health.json"
-  rm "$STUB_FIXTURES/inbox/fail-post"
-  run_bin -0 team-timers run
-  assert_equal "$(alerts_posted | wc -l)" 1
-  jq -e '.steps | has("github") | not' "$state/health.json"
 }
 
 @test "a failing read is the step failing alone, and 12 runs in a row raise step-github in the health view" {

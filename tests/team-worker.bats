@@ -1138,7 +1138,8 @@ kit_role() {
   run_bin -0 team-worker T7 builder link/proj/1 -- go
   assert_equal "$(launches)" "$(jq -cn --arg wt "$wt1" --arg a "$(admitted_id)" '{task: "T7", event: "launch", role: "builder",
     session: "4f2a9c1e", worktree: $wt, toolkits: [], project: "proj", branch: "feat/T7-one", machine: "home-pc", admission: $a,
-    category: "builder", model: "default", model_from: "default", effort: "default", effort_from: "default", autocompact: "250k"}')"
+    category: "builder", model: "default", model_from: "default", effort: "default", effort_from: "default", autocompact: "250k",
+    autocompact_arm: "250k"}')"
   run_bin -0 team-log --check
 }
 
@@ -3818,7 +3819,8 @@ build_brief() {
   assert_equal "$(files --name "$call")" T7-builder-03
   assert_equal "$(launches)" "$(jq -cn --arg wt "$twt" --arg a "$(admitted_id)" '{task: "T7", event: "launch", role: "builder",
     session: "4f2a9c1e", worktree: $wt, toolkits: [], project: "proj", branch: "feat/T7-one--03", machine: "home-pc",
-    admission: $a, category: "builder", model: "default", model_from: "default", effort: "default", effort_from: "default", autocompact: "250k", brief: "brief-build-03", ticket: "03"}')"
+    admission: $a, category: "builder", model: "default", model_from: "default", effort: "default", effort_from: "default", autocompact: "250k",
+    autocompact_arm: "250k", brief: "brief-build-03", ticket: "03"}')"
   assert_equal "$(files --settings "$call")" "$t/settings.builder.proj--03.json"
   assert_equal "$(files --mcp-config "$call")" "$t/mcp.builder.proj--03.json"
   assert_equal "$(files --append-system-prompt-file "$call")" "$HOME/.local/state/agent-team/prompts/T7/builder.proj--03.md"
@@ -4041,4 +4043,106 @@ bg_windows() {
   context_mark_is tokens=250
   run_bin -0 team-worker T7 planner "$wt1" -- go
   assert_equal "$(bg_windows)" $'[]\n[]'
+}
+
+# trial_switch <line>...: the team home's autocompact-trial holding those lines.
+trial_switch() {
+  printf '%s\n' "$@" >"$TEAM_HOME/autocompact-trial"
+}
+
+# Each builder launch's task, window and arm, one a line.
+arms() {
+  launches | jq -c 'select(.role == "builder") | [.task, .autocompact, .autocompact_arm]'
+}
+
+@test "the autocompaction trial's arm alternates task by task within each model family, and every later builder launch of a task keeps it, on another model too" {
+  local t
+  for t in T7 T8 T9 T10 T11; do open_task "$t"; done
+  ticket_worktree 03
+  run_bin -0 team-worker T7 builder "$wt1" --model sonnet -- go
+  run_bin -0 team-worker T8 builder "$wt2" --model opus -- go
+  run_bin -0 team-worker T9 builder "$wt1" --model sonnet -- go
+  run_bin -0 team-worker T10 builder "$wt1" --model claude-sonnet-5-5 -- go
+  run_bin -0 team-worker T11 builder "$wt1" --model claude-opus-5-5 -- go
+  # A ticket's builder, a fix round's (on the task's model) and one on another model keep the arm.
+  run_bin -0 team-worker T7 builder "$twt" -- "Read your brief at $(build_brief 03)"
+  run_bin -0 team-worker T9 builder "$wt1" -- go
+  run_bin -0 team-worker T9 builder "$wt1" --model opus -- go
+  run_bin -0 team-worker T9 reviewer "$wt1" -- Review it
+  run_bin -0 team-worker T9 planner "$wt1" -- go
+  assert_equal "$(bg_windows)" $'["250k"]\n["250k"]\n["120k"]\n["250k"]\n["120k"]\n["250k"]\n["120k"]\n["120k"]\n[]\n[]'
+  assert_equal "$(arms)" $'["T7","250k","250k"]\n["T8","250k","250k"]\n["T9","120k","120k"]\n["T10","250k","250k"]\n["T11","120k","120k"]\n["T7","250k","250k"]\n["T9","120k","120k"]\n["T9","120k","120k"]'
+  assert_equal "$(launches | jq -c 'select(.role != "builder") | [.role, has("autocompact"), has("autocompact_arm")]')" \
+    $'["reviewer",false,false]\n["planner",false,false]'
+  run_bin -0 team-log --check
+  # The ledger holds the arm to a builder's launch.
+  local bad
+  bad=$(jq -c 'select(.event == "launch" and .role == "reviewer") | .autocompact_arm = "120k"' "$TEAM_HOME/ledger.jsonl")
+  echo "$bad" >>"$TEAM_HOME/ledger.jsonl"
+  run_bin -1 team-log --check
+  assert_contains "$output" "autocompact_arm"
+}
+
+@test "a task whose first builder launch carried no arm stays out of the trial, at the context mark, and T0's builder logs nothing" {
+  open_task T7
+  open_task T8
+  # T7's builder launched before the trial, logging only its window.
+  ledger_line '{ts: (now | todate), task: "T7", event: "launch", role: "builder", session: "0a0a0a0a",
+    worktree: "/elsewhere", toolkits: [], machine: "home-pc", autocompact: "250k"}'
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  run_bin -0 team-worker T8 builder "$wt2" -- go
+  run_bin -0 team-worker T0 builder "$wt1" -- go
+  assert_equal "$(bg_windows)" $'["250k"]\n["250k"]\n["250k"]'
+  assert_equal "$(arms)" $'["T7","250k",null]\n["T7","250k",null]\n["T8","250k","250k"]'
+}
+
+@test "the trial's switch off puts every builder launch at the context mark with no arm and assigns none, and back on each task keeps its own" {
+  local t
+  for t in T7 T8 T9 T10; do open_task "$t"; done
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  run_bin -0 team-worker T8 builder "$wt2" -- go
+  trial_switch '# Daniel, 2026-12-04: the trial is off.' '' trial=off
+  run_bin -0 team-worker T8 builder "$wt2" -- go
+  run_bin -0 team-worker T9 builder "$wt1" -- go
+  trial_switch trial=on
+  run_bin -0 team-worker T8 builder "$wt2" -- go
+  run_bin -0 team-worker T9 builder "$wt1" -- go
+  rm "$TEAM_HOME/autocompact-trial"
+  run_bin -0 team-worker T10 builder "$wt1" -- go
+  assert_equal "$(bg_windows)" $'["250k"]\n["120k"]\n["250k"]\n["250k"]\n["120k"]\n["250k"]\n["250k"]'
+  assert_equal "$(arms)" \
+    $'["T7","250k","250k"]\n["T8","120k","120k"]\n["T8","250k",null]\n["T9","250k",null]\n["T8","120k","120k"]\n["T9","250k",null]\n["T10","250k","250k"]'
+}
+
+@test "the trial's arms are the context mark against 120k, whatever the mark, and alternate across a change of the mark" {
+  code_checkout
+  context_mark_is tokens=300000
+  local t
+  for t in T7 T8 T9 T10; do open_task "$t"; done
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  run_bin -0 team-worker T8 builder "$wt2" -- go
+  # A mark changed mid-trial: the task after one in the old mark's arm takes 120k all the same.
+  run_bin -0 team-worker T9 builder "$wt1" -- go
+  context_mark_is tokens=250000
+  run_bin -0 team-worker T10 builder "$wt1" -- go
+  assert_equal "$(arms)" $'["T7","300k","300k"]\n["T8","120k","120k"]\n["T9","300k","300k"]\n["T10","120k","120k"]'
+}
+
+@test "a malformed trial switch refuses a task's builder launch before the lease, the admission or any ledger line, and no other role's or T0's" {
+  open_task T7
+  local refusal="$TEAM_HOME/autocompact-trial is malformed: it needs one trial=on or trial=off line, or no file for on" bad
+  run_bin -0 team-lease release
+  for bad in trial=maybe 'trial=off ' off $'trial=on\ntrial=off' unreadable; do
+    case $bad in
+      unreadable) trial_switch trial=on && chmod 000 "$TEAM_HOME/autocompact-trial" ;;
+      *) trial_switch "$bad" ;;
+    esac
+    refused_launch "$refusal" T7 builder "$wt1" -- go
+  done
+  [[ ! -e $(generated settings builder) ]]
+  [[ ! -e $HOME/.local/state/agent-team/capacity/admitted.json ]]
+  run_bin -0 team-worker T0 builder "$wt1" -- go
+  hold_lease home-pc >/dev/null
+  run_bin -0 team-worker T7 reviewer "$wt1" -- Review it
+  assert_equal "$(bg_windows)" $'["250k"]\n[]'
 }
