@@ -54,13 +54,13 @@ refuses() {
   done
 }
 
-# A worker's or the assistant's refusal, with its allowed way when it names one: refuses_as <role> <reason> <allowed or ""> <command>...
+# A worker's, the assistant's or a gate agent's (role "") refusal, with its allowed way when it names one: refuses_as <role> <reason> <allowed or ""> <command>...
 refuses_as() {
   local role=$1 reason=$2 allowed=$3 command expected
   shift 3
   if [[ -z $allowed ]]; then
     expected="Blocked by command-guard: $reason; a guardrail, so report it as BLOCKED and do not reach it another way."
-  elif [[ $role == assistant ]]; then
+  elif [[ $role == assistant || -z $role ]]; then
     expected="Blocked by command-guard: $reason; the allowed way: $allowed. A guardrail: do not reach it another way."
   else
     expected="Blocked by command-guard: $reason; the allowed way: $allowed. A guardrail: report it as BLOCKED, saying you took the allowed way, and go on only by that way."
@@ -906,6 +906,7 @@ passes_topic_guards() {
 }
 
 HOME_GIT="the team home's records change only through the team's own scripts and the assistant (a git push, commit, fetch, merge, pull, update-ref or reset run in the team home, or a git push into it; one beside a git push or env the guard cannot read plainly is refused as one)"
+HOME_GIT_WAY="write the git command plainly in a call of its own, as git -C <worktree> push <remote> <branch>: no env, shell or wrapper around it, no option abbreviated or clustered with -o, and no variable that may hold an option or nothing"
 
 # The hook on a Bash call of <command> run in <cwd>, as Claude Code sends it: guard_in <cwd> <status> <command>
 guard_in() {
@@ -916,10 +917,10 @@ guard_in() {
 # The team home's own git answers GitHub on its own helper, whatever the session's login, so a
 # worker, or a gate agent (no role), changes it only through the team's scripts, which run no Bash
 # call's text.
-@test "a worker's or gate agent's git push, commit, fetch, merge, pull, update-ref or reset run in or at the team home, or a push into it, is refused" {
+@test "a worker's, topic session's or gate agent's git push, commit, fetch, merge, pull, update-ref or reset run in or at the team home, or a push into it, is refused" {
   mkdir -p "$TEAM_HOME/.git" "$TEAM_HOME/tasks" "$HOME/wt"
   local role home=$TEAM_HOME nl=$'\n'
-  for role in planner builder reviewer ops ""; do
+  for role in planner builder reviewer ops topic ""; do
     refuses_as "$role" "$HOME_GIT" "" \
       "git -C $home push --dry-run origin HEAD:refs/heads/wip/T0-probe" "git -C '$home' commit -m x" \
       "git -C $home/tasks fetch origin" "git -C $home pull" "git -C $home merge origin/dev" \
@@ -937,27 +938,35 @@ guard_in() {
       'r='"$home"'; git push "$r" HEAD:refs/heads/dev' 'r='"$home"'; git push --repo="$r"' \
       'r=file://'"$home"'; git push "$r" HEAD:dev' \
       "env -C $home git commit -m x" "env --chdir=$home git push origin HEAD:refs/heads/dev" \
-      "env -C $home bash -c 'git push'" "env -0C$home git fetch" "env --chdir ${home%/*} git -C ${home##*/} pull" \
+      "env --chdir ${home%/*} git -C ${home##*/} pull" \
       "git push --repo=origin $home HEAD:refs/heads/dev" "git -C ~/wt push --repo origin $home HEAD:refs/heads/dev" \
+      "git -C ~/wt push --recurse-submodules check $home HEAD:dev" "git push --repo $home --recurse-submodules no" \
+      "env -C$home git commit -m x" \
       "env -C ~/wt bash -c 'cd $home${nl}git commit -m x'" "env --chdir=/tmp sh -c \"cd $home${nl}git push origin HEAD:refs/heads/dev\"" \
       "env -C \"\$d\" bash -c 'cd $home${nl}git commit -m x'" \
-      "git push -qo ci.skip $home HEAD:refs/heads/dev" "git -C ~/wt push --recurse-submodules check $home HEAD:dev" \
-      "git push --repo=$home -qo ci.skip" "git push --repo $home --recurse-submodules no" "git push --rep=$home" \
       "env -C ~/wt bash -c 'true${nl}git commit -m x${nl}cd $home${nl}timeout 5 git commit -m x'" \
       "env -C ~/wt bash -c 'true${nl}git commit -m x${nl}cd $home${nl}env -C . git commit -m x'" \
       "env -C ~/wt bash -c 'cd $home${nl}bash -c \"true${nl}git commit -m x\"'" \
-      "env -C ~/wt bash -c 'cd $home${nl}trap \"git commit -m x\" EXIT'" "d=$home; env -C ~/wt bash -c \"cd \$d${nl}git commit -m x\"" \
-      "d=$home; env -C \"\$d\" bash -c 'git commit -m x'" \
+      "env -C ~/wt bash -c 'cd $home${nl}trap \"git commit -m x\" EXIT'" "d=$home; env -C ~/wt bash -c \"cd \$d${nl}git commit -m x\""
+    # The same in a shape the row cannot read plainly, refused as one, naming the plain way.
+    refuses_as "$role" "$HOME_GIT" "$HOME_GIT_WAY" \
+      "env -0C$home git fetch" "git push -qo ci.skip $home HEAD:refs/heads/dev" "env -C $home bash -c 'git push'" \
+      "git push --repo=$home -qo ci.skip" "git push --rep=$home" "d=$home; env -C \"\$d\" bash -c 'git commit -m x'" \
       "env -C $home bash <<'EOF'${nl}git commit -m x${nl}EOF" "echo 'git commit -m x' | env -C $home bash"
   done
   # Closed by default (Daniel's decision): a git push or env the row cannot read plainly is
-  # refused, wherever it runs.
-  refuses_as builder "$HOME_GIT" "" \
+  # refused, wherever it runs, naming the plain way to write it.
+  refuses_as builder "$HOME_GIT" "$HOME_GIT_WAY" \
     "env -C $home bash -c 'cd ~/wt${nl}git commit -m x'" "env -C ~/wt timeout 5 git commit -m x" \
     "echo x | env -C ~/wt xargs git commit -m" "env -C ~/wt -- git push origin HEAD:feat/T1-x" "env -S 'git push origin x'" \
     'env -C "$d" git -C ~/wt commit -m x' "env --ch=$home git commit -m x" "env -C ~/wt npm test && env -C ~/wt sh -c 'npm test' && git -C ~/wt push" \
     "git push --receive-pack=x origin HEAD:feat/T1-x" "git push --dry origin HEAD:feat/T1-x" "git push -qo ci.skip origin HEAD" \
-    'git push "$r" HEAD:feat/T1-x' "git push origin --mystery HEAD"
+    'git push "$r" HEAD:feat/T1-x' "git push origin --mystery HEAD" \
+    'env -C"$d" git commit -m x' 'env --chdir="$d" git commit -m x' \
+    "env -S '-C $home git commit -m x'" "env --split-string='-C $home git push origin HEAD:refs/heads/dev'" \
+    "o=-q; git push \$o $home HEAD:refs/heads/dev" "e=; git push \$e $home HEAD:refs/heads/dev"
+  AGENT_TEAM_ROLE=builder guard_in "$home" -2 "env -S '-u X git commit -m x'"
+  assert_equal "${stderr%%$'\n'*}" "Blocked by command-guard: $HOME_GIT; the allowed way: $HOME_GIT_WAY. A guardrail: report it as BLOCKED, saying you took the allowed way, and go on only by that way."
   # A worker whose directory is in the team home, or whose env moves it there: env keeps the last
   # directory it is given, read from where env starts.
   AGENT_TEAM_ROLE=builder guard_in "$home" -2 "env -C /tmp -C . git commit -m x"
@@ -1012,8 +1021,11 @@ guard_in() {
     "git push -q origin HEAD:refs/heads/feat/T1-x" "git push --set-upstream origin feat/T1-x" "git push -uq origin feat/T1-x" \
     "git push -o ci.skip origin feat/T1-x" "git push --push-option=ci.skip --follow-tags origin feat/T1-x" "git push" \
     "env -u NODE_OPTIONS git push origin feat/T1-x" "env GIT_TRACE=1 git -C ~/wt push -q origin feat/T1-x" \
-    "env -C ~/wt npm test && git -C ~/wt push origin feat/T1-x" "env -C ~/wt bash -c 'npm test'"; do
-    for role in builder ops ""; do
+    "env -C ~/wt npm test && git -C ~/wt push origin feat/T1-x" "env -C ~/wt bash -c 'npm test'" \
+    "env -uNODE_OPTIONS git push origin feat/T1-x" "env --unset=NODE_OPTIONS git push origin feat/T1-x" \
+    "env -C$HOME/wt git commit -m x" "env --chdir=$HOME/wt git commit -m x" \
+    "env -C ~/wt curl -sf http://localhost:3000 && git -C ~/wt push origin feat/T1-x"; do
+    for role in builder ops topic ""; do
       AGENT_TEAM_ROLE=$role guard -0 "$command"
       assert_equal "$stderr" ""
     done
