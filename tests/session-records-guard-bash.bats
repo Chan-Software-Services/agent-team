@@ -45,27 +45,31 @@ passes() {
   [[ -z $output$stderr ]] || { printf 'command: %s\nsaid: %s%s\n' "$1" "$output" "$stderr" >&2; return 1; }
 }
 
-# refused <command> <reason> [cwd]: the call is refused with the guard's reason.
+# refused <command> <rule> <reason> [cwd]: the call is refused with the guard's reason, and its
+# checks line names the table's rule.
 refused() {
-  bash_call -2 "$1" "${3:-}"
+  bash_call -2 "$1" "${4:-}"
   assert_equal "$output" ""
-  [[ $stderr == "Blocked by session-records-guard: $2" ]] ||
-    { printf 'command: %s\nexpected: %s\ngot: %s\n' "$1" "$2" "$stderr" >&2; return 1; }
+  [[ $stderr == "Blocked by session-records-guard: $3"$'\n'"$CHECKS refused at table:$2." ]] ||
+    { printf 'command: %s\nexpected: %s\ngot: %s\n' "$1" "$3 (table:$2)" "$stderr" >&2; return 1; }
 }
+
+# The start of every checks line of a call the table judged.
+CHECKS="session-records-guard checks: arguments, input, table;"
 
 # others <command> <word> <name> <owns> [cwd]: refused as naming another session's entry.
 others() {
-  refused "$1" "a Bash command naming $2: under $3 a session reads only $4, and this is another session's." "${5:-}"
+  refused "$1" another-session "a Bash command naming $2: under $3 a session reads only $4, and this is another session's." "${5:-}"
 }
 
 # whole <command> <word> <name> [cwd]: refused as naming a place that holds every session's records.
 whole() {
-  refused "$1" "a Bash command naming $2: $3 holds every session's records, and a worker session reads none of it." "${4:-}"
+  refused "$1" every-session "a Bash command naming $2: $3 holds every session's records, and a worker session reads none of it." "${4:-}"
 }
 
 # wide <command> <word> <name>: refused as naming a place's root or the config directory.
 wide() {
-  refused "$1" "a Bash command naming $2 would reach every session's records under $3; name a narrower path."
+  refused "$1" too-wide "a Bash command naming $2 would reach every session's records under $3; name a narrower path."
 }
 
 PROJECTS_OWNS="its own records, its transcript and what lies under its own session directory"
@@ -228,7 +232,7 @@ CACHES=(.cache/claude-cli-nodejs Library/Caches/claude-cli-nodejs)
 # deep <command> <word> <name> [cwd]: refused as a recursive reader rooted above the config
 # directory or the temporary directory.
 deep() {
-  refused "$1" "a Bash command reading $2 recursively would reach every session's records under $3; name a narrower path." "${4:-}"
+  refused "$1" recursive "a Bash command reading $2 recursively would reach every session's records under $3; name a narrower path." "${4:-}"
 }
 
 @test "a recursive reader rooted above the config directory or the temporary directory is refused" {
@@ -322,13 +326,14 @@ deep() {
   passes "bash read-record.sh"
 }
 
-@test "a Bash call with no command string is refused as unreadable" {
+@test "a Bash call with no command string is refused as unreadable, could not decide at table:unreadable" {
   local input
   for input in '{"tool_name": "Bash"}' '{"tool_name": "Bash", "tool_input": {}}' \
     '{"tool_name": "Bash", "tool_input": {"command": 7}}' '{"tool_name": "Bash", "tool_input": {"command": ["ls"]}}' \
     '{"tool_name": "Bash", "tool_input": "ls"}'; do
     run_bin -2 --separate-stderr hooks/session-records-guard <<<"$input"
-    assert_equal "$stderr" "Blocked by session-records-guard: its input is not a hook call it can read, and a guard that cannot decide refuses."
+    assert_equal "$stderr" "Blocked by session-records-guard: its input is not a hook call it can read, and a guard that cannot decide refuses.
+$CHECKS could not decide at table:unreadable."
   done
 }
 
@@ -341,5 +346,6 @@ deep() {
   printf 'import sys\nsys.stderr.write("session_records.py: RuntimeError: boom\\n")\nsys.exit(1)\n' >"$module.new"
   mv -f "$module.new" "$module"
   bash_call -2 "ls"
-  assert_equal "$stderr" "Blocked by session-records-guard: it could not read the call (bin/lib/session_records.py: session_records.py: RuntimeError: boom), and a guard that cannot decide refuses."
+  assert_equal "$stderr" "Blocked by session-records-guard: it could not read the call (bin/lib/session_records.py: session_records.py: RuntimeError: boom), and a guard that cannot decide refuses.
+$CHECKS could not decide at table."
 }

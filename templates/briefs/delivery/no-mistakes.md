@@ -8,6 +8,7 @@
    Then push the branch (under a Disclosure section, not before the review passes: the reviewer reads your local head) and send `{{task}} DONE review-ready <the full sha of HEAD>` to `coordinator`, then wait: the team reviews that head before the gate runs, so the gate runs once.
    Fix each finding the coordinator sends you on the branch and push; once they are fixed, or the coordinator says the review passed, go on.
 4. Run `/no-mistakes` with the gate's ci step skipped for the run (`no-mistakes axi run --skip ci --intent "<the intent>"`), so the run ends with outcome `passed` once its pr step has opened or updated the PR, and CI is the coordinator's wait, as step 7 says; never wait for `checks-passed`, and never abort a run to end it.
+   Never use `--yes`, and never hand-fix while a run is active.
    Give it an intent that says what this PR changes, in words a reader of the repository can follow, with no task, ticket, phase or retro number (the task's goal is "{{goal}}": on a phase, this phase's part of it alone), under a Disclosure section put in its terms, since the gate drafts the PR's title and body from it.
    An intent about a test under load says what the test shows, never a load for the gate to add: every agent of the gate reads `{{team_code}}/bin/lib/gate-rules.md`, which holds any load it adds to at most 4 busy CPU cores with a timeout.
    A step that parks with no finding you approve yourself, with no QUESTION, only when the park is one of these kinds, named by its id:

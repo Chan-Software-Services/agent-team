@@ -53,6 +53,9 @@ glob_in() {
   call "$1" Glob "$(jq -cn --arg p "$2" '{pattern: "**/*.md", path: $p}')" "${3:-}"
 }
 
+# The start of every checks line of a call the table judged, and of one whose input it could not read.
+CHECKS="session-records-guard checks: arguments, input, table;"
+
 # allowed: the last call passed, saying nothing.
 allowed() {
   assert_equal "$output$stderr" ""
@@ -61,14 +64,16 @@ allowed() {
 # others <tool> <path>: the last call was refused as a reach into another session's records.
 others() {
   assert_equal "$output" ""
-  assert_equal "$stderr" "Blocked by session-records-guard: $1 of $2: under ~/.claude/projects a session reads only its own records, its transcript and what lies under its own session directory, and this is another session's."
+  assert_equal "$stderr" "Blocked by session-records-guard: $1 of $2: under ~/.claude/projects a session reads only its own records, its transcript and what lies under its own session directory, and this is another session's.
+$CHECKS refused at table:another-session."
 }
 
 # wide <tool> <path> [<root>]: the last call was refused as a search of every session's records,
 # under ~/.claude/projects or the root named.
 wide() {
   assert_equal "$output" ""
-  assert_equal "$stderr" "Blocked by session-records-guard: $1 rooted at $2 would search every session's records under ${3:-~/.claude/projects}; give it a narrower path."
+  assert_equal "$stderr" "Blocked by session-records-guard: $1 rooted at $2 would search every session's records under ${3:-~/.claude/projects}; give it a narrower path.
+$CHECKS refused at table:too-wide."
 }
 
 # others_temp <tool> <path>: the last call was refused as a reach into another session's
@@ -79,21 +84,24 @@ others_temp() {
 }
 others_in() {
   assert_equal "$output" ""
-  assert_equal "$stderr" "Blocked by session-records-guard: $2 of $3: under $1 a session reads only what lies under its own session directory, and this is another session's."
+  assert_equal "$stderr" "Blocked by session-records-guard: $2 of $3: under $1 a session reads only what lies under its own session directory, and this is another session's.
+$CHECKS refused at table:another-session."
 }
 
 # owned_by <name> <owns> <tool> <path>: the last call was refused as a reach into another
 # session's entry of the place shown as <name>, where a session reads only <owns>.
 owned_by() {
   assert_equal "$output" ""
-  assert_equal "$stderr" "Blocked by session-records-guard: $3 of $4: under $1 a session reads only $2, and this is another session's."
+  assert_equal "$stderr" "Blocked by session-records-guard: $3 of $4: under $1 a session reads only $2, and this is another session's.
+$CHECKS refused at table:another-session."
 }
 
 # whole <name> <tool> <path>: the last call was refused as a reach into the place shown as <name>,
 # which holds every session's records.
 whole() {
   assert_equal "$output" ""
-  assert_equal "$stderr" "Blocked by session-records-guard: $2 of $3: $1 holds every session's records, and a worker session reads none of it."
+  assert_equal "$stderr" "Blocked by session-records-guard: $2 of $3: $1 holds every session's records, and a worker session reads none of it.
+$CHECKS refused at table:every-session."
 }
 
 # The keyed places this table adds, each as <dir name>:<what a session owns there>, and the
@@ -111,10 +119,14 @@ other_entry() {
   if [[ $1 == jobs ]]; then echo "$OTHER_JOB"; else echo "$OTHER"; fi
 }
 
-# unreadable: the last call was refused as input the hook cannot read.
+# unreadable <at>: the last call was refused as input the hook cannot read, could not decide at
+# <at>: input, its own check of a JSON object with a tool_name, or table:unreadable, the table's.
 unreadable() {
   assert_equal "$output" ""
-  assert_equal "$stderr" "Blocked by session-records-guard: its input is not a hook call it can read, and a guard that cannot decide refuses."
+  local checks="session-records-guard checks: arguments, input;"
+  [[ $1 == input ]] || checks=$CHECKS
+  assert_equal "$stderr" "Blocked by session-records-guard: its input is not a hook call it can read, and a guard that cannot decide refuses.
+$checks could not decide at $1."
 }
 
 @test "a Read of the session's own transcript, saved tool result and subagent transcript passes" {
@@ -651,25 +663,41 @@ unreadable() {
   printf 'import sys\nsys.stderr.write("session_records.py: RuntimeError: boom\\n")\nsys.exit(1)\n' >"$module.new"
   mv -f "$module.new" "$module"
   read_file -2 "$wt/src/main.sh"
-  assert_equal "$stderr" "Blocked by session-records-guard: it could not read the call (bin/lib/session_records.py: session_records.py: RuntimeError: boom), and a guard that cannot decide refuses."
+  assert_equal "$stderr" "Blocked by session-records-guard: it could not read the call (bin/lib/session_records.py: session_records.py: RuntimeError: boom), and a guard that cannot decide refuses.
+$CHECKS could not decide at table."
   call -2 Edit "$(jq -cn --arg p "$wt/src/main.sh" '{file_path: $p}')"
   printf 'print(%s)\n' "'{\"rule\": \"x\"}'" >"$module.new"
   mv -f "$module.new" "$module"
   read_file -2 "$wt/src/main.sh"
-  assert_equal "$stderr" 'Blocked by session-records-guard: it could not read the call (bin/lib/session_records.py: {"rule": "x"}), and a guard that cannot decide refuses.'
+  assert_equal "$stderr" 'Blocked by session-records-guard: it could not read the call (bin/lib/session_records.py: {"rule": "x"}), and a guard that cannot decide refuses.'"
+$CHECKS could not decide at table."
+  printf 'print(%s)\n' "'{\"rule\": \"other\", \"reason\": \"r\"}'" >"$module.new"
+  mv -f "$module.new" "$module"
+  read_file -2 "$wt/src/main.sh"
+  assert_equal "$stderr" 'Blocked by session-records-guard: it could not read the call (bin/lib/session_records.py: {"rule": "other", "reason": "r"}), and a guard that cannot decide refuses.'"
+$CHECKS could not decide at table."
 }
 
-@test "input the hook cannot read is refused: no JSON, no tool_name, a Read with no file_path, a path that is no string" {
+@test "input that is no JSON object with a tool_name is refused at input with no Python run, and a call with no path the table can read at table:unreadable" {
   local input
-  for input in 'not json' '' '[]' '"Read"' '{}' '{"tool_name": 7}' '{"tool_name": "Read"}' \
+  for input in '{"tool_name": "Read"}' \
     '{"tool_name": "Read", "tool_input": {}}' '{"tool_name": "Read", "tool_input": {"file_path": ""}}' \
     '{"tool_name": "Read", "tool_input": {"file_path": ["/etc/hostname"]}}' \
     '{"tool_name": "Read", "tool_input": "/etc/hostname"}' \
     '{"tool_name": "Grep", "tool_input": {"pattern": "x", "path": 7}}' \
     '{"tool_name": "Glob", "tool_input": {"pattern": ["*"]}}'; do
     run_bin -2 --separate-stderr hooks/session-records-guard <<<"$input"
-    unreadable
+    unreadable table:unreadable
   done
+  # A python3 that would pass every call, which the input check must never reach.
+  stub_script python3 <<<'exit 0'
+  stub_command python3
+  for input in 'not json' '' '[]' '"Read"' '{}' '{"tool_name": 7}' '{"tool_name": ["Read"]}' 'null' \
+    '{"tool_name": "Read"} {"tool_name": "Read"}'; do
+    TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs run_bin -2 --separate-stderr hooks/session-records-guard <<<"$input"
+    unreadable input
+  done
+  [[ ! -e $STUB_CALLS/python3.log ]]
 }
 
 @test "an Edit or an MCP tool's call passes unread" {
@@ -687,7 +715,34 @@ unreadable() {
   others Read "$project/$OTHER.jsonl"
   # An argument is a wrong settings entry, which blocks every call.
   run_bin -2 --separate-stderr hooks/session-records-guard extra <<<'{}'
-  assert_contains "$stderr" "usage: session-records-guard"
+  assert_equal "$stderr" "session-records-guard: usage: session-records-guard   (the hook's input on stdin)
+session-records-guard checks: arguments; could not decide at arguments."
+}
+
+@test "the table names each refusal's rule beside its reason, which the checks line and the report give as table:<rule>" {
+  local report=$BATS_TEST_TMPDIR/report.jsonl
+  export TEAM_GUARD_REPORT=$report
+  read_file -2 "$project/$OTHER.jsonl"
+  grep_in -2 "$root"
+  read_file -2 "$HOME/.claude/history.jsonl"
+  call -2 Read '{}'
+  run_bin -2 --separate-stderr hooks/session-records-guard <<<'[]'
+  read_file -0 "$wt/src/main.sh"
+  assert_equal "$(jq -c . "$report")" \
+    '{"guard":"session-records-guard","verdict":"refused","checks":["arguments","input","table"],"at":"table:another-session"}
+{"guard":"session-records-guard","verdict":"refused","checks":["arguments","input","table"],"at":"table:too-wide"}
+{"guard":"session-records-guard","verdict":"refused","checks":["arguments","input","table"],"at":"table:every-session"}
+{"guard":"session-records-guard","verdict":"undecided","checks":["arguments","input","table"],"at":"table:unreadable"}
+{"guard":"session-records-guard","verdict":"undecided","checks":["arguments","input"],"at":"input"}
+{"guard":"session-records-guard","verdict":"pass","checks":["arguments","input","table"],"at":null}'
+  # The table's own line, which the hook reads: its rule beside its reason.
+  run --separate-stderr python3 -I "$REPO_ROOT/bin/lib/session_records.py" \
+    <<<"$(jq -cn --arg p "$project/$OTHER.jsonl" --arg id "$OWN" --arg cwd "$wt" \
+      '{tool_name: "Read", tool_input: {file_path: $p}, session_id: $id, cwd: $cwd}')"
+  assert_equal "$status:$stderr" 0:
+  assert_equal "$(jq -r .rule <<<"$output")" another-session
+  run --separate-stderr python3 -I "$REPO_ROOT/bin/lib/session_records.py" <<<'{"tool_name": "Read"}'
+  assert_equal "$output" '{"rule": "unreadable", "reason": "its input is not a hook call it can read, and a guard that cannot decide refuses."}'
 }
 
 @test "--help prints the header" {
@@ -695,4 +750,5 @@ unreadable() {
   assert_contains "$output" "Usage: session-records-guard"
   assert_contains "$output" "reaches only its own. Exit 2 blocks the call"
   assert_contains "$output" "One table, bin/lib/session_records.py's, lists every session-record place"
+  assert_contains "$output" "Checks: arguments, input, table"
 }

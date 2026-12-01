@@ -8,6 +8,7 @@
 //        proto capture [--url <url>] [--engine <engine>]... [--size <size>]... [--selector <css>]
 //                      [--full-page] [--out <dir>]
 //        proto status | proto targets | proto stop
+//        proto selections | proto selection [<id>] [--inspect] [--out <dir>]
 //        proto install [--refresh-pins [--series <codename>] [--add <package>]...]
 //   open     starts the host when none runs and opens the window, or moves the one open to the
 //            URL and target as set does (the new one opened and then the old closed, or a resize
@@ -44,8 +45,22 @@
 //   status   the host's pid and the window's target and URL, or "proto: no host running"
 //   targets  starts the host when none runs; the engines, each with its version, availability
 //            or the reason it is unavailable, and capabilities, then the sizes with their metrics
-//   stop     closes the window, ends the host, and waits for it to exit: "proto: stopped", or
-//            "proto: no host running"
+//   stop     closes the window, ends the host, a host of older code too, and waits for it to
+//            exit: "proto: stopped", or "proto: no host running"
+//   selections  starts the host when none runs; one line per stored selection, newest first,
+//            "proto: <id> <source> <target> <n> items on <url>: <the first line of the words
+//            typed in the overlay, or (no prompt)>", or "proto: no selections"
+//   selection   starts the host when none runs; copies the latest selection, or the one named,
+//            into --out (absolute, new or empty), else <checkout>/.scratch/ui/selection-<id>/ of
+//            the working directory's git checkout (outside one, --out is required), writes its
+//            summary.md there and prints it; a directory already holding that selection is
+//            answered from. A selection is what the window's overlay or the Inspect source took:
+//            its elements, styles, pictures, console and network, and accessibility tree. The
+//            host keeps the 20 newest, on this machine alone
+//     --inspect  first takes what the Elements panel of the Agent Chrome's DevTools has selected
+//            (right-click, Inspect) on a localhost tab, the visible one first, as a new
+//            selection, source inspect, and copies that one; no <id> beside it. The tab is
+//            neither loaded again, navigated nor sized
 //   install  fetches the pinned browsers into Playwright's cache with playwright-core's own
 //            installer (node servers/node_modules/playwright-core/cli.js install chromium
 //            firefox webkit), never with --with-deps and never under sudo, so no system package
@@ -90,18 +105,20 @@
 // Exit 0 done; 1 refused or failed, with one line on stderr; 2 a malformed command line.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { refuseTeamSession } from "../proto/guards.mjs";
 
 refuseTeamSession();
 
 const { readProject, resolveTarget, targetsText, windowLine } = await import("../proto/catalogue.mjs");
-const { checkout, connect } = await import("../proto/client.mjs");
+const { checkout, connect, fetchSelection, inspectSelection } = await import("../proto/client.mjs");
 const { defaultOutDir } = await import("../proto/capture.mjs");
 const { checkLocalUrl } = await import("../proto/guards.mjs");
 const { installerPath } = await import("../proto/playwright.mjs");
+const { checkNewExportDir, selectionLines } = await import("../proto/summary.mjs");
 
-const usage = "usage: proto open [<url>] [--target <engine>/<size>] | set <engine>/<size> | capture [--url <url>] [--engine <engine>]... [--size <size>]... [--selector <css>] [--full-page] [--out <dir>] | status | targets | stop | install [--refresh-pins [--series <codename>] [--add <package>]...]";
+const usage = "usage: proto open [<url>] [--target <engine>/<size>] | set <engine>/<size> | capture [--url <url>] [--engine <engine>]... [--size <size>]... [--selector <css>] [--full-page] [--out <dir>] | status | targets | stop | selections | selection [<id>] [--inspect] [--out <dir>] | install [--refresh-pins [--series <codename>] [--add <package>]...]";
 const fail = (reason, status = 1) => {
   process.stderr.write(`proto: ${reason}\n`);
   process.exit(status);
@@ -194,11 +211,37 @@ async function targets() {
 }
 
 async function stop() {
-  const host = await connect();
+  const host = await connect({ toStop: true });
   if (!host) return say("no host running");
   await host.request("POST", "/v1/stop");
   if (!(await host.stopped(30_000))) fail(`the host ${host.pid} did not exit in 30 s`);
   say("stopped");
+}
+
+async function selections() {
+  const host = await connect({ start: true });
+  const { selections: listed } = await host.request("GET", "/v1/selections");
+  for (const line of selectionLines(listed)) say(line);
+}
+
+async function selection(args) {
+  let id;
+  let outDir;
+  let inspect = false;
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--out" && i + 1 < args.length && outDir === undefined) outDir = args[++i];
+    else if (args[i] === "--inspect" && !inspect) inspect = true;
+    else if (!args[i].startsWith("-") && id === undefined) id = args[i];
+    else fail(usage, 2);
+  }
+  if (inspect && id !== undefined) fail(usage, 2);
+  const root = checkout();
+  // Both checked before anything is inspected, so a refused command stores no selection.
+  if (outDir === undefined && root === null) fail("outside a git checkout, proto selection needs --out <an absolute directory>");
+  if (inspect && outDir !== undefined) checkNewExportDir(outDir);
+  const host = await connect({ start: true });
+  const { summary } = inspect ? await inspectSelection(host, { outDir, root }) : await fetchSelection(host, { id, outDir, root });
+  process.stdout.write(summary);
 }
 
 async function install(args) {
@@ -230,8 +273,8 @@ async function install(args) {
 
 const [command, ...args] = process.argv.slice(2);
 if (command === "--help" || command === "-h") help();
-const commands = { open, set, capture, status, targets, stop, install };
-const simple = new Set(["status", "targets", "stop"]);
+const commands = { open, set, capture, status, targets, stop, selections, selection, install };
+const simple = new Set(["status", "targets", "stop", "selections"]);
 if (!Object.hasOwn(commands, command)) fail(usage, 2);
 if (simple.has(command) && args.length) fail(usage, 2);
 try {
