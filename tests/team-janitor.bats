@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 # team-janitor: the daily reap, report and alerts, on the stub docker (tests/helpers/docker.bash),
 # whose fixture machine the reaper finds three stacks to remove on (a team stack whose worktree is
-# gone and two expired gate stacks), and Discord stubbed (curl).
+# gone and two expired gate stacks), and curl stubbed, so a test shows the janitor reaches no
+# Discord: its alerts are the posted digest's to list (bin/team-digest).
 
 load helpers/common
 load helpers/docker
@@ -14,7 +15,6 @@ setup() {
   reap_machine
   mkdir -p "$HOME/.config/agent-team"
   echo home-pc >"$HOME/.config/agent-team/machine"
-  discord_answers
   JANITOR=$HOME/.local/state/agent-team/janitor
   TODAY=$(date +%F)
   REPORT=$JANITOR/$TODAY.md
@@ -26,25 +26,6 @@ teardown() {
     echo "a docker call pruned" >&2
     return 1
   fi
-}
-
-# Discord answers each post (curl) with a message id, or with <status> and an error when given.
-discord_answers() {
-  if [[ -z ${1:-} ]]; then
-    rm -f "$STUB_FIXTURES/curl.sh"
-    stub_reply curl '{"id":"1563000000000000001"}'
-  else
-    stub_script curl <<EOF
-echo "curl: (22) The requested URL returned error: $1" >&2
-exit 22
-EOF
-  fi
-}
-
-# The content of each post to #coordinator, one per line.
-posts() {
-  stub_calls curl | jq -r 'select(.[-1] == "https://discord.com/api/v10/channels/1562486564871995482/messages")
-    | .[index("-d") + 1] | fromjson | .content'
 }
 
 # The section <title> of the report <file> (default the day's): its lines between its heading
@@ -129,24 +110,22 @@ wait_for() {
   assert_equal "${#lines[@]}" 1
   assert_equal "$output" "No alerts. Removed 3 objects, 509.1 MB: 1 team stack (0 B), 2 gate stacks (509.1 MB); kept 14 objects that are not the team's, 4.7 GB. Disk: 214.7 GB free of 1.0 TB (21.0%). Stacks: 2 running, 1 stopped. Report: ~/.local/state/agent-team/janitor/$TODAY.md."
   assert_equal "$(stub_calls curl)" ""
-  [[ ! -e $JANITOR/posted-$TODAY.json ]]
+  assert_equal "$(ls "$JANITOR")" "$TODAY.md"
 }
 
-@test "free disk under 50 GB or under 15% is an alert, posted to #coordinator with a timeout and remembered for the day" {
+@test "free disk under 50 GB or under 15% is an alert, kept in the day's report and posted nowhere" {
   disk_free_gb 40
   run_bin -0 --separate-stderr team-janitor
   assert_equal "$stderr" ""
   local alert="disk: 40.0 GB free of 1.0 TB (3.9%) on the file system of /var/lib/docker, under 15% or 50 GB"
-  assert_equal "$(section Alerts)" "- $alert; posted to #coordinator"
-  assert_equal "$(posts)" "Docker on home-pc: $alert. The day's report: ~/.local/state/agent-team/janitor/$TODAY.md"
-  stub_calls curl | jq -e '.[index("--max-time") + 1] == "20"' >/dev/null
-  jq -e 'keys == ["disk"] and (.disk | fromdateiso8601)' "$JANITOR/posted-$TODAY.json" >/dev/null
+  assert_equal "$(section Alerts)" "- $alert"
+  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(ls "$JANITOR")" "$TODAY.md"
   [[ $output == "1 alert: $alert. Removed 3 objects"* ]]
   # Over 50 GB but under 15% of the disk is an alert too.
-  rm "$JANITOR/posted-$TODAY.json"
   disk_free_gb 120
   run_bin -0 team-janitor
-  assert_equal "$(section Alerts)" "- disk: 120.0 GB free of 1.0 TB (11.7%) on the file system of /var/lib/docker, under 15% or 50 GB; posted to #coordinator"
+  assert_equal "$(section Alerts)" "- disk: 120.0 GB free of 1.0 TB (11.7%) on the file system of /var/lib/docker, under 15% or 50 GB"
 }
 
 @test "on macOS the disk is the home directory's, where Docker Desktop keeps its disk image" {
@@ -154,7 +133,7 @@ wait_for() {
   disk_free_gb 40
   run_bin -0 team-janitor
   [[ $(section Disk) == *"on the file system of $HOME." ]]
-  [[ $(section Alerts) == *"on the file system of $HOME, under 15% or 50 GB; posted to #coordinator" ]]
+  [[ $(section Alerts) == *"on the file system of $HOME, under 15% or 50 GB" ]]
 }
 
 @test "a container killed for memory in the last 24 hours is an alert, naming it and when" {
@@ -165,8 +144,8 @@ wait_for() {
   local at
   at=$(date -d "@$(jq -r '.[0].time' "$DOCKER_STATE/events.json")" +%H:%M)
   local alert="oom: 1 container killed for memory in the last 24 hours: conventioner-2-backend-1 at $at"
-  assert_equal "$(section Alerts)" "- $alert; posted to #coordinator"
-  assert_equal "$(posts)" "Docker on home-pc: $alert. The day's report: ~/.local/state/agent-team/janitor/$TODAY.md"
+  assert_equal "$(section Alerts)" "- $alert"
+  assert_equal "$(stub_calls curl)" ""
   # The last 24 hours, by the clock.
   local since until
   read -r since until < <(docker_calls | sed -n -E 's/^events --since ([0-9]+) --until ([0-9]+) --filter event=oom --format json$/\1 \2/p')
@@ -182,19 +161,19 @@ wait_for() {
   # A wait that began before the last 24 hours counts only its part inside them.
   wait_for 120 $((24 * 60 - 5))
   run_bin -0 team-janitor
-  assert_equal "$(section Alerts)" "- waits: stacks waited 65 minutes for room in the last 24 hours, over an hour (3 waits, 0 not admitted); posted to #coordinator"
+  assert_equal "$(section Alerts)" "- waits: stacks waited 65 minutes for room in the last 24 hours, over an hour (3 waits, 0 not admitted)"
 }
 
-@test "a failed removal is an alert, posted with Docker's reason as it gave it, the others still made, and the run exits 1" {
-  # A backslash in the reason reaches the report and the post unescaped.
+@test "a failed removal is an alert, with Docker's reason as it gave it, the others still made, and the run exits 1" {
+  # A backslash in the reason reaches the report unescaped.
   docker_fail 'compose down' 'Error response from daemon: removal of container nmtest-12822-backend-1 is already in progress on \\.\pipe\docker_engine'
   run_bin -1 --separate-stderr team-janitor
   local alert='removal: 3 removals failed: stack conventioner-4 (team, 0 B): docker compose down of conventioner-4 failed: Error response from daemon: removal of container nmtest-12822-backend-1 is already in progress on \\.\pipe\docker_engine'
 
-  [[ $(section Alerts) == "- $alert; "*"; posted to #coordinator" ]]
+  [[ $(section Alerts) == "- $alert; "* ]]
   assert_equal "$(section Removed | grep -c '^- could not remove ')" 3
   assert_equal "$(section Removed | tail -n 1)" "Removed nothing; 3 removals failed; kept 14 objects that are not the team's, 4.7 GB."
-  [[ $(posts) == "Docker on home-pc: $alert; "* ]]
+  assert_equal "$(stub_calls curl)" ""
   assert_contains "$stderr" "team-stack: could not remove stack conventioner-4 (team, 0 B): docker compose down of conventioner-4 failed"
   [[ $output == "1 alert: $alert; "* ]]
 }
@@ -212,34 +191,17 @@ wait_for() {
   [[ $output == "No alerts. The reaper failed: docker system df failed: $reason. Disk: "* ]]
 }
 
-@test "a second run on the same day replaces the day's report and posts no alert kind already posted that day" {
+@test "a second run on the same day replaces the day's report with every alert it finds, posting none" {
   disk_free_gb 40
   run_bin -0 team-janitor
-  assert_equal "$(posts | wc -l)" 1
   docker_event oom conventioner-2-backend-1 60
   run_bin -0 team-janitor
-  assert_equal "$(ls "$JANITOR")" "$TODAY.md
-posted-$TODAY.json"
-  assert_equal "$(section Alerts | sed -E 's/: .*;/:;/')" "- disk:; already posted today
-- oom:; posted to #coordinator"
+  assert_equal "$(ls "$JANITOR")" "$TODAY.md"
+  assert_equal "$(section Alerts | sed -E 's/^(- [a-z]+): .*/\1/')" "- disk
+- oom"
   # The second run's reaper found nothing left to remove.
   assert_equal "$(section Removed)" "Nothing to remove; kept 14 objects that are not the team's, 4.7 GB."
-  assert_equal "$(posts | wc -l)" 2
-  [[ $(posts | tail -n 1) == "Docker on home-pc: oom: "* ]]
-  jq -e 'keys == ["disk", "oom"]' "$JANITOR/posted-$TODAY.json" >/dev/null
-}
-
-@test "a failed post is in the report and on stderr, is tried again on the next run, and fails nothing" {
-  disk_free_gb 40
-  discord_answers 503
-  run_bin -0 --separate-stderr team-janitor
-  local reason="curl: (22) The requested URL returned error: 503"
-  [[ $(section Alerts) == "- disk: "*"; the post to #coordinator failed: $reason" ]]
-  assert_equal "$stderr" "team-janitor: the post of the disk alert to #coordinator failed: $reason"
-  [[ ! -e $JANITOR/posted-$TODAY.json ]]
-  discord_answers
-  run_bin -0 team-janitor
-  [[ $(section Alerts) == "- disk: "*"; posted to #coordinator" ]]
+  assert_equal "$(stub_calls curl)" ""
 }
 
 @test "Docker not answering is in the report and the summary, nothing posted, exit 1" {
@@ -254,7 +216,7 @@ posted-$TODAY.json"
   assert_equal "$(stub_calls curl)" ""
 }
 
-@test "--dry-run runs the reaper's dry run, writes the day's dry-run report beside the real one, and posts nothing" {
+@test "--dry-run runs the reaper's dry run and writes the day's dry-run report beside the real one" {
   run_bin -0 team-janitor
   local real
   real=$(cat "$REPORT")
@@ -273,12 +235,11 @@ posted-$TODAY.json"
 ## Stacks
 ## Would remove
 ## Kept as not the team's"
-  [[ $(section Alerts "$dry") == "- disk: "*"; not posted (a dry run)" ]]
+  [[ $(section Alerts "$dry") == "- disk: "*"under 15% or 50 GB" ]]
   assert_equal "$(section 'Would remove' "$dry" | tail -n 1)" "Would remove 3 objects, 509.1 MB: 1 team stack (0 B), 2 gate stacks (509.1 MB); kept 14 objects that are not the team's, 4.7 GB."
   [[ $output == "1 alert: disk: "*". Would remove 3 objects, "*"Report: ~/.local/state/agent-team/janitor/$TODAY-dry-run.md." ]]
-  # Nothing removed, nothing posted, the real report untouched.
+  # Nothing removed, the real report untouched.
   if docker_calls | grep -E '^(compose -p [^ ]+ (down|stop)|volume rm|image rm|network rm)'; then return 1; fi
   assert_equal "$(stub_calls curl)" ""
-  [[ ! -e $JANITOR/posted-$TODAY.json ]]
   assert_equal "$(cat "$REPORT")" "$real"
 }

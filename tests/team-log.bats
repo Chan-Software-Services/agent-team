@@ -204,7 +204,7 @@ TABLE
   )
   actual=$(jq -r '.kinds | to_entries[] | [.key, ([.value.writer] | flatten | join(",")), (.value.required | keys_unsorted[])] | join(" ")' "$CONTRACT")
   assert_equal "$actual" "$expected"
-  assert_equal "$(jq -c '.kinds.launch.optional' "$CONTRACT")" '{"project":"string","branch":"string","machine":"string","category":"string","model":"string","model_from":["task","launch","config","registry","settings","default"],"effort":"string","effort_from":["config","settings","default"],"subagent_model":"string","subagent_effort":"string","request":"string","discord_message":"id","brief":"string","template":"string","admission":"string","past_ask":"array","ticket":"string","autocompact":"string"}'
+  assert_equal "$(jq -c '.kinds.launch.optional' "$CONTRACT")" '{"project":"string","branch":"string","machine":"string","category":"string","model":"string","model_from":["task","launch","config","registry","settings","default"],"effort":"string","effort_from":["config","settings","default"],"subagent_model":"string","subagent_effort":"string","request":"string","discord_message":"id","brief":"string","template":"string","admission":"string","past_ask":"array","ticket":"string","autocompact":"string","autocompact_arm":"string"}'
   assert_equal "$(jq -c '.kinds.review.required.verdict' "$CONTRACT")" '["pass","findings"]'
   assert_equal "$(jq -c '.kinds.answered.optional' "$CONTRACT")" '{"discord_message":"id","item":"number"}'
   assert_equal "$(jq -c '.kinds.asked.optional' "$CONTRACT")" '{"discord_message":"id","script":"string","sha256":"string","tickets":"array"}'
@@ -274,7 +274,7 @@ TABLE
   grep -Eq '^  walk-note +team-thread, team-ui +-; optional discord_message \(id\)  \(a message of Daniel.s on the walk that is on.*never its words.*\)$' <<<"$output"
   grep -Eq '^  walk +team-ui +state \(on\|off\); optional thread \(interview\), reseeded \(id\), reseeded_port \(number\)  \(a manual QC walk of the task.*team-ui --walk.*\)$' <<<"$output"
   grep -Eq '^  merge-approved +team-log +url, discord_message \(id\); optional head; pushed at once  \(.*team-log requires head of every new line.*\)$' <<<"$output"
-  grep -Eq '^  launch +team-worker +role, session, worktree, toolkits \(list\); optional project, branch, machine, category, model, model_from \(task\|launch\|config\|registry\|settings\|default\), effort, effort_from \(config\|settings\|default\), subagent_model, subagent_effort, request, discord_message \(id\), brief, template, admission, past_ask \(list\), ticket, autocompact  \(request is the link to Daniel.s Discord message, on an ops launch, and discord_message its id, a message no other ops launch ran on \(team-worker refuses one that did\), which only an ops launch carries; category is the session.s category in the team home.s models.toml .*; model is the model the session was launched on, and model_from where it came from: .*config \(the line of models.toml for its category.*; effort is the effort the session was launched on, and effort_from where it came from: config .*; autocompact is the auto-compaction window the builder launched with .*; admission is the id of the capacity admission the launch was made on \(team-capacity admit.s first line\), absent on T0, ops and a launch from before 2026-11-11; past_ask is the ids of the open asks the launch went past \(team-worker --past-ask\), which then park nothing, absent when it names none; ticket is the two-digit number of the ticket whose ticket worktree a builder launched in .*\)$' <<<"$output"
+  grep -Eq '^  launch +team-worker +role, session, worktree, toolkits \(list\); optional project, branch, machine, category, model, model_from \(task\|launch\|config\|registry\|settings\|default\), effort, effort_from \(config\|settings\|default\), subagent_model, subagent_effort, request, discord_message \(id\), brief, template, admission, past_ask \(list\), ticket, autocompact, autocompact_arm  \(request is the link to Daniel.s Discord message, on an ops launch, and discord_message its id, a message no other ops launch ran on \(team-worker refuses one that did\), which only an ops launch carries; category is the session.s category in the team home.s models.toml .*; model is the model the session was launched on, and model_from where it came from: .*config \(the line of models.toml for its category.*; effort is the effort the session was launched on, and effort_from where it came from: config .*; autocompact is the auto-compaction window the builder launched with .*; autocompact_arm is the arm of the builders. autocompaction trial the builder ran in .*; admission is the id of the capacity admission the launch was made on \(team-capacity admit.s first line\), absent on T0, ops and a launch from before 2026-11-11; past_ask is the ids of the open asks the launch went past \(team-worker --past-ask\), which then park nothing, absent when it names none; ticket is the two-digit number of the ticket whose ticket worktree a builder launched in .*\)$' <<<"$output"
   grep -Eq '^  answered +team-log, team-answer +id, answer; optional discord_message \(id\), item \(number\); pushed at once  \(Daniel.s answer to the asked of its id; .*never logged twice for one ask; item: .*team-answer --item alone\)$' <<<"$output"
   grep -Eq '^  asked +team-log, team-ask +id, text; optional discord_message \(id\), script, sha256, tickets \(list\)  \(a decision put to Daniel, which parks the task by itself until it is answered .*script and sha256: .*together.*team-run-approved.*tickets: .*team-ask --tickets.*\)$' <<<"$output"
   grep -Eq '^  ran +team-run-approved +id, exit \(number\); pushed at once  \(.*\)$' <<<"$output"
@@ -2359,7 +2359,7 @@ $(carried 02 "$HEAD_A")
   logs_events "{\"task\":\"T7\",\"event\":\"pr\",\"url\":\"$URL\",\"head\":\"$HEAD_B\"}" --from-message "T7 PR $URL"
 }
 
-@test "a PR carries only its phase's tickets, the earliest of its project or the first its latest merged part left, never one done, running or with a box open outside a fenced block" {
+@test "a PR carries only its phase's tickets, the earliest of its project or the first its latest merged part left, never one done, built, running or with a box open outside a fenced block" {
   open_t7
   launched T7 builder b0000001 brief
   # A deliverer's PR once its phase's tickets are done carries no ticket of a later phase.
@@ -2378,6 +2378,11 @@ $(carried 02 "$HEAD_A")
   ticket_file proj 06-six None 'Phase: 3'
   # A box quoted in a fenced code block is no box of the ticket's.
   ticket_file proj 07-fenced None 'Phase: 2' '- [x] built' '```text' '- [ ] a quoted box' '```' '~~~' '1. [ ] another' '~~~'
+  # Built: logged done in a ticket worktree still open, with no head, so not on the PR's branch.
+  ticket_file proj 08-built None 'Phase: 2' '- [x] built'
+  jq -cn --arg wt "$BATS_TEST_TMPDIR/w/proj--08" '{ts: (now | todate), task: "T7", event: "worktree-added", project: "proj",
+    branch: "feat/T7-x--08", base: "feat/T7-x", base_sha: "0123456", worktree: $wt, ticket: "08"},
+    {ts: (now | todate), task: "T7", event: "ticket-done", ticket: "08", commits: ["0a1b2c3"]}' -c >>"$TEAM_HOME/ledger.jsonl"
   on_github "$URL" "$HEAD_B" feat/T7-x
   logs_events "$(carried 02 "$HEAD_B")
 $(carried 05 "$HEAD_B")

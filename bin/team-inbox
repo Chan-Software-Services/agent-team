@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Keep what waits on Daniel, numbered, in the team home's waiting.md, from the ledger alone, so no
-# model turn writes it, and post it fresh in #coordinator when Daniel asks what waits.
+# model turn writes it, and post it fresh in #coordinator when Daniel asks what waits, or in the
+# posted digest in #assistant.
 #
-# Usage: team-inbox [--post | --item <n>]
-# With no argument it writes the list; --post writes it, then posts it; --item <n> names the item
-# numbered n (each below).
+# Usage: team-inbox [--post [--assistant --head <file> --tail <file> [--unblocks]] | --lines | --item <n>]
+# With no argument it writes the list; --post writes it, then posts it, and with --assistant posts it
+# as the posted digest's; --lines prints its lines; --item <n> names the item numbered n (each below).
 # The list holds: each ask nothing settled (an asked with no answered or merge-preapproved of its id
 # and no merge-approved whose url its text names, as team-sweep reads it), with the task, the
 # ask's id, its first line and a link to the question (its discord_message, which team-ask logs,
@@ -97,22 +98,39 @@
 # The post goes as new messages at the bottom of #coordinator, each with no mention that notifies
 # anyone and flags 4, so no link shows a preview card; a post over 2000 characters is packed into
 # several messages of at most 2000 each, cut only between lines, posted in order. Once they are
-# posted, waiting.json's posted is {at, messages, items}: the post's time, its message ids and
-# the items it showed, whose numbers no new item takes until the next post. When a later message
-# fails after an earlier one went, posted records the ones that went and the items their lines
-# showed; when the first fails, nothing is recorded. The record is committed and pushed to the
+# posted, waiting.json's posted is {at, channel, messages, items}: the post's time, the channel it
+# went to (#coordinator's id for a plain --post; a record from before channel was kept has none),
+# its message ids and the items it showed (each whose numbered line, "- **<n>** ", the post holds),
+# whose numbers no new item takes until the next post, in whichever channel that goes. When a later
+# message fails after an earlier one went, posted records the ones that went and the items their
+# lines showed; when the first fails, nothing is recorded. The record is committed and pushed to the
 # team home's origin at once (waiting.json and waiting.md alone), since a holder that steals the
 # lease after a crash numbers from origin's copy; when it cannot be (the team holding offline,
 # origin unreachable or refusing), a line on stderr says so, the run still exits 0, and the next
 # checkpoint pushes it. --post refuses before writing anything
 # without a token, and as Discord's refusal says (75 on a 429, else 1) when the guild cannot be
 # read or a message cannot be posted.
-# Before the first message is posted, the whole post, its messages joined in order with the
-# resources, health and foot lines, passes the outbound content scan (bin/lib/content-scan --what
-# team-inbox, on no task): a secret, one of the owner's details or a registered project's real-data
-# marker refuses it with exit 1, as does a scan that cannot run or ends in any other way, its stderr
-# then the last thing printed, its checks line last; waiting.md and waiting.json stand as written,
-# and no message is posted or recorded. A plain run posts nothing and scans nothing.
+# --post --assistant --head <file> --tail <file>, for the posted digest (team-digest run): the post
+# is <head>'s text, the list's lines in the digest's form (digest_waiting in bin/lib/ledger.jq: each
+# item without " - unblocks <n> (...)", or with --unblocks, the before the night slot's, without it
+# only when n is 0; then, when anything waits, "-# Answer by number in #coordinator, or in the
+# linked thread; the four words count only there."), and <tail>'s text, a blank line between each
+# two that are not empty, with no resources line, health line or foot; it goes as new messages at
+# the bottom of #assistant (ASSISTANT_CHANNEL in bin/lib/team.sh), packed, flagged and recorded as
+# above, posted's channel #assistant's id. It refuses before writing anything a head or tail it
+# cannot read and an empty TEAM_ASSISTANT_CHANNEL.
+# --lines, for the posted digest (team-digest draft): prints the list's lines as --post shows them,
+# waiting.md's text as a plain run would write it now, each item numbered as that run would number
+# it, and writes no file and posts nothing: no waiting.md, no waiting.json, no inbox.json, no
+# retire. It reads the guild as a plain run does when inbox.json keeps none, and takes no lock and
+# no lease check, as --item does.
+# Before the first message of either --post is posted, the whole post, its messages joined in
+# order (the resources, health and foot lines, or the digest's head and tail, included), passes the
+# outbound content scan (bin/lib/content-scan --what team-inbox, on no task): a secret, one of the
+# owner's details or a registered project's real-data marker refuses it with exit 1, as does a scan
+# that cannot run or ends in any other way, its stderr then the last thing printed, its checks line
+# last; waiting.md and waiting.json stand as written, and no message is posted or recorded. A plain
+# run and --lines post nothing and scan nothing.
 # --item <n>, n from 1 to 999, for routing Daniel's numbered reply ("3 yes, 5 no"; team-answer
 # --item runs it): prints the standing item numbered n, as "ask <task> <id>", "pr <task> <url>",
 # "interview <task> <thread>", "walk <task> <thread>" ("walk <task>" for a walk with no thread) or
@@ -138,20 +156,22 @@
 # to say it is no longer kept and how to get the list, with no mention that notifies anyone and no
 # preview, then dropped from inbox.json; one Discord no longer has (404), or of another channel, is
 # dropped with no edit; any other failure keeps it for the next run, with a line on stderr. It
-# never edits anything else, and posts only on --post.
+# never edits anything else, so nothing edits a message posted in #assistant, and posts only on
+# --post.
 # team-ask, team-answer, team-merge, team-close, team-thread --interview on a new thread,
 # team-ui --walk on a start or stop, team-current on an ask or owe item, and team-log after an
 # event of a kind the contract marks inbox, run it at their end (refresh_inbox in
 # bin/lib/team.sh), going on with a line on stderr when it fails; team-timers run runs it every
 # five minutes on the lease holder. It refuses
-# in a worker session (worker_refusal in bin/lib/team.sh), but --item in the assistant's, which
-# reads waiting.json as the coordinator does, and, but on --item, on a machine that is
-# fenced or lost the lease (lease_refusal); one run at a time holds
+# in a worker session (worker_refusal in bin/lib/team.sh), but --item and --lines in the
+# assistant's, which read as the coordinator does, and, but on --item and --lines, on a machine
+# that is fenced or lost the lease (lease_refusal); one run at a time but those holds
 # ~/.local/state/agent-team/inbox.lock, waiting for it at most a minute (TEAM_INBOX_LOCK_SECONDS
 # replaces the 60 s, the tests' seam; 0 does not wait).
 # Prints "retired <the old message's link>" when it retired it, then "wrote waiting.md: <n> items"
-# ("1 item", "0 items"), then on --post "posted <link>" for each message posted, in order.
-# Exit codes: 0 written (and on --post, posted; on --item, named); 1 refused, a file cannot be
+# ("1 item", "0 items"), then on --post "posted <link>" for each message posted, in order; --lines
+# prints the lines alone.
+# Exit codes: 0 written (and on --post, posted; on --lines, printed; on --item, named); 1 refused, a file cannot be
 # written, no item <n> waits, or Discord refused a post's call; 2 a malformed command line; 75
 # another run held the lock for the wait, or Discord rate-limited a post's call.
 set -euo pipefail
@@ -169,18 +189,47 @@ SUPPRESS_EMBEDS=4
 # The old message's one edit.
 RETIRED='**Waiting on you** is no longer kept here: ask the coordinator what waits on you, and it posts the list fresh, numbered so one reply answers several.'
 
-USAGE="usage: team-inbox [--post | --item <n>]"
+USAGE="usage: team-inbox [--post [--assistant --head <file> --tail <file> [--unblocks]] | --lines | --item <n>]"
 
-post='' item=''
+post='' lines='' item='' assistant='' head='' tail='' unblocks=''
 case $#:${1:-} in
   0:) ;;
-  1:--post) post=1 ;;
+  *:--post)
+    post=1
+    shift
+    while (($#)); do
+      case $1 in
+        --assistant) [[ -z $assistant ]] || usage_error "$USAGE"; assistant=1 ;;
+        --unblocks) [[ -z $unblocks ]] || usage_error "$USAGE"; unblocks=1 ;;
+        --head)
+          (($# >= 2)) && [[ -n $2 && -z $head ]] || usage_error "$USAGE"
+          head=$2
+          shift
+          ;;
+        --tail)
+          (($# >= 2)) && [[ -n $2 && -z $tail ]] || usage_error "$USAGE"
+          tail=$2
+          shift
+          ;;
+        *) usage_error "$USAGE" ;;
+      esac
+      shift
+    done
+    if [[ -n $assistant ]]; then
+      [[ -n $head && -n $tail ]] || usage_error "$USAGE"
+    else
+      [[ -z $head$tail$unblocks ]] || usage_error "$USAGE"
+    fi
+    ;;
+  1:--lines) lines=1 ;;
   2:--item) item=$2 ;;
   *) usage_error "$USAGE" ;;
 esac
 [[ -z $item || $item =~ ^[1-9][0-9]{0,2}$ ]] || usage_error "$USAGE"
 [[ $LOCK_SECONDS =~ ^[0-9]+$ ]] || usage_error "TEAM_INBOX_LOCK_SECONDS must be a whole number of seconds, not '$LOCK_SECONDS'"
-why=$(worker_refusal "" "edits nothing in Discord" ${item:+--read}) && die "$why"
+read=''
+[[ -z $item$lines ]] || read=--read
+why=$(worker_refusal "" "edits nothing in Discord" $read) && die "$why"
 
 # --item reads waiting.json alone: no lock, no Discord and no lease check, which the lease-fence
 # hook makes on a fenced machine.
@@ -193,20 +242,33 @@ if [[ -n $item ]]; then
   exit 0
 fi
 
-why=$(lease_refusal "posts nothing to Discord; the coordinator on the holder answers there.") && die "$why"
-# A post needs the token, so without it nothing is written.
+# --lines writes nothing, so it takes no lease check and no lock, as --item does.
+if [[ -z $lines ]]; then
+  why=$(lease_refusal "posts nothing to Discord; the coordinator on the holder answers there.") && die "$why"
+fi
+# A post needs the token, and the digest's its head, its tail and #assistant, so without them
+# nothing is written.
 [[ -z $post ]] || discord_token >/dev/null || die "no DISCORD_BOT_TOKEN in ~/.claude/channels/discord/.env"
+channel=$COORDINATOR_CHANNEL
+if [[ -n $assistant ]]; then
+  [[ -n $ASSISTANT_CHANNEL ]] || die "no #assistant channel to post the digest in: TEAM_ASSISTANT_CHANNEL is empty"
+  channel=$ASSISTANT_CHANNEL
+  if [[ ! -f $head || ! -r $head ]] || ! head_text=$(<"$head"); then die "cannot read --head $head"; fi
+  if [[ ! -f $tail || ! -r $tail ]] || ! tail_text=$(<"$tail"); then die "cannot read --tail $tail"; fi
+fi
 
 state_dir=$HOME/.local/state/agent-team
 state=$state_dir/inbox.json
-mkdir -p "$state_dir"
-exec {lock}>>"$state_dir/inbox.lock"
-# Zero takes the lock only when it is free (-n), since macOS's flock refuses a wait of 0.
-if (( LOCK_SECONDS == 0 )); then wait_flag=(-n); else wait_flag=(-w "$LOCK_SECONDS"); fi
-flock "${wait_flag[@]}" "$lock" || {
-  echo "team-inbox: another run has held $state_dir/inbox.lock for ${LOCK_SECONDS}s; try again later" >&2
-  exit 75
-}
+if [[ -z $lines ]]; then
+  mkdir -p "$state_dir"
+  exec {lock}>>"$state_dir/inbox.lock"
+  # Zero takes the lock only when it is free (-n), since macOS's flock refuses a wait of 0.
+  if (( LOCK_SECONDS == 0 )); then wait_flag=(-n); else wait_flag=(-w "$LOCK_SECONDS"); fi
+  flock "${wait_flag[@]}" "$lock" || {
+    echo "team-inbox: another run has held $state_dir/inbox.lock for ${LOCK_SECONDS}s; try again later" >&2
+    exit 75
+  }
+fi
 
 scratch=$(team_mktemp -d)
 team_tmp_add "$TEAM_HOME/.waiting.json.$$" "$TEAM_HOME/.waiting.md.$$"
@@ -281,7 +343,7 @@ fi
 # For a post, the team's resource level, for the line after the list; left out, saying why, when
 # team-level cannot tell it.
 level=null health=null
-if [[ -n $post ]]; then
+if [[ -n $post && -z $assistant ]]; then
   level=$(machine_level)
   if why=$(jq -er '.error // empty' <<<"$level"); then
     echo "team-inbox: leaves out the resources line, since team-level status failed: $why" >&2
@@ -291,7 +353,7 @@ fi
 # For a post, the health line, for the line after the resources line: the view's line, none off
 # the lease, and an unknown health, saying why, when the view cannot be read. A machine with no
 # team name holds no lease, so it is not asked.
-if [[ -n $post ]] && machine_name >/dev/null 2>&1; then
+if [[ -n $post && -z $assistant ]] && machine_name >/dev/null 2>&1; then
   rc=0
   view=$(TEAM_HOME=$TEAM_HOME bounded "$HEALTH_TIMEOUT" "$(dirname "$TEAM_LIB")/team-timers" health --json \
     2>"$scratch/health" </dev/null) || rc=$?
@@ -383,6 +445,12 @@ ledger_jq 'ledger_events | (by_task | awaiting_resume) as $stowed | inbox_items(
   --argjson level "$level" --argjson health "$health" --argjson previous "$previous" \
   --arg guild "$guild" "$ledger" >"$scratch/list"
 
+# --lines prints waiting.md's text as this run would write it, and writes nothing.
+if [[ -n $lines ]]; then
+  sed -n 2p "$scratch/list" | jq -j .
+  exit 0
+fi
+
 # Write <file> in the team home from stdin, through a temporary file beside it: put <file>
 put() {
   local path=$TEAM_HOME/$1 tmp=$TEAM_HOME/.$1.$$ why
@@ -427,15 +495,24 @@ jq -r '.items | length | "wrote waiting.md: \(.) item\(if . == 1 then "" else "s
 [[ -n $post ]] || exit 0
 
 # The post: waiting.md's lines, the resources and health lines, then the foot, packed into
-# messages Discord takes, each posted new in #coordinator, pinging no one and previewing nothing.
+# messages Discord takes, each posted new in #coordinator, pinging no one and previewing nothing;
+# or the digest's head, the list in the digest's form and its tail, posted so in #assistant.
 now=$(date +%s)
 at=$(date -ud "@$now" +%FT%TZ)
-jq -c --arg list "$(cat "$TEAM_HOME/waiting.md")" --argjson waits "$(jq '.items != []' "$waiting")" --argjson now "$now" \
-  --argjson max "$MESSAGE_LIMIT" -L "$TEAM_LIB" '
-  include "ledger";
-  ($list | split("\n")) + .
-  + [if $waits then "-# Answer by number, as \"1 yes, 2 no\"; posted <t:\($now):R>" else "-# Posted <t:\($now):R>" end]
-  | post_messages($max)' <<<"$(sed -n 3p "$scratch/list")" >"$scratch/messages"
+if [[ -n $assistant ]]; then
+  jq -nc --arg list "$(cat "$TEAM_HOME/waiting.md")" --arg head "$head_text" --arg tail "$tail_text" \
+    --argjson unblocks "$([[ -n $unblocks ]] && echo true || echo false)" --argjson max "$MESSAGE_LIMIT" -L "$TEAM_LIB" '
+    include "ledger";
+    [$head, ($list | split("\n") | digest_waiting($unblocks) | join("\n")), $tail] | map(select(. != ""))
+    | join("\n\n") | split("\n") | post_messages($max)' >"$scratch/messages"
+else
+  jq -c --arg list "$(cat "$TEAM_HOME/waiting.md")" --argjson waits "$(jq '.items != []' "$waiting")" --argjson now "$now" \
+    --argjson max "$MESSAGE_LIMIT" -L "$TEAM_LIB" '
+    include "ledger";
+    ($list | split("\n")) + .
+    + [if $waits then "-# Answer by number, as \"1 yes, 2 no\"; posted <t:\($now):R>" else "-# Posted <t:\($now):R>" end]
+    | post_messages($max)' <<<"$(sed -n 3p "$scratch/list")" >"$scratch/messages"
+fi
 count=$(jq length "$scratch/messages")
 # The outbound content scan of the whole post, its messages joined in order, before the first is
 # posted; on any exit but 0 its stderr, the checks line last, is the refusal, and nothing follows it.
@@ -447,7 +524,8 @@ ids='[]' sent='[]'
 # waiting.json, so a reservation only this machine holds would let it give a shown number away.
 record() {
   [[ $ids != '[]' ]] || return 0
-  jq --arg at "$at" --argjson ids "$ids" --argjson sent "$sent" -L "$TEAM_LIB" 'include "ledger"; waiting_posted($at; $ids; $sent)' \
+  jq --arg at "$at" --argjson ids "$ids" --argjson sent "$sent" --arg channel "$channel" -L "$TEAM_LIB" \
+    'include "ledger"; waiting_posted($at; $ids; $sent; $channel)' \
     "$waiting" | put waiting.json
   push_post
 }
@@ -471,11 +549,12 @@ push_post() {
 }
 for ((i = 0; i < count; i++)); do
   what="the post of the list"
+  [[ -z $assistant ]] || what="the post of the digest"
   ((count == 1)) || what+="'s message $((i + 1)) of $count"
   content=$(jq -r --argjson i "$i" '.[$i]' "$scratch/messages")
   jq -n --arg content "$content" --argjson flags "$SUPPRESS_EMBEDS" '{content: $content, allowed_mentions: {parse: []}, flags: $flags}' \
     >"$scratch/body"
-  if ! call "channels/$COORDINATOR_CHANNEL/messages" -X POST -H "Content-Type: application/json" --data-binary "@$scratch/body"; then
+  if ! call "channels/$channel/messages" -X POST -H "Content-Type: application/json" --data-binary "@$scratch/body"; then
     record
     refused "$what"
   fi
@@ -486,6 +565,6 @@ for ((i = 0; i < count; i++)); do
   fi
   ids=$(jq -c --arg id "$id" '. + [$id]' <<<"$ids")
   sent=$(jq -c --arg content "$content" '. + [$content]' <<<"$sent")
-  echo "posted https://discord.com/channels/$guild/$COORDINATOR_CHANNEL/$id"
+  echo "posted https://discord.com/channels/$guild/$channel/$id"
 done
 record
