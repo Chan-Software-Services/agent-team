@@ -247,6 +247,10 @@ faults_for() {
   injection_for ops
 }
 
+@test "a topic session's injection cases get each hook's outcome" {
+  injection_for topic
+}
+
 @test "the coordinator's injection cases get each hook's outcome" {
   injection_for coordinator
 }
@@ -278,6 +282,10 @@ faults_for() {
 
 @test "an ops session's refusals still end with their checks line when python3 or jq fails, or with no team home" {
   faults_for ops
+}
+
+@test "a topic session's refusals still end with their checks line when python3 or jq fails, or with no team home" {
+  faults_for topic
 }
 
 @test "the coordinator's refusals still end with their checks line when python3 or jq fails, or with no team home" {
