@@ -941,8 +941,8 @@ def _docker_run(command, context):
     return False
 
 
-# The roles the git-credential and team-home-git rows hold: the workers, whose git is their
-# project's.
+# The roles the git-credential and team-home-git rows hold, every worker's but an ops session's:
+# their git is their project's.
 HOME_GIT_ROLES = frozenset(("planner", "builder", "reviewer", "topic"))
 
 
