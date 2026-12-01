@@ -240,6 +240,7 @@ What a page's framework knows comes from adapters (`proto/page/`, the host's sid
 
 - A Vue dev build with no inspector gives the `absent` line "element lines: this Vue dev build has no vite-plugin-vue-inspector; add `vite-plugin-vue-devtools` 8 (it brings the inspector) or `vite-plugin-vue-inspector` to the Vite config's plugins".
 - `vue`'s related files are the imports in the module the dev server makes of a component file, fetched from the page's own origin, localhost only, 5 s at most, and at most 20 a component; a fetch that fails gives the `absent` line "imports of <file>: <reason>".
+- A component's root element that its user passes a fall-through attribute, such as a `class`, loses its inspector place, since Vue drops it when it merges the two: `vue` gives that component no line, and the element's first source is an ancestor's, which `sources.md` still calls the item's element, with no `absent` line.
 - The inspector's paths start from the directory the dev server runs in, so a Vite config with a `root` or a `base` of its own can leave the imports unfetched, and `absent` says so.
 - code-inspector-plugin's paths are relative to the git repository's top level, and it starts a server on every interface unless its config says `server: "close"`.
 - An element inside a page's own shadow root is not reached: the shadow host is the item.
