@@ -31,8 +31,8 @@ SESSION=0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
 OTHER_SESSION=11111111-2222-4333-8444-555555555555
 
 # The sessions' world: this machine, home-pc, holds the lease on a bare origin; a worktree with a
-# task directory and a link .scratch/code to its front-end/, the session's job directory, a task's directory in the team home, the read
-# session's directory and its log directory; the assistant's channel and a thread of it in its
+# task directory and a link .scratch/code to its front-end/, the session's job directory, a task's
+# directory in the team home, the read session's directory and its log directory; the assistant's channel and a thread of it in its
 # thread list, and another text channel and a thread of that, which a fake Discord answers (GET
 # channels/<id>, which the Discord guard reads at every call), failing to connect for any other
 # id; a report the assistant may attach, and a link beside it to the Discord token, which it may
