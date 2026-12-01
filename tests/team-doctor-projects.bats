@@ -50,7 +50,8 @@ PASS changes site: the primary checkout is clean"
   git -C "${CONVENTIONER:?}" worktree add -q --detach "$SITE"
   # The whole doctor, since the last assertion reads every line.
   TEAM_DOCTOR_CHECKS='' run_bin -1 team-doctor
-  assert_equal "$(grep -E ' site: ' <<<"$output")" "FAIL checkout site: ~/projects/site is a worktree of ~/projects/Conventioner, not a primary checkout; fix: move it aside, then $clone"
+  # The content scan's own line for site is no projects line.
+  assert_equal "$(grep -E ' site: ' <<<"$output" | grep -v '^PASS content scan site: ')" "FAIL checkout site: ~/projects/site is a worktree of ~/projects/Conventioner, not a primary checkout; fix: move it aside, then $clone"
   # Nothing else fails; team-config sees the worktree as site's checkout, with no memory set up.
   assert_equal "$(grep -v '^PASS ' <<<"$output" | grep -v ' site: ' || true)" "WARN memory: memory site setting missing; fix: team-config apply"
   # A worktree shows its checkout's origin, so a moved one there is Conventioner's line alone.
