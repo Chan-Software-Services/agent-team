@@ -100,9 +100,11 @@ command the text runs (simple_commands: those in a group, a substitution, a pipe
 too): the assignments before its name, env's and an array element's (X[0]=1, its subscript one
 bracket pair as Bash's lexer reads it there, blanks, quotes, nested brackets and operators in it,
 kept as written: X[ 0 ]=1, X[;]=1) among them, since Bash runs the command after one it refuses
-(env takes any word holding an = that no option before it takes as its value as an assignment,
-whatever its name, as spring.profiles.active=test: one that is no shell assignment stays among
-env's own words, passed as an assignment is);
+(env takes a word holding an = as an assignment, whatever its name, as
+spring.profiles.active=test, unless an option before it takes it as its value: the walk passes
+each such word behind env, whatever comes before it, so what env runs is read past it, and one
+that is no shell assignment stays among env's own words; a word whose text before its first =
+holds a $, a backtick or a quote is none, since the shell may turn it into an option);
 its words from the name of what runs on, past the wrappers env, command, builtin, exec, nohup,
 time, nice, ionice, stdbuf, timeout, setsid, sudo, doas, xargs, parallel, watch and flock with
 their options (env's lone - among them; command's, and time's -p and --, take no value, so
@@ -1578,8 +1580,21 @@ def _string_option(word, shorts, longs, options, values):
 
 def env_assignment(word):
     """Whether env takes a word as an assignment: no option, holding an = (GNU env reads every
-    such operand as one, whatever its name)."""
-    return "=" in word and not word.startswith("-")
+    such operand as one, whatever its name), but for one whose text before its first = holds a $,
+    a backtick or a quote, which the shell may turn into an option or another word."""
+    name, eq, _ = word.partition("=")
+    return bool(eq) and not word.startswith("-") and not any(c in name for c in "$`'\"")
+
+
+def env_string(wrapper):
+    """The string an env wrapper's -S (or --split-string) gives it, as written in its words, or
+    None when it has none."""
+    words = list(wrapper[1:]) if wrapper and os.path.basename(wrapper[0]) == "env" else []
+    for k, word in enumerate(words):
+        string = _string_option(word, *STRING_OPTIONS["env"])
+        if string is not None:
+            return string or (words[k + 1] if k + 1 < len(words) else "")
+    return None
 
 
 def _assigned(assignments):
@@ -1648,10 +1663,12 @@ def _command(words):
             if ASSIGNMENT.match(word):
                 assignments.append(word)
                 option = False
-            elif wrapper == "env" and not option and env_assignment(word):
+            elif wrapper == "env" and env_assignment(word):
                 # env takes any operand holding = as an assignment, a name no shell identifier
-                # (spring.profiles.active=test) too; one the shell's own assignments leave out.
-                pass
+                # (spring.profiles.active=test) too; one the shell's own assignments leave out. It
+                # is passed whether or not an option came before it (-v takes no value), so one
+                # ending in a tool's name never ends env's words.
+                option = False
             elif os.path.basename(word) in TOOLS | WRAPPERS:
                 break
             elif wrapper == "env" and word == "-":

@@ -164,7 +164,8 @@ passes_topic_guards() {
 
 # env takes a word holding an = as an assignment whatever its name, so what it runs after one is read.
 @test "a coordinator's command env runs after an assignment that is no shell one is refused" {
-  refuses "$COORDINATOR" "env X.Y=1 team-inbox" "env spring.profiles.active=test team-ask T1 x"
+  refuses "$COORDINATOR" "env X.Y=1 team-inbox" "env spring.profiles.active=test team-ask T1 x" \
+    "env -v X.Y=/tmp/find a.b=1 team-inbox"
 }
 
 @test "a call of another tool passes, and input it cannot read is refused, naming why" {
@@ -967,7 +968,7 @@ guard_in() {
 # call's text.
 @test "a worker's, topic session's or gate agent's git push, commit, fetch, merge, pull, update-ref or reset run in or at the team home, or a push into it, is refused" {
   mkdir -p "$TEAM_HOME/.git" "$TEAM_HOME/tasks" "$HOME/wt"
-  local role home=$TEAM_HOME nl=$'\n'
+  local role home=$TEAM_HOME nl=$'\n' cr=$'\r' vt=$'\v' ff=$'\f'
   for role in planner builder reviewer ops topic ""; do
     refuses_as "$role" "$HOME_GIT" "" \
       "git -C $home push --dry-run origin HEAD:refs/heads/wip/T0-probe" "git -C '$home' commit -m x" \
@@ -1000,7 +1001,7 @@ guard_in() {
       "env --chdir=/tmp/git -C $home git commit -m x" "env -C /tmp X=/tmp/git bash -c 'cd $home${nl}git commit -m x'" \
       "env X=/tmp/git GIT_SSH_COMMAND='ssh -v' --unset=Y git push $home HEAD:refs/heads/dev" \
       "env --chdir=/tmp X.Y=/tmp/git bash -c 'cd $home${nl}git commit -m x'" "env X.Y=1 git -C $home commit -m x" \
-      "env a.b=1 git push $home HEAD:refs/heads/dev"
+      "env a.b=1 git push $home HEAD:refs/heads/dev" "env -v X.Y=/tmp/find a.b=1 git -C $home commit -m x"
     # The same in a shape the row cannot read plainly, refused as one, naming the plain way.
     refuses_as "$role" "$HOME_GIT" "$HOME_GIT_WAY" \
       "env -0C$home git fetch" "git push -qo ci.skip $home HEAD:refs/heads/dev" "env -C $home bash -c 'git push'" \
@@ -1014,7 +1015,13 @@ guard_in() {
       "e=; env -C $home \$e git commit -m x" "d=--chdir=$home; env \$d git commit -m x" \
       "env -C $home \$(true) git push origin HEAD:refs/heads/dev" "env -S '-C $home sh -c \"git commit;true\"'" \
       "env -S '-C $home sh -c \"git fetch; git status\"'" "env -S '-C $home sh -c \"git commit>/dev/null\"'" \
-      "env -S '-C $home sh -c \"git fetch>log\"'" "e=; env -C $home \$e sh -c 'git commit>/dev/null'"
+      "env -S '-C $home sh -c \"git fetch>log\"'" "e=; env -C $home \$e sh -c 'git commit>/dev/null'" \
+      "env \"\$(echo --chdir=$home)\" git commit -m x" "d='-C $home X'; env \$d=1 git commit -m x" \
+      "env \${x:=-C} $home git commit -m x" "env -uX \"\$(echo --chdir=$home)\" git push origin HEAD:refs/heads/dev" \
+      "env --chdir=/tmp \$x=1 git commit -m x" "env -S '-C $home git${cr}commit -m x'" \
+      "env -S '-C $home git${vt}commit -m x'" "env -S '-C $home git${ff}fetch'" "env -S \$'-C $home git\\rcommit -m x'" \
+      "env -S 'git\\_-C\\_$home\\_commit'" "env -S '-C $home git\\_commit\\_-mx'" \
+      "env -S '-C $home sh -c \"git\\tcommit -m x\"'" "env -S 'X.Y=1 git -C $home commit -m x'"
   done
   # Closed by default (Daniel's decision): a git push or env the row cannot read plainly is
   # refused, wherever it runs, naming the plain way to write it.
@@ -1089,7 +1096,7 @@ guard_in() {
     "env -uNODE_OPTIONS git push origin feat/T1-x" "env --unset=NODE_OPTIONS git push origin feat/T1-x" \
     "env -C$HOME/wt git commit -m x" "env --chdir=$HOME/wt git commit -m x" \
     "env -C ~/wt curl -sf http://localhost:3000 && git -C ~/wt push origin feat/T1-x" \
-    "env X.Y=1 git -C ~/wt commit -m x"; do
+    "env X.Y=1 git -C ~/wt commit -m x" 'env X="$y" git commit -m x'; do
     for role in builder ops topic ""; do
       AGENT_TEAM_ROLE=$role guard -0 "$command"
       assert_equal "$stderr" ""
