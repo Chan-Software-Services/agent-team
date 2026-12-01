@@ -66,7 +66,9 @@
 #                    the builders' autocompaction trial (sops/model-trials.md) by arm, a task's the
 #                    autocompact_arm of its first builder launch by --until (none, in no row, when
 #                    that one logged none; T0's in none): its tasks with events or builder replies
-#                    in the window, their tickets done, reviews and those with findings, CI failures
+#                    in the window, their tickets done (a task's ticket-done events, or one per PR
+#                    it merged when it logged no ticket-done by --until, its PR carrying its
+#                    tickets), reviews and those with findings, CI failures
 #                    (each PR head a ci event says failed, at a wait or a findings round's look),
 #                    builder tokens and $w (subagents included) and builder compactions (as the
 #                    cache rebuilds table counts one), and each per ticket done
@@ -1871,12 +1873,15 @@ def build_report(opts):
     # autocompact_arm of its first builder launch by --until, none when that one logged none, and
     # each arm's row counts its tasks' tickets done, reviews, CI failures (a PR head whose checks a
     # ci event says failed, at a wait or a findings round's look), builder tokens and $w (subagents
-    # included) and builder compactions in the window. T0's builders are the load check's, in no arm.
+    # included) and builder compactions in the window. A task's tickets done are its ticket-done
+    # events, or for a task that logged none by --until (one whose PR carried its tickets), one per
+    # merged event, a PR it merged. T0's builders are the load check's, in no arm.
     first_builder = {}
     for e in launches:
         if e.get("role") == "builder" and e.get("task") != "T0" and e["_t"] <= until:
             first_builder.setdefault(e.get("task"), e)
     arm_of = {t: e["autocompact_arm"] for t, e in first_builder.items() if isinstance(e.get("autocompact_arm"), str)}
+    ticketed = {e.get("task") for e in ledger if e.get("event") == "ticket-done" and e["_t"] <= until}
     builder_arms = []
     for arm in sorted(set(arm_of.values()), key=lambda a: (int(re.sub(r"\D", "", a) or 0), a)):
         names = {t for t, a in arm_of.items() if a == arm}
@@ -1885,7 +1890,7 @@ def build_report(opts):
         tasks = {e.get("task") for e in evs} | {r["task"] for r in built}
         if not tasks:
             continue
-        tickets = sum(1 for e in evs if e.get("event") == "ticket-done")
+        tickets = sum(1 for e in evs if e.get("event") == ("ticket-done" if e.get("task") in ticketed else "merged"))
         reviews = [e for e in evs if e.get("event") == "review"]
         findings = sum(1 for e in reviews if e.get("verdict") == "findings")
         failures = len({(e.get("url"), e.get("head")) for e in evs if e.get("event") == "ci" and e.get("outcome") == "failed"})

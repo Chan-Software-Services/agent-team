@@ -775,6 +775,17 @@ arms_fixture() {
   assert_equal "$(q '[.builder_arms[].arm]')" '["250k"]'
   run_bin -0 team-tokens --until 2026-10-21T16:00Z --task T7
   assert_contains "$output" "## Builder autocompaction arms"$'\n\n'"No task of the autocompaction trial in the window."
+  # A task that logs no ticket-done counts one ticket per PR it merged: T8, in the 120k arm, one
+  # review and one merge, makes the arm's 3 reviews over 3 tickets.
+  launch_row 07:05:00 T8 builder g1g1g1g1 '{"model":"opus","autocompact":"120k","autocompact_arm":"120k"}'
+  ledger_row 09:00:00 T8 pr '{"url":"https://github.com/o/r/pull/8","head":"h8"}'
+  ledger_row 09:10:00 T8 review '{"verdict":"pass","head":"h8"}'
+  ledger_row 09:20:00 T8 merged '{"pr":8,"merge":"m8","head":"h8","by":"daniel"}'
+  report_json
+  assert_equal "$(q '.builder_arms[] | select(.arm == "120k") | [.tasks, .tickets_done, .reviews, .reviews_per_ticket]')" '[2,3,3,1]'
+  # One merged before the window counts in no window that leaves it out.
+  run_bin -0 team-tokens --until 2026-10-20T09:15Z --json
+  assert_equal "$(jq -c '.builder_arms[] | select(.arm == "120k") | [.tasks, .tickets_done, .reviews]' <<<"$output")" '[2,1,2]'
   run_bin -0 team-tokens --help
   assert_contains "$output" "builder autocompaction arms"
   assert_contains "$output" "builder_arms [{arm, tasks, tickets_done"
