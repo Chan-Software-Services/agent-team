@@ -2,11 +2,12 @@
 # ledger_append in such a session and by bin/hooks/ledger-relay, never run.
 #
 # A topic, planner or reviewer session's shell runs in confine.py's write domain, which refuses
-# every write to the team home, so the three kinds its scripts log (team-post's image-posted and
-# image-retracted, team-thread wait's and team-ui --capture's walk-note) go through a spool in the
-# session tmp, which the domain lets it write, to the hook, which Claude Code runs outside the
-# domain after each Bash call and at the session's stop, and which appends each to the ledger as
-# the script that spooled it once every check holds. No other kind is relayed, so a write-confined
+# every write to the team home but the task's ui/ directory, the ledger included, so the three
+# kinds its scripts log (team-post's image-posted and image-retracted, team-thread wait's and
+# team-ui --capture's walk-note) go through a spool in the session tmp, which the domain lets it
+# write, to the hook, which Claude Code runs outside the domain after each Bash call and at the
+# session's stop, and which appends each to the ledger as the script that spooled it once every
+# check holds. No other kind is relayed, so a write-confined
 # session logs nothing else, and a session that forges a spool line gets nothing appended.
 #
 # The spool is one line per event, {"writer": <script>, "event": <event>}, appended under an

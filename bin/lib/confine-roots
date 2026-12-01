@@ -1,9 +1,10 @@
 # The roots every confined session has beside its own: bin/lib/confine.py --session <file> lets
 # a worker's or gate agent's commands remove and rename a directory entry only under a root, and
 # each line here is one more, on every machine and for every task. A session's own roots are in
-# its session file, which bin/lib/confine-session wrote at its launch. A write-confined session
-# (a topic, planner or reviewer, whose session file names writes) gets none of these: its write
-# set, bin/lib/confine-writes, is the whole of what it may change.
+# its session file, which bin/lib/confine-session wrote at its launch. Where the kernel holds
+# writes (Landlock ABI 3 or more), a write-confined session (a topic, planner or reviewer, whose
+# session file names writes) gets none of these: its write set, bin/lib/confine-writes, is the
+# whole of what it may change; at ABI 2 it falls back to the remove-only domain with these roots.
 # One path per line, absolute or starting with ~/ for the home directory the session file names,
 # never the environment's HOME; a line naming nothing
 # on a machine is skipped there, and one naming a link or anything but a directory is refused.
