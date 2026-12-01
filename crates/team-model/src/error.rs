@@ -41,6 +41,8 @@ pub enum Reason {
     NotADoor(Adapter),
     NewerSchema { line: usize, version: u64 },
     UnreadableLine { line: usize, problem: String },
+    EffectDoneAlready(String),
+    EffectNoClaimStanding(String),
 }
 
 impl fmt::Display for Reason {
@@ -98,6 +100,10 @@ impl fmt::Display for Reason {
                     formatter,
                     "line {line} does not read as an event: {problem}"
                 )
+            }
+            Reason::EffectDoneAlready(key) => write!(formatter, "effect {key} is done already"),
+            Reason::EffectNoClaimStanding(key) => {
+                write!(formatter, "effect {key} has no claim standing")
             }
         }
     }
@@ -248,6 +254,14 @@ mod tests {
                     problem: "missing ts".to_owned(),
                 },
                 "line 4 does not read as an event: missing ts",
+            ),
+            (
+                Reason::EffectDoneAlready("merge T1 pr-1".to_owned()),
+                "effect merge T1 pr-1 is done already",
+            ),
+            (
+                Reason::EffectNoClaimStanding("merge T1 pr-1".to_owned()),
+                "effect merge T1 pr-1 has no claim standing",
             ),
         ];
         for (reason, words) in cases {

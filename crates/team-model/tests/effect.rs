@@ -1,0 +1,239 @@
+#![cfg(test)]
+
+use proptest::prelude::*;
+use team_model::effect::{
+    EffectInput, EffectKey, EffectRefusal, EffectState, Effects, TABLE, transition,
+};
+use team_model::error::{Class, Reason};
+use team_model::event::{EffectClaimed, EffectSettled, EffectSettledOutcome, EventKind};
+
+fn key(effect: &str, target: &str, name: &str) -> EffectKey {
+    EffectKey {
+        effect: effect.to_owned(),
+        target: target.to_owned(),
+        key: name.to_owned(),
+    }
+}
+
+fn claimed(key: &EffectKey) -> EventKind {
+    EventKind::EffectClaimed(EffectClaimed {
+        effect: key.effect.clone(),
+        target: key.target.clone(),
+        key: key.key.clone(),
+        note: None,
+    })
+}
+
+fn settled(key: &EffectKey, outcome: EffectSettledOutcome) -> EventKind {
+    EventKind::EffectSettled(EffectSettled {
+        effect: key.effect.clone(),
+        target: key.target.clone(),
+        key: key.key.clone(),
+        outcome,
+        detail: None,
+        note: None,
+    })
+}
+
+fn froms() -> Vec<Option<EffectState>> {
+    std::iter::once(None)
+        .chain(EffectState::ALL.iter().copied().map(Some))
+        .collect()
+}
+
+#[test]
+fn the_table_has_one_row_for_each_state_and_input_and_names_every_state_input_and_refusal() {
+    assert_eq!(TABLE.len(), froms().len() * EffectInput::ALL.len());
+    for from in froms() {
+        for input in EffectInput::ALL {
+            let rows = TABLE
+                .iter()
+                .filter(|row| row.from == from && row.input == *input)
+                .count();
+            assert_eq!(rows, 1, "{from:?} {input:?}");
+        }
+    }
+    for state in EffectState::ALL {
+        assert!(TABLE.iter().any(|row| row.to == Ok(*state)), "{state:?}");
+        assert_eq!(EffectState::from_name(state.name()), Some(*state));
+    }
+    for refusal in EffectRefusal::ALL {
+        assert!(
+            TABLE.iter().any(|row| row.to == Err(*refusal)),
+            "{refusal:?}"
+        );
+        assert_eq!(EffectRefusal::from_name(refusal.name()), Some(*refusal));
+    }
+    for input in EffectInput::ALL {
+        assert_eq!(EffectInput::from_name(input.name()), Some(*input));
+    }
+    assert_eq!(
+        EffectState::ALL
+            .iter()
+            .map(|state| state.name())
+            .collect::<Vec<_>>(),
+        ["claimed", "done", "failed"]
+    );
+}
+
+#[test]
+fn each_transition_of_the_effect_machine() {
+    let rows: Vec<String> = froms()
+        .into_iter()
+        .flat_map(|from| {
+            EffectInput::ALL.iter().map(move |input| {
+                let to = match transition(from, *input) {
+                    Some(Ok(state)) => state.name(),
+                    Some(Err(refusal)) => refusal.name(),
+                    None => "none",
+                };
+                format!(
+                    "{} {} {to}",
+                    from.map_or("unclaimed", EffectState::name),
+                    input.name()
+                )
+            })
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            "unclaimed claim claimed",
+            "unclaimed settle-done no-claim-standing",
+            "unclaimed settle-failed no-claim-standing",
+            "claimed claim claimed",
+            "claimed settle-done done",
+            "claimed settle-failed failed",
+            "done claim done-already",
+            "done settle-done no-claim-standing",
+            "done settle-failed no-claim-standing",
+            "failed claim claimed",
+            "failed settle-done no-claim-standing",
+            "failed settle-failed no-claim-standing"
+        ]
+    );
+}
+
+#[test]
+fn a_refused_step_is_refused_naming_the_effect_key_and_moves_nothing() {
+    let merge = key("merge", "T1", "pr-1");
+    assert_eq!(merge.to_string(), "merge T1 pr-1");
+    let mut effects = Effects::new();
+    let error = effects.step(&merge, EffectInput::SettleDone);
+    assert!(
+        error
+            .as_ref()
+            .is_err_and(|error| error.class == Class::Refused
+                && error.reason == Reason::EffectNoClaimStanding("merge T1 pr-1".to_owned())
+                && error.to_string() == "effect merge T1 pr-1 has no claim standing")
+    );
+    assert_eq!(effects.state(&merge), None);
+    assert_eq!(
+        effects.step(&merge, EffectInput::Claim),
+        Ok(EffectState::Claimed)
+    );
+    assert_eq!(
+        effects.step(&merge, EffectInput::SettleDone),
+        Ok(EffectState::Done)
+    );
+    let again = effects.step(&merge, EffectInput::Claim);
+    assert!(
+        again
+            .as_ref()
+            .is_err_and(|error| error.class == Class::Refused
+                && error.to_string() == "effect merge T1 pr-1 is done already"
+                && error.exit_code() == 1)
+    );
+    assert_eq!(effects.state(&merge), Some(EffectState::Done));
+}
+
+#[test]
+fn the_fold_reads_claims_and_settles_by_key_skips_refused_ones_and_other_events_and_names_the_interrupted()
+ {
+    let merge = key("merge", "T1", "pr-1");
+    let post = key("post", "T1", "m-2");
+    let label = key("label", "T2", "x");
+    let events = [
+        claimed(&merge),
+        EventKind::Unknown {
+            kind: "thread".to_owned(),
+        },
+        settled(&post, EffectSettledOutcome::Done),
+        claimed(&post),
+        settled(&merge, EffectSettledOutcome::Done),
+        claimed(&merge),
+        claimed(&label),
+        settled(&label, EffectSettledOutcome::Failed),
+        settled(&label, EffectSettledOutcome::Done),
+        EventKind::Unknown {
+            kind: "effect-claimed".to_owned(),
+        },
+    ];
+    let effects = Effects::fold(&events);
+    assert_eq!(
+        effects.keys(),
+        [
+            (merge.clone(), EffectState::Done),
+            (post.clone(), EffectState::Claimed),
+            (label.clone(), EffectState::Failed)
+        ]
+    );
+    assert_eq!(effects.interrupted(), [&post]);
+    let mut stepped = Effects::new();
+    for event in &events {
+        let _outcome = stepped.apply(event);
+    }
+    assert_eq!(stepped, effects);
+    let mut more = effects.clone();
+    assert_eq!(
+        more.apply(&claimed(&label)).and_then(Result::ok),
+        Some(EffectState::Claimed)
+    );
+    assert_eq!(more.interrupted(), [&post, &label]);
+    assert!(
+        more.apply(&EventKind::Unknown {
+            kind: "x".to_owned()
+        })
+        .is_none()
+    );
+}
+
+proptest! {
+    #[test]
+    fn the_machine_moves_only_along_its_table(
+        steps in prop::collection::vec((0..3usize, 0..3usize), 0..60),
+    ) {
+        let keys = [key("merge", "T1", "a"), key("merge", "T1", "b"), key("post", "T2", "a")];
+        let mut effects = Effects::new();
+        let mut model: Vec<Option<EffectState>> = vec![None; keys.len()];
+        for (which, input) in steps {
+            let input = EffectInput::ALL[input];
+            let before = model[which];
+            let row = TABLE.iter().find(|row| row.from == before && row.input == input);
+            prop_assert!(row.is_some());
+            let outcome = effects.step(&keys[which], input);
+            match row.map(|row| row.to) {
+                Some(Ok(state)) => {
+                    prop_assert_eq!(outcome, Ok(state));
+                    model[which] = Some(state);
+                }
+                Some(Err(refusal)) => {
+                    prop_assert_eq!(outcome, Err(refusal.error(&keys[which])));
+                }
+                None => prop_assert!(false),
+            }
+            for (known, state) in keys.iter().zip(&model) {
+                prop_assert_eq!(effects.state(known), *state);
+            }
+        }
+        let interrupted: Vec<&EffectKey> = keys
+            .iter()
+            .zip(&model)
+            .filter(|(_, state)| **state == Some(EffectState::Claimed))
+            .map(|(known, _)| known)
+            .collect();
+        let mut got = effects.interrupted();
+        got.sort();
+        prop_assert_eq!(got, interrupted);
+    }
+}

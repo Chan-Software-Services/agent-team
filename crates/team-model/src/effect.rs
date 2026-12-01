@@ -1,1 +1,235 @@
+use std::fmt;
 
+use crate::error::{Error, Reason};
+use crate::event::{EffectClaimed, EffectSettled, EffectSettledOutcome, EventKind};
+use crate::lifecycle::named;
+
+named! {
+    EffectState {
+        Claimed = "claimed",
+        Done = "done",
+        Failed = "failed",
+    },
+    EffectInput {
+        Claim = "claim",
+        SettleDone = "settle-done",
+        SettleFailed = "settle-failed",
+    },
+    EffectRefusal {
+        DoneAlready = "done-already",
+        NoClaimStanding = "no-claim-standing",
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct EffectKey {
+    pub effect: String,
+    pub target: String,
+    pub key: String,
+}
+
+impl fmt::Display for EffectKey {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{} {} {}", self.effect, self.target, self.key)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Transition {
+    pub from: Option<EffectState>,
+    pub input: EffectInput,
+    pub to: Result<EffectState, EffectRefusal>,
+}
+
+const fn row(
+    from: Option<EffectState>,
+    input: EffectInput,
+    to: Result<EffectState, EffectRefusal>,
+) -> Transition {
+    Transition { from, input, to }
+}
+
+pub static TABLE: &[Transition] = &[
+    row(None, EffectInput::Claim, Ok(EffectState::Claimed)),
+    row(
+        Some(EffectState::Claimed),
+        EffectInput::Claim,
+        Ok(EffectState::Claimed),
+    ),
+    row(
+        Some(EffectState::Failed),
+        EffectInput::Claim,
+        Ok(EffectState::Claimed),
+    ),
+    row(
+        Some(EffectState::Done),
+        EffectInput::Claim,
+        Err(EffectRefusal::DoneAlready),
+    ),
+    row(
+        None,
+        EffectInput::SettleDone,
+        Err(EffectRefusal::NoClaimStanding),
+    ),
+    row(
+        Some(EffectState::Claimed),
+        EffectInput::SettleDone,
+        Ok(EffectState::Done),
+    ),
+    row(
+        Some(EffectState::Done),
+        EffectInput::SettleDone,
+        Err(EffectRefusal::NoClaimStanding),
+    ),
+    row(
+        Some(EffectState::Failed),
+        EffectInput::SettleDone,
+        Err(EffectRefusal::NoClaimStanding),
+    ),
+    row(
+        None,
+        EffectInput::SettleFailed,
+        Err(EffectRefusal::NoClaimStanding),
+    ),
+    row(
+        Some(EffectState::Claimed),
+        EffectInput::SettleFailed,
+        Ok(EffectState::Failed),
+    ),
+    row(
+        Some(EffectState::Done),
+        EffectInput::SettleFailed,
+        Err(EffectRefusal::NoClaimStanding),
+    ),
+    row(
+        Some(EffectState::Failed),
+        EffectInput::SettleFailed,
+        Err(EffectRefusal::NoClaimStanding),
+    ),
+];
+
+#[must_use]
+pub fn transition(
+    from: Option<EffectState>,
+    input: EffectInput,
+) -> Option<Result<EffectState, EffectRefusal>> {
+    TABLE
+        .iter()
+        .find(|row| row.from == from && row.input == input)
+        .map(|row| row.to)
+}
+
+impl EffectRefusal {
+    #[must_use]
+    pub fn error(self, key: &EffectKey) -> Error {
+        let key = key.to_string();
+        Error::refused(match self {
+            EffectRefusal::DoneAlready => Reason::EffectDoneAlready(key),
+            EffectRefusal::NoClaimStanding => Reason::EffectNoClaimStanding(key),
+        })
+    }
+}
+
+impl EffectInput {
+    #[must_use]
+    pub fn of(kind: &EventKind) -> Option<(EffectKey, EffectInput)> {
+        if let EventKind::EffectClaimed(EffectClaimed {
+            effect,
+            target,
+            key,
+            ..
+        }) = kind
+        {
+            return Some((
+                EffectKey {
+                    effect: effect.clone(),
+                    target: target.clone(),
+                    key: key.clone(),
+                },
+                EffectInput::Claim,
+            ));
+        }
+        if let EventKind::EffectSettled(EffectSettled {
+            effect,
+            target,
+            key,
+            outcome,
+            ..
+        }) = kind
+        {
+            return Some((
+                EffectKey {
+                    effect: effect.clone(),
+                    target: target.clone(),
+                    key: key.clone(),
+                },
+                match outcome {
+                    EffectSettledOutcome::Done => EffectInput::SettleDone,
+                    EffectSettledOutcome::Failed => EffectInput::SettleFailed,
+                },
+            ));
+        }
+        None
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Effects {
+    keys: Vec<(EffectKey, EffectState)>,
+}
+
+impl Effects {
+    #[must_use]
+    pub fn new() -> Effects {
+        Effects::default()
+    }
+
+    #[must_use]
+    pub fn fold<'event>(events: impl IntoIterator<Item = &'event EventKind>) -> Effects {
+        let mut effects = Effects::new();
+        for event in events {
+            if let Some((key, input)) = EffectInput::of(event) {
+                let _refused = effects.step(&key, input);
+            }
+        }
+        effects
+    }
+
+    #[must_use]
+    pub fn state(&self, key: &EffectKey) -> Option<EffectState> {
+        self.keys
+            .iter()
+            .find(|(known, _)| known == key)
+            .map(|(_, state)| *state)
+    }
+
+    pub fn step(&mut self, key: &EffectKey, input: EffectInput) -> Result<EffectState, Error> {
+        let from = self.state(key);
+        let to = transition(from, input)
+            .unwrap_or(Err(EffectRefusal::NoClaimStanding))
+            .map_err(|refusal| refusal.error(key))?;
+        match self.keys.iter_mut().find(|(known, _)| known == key) {
+            Some(entry) => entry.1 = to,
+            None => self.keys.push((key.clone(), to)),
+        }
+        Ok(to)
+    }
+
+    pub fn apply(&mut self, event: &EventKind) -> Option<Result<EffectState, Error>> {
+        EffectInput::of(event).map(|(key, input)| self.step(&key, input))
+    }
+
+    #[must_use]
+    pub fn keys(&self) -> &[(EffectKey, EffectState)] {
+        &self.keys
+    }
+
+    #[must_use]
+    pub fn interrupted(&self) -> Vec<&EffectKey> {
+        self.keys
+            .iter()
+            .filter(|(_, state)| *state == EffectState::Claimed)
+            .map(|(key, _)| key)
+            .collect()
+    }
+}
