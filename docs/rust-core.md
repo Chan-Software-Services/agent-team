@@ -953,6 +953,7 @@ None is in the contract yet; each is named by the step that adds it.
 | A word voided or deferred at its source | The re-check of a word | 4 |
 | A proposal's states, with the memory kinds `fact` and `rule`; a finding's fate | Proposals in place of queue files | 4 |
 | A topic closed | What `assistant/topics.jsonl` holds today | 6 |
+| A digest slot's posting, posted or skipped | What `assistant/digests.jsonl` holds today | 6 |
 | A drill's run | What `drills.jsonl` holds today | 7 |
 
 <!-- /data: port-map-new-kinds -->
