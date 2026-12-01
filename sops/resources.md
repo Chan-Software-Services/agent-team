@@ -34,8 +34,8 @@ With the current level `L`:
   So one spike never raises it, nor one reading after the heartbeat was off.
 - With no reading of the last 15 minutes nothing changes, and the step says so in the heartbeat log.
 
-Each change is a `level.jsonl` line `{ts, mode: "auto", level, by: "auto", machine, reason, reading}`, the reading being the one it rests on (the newest for a drop, the newest of the lowest pick for a rise, kept as `{at, total, others_memory, cpus, others_cores, free, pick}`), and one line in `#coordinator`, such as "Resources: auto lowered the team to minor (30%) at 14:05: other programs use 18.2 GiB of 30.6 GiB and 7.9 of 12 cores; T171 and T174 stow".
-A post Discord refuses fails the step, logged in the heartbeat log, and is kept in `~/.local/state/agent-team/level/posted.json` until a later run posts it, once.
+Each change is a `level.jsonl` line `{ts, mode: "auto", level, by: "auto", machine, reason, reading}`, the reading being the one it rests on (the newest for a drop, the newest of the lowest pick for a rise, kept as `{at, total, others_memory, cpus, others_cores, free, pick}`), and one line in the heartbeat log, such as "Resources: auto lowered the team to minor (30%) at 14:05: other programs use 18.2 GiB of 30.6 GiB and 7.9 of 12 cores; T171 and T174 stow".
+It is posted nowhere: the assistant's posted digest lists the period's changes from `level.jsonl` (`sops/digest.md`).
 In both modes the step then applies the level's limits again, so the `MemoryHigh` held at the slice's use comes down as the use falls, and a reboot or a reset slice is held again within five minutes, and takes the stow plan's first two steps, which lose nothing ("Shrinking and growing back" below).
 
 An example day on home-pc (30.6 GiB, 12 cores, the default settings, a reading every five minutes):

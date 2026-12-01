@@ -321,7 +321,7 @@ TOML
   default_word
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(merged_events | jq -r '[.project, .approval] | join(" ")')" "proj default"
-  assert_equal "$(jq -r .content "$discord/posts" | grep -c "on the plan $COORDINATOR_PLAN")" 2
+  assert_equal "$(jq -r .content "$discord/posts" | grep -c "on the plan $COORDINATOR_PLAN")" 1
 }
 
 @test "a PR from a branch that is not the task's is refused on the default word" {
@@ -687,12 +687,13 @@ CASES
   assert_equal "$(merged_events | jq -c '[.approval, .local_checks]')" '["default",["./check.sh"]]'
 }
 
-@test "a default merge on the coordinator's plan posts to the task's thread and #coordinator once merged is logged, before the inbox refresh" {
+@test "a default merge on the coordinator's plan posts to the task's thread alone once merged is logged, before the inbox refresh" {
   default_word
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(jq -r .merge <<<"$output")" "$MERGE_SHA"
-  assert_equal "$(posts)" "1563 $(merge_post "$COORDINATOR_PLAN" "\`git revert $MERGE_SHA\`" | jq -Rsc 'rtrimstr("\n")')
-$COORDINATOR $(merge_post "$COORDINATOR_PLAN" "\`git revert $MERGE_SHA\`" | jq -Rsc 'rtrimstr("\n")')"
+  # Nothing in #coordinator: the posted digest lists the merge from the merged event.
+  assert_equal "$(posts)" "1563 $(merge_post "$COORDINATOR_PLAN" "\`git revert $MERGE_SHA\`" | jq -Rsc 'rtrimstr("\n")')"
+  assert_equal "$(merged_events | jq -r .merge)" "$MERGE_SHA"
   assert_equal "$(jq -r .merged "$discord/posts" | sort -u)" 1
   [[ $stderr != *post* ]]
   # No guild is read for a post that links no message; team-inbox reads it, and posts nothing.
@@ -702,8 +703,7 @@ $COORDINATOR $(merge_post "$COORDINATOR_PLAN" "\`git revert $MERGE_SHA\`" | jq -
 @test "a default merge on Daniel's plan links their message, with the guild read from #coordinator's channel" {
   default_word Daniel
   run_bin -0 --separate-stderr team-merge T14
-  assert_equal "$(posts)" "1563 $(merge_post "$(daniel_plan)" "\`git revert $MERGE_SHA\`" | jq -Rsc 'rtrimstr("\n")')
-$COORDINATOR $(merge_post "$(daniel_plan)" "\`git revert $MERGE_SHA\`" | jq -Rsc 'rtrimstr("\n")')"
+  assert_equal "$(posts)" "1563 $(merge_post "$(daniel_plan)" "\`git revert $MERGE_SHA\`" | jq -Rsc 'rtrimstr("\n")')"
   assert_equal "$(inbox_calls)" "GET channels/$COORDINATOR
 GET channels/$COORDINATOR"
 }
@@ -727,13 +727,14 @@ GET channels/$COORDINATOR"
     "To revert: the Revert button on the PR's page opens a revert PR; or, on dev, \`git revert $MERGE_SHA~2..$MERGE_SHA\`, the 2 rebased commits."
 }
 
-@test "a default merge with no thread posts to #coordinator alone, saying so" {
+@test "a default merge with no thread posts nothing, saying so, and the merged event stands for the digest" {
   default_word Daniel
   jq -c 'select(.event != "thread")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
   approved_by 757 "$COORDINATOR"
   run_bin -0 --separate-stderr team-merge T14
-  assert_equal "$(posts)" "$COORDINATOR $(merge_post "$(daniel_plan "$COORDINATOR")" "\`git revert $MERGE_SHA\`" | jq -Rsc 'rtrimstr("\n")')"
-  assert_contains "$stderr" "team-merge: T14 has no Discord thread, so Daniel hears of the merge in #coordinator alone"
+  assert_equal "$(posts)" ""
+  assert_equal "$(merged_events | jq -r .approval)" default
+  assert_contains "$stderr" "team-merge: T14 has no Discord thread, so Daniel hears of the merge in the posted digest alone"
 }
 
 @test "a default merge's post links Daniel's message with the guild the inbox kept, and names it when no guild is known" {
@@ -750,21 +751,21 @@ GET channels/$COORDINATOR"
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(jq -r .content "$discord/posts" | head -n 1)" \
     "T14 The tooling: merged https://github.com/owner/proj/pull/5 on the plan you approved, Discord message 1562661774950400000 in the task's thread 1563, from daniel (757)"
-  assert_contains "$stderr" "team-merge: the posts name Daniel's message without a link: Discord named no guild for #coordinator: curl: (22) The requested URL returned error: 500"
+  assert_contains "$stderr" "team-merge: the post names Daniel's message without a link: Discord named no guild for #coordinator: curl: (22) The requested URL returned error: 500"
 }
 
-@test "a post that fails leaves the merge logged and the exit 0, and prints which post failed and its text" {
+@test "a post that fails leaves the merge logged and the exit 0, and prints the failure and its text" {
   default_word
   echo 1563 >"$discord/refuse"
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(merged_events | jq -r .approval)" default
-  assert_equal "$(jq -r .channel "$discord/posts")" "$COORDINATOR"
+  assert_equal "$(posts)" ""
   assert_contains "$stderr" "team-merge: PR #5 is merged, but its post to the task's thread 1563 failed (team-post: Discord refused the post: curl: (22) The requested URL returned error: 500; nothing was posted); post this text with team-post T14 --file <its file>:
 $(merge_post "$COORDINATOR_PLAN" "\`git revert $MERGE_SHA\`")"
   [[ $stderr != *"post to #coordinator"* ]]
 }
 
-@test "a fenced machine's posts fail, each said with its text, and the merge stands" {
+@test "a fenced machine's post fails, said with its text, and the merge stands" {
   default_word
   mkdir -p "$HOME/.local/state/agent-team"
   echo '{"since": "2026-10-22T14:00:00Z", "holder": "laptop", "epoch": 2}' >"$HOME/.local/state/agent-team/fenced"
@@ -772,9 +773,9 @@ $(merge_post "$COORDINATOR_PLAN" "\`git revert $MERGE_SHA\`")"
   assert_equal "$(merged_events | jq -r .approval)" default
   assert_equal "$(posts)" ""
   assert_contains "$stderr" "team-merge: PR #5 is merged, but its post to the task's thread 1563 failed (team-post: "
-  assert_contains "$stderr" "team-merge: PR #5 is merged, but its post to #coordinator $COORDINATOR failed (team-post: "
+  [[ $stderr != *"post to #coordinator"* ]]
   assert_contains "$stderr" "is fenced since 2026-10-22T14:00:00Z"
-  assert_contains "$stderr" "post this text with team-post --coordinator --file <its file>:
+  assert_contains "$stderr" "post this text with team-post T14 --file <its file>:
 $(merge_post "$COORDINATOR_PLAN" "\`git revert $MERGE_SHA\`")"
 }
 
@@ -853,7 +854,7 @@ OWN_LEGACY="the team's own project merges unattended only on a plan Daniel appro
     project: "agent-team", branch: "feat/T14-tooling", discord_message: "1562661774950400000", discord_channel: "1563",
     url: "https://github.com/owner/proj/pull/5", approval: "default", check_run: 4242}')"
   assert_equal "$(reads | jq -r '.[-1]')" "https://discord.com/api/v10/channels/1563/messages/1562661774950400000"
-  assert_equal "$(posts | wc -l)" 2
+  assert_equal "$(posts | wc -l)" 1
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
   assert_equal "$status" 0
 }

@@ -58,19 +58,19 @@ To add a source, add one line to that file in a PR on this repository:
 
 - Each removal is one line on stdout, with its size and age and why: `removed /tmp/nm-cli-home-123 (373 MB, untouched 5 h; no-mistakes)`; the last part is the list line's maker, `T367 is closed` for the task rule, or `a gate session's tmp`.
 - Each such line is also appended, as `- HH:MM <line>` in local time, to `~/.local/state/agent-team/janitor/tmp-<local date>.md`, whose title names the machine and the date; a day with no removal has no file.
-- A run that removes nothing and has no warning to post prints nothing.
+- A run that removes nothing and opens no warning prints nothing.
 - One run at a time, by a lock on `~/.local/state/agent-team/tmp.lock`: a second run says it skipped and exits 0.
-- `team-janitor tmp --dry-run` prints `would remove` for each line, and removes, writes and posts nothing.
+- `team-janitor tmp --dry-run` prints `would remove` for each line, and removes and writes nothing.
 - `team-janitor tmp status` (`--json` for `team-tmp/1`) reads only: how full `/tmp` is, its five largest entries of this user's, and the day's removals with the day's file.
 
 ## The warning
 
 - After its removals, a run reads the `/tmp` root's file system (`findmnt` and `df`) and judges one notice of the `tmp` source in the notice record (`bin/lib/notice.jq`).
 - It is judged only on a tmpfs, never on macOS, where `/tmp` is on the disk the janitor's daily disk alert already watches.
-- It is wanted at 50% full and over, the file system's own use, well under the 80% quota, and, once it stands, while the use is at least 45%, so a reading that hovers at 50% posts once.
-- Its post in `#coordinator` names how full `/tmp` is, the quota when the mount options hold `usrquota`, the largest entries of this user's, and the day's file, mentioning no one.
-- It is reminded every 4 hours while it stands, as `/tmp on <machine> is still 61% full ...`, and closes with no post once it is no longer wanted.
-- A post Discord refuses fails the run and is tried again at the next.
+- It is wanted at 50% full and over, the file system's own use, well under the 80% quota, and, once it stands, while the use is at least 45%, so a reading that hovers at 50% opens it once.
+- Its alert goes to the digest: the notice is never posted, and the assistant's posted digest lists its text under "Usage and warnings" while it stands (`sops/digest.md`).
+- Its text, each run's reading, names how full `/tmp` is, the quota when the mount options hold `usrquota`, and the day's file; the run that opens it prints `kept for the digest: /tmp is 52% full`.
+- It closes once it is no longer wanted.
 - To answer it, run `team-janitor tmp status`, look at the largest entries, and add a line to the list for a team source it shows that the net does not yet remove.
 
 ## The heartbeat's step

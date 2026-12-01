@@ -388,6 +388,54 @@ $(for i in $(seq 50 59); do echo "- T$i silent"; done)
 $(for i in $(seq 39 46); do echo "- T$i Task $i: <https://github.com/owner/proj/pull/$i>"; done)"
 }
 
+@test "draft's Usage and warnings lists the open digest notices, the day's janitor alerts and the period's level changes" {
+  draft_views
+  local state=$HOME/.local/state/agent-team
+  mkdir -p "$state/janitor"
+  # Two digest-source notices, oldest first, and one of a source that pings, which is not listed.
+  jq -n '{schema: "team-notices/1", written: "2026-11-24T22:00:00Z", upgraded: ["health", "offline", "login-refused", "uptime"],
+    notices: {
+      "tmp": {source: "tmp", key: "tmp", state: "open", since: null, text: "/tmp on home-pc is 52% full (8.3 GiB of 16.0 GiB), past 50%.",
+        holding: null, opened: "2026-11-24T20:00:00Z", tried: null, posted: null, message: null, reminded: null},
+      "quota/seven_day/70/2026-11-30T01:00:00Z": {source: "quota", key: "seven_day/70/2026-11-30T01:00:00Z", state: "open", since: null,
+        text: "Claude usage: the week is at 71%, past 70%; it resets Mon 09:00.",
+        holding: null, opened: "2026-11-24T18:00:00Z", tried: null, posted: null, message: null, reminded: null},
+      "health/step-sweep": {source: "health", key: "step-sweep", state: "posted", since: null, text: "the sweep fails",
+        holding: null, opened: "2026-11-24T19:00:00Z", tried: null, posted: "2026-11-24T19:00:00Z", message: "1", reminded: null}}}' \
+    >"$state/notices.json"
+  # The day's janitor report, by this machine's date at now, and an older day's, which is not read.
+  printf '%s\n' "# Docker on home-pc, $(date -d "@$TEAM_DIGEST_NOW" +%F)" "" "## Alerts" "" \
+    "- disk: 40.0 GB free of 1.0 TB (3.9%) on the file system of /var/lib/docker, under 15% or 50 GB" \
+    "- oom: 1 container killed for memory in the last 24 hours: shop-2-backend-1 at 03:10" "" "## Disk" "" "- not an alert" \
+    >"$state/janitor/$(date -d "@$TEAM_DIGEST_NOW" +%F).md"
+  printf '%s\n' "## Alerts" "" "- disk: an old alert" >"$state/janitor/2026-11-01.md"
+  # Level changes: one before the period, then in it Daniel's word, auto's drop and auto's rise.
+  printf '%s\n' '{"ts":"2026-11-23T10:00:00Z","mode":"manual","level":"full","by":"Daniel","machine":"home-pc"}' \
+    '{"ts":"2026-11-24T09:00:00Z","mode":"auto","level":"full","by":"Daniel","machine":"home-pc"}' \
+    '{"ts":"2026-11-24T13:00:00Z","mode":"auto","level":"minor","by":"auto","machine":"home-pc","reason":"other programs use 16.0 GiB of 32.0 GiB"}' \
+    '{"ts":"2026-11-24T21:10:00Z","mode":"auto","level":"full","by":"auto","machine":"home-pc","reason":"other programs use 8.0 GiB of 32.0 GiB"}' \
+    >"$TEAM_HOME/level.jsonl"
+  run_bin -0 --separate-stderr team-digest draft
+  assert_equal "$stderr" ""
+  assert_equal "$(sed -n '/^\*\*Usage and warnings\*\*$/,/^$/p' <<<"$output")" "**Usage and warnings**
+- Week: 38% left, resets Mon 09:00
+- Claude usage: the week is at 71%, past 70%; it resets Mon 09:00.
+- /tmp on home-pc is 52% full (8.3 GiB of 16.0 GiB), past 50%.
+- Docker: disk: 40.0 GB free of 1.0 TB (3.9%) on the file system of /var/lib/docker, under 15% or 50 GB
+- Docker: oom: 1 container killed for memory in the last 24 hours: shop-2-backend-1 at 03:10
+- Resources: Daniel set the team to auto full at Tue 17:00
+- Resources: auto lowered the team to minor at Tue 21:00: other programs use 16.0 GiB of 32.0 GiB
+- Resources: auto raised the team to full at Wed 05:10: other programs use 8.0 GiB of 32.0 GiB"
+  # A notice record that cannot be read is its unread line, and the rest still shows.
+  echo 'not json' >"$state/notices.json"
+  run_bin -0 --separate-stderr team-digest draft
+  assert_equal "$stderr" ""
+  assert_equal "$(sed -n '/^\*\*Usage and warnings\*\*$/,/^$/p' <<<"$output" | sed -n 2,4p)" "- Week: 38% left, resets Mon 09:00
+-# Usage and warnings unread: ~/.local/state/agent-team/notices.json is not a team-notices/1 record
+- Docker: disk: 40.0 GB free of 1.0 TB (3.9%) on the file system of /var/lib/docker, under 15% or 50 GB"
+  [[ $(cat "$state/notices.json") == "not json" ]]
+}
+
 @test "a source that fails is its section's unread line, and the draft still prints" {
   draft_views
   opened 2026-11-24T13:00:00Z T20 "Instagram ingest" topic

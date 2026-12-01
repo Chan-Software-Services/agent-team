@@ -37,11 +37,22 @@ The period is since the latest `posted` line of `assistant/digests.jsonl` in the
 | Opened and queued | the ledger's `opened` events in the period, then `team-queue list --json` while `tasks/queued/` exists | `<task> <title> (<path>)`, at most 15, then the ready count and the top ready item |
 | Stuck | `team-sweep --json` and the ledger | each finding standing now, at most 10, then each open task stowed, waiting to resume |
 | Production | `team-uptime status --json` | its Production line, as it words it |
-| Usage and warnings | `team-quota status --json` | the week's use left and its reset, in the digest's zone, with the reading's age when it is stale |
+| Usage and warnings | `team-quota status --json`, `~/.local/state/agent-team/notices.json`, the janitor's report of the day and `level.jsonl` | the week's use left and its reset, in the digest's zone, with the reading's age when it is stale; each open notice of the usage window, the GitHub API budget and `/tmp`, oldest first; each alert of this machine's Docker report of the day at now; and each resource level change of the period |
 | Topics | the ledger, `claude agents --json` and one `GET channels/<thread>` per open topic | `<task> <title> <#thread>`, its session live, stowed or none, and how long since the thread's last message, or "last message unknown" |
 
 A source that fails is one line in its section, "-# <section> unread: <its last line on stderr>", and the rest of the digest still prints.
 `team-digest draft --slot <HH:MM>` reads as that time of today's post would on time, so Daniel or the assistant can see what a slot would say.
+
+## What stopped pinging
+
+These used to post in `#coordinator` and now reach Daniel only through the digest, so a ping there means something needs them:
+
+- The usage-window notices (the heartbeat's `quota` step), the GitHub API budget notices (`github`) and the `/tmp` notice (`team-janitor tmp`): still opened, kept and closed in `notices.json` as before, never posted, and listed under "Usage and warnings" while they stand.
+- The Docker janitor's alerts: kept in the day's report, `~/.local/state/agent-team/janitor/<local date>.md`, and listed under "Usage and warnings" (`sops/docker.md`).
+- The resource level's automatic changes: kept in `level.jsonl` and the heartbeat log, and listed under "Usage and warnings" (`sops/resources.md`); the acknowledgement of Daniel's own level word is posted as before.
+- The merged news: `team-merge` posts in the task's thread alone, and the digest lists the merge under "Merged".
+
+What still pings in `#coordinator`: asks, plans, merges ready, interviews, a worker stuck on Daniel, production down, the heartbeat's health alerts, and GitHub offline or refusing the login.
 
 ## The post
 

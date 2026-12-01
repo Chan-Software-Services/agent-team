@@ -2687,7 +2687,7 @@ EOF2
   assert_equal "$(command -v launchctl)" "$BATS_TEST_TMPDIR/stubs/launchctl"
 }
 
-@test "the level step runs team-level tick after the capacity step, logging an automatic change and its post" {
+@test "the level step runs team-level tick after the capacity step, logging an automatic change it posts nowhere" {
   discord_answers
   fake_placement
   fake_process 100 99 - claude
@@ -2706,7 +2706,8 @@ EOF2
   assert_equal "$output" "$(cat "$log")"
   assert_equal "$(steps "$output")" "lease checkpoint capacity level"
   [[ $(grep ' level: ' <<<"$output") =~ ^[0-9T:Z-]+" level: Resources: auto raised the team to full (90%) at "[0-9:]{5}": other programs use "[0-9.]+" GiB of 32.0 GiB; nothing needs to stow"$ ]]
-  assert_equal "$(posts)" "$(grep ' level: ' <<<"$output" | cut -d ' ' -f 3- | jq -R .)"
+  # The change is level.jsonl's line, which the posted digest lists; nothing reaches #coordinator.
+  assert_equal "$(posts)" ""
   assert_equal "$(jq -c '[.mode, .level, .by]' <(tail -n 1 "$TEAM_HOME/level.jsonl"))" '["auto","full","auto"]'
   # The level record went into the checkpoint.
   assert_equal "$(git -C "${TEAM_HOME:?}" log -1 --format=%s -- level.jsonl)" "$(git -C "${TEAM_HOME:?}" log -1 --format=%s)"
