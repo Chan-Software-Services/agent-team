@@ -117,8 +117,9 @@
 # hand-off launches it (T<n>-builder), when none runs. That launch is refused, exit 1, with nothing
 # changed, while the task branch of its project takes none of the phase's tickets (above), since the
 # new builder would stop an earlier phase's idle deliverer or work beside a busy one, and take its
-# PR's fix rounds: "phase <p> waits: <why>; the task worktree <worktree> is on that branch, so no
-# ticket of phase <p> is launched there: once it has merged, run team-next T<n> --fill again".
+# PR's fix rounds: after the line of each built ticket held the same way, "phase <p> waits: <why>;
+# the task worktree <worktree> is on that branch, so no ticket of phase <p> is launched there: once
+# it has merged, run team-next T<n> --fill again".
 # With a cap above 1, each ready ticket is launched in number order while fewer than the cap run, one
 # with no Touches: line only when none runs and nothing beside it once it does: team-open --task
 # T<n> --ticket NN (a ticket worktree, which a rerun reuses),
@@ -1654,7 +1655,7 @@ task_worktree_held() {
 # line a step and, when it launched nothing or tickets wait, the line that says why. Its built
 # tickets come first (built_lines).
 fill() {
-  local tickets phase building cap problem open started running_tsv candidates_tsv built_tsv n alone project k=0 c held
+  local tickets phase building cap problem open started running_tsv candidates_tsv built_tsv n alone project k=0 c held other
   local -a running=() starts=() moves=() waiting=() todo=() todo_projects=() bare=() launched=()
   local -a built_projects=() free=() first_built=()
   local -A built=() busy=()
@@ -1695,10 +1696,19 @@ fill() {
     busy[$project]=$(phase_busy "$project" "$phase" "$tickets") || exit
     [[ -n ${busy[$project]} ]] || free+=("$project")
   done
-  # At cap 1 the first candidate, with none running, goes into its project's task worktree.
-  if ((cap == 1 && ${#todo[@]})) && [[ -z $running_tsv ]]; then
-    held=$(task_worktree_held "${todo_projects[0]}" "$phase" "$tickets") || exit
-    [[ -z $held ]] || die "$held"
+  # At cap 1, with none running, the first candidate that no built ticket keeps back goes into its
+  # project's task worktree; a refusal of it still says each held built ticket's line.
+  if ((cap == 1)) && [[ -z $running_tsv ]]; then
+    for project in "${todo_projects[@]}"; do
+      [[ -n ${built[$project]:-} && -z ${busy[$project]} ]] && continue
+      held=$(task_worktree_held "$project" "$phase" "$tickets") || exit
+      [[ -n $held ]] || break
+      for other in "${built_projects[@]}"; do
+        # shellcheck disable=SC2086 # the ticket numbers, one word each
+        [[ -z ${busy[$other]} ]] || built_lines "$other" "$phase" "${busy[$other]}" ${built[$other]}
+      done
+      die "$held"
+    done
   fi
   # A project's first launch of a phase after a merged part starts on a task branch that holds
   # origin's base, as does the integration of its first built ticket: every such project is checked

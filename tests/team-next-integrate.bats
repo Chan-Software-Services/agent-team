@@ -442,6 +442,22 @@ launched T7-builder-05 c0000004"
   run_bin -0 team-log --check
 }
 
+@test "cap 1's --fill refused on a held task branch still says which built tickets wait, changing nothing" {
+  local h2 h3 held
+  two_phases
+  h2=$(built 02 two.txt)
+  run_bin -0 team-next T7 -- "T7 DONE 02 $h2 two"
+  h3=$(built 03 three.txt)
+  run_bin -0 team-next T7 -- "T7 DONE 03 $h3 three"
+  # The cap lowered to 1, a ready ticket's builder would go into the held task worktree.
+  event plan-approved '{by: "Daniel", parallel: "1"}'
+  ticket 05-fifth "Blocked by: None" "Phase: 2"
+  held="phase 1 has not merged in proj, and holds the branch until it does"
+  refused "tickets 02, 03 are built and not on feat/T7-toil: $held; once it has merged, team-next T7 --fill asks for them
+team-next: phase 2 waits: $held; the task worktree $wt is on that branch, so no ticket of phase 2 is launched there: once it has merged, run team-next T7 --fill again" \
+    T7 --fill
+}
+
 @test "the last DONE of a held phase launches no deliverer, a rerun of it integrates nothing, and the same head integrates once the branch is free" {
   local h2 h3
   two_phases

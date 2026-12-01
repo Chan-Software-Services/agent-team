@@ -282,6 +282,26 @@ two_phases() {
   assert_equal "$(grep '^launched' <<<"$output")" "launched T7-builder c0000001"
 }
 
+@test "cap 1's --fill checks the task worktree of the ticket it would launch, past a project whose built ticket keeps its tickets back" {
+  two_phases
+  second_repo
+  echo ".scratch/" >>"$(git -C "${wt_other:?}" rev-parse --git-common-dir)/info/exclude"
+  mkdir -p "$wt_other/.scratch/task/tickets"
+  # proj's phase 1 merged and 03 is built, off its free branch, so 02 is not launched before it.
+  ticket 03-third "Blocked by: 01" "Phase: 2"
+  event merged "$(jq -cn --arg url "$url" '{pr: 9, url: $url, merge: "m1", head: "0123456", by: "team-merge",
+    project: "proj", phases_left: [2]}')"
+  event worktree-added "$(jq -cn --arg wt "$HOME/slots/proj/3" \
+    '{project: "proj", worktree: $wt, branch: "feat/T7-toil--03", ticket: "03"}')"
+  event ticket-done '{ticket: "03", commits: ["0123456"]}'
+  # other's phase 1 has not merged, and 07 is the next ticket a builder would go into its worktree for.
+  other_ticket 06-sixth "Blocked by: None"
+  event ticket-done '{ticket: "06", commits: ["0123456"]}'
+  other_ticket 07-seventh "Blocked by: None" "Phase: 2"
+  refused "phase 2 waits: phase 1 has not merged in other, and holds the branch until it does; the task worktree $wt_other is on that branch" \
+    T7 --fill
+}
+
 @test "--fill reads each phase's cap from parallel, the last for a later phase, and builds the earliest phase with a ticket not done" {
   fill_ready 1,2
   ticket 02-second "Blocked by: 01" "Phase: 2" "Touches: two.txt"
