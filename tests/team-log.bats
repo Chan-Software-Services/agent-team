@@ -95,6 +95,13 @@ launched() {
      + if $brief == "" then {} else {brief: $brief} end' >>"$TEAM_HOME/ledger.jsonl"
 }
 
+# team-log --check passes the ledger read with v and prev deleted, since launched writes its lines
+# after the appended ones by hand, outside the Rust append, which the chain would name.
+check_passes_unchained() {
+  jq -c 'del(.v, .prev)' "$TEAM_HOME/ledger.jsonl" >"$BATS_TEST_TMPDIR/unchained.jsonl"
+  run_bin -0 team-log --check "$BATS_TEST_TMPDIR/unchained.jsonl"
+}
+
 # A brief's record, as team-brief writes it beside the brief: brief_record <task> <name> <values JSON>
 brief_record() {
   mkdir -p "$TEAM_HOME/tasks/$1"
@@ -239,17 +246,16 @@ TABLE
   run_bin -0 team-log --help
   assert_equal "${lines[0]}" "$(sed -n '2s/^# //p' "$REPO_ROOT/bin/team-log")"
   assert_contains "$output" "Ledger contract, strict from $STRICT_FROM"
-  # The forms a list and an object take, the whole numbers' type and the one-time conversion.
+  # The forms a list and an object take and the whole numbers' type.
   assert_contains "$output" "Usage: team-log T<n> <event> [key=value | key-file=<path>]...
        team-log T<n> --from-message '<message>' [--from <session>] [--sent-back <list>] [--relay <id>] [--print]
        team-log --check [<file>]
-       team-log --check-lifecycle [<file>]
-       team-log --fix-sent-back [<file>]"
+       team-log --check-lifecycle [<file>]"
   grep -Eq 'a comma list as a worker.s message writes it \(commits=a0017cce,9e0e3990' <<<"$output"
   grep -Eq 'none is the empty list' <<<"$output"
   grep -Eq 'key:value pairs .*findings=blocking:0,correctness:1' <<<"$output"
   grep -Eq 'numbers \(a list of whole numbers\)' <<<"$output"
-  grep -Eq '^--fix-sent-back .*under the ledger.s lock' <<<"$output"
+  [[ $output != *--fix-sent-back* ]]
   # The checks wait's two kinds, by their forms and their rows.
   assert_contains "$output" "team-log T<n> ci url=<url> head=<sha> outcome=<passed|failed|infrastructure|pending> [failed=<JSON array>] [look=true]"
   assert_contains "$output" "team-log T<n> ci-rerun url=<url> head=<sha> check=<name> run=<id> job=<id>"
@@ -1774,7 +1780,7 @@ EXPECTED
   assert_contains "$output" "no ledger at $TEAM_HOME/ledger.jsonl"
 }
 
-@test "--check passes a sent_back or before holding whole numbers as strings, naming each such line from strict_from on and the conversion" {
+@test "--check passes a sent_back or before holding whole numbers as strings, as team-log stored them before" {
   cat >"$TEAM_HOME/ledger.jsonl" <<LEDGER
 {"ts":"2026-10-01T00:00:00Z","task":"T4","event":"review","verdict":"pass","head":"e1e8cdb6","sent_back":["1"]}
 {"ts":"$STRICT_FROM","task":"T14","event":"review","verdict":"findings","head":"a1b2c3d","sent_back":[5,6]}
@@ -1782,19 +1788,11 @@ EXPECTED
 {"ts":"$STRICT_FROM","task":"T14","event":"review","verdict":"findings","head":"a1b2c3d","sent_back":["7",8],"before":["3"]}
 LEDGER
   run_bin -0 --separate-stderr team-log --check
-  assert_equal "$output" "$TEAM_HOME/ledger.jsonl: 4 lines meet the ledger contract; 2 hold whole numbers as strings, which team-log --fix-sent-back stores as numbers"
-  assert_equal "$stderr" "$TEAM_HOME/ledger.jsonl:3: sent_back holds whole numbers as strings (\"5\", \"6\"): team-log --fix-sent-back stores them as numbers
-$TEAM_HOME/ledger.jsonl:4: sent_back holds whole numbers as strings (\"7\"): team-log --fix-sent-back stores them as numbers; before holds whole numbers as strings (\"3\"): team-log --fix-sent-back stores them as numbers"
-  sed -i '4d' "$TEAM_HOME/ledger.jsonl"
-  run_bin -0 --separate-stderr team-log --check
-  assert_equal "$output" "$TEAM_HOME/ledger.jsonl: 3 lines meet the ledger contract; 1 holds whole numbers as strings, which team-log --fix-sent-back stores as numbers"
-  sed -i '3d' "$TEAM_HOME/ledger.jsonl"
-  run_bin -0 --separate-stderr team-log --check
-  assert_equal "$output" "$TEAM_HOME/ledger.jsonl: 2 lines meet the ledger contract"
+  assert_equal "$output" "$TEAM_HOME/ledger.jsonl: 4 lines meet the ledger contract"
   assert_equal "$stderr" ""
 }
 
-@test "--check refuses a sent_back holding anything but whole numbers, the bad lines first and the old strings after" {
+@test "--check refuses a sent_back holding anything but whole numbers, passing the old strings" {
   cat >"$TEAM_HOME/ledger.jsonl" <<LEDGER
 {"ts":"$STRICT_FROM","task":"T14","event":"review","verdict":"findings","head":"a1b2c3d","sent_back":["5"]}
 {"ts":"$STRICT_FROM","task":"T14","event":"review","verdict":"findings","head":"a1b2c3d","sent_back":["x",1.5]}
@@ -1805,8 +1803,7 @@ LEDGER
   assert_equal "$output" "$TEAM_HOME/ledger.jsonl:2: sent_back must be a list of whole numbers, got \"x\", 1.5
 $TEAM_HOME/ledger.jsonl:3: sent_back must be a list of whole numbers, got \"6\", \"y\"
 $TEAM_HOME/ledger.jsonl:4: sent_back must be a list of whole numbers, got a string
-$TEAM_HOME/ledger.jsonl:1: sent_back holds whole numbers as strings (\"5\"): team-log --fix-sent-back stores them as numbers
-$TEAM_HOME/ledger.jsonl: 3 of 4 lines break the ledger contract; 1 holds whole numbers as strings, which team-log --fix-sent-back stores as numbers"
+$TEAM_HOME/ledger.jsonl: 3 of 4 lines break the ledger contract"
 }
 
 @test "a new review's sent_back of strings that are no whole numbers is still refused, logging nothing" {
@@ -1817,82 +1814,6 @@ $TEAM_HOME/ledger.jsonl: 3 of 4 lines break the ledger contract; 1 holds whole n
   assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" 0
 }
 
-
-# A ledger with sent_back held as strings on some lines, legacy and strict, beside lines of other
-# shapes the conversion leaves byte for byte: fix_ledger <file>
-fix_ledger() {
-  cat >"$1" <<LEDGER
-{"ts":"2026-10-01T00:00:00Z","task":"T4","event":"review","verdict":"pass","head":"e1e8cdb6","sent_back":["1"]}
-{"ts": "$STRICT_FROM", "task": "T14", "event": "review", "verdict": "pass", "head": "a1", "sent_back": [1, 2]}
-{"ts":"$STRICT_FROM","task":"T14","event":"review","verdict":"findings","head":"a2","sent_back":["5","6"],"findings":{"blocking":1.0}}
-not json
-{"ts":"$STRICT_FROM","task":"T14","event":"resumed","sent_back":["9"],"note":"caf\u00e9 \u2192 ok"}
-{"ts":"$STRICT_FROM","task":"T14","event":"review","verdict":"findings","head":"a3","sent_back":["7",8],"before":["3"],"note":"é"}
-
-{"ts":"$STRICT_FROM","task":"T14","event":"done","role":"builder","session":"s1"}
-LEDGER
-}
-
-@test "--fix-sent-back stores the whole numbers sent_back holds as strings as numbers, leaving every other line byte for byte" {
-  fix_ledger "$TEAM_HOME/ledger.jsonl"
-  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before.jsonl"
-  chmod 0644 "$TEAM_HOME/ledger.jsonl"
-  run_bin -0 team-log --fix-sent-back
-  assert_equal "$output" "$TEAM_HOME/ledger.jsonl: 3 lines changed, the whole numbers their sent_back or before held as strings now numbers"
-  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "8"
-  assert_equal "$(sed -n 1p "$TEAM_HOME/ledger.jsonl")" '{"ts":"2026-10-01T00:00:00Z","task":"T4","event":"review","verdict":"pass","head":"e1e8cdb6","sent_back":[1]}'
-  assert_equal "$(sed -n 3p "$TEAM_HOME/ledger.jsonl")" "{\"ts\":\"$STRICT_FROM\",\"task\":\"T14\",\"event\":\"review\",\"verdict\":\"findings\",\"head\":\"a2\",\"sent_back\":[5,6],\"findings\":{\"blocking\":1.0}}"
-  assert_equal "$(sed -n 6p "$TEAM_HOME/ledger.jsonl")" "{\"ts\":\"$STRICT_FROM\",\"task\":\"T14\",\"event\":\"review\",\"verdict\":\"findings\",\"head\":\"a3\",\"sent_back\":[7,8],\"before\":[3],\"note\":\"é\"}"
-  local n
-  for n in 2 4 5 7 8; do
-    cmp <(sed -n "${n}p" "$TEAM_HOME/ledger.jsonl") <(sed -n "${n}p" "$BATS_TEST_TMPDIR/before.jsonl")
-  done
-  assert_equal "$(stat -c %a "$TEAM_HOME/ledger.jsonl")" "644"
-  assert_equal "$(find "$TEAM_HOME" -maxdepth 1 -name 'ledger.jsonl.*' ! -name ledger.jsonl.lock)" ""
-
-  # Once is enough: a second run changes nothing.
-  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/fixed.jsonl"
-  run_bin -0 team-log --fix-sent-back
-  assert_equal "$output" "$TEAM_HOME/ledger.jsonl: no line's sent_back or before holds a whole number as a string; nothing changed"
-  cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/fixed.jsonl"
-
-  # It reads the file it is given.
-  fix_ledger "$BATS_TEST_TMPDIR/other.jsonl"
-  run_bin -0 team-log --fix-sent-back "$BATS_TEST_TMPDIR/other.jsonl"
-  assert_equal "$output" "$BATS_TEST_TMPDIR/other.jsonl: 3 lines changed, the whole numbers their sent_back or before held as strings now numbers"
-  run_bin -1 team-log --fix-sent-back "$BATS_TEST_TMPDIR/missing.jsonl"
-  assert_contains "$output" "no ledger at $BATS_TEST_TMPDIR/missing.jsonl"
-  run_bin -2 team-log --fix-sent-back a b
-}
-
-@test "--fix-sent-back refuses a string that is no whole number, naming each, and changes nothing" {
-  fix_ledger "$TEAM_HOME/ledger.jsonl"
-  cat >>"$TEAM_HOME/ledger.jsonl" <<LEDGER
-{"ts":"$STRICT_FROM","task":"T14","event":"review","verdict":"findings","head":"a4","sent_back":["5","5a"]}
-{"ts":"$STRICT_FROM","task":"T14","event":"review","verdict":"findings","head":"a5","sent_back":["-1",""]}
-LEDGER
-  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before.jsonl"
-  run_bin -1 team-log --fix-sent-back
-  assert_equal "$output" "$TEAM_HOME/ledger.jsonl:9: sent_back holds \"5a\", which is no whole number
-$TEAM_HOME/ledger.jsonl:10: sent_back holds \"-1\", \"\", which are no whole numbers
-team-log: $TEAM_HOME/ledger.jsonl: 2 lines hold strings that are no whole numbers in a list of whole numbers, so nothing changed"
-  cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before.jsonl"
-}
-
-@test "--fix-sent-back waits for the ledger's lock, as an append does" {
-  fix_ledger "$TEAM_HOME/ledger.jsonl"
-  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before.jsonl"
-  local held
-  exec {held}>>"$TEAM_HOME/ledger.jsonl.lock"
-  flock -x "$held"
-  guard_sandbox
-  run timeout 1 "$REPO_ROOT/bin/team-log" --fix-sent-back
-  exec {held}>&-
-  assert_equal "$status" "124"
-  cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before.jsonl"
-  run_bin -0 team-log --fix-sent-back
-  assert_contains "$output" "3 lines changed"
-}
 
 @test "--from-message logs a QUESTION as the sender's question" {
   open_t7
@@ -1936,7 +1857,7 @@ assert_no_answer_logged() {
   refuses_message "team-log: DONE 42 takes one or more shas of 7 to 40 hex digits after the ticket, then a line, got 'orders;'" \
     --from-message 'T7 DONE 42 orders; the newest 1187'
   assert_no_answer_logged
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "--from-message logs an ops session's QUESTION as its length, and its other messages as every role's" {
@@ -1956,7 +1877,7 @@ assert_no_answer_logged() {
   launched T7 builder b0000001
   logs_events '{"task":"T7","event":"question","role":"builder","text":"which store?"}' \
     --from-message 'T7 QUESTION which store?' --from T7-builder
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "--from-message logs --relay, the coordinator's relay of an ops answer, on the ops session's done, and only there" {
@@ -2124,7 +2045,7 @@ assert_no_answer_logged() {
     --from-message 'T7 BLOCKED command-guard a kill of PID 9; took its allowed way'
   logs_events '{"task":"T7","event":"denied","role":"reviewer","what":"command-guard","why":"a kill of PID 9","session":"r0000001"}' \
     --from-message 'T7 BLOCKED command-guard a kill of PID 9; took its allowed way' --from T7-reviewer
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "--from-message logs a PAUSED with its why as the reason and its first word's cause, with the sender's role and session" {
@@ -2378,14 +2299,14 @@ $(carried 07 "$HEAD_B")
   logs_events "{\"task\":\"T7\",\"event\":\"review\",\"verdict\":\"pass\",\"head\":\"$HEAD_A\",\"findings\":{\"blocking\":0,\"correctness\":0,\"security\":0,\"real-data\":0,\"note-change\":0,\"note-before\":0},\"guarded\":[],\"memory\":\".scratch/task/memory.md\"}
 {\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000001\"}" \
     --from-message "T7 DONE pass $URL findings=blocking:0,correctness:0,security:0,real-data:0,note-change:0,note-before:0 guarded=none memory=.scratch/task/memory.md"
-  run_bin -0 team-log --check
+  check_passes_unchained
   # A findings review takes it too.
   launched T7 reviewer c0000002 brief-rereview
   brief_record T7 brief-rereview "{\"pr\": \"$URL\", \"head\": \"$HEAD_B\", \"reviewed\": \"$HEAD_A\"}"
   logs_events "{\"task\":\"T7\",\"event\":\"review\",\"verdict\":\"findings\",\"head\":\"$HEAD_B\",\"findings\":{\"blocking\":1,\"correctness\":0,\"security\":0,\"real-data\":0,\"note-change\":0,\"note-before\":0},\"before\":[],\"guarded\":[],\"memory\":\".scratch/task/memory.md\"}
 {\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000002\"}" \
     --from-message "T7 DONE findings .scratch/task/review.md findings=blocking:1,correctness:0,security:0,real-data:0,note-change:0,note-before:0 before=none guarded=none memory=.scratch/task/memory.md"
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "--from-message logs a DONE findings as a review with what --sent-back gives, and the reviewer's done" {
@@ -2423,7 +2344,7 @@ $(carried 07 "$HEAD_B")
   logs_events "{\"task\":\"T7\",\"event\":\"review\",\"verdict\":\"findings\",\"head\":\"$HEAD_B\",$logged,\"sent_back\":[1]}
 {\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000003\"}" \
     --from-message "T7 DONE findings .scratch/task/review.md findings=$counts before=none guarded=none" --sent-back 1
-  run_bin -0 team-log --check
+  check_passes_unchained
   # The review's own checks hold on a message too.
   launched T7 reviewer c0000004 brief-rereview
   refuses_message "team-log: widening: x is not a whole number" \
@@ -2763,7 +2684,6 @@ ticket_launched() {
   worker_refused team-log "runs no team-log" T7 --from-message 'T7 DONE 01 abc1234 the ticket' --print
   worker_refused team-log "runs no team-log" --check
   worker_refused team-log "runs no team-log" --check-lifecycle
-  worker_refused team-log "runs no team-log" --fix-sent-back
   AGENT_TEAM_ROLE=builder run_bin -0 team-log --help
   assert_equal "${lines[0]}" "$(sed -n '2s/^# //p' "$REPO_ROOT/bin/team-log")"
   opened_task T14
@@ -2785,8 +2705,6 @@ ticket_launched() {
   AGENT_TEAM_ROLE=assistant run_bin -1 --separate-stderr team-log T14 resumed all=true
   assert_equal "$stderr" "team-log: an assistant session runs no team-log: that is the coordinator's; send it your message"
   AGENT_TEAM_ROLE=assistant run_bin -1 --separate-stderr team-log T14 --from-message 'T14 DONE 01 abc1234 the ticket' --print
-  assert_equal "$stderr" "team-log: an assistant session runs no team-log: that is the coordinator's; send it your message"
-  AGENT_TEAM_ROLE=assistant run_bin -1 --separate-stderr team-log --fix-sent-back
   assert_equal "$stderr" "team-log: an assistant session runs no team-log: that is the coordinator's; send it your message"
   assert_equal "$(files_state)" "$before"
 }

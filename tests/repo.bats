@@ -711,6 +711,81 @@ bin/lib/x.jq:1
 bin/tool:2"
 }
 
+# Each line of a file under <root>/bin that writes a path ending in ledger.jsonl another way than
+# through teamd ledger append (ledger_append in bin/lib/team.sh), as "<path>:<line>": a > or >>
+# redirection, tee, cp or mv onto it, sed -i, git checkout or git restore without --staged, or
+# Python's open for writing; ledger.jsonl.lock, the lock beside it, aside. A variable assigned a
+# path ending in ledger.jsonl stands for it until the file assigns it something else:
+# ledger_writers <root>
+ledger_writers() {
+  (cd "$1" && find bin -type f -print0 | sort -z | xargs -0 awk -v q="'" '
+  FNR == 1 { split("", held) }
+  {
+    line = $0
+    rest = line
+    while (match(rest, /[A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|]*/)) {
+      word = substr(rest, RSTART, RLENGTH)
+      rest = substr(rest, RSTART + RLENGTH)
+      name = word
+      sub(/=.*/, "", name)
+      value = substr(word, length(name) + 2)
+      gsub(/["}]/, "", value)
+      gsub(q, "", value)
+      if (value ~ /ledger\.jsonl$/) held[name] = 1
+      else delete held[name]
+    }
+    for (name in held) {
+      out = ""
+      while (match(line, "\\$(\\{" name "\\}|" name "([^A-Za-z0-9_]|$))")) {
+        taken = substr(line, RSTART, RLENGTH)
+        tail = (taken ~ /[^A-Za-z0-9_}]$/) ? substr(taken, length(taken)) : ""
+        out = out substr(line, 1, RSTART - 1) "ledger.jsonl" tail
+        line = substr(line, RSTART + RLENGTH)
+      }
+      line = out line
+    }
+    gsub(/ledger\.jsonl\.lock/, "", line)
+    if (line !~ /ledger\.jsonl/) next
+    p = "ledger\\.jsonl[\"" q "]?"
+    end = "([[:space:];&|)]|$)"
+    if (line ~ (">[>|]?[[:space:]]*[^[:space:]<>;&|]*" p end) ||
+        line ~ ("(^|[^[:alnum:]_-])tee[[:space:]]([^;&|]*[[:space:]])?[^[:space:];&|]*" p end) ||
+        line ~ ("(^|[^[:alnum:]_-])(cp|mv)[[:space:]][^;&|]*[[:space:]][^[:space:];&|]*" p "[[:space:]]*([;&|)]|$)") ||
+        line ~ ("(^|[^[:alnum:]_-])sed[[:space:]]([^;&|]*[[:space:]])?-[[:alpha:]]*i[^;&|]*" p end) ||
+        (line ~ ("(^|[^[:alnum:]_-])git[[:space:]][^;&|]*(checkout|restore)[[:space:]][^;&|]*" p end) && line !~ /--staged/) ||
+        line ~ ("open\\([^)]*" p "[^)]*,[[:space:]]*(mode[[:space:]]*=[[:space:]]*)?[\"" q "][rb]*[wax+]"))
+      print FILENAME ":" FNR
+  }') || true
+}
+
+@test "no script writes the ledger but through teamd" {
+  assert_equal "$(ledger_writers "$REPO_ROOT")" ""
+}
+
+@test "a script under bin/ that writes the ledger another way is named by file and line" {
+  local root=$BATS_TEST_TMPDIR/code
+  mkdir -p "$root/bin/lib/doctor.d" "$root/tests"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "$event" >>"$TEAM_HOME/ledger.jsonl"' >"$root/bin/team-x"
+  printf '%s\n' 'jq -c . <"$TEAM_HOME/ledger.jsonl"' '{ flock -x 9; } 9>>"$TEAM_HOME/ledger.jsonl.lock"' \
+    'ledger=$TEAM_HOME/ledger.jsonl' 'printf "%s\n" "$line" >>"$ledger"' 'cp "$ledger" "$BATS_TEST_TMPDIR/copy"' \
+    'mv "$fixed" "${ledger}"' 'ledger=$TEAM_HOME/other.jsonl' 'echo x >"$ledger"' >"$root/bin/lib/x.sh"
+  printf '%s\n' 'echo "$e" | tee -a "$TEAM_HOME/ledger.jsonl" >/dev/null' 'sed -i 1d "$TEAM_HOME/ledger.jsonl"' \
+    'git -C "$TEAM_HOME" checkout -- ledger.jsonl' 'git -C "$TEAM_HOME" restore --staged ledger.jsonl' \
+    'git -C "$TEAM_HOME" restore ledger.jsonl' >"$root/bin/lib/doctor.d/1.sh"
+  printf '%s\n' 'open(home / "ledger.jsonl", "a").write(line)' 'open(home / "ledger.jsonl").read()' \
+    'open(f"{home}/ledger.jsonl", mode="w")' >"$root/bin/lib/y.py"
+  printf '%s\n' 'echo "$e" >>"$TEAM_HOME/ledger.jsonl"' >"$root/tests/x.bats"
+  assert_equal "$(ledger_writers "$root")" "bin/lib/doctor.d/1.sh:1
+bin/lib/doctor.d/1.sh:2
+bin/lib/doctor.d/1.sh:3
+bin/lib/doctor.d/1.sh:5
+bin/lib/x.sh:4
+bin/lib/x.sh:6
+bin/lib/y.py:1
+bin/lib/y.py:3
+bin/team-x:2"
+}
+
 # Only Daniel's own terminal runs op (team-secrets restore and save), and only the ops role's
 # production servers fetch a credential, each through Daniel's 1Password prompt: every other
 # session is denied the 1Password CLI and other processes' environments. The rules match the CLI

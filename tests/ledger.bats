@@ -9,15 +9,14 @@ setup() {
   mkdir -p "$BATS_TEST_TMPDIR/bin"
 }
 
-# Run a script named <name> that sources this checkout's library (CODE_CHECKOUT's, when
-# with_lifecycle_from made one) and appends <event>, waiting <seconds> for the ledger's lock when
-# given: append_as <name> <event> [<seconds>]
+# Run a script named <name> that sources this checkout's library and appends <event>, waiting
+# <seconds> for the ledger's lock when given: append_as <name> <event> [<seconds>]
 append_as() {
   local script=$BATS_TEST_TMPDIR/bin/$1
   cat >"$script" <<SCRIPT
 #!/usr/bin/env bash
 set -euo pipefail
-source "${CODE_CHECKOUT:-$REPO_ROOT}/bin/lib/team.sh" "\$@"
+source "$REPO_ROOT/bin/lib/team.sh" "\$@"
 ledger_append "\$1" \${2:+"\$2"}
 SCRIPT
   chmod +x "$script"
@@ -54,24 +53,28 @@ after_opened() {
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
 }
 
-@test "an event that is not JSON, or more than one object, is refused as such, and a broken ledger.jq shows jq's own error" {
+@test "an event that is not JSON, or more than one object, is refused as such, and a teamd that fails or cannot run shows its last line" {
   append_as team-thread 'not json'
   assert_equal "$status" "1"
   assert_equal "$output" "team-thread: not a JSON object for the ledger: not json"
   append_as team-thread '{"a": 1} {"b": 2}'
   assert_equal "$status" "1"
   assert_equal "$output" 'team-thread: not one JSON object for the ledger: {"a": 1} {"b": 2}'
-  mkdir "$BATS_TEST_TMPDIR/code"
-  copy_bin "$BATS_TEST_TMPDIR/code/bin"
-  rm "$BATS_TEST_TMPDIR/code/bin/lib/ledger.jq"
-  echo 'def broken: (;' >"$BATS_TEST_TMPDIR/code/bin/lib/ledger.jq"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "source \"$BATS_TEST_TMPDIR/code/bin/lib/team.sh\" \"\$@\"" \
-    'ledger_append "$1"' >"$BATS_TEST_TMPDIR/bin/team-thread"
-  chmod +x "$BATS_TEST_TMPDIR/bin/team-thread"
-  run "$BATS_TEST_TMPDIR/bin/team-thread" '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"thread","discord_thread":"1563"}'
+  # Two lines with an address go through the data check's teamd ledger check, and are one refusal too.
+  append_as team-thread $'{"a": "x@example.com"}\n{"b": 2}'
   assert_equal "$status" "1"
-  assert_contains "$output" "jq: error: syntax error"
-  [[ $output != *"not a JSON object"* ]]
+  assert_equal "$output" $'team-thread: not one JSON object for the ledger: {"a": "x@example.com"}\n{"b": 2}'
+  # Any failure of teamd's, whatever its exit, is exit 1 with its last line on stderr.
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "a first line" >&2' 'echo "teamd: its last line" >&2' 'exit 70' \
+    >"$BATS_TEST_TMPDIR/teamd"
+  chmod +x "$BATS_TEST_TMPDIR/teamd"
+  TEAM_TEAMD=$BATS_TEST_TMPDIR/teamd append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"thread","discord_thread":"1563"}'
+  assert_equal "$status" "1"
+  assert_equal "$output" "team-thread: teamd: its last line"
+  chmod -x "$BATS_TEST_TMPDIR/teamd"
+  TEAM_TEAMD=$BATS_TEST_TMPDIR/teamd append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"thread","discord_thread":"1563"}'
+  assert_equal "$status" "1"
+  assert_equal "$output" "team-thread: TEAM_TEAMD names $BATS_TEST_TMPDIR/teamd, which is not an executable file"
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl" 2>/dev/null)" ""
 }
 
@@ -1023,6 +1026,70 @@ closed_t1() {
   # Refused for the lock, with no warning: the check runs only once the lock is taken.
   assert_equal "$output" "team-log: could not take the ledger's lock within 1s"
   cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before.jsonl"
+}
+
+# The sha256 of the text on stdin, in lowercase hex.
+sha256_of() {
+  sha256sum | cut -d' ' -f1
+}
+
+@test "a first append to an empty ledger is version 1, its prev the hash of nothing" {
+  : >"$TEAM_HOME/ledger.jsonl"
+  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"thread","discord_thread":"1563"}'
+  assert_equal "$status" "0"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" \
+    "{\"ts\":\"2026-10-22T02:00:00Z\",\"task\":\"T7\",\"event\":\"thread\",\"discord_thread\":\"1563\",\"v\":1,\"prev\":\"$(printf '' | sha256_of)\"}"
+}
+
+@test "an append after version 0 lines chains from the hash of every byte before it" {
+  printf '%s\n' '{"ts": "2026-10-22T01:00:00Z", "task": "T7", "event": "thread", "discord_thread": "1562"}' \
+    '{"ts":"2026-10-22T01:10:00Z","task":"T8","event":"thread","discord_thread":"1563"}' >"$TEAM_HOME/ledger.jsonl"
+  local before
+  before=$(sha256_of <"$TEAM_HOME/ledger.jsonl")
+  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T9","event":"thread","discord_thread":"1564"}'
+  assert_equal "$status" "0"
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r '"\(.v) \(.prev)"')" "1 $before"
+  # The lines before it are left byte for byte.
+  assert_equal "$(head -n 1 "$TEAM_HOME/ledger.jsonl")" '{"ts": "2026-10-22T01:00:00Z", "task": "T7", "event": "thread", "discord_thread": "1562"}'
+}
+
+@test "two appends chain: the second's prev is the hash of the first line without its newline" {
+  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"thread","discord_thread":"1563"}'
+  append_as team-thread '{"ts":"2026-10-22T02:01:00Z","task":"T8","event":"thread","discord_thread":"1564"}'
+  assert_equal "$status" "0"
+  local first
+  first=$(sed -n 1p "$TEAM_HOME/ledger.jsonl")
+  assert_equal "$(sed -n 2p "$TEAM_HOME/ledger.jsonl" | jq -r .prev)" "$(printf '%s' "$first" | sha256_of)"
+  run_bin -0 team-log --check
+  assert_equal "$output" "$TEAM_HOME/ledger.jsonl: 2 lines meet the ledger contract"
+}
+
+@test "an event that already holds v or prev is refused, appending nothing" {
+  local field
+  for field in '"v":1' '"prev":"00"'; do
+    append_as team-thread "{\"ts\":\"2026-10-22T02:00:00Z\",\"task\":\"T7\",\"event\":\"thread\",\"discord_thread\":\"1563\",$field}"
+    assert_equal "$status" "1"
+    assert_equal "$output" "team-thread: refusing a ledger event: v and prev are written by the Rust append, not given"
+  done
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
+}
+
+@test "a torn last line refuses every append with exit 1, naming its byte, and appends nothing" {
+  printf '%s\n%s' '{"ts":"2026-10-22T01:00:00Z","task":"T7","event":"thread","discord_thread":"1562"}' \
+    '{"ts":"2026-10-22T01:10:00Z","task":"T8","ev' >"$TEAM_HOME/ledger.jsonl"
+  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before.jsonl"
+  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T9","event":"thread","discord_thread":"1564"}'
+  assert_equal "$status" "1"
+  assert_equal "$output" "team-thread: the ledger's last line is torn at byte 83: append nothing until it is mended by hand"
+  cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before.jsonl"
+}
+
+@test "team-log --check names a line written by >> after a chained one" {
+  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"thread","discord_thread":"1563"}'
+  echo '{"ts":"2026-10-22T02:01:00Z","task":"T8","event":"thread","discord_thread":"1564"}' >>"$TEAM_HOME/ledger.jsonl"
+  run_bin -1 --separate-stderr team-log --check
+  assert_equal "$stderr" "$TEAM_HOME/ledger.jsonl:2: carries no v after the chain began at line 1, so it was written outside the Rust append
+$TEAM_HOME/ledger.jsonl: 1 of 2 lines break the ledger contract"
 }
 
 @test "team_sessions reads T<n>-<role>-NN as that role and ticket, and T<n>-<role> as before" {
