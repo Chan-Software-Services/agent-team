@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use serde_json::{Map, Value, json};
 use team_model::contract::{
     CHAIN_ABOUT, CONTRACT, Contract, EFFECT_KINDS, FieldType, GENERATED, KindSpec, NOTE_FIELD,
-    Writers, contract_json,
+    READ_BY, Writers, contract_json,
 };
 use team_model::event::{
     AttachmentPosted, Conversation, DOOR_NEUTRAL, EventKind, KINDS, LEGACY_GAPS, Opened,
@@ -73,8 +73,12 @@ fn the_generated_contract_is_pretty_json_with_its_marker_first_and_a_final_newli
     assert_eq!(kinds, table);
 }
 
+/// The line `READ_BY` replaced in the about of origin/dev's contract, from before teamd applied it.
+const READ_BY_BEFORE: &str = "Read by ledger_append in bin/lib/team.sh (through bin/lib/ledger.jq) and printed by team-log --help.";
+
 #[test]
-fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_and_the_chain_line() {
+fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_and_the_chain_line_rewording_who_applies_it()
+ {
     let origin = parse(&repo_file("tests/fixtures/ledger-contract-origin.json"));
     let mut generated = parse(&contract_json());
     let Some(object) = generated.as_object_mut() else {
@@ -85,6 +89,14 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_and
         let before = about.len();
         about.retain(|line| line.as_str() != Some(CHAIN_ABOUT));
         assert_eq!(about.len(), before - 1);
+        let read_by = about.iter().position(|line| line.as_str() == Some(READ_BY));
+        assert!(
+            read_by.is_some(),
+            "the about names who applies the contract"
+        );
+        if let Some(at) = read_by {
+            about[at] = json!(READ_BY_BEFORE);
+        }
     }
     if let Some(Value::Object(kinds)) = object.get_mut("kinds") {
         for kind in EFFECT_KINDS {

@@ -186,6 +186,8 @@ pub const GENERATED: &str = "by team-model's contract table (crates/team-model);
 
 pub const CHAIN_ABOUT: &str = "Every line appended by teamd ledger append carries v, its schema version (1), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, and one written after the first chained line is named by team-log --check as written outside the Rust append.";
 
+pub const READ_BY: &str = "Applied by teamd ledger append and ledger check, which ledger_append in bin/lib/team.sh, team-ask and team-log call, read by bin/lib/ledger.jq's readers and printed by team-log --help.";
+
 pub const STRICT_FROM: &str = "2026-10-23T00:00:00Z";
 
 pub const EFFECT_KINDS: &[&str] = &["effect-claimed", "effect-settled"];
@@ -546,7 +548,7 @@ const ABOUT: &[&str] = &[
     "Lines from strict_from on must meet their kind's fields; earlier lines are legacy and only need ts, task and event.",
     "Legacy lines keep shapes no kind has now: closes by hand with no lists, and plan-ready, which is not a kind, since a planner's report is done and a plan put to Daniel is asked.",
     CHAIN_ABOUT,
-    "Read by ledger_append in bin/lib/team.sh (through bin/lib/ledger.jq) and printed by team-log --help.",
+    READ_BY,
 ];
 
 const KINDS: &[KindSpec] = &[

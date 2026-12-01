@@ -5,7 +5,6 @@
 #        team-log T<n> --from-message '<message>' [--from <session>] [--sent-back <list>] [--relay <id>] [--print]
 #        team-log --check [<file>]
 #        team-log --check-lifecycle [<file>]
-#        team-log --fix-sent-back [<file>]
 # Appends {ts (now, UTC), task, event, key: value...}, each value typed as the contract types its field.
 # A <key>-file=<path> pair takes the field's value from the file's text, its one trailing newline
 # dropped, so a value that would match a deny rule in the call (a denied command, team-log T<n>
@@ -185,14 +184,15 @@
 # either's. With no --from, a DONE pass naming a
 # PR is its project's latest reviewer launch's, and one whose sender was launched in another
 # project than the PR's is refused.
-# --check checks a ledger (default: the team home's): every line is JSON with ts, task and
-# event, and lines from strict_from on meet their kind's fields, a Discord id written as a whole
-# number (as team-log wrote one before the contract typed it) passing too; exit 1 lists each bad
-# line. A sent_back or before from strict_from on that holds whole numbers as strings, as
-# team-log stored them before, passes too, but each such line is named on stderr with
-# --fix-sent-back, and the last line counts them.
+# --check checks a ledger (default: the team home's) by teamd ledger check-contract: every line is
+# JSON with ts, task and event, and lines from strict_from on meet their kind's fields, a Discord
+# id written as a whole number (as team-log wrote one before the contract typed it), and a
+# sent_back or before holding whole numbers as strings (as team-log stored them before), passing
+# too; and the hash chain holds: each line with v carries in prev the hash of what comes before it,
+# and no line after the first with v lacks one, which would be a line written outside the Rust
+# append. Exit 1 lists each bad line, then the count, on stderr.
 # --check-lifecycle replays a ledger (default: the team home's) against the lifecycle table
-# (bin/lib/lifecycle.json, check_lifecycle in bin/lib/ledger.jq), in one pass: each task's events
+# (bin/lib/lifecycle.json) by teamd ledger check-lifecycle, in one pass: each task's events
 # in ledger order, each checked against the state the ones before it reach, and prints one line
 # per event that breaks the table, "<file>:<line>: <task> <kind>: <problem>" (several joined with
 # "; "), then "<file>: <n> of <total> lines break the lifecycle table, <m> of them from its
@@ -202,11 +202,6 @@
 # else 0, all on stdout. The table refuses from 2026-11-15T11:58:29Z, so a line it names from
 # then on is one a writer that acts before it logs appended, and each earlier line it names was
 # logged while the table only warned.
-# --fix-sent-back is the one-time conversion of those strings (default: the team home's ledger), run under the ledger's lock:
-# on every line, legacy too, it stores the whole numbers that sent_back and before hold as
-# strings as numbers, leaves every other line byte for byte, and prints how many lines it changed;
-# a string there that is no whole number refuses the whole conversion, naming each line, and
-# changes nothing.
 # Refused, exit 1, before it reads or changes anything: a worker session (an AGENT_TEAM_ROLE but
 # coordinator; worker_refusal in bin/lib/team.sh), in every form, --print, --check and
 # --check-lifecycle included, but the assistant's --check and --check-lifecycle, which read a
@@ -225,28 +220,22 @@ read_form=()
 [[ ${1:-} != --check && ${1:-} != --check-lifecycle ]] || read_form=(--read)
 why=$(worker_refusal "" "runs no team-log" "${read_form[@]}") && die "$why"
 
-usage="usage: team-log T<n> <event> [key=value | key-file=<path>]... | team-log T<n> --from-message '<message>' [--from <session>] [--sent-back <list>] [--relay <id>] [--print] | team-log --check [<file>] | team-log --check-lifecycle [<file>] | team-log --fix-sent-back [<file>]"
+usage="usage: team-log T<n> <event> [key=value | key-file=<path>]... | team-log T<n> --from-message '<message>' [--from <session>] [--sent-back <list>] [--relay <id>] [--print] | team-log --check [<file>] | team-log --check-lifecycle [<file>]"
 
 if [[ ${1:-} == --check ]]; then
   [[ $# -le 2 ]] || usage_error "$usage"
   file=${2:-$TEAM_HOME/ledger.jsonl}
   [[ -f $file ]] || die "no ledger at $file"
-  report=$(ledger_jq 'check_ledger($contract)' -nRc <"$file")
-  read -r total bad noted < <(jq -r '"\(.total) \(.bad | length) \(.noted | length)"' <<<"$report")
-  # The bad lines first, so a caller reading the first line (team-doctor) names a problem.
-  jq -r --arg file "$file" '(.bad[] | "\($file):\(.line): \(.problems | join("; "))"),
-    (.noted[] | "\($file):\(.line): \(.notes | join("; "))")' <<<"$report" >&2
-  notes=''
-  if ((noted == 1)); then
-    notes="; 1 holds whole numbers as strings, which team-log --fix-sent-back stores as numbers"
-  elif ((noted > 1)); then
-    notes="; $noted hold whole numbers as strings, which team-log --fix-sent-back stores as numbers"
-  fi
+  teamd_run ledger check-contract "$file"
+  report=$TEAMD_OUT
+  read -r total bad < <(jq -r '"\(.total) \(.bad | length)"' <<<"$report")
   if ((bad > 0)); then
-    echo "$file: $bad of $total lines break the ledger contract$notes" >&2
+    # The bad lines first, so a caller reading the first line (team-doctor) names a problem.
+    jq -r --arg file "$file" '.bad[] | "\($file):\(.line): \(.problems | join("; "))"' <<<"$report" >&2
+    echo "$file: $bad of $total lines break the ledger contract" >&2
     exit 1
   fi
-  if ((total == 1)); then echo "$file: 1 line meets the ledger contract$notes"; else echo "$file: $total lines meet the ledger contract$notes"; fi
+  if ((total == 1)); then echo "$file: 1 line meets the ledger contract"; else echo "$file: $total lines meet the ledger contract"; fi
   exit 0
 fi
 
@@ -254,7 +243,8 @@ if [[ ${1:-} == --check-lifecycle ]]; then
   [[ $# -le 2 ]] || usage_error "$usage"
   file=${2:-$TEAM_HOME/ledger.jsonl}
   [[ -f $file ]] || die "no ledger at $file"
-  report=$(ledger_jq 'check_lifecycle' -nRc <"$file")
+  teamd_run ledger check-lifecycle "$file"
+  report=$TEAMD_OUT
   late=$(jq -r '.from as $from | [.bad[] | select($from != null and .ts >= $from)] | length' <<<"$report")
   lines=$(jq -r --arg file "$file" '(.bad[] | "\($file):\(.line): \(.task) \(.event): \(.problems | join("; "))"),
     if .bad == [] then "\($file): \(.total) \(if .total == 1 then "line meets" else "lines meet" end) the lifecycle table"
@@ -265,43 +255,6 @@ if [[ ${1:-} == --check-lifecycle ]]; then
     exit 1
   fi
   echo "$lines"
-  exit 0
-fi
-
-# The one-time conversion, read and written under the lock ledger_append takes, the ledger
-# replaced whole by a copy beside it with its mode, so no reader sees half of it.
-if [[ ${1:-} == --fix-sent-back ]]; then
-  [[ $# -le 2 ]] || usage_error "$usage"
-  file=${2:-$TEAM_HOME/ledger.jsonl}
-  [[ -f $file ]] || die "no ledger at $file"
-  {
-    flock -x 9
-    report=$(ledger_jq '[inputs | number_strings($contract)] | {
-        changed: map(select(. != {})) | length,
-        bad: [to_entries[] | (.key + 1) as $line | .value | to_entries[]
-          | {line: $line, field: .key, strings: [.value[] | select(whole_number_string | not)]} | select(.strings != [])]}' \
-      -nRc <"$file")
-    read -r changed bad < <(jq -r '"\(.changed) \([.bad[].line] | unique | length)"' <<<"$report")
-    if ((bad > 0)); then
-      jq -r --arg file "$file" '.bad[] | "\($file):\(.line): \(.field) holds \(.strings | map(tojson) | join(", ")), "
-        + if (.strings | length) == 1 then "which is no whole number" else "which are no whole numbers" end' <<<"$report" >&2
-      if ((bad == 1)); then lines="1 line holds"; else lines="$bad lines hold"; fi
-      die "$file: $lines strings that are no whole numbers in a list of whole numbers, so nothing changed"
-    fi
-    if ((changed == 0)); then
-      echo "$file: no line's sent_back or before holds a whole number as a string; nothing changed"
-      exit 0
-    fi
-    fixed=$(team_mktemp "$file.XXXXXX")
-    ledger_jq 'inputs | numbers_fixed($contract)' -nRr <"$file" >"$fixed"
-    chmod --reference="$file" "$fixed"
-    mv "$fixed" "$file"
-  } 9>>"$file.lock"
-  if ((changed == 1)); then
-    echo "$file: 1 line changed, the whole numbers its sent_back or before held as strings now numbers"
-  else
-    echo "$file: $changed lines changed, the whole numbers their sent_back or before held as strings now numbers"
-  fi
   exit 0
 fi
 
@@ -872,9 +825,7 @@ done
 
 # Every event meets the contract before the first is logged, so a refusal logs nothing.
 if ((${#lines[@]})); then
-  problem=$(ledger_jq 'first(inputs | [append_problems($contract; "team-log")] | join("; ") | select(. != ""))' \
-    -nr <<<"$(printf '%s\n' "${lines[@]}")")
-  [[ -z $problem ]] || die "refusing a ledger event: $problem"
+  teamd_run ledger check --writer team-log < <(printf '%s\n' "${lines[@]}")
 fi
 for line in "${lines[@]}"; do
   line=$(stamped "$line")
