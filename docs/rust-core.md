@@ -512,6 +512,21 @@ A crate is added only by a ticket that names it; `cargo-deny` gates licenses, ad
 
 Rust is installed under the home directory with rustup, the toolchain and its rust-analyzer pinned by `rust-toolchain.toml`, and cargo-nextest and sccache pinned in `bin/lib/tools.lock` with a `team-doctor` line and a `team-bootstrap` step (T370 d3).
 
+### Comments and `unsafe`
+
+The Rust tree is every `.rs` file under `crates/`, and it is born under a ban on code comments (H289 Q8).
+No code comment is written in it, doc comments (`///`, `//!`) included (H289 Q3).
+Test files fall under the same rule, while the fixtures under the repository's `tests/` are not part of the Rust tree (H290 Q14).
+The only exemptions are a fixed allowlist a checker will hold, never one made by judgment: lint directives, license headers and generated-file markers (H289 Q2).
+
+There is no tag that excuses a comment: a constant's source goes into its name or a named constant, and a non-obvious decision goes into an ADR (H289 Q4).
+An ADR is `docs/adr/NNNN-slug.md`, in Conventioner's format, and names the paths it governs, which a check will verify still exist (H289 Q7).
+A hack is never explained in a comment: it becomes a team queue item (H289 Q5).
+
+The checker will enforce the rule by a committed per-file baseline of comment counts that only goes down; the Rust tree's starts at zero, and until the checker exists, review holds the line (H289 Q6).
+
+The core forbids `unsafe` code: each crate's root has `#![forbid(unsafe_code)]`, so no `// SAFETY:` comment ever arises, and a crate that someday needs `unsafe` is decided then (H290 Q13).
+
 ## Verification
 
 The core is checked in layers, each with the steps it runs at:
@@ -1085,6 +1100,15 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | H273 Q14 | One template for every port; ports for the clock and timers, the link inbox's fetchers, Docker stacks, and the model provider and quota; `Vcs` its own port | H178's `Vcs` as a sibling inside Platform | [Ports and adapters](#ports-and-adapters) |
 | H279 | Bash work a core step replaces pauses until that step; each paused item, and each kept bash change that adds behaviour, has a line naming its requirement and the step that builds it | - | [The order of work](#the-order-of-work) |
 | H280 | A "prerequisite queued" condition, which starts a dependent task's planner once its prerequisite enters the merge queue, is not built now and is a proposal for the core, with a stacked build on the prerequisite's reviewed head as an option to weigh | - | [The order of work](#the-order-of-work) |
+| H289 Q2 | A fixed allowlist, never judgment, exempts a comment: lint directives, license headers and generated-file markers | - | [Crates and their rules](#crates-and-their-rules) |
+| H289 Q3 | Doc comments are comments, banned with the rest | - | [Crates and their rules](#crates-and-their-rules) |
+| H289 Q4 | No exception tag: a constant's source goes into its name or a named constant, a non-obvious decision into an ADR | - | [Crates and their rules](#crates-and-their-rules) |
+| H289 Q5 | A hack is never explained in a comment: it becomes a team queue item | - | [Crates and their rules](#crates-and-their-rules) |
+| H289 Q6 | A committed per-file comment-count baseline only goes down, zero for the Rust tree, with review holding the line until a checker exists | - | [Crates and their rules](#crates-and-their-rules) |
+| H289 Q7 | An ADR is in Conventioner's format and names the paths it governs, which a check verifies still exist | - | [Crates and their rules](#crates-and-their-rules) |
+| H289 Q8 | The Rust tree is born under a ban on code comments, ahead of the comment policy for the other codebases | - | [Crates and their rules](#crates-and-their-rules) |
+| H290 Q13 | The core forbids `unsafe` code in each crate, so no `// SAFETY:` comment arises; a crate that someday needs it is decided then | - | [Crates and their rules](#crates-and-their-rules) |
+| H290 Q14 | Test files fall under the comment rule; the fixtures under the repository's `tests/` are not the Rust tree | - | [Crates and their rules](#crates-and-their-rules) |
 | T648 Q1 | The doc has eighteen sections, and its data tables sit between markers, written by hand until the rule-registry task generates them | H178's sections | [How it is kept](#how-it-is-kept) |
 | T648 gap2 | One error type with four classes (refused, conflict, unavailable, bug), each with its exit code; an effect is retried only through its claim | - | [Effects and failure](#effects-and-failure) |
 | T648 gap4 | `teamd`'s own life: one writer task, an append of one write and one `fsync`, replay and reconcile before serving, one per machine, and no other writer when it is down | - | [The engine and its processes](#the-engine-and-its-processes) |
