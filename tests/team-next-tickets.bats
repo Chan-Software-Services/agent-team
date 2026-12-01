@@ -50,7 +50,7 @@ full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
   assert_equal "$output" "full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
   assert_equal "$(bg_calls | wc -l)" 2
   # One done frees its slot for the next ready ticket.
-  event ticket-done '{ticket: "03", commits: ["0123456"]}'
+  event ticket-done '{ticket: "03", commits: ["0123456"], head: "0123456"}'
   run_bin -0 --separate-stderr team-next T7 --fill
   assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder-04 c0000003"
   run_bin -0 team-log --check
@@ -72,7 +72,7 @@ full: 1 of phase 1's cap 3 build (02), and 02 builds alone (no Touches: line); r
   assert_equal "$(bg_calls | wc -l)" 1
 
   # Once 02 is done, a ready ticket with no Touches: line waits while another runs.
-  event ticket-done '{ticket: "02", commits: ["0123456"]}'
+  event ticket-done '{ticket: "02", commits: ["0123456"], head: "0123456"}'
   ticket 03-third "Blocked by: None"
   ticket 05-fifth "Blocked by: None" "Touches: five.txt"
   launched b0000004 brief-build-04
@@ -116,7 +116,7 @@ launched T7-builder-02 c0000002"
   assert_equal "$(grep '^launched' <<<"$output")" "launched T7-builder-02 c0000001
 launched T7-builder-04 c0000002"
   # With a slot free and only the held ticket left, nothing is launched, and the line says why.
-  event ticket-done '{ticket: "04", commits: ["0123456"]}'
+  event ticket-done '{ticket: "04", commits: ["0123456"], head: "0123456"}'
   run_bin -0 --separate-stderr team-next T7 --fill
   assert_equal "$(tail -n 1 <<<"$output")" "nothing to launch: 02 running in session c0000001; 03 held by the unanswered ask prune"
   assert_equal "$(bg_calls | wc -l)" 2
@@ -192,7 +192,7 @@ full: 1 of phase 1's cap 1 build (02); ready and waiting for a slot: 05"
   assert_equal "$output" "full: 1 of phase 1's cap 1 build (02); ready and waiting for a slot: 05"
 
   # Every ticket done: the phase's deliverer comes from the last DONE, never from the fill.
-  for n in 02 03 04 05; do event ticket-done "$(jq -cn --arg n "$n" '{ticket: $n, commits: ["0123456"]}')"; done
+  for n in 02 03 04 05; do event ticket-done "$(jq -cn --arg n "$n" '{ticket: $n, commits: ["0123456"], head: "0123456"}')"; done
   run_bin -0 --separate-stderr team-next T7 --fill
   assert_equal "$output" "phase 1's tickets are all done: its deliverer comes from the last ticket's DONE"
   assert_equal "$(bg_calls | wc -l)" 1
@@ -212,7 +212,7 @@ two_phases() {
 
 @test "cap 1's --fill starts no later phase in the task worktree before the earlier one merges, so a fix round on its PR goes to its deliverer" {
   two_phases
-  local held="phase 2 waits for phase 1: phase 1 has not merged in proj, whose task worktree $wt holds its branch until it does, so no ticket of phase 2 is launched there: once phase 1's PR has merged, run team-next T7 --fill again"
+  local held="phase 2 waits: phase 1 has not merged in proj, and holds the branch until it does; the task worktree $wt is on that branch, so no ticket of phase 2 is launched there: once it has merged, run team-next T7 --fill again"
   # The deliverer works, its PR not up yet: a builder launched now would hold the PR once it is.
   refused "$held" T7 --fill
   # The PR is up.
@@ -244,7 +244,7 @@ two_phases() {
   event ticket-done '{ticket: "02", commits: ["0123456"]}'
   event merged '{pr: 8, url: "https://github.com/owner/proj/pull/8", merge: "m1", head: "0123456", by: "team-merge", project: "proj", phases_left: [3]}'
   event pr "$(jq -cn --arg url "$url" --arg h "$sha" '{url: $url, head: $h}')"
-  refused "phase 3 waits for an earlier phase: $url is open on the branch of the task worktree $wt, so no ticket of phase 3 is launched there: once it has merged, run team-next T7 --fill again" \
+  refused "phase 3 waits: $url, an earlier PR of proj, is open and holds the branch until it merges; the task worktree $wt is on that branch, so no ticket of phase 3 is launched there: once it has merged, run team-next T7 --fill again" \
     T7 --fill
   # A ticket added to phase 2, whose PR it is, builds on that branch.
   ticket 04-fourth "Blocked by: None" "Phase: 2"
@@ -291,13 +291,13 @@ two_phases() {
   run_bin -0 --separate-stderr team-next T7 --fill
   assert_equal "$(grep '^launched' <<<"$output")" "launched T7-builder-02 c0000001
 launched T7-builder-03 c0000002"
-  for n in 02 03; do event ticket-done "$(jq -cn --arg n "$n" '{ticket: $n, commits: ["0123456"]}')"; done
+  for n in 02 03; do event ticket-done "$(jq -cn --arg n "$n" '{ticket: $n, commits: ["0123456"], head: "0123456"}')"; done
   run_bin -0 --separate-stderr team-next T7 --fill
   assert_equal "$(grep '^launched' <<<"$output")" "launched T7-builder-04 c0000003
 launched T7-builder-05 c0000004"
   # Phase 3's tickets blocked or waiting: nothing ready, each named.
-  event ticket-done '{ticket: "04", commits: ["0123456"]}'
-  event ticket-done '{ticket: "05", commits: ["0123456"]}'
+  event ticket-done '{ticket: "04", commits: ["0123456"], head: "0123456"}'
+  event ticket-done '{ticket: "05", commits: ["0123456"], head: "0123456"}'
   ticket 06-sixth "Blocked by: None" "Phase: 3" "Waits for: PR 9" "Touches: six.txt"
   ticket 07-seventh "Blocked by: 06" "Phase: 3" "Touches: seven.txt"
   run_bin -0 --separate-stderr team-next T7 --fill
@@ -382,7 +382,7 @@ launched T7-builder-03 c0000002"
   git -C "${BATS_TEST_TMPDIR:?}/other" add again.txt
   git -C "${BATS_TEST_TMPDIR:?}/other" commit -q -m "feat: a third change"
   git -C "${BATS_TEST_TMPDIR:?}/other" push -q origin main
-  event ticket-done '{ticket: "03", commits: ["0123456"]}'
+  event ticket-done '{ticket: "03", commits: ["0123456"], head: "0123456"}'
   run_bin -0 --separate-stderr team-next T7 --fill
   [[ $output != *brought* ]]
   assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder-04 c0000003"
@@ -390,8 +390,8 @@ launched T7-builder-03 c0000002"
 
   # Nor once every launched ticket of the phase is done and none runs.
   base_moves again2.txt
-  event ticket-done '{ticket: "02", commits: ["0123456"]}'
-  event ticket-done '{ticket: "04", commits: ["0123456"]}'
+  event ticket-done '{ticket: "02", commits: ["0123456"], head: "0123456"}'
+  event ticket-done '{ticket: "04", commits: ["0123456"], head: "0123456"}'
   ticket 05-fifth "Blocked by: None" "Phase: 2" "Touches: five.txt"
   run_bin -0 --separate-stderr team-next T7 --fill
   [[ $output != *brought* ]]
@@ -485,7 +485,7 @@ full: 1 of phase 2's cap 1 build (02); ready and waiting for a slot: 03, 04"
   run_bin -0 --separate-stderr team-next T7 --fill
   assert_contains "$output" "brought phase 2's task branch to origin/main: feat/T7-toil"
   [[ $output != *"in $wt_other"* ]]
-  event ticket-done '{ticket: "03", commits: ["0123456"]}'
+  event ticket-done '{ticket: "03", commits: ["0123456"], head: "0123456"}'
   run_bin -0 --separate-stderr team-next T7 --fill --next 05
   assert_equal "$(head -n 1 <<<"$output")" \
     "brought phase 2's task branch to origin/main: feat/T7-toil ${old_other:0:8}..${other_tip:0:8} in $wt_other"
@@ -499,7 +499,7 @@ full: 1 of phase 2's cap 1 build (02); ready and waiting for a slot: 03, 04"
   # proj's phase 1 merged with phases 2 and 3 left; phase 2 was all other's, done and merged.
   event merged "$(jq -cn --arg m "$merge_tip" '{pr: 9, merge: $m, head: "h0", by: "team-merge", project: "proj", phases_left: [2, 3]}')"
   other_ticket 05-fifth "Blocked by: None" "Phase: 2"
-  event ticket-done '{ticket: "05", commits: ["0123456"]}'
+  event ticket-done '{ticket: "05", commits: ["0123456"], head: "0123456"}'
   event merged '{pr: 5, merge: "m2", head: "h2", by: "team-merge", project: "other", phases_left: [3]}'
   ticket 02-second "Blocked by: 01" "Phase: 3" "Touches: two.txt"
   ticket 03-third "Blocked by: None" "Phase: 3" "Touches: three.txt"
@@ -516,7 +516,7 @@ full: 1 of phase 2's cap 1 build (02); ready and waiting for a slot: 03, 04"
   phase_merged 2
   # Phase 2's tickets all done in proj, its PR not merged yet, and phase 3 ready.
   event merged "$(jq -cn --arg m "$merge_tip" '{pr: 9, merge: $m, head: "h0", by: "team-merge", project: "proj", phases_left: [2, 3]}')"
-  for n in 02 03 04; do event ticket-done "$(jq -cn --arg n "$n" '{ticket: $n, commits: ["0123456"]}')"; done
+  for n in 02 03 04; do event ticket-done "$(jq -cn --arg n "$n" '{ticket: $n, commits: ["0123456"], head: "0123456"}')"; done
   ticket 05-fifth "Blocked by: None" "Phase: 3" "Touches: five.txt"
   local old
   old=$(task_tip)

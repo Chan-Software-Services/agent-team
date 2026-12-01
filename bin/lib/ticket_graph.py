@@ -10,7 +10,8 @@ image, font or other network reference, every ticket's text escaped. It draws:
   - a header: "T<n> <title>" in bold, the counts of tickets, phases, levels and the widest level,
     the serial total and the critical path, how the tickets were weighed, and "As of <as-of>
     UTC.", wrapped to the page;
-  - a legend of the states' colours and the critical path's red border;
+  - a legend of the states' colours (built's only when a ticket is built) and the critical path's
+    red border;
   - each phase, in ascending order, as a band headed "phase <n>", its rows its levels: a ticket's
     level is 0 with no blocker in its own phase, else one more than its same-phase blockers'
     highest, so a ticket blocked only by an earlier phase starts its phase; rows are labelled
@@ -47,7 +48,7 @@ TITLE_FONT, TITLE_LINE = 18, 24
 SLOT_W, GAP_X, GAP_Y, MARGIN, LABEL_W, MIN_W = 20, 28, 56, 24, 70, 640
 BAND_PAD, BAND_HEAD, BAND_GAP, LEGEND_H = 12, 28, 16, 24
 CHAR_EM = 0.6
-COLOURS = {"done": "#d1fae5", "running": "#dbeafe", "ready": "#fef9c3",
+COLOURS = {"done": "#d1fae5", "built": "#ede9fe", "running": "#dbeafe", "ready": "#fef9c3",
            "waiting": "#fde68a", "blocked": "#f3f4f6"}
 BORDER, RED, GREY = "#9ca3af", "#dc2626", "#9ca3af"
 ROUNDS = 4
@@ -312,7 +313,8 @@ def render(by, task, title, as_of, digest):
         row_w = {r: sum(BOX_W if it[0] == "t" else SLOT_W for it in g.items[r]) + GAP_X * (len(g.items[r]) - 1)
                  for r in range(g.rows)}
         inner_w = max(row_w.values())
-        W = max(MIN_W, 2 * MARGIN + 2 * BAND_PAD + LABEL_W + inner_w)
+        legend_w = sum(w + 8 for _, _, _, w in legend(g)) - 8
+        W = max(MIN_W, 2 * MARGIN + math.ceil(legend_w), 2 * MARGIN + 2 * BAND_PAD + LABEL_W + inner_w)
     else:
         W = MIN_W
 
@@ -351,20 +353,25 @@ def render(by, task, title, as_of, digest):
     return page, W, H
 
 
+def legend(g):
+    """The legend's entries, in order: (text, fill, border, width)."""
+    states = {t["state"] for t in g.by.values()}
+    entries = [(state, colour, f'stroke="{BORDER}"') for state, colour in COLOURS.items()
+               if state != "built" or state in states]
+    entries.append(("critical path", "#fff", f'stroke="{RED}" stroke-width="2.5"'))
+    return [(text, fill, border, len(text) * FONT * CHAR_EM + 20) for text, fill, border in entries]
+
+
 def draw_graph(g, svg, W, y, row_w, inner_w):
     """Draw the legend, the bands, the boxes and the edges below the header at y; return the
     graph's bottom."""
     # The legend.
     y += 12
     x = MARGIN
-    for state, colour in COLOURS.items():
-        w = len(state) * FONT * CHAR_EM + 20
+    for text, fill, border, w in legend(g):
         svg.append(f'<g class="legend"><rect x="{num(x)}" y="{y}" width="{num(w)}" height="{LEGEND_H}" rx="4" '
-                   f'fill="{colour}" stroke="{BORDER}"/><text x="{num(x + 10)}" y="{y + 17}">{state}</text></g>')
+                   f'fill="{fill}" {border}/><text x="{num(x + 10)}" y="{y + 17}">{text}</text></g>')
         x += w + 8
-    w = len("critical path") * FONT * CHAR_EM + 20
-    svg.append(f'<g class="legend"><rect x="{num(x)}" y="{y}" width="{num(w)}" height="{LEGEND_H}" rx="4" '
-               f'fill="#fff" stroke="{RED}" stroke-width="2.5"/><text x="{num(x + 10)}" y="{y + 17}">critical path</text></g>')
     y += LEGEND_H + 20
 
     # Rows: each box as tall as its row's tallest, the bands around their phases' rows.

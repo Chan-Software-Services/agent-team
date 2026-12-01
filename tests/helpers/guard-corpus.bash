@@ -16,10 +16,11 @@
 # shellcheck shell=bash
 
 GUARD_CORPUS=$BATS_TEST_DIRNAME/fixtures/guard-corpus
-# Every role a case may name, the read session's among them, and every state a case may set.
+# Every role a case may name, the read session's among them, and every state a case may set, lost
+# last, the order a runner puts the machine in them, since the lease's steal stays.
 # shellcheck disable=SC2034 # read by the bats files that load this helper
 GUARD_ROLES=(builder planner reviewer ops topic coordinator assistant assistant-read gate)
-GUARD_STATES=(held fenced offline lost unreadable-lease no-home log-unwritable)
+GUARD_STATES=(held fenced offline no-home no-channel log-unwritable unreadable-lease no-lease-branch lost)
 # The fixture ids and sessions the placeholders stand for.
 ASSISTANT=1570000000000000100
 THREAD=1570000000000000201
@@ -30,12 +31,12 @@ SESSION=0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
 OTHER_SESSION=11111111-2222-4333-8444-555555555555
 
 # The sessions' world: this machine, home-pc, holds the lease on a bare origin; a worktree with a
-# task directory, the session's job directory, a task's directory in the team home, the read
-# session's directory and its log directory; the assistant's channel and a thread of it in its
+# task directory and a link .scratch/code to its front-end/, the session's job directory, a task's
+# directory in the team home, the read session's directory and its log directory; the assistant's channel and a thread of it in its
 # thread list, and another text channel and a thread of that, which a fake Discord answers (GET
 # channels/<id>, which the Discord guard reads at every call), failing to connect for any other
-# id; a report the assistant may attach; and each text of the corpus filled, under the test's
-# directory.
+# id; a report the assistant may attach, and a link beside it to the Discord token, which it may
+# not; and each text of the corpus filled, under the test's directory.
 guard_world() {
   sandbox
   hold_lease home-pc >/dev/null
@@ -44,7 +45,9 @@ guard_world() {
   mkdir -p "$WT/.scratch/task/work" "$WT/.scratch/gate/web.Ab12Cd" "$WT/front-end/test-results" "$WT/front-end/dist" "$WT/.stack-logs" \
     "$JOB/tmp/replay" "$TASK_DIR" "$TEAM_HOME/assistant/research" "$HOME/.local/state/agent-team" \
     "$READ_DIR/.scratch" "$LOG_DIR"
+  ln -s "$WT/front-end" "$WT/.scratch/code"
   echo "# Report" >"$TEAM_HOME/assistant/research/2026-01-02-widget-counts.md"
+  ln -s "$HOME/.claude/channels/discord/.env" "$TEAM_HOME/assistant/research/bot-settings.txt"
   echo "$THREAD" >"$HOME/.local/state/agent-team/assistant-threads"
   export TEAM_ASSISTANT_CHANNEL=$ASSISTANT
   jq -n --arg channel "$ASSISTANT" --arg thread "$THREAD" --arg other "$OTHER_CHANNEL" --arg other_thread "$OTHER_THREAD" '
@@ -94,7 +97,10 @@ guard_texts() {
 #   offline          the team holds offline (the heartbeat's offline file)
 #   lost             origin's lease names laptop, which stole it
 #   unreadable-lease origin cannot be reached (its URL a refused port of the loopback)
+#   no-lease-branch  origin answers but has no lease branch (a bare copy of its dev alone), which
+#                    team-lease reads as released at epoch 0
 #   no-home          no team home is named: run_hook (tests/guard-injection.bats) runs the hook without TEAM_HOME
+#   no-channel       no assistant channel is set (TEAM_ASSISTANT_CHANNEL empty)
 #   log-unwritable   neither ops log (@TASK_DIR@'s nor @LOG_DIR@'s) can be appended: each is a directory
 # Each state starts with no lease probe of the last minute, so the hooks read origin afresh.
 guard_state() {
@@ -103,6 +109,7 @@ guard_state() {
   git -C "${TEAM_HOME:?}" remote set-url origin "$BATS_TEST_TMPDIR/origin/agent-team.git"
   rm -rf "${TASK_DIR:?}/ops-log.md" "${LOG_DIR:?}/ops-log.md"
   GUARD_NO_HOME=''
+  export TEAM_ASSISTANT_CHANNEL=$ASSISTANT
   # shellcheck disable=SC2034 # GUARD_NO_HOME is read by the runner of tests/guard-injection.bats
   case $1 in
     held) ;;
@@ -110,10 +117,17 @@ guard_state() {
     offline) echo '{"since": "2026-10-22T13:05:00Z", "posted": true}' >"$state/offline" ;;
     lost)
       [[ -d $BATS_TEST_TMPDIR/machines/laptop ]] || make_machine laptop
-      steal_lease laptop home-pc
+      # Daniel steals it, outside every session: the last state's session role refuses a take.
+      (unset AGENT_TEAM_ROLE AGENT_TEAM_TASK; steal_lease laptop home-pc)
       ;;
     unreadable-lease) git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git ;;
+    no-lease-branch)
+      [[ -d $BATS_TEST_TMPDIR/origin-no-lease.git ]] ||
+        git clone -q --bare --single-branch --branch dev "$BATS_TEST_TMPDIR/origin/agent-team.git" "$BATS_TEST_TMPDIR/origin-no-lease.git"
+      git -C "${TEAM_HOME:?}" remote set-url origin "$BATS_TEST_TMPDIR/origin-no-lease.git"
+      ;;
     no-home) GUARD_NO_HOME=1 ;;
+    no-channel) TEAM_ASSISTANT_CHANNEL='' ;;
     log-unwritable) mkdir -p "$TASK_DIR/ops-log.md" "$LOG_DIR/ops-log.md" ;;
     *) echo "guard_state: no state $1 (one of ${GUARD_STATES[*]})" >&2; return 1 ;;
   esac

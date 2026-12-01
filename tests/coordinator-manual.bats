@@ -28,16 +28,17 @@ section() {
 # but the coordinator's, whose caps are below, is held, one line per role: its name and its cap in
 # bytes. The list is held to the roles/ directory, so a new role prompt fails until it has a cap.
 # The helper over_cap (tests/helpers/common.bash) words the failure, and tests/repo.bats tests its
-# message. Each cap is a ratchet: it only comes down, the assistant's at Daniel's 8 KB and the
-# others at their size after the cut by Daniel's rule (sops/worker-events.md holds the rare events),
-# but the assistant-read, builder, planner and reviewer caps, which Daniel set on 2026-11-30 at
-# their size once dev's later lines were merged in, until a trim by the rule brings them down.
+# message. Each cap is a ratchet: it only comes down. Each is its role's size after the cut by
+# Daniel's rule, the assistant's under Daniel's 8 KB (sops/worker-events.md holds the rare events),
+# but topic's, its size as it landed, until a trim by the rule brings it down.
+# A toolkit's duty for a role lives in toolkits/<kit>/roles/<role>.md, which team-worker appends
+# only for a session that loads that toolkit and which no cap here holds.
 ROLE_CAPS="assistant 8192
 assistant-read 4482
-builder 4665
-ops 5800
-planner 3937
-reviewer 5306
+builder 3770
+ops 5741
+planner 3176
+reviewer 4475
 topic 6198"
 
 @test "each role prompt but the coordinator's is at most its cap in bytes" {
@@ -557,11 +558,10 @@ $WORKER_INSTRUCTIONS"
   grep -E "grep -Eiq '[^']*\b$name\b[^']*'" "$REPO_ROOT/bin/team-load-check"
 }
 
-@test "the root CLAUDE.md gives the tests' rules and the conventions, points to the layout, and addresses nobody as the coordinator" {
+@test "the root CLAUDE.md gives the conventions, points to the layout, and addresses nobody as the coordinator" {
   local doc=$REPO_ROOT/CLAUDE.md
   [[ -f $doc ]]
   grep -q 'LAYOUT.md' "$doc"
-  grep -q 'tests/run' "$doc"
   grep -q 'bin/lib/team.sh' "$doc"
   grep -q 'TEAM_HOME' "$doc"
   grep -q -- '--help' "$doc"
@@ -871,7 +871,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qF 'the merge word, naming the `Parallel:` line'"'"'s caps' <<<"$approve"
   grep -qF '`parallel=<caps>`' <<<"$approve"
   # Step 4: the spec's one line on a parallel phase.
-  grep -qF '`team-next T<n> --fill` starts a later phase, fast-forwarding the task branch to its base after a merged part, and a phase of cap above 1 in ticket worktrees (its `--help` says how); run it with the Bash timeout at 600000, and again once a room refusal clears or after a resume.' <<<"$build"
+  grep -qF '`team-next T<n> --fill` starts a later phase, fast-forwarding the task branch to its base after a merged part and asking for its `built` tickets, and a phase of cap above 1 in ticket worktrees; run it with the Bash timeout at 600000, and again after a room refusal clears or a resume.' <<<"$build"
   # The level and resume skills relaunch a ticket builder with --fill, never by role.
   grep -qF 'ticket builder of a parallel phase' "$skills/level/SKILL.md"
   grep -qF '`team-next T<n> --fill`' "$skills/level/SKILL.md"
