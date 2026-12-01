@@ -418,6 +418,14 @@ EOF
   assert_equal "$(stub_calls curl)" ""
   assert_equal "$(jq -c 'select(.event == "denied") | del(.ts)' "$TEAM_HOME/ledger.jsonl")" \
     '{"task":"T7","event":"denied","role":"planner","what":"team-post","why":"content-scan refused at secrets:slack-token"}'
+
+  # An image's name goes with the post as its file name, so it is scanned with the text.
+  jq -n '{schema: "team-owner-details/1", details: [{id: "name", kind: "text", value: "Zed Quill"}]}' \
+    >"$HOME/.config/agent-team/owner-details.json"
+  png "$IMAGES/Zed Quill.png"
+  run_bin -1 --separate-stderr team-post T7 --thread interview --file "$IMAGES/q.md" --attach "$IMAGES/Zed Quill.png"
+  assert_equal "${stderr_lines[-1]}" "content-scan checks: arguments, input, secrets, owner; refused at owner:name."
+  assert_equal "$(stub_calls curl)" ""
 }
 
 @test "a content scanner that fails in any way refuses the post, exit 1 and nothing sent" {

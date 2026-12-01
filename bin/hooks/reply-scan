@@ -5,7 +5,8 @@
 # stderr to the agent; exit 0 passes it.
 #
 # Usage: reply-scan   (the hook's input on stdin)
-#   The text scanned is the call's text, then each of a reply's files, in order. A session whose
+#   The text scanned is the call's text, then each of a reply's files, in order, its name (the
+#     attachment's, which the upload sends) and then its bytes. A session whose
 #     AGENT_TEAM_ROLE is assistant is scanned for secrets alone, so its ordinary work for the owner
 #     and the read session's answers pass, while a secret never leaves; every other session, the
 #     coordinator's, is scanned for secrets, the owner's details and each registered project's
@@ -80,12 +81,14 @@ case $tool in
 esac
 content_denial "$what" "${AGENT_TEAM_TASK:-}"
 
-# The text, then each file's bytes, as one text.
+# The text, then each file's name, which the upload sends as the attachment's, and its bytes, as
+# one text, a newline after each part, so a word that ends one part never joins the next.
 text=$(team_mktemp)
 jq -j '.tool_input.text' "$raw" >"$text" || guard_failed $?
 echo >>"$text"
 while IFS= read -r file; do
-  cat -- "$file" >>"$text" || guard_failed $?
+  printf '%s\n' "${file##*/}" >>"$text" || guard_failed $?
+  { cat -- "$file" && echo; } >>"$text" || guard_failed $?
 done <"$files"
 content_scan "$text"
 exit 0

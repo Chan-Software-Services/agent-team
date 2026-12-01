@@ -273,6 +273,40 @@ $ALL_CHECKS; could not decide at real-data."
   scan 2 "ignored" --file "$BATS_TEST_TMPDIR/one" --file "$BATS_TEST_TMPDIR/two"
   assert_equal "$(checks_line)" "content-scan checks: arguments, input, secrets, owner; refused at owner:name."
   scan 0 "Zed Quill" --file "$BATS_TEST_TMPDIR/two"
+  # A file that ends in a marker with no newline, and one that starts with a word, are two texts:
+  # the marker stays a whole word.
+  markers conventioner '[{"id": "vendor-1", "kind": "text", "value": "Larkspur Catering"}]'
+  printf 'The invoice from Larkspur Catering' >"$BATS_TEST_TMPDIR/one"
+  printf 'notes from the call\n' >"$BATS_TEST_TMPDIR/two"
+  scan 2 "ignored" --file "$BATS_TEST_TMPDIR/one" --file "$BATS_TEST_TMPDIR/two"
+  assert_equal "$(checks_line)" "$ALL_CHECKS; refused at real-data:conventioner."
+}
+
+# The reply hook on a reply of <text> with <file>s, stderr apart, its status <status>:
+# reply <status> <text> [<file>...]
+reply() {
+  local status=$1 text=$2
+  shift 2
+  run_bin "-$status" --separate-stderr hooks/reply-scan < <(jq -nc --arg text "$text" '$ARGS.positional as $files
+    | {tool_name: "mcp__plugin_discord_discord__reply", tool_input: {chat_id: "1", text: $text, files: $files}}' --args "$@")
+}
+
+@test "the reply hook scans each file as its own text, and each file's name, which the upload sends" {
+  markers conventioner '[{"id": "vendor-1", "kind": "text", "value": "Larkspur Catering"}]'
+  printf 'The invoice from Larkspur Catering' >"$BATS_TEST_TMPDIR/one"
+  printf 'notes from the call\n' >"$BATS_TEST_TMPDIR/two"
+  reply 2 "Both files are attached." "$BATS_TEST_TMPDIR/one" "$BATS_TEST_TMPDIR/two"
+  assert_equal "$(checks_line)" "reply-scan checks: arguments, input, tool, secrets, owner, real-data; refused at real-data:conventioner."
+  # A file whose bytes are plain but whose name holds a marker.
+  mkdir "$BATS_TEST_TMPDIR/shots"
+  printf 'plain bytes\n' >"$BATS_TEST_TMPDIR/shots/Larkspur Catering invoice.png"
+  reply 2 "The screenshot is attached." "$BATS_TEST_TMPDIR/shots/Larkspur Catering invoice.png"
+  assert_equal "$(checks_line)" "reply-scan checks: arguments, input, tool, secrets, owner, real-data; refused at real-data:conventioner."
+  [[ ${stderr,,} != *larkspur* ]]
+  # The directories above a file are not sent, so a marker there passes.
+  mkdir "$BATS_TEST_TMPDIR/Larkspur Catering"
+  printf 'plain bytes\n' >"$BATS_TEST_TMPDIR/Larkspur Catering/invoice.png"
+  reply 0 "The screenshot is attached." "$BATS_TEST_TMPDIR/Larkspur Catering/invoice.png"
 }
 
 @test "a refusal on an open task is one denied event with role, surface and the outcome, never the text" {

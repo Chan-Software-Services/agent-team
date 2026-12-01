@@ -11,7 +11,7 @@
 #   --task T<n>       the task the post is on, for the denied event; without it the session's
 #                     AGENT_TEAM_TASK
 #   --file <path>     a file whose bytes are the text, repeatable, the files scanned as one text in
-#                     order; with no --file the text is stdin
+#                     order, a newline after each; with no --file the text is stdin
 # Exit 0 passes, printing nothing; exit 2 refuses or could not decide, its message then the checks
 # line on stderr, "content-scan checks: arguments, input, secrets; refused at
 # secrets:github-token." (bin/lib/guard.sh).
@@ -106,8 +106,11 @@ for file in "${files[@]}"; do
     content_undecided "content-scan cannot read $file, which is not a readable regular file; a guard that cannot decide refuses, so post nothing and fix the call."
 done
 if ((${#files[@]})); then
-  cat -- "${files[@]}" >"$raw" ||
-    content_undecided "content-scan could not read the text from its files; a guard that cannot decide refuses, so post nothing and fix the call."
+  # A newline after each file, so a word that ends one file never joins one that starts the next.
+  for file in "${files[@]}"; do
+    { cat -- "$file" && echo; } >>"$raw" ||
+      content_undecided "content-scan could not read the text from its files; a guard that cannot decide refuses, so post nothing and fix the call."
+  done
 else
   cat >"$raw" ||
     content_undecided "content-scan could not read the text from stdin; a guard that cannot decide refuses, so post nothing and fix the call."
