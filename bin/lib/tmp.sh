@@ -13,8 +13,8 @@
 # no live process of this user's, never the paths it names.
 # After the sweep, a run reads the /tmp root's file system and judges the notice of the tmp source
 # (bin/lib/notice.jq, through bin/lib/notices.sh, which team-janitor sources first): wanted while a
-# memory file system is at least 50% full, or 45% once it stands, posted to #coordinator, reminded
-# every 240 minutes, closed with no post.
+# memory file system is at least 50% full, or 45% once it stands, kept for the posted digest with
+# each run's text, never posted, and closed once no longer wanted.
 # Test seams: TEAM_SYSTEM_ROOT stands for / in both roots, as in the library's tool_dirs;
 # TEAM_TMP_UID for the uid whose entries are the sweep's to judge (id -u), so a test shows another
 # owner's entry left alone; TEAM_TMP_AGE_MINUTES for the minutes an entry must have gone
@@ -350,12 +350,9 @@ tmp_remove() {
 }
 
 # The share of a memory /tmp past which the notice is wanted, and the share it stands at once
-# posted, so a reading that hovers at the threshold posts once; the minutes between reminders; the
-# most one Discord post may take, as team-timers posts.
+# kept, so a reading that hovers at the threshold opens it once.
 TMP_WARN_PERCENT=50
 TMP_KEEP_PERCENT=45
-TMP_REMIND_MINUTES=240
-TMP_POST_TIMEOUT=20
 # The reading of the /tmp root's file system, which tmp_reading sets: the root as resolved, its
 # type, size and used bytes, mount options, used share in whole percent (rounded down), whether it
 # is judged (a tmpfs, never on macOS) and whether its options hold usrquota (1 or empty).
@@ -396,7 +393,7 @@ tmp_reading() {
   [[ ,$TMP_FS_OPTIONS, != *,usrquota,* ]] || TMP_FS_QUOTA=1
 }
 
-# The reading as its status line, the post's words after "/tmp on <machine>" aside.
+# The reading as its status line, the warning text's words after "/tmp on <machine>" aside.
 tmp_reading_line() {
   if [[ -z $TMP_FS_JUDGED ]]; then
     echo "/tmp is on $TMP_FS_TYPE, not a memory file system, so it is not judged"
@@ -474,33 +471,15 @@ tmp_status() {
   fi
 }
 
-# The warning's post, a reminder's when <still> is given: tmp_post_text [still]
-tmp_post_text() {
-  local tmp_kb tmp_name tmp_list='' tmp_report tmp_removed tmp_text
-  while read -r tmp_kb tmp_name; do
-    [[ -z $tmp_kb ]] || tmp_list+="${tmp_list:+, }$tmp_name $(tmp_size "$tmp_kb")"
-  done < <(tmp_largest)
+# The warning's text, which the posted digest lists while it stands: tmp_warning_text
+tmp_warning_text() {
+  local tmp_report tmp_removed tmp_text
   tmp_today
-  tmp_text="/tmp on $tmp_machine is ${1:+still }$(tmp_fullness)"
+  tmp_text="/tmp on $tmp_machine is $(tmp_fullness)"
   [[ -z $TMP_FS_QUOTA ]] || tmp_text+="; systemd holds each user to 80% of it"
-  tmp_text+=". Largest of yours: ${tmp_list:-none}. \`team-janitor tmp status\` lists them; today's removals: "
+  tmp_text+=". \`team-janitor tmp status\` lists the largest entries; today's removals: "
   tmp_text+="$(if [[ -n $tmp_report ]]; then tmp_short "$tmp_report"; else echo none; fi)."
   printf '%s\n' "${tmp_text:0:2000}"
-}
-
-# Post <text> to #coordinator, mentioning no one; the new message's id in tmp_message (empty when
-# Discord gave none), or fails with the reason in tmp_post_error.
-tmp_post() {
-  local tmp_body tmp_reply
-  tmp_message=''
-  tmp_body=$(jq -cn --arg content "$1" '{content: $content, allowed_mentions: {parse: []}}')
-  if tmp_reply=$(discord_api "channels/$COORDINATOR_CHANNEL/messages" -X POST -H "Content-Type: application/json" \
-    --max-time "$TMP_POST_TIMEOUT" -d "$tmp_body" 2>"$TMP_WORK/post.err"); then
-    tmp_message=$(jq -r '.id // empty | strings' <<<"$tmp_reply" 2>/dev/null) || tmp_message=''
-    return 0
-  fi
-  tmp_post_error=$(tmp_last_line "$TMP_WORK/post.err")
-  return 1
 }
 
 # Say each line the notice record's I/O said on stderr (a record set aside), failing the run.
@@ -511,10 +490,11 @@ tmp_notices_said() {
   done <"$TMP_WORK/notices.err"
 }
 
-# Judge the tmp notice at this run's reading, and post or remind as it says.
+# Judge the tmp notice at this run's reading: a notice of a digest source, so the judging takes no
+# action; one it opened is said once, and a standing one takes this run's text.
 # shellcheck disable=SC2016 # jq's variables
 tmp_warn() {
-  local tmp_plan tmp_action tmp_text tmp_message tmp_post_error tmp_ok tmp_rc=0
+  local tmp_plan tmp_rc=0
   tmp_reading || tmp_rc=$?
   # With no /tmp root, as the sweep skips it, there is nothing to judge.
   ((tmp_rc != 2)) || return 0
@@ -526,39 +506,20 @@ tmp_warn() {
   if ! tmp_plan=$(notices_update notice '
       (.notices.tmp != null) as $stands
       | (if $judged and ($percent >= $warn or ($stands and $percent >= $keep))
-         then [{key: "tmp", since: null, text: null, detail: {percent: $percent, size: $size, used: $used}}]
+         then [{key: "tmp", since: null, text: $text, detail: {percent: $percent, size: $size, used: $used}}]
          else [] end) as $wanted
-      | notice_plan("tmp"; $wanted; $taken_at; now; $remind)' \
+      | notice_plan("tmp"; $wanted; $taken_at; now; null)
+      | if .record.notices.tmp != null then .record.notices.tmp += {text: $text} else . end' \
     --argjson judged "$([[ -n $TMP_FS_JUDGED ]] && echo true || echo false)" --argjson percent "$TMP_FS_PERCENT" \
     --argjson size "$TMP_FS_SIZE" --argjson used "$TMP_FS_USED" --argjson warn "$TMP_WARN_PERCENT" \
-    --argjson keep "$TMP_KEEP_PERCENT" --argjson remind "$TMP_REMIND_MINUTES" \
+    --argjson keep "$TMP_KEEP_PERCENT" --arg text "$(tmp_warning_text)" \
     --argjson taken_at "$(notices_taken_at)" 2>"$TMP_WORK/notices.err"); then
     echo "${0##*/}: cannot write $NOTICES: $(tmp_last_line "$TMP_WORK/notices.err")" >&2
     TMP_FAILED=1
     return 0
   fi
   tmp_notices_said
-  # One notice, so at most one action: its post, or its reminder.
-  tmp_action=$(jq -r '[.actions[] | select(.do == "post" or .do == "remind") | .do][0] // empty' <<<"$tmp_plan")
-  [[ -n $tmp_action ]] || return 0
-  tmp_text=$(tmp_post_text "$([[ $tmp_action == remind ]] && echo still)")
-  if tmp_post "$tmp_text"; then
-    tmp_ok=true
-    echo "posted to #coordinator (message ${tmp_message:-none}): /tmp is $([[ $tmp_action == remind ]] && echo 'still ')$TMP_FS_PERCENT% full"
-  else
-    tmp_ok=false
-    echo "${0##*/}: the post to #coordinator failed ($tmp_post_error); it is tried again next run" >&2
-    TMP_FAILED=1
-  fi
-  if notices_update notice 'notice_done("tmp"; $action; $ok; $message; $at) | {record: .}' \
-    --arg action "$tmp_action" --argjson ok "$tmp_ok" --arg at "$(date -u +%FT%TZ)" \
-    --argjson message "$(jq -cn --arg m "$tmp_message" 'if $m == "" then null else $m end')" \
-    >/dev/null 2>"$TMP_WORK/notices.err"; then
-    tmp_notices_said
-  else
-    echo "${0##*/}: cannot write $NOTICES: $(tmp_last_line "$TMP_WORK/notices.err")" >&2
-    TMP_FAILED=1
-  fi
+  ! jq -e '.opened | index("tmp")' <<<"$tmp_plan" >/dev/null || echo "kept for the digest: /tmp is $TMP_FS_PERCENT% full"
 }
 
 # The run: tmp_main [--dry-run | status [--json]]
