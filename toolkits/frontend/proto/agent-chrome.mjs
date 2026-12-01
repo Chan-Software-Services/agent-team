@@ -61,7 +61,7 @@
 // the kit (page/kit.js) reach the context's other tabs.
 import { localStorageState, isLocalUrl } from "./guards.mjs";
 import { watchHistory } from "./history.mjs";
-import { installOverlay, pageMetrics, pointerAction, popupReport, pressTestLink, pushState, testLink, toolbarAction } from "./overlay-page.mjs";
+import { installOverlay, pageMetrics, pointerAction, popupReport, pressTestLink, pushState, removeTestLink, testLink, toolbarAction } from "./overlay-page.mjs";
 import { playwright } from "./playwright.mjs";
 
 export const defaultAgentChromeUrl = "http://127.0.0.1:9222";
@@ -249,7 +249,7 @@ function makeWindow(tab, hooks, target) {
         await pressTestLink(link);
         await loaded;
       } finally {
-        await link.dispose().catch(() => {});
+        await removeTestLink(link);
       }
     },
     async closeBrowser() {

@@ -12,18 +12,6 @@ setup() {
   team_next_sandbox
 }
 
-# own_app: proj is the team's own project (its repo the code checkout's origin), with the reviewer
-# App on and team-review-check the stub, which keeps how many reviews the ledger held when called.
-own_app() {
-  code_checkout
-  git -C "${CODE_CHECKOUT:?}" remote set-url origin git@github.com:owner/proj.git
-  review_app_on
-  stub_script team-review-check <<'SH'
-grep -c '"event":"review"' "$TEAM_HOME/ledger.jsonl" >>"$STUB_FIXTURES/reviews-at-post"
-echo 4242
-SH
-}
-
 @test "a verdict on a PR of the team's own project with the reviewer App on is taken only from the latest reviewer's session, and its check is posted after the log" {
   own_app
   reviewing "$sha"

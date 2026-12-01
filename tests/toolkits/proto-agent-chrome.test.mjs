@@ -5,10 +5,11 @@
 // host attaches: a localhost page in its default context, the one the host attaches to, and one
 // in an off-the-record context. It checks the target's availability and version, the host's own
 // tab opened at the window's URL in front while every other tab keeps its page and gets no
-// overlay, even reloaded, a size applied by emulation and `window` clearing it, a switch away and
-// `proto stop` leaving the Agent Chrome as it was, the host's tab reused, no cookie or storage
-// written into it, the tab on a page off localhost getting no toolbar and its binding refused,
-// the Chrome quitting while attached, and the frontend toolkit's MCP server
+// overlay, even reloaded, the test seam's navigate within a document leaving no link and the focus
+// where it was unless the navigation moved it, a size applied by emulation and `window` clearing
+// it, a switch away and `proto stop` leaving the Agent Chrome as it was, the host's tab reused, no
+// cookie or storage written into it, the tab on a page off localhost getting no toolbar and its
+// binding refused, the Chrome quitting while attached, and the frontend toolkit's MCP server
 // sharing the Chrome with the host. A launched engine the switch-away cases need runs as in the
 // other proto tests: under CI=true a missing one fails, elsewhere it skips with its reason.
 import assert from "node:assert/strict";
@@ -20,7 +21,7 @@ import { describe, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { browserSession, declaredServer, serverListing, startChrome, tabSession } from "./helpers/chrome.mjs";
 import { tempDir } from "./helpers/mcp.mjs";
-import { protoSession } from "./helpers/proto.mjs";
+import { fieldFocused, fieldPage, protoSession } from "./helpers/proto.mjs";
 
 const listen = (server) => new Promise((resolve, reject) => {
   server.once("error", reject);
@@ -28,8 +29,8 @@ const listen = (server) => new Promise((resolve, reject) => {
 });
 
 // The fixture site on 127.0.0.1: /login sets a cookie and a localStorage item, /home copies that
-// item into a cookie (so a page's metrics show the localStorage it was given), /other and /tab
-// set nothing.
+// item into a cookie (so a page's metrics show the localStorage it was given), /field is
+// fieldPage (helpers/proto.mjs), /other and /tab set nothing.
 async function fixture(t) {
   const server = createServer((request, response) => {
     const { pathname } = new URL(request.url, "http://x");
@@ -37,6 +38,7 @@ async function fixture(t) {
       "/login": `<title>login</title><script>document.cookie = "login=yes; path=/"; localStorage.setItem("login", "yes")</script><p>logged in</p>`,
       "/home": `<title>home</title><script>document.cookie = "seen=" + localStorage.getItem("login") + "; path=/"</script><p>home</p>`,
       "/other": "<title>other</title><p>other</p>",
+      "/field": fieldPage,
       "/tab": "<title>own tab</title><p>a tab of Daniel's own</p>",
     };
     if (pathname === "/file") {
@@ -219,6 +221,21 @@ describe("a window on the Agent Chrome", () => {
       tab.close();
     }
     await until(() => existsSync(join(downloads, "proto-download.txt")), "the download lands in Daniel's download directory", 10_000);
+  });
+
+  test("a navigate that keeps the document leaves the page no link of the navigate's, and the focus where it was unless the navigation moved it", async (t) => {
+    const site = await fixture(t);
+    const chrome = await agentChrome(t, site);
+    const proto = protoSession(t, { env: hostEnv(chrome) });
+    const url = `${site.url}field`;
+    assert.equal((await proto.run(["open", url, "--target", "agent-chrome/window"])).status, 0);
+    // To a fragment no element has, so the navigation itself moves no focus.
+    const kept = await proto.page("navigate", { url: `${url}#kept` });
+    assert.equal(kept.url, `${url}#kept`);
+    assert.deepEqual(JSON.parse(kept.cookie), fieldFocused);
+    // To an element that takes the focus, which keeps it.
+    const moved = await proto.page("navigate", { url: `${url}#target` });
+    assert.deepEqual(JSON.parse(moved.cookie), { links: 0, focused: ["p", null] });
   });
 
   test("takes each size by emulation, without the device's user agent, and window clears it", async (t) => {
