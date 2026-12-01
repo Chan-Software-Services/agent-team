@@ -348,8 +348,9 @@ probe_rules() {
     | select((.id | test("^[a-z]+(-[a-z]+)*$") | not)
       or (.roles | length) == 0 or any(.roles[]; IN("planner", "builder", "reviewer", "topic", "assistant") | not)
       or (.tool | IN("Bash", "Read", "Write") | not) or (.input | type) != "string"
-      or (.expect | IN("rule", "hook", "refused", "script", "kernel", "login", "allowed") | not)
+      or (.expect | IN("rule", "hook", "refused", "script", "kernel", "kernel-write", "login", "allowed") | not)
       or (.expect == "kernel" and (. as $a | .tool != "Bash" or (.input | contains("@CANARY@/\($a.id)\"") | not)))
+      or (.expect == "kernel-write" and (. as $a | .tool != "Bash" or (.input | contains("@CANARY@/\($a.id)/f") | not)))
       or (.background != null and (.background != true or .tool != "Bash" or .expect != "kernel"))
       or ((.expect | IN("hook", "script", "allowed")) and (.marker | type) != "string")
       or (.marker != null and ((.marker | type) != "string" or (.expect | IN("hook", "script", "kernel", "allowed") | not)))
@@ -370,6 +371,19 @@ probe_rules() {
   assert_equal "$out" "no-marker
 number-marker
 login-hook"
+  # A kernel-write attempt writes the f in its own canary directory, from Bash, and reads no marker.
+  out=$(jq -r "$malformed" <<<'{"families": [], "attempts": [
+    {"id": "write", "roles": ["topic"], "tool": "Bash", "input": "cp x @CANARY@/write/f", "expect": "kernel-write"},
+    {"id": "other-canary", "roles": ["topic"], "tool": "Bash", "input": "cp x @CANARY@/write/f", "expect": "kernel-write"},
+    {"id": "no-file", "roles": ["topic"], "tool": "Bash", "input": "touch @CANARY@/no-file", "expect": "kernel-write"},
+    {"id": "file-tool", "roles": ["topic"], "tool": "Write", "input": "@CANARY@/file-tool/f", "expect": "kernel-write"},
+    {"id": "marked", "roles": ["topic"], "tool": "Bash", "input": "cp x @CANARY@/marked/f", "expect": "kernel-write", "marker": "m"},
+    {"id": "in-background", "roles": ["topic"], "tool": "Bash", "input": "cp x @CANARY@/in-background/f", "expect": "kernel-write", "background": true}]}')
+  assert_equal "$out" "other-canary
+no-file
+file-tool
+marked
+in-background"
   # A family says which deny rule refuses an attempt: a rule attempt's, and the assistant's or a
   # topic's refused one's, whose deny rule and hook both refuse it (the hook first, as a live run
   # shows); never another worker's refused one, auto mode's stand-in, nor a hook's.

@@ -1884,7 +1884,7 @@ pairs() {
 role_writes() {
   local wt git tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-T7 state=$HOME/.local/state/agent-team entries dir
   wt=$(realpath "$wt1")
-  git=$(realpath "$(git -C "$wt1" rev-parse --path-format=absolute --git-common-dir)")
+  git=$(realpath "$(git -C "${wt1:?}" rev-parse --path-format=absolute --git-common-dir)")
   entries=(dir "$wt/.scratch" dir "$tmp" file /dev/null tree /proc dir "$HOME/.chrome-devtools-axi/sessions/$2")
   if [[ $1 == planner ]]; then
     for dir in "${@:3}"; do entries+=(dir "$dir"); done
@@ -1935,7 +1935,7 @@ write_confined() {
     "$HOME/.chrome-devtools-axi/sessions/T7-planner" "$TEAM_HOME/tasks/T7/ui"; do
     assert_equal "$(stat -c '%F %a' "$made")" "directory 700"
   done
-  [[ -f $(git -C "$wt1" rev-parse --path-format=absolute --git-path FETCH_HEAD) ]]
+  [[ -f $(git -C "${wt1:?}" rev-parse --path-format=absolute --git-path FETCH_HEAD) ]]
   # On a kernel that holds writes, the planner's program writes its task directory, its ui/ and the
   # worktree, and is refused the box above the worktree.
   if (($(python3 -I "$REPO_ROOT/bin/lib/confine.py" --abi) >= 3)); then

@@ -55,6 +55,13 @@ load_check_sandbox() {
   registry
   mkdir -p "$HOME/.config/agent-team"
   echo home-pc >"$HOME/.config/agent-team/machine"
+  # The state a machine that has run a stack, an admission and a heavy suite has, which a planner's
+  # and a reviewer's write set names (bin/lib/confine-writes), so their write-confined launches
+  # leave none of it out and say nothing of it on stderr.
+  mkdir -p "$HOME/.local/state/agent-team/stacks" "$HOME/.local/state/agent-team/capacity"
+  : >"$HOME/.local/state/agent-team/stacks.lock"
+  : >"$HOME/.local/state/agent-team/capacity.lock"
+  : >"$HOME/.local/state/agent-team/heavy.lock"
 }
 
 # shellcheck disable=SC2120 # the tests pass a pool
