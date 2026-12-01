@@ -90,9 +90,9 @@ value (x=...; echo "$x" > f), a script written by an earlier call or by the Writ
 run under another name (a copy, a link, a path through a cd).
 A base64 text decoded into a shell is code too, its parts after the command's, read by code_parts
 in its turn, to the same depth. A decoder is base64, gbase64 or basenc --base64 with -d, --decode
-or -D, or openssl base64, or openssl enc with -base64 or -a, with -d and no option but -d, -a, -A
-and -base64. Its output is read as code when it is piped into a shell, as the text above reads
-one, or when it ends the pipeline of a substitution standing in a command's name word (eval
+or -D, or openssl base64, or openssl enc with -base64 or -a, with -d; an openssl one with any
+option but -d, -a, -A and -base64 (-in, a cipher, a key) is one whose input it cannot read.
+Its output is read as code when it is piped into a shell, as the text above reads one, or when it ends the pipeline of a substitution standing in a command's name word (eval
 "$(...)", source <(...), bash <(...), $(...)) or in any word of a command a string runs (bash -c
 "$(...)"). Its input is read when its output goes straight there, with no other command between,
 and the input is a literal: its one here-string or heredoc with no expansion, or what an echo or
@@ -101,7 +101,7 @@ each such decoder whose input is any other (a file, a < redirection, a variable,
 another command's output), or that has a command between it and the shell, or whose text is no
 whole padded base64 text or decodes to no UTF-8 text, as command_rules.py's decode-unread row
 reads them. A text that names neither base64 nor openssl, its quotes and backslashes dropped, and
-holds no $'...' escape and no brace list, is not scanned.
+holds no $'...' escape and no brace list or range, is not scanned.
 
 A word of the walk is the one Bash makes of it: its quotes removed (a $"..." locale string one,
 its text as written), a backslash-newline dropped, a $'...' string's escapes decoded (\\x70,
