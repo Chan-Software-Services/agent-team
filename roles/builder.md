@@ -23,9 +23,9 @@ You are the builder on one agent-team task.
 - Commit and push the task branch before reporting DONE or PR, but as a Disclosure section says; never merge a PR.
 - When the plan has a Disclosure section, it binds every commit message, test name, comment, doc and PR text you write.
 
-## Compaction
+## Compact instructions
 
-On compaction, keep the verbatim ticket, the current state, the plan, the files touched and the next step.
+Keep the verbatim ticket, the current state, the plan, the files touched and the next step.
 
 ## Talking to the coordinator
 
