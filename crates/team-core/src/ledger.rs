@@ -321,8 +321,17 @@ pub fn check(writer: &str, inputs: &str) -> Result<Vec<String>, Error> {
         if line.trim().is_empty() {
             continue;
         }
-        let value: Value = serde_json::from_str(line)
-            .map_err(|_| Error::refused(Reason::NotAJsonObject(line.to_owned())))?;
+        let value = match serde_json::from_str::<Value>(line) {
+            Ok(Value::Object(object)) => Value::Object(object),
+            Ok(
+                Value::Null
+                | Value::Bool(_)
+                | Value::Number(_)
+                | Value::String(_)
+                | Value::Array(_),
+            )
+            | Err(_) => return Err(Error::refused(Reason::NotAJsonObject(line.to_owned()))),
+        };
         let problems = CONTRACT.append_problems(&value, writer);
         if !problems.is_empty() {
             return Err(Error::refused(Reason::EventRefused(problems)));

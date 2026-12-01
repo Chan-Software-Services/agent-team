@@ -500,9 +500,11 @@ fn check_prints_each_line_compact_or_the_first_refusal() {
     let error = check("team-merge", "{nope\n").expect_err("refused");
     assert_eq!(error.to_string(), "not a JSON object for the ledger: {nope");
     let error = check("team-merge", "[1]\n").expect_err("refused");
+    assert_eq!(error.to_string(), "not a JSON object for the ledger: [1]");
+    let error = check("team-merge", &format!("{QUEUED} {QUEUED}\n")).expect_err("refused");
     assert_eq!(
         error.to_string(),
-        "refusing a ledger event: not a JSON object"
+        format!("not a JSON object for the ledger: {QUEUED} {QUEUED}")
     );
 }
 
