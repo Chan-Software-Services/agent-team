@@ -2190,7 +2190,8 @@ timed() {
   # measured beside it, which a slower or busier machine slows too. CPU time moves little with load,
   # so its bound is the tight one, on the sweep's work; wall time moves more, and its looser bound
   # catches a wait only once it takes the sweep's wall time to 6 times the baseline's. Each is the
-  # best of three runs, taken in turn, so one stall judges neither.
+  # best of three runs, taken in turn, so one stall judges neither. The best-of line goes to fd 3,
+  # which bats prints on a pass too, so a pass shows how far under each bound it sits.
   for _ in 1 2 3; do
     timed baseline baseline
     timed sweep run_bin -1 team-sweep
@@ -2202,7 +2203,7 @@ timed() {
       if (!($1 in w) || wall < w[$1]) w[$1] = wall }
     END { printf "best of 3: sweep %.2f s CPU, %.2f s wall; baseline %.2f s CPU, %.2f s wall\n",
         c["sweep"], w["sweep"], c["baseline"], w["baseline"]
-      exit !(c["sweep"] < 4 * c["baseline"] && w["sweep"] < 6 * w["baseline"]) }' "$BATS_TEST_TMPDIR/timed"
+      exit !(c["sweep"] < 4 * c["baseline"] && w["sweep"] < 6 * w["baseline"]) }' "$BATS_TEST_TMPDIR/timed" >&3
 }
 
 # The walk of <task> turned on at <time>, as team-ui logs it: walk_at <task> <time>

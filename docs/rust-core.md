@@ -903,6 +903,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/session-purge.sh` | `harness-claude-code` | `harness` | 5 | The records operation |
 | `bin/lib/session_records.py` | `harness-claude-code` | `harness` | 8 | The table is the adapter's records operation; the rule on it is `team-guard`'s |
 | `bin/lib/stack.jq` | `team-core` | `stacks` | 5 | |
+| `bin/lib/stall-limits.json` | `team-model` | `none` | 5 | Config: the stall limits, in seconds, that the session rules of `team-sweep` read |
 | `bin/lib/stow.sh` | `team-core` | `harness`, `vcs` | 5 | |
 | `bin/lib/team.sh` | every crate | all | 2 to 8 | The shared library, split by what each function does |
 | `bin/lib/temp-files.sh` | `retires` | `platform` | 8 | |
