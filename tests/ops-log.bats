@@ -120,14 +120,19 @@ READ_INPUT='{"database":"conventioner","collection":"markets","filter":{"phase":
   assert_equal "${stderr##*$'\n'}" 'ops-log checks: arguments, input, log; refused at log:unwritten.'
 }
 
-@test "on a machine that names no team home every call is refused, could not decide at input, as the library refused it before" {
+@test "on a machine that names no team home every call is refused, could not decide at input, and a call that ran is reported as unlogged" {
   [[ ! -e $HOME/.config/agent-team/home ]]
-  local event
-  for event in PreToolUse PostToolUse; do
-    run -2 --separate-stderr env -u TEAM_HOME "$REPO_ROOT/bin/hooks/ops-log" "$taskdir" <<<"$(hook_input "$event" mcp__prod-read__find '{}')"
-    assert_equal "$output" ""
-    assert_equal "$stderr" "Blocked: ops-log runs only on a machine that names its team home: neither TEAM_HOME nor ~/.config/agent-team/home names the team home; name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home"$'\n'"ops-log checks: arguments, input; could not decide at input."
-  done
+  local why="ops-log runs only on a machine that names its team home: neither TEAM_HOME nor ~/.config/agent-team/home names the team home; name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home"
+  local checks="ops-log checks: arguments, input; could not decide at input."
+  run -2 --separate-stderr env -u TEAM_HOME "$REPO_ROOT/bin/hooks/ops-log" "$taskdir" <<<"$(hook_input PreToolUse mcp__prod-read__find '{}')"
+  assert_equal "$output" ""
+  assert_equal "$stderr" "Blocked: $why"$'\n'"$checks"
+  # After the call, it has already run: the agent is told it went unlogged, to say so in its report.
+  run -2 --separate-stderr env -u TEAM_HOME "$REPO_ROOT/bin/hooks/ops-log" "$taskdir" <<<"$(hook_input PostToolUse mcp__prod-write__update-many '{}')"
+  assert_equal "$output" ""
+  assert_equal "$stderr" "ops-log: this production call ran but could not be logged to $log; say so in your report."$'\n'"$why"$'\n'"$checks"
+  run -2 --separate-stderr env -u TEAM_HOME "$REPO_ROOT/bin/hooks/ops-log" "$taskdir" <<<"$(hook_input PostToolUseFailure mcp__prod-read__find '{}' '{"error": "x"}')"
+  assert_equal "$stderr" "ops-log: this production call failed but could not be logged to $log; say so in your report."$'\n'"$why"$'\n'"$checks"
   [[ ! -e $log ]]
 }
 
