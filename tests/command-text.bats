@@ -153,7 +153,7 @@ guard() {
   walks 'env -v X.Y=/tmp/find a.b=1 run x' \
     '{"reached":"direct","assignments":[],"wrappers":[["env","-v","X.Y=/tmp/find","a.b=1"]],"words":["run","x"]}'
   walks 'env $x=1 run x' \
-    '{"reached":"direct","assignments":[],"wrappers":[["env"]],"words":["$x=1","run","x"]}'
+    '{"reached":"direct","assignments":[],"wrappers":[["env","$x=1"]],"words":["run","x"]}'
 }
 
 @test "a substitution inside arithmetic is walked, in \$((...)), \$[...], ((...)) and a double quote" {

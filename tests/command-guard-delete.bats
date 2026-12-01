@@ -615,7 +615,8 @@ refuses_wrapped() {
 @test "a recursive delete of the worktree's parent, HOME, / or a repository's .git is refused" {
   refuses_wrapped "a recursive delete of $BATS_TEST_TMPDIR, $OUTSIDE" "$DELETE_WAY" "rm -rf .."
   refuses "$FIND $BATS_TEST_TMPDIR, $OUTSIDE" "$DELETE_WAY" "find .. -delete"
-  refuses "a recursive delete of $HOME, $OUTSIDE" "$DELETE_WAY" "rm -rf ~" 'rm -rf "$HOME"' 'rm -rf ${HOME}/'
+  refuses "a recursive delete of $HOME, $OUTSIDE" "$DELETE_WAY" "rm -rf ~" 'rm -rf "$HOME"' 'rm -rf ${HOME}/' \
+    'env $x=1 rm -rf ~'
   refuses "a recursive delete of /, $OUTSIDE" "$DELETE_WAY" "rm -rf /"
   git -C "${WT:?}" init -q
   git -C "${JOB:?}/tmp/check" init -q

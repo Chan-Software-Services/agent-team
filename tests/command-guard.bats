@@ -165,7 +165,7 @@ passes_topic_guards() {
 # env takes a word holding an = as an assignment whatever its name, so what it runs after one is read.
 @test "a coordinator's command env runs after an assignment that is no shell one is refused" {
   refuses "$COORDINATOR" "env X.Y=1 team-inbox" "env spring.profiles.active=test team-ask T1 x" \
-    "env -v X.Y=/tmp/find a.b=1 team-inbox"
+    "env -v X.Y=/tmp/find a.b=1 team-inbox" 'env $x=1 team-inbox'
 }
 
 @test "a call of another tool passes, and input it cannot read is refused, naming why" {
@@ -1021,7 +1021,10 @@ guard_in() {
       "env --chdir=/tmp \$x=1 git commit -m x" "env -S '-C $home git${cr}commit -m x'" \
       "env -S '-C $home git${vt}commit -m x'" "env -S '-C $home git${ff}fetch'" "env -S \$'-C $home git\\rcommit -m x'" \
       "env -S 'git\\_-C\\_$home\\_commit'" "env -S '-C $home git\\_commit\\_-mx'" \
-      "env -S '-C $home sh -c \"git\\tcommit -m x\"'" "env -S 'X.Y=1 git -C $home commit -m x'"
+      "env -S '-C $home sh -c \"git\\tcommit -m x\"'" "env -S 'X.Y=1 git -C $home commit -m x'" \
+      "e=-C; env -uX \$e=/x/git --chdir=$home git commit -m x" \
+      "e=-C; env --unset=X \$e=/x/git --chdir=$home git push origin HEAD:refs/heads/dev" \
+      "env -S 'git -C $home${nl}commit -m x'" "env -S 'git -c a.b=c;d -C $home commit -m x'"
   done
   # Closed by default (Daniel's decision): a git push or env the row cannot read plainly is
   # refused, wherever it runs, naming the plain way to write it.

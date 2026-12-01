@@ -103,8 +103,7 @@ kept as written: X[ 0 ]=1, X[;]=1) among them, since Bash runs the command after
 (env takes a word holding an = as an assignment, whatever its name, as
 spring.profiles.active=test, unless an option before it takes it as its value: the walk passes
 each such word behind env, whatever comes before it, so what env runs is read past it, and one
-that is no shell assignment stays among env's own words; a word whose text before its first =
-holds a $, a backtick or a quote is none, since the shell may turn it into an option);
+that is no shell assignment stays among env's own words, $x=1 among them);
 its words from the name of what runs on, past the wrappers env, command, builtin, exec, nohup,
 time, nice, ionice, stdbuf, timeout, setsid, sudo, doas, xargs, parallel, watch and flock with
 their options (env's lone - among them; command's, and time's -p and --, take no value, so
@@ -1580,21 +1579,16 @@ def _string_option(word, shorts, longs, options, values):
 
 def env_assignment(word):
     """Whether env takes a word as an assignment: no option, holding an = (GNU env reads every
-    such operand as one, whatever its name), but for one whose text before its first = holds a $,
-    a backtick or a quote, which the shell may turn into an option or another word."""
-    name, eq, _ = word.partition("=")
-    return bool(eq) and not word.startswith("-") and not any(c in name for c in "$`'\"")
+    such operand as one, whatever its name)."""
+    return "=" in word and not word.startswith("-")
 
 
 def env_string(wrapper):
     """The string an env wrapper's -S (or --split-string) gives it, as written in its words, or
-    None when it has none."""
-    words = list(wrapper[1:]) if wrapper and os.path.basename(wrapper[0]) == "env" else []
-    for k, word in enumerate(words):
-        string = _string_option(word, *STRING_OPTIONS["env"])
-        if string is not None:
-            return string or (words[k + 1] if k + 1 < len(words) else "")
-    return None
+    None when it has none: _option_string over env's words, which stops at a --, as env does."""
+    if not wrapper or os.path.basename(wrapper[0]) != "env":
+        return None
+    return _option_string(list(wrapper[1:]), *STRING_OPTIONS["env"])
 
 
 def _assigned(assignments):
