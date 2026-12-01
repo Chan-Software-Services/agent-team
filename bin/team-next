@@ -76,25 +76,42 @@
 # launch in its project (launch_in in bin/lib/ledger.jq: one naming no project counts), else of its
 # latest builder launch. In a phase whose cap is above 1 (below), a DONE <NN> with tickets of
 # its phase left is logged and checked the same way, but its hand-off is --fill's, and none ready
-# is no refusal, since others may run; with cap 1 every step above is as it was.
+# is no refusal, since others may run; the same holds at any cap while the phase being built has a
+# built ticket (below). Otherwise with cap 1 every step above is as it was.
 # --fill, with no message, takes the same task checks and needs a plan-approved; it launches the
 # ready tickets of the phase being built (the earliest with a ticket not done), as team-tickets
 # T<n> --json reads them (its refusal is its own). A phase's cap is the latest plan-approved's
 # parallel (team-log), its entry for that phase, the last entry for a later phase, and 1 when the
 # latest plan-approved has none, so a later approval without it builds one ticket at a time again.
-# Before a project's first launch of a phase after a merged part (no ticket of the phase in that
-# project running or done, and the project's latest merged naming the phase among its phases_left
-# with no ticket of the project in a phase before it there), it fetches origin's base into that
-# project's task worktree (with no credential prompt, at most 60 seconds) and fast-forwards the task
-# branch to it when the branch is its ancestor, "brought phase <p>'s task branch to origin/<base>:
-# <branch> <old8>..<new8> in <worktree>", so the phase's ticket worktrees, and at cap 1 the task
-# worktree, hold what merged into the base since; a branch that holds the base already is left as it
-# is, and a project's phase already started is never touched. Every ready ticket's project is
-# checked before any branch moves. It never merges, forces or pushes, and refuses the fill, moving
-# no branch and launching nothing, naming the step that clears it: the task worktree off the task
-# branch, or with changes to tracked files or files git does not ignore, or a branch with commits
-# the base does not hold ("have a builder merge origin/<base> into <branch> ..."), exit 1; a base it
-# cannot fetch, exit 75.
+# Before a project's first launch of a phase after a merged part, or its first ask for a built
+# ticket there (no ticket of the phase in that project running or done, and the project's latest
+# merged naming the phase among its phases_left with no ticket of the project in a phase before it
+# there), it fetches origin's base into that project's task worktree (with no credential prompt, at
+# most 60 seconds) and fast-forwards the task branch to it when the branch is its ancestor, "brought
+# phase <p>'s task branch to origin/<base>: <branch> <old8>..<new8> in <worktree>", so the phase's
+# ticket worktrees, and at cap 1 the task worktree, hold what merged into the base since; a branch
+# that holds the base already is left as it is, and a project's phase already started is never
+# touched. Every ready ticket's project is checked before any branch moves. It never merges, forces
+# or pushes, and refuses the fill, moving no branch and launching nothing, naming the step that
+# clears it: the task worktree off the task branch, or with changes to tracked files or files git
+# does not ignore, or a branch with commits the base does not hold ("have a builder merge
+# origin/<base> into <branch> ..."), exit 1; a base it cannot fetch, exit 75.
+# A built ticket (team-tickets: logged done, but in a ticket worktree still open, so not on the task
+# branch) of the phase being built comes first. The task branch of its project takes none of the
+# phase's tickets while an earlier phase of the project has not merged there (no merged of the
+# project, or its latest names that phase in its phases_left and was logged before the ticket-done
+# of one of the project's tickets in it, a built one's not counting), nor, the project having an
+# earlier phase and no ticket of this one done, while a PR of its repo is open: "ticket NN is built
+# and not on <branch>: <why>; once it has merged, team-next T<n> --fill asks for it" ("tickets NN,
+# MM are built ... asks for them"), and the ready tickets are launched as below. Once the branch
+# takes them, it asks the lowest-numbered one's builder, "send to T<n>-builder-NN (<id>): T<n> your
+# ticket NN is not on the task branch: merge <branch> at <tip8> into your branch, run your checks
+# again on the merged head and send DONE NN again with that head last", first relaunching it, as a
+# running ticket's (below), when it was stowed or crashed (one only missing from the session list is
+# asked as it is, since a message wakes a settled session), or, with its worktree not on this
+# machine or no builder launched on it, names the step instead; and launches no ticket in that
+# project until each built one is integrated, "... so no ticket of phase <p> is launched in
+# <project> until each is: NN is asked now, the rest in turn".
 # Running are the phase's tickets team-tickets calls running, whatever their sessions' state. With
 # cap 1, the lowest-numbered ready ticket is launched in the task's worktree, as a DONE <NN>'s
 # hand-off launches it (T<n>-builder), when none runs. With a cap above 1, each ready ticket is
@@ -109,30 +126,32 @@
 # <id>"; then, with ready tickets left unlaunched, "full: <k> of phase <p>'s cap <c> build
 # (<tickets>)" (", and NN builds alone (no Touches: line)" when such a ticket runs) "; ready and
 # waiting for a slot: <tickets>", each with no Touches: line marked so; having launched nothing
-# with none ready, "nothing to launch: <each ticket of the phase not done with what it waits on>",
-# or with every ticket done "phase <p>'s tickets are all done: its deliverer comes from the last
-# ticket's DONE". A room refusal (exit 75) of team-worker stops the fill, "no room for build-NN:
-# the launch said <its last stderr line>; ready and waiting for room: <NN and the tickets after
-# it>; run team-next T<n> --fill once there is room", exit 75, and so does team-open's (its pool's
-# lock, or a treehouse pool with no free slot), "no worktree for ticket NN: <team-open's reason>;
-# ..."; the ticket worktree is kept for the next fill, and any other failure exits with its code.
-# Before it launches a ready ticket, --fill relaunches each running ticket of that phase whose
-# builder, its latest launch in its ticket worktree, has no live session (claude agents --json) and
-# was stowed (the task's latest stowed follows that launch) or crashed (it ran on another machine
-# than this one, or on none named, and no stowed or stow-failed follows it): "ticket NN's builder
-# <session> was stowed at <ts>: it resumes in <worktree>" (or "... crashed on <machine>: ..."),
-# then team-brief T<n> resume (or resume-crash) --ticket NN --name resume-build-NN (resume-build-NN-2,
-# -3 and so on once a launch read it), with role=builder, brief= the path of ticket NN's
-# brief-build-NN, from= ("the stow for the level at <ts>", else "the handoff from <machine> at
-# <ts>") or machine= and checkpoint=, and snapshot=, as the resume skill gives them, from the
-# newest resume report (tasks/resume-*.json) written since that launch, its entry of the ticket's
-# worktree (with no such report, "none: your worktree stayed in place, as you left it", or not
-# known for a worktree moved here since, and the checkpoint an unknown time), then team-worker as a
-# builder there with that launch's toolkits, "brief <path>", "launched T<n>-builder-NN <id>". Its
-# ticket counted as running before and still does, so the cap holds. A gone builder that is neither is named and not
-# relaunched, "ticket NN's builder <session> is gone: recover it (the recover-worker skill)", nor
-# is one whose ticket worktree is not on this machine, "ticket NN's builder <session> is gone, and
-# its worktree <path> is not on this machine: make it with team-open --task T<n> --resume
+# with none ready and no built ticket's project taking it, "nothing to launch: <each ticket of the
+# phase not done with what it waits on>", or with every ticket done "phase <p>'s tickets are all
+# done: its deliverer comes from the last ticket's DONE". A room refusal (exit 75) of team-worker
+# stops the fill, "no room for build-NN: the launch said <its last stderr line>; ready and waiting
+# for room: <NN and the tickets after it>; run team-next T<n> --fill once there is room", exit 75,
+# and so does team-open's (its pool's lock, or a treehouse pool with no free slot), "no worktree for
+# ticket NN: <team-open's reason>; ..."; the ticket worktree is kept for the next fill, and any
+# other failure exits with its code.
+# Before it launches a ready ticket, --fill relaunches each running ticket of that phase, and each
+# built one it asks, whose builder, its latest launch in its ticket worktree, has no live session
+# (claude agents --json) and was stowed (the task's latest stowed follows that launch) or crashed
+# (it ran on another machine than this one, or on none named, and no stowed or stow-failed follows
+# it): "ticket NN's builder <session> was stowed at <ts>: it resumes in <worktree>" (or "... crashed
+# on <machine>: ..."), then team-brief T<n> resume (or resume-crash) --ticket NN --name
+# resume-build-NN (resume-build-NN-2, -3 and so on once a launch read it), with role=builder, brief=
+# the path of ticket NN's brief-build-NN, from= ("the stow for the level at <ts>", else "the handoff
+# from <machine> at <ts>") or machine= and checkpoint=, and snapshot=, as the resume skill gives
+# them, from the newest resume report (tasks/resume-*.json) written since that launch, its entry of
+# the ticket's worktree (with no such report, "none: your worktree stayed in place, as you left it",
+# or not known for a worktree moved here since, and the checkpoint an unknown time), then
+# team-worker as a builder there with that launch's toolkits, "brief <path>", "launched
+# T<n>-builder-NN <id>". A running ticket counted as running before and still does, and a built one
+# counts as none, so the cap holds. A running ticket's gone builder that is neither is named and not
+# relaunched, "ticket NN's builder <session> is gone: recover it (the recover-worker skill)", nor is
+# one of its whose ticket worktree is not on this machine, "ticket NN's builder <session> is gone,
+# and its worktree <path> is not on this machine: make it with team-open --task T<n> --resume
 # <project> --ticket NN, then run team-next T<n> --fill again". A room refusal of a relaunch stops
 # the fill as a launch's does, "no room for resume-build-NN: ...; ready and waiting for room: <NN,
 # the relaunches after it and the ready tickets>; ...".
@@ -155,16 +174,22 @@
 # ticket's file and its build notes NN.md and NN-* are copied back from the ticket worktree's task
 # directory into the task worktree's, "copied back <path>" each; the message's events are logged,
 # the ticket-done with head, the head the ticket landed as (the task branch's new tip but on such a
-# rerun); and the ticket worktree is returned (below). Then the lock is released, and the hand-off
+# rerun); and the ticket worktree is returned (below). While the task branch takes none of the
+# ticket's phase (as --fill says above), only the first three checks run and the events are logged,
+# the ticket-done with no head: nothing is integrated, the ticket is built, its worktree is kept,
+# and --fill, which the hand-off then is, says why. Then the lock is released, and the hand-off
 # is read again: once the phase's tickets are all done, its deliverer as above, unless a builder
 # launch of a deliver brief follows the phase's last ticket-done, "already handed off: <that
 # launch>", exit 0; else --fill's, none ready being no refusal. A rerun once the ticket-done is
-# logged skips the checks and the logging ("already logged ..."), and goes on from the return; the
-# "already handed off" refusal above holds for a DONE from the task worktree only. Nothing is
+# logged skips the checks and the logging ("already logged ..."), and goes on from the return,
+# unless the ticket is built: then it is checked again and, once the branch takes it, integrated and
+# its ticket-done logged again with its head. The "already handed off" refusal above holds for a
+# DONE from the task worktree only. Nothing is
 # pushed: the task branch reaches origin with the deliverer's push.
 # Every run but --ci's, before its hand-off (once its events are logged, or in --fill before it
 # launches), returns each open ticket worktree on this machine whose ticket is done (a ticket-done
-# since the worktree was given to it and its latest launch there) through team-close T<n> --ticket NN,
+# since the worktree was given to it and its latest launch there, the ticket not built) through
+# team-close T<n> --ticket NN,
 # "returned <path> for ticket NN", or, when its builder is still busy (exit 75), "kept <path>:
 # <team-close's reason>; the next team-next run of T<n> returns it"; any other failure exits with
 # its code.
@@ -1209,8 +1234,9 @@ return_ticket() {
 }
 
 # return_done_tickets: returns each open ticket worktree on this machine whose ticket is done (a
-# ticket-done of it after the worktree was given to it and after its latest launch there), once a
-# run, over the ledger as it is now.
+# ticket-done of it after the worktree was given to it and after its latest launch there, and the
+# ticket not built, as built_tickets in bin/lib/ledger.jq has it), once a run, over the ledger as it
+# is now.
 tickets_returned=''
 return_done_tickets() {
   local now n path
@@ -1220,8 +1246,8 @@ return_done_tickets() {
   now=$(task_event_array "$task")
   while IFS=$'\t' read -r n path; do
     [[ -z $n || ! -d $path ]] || return_ticket "$n" "$path"
-  done < <(ledger_jq '. as $events | to_entries as $all
-    | open_worktrees(.[]; $home) | select(.ticket != null) | . as $w
+  done < <(ledger_jq '. as $events | to_entries as $all | built_tickets($home) as $built
+    | $events | open_worktrees(.[]; $home) | select(.ticket != null and (.ticket | IN($built[]) | not)) | . as $w
     | ([$all[] | select((.value.event | IN("worktree-added", "worktree-moved", "rehomed"))
         and .value.project == $w.project and .value.ticket == $w.ticket) | .key] | last // -1) as $given
     | ([$all[] | select(.value.event == "launch" and .value.ticket == $w.ticket) | .key] | last // -1) as $ran
@@ -1287,7 +1313,7 @@ project_worktree() {
 
 # A ticket's state with what it waits on, as the hand-offs name it: "02 blocked on 01".
 waits='def waits: .ticket + " " + .state + ({blocked: " on \(.on | join(", "))", running: " in session \(.session)", waiting: ": \(.waits_for)",
-  held: " by the unanswered ask \(.held_by)"}[.state] // "");'
+  built: ", not on the task branch", held: " by the unanswered ask \(.held_by)"}[.state] // "");'
 
 # team-tickets T<n>'s tickets as JSON, each one an ask that names tickets holds (no event settled
 # it and no launch went past it: the fold's asks in bin/lib/ledger.jq) marked held_by <its id>, so
@@ -1365,7 +1391,10 @@ launch_ticket() {
 relaunch_prog='. as $events
   | latest_stowed as $stowed
   | ($report | if . != null and any(.tasks[]?; .task == $task) then . else null end) as $report
-  | running_ticket_launches[] | select(.ticket | IN($running[]))
+  | built_tickets($home) as $built
+  | (ticket_launches[] | select(.ticket | IN($built[]))),
+    (running_ticket_launches[] | select(.ticket | IN($built[]) | not))
+  | select(.ticket | IN($running[]))
   | select(live_session(.session; $sessions) == null) | . as $l
   | ([open_worktrees($events[]; $home) | select(.ticket == $l.ticket)] | last) as $w
   | ($events[$l.i + 1:]) as $since
@@ -1375,8 +1404,11 @@ relaunch_prog='. as $events
   | (if $stowed > $l.i then "resume"
      elif $l.machine != $machine and (any($since[]; .event | IN("stowed", "stow-failed")) | not) then "crash"
      else "gone" end) as $kind
+  | ($l.ticket | IN($built[])) as $is_built
+  # A built ticket builder missing from the session list may only be settled, which a message wakes.
+  | select($kind != "gone" or ($is_built | not))
   | {kind: $kind, ticket: $l.ticket, session: $l.session, project: $l.project, worktree: $w.worktree,
-     toolkits: [$l.toolkits[]?],
+     built: $is_built, toolkits: [$l.toolkits[]?],
      machine: ($l.machine // $rt.crashed.machine // "the machine it last ran on"),
      stowed_at: (if $stowed >= 0 then $events[$stowed].ts else null end),
      from: (if $stowed < 0 then null
@@ -1393,13 +1425,15 @@ relaunch_prog='. as $events
          "not known: no resume report since your last launch names this worktree; the last checkpoint'"'"'s are on `team-home/\($wip)`"
        else "none: your worktree stayed in place, as you left it" end)}'
 
-# relaunch <the phase's running tickets, one a line> <the ready tickets after them, ", NN" each>:
-# relaunches each running ticket's gone builder (relaunch_prog) that was stowed or crashed in its
-# ticket worktree on team-brief T<n> resume or resume-crash --ticket NN --name resume-build-NN
-# (the lowest -k from 2 after it whose brief no launch read), as T<n>-builder-NN with its launch's
-# toolkits, and names each other gone builder; a room refusal (exit 75) stops the fill.
+# relaunch <tickets, one a line: the built ones to ask, and the phase's running ones> <the ready
+# tickets after them, ", NN" each>: relaunches each one's gone builder (relaunch_prog) that was
+# stowed or crashed in its ticket worktree on team-brief T<n> resume or resume-crash --ticket NN
+# --name resume-build-NN (the lowest -k from 2 after it whose brief no launch read), as
+# T<n>-builder-NN with its launch's toolkits, and names each running one's other gone builder; a
+# built ticket's missing worktree is named by built_lines; a room refusal (exit 75) stops the fill.
 relaunch() {
   local running_json plan report=null file entry kind n session project worktree name k toolkits=() kit brief force
+  local is_built
   local -a entries=() sets=()
   local rc out said rest i j
   running_json=$(jq -Rn '[inputs | select(. != "")]' <<<"$1")
@@ -1414,13 +1448,15 @@ relaunch() {
   [[ -z $plan ]] || mapfile -t entries <<<"$plan"
   for ((i = 0; i < ${#entries[@]}; i++)); do
     entry=${entries[i]}
-    json_vars kind=.kind n=.ticket session=.session project=.project worktree='.worktree // ""' <<<"$entry"
+    json_vars kind=.kind n=.ticket session=.session project=.project worktree='.worktree // ""' \
+      is_built=.built <<<"$entry"
     if [[ $kind == gone ]]; then
       echo "ticket $n's builder $session is gone: recover it (the recover-worker skill)"
       continue
     fi
     if [[ -z $worktree || ! -d $worktree ]]; then
-      echo "ticket $n's builder $session is gone, and its worktree ${worktree:+$worktree }is not on this machine: make it with team-open --task $task --resume $project --ticket $n, then run team-next $task --fill again"
+      [[ $is_built == true ]] ||
+        echo "ticket $n's builder $session is gone, and its worktree ${worktree:+$worktree }is not on this machine: make it with team-open --task $task --resume $project --ticket $n, then run team-next $task --fill again"
       continue
     fi
     # resume-build-NN, else the lowest -k from 2 whose brief no launch read.
@@ -1528,16 +1564,89 @@ move_to_base() {
   done
 }
 
+# phase_busy <project> <phase> <the tickets as JSON>: why the task branch in <project> takes no
+# ticket of <phase> yet, or nothing. It takes none while a phase before it with a ticket of the
+# project has not merged there (no merged of the project, or its latest names that phase in its
+# phases_left and was logged before the ticket-done of one of the project's tickets in it, a built
+# one's not counting), nor, the project having an earlier phase and no ticket of this one done,
+# while a PR of its repo is open. phases_left alone does not show it: it counts every project's
+# tickets, and it leaves out a phase whose tickets were all done by then, whose PR is still to merge.
+phase_busy() {
+  local project=$1 p=$2 ticket_list=$3 repo
+  repo=$(team_project "$project" repo) || exit 1
+  ledger_jq 'def ph: .phase // 1;
+      def same: canonical_repo | ascii_downcase;
+      [$tickets[] | select(.project == $proj)] as $mine
+      | ([$mine[] | ph | select(. < $p)] | unique) as $earlier
+      | select($earlier != [])
+      | (to_entries | map(select(.value.event == "merged" and (.value.project // $proj) == $proj)) | last)
+        as $merged
+      | (if $merged == null then $earlier
+         else .[:$merged.key] as $before
+           | ([$before[] | select(.event == "ticket-done") | .ticket] - ($before | built_tickets($home))) as $landed
+           | [$earlier[] | . as $q | select(IN($merged.value.phases_left[]?)
+               and any($mine[]; ph == $q and (.ticket | IN($landed[]) | not)))]
+         end | first) as $unmerged
+      | if $unmerged != null then "phase \($unmerged) has not merged in \($proj), and holds the branch until it does"
+        elif any($mine[]; ph == $p and .state == "done") then empty
+        else first(lifecycle | lifecycle_open_prs[] | select((.repo | same) == ($repo | same)) | .url) // empty
+          | "\(.), an earlier PR of \($proj), is open and holds the branch until it merges"
+        end' \
+    -r --arg proj "$project" --argjson p "$p" --argjson tickets "$ticket_list" --arg repo "$repo" <<<"$events"
+}
+
+# built_lines <project> <phase> <the busy reason or nothing> <NN>...: what the fill says of the
+# project's built tickets of <phase>, by number, as the header says. With no busy reason it asks for
+# the first.
+built_lines() {
+  local project=$1 p=$2 busy=$3 n=$4 line branch wt tw session tip list are it asked=''
+  shift 3
+  line=$(ledger_jq '[open_worktrees(.[]; $home) | select(.project == $proj)]
+      | [(map(select(.ticket == null)) | last), (map(select(.ticket == $n)) | last)]
+      | map(.branch, .worktree) | .[]' -r --arg proj "$project" --arg n "$n" <<<"$events")
+  { IFS= read -r branch; IFS= read -r wt; read -r; IFS= read -r tw; } <<<"$line"
+  printf -v list '%s, ' "$@"
+  list=${list%, }
+  if (($# == 1)); then list="ticket $list" are=is it=it; else list="tickets $list" are=are it=them; fi
+  if [[ -n $busy ]]; then
+    echo "$list $are built and not on $branch: $busy; once it has merged, team-next $task --fill asks for $it"
+    return 0
+  fi
+  session=$(ledger_jq '[.[] | select(.event == "launch" and .role == "builder" and .ticket == $n)] | last
+      | .session // empty' -r --arg n "$n" <<<"$events")
+  if [[ ! -d $tw ]]; then
+    echo "ticket $n's worktree $tw is not on this machine: run team-open --task $task --resume $project --ticket $n, then team-next $task --fill again"
+  elif [[ -z $session ]]; then
+    echo "ticket $n has no builder to ask: merge its branch into $branch in $wt, then run team-close $task --ticket $n"
+  else
+    tip=$(git -C "$wt" rev-parse -q --verify "refs/heads/$branch") ||
+      die "the task branch $branch is not in $wt, so ticket $n's builder is not asked to merge it"
+    echo "send to $task-builder-$n ($session): $task your ticket $n is not on the task branch: merge $branch at ${tip:0:8} into your branch, run your checks again on the merged head and send DONE $n again with that head last"
+    asked=1
+  fi
+  if (($# == 1)); then
+    line="until it is"
+  else
+    line="until each is"
+    [[ -z $asked ]] || line+=": $n is asked now, the rest in turn"
+  fi
+  echo "$list $are built and not on $branch, so no ticket of phase $p is launched in $project $line"
+}
+
 # fill: launches, in number order (--next's first), each ready ticket of the phase being built (the
 # earliest with a ticket not done) while fewer than its cap run, as the header says, printing one
-# line a step and, when it launched nothing or tickets wait, the line that says why.
+# line a step and, when it launched nothing or tickets wait, the line that says why. Its built
+# tickets come first (built_lines).
 fill() {
-  local tickets phase building cap problem open started running_tsv candidates_tsv n alone project k=0 c
+  local tickets phase building cap problem open started running_tsv candidates_tsv built_tsv n alone project k=0 c
   local -a running=() starts=() moves=() waiting=() todo=() todo_projects=() bare=() launched=()
+  local -a built_projects=() free=() first_built=()
+  local -A built=() busy=()
   tickets=$(task_tickets) || exit
   json_vars phase='.phase' building='.building' problem='.problem' open='.open' started='.started' \
     running_tsv='[.running[] | [.ticket, .alone] | @tsv] | join("\n")' \
     candidates_tsv='[.candidates[] | [.ticket, .alone, .project] | @tsv] | join("\n")' \
+    built_tsv='[.built[] | [.ticket, .project] | @tsv] | join("\n")' \
     <<<"$(jq -c --arg n "$next" --arg task "$task" "$waits$held_def"'
     def ph: .phase // 1;
     held | ([.[] | select(.state != "done") | ph] | min) as $b
@@ -1552,6 +1661,7 @@ fill() {
          elif ($nx | ph) != $b then "--next \($n) is in phase \($nx | ph), but phase \($b) has tickets not done: \($open)"
          else null end),
        running: [sort_by(.ticket)[] | select(.state == "running" and ph == $p) | {ticket, alone: (.touches == null)}],
+       built: [sort_by(.ticket)[] | select(.state == "built" and ph == $p) | {ticket, project}],
        candidates: ([$nx | select(. != null)] + [sort_by(.ticket)[] | select(.state == "ready" and ph == $p)]
          | reduce .[] as $t ([]; if any(.[]; .ticket == $t.ticket) then . else . + [$t] end)
          | map({ticket, alone: (.touches == null), project}))}' <<<"$tickets")"
@@ -1560,10 +1670,20 @@ fill() {
   while IFS=$'\t' read -r n c project; do
     [[ -z $n ]] || { todo+=("$n") bare+=("$c") todo_projects+=("$project"); }
   done <<<"$candidates_tsv"
+  while IFS=$'\t' read -r n project; do
+    [[ -n $n ]] || continue
+    [[ -n ${built[$project]:-} ]] || built_projects+=("$project")
+    built[$project]+="$n "
+  done <<<"$built_tsv"
+  for project in "${built_projects[@]}"; do
+    busy[$project]=$(phase_busy "$project" "$phase" "$tickets") || exit
+    [[ -n ${busy[$project]} ]] || free+=("$project")
+  done
   # A project's first launch of a phase after a merged part starts on a task branch that holds
-  # origin's base: every such project is checked first, so a refusal moves no branch.
-  if ((${#todo[@]})); then
-    mapfile -t starts < <(printf '%s\n' "${todo_projects[@]}" | awk 'NR == FNR { if ($0 != "") s[$0] = 1; next } !($0 in s) && !seen[$0]++' \
+  # origin's base, as does the integration of its first built ticket: every such project is checked
+  # first, so a refusal moves no branch.
+  if ((${#todo[@]} + ${#free[@]})); then
+    mapfile -t starts < <(printf '%s\n' "${todo_projects[@]}" "${free[@]}" | awk 'NR == FNR { if ($0 != "") s[$0] = 1; next } !($0 in s) && !seen[$0]++' \
       <(printf '%s\n' "$started") -)
     moves=()
     for project in "${starts[@]}"; do base_due "$project" "$phase" "$tickets"; done
@@ -1578,13 +1698,23 @@ fill() {
   done <<<"$running_tsv"
 
   local i j rest note
-  # A running ticket's gone builder first, stowed or crashed, relaunched in its own ticket worktree;
-  # it counts as running already.
+  # A gone builder first, stowed or crashed, relaunched in its own ticket worktree: that of each
+  # free project's first built ticket, which is asked next, and each running ticket's, which counts
+  # as running already.
+  for project in "${free[@]}"; do first_built+=("${built[$project]%% *}"); done
   rest=''
   for ((j = 0; j < ${#todo[@]}; j++)); do rest+=", ${todo[j]}"; done
-  relaunch "$(printf '%s\n' "${running[@]}")" "$rest"
+  relaunch "$(printf '%s\n' "${first_built[@]}" "${running[@]}")" "$rest"
+  events=$(task_event_array "$task")
+  for project in "${built_projects[@]}"; do
+    # shellcheck disable=SC2086 # the ticket numbers, one word each
+    built_lines "$project" "$phase" "${busy[$project]}" ${built[$project]}
+  done
   for ((i = 0; i < ${#todo[@]}; i++)); do
     n=${todo[i]} note=''
+    # A project asked for a built ticket launches none, so none starts on a task branch without it.
+    project=${todo_projects[i]}
+    [[ -z ${built[$project]:-} || -n ${busy[$project]} ]] || continue
     ((cap == 1)) || [[ ${bare[i]} != true ]] || note=" (no Touches: line, so it builds alone)"
     if [[ -n $alone ]] || ((k >= cap)) || [[ -n $note && $k -gt 0 ]]; then
       waiting+=("$n$note")
@@ -1598,11 +1728,11 @@ fill() {
   done
 
   if ((${#waiting[@]})); then
-    local built
-    built=$(printf '%s\n' "${running[@]}" | sort | paste -sd, - | sed 's/,/, /g')
+    local building_now
+    building_now=$(printf '%s\n' "${running[@]}" | sort | paste -sd, - | sed 's/,/, /g')
     printf -v rest '%s, ' "${waiting[@]}"
-    echo "full: $k of phase $phase's cap $cap build ($built)${alone:+, and $alone builds alone (no Touches: line)}; ready and waiting for a slot: ${rest%, }"
-  elif ((${#launched[@]} == 0)); then
+    echo "full: $k of phase $phase's cap $cap build ($building_now)${alone:+, and $alone builds alone (no Touches: line)}; ready and waiting for a slot: ${rest%, }"
+  elif ((${#launched[@]} == 0 && ${#free[@]} == 0)); then
     if [[ -z $building ]]; then
       echo "phase $phase's tickets are all done: its deliverer comes from the last ticket's DONE"
     else
@@ -1999,7 +2129,15 @@ tickets=$(task_tickets) || exit
 # NN's, with a ticket not done; empty when none), the ticket chosen (--next's, else that phase's
 # lowest-numbered ready one), whether it is ready or waiting, what it waits on, its phase, its
 # project, and NN's phase's tickets as a list.
-updated="$held_def"'def updated: map(if .ticket == $t then .state = "done" | .session = null else . end)
+# A ticket worktree's builder's DONE leaves its ticket built while the task branch takes none of its
+# phase's tickets (phase_busy), so integrate does not land it, else done.
+leaves="done"
+if [[ -n $sender_ticket ]]; then
+  busy=$(phase_busy "$launch_project" \
+    "$(jq -r --arg t "$ticket" 'map(select(.ticket == $t)) | first | .phase // 1' <<<"$tickets")" "$tickets") || exit
+  [[ -z $busy ]] || leaves=built
+fi
+updated="$held_def"'def updated: map(if .ticket == $t then .state = "'"$leaves"'" | .session = null else . end)
   | [.[] | select(.state == "done") | .ticket] as $done
   | map(if .state == "blocked" then (.on - $done) as $on
       | if $on == [] then .on = [] | .state = (if .waits_for == null then "ready" else "waiting" end) else .on = $on end
@@ -2049,6 +2187,10 @@ open_list() {
   jq -r --arg t "$ticket" --argjson b "$building" "$updated $waits"' updated | map(select(.state != "done" and (.phase // 1) == $b) | waits) | join("; ")' <<<"$tickets"
 }
 phase_cap=$(cap_of "$phase") || exit
+# Whether the phase being built has a built ticket, which only the fill hands off around.
+has_built=''
+[[ -z $building ]] || ! jq -e --argjson b "$building" 'any(.[]; .state == "built" and (.phase // 1) == $b)' \
+  <<<"$tickets" >/dev/null || has_built=1
 if [[ -n $next ]]; then
   [[ $chosen != null ]] || die "--next $next is none of $task's tickets: they are $(jq -r --arg t "$ticket" "$updated"' updated | map(.ticket) | join(", ")' <<<"$tickets")"
   [[ $chosen_ok == true ]] || die "--next $next is not ready once $ticket is done: $chosen_waits"
@@ -2058,7 +2200,7 @@ if [[ -n $next ]]; then
     die "--next $next is in phase $chosen_phase, but phase $building has tickets not done: $(open_list)"
 elif [[ -z $building ]]; then
   chosen=deliver
-elif ((phase_cap > 1)) || [[ -n $sender_ticket ]]; then
+elif ((phase_cap > 1)) || [[ -n $sender_ticket || -n $has_built ]]; then
   # In a phase whose cap is above 1, or after an integration, the fill hands off, which says why
   # when it launches nothing.
   :
@@ -2069,11 +2211,13 @@ fi
 
 # integrate: ticket NN's tested head fast-forwards the task branch, under the task's lock, as the
 # header says: the five checks, the fast-forward, the copy back of the ticket's file and build
-# notes, the events with the ticket-done's head, and the return of its worktree; a rerun after
-# the ticket-done is logged skips to the return.
+# notes, the events with the ticket-done's head, and the return of its worktree. While the task
+# branch takes none of its phase's tickets (phase_busy), it stops after the first three checks and
+# logs the events with no head, which leaves the ticket built. A rerun after the ticket-done is
+# logged skips to the return, unless the ticket is built.
 integrate() {
   local wait=${TEAM_NEXT_LOCK_SECONDS:-60} lock lock_fd ticket_line tw branch task_wt task_branch name
-  local head last tip old dirty on rel src dst file landed
+  local head last tip old dirty on rel src dst file landed busy own_phase is_built
   local -a copies
   [[ $wait =~ ^[0-9]+$ ]] || usage_error "TEAM_NEXT_LOCK_SECONDS takes a whole number of seconds, got '$wait'"
   lock=$HOME/.local/state/agent-team/integrate/$task.lock
@@ -2086,8 +2230,13 @@ integrate() {
   fi
   # The ledger as it is under the lock, so a DONE integrated meanwhile is a rerun here.
   events=$(task_event_array "$task")
+  tickets=$(task_tickets) || exit
   held=$(ledger_jq "$held_prog" -c --argjson parsed "$parsed" --arg anchor_project "" <<<"$events")
-  if ! jq -e 'any(.events[]; .event.event == "ticket-done" and .at != null)' <<<"$held" >/dev/null; then
+  own_phase=$(jq -r --arg t "$ticket" 'map(select(.ticket == $t)) | first | .phase // 1' <<<"$tickets")
+  busy=$(phase_busy "$launch_project" "$own_phase" "$tickets") || exit
+  is_built=$(ledger_jq 'built_tickets($home) | any(.[]; . == $t)' -r --arg t "$ticket" <<<"$events")
+  if [[ $is_built == true ]] ||
+    ! jq -e 'any(.events[]; .event.event == "ticket-done" and .at != null)' <<<"$held" >/dev/null; then
     ticket_line=$(ledger_jq '[open_worktrees(.[]; $home) | select(.project == $p and (.ticket == $t or .ticket == null))]
       | [(map(select(.ticket == $t)) | last), (map(select(.ticket == null)) | last)]
       | map(if . == null then "", "" else .worktree, .branch end) | .[]' \
@@ -2116,49 +2265,56 @@ integrate() {
       exit 0
     fi
     shas_held "$tw"
-    # 4. Its HEAD holds the task branch's tip, unless the tip holds its HEAD: a run that ended
-    # after its fast-forward, with another ticket landed on top since, left it integrated.
-    tip=$(git -C "$task_wt" rev-parse -q --verify "refs/heads/$task_branch") ||
-      die "the task branch $task_branch is not in $task_wt, so nothing is integrated"
-    landed=''
-    [[ $tip == "$head" ]] || ! git -C "$tw" merge-base --is-ancestor HEAD "$tip" || landed=1
-    if [[ -z $landed ]] && ! git -C "$tw" merge-base --is-ancestor "$tip" HEAD; then
-      echo "send to $name: $task the task branch moved: merge $task_branch at ${tip:0:8} into your branch, run your checks again on the merged head and send DONE $ticket again with that head last"
-      exit 0
-    fi
-    # 5. The task worktree is on the task branch, with no changes to tracked files.
-    on=$(git -C "$task_wt" symbolic-ref -q --short HEAD) || on="a detached HEAD"
-    [[ $on == "$task_branch" ]] || die "the task worktree $task_wt is on $on, so nothing fast-forwards it"
-    dirty=$(changed_files "$task_wt")
-    [[ -z $dirty ]] || die "the task worktree $task_wt has changes to $dirty, so nothing fast-forwards it"
-
-    old=$(git -C "$task_wt" rev-parse HEAD)
-    if [[ $old == "$head" ]]; then
-      echo "already integrated ticket $ticket: $task_branch is at ${head:0:8} in $task_wt"
-    elif [[ -n $landed ]]; then
-      echo "already integrated ticket $ticket: $task_branch at ${tip:0:8} holds ${head:0:8} in $task_wt"
-    else
-      git -C "$task_wt" merge -q --ff-only "$head" >&2 ||
-        die "the task branch $task_branch in $task_wt cannot fast-forward to ${head:0:8}; its reason is above"
-      echo "integrated ticket $ticket: $task_branch ${old:0:8}..${head:0:8} in $task_wt"
-    fi
-    # The ticket's file and its build notes, NN.md and NN-*, from the ticket worktree's task directory.
-    rel=$(team_project "$launch_project" task_dir) || exit 1
-    src=$tw/$rel dst=$task_wt/$rel
-    copies=("tickets/$(jq -r --arg t "$ticket" 'map(select(.ticket == $t)) | first | .file | split("/") | last' <<<"$tickets")"
-      "build-notes/$ticket.md")
-    for file in "$src/build-notes/$ticket"-*; do copies+=("build-notes/${file##*/}"); done
-    for file in "${copies[@]}"; do
-      [[ -f $src/$file ]] || continue
-      mkdir -p "$(dirname "$dst/$file")"
-      cp -p -- "$src/$file" "$dst/$file"
-      echo "copied back $dst/$file"
-    done
-    held=$(jq -c --arg head "$head" '.events |= map(if .event.event == "ticket-done" then .event.head = $head else . end)' <<<"$held")
+    [[ -n $busy ]] || land
   fi
   log_events
   flock -u "$lock_fd"
   exec {lock_fd}>&-
+}
+
+# land: integrate's last two checks, the fast-forward and the copy back, over integrate's locals; it
+# gives the ticket-done its head, and has it logged again when it is held with none.
+land() {
+  # 4. Its HEAD holds the task branch's tip, unless the tip holds its HEAD: a run that ended
+  # after its fast-forward, with another ticket landed on top since, left it integrated.
+  tip=$(git -C "$task_wt" rev-parse -q --verify "refs/heads/$task_branch") ||
+    die "the task branch $task_branch is not in $task_wt, so nothing is integrated"
+  landed=''
+  [[ $tip == "$head" ]] || ! git -C "$tw" merge-base --is-ancestor HEAD "$tip" || landed=1
+  if [[ -z $landed ]] && ! git -C "$tw" merge-base --is-ancestor "$tip" HEAD; then
+    echo "send to $name: $task the task branch moved: merge $task_branch at ${tip:0:8} into your branch, run your checks again on the merged head and send DONE $ticket again with that head last"
+    exit 0
+  fi
+  # 5. The task worktree is on the task branch, with no changes to tracked files.
+  on=$(git -C "$task_wt" symbolic-ref -q --short HEAD) || on="a detached HEAD"
+  [[ $on == "$task_branch" ]] || die "the task worktree $task_wt is on $on, so nothing fast-forwards it"
+  dirty=$(changed_files "$task_wt")
+  [[ -z $dirty ]] || die "the task worktree $task_wt has changes to $dirty, so nothing fast-forwards it"
+
+  old=$(git -C "$task_wt" rev-parse HEAD)
+  if [[ $old == "$head" ]]; then
+    echo "already integrated ticket $ticket: $task_branch is at ${head:0:8} in $task_wt"
+  elif [[ -n $landed ]]; then
+    echo "already integrated ticket $ticket: $task_branch at ${tip:0:8} holds ${head:0:8} in $task_wt"
+  else
+    git -C "$task_wt" merge -q --ff-only "$head" >&2 ||
+      die "the task branch $task_branch in $task_wt cannot fast-forward to ${head:0:8}; its reason is above"
+    echo "integrated ticket $ticket: $task_branch ${old:0:8}..${head:0:8} in $task_wt"
+  fi
+  # The ticket's file and its build notes, NN.md and NN-*, from the ticket worktree's task directory.
+  rel=$(team_project "$launch_project" task_dir) || exit 1
+  src=$tw/$rel dst=$task_wt/$rel
+  copies=("tickets/$(jq -r --arg t "$ticket" 'map(select(.ticket == $t)) | first | .file | split("/") | last' <<<"$tickets")"
+    "build-notes/$ticket.md")
+  for file in "$src/build-notes/$ticket"-*; do copies+=("build-notes/${file##*/}"); done
+  for file in "${copies[@]}"; do
+    [[ -f $src/$file ]] || continue
+    mkdir -p "$(dirname "$dst/$file")"
+    cp -p -- "$src/$file" "$dst/$file"
+    echo "copied back $dst/$file"
+  done
+  held=$(jq -c --arg head "$head" \
+    '.events |= map(if .event.event == "ticket-done" then .event.head = $head | .at = null else . end)' <<<"$held")
 }
 
 if [[ -n $sender_ticket ]]; then
@@ -2167,7 +2323,8 @@ if [[ -n $sender_ticket ]]; then
   # are all done, launched once, else the fill.
   tickets=$(sibling team-tickets "$task" --json) || exit
   events=$(task_event_array "$task")
-  building=$(jq -r --arg t "$ticket" --arg n "$next" "$updated"' updated | building // empty' <<<"$tickets")
+  building=$(jq -r --arg t "$ticket" --argjson p "$phase" 'map(if .ticket == $t and .state != "built" then .state = "done" else . end)
+    | [.[] | select(.state != "done" and (.phase // 1) <= $p) | .phase // 1] | min // empty' <<<"$tickets")
   if [[ -n $building ]]; then
     fill
     exit 0
@@ -2184,7 +2341,7 @@ if [[ -n $sender_ticket ]]; then
   fi
   briefs=$(jq -r '[.[] | select(.event == "launch") | .brief | strings] | join("\n")' <<<"$events")
   chosen=deliver
-elif [[ $chosen != deliver ]] && ((phase_cap > 1)); then
+elif [[ $chosen != deliver ]] && { ((phase_cap > 1)) || [[ -n $has_built ]]; }; then
   log_events
   fill
   exit 0
