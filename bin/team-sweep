@@ -562,8 +562,8 @@ look() {
   [[ -n $activity ]] || activity='{"error": "session-activity printed nothing"}'
   [[ -n $own ]] || own=null
   # The queued events, then the merge locks, then the ledger again: queue_wait_findings in
-  # bin/lib/ledger.jq says why in that order. The first read is a grep, which costs next to
-  # nothing, where a jq run would compile ledger.jq a second time; it exits 1 when no line matches.
+  # bin/lib/ledger.jq says why in that order. The first read is a grep, which spares each look
+  # one more compile of ledger.jq; it exits 1 when no line matches.
   queued=$(grep -aF '"queued"' "$ledger") || rc=$?
   if ((rc <= 1)); then
     rc=0
