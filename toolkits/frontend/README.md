@@ -327,7 +327,7 @@ The selection has a file per area, each driving the toolbar and the window's mou
 - `tests/toolkits/proto-vue.test.mjs`: the `vue` adapter on a real Vue 3 app (`tests/toolkits/fixtures/vue-app/`) under Vite (`helpers/vite-app.mjs`), with and without the inspector and with code-inspector-plugin, and its related files.
 - `tests/toolkits/proto-inspect.test.mjs`: Inspect through the route, the CLI, the bridge and "Inspected", on throwaway headless Chromes, with each of its refusals.
 
-Every proto test but `proto-agent-chrome` and `proto-inspect`, which run throwaway Chromes, sets `PROTO_AGENT_CHROME_URL` to port 1, where nothing answers (`proto-styles`' Agent Chrome cases run a throwaway one too), so none reaches Daniel's Agent Chrome.
+Every proto test but `proto-agent-chrome` and `proto-inspect`, which run throwaway Chromes, sets `PROTO_AGENT_CHROME_URL` to port 1, where nothing answers (the Agent Chrome cases of `proto-select` and `proto-styles` run a throwaway one too), so none reaches Daniel's Agent Chrome.
 Each runs every launched engine it needs that the machine has (all three, but `proto-agent-chrome`'s Chromium alone); CI's `toolkits` job installs all three with their system libraries, and there a missing engine fails rather than skips.
 The host's seams, read only from the environment, are in `proto/host.mjs`'s header.
 

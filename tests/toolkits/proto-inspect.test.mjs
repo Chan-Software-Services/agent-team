@@ -1,9 +1,9 @@
 // Inspect as a selection source (toolkits/frontend/proto/inspect.mjs): the element selected in the
 // Elements panel of the Agent Chrome's DevTools, taken by the host's route, the CLI, the bridge and
-// the toolbar's "Inspected". Every test runs a throwaway headless Chrome standing in for the Agent
-// Chrome (PROTO_AGENT_CHROME_URL), never Daniel's, and selects the element as a click in the
-// Elements panel does (helpers/chrome.mjs's inspect). Chrome alone: DevTools' selection is the
-// Agent Chrome's.
+// the toolbar's "Inspected". Every test stands something in for the Agent Chrome
+// (PROTO_AGENT_CHROME_URL), never Daniel's: a throwaway headless Chrome wherever an element is
+// taken, selected as a click in the Elements panel does (helpers/chrome.mjs's inspect), and in
+// some refusals a stub server or port 1. Chrome alone: DevTools' selection is the Agent Chrome's.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
