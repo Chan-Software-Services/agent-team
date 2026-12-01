@@ -116,14 +116,24 @@
 # theirs folds; the variable can only make the hook fold, never stop it.
 #
 # It reads nothing of the team home, so it decides on a machine that names none. When it cannot
-# decide it refuses, saying so: input that is not a JSON object with a tool_name string, a Read
-# whose file_path is no string or an empty one, a path or pattern that is no string, a Bash call
-# whose command is missing or no string ("its input is
-# not a hook call it can read, and a guard that cannot decide refuses."); session_records.py exiting
-# non-zero, or printing what holds no reason ("it could not read the call
-# (bin/lib/session_records.py: <its last line>), and a guard that cannot decide refuses."); an
-# argument on its command line; and any command of its own that fails, which ends as an exit 2
-# naming the hook and the exit code (team_guard in bin/lib/team.sh).
+# decide it refuses, saying so: input that is not a JSON object with a tool_name string, which its
+# own check finds before any Python runs, and a Read whose file_path is no string or an empty one, a
+# path or pattern that is no string, or a Bash call whose command is missing or no string, which the
+# table finds ("its input is not a hook call it can read, and a guard that cannot decide refuses.");
+# session_records.py exiting non-zero, or printing what holds no reason or no rule it knows ("it
+# could not read the call (bin/lib/session_records.py: <its last line>), and a guard that cannot
+# decide refuses."); an argument on its command line; and any command of its own that fails, which
+# ends as an exit 2 naming the hook and the exit code (team_guard in bin/lib/team.sh).
+#
+# Checks: arguments, input, table, in the order they run (bin/lib/guard.sh): arguments, its
+# command line; input, the hook's input read as one JSON object with a tool_name string; table,
+# session_records.py's, whose refusing rule is named as table:<rule> by its rule field
+# (another-session, every-session, too-wide, recursive, unreadable). A refusal's stderr ends with
+# one line naming the checks that ran and where it stopped, "session-records-guard checks:
+# arguments, input, table; refused at table:<rule>.", or "...; could not decide at <at>." when it
+# could not read its input (at input), the table could not read the call (at table:unreadable), or
+# the table failed (at table); a pass prints nothing, and writes its checks to the report only when
+# TEAM_GUARD_REPORT names a file.
 set -euo pipefail
 # A guard decides or refuses (bin/lib/team.sh), and reads nothing of the team home, so it decides
 # on a machine that names none.
@@ -131,18 +141,39 @@ set -euo pipefail
 team_guard=session-records-guard team_home_report=1
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/team.sh" "$@"
 
+# A wrong argument in the settings blocks every call the hook sees, the fail-closed side.
+guard_check arguments
 (($# == 0)) || usage_error "usage: session-records-guard   (the hook's input on stdin)"
 
 block() {
   echo "Blocked by session-records-guard: $1" >&2
   exit 2
 }
+# Refuse as block does, could not decide at the current check: undecided <reason>
+undecided() {
+  guard_undecided
+  block "$1"
+}
 cannot_decide() {
-  block "it could not read the call (bin/lib/session_records.py: ${1##*$'\n'}), and a guard that cannot decide refuses."
+  undecided "it could not read the call (bin/lib/session_records.py: ${1##*$'\n'}), and a guard that cannot decide refuses."
 }
 
+# One JSON value, an object whose tool_name is a string, or the table is never run.
+guard_check input
+input=$(cat)
+jq -es 'length == 1 and (.[0] | type == "object" and (.tool_name | type) == "string")' <<<"$input" >/dev/null 2>&1 ||
+  undecided "its input is not a hook call it can read, and a guard that cannot decide refuses."
+
 # The table's one line is the refusal; an error of its own is its last line.
-verdict=$(python3 -I "$TEAM_LIB/session_records.py" 2>&1) || cannot_decide "$verdict"
+guard_check table
+verdict=$(python3 -I "$TEAM_LIB/session_records.py" <<<"$input" 2>&1) || cannot_decide "$verdict"
 [[ -n $verdict ]] || exit 0
+rule=$(jq -er '.rule | strings' <<<"$verdict" 2>/dev/null) || cannot_decide "$verdict"
 reason=$(jq -er '.reason | strings' <<<"$verdict" 2>/dev/null) || cannot_decide "$verdict"
+case $rule in
+  another-session | every-session | too-wide | recursive) ;;
+  unreadable) guard_undecided ;;
+  *) cannot_decide "$verdict" ;;
+esac
+guard_at "$rule"
 block "$reason"

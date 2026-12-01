@@ -13,18 +13,48 @@
 # masked the same way; no line holds the tool's result. Lines are appended under a lock on the log.
 # A requested write with no ran or failed line after it was declined.
 #
-# A prod-read or vercel-read call is a read; every other production call (prod-write's, prod-mongo's,
-# which exports production data and writes under Daniel's backups folder, and any call the hook
-# cannot tell is a read) whose requested line cannot be appended is blocked (exit 2, the reason on
-# stderr), and after it a lost ran or failed line is shown to the agent. For a read the failure is
-# reported on stderr and the call goes ahead.
+# Every production call, a read included (prod-read's, vercel-read's, prod-write's, prod-mongo's,
+# which exports production data and writes under Daniel's backups folder, and any call of a server
+# it cannot name), whose requested line cannot be appended is blocked: exit 2, "Blocked: this
+# production call could not be logged to <log>, so it does not run." on stderr, so no production
+# call runs unrecorded. After the call, a ran or failed line that cannot be appended, a read's
+# included, is shown to the agent the same way (exit 2, "ops-log: this production call ran (or
+# failed) but could not be logged to <log>; say so in your report."), which reports it, since the
+# call has already run. An event it cannot read (not JSON, no production tool's name, no hook
+# event) is a line it cannot log, refused the same way, with "Blocked: ops-log could not read this
+# call's event ..." before the call. A wrong argument refuses every call, and any command of its
+# own that fails ends as an exit 2 naming the hook and the exit code (team_guard in
+# bin/lib/team.sh): a guard that cannot decide refuses. It reads nothing of the team home but the
+# directory it is given, yet refuses every event on a machine that names no team home, could not
+# decide at input, with "Blocked: ops-log runs only on a machine that names its team home: <why>".
+#
+# Checks: arguments, input, log, in the order they run (bin/lib/guard.sh): arguments, its command
+# line; input, the event read as JSON naming a production tool and its hook event; log, the
+# event's line appended, its one row log:unwritten when it cannot be. A refusal's stderr ends with
+# one line naming the checks that ran and where it stopped,
+# "ops-log checks: arguments, input, log; refused at log:unwritten.", or
+# "...; could not decide at <check>." when it could not read its command line or the event, or
+# no team home is named; a pass prints nothing, and writes its checks to the report only when
+# TEAM_GUARD_REPORT names a file.
 set -euo pipefail
+# A guard decides or refuses (bin/lib/team.sh): the library leaves the team home's problem to the
+# hook, which refuses with it once its checks have started, so the refusal ends with its line.
+# shellcheck disable=SC2034 # read by bin/lib/team.sh
+team_guard=ops-log team_home_report=1
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/team.sh" "$@"
 
+guard_check arguments
 [[ $# -eq 1 && -n $1 ]] || usage_error "usage: ops-log <task dir>"
 dir=${1%/}
 task=${dir##*/}
 log=$dir/ops-log.md
+
+guard_check input
+if [[ -n $TEAM_HOME_PROBLEM ]]; then
+  guard_undecided
+  echo "Blocked: ops-log runs only on a machine that names its team home: $TEAM_HOME_PROBLEM" >&2
+  exit 2
+fi
 input=$(cat)
 
 # An email-shaped string, also with its dots escaped as in a regular expression (a\.b@c\.org).
@@ -69,7 +99,6 @@ code_span() {
 # Append the event's line, writing the header first into an empty log.
 append() {
   local time what toolkit tool tool_input error line
-  [[ -n $facts ]] || return 1
   { IFS= read -r time && IFS= read -r what && IFS= read -r toolkit && IFS= read -r tool &&
     IFS= read -r tool_input && IFS= read -r error; } <<<"$facts" || return 1
   line="- $time $what $(code_span "$toolkit") $(code_span "$tool") $(code_span "$tool_input")"
@@ -81,26 +110,27 @@ append() {
   } 2>/dev/null 9>>"$log"
 }
 
-if append; then exit 0; fi
+# After the call, a line it could not log is reported to the agent, which saw the call run.
+lost_line() {
+  local what=ran
+  [[ $event != PostToolUseFailure ]] || what=failed
+  echo "ops-log: this production call $what but could not be logged to $log; say so in your report." >&2
+}
 
-read=false
-case $(sed -n 3p <<<"$facts") in prod-read | vercel-read) read=true ;; esac
+if [[ -z $facts ]]; then
+  guard_undecided
+  case $event in
+    PostToolUse | PostToolUseFailure) lost_line ;;
+    *) echo "Blocked: ops-log could not read this call's event (JSON naming a production tool and its hook event), so it cannot log it and the call does not run." >&2 ;;
+  esac
+  exit 2
+fi
+
+guard_check log
+if append; then exit 0; fi
+guard_at unwritten
 case $event in
-  PostToolUse | PostToolUseFailure)
-    if $read; then
-      echo "ops-log: could not log this production read's result line to $log" >&2
-      exit 0
-    fi
-    [[ $event == PostToolUse ]] && what=ran || what=failed
-    echo "ops-log: this production call $what but could not be logged to $log; say so in your report." >&2
-    exit 2
-    ;;
-  *)
-    if $read; then
-      echo "ops-log: could not log this production read to $log" >&2
-      exit 0
-    fi
-    echo "Blocked: this production call could not be logged to $log, so it does not run." >&2
-    exit 2
-    ;;
+  PostToolUse | PostToolUseFailure) lost_line ;;
+  *) echo "Blocked: this production call could not be logged to $log, so it does not run." >&2 ;;
 esac
+exit 2

@@ -256,7 +256,9 @@
 #
 # The hook never claims: a program that writes files itself (cp, mv, sed -i, git, an interpreter,
 # sh -c, bash -c, ssh, xargs, find -exec, a tee named through an expansion or a glob in a command
-# the fast path allows unread); text run as shell code (eval, source, ., trap actions, arithmetic
+# the fast path allows unread), and a link such a program makes before a write of the same command
+# goes through it (ln -s ../src .scratch/s && echo x > .scratch/s/a), since the judge reads the
+# filesystem as it is at the call; text run as shell code (eval, source, ., trap actions, arithmetic
 # over a variable whose value holds an array subscript with a substitution in it, or assigns HOME,
 # TMPDIR or CLAUDE_JOB_DIR, an expansion's value inside an array subscript bash evaluates, and a
 # value assigned to a variable with the integer or nameref attribute); or the session shell's own
@@ -266,6 +268,20 @@
 # a guarantee.
 # Test seams: TEAM_SYSTEM_ROOT stands for / in /tmp, as in the library's tool_dirs, and
 # TEAM_BASH_VERSION (major.minor) for the running bash's version.
+#
+# Checks: arguments, input, path, command, triggers, grammar, targets, task-dirs, in the order they
+# can run (bin/lib/guard.sh): arguments, its command line; input, the hook's input read as JSON with
+# a tool_name; path, an edit tool's path (tool_input.file_path, or notebook_path for NotebookEdit, a
+# string that is not empty), whose refusing rows are path:one-file, given <file>, and path:outside;
+# command, a Bash call's command (tool_input.command, a string); triggers, the fast path above, with
+# no trigger a pass; grammar, the reader and the walk, which refuse a form they do not read at
+# grammar; targets, the judge, whose rows are targets:unknown and targets:outside, the first when
+# both refuse, as its message comes first; and task-dirs, the ledger's read for a planner's other
+# task directories, when it runs. A refusal's stderr ends with one line naming the checks that ran
+# and where it stopped, "scratch-only-edits checks: arguments, input, command, triggers, grammar,
+# targets; refused at targets:outside.", or "...; could not decide at <check>." when it could not
+# read its input, the path or the command, or a command of its own failed; a pass prints nothing,
+# and writes its checks to the report only when TEAM_GUARD_REPORT names a file.
 set -euo pipefail
 # A guard decides or refuses (bin/lib/team.sh), and needs no team home, reading the ledger only for
 # a planner's other task directories, so it decides on a machine that names none.
@@ -274,17 +290,24 @@ team_guard=scratch-only-edits team_home_report=1
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/team.sh" "$@"
 
 # A wrong argument in the settings blocks every call the hook sees, the fail-closed side.
+guard_check arguments
 one=''
 if (($#)); then
   [[ $# -eq 1 && $1 =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ && $1 != -* && /$1/ != */./* && /$1/ != */../* ]] ||
     usage_error "usage: scratch-only-edits [<the one file a session may write, relative to the worktree>]   (the hook's input on stdin)"
   one=$1
 fi
-input=$(cat)
-tool=$(jq -er 'if type == "object" then .tool_name | strings else empty end' <<<"$input" 2>/dev/null) || {
-  echo "Blocked: scratch-only-edits could not read the hook's input (JSON with a tool_name); a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way." >&2
+# undecided <what>: refuse, could not decide at the current check, since it could not read <what>.
+undecided() {
+  guard_undecided
+  echo "Blocked: scratch-only-edits could not read $1; a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way." >&2
   exit 2
 }
+
+guard_check input
+input=$(cat)
+tool=$(jq -er 'if type == "object" then .tool_name | strings else empty end' <<<"$input" 2>/dev/null) ||
+  undecided "the hook's input (JSON with a tool_name)"
 cwd=$(jq -r '.cwd // empty' <<<"$input")
 cwd=${cwd:-$PWD}
 root=${CLAUDE_PROJECT_DIR:-$cwd}
@@ -312,6 +335,7 @@ task_dirs() {
   dirs_read=1
   [[ ${AGENT_TEAM_ROLE:-} == @(planner|topic) && ${AGENT_TEAM_TASK:-} =~ ^T[0-9]+$ && -z $one ]] || return 0
   [[ -n $TEAM_HOME && -f $TEAM_HOME/ledger.jsonl ]] || return 0
+  guard_check task-dirs
   local list own wt dir mine=''
   local -a peer_wts=()
   list=$(task_event_array "$AGENT_TEAM_TASK" |
@@ -330,24 +354,33 @@ task_dirs() {
 }
 
 if [[ $tool != Bash ]]; then
-  path=$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$input")
-  [[ -n $path ]] || exit 0
+  guard_check path
+  field=file_path
+  [[ $tool != NotebookEdit ]] || field=notebook_path
+  path=$(jq -er --arg field "$field" '.tool_input[$field] | strings | select(. != "")' <<<"$input" 2>/dev/null) ||
+    undecided "the edit's path (tool_input.$field, a string that is not empty)"
   [[ $path == /* ]] || path="$cwd/$path"
   target=$(realpath -m -- "$path")
   if [[ -n $one ]]; then
     one=$(realpath -m -- "$root")/$one
     [[ $target == "$one" ]] && exit 0
+    guard_at one-file
     echo "Blocked: this session may edit one file only, $one (tried $target)." >&2
     exit 2
   fi
   under "$target" "$scratch" && exit 0
   task_dirs
   for dir in ${task_dir[@]+"${task_dir[@]}"}; do under "$target" "$dir" && exit 0; done
+  guard_check path
+  guard_at outside
   echo "Blocked: this role may edit files only under $where (tried $target)." >&2
   exit 2
 fi
 
-command=$(jq -r '.tool_input.command // empty' <<<"$input")
+guard_check command
+command=$(jq -er '.tool_input.command | strings' <<<"$input" 2>/dev/null) ||
+  undecided "the Bash call's command (tool_input.command, a string)"
+guard_check triggers
 # The fast path: every output redirection holds a >, and a tee command word written out is the
 # letters tee once its quotes, backslashes and line continuations are taken out, or comes from an
 # ANSI-C string or a brace expansion (a { and a } with a , or a .. between them).
@@ -355,10 +388,13 @@ plain=${command//\\$'\n'/}
 [[ $plain != *"\$'"* ]] || plain+='>'
 plain=${plain//[\'\"\\]/}
 [[ $plain == *'>'* || $plain == *tee* || $plain == *'{'*[,.]*'}'* ]] || exit 0
+guard_check grammar
 
-# unread <form>: refuse the command unread, naming the form the hook does not read.
+# unread <form>: refuse the command unread, naming the form the hook does not read, refused at
+# grammar.
 unread() {
   task_dirs
+  guard_check grammar
   echo "Blocked: this command holds $1, which this hook does not read, so it cannot tell where the command writes; rewrite it without that, or write files under $where with the Write tool." >&2
   exit 2
 }
@@ -3958,6 +3994,7 @@ ne=${#EK[@]} w=0
 canon "$cwd"
 cur=0$cp${start_vars:+$'\x04'$start_vars}
 walk_list
+guard_check targets
 
 # Each value as written, its . and .. resolved but its symlinks kept, is the name the refusal says
 # (on macOS /home itself resolves to /System/Volumes/Data/home), a basename's name put back as
@@ -4020,6 +4057,8 @@ done
 
 ((${#unknown[@]} + ${#outside[@]})) || exit 0
 task_dirs
+guard_check targets
+if ((${#unknown[@]})); then guard_at unknown; else guard_at outside; fi
 if ((${#unknown[@]})); then
   list=$(printf '%s, ' "${unknown[@]}")
   echo "Blocked: this hook cannot tell where these targets point: ${list%, }; spell each path out, or write files under $where with the Write tool." >&2
