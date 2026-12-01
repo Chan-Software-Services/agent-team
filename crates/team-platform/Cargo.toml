@@ -15,6 +15,7 @@ team-model = { path = "../team-model", version = "0.1.0" }
 tempfile = { workspace = true, optional = true }
 
 [dev-dependencies]
+team-platform = { path = ".", version = "0.1.0", features = ["contract-suite"] }
 tempfile.workspace = true
 
 [lints]
