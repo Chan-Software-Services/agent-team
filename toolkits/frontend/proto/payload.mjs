@@ -109,7 +109,7 @@ export function selectionStore(runtimeDir) {
         url: selection.url,
         items: selection.items.length,
         more: selection.more,
-        prompt: selection.prompt.text === null ? null : selection.prompt.text.split("\n")[0].slice(0, listedPromptLength),
+        prompt: selection.prompt.typedIn === "overlay" ? selection.prompt.text.split("\n")[0].slice(0, listedPromptLength) : null,
       }));
     },
     find(id) {

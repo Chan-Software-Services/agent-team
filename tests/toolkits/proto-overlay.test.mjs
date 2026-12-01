@@ -381,7 +381,7 @@ describe("the binding", () => {
     if (!engine) return;
     await open(proto, `${site.url}other`, `${engine}/laptop`);
     const before = await drawnIdle(proto, "the toolbar");
-    const types = "the types are hello, set_target, reload, collapse, selection";
+    const types = "the types are hello, set_target, reload, collapse, selection, inspected";
     for (const [message, error] of [
       [{ type: "bogus" }, `unknown message type "bogus"; ${types}`],
       [{ type: "toString" }, `unknown message type "toString"; ${types}`],
@@ -399,7 +399,7 @@ describe("the binding", () => {
     const source = readFileSync(join(repoRoot, "toolkits", "frontend", "proto", "overlay.js"), "utf8");
     const header = source.slice(0, source.search(/^[^/]/m));
     for (const name of ["target", "reload", "select", "send", "collapse", "status"]) assert.match(header, new RegExp(`^//   ${name} `, "m"), `the section ${name}`);
-    for (const type of ["hello", "set_target", "reload", "collapse", "selection"]) assert.match(header, new RegExp(`^//   ${type}\\b`, "m"), `the type ${type}`);
+    for (const type of ["hello", "set_target", "reload", "collapse", "selection", "inspected"]) assert.match(header, new RegExp(`^//   ${type}\\b`, "m"), `the type ${type}`);
   });
 });
 

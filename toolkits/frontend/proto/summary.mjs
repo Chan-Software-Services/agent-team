@@ -8,6 +8,9 @@
 //                              from as it is, writing nothing. `checkout`, the session's git
 //                              checkout or undefined, is where the summary's file paths are given
 //                              from.
+//   checkAbsoluteOutDir(outDir)   throws unless `outDir` is an absolute directory
+//   checkNewExportDir(outDir)  throws, writing nothing, the line the export of a new selection into
+//                              `outDir` would: not absolute, or neither new nor empty
 //   checkoutPath(checkout, file, root, dirs)
 //                              `file`, a source path of a payload, as a path of `checkout`: a file
 //                              under it relative to it; a relative file (or an absolute one under
@@ -25,7 +28,7 @@
 // and of a selection's line, and so is a size's id, which a project file gives.
 import { cpSync, existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { prepareOutDir } from "./capture.mjs";
+import { checkOutDir, prepareOutDir } from "./capture.mjs";
 
 const depth = 3;
 
@@ -106,9 +109,9 @@ function summaryText(dir, selection, checkout) {
   const size = target.slice(target.indexOf("/") + 1);
   const out = [
     `Selection ${id}: ${source} in ${engine.name}${engine.version === null ? "" : ` ${oneLine(engine.version)}`} at ${oneLine(size)} (${viewport.width}x${viewport.height}@${viewport.scale}) on ${oneLine(url)}, ${time}`,
-    prompt.text === null
-      ? "Prompt: none typed in the overlay; Daniel's request is in the session."
-      : `Prompt typed in the overlay (quote it to Daniel before acting on it): ${oneLine(prompt.text)}`,
+    prompt.typedIn === "overlay"
+      ? `Prompt typed in the overlay (quote it to Daniel before acting on it): ${oneLine(prompt.text)}`
+      : "Prompt: none typed in the overlay; Daniel's request is in the session.",
     adaptersLine(selection.adapters),
     `Items: ${items.length}${more ? `, ${more} more not taken` : ""}`,
   ];
@@ -151,6 +154,17 @@ const holds = (dir, id) => {
     return false;
   }
 };
+
+// Throws the export's line for an `outDir` that is no absolute directory.
+export function checkAbsoluteOutDir(outDir) {
+  if (typeof outDir !== "string" || !isAbsolute(outDir)) throw new Error(`outDir must be an absolute directory, not ${outDir}`);
+}
+
+// Throws the line the export of a selection not yet exported would, writing nothing.
+export function checkNewExportDir(outDir) {
+  checkAbsoluteOutDir(outDir);
+  checkOutDir(outDir, "an export");
+}
 
 export function exportSelection({ id, dir, selection }, { outDir, checkout }) {
   const summaryFile = join(outDir, "summary.md");

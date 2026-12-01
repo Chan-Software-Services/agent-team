@@ -116,7 +116,7 @@ const { checkout, connect, fetchSelection, inspectSelection } = await import("..
 const { defaultOutDir } = await import("../proto/capture.mjs");
 const { checkLocalUrl } = await import("../proto/guards.mjs");
 const { installerPath } = await import("../proto/playwright.mjs");
-const { selectionLines } = await import("../proto/summary.mjs");
+const { checkNewExportDir, selectionLines } = await import("../proto/summary.mjs");
 
 const usage = "usage: proto open [<url>] [--target <engine>/<size>] | set <engine>/<size> | capture [--url <url>] [--engine <engine>]... [--size <size>]... [--selector <css>] [--full-page] [--out <dir>] | status | targets | stop | selections | selection [<id>] [--inspect] [--out <dir>] | install [--refresh-pins [--series <codename>] [--add <package>]...]";
 const fail = (reason, status = 1) => {
@@ -236,8 +236,9 @@ async function selection(args) {
   }
   if (inspect && id !== undefined) fail(usage, 2);
   const root = checkout();
-  // Checked before anything is inspected, so a refused command stores no selection.
+  // Both checked before anything is inspected, so a refused command stores no selection.
   if (outDir === undefined && root === null) fail("outside a git checkout, proto selection needs --out <an absolute directory>");
+  if (inspect && outDir !== undefined) checkNewExportDir(outDir);
   const host = await connect({ start: true });
   const { summary } = inspect ? await inspectSelection(host, { outDir, root }) : await fetchSelection(host, { id, outDir, root });
   process.stdout.write(summary);

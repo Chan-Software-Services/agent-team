@@ -62,9 +62,10 @@
 //   POST /v1/selection/inspect { prompt? } -> { id, items }: what DevTools' Elements panel has
 //                      selected on a localhost tab of the Agent Chrome (inspect.mjs), collected
 //                      into the store, source inspect, whatever engine the window is on and with
-//                      none open; `prompt` (null or at most 4,000 characters) kept as the words
-//                      typed in the session's stead; 409 inspect.mjs's refusals, in one line,
-//                      and "a selection is already being collected"
+//                      none open; `prompt` (null or at most 4,000 characters) the session's own
+//                      words, stored typedIn "session", never shown as the overlay's; 409 any
+//                      failure to take or collect it, in one line (inspect.mjs's refusals among
+//                      them), and "a selection is already being collected"
 //   POST /v1/stop      { stopped: true }, then it closes its windows, removes the socket and the
 //                      token, and exits 0; SIGTERM, SIGINT and SIGHUP do the same
 //   POST /v1/test/page { action, url? } (PROTO_TEST_SEAM=1 only; 404 without it):
@@ -146,7 +147,7 @@ import { takeInspected } from "./inspect.mjs";
 import { launchedDriver } from "./launched.mjs";
 import { checkMac, mintNonce } from "./mac.mjs";
 import { selectionStore } from "./payload.mjs";
-import { counted, exportSelection } from "./summary.mjs";
+import { checkAbsoluteOutDir, counted, exportSelection } from "./summary.mjs";
 
 refuseTeamSession();
 
@@ -410,7 +411,7 @@ const inspect = (prompt, record = null) => gather((window) => {
   return store.add(({ dir: into, id, time }) => takeInspected(
     drivers.get("agent-chrome"),
     { window: window?.driver.name === "agent-chrome" ? window : null, ownTabOnly: record !== null },
-    ({ page, driver, target, history }) => collect(page, driver, { dir: into, id, time, target, prompt, history, step: holdAt }),
+    ({ page, driver, target, history }) => collect(page, driver, { dir: into, id, time, target, prompt, typedIn: record ? "overlay" : "session", history, step: holdAt }),
   ));
 });
 
@@ -657,7 +658,11 @@ async function testHold(body) {
 async function exportStored(body) {
   checkBody(body, ["id", "outDir", "checkout"]);
   if (body.id !== undefined && typeof body.id !== "string") throw new Refusal(400, "id must be a selection's id");
-  if (typeof body.outDir !== "string" || !isAbsolute(body.outDir)) throw new Refusal(400, `outDir must be an absolute directory, not ${body.outDir}`);
+  try {
+    checkAbsoluteOutDir(body.outDir);
+  } catch (error) {
+    throw new Refusal(400, error.message);
+  }
   if (body.checkout !== undefined && (typeof body.checkout !== "string" || !isAbsolute(body.checkout))) throw new Refusal(400, `checkout must be an absolute directory, not ${body.checkout}`);
   const stored = store.find(body.id);
   if (!stored) {

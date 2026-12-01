@@ -62,6 +62,8 @@
 //   pngSize(file)         a PNG's { width, height }, from its header
 //   pngPixel(file, x, y)  the [red, green, blue] of one pixel of a PNG of 8-bit RGB or RGBA, as
 //                         Playwright writes one, its image data inflated and unfiltered
+//   checkoutDir()         a new git checkout of the test's own, a session's working directory, by
+//                         its real path
 //   readSelection(dir)    the selection stored or exported in `dir`: { selection, files },
 //                         selection.json parsed and failing the test unless it passes
 //                         selection.v1.schema.json, and every file below `dir`, relative, sorted
@@ -71,8 +73,8 @@
 //                         cache) but engine `name`'s, so that one engine is unavailable while the
 //                         others run
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, symlinkSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, readFileSync, readdirSync, realpathSync, symlinkSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { homedir } from "node:os";
 import { join, relative } from "node:path";
@@ -250,6 +252,12 @@ export function protoSession(t, { env = {} } = {}) {
       return null;
     },
   };
+}
+
+export function checkoutDir() {
+  const dir = realpathSync(tempDir("checkout"));
+  execFileSync("git", ["init", "-q", dir]);
+  return dir;
 }
 
 let validator;

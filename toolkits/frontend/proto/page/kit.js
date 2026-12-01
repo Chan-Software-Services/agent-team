@@ -43,6 +43,8 @@
 //                              draws nothing: { count, more }, at most 12 held, in the order given,
 //                              each an element, whichever frame's document made it, or an item of
 //                              lift's
+//   .holds()                   how many selections it has held, so the overlay can tell that the
+//                              one it held has been replaced
 //   .element(k)                held item k's element, from 1, or null
 //   .describe()                the pending selection as data, { url, title, viewport: { width,
 //                              height, scale }, visual: { x, y, scale } (the part of it on screen,
@@ -73,6 +75,7 @@
   const never = new Set(["proto-overlay", "script", "style", "link", "meta", "template"]);
   const adapters = new Map();
   let held = null;
+  let count = 0;
 
   const register = (adapter) => adapters.set(adapter.id, adapter);
   register({ id: "none" });
@@ -251,8 +254,11 @@
     const all = [...items].map((each) => (each.nodeType === 1 ? { element: each, partial: false, covered: [] } : each));
     const taken = all.slice(0, itemLimit);
     held = taken.length ? { items: taken, source, shape, from: boxOf(taken[0].element), more: all.length - taken.length } : null;
+    count++;
     return { count: taken.length, more: held?.more ?? 0 };
   };
+
+  const holds = () => count;
 
   const element = (k) => held?.items[k - 1]?.element ?? null;
 
@@ -315,7 +321,7 @@
   };
 
   Object.defineProperty(window, "__protoPage", {
-    value: Object.freeze({ register, pick, label, cover, lift, hold, element, describe, capturing }),
+    value: Object.freeze({ register, pick, label, cover, lift, hold, holds, element, describe, capturing }),
     configurable: false,
     enumerable: false,
     writable: false,

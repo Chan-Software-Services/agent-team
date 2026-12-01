@@ -17,14 +17,13 @@
 // captures and the selections Chromium; under CI=true a missing one fails, elsewhere it skips
 // with its reason.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { describe, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { serveFixture } from "./helpers/chrome.mjs";
 import { repoRoot, startServer, tempDir } from "./helpers/mcp.mjs";
-import { bridgeConfig, browsersWithout, pngSize, protoSession, readSelection } from "./helpers/proto.mjs";
+import { bridgeConfig, browsersWithout, checkoutDir, pngSize, protoSession, readSelection } from "./helpers/proto.mjs";
 import { box, fixture, idle, open, pick, send } from "./helpers/selection.mjs";
 import { fetchSelection } from "../../toolkits/frontend/proto/client.mjs";
 
@@ -35,13 +34,6 @@ const agents = {
   firefox: /Firefox\//,
   webkit: /Version\/[\d.]+ Safari\//,
 };
-
-// A git checkout of the test's own, the session's working directory.
-function checkoutDir() {
-  const dir = realpathSync(tempDir("checkout"));
-  execFileSync("git", ["init", "-q", dir]);
-  return dir;
-}
 
 // A page of a dev server whose root is /app, as Conventioner's container's is: a "vue" adapter of
 // the page's own, in place of any the kit brings, makes each section a component, its element's

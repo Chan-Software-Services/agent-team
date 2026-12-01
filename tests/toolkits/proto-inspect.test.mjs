@@ -5,16 +5,15 @@
 // Elements panel does (helpers/chrome.mjs's inspect). Chrome alone: DevTools' selection is the
 // Agent Chrome's.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync, realpathSync } from "node:fs";
+import { readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { bringToFront, browserSession, inspect, startChrome, tabSession } from "./helpers/chrome.mjs";
 import { tempDir } from "./helpers/mcp.mjs";
-import { protoSession, readSelection } from "./helpers/proto.mjs";
+import { checkoutDir, protoSession, readSelection } from "./helpers/proto.mjs";
 import { document_, fixture, idle, open, pick, posted, send, sent, statusIs } from "./helpers/selection.mjs";
 
 const hostEnv = (chrome) => ({ PROTO_AGENT_CHROME_URL: chrome.browserUrl });
@@ -64,13 +63,6 @@ async function hostOn(t, chrome) {
   const started = await proto.run(["targets"]);
   assert.equal(started.status, 0, started.stderr);
   return proto;
-}
-
-// A git checkout of the test's own, a session's working directory.
-function checkoutDir() {
-  const dir = realpathSync(tempDir("checkout"));
-  execFileSync("git", ["init", "-q", dir]);
-  return dir;
 }
 
 // The selection the host's Inspect source stored: its route's answer and its files.
@@ -173,6 +165,19 @@ describe("an element inspected on the window's own tab", () => {
     check({ ...readSelection(dir), dir }, { typedIn: "overlay", text: "move the card" });
     const after = await proto.toolbar("read");
     assert.deepEqual(["Prompt" in after.controls, "Send" in after.controls, after.controls.Inspected.disabled], [false, false, false]);
+
+    // A session's take of this tab replaces a pending selection. Its words, in no box now, go with
+    // no "Inspected" and are there for the next one.
+    await pick(proto);
+    await proto.toolbar("fill", { name: "Prompt", value: "for the next one" });
+    const replacing = await taken(proto);
+    check(replacing, { typedIn: "session", text: null });
+    await proto.toolbarUntil((read) => idle(read) && !("Send" in read.controls), "the replaced selection dropped");
+    await proto.toolbar("click", { name: "Inspected" });
+    await proto.toolbarUntil((read) => /^Sent selection /.test(read.status ?? "") && !read.status.includes(replacing.id), "the toolbar's own sent");
+    const [latest] = await proto.selections();
+    assert.deepEqual(readSelection(proto.selectionDir(latest.id)).selection.prompt, { typedIn: "session", text: null });
+    assert.equal((await pick(proto)).controls.Prompt.value, "for the next one");
   });
 });
 
@@ -236,15 +241,106 @@ describe("with the window on agent-chrome and an element inspected on another ta
     await statusIs(proto, nothing);
     assert.deepEqual(await proto.selections(), []);
 
-    const { selection } = await taken(proto);
+    await pick(proto, { x: 20, y: 20 });
+    await proto.toolbar("fill", { name: "Prompt", value: "not sent yet" });
+    const { id, selection } = await taken(proto);
+    const kept = await proto.toolbarUntil((read) => read.controls.Send?.disabled === false, "the window's selection kept");
+    assert.equal(kept.controls.Prompt.value, "not sent yet");
     assert.deepEqual([selection.url, selection.target, selection.items.map((item) => item.selector)], [a, "agent-chrome/window", ["#a"]]);
     assert.deepEqual([selection.capabilities.consoleSince, selection.capabilities.networkSince], ["replayed", "none"]);
     assert.deepEqual(selection.absent.filter((each) => each.part === "network"), [lateNetwork]);
     assert.deepEqual(await inTab(chrome, a, "({ drawn: document.querySelectorAll('proto-overlay').length, overlay: typeof window.__protoOverlay })"), { drawn: 0, overlay: "undefined" });
     // The window is the one it was, its toolbar idle.
-    await proto.toolbarUntil((read) => idle(read) && read.status === `Sent selection ${selection.id}: 1 item`, "the window's toolbar");
     const status = await proto.run(["status"]);
     assert.match(status.stdout, new RegExp(`window agent-chrome/phone on ${b.replaceAll(".", "\\.")}\n$`));
+    const own = proto.selectionDir(await send(proto));
+    assert.ok(!own.includes(id), own);
+    assert.deepEqual([readSelection(own).selection.source, readSelection(own).selection.prompt], ["click", { typedIn: "overlay", text: "not sent yet" }]);
+  });
+});
+
+describe("with the window on another engine", () => {
+  test("a session takes the Agent Chrome's selection, the route's words kept as the session's, never as the overlay's", async (t) => {
+    const site = await fixture(t, { "/a": marked("a"), "/favicon.ico": "" });
+    const a = `${site.url}a`;
+    const chrome = await agentChrome(t, [a]);
+    await inspect(chrome.browserUrl, a, "#a");
+    const proto = protoSession(t, { env: hostEnv(chrome) });
+    if (!(await proto.engine(t, "chromium"))) return;
+    await open(proto, site.url, "chromium/laptop");
+
+    const { selection, dir } = await taken(proto, { prompt: "said by the session" });
+
+    assert.deepEqual([selection.url, selection.target], [a, "agent-chrome/window"]);
+    assert.deepEqual(selection.prompt, { typedIn: "session", text: "said by the session" });
+    assert.equal(readFileSync(join(dir, "prompt.md"), "utf8"), "# Prompt\n\nNo words were typed in the overlay: Daniel's request is in the session.\n");
+    assert.deepEqual((await proto.selections()).map((each) => each.prompt), [null]);
+    const exported = await proto.run(["selection", "--out", join(realpathSync(tempDir("plain")), "out")]);
+    assert.match(exported.stdout, /^Prompt: none typed in the overlay; Daniel's request is in the session\.$/m);
+  });
+});
+
+describe("a node selected that is no element of the page's own document", () => {
+  const framed = (src) => document_(`<iframe src="${src}" style="position:absolute;left:200px;top:40px;width:200px;height:100px"></iframe>`);
+
+  // Picks, in DevTools, the paragraph of the document an <iframe> of the page's process holds.
+  const framedParagraph = `async (iframe) => {
+    const dom = iframe.domModel();
+    const { node } = await dom.target().domAgent().invoke_describeNode({ backendNodeId: iframe.backendNodeId(), depth: -1, pierce: true });
+    const paragraph = (each) => (each.localName === "p" ? each : [...(each.children ?? []), ...(each.contentDocument ? [each.contentDocument] : [])].map(paragraph).find(Boolean));
+    const { backendNodeId } = paragraph(node);
+    return (await dom.pushNodesByBackendIdsToFrontend(new Set([backendNodeId]))).get(backendNodeId);
+  }`;
+
+  test("a text node or a shadow root is taken as the element around it, and a same-origin frame's element as itself", async (t) => {
+    const site = await fixture(t, {
+      "/nodes": document_(`<p id="words">some words</p><div id="shadowed"></div>
+<script>document.querySelector("#shadowed").attachShadow({ mode: "open" }).innerHTML = "<span>inside</span>";</script>`),
+      "/framing": framed("/framed"),
+      "/framed": marked("inner"),
+      "/favicon.ico": "",
+    });
+    const [nodes, framing] = [`${site.url}nodes`, `${site.url}framing`];
+    const chrome = await agentChrome(t, [nodes]);
+    const proto = await hostOn(t, chrome);
+    for (const [selector, within, expected] of [
+      ["#words", "async (node) => { await node.getSubtree(1, false); return node.children()[0]; }", "#words"],
+      ["#shadowed", "(node) => node.shadowRoots()[0]", "#shadowed"],
+    ]) {
+      await inspect(chrome.browserUrl, nodes, selector, { within });
+      assert.deepEqual((await taken(proto)).selection.items.map((item) => item.selector), [expected], within);
+    }
+
+    await inTab(chrome, nodes, `location.assign(${JSON.stringify(framing)})`);
+    await until(async () => (await inTab(chrome, framing, "document.querySelector('iframe').contentDocument.querySelector('#inner') !== null").catch(() => false)), "the frame loading");
+    await inspect(chrome.browserUrl, framing, "iframe", { within: framedParagraph });
+    const { selection, dir } = await taken(proto);
+    assert.deepEqual([selection.url, selection.items.length], [framing, 1]);
+    assert.equal(readFileSync(join(dir, "items/1/element.html"), "utf8"), '<p id="inner">marked inner</p>\n');
+  });
+
+  test("one in a frame of another origin, in the page's process or another, is refused, nothing stored", async (t) => {
+    const other = await fixture(t, { "/framed": marked("inner"), "/favicon.ico": "" });
+    // Another port of the same site shares the page's process; another site, localhost beside the
+    // page's 127.0.0.1, has a process of its own.
+    const site = await fixture(t, {
+      "/same-site": framed(`${other.url}framed`),
+      "/another-site": `${framed("about:blank")}<script>document.querySelector("iframe").src = new URL("/framed", location.href.replace("127.0.0.1", "localhost"));</script>`,
+      "/framed": marked("inner"),
+      "/favicon.ico": "",
+    });
+    const anotherSite = `${site.url.replace("127.0.0.1", "localhost")}framed`;
+    const urls = [`${site.url}same-site`, `${site.url}another-site`];
+    const chrome = await agentChrome(t, [urls[0]]);
+    const proto = await hostOn(t, chrome);
+    const line = "the element selected in DevTools could not be taken: it is in a frame of another origin";
+
+    await inspect(chrome.browserUrl, urls[0], "iframe", { within: framedParagraph });
+    assert.deepEqual((await proto.request("POST", "/v1/selection/inspect", {})).body, { error: line });
+    await inTab(chrome, urls[0], `location.assign(${JSON.stringify(urls[1])})`);
+    await inspect(chrome.browserUrl, urls[1], "#inner", { frame: anotherSite });
+    assert.deepEqual((await proto.request("POST", "/v1/selection/inspect", {})).body, { error: line });
+    assert.deepEqual(await proto.selections(), []);
   });
 });
 
@@ -289,7 +385,7 @@ describe("Inspect from a session", () => {
     assert.equal(elsewhere.stdout, summaryOf(third, out));
   });
 
-  test("outside a git checkout without --out, and with an id beside --inspect, nothing is inspected", async (t) => {
+  test("outside a git checkout without --out, with an --out no export takes, and with an id beside --inspect, nothing is inspected", async (t) => {
     const proto = protoSession(t);
     const plain = realpathSync(tempDir("plain"));
     const bridge = await proto.bridge({ cwd: plain });
@@ -301,6 +397,15 @@ describe("Inspect from a session", () => {
       const refused = await proto.run(args, { cwd: checkoutDir() });
       assert.equal(refused.status, 2, args.join(" "));
       assert.match(refused.stderr, /^proto: usage: .* selection \[<id>\] \[--inspect\] \[--out <dir>\]/);
+    }
+    const full = realpathSync(tempDir("full"));
+    writeFileSync(join(full, "kept"), "");
+    for (const [out, line] of [
+      ["relative", "outDir must be an absolute directory, not relative"],
+      [full, `${full} exists and is not empty; an export writes into a new or empty directory`],
+    ]) {
+      const refused = await proto.run(["selection", "--inspect", "--out", out], { cwd: plain });
+      assert.deepEqual([refused.status, refused.stdout, refused.stderr], [1, "", `proto: ${line}\n`]);
     }
     assert.equal(await proto.hostPid(), null, "refused before a host starts");
     assert.deepEqual(readdirSync(plain), []);
@@ -348,6 +453,31 @@ describe("Inspect refused", () => {
     assert.deepEqual([cli.status, cli.stdout, cli.stderr], [1, "", "proto: this Chrome cannot report DevTools' selection (Target.getDevToolsTarget needs Chrome 144 or later)\n"]);
   });
 
+  test("by a Chrome that never opens the DevTools protocol connection, which the host lets go", async (t) => {
+    let letGo = false;
+    const server = createServer((request, response) => {
+      response.end(JSON.stringify(request.url === "/json/version" ? { webSocketDebuggerUrl: `ws://127.0.0.1:${server.address().port}/devtools/browser/1` } : []));
+    });
+    const sockets = new Set();
+    server.on("upgrade", (request, socket) => {
+      sockets.add(socket);
+      socket.on("error", () => {});
+      socket.on("close", () => (letGo = true));
+      socket.on("end", () => socket.end());
+      socket.resume();
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    t.after(() => {
+      for (const socket of sockets) socket.destroy();
+      server.closeAllConnections();
+      server.close();
+    });
+    const proto = protoSession(t, { env: { PROTO_AGENT_CHROME_URL: `http://127.0.0.1:${server.address().port}` } });
+    const cli = await proto.run(["selection", "--inspect"], { cwd: checkoutDir() });
+    assert.deepEqual([cli.status, cli.stderr], [1, "proto: the Agent Chrome took no DevTools protocol connection in 5 s\n"]);
+    await until(() => letGo, "the host letting the connection go");
+  });
+
   test("with no Agent Chrome, take_inspected, proto selection --inspect and the window's toolbar status give the line, nothing stored or written", async (t) => {
     const proto = protoSession(t);
     if (!(await proto.engine(t, "chromium"))) return;
@@ -365,7 +495,7 @@ describe("Inspect refused", () => {
     assert.deepEqual(readdirSync(checkout), [".git"]);
   });
 
-  test("with nothing selected, DevTools showing its default body, each gives the line, and the toolbar keeps the words typed", async (t) => {
+  test("with nothing selected, DevTools showing its default body, each gives the line, and the toolbar keeps the pending selection and its words", async (t) => {
     const site = await fixture(t, { "/a": marked("a"), "/b": marked("b"), "/favicon.ico": "" });
     const [a, b] = [`${site.url}a`, `${site.url}b`];
     const chrome = await agentChrome(t, [a]);
@@ -384,8 +514,7 @@ describe("Inspect refused", () => {
     await proto.toolbar("fill", { name: "Prompt", value: "make it blue" });
     await proto.toolbar("click", { name: "Inspected" });
     const read = await statusIs(proto, nothing);
-    assert.deepEqual(["Prompt" in read.controls, read.controls.Inspected.disabled], [false, false]);
-    assert.equal((await pick(proto, { x: 20, y: 20 })).controls.Prompt.value, "make it blue");
+    assert.deepEqual([read.controls.Prompt?.value, read.controls.Send?.disabled, read.controls.Inspected.disabled], ["make it blue", false, false]);
     assert.deepEqual(await proto.selections(), []);
     assert.deepEqual(readdirSync(checkout), [".git"]);
   });

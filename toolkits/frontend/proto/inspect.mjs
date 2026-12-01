@@ -17,7 +17,9 @@
 //                              overlayBeforePageScripts false. Nothing is navigated, sized or
 //                              closed. Throws, with one line, when no Agent Chrome answers, nothing
 //                              is selected, the Chrome cannot report DevTools' selection, or the
-//                              selection cannot be taken.
+//                              selection cannot be taken, one in a frame of another origin among
+//                              them. A selected text node or shadow root is taken as the element
+//                              around it.
 //
 // DevTools' selection is read over one short DevTools protocol session on the browser's WebSocket:
 // Target.getDevToolsTarget names a tab's DevTools, where the expression the pinned
@@ -35,19 +37,31 @@ const nothing = "nothing is selected in the Agent Chrome's DevTools Elements pan
 const tooOld = "this Chrome cannot report DevTools' selection (Target.getDevToolsTarget needs Chrome 144 or later)";
 // The protocol's error for a command it does not have.
 const unknownMethod = -32601;
+const otherOrigin = "it is in a frame of another origin";
 
-// Read in a tab's DevTools: its Elements panel's selected node, or null.
+// Read in a tab's DevTools: its Elements panel's selected node, or null. `foreign` when it is a
+// frame's of another process, whose node ids the tab's own session reads as other nodes'.
 const selectedNode = `(async () => {
   const UI = await import("/bundled/ui/legacy/legacy.js");
   const SDK = await import("/bundled/core/sdk/sdk.js");
   const node = UI.Context.Context.instance().flavor(SDK.DOMModel.DOMNode);
-  return node ? { backendNodeId: node.backendNodeId(), name: node.localName() } : null;
+  if (!node) return null;
+  const foreign = node.domModel().target() !== SDK.TargetManager.TargetManager.instance().primaryPageTarget();
+  return { backendNodeId: node.backendNodeId(), name: node.localName(), foreign };
 })()`;
 // Read in a tab, as ui-capture orders them.
 const standing = "({ visible: document.visibilityState === 'visible', focus: document.hasFocus() })";
-// Run on the selected node, in its frame: an element is taken, any other node's parent.
+// Run on the selected node, in its frame: an element is taken, any other node's element around it,
+// its parent or its shadow root's host. False in a frame that cannot reach the page's kit.
 const holdNode = `function () {
-  window.top.__protoPage.hold([this.nodeType === 1 ? this : this.parentElement], "inspect", { kind: "inspect" });
+  let kit;
+  try {
+    kit = window.top.__protoPage;
+  } catch {
+    return false;
+  }
+  kit.hold([this.nodeType === 1 ? this : this.parentElement ?? this.getRootNode().host], "inspect", { kind: "inspect" });
+  return true;
 }`;
 
 // One DevTools protocol session on the browser's own WebSocket: send(method, params, sessionId)
@@ -58,7 +72,11 @@ async function browserSession(address) {
   await within(new Promise((resolve, reject) => {
     socket.onopen = resolve;
     socket.onerror = () => reject(new Error("the Agent Chrome took no DevTools protocol connection"));
-  }), answerMs, `the Agent Chrome took no DevTools protocol connection in ${answerMs / 1000} s`);
+  }), answerMs, `the Agent Chrome took no DevTools protocol connection in ${answerMs / 1000} s`).catch((error) => {
+    // One still connecting would open later, in a host that lives on.
+    socket.close();
+    throw error;
+  });
   const waiting = new Map();
   let last = 0;
   socket.onmessage = ({ data }) => {
@@ -103,7 +121,7 @@ async function selectionsOf(browser, tabs) {
       const { targetId } = await browser.send("Target.getDevToolsTarget", { targetId: tab.id });
       if (!targetId) continue;
       const node = await evaluated(browser, targetId, selectedNode);
-      if (node && node.name !== "body" && node.name !== "html") found.push({ tab, node: node.backendNodeId });
+      if (node && node.name !== "body" && node.name !== "html") found.push({ tab, node });
     } catch (error) {
       if (error.code === unknownMethod) throw new Error(tooOld);
       failure ??= `DevTools' selection on ${tab.url} could not be read: ${firstLine(error)}`;
@@ -136,13 +154,15 @@ async function inspectedTab(address, only) {
 }
 
 // The node held as the pending selection of the page's kit, put in when the page has none.
-async function hold(page, backendNodeId) {
+async function hold(page, { backendNodeId, foreign }) {
+  if (foreign) throw new Error(otherOrigin);
   if (await page.evaluate(() => typeof window.__protoPage === "undefined")) await page.evaluate(kitSource());
   const session = await page.context().newCDPSession(page);
   try {
     const { object } = await session.send("DOM.resolveNode", { backendNodeId });
-    const { exceptionDetails } = await session.send("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration: holdNode });
+    const { result, exceptionDetails } = await session.send("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration: holdNode, returnByValue: true });
     if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+    if (!result.value) throw new Error(otherOrigin);
   } finally {
     await session.detach().catch(() => {});
   }

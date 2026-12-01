@@ -29,9 +29,10 @@
 //                                trimmed and cut at 4,000 characters, or null when empty. Sent only
 //                                by a trusted click on "Send", or a trusted Ctrl+Enter or
 //                                Meta+Enter in "Prompt"
-//   inspected { key, prompt }    what DevTools' Elements panel has selected on this tab sent, with
-//                                the words typed for a selection, signed and answered as
-//                                `selection` is. Sent only by a trusted click on "Inspected"
+//   inspected { key, prompt }    what DevTools' Elements panel has selected on this tab sent,
+//                                signed and answered as `selection` is, `prompt` the words of
+//                                "Prompt" while it is shown, else null. Sent only by a trusted
+//                                click on "Inspected"
 // The state: { show: true, engines: [{ name, available, reason }], sizes: [{ id, width, height,
 // scale }], current: { engine, size, width, height, scale }, switching, status, collapsed, nonce,
 // selecting, lastSelection }.
@@ -65,9 +66,11 @@
 // covers; a drag under 4 pixels both ways selects nothing. A selection ends the mode, and while it
 // is pending each of its items is outlined with its number. Escape or "Clear" ends the mode and
 // drops the pending selection and the words in "Prompt", as do a switch and "Hide toolbar". A
-// "Send" or "Inspected" that fails drops the selection and keeps the words for the next one. A new press of the
-// main button ends one whose release never came. The keys typed in "Prompt", and the Escape that
-// drops a selection or a mode, reach none of the page's key listeners, their releases neither.
+// "Send" that fails drops the selection and keeps the words for the next one, as does a collection
+// that held another in its place (the Inspect source on this tab, a session's or "Inspected"'s);
+// any other collection leaves it pending. A new press of the main button ends one whose release
+// never came. The keys typed in "Prompt", and the Escape that drops a selection or a mode, reach
+// none of the page's key listeners, their releases neither.
 (() => {
   if (window.top !== window || window.__protoOverlay) return;
 
@@ -217,7 +220,7 @@
   // under the pointer in a mode; an answer's error; the host's line a selection put out of date.
   const local = { custom: null, hover: null, error: null, dismissed: null };
   // The selection mode on ("click" or "box") or null, and the pending selection the kit holds,
-  // { count, more }, or null.
+  // { count, more, hold }, `hold` the kit's count of holds once it held it, or null.
   let mode = null;
   let pending = null;
   // The box being dragged, { x, y, toX, toY } in the viewport, or null; and whether the mouse's
@@ -252,10 +255,10 @@
     return answer;
   }
 
-  // The words in "Prompt" as they are sent: trimmed, cut at the limit between characters, null
-  // when there are none.
+  // The words in "Prompt" as they are sent, while it is shown, with a selection pending: trimmed,
+  // cut at the limit between characters, null when there are none.
   const prompted = () => {
-    if (!promptBox) return null;
+    if (!pending || !promptBox) return null;
     let words = trim(wordsOf(promptBox));
     if (words.length > promptLimit) {
       const last = charCodeAt(words, promptLimit - 1);
@@ -263,6 +266,10 @@
     }
     return words === "" ? null : words;
   };
+
+  // Whether the kit holds the pending selection still: the Inspect source holds DevTools' in its
+  // place.
+  const stillHeld = () => window.__protoPage.holds() === pending?.hold;
 
   // No selection is made or sent while a switch runs or a selection is collected.
   const locked = (view) => view.switching || view.selecting;
@@ -273,15 +280,19 @@
     const { nonce } = state;
     if (!event.isTrusted || (type === "selection" && !pending) || locked(state) || sending === nonce) return;
     sending = nonce;
+    // Read now: the answer may find the selection already dropped.
+    const shown = pending !== null;
     const prompt = prompted();
     const answer = await ask({ type, key: sign(nonce, type, prompt), prompt });
     if (sending === nonce) sending = null;
     if (answer?.id) {
       pending = null;
-      promptBox = null;
+      // A box that was shown went with its selection; words in no box wait for the next one.
+      if (shown) promptBox = null;
     } else if (!state.selecting) {
       local.error = answer?.error ?? "the selection was not sent";
-      pending = null;
+      // A failed "Send" drops its selection; "Inspected" only one DevTools' element replaced.
+      if (type === "selection" || !stillHeld()) pending = null;
     }
     draw(state);
   }
@@ -297,7 +308,7 @@
   // The kit holds `items` as the pending selection, and the mode ends.
   const take = (items, source, shape) => {
     const held = window.__protoPage.hold(items, source, shape);
-    pending = held.count ? held : null;
+    pending = held.count ? { ...held, hold: window.__protoPage.holds() } : null;
     mode = null;
     local.hover = null;
     local.error = null;
@@ -596,8 +607,8 @@
   function update(next) {
     local.error = null;
     if (next?.status !== state?.status) local.dismissed = null;
-    // A collection that ended took the pending selection with it.
-    if (state?.selecting && !next?.selecting) pending = null;
+    // A collection that ended may have held another selection in the pending one's place.
+    if (state?.selecting && !next?.selecting && pending && !stillHeld()) pending = null;
     if (next?.switching || next?.collapsed) drop();
     state = next;
     if (!next || next.show !== true) return;

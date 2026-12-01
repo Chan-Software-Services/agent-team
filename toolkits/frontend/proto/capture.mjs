@@ -18,6 +18,7 @@
 //   prepareOutDir(dir, writer)  the directory made (its parents too), or throws when it exists and
 //                               is not an empty directory, so no capture overwrites another;
 //                               `writer` ("a capture") names in that line who writes into it
+//   checkOutDir(dir, writer)    throws as prepareOutDir does, making nothing
 //   await runCapture(plan, { url, storageState, drivers, track })
 //                               the rows taken, engine by engine (`drivers`, the host's, by name):
 //                               an unavailable engine's rows are "unavailable: <reason>"; else one
@@ -100,6 +101,11 @@ export function planCapture(body, project) {
 }
 
 export function prepareOutDir(dir, writer = "a capture") {
+  checkOutDir(dir, writer);
+  mkdirSync(dir, { recursive: true });
+}
+
+export function checkOutDir(dir, writer) {
   let entries = null;
   try {
     if (!statSync(dir).isDirectory()) throw new Error(`${dir} exists and is not a directory`);
@@ -110,7 +116,6 @@ export function prepareOutDir(dir, writer = "a capture") {
     else throw error;
   }
   if (entries?.length) throw new Error(`${dir} exists and is not empty; ${writer} writes into a new or empty directory`);
-  mkdirSync(dir, { recursive: true });
 }
 
 async function captureRow(browser, { target, file }, { url, storageState, selector, fullPage }) {

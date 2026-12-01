@@ -6,7 +6,10 @@
 //                                        response, requestfinished and requestfailed events
 //   const history = replayedHistory(page)   a page nobody watched from its start: its console is
 //                                        Playwright's replay (page.consoleMessages() and
-//                                        page.pageErrors()), each `time` null, and its network empty
+//                                        page.pageErrors()), each `time` null, and its network
+//                                        empty. Playwright replays the two apart and gives an error
+//                                        no time, so the page errors come after the console's
+//                                        messages, and past the limit the oldest messages go first
 //   history.loads()              how many times the page loaded a new document since it was watched
 //   history.since                { consoleSince, networkSince }: "load" and "load" for a watched
 //                                page, "replayed" and "none" for a replayed one
