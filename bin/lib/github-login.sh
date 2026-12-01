@@ -69,7 +69,8 @@
 #                          from it), the URL, why it is not the records repository's, and the fix
 #                          where git remote set-url cannot make it (empty where it can): the
 #                          git config command for an origin key that holds several values, or the
-#                          ones that remove the rewrite.
+#                          ones that remove the rewrite (a line saying to remove the entry that
+#                          git config --show-origin shows, where none is in a file).
 #   team_home_rewrite_removal <url> <words>
 #                          prints the git config commands, joined by &&, that remove each rewrite
 #                          of <url> from the file it is in; nothing for one not in a file.
@@ -333,8 +334,8 @@ records_git_options() {
 # One line each, four fields, tab-separated: the words git remote set-url takes before a URL, the URL,
 # the reason it is not the records repository's, and the fix when git remote set-url cannot make it
 # (empty when it can): git config --replace-all for an origin key that holds several values, which
-# set-url refuses to overwrite, and the git config --unset of each rewrite for an origin that is the
-# records repository's URL as configured.
+# set-url refuses to overwrite, and the git config --unset of each rewrite in a file for an origin that
+# is the records repository's URL as configured, or else a line saying to remove the entry.
 team_home_other_urls() {
   local records named fetch push entry words url repo key kind values=() reason fix
   records=$(team_home_url) && named=$(origin_repo "$records") || return 1
