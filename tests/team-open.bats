@@ -899,7 +899,7 @@ From the queue: \`tasks/queued/fix-the-sign-in-limit.md\`: the summary of fix-th
   assert_contains "$stderr" 'the worker deny rule Bash(*T7-numbered*) (settings/reviewer.json) matches'
   assert_contains "$stderr" '; give another slug'
   # A task's workers get worker.json and their role's rules: a topic's rules count for a topic
-  # alone, and the other roles' for every other task.
+  # alone, and the builder's, planner's and reviewer's for every other task.
   local topic=$CODE_CHECKOUT/settings/topic.json
   jq '.permissions.deny += ["Bash(*talk-only*)"]' "$topic" >"$topic.new"
   mv "$topic.new" "$topic"
@@ -914,10 +914,16 @@ From the queue: \`tasks/queued/fix-the-sign-in-limit.md\`: the summary of fix-th
   assert_equal "$(jq -r .branch <<<"$output")" fix/T1-plain
   run_bin -0 --separate-stderr team-open proj small fix talk-only "Talk"
   assert_equal "$(jq -r .branch <<<"$output")" fix/T2-talk-only
+  # No task's worker gets the ops session's settings.
+  local ops=$CODE_CHECKOUT/settings/ops.json
+  jq '.permissions.deny += ["Bash(*ops-only*)"]' "$ops" >"$ops.new"
+  mv "$ops.new" "$ops"
+  run_bin -0 --separate-stderr team-open proj small fix ops-only-x "Ops"
+  assert_equal "$(jq -r .branch <<<"$output")" fix/T3-ops-only-x
   printf '{' >"$reviewer"
   run_bin -1 --separate-stderr team-open proj small fix other "Other"
   assert_contains "$stderr" "team-open: cannot read the workers' deny rules in $CODE_CHECKOUT/settings"
-  assert_equal "$(events opened | wc -l)" 2
+  assert_equal "$(events opened | wc -l)" 3
 }
 
 @test "a take that fails after the open is one line on stderr naming the command, and the open succeeds" {
