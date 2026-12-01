@@ -7,9 +7,9 @@
 // (the page's own URL, the user agent, the localhost login carried and the other origin's not,
 // the old browser closed), a resize in place against a fresh context in the same browser, a
 // switch that fails leaving the old window as it was, two switches at once, a main-frame
-// navigation off localhost blocked while sub-resources load, and a window whose browser is
-// closed. Every engine the machine has runs; under CI=true a missing one fails, elsewhere it
-// skips with its reason.
+// navigation off localhost blocked while sub-resources load, the test seam's link followed where
+// the page takes every click, and a window whose browser is closed. Every engine the machine has
+// runs; under CI=true a missing one fails, elsewhere it skips with its reason.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
@@ -35,6 +35,22 @@ const listen = (server, port, host) => new Promise((resolve, reject) => {
   server.listen(port, host, () => resolve(server.address().port));
 });
 
+// Two servers of `handler` at one port, on 127.0.0.1 and [::1]. Another listener may hold on
+// [::1] the port the first took, and then both take another, ten times at most.
+async function listenBoth(handler) {
+  for (let attempt = 1; ; attempt++) {
+    const pair = [createServer(handler), createServer(handler)];
+    const port = await listen(pair[0], 0, "127.0.0.1");
+    try {
+      await listen(pair[1], port, "::1");
+      return { port, pair };
+    } catch (error) {
+      pair[0].close();
+      if (error.code !== "EADDRINUSE" || attempt === 10) throw error;
+    }
+  }
+}
+
 // The fixture site: its pages on 127.0.0.1, a frame and a script on [::1], and a script on
 // localhost (served on 127.0.0.1 and [::1] at one port, so either address the name takes
 // answers). Each request is recorded as { origin, path, query, cookie }; /events is an open
@@ -59,6 +75,9 @@ async function fixture(t) {
         return html(`<title>home</title>${report("login")}${frame}<script src="${site.named}named.js"></script><script src="${site.other}other.js"></script><script>new EventSource("/events")</script><p>home</p>`);
       case "/other":
         return html("<title>other</title><p>other</p>");
+      // Its top-left corner, where the test seam puts its link, takes every click.
+      case "/covered":
+        return html(`<title>covered</title><p>covered</p><script>addEventListener("DOMContentLoaded", () => { const cover = document.createElement("div"); cover.style.cssText = "position: fixed; left: 0; top: 0; width: 300px; height: 150px; z-index: 2147483647"; document.documentElement.append(cover) })</script>`);
       case "/frame":
         return html(`${report("framels")}<script>localStorage.setItem("framels", "1"); document.cookie = "framejs=1; SameSite=None; Secure"</script>frame`, { "set-cookie": "framecookie=1; Path=/; SameSite=None; Secure" });
       case "/named.js":
@@ -79,12 +98,12 @@ async function fixture(t) {
         return response.end("not found");
     }
   };
-  const servers = [createServer(handler), createServer(handler), createServer(handler), createServer(handler)];
+  const servers = [createServer(handler), createServer(handler)];
   const main = await listen(servers[0], 0, "127.0.0.1");
   const other = await listen(servers[1], 0, "::1");
-  const named = await listen(servers[2], 0, "127.0.0.1");
-  await listen(servers[3], named, "::1");
-  site = { url: `http://127.0.0.1:${main}/`, other: `http://[::1]:${other}/`, named: `http://localhost:${named}/` };
+  const named = await listenBoth(handler);
+  servers.push(...named.pair);
+  site = { url: `http://127.0.0.1:${main}/`, other: `http://[::1]:${other}/`, named: `http://localhost:${named.port}/` };
   t.after(() => Promise.all(servers.map((server) => new Promise((resolve) => {
     server.closeAllConnections();
     server.close(resolve);
@@ -266,7 +285,7 @@ describe("a switch that fails", () => {
 
 describe("the localhost guard in a launched window", () => {
   for (const engine of engines) {
-    test(`${engine}: a link off localhost is blocked and the page stays; sub-resources off localhost still load`, async (t) => {
+    test(`${engine}: a link off localhost is blocked and the page stays; sub-resources off localhost still load; a link where the page takes every click is followed`, async (t) => {
       const proto = protoSession(t);
       const site = await fixture(t);
       if (!(await proto.engine(t, engine))) return;
@@ -284,6 +303,10 @@ describe("the localhost guard in a launched window", () => {
       }
       assert.equal((await proto.page("metrics")).url, `${site.url}home`);
       assert.equal(site.since(mark, site.other, "/other.js").length, 1, "the blocked navigation sent no request");
+      assert.equal((await proto.page("navigate", { url: `${site.url}covered` })).url, `${site.url}covered`);
+      // This navigate starts under that page's cover. navigate presses Enter on its link: a click
+      // would go to whatever the browser last drew at that point, here the cover, and on another
+      // page a frame under a link not yet drawn.
       const local = await proto.page("navigate", { url: `${site.url}other` });
       assert.deepEqual([local.url, local.status], [`${site.url}other`, null]);
     });
