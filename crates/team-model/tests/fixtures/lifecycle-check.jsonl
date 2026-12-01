@@ -1,0 +1,77 @@
+{"ts":"2026-11-12T11:55:00Z","task":"T1","event":"image-posted"}
+{"ts":"2026-11-01T00:00:00Z","task":"T2","event":"opened","project":"proj","path":"research"}
+{"ts":"2026-11-12T11:55:00Z","task":"T3","event":"launch","role":"builder","session":"o1","worktree":"/w/1","toolkits":[]}
+{"ts":"2026-11-01T00:00:00Z","task":"T4","event":"opened","project":"proj","path":"other"}
+{"ts":"2026-11-01T00:00:00Z","task":"T5","event":"opened","project":"proj","path":"other"}
+{"ts":"2026-11-12T11:56:00Z","task":"T1","event":"plan-approved","by":"Daniel","plan":{}}
+{"ts":"2026-11-01T00:01:00Z","task":"T2","event":"merged","pr":5,"merge":"fedcba9","head":"2222222","by":"Daniel","url":"https://github.com/chanjdaniel/agent-team/pull/7"}
+{"ts":"2026-11-12T11:56:00Z","task":"T3","event":"review","verdict":"pass","head":"1111111"}
+{"ts":"2026-11-01T00:01:00Z","task":"T4","event":"history-rewritten","project":"proj","branch":"feat/T1-x","old_head":"444444","head":"1111111"}
+{"ts":"2026-11-01T00:01:00Z","task":"T5","event":"opened","project":"proj","path":"bug"}
+{"ts":"2026-11-12T11:57:00Z","task":"T1","event":"plan-approval-withdrawn","discord_message":"9"}
+{"ts":"2026-11-01T00:02:00Z","task":"T2","event":"ticket-done","ticket":"02","commits":[]}
+{"ts":"2026-11-12T11:57:00Z","task":"T3","event":"launch","role":"planner","session":"r1","worktree":"/w/1","toolkits":[]}
+{"ts":"2026-11-01T00:02:00Z","task":"T4","event":"pr","url":"not-a-url","head":"1111111"}
+{"ts":"2026-11-01T00:02:00Z","task":"T5","event":"dequeued","url":"https://github.com/owner/conv/pull/3","head":"1111111"}
+not JSON
+{"ts":"2026-11-12T11:58:00Z","task":"T1","event":"stowed","machine":"m1","cause":"shutdown","roles":["builder"]}
+{"ts":"2026-11-01T00:03:00Z","task":"T2","event":"waiting","cause":"level","reason":"its PR","on":"restart","session":"b1","ask":"door-data"}
+{"ts":"2026-11-12T11:58:00Z","task":"T3","event":"review","verdict":"pass","head":"AAAAAAA1"}
+{"ts":"2026-11-01T00:03:00Z","task":"T4","event":"merged","pr":"7","merge":"fedcba9","head":"2222222aaaa","by":"Daniel"}
+{"ts":"2026-11-01T00:03:00Z","task":"T5","event":"launch","role":"planner","session":"r1","past_ask":["door-data","a2"],"worktree":"/w/1","toolkits":[]}
+{"ts":"2026-11-12T11:59:00Z","task":"T1","event":"launch","role":"builder","session":"b3","ticket":"04","worktree":"/w/1","toolkits":[]}
+{"ts":"2026-11-01T00:04:00Z","task":"T2","event":"stow-failed","machine":"m1","reason":"the run stopped"}
+{"ts":"2026-11-12T11:59:00Z","task":"T3","event":"paused","cause":"shutdown","reason":"ask a1","on":"daniel"}
+{"ts":"2026-11-01T00:04:00Z","task":"T4","event":"plan-approved","by":"coordinator"}
+{"ts":"2026-11-01T00:04:00Z","task":"T5","event":"done","role":"reviewer","session":"b1","report":"05"}
+{"ts":"2026-11-12T12:00:00Z","task":"T1","event":"merge-approved","url":"https://github.com/owner/conv/pull/3","head":"2222222","discord_message":"1"}
+{"ts":"2026-11-01T00:05:00Z","task":"T2","event":"merged","pr":6,"merge":"fedcba9","head":"444444","by":"Daniel","phases_left":[2]}
+{"ts":"2026-11-12T12:00:00Z","task":"T3","event":"pr","url":"https://github.com/Owner/Proj/pull/6","head":"2222222"}
+{"ts":"2026-11-01T00:05:00Z","task":"T4","event":"launch","role":"reviewer","session":"p1","past_ask":["nope","a2"],"worktree":"/w/1","toolkits":[]}
+{"ts":"2026-11-01T00:05:00Z","task":"T5","event":"image-posted"}
+
+{"ts":"2026-11-12T12:01:00Z","task":"T1","event":"worktree-added","project":"proj","ticket":"03"}
+{"ts":"2026-11-01T00:06:00Z","task":"T2","event":"blocked","cause":"worker","reason":"no room at full","role":"planner"}
+{"ts":"2026-11-12T12:01:00Z","task":"T3","event":"asked","id":"a2","text":"merge https://github.com/owner/proj/pull/5"}
+{"ts":"2026-11-01T00:06:00Z","task":"T5","event":"opened","project":"proj","path":"other"}
+{"ts":"2026-11-12T12:02:00Z","task":"T1","event":"plan-approved","by":"Daniel","plan":{}}
+{"ts":"2026-11-01T00:07:00Z","task":"T2","event":"answered","id":"a1"}
+{"ts":"2026-11-12T12:02:00Z","task":"T3","event":"review","verdict":"pass","head":"2222222aaaa"}
+{"ts":"2026-11-01T00:07:00Z","task":"T5","event":"merge-approved","url":"https://github.com/chanjdaniel/agent-team/pull/7","head":"AAAAAAA1","discord_message":"1"}
+{"ts":"2026-11-12T12:03:00Z","task":"T1","event":"resumed"}
+{"ts":"2026-11-01T00:08:00Z","task":"T2","event":"merge-preapproved","ask":"a1"}
+{"ts":"2026-11-12T12:03:00Z","task":"T3","event":"paused","reason":"no room at full","brief":"brief-review"}
+{"ts":"2026-11-01T00:08:00Z","task":"T5","event":"done","role":"builder","session":"r1","report":"merged https://x"}
+   
+{"ts":"2026-11-12T12:04:00Z","task":"T1","event":"review","verdict":"pass","head":"2222222"}
+{"ts":"2026-11-01T00:09:00Z","task":"T2","event":"review","verdict":"findings","head":"2222222aaaa"}
+{"ts":"2026-11-12T12:04:00Z","task":"T3","event":"retro-change","retro":"T1"}
+{"ts":"2026-11-01T00:09:00Z","task":"T5","event":"merged","pr":5,"merge":"fedcba9","head":"1111111","by":"Daniel","url":"not-a-url","phases_left":[2]}
+{"ts":"2026-11-12T12:05:00Z","task":"T1","event":"plan-approved","by":"Daniel","discord_message":"77"}
+{"ts":"2026-11-01T00:10:00Z","task":"T2","event":"done","role":"reviewer","session":"r1","report":"review-ready https://github.com/owner/proj/pull/5"}
+{"ts":"2026-11-12T12:05:00Z","task":"T3","event":"retro-change","retro":"T2"}
+{"ts":"2026-11-01T00:10:00Z","task":"T5","event":"ticket-done","ticket":"04","commits":[]}
+{"ts":"2026-11-12T12:06:00Z","task":"T1","event":"launch","role":"builder","session":"p1","ticket":"03","worktree":"/w/1","toolkits":[]}
+{"ts":"2026-11-01T00:11:00Z","task":"T2","event":"launch","role":"builder","session":"p1","worktree":"/w/1","toolkits":[]}
+{"ts":"2026-11-12T12:06:00Z","task":"T3","event":"thread","discord_thread":"1563"}
+{"ts":"2026-11-01T00:03:00Z","event":"asked"}
+{"ts":"2026-11-12T12:07:00Z","task":"T1","event":"waiting","cause":"daniel","reason":"the fixture server is down","session":"b1"}
+{"ts":"2026-11-01T00:12:00Z","task":"T2","event":"pr","url":"https://github.com/Chan-Software-Services/agent-team/pull/7","head":"2222222aaaa"}
+{"ts":"2026-11-12T12:07:00Z","task":"T3","event":"paused","reason":"Stowed ad6520fc for shutdown","on":"daniel"}
+{"ts":"2026-11-12T12:08:00Z","task":"T1","event":"blocked","cause":"worker","reason":"ask a1","on":"GitHub Support","role":"ops","session":"b1","brief":"brief-build-04-2"}
+{"ts":"2026-11-01T00:13:00Z","task":"T2","event":"done","role":"builder","session":"b3","report":"merged https://x"}
+{"ts":"2026-11-12T12:08:00Z","task":"T3","event":"image-posted"}
+{"ts":"2026-11-12T12:09:00Z","task":"T1","event":"plan-approval-withdrawn","discord_message":"9"}
+{"ts":"2026-11-01T00:14:00Z","task":"T2","event":"review","verdict":"findings","head":"2222222"}
+{"ts":"2026-11-12T12:09:00Z","task":"T3","event":"answered","id":"a2"}
+[1]
+{"ts":"2026-11-12T12:10:00Z","task":"T1","event":"history-rewritten","project":"proj","branch":"feat/T1-x","old_head":"3333333","head":"1111111"}
+{"ts":"2026-11-01T00:15:00Z","task":"T2","event":"opened","project":"proj","path":"bug"}
+{"ts":"2026-11-01T00:16:00Z","task":"T2","event":"review","verdict":"pass","head":"AAAAAAA1"}
+{"ts":"2026-11-01T00:17:00Z","task":"T2","event":"thread","discord_thread":"1563"}
+{"task":5,"event":"opened"}
+{"ts":"2026-11-01T00:18:00Z","task":"T2","event":"resumed","discord_message":"2"}
+{"ts":"2026-11-01T00:19:00Z","task":"T2","event":"worktree-added","project":"proj","ticket":"03"}
+{"ts":"2026-11-01T00:20:00Z","task":"T2","event":"pr","url":"https://github.com/owner/proj/pull/5","head":"1111111"}
+{"task":"T9","event":7}
+{"ts":"2026-11-01T00:21:00Z","task":"T2","event":"merged","pr":7,"merge":"fedcba9","head":"3333333","by":"Daniel","url":"https://github.com/Owner/Proj/pull/6"}
