@@ -846,10 +846,10 @@ github_pr() {
 
 # The tickets a builder's PR carried, each a ticket-done added to lines before the pr's, with the
 # PR's head as its commits and its url as its pr: each ticket of the PR's project in the PR's phase
-# that is neither done nor running and whose file has no box left open (a list item "[ ]" outside a
-# fenced code block, as team-tickets reads its own lines), as
-# message_carried in bin/lib/messages.jq reads team-tickets T<n> --json. Tickets team-tickets
-# cannot read carry none, said on stderr, and the pr is logged alone.
+# that is neither done, built nor running and whose file has no box left open (a list item "[ ]"
+# outside a fenced code block, as team-tickets reads its own lines), as message_carried in
+# bin/lib/messages.jq reads team-tickets T<n> --json. Tickets team-tickets cannot read carry none,
+# said on stderr, and the pr is logged alone.
 # carried_tickets <project> <head> <url>
 carried_tickets() {
   local project=$1 head=$2 url=$3 tickets err ticket file open=() carried
