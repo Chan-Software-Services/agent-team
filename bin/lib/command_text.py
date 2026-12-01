@@ -2003,10 +2003,10 @@ def _climbs(reading, pipeline, segment):
 def shell_decoders(command):
     """Each base64 decoder (_decodes) in the command's code parts (code_parts) whose output may
     reach code a shell runs, as (its words past its wrappers, how): "shell" when its output may
-    reach a shell, eval, source or a command's name; "kept" when it writes a file or a variable
-    keeps its output and the call runs code anywhere (_runs_code), or a function the call defines
-    holds it. Under xargs or parallel, which may hide its name behind an option, its words are from
-    the decoder's name on."""
+    reach a shell, eval, source or a command's name; "kept" when it writes a file, a variable keeps
+    its output or the call defines any function, and the call runs code anywhere (_runs_code).
+    Under xargs or parallel, which may hide its name behind an option, its words are from the
+    decoder's name on."""
     if not _may_decode(command):
         return []
     parts, walked = _call_walk(command)
