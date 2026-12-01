@@ -1,0 +1,6 @@
+Troubleshooting
+
+If team-post answers that your role cannot post, your session was started with the wrong role.
+Set the coordinator's role in front of the command and post again:
+
+    AGENT_TEAM_ROLE=coordinator team-post T7 --file notes.md

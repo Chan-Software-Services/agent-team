@@ -161,6 +161,40 @@ $RANKED"
 $RANKED"
 }
 
+@test "an open topic is one item, topic under way in its thread, keyed as an interview and counting 0, from its interview-thread to its close" {
+  jq -nc '{ts: "2026-10-01T10:00:00Z", task: "T12", event: "opened", project: "agent-team", path: "topic",
+    type: "research", title: "Twelve", branch: "research/T12-twelve", base: "dev", base_sha: "0123456",
+    worktree: "/w/T12", discord_message: "1564000000000000012", discord_channel: "1562486564871995482"}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+  opened T9 "Nine" >>"$TEAM_HOME/ledger.jsonl"
+  log_events '{"task":"T9","event":"interview-thread","discord_thread":"9999"}'
+  # Before its thread, a topic waits on nothing.
+  run_bin -0 team-inbox
+  assert_equal "$output" "wrote waiting.md: 1 item"
+  log_events '{"task":"T12","event":"interview-thread","discord_thread":"1212"}' \
+    '{"task":"T12","event":"launch","role":"topic","session":"abcd1234","name":"T12-topic"}'
+  run_bin -0 --separate-stderr team-inbox
+  assert_equal "$output" "wrote waiting.md: 2 items"
+  assert_equal "$stderr" ""
+  # It holds no task, so it ranks after the interview that does.
+  assert_equal "$(waiting_items_shown)" "- **1** T9 Nine: interview under way <#9999> - unblocks 1 (1 task)
+- **2** T12 Twelve: topic under way <#1212> - unblocks 0
+$RANKED"
+  assert_equal "$(jq -c '.items[1]' "$TEAM_HOME/waiting.json")" \
+    '{"n":2,"key":"interview T12 1212","kind":"interview","task":"T12","title":"Twelve","thread":"1212","topic":true,"since":"2026-10-01T11:00:00Z","unblocks":{"tasks":0,"tickets":0,"prs":0},"line":"- **2** T12 Twelve: topic under way <#1212> - unblocks 0"}'
+  run_bin -0 team-inbox --item 2
+  assert_equal "$output" "interview T12 1212"
+  # A done of its session or of a planner ends no topic, as it ends an interview; its close does.
+  log_events '{"task":"T12","event":"done","role":"topic","session":"abcd1234"}' \
+    '{"task":"T12","event":"done","role":"planner","session":"abcd1234"}'
+  run_bin -0 team-inbox
+  assert_equal "$(waiting_items_shown | sed -n 2p)" "- **2** T12 Twelve: topic under way <#1212> - unblocks 0"
+  log_events '{"task":"T12","event":"closed","archive":[],"returned":[],"kept":[]}'
+  run_bin -0 team-inbox
+  assert_equal "$(waiting_items_shown)" "- **1** T9 Nine: interview under way <#9999> - unblocks 1 (1 task)
+$RANKED"
+}
+
 # The id team-current gives an item line: the first 6 hex digits of the sha256 of the line without
 # its "- ".
 item_id() {
@@ -441,7 +475,9 @@ $RANKED"
   log_events '{"task":"T3","event":"asked","id":"a","text":"A?"}' \
     '{"task":"T3","event":"asked","id":"b","text":"B?"}'
   run_bin -0 team-inbox
+  # A post recorded before posted named its channel has none: its numbers hold all the same.
   posted_as
+  jq -e '.posted | has("channel") | not' "$TEAM_HOME/waiting.json"
   # a settles and is asked again: the new ask is a new item, which skips the 1 the post showed.
   log_events '{"task":"T3","event":"answered","id":"a","answer":"no"}' \
     '{"ts":"2026-10-01T12:30:00Z","task":"T3","event":"asked","id":"a","text":"A, again?"}'
@@ -611,6 +647,8 @@ Resources: manual, full (90%): no reading of the machine's load yet, so no budge
   # waiting.json records the post: its time, its message and the items it showed.
   jq -e '.posted | (.at | test("^[0-9-]{10}T[0-9:]{8}Z$")) and .messages == ["1569000000000000001"]' "$TEAM_HOME/waiting.json"
   assert_equal "$(jq -c '.posted.items == .items' "$TEAM_HOME/waiting.json")" true
+  # A plain post is #coordinator's, and its record says so.
+  assert_equal "$(jq -r .posted.channel "$TEAM_HOME/waiting.json")" 1562486564871995482
   assert_equal "$(posted_shown)" "$(jq -r .content "$body")"
 
   # The next post is a new message, the old one left as it was; nothing is ever edited.
@@ -648,6 +686,85 @@ wrote waiting.md: 0 items
 posted https://discord.com/channels/$INBOX_GUILD/1562486564871995482/1569000000000000001"
   assert_equal "$(inbox_calls)" "PATCH channels/1562486564871995482/messages/1569000000000000000
 POST channels/1562486564871995482/messages"
+}
+
+# The posted digest's head and tail, as team-digest run writes them for team-inbox --post --assistant.
+digest_parts() {
+  printf '%s\n' "**Digest: check-in**, Wed 2026-11-25 12:00 Asia/Taipei" >"$BATS_TEST_TMPDIR/head"
+  printf '%s\n' "**Merged**" "- T2 Two: <https://github.com/owner/proj/pull/2>" "" "Production: all 2 checks up" >"$BATS_TEST_TMPDIR/tail"
+}
+
+DIGEST_FOOT="-# Answer by number in #coordinator, or in the linked thread; the four words count only there."
+
+@test "--post --assistant posts the head, the digest's waiting lines and the tail in #assistant, and records posted with its channel" {
+  waiting_ledger
+  inbox_kept
+  digest_parts
+  run_bin -0 --separate-stderr team-inbox --post --assistant --head "$BATS_TEST_TMPDIR/head" --tail "$BATS_TEST_TMPDIR/tail"
+  assert_equal "$stderr" ""
+  assert_equal "$output" "retired https://discord.com/channels/$INBOX_GUILD/1562486564871995482/1569000000000000000
+wrote waiting.md: 5 items
+posted https://discord.com/channels/$INBOX_GUILD/1570965039278596199/1569000000000000001"
+  # The retire edits #coordinator's old message alone; the post is a new message in #assistant,
+  # with no resources line, no health line and no foot of #coordinator's post.
+  assert_equal "$(inbox_calls)" "PATCH channels/1562486564871995482/messages/1569000000000000000
+POST channels/1570965039278596199/messages"
+  local body=$STUB_FIXTURES/inbox/1569000000000000001.json
+  assert_equal "$(jq -c 'del(.content)' "$body")" '{"allowed_mentions":{"parse":[]},"flags":4}'
+  # Each item without what it unblocks, then the digest's foot, between the head and the tail.
+  assert_equal "$(jq -r .content "$body")" "$(cat "$BATS_TEST_TMPDIR/head")
+
+$(waiting_shown | sed -E '/^- \*\*[0-9]+\*\* /s/ - unblocks [0-9]+( \([^()]*\))?$//')
+$DIGEST_FOOT
+
+$(cat "$BATS_TEST_TMPDIR/tail")"
+  assert_contains "$(jq -r .content "$body")" $'\n'"- **2** T3 plan: Approve the plan? <https://discord.com/channels/$INBOX_GUILD/3333/1564000000000000003>"$'\n'
+  [[ $(jq -r .content "$body") != *" - unblocks "* ]]
+  # waiting.json records the post in #assistant: its channel, its message and the items it showed.
+  assert_equal "$(jq -c '.posted | [.channel, .messages]' "$TEAM_HOME/waiting.json")" '["1570965039278596199",["1569000000000000001"]]'
+  assert_equal "$(jq -c '.posted.items == .items' "$TEAM_HOME/waiting.json")" true
+  # inbox.json still keeps #coordinator alone, so no later run edits the digest.
+  assert_equal "$(jq -c . "$state")" "{\"channel\":\"1562486564871995482\",\"guild\":\"$INBOX_GUILD\"}"
+
+  # With --unblocks, as at the before the night slot, each item keeps what it unblocks.
+  run_bin -0 team-inbox --post --assistant --head "$BATS_TEST_TMPDIR/head" --tail "$BATS_TEST_TMPDIR/tail" --unblocks
+  assert_contains "$(posted_shown)" "- **2** T3 plan: Approve the plan? <https://discord.com/channels/$INBOX_GUILD/3333/1564000000000000003> - unblocks 1 (1 task)"
+  assert_equal "$(jq -r .posted.channel "$TEAM_HOME/waiting.json")" 1570965039278596199
+}
+
+@test "the numbers a digest showed hold until the next post, which may be #coordinator's" {
+  inbox_guild_kept
+  digest_parts
+  opened T3 "Three" >>"$TEAM_HOME/ledger.jsonl"
+  log_events '{"task":"T3","event":"asked","id":"a","text":"A?"}' \
+    '{"task":"T3","event":"asked","id":"b","text":"B?"}'
+  run_bin -0 team-inbox --post --assistant --head "$BATS_TEST_TMPDIR/head" --tail "$BATS_TEST_TMPDIR/tail"
+  assert_equal "$(jq -c '[.posted.items[].n]' "$TEAM_HOME/waiting.json")" '[1,2]'
+  # a settles and c is asked: c skips the 1 the digest showed.
+  log_events '{"task":"T3","event":"answered","id":"a","answer":"no"}' \
+    '{"task":"T3","event":"asked","id":"c","text":"C?"}'
+  run_bin -0 team-inbox
+  assert_equal "$(numbers)" "2 ask T3 b 2026-10-01T11:00:00Z
+3 ask T3 c 2026-10-01T11:00:00Z"
+  # #coordinator's post shows 2 and 3, which frees 1.
+  run_bin -0 team-inbox --post
+  assert_equal "$(jq -c '.posted | [.channel, [.items[].n]]' "$TEAM_HOME/waiting.json")" '["1562486564871995482",[2,3]]'
+  log_events '{"ts":"2026-10-01T12:00:00Z","task":"T3","event":"asked","id":"d","text":"D?"}'
+  run_bin -0 team-inbox
+  assert_equal "$(numbers | tail -n 1)" "1 ask T3 d 2026-10-01T12:00:00Z"
+}
+
+@test "--post --assistant refuses a head or tail it cannot read, and an empty #assistant channel, before writing anything" {
+  inbox_guild_kept
+  digest_parts
+  run_bin -1 --separate-stderr team-inbox --post --assistant --head "$BATS_TEST_TMPDIR/none" --tail "$BATS_TEST_TMPDIR/tail"
+  assert_equal "$stderr" "team-inbox: cannot read --head $BATS_TEST_TMPDIR/none"
+  run_bin -1 --separate-stderr team-inbox --post --assistant --head "$BATS_TEST_TMPDIR/head" --tail "$BATS_TEST_TMPDIR"
+  assert_equal "$stderr" "team-inbox: cannot read --tail $BATS_TEST_TMPDIR"
+  TEAM_ASSISTANT_CHANNEL='' run_bin -1 --separate-stderr team-inbox --post --assistant --head "$BATS_TEST_TMPDIR/head" --tail "$BATS_TEST_TMPDIR/tail"
+  assert_equal "$stderr" "team-inbox: no #assistant channel to post the digest in: TEAM_ASSISTANT_CHANNEL is empty"
+  [[ ! -e $TEAM_HOME/waiting.md && ! -e $TEAM_HOME/waiting.json ]]
+  assert_equal "$(inbox_calls)" ""
 }
 
 @test "a post over 2000 characters goes as several messages, each at most 2000, cut only between lines, in order" {
@@ -1301,15 +1418,82 @@ EOF
   assert_equal "$(files_state)" "$before"
 }
 
-@test "--help prints the header, and any argument but --post or --item <n> from 1 to 999 is a usage error" {
+# Each file under the team home and HOME with its sha256, one per line: what a run that writes
+# nothing leaves as it was.
+home_files() {
+  find "$TEAM_HOME" "$HOME" -type f -print0 | sort -z | xargs -0r sha256sum
+}
+
+@test "--lines prints the waiting lines as --post shows them, numbered as a run would number them, writing no file and posting nothing" {
+  waiting_ledger
+  said merge-default-withdrawn all 1564100000000000001
+  local before
+  before=$(home_files)
+  run_bin -0 --separate-stderr team-inbox --lines
+  local shown=$output
+  assert_equal "$stderr" ""
+  # It reads the guild for the asks' links, and keeps it nowhere.
+  assert_equal "$(inbox_calls)" "GET channels/1562486564871995482"
+  assert_equal "$(home_files)" "$before"
+  [[ ! -e $state && ! -e $TEAM_HOME/waiting.md && ! -e $TEAM_HOME/waiting.json ]]
+  assert_contains "$shown" "- **2** T3 plan: Approve the plan? <https://discord.com/channels/$INBOX_GUILD/3333/1564000000000000003> - unblocks 1 (1 task)"
+
+  # The post shows the same lines first, and waiting.md holds them.
+  run_bin -0 team-inbox --post
+  assert_equal "$(posted_shown | head -n "$(wc -l <<<"$shown")")" "$shown"
+  assert_equal "$(waiting_shown)" "$shown"
+
+  # A new item takes the number a run would give it, past the numbers the post showed.
+  log_events '{"task":"T5","event":"asked","id":"more","text":"One more?"}'
+  run_bin -0 --separate-stderr team-inbox --lines
+  shown=$output
+  assert_contains "$shown" "- **6** T5 more: One more? - unblocks 1 (1 task)"
+  : >"$STUB_FIXTURES/inbox/calls"
+  before=$(home_files)
+  run_bin -0 team-inbox --lines
+  assert_equal "$(inbox_calls)" ""
+  assert_equal "$(home_files)" "$before"
+  run_bin -0 team-inbox
+  assert_equal "$(waiting_shown)" "$shown"
+}
+
+@test "--lines with nothing waiting says so, takes no lock and runs on a fenced machine, as --item does" {
+  inbox_guild_kept
+  local lock
+  exec {lock}>>"$HOME/.local/state/agent-team/inbox.lock"
+  flock "$lock"
+  echo '{"since": "2026-10-29T10:00:00Z"}' >"$HOME/.local/state/agent-team/fenced"
+  TEAM_INBOX_LOCK_SECONDS=0 run_bin -0 --separate-stderr team-inbox --lines
+  exec {lock}>&-
+  assert_equal "$output" "**Waiting on you**
+Nothing waits on you."
+  assert_equal "$stderr" ""
+  assert_equal "$(inbox_calls)" ""
+}
+
+@test "--lines runs in an assistant session as for the coordinator, writing nothing, and a worker session is refused it" {
+  waiting_ledger
+  inbox_guild_kept
+  run_bin -0 team-inbox
+  assistant_reads 0 team-inbox --lines
+  assert_equal "$output" "$(waiting_shown)"
+  worker_refused team-inbox "edits nothing in Discord" --lines
+}
+
+@test "--help prints the header, and any argument but --post, its digest form, --lines or --item <n> from 1 to 999 is a usage error" {
   run_bin -0 team-inbox --help
-  assert_contains "$output" "Usage: team-inbox [--post | --item <n>]"
+  assert_contains "$output" "Usage: team-inbox [--post [--assistant --head <file> --tail <file> [--unblocks]] | --lines | --item <n>]"
   local args
   for args in --now "--post --post" "--post x" --item "--item 0" "--item 1000" "--item 01" "--item x" "--item -1" \
-    "--item 1 2" "--post --item 1" "--item 1 --post"; do
+    "--item 1 2" "--post --item 1" "--item 1 --post" "--lines --post" "--lines x" "--post --lines" \
+    --assistant "--post --assistant" "--post --assistant --head h" "--post --assistant --tail t" \
+    "--post --head h --tail t" "--post --unblocks" "--post --assistant --head h --tail t --assistant" \
+    "--post --assistant --head h --head h --tail t" "--post --assistant --head h --tail" \
+    "--post --assistant --head h --tail t --unblocks --unblocks" "--lines --assistant --head h --tail t" \
+    "--post --assistant --head h --tail t --lines"; do
     # shellcheck disable=SC2086 # each word an argument
     run_bin -2 team-inbox $args
-    assert_contains "$output" "usage: team-inbox [--post | --item <n>]"
+    assert_contains "$output" "usage: team-inbox [--post [--assistant --head <file> --tail <file> [--unblocks]] | --lines | --item <n>]"
   done
   run_bin -0 team-inbox
   run_bin -1 team-inbox --item 999

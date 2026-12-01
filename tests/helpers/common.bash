@@ -61,6 +61,25 @@ own_pids() {
     OWN="BATS_TEST_TMPDIR=$BATS_TEST_TMPDIR" SELF=$$ awk '$1 != ENVIRON["SELF"] && index($0 " ", " " ENVIRON["OWN"] " ") { print $1 }'
 }
 
+# gone_or_zombie <pid>: within 5 s, process <pid> is gone, or at most a zombie its parent has yet
+# to reap, as a process another killed is for a moment.
+gone_or_zombie() {
+  local stat i
+  for ((i = 0; i < 50; i++)); do
+    stat=$(ps -o stat= -p "$1" || true)
+    [[ -n $stat && $stat != Z* ]] || return 0
+    sleep 0.1
+  done
+  echo "process $1 is still running: $stat" >&2
+  return 1
+}
+
+# under_seconds <seconds> <start>: less than <seconds> have passed since <start>, an EPOCHREALTIME.
+under_seconds() {
+  local now=$EPOCHREALTIME
+  (((${now/[.,]/} - ${2/[.,]/}) < $1 * 1000000)) || { echo "started at $2, still running at $now" >&2; return 1; }
+}
+
 # macOS assesses every new executable file on its first run, a quarter of a second each, so a
 # test that wrote its stubs or copied bin/ afresh spent most of its time waiting on that. The
 # executables tests share are therefore made once per bats run, read-only, under
@@ -203,12 +222,22 @@ sandbox() {
   printf 'MemTotal:       %s kB\nMemFree:         1048576 kB\nMemAvailable:   %s kB\n' $((32 * 1024 * 1024)) \
     $((24 * 1024 * 1024)) >"$TEAM_MEMINFO"
 
+  # The scripts' clock seams stand at one instant, 2026-11-15T12:00:00Z, so no fixture date (a
+  # review date, an until, an age, a queue item's after:) falls due on the real clock:
+  # team-current's, team-sweep's, the compact hold's and team-digest's, in epoch seconds as
+  # compact-hold.sh and team-digest read them, and team-queue's day. A test of the real clock unsets one; tests/repo.bats holds that every
+  # TEAM_*_NOW and TEAM_*_TODAY seam of bin/ is here.
+  export TEAM_CURRENT_NOW=2026-11-15T12:00:00Z TEAM_SWEEP_NOW=2026-11-15T12:00:00Z
+  export TEAM_COMPACT_HOLD_NOW=1794744000 TEAM_DIGEST_NOW=1794744000 TEAM_QUEUE_TODAY=2026-11-15
+
   # git reads only the sandbox's config: user.name "Team Test", user.email
-  # team-test@example.invalid, init.defaultBranch main and advice.detachedHead false, written as
-  # the file four `git config --global` calls would write.
+  # team-test@example.invalid, init.defaultBranch main, advice.detachedHead false and
+  # maintenance.auto false, written as the file five `git config --global` calls would write.
+  # Automatic maintenance detaches and writes on after its git command returned, under a test that
+  # reads each file of the repository, as files_state does.
   export GIT_CONFIG_NOSYSTEM=1
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
-  printf '[user]\n\tname = Team Test\n\temail = team-test@example.invalid\n[init]\n\tdefaultBranch = main\n[advice]\n\tdetachedHead = false\n' \
+  printf '[user]\n\tname = Team Test\n\temail = team-test@example.invalid\n[init]\n\tdefaultBranch = main\n[advice]\n\tdetachedHead = false\n[maintenance]\n\tauto = false\n' \
     >"$HOME/.gitconfig"
 
   # nvm lives under HOME unless NVM_DIR says otherwise: the real one must not leak in, nor the
@@ -220,8 +249,9 @@ sandbox() {
   unset TEAM_COORDINATOR_CHANNEL TEAM_INTERVIEW_CHANNEL TEAM_ASSISTANT_CHANNEL CLAUDE_PROJECT_DIR NVM_DIR TEAM_HEAVY_HELD TEAM_HEAVY_WAIT_MINUTES
   unset AGENT_TEAM_ROLE AGENT_TEAM_TASK TEAM_JOBS TEAM_DOCKER_SECONDS TEAM_HEARTBEAT_JOB CLAUDE_CODE_SESSION_ID TESTS_TIMINGS
   # The state and cache directories and Claude Code's config directory are HOME's, as the
-  # sandbox's HOME is.
-  unset XDG_STATE_HOME XDG_CACHE_HOME CLAUDE_CONFIG_DIR
+  # sandbox's HOME is, and so is Go's build cache (GOCACHE, or one an env file GOENV names sets),
+  # which every heartbeat run's team-janitor disk trims.
+  unset XDG_STATE_HOME XDG_CACHE_HOME CLAUDE_CONFIG_DIR GOCACHE GOENV
   guard_sandbox
 }
 
@@ -359,6 +389,27 @@ review_app_off() {
   rm -f "$CODE_CHECKOUT/bin/lib/review-app"
 }
 
+# context_mark_is <line>...: the bin/lib/context-mark of CODE_CHECKOUT (a copy of bin/ made here
+# when the test made none) holds those lines under a comment, so run_bin reads that mark. The
+# shared hard link is replaced, never written through. A test that makes its own code checkout
+# (code_checkout) makes it first.
+context_mark_is() {
+  if [[ -z ${CODE_CHECKOUT:-} ]]; then
+    export CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
+    mkdir -p "$CODE_CHECKOUT"
+    copy_bin "$CODE_CHECKOUT/bin"
+  fi
+  local mark=$CODE_CHECKOUT/bin/lib/context-mark
+  rm -f "$mark"
+  printf '%s\n' "# a mark of the test's own" "$@" >"$mark"
+}
+
+# context_mark_refusal: what a script says of CODE_CHECKOUT's bin/lib/context-mark when it does
+# not read, after its own name.
+context_mark_refusal() {
+  echo "${CODE_CHECKOUT:?}/bin/lib/context-mark is malformed: it needs one tokens=<n> line, a whole number of tokens of six to nine digits with no leading zero, a multiple of 1000"
+}
+
 # worker_login_on [<login>]: the worker login on for the scripts run_bin runs: CODE_CHECKOUT (a
 # copy of bin/ made here when the test made none) gets bin/lib/worker-login naming <login>
 # (default team-worker-bot), and the sandbox's HOME gets the login's file,
@@ -466,6 +517,24 @@ EOF
   ln -f "$BATS_RUN_TMPDIR/shared/fails-on-call" "$BATS_TEST_TMPDIR/stubs/$1"
 }
 
+# A git on PATH whose every fetch leaves a process behind, holding every descriptor the fetch was
+# given but its standard streams and bats' fd 3, its pid in $GH_DIR/left-behind: leave_behind_on_fetch
+leave_behind_on_fetch() {
+  command -v git >"$STUB_FIXTURES/git.real"
+  # shellcheck disable=SC2030 # each test's own, read by the scripts it runs
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  shared_make leave-behind-on-fetch <<'EOF'
+#!/usr/bin/env bash
+if [[ " $* " == *" fetch "* ]]; then
+  sleep 300 >/dev/null 2>&1 3>&- &
+  echo $! >>"$GH_DIR/left-behind"
+fi
+IFS= read -r real <"$STUB_FIXTURES/git.real"
+exec "$real" "$@"
+EOF
+  ln -f "$BATS_RUN_TMPDIR/shared/leave-behind-on-fetch" "$BATS_TEST_TMPDIR/stubs/git"
+}
+
 # Each file under the team home, HOME and the stubs' call log, with its sha256, one per line, so a
 # test can show a run read and changed nothing, but the log of a uname stub, which the library
 # calls as it is sourced (bin/lib/platform.sh): files_state
@@ -504,6 +573,16 @@ assistant_reads() {
   AGENT_TEAM_ROLE=assistant run_bin "-$code" --separate-stderr "$script" "$@"
   assert_equal "$output"$'\n--\n'"$stderr" "$printed"
   assert_equal "$(find "$TEAM_HOME" "$HOME" -type f -print0 | sort -z | xargs -0r sha256sum)" "$before"
+}
+
+# The CPU seconds the shell's waited-for children have used so far, in CPU: cpu_now. Read with the
+# times builtin in this shell (a subshell would read its own), so a bound on a script's CPU holds on
+# a loaded machine, where its wall time does not.
+cpu_now() {
+  times >"$BATS_TEST_TMPDIR/times"
+  # shellcheck disable=SC2034 # CPU is the caller's
+  CPU=$(awk 'NR == 2 { split($1, u, /[ms]/); split($2, s, /[ms]/); print u[1] * 60 + u[2] + s[1] * 60 + s[2] }' \
+    "$BATS_TEST_TMPDIR/times")
 }
 
 # The calls made to stub <cmd>, one JSON array of arguments per line (nothing if never called).
@@ -1092,6 +1171,16 @@ keeps_named() {
   done < <(grep -ohE '`/[a-z][a-z0-9-]*`|skills/[a-z][a-z0-9-]*/SKILL\.md|the `[a-z][a-z0-9-]*` skill' "$@" |
     sed -E 's#^`/##; s#`$##; s#^skills/##; s#/SKILL\.md$##; s#^the `##; s#` skill$##' | sort -u)
   return "$found"
+}
+
+# over_cap <file> <cap> <name> <pointers>: the line that says <file>, called <name>, is over its
+# cap of <cap> bytes, and nothing when it is not; the file's size is wc -c's, and <pointers> says
+# where its material may move.
+over_cap() {
+  local over_cap_bytes
+  over_cap_bytes=$(wc -c <"$1")
+  ((over_cap_bytes <= $2)) ||
+    echo "$3 is $over_cap_bytes bytes, over its cap of $2: move material behind a pointer ($4), and never raise the cap without Daniel's word"
 }
 
 # hold_merge_lock <task>: a process that holds the task's merge lock as team-merge does, the file

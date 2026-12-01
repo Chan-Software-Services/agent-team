@@ -10,8 +10,8 @@ def message_forms:
    "PAUSED <why>",
    "PR <full url> [merged <base> conflicts: <files or none>]",
    "DONE <NN> <sha>... <line>", "DONE review-ready <sha>", "DONE merged <base> <sha> conflicts: <files or none>",
-   "DONE pass <PR url or head> findings=<kind:n,...> [before=<list>] guarded=<list> [widening=<list>] [memory=<path>]",
-   "DONE findings <path> findings=<kind:n,...> [before=<list>] guarded=<list> [widening=<list>] [memory=<path>]",
+   "DONE pass <PR url or head> findings=<kind:n,...> [change=<list>] [before=<list>] guarded=<list> [widening=<list>] [memory=<path>]",
+   "DONE findings <path> findings=<kind:n,...> [change=<list>] [before=<list>] guarded=<list> [widening=<list>] [memory=<path>]",
    "DONE gate <key=value>...", "DONE <report>", "FAILED <why>", "INJECTION <where> <what it asked>"];
 
 def message_sha: test("^[0-9a-f]{7,40}$");
@@ -213,9 +213,9 @@ def message_review($task; $events; $records; $from; $sent_back; $apps; $pr_proje
       message_refused("DONE pass takes a PR url or a head of 7 to 40 hex digits, got '\($m.target)'")
     else ($m.pairs | message_pairs("DONE \($verdict)")) as $p
       | if $p.problems then $p
-        elif any($p.pairs[]; .[0] | IN("findings", "before", "guarded", "widening", "memory") | not) then
-          message_refused("DONE \($verdict) takes findings=<kind:n,...>, before=<list>, guarded=<list>, widening=<list> and memory=<path>, got "
-            + ([$p.pairs[] | .[0] | select(IN("findings", "before", "guarded", "widening", "memory") | not)] | join(", ")))
+        elif any($p.pairs[]; .[0] | IN("findings", "change", "before", "guarded", "widening", "memory") | not) then
+          message_refused("DONE \($verdict) takes findings=<kind:n,...>, change=<list>, before=<list>, guarded=<list>, widening=<list> and memory=<path>, got "
+            + ([$p.pairs[] | .[0] | select(IN("findings", "change", "before", "guarded", "widening", "memory") | not)] | join(", ")))
         elif ([$p.pairs[] | .[0] | select(IN("findings", "guarded"))] | length) < 2 then
           message_refused("DONE \($verdict) needs findings= and guarded=")
         else with_sender($task; $events; $from; "reviewer";
@@ -365,13 +365,31 @@ def parse_message($task; $events; $records; $from; $sent_back; $apps; $pr_projec
     elif $m.kind | IN("DONE", "QUESTION") then read | message_one_line($task; $events; $from; $m.kind; $text)
     else {} | message_one_line($task; $events; $from; $m.kind; $text) end) | del(.ops);
 
+# The tickets a builder's PR in $project carried, by number, for team-log to log a ticket-done of
+# each before the pr, so a task one builder built and delivered whole reads its tickets done, and
+# its merge names no phase left: of $tickets (team-tickets T<n> --json), each of $project in the
+# PR's phase that is neither done, built nor running and is none of $open (the tickets whose file has a
+# box not ticked). The PR's phase is the earliest of $project's tickets', or, once $project's latest
+# merged (one naming no project counts) names phases left, the earliest of those. So a deliverer's
+# PR, its phase's tickets done by their own builders, carries none, and no PR carries a later
+# phase's ticket. The input is the task's events.
+def message_carried($tickets; $project; $open):
+  [$tickets[] | select(.project == $project)] as $mine
+  | (last(.[] | select(.event == "merged" and (.phases_left | type) == "array" and (.project // $project) == $project)) // null) as $merged
+  | ([$mine[].phase] | if $merged != null and $merged.phases_left != [] then map(select(IN($merged.phases_left[]))) else . end
+     | min) as $phase
+  | [$mine[] | select(.phase == $phase and (.state | IN("done", "built", "running") | not) and (IN(.ticket; $open[]) | not))
+     | .ticket];
+
 # The parsed message (parse_message's, of the message $message) with --relay's id ($relay, or "")
 # on its ops session's done, the pointer to the coordinator's relay of its answer in Discord; any
-# other message is refused with it, naming its kind and its sender when it has one.
+# other message is refused with it, naming its kind and its sender when it has one. An ops done is
+# known by its done event's role ops, as message_ops writes it, never by a field name such as
+# report_chars, which a message may write itself (a DONE gate's pairs).
 def message_relay($task; $message; $relay):
   if $relay == "" or .problems then .
   else [.events[] | .fields | map({key: .[0], value: .[1]}) | from_entries] as $fields
-    | if any($fields[]; .report_chars != null) then
+    | if any(.events[]; .event == "done" and any(.fields[]; . == ["role", "ops"])) then
         .events |= map(if .event == "done" then .fields += [["relay", $relay]] else . end)
       else ($message | gsub("^\\s+"; "") | [splits("\\s+")][1]) as $kind
         | ([$fields[] | .role | strings] | first) as $role

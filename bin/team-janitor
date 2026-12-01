@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # The daily Docker janitor: removes what the team left behind (team-stack reap --apply), reports
-# on what Docker holds, and alerts #coordinator when something needs Daniel (sops/docker.md).
+# on what Docker holds, and keeps an alert in the day's report when something needs Daniel, which
+# the posted digest lists (bin/team-digest; sops/docker.md).
 #
 # Usage: team-janitor [--dry-run]
 #        team-janitor tmp [--dry-run]   (the sweep of temporary files, below)
 #        team-janitor tmp status [--json]
+#        team-janitor disk [--dry-run]  (the sweep of the home directory's caches, below)
+#        team-janitor disk status [--json]
 #
 # With no subcommand, the daily Docker run: it runs team-stack reap --apply, then writes the
 # day's report, ~/.local/state/agent-team/janitor/<local date>.md, a second run of the day
 # replacing it, with these sections:
-#   Alerts                  each alert, and whether it was posted
+#   Alerts                  each alert, one "- <kind>: <alert>" line each, or "None."
 #   Disk                    free and used space on the file system Docker keeps its data on (as
 #                           team-stack's admission reads it: docker info's DockerRootDir, and on
 #                           macOS the home directory, where Docker Desktop keeps its disk image)
@@ -26,15 +29,11 @@
 #   waits    admission waits (~/.local/state/agent-team/stacks/waits.jsonl) adding up to more than
 #            an hour in the last 24 hours, each counted for its part inside them
 #   removal  a removal the reaper could not make
-# Each kind is posted to #coordinator ("Docker on <machine>: <kind>: <alert>. The day's report:
-# <path>") at most once a local day, through discord_api with a 20 s timeout, remembered in
-# janitor/posted-<local date>.json ({<kind>: <UTC time posted>}). A post that fails is in the
-# report and on stderr, is tried again on the next run (the heartbeat's is the next day's, since
-# the day's report is written), and changes no exit code. An oom alert "not checked: ..." (docker
-# events failed) stays in the report, never posted, and the run exits 1.
+# None is posted: the posted digest's Usage and warnings lists the day's report's Alerts lines. An
+# oom alert "not checked: ..." (docker events failed) is in the report, and the run exits 1.
 # Docker not answering is the report's one line, and the summary's, and exit 1.
 # --dry-run runs the reaper's dry run instead, writes <local date>-dry-run.md (never the day's
-# real report) with "Would remove" for "Removed", and posts nothing.
+# real report) with "Would remove" for "Removed".
 #
 # Exit 0 done, 1 Docker does not answer, the reaper or a removal failed, or a part of the report
 # could not be read or written, 2 usage error.
@@ -90,25 +89,20 @@
 # (findmnt -T) and its size and use (df -Pk), and judges the warning: one notice of the tmp
 # source in the notice record (bin/lib/notice.jq, ~/.local/state/agent-team/notices.json), wanted
 # when the file system is a tmpfs, never on macOS, and at least 50% full by its own use, or, once
-# the notice stands, at least 45%, so a reading that hovers at 50% posts once. It is posted to
-# #coordinator through discord_api with a 20 s timeout, mentioning no one, cut to 2000
-# characters, as
+# the notice stands, at least 45%, so a reading that hovers at 50% opens it once. tmp is a digest
+# source: the notice is never posted, and the posted digest (bin/team-digest) lists its text while
+# it stands, each run's reading, cut to 2000 characters:
 #   /tmp on <machine> is 52% full (8.3 GiB of 16.0 GiB), past 50%; systemd holds each user to 80%
-#   of it. Largest of yours: <name> <size>, ... . `team-janitor tmp status` lists them; today's
-#   removals: <the day's file, or none>.
+#   of it. `team-janitor tmp status` lists the largest entries; today's removals: <the day's
+#   file, or none>.
 # the clause about 80% only when the mount options hold usrquota, and ", past 50%" only when it
-# is; reminded 240 minutes after the post or the last reminder, with that run's reading, as the
-# same text beginning "/tmp on <machine> is still 61% full"; and closed with no post once it is no
-# longer wanted. It is judged with the lease record's taken_at, so a notice of an earlier holding
-# is posted afresh. A post that goes through is recorded and printed as
-#   posted to #coordinator (message <id>): /tmp is 52% full
-# or ": /tmp is still 61% full" for a reminder; one Discord refuses is said on stderr ("the post
-# to #coordinator failed (<reason>); it is tried again next run"), fails the run, and is tried
-# again at the next. A notice record that is not team-notices/1 is set aside as notices.json.bad,
-# saying so on stderr, and fails the run. The largest entries are read only when a post is due.
-# A run that removes nothing and has no warning to post prints nothing.
-# --dry-run removes nothing, writes nothing, takes no lock, posts nothing, judges no warning, and
-# prints "would remove" for "removed".
+# is; it closes once it is no longer wanted. It is judged with the lease record's taken_at, so a
+# notice of an earlier holding is opened afresh. A run that opens it prints
+#   kept for the digest: /tmp is 52% full
+# A notice record that is not team-notices/1 is set aside as notices.json.bad, saying so on
+# stderr, and fails the run. A run that removes nothing and opens no warning prints nothing.
+# --dry-run removes nothing, writes nothing, takes no lock, judges no warning, and prints "would
+# remove" for "removed".
 #
 # status reads only: how full /tmp is, its five largest entries of this user's directly under
 # the root (du), and the day's removals, as
@@ -127,8 +121,96 @@
 # bytes> <options>", is read in place of findmnt and df.
 #
 # Exit 0 done, nothing to remove included, 1 a removal failed, the processes, a root or the /tmp
-# root's file system could not be read, the day's file or the notice record could not be
-# written, or a post failed, 2 usage error.
+# root's file system could not be read, or the day's file or the notice record could not be
+# written, 2 usage error.
+#
+# Usage: team-janitor disk [--dry-run]
+#        team-janitor disk status [--json]
+#
+# The sweep of what nothing reads again in this user's home directory (bin/lib/disk.sh,
+# sops/disk.md), which reads nothing of Docker or /tmp: a job part, then a Go part, each run
+# whatever the other did. Its job part empties the job tmp,
+# ~/.claude/jobs/<id>/tmp, of each team session: an entry of ~/.claude/jobs named by 8 lowercase
+# hex digits, a real directory of this user's, never a link, whose id the ledger has a launch of a
+# planner, builder or reviewer with (its session); the coordinator's, the assistant's, an ops
+# session's and Daniel's own sessions have none, so they are never touched. The ledger and the
+# session list (claude agents --json --all, given 30 s) are read once on each run that finds the
+# jobs root, so a broken one shows on a quiet machine too; when either cannot be read, no job tmp
+# is cleared and the run exits 1 saying why. Only a tmp that is a real directory, never a link,
+# holding an entry is looked at, and a job with no readable state.json is kept. A tmp is
+# cleared when the list gives its session no pid, no process of this user names a path under it
+# (as the tmp sweep's not-live rule reads them; when they cannot be read, nothing is cleared and
+# the run exits 1), and the first of these holds, which gives its why:
+#   T<n> is closed               its task is not open in the ledger
+#   not listed by Claude Code    the list does not name it, and --all names every job Claude Code
+#                                keeps, so nothing can wake it
+#   stopped                      its listed state is stopped, which Claude Code never wakes
+#   <state> and idle <age>       its listed state is done or failed, and its job's last change
+#                                (state.json's updatedAt, or that file's mtime) is more than 24
+#                                hours ago
+# A listed state of working or blocked, or any other, is kept. Each entry directly inside the tmp
+# is removed by its own path, a directory made writable first (chmod -R) and removed with rm -rf
+# --one-file-system, a file with rm -f, after the job directory and its tmp are checked again to
+# be real directories of this user's; the tmp directory itself is kept, with its mode, so a woken
+# session still finds it. Each clearing is one line on stdout, with the tmp's size (du):
+#   cleared the job tmp of T422's builder 0f178ea8 (9.5 GiB; done and idle 26 h)
+# and the same line, as "- HH:MM <line>" in local time, is appended to the day's file,
+# ~/.local/state/agent-team/janitor/disk-<local date>.md, made with the title "# Disk cleared on
+# <machine>, <date>" at the day's first line. A job part that clears nothing prints nothing. A
+# clearing that fails is said on stderr ("team-janitor: could not clear <path>: <rm's last line>"),
+# and the other jobs go on.
+# Its Go part holds Go's build cache to a cap. The cache is TEAM_GO_CACHE when set, else what go
+# env GOCACHE prints (given 20 s) when go is on the PATH and answers, else Go's own default:
+# GOCACHE from the environment, else ~/Library/Caches/go-build on macOS and
+# ${XDG_CACHE_HOME:-~/.cache}/go-build elsewhere. GOCACHE off or empty, or no directory there, is
+# no Go build cache, which prints nothing and fails nothing. A directory that is not this user's
+# or whose README does not begin with Go's own first line ("This directory holds cached build
+# artifacts from the Go build system.") is never trimmed: the run says "team-janitor: <path> is
+# not a Go build cache (no Go README); not trimmed" on stderr and exits 1, so a misread GOCACHE
+# never empties another directory. At or under its cap of 10 GiB (du), the run removes nothing and
+# prints nothing. Over it, the run removes its entries, a real file or directory named <hex>-a or
+# <hex>-d directly in a real two-hex directory, never through a link, oldest mtime first, until
+# the cache is at or under 8 GiB, 80% of the cap, so the next build does not trip it again; it
+# never removes an entry modified in the last 2 hours, since Go refreshes a used entry's mtime at
+# most hourly and a build running now holds those, nor README, trim.txt, testexpire.txt or
+# anything else. A file goes with rm -f, a directory made writable first with rm -rf
+# --one-file-system; Go reads a missing entry as a cache miss. The trim is one line, the newest
+# removed entry's mtime in UTC as its "since":
+#   trimmed the Go build cache /home/d/.cache/go-build from 14.2 GiB to 8.0 GiB: 31204 entries unused since 2026-11-20T03:12Z
+# and when what is left is still over the cap, every older entry gone, it says so once a local
+# day, which is no failure:
+#   the Go build cache <path> holds 12.1 GiB, over its 10.0 GiB cap, the rest used in the last 2 h; kept
+# Each goes in the day's file too. Why a size cap on every run: Go itself drops only entries
+# unused for 5 days and has no cap, so a busy day of builds (21 GiB of no-mistakes' in one day)
+# grew it to 51 GiB, while go clean -cache would throw away what builds use now.
+# One run at a time, by a lock on ~/.local/state/agent-team/disk.lock: a second run prints
+# "another team-janitor disk is running; skipped" and exits 0. The sweep needs no lease.
+# After each run but a dry run, the record ~/.local/state/agent-team/janitor/disk.json is written
+# whole (a temporary file and a rename) as team-disk/1: {schema, at (UTC), ok (whether the run
+# exits 0), go: {path (null with no Go build cache), kb (its size after the run, or null), cap_kb,
+# trimmed_today: {entries, kb}, over_cap_said (the local date the over-cap line was last said, or
+# null)}, jobs: {cleared_today: {count, kb}}}, the day's totals starting again on a new local date.
+# --dry-run clears and trims nothing, writes nothing, takes no lock, and prints "would clear" and
+# "would trim" for "cleared" and "trimmed".
+#
+# status changes nothing and takes no lock: it measures the Go build cache now and reads the
+# record for today's totals, all zero when it is missing or of an earlier local date, as
+#   Go build cache <size> of its <cap> cap at <path>; <n> job tmps cleared today (<size>)
+# with "no Go build cache (GOCACHE is off)", "no Go build cache at <path>" or "no Go build cache at
+# <path> (no Go README)" for the Go part when there is none. --json prints it as
+# team-disk-status/1: {schema, go: {path (null with none), kb, cap_kb, over_cap, trimmed_today:
+# {entries, kb}, none (the Go part's words when there is none, else null)}, jobs: {cleared_today:
+# {count, kb}}, last_run (the record's at, or null)}.
+#
+# Test seams: TEAM_DISK_JOB_IDLE_MINUTES for the 24 hours (1440) a done or failed session must have
+# gone unchanged; TEAM_GO_CACHE for the Go build cache's path, TEAM_GO_CACHE_CAP_KB for its cap
+# (10485760 kilobytes, the target staying 80% of it) and TEAM_GO_CACHE_KEEP_MINUTES for the 2
+# hours (120) an entry used since is kept.
+#
+# Exit 0 done, nothing to clear or trim included, 1 the ledger, the session list or the processes
+# could not be read, a clearing or a removal of the trim failed, the Go build cache could not be
+# listed or holds no Go README, or the day's file or the record could not be written, 2 usage
+# error.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 
@@ -139,6 +221,15 @@ if [[ ${1:-} == tmp ]]; then
   # shellcheck source=bin/lib/tmp.sh
   source "$TEAM_LIB/tmp.sh"
   tmp_main "${@:2}"
+fi
+
+# The sweep of the home directory's caches, before anything of Docker's is read.
+if [[ ${1:-} == disk ]]; then
+  # shellcheck source=bin/lib/tmp.sh
+  source "$TEAM_LIB/tmp.sh"
+  # shellcheck source=bin/lib/disk.sh
+  source "$TEAM_LIB/disk.sh"
+  disk_main "${@:2}"
 fi
 
 DRY=''
@@ -153,9 +244,6 @@ STATE=$HOME/.local/state/agent-team
 DIR=$STATE/janitor
 DAY=$(date +%F)
 REPORT=$DIR/$DAY${DRY:+-dry-run}.md
-POSTED=$DIR/posted-$DAY.json
-# The most one Discord post may take, as team-timers posts.
-POST_TIMEOUT=20
 WORK=$(team_mktemp -d)
 MACHINE=$(machine_name 2>/dev/null || hostname -s 2>/dev/null || echo "this machine")
 # Set when the run ends with exit 1.
@@ -297,34 +385,8 @@ if ((${#failures[@]})); then
   alert removal "$(count ${#failures[@]} removal) failed: ${joined%; }"
 fi
 
-# Each alert posted once a day, its outcome beside it in the report.
-posted='{}'
-if [[ -f $POSTED ]]; then posted=$(jq -c 'if type == "object" then . else {} end' "$POSTED" 2>/dev/null || echo '{}'); fi
-: >"$WORK/alerts.md"
-while IFS= read -r -d '' kind && IFS= read -r -d '' text; do
-  if [[ -n $DRY ]]; then
-    outcome="not posted (a dry run)"
-  elif [[ $text == "not checked: "* ]]; then
-    outcome="not posted"
-  elif jq -e --arg kind "$kind" 'has($kind)' <<<"$posted" >/dev/null; then
-    outcome="already posted today"
-  elif discord_api "channels/$COORDINATOR_CHANNEL/messages" -X POST -H "Content-Type: application/json" \
-    --max-time "$POST_TIMEOUT" -d "$(jq -cn --arg content "Docker on $MACHINE: $kind: $text. The day's report: $REPORT_SHORT" '{content: $content}')" \
-    >/dev/null 2>"$WORK/post.err"; then
-    outcome="posted to #coordinator"
-    posted=$(jq -c --arg kind "$kind" '.[$kind] = (now | floor | todate)' <<<"$posted")
-    # Not remembered, the alert is posted again on the next run.
-    if ! { mkdir -p "$DIR" && printf '%s\n' "$posted" >"$WORK/posted.json" && mv "$WORK/posted.json" "$POSTED"; }; then
-      echo "${0##*/}: could not write $POSTED" >&2
-      FAILED=1
-    fi
-  else
-    reason=$(last_reason "$WORK/post.err" "no reason given")
-    outcome="the post to #coordinator failed: $reason"
-    echo "${0##*/}: the post of the $kind alert to #coordinator failed: $reason" >&2
-  fi
-  echo "- $kind: $text; $outcome" >>"$WORK/alerts.md"
-done < <(jq -j '.kind, "\u0000", .text, "\u0000"' "$WORK/alerts.jsonl")
+# Each alert, a line of the report's Alerts section.
+jq -r '"- \(.kind): \(.text)"' "$WORK/alerts.jsonl" >"$WORK/alerts.md"
 [[ -s $WORK/alerts.md ]] || echo "None." >"$WORK/alerts.md"
 
 {

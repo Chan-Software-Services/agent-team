@@ -4,10 +4,11 @@ A team of Claude Code sessions that plans, builds, reviews and ships software ch
 A coordinator session talks to its owner on Discord and turns each request into a task.
 An assistant session beside it, in a Discord channel of its own, walks the owner through manual steps and runs quick research spikes, handing anything that needs a task to the coordinator.
 Each task gets one background session per role (planner, builder, reviewer, ops), each in its own git worktree, briefed by the coordinator and reporting back to it.
+A topic, a long read-only design or research conversation the assistant starts on its owner's word, is a task with one session of its own, which talks with the owner in a Discord thread of its own and reports back to the assistant.
 The ledger, an append-only file of every task's events, is the record of what happened and the state every command reads.
 
 This repository holds the code: the `team-*` commands, the role prompts, the sessions' settings and hooks, the toolkits and the tests.
-`CLAUDE.md` describes it in full.
+`CLAUDE.md` holds the rules every change keeps, and `LAYOUT.md` says where things live.
 
 ## A reference, not a product
 
@@ -33,24 +34,24 @@ The scripts depend on the team home holding:
 | `memory/` | The Claude Code auto memory each project shares across machines, and the coordinator's and the assistant's |
 | `machine/` | What a machine needs beyond the code: the shared Claude user config (`machine/claude/`) and the list of secret files to restore from 1Password (`machine/secrets.json`) |
 | `manual-steps.md` | The steps only the owner can take, which the assistant keeps |
-| `assistant/` | The assistant's hand-offs with the coordinator, its list of what it asks or owes the owner, its research reports and its stow note |
+| `assistant/` | The assistant's hand-offs with the coordinator, its list of what it asks or owes the owner, its research reports, the schedule of the digest posted in its channel and its stow note |
 
-`CLAUDE.md`, "The team home", says how the scripts find it.
+`bin/lib/team.sh`'s header says how the scripts find it.
 
 ## Requirements
 
 - Arch Linux or macOS.
 - Bash 5, jq and Python 3.11 or later.
 - Claude Code, and the other tools `bin/lib/tools.lock` pins (`team-doctor` checks each one and prints its install command).
-- Docker with Compose, for `team-stack`, which runs a project's Docker stacks for its tasks (`sops/docker.md`), and for the toolkit tests, which also need Node.js and Google Chrome or Chromium (the frontend toolkit's, run headless).
+- Docker with Compose, for `team-stack`, which runs a project's Docker stacks for its tasks (`sops/docker.md`), and for the toolkit tests, which also need Node.js and Google Chrome or Chromium (the frontend toolkit's, run headless), and whose prototyping host tests run each of Playwright's pinned browsers that `toolkits/frontend/scripts/proto install` has fetched.
 
 ## Tests
 
-`tests/run` runs shellcheck on every shell script, the bats suite (bats-core is vendored) and the toolkit tests.
-`tests/run shellcheck`, `tests/run bats` and `tests/run toolkits` run one part each.
+`tests/run` runs shellcheck on every shell script, the bats suite (bats-core is vendored), the toolkit tests and the Rust check of the Cargo workspace.
+`tests/run shellcheck`, `tests/run bats`, `tests/run toolkits` and `tests/run rust` run one part each.
 `tests/run bats --changed` runs only the bats files reached by the changes since `origin/dev`, committed or not, and `--list` after it prints them and runs none.
 `tests/run shellcheck --changed` checks only the shell scripts those changes touch and the scripts that source them, and `--list` after it prints them and checks none.
-All but `tests/run shellcheck` and a `--list` wait their turn for the machine's heavy-run lock (`bin/team-heavy`), so two suites never overlap.
+All but `tests/run shellcheck`, `tests/run rust` and a `--list` wait their turn for the machine's heavy-run lock (`bin/team-heavy`), so two suites never overlap.
 The suite runs the real scripts in a sandbox with a temporary home, stubs for every outside service and a team home of fixtures, so it needs no records and reaches no real service.
 
 ## License

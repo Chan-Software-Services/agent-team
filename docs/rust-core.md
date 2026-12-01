@@ -1,380 +1,1183 @@
 # The Rust core: design and port map
 
-The team's core (the scripts in `bin/`, their library and their hooks) is being ported to Rust, step by step, as Daniel decided on 2026-11-15.
-This doc is the one place that says where each part of today's team lands in that core: its crates, its two seams, what was decided since the first design, and the port map.
-It is kept by hand: there is no check that it is complete, so each change keeps its own lines true.
+The team's core (the scripts in `bin/`, their library and their hooks) is being ported to Rust, step by step.
+This doc is the one place that says what the core is, how its parts agree and where each part of today's team lands.
+It states the design in the present tense, and what was decided when is in the [decisions index](#decisions-index).
 
 ## How it is kept
 
-- An agent-team spec has a `## Rust core` section (`team-tickets --check` refuses one without it): where the change lands (crate, seam, config) and the lines of this doc it adds or changes, or `none`.
-- A PR that adds, renames or removes a `bin/` script, a ledger event kind or a config file changes its line here in the same PR; the reviewer checks that the spec's section, this doc and the change agree.
-- A step of the port reads this doc first; when it replaces a script, it deletes the bash and the script's line here together, and the crate's own docs take over.
-- The port map is a proposal: each port step confirms or changes the lines it reaches, and a choice still open is listed under "Open", never written as decided.
+- The prose is written by hand (H178).
+- A table that restates data sits between a pair of markers and is data, not prose: `<!-- data: <name> -->` before it and `<!-- /data: <name> -->` after it, each on its own line (T648 Q1).
+  The marked tables are `steps`, `retired-names`, `machines`, `port-map-commands`, `port-map-hooks`, `port-map-library`, `port-map-kinds`, `port-map-new-kinds`, `port-map-records` and `decisions`.
+  Each is generated from its source or checked against it (H262 Q2).
+  From step 5 `team check` does both ([The order of work](#the-order-of-work)):
+  - It generates the columns `team-model` holds: `port-map-kinds`' Kind column from the event enum, its "Written today by" column from the enum's writers while bash writes, a column step 8 deletes, and `machines`' Machine and States columns from the machines' tables.
+  - It checks the rest: the rows of `port-map-commands`, `port-map-hooks` and `port-map-library` against the tree, until step 8 deletes the first two with the bash and leaves the library's table only its rows that stay or come after the core; that each code path of `port-map-records` exists; that a kind of `port-map-new-kinds` is not yet in the enum; that each step of `steps` needs earlier steps only; that a name of `retired-names` is used nowhere else; and `decisions`, as the next bullet says.
+  - `steps`, `retired-names`, `port-map-new-kinds` and the hand-written columns of every table are their own source, edited in place.
+  - Until step 5 the port map rule below holds the port map's tables by review, and `tests/rust-core-doc.bats` holds its four rules.
+- A decision is cited once, at the statement it decides, as its id in parentheses, and the [decisions index](#decisions-index) says what each id is, what it supersedes and the section it lands in (H271 Q2).
+  An id names a hand-off or a task in the team home; the records themselves never come here.
+  The index stays written by hand and is checked: `team check` holds its "Lands in" column from step 5, as `tests/rust-core-doc.bats` does until then, and from step 6 `teamd`'s decision check compares its "Supersedes" column with the hand-offs' links ([The machines](#the-machines)) (T677 Q7).
+- From step 5 prose cites a rule of the registry as `[R:<id>]`, and a line that begins with `[R:<id>]` states that rule, its text held to the registry's sentence by `team check` ([Verification](#verification)); until then [P6](#principles) holds by review alone.
+- An agent-team spec has a `## Rust core` section (`team-tickets --check` refuses one without it): where the change lands (crate, seam, config) and the lines of this doc it adds or changes, a sentence of a section or a row of a table, or `none`.
+- A PR that adds, renames or removes a `bin/` script, a ledger event kind or a config file changes its row in the [port map](#the-port-map) in the same PR; the reviewer checks that the spec's section, this doc and the change agree.
+- A step of the port reads this doc first; when it replaces a script, it deletes the bash and the script's row together, and the crate's own docs take over.
+- The design sections bind a step; the crate names, the port map's rows and each statement a section marks as a proposal are proposals, which the step that reaches one confirms or changes in its own PR.
+- A choice still open is listed under [Open](#open) with the step that needs it and who decides, and is never written as decided.
+- `tests/rust-core-doc.bats` holds the doc to four rules: no retired name outside the glossary's table and the decisions index; every decision of the index lands in one section that exists and is cited there once and nowhere else, or lands in the index or is superseded by another row and is cited nowhere, and every citation is in the index; every port's subsection has the template's seven parts; and each step needs earlier steps only (T648 Q8).
+  Step 5's `team check` takes over the four rules, and the PR that builds it deletes the file.
 
-## Sources
+Sources, each a path in the team home, which this doc summarises and never replaces:
 
-The design comes from these records, in the team home, which this doc summarises and never replaces:
+- The consolidation design, `assistant/handoffs/H1.md`.
+- Step 1's plan, `tasks/T370/plan.md`.
+- The agreed shape, `assistant/research/2026-11-27-assistants-learnings-agreed-shape.md`.
+- The formalizing report, `assistant/research/2026-11-28-formalizing-rules-and-decisions.md`.
+- The harness reports, `assistant/research/2026-11-29-harness-lock-in-and-seams.md` and `assistant/research/2026-11-29-opencode-corollaries.md`.
+- The interface notes, `assistant/research/2026-11-23-agent-team-interfaces.md` and `assistant/research/2026-11-23-interfaces-requirements.md`.
+- The consolidation review, `assistant/research/2026-11-29-rust-core-consolidation-review.md`.
 
-- The consolidation design, `assistant/handoffs/H1.md`: section 10 (why Rust, the toolkit) and section 11 (the order of work).
-- Step 1's plan, `tasks/T370/plan.md`, with Daniel's decisions for it.
-- The interface options, `assistant/research/2026-11-23-agent-team-interfaces.md`, its section "The core's two seams", and Daniel's interface requirements, `assistant/research/2026-11-23-interfaces-requirements.md`.
+## What the core is
 
-## The order of work
+The core is the team's process, made deterministic: code runs the process and models make judgments, and state lives in the records, so any session can end and another go on (H1 s3).
+`teamd` is a deterministic lifecycle engine, with three kinds of model session around it: judgment (the coordinator and judgment sessions, deciding what code cannot), work (planners, builders, reviewers and ops, confined, reporting through typed reports) and conversation (the assistant and topic sessions) (H259 result).
 
-H1's steps, each of which deletes the bash it replaces in the same step, so no part has two paths for good:
+The core is responsible for seven things:
 
-| Step | What | Ends when |
+1. The ledger, the one log every fact of the team is appended to ([The record](#the-record)).
+2. The read models, which answer every question about the team's state from the ledger ([The record](#the-record)).
+3. The typed machines, one for each stateful thing ([The machines](#the-machines)).
+4. Effects, everything the core does outside itself ([Effects and failure](#effects-and-failure)).
+5. Authority, what may grant an action and what may only narrow one ([Authority](#authority)).
+6. Sessions, the model runs it starts, watches and ends ([The engine and its processes](#the-engine-and-its-processes)).
+7. The lease, which says the machine that holds the team ([The engine and its processes](#the-engine-and-its-processes)).
+
+It is not responsible for judgment, which is a model's; for rendering, which is a door's; for the operating system, which is the platform's; or for a harness's internals, which are its adapter's.
+`teamd` calls no model: the one model-judged check of the design runs in a harness's adapter ([Authority](#authority)).
+The log is the transport: a thing is recorded before anyone is told, a notice is only a hint to look, and a worker's report is checked by the engine before it becomes a fact (H1 d4).
+The core is Rust; the MCP servers and toolkits stay in JavaScript (`servers/`, `toolkits/`), and the vendored tools, the role prompts, the templates and the SOPs stay as they are, being text (H1 d2).
+
+Daniel and the coordinator get fewer and more specific asks from it, each with its exact target, and silence when nothing needs them.
+Nobody pastes a worker's message, re-arms a watch or carries a rule in memory.
+
+## Principles
+
+Every decision of the core passes these seven principles, and a proposal that fails one is changed, or the principle is, by Daniel (H271 Q1).
+
+| Principle | Says | Rules out |
 | - | - | - |
-| 0 | Sort the open and queued agent-team work against the port | Daniel has a list to approve |
-| 1 | The Rust toolkit, the build setup, CI (T370) | A builder with the toolkit passes its evals |
-| 2 | The first crate: the log's append and contract, the read model, with the domain model's kinds and states | It agrees with the jq fold on the real ledger |
-| 3 | The engine service, and workers' reports as claims, kind by kind | The coordinator pastes no worker message |
-| 4 | Requests and the one inbox; proposals in place of queue files; findings that can expire | `current.md` holds no request |
-| 5 | Lifecycle steps move into the engine one at a time; the attention queue; judgment sessions | The manual holds judgment only |
-| 6 | The assistant's commands and researchers; interviews as lists | No session waits on a thread |
-| 7 | The lease, the fence and the platform seam, the macOS backend, the drills on both machines | A handoff and a steal drill pass on the two machines |
-| 8 | Confinement, then the deny rules deleted | The shell-reading hook is gone on Linux |
+| P1, one log | The ledger is the only truth; every other store is a projection replay rebuilds, or a metric declared outside the truth | A second log, a state file that cannot be rebuilt, a second writer |
+| P2, typed machines | Every stateful thing is a typed machine, stored or derived, checked by the engine on every append and by replay | State inferred differently by each reader, a transition no table allows |
+| P3, a port for every outside system | Each outside system is behind a port with adapters and a fake; the core and the model never name an OS, a harness, a door or a host | An event kind or a field named for one product, a command that asks which system it runs on |
+| P4, authority is verified, never granted | Only Daniel's attested words grant; every other mechanism can only narrow | A model, a door, a button or a session that grants |
+| P5, effects are claimed and settled | Every outside effect has a claim before, a settle after and a way to reconcile, under an idempotency key | An action whose crash leaves nobody knowing whether it happened |
+| P6, each rule is stated once | A rule or a decision has one home and every other mention cites it; a table that can be generated is | A restated decision, a hand-kept copy of data |
+| P7, confinement is the boundary | Guards and deny rules are a speed bump; what a session can reach is what its confinement lets it reach | A guarantee that rests on reading a shell command's text |
 
-## The crates
+## Glossary
 
-A Cargo workspace at the repository's root, its crates under `crates/` (T370's spec); the names below are the interface research's, and step 2 may rename them.
+Each concept has one name, and the domain's words are H1's (H1 d9).
+
+| Term | What it is |
+| - | - |
+| Project | A repository the team works on, with its base and how it delivers |
+| Proposal | Work someone thinks should happen, not yet started; proposed, approved, opened, dropped or expired |
+| Task | Work that was started, with a goal and an end; its kind is its workspace and its deliverable |
+| Workspace | Where a task's work happens: a git worktree is one kind, a scratch directory another |
+| Deliverable | What ends a task, each kind with its own check: a PR merged, a report filed, an answer relayed, a decision recorded, an outside effect done |
+| Outline | The coordinator's short statement of a task when it opens it, `plan.md` today (H1 d10) |
+| Plan | A build task's spec and tickets, in versions; an approval names a version |
+| Ticket | One unit of building in a plan, with what it waits for |
+| Brief | What one session is started with |
+| Session | One run of a model in a role, by a brief, of one of three kinds (judgment, work, conversation); it has a team session id, and its harness's own id is an attribute |
+| Report | A work session's typed message to the engine (done, a PR, a question, blocked), which the engine checks before it records the fact |
+| Item | Something that waits on someone, of one of four kinds with one lifecycle: a request, an attention item, a notice or a hand-off |
+| Request | An item that waits on Daniel: a question, an approval, a manual step, a pick, a permission request |
+| Attention item | An item that waits on a judgment session |
+| Notice | An item that tells Daniel of a standing problem |
+| Hand-off | An item between the assistant and the coordinator |
+| The inbox | What waits on Daniel, a view of the open requests |
+| The queue | The task queue, the proposals approved and not yet opened |
+| Word | A message of Daniel's, as written, with its source; it answers a request or grants an action |
+| Attestation | What a word carries so the core can verify it: its target, its validity rule and a reference to its source |
+| Finding | One point of a review, with its kind, its scope and what became of it |
+| Wait | Why a task is not moving, naming the thing awaited |
+| Effect | Something the core does outside itself: a push, a merge, a post, a launch |
+| Claim | The event that says an effect is about to be tried; its **settle** says how it ended |
+| Tier | How freely an action may be taken: free, approve each time, or banned even when approved |
+| Taint | A mark on a session that has read outside text, which narrows what it may do |
+| Guard | A check run before a tool call or a git operation, which can refuse it |
+| Seam | Where the core meets something outside it |
+| Port | A seam inside the process: a trait the core calls, with adapters and a fake |
+| Adapter | One implementation of a port, for one outside system |
+| The API | The seam between processes, `team-api`, which the `team` command and every door use |
+| Door | A separate process on the API that renders asks and notices to Daniel, collects their words and carries conversation to a session |
+| Harness | The program a model session runs in, Claude Code or OpenCode |
+| Lease | The record that says which machine holds the team, with its **epoch**; the **fence** is what stops a machine that no longer holds it |
+| Lease handoff | Moving the team from one machine to another |
+| Principal | Who calls the API: Daniel through a door, Daniel's user at the command line, a session, a door, or `teamd` itself |
+
+These names are retired, by decisions that [Ports and adapters](#ports-and-adapters) and [The machines](#the-machines) cite, each with the name to use in its place:
+
+<!-- data: retired-names -->
+
+| Retired | Use |
+| - | - |
+| interface seam | the API and its doors |
+| interface adapter | door |
+| `adapter-discord` | `door-discord` |
+| `adapter-web` | `door-web` |
+| `Notifier` | a notice, an item on the event stream |
+| `AskPresenter` | a request, an item on the event stream |
+| attention queue | attention items |
+| `list_waiting` | `list_inbox` |
+| two seams | the ports and the API |
+
+<!-- /data: retired-names -->
+
+Four senses of a word are retired too, while the word keeps its other meaning (T648 Q7):
+
+- "Waiting" as a name for the inbox; a task's wait keeps the word.
+- "Claim" for a worker's report.
+- "Finding" for what a sweep or the reconciler finds, which is an attention item.
+- "Handoff" for a hand-off between sessions; the lease handoff keeps it.
+
+## The record
+
+One ledger, `ledger.jsonl` in the team home, append-only, is the only truth; every other store is a projection that replay rebuilds or a metric declared outside the truth ([P1](#principles)).
+
+Events are one closed enum in `team-model`, one variant per kind.
+A schema for clients that are not Rust is generated from the enum, as `ledger-contract.json` is the contract today.
+Every line carries a schema version from step 2's first event, `team-model` holds an upcaster from each old version to the current one, and the ledger is never rewritten (H271 Q4).
+Lines written before step 2 carry none and read as version 0.
+The kinds and fields named for Discord (`thread`, `interview-thread`, `walk-note`, `image-posted`, `image-retracted`, and the Discord fields of 23 kinds) are door-neutral from step 2: they are renamed in the enum, with upcasters from the old names, and each reference to a door's message or conversation is an opaque reference, the door's kind and its id (H273 Q13).
+
+A proposal, which step 2 confirms (T648 gap8):
+Every entity has a team id (a task, a ticket, a session, an item, an effect, a word), and an id from outside (a harness's session, a door's message, a PR) is an opaque reference with its adapter's kind, stored once, on the entity it belongs to.
+
+Each line carries the hash of the line before it, and the first chained line carries the hash of the ledger's bytes before it, so nothing is rewritten.
+A handoff or a checkpoint writes the last sequence number and the chain head into the lease, and a resuming `teamd` refuses a ledger that does not extend it (H259 r4).
+The chain shows a rewrite or a deletion in the middle and, with the lease, a truncation; it does not stop a forged append, which only `teamd` being the only writer does, and no worker's credentials reaching the team home (H258).
+Until step 7 the chain is unanchored ([The order of work](#the-order-of-work)).
+There is one append path, and from step 3 `teamd` is the only writer ([Migration](#migration)).
+
+Each side store becomes ledger events, a projection, a declared metric or text, but the lease, which is none of these (H272 Q9):
+
+| Store | What it becomes |
+| - | - |
+| `sessions.jsonl` | Ledger events |
+| `assistant/handoffs.jsonl` | Ledger events |
+| `assistant/topics.jsonl` | Ledger events |
+| `drills.jsonl` | Ledger events |
+| `waiting.json` | A projection |
+| `waiting.md` | A projection |
+| `notices.json` | A projection |
+| `level.jsonl` | A declared metric |
+| `usage/` | A declared metric |
+| `manual-steps.md` | Text |
+| `memory/` | Text |
+| The role prompts | Text |
+| The lease | None of these, its own record ([The engine and its processes](#the-engine-and-its-processes)) |
+
+The read models are the folds of the machines over the ledger, held in memory or in a store beside it, always rebuildable by replay; no command filters events itself.
+If step 2 keeps its read model in SQLite, full-text search over the events' text is one more index (H259 r9).
+
+## The machines
+
+Every stateful thing is a typed machine in `team-model`, its states and allowed transitions as data or enums, tested the way `tests/lifecycle.bats` tests the lifecycle table; each is stored, its transitions being events, or derived on read from other events (H261).
+
+The table gives each machine its states, whether it is stored or derived, where it is today and the step that builds it.
+A proposal, which step 2 confirms (T648 Q4):
+
+<!-- data: machines -->
+
+| Machine | States | Stored or derived | Today | Step |
+| - | - | - | - | - |
+| Task lifecycle | The statuses and phases of the lifecycle table, with its park causes | Stored | `bin/lib/lifecycle.json`, `bin/lib/ledger.jq` | 2 |
+| Plan | Drafted, approved, withdrawn, replaced by a later version | Stored | `plan-approved` and its withdrawal | 2 |
+| Ticket | Blocked, waiting, ready, running, done | Derived, from the plan's files, the launches and `ticket-done` | `bin/team-tickets` | 5 |
+| Proposal | Proposed, approved, opened, dropped, expired | Stored; its readiness in the queue (waiting, ready, taken) derived | Queue files and `bin/lib/queue.jq`, derived on every read | 4 |
+| Item (request, attention item, notice, hand-off) | Opened, surfaced, reminded, answered or expired, closed | Stored | `asked` and `answered`, `bin/lib/notice.jq`, the problems `team-sweep` derives, `team-assistant`, `team-current` | 4 to 6 |
+| Finding | Sent back, kept as a proposal, let go, expired | Stored | A review's notes | 4 |
+| Effect | Claimed, settled; interrupted derived, a claim with no settle at a start or takeover | Stored | None | 2, 3, 5 |
+| Word | Logged, voided, deferred | Stored | The message ids in events | 4 |
+| Session | Its life (launched, resumed, stowed, ended) stored; its activity (busy, idle, stalled, waiting on a permission) derived | Both | `launch`, `sessions.jsonl`, the rules of `team-sweep` | 3 |
+| Drill | Run, with its verdict; due derived | Stored | `drills.jsonl`, `bin/lib/drills.jq` | 7 |
+| Health problem | Raised, alerting after a count of runs or a time, cleared | Derived, from each probe run and the machine's record of the last one; outside the ledger | `bin/lib/health.jq` | 3 |
+| Lease and fence | Held or released, with its epoch; stale, lost, fenced, offline | Stored, in the lease's own record, outside the ledger | `bin/team-lease`, `team-timers`' offline and back steps | 7 |
+
+<!-- /data: machines -->
+
+Requests, attention items, notices and hand-offs are four kinds of one item with one lifecycle (opened, surfaced, reminded, answered or expired, closed) and per-kind data: who owes, who waits, a priority, an expiry, a target.
+Current items retire into requests at step 4, and health problems stay their own machine, since nobody answers one (H273 Q11).
+
+A hand-off that records a decision carries two links: `supersedes`, the decisions it overrides, each by its id, and `lands_in`, where it lands, a section of this doc by its anchor, a rule's id, a task or a path, or `nowhere` with a reason.
+The links are set when the item opens and changed only by an event.
+Until step 6 they are the last two lines of the hand-off's body, `Supersedes: H<n>, ...` (or `Supersedes: none`) and then `Lands in: ...`, and step 6's import of `assistant/handoffs.jsonl` reads them into the item's fields (T677 Q8).
+A hand-off with no such lines, or a malformed one, is imported with no links.
+
+A proposal, which step 5 confirms:
+An attention item and a notice are opened by a rule over the read model, as `team-sweep` derives its problems today, and `teamd` records each transition as an event under a stable key (the kind and the target), so an item's wait is measured and replayed.
+
+What the core observes of a session, without asking it: its harness's list (state, harness id, start time), the time since its transcript was last written and the tool calls still running, its context size, a pending permission request, and whether its process tree is alive.
+
+A workspace type and a deliverable type, each deliverable with its own check, are the route to work other than code, and a playbook's run fits them directly (H259 r10).
+
+A memory proposal is a proposal of kind `fact` or `rule`; a `rule` is checked for whether a script or a hook could enforce it and becomes a ticket if one can; `MEMORY.md` has a size cap and is scanned for invisible Unicode (H259 r8).
+
+## Authority
+
+The rule is [P4](#principles): every grant is an attested word of Daniel's, and tiers, taint, guards and the judged check only narrow.
+A permission answer from a door's button is a single-use attestation bound to its request, and an action in the banned tier no button approves (H272 Q8).
+
+A proposal, which step 3 confirms (T648 Q3):
+The principals are Daniel through a door; Daniel's own user at the command line; a session, by its kind, role and task; a door, by its token; and `teamd` itself.
+One table in `team-model` says which verbs of the API each may call.
+`teamd` issues a token per door and per session, never shared, and the socket's peer credentials say which local user spoke.
+A work session has no socket: it reports through the team's MCP server, which writes typed reports into an outbox in its task directory that `teamd` reads ([Ports and adapters](#ports-and-adapters)).
+A judgment or a conversation session calls the API with its own token, held to its role's verbs, and no session can give a word.
+
+The authority policy is a guarded path in each of its forms, the authority tables of `team-model` and the rule registry's authority file, so a change to either needs Daniel's per-head word (H262 Q4).
+Each goes on `bin/lib/guarded`'s short list in the PR that creates it, the tables' file with step 2's authority types and the registry's authority file at step 5.
+
+The words that grant count only from a door, never from a turn typed into a session, and nothing a session says counts as one (H1 d7).
+The command line carries none either, until confinement separates a session from Daniel's shell, since any process of Daniel's user can run it.
+
+An `Attestation` carries its target and a validity rule, and no HMAC (H259 r2).
+Each word has its own validity rule:
+
+| Word | Validity rule |
+| - | - |
+| The merge word for a head | That exact head, or a head that adds only clean merges of the base to it |
+| The default merge word, an approved plan | The plan's digest, with the PR inside its scope and off the guarded list |
+| A plan approval | The plan's digest |
+| A script's yes | Single use, bound to the approved bytes |
+| The lease handoff and the steal | Single use |
+| An ops link | Single use |
+| A permission answer | Single use, bound to its request |
+| An answer to a request | Bound to that request |
+
+The reference to a word's source, opaque to the core, lives in its `Attestation`.
+The door of its kind re-reads the source when the word is first logged and on a resume or a takeover, not before every action.
+An edited or deleted source voids the word, and an unreachable door defers it, as an attention item with a priority, never voided and never passed unchecked (H259 r3).
+
+Action tiers are one table in `team-model`, of three tiers: free, approve each time, and banned even when approved.
+The table gathers today's scattered deny rules and hooks, and `team-guard` enforces it, for `teamd`'s own actions at step 5 and for sessions at step 8 (H259 r6).
+
+Taint narrows and never escalates: a session that has read outside text keeps its work in its workspace but loses free-text posting and commenting, except through a typed command `teamd` checks (H259 r7).
+
+A guard is `team-guard`, run by a harness's hook before a tool call with the guard input contract, and by git's hooks ([Ports and adapters](#ports-and-adapters)).
+The outbound content scan of today's posting scripts becomes one of its checks, on `teamd`'s outbound commands (H256).
+
+A model-judged check of tool calls stays, as Claude Code's auto mode is today (H267 Q4).
+It runs in the harness's adapter, on a small fast model, on only the calls the allow and deny rules do not settle, at its accepted cost of about a million mostly cached input tokens for a worker session (H269 Q8).
+Such a call is in the free tier unless narrowed: the check may deny it or turn it into a permission request to Daniel, and a judge that fails denies.
+Passing a call grants nothing a rule or a tier refused.
+
+Answering a session's pending permission request remotely is kept on every harness and door (H267 Q2).
+A permission request is a request: it names the session and the call, shows in the inbox, and expires with the session's wait.
+Daniel answers it through a door, as a message with Approve and Deny buttons, never through a harness's own web UI, a tunnel or a VPN (H269 Q7).
+`teamd` delivers the answer through the harness port's answer-permission.
+
+Four things are not taken (H259 not-taken):
+
+- a model that grants or checks Daniel's words;
+- single use for every word, which is wrong for the merge words;
+- an HMAC on approvals, since before confinement any process of the same user reads the key and after it no worker reaches the ledger;
+- a model fallback chain for the weekly allowance, since the allowance is shared across models and a cheaper model for one category is a `models.toml` line.
+
+## Effects and failure
+
+Every outside effect is one generic pair of events, `effect-claimed` and `effect-settled`, each with an effect key (kind, target, idempotency key), and every lifecycle action that moves into the engine claims first.
+On a start or a takeover `teamd` first settles what it can check through the Vcs port, and only an effect it cannot check, a post in a door, becomes an attention item saying it was interrupted and may have happened (H259 r1).
+
+A proposal, which step 2 confirms (T648 gap2):
+One error type in `team-model` has four classes, each with its exit code:
+
+| Class | Means | Exit | What the caller does |
+| - | - | - | - |
+| Refused | A rule said no | 1 | Nothing, it is final |
+| Conflict | The state moved | 75 | Re-read and retry |
+| Unavailable | Something outside is down, or `teamd` is | 75 | Retry later |
+| Bug | The core broke its own rule | 70 | Stop, and a health problem is raised |
+
+A malformed command line stays exit 2, the command line's alone.
+The API carries the class and a typed reason, and the `team` command maps a class to its exit code in one place.
+
+A proposal, which step 3 confirms:
+An effect is retried only through its claim, under its idempotency key, so a retry is the same effect.
+A ledger append is exactly once by its key.
+The event stream to a door is at least once, and a door drops what it has seen by sequence number.
+A notice is posted at least once, and a door may post it twice after a crash, which its claim's settle records.
+
+## The engine and its processes
+
+Five kinds of process make up the running team:
+
+| Process | What it is | Lives |
+| - | - | - |
+| `teamd` | The engine, the only writer | One on the machine that holds the lease, a service the platform keeps running |
+| `team` | The command line, a client of the API | One run per command; it reads the records itself only when `teamd` is down |
+| A door | A client of the API with its own token | A separate process |
+| A session | A model's run, started by `teamd` through a harness's adapter | Inside its confinement and limit |
+| A guard | A check of one tool call | A short process a harness's hook starts for that call |
+
+`teamd` is a service and not a broker: it holds no queue of its own, everything it knows is in the records, and stopping it loses nothing.
+
+A proposal, which step 3 confirms (T648 gap4):
+One writer task in `teamd` owns the log, and everything else reads snapshots.
+An append is one write and one `fsync`, and a torn last line is cut at the start.
+A start replays the ledger, checks the chain and runs the reconciler before it serves.
+One `teamd` runs on a machine, held by a lock, apart from the lease between machines.
+Nothing else writes when it is down, so a command then exits 75.
+
+The platform gives only the primitive of a session: spawn a process tree in a confinement and a limit, signal it, reap it.
+A harness's adapter owns how that harness's sessions map onto processes, one process per session for Claude Code.
+`team-core` owns one typed session machine, keyed by a team session id that maps to the harness's own, and the task is the unit of confinement (H272 Q7).
+On OpenCode one server runs per task and holds that task's sessions, so a task's limit and confinement stay as they are (H269 Q9).
+
+A session's model and effort come from one config by its category, `models.toml`, the most specific line winning (H173).
+A session lives for one brief and ends when it would wait on Daniel or on a merge; the next starts fresh from the records.
+
+A judgment session wakes only on an attention item, read from the read model.
+An item has a priority and can expire, and the items feed the digest and post nothing themselves.
+A door may say Daniel is mid-conversation, which defers an item but never a merge-ready ping or a real blocker (H259 r5).
+There are no standing team leads: the coordinator takes every attention item to begin with, then an item goes to a judgment session started with its project's rules and its task's facts.
+How long an item waits, how many arrive per project a day and how often the coordinator compacts decide later (H1 d5).
+
+The assistant is a conversation session; it starts researchers, never planners or builders (H1 d8).
+On Daniel's word it starts a topic session for a long design or research conversation (H175).
+The digest is posted three times a day from the records, and a ping is kept for what needs Daniel's answer and for real alerts (H176).
+The digest's schedule is the clock port's ([Ports and adapters](#ports-and-adapters)).
+
+Handoff between machines is a hard requirement, and macOS is a host (H1 d1).
+The lease, the epoch and the fence are one module of `team-core`, one closed state type every command reads.
+The lease is the one record outside the ledger, since it decides who may write the ledger, and it carries the chain head ([The record](#the-record)).
+Until step 7 `teamd` reads the lease bash keeps and serves only while this machine holds it.
+
+A proposal, which step 3 confirms (T648 gap7):
+Diagnostics go to `teamd`'s log under the platform's state path, never into the ledger.
+A health problem is derived from probes and events, `team-doctor`'s checks become probes `teamd` runs, and a problem Daniel must know of becomes a notice.
+
+## Ports and adapters
+
+The core keeps clean seams for the platform and for whatever the interface becomes, and there are two kinds of seam (H168).
+A port is in the process: a trait `teamd` links, with adapters and a fake.
+The API is between processes: the `team` command and every door are its clients.
+
+### The template
+
+Every port's subsection has these seven parts, each a bold label at the start of a list item, in this order: **Purpose**, **Operations**, **Adapters**, **The fake**, **The contract tests**, **The capabilities report**, **Known gaps** (H273 Q14).
+The ports are Platform, Vcs, Harness, Clock and timers, Docker stacks, Model provider and quota, and Fetchers.
+A port's fake and its one contract suite, which every adapter and the fake pass, live in the port's crate (T648 gap5).
+The capabilities report is what an adapter says it cannot do, so a weaker adapter never passes silently.
+
+### Platform
+
+- **Purpose**: everything the operating system does for the team, so no command asks which system it runs on.
+- **Operations**: the process primitive (spawn a process tree in a directory, an environment, a confinement and a limit; signal it; wait and reap it); confinement (file-system roots and denies); resource limits and the heavy-run lock; the service lifecycle of `teamd` (install, start, stop, status); the local socket, with the peer's credentials; paths (config, data, state, runtime, temp); secrets (a `SecretStore` over the OS keychain, with the 1Password restore as a separate provider); locks and file semantics (atomic append and rename, advisory locks, `fsync`, watching a file); the machine's readings (memory, load); and finding a program the team runs, such as Chrome.
+- **Adapters**: Linux now (systemd user units and scopes, cgroups, Landlock, `/proc`); macOS at step 7 (launchd and its limits); Windows later, the trait naming its terms now.
+- **The fake**: a process table and a file tree in a temporary directory, which records each spawn and enforces the roots it is given.
+- **The contract tests**: an append is atomic and survives a kill; a lock excludes; a spawned tree is signalled and reaped whole; a confined process is refused outside its roots wherever the report says roots are enforced; the socket names its peer.
+- **The capabilities report**: whether roots, denies and limits are enforced, and whether a service survives a logout.
+- **Known gaps**: how a macOS worker is confined is open; the macOS adapter runs in no required check ([Verification](#verification)); Windows is not built.
+
+### Vcs
+
+- **Purpose**: git and GitHub, everything a script does by running `git` or `gh` or calling GitHub's API, on the worker login and the owner login.
+- **Operations**: worktrees and branches; a head's ancestry and lineage; fetch and push; a PR with its checks, its reviews and the merge queue; the reviewer App's check; the checkpoint of the records; GitHub's rate limit and its cache.
+- **Adapters**: `vcs-github` now; none other planned.
+- **The fake**: bare repositories in a temporary directory and a scripted GitHub, as the bats suite's stubs are.
+- **The contract tests**: a lineage that adds only clean merges is told from one that adds a commit; a push that is not a fast-forward is refused; a check's state on an exact head is read; an unreachable host is unavailable, never a pass.
+- **The capabilities report**: which logins exist, whether the merge queue is on, whether the reviewer App is named.
+- **Known gaps**: while GitHub is unreachable the team holds; a repository that moved owner answers under both names.
+
+### Harness
+
+- **Purpose**: one model harness's sessions behind the operations the team needs, so the team is poised to switch to better models and better harnesses without restriction (H266).
+- **Operations**: the fourteen of this table.
+
+| Operation | What it does |
+| - | - |
+| launch | Start a session in a directory with a role's prompt, settings, MCP servers, toolkits, model and effort, named and unattended, and return the team's session id |
+| resume | Start a fresh session from the team's records, not the harness's |
+| list | The live sessions, with name, state, harness id and start time |
+| stop | End a session |
+| remove | Drop a session's record |
+| logs | Read a session's recent output |
+| inject-context | Give a session the role prompt, each loaded toolkit's duty for its role, the project's instructions and the first prompt |
+| send | Put text into a running session's next turn |
+| answer-permission | Answer a session's pending permission request |
+| guard-tool-call | Render the harness's pre-tool event into the guard input contract, and the guard's refusal into the harness's block |
+| read-transcript | Read the session's usage records and its running tool calls |
+| render-config | Write permissions, MCP servers, skills, toolkits and subagents in the harness's own format |
+| records | Say where a session's own files live, to fence and to purge |
+| compaction | Hold or schedule a compaction |
+
+The plan's usage windows are the provider port's, not the harness's.
+
+The guard input contract is the team's own documented format: `tool_name`, `tool_input`, `cwd`, `session_id` and `hook_event_name`, with the role and the task in the environment.
+Each harness's hook entry is an adapter of it; `bin/lib/opencode-guard.js` already renders a bash call into its `tool_name`, `tool_input` and `cwd`, with no role or task.
+
+The usage record, `usage/<machine>/<day>.jsonl`, is the neutral form of read-transcript: each harness needs a parser into it, and nothing downstream changes.
+
+Messaging is a team MCP server every session has: a session reports to the engine or to a session by name, and lists the team's sessions.
+Its delivery is the adapter's send, so the model's habit of reporting to the coordinator holds on every harness.
+
+- **Adapters**: `harness-claude-code` now, one process per session; `harness-opencode` after the core, one server per task; the gate already runs OpenCode behind `opencode-guard.js`.
+- **The fake**: scripted sessions that take a launch, answer a list and replay a transcript.
+- **The contract tests**: every operation, and with them the guard contract (a refusal blocks the call, and a guard that fails or hangs blocks it) and a permission answer reaching its request and no other.
+- **The capabilities report**: whether a pending permission can be answered from outside, whether a compaction can be held, whether the pre-tool hook covers every tool, whether a session is its own process, whether text can be sent to an idle session.
+- **Known gaps**: what a switch from Claude Code loses outright: auto mode's classifier, which the judged check stands in for; Remote Control and the claude.ai session view, whose one kept use is the permission answer; the Discord channel plugin, until `door-discord` carries conversation; the subscription's quota windows and their economics; auto memory's writing; `claude plugin eval` for the skills' evals; a pre-compaction hold a hook can block.
+  Guard coverage differs per harness, so confinement stays the boundary.
+  On Claude Code nothing but the channel plugin and its own cross-session message puts text into an idle session.
+
+### Clock and timers
+
+- **Purpose**: time and schedules, so every machine with an expiry and every timer is testable.
+- **Operations**: the time now; a wait until an instant; a schedule given as an IANA zone and local times, one line Daniel changes (H177); a monotonic time for timeouts.
+- **Adapters**: the system clock now.
+- **The fake**: a clock a test moves, as the `TEAM_*_NOW` seams do for the bash scripts.
+- **The contract tests**: a schedule's next instants in its zone across a daylight-saving change; an expiry that falls due exactly once.
+- **The capabilities report**: none; every clock does all of it.
+- **Known gaps**: a wall clock that jumps; the fake moves no file's times.
+
+### Docker stacks
+
+- **Purpose**: a task's Docker stacks, so the engine names no container runtime.
+- **Operations**: bring a stack up, seed it, stop it and take it down; its sizes; its labels and owner class; the idle sweep and the reaper.
+- **Adapters**: `stacks-docker` now.
+- **The fake**: stacks as records, as the opt-in stub `docker` of the bats suite is.
+- **The contract tests**: a stack is admitted against the level's budget; a stack with no live owner is reaped, and another task's is never touched.
+- **The capabilities report**: whether a daemon answers.
+- **Known gaps**: a container started outside Compose is never reaped.
+
+### Model provider and quota
+
+- **Purpose**: who serves the models and what the plan allows, so admission and pacing name no provider.
+- **Operations**: the models and their prices; the plan's usage windows, or a spend budget; the price of a usage record.
+- **Adapters**: `provider-anthropic` now, the subscription's five-hour and weekly windows, read through Claude Code's own usage request and status line; a spend budget on an API key later, if Daniel names one.
+- **The fake**: windows a test sets.
+- **The contract tests**: a window past its limit refuses a launch; a reading that cannot be had is unavailable, never a pass.
+- **The capabilities report**: whether windows exist or only spend, and how fresh a reading is.
+- **Known gaps**: the usage request is Claude Code's private interface and may change in any release.
+
+### Fetchers
+
+- **Purpose**: the content behind a link Daniel shares, by its kind, so the link inbox names no site or tool.
+- **Operations**: fetch one link into text and a short record, sandboxed, with no login anywhere.
+- **Adapters**: none yet; they are built with the link inbox, after the core, one per kind, and differ by OS where the tools do.
+- **The fake**: canned pages.
+- **The contract tests**: fetched content is data and never runs; a fetch that needs a login is refused.
+- **The capabilities report**: which kinds this machine can fetch.
+- **Known gaps**: a site that cannot be fetched without a login, for which Daniel pastes the text.
+
+### The API and its doors
+
+`teamd` is the only writer; the `team` command and every door are clients of its API and hold no state.
+Daniel talks to sessions, by any door that reaches them, and no one has to address the engine (H1 d6).
+
+The door is the one human-facing concept: a separate process on the API that renders asks and notices, collects attested words and carries conversation to a session through `send_to_session`, which `teamd` delivers through the harness port's send (H272 Q6).
+Discord stays the door, behind the API, one door among possible others: `door-discord` now, `door-web` later (H267 Q1).
+Today's door is the Discord channel plugin inside the coordinator's and the assistant's sessions, with the bash scripts that post and read back; `door-discord` retires both, its first half at step 4 and its second at step 6.
+
+The API has a command side and an event side.
+The command side is typed requests with typed refusals: `answer_ask`, `approve_plan`, `give_merge_word`, `withdraw_approval`, `hand_off_lease`, `answer_permission`, `status`, `list_inbox`, `send_to_session` and the task verbs.
+The event side is a resumable stream by sequence number.
+A notice and a request are typed items on that stream, which each door renders in its own way: buttons in Discord, a numbered list at the command line, a card in a web app (H273 Q10).
+A door attests only what its own kind can read back, and never grants ([Authority](#authority)).
+
+Transport is HTTP and JSON with Server-Sent Events over a Unix socket, with a token per client.
+The API is versioned from its first release (`/v1`), and its generated schema is what a check holds against a breaking change.
+
+From Daniel's interface requirements, the API carries from the start a list of sessions and a session's stream, Daniel's verified message as its own kind, file transfer to and from a session, the event push, and signed actions for the words; the interfaces themselves are built after the core (H178 req).
+
+## Crates and their rules
+
+The core is a Cargo workspace inside this repository, so one PR replaces a bash script and its tests together (T370 d2).
+The workspace is virtual, at the repository's root, its crates under `crates/`, the first a skeleton `crates/team-core` (T370 spec).
+
+A proposal, which each step confirms for its own crates:
 
 | Crate | Holds | Depends on |
 | - | - | - |
-| `team-model` | Ledger events (one closed enum of the kinds below), the lifecycle table, the read model (the jq fold, ported), the registry's types, `Attestation`; no I/O | nothing platform |
-| `team-core` | The engine: append, derive, lifecycle actions, the verifier of Daniel's words, the lease and the fence, sessions, the queue and the inbox, over traits only | `team-model` |
-| `team-platform` | The `Platform` trait and its types, and the sibling `Vcs` trait (git, GitHub), no OS implementation | `team-model` |
-| `team-platform-linux`, `team-platform-macos` (`-windows` later) | One implementation each, behind `cfg(target_os)` and a cargo feature | `team-platform` |
-| `team-guard` | The guards run before each tool call and git's hooks: fast to start, no interpreter (open: its own binary or `team-cli`'s) | `team-model`, `team-platform` |
-| `team-api` | Wire types, the schema (the contract, as `ledger-contract.json` is today), the client library | `team-model` |
-| `teamd` | The engine service: wires `team-core` to one platform crate and the server transport; replaces the heartbeat timer and the polling loops | all of the above |
-| `team-cli` | The `team` command, a thin client of `team-api`, with a direct read of the records when `teamd` is down | `team-api` |
-| `adapter-discord`, `adapter-web` (later) | One UI each, a client process of `team-api` | `team-api` only |
+| `team-model` | Events, schema versions and upcasters, every typed machine and its table, the folds, the authority tables, `Attestation`, the error type, config types, the rule registry; no I/O | nothing |
+| `team-core` | The engine over ports: append, derive, the verifier, the reconciler, the item family, the session machine, the lease and the fence, the config readers | `team-model`, port crates |
+| `team-platform`, `team-platform-linux`, `team-platform-macos` | The OS port, with `SecretStore`, and one adapter each | `team-model` |
+| `team-vcs`, `vcs-github` | The Vcs port (git, GitHub, both logins, the reviewer App) and its adapter | `team-model` |
+| `team-harness`, `harness-claude-code`, `harness-opencode` | The harness port and one adapter each, with its hook entry for the guard contract | `team-model`, `team-platform` |
+| `team-clock`, `team-stacks`, `team-provider`, `team-fetch` | The four small ports of H273 Q14, each with its adapter crate once it names an outside system (`stacks-docker`, `provider-anthropic`) | `team-model` |
+| `team-guard` | The guard a harness's hook and git's hooks run: the tier table, taint, the fence check | `team-model` |
+| `team-api` | The API's wire types, its schema and its client | `team-model` |
+| `teamd` | The service: wires `team-core` to one adapter per port and serves the API | all of the above |
+| `team-cli` | The `team` command, a client of the API, which only reads the records when `teamd` is down; and `team check`, which reads the code checkout | `team-api`, `team-model` |
+| `door-discord`, `door-web` later | One door each, a separate process | `team-api` only |
 
-- `team-core` and `team-model` never name an OS or a UI, and an adapter never depends on `team-core`.
-- So the Discord fields of today's events (`discord_thread`, `discord_message`, 22 kinds carry one, the kinds of three of the four first-hand words among them) cannot stay as they are in `team-model`: how such a reference crosses the interface seam is open (below).
-- What stays outside Rust: the MCP servers and toolkits in JavaScript (`servers/`, `toolkits/`), the vendored tools, and the role prompts, templates and SOPs, which are text.
+The names are proposals, and a new, renamed or removed crate is a ticket's to name.
 
-## The platform seam
+A port's trait, its types, its fake and its contract suite live in the port's own crate, which names no outside system.
+An adapter is a crate of its own.
+`team-core` and `team-model` depend on no adapter and name no OS, harness, door or host.
+A door depends on `team-api` only.
+`teamd` alone wires adapters to the core.
+Step 2 adds the check that holds these rules to the workspace's dependency graph.
 
-The `Platform` trait, one implementation per OS, so no command asks which system it runs on:
+A crate is added only by a ticket that names it; `cargo-deny` gates licenses, advisories and sources, crates.io only; `Cargo.lock` is committed (T370 d4).
 
-- Process supervision: spawn a session in a directory, environment and confinement; track, signal, wait and reap it (process groups on Unix).
-- Confinement: file-system roots and denies (Landlock on Linux; the macOS backend is open), with an honest `Capabilities` report of what a platform cannot enforce.
-- Resource limits and the heavy-run lock (cgroups and slices on Linux, launchd limits on macOS).
-- Service lifecycle: install, start, stop and status of `teamd` (systemd user units, launchd agents).
-- IPC endpoints: the local socket, with the peer's credentials.
-- Paths: config, data, state, runtime and temp directories.
-- Secrets: a `SecretStore` over the OS keychain, with the 1Password restore as a separate provider.
-- Locks and file semantics: atomic append and rename for the ledger, advisory locks, `fsync`, watching a file.
-- The sibling `Vcs` trait: everything a script now does by running `git` or `gh` or calling GitHub's API, so tests use fakes as the bats suite uses stubs.
+Rust is installed under the home directory with rustup, the toolchain and its rust-analyzer pinned by `rust-toolchain.toml`, and cargo-nextest and sccache pinned in `bin/lib/tools.lock` with a `team-doctor` line and a `team-bootstrap` step (T370 d3).
 
-The port map's seam `platform` means a line reaches the `Platform` trait, and `vcs` the `Vcs` trait.
+### Comments and `unsafe`
 
-## The interface seam
+The Rust tree is every `.rs` file under `crates/`, and it is born under a ban on code comments (H289 Q8).
+No code comment is written in it, doc comments (`///`, `//!`) included (H289 Q3).
+Test files fall under the same rule, while the fixtures under the repository's `tests/` are not part of the Rust tree (H290 Q14).
+The only exemptions are a fixed allowlist a checker will hold, never one made by judgment: lint directives, license headers and generated-file markers (H289 Q2).
 
-- `teamd` is the only writer of the ledger; the `team` command, the Discord adapter and any later web app are clients of its API and hold no state.
-- The API has a command side (typed requests with typed refusals: `answer_ask`, `approve_plan`, `give_merge_word`, `withdraw_approval`, `hand_off`, `status`, `list_waiting`, `send_to_session` and the task verbs) and an event side (a resumable stream of ledger events by sequence number).
-- Daniel's four first-hand words each carry an `Attestation` that the core verifies, so a UI can present evidence and never grants a word.
-- The core pushes out through two traits the adapters implement, `Notifier` (a notice) and `AskPresenter` (an ask with its choices), so one ask is buttons in Discord, a numbered list in the terminal and a card in a web app.
-- Transport: HTTP and JSON with Server-Sent Events over a Unix socket, with a per-client token; a confined worker cannot reach it unless its sandbox maps the socket.
-- The Discord plugin stays a conversation door into the coordinator's session, not a client of `teamd`.
-- From Daniel's interface requirements, the API carries from the start: a session list and a session's stream, Daniel's verified message as its own kind, file transfer to and from a session, the event push, and signed actions for the four words.
-  The interfaces are built after the core.
+There is no tag that excuses a comment: a constant's source goes into its name or a named constant, and a non-obvious decision goes into an ADR (H289 Q4).
+An ADR is `docs/adr/NNNN-slug.md`, in Conventioner's format, and names the paths it governs, which a check will verify still exist (H289 Q7).
+A hack is never explained in a comment: it becomes a team queue item (H289 Q5).
 
-The port map's seam `interface` means a line reaches `team-api`, `Notifier` or `AskPresenter`, or is an adapter; `none` means it is the model or the engine alone.
+The checker will enforce the rule by a committed per-file baseline of comment counts that only goes down, the Rust tree's starting at zero, and until the checker exists a workspace test and review hold the line (H289 Q6).
+From step 3 that test holds that no line of the Rust tree begins with a comment outside the allowlist, and that every crate takes the workspace's lints, which forbid `unsafe` code; review holds trailing comments, and the checker deletes the test (T677 Q9).
 
-## Decided since H1
+The core forbids `unsafe` code: each crate's root has `#![forbid(unsafe_code)]`, so no `// SAFETY:` comment ever arises, and a crate that someday needs `unsafe` is decided then (H290 Q13).
 
-1. No macOS test run on a Mac and no macOS CI until Daniel says, but for the one job of decision 14; the core still keeps the platform seam, so it is meant to build for macOS (Daniel, 2026-11-15, T370's decision 1; it overrides H1's "both in CI from the first crate").
-2. The core is a Cargo workspace inside this repository, so one PR replaces a bash script and its tests together (T370's decision 2).
-3. Rust is installed under the home directory with rustup, the toolchain and its rust-analyzer component pinned by `rust-toolchain.toml`, and cargo-nextest and sccache pinned in `bin/lib/tools.lock` with a `team-doctor` line and a `team-bootstrap` step (T370's decision 3).
-4. A crate is added only by a ticket that names it; `cargo-deny` gates licenses, advisories and sources (crates.io only); `Cargo.lock` is committed (T370's decision 4).
-5. The port runs one task at a time at queue priority 1 (T370's decision 5).
-6. The workspace sits at the repository's root, a virtual workspace with its crates under `crates/`, its first a skeleton `crates/team-core` that step 2 may rename (T370's spec).
-7. The Rust core comes first, then the team working on macOS by 2026-12-18, and the core keeps two clean seams: the platform (Linux, macOS, Windows later) and the interface (the CLI, Discord, a web app or whatever the UI becomes) (Daniel, 2026-11-23, H168).
-8. Daniel's interface requirements (any session, typed or dictated input; a dashboard of all active tasks; a secure shell; files and images both ways) are built after the core, and the interface seam carries them from the start (Daniel, 2026-11-23, the interface requirements' research note).
-9. The model and effort of every session category come from one easy-to-change config, now in bash and in the core (Daniel, 2026-11-23, H173; T513).
-10. Topic sessions, and the assistant's digest three times a day on a schedule given as an IANA zone and three local times (Daniel, 2026-11-23, H175 to H177; T514).
-11. This doc and its port map, kept by hand, with no CI check (Daniel, 2026-11-23, H178).
-12. Toolkits and playbooks become domain objects, data in `team-model`: access becomes a grant apart from toolkits, which never carry authority; a playbook run is a task on a `playbook` path with its steps as checkpoints; a toolkit's OS-specific parts go through the platform seam; decided, not built, since its design task waits until the core is done (Daniel, 2026-11-23, H179).
-13. A link inbox: Daniel shares links into a `#inbox` channel, each starting a full research task; fetchers by kind, sandboxed, with no login anywhere; it runs on the team's host and moves with it; decided, not built, since it waits until the core is done (Daniel, 2026-11-23, H180).
-  It lands as an input of the interface seam, its fetchers behind the platform seam where the tools differ (the assistant's sketch: faster-whisper on Linux, whisper.cpp on the Mac).
-14. One macOS job in CI for the Rust workspace, on GitHub's runners, so long as nothing requires it to merge: neither a required check nor a job a required check depends on; its findings are fixed without blocking a merge, and if it cannot be kept so, there is none (Daniel, 2026-11-23, H194).
+## Verification
+
+The core is checked in layers, each with the steps it runs at:
+
+| Layer | What it checks | When |
+| - | - | - |
+| Types | A closed enum and a `match` with no catch-all arm refuse a missed case at compile time | Step 2 on |
+| Tables | Each machine's states and transitions are data, tested both ways against the code | Step 2 |
+| Property tests | Each typed machine against its table, by generated sequences | Step 2 |
+| The fold check | The Rust fold against the jq fold, on the real ledger | Step 2, until each jq fold is deleted |
+| Replay | `teamd` replays the whole ledger through the typed machines and names every event a table forbids, in every schema version present | Step 3 on, a standing check |
+| The comment ban | A workspace test: no line of the Rust tree begins with a comment outside the allowlist, and every crate takes the workspace's lints ([Crates and their rules](#crates-and-their-rules)) | Step 3, until the comment checker deletes it |
+| The rule registry | `team check`: every rule's home and test exist, every `[R:<id>]` names a current rule, and a line stating a rule matches its sentence | Step 5 on, in CI |
+| The doc's tables | `team check`: the columns `team-model` holds are generated, and the rest checked against the tree and the enum ([How it is kept](#how-it-is-kept)) | Step 5 on, in CI |
+| Linked decisions | `teamd` opens an attention item for a superseded decision cited as current, and for a decision that landed nowhere | Step 6 on, a standing check |
+| The lease's spec | A Quint spec of the epoch fence, the steal, offline and a draining successor, checked with Apalache and driven against `team-core`'s lease code through `quint-connect`, so the spec cannot drift | Step 7 |
+| The injection corpus | `team-guard` against the corpus built for today's hooks; every guard fails closed and says which checks ran | Step 8 |
+| Port contract suites | Every adapter and the fake of a port pass the port's one suite | With each port |
+| The drills | A handoff and a steal on the two machines | Step 7 |
+
+The property tests, the fold check and the replay hold the typed machines to their tables and to the jq fold they replace (H263 L4-5).
+The lease's spec is checked with Apalache and driven against `team-core`'s lease code (H263 Q3).
+The injection corpus built for today's hooks is `team-guard`'s acceptance suite (H257).
+No property is to be proven for now, so Lean and Aeneas stay off the plan until Daniel names one (H263 Q5).
+
+The rule registry, the decision links and the doc tables' checks are designed into the core and built by its steps, never in bash first (T677 c).
+A rule is one entry of the registry: its id (`area.name`, lowercase and dotted), its one sentence, the decisions behind it by their ids alone, its home and its test.
+Its home is a row of a `team-model` table, by the row's id, or, during the port, a file and a symbol; its test is a test's path and name.
+A rule whose home is a table's row carries its rule id in that row, so the sentence lives in the registry and the behaviour in the table ([P6](#principles)).
+The registry is TOML files in `team-model`, read at build time so the crate stays free of I/O, and its authority rules sit in a file of their own beside the authority tables ([Authority](#authority)).
+
+The core's tables of rules keep their own design and gain only a rule id on each row:
+
+- the API's verbs per principal, a proposal step 3 confirms ([Authority](#authority));
+- the words' validity rules, typed at step 2 and verified at step 4;
+- the tier table, which `team-guard` enforces for `teamd`'s actions at step 5 and for sessions at step 8;
+- step 5's engine checks, one for each mechanical rule of the coordinator's manual;
+- `team-guard`'s guard checks.
+
+`team check` is one command of `team-cli`, which reads the checkout, and its pure logic is in `team-model`; CI runs it from step 5.
+The comment checker's check that an ADR's paths still exist ([Crates and their rules](#crates-and-their-rules)) is in the workspace, and resolves paths and symbols through the same function as `team check`.
+
+The decision check is `teamd`'s from step 6.
+It opens an attention item for each superseded decision cited as current, in the docs, in the records' text (memory and the review rules) or among a rule's decisions, and for each decision whose `lands_in` resolves to nothing: a task closed unmerged, a missing rule, or a path that does not cite it.
+A line that also names the decision superseding it is history, and is never reported.
+
+CI checks the workspace on Linux, and that check is required.
+No macOS test runs on a Mac, and no macOS CI is required until Daniel says (T370 d1).
+One macOS job, `rust-macos`, runs for the workspace on GitHub's runners and is required by nothing, and a red run of it is fixed without blocking a merge (H194).
+
+## Migration
+
+There is one append path during the port: from step 2 bash's `ledger_append` calls the Rust append, one binary, one lock, one chain; from step 3 it goes through `teamd`; and the jq fold stays the oracle until each read model's step deletes it (H271 Q3).
+
+Each step deletes the bash it replaces in the same step, so no part has two paths for good.
+An engine handler starts by proposing its action to the coordinator, and acts alone once a week of its record is clean.
+No new feature goes into a bash file the next step replaces.
+The retro judges each step by the measures taken before step 1 (H1 rules).
+
+From step 3 `teamd` is the one scheduler: it runs each step of today's heartbeat that is still bash, until the step that ports it.
+
+The port runs one task at a time, at queue priority 1 (T370 d5).
+
+## The order of work
+
+The steps are H1's (H1 steps), begun with the toolkit (H1 d3).
+They are ordered so that each needs earlier steps only: the platform port and its Linux adapter start at steps 2 and 3, the harness port at step 3, and step 7 holds the lease, the fence, macOS and the drills (H273 Q12).
+
+<!-- data: steps -->
+
+| Step | What | Needs | Ends when |
+| - | - | - | - |
+| 0 | Sort the open and queued agent-team work against the port; done, by T359 | - | Daniel has a list to approve |
+| 1 | The Rust toolkit, the build setup, CI; done, by T370 | 0 | A builder with the toolkit passes its evals |
+| 2 | The model and the record: `team-model` (the event enum with schema versions, upcasters and door-neutral kinds, every typed machine with its table, the folds, the error type, the authority tables' types), the Rust append (contract, hash chain, lock) that bash's `ledger_append` calls, Platform's paths, locks and file semantics with the Linux adapter, the Clock port | 1 | The Rust fold agrees with the jq fold on the real ledger, and every append goes through the Rust append |
+| 3 | The engine service: `teamd` installed and supervised through Platform (service lifecycle, the socket with peer credentials, the process primitive; Linux), `team-api` and the `team` command, bash's appends through `teamd`, the Vcs port, the Harness port with its Claude Code adapter and the session machine, effects with the reconciler, the replay check, workers' reports kind by kind | 2 | The coordinator pastes no worker message |
+| 4 | What waits on someone: the item family (requests, the inbox, notices), `current.md`'s asks and owes retired, the verifier of Daniel's words with the re-check at the source, proposals in place of queue files, memory proposals, findings that can expire, and `door-discord`'s first half (it renders asks and notices, posts, and reads a word's source back) | 3 | `current.md` holds no request, and no review note is a hand-made file |
+| 5 | Lifecycle steps move into the engine one at a time, each claiming its effects first: the launch with its admission and limits, the Docker stacks port, the provider and quota port, merge and close; the tier table for `teamd`'s own actions; attention items and judgment sessions; the rule registry and `team check` (rules, citations, the doc's tables), with an id for each engine check | 4 | The manual holds judgment only, and cites each mechanical rule by its id |
+| 6 | The assistant's commands and researchers, hand-offs as items with their decision links, the decision check, interviews as lists, and `door-discord`'s second half (conversation through `send_to_session`, permission answers by buttons), which retires the channel plugin | 5 | No session waits on a thread |
+| 7 | The lease and the fence in `team-core` with their Quint spec, the hash chain anchored in the lease, the macOS platform adapter, the drills on both machines | 3 | A handoff and a steal drill pass on the two machines |
+| 8 | Confinement as the boundary: the tiers and taint enforced by `team-guard` behind every harness's hook, each role's write and read rights, then the deny rules deleted; and a fresh machine's setup, one binary once the bash is gone | 5, 7 | The shell-reading hook is gone on Linux |
+
+<!-- /data: steps -->
+
+`door-discord` is built in two halves, at steps 4 and 6, and every script of the [port map](#the-port-map) has a step, the operations scripts among them (T648 Q5).
+
+The hash chain is unanchored until step 7.
+The reviewer pilot on another harness is a measurement, and the switch of a harness comes after the core.
+Every step's row in the [port map](#the-port-map) says which bash it deletes.
+
+Step 7 needs step 3 alone and is run straight after it, for 2026-12-18, the day Daniel leaves the home PC and the team must run on the MacBook (T648 Q9).
+Until step 5 `teamd` runs today's bash stow in a lease handoff, as it runs every step still in bash ([Migration](#migration)).
+Once the macOS adapter exists, a step that adds a platform operation adds it to both adapters, and the drills run again after step 5 changes what a lease handoff stows.
+
+A fresh machine's setup is step 8's: until the bash is gone a fresh machine needs every bash tool, and one binary is true only at the end.
+
+The rule registry and `team check` are step 5's, built beside its engine checks: each of the coordinator's mechanical rules becomes an engine check with a registry id, which the manual cites (T677 Q6).
+
+Bash work that a step replaces waits for that step, and the step builds its requirement; so does a kept bash change that adds behaviour (H279).
+Each row names the requirement and the step that builds it, and its note names the bash work it covers:
+
+| Step | The requirement it builds | Note |
+| - | - | - |
+| 1 | A language server for builders: rust-analyzer, pinned by `rust-toolchain.toml` | Paused: T658, a trial of TypeScript and Python language servers; done for Rust by step 1 |
+| 2 | The hashes of `plan.md`, `spec.md` and `scope.txt` at a plan's approval are in the record, so a later edit can be named; whether its tickets' hashes join them is [Open](#open)'s | Paused: T653, with step 5 |
+| 3 | The Harness port owns every session operation (launch, list, stop, remove, logs) and the session list's shape | Paused: T656, whose `bin/lib/harness.sh` has its row in the port map |
+| 3 | Every command answers its help at a stated detail level, a brief level first and the full text on request, in a stable machine-readable form | Kept: T655, which adds it as a convention of the rust toolkit's `rust-core` skill |
+| 3 | No worker credential can push to the team home, so no append bypasses `teamd` | Kept: T652's check that none can |
+| 3 | A workspace test holds that no line of the Rust tree begins with a comment outside the allowlist and that every crate takes the workspace's lints, until the comment checker deletes it | None: review holds it until then |
+| 3, 5 | The engine delivers its own hand-offs: a fix round goes to the live holder's session, the reviewer it hands off from is stopped, and the round is logged as that holder's running round | Paused: the queued item that `team-next` delivers its hand-offs |
+| 4 | A queued proposal is linked to an open task only when the task's plan cites it outside what it leaves out of scope | Paused: T660's proposal 1 |
+| 5 | The coordinator's mechanical rules are the engine's checks, and the manual keeps judgment only | Paused: T662; its inventory of the coordinator's 36 rules is this step's input |
+| 5 | Every checkable rule has one registry entry, prose cites it, and `team check` holds rules, citations and the doc's tables | Paused: T677's bash registry and table generator |
+| 5 | A plan edited after its approval is named when it happens, with the way on: approve it again, or ask Daniel | Paused: T653, with step 2 |
+| 5 | A rereview can follow a PR already handed off, on its current head | Paused: T654 |
+| 5 | A fix round that changes a code file, or resolves a merge of the base by hand, gets a rereview, never a verify | Kept: T660's proposal 2 |
+| 5 | A review whose findings are only notes passes, each note recorded for the next ticket's brief or a follow-up | Kept: T659 |
+| 6 | A decision's hand-off carries `supersedes` and `lands_in`, and a check names a superseded decision cited as current or one landed nowhere | Paused: T677's decision links and records check |
+| 8 | Each session's writes are confined to its own roots by the kernel, on Linux | Kept: T586, this step's Linux half |
+| 8 | The hook injection corpus is data that `team-guard`'s tests read ([Verification](#verification)) | Kept: T657 |
+| 8 | A post is scanned for Daniel's details and secrets before it leaves, by patterns that are data `team-guard` reuses | Kept: the queued outbound content scanner |
+| After 3 | Workers' launch config gives them CodeGraph's read-only server, and their use of it is counted | Paused: the queued CodeGraph worker uptake |
+| After 3 | A reviewer runs on another harness beside Claude Code, as the measurement this section names | Paused: the queued OpenCode reviewer pilot |
+
+A proposal, which step 5 confirms (H280):
+A dependent task's planner starts once its prerequisite enters the merge queue, a condition named "prerequisite queued", instead of once the prerequisite merges.
+An option to weigh with it is a stacked build on the prerequisite's reviewed head: the dependent is rebased after the prerequisite is ejected from the merge queue, its review diffs are taken against the prerequisite's head, and a gate lets it merge only after the prerequisite.
+
+## After the core
+
+Daniel's interface requirements and the web door wait until after the core ([Ports and adapters](#ports-and-adapters)).
+
+Toolkits and playbooks become domain objects, data in `team-model`.
+Access is a grant apart from toolkits, which never carry authority; a playbook's run is a task on a `playbook` path with its steps as checkpoints; and a toolkit's OS-specific parts go through the platform port (H179).
+
+A link inbox: Daniel shares a link into its own channel, and each link starts a research task, whose fetchers are a port (H180).
+
+The team is mixed: Claude Code and OpenCode run side by side for a long time, workers moving first and the coordinator and the assistant last, once the door carries conversation (H267 Q5).
+
+Testing skills with and without them, and searching session transcripts once they are redacted, come after the core (H259 after).
+
+Other kinds of task come in order: team chores (releases, drills, backups), then read-only chores (research, digests, the link inbox), then chores that send things; a standby host would be one more lease holder, with no new seam (H259 other-tasks).
 
 ## Open
 
-- Where `team-guard` lives: its own small binary, for the start time a PreToolUse hook needs, or a subcommand of the `team` binary.
-- Where the `Vcs` trait's implementation lives: in `team-platform` beside the trait, or a crate of its own.
-- How macOS workers are confined (H1's open question 8).
-- How an event's Discord reference (a thread, Daniel's message) stays behind the interface seam: an adapter-opaque reference, its adapter's kind and its id, inside the event or the `Attestation`, is one shape.
-- Where a guard of one adapter's tools lives, as `bin/hooks/assistant-discord-guard` is of Discord's: in `team-guard` behind the same kind of reference, or with its adapter.
-- Which of the 16 interface proposals Daniel keeps.
+Each choice still open, with the step that needs it and who decides:
 
-## Planned, not built
+| Open | Step | Who decides |
+| - | - | - |
+| Whether the read model is held in SQLite, with full-text search as one more index | 2 | Step 2's planner |
+| The door-neutral names of the five Discord-named kinds | 2 | Step 2's planner |
+| The async runtime, serialization, the command-line parser, an error helper crate, logging | 2 and 3 | Each step's planner, a ticket naming each crate |
+| How the Claude Code adapter sends to an idle session | 3 | Step 3's planner, after a probe |
+| Where `team-guard` lives: its own binary or a subcommand of `team` | 7 | Step 7's planner, since the fence is the first guard in Rust |
+| Whether a ticket's identity includes its text | 5 | Daniel |
+| Whether the engine bounds a builder's relaunches | 5 | Daniel |
+| Whether the tiers move to Cedar | 5 | Daniel, only if they outgrow a `match` |
+| Where a guard of one door's tools lives | 6 | Step 6's planner |
+| How a successor `teamd` meets a lease its predecessor still holds while draining | 7 | Daniel, from the Quint spec's result |
+| How macOS workers are confined | 7 and 8 | Daniel, after research |
+| How the sessions with no task (the coordinator and the assistant) are confined | 8 | Daniel |
+| Whether a harness can run on the Claude subscription | after the core | The reviewer pilot's result |
+| Which of the 16 interface proposals Daniel keeps | after the core | Daniel |
 
-The open plans' Rust core lines, taken from their plans; each moves into the map when its PR merges.
+Whether a ticket's identity includes its text: whether a ticket is running or done comes from its number alone (`bin/team-tickets`), and `plan-approved` records the sha256 of `plan.md`, `spec.md` and `scope.txt` but of no ticket file (`bin/lib/ledger-contract.json`).
+One proposal: record each ticket file's hash at approval, and have the engine name a done ticket whose file changed since then, and its dependents, instead of letting it stay done unseen.
+The idea comes from omo's DAG engine note, which keys a node by a fingerprint of its definition: https://github.com/code-yeongyu/oh-my-openagent/blob/9b85b90dc4e3e6593e35ca3830b0c2c92f1d1656/packages/senpi-task/src/dag/AGENTS.md.
 
-| Plan | What | Crate | Seam |
-| - | - | - | - |
-| T513 | The model and effort config, one entry per session category, the most specific match winning, read by every launch and logged | `team-model` (its type), `team-core` (sessions) | `none` |
-| T514 | The topic role and its script (`team-topic open`) | `team-core` (sessions) | `platform`, `interface` |
-| T514 | The digest's schedule and its config line (an IANA zone and three local times) | `teamd` (a timer), `team-model` (its type) | `interface` (`Notifier`) |
+Whether the engine bounds a builder's relaunches, where a relaunch becomes automatic: `team-next` names them `resume-build-NN`, then `-2`, `-3` and so on, with no bound.
+One proposal: the engine counts them, and past a bound hands the ticket to the coordinator's `recover-worker` judgment instead of relaunching again.
+The idea comes from omo's DAG engine note, where a lost child is readmitted at most three times: https://github.com/code-yeongyu/oh-my-openagent/blob/9b85b90dc4e3e6593e35ca3830b0c2c92f1d1656/packages/senpi-task/src/dag/AGENTS.md.
+
+How a successor `teamd` meets a lease its predecessor still holds while draining.
+One proposal: it treats the refusal as one to retry, never as final, watching the holder's pid and claiming the lease again once that process is gone, and never watching its own pid.
+The idea comes from omo's DAG engine note's rule for a lease held by a live holder: https://github.com/code-yeongyu/oh-my-openagent/blob/9b85b90dc4e3e6593e35ca3830b0c2c92f1d1656/packages/senpi-task/src/dag/AGENTS.md.
 
 ## The port map
 
-Each `team-<name>` command becomes `team <name>` of `team-cli` unless its line says otherwise, a client of the `team-api` command that does the work in the crate named.
+Each `team-<name>` command becomes `team <name>` of `team-cli` unless its row says otherwise, a client of the command of [the API](#the-api-and-its-doors) that does the work in the crate named.
+This doc carries the row of `bin/lib/harness.sh`, which is planned and not yet in the tree (H272 QA).
+
+The columns:
+
+- **Crate**: the crate of [Crates and their rules](#crates-and-their-rules) the row lands in; `stays` for what is not ported, `retires` for what is deleted with nothing in its place.
+- **Seam**: the port a row reaches (`platform`, `vcs`, `harness`, `clock`, `stacks`, `provider`, `fetch`), `api` for a row that is a command or a view of the API or belongs to a door, `none` for the model or the engine alone.
+- **Step**: the step of [The order of work](#the-order-of-work) that replaces the bash and deletes it; `2 to 5` for a file replaced a part at a time; `after` for after the core; `-` for a row that stays.
+- A machine typed in `team-model` at step 2 keeps its jq until the step in its row.
+
+A row added for a path or a kind the tables lack follows the first line of this section for a command, and these rules:
+
+- A guard is `team-guard`, seam `harness`, step 8, unless it is the fence (step 7).
+- A Claude Code hook that is not a guard is `harness-claude-code`, seam `harness`, at the step of what it shows or holds.
+- A script that runs `git` or `gh` reaches `vcs`; one that runs `claude` reaches `harness`; one that runs `docker` reaches `stacks`; one that posts to or reads Discord is `door-discord`, seam `api`.
 
 ### Commands
 
-| Script | Crate | Seam | Note |
-| - | - | - | - |
-| `bin/claude-assistant` | `team-core` | `platform` | Starts the assistant's session |
-| `bin/claude-coordinator` | `team-core` | `platform` | Starts the coordinator's session |
-| `bin/team-answer` | `team-core` | `interface` | `answer_ask`, with Daniel's `Attestation` |
-| `bin/team-ask` | `team-core` | `interface` | Requests (step 4), shown through `AskPresenter` |
-| `bin/team-assistant` | `team-core` | `interface` | Hand-offs between the assistant and the coordinator |
-| `bin/team-bootstrap` | `team-cli` | `platform` | A fresh machine |
-| `bin/team-brief` | `team-core` | `none` | Briefs from `templates/` |
-| `bin/team-capacity` | `team-core` | `platform` | The admission rule; the slices are the platform's |
-| `bin/team-catch-up` | `team-core` | `vcs` | |
-| `bin/team-checkpoint` | `team-core` | `vcs` | Pushes the records |
-| `bin/team-checks` | `team-core` | `vcs`, `platform` | A detached worktree, under the heavy-run lock |
-| `bin/team-ci-run` | `team-core` | `vcs` | |
-| `bin/team-ci-wait` | `team-core` | `vcs` | |
-| `bin/team-clean-messages` | `team-core` | `vcs` | |
-| `bin/team-close` | `team-core` | `platform`, `vcs`, `interface` | |
-| `bin/team-config` | `team-cli` | `platform` | The machine's Claude user config |
-| `bin/team-current` | `team-core` | `none` | Step 4 moves its requests into the one inbox |
-| `bin/team-doctor` | `team-cli` | `platform`, `vcs` | |
-| `bin/team-drill` | `team-core` | `none` | |
-| `bin/team-handoff` | `team-core` | `platform`, `vcs` | The lease (step 7) |
-| `bin/team-heavy` | `team-platform` | `platform` | The heavy-run lock and its scope: the trait here, each OS's body (systemd's or launchd's scope) in its own crate |
-| `bin/team-inbox` | `team-core` | `interface` | The one inbox (step 4); `list_waiting` |
-| `bin/team-janitor` | `team-core` | `platform` | Docker and `/tmp` |
-| `bin/team-land` | `team-core` | `vcs` | The merge queue |
-| `bin/team-lease` | `team-core` | `vcs`, `platform` | The lease, the epoch and the fence (step 7) |
-| `bin/team-level` | `team-core` | `platform` | |
-| `bin/team-load-check` | `team-cli` | `platform` | Probes what a worker reaches |
-| `bin/team-log` | `team-core` | `interface` | The append; reports become claims (step 3) |
-| `bin/team-merge` | `team-core` | `vcs`, `interface` | `give_merge_word`, the verifier |
-| `bin/team-next` | `team-core` | `interface` | Lifecycle actions (step 5) |
-| `bin/team-open` | `team-core` | `vcs`, `interface` | |
-| `bin/team-ops-end` | `team-core` | `platform` | |
-| `bin/team-post` | `adapter-discord` | `interface` | `Notifier` |
-| `bin/team-proc` | `team-platform` | `platform` | |
-| `bin/team-project` | `team-model` | `none` | The registry's types and reader |
-| `bin/team-queue` | `team-core` | `none` | Proposals in place of queue files (step 4) |
-| `bin/team-quota` | `team-core` | `platform` | |
-| `bin/team-records-rewrite` | `team-cli` | `vcs` | A one-off cutover; may retire instead |
-| `bin/team-resume` | `team-core` | `platform`, `vcs` | The lease (step 7) |
-| `bin/team-retro` | `team-core` | `none` | |
-| `bin/team-review-check` | `team-core` | `vcs` | The reviewer App's check |
-| `bin/team-review-comment` | `team-cli` | `vcs` | |
-| `bin/team-review-status` | `team-cli` | `vcs` | |
-| `bin/team-run-approved` | `team-core` | `platform`, `interface` | Bound to the approved bytes, with an `Attestation` |
-| `bin/team-secrets` | `team-platform` | `platform` | `SecretStore` and the 1Password provider |
-| `bin/team-snapshot` | `team-core` | `interface` | A read model view; `status` |
-| `bin/team-stack` | `team-core` | `platform` | Docker behind the platform |
-| `bin/team-state` | `team-core` | `interface` | A read model view |
-| `bin/team-stow` | `team-core` | `platform` | |
-| `bin/team-stowed` | `team-core` | `none` | |
-| `bin/team-sweep` | `team-core` | `none` | The attention queue (step 5) |
-| `bin/team-thread` | `adapter-discord` | `interface` | |
-| `bin/team-tickets` | `team-cli` | `none` | The planner's ticket and spec rules |
-| `bin/team-time` | `team-core` | `none` | A read model view |
-| `bin/team-timers` | `teamd` | `platform` | The heartbeat becomes the service (step 3) |
-| `bin/team-tokens` | `team-cli` | `platform` | Reads the sessions' transcripts |
-| `bin/team-ui` | `team-cli` | `interface` | |
-| `bin/team-uptime` | `teamd` | `interface` | `Notifier` |
-| `bin/team-worker` | `team-core` | `platform` | Spawn and confinement |
+<!-- data: port-map-commands -->
+
+| Script | Crate | Seam | Step | Note |
+| - | - | - | - | - |
+| `bin/claude-assistant` | `team-core` | `harness` | 6 | Starts the assistant's session, a launch of the conversation kind |
+| `bin/claude-assistant-read` | `team-core` | `harness` | 6 | Starts and ends the assistant's read session, one production question each |
+| `bin/claude-coordinator` | `team-core` | `harness` | 5 | Starts the coordinator's session, a launch of the judgment kind |
+| `bin/team-answer` | `team-core` | `api` | 4 | `answer_ask`, with Daniel's `Attestation` |
+| `bin/team-ask` | `team-core` | `api` | 4 | Opens a request, an item each door renders |
+| `bin/team-assistant` | `team-core` | `api` | 6 | Hand-offs, items between the assistant and the coordinator |
+| `bin/team-bootstrap` | `team-cli` | `platform` | 8 | A fresh machine |
+| `bin/team-brief` | `team-core` | `none` | 5 | Briefs from `templates/` |
+| `bin/team-capacity` | `team-core` | `platform` | 5 | The admission rule of a launch; the limits are Platform's |
+| `bin/team-catch-up` | `team-core` | `vcs` | 5 | |
+| `bin/team-checkpoint` | `team-core` | `vcs` | 3 | Pushes the records; writes the chain head into the lease at step 7 |
+| `bin/team-checks` | `team-core` | `vcs`, `platform` | 5 | A detached worktree, under the heavy-run lock |
+| `bin/team-ci-run` | `team-core` | `vcs` | 5 | |
+| `bin/team-ci-wait` | `team-core` | `vcs` | 5 | |
+| `bin/team-clean-messages` | `team-core` | `vcs` | 5 | |
+| `bin/team-close` | `team-core` | `vcs`, `harness`, `stacks`, `platform` | 5 | |
+| `bin/team-config` | `team-cli` | `harness`, `platform` | 8 | The machine's harness config, through the adapter's render-config |
+| `bin/team-current` | `team-core` | `none` | 4 | Retires: its asks and owes become requests |
+| `bin/team-digest` | `teamd` | `clock`, `api` | 6 | The posted digest: a timer of the clock port fires once per slot of `assistant/digest.json`'s schedule; its sections are read model queries a door renders |
+| `bin/team-doctor` | `team-cli` | `platform`, `vcs` | 8 | Its checks become probes `teamd` runs |
+| `bin/team-drill` | `team-core` | `none` | 7 | A drill's run becomes a ledger event |
+| `bin/team-handoff` | `team-core` | `platform`, `vcs` | 7 | The lease handoff |
+| `bin/team-heavy` | `team-platform` | `platform` | 5 | The heavy-run lock and its scope: the trait here, each OS's body in its own crate |
+| `bin/team-inbox` | `team-core` | `api` | 4 | The inbox, a projection; `list_inbox` |
+| `bin/team-janitor` | `team-core` | `stacks`, `platform` | 5 | Docker, `/tmp` and the home directory's caches |
+| `bin/team-land` | `team-core` | `vcs` | 5 | The merge queue |
+| `bin/team-lease` | `team-core` | `vcs`, `platform` | 7 | The lease, the epoch and the fence |
+| `bin/team-level` | `team-core` | `platform` | 5 | The resource level, a declared metric |
+| `bin/team-load-check` | `team-cli` | `harness`, `platform` | 8 | Probes what a worker reaches |
+| `bin/team-log` | `team-core` | `api` | 3 | The append; a worker's reports |
+| `bin/team-merge` | `team-core` | `vcs`, `api` | 5 | `give_merge_word`; the verifier it calls is step 4's |
+| `bin/team-models` | `team-core` | `none` | 5 | The model and effort config's reader (`sops/models.md`); its types are `team-model`'s |
+| `bin/team-next` | `team-core` | `api` | 5 | Lifecycle actions |
+| `bin/team-open` | `team-core` | `vcs`, `api` | 5 | |
+| `bin/team-ops-end` | `team-core` | `harness` | 5 | Ends an ops session and purges its records |
+| `bin/team-pool-move` | `team-cli` | `vcs` | 8 | Moves a project's worktree pool with its origin |
+| `bin/team-post` | `door-discord` | `api` | 4 | Renders a notice or a post |
+| `bin/team-proc` | `team-platform` | `platform` | 5 | A process's counters, for sessions denied `/proc` |
+| `bin/team-project` | `team-core` | `none` | 3 | The registry's reader; its types are `team-model`'s |
+| `bin/team-queue` | `team-core` | `none` | 4 | Proposals in place of queue files |
+| `bin/team-quota` | `team-core` | `provider` | 5 | |
+| `bin/team-records-rewrite` | `team-cli` | `vcs` | 8 | A one-off cutover; may retire instead |
+| `bin/team-resume` | `team-core` | `platform`, `vcs` | 7 | The lease |
+| `bin/team-retro` | `team-core` | `none` | 5 | |
+| `bin/team-review-check` | `team-core` | `vcs` | 5 | The reviewer App's check |
+| `bin/team-review-comment` | `team-cli` | `vcs` | 3 | A reviewer's report |
+| `bin/team-review-status` | `team-cli` | `vcs` | 3 | A reviewer's report |
+| `bin/team-run-approved` | `team-core` | `platform`, `api` | 5 | Bound to the approved bytes, with a single-use `Attestation` |
+| `bin/team-secrets` | `team-platform` | `platform` | 8 | `SecretStore` and the 1Password provider |
+| `bin/team-snapshot` | `team-core` | `api` | 3 | A read model view; `status` |
+| `bin/team-stack` | `team-core` | `stacks` | 5 | |
+| `bin/team-state` | `team-core` | `api` | 3 | A read model view |
+| `bin/team-stow` | `team-core` | `harness`, `vcs` | 5 | |
+| `bin/team-stowed` | `team-core` | `harness` | 5 | Releases a held compaction |
+| `bin/team-sweep` | `team-core` | `harness` | 3, 5 | Splits in two: a session's observed activity (the session machine, step 3) and the rules that open attention items (step 5) |
+| `bin/team-thread` | `door-discord` | `api` | 4, 6 | A task's and an interview's conversation in the door; interviews as lists at step 6 |
+| `bin/team-tickets` | `team-cli` | `none` | 5 | The planner's ticket and spec rules |
+| `bin/team-time` | `team-core` | `api` | 3 | A read model view |
+| `bin/team-timers` | `teamd` | `platform`, `clock` | 3 | The heartbeat becomes the service |
+| `bin/team-tokens` | `team-cli` | `harness` | 5 | Reads each session's transcript into the usage record |
+| `bin/team-topic` | `team-core` | `harness`, `api` | 6 | `topic_open`, with Daniel's `Attestation` from their request in the door, at most two topics open at once (a core rule); a topic session is a launch of the conversation kind, and its close files the topic's report |
+| `bin/team-ui` | `team-cli` | `api` | 6 | |
+| `bin/team-uptime` | `teamd` | `clock`, `api` | 4 | An outage is a notice |
+| `bin/team-worker` | `team-core` | `harness`, `platform` | 5 | The launch: a session in its task's confinement and limit |
+
+<!-- /data: port-map-commands -->
 
 ### Hooks
 
-| Script | Crate | Seam | Note |
-| - | - | - | - |
-| `bin/hooks/assistant-digest` | `team-cli` | `none` | A read model view |
-| `bin/hooks/assistant-discord-guard` | `team-guard` | `interface` | Discord-specific: its place is open |
-| `bin/hooks/assistant-stop` | `team-cli` | `none` | |
-| `bin/hooks/axi-banner` | `team-cli` | `none` | |
-| `bin/hooks/command-guard` | `team-guard` | `platform` | The rule table confinement does not hold (step 8) |
-| `bin/hooks/compact-hold` | `team-cli` | `none` | |
-| `bin/hooks/denial-log` | `team-cli` | `none` | Logs `denied` |
-| `bin/hooks/git/pre-commit` | `team-guard` | `vcs` | |
-| `bin/hooks/git/pre-merge-commit` | `team-guard` | `vcs` | |
-| `bin/hooks/git/pre-push` | `team-guard` | `vcs` | |
-| `bin/hooks/lease-fence` | `team-guard` | `none` | The fence (step 7) |
-| `bin/hooks/ops-log` | `team-cli` | `none` | |
-| `bin/hooks/records-git/pre-commit` | `team-guard` | `vcs` | |
-| `bin/hooks/scratch-only-edits` | `team-guard` | `platform` | Confinement's roots (step 8) |
-| `bin/hooks/session-digest` | `team-cli` | `none` | A read model view |
-| `bin/hooks/session-records-guard` | `team-guard` | `platform` | |
-| `bin/hooks/stop-sweep` | `team-cli` | `none` | The attention queue |
+<!-- data: port-map-hooks -->
+
+| Script | Crate | Seam | Step | Note |
+| - | - | - | - | - |
+| `bin/hooks/assistant-digest` | `harness-claude-code` | `harness` | 6 | inject-context, a read model view |
+| `bin/hooks/assistant-discord-guard` | `team-guard` | `harness` | 6 | A guard of one door's tools: its place is open |
+| `bin/hooks/assistant-stop` | `retires` | `harness` | 6 | The assistant wakes on its items instead |
+| `bin/hooks/axi-banner` | `harness-claude-code` | `harness` | 5 | inject-context |
+| `bin/hooks/codegraph-sync` | `harness-claude-code` | `harness` | 5 | Brings a worker's CodeGraph index up to date at its start and says when it is stale, through inject-context |
+| `bin/hooks/command-guard` | `team-guard` | `harness` | 8 | The rule table confinement does not hold |
+| `bin/hooks/compact-hold` | `harness-claude-code` | `harness` | 5 | The compaction operation |
+| `bin/hooks/denial-log` | `harness-claude-code` | `harness` | 5 | Reports each denial, which `teamd` logs as `denied` |
+| `bin/hooks/git/pre-commit` | `team-guard` | `vcs` | 8 | |
+| `bin/hooks/git/pre-merge-commit` | `team-guard` | `vcs` | 8 | |
+| `bin/hooks/git/pre-push` | `team-guard` | `vcs` | 8 | |
+| `bin/hooks/lease-fence` | `team-guard` | `harness` | 7 | The fence |
+| `bin/hooks/ops-log` | `harness-claude-code` | `harness` | 5 | |
+| `bin/hooks/records-git/pre-commit` | `team-guard` | `vcs` | 8 | |
+| `bin/hooks/scratch-only-edits` | `team-guard` | `harness` | 8 | Confinement's roots take its place |
+| `bin/hooks/session-digest` | `harness-claude-code` | `harness` | 5 | inject-context, a read model view |
+| `bin/hooks/session-records-guard` | `team-guard` | `harness` | 8 | |
+| `bin/hooks/stop-sweep` | `retires` | `harness` | 5 | A judgment session wakes on an attention item instead |
+
+<!-- /data: port-map-hooks -->
 
 ### The library
 
-| Path | Crate | Seam | Note |
-| - | - | - | - |
-| `bin/lib/capacity.jq` | `team-core` | `platform` | The admission rule and its readings |
-| `bin/lib/channel-access.sh` | `adapter-discord` | `interface` | |
-| `bin/lib/chrome.sh` | `team-platform` | `platform` | The trait here, each OS's path in its own crate |
-| `bin/lib/code` | `team-guard` | `none` | Config: the code paths |
-| `bin/lib/command_rules.py` | `team-guard` | `platform` | |
-| `bin/lib/command_text.py` | `team-guard` | `none` | |
-| `bin/lib/compact-hold.sh` | `team-cli` | `none` | |
-| `bin/lib/confine-roots` | `team-platform-linux` | `platform` | Config: the shared roots |
-| `bin/lib/confine-session` | `team-platform-linux` | `platform` | |
-| `bin/lib/confine-shell` | `team-platform-linux` | `platform` | |
-| `bin/lib/confine.py` | `team-platform-linux` | `platform` | Landlock |
-| `bin/lib/data-check` | `team-guard` | `none` | |
-| `bin/lib/delete_rules.py` | `team-guard` | `platform` | |
-| `bin/lib/doctor.d/` | `team-cli` | `platform`, `vcs` | One check per file |
-| `bin/lib/drills.jq` | `team-model` | `none` | |
-| `bin/lib/drills.json` | `team-model` | `none` | Config: the drill registry |
-| `bin/lib/error-view.sh` | `team-cli` | `interface` | |
-| `bin/lib/fence_rules.py` | `team-guard` | `none` | |
-| `bin/lib/gate-claude-settings.json` | stays | `none` | Config: the gate's Claude settings |
-| `bin/lib/gate-config.awk` | `team-cli` | `none` | |
-| `bin/lib/github-api.sh` | `team-platform` or a `Vcs` crate (open) | `vcs` | |
-| `bin/lib/github-login.sh` | `team-platform` or a `Vcs` crate (open) | `vcs` | |
-| `bin/lib/guarded` | `team-model` | `none` | Config: the short list |
-| `bin/lib/health.jq` | `team-model` | `none` | |
-| `bin/lib/kill_rules.py` | `team-guard` | `platform` | |
-| `bin/lib/launch.sh` | `team-core` | `platform` | |
-| `bin/lib/ledger-contract.json` | `team-model` | `none` | Config: becomes the event enum and its schema |
-| `bin/lib/ledger.jq` | `team-model` | `none` | The read model (step 2) |
-| `bin/lib/lifecycle.json` | `team-model` | `none` | Config: the lifecycle table |
-| `bin/lib/messages.jq` | `team-model` | `none` | Retires once reports are claims (step 3) |
-| `bin/lib/notice.jq` | `team-model` | `none` | |
-| `bin/lib/notices.sh` | `team-core` | `interface` | `Notifier` |
-| `bin/lib/opencode-gate` | stays | `none` | The gate's opencode wrapper |
-| `bin/lib/opencode-guard.js` | stays | `none` | An opencode plugin |
-| `bin/lib/outbound.py` | `team-guard` | `platform` | |
-| `bin/lib/platform.sh` | `team-platform` | `platform` | Retires: Rust needs no GNU tools on macOS |
-| `bin/lib/prices.json` | `team-model` | `none` | Config: model prices |
-| `bin/lib/probe.json` | `team-cli` | `platform` | Config: the refusal probe |
-| `bin/lib/queue.jq` | `team-model` | `none` | |
-| `bin/lib/quota.sh` | `team-core` | `none` | |
-| `bin/lib/reading.sh` | `team-platform` | `platform` | The trait here, each OS's body (`/proc` on Linux) in its own crate |
-| `bin/lib/records` | `team-guard` | `none` | Config: the records paths |
-| `bin/lib/records-rewrite/` | `team-cli` | `vcs` | With `team-records-rewrite` |
-| `bin/lib/repo-moves.json` | `team-model` | `none` | Config |
-| `bin/lib/review-app` | `team-platform` or a `Vcs` crate (open) | `vcs` | Config: the reviewer App |
-| `bin/lib/review_facts.py` | `team-core` | `vcs` | |
-| `bin/lib/session-activity` | `team-core` | `platform` | |
-| `bin/lib/session_records.py` | `team-guard` | `platform` | |
-| `bin/lib/stack.jq` | `team-core` | `platform` | |
-| `bin/lib/stow.sh` | `team-core` | `platform`, `vcs` | |
-| `bin/lib/team.sh` | every crate | all | The shared library, split by what each function does |
-| `bin/lib/temp-files.sh` | `team-platform` | `platform` | |
-| `bin/lib/threads.sh` | `adapter-discord` | `interface` | |
-| `bin/lib/ticket_graph.py` | `team-cli` | `none` | |
-| `bin/lib/time.jq` | `team-model` | `none` | |
-| `bin/lib/tmp-leftovers` | `team-core` | `platform` | Config |
-| `bin/lib/tmp.sh` | `team-core` | `platform` | |
-| `bin/lib/tools.jq` | `team-cli` | `platform` | |
-| `bin/lib/tools.lock` | `team-cli` | `platform` | Config: the pinned tools |
-| `bin/lib/uptime.jq` | `team-model` | `none` | |
-| `bin/lib/vendor/` | stays | `none` | Vendored: git filter-repo |
-| `bin/lib/worker-login` | `team-platform` or a `Vcs` crate (open) | `vcs` | Config: the worker login, absent while it is off |
-| `bin/lib/workers.jq` | `team-model` | `none` | |
-| `bin/lib/working-set.awk` | `team-platform-linux` | `platform` | |
+<!-- data: port-map-library -->
+
+| Path | Crate | Seam | Step | Note |
+| - | - | - | - | - |
+| `bin/lib/advisory-checks` | `team-model` | `vcs` | 5 | Config: the checks no merge waits on |
+| `bin/lib/branch-names.jq` | `team-core` | `none` | 5 | `team-open`'s and `team-queue`'s branch and file name checks |
+| `bin/lib/capacity.jq` | `team-core` | `platform` | 5 | The admission rule and its readings |
+| `bin/lib/channel-access.sh` | `door-discord` | `api` | 4 | |
+| `bin/lib/chrome.sh` | `team-platform` | `platform` | 8 | The trait here, each OS's path in its own crate |
+| `bin/lib/code` | `team-guard` | `none` | 8 | Config: the code paths |
+| `bin/lib/command_rules.py` | `team-guard` | `harness` | 8 | |
+| `bin/lib/command_text.py` | `team-guard` | `none` | 8 | |
+| `bin/lib/compact-hold.sh` | `harness-claude-code` | `harness` | 5 | |
+| `bin/lib/confine-roots` | `team-platform-linux` | `platform` | 5 | Config: the shared roots |
+| `bin/lib/confine-session` | `harness-claude-code` | `harness`, `platform` | 5 | How the adapter puts a session's shell in its confinement |
+| `bin/lib/confine-shell` | `harness-claude-code` | `harness`, `platform` | 5 | |
+| `bin/lib/confine.py` | `team-platform-linux` | `platform` | 5 | Landlock |
+| `bin/lib/context-mark` | `team-model` | `harness` | 5 | Config: the builders' context mark, their auto-compaction window and the fix round's mark |
+| `bin/lib/context-mark.sh` | `retires` | `none` | 5 | Its reader |
+| `bin/lib/data-check` | `team-guard` | `none` | 8 | |
+| `bin/lib/delete_rules.py` | `team-guard` | `harness` | 8 | |
+| `bin/lib/disk.sh` | `team-core` | `platform` | 5 | |
+| `bin/lib/doctor.d/` | `team-cli` | `platform`, `vcs` | 8 | One check per file, each a probe |
+| `bin/lib/drills.jq` | `team-model` | `none` | 7 | |
+| `bin/lib/drills.json` | `team-model` | `none` | 7 | Config: the drill registry |
+| `bin/lib/error-view.sh` | `team-cli` | `api` | 3 | |
+| `bin/lib/fence_rules.py` | `team-guard` | `none` | 7 | |
+| `bin/lib/gate-claude-settings.json` | `stays` | `none` | - | Config: the gate's Claude settings |
+| `bin/lib/gate-config.awk` | `team-cli` | `none` | 8 | |
+| `bin/lib/gate-rules.md` | `stays` | `none` | - | Text: the rules the gate's agents read |
+| `bin/lib/github-api.sh` | `vcs-github` | `vcs` | 3 | |
+| `bin/lib/github-login.sh` | `vcs-github` | `vcs` | 3 | |
+| `bin/lib/guard.sh` | `team-guard` | `harness` | 8 | The guard hooks' checks report and exit trap |
+| `bin/lib/guarded` | `team-model` | `none` | 5 | Config: the short list |
+| `bin/lib/harness.sh` | `harness-claude-code` | `harness` | 3, 5 | Planned (the harness library item): the bash form of the harness port's launch, list, stop, remove and logs, with the list's shape; list and logs at step 3, the rest at step 5 |
+| `bin/lib/health.jq` | `team-model` | `none` | 3 | Health problems, their own machine |
+| `bin/lib/kill_rules.py` | `team-guard` | `harness` | 8 | |
+| `bin/lib/launch.sh` | `harness-claude-code` | `harness` | 5 | |
+| `bin/lib/ledger-contract.json` | `team-model` | `none` | 2 | Becomes the event enum; a schema is generated from it |
+| `bin/lib/ledger.jq` | `team-model` | `none` | 2 to 5 | The read model; the oracle until each read model's step deletes its part |
+| `bin/lib/lifecycle.json` | `team-model` | `none` | 2 | The lifecycle table |
+| `bin/lib/messages.jq` | `retires` | `none` | 3 | Once a worker's message is a report; its `message_carried`, the tickets a PR carried, moves to the PR report's handling |
+| `bin/lib/notice.jq` | `team-model` | `none` | 4 | Notices, a kind of item |
+| `bin/lib/notices.sh` | `team-core` | `api` | 4 | |
+| `bin/lib/opencode-gate` | `stays` | `none` | - | The gate's opencode wrapper |
+| `bin/lib/opencode-guard.js` | `harness-opencode` | `harness` | after | A first, partial adapter of the guard input contract (a bash call's `tool_name`, `tool_input` and `cwd`), today the gate's alone |
+| `bin/lib/opencode-probe.mjs` | `harness-opencode` | `harness` | after | The doctor's proof, through the gate's OpenCode on a fake model, that `opencode-guard.js` still refuses a denied call |
+| `bin/lib/outbound.py` | `team-guard` | `harness` | 8 | |
+| `bin/lib/platform.sh` | `retires` | `platform` | 8 | Rust needs no GNU tools on macOS |
+| `bin/lib/prices.json` | `team-model` | `provider` | 5 | Config: model prices |
+| `bin/lib/probe.json` | `team-cli` | `harness` | 8 | Config: the refusal probe |
+| `bin/lib/queue.jq` | `team-model` | `none` | 4 | Proposals and their readiness |
+| `bin/lib/quota.sh` | `team-core` | `provider` | 5 | |
+| `bin/lib/reading.sh` | `team-platform` | `platform` | 5 | The trait here, each OS's body (`/proc` on Linux) in its own crate |
+| `bin/lib/records` | `team-guard` | `none` | 8 | Config: the records paths |
+| `bin/lib/records-rewrite/` | `team-cli` | `vcs` | 8 | With `team-records-rewrite` |
+| `bin/lib/repo-moves.json` | `team-model` | `none` | 2 | Config |
+| `bin/lib/review-app` | `vcs-github` | `vcs` | 5 | Config: the reviewer App |
+| `bin/lib/review_facts.py` | `team-core` | `vcs` | 5 | |
+| `bin/lib/session-activity` | `team-core` | `harness` | 3 | What the session machine observes |
+| `bin/lib/session-purge.sh` | `harness-claude-code` | `harness` | 5 | The records operation |
+| `bin/lib/session_records.py` | `harness-claude-code` | `harness` | 8 | The table is the adapter's records operation; the rule on it is `team-guard`'s |
+| `bin/lib/stack.jq` | `team-core` | `stacks` | 5 | |
+| `bin/lib/stow.sh` | `team-core` | `harness`, `vcs` | 5 | |
+| `bin/lib/team.sh` | every crate | all | 2 to 8 | The shared library, split by what each function does |
+| `bin/lib/temp-files.sh` | `retires` | `platform` | 8 | |
+| `bin/lib/threads.sh` | `door-discord` | `api` | 4 | |
+| `bin/lib/ticket_graph.py` | `team-cli` | `none` | 5 | |
+| `bin/lib/time.jq` | `team-model` | `none` | 3 | |
+| `bin/lib/tmp-leftovers` | `team-core` | `platform` | 5 | Config |
+| `bin/lib/tmp.sh` | `team-core` | `platform` | 5 | |
+| `bin/lib/tools.jq` | `team-cli` | `platform` | 8 | |
+| `bin/lib/tools.lock` | `team-cli` | `platform` | 8 | Config: the pinned tools |
+| `bin/lib/treehouse_state.py` | `team-cli` | `vcs` | 8 | With `team-pool-move` |
+| `bin/lib/uptime.jq` | `team-model` | `none` | 4 | |
+| `bin/lib/vendor/` | `stays` | `none` | - | Vendored: git filter-repo |
+| `bin/lib/worker-login` | `vcs-github` | `vcs` | 3 | Config: the worker login, absent while it is off |
+| `bin/lib/workers.jq` | `team-model` | `none` | 3 | |
+| `bin/lib/working-set.awk` | `team-platform-linux` | `platform` | 5 | |
+
+<!-- /data: port-map-library -->
 
 ### Ledger event kinds
 
-Every kind is a variant of `team-model`'s event enum; the column says which command writes it in the core.
+Every kind is a variant of `team-model`'s event enum; the column says what writes it in the core.
+
+<!-- data: port-map-kinds -->
 
 | Kind | Written today by | Written in the core by | Seam |
 | - | - | - | - |
-| `answered` | `team-log`, `team-answer` | `answer_ask` | `interface` |
-| `asked` | `team-log`, `team-ask` | requests (step 4) | `interface` |
-| `blocked` | `team-log` | a worker's claim (step 3) | `none` |
+| `answered` | `team-log`, `team-answer` | `answer_ask` | `api` |
+| `asked` | `team-log`, `team-ask` | a request's opening (step 4) | `api` |
+| `blocked` | `team-log` | a worker's report (step 3) | `none` |
 | `branch-renamed` | `team-log` | `team-core` | `vcs` |
 | `caught-up` | `team-catch-up` | `team-core` | `vcs` |
 | `ci` | `team-log` | `team-core` | `vcs` |
 | `ci-rerun` | `team-log` | `team-core` | `vcs` |
 | `closed` | `team-close` | `team-core` | `none` |
-| `denied` | `team-log`, `denial-log` | `team-cli`'s hook | `none` |
+| `denied` | `team-log`, `denial-log` | `team-core`, from the harness adapter's report of a denial | `harness` |
 | `dequeued` | `team-merge` | `team-core` | `vcs` |
-| `done` | `team-log` | a worker's claim (step 3) | `none` |
-| `failed` | `team-log` | a worker's claim (step 3) | `none` |
+| `done` | `team-log` | a worker's report (step 3) | `none` |
+| `failed` | `team-log` | a worker's report (step 3) | `none` |
 | `gate-lane-cleared` | `team-clean-messages` | `team-core` | `vcs` |
 | `gate-run` | `team-log` | `team-core` | `none` |
-| `handoff` | `team-assistant` | `hand_off` | `interface` |
-| `held` | `team-log` | `team-core`, on Daniel's word | `interface` |
+| `handoff` | `team-assistant` | a hand-off item's opening (step 6) | `api` |
+| `held` | `team-log` | `team-core`, on Daniel's word | `api` |
 | `history-rewritten` | `team-clean-messages` | `team-core` | `vcs` |
-| `image-posted` | `team-post` | `adapter-discord` through `team-api` | `interface` |
-| `image-retracted` | `team-post` | `adapter-discord` through `team-api` | `interface` |
-| `injection` | `team-log` | a worker's claim (step 3) | `none` |
-| `interview-thread` | `team-thread` | `adapter-discord` through `team-api` | `interface` |
-| `launch` | `team-worker` | `team-core` (sessions) | `platform` |
-| `merge-approved` | `team-log` | `give_merge_word` | `interface` |
-| `merge-default-restored` | `team-log` | `team-core`, on Daniel's word | `interface` |
-| `merge-default-withdrawn` | `team-log` | `withdraw_approval` | `interface` |
+| `image-posted` | `team-post` | a door through the API; renamed door-neutral at step 2 | `api` |
+| `image-retracted` | `team-post` | a door through the API; renamed door-neutral at step 2 | `api` |
+| `injection` | `team-log` | a worker's report (step 3) | `none` |
+| `interview-thread` | `team-thread` | a door through the API; renamed door-neutral at step 2 | `api` |
+| `launch` | `team-worker` | `team-core` (the session machine) | `harness` |
+| `merge-approved` | `team-log` | `give_merge_word` | `api` |
+| `merge-default-restored` | `team-log` | `team-core`, on Daniel's word | `api` |
+| `merge-default-withdrawn` | `team-log` | `withdraw_approval` | `api` |
 | The four retired merge-word kinds, which `sops/merging.md` names under "The retired words" | none: retired, `team-log` refuses a new one | none: retired, read only | `none` |
 | `merged` | `team-merge` | `team-core` | `vcs` |
-| `opened` | `team-open` | `team-core` | `none` |
+| `opened` | `team-open` | `team-core`; a topic's by `topic_open`, on Daniel's word | `api` |
 | `paused` | `team-log`, `team-worker` | `team-core` | `none` |
-| `plan-approval-withdrawn` | `team-log` | `withdraw_approval` | `interface` |
-| `plan-approved` | `team-log` | `approve_plan` | `interface` |
-| `pr` | `team-log` | a worker's claim (step 3) | `vcs` |
+| `plan-approval-withdrawn` | `team-log` | `withdraw_approval` | `api` |
+| `plan-approved` | `team-log` | `approve_plan` | `api` |
+| `pr` | `team-log` | a worker's report (step 3) | `vcs` |
 | `queued` | `team-merge` | `team-core` | `vcs` |
-| `question` | `team-log`, `team-ask` | a worker's claim (step 3) | `none` |
+| `question` | `team-log`, `team-ask` | a worker's report (step 3) | `none` |
 | `ran` | `team-run-approved` | `team-core` | `platform` |
 | `rehome-failed` | `team-resume` | `team-core` | `vcs` |
 | `rehomed` | `team-open` | `team-core` | `vcs` |
 | `resumed` | `team-log`, `team-answer` | `team-core` | `none` |
 | `retro-change` | `team-log` | `team-core` | `none` |
-| `retro-schedule` | `team-log` | `team-core`, on Daniel's word | `interface` |
-| `review` | `team-log` | a reviewer's claim (step 3) | `none` |
-| `stow-failed` | `team-stow` | `team-core` | `platform` |
-| `stowed` | `team-stow` | `team-core` | `platform` |
-| `stowing` | `team-stow` | `team-core` | `platform` |
-| `thread` | `team-thread` | `adapter-discord` through `team-api` | `interface` |
-| `ticket-done` | `team-log` | a worker's claim, the first kind (step 3) | `none` |
+| `retro-schedule` | `team-log` | `team-core`, on Daniel's word | `api` |
+| `review` | `team-log` | a reviewer's report (step 3) | `none` |
+| `stow-failed` | `team-stow` | `team-core` | `harness` |
+| `stowed` | `team-stow` | `team-core` | `harness` |
+| `stowing` | `team-stow` | `team-core` | `harness` |
+| `thread` | `team-thread` | a door through the API; renamed door-neutral at step 2 | `api` |
+| `ticket-done` | `team-log` | a worker's report, the first kind (step 3), and one for each ticket a builder's PR report carried, built with no report of its own (`message_carried`) | `none` |
+| `trial-marked` | `team-land` | `team-core` | `vcs` |
+| `trial-unmarked` | `team-land` | `team-core` | `vcs` |
 | `waiting` | `team-log` | `team-core` | `none` |
-| `walk` | `team-ui` | `team-core` | `interface` |
-| `walk-note` | `team-thread`, `team-ui` | `adapter-discord` through `team-api` | `interface` |
+| `walk` | `team-ui` | `team-core` | `api` |
+| `walk-note` | `team-thread`, `team-ui` | a door through the API; renamed door-neutral at step 2 | `api` |
 | `worktree-added` | `team-open` | `team-core` | `vcs` |
 | `worktree-moved` | `team-open` | `team-core` | `vcs` |
 | `worktree-returned` | `team-close` | `team-core` | `vcs` |
 
+<!-- /data: port-map-kinds -->
+
+#### Kinds the design adds
+
+None is in the contract yet; each is named by the step that adds it.
+
+<!-- data: port-map-new-kinds -->
+
+| Kinds | For | Step |
+| - | - | - |
+| `effect-claimed`, `effect-settled` | Every outside effect, by its effect key (kind, target, idempotency key) | 2 (the kinds), 3 (the reconciler), 5 (each action) |
+| A session's life: resumed, stowed and ended beside `launch`, for every session kind | The session machine; what `sessions.jsonl` holds today | 3 |
+| An item's transitions: opened, surfaced, reminded, answered, expired, closed, for a request, an attention item, a notice and a hand-off | The item family; `asked`, `answered` and `handoff` are its first members | 4 (requests, notices), 5 (attention items), 6 (hand-offs) |
+| A permission request and its answer | A request with a single-use attestation | 6 |
+| A word voided or deferred at its source | The re-check of a word | 4 |
+| A proposal's states, with the memory kinds `fact` and `rule`; a finding's fate | Proposals in place of queue files | 4 |
+| A topic closed | What `assistant/topics.jsonl` holds today | 6 |
+| A decision's links set or changed | Linked decisions | 6 |
+| A digest slot's posting, posted or skipped | What `assistant/digests.jsonl` holds today | 6 |
+| A drill's run | What `drills.jsonl` holds today | 7 |
+
+<!-- /data: port-map-new-kinds -->
+
 ### Config files and records
 
-The config in `bin/lib/` is in the library's table above; the rest, with the team home's records the scripts read:
+The config in `bin/lib/` is in the library's table above; this table holds the rest, with the team home's records the scripts read.
+"Fate" says what the record is once the core holds it: the ledger, a projection that replay rebuilds, a declared metric outside the truth, config, or text.
 
-| File | Where | Crate | Seam | Note |
-| - | - | - | - | - |
-| `ledger.jsonl` | the team home | `team-model` (events), `team-core` (the append) | `none` | The log the read model folds |
-| `projects.toml` | the team home | `team-model` | `none` | The registry, read through `team-project` today |
-| `level.jsonl` | the team home | `team-core` | `platform` | The resource level |
-| `drills.jsonl` | the team home | `team-model` | `none` | |
-| `waiting.json`, `waiting.md` | the team home | `team-core` | `interface` | The one inbox (step 4) |
-| `tasks/current.md`, `assistant/current.md` | the team home | `team-core` | `none` | Step 4 moves their requests into the inbox |
-| `tasks/queued/` | the team home | `team-core` | `none` | Proposals (step 4) |
-| `machine/secrets.json` | the team home | `team-platform` | `platform` | `SecretStore`'s manifest |
-| `machine/claude/` | the team home | `team-cli` | `platform` | `team-config` |
-| `projects/<project>/review-rules.md` | the team home | `team-core` | `none` | A review brief's standing lines |
-| `usage/` | the team home | `team-cli` | `platform` | `team-tokens` and `team-quota` |
-| `assistant/handoffs.jsonl`, `assistant/topics.jsonl` | the team home | `team-core` | `interface` | The assistant's hand-offs and closed topics |
-| `manual-steps.md` | the team home | stays | `none` | Text the assistant keeps |
-| `memory/` | the team home | stays | `none` | Claude Code's auto memory |
-| `~/.claude/channels/discord/access.json` | the machine | `adapter-discord` | `interface` | The Discord plugin's access |
-| `~/.claude/channels/discord/.env` | the machine | `adapter-discord` | `interface` | The bot token, a secret |
-| `~/.claude/channels/discord-assistant/` | the machine | `adapter-discord` | `interface` | The assistant's plugin state |
-| `~/.claude.json` | the machine | `team-cli` | `platform` | Claude Code's user state |
-| `~/.claude/settings.json` | the machine | `team-cli` | `platform` | Claude Code's user settings |
-| `~/.config/agent-team/home` | the machine | `team-platform` | `platform` | Paths |
-| `~/.config/agent-team/machine` | the machine | `team-platform` | `platform` | The machine's name |
-| `~/.config/agent-team/capacity.json` | the machine | `team-core` | `platform` | |
-| `~/.config/agent-team/stack.json` | the machine | `team-core` | `platform` | |
-| `~/.config/agent-team/review-app.pem` | the machine | `team-platform` or a `Vcs` crate (open) | `vcs` | A secret |
-| `~/.config/agent-team/gh-worker/` | the machine | `team-platform` or a `Vcs` crate (open) | `vcs` | The worker login |
-| `~/.config/agent-team/confine/` | the machine | `team-platform-linux` | `platform` | Each confined session's roots |
-| `~/.local/state/agent-team/` | the machine | `team-platform` (paths), `teamd` | `platform` | The machine's state: the lease, health, notices, the inbox, quota and uptime readings, locks and logs |
-| `settings/*.json` | the code | stays | `platform` | Workers' Claude Code settings, with `team-guard`'s hooks |
-| `coordinator.settings.json`, `assistant.settings.json` | the code | stays | `platform` | |
-| `rust-toolchain.toml` | the code | the workspace | `none` | |
-| `.github/workflows/*.yml` | the code | stays | `vcs` | |
-| `toolkits/*/.mcp.json`, `mcp-roles.json`, `hooks/hooks.json` | the code | stays | `platform` | |
-| `~/.no-mistakes/` config | the machine | `team-cli` | `none` | The gate's, read and set by `gate-config.awk` |
+<!-- data: port-map-records -->
+
+| File | Where | Crate | Seam | Step | Fate and note |
+| - | - | - | - | - | - |
+| `ledger.jsonl` | the team home | `team-model` (events), `team-core` (the append) | `none` | 2 | The ledger, the one truth |
+| `projects.toml` | the team home | `team-model` | `none` | 3 | Config: the registry, read through `team-project` today |
+| `models.toml` | the team home | `team-model` | `none` | 5 | Config: the model and effort of every session category; its format is the contract |
+| `level.jsonl` | the team home | `team-core` | `platform` | 5 | A declared metric |
+| `sessions.jsonl` | the team home | `team-core` | `harness` | 3 | Becomes ledger events of the session machine |
+| `drills.jsonl` | the team home | `team-model` | `none` | 7 | Becomes ledger events |
+| `waiting.json`, `waiting.md` | the team home | `team-core` | `api` | 4 | A projection: the inbox |
+| `tasks/current.md`, `assistant/current.md` | the team home | `team-core` | `none` | 4 | Retire into requests |
+| `tasks/queued/` | the team home | `team-core` | `none` | 4 | Becomes proposals |
+| `machine/secrets.json` | the team home | `team-platform` | `platform` | 8 | Config: `SecretStore`'s manifest |
+| `machine/claude/` | the team home | `team-cli` | `harness` | 8 | Config: `team-config` |
+| `projects/<project>/review-rules.md` | the team home | `team-core` | `none` | 5 | Text: a review brief's standing lines |
+| `usage/` | the team home | `team-cli` | `harness`, `provider` | 5 | A declared metric: the usage record, the neutral form of a transcript, and the quota readings |
+| `assistant/handoffs.jsonl`, `assistant/topics.jsonl` | the team home | `team-core` | `api` | 6 | Become ledger events |
+| `assistant/digest.json` | the team home | `team-model` | `clock` | 6 | Config: the posted digest's schedule, an IANA zone and one to six local times, its format the contract; no file means the digest is off |
+| `assistant/digests.jsonl` | the team home | `teamd` | `none` | 6 | Becomes ledger events: each slot's `posting` line appended before its post and `posted` after, or `skipped` |
+| `manual-steps.md` | the team home | `stays` | `none` | - | Text the assistant keeps |
+| `memory/` | the team home | `stays` | `none` | - | Text: a harness's memory files |
+| `~/.claude/channels/discord/access.json` | the machine | `door-discord` | `api` | 6 | The channel plugin's access, until the door takes its place |
+| `~/.claude/channels/discord/.env` | the machine | `door-discord` | `api` | 6 | The bot token, a secret |
+| `~/.claude/channels/discord-assistant/` | the machine | `door-discord` | `api` | 6 | The assistant's plugin state |
+| `~/.claude.json` | the machine | `harness-claude-code` | `harness` | 8 | Claude Code's user state |
+| `~/.claude/settings.json` | the machine | `harness-claude-code` | `harness` | 8 | Claude Code's user settings |
+| `~/.config/agent-team/home` | the machine | `team-platform` | `platform` | 2 | Paths |
+| `~/.config/agent-team/machine` | the machine | `team-platform` | `platform` | 2 | The machine's name |
+| `~/.config/agent-team/capacity.json` | the machine | `team-core` | `platform` | 5 | Config |
+| `~/.config/agent-team/stack.json` | the machine | `team-core` | `stacks` | 5 | Config |
+| `~/.config/agent-team/review-app.pem` | the machine | `vcs-github` | `vcs` | 5 | A secret |
+| `~/.config/agent-team/gh-worker/` | the machine | `vcs-github` | `vcs` | 3 | The worker login |
+| `~/.config/agent-team/confine/` | the machine | `harness-claude-code` | `harness`, `platform` | 5 | Each confined session's roots |
+| `~/.local/state/agent-team/` | the machine | `team-platform` (paths), `teamd` | `platform` | 3 | The machine's state: the lease, the health record, `teamd`'s log, quota and uptime readings, locks; its `notices.json` and inbox become projections at step 4 |
+| `settings/*.json` | the code | `harness-claude-code` | `harness` | 8 | Workers' Claude Code settings: the adapter's render-config writes them once the deny rules are deleted |
+| `coordinator.settings.json`, `assistant.settings.json`, `assistant-read.settings.json` | the code | `harness-claude-code` | `harness` | 8 | |
+| `rust-toolchain.toml` | the code | the workspace | `none` | - | |
+| `Cargo.toml` | the code | the workspace | `none` | - | The virtual workspace: its members under `crates/`, its shared package keys and lints |
+| `Cargo.lock` | the code | the workspace | `none` | - | Committed; `tests/run rust` builds with `--locked` |
+| `clippy.toml` | the code | the workspace | `none` | - | Where a test may unwrap, expect and panic |
+| `deny.toml` | the code | the workspace | `none` | - | The dependency policy `tests/run rust` holds the workspace to with `cargo-deny` |
+| The rule registry's TOML files | the code | `team-model` | `none` | 5 | Planned: the rules, read at build time; the authority file among them is a guarded path |
+| `.github/workflows/*.yml` | the code | `stays` | `vcs` | - | |
+| `toolkits/*/.mcp.json`, `mcp-roles.json`, `hooks/hooks.json` | the code | `stays` | `harness` | - | A toolkit's parts in one harness's format |
+| `toolkits/frontend/proto/selection.v1.schema.json` | the code | `stays` | `api` | - | The selection payload's contract: a selection's directory, which `send_to_session`'s file transfer carries, is checked against it |
+| `~/.no-mistakes/` config | the machine | `team-cli` | `none` | 8 | The gate's, read and set by `gate-config.awk` |
+
+<!-- /data: port-map-records -->
+
+## Decisions index
+
+An id is a hand-off or a task of the team home, with the answer's own label where one holds several; "Lands in" is the one section that cites it, and a row that lands in this index is recorded here alone.
+
+<!-- data: decisions -->
+
+| Id | Says | Supersedes | Lands in |
+| - | - | - | - |
+| H1 d1 | Handoff between machines is a hard requirement, and macOS is a host | - | [The engine and its processes](#the-engine-and-its-processes) |
+| H1 d2 | The core is ported to Rust; the MCP servers and toolkits stay in JavaScript | - | [What the core is](#what-the-core-is) |
+| H1 d3 | The port begins with a toolkit for developing in Rust | - | [The order of work](#the-order-of-work) |
+| H1 d4 | Messages between agents are event-driven: the log is the transport, and a worker's report is checked by the engine before it is a fact | - | [What the core is](#what-the-core-is) |
+| H1 d5 | No standing team leads; project-scoped judgment sessions are tried first, and named measures decide later | - | [The engine and its processes](#the-engine-and-its-processes) |
+| H1 d6 | Daniel talks to sessions, by any channel that reaches them, and the engine sits behind them | - | [Ports and adapters](#ports-and-adapters) |
+| H1 d7 | The first-hand words count only from an external interface, never from a turn typed into a session | - | [Authority](#authority) |
+| H1 d8 | The assistant may start researchers, never planners or builders | - | [The engine and its processes](#the-engine-and-its-processes) |
+| H1 d9 | The domain model: proposals, tasks, versioned plans, requests answered by Daniel's words, sessions, findings and waits | - | [Glossary](#glossary) |
+| H1 d10 | The coordinator's `plan.md` is the outline, and "plan" means the planner's spec and tickets | - | [Glossary](#glossary) |
+| H1 d11 | The agent team builds the port, once its bottlenecks of 2026-11-15 were addressed | - | [Decisions index](#decisions-index) |
+| H1 s3 | Code runs the process and models make judgments; state lives in the records, so any session can end and another go on | - | [What the core is](#what-the-core-is) |
+| H1 steps | The order of work, steps 0 to 8, each with what ends it | - | [The order of work](#the-order-of-work) |
+| H1 rules | Each step deletes the bash it replaces; an engine handler proposes its action first and acts alone after a clean week; no new feature goes into bash the next step replaces; the retro judges each step | - | [Migration](#migration) |
+| T370 d1 | No macOS test run on a Mac and no macOS CI until Daniel says | H1's "both in CI from the first crate" | [Verification](#verification) |
+| T370 d2 | The core is a Cargo workspace inside this repository, so one PR replaces a script and its tests | - | [Crates and their rules](#crates-and-their-rules) |
+| T370 d3 | Rust is installed under the home directory with rustup, the toolchain pinned by `rust-toolchain.toml`, the tools pinned in `bin/lib/tools.lock` | - | [Crates and their rules](#crates-and-their-rules) |
+| T370 d4 | A crate is added only by a ticket that names it; `cargo-deny` gates licenses, advisories and sources; `Cargo.lock` is committed | - | [Crates and their rules](#crates-and-their-rules) |
+| T370 d5 | The port runs one task at a time at queue priority 1 | - | [Migration](#migration) |
+| T370 spec | The workspace is virtual, at the repository's root, its crates under `crates/` | - | [Crates and their rules](#crates-and-their-rules) |
+| H168 | The core keeps clean seams for the platform and for whatever the interface becomes, and the team works on macOS by 2026-12-18, when Daniel leaves the home PC | - | [Ports and adapters](#ports-and-adapters) |
+| H173 | The model and effort of every session category come from one config that is easy to change, in bash and in the core | - | [The engine and its processes](#the-engine-and-its-processes) |
+| H175 | Topic sessions: the assistant starts one on Daniel's word for a long design or research conversation | - | [The engine and its processes](#the-engine-and-its-processes) |
+| H176 | The digest is posted three times a day from the records, and pings stay for what needs Daniel's answer and real alerts | - | [The engine and its processes](#the-engine-and-its-processes) |
+| H177 | The digest's schedule is an IANA zone and three local times, one line Daniel changes | - | [Ports and adapters](#ports-and-adapters) |
+| H178 | This doc: the crates, the seams, the port map, a `## Rust core` section in every agent-team spec, the reviewer's check that they agree, and each port step reading it first | - | [How it is kept](#how-it-is-kept) |
+| H178 req | Daniel's interface requirements (any session, a dashboard, a secure shell, files both ways) are built after the core, and the API carries what they need from the start | - | [Ports and adapters](#ports-and-adapters) |
+| H179 | Toolkits and playbooks become domain objects, access a grant apart from toolkits, a playbook run a task on its own path; designed after the core | - | [After the core](#after-the-core) |
+| H180 | A link inbox: each shared link starts a research task, its fetchers sandboxed with no login; built after the core | - | [After the core](#after-the-core) |
+| H194 | One macOS job in CI for the Rust workspace, required by nothing, its findings fixed without blocking a merge | T370 d1, for that one job | [Verification](#verification) |
+| H254, H255 | The discussion between the assistant and the coordinator that H259's agreed shape came from | - | [Decisions index](#decisions-index) |
+| H256 | An outbound content scanner in bash before the core, which becomes a `team-guard` check on `teamd`'s outbound commands | - | [Authority](#authority) |
+| H257 | An injection test corpus against today's hooks, which becomes `team-guard`'s acceptance suite | - | [Verification](#verification) |
+| H258 | No worker's credentials may push to the team home, which the hash chain's guarantee rests on | - | [The record](#the-record) |
+| H259 r1 | Every outside effect is claimed before and settled after, with a reconciler on a start or takeover | - | [Effects and failure](#effects-and-failure) |
+| H259 r2 | An `Attestation` carries its target and a validity rule: exact head, head lineage, plan digest or single use; no HMAC | - | [Authority](#authority) |
+| H259 r3 | A word's source reference lives in its `Attestation` and is re-checked when first logged and on a resume or takeover; an edited or deleted source voids it, an unreachable one defers it | - | [Authority](#authority) |
+| H259 r4 | Each ledger line carries the hash of the line before, and the chain head is written into the lease | - | [The record](#the-record) |
+| H259 r5 | A judgment session wakes only on an item, read from the read model, with a priority and an expiry | - | [The engine and its processes](#the-engine-and-its-processes) |
+| H259 r6 | Action tiers are one table in `team-model` (free, approve each time, banned even when approved), enforced by `team-guard` | - | [Authority](#authority) |
+| H259 r7 | Taint narrows and never escalates | - | [Authority](#authority) |
+| H259 r8 | A memory proposal is a `fact` or a `rule`, and a `rule` a script could enforce becomes a ticket | - | [The machines](#the-machines) |
+| H259 r9 | Full-text search over the ledger is one more index if the read model is in SQLite | - | [The record](#the-record) |
+| H259 r10 | A workspace type and a deliverable type, each deliverable with its own check, are the route to work other than code | - | [The machines](#the-machines) |
+| H259 result | `teamd` is a deterministic lifecycle engine with three kinds of model session around it | - | [What the core is](#what-the-core-is) |
+| H259 after | Testing skills with and without them, and searching session transcripts after redaction, wait until after the core | - | [After the core](#after-the-core) |
+| H259 not-taken | Not taken: single use for every word, an HMAC on approvals, a model fallback chain for the weekly allowance | - | [Authority](#authority) |
+| H259 other-tasks | Other kinds of task come in order: team chores, then read-only chores, then chores that send things; a VPS standby would be one more lease holder | - | [After the core](#after-the-core) |
+| H261 | Every state machine is typed in `team-model`, each said to be stored or derived, and the doc says what the core observes of a worker session | - | [The machines](#the-machines) |
+| H262 Q2 | The doc's tables are generated or checked; its prose stays written by hand | H178's "kept by hand, with no CI check", for the tables | [How it is kept](#how-it-is-kept) |
+| H262 Q4 | The authority policy, in whatever form, is a guarded path | - | [Authority](#authority) |
+| H263 Q3 | At step 7 the lease gets a Quint spec, checked with Apalache and driven against `team-core`'s lease code through `quint-connect` | - | [Verification](#verification) |
+| H263 Q5 | No property is to be proven for now, so Lean and Aeneas stay off the plan | - | [Verification](#verification) |
+| H263 L4-5 | Each typed machine is property-tested against its table and the Rust fold checked against the jq fold at step 2; `teamd` replays the whole ledger through the machines from step 3 | - | [Verification](#verification) |
+| H264, H265 | CodeGraph for workers: not the core's | - | [Decisions index](#decisions-index) |
+| H266 | A harness seam is a goal of the port: one adapter per harness behind the operations the team needs, the guard input contract the team's own format, the usage record the neutral form of a transcript, messaging a team MCP server | H168's count of two seams | [Ports and adapters](#ports-and-adapters) |
+| H267 Q1 | Discord stays the door, behind a clean seam, one door among possible others | - | [Ports and adapters](#ports-and-adapters) |
+| H267 Q2 | Answering a session's pending permission request remotely is kept on every harness and door | - | [Authority](#authority) |
+| H267 Q3 | Artifacts are not kept; the team builds its own | - | [Decisions index](#decisions-index) |
+| H267 Q4 | A model-judged tool-call check stays | H259's "not taken: a separate model checking every action's intent", as H272 Q8 rewords it | [Authority](#authority) |
+| H267 Q5 | A mixed team for a long time: workers move to another harness first, the coordinator and the assistant last | - | [After the core](#after-the-core) |
+| H269 Q7 | A permission request is answered through the door, as buttons, never by exposing a harness's own web UI | - | [Authority](#authority) |
+| H269 Q8 | The judged check runs on a small fast model, on only the calls the rules do not settle, at its accepted cost | - | [Authority](#authority) |
+| H269 Q9 | One OpenCode server per task, so per-task limits and confinement stay as they are | - | [The engine and its processes](#the-engine-and-its-processes) |
+| H269 Q10 | No API key budget now; the reviewer pilot runs on the Claude Agent provider first | - | [Decisions index](#decisions-index) |
+| H270, H275 | How this consolidation was queued: its planner, its place, its date | - | [Decisions index](#decisions-index) |
+| H271 Q1 | The seven principles are the test every core decision passes | - | [Principles](#principles) |
+| H271 Q2 | Decisions leave the doc for a decision log; the doc cites each once in the present tense; its tables and a decisions index are generated | H178's "decided since H1" list | [How it is kept](#how-it-is-kept) |
+| H271 Q3 | One append path during the port: bash's `ledger_append` calls the Rust append from step 2 and goes through `teamd` from step 3; the jq fold is the oracle until each read model's step deletes it | - | [Migration](#migration) |
+| H271 Q4 | Every ledger line carries a schema version from step 2's first event, with upcasters in `team-model`; the ledger is never rewritten | - | [The record](#the-record) |
+| H271 Q5 | How this consolidation is built and reviewed, and that it goes before the rule-registry task | H259's and H270's builder model | [Decisions index](#decisions-index) |
+| H272 Q6 | One human-facing concept, the door: a separate process on the API that renders asks and notices, collects attested words and carries conversation to a session | H178's "a conversation door, not a client of `teamd`"; the term "interface adapter" | [Ports and adapters](#ports-and-adapters) |
+| H272 Q7 | Platform gives only the process primitive, the harness adapter owns how sessions map onto processes, `team-core` owns one typed session machine, and the task is the unit of confinement | - | [The engine and its processes](#the-engine-and-its-processes) |
+| H272 Q8 | One authority model: every grant is an attested word of Daniel's, and tiers, taint, guards and the judged check only narrow; a permission answer is a single-use attestation | H259 not-taken's first line, now "no model that grants or checks Daniel's words" | [Authority](#authority) |
+| H272 Q9 | `sessions.jsonl`, hand-offs, topics and drills become ledger events, `waiting.json` and `notices.json` projections, `level.jsonl` a declared metric | - | [The record](#the-record) |
+| H272 QA | This doc carries the port-map line of `bin/lib/harness.sh`; every port step is queued after this consolidation | - | [The port map](#the-port-map) |
+| H273 Q10 | Notices and asks are typed items on `teamd`'s event stream that each door renders | H178's `Notifier` and `AskPresenter` traits | [Ports and adapters](#ports-and-adapters) |
+| H273 Q11 | Requests, attention items, notices and hand-offs share one item lifecycle; "the queue" is the task queue and "the inbox" what waits on Daniel | The terms "waiting" and "attention queue" | [The machines](#the-machines) |
+| H273 Q12 | The step plan is reordered, each step with a "needs" column naming earlier steps only; the hash chain is unanchored until step 7; the reviewer pilot is a measurement | H1 steps' place for the platform seam | [The order of work](#the-order-of-work) |
+| H273 Q13 | The Discord-named event kinds and the Discord fields become door-neutral at step 2, with an opaque reference and upcasters from the old names | - | [The record](#the-record) |
+| H273 Q14 | One template for every port; ports for the clock and timers, the link inbox's fetchers, Docker stacks, and the model provider and quota; `Vcs` its own port | H178's `Vcs` as a sibling inside Platform | [Ports and adapters](#ports-and-adapters) |
+| H279 | Bash work a core step replaces pauses until that step; each paused item, and each kept bash change that adds behaviour, has a line naming its requirement and the step that builds it | - | [The order of work](#the-order-of-work) |
+| H280 | A "prerequisite queued" condition, which starts a dependent task's planner once its prerequisite enters the merge queue, is not built now and is a proposal for the core, with a stacked build on the prerequisite's reviewed head as an option to weigh | - | [The order of work](#the-order-of-work) |
+| H289 Q2 | A fixed allowlist, never judgment, exempts a comment: lint directives, license headers and generated-file markers | - | [Crates and their rules](#crates-and-their-rules) |
+| H289 Q3 | Doc comments are comments, banned with the rest | - | [Crates and their rules](#crates-and-their-rules) |
+| H289 Q4 | No exception tag: a constant's source goes into its name or a named constant, a non-obvious decision into an ADR | - | [Crates and their rules](#crates-and-their-rules) |
+| H289 Q5 | A hack is never explained in a comment: it becomes a team queue item | - | [Crates and their rules](#crates-and-their-rules) |
+| H289 Q6 | A committed per-file comment-count baseline only goes down, zero for the Rust tree, with review holding the line until a checker exists | - | [Crates and their rules](#crates-and-their-rules) |
+| H289 Q7 | An ADR is in Conventioner's format and names the paths it governs, which a check verifies still exist | - | [Crates and their rules](#crates-and-their-rules) |
+| H289 Q8 | The Rust tree is born under a ban on code comments, ahead of the comment policy for the other codebases | - | [Crates and their rules](#crates-and-their-rules) |
+| H290 Q13 | The core forbids `unsafe` code in each crate, so no `// SAFETY:` comment arises; a crate that someday needs it is decided then | - | [Crates and their rules](#crates-and-their-rules) |
+| H290 Q14 | Test files fall under the comment rule; the fixtures under the repository's `tests/` are not the Rust tree | - | [Crates and their rules](#crates-and-their-rules) |
+| T648 Q1 | The doc has eighteen sections, and its data tables sit between markers, written by hand until the rule-registry task generates them | H178's sections | [How it is kept](#how-it-is-kept) |
+| T648 gap2 | One error type with four classes (refused, conflict, unavailable, bug), each with its exit code; an effect is retried only through its claim | - | [Effects and failure](#effects-and-failure) |
+| T648 gap4 | `teamd`'s own life: one writer task, an append of one write and one `fsync`, replay and reconcile before serving, one per machine, and no other writer when it is down | - | [The engine and its processes](#the-engine-and-its-processes) |
+| T648 gap5 | Each port has a fake and one contract suite that every adapter and the fake pass | - | [Ports and adapters](#ports-and-adapters) |
+| T648 gap7 | Diagnostics go to `teamd`'s log, never the ledger; health problems are derived from probes and events | - | [The engine and its processes](#the-engine-and-its-processes) |
+| T648 gap8 | Every entity has a team id, and an outside id is an opaque reference with its adapter's kind | - | [The record](#the-record) |
+| T648 Q3 | The API's principals and their verbs are one table; a work session has no socket and reports through the team's MCP server into an outbox | - | [Authority](#authority) |
+| T648 Q4 | Which machine is stored and which derived; an attention item is opened by a rule and its transitions are events | - | [The machines](#the-machines) |
+| T648 Q5 | `door-discord` is built at steps 4 and 6, every script of the port map has a step, and the Vcs port is step 3 | H178 req's "built after the core", for the Discord door | [The order of work](#the-order-of-work) |
+| T648 Q6 | The design carries no date | - | superseded |
+| T648 Q9 | Step 7 needs step 3 alone and is run straight after it, for 2026-12-18; a fresh machine's setup is step 8's, and step 8 needs 5 and 7 | T648 Q6; H168's order, macOS only after the whole core | [The order of work](#the-order-of-work) |
+| T648 Q7 | "Claim" is an effect's and a worker's message a report; "finding" is a review's; "hand-off" is between sessions and "lease handoff" between machines; "seam" is the general word, "port" and "the API" its two kinds | H1 d4's "claim" for a worker's report | [Glossary](#glossary) |
+| T648 Q8 | A test file holds the doc to four rules: no retired name, each decision cited once where it lands, each port in the template, each step needing earlier steps only | H178's "no CI check", for these four rules | [How it is kept](#how-it-is-kept) |
+| T677 c | The rule registry, linked decisions and the doc tables' checks are designed into the core and built by its steps, not in bash first | H262 Q1's "layers 1 to 3 now, in bash" | [Verification](#verification) |
+| T677 Q6 | The rule registry and `team check` are built at step 5, beside the engine checks | T648 Q1's "written by hand until the rule-registry task generates them" | [The order of work](#the-order-of-work) |
+| T677 Q7 | The decisions index stays written by hand, and is checked | H271 Q2's "a decisions index generated" | [How it is kept](#how-it-is-kept) |
+| T677 Q8 | A decision's hand-off carries its links as two body lines until step 6 makes them the item's fields | - | [The machines](#the-machines) |
+| T677 Q9 | A workspace test from step 3 holds the Rust tree's whole-line comments and its lints until the comment checker | - | [Crates and their rules](#crates-and-their-rules) |
+
+<!-- /data: decisions -->

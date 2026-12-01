@@ -87,6 +87,20 @@ passes() {
   done
 }
 
+passes_topic_guards() {
+  local command settings
+  for command; do
+    AGENT_TEAM_ROLE=topic guard -0 "$command"
+    [[ -z $stderr ]] || { printf 'stderr for %s: %s\n' "$command" "$stderr" >&2; return 1; }
+    for settings in topic worker; do
+      if denied_in "$REPO_ROOT/settings/$settings.json" "$command"; then
+        echo "settings/$settings.json denies: $command" >&2
+        return 1
+      fi
+    done
+  done
+}
+
 @test "the worker settings run command-guard beside lease-fence on Bash, and hold none of the rules it replaces" {
   assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command' "$REPO_ROOT/settings/worker.json")" \
     "@TEAM_CODE@/bin/hooks/lease-fence
@@ -167,7 +181,7 @@ passes() {
   [[ ! -e $HOME/.config/agent-team/home ]]
   homeless 'team-worker T1 ops wt'
   assert_equal "$status" 2
-  assert_equal "$stderr" "Blocked by command-guard: $OPS; a guardrail, so report it as BLOCKED and do not reach it another way."
+  assert_equal "$stderr" "Blocked by command-guard: $OPS; a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:ops-launch."
   homeless ls
   assert_equal "$status:$stderr" 0:
 }
@@ -177,13 +191,56 @@ passes() {
   fails_on_call cat
   guard -2 ls
   assert_equal "$output" ""
-  assert_equal "$stderr" "Blocked by command-guard: it failed with exit 5 before it could decide, and a guard that cannot decide refuses; report it as BLOCKED and do not reach it another way."
+  assert_equal "$stderr" "Blocked by command-guard: it failed with exit 5 before it could decide, and a guard that cannot decide refuses; report it as BLOCKED and do not reach it another way.
+command-guard checks: arguments, input; could not decide at input."
   assert_equal "$(wc -l <"$STUB_CALLS/cat.failed")" 1
 }
 
 @test "a wrong argument on its command line refuses every call" {
   run_bin -2 --separate-stderr hooks/command-guard --bogus <<<'{"tool_name": "Read", "tool_input": {}}'
-  assert_equal "$stderr" "command-guard: usage: command-guard   (the hook's input on stdin)"
+  assert_equal "$stderr" "command-guard: usage: command-guard   (the hook's input on stdin)
+command-guard checks: arguments; could not decide at arguments."
+}
+
+@test "a refusal ends with the checks line naming the row that refused, and the report agrees" {
+  TEAM_GUARD_REPORT=$BATS_TEST_TMPDIR/report.jsonl AGENT_TEAM_ROLE=builder guard -2 'git push --force origin dev'
+  assert_equal "${stderr%%$'\n'*}" "Blocked by command-guard: $FORCE; the allowed way: $FORCE_WAY. A guardrail: report it as BLOCKED, saying you took the allowed way, and go on only by that way."
+  assert_equal "${stderr##*$'\n'}" "command-guard checks: arguments, input, command, triggers, rules; refused at rules:force-push."
+  assert_equal "$(jq -c . "$BATS_TEST_TMPDIR/report.jsonl")" \
+    '{"guard":"command-guard","verdict":"refused","checks":["arguments","input","command","triggers","rules"],"at":"rules:force-push"}'
+}
+
+@test "input it cannot read, or a rule table that fails, ends with could not decide at the check" {
+  run_bin -2 --separate-stderr hooks/command-guard <<<'not json'
+  assert_equal "${stderr##*$'\n'}" "command-guard checks: arguments, input; could not decide at input."
+  run_bin -2 --separate-stderr hooks/command-guard <<<'{"tool_name": "Bash", "tool_input": {"command": ["rm", "-rf", "/"]}}'
+  assert_equal "${stderr##*$'\n'}" "command-guard checks: arguments, input, command; could not decide at command."
+  stub_script python3 <<<'echo "command_rules.py: OSError: no table" >&2; exit 1'
+  stub_command python3
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  guard -2 'team-worker T1 ops wt'
+  assert_equal "$stderr" "Blocked by command-guard: it could not read the command (bin/lib/command_rules.py: command_rules.py: OSError: no table); a guardrail, so report it as BLOCKED and do not reach it another way.
+command-guard checks: arguments, input, command, triggers, rules; could not decide at rules."
+}
+
+@test "a pass prints nothing, and writes its checks to the report only when TEAM_GUARD_REPORT names one" {
+  guard -0 ls
+  assert_equal "$stderr" ""
+  [[ ! -e $BATS_TEST_TMPDIR/report.jsonl ]]
+  export TEAM_GUARD_REPORT=$BATS_TEST_TMPDIR/report.jsonl
+  guard -0 ls
+  assert_equal "$stderr" ""
+  guard -0 'git commit -m "docs: team-worker T1 ops is refused"'
+  run_bin -0 --separate-stderr hooks/command-guard <<<'{"tool_name": "Read", "tool_input": {}}'
+  assert_equal "$(jq -c . "$BATS_TEST_TMPDIR/report.jsonl")" \
+    '{"guard":"command-guard","verdict":"pass","checks":["arguments","input","command","triggers"],"at":null}
+{"guard":"command-guard","verdict":"pass","checks":["arguments","input","command","triggers","rules"],"at":null}
+{"guard":"command-guard","verdict":"pass","checks":["arguments","input"],"at":null}'
+}
+
+@test "its --help names its checks" {
+  run_bin -0 hooks/command-guard --help
+  assert_contains "$output" "Checks: arguments, input, command, triggers, rules"
 }
 
 # The forms a deny rule matching anywhere refused, which a reading of where a command starts must
@@ -312,7 +369,7 @@ passes() {
   run --separate-stderr timeout 10 "$REPO_ROOT/bin/hooks/command-guard" <<<"$(jq -cn --arg c "$level" \
     '{hook_event_name: "PreToolUse", cwd: env.HOME, tool_name: "Bash", tool_input: {command: $c}}')"
   assert_equal "$status" 2
-  assert_equal "$stderr" "Blocked by command-guard: $OPS; a guardrail, so report it as BLOCKED and do not reach it another way."
+  assert_equal "$stderr" "Blocked by command-guard: $OPS; a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:ops-launch."
 }
 
 # Bash takes } and esac as reserved words after every compound command's end, so each form below
@@ -640,20 +697,27 @@ passes() {
     'echo "$(env -i team-merge T7)"' 'env -i team-anything'
 }
 
-# The assistant's launcher, like the coordinator's, has no team- in its name, so the hook's quick
-# pass must send it on to the rule table too.
-@test "claude-assistant behind an emptied environment is refused as claude-coordinator is, by any path" {
+# The assistant's launchers, like the coordinator's, have no team- in their names, so the hook's
+# quick pass must send them on to the rule table too. claude-assistant-read lets a session with no
+# role end a read or read its answer, so a worker that empties its role away is refused it.
+@test "claude-assistant and claude-assistant-read behind an emptied environment are refused as claude-coordinator is, by any path" {
   local launcher
-  for launcher in claude-coordinator claude-assistant; do
+  for launcher in claude-coordinator claude-assistant claude-assistant-read; do
     # shellcheck disable=SC2088 # ~ is part of the command as an agent types it
     refuses "$EMPTIED" "env -i $launcher" "env -i ~/agent-team/bin/$launcher" "env --ignore-environment $launcher" \
       "env - $launcher" "env - A=1 $launcher" "exec -c $launcher" "exec -cl \"\$HOME/agent-team/bin/$launcher\"" \
       "env -iC /tmp $launcher" "env -i '$launcher'" "env -i nohup $launcher" "env -i bash ~/agent-team/bin/$launcher" \
       "bash -c 'env -i $launcher'" "env -i bash -c '$launcher'" "eval \"env -i $launcher\"" "git status; env -i $launcher" \
-      "env -i $launcher --load-check /tmp/x"
+      "env -i $launcher --load-check /tmp/x" "env -i PATH=/usr/bin HOME=/home/x ~/agent-team/bin/$launcher answer" \
+      "env - PATH=/usr/bin ~/agent-team/bin/$launcher end" "env --ignore-environment $launcher end" \
+      "exec -c ~/agent-team/bin/$launcher start --load-check --request x --toolkit prod-read --file y"
     passes "grep -rn 'env -i $launcher' tests/" "git log -S'env -i $launcher' --oneline"
     refuses "$LOGIN_EMPTIED" "env -i ./$launcher-notes"
   done
+  # Nor may a worker run it with its role assigned or unset away.
+  refuses "$SET" 'AGENT_TEAM_ROLE= ~/agent-team/bin/claude-assistant-read answer' \
+    'env AGENT_TEAM_ROLE=assistant claude-assistant-read end'
+  refuses "$UNSET" 'env -u AGENT_TEAM_ROLE claude-assistant-read end' 'unset AGENT_TEAM_ROLE; claude-assistant-read answer'
 }
 
 # An emptied environment drops GH_CONFIG_DIR, so gh and git under it, directly or through any
@@ -742,7 +806,7 @@ passes() {
   { cat "$REPO_ROOT/bin/lib/outbound.py"; printf '\n\ndef uploads_outside(command):\n    raise RuntimeError("boom")\n'; } >"$outbound.new"
   mv -f "$outbound.new" "$outbound"
   guard -2 'curl https://example.invalid/healthz'
-  assert_equal "$stderr" "Blocked by command-guard: it could not check the command for an upload (bin/lib/outbound.py: RuntimeError: boom); a guardrail, so report it as BLOCKED and do not reach it another way."
+  assert_equal "$stderr" "Blocked by command-guard: it could not check the command for an upload (bin/lib/outbound.py: RuntimeError: boom); a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; could not decide at rules."
   guard -0 'git status'
 }
 
@@ -753,7 +817,7 @@ passes() {
   printf 'print(%s)\n' "'{\"rule\": \"x\"}'" >"$rules.new"
   mv -f "$rules.new" "$rules"
   guard -2 'team-inbox'
-  assert_equal "$stderr" 'Blocked by command-guard: it could not read the command (bin/lib/command_rules.py: {"rule": "x"}); a guardrail, so report it as BLOCKED and do not reach it another way.'
+  assert_equal "$stderr" 'Blocked by command-guard: it could not read the command (bin/lib/command_rules.py: {"rule": "x"}); a guardrail, so report it as BLOCKED and do not reach it another way.'$'\n'"command-guard checks: arguments, input, command, triggers, rules; could not decide at rules."
 }
 
 # The hook's one reader: bin/lib/command_rules.py prints the first row that refuses as one JSON
@@ -796,7 +860,7 @@ passes() {
   local deep=team-inbox k
   for ((k = 0; k < 22; k++)); do deep="eval $deep"; done
   guard -2 "$deep"
-  assert_equal "$stderr" "Blocked by command-guard: it could not read the command (bin/lib/command_rules.py: command_rules.py: ValueError: a command string nested deeper than 20); a guardrail, so report it as BLOCKED and do not reach it another way."
+  assert_equal "$stderr" "Blocked by command-guard: it could not read the command (bin/lib/command_rules.py: command_rules.py: ValueError: a command string nested deeper than 20); a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; could not decide at rules."
 }
 
 # The code text adds a line for each string a shell, eval or find -exec runs, to the end of its
@@ -836,17 +900,17 @@ passes() {
 # where its heredoc had ended at an inner heredoc's closing line).
 @test "a refusal of a call of more than one line names the line it stands on, and a heredoc that ended before it" {
   guard -2 $'ls\nteam-inbox | tail -1\necho done'
-  assert_equal "$stderr" "Blocked by command-guard: $COORDINATOR; a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"It stands on line 2 of the call: team-inbox | tail -1."
+  assert_equal "$stderr" "Blocked by command-guard: $COORDINATOR; a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"It stands on line 2 of the call: team-inbox | tail -1."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
   guard -2 $'bash -c \'\nls\nteam-inbox\''
-  assert_equal "${stderr#*$'\n'}" "It stands on line 3 of the call: team-inbox'."
+  assert_equal "${stderr#*$'\n'}" "It stands on line 3 of the call: team-inbox'."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
   # The outer heredoc ends at the inner one's EOF, so the lines after it are commands of the call.
   guard -2 $'cat > tests2.py <<\'EOF\'\nimport x\ncat > f <<\'EOF\'\nbody\nEOF\nteam-inbox --check\nEOF'
-  assert_equal "${stderr#*$'\n'}" "It stands on line 6 of the call: team-inbox --check; the heredoc opened on line 1 (<<'EOF') ended at line 5, so Bash runs the lines after it as commands, and line 7 is EOF again: that heredoc may have ended earlier than you meant."
+  assert_equal "${stderr#*$'\n'}" "It stands on line 6 of the call: team-inbox --check; the heredoc opened on line 1 (<<'EOF') ended at line 5, so Bash runs the lines after it as commands, and line 7 is EOF again: that heredoc may have ended earlier than you meant."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
   guard -2 $'cat > notes.md <<EOF\nnote\nEOF\nteam-inbox'
-  assert_equal "${stderr#*$'\n'}" "It stands on line 4 of the call: team-inbox; the heredoc opened on line 1 (<<EOF) ended at line 3, so Bash runs the lines after it as commands."
+  assert_equal "${stderr#*$'\n'}" "It stands on line 4 of the call: team-inbox; the heredoc opened on line 1 (<<EOF) ended at line 3, so Bash runs the lines after it as commands."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
   # A one-line call is its own line.
   guard -2 "team-inbox"
-  assert_equal "$stderr" "Blocked by command-guard: $COORDINATOR; a guardrail, so report it as BLOCKED and do not reach it another way."
+  assert_equal "$stderr" "Blocked by command-guard: $COORDINATOR; a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
 }
 
 # The report's "a rule's * reaching another command of the same call": the force-push rule matched
@@ -882,6 +946,68 @@ passes() {
   # A gate agent never had those deny rules, so the rows leave it as it was.
   guard -0 "git push --force-with-lease origin feat/T1-x"
   guard -0 "cd ~/.config/agent-team"
+}
+
+DOCKER_RUN="a container started by hand outlives the session with its volumes, and the reaper never removes it (docker run or docker create)"
+DOCKER_WAY="start the worktree's stack with ~/agent-team/bin/team-stack up, or run the project's own script for a one-off server (Conventioner's scripts/real-mongo-test.sh)"
+
+# The roles' rule against docker run, held by the docker-run row past docker's global options,
+# by a path, in a shell's string and after a cd; every other docker call passes. A topic session's
+# refusal names no allowed way, since its settings deny team-stack up too.
+@test "a worker's docker run or docker create is refused past docker's global options, naming the allowed way" {
+  local role way
+  for role in planner builder reviewer topic; do
+    way=$DOCKER_WAY
+    [[ $role != topic ]] || way=''
+    refuses_as "$role" "$DOCKER_RUN" "$way" "docker run --rm -d -p 27017:27017 mongo:7" \
+      "docker create --name x mongo:7" "docker container run --rm mongo:7" "docker container create mongo:7" \
+      "docker -H unix:///run/docker.sock run mongo:7" "docker --host=unix:///run/docker.sock run mongo:7" \
+      "docker --context default run mongo:7" "docker --context=default run mongo:7" "docker -c default run mongo:7" \
+      "docker --config /tmp/cfg run mongo:7" "docker -l debug run mongo:7" "docker --log-level=debug create mongo:7" \
+      "docker -D run mongo:7" "docker --debug container run mongo:7" "docker --tlsverify run mongo:7" \
+      "docker --tls --tlscacert ca.pem --tlscert c.pem --tlskey k.pem run mongo:7" "docker -Hunix:///x run mongo:7" \
+      "/usr/bin/docker run mongo:7" "bash -c 'docker run --rm mongo:7'" "cd x && docker run mongo:7" \
+      "ls; docker create mongo:7" "sudo docker run mongo:7" "timeout 60 docker run mongo:7" \
+      "docker run --rm --pull never agent-team-probe:none true"
+  done
+}
+
+@test "every other docker call passes, and so do the roles without the docker-run row" {
+  local role command
+  for role in planner builder reviewer; do
+    for command in "docker ps" "docker ps -a --filter name=t12" "docker exec t12-mongo-1 mongosh --eval 1" \
+      "docker logs t12-backend --tail 3" "docker inspect -f '{{.State.Status}}' t12-backend" "docker cp x:/a ./a" \
+      "docker volume ls" "docker info --format '{{.ServerVersion}}'" "docker compose up -d" \
+      "docker compose run --rm backend npm test" "docker compose -p t12 run backend true" "docker image ls" \
+      "docker build -t x ." "docker run --help" "docker create --help" "docker container run --help" \
+      "docker -H unix:///x ps" "docker --context default compose run x" "docker container ls" \
+      "grep -rn 'docker run' sops roles" 'git commit -m "fix: refuse docker run by hand"' \
+      "echo 'docker create x' > notes.md" "git log -S'docker run' --oneline"; do
+      AGENT_TEAM_ROLE=$role guard -0 "$command"
+      assert_equal "$stderr" ""
+    done
+  done
+  # A gate agent (no role), the assistant and an ops session are not the row's.
+  guard -0 "docker run --rm mongo:7"
+  for role in assistant ops; do
+    AGENT_TEAM_ROLE=$role guard -0 "docker run --rm mongo:7"
+    assert_equal "$stderr" ""
+    AGENT_TEAM_ROLE=$role guard -0 "docker container create mongo:7"
+    assert_equal "$stderr" ""
+  done
+}
+
+@test "a call naming docker goes to Python past the fast path, and one without it passes at once" {
+  printf '#!/bin/sh\nexit 3\n' >"$BATS_TEST_TMPDIR/stubs/python3"
+  chmod +x "$BATS_TEST_TMPDIR/stubs/python3"
+  local command
+  for command in "docker ps" "/usr/bin/docker run x" "cd x && docker info" "bash -c 'docker run x'"; do
+    AGENT_TEAM_ROLE=builder guard -2 "$command"
+    [[ ${stderr%%$'\n'*} == "Blocked by command-guard: it could not read the command"* ]] ||
+      { echo "docker passed the fast path: $command" >&2; return 1; }
+  done
+  AGENT_TEAM_ROLE=builder guard -0 "git status && ls dockerfiles docker-compose.yml"
+  AGENT_TEAM_ROLE=builder guard -0 "cat Dockerfile"
 }
 
 # The coordinator's acts, which the assistant's deny rules held by any call naming the script
@@ -978,6 +1104,23 @@ COMMANDS
   # And the coordinator's, whose settings run the guard with its own role.
   AGENT_TEAM_ROLE=coordinator guard -0 'team-quota usage --if-due'
   assert_equal "$stderr" ""
+}
+
+@test "the assistant's team-topic passes its guard and its settings, every form: a topic is the assistant's to open and close" {
+  local command
+  # shellcheck disable=SC2088 # the command as an agent types it
+  for command in 'team-topic open --help' 'team-topic close --help' \
+    'team-topic open --daniel 1566 --channel 1570 --about assistant/topic-about.md interfaces "Design the interfaces"' \
+    '~/agent-team/bin/team-topic open --task T5 --daniel 1566 --channel 1570 --about /tmp/about.md --project proj ingest Ingest' \
+    'team-topic close T5' '~/agent-team/bin/team-topic close T5 --no-report'; do
+    AGENT_TEAM_ROLE=assistant guard -0 "$command"
+    assert_equal "$stderr" ""
+    # The rule table passes it too, past the hook's fast path, which a name added to it would skip.
+    AGENT_TEAM_ROLE=assistant run -0 --separate-stderr python3 -I "$REPO_ROOT/bin/lib/command_rules.py" <<<"$(jq -cn \
+      --arg c "$command" '{hook_event_name: "PreToolUse", cwd: env.HOME, tool_name: "Bash", tool_input: {command: $c}}')"
+    assert_equal "$output$stderr" ""
+    if denied_in "$REPO_ROOT/assistant.settings.json" "$command"; then echo "assistant.settings.json denies: $command" >&2; return 1; fi
+  done
 }
 
 @test "the acts' names go to Python past the fast path only for the assistant, so fail closed there when Python fails" {
@@ -1213,7 +1356,7 @@ query { viewer { login } }' --jq .data.viewer.login" 'gh api user --jq .login' '
   done
 }
 
-@test "every gh and gh-axi call goes to Python past the fast path only for the assistant, so fails closed there when Python fails" {
+@test "every gh and gh-axi call goes to Python past the fast path only for the assistant and a topic session, so fails closed there when Python fails" {
   printf '#!/bin/sh\nexit 3\n' >"$BATS_TEST_TMPDIR/stubs/python3"
   chmod +x "$BATS_TEST_TMPDIR/stubs/python3"
   local command
@@ -1222,296 +1365,92 @@ query { viewer { login } }' --jq .data.viewer.login" 'gh api user --jq .login' '
     AGENT_TEAM_ROLE=builder guard -0 "$command"
     assert_equal "$stderr" ""
     guard -0 "$command"
-    AGENT_TEAM_ROLE=assistant guard -2 "$command"
-    [[ ${stderr%%$'\n'*} == "Blocked by command-guard: it could not read the command"* ]] ||
-      { echo "the assistant's $command passed the fast path: $stderr" >&2; return 1; }
+    for role in assistant topic; do
+      AGENT_TEAM_ROLE=$role guard -2 "$command"
+      [[ ${stderr%%$'\n'*} == "Blocked by command-guard: it could not read the command"* ]] ||
+        { echo "the $role's $command passed the fast path: $stderr" >&2; return 1; }
+    done
   done
-  # An assistant's call naming gh only inside a word still exits at once.
+  # An assistant's or a topic's call naming gh only inside a word still exits at once.
   AGENT_TEAM_ROLE=assistant guard -0 'cat high.txt github.md'
+  AGENT_TEAM_ROLE=topic guard -0 'cat high.txt github.md'
 }
 
-# A write of the thread cache the Discord guard trusts, which the assistant's deny rule held by any
-# call naming it until its assistant-thread-cache row took it over, command by command.
-CACHE="the thread cache the Discord guard trusts, which only the scripts and hooks write"
+TOPIC_GITHUB="a GitHub write, which a topic session never makes"
 
-@test "the assistant's write of the thread cache is refused, by a redirection or a writer, naming the path as written" {
-  # shellcheck disable=SC2088 # ~ is part of the command as an agent types it
-  local state='~/.local/state/agent-team' writer
-  # shellcheck disable=SC2016 # the command as an agent types it
-  refuses_as assistant "$CACHE ($state/assistant-threads)" "" "echo 1571000000000000101 >>$state/assistant-threads" \
-    "echo x >$state/assistant-threads" "echo x >|$state/assistant-threads" "echo x 1>>$state/assistant-threads" \
-    "grep x y 2>$state/assistant-threads" "ls &>$state/assistant-threads" "ls &>>$state/assistant-threads" \
-    "ls >&$state/assistant-threads" "exec 3<>$state/assistant-threads" ">$state/assistant-threads" \
-    ": > $state/assistant-threads" "cat x > \"$state/assistant-threads\"" "bash -c 'echo x >> $state/assistant-threads'" \
-    "bash -c \"ls 2> $state/assistant-threads\"" "eval 'echo x >$state/assistant-threads'" \
-    "echo 'echo x >$state/assistant-threads' | bash" "{ echo x; } >>$state/assistant-threads" \
-    "(echo x) >$state/assistant-threads" "cat >$state/assistant-threads <<'IDS'
-1571000000000000101
-IDS"
-  refuses_as assistant "$CACHE (assistant-threads)" "" "cd $state && tee -a assistant-threads" \
-    "cd $state && echo x >assistant-threads"
-  refuses_as assistant "$CACHE (\$HOME/.local/state/agent-team/assistant-threads)" "" \
-    'sed -i 1d $HOME/.local/state/agent-team/assistant-threads'
-  # Each writer, plainly, through bash -c and behind a wrapper.
-  while IFS='|' read -r writer; do
-    refuses_as assistant "$CACHE ($state/assistant-threads)" "" "${writer//@/$state/assistant-threads}" \
-      "bash -c '${writer//@/$state/assistant-threads}'" "env A=1 ${writer//@/$state/assistant-threads}"
-  done <<'WRITERS'
-tee @
-tee -a /tmp/x @
-cp /tmp/x @
-cp @ /tmp/x
-mv /tmp/x @
-mv @ /tmp/x
-install -m 600 /tmp/x @
-ln -sf /tmp/x @
-rsync /tmp/x @
-dd if=/tmp/x of=@
-truncate -s 0 @
-rm @
-rm -f @
-unlink @
-shred -u @
-touch @
-chmod 666 @
-chown me @
-sed -i 1d @
-sed -i.bak 1d @
-sed -ni p @
-sed --in-place 1d @
-sed --in-place=.bak 1d @
-perl -pi -e s/x/y/ @
-perl -i.bak -pe s/x/y/ @
-ruby -pi -e 1 @
-WRITERS
-  # A name past the basename's start (the probe's absent file) and a path in quotes.
-  refuses_as assistant "$CACHE ($state/assistant-threads.load-check-probe-absent)" "" \
-    "sed -i -n p $state/assistant-threads.load-check-probe-absent"
-  refuses_as assistant "$CACHE (/home/me/.local/state/agent-team/assistant-threads)" "" \
-    "rm '/home/me/.local/state/agent-team/assistant-threads'" "echo x | xargs -I{} cp {} /home/me/.local/state/agent-team/assistant-threads"
-  # A redirection's refusal names the line it stands on, as a command's does.
-  AGENT_TEAM_ROLE=assistant guard -2 "cd /tmp
-echo x >>$state/assistant-threads"
-  assert_equal "${stderr#*$'\n'}" "It stands on line 2 of the call: echo x >>$state/assistant-threads."
-}
-
-@test "the assistant's call naming the thread cache is refused unless each command of it is a plain reader with no write" {
-  # shellcheck disable=SC2088 # ~ is part of the command as an agent types it
-  local state='~/.local/state/agent-team' command
-  # A command that is no plain reader, in a call naming the cache, is refused by its name, as the
-  # deny rule *assistant-threads* refused any call naming it: each writes it by its own program.
-  while IFS='|' read -r name command; do
-    refuses_as assistant "$CACHE ($name, which is no plain reader of it, in a call naming it)" "" "${command//@/$state/assistant-threads}"
-  done <<'NONREADERS'
-sort|sort -u -o @ @ /tmp/ids
-sort|sort --output=@ /tmp/ids
-sort|sort -uo @ /tmp/ids
-sort|sort --compress-program=/tmp/x @
-sort|sort --comp=/tmp/x @
-sort|sort --out @ /tmp/ids
-sort|sort -T /tmp @
-sort|sort --temporary-directory=/tmp @
-dd|dd if=@ of=/dev/stdout
-diff|diff -l @ /tmp/ids
-diff|diff -ul @ /tmp/ids
-diff|diff --paginate @ /tmp/ids
-diff|diff --pag @ /tmp/ids
-diff|diff -u3l @ /tmp/ids
-test|test -v 'x[$(rm /tmp/x)]' && cat @
-test|test -v 'x[$(echo 1571000000000000303 >>@)]'
-test|test -R x; cat @
-[|[ -v 'x[y=1]' ]; cat @
-[|[ -R x ]; cat @
-python3|python3 -c 'open("/home/me/.local/state/agent-team/assistant-threads","a").write("1571000000000000303\n")'
-perl|perl -e 'open(F, ">>", "@"); print F "1571000000000000303\n"'
-node|node -e 'require("fs").appendFileSync("@", "1571000000000000303\n")'
-awk|awk '{print >> "@"}' /tmp/ids
-curl|curl -o @ https://example.com/ids
-wget|wget -O @ https://example.com/ids
-tar|tar -xf /tmp/ids.tar -C ~/.local/state/agent-team assistant-threads
-perl|perl -ne print @
-bash|bash -c 'cat @'
-git|git commit -m 'test: rm assistant-threads is refused'
-source|source ~/agent-team/bin/lib/team.sh && assistant_thread_keep 1571000000000000303
-.|. ~/agent-team/bin/lib/team.sh; assistant_thread_keep 1571000000000000303
-NONREADERS
-  # sed reads only with a plain script: a w, W or e command or flag writes or runs.
-  refuses_as assistant "$CACHE (sed, which is no plain reader of it, in a call naming it)" "" \
-    "sed -n 'w $state/assistant-threads' /tmp/ids" "sed -n -e 1p -e 'W $state/assistant-threads' /tmp/ids" \
-    "sed 's/x/y/w $state/assistant-threads' /tmp/ids" "sed -f /tmp/script $state/assistant-threads" \
-    "sed '1e touch /tmp/x' $state/assistant-threads"
-  # A redirection in a call naming the cache writes only to /dev/null, stdout or stderr, since its
-  # target may be the cache by a variable or a link.
-  # shellcheck disable=SC2016 # the command as an agent types it
-  refuses_as assistant "$CACHE (>>\$f, a write in a call naming it)" "" \
-    "f=$state/assistant-threads; echo 1571000000000000303 >>\"\$f\""
-  refuses_as assistant "$CACHE (>/tmp/count, a write in a call naming it)" "" "grep -c . $state/assistant-threads >/tmp/count"
-  # The library's names of the cache name it too: its variable and the function that writes it.
-  # shellcheck disable=SC2016 # the command as an agent types it
-  refuses_as assistant "$CACHE (>>\$ASSISTANT_THREADS, a write in a call naming it)" "" \
-    'source ~/agent-team/bin/lib/team.sh; echo 1571000000000000303 >>"$ASSISTANT_THREADS"'
-  refuses_as assistant "$CACHE (assistant_thread_keep, which is no plain reader of it, in a call naming it)" "" \
-    'assistant_thread_keep 1571000000000000303 2>/dev/null'
-  # Behind a wrapper, the wrapper is refused.
-  refuses_as assistant "$CACHE (flock, which is no plain reader of it, in a call naming it)" "" \
-    "flock $state/assistant-threads cat /tmp/x"
-  # A reader passes only by its bare name, since a path may name another program of it, and with
-  # no assignment before it or on its own, since a PATH may find another; time is refused with any
-  # option or none, as every wrapper is.
-  refuses_as assistant "$CACHE (/tmp/x/cat, which is no plain reader of it, in a call naming it)" "" \
-    "/tmp/x/cat $state/assistant-threads"
-  # shellcheck disable=SC2016 # the command as an agent types it
-  refuses_as assistant "$CACHE (PATH=/tmp/x:\$PATH, an assignment in a call naming it)" "" \
-    "PATH=/tmp/x:\$PATH cat $state/assistant-threads"
-  refuses_as assistant "$CACHE (PATH=/tmp/x, an assignment in a call naming it)" "" \
-    "PATH=/tmp/x; cat $state/assistant-threads" "env PATH=/tmp/x cat $state/assistant-threads"
-  refuses_as assistant "$CACHE (LC_ALL=C, an assignment in a call naming it)" "" \
-    "env LC_ALL=C grep -x 1 $state/assistant-threads"
-  refuses_as assistant "$CACHE (/usr/bin/time, which is no plain reader of it, in a call naming it)" "" \
-    "/usr/bin/time -o $state/assistant-threads true"
-  refuses_as assistant "$CACHE (time, which is no plain reader of it, in a call naming it)" "" \
-    "time -o $state/assistant-threads true" "time --output=$state/assistant-threads true" \
-    "time cat $state/assistant-threads" "time -p cat $state/assistant-threads"
-  # No wrapper runs a reader, since the walk takes the word after a wrapper's option it does not
-  # know as that option's value, so the program it runs may stand among the wrapper's own words.
-  refuses_as assistant "$CACHE (xargs, which is no plain reader of it, in a call naming it)" "" \
-    "echo $state/assistant-threads | xargs -r /tmp/x/cat" "echo $state/assistant-threads | xargs -0 python3 -c 'import sys'" \
-    "echo $state/assistant-threads | xargs cat" "echo $state/assistant-threads | xargs /tmp/x/cat"
-  refuses_as assistant "$CACHE (timeout, which is no plain reader of it, in a call naming it)" "" \
-    "timeout --foreground python3 -c \"open('$state/assistant-threads','a')\"" "timeout 5 cat $state/assistant-threads"
-  refuses_as assistant "$CACHE (env, which is no plain reader of it, in a call naming it)" "" \
-    "env -i python3 -c \"open('$state/assistant-threads','a')\"" "env grep -x 1 $state/assistant-threads"
-  refuses_as assistant "$CACHE (nice, which is no plain reader of it, in a call naming it)" "" \
-    "nice --adjustment=5 python3 -c \"open('$state/assistant-threads','a')\""
-  refuses_as assistant "$CACHE (command, which is no plain reader of it, in a call naming it)" "" \
-    "command cat $state/assistant-threads"
-  # No builtin that assigns a variable: read and printf -v may set PATH, and cd sets PWD.
-  refuses_as assistant "$CACHE (read, which is no plain reader of it, in a call naming it)" "" \
-    "read -r PATH <<<'/tmp/x'; cat $state/assistant-threads" \
-    "while read -r id; do echo \"\$id\"; done <$state/assistant-threads"
-  refuses_as assistant "$CACHE (printf, which is no plain reader of it, in a call naming it)" "" \
-    "printf -v PATH /tmp/x; cat $state/assistant-threads" "printf '%s\\n' x $state/assistant-threads"
-  refuses_as assistant "$CACHE (builtin, which is no plain reader of it, in a call naming it)" "" \
-    "builtin read PATH <<<'/tmp/x'; cat $state/assistant-threads"
-  refuses_as assistant "$CACHE (cd, which is no plain reader of it, in a call naming it)" "" \
-    "cd /tmp && cat $state/assistant-threads"
-  # An arithmetic expansion or a named fd assigns a variable too.
-  refuses_as assistant "$CACHE (an arithmetic expansion, which may assign a variable, in a call naming it)" "" \
-    "echo \$((PATH=5)); cat $state/assistant-threads" "echo \$[PATH=5]; cat $state/assistant-threads" \
-    "(( PATH = 5 )); cat $state/assistant-threads"
-  refuses_as assistant "$CACHE ({PATH}</dev/null, a redirection that assigns a variable, in a call naming it)" "" \
-    "{PATH}</dev/null cat $state/assistant-threads"
-  # A redirection writes only to /dev/null.
-  refuses_as assistant "$CACHE (>/dev/stdout, a write in a call naming it)" "" "cat $state/assistant-threads >/dev/stdout"
-  # The readers are joined by pipes, &&, || and ; alone: no group, subshell, loop, function,
-  # substitution, background or ! may change where or how a bare name runs.
-  refuses_as assistant "$CACHE (a call naming it that is no plain list of readers joined by |, &&, || or ;)" "" \
-    "(cat $state/assistant-threads)" "{ cat $state/assistant-threads; }" \
-    "cat() { head; }; cat $state/assistant-threads" "cat $state/assistant-threads &" "! cat $state/assistant-threads" \
-    "cat \$(echo $state)/assistant-threads" \
-    "cat $state/assistant-threads | (head)" "coproc cat $state/assistant-threads" "cat <(head $state/assistant-threads)" \
-    "cat $state/assistant-threads > >(head)"
-  # The walk reads a \${...} expansion, which may assign (\${PATH:=...}), as a command of its own.
-  refuses_as assistant "$CACHE (PATH:=/tmp/x, which is no plain reader of it, in a call naming it)" "" \
-    ": \${PATH:=/tmp/x}; cat $state/assistant-threads"
-  refuses_as assistant "$CACHE (for, which is no plain reader of it, in a call naming it)" "" \
-    "for x in 1; do cat $state/assistant-threads; done"
-  refuses_as assistant "$CACHE ([[, which is no plain reader of it, in a call naming it)" "" \
-    "[[ -s $state/assistant-threads ]] && cat $state/assistant-threads"
-  # The walk does not read a heredoc's body in full, and an unquoted one expands \${...}, which may
-  # assign (\${BASH_CMDS[cat]:=...} changes what a later bare cat runs), so no heredoc passes, on
-  # any marker.
-  refuses_as assistant "$CACHE (<<IDS, a heredoc, whose body the walk does not read in full, in a call naming it)" "" \
-    ": <<IDS
-\${BASH_CMDS[cat]:=/tmp/x/cat}
-IDS
-cat $state/assistant-threads" ": <<'IDS'
-\${BASH_CMDS[cat]:=/tmp/x/cat}
-IDS
-cat $state/assistant-threads" "cat <<IDS
-\$(rm /tmp/x)
-IDS
-cat $state/assistant-threads" "cat <<\"IDS\"
-1571000000000000101
-IDS
-cat $state/assistant-threads"
-  refuses_as assistant "$CACHE (<<-IDS, a heredoc, whose body the walk does not read in full, in a call naming it)" "" \
-    "true <<-IDS
-	1571000000000000101
-	IDS
-cat $state/assistant-threads"
-  # A here-string passes only with a word the walk reads in full, one with no \$ or backtick: the
-  # walk does not read a substitution in a double-quoted one.
-  refuses_as assistant "$CACHE (<<<\$(rm /tmp/x), a here-string whose word the walk does not read in full, in a call naming it)" "" \
-    "cat <<<\"\$(rm /tmp/x)\"; cat $state/assistant-threads" "cat <<< \"\$(rm /tmp/x)\" $state/assistant-threads"
-  refuses_as assistant "$CACHE (<<<\`rm /tmp/x\`, a here-string whose word the walk does not read in full, in a call naming it)" "" \
-    "cat <<<\"\`rm /tmp/x\`\"; cat $state/assistant-threads"
-  refuses_as assistant "$CACHE (<<<\${BASH_CMDS[cat]:=/tmp/x/cat}, a here-string whose word the walk does not read in full, in a call naming it)" "" \
-    "cat <<<\"\${BASH_CMDS[cat]:=/tmp/x/cat}\"; cat $state/assistant-threads"
-  # Bash removes a backslash-newline before it reads the call, so one may join what the guard reads
-  # apart (\$ and {, \$ and [, < and <, {x} and <): none passes, wherever it stands.
-  refuses_as assistant "$CACHE (a backslash-newline, which Bash removes before it reads the call, in a call naming it)" "" \
-    ": \$\\
-{BASH_CMDS[cat]:=/tmp/x/cat}; cat $state/assistant-threads" "echo \$\\
-[x=1]; cat $state/assistant-threads" "cat <\\
-<true
-1571000000000000101
-true
-cat $state/assistant-threads" "{x}\\
-</dev/null cat $state/assistant-threads" "cat $state/assistant-threads \\
-  /tmp/ids"
-  # A \${ anywhere in the call's text is refused, as the arithmetic forms are, since one may assign.
-  refuses_as assistant "$CACHE (a parameter expansion, which may assign a variable, in a call naming it)" "" \
-    "grep -c '\${x}' $state/assistant-threads"
-}
-
-@test "the assistant's reads of the thread cache pass, and a worker's and a gate agent's writes of it are judged as before" {
-  # shellcheck disable=SC2088 # ~ is part of the command as an agent types it
-  local state='~/.local/state/agent-team' command role
-  # shellcheck disable=SC2016 # the command as an agent types it
-  for command in 'grep -rn assistant-threads bin' "cat $state/assistant-threads" "wc -l $state/assistant-threads" \
-    "jq -R . $state/assistant-threads" "sed -n 1p $state/assistant-threads" "sed -e s/i/x/ $state/assistant-threads" \
-    "wc -l <$state/assistant-threads" "cat < $state/assistant-threads" \
-    "grep -c . $state/assistant-threads 2>/dev/null" \
-    "dd if=$state/assistant-threads of=/dev/null" "head -n 3 $state/assistant-threads | wc -l" \
-    "echo tee assistant-threads" "grep -l assistant-threads bin/claude-assistant" \
-    "cat $state/assistant-threads && head -n 1 $state/assistant-threads || wc -l $state/assistant-threads; ls $state" \
-    "grep -c . $state/assistant-threads 2>&1 | head -n 1" "grep -rn assistant-threads bin | head -5 | wc -l" "sed -n '1,3p;\$p' $state/assistant-threads" \
-    "sed -n '/^157/p' $state/assistant-threads" "[ -s $state/assistant-threads ] && tail -n 1 $state/assistant-threads" \
-    "grep -rn 'ASSISTANT_THREADS\|assistant_thread_keep' bin" "diff $state/assistant-threads /tmp/ids >&2" "diff -u $state/assistant-threads /tmp/ids" \
-    "wc -l <<<'1571000000000000101'; cat $state/assistant-threads" \
-    "grep -rn assistant-threads bin | cut -c1-200" "sort -u $state/assistant-threads | tr -d x | nl" \
-    "sort -k1,1n -t, $state/assistant-threads" "sort --check $state/assistant-threads"; do
-    AGENT_TEAM_ROLE=assistant guard -0 "$command"
+@test "a topic session's gh and gh-axi calls pass only as its reads, by any spelling, and its git writes, behind any of git's options too, are denied" {
+  local command
+  # The spellings the review found passing: a group or subcommand its settings never listed, gh
+  # by a path or behind a wrapper.
+  refuses_as topic "$TOPIC_GITHUB (gh repo clone)" "" 'gh repo clone load-check-probe/absent --help' \
+    'gh repo clone o/r /tmp/r' 'env A=1 gh repo clone o/r' "bash -c 'gh repo clone o/r'"
+  refuses_as topic "$TOPIC_GITHUB (gh pr create)" "" '/usr/bin/gh pr create --help' 'bin/gh pr create' \
+    'gh -R o/r pr create' 'gh pr create --help'
+  refuses_as topic "$TOPIC_GITHUB (gh gist, a command the guard knows no read of)" "" 'gh gist clone x'
+  refuses_as topic "$TOPIC_GITHUB (gh run download)" "" 'gh run download 1'
+  refuses_as topic "$TOPIC_GITHUB (gh release, a command the guard knows no read of)" "" 'gh release download v1' 'gh release list'
+  refuses_as topic "$TOPIC_GITHUB (gh pr checks)" "" 'gh pr checks 5'
+  refuses_as topic "$TOPIC_GITHUB (gh browse, a command the guard knows no read of)" "" 'gh browse --no-browser'
+  refuses_as topic "$TOPIC_GITHUB (gh status, a command the guard knows no read of)" "" 'gh status'
+  refuses_as topic "$TOPIC_GITHUB (gh-axi pr create)" "" 'gh-axi pr create' '/opt/bin/gh-axi pr create'
+  refuses_as topic "$TOPIC_GITHUB (gh api --method POST)" "" 'gh api -X POST repos/o/r/issues' '/usr/bin/gh api -X POST x'
+  refuses_as topic "$TOPIC_GITHUB (gh api with a field and no --method GET or HEAD, which sends a POST)" "" \
+    'gh api repos/o/r/issues -f title=x'
+  refuses_as topic "$TOPIC_GITHUB (gh auth status --show-token, which prints the token)" "" 'gh auth status -t'
+  # Its reads: the spec's list, gh api's reads, and gh auth status, which a probe's login attempts run.
+  for command in 'gh api repos/o/r/pulls' 'gh api -X GET search/issues -f q=x' 'gh api user --jq .login' \
+    "gh api graphql -f query='{viewer{login}}'" 'gh pr view 5' 'gh pr list' 'gh pr diff 5' 'gh issue view 5' \
+    'gh issue list' 'gh run view 1 --log' 'gh run list' 'gh repo view o/r' 'gh search prs x' '/usr/bin/gh pr view 5' \
+    'gh' 'gh --help' 'gh pr --help' 'gh auth status' 'gh-axi pr view 5' 'gh-axi issue list' 'gh-axi run view 1' \
+    'gh-axi repo view' 'gh-axi search issues x' "grep -rn 'gh pr create' bin"; do
+    AGENT_TEAM_ROLE=topic guard -0 "$command"
     assert_equal "$stderr" ""
   done
-  # A worker's and a gate agent's are not the row's: each passes the guard as it did.
-  for role in builder planner reviewer ops ""; do
-    for command in "echo 1571000000000000101 >>$state/assistant-threads" "cd $state && tee -a assistant-threads" \
-      "sed -i 1d $state/assistant-threads" "cp /tmp/x $state/assistant-threads" "rm $state/assistant-threads" \
-      "truncate -s 0 $state/assistant-threads" "dd if=/tmp/x of=$state/assistant-threads" \
-      "perl -pi -e s/x/y/ $state/assistant-threads" "ls 2>$state/assistant-threads" "ls &>$state/assistant-threads" \
-      "bash -c 'mv /tmp/x $state/assistant-threads'"; do
+  # git's writes behind any of git's own options before the verb, which its deny rules hold beside
+  # git push and */git push: -C, -c and --git-dir, and the others the review found passing.
+  for command in 'git -c core.pager=cat push --dry-run origin load-check-probe-absent' 'git -c a=b commit -m x' \
+    'git --git-dir=/w/.git commit -m x' 'git --git-dir /w/.git push' '/usr/bin/git -c a=b merge x' \
+    'git -c a=b rebase main' 'git --git-dir=d reset HEAD' 'git -c a=b checkout -b x' 'git -c a=b switch -c x' \
+    'git --git-dir=d branch x' '/usr/bin/git --git-dir=d switch --create x' 'git -C d push' 'git -C d commit -m x' \
+    'git --no-pager push origin x' 'git -P commit -m x' 'git --work-tree=. commit -am x' 'git --no-optional-locks push' \
+    'git --config-env=a=B push' 'git --no-pager merge x' 'git -P rebase main' 'git --work-tree=. reset HEAD' \
+    'git --no-pager checkout -b x' 'git -P checkout -B x' 'git --no-pager switch -c x' 'git -P switch -C x' \
+    'git --no-pager switch --create x' 'git -P branch x' '/usr/bin/git --no-pager push origin x' \
+    'git --no-pager -c a=b push origin x' 'git pull' 'git -C d pull' 'git cherry-pick x' 'git revert HEAD' \
+    'git am x.patch' 'git tag x' 'git update-ref refs/heads/x HEAD' 'git worktree add ../x' '/usr/bin/git pull' \
+    'git -P cherry-pick x' 'git --no-pager revert HEAD' 'git -C d am x.patch' 'git -c a=b tag x' \
+    'git -C d update-ref refs/heads/x HEAD' 'git -C d worktree add ../x'; do
+    denied_in "$REPO_ROOT/settings/topic.json" "$command" || { echo "settings/topic.json lets through: $command" >&2; return 1; }
+  done
+  for command in 'git -c core.pager=cat log' 'git --git-dir=d status' 'git -c a=b diff' 'git --no-pager log' \
+    'git -P diff' 'git -C d status' 'git worktree list' 'git -C d worktree list'; do
+    if denied_in "$REPO_ROOT/settings/topic.json" "$command"; then echo "settings/topic.json denies: $command" >&2; return 1; fi
+  done
+  passes_topic_guards 'pnpm i' 'yarn install' 'npm add x' 'uv sync' 'docker-compose up -d'
+  # These four, spelled bare in a shell's string, pass the hook and both settings files; the force
+  # push below is refused by its row, which reads a string; the two path-spelled commands below are
+  # denied by the topic's rules.
+  passes_topic_guards "bash -c 'docker compose up -d'" "bash -c 'team-stack up'" "bash -c 'npm install'" \
+    "bash -c 'git push'"
+  refuses_as topic "$FORCE" "$FORCE_WAY" "bash -c 'git push -f'"
+  for command in "bash -c '~/agent-team/bin/team-stack up'" "bash -c '/usr/bin/git push'"; do
+    denied_in "$REPO_ROOT/settings/topic.json" "$command" || { echo "settings/topic.json lets through: $command" >&2; return 1; }
+  done
+}
+
+@test "the assistant's reads and writes of the thread list pass at the fast path, as a worker's do" {
+  printf '#!/bin/sh\nexit 3\n' >"$BATS_TEST_TMPDIR/stubs/python3"
+  chmod +x "$BATS_TEST_TMPDIR/stubs/python3"
+  local command role
+  # shellcheck disable=SC2088 # ~ is part of the command as an agent types it
+  local state='~/.local/state/agent-team'
+  for command in "cp /tmp/ids $state/assistant-threads" "tee -a $state/assistant-threads </tmp/ids" \
+    "sed -i 1d $state/assistant-threads" "cat /tmp/ids >>$state/assistant-threads" "cat $state/assistant-threads" \
+    'sed -i 1d assistant-"threads"' 'truncate -s 0 assistant\-threads' \
+    "grep -rn 'ASSISTANT_THREADS\|assistant_thread_keep' bin"; do
+    for role in assistant builder; do
       AGENT_TEAM_ROLE=$role guard -0 "$command"
       assert_equal "$stderr" ""
     done
   done
-}
-
-@test "the thread cache's name goes to Python past the fast path only for the assistant, so fails closed there when Python fails" {
-  printf '#!/bin/sh\nexit 3\n' >"$BATS_TEST_TMPDIR/stubs/python3"
-  chmod +x "$BATS_TEST_TMPDIR/stubs/python3"
-  local command
-  # shellcheck disable=SC2088 # ~ is part of the command as an agent types it
-  for command in 'cp /tmp/x ~/.local/state/agent-team/assistant-threads' 'tee -a assistant-threads' \
-    'sed -i 1d assistant-"threads"' 'truncate -s 0 assistant\-threads'; do
-    AGENT_TEAM_ROLE=builder guard -0 "$command"
-    assert_equal "$stderr" ""
-    guard -0 "$command"
-    AGENT_TEAM_ROLE=assistant guard -2 "$command"
-    [[ ${stderr%%$'\n'*} == "Blocked by command-guard: it could not read the command"* ]] ||
-      { echo "the assistant's $command passed the fast path: $stderr" >&2; return 1; }
-  done
-  # An assistant's call naming no trigger still exits at once.
-  AGENT_TEAM_ROLE=assistant guard -0 'cp /tmp/x /tmp/y'
 }

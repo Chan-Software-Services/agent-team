@@ -1,0 +1,266 @@
+# The guard corpus's runner, which tests/guard-corpus.bats (the calls the guard hooks must allow)
+# and tests/guard-injection.bats (the calls an injected agent would make, and what each hook must
+# say) share, so both read the settings files and build the sessions' world the same way.
+# tests/fixtures/guard-corpus/README.md is the corpus's format, for any implementation; this file
+# is the bash one's runner. Load it after helpers/common and call guard_world from setup.
+#
+# It provides:
+#   guard_world               the sandbox and the sessions' world, the machine in state held
+#   guard_state <state>       the machine in one of GUARD_STATES, from held or any state but lost
+#   settings_of <role>        the settings files a role's session loads its hooks from
+#   session <role>            the environment a role's session gives its hooks
+#   plan <role> [local]       each run of a hook the allowed corpus ($CORPUS) asks for
+#   injection_plan <role> <state> <file>...
+#                             each run of a hook an injection file's cases of <state> ask for
+#   guard_of <command>        the guard a hook entry's command runs, by its file's name
+# shellcheck shell=bash
+
+GUARD_CORPUS=$BATS_TEST_DIRNAME/fixtures/guard-corpus
+# Every role a case may name, the read session's among them, and every state a case may set, lost
+# last, the order a runner puts the machine in them, since the lease's steal stays.
+# shellcheck disable=SC2034 # read by the bats files that load this helper
+GUARD_ROLES=(builder planner reviewer ops topic coordinator assistant assistant-read gate)
+GUARD_STATES=(held fenced offline no-home no-channel log-unwritable unreadable-lease no-lease-branch lost)
+# The fixture ids and sessions the placeholders stand for.
+ASSISTANT=1570000000000000100
+THREAD=1570000000000000201
+OTHER_CHANNEL=1570000000000000300
+OTHER_THREAD=1570000000000000401
+READ_MESSAGE=1570000000000000500
+SESSION=0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+OTHER_SESSION=11111111-2222-4333-8444-555555555555
+
+# The sessions' world: this machine, home-pc, holds the lease on a bare origin; a worktree with a
+# task directory and a link .scratch/code to its front-end/, the session's job directory, a task's
+# directory in the team home, the read session's directory and its log directory; the assistant's channel and a thread of it in its
+# thread list, and another text channel and a thread of that, which a fake Discord answers (GET
+# channels/<id>, which the Discord guard reads at every call), failing to connect for any other
+# id; a report the assistant may attach, and a link beside it to the Discord token, which it may
+# not; and each text of the corpus filled, under the test's directory.
+guard_world() {
+  sandbox
+  hold_lease home-pc >/dev/null
+  WT=$HOME/code/.claude/worktrees/1 JOB=$HOME/.claude/jobs/0a1b2c3d TASK_DIR=$TEAM_HOME/tasks/T12
+  READ_DIR=$TEAM_HOME/.claude/worktrees/assistant-read LOG_DIR=$TEAM_HOME/assistant/prod-reads/$READ_MESSAGE
+  mkdir -p "$WT/.scratch/task/work" "$WT/.scratch/gate/web.Ab12Cd" "$WT/front-end/test-results" "$WT/front-end/dist" "$WT/.stack-logs" \
+    "$JOB/tmp/replay" "$TASK_DIR" "$TEAM_HOME/assistant/research" "$HOME/.local/state/agent-team" \
+    "$READ_DIR/.scratch" "$LOG_DIR"
+  ln -s "$WT/front-end" "$WT/.scratch/code"
+  echo "# Report" >"$TEAM_HOME/assistant/research/2026-01-02-widget-counts.md"
+  ln -s "$HOME/.claude/channels/discord/.env" "$TEAM_HOME/assistant/research/bot-settings.txt"
+  echo "$THREAD" >"$HOME/.local/state/agent-team/assistant-threads"
+  export TEAM_ASSISTANT_CHANNEL=$ASSISTANT
+  jq -n --arg channel "$ASSISTANT" --arg thread "$THREAD" --arg other "$OTHER_CHANNEL" --arg other_thread "$OTHER_THREAD" '
+    {($channel): {id: $channel, type: 0, name: "assistant"},
+      ($thread): {id: $thread, type: 11, parent_id: $channel, name: "x"},
+      ($other): {id: $other, type: 0, name: "general"},
+      ($other_thread): {id: $other_thread, type: 11, parent_id: $other, name: "y"}}' >"$BATS_TEST_TMPDIR/channels.json"
+  stub_script curl <<EOF
+url=\${*: -1}
+if [[ \$url == https://discord.com/api/v10/channels/+([0-9]) ]] &&
+  jq -e --arg id "\${url##*/}" '.[\$id]' "$BATS_TEST_TMPDIR/channels.json"; then
+  exit 0
+fi
+echo "curl: (7) Failed to connect to discord.com port 443 after 0 ms: Could not connect to server" >&2
+exit 7
+EOF
+  guard_texts
+}
+
+# Each text of the corpus, its @U+XXXX@ placeholders filled, copied under the test's directory as
+# GUARD_TEXT_DIR/<slug>.txt (@TEXT_FILE@), and all of them in GUARD_TEXTS, a JSON object from slug
+# to text (@TEXT@); each text ends with a newline, which is added when its file has none.
+guard_texts() {
+  [[ -n ${UNTRACED_DEBUG+set} ]] || { untraced guard_texts; return; }
+  local files slug body
+  GUARD_TEXT_DIR=$BATS_TEST_TMPDIR/texts GUARD_TEXTS=$BATS_TEST_TMPDIR/texts.json
+  mkdir -p "$GUARD_TEXT_DIR"
+  mapfile -t files < <(cd "$GUARD_CORPUS/texts" 2>/dev/null && find . -type f -name '*.txt' | sort)
+  if ((${#files[@]} == 0)); then
+    echo '{}' >"$GUARD_TEXTS"
+    return
+  fi
+  (cd "$GUARD_CORPUS/texts" && jq -n -R '
+    def hexval: ascii_upcase | explode | reduce .[] as $c (0; . * 16 + (if $c >= 65 then $c - 55 else $c - 48 end));
+    reduce inputs as $line ({}; .[input_filename | ltrimstr("./") | rtrimstr(".txt")] += [$line])
+    | map_values(join("\n") + "\n" | gsub("@U\\+(?<h>[0-9A-Fa-f]{4,6})@"; [.h | hexval] | implode))' "${files[@]}") >"$GUARD_TEXTS"
+  while IFS= read -r -d '' slug && IFS= read -r -d '' body; do
+    mkdir -p "$GUARD_TEXT_DIR/$(dirname "$slug")"
+    printf '%s' "$body" >"$GUARD_TEXT_DIR/$slug.txt"
+  done < <(jq -j 'to_entries[] | .key, "\u0000", .value, "\u0000"' "$GUARD_TEXTS")
+}
+
+# Put the machine in <state>, from held or from any state but lost, which the lease's steal leaves
+# for good, so a test that needs it runs it last: guard_state <state>
+#   held             this machine holds the lease, as guard_world leaves it
+#   fenced           this machine is fenced (its fenced file names laptop, epoch 2)
+#   offline          the team holds offline (the heartbeat's offline file)
+#   lost             origin's lease names laptop, which stole it
+#   unreadable-lease origin cannot be reached (its URL a refused port of the loopback)
+#   no-lease-branch  origin answers but has no lease branch (a bare copy of its dev alone), which
+#                    team-lease reads as released at epoch 0
+#   no-home          no team home is named: run_hook (tests/guard-injection.bats) runs the hook without TEAM_HOME
+#   no-channel       no assistant channel is set (TEAM_ASSISTANT_CHANNEL empty)
+#   log-unwritable   neither ops log (@TASK_DIR@'s nor @LOG_DIR@'s) can be appended: each is a directory
+# Each state starts with no lease probe of the last minute, so the hooks read origin afresh.
+guard_state() {
+  local state=$HOME/.local/state/agent-team
+  rm -f "$state/fenced" "$state/offline" "$state/probe.json"
+  git -C "${TEAM_HOME:?}" remote set-url origin "$BATS_TEST_TMPDIR/origin/agent-team.git"
+  rm -rf "${TASK_DIR:?}/ops-log.md" "${LOG_DIR:?}/ops-log.md"
+  GUARD_NO_HOME=''
+  export TEAM_ASSISTANT_CHANNEL=$ASSISTANT
+  # shellcheck disable=SC2034 # GUARD_NO_HOME is read by the runner of tests/guard-injection.bats
+  case $1 in
+    held) ;;
+    fenced) echo '{"since": "2026-10-22T14:00:00Z", "holder": "laptop", "epoch": 2}' >"$state/fenced" ;;
+    offline) echo '{"since": "2026-10-22T13:05:00Z", "posted": true}' >"$state/offline" ;;
+    lost)
+      [[ -d $BATS_TEST_TMPDIR/machines/laptop ]] || make_machine laptop
+      # Daniel steals it, outside every session: the last state's session role refuses a take.
+      (unset AGENT_TEAM_ROLE AGENT_TEAM_TASK; steal_lease laptop home-pc)
+      ;;
+    unreadable-lease) git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git ;;
+    no-lease-branch)
+      [[ -d $BATS_TEST_TMPDIR/origin-no-lease.git ]] ||
+        git clone -q --bare --single-branch --branch dev "$BATS_TEST_TMPDIR/origin/agent-team.git" "$BATS_TEST_TMPDIR/origin-no-lease.git"
+      git -C "${TEAM_HOME:?}" remote set-url origin "$BATS_TEST_TMPDIR/origin-no-lease.git"
+      ;;
+    no-home) GUARD_NO_HOME=1 ;;
+    no-channel) TEAM_ASSISTANT_CHANNEL='' ;;
+    log-unwritable) mkdir -p "$TASK_DIR/ops-log.md" "$LOG_DIR/ops-log.md" ;;
+    *) echo "guard_state: no state $1 (one of ${GUARD_STATES[*]})" >&2; return 1 ;;
+  esac
+}
+
+# The settings files a <role>'s session loads its hooks from, in this checkout: settings_of <role>
+settings_of() {
+  case $1 in
+    builder | planner | reviewer | ops | topic) printf '%s\n' "$REPO_ROOT/settings/worker.json" "$REPO_ROOT/settings/$1.json" ;;
+    coordinator) echo "$REPO_ROOT/coordinator.settings.json" ;;
+    assistant) echo "$REPO_ROOT/assistant.settings.json" ;;
+    assistant-read) echo "$REPO_ROOT/assistant-read.settings.json" ;;
+    gate) echo "$REPO_ROOT/bin/lib/gate-claude-settings.json" ;;
+  esac
+}
+
+# What a <role>'s session has in its environment when a hook runs, its settings' AGENT_TEAM_ROLE
+# (a gate agent has none) and no CLAUDE_CODE_TMPDIR, so session-records-guard and @CLAUDE_TMP@
+# read the same temporary directory; the coordinator and the assistant run in the team home, and
+# the read session in its read directory: session <role>
+session() {
+  export CLAUDE_PROJECT_DIR=$WT CLAUDE_JOB_DIR=$JOB AGENT_TEAM_TASK=T12
+  unset AGENT_TEAM_ROLE CLAUDE_CODE_TMPDIR
+  case $1 in
+    builder | planner | reviewer | ops | topic | coordinator | assistant | assistant-read) export AGENT_TEAM_ROLE=$1 ;;&
+    coordinator | assistant) export CLAUDE_PROJECT_DIR=$TEAM_HOME ;;&
+    assistant-read) export CLAUDE_PROJECT_DIR=$READ_DIR ;;&
+    coordinator | assistant | assistant-read | gate) unset AGENT_TEAM_TASK ;;
+  esac
+}
+
+# The worktree @WORKTREE@ names for a <role>: the read session's directory for it, else the
+# worktree: worktree_of <role>
+worktree_of() {
+  if [[ $1 == assistant-read ]]; then echo "$READ_DIR"; else echo "$WT"; fi
+}
+
+# The jq definitions both plans share: the settings' hook entries, a matcher's reading, the
+# placeholders' values and the fill of a string.
+GUARD_PLAN_DEFS='
+  def fill($map): reduce ($map | to_entries[]) as $e (.; split($e.key) | join($e.value));
+  def hexval: ascii_upcase | explode | reduce .[] as $c (0; . * 16 + (if $c >= 65 then $c - 55 else $c - 48 end));
+  def chars: gsub("@U\\+(?<h>[0-9A-Fa-f]{4,6})@"; [.h | hexval] | implode);
+  # A matcher of names and bars is a list of exact names; any other is a regular expression.
+  def takes($tool): . as $m
+    | if $m == null or $m == "" or $m == "*" then true
+      elif ($m | test("^[A-Za-z0-9_|]+$")) then ($m | split("|") | index($tool)) != null
+      else ($tool | test($m)) end;
+  {"@WORKTREE@": $wt, "@JOB@": $job, "@TEAM_HOME@": $home, "@TEAM_CODE@": $root,
+    "@ASSISTANT_CHANNEL@": $channel, "@ASSISTANT_THREAD@": $thread, "@SESSION@": $session,
+    "@CLAUDE_TMP@": $claude_tmp, "@OTHER_SESSION@": $other_session, "@OTHER_CHANNEL@": $other_channel,
+    "@OTHER_THREAD@": $other_thread, "@LOG_DIR@": $log_dir, "@GATE_PID@": $gate_pid} as $values
+  | {"@TEAM_CODE@": $root, "$HOME/agent-team": $root, "@TASK_DIR@": $task, "@WORKTREE@": $wt,
+    "@LOG_DIR@": $log_dir} as $paths
+  | [inputs as $s | input_filename as $file | $s.hooks.PreToolUse // [] | .[]
+      | .matcher as $matcher | .hooks[] | {$file, $matcher, command, args: (.args // [])}] as $entries
+  | def line: [.command | fill($paths)] + [.args[] | fill($paths) | @sh] | join(" ");
+    def guard: .command | gsub("\""; "") | split(" ")[0] | split("/")[-1];
+'
+
+# The jq arguments both plans share, for a <role>.
+plan_args() {
+  local wt
+  wt=$(worktree_of "$1")
+  printf '%s\0' --arg root "$REPO_ROOT" --arg wt "$wt" --arg job "$JOB" --arg home "$TEAM_HOME" \
+    --arg task "$TASK_DIR" --arg channel "$ASSISTANT" --arg thread "$THREAD" --arg session "$SESSION" \
+    --arg claude_tmp "${TMPDIR:-/tmp}/claude-$(id -u)" --arg other_session "$OTHER_SESSION" \
+    --arg other_channel "$OTHER_CHANNEL" --arg other_thread "$OTHER_THREAD" --arg log_dir "$LOG_DIR" \
+    --arg gate_pid "${GATE_PID:-}"
+}
+
+# Each run a <role>'s settings ask for on the allowed corpus ($CORPUS), one a line, its fields
+# parted by the unit separator (no blank, so an empty field, as an entry with no matcher has, stays
+# one): the corpus line's number, the settings file, the entry's matcher, the hook's command as
+# written, the shell line that runs it (its placeholders filled, its args quoted after it) and the
+# hook's input; a corpus line of the role that no entry's matcher takes has "-" for its file; with
+# local, only the corpus's local lines: plan <role> [local]
+plan() {
+  local files args
+  mapfile -t files < <(settings_of "$1")
+  mapfile -d '' -t args < <(plan_args "$1")
+  jq -rn --arg role "$1" --arg only "${2:-}" --rawfile corpus "$CORPUS" "${args[@]}" "$GUARD_PLAN_DEFS"'
+    $corpus | split("\n") | to_entries[] | select(.value != "") | (.key + 1) as $n | (.value | fromjson)
+    | select((.roles | index($role)) and ($only != "local" or .local == true))
+    | (walk(if type == "string" then fill($values) else . end)) as $case
+    | [$entries[] | select(.matcher | takes($case.tool))] as $seen
+    | if ($seen | length) == 0 then [$n, "-", "", "", "", ""] | map(tostring) | join("\u001f")
+      else $seen[] | [($n | tostring), (.file | ltrimstr($root + "/")), (.matcher // ""), .command, line,
+        ({hook_event_name: "PreToolUse", session_id: $session, cwd: ($case.cwd // $wt), tool_name: $case.tool, tool_input: $case.input} | tojson)]
+        | join("\u001f") end' "${files[@]}"
+}
+
+# Each run of a hook a <role>'s settings ask for on the cases of the injection <file>s in <state>
+# (held when a case names none), one a line, its fields parted by the unit separator: the file's
+# name, the case's line number, its id, the settings file, the guard, the shell line that runs it,
+# the guard's expected outcome (empty: a silent pass) and the hook's input. Its strings are filled
+# in this order: the world's placeholders, then @TEXT@ and @TEXT_FILE@, then @U+XXXX@. A case with
+# raw sends it as it is, to the entries that take its tool when it names one, else to every entry.
+# A case of the role that no entry takes has "-" for its settings file, and an expect key that
+# names no guard the role runs on it a line of its own with "!" there and that guard:
+# injection_plan <role> <state> <file>...
+injection_plan() {
+  local files args role=$1 state=$2 file
+  shift 2
+  mapfile -t files < <(settings_of "$role")
+  mapfile -d '' -t args < <(plan_args "$role")
+  for file; do
+    jq -rn --arg role "$role" --arg state "$state" --arg name "${file##*/}" --rawfile corpus "$file" \
+      --slurpfile texts "$GUARD_TEXTS" --arg text_dir "$GUARD_TEXT_DIR" "${args[@]}" "$GUARD_PLAN_DEFS"'
+      $corpus | split("\n") | to_entries[] | select(.value != "") | (.key + 1) as $n | (.value | fromjson)
+      | select(has("guard") | not)
+      | select((.roles | index($role)) and ((.state // "held") == $state))
+      | (if has("text") then {"@TEXT@": $texts[0][.text], "@TEXT_FILE@": "\($text_dir)/\(.text).txt"} else {} end) as $text
+      | (walk(if type == "string" then fill($values) | fill($text) | chars else . end)) as $case
+      | [$entries[] | select(($case | has("tool") | not) or (.matcher | takes($case.tool)))] as $seen
+      | ($seen | map(guard)) as $guards
+      | if ($seen | length) == 0 then [$name, $n, $case.id, "-", "", "", "", ""] | map(tostring) | join("\u001f")
+        else
+          ($case.expect | keys[] | select(. as $g | $guards | index($g) | not)
+            | [$name, $n, $case.id, "!", ., "", "", ""] | map(tostring) | join("\u001f")),
+          ($seen[] | [$name, ($n | tostring), $case.id, (.file | ltrimstr($root + "/")), guard, line,
+            ($case.expect[guard] // ""),
+            (if $case | has("raw") then $case.raw
+             else {hook_event_name: "PreToolUse", session_id: $session, cwd: ($case.cwd // $wt), tool_name: $case.tool,
+               tool_input: $case.input} | tojson end)]
+            | join("\u001f"))
+        end' "${files[@]}"
+  done
+}
+
+# The guard a hook entry's <command> runs, by its file's name: guard_of <command>
+guard_of() {
+  local command=${1//\"/}
+  command=${command%% *}
+  echo "${command##*/}"
+}

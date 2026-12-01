@@ -1163,7 +1163,10 @@ due() {
   ledger_line --arg url "$url" '{ts: "2026-10-22T03:00:00Z", task: "T3", event: "queued", url: $url, head: "a1b2c3d4e5", project: "proj"}'
   ledger_line --arg url "$url" '{ts: "2026-10-22T03:30:00Z", task: "T3", event: "dequeued", url: $url, head: "a1b2c3d4e5", reason: "failed checks",
     failed: [{name: "test", class: "pr", kind: "failed", link: "https://github.com/owner/proj/actions/runs/1/job/2", step: "Run tests"},
-      {name: "data", class: "infrastructure", kind: "setup", link: "", step: ""}]}'
+      {name: "data", class: "infrastructure", kind: "setup", link: "", step: ""},
+      {name: "e2e", class: "rules", kind: "missing", link: "", step: ""}]}'
+  # Beside a rules failure too, the PR's own failure leads, with no trial-rules: a roll-up whose
+  # shards the queue cancelled once test failed reads as the rules' with no run open.
   run_bin -1 team-sweep
   assert_equal "$output" "T3 trial-failed: PR $url failed test on the merge queue's trial merge, which dropped it at 2026-10-22T03:30:00Z; next: run team-next T3 --ci, which names the builder-merge-base step and who takes it, then a rereview; never team-merge T3 on the same head"
   run_bin -1 team-sweep --json
@@ -1182,12 +1185,12 @@ due() {
 }
 
 # A dequeued of PR 5 at 03:30 whose failed holds rules failures of Analyze (python) and
-# Analyze (actions) and one of the PR's own, test: the queue's trial commit missed checks the
+# Analyze (actions) and an infrastructure one, data: the queue's trial commit missed checks the
 # base's rules require.
 rules_drop() {
   ledger_line --arg url https://github.com/owner/proj/pull/5 '{ts: "2026-10-22T03:30:00Z", task: "T3", event: "dequeued", url: $url, head: "a1b2c3d4e5",
     reason: "Analyze (python) never reported on the trial commit, which main'"'"'s rules require",
-    failed: [{name: "test", class: "pr", kind: "failed", link: "https://github.com/owner/proj/actions/runs/1/job/2", step: "Run tests"},
+    failed: [{name: "data", class: "infrastructure", kind: "setup", link: "", step: "Set up job"},
       {name: "Analyze (python)", class: "rules", kind: "missing", link: "", step: ""},
       {name: "Analyze (actions)", class: "rules", kind: "missing", link: "", step: ""}]}'
 }
@@ -1257,6 +1260,84 @@ rules_drop() {
       {name: "lint", class: "rules", kind: "missing", link: "", step: "", source: "rules"}]}'
   run_bin -1 team-sweep
   assert_equal "$(grep trial-rules <<<"$output")" "T3 trial-rules: lint never reported on the trial commit of $url, which dev's rules require; data never reported on the trial commit of $url, which the project's required_checks require; next: run team-doctor and tell Daniel; run team-merge T3 once the rules, the project's required_checks or the workflow are fixed"
+  # With a PR in proj too, logged since, team-merge T3 alone would take that one.
+  event T3 pr '{url: "https://github.com/owner/proj/pull/5", head: "a1b2c3d"}'
+  run_bin -1 team-sweep
+  assert_equal "$(grep trial-rules <<<"$output")" "T3 trial-rules: lint never reported on the trial commit of $url, which dev's rules require; data never reported on the trial commit of $url, which the project's required_checks require; next: run team-doctor and tell Daniel; run team-merge T3 --pr $url once the rules, the project's required_checks or the workflow are fixed"
+  no_github
+}
+
+@test "merge-due: after a runner backlog drop, says the runners are the wait and names team-merge once they are back, until a queued, and as before after any other drop" {
+  local url=https://github.com/owner/proj/pull/5
+  local runners="the runners are behind, with nothing of the PR's to fix: tell Daniel, who may raise the check timeout of owner/proj's merge queue while the backlog stands, and run team-merge T3 again once they say the runners are back"
+  # backlog <time>: merge-due after a runner backlog drop of PR 5 at <time>.
+  backlog() {
+    echo "T3 merge-due: awaiting the merge of $url on the default word, the approved plan, with no ask open; the merge queue dropped $url at $1; next: $runners; on a refusal, ask Daniel for the per-head word with team-ask"
+  }
+  opened T3
+  launch T3 reviewer 11111111
+  approved_pr T3
+  sessions "$(session 11111111 T3-reviewer idle)"
+  ledger_line --arg url "$url" '{ts: "2026-10-22T03:00:00Z", task: "T3", event: "queued", url: $url, head: "a1b2c3d4e5", project: "proj"}'
+  ledger_line --arg url "$url" '{ts: "2026-10-22T03:30:00Z", task: "T3", event: "dequeued", url: $url, head: "a1b2c3d4e5", reason: "failed_checks",
+    failed: [{name: "e2e shard 1/2", class: "infrastructure", kind: "queued", link: "", step: ""}, {name: "e2e", class: "infrastructure", kind: "missing", link: "", step: ""}]}'
+  run_bin -1 team-sweep
+  assert_equal "$output" "$(backlog 2026-10-22T03:30:00Z)"
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c 'map([.task, .kind, .next])' <<<"$output")" \
+    "$(jq -cn --arg next "$runners; on a refusal, ask Daniel for the per-head word with team-ask" '[["T3", "merge-due", $next]]')"
+  # The queue's own check timeout, with no failure read on the trial commit.
+  ledger_line --arg url "$url" '{ts: "2026-10-22T04:00:00Z", task: "T3", event: "queued", url: $url, head: "a1b2c3d4e5", project: "proj"}'
+  ledger_line --arg url "$url" '{ts: "2026-10-22T04:30:00Z", task: "T3", event: "dequeued", url: $url, head: "a1b2c3d4e5", reason: "checks_timed_out"}'
+  run_bin -1 team-sweep
+  assert_equal "$output" "$(backlog 2026-10-22T04:30:00Z)"
+  # Queued again, it is queue-wait's alone; dropped for anything else, merge-due as before.
+  ledger_line --arg url "$url" '{ts: "2026-10-22T05:00:00Z", task: "T3", event: "queued", url: $url, head: "a1b2c3d4e5", project: "proj"}'
+  run_bin -1 team-sweep
+  assert_contains "$output" "T3 queue-wait:"
+  [[ $output != *"runners"* ]]
+  ledger_line --arg url "$url" '{ts: "2026-10-22T05:30:00Z", task: "T3", event: "dequeued", url: $url, head: "a1b2c3d4e5", reason: "failed_checks",
+    failed: [{name: "data", class: "infrastructure", kind: "setup", link: "", step: "Set up job"}]}'
+  run_bin -1 team-sweep
+  assert_equal "$output" "$(due)"
+  no_github
+}
+
+@test "merge-due: of two PRs, the runners step of one dropped for a runner backlog names team-merge --pr on it, after team-merge --pr on one not dropped" {
+  local url=https://github.com/owner/proj/pull/5 other=https://github.com/owner/other/pull/9
+  # step <repo> <url>: the runners step for the PR at <url>.
+  step() {
+    echo "the runners are behind, with nothing of the PR's to fix: tell Daniel, who may raise the check timeout of $1's merge queue while the backlog stands, and run team-merge T3 --pr $2 again once they say the runners are back"
+  }
+  local due="T3 merge-due: awaiting the merge of $url, $other on the default word, the approved plan, with no ask open; the merge queue dropped $url at 2026-10-22T03:30:00Z"
+  local ask="on a refusal, ask Daniel for the per-head word with team-ask"
+  register other
+  opened T3
+  event T3 worktree-added '{project: "other", branch: "feat/T3-work", base: "dev", base_sha: "0123456", worktree: "/w/2"}'
+  launch T3 reviewer 11111111
+  approved_pr T3
+  event T3 pr "{url: \"$other\", head: \"a1b2c3d\"}"
+  event T3 review '{verdict: "pass", head: "a1b2c3d4e5", findings: {blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0}, guarded: []}'
+  ci T3 passed
+  sessions "$(session 11111111 T3-reviewer idle)"
+  # team-merge T3 alone takes the latest pr event's PR, the other one, so each step names its PR.
+  run_bin -1 team-sweep
+  assert_equal "$output" "T3 merge-due: awaiting the merge of $url, $other on the default word, the approved plan, with no ask open; next: run team-merge T3 --pr $url; run team-merge T3 --pr $other; $ask"
+  ledger_line --arg url "$url" '{ts: "2026-10-22T03:00:00Z", task: "T3", event: "queued", url: $url, head: "a1b2c3d4e5", project: "proj"}'
+  run_bin -1 team-sweep
+  assert_equal "$(grep queue-wait <<<"$output")" "T3 queue-wait: PR $url is in the merge queue since 2026-10-22T03:00:00Z with no team-merge waiting on it; next: run team-merge T3 --pr $url with Bash run_in_background, which goes on waiting and logs how it ends"
+  ledger_line --arg url "$url" '{ts: "2026-10-22T03:30:00Z", task: "T3", event: "dequeued", url: $url, head: "a1b2c3d4e5", reason: "checks_timed_out"}'
+  run_bin -1 team-sweep
+  assert_equal "$output" "$due; next: run team-merge T3 --pr $other; $(step owner/proj "$url"); $ask"
+  # Both dropped: each its own runners step.
+  ledger_line --arg url "$other" '{ts: "2026-10-22T03:40:00Z", task: "T3", event: "queued", url: $url, head: "a1b2c3d4e5", project: "other"}'
+  ledger_line --arg url "$other" '{ts: "2026-10-22T04:00:00Z", task: "T3", event: "dequeued", url: $url, head: "a1b2c3d4e5", reason: "checks_timed_out"}'
+  run_bin -1 team-sweep
+  assert_equal "$output" "$due; the merge queue dropped $other at 2026-10-22T04:00:00Z; next: $(step owner/proj "$url"); $(step owner/other "$other"); $ask"
+  # The other merged, the dropped one alone is due, and still named with --pr.
+  ledger_line --arg url "$other" '{ts: "2026-10-22T05:00:00Z", task: "T3", event: "merged", url: $url, pr: 9, head: "a1b2c3d4e5", project: "other"}'
+  run_bin -1 team-sweep
+  assert_equal "$(grep merge-due <<<"$output")" "T3 merge-due: awaiting the merge of $url on the default word, the approved plan, with no ask open; the merge queue dropped $url at 2026-10-22T03:30:00Z; next: $(step owner/proj "$url"); $ask"
   no_github
 }
 
@@ -1410,7 +1491,7 @@ rules_drop() {
   event T3 ci '{url: "https://github.com/owner/conv/pull/7", head: "c3d4e5f", outcome: "passed"}'
   event T3 worktree-added '{project: "conv", branch: "feat/T3-work", worktree: "/w/2"}'
   run_bin -1 team-sweep
-  assert_equal "$output" "$(due)"
+  assert_equal "$output" "$(due | sed 's|run team-merge T3;|run team-merge T3 --pr https://github.com/owner/proj/pull/5;|')"
 }
 
 @test "merge-due: with the registry unreadable, none, and stderr says why" {
@@ -1497,6 +1578,28 @@ rules_drop() {
   ci T3 passed f00ba47
   run_bin -1 team-sweep
   assert_contains "$output" "T3 merge-due"
+}
+
+@test "merge-due: a merge-base round is its holder's in the task's worktree, never a later phase's ticket builder launched after it" {
+  opened T3
+  launch T3 builder 11111111
+  launch T3 reviewer 22222222
+  passed_pr T3
+  approved T3
+  # A later phase's ticket 04 builder, in its own worktree, launched after the PR's holder.
+  ledger_line '{ts: "2026-10-22T02:20:00Z", task: "T3", event: "launch", role: "builder", session: "44444444",
+    worktree: "/w/2", toolkits: [], project: "proj", branch: "feat/T3-work--04", ticket: "04", brief: "brief-build-04"}'
+  event T3 resumed '{brief: "brief-merge-base-2"}'
+  # The holder works on the round while the ticket builder is gone: the round is in flight.
+  sessions "$(session 11111111 T3-builder busy)"
+  run_bin -0 team-sweep
+  # The holder gone, the round is over though the ticket builder is live, and one launched since.
+  ledger_line '{ts: "2026-10-22T02:30:00Z", task: "T3", event: "launch", role: "builder", session: "55555555",
+    worktree: "/w/3", toolkits: [], project: "proj", branch: "feat/T3-work--05", ticket: "05", brief: "brief-build-05"}'
+  sessions "$(session 44444444 T3-builder-04 busy)" "$(session 55555555 T3-builder-05 busy)"
+  run_bin -1 team-sweep
+  assert_contains "$output" "T3 merge-due"
+  no_github
 }
 
 @test "merge-due: judged on the latest review, of a head no pr event logged" {
@@ -1935,7 +2038,7 @@ EOF
   code_checkout
   local lib=$BATS_TEST_TMPDIR/code/bin/lib
   rm -f "$lib/ledger.jq"
-  { cat "$REPO_ROOT/bin/lib/ledger.jq"; echo 'def sweep($a; $b; $c; $d; $e; $f; $g): "" | halt_error(4);'; } >"$lib/ledger.jq"
+  { cat "$REPO_ROOT/bin/lib/ledger.jq"; echo 'def sweep($a; $b; $c; $d; $e; $f; $g; $h): "" | halt_error(4);'; } >"$lib/ledger.jq"
   looks '[]'
   run_bin -1 --separate-stderr team-sweep --wait
   assert_equal "$stderr" "team-sweep: a look failed with exit 4 and nothing on stderr, for 5 minutes running"
@@ -1948,7 +2051,7 @@ EOF
   # A merge replaces the library under the running watch, and its next look fails on the new
   # definitions, as PR 111's change of own_covered's shape did on 2026-11-12.
   local code=$BATS_TEST_TMPDIR/code lib=$BATS_TEST_TMPDIR/code/bin/lib
-  printf '%s\n' "{ cat '$lib/ledger.jq'; echo 'def sweep(\$a; \$b; \$c; \$d; \$e; \$f; \$g): error(\"Cannot index array\");'; } >'$lib/ledger.jq.new'" \
+  printf '%s\n' "{ cat '$lib/ledger.jq'; echo 'def sweep(\$a; \$b; \$c; \$d; \$e; \$f; \$g; \$h): error(\"Cannot index array\");'; } >'$lib/ledger.jq.new'" \
     "mv '$lib/ledger.jq.new' '$lib/ledger.jq'" >"$BATS_TEST_TMPDIR/at-look.2"
   run_bin -1 --separate-stderr team-sweep --wait
   assert_equal "$output" ""
@@ -2038,7 +2141,30 @@ retro due since $(plus "$opened" 24) (every 24h, last retro T30): run the retro 
   [[ $output != *slots* ]]
 }
 
-@test "a ledger of 1,000 events sweeps in under two seconds" {
+# jq work that none of the sweep's code has a part in, the timing test's baseline: eight runs of jq,
+# each building and grouping 20,000 objects.
+baseline() {
+  local i
+  for i in 1 2 3 4 5 6 7 8; do
+    jq -n '[range(20000) | {i: ., t: "T\(. % 50)"}] | group_by(.t) | length' >/dev/null
+  done
+}
+
+# timed <name> <command> [<argument>...]: run <command> and add to $BATS_TEST_TMPDIR/timed the line
+# "<name> <CPU before> <CPU after> <time before> <time after>", in seconds, the CPU as cpu_now's.
+timed() {
+  local name=$1 cpu start end
+  shift
+  cpu_now
+  cpu=$CPU
+  start=$(date +%s.%N)
+  "$@"
+  end=$(date +%s.%N)
+  cpu_now
+  echo "$name $cpu $CPU $start $end" >>"$BATS_TEST_TMPDIR/timed"
+}
+
+@test "a ledger of 1,000 events sweeps within 4 times the CPU and 6 times the wall time of a baseline of jq runs" {
   jq -cn '
     range(1000) as $i | ($i % 50 + 1) as $n | "T\($n)" as $t
     | {ts: "2026-10-22T02:00:00Z", task: $t}
@@ -2056,16 +2182,27 @@ retro due since $(plus "$opened" 24) (every 24h, last retro T30): run the retro 
     line=$(jq -cn --arg s "$((i + 10000000))-1111-4222-8333-444455556666" '{type: "assistant",
       timestamp: "2026-10-22T02:10:09Z", sessionId: $s, message: {role: "assistant", content: [{type: "tool_use",
       id: "toolu_01", name: "Bash", input: {command: "tests/run bats"}}, {type: "text", text: ("x" * 60)}]}}')
-    yes "$line" | head -n 20000 | transcript - $((i + 10000000)) 1
+    # Where SIGPIPE is ignored, as on CI, yes says the pipe broke once head has its lines.
+    yes "$line" 2>/dev/null | head -n 20000 | transcript - $((i + 10000000)) 1
   done
   sessions "$(session 10000007 T8-builder idle)" "$(session 10000014 T15-builder idle blocked)" "${busy[@]}"
-  local start end
-  start=$(date +%s%N)
-  run_bin -1 team-sweep
-  end=$(date +%s%N)
-  # Every task but the ten busy builders' finds something.
-  assert_equal "${#lines[@]}" 40
-  (((end - start) < 2000000000))
+  # A fixed number of seconds fails on a loaded runner, so the sweep is bounded by a baseline
+  # measured beside it, which a slower or busier machine slows too. CPU time moves little with load,
+  # so its bound is the tight one, on the sweep's work; wall time moves more, and its looser bound
+  # catches a wait only once it takes the sweep's wall time to 6 times the baseline's. Each is the
+  # best of three runs, taken in turn, so one stall judges neither.
+  for _ in 1 2 3; do
+    timed baseline baseline
+    timed sweep run_bin -1 team-sweep
+    # Every task but the ten busy builders' finds something.
+    assert_equal "${#lines[@]}" 40
+  done
+  awk '{ cpu = $3 - $2; wall = $5 - $4
+      if (!($1 in c) || cpu < c[$1]) c[$1] = cpu
+      if (!($1 in w) || wall < w[$1]) w[$1] = wall }
+    END { printf "best of 3: sweep %.2f s CPU, %.2f s wall; baseline %.2f s CPU, %.2f s wall\n",
+        c["sweep"], w["sweep"], c["baseline"], w["baseline"]
+      exit !(c["sweep"] < 4 * c["baseline"] && w["sweep"] < 6 * w["baseline"]) }' "$BATS_TEST_TMPDIR/timed"
 }
 
 # The walk of <task> turned on at <time>, as team-ui logs it: walk_at <task> <time>
@@ -2146,7 +2283,48 @@ walk_note_at() {
   assert_equal "$(jq -c '[.[] | .kind]' <<<"$output")" '["silent"]'
 }
 
-# level_task <task> <opened at HH:MM> [<role>:<session>]: <task> opened at that time on
+# topic <task>: a topic task opened on Daniel's word, its interview thread opened and its topic
+# session launched, as team-topic open logs them.
+topic() {
+  event "$1" opened "{project: \"proj\", path: \"topic\", type: \"research\", title: \"Interfaces\",
+    branch: \"research/$1-interfaces\", base: \"main\", base_sha: \"0123456\", worktree: \"/w/1\",
+    discord_message: \"1564000000000000514\", discord_channel: \"1561234567890123456\"}"
+  event "$1" interview-thread '{discord_thread: "1571111111111111111"}'
+  launch "$1" topic 4f2a9c1e
+}
+
+@test "a topic session idle on Daniel is never silent, but a crashed one is no-worker and a stowed one nothing" {
+  topic T3
+  # Idle in its thread's wait for days, with no ledger event since its launch: its talk is in
+  # Discord, so nothing is found.
+  sessions "$(session 4f2a9c1e T3-topic idle)"
+  run_bin -0 --separate-stderr team-sweep
+  assert_equal "$output$stderr" ""
+  # A planner idle the same way is still silent.
+  opened T4
+  launch T4 planner 5e5e5e5e
+  sessions "$(session 4f2a9c1e T3-topic idle)" "$(session 5e5e5e5e T4-planner idle)"
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c '[.[] | [.task, .kind]]' <<<"$output")" '[["T4","silent"]]'
+  : >"$TEAM_HOME/ledger.jsonl"
+  topic T3
+  # Waiting for input, it is named as any worker is.
+  sessions "$(session 4f2a9c1e T3-topic idle blocked)"
+  run_bin -1 team-sweep
+  assert_equal "$output" "T3 waiting-input: T3-topic 4f2a9c1e is waiting for input; next: read claude logs 4f2a9c1e, then answer it in one line or put the question to Daniel with team-log T3 asked"
+  # Crashed, or its machine gone: no live session, so no-worker, for a resume-crash.
+  sessions
+  run_bin -1 team-sweep
+  assert_equal "$output" "T3 no-worker: no live session among its 1 launch (latest T3-topic 4f2a9c1e); next: read claude logs 4f2a9c1e for how it ended, then launch the next worker with team-worker or log what is known with team-log"
+  # Stowed, its stop is accounted for: nothing until its resume.
+  event T3 paused '{reason: "stowed", cause: "stow", role: "topic", session: "4f2a9c1e"}'
+  event T3 stowed '{machine: "home-pc", cause: "handoff", roles: ["topic"], worktrees: []}'
+  run_bin -0 team-sweep
+  assert_equal "$output" ""
+  no_github
+}
+
+# level_task<task> <opened at HH:MM> [<role>:<session>]: <task> opened at that time on
 # 2026-10-22 in /w/<n>, with its worker launched a minute later.
 level_task() {
   ledger_line --arg t "$1" --arg ts "2026-10-22T$2:00Z" '{ts: $ts, task: $t, event: "opened", project: "proj",
@@ -2295,6 +2473,88 @@ level_record() {
     assert_equal "$output$stderr" ""
     mv "$BATS_TEST_TMPDIR/ledger.before" "$TEAM_HOME/ledger.jsonl"
   done
+}
+
+# park_over <kind> <on> <minutes>: the ledger afresh, T7 open with its builder launched, then
+# parked by a <kind> (waiting or blocked) on <on>, and T5 opened, then closed <minutes> ago.
+park_over() {
+  rm -f "$TEAM_HOME/ledger.jsonl"
+  opened T5
+  opened T7
+  launch T7 builder 7a7a7a7a
+  event T7 "$1" "{on: \"$2\", reason: \"T5's fix lands first: merge dev then\"}"
+  ledger_line --arg ts "$(date -u -d "$3 minutes ago" +%FT%TZ)" \
+    '{ts: $ts, task: "T5", event: "closed", archive: [], returned: [], kept: []}'
+}
+
+# The sweep's text <text> with each "(<n>m ago)" or "(<h>h<mm>m ago)" read as "(<ago>)", since
+# the minute it is counted in may turn during the run: sweep_text <text>
+sweep_text() {
+  sed -E 's/\(([0-9]+h)?[0-9]+m ago\)/(<ago>)/' <<<"$1"
+}
+
+@test "park-over: a waiting or blocked on a task closed 15 minutes or more ago is named with its reason and id" {
+  park_over waiting T5 20
+  local closed
+  closed=$(jq -r 'select(.event == "closed") | .ts' "$TEAM_HOME/ledger.jsonl")
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$stderr" ""
+  [[ $output == *"(20m ago)"* || $output == *"(21m ago)"* ]]
+  assert_equal "$(sweep_text "$output")" "T7 park-over: waits on T5, closed at $closed (<ago>): T5's fix lands first: merge dev then; next: do what it says (tell its holder, or launch its builder), then team-log T7 resumed id=waiting-1"
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c '.[] | [.task, .kind, .session, .name, .next]' <<<"$output")" \
+    '["T7","park-over",null,null,"do what it says (tell its holder, or launch its builder), then team-log T7 resumed id=waiting-1"]'
+
+  # A blocked on the task is named as a waiting is, its hours counted.
+  park_over blocked T5 90
+  closed=$(jq -r 'select(.event == "closed") | .ts' "$TEAM_HOME/ledger.jsonl")
+  run_bin -1 team-sweep
+  [[ $output == *"(1h30m ago)"* || $output == *"(1h31m ago)"* ]]
+  assert_equal "$(sweep_text "$output")" "T7 park-over: waits on T5, closed at $closed (<ago>): T5's fix lands first: merge dev then; next: do what it says (tell its holder, or launch its builder), then team-log T7 resumed id=blocked-1"
+
+  run_bin -0 team-sweep --help
+  [[ $output == *"park-over      after the task's other findings"* ]]
+}
+
+@test "park-over: none before 15 minutes, while the task is open, on CI or Daniel, held, asked, or once resumed" {
+  # Closed 10 minutes ago: not yet.
+  park_over waiting T5 10
+  run_bin -0 --separate-stderr team-sweep
+  assert_equal "$output$stderr" ""
+
+  # T5 still open (on Daniel's hold, so it raises nothing of its own).
+  park_over waiting T5 20
+  jq -c 'select(.event != "closed")' "$TEAM_HOME/ledger.jsonl" >"$BATS_TEST_TMPDIR/ledger.next"
+  mv "$BATS_TEST_TMPDIR/ledger.next" "$TEAM_HOME/ledger.jsonl"
+  event T5 held '{reason: "OS update"}'
+  run_bin -0 --separate-stderr team-sweep
+  assert_equal "$output$stderr" ""
+
+  # A park on CI or on Daniel names no task.
+  for on in CI Daniel; do
+    park_over waiting "$on" 20
+    run_bin -0 --separate-stderr team-sweep
+    assert_equal "$output$stderr" ""
+  done
+
+  # Daniel's hold, or an ask nothing settled, standing beside the park.
+  park_over waiting T5 20
+  event T7 held '{reason: "OS update"}'
+  run_bin -0 --separate-stderr team-sweep
+  assert_equal "$output$stderr" ""
+  park_over waiting T5 20
+  event T7 asked '{id: "q1", text: "Which bot?"}'
+  run_bin -0 --separate-stderr team-sweep
+  assert_equal "$output$stderr" ""
+
+  # A resumed of the park after the close ends it.
+  park_over waiting T5 20
+  ledger_line --arg ts "$(date -u -d '5 minutes ago' +%FT%TZ)" '{ts: $ts, task: "T7", event: "resumed", id: "waiting-1"}'
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$stderr" ""
+  # With the park gone, T7's builder is a worker the sweep watches again.
+  [[ $output == "T7 no-worker: "* ]]
+  [[ $output != *park-over* ]]
 }
 
 # held_pair [<T3 event>...] -- [<T3 event>...]: the ledger afresh, T3 stowed for the level at 04:00
@@ -2565,6 +2825,8 @@ T7 ticket-gone: ticket 03: its builder T7-builder-03 33333333 is gone with the t
   parallel_phase T7 02 03
   ticket_launch T7 02 22222222
   ticket_launch T7 03 33333333
+  # A ticket-done with no head leaves ticket 03 built: its worktree is kept until it is integrated.
+  event T7 ticket-done '{ticket: "03", commits: ["abc1234"]}'
   event T7 ticket-done '{ticket: "02", commits: ["abc1234"], head: "abc1234"}'
   sessions "$(session 22222222 T7-builder-02 busy working)" "$(session 33333333 T7-builder-03 busy working)"
   run_bin -1 team-sweep
@@ -2654,6 +2916,7 @@ queue_room() {
   if [[ ! -e $CODE_CHECKOUT/bin ]]; then
     mkdir -p "$CODE_CHECKOUT"
     copy_bin "$CODE_CHECKOUT/bin"
+    cp -R "$REPO_ROOT/settings" "$CODE_CHECKOUT/"
     shared_make stub "$REPO_ROOT/tests/helpers/stub"
     ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-capacity"
     stub_script team-capacity <<'SH'
@@ -2716,6 +2979,32 @@ $ready"
   queue_room '.level = "none" | .share = 0 | .budget = 0'
   run_bin -1 team-sweep
   assert_equal "$output" "$no_worker"
+  no_github
+}
+
+@test "queue-ready: an item whose project's treehouse pool has no free tree is passed over, and none is named when every ready item's pool is full" {
+  queue_room
+  # th, beside proj, on a treehouse pool whose treehouse.toml caps it at one tree, held.
+  printf '%s\n' '[th]' 'repo = "owner/th"' 'path = "projects/th"' 'base = "main"' 'delivery = "direct-pr"' \
+    'merge_method = "merge"' 'required_checks = []' 'task_dir = ".scratch/task"' 'docs = []' 'toolkits = []' \
+    '[th.pool]' 'provider = "treehouse"' 'lease = "scripts/th-lease.sh"' 'return = "scripts/th-return.sh"' \
+    'slots = ["pools/th/1/th"]' >>"$TEAM_HOME/projects.toml"
+  mkdir -p "$HOME/projects/th"
+  printf 'max_trees = 1\n' >"$HOME/projects/th/treehouse.toml"
+  stub_command treehouse
+  jq -cn --arg path "$HOME/pools/th/1/th" '[{name: "1", path: $path, status: "leased", branch: "", lease_holder: "T9"}]' \
+    >"$STUB_FIXTURES/treehouse.out"
+  queued top.md "summary: the work on th" "project: th" "priority: 1" "size: S"
+  queued_ready next.md 2 "the work on proj"
+  local full="th's pool is full (1 of 1 tree, none free)"
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$stderr" ""
+  assert_equal "$output" "queue: $ROOM; $full: open next.md (proj, priority 2, S): the work on proj; next: team-open --queued next.md"
+  assert_equal "$(stub_calls treehouse)" '["status","--json"]'
+  # With proj's item gone, every ready item's pool is full: no finding.
+  rm "$TEAM_HOME/tasks/queued/next.md"
+  run_bin -0 team-sweep --json
+  assert_equal "$output" "[]"
   no_github
 }
 
@@ -2829,7 +3118,7 @@ assistant-twin: assistant 6e6e6e6e (background, done, started at an unknown time
 }
 
 # Log a hand-off <id> of <kind> from <from> to <to>, sent <minutes> before the sweep's now
-# (TEAM_SWEEP_NOW when the test sets it, else the clock's), in assistant/handoffs.jsonl; with
+# (TEAM_SWEEP_NOW, which the sandbox pins, else the clock's), in assistant/handoffs.jsonl; with
 # answered, answered a minute later.
 handoff_sent() {
   mkdir -p "$TEAM_HOME/assistant"
@@ -2842,11 +3131,42 @@ handoff_sent() {
       >>"$TEAM_HOME/assistant/handoffs.jsonl"
 }
 
+@test "current-stale: an until item on a task merged that closed with no merge is named by that task" {
+  opened T8
+  ledger_line '{ts: "2026-11-03T04:00:00Z", task: "T8", event: "closed", archive: [], returned: [], kept: []}'
+  opened T9
+  event T9 held '{reason: "OS update"}'
+  local item='next T9 tell its builder to merge dev | ledger 2026-11-01T07:08:11Z | until task T8 merged | added 2026-11-01T07:08:11Z'
+  mkdir -p "$TEAM_HOME/tasks"
+  printf '%s\n' '# Current items' "- $item" >"$TEAM_HOME/tasks/current.md"
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$stderr" ""
+  assert_equal "$output" "current: 1 item names a closed task: $(printf '%s' "$item" | sha256sum | cut -c1-6) (T8, closed 2026-11-03); next: team-current done <id> for each that is done, or add it again under an open task"
+  # Once T8 has a merged, the until item holds, and reconcile's to close.
+  ledger_line '{ts: "2026-11-03T03:00:00Z", task: "T8", event: "merged", url: "https://github.com/owner/proj/pull/8"}'
+  run_bin -0 --separate-stderr team-sweep
+  assert_equal "$output$stderr" ""
+}
+
+@test "current-stale: an item whose own task closed and whose until task closed unmerged is one item, its id listed once per task" {
+  opened T8
+  ledger_line '{ts: "2026-11-03T04:00:00Z", task: "T8", event: "closed", archive: [], returned: [], kept: []}'
+  opened T9
+  ledger_line '{ts: "2026-11-04T04:00:00Z", task: "T9", event: "closed", archive: [], returned: [], kept: []}'
+  local item='next T9 tell its builder to merge dev | ledger 2026-11-01T07:08:11Z | until task T8 merged | added 2026-11-01T07:08:11Z'
+  local id
+  id=$(printf '%s' "$item" | sha256sum | cut -c1-6)
+  mkdir -p "$TEAM_HOME/tasks"
+  printf '%s\n' '# Current items' "- $item" >"$TEAM_HOME/tasks/current.md"
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$stderr" ""
+  assert_equal "$output" "current: 1 item names a closed task: $id (T9, closed 2026-11-04), $id (T8, closed 2026-11-03); next: team-current done <id> for each that is done, or add it again under an open task"
+}
+
 @test "current-due and assistant-handoff: each due item of the coordinator's list and each hand-off to it waiting past 30 minutes, after current-stale" {
   local today past later legacy assistants
-  # One now for the sweep's count of a hand-off's wait and for team-current's due day, so 29 and
-  # 31 minutes and today hold however long the test takes and whatever the clock's day.
-  export TEAM_SWEEP_NOW=2026-11-15T12:00:00Z TEAM_CURRENT_NOW=2026-11-15T12:00:00Z
+  # The sandbox's one now for the sweep's count of a hand-off's wait and for team-current's due
+  # day, so 29 and 31 minutes and today hold however long the test takes and whatever the day.
   past="- ask - which login for the docs host | 1563000000000000046 | review 2026-11-13 | added 2026-11-10T12:00:00Z"
   later="- next - the spike report | 1563000000000000047 | review 2026-11-17 | added 2026-11-15T12:00:00Z"
   legacy="- watch T9 its checks | ledger 2026-11-01T07:08:11Z"

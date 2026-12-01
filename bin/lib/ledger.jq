@@ -163,12 +163,21 @@ def typed_value($name; $want):
     else . end;
 
 # A typed review line whose sent_back names any finding as verdict findings, whatever the
-# reviewer's word: a pass whose notes go back before the merge is not ready to merge, so every
+# reviewer's word: a pass whose findings go back before the merge is not ready to merge, so every
 # reader of a review's verdict (phase, team-sweep, team-inbox, team-merge) holds it back. team-log
 # applies it to every review it logs, by hand or from a worker's message; any other line is left.
 def review_sent_back:
   if .event == "review" and .verdict == "pass" and (.sent_back | type) == "array" and .sent_back != []
   then .verdict = "findings" else . end;
+
+# The notes a logged review queues for its task's review-notes follow-up, each {n, scope}, as a
+# stream: its change numbers, then its before ones, less its sent_back, which a pass has none of.
+# team-next runs team-queue notes for a review with any, which records them.
+def queued_notes:
+  def numbered($scope): arrays | .[] | tonumber? | {n: ., $scope};
+  [.sent_back | numbered("") | .n] as $back
+  | (.change | numbered("change")), (.before | numbered("before"))
+  | select(.n | IN($back[]) | not);
 
 # The fields of a ledger line, read raw, that the contract types as whole numbers and that hold
 # strings, as {field: [those strings]}: {} for a line that has none, is not a JSON object or is of
@@ -191,10 +200,12 @@ def numbers_fixed($contract):
 # The shapes team-log holds beyond the contract's types, each *_problems def yielding
 # "<value>: <problem>" lines.
 
-# The finding kinds a review's findings counts, and the guarded areas its guarded may name, the
+# The finding kinds a review's findings counts, the serious ones first, which alone send a review
+# back (one that counts none of them is a pass), and the guarded areas its guarded may name, the
 # areas of bin/lib/guarded in its order; dependencies and settings are retired (T276), so a review
 # logged before naming them holds nothing back.
-def finding_kinds: ["blocking", "correctness", "security", "real-data", "note-change", "note-before"];
+def serious_kinds: ["blocking", "correctness", "security", "real-data"];
+def finding_kinds: serious_kinds + ["note-change", "note-before"];
 def guarded_areas: ["ci", "migrations", "deploy", "permissions", "secrets", "guardrails"];
 
 # How a review's findings, an object, is not the count of each finding kind, exactly.
@@ -205,8 +216,9 @@ def findings_problems:
     (finding_kinds[] | select(in($findings) | not) | "\(.): missing"),
     (keys_unsorted[] | select(IN(finding_kinds[]) | not) | "\(.): not a finding kind");
 
-# How a review's before, a list, is not the numbers of its plain before notes, each once.
-def before_problems:
+# How a list of a review's finding numbers (change, before or widening) holds something other than
+# whole numbers above 0, each once.
+def finding_numbers_problems:
   (.[] | select(type != "number" or . < 1 or . != floor) | "\(tojson): not a finding number"),
   (map(numbers) | group_by(.) | .[] | select(length > 1) | "\(first): listed twice");
 
@@ -344,6 +356,20 @@ def open_worktrees(events; $home):
       map(select([.task, .project, .ticket, .worktree] != [$e.task, $e.project, $e.ticket, $e.worktree]))
     else . end)
   | .[];
+
+# The built tickets of a task, over its events as an array: each ticket with an open ticket
+# worktree and a ticket-done since the worktree's latest worktree-added, none of which has a head
+# (team-next integrated it) or a pr (a PR carried it). Such a ticket's builder reported it, but its
+# commits are not on the task branch, so it is not done.
+def built_tickets($home):
+  . as $events
+  | [open_worktrees($events[]; $home) | select(.ticket != null) | .ticket as $n
+     | ([$events | to_entries[] | select(.value.event == "worktree-added" and .value.ticket == $n) | .key]
+        | last) as $from
+     | select([$events[($from // 0):][] | select(.event == "ticket-done" and .ticket == $n)]
+         | . != [] and all(.[]; .head == null and .pr == null))
+     | $n]
+  | unique;
 
 # A task's open worktrees (open_worktrees, over its events as an array), each with the folder
 # under tasks/T<n>/ its task directory is archived to: scratch for the project the task was
@@ -844,6 +870,13 @@ def task_status: lifecycle.status;
 # (the fold's prs).
 def task_prs: lifecycle.prs | map({url, head, number});
 
+# What team-merge is given to act on the PR at $url, over the task's events: T<n>, and --pr <url>
+# after it when the task has more than one PR (task_prs, one a repository) or its latest pr event
+# is another URL's, a trailing slash aside, since team-merge T<n> alone takes that event's.
+def merge_args($url):
+  ([.[] | select(.event == "pr")] | last | .url // $url) as $latest
+  | .[0].task + (if (task_prs | length) > 1 or ($latest | rtrimstr("/")) != ($url | rtrimstr("/")) then " --pr \($url)" else "" end);
+
 # The head the ledger knows for the PR at $url, from task_prs.
 def pr_head($url): task_prs | map(select(.url == $url)) | last | .head;
 
@@ -925,6 +958,21 @@ def rehome_failures:
 
 # The index of the task's latest event of $kind, or -1 when it has none.
 def latest_index($kind): [to_entries[] | select(.value.event == $kind) | .key] | last // -1;
+
+# Whether the task is a topic, the assistant's conversation with Daniel on one topic (team-topic):
+# its latest opened's path is topic. Over a task's events as an array.
+def is_topic: (map(select(.event == "opened")) | last | .path) == "topic";
+
+# The task's interview under way: {since, thread}, the ts and discord_thread of its latest
+# interview-thread, while the task is not closed and no planner's done and no plan-approved is
+# logged after it, else null, whatever the task's phase; a topic's holds from its interview-thread
+# to its close, whatever is logged between, since its session logs no planner's done. Read by
+# task_state and interview_under_way.
+def qc_interview:
+  latest_index("interview-thread") as $i
+  | if task_status != "closed" and $i >= 0 and (is_topic
+      or all(.[$i + 1:][]; ((.event == "done" and .role == "planner") or .event == "plan-approved") | not))
+    then .[$i] | {since: .ts, thread: (.discord_thread | tostring)} else null end;
 
 # The index of the task's latest stowed, or -1 when it has none.
 def latest_stowed: latest_index("stowed");
@@ -1088,8 +1136,16 @@ def superseded($launch; $home):
   | $launch.role == "builder" and ($launch.ticket | type) != "string"
     and any(.[]; .event == "launch" and .role == "builder" and (.worktree | local_path($home)) == $wt);
 
+# Whether the launch $launch's builder holds a built ticket ($built, built_tickets'), over the
+# task's events after that launch: its ticket is one of them and no later launch of the ticket
+# follows, so team-next --fill asks it to bring the ticket to the task branch, and meanwhile it is
+# neither handed on nor waiting for input.
+def holds_built($launch; $built):
+  ($launch.ticket | type) == "string" and ($launch.ticket | IN($built[]))
+    and all(.[]; .event != "launch" or .ticket != $launch.ticket);
+
 # Whether a live session (an entry of claude agents --json) waits for input, given whether its
-# launch's builder is done with its work ($done: delivered's, or superseded's): its state is
+# launch's builder is done with its work ($done: delivered's, superseded's or holds_built's): its state is
 # blocked, but for such a builder with no dialog open (its status idle, no waitingFor), since
 # Claude Code also calls a session blocked when its last turn's summary says it waits on
 # someone, as a builder's does after its PR ("awaiting the merge word"), and nobody answers a
@@ -1099,25 +1155,29 @@ def waits_for_input($done):
   .state == "blocked" and ((.status == "idle" and .waitingFor == null and $done) | not);
 
 # The task's launches whose sessions a new launch of <role> may stop, over its events as an array,
-# each {session, role, worktree (local_path's), stowed, delivered, superseded, handed_on}; <role>
-# "" stands for no new launch (the heartbeat's stow plan, over every open task). delivered is
-# whether a builder's launch delivered with nothing asked of it since (delivered's), and
-# superseded whether a later builder launch of its worktree follows it (superseded's), both of
-# which launch_states reads. They are every planner and reviewer, and every builder when the new worker is a builder
-# (team-worker keeps those of its own worktree, one builder holding a worktree's work at a time),
+# each {session, role, worktree (local_path's), stowed, delivered, superseded, built, handed_on};
+# <role> "" stands for no new launch (the heartbeat's stow plan, over every open task). delivered is
+# whether a builder's launch delivered with nothing asked of it since (delivered's), and superseded
+# whether a later builder launch of its worktree follows it (superseded's), and built whether it
+# holds a built ticket (holds_built's), all of which launch_states reads. They are every planner and
+# reviewer, and every builder when the new worker is a builder (team-worker keeps those of its own
+# worktree, one builder holding a worktree's work at a time),
 # or with no new launch every builder that a later logged builder launch of its worktree follows,
 # and every ticket builder (a launch with a ticket) that its ticket's ticket-done follows. Handed
 # on is a launch the ledger follows with a done of its session, or for a builder what else ends it
 # (ends_launch: its ticket's ticket-done for a ticket builder, else a pr or any ticket-done) or
-# supersedes it (superseded: a later builder launch of its worktree, but for a ticket builder), or
-# with a paused whose cause is stow (park_cause: "stowed", "stowed, handoff written") and then a
+# supersedes it (superseded: a later builder launch of its worktree, but for a ticket builder), the
+# done and what else ends it counting for none while it holds a built ticket, or with a paused whose
+# cause is stow (park_cause: "stowed", "stowed, handoff written") and then a
 # logged launch of its role and worktree (a stow carries no session, so it hands on only to the
 # fresh worker that resumes the work, and a resumed does not undo it); stowed is whether such a
 # paused follows it, so team-worker can count itself as that fresh worker. Any other paused is a
 # wait the worker comes back from, and a review carries no session, so a reviewer is handed on by
-# the done logged beside its review.
+# the done logged beside its review. A topic or ops session is never one of them, so neither the
+# heartbeat's finished step nor a later launch stops a topic waiting on Daniel.
 def handed_on_launches($role; $home):
   . as $events
+  | built_tickets($home) as $built
   | [to_entries[] | .key as $i | .value
      | select(.event == "launch" and (.session | type) == "string" and .session != "")
      | . as $l | ($l.worktree | local_path($home)) as $wt
@@ -1129,11 +1189,12 @@ def handed_on_launches($role; $home):
                  else $role == "builder" end))
      | [range($i + 1; $events | length) | select($events[.] | .event == "paused" and park_cause == "stow")] as $stows
      | ($events[$i + 1:] | superseded($l; $home)) as $superseded
+     | ($events[$i + 1:] | holds_built($l; $built)) as $holds
      | {session, role, worktree: $wt, stowed: ($stows != []), delivered: ($events[$i + 1:] | delivered($l)),
-        superseded: $superseded,
+        superseded: $superseded, built: $holds,
         handed_on: ($superseded
-          or any($events[$i + 1:][]; (.event == "done" and .session == $l.session)
-            or ($l.role == "builder" and .event != "done" and ends_launch($l)))
+          or (($holds | not) and any($events[$i + 1:][]; (.event == "done" and .session == $l.session)
+            or ($l.role == "builder" and .event != "done" and ends_launch($l))))
           or any($stows[] as $k | $events[$k + 1:][]; .event == "launch" and .role == $l.role
             and (.worktree | local_path($home)) == $wt))}];
 
@@ -1146,7 +1207,7 @@ def handed_on_launches($role; $home):
 # for a busy one whose work is handed on.
 def launch_states($sessions):
   [.[] | live_session(.session; $sessions) as $live | select($live != null)
-   | (.delivered or .superseded) as $done
+   | (.delivered or .superseded or .built) as $done
    | {session, role, worktree, handed_on,
       state: (if $live.status == "busy" then "busy"
               elif $live | waits_for_input($done) then "waiting for input"
@@ -1154,6 +1215,7 @@ def launch_states($sessions):
               elif $live.status != "idle" then "status \($live.status)"
               elif .handed_on then "handed-on"
               elif .stowed then "stowed"
+              elif .built then "its ticket is built, not on the task branch"
               else "idle with no event of its own since its launch" end)}];
 
 # Every launch of the task, live when the session list has its session, with that session's context
@@ -1168,12 +1230,13 @@ def workers($sessions):
        context: $live.context, brief: (.brief // null)}];
 
 # Where the task is, over its events and its workers: tickets (done, the tickets with a
-# ticket-done, each once, and total and graph, null here, which task_state_json reads from
-# team-tickets and the graph's page and PNG),
+# ticket-done, each once, but a built one (built_tickets), and total and graph, null here, which
+# task_state_json reads from team-tickets and the graph's page and PNG),
 # on (each live worker's role, session and brief) and reviews (the count of the task's reviews,
 # and the latest one's verdict, head and sent_back, each null when there is none).
-def progress($workers):
-  {tickets: {done: [.[] | select(.event == "ticket-done") | .ticket] | unique, total: null, graph: null},
+def progress($workers; $home):
+  {tickets: {done: (([.[] | select(.event == "ticket-done") | .ticket] | unique) - built_tickets($home)),
+     total: null, graph: null},
    on: [$workers[] | select(.live) | {role, session, brief}],
    reviews: (map(select(.event == "review"))
      | {count: length} + (last // {} | {verdict, head, sent_back}))};
@@ -1374,23 +1437,45 @@ def bypass_text($on):
     then "has bypass actors that cannot be read, so who may merge past its required checks is not known"
     else "lets \(.actors | join(", ")) merge past its required checks" end;
 
+# Whether the merge queue dropped a PR for a runner backlog, a dequeued event or team-land's result
+# as input (its reason and failed): no failure of the PR's own (class pr) and no rules failure, and
+# either the reason is checks_timed_out, the queue's check timeout, whatever follows a ";", or at
+# least one failure is infrastructure of kind queued or missing and every other is one too or a
+# roll-up. The checks waited on runners, so a plain run again meets the same wait.
+def runner_backlog:
+  def waited: .class == "infrastructure" and (.kind | IN("queued", "missing"));
+  (.failed // []) as $f
+  | (any($f[]; .class | IN("pr", "rules")) | not)
+    and (((.reason // "") | split(";") | .[0]) == "checks_timed_out"
+      or (any($f[]; waited) and all($f[]; waited or .class == "rollup")));
+# The next step after such a drop, the one team-merge, team-next --ci and team-sweep's merge-due
+# name, $merge being what team-merge is given (merge_args).
+def runner_step($repo; $merge):
+  "the runners are behind, with nothing of the PR's to fix: tell Daniel, who may raise the check timeout of \($repo)'s merge queue while the backlog stands, and run team-merge \($merge) again once they say the runners are back";
+
 # Where the PR at $url stands with its base's merge queue, over the task's events, or null: by the
 # latest queued, dequeued or merged naming the URL (a trailing slash aside), which team-merge logs
 # as it lands a PR through the queue, {state: "queued", since, head} for a queued (its ts and head),
-# {state: "dequeued", since, reason, head, failed, round_due, rules_due} for a dequeued, and null
-# for a merged or with none. A queued stands only for its head: once the task logged another head
-# after it (a pr event of the URL, or any review of the task, whichever of its PRs it read, since a
-# fix after findings is reviewed at a head no pr event logs and a review names no PR), the PR left
-# the queue with no team-merge to log its dequeued, a push having dropped it, and it is null.
-# rules_due says the queue dropped the PR for a check the base's rules require and no workflow made
-# on the trial commit (a failed of class rules) with no pr event of the URL and no review of the
-# task since: the trial merge cannot be judged until every required check runs there, so the fix is
-# the base's rules or a workflow's merge_group trigger, then a team-merge, whose queued ends it.
+# {state: "dequeued", since, reason, head, failed, round_due, rules_due, runners_due} for a
+# dequeued, and null for a merged or with none. A queued stands only for its head: once the task
+# logged another head after it (a pr event of the URL, or any review of the task, whichever of its
+# PRs it read, since a fix after findings is reviewed at a head no pr event logs and a review names
+# no PR), the PR left the queue with no team-merge to log its dequeued, a push having dropped it,
+# and it is null.
 # round_due says the queue dropped the PR for a failure of its own on the trial merge (a failed of
-# class pr) with no pr event of the URL and no review of the task since, and no rules_due: the head
-# passed what the trial merge failed, so it is the builder's merge-base round, then a rereview,
-# never a second enqueue of the same head; beside a rules failure it is false, since the trial merge
-# was not judged in full.
+# class pr) with no pr event of the URL and no review of the task since: the head passed what the
+# trial merge failed, so it is the builder's merge-base round, then a rereview, never a second
+# enqueue of the same head; beside a rules failure too, since the queue cancels the rest of a trial
+# commit it gives up, so a roll-up whose shards it cancelled reads as the rules' once no run is
+# open, and a rules gap that is real shows alone on the round's new head.
+# rules_due says the queue dropped the PR for a check the base's rules require and no workflow made
+# on the trial commit (a failed of class rules), with no failure of the PR's own, no pr event of the
+# URL and no review of the task since: the trial merge cannot be judged until every required check
+# runs there, so the fix is the base's rules or a workflow's merge_group trigger, then a
+# team-merge, whose queued ends it.
+# runners_due says the queue dropped the PR for a runner backlog (runner_backlog), with no pr event
+# of the URL and no review of the task since: nothing of the PR's is to fix, so team-merge runs
+# again once the runners are back, and its queued ends it.
 def queue_state($url):
   ($url | rtrimstr("/")) as $u
   | . as $events
@@ -1403,9 +1488,10 @@ def queue_state($url):
         if any($since[]; (.head | type) == "string" and (same_head(.head; $e.head) | not)) then null
         else {state: "queued", since: $e.ts, head: $e.head} end
       elif $e.event == "dequeued" then
-        ($since == [] and any($e.failed[]?; .class == "rules")) as $rules
+        ($since == [] and any($e.failed[]?; .class == "pr")) as $round
         | {state: "dequeued", since: $e.ts, reason: $e.reason, head: $e.head, failed: ($e.failed // []),
-           round_due: ($since == [] and ($rules | not) and any($e.failed[]?; .class == "pr")), rules_due: $rules}
+           round_due: $round, rules_due: ($since == [] and ($round | not) and any($e.failed[]?; .class == "rules")),
+           runners_due: ($since == [] and ($e | runner_backlog))}
       else null end
     end;
 # The task's PRs not merged that stand in the merge queue (queue_state is queued), from task_prs,
@@ -1467,14 +1553,15 @@ def rules_reason($base; $where):
   [rules_failures[] | "\(.names | name_list) never reported on \($where), which "
     + (if .source == "rules" then "\($base // "the base")'s rules require" else "the project's required_checks require" end)]
   | join("; ");
-# The next step for a PR such failures (the input) dropped, the one team-merge, team-next --ci and
-# team-sweep's trial-rules name, by the sources of rules_failures: for the base's rules alone,
-# "the base's rules require a check no workflow makes on a trial commit: run team-doctor (its
-# merge queue line), fix the workflow's merge_group trigger or ask Daniel to change <repo>'s
-# ruleset, then run team-merge <task> again"; for the project's required_checks it names them
-# among the requirers and "or the project's required_checks in the registry" among the fixes, and
-# without the rules it names neither team-doctor nor the ruleset.
-def rules_step($repo; $task):
+# The next step for a PR such failures (the input) dropped, the one team-merge and team-next --ci
+# name (team-sweep's trial-rules words its own, in trial_rules_findings), by the sources of
+# rules_failures: for the base's rules alone, "the base's rules require a check no workflow makes
+# on a trial commit: run team-doctor (its merge queue line), fix the workflow's merge_group trigger
+# or ask Daniel to change <repo>'s ruleset, then run team-merge <merge> again", $merge being what
+# team-merge is given (merge_args); for the project's required_checks it names them among the
+# requirers and "or the project's required_checks in the registry" among the fixes, and without the
+# rules it names neither team-doctor nor the ruleset.
+def rules_step($repo; $merge):
   [rules_failures[].source] as $sources
   | IN($sources[]; "rules") as $rules
   | IN($sources[]; "required_checks") as $registry
@@ -1485,7 +1572,7 @@ def rules_step($repo; $task):
     + "fix the workflow's merge_group trigger"
     + (if $registry then " or the project's required_checks in the registry" else "" end)
     + (if $rules then " or ask Daniel to change \($repo)'s ruleset" else "" end)
-    + ", then run team-merge \($task) again";
+    + ", then run team-merge \($merge) again";
 
 # The project a PR (one of lifecycle.prs, the input) is of, as the task's reviews show it ($events),
 # or null: the project (review_project) of the latest review that names a head one of the PR's pr
@@ -1594,14 +1681,16 @@ def failed_ci_after($r; $repo):
 
 # What waits on a fix round in $project, whose repo is $repo, over the task's events, or null: the
 # latest review made in $project (project_reviews) when it sent findings back and no launch in
-# $project (launch_in; an ops session's aside) followed it, {review: <its index>, ci: null}; else
+# $project (launch_in) followed it but an ops session's aside or a ticket builder's, which works in
+# a worktree of its own, not the PR's, {review: <its index>, ci: null}; else
 # the latest ci of outcome failed after that review on a PR of $repo (failed_ci_after) when no
 # such launch followed the ci, {review, ci: <its index>}. So a review, a ci or a launch of one
 # repository never starts or takes another's round; with $project "" or null, every review, ci
 # and launch counts, as it did before reviews ran beside each other in two repositories.
 def round_wait($project; $repo):
   . as $events
-  | def untaken($at): any($events[$at + 1:][]; .event == "launch" and .role != "ops" and launch_in($project)) | not;
+  | def untaken($at): any($events[$at + 1:][]; .event == "launch" and .role != "ops" and (.ticket | type) != "string"
+      and launch_in($project)) | not;
     (project_reviews($project) | last) as $r
   | if $r == null then null
     elif ($events[$r].sent_back // []) != [] and untaken($r) then {review: $r, ci: null}
@@ -1750,8 +1839,8 @@ def task_state($sessions; $home):
      thread: (map(select(.event == "thread") | .discord_thread) | last),
      workers: $workers, last_event: last, pending_asks: ($state | lifecycle_pending_asks),
      waiting: ($state | lifecycle_waiting), parks: ($state | lifecycle_parks), stowing: ($state | lifecycle_stowing), walk: qc_walk,
-     rehome_failures: rehome_failures, checks_wait: checks_wait, pr: null,
-     progress: progress($workers)};
+     interview: qc_interview, rehome_failures: rehome_failures, checks_wait: checks_wait, pr: null,
+     progress: progress($workers; $home)};
 
 # A task's state (team-state's JSON) as one line of text, each live worker's context in thousands
 # and the brief it is on, then the tickets done, with the graph fresh or stale when there is one,
@@ -1759,11 +1848,11 @@ def task_state($sessions; $home):
 # ("checks <state>", checks_wait's), the PR's place in the merge queue while it stands in it
 # ("in the merge queue since <ts>, team-merge is waiting", or ", no team-merge waits on it: run
 # team-merge T<n>", the pr's queued), the words on the PR, the walk, a stow under way, and last
-# the standing parks:
+# the standing parks; a phase that only says the path again, as the snapshot's topic, is said once:
 # T14 agent-team feature building | T14-builder idle 302k on build-04 | tickets 3/7, graph stale | review 4 findings, sent back 5, 6 | PR #5 a1b2c3d 16 behind dev checks 2/2 agent-review missing
 def state_line:
   .task as $task
-  | ([.task, .project, .path, .phase] | map(select(. != null)) | join(" "))
+  | ([.task, .project, .path] + if .phase == .path then [] else [.phase] end | map(select(. != null)) | join(" "))
   + " | "
   + ([.workers[] | select(.live)
       | "\(.name // "\($task)-\(.role)") \(.status)" + (if .state == null or .state == "working" then "" else " \(.state)" end)
@@ -1813,16 +1902,20 @@ def state_line:
   + (.parks // [] | if . == [] then ""
      else " | parks: " + (map("\(.id) \(.cause) since \(.since): \(.reason)" + if .passed then " (passed by a launch)" else "" end) | join("; ")) end);
 
-# The task's running ticket launches, over its events: the latest launch of each ticket (a builder
-# in its ticket worktree) that no later event ends (ends_launch: a done of its session or its
-# ticket's ticket-done), live or not, each with i its index among the events, in launch order.
+# The latest launch of each ticket (a builder in its ticket worktree), over a task's events, each
+# with i its index among them.
+def ticket_launches:
+  [to_entries[] | select(.value.event == "launch" and (.value.ticket | type) == "string") | .value + {i: .key}]
+  | group_by(.ticket) | map(last);
+
+# The task's running ticket launches, over its events: of ticket_launches, those no later event ends
+# (ends_launch: a done of its session or its ticket's ticket-done), live or not, in launch order.
 # The fold's running holds the same launches until a stowed and the next launch, which drops the
 # ones the stow stopped; these are kept, whole, since parked, ticket-gone and the relaunch judge a
 # stopped ticket by the stowed after its index, and the relaunch reads its project and machine.
 def running_ticket_launches:
   . as $events
-  | [to_entries[] | select(.value.event == "launch" and (.value.ticket | type) == "string") | .value + {i: .key}]
-  | group_by(.ticket) | map(last)
+  | ticket_launches
   | map(. as $l | select(any($events[$l.i + 1:][]; ends_launch($l)) | not))
   | sort_by(.i);
 
@@ -1860,8 +1953,10 @@ def walk_stale_finding:
 
 # Whether a task's merge-base round is in flight, over its events and the session list: its latest
 # builder launch or resumed that names a merge-base brief has no later review, caught-up or merged,
-# and a worker on it is live with no done since: the builder then, or a launch since, such as the
-# rereview's. A round whose workers are gone is over, so the task is not left unwatched.
+# and a worker on it is live with no done since: the builder then in the task's own worktree (its
+# latest launch naming no ticket), or a launch since naming no ticket, such as the rereview's; a
+# later phase's ticket builder is never on the round. A round whose workers are gone is over, so
+# the task is not left unwatched.
 def merge_base_round($sessions):
   . as $events
   | ([range(length) | select($events[.]
@@ -1870,8 +1965,9 @@ def merge_base_round($sessions):
   | if $i == null then false
     else $events[$i + 1:] as $rest
     | if any($rest[]; .event | IN("review", "caught-up", "merged")) then false
-      else any(([$events[:$i + 1][] | select(.event == "launch" and .role == "builder")] | last | select(. != null)),
-            ($rest[] | select(.event == "launch"));
+      else any(([$events[:$i + 1][] | select(.event == "launch" and .role == "builder" and (.ticket | type) != "string")] | last
+              | select(. != null)),
+            ($rest[] | select(.event == "launch" and (.ticket | type) != "string"));
           . as $l | (any($rest[]; .event == "done" and .session == $l.session) | not)
             and live_session($l.session; $sessions) != null)
       end
@@ -1889,6 +1985,16 @@ def default_holds($pr; $withdrawals; $own):
           own_in($own; $project); $withdrawals)
          | any(.words[]; .word == "default" and .holds));
 
+# merge-due's next step for its PRs $due, over the task's events, those of them in $behind dropped
+# by the merge queue for a runner backlog: team-merge, given merge_args, for each other one, then
+# the runners' step (runner_step) for each dropped one.
+def merge_due_step($due; $behind):
+  [($due - $behind)[] as $url | "run team-merge \(merge_args($url))"]
+  + [$behind[] as $url | merge_args($url) as $merge
+      | $url | capture("^https://github\\.com/(?<repo>[^/]+/[^/]+)/pull/") // {repo: "<owner>/<name>"}
+      | runner_step(.repo; $merge)]
+  | join("; ");
+
 # team-sweep's merge-due finding, over a task's events and the session list, or nothing: the task
 # awaits merge, nothing else parks it (no ask nothing settled, pause or wait; an ask that names
 # tickets too, since it may concern a ticket the PR holds), the checks of its latest pass have
@@ -1904,8 +2010,10 @@ def default_holds($pr; $withdrawals; $own):
 # dropped for a failure of its own (trial_failed_prs), which trial-failed names, or for a check the
 # base's rules require and no workflow made on the trial commit (trial_rules_prs), which trial-rules
 # names; nor any PR of a task whose merge lock is held ($landing, the tasks a team-merge is landing
-# a PR of now). $withdrawals is default_events' and $own own_projects' {projects, app} (own_in), or
-# null when the registry cannot be read, which raises none.
+# a PR of now). A named PR the queue dropped for a runner backlog (queue_state's runners_due) is
+# said as dropped, with merge_due_step's next step. $withdrawals is default_events' and $own
+# own_projects' {projects, app} (own_in), or null when the registry cannot be read, which raises
+# none.
 def merge_due_finding($withdrawals; $sessions; $own; $landing):
   .[0].task as $task
   | . as $events
@@ -1918,21 +2026,37 @@ def merge_due_finding($withdrawals; $sessions; $own; $landing):
       | [$prs[] | select(pr_merged($events; $prs) | not) | select(.url | IN($queued[]) | not) | . as $pr
          | select($events | default_holds($pr; $withdrawals; $own)) | .url] as $due
       | select($due != [])
+      | [$due[] as $url | $events | queue_state($url) | select(.runners_due? == true) | {url: $url, since}] as $behind
       | finding($task; "merge-due"; null; null;
-          "awaiting the merge of \($due | join(", ")) on the default word, the approved plan, with no ask open";
-          "run team-merge \($task); on a refusal, ask Daniel for the per-head word with team-ask")
+          "awaiting the merge of \($due | join(", ")) on the default word, the approved plan, with no ask open"
+            + ($behind | map("; the merge queue dropped \(.url) at \(.since)") | add // "");
+          "\(merge_due_step($due; [$behind[].url])); on a refusal, ask Daniel for the per-head word with team-ask")
     else empty end;
+
+# The queued events in the ledger's lines, one {task, url, since} each: team-sweep reads them
+# before it reads the merge locks, for queue_wait_findings.
+def queued_logged:
+  inputs | select(contains("\"queued\"")) | fromjson? | objects | select(.event == "queued") | canonical_event
+  | {task, url: (.url | strings | rtrimstr("/")), since: .ts};
 
 # team-sweep's queue-wait findings, over a task's events, one for each of its PRs that stands in
 # the merge queue (queued_prs) while no process holds the task's merge lock ($landing, the tasks
-# whose lock is held): the queue lands or drops it with no team-merge to log either.
-def queue_wait_findings($landing):
+# whose lock was held): the queue lands or drops it with no team-merge to log either. $queued is
+# the queued events logged before the locks were read (queued_logged), and the events are read
+# after them: a queued in both stood while its task's lock was read, so a free lock had no
+# team-merge waiting on it, since one holds it from before it logs a queued for as long as it
+# waits on the PR. A run again on a queued PR takes it just after its start, or, finding it held
+# then, only after its reads of GitHub, so until then a free lock can be read beside it. A queued
+# logged while the locks were read is not judged.
+def queue_wait_findings($landing; $queued):
   .[0].task as $task
   | select($task | IN($landing[]) | not)
-  | queued_prs[]
+  | queued_prs[] as $pr
+  | select({task: $task, url: ($pr.url | rtrimstr("/")), since: $pr.since} | IN($queued[]))
+  | merge_args($pr.url) as $merge
   | finding($task; "queue-wait"; null; null;
-      "PR \(.url) is in the merge queue since \(.since) with no team-merge waiting on it";
-      "run team-merge \($task) with Bash run_in_background, which goes on waiting and logs how it ends");
+      "PR \($pr.url) is in the merge queue since \($pr.since) with no team-merge waiting on it";
+      "run team-merge \($merge) with Bash run_in_background, which goes on waiting and logs how it ends");
 
 # The task's PRs that stand in the merge queue (queued_prs) whose latest trial-unmarked since the
 # latest queued of the PR, logged by team-land, says the trial commit passed every other check, with
@@ -1994,7 +2118,7 @@ def trial_rules_findings($landing):
   | [$pr.failed | rules_failures[].source] as $sources
   | finding($task; "trial-rules"; null; null; $pr.failed | rules_reason($pr.base; "the trial commit of \($pr.url)");
       (if IN($sources[]; "rules") then "run team-doctor and tell Daniel; " else "" end)
-      + "run team-merge \($task) once "
+      + "run team-merge \(merge_args($pr.url)) once "
       + ([if IN($sources[]; "rules") then "the rules" else empty end,
           if IN($sources[]; "required_checks") then "the project's required_checks" else empty end, "the workflow"]
          | if length < 3 then join(" or ") else "\(.[:-1] | join(", ")) or \(.[-1])" end)
@@ -2034,6 +2158,32 @@ def ci_due_finding:
   | select($age >= ci_due_seconds)
   | finding($task; "ci-due"; null; null; "the checks of \(.url) at \(.head[:8]) have had no wait end for \($age | duration)";
       "arm team-next \($task) --ci with Bash run_in_background unless it is running");
+
+# How long after the closed of the task a park waits on team-sweep calls the park park-over: 15
+# minutes, room for the coordinator's own relay to the parks the close frees.
+def park_over_seconds: 900;
+
+# team-sweep's park-over findings, over a task's events with every task's events by id ($tasks,
+# by_task's), or nothing: one for each standing waiting or blocked whose on names another task
+# (T<m>) that has a closed logged after the park, park_over_seconds or more ago, while no held and
+# no ask nothing settled (none a launch went past) stands, with session null. Its next step names
+# the park's id, which a resumed ends it by.
+def park_over_findings($tasks):
+  .[0].task as $task
+  | lifecycle as $state
+  | select(any($state.parks[]; .kind == "held") or any($state.asks[]; .passed | not) | not)
+  | $state.parks[]
+  | select(IN(.kind; "waiting", "blocked") and (.on | type) == "string" and (.on | test("^T[1-9][0-9]*$")) and .on != $task)
+  | . as $park
+  | ($tasks[$park.on] // null) as $other
+  | select($other != null and ($other | task_status) == "closed")
+  | ([$other[] | select(.event == "closed" and (.ts | tostring) > ($park.ts | tostring))] | last) as $closed
+  | select($closed != null)
+  | (now - ($closed.ts | fromdate)) as $ago
+  | select($ago >= park_over_seconds)
+  | finding($task; "park-over"; null; null;
+      "waits on \($park.on), closed at \($closed.ts) (\($ago | duration) ago): \($park.reason // "no reason logged")";
+      "do what it says (tell its holder, or launch its builder), then team-log \($task) resumed id=\($park.id)");
 
 # The stall limits, in seconds: how long a busy session's transcripts may go unwritten before
 # team-sweep calls it stalled. default, 50 minutes, so with the sweep watch's three-minute stand
@@ -2081,7 +2231,9 @@ def waiting_on:
 # passes it ($activity: {sessions}, its object keyed by full session id, or {error} when it
 # failed, where none is stalled). A live session is judged by its latest launch, and one waiting
 # for input is not also called silent; stalled is a busy session, not waiting for input, whose
-# transcripts have gone unwritten past its limit (stall_limits).
+# transcripts have gone unwritten past its limit (stall_limits). A topic session is never silent:
+# its talk with Daniel is in Discord, not the ledger, so idle with no event since its launch it is
+# at work, waiting on them.
 # A session waits for input as waits_for_input says, which the launcher's launch_states reads
 # too: a builder that delivered, or that a later builder launch of its worktree superseded, with
 # no dialog open does not, and it is idle with an event since its launch.
@@ -2095,8 +2247,9 @@ def waiting_on:
 # live, with no stowed after it and no park of its ticket standing (park_ticket's: one naming its
 # session, or a room refusal of its brief), in place of no-worker; ticket-worktree-left an open
 # ticket worktree whose ticket has a ticket-done since the worktree's latest worktree-added,
-# worktree-moved or rehomed of that ticket, with no stowed after that ticket-done and no park of
-# its ticket standing. A denied is no report (the worker went past the denial), nor is a walk-note
+# worktree-moved or rehomed of that ticket and is not built (built_tickets: its worktree is kept
+# until it is on the task branch), with no stowed after that ticket-done and no park of its ticket
+# standing. A denied is no report (the worker went past the denial), nor is a walk-note
 # (Daniel spoke, the worker did not), so these findings read the events without them.
 def task_findings($sessions; $activity):
   .[0].task as $task
@@ -2104,6 +2257,7 @@ def task_findings($sessions; $activity):
   | . as $events
   | length as $count
   | ([lifecycle.parks[] | select(.passed | not) | .ticket | strings] | unique) as $parked_tickets
+  | ($events | built_tickets($home)) as $built
   | (def stowed_after($i): any($events[$i + 1:][]; .event == "stowed");
      def launch_name: "\($task)-\(.role)" + if (.ticket | type) == "string" then "-\(.ticket)" else "" end;
      [to_entries[] | select(.value.event == "launch") | {i: .key, launch: .value}] as $launches
@@ -2113,7 +2267,8 @@ def task_findings($sessions; $activity):
       | . + if ($l.ticket | type) == "string" then
           {ended: any($since[]; ends_launch($l)), quiet: (any($since[]; .session == $l.session or .ticket == $l.ticket) | not)}
         else {ended: false, quiet: (.i == $count - 1)} end
-      | . + {prompted: (.live | waits_for_input($since | delivered($l) or superseded($l; $home)))}]
+      | . + {prompted: (.live
+          | waits_for_input($since | delivered($l) or superseded($l; $home) or holds_built($l; $built)))}]
      | unique_by(.short) | sort_by(.i)) as $live
   | ($live | map(select(.prompted or .live.status != "idle" or .quiet
       or ((.launch.ticket | type) == "string" and (.ended | not))))) as $at_work
@@ -2155,7 +2310,7 @@ def task_findings($sessions; $activity):
       | if .prompted then
           finding($task; "waiting-input"; .short; .name; "\(.name) \(.short) is waiting for input";
             "read claude logs \(.short), then answer it in one line or put the question to Daniel with team-log \($task) asked")
-        elif .live.status == "idle" and .quiet and (IN(.launch.ticket; $parked_tickets[]) | not) then
+        elif .live.status == "idle" and .quiet and .launch.role != "topic" and (IN(.launch.ticket; $parked_tickets[]) | not) then
           finding($task; "silent"; .short; .name;
             "\(.name) \(.short) is idle with no ledger event since its launch at \(.launch.ts)";
             "read claude logs \(.short), then send it one line or log what is known with team-log")
@@ -2172,7 +2327,7 @@ def task_findings($sessions; $activity):
       | ([$events | to_entries[] | select((.value.event | IN("worktree-added", "worktree-moved", "rehomed")) and .value.ticket == $n) | .key]
          | last) as $from
       | ([$events | to_entries[] | select(.key > $from and .value.event == "ticket-done" and .value.ticket == $n) | .key] | first) as $done
-      | select($done != null and (stowed_after($done) | not) and (IN($n; $parked_tickets[]) | not))
+      | select($done != null and (stowed_after($done) | not) and (IN($n; $parked_tickets[], $built[]) | not))
       | finding($task; "ticket-worktree-left"; null; null;
           "ticket \($n) is done, but its worktree \($path) is still open";
           "team-close \($task) --ticket \($n)")));
@@ -2392,14 +2547,16 @@ def assistant_twin_lines($self):
 # takes it): each open task's stowing finding, then its merge-due (on the default word, judged with
 # every task's withdrawals), else its findings unless it is parked, then its queue-wait,
 # trial-unmarked, trial-failed and trial-rules findings, then its walk-stale, parked or not, since a parked task's
-# walk still needs asking about, then its ci-due, then the stray sessions (named like a team worker
+# walk still needs asking about, then its ci-due, then its park-over, parked or not, since the park
+# is what it names, then the stray sessions (named like a team worker
 # whose task is closed or not in the ledger, never the load check's T0, whose session the
 # coordinator waits on for up to 30 minutes), in task number order; then the coordinator-twin,
 # assistant-twin, activity, level, retro-due and health findings. $own is the registered projects
 # that are the team's own, or null, as merge_due_finding takes it, $health the health view, as
 # health_findings takes it, $self the sweep's own session id, as coordinator_twin_findings takes it,
-# and $landing the tasks whose merge lock a process holds, as merge_due_finding takes it.
-def sweep($sessions; $plan; $activity; $own; $health; $self; $landing):
+# $landing the tasks whose merge lock a process holds, as merge_due_finding takes it, and $queued
+# the queued events logged before those locks were read, as queue_wait_findings takes them.
+def sweep($sessions; $plan; $activity; $own; $health; $self; $landing; $queued):
   . as $events
   | by_task as $tasks
   | default_events as $withdrawals
@@ -2407,12 +2564,13 @@ def sweep($sessions; $plan; $activity; $own; $health; $self; $landing):
         ([merge_due_finding($withdrawals; $sessions; $own; $landing)] as $due
          | if $due != [] then $due[] elif parked then empty
            else task_findings($sessions; $activity) end),
-        queue_wait_findings($landing),
+        queue_wait_findings($landing; $queued),
         trial_unmarked_findings,
         trial_failed_findings($sessions),
         trial_rules_findings($landing),
         walk_stale_finding,
-        ci_due_finding),
+        ci_due_finding,
+        park_over_findings($tasks)),
       (team_sessions($tasks; $sessions)[] | select(.task_state | IN("closed", "unknown"))
         | finding(.task; "stray"; .session; .name;
             "\(.name) \(.session) is live but \(stray_reason)";
@@ -2428,7 +2586,8 @@ def sweep($sessions; $plan; $activity; $own; $health; $self; $landing):
 # The findings team-sweep adds after sweep's, from the views it reads beside the ledger: team-queue
 # list --json's object ($queue), its findings (queue-ready, queue) as team-queue made them, then
 # team-current check --json's ($current), one current-stale finding naming each item whose task
-# closed, then team-current due --json's for the coordinator's list ($due), one current-due finding
+# closed, and each until item on a task T<m> merged that closed with no merge (its closed entry's
+# task being T<m>), counting items by id, so an item with both entries is one, then team-current due --json's for the coordinator's list ($due), one current-due finding
 # for each item whose review date has come, then team-assistant list --open --to coordinator
 # --json's list ($handoffs), one assistant-handoff finding for each sent more than 30 minutes
 # before $now (seconds); each view null when there is nothing to read, and {error} when its
@@ -2445,7 +2604,7 @@ def sweep_views($queue; $current; $due; $handoffs; $now):
      | if . == null then []
        elif .error != null then [failed("current"; "team-current")]
        elif (.closed // []) == [] then []
-       else (.closed | length) as $n
+       else ([.closed[].id] | unique | length) as $n
          | "team-current done <id> for each that is done, or add it again under an open task" as $next
          | [{task: null, kind: "current-stale", session: null, name: null, next: $next,
              text: "current: \($n) item\(if $n == 1 then " names" else "s name" end) a closed task: \(
@@ -2528,7 +2687,8 @@ def snapshot_denials:
 # resource level ($level, team-level status --json's object or {error}), the withdrawals of the
 # default merge word that stand ($withdrawn, default_withdrawals' list), the session list, each
 # registered project's open PRs ($prs), the current items ($items) and the production checks' last
-# results ($production, team-uptime status --json's object or {error}). It carries $level as level,
+# results ($production, team-uptime status --json's object or {error}). A topic's state carries
+# "topic" in place of its phase, since no event moves a topic's. It carries $level as level,
 # the open tasks stowed, waiting to resume, as awaiting_resume, the resources_line as resources
 # (null when $level is {error}), $production as production, the open tasks' denials of the last
 # day (snapshot_denials) as denials, and $queue (team-queue list --json's object, {error}, or null
@@ -2537,7 +2697,7 @@ def snapshot($tasks; $states; $level; $withdrawn; $sessions; $prs; $items; $prod
   team_sessions($tasks; $sessions) as $team
   | ($tasks | awaiting_resume) as $stowed
   | {schema: "team-snapshot/1",
-     tasks: $states,
+     tasks: [$states[] | if .path == "topic" then .phase = "topic" else . end],
      level: $level,
      awaiting_resume: $stowed,
      resources: resources_line($level; $stowed),
@@ -2665,11 +2825,8 @@ def default_may_hold: by_task | any(.[]; is_open and phase == "awaiting-merge" a
 
 # The following defs serve team-inbox, a task's events as an array, then every ledger event as one.
 
-# Whether the task's latest interview thread still holds an interview: no planner's done and no
-# plan-approved logged after its interview-thread.
-def interview_under_way:
-  latest_index("interview-thread") as $i
-  | $i >= 0 and all(.[$i + 1:][]; ((.event == "done" and .role == "planner") or .event == "plan-approved") | not);
+# Whether the task's latest interview thread still holds an interview, as qc_interview says.
+def interview_under_way: qc_interview != null;
 
 # Whether the event is a merge-approved naming the PR $pr (one of task_prs) at its head: its url is
 # the PR's, a trailing slash aside, and its head the PR's, or none, as a legacy line.
@@ -2726,7 +2883,8 @@ def blocked_on_counts:
 # merge ({key: "pr <url, its trailing slash dropped>", kind: "pr", task, title, url}), as
 # merge_ready_prs has them over $own (own_projects' {projects, app}, or null),
 # then the interviews under way ({key: "interview <task> <thread>", kind: "interview", task, title,
-# thread}), none whose walk is on in that thread, which the walks list, then the walks under way
+# thread}, and topic: true for a topic's, its thread while the topic is open, which holds no task),
+# none whose walk is on in that thread, which the walks list, then the walks under way
 # ({key: "walk <task> <its start's ts>", kind: "walk", task, title, thread (the thread it runs in,
 # or null)}), then the asks of both lists of current items, $notes' of kind ask ({key: "note <id>",
 # kind: "note", task (T<n> or -), title: null, id (team-current's), text, where, list (coordinator
@@ -2736,7 +2894,7 @@ def blocked_on_counts:
 # while the item holds its task (an ask no launch went past, a PR ready to merge, an interview or a
 # walk under way), tasks is 1 for it and 1 for each other open task blocked on it
 # (blocked_on_counts) and tickets its ready tickets, $tickets' count for it ({"T<n>": n}, 0 when it
-# has none), else both are 0, as for a note, which holds no task; prs is 1 for a PR ready to merge
+# has none), else both are 0, as for a note or a topic, which hold no task; prs is 1 for a PR ready to merge
 # and for an ask whose text names one of its task's PRs not merged, else 0. withdrawn: the
 # withdrawals of the default merge word that stand (default_withdrawals), in ledger order; owed: the
 # replies owed to Daniel, $notes' of kind owe, as {task, text, where, list}. $notes is both lists'
@@ -2773,8 +2931,10 @@ def inbox_items($own; $notes; $tickets):
       + [.[] | select(.events | interview_under_way and (qc_walk.thread != "interview"))
         | (.events | map(select(.event == "interview-thread")) | last) as $interview
         | ($interview.discord_thread | tostring) as $thread
-        | {key: "interview \(.task) \($thread)", kind: "interview", task, title, thread: $thread, since: $interview.ts,
-           unblocks: unblocks(.task; true; 0)}]
+        | (.events | is_topic) as $topic
+        | {key: "interview \(.task) \($thread)", kind: "interview", task, title, thread: $thread}
+          + (if $topic then {topic: true} else {} end)
+          + {since: $interview.ts, unblocks: unblocks(.task; $topic | not; 0)}]
       + [.[] | (.events | qc_walk) as $walk | select($walk != null)
         | (if $walk.thread == "interview" then "interview-thread" else "thread" end) as $kind
         | {key: "walk \(.task) \($walk.since)", kind: "walk", task, title,
@@ -2813,7 +2973,8 @@ def waiting_rank: [.unblocks // {} | .[] | numbers] | add // 0;
 # which Discord and GitHub both renumber, and every URL in <>, which keeps Discord from showing a
 # preview card for it: an ask linked to the question's message in guild $guild (null when unknown),
 # to the task's thread when either is unknown, and to nothing with no thread; a PR, "ready to
-# merge", with its URL; an interview, "interview under way", with its thread; a walk, "walk under
+# merge", with its URL; an interview, "interview under way", with its thread, or a topic's, "topic
+# under way"; a walk, "walk under
 # way", with the thread it runs in, or nothing with none; an ask of a list of current items with
 # "Assistant: " first when it is the assistant's, its task unless -, and its where when that is a
 # URL (note_text); then what its answer unblocks, " - unblocks <n>", n being its unblocks' sum, and
@@ -2835,6 +2996,7 @@ def waiting_line($guild):
     elif .kind == "pr" then "\(named): ready to merge <\(.url)>"
     elif .kind == "note" then note_text
     elif .kind == "walk" then "\(named): walk under way" + if .thread == null then "" else " <#\(.thread)>" end
+    elif .topic then "\(named): topic under way <#\(.thread)>"
     else "\(named): interview under way <#\(.thread)>" end
   + " - unblocks \(waiting_rank)" + if $parts == "" then "" else " (\($parts))" end;
 
@@ -2878,11 +3040,27 @@ def post_messages($max):
     if length > 0 and (.[-1] | length) + 1 + ($line | length) <= $max then .[-1] += "\n" + $line
     else . + [$line] end);
 
-# waiting.json with its post recorded: at $at, as the messages $ids, whose contents were $sent;
-# the items it showed are those whose lines are in them.
-def waiting_posted($at; $ids; $sent):
+# The posted digest's form of waiting.md's lines (an array, its title first): each item's line
+# without what its answer unblocks, or with $unblocks (the before the night slot's) without it only
+# when it is " - unblocks 0"; then, when any item is there, the foot saying where an answer counts.
+# team-inbox --post --assistant posts these lines and team-digest draft prints them.
+def digest_waiting($unblocks):
+  def item: test("^- \\*\\*[0-9]+\\*\\* ");
+  map(if item | not then .
+      elif $unblocks then sub(" - unblocks 0$"; "")
+      else sub(" - unblocks [0-9]+( \\([^()]*\\))?$"; "") end)
+  | . + if any(.[]; item) then
+      ["-# Answer by number in #coordinator, or in the linked thread; the four words count only there."]
+    else [] end;
+
+# waiting.json with its post recorded: at $at, in the channel $channel, as the messages $ids, whose
+# contents were $sent; the items it showed are those whose numbered lines ("- **<n>** ") are in
+# them, as #coordinator's post or the digest shows each. A record from before channel was kept has
+# none.
+def waiting_posted($at; $ids; $sent; $channel):
   ([$sent[] | split("\n")[]]) as $lines
-  | .posted = {at: $at, messages: $ids, items: [.items[] | select(.line | IN($lines[]))]};
+  | .posted = {at: $at, channel: $channel, messages: $ids,
+      items: [.items[] | "- **\(.n)** " as $start | select(any($lines[]; startswith($start)))]};
 
 # team-inbox --item's answer for the number $n, over waiting.json read whole (jq -s): {item} for
 # the standing item numbered $n, the line naming it ("ask <task> <id>", "pr <task> <url>",

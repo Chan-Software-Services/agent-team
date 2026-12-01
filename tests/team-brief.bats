@@ -260,6 +260,7 @@ Task directory: `.scratch/task/` in the worktree (excluded from git), for your s
    Then push the branch (under a Disclosure section, not before the review passes: the reviewer reads your local head) and send `T12 DONE review-ready <the full sha of HEAD>` to `coordinator`, then wait: the team reviews that head before the gate runs, so the gate runs once.
    Fix each finding the coordinator sends you on the branch and push; once they are fixed, or the coordinator says the review passed, go on.
 4. Run `/no-mistakes` with the gate's ci step skipped for the run (`no-mistakes axi run --skip ci --intent "<the intent>"`), so the run ends with outcome `passed` once its pr step has opened or updated the PR, and CI is the coordinator's wait, as step 7 says; never wait for `checks-passed`, and never abort a run to end it.
+   Never use `--yes`, and never hand-fix while a run is active.
    Give it an intent that says what this PR changes, in words a reader of the repository can follow, with no task, ticket, phase or retro number (the task's goal is "rate-limit the applicant sign-in endpoints (per address and per IP, Mongo TTL counters, 429 with Retry-After), so Conventioner cannot be used to flood addresses with sign-in codes or to guess codes.": on a phase, this phase's part of it alone), under a Disclosure section put in its terms, since the gate drafts the PR's title and body from it.
    An intent about a test under load says what the test shows, never a load for the gate to add: every agent of the gate reads `@CODE@/bin/lib/gate-rules.md`, which holds any load it adds to at most 4 busy CPU cores with a timeout.
    A step that parks with no finding you approve yourself, with no QUESTION, only when the park is one of these kinds, named by its id:
@@ -296,7 +297,7 @@ EOF
 
 @test "every real template renders for each delivery with no placeholder left and no em dash" {
   assert_equal "$(templates | paste -sd ' ')" \
-    "builder-deliver builder-fix builder-merge-base builder-round builder-ticket ops planner-feature planner-interview planner-research planner-walk rereview resume resume-crash retro reviewer verify"
+    "builder-deliver builder-fix builder-merge-base builder-round builder-ticket ops planner-feature planner-interview planner-research planner-walk rereview resume resume-crash retro reviewer topic verify"
   open_t12
   open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
   # The interview brief's thread is a task fact, logged as team-thread --interview logs it.
@@ -596,7 +597,7 @@ An assertion, test or check the change loosens counts as dropped too (a wider ma
 
 `origin/dev...@HEAD@` adds and changes no direct dependency in a `package.json`, `requirements*.in`, `requirements*.txt` or `go.mod`, lock files aside.
 
-Name each listed dependency in `review.md` with its version; one `spec.md` does not name is a plain `note` of scope `change`, which goes back: the builder removes it, or the PR records Daniel's decision to keep it.
+Name each listed dependency in `review.md` with its version; one `spec.md` does not name is `blocking`: the builder removes it, or the PR records Daniel's decision to keep it.
 
 ## GitHub checks
 
@@ -613,9 +614,9 @@ the checks
 - Before its counts, `.scratch/task/review.md` holds a `## Not verified` section: each behaviour this change touches that neither your reading, a test, CI nor a check proved (on a platform CI does not run, against a real outside service or real data, or a step only Daniel can take), each with what would prove it, or the line `none`; it is no finding and moves no count.
 - There is no PR yet: the builder stopped before the no-mistakes gate, which runs once this review passes or its findings are fixed, and reviews the code line by line after you.
 - Write your findings to `.scratch/task/review.md`, numbered, each with its file and line, one kind, `blocking`, `note: correctness`, `note: security`, `note: real-data` or `note`, and one scope, `change` (a line the branch adds or changes) or `before` (code it did not change).
-  End it with the count of each kind, the plain notes as `note-change` and `note-before` (0 for none), the numbers of the `before` notes, and the guarded areas the change touches, of `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails`, by the paths `@CODE@/bin/lib/guarded` lists for the project or by what the code does in a file of any name (CI or the checks a PR must pass, a migration of production data, the deploy, auth or permission checks, secrets handling and, on agent-team, the team's guards), or none.
+  End it with the count of each kind, the plain notes as `note-change` and `note-before` (0 for none), the numbers of the `change` and `before` notes, and the guarded areas the change touches, of `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails`, by the paths `@CODE@/bin/lib/guarded` lists for the project or by what the code does in a file of any name (CI or the checks a PR must pass, a migration of production data, the deploy, auth or permission checks, secrets handling and, on agent-team, the team's guards), or none.
   Post nothing to GitHub: the re-review of the gate's PR posts the comment and sets the status.
-- Send `T12 DONE pass @HEAD@ findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:<n> before=<the before notes' numbers, comma-separated, or none> guarded=<areas, comma-separated, or none>` or `T12 DONE findings .scratch/task/review.md findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:<n> before=<the before notes' numbers, comma-separated, or none> guarded=<areas, comma-separated, or none>` to `coordinator`, the counts, numbers and areas as `.scratch/task/review.md` gives them.
+- Send `T12 DONE pass @HEAD@ findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:<n> change=<the change notes' numbers, comma-separated, or none> before=<the before notes' numbers, comma-separated, or none> guarded=<areas, comma-separated, or none>` or `T12 DONE findings .scratch/task/review.md findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:<n> change=<the change notes' numbers, comma-separated, or none> before=<the before notes' numbers, comma-separated, or none> guarded=<areas, comma-separated, or none>` to `coordinator`, the counts, numbers and areas as `.scratch/task/review.md` gives them.
 
 ## Rules
 
@@ -675,7 +676,7 @@ EOF
   assert_contains "$brief" "The comment on PR $pr is that file, posted with this exact command, the only comment your settings allow: \`$CODE_CHECKOUT/bin/team-review-comment $pr .work/task/review.md\`, which refuses a file with no \`## Not verified\` section."
   assert_contains "$brief" "\`$CODE_CHECKOUT/bin/team-review-status $pr $head <success|failure> \"<one line, at most 140 characters>\"\`."
   refute_grep -F 'reviewer App' "$output"
-  assert_contains "$brief" "- Send \`T14 DONE pass $pr findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:<n> before=<the before notes' numbers, comma-separated, or none> guarded=<areas, comma-separated, or none>\` or \`T14 DONE findings .work/task/review.md findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:<n> before=<the before notes' numbers, comma-separated, or none> guarded=<areas, comma-separated, or none>\` to \`coordinator\`, the counts, numbers and areas as \`.work/task/review.md\` gives them."
+  assert_contains "$brief" "- Send \`T14 DONE pass $pr findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:<n> change=<the change notes' numbers, comma-separated, or none> before=<the before notes' numbers, comma-separated, or none> guarded=<areas, comma-separated, or none>\` or \`T14 DONE findings .work/task/review.md findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:<n> change=<the change notes' numbers, comma-separated, or none> before=<the before notes' numbers, comma-separated, or none> guarded=<areas, comma-separated, or none>\` to \`coordinator\`, the counts, numbers and areas as \`.work/task/review.md\` gives them."
 }
 
 # Where the reviewer App posts agent-review, a reviewer sets no status: team-review-status
@@ -732,8 +733,8 @@ EOF
     run_bin -0 team-brief "$task" rereview --name rereview --set pr=https://github.com/Chan-Software-Services/agent-team/pull/9 \
       --set head="$at" --set "since=the fix"
     assert_contains "$(<"$output")" "its new findings numbered on from the last, $each; then write the same result alone to \`$dir/rereview.md\`."
-    assert_contains "$(<"$output")" "(each \`blocking\`, \`note: correctness\`, \`note: security\` and \`note: real-data\`, and each plain \`note\` whose scope is \`change\`) is fixed at \`$at\`"
-    assert_contains "$(<"$output")" "a plain \`note\` whose scope is \`before\`, on code the PR did not change, is queued as a follow-up, not for this PR."
+    assert_contains "$(<"$output")" "(each \`blocking\`, \`note: correctness\`, \`note: security\` and \`note: real-data\`, and, in a review that holds one of those, each plain \`note\` whose scope is \`change\`) is fixed at \`$at\`"
+    assert_contains "$(<"$output")" "every other plain \`note\` is queued as the task's follow-up, not for this PR."
     refute_grep -F '**note**' "$output"
   done
 }
@@ -748,7 +749,7 @@ EOF
   reviewed_branch T14 main
   heads[T14]=$head revs[T14]=$reviewed
   local pr=https://github.com/Chan-Software-Services/agent-team/pull/9 brief
-  local counts="findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:<n> before=<the before notes' numbers, comma-separated, or none> guarded=<areas, comma-separated, or none>"
+  local counts="findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:<n> change=<the change notes' numbers, comma-separated, or none> before=<the before notes' numbers, comma-separated, or none> guarded=<areas, comma-separated, or none>"
   local widening="widening=<the widening findings' numbers, comma-separated, or none>"
   # The widening sentence of a rereview of the fix since <reviewed>.
   marks() {
@@ -769,7 +770,7 @@ EOF
     run_bin -0 team-brief "$task" rereview --name rereview --set pr=$pr --set head="$at" --set "since=the fix"
     brief=$(<"$output")
     assert_contains "$brief" "$areas"
-    assert_contains "$brief" "the findings that stand at \`$at\`, its new ones and any earlier one sent back and not fixed, the plain notes as \`note-change\` and \`note-before\` (0 for none), the numbers of its new \`before\` notes"
+    assert_contains "$brief" "the findings that stand at \`$at\`, its new ones and any earlier one sent back and not fixed, the plain notes as \`note-change\` and \`note-before\` (0 for none), the numbers of the \`change\` notes it counts and of its new \`before\` notes"
     assert_contains "$brief" "- Send \`$task DONE pass $pr $counts $widening\` or \`$task DONE findings $dir/review.md $counts $widening\` to \`coordinator\`, the counts, numbers and areas as \`$dir/rereview.md\` gives them."
     assert_contains "$brief" "then write the same result alone to \`$dir/rereview.md\`.
   $(not_verified "$dir/rereview.md" posts)
@@ -868,15 +869,15 @@ EOF
   grep -qF '`handoff.md` also names the last message id you read and the round waiting for its answers, if any' "$brief"
 }
 
-@test "the feature planner brief sends Daniel's open decisions as one round in one QUESTION file, and the role gives the same round" {
+@test "the feature planner brief sends Daniel's open decisions as one round in one QUESTION file, and the role points to it" {
   open_t12
   run_bin -0 team-brief T12 planner-feature --set 'read=- `AGENTS.md`.'
   local brief=$TEAM_HOME/tasks/T12/brief.md
   grep -qxF '## Ask Daniel only what is theirs to decide' "$brief"
   grep -qxF '1. Write the round to `~/.treehouse/Conventioner-d4c77a/4/Conventioner/.scratch/task/questions-<round>.md`, its first line saying how many questions it holds, since the ping to Daniel quotes it.' "$brief"
   grep -qxF '2. Send `T12 QUESTION <that path>` to `coordinator`, one message for the whole round, and wait for the answer.' "$brief"
-  # The role's QUESTION line gives the round, the cap, the numbering and the facts rule, for a brief that says none.
-  grep -qxF -- '- `T<n> QUESTION <text> | options: a / b / c` when the plan leaves a real choice open, or `T<n> QUESTION <path>` for several: every open one whose prerequisites are settled, at most 8, numbered, each with its options and the one you recommend, in one file; facts you look up, never ask. Then wait for the answer.' "$REPO_ROOT/roles/planner.md"
+  # The round's rules live in the brief alone: the role keeps both QUESTION forms and points to the brief.
+  grep -qxF -- '- `T<n> QUESTION <text> | options: a / b / c` when the plan leaves a real choice open, or `T<n> QUESTION <path>` for a round of several, as your brief says. Then wait for the answer.' "$REPO_ROOT/roles/planner.md"
 }
 
 @test "each build-path planner brief has the spec list the glossary terms and ADR candidates, right after its failure modes line" {
@@ -1182,8 +1183,11 @@ EOF
   run_bin -0 --separate-stderr team-brief T12 verify --name verify --set head="$head"
   brief=$(<"$output")
   assert_contains "$brief" "No PR yet: reviewed at \`$r\`, now at the local head \`$h\`."
-  assert_contains "$brief" "Sent back: the notes numbered 5 in \`.scratch/task/review.md\`"
-  assert_contains "$brief" "3. Every note sent back (5) is fixed at \`$h\`, and the diff holds nothing but those fixes and their tests."
+  assert_contains "$brief" "Sent back: the findings numbered 5 in \`.scratch/task/review.md\`"
+  assert_contains "$brief" "3. Every finding sent back (5) is fixed at \`$h\`, and the diff holds nothing but those fixes, their tests and the claims check's sentence fixes."
+  assert_contains "$brief" "   A sentence fix changes a sentence in the PR body or the file the \`pr body:\` line of \`.scratch/task/claims-check.md\` names (the body as the builder wrote it, or the intent it is drafted from), or in a Markdown doc no session takes as its instructions (never a template, role prompt, skill, SOP, \`CLAUDE.md\` or \`AGENTS.md\`), that a finding of that report names and its \`## Answers\` line marks \`fixed\` or \`cut\`, in this round's report, whose \`head:\` is \`$h\` or a commit of \`git rev-list $r..$h\`: the report is the builder's list of them and the claims check's own evidence."
+  assert_contains "$brief" "   Read each against the code at \`$h\`: one that does not say what the code does is a new finding on its line."
+  assert_contains "$brief" "   When it changes more than that, a code file above all, its comments, docstrings and header included, this brief does not fit: send \`T12 BLOCKED not a notes-only fix: <what else changed>\` to \`coordinator\`."
   refute_grep -e team-review -e team-ci-wait -e '/pull/' -e '{{' "$output"
   # Once the PR exists, the re-review is the PR's.
   run_bin -0 --separate-stderr team-brief T12 verify --name verify-pr --set pr=https://github.com/Chan-Software-Services/Conventioner/pull/9 --set head="$head"
@@ -1234,7 +1238,7 @@ EOF
   assert_contains "$brief" "   If the gate rebased the branch, so \`$r\` is not an ancestor of \`$h\`, compare with \`git range-diff $r...$h\` instead."
 }
 
-@test "the verify brief re-reviews a notes-only fix from its diff alone, starting no wait on the checks" {
+@test "the verify brief re-reviews a notes fix from its diff alone, with the claims check's sentence fixes beside it, starting no wait on the checks" {
   reviewer_app off
   open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
   local pr=https://github.com/Chan-Software-Services/agent-team/pull/9
@@ -1253,14 +1257,14 @@ EOF
   local expected line=0
   expected=$(
     cat <<'BRIEF'
-# T14 brief (reviewer): verify the notes fixed on the team's tooling
+# T14 brief (reviewer): verify the findings fixed on the team's tooling
 
-Path: feature; you are the reviewer of a fix round whose findings were all plain notes on lines the PR adds or changes.
+Path: feature; you are the reviewer of a fix round that only edited the PR body.
 Project: home (`Chan-Software-Services/agent-team`), base `main`.
 Worktree: `~/agent-team/.claude/worktrees/2`, branch `feat/T14-team-tooling`.
 PR: https://github.com/Chan-Software-Services/agent-team/pull/9 against `main`, reviewed at `abc1234`, now at head `def5678`.
 Task directory: `.work/task/` in the worktree: `review.md` with the last review's findings.
-Sent back: the notes numbered 3 and 5 in `.work/task/review.md`, each a plain `note` whose scope is `change`.
+Sent back: the findings numbered 3 and 5 in `.work/task/review.md`.
 
 ## Instruction and settings files
 
@@ -1280,7 +1284,7 @@ An assertion, test or check the change loosens counts as dropped too (a wider ma
 
 `origin/main...def5678` adds and changes no direct dependency in a `package.json`, `requirements*.in`, `requirements*.txt` or `go.mod`, lock files aside.
 
-Name each listed dependency in `review.md` with its version; one `spec.md` does not name is a plain `note` of scope `change`, which goes back: the builder removes it, or the PR records Daniel's decision to keep it.
+Name each listed dependency in `review.md` with its version; one `spec.md` does not name is `blocking`: the builder removes it, or the PR records Daniel's decision to keep it.
 
 ## Check
 
@@ -1288,20 +1292,22 @@ Name each listed dependency in `review.md` with its version; one `spec.md` does 
    Start no wait on the PR's GitHub checks: deliver on `def5678`, the head you read, since the coordinator's script waits on the checks of a pass, and the merge needs every one green.
 2. Review what changed since the last review, `git diff abc1234 def5678`, and the commit messages of `origin/main..def5678`.
    Read nothing else: not the rest of the PR, the spec's or the story's acceptance list, or the knowledge graph; run the UI check only when that diff touches a UI file and your session lists `ui-check`, on the states it touched and their siblings.
-   A round with no new commit (`abc1234` is `def5678`) edited only the PR body: read the body against the notes.
-3. Every note sent back (3 and 5) is fixed at `def5678`, and the builder's commits in that diff hold nothing but those fixes and their tests.
-   When they change more than the notes asked, this brief does not fit: send `T14 BLOCKED not a notes-only fix: <what else changed>` to `coordinator`, and write nothing to GitHub.
+   A round with no new commit (`abc1234` is `def5678`) edited only the PR body: read the body against the findings and step 3's sentence fixes.
+3. Every finding sent back (3 and 5) is fixed at `def5678`, and the builder's commits in that diff hold nothing but those fixes, their tests and the claims check's sentence fixes.
+   A sentence fix changes a sentence in the PR body or the file the `pr body:` line of `.work/task/claims-check.md` names (the body as the builder wrote it, or the intent it is drafted from), or in a Markdown doc no session takes as its instructions (never a template, role prompt, skill, SOP, `CLAUDE.md` or `AGENTS.md`), that a finding of that report names and its `## Answers` line marks `fixed` or `cut`, in this round's report, whose `head:` is `def5678` or a commit of `git rev-list abc1234..def5678`: the report is the builder's list of them and the claims check's own evidence.
+   Read each against the code at `def5678`: one that does not say what the code does is a new finding on its line.
+   When they change more than that, a code file above all, its comments, docstrings and header included, this brief does not fit: send `T14 BLOCKED not a notes-only fix: <what else changed>` to `coordinator`, and write nothing to GitHub.
    Raise a new finding only on a line this diff adds or changes, so each new one's scope is `change`.
 
 ## Deliver
 
 - Add the result to `.work/task/review.md` under a heading naming `def5678`, its new findings numbered on from the last, each with its file and line, one kind, `blocking`, `note: correctness`, `note: security`, `note: real-data` or `note`, and its scope, `change`; then write the same result alone to `.work/task/rereview.md`.
   Before its counts, `.work/task/rereview.md` holds a `## Not verified` section: each behaviour this change touches that neither your reading, a test, CI nor a check proved (on a platform CI does not run, against a real outside service or real data, or a step only Daniel can take), each with what would prove it, or the line `none`; it is no finding and moves no count, and `team-review-comment` refuses to post a file without it.
-  Give in it the count of each kind among the findings that stand at `def5678`, its new ones and any note sent back and not fixed, the plain notes as `note-change` and `note-before` (0 for none), and the guarded areas the change touches, of `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails`, by the paths `@CODE@/bin/lib/guarded` lists for the project or by what the code does in a file of any name (CI or the checks a PR must pass, a migration of production data, the deploy, auth or permission checks, secrets handling and, on agent-team, the team's guards), or none.
+  Give in it the count of each kind among the findings that stand at `def5678`, its new ones and any finding sent back and not fixed, the plain notes as `note-change` and `note-before` (0 for none), the numbers of the `change` notes it counts, and the guarded areas the change touches, of `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails`, by the paths `@CODE@/bin/lib/guarded` lists for the project or by what the code does in a file of any name (CI or the checks a PR must pass, a migration of production data, the deploy, auth or permission checks, secrets handling and, on agent-team, the team's guards), or none.
   Post that as one PR comment with this exact command, the only comment your settings allow: `@CODE@/bin/team-review-comment https://github.com/Chan-Software-Services/agent-team/pull/9 .work/task/rereview.md`.
 - The status on the head you reviewed, with this exact command, the only status your settings allow: `@CODE@/bin/team-review-status https://github.com/Chan-Software-Services/agent-team/pull/9 def5678 <success|failure> "<one line, at most 140 characters>"`.
   It sets the status on `def5678`, the head you reviewed, and refuses when the PR has moved past it: then set nothing and tell the coordinator.
-- Send `T14 DONE pass https://github.com/Chan-Software-Services/agent-team/pull/9 findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:0 before=none guarded=<areas, comma-separated, or none>` or `T14 DONE findings .work/task/review.md findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:0 before=none guarded=<areas, comma-separated, or none>` to `coordinator`, the counts and areas as `.work/task/rereview.md` gives them.
+- Send `T14 DONE pass https://github.com/Chan-Software-Services/agent-team/pull/9 findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:0 change=<the change notes' numbers, comma-separated, or none> before=none guarded=<areas, comma-separated, or none>` or `T14 DONE findings .work/task/review.md findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:0 change=<the change notes' numbers, comma-separated, or none> before=none guarded=<areas, comma-separated, or none>` to `coordinator`, the counts, numbers and areas as `.work/task/rereview.md` gives them.
 
 ## Rules
 
@@ -1323,7 +1329,7 @@ BRIEF
   run_bin -0 team-brief T12 verify --name verify-2 --set pr=https://github.com/Chan-Software-Services/Conventioner/pull/9 \
     --set head="$head" --set reviewed="$reviewed" --set findings=4
   assert_contains "$(<"$output")" "   That diff holds the gate's own commits, made by its steps before it opened or updated the PR (its ci step is skipped, so none lands after it), which no reviewer has read: read them as closely as the builder's"
-  assert_contains "$(<"$output")" "Every note sent back (4) is fixed at \`$head\`"
+  assert_contains "$(<"$output")" "Every finding sent back (4) is fixed at \`$head\`"
 }
 
 # The section of <brief> from its "## Since the last review" heading to the next heading.
@@ -1814,6 +1820,8 @@ odd_names_branch() {
 
 # A gated builder approves the routine gate parks its brief names, records each approval, and
 # sends a QUESTION for any other park; the briefs that run the gate are the three that deliver.
+# The gate's own rules (no --yes, no hand-fix mid-run) are in those briefs alone, at the step that
+# starts the run, since only a gated builder needs them.
 @test "each gated builder brief names the parks its builder approves, records each approval and sends any other park as a QUESTION" {
   open_t12
   local template brief
@@ -1827,7 +1835,9 @@ odd_names_branch() {
     assert_contains "$brief" $'\n   A step that parks with no finding you approve yourself, with no QUESTION, only when the park is one of these kinds, named by its id:\n   - `review-coverage`: the review step parks on "review coverage is incomplete" alone, and the team review read every file it names at a head this branch contains: a head you or the builder before you sent as `DONE review-ready`, or one the coordinator names as reviewed, that `git merge-base --is-ancestor <that head> HEAD` passes for and whose `git diff --name-only origin/dev...<that head>` lists the file.\n   Approve it with `no-mistakes axi respond --action approve`, write a build note in `.scratch/task/build-notes/` naming the run, the step, the park\'s id and what the gate said, and put the ids of the parks the run approved in its `DONE gate` line as `approved=<ids, comma-separated>`.\n   Any other park, and a finding at any step, goes to `coordinator` as a QUESTION.\n'
     assert_contains "$brief" '`cause=<review|notes|gate-finding|load|tooling|base-merge|other>` when the run repeats an earlier one on the same PR, and `approved=<ids>` when you approved a park of it yourself, as step 4 says.'
     refute_grep -F 'gate-parks' "$TEAM_HOME/tasks/T12/brief-$template.md"
+    assert_contains "$brief" $'never abort a run to end it.\n   Never use `--yes`, and never hand-fix while a run is active.\n'
   done
+  refute_grep -E -e '--yes|hand-fix' "$REPO_ROOT"/roles/*.md
   # A direct-PR project runs no gate, so its builder has no park to approve.
   open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
   run_bin -0 team-brief T14 builder-fix --set read='- `AGENTS.md`.' --set commits=fix --set goal=g
@@ -1991,6 +2001,43 @@ odd_names_branch() {
   assert_contains "$brief" "3. Check what is here against what your brief, the tickets and the build notes say is done: \`git status\`, \`git diff\` and \`git log origin/dev..HEAD\`"
 }
 
+@test "a topic's session relaunched after a stow or a crash gets the resume and resume-crash briefs for the role topic" {
+  # A topic task as team-topic open opens it: no thread under #coordinator, its interview thread.
+  mkdir -p "$TEAM_HOME/tasks/T20"
+  event T20 opened "$(jq -cn --arg wt "$HOME/agent-team/.claude/worktrees/3" '{project: "home", path: "topic",
+    type: "research", title: "the interfaces", branch: "research/T20-interfaces", base: "main", base_sha: "aba9d074",
+    worktree: $wt, discord_message: "1564000000000000514", discord_channel: "1561234567890123456"}')"
+  event T20 interview-thread '{discord_thread: "1565400000000000020"}'
+  run_bin -0 team-brief T20 resume --name resume-topic --set role=topic \
+    --set "brief=~/agent-team-records/tasks/T20/brief.md" --set "from=the handoff from home-pc at 2026-11-24T14:05:00Z" \
+    --set "snapshot=none: your worktree stayed in place, as you left it"
+  assert_equal "$output" "$TEAM_HOME/tasks/T20/brief-resume-topic.md"
+  local brief
+  brief=$(<"$output")
+  assert_equal "$(head -n 1 <<<"$brief")" "# T20 brief (topic): resume the interfaces"
+  assert_contains "$brief" "Path: topic; you are the topic, resuming the task after the handoff from home-pc at 2026-11-24T14:05:00Z."
+  assert_contains "$brief" "Worktree: \`~/agent-team/.claude/worktrees/3\`, branch \`research/T20-interfaces\`: the one you left"
+  assert_contains "$brief" "Task directory: \`.work/task/\` in the worktree, as you left it, or restored from the task's archive with the worktree."
+  # Step 1 is a builder's alone; the brief it sends the topic to reads the handoff, the notes and
+  # the thread's history before it posts.
+  assert_contains "$brief" "(any other role skips this step)"
+  assert_contains "$brief" "2. Read your brief \`~/agent-team-records/tasks/T20/brief.md\`"
+  assert_contains "$brief" "3. Then \`.work/task/handoff.md\` if it exists"
+  refute_grep '{{\|}}' "$output"
+  assert_equal "$(jq -c '[.template, .values.role, .values.brief]' "$TEAM_HOME/tasks/T20/brief-resume-topic.json")" \
+    '["resume","topic","~/agent-team-records/tasks/T20/brief.md"]'
+
+  run_bin -0 team-brief T20 resume-crash --name resume-topic --force --set role=topic \
+    --set "brief=~/agent-team-records/tasks/T20/brief.md" --set machine=home-pc --set checkpoint=2026-11-24T13:45:00Z \
+    --set "snapshot=none"
+  brief=$(<"$output")
+  assert_equal "$(head -n 1 <<<"$brief")" "# T20 brief (topic): resume the interfaces after a crash"
+  assert_contains "$brief" "Path: topic; you are the topic, resuming the task from the checkpoint of 2026-11-24T13:45:00Z: home-pc stopped without a handoff."
+  assert_contains "$brief" "Worktree: \`~/agent-team/.claude/worktrees/3\`, branch \`research/T20-interfaces\`, made on this machine"
+  assert_contains "$brief" "1. Read your brief \`~/agent-team-records/tasks/T20/brief.md\`"
+  refute_grep '{{\|}}' "$output"
+}
+
 @test "each delivery brings the branch up to date with the base before reporting, and never uses sudo" {
   open_t12
   open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
@@ -2057,10 +2104,12 @@ EOF
 
 @test "no template repeats a rule from roles/" {
   local file sentence
-  # The rules only the role files carry: attribution, denials, the gate's own rules, merging.
+  # The rules only the role files carry: attribution, denials, merging; and the gate's own rules,
+  # which only the no-mistakes delivery brief carries.
   for file in "$REPO_ROOT"/templates/briefs/*.md "$REPO_ROOT"/templates/briefs/*/*.md; do
-    refute_grep -iE -e '--yes|co-authored|attribution|trailer|denied|hand-fix|/tdd|/implement|never merge|force-push|--force' \
+    refute_grep -iE -e 'co-authored|attribution|trailer|denied|/tdd|/implement|never merge|force-push|--force' \
       -e 'progress messages|order that overrides|only inside the task directory|write only there' "$file"
+    [[ $file == */delivery/no-mistakes.md ]] || refute_grep -iE -e '--yes|hand-fix' "$file"
   done
   # And no sentence of a role file appears in a template.
   while IFS= read -r sentence; do
@@ -2576,7 +2625,7 @@ $nothing
         assert_contains "$brief" "there is nothing to merge: after a conflict, nothing to push either, so send step 7's message with no conflicts;"
         ;;
     esac
-    # A round's own step 5 ends the delivery at its PR, the notes-only round's no different.
+    # A round's own step 5 ends the delivery at its PR.
     if [[ $name == *:round ]]; then
       assert_contains "$brief" "5. Then deliver as below; when the PR exists, push to it where a step opens one, and when it is none, the delivery opens it as it says."
       assert_contains "$brief" "   The delivery ends at the \`PR\` it sends (on a gated project, once the gate's run, its ci step skipped, or the base's merge after it has pushed), with no wait after it on the PR's GitHub checks and nothing more pushed: the next review reads the head you pushed, and a red check comes back to you from the coordinator as another fix round."
@@ -2620,10 +2669,9 @@ There is no wait on the PR's GitHub checks in a review: read, and deliver on \`$
     refute_grep -F -e team-ci-wait -e 'gh run list' -e 'delivers only once' -e 'explains the move' -e 'moved past `' \
       -e 'CI section' -e 'roll-up:' -e 'infrastructure:' -e '--watch' -e 'Act on how the wait ended' "$output"
   done
-  # The roles say the same, in one sentence each, with nothing of the old wait left.
-  grep -qxF -- "- On a PR, start no wait on its GitHub checks: read, and deliver on the head you read, since the coordinator's script waits on the checks of a pass." "$REPO_ROOT/roles/reviewer.md"
-  grep -qF "a whole suite runs only in CI, which is the coordinator's wait, and the merge needs it green;" "$REPO_ROOT/roles/reviewer.md"
-  grep -qF "and stop there: past the CI run of your head your brief may have you wait on, you never wait on the PR's GitHub checks, since a red check comes back to you from the coordinator as a fix round." "$REPO_ROOT/roles/builder.md"
+  # The briefs say it, so the roles leave it to them, with nothing of the old wait left.
+  grep -qF "a whole suite runs only in CI, which is the coordinator's wait;" "$REPO_ROOT/roles/reviewer.md"
+  refute_grep -F 'GitHub checks' "$REPO_ROOT/roles/reviewer.md" "$REPO_ROOT/roles/builder.md"
   refute_grep -F -e team-ci-wait -e 'roll-up:' -e 'infrastructure:' -e 'verify` reviewer waits' "$REPO_ROOT/roles/reviewer.md" "$REPO_ROOT/roles/builder.md"
 }
 
@@ -2746,12 +2794,11 @@ findings_files() {
   done
   # The round's stowed-work check comes right after it.
   grep -A4 -xF '## Do' "$TEAM_HOME/tasks/T12/brief-builder-round.md" | sed -n 4p | grep -q '^2\. Your branch must hold what the stowed builder pushed'
-  # builder-fix starts a new branch from the base, and its later rounds come as messages the role
-  # line covers.
+  # builder-fix starts a new branch from the base; a later round goes to the holding builder as
+  # team-next's message, or to a fresh builder as a builder-round brief, whose ff-only step this holds.
   run_bin -0 team-brief T12 builder-fix --set read='- `AGENTS.md`.' --set commits=fix --set goal=g --name fix
   refute_grep -F 'merge --ff-only' "$TEAM_HOME/tasks/T12/brief-fix.md"
-  grep -qF 'Before each round on a branch whose PR exists, bring the branch to the PR'"'"'s head with `git fetch origin && git merge --ff-only origin/<branch>`, since `team-catch-up` may have moved it' \
-    "$REPO_ROOT/roles/builder.md"
+  grep -qF 'git fetch origin && git merge --ff-only origin/{{branch}}' "$REPO_ROOT/templates/briefs/builder-round.md"
 
   # The commands as the round brief gives them, run in a worktree whose PR team-catch-up moved.
   brief=$TEAM_HOME/tasks/T12/brief-builder-round.md
@@ -2816,7 +2863,7 @@ Nor guess them.'
   assert_contains "$brief" "and findings 6, 7 and 9 in \`.scratch/task/review.md\`."
   # The verify brief takes the same findings.
   run_bin -0 team-brief T12 verify --name verify-2 --set head="$head" --set reviewed="$reviewed"
-  assert_contains "$(<"$output")" "Sent back: the notes numbered 6, 7 and 9 in"
+  assert_contains "$(<"$output")" "Sent back: the findings numbered 6, 7 and 9 in"
 }
 
 @test "a direct-PR project's round needs its pr event, and a review that sent nothing back gives no findings" {
@@ -3071,9 +3118,9 @@ If the coordinator answers that the task branch moved, merge it again, run the c
   # The record holds the ticket, and none of the facts.
   assert_equal "$(jq -c . "$TEAM_HOME/tasks/T14/brief-build-03.json")" \
     '{"template":"builder-ticket","project":"home","values":{"ticket":"03"}}'
-  # The role says the ticket worktree's push and merge rules right after its own push rule.
-  assert_equal "$(grep -A1 -F -- '- Commit and push the task branch before reporting DONE or PR' "$REPO_ROOT/roles/builder.md" | sed -n 2p)" \
-    '  In a ticket worktree, which your brief names with its ticket branch, push the ticket branch only where your brief has you run CI on it, never for anything else, and merge only the task branch into it, never the other way, as your brief says; at `T<n> STOW` or `HOLD`, commit and reply as below without pushing, since the checkpoint keeps the branch.'
+  # The brief gives the ticket worktree's merge, and sops/worker-events.md its stow without a push.
+  assert_contains "$brief" 'merge the task branch'"'"'s tip into your branch'
+  grep -qF -- '- In a ticket worktree, commit and reply without pushing: the checkpoint keeps the ticket branch.' "$REPO_ROOT/sops/worker-events.md"
   # --set ticket= may say the same ticket.
   run_bin -0 team-brief T14 builder-ticket --ticket 03 --set ticket=03 --name build-03 --force
   assert_equal "$(<"$TEAM_HOME/tasks/T14/brief-build-03.md")" "$brief"

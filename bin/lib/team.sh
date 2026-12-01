@@ -13,29 +13,28 @@
 # task_events, task_event_array, known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir, plan_files, script_place_refusal, local_path,
 # archive_left_out, rsync_rule, archive_task_dir, machine_name, os_release, team_os, claude_cache_dir, tool_dirs,
 # team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_gate, worktree_changes, memory_setting, same_path, bounded, docker_bounded, docker_silence, trust_probe,
-# pool_status, pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin,
+# pool_name, pool_status, pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin,
 # only_records, records_list, records_pathspecs, origin_git, origin_reason, commit_records, fast_forward, follow_base, render_template,
-# own_project, own_projects, own_bar, review_app, base64url, review_app_jwt, review_app_api, default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions, session_context, machine_level, image_magic, image_type, discord_token, discord_api,
-# discord_link, daniel_message, assistant_place, answer_message, refresh_inbox, github, base_rules, base_merge, host_merge, clean_base_merges, queue_commit_problems, queue_commit_proof, dequeue_pr, merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json, pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
-# DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER, PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL, ASSISTANT_CHANNEL, OPS_REQUEST_MAX_AGE, and
+# own_project, own_projects, own_bar, advisory_checks, review_app, base64url, review_app_jwt, review_app_api, default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions, session_context, machine_level, image_magic, image_type, discord_token, discord_api,
+# discord_link, daniel_message, assistant_place, interview_thread_task, topic_place, answer_message, refresh_inbox, github, base_rules, base_merge, host_merge, clean_base_merges, queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock, merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json, pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
+# DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER, PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL, TOPIC_CHANNEL, ASSISTANT_CHANNEL, OPS_REQUEST_MAX_AGE,
+# TOPIC_REQUEST_MAX_AGE, TOPIC_MAX_OPEN, and
 # LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, and LEDGER_INBOX_DUE for refresh_inbox.
 # It sources bin/lib/github-login.sh, whose header lists what it provides: the GitHub logins' functions and arrays,
-# and bin/lib/temp-files.sh, whose header lists its own: team_mktemp, team_tmp_add, team_tmp_rm, team_tmp_clean, team_exit_trap and team_exit_action.
+# and bin/lib/temp-files.sh, whose header lists its own: team_mktemp, team_tmp_add, team_tmp_rm, team_tmp_clean, team_exit_trap and team_exit_action;
+# and, in a guard hook, bin/lib/guard.sh, whose header lists its own: guard_check, guard_undecided and guard_at.
 # Exit codes: 0 done, 1 refused or a check failed, 2 usage error, 75 try again later; a guard hook
 # that sets team_guard (below) exits 2 for every exit of its but 0.
 # shellcheck shell=bash
 
 # A guard hook decides or refuses: a PreToolUse hook of bin/hooks/ sets team_guard to its name
-# before sourcing, and any exit of its but 0 and 2, this library's own refusals and a failed
-# command under set -e included, then ends as an exit 2 with one line on stderr saying so, so the
-# call is blocked even where its settings entry does not block on a failure. Read by Bash 3.2 too.
+# before sourcing, and bin/lib/guard.sh, sourced first, gives it its checks report and the EXIT
+# trap that ends any exit of its but 0 and 2, this library's own refusals and a failed command
+# under set -e included, as an exit 2 with one line on stderr saying so, so the call is blocked
+# even where its settings entry does not block on a failure. Read by Bash 3.2 too.
 if [[ -n ${team_guard:-} ]]; then
-  team_guard_exit() {
-    [[ $1 != 0 && $1 != 2 ]] || return 0
-    echo "Blocked by $team_guard: it failed with exit $1 before it could decide, and a guard that cannot decide refuses; report it as BLOCKED and do not reach it another way." >&2
-    exit 2
-  }
-  trap 'team_guard_exit $?' EXIT
+  # shellcheck source=bin/lib/guard.sh
+  source "$(dirname "${BASH_SOURCE[0]}")/guard.sh"
 fi
 
 # PWD names a directory other than ".", or none, once the one the shell is in is deleted. Read by
@@ -105,9 +104,14 @@ die() {
   exit 1
 }
 
-# Refuse a malformed command line.
+# Refuse a malformed command line; in a guard hook that has started its checks, could not decide
+# at arguments (bin/lib/guard.sh).
 usage_error() {
   echo "${0##*/}: $*" >&2
+  if [[ -n ${team_guard:-} && -n ${_guard_checks:-} ]]; then
+    guard_check arguments
+    guard_undecided
+  fi
   exit 2
 }
 
@@ -890,25 +894,35 @@ offline_hold() {
 # lease.json) and names another holder or a higher epoch, so an old coordinator or worker acts on
 # nothing the holder owns, even before its heartbeat fences it. Origin is asked at most once a
 # minute (git ls-remote, cached in ~/.local/state/agent-team/probe.json: {"checked_at": "<UTC
-# time>", "reachable": true, "tip": "<commit>"}); a machine with no name or no origin, or an
-# unreachable origin, passes the lease part, since the heartbeat owns offline. The lease-fence
-# hook and team-post call it: lease_refusal <does>
+# time>", "reachable": true, "tip": "<commit>"}); a machine with no name or no origin, an
+# unreachable origin, or a lease commit it cannot fetch or show, passes the lease part, since the
+# heartbeat owns offline. It also sets LEASE_REFUSAL to what it prints (empty when it may), and
+# LEASE_UNREAD to 1, with LEASE_UNREAD_WHY the cause ("origin did not answer"), when it passed
+# because it could not read the lease, else to 0, for a caller that runs it outside a
+# substitution: the lease-fence hook, which refuses then, a guard that cannot decide. A reachable
+# origin with no lease branch reads as released, which is no cause. The lease-fence hook and
+# team-post call it: lease_refusal <does>
 lease_refusal() {
-  local machine named=1 why
+  local machine named=1
+  LEASE_REFUSAL='' LEASE_UNREAD=0 LEASE_UNREAD_WHY=''
   machine=$(machine_name 2>/dev/null) || machine="this machine" named=0
-  if why=$(fence_reason); then
-    printf '%s is %s: a fenced machine %s\n' "$machine" "$why" "$1"
-  elif ((named)) && why=$(lease_lost "$machine"); then
-    printf '%s: a machine that lost the lease %s\n' "$why" "$1"
+  if LEASE_REFUSAL=$(fence_reason); then
+    LEASE_REFUSAL="$machine is $LEASE_REFUSAL: a fenced machine $1"
+  elif ((named)) && lease_lost "$machine"; then
+    LEASE_REFUSAL="$LEASE_LOST: a machine that lost the lease $1"
   else
+    ((named)) || LEASE_UNREAD=1 LEASE_UNREAD_WHY="this machine has no team name"
+    LEASE_REFUSAL=''
     return 1
   fi
+  printf '%s\n' "$LEASE_REFUSAL"
 }
 
 # Print why this session may not <does>, which is the coordinator's, or fail when it may: a worker session (its
 # settings' AGENT_TEAM_ROLE names a role other than the coordinator, "an assistant session" for the
-# assistant's; Daniel's own shell and the heartbeat set none) may not, except a planner on its own task (its settings' AGENT_TEAM_TASK)
-# when the caller passes --interview, for the interview thread's post and wait, and the assistant
+# assistant's; Daniel's own shell and the heartbeat set none) may not, except a planner or a topic
+# session on its own task (its settings' AGENT_TEAM_TASK) when the caller passes --interview, for
+# the interview thread's post, wait and history, and the assistant
 # when the caller passes --read, for a read-only form of a coordinator's script (team-inbox --item,
 # team-queue list, waits and index --check, team-log --check and --check-lifecycle), which reads what the
 # coordinator reads and writes nothing; a call passes one or the other. Worker settings
@@ -920,9 +934,9 @@ worker_refusal() {
   local role=${AGENT_TEAM_ROLE:-} own=${AGENT_TEAM_TASK:-}
   [[ -n $role && $role != coordinator ]] || return 1
   [[ ${3:-} != --read || $role != assistant ]] || return 1
-  if [[ ${3:-} == --interview && $role == planner ]]; then
+  if [[ ${3:-} == --interview && $role == @(planner|topic) ]]; then
     [[ -z $1 || $1 != "$own" ]] || return 1
-    echo "a planner session of ${own:-no task} $2 for $1: a planner talks with Daniel only in its own task's interview thread"
+    echo "a $role session of ${own:-no task} $2 for $1: a $role talks with Daniel only in its own task's interview thread"
   else
     local article=a
     [[ $role != assistant ]] || article=an
@@ -999,26 +1013,53 @@ toolkit_refusal() {
   esac
 }
 
-# Why <machine> no longer holds the lease on origin, or fail when it does or cannot tell
-# (lease_refusal's lease part): lease_lost <machine>
+# Set LEASE_LOST to why <machine> no longer holds the lease on origin, or fail when it does or
+# cannot tell (lease_refusal's lease part), setting LEASE_UNREAD to 1 and LEASE_UNREAD_WHY to the
+# cause when it cannot: no origin remote, origin unreachable now or at the cached probe of the last
+# minute, a lease commit it cannot fetch or show, or a lease it cannot judge. Origin's tip equal to
+# this machine's recorded commit (held, with no fetch) and a reachable origin with no lease branch
+# (released, at epoch 0) are readings, not causes: lease_lost <machine>
+# shellcheck disable=SC2034 # LEASE_UNREAD and LEASE_UNREAD_WHY are read by lease_refusal's callers
 lease_lost() {
-  local state=$HOME/.local/state/agent-team NET_ERR=/dev/null NET_TIMEOUT=20 tip record lease
-  git -C "$TEAM_HOME" remote get-url origin >/dev/null 2>&1 || return 1
-  lease_origin_tip "$state/probe.json" || return 1
+  local state=$HOME/.local/state/agent-team NET_ERR=/dev/null NET_TIMEOUT=20 tip record lease checked
+  LEASE_LOST='' LEASE_UNREAD=0 LEASE_UNREAD_WHY=''
+  if ! git -C "$TEAM_HOME" remote get-url origin >/dev/null 2>&1; then
+    LEASE_UNREAD=1 LEASE_UNREAD_WHY="the team home has no origin remote"
+    return 1
+  fi
+  if ! lease_origin_tip "$state/probe.json"; then
+    LEASE_UNREAD=1 LEASE_UNREAD_WHY="origin did not answer"
+    if ! ((LEASE_PROBED)); then
+      checked=$(jq -r '.checked_at // empty' "$state/probe.json" 2>/dev/null) || checked=''
+      LEASE_UNREAD_WHY="origin did not answer its probe${checked:+ at $checked}, which is asked again at most once a minute"
+    fi
+    return 1
+  fi
   tip=$LEASE_TIP
   [[ -n $tip ]] || return 1
   record=$(jq -c 'select(type == "object")' "$state/lease.json" 2>/dev/null) || record=''
   [[ -n $record ]] || record='{}'
   [[ $tip != "$(jq -r '.commit // empty' <<<"$record")" ]] || return 1
   # Fetched without moving a ref (no FETCH_HEAD, no refmap), so team-lease's refs are never raced.
-  git -C "$TEAM_HOME" cat-file -e "$tip^{commit}" 2>/dev/null ||
-    { ((LEASE_PROBED)) && origin_git -C "$TEAM_HOME" fetch -q --no-tags --no-write-fetch-head --refmap= origin refs/heads/lease; } ||
+  if ! git -C "$TEAM_HOME" cat-file -e "$tip^{commit}" 2>/dev/null &&
+    ! { ((LEASE_PROBED)) && origin_git -C "$TEAM_HOME" fetch -q --no-tags --no-write-fetch-head --refmap= origin refs/heads/lease; }; then
+    LEASE_UNREAD=1 LEASE_UNREAD_WHY="its lease commit ${tip:0:12} could not be fetched"
     return 1
-  lease=$(git -C "$TEAM_HOME" show "$tip:lease.json" 2>/dev/null) || return 1
-  jq -er --arg machine "$1" --argjson record "$record" '
+  fi
+  if ! lease=$(git -C "$TEAM_HOME" show "$tip:lease.json" 2>/dev/null) ||
+    ! jq -e 'type == "object"' <<<"$lease" >/dev/null 2>&1; then
+    LEASE_UNREAD=1 LEASE_UNREAD_WHY="its lease commit ${tip:0:12} holds no lease.json it can read"
+    return 1
+  fi
+  # jq -e exits 4 when it prints nothing, the lease still held; any other failure is no reading.
+  local judged=0
+  LEASE_LOST=$(jq -er --arg machine "$1" --argjson record "$record" '
     select(.holder != $machine or ($record.holder == $machine and .epoch > $record.epoch))
     | "\($machine) no longer holds the lease: origin names \(.holder) (\(.state), epoch \(.epoch))"' \
-    <<<"$lease" 2>/dev/null
+    <<<"$lease" 2>/dev/null) || judged=$?
+  ((judged != 0)) || return 0
+  ((judged == 4)) || LEASE_UNREAD=1 LEASE_UNREAD_WHY="its lease commit ${tip:0:12} could not be judged (jq exited $judged)"
+  return 1
 }
 
 # Set LEASE_TIP to the tip of origin's lease branch (empty when there is none), from the probe
@@ -1164,16 +1205,24 @@ trust_probe() {
   fi
 }
 
+# The pool treehouse names for the checkout <path> with origin <url>: <path's folder name>-<the
+# first 3 bytes of the SHA-256 of the URL, in hex> (treehouse's ResolvePoolDir): pool_name <path> <url>
+pool_name() {
+  printf '%s-%s\n' "${1##*/}" "$(printf '%s' "$2" | sha256sum | cut -c1-6)"
+}
+
 # The treehouse pool of the primary checkout <primary>, as `treehouse status --json` run there
-# reports it: one compact {path, status, holder} per slot, path its real path and holder its lease
-# holder ("" while nobody leases it; status leased, available, dirty or another of treehouse's).
+# reports it: one compact {path, status, holder, name, processes} per slot, path its real path,
+# holder its lease holder ("" while nobody leases it; status leased, available, dirty or another
+# of treehouse's), name the slot's and processes how many processes run in it.
 # Fails, printing nothing, when treehouse does not answer within 30 s with a JSON array: pool_status <primary>
 pool_status() {
   local out path resolved=()
   out=$(cd "$1" && bounded 30 treehouse status --json 2>/dev/null </dev/null) ||
     return 1
   jq -e 'type == "array"' <<<"$out" >/dev/null 2>&1 || return 1
-  out=$(jq -c '.[] | objects | {path: (.path | strings), status: (.status // ""), holder: (.lease_holder // "")}' <<<"$out")
+  out=$(jq -c '.[] | objects | {path: (.path | strings), status: (.status // ""), holder: (.lease_holder // ""),
+    name: (.name // "" | tostring), processes: (.processes // [] | length)}' <<<"$out")
   while IFS= read -r path; do resolved+=("$(realpath -m -- "$path")"); done < <(jq -r .path <<<"$out")
   jq -cn '[inputs] as $slots | $ARGS.positional as $real | range($slots | length) | $slots[.] + {path: $real[.]}' \
     --args "${resolved[@]}" <<<"$out"
@@ -1780,6 +1829,22 @@ OPS_REQUEST_MAX_AGE=3600
 # shellcheck disable=SC2034 # read by the scripts that source this library
 INTERVIEW_CHANNEL=${TEAM_INTERVIEW_CHANNEL-1565336720998928556}
 
+# The Discord channel under which each topic task's thread is opened (team-thread T<n>
+# --interview): the interview channel's, so topics sit beside the interviews, and moving them to a
+# channel of their own is this one line. TEAM_TOPIC_CHANNEL overrides it, an empty one included,
+# which team-thread refuses as none set.
+# shellcheck disable=SC2034 # read by the scripts that source this library
+TOPIC_CHANNEL=${TEAM_TOPIC_CHANNEL-$INTERVIEW_CHANNEL}
+
+# The most seconds before a topic's open that Daniel's message asking for it may have been sent, by
+# the time in its id: team-open refuses an older one.
+# shellcheck disable=SC2034 # read by the scripts that source this library
+TOPIC_REQUEST_MAX_AGE=3600
+
+# The most topic tasks open at once: team-open refuses another while that many are open.
+# shellcheck disable=SC2034 # read by the scripts that source this library
+TOPIC_MAX_OPEN=2
+
 # The Discord channel #assistant, the one the assistant session (claude-assistant) hears, with
 # the threads it opens under it: kept out of the coordinator's access.json groups, so the
 # coordinator never hears it. TEAM_ASSISTANT_CHANNEL overrides it, an empty one included, which
@@ -1898,12 +1963,10 @@ daniel_message() {
     '{place: $place, channel: $channel, who: $who, message: .}' <<<"$reply"
 }
 
-# The assistant's thread cache: the ids of the threads under #assistant found so far, one
-# known-good id per line, which the assistant's Discord guard passes without asking Discord and
-# its digest lists. It is trusted only because the assistant cannot write it: its settings deny
-# the Edit tool (assistant.settings.json) and its command guard's assistant-thread-cache row a
-# Bash call that writes the file by a redirection or a writer it names, so only the scripts and
-# hooks below add to it.
+# The assistant's thread list: the ids of the threads under #assistant found so far, one per
+# line, appended by the assistant's Discord guard, team-assistant thread and assistant_place
+# (assistant_thread_keep), and named by the start digest's catch-up step. It is trusted by
+# nothing: an id there grants no Discord call, since the guard reads Discord at every call.
 # shellcheck disable=SC2034 # read by the scripts that source this library
 ASSISTANT_THREADS=$HOME/.local/state/agent-team/assistant-threads
 
@@ -1916,7 +1979,7 @@ assistant_thread_of() {
       and ((.parent_id // "") | tostring) == $parent' >/dev/null 2>&1 <<<"$1"
 }
 
-# Add thread <id> to the thread cache (ASSISTANT_THREADS) unless it is there: assistant_thread_keep <id>
+# Add thread <id> to the thread list (ASSISTANT_THREADS) unless it is there: assistant_thread_keep <id>
 assistant_thread_keep() {
   grep -qxF -- "$1" "$ASSISTANT_THREADS" 2>/dev/null && return 0
   mkdir -p "${ASSISTANT_THREADS%/*}" && echo "$1" >>"$ASSISTANT_THREADS"
@@ -1926,7 +1989,7 @@ assistant_thread_keep() {
 # "#assistant <id>", or a thread under it (assistant_thread_of), "the #assistant thread <id>",
 # read from Discord (discord_api GET channels/<id>) every time, so Daniel's word is held to the
 # assistant's channel by Discord's answer alone, never by a file; a thread found so is added to
-# the thread cache (assistant_thread_keep). Fails with the one reason on stderr: no channel is
+# the thread list (assistant_thread_keep). Fails with the one reason on stderr: no channel is
 # set (TEAM_ASSISTANT_CHANNEL empty), the channel cannot be read, or it is neither.
 # team-assistant and team-answer --channel hold Daniel's word to it: assistant_place <id>
 assistant_place() {
@@ -1952,6 +2015,65 @@ assistant_place() {
   }
   assistant_thread_keep "$channel"
   echo "the #assistant thread $channel"
+}
+
+# The task whose interview-thread event names the Discord channel <id>, the latest such, or
+# nothing when none does: interview_thread_task <id>
+interview_thread_task() {
+  [[ ! -e $TEAM_HOME/ledger.jsonl ]] ||
+    jq -nrR --arg id "$1" '[inputs | fromjson? | select(type == "object" and .event == "interview-thread"
+      and ((.discord_thread // "") | tostring) == $id) | .task] | last // empty' "$TEAM_HOME/ledger.jsonl"
+}
+
+# The daniel_message place of the Discord channel <id> when it is a topic's thread: the latest
+# interview-thread of a topic task (its latest opened's path topic) that is open, and, read from
+# Discord (GET channels/<id>) every time, a thread (type 10, 11 or 12) whose parent is the topic
+# channel (TOPIC_CHANNEL); "the topic thread <id> of T<n>". With --closed, a closed topic's latest
+# thread is taken too, for a word read again after it was taken (team-assistant show). Fails with
+# the one reason on stderr: no task's interview-thread names it, its task is no topic, it is an
+# earlier thread of the topic, the topic is closed, no topic channel is set (TEAM_TOPIC_CHANNEL
+# empty), or Discord cannot read it or puts it elsewhere. assistant_place keeps its own rule, so
+# team-answer --channel never takes a topic's thread; team-assistant holds Daniel's word to
+# either: topic_place <id> [--closed]
+topic_place() {
+  local channel=$1 closed=${2:-} task path topic latest status reply error
+  task=$(interview_thread_task "$channel")
+  [[ -n $task ]] || {
+    echo "channel $channel is the interview thread of no task in the ledger, so it is no topic's thread" >&2
+    return 1
+  }
+  json_vars --ledger path='map(select(.event == "opened")) | last | .path // ""' topic='is_topic' \
+    latest='map(select(.event == "interview-thread")) | last | .discord_thread | tostring' \
+    status='task_status' <<<"$(task_event_array "$task")"
+  [[ $topic == true ]] || {
+    echo "channel $channel is the interview thread of $task, a ${path:-unopened} task, not a topic's, so Daniel's word there is not for the assistant" >&2
+    return 1
+  }
+  [[ $latest == "$channel" ]] || {
+    echo "channel $channel is an earlier thread of the topic $task, whose thread is $latest now, so Daniel's word there is not for the assistant" >&2
+    return 1
+  }
+  [[ $status == open || ($status == closed && $closed == --closed) ]] || {
+    echo "the topic $task is $status, so its thread $channel takes no word of Daniel's" >&2
+    return 1
+  }
+  [[ -n $TOPIC_CHANNEL ]] || {
+    echo "no topic channel is set (TEAM_TOPIC_CHANNEL is empty), so channel $channel cannot be held to $task's topic thread" >&2
+    return 1
+  }
+  error=$(team_mktemp)
+  if ! reply=$(discord_api "channels/$channel" 2>"$error"); then
+    echo "channel $channel cannot be read from Discord, so it is not known to be under the topic channel ($TOPIC_CHANNEL): $(grep -m1 . "$error" || echo "no reason given")" >&2
+    team_tmp_rm "$error"
+    return 1
+  fi
+  team_tmp_rm "$error"
+  jq -e --arg parent "$TOPIC_CHANNEL" 'type == "object" and ([.type] | inside([10, 11, 12]))
+    and ((.parent_id // "") | tostring) == $parent' >/dev/null 2>&1 <<<"$reply" || {
+    echo "channel $channel is not a thread under the topic channel ($TOPIC_CHANNEL), as Discord reads it, so it is not $task's topic thread" >&2
+    return 1
+  }
+  echo "the topic thread $channel of $task"
 }
 
 # Read Discord message <message> as Daniel's answer to <task>'s ask <id>, held to what an answer
@@ -2072,6 +2194,27 @@ own_bar() (
   jq -cn --arg app "${app%% *}" '{app: (if $app == "" then null else $app | tonumber end)}'
 )
 
+# The checks of the registered project <name> that no merge waits on, from this checkout's
+# bin/lib/advisory-checks: on the team's own project (own_project) each line as a JSON array of
+# {workflow, check}, in the file's order, and [] on any other project. Fails on an unknown
+# project, or naming the file on stderr when it is missing or holds a line that is neither a
+# comment, blank, nor "<workflow file> <check name>": advisory_checks <name>
+advisory_checks() (
+  local file=$TEAM_LIB/advisory-checks checks
+  if ! (own_project "$1"); then
+    team_project "$1" >/dev/null || exit 1
+    echo '[]'
+    return
+  fi
+  checks=$(jq -Rnc '[inputs | select(test("^\\s*(#|$)") | not)
+      | (capture("^(?<workflow>[A-Za-z0-9._-]+\\.ya?ml) (?<check>[^ ].*)$") // error("not <workflow file> <check name>"))]' \
+    "$file" 2>/dev/null) || {
+    echo "${0##*/}: $file cannot be read as <workflow file> <check name> lines" >&2
+    exit 1
+  }
+  printf '%s\n' "$checks"
+)
+
 # The reviewer App, the one GitHub App whose agent-review check run the team's own project merges
 # behind: its id and slug, "<id> <slug>" on one line, from this checkout's bin/lib/review-app, a
 # committed constant of exactly two lines, id=<a positive whole number> and then slug=<lowercase
@@ -2189,11 +2332,14 @@ moved_origin() {
   [[ ${url,,} == *"/${to,,}" || ${url,,} == *":${to,,}" ]] || printf '%s\n' "$to"
 }
 
-# The fix for the origin of the treehouse project <project>: treehouse names a pool by a hash of
-# its checkout's origin URL, so a bare set-url sends the next lease to a new, empty pool, and the
-# registry's slots stop matching: pool_move_fix <project>
+# The fix for the origin of the treehouse project <project>, whose registry repo is <repo>:
+# treehouse names a pool by a hash of its checkout's origin URL, so a bare set-url sends the next
+# lease to a new, empty pool, and the registry's slots stop matching. It names the SOP's check that
+# no session runs in a slot, then team-pool-move with the URL team-pool-move takes, <repo> at the
+# end of its moves (bin/lib/repo-moves.json): pool_move_fix <project> <repo>
 pool_move_fix() {
-  printf "move %s's treehouse pool with the origin: see sops/portability.md, A repository that moves owner\n" "$1"
+  printf "move %s's treehouse pool with the origin: check that no session runs in a slot (sops/portability.md, A repository that moves owner, step 3.1), then run team-pool-move %s https://github.com/%s.git\n" \
+    "$1" "$1" "$(canonical_repo "$2")"
 }
 
 # The URL the team home is cloned from, https://github.com/<repo>.git, its repo the end of the
@@ -2365,7 +2511,8 @@ clean_base_merges() {
 # The proof that <sha> is the merge queue's trial commit of PR <number> of <project>, in <repo>:
 # the PR's head, as reviewed, merged cleanly onto what is ahead of it in the queue. Reads the PR's
 # queue entry from GitHub by GraphQL (given 30 seconds), then fetches <sha> and the PR's head
-# into the project's primary checkout, changing no ref. With no problem it prints the PR's head
+# into the project's primary checkout, changing no ref, the fetch not given the task's merge lock
+# a run under team-land inherits (without_merge_lock). With no problem it prints the PR's head
 # and returns 0. Else it prints the first problem, one line, and returns 1: <sha> is not the
 # entry's headCommit (or the PR has no entry); the entry is UNMERGEABLE; <sha> has not exactly two
 # parents; its second parent is not the PR's head; its first parent does not hold the entry's
@@ -2418,7 +2565,7 @@ queue_commit_proof() {
     return 2
   fi
   primary=$(team_project "$queue_project" path) || return 2
-  if ! git -C "$primary" fetch -q origin "$queue_sha" "$head" 2>"$dir/fetch.stderr"; then
+  if ! without_merge_lock git -C "$primary" fetch -q origin "$queue_sha" "$head" 2>"$dir/fetch.stderr"; then
     printf "the trial commit %s and the head %s cannot be fetched into %s: " "$short" "${head:0:7}" "$primary"
     grep -m1 . "$dir/fetch.stderr" || echo "git fetch failed"
     return 2
@@ -2524,9 +2671,13 @@ review_refusal() {
 # App or a commit status of that name is on the head, else missing; review_check_run, the App's
 # run's id; and review_check_by, what a foreign one is ("a check run of App <id> (<slug>)" or "a
 # commit status by <login>"). Else the four are null, nothing more read, and agent_review alone
-# says agent-review's state: pr_part '<events>' '<pr event>' <dir>
+# says agent-review's state. The checks no merge waits on (advisory_checks, but a name required or
+# of the base's rules is never among them) are in none of checks' passed, failing and pending but
+# listed under advisory, each {name, bucket}, a key only a head with one has: pr_part '<events>'
+# '<pr event>' <dir>
 pr_part() {
   local events=$1 pr=$2 dir=$3 url project repo='' number required_checks='[]' facts behind_by=null queue=null base head bar=false
+  local advisory='[]' rules_required='[]'
   local review='{"review_app": null, "review_check": null, "review_check_run": null, "review_check_by": null}'
   url=$(jq -r .url <<<"$pr") || return 1
   project=$(jq -r '.project // empty' <<<"$pr") || return 1
@@ -2548,6 +2699,7 @@ pr_part() {
     repo=$(canonical_repo "$repo") || return 1
     required_checks=$(team_project "$project" required_checks) || return 1
     bar=$(own_bar "$project") || return 1
+    [[ $bar == false ]] || advisory=$(advisory_checks "$project") || return 1
   fi
   facts=$(ledger_jq '{url: $url, number: $number, repo: $repo, project: $project,
       ledger_head: pr_head($url),
@@ -2583,6 +2735,7 @@ pr_part() {
       base=$(jq -r .baseRefName "$dir/view")
       if base_rules "$repo" "$base" >"$dir/rules" 2>"$dir/rules.error"; then
         queue=$(jq -c .queue "$dir/rules")
+        rules_required=$(jq -c '[.required[].context]' "$dir/rules")
         rm -f "$dir/rules.error"
       else
         rm -f "$dir/rules"
@@ -2596,23 +2749,29 @@ pr_part() {
       $view[0] as $view | $checks[0] as $checks
       | ($checks | map(.name)) as $present
       | (($required[0] | map(.name)) + $project_required | unique) as $required
+      # The checks no merge waits on, never a name anything requires.
+      | [$advisory[].check | select(. as $c | ($required + $rules_required) | index([$c]) | not)] as $aside
+      | [$checks[] | select(.name | IN($aside[]) | not)] as $counted
+      | [$checks[] | select(.name | IN($aside[])) | {name, bucket}] as $set_aside
       | . + {state: ($view.state | ascii_downcase), base: $view.baseRefName, branch: $view.headRefName,
           head: $view.headRefOid,
           head_moved: (same_head($view.headRefOid; .ledger_head) | not),
           caught_up: (.caught_up_by != null and same_head(.caught_up_by.head; $view.headRefOid)
             and same_head(.caught_up_by.from; .ledger_head)),
           checks: {
-            passed: [$checks[] | select(.bucket == "pass" or .bucket == "skipping") | .name] | unique,
-            failing: [$checks[] | select(.bucket == "fail" or .bucket == "cancel") | .name] | unique,
-            pending: [$checks[] | select(.bucket == "pending") | .name] | unique},
+            passed: [$counted[] | select(.bucket == "pass" or .bucket == "skipping") | .name] | unique,
+            failing: [$counted[] | select(.bucket == "fail" or .bucket == "cancel") | .name] | unique,
+            pending: [$counted[] | select(.bucket == "pending") | .name] | unique},
           required: $required,
           required_missing: [$required[] | select(IN($present[]) | not)],
           agent_review: ([$checks[] | select(.name == "agent-review") | .state | ascii_downcase] | first // "missing"),
           behind_by: $behind_by, queue: $queue}
       | {url, number, repo, project, state, base, branch, head, ledger_head, head_moved, caught_up, checks, required,
-         required_missing, agent_review, merge_approved, behind_by, queue, merge_authority} + $review' \
+         required_missing, agent_review, merge_approved, behind_by, queue, merge_authority} + $review
+        + if $set_aside == [] then {} else {advisory: $set_aside} end' \
       -c --slurpfile view "$dir/view" --slurpfile checks "$dir/checks" --argjson review "$review" \
       --slurpfile required "$dir/required" --argjson project_required "$required_checks" \
+      --argjson advisory "$advisory" --argjson rules_required "$rules_required" \
       --argjson behind_by "$behind_by" --argjson queue "$queue" <<<"$facts"
   else
     jq -c --rawfile error "$dir/error" 'del(.caught_up_by) + {error: ($error | rtrimstr("\n"))}' <<<"$facts"
@@ -2712,14 +2871,27 @@ ticket_graph_dir() {
   [[ -z $file ]] || printf '%s\n' "${file%/tickets/*}"
 }
 
+# Run <command>... without the task's merge lock (merge_lock_held), for one that may leave a
+# process behind, which would else hold the lock past the landing (a local check's own, git's
+# maintenance after a fetch). The run that takes the lock (team-merge) names its descriptor in
+# TEAM_MERGE_LOCK_FD, which team-land and the scripts it runs inherit with it; with that unset, the
+# command runs as it is: without_merge_lock <command>...
+without_merge_lock() (
+  merge_fd=${TEAM_MERGE_LOCK_FD:-}
+  [[ -z $merge_fd ]] || exec {merge_fd}>&-
+  unset TEAM_MERGE_LOCK_FD
+  "$@"
+)
+
 # Whether a process holds a task's merge lock, ~/.local/state/agent-team/merge/T<n>.lock, which
-# team-merge keeps for as long as it lands the task's PR through the merge queue, and team-land
-# under it. Read without taking it, since a reader that took it, for an instant, would have a
-# team-merge started in that instant say another one is landing the PR: the lock is held while a
-# process has the file open, since only team-merge opens it, and only to lock it, so on Linux it
-# reads each process's open files (/proc/<pid>/fd, its own user's) and elsewhere lsof's. Not
-# held with no such file, and when lsof cannot be run. Test seam: TEAM_PROC, the /proc to read,
-# one with no self/fd being a machine that has none: merge_lock_held T<n>
+# team-merge keeps for as long as it lands the task's PR through the merge queue (for a PR a queued
+# stands for, from its start when no other run holds it then), and team-land under it. Read without
+# taking it, since a reader that took it, for an instant, would have a team-merge started in that
+# instant say another one is landing the PR: the lock counts as held while a process has the file
+# open, since only team-merge opens it, to lock it and to write or read the holder's pid, so on
+# Linux it reads each process's open files (/proc/<pid>/fd, its own user's) and elsewhere lsof's.
+# Not held with no such file, and when lsof cannot be run. Test seam: TEAM_PROC, the /proc to
+# read, one with no self/fd being a machine that has none: merge_lock_held T<n>
 merge_lock_held() {
   local lock=$HOME/.local/state/agent-team/merge/$1.lock proc=${TEAM_PROC:-/proc} real
   [[ -f $lock ]] || return 1

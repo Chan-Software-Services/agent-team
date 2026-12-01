@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # hooks/ops-log: the ops session's PreToolUse, PostToolUse and PostToolUseFailure hook appends
-# every production tool call to the task's ops log, masked and without results, and blocks a
-# write or a prod-mongo call it cannot log.
+# every production tool call to the task's ops log, masked and without results, and blocks any
+# production call it cannot log, a read included, ending its refusal with its checks line.
 
 load helpers/common
 
@@ -82,28 +82,76 @@ READ_INPUT='{"database":"conventioner","collection":"markets","filter":{"phase":
   run -1 grep -q -e @ -e failingDocument -e 'Jo Private' "$log"
 }
 
-@test "a write whose log cannot be written is blocked; a read is reported and let through" {
+@test "any production call whose log cannot be written is blocked at log:unwritten, a read included" {
   local input='{"database":"conventioner","collection":"ops_checks","filter":{"_id":"65a1"},"update":{"$set":{"n":1}}}'
+  local line='ops-log checks: arguments, input, log; refused at log:unwritten.'
   mkdir "$log"
   hook -2 "$(hook_input PreToolUse mcp__prod-write__update-one "$input")"
   assert_equal "$output" ""
-  assert_contains "$stderr" "Blocked: this production call could not be logged to $log, so it does not run."
-  hook -0 "$(hook_input PreToolUse mcp__prod-read__find "$READ_INPUT")"
-  assert_contains "$stderr" "ops-log: could not log this production read to $log"
-  # After the call, a write's lost line is shown to the agent (exit 2 does not block there).
-  hook -2 "$(hook_input PostToolUse mcp__prod-write__update-one "$input" '{"tool_response": []}')"
-  assert_contains "$stderr" "this production call ran but could not be logged to $log"
+  assert_equal "$stderr" "Blocked: this production call could not be logged to $log, so it does not run."$'\n'"$line"
+  # A read is refused as a write is: no production call runs unrecorded.
+  hook -2 "$(hook_input PreToolUse mcp__prod-read__find "$READ_INPUT")"
+  assert_equal "$stderr" "Blocked: this production call could not be logged to $log, so it does not run."$'\n'"$line"
+  # After the call, a lost line is shown to the agent (exit 2 does not block there), a read's too.
+  local name
+  for name in mcp__prod-write__update-one mcp__prod-read__find; do
+    hook -2 "$(hook_input PostToolUse "$name" "$input" '{"tool_response": []}')"
+    assert_equal "$stderr" "ops-log: this production call ran but could not be logged to $log; say so in your report."$'\n'"$line"
+    hook -2 "$(hook_input PostToolUseFailure "$name" "$input" '{"error": "x", "is_interrupt": false}')"
+    assert_equal "$stderr" "ops-log: this production call failed but could not be logged to $log; say so in your report."$'\n'"$line"
+  done
 }
 
-@test "a write is blocked when its input cannot be read, even if the hook itself fails" {
-  hook -2 'not json'
-  assert_contains "$stderr" "Blocked:"
+@test "a call is blocked when its input cannot be read, could not decide at input" {
+  local line='ops-log checks: arguments, input; could not decide at input.' raw
+  for raw in 'not json' '[]' '{"hook_event_name": "PreToolUse", "tool_input": {}}' \
+    '{"tool_name": "mcp__prod-read__find", "tool_input": {}}' '{"hook_event_name": "PreToolUse", "tool_name": "Read", "tool_input": {}}'; do
+    hook -2 "$raw"
+    assert_equal "$output" ""
+    assert_equal "$stderr" "Blocked: ops-log could not read this call's event (JSON naming a production tool and its hook event), so it cannot log it and the call does not run."$'\n'"$line"
+  done
   [[ ! -e $log ]]
-  # Without a tool name the hook cannot tell a read from a write, so it blocks.
-  hook -2 '{"hook_event_name": "PreToolUse", "tool_input": {}}'
+  # After the call, an event it cannot read is a line it could not log.
+  hook -2 '{"hook_event_name": "PostToolUse", "tool_input": {}}'
+  assert_equal "$stderr" "ops-log: this production call ran but could not be logged to $log; say so in your report."$'\n'"$line"
   # A missing log directory is a log that cannot be written.
   rm -r "${taskdir:?}"
   hook -2 "$(hook_input PreToolUse mcp__prod-write__insert-many '{"documents":[]}')"
+  assert_equal "${stderr##*$'\n'}" 'ops-log checks: arguments, input, log; refused at log:unwritten.'
+}
+
+@test "on a machine that names no team home every call is refused, could not decide at input, as the library refused it before" {
+  [[ ! -e $HOME/.config/agent-team/home ]]
+  local event
+  for event in PreToolUse PostToolUse; do
+    run -2 --separate-stderr env -u TEAM_HOME "$REPO_ROOT/bin/hooks/ops-log" "$taskdir" <<<"$(hook_input "$event" mcp__prod-read__find '{}')"
+    assert_equal "$output" ""
+    assert_equal "$stderr" "Blocked: ops-log runs only on a machine that names its team home: neither TEAM_HOME nor ~/.config/agent-team/home names the team home; name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home"$'\n'"ops-log checks: arguments, input; could not decide at input."
+  done
+  [[ ! -e $log ]]
+}
+
+@test "a wrong argument refuses every call, could not decide at arguments, and --help names its checks" {
+  run_bin -2 --separate-stderr hooks/ops-log "$taskdir" extra <<<"$(hook_input PreToolUse mcp__prod-read__find '{}')"
+  assert_equal "${stderr##*$'\n'}" 'ops-log checks: arguments; could not decide at arguments.'
+  run_bin -2 --separate-stderr hooks/ops-log <<<"$(hook_input PreToolUse mcp__prod-read__find '{}')"
+  assert_equal "${stderr##*$'\n'}" 'ops-log checks: arguments; could not decide at arguments.'
+  [[ ! -e $log ]]
+  run_bin -0 hooks/ops-log --help
+  assert_contains "$output" "Checks: arguments, input, log"
+  assert_contains "$output" "ops-log checks: arguments, input, log; refused at log:unwritten."
+}
+
+@test "a logged call passes in silence, and writes its checks to the report only when one is named" {
+  hook -0 "$(hook_input PreToolUse mcp__prod-read__find "$READ_INPUT")"
+  assert_equal "$output$stderr" ""
+  local report=$BATS_TEST_TMPDIR/report.jsonl
+  TEAM_GUARD_REPORT=$report hook -0 "$(hook_input PostToolUse mcp__prod-read__find "$READ_INPUT" '{"tool_response": []}')"
+  assert_equal "$output$stderr" ""
+  assert_equal "$(jq -c . "$report")" '{"guard":"ops-log","verdict":"pass","checks":["arguments","input","log"],"at":null}'
+  mkdir -p "$BATS_TEST_TMPDIR/unwritable/ops-log.md"
+  TEAM_GUARD_REPORT=$report run_bin -2 --separate-stderr hooks/ops-log "$BATS_TEST_TMPDIR/unwritable" <<<"$(hook_input PreToolUse mcp__prod-read__find '{}')"
+  assert_equal "$(tail -n 1 "$report" | jq -c .)" '{"guard":"ops-log","verdict":"refused","checks":["arguments","input","log"],"at":"log:unwritten"}'
 }
 
 @test "the plugin form of a tool name is logged with its toolkit, and an unknown server counts as a write" {
@@ -113,11 +161,11 @@ READ_INPUT='{"database":"conventioner","collection":"markets","filter":{"phase":
 - TIME requested `prod-write` `delete-many` `{"collection":"ops_checks"}`'
   rm "$log"
   mkdir "$log"
-  hook -0 "$(hook_input PreToolUse mcp__plugin_prod-read_prod-read__count '{}')"
+  hook -2 "$(hook_input PreToolUse mcp__plugin_prod-read_prod-read__count '{}')"
   hook -2 "$(hook_input PreToolUse mcp__prod-readwrite__count '{}')"
 }
 
-@test "a vercel-read call is logged as a read in both name forms, its input masked, and let through when its line is lost" {
+@test "a vercel-read call is logged as a read in both name forms, its input masked, and blocked when its line is lost" {
   local input='{"project":"back-end","deployment":"dpl_8xYz","levels":["error"],"note":"from ann@ex.com, +1 604 555 0101"}'
   local masked='{"project":"back-end","deployment":"dpl_8xYz","levels":["error"],"note":"from <email>, <phone>"}'
   hook -0 "$(hook_input PreToolUse mcp__vercel-read__runtime-logs "$input")"
@@ -137,10 +185,10 @@ READ_INPUT='{"database":"conventioner","collection":"markets","filter":{"phase":
   mkdir "$log"
   local event
   for event in PreToolUse PostToolUse PostToolUseFailure; do
-    hook -0 "$(hook_input "$event" mcp__vercel-read__list-deployments '{"project":"back-end"}')"
-    assert_contains "$stderr" "ops-log: could not log this production read"
-    hook -0 "$(hook_input "$event" mcp__plugin_vercel-read_vercel-read__list-env-names '{"project":"back-end"}')"
-    assert_contains "$stderr" "ops-log: could not log this production read"
+    hook -2 "$(hook_input "$event" mcp__vercel-read__list-deployments '{"project":"back-end"}')"
+    assert_equal "${stderr##*$'\n'}" 'ops-log checks: arguments, input, log; refused at log:unwritten.'
+    hook -2 "$(hook_input "$event" mcp__plugin_vercel-read_vercel-read__list-env-names '{"project":"back-end"}')"
+    assert_equal "${stderr##*$'\n'}" 'ops-log checks: arguments, input, log; refused at log:unwritten.'
   done
   # A server the hook cannot name is still a write it blocks.
   hook -2 "$(hook_input PreToolUse mcp__vercel-write__list-deployments '{}')"

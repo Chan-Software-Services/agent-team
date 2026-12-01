@@ -4,7 +4,8 @@
 # test asserts on what is left on disk and on what the run printed; an entry is aged with touch
 # -d, and a live one is held by a real background sleep, stopped by its pid. The /tmp root's file
 # system is the reading TEAM_TMP_DF names, 10% of 16 GiB unless a test writes another, and Discord
-# is the inbox helper's fake, which keeps each alert's body.
+# is the inbox helper's fake, which keeps each alert's body, so a test shows the warning is never
+# posted.
 
 load helpers/common
 load helpers/inbox
@@ -46,12 +47,6 @@ alerts_posted() {
 # The tmp notice the record holds, or null.
 tmp_notice() {
   jq -c '.notices.tmp' "$STATE/notices.json"
-}
-
-# Set the tmp notice's post <minutes> ago in the record.
-posted_ago() {
-  jq --arg at "$(date -u -d "$1 minutes ago" +%FT%TZ)" '.notices.tmp.posted = $at' "$STATE/notices.json" >"$STATE/notices.json.new"
-  mv "$STATE/notices.json.new" "$STATE/notices.json"
 }
 
 # Two entries of this user's under the /tmp root, for the largest: big, a 3 MB file, and small, a
@@ -452,6 +447,9 @@ removed $VAR_ROOT/git-template-3 (0 MB, untouched 2 h; no-mistakes)"
   [[ -d $BATS_TEST_TMPDIR/private-tmp/nm-cli-home-2 ]]
 }
 
+# wall-clock: a tmp entry's age is its file's time, which touch sets from the real clock, so with the
+# clock moved ahead the entry touched to be fresh is a year old and the processes are read.
+# bats test_tags=wall-clock
 @test "team-janitor tmp removes nothing and exits 1 saying why when the processes cannot be read" {
   stale_dir "$TMP_ROOT/nm-cli-home-1"
   # What the reading of the processes runs on each platform: tr over /proc's text on Linux, lsof
@@ -673,6 +671,9 @@ tmp.AbCdEfGhIj"
   [[ -d $TMP_ROOT/agent-team-gate-a1B2-c3d && -d $VAR_ROOT/agent-team-T394/nm-cli-home-1 ]]
 }
 
+# wall-clock: a tmp entry's age is its file's time, which the kernel writes from the real clock, so
+# with the clock moved ahead a session tmp made now is a year old and removed.
+# bats test_tags=wall-clock
 @test "team-janitor tmp removes a closed task's session tmp whole, and reads into it only while a process keeps it" {
   closed_task T367
   stale_dir "$TMP_ROOT/agent-team-T367/nm-cli-home-1"
@@ -749,9 +750,9 @@ agent-team-gate-ijkl9012"
   assert_contains "$output" "24 hours"
 }
 
-@test "notice.jq's table has the tmp source: its open post retried, no end action" {
+@test "notice.jq's table has the tmp source for the digest, no end action" {
   run -0 jq -cn -L "$REPO_ROOT/bin/lib" 'include "notice"; notice_sources.tmp'
-  assert_equal "$output" '{"retry_open":true,"end":null,"unposted_end":false,"retry_end":false}'
+  assert_equal "$output" '{"post":"digest","retry_open":true,"end":null,"unposted_end":false,"retry_end":false}'
 }
 
 @test "team-janitor tmp status --json prints the team-tmp/1 reading and status its text, writing nothing" {
@@ -797,7 +798,7 @@ removed today: 0"
 removed today: 2 (~/.local/state/agent-team/janitor/tmp-$(date +%F).md)"
 }
 
-@test "team-janitor tmp under 50% posts nothing and prints nothing" {
+@test "team-janitor tmp under 50% keeps no notice and prints nothing" {
   two_entries
   reading 49
   run_bin -0 --separate-stderr team-janitor tmp
@@ -807,17 +808,15 @@ removed today: 2 (~/.local/state/agent-team/janitor/tmp-$(date +%F).md)"
   assert_equal "$(tmp_notice)" null
 }
 
-@test "team-janitor tmp at 50% posts the warning once, records it and prints the post; the next run posts nothing" {
+@test "team-janitor tmp at 50% keeps the warning for the digest with its text, prints it once and posts nothing" {
   two_entries
   reading 50
   run_bin -0 --separate-stderr team-janitor tmp
   assert_equal "$stderr" ""
-  assert_equal "$output" "posted to #coordinator (message 1569000000000000001): /tmp is 50% full"
-  assert_equal "$(alerts_posted)" "/tmp on home-pc is 50% full (8.0 GiB of 16.0 GiB), past 50%; systemd holds each user to 80% of it. Largest of yours: big 3 MB, small 1 MB. \`team-janitor tmp status\` lists them; today's removals: none."
-  assert_equal "$(jq -c '{source, key, state, message}' <<<"$(tmp_notice)")" \
-    '{"source":"tmp","key":"tmp","state":"posted","message":"1569000000000000001"}'
-  # The post mentions no one.
-  assert_equal "$(jq -c .allowed_mentions "$STUB_FIXTURES/inbox/1569000000000000001.json")" '{"parse":[]}'
+  assert_equal "$output" "kept for the digest: /tmp is 50% full"
+  assert_equal "$(jq -c '{source, key, state, posted, message}' <<<"$(tmp_notice)")" \
+    '{"source":"tmp","key":"tmp","state":"open","posted":null,"message":null}'
+  assert_equal "$(jq -r .text <<<"$(tmp_notice)")" "/tmp on home-pc is 50% full (8.0 GiB of 16.0 GiB), past 50%; systemd holds each user to 80% of it. \`team-janitor tmp status\` lists the largest entries; today's removals: none."
 
   run_bin -0 team-janitor tmp status --json
   assert_equal "$(jq .warning <<<"$output")" true
@@ -825,79 +824,67 @@ removed today: 2 (~/.local/state/agent-team/janitor/tmp-$(date +%F).md)"
   run_bin -0 --separate-stderr team-janitor tmp
   assert_equal "$output" ""
   assert_equal "$stderr" ""
-  assert_equal "$(alerts_posted | wc -l)" 1
+  assert_equal "$(alerts_posted)" ""
+  assert_equal "$(stub_calls curl)" ""
 }
 
-@test "team-janitor tmp's warning names the day's removals in its post" {
+@test "team-janitor tmp's warning text follows each run's reading and names the day's removals" {
+  reading 50
+  run_bin -0 team-janitor tmp
   stale_dir "$TMP_ROOT/nm-cli-home-1"
   reading 70
   run_bin -0 team-janitor tmp
-  assert_equal "$(sed -n 2p <<<"$output")" "posted to #coordinator (message 1569000000000000001): /tmp is 70% full"
-  [[ $(alerts_posted) == *"Largest of yours: none. \`team-janitor tmp status\` lists them; today's removals: ~/.local/state/agent-team/janitor/tmp-$(date +%F).md." ]]
+  assert_equal "$(sed -n 2p <<<"$output")" ""
+  assert_equal "$(jq -r .text <<<"$(tmp_notice)")" "/tmp on home-pc is 70% full (11.2 GiB of 16.0 GiB), past 50%; systemd holds each user to 80% of it. \`team-janitor tmp status\` lists the largest entries; today's removals: ~/.local/state/agent-team/janitor/tmp-$(date +%F).md."
+  # At 46% it stands below the threshold, so its past clause goes.
+  reading 46
+  run_bin -0 team-janitor tmp
+  assert_equal "$(jq -r .text <<<"$(tmp_notice)")" "/tmp on home-pc is 46% full (7.4 GiB of 16.0 GiB); systemd holds each user to 80% of it. \`team-janitor tmp status\` lists the largest entries; today's removals: ~/.local/state/agent-team/janitor/tmp-$(date +%F).md."
 }
 
-@test "team-janitor tmp keeps the warning at 46%, closes it with no post at 44%, and posts anew at a later crossing" {
+@test "team-janitor tmp keeps the warning at 46%, closes it at 44%, and keeps it anew at a later crossing" {
   reading 50
   run_bin -0 team-janitor tmp
   reading 46
   run_bin -0 --separate-stderr team-janitor tmp
   assert_equal "$output" ""
-  assert_equal "$(jq -r .state <<<"$(tmp_notice)")" posted
+  assert_equal "$(jq -r .state <<<"$(tmp_notice)")" open
   reading 44
   run_bin -0 --separate-stderr team-janitor tmp
   assert_equal "$output" ""
   assert_equal "$stderr" ""
   assert_equal "$(tmp_notice)" null
-  assert_equal "$(alerts_posted | wc -l)" 1
   # At 46% with no notice standing nothing opens.
   reading 46
   run_bin -0 team-janitor tmp
   assert_equal "$(tmp_notice)" null
   reading 55
   run_bin -0 team-janitor tmp
-  assert_equal "$output" "posted to #coordinator (message 1569000000000000002): /tmp is 55% full"
-  assert_equal "$(alerts_posted | wc -l)" 2
+  assert_equal "$output" "kept for the digest: /tmp is 55% full"
+  assert_equal "$(alerts_posted)" ""
 }
 
-@test "team-janitor tmp reminds once 240 minutes have passed since the post, with that run's reading" {
-  reading 50
-  run_bin -0 team-janitor tmp
+@test "a warning posted before the move to the digest is never reminded, and takes each run's text" {
   reading 61
-  posted_ago 239
-  run_bin -0 team-janitor tmp
-  assert_equal "$output" ""
-  posted_ago 241
+  mkdir -p "$STATE"
+  jq -n '{schema: "team-notices/1", written: null, upgraded: ["health", "offline", "login-refused", "uptime"],
+    notices: {tmp: {source: "tmp", key: "tmp", state: "posted", since: null, text: null, holding: null,
+      opened: "2026-01-01T00:00:00Z", tried: null, posted: "2026-01-01T00:00:00Z", message: "1", reminded: null, ended: null, detail: null}}}' \
+    >"$STATE/notices.json"
   run_bin -0 --separate-stderr team-janitor tmp
-  assert_equal "$stderr" ""
-  assert_equal "$output" "posted to #coordinator (message 1569000000000000002): /tmp is still 61% full"
-  assert_equal "$(alerts_posted | sed -n 2p)" "/tmp on home-pc is still 61% full (9.8 GiB of 16.0 GiB), past 50%; systemd holds each user to 80% of it. Largest of yours: none. \`team-janitor tmp status\` lists them; today's removals: none."
-  [[ $(jq -r .reminded <<<"$(tmp_notice)") == 20* ]]
-  run_bin -0 team-janitor tmp
   assert_equal "$output" ""
-  assert_equal "$(alerts_posted | wc -l)" 2
+  assert_equal "$stderr" ""
+  assert_equal "$(alerts_posted)" ""
+  assert_equal "$(jq -c '{state, reminded}' <<<"$(tmp_notice)")" '{"state":"posted","reminded":null}'
+  [[ $(jq -r .text <<<"$(tmp_notice)") == "/tmp on home-pc is 61% full "* ]]
 }
 
 @test "team-janitor tmp's warning says the 80% clause only when the mount holds usrquota" {
   reading 50 tmpfs rw,nosuid,nodev,size=16777216k
   run_bin -0 team-janitor tmp
-  assert_equal "$(alerts_posted)" "/tmp on home-pc is 50% full (8.0 GiB of 16.0 GiB), past 50%. Largest of yours: none. \`team-janitor tmp status\` lists them; today's removals: none."
+  assert_equal "$(jq -r .text <<<"$(tmp_notice)")" "/tmp on home-pc is 50% full (8.0 GiB of 16.0 GiB), past 50%. \`team-janitor tmp status\` lists the largest entries; today's removals: none."
   run_bin -0 team-janitor tmp status --json
   assert_equal "$(jq .quota <<<"$output")" false
-}
-
-@test "a warning Discord refuses is said on stderr, fails the run, and is posted by the next run" {
-  echo "1 500" >"$STUB_FIXTURES/inbox/fail-post"
-  reading 50
-  run_bin -1 --separate-stderr team-janitor tmp
-  assert_equal "$output" ""
-  assert_equal "$stderr" "team-janitor: the post to #coordinator failed (curl: (22) The requested URL returned error: 500); it is tried again next run"
-  assert_equal "$(jq -c '{state, posted}' <<<"$(tmp_notice)")" '{"state":"open","posted":null}'
-
-  rm "$STUB_FIXTURES/inbox/fail-post"
-  run_bin -0 --separate-stderr team-janitor tmp
-  assert_equal "$stderr" ""
-  assert_equal "$output" "posted to #coordinator (message 1569000000000000001): /tmp is 50% full"
-  assert_equal "$(jq -r .state <<<"$(tmp_notice)")" posted
 }
 
 @test "a /tmp that is not a memory file system, or is on macOS, is never judged" {
@@ -921,7 +908,7 @@ removed today: 2 (~/.local/state/agent-team/janitor/tmp-$(date +%F).md)"
   assert_equal "$(alerts_posted)" ""
 }
 
-@test "team-janitor tmp --dry-run posts no warning and writes no notice" {
+@test "team-janitor tmp --dry-run writes no notice" {
   reading 60
   run_bin -0 team-janitor tmp --dry-run
   assert_equal "$output" ""
@@ -929,19 +916,12 @@ removed today: 2 (~/.local/state/agent-team/janitor/tmp-$(date +%F).md)"
   [[ ! -e $STATE/notices.json ]]
 }
 
-@test "team-janitor tmp reads the largest entries only for status and when a post is due" {
+@test "team-janitor tmp reads the largest entries only for status" {
   two_entries
   fails_on_call du
   run_bin -0 team-janitor tmp
   reading 50
-  # The post is due, so du is read (and fails, so the post names none).
   run_bin -0 team-janitor tmp
-  [[ -s $STUB_CALLS/du.failed ]]
-  rm "$STUB_CALLS/du.failed"
-  # A run whose warning stands already reads none.
-  run_bin -0 team-janitor tmp
-  [[ ! -e $STUB_CALLS/du.failed ]]
-  reading 10
   run_bin -0 team-janitor tmp
   [[ ! -e $STUB_CALLS/du.failed ]]
   run_bin -0 team-janitor tmp status
@@ -958,7 +938,7 @@ removed today: 2 (~/.local/state/agent-team/janitor/tmp-$(date +%F).md)"
   assert_contains "$output" "team-janitor tmp status [--json]"
   assert_contains "$output" "team-tmp/1"
   assert_contains "$output" "/tmp on <machine> is 52% full (8.3 GiB of 16.0 GiB), past 50%"
-  assert_contains "$output" "/tmp on <machine> is still"
-  assert_contains "$output" "posted to #coordinator (message <id>): /tmp is 52% full"
+  assert_contains "$output" "kept for the digest: /tmp is 52% full"
+  assert_contains "$output" "posted digest"
   assert_contains "$output" "TEAM_TMP_DF"
 }

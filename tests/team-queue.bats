@@ -133,6 +133,30 @@ tasks/queued/index.md"
   [[ -z $(find "$queued" -name 'index.md.*') ]]
 }
 
+@test "index and --check warn, naming the rule, of a queued name a worker deny rule matches that no task opened, changing nothing else" {
+  opened_task T5
+  ready agent-team-proto-flake.md 2 S "a flake"
+  ready agent-team-proto-built.md 2 S "already building" "opened: T5"
+  # The word is past the 40 characters team-open --queued keeps, but workers name the file whole.
+  ready a-long-name-that-says-much-before-it-says-agent-team-proto.md 2 S "a long one"
+  local warning='the worker deny rule Bash(*agent-team-proto*) (settings/worker.json) matches its name, or the branch team-open --queued makes of it, so workers would be refused calls naming it'
+  local warnings="team-queue: warning: tasks/queued/a-long-name-that-says-much-before-it-says-agent-team-proto.md: $warning; rename it, such as to a-long-name-that-says-much-before-it-says.md
+team-queue: warning: tasks/queued/agent-team-proto-flake.md: $warning; rename it, such as to flake.md"
+  run_bin -0 --separate-stderr team-queue index
+  assert_equal "$output" "wrote tasks/queued/index.md: 5 files"
+  assert_equal "$stderr" "$warnings"
+  # It stays ranked, and --check passes on a warning alone.
+  assert_contains "$(sections)" "agent-team-proto-flake.md (proj, priority 2, S): a flake"
+  assert_contains "$(sections)" "## Ready, ranked"
+  run_bin -0 --separate-stderr team-queue index --check
+  assert_equal "$output" ""
+  assert_equal "$stderr" "$warnings"
+  rm "$queued/agent-team-proto-flake.md"
+  rm "$queued/a-long-name-that-says-much-before-it-says-agent-team-proto.md"
+  run_bin -0 --separate-stderr team-queue index
+  assert_equal "$stderr" ""
+}
+
 @test "items of one priority rank by how many items wait on them, then by size, then by name, and the waiting ones in the same order" {
   rm "$queued/node-pin.md" "$queued/bootstrap-drill.md"
   opened_task T9

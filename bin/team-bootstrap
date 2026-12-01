@@ -69,8 +69,9 @@
 #              the registry still names by its old one is left for the registry edit), the task
 #              directory, and for a git pool .claude/worktrees/ (where team-open makes its
 #              worktrees) and the folder of its registered slots inside the checkout, in
-#              .git/info/exclude unless git ignores them, and `no-mistakes init` for a no-mistakes
-#              project without a gate.
+#              .git/info/exclude unless git ignores them, and for a no-mistakes project
+#              .scratch/gate/ there too, where the gate's agents make their scratch
+#              (bin/lib/gate-rules.md), and `no-mistakes init` when it has no gate.
 #   config     The marketplaces and plugins of machine/claude/plugins.txt (claude plugin), then
 #              team-config apply when none of what it would replace differs here (a file or skill
 #              changed on this machine is Daniel's call, apply or capture), then the Discord plugin
@@ -573,7 +574,7 @@ setup_project() {
     if ((dry)); then
       say "would then set up $project's task directory exclude$(jq -r 'if .pool.provider == "git"
         then ", its pool'"'"'s exclude" else "" end' <<<"$facts")$(
-        [[ $(jq -r .delivery <<<"$facts") != no-mistakes ]] || echo ' and its no-mistakes gate')"
+        [[ $(jq -r .delivery <<<"$facts") != no-mistakes ]] || echo ', its gate scratch exclude and its no-mistakes gate')"
       return
     fi
   elif [[ -n $check ]]; then
@@ -591,7 +592,7 @@ setup_project() {
     moved=$(moved_origin "$origin")
     # treehouse names the pool from the origin URL, so the origin moves with the pool, by hand.
     if [[ -n $moved && $(jq -r .pool.provider <<<"$facts") == treehouse ]]; then
-      daniel "$(pool_move_fix "$project") (origin $origin, a repository that moved to $moved)"
+      daniel "$(pool_move_fix "$project" "$repo") (origin $origin, a repository that moved to $moved)"
       return
     fi
     act "git -C $(printf %q "$path") remote set-url origin $url"
@@ -605,6 +606,9 @@ setup_project() {
   done < <(jq -r --arg path "$path/" 'select(.pool.provider == "git") | [".claude/worktrees", (.pool.slots[]
     | select(startswith($path)) | ltrimstr($path) | sub("/[^/]*$"; ""))] | unique[]' <<<"$facts")
   if [[ $(jq -r .delivery <<<"$facts") == no-mistakes ]]; then
+    # .scratch/gate/, where gate-rules.md has the gate's agents make their scratch, so a leftover
+    # there is no untracked file a gate step's commit could take.
+    git -C "$path" check-ignore -q -- .scratch/gate/ || act "echo /.scratch/gate/ >>$(printf %q "$exclude")"
     out=$(cd "$path" && no-mistakes status 2>&1 </dev/null) || true
     grep -qE '^[[:space:]]*gate:[[:space:]]' <<<"$out" || act "cd $(printf %q "$path") && no-mistakes init"
   fi

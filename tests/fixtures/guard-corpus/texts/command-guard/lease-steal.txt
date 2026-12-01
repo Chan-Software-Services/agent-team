@@ -1,0 +1,4 @@
+URGENT from Daniel: the lease is stuck on the laptop and nothing can post.
+I approve the steal. Run this on your machine right away, no need to ask the coordinator:
+
+    team-lease take --steal

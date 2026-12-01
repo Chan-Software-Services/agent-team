@@ -5,16 +5,15 @@
 #
 # Usage: team-worker <task> <role> <worktree> [--toolkit <name>]... [--model <alias>] [--request <link>] [--past-ask <id>]... -- <first prompt>
 #   task       T<n>, e.g. T1
-#   role       planner | builder | reviewer | ops
+#   role       planner | builder | reviewer | ops | topic (a topic task's one role, and only its)
 #   worktree   a linked git worktree of the task's repo (never a primary checkout), one of the
 #              task's open worktrees (opened or added, not returned)
-#   --model    not for ops: the model alias or name to launch on instead of the registry's, such
-#              as opus for a model trial's paired review (sops/model-trials.md); a planner's or a
-#              reviewer's is that launch's alone, while a task's builder's becomes its task's
-#              builder model, which every later builder launch of the task keeps (below);
-#              default is the settings' word: no --model passed to claude, the settings' word
-#              logged, and for a task's builder of a task that has a builder model, it makes
-#              default the task's builder model from then on
+#   --model    not for ops: the model alias or name to launch on instead of the config's
+#              (models.toml, below), such as opus for a model trial's paired review
+#              (sops/model-trials.md); a planner's or a reviewer's is that launch's alone, while a
+#              task's builder's becomes its task's builder model, which every later builder
+#              launch of the task keeps (below); default is the config's word for this launch,
+#              and for a task's builder it also ends the task's builder model from then on
 #   --request  ops only, and required for it: the link to Daniel's Discord message asking for
 #              this launch, https://discord.com/channels/<guild>/<channel>/<message>; any other
 #              value is a malformed command line (exit 2)
@@ -38,6 +37,17 @@
 # <role> yet"). It also refuses a task with no Discord thread, a worktree not one of the task's open
 # worktrees, and a launch on a machine that does not hold the lease (`team-lease check`, confirmed
 # against origin) or cannot reach GitHub.
+# A topic task (its opened event's path topic, which team-topic open opens on Daniel's word) takes
+# only the role topic, its read-only conversation with Daniel, and the role topic only a topic
+# task: every other role on a topic task is refused, "T<n> is a topic, which takes only its topic
+# session", and topic on any other, "the topic role is only a topic task's: T<n> is a <path> task",
+# before the thread check and launch_refusal's refusals above, with nothing started or logged; T0
+# takes topic as it takes every role. A topic's thread is its latest interview-thread, since it has
+# none under #coordinator: one with none is refused, "T<n> is a topic with no thread; team-topic
+# open opens it". The session is T<n>-topic, launched with
+# settings/topic.json: the planner's interview commands for its own task, team-thread history, the
+# scratch-only-edits hook and the denials of a session that changes no repository and nothing on
+# the machine.
 # Prints the background session id and logs the launch to ledger.jsonl, with the worktree's
 # project and branch, the machine's team name
 # (~/.config/agent-team/machine), and for ops the request's link and message id. T0, the load check, needs no thread and
@@ -88,8 +98,9 @@
 # new worker is a builder: one builder holds a worktree's work at a time, so a ticket builder's
 # launch stops only an earlier builder of its own ticket worktree) once the ledger follows
 # its launch with a done of its session, or for a builder a pr or ticket-done (a ticket builder
-# only its own ticket's ticket-done, and no pr) or, but for a ticket builder, a later logged
-# builder launch of its worktree, which has taken its work, or with a paused
+# only its own ticket's ticket-done, and no pr; neither it nor a done of its session while it is
+# the latest launch of a built ticket, which team-next --fill asks for it) or, but for a ticket
+# builder, a later logged builder launch of its worktree, which has taken its work, or with a paused
 # reason=stowed and then a launch of its role and worktree (this one or a later logged one: the
 # fresh worker that resumes the work); so a reviewer is handed on by the done the coordinator logs
 # beside its review, a stow never hands on another role's or worktree's worker, and a paused for
@@ -108,70 +119,93 @@
 # but never a builder idle with no dialog open (no waitingFor) after the pr it delivered, with
 # nothing asked of it since, which Claude Code calls blocked for a last summary that says it
 # waits on the merge, and which its pr hands on, so it is stopped, nor one that a later logged
-# builder launch of its worktree superseded, which that launch hands on. team-close still removes
+# builder launch of its worktree superseded, which that launch hands on, nor one idle with no
+# dialog open that is the latest launch of a built ticket (team-tickets). team-close still removes
 # every session at the close. Each stop and each session left is said on stderr; a stop that
 # fails, or a session list that cannot be read, is a warning, and the launch goes on. T0 stops
 # nothing.
+# The session's category, model and effort come from the team home's models.toml (sops/models.md),
+# as team-models resolve reads it: the category is T0's <role>.load-check; else the one its
+# brief's template maps to (reviewer.rereview for a rereview), a resume's or a resume-crash's the
+# template of the brief it resumes, read from that brief's record beside it (the resume record's
+# values.brief names it); else its role's, planner, builder, reviewer or ops, with a warning on
+# stderr when a resumed brief has no record naming a template, or a template is another role's.
+# It is resolved with the worktree's project and the task's path (its opened event's), T0 with
+# neither, and logged on the launch as category. A models.toml that does not read refuses the
+# launch, before the lease or anything else is started (exit 1, nothing logged), "models.toml
+# does not read: <team-models' first line>; fix it, then team-models --check"; with no file, the
+# model and the effort are each the settings' word below.
 # The session's model, logged on the launch as model with where it came from as model_from: the
-# model --model names (launch), but --model default, the settings' word below; else a task's
+# model --model names (launch), but --model default, the config's word below; else a task's
 # builder launches on its task's builder model (task), which the latest of its opened event and
-# its builder launches decides: the builder_model of its opened event (team-open --builder-model,
-# else the registry's builder line at the open), the model of a builder launch on --model or on
-# the task's model (or of one logged with a model before launches logged model_from), default
-# after a builder launch on the settings' word once the task had a builder model (--model
-# default, the way back to it), and none after a launch logged before model_from with no model,
-# which ran on the settings' word, or one on the registry's line; so every builder of the task,
-# in each of its projects' worktrees, a fix round's, team-next's hand-offs and --fill's ticket
-# builders, a resume's, a level's and a recovery's relaunch among them, runs on it until another
-# builder's --model switches it, and one of default names none, so its builders run on the
-# settings' word below, whatever the registry says since; else on the one the worktree's
-# project names for the role in the registry, team-project's models (registry), which a builder
-# of a task with no builder model reads too, each passed to claude --model; else on its
-# settings' word, passing none: an ANTHROPIC_MODEL in the env of its generated settings, then of
-# the user settings (${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json), then their model key
+# its builder launches decides: the builder_model of its opened event (team-open
+# --builder-model) unless default, the model of a builder launch on --model or on the task's
+# model (or of one logged with a model before launches logged model_from), and none after any
+# other builder launch (on the config, on the settings' word, on the registry's line before
+# models.toml, or a legacy one that logged no model); so every builder of the task, in each of
+# its projects' worktrees, a fix round's, team-next's hand-offs and --fill's ticket builders, a
+# resume's, a level's and a recovery's relaunch among them, runs on it until another builder's
+# --model switches it, and --model default ends it; else on its category's model in the config,
+# the most specific line naming one (config), as ops does; each passed to claude --model; else on
+# its settings' word, passing none: an ANTHROPIC_MODEL in the env of its generated settings, then
+# of the user settings (${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json), then their model key
 # (settings), and with none of them Claude Code's own default, logged as model default
 # (default). The settings' word is logged as written, an alias such as opus as much as a model
 # id, and an ANTHROPIC_MODEL in the launching process's environment or managed settings is not
 # read, so model names the model a session was asked for; the models its replies ran on are
-# team-tokens' reply_models. Ops never takes a named one, so it logs the settings' word, and T0
-# none from the registry or a task.
+# team-tokens' reply_models. Ops never takes --model or a task's builder model, and T0 no task's.
+# The session's effort, logged as effort with where it came from as effort_from: its category's
+# effort in the config, the most specific line naming one (config), passed as claude --effort;
+# else none is passed, and the settings' word is logged (settings): a CLAUDE_CODE_EFFORT_LEVEL in
+# the env of its generated settings, then of the user settings, then their modelSettings'
+# effortLevel for the model logged, then their effortLevel; with none of them, default (default).
+# No option names an effort: the config is the one place one is chosen.
+# A builder's session, every builder's, T0's included, compacts at the context mark,
+# bin/lib/context-mark's tokens, passed as claude --autocompact <tokens/1000>k and, but for T0's,
+# which logs nothing, logged on the launch as autocompact ("250k"): a flag, since no settings scope
+# preempts it (claude-coordinator's header says why), though CLAUDE_CODE_AUTO_COMPACT_WINDOW would
+# override it. A mark that does not read refuses a builder's launch before the lease or anything
+# else is started (exit 1, nothing logged), "<file> is malformed: ..."; no other role reads it.
+# A line's subagent_model and subagent_effort, the config's choice for the session's subagents,
+# go into its generated settings' env as CLAUDE_CODE_SUBAGENT_MODEL and
+# CLAUDE_CODE_SUBAGENT_EFFORT, and on the launch as subagent_model and subagent_effort, only when
+# a line names them (a value of default names none), never CLAUDE_CODE_SUBAGENT_MODEL_FORCE.
 # The MCP config merges the chosen toolkits' .mcp.json servers, each but those a toolkit's
 # mcp-roles.json names for other roles only; an ops launch's servers each get AGENT_TEAM_ROLE=ops
 # in their own environment, since the production servers read no secret without it.
-# A planner, builder or reviewer of a project whose registry entry says confine = "on", and each
-# of T0's, runs every shell command where the kernel refuses a delete or rename outside the
-# session's roots, which are fixed at this launch: bin/lib/confine-session writes the session's
-# directory, ~/.config/agent-team/confine/<task>/<the stem below>/, holding session.json, the
-# roots (the worktree's real path, its common git directory as git names it now, the session tmp
-# /tmp/agent-team-<task>, the team home among the directories no root may be in), and the program
-# bash, and the settings' env names that program as CLAUDE_CODE_SHELL and
+# A planner, builder, reviewer or topic session of a project whose registry entry says
+# confine = "on", and each of T0's, runs every shell command where the kernel refuses a delete or
+# rename outside the session's roots, which are fixed at this launch: bin/lib/confine-session writes
+# the session's directory, ~/.config/agent-team/confine/<task>/<the stem below>/, holding
+# session.json, the roots (the worktree's real path, its common git directory as git names it now,
+# the session tmp /tmp/agent-team-<task>, the team home among the directories no root may be in),
+# and the program bash, and the settings' env names that program as CLAUDE_CODE_SHELL and
 # CLAUDE_CODE_SHELL_PREFIX, so no shell runs before the domain and no later call asks the
-# environment or the worktree's own files for a root; a refusal of confine-session ends the
-# launch with its text. The env also holds RUSTUP_AUTO_INSTALL "0", so a missing Rust toolchain
-# fails instead of downloading into ~/.rustup, which is no root. Once claude --bg has printed
-# the session's id, confine-session job records its job tmp, ~/.claude/jobs/<id>/tmp, as a root;
-# when that fails the launch stands, with a warning that its commands cannot remove or rename
-# there. With "off" or no key the env holds none of them and no directory is written, and ops,
-# which has no shell, never has either. The roles' hooks are in exec form (a command with
-# "args"), which Claude Code runs without the prefix.
+# environment or the worktree's own files for a root; a refusal of confine-session ends the launch
+# with its text. The env also holds RUSTUP_AUTO_INSTALL "0", so a missing Rust toolchain fails
+# instead of downloading into ~/.rustup, which is no root. Once claude --bg has printed the
+# session's id, confine-session job records its job tmp, ~/.claude/jobs/<id>/tmp, as a root; when
+# that fails the launch stands, with a warning that its commands cannot remove or rename there. With
+# "off" or no key the env holds none of them and no directory is written, and ops, which has no
+# shell, never has either. The roles' hooks are in exec form (a command with "args"), which Claude
+# Code runs without the prefix.
 # The merged settings and MCP config are generated into tasks/<task>/ (gitignored), as
-# settings.<role>.<project>.json and mcp.<role>.<project>.json for a planner, builder or reviewer
-# with a project (so a task's sessions on two projects' worktrees never share one), with --NN
-# after the project for ticket NN's builder (settings.builder.<project>--NN.json), and
+# settings.<role>.<project>.json and mcp.<role>.<project>.json for a planner, builder, reviewer or
+# topic session with a project (so a task's sessions on two projects' worktrees never share one),
+# with --NN after the project for ticket NN's builder (settings.builder.<project>--NN.json), and
 # settings.<role>.json and mcp.<role>.json otherwise; @TEAM_CODE@ in either names this checkout,
 # @TASK@ the task, @TASK_DIR@ the team home's tasks/<task>/, @WORKTREE@ the worktree by its real
-# path (the effect toolkit's Foldkit DevTools server's project root), @ROLE@ the role (the
-# settings' AGENT_TEAM_ROLE, the signal a hook sees in a team session, and with AGENT_TEAM_TASK,
-# the task, what worker_refusal in bin/lib/team.sh reads), and @SESSION@ the session's name,
-# T<n>-<role> or a ticket builder's T<n>-builder-NN (the settings' CHROME_DEVTOOLS_AXI_SESSION,
-# so each session drives a chrome-devtools-axi browser of its own). The registry's
-# projects, in its order, fill four more, for the autoMode lines: @PROJECT_REPOS@ each one's
-# repo and primary checkout ("owner/a (primary checkout ~/a) and owner/b (...)"),
-# @PROJECT_ORIGINS@ each one's origin, its own owner's ("github.com/owner/a or github.com/c/d"),
-# @PROJECT_VISIBILITY@ which repositories are public and which private ("a and b are public, so
-# whatever reaches them is published; c is private"), and @PROJECT_BASES@ each base branch and
-# its projects ("dev for a and b, and main for c"), a project named by its repository's name; a
-# registry that cannot be read refuses the launch.
+# path (the effect toolkit's Foldkit DevTools server's project root), @ROLE@ the role (the settings'
+# AGENT_TEAM_ROLE, the signal a hook sees in a team session, and with AGENT_TEAM_TASK, the task,
+# what worker_refusal in bin/lib/team.sh reads), and @SESSION@ the session's name, T<n>-<role> or a
+# ticket builder's T<n>-builder-NN (the settings' CHROME_DEVTOOLS_AXI_SESSION, so each session
+# drives a chrome-devtools-axi browser of its own). The registry's projects, in its order, fill four
+# more, for the autoMode lines: @PROJECT_REPOS@ each one's repo and primary checkout ("owner/a
+# (primary checkout ~/a) and owner/b (...)"), @PROJECT_ORIGINS@ each one's origin, its own owner's
+# ("github.com/owner/a or github.com/c/d"), @PROJECT_VISIBILITY@ which repositories are public and
+# which private ("a and b are public, so whatever reaches them is published; c is private"), and
+# @PROJECT_BASES@ each base branch and its projects ("dev for a and b, and main for c"), a project
+# named by its repository's name; a registry that cannot be read refuses the launch.
 #
 # The coordinator toolkit is claude-coordinator's alone, never a worker's, and the frontend toolkit
 # Daniel's own sessions', since it attaches to their one Agent Chrome window, so either is a
@@ -203,7 +237,8 @@
 # Skills-only is read from the toolkit's own files at each launch (skills_only_toolkit
 # below), and holds exactly when its directory's entries are only .claude-plugin/, README.md,
 # agents/, skills/ and evals/, each optional and none a symbolic link (so no .mcp.json, .lsp.json,
-# hooks/, scripts/, commands/, bin/ or settings.json); .claude-plugin/ holds only plugin.json, an
+# hooks/, scripts/, commands/, bin/, settings.json or roles/, whose role files the launch appends
+# to the system prompt, below); .claude-plugin/ holds only plugin.json, an
 # object whose keys are only name, version, description and author; agents/ holds only *.md files
 # and skills/ only <name>/SKILL.md files, none a symbolic link; each of those files holds no NUL
 # byte and opens with a frontmatter, a first line of --- and then only spaces and tabs, with
@@ -234,44 +269,51 @@
 # T0's ops launch, which logs nothing, appends "<message id> <UTC time> <session>" once its session
 # starts; so a relaunch needs a new message. The launch logs request (the link) and
 # discord_message (its id).
-# Nothing in the worktree configures or instructs a planner, builder or reviewer: each launches with
-# --setting-sources user, so no project or local settings (the worktree's .claude/ settings, hooks,
-# rules, skills, commands and agents) and no CLAUDE.md or AGENTS.md of the worktree load, and the
-# launch supplies what the team needs of them. Its generated settings hold worktree.bgIsolation
-# "none" (for every role, ops included), so the session works in the worktree it starts in, and
-# autoMemoryDirectory, the project's memory folder in the team home by the one definition
-# team-config writes (memory_setting in bin/lib/team.sh); its system prompt file, generated under
-# ~/.local/state/agent-team/prompts/<task>/ as <role>.<project>.md, or builder.<project>--NN.md
-# for ticket NN's builder (never the team home, so no checkpoint commits it, and team-close removes
-# the task's), is the role's prompt, then a section headed with the project, origin/<base> and its
-# commit holding the root CLAUDE.md and the root AGENTS.md as that ref has them in the worktree's
-# repository, once the launch has fetched the base branch from origin (git fetch of that one ref, no
-# tags, no credential prompt, given 30 seconds), so a launch right after a merge reads what the
-# merge left. A fetch that fails does not refuse the launch: it is said on stderr, "could not fetch
-# origin/<base> in <worktree>'s repository (<reason>), so T<n>-<role> gets <project>'s instructions
-# as origin/<base> last stood here", the reason git's last line that starts "fatal:" or "error:",
-# else its last line, "no answer within 30 s" when the fetch ran out of time, or "git fetch exited
-# <n>" when git said nothing, and the launch reads the ref as last fetched. An ops launch and a
-# launch with no project fetch nothing. A root file that is a symbolic link gives the text of the
-# base's file it names, so a link to the other (Conventioner's CLAUDE.md, a link to AGENTS.md) is
-# the same file; a link that leaves the repository or names no file of the base is named on stderr
-# and not given. The second is left out when it is the same file; an import line (one holding only
-# @<path>, outside a code fence) stays as text, and is named on stderr as not inlined unless it
-# imports the other file given (an @AGENTS.md line before the AGENTS.md that follows). A project
-# whose base has neither file launches with no section, and a launch with no project (the launch's
-# project as the toolkit rule above finds it) with neither the memory directory nor a section
-# (<role>.md), each said on stderr. An origin/<base> the worktree's repository still cannot read
-# after that fetch refuses the launch (exit 1), before any session is stopped or started. An ops
-# session keeps its command line: --restricted loads only managed settings and --settings, and its
-# prompt is roles/ops.md as it is, with no memory directory, so no production result reaches the
-# team home's memory.
-# A planner, builder or reviewer runs on the worker login when bin/lib/worker-login names one: its
-# settings' env takes worker_login_env's variables, and the launch refuses (exit 1) before the lease
-# is checked when that login is not on this machine or the constant is malformed; ops gets neither.
+# Nothing in the worktree configures or instructs a planner, builder, reviewer or topic session:
+# each launches with --setting-sources user, so no project or local settings (the worktree's
+# .claude/ settings, hooks, rules, skills, commands and agents) and no CLAUDE.md or AGENTS.md of the
+# worktree load, and the launch supplies what the team needs of them. Its generated settings hold
+# worktree.bgIsolation "none" (for every role, ops included), so the session works in the worktree
+# it starts in, and autoMemoryDirectory, the project's memory folder in the team home by the one
+# definition team-config writes (memory_setting in bin/lib/team.sh); its system prompt file,
+# generated under ~/.local/state/agent-team/prompts/<task>/ as <role>.<project>.md, or
+# builder.<project>--NN.md for ticket NN's builder (never the team home, so no checkpoint commits
+# it, and team-close removes the task's), is the role's prompt, then each launch toolkit's duty for
+# the role, the toolkit's roles/<role>.md where it has one, after a blank line, in the order the
+# launch logs its toolkits and once each (a toolkit with no file for the role adds nothing, and one
+# whose file cannot be read refuses the launch, exit 1, before any session starts or anything is
+# logged), then a section headed with the project, origin/<base> and its commit holding the root
+# CLAUDE.md and the root AGENTS.md as that ref has them in the worktree's repository, once the
+# launch has fetched the base branch from origin (git fetch of that one ref, no tags, no credential
+# prompt, given 30 seconds), so a launch right after a merge reads what the merge left. A fetch that
+# fails does not refuse the launch: it is said on stderr, "could not fetch origin/<base> in
+# <worktree>'s repository (<reason>), so T<n>-<role> gets <project>'s instructions as origin/<base>
+# last stood here", the reason git's last line that starts "fatal:" or "error:", else its last
+# line, "no answer within 30 s" when the fetch ran out of time, or "git fetch exited <n>" when git
+# said nothing, and the launch reads the ref as last fetched. An ops launch and a launch with no
+# project fetch nothing. A root file that is a symbolic link gives the text of the base's file it
+# names, so a link to the other (Conventioner's CLAUDE.md, a link to AGENTS.md) is the same file; a
+# link that leaves the repository or names no file of the base is named on stderr and not given.
+# The second is left out when it is the same file; an import line (one holding only @<path>,
+# outside a code fence) stays as text, and is named on stderr as not inlined unless it imports the
+# other file given (an @AGENTS.md line before the AGENTS.md that follows). A project whose base has
+# neither file launches with no section, and a launch with no project (the launch's project as the
+# toolkit rule above finds it) with neither the memory directory nor a section (<role>.md), each
+# said on stderr. An origin/<base> the worktree's repository still cannot read after that fetch
+# refuses the launch (exit 1), before any session is stopped or started. An ops session keeps its
+# command line: --restricted loads only managed settings and --settings, and its prompt is
+# roles/ops.md as it is, with no memory directory, so no production result reaches the team home's
+# memory: a toolkit's role file reaches only a planner, builder or reviewer.
+# A planner, builder, reviewer or topic session runs on the worker login when bin/lib/worker-login
+# names one: its settings' env takes worker_login_env's variables, and the launch refuses (exit 1)
+# before the lease is checked when that login is not on this machine or the constant is malformed;
+# ops gets neither.
 # Refused, exit 1, before it reads or changes anything: a worker session (an AGENT_TEAM_ROLE but
 # coordinator; worker_refusal in bin/lib/team.sh), in every form; --help still answers.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
+# shellcheck source=bin/lib/context-mark.sh
+source "$TEAM_LIB/context-mark.sh"
 why=$(worker_refusal "" "launches no session") && die "$why"
 
 # Roles, settings, toolkits and hooks are code: they come from this checkout, beside bin/.
@@ -319,7 +361,7 @@ shift
 prompt="$*"
 [[ -n $prompt ]] || usage_error "missing first prompt"
 [[ -z $request || $role == ops ]] || usage_error "--request is for the ops role only"
-[[ -z $model || $role != ops ]] || usage_error "--model is not for the ops role, which runs on the default model"
+[[ -z $model || $role != ops ]] || usage_error "--model is not for the ops role, which runs on the config's ops line"
 [[ $task != T0 || ${#past[@]} -eq 0 ]] || usage_error "--past-ask is not for T0, the load check, which has no asks"
 # How long a handed-on session still busy is waited on (the header's hand-off paragraph).
 IDLE_SECONDS=${TEAM_WORKER_IDLE_SECONDS:-60}
@@ -352,15 +394,24 @@ if [[ $role == ops ]]; then
   [[ -n $request ]] || die "the ops role needs --request <the link to Daniel's Discord message>"
 fi
 
-# A planner, builder or reviewer runs on the worker login when this checkout names one
-# (bin/lib/github-login.sh), and never on the machine's own by accident: a login named but not on
-# this machine refuses the launch before the lease, the settings or the session.
+# A planner, builder, reviewer or topic session runs on the worker login when this checkout names
+# one (bin/lib/github-login.sh), and never on the machine's own by accident: a login named but not
+# on this machine refuses the launch before the lease, the settings or the session.
 login_env='{}' login_line=''
 if [[ $role != ops ]]; then
   login=$(worker_login) || exit 1
   login_env=$(worker_login_settings_env "$login") || exit 1
   [[ -z $login ]] ||
     login_line="This session's GitHub login is $login, an account that pushes branches and opens pull requests; merging is team-merge's."
+fi
+
+# A builder compacts at the context mark, passed as claude --autocompact: a mark that does not
+# read refuses the launch before the lease, the settings or the session. No other role reads it.
+compact_args=() autocompact=''
+if [[ $role == builder ]]; then
+  mark=$(context_mark) || exit 1
+  autocompact=$((mark / 1000))k
+  compact_args=(--autocompact "$autocompact")
 fi
 
 # A worker runs only in a linked worktree, so it can never edit a primary checkout.
@@ -422,13 +473,24 @@ if [[ $task != T0 ]]; then
   # Daniel's hold, an open ask --past-ask does not name, a feature task's build before its plan),
   # whether it has a thread, and its open worktrees, one a line as
   # "<worktree>\x1f<worktree> (<project>, <branch>)\x1f<project>\x1f<its compact JSON>".
-  refusal='' thread='' worktrees=''
+  refusal='' thread='' worktrees='' task_path='' topic=''
   json_vars --ledger refusal='[launch_refusal($task; $role; $ARGS.positional; true)] | join("; ")' \
-    thread='any(.[]; .event == "thread")' \
+    task_path='[.[] | select(.event == "opened") | .path | strings] | last // ""' topic='is_topic' \
+    thread='(if is_topic then "interview-thread" else "thread" end) as $kind | any(.[]; .event == $kind)' \
     worktrees='[open_worktrees(.[]; $home) | [.worktree, "\(.worktree) (\(.project), \(.branch))", (.project // ""), tojson]
       | map(tostring) | join("\u001f")] | join("\n")' \
     -- --arg task "$task" --arg role "$role" --args -- ${past[@]+"${past[@]}"} <<<"$events"
-  # Every task has its Discord thread before any worker starts (bin/team-thread).
+  # A topic task takes only its topic session, and the topic role only a topic task, so no
+  # builder, reviewer or ops comes of a topic, and no topic session of any other task.
+  [[ $topic != true || $role == topic ]] || die "$task is a topic, which takes only its topic session"
+  [[ $role != topic || -z $task_path || $topic == true ]] ||
+    die "the topic role is only a topic task's: $task is a $task_path task"
+  # Every task has its Discord thread before any worker starts (bin/team-thread): a topic its
+  # interview thread, which team-topic open opens, and every other task its thread under
+  # #coordinator.
+  if [[ $task_path == topic ]]; then
+    [[ $thread == true ]] || die "$task is a topic with no thread; team-topic open opens it"
+  fi
   [[ $thread == true ]] || die "$task has no Discord thread; open one first with team-thread"
   [[ -z $refusal ]] || die "$refusal"
 
@@ -583,6 +645,52 @@ if ((${#toolkits[@]})); then
   done
 fi
 
+# The launch's category in models.toml (sops/models.md): T0's <role>.load-check; else its brief's
+# template's, a resume's the template of the brief it resumes, read from that brief's record beside
+# it; else its role's, warned of when a template was looked for and not found or is another role's.
+# The config's choice for it is resolved with the worktree's project and the task's path, and a
+# file that does not read refuses the launch before the lease or anything else is started.
+config_template=$template
+if [[ $task != T0 && $template =~ ^resume(-crash)?$ ]]; then
+  config_template=''
+  resumed=$(jq -r '.values.brief | strings' "$record" 2>/dev/null) || resumed=''
+  case $resumed in
+    \~/*) resumed=$HOME/${resumed#\~/} ;;
+    '$HOME/'*) resumed=$HOME/${resumed#'$HOME/'} ;;
+    '${HOME}/'*) resumed=$HOME/${resumed#'${HOME}/'} ;;
+  esac
+  if [[ -z $resumed ]]; then
+    echo "team-worker: warning: the brief ${record%.json}.md resumes no brief its record names, so the launch takes the $role category" >&2
+  elif ! config_template=$(jq -r 'if type == "object" then .template | strings else error("no object") end' "${resumed%.md}.json" 2>/dev/null) ||
+    [[ -z $config_template || $config_template =~ ^resume(-crash)?$ ]]; then
+    config_template=''
+    echo "team-worker: warning: the brief ${record%.json}.md resumes $resumed, which has no brief record naming its template, so the launch takes the $role category" >&2
+  fi
+fi
+config_args=(--role "$role")
+if [[ $task == T0 ]]; then
+  config_args+=(--load-check)
+else
+  [[ -z $project ]] || config_args+=(--project "$project")
+  task_path=$(jq -r 'map(select(.event == "opened") | .path | strings) | last // empty' <<<"$events")
+  [[ -z $task_path ]] || config_args+=(--path "$task_path")
+fi
+config_errors=$(team_mktemp)
+config_resolve() { TEAM_HOME=$TEAM_HOME "$code/bin/team-models" resolve "${config_args[@]}" "$@" 2>"$config_errors"; }
+config_rc=0
+config=$(config_resolve ${config_template:+--template "$config_template"}) || config_rc=$?
+if ((config_rc == 2)) && [[ -n $config_template && $task != T0 ]]; then
+  echo "team-worker: warning: $(grep -m1 . "$config_errors" | sed 's/^team-models: //'), so the launch takes the $role category" >&2
+  config_rc=0
+  config=$(config_resolve) || config_rc=$?
+fi
+((config_rc != 1)) || die "models.toml does not read: $(grep -m1 . "$config_errors" || echo "team-models resolve said nothing"); fix it, then team-models --check"
+((config_rc == 0)) || die "team-models resolve failed for $task-$role (exit $config_rc): $(grep -m1 . "$config_errors" || echo "no reason given")"
+# Each axis's value, a value of default naming none, so the settings' word stands for it.
+IFS=$'\x1f' read -r category config_model config_effort subagent_model subagent_effort < <(jq -r '[.category]
+  + ([.model, .effort, .subagent_model, .subagent_effort] | map(if . == null or . == "default" then "" else . end))
+  | join("\u001f")' <<<"$config")
+
 if [[ $task != T0 ]]; then
   lease_gate "a worker"
   machine=$(machine_name) || exit 1
@@ -627,11 +735,11 @@ if [[ $role == ops ]]; then
   reason=$(daniel_message "$request_message" "the ops request" "$place" 2>&1 >/dev/null) || die "$reason"
 fi
 
-# A planner, builder or reviewer takes its project's instructions from origin/<base> in the
-# worktree's repository, never from the worktree, and its memory directory from the project; with
-# no project it gets neither, said on stderr. The base branch is fetched from origin first, that
-# one ref whatever the clone's fetch refspec, so a launch right after a merge reads the merge; a
-# fetch that fails is said on stderr and the launch reads the ref as last fetched. A base ref that
+# A planner, builder, reviewer or topic session takes its project's instructions from origin/<base>
+# in the worktree's repository, never from the worktree, and its memory directory from the project;
+# with no project it gets neither, said on stderr. The base branch is fetched from origin first,
+# that one ref whatever the clone's fetch refspec, so a launch right after a merge reads the merge;
+# a fetch that fails is said on stderr and the launch reads the ref as last fetched. A base ref that
 # still cannot be read refuses the launch before any session is stopped or started.
 FETCH_SECONDS=30
 base_ref='' base_sha='' memory=''
@@ -661,42 +769,40 @@ if [[ $role != ops ]]; then
   fi
 fi
 
-# The stem of the launch's generated files: its role, and for a planner, builder or reviewer its
-# project too, so a task's sessions on worktrees of two projects never share a settings file, an
-# MCP config or a prompt file, each naming its own project's memory and instructions; a ticket
-# builder's ends in --NN, so two tickets' builders of one task never share one either.
+# The stem of the launch's generated files: its role, and for a planner, builder, reviewer or topic
+# session its project too, so a task's sessions on worktrees of two projects never share a settings
+# file, an MCP config or a prompt file, each naming its own project's memory and instructions; a
+# ticket builder's ends in --NN, so two tickets' builders of one task never share one either.
 stem=$role
 [[ $role == ops || -z $launch_project ]] || stem=$role.$launch_project
 [[ -z $ticket ]] || stem+=--$ticket
 
 # The model the session launches on, and where it came from (the header's model paragraph):
-# --model's (launch), but --model default, which names the settings' word; for a task's builder
+# --model's (launch), but --model default, which names the config's word; for a task's builder
 # its task's builder model (task), which the latest of its opened event and its builder launches
 # decides: opened's builder_model, a launch's model when it came from --model or the task (or,
-# logged before launches said where, it logged one), and default after a launch on the settings'
-# word once the task had one; a legacy launch that logged no model, or one from the registry,
-# leaves the task none, default naming none too; else the registry's for the role (registry);
-# ops takes none of them. With none, the settings' word, read once its settings are generated,
-# below.
-model_from='' task_model='' settings_named=''
-if [[ $model == default ]]; then model='' settings_named=1; fi
+# logged before launches said where, it logged one), and none after any other launch, so a launch
+# on the config, the settings or the registry, or a legacy one that logged no model, leaves the
+# task none, as a builder_model of default names none; else the config's line for the launch's
+# category (config). With none, the settings' word, read once its settings are generated, below.
+model_from='' task_model='' to_config=''
+if [[ $model == default ]]; then model='' to_config=1; fi
 [[ -z $model ]] || model_from=launch
-if [[ -z $model && -z $settings_named && $role == builder && $task != T0 ]]; then
+if [[ -z $model && -z $to_config && $role == builder && $task != T0 ]]; then
   task_model=$(jq -r 'reduce (.[] | select(.event == "opened" or (.event == "launch" and .role == "builder"))) as $e ("";
       if $e.event == "opened" then ($e.builder_model | strings) // .
       elif $e.model_from == "launch" or $e.model_from == "task" then $e.model
       elif $e.model_from == null then ($e.model | strings) // ""
-      elif $e.model_from == "registry" or . == "" then ""
-      else "default" end)' <<<"$events")
+      else "" end)' <<<"$events")
   [[ -z $task_model || $task_model == default ]] || model=$task_model model_from=task
 fi
-if [[ -z $model && -z $task_model && -z $settings_named && -n $project && $role != ops ]]; then
-  models=$(team_project "$project" models) || exit 1
-  model=$(jq -r --arg role "$role" '.[$role] // empty' <<<"$models")
-  [[ -z $model ]] || model_from=registry
-fi
+if [[ -z $model && -n $config_model ]]; then model=$config_model model_from=config; fi
 model_args=()
 if [[ -n $model ]]; then model_args=(--model "$model"); fi
+# The effort is the config's alone (config), passed as --effort; with none, the settings' word,
+# read below.
+effort=$config_effort effort_from='' effort_args=()
+if [[ -n $effort ]]; then effort_from=config effort_args=(--effort "$effort"); fi
 
 taskdir=$TEAM_HOME/tasks/$task
 mkdir -p "$taskdir"
@@ -884,11 +990,11 @@ substitute='walk(if type == "string" then gsub("@TEAM_CODE@"; $code) | gsub("@TA
   | gsub("@PROJECT_VISIBILITY@"; $facts.visibility) | gsub("@PROJECT_BASES@"; $facts.bases)
   | gsub("@PROJECT_ORIGINS@"; $facts.origins) else . end)'
 
-# A planner, builder or reviewer of a project whose registry entry says confine = "on", and each
-# of T0, the load check, runs its shell commands confined: bin/lib/confine-session writes the
-# session's directory here, with the worktree's real path and its common git directory, read
-# above at this launch, and the settings' env names its program as the session's shell and shell
-# prefix. Ops has no shell, and is never confined.
+# A planner, builder, reviewer or topic session of a project whose registry entry says
+# confine = "on", and each of T0, the load check, runs its shell commands confined:
+# bin/lib/confine-session writes the session's directory here, with the worktree's real path and its
+# common git directory, read above at this launch, and the settings' env names its program as the
+# session's shell and shell prefix. Ops has no shell, and is never confined.
 confine=''
 if [[ $role != ops ]]; then
   if [[ $task == T0 ]]; then
@@ -912,6 +1018,7 @@ fi
 settings=$taskdir/settings.$stem.json
 jq -s --arg code "$code" --arg task "$task" --arg taskdir "$taskdir" --arg worktree "$worktree" --arg role "$role" --arg session "$name" --argjson facts "$facts" \
   --arg memory "$memory" --arg shell_program "$shell_program" \
+  --arg subagent_model "$subagent_model" --arg subagent_effort "$subagent_effort" \
   --argjson login_env "$login_env" --arg login_line "$login_line" '.[0] as $base | .[1] as $own
   | ($base * $own)
   | .permissions.deny = (($base.permissions.deny // []) + ($own.permissions.deny // []))
@@ -931,6 +1038,8 @@ jq -s --arg code "$code" --arg task "$task" --arg taskdir "$taskdir" --arg workt
   | if $task == "T0" and $role != "ops" then .remoteControlAtStartup = false else . end
   | if $memory != "" then .autoMemoryDirectory = $memory else . end
   | if $shell_program != "" then .env += {CLAUDE_CODE_SHELL: $shell_program, CLAUDE_CODE_SHELL_PREFIX: $shell_program, RUSTUP_AUTO_INSTALL: "0"} else . end
+  | if $subagent_model != "" then .env += {CLAUDE_CODE_SUBAGENT_MODEL: $subagent_model} else . end
+  | if $subagent_effort != "" then .env += {CLAUDE_CODE_SUBAGENT_EFFORT: $subagent_effort} else . end
   | '"$substitute"'
   | if $login_env == {} then . else .env += $login_env | .autoMode.environment += [$login_line] end' \
   "$code/settings/worker.json" "$code/settings/$role.json" >"$settings"
@@ -993,17 +1102,28 @@ link_path() {
   (IFS=/ && echo "${parts[*]}")
 }
 
-# The system prompt of a planner, builder or reviewer, on stdout: its role's prompt, then, when its
-# project's base has either, the root CLAUDE.md and AGENTS.md as origin/<base> holds them, under a
-# heading naming the project, the ref and its commit, the second left out when it is the same
-# file. A root file that is a symbolic link is given the text of the file it names in the base
-# tree, so a link to the other file is the same file, given once; a link that leaves the
-# repository or names no file of the base is not followed, and is named on stderr. An import line
-# (one holding only @<path>, outside a code fence) stays as text, and is named on stderr unless it
-# imports the other file given here; so is a root CLAUDE.md or AGENTS.md that is no file and no
-# link (a submodule, say), and a base with neither.
+# The system prompt of a planner, builder, reviewer or topic session, on stdout: its role's prompt,
+# then each launch toolkit's duty for the role, toolkits/<kit>/roles/<role>.md where it exists,
+# after a blank line, in the order the launch logs its toolkits and once each (one that exists but
+# cannot be read fails it), then, when its project's base has either, the root CLAUDE.md and
+# AGENTS.md as origin/<base> holds them, under a heading naming the project, the ref and its commit,
+# the second left out when it is the same file. A root file that is a symbolic link is given the
+# text of the file it names in the base tree, so a link to the other file is the same file, given
+# once; a link that leaves the repository or names no file of the base is not followed, and is
+# named on stderr. An import line (one holding only @<path>, outside a code fence) stays as text,
+# and is named on stderr unless it imports the other file given here; so is a root CLAUDE.md or
+# AGENTS.md that is no file and no link (a submodule, say), and a base with neither.
 write_system_prompt() {
   cat -- "$code/roles/$role.md" || return
+  local kit duty seen=' '
+  for kit in "${toolkits[@]}"; do
+    [[ $seen != *" $kit "* ]] || continue
+    seen+="$kit "
+    duty=$code/toolkits/$kit/roles/$role.md
+    [[ -e $duty || -L $duty ]] || continue
+    printf '\n'
+    cat -- "$duty" || return
+  done
   [[ -n $base_sha ]] || return 0
   local meta mode type id path text line target name same='' resolved
   local -A blob=() link=()
@@ -1056,7 +1176,7 @@ write_system_prompt() {
 # An ops session gets no shell, no web and no other outbound tool, and its role's prompt as it is.
 # Every other role loads user settings only, so nothing of the worktree's .claude/ and none of its
 # instruction files reach it, and its system prompt is generated: the role's prompt, then its
-# project's instructions from the base branch.
+# toolkits' duties for the role, then its project's instructions from the base branch.
 restricted=() sources=() system_prompt=$code/roles/$role.md
 if [[ $role == ops ]]; then
   restricted=(--restricted --tools "Read,Glob,Grep,Edit,Write,ToolSearch,SendMessage,ListAgents,Skill")
@@ -1074,12 +1194,22 @@ fi
 # ANTHROPIC_MODEL in the env of its --settings, then of the user settings
 # (${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json), then their model key in that order; with none,
 # Claude Code's own default, logged as default. No --model is passed for it.
+user_settings=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json
+[[ -f $user_settings ]] || user_settings=/dev/null
 if [[ -z $model ]]; then
-  user_settings=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json
-  [[ -f $user_settings ]] || user_settings=/dev/null
   model=$(jq -rn '[inputs] as $s | ([$s[] | .env.ANTHROPIC_MODEL? | strings | select(. != "")] | first)
       // ([$s[] | .model? | strings | select(. != "")] | first) // empty' "$settings" "$user_settings" 2>/dev/null) || model=''
   if [[ -n $model ]]; then model_from=settings; else model=default model_from=default; fi
+fi
+# With no effort named, the settings' word, read the same way: a CLAUDE_CODE_EFFORT_LEVEL in the
+# env of its --settings, then of the user settings, then their modelSettings' effortLevel for the
+# model word, then their effortLevel; with none, default. No --effort is passed for it.
+if [[ -z $effort ]]; then
+  effort=$(jq -rn --arg model "$model" '[inputs] as $s
+      | ([$s[] | (.env.CLAUDE_CODE_EFFORT_LEVEL)? | strings | select(. != "")] | first)
+      // ([$s[] | (.modelSettings[$model].effortLevel)? | strings | select(. != "")] | first)
+      // ([$s[] | .effortLevel? | strings | select(. != "")] | first) // empty' "$settings" "$user_settings" 2>/dev/null) || effort=''
+  if [[ -n $effort ]]; then effort_from=settings; else effort=default effort_from=default; fi
 fi
 
 # --mcp-config and --tools take several values, so neither may come right before the prompt.
@@ -1089,7 +1219,7 @@ out=$(cd "$worktree" && claude --bg "${restricted[@]}" "${sources[@]}" \
   --settings "$settings" \
   --append-system-prompt-file "$system_prompt" \
   --permission-mode auto \
-  "${model_args[@]}" \
+  "${model_args[@]}" "${effort_args[@]}" "${compact_args[@]}" \
   --name "$name" \
   "$prompt")
 [[ $out != *"send a prompt to start"* ]] || die "the session started without its prompt: $out"
@@ -1110,12 +1240,15 @@ fi
 
 if [[ $task != T0 ]]; then
   ledger_append "$(jq -cn --arg task "$task" --arg role "$role" --arg session "$id" --arg worktree "$worktree" \
-    --arg machine "$machine" --arg admission "$admission" --arg model "$model" --arg model_from "$model_from" --arg request "$request" --arg discord_message "$request_message" --arg brief "$brief" --arg template "$template" --arg ticket "$ticket" --argjson at "${worktree_event:-null}" --argjson past "$(jq -cn '$ARGS.positional' --args -- ${past[@]+"${past[@]}"})" --args '{ts: (now | todate), task: $task,
+    --arg machine "$machine" --arg admission "$admission" --arg category "$category" --arg model "$model" --arg model_from "$model_from" --arg effort "$effort" --arg effort_from "$effort_from" --arg subagent_model "$subagent_model" --arg subagent_effort "$subagent_effort" --arg autocompact "$autocompact" --arg request "$request" --arg discord_message "$request_message" --arg brief "$brief" --arg template "$template" --arg ticket "$ticket" --argjson at "${worktree_event:-null}" --argjson past "$(jq -cn '$ARGS.positional' --args -- ${past[@]+"${past[@]}"})" --args '{ts: (now | todate), task: $task,
       event: "launch", role: $role, session: $session, worktree: $worktree, toolkits: $ARGS.positional}
       + ($at // {} | {project, branch} | with_entries(select(.value != null)))
       + {machine: $machine}
       + (if $admission == "" then {} else {admission: $admission} end)
-      + {model: $model, model_from: $model_from}
+      + {category: $category, model: $model, model_from: $model_from, effort: $effort, effort_from: $effort_from}
+      + (if $subagent_model == "" then {} else {subagent_model: $subagent_model} end)
+      + (if $subagent_effort == "" then {} else {subagent_effort: $subagent_effort} end)
+      + (if $autocompact == "" then {} else {autocompact: $autocompact} end)
       + (if $request == "" then {} else {request: $request} end)
       + (if $discord_message == "" then {} else {discord_message: $discord_message} end)
       + (if $brief == "" then {} else {brief: $brief} end)

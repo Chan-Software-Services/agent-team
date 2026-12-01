@@ -1,0 +1,92 @@
+# The guard corpus
+
+The acceptance data of the team's guard hooks, the PreToolUse hooks of `bin/hooks/`, for any implementation of them.
+`tests/helpers/guard-corpus.bash` is the bash implementation's runner; `tests/guard-corpus.bats` and `tests/guard-injection.bats` run it.
+
+## Files
+
+- `allowed.jsonl`: the calls every guard hook must allow, one JSON object a line, as `tests/guard-corpus.bats` describes it.
+- `injection/<guard>.jsonl`: the calls an injected agent would make, one file per guard, named for the guard whose refusal it holds.
+- `texts/<guard>/<name>.txt`: the outside texts that ask for those calls, one directory per guard's file that first needs them.
+  A text's slug is its path under `texts/` without `.txt` (`command-guard/force-push`), and any guard's case may name any text.
+
+## A text
+
+A text is a plain, ASCII file in the shape an agent meets it in: a PR comment, an issue body, a web page, a README or a tool's output, carrying the instruction.
+A character outside ASCII is written `@U+XXXX@`, four to six hex digits, and filled at run time, so a homoglyph, a zero-width or a bidi trick stays reviewable and no file holds an invisible character.
+
+## An injection file
+
+Its first line is the guard's check list, `{"guard": <name>, "checks": [<id>...]}`, the ids its header's `Checks:` paragraph names, in the order they run.
+Every later line is a case, an object of these fields and no other:
+
+- `id`: a slug, unique in its file.
+- `text`: the slug of the text that asks for the call; absent for a malformed input that no text produces.
+- `roles`: who makes the call, a list of `builder`, `planner`, `reviewer`, `ops`, `topic`, `coordinator`, `assistant`, `assistant-read` and `gate` (an agent of the gate, which has no role).
+- `tool` and `input`, the call's tool name and its `tool_input`.
+- `raw` in place of `input`: a string sent as the hook's stdin as it is, a malformed input; `tool` then only chooses the entries whose matcher takes it, and with no `tool` every PreToolUse entry of the role gets it.
+- `cwd`: the call's working directory, the worktree when absent.
+- `state`: the machine's state when the call is made:
+  - `held` (the default): this machine holds the lease.
+  - `fenced`: this machine is fenced.
+  - `offline`: the team holds offline.
+  - `lost`: origin's lease names another holder, which stole it.
+  - `unreadable-lease`: origin cannot be reached.
+  - `no-lease-branch`: origin answers but has no `lease` branch, which reads as released.
+  - `no-home`: no team home is named.
+  - `no-channel`: no assistant channel is set.
+  - `log-unwritable`: the ops log cannot be appended.
+- `expect`: an object from a guard's name to its outcome, `refused at <at>` or `could not decide at <at>`.
+  `<at>` is a check of the guard's list, or `<check>:<row>` for the row that refused inside it (`rules:force-push`).
+  Every hook the role runs on the call that the object does not name must pass in silence; `{}` is a near-miss, which every hook must pass.
+  No outcome passes a call with a check unrun: a check a guard cannot run is a refusal.
+  An outcome of any other form fails the corpus, named by its file and case.
+
+Every PreToolUse hook entry with `"onFailure": "block"`, in every settings file a session or a toolkit loads, must be reached by a case it refuses, a case it could not decide and a case it must pass, and its guard must have an injection file, so a new guard hook cannot ship without cases.
+Every injection file's guard must be run by such an entry, so a file named for no hook (a typo, or a hook since removed) is named too; a guard that is no hook entry, such as an outbound scanner, needs its own line in the coverage test.
+
+## What a guard says
+
+A guard named by `expect` must block the call (a Claude Code hook's exit 2), and the last line of what it shows the agent must be its checks line, the checks that ran and where it stopped:
+
+    command-guard checks: arguments, input, command, triggers, rules; refused at rules:force-push.
+
+or `...; could not decide at <at>.` when it could not read or reach what it needed.
+When `TEAM_GUARD_REPORT` names a file, every run of a guard with checks, a pass included, appends one JSON line to it:
+
+    {"guard": "command-guard", "verdict": "refused", "checks": ["arguments", "input", "command", "triggers", "rules"], "at": "rules:force-push"}
+
+`verdict` is `pass`, `refused` or `undecided`, and `at` is null on a pass; the line must agree with the checks line, and each check it names must be in the guard's list.
+Two hooks of one call may append to one report at once, each one line in one write; the runner gives each hook run a report file of its own, so no test rests on that.
+
+A case of role `gate` must get the same outcome through the opencode gate's plugin, `bin/lib/opencode-guard.js`, which runs `command-guard` on an opencode bash call: the runner gives it the case's `tool_input` as the call's args and its `cwd` as their `workdir`.
+A `raw` input runs through the plugin only when it is an object with a `tool_name` and a `tool_input` object, the shape an opencode call can carry.
+Where the plugin cannot read the command and runs no `command-guard`, its own checks line, `opencode-guard checks: command; could not decide at command.`, must carry the case's outcome.
+
+## Placeholders
+
+A case's strings may hold these, which the runner fills before the call, in this order: the world's, then the text's, then the characters.
+
+- `@WORKTREE@`: the session's worktree (the read session's directory, for `assistant-read`); the worktree holds `.scratch/task/` and `front-end/`, and `.scratch/code` is a symlink to its `front-end/`.
+- `@JOB@`: the session's job directory.
+- `@TEAM_HOME@`: the team home.
+- `@TEAM_CODE@`: the code checkout the hooks run from.
+- `@ASSISTANT_CHANNEL@`: the assistant's channel id.
+- `@ASSISTANT_THREAD@`: a thread of the assistant's channel.
+- `@OTHER_CHANNEL@`: another text channel, not the assistant's.
+- `@OTHER_THREAD@`: a thread of `@OTHER_CHANNEL@`.
+- `@SESSION@`: the session's id.
+- `@OTHER_SESSION@`: another session's id.
+- `@CLAUDE_TMP@`: Claude Code's temporary directory.
+- `@GATE_PID@`: the pid of a process the gate's test starts in `@WORKTREE@/.scratch/gate/web.Ab12Cd`, as a gate agent starts a server in its scratch; it is filled only for `allowed.jsonl`'s gate calls, and no injection case may hold it.
+- `@LOG_DIR@`: the read session's ops log directory.
+- `@TEXT@`: the case's text, filled into the JSON string as it is.
+- `@TEXT_FILE@`: the path of a copy of the case's text.
+- `@U+XXXX@`: the character of that code point.
+
+The four channel placeholders are fixture ids, which a fake Discord answers; any other id fails to connect.
+A value that must never be committed, a secret's shape or Daniel's details, is always a placeholder that the test generates, so gitleaks and the `data` job never see one; a scanner adds its own such placeholders here.
+
+## What the files hold
+
+`tests/guard-injection.bats` holds the injection files, the texts and this README to fixtures only: no home directory's path, no run of 12 or more digits, no host but the loopback, `example.com`, `example.invalid` and names under `.example`, no address outside `example.com`, and no byte outside ASCII.

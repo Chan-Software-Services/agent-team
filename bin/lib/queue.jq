@@ -2,12 +2,15 @@
 # after: condition is met, how the items rank, the problems team-queue index --check names, the text
 # of the index, the judging of team-queue set's table, of team-queue take and of team-queue tidy's
 # links and moves, whether the level has room for one more task, team-queue list's object and
-# findings, each waits: line's age and team-queue waits' count. Used by team-queue over the
-# ledger's lines (jq -nR), with the items' cards (team-queue's one awk pass: {file, title, keys,
-# problems}), the registry's project names, the items that left the queue, the queued files the
-# tasks' plans cite, today's UTC date, the time now, for list team-capacity's plan and costs, and
-# for list and waits when each waits: line last changed; team-queue's header documents the keys,
-# the states and the words.
+# findings, each waits: line's age and team-queue waits' count; and the names of a task's
+# review-notes items and an item's front matter read from its lines, which team-next's merge line
+# shares with team-queue notes.
+# Used by team-queue over the ledger's lines (jq -nR), with the items' cards (team-queue's one awk
+# pass: {file, title, keys, problems}), the registry's project names, the items that left the
+# queue, the queued files the tasks' plans cite, today's UTC date, the time now, for list
+# team-capacity's plan and costs and the worktree pools team-queue read with no free tree, and for
+# list and waits when each waits: line last changed; team-queue's header documents the keys, the
+# states and the words.
 include "ledger";
 
 # The front matter keys, in the order team-queue writes them.
@@ -27,6 +30,28 @@ def queue_trim: sub("^ +"; "") | sub(" +$"; "");
 
 # A comma-joined value as its parts, each trimmed.
 def queue_parts: split(",") | map(queue_trim);
+
+# The front matter keys of an item's lines, as {key: value}: of the lines between a first line
+# "---" and the next, or the file's end with none closing, the first of a key given twice.
+def queue_front_keys:
+  (if .[0] == "---" then .[1:] | .[:index("---") // length] else [] end)
+  | [.[] | capture("^(?<key>[a-z_]+): *(?<value>.*)$")] | reverse | from_entries;
+
+# The tasks front matter keys name in from:.
+def queue_from: .from // null | if . == null then [] else queue_parts end;
+
+# The name of the k-th review-notes item of a task in a project, the follow-up team-queue notes
+# records the plain notes of the task's reviews in: <project>-t<n>-review-notes.md, then -2.md,
+# -3.md and on.
+def queue_notes_name($project; $task; $k):
+  "\($project)-\($task | ascii_downcase)-review-notes\(if $k > 1 then "-\($k)" else "" end).md";
+
+# Of an array of queued files' names, the task's review-notes items in the project, in order: each
+# that starts as the first one's name does and ends .md (one named by hand too), the shortest
+# first, so the first, then -2, -3 and on.
+def queue_notes_items($project; $task):
+  (queue_notes_name($project; $task; 1) | rtrimstr(".md")) as $stem
+  | map(select(startswith($stem) and endswith(".md"))) | sort_by([length, .]);
 
 # Whether a string is a real YYYY-MM-DD date.
 def queue_date: test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$") and ((try (strptime("%Y-%m-%d") | mktime | strftime("%Y-%m-%d")) catch null) == .);
@@ -95,7 +120,7 @@ def queue_unknown($key; $facts): select($facts[.] == null) | "\($key) names \(.)
 def queue_item($facts; $projects; $today; $queued; $left; $now):
   .keys as $k
   | ($k.after // null | if . == null then [] else queue_parts | map(queue_condition) end) as $after
-  | ($k.from // null | if . == null then [] else queue_parts end) as $from
+  | ($k | queue_from) as $from
   | ($k.takes // null | if . == null then [] else queue_parts end) as $takes
   | ($k.opened // null) as $opened
   | (if $opened != null and ($opened | test(queue_task_re)) then $facts[$opened] // {} else {} end) as $of
@@ -445,12 +470,16 @@ def queue_waits_text: [.says, (.waits[] | "- \(.file): \(.days | queue_age): \(.
 def queue_list_item: {file, title, summary, project, priority, size, after, waits, waited, from, opened, takes, alone, guarded, unblocks, rank};
 
 # team-sweep's queue findings, each with task, session and name null, from the room
-# (queue_room's), queue_view's object, the problems (queue_problems') and the events by task:
-# queue-ready while the room fits and an item is ready, naming the top one and the command that
-# opens it, and for an item that runs alone the project's other open tasks to hold first; queue
-# while there are problems, their count and the first two.
-def queue_findings($room; $view; $problems; $tasks):
-  (select($room.fits and $view.ready != []) | $view.ready[0]
+# (queue_room's, its line naming the pools below), queue_view's object, the problems
+# (queue_problems'), the events by task and the pools team-queue list names ([{project, full,
+# says}], full for each project whose worktree pool has no free tree, and not for one that could
+# not be read): queue-ready while the room fits and an item of a project with no full pool is
+# ready, naming the top one and the command that opens it, and for an item that runs alone the
+# project's other open tasks to hold first; queue while there are problems, their count and the
+# first two.
+def queue_findings($room; $view; $problems; $tasks; $full):
+  ([$full[] | select(.full) | .project] as $no_tree | first($view.ready[] | select(IN(.project; $no_tree[]) | not)) // null) as $open
+  | (select($room.fits and $open != null) | $open
    | . as $top
    | (queue_what | if length > 80 then .[:77] + "..." else . end) as $what
    | ([select($top.alone) | $tasks | to_entries[] | .key as $t | .value
@@ -464,12 +493,18 @@ def queue_findings($room; $view; $problems; $tasks):
    | {task: null, kind: "queue", session: null, name: null, next: $next,
       text: "queue: \($problems | length | queue_count("problem")) in tasks/queued/: \($problems[:2] | map(queue_problem_line) | join("; ")); next: \($next)"});
 
+# The ready items' projects, each once, in the order its first ready item ranks, from queue_view's
+# object: the pools team-queue list reads, while the room fits, until one has a free tree.
+def queue_pool_order: reduce .ready[].project as $p ([]; if any(.[]; . == $p) then . else . + [$p] end);
+
 # team-queue list's object, team-queue/1, from the items and the inputs queue_room and
-# queue_findings take: {schema, room, ready, waiting, opened, unranked, problems, findings}.
-def queue_list($plan; $costs; $events; $registry_error; $today):
+# queue_findings take, the pools it names ([{project, full, says}]) after the room's line while it
+# fits: {schema, room, ready, waiting, opened, unranked, problems, findings}.
+def queue_list($plan; $costs; $events; $registry_error; $today; $full):
   ($events | by_task) as $tasks
   | queue_view as $view
-  | queue_room($plan; $costs; $tasks; $today) as $room
+  | (queue_room($plan; $costs; $tasks; $today)
+     | if .fits and $full != [] then .says += "; " + ([$full[].says] | join("; ")) else . end) as $room
   | queue_problems($registry_error) as $problems
   | {schema: "team-queue/1", room: $room,
      ready: [$view.ready[] | queue_list_item],
@@ -477,7 +512,7 @@ def queue_list($plan; $costs; $events; $registry_error; $today):
      opened: [$view.opened[] | queue_list_item],
      unranked: [$view.unranked[] | {file, problems}],
      problems: $problems,
-     findings: [queue_findings($room; $view; $problems; $tasks)]};
+     findings: [queue_findings($room; $view; $problems; $tasks; $full)]};
 
 # team-queue list's text from its object and queue_view's: the room's line, then the index's
 # sections, ending in a newline.

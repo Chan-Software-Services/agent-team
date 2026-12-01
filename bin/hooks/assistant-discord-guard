@@ -6,13 +6,13 @@
 #   reply, react, edit_message and download_attachment (their chat_id) and fetch_messages (its
 #     channel) pass only in ASSISTANT_CHANNEL (bin/lib/team.sh) or a thread whose parent_id is
 #     it (assistant_thread_of in bin/lib/team.sh), so the Discord plugin's own outbound gate is
-#     not the only wall. A thread is read once with discord_api GET channels/<id> and then kept
-#     in the thread cache, ~/.local/state/agent-team/assistant-threads (ASSISTANT_THREADS), which
-#     team-assistant thread writes too; a channel that is neither is not kept, and is read again
-#     on its next call. The cache is trusted only because the assistant cannot write it: its
-#     settings deny the Edit tool, and its command guard's assistant-thread-cache row a Bash call
-#     that writes the file by a redirection or a writer it names (tee, cp, rm, sed -i and the
-#     rest).
+#     not the only wall. Every channel but ASSISTANT_CHANNEL is read from Discord at every call,
+#     with discord_api GET channels/<id> bounded at 10 seconds (--max-time 10), and passes on
+#     Discord's answer alone. A thread that passes is appended to the thread list,
+#     ~/.local/state/agent-team/assistant-threads (ASSISTANT_THREADS, assistant_thread_keep),
+#     which the start digest names and no guard reads to decide a call: an id there grants
+#     nothing, and the guard reads it only to append an id once. Every failure of the read
+#     refuses: an error, a rate limit (HTTP 429), no answer in time, no token.
 #   reply's files pass only when each, an absolute path, resolves (symlinks followed) to a file
 #     under ~/.local/state/agent-team/assistant-files/ or the team home's assistant/, so a link
 #     there into ~/.claude/channels/ or the records attaches nothing.
@@ -22,6 +22,19 @@
 # Discord (no token, or a failed call); files it cannot judge with no team home; and any command
 # of its own that fails, which ends as an exit 2 naming the hook and the exit code (team_guard
 # in bin/lib/team.sh).
+#
+# Checks: arguments, input, tool, channel, files, in the order they run (bin/lib/guard.sh):
+# arguments, its command line; input, the hook's input read as JSON with a tool_name; tool, the
+# call's tool, one of the five; channel, the call's chat id or channel, refused at
+# channel:not-an-id (no snowflake), channel:other-thread (a thread of another parent) or
+# channel:other-channel (any other channel), and could not decide at channel when the id cannot be
+# read, no ASSISTANT_CHANNEL is set or Discord cannot be read; files, a reply's files alone,
+# refused at files:outside (a file not under the two directories, or no absolute path to a file),
+# and could not decide at files when the list cannot be read or there is no team home. A refusal's
+# stderr ends with one line naming the checks that ran and where it stopped,
+# "assistant-discord-guard checks: arguments, input, tool, channel; refused at
+# channel:other-channel.", or "...; could not decide at <check>."; a pass prints nothing, and
+# writes its checks to the report only when TEAM_GUARD_REPORT names a file.
 set -euo pipefail
 # A guard decides or refuses (bin/lib/team.sh); it needs the team home only for a reply's files,
 # and with none it refuses those itself.
@@ -29,6 +42,8 @@ set -euo pipefail
 team_guard=assistant-discord-guard team_home_report=1
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/team.sh" "$@"
 
+# A wrong argument in the settings blocks every call the hook sees, the fail-closed side.
+guard_check arguments
 (($# == 0)) || usage_error "usage: assistant-discord-guard"
 
 # What a guard that cannot decide tells the agent.
@@ -36,40 +51,51 @@ CANNOT="a guard that cannot decide refuses, so tell Daniel and do not reach it a
 # The rule a reply's files are held to, as the refusal says it.
 FILES_RULE="the assistant attaches only files under ~/.local/state/agent-team/assistant-files/ or the team home's assistant/"
 
+# Refuse with <reason>, at the current check, or at its <row> when one is given: block <reason> [<row>]
 block() {
+  [[ -z ${2:-} ]] || guard_at "$2"
   echo "Blocked: $1" >&2
   exit 2
 }
 
+# Refuse as block does, could not decide at the current check: undecided <reason>
+undecided() {
+  guard_undecided
+  block "$1"
+}
+
 state=$HOME/.local/state/agent-team
 
+guard_check input
 input=$(cat)
 tool=$(jq -er 'if type == "object" then .tool_name | strings else empty end' <<<"$input" 2>/dev/null) ||
-  block "assistant-discord-guard could not read the hook's input (JSON with a tool_name); $CANNOT"
+  undecided "assistant-discord-guard could not read the hook's input (JSON with a tool_name); $CANNOT"
+guard_check tool
 case $tool in
   mcp__plugin_discord_discord__fetch_messages) field=channel ;;
   mcp__plugin_discord_discord__reply | mcp__plugin_discord_discord__react | mcp__plugin_discord_discord__edit_message | mcp__plugin_discord_discord__download_attachment)
     field=chat_id
     ;;
-  *) block "assistant-discord-guard judges only the Discord plugin's tools, not $tool, so its settings entry matches too much; $CANNOT" ;;
+  *) undecided "assistant-discord-guard judges only the Discord plugin's tools, not $tool, so its settings entry matches too much; $CANNOT" ;;
 esac
+guard_check channel
 chat=$(jq -er --arg f "$field" '.tool_input | objects | .[$f] | strings' <<<"$input" 2>/dev/null) ||
-  block "assistant-discord-guard could not read the call's $field from the hook's input; $CANNOT"
+  undecided "assistant-discord-guard could not read the call's $field from the hook's input; $CANNOT"
 [[ -n $ASSISTANT_CHANNEL ]] ||
-  block "no assistant channel is set (TEAM_ASSISTANT_CHANNEL is empty), so assistant-discord-guard cannot tell #assistant; $CANNOT"
+  undecided "no assistant channel is set (TEAM_ASSISTANT_CHANNEL is empty), so assistant-discord-guard cannot tell #assistant; $CANNOT"
 
-# The chat: #assistant itself, a thread kept as known-good, or one Discord says is a thread of it.
+# The chat: #assistant itself, or one Discord says, at this call, is a thread of it.
 # A chat id is a snowflake, checked before it goes into a URL.
 [[ $chat =~ ^[1-9][0-9]{0,19}$ ]] ||
-  block "'$chat' is not a Discord channel id; the assistant reaches only #assistant ($ASSISTANT_CHANNEL) and its threads."
-if [[ $chat != "$ASSISTANT_CHANNEL" ]] && ! grep -qxF -- "$chat" "$ASSISTANT_THREADS" 2>/dev/null; then
+  block "'$chat' is not a Discord channel id; the assistant reaches only #assistant ($ASSISTANT_CHANNEL) and its threads." not-an-id
+if [[ $chat != "$ASSISTANT_CHANNEL" ]]; then
   rc=0
   err=$(team_mktemp)
-  channel=$(discord_api "channels/$chat" 2>"$err") || rc=$?
+  channel=$(discord_api "channels/$chat" --max-time 10 2>"$err") || rc=$?
   reason=$(grep -m1 . "$err" || echo "no reason given")
   team_tmp_rm "$err"
   ((rc == 0)) ||
-    block "assistant-discord-guard could not read channel $chat from Discord ($reason), so it cannot tell whether it is a thread of #assistant; $CANNOT"
+    undecided "assistant-discord-guard could not read channel $chat from Discord ($reason), so it cannot tell whether it is a thread of #assistant; $CANNOT"
   parent=$(jq -r 'if type == "object" then (.parent_id // "none") | tostring else "unreadable" end' <<<"$channel" 2>/dev/null) ||
     parent=unreadable
   thread=$(jq -r 'if type == "object" and ([.type] | inside([10, 11, 12])) then "yes" else "no" end' <<<"$channel" 2>/dev/null) ||
@@ -77,27 +103,28 @@ if [[ $chat != "$ASSISTANT_CHANNEL" ]] && ! grep -qxF -- "$chat" "$ASSISTANT_THR
   if assistant_thread_of "$channel"; then
     assistant_thread_keep "$chat"
   elif [[ $thread == yes ]]; then
-    block "channel $chat is a thread of $parent, not of #assistant ($ASSISTANT_CHANNEL); the assistant reaches only #assistant and its threads."
+    block "channel $chat is a thread of $parent, not of #assistant ($ASSISTANT_CHANNEL); the assistant reaches only #assistant and its threads." other-thread
   else
-    block "channel $chat is not #assistant ($ASSISTANT_CHANNEL) or a thread of it; the assistant reaches only #assistant and its threads."
+    block "channel $chat is not #assistant ($ASSISTANT_CHANNEL) or a thread of it; the assistant reaches only #assistant and its threads." other-channel
   fi
 fi
 
 # A reply's files: each an absolute path to a file under one of the two directories.
 [[ $tool == mcp__plugin_discord_discord__reply ]] || exit 0
+guard_check files
 files=$(jq -c '.tool_input.files // [] | if type == "array" and all(type == "string" and (contains("\n") | not)) then . else empty end' <<<"$input")
 [[ -n $files ]] ||
-  block "assistant-discord-guard could not read the reply's files (a list of paths, none with a newline); $CANNOT"
+  undecided "assistant-discord-guard could not read the reply's files (a list of paths, none with a newline); $CANNOT"
 [[ $files != '[]' ]] || exit 0
 homeless=$TEAM_HOME_PROBLEM
 [[ -n $homeless || -d $TEAM_HOME ]] || homeless="the team home $TEAM_HOME is not a directory"
-[[ -z $homeless ]] || block "assistant-discord-guard cannot judge the reply's files, since $homeless; $CANNOT"
+[[ -z $homeless ]] || undecided "assistant-discord-guard cannot judge the reply's files, since $homeless; $CANNOT"
 roots=("$(realpath -m -- "$state/assistant-files")" "$(realpath -m -- "$TEAM_HOME/assistant")")
 while IFS= read -r file; do
   real=''
   [[ $file == /* ]] && real=$(realpath -e -- "$file" 2>/dev/null) && [[ -f $real ]] ||
-    block "$FILES_RULE, and $file is not an absolute path to a file."
+    block "$FILES_RULE, and $file is not an absolute path to a file." outside
   [[ $real == "${roots[0]}"/* || $real == "${roots[1]}"/* ]] ||
-    block "$FILES_RULE, and $file is not one$([[ $real == "$file" ]] || echo " (it resolves to $real)")."
+    block "$FILES_RULE, and $file is not one$([[ $real == "$file" ]] || echo " (it resolves to $real)")." outside
 done < <(jq -r '.[]' <<<"$files")
 exit 0

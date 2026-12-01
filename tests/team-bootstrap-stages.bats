@@ -186,7 +186,7 @@ $channel-x86_64-unknown-linux-gnu (active)"
   assert_equal "$(stage_lines check | tail -n1)" "summary: not set up yet: only Daniel's steps above are left; then team-bootstrap again"
 }
 
-@test "projects are cloned from https://github.com/<repo>.git to their registry paths; a task directory git ignores is left alone; the gate is only no-mistakes'" {
+@test "projects are cloned from https://github.com/<repo>.git to their registry paths; a task directory git ignores is left alone; the gate and its scratch exclude are only no-mistakes'" {
   tools_at arch
   # site ignores its task directory itself.
   local work=$BATS_TEST_TMPDIR/site-work
@@ -200,6 +200,7 @@ $channel-x86_64-unknown-linux-gnu (active)"
   run_bin -0 team-bootstrap
   assert_equal "$(stage_lines projects)" "running: git clone -q https://github.com/Chan-Software-Services/Conventioner.git ~/projects/Conventioner
 running: echo /.scratch/task/ >>~/projects/Conventioner/.git/info/exclude
+running: echo /.scratch/gate/ >>~/projects/Conventioner/.git/info/exclude
 running: cd ~/projects/Conventioner && no-mistakes init
 conventioner is set up in ~/projects/Conventioner
 running: git clone -q https://github.com/owner/site.git ~/projects/site
@@ -208,6 +209,9 @@ site is set up in ~/projects/site"
   assert_equal "$(git -C "${CONVENTIONER:?}" remote get-url origin)" https://github.com/Chan-Software-Services/Conventioner.git
   assert_equal "$(git -C "${SITE:?}" remote get-url origin)" https://github.com/owner/site.git
   assert_equal "$(cat "$SITE/.git/info/exclude" | grep -c scratch)" 0
+  # A gate agent's leftover scratch is no untracked file a gate commit could take.
+  mkdir -p "$CONVENTIONER/.scratch/gate/web.Ab12Cd"
+  touch "$CONVENTIONER/.scratch/gate/web.Ab12Cd/file"
   assert_equal "$(git -C "${CONVENTIONER:?}" status --porcelain)$(git -C "${SITE:?}" status --porcelain)" ""
   # The new clones keep their auto memory in the team home, which the config stage sets up.
   assert_equal "$(stage_lines config)" "running: team-config apply"
@@ -236,7 +240,7 @@ intone is set up in ~/projects/intone_app"
   # Conventioner's pool is named from its origin, so its origin is left for the pool move.
   git -C "${CONVENTIONER:?}" remote set-url origin "$old"
   run_bin -1 team-bootstrap --stage projects
-  assert_equal "$(stage_lines projects)" "Daniel: move conventioner's treehouse pool with the origin: see sops/portability.md, A repository that moves owner (origin $old, a repository that moved to Chan-Software-Services/Conventioner)"
+  assert_equal "$(stage_lines projects)" "Daniel: move conventioner's treehouse pool with the origin: check that no session runs in a slot (sops/portability.md, A repository that moves owner, step 3.1), then run team-pool-move conventioner https://github.com/Chan-Software-Services/Conventioner.git (origin $old, a repository that moved to Chan-Software-Services/Conventioner)"
   assert_equal "$(git -C "${CONVENTIONER:?}" remote get-url origin)" "$old"
   # Another origin of a treehouse project, on no moved repository, is set as before.
   git -C "${CONVENTIONER:?}" remote set-url origin git@github.com:Chan-Software-Services/Conventioner.git
@@ -263,7 +267,7 @@ intone is set up in ~/projects/intone_app"
   for url in git@github.com:chanjdaniel/Conventioner.git https://github.com/chanjdaniel/Conventioner; do
     git -C "${CONVENTIONER:?}" remote set-url origin "$url"
     run_bin -1 team-bootstrap --stage projects
-    assert_equal "$(stage_lines projects)" "Daniel: move conventioner's treehouse pool with the origin: see sops/portability.md, A repository that moves owner (origin $url, a repository that moved to Chan-Software-Services/Conventioner)"
+    assert_equal "$(stage_lines projects)" "Daniel: move conventioner's treehouse pool with the origin: check that no session runs in a slot (sops/portability.md, A repository that moves owner, step 3.1), then run team-pool-move conventioner https://github.com/Chan-Software-Services/Conventioner.git (origin $url, a repository that moved to Chan-Software-Services/Conventioner)"
     assert_equal "$(git -C "${CONVENTIONER:?}" remote get-url origin)" "$url"
   done
 }

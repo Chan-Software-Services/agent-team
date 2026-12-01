@@ -1,10 +1,15 @@
 # The code's checks on GitHub: on every pull request to dev (and to main, a release's promotion),
 # on each trial commit the merge queue builds (merge_group), and by hand. They are the gate of a PR
 # to dev: its protection and projects.toml's required_checks for agent-team require each job by its
-# id (shellcheck, test, toolkits, data, zizmor), so renaming a job changes a required check, and
-# team-merge merges only with every one passed on the PR's head, as the queue lands a trial commit
-# only with every one passed on it; test passes only when every shard of test-shards did, so a
-# shard job is never a required check itself, nor is shard-plan, whose timings every shard splits by.
+# id (shellcheck, test, toolkits, rust, data, zizmor), so renaming a job changes a required check,
+# and team-merge merges only with every one passed on the PR's head, as the queue lands a trial commit
+# only with every one passed on it; test passes only when every shard of test-shards and
+# future-clock did, so a shard job is never a required check itself, nor is shard-plan, whose
+# timings every shard splits by, nor future-clock.
+# future-clock runs the bats files a change touches with the wall clock a year ahead
+# (tests/run bats --clock-ahead 365 --touched <base>), so a test that will fail on a later date
+# fails in the PR that writes it; by hand, its clock-base input names the base, the empty tree's
+# 4b825dc642cb6eb9a060e54bf8d69288fbee4904 for every bats file.
 # The shards split the bats files by each file's seconds in the latest successful CI run, which
 # shard-plan reads through the Actions API (tests/shards update --to) and hands every shard as the
 # timings artifact, which each names by TESTS_TIMINGS beside the committed tests/timings.tsv, so
@@ -20,12 +25,16 @@
 # Each job has a time limit (timeout-minutes), about twice its longest recent run, so a hang ends
 # long before GitHub's 6-hour default; each that runs bats has one above tests/run's file limit
 # (TESTS_FILE_MINUTES), so tests/run names a hung file before the job is stopped.
-# Every job runs on Linux: CI runs no macOS job, so no PR waits on GitHub's macOS runners. The
-# toolkits job runs the toolkits' servers over stdio against a throwaway MongoDB in Docker. The data
-# job refuses what the PR adds that the public repository never takes: a secret (gitleaks, over its
-# commits) and a real email address or an image (bin/lib/data-check code, over what it adds),
-# naming paths and kinds, never a value. The zizmor job audits the workflows offline and fails on
-# any finding, each accepted one ignored on its own line with its audit and reason.
+# Every job of this workflow runs on Linux, so no required check waits on GitHub's macOS runners;
+# the one macOS job a PR runs, rust-macos in rust-macos.yml, is required by nothing. The
+# toolkits job runs the toolkits' servers over stdio against a throwaway MongoDB in Docker, and the
+# rust toolkit's post-edit hook and eval cases on the pinned toolchain's cargo. The rust job checks
+# the Cargo workspace (tests/run rust) only when a change reaches a Rust path, on a pull request and
+# a trial commit, passing at once otherwise, and whole by hand. The data job refuses what the PR
+# adds that the public repository never takes: a secret (gitleaks, over its commits) and a real
+# email address or an image (bin/lib/data-check code, over what it adds), naming paths and kinds,
+# never a value. The zizmor job audits the workflows offline and fails on any finding, each accepted
+# one ignored on its own line with its audit and reason.
 name: CI
 
 on:
@@ -34,6 +43,11 @@ on:
   merge_group:
     types: [checks_requested]
   workflow_dispatch:
+    inputs:
+      clock-base:
+        description: "future-clock's base, a full commit or tree sha, the files touched since it run a year ahead (empty: origin/dev's merge base; 4b825dc642cb6eb9a060e54bf8d69288fbee4904: every file)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -132,24 +146,87 @@ jobs:
           head -n 1 "$RUNNER_TEMP/timings/timings.tsv"
       - run: tests/run bats --shard "$SHARD/3"
 
+  # The bats files a change adds or changes, those naming a fixture it changes, and
+  # tests/tests-run-clock.bats when it changes tests/run, tests/shards or the shim, with the wall
+  # clock a year ahead (tests/helpers/clockshift.c), the tests tagged wall-clock not run. The base
+  # is the one the PR's merge commit was built on, the merge queue's, else the clock-base input or
+  # origin/dev's merge base. Its limit covers a run of every file by hand, one runner's whole suite.
+  future-clock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      JQ_VERSION: 1.8.1
+      JQ_SOURCE_SHA256: 2be64e7129cecb11d5906290eba10af694fb9e3e7f9fc208a311dc33ca837eb0
+      ONIG_VERSION: 6.9.10
+      ONIG_SOURCE_SHA256: 2a5cfc5ae259e4e97f86b68dfffc152cdaffe94e2060b770cb827238d769fc05
+      CLOCK_TESTS: require
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The jq the other jobs install is a static binary, which the shim never loads, so its now
+      # would read the real clock beside date's moved one. This job builds the same jq from its
+      # release source instead, with Oniguruma (its regular expressions) from its own, each tarball
+      # checked against the sha256 its release publishes: both linked into one binary that loads
+      # the C library, and the shim with it, dynamically.
+      - name: Install jq ${{ env.JQ_VERSION }}
+        run: |
+          src=$RUNNER_TEMP/jq-src
+          mkdir -p "$src"
+          cd "$src"
+          onig=onig-$ONIG_VERSION.tar.gz
+          curl --retry 5 --retry-all-errors -fsSLO "https://github.com/kkos/oniguruma/releases/download/v$ONIG_VERSION/$onig"
+          echo "$ONIG_SOURCE_SHA256  $onig" | sha256sum -c -
+          jq=jq-$JQ_VERSION.tar.gz
+          curl --retry 5 --retry-all-errors -fsSLO "https://github.com/jqlang/jq/releases/download/jq-$JQ_VERSION/$jq"
+          echo "$JQ_SOURCE_SHA256  $jq" | sha256sum -c -
+          tar -xzf "$onig"
+          tar -xzf "$jq"
+          (cd "onig-$ONIG_VERSION" && ./configure --prefix="$src/onig" --disable-shared --with-pic && make -j"$(nproc)" && make install)
+          (cd "jq-$JQ_VERSION" && ./configure --prefix="$RUNNER_TEMP/jq" --with-oniguruma="$src/onig" --disable-shared --disable-docs --disable-valgrind && make -j"$(nproc)" && make install)
+          file "$RUNNER_TEMP/jq/bin/jq"
+          echo "$RUNNER_TEMP/jq/bin" >>"$GITHUB_PATH"
+      - run: jq --version
+      # A pull request's checkout is its merge commit, built on the base branch as it is now, while
+      # its base sha is the base when the PR was last pushed: the merge's first parent is the base
+      # whose diff is the PR's own. The base reaches the job's environment only as a full sha, so
+      # an input holding a newline sets no variable.
+      - name: Name the base
+        env:
+          EVENT: ${{ github.event_name }}
+          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          INPUT_BASE: ${{ inputs.clock-base }}
+        run: |
+          base=${QUEUE_BASE_SHA:-$INPUT_BASE}
+          [[ $EVENT != pull_request ]] || base=$(git rev-parse HEAD^1)
+          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)
+          [[ $base =~ ^[0-9a-f]{40}$ ]] || { echo "the base is no full commit or tree sha: $base" >&2; exit 1; }
+          echo "CLOCK_BASE=$base" >>"$GITHUB_ENV"
+      - run: tests/run bats --clock-ahead 365 --touched "$CLOCK_BASE"
+
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: test-shards
+    needs: [test-shards, future-clock]
     if: always()
     steps:
-      - name: Every shard passed
+      - name: Every shard and the future clock passed
         env:
           RESULT: ${{ needs.test-shards.result }}
-        run: '[[ $RESULT == success ]]'
+          CLOCK_RESULT: ${{ needs.future-clock.result }}
+        run: '[[ $RESULT == success && $CLOCK_RESULT == success ]]'
 
-  # The toolkits' servers over stdio, against a throwaway MongoDB in Docker.
+  # The toolkits' servers over stdio, against a throwaway MongoDB in Docker. Its limit, about twice
+  # its longest healthy run, also holds a run whose first two fetches of the browsers' system
+  # libraries ran out their limits (tests/playwright-deps).
   toolkits:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 35
     env:
       JQ_VERSION: 1.8.1
       JQ_SHA256: 020468de7539ce70ef1bceaf7cde2e8c4f2ca6c3afb84642aabc5c97d9fc2a0d
+      RUST_TOOLKIT_TESTS: require
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -157,6 +234,59 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24.22.1
+      # The prototyping host's tests (tests/toolkits/proto-*.test.mjs) run all three of
+      # playwright-core's pinned browsers, which fail rather than skip under CI, so this job
+      # installs them with their system libraries. Both are kept in GitHub's cache: the browsers
+      # by playwright-core's version, the libraries' apt packages by that and the runner image's
+      # version, an image with none taking the latest of the same playwright-core, apt then
+      # fetching what differs. GitHub gives a run the caches saved on its own ref, its base branch
+      # or the default branch, dev, where this workflow runs only when started by hand: so a PR's
+      # later runs find what an earlier one saved, a merge queue's trial commit, on a ref of its
+      # own, saves none, and a run that finds none fetches the packages under
+      # tests/playwright-deps' limits, which go on to another mirror when the runner's is slow.
+      # That script runs under the runner's own passwordless sudo; a team machine runs it only
+      # through tests/playwright-deps.bats, on stubs and without sudo (sops/platform-gotchas.md).
+      - name: Install the servers and name Playwright's caches
+        id: playwright
+        run: |
+          servers/install
+          version=$(node -p 'require("./servers/node_modules/playwright-core/package.json").version')
+          key=$ImageOS-$RUNNER_ARCH-$version
+          echo "browsers=playwright-browsers-$key" >>"$GITHUB_OUTPUT"
+          echo "debs=playwright-debs-$key-$ImageVersion" >>"$GITHUB_OUTPUT"
+          echo "debs-prefix=playwright-debs-$key-" >>"$GITHUB_OUTPUT"
+      - name: Restore Playwright's pinned browsers
+        id: browsers
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.playwright.outputs.browsers }}
+      - name: Restore the browsers' system libraries' packages
+        id: debs
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/playwright-debs
+          key: ${{ steps.playwright.outputs.debs }}
+          restore-keys: ${{ steps.playwright.outputs.debs-prefix }}
+      - name: Install Playwright's pinned browsers
+        run: |
+          # Made by the runner's user, so root makes no directory under ~/.cache that the
+          # browsers' install could not write beside.
+          mkdir -p "$HOME/.cache/playwright-debs"
+          sudo -n -H env "PATH=$PATH" tests/playwright-deps "$HOME/.cache/playwright-debs"
+          node servers/node_modules/playwright-core/cli.js install chromium firefox webkit
+      - name: Save Playwright's pinned browsers
+        if: steps.browsers.outputs.cache-hit != 'true' && github.event_name != 'merge_group'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.playwright.outputs.browsers }}
+      - name: Save the browsers' system libraries' packages
+        if: steps.debs.outputs.cache-hit != 'true' && github.event_name != 'merge_group'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/playwright-debs
+          key: ${{ steps.playwright.outputs.debs }}
       # The runner's own jq is 1.7.1, older than any team machine's; the toolkits' hooks and the
       # ui-check skill run jq filters, so this job installs the jq test-shards does.
       - name: Install jq ${{ env.JQ_VERSION }}
@@ -178,7 +308,70 @@ jobs:
           ((${#fixes[@]}))
           for fix in "${fixes[@]}"; do bash -c "$fix" || exit 1; done
           echo "$HOME/.local/bin" >>"$GITHUB_PATH"
+      # The toolchain rust-toolchain.toml pins, so the rust toolkit's real-cargo cases run here,
+      # which RUST_TOOLKIT_TESTS makes fail instead of skipping.
+      - name: Install the pinned Rust toolchain
+        run: |
+          rustup toolchain install
+          cargo --version
       - run: tests/run toolkits
+
+  # The Cargo workspace, by tests/run rust's six steps (fmt, clippy, nextest, doc tests, cargo-deny,
+  # the policy's refusal of tests/fixtures/rust-deny). On a pull request and on a merge queue's trial
+  # commit it checks only a change that reaches a Rust path since the base, the one the data job
+  # reads its range from, and otherwise passes at once, so the required check reports on every PR
+  # and a new advisory fails only a PR that touches Rust; by hand it checks the whole workspace.
+  # No sccache and no cache action: the skeleton builds in seconds; add one, and raise the limit,
+  # when its runs near it.
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      CARGO_NEXTEST_VERSION: 0.9.152
+      CARGO_NEXTEST_SHA256: 521c5f790ed07ee69d0a88403d9d86a8c8ab27977f12fc73f22aa4e7e14a0f71
+      CARGO_DENY_VERSION: 0.20.2
+      CARGO_DENY_SHA256: 9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # Each archive and tool outside the checkout, so tests/run rust --changed sees none of them
+      # among the working tree's changes.
+      - name: Install cargo-nextest ${{ env.CARGO_NEXTEST_VERSION }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/rust-bin"
+          archive=$RUNNER_TEMP/cargo-nextest-$CARGO_NEXTEST_VERSION-x86_64-unknown-linux-musl.tar.gz
+          curl --retry 5 --retry-all-errors -fsSLo "$archive" "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-$CARGO_NEXTEST_VERSION/${archive##*/}"
+          echo "$CARGO_NEXTEST_SHA256  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP/rust-bin" cargo-nextest
+      - name: Install cargo-deny ${{ env.CARGO_DENY_VERSION }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/rust-bin"
+          archive=$RUNNER_TEMP/cargo-deny-$CARGO_DENY_VERSION-x86_64-unknown-linux-musl.tar.gz
+          curl --retry 5 --retry-all-errors -fsSLo "$archive" "https://github.com/EmbarkStudios/cargo-deny/releases/download/$CARGO_DENY_VERSION/${archive##*/}"
+          echo "$CARGO_DENY_SHA256  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP/rust-bin" --strip-components=1 "cargo-deny-$CARGO_DENY_VERSION-x86_64-unknown-linux-musl/cargo-deny"
+          echo "$RUNNER_TEMP/rust-bin" >>"$GITHUB_PATH"
+      # The runner's own Rust is older: this reads rust-toolchain.toml and downloads its toolchain.
+      - name: Install the pinned Rust toolchain
+        run: |
+          rustup toolchain install
+          cargo --version
+      - name: Name the base
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          echo "RUST_BASE=${BASE_SHA:-$QUEUE_BASE_SHA}" >>"$GITHUB_ENV"
+          [[ -n ${BASE_SHA:-$QUEUE_BASE_SHA} ]]
+      - name: Check what the change reaches
+        if: github.event_name != 'workflow_dispatch'
+        run: tests/run rust --changed "$RUST_BASE"
+      - name: Check the whole workspace
+        if: github.event_name == 'workflow_dispatch'
+        run: tests/run rust
 
   # What the PR adds: no secret in its commits, no real email address, no image and no
   # node_modules/ path in its files.

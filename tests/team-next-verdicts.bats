@@ -1,0 +1,661 @@
+#!/usr/bin/env bats
+# shellcheck disable=SC2154 # wt, sha, url and counts are helpers/team-next.bash's
+# team-next's verdicts: a reviewer's findings verdict goes back to the holding builder as a round,
+# with the findings round's look at the reviewed head, the churn line and the fix round's stow, and
+# a pass with no PR yet sends the builder on. The sandbox is helpers/team-next's.
+
+load helpers/common
+load helpers/github-api
+load helpers/team-next
+
+setup() {
+  team_next_sandbox
+}
+
+# look_red <head>: the findings round's look at <head> ends failed, exit 1, with a roll-up, a
+# failed shard of the PR's own, a runner that never started and a lint step of the PR's own, as
+# team-ci-wait --json --look gives them; look_own is what a ci logs of the PR's two.
+look_red() {
+  local job=https://github.com/owner/proj/actions/runs/7/job
+  ci_wait_ends failed "$1" 1 "team-ci-wait: the checks on ${1:0:7} did not pass" "$(jq -cn --arg j "$job" '[
+    {name: "test", class: "rollup", kind: "rollup", state: "FAILURE", link: "\($j)/9", run: 7, job: 9, step: null, rerun: null},
+    {name: "test-shards (2)", class: "pr", kind: "failed", state: "FAILURE", link: "\($j)/8", run: 7, job: 8,
+     step: "Run the tests", rerun: null},
+    {name: "smoke-shards (1)", class: "infrastructure", kind: "never-started", state: "CANCELLED", link: "\($j)/10", run: 7,
+     job: 10, step: null, rerun: "gh run rerun 7 --job 10 --repo owner/proj"},
+    {name: "lint", class: "pr", kind: "failed", state: "FAILURE", link: "\($j)/11", run: 7, job: 11, step: "Lint", rerun: null}]')"
+}
+
+look_own() {
+  local job=https://github.com/owner/proj/actions/runs/7/job
+  jq -cn --arg j "$job" '[{name: "test-shards (2)", class: "pr", kind: "failed", link: "\($j)/8", step: "Run the tests"},
+    {name: "lint", class: "pr", kind: "failed", link: "\($j)/11", step: "Lint"}]'
+}
+
+@test "a pass with no PR yet, a gated project's, tells the holding builder to go on" {
+  sed -i 's/^delivery = "direct-pr"/delivery = "no-mistakes"/' "$TEAM_HOME/projects.toml"
+  jq -cn --arg h "$sha" '{template: "reviewer", project: "proj", values: {head: $h}}' >"$TEAM_HOME/tasks/T7/brief-review.json"
+  launched r0000002 brief-review '[]' reviewer
+  live b0000001 90000
+  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE pass $sha $counts before=none guarded=none"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "send to T7-builder (b0000001, 90k): T7 the review of ${sha:0:8} passed: go on with your delivery"
+  assert_equal "$(stub_calls gh)" ""
+}
+
+@test "findings with no PR yet, a gated project's, go to the holding builder with no step bringing the branch to a PR's head" {
+  sed -i 's/^delivery = "direct-pr"/delivery = "no-mistakes"/' "$TEAM_HOME/projects.toml"
+  jq -cn --arg h "$sha" '{template: "reviewer", project: "proj", values: {head: $h}}' >"$TEAM_HOME/tasks/T7/brief-review.json"
+  launched r0000002 brief-review '[]' reviewer
+  live b0000001 90000
+  echo "# review" >"$wt/.scratch/task/review.md"
+  run_bin -0 --separate-stderr team-next T7 --sent-back 1 -- \
+    "T7 DONE findings .scratch/task/review.md ${counts/blocking:0/blocking:1} before=none guarded=none"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "send to T7-builder (b0000001, 90k): T7 fix findings 1 in .scratch/task/review.md on the same branch, each as narrowly as it asks (a fix that would reach shapes it does not name is a T7 QUESTION first), then deliver again as your brief says"
+  assert_equal "$(stub_calls gh)" ""
+}
+
+@test "a later phase after a merged PR: its review-ready gets the pre-gate re-review naming no PR, and its pass sends the builder on" {
+  sed -i 's/^delivery = "direct-pr"/delivery = "no-mistakes"/' "$TEAM_HOME/projects.toml"
+  reviewing "$sha"
+  review_logged pass "$sha" '[]'
+  event 'done' '{role: "reviewer", session: "r0000002"}'
+  event merged "$(jq -cn --arg url "$url" --arg h "$sha" '{pr: 9, url: $url, merge: "abc1234", head: $h, approval: "head"}')"
+  # GitHub says the first phase's PR is merged, and nothing else may be read of it.
+  export GH_HEAD=$sha
+  stub_script gh <<'SH'
+case "$*" in
+  "pr view 9 --repo owner/proj --json number,state,baseRefName,headRefOid,headRefName,changedFiles")
+    jq -cn --arg h "$GH_HEAD" '{number: 9, state: "MERGED", baseRefName: "main", headRefOid: $h, headRefName: "feat/T7-toil", changedFiles: 1}' ;;
+  "pr checks 9 --repo owner/proj"*) echo '[]' ;;
+  *) echo "unplanned gh call: $*" >&2; exit 1 ;;
+esac
+SH
+  local later brief
+  later=$(commit later.txt "feat: phase 2")
+  launched b0000003 brief-deliver-p2 '["browser"]'
+  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE review-ready $later"
+  assert_contains "$output" "launched T7-reviewer"
+  local name
+  name=$(jq -r 'select(.event == "launch" and .role == "reviewer") | .brief' "$TEAM_HOME/ledger.jsonl" | tail -n 1)
+  brief=$(<"$TEAM_HOME/tasks/T7/$name.md")
+  assert_contains "$brief" "No PR yet: reviewed at \`$sha\`, now at the local head \`$later\`."
+  [[ $brief != *team-review* && $brief != *team-ci-wait* && $brief != */pull/* && $brief != *'{{'* ]]
+  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE pass $later $counts before=none guarded=none"
+  assert_contains "$(tail -n 1 <<<"$output")" "T7 the review of ${later:0:8} passed: go on with your delivery"
+}
+
+# The task's review-notes item in the team home, and the line team-queue notes prints on recording
+# the notes <list> of $sha's review into it.
+item_file=tasks/queued/proj-t7-review-notes.md
+recorded_line() {
+  echo "recorded notes $1 of T7's review of ${sha:0:8} in $item_file"
+}
+
+# The time the ledger holds T7's latest review at.
+review_ts() {
+  jq -r 'select(.event == "review") | .ts' "$TEAM_HOME/ledger.jsonl" | tail -n 1
+}
+
+@test "a pass counting only plain notes needs no --sent-back: logged with its change and before notes, its App check posted, the notes recorded from review.md though a rereview is newer, the checks wait armed, and a rerun records nothing twice" {
+  local count commit item=$TEAM_HOME/$item_file notes='findings=blocking:0,correctness:0,security:0,real-data:0,note-change:2,note-before:1'
+  local message="T7 DONE pass $url $notes change=3,5 before=7 guarded=none"
+  own_app
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 120000
+  # review.md holds every round's findings, the newer rereview-2.md its round's alone.
+  printf '%s\n' "3. **note**: \`one.txt:1\`, three." "It goes on." "" "5. **note**: \`one.txt:2\`, five." \
+    "7. **note**: \`old.txt:1\`, seven." >"$wt/.scratch/task/review.md"
+  touch -d 2026-11-01T10:00:00Z "$wt/.scratch/task/review.md"
+  echo "5. **note**: five, as rereview-2.md says." >"$wt/.scratch/task/rereview-2.md"
+  refused "a review that counts only plain notes passes: its notes are queued as the task's review-notes follow-up, never sent back" \
+    T7 --from r0000002 --sent-back 3,5 -- "$message"
+  count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  run_bin -0 --separate-stderr team-next T7 --from r0000002 -- "$message"
+  assert_equal "$(logged_from $((count + 1)) | jq -c 'select(.event == "review") | {verdict, head, change, before, sent_back}')" \
+    "$(jq -cn --arg h "$sha" '{verdict: "pass", head: $h, change: [3, 5], before: [7], sent_back: null}')"
+  assert_equal "$(tail -n 3 <<<"$output")" "posted agent-review success on ${sha:0:8} as the reviewer App's check run 4242
+$(recorded_line "3, 5 and 7")
+$(arm_line "$sha")"
+  assert_equal "$(sed -n '/^## /,$p' "$item")" "## The review of ${sha:0:8}, pass
+
+Review: $(review_ts), head $sha, .scratch/task/review.md (archived at T7's close as tasks/T7/scratch/review.md)
+
+- Note 3 (change): **note**: \`one.txt:1\`, three.
+    It goes on.
+- Note 5 (change): **note**: \`one.txt:2\`, five.
+- Note 7 (before): **note**: \`old.txt:1\`, seven."
+  # The holder is sent nothing: the checks wait is the next step.
+  [[ $output != *"send to"* ]]
+  assert_equal "$(bg_calls)" ""
+  count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  commit=$(git -C "${TEAM_HOME:?}" rev-parse HEAD)
+  run_bin -0 --separate-stderr team-next T7 --from r0000002 -- "$message"
+  assert_equal "$(tail -n 2 <<<"$output")" "already recorded T7's review of ${sha:0:8} in $item_file
+$(arm_line "$sha")"
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$count"
+  assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$commit"
+}
+
+@test "a findings verdict queues the plain notes that did not go back, change and before ones, from the findings file its message names, and prints the round's line" {
+  local item=$TEAM_HOME/$item_file found=${counts/blocking:0/blocking:1}
+  found="${found/note-change:0,note-before:0/note-change:2,note-before:1} change=2,4 before=3"
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 120000
+  printf '%s\n' "1. **blocking**: one." "2. **note**: two." "3. **note**: three, as review.md says." "4. **note**: four." \
+    >"$wt/.scratch/task/review.md"
+  # A newer findings file, which the message does not name.
+  touch -d 2026-11-01T10:00:00Z "$wt/.scratch/task/review.md"
+  echo "3. **note**: three, as rereview-2.md says." >"$wt/.scratch/task/rereview-2.md"
+  run_bin -0 --separate-stderr team-next T7 --sent-back 1,4 -- "T7 DONE findings .scratch/task/review.md $found guarded=none"
+  assert_equal "$(tail -n 2 <<<"$output")" "$(recorded_line "2 and 3")
+$(fix_line "1 and 4" .scratch/task/review.md)"
+  assert_equal "$(grep '^- Note ' "$item")" "- Note 2 (change): **note**: two.
+- Note 3 (before): **note**: three, as review.md says."
+  grep -qF ", head $sha, .scratch/task/review.md (archived at T7's close as tasks/T7/scratch/review.md)" "$item"
+}
+
+@test "a verdict that queues no note runs no team-queue notes; one that fails exits 1 naming the command that finishes it, the review logged, and a rerun records the notes" {
+  local clean="T7 DONE findings .scratch/task/review.md ${counts/blocking:0/blocking:1} before=none guarded=none"
+  local notes="T7 DONE pass $url ${counts/note-change:0/note-change:1} change=3 before=none guarded=none" run
+  code_checkout
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 120000
+  rm -f "$CODE_CHECKOUT/bin/team-queue"
+  shared_make stub "$REPO_ROOT/tests/helpers/stub"
+  ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-queue"
+  stub_script team-queue <<'SH'
+echo "team-queue: a warning first" >&2
+echo "team-queue: cannot write the item" >&2
+exit 75
+SH
+  # A blocking finding alone, and one with its change note sent back with it, queue nothing.
+  run_bin -0 --separate-stderr team-next T7 --sent-back 1 -- "$clean"
+  assert_equal "$(stub_calls team-queue)" ""
+  launched r0000003 brief-review '["browser"]' reviewer
+  # With no findings file in the holder's task directory, the file is -.
+  run_bin -1 --separate-stderr team-next T7 -- "$notes"
+  run="team-queue notes T7 proj $(review_ts)"
+  assert_equal "$(stub_calls team-queue)" "$(jq -cn --arg ts "$(review_ts)" '["notes", "T7", "proj", $ts, "-"]')"
+  assert_contains "$stderr" "team-next: T7's review of ${sha:0:8} is logged, but recording its notes failed: team-queue: cannot write the item
+  run: $run -
+  then team-next T7 again for the next step, which logs nothing twice and records nothing twice"
+  [[ $output != *"checks: arm"* ]]
+  assert_equal "$(jq -c 'select(.event == "review" and .verdict == "pass")' "$TEAM_HOME/ledger.jsonl" | wc -l)" 1
+  # With no review.md, the newest rereview*.md.
+  echo "3. **note**: three." >"$wt/.scratch/task/rereview-2.md"
+  run_bin -1 --separate-stderr team-next T7 -- "$notes"
+  assert_contains "$stderr" "  run: $run $wt/.scratch/task/rereview-2.md"
+  echo "3. **note**: three." >"$wt/.scratch/task/review.md"
+  run_bin -1 --separate-stderr team-next T7 -- "$notes"
+  assert_contains "$stderr" "  run: $run $wt/.scratch/task/review.md"
+  # The real script back, the same message records them.
+  rm -f "$CODE_CHECKOUT/bin/team-queue"
+  ln -f "$BATS_RUN_TMPDIR/shared/bin/team-queue" "$CODE_CHECKOUT/bin/team-queue"
+  run_bin -0 --separate-stderr team-next T7 -- "$notes"
+  assert_contains "$output" "already logged review verdict=pass"
+  assert_equal "$(tail -n 2 <<<"$output")" "$(recorded_line 3)
+$(arm_line "$sha")"
+  assert_equal "$(grep '^- Note ' "$TEAM_HOME/$item_file")" "- Note 3 (change): **note**: three."
+  # A findings message's path is made absolute too: one from home, and one that is whole already.
+  rm -f "$CODE_CHECKOUT/bin/team-queue"
+  ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-queue"
+  local path n=3 found="${counts/blocking:0/blocking:1}"
+  found="${found/note-before:0/note-before:1} change=none before=3"
+  for path in \~/notes/review.md /elsewhere/review.md; do
+    n=$((n + 1))
+    launched "r000000$n" brief-review '["browser"]' reviewer
+    run_bin -1 --separate-stderr team-next T7 --sent-back 1 -- "T7 DONE findings $path $found guarded=none"
+    assert_equal "$(stub_calls team-queue | tail -n 1 | jq -r '.[4]')" "${path/#\~/$HOME}"
+    [[ $output != *"send to"* ]]
+  done
+}
+
+@test "a findings verdict needs --sent-back, logs it as numbers and routes the findings to the holder under 250k" {
+  local count
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 120000
+  refused "a DONE findings needs --sent-back <list>, the numbers that go back to the builder (none for no fix round)" \
+    T7 -- "T7 DONE findings .scratch/task/review.md ${counts/blocking:0/blocking:2} before=none guarded=none"
+  count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3,5 -- "T7 DONE findings .scratch/task/review.md ${counts/blocking:0/blocking:2} before=none guarded=none"
+  assert_equal "$(logged_from $((count + 1)) | jq -c 'select(.event == "review") | {verdict, head, sent_back}')" \
+    "$(jq -cn --arg h "$sha" '{verdict: "findings", head: $h, sent_back: [3, 5]}')"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "send to T7-builder (b0000001, 120k): T7 fix findings 3 and 5 in .scratch/task/review.md on the same branch, each as narrowly as it asks (a fix that would reach shapes it does not name is a T7 QUESTION first), then deliver again as your brief says$(ff_step)"
+  assert_equal "$(outside_calls)" ""
+  assert_equal "$(bg_calls)" ""
+}
+
+# later_ticket_live <context of the holder> <context of the ticket builder>: once the PR is
+# logged, a later phase's ticket 04 gets its own worktree and branch, and its builder (b0000004)
+# is launched there after the PR's deliverer (b0000001, in the task's worktree); both are live at
+# those contexts, and only the task's worktree holds the review's findings file.
+later_ticket_live() {
+  local wt4=$HOME/slots/proj/2
+  git -C "${primary:?}" worktree add -q -b feat/T7-toil--04 "$wt4"
+  mkdir -p "$wt4/.scratch/task"
+  event worktree-added "$(jq -cn --arg wt "$wt4" '{project: "proj", branch: "feat/T7-toil--04", base: "main",
+    base_sha: "0123456", worktree: $wt, ticket: "04"}')"
+  event launch "$(jq -cn --arg wt "$wt4" '{role: "builder", session: "b0000004", worktree: $wt, toolkits: ["browser"],
+    project: "proj", branch: "feat/T7-toil--04", machine: "home-pc", brief: "brief-build-04", ticket: "04"}')"
+  live b0000001 "$1" b0000004 "$2"
+}
+
+@test "a fix round goes to the builder that delivered the PR in the task's worktree, never a later phase's ticket builder launched after it" {
+  event pr "$(jq -cn --arg url "$url" --arg h "$sha" '{url: $url, head: $h}')"
+  later_ticket_live 120000 186000
+  jq -cn --arg url "$url" --arg h "$sha" '{template: "reviewer", project: "proj", values: {pr: $url, head: $h}}' \
+    >"$TEAM_HOME/tasks/T7/brief-review.json"
+  launched r0000002 brief-review '["browser"]' reviewer
+  pr_on_github "$sha"
+  echo "# review" >"$wt/.scratch/task/review.md"
+  # A pass that sends some back names the findings file of the holder's worktree, the task's.
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- \
+    "T7 DONE pass $url ${counts/correctness:0/correctness:1} before=none guarded=none"
+  assert_equal "$(tail -n 1 <<<"$output")" "$(fix_line 3 .scratch/task/review.md)"
+  # The stow choice reads the holder's context: at the mark it stows, whatever the ticket builder's.
+  live b0000001 250000 b0000004 90000
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- \
+    "T7 DONE pass $url ${counts/correctness:0/correctness:1} before=none guarded=none"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "send to T7-builder (b0000001, 250k): T7 STOW; its PAUSED stowed goes to team-next, which launches the round"
+  # With the holder gone, it is the holder to recover, though the ticket builder is live.
+  live b0000004 90000
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- \
+    "T7 DONE pass $url ${counts/correctness:0/correctness:1} before=none guarded=none"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "T7-builder b0000001 is gone: recover it (the recover-worker skill), then send it T7 STOW; its PAUSED stowed goes to team-next, which launches the round"
+}
+
+@test "a findings verdict on a PR GitHub cannot be read still gives the holder the step to the PR's head, on the task's branch" {
+  reviewing "$sha"
+  stub_script gh <<'SH'
+echo "HTTP 502: Bad Gateway" >&2
+exit 1
+SH
+  live b0000001 120000
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- "T7 DONE findings .scratch/task/review.md ${counts/blocking:0/blocking:1} before=none guarded=none"
+  local line
+  line=$(tail -n 1 <<<"$output")
+  # The look's note that the checks could not be read follows the step.
+  assert_equal "${line%%; the checks of "${sha:0:8}" could not be read (*}" \
+    "send to T7-builder (b0000001, 120k): T7 fix findings 3 in .scratch/task/review.md on the same branch, each as narrowly as it asks (a fix that would reach shapes it does not name is a T7 QUESTION first), then deliver again as your brief says$(ff_step)"
+  assert_contains "$line" "$(ff_step); the checks of ${sha:0:8} could not be read (GitHub could not be read"
+}
+
+@test "a findings verdict whose holder is at 250k or more, or gone, prints the STOW to send" {
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 250000
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- "T7 DONE findings .scratch/task/review.md ${counts/blocking:0/blocking:1} before=none guarded=none"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "send to T7-builder (b0000001, 250k): T7 STOW; its PAUSED stowed goes to team-next, which launches the round"
+  # Under the mark, the holder takes the round.
+  live b0000001 249000
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- "T7 DONE findings .scratch/task/review.md ${counts/blocking:0/blocking:1} before=none guarded=none"
+  assert_contains "$(tail -n 1 <<<"$output")" "send to T7-builder (b0000001, 249k): T7 fix findings 3"
+  live
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- "T7 DONE findings .scratch/task/review.md ${counts/blocking:0/blocking:1} before=none guarded=none"
+  assert_contains "$output" "already logged review verdict=findings"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "T7-builder b0000001 is gone: recover it (the recover-worker skill), then send it T7 STOW; its PAUSED stowed goes to team-next, which launches the round"
+  # Nothing sent back: no round.
+  run_bin -0 --separate-stderr team-next T7 --sent-back none -- "T7 DONE findings .scratch/task/review.md ${counts/blocking:0/blocking:1} before=none guarded=none"
+  assert_equal "$(tail -n 1 <<<"$output")" "no hand-off: the review sent nothing back, so there is no fix round"
+}
+
+@test "the fix round's mark is bin/lib/context-mark's: under another, a holder past 250k takes the round" {
+  code_checkout
+  context_mark_is tokens=300000
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 260000
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- "T7 DONE findings .scratch/task/review.md ${counts/blocking:0/blocking:1} before=none guarded=none"
+  assert_contains "$(tail -n 1 <<<"$output")" "send to T7-builder (b0000001, 260k): T7 fix findings 3"
+  live b0000001 300000
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- "T7 DONE findings .scratch/task/review.md ${counts/blocking:0/blocking:1} before=none guarded=none"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "send to T7-builder (b0000001, 300k): T7 STOW; its PAUSED stowed goes to team-next, which launches the round"
+}
+
+@test "a missing or malformed context mark refuses any team-next run, and logs nothing" {
+  code_checkout
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 120000
+  local bad reason
+  reason="team-next: $(context_mark_refusal)"
+  for bad in tokens=250 missing; do
+    if [[ $bad == missing ]]; then rm -f "$CODE_CHECKOUT/bin/lib/context-mark"; else context_mark_is "$bad"; fi
+    refused "$reason" T7 --sent-back 3 -- "T7 DONE findings .scratch/task/review.md ${counts/blocking:0/blocking:1} before=none guarded=none"
+    refused "$reason" T7 -- "T7 PAUSED stowed"
+    refused "$reason" T7 --fill
+    refused "$reason" T7 --ci
+  done
+  assert_equal "$(outside_calls)" ""
+}
+
+@test "a findings round's look names the PR's own failed checks of the reviewed head and their report in the holder's message, logged once, infrastructure and roll-ups left out" {
+  local count report=$TEAM_HOME/tasks/T7/ci-${sha:0:8}.md job=https://github.com/owner/proj/actions/runs/7/job
+  local message="T7 DONE findings .scratch/task/review.md ${counts/blocking:0/blocking:2} before=none guarded=none"
+  code_checkout
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 120000
+  echo "# review" >"$wt/.scratch/task/review.md"
+  look_red "$sha"
+  count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3,5 -- "$message"
+  # One look at the reviewed head, its agent-review left out: the review's own status is no check.
+  assert_equal "$(stub_calls team-ci-wait)" "$(jq -cn --arg url "$url" --arg h "$sha" '["--no-agent-review", "--json", "--look", $url, $h]')"
+  assert_equal "$(tail -n 3 <<<"$output")" "report $report
+logged ci url=$url head=$sha outcome=failed look=true failed=$(look_own)
+send to T7-builder (b0000001, 120k): T7 fix findings 3 and 5 in .scratch/task/review.md, and the failed checks test-shards (2) and lint of ${sha:0:8} in $report on the same branch, each as narrowly as it asks (a fix that would reach shapes it does not name is a T7 QUESTION first), then deliver again as your brief says$(ff_step)"
+  # The ci follows the review, and holds the PR's own failures alone.
+  assert_equal "$(logged_from $((count + 1)) | jq -r .event | paste -sd ' ')" "review done ci"
+  assert_equal "$(logged_from $((count + 1)) | jq -cS 'select(.event == "ci")')" \
+    "$(jq -cnS --arg url "$url" --arg h "$sha" --argjson f "$(look_own)" '{task: "T7", event: "ci", url: $url, head: $h, outcome: "failed", failed: $f, look: true}')"
+  assert_equal "$(<"$report")" "# The failed checks of $url at $sha
+
+The findings round's look at the reviewed head found these failures of the PR's own, one a line: each one's class, check, kind, failing step, link and rerun command.
+
+- the PR's: \`test-shards (2)\`, failed, at the step \"Run the tests\", $job/8, no rerun
+- the PR's: \`lint\`, failed, at the step \"Lint\", $job/11, no rerun
+
+The PR's failures, \`test-shards (2)\` and \`lint\`, are \`blocking\` findings of this round beside the review's; the look leaves out infrastructure failures and roll-ups, since the round's new head runs every check again."
+  assert_equal "$(outside_calls)" ""
+  assert_equal "$(bg_calls)" ""
+  # A rerun of the message logs nothing twice and prints the same message.
+  count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3,5 -- "$message"
+  assert_contains "$output" "already logged ci url=$url head=$sha outcome=failed look=true"
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$count"
+  assert_contains "$(tail -n 1 <<<"$output")" "T7 fix findings 3 and 5 in .scratch/task/review.md, and the failed checks test-shards (2) and lint of ${sha:0:8} in $report on the same branch"
+  # A full holder gets the STOW, and the round's brief names the review's findings and, after
+  # them, the failed checks and their report.
+  live b0000001 250000
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3,5 -- "$message"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "send to T7-builder (b0000001, 250k): T7 STOW; its PAUSED stowed goes to team-next, which launches the round"
+  run_bin -0 --separate-stderr team-next T7 -- "T7 PAUSED stowed"
+  assert_contains "$output" "brief $TEAM_HOME/tasks/T7/brief-round-1.md"
+  assert_equal "$(record round-1 | jq -c '.values | {findings, findings_file}')" \
+    "$(jq -cn --arg r "$report" '{findings: "3 and 5, and the failed checks test-shards (2) and lint in \($r)", findings_file: ".scratch/task/review.md"}')"
+  grep -qF "and findings 3 and 5, and the failed checks test-shards (2) and lint in $report in \`.scratch/task/review.md\`." \
+    "$TEAM_HOME/tasks/T7/brief-round-1.md"
+}
+
+@test "a findings round's look with nothing of the PR's own failed logs nothing and prints today's message; one that cannot be read says so" {
+  local message="T7 DONE findings .scratch/task/review.md ${counts/blocking:0/blocking:1} before=none guarded=none"
+  local job=https://github.com/owner/proj/actions/runs/7/job end
+  reviewing "$sha"
+  pr_on_github "$sha"
+  live b0000001 120000
+  # The real look on the fake GitHub, which has no check of the head: nothing failed.
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- "$message"
+  assert_equal "$(tail -n 1 <<<"$output")" "$(fix_line 3 .scratch/task/review.md)"
+  stub_calls gh | grep -qF '"repos/owner/proj/pulls/9"'
+  # Infrastructure failures and roll-ups alone, a pass so far and checks still pending: today's.
+  ci_wait_ends failed "$sha" 1 "team-ci-wait: the checks on ${sha:0:7} did not pass" "[$(infra "smoke-shards (1)" never-started 7 10),
+    $(rollup smoke 7 12), $(infra build setup 8 20 "Run actions/checkout@v4")]"
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- "$message"
+  assert_equal "$(tail -n 1 <<<"$output")" "$(fix_line 3 .scratch/task/review.md)"
+  for end in passed none pending; do
+    ci_wait_ends "$end" "$sha" 0 "team-ci-wait: $end"
+    run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- "$message"
+    assert_equal "$(tail -n 1 <<<"$output")" "$(fix_line 3 .scratch/task/review.md)"
+  done
+  [[ $output != *report* ]]
+  assert_equal "$(jq -c 'select(.event == "ci")' "$TEAM_HOME/ledger.jsonl")" ""
+  [[ ! -e $TEAM_HOME/tasks/T7/ci-${sha:0:8}.md ]]
+  # A look GitHub cannot read, or whose head moved, adds why, and logs nothing.
+  ci_wait_ends unreadable "$sha" 75 "team-ci-wait: GitHub could not be read for owner/proj#9 for 2 minutes: HTTP 502"
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- "$message"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "$(fix_line 3 .scratch/task/review.md); the checks of ${sha:0:8} could not be read (GitHub could not be read for owner/proj#9 for 2 minutes: HTTP 502)"
+  ci_wait_ends other-head 0123456789abcdef 1 "team-ci-wait: the head of owner/proj#9 is 0123456, not ${sha:0:7}"
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- "$message"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "$(fix_line 3 .scratch/task/review.md); the checks of ${sha:0:8} could not be read (the head of owner/proj#9 is 0123456, not ${sha:0:7})"
+  # A team-ci-wait that prints no object, its first line the reason.
+  stub_reply team-ci-wait "usage: team-ci-wait [--no-agent-review] [--json] [--look] <pr url> [<sha>]" 2
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- "$message"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "$(fix_line 3 .scratch/task/review.md); the checks of ${sha:0:8} could not be read (usage: team-ci-wait [--no-agent-review] [--json] [--look] <pr url> [<sha>])"
+  assert_equal "$(jq -c 'select(.event == "ci")' "$TEAM_HOME/ledger.jsonl")" ""
+  # The STOW of a full holder says it too.
+  ci_wait_ends offline "$sha" 75 "team-ci-wait: the team holds offline"
+  live b0000001 250000
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- "$message"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "send to T7-builder (b0000001, 250k): T7 STOW; its PAUSED stowed goes to team-next, which launches the round; the checks of ${sha:0:8} could not be read (the team holds offline)"
+}
+
+@test "a pass that sends findings back looks at the reviewed head too, and names the PR's own failed checks" {
+  local fix
+  fix=$(commit two.txt "fix: findings 1 and 2")
+  rereviewing "$fix" '[1, 2]'
+  look_red "$fix"
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- \
+    "T7 DONE pass $url ${counts/correctness:0/correctness:1} before=none guarded=none"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "$(fix_line 3 ".scratch/task/rereview-2.md, and the failed checks test-shards (2) and lint of ${fix:0:8} in $TEAM_HOME/tasks/T7/ci-${fix:0:8}.md")"
+  assert_equal "$(jq -c 'select(.event == "ci") | [.head, .outcome, .look]' "$TEAM_HOME/ledger.jsonl")" \
+    "$(jq -cn --arg h "$fix" '[$h, "failed", true]')"
+}
+
+# rereviewing <fix> <earlier sent_back as JSON> [<earlier review's other fields as a jq object>]:
+# the PR logged at $sha and an earlier review of it (findings when it sent any back, else a
+# pass, counting 2 blocking) with those fields, its widening among them, then the holder's fix
+# pushed as <fix> and a rereviewer launched on brief-rereview-2, whose record names <fix>; GitHub
+# has the PR at <fix>, the holder b0000001 is live at 120k, and rereview-2.md is the newest
+# findings file.
+rereviewing() {
+  local verdict=findings
+  [[ $2 != '[]' ]] || verdict=pass
+  event pr "$(jq -cn --arg url "$url" --arg h "$sha" '{url: $url, head: $h}')"
+  review_logged "$verdict" "$sha" "$2" '{"blocking": 2}'
+  if [[ -n ${3:-} ]]; then
+    jq -c "if .event == \"review\" then . + ${3} else . end" "$TEAM_HOME/ledger.jsonl" >"$BATS_TEST_TMPDIR/ledger"
+    cp "$BATS_TEST_TMPDIR/ledger" "$TEAM_HOME/ledger.jsonl"
+  fi
+  event pr "$(jq -cn --arg url "$url" --arg h "$1" '{url: $url, head: $h}')"
+  jq -cn --arg url "$url" --arg h "$1" '{template: "rereview", project: "proj", values: {pr: $url, head: $h}}' \
+    >"$TEAM_HOME/tasks/T7/brief-rereview-2.json"
+  launched r0000003 brief-rereview-2 '["browser"]' reviewer
+  pr_on_github "$1"
+  live b0000001 120000
+  echo "# rereview" >"$wt/.scratch/task/rereview-2.md"
+}
+
+@test "a second review in a row sending back widening findings prints the churn line, carrying the holder's fix, STOW or recover line, logged once and launching nothing" {
+  local fix count stow="T7 STOW; its PAUSED stowed goes to team-next, which launches the round"
+  fix=$(commit two.txt "fix: findings 1 and 2")
+  # The earlier review marked 2 and 4 widening, of which it sent back 2.
+  rereviewing "$fix" '[1, 2]' '{widening: [2, 4]}'
+  count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  local message="T7 DONE findings .scratch/task/rereview-2.md ${counts/blocking:0/blocking:2} before=none guarded=none widening=3,4"
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3,4 -- "$message"
+  assert_equal "$(logged_from $((count + 1)) | jq -c 'select(.event == "review") | {verdict, head, sent_back, widening}')" \
+    "$(jq -cn --arg h "$fix" '{verdict: "findings", head: $h, sent_back: [3, 4], widening: [3, 4]}')"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "$(churn_line "3 and 4" "$fix" 2 decide "$(fix_line "3 and 4" .scratch/task/rereview-2.md)")"
+  assert_equal "$(bg_calls)" ""
+  assert_equal "$(outside_calls)" ""
+  # A rerun logs nothing twice and prints the same line, the earlier review still the one before.
+  count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3,4 -- "$message"
+  assert_contains "$output" "already logged review verdict=findings"
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$count"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "$(churn_line "3 and 4" "$fix" 2 decide "$(fix_line "3 and 4" .scratch/task/rereview-2.md)")"
+  # A holder at 250k gets the STOW, and a gone one is recovered first.
+  live b0000001 250000
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3,4 -- "$message"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "$(churn_line "3 and 4" "$fix" 2 decide "send to T7-builder (b0000001, 250k): $stow")"
+  live
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3,4 -- "$message"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "$(churn_line "3 and 4" "$fix" 2 decide "T7-builder b0000001 is gone: recover it (the recover-worker skill), then send it $stow")"
+  assert_equal "$(bg_calls)" ""
+}
+
+@test "a churn on a review that found guardrails, permissions or secrets says to ask Daniel naming them; any other area says decide" {
+  local fix ask
+  fix=$(commit two.txt "fix: findings 1 and 2")
+  rereviewing "$fix" '[1, 2]' '{widening: [1, 2]}'
+  ask="the review found guarded areas guardrails, so ask Daniel with team-ask T7 <an id> --file <the question>"
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- \
+    "T7 DONE findings .scratch/task/rereview-2.md ${counts/blocking:0/blocking:1} before=none guarded=ci,guardrails widening=3"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "$(churn_line 3 "$fix" "1 and 2" "$ask" "$(fix_line 3 .scratch/task/rereview-2.md)")"
+  ask="the review found guarded areas secrets and permissions, so ask Daniel with team-ask T7 <an id> --file <the question>"
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- \
+    "T7 DONE findings .scratch/task/rereview-2.md ${counts/blocking:0/blocking:1} before=none guarded=secrets,deploy,permissions widening=3"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "$(churn_line 3 "$fix" "1 and 2" "$ask" "$(fix_line 3 .scratch/task/rereview-2.md)")"
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- \
+    "T7 DONE findings .scratch/task/rereview-2.md ${counts/blocking:0/blocking:1} before=none guarded=ci widening=3"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "$(churn_line 3 "$fix" "1 and 2" decide "$(fix_line 3 .scratch/task/rereview-2.md)")"
+}
+
+@test "a widening round after a review that sent back none, a widening one not sent back, or a finding sent back outside widening, prints the plain fix line" {
+  local fix ledger=$BATS_TEST_TMPDIR/ledger-before earlier
+  fix=$(commit two.txt "fix: findings 1 and 2")
+  cp "$TEAM_HOME/ledger.jsonl" "$ledger"
+  # The earlier review: a first review or a verify with no widening field, a verify that marked
+  # none, one whose widening finding it did not send back, and a pass with nothing sent back.
+  for earlier in '[1, 2]|{}' '[1, 2]|{widening: []}' '[1, 2]|{widening: [4]}' '[]|{widening: [2]}'; do
+    cp "$ledger" "$TEAM_HOME/ledger.jsonl"
+    rereviewing "$fix" "${earlier%%|*}" "${earlier#*|}"
+    run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- \
+      "T7 DONE findings .scratch/task/rereview-2.md ${counts/blocking:0/blocking:1} before=none guarded=none widening=3"
+    assert_equal "$(tail -n 1 <<<"$output")" "$(fix_line 3 .scratch/task/rereview-2.md)"
+  done
+  # After a widening round: this one's widening finding not sent back, and one that sends back a
+  # finding outside its widening.
+  cp "$ledger" "$TEAM_HOME/ledger.jsonl"
+  rereviewing "$fix" '[1, 2]' '{widening: [2]}'
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- \
+    "T7 DONE findings .scratch/task/rereview-2.md ${counts/blocking:0/blocking:1} before=none guarded=none widening=5"
+  assert_equal "$(tail -n 1 <<<"$output")" "$(fix_line 3 .scratch/task/rereview-2.md)"
+  cp "$ledger" "$TEAM_HOME/ledger.jsonl"
+  rereviewing "$fix" '[1, 2]' '{widening: [2]}'
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3,5 -- \
+    "T7 DONE findings .scratch/task/rereview-2.md ${counts/blocking:0/blocking:1} before=none guarded=none widening=3"
+  assert_equal "$(tail -n 1 <<<"$output")" "$(fix_line "3 and 5" .scratch/task/rereview-2.md)"
+  # The counts do not say which number is which kind, so a plain note sent back outside widening
+  # beside a serious finding in it is a plain fix round too.
+  cp "$ledger" "$TEAM_HOME/ledger.jsonl"
+  rereviewing "$fix" '[1, 2]' '{widening: [2]}'
+  local mixed=${counts/blocking:0/blocking:1}
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3,5 -- \
+    "T7 DONE findings .scratch/task/rereview-2.md ${mixed/note-change:0/note-change:1} change=5 before=none guarded=none widening=3"
+  assert_equal "$(tail -n 1 <<<"$output")" "$(fix_line "3 and 5" .scratch/task/rereview-2.md)"
+}
+
+@test "a pass that sends back widening findings on the second widening round in a row prints the churn line" {
+  local fix
+  fix=$(commit two.txt "fix: findings 1 and 2")
+  rereviewing "$fix" '[1, 2]' '{widening: [1]}'
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- \
+    "T7 DONE pass $url ${counts/correctness:0/correctness:1} before=none guarded=none widening=3"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "$(churn_line 3 "$fix" 1 decide "$(fix_line 3 .scratch/task/rereview-2.md)")"
+  # No merge line: the fix message's only merge is its ff-only step.
+  [[ ${output//git merge --ff-only/} != *merge* ]]
+  assert_equal "$(bg_calls)" ""
+}
+
+@test "a PAUSED stowed after a findings review launches the round's builder with every fact derived, once" {
+  local count
+  reviewing "$sha"
+  review_logged findings "$sha" '[3, 5]' '{"blocking": 2}'
+  event 'done' '{role: "reviewer", session: "r0000002"}'
+  echo "# review" >"$wt/.scratch/task/review.md"
+  count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  run_bin -0 --separate-stderr team-next T7 -- "T7 PAUSED stowed"
+  assert_equal "$output" "logged paused reason=stowed cause=stow
+brief $TEAM_HOME/tasks/T7/brief-round-1.md
+launched T7-builder c0000001"
+  assert_equal "$(record round-1 | jq -cS .)" "$(jq -cnS --arg url "$url" '{template: "builder-round",
+    values: {findings: "3 and 5", findings_file: ".scratch/task/review.md", goal: "Coordinator toil goes to the scripts.", pr: $url}}')"
+  assert_equal "$(logged_from $((count + 1)) | jq -c 'select(.event == "launch") | {role, worktree, toolkits, brief}')" \
+    "$(jq -cn --arg wt "$wt" '{role: "builder", worktree: $wt, toolkits: ["browser", "spec-review"], brief: "brief-round-1"}')"
+  # A second stow after that launch launches nothing.
+  run_bin -0 --separate-stderr team-next T7 -- "T7 PAUSED stowed"
+  assert_equal "$output" "logged paused reason=stowed cause=stow role=builder session=c0000001
+no hand-off for PAUSED stowed: no review's sent-back findings or failed checks wait for a round"
+  assert_equal "$(bg_calls | wc -l)" 1
+}
+
+@test "a PAUSED stowed after a findings review launches the round though a later phase's ticket builder launched since, which takes no round" {
+  reviewing "$sha"
+  review_logged findings "$sha" '[3]' '{"blocking": 1}'
+  event 'done' '{role: "reviewer", session: "r0000002"}'
+  echo "# review" >"$wt/.scratch/task/review.md"
+  later_ticket_live 250000 90000
+  run_bin -0 --separate-stderr team-next T7 --from b0000001 -- "T7 PAUSED stowed"
+  assert_equal "$output" "logged paused reason=stowed cause=stow role=builder session=b0000001
+brief $TEAM_HOME/tasks/T7/brief-round-1.md
+launched T7-builder c0000001"
+  assert_equal "$(jq -c 'select(.event == "launch" and .brief == "brief-round-1") | .worktree' "$TEAM_HOME/ledger.jsonl")" \
+    "$(jq -cn --arg wt "$wt" '$wt')"
+}
+
+@test "a PAUSED stowed whose round launch failed finishes on the rerun; one after a pass, or a re-review, launches nothing" {
+  reviewing "$sha"
+  review_logged findings "$sha" '[3]' '{"blocking": 1}'
+  echo "# review" >"$wt/.scratch/task/review.md"
+  touch "$STUB_FIXTURES/fail-once"
+  run_bin -1 team-next T7 -- "T7 PAUSED stowed"
+  run_bin -0 --separate-stderr team-next T7 -- "T7 PAUSED stowed"
+  assert_equal "$output" "already logged paused reason=stowed cause=stow
+brief $TEAM_HOME/tasks/T7/brief-round-1.md
+launched T7-builder c0000001"
+  # The next round's stow after a re-review that had findings takes round-2.
+  launched r0000003 brief-rereview-2 '[]' reviewer
+  review_logged findings "$sha" '[4]' '{"blocking": 1}'
+  run_bin -0 --separate-stderr team-next T7 -- "T7 PAUSED stowed"
+  assert_contains "$output" "brief $TEAM_HOME/tasks/T7/brief-round-2.md"
+  # A reviewer launched since the findings review means they were handed on.
+  review_logged findings "$sha" '[6]' '{"blocking": 1}'
+  launched r0000004 brief-rereview-3 '[]' reviewer
+  run_bin -0 --separate-stderr team-next T7 -- "T7 PAUSED stowed"
+  assert_contains "$output" "no hand-off for PAUSED stowed"
+  # After a pass, nothing.
+  review_logged pass "$sha" '[]'
+  run_bin -0 --separate-stderr team-next T7 -- "T7 PAUSED stowed"
+  assert_contains "$output" "no hand-off for PAUSED stowed"
+  # The failed launch, round-1's and round-2's.
+  assert_equal "$(bg_calls | wc -l)" 3
+}
+
+@test "a PAUSED stowed whose reason goes on after the word stowed is a stow; one that only starts with its letters is not" {
+  reviewing "$sha"
+  review_logged findings "$sha" '[3]' '{"blocking": 1}'
+  echo "# review" >"$wt/.scratch/task/review.md"
+  run_bin -0 --separate-stderr team-next T7 -- "T7 PAUSED stowedaway"
+  assert_equal "$(tail -n 1 <<<"$output")" "no hand-off for PAUSED"
+  run_bin -0 --separate-stderr team-next T7 -- "T7 PAUSED stowed, handoff.md written"
+  assert_equal "$output" "logged paused reason=stowed, handoff.md written cause=stow
+brief $TEAM_HOME/tasks/T7/brief-round-1.md
+launched T7-builder c0000001"
+}
+
+@test "team-next never runs team-post, team-merge or Discord, and the manual's steps 5 and 6 name the verdicts and the stow" {
+  if grep -En 'sibling team-(post|merge|ask|answer|inbox|thread)|/team-(post|merge|ask|answer|inbox|thread)\b|discord_api|\bcurl\b' \
+    "$REPO_ROOT/bin/team-next"; then return 1; fi
+  local manual=$REPO_ROOT/roles/coordinator.md
+  grep -qF '`team-next` logs a `DONE pass`, refusing a pass whose PR head moved, and says to arm the checks wait, `team-next T<n> --ci`' "$manual"
+  grep -qF 'a `DONE findings` with `--sent-back <list>`' "$manual"
+  grep -E '^\| `PAUSED stowed` \|.*`team-next`' "$manual"
+}

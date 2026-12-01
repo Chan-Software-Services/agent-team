@@ -6,6 +6,7 @@
 # Usage: team-queue index [--check]
 #        team-queue set <table>
 #        team-queue take T<n> <file>... [--part]
+#        team-queue notes T<n> <project> <review ts> <findings file or ->
 #        team-queue tidy
 #        team-queue list [--json] [--plan <file>]
 #        team-queue waits [--older <days>] [--json]
@@ -105,6 +106,35 @@
 # of those files alone, "chore: queued take T<n>", and prints "took <file> for T<n>" (with --part
 # "T<n> builds part of <file>") for each; taking an item the task already opened again changes
 # nothing. team-open --queued runs it once the task is open.
+# notes records the plain notes a review queued for a follow-up. It reads T<n>'s review logged at
+# <review ts> (when two were, the one made in <project>): its change numbers, then its before
+# ones, less its sent_back. With none it prints "T<n>'s review
+# of <head8> queues no note" and writes nothing. It refuses, with exit 1 and writing nothing, a
+# project team-project does not hold, a task with no opened ("T<n> has no opened in the ledger")
+# and a time with no review ("T<n> has no review logged at <ts>"). It appends one section to
+# tasks/queued/<project>-t<n>-review-notes.md, or, when that name has an opened: key or has left
+# the queue, to the first -2.md, -3.md and so on that has neither. A new item's front matter is
+# summary "<project>: T<n>'s review notes, the plain notes its PR merged with, for a follow-up",
+# project <project>, priority 3, size S, after "T<n> merged" and from T<n>, then "# T<n>'s review
+# notes"; an item there keeps its own. The section is "## The review of <head8>, <pass or
+# findings>", then "Review: <ts>, head <sha>, <file> (archived at T<n>'s close as
+# tasks/T<n>/scratch/<file below the task directory>)", scratch-<project> for a project added to
+# the task, with no archive for - or a file outside the project's task directory, then for each
+# number "- Note <n> (<change or before>): <the note's first line, less its number and heading
+# marker>" and the rest of its block, indented by four spaces. A note's block starts at the findings
+# file's first line "<n>. ", after one to six # and spaces or none, that holds the word note in any
+# case, and runs to the line before the next heading (a line starting #) or numbered item at the
+# line's start, its trailing blank lines dropped, and is kept to 40 lines, a longer one followed by
+# "(cut at 40 lines; read the rest in the review)". A number with no such line, every number for a
+# file of - or one that cannot be read, has the entry
+# "- Note <n> (<scope>): not found in <file>; read it in the review there", and is also printed as
+# "note <n> of T<n>'s review of <head8> was not found in <file>: its entry says so". A review is
+# recorded once: when a section of any tasks/queued/<project>-t<n>-review-notes*.md names its time
+# on its Review: line, notes prints
+# "already recorded T<n>'s review of <head8> in tasks/queued/<file>" and writes nothing. Else it
+# writes the item and the index, through temporary files, under the ledger's lock, as one commit of
+# those two alone, "chore: queued notes T<n>", and prints "recorded notes <list> of T<n>'s review
+# of <head8> in tasks/queued/<file>".
 # tidy keeps the queue true, as the heartbeat's queue step runs it every 5 minutes, in three steps:
 # it links each item that is not opened, that no other item takes, that waits on nothing (no waits:,
 # every after: met: a plan cites a waiting item for what lands before or after it, so a task that
@@ -144,7 +174,17 @@
 # "no room: the costs give no builder's estimate", "no room: 0.9 GiB free at minor (30%), a
 # builder needs 1.7 GiB", "no room: T312, opened at 14:05, has no worker yet" (the first by task
 # number; "at 2026-11-12 14:05" when not opened today, UTC), else "room for one more task at full
-# (90%): 11.7 GiB of 16.9 GiB free, a builder needs 1.7 GiB". The text is that line, then the
+# (90%): 11.7 GiB of 16.9 GiB free, a builder needs 1.7 GiB". While it fits, list reads the
+# worktree pools of the ready items' projects, each once, in the order its first ready item ranks,
+# until one has a free tree: a git pool always has one (team-open makes a worktree on demand,
+# with no cap), and a treehouse pool has one when `treehouse status --json`, run in the project's
+# primary checkout, reports a slot available or fewer slots than its max_trees (read as treehouse
+# reads it: the top-level key of the checkout's treehouse.toml when there is one, else of
+# ~/.config/treehouse/config.toml, else 16), so team-open's lease can get one; one that does not
+# answer ends the walk too, as if it had one, so its item is named and team-open says what is
+# wrong. The room's line then names each treehouse pool read with none, "; conventioner's pool is
+# full (20 of 20 trees, none free)", and one that did not answer, "; conventioner's pool cannot be
+# read (treehouse status --json did not answer)", in that order. The text is that line, then the
 # index's sections as index writes them but for each waits line's age after it, in parentheses
 # ("waits for Daniel's word (12 days), T7 merged"; "1 day", "under a day"), which the index never
 # shows, so it changes only with the queue. --json prints one line, {schema: "team-queue/1", room:
@@ -155,7 +195,8 @@
 # file)}, the waits line's age, null with no waits), from, opened, takes, alone, guarded, unblocks
 # (how many queued items' after names it), rank (null but for a ready one)}. findings are team-sweep's, each {task:
 # null, kind, session: null, name: null, next, text}: queue-ready while the room fits and an item
-# is ready, "queue: <the room's line>: open <file> (<project>, priority <p>, <size>): <summary,
+# of a project with a free tree is ready, the first such by rank (none while every ready item's
+# pool is full), "queue: <the room's line>: open <file> (<project>, priority <p>, <size>): <summary,
 # cut to 80 characters, the last three dots>; next: team-open --queued <file>", for an item that
 # runs alone "...; it runs alone: hold <project>'s other open tasks (T<a>, T<b>) first; next: ..."
 # while any is open; and queue while there are problems, "queue: <n> problem(s) in tasks/queued/:
@@ -169,6 +210,15 @@
 # then by file. --json prints one line, {schema: "team-queue-waits/1", days, count, says (that
 # first line), history_error (git's reason, as on stderr, else null), waits: [{file, waits,
 # since, days, source}]}. It exits 0 whatever it counts.
+# index, in both forms, and list also warn on stderr of each queued file no task opened whose name,
+# or the branch team-open --queued makes of it, a Bash deny rule matches, of settings/worker.json
+# or of a role's file in settings/ but topic.json, since no queued item opens as a topic
+# (bin/lib/branch-names.jq), as "team-queue: warning: tasks/queued/<file>: the worker deny rule
+# <rule> (<settings file>) matches its name, or the branch team-open --queued makes of it, so
+# workers would be refused calls naming it; rename it" and, when there is one, ", such as to
+# <name>.md". A warning changes no item's state, output or exit code; deny rules that cannot be read
+# are one line on stderr, "team-queue: cannot check the queued names against the workers' deny rules
+# in <directory>", after jq's own, and fail nothing either.
 # A push that fails keeps the commit for the next checkpoint to push, saying so on stderr, and
 # exits 0; a commit that fails (the team home's hooks refuse it) leaves the change written for the
 # next checkpoint to commit, saying so on stderr, and exits 1.
@@ -183,7 +233,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 # shellcheck source=bin/lib/error-view.sh
 source "$TEAM_LIB/error-view.sh"
 
-usage="usage: team-queue index [--check] | set <table> | take T<n> <file>... [--part] | tidy | list [--json] [--plan <file>] | waits [--older <days>] [--json]"
+usage="usage: team-queue index [--check] | set <table> | take T<n> <file>... [--part] | notes T<n> <project> <review ts> <findings file or -> | tidy | list [--json] [--plan <file>] | waits [--older <days>] [--json]"
 queued=$TEAM_HOME/tasks/queued
 index_rel=tasks/queued/index.md
 index=$TEAM_HOME/$index_rel
@@ -336,6 +386,24 @@ edit_index() {
   fi
 }
 
+# Warn on stderr of each queued file no task opened whose name, or the branch team-open --queued
+# makes of it, a worker deny rule matches (bin/lib/branch-names.jq); a check that cannot be made is
+# said there too, and fails nothing: warn_refused
+warn_refused() {
+  local settings
+  settings=$(dirname "$(dirname "$TEAM_LIB")")/settings
+  jq -rn -L "$TEAM_LIB" --slurpfile cards <(cards) '
+    include "branch-names";
+    deny_rules(false) as $rules
+    | $cards[] | select(.keys.opened == null) | .file as $file
+    | (if .keys.size == "S" then "fix" else "feat" end) as $type
+    | ($file | rtrimstr(".md")) as $name
+    | refusing_file($rules; $name) // refusing_slug($rules; $type; "T<n>"; queued_slug($file)) // empty
+    | "team-queue: warning: tasks/queued/\($file): \(rule_label) matches its name, or the branch team-open --queued makes of it, so workers would be refused calls naming it; \(rename_advice($rules; $type; "T<n>"; $name))"' \
+    "$settings"/*.json >&2 ||
+    echo "team-queue: cannot check the queued names against the workers' deny rules in $settings" >&2
+}
+
 # How many files the index lists, as "<n> files": counted
 counted() {
   local n
@@ -395,6 +463,122 @@ edit_take() {
   write_judged "nothing is taken" "the take" --arg task "$take_task" \
     --argjson files "$(printf '%s\n' "${take_files[@]}" | jq -Rnc '[inputs]')" --argjson part "$part" \
     'queue_take($task; $files; $part; $cards; $events; $items)'
+}
+
+# Whether <file>'s front matter holds an opened: key: front_opened <file>
+front_opened() {
+  jq -L "$TEAM_LIB" -Rne 'include "queue"; include "ledger"; [inputs] | queue_front_keys | has("opened")' "$1" >/dev/null
+}
+
+# Run <program> with queue.jq, $project and $task being those notes records for, over stdin's
+# lines when it reads inputs, printing its strings raw: notes_jq <program> [<jq option>...]
+notes_jq() {
+  jq -L "$TEAM_LIB" -Rnr --arg project "$notes_project" --arg task "$notes_task" "${@:2}" \
+    'include "queue"; include "ledger"; '"$1"
+}
+
+# Where notes' section goes, as the queue now is: sets notes_recorded to the item that holds the
+# review at notes_at already, "" when none does, and notes_item to the name of the item to append
+# to, the first of <project>-t<n>-review-notes.md, -2.md and so on that no task opened and that has
+# not left the queue: notes_place
+notes_place() {
+  local k=1 names name
+  local -a items=()
+  names=$({ [[ ! -d $queued ]] || files; } | notes_jq '[inputs] | queue_notes_items($project; $task)[]') ||
+    die "cannot list $notes_task's review-notes items"
+  while IFS= read -r name; do [[ -z $name ]] || items+=("$queued/$name"); done <<<"$names"
+  notes_recorded=''
+  ((${#items[@]} == 0)) || notes_recorded=$(awk -v line="Review: $notes_at, " \
+    'index($0, line) == 1 { name = FILENAME; sub(/.*\//, "", name); print name; exit }' "${items[@]}")
+  while
+    notes_item=$(notes_jq 'queue_notes_name($project; $task; $k)' --argjson k "$k") ||
+      die "cannot name $notes_task's review-notes item"
+    compgen -G "$TEAM_HOME/tasks/T*/queued/$notes_item" >/dev/null ||
+      { [[ -f $queued/$notes_item ]] && front_opened "$queued/$notes_item"; }
+  do
+    k=$((k + 1))
+  done
+}
+
+# One entry for each of the notes <wanted> ("<n>:<scope> ..."), in that order, copied from the
+# findings file <file> in one pass, as notes' paragraph above says, <shown> standing for the file
+# in an entry for a note it does not hold, whose number goes into <missing>, one a line:
+# note_entries <wanted> <file> <shown> <missing>
+note_entries() {
+  SHOWN=$3 awk -v wanted="$1" -v missing="$4" '
+    BEGIN {
+      count = split(wanted, pairs, " ")
+      for (i = 1; i <= count; i++) { split(pairs[i], pair, ":"); number[i] = pair[1]; scope[i] = pair[2]; asked[pair[1]] = 1 }
+    }
+    { sub(/\r$/, "") }
+    /^#/ || /^[0-9]+\. / { open = "" }
+    match($0, /^(#+ +)?[0-9]+\. /) {
+      n = substr($0, 1, RLENGTH)
+      hashes = 0
+      if (match(n, /^#+/)) hashes = RLENGTH
+      sub(/^(#+ +)?/, "", n)
+      sub(/\. $/, "", n)
+      if (hashes <= 6 && (n in asked) && !(n in lines) && tolower($0) ~ /(^|[^a-z0-9_])note([^a-z0-9_]|$)/) {
+        open = n
+        first = $0
+        sub(/^(#+ +)?[0-9]+\. +/, "", first)
+        block[n, ++lines[n]] = first
+        next
+      }
+    }
+    open != "" { block[open, ++lines[open]] = $0 }
+    END {
+      printf "" >missing
+      for (i = 1; i <= count; i++) {
+        n = number[i]
+        entry = "- Note " n " (" scope[i] "): "
+        if (!(n in lines)) {
+          print entry "not found in " ENVIRON["SHOWN"] "; read it in the review there"
+          print n >missing
+          continue
+        }
+        kept = lines[n]
+        while (kept > 1 && block[n, kept] ~ /^[ \t]*$/) kept--
+        print entry block[n, 1]
+        for (k = 2; k <= kept && k <= 40; k++) print (block[n, k] ~ /^[ \t]*$/ ? "" : "    " block[n, k])
+        if (kept > 40) print "    (cut at 40 lines; read the rest in the review)"
+      }
+    }' "$2"
+}
+
+# The item <file> with notes' section appended, or a new item holding it when the file is not
+# there: notes_text <file>
+notes_text() {
+  if [[ -f $1 ]]; then
+    cat -- "$1" && { [[ -z $(tail -c 1 -- "$1") ]] || echo; }
+  else
+    printf '%s\n' --- "summary: $notes_project: $notes_task's review notes, the plain notes its PR merged with, for a follow-up" \
+      "project: $notes_project" "priority: 3" "size: S" "after: $notes_task merged" "from: $notes_task" --- \
+      "# $notes_task's review notes"
+  fi && echo && cat -- "$notes_section"
+}
+
+# Append notes' section to its item, making the item when it is not there, and write the index,
+# under the lock commit_records holds, placed afresh there, what it did said on the descriptor
+# $stdout names (commit_records' stdout is not the command's): edit_notes
+edit_notes() {
+  local target n
+  notes_place
+  if [[ -n $notes_recorded ]]; then
+    echo "already recorded $notes_review in tasks/queued/$notes_recorded" >&"$stdout"
+    return 0
+  fi
+  target=$queued/$notes_item
+  mkdir -p "$queued"
+  if ! { notes_text "$target" >"$target.$$" && mv -f "$target.$$" "$target"; }; then
+    rm -f "$target.$$"
+    die "cannot write $target"
+  fi
+  edit_index
+  echo "recorded notes $notes_list of $notes_review in tasks/queued/$notes_item" >&"$stdout"
+  while IFS= read -r n; do
+    echo "note $n of $notes_review was not found in $notes_shown: its entry says so" >&"$stdout"
+  done <"$notes_missing"
 }
 
 # tidy's judging (queue_tidy) into $plan, NUL-separated: "link", the file, the task and its front
@@ -471,6 +655,49 @@ commit() {
   die "the change is written but not committed; the next checkpoint commits it"
 }
 
+# A treehouse pool's max_trees, read as treehouse v3 reads it in the primary checkout <primary>:
+# from its treehouse.toml when there is one, else from the user's ~/.config/treehouse/config.toml,
+# the top-level key alone, and 16, treehouse's own default, when the file read gives none:
+# max_trees <primary>
+max_trees() {
+  local file=$1/treehouse.toml
+  [[ -f $file ]] || file=$HOME/.config/treehouse/config.toml
+  [[ -f $file ]] || { echo 16 && return 0; }
+  awk '/^[[:space:]]*\[/ { exit }
+    match($0, /^[[:space:]]*max_trees[[:space:]]*=[[:space:]]*[0-9]+/) {
+      value = substr($0, RSTART, RLENGTH); sub(/.*=[[:space:]]*/, "", value); found = 1; exit
+    }
+    END { print (found ? value + 0 : 16) }' "$file"
+}
+
+# The pools with no free tree among the ready items' projects of list's object <list>, read while
+# its room fits, in the order each project's first ready item ranks (queue_pool_order), until one
+# has a free tree: a git pool always has one (team-open makes a worktree on demand), and a
+# treehouse pool has one when treehouse status --json reports a slot available, or fewer slots than
+# max_trees, so treehouse can make one. A treehouse pool with none is {project, full: true, says}
+# in the JSON array printed. A treehouse pool that does not answer is {project, full: false, says},
+# last, and stops the walk, as a project the registry cannot give does, so its item is named and
+# team-open names what is wrong: full_pools <list>
+full_pools() {
+  local project facts primary pool count free max no_tree=()
+  while IFS= read -r project; do
+    facts=$(team_project "$project" 2>/dev/null) || break
+    [[ $(jq -r .pool.provider <<<"$facts") == treehouse ]] || break
+    primary=$(jq -r .path <<<"$facts")
+    if ! pool=$(pool_status "$primary"); then
+      no_tree+=("$(jq -cn --arg project "$project" \
+        '{project: $project, full: false, says: "\($project)'"'"'s pool cannot be read (treehouse status --json did not answer)"}')")
+      break
+    fi
+    max=$(max_trees "$primary")
+    read -r count free < <(jq -rs '"\(length) \(map(select(.status == "available")) | length)"' <<<"$pool")
+    ((free == 0 && count >= max)) || break
+    no_tree+=("$(jq -cn --arg project "$project" --argjson count "$count" --argjson max "$max" \
+      '{project: $project, full: true, says: "\($project)'"'"'s pool is full (\($count) of \($max) tree\(if $max == 1 then "" else "s" end), none free)"}')")
+  done < <(jq -r 'select(.room.fits) | .view_pools[]' "$1")
+  jq -cn '[$ARGS.positional[] | fromjson]' --args ${no_tree[@]+"${no_tree[@]}"}
+}
+
 # list, waits and index --check read alone, so the assistant runs them as the coordinator does.
 read_form=()
 [[ ${1:-} != @(list|waits) && "$*" != "index --check" ]] || read_form=(--read)
@@ -494,6 +721,7 @@ case $command in
       problems=$(queue_jq -r '($items | queue_problem_lines($registry_error)),
         (select($current != ($items | queue_view | queue_index_text)) | "'"$index_rel"': not as team-queue index writes it")') ||
         exit 1
+      warn_refused
       [[ -n $problems ]] || exit 0
       printf '%s\n' "$problems"
       exit 1
@@ -503,6 +731,7 @@ case $command in
     records_edit=edit_index
     commit "chore: queued index" "$index_rel"
     echo "wrote $index_rel: $(counted)"
+    warn_refused
     ;;
   set)
     (($# == 1)) || usage_error "$usage"
@@ -563,6 +792,70 @@ case $command in
       if [[ $part == true ]]; then echo "$take_task builds part of $name"; else echo "took $name for $take_task"; fi
     done
     ;;
+  notes)
+    (($# == 4)) || usage_error "$usage"
+    notes_task=$1 notes_project=$2 notes_at=$3 findings=$4
+    [[ $notes_task =~ ^T[1-9][0-9]*$ ]] || usage_error "task must look like T<n>, got '$notes_task'"
+    task_dir=$(team_project "$notes_project" task_dir) || exit 1
+    events=$(task_event_array "$notes_task")
+    # The review's queued numbers, "<n>:<scope>" each, and what the section says of the review.
+    judged=$(ledger_jq '
+      . as $events
+      | (map(select(.event == "opened")) | first) as $opened
+      | [range(length) | select($events[.] | .event == "review" and .ts == $at)] as $logged
+      | project_reviews($project) as $made
+      | ([$logged[] | select(IN($made[]))] | if . == [] then $logged else . end | last) as $i
+      | if $opened == null then {refused: "\($task) has no opened in the ledger"}
+        elif $i == null then {refused: "\($task) has no review logged at \($at)"}
+        else $events[$i]
+          | [queued_notes] as $notes
+          | [$notes[].n | tostring] as $numbers
+          | {verdict, head, wanted: ([$notes[] | "\(.n):\(.scope)"] | join(" ")),
+             list: ($numbers | if length < 2 then join("") else "\(.[:-1] | join(", ")) and \(last)" end),
+             folder: (if $opened.project == $project then "scratch" else "scratch-\($project)" end)}
+        end' -c --arg task "$notes_task" --arg project "$notes_project" --arg at "$notes_at" <<<"$events") ||
+      die "cannot read $notes_task's review"
+    notes_list='' folder=''
+    json_vars refused=.refused verdict=.verdict head=.head wanted=.wanted notes_list=.list folder=.folder <<<"$judged"
+    [[ -z $refused ]] || die "$refused"
+    notes_review="$notes_task's review of ${head:0:8}"
+    if [[ -z $wanted ]]; then
+      echo "$notes_review queues no note"
+      exit 0
+    fi
+    notes_place
+    if [[ -n $notes_recorded ]]; then
+      echo "already recorded $notes_review in tasks/queued/$notes_recorded"
+      exit 0
+    fi
+    # The findings file as the item names it: below the task directory when it is in one, with
+    # where team-close archives it, else its own path.
+    copied_from=/dev/null notes_shown=- archived=''
+    if [[ $findings != - ]]; then
+      [[ $findings == /* ]] || findings=$PWD/$findings
+      [[ ! -f $findings || ! -r $findings ]] || copied_from=$findings
+      if [[ $findings == *"/$task_dir/"?* ]]; then
+        below=${findings##*"/$task_dir/"}
+        notes_shown=$task_dir/$below
+        archived=" (archived at $notes_task's close as tasks/$notes_task/$folder/$below)"
+      else
+        notes_shown=${findings/#"$HOME/"/"~/"}
+      fi
+    fi
+    notes_section=$(team_mktemp) notes_missing=$(team_mktemp)
+    {
+      printf '## The review of %s, %s\n\nReview: %s, head %s, %s%s\n\n' \
+        "${head:0:8}" "$verdict" "$notes_at" "$head" "$notes_shown" "$archived"
+      note_entries "$wanted" "$copied_from" "$notes_shown" "$notes_missing"
+    } >"$notes_section" || die "cannot copy the notes of $notes_review"
+    NET_ERR=$(team_mktemp)
+    exec {stdout}>&1
+    # shellcheck disable=SC2034 # read by commit_records
+    records_edit=edit_notes
+    # The item is named outside the lock, for the paths to commit; one named afresh under the lock
+    # that these paths miss is the checkpoint's.
+    commit "chore: queued notes $notes_task" "$index_rel" "tasks/queued/$notes_item"
+    ;;
   tidy)
     (($# == 0)) || usage_error "$usage"
     [[ -d $queued ]] || exit 0
@@ -615,13 +908,27 @@ case $command in
     wait "$costs_pid" || true
     wait "$ages_pid" || true
     history_said "$work/git/history"
-    queue_jq -j --rawfile plan "$work/plan" --rawfile costs "$work/costs" --rawfile ages "$work/ages" --arg plan_name "$plan_name" \
-      --argjson json "$json" \
-      '($plan | queue_capacity($plan_name; "team-capacity-plan/1")) as $plan
-      | ($costs | queue_capacity("team-capacity costs --json'"'"'s output"; "team-capacity-costs/1")) as $costs
-      | ($items | queue_waited($ages; now)) as $items
-      | $items | queue_list($plan; $costs; $events; $registry_error; $today)
-      | if $json then tojson + "\n" else queue_list_text($items | queue_view) end'
+    # The object first, with no pool read and the projects whose pools to read, then again with the
+    # pools full_pools names, unless it names none and the object is what was asked for.
+    list_view() {
+      queue_jq -j --rawfile plan "$work/plan" --rawfile costs "$work/costs" --rawfile ages "$work/ages" --arg plan_name "$plan_name" \
+        --argjson json "$1" --argjson full "$2" \
+        '($plan | queue_capacity($plan_name; "team-capacity-plan/1")) as $plan
+        | ($costs | queue_capacity("team-capacity costs --json'"'"'s output"; "team-capacity-costs/1")) as $costs
+        | ($items | queue_waited($ages; now)) as $items
+        | ($items | queue_view) as $view
+        | $items | queue_list($plan; $costs; $events; $registry_error; $today; $full)
+        | if $json == null then . + {view_pools: ($view | queue_pool_order)} | tojson + "\n"
+          elif $json then tojson + "\n" else queue_list_text($view) end'
+    }
+    list_view null '[]' >"$work/list"
+    full_json=$(full_pools "$work/list")
+    if [[ $json == true && $full_json == '[]' ]]; then
+      jq -c 'del(.view_pools)' "$work/list"
+    else
+      list_view "$json" "$full_json"
+    fi
+    warn_refused
     ;;
   waits)
     json=false days=''

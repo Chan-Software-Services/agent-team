@@ -4,7 +4,13 @@
 # Usage: team-merge T<n> [--pr <url>] [--holds <head>]
 # The PR is the task's latest pr event, or --pr, which must be one of the task's pr events (a URL
 # under a moved repo's old owner or its new one, bin/lib/repo-moves.json, naming the same PR); its
-# repo must be a project in projects.toml. Checks first, changing nothing, each failure a reason.
+# repo must be a project in projects.toml.
+# Each step it prints that says to run team-merge again gives it this PR: T<n>, followed by --pr
+# <url> in a task with more than one PR, when the task's latest pr event is another URL's, which
+# team-merge T<n> alone would take (merge_args in bin/lib/ledger.jq, read as the step is said), or
+# when the ledger cannot be read then; a moved head's reason, "run team-merge again", names both
+# only in those cases.
+# Checks first, changing nothing, each failure a reason.
 # Two words may merge it, read from the ledger by merge_authority in bin/lib/ledger.jq (the
 # derivation every reader shares) and tried in this order, the first that holds merging it:
 #   Daniel's per-head word, when a merge-approved event names the PR's url (the latest counts; a
@@ -72,13 +78,16 @@
 #   and every check every merge gets: the PR is open, not a draft, does not conflict, and targets
 #   the project's base; every required check (the base's rules, its protection's and its rulesets'
 #   required checks, gh pr checks --required and the project's required_checks; rules that cannot be
-#   read are refused as GitHub unreadable) is present on the head and passed (a skipped one passes);
-#   no check on the head is failing or pending; agent-review is success on the head: on the team's
-#   own project with the reviewer App on, the App's latest agent-review check run whose head_sha is
-#   the head (review_check in pr_part, bin/lib/team.sh), a commit status or another App's check run
-#   of that name refused as not the App's check, on every word, else the check or status gh pr
-#   checks shows; no commit of the PR carries an agent attribution line, and the list read ends at
-#   the head.
+#   read are refused as GitHub unreadable) is present on the head and passed (a skipped one passes),
+#   a missing one naming the step on a base with a merge queue when the head is behind its base
+#   (pr_part's behind_by) and a required agent-review is not missing on it: run team-catch-up T<n>,
+#   which merges the base into the PR so the check runs on it; no check on the head is failing or
+#   pending, one no merge waits on (bin/lib/advisory-checks) aside unless required; agent-review
+#   is success on the head: on the team's own project with the reviewer App on, the App's latest
+#   agent-review check run whose head_sha is the head (review_check in pr_part, bin/lib/team.sh), a
+#   commit status or another App's check run of that name refused as not the App's check, on every
+#   word, else the check or status gh pr checks shows; no commit of the PR carries an agent
+#   attribution line, and the list read ends at the head.
 # Then, for a project with local_checks, team-checks runs them on the PR's head (fetched from
 # origin) from the primary checkout, labelled "team-merge T<n>" under the heavy-run lock, and each
 # must pass (exit 75: the lock stayed held, try again later), a refusal giving each other one's
@@ -106,34 +115,52 @@
 # stands for a PR read in no queue, or merged at another head than it names, is ended by a dequeued
 # of the head it names, since it left the queue while no team-merge waited. The task's lock,
 # ~/.local/state/agent-team/merge/T<n>.lock, whose file holds the pid of the run that took it, is
-# taken after the local checks, so no process one of them leaves behind holds it, and let go once
-# merged or dequeued is logged: while another team-merge holds it, read before the local checks and
-# again where it is taken, this one prints "team-merge is already landing <url> (pid <n>)" and exits
-# 0, changing nothing; and when the task's events, read again under it, show a merged of the PR
-# another run logged meanwhile, it says so and exits 0, with no second merged, and a queued stands
-# only when it is still the latest of them. It logs queued (url, head, project) and runs team-land
-# --task T<n> <url> <head>, never gh pr merge, showing team-land's lines on stderr; team-land
-# enqueues the PR, holds the word and the checks again before each trial commit's agent-review
-# (--holds below), posts it and waits, and on its outcome:
+# taken after the local checks, or, when a queued stands for the PR, as the run starts, since the
+# run waits on that PR from then on and team-sweep's queue-wait reads the lock (a run that finds it
+# held then tries again before the local checks); the local checks, team-merge's fetches of the PR's
+# branches (a --holds run's included) and the fetch that proves a trial commit under team-land
+# (queue_commit_problems in bin/lib/team.sh) are not given it, so no process one of them leaves
+# behind holds it. It is let go once merged or dequeued is logged, or as the run ends: while
+# another team-merge holds it, found before the local checks and again where it is taken, this one
+# prints "team-merge is already landing <url> (pid <n>)" and exits 0, changing nothing; and when the
+# task's events, read again under it, show a merged of the PR another run logged meanwhile, it says
+# so and exits 0, with no second merged, and a queued stands only when it is still the latest of
+# them. It logs queued (url, head, project) and runs team-land --task T<n> <url> <head>, never
+# gh pr merge, showing team-land's lines on stderr; team-land enqueues the PR, holds the word and
+# the checks again before each trial commit's agent-review (--holds below), posts it and waits, and
+# on its outcome:
 #   merged    the PR's merge commit is the one team-land names, and everything below follows as
 #             after gh pr merge;
 #   dequeued  the queue dropped it, or team-land took it out: dequeued is logged (url, head,
 #             reason, and failed, the failures on the trial commit, when there are any), unless
 #             another team-merge logged one meanwhile and team-land names no failures, and it is
-#             exit 1 naming the reason, each failure and the next step: with a rules failure (a
-#             check the base's rules or the project's required_checks require that never
-#             reported on the trial commit, each said as "<name> was not reported on the trial
-#             merge, which <base>'s rules require", or "which the project's required_checks
-#             require" for one they alone require), to run team-doctor (its merge queue line),
-#             fix the workflow's merge_group trigger or ask Daniel to change the repository's
-#             ruleset, then run team-merge again, the project's required_checks named among what
-#             requires it and what to fix for such a check, and team-doctor and the ruleset left
-#             out with no check the rules require (rules_step in bin/lib/ledger.jq), even beside a
-#             failure of the PR's own, since the trial merge cannot be judged until every
-#             required check runs there;
-#             else with a failure of the PR's own, the builder-merge-base brief, since the trial
-#             merge failed what the head passed; else to run team-merge again once what dropped
-#             it is fixed;
+#             exit 1 naming the reason, each failure and the next step: with a failure of the
+#             PR's own, the builder-merge-base brief, since the trial merge failed what the head
+#             passed, even beside a rules failure, since the queue cancels the rest of a trial
+#             commit it gives up, so a roll-up whose shards it cancelled reads as the rules' once
+#             no run is open, and a rules gap that is real shows alone on the round's new head;
+#             else with a rules failure (a check the base's rules or the project's
+#             required_checks require that never reported on the trial commit, each said as
+#             "<name> was not reported on the trial merge, which <base>'s rules require", or
+#             "which the project's required_checks require" for one they alone require), to run
+#             team-doctor (its merge queue line), fix the workflow's merge_group trigger or ask
+#             Daniel to change the repository's ruleset, then run team-merge again, the project's
+#             required_checks named among what requires it and what to fix for such a check, and
+#             team-doctor and the ruleset left out with no check the rules require (rules_step in
+#             bin/lib/ledger.jq), since the trial merge cannot be judged until every required
+#             check runs there; a required check not reported while a workflow run of the trial
+#             commit was still open (team-ci-wait's infrastructure, as a roll-up whose shards
+#             waited for a runner) is said as "<name> was not reported on the trial merge while a
+#             workflow run there was still open, as infrastructure", with no rules step; else,
+#             when GitHub's reason is checks_timed_out (the queue's check timeout) or at least
+#             one failure is infrastructure of kind queued or missing and every other is one
+#             too or a roll-up, so the checks waited on runners and a plain run again meets the
+#             same wait, "the runners are behind, with nothing of the PR's to fix: tell Daniel,
+#             who may raise the check timeout of <repo>'s merge queue while the backlog stands,
+#             and run team-merge T<n> again once they say the runners are back", ending as
+#             team-next --ci's infrastructure end does (runner_backlog and runner_step in
+#             bin/lib/ledger.jq, which team-next --ci's merge line and team-sweep's merge-due
+#             read too); else to run team-merge again once what dropped it is fixed;
 #   waiting   team-land's deadline came, or the team holds offline: it is exit 75, saying to run
 #             team-merge again with run_in_background, and whether the PR, read again, is still
 #             in the queue, merged, or unread; nothing more is logged for those, and a PR in no
@@ -172,17 +199,17 @@
 # checkpoint commits with the records; a story that reads so already is said and left. A story that
 # cannot be marked (no such file, no front matter, a pr: line that is no [...] list) is said on
 # stderr with why; the merge stands and the exit stays 0. Then, on the default word
-# only, team-post posts one message to the task's thread and one to #coordinator: the task, the PR's
+# only, team-post posts one message to the task's thread and none to #coordinator (the posted
+# digest, bin/team-digest, lists the merge in #assistant): the task, the PR's
 # URL, the approval it merged on ("on the plan you approved," Daniel's message as a link, its guild
 # the one team-inbox keeps in inbox.json, else #coordinator's channel's, its channel the one the
 # message was read in, with none the message named and a line on stderr saying why; or "on the plan
 # the coordinator approved at <ts>"), the merge commit, and how to revert: the PR page's Revert
 # button, or on the base git revert -m 1 <merge> for a merge, git revert <merge> for a squash, and
 # for a rebase git revert <merge>~<n>..<merge>, the PR's n commits less its merges; with no thread,
-# it posts to #coordinator alone, saying so on stderr. A post that fails (Discord refuses it, or
-# team-post refuses on a fenced machine) is said on stderr, naming where, with its full text, for
-# the coordinator to post with team-post; the merge stands and the exit stays 0. A per-head merge
-# posts nothing.
+# it posts nothing, saying so on stderr. A post that fails (Discord refuses it, or team-post
+# refuses on a fenced machine) is said on stderr with its full text, for the coordinator to post
+# with team-post; the merge stands and the exit stays 0. A per-head merge posts nothing.
 # Then, when the project's primary checkout is the code checkout this runs from, that checkout
 # follows the base, so merged code reaches the scripts: on the base branch and clean (untracked
 # files aside), it is fast-forwarded to origin's, said on one line; on another branch or a
@@ -248,6 +275,41 @@ else
     die "$url is not one of $task's pr events:"$'\n'"$(jq -r '.[] | select(.event == "pr") | "  \(.url)"' <<<"$events")"
 fi
 
+# The latest queued, dequeued or merged of the PR among the task's events (a JSON array) on stdin,
+# or nothing: latest_queue_event <url>
+latest_queue_event() {
+  jq -c --arg url "${1%/}" '[.[] | select(.event | IN("queued", "dequeued", "merged"))
+    | select((.url | strings | rtrimstr("/")) == $url)] | last // empty'
+}
+
+# The task's lock, under which one run at a time lands the task's PR through the merge queue.
+lock=$HOME/.local/state/agent-team/merge/$task.lock lock_fd=''
+# Takes it, its file then naming this run's pid; fails when another run holds it, keeping no
+# descriptor of it, since a reader counts every process that has the file open (merge_lock_held):
+# take_lock
+take_lock() {
+  mkdir -p "${lock%/*}" || die "cannot make ${lock%/*}"
+  exec {lock_fd}>>"$lock" || die "cannot open $lock"
+  if ! flock -n "$lock_fd"; then
+    exec {lock_fd}>&-
+    lock_fd=''
+    return 1
+  fi
+  export TEAM_MERGE_LOCK_FD=$lock_fd
+  echo $$ >"$lock" || die "cannot write $lock"
+}
+# A PR a queued stands for is in the queue already, as far as the ledger shows, so this run waits
+# on it from here, through its reads of GitHub and its local checks: it takes the lock now, so no
+# reader takes the PR for one nobody waits on. A run that finds it held goes on and tries again
+# below, before the local checks, where it ends as any second run does if another run holds it
+# still. Not with --holds, which team-land runs under the lock.
+if [[ -z $holds ]]; then
+  standing_url=$(jq -r .url <<<"$pr")
+  if latest_queue_event "$standing_url" <<<"$events" | jq -e '.event == "queued"' >/dev/null; then
+    take_lock || true
+  fi
+fi
+
 scratch=$(team_mktemp -d)
 
 # The PR as team-state sees it: the repo, the project, the head and the checks by bucket.
@@ -280,6 +342,20 @@ later() {
 jq_failed() {
   die "PR #$number cannot be checked: jq failed${1:+ (exit $1)}, so nothing changed"
 }
+# What a step that says to run team-merge again gives it to act on this PR (merge_args in
+# bin/lib/ledger.jq), read from the ledger as it stands when the step is said, since a PR may be
+# logged while this run waits; when the ledger cannot be read, --pr too, which team-merge takes for
+# any PR of the task's pr events.
+merge_target() {
+  task_event_array "$task" | ledger_jq 'merge_args($url)' -r --arg url "${url%/}" || echo "$task --pr ${url%/}"
+}
+# The step a head that moved is refused with, naming the task and PR only where merge_target does
+# more than name the task.
+run_again() {
+  local target
+  target=$(merge_target)
+  if [[ $target == "$task" ]]; then echo "run team-merge again"; else echo "run team-merge $target again"; fi
+}
 # Each line jq prints is one reason more of the list <name>: add_reasons <name> <jq arguments>...
 add_reasons() {
   local -n add_to=$1
@@ -304,8 +380,7 @@ elif ! github "$scratch" pr pr view "$number" --repo "$repo" --json isDraft,merg
 else
   head=$(jq -r .head <<<"$facts") branch=$(jq -r .headRefName "$scratch/pr")
   state=$(jq -r .state <<<"$facts")
-  standing=$(jq -c --arg url "${url%/}" '[.[] | select(.event | IN("queued", "dequeued", "merged"))
-    | select((.url | strings | rtrimstr("/")) == $url)] | last | select(.event == "queued")' <<<"$events") || jq_failed $?
+  standing=$(latest_queue_event "$url" <<<"$events" | jq -c 'select(.event == "queued")') || jq_failed $?
   if [[ $state == merged && -n $standing && $(jq -r .head <<<"$standing") == "$head" ]]; then landed=1; fi
   if [[ -z $landed ]]; then
     [[ $state == open ]] || merge_reasons+=("PR #$number is $state, not open")
@@ -349,7 +424,7 @@ else
   fi
   [[ $(jq -r .base <<<"$facts") == "$base" ]] || merge_reasons+=("PR #$number targets $(jq -r .base <<<"$facts"), not $project's base $base")
   [[ -z $holds || $holds == "$head" ]] || merge_reasons+=("PR #$number's head is ${head:0:7}, not ${holds:0:7}, the head --holds names")
-  [[ $(jq -r .headRefOid "$scratch/pr") == "$head" ]] || merge_reasons+=("the head moved while it was read (${head:0:7}, then $(jq -r '.headRefOid[:7]' "$scratch/pr")); run team-merge again")
+  [[ $(jq -r .headRefOid "$scratch/pr") == "$head" ]] || merge_reasons+=("the head moved while it was read (${head:0:7}, then $(jq -r '.headRefOid[:7]' "$scratch/pr")); $(run_again)")
   # agent-review is the reviewer App's check run on the team's own project with the App on
   # (review_check, from pr_part), else the check or status of that name gh pr checks shows.
   # A PR not open has no rules read, and is refused as not open; rules that cannot be read are a
@@ -362,10 +437,18 @@ else
     fi
     echo '{"required": []}' >"$scratch/rules"
   fi
-  while IFS= read -r line; do merge_reasons+=("$line"); done < <(jq -r --slurpfile rules "$scratch/rules" '
+  # A required check missing on a head behind a queued base is one the base newly requires, which
+  # runs only on a commit pushed since: team-catch-up merges the base for it (the queue needs no
+  # other catch-up), but not while agent-review is missing, which no merge's run brings and for
+  # which team-catch-up refuses the head.
+  while IFS= read -r line; do merge_reasons+=("$line"); done < <(jq -r --slurpfile rules "$scratch/rules" --arg task "$task" '
     ((.required + [$rules[0].required[].context]) | unique) as $required
     | (.checks.passed + .checks.failing + .checks.pending) as $present
-    | ($required[] | select(IN($present[]) | not) | "required check \(.) is missing on the head"),
+    | [$required[] | select(IN($present[]) | not)] as $missing
+    | (if .queue != null and (.behind_by // 0) > 0 and (any($missing[]; . == "agent-review") | not) then
+        ", which is \(.behind_by) commit\(if .behind_by == 1 then "" else "s" end) behind \(.base): run team-catch-up \($task), which merges \(.base) into the PR so the check runs on it"
+       else "" end) as $catch_up
+    | ($missing[] | "required check \(.) is missing on the head\($catch_up)"),
       ([$required[] | select(IN($present[]))] - .checks.passed | .[] | "required check \(.) has not passed on the head"),
       (.checks.failing | select(length > 0) | "checks failing on the head: \(join(", "))"),
       (.checks.pending | select(length > 0) | "checks pending on the head: \(join(", "))"),
@@ -445,7 +528,7 @@ word_from() {
 primary=$(team_project "$project" path) fetched='' fetch_error=''
 fetch_pr() {
   if [[ -z $fetched ]]; then
-    if git -C "$primary" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" \
+    if without_merge_lock git -C "$primary" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" \
       "+refs/heads/$base:refs/remotes/origin/$base" 2>"$scratch/fetch-error"; then
       fetched=ok
     else
@@ -680,7 +763,7 @@ refuse_on_problems() {
     exit 1
   fi
   if [[ -n $entry && -n $untold ]]; then
-    echo "team-merge: PR #$number is left in the merge queue, since whether its merge holds cannot be told now: run team-merge $task again" >&2
+    echo "team-merge: PR #$number is left in the merge queue, since whether its merge holds cannot be told now: run team-merge $(merge_target) again" >&2
   elif [[ -n $entry ]]; then
     if why=$(dequeue_pr "$pr_id"); then
       why=$(printf '%s; ' "${reasons[@]}" | tr '\n' ' ' | tr -s ' ')
@@ -713,19 +796,25 @@ refuse_on_problems
 # --holds ends here: the word and the checks hold, and nothing was changed.
 [[ -z $holds ]] || exit 0
 
-# Through the queue, one team-merge lands a task's PR at a time, under the task's lock, whose file
-# holds the pid of the run that took it. A run that finds it held says who holds it and ends, so
-# two waits never post on the same trial commit: here, before the local checks, read without
-# taking it (merge_lock_held), so a second run does not run them only to find it held, and again
-# where the lock is taken, after them.
-landing='' lock=$HOME/.local/state/agent-team/merge/$task.lock
+# Through the queue, one team-merge lands a task's PR at a time, under the task's lock. A run
+# that finds it held says who holds it and ends, so two waits never post on the same trial commit:
+# here, before the local checks, so a second run does not run them only to find it held, and again
+# where the lock is taken, after them. For a PR a queued stands for, a run that did not get the lock
+# as it started takes it here, since the one that held it may have ended with the PR still queued;
+# for any other it is only read here, without taking it (merge_lock_held). A run that holds it
+# already skips both.
+landing=''
 already_landing() {
   echo "team-merge is already landing $url (pid $(grep -m1 -E '^[0-9]+$' "$lock" || echo unknown))"
   exit 0
 }
 if [[ -n $queue || -n $landed ]]; then
   landing=1
-  ! merge_lock_held "$task" || already_landing
+  if [[ -z $standing ]]; then
+    ! merge_lock_held "$task" || already_landing
+  else
+    [[ -n $lock_fd ]] || take_lock || already_landing
+  fi
 fi
 
 # The project's local checks, last since they are the slowest: team-checks runs them in a detached
@@ -735,13 +824,13 @@ local_checks=()
 if [[ -z $landed ]]; then mapfile -t local_checks < <(team_project "$project" local_checks | jq -r '.[]'); fi
 if ((${#local_checks[@]})); then
   primary=$(team_project "$project" path)
-  if ! git -C "$primary" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>"$scratch/fetch-error" ||
+  if ! without_merge_lock git -C "$primary" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>"$scratch/fetch-error" ||
     ! git -C "$primary" cat-file -e "$head^{commit}" 2>/dev/null; then
     later merge_reasons "the head ${head:0:7} cannot be fetched into $primary for the local checks: $(grep -m1 . "$scratch/fetch-error" || echo "origin's $branch is elsewhere")"
     refuse_on_problems
   fi
   rc=0
-  "$(dirname "$TEAM_LIB")/team-checks" "$project" "$head" --from "$primary" --label "team-merge $task" >"$scratch/checks" || rc=$?
+  without_merge_lock "$(dirname "$TEAM_LIB")/team-checks" "$project" "$head" --from "$primary" --label "team-merge $task" >"$scratch/checks" || rc=$?
   if ((rc)); then
     why="the local checks did not pass on the head ${head:0:7} (team-checks exit $rc):"$'\n'"$({ grep -v "' passed on the head " "$scratch/checks" || true; } | sed 's/^/    /')"
     # Exit 75: team-checks could not run them now (the heavy-run lock stayed held), and nothing failed.
@@ -750,7 +839,7 @@ if ((${#local_checks[@]})); then
   if github "$scratch" again pr view "$number" --repo "$repo" --json headRefOid; then
     moved=$(jq -r .headRefOid "$scratch/again")
     [[ $moved == "$head" ]] ||
-      merge_reasons+=("the head moved while the local checks ran (${head:0:7}, then ${moved:0:7}); run team-merge again")
+      merge_reasons+=("the head moved while the local checks ran (${head:0:7}, then ${moved:0:7}); $(run_again)")
   else
     later merge_reasons "GitHub cannot be read after the local checks: $(<"$scratch/error")"
   fi
@@ -769,21 +858,12 @@ fi
 
 if [[ -n $landing ]]; then
   # The lock, held until the PR's merged or dequeued is logged and by the team-land this run
-  # starts: taken only now, after the local checks, so no process one of them leaves behind
-  # inherits its descriptor and holds the lock past this run.
-  mkdir -p "${lock%/*}"
-  exec {lock_fd}>>"$lock"
-  flock -n "$lock_fd" || already_landing
-  echo $$ >"$lock"
-  # The task's latest queued, dequeued or merged of the PR, read from the ledger now, or nothing.
-  latest_queue_event() {
-    task_event_array "$task" | jq -c --arg url "${url%/}" '[.[] | select(.event | IN("queued", "dequeued", "merged"))
-      | select((.url | strings | rtrimstr("/")) == $url)] | last // empty'
-  }
+  # starts: taken now, after the local checks, unless this run holds it already.
+  [[ -n $lock_fd ]] || take_lock || already_landing
   # What was read before the lock may be another run's by now: a merged of the PR that run logged
   # since ends this one, with no second merged, and a queued stands only when it is still the
   # latest, so a dequeued that run logged since is followed by this run's queued before it lands.
-  latest=$(latest_queue_event) || jq_failed $?
+  latest=$(task_event_array "$task" | latest_queue_event "$url") || jq_failed $?
   if [[ $(jq -r '.event // empty' <<<"$latest") == merged ]]; then
     echo "team-merge: another team-merge logged PR #$number merged while this one read it: nothing more to do"
     exit 0
@@ -826,9 +906,9 @@ if [[ -n $landing ]]; then
   if ! outcome=$(jq -er 'select(.schema == "team-land/1") | .outcome | strings' <<<"$landed_as" 2>/dev/null); then
     if out_of_queue; then
       log_dequeued "team-land ended with no result (exit $rc); PR #$number is in no merge queue"
-      die "team-land ended with no result (exit $rc), and PR #$number is in no merge queue: run team-merge $task again"
+      die "team-land ended with no result (exit $rc), and PR #$number is in no merge queue: run team-merge $(merge_target) again"
     fi
-    die "team-land ended with no result (exit $rc), so whether PR #$number is in the queue is not known: run team-merge $task again"
+    die "team-land ended with no result (exit $rc), so whether PR #$number is in the queue is not known: run team-merge $(merge_target) again"
   fi
   reason=$(jq -r '.reason // "team-land gave no reason"' <<<"$landed_as")
   case $outcome in
@@ -841,7 +921,7 @@ if [[ -n $landing ]]; then
       # and took the PR out, or one that found it out of the queue. That one stands for this
       # leaving of the queue, and no second is logged, unless team-land's result has failures,
       # which the readers need on the latest dequeued to send the PR back to the builder.
-      latest=$(latest_queue_event) || jq_failed $?
+      latest=$(task_event_array "$task" | latest_queue_event "$url") || jq_failed $?
       if [[ $(jq -r '.event // empty' <<<"$latest") == dequeued ]] && jq -e '(.failed // []) == []' <<<"$landed_as" >/dev/null; then
         echo "team-merge: PR #$number's dequeued is logged already, by another team-merge" >&2
       else
@@ -851,18 +931,23 @@ if [[ -n $landing ]]; then
         echo "team-merge: the merge queue dropped PR #$number, which is not merged: $reason"
         jq -r --arg base "$base" '.failed // [] | .[] | if .class == "rules" then "  \(.name) was not reported on the trial merge, which "
             + (if (.source // "rules") == "rules" then "\($base)\u0027s rules require" else "the project\u0027s required_checks require" end)
+          elif .kind == "missing" then "  \(.name) was not reported on the trial merge while a workflow run there was still open, as \(.class)"
           else "  \(.name) failed on the trial merge"
             + (if .class == "pr" then "" else " as \(.class)" end)
             + (if (.step // "") == "" then "" else " (\(.step))" end)
             + (if (.link // "") == "" then "" else ": \(.link)" end) end' <<<"$landed_as"
-        # A rules drop comes first: the trial merge cannot be judged until every required check
-        # runs there, so even beside a failure of the PR's own it is no merge-base round.
-        if jq -e 'any(.failed // [] | .[]; .class == "rules")' <<<"$landed_as" >/dev/null; then
-          echo "  $(ledger_jq '.failed // [] | rules_step($repo; $task)' -r --arg repo "$repo" --arg task "$task" <<<"$landed_as")"
-        elif jq -e 'any(.failed // [] | .[]; .class == "pr")' <<<"$landed_as" >/dev/null; then
+        # A failure of the PR's own comes first, even beside a rules failure: the queue cancels the
+        # rest of a trial commit it gives up, so a roll-up whose shards it cancelled reads as the
+        # rules' once no run is open, and a rules gap that is real shows alone on the round's head.
+        if jq -e 'any(.failed // [] | .[]; .class == "pr")' <<<"$landed_as" >/dev/null; then
           echo "  the trial merge failed what the head ${head:0:7} passed: render team-brief $task builder-merge-base for the builder, then a rereview"
+        elif jq -e 'any(.failed // [] | .[]; .class == "rules")' <<<"$landed_as" >/dev/null; then
+          echo "  $(ledger_jq '.failed // [] | rules_step($repo; $merge)' -r --arg repo "$repo" --arg merge "$(merge_target)" <<<"$landed_as")"
+        elif ledger_jq runner_backlog -e <<<"$landed_as" >/dev/null; then
+          # Runners behind (team-land enqueued once more already when only infrastructure failed).
+          echo "  $(ledger_jq 'runner_step($repo; $merge)' -r --arg repo "$repo" --arg merge "$(merge_target)" <<<"$landed_as")"
         else
-          echo "  run team-merge $task again once what dropped it is fixed"
+          echo "  run team-merge $(merge_target) again once what dropped it is fixed"
         fi
       } >&2
       exit 1
@@ -871,13 +956,13 @@ if [[ -n $landing ]]; then
       echo "team-merge: $reason" >&2
       if out_of_queue; then
         log_dequeued "$reason; PR #$number is in no merge queue"
-        echo "team-merge: PR #$number is in no merge queue: run team-merge $task again with run_in_background to enqueue it" >&2
+        echo "team-merge: PR #$number is in no merge queue: run team-merge $(merge_target) again with run_in_background to enqueue it" >&2
       elif [[ $after == queued ]]; then
-        echo "team-merge: the PR is still in the queue: run team-merge $task again with run_in_background to go on waiting" >&2
+        echo "team-merge: the PR is still in the queue: run team-merge $(merge_target) again with run_in_background to go on waiting" >&2
       elif [[ $after == unread ]]; then
-        echo "team-merge: whether PR #$number is still in the queue is not known, GitHub unread: run team-merge $task again with run_in_background to go on waiting" >&2
+        echo "team-merge: whether PR #$number is still in the queue is not known, GitHub unread: run team-merge $(merge_target) again with run_in_background to go on waiting" >&2
       else
-        echo "team-merge: PR #$number is merged by now: run team-merge $task again, which logs how it ended" >&2
+        echo "team-merge: PR #$number is merged by now: run team-merge $(merge_target) again, which logs how it ended" >&2
       fi
       exit 75
       ;;
@@ -894,7 +979,7 @@ if [[ -n $landing ]]; then
       fi
       die "team-land refused PR #$number: $reason"
       ;;
-    *) die "team-land ended $outcome, which is no outcome of its: check PR #$number on GitHub, then run team-merge $task again" ;;
+    *) die "team-land ended $outcome, which is no outcome of its: check PR #$number on GitHub, then run team-merge $(merge_target) again" ;;
   esac
 else
   gh pr merge "$number" --repo "$repo" "--$method" --match-head-commit "$head" >&2 ||
@@ -934,7 +1019,10 @@ jq -n --arg task "$task" --arg url "$url" --arg merge "$merge" --arg head "$head
 # Pushed now, before the steps that follow, so none of them failing can keep it off origin.
 ledger_push
 # The merge is logged: the task's lock is let go, so nothing the steps below start holds it.
-if [[ -n $landing ]]; then exec {lock_fd}>&-; fi
+if [[ -n $lock_fd ]]; then
+  exec {lock_fd}>&-
+  unset TEAM_MERGE_LOCK_FD
+fi
 
 # Mark the backlog file <file> done with PR <number> in its front matter, in place: status: done,
 # and the number added to pr: unless there; prints changed or unchanged, or fails saying why on
@@ -1002,9 +1090,11 @@ if [[ -n $story ]]; then
 fi
 
 # On the default word, Daniel hears of the merge at once, with how to revert it: one post in the
-# task's thread and one in #coordinator, through team-post. A post that fails is said on stderr
-# with its text, for the coordinator to post; the merge stands and the exit stays 0.
-if [[ $word == default ]]; then
+# task's thread, through team-post, and the posted digest's Merged section. A post that fails is
+# said on stderr with its text, for the coordinator to post; the merge stands and the exit stays 0.
+if [[ $word == default && -z $thread ]]; then
+  echo "team-merge: $task has no Discord thread, so Daniel hears of the merge in the posted digest alone" >&2
+elif [[ $word == default ]]; then
   if [[ -n $message ]]; then
     # Daniel's message as a link, which needs the guild: the one team-inbox keeps in inbox.json,
     # else Discord's.
@@ -1017,7 +1107,7 @@ if [[ $word == default ]]; then
       on="the plan you approved, https://discord.com/channels/$guild/$channel/$message"
     else
       on="the plan you approved, $by"
-      echo "team-merge: the posts name Daniel's message without a link: Discord named no guild for #coordinator: $(grep -m 1 . "$scratch/guild" 2>/dev/null || echo "its channel names none")" >&2
+      echo "team-merge: the post names Daniel's message without a link: Discord named no guild for #coordinator: $(grep -m 1 . "$scratch/guild" 2>/dev/null || echo "its channel names none")" >&2
     fi
   else
     on=$by
@@ -1036,18 +1126,10 @@ if [[ $word == default ]]; then
   printf '%s\n' "$task${title:+ $title}: merged $url on $on" \
     "Merge commit: $merge on $base." \
     "To revert: the Revert button on the PR's page opens a revert PR; or, on $base, $revert." >"$scratch/post"
-  # post <where> <team-post's arguments before --file>...
-  post() {
-    TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-post" "${@:2}" --file "$scratch/post" >/dev/null 2>"$scratch/post-error" && return 0
-    echo "team-merge: PR #$number is merged, but its post to $1 failed ($(grep -m 1 . "$scratch/post-error" || echo "team-post failed")); post this text with team-post ${*:2} --file <its file>:" >&2
+  if ! TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-post" "$task" --file "$scratch/post" >/dev/null 2>"$scratch/post-error"; then
+    echo "team-merge: PR #$number is merged, but its post to the task's thread $thread failed ($(grep -m 1 . "$scratch/post-error" || echo "team-post failed")); post this text with team-post $task --file <its file>:" >&2
     cat "$scratch/post" >&2
-  }
-  if [[ -n $thread ]]; then
-    post "the task's thread $thread" "$task"
-  else
-    echo "team-merge: $task has no Discord thread, so Daniel hears of the merge in #coordinator alone" >&2
   fi
-  post "#coordinator $COORDINATOR_CHANNEL" --coordinator
 fi
 
 # The code checkout this runs from, when it is the merged project's primary checkout, follows the
