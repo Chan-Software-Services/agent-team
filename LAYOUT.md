@@ -14,6 +14,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `bin/hooks/`: the sessions' hooks.
     - `git/`: git's hooks for the code checkout.
     - `records-git/`: git's hooks for the team home.
+    - `reply-scan`: the outbound content scan of the coordinator's and the assistant's Discord replies and edits, a PreToolUse guard on the Discord plugin's `reply` and `edit_message` that runs `bin/lib/content-scan.sh`'s checks, the assistant's for secrets alone.
   - `bin/lib/`: the shared library.
     - `advisory-checks`: the checks of the team's own project that no merge waits on, one `<workflow file> <check name>` line each, a committed constant, which `team-ci-wait` and `pr_part` pass over (`sops/merging.md`).
     - `branch-names.jq`: the workers' Bash deny rules matched against a branch or a queued file's name as Claude Code matches them, a name without the matched words, and the slug a queued file's name gives, for `team-open`, which refuses such a name, and `team-queue`, which warns of such a file.
@@ -176,7 +177,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `discord-threads.bash`: the fake Discord of the thread archive's tests, its threads, the bot's user, their archiving and the team home's `waiting.json`.
     - `docker.bash`: the opt-in stub `docker`.
     - `fake-opencode.mjs`: enough of `opencode run` for the `gate-agent` probe's tests, running the wrapper's plugins as opencode 1 does, or none of them.
-    - `guard-corpus.bash`: the guard corpus's runner, which `tests/guard-corpus.bats` and `tests/guard-injection.bats` share: each role's settings, session and plan of hook runs, the sessions' world, its states and its fake Discord.
+    - `guard-corpus.bash`: the guard corpus's runner, which `tests/guard-corpus.bats` and `tests/guard-injection.bats` share: each role's settings, session and plan of hook runs, the sessions' world, its states, its fake Discord, and the content scanner's made-up values files and placeholders.
     - `opencode-driver.mjs`: calls `opencode-guard.js`'s handler on one tool call as opencode 1 does, for `tests/opencode-gate.bats` and the gate's cases in `tests/guard-injection.bats`.
     - `shell_source.py`: the lexer of the tests' shell source that `tests/guard-paths` and `tests/bound-kills` share.
     - `signals.bash`: a script ended by TERM, HUP or INT in the middle of a stub's call, for the tests that show it leaves no temporary file.

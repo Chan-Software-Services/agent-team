@@ -1322,6 +1322,7 @@ lease-fence --assistant 60
 lease-fence --coordinator 60
 lease-fence 60
 ops-log 30
+reply-scan 30
 scratch-only-edits 30
 session-records-guard 10"
   # The check names the file and the hook of each entry left open.
@@ -1338,14 +1339,17 @@ $bad: c-guard: timeout is 121, not a whole number of seconds from 1 to 120"
 
 # The assistant's guards (T328): on each of the Discord plugin's five tools, its own lease fence
 # and the Discord guard that keeps it in #assistant; on Bash, its own lease fence and the worker
-# guard. Each named hook is an executable of bin/hooks/.
-@test "the assistant's settings run lease-fence --assistant and assistant-discord-guard on every Discord tool, and lease-fence --assistant and command-guard on Bash" {
+# guard; on reply and edit_message, the outbound content scan. Each named hook is an executable of
+# bin/hooks/.
+@test "the assistant's settings run lease-fence --assistant and assistant-discord-guard on every Discord tool, lease-fence --assistant and command-guard on Bash, and reply-scan on reply and edit_message" {
   assert_equal "$(jq -c '.hooks.PreToolUse | map({matcher: (.matcher | split("|") | sort),
       hooks: [.hooks[] | .command | sub("^\"@TEAM_CODE@/bin/hooks/"; "") | sub("\""; "")]})' "$REPO_ROOT/assistant.settings.json")" \
     "$(jq -cn '[{matcher: ["reply", "react", "edit_message", "fetch_messages", "download_attachment"]
         | map("mcp__plugin_discord_discord__" + .) | sort, hooks: ["lease-fence --assistant", "assistant-discord-guard"]},
-      {matcher: ["Bash"], hooks: ["lease-fence --assistant", "command-guard"]}]')"
-  [[ -x $REPO_ROOT/bin/hooks/assistant-discord-guard && -x $REPO_ROOT/bin/hooks/lease-fence && -x $REPO_ROOT/bin/hooks/command-guard ]]
+      {matcher: ["Bash"], hooks: ["lease-fence --assistant", "command-guard"]},
+      {matcher: ["reply", "edit_message"] | map("mcp__plugin_discord_discord__" + .) | sort, hooks: ["reply-scan"]}]')"
+  [[ -x $REPO_ROOT/bin/hooks/assistant-discord-guard && -x $REPO_ROOT/bin/hooks/lease-fence && -x $REPO_ROOT/bin/hooks/command-guard &&
+    -x $REPO_ROOT/bin/hooks/reply-scan ]]
 }
 
 # Whether one of the Bash deny rules in <settings file> matches <command> in one of its

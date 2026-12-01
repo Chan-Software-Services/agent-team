@@ -408,6 +408,17 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "mcp__plugin_discord_discord__reply|mcp__plugin_discord_discord__edit_message",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"@TEAM_CODE@/bin/hooks/reply-scan\"",
+            "onFailure": "block",
+            "timeout": 30
+          }
+        ]
       }
     ]
   }

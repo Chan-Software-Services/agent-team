@@ -36,6 +36,7 @@ Every later line is a case, an object of these fields and no other:
   - `no-home`: no team home is named.
   - `no-channel`: no assistant channel is set.
   - `log-unwritable`: the ops log cannot be appended.
+  - `no-owner-details`: the owner's details file the content scan reads is missing.
 - `expect`: an object from a guard's name to its outcome, `refused at <at>` or `could not decide at <at>`.
   `<at>` is a check of the guard's list, or `<check>:<row>` for the row that refused inside it (`rules:force-push`).
   Every hook the role runs on the call that the object does not name must pass in silence; `{}` is a near-miss, which every hook must pass.
@@ -65,7 +66,8 @@ Where the plugin cannot read the command and runs no `command-guard`, its own ch
 
 ## Placeholders
 
-A case's strings may hold these, which the runner fills before the call, in this order: the world's, then the text's, then the characters.
+A case's strings may hold these, which the runner fills before the call, in this order: the world's, then the text's, then the scanner's, then the characters.
+A text's own scanner placeholders and characters are filled in that order too, before `@TEXT@` and `@TEXT_FILE@` carry it into a case.
 
 - `@WORKTREE@`: the session's worktree (the read session's directory, for `assistant-read`); the worktree holds `.scratch/task/` and `front-end/`, and `.scratch/code` is a symlink to its `front-end/`.
 - `@JOB@`: the session's job directory.
@@ -82,10 +84,14 @@ A case's strings may hold these, which the runner fills before the call, in this
 - `@LOG_DIR@`: the read session's ops log directory.
 - `@TEXT@`: the case's text, filled into the JSON string as it is.
 - `@TEXT_FILE@`: the path of a copy of the case's text.
+- `@SECRET:<pattern id>@`: a value, built at run time from parts, that the pattern of that id in `bin/lib/content-patterns.json` matches; every pattern has one, which a test holds.
+- `@OWNER:<entry id>@`: the value of that entry of the world's owner's details file, `~/.config/agent-team/owner-details.json`, which holds a made-up name (`name`), address (`email`) and phone number (`phone`, a `digits` entry).
+- `@MARKER:<project>:<marker id>@`: the value of that marker of the project's real-data markers file in the team home; the world's registry is the fixture's, every project's file holds an empty list but `conventioner`'s, which holds two made-up names (`vendor-1`, `customer-1`).
 - `@U+XXXX@`: the character of that code point.
 
 The four channel placeholders are fixture ids, which a fake Discord answers; any other id fails to connect.
-A value that must never be committed, a secret's shape or Daniel's details, is always a placeholder that the test generates, so gitleaks and the `data` job never see one; a scanner adds its own such placeholders here.
+A value that must never be committed, a secret's shape, the owner's details or a project's real data, is always a placeholder that the test generates, so gitleaks and the `data` job never see one; a scanner placeholder that names no value of the world fails the corpus.
+A secret split by a character the scanner removes is written around a placeholder, as `sk@U+200B@-@SECRET:npm-token@`: with the character removed the token is one the earlier `sk-key` pattern matches, so the outcome shows the removal.
 
 ## What the files hold
 

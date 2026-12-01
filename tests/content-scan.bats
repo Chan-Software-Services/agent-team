@@ -6,45 +6,16 @@
 # assistant's secrets-only set, the denied event and the arguments. Every secret-shaped value is
 # built at run time from parts (secret_for), so no committed file holds one, and every owner's
 # detail and marker is made up. The registry is the fixture's three projects, each with an empty
-# markers file (scan_values_empty), and T12 is open.
+# markers file (scan_registry), and T12 is open.
 
 load helpers/common
 
 setup() {
   sandbox
-  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
-  scan_values_empty
+  scan_registry
   opened_task T12
   export TEAM_GUARD_REPORT=$BATS_TEST_TMPDIR/report.jsonl
   owner_file=$HOME/.config/agent-team/owner-details.json
-}
-
-# <n> characters of a fixed mix of letters and digits (or of <alphabet>), for a made-up secret:
-# chars <n> [<alphabet>]
-chars() {
-  local set=${2:-aZ3kQ9mW2xR7tY5uP8nB4vC6hJ1} out=''
-  while ((${#out} < $1)); do out+=$set; done
-  printf '%s' "${out:0:$1}"
-}
-
-# A value the pattern <id> matches, built at run time from parts: secret_for <id>
-secret_for() {
-  case $1 in
-    private-key) printf '%s' "-----BEG""IN RSA PRIV""ATE KEY-----" ;;
-    github-token) printf '%s' "gh""p_$(chars 36)" ;;
-    github-pat) printf '%s' "github""_pat_$(chars 22)_$(chars 30)" ;;
-    sk-key) printf '%s' "sk""-ant-api03-$(chars 40)" ;;
-    aws-access-key) printf '%s' "AK""IA$(chars 16 ABCDEFGHJ234567)" ;;
-    jwt) printf '%s' "ey""J$(chars 20).ey""J$(chars 30).$(chars 25)" ;;
-    discord-token) printf '%s' "$(chars 26).$(chars 6).$(chars 38)" ;;
-    slack-token) printf '%s' "xo""xb-$(chars 12 0123456789)-$(chars 24)" ;;
-    google-api-key) printf '%s' "AI""za$(chars 35)" ;;
-    stripe-key) printf '%s' "sk""_live_$(chars 24)" ;;
-    op-service-account) printf '%s' "op""s_$(chars 60)" ;;
-    npm-token) printf '%s' "np""m_$(chars 36)" ;;
-    url-credentials) printf '%s' "https://deploy:$(chars 12)@example.com/x" ;;
-    env-assignment) printf '%s' "API_""TOKEN=$(chars 20)" ;;
-  esac
 }
 
 # The scanner on <text> as stdin, with --what team-post and <argument>s, stderr apart, its status

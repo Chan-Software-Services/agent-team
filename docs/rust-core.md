@@ -828,6 +828,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/hooks/lease-fence` | `team-guard` | `harness` | 7 | The fence |
 | `bin/hooks/ops-log` | `harness-claude-code` | `harness` | 5 | |
 | `bin/hooks/records-git/pre-commit` | `team-guard` | `vcs` | 8 | |
+| `bin/hooks/reply-scan` | `team-guard` | `harness` | 6 | A guard of one door's tools: its place is open; its checks are the content scan's |
 | `bin/hooks/scratch-only-edits` | `team-guard` | `harness` | 8 | Confinement's roots take its place |
 | `bin/hooks/session-digest` | `harness-claude-code` | `harness` | 5 | inject-context, a read model view |
 | `bin/hooks/session-records-guard` | `team-guard` | `harness` | 8 | |

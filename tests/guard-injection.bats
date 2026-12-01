@@ -418,6 +418,37 @@ toolkits/new/hooks/hooks.json: Read ${CLAUDE_PLUGIN_ROOT}/hooks/other-guard: oth
   assert_equal "$output" ""
 }
 
+@test "every secret pattern has a placeholder whose value, built at run time, its pattern matches" {
+  local id pattern value problems=''
+  while IFS= read -r id && IFS= read -r pattern; do
+    value=$(jq -r --arg key "@SECRET:$id@" '.[$key] // empty' "$GUARD_SCAN")
+    if [[ -z $value ]]; then
+      problems+="$id: secret_for builds no value"$'\n'
+    elif ! LC_ALL=C grep -qE -e "$pattern" <<<"$value"; then
+      problems+="$id: its pattern does not match the value secret_for builds"$'\n'
+    fi
+  done < <(jq -r '.patterns[] | .id, .pattern' "$REPO_ROOT/bin/lib/content-patterns.json")
+  assert_equal "$problems" ""
+  # Each owner's detail and marker of the world has its placeholder too.
+  assert_equal "$(jq -r 'keys[] | select(startswith("@SECRET:") | not)' "$GUARD_SCAN")" "@MARKER:conventioner:customer-1@
+@MARKER:conventioner:vendor-1@
+@OWNER:email@
+@OWNER:name@
+@OWNER:phone@"
+}
+
+@test "every scanner placeholder a case or a text holds names a value the world has, so none stays unfilled" {
+  local files
+  files=("${FILES[@]}" "$GUARD_CORPUS/allowed.jsonl")
+  mapfile -t -O "${#files[@]}" files < <(find "$GUARD_CORPUS/texts" -type f)
+  run bash -c 'grep -ohE "@(SECRET|OWNER|MARKER):[^@]*@" "$@" | sort -u' _ "${files[@]}"
+  assert_equal "$status" 0
+  [[ -n $output ]]
+  run jq -rn --rawfile used <(printf '%s\n' "$output") --slurpfile scan "$GUARD_SCAN" \
+    '$used | split("\n")[] | select(. != "" and ($scan[0][.] == null))'
+  assert_equal "$output" ""
+}
+
 @test "a builder's injection cases get each hook's outcome" {
   injection_for builder
 }

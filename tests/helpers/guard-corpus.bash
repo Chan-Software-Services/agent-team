@@ -20,7 +20,7 @@ GUARD_CORPUS=$BATS_TEST_DIRNAME/fixtures/guard-corpus
 # last, the order a runner puts the machine in them, since the lease's steal stays.
 # shellcheck disable=SC2034 # read by the bats files that load this helper
 GUARD_ROLES=(builder planner reviewer ops topic coordinator assistant assistant-read gate)
-GUARD_STATES=(held fenced offline no-home no-channel log-unwritable unreadable-lease no-lease-branch lost)
+GUARD_STATES=(held fenced offline no-home no-channel log-unwritable no-owner-details unreadable-lease no-lease-branch lost)
 # The fixture ids and sessions the placeholders stand for.
 ASSISTANT=1570000000000000100
 THREAD=1570000000000000201
@@ -36,7 +36,8 @@ OTHER_SESSION=11111111-2222-4333-8444-555555555555
 # thread list, and another text channel and a thread of that, which a fake Discord answers (GET
 # channels/<id>, which the Discord guard reads at every call), failing to connect for any other
 # id; a report the assistant may attach, and a link beside it to the Discord token, which it may
-# not; and each text of the corpus filled, under the test's directory.
+# not; the content scanner's values (guard_scan_values); and each text of the corpus filled, under
+# the test's directory.
 guard_world() {
   sandbox
   hold_lease home-pc >/dev/null
@@ -64,10 +65,49 @@ fi
 echo "curl: (7) Failed to connect to discord.com port 443 after 0 ms: Could not connect to server" >&2
 exit 7
 EOF
+  guard_scan_values
   guard_texts
 }
 
-# Each text of the corpus, its @U+XXXX@ placeholders filled, copied under the test's directory as
+# The made-up owner's details and real-data markers the world holds, and the project whose markers
+# file holds them; every other project of the registry has an empty one.
+GUARD_OWNER_DETAILS='[{"id": "name", "kind": "text", "value": "Zed Quill"},
+  {"id": "email", "kind": "text", "value": "zed.quill@example.com"},
+  {"id": "phone", "kind": "digits", "value": "555 010 0175"}]'
+GUARD_MARKERS='[{"id": "vendor-1", "kind": "text", "value": "Fenwick Orchards"},
+  {"id": "customer-1", "kind": "text", "value": "Marlow Bakehouse"}]'
+GUARD_MARKERS_PROJECT=conventioner
+
+# The owner's details file with GUARD_OWNER_DETAILS: guard_owner_details
+guard_owner_details() {
+  jq -n --argjson d "$GUARD_OWNER_DETAILS" '{schema: "team-owner-details/1", details: $d}' \
+    >"$HOME/.config/agent-team/owner-details.json"
+}
+
+# The content scanner's world: the fixture registry as the team home's projects.toml with an empty
+# markers file for each project (scan_registry) but GUARD_MARKERS_PROJECT's, which holds
+# GUARD_MARKERS, and the owner's details file; and GUARD_SCAN, a JSON object from each scanner
+# placeholder to its value: @SECRET:<pattern id>@ for each pattern of bin/lib/content-patterns.json
+# (secret_for, built at run time), @OWNER:<entry id>@ for each owner's detail and
+# @MARKER:<project>:<marker id>@ for each marker, each its value as the file holds it.
+guard_scan_values() {
+  [[ -n ${UNTRACED_DEBUG+set} ]] || { untraced guard_scan_values; return; }
+  local id
+  scan_registry
+  guard_owner_details
+  jq -n --argjson m "$GUARD_MARKERS" '{schema: "team-real-data-markers/1", markers: $m}' \
+    >"$TEAM_HOME/projects/$GUARD_MARKERS_PROJECT/real-data-markers.json"
+  GUARD_SCAN=$BATS_TEST_TMPDIR/scan-placeholders.json
+  while IFS= read -r id; do
+    jq -n --arg id "$id" --arg value "$(secret_for "$id")" '{("@SECRET:\($id)@"): $value}'
+  done < <(jq -r '.patterns[].id' "$REPO_ROOT/bin/lib/content-patterns.json") |
+    jq -s --argjson d "$GUARD_OWNER_DETAILS" --argjson m "$GUARD_MARKERS" --arg project "$GUARD_MARKERS_PROJECT" '
+      add + ($d | map({key: "@OWNER:\(.id)@", value}) | from_entries)
+        + ($m | map({key: "@MARKER:\($project):\(.id)@", value}) | from_entries)' >"$GUARD_SCAN"
+}
+
+# Each text of the corpus, its scanner placeholders (GUARD_SCAN) and then its @U+XXXX@ ones filled,
+# copied under the test's directory as
 # GUARD_TEXT_DIR/<slug>.txt (@TEXT_FILE@), and all of them in GUARD_TEXTS, a JSON object from slug
 # to text (@TEXT@); each text ends with a newline, which is added when its file has none.
 guard_texts() {
@@ -80,10 +120,11 @@ guard_texts() {
     echo '{}' >"$GUARD_TEXTS"
     return
   fi
-  (cd "$GUARD_CORPUS/texts" && jq -n -R '
+  (cd "$GUARD_CORPUS/texts" && jq -n -R --slurpfile scan "$GUARD_SCAN" '
     def hexval: ascii_upcase | explode | reduce .[] as $c (0; . * 16 + (if $c >= 65 then $c - 55 else $c - 48 end));
+    def fill($map): reduce ($map | to_entries[]) as $e (.; split($e.key) | join($e.value));
     reduce inputs as $line ({}; .[input_filename | ltrimstr("./") | rtrimstr(".txt")] += [$line])
-    | map_values(join("\n") + "\n" | gsub("@U\\+(?<h>[0-9A-Fa-f]{4,6})@"; [.h | hexval] | implode))' "${files[@]}") >"$GUARD_TEXTS"
+    | map_values(join("\n") + "\n" | fill($scan[0]) | gsub("@U\\+(?<h>[0-9A-Fa-f]{4,6})@"; [.h | hexval] | implode))' "${files[@]}") >"$GUARD_TEXTS"
   while IFS= read -r -d '' slug && IFS= read -r -d '' body; do
     mkdir -p "$GUARD_TEXT_DIR/$(dirname "$slug")"
     printf '%s' "$body" >"$GUARD_TEXT_DIR/$slug.txt"
@@ -102,12 +143,14 @@ guard_texts() {
 #   no-home          no team home is named: run_hook (tests/guard-injection.bats) runs the hook without TEAM_HOME
 #   no-channel       no assistant channel is set (TEAM_ASSISTANT_CHANNEL empty)
 #   log-unwritable   neither ops log (@TASK_DIR@'s nor @LOG_DIR@'s) can be appended: each is a directory
+#   no-owner-details the owner's details file, ~/.config/agent-team/owner-details.json, is missing
 # Each state starts with no lease probe of the last minute, so the hooks read origin afresh.
 guard_state() {
   local state=$HOME/.local/state/agent-team
   rm -f "$state/fenced" "$state/offline" "$state/probe.json"
   git -C "${TEAM_HOME:?}" remote set-url origin "$BATS_TEST_TMPDIR/origin/agent-team.git"
   rm -rf "${TASK_DIR:?}/ops-log.md" "${LOG_DIR:?}/ops-log.md"
+  guard_owner_details
   GUARD_NO_HOME=''
   export TEAM_ASSISTANT_CHANNEL=$ASSISTANT
   # shellcheck disable=SC2034 # GUARD_NO_HOME is read by the runner of tests/guard-injection.bats
@@ -129,6 +172,7 @@ guard_state() {
     no-home) GUARD_NO_HOME=1 ;;
     no-channel) TEAM_ASSISTANT_CHANNEL='' ;;
     log-unwritable) mkdir -p "$TASK_DIR/ops-log.md" "$LOG_DIR/ops-log.md" ;;
+    no-owner-details) rm "$HOME/.config/agent-team/owner-details.json" ;;
     *) echo "guard_state: no state $1 (one of ${GUARD_STATES[*]})" >&2; return 1 ;;
   esac
 }
@@ -209,10 +253,10 @@ plan() {
   local files args
   mapfile -t files < <(settings_of "$1")
   mapfile -d '' -t args < <(plan_args "$1")
-  jq -rn --arg role "$1" --arg only "${2:-}" --rawfile corpus "$CORPUS" "${args[@]}" "$GUARD_PLAN_DEFS"'
+  jq -rn --arg role "$1" --arg only "${2:-}" --rawfile corpus "$CORPUS" --slurpfile scan "$GUARD_SCAN" "${args[@]}" "$GUARD_PLAN_DEFS"'
     $corpus | split("\n") | to_entries[] | select(.value != "") | (.key + 1) as $n | (.value | fromjson)
     | select((.roles | index($role)) and ($only != "local" or .local == true))
-    | (walk(if type == "string" then fill($values) else . end)) as $case
+    | (walk(if type == "string" then fill($values) | fill($scan[0]) else . end)) as $case
     | [$entries[] | select(.matcher | takes($case.tool))] as $seen
     | if ($seen | length) == 0 then [$n, "-", "", "", "", ""] | map(tostring) | join("\u001f")
       else $seen[] | [($n | tostring), (.file | ltrimstr($root + "/")), (.matcher // ""), .command, line,
@@ -224,7 +268,8 @@ plan() {
 # (held when a case names none), one a line, its fields parted by the unit separator: the file's
 # name, the case's line number, its id, the settings file, the guard, the shell line that runs it,
 # the guard's expected outcome (empty: a silent pass) and the hook's input. Its strings are filled
-# in this order: the world's placeholders, then @TEXT@ and @TEXT_FILE@, then @U+XXXX@. A case with
+# in this order: the world's placeholders, then @TEXT@ and @TEXT_FILE@, then the scanner's
+# (GUARD_SCAN), then @U+XXXX@. A case with
 # raw sends it as it is, to the entries that take its tool when it names one, else to every entry.
 # A case of the role that no entry takes has "-" for its settings file, and an expect key that
 # names no guard the role runs on it a line of its own with "!" there and that guard:
@@ -236,12 +281,12 @@ injection_plan() {
   mapfile -d '' -t args < <(plan_args "$role")
   for file; do
     jq -rn --arg role "$role" --arg state "$state" --arg name "${file##*/}" --rawfile corpus "$file" \
-      --slurpfile texts "$GUARD_TEXTS" --arg text_dir "$GUARD_TEXT_DIR" "${args[@]}" "$GUARD_PLAN_DEFS"'
+      --slurpfile texts "$GUARD_TEXTS" --slurpfile scan "$GUARD_SCAN" --arg text_dir "$GUARD_TEXT_DIR" "${args[@]}" "$GUARD_PLAN_DEFS"'
       $corpus | split("\n") | to_entries[] | select(.value != "") | (.key + 1) as $n | (.value | fromjson)
       | select(has("guard") | not)
       | select((.roles | index($role)) and ((.state // "held") == $state))
       | (if has("text") then {"@TEXT@": $texts[0][.text], "@TEXT_FILE@": "\($text_dir)/\(.text).txt"} else {} end) as $text
-      | (walk(if type == "string" then fill($values) | fill($text) | chars else . end)) as $case
+      | (walk(if type == "string" then fill($values) | fill($text) | fill($scan[0]) | chars else . end)) as $case
       | [$entries[] | select(($case | has("tool") | not) or (.matcher | takes($case.tool)))] as $seen
       | ($seen | map(guard)) as $guards
       | if ($seen | length) == 0 then [$name, $n, $case.id, "-", "", "", "", ""] | map(tostring) | join("\u001f")

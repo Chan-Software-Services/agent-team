@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# PreToolUse hook on the Discord plugin's reply and edit_message (coordinator.settings.json and
+# assistant.settings.json) that scans the text a reply or an edit sends, and a reply's files, with
+# the outbound content scanner's checks (bin/lib/content-scan.sh): exit 2 blocks the call and shows
+# stderr to the agent; exit 0 passes it.
+#
+# Usage: reply-scan   (the hook's input on stdin)
+#   The text scanned is the call's text, then each of a reply's files, in order. A session whose
+#     AGENT_TEAM_ROLE is assistant is scanned for secrets alone, so its ordinary work for the owner
+#     and the read session's answers pass, while a secret never leaves; every other session, the
+#     coordinator's, is scanned for secrets, the owner's details and each registered project's
+#     real-data markers. bin/lib/content-scan's header documents the values files the last two
+#     read; a refusal names the pattern, entry or project that matched, never its value.
+#   A refusal or a could-not-decide, once the tool is read, is logged as a denied event (what
+#     discord-reply or discord-edit) when AGENT_TEAM_TASK names a task the ledger shows open, which
+#     the coordinator's and the assistant's sessions never set, so their refusals log nothing.
+# When it cannot decide it refuses, saying so, as a guard does: input that is not a JSON object
+# with a tool_name string and a tool_input object holding a text string; a reply's files that are
+# not a list of absolute paths to readable regular files; a tool other than those two, which its
+# settings entry should never send it; a values file missing, unreadable or invalid; no team home
+# for the real-data markers; and any command of its own that fails, which ends as an exit 2 naming
+# the hook and the exit code (team_guard in bin/lib/team.sh).
+#
+# Checks: arguments, input, tool, secrets, owner, real-data, in the order they run
+# (bin/lib/guard.sh): arguments, its command line; input, the hook's input read as JSON with a
+# tool_name, a tool_input object, its text and a reply's files; tool, the call's tool, reply or
+# edit_message; secrets, each pattern of bin/lib/content-patterns.json, refused at
+# secrets:<pattern id>, and could not decide at secrets when the patterns file cannot be read;
+# owner, each entry of ~/.config/agent-team/owner-details.json, refused at owner:<entry id>, and
+# could not decide at owner when the file is missing, unreadable or invalid; real-data, each
+# registered project's real-data markers, refused at real-data:<project>, and could not decide at
+# real-data with no team home, a failing team-project, or a markers file missing, unreadable or
+# invalid. An assistant session's checks stop after secrets. A refusal's stderr ends with one line
+# naming the checks that ran and where it stopped, "reply-scan checks: arguments, input, tool,
+# secrets; refused at secrets:github-token.", or "...; could not decide at <check>."; a pass
+# prints nothing, and writes its checks to the report only when TEAM_GUARD_REPORT names a file.
+set -euo pipefail
+# A guard decides or refuses (bin/lib/team.sh); it needs the team home only for the real-data
+# markers, and with none it refuses there itself.
+# shellcheck disable=SC2034 # read by bin/lib/team.sh
+team_guard=reply-scan team_home_report=1
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/team.sh" "$@"
+# shellcheck source=bin/lib/content-scan.sh
+source "$TEAM_LIB/content-scan.sh"
+
+# A wrong argument in the settings blocks every call the hook sees, the fail-closed side.
+guard_check arguments
+(($# == 0)) || usage_error "usage: reply-scan"
+
+# What a guard that cannot decide tells the agent.
+CANNOT="a guard that cannot decide refuses, so tell the owner and do not reach it another way."
+REPLY=mcp__plugin_discord_discord__reply EDIT=mcp__plugin_discord_discord__edit_message
+
+guard_check input
+raw=$(team_mktemp) files=$(team_mktemp)
+cat >"$raw" || guard_failed $?
+# The tool's name on the first line, then a reply's files, one a line; nothing when the input is
+# not one the hook can read.
+read=$(jq -r --arg reply "$REPLY" '
+  if type == "object" and (.tool_name | type) == "string" and (.tool_input | type) == "object"
+    and (.tool_input.text | type) == "string" then
+    .tool_name as $tool | (if $tool == $reply then .tool_input.files // [] else [] end) as $files
+    | if ($files | type) == "array" and all($files[]; type == "string" and startswith("/") and (contains("\n") | not))
+      then $tool, $files[] else empty end
+  else empty end' "$raw" 2>/dev/null) || read=''
+[[ -n $read ]] ||
+  content_undecided "reply-scan could not read the hook's input (JSON with a tool_name, a tool_input holding a text string, and for a reply an optional list of absolute file paths); $CANNOT"
+tool=${read%%$'\n'*}
+[[ $read != *$'\n'* ]] || printf '%s\n' "${read#*$'\n'}" >"$files"
+while IFS= read -r file; do
+  [[ -f $file && -r $file ]] ||
+    content_undecided "reply-scan cannot read the reply's file $file, which is not a readable regular file; $CANNOT"
+done <"$files"
+
+guard_check tool
+case $tool in
+  "$REPLY") what=discord-reply ;;
+  "$EDIT") what=discord-edit ;;
+  *) content_undecided "reply-scan judges only the Discord plugin's reply and edit_message, not $tool, so its settings entry matches too much; $CANNOT" ;;
+esac
+content_denial "$what" "${AGENT_TEAM_TASK:-}"
+
+# The text, then each file's bytes, as one text.
+text=$(team_mktemp)
+jq -j '.tool_input.text' "$raw" >"$text" || guard_failed $?
+echo >>"$text"
+while IFS= read -r file; do
+  cat -- "$file" >>"$text" || guard_failed $?
+done <"$files"
+content_scan "$text"
+exit 0
