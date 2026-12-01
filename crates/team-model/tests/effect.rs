@@ -16,23 +16,23 @@ fn key(effect: &str, target: &str, name: &str) -> EffectKey {
 }
 
 fn claimed(key: &EffectKey) -> EventKind {
-    EventKind::EffectClaimed(EffectClaimed {
+    EventKind::EffectClaimed(Box::new(EffectClaimed {
         effect: key.effect.clone(),
         target: key.target.clone(),
         key: key.key.clone(),
         note: None,
-    })
+    }))
 }
 
 fn settled(key: &EffectKey, outcome: EffectSettledOutcome) -> EventKind {
-    EventKind::EffectSettled(EffectSettled {
+    EventKind::EffectSettled(Box::new(EffectSettled {
         effect: key.effect.clone(),
         target: key.target.clone(),
         key: key.key.clone(),
         outcome,
         detail: None,
         note: None,
-    })
+    }))
 }
 
 fn froms() -> Vec<Option<EffectState>> {

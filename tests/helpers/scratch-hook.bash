@@ -2,7 +2,14 @@
 # shellcheck disable=SC2154 # output and stderr are set by bats' run
 # The helpers of the scratch-only-edits hook's tests (tests/scratch-only-edits*.bats), loaded after
 # helpers/common: scratch_setup makes the worktree and runs the hook as Claude Code does, with a
-# PreToolUse JSON on stdin; each helper asserts the exit and the whole message.
+# PreToolUse JSON on stdin; each helper asserts the exit and the whole message, the checks line
+# that ends a refusal included.
+
+# The start of the checks line a refusal ends with, by the tool it judged, for a session that
+# reads no ledger.
+# shellcheck disable=SC2034 # read by the test files
+PATH_CHECKS='scratch-only-edits checks: arguments, input, path'
+SHELL_CHECKS='scratch-only-edits checks: arguments, input, command, triggers, grammar'
 
 # scratch_setup: a worktree $wt with .scratch/task and src, $HOME/elsewhere, and a temporary
 # directory $tmp and a job directory $job of the test's own (the sandbox's /tmp is under
@@ -48,14 +55,21 @@ passes() {
 blocked() {
   shell -2 "$1" "${3:-$wt}"
   assert_equal "$output" ""
-  assert_equal "$stderr" "Blocked: this role may write files only under $wt/.scratch; write there with the Write tool, not a shell redirection or tee (tried $2)."
+  assert_equal "$stderr" "Blocked: this role may write files only under $wt/.scratch; write there with the Write tool, not a shell redirection or tee (tried $2)."$'\n'"$SHELL_CHECKS, targets; refused at targets:outside."
+}
+
+# linked <command> <paths> [cwd]: the hook refuses the command, naming the paths of its links outside.
+linked() {
+  shell -2 "$1" "${3:-$wt}"
+  assert_equal "$output" ""
+  assert_equal "$stderr" "Blocked: this role may make a link only under $wt/.scratch, and only to a path there, since a write through a link lands where it points; copy the file there instead (tried $2)."$'\n'"$SHELL_CHECKS, targets; refused at targets:link."
 }
 
 # unread <command> <form>: the hook refuses the command unread, naming the form it does not read.
 unread() {
   shell -2 "$1"
   assert_equal "$output" ""
-  assert_equal "$stderr" "Blocked: this command holds $2, which this hook does not read, so it cannot tell where the command writes; rewrite it without that, or write files under $wt/.scratch with the Write tool."
+  assert_equal "$stderr" "Blocked: this command holds $2, which this hook does not read, so it cannot tell where the command writes; rewrite it without that, or write files under $wt/.scratch with the Write tool."$'\n'"$SHELL_CHECKS; refused at grammar."
 }
 
 # unknown <command> <targets and reasons> [cwd]: the hook refuses the command, naming each target it
@@ -63,7 +77,7 @@ unread() {
 unknown() {
   shell -2 "$1" "${3:-$wt}"
   assert_equal "$output" ""
-  assert_equal "$stderr" "Blocked: this hook cannot tell where these targets point: $2; spell each path out, or write files under $wt/.scratch with the Write tool."
+  assert_equal "$stderr" "Blocked: this hook cannot tell where these targets point: $2; spell each path out, or write files under $wt/.scratch with the Write tool."$'\n'"$SHELL_CHECKS, targets; refused at targets:unknown."
 }
 
 # The reasons the unknown-target message gives, which the test files read.

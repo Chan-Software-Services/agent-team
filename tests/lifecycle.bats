@@ -366,8 +366,23 @@ builder_launch() {
   assert_equal "$(fold_read "$states" --argjson s '[{"id": "t1", "status": "idle", "state": "blocked"}]')" '[["t1","waiting for input",false]]'
   assert_equal "$(fold_read "$states" --argjson s '[{"id": "t1", "status": "idle"}]')" \
     '[["t1","idle with no event of its own since its launch",false]]'
+  # Logged done with its worktree open and no head, the ticket is built, not on the task branch: the
+  # ticket's latest builder, which is asked for it, is neither handed on by the report or its own
+  # done nor waiting for input, while an earlier one is handed on as before.
   on ticket-done '{ticket: "02", commits: ["abc1234"]}'
+  on "done" '{role: "builder", session: "t2"}'
   assert_equal "$(fold_read "$states" --argjson s '[{"id": "t1", "status": "idle"}]')" '[["t1","handed-on",true]]'
+  local latest='handed_on_launches(""; $home) | launch_states($s) | map(select(.session == "t2") | [.session, .state, .handed_on])'
+  assert_equal "$(fold_read "$latest" --argjson s '[{"id": "t2", "status": "idle", "state": "blocked"}]')" \
+    '[["t2","its ticket is built, not on the task branch",false]]'
+  assert_equal "$(fold_read '[plan_tasks($s)[].finished[]]' --argjson s '[{"id": "t2", "status": "idle", "state": "blocked"}]')" '[]'
+  assert_equal "$(fold_read '[task_findings($s; {sessions: {}}) | .kind | select(. == "waiting-input")]' \
+    --argjson s '[{"id": "t2", "status": "idle", "state": "blocked", "name": "T1-builder-02"}]')" '[]'
+  # Integrated, the ticket's head logged, it is finished.
+  on ticket-done '{ticket: "02", commits: ["abc1234"], head: "abc1234"}'
+  assert_equal "$(fold_read "$latest" --argjson s '[{"id": "t2", "status": "idle", "state": "blocked"}]')" \
+    '[["t2","waiting for input",true]]'
+  assert_equal "$(fold_read "$latest" --argjson s '[{"id": "t2", "status": "idle"}]')" '[["t2","handed-on",true]]'
 }
 
 @test "a merge-approved ends an old wait on Daniel, and no other park" {

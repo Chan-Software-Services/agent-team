@@ -103,20 +103,31 @@ def typed_value($name; $want):
     else . end;
 
 # A typed review line whose sent_back names any finding as verdict findings, whatever the
-# reviewer's word: a pass whose notes go back before the merge is not ready to merge, so every
+# reviewer's word: a pass whose findings go back before the merge is not ready to merge, so every
 # reader of a review's verdict (phase, team-sweep, team-inbox, team-merge) holds it back. team-log
 # applies it to every review it logs, by hand or from a worker's message; any other line is left.
 def review_sent_back:
   if .event == "review" and .verdict == "pass" and (.sent_back | type) == "array" and .sent_back != []
   then .verdict = "findings" else . end;
 
+# The notes a logged review queues for its task's review-notes follow-up, each {n, scope}, as a
+# stream: its change numbers, then its before ones, less its sent_back, which a pass has none of.
+# team-next runs team-queue notes for a review with any, which records them.
+def queued_notes:
+  def numbered($scope): arrays | .[] | tonumber? | {n: ., $scope};
+  [.sent_back | numbered("") | .n] as $back
+  | (.change | numbered("change")), (.before | numbered("before"))
+  | select(.n | IN($back[]) | not);
+
 # The shapes team-log holds beyond the contract's types, each *_problems def yielding
 # "<value>: <problem>" lines.
 
-# The finding kinds a review's findings counts, and the guarded areas its guarded may name, the
+# The finding kinds a review's findings counts, the serious ones first, which alone send a review
+# back (one that counts none of them is a pass), and the guarded areas its guarded may name, the
 # areas of bin/lib/guarded in its order; dependencies and settings are retired (T276), so a review
 # logged before naming them holds nothing back.
-def finding_kinds: ["blocking", "correctness", "security", "real-data", "note-change", "note-before"];
+def serious_kinds: ["blocking", "correctness", "security", "real-data"];
+def finding_kinds: serious_kinds + ["note-change", "note-before"];
 def guarded_areas: ["ci", "migrations", "deploy", "permissions", "secrets", "guardrails"];
 
 # How a review's findings, an object, is not the count of each finding kind, exactly.
@@ -127,8 +138,9 @@ def findings_problems:
     (finding_kinds[] | select(in($findings) | not) | "\(.): missing"),
     (keys_unsorted[] | select(IN(finding_kinds[]) | not) | "\(.): not a finding kind");
 
-# How a review's before, a list, is not the numbers of its plain before notes, each once.
-def before_problems:
+# How a list of a review's finding numbers (change, before or widening) holds something other than
+# whole numbers above 0, each once.
+def finding_numbers_problems:
   (.[] | select(type != "number" or . < 1 or . != floor) | "\(tojson): not a finding number"),
   (map(numbers) | group_by(.) | .[] | select(length > 1) | "\(first): listed twice");
 
@@ -217,6 +229,20 @@ def open_worktrees(events; $home):
       map(select([.task, .project, .ticket, .worktree] != [$e.task, $e.project, $e.ticket, $e.worktree]))
     else . end)
   | .[];
+
+# The built tickets of a task, over its events as an array: each ticket with an open ticket
+# worktree and a ticket-done since the worktree's latest worktree-added, none of which has a head
+# (team-next integrated it) or a pr (a PR carried it). Such a ticket's builder reported it, but its
+# commits are not on the task branch, so it is not done.
+def built_tickets($home):
+  . as $events
+  | [open_worktrees($events[]; $home) | select(.ticket != null) | .ticket as $n
+     | ([$events | to_entries[] | select(.value.event == "worktree-added" and .value.ticket == $n) | .key]
+        | last) as $from
+     | select([$events[($from // 0):][] | select(.event == "ticket-done" and .ticket == $n)]
+         | . != [] and all(.[]; .head == null and .pr == null))
+     | $n]
+  | unique;
 
 # A task's open worktrees (open_worktrees, over its events as an array), each with the folder
 # under tasks/T<n>/ its task directory is archived to: scratch for the project the task was
@@ -983,8 +1009,16 @@ def superseded($launch; $home):
   | $launch.role == "builder" and ($launch.ticket | type) != "string"
     and any(.[]; .event == "launch" and .role == "builder" and (.worktree | local_path($home)) == $wt);
 
+# Whether the launch $launch's builder holds a built ticket ($built, built_tickets'), over the
+# task's events after that launch: its ticket is one of them and no later launch of the ticket
+# follows, so team-next --fill asks it to bring the ticket to the task branch, and meanwhile it is
+# neither handed on nor waiting for input.
+def holds_built($launch; $built):
+  ($launch.ticket | type) == "string" and ($launch.ticket | IN($built[]))
+    and all(.[]; .event != "launch" or .ticket != $launch.ticket);
+
 # Whether a live session (an entry of claude agents --json) waits for input, given whether its
-# launch's builder is done with its work ($done: delivered's, or superseded's): its state is
+# launch's builder is done with its work ($done: delivered's, superseded's or holds_built's): its state is
 # blocked, but for such a builder with no dialog open (its status idle, no waitingFor), since
 # Claude Code also calls a session blocked when its last turn's summary says it waits on
 # someone, as a builder's does after its PR ("awaiting the merge word"), and nobody answers a
@@ -994,18 +1028,20 @@ def waits_for_input($done):
   .state == "blocked" and ((.status == "idle" and .waitingFor == null and $done) | not);
 
 # The task's launches whose sessions a new launch of <role> may stop, over its events as an array,
-# each {session, role, worktree (local_path's), stowed, delivered, superseded, handed_on}; <role>
-# "" stands for no new launch (the heartbeat's stow plan, over every open task). delivered is
-# whether a builder's launch delivered with nothing asked of it since (delivered's), and
-# superseded whether a later builder launch of its worktree follows it (superseded's), both of
-# which launch_states reads. They are every planner and reviewer, and every builder when the new worker is a builder
-# (team-worker keeps those of its own worktree, one builder holding a worktree's work at a time),
+# each {session, role, worktree (local_path's), stowed, delivered, superseded, built, handed_on};
+# <role> "" stands for no new launch (the heartbeat's stow plan, over every open task). delivered is
+# whether a builder's launch delivered with nothing asked of it since (delivered's), and superseded
+# whether a later builder launch of its worktree follows it (superseded's), and built whether it
+# holds a built ticket (holds_built's), all of which launch_states reads. They are every planner and
+# reviewer, and every builder when the new worker is a builder (team-worker keeps those of its own
+# worktree, one builder holding a worktree's work at a time),
 # or with no new launch every builder that a later logged builder launch of its worktree follows,
 # and every ticket builder (a launch with a ticket) that its ticket's ticket-done follows. Handed
 # on is a launch the ledger follows with a done of its session, or for a builder what else ends it
 # (ends_launch: its ticket's ticket-done for a ticket builder, else a pr or any ticket-done) or
-# supersedes it (superseded: a later builder launch of its worktree, but for a ticket builder), or
-# with a paused whose cause is stow (park_cause: "stowed", "stowed, handoff written") and then a
+# supersedes it (superseded: a later builder launch of its worktree, but for a ticket builder), the
+# done and what else ends it counting for none while it holds a built ticket, or with a paused whose
+# cause is stow (park_cause: "stowed", "stowed, handoff written") and then a
 # logged launch of its role and worktree (a stow carries no session, so it hands on only to the
 # fresh worker that resumes the work, and a resumed does not undo it); stowed is whether such a
 # paused follows it, so team-worker can count itself as that fresh worker. Any other paused is a
@@ -1014,6 +1050,7 @@ def waits_for_input($done):
 # heartbeat's finished step nor a later launch stops a topic waiting on Daniel.
 def handed_on_launches($role; $home):
   . as $events
+  | built_tickets($home) as $built
   | [to_entries[] | .key as $i | .value
      | select(.event == "launch" and (.session | type) == "string" and .session != "")
      | . as $l | ($l.worktree | local_path($home)) as $wt
@@ -1025,11 +1062,12 @@ def handed_on_launches($role; $home):
                  else $role == "builder" end))
      | [range($i + 1; $events | length) | select($events[.] | .event == "paused" and park_cause == "stow")] as $stows
      | ($events[$i + 1:] | superseded($l; $home)) as $superseded
+     | ($events[$i + 1:] | holds_built($l; $built)) as $holds
      | {session, role, worktree: $wt, stowed: ($stows != []), delivered: ($events[$i + 1:] | delivered($l)),
-        superseded: $superseded,
+        superseded: $superseded, built: $holds,
         handed_on: ($superseded
-          or any($events[$i + 1:][]; (.event == "done" and .session == $l.session)
-            or ($l.role == "builder" and .event != "done" and ends_launch($l)))
+          or (($holds | not) and any($events[$i + 1:][]; (.event == "done" and .session == $l.session)
+            or ($l.role == "builder" and .event != "done" and ends_launch($l))))
           or any($stows[] as $k | $events[$k + 1:][]; .event == "launch" and .role == $l.role
             and (.worktree | local_path($home)) == $wt))}];
 
@@ -1042,7 +1080,7 @@ def handed_on_launches($role; $home):
 # for a busy one whose work is handed on.
 def launch_states($sessions):
   [.[] | live_session(.session; $sessions) as $live | select($live != null)
-   | (.delivered or .superseded) as $done
+   | (.delivered or .superseded or .built) as $done
    | {session, role, worktree, handed_on,
       state: (if $live.status == "busy" then "busy"
               elif $live | waits_for_input($done) then "waiting for input"
@@ -1050,6 +1088,7 @@ def launch_states($sessions):
               elif $live.status != "idle" then "status \($live.status)"
               elif .handed_on then "handed-on"
               elif .stowed then "stowed"
+              elif .built then "its ticket is built, not on the task branch"
               else "idle with no event of its own since its launch" end)}];
 
 # Every launch of the task, live when the session list has its session, with that session's context
@@ -1064,12 +1103,13 @@ def workers($sessions):
        context: $live.context, brief: (.brief // null)}];
 
 # Where the task is, over its events and its workers: tickets (done, the tickets with a
-# ticket-done, each once, and total and graph, null here, which task_state_json reads from
-# team-tickets and the graph's page and PNG),
+# ticket-done, each once, but a built one (built_tickets), and total and graph, null here, which
+# task_state_json reads from team-tickets and the graph's page and PNG),
 # on (each live worker's role, session and brief) and reviews (the count of the task's reviews,
 # and the latest one's verdict, head and sent_back, each null when there is none).
-def progress($workers):
-  {tickets: {done: [.[] | select(.event == "ticket-done") | .ticket] | unique, total: null, graph: null},
+def progress($workers; $home):
+  {tickets: {done: (([.[] | select(.event == "ticket-done") | .ticket] | unique) - built_tickets($home)),
+     total: null, graph: null},
    on: [$workers[] | select(.live) | {role, session, brief}],
    reviews: (map(select(.event == "review"))
      | {count: length} + (last // {} | {verdict, head, sent_back}))};
@@ -1673,7 +1713,7 @@ def task_state($sessions; $home):
      workers: $workers, last_event: last, pending_asks: ($state | lifecycle_pending_asks),
      waiting: ($state | lifecycle_waiting), parks: ($state | lifecycle_parks), stowing: ($state | lifecycle_stowing), walk: qc_walk,
      interview: qc_interview, rehome_failures: rehome_failures, checks_wait: checks_wait, pr: null,
-     progress: progress($workers)};
+     progress: progress($workers; $home)};
 
 # A task's state (team-state's JSON) as one line of text, each live worker's context in thousands
 # and the brief it is on, then the tickets done, with the graph fresh or stale when there is one,
@@ -1735,16 +1775,20 @@ def state_line:
   + (.parks // [] | if . == [] then ""
      else " | parks: " + (map("\(.id) \(.cause) since \(.since): \(.reason)" + if .passed then " (passed by a launch)" else "" end) | join("; ")) end);
 
-# The task's running ticket launches, over its events: the latest launch of each ticket (a builder
-# in its ticket worktree) that no later event ends (ends_launch: a done of its session or its
-# ticket's ticket-done), live or not, each with i its index among the events, in launch order.
+# The latest launch of each ticket (a builder in its ticket worktree), over a task's events, each
+# with i its index among them.
+def ticket_launches:
+  [to_entries[] | select(.value.event == "launch" and (.value.ticket | type) == "string") | .value + {i: .key}]
+  | group_by(.ticket) | map(last);
+
+# The task's running ticket launches, over its events: of ticket_launches, those no later event ends
+# (ends_launch: a done of its session or its ticket's ticket-done), live or not, in launch order.
 # The fold's running holds the same launches until a stowed and the next launch, which drops the
 # ones the stow stopped; these are kept, whole, since parked, ticket-gone and the relaunch judge a
 # stopped ticket by the stowed after its index, and the relaunch reads its project and machine.
 def running_ticket_launches:
   . as $events
-  | [to_entries[] | select(.value.event == "launch" and (.value.ticket | type) == "string") | .value + {i: .key}]
-  | group_by(.ticket) | map(last)
+  | ticket_launches
   | map(. as $l | select(any($events[$l.i + 1:][]; ends_launch($l)) | not))
   | sort_by(.i);
 
@@ -2076,8 +2120,9 @@ def waiting_on:
 # live, with no stowed after it and no park of its ticket standing (park_ticket's: one naming its
 # session, or a room refusal of its brief), in place of no-worker; ticket-worktree-left an open
 # ticket worktree whose ticket has a ticket-done since the worktree's latest worktree-added,
-# worktree-moved or rehomed of that ticket, with no stowed after that ticket-done and no park of
-# its ticket standing. A denied is no report (the worker went past the denial), nor is a walk-note
+# worktree-moved or rehomed of that ticket and is not built (built_tickets: its worktree is kept
+# until it is on the task branch), with no stowed after that ticket-done and no park of its ticket
+# standing. A denied is no report (the worker went past the denial), nor is a walk-note
 # (Daniel spoke, the worker did not), so these findings read the events without them.
 def task_findings($sessions; $activity):
   .[0].task as $task
@@ -2085,6 +2130,7 @@ def task_findings($sessions; $activity):
   | . as $events
   | length as $count
   | ([lifecycle.parks[] | select(.passed | not) | .ticket | strings] | unique) as $parked_tickets
+  | ($events | built_tickets($home)) as $built
   | (def stowed_after($i): any($events[$i + 1:][]; .event == "stowed");
      def launch_name: "\($task)-\(.role)" + if (.ticket | type) == "string" then "-\(.ticket)" else "" end;
      [to_entries[] | select(.value.event == "launch") | {i: .key, launch: .value}] as $launches
@@ -2094,7 +2140,8 @@ def task_findings($sessions; $activity):
       | . + if ($l.ticket | type) == "string" then
           {ended: any($since[]; ends_launch($l)), quiet: (any($since[]; .session == $l.session or .ticket == $l.ticket) | not)}
         else {ended: false, quiet: (.i == $count - 1)} end
-      | . + {prompted: (.live | waits_for_input($since | delivered($l) or superseded($l; $home)))}]
+      | . + {prompted: (.live
+          | waits_for_input($since | delivered($l) or superseded($l; $home) or holds_built($l; $built)))}]
      | unique_by(.short) | sort_by(.i)) as $live
   | ($live | map(select(.prompted or .live.status != "idle" or .quiet
       or ((.launch.ticket | type) == "string" and (.ended | not))))) as $at_work
@@ -2153,7 +2200,7 @@ def task_findings($sessions; $activity):
       | ([$events | to_entries[] | select((.value.event | IN("worktree-added", "worktree-moved", "rehomed")) and .value.ticket == $n) | .key]
          | last) as $from
       | ([$events | to_entries[] | select(.key > $from and .value.event == "ticket-done" and .value.ticket == $n) | .key] | first) as $done
-      | select($done != null and (stowed_after($done) | not) and (IN($n; $parked_tickets[]) | not))
+      | select($done != null and (stowed_after($done) | not) and (IN($n; $parked_tickets[], $built[]) | not))
       | finding($task; "ticket-worktree-left"; null; null;
           "ticket \($n) is done, but its worktree \($path) is still open";
           "team-close \($task) --ticket \($n)")));
@@ -2866,11 +2913,27 @@ def post_messages($max):
     if length > 0 and (.[-1] | length) + 1 + ($line | length) <= $max then .[-1] += "\n" + $line
     else . + [$line] end);
 
-# waiting.json with its post recorded: at $at, as the messages $ids, whose contents were $sent;
-# the items it showed are those whose lines are in them.
-def waiting_posted($at; $ids; $sent):
+# The posted digest's form of waiting.md's lines (an array, its title first): each item's line
+# without what its answer unblocks, or with $unblocks (the before the night slot's) without it only
+# when it is " - unblocks 0"; then, when any item is there, the foot saying where an answer counts.
+# team-inbox --post --assistant posts these lines and team-digest draft prints them.
+def digest_waiting($unblocks):
+  def item: test("^- \\*\\*[0-9]+\\*\\* ");
+  map(if item | not then .
+      elif $unblocks then sub(" - unblocks 0$"; "")
+      else sub(" - unblocks [0-9]+( \\([^()]*\\))?$"; "") end)
+  | . + if any(.[]; item) then
+      ["-# Answer by number in #coordinator, or in the linked thread; the four words count only there."]
+    else [] end;
+
+# waiting.json with its post recorded: at $at, in the channel $channel, as the messages $ids, whose
+# contents were $sent; the items it showed are those whose numbered lines ("- **<n>** ") are in
+# them, as #coordinator's post or the digest shows each. A record from before channel was kept has
+# none.
+def waiting_posted($at; $ids; $sent; $channel):
   ([$sent[] | split("\n")[]]) as $lines
-  | .posted = {at: $at, messages: $ids, items: [.items[] | select(.line | IN($lines[]))]};
+  | .posted = {at: $at, channel: $channel, messages: $ids,
+      items: [.items[] | "- **\(.n)** " as $start | select(any($lines[]; startswith($start)))]};
 
 # team-inbox --item's answer for the number $n, over waiting.json read whole (jq -s): {item} for
 # the standing item numbered $n, the line naming it ("ask <task> <id>", "pr <task> <url>",

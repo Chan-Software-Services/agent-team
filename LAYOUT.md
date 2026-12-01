@@ -2,10 +2,11 @@
 
 "Layout" has a line for each path of the code repository that needs saying, and "The team home" one row for each path `bin/lib/records` lists.
 A new path that no line here covers gets its line in its PR, and `bin/lib/code` or `bin/lib/records` lists it.
+A new `bin/team-*` script is named in `roles/coordinator.md` too.
 
 ## Layout
 
-One path per bullet and one thing per line, alphabetical within each list, so two PRs that add different things edit different lines.
+One path per bullet and one thing per line of at most 300 characters, alphabetical within each list, so two PRs that add different things edit different lines.
 
 - `assistant-read.settings.json`: the settings of the assistant's read session, which `claude-assistant-read` fills in: no shell or web, its one answer file, its production reads' log, Remote Control off and its role.
 - `assistant.settings.json`: the assistant's own settings, which `claude-assistant` fills in: its Discord state directory, its memory, its hooks and its denials.
@@ -15,6 +16,7 @@ One path per bullet and one thing per line, alphabetical within each list, so tw
     - `records-git/`: git's hooks for the team home.
   - `bin/lib/`: the shared library.
     - `advisory-checks`: the checks of the team's own project that no merge waits on, one `<workflow file> <check name>` line each, a committed constant, which `team-ci-wait` and `pr_part` pass over (`sops/merging.md`).
+    - `autocompact-trial.sh`: the builders' autocompaction trial, for `team-worker`: the trial arm's window, the reader of the team home's `autocompact-trial` switch and the rule that gives each task its arm.
     - `branch-names.jq`: the workers' Bash deny rules matched against a branch or a queued file's name as Claude Code matches them, a name without the matched words, and the slug a queued file's name gives, for `team-open`, which refuses such a name, and `team-queue`, which warns of such a file.
     - `capacity.jq`: `team-capacity`'s settings of `capacity.json`, the worktrees held, a reading of the machine's load and the team's use per task, the cost samples and estimates, the reservations and the admission rule, the stow and resume plans, and their texts.
     - `channel-access.sh`: the bot's permissions in one Discord channel, worked out as Discord does from its roles and the channel's overwrites, and the doctor line reported from them, for the doctor's interview and assistant channel lines.
@@ -27,7 +29,7 @@ One path per bullet and one thing per line, alphabetical within each list, so tw
     - `confine-session`: writes a confined session's directory, `~/.config/agent-team/confine/<task>/<stem>/`, at its launch: `session.json`, its roots, and the program `bash`, its shell and shell prefix, and records its job tmp once it has an id.
     - `confine-shell`: what a session's program `bash` runs, as its shell (`-c ...`, Claude Code's `CLAUDE_CODE_SHELL`) and as its prefix (one line, `CLAUDE_CODE_SHELL_PREFIX`): both hand the session's file to `confine.py`, so no shell runs before the domain.
     - `confine.py`: the kernel layer, which enters a Landlock domain and runs its command there, so a remove or a rename of a directory entry succeeds only under its roots (`--root`, and those of `--session <file>`, read from that file alone), and runs it unconfined, saying so, with no Landlock.
-    - `context-mark`: the builders' context mark, a committed constant: the auto-compaction window every builder launches with, the context at or past which a fix round goes to a fresh builder, and the long sessions threshold of `team-tokens`.
+    - `context-mark`: the builders' context mark, a committed constant: the auto-compaction window of every builder but one in an autocompaction trial arm, which keeps its own, the context at or past which a fix round goes to a fresh builder, and the long sessions threshold of `team-tokens`.
     - `context-mark.sh`: the one Bash reader of `context-mark`, which `team-worker` and `team-next` take; `team-tokens` reads it by the same rule.
     - `data-check`: the one scan the CI's `data` job and the records' hook refuse with.
     - `delete_rules.py`: `command_rules.py`'s delete rows, refusing a recursive delete (`rm -r`, `find -delete`, `find -exec rm`) outside the worktree and the job's tmp, of either, its `.scratch/task` or what holds one, of a `.git`, an empty variable or no `find` start path, or of an unread path.
@@ -54,7 +56,7 @@ One path per bullet and one thing per line, alphabetical within each list, so tw
     - `notice.jq`: the notice module, the one lifecycle of every notice of a standing problem the heartbeat posts in `#coordinator`: the notice record `notices.json`, the table of each source's rules, the judging, its outcomes and the move from the old records.
     - `notices.sh`: the notice record's reads and locked writes, and the move of each old record into it, sourced after `team.sh` by `team-timers` and `team-uptime`.
     - `opencode-gate`: the gate's opencode wrapper, which `team-bootstrap` installs in `~/.no-mistakes/bin` and Daniel's no-mistakes config names on an opencode gate, and which loads `opencode-guard.js` and names `gate-rules.md` as an instruction.
-    - `opencode-guard.js`: the opencode plugin that runs `command-guard` before each bash call of an opencode gate's agents, refusing the call on any exit but 0.
+    - `opencode-guard.js`: the opencode plugin that runs `command-guard` before each bash call of an opencode gate's agents, refusing the call on any exit but 0, its own refusals ending with its checks line.
     - `opencode-probe.mjs`: `team-doctor`'s `gate-agent` probe that the installed wrapper's opencode refuses a denied bash call through `opencode-guard.js`, on a fake model on the loopback in a throwaway HOME, so no model is called.
     - `outbound.py`: whether a Bash command's `curl` or `wget` sends a request body or a file to a literal host outside the team's own local ones, directly or through a proxy, decided on each command of `command_text.py`'s walk, for `command_rules.py`'s upload row.
     - `prices.json`: each model's list prices per million tokens with the date read and the source, the weights `team-tokens` gives each reply.
@@ -109,26 +111,33 @@ One path per bullet and one thing per line, alphabetical within each list, so tw
 - `README.md`, `SETUP.md`: what a stranger reads first, with the sentence Daniel types on a new machine, and the agent's entry point for "set up as host".
 - `roles/`: the role prompts each session's system prompt is appended with, one per role, the coordinator's, the assistant's and its read session's included; `team-worker` follows a planner's, builder's, reviewer's or topic's with its project's root `CLAUDE.md` and `AGENTS.md` at `origin/<base>`.
 - `rust-toolchain.toml`: the Rust toolchain every checkout builds with, its channel, profile and components, which rustup reads below the root and `team-doctor`'s `tool rust-toolchain` line checks.
-- `servers/`: the MCP servers the toolkits and sessions run, the MCP client `ui-capture` speaks with, the `chrome-devtools-axi` client the browser toolkit's test runs, and the packages the effect toolkit's tests check its skill, hook and Foldkit DevTools server against.
+- `servers/`: the MCP servers the toolkits and sessions run, the MCP client `ui-capture` speaks with, the `chrome-devtools-axi` client the browser toolkit's test runs, and the packages of the effect toolkit's tests and of the frontend toolkit's host and fixture Vue app.
   - `install`: puts them in the gitignored `servers/node_modules/`, as `team-bootstrap` does while `team-doctor`'s `servers` line fails.
   - `package.json` and `package-lock.json`: the packages and their pins, among them:
     - `@effect/platform-browser`: the Effect browser platform `foldkit` takes as a peer, for the effect toolkit's fixture Foldkit app.
     - `@effect/tsgo`: Effect's language service on TypeScript 7, whose `effect-tsgo` the effect toolkit's test runs its post-edit hook and the `effect-v4` skill's check against.
     - `@foldkit/devtools-mcp`: Foldkit's DevTools MCP server, the version released with the `foldkit` that the Foldkit app the team builds pins, which the effect toolkit's wrapper starts confined to the session's worktree.
-    - `@foldkit/vite-plugin`: the Vite plugin whose relay `@foldkit/devtools-mcp` reaches, for the fixture app's dev servers.
+    - `@foldkit/vite-plugin`: the Vite plugin whose relay `@foldkit/devtools-mcp` reaches, for the fixture Foldkit app's dev servers.
+    - `@vitejs/plugin-vue`: the Vue plugin of the frontend toolkit's fixture Vue app, which `proto-vue.test.mjs` runs.
+    - `acorn`: the parser the frontend toolkit's prototyping host reads a Vue component's imports with, from the module the dev server makes of it.
     - `chrome-devtools-axi`: the client the browser toolkit's test runs, since CI's runner has no global install; sessions run the one `tools.lock` pins, at the same version.
     - `chrome-devtools-mcp`: the sessions' MCP server, which their settings name by `CHROME_DEVTOOLS_AXI_MCP_PATH`.
+    - `code-inspector-plugin`: the build plugin whose source attributes the fixture Vue app also writes, for the host's `attr` adapter.
     - `effect`: the Effect version whose exports the effect toolkit's test holds the `effect-v4` skill's trap table to.
     - `foldkit`: the Foldkit version that app pins, the framework of the effect toolkit's fixture app.
     - `mongodb`: the driver the prod-mongo server counts and checks its dumps with, at the version the pinned MongoDB MCP server installs.
     - `playwright-core`: the engine API of the frontend toolkit's prototyping host, whose own installer fetches its pinned Chromium, Firefox and WebKit, never `servers/install`.
     - `typescript`: TypeScript 7, which `effect-tsgo diagnostics` needs installed beside it, though `@effect/tsgo` declares no peer.
-    - `vite`: the Vite version that app pins, which runs the fixture app's dev servers.
+    - `vite`: the Vite version that Foldkit app pins, which runs both fixture apps' dev servers.
+    - `vite-plugin-vue-devtools`: the plugin that brings the Vue inspector to the fixture Vue app, the one Conventioner runs.
+    - `vue`: the Vue version of the fixture Vue app.
+    - `vue-router`: that app's router, whose current route the `vue` adapter reads.
   - `prod-mongo/`: the prod-mongo toolkit's server body: its start and tools, the backups root's rules, `childEnv` and `scrubbed`, a dump's counts, the throwaway MongoDB a drill or a rehearsal restores a dump into, the snapshots that say what changed, by ids, and the undo it prepares for Daniel.
-- `settings/`: worker settings: `worker.json` shared, one file per role layered on it; with the user settings, all a planner, builder, reviewer or topic session loads (`--setting-sources user`), none of its worktree's `.claude/`.
+- `settings/`: worker settings: `worker.json` shared, one file per role layered on it; with the user settings, all a planner, builder, reviewer or topic session loads (`--setting-sources user`), none of its worktree's `.claude/`; `team-worker` fills in `@TEAM_CODE@`, `@TASK_DIR@` and `@WORKTREE@`.
 - `sops/`: standing procedures.
   - `ci-only.md`: moving a project's whole test suite off the team's machine into required CI checks, only when its repository goes public on Daniel's word: the workflow's task, Daniel's steps at github.com, the proof and the registry edit.
   - `coordinator-manual.md`: what goes in a script, a coordinator skill, a brief template and the coordinator's manual, cheapest first, the manual's line and byte caps and what holds them down, and its no-task-number rule.
+  - `digest.md`: the posted digest in `#assistant`: the schedule file `assistant/digest.json`, its zone rule and how Daniel changes it, `team-digest next`, the sections and their sources, the heartbeat's run, the missed and duplicate rules, and what stopped pinging in `#coordinator`.
   - `disk.md`: what the team clears from its home directory so its disk does not fill, by what and when: the job tmps of finished sessions, the Go build cache's cap, the day's file, the record, the status and the test seams.
   - `docker.md`: the team's Docker stacks: labels, owner classes, the wrapper contract, `team-stack`'s subcommands, instances, admission, the idle sweep, the reaper, `team-janitor`'s daily report, the heartbeat's steps, the close teardown and the agents' rules.
   - `drills.md`: the drills, live runs of the paths the team's portability and guards rest on: the record in `drills.jsonl`, who runs one, and each drill's runbook, its steps, who takes each, its duration, what passes and how it is recorded.
@@ -169,7 +178,7 @@ One path per bullet and one thing per line, alphabetical within each list, so tw
   - `tests/fixtures/rust-deny/`: a Cargo workspace of its own whose `app` depends by path on `refused-license` (`GPL-3.0-only`), which `tests/run rust` shows `deny.toml` refuses, offline.
   - `tests/fold-check`: folds one ledger by `teamd ledger fold` and `check-lifecycle` and by an oracle's `ledger.jq`, and compares them task by task, printing only task ids, counts and paths into the state.
   - `tests/guard-corpus.bats`: runs each role's PreToolUse hooks, as its settings files write them, on `allowed.jsonl`'s calls, with the lease held and, for a call marked `local`, on a fenced machine and while the team holds offline.
-  - `tests/guard-injection.bats`: runs each injection file's cases through each role's PreToolUse hooks, in the machine state each names, checking each refusal's checks line and report, the faults of python3, jq and the team home, and the corpus itself.
+  - `tests/guard-injection.bats`: runs each injection file's cases through each role's PreToolUse hooks (a gate agent's through `opencode-guard.js` too) in the state each names, checking each refusal's checks line and report, the faults of python3, jq and the team home, and the corpus itself.
   - `tests/guard-paths`: rewrites each unguarded path variable a test hands git or `rm -r` to `${var:?}`, and with `--check` names each one left.
   - `tests/helpers/`: the helpers, among them:
     - `clockshift.c`: the clock shim `tests/run bats --clock-ahead` builds and loads with `LD_PRELOAD`, moving each process's wall clock ahead by `CLOCKSHIFT_SECONDS`; its header says what it does not move.
@@ -178,6 +187,7 @@ One path per bullet and one thing per line, alphabetical within each list, so tw
     - `docker.bash`: the opt-in stub `docker`.
     - `fake-opencode.mjs`: enough of `opencode run` for the `gate-agent` probe's tests, running the wrapper's plugins as opencode 1 does, or none of them.
     - `guard-corpus.bash`: the guard corpus's runner, which `tests/guard-corpus.bats` and `tests/guard-injection.bats` share: each role's settings, session and plan of hook runs, the sessions' world, its states and its fake Discord.
+    - `opencode-driver.mjs`: calls `opencode-guard.js`'s handler on one tool call as opencode 1 does, for `tests/opencode-gate.bats` and the gate's cases in `tests/guard-injection.bats`.
     - `shell_source.py`: the lexer of the tests' shell source that `tests/guard-paths` and `tests/bound-kills` share.
     - `signals.bash`: a script ended by TERM, HUP or INT in the middle of a stub's call, for the tests that show it leaves no temporary file.
   - `tests/merge-queue-drill`: run by hand by the coordinator, since it merges real PRs; it lands two PRs at once through a scratch repository's merge queue with `team-land` in a sandbox team home, checks each trial commit, and records its run.
@@ -193,13 +203,14 @@ One path per bullet and one thing per line, alphabetical within each list, so tw
   - `tests/timings.tsv`: each bats file's seconds on Linux in one CI run, and on macOS as the last CI run with macOS bats jobs had them, which `tests/shards` weighs it by on a local run, and on CI only when `shard-plan` cannot read the latest successful run.
   - `tests/toolkits/`: the toolkits' Node tests.
   - `tests/vendor/`: bats-core, vendored, with the two patches its `VENDOR.md` describes.
-- `toolkits/`: plugin directories a worker loads with `team-worker --toolkit <name>`: MCP config (`.mcp.json`) and the roles a server starts for when not every one (`mcp-roles.json`), skills, hooks (`hooks/hooks.json`), docs, scripts, and the skills' evals (`claude plugin eval`, on MCP mocks).
+- `toolkits/`: a worker's plugin directories (`team-worker --toolkit <name>`): MCP config (`.mcp.json`, and `mcp-roles.json` for a server only some roles start), skills, hooks (`hooks/hooks.json`), role duties (`roles/<role>.md`), docs, scripts, and skill evals (`claude plugin eval`, on MCP mocks).
   - `browser/`: its session-start hook prints a banner for a UI task's builder and reviewer, whose `ui-check` skill captures and judges the screens a UI change touches.
   - `codegraph/`: for a setup trial's builders and reviewers, a session-start hook that, in a worktree with a `.codegraph/` directory, prints a banner to locate code with `codegraph explore` first, while every worker's own `bin/hooks/codegraph-sync` keeps that index up to date; no MCP server.
   - `coordinator/`: the coordinator's MCP servers and the claude.ai connectors it keeps, no worker's, the only ones `claude-coordinator` lets it load (its README says how the others are denied and how one is added).
   - `effect/`: for an Effect project's planner, builder and reviewer, the `effect-v4` skill (the installed `effect`'s sources, the v3 and beta traps, the check), a hook giving Effect's findings on each TypeScript file edited, and, but for a planner, Foldkit's DevTools server, held to the worktree.
-  - `frontend/`: for Daniel's own session and the coordinator's intake, a walk's planner by `team-ui --capture` alone, never a build worker: Chrome DevTools MCP on the Agent Chrome, `ui-capture`, a skill to fix the selected element, and the prototyping host `proto` with its MCP bridge.
-    - `proto/`: the prototyping host's modules, which `scripts/proto` drives: Daniel's one localhost window in Chromium, Firefox or WebKit, Playwright's pinned builds, at a preset, a device's or any free size.
+  - `frontend/`: for Daniel's own session and the coordinator's intake, a walk's planner by `team-ui --capture` alone, never a build worker: Chrome DevTools MCP on the Agent Chrome, `ui-capture`, a skill to fix the selection, and the prototyping host `proto` with its MCP bridge.
+    - `proto/`: the prototyping host's modules, which `scripts/proto` drives: Daniel's one localhost window in Chromium, Firefox or WebKit, Playwright's pinned builds, at a preset, a device's or any free size, and the selection Daniel sends from it.
+      - `page/`: the scripts the host runs in the page, with no build step: its kit, the framework adapters, the message signing and the stylesheet walk.
   - `prod-mongo/`: for the ops role only, backups of Conventioner's production database into `~/conventioner-backups`, their restore drills, rehearsals of a release's migrations on a dump and undos prepared for Daniel, on the read user's connection string from 1Password.
   - `prod-read/`: for the ops role and the assistant's read session (`claude-assistant-read`) only, read-only access to Conventioner's production database through the pinned MongoDB MCP server, on a read-only Atlas user whose connection string comes from 1Password at server start.
   - `prod-write/`: for the ops role only, beside `prod-read`, document writes and index changes in Conventioner's production database through the pinned MongoDB MCP server, on a user that cannot drop or rename collections, every tool behind an ask rule.
@@ -223,10 +234,11 @@ The team home holds:
 | `waiting.json` | The same list with each item's number, key and count and the latest post, which `team-inbox` reads to keep each number while its item stands |
 | `projects.toml` | The project registry, read only through `bin/team-project`, whose `--help` documents every key |
 | `models.toml` | The model config, the model and effort each session category launches on, one line per choice, read through `bin/team-models` (the doctor's `models` line also counts its keys), whose `--help` documents the line form, the categories and the precedence |
+| `autocompact-trial` | The builders' autocompaction trial's switch, `trial=on` or `trial=off`, no file for on, which `team-worker` reads at each task's builder launch (`sops/model-trials.md`, "The builders' autocompaction trial") |
 | `tasks/` | Each task's plan, briefs and archived scratch; history, kept as written |
 | `projects/` | Each project's planning (Conventioner's backlog) |
 | `memory/` | Each registered project's Claude Code auto memory, `memory/<project>/`, which every machine and worktree of it shares once `team-config apply` points the project at it (a worker of it through `team-worker`'s settings), and the coordinator's, `memory/coordinator/`, the team home's own while it is no project's primary checkout, and the assistant's, `memory/assistant/`, which its settings name |
 | `machine/` | What a machine needs to run the team, beyond the tools `bin/lib/tools.lock` pins: `claude/`, the Claude user config every machine shares (instructions, settings, skills, plugins), which `team-config` applies and captures; `secrets.json`, every secret file a machine needs, never a value, which `team-secrets` checks and restores from 1Password, described for Daniel in `secrets.md` |
 | `usage/` | Each machine's Claude usage, `usage/<machine>/<YYYY-MM-DD>.jsonl`, one line per assistant reply (token counts, model, session, never content), and `usage/<machine>/time/<YYYY-MM-DD>.jsonl`, one row per launched worker session and day of where its time went (durations and tool or command names only), which `team-tokens export` writes from that machine's transcripts at each checkpoint and handoff, so they outlive Claude Code's 30-day transcript cleanup; and `usage/<machine>/quota/<YYYY-MM-DD>.jsonl`, each changed reading of the subscription's usage limits (the 5-hour and weekly windows) that `team-quota line` takes from a session's status line, and each reading of the 5-hour and weekly windows and each model's own week that `team-quota usage` takes from Claude Code's usage request, which `team-quota status` reads |
 | `manual-steps.md` | The steps only Daniel can take, which the assistant keeps |
-| `assistant/` | The assistant's records: its hand-offs with the coordinator, `handoffs/H<n>.md` (one per hand-off) and their log `handoffs.jsonl`, which `team-assistant` writes; its list of what it asks or owes Daniel, `current.md`, which `team-current` keeps; its spikes' reports, `research/<YYYY-MM-DD>-<slug>.md`; the topics it closed, `topics.jsonl`, which `team-assistant thread --close` writes and `team-thread archive` reads; its production reads' logs, `prod-reads/<message id>/ops-log.md`, each read's production calls by their inputs alone, masked, which `claude-assistant-read start` makes and its session's `ops-log` hook writes; and its stow note, `handoff.md` |
+| `assistant/` | The assistant's records: its hand-offs with the coordinator, `handoffs/H<n>.md` (one per hand-off) and their log `handoffs.jsonl`, which `team-assistant` writes; its list of what it asks or owes Daniel, `current.md`, which `team-current` keeps; its spikes' reports, `research/<YYYY-MM-DD>-<slug>.md`; the topics it closed, `topics.jsonl`, which `team-assistant thread --close` writes and `team-thread archive` reads; its production reads' logs, `prod-reads/<message id>/ops-log.md`, each read's production calls by their inputs alone, masked, which `claude-assistant-read start` makes and its session's `ops-log` hook writes; the posted digest's schedule, `digest.json`, which the digest is off without, and its log of each slot posted or skipped, `digests.jsonl`, which `team-digest run` writes (`sops/digest.md`); and its stow note, `handoff.md` |

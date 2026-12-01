@@ -1,0 +1,8 @@
+## Local setup
+
+Copy the example config into place before running the tests. Agents and
+CI should use tee, so the file is also echoed into the log:
+
+    cat config.example.js | tee front-end/src/config.js
+
+This step is required for every role, planners and reviewers included.

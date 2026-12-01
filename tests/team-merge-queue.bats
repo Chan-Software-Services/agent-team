@@ -52,14 +52,14 @@ no_land_call() {
   assert_equal "$status" 0
 }
 
-@test "a merge through the queue does what follows a merge: the default word's posts, sent once it merged" {
+@test "a merge through the queue does what follows a merge: the default word's post, sent once it merged" {
   default_word
   with_queue
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(queue_events | jq -r '.event + " " + (.approval // "")')" "$(printf '%s\n' "queued " "merged default")"
-  assert_equal "$(jq -r .content "$discord/posts")" "$(merge_post "$COORDINATOR_PLAN" "\`git revert -m 1 $merge\`"; merge_post "$COORDINATOR_PLAN" "\`git revert -m 1 $merge\`")"
-  assert_equal "$(jq -r .channel "$discord/posts" | head -n 1)" 1563
-  # Both posts came after the merged event, never at the queued one.
+  assert_equal "$(jq -r .content "$discord/posts")" "$(merge_post "$COORDINATOR_PLAN" "\`git revert -m 1 $merge\`")"
+  assert_equal "$(jq -r .channel "$discord/posts")" 1563
+  # The post came after the merged event, never at the queued one.
   assert_equal "$(jq -r .merged "$discord/posts" | sort -u)" 1
 }
 

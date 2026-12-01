@@ -267,18 +267,20 @@ sandbox() {
 
   # The scripts' clock seams stand at one instant, 2026-11-15T12:00:00Z, so no fixture date (a
   # review date, an until, an age, a queue item's after:) falls due on the real clock:
-  # team-current's, team-sweep's, the compact hold's, in epoch seconds as compact-hold.sh reads it,
-  # and team-queue's day. A test of the real clock unsets one; tests/repo.bats holds that every
+  # team-current's, team-sweep's, the compact hold's and team-digest's, in epoch seconds as
+  # compact-hold.sh and team-digest read them, and team-queue's day. A test of the real clock unsets one; tests/repo.bats holds that every
   # TEAM_*_NOW and TEAM_*_TODAY seam of bin/ is here.
   export TEAM_CURRENT_NOW=2026-11-15T12:00:00Z TEAM_SWEEP_NOW=2026-11-15T12:00:00Z
-  export TEAM_COMPACT_HOLD_NOW=1794744000 TEAM_QUEUE_TODAY=2026-11-15
+  export TEAM_COMPACT_HOLD_NOW=1794744000 TEAM_DIGEST_NOW=1794744000 TEAM_QUEUE_TODAY=2026-11-15
 
   # git reads only the sandbox's config: user.name "Team Test", user.email
-  # team-test@example.invalid, init.defaultBranch main and advice.detachedHead false, written as
-  # the file four `git config --global` calls would write.
+  # team-test@example.invalid, init.defaultBranch main, advice.detachedHead false and
+  # maintenance.auto false, written as the file five `git config --global` calls would write.
+  # Automatic maintenance detaches and writes on after its git command returned, under a test that
+  # reads each file of the repository, as files_state does.
   export GIT_CONFIG_NOSYSTEM=1
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
-  printf '[user]\n\tname = Team Test\n\temail = team-test@example.invalid\n[init]\n\tdefaultBranch = main\n[advice]\n\tdetachedHead = false\n' \
+  printf '[user]\n\tname = Team Test\n\temail = team-test@example.invalid\n[init]\n\tdefaultBranch = main\n[advice]\n\tdetachedHead = false\n[maintenance]\n\tauto = false\n' \
     >"$HOME/.gitconfig"
 
   # nvm lives under HOME unless NVM_DIR says otherwise: the real one must not leak in, nor the

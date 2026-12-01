@@ -1,8 +1,8 @@
 // The client: the one way the CLI and the bridge reach the prototyping host, over its Unix
 // socket in the runtime directory (guards.mjs).
 //
-//   protocol                      1, the host API's number, which each connection checks
-//   const host = await connect({ start, env })
+//   protocol                      2, the host API's number, which each connection checks
+//   const host = await connect({ start, env, toStop })
 //                                 first, in a team session (AGENT_TEAM_ROLE set in the process's
 //                                 own environment), the gate's line on stderr and exit 1;
 //                                 then the running host, or null when none runs and `start` is false;
@@ -15,8 +15,10 @@
 //                                 finds the lock held waits up to 25 s for the host to answer.
 //                                 Throws a one-line reason: a host on another protocol ("a proto
 //                                 host of older code is running (protocol <n>); run `proto
-//                                 stop`, then retry"), a refused token, a host that never
-//                                 answered (naming host.log), or a runtime directory refused
+//                                 stop`, then retry"; with `toStop`, which `proto stop` asks, one
+//                                 on any protocol from 1, whose POST /v1/stop is the same, is
+//                                 answered), a refused token, a host that never answered (naming
+//                                 host.log), or a runtime directory refused
 //   host.pid, host.status         the host's pid, and its first /v1/status answer
 //   await host.request(method, path, body, { timeoutMs })
 //                                 one request, 30 s by default; resolves the answer's JSON, and
@@ -24,7 +26,19 @@
 //   await host.stopped(ms)        resolves once the host's process is gone, false after `ms`
 //   checkout(cwd)                 the root of the git checkout holding `cwd` (the process's own
 //                                 when left out), where a client reads .proto.json and puts a
-//                                 capture's .scratch/ui, or null outside one
+//                                 capture's and a selection's .scratch/ui, or null outside one
+//   await fetchSelection(host, { id, outDir, root })
+//                                 the selection `id`, or the latest with none, exported by the
+//                                 host into `outDir`, by default <root>/.scratch/ui/selection-<id>/,
+//                                 its paths given from `root`, a checkout (null outside one, where
+//                                 `outDir` must be given): the route's { id, dir, summary }; with
+//                                 no `id`, no `outDir` and none stored, throws noSelection before
+//                                 it asks for an export
+//   await inspectSelection(host, { outDir, root })
+//                                 the host takes DevTools' selection as a new selection
+//                                 (inspect.mjs), waited for 120 s, since a switch may run first,
+//                                 and exported as fetchSelection exports it
+//   noSelection                   the line that says none is stored yet, the host's 404 too
 import { execFileSync, spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { request as httpRequest } from "node:http";
@@ -33,12 +47,15 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { checkRuntimeDir, refuseTeamSession, runtimeDir, runtimePaths } from "./guards.mjs";
 
-export const protocol = 1;
+export const protocol = 2;
+export const noSelection = "no selection yet; select in the prototyping window (`proto open`), or inspect an element in the Agent Chrome";
 const hostScript = join(dirname(fileURLToPath(import.meta.url)), "host.mjs");
 const startWaitMs = 20_000;
 const heldWaitMs = 25_000;
 const staleLockMs = 30_000;
 const pollMs = 100;
+// A collection takes its turn after a switch (90 s at most) and then takes its pictures.
+const collectionMs = 120_000;
 
 class HostError extends Error {
   constructor(message, status) {
@@ -108,8 +125,9 @@ function sendOnce(paths, token, method, path, body, { timeoutMs = 30_000 } = {})
 
 const notListening = (error) => error.code === "ENOENT" || error.code === "ECONNREFUSED";
 
-// The host's status, or null when none listens; throws for one on another protocol.
-async function probe(paths) {
+// The host's status, or null when none listens; throws for one on another protocol, but with
+// `toStop` for none from 1, the first, on.
+async function probe(paths, { toStop = false } = {}) {
   let status;
   try {
     status = await send(paths, "GET", "/v1/status", undefined, { timeoutMs: 5_000 });
@@ -117,7 +135,7 @@ async function probe(paths) {
     if (notListening(error)) return null;
     throw error;
   }
-  if (status.protocol !== protocol) {
+  if (status.protocol !== protocol && !(toStop && status.protocol >= 1)) {
     throw new HostError(`a proto host of older code is running (protocol ${status.protocol}); run \`proto stop\`, then retry`);
   }
   return status;
@@ -148,13 +166,13 @@ function handle(paths, status) {
   };
 }
 
-export async function connect({ start = false, env = process.env } = {}) {
+export async function connect({ start = false, env = process.env, toStop = false } = {}) {
   // The gate reads the process's own environment, never `env`, which a caller may have emptied.
   refuseTeamSession(process.env);
   const dir = runtimeDir(env);
   if (!checkRuntimeDir(dir, { create: start })) return null;
   const paths = runtimePaths(dir);
-  const status = await probe(paths);
+  const status = await probe(paths, { toStop });
   if (status) return handle(paths, status);
   if (!start) return null;
   return handle(paths, await startHost(paths, env));
@@ -244,4 +262,23 @@ export function checkout(cwd = process.cwd()) {
   } catch {
     return null;
   }
+}
+
+export async function fetchSelection(host, { id, outDir, root }) {
+  let named = id;
+  if (named === undefined && outDir === undefined) {
+    // The default directory is named by the selection's id, so the latest's is asked first.
+    named = (await host.request("GET", "/v1/selections")).selections[0]?.id;
+    if (named === undefined) throw new Error(noSelection);
+  }
+  return host.request("POST", "/v1/selection/export", {
+    ...(named === undefined ? {} : { id: named }),
+    outDir: outDir ?? join(root, ".scratch", "ui", `selection-${named}`),
+    ...(root === null ? {} : { checkout: root }),
+  });
+}
+
+export async function inspectSelection(host, { outDir, root }) {
+  const { id } = await host.request("POST", "/v1/selection/inspect", {}, { timeoutMs: collectionMs });
+  return fetchSelection(host, { id, outDir, root });
 }

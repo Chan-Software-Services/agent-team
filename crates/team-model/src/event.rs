@@ -163,7 +163,7 @@ macro_rules! events {
 
         #[derive(Debug, Clone, PartialEq)]
         pub enum EventKind {
-            $($variant($variant),)+
+            $($variant(Box<$variant>),)+
             Unknown { kind: String },
         }
 
@@ -188,7 +188,7 @@ macro_rules! events {
 
             pub fn read(kind: &str, line: &Value) -> Result<EventKind, serde_json::Error> {
                 match kind {
-                    $($kind => $variant::deserialize(line).map(EventKind::$variant),)+
+                    $($kind => $variant::deserialize(line).map(|fields| EventKind::$variant(Box::new(fields))),)+
                     other => Ok(EventKind::Unknown { kind: other.to_owned() }),
                 }
             }
@@ -405,6 +405,7 @@ events! {
         past_ask: Option<Vec<Value>> = "past_ask",
         ticket: Option<String> = "ticket",
         autocompact: Option<String> = "autocompact",
+        autocompact_arm: Option<String> = "autocompact_arm",
         note: Option<String> = "note",
     },
     WorktreeReturned = "worktree-returned" {
@@ -609,6 +610,7 @@ events! {
         agent_review: Option<String> = "agent_review",
         sent_back: Option<Vec<u64>> = "sent_back",
         findings: Option<Map<String, Value>> = "findings",
+        change: Option<Vec<u64>> = "change",
         before: Option<Vec<u64>> = "before",
         guarded: Option<Vec<Value>> = "guarded",
         widening: Option<Vec<u64>> = "widening",

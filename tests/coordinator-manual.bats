@@ -28,16 +28,18 @@ section() {
 # but the coordinator's, whose caps are below, is held, one line per role: its name and its cap in
 # bytes. The list is held to the roles/ directory, so a new role prompt fails until it has a cap.
 # The helper over_cap (tests/helpers/common.bash) words the failure, and tests/repo.bats tests its
-# message. Each cap is a ratchet: it only comes down, the assistant's at Daniel's 8 KB and the
-# others at their size after the cut by Daniel's rule (sops/worker-events.md holds the rare events),
-# but the assistant-read, builder, planner and reviewer caps, which Daniel set on 2026-11-30 at
-# their size once dev's later lines were merged in, until a trim by the rule brings them down.
+# message. Each cap is a ratchet: it only comes down. Each is its role's size after the cut by
+# Daniel's rule, the assistant's under Daniel's 8 KB (sops/worker-events.md holds the rare events),
+# but topic's, its size as it landed, until a trim by the rule brings it down, and builder's, which
+# Daniel's word of 2026-12-01 raised by its "Compact instructions" section alone (118 bytes).
+# A toolkit's duty for a role lives in toolkits/<kit>/roles/<role>.md, which team-worker appends
+# only for a session that loads that toolkit and which no cap here holds.
 ROLE_CAPS="assistant 8192
 assistant-read 4482
-builder 4665
-ops 5800
-planner 3937
-reviewer 5306
+builder 3888
+ops 5741
+planner 3176
+reviewer 4475
 topic 6198"
 
 @test "each role prompt but the coordinator's is at most its cap in bytes" {
@@ -53,7 +55,7 @@ topic 6198"
 # manual_lines: the manual's lines equal it, so a PR that adds a line removes one.
 manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
-manual_bytes=29942
+manual_bytes=29840
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -557,11 +559,10 @@ $WORKER_INSTRUCTIONS"
   grep -E "grep -Eiq '[^']*\b$name\b[^']*'" "$REPO_ROOT/bin/team-load-check"
 }
 
-@test "the root CLAUDE.md gives the tests' rules and the conventions, points to the layout, and addresses nobody as the coordinator" {
+@test "the root CLAUDE.md gives the conventions, points to the layout, and addresses nobody as the coordinator" {
   local doc=$REPO_ROOT/CLAUDE.md
   [[ -f $doc ]]
   grep -q 'LAYOUT.md' "$doc"
-  grep -q 'tests/run' "$doc"
   grep -q 'bin/lib/team.sh' "$doc"
   grep -q 'TEAM_HOME' "$doc"
   grep -q -- '--help' "$doc"
@@ -657,7 +658,7 @@ $WORKER_INSTRUCTIONS"
   rule=$(section coordinator 'Branches and merging' | grep -F 'A PR merges only on')
   merge=$(awk '/^6\. \*\*Merge\.\*\*/ { on = 1 } /^7\. / { on = 0 } on' "$manual")
   grep -qF "A PR merges only on Daniel's per-head word or on the default word, the task's approved plan, unasked but never for agent-team until the reviewer App is set up, on a short-list path (\`bin/lib/guarded\`), a security or real-data finding, a changed plan or a withdrawal (\`~/agent-team/sops/merging.md\`); and never red:" <<<"$rule"
-  grep -qF 'or when `team-next` or `team-state` says the default word covers it, run `team-merge T<n>` with no ask and tell them where each went' <<<"$merge"
+  grep -qF 'or when `team-next` or `team-state` says the default word covers it, run `team-merge T<n>` with no ask and tell them, naming those notes' <<<"$merge"
   grep -qF 'the default word holds for any head whose review passed, until the plan changes or Daniel withdraws it for the task, a project or all, `team-log T<n> merge-default-withdrawn scope=<task|project|all> discord_message=<id> discord_channel=<id>` (`merge-default-restored` gives it back);' <<<"$merge"
   grep -qF 'on a refusal of the default word, ask Daniel for the per-head word with `team-ask`, its text naming the PR'"'"'s URL, or approve a changed plan again as step 3 says;' <<<"$merge"
   grep -qF 'after a merge on the default word, post with `team-post` the text of any post it says failed' <<<"$merge"
@@ -768,17 +769,24 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -E '^\| A decision Daniel made on a task \| .*`plan-approved`, `plan-approval-withdrawn`, `merge-approved`, `merge-default-withdrawn`, `merge-default-restored`' "$plugin/skills/stow/SKILL.md"
 }
 
-# T170's finding 3.1: the docs said a plain note is a follow-up while practice sent them back.
+# T170's finding 3.1: the docs and practice disagreed on which notes go back.
 @test "the manual, the roles, the review briefs and the contract say one rule for the notes that go back" {
-  local reviewer
+  local reviewer brief
   reviewer=$(section reviewer 'What you do')
-  grep -qF 'and plain `note` whose scope is `change` (a line the PR adds or changes) goes back, all of a review'"'"'s in one round' "$manual"
-  grep -qF 'the plain `before` notes'"'"', on code the PR did not change, which never go back, as its `before`' "$manual"
-  grep -qF '`verify` when all it sent back were plain notes (and the claims check'"'"'s doc fixes) or the round only edited the PR body, else with `rereview`' "$manual"
-  grep -qF 'queue each plain `before` note as a follow-up' "$manual"
+  grep -qF 'Each `blocking` finding, `note: correctness`, `security` or `real-data` goes back, all of a review'"'"'s in one round, with the plain `change` notes of that round, as the review'"'"'s `sent_back`; a review that counts only plain notes is a pass, and `team-next` queues every review'"'"'s plain notes not sent back as the task'"'"'s review-notes follow-up' "$manual"
+  grep -qF '`verify` when the round only edited the PR body, else with `rereview`' "$manual"
+  grep -qF 'ask Daniel in the thread to merge, with the full PR URL, naming the notes the merge line names' "$manual"
   grep -qF '`change` is on a line the PR adds or changes, `before` on code it did not change' <<<"$reviewer"
-  grep -qF 'a plain `note` goes back when its scope is `change`, and is queued as a follow-up, never sent back, when it is `before`' <<<"$reviewer"
-  # Every round, a notes-only one too, reports at the push, or once the CI run of its head that
+  grep -qF 'Only a `change` plain `note` beside another kind goes back; any other is queued as the task'"'"'s follow-up at the verdict; so a finding the PR must not merge with is `blocking`, or one of the three note kinds.' <<<"$reviewer"
+  grep -qF 'A review that counts only plain notes is a pass: `DONE pass`, and `agent-review` success where you set it.' <<<"$reviewer"
+  grep -qF 'Find every finding in one round: a re-review reads only what changed since your head.' <<<"$reviewer"
+  grep -qF 'Untrue text in an instruction file (a role prompt, a brief template, a skill, an SOP, a `CLAUDE.md` or `AGENTS.md`) is `note: correctness`, since agents act on it; a doc claim that hides a gap in a guard or a check is `note: security`.' <<<"$reviewer"
+  # Every review brief's DONE names both lists of plain notes, which team-next queues by number.
+  for brief in review/direct-pr review/direct-pr-before-pr review/no-mistakes rereview before-pr/rereview verify before-pr/verify; do
+    echo "brief: $brief" >&2
+    assert_equal "$(grep -oF 'change=<the change notes'"'"' numbers, comma-separated, or none> before=' "$REPO_ROOT/templates/briefs/$brief.md" | wc -l)" 2
+  done
+  # Every round reports at the push, or once the CI run of its head that
   # its brief has it wait on is green, and stops: no builder waits on the PR's checks or pushes a
   # fix under a review, and a red check comes back as a fix round from the checks wait.
   grep -qF '   The delivery ends at the `PR` it sends (on a gated project, once the gate'"'"'s run, its ci step skipped, or the base'"'"'s merge after it has pushed), with no wait after it on the PR'"'"'s GitHub checks and nothing more pushed' \
@@ -802,8 +810,9 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   if section reviewer 'What you do' | grep -F team-ci-wait; then return 1; fi
   jq -er '.kinds.review.about | contains("or a plain note on a line the PR adds or changes, never one before lists")' \
     "$REPO_ROOT/bin/lib/ledger-contract.json"
-  # Nothing still says the old rule, that every plain note is a follow-up.
-  if git -C "${REPO_ROOT:?}" grep -nE 'plain `note` (is a follow-up|for anything else, which becomes)|every other note became a follow-up|queue each plain `note`' \
+  # Nothing still says an older rule: that a plain note on a changed line goes back, or that the
+  # coordinator queues the notes by hand.
+  if git -C "${REPO_ROOT:?}" grep -nE 'plain `note` (goes back|is a follow-up|for anything else, which becomes)|every other note became a follow-up|queues? (each plain|before notes)|which goes back: the builder removes it|(all|were) plain notes' \
     -- roles templates bin plugins sops; then return 1; fi
 }
 
@@ -863,7 +872,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qF 'the merge word, naming the `Parallel:` line'"'"'s caps' <<<"$approve"
   grep -qF '`parallel=<caps>`' <<<"$approve"
   # Step 4: the spec's one line on a parallel phase.
-  grep -qF '`team-next T<n> --fill` starts a later phase, fast-forwarding the task branch to its base after a merged part, and a phase of cap above 1 in ticket worktrees (its `--help` says how); run it with the Bash timeout at 600000, and again once a room refusal clears or after a resume.' <<<"$build"
+  grep -qF '`team-next T<n> --fill` starts a later phase, fast-forwarding the task branch to its base after a merged part and asking for its `built` tickets, and a phase of cap above 1 in ticket worktrees; run it with the Bash timeout at 600000, and again after a room refusal clears or a resume.' <<<"$build"
   # The level and resume skills relaunch a ticket builder with --fill, never by role.
   grep -qF 'ticket builder of a parallel phase' "$skills/level/SKILL.md"
   grep -qF '`team-next T<n> --fill`' "$skills/level/SKILL.md"
@@ -1049,7 +1058,10 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   local discord
   discord=$(section coordinator Discord)
   # The manual's Discord section: the thread, the file and who writes it, the post, the routing.
-  grep -qxF -- "- Every task has its thread under \`#coordinator\`; the task's updates go there, and cross-task news in \`#coordinator\` itself." <<<"$discord"
+  grep -qxF -- "- Every task has its thread under \`#coordinator\`; the task's updates go there, and cross-task news in the assistant's digest." <<<"$discord"
+  # Pings narrow to what needs Daniel; the rest waits for the posted digest, which the assistant answers from.
+  grep -qxF -- "- What reaches Daniel at once: asks, plans, merges ready, interviews, a worker stuck on Daniel, production down, the health alerts, and GitHub offline or refusing the login; everything else waits for your next reply or the digest." <<<"$discord"
+  section assistant 'What you do' | grep -qxF -- "- The heartbeat posts the digest in \`#assistant\`; when Daniel asks what waits or replies to a digest, answer from \`team-digest draft\` and the records, and a numbered answer goes to \`#coordinator\`, which you tell them."
   grep -qxF -- "  What waits on Daniel, every open ask, PR ready to merge, interview and walk, is numbered in the team home's \`waiting.md\`, which \`team-inbox\` writes, run by the heartbeat and by each script that changes the list, \`team-log\` included." <<<"$discord"
   grep -qxF -- "  When Daniel asks what waits, \`team-inbox --post\` posts it as a new message at the bottom of \`#coordinator\`; nothing edits an old one." <<<"$discord"
   grep -qxF -- "- A reply that answers by number (\"3 yes, 5 no\") goes to each number's item, which \`team-inbox --item <n>\` names: an ask's answer is \`team-answer --item <n> <message id>\`, a PR's merge word its \`merge-approved\` as step 6 says, and an interview is answered in its thread; tell Daniel of a number that no longer waits, as \`--item\` says." <<<"$discord"

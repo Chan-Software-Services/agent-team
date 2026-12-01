@@ -133,13 +133,13 @@ impl EffectRefusal {
 impl EffectInput {
     #[must_use]
     pub fn of(kind: &EventKind) -> Option<(EffectKey, EffectInput)> {
-        if let EventKind::EffectClaimed(EffectClaimed {
-            effect,
-            target,
-            key,
-            ..
-        }) = kind
-        {
+        if let EventKind::EffectClaimed(claimed) = kind {
+            let EffectClaimed {
+                effect,
+                target,
+                key,
+                ..
+            } = claimed.as_ref();
             return Some((
                 EffectKey {
                     effect: effect.clone(),
@@ -149,14 +149,14 @@ impl EffectInput {
                 EffectInput::Claim,
             ));
         }
-        if let EventKind::EffectSettled(EffectSettled {
-            effect,
-            target,
-            key,
-            outcome,
-            ..
-        }) = kind
-        {
+        if let EventKind::EffectSettled(settled) = kind {
+            let EffectSettled {
+                effect,
+                target,
+                key,
+                outcome,
+                ..
+            } = settled.as_ref();
             return Some((
                 EffectKey {
                     effect: effect.clone(),

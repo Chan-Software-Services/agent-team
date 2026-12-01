@@ -8,9 +8,7 @@ use team_model::contract::{
     CHAIN_ABOUT, CONTRACT, Contract, EFFECT_KINDS, FieldType, GENERATED, KindSpec, NOTE_FIELD,
     READ_BY, Writers, contract_json,
 };
-use team_model::event::{
-    AttachmentPosted, Conversation, DOOR_NEUTRAL, EventKind, KINDS, LEGACY_GAPS, Opened,
-};
+use team_model::event::{AttachmentPosted, DOOR_NEUTRAL, EventKind, KINDS, LEGACY_GAPS};
 
 fn repo_file(path: &str) -> String {
     let full = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(path);
@@ -73,8 +71,7 @@ fn the_generated_contract_is_pretty_json_with_its_marker_first_and_a_final_newli
     assert_eq!(kinds, table);
 }
 
-/// The line `READ_BY` replaced in the about of origin/dev's contract, from before teamd applied it.
-const READ_BY_BEFORE: &str = "Read by ledger_append in bin/lib/team.sh (through bin/lib/ledger.jq) and printed by team-log --help.";
+const ORIGIN_DEVS_READ_BY_BEFORE_TEAMD: &str = "Read by ledger_append in bin/lib/team.sh (through bin/lib/ledger.jq) and printed by team-log --help.";
 
 #[test]
 fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_and_the_chain_line_rewording_who_applies_it()
@@ -95,7 +92,7 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_and
             "the about names who applies the contract"
         );
         if let Some(at) = read_by {
-            about[at] = json!(READ_BY_BEFORE);
+            about[at] = json!(ORIGIN_DEVS_READ_BY_BEFORE_TEAMD);
         }
     }
     if let Some(Value::Object(kinds)) = object.get_mut("kinds") {
@@ -269,32 +266,30 @@ fn the_door_neutral_variants_and_fields_keep_the_wire_names() {
         "thread": "task", "discord_thread": "11", "discord_message": "22", "file": "a.png"
     });
     let read = EventKind::read("image-posted", &line);
-    let Ok(EventKind::AttachmentPosted(AttachmentPosted {
+    let Ok(EventKind::AttachmentPosted(boxed)) = read else {
+        unreachable!("image-posted reads as AttachmentPosted: {read:?}");
+    };
+    let AttachmentPosted {
         conversation,
         message,
         file,
         ..
-    })) = read
-    else {
-        unreachable!("image-posted reads as AttachmentPosted: {read:?}");
-    };
+    } = *boxed;
     assert_eq!(
         (conversation.id(), message.id(), file.as_str()),
         ("11", "22", "a.png")
     );
     let read = EventKind::read("thread", &json!({"discord_thread": "33"}));
     assert!(
-        matches!(read, Ok(EventKind::Conversation(Conversation { ref conversation, .. })) if conversation.id() == "33")
+        matches!(read, Ok(EventKind::Conversation(ref read)) if read.conversation.id() == "33")
     );
     let read = EventKind::read(
         "opened",
         &json!({"project": "p", "path": "topic", "type": "t", "title": "t", "branch": "b", "base": "d",
                 "base_sha": "s", "worktree": "w", "discord_message": "44", "discord_channel": "55"}),
     );
-    assert!(
-        matches!(read, Ok(EventKind::Opened(Opened { ref message, ref channel, .. }))
-        if message.as_ref().map(|id| id.id()) == Some("44") && channel.as_ref().map(|id| id.id()) == Some("55"))
-    );
+    assert!(matches!(read, Ok(EventKind::Opened(ref read))
+        if read.message.as_ref().map(|id| id.id()) == Some("44") && read.channel.as_ref().map(|id| id.id()) == Some("55")));
 }
 
 #[test]

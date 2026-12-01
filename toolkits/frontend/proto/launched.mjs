@@ -25,6 +25,10 @@
 //                              the main frame navigated; a page of the window's context sent the
 //                              overlay's binding a message, `own` when it is the window's page,
 //                              whose answer onMessage returns (overlay-page.mjs)
+//   window.key                 the secret the window's overlay signs with (overlay-page.mjs)
+//   window.page(), window.history   the window's Playwright page, and its console and network
+//                              since it last loaded (history.mjs), watched from before its first
+//                              load: what a selection is collected from (collector.mjs)
 //   window.url()               the page's URL now
 //   window.metrics()           what the page reports: innerWidth, innerHeight, devicePixelRatio,
 //                              maxTouchPoints, userAgent, cookie and url
@@ -32,11 +36,12 @@
 //                              page is not loaded again
 //   await window.reload()      the page reloaded, resolving once it has loaded
 //   window.push(state)         the overlay's state pushed to the page (overlay-page.mjs)
-//   await window.toolbar(body), await window.popup(url), await window.send(message)
-//                              the test seam's: an act on the page's toolbar (overlay-page.mjs's
-//                              toolbarAction), a second page of the window's context opened at
-//                              `url` and read (popupReport), and `message` sent to the binding
-//                              from the page's own script, answering the host's answer
+//   await window.toolbar(body), await window.pointer(body), await window.popup(url),
+//   await window.send(message)   the test seam's: an act on the page's toolbar (overlay-page.mjs's
+//                              toolbarAction), one of the window's mouse (pointerAction), a second
+//                              page of the window's context opened at `url` and read
+//                              (popupReport), and `message` sent to the binding from the page's own
+//                              script, answering the host's answer
 //   await window.reopen(url, target, storageState, hooks)
 //                              a new window in the same browser: a fresh context at the target
 //                              (its viewport, scale, mobile and touch, and a device's user agent)
@@ -47,7 +52,8 @@
 //                              (guards.mjs's localStorageState), what a switch carries
 //   await window.follow(url)   a link to `url` added to the page and followed (overlay-page.mjs's
 //                              pressTestLink), resolving once the page has loaded there or the
-//                              guard blocked it (10 s at most); the test seam's navigate
+//                              guard blocked it (10 s at most), the link then removed
+//                              (removeTestLink) from a page that stayed; the test seam's navigate
 //   await window.closeBrowser()   the browser closed as Daniel quits it, so hooks.onGone runs
 //   window.gone                a promise resolved once the window is closed, by anyone
 //   window.close()             closes the window's context, and its browser when no other
@@ -70,14 +76,13 @@
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 import { isLocalUrl, localStorageState } from "./guards.mjs";
-import { installOverlay, pageMetrics, popupReport, pressTestLink, pushState, testLink, toolbarAction } from "./overlay-page.mjs";
+import { watchHistory } from "./history.mjs";
+import { installOverlay, pageMetrics, pointerAction, popupReport, pressTestLink, pushState, removeTestLink, testLink, toolbarAction } from "./overlay-page.mjs";
 import { pinnedBrowsers, playwright } from "./playwright.mjs";
 import { checkWebkitLibs, lacksLine } from "./webkit-libs.mjs";
 
 const loadTimeoutMs = 30_000;
 const followTimeoutMs = 10_000;
-
-export const firstLine = (error) => String(error?.message ?? error).split("\n")[0].replace(/^\w+\.\w+: /, "");
 
 export function launchedDriver(name, { headless = false } = {}) {
   const type = () => playwright()[name];
@@ -143,23 +148,23 @@ export const guardContext = (context, onBlocked) => context.route((address) => !
 async function openWindow(browser, url, target, storageState, hooks = {}) {
   const context = await browser.newContext(contextOptions(target, storageState));
   const blockedWaiters = new Set();
-  let page = null;
   try {
-    await installOverlay(context, () => page, hooks.onMessage);
     await guardContext(context, (address) => {
       hooks.onBlocked?.(address);
       for (const resolve of blockedWaiters) resolve(address);
     });
-    page = await context.newPage();
+    const page = await context.newPage();
+    const key = await installOverlay(page, hooks.onMessage);
+    const history = watchHistory(page);
     await page.goto(url, { waitUntil: "load", timeout: loadTimeoutMs });
-    return makeWindow(browser, context, page, hooks, blockedWaiters);
+    return makeWindow(browser, context, page, { key, history }, hooks, blockedWaiters);
   } catch (error) {
     await context.close().catch(() => {});
     throw error;
   }
 }
 
-function makeWindow(browser, context, page, hooks, blockedWaiters) {
+function makeWindow(browser, context, page, { key, history }, hooks, blockedWaiters) {
   let closed = null;
   let markGone;
   const gone = new Promise((resolve) => (markGone = resolve));
@@ -184,12 +189,16 @@ function makeWindow(browser, context, page, hooks, blockedWaiters) {
     if (frame === page.mainFrame()) hooks.onNavigated?.(frame.url());
   });
   return {
+    key,
+    history,
+    page: () => page,
     url: () => page.url(),
     metrics: () => pageMetrics(page),
     resize: (target) => page.setViewportSize({ width: target.width, height: target.height }),
     reload: () => page.reload({ waitUntil: "load", timeout: loadTimeoutMs }),
     push: (state) => pushState(page, state),
     toolbar: (body) => toolbarAction(page, body),
+    pointer: (body) => pointerAction(page, body),
     popup: (url) => popupReport(context, url),
     send: (message) => page.evaluate((sent) => window.__protoHost(sent), message),
     reopen: (url, target, storageState, newHooks) => openWindow(browser, url, target, storageState, newHooks),
@@ -222,8 +231,7 @@ function makeWindow(browser, context, page, hooks, blockedWaiters) {
         })]);
       } finally {
         blockedWaiters.delete(onBlocked);
-        await link.evaluate((anchor) => anchor.remove()).catch(() => {});
-        await link.dispose().catch(() => {});
+        await removeTestLink(link);
       }
     },
     async closeBrowser() {

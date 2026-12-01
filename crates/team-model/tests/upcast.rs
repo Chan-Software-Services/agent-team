@@ -82,9 +82,10 @@ fn a_version_0_discord_id_written_as_a_whole_number_becomes_its_digits() {
         r#"{"ts": "2026-10-22T01:00:00Z", "task": "T1", "event": "thread", "discord_thread": 1234567890123456789}"#,
     )
     .expect("JSON");
-    let EventKind::Conversation(Conversation { conversation, .. }) = read(&line) else {
+    let EventKind::Conversation(boxed) = read(&line) else {
         panic!("a thread reads as a Conversation");
     };
+    let Conversation { conversation, .. } = *boxed;
     assert_eq!(conversation.id(), "1234567890123456789");
     assert_eq!(
         conversation.adapter(),
@@ -92,33 +93,35 @@ fn a_version_0_discord_id_written_as_a_whole_number_becomes_its_digits() {
     );
     let line = json!({"ts": "2026-10-22T01:00:00Z", "task": "T1", "event": "image-retracted",
         "thread": "interview", "discord_thread": 5, "discord_message": 6});
-    let EventKind::AttachmentRetracted(AttachmentRetracted {
+    let EventKind::AttachmentRetracted(boxed) = read(&line) else {
+        panic!("an image-retracted reads as an AttachmentRetracted");
+    };
+    let AttachmentRetracted {
         conversation,
         message,
         ..
-    }) = read(&line)
-    else {
-        panic!("an image-retracted reads as an AttachmentRetracted");
-    };
+    } = *boxed;
     assert_eq!((conversation.id(), message.id()), ("5", "6"));
 }
 
 #[test]
 fn a_version_0_numbers_field_holding_whole_numbers_as_strings_reads_them_as_numbers() {
     let line = json!({"ts": "2026-10-23T01:00:00Z", "task": "T1", "event": "review", "verdict": "findings",
-        "head": "h", "sent_back": ["1", 2, "30"], "before": []});
-    let EventKind::Review(Review {
+        "head": "h", "sent_back": ["1", 2, "30"], "change": ["4"], "before": []});
+    let EventKind::Review(boxed) = read(&line) else {
+        panic!("a review reads as a Review");
+    };
+    let Review {
         verdict,
         sent_back,
+        change,
         before,
         widening,
         ..
-    }) = read(&line)
-    else {
-        panic!("a review reads as a Review");
-    };
+    } = *boxed;
     assert_eq!(verdict, ReviewVerdict::Findings);
     assert_eq!(sent_back, Some(vec![1, 2, 30]));
+    assert_eq!(change, Some(vec![4]));
     assert_eq!(before, Some(vec![]));
     assert_eq!(widening, None);
 }
@@ -127,33 +130,34 @@ fn a_version_0_numbers_field_holding_whole_numbers_as_strings_reads_them_as_numb
 fn a_version_0_line_missing_a_legacy_gap_reads_it_as_none() {
     assert_eq!(LEGACY_GAPS.len(), 6);
     let closed = json!({"ts": "2026-10-20T01:00:00Z", "task": "T1", "event": "closed"});
-    let EventKind::Closed(Closed {
+    let EventKind::Closed(boxed) = read(&closed) else {
+        panic!("a closed reads as a Closed");
+    };
+    let Closed {
         archive,
         returned,
         kept,
         threads,
         ..
-    }) = read(&closed)
-    else {
-        panic!("a closed reads as a Closed");
-    };
+    } = *boxed;
     assert_eq!((archive, returned, kept, threads), (None, None, None, None));
     let merged = json!({"ts": "2026-10-20T01:00:00Z", "task": "T1", "event": "merged", "pr": 3,
         "merge": "m", "by": "Daniel"});
-    let EventKind::Merged(Merged { head, pr, .. }) = read(&merged) else {
+    let EventKind::Merged(boxed) = read(&merged) else {
         panic!("a merged reads as a Merged");
     };
+    let Merged { head, pr, .. } = *boxed;
     assert_eq!((head, pr.to_string()), (None, "3".to_owned()));
     let rewritten = json!({"ts": "2026-10-20T01:00:00Z", "task": "T1", "event": "history-rewritten", "head": "h"});
-    let EventKind::HistoryRewritten(HistoryRewritten {
+    let EventKind::HistoryRewritten(boxed) = read(&rewritten) else {
+        panic!("a history-rewritten reads as a HistoryRewritten");
+    };
+    let HistoryRewritten {
         old_head,
         branch,
         head,
         ..
-    }) = read(&rewritten)
-    else {
-        panic!("a history-rewritten reads as a HistoryRewritten");
-    };
+    } = *boxed;
     assert_eq!((old_head, branch, head.as_str()), (None, None, "h"));
 }
 
