@@ -9,15 +9,23 @@ It states the design in the present tense, and what was decided when is in the [
 - The prose is written by hand (H178).
 - A table that restates data sits between a pair of markers and is data, not prose: `<!-- data: <name> -->` before it and `<!-- /data: <name> -->` after it, each on its own line (T648 Q1).
   The marked tables are `steps`, `retired-names`, `machines`, `port-map-commands`, `port-map-hooks`, `port-map-library`, `port-map-kinds`, `port-map-new-kinds`, `port-map-records` and `decisions`.
-  Each is written by hand until its generator exists, and is then generated from its source and held by a drift check (H262 Q2).
+  Each is generated from its source or checked against it (H262 Q2).
+  From step 5 `team check` does both ([The order of work](#the-order-of-work)):
+  - It generates the columns `team-model` holds: `port-map-kinds`' Kind column from the event enum, its "Written today by" column from the enum's writers while bash writes, a column step 8 deletes, and `machines`' Machine and States columns from the machines' tables.
+  - It checks the rest: the rows of `port-map-commands`, `port-map-hooks` and `port-map-library` against the tree, until step 8 deletes the first two with the bash and leaves the library's table only its rows that stay or come after the core; that each code path of `port-map-records` exists; that a kind of `port-map-new-kinds` is not yet in the enum; that each step of `steps` needs earlier steps only; that a name of `retired-names` is used nowhere else; and `decisions`, as the next bullet says.
+  - `steps`, `retired-names`, `port-map-new-kinds` and the hand-written columns of every table are their own source, edited in place.
+  - Until step 5 the port map rule below holds the port map's tables by review, and `tests/rust-core-doc.bats` holds its four rules.
 - A decision is cited once, at the statement it decides, as its id in parentheses, and the [decisions index](#decisions-index) says what each id is, what it supersedes and the section it lands in (H271 Q2).
   An id names a hand-off or a task in the team home; the records themselves never come here.
+  The index stays written by hand and is checked: `team check` holds its "Lands in" column from step 5, as `tests/rust-core-doc.bats` does until then, and from step 6 `teamd`'s decision check compares its "Supersedes" column with the hand-offs' links ([The machines](#the-machines)) (T677 Q7).
+- From step 5 prose cites a rule of the registry as `[R:<id>]`, and a line that begins with `[R:<id>]` states that rule, its text held to the registry's sentence by `team check` ([Verification](#verification)); until then [P6](#principles) holds by review alone.
 - An agent-team spec has a `## Rust core` section (`team-tickets --check` refuses one without it): where the change lands (crate, seam, config) and the lines of this doc it adds or changes, a sentence of a section or a row of a table, or `none`.
 - A PR that adds, renames or removes a `bin/` script, a ledger event kind or a config file changes its row in the [port map](#the-port-map) in the same PR; the reviewer checks that the spec's section, this doc and the change agree.
 - A step of the port reads this doc first; when it replaces a script, it deletes the bash and the script's row together, and the crate's own docs take over.
 - The design sections bind a step; the crate names, the port map's rows and each statement a section marks as a proposal are proposals, which the step that reaches one confirms or changes in its own PR.
 - A choice still open is listed under [Open](#open) with the step that needs it and who decides, and is never written as decided.
 - `tests/rust-core-doc.bats` holds the doc to four rules: no retired name outside the glossary's table and the decisions index; every decision of the index lands in one section that exists and is cited there once and nowhere else, or lands in the index or is superseded by another row and is cited nowhere, and every citation is in the index; every port's subsection has the template's seven parts; and each step needs earlier steps only (T648 Q8).
+  Step 5's `team check` takes over the four rules, and the PR that builds it deletes the file.
 
 Sources, each a path in the team home, which this doc summarises and never replaces:
 
@@ -203,6 +211,11 @@ A proposal, which step 2 confirms (T648 Q4):
 Requests, attention items, notices and hand-offs are four kinds of one item with one lifecycle (opened, surfaced, reminded, answered or expired, closed) and per-kind data: who owes, who waits, a priority, an expiry, a target.
 Current items retire into requests at step 4, and health problems stay their own machine, since nobody answers one (H273 Q11).
 
+A hand-off that records a decision carries two links: `supersedes`, the decisions it overrides, each by its id, and `lands_in`, where it lands, a section of this doc by its anchor, a rule's id, a task or a path, or `nowhere` with a reason.
+The links are set when the item opens and changed only by an event.
+Until step 6 they are the last two lines of the hand-off's body, `Supersedes: H<n>, ...` (or `Supersedes: none`) and then `Lands in: ...`, and step 6's import of `assistant/handoffs.jsonl` reads them into the item's fields (T677 Q8).
+A hand-off with no such lines, or a malformed one, is imported with no links.
+
 A proposal, which step 5 confirms:
 An attention item and a notice are opened by a rule over the read model, as `team-sweep` derives its problems today, and `teamd` records each transition as an event under a stable key (the kind and the target), so an item's wait is measured and replayed.
 
@@ -224,7 +237,8 @@ One table in `team-model` says which verbs of the API each may call.
 A work session has no socket: it reports through the team's MCP server, which writes typed reports into an outbox in its task directory that `teamd` reads ([Ports and adapters](#ports-and-adapters)).
 A judgment or a conversation session calls the API with its own token, held to its role's verbs, and no session can give a word.
 
-The authority policy, in whatever form it takes, is a guarded path, so a change to it needs Daniel's per-head word (H262 Q4).
+The authority policy is a guarded path in each of its forms, the authority tables of `team-model` and the rule registry's authority file, so a change to either needs Daniel's per-head word (H262 Q4).
+Each goes on `bin/lib/guarded`'s short list in the PR that creates it, the tables' file with step 2's authority types and the registry's authority file at step 5.
 
 The words that grant count only from a door, never from a turn typed into a session, and nothing a session says counts as one (H1 d7).
 The command line carries none either, until confinement separates a session from Daniel's shell, since any process of Daniel's user can run it.
@@ -391,7 +405,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 | stop | End a session |
 | remove | Drop a session's record |
 | logs | Read a session's recent output |
-| inject-context | Give a session the role prompt, the project's instructions and the first prompt |
+| inject-context | Give a session the role prompt, each loaded toolkit's duty for its role, the project's instructions and the first prompt |
 | send | Put text into a running session's next turn |
 | answer-permission | Answer a session's pending permission request |
 | guard-tool-call | Render the harness's pre-tool event into the guard input contract, and the guard's refusal into the harness's block |
@@ -487,7 +501,7 @@ A proposal, which each step confirms for its own crates:
 
 | Crate | Holds | Depends on |
 | - | - | - |
-| `team-model` | Events, schema versions and upcasters, every typed machine and its table, the folds, the authority tables, `Attestation`, the error type, config types; no I/O | nothing |
+| `team-model` | Events, schema versions and upcasters, every typed machine and its table, the folds, the authority tables, `Attestation`, the error type, config types, the rule registry; no I/O | nothing |
 | `team-core` | The engine over ports: append, derive, the verifier, the reconciler, the item family, the session machine, the lease and the fence, the config readers | `team-model`, port crates |
 | `team-platform`, `team-platform-linux`, `team-platform-macos` | The OS port, with `SecretStore`, and one adapter each | `team-model` |
 | `team-vcs`, `vcs-github` | The Vcs port (git, GitHub, both logins, the reviewer App) and its adapter | `team-model` |
@@ -496,7 +510,7 @@ A proposal, which each step confirms for its own crates:
 | `team-guard` | The guard a harness's hook and git's hooks run: the tier table, taint, the fence check | `team-model` |
 | `team-api` | The API's wire types, its schema and its client | `team-model` |
 | `teamd` | The service: wires `team-core` to one adapter per port and serves the API | all of the above |
-| `team-cli` | The `team` command, a client of the API, which only reads the records when `teamd` is down | `team-api`, `team-model` |
+| `team-cli` | The `team` command, a client of the API, which only reads the records when `teamd` is down; and `team check`, which reads the code checkout | `team-api`, `team-model` |
 | `door-discord`, `door-web` later | One door each, a separate process | `team-api` only |
 
 The names are proposals, and a new, renamed or removed crate is a ticket's to name.
@@ -523,7 +537,8 @@ There is no tag that excuses a comment: a constant's source goes into its name o
 An ADR is `docs/adr/NNNN-slug.md`, in Conventioner's format, and names the paths it governs, which a check will verify still exist (H289 Q7).
 A hack is never explained in a comment: it becomes a team queue item (H289 Q5).
 
-The checker will enforce the rule by a committed per-file baseline of comment counts that only goes down; the Rust tree's starts at zero, and until the checker exists, review holds the line (H289 Q6).
+The checker will enforce the rule by a committed per-file baseline of comment counts that only goes down, the Rust tree's starting at zero, and until the checker exists a workspace test and review hold the line (H289 Q6).
+From step 3 that test holds that no line of the Rust tree begins with a comment outside the allowlist, and that every crate takes the workspace's lints, which forbid `unsafe` code; review holds trailing comments, and the checker deletes the test (T677 Q9).
 
 The core forbids `unsafe` code: each crate's root has `#![forbid(unsafe_code)]`, so no `// SAFETY:` comment ever arises, and a crate that someday needs `unsafe` is decided then (H290 Q13).
 
@@ -538,6 +553,10 @@ The core is checked in layers, each with the steps it runs at:
 | Property tests | Each typed machine against its table, by generated sequences | Step 2 |
 | The fold check | The Rust fold against the jq fold, on the real ledger | Step 2, until each jq fold is deleted |
 | Replay | `teamd` replays the whole ledger through the typed machines and names every event a table forbids, in every schema version present | Step 3 on, a standing check |
+| The comment ban | A workspace test: no line of the Rust tree begins with a comment outside the allowlist, and every crate takes the workspace's lints ([Crates and their rules](#crates-and-their-rules)) | Step 3, until the comment checker deletes it |
+| The rule registry | `team check`: every rule's home and test exist, every `[R:<id>]` names a current rule, and a line stating a rule matches its sentence | Step 5 on, in CI |
+| The doc's tables | `team check`: the columns `team-model` holds are generated, and the rest checked against the tree and the enum ([How it is kept](#how-it-is-kept)) | Step 5 on, in CI |
+| Linked decisions | `teamd` opens an attention item for a superseded decision cited as current, and for a decision that landed nowhere | Step 6 on, a standing check |
 | The lease's spec | A Quint spec of the epoch fence, the steal, offline and a draining successor, checked with Apalache and driven against `team-core`'s lease code through `quint-connect`, so the spec cannot drift | Step 7 |
 | The injection corpus | `team-guard` against the corpus built for today's hooks; every guard fails closed and says which checks ran | Step 8 |
 | Port contract suites | Every adapter and the fake of a port pass the port's one suite | With each port |
@@ -547,6 +566,27 @@ The property tests, the fold check and the replay hold the typed machines to the
 The lease's spec is checked with Apalache and driven against `team-core`'s lease code (H263 Q3).
 The injection corpus built for today's hooks is `team-guard`'s acceptance suite (H257).
 No property is to be proven for now, so Lean and Aeneas stay off the plan until Daniel names one (H263 Q5).
+
+The rule registry, the decision links and the doc tables' checks are designed into the core and built by its steps, never in bash first (T677 c).
+A rule is one entry of the registry: its id (`area.name`, lowercase and dotted), its one sentence, the decisions behind it by their ids alone, its home and its test.
+Its home is a row of a `team-model` table, by the row's id, or, during the port, a file and a symbol; its test is a test's path and name.
+A rule whose home is a table's row carries its rule id in that row, so the sentence lives in the registry and the behaviour in the table ([P6](#principles)).
+The registry is TOML files in `team-model`, read at build time so the crate stays free of I/O, and its authority rules sit in a file of their own beside the authority tables ([Authority](#authority)).
+
+The core's tables of rules keep their own design and gain only a rule id on each row:
+
+- the API's verbs per principal, a proposal step 3 confirms ([Authority](#authority));
+- the words' validity rules, typed at step 2 and verified at step 4;
+- the tier table, which `team-guard` enforces for `teamd`'s actions at step 5 and for sessions at step 8;
+- step 5's engine checks, one for each mechanical rule of the coordinator's manual;
+- `team-guard`'s guard checks.
+
+`team check` is one command of `team-cli`, which reads the checkout, and its pure logic is in `team-model`; CI runs it from step 5.
+The comment checker's check that an ADR's paths still exist ([Crates and their rules](#crates-and-their-rules)) is in the workspace, and resolves paths and symbols through the same function as `team check`.
+
+The decision check is `teamd`'s from step 6.
+It opens an attention item for each superseded decision cited as current, in the docs, in the records' text (memory and the review rules) or among a rule's decisions, and for each decision whose `lands_in` resolves to nothing: a task closed unmerged, a missing rule, or a path that does not cite it.
+A line that also names the decision superseding it is history, and is never reported.
 
 CI checks the workspace on Linux, and that check is required.
 No macOS test runs on a Mac, and no macOS CI is required until Daniel says (T370 d1).
@@ -579,8 +619,8 @@ They are ordered so that each needs earlier steps only: the platform port and it
 | 2 | The model and the record: `team-model` (the event enum with schema versions, upcasters and door-neutral kinds, every typed machine with its table, the folds, the error type, the authority tables' types), the Rust append (contract, hash chain, lock) that bash's `ledger_append` calls, Platform's paths, locks and file semantics with the Linux adapter, the Clock port | 1 | The Rust fold agrees with the jq fold on the real ledger, and every append goes through the Rust append |
 | 3 | The engine service: `teamd` installed and supervised through Platform (service lifecycle, the socket with peer credentials, the process primitive; Linux), `team-api` and the `team` command, bash's appends through `teamd`, the Vcs port, the Harness port with its Claude Code adapter and the session machine, effects with the reconciler, the replay check, workers' reports kind by kind | 2 | The coordinator pastes no worker message |
 | 4 | What waits on someone: the item family (requests, the inbox, notices), `current.md`'s asks and owes retired, the verifier of Daniel's words with the re-check at the source, proposals in place of queue files, memory proposals, findings that can expire, and `door-discord`'s first half (it renders asks and notices, posts, and reads a word's source back) | 3 | `current.md` holds no request, and no review note is a hand-made file |
-| 5 | Lifecycle steps move into the engine one at a time, each claiming its effects first: the launch with its admission and limits, the Docker stacks port, the provider and quota port, merge and close; the tier table for `teamd`'s own actions; attention items and judgment sessions | 4 | The manual holds judgment only |
-| 6 | The assistant's commands and researchers, hand-offs as items, interviews as lists, and `door-discord`'s second half (conversation through `send_to_session`, permission answers by buttons), which retires the channel plugin | 5 | No session waits on a thread |
+| 5 | Lifecycle steps move into the engine one at a time, each claiming its effects first: the launch with its admission and limits, the Docker stacks port, the provider and quota port, merge and close; the tier table for `teamd`'s own actions; attention items and judgment sessions; the rule registry and `team check` (rules, citations, the doc's tables), with an id for each engine check | 4 | The manual holds judgment only, and cites each mechanical rule by its id |
+| 6 | The assistant's commands and researchers, hand-offs as items with their decision links, the decision check, interviews as lists, and `door-discord`'s second half (conversation through `send_to_session`, permission answers by buttons), which retires the channel plugin | 5 | No session waits on a thread |
 | 7 | The lease and the fence in `team-core` with their Quint spec, the hash chain anchored in the lease, the macOS platform adapter, the drills on both machines | 3 | A handoff and a steal drill pass on the two machines |
 | 8 | Confinement as the boundary: the tiers and taint enforced by `team-guard` behind every harness's hook, each role's write and read rights, then the deny rules deleted; and a fresh machine's setup, one binary once the bash is gone | 5, 7 | The shell-reading hook is gone on Linux |
 
@@ -598,6 +638,8 @@ Once the macOS adapter exists, a step that adds a platform operation adds it to 
 
 A fresh machine's setup is step 8's: until the bash is gone a fresh machine needs every bash tool, and one binary is true only at the end.
 
+The rule registry and `team check` are step 5's, built beside its engine checks: each of the coordinator's mechanical rules becomes an engine check with a registry id, which the manual cites (T677 Q6).
+
 Bash work that a step replaces waits for that step, and the step builds its requirement; so does a kept bash change that adds behaviour (H279).
 Each row names the requirement and the step that builds it, and its note names the bash work it covers:
 
@@ -608,13 +650,16 @@ Each row names the requirement and the step that builds it, and its note names t
 | 3 | The Harness port owns every session operation (launch, list, stop, remove, logs) and the session list's shape | Paused: T656, whose `bin/lib/harness.sh` has its row in the port map |
 | 3 | Every command answers its help at a stated detail level, a brief level first and the full text on request, in a stable machine-readable form | Kept: T655, which adds it as a convention of the rust toolkit's `rust-core` skill |
 | 3 | No worker credential can push to the team home, so no append bypasses `teamd` | Kept: T652's check that none can |
+| 3 | A workspace test holds that no line of the Rust tree begins with a comment outside the allowlist and that every crate takes the workspace's lints, until the comment checker deletes it | None: review holds it until then |
 | 3, 5 | The engine delivers its own hand-offs: a fix round goes to the live holder's session, the reviewer it hands off from is stopped, and the round is logged as that holder's running round | Paused: the queued item that `team-next` delivers its hand-offs |
 | 4 | A queued proposal is linked to an open task only when the task's plan cites it outside what it leaves out of scope | Paused: T660's proposal 1 |
 | 5 | The coordinator's mechanical rules are the engine's checks, and the manual keeps judgment only | Paused: T662; its inventory of the coordinator's 36 rules is this step's input |
+| 5 | Every checkable rule has one registry entry, prose cites it, and `team check` holds rules, citations and the doc's tables | Paused: T677's bash registry and table generator |
 | 5 | A plan edited after its approval is named when it happens, with the way on: approve it again, or ask Daniel | Paused: T653, with step 2 |
 | 5 | A rereview can follow a PR already handed off, on its current head | Paused: T654 |
 | 5 | A fix round that changes a code file, or resolves a merge of the base by hand, gets a rereview, never a verify | Kept: T660's proposal 2 |
 | 5 | A review whose findings are only notes passes, each note recorded for the next ticket's brief or a follow-up | Kept: T659 |
+| 6 | A decision's hand-off carries `supersedes` and `lands_in`, and a check names a superseded decision cited as current or one landed nowhere | Paused: T677's decision links and records check |
 | 8 | Each session's writes are confined to its own roots by the kernel, on Linux | Kept: T586, this step's Linux half |
 | 8 | The hook injection corpus is data that `team-guard`'s tests read ([Verification](#verification)) | Kept: T657 |
 | 8 | A post is scanned for Daniel's details and secrets before it leaves, by patterns that are data `team-guard` reuses | Kept: the queued outbound content scanner |
@@ -798,6 +843,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | Path | Crate | Seam | Step | Note |
 | - | - | - | - | - |
 | `bin/lib/advisory-checks` | `team-model` | `vcs` | 5 | Config: the checks no merge waits on |
+| `bin/lib/branch-names.jq` | `team-core` | `none` | 5 | `team-open`'s and `team-queue`'s branch and file name checks |
 | `bin/lib/capacity.jq` | `team-core` | `platform` | 5 | The admission rule and its readings |
 | `bin/lib/channel-access.sh` | `door-discord` | `api` | 4 | |
 | `bin/lib/chrome.sh` | `team-platform` | `platform` | 8 | The trait here, each OS's path in its own crate |
@@ -824,6 +870,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/gate-rules.md` | `stays` | `none` | - | Text: the rules the gate's agents read |
 | `bin/lib/github-api.sh` | `vcs-github` | `vcs` | 3 | |
 | `bin/lib/github-login.sh` | `vcs-github` | `vcs` | 3 | |
+| `bin/lib/guard.sh` | `team-guard` | `harness` | 8 | The guard hooks' checks report and exit trap |
 | `bin/lib/guarded` | `team-model` | `none` | 5 | Config: the short list |
 | `bin/lib/harness.sh` | `harness-claude-code` | `harness` | 3, 5 | Planned (the harness library item): the bash form of the harness port's launch, list, stop, remove and logs, with the list's shape; list and logs at step 3, the rest at step 5 |
 | `bin/lib/health.jq` | `team-model` | `none` | 3 | Health problems, their own machine |
@@ -953,6 +1000,7 @@ None is in the contract yet; each is named by the step that adds it.
 | A word voided or deferred at its source | The re-check of a word | 4 |
 | A proposal's states, with the memory kinds `fact` and `rule`; a finding's fate | Proposals in place of queue files | 4 |
 | A topic closed | What `assistant/topics.jsonl` holds today | 6 |
+| A decision's links set or changed | Linked decisions | 6 |
 | A digest slot's posting, posted or skipped | What `assistant/digests.jsonl` holds today | 6 |
 | A drill's run | What `drills.jsonl` holds today | 7 |
 
@@ -1005,8 +1053,10 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `Cargo.lock` | the code | the workspace | `none` | - | Committed; `tests/run rust` builds with `--locked` |
 | `clippy.toml` | the code | the workspace | `none` | - | Where a test may unwrap, expect and panic |
 | `deny.toml` | the code | the workspace | `none` | - | The dependency policy `tests/run rust` holds the workspace to with `cargo-deny` |
+| The rule registry's TOML files | the code | `team-model` | `none` | 5 | Planned: the rules, read at build time; the authority file among them is a guarded path |
 | `.github/workflows/*.yml` | the code | `stays` | `vcs` | - | |
 | `toolkits/*/.mcp.json`, `mcp-roles.json`, `hooks/hooks.json` | the code | `stays` | `harness` | - | A toolkit's parts in one harness's format |
+| `toolkits/frontend/proto/selection.v1.schema.json` | the code | `stays` | `api` | - | The selection payload's contract: a selection's directory, which `send_to_session`'s file transfer carries, is checked against it |
 | `~/.no-mistakes/` config | the machine | `team-cli` | `none` | 8 | The gate's, read and set by `gate-config.awk` |
 
 <!-- /data: port-map-records -->
@@ -1124,5 +1174,10 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T648 Q9 | Step 7 needs step 3 alone and is run straight after it, for 2026-12-18; a fresh machine's setup is step 8's, and step 8 needs 5 and 7 | T648 Q6; H168's order, macOS only after the whole core | [The order of work](#the-order-of-work) |
 | T648 Q7 | "Claim" is an effect's and a worker's message a report; "finding" is a review's; "hand-off" is between sessions and "lease handoff" between machines; "seam" is the general word, "port" and "the API" its two kinds | H1 d4's "claim" for a worker's report | [Glossary](#glossary) |
 | T648 Q8 | A test file holds the doc to four rules: no retired name, each decision cited once where it lands, each port in the template, each step needing earlier steps only | H178's "no CI check", for these four rules | [How it is kept](#how-it-is-kept) |
+| T677 c | The rule registry, linked decisions and the doc tables' checks are designed into the core and built by its steps, not in bash first | H262 Q1's "layers 1 to 3 now, in bash" | [Verification](#verification) |
+| T677 Q6 | The rule registry and `team check` are built at step 5, beside the engine checks | T648 Q1's "written by hand until the rule-registry task generates them" | [The order of work](#the-order-of-work) |
+| T677 Q7 | The decisions index stays written by hand, and is checked | H271 Q2's "a decisions index generated" | [How it is kept](#how-it-is-kept) |
+| T677 Q8 | A decision's hand-off carries its links as two body lines until step 6 makes them the item's fields | - | [The machines](#the-machines) |
+| T677 Q9 | A workspace test from step 3 holds the Rust tree's whole-line comments and its lints until the comment checker | - | [Crates and their rules](#crates-and-their-rules) |
 
 <!-- /data: decisions -->

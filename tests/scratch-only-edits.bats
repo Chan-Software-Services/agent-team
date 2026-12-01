@@ -26,7 +26,7 @@ setup() {
 @test "an edit outside .scratch/ is blocked with the reason on stderr" {
   edit -2 "$wt/src/main.sh"
   assert_equal "$output" ""
-  assert_equal "$stderr" "Blocked: this role may edit files only under $wt/.scratch (tried $wt/src/main.sh)."
+  assert_equal "$stderr" "Blocked: this role may edit files only under $wt/.scratch (tried $wt/src/main.sh)."$'\n'"$PATH_CHECKS; refused at path:outside."
   edit -2 "$HOME/elsewhere/x"
   edit -2 "$wt/.scratch"-other/x
   assert_contains "$stderr" "(tried $wt/.scratch-other/x)"
@@ -67,12 +67,6 @@ setup() {
   assert_contains "$stderr" "(tried $wt/src/a.ipynb)"
 }
 
-@test "a tool call without a path passes" {
-  run_bin -0 hooks/scratch-only-edits \
-    <<<"$(jq -cn --arg cwd "$wt" '{cwd: $cwd, tool_name: "Bash", tool_input: {command: "touch src/x"}}')"
-  assert_equal "$output" ""
-}
-
 @test "with no team home named, an edit or a shell write is still judged" {
   homeless() {
     TMPDIR=$tmp run --separate-stderr env -u TEAM_HOME "$REPO_ROOT/bin/hooks/scratch-only-edits" <<<"$(jq -cn --arg cwd "$wt" \
@@ -81,12 +75,12 @@ setup() {
   [[ ! -e $HOME/.config/agent-team/home ]]
   homeless Write '{"file_path": "src/main.sh", "content": "x"}'
   assert_equal "$status" 2
-  assert_equal "$stderr" "Blocked: this role may edit files only under $wt/.scratch (tried $wt/src/main.sh)."
+  assert_equal "$stderr" "Blocked: this role may edit files only under $wt/.scratch (tried $wt/src/main.sh)."$'\n'"$PATH_CHECKS; refused at path:outside."
   homeless Write '{"file_path": ".scratch/task/notes.md", "content": "x"}'
   assert_equal "$status:$stderr" 0:
   homeless Bash '{"command": "echo x > src/a"}'
   assert_equal "$status" 2
-  assert_equal "$stderr" "Blocked: this role may write files only under $wt/.scratch; write there with the Write tool, not a shell redirection or tee (tried $wt/src/a)."
+  assert_equal "$stderr" "Blocked: this role may write files only under $wt/.scratch; write there with the Write tool, not a shell redirection or tee (tried $wt/src/a)."$'\n'"$SHELL_CHECKS, targets; refused at targets:outside."
   homeless Bash '{"command": "echo x > .scratch/a"}'
   assert_equal "$status:$stderr" 0:
 }
@@ -132,7 +126,7 @@ X"
 @test "a planner is still refused the other worktree's code and its .scratch/ outside task/, naming each directory it may write" {
   two_worktrees
   write -2 "$wt2/src/main.sh"
-  assert_equal "$stderr" "Blocked: this role may edit files only under $wt/.scratch or $wt2/.scratch/task (tried $wt2/src/main.sh)."
+  assert_equal "$stderr" "Blocked: this role may edit files only under $wt/.scratch or $wt2/.scratch/task (tried $wt2/src/main.sh)."$'\n'"$PATH_CHECKS, task-dirs; refused at path:outside."
   write -2 "$wt2/.scratch/notes.md"
   assert_contains "$stderr" "(tried $wt2/.scratch/notes.md)"
   write -2 "$wt2/.scratch/task-other/x"
@@ -140,15 +134,15 @@ X"
   write -2 "$wt2/.scratch/task/../../src/x"
   assert_contains "$stderr" "(tried $wt2/src/x)"
   shell -2 "echo x > $wt2/src/a; echo y > $wt2/.scratch/task/ok"
-  assert_equal "$stderr" "Blocked: this role may write files only under $wt/.scratch or $wt2/.scratch/task; write there with the Write tool, not a shell redirection or tee (tried $wt2/src/a)."
+  assert_equal "$stderr" "Blocked: this role may write files only under $wt/.scratch or $wt2/.scratch/task; write there with the Write tool, not a shell redirection or tee (tried $wt2/src/a)."$'\n'"$SHELL_CHECKS, targets, task-dirs; refused at targets:outside."
 }
 
 @test "a planner's refusal of a command the hook does not read, or of a target it cannot work out, names each directory it may write" {
   two_worktrees
   shell -2 'cmd | t{e,}e out'
-  assert_equal "$stderr" "Blocked: this command holds the command word t{e,}e, which this hook does not read, so it cannot tell where the command writes; rewrite it without that, or write files under $wt/.scratch or $wt2/.scratch/task with the Write tool."
+  assert_equal "$stderr" "Blocked: this command holds the command word t{e,}e, which this hook does not read, so it cannot tell where the command writes; rewrite it without that, or write files under $wt/.scratch or $wt2/.scratch/task with the Write tool."$'\n'"$SHELL_CHECKS, task-dirs; refused at grammar."
   shell -2 'cmd > "$out"'
-  assert_equal "$stderr" "Blocked: this hook cannot tell where these targets point: \"\$out\" ($expansion); spell each path out, or write files under $wt/.scratch or $wt2/.scratch/task with the Write tool."
+  assert_equal "$stderr" "Blocked: this hook cannot tell where these targets point: \"\$out\" ($expansion); spell each path out, or write files under $wt/.scratch or $wt2/.scratch/task with the Write tool."$'\n'"$SHELL_CHECKS, targets, task-dirs; refused at targets:unknown."
 }
 
 @test "a planner is refused a ticket worktree's, another task's and a returned worktree's task directory" {
@@ -156,7 +150,7 @@ X"
   local dir
   for dir in "$wt3" "$wt8" "$wt4"; do
     write -2 "$dir/.scratch/task/spec.md"
-    assert_equal "$stderr" "Blocked: this role may edit files only under $wt/.scratch or $wt2/.scratch/task (tried $dir/.scratch/task/spec.md)."
+    assert_equal "$stderr" "Blocked: this role may edit files only under $wt/.scratch or $wt2/.scratch/task (tried $dir/.scratch/task/spec.md)."$'\n'"$PATH_CHECKS, task-dirs; refused at path:outside."
     shell -2 "echo x > $dir/.scratch/task/spec.md"
     assert_contains "$stderr" "(tried $dir/.scratch/task/spec.md)"
   done
@@ -173,7 +167,7 @@ X"
   rm -r -- "${wt2:?}/.scratch/task"
   ln -s "$wt2/src" "$wt2/.scratch/task"
   write -2 "$wt2/.scratch/task/spec.md"
-  assert_equal "$stderr" "Blocked: this role may edit files only under $wt/.scratch (tried $wt2/src/spec.md)."
+  assert_equal "$stderr" "Blocked: this role may edit files only under $wt/.scratch (tried $wt2/src/spec.md)."$'\n'"$PATH_CHECKS, task-dirs; refused at path:outside."
   # A worktree reached through a link is judged by its real path.
   rm -- "$wt2/.scratch/task"
   mkdir -p "$wt2/.scratch/task"
@@ -184,18 +178,18 @@ X"
 @test "a reviewer, a planner whose root is no worktree of its task, and a planner with no team home keep their own .scratch/ alone" {
   two_worktrees
   AGENT_TEAM_ROLE=reviewer write -2 "$wt2/.scratch/task/spec.md"
-  assert_equal "$stderr" "Blocked: this role may edit files only under $wt/.scratch (tried $wt2/.scratch/task/spec.md)."
+  assert_equal "$stderr" "Blocked: this role may edit files only under $wt/.scratch (tried $wt2/.scratch/task/spec.md)."$'\n'"$PATH_CHECKS; refused at path:outside."
   AGENT_TEAM_ROLE=reviewer shell -2 "echo x > $wt2/.scratch/task/spec.md"
   assert_contains "$stderr" "only under $wt/.scratch;"
   AGENT_TEAM_TASK=T8 write -2 "$wt2/.scratch/task/spec.md"
-  assert_equal "$stderr" "Blocked: this role may edit files only under $wt/.scratch (tried $wt2/.scratch/task/spec.md)."
+  assert_equal "$stderr" "Blocked: this role may edit files only under $wt/.scratch (tried $wt2/.scratch/task/spec.md)."$'\n'"$PATH_CHECKS, task-dirs; refused at path:outside."
   CLAUDE_PROJECT_DIR=$wt8 write -2 "$wt2/.scratch/task/spec.md"
   assert_contains "$stderr" "only under $wt8/.scratch (tried"
   CLAUDE_PROJECT_DIR=$wt3 write -2 "$wt2/.scratch/task/spec.md"
   assert_contains "$stderr" "only under $wt3/.scratch (tried"
   TMPDIR=$tmp run --separate-stderr env -u TEAM_HOME "$REPO_ROOT/bin/hooks/scratch-only-edits" <<<"$(jq -cn --arg cwd "$wt" \
     --arg p "$wt2/.scratch/task/spec.md" '{hook_event_name: "PreToolUse", cwd: $cwd, tool_name: "Write", tool_input: {file_path: $p, content: "x"}}')"
-  assert_equal "$status:$stderr" "2:Blocked: this role may edit files only under $wt/.scratch (tried $wt2/.scratch/task/spec.md)."
+  assert_equal "$status:$stderr" "2:Blocked: this role may edit files only under $wt/.scratch (tried $wt2/.scratch/task/spec.md)."$'\n'"$PATH_CHECKS; refused at path:outside."
   # The ops session's one file stays its one file.
   run_bin -2 --separate-stderr hooks/scratch-only-edits .scratch/answer.md \
     <<<"$(jq -cn --arg p "$wt2/.scratch/task/spec.md" --arg cwd "$wt" '{cwd: $cwd, tool_name: "Write", tool_input: {file_path: $p}}')"
@@ -206,9 +200,104 @@ X"
   local input
   for input in 'not json' '' '[]' '{"tool_input": {"file_path": "src/a"}}' '{"tool_name": 5}' '"Write"'; do
     run_bin -2 --separate-stderr hooks/scratch-only-edits <<<"$input"
-    [[ $stderr == "Blocked: scratch-only-edits could not read the hook's input (JSON with a tool_name); a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way." ]] ||
+    [[ $stderr == "Blocked: scratch-only-edits could not read the hook's input (JSON with a tool_name); a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way."$'\n'"scratch-only-edits checks: arguments, input; could not decide at input." ]] ||
       { printf 'input %s: stderr %s\n' "$input" "$stderr" >&2; return 1; }
   done
+}
+
+@test "each refusal ends with its checks line, naming the row that refused, and the report agrees" {
+  export TEAM_GUARD_REPORT=$BATS_TEST_TMPDIR/report.jsonl
+  edit -2 "$wt/src/main.sh"
+  assert_equal "$stderr" "Blocked: this role may edit files only under $wt/.scratch (tried $wt/src/main.sh)."$'\n'"$PATH_CHECKS; refused at path:outside."
+  one -2 Write "$wt/.scratch/task/notes.md"
+  assert_equal "${stderr##*$'\n'}" "$PATH_CHECKS; refused at path:one-file."
+  shell -2 'echo x > src/a'
+  assert_equal "${stderr##*$'\n'}" "$SHELL_CHECKS, targets; refused at targets:outside."
+  shell -2 'echo x > "$out"'
+  assert_equal "${stderr##*$'\n'}" "$SHELL_CHECKS, targets; refused at targets:unknown."
+  # Both kinds at once: the unknown target's message comes first, and so does its row.
+  shell -2 'echo x > "$out"; echo y > src/a'
+  assert_equal "${stderr##*$'\n'}" "$SHELL_CHECKS, targets; refused at targets:unknown."
+  shell -2 'cmd | t{e,}e out'
+  assert_equal "${stderr##*$'\n'}" "$SHELL_CHECKS; refused at grammar."
+  # A form the walk refuses unread, once the whole command is read, is the reader's too.
+  shell -2 '$cmd > .scratch/a'
+  assert_equal "${stderr##*$'\n'}" "$SHELL_CHECKS; refused at grammar."
+  assert_equal "$(jq -c '[.verdict, .at, (.checks | join(" "))]' "$TEAM_GUARD_REPORT")" \
+    '["refused","path:outside","arguments input path"]
+["refused","path:one-file","arguments input path"]
+["refused","targets:outside","arguments input command triggers grammar targets"]
+["refused","targets:unknown","arguments input command triggers grammar targets"]
+["refused","targets:unknown","arguments input command triggers grammar targets"]
+["refused","grammar","arguments input command triggers grammar"]
+["refused","grammar","arguments input command triggers grammar"]'
+}
+
+@test "a planner's refusal names the ledger's read among its checks, and stays at its own row" {
+  two_worktrees
+  write -2 "$wt2/src/main.sh"
+  assert_equal "${stderr##*$'\n'}" "$PATH_CHECKS, task-dirs; refused at path:outside."
+  shell -2 "echo x > $wt2/src/a"
+  assert_equal "${stderr##*$'\n'}" "$SHELL_CHECKS, targets, task-dirs; refused at targets:outside."
+  shell -2 'cmd | t{e,}e out'
+  assert_equal "${stderr##*$'\n'}" "$SHELL_CHECKS, task-dirs; refused at grammar."
+  # A ledger it cannot read: could not decide at task-dirs.
+  fails_on_call jq open_worktrees
+  write -2 "$wt2/src/main.sh"
+  assert_equal "${stderr##*$'\n'}" "$PATH_CHECKS, task-dirs; could not decide at task-dirs."
+}
+
+@test "a pass prints nothing, and writes its checks to the report only when TEAM_GUARD_REPORT names one" {
+  edit -0 "$wt/.scratch/task/notes.md"
+  shell -0 ls
+  local report=$BATS_TEST_TMPDIR/report.jsonl
+  [[ ! -e $report ]]
+  TEAM_GUARD_REPORT=$report edit -0 "$wt/.scratch/task/notes.md"
+  assert_equal "$output$stderr" ""
+  TEAM_GUARD_REPORT=$report shell -0 ls
+  TEAM_GUARD_REPORT=$report shell -0 'echo x > .scratch/a'
+  assert_equal "$(jq -c . "$report")" \
+    '{"guard":"scratch-only-edits","verdict":"pass","checks":["arguments","input","path"],"at":null}
+{"guard":"scratch-only-edits","verdict":"pass","checks":["arguments","input","command","triggers"],"at":null}
+{"guard":"scratch-only-edits","verdict":"pass","checks":["arguments","input","command","triggers","grammar","targets"],"at":null}'
+}
+
+@test "an edit with no path, an empty one or one that is not a string could not decide at path" {
+  local tool field input arg
+  for tool in Write Edit MultiEdit NotebookEdit; do
+    field=file_path
+    [[ $tool != NotebookEdit ]] || field=notebook_path
+    for input in '{}' "{\"$field\": \"\"}" "{\"$field\": null}" "{\"$field\": 5}" "{\"$field\": [\"src/a\"]}" '"src/a"'; do
+      for arg in '' .scratch/answer.md; do
+        run_bin -2 --separate-stderr hooks/scratch-only-edits ${arg:+"$arg"} <<<"$(jq -cn --arg cwd "$wt" --arg tool "$tool" \
+          --argjson input "$input" '{cwd: $cwd, tool_name: $tool, tool_input: $input}')"
+        assert_equal "$stderr" "Blocked: scratch-only-edits could not read the edit's path (tool_input.$field, a string that is not empty); a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way."$'\n'"$PATH_CHECKS; could not decide at path."
+      done
+    done
+  done
+  # A notebook edit is read by its notebook path alone, and any other edit by its file path alone.
+  run_bin -2 --separate-stderr hooks/scratch-only-edits \
+    <<<"$(jq -cn --arg cwd "$wt" '{cwd: $cwd, tool_name: "NotebookEdit", tool_input: {file_path: ".scratch/a.ipynb"}}')"
+  assert_equal "${stderr##*$'\n'}" "$PATH_CHECKS; could not decide at path."
+  run_bin -2 --separate-stderr hooks/scratch-only-edits \
+    <<<"$(jq -cn --arg cwd "$wt" '{cwd: $cwd, tool_name: "Write", tool_input: {notebook_path: ".scratch/a.md"}}')"
+  assert_equal "${stderr##*$'\n'}" "$PATH_CHECKS; could not decide at path."
+}
+
+@test "a Bash call with no command, or one that is not a string, could not decide at command" {
+  local input
+  for input in '{}' '{"command": null}' '{"command": 5}' '{"command": ["tee", "src/a"]}' '"tee src/a"'; do
+    run_bin -2 --separate-stderr hooks/scratch-only-edits <<<"$(jq -cn --arg cwd "$wt" --argjson input "$input" \
+      '{cwd: $cwd, tool_name: "Bash", tool_input: $input}')"
+    assert_equal "$stderr" "Blocked: scratch-only-edits could not read the Bash call's command (tool_input.command, a string); a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way."$'\n'"scratch-only-edits checks: arguments, input, command; could not decide at command."
+  done
+  # An empty command is a string, and writes nothing.
+  passes ''
+}
+
+@test "its --help names its checks" {
+  run_bin -0 hooks/scratch-only-edits --help
+  assert_contains "$output" "Checks: arguments, input, path, command, triggers, grammar, targets, task-dirs"
 }
 
 @test "a command failing inside it is a refusal that names the hook and the exit code" {
@@ -216,7 +305,7 @@ X"
   fails_on_call jq .cwd
   edit -2 "$wt/.scratch/task/notes.md"
   assert_equal "$output" ""
-  assert_equal "$stderr" "Blocked by scratch-only-edits: it failed with exit 5 before it could decide, and a guard that cannot decide refuses; report it as BLOCKED and do not reach it another way."
+  assert_equal "$stderr" "Blocked by scratch-only-edits: it failed with exit 5 before it could decide, and a guard that cannot decide refuses; report it as BLOCKED and do not reach it another way."$'\n'"scratch-only-edits checks: arguments, input; could not decide at input."
   assert_equal "$(wc -l <"$STUB_CALLS/jq.failed")" 1
 }
 
@@ -226,7 +315,7 @@ X"
     .scratch/answer.md/ .scratch/. '.scratch/a b.md' "$(printf '.scratch/a\nb')"; do
     run_bin -2 --separate-stderr hooks/scratch-only-edits "$arg" \
       <<<"$(jq -cn --arg cwd "$wt" '{cwd: $cwd, tool_name: "Write", tool_input: {file_path: ".scratch/answer.md"}}')"
-    assert_equal "$stderr" "scratch-only-edits: usage: scratch-only-edits [<the one file a session may write, relative to the worktree>]   (the hook's input on stdin)"
+    assert_equal "$stderr" "scratch-only-edits: usage: scratch-only-edits [<the one file a session may write, relative to the worktree>]   (the hook's input on stdin)"$'\n'"scratch-only-edits checks: arguments; could not decide at arguments."
   done
   run_bin -2 --separate-stderr hooks/scratch-only-edits .scratch/answer.md .scratch/other.md \
     <<<"$(jq -cn --arg cwd "$wt" '{cwd: $cwd, tool_name: "Write", tool_input: {file_path: ".scratch/answer.md"}}')"
@@ -250,7 +339,7 @@ one() {
     one -0 "$tool" answer.md "$wt/.scratch"
     one -0 "$tool" "$wt/.scratch/task/../answer.md"
     one -2 "$tool" "$wt/.scratch/task/notes.md"
-    assert_equal "$stderr" "Blocked: this session may edit one file only, $wt/.scratch/answer.md (tried $wt/.scratch/task/notes.md)."
+    assert_equal "$stderr" "Blocked: this session may edit one file only, $wt/.scratch/answer.md (tried $wt/.scratch/task/notes.md)."$'\n'"$PATH_CHECKS; refused at path:one-file."
     one -2 "$tool" "$wt/.scratch/answer.md.bak"
     assert_contains "$stderr" "(tried $wt/.scratch/answer.md.bak)"
     one -2 "$tool" "$wt/.scratch/answer.md/x"
@@ -263,16 +352,13 @@ one() {
   CLAUDE_PROJECT_DIR=$HOME/project one -0 Write "$HOME/project/.scratch/answer.md"
   CLAUDE_PROJECT_DIR=$HOME/project one -2 Write "$wt/.scratch/answer.md"
   assert_contains "$stderr" "only, $HOME/project/.scratch/answer.md (tried"
-  # A call with no path passes, as without the argument.
-  run_bin -0 hooks/scratch-only-edits .scratch/answer.md \
-    <<<"$(jq -cn --arg cwd "$wt" '{cwd: $cwd, tool_name: "Write", tool_input: {}}')"
 }
 
 @test "given one file, a symlink to it or from it is blocked" {
   # The file itself a link, to outside or inside .scratch/: the write would land elsewhere.
   ln -s "$HOME/elsewhere/target.md" "$wt/.scratch/answer.md"
   one -2 Write "$wt/.scratch/answer.md"
-  assert_equal "$stderr" "Blocked: this session may edit one file only, $wt/.scratch/answer.md (tried $HOME/elsewhere/target.md)."
+  assert_equal "$stderr" "Blocked: this session may edit one file only, $wt/.scratch/answer.md (tried $HOME/elsewhere/target.md)."$'\n'"$PATH_CHECKS; refused at path:one-file."
   rm "$wt/.scratch/answer.md"
   ln -s "$wt/.scratch/task/notes.md" "$wt/.scratch/answer.md"
   one -2 Write "$wt/.scratch/answer.md"
@@ -281,7 +367,7 @@ one() {
   mkdir -p "$HOME/wt2"
   ln -s "$wt/.scratch" "$HOME/wt2/.scratch"
   CLAUDE_PROJECT_DIR=$HOME/wt2 one -2 Write "$HOME/wt2/.scratch/answer.md"
-  assert_equal "$stderr" "Blocked: this session may edit one file only, $HOME/wt2/.scratch/answer.md (tried $wt/.scratch/answer.md)."
+  assert_equal "$stderr" "Blocked: this session may edit one file only, $HOME/wt2/.scratch/answer.md (tried $wt/.scratch/answer.md)."$'\n'"$PATH_CHECKS; refused at path:one-file."
   # A path that links to the one file writes that file.
   ln -s "$wt/.scratch/answer.md" "$wt/.scratch/alias.md"
   one -0 Write "$wt/.scratch/alias.md"
@@ -414,20 +500,22 @@ EOF
 @test "a command with targets of both kinds gives the unknown-target message first, then the outside one" {
   shell -2 'cmd > "$out" 2> x'
   assert_equal "$stderr" "Blocked: this hook cannot tell where these targets point: \"\$out\" ($expansion); spell each path out, or write files under $wt/.scratch with the Write tool.
-Blocked: this role may write files only under $wt/.scratch; write there with the Write tool, not a shell redirection or tee (tried $wt/x)."
+Blocked: this role may write files only under $wt/.scratch; write there with the Write tool, not a shell redirection or tee (tried $wt/x).
+$SHELL_CHECKS, targets; refused at targets:unknown."
 }
 
 @test "a target the hook cannot work out after a cd says whether the cd may have failed or left any directory" {
   shell -2 'cd .scratch/task; cmd > a; cd "$x" && cmd > b; cd /etc && cmd > c'
   assert_equal "$output" ""
   assert_equal "$stderr" "Blocked: this hook cannot tell where these targets point: a (a cd before it may have failed; join them with &&), b (a cd before it may have left any directory); spell each path out, or write files under $wt/.scratch with the Write tool.
-Blocked: this role may write files only under $wt/.scratch; write there with the Write tool, not a shell redirection or tee (tried /etc/c)."
+Blocked: this role may write files only under $wt/.scratch; write there with the Write tool, not a shell redirection or tee (tried /etc/c).
+$SHELL_CHECKS, targets; refused at targets:unknown."
 }
 
 @test "a target through a variable says the variable is not followed there, or that a mktemp may leave it empty" {
   shell -2 'x=a; x=src; d=$(mktemp -d); cmd > $x/y 2> "$d/z" | tee -- "$out"'
   assert_equal "$output" ""
-  assert_equal "$stderr" "Blocked: this hook cannot tell where these targets point: \$x/y (\$x is not followed here), \"\$d/z\" (\$d may be empty when mktemp fails; join them with &&), \"\$out\" ($expansion); spell each path out, or write files under $wt/.scratch with the Write tool."
+  assert_equal "$stderr" "Blocked: this hook cannot tell where these targets point: \$x/y (\$x is not followed here), \"\$d/z\" (\$d may be empty when mktemp fails; join them with &&), \"\$out\" ($expansion); spell each path out, or write files under $wt/.scratch with the Write tool."$'\n'"$SHELL_CHECKS, targets; refused at targets:unknown."
 }
 
 @test "a refusal unread comes first, whatever else the command writes" {

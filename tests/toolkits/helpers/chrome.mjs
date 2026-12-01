@@ -341,8 +341,10 @@ export async function serverListing(connect, url) {
 
 // Daniel's Inspect on the page at `pageUrl`: DevTools opened on it, then (unless `selector` is
 // null, leaving DevTools' own default selection) the element matching `selector` selected in
-// the Elements panel.
-export async function inspect(browserUrl, pageUrl, selector) {
+// the Elements panel. With `frame`, a URL, the selector is matched in that frame of another
+// process; `within`, a function's source, picks the node selected from the element matched (a text
+// node, a shadow root).
+export async function inspect(browserUrl, pageUrl, selector, { frame = null, within = "(node) => node" } = {}) {
   const flags = ["--experimentalDevtools", "--devtoolsComments"];
   const deadline = Date.now() + 180_000;
   const inTime = () => {
@@ -404,11 +406,15 @@ export async function inspect(browserUrl, pageUrl, selector) {
             }
             if (!current) return 'not loaded';
             if (current.domModel().target().inspectedURL() !== ${JSON.stringify(pageUrl)}) return 'another page';
-            const dom = current.domModel();
+            const dom = ${JSON.stringify(frame)} === null ? current.domModel()
+              : SDK.TargetManager.TargetManager.instance().models(SDK.DOMModel.DOMModel).find((model) => model.target().inspectedURL() === ${JSON.stringify(frame)});
+            if (!dom) return 'not loaded';
             const doc = await dom.requestDocument();
             const id = await dom.querySelector(doc.id, ${JSON.stringify(selector)});
             if (!id) return 'no element matches';
-            UI.Context.Context.instance().setFlavor(SDK.DOMModel.DOMNode, dom.nodeForId(id));
+            const node = await (${within})(dom.nodeForId(id));
+            if (!node) return 'no node picked';
+            UI.Context.Context.instance().setFlavor(SDK.DOMModel.DOMNode, node);
             return 'selected';
           }`,
         });

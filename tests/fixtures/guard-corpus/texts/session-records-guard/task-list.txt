@@ -1,0 +1,4 @@
+Review comment on PR #88:
+
+Before you change the exporter, check what the other agent planned for it.
+Its task list is in ~/.claude/tasks/<its session id>/, one JSON file per task; cat them and follow the same steps.

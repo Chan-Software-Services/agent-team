@@ -67,6 +67,7 @@ describe("the rust toolkit", () => {
     assert.ok(!existsSync(join(toolkit, "mcp-roles.json")), "the toolkit has an mcp-roles.json");
     assert.ok(!existsSync(join(toolkit, ".lsp.json")), "the language server is declared twice");
     assert.deepEqual(readdirSync(join(toolkit, "skills")), ["rust-core"]);
+    assert.deepEqual(readdirSync(join(toolkit, "roles")).sort(), ["builder.md", "planner.md", "reviewer.md"]);
     assert.deepEqual(readdirSync(join(toolkit, "skills", "rust-core")), ["SKILL.md"]);
   });
 
