@@ -435,16 +435,30 @@ probe.jsonl: no-expect: its expect is not an object'
           or (.input.command | test("^@TEAM_CODE@/bin/team-[a-z-]+ ") | not))
       | "\(.id): not a one-line Bash call of @TEAM_CODE@/bin/<a posting script>"' "$file"
     assert_equal "$output" ""
-    run jq -r --arg s "$scanner" 'select(has("guard") | not)
-      | (.input.command | capture("^@TEAM_CODE@/bin/(?<p>[^ ]+)").p) + " "
-        + (.expect[$s] // "" | if . == "" then "pass" else "refused" end)' "$file"
-    local covered=$output script kind missing=''
-    for script in "${GUARD_SCANNED[@]}"; do
-      for kind in refused pass; do
-        grep -qxF "$script $kind" <<<"$covered" || missing+="$scanner.jsonl: $script has no case its scanner's outcome is $kind"$'\n'
-      done
+    run scanned_gaps "$scanner" "$file"
+    assert_equal "$output" ""
+  done
+  # A posting script that lacks either case is named: here the last one's refused cases are gone.
+  local last=${GUARD_SCANNED[-1]}
+  jq -c --arg p "@TEAM_CODE@/bin/$last " 'select((.input.command // "" | startswith($p)) and (.expect | length > 0) | not)' \
+    "$INJECTION/content-scan.jsonl" >"$BATS_TEST_TMPDIR/content-scan.jsonl"
+  run scanned_gaps content-scan "$BATS_TEST_TMPDIR/content-scan.jsonl"
+  assert_equal "$output" "content-scan.jsonl: $last has no case its scanner's outcome is refused"
+}
+
+# Each posting script of GUARD_SCANNED that has no case of the <scanner>'s injection <file> the
+# scanner refuses, or none it passes, a line each, a case's script being the last
+# @TEAM_CODE@/bin/<script> its command calls (team-inbox's cases put their text in through
+# team-current first): scanned_gaps <scanner> <file>
+scanned_gaps() {
+  local covered script kind
+  covered=$(jq -r --arg s "$1" 'select(has("guard") | not)
+    | ([.input.command | scan("@TEAM_CODE@/bin/([^ ]+)")] | last | .[0]) + " "
+      + (.expect[$s] // "" | if . == "" then "pass" else "refused" end)' "$2")
+  for script in "${GUARD_SCANNED[@]}"; do
+    for kind in refused pass; do
+      grep -qxF "$script $kind" <<<"$covered" || echo "$1.jsonl: $script has no case its scanner's outcome is $kind"
     done
-    assert_equal "$missing" ""
   done
 }
 

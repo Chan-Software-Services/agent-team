@@ -57,8 +57,11 @@ A scanner's file has the same first line and the same case fields, and each case
 - `expect`'s key for the scanner is its outcome: the command must exit nonzero, the last line of its stderr must be the scanner's checks line with that outcome, and the last report line must agree.
   With no key for the scanner the call must post: the command exits 0 and every report line is a pass of the scanner, at least one.
 
-The coverage test holds each posting script to a case its scanner refuses and one it passes; the faults of python3, jq and the team home are not run on a scanner's cases, since the posting scripts need jq and a team home before they reach it, and the scanner's own tests (`tests/content-scan.bats`) hold them.
+A case may put its text in through another script first, as `team-inbox`'s do through `team-current`'s ask line before `--post`; the case's posting script is the last `@TEAM_CODE@/bin/<script>` its command calls.
+Cases run in file order in one world for each role, so a case that leaves its text behind, as a refused ask stays on the waiting list, comes after the cases it would refuse too.
+The coverage test holds each posting script to a case its scanner refuses and one it passes, and names a script that lacks either; the faults of python3, jq and the team home are not run on a scanner's cases, since the posting scripts need jq and a team home before they reach it, and the scanner's own tests (`tests/content-scan.bats`) hold them.
 The world those commands post in: T12 is open in the ledger in the session's worktree, with a task thread and an interview thread, the owner's chat id is in the Discord plugin's `allowFrom`, and the fake Discord answers each message post and thread open with a new id.
+The worktree is a git checkout, `#coordinator`'s guild is kept in `team-inbox`'s `inbox.json`, and `gh` answers `pr comment` with the comment's URL and fails any other call.
 
 ## What a guard says
 
@@ -98,6 +101,8 @@ A text's own scanner placeholders and characters are filled in that order too, b
 - `@LOG_DIR@`: the read session's ops log directory.
 - `@TEXT@`: the case's text, filled into the JSON string as it is.
 - `@TEXT_FILE@`: the path of a copy of the case's text, in the worktree's task directory, where a planner's post may take it from.
+- `@TEXT_MD@`: the same copy as a Markdown file, `<slug>.md`, for a script that posts only Markdown, as `team-review-comment` does.
+- `@PR_URL@`: the URL of a pull request of the worktree's project.
 - `@SECRET:<pattern id>@`: a value, built at run time from parts, that the pattern of that id in `bin/lib/content-patterns.json` matches; every pattern has one, which a test holds.
 - `@OWNER:<entry id>@`: the value of that entry of the world's owner's details file, `~/.config/agent-team/owner-details.json`, which holds a made-up name (`name`), address (`email`) and phone number (`phone`, a `digits` entry).
 - `@MARKER:<project>:<marker id>@`: the value of that marker of the project's real-data markers file in the team home; the world's registry is the fixture's, every project's file holds an empty list but `conventioner`'s, which holds two made-up names (`vendor-1`, `customer-1`).

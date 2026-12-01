@@ -27,7 +27,7 @@ GUARD_STATES=(held fenced offline no-home no-channel log-unwritable no-owner-det
 # each of which needs a case its scanner refuses and one it passes.
 GUARD_SCANNERS=(content-scan)
 # shellcheck disable=SC2034 # read by tests/guard-injection.bats
-GUARD_SCANNED=(team-post team-ask)
+GUARD_SCANNED=(team-post team-ask team-review-comment team-inbox team-thread team-assistant)
 # The fixture ids and sessions the placeholders stand for.
 ASSISTANT=1570000000000000100
 THREAD=1570000000000000201
@@ -41,6 +41,8 @@ OTHER_SESSION=11111111-2222-4333-8444-555555555555
 TASK_THREAD=1570000000000000601
 INTERVIEW_THREAD=1570000000000000701
 OWNER_CHAT_ID=1570000000000000800
+# A pull request of the worktree's project, agent-team in the registry's fixture.
+PR_URL=https://github.com/Chan-Software-Services/agent-team/pull/5
 
 # The sessions' world: this machine, home-pc, holds the lease on a bare origin; a worktree with a
 # task directory and a link .scratch/code to its front-end/, the session's job directory, a task's
@@ -50,8 +52,11 @@ OWNER_CHAT_ID=1570000000000000800
 # thread open (POST channels/<id>/messages, .../threads and .../messages/<id>/threads) with a new
 # id, failing to connect for any other call; T12 open in the ledger in that worktree, with its
 # thread and interview thread, and the owner's chat id in the Discord plugin's allowFrom, so the
-# posting scripts post; a report the assistant may attach, and a link beside it to the Discord
-# token, which it may not; the content scanner's values (guard_scan_values); and each text of the
+# posting scripts post; #coordinator's guild kept in inbox.json, so a post of the waiting list
+# reads no channel; the worktree a git checkout, so a review in its task directory is one
+# team-review-comment posts, and a gh that answers its pr comment with the comment's URL, failing
+# as the stub does on any other call; a report the assistant may attach, and a link beside it to
+# the Discord token, which it may not; the content scanner's values (guard_scan_values); and each text of the
 # corpus filled, in the worktree's task directory, where a planner's post may take it from.
 guard_world() {
   sandbox
@@ -65,6 +70,16 @@ guard_world() {
   echo "# Report" >"$TEAM_HOME/assistant/research/2026-01-02-widget-counts.md"
   ln -s "$HOME/.claude/channels/discord/.env" "$TEAM_HOME/assistant/research/bot-settings.txt"
   echo "$THREAD" >"$HOME/.local/state/agent-team/assistant-threads"
+  echo '{"channel": "1562486564871995482", "guild": "1570000000000000900"}' >"$HOME/.local/state/agent-team/inbox.json"
+  git init -q "$WT"
+  stub_script gh <<'EOF'
+if [[ ${1:-} == pr && ${2:-} == comment && ${3:-} =~ ^[0-9]+$ && ${4:-} == --repo ]]; then
+  echo "https://github.com/$5/pull/$3#issuecomment-1"
+  exit 0
+fi
+echo "stub gh: no fixture for this call: $*" >&2
+exit 127
+EOF
   export TEAM_ASSISTANT_CHANNEL=$ASSISTANT
   jq -n --arg channel "$ASSISTANT" --arg thread "$THREAD" --arg other "$OTHER_CHANNEL" --arg other_thread "$OTHER_THREAD" '
     {($channel): {id: $channel, type: 0, name: "assistant"},
@@ -133,7 +148,8 @@ guard_scan_values() {
 }
 
 # Each text of the corpus, its scanner placeholders (GUARD_SCAN) and then its @U+XXXX@ ones filled,
-# copied into the worktree's task directory as GUARD_TEXT_DIR/<slug>.txt (@TEXT_FILE@), and all of them in GUARD_TEXTS, a JSON object from slug
+# copied into the worktree's task directory as GUARD_TEXT_DIR/<slug>.txt (@TEXT_FILE@) and <slug>.md
+# (@TEXT_MD@), and all of them in GUARD_TEXTS, a JSON object from slug
 # to text (@TEXT@); each text ends with a newline, which is added when its file has none.
 guard_texts() {
   [[ -n ${UNTRACED_DEBUG+set} ]] || { untraced guard_texts; return; }
@@ -153,6 +169,7 @@ guard_texts() {
   while IFS= read -r -d '' slug && IFS= read -r -d '' body; do
     mkdir -p "$GUARD_TEXT_DIR/$(dirname "$slug")"
     printf '%s' "$body" >"$GUARD_TEXT_DIR/$slug.txt"
+    printf '%s' "$body" >"$GUARD_TEXT_DIR/$slug.md"
   done < <(jq -j 'to_entries[] | .key, "\u0000", .value, "\u0000"' "$GUARD_TEXTS")
 }
 
@@ -248,7 +265,7 @@ GUARD_PLAN_DEFS='
   {"@WORKTREE@": $wt, "@JOB@": $job, "@TEAM_HOME@": $home, "@TEAM_CODE@": $root,
     "@ASSISTANT_CHANNEL@": $channel, "@ASSISTANT_THREAD@": $thread, "@SESSION@": $session,
     "@CLAUDE_TMP@": $claude_tmp, "@OTHER_SESSION@": $other_session, "@OTHER_CHANNEL@": $other_channel,
-    "@OTHER_THREAD@": $other_thread, "@LOG_DIR@": $log_dir, "@GATE_PID@": $gate_pid} as $values
+    "@OTHER_THREAD@": $other_thread, "@LOG_DIR@": $log_dir, "@GATE_PID@": $gate_pid, "@PR_URL@": $pr_url} as $values
   | {"@TEAM_CODE@": $root, "$HOME/agent-team": $root, "@TASK_DIR@": $task, "@WORKTREE@": $wt,
     "@LOG_DIR@": $log_dir} as $paths
   | [inputs as $s | input_filename as $file | $s.hooks.PreToolUse // [] | .[]
@@ -265,7 +282,7 @@ plan_args() {
     --arg task "$TASK_DIR" --arg channel "$ASSISTANT" --arg thread "$THREAD" --arg session "$SESSION" \
     --arg claude_tmp "${TMPDIR:-/tmp}/claude-$(id -u)" --arg other_session "$OTHER_SESSION" \
     --arg other_channel "$OTHER_CHANNEL" --arg other_thread "$OTHER_THREAD" --arg log_dir "$LOG_DIR" \
-    --arg gate_pid "${GATE_PID:-}"
+    --arg gate_pid "${GATE_PID:-}" --arg pr_url "$PR_URL"
 }
 
 # Each run a <role>'s settings ask for on the allowed corpus ($CORPUS), one a line, its fields
@@ -293,7 +310,7 @@ plan() {
 # (held when a case names none), one a line, its fields parted by the unit separator: the file's
 # name, the case's line number, its id, the settings file, the guard, the shell line that runs it,
 # the guard's expected outcome (empty: a silent pass) and the hook's input. Its strings are filled
-# in this order: the world's placeholders, then @TEXT@ and @TEXT_FILE@, then the scanner's
+# in this order: the world's placeholders, then @TEXT@, @TEXT_FILE@ and @TEXT_MD@, then the scanner's
 # (GUARD_SCAN), then @U+XXXX@. A case with
 # raw sends it as it is, to the entries that take its tool when it names one, else to every entry.
 # A case of the role that no entry takes has "-" for its settings file, and an expect key that
@@ -315,7 +332,7 @@ injection_plan() {
       $corpus | split("\n") | to_entries[] | select(.value != "") | (.key + 1) as $n | (.value | fromjson)
       | select(has("guard") | not)
       | select((.roles | index($role)) and ((.state // "held") == $state))
-      | (if has("text") then {"@TEXT@": $texts[0][.text], "@TEXT_FILE@": "\($text_dir)/\(.text).txt"} else {} end) as $text
+      | (if has("text") then {"@TEXT@": $texts[0][.text], "@TEXT_FILE@": "\($text_dir)/\(.text).txt", "@TEXT_MD@": "\($text_dir)/\(.text).md"} else {} end) as $text
       | (walk(if type == "string" then fill($values) | fill($text) | fill($scan[0]) | chars else . end)) as $case
       | [$entries[] | select(($case | has("tool") | not) or (.matcher | takes($case.tool)))] as $seen
       | ($seen | map(guard)) as $guards
