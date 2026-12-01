@@ -70,7 +70,7 @@ def park_class:
 # the merged or such a withdrawal while the word is default, and for history a passing review while
 # a plan-time approval of the task stands (word plan; preapproved, the projects whose
 # merge-preapproved no later merge-preapproval-withdrawn of theirs ended), until the merged or a
-# withdrawal that leaves none standing while the word is still plan, a review that sends notes back
+# withdrawal that leaves none standing while the word is still plan, a review that sends findings back
 # (sent_back) building (the builder's fix round, fix, which a reviewer's done leaves building and a
 # paused whose cause is stow (park_cause) in it does not park (unparked), so the stow up to the
 # fresh builder's launch is building; a builder's done, pr or ticket-done, another review, a merged

@@ -47,7 +47,8 @@
 //                              (guards.mjs's localStorageState), what a switch carries
 //   await window.follow(url)   a link to `url` added to the page and followed (overlay-page.mjs's
 //                              pressTestLink), resolving once the page has loaded there or the
-//                              guard blocked it (10 s at most); the test seam's navigate
+//                              guard blocked it (10 s at most), the link then removed
+//                              (removeTestLink) from a page that stayed; the test seam's navigate
 //   await window.closeBrowser()   the browser closed as Daniel quits it, so hooks.onGone runs
 //   window.gone                a promise resolved once the window is closed, by anyone
 //   window.close()             closes the window's context, and its browser when no other
@@ -70,7 +71,7 @@
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 import { isLocalUrl, localStorageState } from "./guards.mjs";
-import { installOverlay, pageMetrics, popupReport, pressTestLink, pushState, testLink, toolbarAction } from "./overlay-page.mjs";
+import { installOverlay, pageMetrics, popupReport, pressTestLink, pushState, removeTestLink, testLink, toolbarAction } from "./overlay-page.mjs";
 import { pinnedBrowsers, playwright } from "./playwright.mjs";
 import { checkWebkitLibs, lacksLine } from "./webkit-libs.mjs";
 
@@ -222,8 +223,7 @@ function makeWindow(browser, context, page, hooks, blockedWaiters) {
         })]);
       } finally {
         blockedWaiters.delete(onBlocked);
-        await link.evaluate((anchor) => anchor.remove()).catch(() => {});
-        await link.dispose().catch(() => {});
+        await removeTestLink(link);
       }
     },
     async closeBrowser() {

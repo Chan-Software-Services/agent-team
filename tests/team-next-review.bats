@@ -201,161 +201,45 @@ $list"
   assert_equal "$(state)" "$before"
 }
 
-@test "a round whose findings were all plain notes, or that only edited the PR body, is re-reviewed with verify unless --template says" {
-  local fix
+@test "a round that only edited the PR body is re-reviewed with verify, any other with rereview, unless --template says" {
+  local fix again
+  # A round of plain notes alone, as a ledger from before a notes-only review passed holds it.
   reviewed_once "$sha" '[3, 4]' '{"note-change": 2}'
   fix=$(commit two.txt "fix: notes 3 and 4")
   on_github 9 "$fix"
+  run_bin -0 --separate-stderr team-next T7 -- "T7 PR $url"
+  assert_equal "$output" "logged pr url=$url head=$fix
+brief $TEAM_HOME/tasks/T7/brief-rereview-2.md
+launched T7-reviewer c0000001"
+  assert_equal "$(record rereview-2 | jq -r .template)" rereview
+
+  # A finding sent back with a plain note, and a new head.
+  review_logged findings "$fix" '[5, 6]' '{"blocking": 1, "note-change": 1}'
+  again=$(commit three.txt "fix: findings 5 and 6")
+  on_github 9 "$again"
+  run_bin -0 --separate-stderr team-next T7 -- "T7 PR $url"
+  assert_equal "$(record rereview-3 | jq -r .template)" rereview
+
+  # A round that only edited the PR body: the same head again.
+  review_logged findings "$again" '[7, 8]' '{"correctness": 2}'
   echo "words" >"$BATS_TEST_TMPDIR/since"
   refused "--since is for a rereview; verify derives no since" T7 --since "$BATS_TEST_TMPDIR/since" -- "T7 PR $url"
   run_bin -0 --separate-stderr team-next T7 -- "T7 PR $url"
-  assert_contains "$output" "brief $TEAM_HOME/tasks/T7/brief-rereview-2.md"
-  assert_equal "$(record rereview-2 | jq -c '{template, findings: .values.findings}')" '{"template":"verify","findings":"3 and 4"}'
-  # The launch says it is a verify, though its brief is named rereview-2.
+  assert_equal "$(record rereview-4 | jq -c '{template, findings: .values.findings}')" '{"template":"verify","findings":"7 and 8"}'
+  # The launch says it is a verify, though its brief is named rereview-4.
   assert_equal "$(jq -c 'select(.event == "launch") | {brief, template}' "$TEAM_HOME/ledger.jsonl" | tail -n 1)" \
-    '{"brief":"brief-rereview-2","template":"verify"}'
+    '{"brief":"brief-rereview-4","template":"verify"}'
 
-  # A blocking finding whose round only edited the PR body: the same head again.
-  review_logged findings "$fix" '[5]' '{"blocking": 1}'
-  run_bin -0 --separate-stderr team-next T7 -- "T7 PR $url"
-  assert_equal "$output" "logged pr url=$url head=$fix
-brief $TEAM_HOME/tasks/T7/brief-rereview-3.md
-launched T7-reviewer c0000002"
-  assert_equal "$(record rereview-3 | jq -r .template)" verify
-
-  # --template chooses instead.
-  review_logged findings "$fix" '[6]' '{"blocking": 1}'
+  # --template chooses instead, either way.
+  review_logged findings "$again" '[9]' '{"blocking": 1}'
   run_bin -0 --separate-stderr team-next T7 --template rereview -- "T7 PR $url"
-  assert_equal "$(record rereview-4 | jq -r .template)" rereview
+  assert_equal "$(record rereview-5 | jq -r .template)" rereview
   assert_equal "$(jq -r 'select(.event == "launch") | .template' "$TEAM_HOME/ledger.jsonl" | tail -n 1)" rereview
-}
-
-# HEAD_SHA=<head> claims_report <finding>... -- <answer>...: the builder's claims-check report in
-# the task directory, its head: <head>, each finding and answer a line under its heading, numbered.
-claims_report() {
-  local -a findings=() answers=()
-  while (($#)) && [[ $1 != -- ]]; do findings+=("$1") && shift; done
-  shift
-  answers=("$@")
-  {
-    printf '%s\n' "# Claims check" "" "reader: ran on opus" "code root: $wt" "base: origin/main ($sha)" \
-      "head: ${HEAD_SHA:?}" "pr body: $wt/.scratch/task/pr-body.md" "" "## Findings" ""
-    local i
-    for i in "${!findings[@]}"; do echo "$((i + 1)). ${findings[i]}"; done
-    printf '%s\n' "" "## Checked" "" "- bin/x: 2 sentences" "" "## Answers" ""
-    for i in "${!answers[@]}"; do echo "$((i + 1)). ${answers[i]}"; done
-  } >"$wt/.scratch/task/claims-check.md"
-}
-
-# notes_round <head> [<option>...]: a notes-only review of $prev, then the PR at <head>, sent
-# with the options; sets template to the launched brief's, and prev to <head>. The test sets
-# rereview to 0 and prev to the first review's head.
-notes_round() {
-  review_logged findings "$prev" '[3]' '{"note-change": 1}'
-  on_github 9 "$1"
-  run_bin -0 --separate-stderr team-next T7 "${@:2}" -- "T7 PR $url"
-  rereview=$((rereview + 1))
-  template=$(record "rereview-$((rereview + 1))" | jq -r .template)
-  prev=$1
-}
-
-@test "a notes-only round whose claims check fixed or cut a finding in a code file, or that hand-resolved a merge, gets a rereview, not a verify" {
-  local fix rereview=0 note='- the code: x - fix: cut'
-  reviewed_once "$sha" '[3]' '{"note-change": 1}'
-  prev=$sha
-
-  # A code file's finding fixed in this round: rereview.
-  fix=$(commit two.txt "fix: note 3")
-  HEAD_SHA=$fix claims_report "bin/x:3: \"It never fails.\" $note" "docs/x.md:1: \"Fast.\" $note" -- fixed fixed
-  notes_round "$fix"
-  assert_equal "$template" rereview
-
-  # A code file's finding cut: rereview; one kept is no fix.
-  fix=$(commit three.txt "fix: note 3")
-  HEAD_SHA=$fix claims_report "\`bin/y\`:3: \"It never fails.\" $note" "bin/x:5: \"Fast.\" $note" -- cut "kept: bin/x:9 that shows it"
-  notes_round "$fix"
-  assert_equal "$template" rereview
-  fix=$(commit four.txt "fix: note 3")
-  HEAD_SHA=$fix claims_report "bin/x:5: \"Fast.\" $note" -- "kept: bin/x:9 that shows it"
-  notes_round "$fix"
-  assert_equal "$template" verify
-
-  # Fixes in Markdown and the PR body alone: verify.
-  fix=$(commit five.txt "docs: note 3")
-  HEAD_SHA=$fix claims_report "docs/x.md:1: \"Fast.\" $note" "$wt/.scratch/task/pr-body.md:3: \"Fast.\" $note" -- fixed cut
-  notes_round "$fix"
-  assert_equal "$template" verify
-
-  # A report whose head: is outside the round (the reviewed head's report): ignored.
-  fix=$(commit six.txt "fix: note 3")
-  HEAD_SHA=$prev claims_report "bin/x:3: \"It never fails.\" $note" -- fixed
-  notes_round "$fix"
-  assert_equal "$template" verify
-
-  # A round that only edited the PR body: the report at the reviewed head is the reviewed round's
-  # own, whose code fix the last review read, so it is no reason for a rereview.
-  HEAD_SHA=$prev claims_report "bin/x:3: \"It never fails.\" $note" -- fixed
-  notes_round "$prev"
-  assert_equal "$template" verify
-
-  # --template verify chooses verify whatever the report says.
-  fix=$(commit seven.txt "fix: note 3")
-  HEAD_SHA=$fix claims_report "bin/x:3: \"It never fails.\" $note" -- fixed
-  notes_round "$fix" --template verify
-  assert_equal "$template" verify
-  rm "$wt/.scratch/task/claims-check.md"
-
-  # A clean merge of the base in the round: verify.
-  echo "base" >"$primary/eight.txt"
-  git -C "${primary:?}" add eight.txt
-  git -C "${primary:?}" commit -q -m "feat: eight on main"
-  git -C "${primary:?}" push -q origin main
-  git -C "${wt:?}" fetch -q origin
-  git -C "${wt:?}" merge -q --no-edit origin/main
-  notes_round "$(git -C "${wt:?}" rev-parse HEAD)"
-  assert_equal "$template" verify
-
-  # A merge whose conflict the builder resolved by hand: rereview.
-  echo "base" >"$primary/one.txt"
-  git -C "${primary:?}" add one.txt
-  git -C "${primary:?}" commit -q -m "feat: one on main"
-  git -C "${primary:?}" push -q origin main
-  echo "branch" >"$wt/one.txt"
-  git -C "${wt:?}" add one.txt
-  git -C "${wt:?}" commit -q -m "fix: one"
-  git -C "${wt:?}" fetch -q origin
-  git -C "${wt:?}" merge -q origin/main >/dev/null 2>&1 || true
-  echo "resolved" >"$wt/one.txt"
-  git -C "${wt:?}" add one.txt
-  git -C "${wt:?}" commit -q --no-edit
-  notes_round "$(git -C "${wt:?}" rev-parse HEAD)"
-  assert_equal "$template" rereview
-}
-
-# instruction_rounds <doc>...: after a notes-only review, one round per <doc> whose claims check
-# fixed a finding in it and in docs/x.md, each of which must get a rereview, since verify refuses a
-# sentence fix in a Markdown file a session takes as its instructions. The stub's launch ids allow
-# nine launches in one test.
-instruction_rounds() {
-  local fix rereview=0 note='- the code: x - fix: cut' doc n=0
-  reviewed_once "$sha" '[3]' '{"note-change": 1}'
-  prev=$sha
-  for doc in "$@"; do
-    n=$((n + 1))
-    fix=$(commit "doc$n.txt" "docs: note 3")
-    HEAD_SHA=$fix claims_report "docs/x.md:1: \"Fast.\" $note" "$doc:2: \"Fast.\" $note" -- fixed fixed
-    notes_round "$fix"
-    assert_equal "$doc $template" "$doc rereview"
-  done
-}
-
-@test "a notes-only round whose claims check fixed a finding in a Markdown file a session takes as its instructions gets a rereview" {
-  instruction_rounds sops/x.md roles/x.md templates/briefs/x.md toolkits/t/skills/s/SKILL.md toolkits/t/skills/s/ref.md \
-    CLAUDE.md front-end/CLAUDE.md docs/AGENTS.md
-}
-
-@test "a notes-only round whose claims check fixed a finding in an agent definition, the gate's rules, a CLAUDE.local.md or Markdown under .claude/ gets a rereview" {
-  instruction_rounds toolkits/t/agents/x.md bin/lib/gate-rules.md CLAUDE.local.md front-end/.claude/rules/x.md
+  review_logged findings "$again" '[10]' '{"blocking": 1}'
+  fix=$(commit four.txt "fix: finding 10")
+  on_github 9 "$fix"
+  run_bin -0 --separate-stderr team-next T7 --template verify -- "T7 PR $url"
+  assert_equal "$(record rereview-6 | jq -r .template)" verify
 }
 
 @test "a DONE merged renders the next rereview, its since naming the merge's conflicts, and refuses a sha that is not the worktree's HEAD" {
@@ -480,11 +364,13 @@ launched T7-reviewer c0000003"
   assert_contains "$brief" "- Send \`T7 DONE pass $fixed findings="
   [[ $brief != *team-review* && $brief != *team-ci-wait* && $brief != */pull/* && $brief != *'{{'* ]]
 
-  # Its reviewer sends a plain note back; the fix's review-ready goes to verify, before the PR too.
-  run_bin -0 --separate-stderr team-next T7 --sent-back 1 -- \
-    "T7 DONE findings .scratch/task/review.md ${counts/note-change:0/note-change:1} before=none guarded=none"
-  again=$(commit four.txt "fix: the note")
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE review-ready $again"
+  # Its reviewer sends a finding and a plain note back; --template verify reads only the fix,
+  # before the PR too.
+  local mixed=${counts/blocking:0/blocking:1}
+  run_bin -0 --separate-stderr team-next T7 --sent-back 1,2 -- \
+    "T7 DONE findings .scratch/task/review.md ${mixed/note-change:0/note-change:1} change=2 before=none guarded=none"
+  again=$(commit four.txt "fix: the finding and the note")
+  run_bin -0 --separate-stderr team-next T7 --template verify -- "T7 DONE review-ready $again"
   assert_contains "$output" "brief $TEAM_HOME/tasks/T7/brief-rereview-3.md"
   assert_equal "$(record rereview-3 | jq -c '{template, head: .values.head, pr: .values.pr}')" \
     "$(jq -cn --arg h "$again" '{template: "verify", head: $h, pr: null}')"
