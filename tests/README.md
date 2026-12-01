@@ -1,7 +1,7 @@
 # The tests
 
 The reference for writing or changing a test, a test helper or a CI job.
-It holds every rule a test, a test helper or a CI job keeps, with the reasons behind the sandbox, path variable, `wait`, jq include, macOS and hook entry rules, and says how the suite runs, what CI runs and what the sandbox gives a test; `CLAUDE.md` keeps the script conventions only.
+It holds every rule a test, a test helper or a CI job keeps, with the reasons behind the sandbox, path variable, `wait`, jq include, macOS and hook entry rules, and says how the suite runs, what CI runs and what the sandbox gives a test; `CLAUDE.md` keeps only the conventions every change keeps.
 The repo invariants, the byte caps among them, are tests in `tests/repo.bats` and `tests/coordinator-manual.bats`.
 Exact commands are in each script's header (`tests/run --help`), and a builder's brief gives the one-file and one-test commands, from the registry's `changed_tests`.
 
