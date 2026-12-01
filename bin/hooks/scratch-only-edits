@@ -179,9 +179,10 @@
 # from the directory the link is made in, which is the -t directory, or else both the last operand,
 # when it is a directory, and the directory that holds it, but with -T the latter alone and with
 # more than two operands the former alone; with ln's -r, from the directory the shell is in. Refused
-# unread, each naming its form: an ln with one operand, which links in the directory the shell is
-# in; an operand or a -t value that may be empty, which bash removes or the command refuses; and an
-# option's value in its word whose option name is not a plain start of the word's first part.
+# unread, each naming its form: an ln with one operand and no -t, which links in the directory the
+# shell is in; an operand or a -t value that may be empty, which bash removes or the command
+# refuses; and a -t or --target-directory value in its word whose option name is not a plain start
+# of the word's first part.
 #
 # Following cd: the walk goes through the command in the order bash runs it, keeping the set of
 # directories the shell may be in, which starts as the session's and may become unknown. Each
@@ -3259,9 +3260,9 @@ long_name() {
 # ln, relative, from the directory the link is made in: the -t directory, or else the last operand
 # (when it is a directory) and the directory that holds it, both judged, but with -T the latter
 # alone and with more than two operands the former alone; with -r, from the directory the shell is
-# in. An ln with one operand, which links in the directory the shell is in, an operand or a -t
-# value that may be empty, and an operand known only through variables where an option may stand
-# (as opt_values says) are refused unread.
+# in. An ln with one operand and no -t, which links in the directory the shell is in, an operand or
+# a -t value that may be empty, and an operand known only through variables where an option may
+# stand (as opt_values says) are refused unread.
 link_paths() {
   local s=$1 cmd=${CN[$1]##*/} e opts=1 want='' sym=0 rel=0 notdir=0 linking=1 late=-1 ops=() maybe=()
   local tdir=-1 tskip=0 long='' rest ch name n i p v
