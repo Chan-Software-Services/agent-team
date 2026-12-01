@@ -181,9 +181,9 @@
 # first line), history_error (git's reason, as on stderr, else null), waits: [{file, waits,
 # since, days, source}]}. It exits 0 whatever it counts.
 # index, in both forms, and list also warn on stderr of each queued file no task opened whose name,
-# or the branch team-open --queued makes of it, a Bash deny rule matches, of settings/worker.json,
-# builder.json, planner.json or reviewer.json, never topic.json, since no queued item opens as a
-# topic (bin/lib/branch-names.jq), as "team-queue: warning: tasks/queued/<file>: the worker deny rule
+# or the branch team-open --queued makes of it, a Bash deny rule matches, of settings/worker.json
+# or of a role's file in settings/ but topic.json, since no queued item opens as a topic
+# (bin/lib/branch-names.jq), as "team-queue: warning: tasks/queued/<file>: the worker deny rule
 # <rule> (<settings file>) matches its name, or the branch team-open --queued makes of it, so
 # workers would be refused calls naming it; rename it" and, when there is one, ", such as to
 # <name>.md". A warning changes no item's state, output or exit code; deny rules that cannot be read

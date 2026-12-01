@@ -5,14 +5,13 @@
 
 # The Bash deny rules a topic's sessions get ($topic true), or any other task's, of the settings
 # files read as inputs (jq -n, settings/*.json as its arguments): worker.json's, and topic.json's
-# for a topic or builder.json's, planner.json's and reviewer.json's for the rest. Each rule once,
-# [{rule, file, parts}], parts being the literal text between the rule's wildcards: a * matches any
-# text, and \* is a literal asterisk.
+# for a topic or every other file's for the rest. Each rule once, [{rule, file, parts}], parts
+# being the literal text between the rule's wildcards: a * matches any text, and \* is a literal
+# asterisk.
 def deny_rules($topic):
-  (["worker.json"] + if $topic then ["topic.json"] else ["builder.json", "planner.json", "reviewer.json"] end) as $files
-  | reduce (inputs
+  reduce (inputs
     | (input_filename | sub(".*/"; "")) as $file
-    | select(IN($file; $files[]))
+    | select($file == "worker.json" or (($file == "topic.json") == $topic))
     | .permissions.deny // [] | .[] | select(startswith("Bash(") and endswith(")"))
     | {rule: ., file: "settings/\($file)",
         parts: (.[5:-1] | gsub("\\\\[*]"; "\u0001") | split("*") | map(gsub("\u0001"; "*")))}) as $new

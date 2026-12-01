@@ -89,12 +89,11 @@
 # workers' settings matches as Claude Code does, since every worker call naming it would be refused:
 # first the --queued file's name (a read of tasks/queued/<file>), then the slug and the branch it
 # makes (a push of the branch, a read of its ref, and a read of a queued file called by the slug, a
-# number not yet claimed standing as T<n>). The rules are those of settings/worker.json and of
-# settings/builder.json, planner.json and reviewer.json, or for a new topic of settings/topic.json
-# in those three's place. The refusal names the rule, with a name without its word when there is
-# one (bin/lib/branch-names.jq); a rule that would refuse those commands whatever they named counts
-# for none. --resume and --ticket take the branch the task has. Deny rules that cannot be read
-# refuse the open.
+# number not yet claimed standing as T<n>). The rules are those of settings/worker.json and of each
+# other role's file in settings/ but topic.json, which stands in their place for a new topic. The
+# refusal names the rule, with a name without its word when there is one (bin/lib/branch-names.jq);
+# a rule that would refuse those commands whatever they named counts for none. --resume and --ticket
+# take the branch the task has. Deny rules that cannot be read refuse the open.
 # Prints the task's facts as JSON; the project's other open tasks go to stderr, each with the files
 # its branch changes against the base (git diff --name-only origin/<base>...<branch>, origin's
 # branch when pushed, else the local one), or "no branch yet". Exit 75 when a new task has no room
