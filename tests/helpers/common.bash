@@ -9,6 +9,11 @@
 # each script's under test and each inner bats' run directory land where bats removes them, and
 # a test run leaves nothing in /tmp; a test that needs the TMPDIR the suite started with saves it
 # before calling `sandbox`.
+# The outbound content scanner (bin/lib/content-scan) refuses every post while a values file is
+# missing, so the sandbox writes the owner's details file, ~/.config/agent-team/owner-details.json,
+# with an empty list, and an empty markers file for each project of the team home's registry, of
+# which a fresh sandbox has none; a test that writes its own registry, or needs the files empty
+# again, calls `scan_values_empty` (below) after.
 # Bats runs a DEBUG trap before every command of the test's own shell, its functions included,
 # which makes code that loops there (a matrix of commands, a parse in bash) 20 or more times
 # slower than the same code in a script: wrap such code in `untraced` (below), as the deny-rule
@@ -185,9 +190,13 @@ sandbox() {
   # Every script under test and every inner bats makes its temporary files in the test's own
   # directory, which bats removes, never in the TMPDIR the suite was started with.
   export TMPDIR=$root/tmp
-  mkdir -p "$TEAM_HOME" "$HOME/.claude/channels/discord" "$STUB_CALLS" "$STUB_FIXTURES" "$TEAM_CGROUP_ROOT/proc" "$TMPDIR"
+  mkdir -p "$TEAM_HOME" "$HOME/.claude/channels/discord" "$HOME/.config/agent-team" "$STUB_CALLS" "$STUB_FIXTURES" \
+    "$TEAM_CGROUP_ROOT/proc" "$TMPDIR"
   : >"$TEAM_HOME/ledger.jsonl"
   echo "DISCORD_BOT_TOKEN=$FAKE_DISCORD_TOKEN" >"$HOME/.claude/channels/discord/.env"
+  # The content scanner's owner's details, an empty list (scan_values_empty), written by a builtin:
+  # the sandbox's team home has no registry yet, so no markers file.
+  echo "$SCAN_OWNER_EMPTY" >"$HOME/.config/agent-team/owner-details.json"
 
   # claude, gh, curl, op, systemctl, launchctl, busctl and systemd-run are the logging stub, as
   # stub_command makes it, all linked in at once from the run's shared directory of them.
@@ -253,6 +262,21 @@ sandbox() {
   # which every heartbeat run's team-janitor disk trims.
   unset XDG_STATE_HOME XDG_CACHE_HOME CLAUDE_CONFIG_DIR GOCACHE GOENV
   guard_sandbox
+}
+
+# The content scanner's values files with nothing to look for (bin/lib/content-scan's header):
+# the owner's details file, and a markers file for each project of the team home's projects.toml,
+# none when it has none: scan_values_empty
+SCAN_OWNER_EMPTY='{"schema": "team-owner-details/1", "details": []}'
+scan_values_empty() {
+  local project
+  mkdir -p "$HOME/.config/agent-team"
+  echo "$SCAN_OWNER_EMPTY" >"$HOME/.config/agent-team/owner-details.json"
+  [[ -e $TEAM_HOME/projects.toml ]] || return 0
+  while IFS= read -r project; do
+    mkdir -p "$TEAM_HOME/projects/$project"
+    echo '{"schema": "team-real-data-markers/1", "markers": []}' >"$TEAM_HOME/projects/$project/real-data-markers.json"
+  done < <("$REPO_ROOT/bin/team-project" --list)
 }
 
 # Fail unless TEAM_HOME and HOME are inside this test's temporary directory, so no test can

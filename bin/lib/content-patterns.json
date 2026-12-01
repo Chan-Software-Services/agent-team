@@ -1,0 +1,79 @@
+{
+  "about": [
+    "The outbound content scanner's secret patterns (bin/lib/content-scan, bin/lib/content-scan.sh): each is matched, in this order, against a post's text with its case and line breaks kept, once the Unicode format and invisible characters are removed, and the first that matches refuses the post at secrets:<id>, the refusal naming the id and its about, never the text.",
+    "Each pattern is an extended regular expression in the dialect GNU grep -E (under LC_ALL=C) and Rust's regex crate both read: literal characters, bracket expressions with ranges, \\b, {m,n}, ?, +, *, groups and alternation; no backreference, lookaround, POSIX class or shorthand class such as \\d, so the Rust team-guard reads this file unchanged.",
+    "An entry is {id, about, pattern}: id lower-case letters, digits and dashes; about a short phrase for the refusal; pattern one line. tests/content-scan.bats holds each pattern to a value it builds at run time and to near-misses."
+  ],
+  "patterns": [
+    {
+      "id": "private-key",
+      "about": "a PEM private key's header",
+      "pattern": "-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----"
+    },
+    {
+      "id": "github-token",
+      "about": "a GitHub token",
+      "pattern": "gh[pousr]_[A-Za-z0-9]{36,}"
+    },
+    {
+      "id": "github-pat",
+      "about": "a GitHub fine-grained personal access token",
+      "pattern": "github_pat_[A-Za-z0-9_]{22,}"
+    },
+    {
+      "id": "sk-key",
+      "about": "an API key starting sk-",
+      "pattern": "\\bsk-[A-Za-z0-9_-]{20,}"
+    },
+    {
+      "id": "aws-access-key",
+      "about": "an AWS access key id",
+      "pattern": "\\b(AKIA|ASIA)[A-Z0-9]{16}\\b"
+    },
+    {
+      "id": "jwt",
+      "about": "a JSON web token",
+      "pattern": "eyJ[A-Za-z0-9_-]{10,}\\.eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}"
+    },
+    {
+      "id": "discord-token",
+      "about": "a Discord bot token",
+      "pattern": "(^|[^A-Za-z0-9_-])[A-Za-z0-9_-]{24,28}\\.[A-Za-z0-9_-]{6}\\.[A-Za-z0-9_-]{27,40}([^A-Za-z0-9_-]|$)"
+    },
+    {
+      "id": "slack-token",
+      "about": "a Slack token",
+      "pattern": "xox[abprs]-[A-Za-z0-9-]{10,}"
+    },
+    {
+      "id": "google-api-key",
+      "about": "a Google API key",
+      "pattern": "AIza[A-Za-z0-9_-]{35}"
+    },
+    {
+      "id": "stripe-key",
+      "about": "a Stripe secret or restricted key",
+      "pattern": "[sr]k_(live|test)_[A-Za-z0-9]{16,}"
+    },
+    {
+      "id": "op-service-account",
+      "about": "a 1Password service account token",
+      "pattern": "ops_[A-Za-z0-9_-]{40,}"
+    },
+    {
+      "id": "npm-token",
+      "about": "an npm access token",
+      "pattern": "npm_[A-Za-z0-9]{36}"
+    },
+    {
+      "id": "url-credentials",
+      "about": "a URL with a user and password in it",
+      "pattern": "[A-Za-z][A-Za-z0-9+.-]*://[^/@: \t]+:[^/@ \t]+@"
+    },
+    {
+      "id": "env-assignment",
+      "about": "a secret's name assigned a value",
+      "pattern": "[A-Z0-9_]*(TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY)[A-Z0-9_]*=[^ \t\"'$<{]{8,}"
+    }
+  ]
+}
