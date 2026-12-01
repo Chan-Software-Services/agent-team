@@ -60,11 +60,12 @@
 #                          team home's own values of that key, with credential.useHttpPath, or to
 #                          none while it has none, for a call to the records repository that must
 #                          read no checkout's own config.
-#   team_home_other_urls   prints each URL of the team home's origin that names the records
-#                          repository written otherwise than team_home_url, which the key above
-#                          then does not answer for, one line each: the words git remote set-url
-#                          takes before a URL to set it (origin for the fetch URL, --push origin
-#                          for the first push URL where it differs), a tab and the URL.
+#   team_home_other_urls   prints the first fetch URL and the first push URL of the team home's
+#                          origin where one names the records repository written otherwise than
+#                          team_home_url, which the key above then does not answer for, one line
+#                          each: the words git remote set-url takes before a URL to set it (origin
+#                          for the fetch URL, --push origin for a push URL that differs from it),
+#                          a tab and the URL.
 #   worker_branch_refusal <repo> <branch>
 #                          prints how GitHub, read as the worker login, takes an update of
 #                          <repo>'s <branch> from it, a push or a merge, by the active rulesets'
@@ -319,8 +320,9 @@ records_git_options() {
   ((${#RECORDS_GIT_OPTIONS[@]} == 0)) || RECORDS_GIT_OPTIONS+=(-c credential.useHttpPath=true)
 }
 
-# The URLs of the team home's origin that name the records repository (origin_repo, bin/lib/team.sh)
-# written otherwise than that key's URL: team_home_other_urls
+# The first fetch URL and the first push URL of the team home's origin, each where it names the
+# records repository (origin_repo, bin/lib/team.sh) written otherwise than that key's URL:
+# team_home_other_urls
 team_home_other_urls() {
   local records named fetch push entry url repo
   records=$(team_home_url) && named=$(origin_repo "$records") || return 1

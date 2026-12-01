@@ -24,19 +24,21 @@
 #              warns, narrows the team home's fetch to dev and lease (git remote set-branches
 #              origin dev lease) and deletes origin's other remote-tracking branches it keeps
 #              (git branch -r -d), local config and refs only, so its wip/* and salvage/* are
-#              never downloaded; then, while the team home login line warns or fails, sets each URL
-#              of the team home's origin that spells the records repository's URL another way to
-#              that URL, removes the team home's own credential.https://github.com.helper, gives
-#              its own helper key for the records repository's URL (credential.<that URL>.helper)
-#              exactly two values, an empty one and the gh that command -v gh finds as
-#              git-credential with GH_CONFIG_DIR, GH_TOKEN and GITHUB_TOKEN unset, and sets its
-#              credential.useHttpPath to true, so its git reaches the records on the owner login
-#              from a session on the worker login; then, while the team home line passes, fetches
-#              the team home (git fetch origin; one that fails is said, and the history read as
-#              last fetched) and asks the doctor for its team home history line alone: a team home
-#              that shares no history with origin's dev, a clone from before a rewrite of the
-#              records, stops the run as Daniel's re-clone (sops/records-rewrite.md step 10), so
-#              no later stage reads the old records.
+#              never downloaded; then, while the team home login line warns or fails, runs git
+#              remote set-url to the records repository's URL on the first fetch URL or the first
+#              push URL of the team home's origin that the line finds spelled another way (a fetch
+#              and a push URL both spelled the same wrong way take two runs, the first setting the
+#              fetch URL and the second the push URL), removes the team home's own
+#              credential.https://github.com.helper, gives its own helper key for that URL
+#              (credential.<that URL>.helper) exactly two values, an empty one and the gh that
+#              command -v gh finds as git-credential with GH_CONFIG_DIR, GH_TOKEN and GITHUB_TOKEN
+#              unset, and sets its credential.useHttpPath to true, so its git reaches the records
+#              on the owner login from a session on the worker login; then, while the team home
+#              line passes, fetches the team home (git fetch origin; one that fails is said, and
+#              the history read as last fetched) and asks the doctor for its team home history line
+#              alone: a team home that shares no history with origin's dev, a clone from before a
+#              rewrite of the records, stops the run as Daniel's re-clone (sops/records-rewrite.md
+#              step 10), so no later stage reads the old records.
 #   packages   The failing tool lines whose fix is an OS package: on Arch one
 #              `sudo pacman -S --needed --noconfirm` for them all; on macOS `brew install` for
 #              each formula or cask Homebrew lacks (`brew list --versions`) and `brew upgrade`
@@ -323,9 +325,9 @@ stage_home_fetch() {
 # for the records repository's URL (team_home_helper_key) exactly the two values owner_git_helpers
 # prints for the gh that command -v gh finds, with credential.useHttpPath, and none of the team
 # home's own for github.com as a whole, so its git reaches the records on the owner login from any
-# session, the worker login on or off; first, each URL of origin that spells the records
-# repository's URL another way (team_home_other_urls) set to that URL. Nothing is said when the
-# line passes, or when the doctor left it out, the team home line failing.
+# session, the worker login on or off; first, git remote set-url to that URL on each of the first
+# fetch and first push URL of origin that team_home_other_urls prints. Nothing is said when the line
+# passes, or when the doctor left it out, the team home line failing.
 stage_home_login() {
   [[ -n $(lines '^team home login$' 'WARN FAIL') ]] || return 0
   local gh key host=credential.https://github.com.helper home_q value command records other others=()
