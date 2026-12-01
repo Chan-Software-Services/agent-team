@@ -17,7 +17,7 @@ An assertion, test or check the change loosens counts as dropped too (a wider ma
 
 {{dependencies}}
 
-Name each listed dependency in `review.md` with its version; one `spec.md` does not name is a plain `note` of scope `change`, which goes back: the builder removes it, or the PR records Daniel's decision to keep it.
+Name each listed dependency in `review.md` with its version; one `spec.md` does not name is `blocking`: the builder removes it, or the PR records Daniel's decision to keep it.
 
 ## GitHub checks
 

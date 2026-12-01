@@ -46,7 +46,7 @@ Each category falls back through its parent, the part before its last dot, to `d
 | `reviewer` | a reviewer whose brief has no template |
 | `reviewer.review` | the template `reviewer` |
 | `reviewer.rereview` | the template `rereview` |
-| `reviewer.verify` | the template `verify`, a notes-only round's re-review |
+| `reviewer.verify` | the template `verify`, a body-only round's re-review |
 | `reviewer.load-check` | a reviewer of T0 |
 | `ops` | the template `ops`, and an ops brief of no template |
 | `ops.load-check` | ops of T0 |
