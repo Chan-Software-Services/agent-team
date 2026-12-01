@@ -86,6 +86,9 @@ A test runs `git -C`, `--git-dir`, `--work-tree`, `rm -r` or a git line's `cd` o
 The check reads only what the test file's own shell expands, so a single-quoted `bash -c` body or a quoted heredoc's stub, which expands its variables when it runs, is guarded by hand.
 A test kills the pids of a process search (`ps -A`, `pgrep`, `pkill` and the rest) only when the search is bound by its owner (`-U` or `-u`) and by `$BATS_TEST_TMPDIR` or `$BATS_FILE_TMPDIR`, as a path its filter holds or the environment it reads (`own_pids` in `tests/helpers/common.bash`), which `tests/bound-kills` holds through `tests/repo.bats`: the sandbox stubs no `kill`, and a filter that matches every process sends TERM to the whole desktop session.
 No test file or helper runs a bare `wait`, which `tests/repo.bats` holds: bats runs a test's time limit countdown as a background job of the test's own shell, so a bare `wait` waits out the whole limit, and a test waits on the processes it started, by their pids.
+A bats test that sends a script INT does it through `signalled` (`tests/helpers/signals.bash`), which starts the script with the signal it sends at its default.
+A bats file started as a script's background job (`bats <file> &`, or `tests/run` where GNU `timeout` is 9.10 or later) inherits INT and QUIT ignored, and Bash cannot take an ignored signal back, so a script started without that reset runs on past an INT.
+CI's runners have an older `timeout`, which resets them, so a test that starts its script without that reset passes there.
 
 ## PreToolUse hook entries
 
