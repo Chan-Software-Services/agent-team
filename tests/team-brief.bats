@@ -2104,10 +2104,12 @@ EOF
 
 @test "no template repeats a rule from roles/" {
   local file sentence
-  # The rules only the role files carry: attribution, denials, merging.
+  # The rules only the role files carry: attribution, denials, merging; and the gate's own rules,
+  # which only the no-mistakes delivery brief carries.
   for file in "$REPO_ROOT"/templates/briefs/*.md "$REPO_ROOT"/templates/briefs/*/*.md; do
     refute_grep -iE -e 'co-authored|attribution|trailer|denied|/tdd|/implement|never merge|force-push|--force' \
       -e 'progress messages|order that overrides|only inside the task directory|write only there' "$file"
+    [[ $file == */delivery/no-mistakes.md ]] || refute_grep -iE -e '--yes|hand-fix' "$file"
   done
   # And no sentence of a role file appears in a template.
   while IFS= read -r sentence; do
