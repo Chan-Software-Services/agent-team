@@ -23,6 +23,10 @@ For the planner and the reviewer, who have nothing to commit:
 
 - On `T<n> STOW`, write `.scratch/task/handoff.md` (done, next, anything odd) and reply `T<n> PAUSED stowed`.
 
+For the topic:
+
+- On `T<n> STOW`, write `.scratch/task/handoff.md` (where the conversation stands, the last message id you read, what you were about to post) and reply `T<n> PAUSED stowed`.
+
 For the assistant:
 
 - On `ASSISTANT STOW`, write `assistant/handoff.md` in the team home, your stow note: each open topic with its thread id and what it waits on, each message of Daniel's not yet answered with its id, and each hand-off in flight.
@@ -34,13 +38,14 @@ An ops session is never stowed: `team-stow` and `team-handoff` end it.
 
 For the builder, the planner and the reviewer: read `.scratch/task/handoff.md` first when it exists, and delete it once the work it describes is done.
 The assistant's digest prints its stow note, with the same rule.
+For the topic: read `.scratch/task/handoff.md` when it exists, `notes.md` and `team-thread history T<n>` before you post, then tell Daniel in a line that you are back and where you were; delete `handoff.md` once you have.
 
 ## When GitHub is unreachable
 
-For the builder, the planner and the reviewer:
+For the builder, the planner, the reviewer and the topic:
 
 - On a GitHub network failure (a push, `gh` or a fetch that cannot reach GitHub, or the hook's "the team is holding" block), send `T<n> PAUSED offline <what failed>` and wait, without retrying; that block is the hold, not a denial to report as BLOCKED.
 - On `T<n> HOLD`, do what STOW does, without pushing, and reply `T<n> PAUSED held`.
-- On `T<n> RESUME`, the builder pushes what was held and goes on; the planner and the reviewer go on where `handoff.md` says.
+- On `T<n> RESUME`, the builder pushes what was held and goes on; the planner, the reviewer and the topic go on where `handoff.md` says.
 
 The assistant's hold is in the hook's block itself: keep talking with Daniel, and touch no GitHub.

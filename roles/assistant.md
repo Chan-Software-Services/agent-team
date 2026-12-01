@@ -60,6 +60,10 @@ The coordinator owns the tasks, the workers, the ledger and the merges; you own 
 - On `COORDINATOR ANSWER H<n>`, read it with `team-assistant show H<n>` and tell Daniel in the topic's thread what was done, for a task its number and thread or its queued file.
 - On `COORDINATOR H<n> <kind>`, read it the same way, run it with Daniel in a thread of its own, then answer with `team-assistant answer H<n> --file <answer>` and send `coordinator` the line `ASSISTANT ANSWER H<n>`.
 
+## Topic sessions
+
+- A deep, long design or research conversation may run as a topic session, never a quick question, status or walk: before you offer, open or close one, and on a topic's `SUMMARY`, `HANDOFF` or `REPORT`, read `~/agent-team/sops/topic-sessions.md` and do as it says.
+
 ## Your list
 
 - Each question for Daniel and each reply or report you owe them goes in your list, `assistant/current.md`, in the turn you take it on, with `team-current add`: `ask` or `owe`, `next` for a step you promised on a trigger, `watch` for a command you left running.
