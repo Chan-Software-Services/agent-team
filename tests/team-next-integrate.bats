@@ -570,3 +570,25 @@ built_free() {
   run_bin -1 --separate-stderr team-next T7 --fill
   assert_contains "$stderr" "the task branch feat/T7-toil is not in $wt, so ticket 02's builder is not asked to merge it"
 }
+
+@test "a built ticket's DONE at cap 1 logs its events, then the fill's refusal ends it, exit 1, and a rerun ends the same" {
+  local h2 h3 held
+  two_phases
+  h2=$(built 02 two.txt)
+  run_bin -0 team-next T7 -- "T7 DONE 02 $h2 two"
+  # The cap lowered to 1, and a ready ticket added: 03's builder was running, so 05 would go into the
+  # held task worktree.
+  event plan-approved '{by: "Daniel", parallel: "1"}'
+  ticket 05-fifth "Blocked by: None" "Phase: 2"
+  h3=$(built 03 three.txt)
+  held="phase 1 has not merged in proj, and holds the branch until it does"
+  run_bin -1 --separate-stderr team-next T7 -- "T7 DONE 03 $h3 three"
+  assert_contains "$output" "logged ticket-done ticket=03 commits=[\"$h3\"] note=three"
+  assert_contains "$output" "logged done role=builder session=c0000002"
+  assert_contains "$stderr" "team-next: phase 2 waits: $held; the task worktree $wt is on that branch, so no ticket of phase 2 is launched there: once it has merged, run team-next T7 --fill again"
+  assert_equal "$(bg_calls | wc -l)" 2
+  run_bin -1 --separate-stderr team-next T7 -- "T7 DONE 03 $h3 three"
+  assert_contains "$output" "already logged ticket-done ticket=03 commits=[\"$h3\"] note=three"
+  assert_contains "$stderr" "phase 2 waits: $held"
+  assert_equal "$(bg_calls | wc -l)" 2
+}
