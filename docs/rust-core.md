@@ -125,9 +125,7 @@ The port map's seam `interface` means a line reaches `team-api`, `Notifier` or `
 
 The open plans' Rust core lines, taken from their plans; each moves into the map when its PR merges.
 
-| Plan | What | Crate | Seam |
-| - | - | - | - |
-| T514 | The digest's schedule and its config line (an IANA zone and three local times) | `teamd` (a timer), `team-model` (its type) | `interface` (`Notifier`) |
+None is open now.
 
 ## The port map
 
@@ -155,6 +153,7 @@ Each `team-<name>` command becomes `team <name>` of `team-cli` unless its line s
 | `bin/team-close` | `team-core` | `platform`, `vcs`, `interface` | |
 | `bin/team-config` | `team-cli` | `platform` | The machine's Claude user config |
 | `bin/team-current` | `team-core` | `none` | Step 4 moves its requests into the one inbox |
+| `bin/team-digest` | `teamd` | `platform`, `interface` | The posted digest: `assistant/digest.json`'s schedule (an IANA zone and its local times) a `team-model` type, the scheduler firing `Notifier` once per slot |
 | `bin/team-doctor` | `team-cli` | `platform`, `vcs` | |
 | `bin/team-drill` | `team-core` | `none` | |
 | `bin/team-handoff` | `team-core` | `platform`, `vcs` | The lease (step 7) |
