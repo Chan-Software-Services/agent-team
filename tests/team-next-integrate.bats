@@ -529,3 +529,44 @@ tickets 02, 03 are built and not on feat/T7-toil, so no ticket of phase 2 is lau
   run_bin -0 team-log --check
 }
 
+
+# built_free: T7 after two_phases with 02 built (its DONE sent) and phase 1 merged, so the task
+# branch is free and --fill is to ask 02's builder; 02's worktree is tw2.
+built_free() {
+  two_phases
+  h2=$(built 02 two.txt)
+  tw2=$(ticket_wt 02)
+  run_bin -0 team-next T7 -- "T7 DONE 02 $h2 two"
+  merge_phase_one
+}
+
+@test "--fill names the command that brings back a built ticket's worktree gone from this machine, and launches nothing" {
+  local h2 tw2
+  built_free
+  rm -rf "${tw2:?}"
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_contains "$output" "ticket 02's worktree $tw2 is not on this machine: run team-open --task T7 --resume proj --ticket 02, then team-next T7 --fill again"
+  assert_contains "$output" "ticket 02 is built and not on feat/T7-toil, so no ticket of phase 2 is launched in proj until it is"
+  [[ $output != *"send to T7-builder-02"* ]]
+  assert_equal "$(bg_calls | wc -l)" 2
+}
+
+@test "--fill says a built ticket has no builder to ask, and names what to do, when the ledger holds no builder launch for it" {
+  local h2 tw2
+  built_free
+  jq -c 'select(.event != "launch" or .role != "builder" or .ticket != "02")' "$TEAM_HOME/ledger.jsonl" >"$BATS_TEST_TMPDIR/ledger"
+  cp "$BATS_TEST_TMPDIR/ledger" "$TEAM_HOME/ledger.jsonl"
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_contains "$output" "ticket 02 has no builder to ask: merge its branch into feat/T7-toil in $wt, then run team-close T7 --ticket 02"
+  [[ $output != *"send to T7-builder-02"* ]]
+  assert_equal "$(bg_calls | wc -l)" 2
+}
+
+@test "--fill refuses to ask a built ticket's builder to merge a task branch that is not in the task worktree" {
+  local h2 tw2
+  built_free
+  git -C "${wt:?}" checkout -q --detach
+  git -C "${wt:?}" branch -D -q feat/T7-toil
+  run_bin -1 --separate-stderr team-next T7 --fill
+  assert_contains "$stderr" "the task branch feat/T7-toil is not in $wt, so ticket 02's builder is not asked to merge it"
+}

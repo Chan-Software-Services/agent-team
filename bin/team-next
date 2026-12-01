@@ -2154,11 +2154,6 @@ json_vars ticket='$reported.ticket | tostring' commits='[$reported.commits[]? | 
 
 tickets=$(task_tickets) || exit
 
-# In one jq run over the tickets: whether NN is one, and once NN is done (updated): the tickets,
-# NN's phase, whether the task has more than one phase, the phase being built (the earliest, up to
-# NN's, with a ticket not done; empty when none), the ticket chosen (--next's, else that phase's
-# lowest-numbered ready one), whether it is ready or waiting, what it waits on, its phase, its
-# project, and NN's phase's tickets as a list.
 # A ticket worktree's builder's DONE leaves its ticket built while the task branch takes none of its
 # phase's tickets (phase_busy), so integrate does not land it, else done.
 leaves="done"
@@ -2167,6 +2162,12 @@ if [[ -n $sender_ticket ]]; then
     "$(jq -r --arg t "$ticket" 'map(select(.ticket == $t)) | first | .phase // 1' <<<"$tickets")" "$tickets") || exit
   [[ -z $busy ]] || leaves=built
 fi
+
+# In one jq run over the tickets: whether NN is one, and once NN is done, or built while the branch
+# is held (updated): the tickets, NN's phase, whether the task has more than one phase, the phase
+# being built (the earliest, up to NN's, with a ticket not done; empty when none), the ticket chosen
+# (--next's, else that phase's lowest-numbered ready one), whether it is ready or waiting, what it
+# waits on, its phase, its project, and NN's phase's tickets as a list.
 updated="$held_def"'def updated: map(if .ticket == $t then .state = "'"$leaves"'" | .session = null else . end)
   | [.[] | select(.state == "done") | .ticket] as $done
   | map(if .state == "blocked" then (.on - $done) as $on
