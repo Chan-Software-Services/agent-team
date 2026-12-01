@@ -213,7 +213,8 @@ Current items retire into requests at step 4, and health problems stay their own
 
 A hand-off that records a decision carries two links: `supersedes`, the decisions it overrides, each by its id, and `lands_in`, where it lands, a section of this doc by its anchor, a rule's id, a task or a path, or `nowhere` with a reason.
 The links are set when the item opens and changed only by an event.
-Until step 6 they are the last two lines of the hand-off's body, `Supersedes: H<n>, ...` (or `Supersedes: none`) and then `Lands in: ...`, and step 6's import of `assistant/handoffs.jsonl` reads them into the item's fields (T677 Q8).
+Until step 6 they are the last two lines of the hand-off's body, `Supersedes: H<n>, ...` (or `Supersedes: none`) and then `Lands in: ...`.
+The body is in `assistant/handoffs/H<n>.md`, above any answer appended to it, and `assistant/handoffs.jsonl` holds none of it, so step 6's import reads the two lines from that file into the item's fields (T677 Q8).
 A hand-off with no such lines, or a malformed one, is imported with no links.
 
 A proposal, which step 5 confirms:
@@ -501,7 +502,7 @@ A proposal, which each step confirms for its own crates:
 
 | Crate | Holds | Depends on |
 | - | - | - |
-| `team-model` | Events, schema versions and upcasters, every typed machine and its table, the folds, the authority tables, `Attestation`, the error type, config types, the rule registry; no I/O | nothing |
+| `team-model` | Events, schema versions and upcasters, every typed machine and its table, the folds, the authority tables, `Attestation`, the error type, config types, the rule registry, the tables of the engine's checks and the guard's checks; no I/O | nothing |
 | `team-core` | The engine over ports: append, derive, the verifier, the reconciler, the item family, the session machine, the lease and the fence, the config readers | `team-model`, port crates |
 | `team-platform`, `team-platform-linux`, `team-platform-macos` | The OS port, with `SecretStore`, and one adapter each | `team-model` |
 | `team-vcs`, `vcs-github` | The Vcs port (git, GitHub, both logins, the reviewer App) and its adapter | `team-model` |
@@ -537,8 +538,8 @@ There is no tag that excuses a comment: a constant's source goes into its name o
 An ADR is `docs/adr/NNNN-slug.md`, in Conventioner's format, and names the paths it governs, which a check will verify still exist (H289 Q7).
 A hack is never explained in a comment: it becomes a team queue item (H289 Q5).
 
-The checker will enforce the rule by a committed per-file baseline of comment counts that only goes down, the Rust tree's starting at zero, and until the checker exists a workspace test and review hold the line (H289 Q6).
-From step 3 that test holds that no line of the Rust tree begins with a comment outside the allowlist, and that every crate takes the workspace's lints, which forbid `unsafe` code; review holds trailing comments, and the checker deletes the test (T677 Q9).
+The checker will enforce the rule by a committed per-file baseline of comment counts that only goes down, the Rust tree's starting at zero, and until the checker exists review holds the line (H289 Q6).
+From step 3 a workspace test holds that no line of the Rust tree begins with a comment outside the allowlist, and that every crate takes the workspace's lints, which forbid `unsafe` code; review holds trailing comments, and the checker deletes the test (T677 Q9).
 
 The core forbids `unsafe` code: each crate's root has `#![forbid(unsafe_code)]`, so no `// SAFETY:` comment ever arises, and a crate that someday needs `unsafe` is decided then (H290 Q13).
 
@@ -556,7 +557,7 @@ The core is checked in layers, each with the steps it runs at:
 | The comment ban | A workspace test: no line of the Rust tree begins with a comment outside the allowlist, and every crate takes the workspace's lints ([Crates and their rules](#crates-and-their-rules)) | Step 3, until the comment checker deletes it |
 | The rule registry | `team check`: every rule's home and test exist, every `[R:<id>]` names a current rule, and a line stating a rule matches its sentence | Step 5 on, in CI |
 | The doc's tables | `team check`: the columns `team-model` holds are generated, and the rest checked against the tree and the enum ([How it is kept](#how-it-is-kept)) | Step 5 on, in CI |
-| Linked decisions | `teamd` opens an attention item for a superseded decision cited as current, and for a decision that landed nowhere | Step 6 on, a standing check |
+| Linked decisions | `teamd` opens an attention item for a superseded decision cited as current, and for one whose `lands_in` resolves to nothing | Step 6 on, a standing check |
 | The lease's spec | A Quint spec of the epoch fence, the steal, offline and a draining successor, checked with Apalache and driven against `team-core`'s lease code through `quint-connect`, so the spec cannot drift | Step 7 |
 | The injection corpus | `team-guard` against the corpus built for today's hooks; every guard fails closed and says which checks ran | Step 8 |
 | Port contract suites | Every adapter and the fake of a port pass the port's one suite | With each port |
@@ -578,15 +579,16 @@ The core's tables of rules keep their own design and gain only a rule id on each
 - the API's verbs per principal, a proposal step 3 confirms ([Authority](#authority));
 - the words' validity rules, typed at step 2 and verified at step 4;
 - the tier table, which `team-guard` enforces for `teamd`'s actions at step 5 and for sessions at step 8;
-- step 5's engine checks, one for each mechanical rule of the coordinator's manual;
-- `team-guard`'s guard checks.
+- step 5's engine checks, one for each mechanical rule of the coordinator's manual, listed in a table of `team-model` that `team-core`'s engine reads;
+- `team-guard`'s guard checks, listed in a table of `team-model` that `team-guard` reads.
 
 `team check` is one command of `team-cli`, which reads the checkout, and its pure logic is in `team-model`; CI runs it from step 5.
 The comment checker's check that an ADR's paths still exist ([Crates and their rules](#crates-and-their-rules)) is in the workspace, and resolves paths and symbols through the same function as `team check`.
 
 The decision check is `teamd`'s from step 6.
-It opens an attention item for each superseded decision cited as current, in the docs, in the records' text (memory and the review rules) or among a rule's decisions, and for each decision whose `lands_in` resolves to nothing: a task closed unmerged, a missing rule, or a path that does not cite it.
+It opens an attention item for each superseded decision cited as current, in the docs, in the records' text (memory and the review rules) or among a rule's decisions, and for each decision whose `lands_in` resolves to nothing: a section anchor this doc no longer has, a task closed unmerged, a missing rule, or a path that does not cite it.
 A line that also names the decision superseding it is history, and is never reported.
+A `lands_in` of `nowhere` with a reason is never reported.
 
 CI checks the workspace on Linux, and that check is required.
 No macOS test runs on a Mac, and no macOS CI is required until Daniel says (T370 d1).
@@ -659,7 +661,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5 | A rereview can follow a PR already handed off, on its current head | Paused: T654 |
 | 5 | A fix round that changes a code file, or resolves a merge of the base by hand, gets a rereview, never a verify | Kept: T660's proposal 2 |
 | 5 | A review whose findings are only notes passes, each note recorded for the next ticket's brief or a follow-up | Kept: T659 |
-| 6 | A decision's hand-off carries `supersedes` and `lands_in`, and a check names a superseded decision cited as current or one landed nowhere | Paused: T677's decision links and records check |
+| 6 | A decision's hand-off carries `supersedes` and `lands_in`, and a check names a superseded decision cited as current or one whose `lands_in` resolves to nothing | Paused: T677's decision links and records check |
 | 8 | Each session's writes are confined to its own roots by the kernel, on Linux | Kept: T586, this step's Linux half |
 | 8 | The hook injection corpus is data that `team-guard`'s tests read ([Verification](#verification)) | Kept: T657 |
 | 8 | A post is scanned for Daniel's details and secrets before it leaves, by patterns that are data `team-guard` reuses | Kept: the queued outbound content scanner |
@@ -1026,7 +1028,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `machine/claude/` | the team home | `team-cli` | `harness` | 8 | Config: `team-config` |
 | `projects/<project>/review-rules.md` | the team home | `team-core` | `none` | 5 | Text: a review brief's standing lines |
 | `usage/` | the team home | `team-cli` | `harness`, `provider` | 5 | A declared metric: the usage record, the neutral form of a transcript, and the quota readings |
-| `assistant/handoffs.jsonl`, `assistant/topics.jsonl` | the team home | `team-core` | `api` | 6 | Become ledger events |
+| `assistant/handoffs.jsonl`, `assistant/handoffs/`, `assistant/topics.jsonl` | the team home | `team-core` | `api` | 6 | Become ledger events |
 | `assistant/digest.json` | the team home | `teamd` | `clock` | 6 | Planned by T514: config, the digest's schedule, an IANA zone and three local times |
 | `manual-steps.md` | the team home | `stays` | `none` | - | Text the assistant keeps |
 | `memory/` | the team home | `stays` | `none` | - | Text: a harness's memory files |
@@ -1174,6 +1176,6 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T677 Q6 | The rule registry and `team check` are built at step 5, beside the engine checks | T648 Q1's "written by hand until the rule-registry task generates them" | [The order of work](#the-order-of-work) |
 | T677 Q7 | The decisions index stays written by hand, and is checked | H271 Q2's "a decisions index generated" | [How it is kept](#how-it-is-kept) |
 | T677 Q8 | A decision's hand-off carries its links as two body lines until step 6 makes them the item's fields | - | [The machines](#the-machines) |
-| T677 Q9 | A workspace test from step 3 holds the Rust tree's whole-line comments and its lints until the comment checker | - | [Crates and their rules](#crates-and-their-rules) |
+| T677 Q9 | A workspace test from step 3 holds the Rust tree's whole-line comments and its lints until the comment checker | H289 Q6's review alone, for whole-line comments from step 3 | [Crates and their rules](#crates-and-their-rules) |
 
 <!-- /data: decisions -->
