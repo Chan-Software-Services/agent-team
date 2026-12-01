@@ -17,12 +17,14 @@ setup() {
   git -C "${primary:?}" worktree add -q -b feat/T8-two "$wt2"
   registry proj other
   # The session list holds the session just launched, its process alive, so team-capacity place
-  # (on Linux) places it and says nothing.
+  # (on Linux) places it and says nothing; the session's job tmp is there once its id is printed,
+  # unless the test wrote $STUB_FIXTURES/no-job-tmp.
   stub_script claude <<'EOF'
 if [[ $* == "agents --json" ]]; then
   jq -cn --arg name "$(cat "$STUB_FIXTURES/launched" 2>/dev/null)" '[{id: "4f2a9c1e", name: $name, pid: 4242}]'
   exit 0
 fi
+[[ -e $STUB_FIXTURES/no-job-tmp ]] || mkdir -p "$HOME/.claude/jobs/4f2a9c1e/tmp"
 printf '%s\n' "$PWD" >>"$STUB_CALLS/claude.cwd"
 printf '%s\n' "$PATH" >>"$STUB_CALLS/claude.path"
 echo "${*: -2:1}" >"$STUB_FIXTURES/launched"
@@ -31,12 +33,6 @@ EOF
   fake_process 4242 1 - claude --bg
   # A reading of the machine with room for every launch, so team-capacity admit takes none.
   capacity_room $((16 * 1073741824))
-  # The state a machine that has run a stack, an admission and a heavy suite has, which a planner's and a
-  # reviewer's write set names (bin/lib/confine-writes), so their launches leave none of it out.
-  mkdir -p "$HOME/.local/state/agent-team/stacks"
-  : >"$HOME/.local/state/agent-team/stacks.lock"
-  : >"$HOME/.local/state/agent-team/heavy.lock"
-: >"$HOME/.local/state/agent-team/capacity.lock"
 }
 
 # The claude calls that started a session, one JSON array each.
@@ -1857,6 +1853,19 @@ EOF
     assert_contains "$stderr" "team-worker: warning: could not record T7-$role's job tmp ($dir/session.json is no session file of this user's), so its commands cannot remove or rename there"
     registry proj other
   done
+}
+
+@test "a write-confined launch whose job tmp is not there once its id is printed warns that its commands cannot write there" {
+  open_task T7
+  : >"$STUB_FIXTURES/no-job-tmp"
+  run --separate-stderr "$REPO_ROOT/bin/team-worker" T7 reviewer "$wt1" -- go
+  assert_equal "$status: $output" "0: 4f2a9c1e"
+  assert_contains "$stderr" "team-worker: warning: could not add T7-reviewer's job tmp to its write set ($HOME/.claude/jobs/4f2a9c1e/tmp is missing), so its commands cannot write there"
+  # Once it is there, a launch says nothing of it.
+  rm "$STUB_FIXTURES/no-job-tmp"
+  run --separate-stderr "$REPO_ROOT/bin/team-worker" T7 reviewer "$wt1" -- go
+  assert_equal "$status" 0
+  if [[ $stderr == *"job tmp"* ]]; then return 1; fi
 }
 
 @test "a builder of a project with confine off or no confine key renders no shell, prefix or rustup switch, and writes no session directory" {

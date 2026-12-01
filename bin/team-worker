@@ -1284,10 +1284,15 @@ out=$(cd "$worktree" && claude --bg "${restricted[@]}" "${sources[@]}" \
 id=$(grep -oE '\b[0-9a-f]{8}\b' <<<"$out" | head -n 1) || die "could not read the session id from: $out"
 
 # A confined session's job tmp is a root only once its id is known; the session is already
-# running, so a failure here is a warning, and its commands are only refused a removal there.
-if [[ -n $shell_program ]] && ! job_out=$("$code/bin/lib/confine-session" job --dir "$session_dir" --session-id "$id" 2>&1); then
-  job_out=$(grep . <<<"$job_out" | tail -n 1 | sed 's/^confine-session: //' || true)
-  echo "team-worker: warning: could not record $name's job tmp (${job_out:-confine-session job failed}), so its commands cannot remove or rename there" >&2
+# running, so a failure here is a warning, and its commands are only refused a removal there; a
+# write-confined session's job tmp not there yet is left out of its write set, also a warning.
+if [[ -n $shell_program ]]; then
+  if ! job_out=$("$code/bin/lib/confine-session" job --dir "$session_dir" --session-id "$id" 2>&1); then
+    job_out=$(grep . <<<"$job_out" | tail -n 1 | sed 's/^confine-session: //' || true)
+    echo "team-worker: warning: could not record $name's job tmp (${job_out:-confine-session job failed}), so its commands cannot remove or rename there" >&2
+  elif [[ $job_out =~ confine-session:\ left\ (.+)\ out\ of\ the\ .*write\ set ]]; then
+    echo "team-worker: warning: could not add $name's job tmp to its write set (${BASH_REMATCH[1]} is missing), so its commands cannot write there" >&2
+  fi
 fi
 
 # T0 logs nothing, so its ops launch records the message it ran on in the machine's state.
