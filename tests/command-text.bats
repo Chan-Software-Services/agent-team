@@ -298,6 +298,21 @@ run x'"
   keeps "echo 'run m\\nrun n' > x.sh; sh x.sh" 'run m\nrun n' 'run n'
 }
 
+# A base64 decoder whose output a shell reads adds what its literal input decodes to as code, read
+# in its turn; one whose output goes anywhere else adds nothing.
+@test "base64 decoded into a shell is kept as code, and decoded to a file, a variable or the screen is not" {
+  local run_a nested
+  run_a=$(printf %s 'run a' | base64)
+  nested=$(printf %s "echo $run_a | base64 -d | sh" | base64 -w0)
+  keeps "echo $run_a | base64 -d | bash" 'run a'
+  keeps "base64 --decode <<< $run_a | sh" 'run a'
+  keeps "eval \"\$(echo $run_a | base64 -d)\"" 'run a'
+  keeps "source <(echo $run_a | openssl base64 -d)" 'run a'
+  keeps "echo $nested | base64 -d | bash" "echo $run_a | base64 -d | sh" 'run a'
+  drops 'run a' "echo $run_a | base64 -d > x" "x=\$(echo $run_a | base64 -d)" "echo $run_a | base64 -d" \
+    "echo $run_a | base64 | bash"
+}
+
 @test "a written file never run, or run under another name, keeps its text out of the code text" {
   local write
   for write in "${WRITES[@]}"; do
