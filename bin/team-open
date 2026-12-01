@@ -848,7 +848,7 @@ resume_slot() {
     ref=refs/heads/salvage/$project/$task${ticket:+--$ticket}-$machine
     salvage="git -C $primary push $url refs/heads/$branch:$ref"
     [[ -z $holder ]] || salvage="git -C $holder push $url HEAD:$ref"
-    die "$branch here has commits that $target_name lacks; save them with: $salvage," \
+    die "$branch here has commits that $target_name lacks; save them from Daniel's own terminal, where git asks Daniel's login, with: $salvage," \
       "then make $branch here equal to $target_name and run this again"
   fi
   if [[ -n $holder ]]; then
