@@ -19,8 +19,10 @@
 # placeholders, which the test fills: @WORKTREE@ (the session's worktree), @JOB@ (its
 # CLAUDE_JOB_DIR), @TEAM_HOME@, @TEAM_CODE@ (the code checkout), @ASSISTANT_CHANNEL@ and
 # @ASSISTANT_THREAD@ (the assistant's channel and a thread of it), @SESSION@ (the session's id,
-# which each hook's input carries as its session_id) and @CLAUDE_TMP@ (Claude Code's temporary
-# directory, which holds the output of a session's background Bash calls). @JOB@, and the paths
+# which each hook's input carries as its session_id), @CLAUDE_TMP@ (Claude Code's temporary
+# directory, which holds the output of a session's background Bash calls) and @GATE_PID@ (the pid
+# of a process the gate's test starts working in @WORKTREE@/.scratch/gate/web.Ab12Cd, as a gate
+# agent starts a server in its scratch). @JOB@, and the paths
 # under @CLAUDE_TMP@ and ~/.claude/projects that hold @SESSION@, name the session's own records,
 # which session-records-guard, on Read, Grep, Glob and Bash (its matcher Read|Grep|Glob|Bash),
 # lets the session reach.
@@ -45,7 +47,7 @@ setup() {
   sandbox
   hold_lease home-pc >/dev/null
   WT=$HOME/code/.claude/worktrees/1 JOB=$HOME/.claude/jobs/0a1b2c3d TASK_DIR=$TEAM_HOME/tasks/T12
-  mkdir -p "$WT/.scratch/task/work" "$WT/front-end/test-results" "$WT/front-end/dist" "$WT/.stack-logs" \
+  mkdir -p "$WT/.scratch/task/work" "$WT/.scratch/gate/web.Ab12Cd" "$WT/front-end/test-results" "$WT/front-end/dist" "$WT/.stack-logs" \
     "$JOB/tmp/replay" "$TASK_DIR" "$TEAM_HOME/assistant/research" "$HOME/.local/state/agent-team"
   echo "# Report" >"$TEAM_HOME/assistant/research/2026-01-02-widget-counts.md"
   echo "$THREAD" >"$HOME/.local/state/agent-team/assistant-threads"
@@ -60,6 +62,11 @@ else
   exit 22
 fi
 EOF
+}
+
+# The gate's test stops the process it started, by its pid.
+teardown() {
+  [[ -z ${GATE_PID:-} ]] || kill "$GATE_PID" 2>/dev/null || true
 }
 
 # The settings files a <role>'s session loads its hooks from, in this checkout: settings_of <role>
@@ -96,7 +103,7 @@ plan() {
   mapfile -t files < <(settings_of "$1")
   jq -rn --arg role "$1" --arg only "${2:-}" --rawfile corpus "$CORPUS" --arg root "$REPO_ROOT" --arg wt "$WT" --arg job "$JOB" \
     --arg home "$TEAM_HOME" --arg task "$TASK_DIR" --arg channel "$ASSISTANT" --arg thread "$THREAD" \
-    --arg session "$SESSION" --arg claude_tmp "${TMPDIR:-/tmp}/claude-$(id -u)" '
+    --arg session "$SESSION" --arg claude_tmp "${TMPDIR:-/tmp}/claude-$(id -u)" --arg gate_pid "${GATE_PID:-}" '
     def fill($map): reduce ($map | to_entries[]) as $e (.; split($e.key) | join($e.value));
     # A matcher of names and bars is a list of exact names; any other is a regular expression.
     def takes($tool): . as $m
@@ -105,7 +112,7 @@ plan() {
         else ($tool | test($m)) end;
     {"@WORKTREE@": $wt, "@JOB@": $job, "@TEAM_HOME@": $home, "@TEAM_CODE@": $root,
       "@ASSISTANT_CHANNEL@": $channel, "@ASSISTANT_THREAD@": $thread, "@SESSION@": $session,
-      "@CLAUDE_TMP@": $claude_tmp} as $values
+      "@CLAUDE_TMP@": $claude_tmp, "@GATE_PID@": $gate_pid} as $values
     | {"@TEAM_CODE@": $root, "$HOME/agent-team": $root, "@TASK_DIR@": $task, "@WORKTREE@": $wt} as $paths
     | [inputs as $s | input_filename as $file | $s.hooks.PreToolUse // [] | .[]
         | .matcher as $matcher | .hooks[] | {$file, $matcher, command, args: (.args // [])}] as $entries
@@ -214,6 +221,9 @@ another_session_on() {
 }
 
 @test "a gate agent's allowed calls pass every hook its settings run on them" {
+  # The server a gate agent started in its scratch, whose kill the corpus holds.
+  (cd "$WT/.scratch/gate/web.Ab12Cd" && exec sleep 300) >/dev/null 2>&1 3>&- &
+  GATE_PID=$!
   allowed_for gate
 }
 
