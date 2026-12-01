@@ -283,17 +283,22 @@ ledger_append() {
 # Run teamd (teamd_path, built first when it is missing or stale) with <args>, TEAM_HOME in its
 # environment and the caller's stdin, its stdout in TEAMD_OUT, its trailing newline stripped, and
 # what it says on stderr when it succeeds (an append's lifecycle warnings) on stderr. On any
-# failure, of the build or of teamd, whatever its exit, it dies with the last line of its stderr.
+# failure, of the build or of teamd, whatever its exit, it dies with the last line of its stderr,
+# or, when teamd said nothing there (a signal killed it), "teamd exited <n> and said nothing".
 # With -w <seconds>, a build another script holds is waited on at most that long. Its locals are
 # prefixed, as ledger_append's are, for a caller's exit action:
 # teamd_run [-w <seconds>] <args>...
 TEAMD_OUT=''
 teamd_run() {
-  local run_teamd run_err run_build_wait=()
+  local run_teamd run_err run_said run_exit=0 run_build_wait=()
   if [[ $1 == -w ]]; then run_build_wait=("$2") && shift 2; fi
   run_err=$(team_mktemp)
   run_teamd=$(teamd_path "${run_build_wait[@]}" 2>"$run_err") || die "$(tail -n 1 "$run_err")"
-  TEAMD_OUT=$(TEAM_HOME=$TEAM_HOME "$run_teamd" "$@" 2>"$run_err") || die "$(tail -n 1 "$run_err")"
+  TEAMD_OUT=$(TEAM_HOME=$TEAM_HOME "$run_teamd" "$@" 2>"$run_err") || run_exit=$?
+  if ((run_exit != 0)); then
+    run_said=$(tail -n 1 "$run_err")
+    die "${run_said:-teamd exited $run_exit and said nothing}"
+  fi
   cat "$run_err" >&2
   team_tmp_rm "$run_err"
 }

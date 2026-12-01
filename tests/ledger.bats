@@ -53,7 +53,7 @@ after_opened() {
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
 }
 
-@test "an event that is not JSON, or more than one object, is refused as such, and a teamd that fails or cannot run shows its last line" {
+@test "an event that is not JSON, or more than one object, is refused as such, and a teamd that fails or cannot run shows its last line, or its exit when it said nothing" {
   append_as team-thread 'not json'
   assert_equal "$status" "1"
   assert_equal "$output" "team-thread: not a JSON object for the ledger: not json"
@@ -75,6 +75,12 @@ after_opened() {
   TEAM_TEAMD=$BATS_TEST_TMPDIR/teamd append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"thread","discord_thread":"1563"}'
   assert_equal "$status" "1"
   assert_equal "$output" "team-thread: TEAM_TEAMD names $BATS_TEST_TMPDIR/teamd, which is not an executable file"
+  # A teamd that ends saying nothing, killed by a signal, is named by its exit.
+  printf '%s\n' '#!/usr/bin/env bash' 'kill -9 $$' >"$BATS_TEST_TMPDIR/teamd"
+  chmod +x "$BATS_TEST_TMPDIR/teamd"
+  TEAM_TEAMD=$BATS_TEST_TMPDIR/teamd append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"thread","discord_thread":"1563"}'
+  assert_equal "$status" "1"
+  assert_equal "$output" "team-thread: teamd exited 137 and said nothing"
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl" 2>/dev/null)" ""
 }
 
