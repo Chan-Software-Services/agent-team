@@ -67,12 +67,14 @@ the_run() {
   answer "$1" "run-$(jq -r .id <<<"$2")" "$2"
 }
 
-# run_jobs <look> <run id> [<name>:<status>:<conclusion>:<job id>]...: the run's jobs, from <look> on.
+# run_jobs <look> <run id> [<name>:<status>:<conclusion>:<job id>]...: the run's jobs, from <look> on,
+# an empty status or conclusion a null one.
 run_jobs() {
   local look=$1 id=$2
   shift 2
   answer "$look" "jobs-$id" "$(jq -cn --arg run "$id" '{jobs: [$ARGS.positional[] | split(":")
-    | {id: (.[3] | tonumber), name: .[0], status: .[1], conclusion: (if .[2] == "" then null else .[2] end),
+    | {id: (.[3] | tonumber), name: .[0], status: (.[1] | if . == "" then null else . end),
+       conclusion: (.[2] | if . == "" then null else . end),
        html_url: "https://github.com/owner/proj/actions/runs/\($run)/job/\(.[3])", runner_name: "GitHub Actions 1",
        steps: []}]}' --args "$@")"
 }
@@ -224,6 +226,18 @@ team-ci-wait: every check passed on a1b2c3d: lint passed"
 api repos/owner/proj/branches/$branch
 api repos/owner/proj/pulls?head=owner:$branch&state=open&per_page=100
 workflow run ci.yml --repo owner/proj --ref $branch"
+}
+
+@test "a started run whose job GitHub lists with no status yet is waited on from the first look, with no jq error" {
+  the_run 0 "$(a_run 7001 workflow_dispatch queued)"
+  run_jobs 0 7001 lint:::70
+  green 3
+  run_bin team-ci-run proj "$branch" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(ended_at)" 3
+  assert_equal "$output" "team-ci-run: waiting on $run_url (workflow_dispatch, started) of a1b2c3d
+team-ci-wait: waiting on CI run 7001 of owner/proj at a1b2c3d
+team-ci-wait: every check passed on a1b2c3d: lint passed"
 }
 
 @test "a red run ends exit 1 with team-ci-wait's text, the failure the branch's own" {

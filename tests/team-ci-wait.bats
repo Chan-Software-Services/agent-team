@@ -2370,6 +2370,19 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   infrastructure: e2e never started: no runner took it (https://github.com/owner/proj/actions/runs/7001/job/74); rerun it with gh run rerun 7001 --job 74 --repo owner/proj, then wait on the run again"
 }
 
+@test "a job, or a PR's check run, that GitHub gives no status yet is pending, with no jq error" {
+  the_run 0 queued
+  run_jobs 0 "$(run_job lint queued | jq -c '.status = null')"
+  run_bin team-ci-wait --look --run "$run_url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$output" "team-ci-wait: no check has failed on a1b2c3d so far; still pending: lint (pending, run 7001 queued)"
+  checks 0 "$(check lint QUEUED 7001 | jq -c '.status = null')"
+  head_runs 0 7001:CI:queued
+  run_bin team-ci-wait --look "$url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$output" "team-ci-wait: no check has failed on a1b2c3d so far; still pending: lint (pending, run 7001 queued)"
+}
+
 @test "--run on a queued run with no job listed holds the wait until its jobs come" {
   the_run 0 queued
   run_jobs 0
