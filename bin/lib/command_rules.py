@@ -1075,7 +1075,8 @@ def _names_home_git(words):
 def _dropped_git(command):
     """Whether the command runs right behind an env with a first word the shell may drop or turn
     into an option (one holding $ or a backtick: e=; env -C X $e git commit), before a git after it
-    that names one of the row's commands; an env holding a _hidden_assignment is env-unread's."""
+    that names one of the row's commands; an env holding an assignment whose name holds a $ or a
+    backtick is env-unread's."""
     words, wrappers = command.words, command.wrappers
     return bool(words and wrappers and wrappers[-1] and command_name(wrappers[-1][0]) == "env"
                 and ("$" in words[0] or "`" in words[0]) and _names_home_git(words[1:]))
@@ -1118,8 +1119,8 @@ def _env_unread(command, context):
     """Every session's but the assistant's env, git or not, whose words, read as env reads them
     (its -a, -C and -u and their long names taking the next word whatever it is named, a -- ending
     its options), hold a -S or --split-string by any spelling, an assignment whose name before its
-    first = is no shell name (a dot, $, a backtick, a quote), or, where env takes its command or an
-    option's value, an _unread_word."""
+    first = holds a dot, a $ or a backtick, or, where env takes its command or an option's value, an
+    _unread_word."""
     if context.role == "assistant":
         return False
     for k, wrapper in enumerate(command.wrappers):
