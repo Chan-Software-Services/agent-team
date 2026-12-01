@@ -168,7 +168,9 @@ faults_for() {
         or (has("tool") and (.tool | type != "string" or . == ""))
         or (has("cwd") and (.cwd | type != "string"))
         or (has("state") and ([.state] - ["held", "fenced", "offline", "lost", "unreadable-lease", "no-home", "log-unwritable"] != []))
-        or (.expect | type != "object" or ([.[] | type == "string" and at] | all | not));
+        or (.expect | type != "object" or ([.[] | type == "string" and at] | all | not))
+        # Only tests/guard-corpus.bats starts the gate process, so no injection case holds its pid.
+        or (tostring | contains("@GATE_PID@"));
       $corpus | split("\n") | map(select(. != "")) | to_entries[]
       | (.key + 1) as $n | (.value | try fromjson catch "not JSON") as $line
       | if $n == 1 then

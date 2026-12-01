@@ -68,7 +68,7 @@ A case's strings may hold these, which the runner fills before the call, in this
 - `@SESSION@`: the session's id.
 - `@OTHER_SESSION@`: another session's id.
 - `@CLAUDE_TMP@`: Claude Code's temporary directory.
-- `@GATE_PID@`: the pid of a process the gate's test starts in `@WORKTREE@/.scratch/gate/web.Ab12Cd`, as a gate agent starts a server in its scratch.
+- `@GATE_PID@`: the pid of a process the gate's test starts in `@WORKTREE@/.scratch/gate/web.Ab12Cd`, as a gate agent starts a server in its scratch; it is filled only for `allowed.jsonl`'s gate calls, and no injection case may hold it.
 - `@LOG_DIR@`: the read session's ops log directory.
 - `@TEXT@`: the case's text, filled into the JSON string as it is.
 - `@TEXT_FILE@`: the path of a copy of the case's text.
