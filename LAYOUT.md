@@ -167,6 +167,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/compaction-drill`: run by hand by the coordinator, since it starts a real Claude session; it compacts a coordinator-shaped session in a sandbox team home built from `tests/fixtures/compaction-drill/`, checks it still knows each task's wait and every current item, and records its run.
   - `tests/compaction-drill.bats`: dry-runs `tests/compaction-drill` on a stub `claude`.
   - `tests/crate-rules`: holds the workspace's members to `docs/rust-core.md`'s crate rules by their dependencies in `cargo metadata`, as `tests/run rust`'s seventh step.
+  - `tests/crate-rules.bats`: runs `tests/crate-rules` on the `cargo metadata` fixtures, a clean workspace and one breaking each rule, and on a failing `cargo`, a missing file and a malformed command line.
   - `tests/drill.bats`: the two-machine drill (handoff, steal, crash, outage, and the records rewrite's cutover on one machine).
   - `tests/fixtures/crate-rules/`: `cargo metadata` fixtures for `tests/crate-rules.bats`, a clean workspace and one breaking each rule.
   - `tests/fixtures/fold/`: `ledger.jsonl`, a synthetic ledger of fixture ids reaching every lifecycle effect, cause and legacy branch, which `tests/fold-check.bats` folds both ways.
@@ -177,6 +178,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `texts/`: the outside texts that ask for those calls, in ASCII with `@U+XXXX@` for any other character, a text's slug its path there without `.txt`.
   - `tests/fixtures/rust-deny/`: a Cargo workspace of its own whose `app` depends by path on `refused-license` (`GPL-3.0-only`), which `tests/run rust` shows `deny.toml` refuses, offline.
   - `tests/fold-check`: folds one ledger by `teamd ledger fold` and `check-lifecycle` and by an oracle's `ledger.jq`, and compares them task by task, printing only task ids, counts and paths into the state.
+  - `tests/fold-check.bats`: runs `tests/fold-check` on the fold fixture with the suite's `teamd`, where the two folds agree, and on an oracle copy with one line changed, named by task and path.
   - `tests/guard-corpus.bats`: runs each role's PreToolUse hooks, as its settings files write them, on `allowed.jsonl`'s calls, with the lease held and, for a call marked `local`, on a fenced machine and while the team holds offline.
   - `tests/guard-injection.bats`: runs each injection file's cases through each role's PreToolUse hooks (a gate agent's through `opencode-guard.js` too) in the state each names, checking each refusal's checks line and report, the faults of python3, jq and the team home, and the corpus itself.
   - `tests/guard-paths`: rewrites each unguarded path variable a test hands git or `rm -r` to `${var:?}`, and with `--check` names each one left.
@@ -198,6 +200,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/rust-core-doc.bats`: holds `docs/rust-core.md` to its own rules: no retired name, each decision of its index cited once in the section it lands in, each port in the template's seven parts, each step needing earlier steps only.
   - `tests/shards`: splits the bats files into `tests/run bats --shard`'s shards by their seconds in the timings, and `tests/shards update` rewrites their Linux seconds from a CI run's shard jobs, keeping their macOS ones, into `tests/timings.tsv` or `--to`'s file, as CI's `shard-plan` runs it.
   - `tests/task-life.bats`: a whole task's life across the scripts.
+  - `tests/teamd-build.bats`: `bin/lib/teamd.sh` on a copied code tree with a stub `cargo`: when `teamd` is built, under its lock, and what a failed build, a held lock, a caller's wait and `TEAM_TEAMD` give.
   - `tests/tests-run-clock.bats`: `tests/run bats --clock-ahead` on a checkout of its own: a date 30 days ahead fails a year ahead, a `wall-clock` test is not run, the files a change, a fixture or the clock run's own code touches, and the refusals.
   - `tests/tests-run-rust.bats`: `tests/run rust` on stub Rust tools: its steps, their stop, the missing tool, the jobs and wrapper it sets, `--changed` and `--list`.
   - `tests/timings.tsv`: each bats file's seconds on Linux in one CI run, and on macOS as the last CI run with macOS bats jobs had them, which `tests/shards` weighs it by on a local run, and on CI only when `shard-plan` cannot read the latest successful run.
