@@ -99,7 +99,10 @@ commands(text), which --commands prints as one JSON line each, yields a Command 
 command the text runs (simple_commands: those in a group, a substitution, a pipeline or a list
 too): the assignments before its name, env's and an array element's (X[0]=1, its subscript one
 bracket pair as Bash's lexer reads it there, blanks, quotes, nested brackets and operators in it,
-kept as written: X[ 0 ]=1, X[;]=1) among them, since Bash runs the command after one it refuses;
+kept as written: X[ 0 ]=1, X[;]=1) among them, since Bash runs the command after one it refuses
+(env takes any word holding an = that no option before it takes as its value as an assignment,
+whatever its name, as spring.profiles.active=test: one that is no shell assignment stays among
+env's own words, passed as an assignment is);
 its words from the name of what runs on, past the wrappers env, command, builtin, exec, nohup,
 time, nice, ionice, stdbuf, timeout, setsid, sudo, doas, xargs, parallel, watch and flock with
 their options (env's lone - among them; command's, and time's -p and --, take no value, so
@@ -1573,6 +1576,12 @@ def _string_option(word, shorts, longs, options, values):
     return None
 
 
+def env_assignment(word):
+    """Whether env takes a word as an assignment: no option, holding an = (GNU env reads every
+    such operand as one, whatever its name)."""
+    return "=" in word and not word.startswith("-")
+
+
 def _assigned(assignments):
     """The assignments as a command's text puts them, each value quoted."""
     pairs = (assignment.partition("=") for assignment in assignments)
@@ -1639,6 +1648,10 @@ def _command(words):
             if ASSIGNMENT.match(word):
                 assignments.append(word)
                 option = False
+            elif wrapper == "env" and not option and env_assignment(word):
+                # env takes any operand holding = as an assignment, a name no shell identifier
+                # (spring.profiles.active=test) too; one the shell's own assignments leave out.
+                pass
             elif os.path.basename(word) in TOOLS | WRAPPERS:
                 break
             elif wrapper == "env" and word == "-":
