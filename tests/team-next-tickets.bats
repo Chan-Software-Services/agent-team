@@ -843,8 +843,8 @@ launched T7-builder-03 c0000004
 full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
 }
 
-@test "a task worktree builder's DONE at cap 1 launches no ticket into another project's task worktree while its earlier phase has not merged" {
-  local launches sha
+@test "a task worktree builder's DONE at cap 1 launches no ticket into another project's task worktree while its earlier phase has not merged, logging nothing" {
+  local launches sha before
   fill_ready
   rm "$wt"/.scratch/task/tickets/0[34]-*.md
   second_repo
@@ -861,7 +861,9 @@ full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
   other_ticket 07-seventh "Blocked by: None" "Phase: 2"
   sha=$(git -C "${wt:?}" rev-parse HEAD)
   launches=$(bg_calls)
+  before=$(state)
   run_bin -1 --separate-stderr team-next T7 -- "T7 DONE 02 ${sha:0:8} two"
+  assert_equal "$(state)" "$before"
   assert_contains "$stderr" "phase 2 waits: phase 1 has not merged in other, and holds the branch until it does; the task worktree $wt_other is on that branch"
   assert_equal "$(bg_calls)" "$launches"
 }

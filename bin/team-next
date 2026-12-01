@@ -121,8 +121,10 @@
 # for the built tickets (above) and returns done tickets' worktrees (below), and ends, exit 1,
 # "phase <p> waits: <why>; the task worktree <worktree> is on that branch, so no ticket of phase <p>
 # is launched there: once it has merged, run team-next T<n> --fill again".
-# A DONE <NN>'s hand-off launches a ready ticket as it does, so it is refused the same way, after the
-# message's events are logged (a rerun of the message ends the same, "already logged ...", exit 1).
+# A DONE <NN>'s hand-off launches a ready ticket as it does, so it is refused the same way: a ticket
+# worktree builder's DONE, or one with a built ticket in the phase, after the message's events are
+# logged (a rerun of the message ends the same, "already logged ...", exit 1); a task worktree
+# builder's DONE with none built, before anything is logged.
 # With a cap above 1, each ready ticket is launched in number order while fewer than the cap run, one
 # with no Touches: line only when none runs and nothing beside it once it does: team-open --task
 # T<n> --ticket NN (a ticket worktree, which a rerun reuses),
