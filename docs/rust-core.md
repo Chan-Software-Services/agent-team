@@ -142,7 +142,7 @@ Events are one closed enum in `team-model`, one variant per kind.
 A schema for clients that are not Rust is generated from the enum, as `ledger-contract.json` is the contract today.
 Every line carries a schema version from step 2's first event, `team-model` holds an upcaster from each old version to the current one, and the ledger is never rewritten (H271 Q4).
 Lines written before step 2 carry none and read as version 0.
-The kinds and fields named for Discord (`thread`, `interview-thread`, `walk-note`, `image-posted`, `image-retracted`, and the Discord fields of 22 kinds) are door-neutral from step 2: they are renamed in the enum, with upcasters from the old names, and each reference to a door's message or conversation is an opaque reference, the door's kind and its id (H273 Q13).
+The kinds and fields named for Discord (`thread`, `interview-thread`, `walk-note`, `image-posted`, `image-retracted`, and the Discord fields of 23 kinds) are door-neutral from step 2: they are renamed in the enum, with upcasters from the old names, and each reference to a door's message or conversation is an opaque reference, the door's kind and its id (H273 Q13).
 
 A proposal, which step 2 confirms (T648 gap8):
 Every entity has a team id (a task, a ticket, a session, an item, an effect, a word), and an id from outside (a harness's session, a door's message, a PR) is an opaque reference with its adapter's kind, stored once, on the entity it belongs to.
@@ -589,7 +589,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | Step | The requirement it builds | Note |
 | - | - | - |
 | 1 | A language server for builders: rust-analyzer, pinned by `rust-toolchain.toml` | Paused: T658, a trial of TypeScript and Python language servers; done for Rust by step 1 |
-| 2 | The hashes of a plan's `plan.md`, `spec.md` and `scope.txt` at its approval are in the record, so a later edit can be named; whether its tickets' hashes join them is [Open](#open)'s | Paused: T653, with step 5 |
+| 2 | The hashes of `plan.md`, `spec.md` and `scope.txt` at a plan's approval are in the record, so a later edit can be named; whether its tickets' hashes join them is [Open](#open)'s | Paused: T653, with step 5 |
 | 3 | The Harness port owns every session operation (launch, list, stop, remove, logs) and the session list's shape | Paused: T656, whose `bin/lib/harness.sh` has its row in the port map |
 | 3 | Every command answers its help at a stated detail level, a brief level first and the full text on request, in a stable machine-readable form | Kept: T655, which adds it as a convention of the rust toolkit's `rust-core` skill |
 | 3 | No worker credential can push to the team home, so no append bypasses `teamd` | Kept: T652's check that none can |
@@ -608,7 +608,7 @@ Each row names the requirement and the step that builds it, and its note names t
 
 A proposal, which step 5 confirms (H280):
 A dependent task's planner starts once its prerequisite enters the merge queue, a condition named "prerequisite queued", instead of once the prerequisite merges.
-An option to weigh with it is a stacked build on the prerequisite's reviewed head: the dependent is rebased after the prerequisite is ejected from the queue, its review diffs are taken against the prerequisite's head, and a gate lets it merge only after the prerequisite.
+An option to weigh with it is a stacked build on the prerequisite's reviewed head: the dependent is rebased after the prerequisite is ejected from the merge queue, its review diffs are taken against the prerequisite's head, and a gate lets it merge only after the prerequisite.
 
 ## After the core
 
@@ -741,7 +741,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-time` | `team-core` | `api` | 3 | A read model view |
 | `bin/team-timers` | `teamd` | `platform`, `clock` | 3 | The heartbeat becomes the service |
 | `bin/team-tokens` | `team-cli` | `harness` | 5 | Reads each session's transcript into the usage record |
-| `team-topic` and the topic role | `team-core` | `harness` | 6 | Planned by T514: a topic session, a launch of the conversation kind, which the assistant opens on Daniel's word |
+| `bin/team-topic` | `team-core` | `harness`, `api` | 6 | `topic_open`, with Daniel's `Attestation` from their request in the door, at most two topics open at once (a core rule); a topic session is a launch of the conversation kind, and its close files the topic's report |
 | `bin/team-ui` | `team-cli` | `api` | 6 | |
 | `bin/team-uptime` | `teamd` | `clock`, `api` | 4 | An outage is a notice |
 | `bin/team-worker` | `team-core` | `harness`, `platform` | 5 | The launch: a session in its task's confinement and limit |
@@ -758,6 +758,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/hooks/assistant-discord-guard` | `team-guard` | `harness` | 6 | A guard of one door's tools: its place is open |
 | `bin/hooks/assistant-stop` | `retires` | `harness` | 6 | The assistant wakes on its items instead |
 | `bin/hooks/axi-banner` | `harness-claude-code` | `harness` | 5 | inject-context |
+| `bin/hooks/codegraph-sync` | `harness-claude-code` | `harness` | 5 | Brings a worker's CodeGraph index up to date at its start and says when it is stale, through inject-context |
 | `bin/hooks/command-guard` | `team-guard` | `harness` | 8 | The rule table confinement does not hold |
 | `bin/hooks/compact-hold` | `harness-claude-code` | `harness` | 5 | The compaction operation |
 | `bin/hooks/denial-log` | `harness-claude-code` | `harness` | 5 | Reports each denial, which `teamd` logs as `denied` |
@@ -820,6 +821,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/notices.sh` | `team-core` | `api` | 4 | |
 | `bin/lib/opencode-gate` | `stays` | `none` | - | The gate's opencode wrapper |
 | `bin/lib/opencode-guard.js` | `harness-opencode` | `harness` | after | A first, partial adapter of the guard input contract (a bash call's `tool_name`, `tool_input` and `cwd`), today the gate's alone |
+| `bin/lib/opencode-probe.mjs` | `harness-opencode` | `harness` | after | The doctor's proof, through the gate's OpenCode on a fake model, that `opencode-guard.js` still refuses a denied call; the adapter's contract tests take it over |
 | `bin/lib/outbound.py` | `team-guard` | `harness` | 8 | |
 | `bin/lib/platform.sh` | `retires` | `platform` | 8 | Rust needs no GNU tools on macOS |
 | `bin/lib/prices.json` | `team-model` | `provider` | 5 | Config: model prices |
@@ -890,7 +892,7 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `merge-default-withdrawn` | `team-log` | `withdraw_approval` | `api` |
 | The four retired merge-word kinds, which `sops/merging.md` names under "The retired words" | none: retired, `team-log` refuses a new one | none: retired, read only | `none` |
 | `merged` | `team-merge` | `team-core` | `vcs` |
-| `opened` | `team-open` | `team-core` | `none` |
+| `opened` | `team-open` | `team-core`; a topic's by `topic_open`, on Daniel's word | `api` |
 | `paused` | `team-log`, `team-worker` | `team-core` | `none` |
 | `plan-approval-withdrawn` | `team-log` | `withdraw_approval` | `api` |
 | `plan-approved` | `team-log` | `approve_plan` | `api` |
