@@ -783,7 +783,7 @@ arms_fixture() {
   ledger_row 09:20:00 T8 merged '{"pr":8,"merge":"m8","head":"h8","by":"daniel"}'
   report_json
   assert_equal "$(q '.builder_arms[] | select(.arm == "120k") | [.tasks, .tickets_done, .reviews, .reviews_per_ticket]')" '[2,3,3,1]'
-  # One merged before the window counts in no window that leaves it out.
+  # A merge after --until counts in no window that leaves it out.
   run_bin -0 team-tokens --until 2026-10-20T09:15Z --json
   assert_equal "$(jq -c '.builder_arms[] | select(.arm == "120k") | [.tasks, .tickets_done, .reviews]' <<<"$output")" '[2,1,2]'
   run_bin -0 team-tokens --help
