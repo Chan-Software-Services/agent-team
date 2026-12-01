@@ -1482,11 +1482,12 @@ wip_origin() {
 borrow_objects() {
   local borrow_common borrow_option
   if [[ ! -d $1 ]]; then
-    records_git_options && git init -q --bare --template= "$1" &&
-      git --git-dir="$1" config core.alternateRefsCommand true || return 1
+    records_git_options || return 1
+    # One left half set up is removed, so the next call makes it again.
+    git init -q --bare --template= "$1" || { rm -rf -- "$1" && return 1; }
+    git --git-dir="$1" config core.alternateRefsCommand true || { rm -rf -- "$1" && return 1; }
     for borrow_option in "${RECORDS_GIT_OPTIONS[@]}"; do
       [[ $borrow_option != -c ]] || continue
-      # One left half set up is removed, so the next call makes it again.
       git --git-dir="$1" config --add "${borrow_option%%=*}" "${borrow_option#*=}" || { rm -rf -- "$1" && return 1; }
     done
   fi
