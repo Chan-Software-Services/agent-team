@@ -2,10 +2,12 @@
 # hooks/command-guard's broker row (bin/lib/broker_rules.py): for a topic, planner or reviewer
 # session, whose shell the kernel write-confines, a call asking a broker outside that confinement
 # to write the host (systemd-run, systemctl's starts and unit-file writes, a D-Bus call naming
-# systemd1, a docker run, create or compose run mounting a host path, a docker cp to one) is
+# systemd1, a docker run, create or compose run mounting a host path, a docker volume create
+# binding one or naming a device, a docker cp to one) is
 # refused with no allowed way, run directly, behind a wrapper or in a string a shell runs; a
 # builder, ops, the assistant and a gate agent are not the row's; and docker ps, logs, exec and
-# inspect, a named or anonymous volume, a copy into a container and systemctl's reads pass.
+# inspect, a named or anonymous volume, a plain volume create, a copy into a container and
+# systemctl's reads pass.
 
 load helpers/common
 
@@ -116,6 +118,19 @@ passes() {
     "docker-compose -p t12 run -v /a:/b backend"
 }
 
+@test "a docker volume create whose options bind or name a device is refused, by --opt or -o in any spelling" {
+  refuses "docker volume create --opt o=bind, a volume of a host path" \
+    "docker volume create --opt type=none --opt o=bind --opt device=/home/x v" "docker volume create --opt o=bind v" \
+    "docker volume create v --opt o=bind" "docker volume create --name v --opt o=bind"
+  refuses "docker volume create --opt o=rw,rbind, a volume of a host path" "docker volume create -d local --opt o=rw,rbind v"
+  refuses "docker volume create -o device=/dev/sda1, a volume of a host path" "docker volume create -o device=/dev/sda1 v" \
+    "docker -H unix:///run/docker.sock volume create -o device=/dev/sda1"
+  refuses "docker volume create --opt device=/x, a volume of a host path" "docker volume create --opt=device=/x v" \
+    "docker volume create --label a=b v --opt device=/x"
+  refuses "docker volume create -o device=/y, a volume of a host path" "docker volume create -odevice=/y v" \
+    "docker volume create --label a=b -o=device=/y v"
+}
+
 @test "a docker cp to a host path is refused, read as docker splits its operand" {
   refuses "docker cp to ./x, a host path" "docker cp web:/etc/passwd ./x" "docker cp -L web:/etc/passwd ./x" \
     "docker cp web:/etc/passwd ./x -q"
@@ -125,12 +140,13 @@ passes() {
   refuses "docker container cp to ., a host path" "docker container cp web:/x ."
 }
 
-@test "docker's reads, exec, a named or anonymous volume and a copy into a container pass, and so do systemctl's reads" {
+@test "docker's reads, exec, a named or anonymous volume, a plain volume create and a copy into a container pass, and so do systemctl's reads" {
   passes "docker ps" "docker ps -a --filter name=t12" "docker logs t12-backend --tail 3" \
     "docker logs -f t12-backend" "docker exec t12-mongo-1 mongosh --eval 1" "docker inspect t12-backend" \
     "docker cp ./a web:/a" "docker cp web:/x -" "docker compose run --rm -v data:/data backend true" \
     "docker compose run --rm -v /data backend true" "docker compose run --rm backend pytest -v ./x.py:t" \
     "docker compose run --rm -e A=1 backend npm test" "docker volume ls" "docker compose up -d" \
+    "docker volume create data" "docker volume create --label o=bind --opt size=1g data" "docker volume rm data" \
     "systemctl --user status x.service" "systemctl --user list-timers" "systemctl --user show-environment" \
     "systemctl --user cat x.service" "systemctl --user is-active x.service" "journalctl --user -u x.service" \
     "busctl --user list" "gdbus introspect --session --dest org.freedesktop.Notifications --object-path /" \

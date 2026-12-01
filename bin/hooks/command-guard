@@ -46,8 +46,8 @@
 # worker's or the assistant's force push or cd into the team's keys' or the Discord bot's
 # directories, a topic, planner or reviewer session's call asking a broker outside its confinement
 # to write the host (systemd-run, systemctl's starts and unit-file writes, a D-Bus call naming
-# systemd, a docker run, create or compose run mounting a host path, a docker cp to one;
-# bin/lib/broker_rules.py), a planner's, builder's, reviewer's or topic session's docker run or
+# systemd, a docker run, create or compose run mounting a host path, a docker volume create
+# binding one, a docker cp to one; bin/lib/broker_rules.py), a planner's, builder's, reviewer's or topic session's docker run or
 # docker create past docker's global options (a container started by hand, which outlives the session), a kill
 # that reaches what is not the session's own (by name or pattern, tmux's kill-*,
 # of PIDs read from input, of a PID it cannot read, of a process group, of a literal PID whose

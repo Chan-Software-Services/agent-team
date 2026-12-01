@@ -24,9 +24,12 @@ The forms, each its reason's parenthesis:
     cannot read, such as $PWD); for docker run and create, --mount whose type is not volume, tmpfs
     or image (bind among them), or a volume with a volume-opt, which can bind a host path.
     An anonymous volume (-v /data, no :) and a named one (-v data:/data) pass.
+  docker volume create with an --opt or -o (joined, =, or the next word, anywhere among its words)
+    naming a device (device=...) or a bind among its mount options (o=bind, o=rw,rbind), the local
+    driver's way to make a volume of a host path that a later mount by name would bind.
   docker cp or docker container cp to a host path: its last operand, read as docker splits it,
     absolute, or with no :, or with a part before its : that starts with a dot; - (stdout) passes.
-docker ps, logs, exec and inspect, and every other docker call, pass.
+docker ps, logs, exec and inspect, a volume create with neither, and every other docker call, pass.
 Not seen, besides what command_rules.py's header lists: a broker or a form not named here, and
 what a broker is asked by a file or by a program's own library rather than by the call's words.
 """
@@ -85,6 +88,14 @@ COMPOSE_RUN_VALUED = frozenset((
     "--pull", "--user", "--volume", "--workdir",
 ))
 COMPOSE_RUN_VALUED_SHORT = frozenset("elpuvw")
+# docker volume create's options that take a value, as docker 29's help lists them.
+VOLUME_VALUED = frozenset((
+    "--availability", "--driver", "--group", "--label", "--limit-bytes", "--name", "--opt", "--required-bytes",
+    "--scope", "--secret", "--sharing", "--topology-preferred", "--topology-required",
+))
+VOLUME_VALUED_SHORT = frozenset("do")
+# The mount options of a volume's o= that bind a host path.
+BIND_OPTIONS = frozenset(("bind", "rbind"))
 # A volume's name, as the Docker daemon takes one: any other source of -v is a host path, or one
 # the guard cannot read.
 VOLUME_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
@@ -177,6 +188,35 @@ def _mount(words, valued, valued_short, mounts):
     return None
 
 
+def _volume_bind(words):
+    """The first --opt or -o among docker volume create's words that names a device or a bind,
+    as '<option> <value>', or None: its options may stand before or after its one operand, as
+    pflag reads them, up to a --."""
+    k = 0
+    while k < len(words):
+        if words[k] == "--":
+            return None
+        if not words[k].startswith("-") or words[k] == "-":
+            k += 1
+            continue
+        end = k + 1
+        if words[k].startswith("--"):
+            if "=" not in words[k] and words[k] in VOLUME_VALUED:
+                end += 1
+        else:
+            _, flag, value = short_cluster(words[k], VOLUME_VALUED_SHORT)
+            if flag and not value:
+                end += 1
+        for name, value in _options(words[k:end], VOLUME_VALUED, VOLUME_VALUED_SHORT):
+            if name not in ("--opt", "-o") or value is None:
+                continue
+            key, _, option = value.partition("=")
+            if key == "device" or (key == "o" and BIND_OPTIONS & set(option.split(","))):
+                return f"{name} {value}"
+        k = end
+    return None
+
+
 def _cp_host(words):
     """The host path docker cp's words copy to, or None: its last operand (its options, -a, -L, -q
     and their long forms, take no value, and may stand after an operand), as docker splits it."""
@@ -204,6 +244,10 @@ def _docker(words):
         found = _mount(rest[1:], RUN_VALUED, RUN_VALUED_SHORT, True)
         if found:
             return f"docker {group}{rest[0]} {found}, a mount of the host"
+    if rest[:2] == ["volume", "create"] and not group:
+        found = _volume_bind(rest[2:])
+        if found:
+            return f"docker volume create {found}, a volume of a host path"
     if rest[:1] == ["cp"]:
         target = _cp_host(rest[1:])
         if target:

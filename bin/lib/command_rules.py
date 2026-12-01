@@ -134,7 +134,7 @@ The rows, in order:
     topic, planner or reviewer session alone, whose shell the kernel write-confines: a call asking
     a broker outside that confinement to write the host (systemd-run, systemctl's start and
     unit-file writes, a D-Bus call naming systemd, a docker run, create or compose run mounting a
-    host path, a docker cp to one), before docker-run so a host mount is refused as a broker's
+    host path, a docker volume create binding one, a docker cp to one), before docker-run so a host mount is refused as a broker's
     write. Reason: a broker outside this session's confinement would write the host for it (<the
     form>); it names no allowed way.
   docker-run, for a planner, builder, reviewer or topic session alone (a gate agent, the assistant
