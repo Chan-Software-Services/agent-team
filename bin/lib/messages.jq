@@ -10,8 +10,8 @@ def message_forms:
    "PAUSED <why>",
    "PR <full url> [merged <base> conflicts: <files or none>]",
    "DONE <NN> <sha>... <line>", "DONE review-ready <sha>", "DONE merged <base> <sha> conflicts: <files or none>",
-   "DONE pass <PR url or head> findings=<kind:n,...> [before=<list>] guarded=<list> [widening=<list>] [memory=<path>]",
-   "DONE findings <path> findings=<kind:n,...> [before=<list>] guarded=<list> [widening=<list>] [memory=<path>]",
+   "DONE pass <PR url or head> findings=<kind:n,...> [change=<list>] [before=<list>] guarded=<list> [widening=<list>] [memory=<path>]",
+   "DONE findings <path> findings=<kind:n,...> [change=<list>] [before=<list>] guarded=<list> [widening=<list>] [memory=<path>]",
    "DONE gate <key=value>...", "DONE <report>", "FAILED <why>", "INJECTION <where> <what it asked>"];
 
 def message_sha: test("^[0-9a-f]{7,40}$");
@@ -213,9 +213,9 @@ def message_review($task; $events; $records; $from; $sent_back; $apps; $pr_proje
       message_refused("DONE pass takes a PR url or a head of 7 to 40 hex digits, got '\($m.target)'")
     else ($m.pairs | message_pairs("DONE \($verdict)")) as $p
       | if $p.problems then $p
-        elif any($p.pairs[]; .[0] | IN("findings", "before", "guarded", "widening", "memory") | not) then
-          message_refused("DONE \($verdict) takes findings=<kind:n,...>, before=<list>, guarded=<list>, widening=<list> and memory=<path>, got "
-            + ([$p.pairs[] | .[0] | select(IN("findings", "before", "guarded", "widening", "memory") | not)] | join(", ")))
+        elif any($p.pairs[]; .[0] | IN("findings", "change", "before", "guarded", "widening", "memory") | not) then
+          message_refused("DONE \($verdict) takes findings=<kind:n,...>, change=<list>, before=<list>, guarded=<list>, widening=<list> and memory=<path>, got "
+            + ([$p.pairs[] | .[0] | select(IN("findings", "change", "before", "guarded", "widening", "memory") | not)] | join(", ")))
         elif ([$p.pairs[] | .[0] | select(IN("findings", "guarded"))] | length) < 2 then
           message_refused("DONE \($verdict) needs findings= and guarded=")
         else with_sender($task; $events; $from; "reviewer";

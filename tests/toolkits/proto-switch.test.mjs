@@ -7,9 +7,10 @@
 // (the page's own URL, the user agent, the localhost login carried and the other origin's not,
 // the old browser closed), a resize in place against a fresh context in the same browser, a
 // switch that fails leaving the old window as it was, two switches at once, a main-frame
-// navigation off localhost blocked while sub-resources load, the test seam's link followed where
-// the page takes every click, and a window whose browser is closed. Every engine the machine has
-// runs; under CI=true a missing one fails, elsewhere it skips with its reason.
+// navigation off localhost blocked while sub-resources load, the blocked page left with no link of
+// the test seam's and its focus where it was, the test seam's link followed where the page takes
+// every click, and a window whose browser is closed. Every engine the machine has runs; under
+// CI=true a missing one fails, elsewhere it skips with its reason.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
@@ -18,7 +19,7 @@ import { describe, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { repoRoot } from "./helpers/mcp.mjs";
 import { children } from "./helpers/process.mjs";
-import { browsersWithout, protoSession } from "./helpers/proto.mjs";
+import { browsersWithout, fieldFocused, fieldPage, protoSession } from "./helpers/proto.mjs";
 
 const engines = ["chromium", "firefox", "webkit"];
 const iPhone = JSON.parse(execFileSync(process.execPath, ["-e", `process.stdout.write(JSON.stringify(require(${JSON.stringify(join(repoRoot, "servers", "node_modules", "playwright-core"))}).devices["iPhone 15"]))`], { encoding: "utf8" }));
@@ -78,6 +79,8 @@ async function fixture(t) {
       // Its top-left corner, where the test seam puts its link, takes every click.
       case "/covered":
         return html(`<title>covered</title><p>covered</p><script>addEventListener("DOMContentLoaded", () => { const cover = document.createElement("div"); cover.style.cssText = "position: fixed; left: 0; top: 0; width: 300px; height: 150px; z-index: 2147483647"; document.documentElement.append(cover) })</script>`);
+      case "/field":
+        return html(fieldPage);
       case "/frame":
         return html(`${report("framels")}<script>localStorage.setItem("framels", "1"); document.cookie = "framejs=1; SameSite=None; Secure"</script>frame`, { "set-cookie": "framecookie=1; Path=/; SameSite=None; Secure" });
       case "/named.js":
@@ -309,6 +312,12 @@ describe("the localhost guard in a launched window", () => {
       // page a frame under a link not yet drawn.
       const local = await proto.page("navigate", { url: `${site.url}other` });
       assert.deepEqual([local.url, local.status], [`${site.url}other`, null]);
+      await proto.page("navigate", { url: `${site.url}field` });
+      assert.deepEqual(JSON.parse((await proto.page("metrics")).cookie), fieldFocused);
+      // A blocked navigate leaves the page as it found it.
+      const stayed = await proto.page("navigate", { url: "http://example.invalid/" });
+      assert.equal(stayed.status, "Blocked http://example.invalid/: off localhost");
+      assert.deepEqual(JSON.parse(stayed.cookie), fieldFocused);
     });
   }
 });

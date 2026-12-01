@@ -53,7 +53,7 @@ topic 6198"
 # manual_lines: the manual's lines equal it, so a PR that adds a line removes one.
 manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
-manual_bytes=29942
+manual_bytes=29846
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -657,7 +657,7 @@ $WORKER_INSTRUCTIONS"
   rule=$(section coordinator 'Branches and merging' | grep -F 'A PR merges only on')
   merge=$(awk '/^6\. \*\*Merge\.\*\*/ { on = 1 } /^7\. / { on = 0 } on' "$manual")
   grep -qF "A PR merges only on Daniel's per-head word or on the default word, the task's approved plan, unasked but never for agent-team until the reviewer App is set up, on a short-list path (\`bin/lib/guarded\`), a security or real-data finding, a changed plan or a withdrawal (\`~/agent-team/sops/merging.md\`); and never red:" <<<"$rule"
-  grep -qF 'or when `team-next` or `team-state` says the default word covers it, run `team-merge T<n>` with no ask and tell them where each went' <<<"$merge"
+  grep -qF 'or when `team-next` or `team-state` says the default word covers it, run `team-merge T<n>` with no ask and tell them, naming those notes' <<<"$merge"
   grep -qF 'the default word holds for any head whose review passed, until the plan changes or Daniel withdraws it for the task, a project or all, `team-log T<n> merge-default-withdrawn scope=<task|project|all> discord_message=<id> discord_channel=<id>` (`merge-default-restored` gives it back);' <<<"$merge"
   grep -qF 'on a refusal of the default word, ask Daniel for the per-head word with `team-ask`, its text naming the PR'"'"'s URL, or approve a changed plan again as step 3 says;' <<<"$merge"
   grep -qF 'after a merge on the default word, post with `team-post` the text of any post it says failed' <<<"$merge"
@@ -768,17 +768,24 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -E '^\| A decision Daniel made on a task \| .*`plan-approved`, `plan-approval-withdrawn`, `merge-approved`, `merge-default-withdrawn`, `merge-default-restored`' "$plugin/skills/stow/SKILL.md"
 }
 
-# T170's finding 3.1: the docs said a plain note is a follow-up while practice sent them back.
+# T170's finding 3.1: the docs and practice disagreed on which notes go back.
 @test "the manual, the roles, the review briefs and the contract say one rule for the notes that go back" {
-  local reviewer
+  local reviewer brief
   reviewer=$(section reviewer 'What you do')
-  grep -qF 'and plain `note` whose scope is `change` (a line the PR adds or changes) goes back, all of a review'"'"'s in one round' "$manual"
-  grep -qF 'the plain `before` notes'"'"', on code the PR did not change, which never go back, as its `before`' "$manual"
-  grep -qF '`verify` when all it sent back were plain notes (and the claims check'"'"'s doc fixes) or the round only edited the PR body, else with `rereview`' "$manual"
-  grep -qF 'queue each plain `before` note as a follow-up' "$manual"
+  grep -qF 'Each `blocking` finding, `note: correctness`, `security` or `real-data` goes back, all of a review'"'"'s in one round, with the plain `change` notes of that round, as the review'"'"'s `sent_back`; a review that counts only plain notes is a pass, and `team-next` queues every review'"'"'s plain notes not sent back as the task'"'"'s review-notes follow-up' "$manual"
+  grep -qF '`verify` when the round only edited the PR body, else with `rereview`' "$manual"
+  grep -qF 'ask Daniel in the thread to merge, with the full PR URL, naming the notes the merge line names' "$manual"
   grep -qF '`change` is on a line the PR adds or changes, `before` on code it did not change' <<<"$reviewer"
-  grep -qF 'a plain `note` goes back when its scope is `change`, and is queued as a follow-up, never sent back, when it is `before`' <<<"$reviewer"
-  # Every round, a notes-only one too, reports at the push, or once the CI run of its head that
+  grep -qF 'Only a `change` plain `note` beside another kind goes back; any other is queued as the task'"'"'s follow-up at the verdict; so a finding the PR must not merge with is `blocking`, or one of the three note kinds.' <<<"$reviewer"
+  grep -qF 'A review that counts only plain notes is a pass: `DONE pass`, and `agent-review` success where you set it.' <<<"$reviewer"
+  grep -qF 'Find every finding in one round: a re-review reads only what changed since your head.' <<<"$reviewer"
+  grep -qF 'Untrue text in an instruction file (a role prompt, a brief template, a skill, an SOP, a `CLAUDE.md` or `AGENTS.md`) is `note: correctness`, since agents act on it; a doc claim that hides a gap in a guard or a check is `note: security`.' <<<"$reviewer"
+  # Every review brief's DONE names both lists of plain notes, which team-next queues by number.
+  for brief in review/direct-pr review/direct-pr-before-pr review/no-mistakes rereview before-pr/rereview verify before-pr/verify; do
+    echo "brief: $brief" >&2
+    assert_equal "$(grep -oF 'change=<the change notes'"'"' numbers, comma-separated, or none> before=' "$REPO_ROOT/templates/briefs/$brief.md" | wc -l)" 2
+  done
+  # Every round reports at the push, or once the CI run of its head that
   # its brief has it wait on is green, and stops: no builder waits on the PR's checks or pushes a
   # fix under a review, and a red check comes back as a fix round from the checks wait.
   grep -qF '   The delivery ends at the `PR` it sends (on a gated project, once the gate'"'"'s run, its ci step skipped, or the base'"'"'s merge after it has pushed), with no wait after it on the PR'"'"'s GitHub checks and nothing more pushed' \
@@ -802,8 +809,9 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   if section reviewer 'What you do' | grep -F team-ci-wait; then return 1; fi
   jq -er '.kinds.review.about | contains("or a plain note on a line the PR adds or changes, never one before lists")' \
     "$REPO_ROOT/bin/lib/ledger-contract.json"
-  # Nothing still says the old rule, that every plain note is a follow-up.
-  if git -C "${REPO_ROOT:?}" grep -nE 'plain `note` (is a follow-up|for anything else, which becomes)|every other note became a follow-up|queue each plain `note`' \
+  # Nothing still says an older rule: that a plain note on a changed line goes back, or that the
+  # coordinator queues the notes by hand.
+  if git -C "${REPO_ROOT:?}" grep -nE 'plain `note` (goes back|is a follow-up|for anything else, which becomes)|every other note became a follow-up|queues? (each plain|before notes)|which goes back: the builder removes it|(all|were) plain notes' \
     -- roles templates bin plugins sops; then return 1; fi
 }
 

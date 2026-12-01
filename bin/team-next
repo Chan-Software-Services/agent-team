@@ -15,8 +15,9 @@
 #   --relay      with an ops session's DONE, the Discord id of the message that relayed its answer,
 #                logged as its done's relay, as team-log --from-message takes it
 #   --sent-back  with a DONE findings message, required, the numbers sent back (none for none), logged
-#                as the review's sent_back; with a DONE pass, the findings it counts that go back
-#                before the merge, required while it counts any
+#                as the review's sent_back; with a DONE pass, the numbers that go back before the
+#                merge, required while it counts a blocking, correctness, security or real-data
+#                finding. A review that counts only plain notes passes and sends nothing back
 #   --next       with a builder's DONE <NN> or --fill, the ticket to launch next (first) instead of
 #                the lowest-numbered ready one; a ticket with a Waits for: line is launched only so
 #   --fill       relaunch each running ticket's stowed or crashed builder, then launch the ready
@@ -197,47 +198,56 @@
 # since its phase merged at <ts>", "so its first reviewer needs --checks <file>, ..."), the
 # PR's url and head (a PR, which on a gated project team-brief briefs as a review of that PR) or
 # the reported head (review-ready; no pr); after one, it is
-# rereview, or verify when the latest review sent findings back and either counted
-# none but plain notes or reviewed the head this message reports (a round that only edited the PR
-# body), and the round's claims-check report names no fixed or cut finding outside a Markdown file
-# no session takes as its instructions and no merge in the round needed a hand resolution, else
-# rereview (round_needs_rereview below), --template choosing instead, and a DONE merged always a
-# rereview; it is named rereview-<k>, the lowest k from 2 whose brief no launch read, and takes the
-# PR's url and head (a PR) or the reported head (review-ready), the rest derived by team-brief (a
-# DONE merged's head from GitHub, and its since naming the merge's conflicted files), --since added
-# after the derived since. Each of these briefs names the instruction and settings files its head
-# changes against the base, team-brief's instruction_files; a brief team-brief refuses (that list
+# rereview, or verify when the latest review sent findings back and reviewed the head this message
+# reports (a round that only edited the PR body), --template choosing instead, and a DONE merged
+# always a rereview; it is named
+# rereview-<k>, the lowest k from 2 whose brief no launch read, and takes the PR's url and head (a
+# PR) or the reported head (review-ready), the rest derived by team-brief (a DONE merged's head
+# from GitHub, and its since naming the merge's conflicted files), --since added after the
+# derived since. Each of these briefs names the instruction and settings files its head changes
+# against the base, team-brief's instruction_files; a brief team-brief refuses (that list
 # unreadable, say, or exit 75 on an unreachable origin) logs and launches nothing, with its exit
 # code. It launches as a reviewer with the toolkits of the task's latest reviewer launch, else of
 # its latest builder launch, among its launches in the hand-off's project (launch_in), else among
 # all its launches.
 # A reviewer's DONE pass or DONE findings launches nothing: refused, before anything is logged,
 # when the task has no plan-approved, a DONE findings without --sent-back, a pass that counts a
-# blocking, correctness, security, real-data or note-change finding with no --sent-back list of
-# them (they go back before the merge, so it prints no merge line), and a pass whose PR head on
-# GitHub is not the reviewed head, naming both (exit 75 when GitHub cannot be read); on a
-# project whose agent-review the reviewer App posts, a verdict whose --from is not the session
-# id of the latest reviewer launch in the verdict's project (team-log's refusal, naming it). The
-# verdict's project is its sender's launch's: its PR is that project's latest (team-state T<n>
-# --json --project <it>; the task's latest when the launch names none), and the holder of its
-# work that project's latest builder launch in the task's own worktree (one naming no ticket, so
-# never a later phase's ticket builder in a worktree of its own), so a verdict in one repository
-# never reads another's PR. For a PR of a project the App posts for (own_bar in
-# bin/lib/team.sh), once the review and its done are logged it runs team-review-check on the
-# reviewed head, success for a pass and failure for findings, its summary "T<n>'s review of
-# <head> passed" or "... found findings", and prints "posted agent-review <conclusion> on <head>
-# as the reviewer App's check run <id>", which --ci's merge line then names as GitHub shows it;
-# findings on a head the PR moved past, and a review naming its head by a prefix, not in full,
-# post nothing and say so; a post that fails exits 1 after naming the team-review-check command,
-# the review staying logged, and a rerun posts it again, but one whose check run was posted and
-# whose token alone was not revoked is said as posted, with why. Once the review and its done
-# are logged, the last line is what is left for the coordinator, the holder being the task's
-# latest builder launch naming no ticket, under the context mark (`bin/lib/context-mark`,
-# 250,000 tokens today) while team-state reads its context under it or none, and gone when its
-# session is not live. For a pass on a PR, whatever its checks show, the last line arms the
-# checks wait, with no merge line: "checks: arm team-next T<n> --ci with Bash run_in_background
-# unless it is already running: it waits on the checks of <url> at <short>, then prints the
-# merge ask or hands a red check back as a round".
+# blocking, correctness, security or real-data finding with no --sent-back list of the numbers
+# that go back (before the merge, so it prints no merge line), and a pass whose PR head on
+# GitHub is not the reviewed head, naming both (exit 75 when GitHub cannot be read); on a project
+# whose agent-review the reviewer App posts, a verdict whose --from is not the session id of the
+# latest reviewer launch in the verdict's project (team-log's refusal, naming it). The verdict's
+# project is its sender's launch's: its PR is that project's latest (team-state T<n> --json
+# --project <it>; the task's latest when the launch names none), and the holder of its work that
+# project's latest builder launch in the task's own worktree (one naming no ticket, so never a
+# later phase's ticket builder in a worktree of its own), so a verdict in one repository never
+# reads another's PR. For a PR of a project the App posts for (own_bar in bin/lib/team.sh), once
+# the review and its done are logged it runs team-review-check on the reviewed head, success for
+# a pass and failure for findings, its summary "T<n>'s review of <head> passed" or "... found
+# findings", and prints "posted agent-review <conclusion> on <head> as the reviewer App's check
+# run <id>", which --ci's merge line then names as GitHub shows it; findings on a head the PR
+# moved past, and a review naming its head by a prefix, not in full, post nothing and say so; a
+# post that fails exits 1 after naming the team-review-check command, the review staying logged,
+# and a rerun posts it again, but one whose check run was posted and whose token alone was not
+# revoked is said as posted, with why.
+# Then, before the hand-off line, a review with notes to queue (queued_notes in bin/lib/ledger.jq:
+# its change and before notes not sent back) has them recorded, on every run of its verdict:
+# team-next runs team-queue notes T<n> <project> <ts> <file>, with the verdict's project, the
+# review's ts as the ledger holds it and, made absolute, a DONE findings message's findings file (a
+# relative one from the reviewer's worktree), or, for a DONE pass, review.md in the holder's task
+# directory, which holds every round's findings, else the newest rereview*.md there, or - with
+# none, and prints its lines; team-queue notes records one review's notes once. When it
+# fails, team-next exits 1, the review staying logged, printing "T<n>'s review of <short> is
+# logged, but recording its notes failed: <its last stderr line>", "run: team-queue notes ..." and
+# "then team-next T<n> again for the next step, which logs nothing twice and records nothing
+# twice". Once the review and its done are logged, the last line is what is left for the
+# coordinator, the holder being the task's latest builder launch naming no ticket, under the
+# context mark (`bin/lib/context-mark`, 250,000 tokens today) while team-state reads its context
+# under it or none, and gone when its session is not live. For a pass on a PR, whatever its
+# checks show, the last line arms the checks wait and no merge line is printed:
+# "checks: arm team-next T<n> --ci with Bash run_in_background unless it is already running: it
+# waits on the checks of <url> at <short>, then prints the merge ask or hands a red check back as
+# a round".
 # For a pass with no PR (a review-ready, a gated or Disclosure task's, or a later phase's whose
 # earlier PR GitHub says is merged), the message telling the holder to go on with its delivery.
 # For findings, or a pass that sent some back (which team-log logs as findings): the message for
@@ -339,13 +349,16 @@
 # review found no guarded area and no review of the task counted a security or real-data finding
 # or logged no counts); on a merge ask, each guarded area of the six bin/lib/guarded names and
 # each such review named, with ", so the default word does not hold" while the plan stands
-# approved on a project not the team's own, or the team's own with the reviewer App on, and the
-# before notes to queue as follow-ups; for a PR
-# behind its base, "merge base: ..." instead, read with base_merge in the project's primary checkout
-# once the PR's branch and the base are fetched there: "run team-catch-up T<n>, which needs no
-# rereview" when the reviewed head merges the base cleanly, then "then, once the checks pass on its
+# approved on a project not the team's own, or the team's own with the reviewer App on; and at the
+# end of either, when tasks/queued/ holds a <project>-t<n>-review-notes*.md of the PR's project
+# whose from: names the task, "; plain notes queued in tasks/queued/<file>[, <file>]: <notes>; say
+# so in the ask", the files the first, then -2, -3 and on, and <notes> each of their "- Note" lines
+# in file order as "n<number> <its first line, cut at 100 characters with …>", joined by "; "; for
+# a PR behind its base, "merge base: ..." instead, read with base_merge in the project's primary
+# checkout once the PR's branch and the base are fetched there: "run team-catch-up T<n>, which
+# needs no rereview" when the reviewed head merges the base cleanly, then "then, once the checks pass on its
 # merge: " and the merge line above for the reviewed head with no checks (its guarded areas, risky
-# reviews and before notes as they are), or, on a base with a merge queue (the pr part's queue),
+# reviews and queued notes as they are), or, on a base with a merge queue (the pr part's queue),
 # which needs no catch-up, the merge line above alone, as for a PR up to date; else the
 # builder-merge-base brief for the holder under the mark, else a fresh builder, after the holder's STOW
 # when it is live, with "conflicts on <files>" after the behind count for a conflict, or "(whether
@@ -378,9 +391,9 @@
 # The churn rule: when this review sent back a finding its widening= marks (one in what the last
 # fix added), the task's previous review in the verdict's project (project_reviews: the latest
 # made there before this one, on a rerun the latest before the line that holds it, another
-# repository's review standing between them being none of this chain) sent back one of its own, and every finding this one sent back
-# outside its widening may be a plain note, the last line is instead "churn: findings <W> of the
-# review of <head> sit in what the fix since the last review added, as findings <P> of the
+# repository's review standing between them being none of this chain) sent back one of its own, and
+# this one sent back nothing outside its widening, the last line is instead "churn: findings <W> of
+# the review of <head> sit in what the fix since the last review added, as findings <P> of the
 # review of <previous head> did: decide whether to narrow them (the holder makes each a
 # documented limit in the code's header instead of widening the fix, and the next rereview's
 # --since says so), revert the fix that widened, or run one more round: <the line above>", each
@@ -388,11 +401,9 @@
 # "the review found guarded areas <them>, so ask Daniel with team-ask T<n> <an id> --file <the
 # question>" for decide when its guarded names guardrails, permissions or secrets. Nothing is
 # launched either way. Its documented limit: the counts do not say which number is which kind,
-# so a sent-back finding outside widening is taken as a plain note only when the review counts
-# no blocking, correctness, security or real-data finding, and a round whose serious findings
-# are all widening but which sends back a plain note outside it is a plain fix round. A verify
-# review, or a first review, marks no widening, so either breaks a chain, and so does a phase's
-# first review, which follows a pass.
+# so a round whose serious findings are all widening but which sends back a plain note outside
+# it is a plain fix round. A verify review, or a first review, marks no widening, so either breaks
+# a chain, and so does a phase's first review, which follows a pass.
 # A PAUSED stowed (its reason the word stowed, alone or with more after it) hands on the round
 # of the stowed builder's project: its launch's (the paused's session, as team-log names the
 # sender), else the task's latest builder launch's naming no ticket, never a later phase's
@@ -566,7 +577,7 @@ read_state() {
   # a fix round's step, GitHub's or, when GitHub cannot be read, the task's own branch in the
   # PR's project.
   pr='' holder='' session='' holds='' context='' pr_error='' pr_url='' pr_reason='' live_head='' reviewed=''
-  same='' sent='' short='' behind='' base='' pr_project='' branch='' pr_branch='' before='' queue=''
+  same='' sent='' short='' behind='' base='' pr_project='' branch='' pr_branch='' queue=''
   local own='[.workers[] | select(.role == "builder" and (.ticket | type) != "string")] | last'
   json_vars --ledger pr='.pr | if (.state? // "") == "merged" then null else . end | tojson' holder="$own"' | . != null' \
     session="$own"' | .session | tostring' \
@@ -584,8 +595,6 @@ read_state() {
       // ([.worktrees[] | select(.project == $pr.project and .ticket == null and (.returned | not))] | last | .branch)
       // empty' \
     queue='.pr | objects | .queue != null' \
-    before='$review.before // [] | map(tostring)
-      | if length < 2 then join("") else "\(.[:-1] | join(", ")) and \(.[-1])" end' \
     -- --argjson review "$review" --argjson mark "$mark" <<<"$state"
   [[ $holder == true ]] || die "$task has no builder launch in its own worktree, so no builder holds the review's work"
   who="$task-builder ($session, $context)"
@@ -613,11 +622,38 @@ arm_line() {
   echo "checks: arm team-next $task --ci with Bash run_in_background unless it is already running: it waits on the checks of $1 at $2, then prints the merge ask or hands a red check back as a round"
 }
 
+# notes_clause: the merge line's clause on the task's queued review notes (see the header): each
+# review-notes item of the task's in the PR's project in tasks/queued/ whose from: names it, in the
+# order team-queue notes names them (the first, then -2, -3 and on), and each of their notes'
+# number and first line; nothing without one.
+notes_clause() {
+  local -a queued items=()
+  local names name
+  shopt -s nullglob
+  queued=("$TEAM_HOME/tasks/queued/"*.md)
+  shopt -u nullglob
+  ((${#queued[@]} > 0)) || return 0
+  names=$(printf '%s\n' "${queued[@]##*/}" |
+    jq -L "$TEAM_LIB" -Rnr --arg project "$pr_project" --arg task "$task" \
+      'include "queue"; include "ledger"; [inputs] | queue_notes_items($project; $task)[]') || return 1
+  while IFS= read -r name; do [[ -z $name ]] || items+=("$TEAM_HOME/tasks/queued/$name"); done <<<"$names"
+  ((${#items[@]} > 0)) || return 0
+  # awk ends each file's last line, which jq -R would else join to the next file's first.
+  awk '{ name = FILENAME; sub(/.*\//, "", name); print name "\t" $0 }' "${items[@]}" |
+    jq -L "$TEAM_LIB" -Rnr --arg task "$task" 'include "queue"; include "ledger";
+      reduce (inputs | capture("^(?<file>[^\t]*)\t(?<line>.*)$")) as $l ({}; .[$l.file] += [$l.line])
+      | [to_entries[] | select(.value | queue_front_keys | queue_from | any(.[]; . == $task))]
+      | select(. != [])
+      | [.[].value[] | capture("^- Note (?<n>[0-9]+) \\((change|before)\\): (?<text>.*)$")
+          | "n\(.n) \(.text | if length > 100 then "\(.[:100])…" else . end)"] as $notes
+      | "; plain notes queued in tasks/queued/\(map(.key) | join(", ")): \($notes | join("; ")); say so in the ask"'
+}
+
 # merge_line: what is left once the checks of the reviewed head ($reviewed, in full) passed, from
 # read_state's variables and the task's events: the merge ask or the default word's merge, or for a
 # PR behind its base the merge base step (see the header).
 merge_line() {
-  local url target caught behind_by project primary rc fetched merged step risky default own withdrawals no_catch_up trial rules runners repo
+  local url target caught behind_by project primary rc fetched merged step risky default own withdrawals no_catch_up trial rules runners repo notes
   url=$pr_url
   caught='' no_catch_up=''
   # What each step below that names team-merge gives it to act on this PR.
@@ -717,6 +753,8 @@ merge_line() {
       | .words[] | select(.word == "default") | .own = $own' -c --arg url "${url%/}" --arg head "$reviewed" \
       --arg project "$pr_project" --argjson own "$own" --argjson withdrawals "$withdrawals") || exit 1
   fi
+  notes=''
+  [[ -z $pr_project ]] || notes=$(notes_clause) || exit 1
   # The merge ask's facts at the reviewed head, or the default word's merge; after a clean
   # catch-up's line, the same for once the merge's checks pass, with no checks of the head it was
   # made from.
@@ -740,9 +778,9 @@ merge_line() {
     + (if $guarded == [] then ""
        else "; the review found guarded areas: \($guarded | join(", "))\($held)" end)
     + (if $held != "" and $risky != [] then "; \($risky | and_text)\($held)" else "" end)
-    + (if $before == "" then "" else "; queue before notes \($before) as follow-ups and say where each went" end)' \
+    + $notes' \
     -r --arg merge "$target" --argjson review "$review" --argjson risky "$risky" --arg caught "$caught" \
-    --arg before "$before" --argjson default "$default" --arg at "$reviewed" <<<"$state"
+    --arg notes "$notes" --argjson default "$default" --arg at "$reviewed" <<<"$state"
 }
 
 events=$(task_event_array "$task")
@@ -1063,8 +1101,7 @@ json_vars --ledger kind='$message | gsub("^\\s+"; "") | [splits("\\s+")] | .[1:3
   | if . == "PAUSED" and any($parsed[]; .event == "paused" and park_cause == "stow")
     then "PAUSED stowed" else tostring end' \
   back='$parsed | map(select(.event == "review")) | first | select((.sent_back // []) == [])
-    | [(.findings // {}) as $f | "blocking", "correctness", "security", "real-data", "note-change"
-        | select(($f[.] // 0) > 0) | {kind: ., n: $f[.]}]
+    | [(.findings // {}) as $f | serious_kinds[] | select(($f[.] // 0) > 0) | {kind: ., n: $f[.]}]
     | select(. != []) | (map(.n) | add) as $total
     | map("\(.n) \(.kind)") | (if length < 2 then join("") else "\(.[:-1] | join(", ")) and \(.[-1])" end)
     | "\(.) finding\(if $total == 1 then ", which goes" else "s, which go" end) back"' \
@@ -1118,7 +1155,8 @@ refusal=''
 json_vars --ledger refusal='[launch_refusal($task; $role; [])] | join("; ")' -- --arg task "$task" --arg role "$launch_role" <<<"$events"
 [[ -z $refusal ]] || die "$refusal"
 # A pass that counts a finding which goes back before the merge (a blocking, correctness, security
-# or real-data one, or a plain note on a changed line) takes --sent-back with them, never a merge.
+# or real-data one) takes --sent-back with them, never a merge. One that counts only plain notes
+# sends nothing back: team-log refuses a --sent-back list on it, before anything is logged.
 if [[ $kind == "DONE pass" ]]; then
   [[ -z $back ]] ||
     die "the pass counts $back to the builder before the merge (step 5), so there is no merge yet: run it again with --sent-back <their numbers>, and the round goes as a DONE findings' does, through the holder or builder-round"
@@ -1665,57 +1703,63 @@ plan_withdrawn_refusal
 ledger_jq 'plan_approval != null' -e <<<"$events" >/dev/null ||
   die "$task has no plan-approved, so no $handoff hand-off; approve the plan first (step 3 of the manual)"
 
-# round_needs_rereview <worktree> <reviewed> <head>: whether a round the review's counts give a
-# verify needs a rereview instead: the round's claims-check report, <task_dir>/claims-check.md in
-# <worktree> whose head: is a commit of <reviewed>..<head>, marks fixed or cut a finding whose path
-# is not a .md file, or is one a session takes as its instructions, which verify's brief refuses (a
-# template, role prompt, SOP, skill, agent definition or the gate's rules: a path under templates/,
-# roles/ or sops/, under a skills/, agents/ or .claude/ directory, a CLAUDE.md, CLAUDE.local.md,
-# AGENTS.md or SKILL.md at any depth, or bin/lib/gate-rules.md), or a merge in <reviewed>..<head>
-# needed a hand resolution (its git show --remerge-diff prints something). A head <worktree> cannot
-# read is no reason for one.
-round_needs_rereview() {
-  local wt=$1 reviewed head range dir report report_head merge
-  reviewed=$(git -C "$wt" rev-parse -q --verify "$2^{commit}" 2>/dev/null) || return 1
-  head=$(git -C "$wt" rev-parse -q --verify "$3^{commit}" 2>/dev/null) || return 1
-  range=$(git -C "$wt" rev-list "$reviewed..$head" 2>/dev/null) || return 1
-  [[ -n $range ]] || return 1
-  if dir=$(team_project "$project" task_dir 2>/dev/null) && report=$wt/$dir/claims-check.md && [[ -f $report ]] &&
-    report_head=$(sed -n 's/^head: *\([0-9a-f]*\) *$/\1/p' "$report" | head -n 1) && [[ -n $report_head ]] &&
-    report_head=$(git -C "$wt" rev-parse -q --verify "$report_head^{commit}" 2>/dev/null) &&
-    grep -qxF "$report_head" <<<"$range"; then
-    # Each finding's path, the text before its first colon, of each answer fixed or cut, which
-    # verify may read only in a Markdown file no session takes as its instructions.
-    awk '/^## / { section = $0; next }
-      section == "## Findings" && match($0, /^[0-9]+\. /) {
-        path = substr($0, RLENGTH + 1); sub(/:.*/, "", path); gsub(/[` ]/, "", path)
-        paths[substr($0, 1, RLENGTH - 2)] = path
-      }
-      section == "## Answers" && match($0, /^[0-9]+\. (fixed|cut)([^a-z]|$)/) { done[substr($0, 1, index($0, ".") - 1)] = 1 }
-      function instructions(path) {
-        return path ~ /^(templates|roles|sops)\// || path ~ /(^|\/)(skills|agents|\.claude)\// ||
-          path ~ /(^|\/)(CLAUDE|CLAUDE\.local|AGENTS|SKILL)\.md$/ || path == "bin/lib/gate-rules.md"
-      }
-      END { for (n in done) if ((n in paths) && (paths[n] !~ /\.md$/ || instructions(paths[n]))) found = 1; exit !found }' "$report" && return 0
-  fi
-  while IFS= read -r merge; do
-    [[ -z $(git -C "$wt" show --remerge-diff --format= "$merge" 2>/dev/null) ]] || return 0
-  done < <(git -C "$wt" rev-list --merges "$reviewed..$head" 2>/dev/null)
-  return 1
-}
-
-# holder_findings_file: the library's findings_file in the task directory of the worktree of the
-# task's latest builder launch naming no ticket in the verdict's project (the task's latest such
-# with none there), as <task_dir>/<file>, or nothing; team-brief derives a round's from the same
-# function.
+# holder_findings_file [absolute]: the library's findings_file in the task directory of the
+# worktree of the task's latest builder launch naming no ticket in the verdict's project (the
+# task's latest such with none there), as <task_dir>/<file>, with absolute as the whole path, or
+# nothing; team-brief derives a round's from the same function.
 holder_findings_file() {
-  local launch dir newest
+  local launch worktree dir newest
   launch=$(ledger_jq 'map(select(.event == "launch" and .role == "builder" and (.ticket | type) != "string"))
     | (map(select($p == "" or .project == null or .project == $p)) | last) // last
     | {worktree: (.worktree | local_path($home)), project}' -c --arg p "$launch_project" <<<"$events")
   dir=$(team_project "$(jq -r .project <<<"$launch")" task_dir) || return 0
-  newest=$(findings_file "$(jq -r .worktree <<<"$launch")/$dir")
-  if [[ -n $newest ]]; then echo "$dir/$newest"; fi
+  worktree=$(jq -r .worktree <<<"$launch")
+  newest=$(findings_file "$worktree/$dir")
+  if [[ -n $newest ]]; then echo "${1:+$worktree/}$dir/$newest"; fi
+}
+
+# round_findings_file [absolute]: the findings file the verdict's round reads: a DONE findings
+# message's, as it writes it, else holder_findings_file's; with absolute as a whole path, a
+# message's relative one being the reviewer's, from its worktree; nothing with none.
+round_findings_file() {
+  local file
+  if [[ $kind != "DONE findings" ]]; then
+    holder_findings_file "$@"
+    return
+  fi
+  file=$(jq -rn --arg m "$message" '$m | gsub("^\\s+"; "") | [splits("\\s+")] | .[3]')
+  if (($#)); then
+    case $file in
+      /*) ;;
+      \~/*) file=$HOME${file#\~} ;;
+      *) file=$sender_wt/$file ;;
+    esac
+  fi
+  echo "$file"
+}
+
+# record_notes: records the review's queued notes (queued_notes in bin/lib/ledger.jq), when it has
+# any, through team-queue notes, which records one review's once, from the review as the ledger
+# holds it and the findings file the header names, or - with none.
+record_notes() {
+  local at file out rc said
+  at=$(task_event_array "$task" | ledger_jq '. as $all | ('"$held_prog"')
+    | .events[] | select(.event.event == "review") | $all[.at] | select([queued_notes] != []) | .ts' \
+    -r --argjson parsed "$parsed" --arg anchor_project "$anchor_project") || exit 1
+  [[ -n $at ]] || return 0
+  file=$(round_findings_file absolute)
+  # A pass's notes are of every round, which review.md holds; a rereview*.md holds its own alone.
+  if [[ $kind != "DONE findings" && -f ${file%/*}/review.md ]]; then file=${file%/*}/review.md; fi
+  sibling_said '' team-queue notes "$task" "$launch_project" "$at" "${file:--}"
+  [[ -z $out ]] || printf '%s\n' "$out"
+  if ((rc != 0)); then
+    {
+      echo "${0##*/}: $task's review of $short is logged, but recording its notes failed: ${said:-team-queue failed}"
+      printf '  run: team-queue notes %s %s %s %q\n' "$task" "$launch_project" "$at" "${file:--}"
+      echo "  then team-next $task again for the next step, which logs nothing twice and records nothing twice"
+    } >&2
+    exit 1
+  fi
 }
 
 # findings_look: the findings round's look at the reviewed head of the PR (see the header), once
@@ -1816,15 +1860,12 @@ if [[ $handoff == verdict ]]; then
     fi
   fi
 
+  record_notes
   if [[ $kind == "DONE findings" || $sent != '[]' ]]; then
     if [[ $sent == '[]' ]]; then
       echo "no hand-off: the review sent nothing back, so there is no fix round"
     else
-      if [[ $kind == "DONE findings" ]]; then
-        file=$(jq -rn --arg m "$message" '$m | gsub("^\\s+"; "") | [splits("\\s+")] | .[3]')
-      else
-        file=$(holder_findings_file)
-      fi
+      file=$(round_findings_file)
       where=${file:+in $file}
       findings_look
       fix="$(round_line "findings $(and_list "$sent") ${where:-of the review of $short}$look_what")$look_note"
@@ -1837,10 +1878,8 @@ if [[ $handoff == verdict ]]; then
         | ([project_reviews($project)[] | select($at == null or . < $at)] | last | if . == null then null else $events[.] end) as $prev
         | ($review | sent_widening) as $w
         | (($prev // {}) | sent_widening) as $p
-        | ($review.findings // {}) as $f
-        | any("blocking", "correctness", "security", "real-data"; ($f[.] // 0) > 0) as $serious
         | any(($review.sent_back // [])[]; IN($w[]) | not) as $outside
-        | select($w != [] and $p != [] and (($serious and $outside) | not))
+        | select($w != [] and $p != [] and ($outside | not))
         | {w: $w, p: $p, short: $review.head[:8], prev_short: $prev.head[:8],
            areas: [($review.guarded // [])[] | select(IN("guardrails", "permissions", "secrets"))]}' \
         -c --argjson review "$review" --argjson held "$held" --arg project "$launch_project" <<<"$events") || exit 1
@@ -1966,13 +2005,8 @@ if [[ $handoff == review ]]; then
     elif [[ $kind == "DONE merged" ]]; then
       template=rereview
     else
-      template=$(ledger_jq 'if ($latest.sent_back // []) != []
-          and ((($latest.findings // {}) as $f | ["blocking", "correctness", "security", "real-data"] | all(.[]; $f[.] == 0))
-            or same_head($latest.head; $head))
+      template=$(ledger_jq 'if ($latest.sent_back // []) != [] and same_head($latest.head; $head)
         then "verify" else "rereview" end' -nr --argjson latest "$latest" --arg head "$head")
-      if [[ $template == verify ]] && round_needs_rereview "$worktree" "$(jq -r '.head // empty' <<<"$latest")" "$head"; then
-        template=rereview
-      fi
     fi
     [[ $template == rereview || $kind != "DONE merged" ]] ||
       die "a DONE merged is re-reviewed with rereview, whose since names the merge; verify reads only a round's fix"

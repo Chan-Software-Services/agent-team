@@ -2,12 +2,15 @@
 # after: condition is met, how the items rank, the problems team-queue index --check names, the text
 # of the index, the judging of team-queue set's table, of team-queue take and of team-queue tidy's
 # links and moves, whether the level has room for one more task, team-queue list's object and
-# findings, each waits: line's age and team-queue waits' count. Used by team-queue over the
-# ledger's lines (jq -nR), with the items' cards (team-queue's one awk pass: {file, title, keys,
-# problems}), the registry's project names, the items that left the queue, the queued files the
-# tasks' plans cite, today's UTC date, the time now, for list team-capacity's plan and costs and
-# the worktree pools team-queue read with no free tree, and for list and waits when each waits:
-# line last changed; team-queue's header documents the keys, the states and the words.
+# findings, each waits: line's age and team-queue waits' count; and the names of a task's
+# review-notes items and an item's front matter read from its lines, which team-next's merge line
+# shares with team-queue notes.
+# Used by team-queue over the ledger's lines (jq -nR), with the items' cards (team-queue's one awk
+# pass: {file, title, keys, problems}), the registry's project names, the items that left the
+# queue, the queued files the tasks' plans cite, today's UTC date, the time now, for list
+# team-capacity's plan and costs and the worktree pools team-queue read with no free tree, and for
+# list and waits when each waits: line last changed; team-queue's header documents the keys, the
+# states and the words.
 include "ledger";
 
 # The front matter keys, in the order team-queue writes them.
@@ -27,6 +30,28 @@ def queue_trim: sub("^ +"; "") | sub(" +$"; "");
 
 # A comma-joined value as its parts, each trimmed.
 def queue_parts: split(",") | map(queue_trim);
+
+# The front matter keys of an item's lines, as {key: value}: of the lines between a first line
+# "---" and the next, or the file's end with none closing, the first of a key given twice.
+def queue_front_keys:
+  (if .[0] == "---" then .[1:] | .[:index("---") // length] else [] end)
+  | [.[] | capture("^(?<key>[a-z_]+): *(?<value>.*)$")] | reverse | from_entries;
+
+# The tasks front matter keys name in from:.
+def queue_from: .from // null | if . == null then [] else queue_parts end;
+
+# The name of the k-th review-notes item of a task in a project, the follow-up team-queue notes
+# records the plain notes of the task's reviews in: <project>-t<n>-review-notes.md, then -2.md,
+# -3.md and on.
+def queue_notes_name($project; $task; $k):
+  "\($project)-\($task | ascii_downcase)-review-notes\(if $k > 1 then "-\($k)" else "" end).md";
+
+# Of an array of queued files' names, the task's review-notes items in the project, in order: each
+# that starts as the first one's name does and ends .md (one named by hand too), the shortest
+# first, so the first, then -2, -3 and on.
+def queue_notes_items($project; $task):
+  (queue_notes_name($project; $task; 1) | rtrimstr(".md")) as $stem
+  | map(select(startswith($stem) and endswith(".md"))) | sort_by([length, .]);
 
 # Whether a string is a real YYYY-MM-DD date.
 def queue_date: test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$") and ((try (strptime("%Y-%m-%d") | mktime | strftime("%Y-%m-%d")) catch null) == .);
@@ -95,7 +120,7 @@ def queue_unknown($key; $facts): select($facts[.] == null) | "\($key) names \(.)
 def queue_item($facts; $projects; $today; $queued; $left; $now):
   .keys as $k
   | ($k.after // null | if . == null then [] else queue_parts | map(queue_condition) end) as $after
-  | ($k.from // null | if . == null then [] else queue_parts end) as $from
+  | ($k | queue_from) as $from
   | ($k.takes // null | if . == null then [] else queue_parts end) as $takes
   | ($k.opened // null) as $opened
   | (if $opened != null and ($opened | test(queue_task_re)) then $facts[$opened] // {} else {} end) as $of
