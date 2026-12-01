@@ -202,7 +202,7 @@ ticket() {
   assert_equal "$output" "phase 1's tickets are all done: its deliverer comes from the last ticket's DONE"
   assert_equal "$(jq -c 'select(.event == "launch") | .session' "$TEAM_HOME/ledger.jsonl")" '"b0000001"'
   assert_equal "$(stub_calls claude | jq -c 'select(.[0] == "--bg")')" ""
-  TEAM_HOME=$TEAM_HOME run -0 "$REPO_ROOT/bin/team-log" --check
+  check_passes_unchained
 }
 
 @test "a task with no tickets logs no phases_left" {

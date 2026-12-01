@@ -269,7 +269,7 @@ as_topic() {
 rm a2a2a2a2"
   assert_equal "$(stowed_events)" "$(stowed_of T2 2 "$head2" handoff | jq -c '.roles = ["topic"] | .sessions = ["topic"]')"
   assert_equal "$(jq -c 'select(.event == "stowing") | .roles' "$TEAM_HOME/ledger.jsonl")" '["topic"]'
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "a diverged branch refuses its task before its sessions stop, and the others still stow" {

@@ -912,7 +912,7 @@ ticket_facts() {
   restored_from "$wt/.scratch/task" scratch--02
   assert_equal "$(events worktree-moved | jq -c 'del(.ts, .v, .prev)')" "$(jq -cn --arg b "$tbranch" --arg from "$twt" --arg wt "$wt" \
     '{task: "T1", event: "worktree-moved", project: "home", branch: $b, from: $from, worktree: $wt, machine: "laptop", ticket: "02"}')"
-  run_bin -0 team-log --check
+  check_passes_unchained
   stub_reply claude '[]'
   run_bin -0 team-state T1 --json
   assert_equal "$(jq -c '.worktrees | map({branch, worktree, ticket})' <<<"$output")" "$(jq -cn --arg b "$branch" --arg tb "$tbranch" \

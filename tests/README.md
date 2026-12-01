@@ -69,6 +69,7 @@ The sandbox exports `TEAM_TEAMD`, the one `teamd` every test runs, so no test bu
 `tests/teamd-build.bats` tests `bin/lib/teamd.sh` itself on a copied code tree with a stub `cargo`, `TEAM_TEAMD` unset.
 `with_lifecycle_from <time|null>` sets a test's lifecycle cutover through `TEAM_LIFECYCLE_FROM` alone, which `teamd` reads in place of `lifecycle.json`'s `lifecycle_from`.
 A test that compares a whole ledger line deletes the chain fields `v` and `prev` with `ts` (`del(.ts, .v, .prev)`), so it holds whichever writer appended the line.
+A test that writes fixture lines into the ledger by hand after appended ones checks it with `check_passes_unchained`, `team-log --check` of a copy without `v` and `prev`, since the chain names a line written after it began outside `teamd`'s append.
 `tests/helpers/common.bash` documents the helpers.
 No test reads the records of the checkout it runs in, so the suite passes on the code alone: a test that needs a real-shaped registry or secrets manifest copies it from `tests/fixtures/`, and `team-doctor`'s `records` line checks the team home's real ledger, registry and secrets description.
 

@@ -365,7 +365,7 @@ walk_logged() {
   assert_equal "$(ids)" "1564000000000000002
 1564000000000000004"
   assert_equal "$(walk_notes)" 1564000000000000004
-  assert_equal "$(jq -c 'select(.event == "walk-note") | keys' "$TEAM_HOME/ledger.jsonl")" '["discord_message","event","task","ts"]'
+  assert_equal "$(jq -c 'select(.event == "walk-note") | del(.v, .prev) | keys' "$TEAM_HOME/ledger.jsonl")" '["discord_message","event","task","ts"]'
   assert_equal "$(grep -c 'this one\|button' "$TEAM_HOME/ledger.jsonl" || true)" 0
   # Another member's message alone wakes no wait and is no note of Daniel's.
   say 1564000000000000005 "$OTHER" "still not"

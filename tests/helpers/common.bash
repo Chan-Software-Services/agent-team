@@ -175,6 +175,14 @@ shared_stubs() {
   rm -rf "${new:?}"
 }
 
+# check_passes_unchained: team-log --check passes the team home's ledger read with v and prev
+# deleted, for a test that writes fixture lines by hand after appended ones, outside the Rust
+# append, which the chain would name; its output names the copy, unchained.jsonl.
+check_passes_unchained() {
+  jq -c 'del(.v, .prev)' "$TEAM_HOME/ledger.jsonl" >"$BATS_TEST_TMPDIR/unchained.jsonl"
+  run_bin -0 team-log --check "$BATS_TEST_TMPDIR/unchained.jsonl"
+}
+
 # copy_bin <dest>: a copy of this checkout's bin/ at <dest>, its files linked to the run's shared
 # copy (link_shared), but for bin/lib/review-app and bin/lib/worker-login: a copy has the reviewer
 # App and the worker login off until the test turns them on (review_app_on, worker_login_on),

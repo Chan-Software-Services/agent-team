@@ -78,6 +78,32 @@ after_opened() {
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl" 2>/dev/null)" ""
 }
 
+@test "an append that dies leaves the caller's own variables to its exit action, whatever names they share" {
+  local script=$BATS_TEST_TMPDIR/bin/team-thread names='task event push inbox writer checked problems teamd err out line'
+  cat >"$script" <<SCRIPT
+#!/usr/bin/env bash
+set -euo pipefail
+source "$REPO_ROOT/bin/lib/team.sh" "\$@"
+for name in $names; do printf -v "\$name" '%s' "mine-\$name"; done
+team_exit_trap 'for name in $names; do printf "%s " "\${!name}"; done >&2'
+ledger_append "\$1"
+SCRIPT
+  chmod +x "$script"
+  guard_sandbox
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "teamd: refused" >&2' 'exit 1' >"$BATS_TEST_TMPDIR/teamd"
+  chmod +x "$BATS_TEST_TMPDIR/teamd"
+  local mine='mine-task mine-event mine-push mine-inbox mine-writer mine-checked mine-problems mine-teamd mine-err mine-out mine-line '
+  TEAM_TEAMD=$BATS_TEST_TMPDIR/teamd run "$script" '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"thread","discord_thread":"1563"}'
+  assert_equal "$status" "1"
+  assert_equal "$output" "team-thread: teamd: refused
+$mine"
+  # An event an address may be in dies at the data check's teamd ledger check, before the append.
+  TEAM_TEAMD=$BATS_TEST_TMPDIR/teamd run "$script" '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"thread","note":"x@example.com"}'
+  assert_equal "$status" "1"
+  assert_equal "$output" "team-thread: teamd: refused
+$mine"
+}
+
 @test "a review whose sent_back holds whole numbers as strings is refused, a form only --check takes" {
   opened_task T7
   local review='{"ts":"2026-10-27T02:00:00Z","task":"T7","event":"review","verdict":"findings","head":"a1b2c3d","findings":{"blocking":1,"correctness":0,"security":0,"real-data":0,"note-change":0,"note-before":0},"guarded":[]'

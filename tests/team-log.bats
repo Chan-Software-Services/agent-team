@@ -95,13 +95,6 @@ launched() {
      + if $brief == "" then {} else {brief: $brief} end' >>"$TEAM_HOME/ledger.jsonl"
 }
 
-# team-log --check passes the ledger read with v and prev deleted, since launched writes its lines
-# after the appended ones by hand, outside the Rust append, which the chain would name.
-check_passes_unchained() {
-  jq -c 'del(.v, .prev)' "$TEAM_HOME/ledger.jsonl" >"$BATS_TEST_TMPDIR/unchained.jsonl"
-  run_bin -0 team-log --check "$BATS_TEST_TMPDIR/unchained.jsonl"
-}
-
 # A brief's record, as team-brief writes it beside the brief: brief_record <task> <name> <values JSON>
 brief_record() {
   mkdir -p "$TEAM_HOME/tasks/$1"

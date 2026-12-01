@@ -404,7 +404,7 @@ walk_note_count() {
   run_bin -0 team-ui T7 --walk start
   printf 'This button is off.\n' >"$BATS_TEST_TMPDIR/.note-1564000000000000009"
   run_bin -0 team-ui T7 --capture --note-file "$BATS_TEST_TMPDIR/.note-1564000000000000009"
-  assert_equal "$(jq -c 'select(.event == "walk-note") | [.task, .discord_message, (keys | length)]' "$TEAM_HOME/ledger.jsonl")" '["T7","1564000000000000009",4]'
+  assert_equal "$(jq -c 'select(.event == "walk-note") | del(.v, .prev) | [.task, .discord_message, (keys | length)]' "$TEAM_HOME/ledger.jsonl")" '["T7","1564000000000000009",4]'
   assert_equal "$(grep -c 'This button' "$TEAM_HOME/ledger.jsonl" || true)" 0
   # A note file of any other name has no id to give.
   printf 'And this.\n' >"$BATS_TEST_TMPDIR/note"

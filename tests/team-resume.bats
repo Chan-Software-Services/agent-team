@@ -939,7 +939,7 @@ open_ticket() {
   assert_equal "$(jq -c 'select(.event == "worktree-moved") | [.project, .ticket, .worktree]' "$laptop/team/ledger.jsonl")" \
     "$(printf '%s\n' "[\"home\",null,\"$laptop/home/slots/home/1\"]" "[\"side\",null,\"$laptop/home/slots/side/1\"]" \
       "[\"home\",\"02\",\"$lt\"]")"
-  on_machine laptop run_bin -0 team-log --check
+  on_machine laptop check_passes_unchained
 }
 
 @test "T287: a ticket worktree that cannot be re-made is a rehome-failed with its ticket, while the task's worktree resumes" {
