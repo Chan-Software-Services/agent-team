@@ -2892,6 +2892,7 @@ queue_room() {
   if [[ ! -e $CODE_CHECKOUT/bin ]]; then
     mkdir -p "$CODE_CHECKOUT"
     copy_bin "$CODE_CHECKOUT/bin"
+    cp -R "$REPO_ROOT/settings" "$CODE_CHECKOUT/"
     shared_make stub "$REPO_ROOT/tests/helpers/stub"
     ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-capacity"
     stub_script team-capacity <<'SH'
