@@ -388,8 +388,8 @@ describe("selections through the bridge", () => {
     assert.deepEqual(lines.slice(from + 1, from + 5), [
       "1. Card - front-end/src/components/Card.vue:3:5 - 200x80 at 40,40",
       "   component: Card front-end/src/components/Card.vue:2; chain: Card",
-      "2. Gone - src/components/Gone.vue (not found in the checkout):3:5 - 200x80 at 40,160",
-      "   component: Gone /app/src/components/Gone.vue (not found in the checkout):2; chain: Gone",
+      "2. Gone - src/components/Gone.vue:3:5 (not found in the checkout) - 200x80 at 40,160",
+      "   component: Gone /app/src/components/Gone.vue:2 (not found in the checkout); chain: Gone",
     ]);
   });
 

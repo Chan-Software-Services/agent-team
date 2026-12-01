@@ -33,7 +33,7 @@ The answer is the selection's summary, which ends with the directory of this che
 ## 3. Fix it
 
 - Open the files at the checkout paths the summary gives, and make the change in this session's own checkout.
-  A path followed by "(not found in the checkout)" is not one of its files: find the component by its name and chain.
+  A path marked "(not found in the checkout)" is not one of its files: find the component by its name and chain.
 - An item's line is where its element stands in a template; its component and chain say which component renders it, which matters when the element comes from a slot or a child component.
 - `styles.md` lists the matched rules lowest priority first, a beaten declaration marked `[overridden]`, each rule with its file and no line: search the file for its selector.
   A scoped selector (`[data-v-...]`) lives in its component's `<style scoped>`.

@@ -11,14 +11,16 @@
 //   checkAbsoluteOutDir(outDir)   throws unless `outDir` is an absolute directory
 //   checkNewExportDir(outDir)  throws, writing nothing, the line the export of a new selection into
 //                              `outDir` would: not absolute, or neither new nor empty
-//   checkoutPath(checkout, file, root, dirs)
+//   checkoutPath(checkout, file, root, dirs, place)
 //                              `file`, a source path of a payload, as a path of `checkout`: a file
 //                              under it relative to it; a relative file (or an absolute one under
 //                              the dev server's `root`) as <dir>/<file> for the first directory,
 //                              the checkout's root then its subdirectories breadth first to depth 3,
 //                              without node_modules and dot directories, where that file exists;
-//                              else as given, followed by " (not found in the checkout)". With no
-//                              checkout, as given.
+//                              else as given. With no checkout, as given. `place`, by default
+//                              nothing, is the file's ":<line>[:<column>]", written right after the
+//                              path; a file found nowhere is followed by it and then
+//                              " (not found in the checkout)".
 //   selectionLines(selections) the selections of GET /v1/selections as `proto selections` and the
 //                              bridge's list_selections give them, one line each: "<id> <source>
 //                              <target> <n> items on <url>: <the first line of the overlay's
@@ -72,21 +74,26 @@ function directories(checkout) {
   return found;
 }
 
-export function checkoutPath(checkout, file, root, dirs) {
-  if (checkout === undefined) return file;
-  const missing = `${file} (not found in the checkout)`;
+// The path of `file` in the checkout as checkoutPath says, or null when it is found nowhere.
+function inCheckout(checkout, file, root, dirs) {
   let rest = file;
   if (isAbsolute(file)) {
     const inside = below(checkout, file);
     if (inside !== null) return inside;
     rest = root ? below(root, file) : null;
-    if (rest === null) return missing;
+    if (rest === null) return null;
   }
   for (const dir of dirs ?? directories(checkout)) {
     const path = resolve(dir, rest);
     if (below(checkout, path) !== null && isFile(path)) return below(checkout, path);
   }
-  return missing;
+  return null;
+}
+
+export function checkoutPath(checkout, file, root, dirs, place = "") {
+  if (checkout === undefined) return `${file}${place}`;
+  const found = inCheckout(checkout, file, root, dirs);
+  return found === null ? `${file}${place} (not found in the checkout)` : `${found}${place}`;
 }
 
 function adaptersLine(adapters) {
@@ -100,11 +107,11 @@ const linesOf = (path) => (existsSync(path) ? readFileSync(path, "utf8").split("
 function summaryText(dir, selection, checkout) {
   const { id, source, engine, target, viewport, url, time, prompt, items, more, root } = selection;
   let dirs;
-  const at = (location) => {
+  const at = (location, column = null) => {
     if (!location?.file) return null;
     if (checkout !== undefined) dirs ??= directories(checkout);
-    const path = oneLine(checkoutPath(checkout, location.file, root, dirs));
-    return `${path}${location.line === null ? "" : `:${location.line}`}`;
+    const place = location.line === null ? "" : `:${location.line}${column === null ? "" : `:${column}`}`;
+    return oneLine(checkoutPath(checkout, location.file, root, dirs, place));
   };
   const size = target.slice(target.indexOf("/") + 1);
   const out = [
@@ -117,10 +124,9 @@ function summaryText(dir, selection, checkout) {
   ];
   for (const item of items) {
     const [first] = item.sources;
-    const where = at(first ?? item.component);
-    const column = first && first.line !== null && first.column !== null ? `:${first.column}` : "";
+    const where = at(first ?? item.component, first?.column ?? null);
     const { x, y, width, height } = item.box;
-    out.push(`${item.index}. ${oneLine(item.name)}${item.partial ? " (part of it)" : ""}${where === null ? "" : ` - ${where}${column}`} - ${round(width)}x${round(height)} at ${round(x)},${round(y)}`);
+    out.push(`${item.index}. ${oneLine(item.name)}${item.partial ? " (part of it)" : ""}${where === null ? "" : ` - ${where}`} - ${round(width)}x${round(height)} at ${round(x)},${round(y)}`);
     if (item.component) {
       const file = at(item.component);
       const chain = item.chain.map((each) => oneLine(each.name)).join(" < ");

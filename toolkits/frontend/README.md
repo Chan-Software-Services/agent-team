@@ -219,7 +219,7 @@ Only the page's account of the selection, the payload's write and the window clo
 - The host keeps the last 20 selections in `selections/<id>/` of its runtime directory (directories 0700, files 0600); one is collected beside it and listed once it is whole, and a host removes half-collected ones at its start.
   `proto stop` leaves them, and the next host lists them.
 - An export copies one into an absolute directory that is new or empty, with `summary.md`; the default is `<checkout>/.scratch/ui/selection-<id>/` of the working directory's git checkout, and a directory that already holds that selection is answered from as it is.
-- The summary gives each source as a path of the checkout: a file under it relative to it, and a relative file, or one under the dev server's root, found in the checkout's root or its subdirectories to depth 3, so a container's `/app/src/...` becomes `front-end/src/...`; one found nowhere stays as given, followed by " (not found in the checkout)".
+- The summary gives each source as a path of the checkout: a file under it relative to it, and a relative file, or one under the dev server's root, found in the checkout's root or its subdirectories to depth 3, so a container's `/app/src/...` becomes `front-end/src/...`; one found nowhere stays as given, with " (not found in the checkout)" after its line and column, where the summary gives them.
 
 #### The commands
 
