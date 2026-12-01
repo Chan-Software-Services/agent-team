@@ -472,6 +472,64 @@ worker_login_off() {
   rm -f "$CODE_CHECKOUT/bin/lib/worker-login"
 }
 
+# The team home's helpers for the records repository's URL, the owner login's for <gh>, and its
+# credential.useHttpPath, as team-bootstrap's machine stage sets them: team_home_login <gh>
+team_home_login() {
+  local key=credential.https://github.com/Chan-Software-Services/agent-team-records.git.helper value
+  git -C "${TEAM_HOME:?}" config --local --unset-all "$key" || true
+  while IFS= read -r value; do
+    git -C "${TEAM_HOME:?}" config --local --add "$key" "$value"
+  done < <(bash -c 'source "$1/bin/lib/team.sh"; owner_git_helpers "$2"' bash "$REPO_ROOT" "$1")
+  git -C "${TEAM_HOME:?}" config --local credential.useHttpPath true
+}
+
+# records_over_https: the team home's origin as a clone names the records repository, its helpers
+# the owner login's (team_home_login), git's global github.com helper another login's, and the
+# session on the worker login's directory. Each later clone, ls-remote, fetch or push of that repository
+# is answered by the origin the team home had, after git, asked with the call's own -C, --git-dir
+# and -c options which password it has for that URL, has logged "<subcommand> <password>" to
+# $STUB_CALLS/records-logins, which records_logins prints once each, sorted.
+records_over_https() {
+  local url=https://github.com/Chan-Software-Services/agent-team-records.git origin real
+  origin=$(git -C "${TEAM_HOME:?}" remote get-url origin)
+  real=$(command -v git)
+  git -C "${TEAM_HOME:?}" remote set-url origin "$url"
+  stub_script gh <<'EOF'
+[[ $* == 'auth git-credential get' ]] || return 0
+if [[ -z ${GH_CONFIG_DIR+set} ]]; then password=owner-login; else password=session-login; fi
+printf 'username=fixture\npassword=%s\n' "$password"
+EOF
+  team_home_login "$BATS_TEST_TMPDIR/stubs/gh"
+  git config --global --add credential.https://github.com.helper '!echo username=fixture; echo password=session-login #'
+  export GH_CONFIG_DIR=$HOME/.config/agent-team/gh-worker GH_TOKEN='' GITHUB_TOKEN=''
+  cat >"$BATS_TEST_TMPDIR/stubs/git" <<EOF
+#!/usr/bin/env bash
+i=1 asked=()
+while [[ \${!i:-} == -* ]]; do
+  case \${!i} in
+    -C | -c) asked+=("\${@:i:2}") i=\$((i + 2)) ;;
+    --git-dir=*) asked+=("\${!i}") i=\$((i + 1)) ;;
+    *) i=\$((i + 1)) ;;
+  esac
+done
+case \${!i:-} in
+  clone | ls-remote | fetch | push)
+    if [[ " \$* " == *" $url "* || (" \$* " == *" -C $TEAM_HOME "* && " \$* " == *" origin "*) ]]; then
+      password=\$(printf 'url=%s\n\n' "$url" | GIT_TERMINAL_PROMPT=0 "$real" "\${asked[@]}" credential fill | sed -n 's/^password=//p')
+      echo "\${!i} \$password" >>"$STUB_CALLS/records-logins"
+    fi
+    exec "$real" -c "url.$origin.insteadOf=$url" "\$@"
+    ;;
+esac
+exec "$real" "\$@"
+EOF
+  chmod +x "$BATS_TEST_TMPDIR/stubs/git"
+}
+
+records_logins() {
+  sort -u "$STUB_CALLS/records-logins"
+}
+
 # plan_md T<n> [<text>]: write the task's plan, tasks/T<n>/plan.md in the sandbox's team home,
 # which team-log takes a plan-approved of only when it exists.
 plan_md() {

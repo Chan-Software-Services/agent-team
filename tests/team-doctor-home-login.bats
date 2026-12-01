@@ -110,6 +110,24 @@ set_helpers() {
   set_helpers '' "$helper"
   run_bin -0 team-doctor
   assert_equal "$(line_of 'team home login' | cut -d: -f1)" "PASS team home login"
+  # An origin of another spelling of that URL, which the key does not answer for, to fetch from or
+  # to push to.
+  local url=https://github.com/$RECORDS other
+  local not="is not the records repository's URL, which alone its helpers answer for"
+  for other in "${url%.git}" "${url//Chan-Software/chan-software}" git@github.com:$RECORDS; do
+    git -C "${TEAM_HOME:?}" remote set-url origin "$other"
+    run_bin -1 team-doctor
+    assert_equal "$(line_of 'team home login')" "FAIL team home login: the team home's origin $other $not; fix: team-bootstrap"
+  done
+  git -C "${TEAM_HOME:?}" remote set-url origin "$url"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'team home login' | cut -d: -f1)" "PASS team home login"
+  git -C "${TEAM_HOME:?}" remote set-url --push origin "${url%.git}"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of 'team home login')" "FAIL team home login: the team home's origin ${url%.git} $not; fix: team-bootstrap"
+  worker_login_off
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'team home login' | cut -d: -f1)" "WARN team home login"
 }
 
 @test "the team home login line is left out while the team home line fails" {

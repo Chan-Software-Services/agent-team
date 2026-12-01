@@ -119,6 +119,7 @@ changed_in() {
   echo "SECRET=1" >"$wt/.env"
   head=$(git -C "${wt:?}" rev-parse HEAD)
   before=$(worktree_state "$wt")
+  records_over_https
   # Daniel's level, which holds across restarts and handoffs.
   echo '{"ts":"2026-11-01T14:05:00Z","mode":"manual","level":"minor","by":"Daniel","machine":"home-pc"}' >"$TEAM_HOME/level.jsonl"
   # The coordinator's launch, which claude-coordinator logs, a session of no task.
@@ -133,6 +134,10 @@ T1 home: pushed wip/home/T1 ${snap:0:7} (uncommitted changes on ${head:0:7})
 usage: read 0 of 0 transcripts; no day file changed
 team home: committed $(git -C "${TEAM_HOME:?}" rev-parse --short HEAD) chore: checkpoint and pushed dev"
   assert_equal "$stderr" ""
+  # Each call to the team home's origin, the wip ref's read and push among them, is answered the
+  # owner login.
+  assert_equal "$(records_logins)" "ls-remote owner-login
+push owner-login"
 
   # The worktree is untouched, its stash included.
   assert_equal "$(worktree_state "$wt")" "$before"

@@ -56,6 +56,15 @@
 #                          credential.<team_home_url, bin/lib/team.sh's>.helper, so the owner
 #                          login answers for the records repository's URL; team-bootstrap sets
 #                          it and the doctor's team home login line holds it.
+#   records_git_options    sets RECORDS_GIT_OPTIONS to the git -c options that give one call the
+#                          team home's own values of that key, with credential.useHttpPath, or to
+#                          none while it has none, for a call to the records repository that must
+#                          read no checkout's own config.
+#   team_home_other_urls   prints each URL of the team home's origin that names the records
+#                          repository written otherwise than team_home_url, which the key above
+#                          then does not answer for, one line each: the words git remote set-url
+#                          takes before a URL to set it (origin for the fetch URL, --push origin
+#                          for the first push URL where it differs), a tab and the URL.
 #   worker_branch_refusal <repo> <branch>
 #                          prints how GitHub, read as the worker login, takes an update of
 #                          <repo>'s <branch> from it, a push or a merge, by the active rulesets'
@@ -296,4 +305,32 @@ team_home_helper_key() {
   local helper_url
   helper_url=$(team_home_url) || return 1
   printf 'credential.%s.helper\n' "$helper_url"
+}
+
+# RECORDS_GIT_OPTIONS set to the git -c options that give one call the team home's own values of
+# that key, with credential.useHttpPath, or to none while it has none: records_git_options
+records_git_options() {
+  local records_key records_value
+  RECORDS_GIT_OPTIONS=()
+  records_key=$(team_home_helper_key) || return 1
+  while IFS= read -r -d '' records_value; do
+    RECORDS_GIT_OPTIONS+=(-c "$records_key=$records_value")
+  done < <(git -C "$TEAM_HOME" config --local --null --get-all "$records_key")
+  ((${#RECORDS_GIT_OPTIONS[@]} == 0)) || RECORDS_GIT_OPTIONS+=(-c credential.useHttpPath=true)
+}
+
+# The URLs of the team home's origin that name the records repository (origin_repo, bin/lib/team.sh)
+# written otherwise than that key's URL: team_home_other_urls
+team_home_other_urls() {
+  local records named fetch push entry url repo
+  records=$(team_home_url) && named=$(origin_repo "$records") || return 1
+  fetch=$(git -C "$TEAM_HOME" remote get-url origin) &&
+    push=$(git -C "$TEAM_HOME" remote get-url --push origin) || return 1
+  [[ $push != "$fetch" ]] || push=''
+  for entry in "origin"$'\t'"$fetch" "--push origin"$'\t'"$push"; do
+    url=${entry#*$'\t'}
+    [[ -n $url && $url != "$records" ]] || continue
+    repo=$(origin_repo "$url") || return 1
+    [[ ${repo,,} != "${named,,}" ]] || printf '%s\n' "$entry"
+  done
 }

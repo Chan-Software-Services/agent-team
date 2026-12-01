@@ -290,17 +290,6 @@ good_usage_read() {
     models: [{name: "Fable", used: 40, resets_at: "2036-01-07T14:00:00Z"}]}}' >"$state/quota-usage.json"
 }
 
-# The team home's helpers for the records repository's URL, the owner login's for <gh>, and its
-# credential.useHttpPath, as team-bootstrap's machine stage sets them: team_home_login <gh>
-team_home_login() {
-  local key=credential.https://github.com/Chan-Software-Services/agent-team-records.git.helper value
-  git -C "${TEAM_HOME:?}" config --local --unset-all "$key" || true
-  while IFS= read -r value; do
-    git -C "${TEAM_HOME:?}" config --local --add "$key" "$value"
-  done < <(bash -c 'source "$1/bin/lib/team.sh"; owner_git_helpers "$2"' bash "$REPO_ROOT" "$1")
-  git -C "${TEAM_HOME:?}" config --local credential.useHttpPath true
-}
-
 # The health record a good heartbeat run on the holder home-pc leaves, just now, with its
 # checkpoint and a live coordinator, folded by the health module as team-timers run folds one.
 good_heartbeat_run() {

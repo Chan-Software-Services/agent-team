@@ -435,4 +435,12 @@ $helper"
 $helper"
   run_bin -0 team-bootstrap --stage machine
   [[ $output != *"$key"* ]]
+  # A push URL of origin that spells the records repository's URL another way is set to that URL.
+  local url=https://github.com/Chan-Software-Services/agent-team-records.git
+  git -C "${home:?}" remote set-url --push origin "${url%.git}"
+  run_bin -0 team-bootstrap --stage machine
+  assert_equal "$(stage_lines machine | grep -F 'remote set-url')" "running: git -C $home remote set-url --push origin $url"
+  assert_equal "$(git -C "${home:?}" remote get-url --push origin)" "$url"
+  run_bin -0 team-bootstrap --stage machine
+  [[ $output != *'remote set-url'* && $output != *"$key"* ]]
 }
