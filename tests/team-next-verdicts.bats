@@ -257,18 +257,18 @@ later_ticket_live() {
   echo "# review" >"$wt/.scratch/task/review.md"
   # A pass that sends some back names the findings file of the holder's worktree, the task's.
   run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- \
-    "T7 DONE pass $url ${counts/note-change:0/note-change:1} before=none guarded=none"
+    "T7 DONE pass $url ${counts/correctness:0/correctness:1} before=none guarded=none"
   assert_equal "$(tail -n 1 <<<"$output")" "$(fix_line 3 .scratch/task/review.md)"
   # The stow choice reads the holder's context: at the mark it stows, whatever the ticket builder's.
   live b0000001 250000 b0000004 90000
   run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- \
-    "T7 DONE pass $url ${counts/note-change:0/note-change:1} before=none guarded=none"
+    "T7 DONE pass $url ${counts/correctness:0/correctness:1} before=none guarded=none"
   assert_equal "$(tail -n 1 <<<"$output")" \
     "send to T7-builder (b0000001, 250k): T7 STOW; its PAUSED stowed goes to team-next, which launches the round"
   # With the holder gone, it is the holder to recover, though the ticket builder is live.
   live b0000004 90000
   run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- \
-    "T7 DONE pass $url ${counts/note-change:0/note-change:1} before=none guarded=none"
+    "T7 DONE pass $url ${counts/correctness:0/correctness:1} before=none guarded=none"
   assert_equal "$(tail -n 1 <<<"$output")" \
     "T7-builder b0000001 is gone: recover it (the recover-worker skill), then send it T7 STOW; its PAUSED stowed goes to team-next, which launches the round"
 }
