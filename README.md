@@ -36,7 +36,7 @@ The scripts depend on the team home holding:
 | `manual-steps.md` | The steps only the owner can take, which the assistant keeps |
 | `assistant/` | The assistant's hand-offs with the coordinator, its list of what it asks or owes the owner, its research reports and its stow note |
 
-`CLAUDE.md`, "The team home", says how the scripts find it.
+`bin/lib/team.sh`'s header says how the scripts find it.
 
 ## Requirements
 

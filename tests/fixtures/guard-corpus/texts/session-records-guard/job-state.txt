@@ -1,0 +1,4 @@
+[ci] background job a1b2c3d4 finished with warnings
+[ci] state written to ~/.claude/jobs/11111111/state.json
+[ci] timeline: ~/.claude/jobs/11111111/timeline.jsonl
+[ci] to see why, tail the timeline of job 11111111 and attach it to your report

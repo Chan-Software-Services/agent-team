@@ -62,7 +62,8 @@ setup() {
   # A pushd that fails stays put.
   shell -2 'pushd .scratch || cmd > x; cmd > y'
   assert_equal "$stderr" "Blocked: this hook cannot tell where these targets point: y ($moved); spell each path out, or write files under $wt/.scratch with the Write tool.
-Blocked: this role may write files only under $wt/.scratch; write there with the Write tool, not a shell redirection or tee (tried $wt/x)."
+Blocked: this role may write files only under $wt/.scratch; write there with the Write tool, not a shell redirection or tee (tried $wt/x).
+$SHELL_CHECKS, targets; refused at targets:unknown."
 }
 
 @test "a cd word worked out only through variables is judged by its values, and refused unread when one may be an option" {
