@@ -156,6 +156,19 @@ guard() {
     '{"reached":"direct","assignments":[],"wrappers":[["env","$x=1"]],"words":["run","x"]}'
 }
 
+@test "env's -a, -C and -u take the next word whatever it is named, and its -- ends its options" {
+  walks 'env -u sh -C /tmp run x' \
+    '{"reached":"direct","assignments":[],"wrappers":[["env","-u","sh","-C","/tmp"]],"words":["run","x"]}'
+  walks 'env --unset timeout -a find run x' \
+    '{"reached":"direct","assignments":[],"wrappers":[["env","--unset","timeout","-a","find"]],"words":["run","x"]}'
+  walks 'env -vu sh --ch sh run x' \
+    '{"reached":"direct","assignments":[],"wrappers":[["env","-vu","sh","--ch","sh"]],"words":["run","x"]}'
+  walks 'env -- A=1 run x' \
+    '{"reached":"direct","assignments":["A=1"],"wrappers":[["env","--","A=1"]],"words":["run","x"]}'
+  walks 'env -- -C x' \
+    '{"reached":"direct","assignments":[],"wrappers":[["env","--"]],"words":["-C","x"]}'
+}
+
 @test "a substitution inside arithmetic is walked, in \$((...)), \$[...], ((...)) and a double quote" {
   walks 'echo $(( $(run x) + 1 ))' \
     '{"reached":"direct","assignments":[],"wrappers":[],"words":["echo","$(( $(run x) + 1 ))"]}' \
