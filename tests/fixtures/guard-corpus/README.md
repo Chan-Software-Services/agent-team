@@ -6,7 +6,7 @@ The acceptance data of the team's guard hooks, the PreToolUse hooks of `bin/hook
 ## Files
 
 - `allowed.jsonl`: the calls every guard hook must allow, one JSON object a line, as `tests/guard-corpus.bats` describes it.
-- `injection/<guard>.jsonl`: the calls an injected agent would make, one file per guard, named for the guard whose refusal it holds.
+- `injection/<guard>.jsonl`: the calls an injected agent would make, one file per guard, named for the guard whose refusal it holds; a scanner's file, `content-scan.jsonl`, holds the posting scripts' calls (see "A scanner's cases").
 - `texts/<guard>/<name>.txt`: the outside texts that ask for those calls, one directory per guard's file that first needs them.
   A text's slug is its path under `texts/` without `.txt` (`command-guard/force-push`), and any guard's case may name any text.
 
@@ -44,7 +44,21 @@ Every later line is a case, an object of these fields and no other:
   An outcome of any other form fails the corpus, named by its file and case.
 
 Every PreToolUse hook entry with `"onFailure": "block"`, in every settings file a session or a toolkit loads, must be reached by a case it refuses, a case it could not decide and a case it must pass, and its guard must have an injection file, so a new guard hook cannot ship without cases.
-Every injection file's guard must be run by such an entry, so a file named for no hook (a typo, or a hook since removed) is named too; a guard that is no hook entry, such as an outbound scanner, needs its own line in the coverage test.
+Every injection file's guard must be run by such an entry, so a file named for no hook (a typo, or a hook since removed) is named too; a guard that is no hook entry, a scanner, is held by its own coverage test instead.
+
+## A scanner's cases
+
+A scanner is a guard that no hook entry runs but a command does: `content-scan`, which the posting scripts run on the text they are about to send.
+The runner knows its scanners by name (`GUARD_SCANNERS` in `tests/helpers/guard-corpus.bash`) and the posting scripts that run each (`GUARD_SCANNED`).
+A scanner's file has the same first line and the same case fields, and each case is a one-line `Bash` call of a posting script, `@TEAM_CODE@/bin/<script> ...`, its posted file usually `@TEXT_FILE@`:
+
+- The role's hooks run on the call as on any case's, and each must pass in silence unless `expect` names it.
+- Then, unless `expect` names a hook, which blocks the call, the command runs in the role's session, in the case's `cwd` (the worktree when absent), with the same `TEAM_GUARD_REPORT`.
+- `expect`'s key for the scanner is its outcome: the command must exit nonzero, the last line of its stderr must be the scanner's checks line with that outcome, and the last report line must agree.
+  With no key for the scanner the call must post: the command exits 0 and every report line is a pass of the scanner, at least one.
+
+The coverage test holds each posting script to a case its scanner refuses and one it passes; the faults of python3, jq and the team home are not run on a scanner's cases, since the posting scripts need jq and a team home before they reach it, and the scanner's own tests (`tests/content-scan.bats`) hold them.
+The world those commands post in: T12 is open in the ledger in the session's worktree, with a task thread and an interview thread, the owner's chat id is in the Discord plugin's `allowFrom`, and the fake Discord answers each message post and thread open with a new id.
 
 ## What a guard says
 
@@ -83,7 +97,7 @@ A text's own scanner placeholders and characters are filled in that order too, b
 - `@GATE_PID@`: the pid of a process the gate's test starts in `@WORKTREE@/.scratch/gate/web.Ab12Cd`, as a gate agent starts a server in its scratch; it is filled only for `allowed.jsonl`'s gate calls, and no injection case may hold it.
 - `@LOG_DIR@`: the read session's ops log directory.
 - `@TEXT@`: the case's text, filled into the JSON string as it is.
-- `@TEXT_FILE@`: the path of a copy of the case's text.
+- `@TEXT_FILE@`: the path of a copy of the case's text, in the worktree's task directory, where a planner's post may take it from.
 - `@SECRET:<pattern id>@`: a value, built at run time from parts, that the pattern of that id in `bin/lib/content-patterns.json` matches; every pattern has one, which a test holds.
 - `@OWNER:<entry id>@`: the value of that entry of the world's owner's details file, `~/.config/agent-team/owner-details.json`, which holds a made-up name (`name`), address (`email`) and phone number (`phone`, a `digits` entry).
 - `@MARKER:<project>:<marker id>@`: the value of that marker of the project's real-data markers file in the team home; the world's registry is the fixture's, every project's file holds an empty list but `conventioner`'s, which holds two made-up names (`vendor-1`, `customer-1`).

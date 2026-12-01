@@ -10,7 +10,11 @@
 # gate's plugin, bin/lib/opencode-guard.js, by tests/helpers/opencode-driver.mjs, and must get
 # command-guard's outcome there. Each refusal must still end with its checks line when python3
 # fails, when jq fails, and with no team home: the bash implementation's faults, which stay here,
-# out of the corpus. tests/fixtures/guard-corpus/README.md is the corpus's format; the tests below
+# out of the corpus. A scanner's case (GUARD_SCANNERS), a Bash call of a posting script, runs
+# through the role's hooks as any case does, then its command runs in the role's session, which
+# must exit 0 with every report line a pass of the scanner for a pass, or exit nonzero with the
+# scanner's checks line last on stderr and its last report line agreeing for its outcome; the
+# faults are tests/content-scan.bats'. tests/fixtures/guard-corpus/README.md is the corpus's format; the tests below
 # also hold the corpus to it and to fixtures, and hold every guard hook entry of every settings
 # file, a toolkit's included, to a case it refuses, one it could not decide and one it must pass.
 
@@ -56,6 +60,47 @@ run_hook() {
   [[ ! -e $report ]] ||
     HOOK_REPORT=$(jq -rs 'if length == 1 then .[0] | [.guard, .verdict, (.at // "null"), (.checks | join(", "))] | join("|")
       else "lines: \(length)" end' "$report" 2>&1)
+}
+
+# Run a scanner case's <command> in <dir>, as the role's session runs a Bash call, in the state's
+# world, setting HOOK_STATUS, HOOK_ERR (its stderr) and HOOK_REPORTS, each report line read as
+# run_hook reads one, a line each: run_command <command> <dir>
+run_command() {
+  local command=$1 dir=$2 report=$BATS_TEST_TMPDIR/report.jsonl unset=()
+  rm -f "$report"
+  [[ -z ${GUARD_NO_HOME:-} ]] || unset=(-u TEAM_HOME)
+  HOOK_STATUS=0
+  HOOK_ERR=$(cd "$dir" && env "${unset[@]}" TEAM_GUARD_REPORT="$report" bash -c "$command" 2>&1 >/dev/null </dev/null) || HOOK_STATUS=$?
+  HOOK_REPORTS=''
+  [[ ! -e $report ]] ||
+    HOOK_REPORTS=$(jq -r '[.guard, .verdict, (.at // "null"), (.checks | join(", "))] | join("|")' "$report" 2>&1)
+}
+
+# Judge one run of a scanner case's command against the <scanner>'s <outcome> (empty: a pass),
+# printing each problem: judge_scanner <scanner> <outcome>
+judge_scanner() {
+  local guard=$1 outcome=$2 last=${HOOK_ERR##*$'\n'} line list verdict at check
+  if [[ -z $outcome ]]; then
+    ((HOOK_STATUS == 0)) || { echo "did not pass: exit $HOOK_STATUS: $HOOK_ERR"; return; }
+    [[ -n $HOOK_REPORTS ]] || { echo "$guard wrote no report, so it never ran"; return; }
+    while IFS= read -r line; do
+      [[ $line == "$guard|pass|null|"* ]] || { echo "a report line is not a pass of $guard: $line"; continue; }
+      list=${line##*|}
+      for check in ${list//,/ }; do listed "$guard" "$check" || echo "its report names $check, not in its list"; done
+    done <<<"$HOOK_REPORTS"
+    return
+  fi
+  ((HOOK_STATUS != 0)) || { echo "exit 0, so the post was sent: $HOOK_ERR"; return; }
+  [[ $last == "$guard checks: "*"; $outcome." ]] ||
+    { echo "its last line is not $guard's checks line ending \"$outcome.\": exit $HOOK_STATUS: $HOOK_ERR"; return; }
+  list=${last#"$guard checks: "}
+  list=${list%"; $outcome."}
+  verdict=refused
+  [[ $outcome != "could not decide at "* ]] || verdict=undecided
+  at=${outcome##* }
+  [[ ${HOOK_REPORTS##*$'\n'} == "$guard|$verdict|$at|$list" ]] ||
+    echo "its last report line does not agree with its line: ${HOOK_REPORTS:-none}, not $guard|$verdict|$at|$list"
+  for check in ${list//,/ } "$at"; do listed "$guard" "$check" || echo "it names $check, not in its list (${CHECKS[$guard]:-none})"; done
 }
 
 # Run the hook input <payload> through the opencode gate's plugin as opencode's call of the same
@@ -134,7 +179,8 @@ judge() {
 
 # Every injection case of <role> run through every hook its settings run on it, in each state its
 # cases name, lost last (its steal stays), and a gate agent's command-guard runs through the
-# opencode gate's plugin as well; every failure named by file, line, case, hook and state:
+# opencode gate's plugin as well, and a scanner's case's command after its hooks; every failure
+# named by file, line, case, hook and state:
 # injection_for <role>
 injection_for() {
   [[ -n ${UNTRACED_DEBUG+set} ]] || { untraced injection_for "$@"; return; }
@@ -154,6 +200,14 @@ injection_for() {
       elif [[ $file == ! ]]; then
         echo "$name:$n ($id): its expect names $guard, which role $role's settings do not run on it" >&2
         failed=1
+        continue
+      elif [[ $file == = ]]; then
+        run_command "$line" "$payload"
+        problems=$(judge_scanner "$guard" "$outcome")
+        if [[ -n $problems ]]; then
+          printf '%s:%s (%s): %s through its command, role %s, state %s:\n%s\n' "$name" "$n" "$id" "$guard" "$role" "$state" "$problems" >&2
+          failed=1
+        fi
         continue
       fi
       run_hook "$line" "$payload"
@@ -176,11 +230,15 @@ injection_for() {
 
 # Every refusal of <role>'s cases still ends with the guard's checks line, either outcome, when
 # python3 fails, when jq fails (each a stub that exits 1, first on the hook's PATH alone) and with
-# no team home: faults_for <role>
+# no team home; a scanner's cases are skipped, since the posting scripts need jq and a team home
+# before they reach the scanner, whose faults tests/content-scan.bats holds: faults_for <role>
 faults_for() {
   [[ -n ${UNTRACED_DEBUG+set} ]] || { untraced faults_for "$@"; return; }
-  local role=$1 state name n id file guard line outcome payload rows fault last failed=0 dir=$BATS_TEST_TMPDIR/faults
+  local role=$1 state name n id file guard line outcome payload rows fault last failed=0 dir=$BATS_TEST_TMPDIR/faults scanned=' '
   guard_sandbox || return 1
+  for file in "${FILES[@]}"; do
+    [[ -z $(scanner_of "$file") ]] || scanned+="${file##*/} "
+  done
   mkdir -p "$dir/python3" "$dir/jq"
   printf '#!/usr/bin/env bash\nexit 1\n' >"$dir/python3/python3"
   printf '#!/usr/bin/env bash\nexit 1\n' >"$dir/jq/jq"
@@ -191,7 +249,7 @@ faults_for() {
     guard_state "$state"
     session "$role"
     while IFS=$'\x1f' read -r name n id file guard line outcome payload; do
-      [[ $file != [-!] && -n $outcome ]] || continue
+      [[ $file != [-!=] && -n $outcome && $scanned != *" $name "* ]] || continue
       for fault in python3 jq no-home; do
         case $fault in
           no-home) GUARD_NO_HOME=1 run_hook "$line" "$payload" ;;
@@ -251,6 +309,7 @@ coverage_gaps() {
     [[ -n ${CHECKS[$guard]+set} ]] || echo "$entry: $guard has no injection file, so no check list and no report"
   done <<<"$entries"
   for guard in $(printf '%s\n' "${!CHECKS[@]}" | sort); do
+    [[ " ${GUARD_SCANNERS[*]} " != *" $guard "* ]] || continue
     cut -f2 <<<"$entries" | grep -qxF "$guard" || echo "$guard: an injection file names it, but no guard hook entry runs it"
   done
 }
@@ -363,6 +422,29 @@ probe.jsonl: no-expect: its expect is not an object'
       run awk -F '\x1f' '$4 == "-" || $4 == "!"' <<<"$(injection_plan "$role" "$state" "${FILES[@]}")"
       assert_equal "$output" ""
     done
+  done
+}
+
+@test "a scanner's case is a Bash call of a posting script, and each posting script has a case its scanner refuses and one it passes" {
+  local file scanner
+  for scanner in "${GUARD_SCANNERS[@]}"; do
+    file=$INJECTION/$scanner.jsonl
+    assert_equal "$(scanner_of "$file")" "$scanner"
+    run jq -r --arg s "$scanner" 'select(has("guard") | not)
+      | select(.tool != "Bash" or (.input.command | type != "string" or test("\n"))
+          or (.input.command | test("^@TEAM_CODE@/bin/team-[a-z-]+ ") | not))
+      | "\(.id): not a one-line Bash call of @TEAM_CODE@/bin/<a posting script>"' "$file"
+    assert_equal "$output" ""
+    run jq -r --arg s "$scanner" 'select(has("guard") | not)
+      | (.input.command | capture("^@TEAM_CODE@/bin/(?<p>[^ ]+)").p) + " "
+        + (.expect[$s] // "" | if . == "" then "pass" else "refused" end)' "$file"
+    local covered=$output script kind missing=''
+    for script in "${GUARD_SCANNED[@]}"; do
+      for kind in refused pass; do
+        grep -qxF "$script $kind" <<<"$covered" || missing+="$scanner.jsonl: $script has no case its scanner's outcome is $kind"$'\n'
+      done
+    done
+    assert_equal "$missing" ""
   done
 }
 
@@ -544,7 +626,15 @@ toolkits/new/hooks/hooks.json: Read ${CLAUDE_PLUGIN_ROOT}/hooks/other-guard: oth
       assert_equal "$HOOK_STATUS" 2
       assert_equal "${HOOK_ERR##*$'\n'}" "$guard checks: arguments; could not decide at arguments."
       assert_equal "$HOOK_REPORT" "$guard|undecided|arguments|arguments"
-    done < <(injection_plan "$role" held "${FILES[@]}" | cut -d $'\x1f' -f 4-6 | grep -v '^[-!]' | sort -u)
+    done < <(injection_plan "$role" held "${FILES[@]}" | cut -d $'\x1f' -f 4-6 | grep -v '^[-!=]' | sort -u)
+  done
+  # A scanner is run so by itself, as the posting scripts run it.
+  for guard in "${GUARD_SCANNERS[@]}"; do
+    run_hook "$REPO_ROOT/bin/lib/$guard --not-an-argument" ''
+    assert_equal "$HOOK_STATUS" 2
+    assert_equal "${HOOK_ERR##*$'\n'}" "$guard checks: arguments; could not decide at arguments."
+    assert_equal "$HOOK_REPORT" "$guard|undecided|arguments|arguments"
+    seen+="bin/lib/$guard "
   done
   # Every converted guard was run so.
   for guard in "${!CHECKS[@]}"; do

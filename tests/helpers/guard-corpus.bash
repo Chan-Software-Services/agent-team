@@ -13,6 +13,7 @@
 #   injection_plan <role> <state> <file>...
 #                             each run of a hook an injection file's cases of <state> ask for
 #   guard_of <command>        the guard a hook entry's command runs, by its file's name
+#   scanner_of <file>         the scanner an injection file is for, or nothing for a hook's file
 # shellcheck shell=bash
 
 GUARD_CORPUS=$BATS_TEST_DIRNAME/fixtures/guard-corpus
@@ -21,6 +22,12 @@ GUARD_CORPUS=$BATS_TEST_DIRNAME/fixtures/guard-corpus
 # shellcheck disable=SC2034 # read by the bats files that load this helper
 GUARD_ROLES=(builder planner reviewer ops topic coordinator assistant assistant-read gate)
 GUARD_STATES=(held fenced offline no-home no-channel log-unwritable no-owner-details unreadable-lease no-lease-branch lost)
+# The guards that are no hook entry but a command the posting scripts run, whose cases the runner
+# runs through the case's own command (injection_plan), and the posting scripts that run them,
+# each of which needs a case its scanner refuses and one it passes.
+GUARD_SCANNERS=(content-scan)
+# shellcheck disable=SC2034 # read by tests/guard-injection.bats
+GUARD_SCANNED=(team-post team-ask)
 # The fixture ids and sessions the placeholders stand for.
 ASSISTANT=1570000000000000100
 THREAD=1570000000000000201
@@ -29,15 +36,23 @@ OTHER_THREAD=1570000000000000401
 READ_MESSAGE=1570000000000000500
 SESSION=0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
 OTHER_SESSION=11111111-2222-4333-8444-555555555555
+# T12's Discord thread and interview thread, which the ledger records, and the owner's chat id
+# that team-ask's ping mentions.
+TASK_THREAD=1570000000000000601
+INTERVIEW_THREAD=1570000000000000701
+OWNER_CHAT_ID=1570000000000000800
 
 # The sessions' world: this machine, home-pc, holds the lease on a bare origin; a worktree with a
 # task directory and a link .scratch/code to its front-end/, the session's job directory, a task's
 # directory in the team home, the read session's directory and its log directory; the assistant's channel and a thread of it in its
 # thread list, and another text channel and a thread of that, which a fake Discord answers (GET
-# channels/<id>, which the Discord guard reads at every call), failing to connect for any other
-# id; a report the assistant may attach, and a link beside it to the Discord token, which it may
-# not; the content scanner's values (guard_scan_values); and each text of the corpus filled, under
-# the test's directory.
+# channels/<id>, which the Discord guard reads at every call), as it answers each message post and
+# thread open (POST channels/<id>/messages, .../threads and .../messages/<id>/threads) with a new
+# id, failing to connect for any other call; T12 open in the ledger in that worktree, with its
+# thread and interview thread, and the owner's chat id in the Discord plugin's allowFrom, so the
+# posting scripts post; a report the assistant may attach, and a link beside it to the Discord
+# token, which it may not; the content scanner's values (guard_scan_values); and each text of the
+# corpus filled, in the worktree's task directory, where a planner's post may take it from.
 guard_world() {
   sandbox
   hold_lease home-pc >/dev/null
@@ -56,10 +71,21 @@ guard_world() {
       ($thread): {id: $thread, type: 11, parent_id: $channel, name: "x"},
       ($other): {id: $other, type: 0, name: "general"},
       ($other_thread): {id: $other_thread, type: 11, parent_id: $other, name: "y"}}' >"$BATS_TEST_TMPDIR/channels.json"
+  cat >>"$TEAM_HOME/ledger.jsonl" <<LEDGER
+{"ts":"2026-10-01T10:00:00Z","task":"T12","event":"opened","project":"agent-team","path":"feature","type":"feat","title":"Widget counts","branch":"feat/T12-widget-counts","base":"dev","base_sha":"0123456","worktree":"$WT"}
+{"ts":"2026-10-01T10:00:01Z","task":"T12","event":"thread","discord_thread":"$TASK_THREAD"}
+{"ts":"2026-10-01T10:00:02Z","task":"T12","event":"interview-thread","discord_thread":"$INTERVIEW_THREAD"}
+LEDGER
+  echo "{\"dmPolicy\": \"allowlist\", \"allowFrom\": [\"$OWNER_CHAT_ID\"], \"groups\": {}}" \
+    >"$HOME/.claude/channels/discord/access.json"
   stub_script curl <<EOF
 url=\${*: -1}
 if [[ \$url == https://discord.com/api/v10/channels/+([0-9]) ]] &&
   jq -e --arg id "\${url##*/}" '.[\$id]' "$BATS_TEST_TMPDIR/channels.json"; then
+  exit 0
+fi
+if [[ " \$* " == *" -X POST "* && \$url == https://discord.com/api/v10/channels/+([0-9])/@(messages|threads|messages/+([0-9])/threads) ]]; then
+  printf '{"id": "%d", "type": 11}\n' "\$((1570000000000001000 + \$(wc -l <"\$STUB_CALLS/curl.log")))"
   exit 0
 fi
 echo "curl: (7) Failed to connect to discord.com port 443 after 0 ms: Could not connect to server" >&2
@@ -107,13 +133,12 @@ guard_scan_values() {
 }
 
 # Each text of the corpus, its scanner placeholders (GUARD_SCAN) and then its @U+XXXX@ ones filled,
-# copied under the test's directory as
-# GUARD_TEXT_DIR/<slug>.txt (@TEXT_FILE@), and all of them in GUARD_TEXTS, a JSON object from slug
+# copied into the worktree's task directory as GUARD_TEXT_DIR/<slug>.txt (@TEXT_FILE@), and all of them in GUARD_TEXTS, a JSON object from slug
 # to text (@TEXT@); each text ends with a newline, which is added when its file has none.
 guard_texts() {
   [[ -n ${UNTRACED_DEBUG+set} ]] || { untraced guard_texts; return; }
   local files slug body
-  GUARD_TEXT_DIR=$BATS_TEST_TMPDIR/texts GUARD_TEXTS=$BATS_TEST_TMPDIR/texts.json
+  GUARD_TEXT_DIR=$WT/.scratch/task/texts GUARD_TEXTS=$BATS_TEST_TMPDIR/texts.json
   mkdir -p "$GUARD_TEXT_DIR"
   mapfile -t files < <(cd "$GUARD_CORPUS/texts" 2>/dev/null && find . -type f -name '*.txt' | sort)
   if ((${#files[@]} == 0)); then
@@ -272,7 +297,12 @@ plan() {
 # (GUARD_SCAN), then @U+XXXX@. A case with
 # raw sends it as it is, to the entries that take its tool when it names one, else to every entry.
 # A case of the role that no entry takes has "-" for its settings file, and an expect key that
-# names no guard the role runs on it a line of its own with "!" there and that guard:
+# names no guard the role runs on it a line of its own with "!" there and that guard.
+# A case of a scanner's file (scanner_of) is a Bash call of a posting script: after its hooks'
+# lines, which its expect may name as any case's, comes the run of its command, unless its expect
+# names a hook, which blocks the call: "=" for the settings file, the scanner for the guard, the
+# command for the shell line, the scanner's outcome and, for the input, the directory the command
+# runs in, the case's cwd or the worktree:
 # injection_plan <role> <state> <file>...
 injection_plan() {
   local files args role=$1 state=$2 file
@@ -280,7 +310,7 @@ injection_plan() {
   mapfile -t files < <(settings_of "$role")
   mapfile -d '' -t args < <(plan_args "$role")
   for file; do
-    jq -rn --arg role "$role" --arg state "$state" --arg name "${file##*/}" --rawfile corpus "$file" \
+    jq -rn --arg role "$role" --arg state "$state" --arg name "${file##*/}" --arg scanner "$(scanner_of "$file")" --rawfile corpus "$file" \
       --slurpfile texts "$GUARD_TEXTS" --slurpfile scan "$GUARD_SCAN" --arg text_dir "$GUARD_TEXT_DIR" "${args[@]}" "$GUARD_PLAN_DEFS"'
       $corpus | split("\n") | to_entries[] | select(.value != "") | (.key + 1) as $n | (.value | fromjson)
       | select(has("guard") | not)
@@ -291,15 +321,28 @@ injection_plan() {
       | ($seen | map(guard)) as $guards
       | if ($seen | length) == 0 then [$name, $n, $case.id, "-", "", "", "", ""] | map(tostring) | join("\u001f")
         else
-          ($case.expect | keys[] | select(. as $g | $guards | index($g) | not)
+          ($case.expect | keys[] | select(. as $g | ($guards | index($g) | not) and $g != $scanner)
             | [$name, $n, $case.id, "!", ., "", "", ""] | map(tostring) | join("\u001f")),
           ($seen[] | [$name, ($n | tostring), $case.id, (.file | ltrimstr($root + "/")), guard, line,
             ($case.expect[guard] // ""),
             (if $case | has("raw") then $case.raw
              else {hook_event_name: "PreToolUse", session_id: $session, cwd: ($case.cwd // $wt), tool_name: $case.tool,
                tool_input: $case.input} | tojson end)]
-            | join("\u001f"))
+            | join("\u001f")),
+          (select($scanner != "" and ($case.expect | keys - [$scanner] | length) == 0)
+            | [$name, ($n | tostring), $case.id, "=", $scanner, $case.input.command, ($case.expect[$scanner] // ""),
+              ($case.cwd // $wt)] | join("\u001f"))
         end' "${files[@]}"
+  done
+}
+
+# The scanner whose cases the injection <file> holds, by its first line's guard, or nothing when it
+# is a hook's file: scanner_of <file>
+scanner_of() {
+  local guard scanner
+  guard=$(head -n 1 "$1" | jq -r '.guard // empty' 2>/dev/null) || true
+  for scanner in "${GUARD_SCANNERS[@]}"; do
+    [[ $guard != "$scanner" ]] || echo "$scanner"
   done
 }
 
