@@ -237,17 +237,21 @@ coverage_of() {
 
 # Each guard hook entry of <root> that the injection cases do not cover, with what it lacks: a case
 # it refuses, one it could not decide, one it must pass (which the role tests hold to a report of
-# a pass) and a check list: coverage_gaps <root>
+# a pass) and a check list; then each injection file's guard that no entry runs: coverage_gaps <root>
 coverage_gaps() {
-  local role entry guard covered
+  local role entry guard covered entries
   load_checks
   covered=$(for role in "${GUARD_ROLES[@]}"; do coverage_of "$role"; done | sort -u)
+  entries=$(guard_entries "$1")
   while IFS=$'\t' read -r entry guard; do
     grep -qxF "$entry"$'\t'refused <<<"$covered" || echo "$entry: no case it refuses"
     grep -qxF "$entry"$'\t'undecided <<<"$covered" || echo "$entry: no case it could not decide"
     grep -qxF "$entry"$'\t'pass <<<"$covered" || echo "$entry: no case it must pass"
     [[ -n ${CHECKS[$guard]+set} ]] || echo "$entry: $guard has no injection file, so no check list and no report"
-  done < <(guard_entries "$1")
+  done <<<"$entries"
+  for guard in $(printf '%s\n' "${!CHECKS[@]}" | sort); do
+    cut -f2 <<<"$entries" | grep -qxF "$guard" || echo "$guard: an injection file names it, but no guard hook entry runs it"
+  done
 }
 
 # Each outcome of the injection <file>s that is not "refused at <at>" or "could not decide at
@@ -359,7 +363,7 @@ probe.jsonl: no-expect: its expect is not an object'
   assert_equal "$output" ""
 }
 
-@test "a guard hook entry added with no case is named as a gap, in a session's settings or a toolkit's hooks" {
+@test "a guard hook entry added with no case is named as a gap, in a session's settings or a toolkit's hooks, and so is an injection file no entry runs" {
   local copy=$BATS_TEST_TMPDIR/copy file entry
   for file in settings/*.json coordinator.settings.json assistant.settings.json assistant-read.settings.json \
     bin/lib/gate-claude-settings.json toolkits/*/hooks/hooks.json; do
@@ -372,8 +376,14 @@ probe.jsonl: no-expect: its expect is not an object'
   mkdir -p "$copy/toolkits/new/hooks"
   jq -n --argjson e "$entry" '{hooks: {PreToolUse: [$e | .matcher = "Read" | .hooks[0].command = "${CLAUDE_PLUGIN_ROOT}/hooks/other-guard"]}}' \
     >"$copy/toolkits/new/hooks/hooks.json"
+  # An injection file whose guard no entry runs (a typo, or a hook since removed), its one case a
+  # near-miss that every hook passes.
+  printf '%s\n' '{"guard": "comand-guard", "checks": ["arguments"]}' \
+    '{"id": "near-miss", "roles": ["builder"], "tool": "Bash", "input": {"command": "ls"}, "expect": {}}' >"$copy/comand-guard.jsonl"
+  FILES+=("$copy/comand-guard.jsonl")
   REPO_ROOT=$copy run coverage_gaps "$copy"
   assert_equal "$status" 0
+  assert_equal "$(grep comand-guard <<<"$output")" 'comand-guard: an injection file names it, but no guard hook entry runs it'
   # The added Bash entry must pass every builder's Bash case its expect does not name, so it has
   # cases it must pass; no role loads a toolkit's hooks, so no case reaches the toolkit's entry.
   assert_equal "$(grep -e new-guard -e other-guard <<<"$output")" 'settings/worker.json: Bash @TEAM_CODE@/bin/hooks/new-guard: no case it refuses
