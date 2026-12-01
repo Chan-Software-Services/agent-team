@@ -1218,10 +1218,10 @@ def _team_home_git(command, context):
     as empty or an option), by any session but the assistant, the team home's own writer by its
     role: a worker, a topic session and a gate agent, which has no role, are held. One it reads in or into the team home names no allowed way;
     one it cannot read names HOME_GIT_WAY."""
-    if context.role == "assistant" or not context.team_homes:
+    if context.role == "assistant":
         return False
     marked = _marked_git(command, context)
-    if not marked and not _home_git(command):
+    if not marked and not _home_git(command) or not context.team_homes:
         return False
     unread = marked or _split_git(command) or _dropped_git(command) or _unreadable(context)
     for words in _git_heads(command):
