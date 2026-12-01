@@ -145,7 +145,7 @@ Daniel's word, 2026-12-01: whether builders compact earlier, at 120k, than at th
   A task's first builder launch takes the arm opposite to the latest task's on the same model family (Opus, Sonnet), the mark for a family's first, and every later builder launch of the task keeps it, a ticket's, a fix round's, a resume's and one on another model among them.
   A task whose first builder launch came before the trial, or while it was off, stays out of it, at the mark.
 - Each builder launch in the trial logs its arm as `autocompact_arm`, beside its `autocompact`; the builder role's "Compaction" section holds in both arms.
-- The measures: `team-tokens`' builder arms table (`outcomes.builder_arms` in `--json`), per arm its tasks and tickets done, and per ticket its review rounds, CI failures, builder tokens and $w, and compactions.
+- The measures: `team-tokens`' builder arms table (`builder_arms` in `--json`, beside `builder_compactions`), per arm its tasks and tickets done, and per ticket its review rounds, CI failures, builder tokens and $w, and compactions.
   Quality comes first (review rounds and CI failures per ticket), then cost (tokens and compactions per ticket).
 - The end: at about 30 tickets per arm or on 2026-12-08, whichever comes first, the coordinator reports the table to Daniel, who decides; 120k is adopted only if quality is no worse and cost is lower.
 - The abort: from the third day, if the 120k arm averages a full review round more per ticket than the other, or a builder visibly loses its place after a compaction (redoing finished work, losing its ticket), every builder goes back to the mark.
