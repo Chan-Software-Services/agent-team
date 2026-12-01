@@ -89,6 +89,9 @@ cargo_calls() {
   assert_equal "$(cargo_calls | wc -l)" 1
 }
 
+# wall-clock: freshness compares file times, which a test sets through touch -d from the moved
+# clock while the kernel writes a new file's, and the build's stamp, from the real one.
+# bats test_tags=wall-clock
 @test "a teamd older than any of its sources is stale and built again" {
   local source
   for source in crates/teamd/src/main.rs Cargo.toml Cargo.lock rust-toolchain.toml bin/lib/repo-moves.json; do
@@ -105,6 +108,9 @@ cargo_calls() {
   assert_equal "$("$binary")" teamd
 }
 
+# wall-clock: freshness compares file times, which a test sets through touch -d from the moved
+# clock while the kernel writes a new file's, and the build's stamp, from the real one.
+# bats test_tags=wall-clock
 @test "a build that leaves the binary as it was still makes it current, as of the build's start" {
   built stale
   # cargo finds nothing to do: the binary is left with its old time.
@@ -122,6 +128,9 @@ cargo_calls() {
   assert_equal "$output" "target/release/teamd is older than crates/teamd/src/main.rs"
 }
 
+# wall-clock: freshness compares file times, which a test sets through touch -d from the moved
+# clock while the kernel writes a new file's, and the build's stamp, from the real one.
+# bats test_tags=wall-clock
 @test "two callers at once on a stale teamd build it once, the second taking the first's build" {
   built stale
   export CARGO_SECONDS=1
@@ -151,6 +160,9 @@ error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error"
   assert_equal "$stderr" "cannot build teamd: cargo exited 3; the log: $code/target/teamd-build.log; run cargo build --release --locked --bin teamd in $code"
 }
 
+# wall-clock: freshness compares file times, which a test sets through touch -d from the moved
+# clock while the kernel writes a new file's, and the build's stamp, from the real one.
+# bats test_tags=wall-clock
 @test "a build lock held past the wait refuses as teamd being built, building nothing" {
   built stale
   mkdir -p "$code/target"

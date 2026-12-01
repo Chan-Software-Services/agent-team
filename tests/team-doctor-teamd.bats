@@ -42,6 +42,9 @@ built() {
   assert_equal "$output" "PASS teamd: target/release/teamd is not older than its sources"
 }
 
+# wall-clock: freshness compares file times, which a test sets through touch -d from the moved
+# clock while a bare touch writes the real one.
+# bats test_tags=wall-clock
 @test "the teamd line fails on a missing or stale binary, naming the build command, and builds nothing" {
   stub_command cargo
   run_bin -1 team-doctor
