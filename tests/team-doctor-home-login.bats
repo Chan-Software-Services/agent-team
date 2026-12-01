@@ -125,6 +125,25 @@ set_helpers() {
   git -C "${TEAM_HOME:?}" remote set-url --push origin "${url%.git}"
   run_bin -1 team-doctor
   assert_equal "$(line_of 'team home login')" "FAIL team home login: the team home's origin ${url%.git} $not; fix: team-bootstrap"
+  git -C "${TEAM_HOME:?}" remote set-url --push origin "$url"
+  # An origin that holds several URLs, which git remote set-url refuses to overwrite, is named with
+  # the git config command that sets the one.
+  git -C "${TEAM_HOME:?}" config --local --replace-all remote.origin.url "${url%.git}"
+  git -C "${TEAM_HOME:?}" remote set-url --add origin "$url"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of 'team home login')" "FAIL team home login: the team home's origin holds 2 URLs (${url%.git} $url), so git remote set-url cannot set the records repository's, which alone its helpers answer for; fix: git -C $TEAM_HOME config --local --replace-all remote.origin.url $url"
+  git -C "${TEAM_HOME:?}" config --local --replace-all remote.origin.url "$url"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'team home login' | cut -d: -f1)" "PASS team home login"
+  # A global rewrite of the URL, which git remote get-url shows as the other one and git remote
+  # set-url cannot clear, is named with the command that removes it, and running it passes the line.
+  git config --global url.git@github.com:.insteadOf https://github.com/
+  run_bin -1 team-doctor
+  assert_equal "$(line_of 'team home login')" "FAIL team home login: git's config rewrites the team home's origin $url to git@github.com:$RECORDS, which is not the records repository's URL, which alone its helpers answer for; fix: git config --file $HOME/.gitconfig --fixed-value --unset url.git@github.com:.insteadOf https://github.com/"
+  git config --file "$HOME/.gitconfig" --fixed-value --unset url.git@github.com:.insteadOf https://github.com/
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'team home login' | cut -d: -f1)" "PASS team home login"
+  git -C "${TEAM_HOME:?}" remote set-url --push origin "${url%.git}"
   worker_login_off
   run_bin -0 team-doctor
   assert_equal "$(line_of 'team home login' | cut -d: -f1)" "WARN team home login"
