@@ -8,7 +8,7 @@
 //        proto capture [--url <url>] [--engine <engine>]... [--size <size>]... [--selector <css>]
 //                      [--full-page] [--out <dir>]
 //        proto status | proto targets | proto stop
-//        proto selections | proto selection [<id>] [--out <dir>]
+//        proto selections | proto selection [<id>] [--inspect] [--out <dir>]
 //        proto install [--refresh-pins [--series <codename>] [--add <package>]...]
 //   open     starts the host when none runs and opens the window, or moves the one open to the
 //            URL and target as set does (the new one opened and then the old closed, or a resize
@@ -54,9 +54,13 @@
 //            into --out (absolute, new or empty), else <checkout>/.scratch/ui/selection-<id>/ of
 //            the working directory's git checkout (outside one, --out is required), writes its
 //            summary.md there and prints it; a directory already holding that selection is
-//            answered from. A selection is what the window's overlay sent: its element, styles,
-//            pictures, console and network since the page loaded, and accessibility tree. The
+//            answered from. A selection is what the window's overlay or the Inspect source took:
+//            its elements, styles, pictures, console and network, and accessibility tree. The
 //            host keeps the 20 newest, on this machine alone
+//     --inspect  first takes what the Elements panel of the Agent Chrome's DevTools has selected
+//            (right-click, Inspect) on a localhost tab, the visible one first, as a new
+//            selection, source inspect, and copies that one; no <id> beside it. The tab is
+//            neither loaded again, navigated nor sized
 //   install  fetches the pinned browsers into Playwright's cache with playwright-core's own
 //            installer (node servers/node_modules/playwright-core/cli.js install chromium
 //            firefox webkit), never with --with-deps and never under sudo, so no system package
@@ -108,13 +112,13 @@ import { refuseTeamSession } from "../proto/guards.mjs";
 refuseTeamSession();
 
 const { readProject, resolveTarget, targetsText, windowLine } = await import("../proto/catalogue.mjs");
-const { checkout, connect, fetchSelection } = await import("../proto/client.mjs");
+const { checkout, connect, fetchSelection, inspectSelection } = await import("../proto/client.mjs");
 const { defaultOutDir } = await import("../proto/capture.mjs");
 const { checkLocalUrl } = await import("../proto/guards.mjs");
 const { installerPath } = await import("../proto/playwright.mjs");
 const { selectionLines } = await import("../proto/summary.mjs");
 
-const usage = "usage: proto open [<url>] [--target <engine>/<size>] | set <engine>/<size> | capture [--url <url>] [--engine <engine>]... [--size <size>]... [--selector <css>] [--full-page] [--out <dir>] | status | targets | stop | selections | selection [<id>] [--out <dir>] | install [--refresh-pins [--series <codename>] [--add <package>]...]";
+const usage = "usage: proto open [<url>] [--target <engine>/<size>] | set <engine>/<size> | capture [--url <url>] [--engine <engine>]... [--size <size>]... [--selector <css>] [--full-page] [--out <dir>] | status | targets | stop | selections | selection [<id>] [--inspect] [--out <dir>] | install [--refresh-pins [--series <codename>] [--add <package>]...]";
 const fail = (reason, status = 1) => {
   process.stderr.write(`proto: ${reason}\n`);
   process.exit(status);
@@ -223,15 +227,19 @@ async function selections() {
 async function selection(args) {
   let id;
   let outDir;
+  let inspect = false;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--out" && i + 1 < args.length && outDir === undefined) outDir = args[++i];
+    else if (args[i] === "--inspect" && !inspect) inspect = true;
     else if (!args[i].startsWith("-") && id === undefined) id = args[i];
     else fail(usage, 2);
   }
+  if (inspect && id !== undefined) fail(usage, 2);
   const root = checkout();
+  // Checked before anything is inspected, so a refused command stores no selection.
   if (outDir === undefined && root === null) fail("outside a git checkout, proto selection needs --out <an absolute directory>");
   const host = await connect({ start: true });
-  const { summary } = await fetchSelection(host, { id, outDir, root });
+  const { summary } = inspect ? await inspectSelection(host, { outDir, root }) : await fetchSelection(host, { id, outDir, root });
   process.stdout.write(summary);
 }
 

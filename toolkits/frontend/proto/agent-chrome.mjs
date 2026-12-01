@@ -13,6 +13,11 @@
 //                              agent-chrome script
 //   driver.version()           the Chrome's version, from /json/version's Browser at the last
 //                              reading of available(), or null before one answered
+//   driver.address             where the Chrome's DevTools protocol answers, PROTO_AGENT_CHROME_URL
+//   const connection = await driver.attach()
+//                              a connection of its own, attached as open() attaches, which opens
+//                              nothing: connection.tab(id) is the page of the tab with that target
+//                              id, or null; connection.close() detaches, leaving the Chrome as it was
 //   const window = await driver.open(url, target, storageState, hooks)
 //                              attached over the DevTools protocol (Playwright's connectOverCDP,
 //                              with noDefaults, so the Chrome's downloads, focus and media are left
@@ -29,6 +34,9 @@
 //   pointer(body), popup(url), send(message), follow(url), gone
 //                              as launched.mjs's window's; follow has no guard to meet. A reopened
 //                              window keeps the tab's overlay secret and history
+//   window.targetId            the host's tab's target id
+//   await window.tab(id)       the page of the tab with that target id on this window's connection,
+//                              or null
 //   window.resize(target)      the emulation set to the target, the page not loaded again
 //   await window.reopen(url, target, storageState, hooks)
 //                              the same tab, at the target's size and at `url` (loaded again only
@@ -61,6 +69,11 @@ const answerTimeoutMs = 2_000;
 const loadTimeoutMs = 30_000;
 const followTimeoutMs = 10_000;
 
+// noDefaults: Playwright's overrides of an attached default context (its downloads into
+// Playwright's own directory, focus emulation, the colour scheme and other media) stay off
+// Daniel's window.
+const connect = (address) => playwright().chromium.connectOverCDP(address, { timeout: loadTimeoutMs, noDefaults: true });
+
 export function agentChromeDriver({ address = defaultAgentChromeUrl } = {}) {
   const where = new URL(address).host;
   const unavailable = { available: false, reason: `no Agent Chrome answers on ${where}; start it with \`toolkits/frontend/scripts/agent-chrome\`` };
@@ -69,6 +82,7 @@ export function agentChromeDriver({ address = defaultAgentChromeUrl } = {}) {
   let tabId = null;
   return {
     name: "agent-chrome",
+    address,
     capabilities: { sizeBy: "emulation", overlayBeforePageScripts: true, matchedRules: "cdp", navigationGuard: false },
     version: () => version,
     async available() {
@@ -82,15 +96,17 @@ export function agentChromeDriver({ address = defaultAgentChromeUrl } = {}) {
         return unavailable;
       }
     },
+    async attach() {
+      const browser = await connect(address);
+      const [context] = browser.contexts();
+      return { tab: (id) => findTab(context, id), close: () => browser.close() };
+    },
     async open(url, target, _storageState, hooks = {}) {
-      // noDefaults: Playwright's overrides of an attached default context (its downloads into
-      // Playwright's own directory, focus emulation, the colour scheme and other media) stay off
-      // Daniel's window.
-      const browser = await playwright().chromium.connectOverCDP(address, { timeout: loadTimeoutMs, noDefaults: true });
+      const browser = await connect(address);
       let page = null;
       let opened = false;
       const [context] = browser.contexts();
-      const tab = { browser, context, page: null, session: null, owner: null, key: null, history: null };
+      const tab = { browser, context, page: null, id: null, session: null, owner: null, key: null, history: null };
       try {
         page = await findTab(context, tabId);
         if (!page) {
@@ -101,6 +117,7 @@ export function agentChromeDriver({ address = defaultAgentChromeUrl } = {}) {
         const session = await context.newCDPSession(page);
         Object.assign(tab, { page, session, history: watchHistory(page) });
         tabId = (await session.send("Target.getTargetInfo")).targetInfo.targetId;
+        tab.id = tabId;
         await emulate(session, target);
         const handle = makeWindow(tab, hooks, target);
         tab.owner = handle;
@@ -178,6 +195,8 @@ function makeWindow(tab, hooks, target) {
     key: tab.key,
     history: tab.history,
     page: () => page,
+    targetId: tab.id,
+    tab: (id) => findTab(context, id),
     // Closed by someone else, the tab or the Chrome: the host is told, and the window let go.
     lost() {
       if (closed) return;

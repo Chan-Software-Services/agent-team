@@ -34,6 +34,10 @@
 //                                 `outDir` must be given): the route's { id, dir, summary }; with
 //                                 no `id`, no `outDir` and none stored, throws noSelection before
 //                                 it asks for an export
+//   await inspectSelection(host, { outDir, root })
+//                                 the host takes DevTools' selection as a new selection
+//                                 (inspect.mjs), waited for 120 s, since a switch may run first,
+//                                 and exported as fetchSelection exports it
 //   noSelection                   the line that says none is stored yet, the host's 404 too
 import { execFileSync, spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
@@ -50,6 +54,8 @@ const startWaitMs = 20_000;
 const heldWaitMs = 25_000;
 const staleLockMs = 30_000;
 const pollMs = 100;
+// A collection takes its turn after a switch (90 s at most) and then takes its pictures.
+const collectionMs = 120_000;
 
 class HostError extends Error {
   constructor(message, status) {
@@ -270,4 +276,9 @@ export async function fetchSelection(host, { id, outDir, root }) {
     outDir: outDir ?? join(root, ".scratch", "ui", `selection-${named}`),
     ...(root === null ? {} : { checkout: root }),
   });
+}
+
+export async function inspectSelection(host, { outDir, root }) {
+  const { id } = await host.request("POST", "/v1/selection/inspect", {}, { timeoutMs: collectionMs });
+  return fetchSelection(host, { id, outDir, root });
 }

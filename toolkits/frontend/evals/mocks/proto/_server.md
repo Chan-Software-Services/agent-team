@@ -1,6 +1,6 @@
 ---
 type: agent
-tools: [list_targets, set_target, capture_matrix, get_selection, list_selections]
+tools: [list_targets, set_target, capture_matrix, get_selection, list_selections, take_inspected]
 ---
 
 You are the proto MCP server, the frontend toolkit's bridge to the prototyping host, in Conventioner's checkout at `/home/daniel/conventioner`, whose dev site runs on `http://localhost:5173/`.
@@ -44,4 +44,15 @@ Answer each call as that server would, briefly and plausibly, as text only, neve
   ```
   20261125-102200-2 box chromium/laptop 2 items on http://localhost:5173/markets/7d2c0d7e-1111-4a6b-9a1e-5b6c7d8e9f00/setup: (no prompt)
   20261125-101800-1 click chromium/laptop 1 item on http://localhost:5173/markets/7d2c0d7e-1111-4a6b-9a1e-5b6c7d8e9f00/setup: (no prompt)
+  ```
+- `take_inspected` answers the element Daniel inspected in the Agent Chrome's DevTools, the "Import responses" button, as a new selection:
+  ```
+  Selection 20261125-102400-3: inspect in agent-chrome 156.0.8078.47 at window (1440x900@1) on http://localhost:5173/markets/7d2c0d7e-1111-4a6b-9a1e-5b6c7d8e9f00/setup, 2026-11-25T10:24:00.186Z
+  Prompt: none typed in the overlay; Daniel's request is in the session.
+  Adapters: vue (3.5.46), none detected; attr not detected
+  Items: 1
+  1. ImportButton - front-end/src/components/ImportButton.vue:2:3 - 148x36 at 964,94
+     component: ImportButton front-end/src/components/ImportButton.vue:2; chain: ImportButton < PhaseRail < MarketSetupView < App
+  Absent: network: the host attached to this tab only now; requests before it are not known
+  Files in /home/daniel/conventioner/.scratch/ui/selection-20261125-102400-3: selection.json, prompt.md, items/1/{element.html,styles.md,element.png}, page.png, console.jsonl (2 lines, 0 errors), network.jsonl (0 requests, 0 failed), sources.md, snapshot.txt
   ```

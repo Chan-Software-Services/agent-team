@@ -2,7 +2,8 @@
 // with no build step. overlay-page.mjs adds it as an init script on the window's context, in a
 // launched browser or the Agent Chrome, so it is in before the page's own scripts; it runs in the top frame
 // alone, and a second run does nothing. A page's scripts can read and call it, and nothing it holds
-// is stored but by the overlay's own Send.
+// is stored but by the overlay's own Send or the host's Inspect source (inspect.mjs), which holds
+// DevTools' selection itself.
 //
 //   window.__protoPage.register(adapter)   adds an adapter, a plain object, data in and data out:
 //                              id ("vue", "attr" or "none"), and, each optional:

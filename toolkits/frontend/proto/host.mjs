@@ -59,6 +59,12 @@
 //                      or the latest, copied into outDir with its summary.md (summary.mjs), the
 //                      paths given from `checkout`; outDir and checkout absolute; 404 "no
 //                      selection yet; ..." and 404 "no selection <id>; ..."
+//   POST /v1/selection/inspect { prompt? } -> { id, items }: what DevTools' Elements panel has
+//                      selected on a localhost tab of the Agent Chrome (inspect.mjs), collected
+//                      into the store, source inspect, whatever engine the window is on and with
+//                      none open; `prompt` (null or at most 4,000 characters) kept as the words
+//                      typed in the session's stead; 409 inspect.mjs's refusals, in one line,
+//                      and "a selection is already being collected"
 //   POST /v1/stop      { stopped: true }, then it closes its windows, removes the socket and the
 //                      token, and exits 0; SIGTERM, SIGINT and SIGHUP do the same
 //   POST /v1/test/page { action, url? } (PROTO_TEST_SEAM=1 only; 404 without it):
@@ -91,17 +97,19 @@
 // page off localhost included, else the state, { show, engines, sizes, current, switching,
 // status, collapsed, nonce, selecting, lastSelection }; set_target begins a switch as POST
 // /v1/target does, reload reloads the page, collapse sets the collapsed flag the host keeps
-// across reloads and switches, and selection { key, prompt } collects the page's pending
-// selection into the store, answering { id, items } once it is stored. A selection is taken only
-// with `key`, the window's overlay's signature of the state's nonce and the prompt (mac.mjs;
-// `prompt` null or at most 4,000 characters): any other is refused "a selection is sent from the
-// overlay's Send alone" and stores nothing, and the first message so signed spends the nonce,
-// taken or not. The collection runs in the window's queue, one at a time (a second is refused "a
-// selection is already being collected"), none begun while a switch is queued or running ("a
-// switch is already running"); its line in the status ("Sent selection <id>: <n> items" or why it
-// failed) stands until the next selection or the page loads anew, a switch that only resizes the
-// page showing it again. Each change of the state is pushed to the window's page while it is on
-// localhost.
+// across reloads and switches, selection { key, prompt } collects the page's pending selection
+// into the store, answering { id, items } once it is stored, and inspected { key, prompt } does
+// what POST /v1/selection/inspect does for the window's tab alone. Each of those two is taken
+// only with `key`, the window's overlay's signature of the state's nonce, the type and the
+// prompt (mac.mjs; `prompt` null or at most 4,000 characters): any other is refused "a selection
+// is sent from the overlay's Send alone" and stores nothing, and the first message so signed
+// spends the nonce, taken or not.
+// A collection, a message's or the route's, runs in the window's queue, one at a time (a second
+// is refused "a selection is already being collected"), no message's begun while a switch is
+// queued or running ("a switch is already running"); while it runs the status says "Collecting
+// selection...", and its line there ("Sent selection <id>: <n> items" or why it failed) stands
+// until the next selection or the page loads anew, a switch that only resizes the page showing it
+// again. Each change of the state is pushed to the window's page while it is on localhost.
 // A window whose page or browser Daniel closes is dropped (status's window null, "no window")
 // while the host runs on; `proto open` opens a new one.
 // An error answers { error: "<one line>" }: 400 a bad body, target or URL (one off localhost is
@@ -134,6 +142,7 @@ import { agentChromeDriver, defaultAgentChromeUrl } from "./agent-chrome.mjs";
 import { planCapture, prepareOutDir, runCapture } from "./capture.mjs";
 import { collect } from "./collector.mjs";
 import { firstLine } from "./first-line.mjs";
+import { takeInspected } from "./inspect.mjs";
 import { launchedDriver } from "./launched.mjs";
 import { checkMac, mintNonce } from "./mac.mjs";
 import { selectionStore } from "./payload.mjs";
@@ -318,23 +327,30 @@ const messages = {
     pushState();
     return overlayState();
   },
-  selection: (message, record) => {
-    checkMessage(message, ["key", "prompt"]);
-    if (record !== current) throw new Refusal(409, "this page is not the prototyping window's");
-    const { key, prompt } = message;
-    const words = prompt === null || (typeof prompt === "string" && prompt.length <= promptLimit);
-    if (!words || !checkMac(record.handle.key, record.nonce, "selection", prompt, key)) throw new Refusal(400, "a selection is sent from the overlay's Send alone");
-    // The nonce is spent on the first message signed with it, taken or not, so a page can hold
-    // none back to hand over later. A refused one's successor goes with the state pushed when the
-    // collection or the switch that refused it ends.
-    record.nonce = mintNonce();
-    if (selecting) throw new Refusal(409, "a selection is already being collected");
-    if (switching > 0) throw new Refusal(409, "a switch is already running");
-    return select(record, prompt);
-  },
+  selection: (message, record) => select(record, signed(message, record)),
+  inspected: (message, record) => inspect(signed(message, record), record),
 };
 
+// The words of a `selection` or `inspected` message to be collected now; throws a refusal for any
+// other.
+function signed(message, record) {
+  checkMessage(message, ["key", "prompt"]);
+  if (record !== current) throw new Refusal(409, "this page is not the prototyping window's");
+  const { type, key, prompt } = message;
+  if (!fits(prompt) || !checkMac(record.handle.key, record.nonce, type, prompt, key)) throw new Refusal(400, "a selection is sent from the overlay's Send alone");
+  // The nonce is spent on the first message signed with it, taken or not, so a page can hold
+  // none back to hand over later. A refused one's successor goes with the state pushed when the
+  // collection or the switch that refused it ends.
+  record.nonce = mintNonce();
+  if (selecting) throw new Refusal(409, alreadyCollecting);
+  if (switching > 0) throw new Refusal(409, "a switch is already running");
+  return prompt;
+}
+
 const promptLimit = 4_000;
+// Whether `prompt` is a selection's words, or null for none.
+const fits = (prompt) => prompt === null || (typeof prompt === "string" && prompt.length <= promptLimit);
+const alreadyCollecting = "a selection is already being collected";
 
 // The test seam's holds of a collection, by step: { reached, reach, released, release }.
 const holds = new Map();
@@ -345,17 +361,22 @@ async function holdAt(step) {
   await hold.released;
 }
 
-// The window `record`'s pending selection collected into the store, in the window's queue.
-async function select(record, prompt) {
+const collectingLine = "Collecting selection...";
+
+// One selection collected into the store, in the window's queue: `collection(window)`, the window
+// open at its turn or null, answers the one stored. That window's status says how it went.
+async function gather(collection) {
   selecting = true;
   collectionLine = null;
-  statusLine = "Collecting selection...";
+  // A switch under way says its own line.
+  if (switching === 0) statusLine = collectingLine;
   pushState();
   let line = null;
+  let window = null;
   try {
     const stored = await queued(() => {
-      if (current !== record) throw new Refusal(409, "the window changed before the selection was collected");
-      return store.add(({ dir: into, id, time }) => collect(record.handle.page(), record.driver, { dir: into, id, time, target: record.target, prompt, history: record.handle.history, step: holdAt }));
+      window = current;
+      return collection(window);
     });
     lastSelection = stored;
     line = `Sent selection ${stored.id}: ${counted(stored.items, "item")}`;
@@ -365,10 +386,43 @@ async function select(record, prompt) {
     throw error;
   } finally {
     selecting = false;
-    if (current === record) collectionLine = line;
-    // A switch under way says its own line.
+    if (current === window) collectionLine = line;
     if (switching === 0) statusLine = line;
     pushState();
+  }
+}
+
+// The window a selection's message came from is still the one open at its turn.
+function checkWindow(window, record) {
+  if (window !== record) throw new Refusal(409, "the window changed before the selection was collected");
+}
+
+// The window `record`'s pending selection.
+const select = (record, prompt) => gather((window) => {
+  checkWindow(window, record);
+  return store.add(({ dir: into, id, time }) => collect(record.handle.page(), record.driver, { dir: into, id, time, target: record.target, prompt, history: record.handle.history, step: holdAt }));
+});
+
+// The element the Agent Chrome's DevTools has selected (inspect.mjs): on any localhost tab, or,
+// for the toolbar of the window `record`, on its tab alone.
+const inspect = (prompt, record = null) => gather((window) => {
+  if (record) checkWindow(window, record);
+  return store.add(({ dir: into, id, time }) => takeInspected(
+    drivers.get("agent-chrome"),
+    { window: window?.driver.name === "agent-chrome" ? window : null, ownTabOnly: record !== null },
+    ({ page, driver, target, history }) => collect(page, driver, { dir: into, id, time, target, prompt, history, step: holdAt }),
+  ));
+});
+
+async function inspectRoute(body) {
+  checkBody(body, ["prompt"]);
+  const prompt = body.prompt ?? null;
+  if (!fits(prompt)) throw new Refusal(400, `prompt must be a string of at most ${promptLimit} characters, or null`);
+  if (selecting) throw new Refusal(409, alreadyCollecting);
+  try {
+    return await inspect(prompt);
+  } catch (error) {
+    throw new Refusal(409, firstLine(error));
   }
 }
 
@@ -440,7 +494,7 @@ function switched(target, operation) {
   const done = async (error) => {
     switching--;
     if (error) statusLine = error instanceof Refusal ? error.message : firstLine(error);
-    else if (switching === 0) statusLine = collectionLine;
+    else if (switching === 0) statusLine = selecting ? collectingLine : collectionLine;
     await readToolbarEngines();
     pushState();
   };
@@ -660,6 +714,7 @@ const routes = {
   "POST /v1/capture": capture,
   "GET /v1/selections": async () => ({ selections: store.list() }),
   "POST /v1/selection/export": exportStored,
+  "POST /v1/selection/inspect": inspectRoute,
   "POST /v1/reload": async (body) => {
     checkBody(body, []);
     return reload();

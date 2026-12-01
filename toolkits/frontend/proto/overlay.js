@@ -29,6 +29,9 @@
 //                                trimmed and cut at 4,000 characters, or null when empty. Sent only
 //                                by a trusted click on "Send", or a trusted Ctrl+Enter or
 //                                Meta+Enter in "Prompt"
+//   inspected { key, prompt }    what DevTools' Elements panel has selected on this tab sent, with
+//                                the words typed for a selection, signed and answered as
+//                                `selection` is. Sent only by a trusted click on "Inspected"
 // The state: { show: true, engines: [{ name, available, reason }], sizes: [{ id, width, height,
 // scale }], current: { engine, size, width, height, scale }, switching, status, collapsed, nonce,
 // selecting, lastSelection }.
@@ -44,8 +47,8 @@
 //             window's own size when no listed one, "window" on agent-chrome, and "Custom...",
 //             which shows "Width", "Height" and "Scale" and "Apply")
 //   reload    the "Reload" button
-//   select    the "Click" and "Box" toggles (aria-pressed), one on at a time, and "Clear", enabled
-//             while a selection is pending, a row of their own
+//   select    the "Click" and "Box" toggles (aria-pressed), one on at a time, "Clear", enabled
+//             while a selection is pending, and on agent-chrome "Inspected", a row of their own
 //   send      the "Prompt" box and "Send", while a selection is pending
 //   collapse  the "Hide toolbar" button; collapsed, the toolbar is one "proto" button that shows
 //             it again
@@ -54,7 +57,7 @@
 //             selection ("2 items selected (3 more not taken)") or an error's one line; a host line
 //             shown before a selection stays out until the host says another; empty when idle
 // While a switch runs every control but "Hide toolbar" is disabled; while a selection is collected,
-// "Click", "Box", "Clear", "Prompt" and "Send".
+// "Click", "Box", "Clear", "Inspected", "Prompt" and "Send".
 // A mode: a layer over the viewport in the shadow root takes the pointer (cursor crosshair), the
 // app getting no pointer, mouse or touch event of it, a wheel still scrolling. In Click mode the
 // element under the pointer is outlined with the kit's label, and a click holds it. In Box mode a
@@ -62,7 +65,7 @@
 // covers; a drag under 4 pixels both ways selects nothing. A selection ends the mode, and while it
 // is pending each of its items is outlined with its number. Escape or "Clear" ends the mode and
 // drops the pending selection and the words in "Prompt", as do a switch and "Hide toolbar". A
-// "Send" that fails drops the selection and keeps the words for the next one. A new press of the
+// "Send" or "Inspected" that fails drops the selection and keeps the words for the next one. A new press of the
 // main button ends one whose release never came. The keys typed in "Prompt", and the Escape that
 // drops a selection or a mode, reach none of the page's key listeners, their releases neither.
 (() => {
@@ -264,13 +267,14 @@
   // No selection is made or sent while a switch runs or a selection is collected.
   const locked = (view) => view.switching || view.selecting;
 
-  // "Send": a trusted click or Ctrl+Enter alone sends, signed for this state's nonce.
-  async function submit(event) {
+  // "Send" (`type` "selection", the pending one) and "Inspected" (`type` "inspected", DevTools'):
+  // a trusted click or Ctrl+Enter alone sends, signed for this state's nonce.
+  async function submit(event, type) {
     const { nonce } = state;
-    if (!event.isTrusted || !pending || locked(state) || sending === nonce) return;
+    if (!event.isTrusted || (type === "selection" && !pending) || locked(state) || sending === nonce) return;
     sending = nonce;
     const prompt = prompted();
-    const answer = await ask({ type: "selection", key: sign(nonce, "selection", prompt), prompt });
+    const answer = await ask({ type, key: sign(nonce, type, prompt), prompt });
     if (sending === nonce) sending = null;
     if (answer?.id) {
       pending = null;
@@ -369,7 +373,7 @@
       draw(state);
     } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
-      submit(event);
+      submit(event, "selection");
     }
   }, true);
   for (const type of ["keypress", "keyup"]) listen(window, type, (event) => {
@@ -421,6 +425,14 @@
   };
 
   const sizeText = (size) => (size.scale === 1 ? `${size.width}x${size.height}` : `${size.width}x${size.height}@${size.scale}`);
+
+  // A button that sends a selection, of `type`.
+  const sender = (type, props, view) => {
+    const button = element("button", { type: "button", ...props, disabled: locked(view) });
+    // Put on the button itself, never among element()'s props.
+    listen(button, "click", (event) => submit(event, type));
+    return button;
+  };
 
   // Each section: a function of the state, returning its elements.
   const sections = {
@@ -531,14 +543,13 @@
           draw(state);
         },
       }),
+      ...(view.current.engine === "agent-chrome" ? [sender("inspected", { text: "Inspected", title: "Send what DevTools' Elements panel has selected on this tab" }, view)] : []),
     ])],
     send: (view) => {
       if (!pending) return [];
       promptBox ??= element("textarea", { "aria-label": "Prompt", placeholder: "What should change?", rows: 2 });
       promptBox.disabled = locked(view);
-      const button = element("button", { type: "button", class: "primary", text: "Send", title: "Send the selection (Ctrl+Enter in the prompt)", disabled: locked(view) });
-      // Put on the button itself, never among element()'s props.
-      listen(button, "click", submit);
+      const button = sender("selection", { class: "primary", text: "Send", title: "Send the selection (Ctrl+Enter in the prompt)" }, view);
       return [element("div", { class: "group send" }, [promptBox, button])];
     },
     collapse: () => [element("button", {

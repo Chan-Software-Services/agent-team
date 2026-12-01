@@ -31,6 +31,11 @@
 //   list_selections               read-only: the lines `proto selections` prints, without their
 //                                 "proto: " (summary.mjs's selectionLines): "no selections" with
 //                                 none
+//   take_inspected                the element DevTools' Elements panel has selected in the Agent
+//                                 Chrome, collected by the host as a new selection (inspect.mjs)
+//                                 and exported as get_selection exports one, as `proto selection
+//                                 --inspect` does (client.mjs's inspectSelection); answers its
+//                                 summary
 // It answers paths rather than images, since a matrix of 15 would pass Claude Code's MCP output
 // budget; the session reads the files it needs. The project file is the working directory's
 // checkout's .proto.json, sent with every open and capture as the CLI sends it.
@@ -40,7 +45,7 @@
 // A refusal or a failure is a tool error whose text is one line: the host's own (a bad target,
 // a URL off localhost, an unavailable engine, no such selection), the client's (a host that
 // cannot start, naming host.log), the project file's, or, outside a git checkout, the line of
-// capture_matrix or get_selection naming the CLI command that takes --out.
+// capture_matrix, get_selection or take_inspected naming the CLI command that takes --out.
 //
 // It refuses to start in a team session (AGENT_TEAM_ROLE set), exit 1 with the gate's line on
 // stderr, before anything is read, and each tool call checks the gate again before it reaches
@@ -53,7 +58,7 @@ import { refuseTeamSession, teamSessionRefusal } from "./guards.mjs";
 refuseTeamSession();
 
 const { readProject, targetsText, windowLine } = await import("./catalogue.mjs");
-const { checkout, connect, fetchSelection } = await import("./client.mjs");
+const { checkout, connect, fetchSelection, inspectSelection } = await import("./client.mjs");
 const { defaultOutDir } = await import("./capture.mjs");
 const { selectionLines } = await import("./summary.mjs");
 const { serversDir } = await import("./playwright.mjs");
@@ -178,6 +183,18 @@ const tools = [
       const host = await connect({ start: true });
       const { selections } = await host.request("GET", "/v1/selections");
       return { text: selectionLines(selections).join("\n") };
+    },
+  },
+  {
+    name: "take_inspected",
+    description: `Take the element Daniel inspected: the one selected in the Elements panel of the Agent Chrome's DevTools (right-click it, Inspect), on any localhost tab, the visible one first. The host collects it as a new selection, source inspect, and writes it into .scratch/ui/selection-<id>/ of the session's git checkout; answers its summary, as get_selection does. The tab is neither loaded again, navigated nor sized. Refused, in one line, when no Agent Chrome answers or nothing is selected there. Starts the host when none runs. ${pageData}`,
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    async run() {
+      const root = checkout();
+      if (root === null) throw noCheckout("take_inspected", "proto selection --inspect");
+      const host = await connect({ start: true });
+      return { text: (await inspectSelection(host, { root })).summary };
     },
   },
 ];

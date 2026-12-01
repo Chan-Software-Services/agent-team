@@ -16,7 +16,8 @@
 //                                             the page's, but for Firefox, whose picture of a
 //                                             zoomed page is its full size
 //                                styles       each item's styles.md (styles.mjs, 10 s each)
-//                                history      console.jsonl and network.jsonl (10 s)
+//                                history      console.jsonl and network.jsonl (10 s), and what
+//                                             the history cannot know named absent
 //                                snapshot     snapshot.txt, the body's accessibility snapshot (10 s)
 //                                adapters     the host's side of the adapters (adapters.mjs): what
 //                                             the page lacks for one, and the files the items'
@@ -198,6 +199,7 @@ export async function collect(page, driver, { dir, id, time, target, prompt, his
 
   await step("history");
   const past = await attempt(["console.jsonl", "network.jsonl"], "the console and network history", stepMs, () => history.read());
+  for (const { part, reason } of history.absent) miss(part, reason);
   const lines = (entries) => entries.map((entry) => `${JSON.stringify(entry)}\n`).join("");
   writeFile(dir, "console.jsonl", lines(past?.value.console ?? []));
   writeFile(dir, "network.jsonl", lines(past?.value.network ?? []));
@@ -246,8 +248,7 @@ export async function collect(page, driver, { dir, id, time, target, prompt, his
     capabilities: {
       matchedRules: driver.capabilities.matchedRules,
       cssLines: false,
-      consoleSince: past?.value.consoleSince ?? "load",
-      networkSince: past?.value.networkSince ?? "load",
+      ...history.since,
       screenshots: shots.size > 0,
       overlayBeforePageScripts: driver.capabilities.overlayBeforePageScripts,
     },

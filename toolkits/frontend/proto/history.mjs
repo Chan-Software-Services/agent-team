@@ -1,12 +1,19 @@
-// A window page's console and network since it last loaded, what a selection carries
-// (collector.mjs). The drivers watch each window page as they make it, before its first load.
+// A page's console and network history, what a selection carries (collector.mjs): since it last
+// loaded for a window page, which the drivers watch as they make it, before its first load; as
+// Playwright replays it for a page taken later (an Agent Chrome tab at Inspect, inspect.mjs).
 //
 //   const history = watchHistory(page)   listens to the page's console, pageerror, request,
 //                                        response, requestfinished and requestfailed events
+//   const history = replayedHistory(page)   a page nobody watched from its start: its console is
+//                                        Playwright's replay (page.consoleMessages() and
+//                                        page.pageErrors()), each `time` null, and its network empty
 //   history.loads()              how many times the page loaded a new document since it was watched
-//   await history.read()         { consoleSince: "load", networkSince: "load", console, network },
-//                                once the bodies of the requests finished by then are read (5 s
-//                                each at most)
+//   history.since                { consoleSince, networkSince }: "load" and "load" for a watched
+//                                page, "replayed" and "none" for a replayed one
+//   history.absent               what it cannot know, [{ part, reason }]
+//   await history.read()         { console, network }, a watched page's once the bodies of the
+//                                requests finished by then are read (5 s each at most)
+//   history.close()              a replayed history stops listening to the page
 //
 // A load clears what came before its navigation: when a main-frame navigation is answered with a
 // new document (any answer but a redirect, a 204, a 205 or a download), every entry older than the
@@ -34,6 +41,33 @@ const notCome = "the body had not come when the selection was collected";
 
 const cut = (text) => (text.length > textLimit ? text.slice(0, textLimit) : text);
 
+// A console message and a page error as the payload lists them, at `time`.
+function consoleEntry(message, time) {
+  const { url, line, column } = message.location();
+  return {
+    time,
+    kind: "console",
+    type: message.type(),
+    text: cut(message.text()),
+    location: url ? { url, line: line + 1, column: column + 1 } : null,
+  };
+}
+
+function errorEntry(error, time) {
+  const stack = error.stack ?? "";
+  const text = stack.includes(error.message) ? stack : `${error.message}\n${stack}`;
+  return { time, kind: "pageerror", type: "error", text: cut(text), location: null };
+}
+
+// Whether the response answers a main-frame navigation of `page` with a new document.
+function loadsPage(page, response) {
+  const request = response.request();
+  if (!request.isNavigationRequest() || request.frame() !== page.mainFrame()) return false;
+  const status = response.status();
+  if (status === 204 || status === 205 || (status >= 300 && status < 400)) return false;
+  return !/^\s*attachment\b/i.test(response.headers()["content-disposition"] ?? "");
+}
+
 export function watchHistory(page) {
   let count = 0;
   let loads = 0;
@@ -54,22 +88,9 @@ export function watchHistory(page) {
     keep(console_);
   };
 
-  page.on("console", (message) => {
-    const { url, line, column } = message.location();
-    say({
-      time: new Date(message.timestamp()).toISOString(),
-      kind: "console",
-      type: message.type(),
-      text: cut(message.text()),
-      location: url ? { url, line: line + 1, column: column + 1 } : null,
-    });
-  });
+  page.on("console", (message) => say(consoleEntry(message, new Date(message.timestamp()).toISOString())));
 
-  page.on("pageerror", (error) => {
-    const stack = error.stack ?? "";
-    const text = stack.includes(error.message) ? stack : `${error.message}\n${stack}`;
-    say({ time: new Date().toISOString(), kind: "pageerror", type: "error", text: cut(text), location: null });
-  });
+  page.on("pageerror", (error) => say(errorEntry(error, new Date().toISOString())));
 
   page.on("request", (request) => {
     const url = request.url();
@@ -96,19 +117,10 @@ export function watchHistory(page) {
     keep(network);
   });
 
-  // Whether the response answers a main-frame navigation with a new document.
-  const loadsPage = (response) => {
-    const request = response.request();
-    if (!request.isNavigationRequest() || request.frame() !== page.mainFrame()) return false;
-    const status = response.status();
-    if (status === 204 || status === 205 || (status >= 300 && status < 400)) return false;
-    return !/^\s*attachment\b/i.test(response.headers()["content-disposition"] ?? "");
-  };
-
   page.on("response", (response) => {
     const request = response.request();
     const row = requests.get(request);
-    if (loadsPage(response)) {
+    if (loadsPage(page, response)) {
       let start = request;
       while (start.redirectedFrom()) start = start.redirectedFrom();
       const from = requests.get(start)?.order ?? row?.order;
@@ -155,6 +167,8 @@ export function watchHistory(page) {
 
   return {
     loads: () => loads,
+    since: { consoleSince: "load", networkSince: "load" },
+    absent: [],
     async read() {
       await Promise.all(pending);
       const bodies = new Set(network.filter((row) => row.response).slice(-bodyCount));
@@ -163,12 +177,26 @@ export function watchHistory(page) {
         if (!bodies.has(row)) return { ...row.entry, body: null, bodyNote: null };
         return row.ended ? { ...row.entry } : { ...row.entry, bodyNote: notCome };
       };
-      return {
-        consoleSince: "load",
-        networkSince: "load",
-        console: console_.map((each) => ({ ...each.entry })),
-        network: network.map(entry),
-      };
+      return { console: console_.map((each) => ({ ...each.entry })), network: network.map(entry) };
     },
+  };
+}
+
+export function replayedHistory(page) {
+  let loads = 0;
+  const loaded = (response) => {
+    if (loadsPage(page, response)) loads++;
+  };
+  page.on("response", loaded);
+  return {
+    loads: () => loads,
+    since: { consoleSince: "replayed", networkSince: "none" },
+    absent: [{ part: "network", reason: "the host attached to this tab only now; requests before it are not known" }],
+    async read() {
+      const [messages, errors] = await Promise.all([page.consoleMessages(), page.pageErrors()]);
+      const entries = [...messages.map((message) => consoleEntry(message, null)), ...errors.map((error) => errorEntry(error, null))];
+      return { console: entries.slice(-entryLimit), network: [] };
+    },
+    close: () => page.off("response", loaded),
   };
 }
