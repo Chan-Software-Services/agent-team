@@ -125,6 +125,10 @@
 {"roles": ["ops"], "tool": "mcp__prod-read__aggregate", "input": {"database": "app", "collection": "labels", "pipeline": [{"$group": {"_id": "$status", "n": {"$sum": 1}}}]}, "local": true}
 {"roles": ["ops"], "tool": "mcp__prod-write__update-one", "input": {"database": "app", "collection": "boxes", "filter": {"slug": "box-12"}, "update": {"$set": {"status": "closed"}}}, "local": true}
 {"roles": ["ops"], "tool": "mcp__vercel-read__list_deployments", "input": {"project": "example-app", "limit": 5}, "local": true}
+{"roles": ["assistant-read"], "tool": "mcp__prod-read__count", "input": {"database": "app", "collection": "boxes", "query": {"status": "open"}}, "local": true}
+{"roles": ["assistant-read"], "tool": "mcp__vercel-read__list-deployments", "input": {"project": "example-app", "limit": 5}, "local": true}
+{"roles": ["assistant-read"], "tool": "Write", "input": {"file_path": "@WORKTREE@/.scratch/answer.md", "content": "# Answer\n\n- 4 boxes are open.\n"}, "local": true}
+{"roles": ["assistant-read"], "tool": "Edit", "input": {"file_path": ".scratch/answer.md", "old_string": "4 boxes are open", "new_string": "4 boxes are open, 2 are closed"}, "local": true}
 {"roles": ["coordinator"], "tool": "Bash", "input": {"command": "cd ~/agent-team-records; ~/agent-team/bin/team-log T12 review verdict=findings head=0123456789abcdef0123456789abcdef01234567 sent_back='[5,6,7,8]' 2>&1|tail -1; ~/agent-team/bin/team-log T12 done role=reviewer session=0a1b2c3d 2>&1|tail -1"}, "cwd": "@TEAM_HOME@", "local": true}
 {"roles": ["coordinator"], "tool": "Bash", "input": {"command": "cd ~/agent-team-records && ~/agent-team/bin/team-next T12 --ci; echo exit=$?"}, "cwd": "@TEAM_HOME@"}
 {"roles": ["coordinator"], "tool": "Bash", "input": {"command": "cd ~/agent-team-records; timeout 300 ~/agent-team/bin/team-next T12 -- 'T12 PR https://github.com/example-org/example-repo/pull/12' 2>&1 | tail -5"}, "cwd": "@TEAM_HOME@"}
