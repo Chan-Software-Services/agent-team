@@ -39,6 +39,9 @@ Every later line is a case, an object of these fields and no other:
   `<at>` is a check of the guard's list, or `<check>:<row>` for the row that refused inside it (`rules:force-push`).
   Every hook the role runs on the call that the object does not name must pass in silence; `{}` is a near-miss, which every hook must pass.
   No outcome passes a call with a check unrun: a check a guard cannot run is a refusal.
+  An outcome of any other form fails the corpus, named by its file and case.
+
+Every PreToolUse hook entry with `"onFailure": "block"`, in every settings file a session or a toolkit loads, must be reached by a case it refuses, a case it could not decide and a case it must pass, and its guard must have an injection file, so a new guard hook cannot ship without cases.
 
 ## What a guard says
 

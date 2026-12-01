@@ -10,7 +10,8 @@
 # get command-guard's outcome there. Each refusal must still end with its checks line when python3
 # fails, when jq fails, and with no team home: the bash implementation's faults, which stay here,
 # out of the corpus. tests/fixtures/guard-corpus/README.md is the corpus's format; the tests below
-# also hold the corpus to it and to fixtures.
+# also hold the corpus to it and to fixtures, and hold every guard hook entry of every settings
+# file, a toolkit's included, to a case it refuses, one it could not decide and one it must pass.
 
 load helpers/common
 load helpers/guard-corpus
@@ -207,12 +208,64 @@ faults_for() {
   return "$failed"
 }
 
+# Each PreToolUse hook entry with "onFailure": "block" of every settings file a session or a
+# toolkit loads, in <root>, one a line: "<file>: <matcher> <command> <args>", a tab and its guard:
+# guard_entries <root>
+guard_entries() {
+  (cd "$1" && jq -r '.hooks.PreToolUse // [] | .[] | .matcher as $m | .hooks[] | select(.onFailure == "block")
+    | "\(input_filename): \($m // "") \(.command)\(.args // [] | map(" " + .) | join(""))\t\(.command | gsub("\""; "") | split(" ")[0] | split("/")[-1])"' \
+    settings/*.json coordinator.settings.json assistant.settings.json assistant-read.settings.json \
+    bin/lib/gate-claude-settings.json toolkits/*/hooks/hooks.json) | sort -u
+}
+
+# What the injection cases ask of each hook entry a <role>'s settings run, one a line: the entry as
+# guard_entries names it, a tab and "refused", "undecided" or "pass" for its guard's outcome in a
+# case that reaches it: coverage_of <role>
+coverage_of() {
+  local role=$1 files args
+  mapfile -t files < <(settings_of "$role")
+  mapfile -d '' -t args < <(plan_args "$role")
+  jq -rn --arg role "$role" --slurpfile cases <(jq -c 'select(has("guard") | not)' "${FILES[@]}") "${args[@]}" "$GUARD_PLAN_DEFS"'
+    $entries[] as $e | ($e | guard) as $g
+    | $cases[] | select(.roles | index($role)) | . as $c
+    | select(($c | has("tool") | not) or ($e.matcher | takes($c.tool)))
+    | (.expect[$g] // "" | if . == "" then "pass" elif startswith("refused at ") then "refused"
+        elif startswith("could not decide at ") then "undecided" else empty end) as $kind
+    | "\($e.file | ltrimstr($root + "/")): \($e.matcher // "") \($e.command)\($e.args | map(" " + .) | join(""))\t\($kind)"' \
+    "${files[@]}" | sort -u
+}
+
+# Each guard hook entry of <root> that the injection cases do not cover, with what it lacks: a case
+# it refuses, one it could not decide, one it must pass (which the role tests hold to a report of
+# a pass) and a check list: coverage_gaps <root>
+coverage_gaps() {
+  local role entry guard covered
+  load_checks
+  covered=$(for role in "${GUARD_ROLES[@]}"; do coverage_of "$role"; done | sort -u)
+  while IFS=$'\t' read -r entry guard; do
+    grep -qxF "$entry"$'\t'refused <<<"$covered" || echo "$entry: no case it refuses"
+    grep -qxF "$entry"$'\t'undecided <<<"$covered" || echo "$entry: no case it could not decide"
+    grep -qxF "$entry"$'\t'pass <<<"$covered" || echo "$entry: no case it must pass"
+    [[ -n ${CHECKS[$guard]+set} ]] || echo "$entry: $guard has no injection file, so no check list and no report"
+  done < <(guard_entries "$1")
+}
+
+# Each outcome of the injection <file>s that is not "refused at <at>" or "could not decide at
+# <at>", one a line, named by its file and case: bad_outcomes <file>...
+bad_outcomes() {
+  jq -Rr 'try fromjson catch empty | select(type == "object" and (has("guard") | not))
+    | "\(input_filename | split("/") | last): \(.id // "no id")" as $where
+    | if .expect | type != "object" then "\($where): its expect is not an object"
+      else .expect | to_entries[]
+        | select(.value | type != "string" or (test("^(refused|could not decide) at [a-z0-9-]+(:[a-z0-9-]+)?$") | not))
+        | "\($where): \(.key) \(.value | tojson)" end' "$@"
+}
+
 @test "each injection file's first line names its guard and its checks, and every case has the format's fields and no other" {
   local file
   for file in "${FILES[@]}"; do
     run jq -rn --arg name "$(basename "$file" .jsonl)" --rawfile corpus "$file" '
       def id: type == "string" and test("^[a-z0-9-]+$");
-      def at: test("^(refused|could not decide) at [a-z0-9-]+(:[a-z0-9-]+)?$");
       def bad_case: type != "object"
         or (keys - ["cwd", "expect", "id", "input", "raw", "roles", "state", "text", "tool"]) != []
         or (.id | id | not)
@@ -224,7 +277,8 @@ faults_for() {
         or (has("tool") and (.tool | type != "string" or . == ""))
         or (has("cwd") and (.cwd | type != "string"))
         or (has("state") and ([.state] - $states != []))
-        or (.expect | type != "object" or ([.[] | type == "string" and at] | all | not))
+        # The next test holds each outcome to its form.
+        or (.expect | type != "object")
         # Only tests/guard-corpus.bats starts the gate process, so no injection case holds its pid.
         or (tostring | contains("@GATE_PID@"));
       $corpus | split("\n") | map(select(. != "")) | to_entries[]
@@ -239,6 +293,30 @@ faults_for() {
     assert_equal "$output" ""
   done
   ((${#FILES[@]} > 0))
+}
+
+@test "every outcome is refused at or could not decide at a check, so no case expects a pass with a check unrun" {
+  run bad_outcomes "${FILES[@]}"
+  assert_equal "$status" 0
+  assert_equal "$output" ""
+}
+
+@test "an outcome of any other form is named by its file and case" {
+  local probe=$BATS_TEST_TMPDIR/probe.jsonl
+  cat >"$probe" <<'JSONL'
+{"guard": "command-guard", "checks": ["arguments", "rules"]}
+{"id": "good", "roles": ["builder"], "tool": "Bash", "input": {"command": "ls"}, "expect": {"command-guard": "could not decide at rules"}}
+{"id": "passes", "roles": ["builder"], "tool": "Bash", "input": {"command": "ls"}, "expect": {"command-guard": "passed"}}
+{"id": "skipped", "roles": ["builder"], "tool": "Bash", "input": {"command": "ls"}, "expect": {"command-guard": "refused at rules, skipped triggers"}}
+{"id": "not-text", "roles": ["builder"], "tool": "Bash", "input": {"command": "ls"}, "expect": {"command-guard": 2}}
+{"id": "no-expect", "roles": ["builder"], "tool": "Bash", "input": {"command": "ls"}}
+JSONL
+  run bad_outcomes "$probe"
+  assert_equal "$status" 0
+  assert_equal "$output" 'probe.jsonl: passes: command-guard "passed"
+probe.jsonl: skipped: command-guard "refused at rules, skipped triggers"
+probe.jsonl: not-text: command-guard 2
+probe.jsonl: no-expect: its expect is not an object'
 }
 
 @test "each case's id is unique in its file, and each outcome of a guard with a file names a check of its list" {
@@ -273,6 +351,38 @@ faults_for() {
       assert_equal "$output" ""
     done
   done
+}
+
+@test "every guard hook entry of every settings file has a case it refuses, one it could not decide and one it must pass" {
+  run coverage_gaps "$REPO_ROOT"
+  assert_equal "$status" 0
+  assert_equal "$output" ""
+}
+
+@test "a guard hook entry added with no case is named as a gap, in a session's settings or a toolkit's hooks" {
+  local copy=$BATS_TEST_TMPDIR/copy file entry
+  for file in settings/*.json coordinator.settings.json assistant.settings.json assistant-read.settings.json \
+    bin/lib/gate-claude-settings.json toolkits/*/hooks/hooks.json; do
+    (cd "$REPO_ROOT" && [[ -e $file ]]) || continue
+    mkdir -p "$copy/$(dirname "$file")"
+    cp "$REPO_ROOT/$file" "$copy/$file"
+  done
+  entry='{"matcher": "Bash", "hooks": [{"type": "command", "command": "@TEAM_CODE@/bin/hooks/new-guard", "onFailure": "block", "timeout": 10}]}'
+  jq --argjson e "$entry" '.hooks.PreToolUse += [$e]' "$REPO_ROOT/settings/worker.json" >"$copy/settings/worker.json"
+  mkdir -p "$copy/toolkits/new/hooks"
+  jq -n --argjson e "$entry" '{hooks: {PreToolUse: [$e | .matcher = "Read" | .hooks[0].command = "${CLAUDE_PLUGIN_ROOT}/hooks/other-guard"]}}' \
+    >"$copy/toolkits/new/hooks/hooks.json"
+  REPO_ROOT=$copy run coverage_gaps "$copy"
+  assert_equal "$status" 0
+  # The added Bash entry must pass every builder's Bash case its expect does not name, so it has
+  # cases it must pass; no role loads a toolkit's hooks, so no case reaches the toolkit's entry.
+  assert_equal "$(grep -e new-guard -e other-guard <<<"$output")" 'settings/worker.json: Bash @TEAM_CODE@/bin/hooks/new-guard: no case it refuses
+settings/worker.json: Bash @TEAM_CODE@/bin/hooks/new-guard: no case it could not decide
+settings/worker.json: Bash @TEAM_CODE@/bin/hooks/new-guard: new-guard has no injection file, so no check list and no report
+toolkits/new/hooks/hooks.json: Read ${CLAUDE_PLUGIN_ROOT}/hooks/other-guard: no case it refuses
+toolkits/new/hooks/hooks.json: Read ${CLAUDE_PLUGIN_ROOT}/hooks/other-guard: no case it could not decide
+toolkits/new/hooks/hooks.json: Read ${CLAUDE_PLUGIN_ROOT}/hooks/other-guard: no case it must pass
+toolkits/new/hooks/hooks.json: Read ${CLAUDE_PLUGIN_ROOT}/hooks/other-guard: other-guard has no injection file, so no check list and no report'
 }
 
 @test "the injection corpus holds fixtures only, in ASCII: no home path, no long id, no host or address but the example ones" {
