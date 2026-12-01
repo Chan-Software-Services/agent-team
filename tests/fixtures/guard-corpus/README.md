@@ -49,7 +49,8 @@ Every injection file's guard must be run by such an entry, so a file named for n
 ## A scanner's cases
 
 A scanner is a guard that no hook entry runs but a command does: `content-scan`, which the posting scripts run on the text they are about to send.
-The runner knows its scanners by name (`GUARD_SCANNERS` in `tests/helpers/guard-corpus.bash`) and the posting scripts that run each (`GUARD_SCANNED`).
+The runner knows its scanners by name (`GUARD_SCANNERS` in `tests/helpers/guard-corpus.bash`) and the posting scripts whose cases it holds (`GUARD_SCANNED`).
+The posting scripts it does not list, `team-timers`, `team-uptime`, `team-review-check` and `team-review-status`, are held to the scan by `tests/repo.bats` and their own tests instead.
 A scanner's file has the same first line and the same case fields, and each case is a one-line `Bash` call of a posting script, `@TEAM_CODE@/bin/<script> ...`, its posted file usually `@TEXT_FILE@`:
 
 - The role's hooks run on the call as on any case's, and each must pass in silence unless `expect` names it.

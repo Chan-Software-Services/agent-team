@@ -417,6 +417,61 @@ unknown"
   assert_equal "$out" ""
 }
 
+# Each bash file under <root>/bin that posts to Discord or GitHub (a discord_api call, or a call
+# on a Discord path, with -X POST, PATCH or PUT; where a command starts, gh pr or gh issue comment, create, edit or review, a gh api call with --method or
+# -X POST, PATCH or PUT, a gh api graphql mutation, a review_app_api call of any method but GET and
+# DELETE) and runs no outbound content scan of its own surface ("$TEAM_LIB/content-scan" --what
+# <its name>, or alert_scan <kind> <its name>), a line each with its first such line, but for the
+# calls that carry no text: lib/threads.sh's archive PATCH, whose body is the fixed
+# {"archived":true}, and the merge queue's enqueue in team-land and dequeue in lib/team.sh, whose
+# mutations take ids alone: unscanned_posts <root>
+unscanned_posts() {
+  local file name writes n line
+  # gh where a command starts, so a brief's text that names a gh command is no call.
+  local gh='(^|[;&|(!=]|\b(bounded [0-9]+|then|do|if|while|until|exec|command|with_owner_login))[[:space:]]*(owner_)?gh'
+  local re="(discord_api|\"(channels|guilds|webhooks|users)/).*-X (POST|PATCH|PUT)\b|$gh (pr|issue) (comment|create|edit|review)\b|$gh api .*(--method|-X) (POST|PATCH|PUT)\b|$gh api graphql .*mutation|\breview_app_api (POST|PATCH|PUT|\"\\$)"
+  for file in "$1"/bin/team-* "$1"/bin/hooks/* "$1"/bin/lib/* "$1"/bin/lib/doctor.d/*; do
+    [[ -f $file ]] || continue
+    [[ $file == *.sh ]] || head -n 1 "$file" | grep -q '^#!.*bash' || continue
+    writes=$(grep -nE "$re" "$file" | grep -vE '^[0-9]+:[[:space:]]*#') || continue
+    name=${file##*/}
+    ! grep -qE "^[^#]*(\"\\\$TEAM_LIB/content-scan\" --what $name|alert_scan [A-Z][a-z]+ $name) " "$file" || continue
+    case ${file#"$1"/} in
+      bin/lib/threads.sh) writes=$(grep -vF -- "-d '{\"archived\":true}'" <<<"$writes") || continue ;;
+      bin/team-land | bin/lib/team.sh)
+        while IFS=: read -r n line; do
+          if [[ $line != *"gh api graphql -f query='mutation(\$pr: ID!"* || $line == *String* ]] ||
+            ! sed -n "$((n + 1))p" "$file" | grep -qE '^ *(enqueuePullRequest\(input: \{pullRequestId: \$pr, expectedHeadOid: \$head\}\)|dequeuePullRequest\(input: \{id: \$pr\}\)) \{ mergeQueueEntry \{ id \} \} \}'; then
+            echo "${file#"$1"/}:$n: posts with no content scan"
+            continue 2
+          fi
+        done <<<"$writes"
+        continue
+        ;;
+    esac
+    echo "${file#"$1"/}:${writes%%:*}: posts with no content scan"
+  done
+}
+
+@test "every bin/ script that posts to Discord or GitHub runs the outbound content scan, but for the calls that carry no text" {
+  run unscanned_posts "$REPO_ROOT"
+  assert_equal "$output" ""
+  # Each posting script the test knows is found: with its scan line gone, each is named.
+  local root=$BATS_TEST_TMPDIR/copy script
+  mkdir -p "$root/bin/lib"
+  for script in team-post team-review-comment team-review-check team-review-status team-inbox team-thread \
+    team-assistant team-timers team-uptime; do
+    grep -vE '^[^#]*("\$TEAM_LIB/content-scan" --what|alert_scan [A-Z][a-z]+ team-)' "$REPO_ROOT/bin/$script" >"$root/bin/$script"
+  done
+  # An archive body with more in it, and a queue mutation that takes text, are named too.
+  sed 's/{"archived":true}/{"archived":true,"name":"x"}/' "$REPO_ROOT/bin/lib/threads.sh" >"$root/bin/lib/threads.sh"
+  sed 's/expectedHeadOid: \$head}/expectedHeadOid: $head, commitHeadline: $text}/' "$REPO_ROOT/bin/team-land" >"$root/bin/team-land"
+  sed 's/mutation(\$pr: ID!) {/mutation($pr: ID!, $text: String!) {/' "$REPO_ROOT/bin/lib/team.sh" >"$root/bin/lib/team.sh"
+  run unscanned_posts "$root"
+  assert_equal "$(cut -d: -f1 <<<"$output" | sort | paste -sd' ')" \
+    "bin/lib/team.sh bin/lib/threads.sh bin/team-assistant bin/team-inbox bin/team-land bin/team-post bin/team-review-check bin/team-review-comment bin/team-review-status bin/team-thread bin/team-timers bin/team-uptime"
+}
+
 @test "every deny rule of the probed roles' settings belongs to exactly one family of the refusal probe" {
   local out
   out=$(cd "$REPO_ROOT" && jq -rn --slurpfile probe bin/lib/probe.json '

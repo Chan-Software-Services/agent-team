@@ -2222,9 +2222,10 @@ stack_json() {
 # sweep stops its running team stack conventioner-2 of T7 and the reaper removes three stacks.
 docker_machine() {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
-  # The content scanner's values files for this registry, so a thread's name gets past the scan.
-  scan_values_empty
   stack_project shop
+  # The content scanner's values files for this registry, shop's among them, so a thread's name and
+  # an alert get past the scan.
+  scan_values_empty
   docker_stub "$STACK_WORKTREE"
   reap_machine
   stub_reply claude "$COORDINATOR"

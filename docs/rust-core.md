@@ -846,6 +846,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | Path | Crate | Seam | Step | Note |
 | - | - | - | - | - |
 | `bin/lib/advisory-checks` | `team-model` | `vcs` | 5 | Config: the checks no merge waits on |
+| `bin/lib/alert-scan.sh` | `team-guard` | `none` | 5 | The heartbeat's and the uptime rounds' scan, a fixed line in place of a text it does not pass |
 | `bin/lib/branch-names.jq` | `team-core` | `none` | 5 | `team-open`'s and `team-queue`'s branch and file name checks |
 | `bin/lib/capacity.jq` | `team-core` | `platform` | 5 | The admission rule and its readings |
 | `bin/lib/channel-access.sh` | `door-discord` | `api` | 4 | |

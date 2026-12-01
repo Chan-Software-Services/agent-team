@@ -23,8 +23,9 @@ GUARD_CORPUS=$BATS_TEST_DIRNAME/fixtures/guard-corpus
 GUARD_ROLES=(builder planner reviewer ops topic coordinator assistant assistant-read gate)
 GUARD_STATES=(held fenced offline no-home no-channel log-unwritable no-owner-details unreadable-lease no-lease-branch lost)
 # The guards that are no hook entry but a command the posting scripts run, whose cases the runner
-# runs through the case's own command (injection_plan), and the posting scripts that run them,
-# each of which needs a case its scanner refuses and one it passes.
+# runs through the case's own command (injection_plan), and the posting scripts whose cases it
+# holds, each of which needs a case its scanner refuses and one it passes; tests/repo.bats holds
+# every other posting script to the scan.
 GUARD_SCANNERS=(content-scan)
 # shellcheck disable=SC2034 # read by tests/guard-injection.bats
 GUARD_SCANNED=(team-post team-ask team-review-comment team-inbox team-thread team-assistant)

@@ -435,6 +435,13 @@
 #            no expiry and wakes it once, when the command ends: the flag as it finds it is no
 #            change (team-lease status shows a hold already on), and it prints the first change,
 #            the same line, and exits 0. Re-arm it after acting on that line.
+# Every post and edit team-timers itself makes in #coordinator, the probe's and the back step's as
+# the alerts', passes the outbound content scan first (bin/lib/alert-scan.sh, --what team-timers):
+# a text it refuses, or cannot decide, goes out as the fixed line "Heartbeat alert: its detail was
+# withheld by the content scan (<why>); see ~/.local/state/agent-team/withheld-alerts.log" (a
+# resolved edit with its resolved line under it), counted as the post it stands for, the text
+# written to that log alone, with a log line "scan: withheld a post's text from #coordinator
+# (<why>); the full text is in ~/.local/state/agent-team/withheld-alerts.log".
 # In ~/.local/state/agent-team/: health.json (the health record, team-health/1, written whole by the
 # run alone, after the coordinator step, before the inbox step, and when the run ends, however it
 # ends, a run its time limit stopped as timed-out: the last run, its start, end, how it ended (ok,
@@ -458,6 +465,7 @@
 # reports a problem, the same line: a failed step, a warning, a failed or refused probe and each
 # run's line of an outage, a lease not checked or not renewed, a failed post, a skipped or timed-out
 # run; kept 30 days, the older lines dropped once a run), heartbeat.lock (one run at a time),
+# withheld-alerts.log (each post's text the content scan withheld, mode 600, bin/lib/alert-scan.sh's),
 # offline ({since}: GitHub unreachable since the UTC time, the hold; read by team-lease status, the
 # fence hook, the doctor and the session digest; whether #coordinator was told is the offline
 # notice's), and on macOS heartbeat.err, the job's stderr (systemd keeps it in the journal).
@@ -493,6 +501,8 @@ source "$TEAM_LIB/notices.sh"
 source "$TEAM_LIB/quota.sh"
 # shellcheck source=bin/lib/github-api.sh
 source "$TEAM_LIB/github-api.sh"
+# shellcheck source=bin/lib/alert-scan.sh
+source "$TEAM_LIB/alert-scan.sh"
 
 # The one definition: every INTERVAL minutes, run this checkout's team-timers run.
 INTERVAL=5
@@ -1222,10 +1232,20 @@ held_tasks() {
   fi
 }
 
-# Post <text> to #coordinator; fails with the reason in POST_ERROR.
+# The text to post in place of <text>, in ALERT_TEXT: <text> when the outbound content scan passes
+# it, else the fixed line (bin/lib/alert-scan.sh), which a scan line in the log names.
+scanned() {
+  alert_scan Heartbeat team-timers "$1" {run_fd}>&-
+  [[ -z $ALERT_WITHHELD ]] ||
+    log scan "withheld a post's text from #coordinator ($ALERT_WITHHELD); the full text is in $ALERT_WITHHELD_LOG"
+}
+
+# Post <text> to #coordinator, as the content scan leaves it (scanned); fails with the reason in
+# POST_ERROR.
 post() {
   local body
-  body=$(jq -cn --arg content "$1" '{content: $content}')
+  scanned "$1"
+  body=$(jq -cn --arg content "$ALERT_TEXT" '{content: $content}')
   if discord_api "channels/$COORDINATOR_CHANNEL/messages" -X POST -H "Content-Type: application/json" \
     --max-time "$POST_TIMEOUT" -d "$body" >/dev/null 2>"$err" {run_fd}>&-; then
     return 0
@@ -1234,12 +1254,14 @@ post() {
   return 1
 }
 
-# Post <text> to #coordinator as an alert, mentioning no one whatever the text holds; the new
-# message's id in ALERT_ID (empty when Discord gave none), or fails with the reason in POST_ERROR.
+# Post <text> to #coordinator as an alert, as the content scan leaves it (scanned), mentioning no
+# one whatever the text holds; the new message's id in ALERT_ID (empty when Discord gave none), or
+# fails with the reason in POST_ERROR.
 alert_post() {
   local body reply
   ALERT_ID=''
-  body=$(jq -cn --arg content "$1" '{content: $content, allowed_mentions: {parse: []}}')
+  scanned "$1"
+  body=$(jq -cn --arg content "$ALERT_TEXT" '{content: $content, allowed_mentions: {parse: []}}')
   if reply=$(discord_api "channels/$COORDINATOR_CHANNEL/messages" -X POST -H "Content-Type: application/json" \
     --max-time "$POST_TIMEOUT" -d "$body" 2>"$err" {run_fd}>&-); then
     ALERT_ID=$(jq -r '.id // empty | strings' <<<"$reply" 2>/dev/null) || ALERT_ID=''
@@ -1249,11 +1271,13 @@ alert_post() {
   return 1
 }
 
-# Edit the alert message <message> to <text>, mentioning no one; fails with the reason in
-# POST_ERROR: alert_edit <message> <text>
+# Edit the alert message <message> to <text> as the content scan leaves it (scanned), then a
+# newline and <line>, the script's own, mentioning no one; fails with the reason in POST_ERROR:
+# alert_edit <message> <text> <line>
 alert_edit() {
   local body
-  body=$(jq -cn --arg content "$2" '{content: $content, allowed_mentions: {parse: []}}')
+  scanned "$2"
+  body=$(jq -cn --arg content "$ALERT_TEXT"$'\n'"$3" '{content: $content, allowed_mentions: {parse: []}}')
   if discord_api "channels/$COORDINATOR_CHANNEL/messages/$1" -X PATCH -H "Content-Type: application/json" \
     --max-time "$POST_TIMEOUT" -d "$body" >/dev/null 2>"$err" {run_fd}>&-; then
     return 0
@@ -1326,7 +1350,7 @@ alerts_step() {
         ;;
       end)
         message=$(jq -r .notice.message <<<"$entry")
-        if alert_edit "$message" "$text"$'\n'"-# Resolved at $(date +%H:%M)."; then
+        if alert_edit "$message" "$text" "-# Resolved at $(date +%H:%M)."; then
           note_alert "$key" "$id" end true
           log alert "$key: resolved (message $message edited)"
         else
