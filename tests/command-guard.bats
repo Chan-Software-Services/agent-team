@@ -948,7 +948,9 @@ guard_in() {
       "env -C ~/wt bash -c 'true${nl}git commit -m x${nl}cd $home${nl}env -C . git commit -m x'" \
       "env -C ~/wt bash -c 'cd $home${nl}bash -c \"true${nl}git commit -m x\"'" \
       "env -C ~/wt bash -c 'cd $home${nl}trap \"git commit -m x\" EXIT'" "d=$home; env -C ~/wt bash -c \"cd \$d${nl}git commit -m x\"" \
-      "env -u 'A B' --chdir=$home git commit -m x" "env GIT_SSH_COMMAND='ssh -v' --unset=X git push $home HEAD:refs/heads/dev"
+      "env -u 'A B' --chdir=$home git commit -m x" "env GIT_SSH_COMMAND='ssh -v' --unset=X git push $home HEAD:refs/heads/dev" \
+      "env --chdir=/tmp/git -C $home git commit -m x" "env -C /tmp X=/tmp/git bash -c 'cd $home${nl}git commit -m x'" \
+      "env X=/tmp/git GIT_SSH_COMMAND='ssh -v' --unset=Y git push $home HEAD:refs/heads/dev"
     # The same in a shape the row cannot read plainly, refused as one, naming the plain way.
     refuses_as "$role" "$HOME_GIT" "$HOME_GIT_WAY" \
       "env -0C$home git fetch" "git push -qo ci.skip $home HEAD:refs/heads/dev" "env -C $home bash -c 'git push'" \
@@ -957,7 +959,11 @@ guard_in() {
       "env -C\"\$(echo $home)\" git commit -m x" "e=; env -C$home \$e git commit -m x" \
       "env --chdir=$home \$(true) git push origin HEAD:refs/heads/dev" "d=--chdir=$home; env -uX \$d git commit -m x" \
       "e=; env -C$home \$e bash -c 'git commit -m x'" "env -S '-C $home sh -c \"git commit -m x\"'" \
-      "env -S '-C $home' bash -c 'git commit -m x'"
+      "env -S '-C $home' bash -c 'git commit -m x'" \
+      "env --chdir=/tmp/git -S '-C $home git commit -m x'" "env --chdir=\"\$d/git\" git commit -m x" \
+      "e=; env -C $home \$e git commit -m x" "d=--chdir=$home; env \$d git commit -m x" \
+      "env -C $home \$(true) git push origin HEAD:refs/heads/dev" "env -S '-C $home sh -c \"git commit;true\"'" \
+      "env -S '-C $home sh -c \"git fetch; git status\"'"
   done
   # Closed by default (Daniel's decision): a git push or env the row cannot read plainly is
   # refused, wherever it runs, naming the plain way to write it.
