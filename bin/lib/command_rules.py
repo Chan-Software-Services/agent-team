@@ -61,6 +61,11 @@ The rows, in order:
     or not bin/lib/worker-login names one.
   login-unset: any of them, or an element, in every form role-unset reads, by the same reader.
     The same reason.
+  seam-assigned: an assignment of TEAM_TEAMD or TEAM_LIFECYCLE_FROM (SEAM_VARIABLES), in every
+    form role-assigned reads, by the same reader. Reason: they are the ledger's test seams, which
+    bin/lib/teamd.sh and teamd read in production too (the teamd an append runs, and from when the
+    lifecycle table refuses), set by the tests and CI and never by a session. An unset passes,
+    since it leaves the team's own.
   environment-emptied: a command named team-<anything>, claude-coordinator, claude-assistant or
     claude-assistant-read behind env -i (alone or among env's short options), env
     --ignore-environment (or a prefix GNU takes), env - or exec -c, past any wrappers between or
@@ -212,6 +217,8 @@ import outbound  # noqa: E402
 ROLE_VARIABLES = ("AGENT_TEAM_ROLE", "AGENT_TEAM_TASK")
 # The names that choose a session's GitHub login, bin/lib/github-login.sh's LOGIN_VARIABLES.
 LOGIN_VARIABLES = ("GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN")
+# The ledger's test seams: the teamd bash runs (bin/lib/teamd.sh) and teamd's lifecycle_from.
+SEAM_VARIABLES = ("TEAM_TEAMD", "TEAM_LIFECYCLE_FROM")
 DECLARERS = frozenset("export declare typeset local readonly let read mapfile readarray".split())
 # What runs a script by its path, with its options before it.
 INTERPRETERS = frozenset(("node", "deno", "bun", "npx", "source", "."))
@@ -938,6 +945,7 @@ CD_SECRETS = "a cd into ~/.config/agent-team or ~/.claude/channels, which hold t
 CD_ASSISTANT = "a cd into ~/.config/agent-team or the Discord bot's directories, which hold the team's keys and the bot's files"
 ROLE_REASON = "a worker's role and task are its settings' ({})"
 LOGIN_REASON = "a session's GitHub login is its settings' ({})"
+SEAM_REASON = "the ledger's test seams are the tests' and CI's, never a session's ({})"
 
 ROWS = (
     Row(
@@ -965,6 +973,11 @@ ROWS = (
         "login-unset",
         _unset(LOGIN_VARIABLES),
         LOGIN_REASON.format("an unset of GH_CONFIG_DIR, GH_TOKEN or GITHUB_TOKEN"),
+    ),
+    Row(
+        "seam-assigned",
+        _assigned(SEAM_VARIABLES),
+        SEAM_REASON.format("an assignment of TEAM_TEAMD or TEAM_LIFECYCLE_FROM"),
     ),
     Row(
         "environment-emptied",
