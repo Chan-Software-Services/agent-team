@@ -120,6 +120,17 @@ READ_INPUT='{"database":"conventioner","collection":"markets","filter":{"phase":
   assert_equal "${stderr##*$'\n'}" 'ops-log checks: arguments, input, log; refused at log:unwritten.'
 }
 
+@test "on a machine that names no team home every call is refused, could not decide at input, as the library refused it before" {
+  [[ ! -e $HOME/.config/agent-team/home ]]
+  local event
+  for event in PreToolUse PostToolUse; do
+    run -2 --separate-stderr env -u TEAM_HOME "$REPO_ROOT/bin/hooks/ops-log" "$taskdir" <<<"$(hook_input "$event" mcp__prod-read__find '{}')"
+    assert_equal "$output" ""
+    assert_equal "$stderr" "Blocked: ops-log runs only on a machine that names its team home: neither TEAM_HOME nor ~/.config/agent-team/home names the team home; name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home"$'\n'"ops-log checks: arguments, input; could not decide at input."
+  done
+  [[ ! -e $log ]]
+}
+
 @test "a wrong argument refuses every call, could not decide at arguments, and --help names its checks" {
   run_bin -2 --separate-stderr hooks/ops-log "$taskdir" extra <<<"$(hook_input PreToolUse mcp__prod-read__find '{}')"
   assert_equal "${stderr##*$'\n'}" 'ops-log checks: arguments; could not decide at arguments.'
