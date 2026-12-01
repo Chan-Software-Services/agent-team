@@ -205,7 +205,7 @@ On a base whose rules have a merge queue (`queue` in `base_rules` of `bin/lib/te
 
 ## agent-team behind the reviewer App
 
-T243 found that any session can write a passing `review` ledger event and post the `agent-review` commit status with Daniel's own token, so agent-team, whose PRs change the guards themselves, merges unattended only behind a check no session's token can post.
+agent-team's PRs change the guards themselves, so it merges unattended only behind a check no session's token can post, the reviewer App's (T243).
 
 - The reviewer App is one GitHub App owned by `chanjdaniel`, with Checks read and write and Metadata read and no webhook, installed on the organization `Chan-Software-Services` for all its repositories.
 - `bin/lib/review-app` names it, one `id=<n>` and one `slug=<s>` line, a committed constant read by `review_app` in `bin/lib/team.sh`, never a registry key, since the registry is a record any session can edit; with no such file the App is off, and agent-team merges on the per-head word alone.

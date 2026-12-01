@@ -269,7 +269,7 @@ Once the reviewer App posts that check there and `dev`'s ruleset 27548362 pins i
 
 ### The steps, in order
 
-Until step 8, every session runs on the machine's own GitHub login, as before.
+Until the PR that commits `bin/lib/worker-login` merges, every session runs on the machine's own GitHub login, as before.
 
 1. Daniel: create the machine account, with two-factor authentication, and give the coordinator its login.
 2. Daniel: invite it to the organization `Chan-Software-Services` as a member, set the organization's base permission to "No permission", and give it the Write role directly on each project's repository, so it reaches no other private repository, the records one included.
