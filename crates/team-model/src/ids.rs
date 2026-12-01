@@ -5,12 +5,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Reason};
 
-fn all_digits(text: &str) -> bool {
+pub(crate) fn digits(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 fn ordinal(text: &str) -> bool {
-    all_digits(text) && !text.starts_with('0')
+    digits(text) && !text.starts_with('0')
 }
 
 fn prefixed_ordinal(text: &str, prefix: char) -> bool {
@@ -79,7 +79,7 @@ string_id!(
 
 string_id!(
     TicketNumber,
-    |text| text.len() == 2 && all_digits(text),
+    |text| text.len() == 2 && digits(text),
     Reason::InvalidTicketNumber
 );
 
@@ -156,7 +156,7 @@ impl Adapter {
 
     fn takes(self, id: &str) -> bool {
         match self {
-            Adapter::DoorDiscord => all_digits(id),
+            Adapter::DoorDiscord => digits(id),
             Adapter::HarnessClaudeCode | Adapter::VcsGithub => !id.is_empty(),
         }
     }

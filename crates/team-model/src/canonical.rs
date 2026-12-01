@@ -140,23 +140,3 @@ fn ends_a_repo(after: &str) -> bool {
     }
     !repo_char(first)
 }
-
-#[must_use]
-pub fn canonical_repo(repo: &str) -> String {
-    RepoMoves::embedded().canonical_repo(repo)
-}
-
-#[must_use]
-pub fn canonical_url(url: &str) -> String {
-    RepoMoves::embedded().canonical_url(url)
-}
-
-#[must_use]
-pub fn canonical_text(text: &str) -> String {
-    RepoMoves::embedded().canonical_text(text)
-}
-
-#[must_use]
-pub fn canonical_event(event: &Value) -> Value {
-    RepoMoves::embedded().canonical_event(event)
-}

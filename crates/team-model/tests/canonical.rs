@@ -3,9 +3,7 @@
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
-use team_model::canonical::{
-    REPO_MOVES_JSON, RepoMoves, canonical_event, canonical_repo, canonical_text, canonical_url,
-};
+use team_model::canonical::{REPO_MOVES_JSON, RepoMoves};
 
 fn fixture() -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/canonical.json");
@@ -40,8 +38,8 @@ fn the_embedded_moves_are_bin_lib_repo_moves_json_and_parse() {
     assert!(RepoMoves::parse(REPO_MOVES_JSON).is_ok_and(|parsed| &parsed == moves));
     assert!(!moves.moves.is_empty());
     for one in &moves.moves {
-        assert_eq!(canonical_repo(&one.from), one.to);
-        assert_eq!(canonical_repo(&one.to), one.to);
+        assert_eq!(RepoMoves::embedded().canonical_repo(&one.from), one.to);
+        assert_eq!(RepoMoves::embedded().canonical_repo(&one.to), one.to);
     }
 }
 
@@ -50,7 +48,11 @@ fn canonical_repo_gives_jqs_answer_in_any_case() {
     let cases = pairs("repos");
     assert!(!cases.is_empty());
     for (repo, want) in cases {
-        assert_eq!(canonical_repo(text(&repo)), text(&want), "{repo}");
+        assert_eq!(
+            RepoMoves::embedded().canonical_repo(text(&repo)),
+            text(&want),
+            "{repo}"
+        );
     }
 }
 
@@ -59,7 +61,11 @@ fn canonical_url_rewrites_a_moved_github_repo_keeping_the_rest_and_leaves_every_
     let cases = pairs("urls");
     assert!(cases.len() > 10);
     for (url, want) in cases {
-        assert_eq!(canonical_url(text(&url)), text(&want), "{url}");
+        assert_eq!(
+            RepoMoves::embedded().canonical_url(text(&url)),
+            text(&want),
+            "{url}"
+        );
     }
 }
 
@@ -68,7 +74,11 @@ fn canonical_text_rewrites_a_moved_repo_only_where_its_name_ends() {
     let cases = pairs("texts");
     assert!(cases.len() > 10);
     for (line, want) in cases {
-        assert_eq!(canonical_text(text(&line)), text(&want), "{line}");
+        assert_eq!(
+            RepoMoves::embedded().canonical_text(text(&line)),
+            text(&want),
+            "{line}"
+        );
     }
 }
 
@@ -77,7 +87,11 @@ fn canonical_event_rewrites_only_an_events_url_string() {
     let cases = pairs("events");
     assert!(!cases.is_empty());
     for (event, want) in cases {
-        assert_eq!(canonical_event(&event), want, "{event}");
+        assert_eq!(
+            RepoMoves::embedded().canonical_event(&event),
+            want,
+            "{event}"
+        );
     }
 }
 

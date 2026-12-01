@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
 
 use crate::contract::FieldType;
-use crate::ids::{DoorRef, TaskId, Ts};
+use crate::ids::{DoorRef, TaskId, Ts, digits};
 
 pub trait WireField {
     const FIELD_TYPE: FieldType;
@@ -63,7 +63,7 @@ pub struct Digits(String);
 impl Digits {
     pub fn new(text: impl Into<String>) -> Result<Self, DigitsError> {
         let text = text.into();
-        if !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit()) {
+        if digits(&text) {
             Ok(Self(text))
         } else {
             Err(DigitsError(text))

@@ -5,7 +5,7 @@ use serde_json::{Map, Number, Value};
 use crate::contract::{CONTRACT, FieldType, whole_number, whole_number_string};
 use crate::error::{Error, Reason};
 use crate::event::{Event, EventKind};
-use crate::ids::{TaskId, Ts};
+use crate::ids::{TaskId, Ts, digits};
 
 pub const CURRENT_VERSION: u64 = 1;
 
@@ -108,10 +108,6 @@ fn number_from_string(item: &Value) -> Value {
             .map_or_else(|_| item.clone(), |whole| Value::Number(Number::from(whole))),
         Some(_) | None => item.clone(),
     }
-}
-
-fn digits(text: &str) -> bool {
-    !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 fn text<'line>(number: usize, line: &'line Value, key: &str) -> Result<&'line str, Error> {

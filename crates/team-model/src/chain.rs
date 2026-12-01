@@ -1,6 +1,6 @@
 use std::fmt::Write;
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,12 +23,16 @@ fn hex(digest: &[u8]) -> String {
         })
 }
 
+fn chained(line: &[u8]) -> Option<Map<String, Value>> {
+    match serde_json::from_slice::<Value>(line) {
+        Ok(Value::Object(object)) if object.contains_key("v") => Some(object),
+        Ok(_) | Err(_) => None,
+    }
+}
+
 #[must_use]
 pub fn carries_v(line: &[u8]) -> bool {
-    matches!(
-        serde_json::from_slice::<Value>(line),
-        Ok(Value::Object(object)) if object.contains_key("v")
-    )
+    chained(line).is_some()
 }
 
 #[must_use]
@@ -56,7 +60,7 @@ fn shown(prev: Option<&Value>) -> String {
     }
 }
 
-fn lines(ledger: &[u8]) -> impl Iterator<Item = &[u8]> {
+pub fn lines(ledger: &[u8]) -> impl Iterator<Item = &[u8]> {
     let body = ledger.strip_suffix(b"\n").unwrap_or(ledger);
     body.split(|byte| *byte == b'\n')
         .filter(move |_| !ledger.is_empty())
@@ -70,10 +74,7 @@ pub fn verify(ledger: &[u8]) -> Vec<Break> {
     let mut chained_before: Option<&[u8]> = None;
     for (index, line) in lines(ledger).enumerate() {
         let number = index + 1;
-        let object = match serde_json::from_slice::<Value>(line) {
-            Ok(Value::Object(object)) if object.contains_key("v") => Some(object),
-            Ok(_) | Err(_) => None,
-        };
+        let object = chained(line);
         let chained = object.is_some();
         match object {
             Some(object) => {

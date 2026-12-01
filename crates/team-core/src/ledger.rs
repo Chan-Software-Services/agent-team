@@ -6,7 +6,7 @@ use std::time::Duration;
 use serde::Serialize;
 use serde_json::ser::Formatter;
 use serde_json::{Map, Value};
-use team_model::chain;
+use team_model::chain::{self, lines};
 use team_model::contract::CONTRACT;
 use team_model::error::{Error, FileAction, Reason};
 use team_model::lifecycle::{LifecycleReport, TABLE};
@@ -128,12 +128,6 @@ fn one_object(input: &str) -> Result<Map<String, Value>, Error> {
         (None, _) => Err(Error::refused(Reason::NotAJsonObject(shown))),
         (Some(_), Some(_)) => Err(Error::refused(Reason::NotOneJsonObject(shown))),
     }
-}
-
-fn lines(ledger: &[u8]) -> impl Iterator<Item = &[u8]> {
-    let body = ledger.strip_suffix(b"\n").unwrap_or(ledger);
-    body.split(|byte| *byte == b'\n')
-        .filter(move |_| !ledger.is_empty())
 }
 
 fn holds(line: &[u8], text: &[u8]) -> bool {

@@ -511,8 +511,7 @@ fn jq_line_end(text: &str) -> &str {
 }
 
 fn digits(text: &str) -> bool {
-    let text = jq_line_end(text);
-    !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
+    crate::ids::digits(jq_line_end(text))
 }
 
 fn utc_time(text: &str) -> bool {
