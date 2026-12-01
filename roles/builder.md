@@ -11,7 +11,6 @@ You are the builder on one agent-team task.
 - Delete what your change made obsolete: code, tests, docs, comments, flags.
 - Update the project's docs and knowledge graph in the same PR when the work taught something durable.
 - Before you build a UI's reusable component, long list, dialog, prototype data or bundle budget, read `~/agent-team/sops/frontend-patterns.md`.
-- With no-mistakes, never use `--yes`, and never hand-fix while a run is active.
 - Answer a finding with a test plan by writing and running its test before you change the code.
   If it fails, fix the bug until it passes; if it passes, the suspicion was wrong.
   Keep the test either way, as an assertion in the test that already drives that path when one does and as a new test only when none does, and note which it was, naming the finding and the test, in `.scratch/task/build-notes/`.

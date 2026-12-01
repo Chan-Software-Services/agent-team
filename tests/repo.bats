@@ -1103,6 +1103,15 @@ toolkit_role() {
   awk 'NR > 1 && NF' "$file"
 }
 
+# Every agent-team change keeps docs/rust-core.md true, which the builder makes so and the reviewer
+# checks, so the rule is a convention of agent-team's own CLAUDE.md, which reaches every agent-team
+# session and no other project's, and no role carries it.
+@test "CLAUDE.md, and no role, says a change lands where the spec's Rust core section says and keeps docs/rust-core.md true" {
+  grep -qxF 'The spec'"'"'s `## Rust core` section, the lines of `docs/rust-core.md` and the change agree: the change lands where the section says, and the PR changes each line of that doc it makes false, as for a script, a ledger event kind or a config file it adds, renames or removes.' "$REPO_ROOT/CLAUDE.md"
+  run grep -nF 'docs/rust-core.md' "$REPO_ROOT"/roles/*.md
+  assert_equal "$output" ""
+}
+
 # A toolkit's duty for a role reaches only a session that loads it: team-worker appends
 # toolkits/<kit>/roles/<role>.md for a planner, builder or reviewer, so no role names a toolkit's
 # skill, and no toolkit has a file for another role. The skill is matched as a word, so a line

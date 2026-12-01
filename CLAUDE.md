@@ -5,6 +5,7 @@ The team's records live in the team home, a private repository of their own (see
 
 Before locating where something lives, or when adding, moving or removing a path, read `LAYOUT.md`: a line for each directory and each file that needs saying, and the team home's table; a new path that no line there covers gets its line in its PR.
 Before writing or changing a test, a test helper or a CI job, read `tests/README.md`.
+The spec's `## Rust core` section, the lines of `docs/rust-core.md` and the change agree: the change lands where the section says, and the PR changes each line of that doc it makes false, as for a script, a ledger event kind or a config file it adds, renames or removes.
 
 ## The team home
 

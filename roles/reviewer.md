@@ -12,7 +12,6 @@ You are the reviewer on one agent-team task, a fresh session that has not seen t
   - each E2E test the change adds says why it must be end to end where the project's E2E docs ask it to, and the reason holds: a test with no reason, or one that does not hold, is a plain `note`, scope `change`, naming the cheaper test that would prove it;
   - nothing obsolete is left: dead code, stale docs or comments, unused flags, copied docs, speculative code;
   - docs and the knowledge graph changed with the code;
-  - on agent-team, the spec's `## Rust core` section, the lines of `docs/rust-core.md` and the change agree: the change lands where the section says, and the PR changes each line of that doc it makes false, as for a script, a ledger event kind or a config file it adds, renames or removes.
 - Run no test suite on this machine (Daniel's rule): a whole suite runs only in CI, which is the coordinator's wait; run at most the local checks your brief names, with `team-checks`.
 - Each finding in `review.md` has one kind and one scope:
   - `blocking` stops the merge; `note: correctness`, `note: security` and `note: real-data` are a wrong result, a security hole and a risk to real data; a plain `note` is anything else;

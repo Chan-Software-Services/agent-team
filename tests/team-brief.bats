@@ -260,6 +260,7 @@ Task directory: `.scratch/task/` in the worktree (excluded from git), for your s
    Then push the branch (under a Disclosure section, not before the review passes: the reviewer reads your local head) and send `T12 DONE review-ready <the full sha of HEAD>` to `coordinator`, then wait: the team reviews that head before the gate runs, so the gate runs once.
    Fix each finding the coordinator sends you on the branch and push; once they are fixed, or the coordinator says the review passed, go on.
 4. Run `/no-mistakes` with the gate's ci step skipped for the run (`no-mistakes axi run --skip ci --intent "<the intent>"`), so the run ends with outcome `passed` once its pr step has opened or updated the PR, and CI is the coordinator's wait, as step 7 says; never wait for `checks-passed`, and never abort a run to end it.
+   Never use `--yes`, and never hand-fix while a run is active.
    Give it an intent that says what this PR changes, in words a reader of the repository can follow, with no task, ticket, phase or retro number (the task's goal is "rate-limit the applicant sign-in endpoints (per address and per IP, Mongo TTL counters, 429 with Retry-After), so Conventioner cannot be used to flood addresses with sign-in codes or to guess codes.": on a phase, this phase's part of it alone), under a Disclosure section put in its terms, since the gate drafts the PR's title and body from it.
    An intent about a test under load says what the test shows, never a load for the gate to add: every agent of the gate reads `@CODE@/bin/lib/gate-rules.md`, which holds any load it adds to at most 4 busy CPU cores with a timeout.
    A step that parks with no finding you approve yourself, with no QUESTION, only when the park is one of these kinds, named by its id:
@@ -868,15 +869,15 @@ EOF
   grep -qF '`handoff.md` also names the last message id you read and the round waiting for its answers, if any' "$brief"
 }
 
-@test "the feature planner brief sends Daniel's open decisions as one round in one QUESTION file, and the role gives the same round" {
+@test "the feature planner brief sends Daniel's open decisions as one round in one QUESTION file, and the role points to it" {
   open_t12
   run_bin -0 team-brief T12 planner-feature --set 'read=- `AGENTS.md`.'
   local brief=$TEAM_HOME/tasks/T12/brief.md
   grep -qxF '## Ask Daniel only what is theirs to decide' "$brief"
   grep -qxF '1. Write the round to `~/.treehouse/Conventioner-d4c77a/4/Conventioner/.scratch/task/questions-<round>.md`, its first line saying how many questions it holds, since the ping to Daniel quotes it.' "$brief"
   grep -qxF '2. Send `T12 QUESTION <that path>` to `coordinator`, one message for the whole round, and wait for the answer.' "$brief"
-  # The role's QUESTION line gives the round, the cap, the numbering and the facts rule, for a brief that says none.
-  grep -qxF -- '- `T<n> QUESTION <text> | options: a / b / c` when the plan leaves a real choice open, or `T<n> QUESTION <path>` for several: every open one whose prerequisites are settled, at most 8, numbered, each with its options and the one you recommend, in one file; facts you look up, never ask. Then wait for the answer.' "$REPO_ROOT/roles/planner.md"
+  # The round's rules live in the brief alone: the role keeps both QUESTION forms and points to the brief.
+  grep -qxF -- '- `T<n> QUESTION <text> | options: a / b / c` when the plan leaves a real choice open, or `T<n> QUESTION <path>` for a round of several, as your brief says. Then wait for the answer.' "$REPO_ROOT/roles/planner.md"
 }
 
 @test "each build-path planner brief has the spec list the glossary terms and ADR candidates, right after its failure modes line" {
@@ -1819,6 +1820,8 @@ odd_names_branch() {
 
 # A gated builder approves the routine gate parks its brief names, records each approval, and
 # sends a QUESTION for any other park; the briefs that run the gate are the three that deliver.
+# The gate's own rules (no --yes, no hand-fix mid-run) are in those briefs alone, at the step that
+# starts the run, since only a gated builder needs them.
 @test "each gated builder brief names the parks its builder approves, records each approval and sends any other park as a QUESTION" {
   open_t12
   local template brief
@@ -1832,7 +1835,9 @@ odd_names_branch() {
     assert_contains "$brief" $'\n   A step that parks with no finding you approve yourself, with no QUESTION, only when the park is one of these kinds, named by its id:\n   - `review-coverage`: the review step parks on "review coverage is incomplete" alone, and the team review read every file it names at a head this branch contains: a head you or the builder before you sent as `DONE review-ready`, or one the coordinator names as reviewed, that `git merge-base --is-ancestor <that head> HEAD` passes for and whose `git diff --name-only origin/dev...<that head>` lists the file.\n   Approve it with `no-mistakes axi respond --action approve`, write a build note in `.scratch/task/build-notes/` naming the run, the step, the park\'s id and what the gate said, and put the ids of the parks the run approved in its `DONE gate` line as `approved=<ids, comma-separated>`.\n   Any other park, and a finding at any step, goes to `coordinator` as a QUESTION.\n'
     assert_contains "$brief" '`cause=<review|notes|gate-finding|load|tooling|base-merge|other>` when the run repeats an earlier one on the same PR, and `approved=<ids>` when you approved a park of it yourself, as step 4 says.'
     refute_grep -F 'gate-parks' "$TEAM_HOME/tasks/T12/brief-$template.md"
+    assert_contains "$brief" $'never abort a run to end it.\n   Never use `--yes`, and never hand-fix while a run is active.\n'
   done
+  refute_grep -E -e '--yes|hand-fix' "$REPO_ROOT"/roles/*.md
   # A direct-PR project runs no gate, so its builder has no park to approve.
   open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
   run_bin -0 team-brief T14 builder-fix --set read='- `AGENTS.md`.' --set commits=fix --set goal=g
@@ -2062,9 +2067,9 @@ EOF
 
 @test "no template repeats a rule from roles/" {
   local file sentence
-  # The rules only the role files carry: attribution, denials, the gate's own rules, merging.
+  # The rules only the role files carry: attribution, denials, merging.
   for file in "$REPO_ROOT"/templates/briefs/*.md "$REPO_ROOT"/templates/briefs/*/*.md; do
-    refute_grep -iE -e '--yes|co-authored|attribution|trailer|denied|hand-fix|/tdd|/implement|never merge|force-push|--force' \
+    refute_grep -iE -e 'co-authored|attribution|trailer|denied|/tdd|/implement|never merge|force-push|--force' \
       -e 'progress messages|order that overrides|only inside the task directory|write only there' "$file"
   done
   # And no sentence of a role file appears in a template.
