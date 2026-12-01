@@ -1,4 +1,6 @@
 use std::fmt;
+use std::path::PathBuf;
+use std::time::Duration;
 
 use crate::ids::Adapter;
 
@@ -37,10 +39,78 @@ pub enum Reason {
     InvalidHandoffId(String),
     InvalidTs(String),
     UnknownAdapter(String),
-    InvalidExternalId { adapter: Adapter, id: String },
+    InvalidExternalId {
+        adapter: Adapter,
+        id: String,
+    },
     NotADoor(Adapter),
-    NewerSchema { line: usize, version: u64 },
-    UnreadableLine { line: usize, problem: String },
+    NewerSchema {
+        line: usize,
+        version: u64,
+    },
+    UnreadableLine {
+        line: usize,
+        problem: String,
+    },
+    HomeUnset,
+    TeamHomeUnnamed,
+    TeamHomeSettingEmpty,
+    TeamHomeNotADirectory(PathBuf),
+    MachineUnnamed,
+    InvalidMachineName(String),
+    LockWaitExpired {
+        path: PathBuf,
+        wait: Duration,
+    },
+    PathUnavailable {
+        action: FileAction,
+        path: PathBuf,
+        cause: String,
+    },
+    LineHoldsNewline(PathBuf),
+    OutsideFakeRoot {
+        path: PathBuf,
+        root: PathBuf,
+    },
+    UnknownTimeZone(String),
+    InvalidScheduleTime(String),
+    EmptySchedule,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FileAction {
+    Lock,
+    Append,
+    Read,
+    Replace,
+    CreateDirectory,
+}
+
+impl fmt::Display for FileAction {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            FileAction::Lock => "lock",
+            FileAction::Append => "append to",
+            FileAction::Read => "read",
+            FileAction::Replace => "replace",
+            FileAction::CreateDirectory => "create the directory",
+        })
+    }
+}
+
+const TEAM_HOME_FIX: &str = "name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home";
+const MACHINE_FIX: &str = "write one with: echo <name> > ~/.config/agent-team/machine";
+
+struct Wait(Duration);
+
+impl fmt::Display for Wait {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.0.subsec_nanos() == 0 {
+            write!(formatter, "{}s", self.0.as_secs())
+        } else {
+            write!(formatter, "{}ms", self.0.as_millis())
+        }
+    }
 }
 
 impl fmt::Display for Reason {
@@ -88,6 +158,61 @@ impl fmt::Display for Reason {
                 formatter,
                 "a door's reference needs a door's adapter, not {adapter}"
             ),
+            Reason::HomeUnset => formatter.write_str(
+                "HOME names no directory, so the team's paths have no home to start from",
+            ),
+            Reason::TeamHomeUnnamed => write!(
+                formatter,
+                "neither TEAM_HOME nor ~/.config/agent-team/home names the team home; {TEAM_HOME_FIX}"
+            ),
+            Reason::TeamHomeSettingEmpty => write!(
+                formatter,
+                "the setting ~/.config/agent-team/home names no team home; {TEAM_HOME_FIX}"
+            ),
+            Reason::TeamHomeNotADirectory(path) => write!(
+                formatter,
+                "the team home {}, named by ~/.config/agent-team/home, is not a directory; {TEAM_HOME_FIX}",
+                path.display()
+            ),
+            Reason::MachineUnnamed => {
+                write!(formatter, "this machine has no team name; {MACHINE_FIX}")
+            }
+            Reason::InvalidMachineName(name) => write!(
+                formatter,
+                "~/.config/agent-team/machine names '{name}', not a lower-case kebab-case name like home-pc; {MACHINE_FIX}"
+            ),
+            Reason::LockWaitExpired { path, wait } => write!(
+                formatter,
+                "could not take the lock on {} within {}",
+                path.display(),
+                Wait(*wait)
+            ),
+            Reason::PathUnavailable {
+                action,
+                path,
+                cause,
+            } => write!(formatter, "could not {action} {}: {cause}", path.display()),
+            Reason::LineHoldsNewline(path) => write!(
+                formatter,
+                "a line appended to {} must hold no newline",
+                path.display()
+            ),
+            Reason::OutsideFakeRoot { path, root } => write!(
+                formatter,
+                "the fake platform refuses {}, which is outside its root {}",
+                path.display(),
+                root.display()
+            ),
+            Reason::UnknownTimeZone(name) => write!(
+                formatter,
+                "'{name}' is not an IANA time zone like Europe/London"
+            ),
+            Reason::InvalidScheduleTime(text) => {
+                write!(formatter, "'{text}' is not a time of day like 09:30")
+            }
+            Reason::EmptySchedule => {
+                formatter.write_str("a schedule needs at least one time of day")
+            }
             Reason::NewerSchema { line, version } => write!(
                 formatter,
                 "line {line} is schema version {version}, newer than this team-model's {}: build the current teamd",
@@ -152,6 +277,20 @@ impl std::error::Error for Error {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_file_action_says_its_verb() {
+        let words: Vec<String> = [
+            FileAction::Lock,
+            FileAction::Read,
+            FileAction::Replace,
+            FileAction::CreateDirectory,
+        ]
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+        assert_eq!(words, ["lock", "read", "replace", "create the directory"]);
+    }
 
     #[test]
     fn each_class_exits_with_its_code() {
@@ -234,6 +373,75 @@ mod tests {
             (
                 Reason::NotADoor(Adapter::HarnessClaudeCode),
                 "a door's reference needs a door's adapter, not harness-claude-code",
+            ),
+            (
+                Reason::HomeUnset,
+                "HOME names no directory, so the team's paths have no home to start from",
+            ),
+            (
+                Reason::TeamHomeUnnamed,
+                "neither TEAM_HOME nor ~/.config/agent-team/home names the team home; name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home",
+            ),
+            (
+                Reason::TeamHomeSettingEmpty,
+                "the setting ~/.config/agent-team/home names no team home; name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home",
+            ),
+            (
+                Reason::TeamHomeNotADirectory(PathBuf::from("/home/x/records")),
+                "the team home /home/x/records, named by ~/.config/agent-team/home, is not a directory; name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home",
+            ),
+            (
+                Reason::MachineUnnamed,
+                "this machine has no team name; write one with: echo <name> > ~/.config/agent-team/machine",
+            ),
+            (
+                Reason::InvalidMachineName("Home PC".to_owned()),
+                "~/.config/agent-team/machine names 'Home PC', not a lower-case kebab-case name like home-pc; write one with: echo <name> > ~/.config/agent-team/machine",
+            ),
+            (
+                Reason::LockWaitExpired {
+                    path: PathBuf::from("/r/ledger.jsonl.lock"),
+                    wait: Duration::from_secs(1),
+                },
+                "could not take the lock on /r/ledger.jsonl.lock within 1s",
+            ),
+            (
+                Reason::LockWaitExpired {
+                    path: PathBuf::from("/r/x.lock"),
+                    wait: Duration::from_millis(250),
+                },
+                "could not take the lock on /r/x.lock within 250ms",
+            ),
+            (
+                Reason::PathUnavailable {
+                    action: FileAction::Append,
+                    path: PathBuf::from("/r/ledger.jsonl"),
+                    cause: "Permission denied (os error 13)".to_owned(),
+                },
+                "could not append to /r/ledger.jsonl: Permission denied (os error 13)",
+            ),
+            (
+                Reason::LineHoldsNewline(PathBuf::from("/r/ledger.jsonl")),
+                "a line appended to /r/ledger.jsonl must hold no newline",
+            ),
+            (
+                Reason::OutsideFakeRoot {
+                    path: PathBuf::from("/etc/passwd"),
+                    root: PathBuf::from("/tmp/fake"),
+                },
+                "the fake platform refuses /etc/passwd, which is outside its root /tmp/fake",
+            ),
+            (
+                Reason::UnknownTimeZone("Mars/Olympus".to_owned()),
+                "'Mars/Olympus' is not an IANA time zone like Europe/London",
+            ),
+            (
+                Reason::InvalidScheduleTime("9:30".to_owned()),
+                "'9:30' is not a time of day like 09:30",
+            ),
+            (
+                Reason::EmptySchedule,
+                "a schedule needs at least one time of day",
             ),
             (
                 Reason::NewerSchema {
