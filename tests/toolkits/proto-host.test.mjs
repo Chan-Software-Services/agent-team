@@ -442,7 +442,8 @@ syncBuiltinESMExports();
 
   // A stand-in host on the session's socket, with the token file a real one writes: it leaves
   // the first GET /v1/status unanswered for `silentMs`, which is past the client's 5 s probe
-  // timeout, and answers every later request as a host of the client's protocol does.
+  // timeout, and answers every later request with a protocol-2 status, or no engines for
+  // GET /v1/targets.
   async function standIn(t, proto, { silentMs = 6_000, listenAfterMs = 0 } = {}) {
     mkdirSync(proto.dir, { recursive: true, mode: 0o700 });
     writeFileSync(join(proto.dir, "token"), "stub\n", { mode: 0o600 });

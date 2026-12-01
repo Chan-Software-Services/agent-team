@@ -14,7 +14,8 @@
 //                                 20 s for it to answer, and releases the lock; a client that
 //                                 finds the lock held waits up to 25 s for the host to answer;
 //                                 a status request of those that times out (5 s) is sent again
-//                                 within the wait, the first one's 20 s, never a refused token's.
+//                                 within the wait, the first one's 20 s, and a refused token on
+//                                 the first probe ends the client at once.
 //                                 Throws a one-line reason: a host on another protocol ("a proto
 //                                 host of older code is running (protocol <n>); run `proto
 //                                 stop`, then retry"; with `toStop`, which `proto stop` asks, one
