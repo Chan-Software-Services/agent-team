@@ -61,6 +61,25 @@ own_pids() {
     OWN="BATS_TEST_TMPDIR=$BATS_TEST_TMPDIR" SELF=$$ awk '$1 != ENVIRON["SELF"] && index($0 " ", " " ENVIRON["OWN"] " ") { print $1 }'
 }
 
+# gone_or_zombie <pid>: within 5 s, process <pid> is gone, or at most a zombie its parent has yet
+# to reap, as a process another killed is for a moment.
+gone_or_zombie() {
+  local stat i
+  for ((i = 0; i < 50; i++)); do
+    stat=$(ps -o stat= -p "$1" || true)
+    [[ -n $stat && $stat != Z* ]] || return 0
+    sleep 0.1
+  done
+  echo "process $1 is still running: $stat" >&2
+  return 1
+}
+
+# under_seconds <seconds> <start>: less than <seconds> have passed since <start>, an EPOCHREALTIME.
+under_seconds() {
+  local now=$EPOCHREALTIME
+  (((${now/[.,]/} - ${2/[.,]/}) < $1 * 1000000)) || { echo "started at $2, still running at $now" >&2; return 1; }
+}
+
 # macOS assesses every new executable file on its first run, a quarter of a second each, so a
 # test that wrote its stubs or copied bin/ afresh spent most of its time waiting on that. The
 # executables tests share are therefore made once per bats run, read-only, under
@@ -368,6 +387,27 @@ review_app_off() {
   rm -f "$CODE_CHECKOUT/bin/lib/review-app"
 }
 
+# context_mark_is <line>...: the bin/lib/context-mark of CODE_CHECKOUT (a copy of bin/ made here
+# when the test made none) holds those lines under a comment, so run_bin reads that mark. The
+# shared hard link is replaced, never written through. A test that makes its own code checkout
+# (code_checkout) makes it first.
+context_mark_is() {
+  if [[ -z ${CODE_CHECKOUT:-} ]]; then
+    export CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
+    mkdir -p "$CODE_CHECKOUT"
+    copy_bin "$CODE_CHECKOUT/bin"
+  fi
+  local mark=$CODE_CHECKOUT/bin/lib/context-mark
+  rm -f "$mark"
+  printf '%s\n' "# a mark of the test's own" "$@" >"$mark"
+}
+
+# context_mark_refusal: what a script says of CODE_CHECKOUT's bin/lib/context-mark when it does
+# not read, after its own name.
+context_mark_refusal() {
+  echo "${CODE_CHECKOUT:?}/bin/lib/context-mark is malformed: it needs one tokens=<n> line, a whole number of tokens of six to nine digits with no leading zero, a multiple of 1000"
+}
+
 # worker_login_on [<login>]: the worker login on for the scripts run_bin runs: CODE_CHECKOUT (a
 # copy of bin/ made here when the test made none) gets bin/lib/worker-login naming <login>
 # (default team-worker-bot), and the sandbox's HOME gets the login's file,
@@ -473,6 +513,24 @@ IFS= read -r real <"$STUB_FIXTURES/$name.real"
 exec "$real" "$@"
 EOF
   ln -f "$BATS_RUN_TMPDIR/shared/fails-on-call" "$BATS_TEST_TMPDIR/stubs/$1"
+}
+
+# A git on PATH whose every fetch leaves a process behind, holding every descriptor the fetch was
+# given but its standard streams and bats' fd 3, its pid in $GH_DIR/left-behind: leave_behind_on_fetch
+leave_behind_on_fetch() {
+  command -v git >"$STUB_FIXTURES/git.real"
+  # shellcheck disable=SC2030 # each test's own, read by the scripts it runs
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  shared_make leave-behind-on-fetch <<'EOF'
+#!/usr/bin/env bash
+if [[ " $* " == *" fetch "* ]]; then
+  sleep 300 >/dev/null 2>&1 3>&- &
+  echo $! >>"$GH_DIR/left-behind"
+fi
+IFS= read -r real <"$STUB_FIXTURES/git.real"
+exec "$real" "$@"
+EOF
+  ln -f "$BATS_RUN_TMPDIR/shared/leave-behind-on-fetch" "$BATS_TEST_TMPDIR/stubs/git"
 }
 
 # Each file under the team home, HOME and the stubs' call log, with its sha256, one per line, so a
@@ -1111,6 +1169,16 @@ keeps_named() {
   done < <(grep -ohE '`/[a-z][a-z0-9-]*`|skills/[a-z][a-z0-9-]*/SKILL\.md|the `[a-z][a-z0-9-]*` skill' "$@" |
     sed -E 's#^`/##; s#`$##; s#^skills/##; s#/SKILL\.md$##; s#^the `##; s#` skill$##' | sort -u)
   return "$found"
+}
+
+# over_cap <file> <cap> <name> <pointers>: the line that says <file>, called <name>, is over its
+# cap of <cap> bytes, and nothing when it is not; the file's size is wc -c's, and <pointers> says
+# where its material may move.
+over_cap() {
+  local over_cap_bytes
+  over_cap_bytes=$(wc -c <"$1")
+  ((over_cap_bytes <= $2)) ||
+    echo "$3 is $over_cap_bytes bytes, over its cap of $2: move material behind a pointer ($4), and never raise the cap without Daniel's word"
 }
 
 # hold_merge_lock <task>: a process that holds the task's merge lock as team-merge does, the file

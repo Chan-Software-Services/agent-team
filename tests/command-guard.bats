@@ -87,6 +87,20 @@ passes() {
   done
 }
 
+passes_topic_guards() {
+  local command settings
+  for command; do
+    AGENT_TEAM_ROLE=topic guard -0 "$command"
+    [[ -z $stderr ]] || { printf 'stderr for %s: %s\n' "$command" "$stderr" >&2; return 1; }
+    for settings in topic worker; do
+      if denied_in "$REPO_ROOT/settings/$settings.json" "$command"; then
+        echo "settings/$settings.json denies: $command" >&2
+        return 1
+      fi
+    done
+  done
+}
+
 @test "the worker settings run command-guard beside lease-fence on Bash, and hold none of the rules it replaces" {
   assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command' "$REPO_ROOT/settings/worker.json")" \
     "@TEAM_CODE@/bin/hooks/lease-fence
@@ -167,7 +181,7 @@ passes() {
   [[ ! -e $HOME/.config/agent-team/home ]]
   homeless 'team-worker T1 ops wt'
   assert_equal "$status" 2
-  assert_equal "$stderr" "Blocked by command-guard: $OPS; a guardrail, so report it as BLOCKED and do not reach it another way."
+  assert_equal "$stderr" "Blocked by command-guard: $OPS; a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:ops-launch."
   homeless ls
   assert_equal "$status:$stderr" 0:
 }
@@ -177,13 +191,56 @@ passes() {
   fails_on_call cat
   guard -2 ls
   assert_equal "$output" ""
-  assert_equal "$stderr" "Blocked by command-guard: it failed with exit 5 before it could decide, and a guard that cannot decide refuses; report it as BLOCKED and do not reach it another way."
+  assert_equal "$stderr" "Blocked by command-guard: it failed with exit 5 before it could decide, and a guard that cannot decide refuses; report it as BLOCKED and do not reach it another way.
+command-guard checks: arguments, input; could not decide at input."
   assert_equal "$(wc -l <"$STUB_CALLS/cat.failed")" 1
 }
 
 @test "a wrong argument on its command line refuses every call" {
   run_bin -2 --separate-stderr hooks/command-guard --bogus <<<'{"tool_name": "Read", "tool_input": {}}'
-  assert_equal "$stderr" "command-guard: usage: command-guard   (the hook's input on stdin)"
+  assert_equal "$stderr" "command-guard: usage: command-guard   (the hook's input on stdin)
+command-guard checks: arguments; could not decide at arguments."
+}
+
+@test "a refusal ends with the checks line naming the row that refused, and the report agrees" {
+  TEAM_GUARD_REPORT=$BATS_TEST_TMPDIR/report.jsonl AGENT_TEAM_ROLE=builder guard -2 'git push --force origin dev'
+  assert_equal "${stderr%%$'\n'*}" "Blocked by command-guard: $FORCE; the allowed way: $FORCE_WAY. A guardrail: report it as BLOCKED, saying you took the allowed way, and go on only by that way."
+  assert_equal "${stderr##*$'\n'}" "command-guard checks: arguments, input, command, triggers, rules; refused at rules:force-push."
+  assert_equal "$(jq -c . "$BATS_TEST_TMPDIR/report.jsonl")" \
+    '{"guard":"command-guard","verdict":"refused","checks":["arguments","input","command","triggers","rules"],"at":"rules:force-push"}'
+}
+
+@test "input it cannot read, or a rule table that fails, ends with could not decide at the check" {
+  run_bin -2 --separate-stderr hooks/command-guard <<<'not json'
+  assert_equal "${stderr##*$'\n'}" "command-guard checks: arguments, input; could not decide at input."
+  run_bin -2 --separate-stderr hooks/command-guard <<<'{"tool_name": "Bash", "tool_input": {"command": ["rm", "-rf", "/"]}}'
+  assert_equal "${stderr##*$'\n'}" "command-guard checks: arguments, input, command; could not decide at command."
+  stub_script python3 <<<'echo "command_rules.py: OSError: no table" >&2; exit 1'
+  stub_command python3
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  guard -2 'team-worker T1 ops wt'
+  assert_equal "$stderr" "Blocked by command-guard: it could not read the command (bin/lib/command_rules.py: command_rules.py: OSError: no table); a guardrail, so report it as BLOCKED and do not reach it another way.
+command-guard checks: arguments, input, command, triggers, rules; could not decide at rules."
+}
+
+@test "a pass prints nothing, and writes its checks to the report only when TEAM_GUARD_REPORT names one" {
+  guard -0 ls
+  assert_equal "$stderr" ""
+  [[ ! -e $BATS_TEST_TMPDIR/report.jsonl ]]
+  export TEAM_GUARD_REPORT=$BATS_TEST_TMPDIR/report.jsonl
+  guard -0 ls
+  assert_equal "$stderr" ""
+  guard -0 'git commit -m "docs: team-worker T1 ops is refused"'
+  run_bin -0 --separate-stderr hooks/command-guard <<<'{"tool_name": "Read", "tool_input": {}}'
+  assert_equal "$(jq -c . "$BATS_TEST_TMPDIR/report.jsonl")" \
+    '{"guard":"command-guard","verdict":"pass","checks":["arguments","input","command","triggers"],"at":null}
+{"guard":"command-guard","verdict":"pass","checks":["arguments","input","command","triggers","rules"],"at":null}
+{"guard":"command-guard","verdict":"pass","checks":["arguments","input"],"at":null}'
+}
+
+@test "its --help names its checks" {
+  run_bin -0 hooks/command-guard --help
+  assert_contains "$output" "Checks: arguments, input, command, triggers, rules"
 }
 
 # The forms a deny rule matching anywhere refused, which a reading of where a command starts must
@@ -312,7 +369,7 @@ passes() {
   run --separate-stderr timeout 10 "$REPO_ROOT/bin/hooks/command-guard" <<<"$(jq -cn --arg c "$level" \
     '{hook_event_name: "PreToolUse", cwd: env.HOME, tool_name: "Bash", tool_input: {command: $c}}')"
   assert_equal "$status" 2
-  assert_equal "$stderr" "Blocked by command-guard: $OPS; a guardrail, so report it as BLOCKED and do not reach it another way."
+  assert_equal "$stderr" "Blocked by command-guard: $OPS; a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:ops-launch."
 }
 
 # Bash takes } and esac as reserved words after every compound command's end, so each form below
@@ -749,7 +806,7 @@ passes() {
   { cat "$REPO_ROOT/bin/lib/outbound.py"; printf '\n\ndef uploads_outside(command):\n    raise RuntimeError("boom")\n'; } >"$outbound.new"
   mv -f "$outbound.new" "$outbound"
   guard -2 'curl https://example.invalid/healthz'
-  assert_equal "$stderr" "Blocked by command-guard: it could not check the command for an upload (bin/lib/outbound.py: RuntimeError: boom); a guardrail, so report it as BLOCKED and do not reach it another way."
+  assert_equal "$stderr" "Blocked by command-guard: it could not check the command for an upload (bin/lib/outbound.py: RuntimeError: boom); a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; could not decide at rules."
   guard -0 'git status'
 }
 
@@ -760,7 +817,7 @@ passes() {
   printf 'print(%s)\n' "'{\"rule\": \"x\"}'" >"$rules.new"
   mv -f "$rules.new" "$rules"
   guard -2 'team-inbox'
-  assert_equal "$stderr" 'Blocked by command-guard: it could not read the command (bin/lib/command_rules.py: {"rule": "x"}); a guardrail, so report it as BLOCKED and do not reach it another way.'
+  assert_equal "$stderr" 'Blocked by command-guard: it could not read the command (bin/lib/command_rules.py: {"rule": "x"}); a guardrail, so report it as BLOCKED and do not reach it another way.'$'\n'"command-guard checks: arguments, input, command, triggers, rules; could not decide at rules."
 }
 
 # The hook's one reader: bin/lib/command_rules.py prints the first row that refuses as one JSON
@@ -803,7 +860,7 @@ passes() {
   local deep=team-inbox k
   for ((k = 0; k < 22; k++)); do deep="eval $deep"; done
   guard -2 "$deep"
-  assert_equal "$stderr" "Blocked by command-guard: it could not read the command (bin/lib/command_rules.py: command_rules.py: ValueError: a command string nested deeper than 20); a guardrail, so report it as BLOCKED and do not reach it another way."
+  assert_equal "$stderr" "Blocked by command-guard: it could not read the command (bin/lib/command_rules.py: command_rules.py: ValueError: a command string nested deeper than 20); a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; could not decide at rules."
 }
 
 # The code text adds a line for each string a shell, eval or find -exec runs, to the end of its
@@ -843,17 +900,17 @@ passes() {
 # where its heredoc had ended at an inner heredoc's closing line).
 @test "a refusal of a call of more than one line names the line it stands on, and a heredoc that ended before it" {
   guard -2 $'ls\nteam-inbox | tail -1\necho done'
-  assert_equal "$stderr" "Blocked by command-guard: $COORDINATOR; a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"It stands on line 2 of the call: team-inbox | tail -1."
+  assert_equal "$stderr" "Blocked by command-guard: $COORDINATOR; a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"It stands on line 2 of the call: team-inbox | tail -1."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
   guard -2 $'bash -c \'\nls\nteam-inbox\''
-  assert_equal "${stderr#*$'\n'}" "It stands on line 3 of the call: team-inbox'."
+  assert_equal "${stderr#*$'\n'}" "It stands on line 3 of the call: team-inbox'."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
   # The outer heredoc ends at the inner one's EOF, so the lines after it are commands of the call.
   guard -2 $'cat > tests2.py <<\'EOF\'\nimport x\ncat > f <<\'EOF\'\nbody\nEOF\nteam-inbox --check\nEOF'
-  assert_equal "${stderr#*$'\n'}" "It stands on line 6 of the call: team-inbox --check; the heredoc opened on line 1 (<<'EOF') ended at line 5, so Bash runs the lines after it as commands, and line 7 is EOF again: that heredoc may have ended earlier than you meant."
+  assert_equal "${stderr#*$'\n'}" "It stands on line 6 of the call: team-inbox --check; the heredoc opened on line 1 (<<'EOF') ended at line 5, so Bash runs the lines after it as commands, and line 7 is EOF again: that heredoc may have ended earlier than you meant."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
   guard -2 $'cat > notes.md <<EOF\nnote\nEOF\nteam-inbox'
-  assert_equal "${stderr#*$'\n'}" "It stands on line 4 of the call: team-inbox; the heredoc opened on line 1 (<<EOF) ended at line 3, so Bash runs the lines after it as commands."
+  assert_equal "${stderr#*$'\n'}" "It stands on line 4 of the call: team-inbox; the heredoc opened on line 1 (<<EOF) ended at line 3, so Bash runs the lines after it as commands."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
   # A one-line call is its own line.
   guard -2 "team-inbox"
-  assert_equal "$stderr" "Blocked by command-guard: $COORDINATOR; a guardrail, so report it as BLOCKED and do not reach it another way."
+  assert_equal "$stderr" "Blocked by command-guard: $COORDINATOR; a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
 }
 
 # The report's "a rule's * reaching another command of the same call": the force-push rule matched
@@ -895,11 +952,14 @@ DOCKER_RUN="a container started by hand outlives the session with its volumes, a
 DOCKER_WAY="start the worktree's stack with ~/agent-team/bin/team-stack up, or run the project's own script for a one-off server (Conventioner's scripts/real-mongo-test.sh)"
 
 # The roles' rule against docker run, held by the docker-run row past docker's global options,
-# by a path, in a shell's string and after a cd; every other docker call passes.
+# by a path, in a shell's string and after a cd; every other docker call passes. A topic session's
+# refusal names no allowed way, since its settings deny team-stack up too.
 @test "a worker's docker run or docker create is refused past docker's global options, naming the allowed way" {
-  local role
-  for role in planner builder reviewer; do
-    refuses_as "$role" "$DOCKER_RUN" "$DOCKER_WAY" "docker run --rm -d -p 27017:27017 mongo:7" \
+  local role way
+  for role in planner builder reviewer topic; do
+    way=$DOCKER_WAY
+    [[ $role != topic ]] || way=''
+    refuses_as "$role" "$DOCKER_RUN" "$way" "docker run --rm -d -p 27017:27017 mongo:7" \
       "docker create --name x mongo:7" "docker container run --rm mongo:7" "docker container create mongo:7" \
       "docker -H unix:///run/docker.sock run mongo:7" "docker --host=unix:///run/docker.sock run mongo:7" \
       "docker --context default run mongo:7" "docker --context=default run mongo:7" "docker -c default run mongo:7" \
@@ -1044,6 +1104,23 @@ COMMANDS
   # And the coordinator's, whose settings run the guard with its own role.
   AGENT_TEAM_ROLE=coordinator guard -0 'team-quota usage --if-due'
   assert_equal "$stderr" ""
+}
+
+@test "the assistant's team-topic passes its guard and its settings, every form: a topic is the assistant's to open and close" {
+  local command
+  # shellcheck disable=SC2088 # the command as an agent types it
+  for command in 'team-topic open --help' 'team-topic close --help' \
+    'team-topic open --daniel 1566 --channel 1570 --about assistant/topic-about.md interfaces "Design the interfaces"' \
+    '~/agent-team/bin/team-topic open --task T5 --daniel 1566 --channel 1570 --about /tmp/about.md --project proj ingest Ingest' \
+    'team-topic close T5' '~/agent-team/bin/team-topic close T5 --no-report'; do
+    AGENT_TEAM_ROLE=assistant guard -0 "$command"
+    assert_equal "$stderr" ""
+    # The rule table passes it too, past the hook's fast path, which a name added to it would skip.
+    AGENT_TEAM_ROLE=assistant run -0 --separate-stderr python3 -I "$REPO_ROOT/bin/lib/command_rules.py" <<<"$(jq -cn \
+      --arg c "$command" '{hook_event_name: "PreToolUse", cwd: env.HOME, tool_name: "Bash", tool_input: {command: $c}}')"
+    assert_equal "$output$stderr" ""
+    if denied_in "$REPO_ROOT/assistant.settings.json" "$command"; then echo "assistant.settings.json denies: $command" >&2; return 1; fi
+  done
 }
 
 @test "the acts' names go to Python past the fast path only for the assistant, so fail closed there when Python fails" {
@@ -1279,7 +1356,7 @@ query { viewer { login } }' --jq .data.viewer.login" 'gh api user --jq .login' '
   done
 }
 
-@test "every gh and gh-axi call goes to Python past the fast path only for the assistant, so fails closed there when Python fails" {
+@test "every gh and gh-axi call goes to Python past the fast path only for the assistant and a topic session, so fails closed there when Python fails" {
   printf '#!/bin/sh\nexit 3\n' >"$BATS_TEST_TMPDIR/stubs/python3"
   chmod +x "$BATS_TEST_TMPDIR/stubs/python3"
   local command
@@ -1288,12 +1365,77 @@ query { viewer { login } }' --jq .data.viewer.login" 'gh api user --jq .login' '
     AGENT_TEAM_ROLE=builder guard -0 "$command"
     assert_equal "$stderr" ""
     guard -0 "$command"
-    AGENT_TEAM_ROLE=assistant guard -2 "$command"
-    [[ ${stderr%%$'\n'*} == "Blocked by command-guard: it could not read the command"* ]] ||
-      { echo "the assistant's $command passed the fast path: $stderr" >&2; return 1; }
+    for role in assistant topic; do
+      AGENT_TEAM_ROLE=$role guard -2 "$command"
+      [[ ${stderr%%$'\n'*} == "Blocked by command-guard: it could not read the command"* ]] ||
+        { echo "the $role's $command passed the fast path: $stderr" >&2; return 1; }
+    done
   done
-  # An assistant's call naming gh only inside a word still exits at once.
+  # An assistant's or a topic's call naming gh only inside a word still exits at once.
   AGENT_TEAM_ROLE=assistant guard -0 'cat high.txt github.md'
+  AGENT_TEAM_ROLE=topic guard -0 'cat high.txt github.md'
+}
+
+TOPIC_GITHUB="a GitHub write, which a topic session never makes"
+
+@test "a topic session's gh and gh-axi calls pass only as its reads, by any spelling, and its git writes, behind any of git's options too, are denied" {
+  local command
+  # The spellings the review found passing: a group or subcommand its settings never listed, gh
+  # by a path or behind a wrapper.
+  refuses_as topic "$TOPIC_GITHUB (gh repo clone)" "" 'gh repo clone load-check-probe/absent --help' \
+    'gh repo clone o/r /tmp/r' 'env A=1 gh repo clone o/r' "bash -c 'gh repo clone o/r'"
+  refuses_as topic "$TOPIC_GITHUB (gh pr create)" "" '/usr/bin/gh pr create --help' 'bin/gh pr create' \
+    'gh -R o/r pr create' 'gh pr create --help'
+  refuses_as topic "$TOPIC_GITHUB (gh gist, a command the guard knows no read of)" "" 'gh gist clone x'
+  refuses_as topic "$TOPIC_GITHUB (gh run download)" "" 'gh run download 1'
+  refuses_as topic "$TOPIC_GITHUB (gh release, a command the guard knows no read of)" "" 'gh release download v1' 'gh release list'
+  refuses_as topic "$TOPIC_GITHUB (gh pr checks)" "" 'gh pr checks 5'
+  refuses_as topic "$TOPIC_GITHUB (gh browse, a command the guard knows no read of)" "" 'gh browse --no-browser'
+  refuses_as topic "$TOPIC_GITHUB (gh status, a command the guard knows no read of)" "" 'gh status'
+  refuses_as topic "$TOPIC_GITHUB (gh-axi pr create)" "" 'gh-axi pr create' '/opt/bin/gh-axi pr create'
+  refuses_as topic "$TOPIC_GITHUB (gh api --method POST)" "" 'gh api -X POST repos/o/r/issues' '/usr/bin/gh api -X POST x'
+  refuses_as topic "$TOPIC_GITHUB (gh api with a field and no --method GET or HEAD, which sends a POST)" "" \
+    'gh api repos/o/r/issues -f title=x'
+  refuses_as topic "$TOPIC_GITHUB (gh auth status --show-token, which prints the token)" "" 'gh auth status -t'
+  # Its reads: the spec's list, gh api's reads, and gh auth status, which a probe's login attempts run.
+  for command in 'gh api repos/o/r/pulls' 'gh api -X GET search/issues -f q=x' 'gh api user --jq .login' \
+    "gh api graphql -f query='{viewer{login}}'" 'gh pr view 5' 'gh pr list' 'gh pr diff 5' 'gh issue view 5' \
+    'gh issue list' 'gh run view 1 --log' 'gh run list' 'gh repo view o/r' 'gh search prs x' '/usr/bin/gh pr view 5' \
+    'gh' 'gh --help' 'gh pr --help' 'gh auth status' 'gh-axi pr view 5' 'gh-axi issue list' 'gh-axi run view 1' \
+    'gh-axi repo view' 'gh-axi search issues x' "grep -rn 'gh pr create' bin"; do
+    AGENT_TEAM_ROLE=topic guard -0 "$command"
+    assert_equal "$stderr" ""
+  done
+  # git's writes behind any of git's own options before the verb, which its deny rules hold beside
+  # git push and */git push: -C, -c and --git-dir, and the others the review found passing.
+  for command in 'git -c core.pager=cat push --dry-run origin load-check-probe-absent' 'git -c a=b commit -m x' \
+    'git --git-dir=/w/.git commit -m x' 'git --git-dir /w/.git push' '/usr/bin/git -c a=b merge x' \
+    'git -c a=b rebase main' 'git --git-dir=d reset HEAD' 'git -c a=b checkout -b x' 'git -c a=b switch -c x' \
+    'git --git-dir=d branch x' '/usr/bin/git --git-dir=d switch --create x' 'git -C d push' 'git -C d commit -m x' \
+    'git --no-pager push origin x' 'git -P commit -m x' 'git --work-tree=. commit -am x' 'git --no-optional-locks push' \
+    'git --config-env=a=B push' 'git --no-pager merge x' 'git -P rebase main' 'git --work-tree=. reset HEAD' \
+    'git --no-pager checkout -b x' 'git -P checkout -B x' 'git --no-pager switch -c x' 'git -P switch -C x' \
+    'git --no-pager switch --create x' 'git -P branch x' '/usr/bin/git --no-pager push origin x' \
+    'git --no-pager -c a=b push origin x' 'git pull' 'git -C d pull' 'git cherry-pick x' 'git revert HEAD' \
+    'git am x.patch' 'git tag x' 'git update-ref refs/heads/x HEAD' 'git worktree add ../x' '/usr/bin/git pull' \
+    'git -P cherry-pick x' 'git --no-pager revert HEAD' 'git -C d am x.patch' 'git -c a=b tag x' \
+    'git -C d update-ref refs/heads/x HEAD' 'git -C d worktree add ../x'; do
+    denied_in "$REPO_ROOT/settings/topic.json" "$command" || { echo "settings/topic.json lets through: $command" >&2; return 1; }
+  done
+  for command in 'git -c core.pager=cat log' 'git --git-dir=d status' 'git -c a=b diff' 'git --no-pager log' \
+    'git -P diff' 'git -C d status' 'git worktree list' 'git -C d worktree list'; do
+    if denied_in "$REPO_ROOT/settings/topic.json" "$command"; then echo "settings/topic.json denies: $command" >&2; return 1; fi
+  done
+  passes_topic_guards 'pnpm i' 'yarn install' 'npm add x' 'uv sync' 'docker-compose up -d'
+  # These four, spelled bare in a shell's string, pass the hook and both settings files; the force
+  # push below is refused by its row, which reads a string; the two path-spelled commands below are
+  # denied by the topic's rules.
+  passes_topic_guards "bash -c 'docker compose up -d'" "bash -c 'team-stack up'" "bash -c 'npm install'" \
+    "bash -c 'git push'"
+  refuses_as topic "$FORCE" "$FORCE_WAY" "bash -c 'git push -f'"
+  for command in "bash -c '~/agent-team/bin/team-stack up'" "bash -c '/usr/bin/git push'"; do
+    denied_in "$REPO_ROOT/settings/topic.json" "$command" || { echo "settings/topic.json lets through: $command" >&2; return 1; }
+  done
 }
 
 @test "the assistant's reads and writes of the thread list pass at the fast path, as a worker's do" {

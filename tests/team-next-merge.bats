@@ -266,7 +266,7 @@ then, once the checks pass on its merge: merge ask: $url at $sha; the review fou
   assert_contains "$(tail -n 1 <<<"$output")" "merge base: $url is 3 behind main and conflicts on one.txt"
 }
 
-@test "--ci's merge runners line names team-merge --pr in a task with a PR in another repository, since team-merge alone takes the latest pr event's" {
+@test "--ci's merge steps name team-merge --pr in a task with a PR in another repository, since team-merge alone takes the latest pr event's" {
   # shellcheck disable=SC2030,SC2031 # each test is a subshell of its own, and sets it for its stub
   export GH_QUEUE=1
   on_origin
@@ -280,6 +280,18 @@ then, once the checks pass on its merge: merge ask: $url at $sha; the review fou
   run_bin -0 --separate-stderr team-next T7 --ci
   assert_equal "$(tail -n 1 <<<"$output")" \
     "merge runners: $url was dropped by the merge queue at 2026-10-23T10:00:00Z: the runners are behind, with nothing of the PR's to fix: tell Daniel, who may raise the check timeout of owner/proj's merge queue while the backlog stands, and run team-merge T7 --pr $url again once they say the runners are back"
+  jq -cn --arg url "$url" --arg head "$sha" '{ts: "2026-10-23T11:00:00Z", task: "T7", event: "dequeued", url: $url, head: $head, reason: "failed_checks",
+      failed: [{name: "lint", class: "infrastructure", kind: "setup", link: "", step: "Set up job"}]}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "merge on the default word: run team-merge T7 --pr $url for $url at $sha, agent-review success, checks green"
+  jq -cn --arg url "$url" --arg head "$sha" '{ts: "2026-10-23T12:00:00Z", task: "T7", event: "dequeued", url: $url, head: $head, reason: "",
+      failed: [{name: "e2e", class: "rules", kind: "missing", link: "", step: ""}]}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "merge rules: $url was dropped by the merge queue at 2026-10-23T12:00:00Z: e2e never reported on its trial commit, which main's rules require; the base's rules require a check no workflow makes on a trial commit: run team-doctor (its merge queue line), fix the workflow's merge_group trigger or ask Daniel to change owner/proj's ruleset, then run team-merge T7 --pr $url again"
 }
 
 @test "--ci on a PR behind its base whose merge cannot be read prints the builder-merge-base step with the reason" {
@@ -368,8 +380,9 @@ merge on the default word: run team-merge T7 for $url at $sha, agent-review succ
   run_bin -0 --separate-stderr team-next T7 --sent-back 1,2,3 -- "T7 DONE pass $url $back before=none guarded=none"
   assert_equal "$(logged_from $((count + 1)) | jq -c 'select(.event == "review") | {verdict, sent_back}')" '{"verdict":"findings","sent_back":[1,2,3]}'
   assert_equal "$(tail -n 1 <<<"$output")" \
-    "send to T7-builder (b0000001, 120k): T7 fix findings 1, 2 and 3 in .scratch/task/review.md on the same branch, each as narrowly as it asks (a fix that would reach shapes it does not name is a T7 QUESTION first), then deliver again as your brief says"
-  [[ $output != *merge* ]]
+    "send to T7-builder (b0000001, 120k): T7 fix findings 1, 2 and 3 in .scratch/task/review.md on the same branch, each as narrowly as it asks (a fix that would reach shapes it does not name is a T7 QUESTION first), then deliver again as your brief says$(ff_step)"
+  # No merge line: the fix message's only merge is its ff-only step.
+  [[ ${output//git merge --ff-only/} != *merge* ]]
   # The holder's stow launches the round, as after findings.
   run_bin -0 --separate-stderr team-next T7 -- "T7 PAUSED stowed"
   assert_contains "$output" "brief $TEAM_HOME/tasks/T7/brief-round-1.md"
@@ -386,7 +399,7 @@ merge on the default word: run team-merge T7 for $url at $sha, agent-review succ
   touch -d 2026-11-01T10:00:00Z "$wt/.scratch/task/review.md" "$wt/.scratch/task/rereview-2.md"
   run_bin -0 --separate-stderr team-next T7 --sent-back 1 -- "T7 DONE pass $url ${counts/correctness:0/correctness:1} before=none guarded=none"
   assert_equal "$(tail -n 1 <<<"$output")" \
-    "send to T7-builder (b0000001, 120k): T7 fix findings 1 in .scratch/task/rereview-2.md on the same branch, each as narrowly as it asks (a fix that would reach shapes it does not name is a T7 QUESTION first), then deliver again as your brief says"
+    "send to T7-builder (b0000001, 120k): T7 fix findings 1 in .scratch/task/rereview-2.md on the same branch, each as narrowly as it asks (a fix that would reach shapes it does not name is a T7 QUESTION first), then deliver again as your brief says$(ff_step)"
   run_bin -0 --separate-stderr team-next T7 -- "T7 PAUSED stowed"
   assert_equal "$(record round-1 | jq -r .values.findings_file)" .scratch/task/rereview-2.md
 }

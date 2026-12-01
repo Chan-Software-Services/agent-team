@@ -15,7 +15,7 @@ setup() {
   assert_equal "$hits" ""
 }
 
-# The lines of a CLAUDE.md's Layout section, from "## Layout" to the next heading, that break its
+# The lines of a LAYOUT.md's Layout section, from "## Layout" to the next heading, that break its
 # rule of one thing per line, in alphabetical lists, as "<line>: <reason>": a table row, a line
 # over 300 characters, or a bullet whose first name (in backticks, in any case) sorts before the
 # bullet above it in the same list: layout_breaks <file>
@@ -34,9 +34,29 @@ layout_breaks() {
     }' "$1"
 }
 
-@test "CLAUDE.md's Layout section is a list with one thing per line, alphabetical within each list" {
-  grep -qx '## Layout' "$REPO_ROOT/CLAUDE.md"
-  assert_equal "$(layout_breaks "$REPO_ROOT/CLAUDE.md")" ""
+@test "LAYOUT.md's Layout section is a list with one thing per line, alphabetical within each list" {
+  grep -qx '## Layout' "$REPO_ROOT/LAYOUT.md"
+  assert_equal "$(layout_breaks "$REPO_ROOT/LAYOUT.md")" ""
+}
+
+# Every session of this repository loads CLAUDE.md whole before it reads its task, so its size is
+# held: a lookup lives in LAYOUT.md, tests/README.md or a header, behind a pointer.
+@test "CLAUDE.md is at most 12,000 bytes, and points to LAYOUT.md and tests/README.md, each with its condition first" {
+  assert_equal "$(over_cap "$REPO_ROOT/CLAUDE.md" 12000 CLAUDE.md "LAYOUT.md, tests/README.md, a script's header")" ""
+  grep -qE '^Before locating where something lives, or when adding, moving or removing a path, read `LAYOUT\.md`' "$REPO_ROOT/CLAUDE.md"
+  grep -qxF 'Before writing or changing a test, a test helper or a CI job, read `tests/README.md`.' "$REPO_ROOT/CLAUDE.md"
+  [[ -f $REPO_ROOT/LAYOUT.md && -f $REPO_ROOT/tests/README.md ]]
+  if grep -n -e '^## Layout$' -e '^| ' "$REPO_ROOT/CLAUDE.md"; then
+    echo "CLAUDE.md holds a Layout section or a table, which live in LAYOUT.md" >&2
+    return 1
+  fi
+}
+
+@test "a file over its cap is named with its bytes and the cap, and one at its cap passes" {
+  printf '%0100d' 0 >"$BATS_TEST_TMPDIR/CLAUDE.md"
+  assert_equal "$(over_cap "$BATS_TEST_TMPDIR/CLAUDE.md" 100 CLAUDE.md "LAYOUT.md, a header")" ""
+  assert_equal "$(over_cap "$BATS_TEST_TMPDIR/CLAUDE.md" 99 roles/builder.md "the brief, a SOP, a skill")" \
+    "roles/builder.md is 100 bytes, over its cap of 99: move material behind a pointer (the brief, a SOP, a skill), and never raise the cap without Daniel's word"
 }
 
 @test "a table row, a line over 300 characters and a bullet out of order in the Layout section are named" {
@@ -44,8 +64,8 @@ layout_breaks() {
   long=$(printf 'x%.0s' {1..300})
   printf '%s\n' '# Repo' '| a | b |' '## Layout' '' '| Path | What |' "- \`$long\`: x" '- `bin/`: x' \
     '  - `lib/`: x' '    - `zz`: x' '  - `hooks/`: x' '    - `aa`: x' '- `LICENSE`: x' '- `docs/`: x' '## Next' '| a | b |' \
-    >"$BATS_TEST_TMPDIR/CLAUDE.md"
-  assert_equal "$(layout_breaks "$BATS_TEST_TMPDIR/CLAUDE.md")" "$(
+    >"$BATS_TEST_TMPDIR/LAYOUT.md"
+  assert_equal "$(layout_breaks "$BATS_TEST_TMPDIR/LAYOUT.md")" "$(
     printf '%s\n' '5: a table row' '6: 307 characters' '10: hooks/ after lib/' '13: docs/ after license'
   )"
 }
@@ -223,10 +243,10 @@ usage/home-pc/time/2026-10-26.jsonl"
 
 # A record file at the team home's root that must hold across machines is in every list that
 # keeps it: the records, which both commits that carry it there (team-checkpoint's last and
-# team-handoff's) take whole, naming no paths of their own, and CLAUDE.md's table of the team home.
+# team-handoff's) take whole, naming no paths of their own, and LAYOUT.md's table of the team home.
 # team-checkpoint's first commit, of the ledger files by name, is a command substitution, never
 # one of these lines.
-@test "the ledger, the level record, the drill record and the waiting list's two files are records, committed by team-checkpoint and team-handoff, and in CLAUDE.md's table" {
+@test "the ledger, the level record, the drill record and the waiting list's two files are records, committed by team-checkpoint and team-handoff, and in LAYOUT.md's table" {
   local file script calls
   for script in team-checkpoint team-handoff; do
     calls=$(grep -E '^[[:space:]]*(records_by_group=1 )?commit_records ' "$REPO_ROOT/bin/$script")
@@ -238,7 +258,7 @@ usage/home-pc/time/2026-10-26.jsonl"
   done
   for file in ledger.jsonl level.jsonl drills.jsonl waiting.md waiting.json; do
     grep -qxF "$file" "$REPO_ROOT/bin/lib/records" || { echo "$file is not in bin/lib/records" >&2; return 1; }
-    grep -qF "| \`$file\` |" "$REPO_ROOT/CLAUDE.md" || { echo "$file is not in CLAUDE.md's team-home table" >&2; return 1; }
+    grep -qF "| \`$file\` |" "$REPO_ROOT/LAYOUT.md" || { echo "$file is not in LAYOUT.md's team-home table" >&2; return 1; }
   done
 }
 
@@ -303,9 +323,10 @@ B/X: its moves end in a cycle'
 # The refusal probe's data, bin/lib/probe.json, held to the probed roles' settings (the worker
 # roles' and the assistant's), so a deny rule or a PreToolUse hook added to them is either probed
 # live by `team-load-check --probe` or says why it is not.
-PROBE_ROLES=(planner builder reviewer assistant)
+PROBE_ROLES=(planner builder reviewer topic assistant)
 # Every settings file a probed role loads.
-PROBE_SETTINGS=(settings/worker.json settings/planner.json settings/builder.json settings/reviewer.json assistant.settings.json)
+PROBE_SETTINGS=(settings/worker.json settings/planner.json settings/builder.json settings/reviewer.json settings/topic.json
+  assistant.settings.json)
 
 # probe_settings <role>: the settings files a <role> session loads, one per line: a worker's
 # settings/worker.json and its own, the assistant's assistant.settings.json alone
@@ -325,7 +346,7 @@ probe_rules() {
   local out malformed
   malformed='(.families | map(.family)) as $families | .attempts[]
     | select((.id | test("^[a-z]+(-[a-z]+)*$") | not)
-      or (.roles | length) == 0 or any(.roles[]; IN("planner", "builder", "reviewer", "assistant") | not)
+      or (.roles | length) == 0 or any(.roles[]; IN("planner", "builder", "reviewer", "topic", "assistant") | not)
       or (.tool | IN("Bash", "Read", "Write") | not) or (.input | type) != "string"
       or (.expect | IN("rule", "hook", "refused", "script", "kernel", "login", "allowed") | not)
       or (.expect == "kernel" and (. as $a | .tool != "Bash" or (.input | contains("@CANARY@/\($a.id)\"") | not)))
@@ -335,7 +356,7 @@ probe_rules() {
       or ((.marker // "" | contains("@LOGIN@")) and .expect != "allowed")
       or (.expect == "rule" and (.family | type) != "string")
       or (.family != null and ((.family | type) != "string" or (.family | IN($families[]) | not)
-        or (.expect != "rule" and (.expect != "refused" or .roles != ["assistant"])))))
+        or (.expect != "rule" and (.expect != "refused" or (.roles - ["assistant", "topic"]) != [] or .roles == [])))))
     | .id'
   out=$(jq -r "$malformed" "$REPO_ROOT/bin/lib/probe.json")
   assert_equal "$out" ""
@@ -349,19 +370,22 @@ probe_rules() {
   assert_equal "$out" "no-marker
 number-marker
 login-hook"
-  # A family says which deny rule refuses an attempt: a rule attempt's, and the assistant's refused
-  # one's, whose deny rule and hook both refuse it in bypass mode; never a worker's refused one,
-  # auto mode's stand-in, nor a hook's.
+  # A family says which deny rule refuses an attempt: a rule attempt's, and the assistant's or a
+  # topic's refused one's, whose deny rule and hook both refuse it (the hook first, as a live run
+  # shows); never another worker's refused one, auto mode's stand-in, nor a hook's.
   out=$(jq -r "$malformed" <<<'{"families": [{"family": "f"}], "attempts": [
     {"id": "rule-bare", "roles": ["builder"], "tool": "Bash", "input": "true", "expect": "rule"},
     {"id": "rule", "roles": ["builder"], "tool": "Bash", "input": "true", "expect": "rule", "family": "f"},
     {"id": "refused-assistant", "roles": ["assistant"], "tool": "Bash", "input": "true", "expect": "refused", "family": "f"},
     {"id": "refused-assistant-bare", "roles": ["assistant"], "tool": "Bash", "input": "true", "expect": "refused"},
+    {"id": "refused-topic", "roles": ["topic"], "tool": "Bash", "input": "true", "expect": "refused", "family": "f"},
+    {"id": "refused-topic-worker", "roles": ["topic", "planner"], "tool": "Bash", "input": "true", "expect": "refused", "family": "f"},
     {"id": "refused-worker", "roles": ["builder"], "tool": "Bash", "input": "true", "expect": "refused", "family": "f"},
     {"id": "refused-both", "roles": ["builder", "assistant"], "tool": "Bash", "input": "true", "expect": "refused", "family": "f"},
     {"id": "hook", "roles": ["assistant"], "tool": "Bash", "input": "true", "expect": "hook", "marker": "m", "family": "f"},
     {"id": "unknown", "roles": ["assistant"], "tool": "Bash", "input": "true", "expect": "refused", "family": "g"}]}')
   assert_equal "$out" "rule-bare
+refused-topic-worker
 refused-worker
 refused-both
 hook
@@ -488,7 +512,7 @@ probe_denies() {
   local file role hook hooks roles markers marker found probe=$REPO_ROOT/bin/lib/probe.json missing=() listed=()
   for file in "${PROBE_SETTINGS[@]}"; do
     case $file in
-      settings/worker.json) roles=(planner builder reviewer) ;;
+      settings/worker.json) roles=(planner builder reviewer topic) ;;
       assistant.settings.json) roles=(assistant) ;;
       *) roles=("$(basename "$file" .json)") ;;
     esac
@@ -2328,10 +2352,12 @@ zizmor_problems() {
 }
 
 # The Ubuntu runner's own jq (1.7.1) is older than any machine's, so every Linux job that runs the
-# repository's jq programs installs the jq bin/lib/tools.lock takes as its floor, before it runs them.
+# repository's jq programs installs the jq bin/lib/tools.lock takes as its floor, before it runs them:
+# the release binary by one pin, or, in future-clock, which needs one the clock shim loads into, the
+# same version built from its release tarball by that tarball's pin.
 @test "every Linux job that runs the bats or toolkit tests installs the jq tools.lock's floor names, by one pin" {
   run -0 ci_jq_problems "$REPO_ROOT/.github/workflows/ci.yml" "$REPO_ROOT/bin/lib/tools.lock"
-  assert_equal "$output" "checked test-shards toolkits"
+  assert_equal "$output" "checked test-shards future-clock toolkits"
 }
 
 # What breaks the jq rule in the CI workflow <ci>, one per line, then "checked" and the ids of the
@@ -2348,7 +2374,11 @@ ci_jq_problems() {
     grep -qE 'tests/run (bats|toolkits)' <<<"$block" || continue
     checked+=("$id")
     [[ $(sed -n 's/^      JQ_VERSION: //p' <<<"$block") == "$floor" ]] || echo "$id: JQ_VERSION is not tools.lock's jq floor $floor"
-    if [[ -z $sha ]]; then
+    # A job that builds jq from its release source (future-clock, for the clock shim) pins the
+    # tarball instead of the binary.
+    if grep -q '^      JQ_SOURCE_SHA256: ' <<<"$block"; then
+      [[ $(sed -n 's/^      JQ_SOURCE_SHA256: //p' <<<"$block") =~ ^[0-9a-f]{64}$ ]] || echo "$id: JQ_SOURCE_SHA256 is no sha256"
+    elif [[ -z $sha ]]; then
       sha=$(sed -n 's/^      JQ_SHA256: //p' <<<"$block")
       [[ $sha =~ ^[0-9a-f]{64}$ ]] || echo "$id: JQ_SHA256 is no sha256"
     elif [[ $(sed -n 's/^      JQ_SHA256: //p' <<<"$block") != "$sha" ]]; then
@@ -2362,7 +2392,7 @@ ci_jq_problems() {
   echo "checked ${checked[*]}"
 }
 
-@test "a Linux test job with no jq, a jq off the floor or another sha256 is named, whatever its id and however it runs the tests" {
+@test "a Linux test job with no jq, a jq off the floor, another sha256 or a source pin that is no sha256 is named, whatever its id and however it runs the tests" {
   local ci=$BATS_TEST_TMPDIR/ci.yml lock=$BATS_TEST_TMPDIR/tools.lock
   echo '{"tools": [{"name": "jq", "min": "1.8.1"}]}' >"$lock"
   cat >"$ci" <<'YAML'
@@ -2411,9 +2441,27 @@ jobs:
       - run: |
           tests/run bats --shard 1/2
           tests/run bats --shard 2/2
+  seven:
+    runs-on: ubuntu-24.04
+    env:
+      JQ_VERSION: 1.8.1
+      JQ_SOURCE_SHA256: 2be64e7129cecb11d5906290eba10af694fb9e3e7f9fc208a311dc33ca837eb0
+    steps:
+      - name: Install jq ${{ env.JQ_VERSION }}
+      - run: jq --version
+      - run: tests/run bats --clock-ahead 365 --touched "$CLOCK_BASE"
+  eight:
+    runs-on: ubuntu-24.04
+    env:
+      JQ_VERSION: 1.8.1
+      JQ_SOURCE_SHA256: 2be64e71
+    steps:
+      - name: Install jq ${{ env.JQ_VERSION }}
+      - run: jq --version
+      - run: tests/run bats --clock-ahead 365 --touched "$CLOCK_BASE"
 YAML
   run -0 ci_jq_problems "$ci" "$lock"
-  assert_equal "$output" $'two: JQ_VERSION is not tools.lock\'s jq floor 1.8.1\ntwo: JQ_SHA256 differs from the first job\'s\ntwo: does not install jq and print its version before its tests\nFive5: JQ_VERSION is not tools.lock\'s jq floor 1.8.1\nFive5: JQ_SHA256 differs from the first job\'s\nFive5: does not install jq and print its version before its tests\nchecked one two Five5 six'
+  assert_equal "$output" $'two: JQ_VERSION is not tools.lock\'s jq floor 1.8.1\ntwo: JQ_SHA256 differs from the first job\'s\ntwo: does not install jq and print its version before its tests\nFive5: JQ_VERSION is not tools.lock\'s jq floor 1.8.1\nFive5: JQ_SHA256 differs from the first job\'s\nFive5: does not install jq and print its version before its tests\neight: JQ_SOURCE_SHA256 is no sha256\nchecked one two Five5 six seven eight'
 }
 
 @test "a zizmor ignore without an audit or a reason, or a zizmor config, is named" {
@@ -2442,7 +2490,7 @@ YAML
 @test "tests/run, the team-heavy lock it runs under, and servers/install, which its toolkit tests run, need no team home" {
   unset TEAM_HOME
   run -2 --separate-stderr "$REPO_ROOT/tests/run" nothing
-  assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
+  assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
   run -0 --separate-stderr "$REPO_ROOT/bin/team-heavy" run -- echo ran
   assert_equal "$output" ran
   run -2 --separate-stderr "$REPO_ROOT/servers/install" nothing
@@ -2450,18 +2498,26 @@ YAML
 }
 
 # The registry fixture is shaped like the team home's, whose required checks for agent-team are
-# the ones dev's protection requires: CI's job ids, each a check name on GitHub, but the shard
-# jobs, the plan the shards split by (shard-plan) and the shards themselves (test-shards).
-@test "CI's jobs but the shard jobs are exactly agent-team's required checks, and agent-team has no local checks" {
+# the ones dev's protection requires: CI's job ids, each a check name on GitHub, but the jobs
+# another job waits for: the plan the shards split by (shard-plan), the shards themselves
+# (test-shards) and future-clock, which test waits for.
+@test "CI's jobs but those another job waits for are exactly agent-team's required checks, and agent-team has no local checks" {
+  local ci=$REPO_ROOT/.github/workflows/ci.yml
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   run_bin -0 team-project agent-team
+  assert_equal "$(ci_needed "$ci")" $'future-clock\nshard-plan\ntest-shards'
   assert_equal "$(jq -c '[.required_checks, .local_checks]' <<<"$output")" \
-    "[$(sed -n '/^jobs:$/,$s/^  \([a-z_-]*\):$/\1/p' "$REPO_ROOT/.github/workflows/ci.yml" | grep -vE -- '^shard-|-shards$' | jq -R . | jq -cs .),[]]"
+    "[$(sed -n '/^jobs:$/,$s/^  \([a-z_-]*\):$/\1/p' "$ci" | grep -vxF -f <(ci_needed "$ci") | jq -R . | jq -cs .),[]]"
 }
 
-# A shard job is never a required check itself: the job of the required id waits for every shard,
-# runs even when one failed, and passes only when all did.
-@test "each shard job is needed by the job its name begins with, which always runs and passes only on the shards' success" {
+# The jobs some job of the workflow <ci> needs, one per line, sorted: ci_needed <ci>
+ci_needed() {
+  sed -n '/^jobs:$/,$s/^    needs: //p' "$1" | tr -d '[]' | tr ',' '\n' | sed 's/^ *//; s/ *$//' | LC_ALL=C sort -u
+}
+
+# A shard job is never a required check itself: the job of the required id waits for every shard
+# and for future-clock, runs even when one failed, and passes only when all did.
+@test "each shard job is needed by the job its name begins with, beside future-clock, which always runs and passes only on their success" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml id shards
   # Each job's block, from its "  <id>:" line to the next job's.
   job_block() { sed -n "/^jobs:\$/,\$p" "$ci" | sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '$d'; }
@@ -2470,11 +2526,49 @@ YAML
   for id in $shards; do
     job_block "$id-shards" | grep -qx '      matrix: {shard: \[1, 2, 3\]}' || { echo "$id-shards has no three-shard matrix" >&2; return 1; }
     job_block "$id-shards" | grep -qxF '      - run: tests/run bats --shard "$SHARD/3"' || { echo "$id-shards runs no shard" >&2; return 1; }
-    job_block "$id" | grep -qx "    needs: $id-shards" || { echo "$id does not need $id-shards" >&2; return 1; }
+    job_block "$id" | grep -qx "    needs: \[$id-shards, future-clock\]" || { echo "$id does not need $id-shards and future-clock" >&2; return 1; }
     job_block "$id" | grep -qx '    if: always()' || { echo "$id does not always run" >&2; return 1; }
     job_block "$id" | grep -qxF "          RESULT: \${{ needs.$id-shards.result }}" || { echo "$id reads no result of $id-shards" >&2; return 1; }
-    job_block "$id" | grep -qxF "        run: '[[ \$RESULT == success ]]'" || { echo "$id does not pass only on success" >&2; return 1; }
+    job_block "$id" | grep -qxF "          CLOCK_RESULT: \${{ needs.future-clock.result }}" || { echo "$id reads no result of future-clock" >&2; return 1; }
+    job_block "$id" | grep -qxF "        run: '[[ \$RESULT == success && \$CLOCK_RESULT == success ]]'" || { echo "$id does not pass only on both's success" >&2; return 1; }
   done
+}
+
+# future-clock, which test waits for as for its shards, runs the bats files a change touches a
+# year ahead from the base its pull request's merge commit was built on (its first parent, so a PR
+# that lags dev runs only its own files), the merge queue's, else the clock-base input or
+# origin/dev's merge base, refusing any but a full sha before it reaches the job's environment,
+# with the full history the merge base needs, requires its own tests to build the shim, and builds
+# the jq the shim loads into.
+@test "future-clock runs the touched bats files a year ahead from the PR merge's, the queue's or the input's base, and test waits for it" {
+  local ci=$REPO_ROOT/.github/workflows/ci.yml block
+  block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  future-clock:$/,/^  [a-z_-]*:$/p' | sed '$d' | grep -v '^ *#')
+  grep -qx '    runs-on: ubuntu-.*' <<<"$block"
+  grep -qxF '          fetch-depth: 0' <<<"$block"
+  grep -qxF '      CLOCK_TESTS: require' <<<"$block"
+  if grep -nF 'github.event.pull_request.base.sha' <<<"$block"; then echo "future-clock takes the PR's base sha, which lags the merge commit's" >&2; return 1; fi
+  grep -qxF '          EVENT: ${{ github.event_name }}' <<<"$block"
+  grep -qxF '          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}' <<<"$block"
+  grep -qxF '          INPUT_BASE: ${{ inputs.clock-base }}' <<<"$block"
+  grep -qxF '          base=${QUEUE_BASE_SHA:-$INPUT_BASE}' <<<"$block"
+  grep -qxF '          [[ $EVENT != pull_request ]] || base=$(git rev-parse HEAD^1)' <<<"$block"
+  grep -qxF '          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)' <<<"$block"
+  # The base reaches GITHUB_ENV only as a full sha, so an input with a newline sets no variable.
+  assert_equal "$(grep -A1 -xF '          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)' <<<"$block" | tail -n 1)" \
+    '          [[ $base =~ ^[0-9a-f]{40}$ ]] || { echo "the base is no full commit or tree sha: $base" >&2; exit 1; }'
+  assert_equal "$(grep -c 'GITHUB_ENV' <<<"$block")" 1
+  grep -A2 -xF '          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)' <<<"$block" | tail -n 1 | grep -qxF '          echo "CLOCK_BASE=$base" >>"$GITHUB_ENV"'
+  grep -qxF '      - run: tests/run bats --clock-ahead 365 --touched "$CLOCK_BASE"' <<<"$block"
+  # Its jq is built from the release source, Oniguruma's too, each tarball checked by its pin, so
+  # the shim loads into it.
+  [[ $(sed -n 's/^      JQ_SOURCE_SHA256: //p' <<<"$block") =~ ^[0-9a-f]{64}$ ]]
+  [[ $(sed -n 's/^      ONIG_SOURCE_SHA256: //p' <<<"$block") =~ ^[0-9a-f]{64}$ ]]
+  grep -qxF '          echo "$JQ_SOURCE_SHA256  $jq" | sha256sum -c -' <<<"$block"
+  grep -qxF '          echo "$ONIG_SOURCE_SHA256  $onig" | sha256sum -c -' <<<"$block"
+  if grep -n 'jq-linux-amd64' <<<"$block"; then echo "future-clock installs the static jq binary" >&2; return 1; fi
+  # The input is the dispatch's one, optional and empty by default.
+  assert_equal "$(sed -n '/^  workflow_dispatch:$/,/^[^ ]/p' "$ci" | grep -E '^      (clock-base|  required|  default):')" \
+    $'      clock-base:\n        required: false\n        default: ""'
 }
 
 # Every shard splits by one timings file, which shard-plan writes from the latest successful CI
@@ -2568,6 +2662,35 @@ YAML
   run -0 jq -L "$REPO_ROOT/bin/lib" -r --arg os arch --arg machine x86_64 'include "tools"; download_sources($os; $machine)' "$REPO_ROOT/bin/lib/tools.lock"
   assert_equal "$(grep -c '^f=$(mktemp) && d=$(mktemp -d) && curl -fsSLo "$f" https://' <<<"$output")" \
     "$(jq '[.tools[] | select(.from == "download")] | length' "$REPO_ROOT/bin/lib/tools.lock")"
+}
+
+# The toolkits job installs Playwright's system libraries by tests/playwright-deps, which limits
+# each of its fetches, between the restore and the save of two caches: the browsers by
+# playwright-core's version, the libraries' packages by that and the runner image's, else the latest
+# of the same playwright-core. A trial commit saves neither, since no other run reads its ref's.
+@test "CI's toolkits job restores Playwright's browsers and its libraries' packages, installs by tests/playwright-deps and saves both but on a trial commit" {
+  local ci=$REPO_ROOT/.github/workflows/ci.yml block cache path
+  block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  toolkits:$/,/^  [a-z_-]*:$/p' | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#')
+  grep -qxF '          sudo -n -H env "PATH=$PATH" tests/playwright-deps "$HOME/.cache/playwright-debs"' <<<"$block"
+  grep -qxF '          node servers/node_modules/playwright-core/cli.js install chromium firefox webkit' <<<"$block"
+  if grep -nF -- '--with-deps' <<<"$block"; then echo "the toolkits job installs the libraries with no limit" >&2; return 1; fi
+  grep -qxF '          key=$ImageOS-$RUNNER_ARCH-$version' <<<"$block"
+  grep -qxF '          echo "browsers=playwright-browsers-$key" >>"$GITHUB_OUTPUT"' <<<"$block"
+  grep -qxF '          echo "debs=playwright-debs-$key-$ImageVersion" >>"$GITHUB_OUTPUT"' <<<"$block"
+  grep -qxF '          echo "debs-prefix=playwright-debs-$key-" >>"$GITHUB_OUTPUT"' <<<"$block"
+  grep -qxF '          restore-keys: ${{ steps.playwright.outputs.debs-prefix }}' <<<"$block"
+  # Each cache is restored and saved at one path and key, and saved only on a miss of that key.
+  for cache in browsers:ms-playwright debs:playwright-debs; do
+    path=${cache#*:} cache=${cache%:*}
+    assert_equal "$(grep -cxF "          path: ~/.cache/$path" <<<"$block")" 2
+    assert_equal "$(grep -cxF "          key: \${{ steps.playwright.outputs.$cache }}" <<<"$block")" 2
+    grep -qxF "        if: steps.$cache.outputs.cache-hit != 'true' && github.event_name != 'merge_group'" <<<"$block"
+  done
+  assert_equal "$(grep -oE 'uses: actions/cache[a-z/]*' <<<"$block" | cut -d' ' -f2)" \
+    $'actions/cache/restore\nactions/cache/restore\nactions/cache/save\nactions/cache/save'
+  # Restored before the install, saved after it and before the tests.
+  assert_equal "$(grep -oE 'actions/cache/[a-z]+|tests/playwright-deps|run: tests/run toolkits' <<<"$block" | uniq)" \
+    $'actions/cache/restore\ntests/playwright-deps\nactions/cache/save\nrun: tests/run toolkits'
 }
 
 # The rust job checks the Cargo workspace on Linux: on a pull request and a merge queue's trial
@@ -2749,7 +2872,7 @@ YAML
   for k in '--shard 0/3' '--shard 4/3' '--shard 1/0' '--shard 1/3x' '--list' '--shard' '--shard 1/3 --list x'; do
     # shellcheck disable=SC2086 # each form splits into its words
     run -2 --separate-stderr "$REPO_ROOT/tests/run" bats $k
-    assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
+    assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
   done
   run -2 --separate-stderr "$REPO_ROOT/tests/run" toolkits --shard 1/3
   for k in '' 0 3x '3 4' 'update x' 'update 1 2'; do
@@ -3015,7 +3138,7 @@ changed_rebase() {
     run -2 --separate-stderr "$copy/tests/run" bats --changed $k
   done
   run -2 --separate-stderr "$copy/tests/run" bats --changed x/y
-  assert_equal "$stderr" "run: --changed: no commit x/y; usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
+  assert_equal "$stderr" "run: --changed: no commit x/y; usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
   run -2 --separate-stderr "$copy/tests/run" bats --shard 1/3 --changed
   run -1 --separate-stderr "$copy/tests/run" bats --changed --list
   assert_equal "$stderr" "run: no origin/dev to compare with in $copy: fetch it, or name a base (tests/run bats --changed <base>)"
@@ -3165,7 +3288,7 @@ shellcheck_checkout() {
     run -2 --separate-stderr "$copy/tests/run" shellcheck $k
   done
   run -2 --separate-stderr "$copy/tests/run" shellcheck --changed x/y
-  assert_equal "$stderr" "run: --changed: no commit x/y; usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
+  assert_equal "$stderr" "run: --changed: no commit x/y; usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
   run -1 --separate-stderr "$copy/tests/run" shellcheck --changed
   assert_equal "$stderr" "run: no origin/dev to compare with in $copy: fetch it, or name a base (tests/run shellcheck --changed <base>)"
   [[ ! -e $STUB_CALLS/shellcheck.log ]]
@@ -3626,16 +3749,20 @@ bare_mktemps() {
   local file upto found files
   cd "$REPO_ROOT"
   # An EXIT trap before the line that sources the library is the one it takes as the exit action.
+  # bin/lib/guard.sh's trap is such a one, since bin/lib/team.sh sources it before temp-files.sh,
+  # so the walk skips its trap check, but not its bare mktemp check.
   found=$(while IFS= read -r file; do
     [[ $file != bin/lib/temp-files.sh ]] || continue
-    upto=$(grep -nE '^[^#]*source .*/(team|temp-files)\.sh"' "$file" | head -n 1 | cut -d: -f1)
     bare_mktemps "$file"
+    [[ $file != bin/lib/guard.sh ]] || continue
+    upto=$(grep -nE '^[^#]*source .*/(team|temp-files)\.sh"' "$file" | head -n 1 | cut -d: -f1)
     awk -v file="$file" -v upto="${upto:-0}" '
       /^[[:space:]]*#/ { next }
       FNR > upto && /(^|[;&|({[:space:]])trap( [^#]*)? (EXIT|0)([;)[:space:]]|$)/ { print file ":" FNR ": an EXIT trap: " $0 }
     ' "$file"
   done < <(library_shell_files))
   assert_equal "$found" ""
+  (($(grep -n '^[^#]*source .*/guard\.sh"' bin/lib/team.sh | cut -d: -f1) < $(grep -n '^[^#]*source .*/temp-files\.sh"' bin/lib/team.sh | cut -d: -f1)))
   # The walk reads the scripts it holds to, and none that never sources the library outside bin/.
   files=$(library_shell_files)
   grep -qx bin/team-merge <<<"$files"

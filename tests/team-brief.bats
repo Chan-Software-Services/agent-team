@@ -296,7 +296,7 @@ EOF
 
 @test "every real template renders for each delivery with no placeholder left and no em dash" {
   assert_equal "$(templates | paste -sd ' ')" \
-    "builder-deliver builder-fix builder-merge-base builder-round builder-ticket ops planner-feature planner-interview planner-research planner-walk rereview resume resume-crash retro reviewer verify"
+    "builder-deliver builder-fix builder-merge-base builder-round builder-ticket ops planner-feature planner-interview planner-research planner-walk rereview resume resume-crash retro reviewer topic verify"
   open_t12
   open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
   # The interview brief's thread is a task fact, logged as team-thread --interview logs it.
@@ -1996,6 +1996,43 @@ odd_names_branch() {
   assert_contains "$brief" "3. Check what is here against what your brief, the tickets and the build notes say is done: \`git status\`, \`git diff\` and \`git log origin/dev..HEAD\`"
 }
 
+@test "a topic's session relaunched after a stow or a crash gets the resume and resume-crash briefs for the role topic" {
+  # A topic task as team-topic open opens it: no thread under #coordinator, its interview thread.
+  mkdir -p "$TEAM_HOME/tasks/T20"
+  event T20 opened "$(jq -cn --arg wt "$HOME/agent-team/.claude/worktrees/3" '{project: "home", path: "topic",
+    type: "research", title: "the interfaces", branch: "research/T20-interfaces", base: "main", base_sha: "aba9d074",
+    worktree: $wt, discord_message: "1564000000000000514", discord_channel: "1561234567890123456"}')"
+  event T20 interview-thread '{discord_thread: "1565400000000000020"}'
+  run_bin -0 team-brief T20 resume --name resume-topic --set role=topic \
+    --set "brief=~/agent-team-records/tasks/T20/brief.md" --set "from=the handoff from home-pc at 2026-11-24T14:05:00Z" \
+    --set "snapshot=none: your worktree stayed in place, as you left it"
+  assert_equal "$output" "$TEAM_HOME/tasks/T20/brief-resume-topic.md"
+  local brief
+  brief=$(<"$output")
+  assert_equal "$(head -n 1 <<<"$brief")" "# T20 brief (topic): resume the interfaces"
+  assert_contains "$brief" "Path: topic; you are the topic, resuming the task after the handoff from home-pc at 2026-11-24T14:05:00Z."
+  assert_contains "$brief" "Worktree: \`~/agent-team/.claude/worktrees/3\`, branch \`research/T20-interfaces\`: the one you left"
+  assert_contains "$brief" "Task directory: \`.work/task/\` in the worktree, as you left it, or restored from the task's archive with the worktree."
+  # Step 1 is a builder's alone; the brief it sends the topic to reads the handoff, the notes and
+  # the thread's history before it posts.
+  assert_contains "$brief" "(any other role skips this step)"
+  assert_contains "$brief" "2. Read your brief \`~/agent-team-records/tasks/T20/brief.md\`"
+  assert_contains "$brief" "3. Then \`.work/task/handoff.md\` if it exists"
+  refute_grep '{{\|}}' "$output"
+  assert_equal "$(jq -c '[.template, .values.role, .values.brief]' "$TEAM_HOME/tasks/T20/brief-resume-topic.json")" \
+    '["resume","topic","~/agent-team-records/tasks/T20/brief.md"]'
+
+  run_bin -0 team-brief T20 resume-crash --name resume-topic --force --set role=topic \
+    --set "brief=~/agent-team-records/tasks/T20/brief.md" --set machine=home-pc --set checkpoint=2026-11-24T13:45:00Z \
+    --set "snapshot=none"
+  brief=$(<"$output")
+  assert_equal "$(head -n 1 <<<"$brief")" "# T20 brief (topic): resume the interfaces after a crash"
+  assert_contains "$brief" "Path: topic; you are the topic, resuming the task from the checkpoint of 2026-11-24T13:45:00Z: home-pc stopped without a handoff."
+  assert_contains "$brief" "Worktree: \`~/agent-team/.claude/worktrees/3\`, branch \`research/T20-interfaces\`, made on this machine"
+  assert_contains "$brief" "1. Read your brief \`~/agent-team-records/tasks/T20/brief.md\`"
+  refute_grep '{{\|}}' "$output"
+}
+
 @test "each delivery brings the branch up to date with the base before reporting, and never uses sudo" {
   open_t12
   open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
@@ -2625,10 +2662,9 @@ There is no wait on the PR's GitHub checks in a review: read, and deliver on \`$
     refute_grep -F -e team-ci-wait -e 'gh run list' -e 'delivers only once' -e 'explains the move' -e 'moved past `' \
       -e 'CI section' -e 'roll-up:' -e 'infrastructure:' -e '--watch' -e 'Act on how the wait ended' "$output"
   done
-  # The roles say the same, in one sentence each, with nothing of the old wait left.
-  grep -qxF -- "- On a PR, start no wait on its GitHub checks: read, and deliver on the head you read, since the coordinator's script waits on the checks of a pass." "$REPO_ROOT/roles/reviewer.md"
-  grep -qF "a whole suite runs only in CI, which is the coordinator's wait, and the merge needs it green;" "$REPO_ROOT/roles/reviewer.md"
-  grep -qF "and stop there: past the CI run of your head your brief may have you wait on, you never wait on the PR's GitHub checks, since a red check comes back to you from the coordinator as a fix round." "$REPO_ROOT/roles/builder.md"
+  # The briefs say it, so the roles leave it to them, with nothing of the old wait left.
+  grep -qF "a whole suite runs only in CI, which is the coordinator's wait;" "$REPO_ROOT/roles/reviewer.md"
+  refute_grep -F 'GitHub checks' "$REPO_ROOT/roles/reviewer.md" "$REPO_ROOT/roles/builder.md"
   refute_grep -F -e team-ci-wait -e 'roll-up:' -e 'infrastructure:' -e 'verify` reviewer waits' "$REPO_ROOT/roles/reviewer.md" "$REPO_ROOT/roles/builder.md"
 }
 
@@ -2751,12 +2787,11 @@ findings_files() {
   done
   # The round's stowed-work check comes right after it.
   grep -A4 -xF '## Do' "$TEAM_HOME/tasks/T12/brief-builder-round.md" | sed -n 4p | grep -q '^2\. Your branch must hold what the stowed builder pushed'
-  # builder-fix starts a new branch from the base, and its later rounds come as messages the role
-  # line covers.
+  # builder-fix starts a new branch from the base; a later round goes to the holding builder as
+  # team-next's message, or to a fresh builder as a builder-round brief, whose ff-only step this holds.
   run_bin -0 team-brief T12 builder-fix --set read='- `AGENTS.md`.' --set commits=fix --set goal=g --name fix
   refute_grep -F 'merge --ff-only' "$TEAM_HOME/tasks/T12/brief-fix.md"
-  grep -qF 'Before each round on a branch whose PR exists, bring the branch to the PR'"'"'s head with `git fetch origin && git merge --ff-only origin/<branch>`, since `team-catch-up` may have moved it' \
-    "$REPO_ROOT/roles/builder.md"
+  grep -qF 'git fetch origin && git merge --ff-only origin/{{branch}}' "$REPO_ROOT/templates/briefs/builder-round.md"
 
   # The commands as the round brief gives them, run in a worktree whose PR team-catch-up moved.
   brief=$TEAM_HOME/tasks/T12/brief-builder-round.md
@@ -3076,9 +3111,9 @@ If the coordinator answers that the task branch moved, merge it again, run the c
   # The record holds the ticket, and none of the facts.
   assert_equal "$(jq -c . "$TEAM_HOME/tasks/T14/brief-build-03.json")" \
     '{"template":"builder-ticket","project":"home","values":{"ticket":"03"}}'
-  # The role says the ticket worktree's push and merge rules right after its own push rule.
-  assert_equal "$(grep -A1 -F -- '- Commit and push the task branch before reporting DONE or PR' "$REPO_ROOT/roles/builder.md" | sed -n 2p)" \
-    '  In a ticket worktree, which your brief names with its ticket branch, push the ticket branch only where your brief has you run CI on it, never for anything else, and merge only the task branch into it, never the other way, as your brief says; at `T<n> STOW` or `HOLD`, commit and reply as below without pushing, since the checkpoint keeps the branch.'
+  # The brief gives the ticket worktree's merge, and sops/worker-events.md its stow without a push.
+  assert_contains "$brief" 'merge the task branch'"'"'s tip into your branch'
+  grep -qF -- '- In a ticket worktree, commit and reply without pushing: the checkpoint keeps the ticket branch.' "$REPO_ROOT/sops/worker-events.md"
   # --set ticket= may say the same ticket.
   run_bin -0 team-brief T14 builder-ticket --ticket 03 --set ticket=03 --name build-03 --force
   assert_equal "$(<"$TEAM_HOME/tasks/T14/brief-build-03.md")" "$brief"

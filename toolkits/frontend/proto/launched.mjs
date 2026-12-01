@@ -50,9 +50,9 @@
 //                              and the error thrown, this window left as it was
 //   await window.storageState()   the context's cookies and localStorage, localhost's alone
 //                              (guards.mjs's localStorageState), what a switch carries
-//   await window.follow(url)   a link to `url` added to the page and clicked, as a user does,
-//                              resolving once the page has loaded there or the guard blocked it
-//                              (10 s at most); the test seam's navigate
+//   await window.follow(url)   a link to `url` added to the page and followed (overlay-page.mjs's
+//                              pressTestLink), resolving once the page has loaded there or the
+//                              guard blocked it (10 s at most); the test seam's navigate
 //   await window.closeBrowser()   the browser closed as Daniel quits it, so hooks.onGone runs
 //   window.gone                a promise resolved once the window is closed, by anyone
 //   window.close()             closes the window's context, and its browser when no other
@@ -76,7 +76,7 @@ import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 import { isLocalUrl, localStorageState } from "./guards.mjs";
 import { watchHistory } from "./history.mjs";
-import { installOverlay, pageMetrics, pointerAction, popupReport, pushState, testLink, toolbarAction } from "./overlay-page.mjs";
+import { installOverlay, pageMetrics, pointerAction, popupReport, pressTestLink, pushState, testLink, toolbarAction } from "./overlay-page.mjs";
 import { pinnedBrowsers, playwright } from "./playwright.mjs";
 import { checkWebkitLibs, lacksLine } from "./webkit-libs.mjs";
 
@@ -219,9 +219,9 @@ function makeWindow(browser, context, page, { key, history }, hooks, blockedWait
         // Still waiting when the guard blocks it, so its later timeout is nobody's error.
         loaded.catch(() => {});
         try {
-          await link.asElement().click();
+          await pressTestLink(link);
         } catch (error) {
-          // The click waits for the navigation it starts, which a block ends as aborted.
+          // The press waits for the navigation it starts, which a block ends as aborted.
           if (!wasBlocked) throw error;
         }
         // A blocked navigation fails the wait for its URL too.

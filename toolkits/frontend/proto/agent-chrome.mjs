@@ -61,7 +61,7 @@
 // the kit (page/kit.js) reach the context's other tabs.
 import { localStorageState, isLocalUrl } from "./guards.mjs";
 import { watchHistory } from "./history.mjs";
-import { installOverlay, pageMetrics, pointerAction, popupReport, pushState, testLink, toolbarAction } from "./overlay-page.mjs";
+import { installOverlay, pageMetrics, pointerAction, popupReport, pressTestLink, pushState, testLink, toolbarAction } from "./overlay-page.mjs";
 import { playwright } from "./playwright.mjs";
 
 export const defaultAgentChromeUrl = "http://127.0.0.1:9222";
@@ -244,9 +244,9 @@ function makeWindow(tab, hooks, target) {
       const link = await testLink(page, href);
       try {
         const loaded = page.waitForURL((address) => address.href === href, { waitUntil: "load", timeout: followTimeoutMs });
-        // When the click throws, nobody awaits this wait, whose later rejection would end the host.
+        // When the press throws, nobody awaits this wait, whose later rejection would end the host.
         loaded.catch(() => {});
-        await link.asElement().click();
+        await pressTestLink(link);
         await loaded;
       } finally {
         await link.dispose().catch(() => {});

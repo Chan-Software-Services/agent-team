@@ -151,8 +151,9 @@ ci_logged() {
 }
 
 # red_checks <head>: --ci's wait ends failed on <head>, exit 1, with a roll-up, a failed shard of
-# the PR's own, a runner that never started, a required check not reported and a lint step of the
-# PR's own, in that order, as team-ci-wait --json gives them.
+# the PR's own, a runner that never started, a check the base's rules require and one the registry
+# alone requires, not reported, and a lint step of the PR's own, in that order, each in
+# team-ci-wait --json's form.
 red_checks() {
   local job=https://github.com/owner/proj/actions/runs/7/job
   ci_wait_ends failed "$1" 1 "team-ci-wait: the checks on ${1:0:7} did not pass" "$(jq -cn --arg j "$job" '[
@@ -161,7 +162,10 @@ red_checks() {
      step: "Run the tests", rerun: null},
     {name: "smoke-shards (1)", class: "infrastructure", kind: "never-started", state: "CANCELLED", link: "\($j)/10", run: 7,
      job: 10, step: null, rerun: "gh run rerun 7 --job 10 --repo owner/proj"},
-    {name: "build", class: "pr", kind: "missing", state: null, link: null, run: null, job: null, step: null, rerun: null},
+    {name: "build", class: "pr", kind: "missing", state: null, link: null, run: null, job: null, step: null, rerun: null,
+     source: "rules"},
+    {name: "data", class: "pr", kind: "missing", state: null, link: null, run: null, job: null, step: null, rerun: null,
+     source: "required_checks"},
     {name: "lint", class: "pr", kind: "failed", state: "FAILURE", link: "\($j)/11", run: 7, job: 11, step: "Lint", rerun: null}]')"
 }
 
@@ -352,9 +356,14 @@ churn_line() {
   echo "churn: findings $1 of the review of ${2:0:8} sit in what the fix since the last review added, as findings $3 of the review of ${sha:0:8} did: $4 whether to narrow them (the holder makes each a documented limit in the code's header instead of widening the fix, and the next rereview's --since says so), revert the fix that widened, or run one more round: $5"
 }
 
+# ff_step: the step a holder's fix message on PR 9 ends with, bringing feat/T7-toil to the PR's head.
+ff_step() {
+  echo "; before you start, bring the branch to the PR's head with \`git fetch origin && git merge --ff-only origin/feat/T7-toil\`, and send T7 BLOCKED <git's reason> if it fails"
+}
+
 # fix_line <findings> <file>: the fix message to the holder b0000001 at 120k.
 fix_line() {
-  echo "send to T7-builder (b0000001, 120k): T7 fix findings $1 in $2 on the same branch, each as narrowly as it asks (a fix that would reach shapes it does not name is a T7 QUESTION first), then deliver again as your brief says"
+  echo "send to T7-builder (b0000001, 120k): T7 fix findings $1 in $2 on the same branch, each as narrowly as it asks (a fix that would reach shapes it does not name is a T7 QUESTION first), then deliver again as your brief says$(ff_step)"
 }
 
 # fill_ready [<parallel>]: T7 ready for --fill, ticket 01 done: a pool of six slots, the task

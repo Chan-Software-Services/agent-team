@@ -16,26 +16,25 @@
 # pool_name, pool_status, pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin,
 # only_records, records_list, records_pathspecs, origin_git, origin_reason, commit_records, fast_forward, follow_base, render_template,
 # own_project, own_projects, own_bar, advisory_checks, review_app, base64url, review_app_jwt, review_app_api, default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions, session_context, machine_level, image_magic, image_type, discord_token, discord_api,
-# discord_link, daniel_message, assistant_place, answer_message, refresh_inbox, github, base_rules, base_merge, host_merge, clean_base_merges, queue_commit_problems, queue_commit_proof, dequeue_pr, merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json, pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
-# DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER, PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL, ASSISTANT_CHANNEL, OPS_REQUEST_MAX_AGE, and
+# discord_link, daniel_message, assistant_place, interview_thread_task, topic_place, answer_message, refresh_inbox, github, base_rules, base_merge, host_merge, clean_base_merges, queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock, merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json, pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
+# DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER, PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL, TOPIC_CHANNEL, ASSISTANT_CHANNEL, OPS_REQUEST_MAX_AGE,
+# TOPIC_REQUEST_MAX_AGE, TOPIC_MAX_OPEN, and
 # LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, and LEDGER_INBOX_DUE for refresh_inbox.
 # It sources bin/lib/github-login.sh, whose header lists what it provides: the GitHub logins' functions and arrays,
-# and bin/lib/temp-files.sh, whose header lists its own: team_mktemp, team_tmp_add, team_tmp_rm, team_tmp_clean, team_exit_trap and team_exit_action.
+# and bin/lib/temp-files.sh, whose header lists its own: team_mktemp, team_tmp_add, team_tmp_rm, team_tmp_clean, team_exit_trap and team_exit_action;
+# and, in a guard hook, bin/lib/guard.sh, whose header lists its own: guard_check, guard_undecided and guard_at.
 # Exit codes: 0 done, 1 refused or a check failed, 2 usage error, 75 try again later; a guard hook
 # that sets team_guard (below) exits 2 for every exit of its but 0.
 # shellcheck shell=bash
 
 # A guard hook decides or refuses: a PreToolUse hook of bin/hooks/ sets team_guard to its name
-# before sourcing, and any exit of its but 0 and 2, this library's own refusals and a failed
-# command under set -e included, then ends as an exit 2 with one line on stderr saying so, so the
-# call is blocked even where its settings entry does not block on a failure. Read by Bash 3.2 too.
+# before sourcing, and bin/lib/guard.sh, sourced first, gives it its checks report and the EXIT
+# trap that ends any exit of its but 0 and 2, this library's own refusals and a failed command
+# under set -e included, as an exit 2 with one line on stderr saying so, so the call is blocked
+# even where its settings entry does not block on a failure. Read by Bash 3.2 too.
 if [[ -n ${team_guard:-} ]]; then
-  team_guard_exit() {
-    [[ $1 != 0 && $1 != 2 ]] || return 0
-    echo "Blocked by $team_guard: it failed with exit $1 before it could decide, and a guard that cannot decide refuses; report it as BLOCKED and do not reach it another way." >&2
-    exit 2
-  }
-  trap 'team_guard_exit $?' EXIT
+  # shellcheck source=bin/lib/guard.sh
+  source "$(dirname "${BASH_SOURCE[0]}")/guard.sh"
 fi
 
 # PWD names a directory other than ".", or none, once the one the shell is in is deleted. Read by
@@ -105,9 +104,14 @@ die() {
   exit 1
 }
 
-# Refuse a malformed command line.
+# Refuse a malformed command line; in a guard hook that has started its checks, could not decide
+# at arguments (bin/lib/guard.sh).
 usage_error() {
   echo "${0##*/}: $*" >&2
+  if [[ -n ${team_guard:-} && -n ${_guard_checks:-} ]]; then
+    guard_check arguments
+    guard_undecided
+  fi
   exit 2
 }
 
@@ -907,8 +911,9 @@ lease_refusal() {
 
 # Print why this session may not <does>, which is the coordinator's, or fail when it may: a worker session (its
 # settings' AGENT_TEAM_ROLE names a role other than the coordinator, "an assistant session" for the
-# assistant's; Daniel's own shell and the heartbeat set none) may not, except a planner on its own task (its settings' AGENT_TEAM_TASK)
-# when the caller passes --interview, for the interview thread's post and wait, and the assistant
+# assistant's; Daniel's own shell and the heartbeat set none) may not, except a planner or a topic
+# session on its own task (its settings' AGENT_TEAM_TASK) when the caller passes --interview, for
+# the interview thread's post, wait and history, and the assistant
 # when the caller passes --read, for a read-only form of a coordinator's script (team-inbox --item,
 # team-queue list, waits and index --check, team-log --check and --check-lifecycle), which reads what the
 # coordinator reads and writes nothing; a call passes one or the other. Worker settings
@@ -920,9 +925,9 @@ worker_refusal() {
   local role=${AGENT_TEAM_ROLE:-} own=${AGENT_TEAM_TASK:-}
   [[ -n $role && $role != coordinator ]] || return 1
   [[ ${3:-} != --read || $role != assistant ]] || return 1
-  if [[ ${3:-} == --interview && $role == planner ]]; then
+  if [[ ${3:-} == --interview && $role == @(planner|topic) ]]; then
     [[ -z $1 || $1 != "$own" ]] || return 1
-    echo "a planner session of ${own:-no task} $2 for $1: a planner talks with Daniel only in its own task's interview thread"
+    echo "a $role session of ${own:-no task} $2 for $1: a $role talks with Daniel only in its own task's interview thread"
   else
     local article=a
     [[ $role != assistant ]] || article=an
@@ -1788,6 +1793,22 @@ OPS_REQUEST_MAX_AGE=3600
 # shellcheck disable=SC2034 # read by the scripts that source this library
 INTERVIEW_CHANNEL=${TEAM_INTERVIEW_CHANNEL-1565336720998928556}
 
+# The Discord channel under which each topic task's thread is opened (team-thread T<n>
+# --interview): the interview channel's, so topics sit beside the interviews, and moving them to a
+# channel of their own is this one line. TEAM_TOPIC_CHANNEL overrides it, an empty one included,
+# which team-thread refuses as none set.
+# shellcheck disable=SC2034 # read by the scripts that source this library
+TOPIC_CHANNEL=${TEAM_TOPIC_CHANNEL-$INTERVIEW_CHANNEL}
+
+# The most seconds before a topic's open that Daniel's message asking for it may have been sent, by
+# the time in its id: team-open refuses an older one.
+# shellcheck disable=SC2034 # read by the scripts that source this library
+TOPIC_REQUEST_MAX_AGE=3600
+
+# The most topic tasks open at once: team-open refuses another while that many are open.
+# shellcheck disable=SC2034 # read by the scripts that source this library
+TOPIC_MAX_OPEN=2
+
 # The Discord channel #assistant, the one the assistant session (claude-assistant) hears, with
 # the threads it opens under it: kept out of the coordinator's access.json groups, so the
 # coordinator never hears it. TEAM_ASSISTANT_CHANNEL overrides it, an empty one included, which
@@ -1958,6 +1979,65 @@ assistant_place() {
   }
   assistant_thread_keep "$channel"
   echo "the #assistant thread $channel"
+}
+
+# The task whose interview-thread event names the Discord channel <id>, the latest such, or
+# nothing when none does: interview_thread_task <id>
+interview_thread_task() {
+  [[ ! -e $TEAM_HOME/ledger.jsonl ]] ||
+    jq -nrR --arg id "$1" '[inputs | fromjson? | select(type == "object" and .event == "interview-thread"
+      and ((.discord_thread // "") | tostring) == $id) | .task] | last // empty' "$TEAM_HOME/ledger.jsonl"
+}
+
+# The daniel_message place of the Discord channel <id> when it is a topic's thread: the latest
+# interview-thread of a topic task (its latest opened's path topic) that is open, and, read from
+# Discord (GET channels/<id>) every time, a thread (type 10, 11 or 12) whose parent is the topic
+# channel (TOPIC_CHANNEL); "the topic thread <id> of T<n>". With --closed, a closed topic's latest
+# thread is taken too, for a word read again after it was taken (team-assistant show). Fails with
+# the one reason on stderr: no task's interview-thread names it, its task is no topic, it is an
+# earlier thread of the topic, the topic is closed, no topic channel is set (TEAM_TOPIC_CHANNEL
+# empty), or Discord cannot read it or puts it elsewhere. assistant_place keeps its own rule, so
+# team-answer --channel never takes a topic's thread; team-assistant holds Daniel's word to
+# either: topic_place <id> [--closed]
+topic_place() {
+  local channel=$1 closed=${2:-} task path topic latest status reply error
+  task=$(interview_thread_task "$channel")
+  [[ -n $task ]] || {
+    echo "channel $channel is the interview thread of no task in the ledger, so it is no topic's thread" >&2
+    return 1
+  }
+  json_vars --ledger path='map(select(.event == "opened")) | last | .path // ""' topic='is_topic' \
+    latest='map(select(.event == "interview-thread")) | last | .discord_thread | tostring' \
+    status='task_status' <<<"$(task_event_array "$task")"
+  [[ $topic == true ]] || {
+    echo "channel $channel is the interview thread of $task, a ${path:-unopened} task, not a topic's, so Daniel's word there is not for the assistant" >&2
+    return 1
+  }
+  [[ $latest == "$channel" ]] || {
+    echo "channel $channel is an earlier thread of the topic $task, whose thread is $latest now, so Daniel's word there is not for the assistant" >&2
+    return 1
+  }
+  [[ $status == open || ($status == closed && $closed == --closed) ]] || {
+    echo "the topic $task is $status, so its thread $channel takes no word of Daniel's" >&2
+    return 1
+  }
+  [[ -n $TOPIC_CHANNEL ]] || {
+    echo "no topic channel is set (TEAM_TOPIC_CHANNEL is empty), so channel $channel cannot be held to $task's topic thread" >&2
+    return 1
+  }
+  error=$(team_mktemp)
+  if ! reply=$(discord_api "channels/$channel" 2>"$error"); then
+    echo "channel $channel cannot be read from Discord, so it is not known to be under the topic channel ($TOPIC_CHANNEL): $(grep -m1 . "$error" || echo "no reason given")" >&2
+    team_tmp_rm "$error"
+    return 1
+  fi
+  team_tmp_rm "$error"
+  jq -e --arg parent "$TOPIC_CHANNEL" 'type == "object" and ([.type] | inside([10, 11, 12]))
+    and ((.parent_id // "") | tostring) == $parent' >/dev/null 2>&1 <<<"$reply" || {
+    echo "channel $channel is not a thread under the topic channel ($TOPIC_CHANNEL), as Discord reads it, so it is not $task's topic thread" >&2
+    return 1
+  }
+  echo "the topic thread $channel of $task"
 }
 
 # Read Discord message <message> as Daniel's answer to <task>'s ask <id>, held to what an answer
@@ -2216,11 +2296,14 @@ moved_origin() {
   [[ ${url,,} == *"/${to,,}" || ${url,,} == *":${to,,}" ]] || printf '%s\n' "$to"
 }
 
-# The fix for the origin of the treehouse project <project>: treehouse names a pool by a hash of
-# its checkout's origin URL, so a bare set-url sends the next lease to a new, empty pool, and the
-# registry's slots stop matching: pool_move_fix <project>
+# The fix for the origin of the treehouse project <project>, whose registry repo is <repo>:
+# treehouse names a pool by a hash of its checkout's origin URL, so a bare set-url sends the next
+# lease to a new, empty pool, and the registry's slots stop matching. It names the SOP's check that
+# no session runs in a slot, then team-pool-move with the URL team-pool-move takes, <repo> at the
+# end of its moves (bin/lib/repo-moves.json): pool_move_fix <project> <repo>
 pool_move_fix() {
-  printf "move %s's treehouse pool with the origin: see sops/portability.md, A repository that moves owner\n" "$1"
+  printf "move %s's treehouse pool with the origin: check that no session runs in a slot (sops/portability.md, A repository that moves owner, step 3.1), then run team-pool-move %s https://github.com/%s.git\n" \
+    "$1" "$1" "$(canonical_repo "$2")"
 }
 
 # The URL the team home is cloned from, https://github.com/<repo>.git, its repo the end of the
@@ -2392,7 +2475,8 @@ clean_base_merges() {
 # The proof that <sha> is the merge queue's trial commit of PR <number> of <project>, in <repo>:
 # the PR's head, as reviewed, merged cleanly onto what is ahead of it in the queue. Reads the PR's
 # queue entry from GitHub by GraphQL (given 30 seconds), then fetches <sha> and the PR's head
-# into the project's primary checkout, changing no ref. With no problem it prints the PR's head
+# into the project's primary checkout, changing no ref, the fetch not given the task's merge lock
+# a run under team-land inherits (without_merge_lock). With no problem it prints the PR's head
 # and returns 0. Else it prints the first problem, one line, and returns 1: <sha> is not the
 # entry's headCommit (or the PR has no entry); the entry is UNMERGEABLE; <sha> has not exactly two
 # parents; its second parent is not the PR's head; its first parent does not hold the entry's
@@ -2445,7 +2529,7 @@ queue_commit_proof() {
     return 2
   fi
   primary=$(team_project "$queue_project" path) || return 2
-  if ! git -C "$primary" fetch -q origin "$queue_sha" "$head" 2>"$dir/fetch.stderr"; then
+  if ! without_merge_lock git -C "$primary" fetch -q origin "$queue_sha" "$head" 2>"$dir/fetch.stderr"; then
     printf "the trial commit %s and the head %s cannot be fetched into %s: " "$short" "${head:0:7}" "$primary"
     grep -m1 . "$dir/fetch.stderr" || echo "git fetch failed"
     return 2
@@ -2751,14 +2835,27 @@ ticket_graph_dir() {
   [[ -z $file ]] || printf '%s\n' "${file%/tickets/*}"
 }
 
+# Run <command>... without the task's merge lock (merge_lock_held), for one that may leave a
+# process behind, which would else hold the lock past the landing (a local check's own, git's
+# maintenance after a fetch). The run that takes the lock (team-merge) names its descriptor in
+# TEAM_MERGE_LOCK_FD, which team-land and the scripts it runs inherit with it; with that unset, the
+# command runs as it is: without_merge_lock <command>...
+without_merge_lock() (
+  merge_fd=${TEAM_MERGE_LOCK_FD:-}
+  [[ -z $merge_fd ]] || exec {merge_fd}>&-
+  unset TEAM_MERGE_LOCK_FD
+  "$@"
+)
+
 # Whether a process holds a task's merge lock, ~/.local/state/agent-team/merge/T<n>.lock, which
-# team-merge keeps for as long as it lands the task's PR through the merge queue, and team-land
-# under it. Read without taking it, since a reader that took it, for an instant, would have a
-# team-merge started in that instant say another one is landing the PR: the lock is held while a
-# process has the file open, since only team-merge opens it, and only to lock it, so on Linux it
-# reads each process's open files (/proc/<pid>/fd, its own user's) and elsewhere lsof's. Not
-# held with no such file, and when lsof cannot be run. Test seam: TEAM_PROC, the /proc to read,
-# one with no self/fd being a machine that has none: merge_lock_held T<n>
+# team-merge keeps for as long as it lands the task's PR through the merge queue (for a PR a queued
+# stands for, from its start when no other run holds it then), and team-land under it. Read without
+# taking it, since a reader that took it, for an instant, would have a team-merge started in that
+# instant say another one is landing the PR: the lock counts as held while a process has the file
+# open, since only team-merge opens it, to lock it and to write or read the holder's pid, so on
+# Linux it reads each process's open files (/proc/<pid>/fd, its own user's) and elsewhere lsof's.
+# Not held with no such file, and when lsof cannot be run. Test seam: TEAM_PROC, the /proc to
+# read, one with no self/fd being a machine that has none: merge_lock_held T<n>
 merge_lock_held() {
   local lock=$HOME/.local/state/agent-team/merge/$1.lock proc=${TEAM_PROC:-/proc} real
   [[ -f $lock ]] || return 1
