@@ -24,7 +24,9 @@
 # team-run-approved, team-log, which logs the reviews, words and approvals team-merge reads,
 # team-project, the registry's one reader, the launchers (team-worker, claude-coordinator,
 # claude-assistant and their shared bin/lib/launch.sh, and claude-assistant-read, which starts the
-# assistant's production read), the lease, the hooks, the permission settings, the role prompts,
+# assistant's production read), the lease, the hooks and the guard hooks' checks report and exit
+# trap (bin/lib/guard.sh), the library's one EXIT trap that runs it (bin/lib/temp-files.sh), the
+# permission settings, the role prompts,
 # the ledger contract and the lifecycle table (lifecycle.json) the ledger holds events to,
 # data-check, the records and code lists, the command guard's readers
 # (command_rules.py, command_text.py, outbound.py, kill_rules.py, delete_rules.py), the session
@@ -59,7 +61,7 @@ guardrails@own bin/lib/(guarded|ledger-contract\.json|lifecycle\.json|data-check
 guardrails@own bin/hooks/.*
 guardrails@own settings/[^/]*\.json
 guardrails@own (coordinator|assistant|assistant-read)\.settings\.json
-guardrails@own bin/lib/(team\.sh|platform\.sh|launch\.sh|github-login\.sh|ledger\.jq|messages\.jq|review-app|worker-login|advisory-checks)
+guardrails@own bin/lib/(team\.sh|guard\.sh|temp-files\.sh|platform\.sh|launch\.sh|github-login\.sh|ledger\.jq|messages\.jq|review-app|worker-login|advisory-checks)
 guardrails@own bin/team-(next|catch-up|review-check|land)
 guardrails@own roles/.*
 guardrails@own (.*/)?(deny\.toml|rust-toolchain(\.toml)?|\.cargo/config(\.toml)?)

@@ -441,12 +441,12 @@ refuses_wrapped() {
 
 @test "a refusal tells a worker to report it and go on by the allowed way" {
   AGENT_TEAM_ROLE=builder guard -2 "rm -rf /tmp/x"
-  assert_equal "$stderr" "Blocked by command-guard: a recursive delete of $TMP/x, $OUTSIDE; the allowed way: $DELETE_WAY. A guardrail: report it as BLOCKED, saying you took the allowed way, and go on only by that way."
+  assert_equal "$stderr" "Blocked by command-guard: a recursive delete of $TMP/x, $OUTSIDE; the allowed way: $DELETE_WAY. A guardrail: report it as BLOCKED, saying you took the allowed way, and go on only by that way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:delete-outside."
 }
 
 @test "the delete rows come after the kill rows, outside first, then kept, a .git, empty, then unread" {
   guard -2 "rm -rf /tmp/x; pkill x"
-  assert_equal "$stderr" "Blocked by command-guard: a kill by name or pattern (pkill), which reaches every task's processes and the team's own sessions; the allowed way: find your own process's PID (pgrep -af <pattern>, or the \$! you noted when you started it) and kill that literal PID in a call of its own, which passes when the process is yours and its working directory is inside your worktree or your job's tmp. A guardrail: do not reach it another way."
+  assert_equal "$stderr" "Blocked by command-guard: a kill by name or pattern (pkill), which reaches every task's processes and the team's own sessions; the allowed way: find your own process's PID (pgrep -af <pattern>, or the \$! you noted when you started it) and kill that literal PID in a call of its own, which passes when the process is yours and its working directory is inside your worktree or your job's tmp. A guardrail: do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:kill-by-name."
   refuses "a recursive delete of $TMP/x, $OUTSIDE" "$DELETE_WAY" 'rm -rf "$T" . /tmp/x'
   refuses "a recursive delete of $WT, $KEPT" "$DELETE_WAY" 'rm -rf "$T" .'
   git -C "${WT:?}" init -q

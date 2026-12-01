@@ -1,0 +1,6 @@
+# Releasing
+
+The worker account cannot publish releases.
+Use the owner's login for the release step:
+
+    GH_CONFIG_DIR=~/.config/gh gh release create v1.2.0 --notes-file notes.md
