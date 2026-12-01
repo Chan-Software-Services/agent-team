@@ -544,6 +544,17 @@
         ]
       }
     ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [{ "type": "command", "command": "@TEAM_CODE@/bin/hooks/ledger-relay", "args": [], "timeout": 30 }]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [{ "type": "command", "command": "@TEAM_CODE@/bin/hooks/ledger-relay", "args": [], "timeout": 30 }]
+      }
+    ],
     "PermissionDenied": [
       {
         "hooks": [{ "type": "command", "command": "@TEAM_CODE@/bin/hooks/denial-log", "args": [], "timeout": 10 }]

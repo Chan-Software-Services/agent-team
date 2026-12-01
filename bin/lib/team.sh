@@ -9,7 +9,7 @@
 # exported, so every script and every session it starts runs with that one PATH. It sets
 # TEAM_HOME (unless already set, the first line of ~/.config/agent-team/home under
 # HOME) and TEAM_HOME_FROM, answers --help with the calling script's header (then runs
-# the script's help_more, if it defined one before sourcing), and provides die, usage_error, team_project, ledger_jq, json_vars, email_kind, refused_emails, ledger_append, ledger_push,
+# the script's help_more, if it defined one before sourcing), and provides die, usage_error, team_project, ledger_jq, json_vars, email_kind, refused_emails, ledger_check, ledger_append, ledger_push,
 # task_events, task_event_array, known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir, plan_files, script_place_refusal, local_path,
 # archive_left_out, rsync_rule, archive_task_dir, machine_name, os_release, team_os, claude_cache_dir, tool_dirs,
 # team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_gate, worktree_changes, memory_setting, same_path, bounded, docker_bounded, docker_silence, trust_probe,
@@ -22,7 +22,8 @@
 # LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, and LEDGER_INBOX_DUE for refresh_inbox.
 # It sources bin/lib/github-login.sh, whose header lists what it provides: the GitHub logins' functions and arrays,
 # and bin/lib/temp-files.sh, whose header lists its own: team_mktemp, team_tmp_add, team_tmp_rm, team_tmp_clean, team_exit_trap and team_exit_action;
-# and, in a guard hook, bin/lib/guard.sh, whose header lists its own: guard_check, guard_undecided and guard_at.
+# and, in a guard hook, bin/lib/guard.sh, whose header lists its own: guard_check, guard_undecided and guard_at;
+# and, in a write-confined session's ledger_append, bin/lib/ledger-relay.sh, whose header lists its own.
 # Exit codes: 0 done, 1 refused or a check failed, 2 usage error, 75 try again later; a guard hook
 # that sets team_guard (below) exits 2 for every exit of its but 0.
 # shellcheck shell=bash
@@ -216,6 +217,48 @@ ledger_refused_data() {
   printf '%s' "$out"
 }
 
+# Check <event> as <writer>'s, as ledger_append does before its lock: one JSON object, meeting the
+# ledger contract with <writer> one of its kind's writers, holding no address the records refuse.
+# Sets LEDGER_LINE to its compact line and LEDGER_FACTS to "<push> <inbox> <refusing> <task>
+# <kind>" (refusing: <writer> is one of bin/lib/lifecycle.json's refusing_writers), or fails with
+# LEDGER_PROBLEM, the refusal's text; a contract or ledger.jq it cannot read is a die:
+# ledger_check <event> <writer>
+ledger_check() {
+  local out problems
+  LEDGER_LINE='' LEDGER_FACTS='' LEDGER_PROBLEM=''
+  # One jq run: the object's compact line, then "<push> <inbox> <refusing> <task> <event>", then its
+  # problems ("none" when the input holds no object or is not JSON, "many" when it holds more than
+  # one). Any other failure (an unreadable contract or table, an error in ledger.jq) is jq's own,
+  # and its message is shown.
+  out=$(ledger_jq '(try [inputs | select(type == "object")] catch []) as $objects
+      | if ($objects | length) == 0 then "none" elif ($objects | length) > 1 then "many"
+        else ($objects[0] | tojson),
+          ($objects[0] | ((.event | strings) // "") as $event
+            | "\(($contract.kinds[$event] // {}).push == true) \(($contract.kinds[$event] // {}).inbox == true)"
+              + " \($writer | IN(lifecycle_table.refusing_writers[]))"
+              + " \((.task | strings) // "") \($event)"),
+          ([$objects[0] | append_problems($contract; $writer)] | join("; ")) end' \
+    -nr --arg writer "$2" <<<"$1") || die "cannot check the event against the ledger contract: $1"
+  LEDGER_LINE=${out%%$'\n'*} problems=''
+  case $LEDGER_LINE in
+    none) LEDGER_PROBLEM="not a JSON object for the ledger: $1" ;;
+    many) LEDGER_PROBLEM="not one JSON object for the ledger: $1" ;;
+  esac
+  [[ -z $LEDGER_PROBLEM ]] || return 1
+  out=${out#*$'\n'}
+  LEDGER_FACTS=${out%%$'\n'*}
+  [[ $out != *$'\n'* ]] || problems=${out#*$'\n'}
+  if [[ -n $problems ]]; then
+    LEDGER_PROBLEM="refusing a ledger event: $problems"
+    return 1
+  fi
+  [[ ! $LEDGER_LINE =~ $DATA_EMAIL ]] || problems=$(ledger_refused_data "$LEDGER_LINE")
+  if [[ -n $problems ]]; then
+    LEDGER_PROBLEM="refusing a ledger event: $problems, which the records never take and the append-only ledger could never drop; give it without the address"
+    return 1
+  fi
+}
+
 # The tasks and kinds this script appended to the ledger, in order, whether one of them makes a
 # push due (ledger_append), for ledger_push, and whether one is of a kind the contract marks inbox,
 # for team-log's refresh_inbox.
@@ -241,32 +284,27 @@ LEDGER_TASKS=() LEDGER_KINDS=() LEDGER_PUSH_DUE='' LEDGER_INBOX_DUE=''
 # still held then is a refusal, before any lifecycle check, and so is a lock or ledger that cannot
 # be written, nothing appended, whatever the caller's set -e. An event of a kind the contract marks
 # push (Daniel's word, or an outside fact) makes a push due, which the script's ledger_push makes,
-# and one of a kind it marks inbox sets LEDGER_INBOX_DUE: ledger_append <event> [<seconds>]
+# and one of a kind it marks inbox sets LEDGER_INBOX_DUE.
+# The writer is the calling script's name, but in bin/hooks/ledger-relay itself, which appends each
+# relayed event as the script that spooled it, LEDGER_WRITER, so no other caller names another
+# writer. In a write-confined session (AGENT_TEAM_CONFINE_WRITES=1, which confine.py sets) it
+# appends nothing: ledger_relay_spool (bin/lib/ledger-relay.sh) checks the event as below and
+# spools it for that hook, or refuses it: ledger_append <event> [<seconds>]
 ledger_append() {
-  local out line problems push inbox task event refusing verdict ledger=$TEAM_HOME/ledger.jsonl lock_wait=()
-  # One jq run: the object's compact line, then "<push> <inbox> <refusing> <task> <event>", then its
-  # problems ("none" when the input holds no object or is not JSON, "many" when it holds more than
-  # one). Any other failure (an unreadable contract or table, an error in ledger.jq) is jq's own,
-  # and its message is shown.
-  out=$(ledger_jq '(try [inputs | select(type == "object")] catch []) as $objects
-      | if ($objects | length) == 0 then "none" elif ($objects | length) > 1 then "many"
-        else ($objects[0] | tojson),
-          ($objects[0] | ((.event | strings) // "") as $event
-            | "\(($contract.kinds[$event] // {}).push == true) \(($contract.kinds[$event] // {}).inbox == true)"
-              + " \($writer | IN(lifecycle_table.refusing_writers[]))"
-              + " \((.task | strings) // "") \($event)"),
-          ([$objects[0] | append_problems($contract; $writer)] | join("; ")) end' \
-    -nr --arg writer "${0##*/}" <<<"$1") || die "cannot check the event against the ledger contract: $1"
-  line=${out%%$'\n'*} problems=''
-  [[ $line != none ]] || die "not a JSON object for the ledger: $1"
-  [[ $line != many ]] || die "not one JSON object for the ledger: $1"
-  out=${out#*$'\n'}
-  read -r push inbox refusing task event <<<"${out%%$'\n'*}"
-  [[ $out != *$'\n'* ]] || problems=${out#*$'\n'}
-  [[ -z $problems ]] || die "refusing a ledger event: $problems"
-  [[ ! $line =~ $DATA_EMAIL ]] || problems=$(ledger_refused_data "$line")
-  [[ -z $problems ]] ||
-    die "refusing a ledger event: $problems, which the records never take and the append-only ledger could never drop; give it without the address"
+  if [[ ${AGENT_TEAM_CONFINE_WRITES:-} == 1 ]]; then
+    # shellcheck source=bin/lib/ledger-relay.sh
+    source "$TEAM_LIB/ledger-relay.sh"
+    ledger_relay_spool "$1"
+    return
+  fi
+  local writer=${0##*/} line push inbox task event refusing verdict ledger=$TEAM_HOME/ledger.jsonl lock_wait=()
+  if [[ $writer == ledger-relay && $0 -ef $TEAM_LIB/../hooks/ledger-relay ]]; then
+    writer=${LEDGER_WRITER:-}
+    [[ -n $writer ]] || die "names no LEDGER_WRITER for the relayed event: $1"
+  fi
+  ledger_check "$1" "$writer" || die "$LEDGER_PROBLEM"
+  line=$LEDGER_LINE
+  read -r push inbox refusing task event <<<"$LEDGER_FACTS"
   [[ -z ${2:-} ]] || lock_wait=(-w "$2")
   {
     flock -x "${lock_wait[@]}" 9 || die "could not take the ledger's lock${2:+ within ${2}s}"
@@ -283,7 +321,7 @@ ledger_append() {
             elif $from != null and $e.ts >= $from then "refuse", ($problems | join("; "))
             else "warn", ($problems[] | "\($writer): lifecycle: \(.) (logged anyway; bin/lib/lifecycle.json refuses it"
               + " from its lifecycle_from, \($from // "not set yet"))") end' \
-        -nrR --argjson e "$line" --arg writer "${0##*/}" "$([[ -e $ledger ]] && echo "$ledger" || echo /dev/null)") ||
+        -nrR --argjson e "$line" --arg writer "$writer" "$([[ -e $ledger ]] && echo "$ledger" || echo /dev/null)") ||
         die "cannot check the event against the lifecycle table: $line"
       case ${verdict%%$'\n'*} in
         refuse) die "refusing a ledger event: lifecycle: ${verdict#*$'\n'}" ;;
@@ -1064,8 +1102,10 @@ lease_lost() {
 
 # Set LEASE_TIP to the tip of origin's lease branch (empty when there is none), from the probe
 # file <probe> when it is at most a minute old, else from a new probe written there, and
-# LEASE_PROBED to 1 when this call asked origin; fails when origin was unreachable. Network
-# calls go through origin_git (NET_ERR and NET_TIMEOUT are the caller's): lease_origin_tip <probe>
+# LEASE_PROBED to 1 when this call asked origin; fails when origin was unreachable. A probe file
+# it cannot write, as in a write-confined session, is skipped saying nothing, so the next call asks
+# origin again. Network calls go through origin_git (NET_ERR and NET_TIMEOUT are the caller's):
+# lease_origin_tip <probe>
 lease_origin_tip() {
   local out reachable=true
   LEASE_PROBED=0
@@ -1076,11 +1116,13 @@ lease_origin_tip() {
   LEASE_PROBED=1
   out=$(origin_git -C "$TEAM_HOME" ls-remote origin refs/heads/lease) || reachable=false
   LEASE_TIP=${out%%[[:space:]]*}
-  mkdir -p "$(dirname "$1")"
-  jq -n --argjson reachable "$reachable" --arg tip "$LEASE_TIP" \
-    '{checked_at: (now | floor | todate), reachable: $reachable} + if $reachable then {tip: $tip} else {} end' \
-    >"$1.$$"
-  mv -f "$1.$$" "$1"
+  {
+    mkdir -p "$(dirname "$1")" &&
+      jq -n --argjson reachable "$reachable" --arg tip "$LEASE_TIP" \
+        '{checked_at: (now | floor | todate), reachable: $reachable} + if $reachable then {tip: $tip} else {} end' \
+        >"$1.$$" &&
+      mv -f "$1.$$" "$1"
+  } 2>/dev/null || rm -f "$1.$$" 2>/dev/null || true
   [[ $reachable == true ]]
 }
 
