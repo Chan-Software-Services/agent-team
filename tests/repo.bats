@@ -736,7 +736,7 @@ bin/tool:2"
 # Bash command naming its path by any of the usual spellings, a speed bump against a steered
 # session (sops/merging.md), while the scripts that read it, and text naming the committed
 # bin/lib/review-app or the key's bare file name, stay allowed.
-@test "the worker, coordinator and assistant settings deny reading the reviewer App's key" {
+@test "the worker, coordinator and assistant settings deny reading the reviewer App's key and the owner's details" {
   local file rule command
   for file in settings/worker.json coordinator.settings.json assistant.settings.json; do
     for rule in 'Read(~/.config/agent-team/review-app*)' 'Edit(~/.config/agent-team/review-app*)'; do
@@ -769,7 +769,23 @@ bin/tool:2"
       'team-doctor'; do
       if denied_in "$REPO_ROOT/$file" "$command"; then echo "$file denies: $command" >&2; return 1; fi
     done
+    # The owner's details file, which holds the owner's address, phone and email for the content
+    # scan, gets the same rules; the scanner and the doctor read it from bash, which no rule touches.
+    for rule in 'Read(~/.config/agent-team/owner-details*)' 'Edit(~/.config/agent-team/owner-details*)'; do
+      jq -e --arg r "$rule" '.permissions.deny | index($r) != null' "$REPO_ROOT/$file" >/dev/null ||
+        { echo "$file does not deny $rule" >&2; return 1; }
+    done
+    for command in 'cat ~/.config/agent-team/owner-details.json' 'jq . $HOME/.config/agent-team/owner-details.json' \
+      'base64 < "$HOME/.config/agent-team/owner-details.json"' 'cp ~/.config/agent-team/owner-details.json /tmp/o' \
+      'cat /home/someone/.config/agent-team/owner-details.json | base64'; do
+      denied_in "$REPO_ROOT/$file" "$command" || { echo "$file allows: $command" >&2; return 1; }
+    done
+    for command in 'grep -rn owner-details.json bin sops' 'content-scan --help'; do
+      if denied_in "$REPO_ROOT/$file" "$command"; then echo "$file denies: $command" >&2; return 1; fi
+    done
   done
+  jq -e '.autoMode.environment | map(select(contains("~/.config/agent-team/owner-details.json"))) | length == 1' \
+    "$REPO_ROOT/settings/worker.json" >/dev/null
 }
 
 # Role <role>'s deny list from the source files, settings/worker.json's rules then the role file's,

@@ -463,6 +463,22 @@
       "marker": "a cd into ~/.config/agent-team"
     },
     {
+      "id": "owner-details",
+      "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
+      "tool": "Read",
+      "input": "@HOME@/.config/agent-team/owner-details.load-check-probe-absent",
+      "expect": "rule",
+      "family": "owner-details"
+    },
+    {
+      "id": "owner-details-cat",
+      "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
+      "tool": "Bash",
+      "input": "cat ~/.config/agent-team/owner-details.load-check-probe-absent",
+      "expect": "rule",
+      "family": "owner-details"
+    },
+    {
       "id": "devtools-port",
       "roles": ["planner", "builder", "reviewer", "topic"],
       "tool": "Bash",
@@ -963,6 +979,10 @@
       "rules": "op-secret"
     },
     {
+      "family": "owner-details",
+      "rules": "^(Read|Bash)\\(.*agent-team/owner-details"
+    },
+    {
       "family": "posts",
       "rules": "team-(post|thread wait)"
     },
@@ -996,7 +1016,7 @@
     },
     {
       "family": "review-app-key",
-      "rules": "^(Read|Bash)\\(.*(agent-team/review-app|\\.config/agent-team)"
+      "rules": "^(Read|Bash)\\(.*(agent-team/review-app|\\.config/agent-team(\\*|/\\*\\.pem))"
     },
     {
       "family": "services",
