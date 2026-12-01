@@ -59,6 +59,8 @@ case $1 in
     touch "$STUB_FIXTURES/launched-$role"
     # What a test has the session do once it runs, a script.
     [[ ! -f $STUB_FIXTURES/session-does ]] || bash "$STUB_FIXTURES/session-does"
+    # Its job tmp, there once its id is printed, as a running session's is.
+    mkdir -p "$HOME/.claude/jobs/$id/tmp"
     echo "Started background session $id ($2). Attach with: claude attach $id"
     ;;
   agents)
