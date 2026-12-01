@@ -232,6 +232,47 @@ $(arm_line "$sha")"
   assert_equal "$(bg_calls)" ""
 }
 
+# later_ticket_live <context of the holder> <context of the ticket builder>: once the PR is
+# logged, a later phase's ticket 04 gets its own worktree and branch, and its builder (b0000004)
+# is launched there after the PR's deliverer (b0000001, in the task's worktree); both are live at
+# those contexts, and only the task's worktree holds the review's findings file.
+later_ticket_live() {
+  local wt4=$HOME/slots/proj/2
+  git -C "${primary:?}" worktree add -q -b feat/T7-toil--04 "$wt4"
+  mkdir -p "$wt4/.scratch/task"
+  event worktree-added "$(jq -cn --arg wt "$wt4" '{project: "proj", branch: "feat/T7-toil--04", base: "main",
+    base_sha: "0123456", worktree: $wt, ticket: "04"}')"
+  event launch "$(jq -cn --arg wt "$wt4" '{role: "builder", session: "b0000004", worktree: $wt, toolkits: ["browser"],
+    project: "proj", branch: "feat/T7-toil--04", machine: "home-pc", brief: "brief-build-04", ticket: "04"}')"
+  live b0000001 "$1" b0000004 "$2"
+}
+
+@test "a fix round goes to the builder that delivered the PR in the task's worktree, never a later phase's ticket builder launched after it" {
+  event pr "$(jq -cn --arg url "$url" --arg h "$sha" '{url: $url, head: $h}')"
+  later_ticket_live 120000 186000
+  jq -cn --arg url "$url" --arg h "$sha" '{template: "reviewer", project: "proj", values: {pr: $url, head: $h}}' \
+    >"$TEAM_HOME/tasks/T7/brief-review.json"
+  launched r0000002 brief-review '["browser"]' reviewer
+  pr_on_github "$sha"
+  echo "# review" >"$wt/.scratch/task/review.md"
+  # A pass that sends some back names the findings file of the holder's worktree, the task's.
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- \
+    "T7 DONE pass $url ${counts/note-change:0/note-change:1} before=none guarded=none"
+  assert_equal "$(tail -n 1 <<<"$output")" "$(fix_line 3 .scratch/task/review.md)"
+  # The stow choice reads the holder's context: at the mark it stows, whatever the ticket builder's.
+  live b0000001 250000 b0000004 90000
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- \
+    "T7 DONE pass $url ${counts/note-change:0/note-change:1} before=none guarded=none"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "send to T7-builder (b0000001, 250k): T7 STOW; its PAUSED stowed goes to team-next, which launches the round"
+  # With the holder gone, it is the holder to recover, though the ticket builder is live.
+  live b0000004 90000
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- \
+    "T7 DONE pass $url ${counts/note-change:0/note-change:1} before=none guarded=none"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "T7-builder b0000001 is gone: recover it (the recover-worker skill), then send it T7 STOW; its PAUSED stowed goes to team-next, which launches the round"
+}
+
 @test "a findings verdict on a PR GitHub cannot be read still gives the holder the step to the PR's head, on the task's branch" {
   reviewing "$sha"
   stub_script gh <<'SH'
@@ -554,6 +595,20 @@ launched T7-builder c0000001"
   assert_equal "$output" "logged paused reason=stowed cause=stow role=builder session=c0000001
 no hand-off for PAUSED stowed: no review's sent-back findings or failed checks wait for a round"
   assert_equal "$(bg_calls | wc -l)" 1
+}
+
+@test "a PAUSED stowed after a findings review launches the round though a later phase's ticket builder launched since, which takes no round" {
+  reviewing "$sha"
+  review_logged findings "$sha" '[3]' '{"blocking": 1}'
+  event 'done' '{role: "reviewer", session: "r0000002"}'
+  echo "# review" >"$wt/.scratch/task/review.md"
+  later_ticket_live 250000 90000
+  run_bin -0 --separate-stderr team-next T7 --from b0000001 -- "T7 PAUSED stowed"
+  assert_equal "$output" "logged paused reason=stowed cause=stow role=builder session=b0000001
+brief $TEAM_HOME/tasks/T7/brief-round-1.md
+launched T7-builder c0000001"
+  assert_equal "$(jq -c 'select(.event == "launch" and .brief == "brief-round-1") | .worktree' "$TEAM_HOME/ledger.jsonl")" \
+    "$(jq -cn --arg wt "$wt" '$wt')"
 }
 
 @test "a PAUSED stowed whose round launch failed finishes on the rerun; one after a pass, or a re-review, launches nothing" {
