@@ -61,6 +61,25 @@ own_pids() {
     OWN="BATS_TEST_TMPDIR=$BATS_TEST_TMPDIR" SELF=$$ awk '$1 != ENVIRON["SELF"] && index($0 " ", " " ENVIRON["OWN"] " ") { print $1 }'
 }
 
+# gone_or_zombie <pid>: within 5 s, process <pid> is gone, or at most a zombie its parent has yet
+# to reap, as a process another killed is for a moment.
+gone_or_zombie() {
+  local stat i
+  for ((i = 0; i < 50; i++)); do
+    stat=$(ps -o stat= -p "$1" || true)
+    [[ -n $stat && $stat != Z* ]] || return 0
+    sleep 0.1
+  done
+  echo "process $1 is still running: $stat" >&2
+  return 1
+}
+
+# under_seconds <seconds> <start>: less than <seconds> have passed since <start>, an EPOCHREALTIME.
+under_seconds() {
+  local now=$EPOCHREALTIME
+  (((${now/[.,]/} - ${2/[.,]/}) < $1 * 1000000)) || { echo "started at $2, still running at $now" >&2; return 1; }
+}
+
 # macOS assesses every new executable file on its first run, a quarter of a second each, so a
 # test that wrote its stubs or copied bin/ afresh spent most of its time waiting on that. The
 # executables tests share are therefore made once per bats run, read-only, under
@@ -494,6 +513,24 @@ IFS= read -r real <"$STUB_FIXTURES/$name.real"
 exec "$real" "$@"
 EOF
   ln -f "$BATS_RUN_TMPDIR/shared/fails-on-call" "$BATS_TEST_TMPDIR/stubs/$1"
+}
+
+# A git on PATH whose every fetch leaves a process behind, holding every descriptor the fetch was
+# given but its standard streams and bats' fd 3, its pid in $GH_DIR/left-behind: leave_behind_on_fetch
+leave_behind_on_fetch() {
+  command -v git >"$STUB_FIXTURES/git.real"
+  # shellcheck disable=SC2030 # each test's own, read by the scripts it runs
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  shared_make leave-behind-on-fetch <<'EOF'
+#!/usr/bin/env bash
+if [[ " $* " == *" fetch "* ]]; then
+  sleep 300 >/dev/null 2>&1 3>&- &
+  echo $! >>"$GH_DIR/left-behind"
+fi
+IFS= read -r real <"$STUB_FIXTURES/git.real"
+exec "$real" "$@"
+EOF
+  ln -f "$BATS_RUN_TMPDIR/shared/leave-behind-on-fetch" "$BATS_TEST_TMPDIR/stubs/git"
 }
 
 # Each file under the team home, HOME and the stubs' call log, with its sha256, one per line, so a
