@@ -871,7 +871,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qF 'the merge word, naming the `Parallel:` line'"'"'s caps' <<<"$approve"
   grep -qF '`parallel=<caps>`' <<<"$approve"
   # Step 4: the spec's one line on a parallel phase.
-  grep -qF '`team-next T<n> --fill` starts a later phase, fast-forwarding the task branch to its base after a merged part, and a phase of cap above 1 in ticket worktrees (its `--help` says how); run it with the Bash timeout at 600000, and again once a room refusal clears or after a resume.' <<<"$build"
+  grep -qF '`team-next T<n> --fill` starts a later phase, fast-forwarding the task branch to its base after a merged part and asking for its `built` tickets, and a phase of cap above 1 in ticket worktrees; run it with the Bash timeout at 600000, and again after a room refusal clears or a resume.' <<<"$build"
   # The level and resume skills relaunch a ticket builder with --fill, never by role.
   grep -qF 'ticket builder of a parallel phase' "$skills/level/SKILL.md"
   grep -qF '`team-next T<n> --fill`' "$skills/level/SKILL.md"

@@ -72,6 +72,29 @@ setup() {
   assert_equal "$(jq -c '.[1] | [.state, .minutes]' <<<"$output")" '["done",null]'
 }
 
+@test "a ticket logged done from a ticket worktree still open is built until a ticket-done names a head or a pr, its minutes the build's" {
+  local n
+  for n in 01 02; do
+    event T172 worktree-added "$(jq -cn --arg wt "$wt--$n" --arg n "$n" \
+      '{project: "proj", branch: "feat/T172-x--\($n)", base: "feat/T172-x", base_sha: "1f2f4a1", worktree: $wt, ticket: $n}')"
+  done
+  build_launch 01 0a0a0a0a 2026-11-01T09:00:00Z
+  ticket_done --at 2026-11-01T09:42:10Z 01
+  event T172 ticket-done '{ticket: "02", commits: ["1f2f4a1"], pr: "https://github.com/owner/proj/pull/1"}'
+  ticket_done 03 04 05 06 07 08 09 10
+  run_bin -0 team-tickets T172
+  assert_contains "$output" "01 built   team-log-comma-lists-and-numeric-sent-back: not on the task branch"
+  assert_contains "$output" "02 done    the-denied-kind"
+  # No worktree of its own: done as logged.
+  assert_contains "$output" "03 done    team-log-from-message"
+  run_bin -0 --separate-stderr team-tickets T172 --json
+  assert_equal "$(jq -c '.[0] | [.state, .minutes]' <<<"$output")" '["built",null]'
+  # Integrated hours later: done, its minutes still those to the first ticket-done after its launch.
+  event T172 ticket-done '{ticket: "01", commits: ["1f2f4a1"], head: "1f2f4a1"}' 2026-11-01T15:00:00Z
+  run_bin -0 --separate-stderr team-tickets T172 --json
+  assert_equal "$(jq -c '.[0] | [.state, .minutes]' <<<"$output")" '["done",42]'
+}
+
 @test "running needs a builder launch on brief-build-NN with no ticket-done of NN since" {
   ticket_done 01 02 03 04 05 06 07 08 09
   # Not this ticket's build brief, or not a builder: none of these runs ticket 11.

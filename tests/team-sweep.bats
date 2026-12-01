@@ -2825,6 +2825,8 @@ T7 ticket-gone: ticket 03: its builder T7-builder-03 33333333 is gone with the t
   parallel_phase T7 02 03
   ticket_launch T7 02 22222222
   ticket_launch T7 03 33333333
+  # A ticket-done with no head leaves ticket 03 built: its worktree is kept until it is integrated.
+  event T7 ticket-done '{ticket: "03", commits: ["abc1234"]}'
   event T7 ticket-done '{ticket: "02", commits: ["abc1234"], head: "abc1234"}'
   sessions "$(session 22222222 T7-builder-02 busy working)" "$(session 33333333 T7-builder-03 busy working)"
   run_bin -1 team-sweep

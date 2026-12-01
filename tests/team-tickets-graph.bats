@@ -158,6 +158,22 @@ critical path"
   no_crossing
 }
 
+@test "a built ticket has its box and colour, and the legend names built only then, on a page wide enough for it" {
+  ticket 01-one "Blocked by: None"
+  ticket 02-two "Blocked by: 01"
+  event T172 worktree-added "$(jq -cn --arg wt "$wt" '{project: "proj", branch: "feat/T172-x--01", base: "feat/T172-x",
+    base_sha: "1f2f4a1", worktree: "\($wt)--01", ticket: "01"}')"
+  ticket_done 01
+  draw
+  assert_equal "$(texts head)" "01 built
+02 blocked"
+  assert_equal "$(box 01 fill)" "#ede9fe"
+  assert_equal "$(grep -o '<g class="legend">.*</g>' "$page" | grep -o '<text[^>]*>[^<]*' | sed 's/.*>//' | paste -sd,)" \
+    "done,built,running,ready,waiting,blocked,critical path"
+  # Seven entries and the margins take 668 pixels, past the 640 a one-column graph is otherwise.
+  assert_contains "$(cat "$page")" 'width="668"'
+}
+
 @test "a long slug wraps onto more lines, never cut, and a word longer than a line splits with a dash" {
   local slug=the-coordinator-posts-the-ticket-graph-with-the-plan-ask-to-daniel-now
   assert_equal "${#slug}" 70
