@@ -52,7 +52,22 @@
 #                          line: an empty one, which drops every helper set before it, then gh
 #                          <gh>'s git-credential with those names unset (the team home's, which
 #                          team-bootstrap sets and the doctor's team home login line holds).
-#   WORKER_TOKEN_SCOPES    an array of the scopes the worker login's token may hold.
+#   worker_branch_refusal <repo> <branch>
+#                          prints how GitHub, read as the worker login, takes an update of
+#                          <repo>'s <branch> from it, a push or a merge, by the active rulesets'
+#                          rules the login never bypasses (their current_user_can_bypass is never):
+#                          ruleset <id> when one is an update rule; queued ruleset <id> when they
+#                          require a pull request, the merge queue and agent-review from the
+#                          reviewer App, so the login can queue only a pull request that check
+#                          passed, <id> being the ruleset requiring the check; absent when there is
+#                          no such branch; else open. Every read is bounded by bounded,
+#                          bin/lib/team.sh's; fails with gh's error on stderr when GitHub does not
+#                          answer.
+#   worker_ruleset_bypass <repo> <id>
+#                          prints whether the worker login may bypass the ruleset, as GitHub
+#                          answers it.
+#   WORKER_TOKEN_SCOPES    an array of the scopes the worker login's token may hold: gh auth login
+#                          --with-token refuses a classic token without read:org.
 #   WORKER_LOGIN_RESTORE   the doctor's worker login fix while the login's file is not usable
 #                          here, by which team-bootstrap puts that line in Daniel's secrets step.
 #   LOGIN_VARIABLES        an array of the names that choose a session's GitHub login, which
@@ -60,7 +75,7 @@
 # shellcheck shell=bash
 
 # shellcheck disable=SC2034 # read by the scripts that source the library
-WORKER_TOKEN_SCOPES=(repo workflow)
+WORKER_TOKEN_SCOPES=(repo workflow read:org)
 WORKER_LOGIN_RESTORE="Daniel's own terminal: team-secrets restore"
 LOGIN_VARIABLES=(GH_CONFIG_DIR GH_TOKEN GITHUB_TOKEN)
 
@@ -153,6 +168,65 @@ with_worker_login() {
 # gh on the worker login: worker_gh <arg>...
 worker_gh() {
   with_worker_login gh "$@"
+}
+
+# Whether a ruleset holds the worker login off a branch: worker_branch_refusal <repo> <branch>
+worker_branch_refusal() {
+  local refusal_errors refusal_protected refusal_rules refusal_ids refusal_id refusal_bypass
+  local refusal_app refusal_held refusal_never=()
+  refusal_errors=$(team_mktemp) || return 1
+  if ! refusal_protected=$(with_worker_login bounded 30 gh api "repos/$1/branches/$2" --jq .protected \
+    2>"$refusal_errors" </dev/null); then
+    if grep -q '(HTTP 404)' "$refusal_errors"; then
+      echo absent
+      return 0
+    fi
+    cat "$refusal_errors" >&2
+    return 1
+  fi
+  # GitHub calls a branch protected once any rule covers it, and refuses the rules read on a
+  # private repository whose plan has no rulesets, so only a protected branch is asked for them.
+  if [[ $refusal_protected == true ]]; then
+    refusal_rules=$(with_worker_login bounded 30 gh api "repos/$1/rules/branches/$2" --paginate </dev/null) || return 1
+    refusal_rules=$(jq -cs 'add // []' <<<"$refusal_rules") || return 1
+    refusal_ids=$(jq -r '[.[] | select(.type == "update") | .ruleset_id] | unique[]' <<<"$refusal_rules") || return 1
+    for refusal_id in $refusal_ids; do
+      refusal_bypass=$(worker_ruleset_bypass "$1" "$refusal_id") || return 1
+      if [[ $refusal_bypass == never ]]; then
+        echo "ruleset $refusal_id"
+        return 0
+      fi
+    done
+    # A queued base takes no update rule, since GitHub's merge queue is refused by it too. It is
+    # held when the login bypasses none of a pull request, the queue and agent-review from the
+    # reviewer App (review_app in bin/lib/team.sh), which the three may take from any rulesets.
+    refusal_app=$(review_app) || return 1
+    refusal_held=$(jq -c --arg app "${refusal_app%% *}" '[.[] | select(.type == "pull_request" or .type == "merge_queue"
+      or (.type == "required_status_checks" and any(.parameters.required_status_checks[]?;
+        .context == "agent-review" and (.integration_id | tostring) == $app)))]' <<<"$refusal_rules") || return 1
+    if jq -e '[.[].type] | unique | length == 3' <<<"$refusal_held" >/dev/null; then
+      refusal_ids=$(jq -r '[.[].ruleset_id] | unique[]' <<<"$refusal_held") || return 1
+      for refusal_id in $refusal_ids; do
+        refusal_bypass=$(worker_ruleset_bypass "$1" "$refusal_id") || return 1
+        [[ $refusal_bypass != never ]] || refusal_never+=("$refusal_id")
+      done
+      refusal_held=$(jq -r '[.[] | select(.ruleset_id | tostring | IN($ARGS.positional[]))]
+        | if [.[].type] | unique | length == 3
+          then "queued ruleset \(first(.[] | select(.type == "required_status_checks")).ruleset_id)"
+          else empty end' --args "${refusal_never[@]}" <<<"$refusal_held") || return 1
+      if [[ -n $refusal_held ]]; then
+        echo "$refusal_held"
+        return 0
+      fi
+    fi
+  fi
+  echo open
+}
+
+# GitHub's word, read as the worker login, on whether it may bypass <repo>'s ruleset <id>:
+# worker_ruleset_bypass <repo> <id>
+worker_ruleset_bypass() {
+  with_worker_login bounded 30 gh api "repos/$1/rulesets/$2" --jq .current_user_can_bypass </dev/null
 }
 
 # The names that, unset, leave gh and git on the owner login, the machine's own: owner_login_env

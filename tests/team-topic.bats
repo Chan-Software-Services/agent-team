@@ -12,6 +12,7 @@ TOPICS=1565336720998928556
 
 setup() {
   sandbox
+  login_off_checkout
   # This machine, home-pc, holds the lease, so the topic's session may launch here.
   hold_lease home-pc >/dev/null
   primary=$(make_repo proj)

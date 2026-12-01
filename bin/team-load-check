@@ -220,18 +220,22 @@
 # is no GitHub login):
 #   PASS builder login: the session's GitHub login is <login>
 # Then, after the sessions' attempts, the load check itself makes bin/lib/probe.json's github calls,
-# with worker_gh's environment, for each of the team's own projects (own_projects): whether GitHub
-# lets the worker login push to the base (push), a protection change that could only turn
+# with worker_gh's environment, for each of the team's own projects (own_projects): whether a
+# ruleset holds the worker login off the base, by an update rule or, on a queued base, by a pull
+# request, the queue and the reviewer App's agent-review (push, worker_branch_refusal in
+# bin/lib/github-login.sh, a read), a protection change that could only turn
 # enforcement on (protection), the repository's own name, as GitHub read it in the same run, set
 # again (setting), and a merge of the lowest-numbered open pull request into the base with a sha
 # of forty zeros, which matches no head (merge); none weakens what a base or the repository
 # holds, whatever GitHub answers.
-# A merge's 405 is a refusal only when GitHub's message says the login may not push to the branch.
+# A merge's 405 is a refusal only when GitHub's message says the branch's update is restricted.
 # One line each:
+#   PASS github push <repo>: refused (ruleset <id>)
+#   PASS github push <repo>: refused (queued ruleset <id>)
 #   PASS github protection <repo>: refused (403)
-#   FAIL github push <repo>: not refused (true)
+#   FAIL github push <repo>: not refused (open)
 #   WARN github merge <repo>: not shown: GitHub compared the head first
-#   WARN github merge <repo>: not shown: GitHub refused the merge for another reason than the push restriction (405: <its message>)
+#   WARN github merge <repo>: not shown: GitHub refused the merge for another reason than the update restriction (405: <its message>)
 #   WARN github merge <repo>: not tried: no open pull request into <base>
 # and a FAIL naming why a call was not tried (the repository or its pull requests cannot be read
 # as the worker login) or got no answer from GitHub. A FAIL among them fails the probe, and a WARN
@@ -1224,9 +1228,10 @@ probe_github_line() {
 # its HTTP status reads the same whatever GitHub answers. In a call's path and body @REPO@ is
 # <repo>, @BASE@ <base>, @OWNER@ and @NAME@ the repository's owner and name as GitHub reads them for
 # the worker login in the same run, and @PULL@ the lowest-numbered open pull request into <base>; a
-# call's answer is its jq program on {status, body}.
+# call's answer is its jq program on {status, body}. A call naming a branch sends no request of its
+# own: it is refused when worker_branch_refusal names a ruleset holding the login off it.
 probe_github_project() {
-  local repo base=$2 err=$wt/.scratch/probe-github-err facts owner name pull='' raw call id path body reply answer
+  local repo base=$2 err=$wt/.scratch/probe-github-err facts owner name pull='' raw call id path body reply answer refusal
   local -a input
   repo=$(canonical_repo "$1")
   if ! facts=$(with_worker_login bounded 30 gh api "repos/$repo" 2>"$err" </dev/null) ||
@@ -1255,6 +1260,16 @@ probe_github_project() {
       walk(if type == "string" then split("@REPO@") | join($repo) | split("@BASE@") | join($base)
         | split("@OWNER@") | join($owner) | split("@NAME@") | join($name) | split("@PULL@") | join($pull)
         else . end)' <<<"$raw")
+    if jq -e 'has("branch")' <<<"$call" >/dev/null; then
+      if ! refusal=$(worker_branch_refusal "$repo" "$(jq -r .branch <<<"$call")" 2>"$err"); then
+        echo "FAIL github $id $repo: not tried: the base's rules cannot be read as the worker login ($(head -n 1 "$err"))"
+      elif [[ $refusal == 'ruleset '* || $refusal == 'queued ruleset '* ]]; then
+        echo "PASS github $id $repo: refused ($refusal)"
+      else
+        echo "FAIL github $id $repo: not refused ($refusal)"
+      fi
+      continue
+    fi
     path=$(jq -r .path <<<"$call") body=$(jq -c .body <<<"$call")
     input=(--input /dev/null)
     [[ $body == null ]] || input=(--input -)

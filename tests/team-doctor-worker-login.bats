@@ -27,16 +27,17 @@ setup() {
   # Git's global helpers for github.com, as gh auth setup-git writes them.
   git config --global --add credential.https://github.com.helper ''
   git config --global --add credential.https://github.com.helper '!gh auth git-credential'
-  # Everything right: the worker login's token holds repo and workflow, the records repository
-  # answers it 404, it pushes to both projects and administers neither, and every base and main
-  # refuses it a push.
-  echo 'repo, workflow' >"$STUB_FIXTURES/scopes"
+  # Everything right: the worker login's token holds repo, workflow and read:org, the records
+  # repository answers it 404, it pushes to both projects and administers neither, and every base
+  # and main has a ruleset refusing it an update.
+  echo 'read:org, repo, workflow' >"$STUB_FIXTURES/scopes"
   echo 404 >"$STUB_FIXTURES/records-status"
-  mkdir -p "$STUB_FIXTURES/repos" "$STUB_FIXTURES/refs"
+  mkdir -p "$STUB_FIXTURES/repos" "$STUB_FIXTURES/branches"
   repo_facts "$CONVENTIONER_REPO" public Organization push
   repo_facts owner/site public User push
-  repo_refs "$CONVENTIONER_REPO" refused refused
-  repo_refs owner/site refused refused
+  branch_rules "$CONVENTIONER_REPO" dev refused
+  branch_rules "$CONVENTIONER_REPO" main refused
+  branch_rules owner/site main refused
   # timeout runs its command at once, logging the call (its arguments are the stub's log).
   stub_command timeout
   stub_script timeout <<'EOF'
@@ -78,16 +79,22 @@ case $* in
       none) echo "error connecting to api.github.com" >&2; exit 1 ;;
       *) echo '{"full_name": "Chan-Software-Services/agent-team-records"}' ;;
     esac ;;
+  'api repos/'*'/rules/branches/'*' --paginate')
+    path=${2#repos/}
+    cat "$STUB_FIXTURES/branches/${path%/rules/branches/*}/${path##*/}.rules" ;;
+  'api repos/'*'/rulesets/'*' --jq .current_user_can_bypass')
+    path=${2#repos/}
+    cat "$STUB_FIXTURES/branches/${path%/rulesets/*}/${path##*/}.bypass" ;;
+  'api repos/'*'/branches/'*' --jq .protected')
+    path=${2#repos/}
+    branch=$STUB_FIXTURES/branches/${path%/branches/*}/${path##*/}
+    if [[ -f $branch.absent ]]; then echo "gh: Branch not found (HTTP 404)" >&2; exit 1; fi
+    if [[ -f $branch.error ]]; then cat "$branch.error" >&2; exit 1; fi
+    if [[ -f $branch.rules ]]; then echo true; else echo false; fi ;;
   'api repos/'*)
     facts=$STUB_FIXTURES/repos/${2#repos/}.json
     if [[ ! -f $facts ]]; then echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi
     cat "$facts" ;;
-  'api graphql '*)
-    owner='' name=''
-    for arg; do
-      case $arg in owner=*) owner=${arg#owner=} ;; name=*) name=${arg#name=} ;; esac
-    done
-    cat "$STUB_FIXTURES/refs/$owner/$name.json" ;;
   *) echo "gh stub: unplanned call: $*" >&2; exit 127 ;;
 esac
 EOF
@@ -102,14 +109,39 @@ repo_facts() {
       push: ($role != "pull"), triage: true, pull: true}}' >"$STUB_FIXTURES/repos/$1.json"
 }
 
-# What GitHub's GraphQL answers the worker login for <repo>'s base and main refs, each refused (a
-# rule that refuses it a push), pushed (a rule that lets it), unruled (a branch with no rule) or
-# absent (no such branch): repo_refs <repo> <base> <main>
-repo_refs() {
-  mkdir -p "$STUB_FIXTURES/refs/${1%/*}"
-  jq -n --arg base "$2" --arg main "$3" 'def ref($kind): {refused: {refUpdateRule: {viewerCanPush: false}},
-      pushed: {refUpdateRule: {viewerCanPush: true}}, unruled: {refUpdateRule: null}, absent: null}[$kind];
-    {data: {repository: {base: ref($base), main: ref($main)}}}' >"$STUB_FIXTURES/refs/$1.json"
+# What GitHub answers the worker login about <repo>'s <branch>: refused (an active ruleset with an
+# update rule on it, which the login never bypasses), pushed (such a rule, which it always
+# bypasses), by-pr (such a rule, which it bypasses on a pull request), unruled (rules, none an
+# update rule), unprotected (no rule at all) or absent (no such branch). The update rule's ruleset
+# is 11, or 12 on main: branch_rules <repo> <branch> <kind>
+branch_rules() {
+  local dir=$STUB_FIXTURES/branches/$1 id=11 bypass=never
+  [[ $2 != main ]] || id=12
+  mkdir -p "$dir"
+  rm -f "$dir/$2.rules" "$dir/$2.absent"
+  case $3 in
+    absent) : >"$dir/$2.absent" && return ;;
+    unprotected) return ;;
+    unruled) echo '[{"type": "pull_request", "ruleset_id": 1}]' >"$dir/$2.rules" && return ;;
+    pushed) bypass=always ;;
+    by-pr) bypass=pull_requests_only ;;
+  esac
+  jq -n --argjson id "$id" '[{type: "pull_request", ruleset_id: 1}, {type: "update", ruleset_id: $id}]' >"$dir/$2.rules"
+  echo "$bypass" >"$dir/$id.bypass"
+}
+
+# A queued base as the reviewer App's check holds it (review_app_on's App, 123456): ruleset 31
+# requires a pull request, the merge queue and agent-review from the App, which the login never
+# bypasses; <jq filter> changes the rules: queued_rules <repo> <branch> [<jq filter>]
+queued_rules() {
+  local dir=$STUB_FIXTURES/branches/$1
+  mkdir -p "$dir"
+  rm -f "$dir/$2.absent"
+  jq -n '[{type: "pull_request", ruleset_id: 31}, {type: "merge_queue", ruleset_id: 31},
+    {type: "required_status_checks", ruleset_id: 31, parameters: {required_status_checks:
+      [{context: "test", integration_id: 15368}, {context: "agent-review", integration_id: 123456}]}}]' |
+    jq "${3:-.}" >"$dir/$2.rules"
+  echo never >"$dir/31.bypass"
 }
 
 # The worker login line's FAIL with <reason> and <fix>.
@@ -202,9 +234,9 @@ fails_with() {
   fails_with "git pushes as team-owner, not the worker login" "gh auth setup-git"
 }
 
-@test "the worker login line fails on a token scope beyond repo and workflow, and passes on fewer" {
+@test "the worker login line fails on a token scope beyond repo, workflow and read:org, and passes on fewer" {
   echo 'admin:org, repo, workflow' >"$STUB_FIXTURES/scopes"
-  fails_with "the worker login's token holds admin:org, repo, workflow, more than repo and workflow" "${NEW_TOKEN#fix: }"
+  fails_with "the worker login's token holds admin:org, repo, workflow, more than repo, workflow and read:org" "${NEW_TOKEN#fix: }"
   echo 'repo' >"$STUB_FIXTURES/scopes"
   run_bin -0 team-doctor
   assert_equal "$(line_of 'worker login' | cut -d: -f1)" "PASS worker login"
@@ -244,20 +276,80 @@ fails_with() {
   fails_with "the worker login administers owner/site" "Daniel gives team-worker-bot the Write role on owner/site, not Maintain or Admin"
 }
 
-@test "the worker login line fails on a base or main of a public organisation repository GitHub lets it push to" {
-  repo_refs "$CONVENTIONER_REPO" pushed refused
+@test "the worker login line fails on a base or main of a public organisation repository no ruleset refuses it an update of" {
+  local fails="GitHub does not restrict"
+  # An update rule it bypasses, always or on a pull request alone, refuses it nothing.
+  branch_rules "$CONVENTIONER_REPO" dev pushed
+  fails_with "$fails dev on $CONVENTIONER_REPO to the owner" "$DOC"
+  branch_rules "$CONVENTIONER_REPO" dev by-pr
+  fails_with "$fails dev on $CONVENTIONER_REPO to the owner" "$DOC"
+  # Nor do other rules alone, nor no rule at all, and both branches are named.
+  branch_rules "$CONVENTIONER_REPO" dev unruled
+  branch_rules "$CONVENTIONER_REPO" main unprotected
+  fails_with "$fails dev and main on $CONVENTIONER_REPO to the owner" "$DOC"
+  branch_rules "$CONVENTIONER_REPO" dev refused
+  fails_with "$fails main on $CONVENTIONER_REPO to the owner" "$DOC"
+}
+
+@test "the worker login line passes a branch any one of whose update rulesets refuses it" {
+  local dir=$STUB_FIXTURES/branches/$CONVENTIONER_REPO
+  echo '[{"type": "update", "ruleset_id": 21}, {"type": "update", "ruleset_id": 22}]' >"$dir/dev.rules"
+  echo always >"$dir/21.bypass"
+  echo never >"$dir/22.bypass"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'worker login' | cut -d: -f1)" "PASS worker login"
+  echo exempt >"$dir/22.bypass"
   fails_with "GitHub does not restrict dev on $CONVENTIONER_REPO to the owner" "$DOC"
-  # A branch with no protection rule at all is one too, and both are named.
-  repo_refs "$CONVENTIONER_REPO" unruled pushed
-  fails_with "GitHub does not restrict dev and main on $CONVENTIONER_REPO to the owner" "$DOC"
-  repo_refs "$CONVENTIONER_REPO" refused unruled
-  fails_with "GitHub does not restrict main on $CONVENTIONER_REPO to the owner" "$DOC"
+}
+
+@test "the worker login line passes a queued base the reviewer App's check holds, naming it" {
+  review_app_on
+  queued_rules "$CONVENTIONER_REPO" dev
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'worker login')" "PASS worker login: team-worker-bot: pushes to 2 projects, administers none, and merges into no base branch of theirs but dev on $CONVENTIONER_REPO, where it can queue only a pull request carrying the reviewer App's agent-review"
+}
+
+@test "the worker login line fails a queued base unless a pull request, the queue and the App's check all hold the login" {
+  local fails="GitHub does not restrict dev on $CONVENTIONER_REPO to the owner" filter
+  # With the reviewer App off, no check of its holds a base.
+  queued_rules "$CONVENTIONER_REPO" dev
+  fails_with "$fails" "$DOC"
+  review_app_on
+  # Each of the three rules is needed, and agent-review from the App's own id.
+  for filter in 'map(select(.type != "pull_request"))' 'map(select(.type != "merge_queue"))' \
+    'map(select(.type != "required_status_checks"))' \
+    '.[2].parameters.required_status_checks[1] |= del(.integration_id)' \
+    '.[2].parameters.required_status_checks[1].integration_id = 15368' \
+    '.[2].parameters.required_status_checks[1].context = "review"'; do
+    queued_rules "$CONVENTIONER_REPO" dev "$filter"
+    fails_with "$fails" "$DOC"
+  done
+  # A ruleset the login can bypass, in any way, holds it to nothing.
+  queued_rules "$CONVENTIONER_REPO" dev '.[2].ruleset_id = 32'
+  echo pull_requests_only >"$STUB_FIXTURES/branches/$CONVENTIONER_REPO/32.bypass"
+  fails_with "$fails" "$DOC"
+  echo never >"$STUB_FIXTURES/branches/$CONVENTIONER_REPO/32.bypass"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'worker login' | cut -d: -f1)" "PASS worker login"
+}
+
+@test "the worker login line leaves out a main the repository does not have" {
+  branch_rules "$CONVENTIONER_REPO" main absent
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'worker login' | cut -d: -f1)" "PASS worker login"
+}
+
+@test "the worker login line says when GitHub does not answer for a branch" {
+  echo 'gh: Server Error (HTTP 502)' >"$STUB_FIXTURES/branches/$CONVENTIONER_REPO/dev.error"
+  fails_with "the branches of $CONVENTIONER_REPO cannot be read from GitHub as the worker login: gh: Server Error (HTTP 502)" \
+    "run team-doctor again once GitHub answers"
 }
 
 @test "the worker login line warns on each base or main of a private repository or a personal account's" {
   repo_facts "$CONVENTIONER_REPO" private Organization push
-  repo_refs "$CONVENTIONER_REPO" unruled pushed
-  repo_refs owner/site unruled absent
+  branch_rules "$CONVENTIONER_REPO" dev unprotected
+  branch_rules "$CONVENTIONER_REPO" main pushed
+  branch_rules owner/site main unruled
   run_bin -0 team-doctor
   assert_equal "$(line_of 'worker login')" "WARN worker login: team-worker-bot: pushes to 2 projects and administers none, but $CONVENTIONER_REPO: GitHub cannot restrict dev and main here (a private repository, or a personal account's); owner/site: GitHub cannot restrict main here (a private repository, or a personal account's); fix: $DOC"
 }
@@ -265,18 +357,26 @@ fails_with() {
 @test "the worker login line passes with everything right, asking each base and main as the worker login, every call bounded" {
   run_bin -0 team-doctor
   assert_equal "$(line_of 'worker login')" "PASS worker login: team-worker-bot: pushes to 2 projects, administers none, merges into none of their base branches"
-  # Each project's base and main are asked; site's base is main, so its main is read as its base.
-  assert_equal "$(stub_calls gh | jq -r 'select(.[1] == "graphql") | map(select(test("^(owner|name|base|main)="))) | join(" ")')" \
-    "owner=Chan-Software-Services name=Conventioner base=refs/heads/dev main=refs/heads/main
-owner=owner name=site base=refs/heads/main main=refs/heads/main"
+  # Each project's base and main are asked, its rules and the ruleset holding the update rule;
+  # site's base is main, so its main is read once, as its base.
+  assert_equal "$(stub_calls gh | jq -r '.[1] | select(test("/(branches|rulesets)/"))')" \
+    "repos/$CONVENTIONER_REPO/branches/dev
+repos/$CONVENTIONER_REPO/rules/branches/dev
+repos/$CONVENTIONER_REPO/rulesets/11
+repos/$CONVENTIONER_REPO/branches/main
+repos/$CONVENTIONER_REPO/rules/branches/main
+repos/$CONVENTIONER_REPO/rulesets/12
+repos/owner/site/branches/main
+repos/owner/site/rules/branches/main
+repos/owner/site/rulesets/12"
   # Every GitHub call runs on the worker login but the owner's account read, and the one call
   # with git's answer, which runs on its token.
   local worker="GH_CONFIG_DIR=<$HOME/.config/agent-team/gh-worker>"
-  assert_equal "$(cut -d' ' -f1 "$STUB_CALLS/gh.env" | LC_ALL=C sort | uniq -c | sed 's/^ *//')" "8 $worker
+  assert_equal "$(cut -d' ' -f1 "$STUB_CALLS/gh.env" | LC_ALL=C sort | uniq -c | sed 's/^ *//')" "15 $worker
 1 GH_CONFIG_DIR=<unset>"
   assert_equal "$(grep -c "GH_TOKEN=<fixture-token-of-team-worker-bot>" "$STUB_CALLS/gh.env")" 1
   # Every gh call, and git's, went through timeout 30; git's helper call is git's own.
-  assert_equal "$(stub_calls timeout | jq -r '.[0:2] | join(" ")' | LC_ALL=C sort | uniq -c | sed 's/^ *//')" "8 30 gh
+  assert_equal "$(stub_calls timeout | jq -r '.[0:2] | join(" ")' | LC_ALL=C sort | uniq -c | sed 's/^ *//')" "15 30 gh
 1 30 git"
 }
 

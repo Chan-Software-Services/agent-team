@@ -7,6 +7,7 @@ load helpers/ops-request
 
 setup() {
   sandbox
+  login_off_checkout
   # This machine, home-pc, holds the lease; make_machine laptop builds the other one.
   hold_lease home-pc >/dev/null
   primary=$(make_repo proj)
@@ -807,15 +808,6 @@ login_line() {
       'del(.env.GH_CONFIG_DIR, .env.GH_TOKEN, .env.GITHUB_TOKEN) | .autoMode.environment -= [$line]' <<<"$on")" \
       "$(jq . <<<"$off")"
   done
-  # Off, the settings are the ones a launch from this checkout writes, which names no worker login.
-  worker_login_off
-  run_bin -0 team-worker T7 builder "$wt1" -- go
-  off=$(jq -S . "$(generated settings builder)")
-  unset CODE_CHECKOUT
-  [[ ! -e $REPO_ROOT/bin/lib/worker-login ]] || skip "this checkout names a worker login"
-  run_bin -0 team-worker T7 builder "$wt1" -- go
-  assert_equal "$(jq -S --arg code "$REPO_ROOT" 'walk(if type == "string" then gsub($code; "@CODE@") else . end)' "$(generated settings builder)")" \
-    "$(jq -S --arg code "$(realpath "$BATS_TEST_TMPDIR/code")" 'walk(if type == "string" then gsub($code; "@CODE@") else . end)' <<<"$off")"
 }
 
 @test "a worker login named but not on this machine refuses the launch before the lease, the settings or the session" {

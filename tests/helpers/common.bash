@@ -429,6 +429,34 @@ worker_login_on() {
   chmod 600 "$dir/hosts.yml"
 }
 
+# login_off_checkout: for the setup of a test file whose scripts read bin/lib/worker-login, so they
+# run with the worker login off although this checkout commits it: CODE_CHECKOUT, and REPO_ROOT with
+# it, become a copy of this checkout's files without that constant, one commit of its own on dev, so
+# run_bin runs from it and every path a test reads or expects is the copy's. The files are hard
+# links to the run's shared copy: replace a file, never write into it. Call it after sandbox;
+# worker_login_on then turns the login on in the copy.
+login_off_checkout() {
+  [[ -n ${UNTRACED_DEBUG+set} ]] || { untraced login_off_checkout; return; }
+  local shared=$BATS_RUN_TMPDIR/shared/login-off new
+  if [[ ! -d $shared ]]; then
+    mkdir -p "$BATS_RUN_TMPDIR/shared"
+    new=$(mktemp -d "$BATS_RUN_TMPDIR/shared/.new.XXXXXX")
+    mkdir "$new/it"
+    git -C "${REPO_ROOT:?}" ls-files -z --cached --others --exclude-standard |
+      (cd "${REPO_ROOT:?}" && tar --null --verbatim-files-from --ignore-failed-read -T - -cf -) | tar -xf - -C "$new/it"
+    rm -f "$new/it/bin/lib/worker-login"
+    git -C "${new:?}/it" init -q -b dev
+    git -C "${new:?}/it" add -A
+    git -C "${new:?}/it" commit -q -m "test: this checkout with the worker login off"
+    # A copy another test made meanwhile stays: either is the same.
+    mv -T "$new/it" "$shared" 2>/dev/null || true
+    rm -rf "${new:?}"
+  fi
+  export CODE_CHECKOUT=$BATS_TEST_TMPDIR/login-off
+  cp -Rl "$shared" "$CODE_CHECKOUT"
+  REPO_ROOT=$CODE_CHECKOUT
+}
+
 # worker_login_off: the worker login off for the scripts run_bin runs, whatever this checkout's
 # bin/lib/worker-login says: CODE_CHECKOUT (a copy of bin/ made here when the test made none, which
 # copy_bin makes with the login off) has no bin/lib/worker-login. The login's file in the
