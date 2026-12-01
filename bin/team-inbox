@@ -2,9 +2,9 @@
 # Keep what waits on Daniel, numbered, in the team home's waiting.md, from the ledger alone, so no
 # model turn writes it, and post it fresh in #coordinator when Daniel asks what waits.
 #
-# Usage: team-inbox [--post | --item <n>]
-# With no argument it writes the list; --post writes it, then posts it; --item <n> names the item
-# numbered n (each below).
+# Usage: team-inbox [--post | --lines | --item <n>]
+# With no argument it writes the list; --post writes it, then posts it; --lines prints its lines;
+# --item <n> names the item numbered n (each below).
 # The list holds: each ask nothing settled (an asked with no answered or merge-preapproved of its id
 # and no merge-approved whose url its text names, as team-sweep reads it), with the task, the
 # ask's id, its first line and a link to the question (its discord_message, which team-ask logs,
@@ -107,6 +107,11 @@
 # checkpoint pushes it. --post refuses before writing anything
 # without a token, and as Discord's refusal says (75 on a 429, else 1) when the guild cannot be
 # read or a message cannot be posted.
+# --lines, for the posted digest (team-digest draft): prints the list's lines as --post shows them,
+# waiting.md's text as a plain run would write it now, each item numbered as that run would number
+# it, and writes no file and posts nothing: no waiting.md, no waiting.json, no inbox.json, no
+# retire. It reads the guild as a plain run does when inbox.json keeps none, and takes no lock and
+# no lease check, as --item does.
 # --item <n>, n from 1 to 999, for routing Daniel's numbered reply ("3 yes, 5 no"; team-answer
 # --item runs it): prints the standing item numbered n, as "ask <task> <id>", "pr <task> <url>",
 # "interview <task> <thread>", "walk <task> <thread>" ("walk <task>" for a walk with no thread) or
@@ -138,14 +143,15 @@
 # event of a kind the contract marks inbox, run it at their end (refresh_inbox in
 # bin/lib/team.sh), going on with a line on stderr when it fails; team-timers run runs it every
 # five minutes on the lease holder. It refuses
-# in a worker session (worker_refusal in bin/lib/team.sh), but --item in the assistant's, which
-# reads waiting.json as the coordinator does, and, but on --item, on a machine that is
-# fenced or lost the lease (lease_refusal); one run at a time holds
+# in a worker session (worker_refusal in bin/lib/team.sh), but --item and --lines in the
+# assistant's, which read as the coordinator does, and, but on --item and --lines, on a machine
+# that is fenced or lost the lease (lease_refusal); one run at a time but those holds
 # ~/.local/state/agent-team/inbox.lock, waiting for it at most a minute (TEAM_INBOX_LOCK_SECONDS
 # replaces the 60 s, the tests' seam; 0 does not wait).
 # Prints "retired <the old message's link>" when it retired it, then "wrote waiting.md: <n> items"
-# ("1 item", "0 items"), then on --post "posted <link>" for each message posted, in order.
-# Exit codes: 0 written (and on --post, posted; on --item, named); 1 refused, a file cannot be
+# ("1 item", "0 items"), then on --post "posted <link>" for each message posted, in order; --lines
+# prints the lines alone.
+# Exit codes: 0 written (and on --post, posted; on --lines, printed; on --item, named); 1 refused, a file cannot be
 # written, no item <n> waits, or Discord refused a post's call; 2 a malformed command line; 75
 # another run held the lock for the wait, or Discord rate-limited a post's call.
 set -euo pipefail
@@ -163,18 +169,21 @@ SUPPRESS_EMBEDS=4
 # The old message's one edit.
 RETIRED='**Waiting on you** is no longer kept here: ask the coordinator what waits on you, and it posts the list fresh, numbered so one reply answers several.'
 
-USAGE="usage: team-inbox [--post | --item <n>]"
+USAGE="usage: team-inbox [--post | --lines | --item <n>]"
 
-post='' item=''
+post='' lines='' item=''
 case $#:${1:-} in
   0:) ;;
   1:--post) post=1 ;;
+  1:--lines) lines=1 ;;
   2:--item) item=$2 ;;
   *) usage_error "$USAGE" ;;
 esac
 [[ -z $item || $item =~ ^[1-9][0-9]{0,2}$ ]] || usage_error "$USAGE"
 [[ $LOCK_SECONDS =~ ^[0-9]+$ ]] || usage_error "TEAM_INBOX_LOCK_SECONDS must be a whole number of seconds, not '$LOCK_SECONDS'"
-why=$(worker_refusal "" "edits nothing in Discord" ${item:+--read}) && die "$why"
+read=''
+[[ -z $item$lines ]] || read=--read
+why=$(worker_refusal "" "edits nothing in Discord" $read) && die "$why"
 
 # --item reads waiting.json alone: no lock, no Discord and no lease check, which the lease-fence
 # hook makes on a fenced machine.
@@ -187,20 +196,25 @@ if [[ -n $item ]]; then
   exit 0
 fi
 
-why=$(lease_refusal "posts nothing to Discord; the coordinator on the holder answers there.") && die "$why"
+# --lines writes nothing, so it takes no lease check and no lock, as --item does.
+if [[ -z $lines ]]; then
+  why=$(lease_refusal "posts nothing to Discord; the coordinator on the holder answers there.") && die "$why"
+fi
 # A post needs the token, so without it nothing is written.
 [[ -z $post ]] || discord_token >/dev/null || die "no DISCORD_BOT_TOKEN in ~/.claude/channels/discord/.env"
 
 state_dir=$HOME/.local/state/agent-team
 state=$state_dir/inbox.json
-mkdir -p "$state_dir"
-exec {lock}>>"$state_dir/inbox.lock"
-# Zero takes the lock only when it is free (-n), since macOS's flock refuses a wait of 0.
-if (( LOCK_SECONDS == 0 )); then wait_flag=(-n); else wait_flag=(-w "$LOCK_SECONDS"); fi
-flock "${wait_flag[@]}" "$lock" || {
-  echo "team-inbox: another run has held $state_dir/inbox.lock for ${LOCK_SECONDS}s; try again later" >&2
-  exit 75
-}
+if [[ -z $lines ]]; then
+  mkdir -p "$state_dir"
+  exec {lock}>>"$state_dir/inbox.lock"
+  # Zero takes the lock only when it is free (-n), since macOS's flock refuses a wait of 0.
+  if (( LOCK_SECONDS == 0 )); then wait_flag=(-n); else wait_flag=(-w "$LOCK_SECONDS"); fi
+  flock "${wait_flag[@]}" "$lock" || {
+    echo "team-inbox: another run has held $state_dir/inbox.lock for ${LOCK_SECONDS}s; try again later" >&2
+    exit 75
+  }
+fi
 
 scratch=$(team_mktemp -d)
 team_tmp_add "$TEAM_HOME/.waiting.json.$$" "$TEAM_HOME/.waiting.md.$$"
@@ -376,6 +390,12 @@ ledger_jq 'ledger_events | (by_task | awaiting_resume) as $stowed | inbox_items(
   -nRc --argjson own "$own" --argjson notes "$notes" --argjson tickets "$tickets" \
   --argjson level "$level" --argjson health "$health" --argjson previous "$previous" \
   --arg guild "$guild" "$ledger" >"$scratch/list"
+
+# --lines prints waiting.md's text as this run would write it, and writes nothing.
+if [[ -n $lines ]]; then
+  sed -n 2p "$scratch/list" | jq -j .
+  exit 0
+fi
 
 # Write <file> in the team home from stdin, through a temporary file beside it: put <file>
 put() {

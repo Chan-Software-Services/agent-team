@@ -4,7 +4,7 @@
 # assistant's SessionStart digest (bin/hooks/assistant-digest).
 #
 # Usage: team-digest next [--count <n>]
-#        team-digest draft
+#        team-digest draft [--slot <HH:MM>]
 #        team-digest run
 #
 # The schedule is assistant/digest.json in the team home, {"zone": "<IANA zone>", "times":
@@ -27,16 +27,55 @@
 # "<HH:MM> does not occur that day" or "<HH:MM> occurs twice that day, the first taken". With no
 # schedule it prints "the digest is off: no <team home>/assistant/digest.json" and exits 0.
 #
-# draft and run are not built yet: each is a usage error.
+# draft: the digest as a post now would read, writing nothing and posting nothing, or with --slot
+# as the post of that time of today's would read on time (a time the schedule does not list is
+# refused, exit 1). Without --slot its slot is the latest at or before now, and it is late when now
+# is more than 15 minutes past it. With no schedule it prints the off line and exits 0. Its
+# sections, each after a blank line, each left out when empty but the first two:
+#   **Digest: <label>**, <local weekday, date and HH:MM> <zone>, the slot's time, or when late now's
+#     and " (late: due <HH:MM>)".
+#   The waiting list, team-inbox --lines, numbered as waiting.md numbers it: at the "before the
+#     night" slot each item keeps its " - unblocks <n> (...)" when n is over 0, and at any other
+#     none; then, when anything waits, "-# Answer by number in #coordinator, or in the linked
+#     thread; the four words count only there."
+#   **Merged**: each merged event of the period, "- <task> <title>: <PR link>".
+#   **Opened and queued**: each opened event of the period, "- <task> <title> (<path>)", then, with
+#     a tasks/queued/, team-queue list --json's "- Queue: <n> ready; next: <file> (<project>,
+#     priority <p>, <size>): <summary>" or "- Queue: nothing ready".
+#   **Stuck**: team-sweep --json's findings standing now, "- <its text>", then each open task
+#     stowed, waiting to resume, "- <task> <title>: stowed, waiting to resume".
+#   team-uptime status --json's Production line, as it words it.
+#   **Usage and warnings**: team-quota status --json's week, "- Week: <n>% left, resets <ddd
+#     HH:MM>" in the zone, ", read <n> min ago" after it when the reading is stale, or "- Week: no
+#     quota reading yet".
+#   **Topics**: each open topic, "- <task> <title> <#thread>: session <live, stowed or none>, last
+#     message <n> min, h or days ago", its session live when claude agents --json lists <task>-topic
+#     ("unknown" when that cannot be read), and the last message's time from the thread's
+#     last_message_id, one GET channels/<thread> each, "last message unknown" when that fails.
+# The period is since the latest posted line of the team home's assistant/digests.jsonl, else the
+# last 24 hours. The merged and opened lists show at most 15 and the findings 10, then "- and <n>
+# more"; a title is cut at 80 characters and a finding at 300. A source that fails is one line in
+# its section, "-# <section> unread: <its last line on stderr>", and the draft still prints.
+#
+# run is not built yet: it is a usage error.
 #
 # TEAM_DIGEST_NOW, the clock seam every subcommand reads, is now in seconds since the epoch; any
 # other value is refused, exit 1.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 
-USAGE="usage: team-digest next [--count <n>] | draft | run"
+USAGE="usage: team-digest next [--count <n>] | draft [--slot <HH:MM>] | run"
 SCHEDULE=$TEAM_HOME/assistant/digest.json
+DIGESTS=$TEAM_HOME/assistant/digests.jsonl
 ZONEINFO=/usr/share/zoneinfo
+# The most a post may come after its slot and still read on time, in seconds: three heartbeat runs.
+LATE_SECONDS=900
+# How far back the period reaches with no posted digest, in seconds.
+PERIOD_SECONDS=86400
+# The most the merged and opened lists show, and the stuck findings.
+LIST_CAP=15 STUCK_CAP=10
+# The most one call to Discord may take, in seconds.
+CALL_TIMEOUT=20
 # date reads its zone files from TZDIR when set: the zone checked is the zone used.
 unset TZDIR
 
@@ -164,8 +203,225 @@ next() {
   done
 }
 
+# Run the sibling script <script> with <args>, its stdout in $scratch/<name>.out, its stderr in
+# $scratch/<name>.err and its exit code in $scratch/<name>.rc: view <name> <script> [<arg>...]
+view() {
+  local rc=0
+  TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/$2" "${@:3}" >"$scratch/$1.out" 2>"$scratch/$1.err" </dev/null || rc=$?
+  echo "$rc" >"$scratch/$1.rc"
+}
+
+# The view <name>'s one JSON line when it exited with one of <codes> (a list joined by blanks) and
+# its output passes <filter>, else {error}, its last line on stderr with "<script>: " cut, or
+# <fallback>: view_json <name> <script> <codes> <filter> <fallback>
+view_json() {
+  local rc out=''
+  rc=$(<"$scratch/$1.rc")
+  if [[ " $3 " == *" $rc "* ]]; then
+    out=$(jq -ce "$4" "$scratch/$1.out" 2>/dev/null | head -n 1) || out=''
+  fi
+  if [[ -n $out ]]; then
+    printf '%s\n' "$out"
+  else
+    error_view "$scratch/$1.err" "$5" "$2: "
+  fi
+}
+
+# The digest's head: head_line <instant> <label> <late, 1 or empty>
+head_line() {
+  local shown=$1 due=''
+  if [[ -n $3 ]]; then
+    shown=$NOW
+    due=" (late: due $(TZ=$ZONE date -d "@$1" +%H:%M))"
+  fi
+  echo "**Digest: $2**, $(TZ=$ZONE LC_ALL=C date -d "@$shown" '+%a %F %H:%M') $ZONE$due"
+}
+
+# The week line of team-quota status --json's object <quota>, or its unread line: week_line <quota>
+week_line() {
+  local error reading used resets reset stale age
+  json_vars error=.error reading='.reading != null' \
+    used='[.windows[]? | select(.name == "seven_day")][0].used | numbers | floor' \
+    resets='[.windows[]? | select(.name == "seven_day")][0].resets_at' \
+    reset='[.windows[]? | select(.name == "seven_day")][0].reset' stale='.fresh != true' age='.age_minutes | numbers | floor' <<<"$1"
+  if [[ -n $error ]]; then
+    echo "-# Usage and warnings unread: $error"
+  elif [[ $reading != true ]]; then
+    echo "- Week: no quota reading yet"
+  elif [[ -z $used || -z $resets ]] || ! resets=$(TZ=$ZONE LC_ALL=C date -d "$resets" '+%a %H:%M' 2>/dev/null); then
+    echo "- Week: the latest quota reading has no week window"
+  else
+    local left=$((100 - used))
+    ((left > 0)) || left=0
+    if [[ $reset == true ]]; then
+      echo -n "- Week: reset $resets, since the latest reading"
+    else
+      echo -n "- Week: $left% left, resets $resets"
+    fi
+    if [[ $stale == true && -n $age ]]; then echo ", read $age min ago"; else echo; fi
+  fi
+}
+
+# The open topics, [{task, title, thread, session, last}], session live, stowed, none or unknown and
+# last the epoch seconds of the thread's last message (null when Discord cannot tell it), from
+# every task's events by id in <tasks file>: topics <tasks file>
+topics() {
+  local open sessions thread id last=() found
+  open=$(ledger_jq '[to_entries[] | select((.value | is_open) and (.value | is_topic))
+    | {task: .key, title: (.value | map(select(.event == "opened")) | first | .title),
+       thread: (.value | map(select(.event == "interview-thread") | .discord_thread | tostring) | last),
+       stowed: (.value | stowed_awaiting_resume)}
+    | select(.thread != null)] | sort_by(.task[1:] | tonumber)' -c "$1")
+  if [[ $open == '[]' ]]; then echo '[]'; return; fi
+  sessions=$(claude agents --json 2>/dev/null | jq -ce 'select(type == "array")' 2>/dev/null) || sessions=null
+  while IFS= read -r thread; do
+    found=null
+    if discord_api "channels/$thread" --max-time "$CALL_TIMEOUT" >"$scratch/thread" 2>/dev/null &&
+      id=$(jq -er '.last_message_id | strings | select(test("^[0-9]{1,19}$"))' "$scratch/thread" 2>/dev/null); then
+      # A Discord id holds its time: the milliseconds since 2015 in its bits above the 22nd.
+      found=$((((10#$id >> 22) + 1420070400000) / 1000))
+    fi
+    last+=("$found")
+  done < <(jq -r '.[].thread' <<<"$open")
+  jq -c --argjson sessions "$sessions" --argjson last "$(printf '%s\n' "${last[@]}" | jq -cs .)" '
+    [to_entries[] | .key as $i | .value
+     | {task, title, thread,
+        session: (if $sessions == null then "unknown"
+          elif (.task as $t | any($sessions[]; .name == "\($t)-topic")) then "live"
+          elif .stowed then "stowed" else "none" end),
+        last: $last[$i]}]' <<<"$open"
+}
+
+draft() {
+  local slot=''
+  while (($#)); do
+    case $1 in
+      --slot)
+        (($# >= 2)) && [[ $2 =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || usage_error "--slot takes a time, HH:MM"
+        slot=$2
+        shift 2
+        ;;
+      *) usage_error "$USAGE" ;;
+    esac
+  done
+  read_schedule || return 0
+  # shellcheck source=bin/lib/error-view.sh
+  source "$TEAM_LIB/error-view.sh"
+  scratch=$(team_mktemp -d)
+
+  # The slot: --slot's of today, else the latest at or before now, late past LATE_SECONDS. Today's
+  # slots come in the times' order, so --slot's is found by its place even on a day its wall time
+  # does not occur.
+  local all=() times=() instant label i
+  read -ra times <<<"$TIMES"
+  if [[ -n $slot ]]; then
+    for i in "${!times[@]}"; do [[ ${times[i]} != "$slot" ]] || break; done
+    [[ ${times[i]} == "$slot" ]] || die "--slot $slot is no time of the schedule (${TIMES// /, })"
+    mapfile -t all < <(slots 0 0)
+    IFS=$'\t' read -r instant _ _ _ _ label _ <<<"${all[i]}"
+  else
+    mapfile -t all < <(slots -1 0)
+    for i in "${!all[@]}"; do
+      [[ ${all[i]%%$'\t'*} -le $NOW ]] || break
+      IFS=$'\t' read -r instant _ _ _ _ label _ <<<"${all[i]}"
+    done
+  fi
+  local late=''
+  [[ -n $slot ]] || ((NOW - instant <= LATE_SECONDS)) || late=1
+
+  # The sources, all at once.
+  local pids=() pid
+  view inbox team-inbox --lines &
+  pids+=("$!")
+  view sweep team-sweep --json &
+  pids+=("$!")
+  view uptime team-uptime status --json &
+  pids+=("$!")
+  view quota team-quota status --json &
+  pids+=("$!")
+  if [[ -d $TEAM_HOME/tasks/queued ]]; then
+    view queue team-queue list --json &
+    pids+=("$!")
+  fi
+  local ledger=$TEAM_HOME/ledger.jsonl
+  [[ -e $ledger ]] || ledger=/dev/null
+  ledger_jq 'ledger_events | by_task' -nRc "$ledger" >"$scratch/tasks"
+  topics "$scratch/tasks" >"$scratch/topics"
+  for pid in "${pids[@]}"; do wait "$pid"; done
+
+  local inbox sweep uptime quota queue=null since
+  if [[ $(<"$scratch/inbox.rc") == 0 ]]; then
+    inbox=$(jq -Rsc '{text: .}' "$scratch/inbox.out")
+  else
+    inbox=$(error_view "$scratch/inbox.err" "team-inbox --lines failed with no reason given" "team-inbox: ")
+  fi
+  # team-sweep exits 1 when it has findings, which it prints all the same.
+  sweep=$(view_json sweep team-sweep "0 1" 'select(type == "array")' "team-sweep --json printed no list")
+  uptime=$(view_json uptime team-uptime 0 'select(.schema == "team-uptime/1")' "team-uptime status printed no team-uptime/1 object")
+  quota=$(view_json quota team-quota 0 'select(.schema == "team-quota/1")' "team-quota status printed no team-quota/1 object")
+  [[ ! -e $scratch/queue.rc ]] ||
+    queue=$(view_json queue team-queue 0 'select(type == "object" and .schema == "team-queue/1")' "team-queue list printed no team-queue/1 object")
+  since=$((NOW - PERIOD_SECONDS))
+  if [[ -f $DIGESTS ]]; then
+    since=$(jq -Rn --argjson since "$since" --argjson now "$NOW" '[inputs | fromjson? | objects
+      | select(.state == "posted") | .at | strings | try fromdateiso8601 catch empty | select(. <= $now)] | max // $since' \
+      "$DIGESTS" 2>/dev/null) || since=$((NOW - PERIOD_SECONDS))
+  fi
+
+  ledger_jq '
+    def capped($n): if length > $n then .[:$n] + ["- and \(length - $n) more"] else . end;
+    def unread($section): "-# \($section) unread: \(.error)";
+    def in_period: (.ts | strings | try fromdateiso8601 catch null) as $t | $t != null and $t > $since and $t <= $now;
+    def ago: ($now - .) as $s
+      | if $s < 3600 then "\([$s / 60 | floor, 0] | max) min ago"
+        elif $s < 172800 then "\($s / 3600 | floor) h ago" else "\($s / 86400 | floor) days ago" end;
+    def named: .task + if .title == null then "" else " \(.title | clip(80))" end;
+    $tasks[0] as $tasks
+    | ($tasks | map_values(map(select(.event == "opened")) | first | .title)) as $titles
+    | [$tasks[][]] as $events
+    | [[$head],
+       (if $inbox.error != null then [$inbox | unread("Waiting on you")]
+        else ($inbox.text | rtrimstr("\n") | split("\n")
+          | map(if test("^- \\*\\*[0-9]+\\*\\* ") then
+              if $night then sub(" - unblocks 0$"; "") else sub(" - unblocks [0-9]+( \\([^()]*\\))?$"; "") end
+            else . end)) as $lines
+          | $lines + if any($lines[]; test("^- \\*\\*[0-9]+\\*\\* ")) then
+              ["-# Answer by number in #coordinator, or in the linked thread; the four words count only there."]
+            else [] end
+        end),
+       ([$events[] | select(.event == "merged" and in_period)] | sort_by(.ts)
+        | map("- \({task, title: $titles[.task]} | named): " + if .url != null then "<\(.url)>" else "PR \(.pr)" end)
+        | capped($cap) | if . == [] then [] else ["**Merged**"] + . end),
+       (([$events[] | select(.event == "opened" and in_period)] | sort_by(.ts)
+         | map("- \({task, title} | named) (\(.path))") | capped($cap))
+        + if $queue == null then []
+          elif $queue.error != null then [$queue | unread("Opened and queued")]
+          elif ($queue.ready | length) == 0 then ["- Queue: nothing ready"]
+          else [$queue.ready[0] as $top
+            | "- Queue: \($queue.ready | length) ready; next: \($top.file) (\($top.project), priority \($top.priority), \($top.size)): \(($top.summary // $top.title // "") | clip(80))"]
+          end
+        | if . == [] then [] else ["**Opened and queued**"] + . end),
+       ((if $sweep | type == "object" then [$sweep | unread("Stuck")]
+         else $sweep | map("- \(.text | tostring | clip(300))") | capped($stuck) end)
+        + [$tasks | awaiting_resume[] | "- \({task: ., title: $titles[.]} | named): stowed, waiting to resume"]
+        | if . == [] then [] else ["**Stuck**"] + . end),
+       (if $uptime.error != null then [$uptime | unread("Production")]
+        elif $uptime.line == null then [] else [$uptime.line] end),
+       ["**Usage and warnings**", $week],
+       ($topics[0] | map("- \(named) <#\(.thread)>: session \(.session), last message "
+          + if .last == null then "unknown" else (.last | ago) end)
+        | if . == [] then [] else ["**Topics**"] + . end)]
+    | map(select(. != []) | join("\n")) | join("\n\n")' -nr \
+    --slurpfile tasks "$scratch/tasks" --argjson inbox "$inbox" --argjson sweep "$sweep" \
+    --argjson uptime "$uptime" --argjson queue "$queue" --slurpfile topics "$scratch/topics" \
+    --arg head "$(head_line "$instant" "$label" "$late")" --arg week "$(week_line "$quota")" \
+    --argjson night "$([[ $label == "before the night" ]] && echo true || echo false)" \
+    --argjson since "$since" --argjson now "$NOW" --argjson cap "$LIST_CAP" --argjson stuck "$STUCK_CAP"
+}
+
 case ${1:-} in
   next) next "${@:2}" ;;
-  draft | run) usage_error "team-digest $1 is not built yet" ;;
+  draft) draft "${@:2}" ;;
+  run) usage_error "team-digest run is not built yet" ;;
   *) usage_error "$USAGE" ;;
 esac

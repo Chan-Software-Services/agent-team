@@ -1335,15 +1335,77 @@ EOF
   assert_equal "$(files_state)" "$before"
 }
 
-@test "--help prints the header, and any argument but --post or --item <n> from 1 to 999 is a usage error" {
+# Each file under the team home and HOME with its sha256, one per line: what a run that writes
+# nothing leaves as it was.
+home_files() {
+  find "$TEAM_HOME" "$HOME" -type f -print0 | sort -z | xargs -0r sha256sum
+}
+
+@test "--lines prints the waiting lines as --post shows them, numbered as a run would number them, writing no file and posting nothing" {
+  waiting_ledger
+  said merge-default-withdrawn all 1564100000000000001
+  local before
+  before=$(home_files)
+  run_bin -0 --separate-stderr team-inbox --lines
+  local shown=$output
+  assert_equal "$stderr" ""
+  # It reads the guild for the asks' links, and keeps it nowhere.
+  assert_equal "$(inbox_calls)" "GET channels/1562486564871995482"
+  assert_equal "$(home_files)" "$before"
+  [[ ! -e $state && ! -e $TEAM_HOME/waiting.md && ! -e $TEAM_HOME/waiting.json ]]
+  assert_contains "$shown" "- **2** T3 plan: Approve the plan? <https://discord.com/channels/$INBOX_GUILD/3333/1564000000000000003> - unblocks 1 (1 task)"
+
+  # The post shows the same lines first, and waiting.md holds them.
+  run_bin -0 team-inbox --post
+  assert_equal "$(posted_shown | head -n "$(wc -l <<<"$shown")")" "$shown"
+  assert_equal "$(waiting_shown)" "$shown"
+
+  # A new item takes the number a run would give it, past the numbers the post showed.
+  log_events '{"task":"T5","event":"asked","id":"more","text":"One more?"}'
+  run_bin -0 --separate-stderr team-inbox --lines
+  shown=$output
+  assert_contains "$shown" "- **6** T5 more: One more? - unblocks 1 (1 task)"
+  : >"$STUB_FIXTURES/inbox/calls"
+  before=$(home_files)
+  run_bin -0 team-inbox --lines
+  assert_equal "$(inbox_calls)" ""
+  assert_equal "$(home_files)" "$before"
+  run_bin -0 team-inbox
+  assert_equal "$(waiting_shown)" "$shown"
+}
+
+@test "--lines with nothing waiting says so, takes no lock and runs on a fenced machine, as --item does" {
+  inbox_guild_kept
+  local lock
+  exec {lock}>>"$HOME/.local/state/agent-team/inbox.lock"
+  flock "$lock"
+  echo '{"since": "2026-10-29T10:00:00Z"}' >"$HOME/.local/state/agent-team/fenced"
+  TEAM_INBOX_LOCK_SECONDS=0 run_bin -0 --separate-stderr team-inbox --lines
+  exec {lock}>&-
+  assert_equal "$output" "**Waiting on you**
+Nothing waits on you."
+  assert_equal "$stderr" ""
+  assert_equal "$(inbox_calls)" ""
+}
+
+@test "--lines runs in an assistant session as for the coordinator, writing nothing, and a worker session is refused it" {
+  waiting_ledger
+  inbox_guild_kept
+  run_bin -0 team-inbox
+  assistant_reads 0 team-inbox --lines
+  assert_equal "$output" "$(waiting_shown)"
+  worker_refused team-inbox "edits nothing in Discord" --lines
+}
+
+@test "--help prints the header, and any argument but --post, --lines or --item <n> from 1 to 999 is a usage error" {
   run_bin -0 team-inbox --help
-  assert_contains "$output" "Usage: team-inbox [--post | --item <n>]"
+  assert_contains "$output" "Usage: team-inbox [--post | --lines | --item <n>]"
   local args
   for args in --now "--post --post" "--post x" --item "--item 0" "--item 1000" "--item 01" "--item x" "--item -1" \
-    "--item 1 2" "--post --item 1" "--item 1 --post"; do
+    "--item 1 2" "--post --item 1" "--item 1 --post" "--lines --post" "--lines x" "--post --lines"; do
     # shellcheck disable=SC2086 # each word an argument
     run_bin -2 team-inbox $args
-    assert_contains "$output" "usage: team-inbox [--post | --item <n>]"
+    assert_contains "$output" "usage: team-inbox [--post | --lines | --item <n>]"
   done
   run_bin -0 team-inbox
   run_bin -1 team-inbox --item 999
