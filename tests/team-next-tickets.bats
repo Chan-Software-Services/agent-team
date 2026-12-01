@@ -224,7 +224,7 @@ two_phases() {
   echo "# review" >"$wt/.scratch/task/review.md"
   live b0000005 120000
   run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- \
-    "T7 DONE pass $url ${counts/note-change:0/note-change:1} before=none guarded=none"
+    "T7 DONE pass $url ${counts/correctness:0/correctness:1} before=none guarded=none"
   local line
   line=$(fix_line 3 .scratch/task/review.md)
   assert_equal "$(tail -n 1 <<<"$output")" "${line/b0000001/b0000005}"
