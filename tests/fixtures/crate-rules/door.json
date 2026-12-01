@@ -1,0 +1,84 @@
+{
+  "packages": [
+    {
+      "name": "team-model",
+      "version": "0.1.0",
+      "id": "path+file:///work/crates/team-model#0.1.0",
+      "source": null,
+      "dependencies": []
+    },
+    {
+      "name": "team-api",
+      "version": "0.1.0",
+      "id": "path+file:///work/crates/team-api#0.1.0",
+      "source": null,
+      "dependencies": [
+        {
+          "name": "team-model",
+          "source": null,
+          "req": "*",
+          "kind": null,
+          "path": "/work/crates/team-model"
+        }
+      ]
+    },
+    {
+      "name": "team-core",
+      "version": "0.1.0",
+      "id": "path+file:///work/crates/team-core#0.1.0",
+      "source": null,
+      "dependencies": [
+        {
+          "name": "team-model",
+          "source": null,
+          "req": "*",
+          "kind": null,
+          "path": "/work/crates/team-model"
+        }
+      ]
+    },
+    {
+      "name": "door-discord",
+      "version": "0.1.0",
+      "id": "path+file:///work/crates/door-discord#0.1.0",
+      "source": null,
+      "dependencies": [
+        {
+          "name": "team-api",
+          "source": null,
+          "req": "*",
+          "kind": null,
+          "path": "/work/crates/team-api"
+        },
+        {
+          "name": "team-core",
+          "source": null,
+          "req": "*",
+          "kind": null,
+          "path": "/work/crates/team-core"
+        },
+        {
+          "name": "team-model",
+          "source": null,
+          "req": "*",
+          "kind": null,
+          "path": "/work/crates/team-model"
+        },
+        {
+          "name": "serde",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "1",
+          "kind": null
+        }
+      ]
+    }
+  ],
+  "workspace_members": [
+    "path+file:///work/crates/team-model#0.1.0",
+    "path+file:///work/crates/team-api#0.1.0",
+    "path+file:///work/crates/team-core#0.1.0",
+    "path+file:///work/crates/door-discord#0.1.0"
+  ],
+  "workspace_root": "/work",
+  "version": 1
+}

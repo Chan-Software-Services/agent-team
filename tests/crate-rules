@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Holds the Cargo workspace to the crate rules of docs/rust-core.md ("Crates and their rules"),
+# reading its dependency graph from cargo metadata --format-version 1 --offline --locked --no-deps,
+# run in the checkout's root, or from <metadata.json>, a file of that command's output (the tests'
+# fixtures). It reads each workspace member's normal and build dependencies (never its dev ones) on
+# another member, by name, against six rules:
+#   - team-model depends on no member;
+#   - a port (team-platform, team-vcs, team-harness, team-clock, team-stacks, team-provider,
+#     team-fetch) depends on no adapter;
+#   - an adapter (team-platform-*, vcs-*, harness-*, stacks-*, provider-*) depends on no other
+#     adapter and not on team-core;
+#   - team-core depends on no adapter;
+#   - a door (door-*) depends on team-api alone among members;
+#   - no member but teamd depends on both team-core and an adapter.
+# Each broken rule is one line, "<crate> depends on <dep>: <rule>", by member in the metadata's
+# order, then rule, then dependency, the last rule naming each adapter the crate depends on; exit 1
+# on any, 0 with no output when every rule holds. tests/run rust runs it as its seventh step.
+#
+# Usage: tests/crate-rules [<metadata.json>]
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# It needs no team home, as tests/run does not.
+# shellcheck disable=SC2034 # read by bin/lib/team.sh
+team_home_report=1
+# shellcheck source=bin/lib/team.sh
+source "$root/bin/lib/team.sh" "$@"
+
+usage="usage: tests/crate-rules [<metadata.json>]"
+(($# <= 1)) || usage_error "$usage"
+[[ ${1:-} != -* ]] || usage_error "$usage"
+
+if (($# == 1)); then
+  [[ -f $1 ]] || die "no metadata file $1"
+  metadata=$(<"$1")
+else
+  metadata=$(cd "$root" && cargo metadata --format-version 1 --offline --locked --no-deps) ||
+    die "cargo metadata failed in $root"
+fi
+
+broken=$(jq -r '
+  def ports: ["team-platform", "team-vcs", "team-harness", "team-clock", "team-stacks", "team-provider", "team-fetch"];
+  def adapter: test("^(team-platform-|vcs-|harness-|stacks-|provider-)");
+  def door: startswith("door-");
+  .workspace_members as $ids
+  | [.packages[] | select(.id as $id | $ids | index($id))] as $members
+  | ($members | map(.name)) as $names
+  | $members[]
+  | .name as $crate
+  | [.dependencies[] | select((.kind == null or .kind == "build") and (.name as $n | $names | index($n))) | .name]
+  | unique as $deps
+  | ($deps | map(select(adapter))) as $adapters
+  | [
+      (select($crate == "team-model") | $deps[] | [., "team-model depends on no member"]),
+      (select(ports | index($crate)) | $adapters[] | [., "a port depends on no adapter"]),
+      (select($crate | adapter)
+        | $deps[] | select(adapter or . == "team-core")
+        | [., "an adapter depends on no other adapter and not on team-core"]),
+      (select($crate == "team-core") | $adapters[] | [., "team-core depends on no adapter"]),
+      (select($crate | door) | $deps[] | select(. != "team-api") | [., "a door depends on team-api alone among members"]),
+      (select($crate != "teamd" and ($deps | index("team-core")) and ($adapters | length > 0))
+        | $adapters[] | [., "only teamd depends on both team-core and an adapter"])
+    ][]
+  | "\($crate) depends on \(.[0]): \(.[1])"
+' <<<"$metadata") || die "could not read the workspace's metadata"
+
+[[ -z $broken ]] || {
+  echo "$broken"
+  exit 1
+}
