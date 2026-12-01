@@ -1320,10 +1320,14 @@ progress_task() {
   assert_equal "$output" "T14 proj feature building | T14-builder idle on build-04, T14-ops busy | tickets 3/7"
 }
 
-@test "a ticket done twice counts once, and a ticket set team-tickets refuses has no total" {
+@test "a ticket done twice counts once, a built one not at all, and a ticket set team-tickets refuses has no total" {
   progress_task 2
   event T14 ticket-done '{ticket: "01", commits: ["a0017cce"]}'
   event T14 ticket-done '{ticket: "01", commits: ["9e0e3990"]}'
+  # 02 is logged done in its ticket worktree, still open, with no head: built, not done.
+  event T14 worktree-added "$(jq -cn --arg wt "$BATS_TEST_TMPDIR/wt--02" '{project: "proj", branch: "feat/T14-tooling--02",
+    base: "feat/T14-tooling", base_sha: "0123456", worktree: $wt, ticket: "02"}')"
+  event T14 ticket-done '{ticket: "02", commits: ["a0017cce"]}'
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c .progress.tickets <<<"$output")" '{"done":["01"],"total":2,"graph":null}'
   run_bin -0 team-state T14

@@ -27,14 +27,17 @@
 # "Parallel" and a colon, outside a fenced code block; so a mention inside a sentence or a "- [ ]"
 # item is none.
 # Its state, from the ledger: running (a builder's launch with the brief brief-build-NN, and no
-# ticket-done of NN since), done (a ticket-done of NN), blocked (a blocker not done, named),
-# waiting (every blocker done, and a Waits for: line, quoted) or ready (every blocker done).
-# It prints one line per ticket, "NN <state> <slug>", then ": session <id>" for running, ": on
-# <blockers not done>" for blocked and ": <its Waits for: text>" for waiting; --json prints a list
+# ticket-done of NN since), built (a ticket-done of NN, but NN's ticket worktree is open and no
+# ticket-done of NN since it was added has a head or a pr, so NN is not on the task branch), done
+# (any other ticket-done of NN), blocked (a blocker not done, named), waiting (every blocker done,
+# and a Waits for: line, quoted) or ready (every blocker done).
+# It prints one line per ticket, "NN <state> <slug>", then ": session <id>" for running, ": not on
+# the task branch" for built, ": on <blockers not done>" for blocked and ": <its Waits for: text>"
+# for waiting; --json prints a list
 # of {ticket, slug, state, project, file, phase, blocked_by, waits_for, on, session, touches,
 # minutes}, waits_for and session null when there is none, touches the Touches: paths, null with no
 # line, and minutes a done ticket's build minutes: from the latest builder launch on brief-build-NN
-# to the latest ticket-done of NN, rounded half up and at least 1, null for a ticket not done or
+# to the first ticket-done of NN after it, rounded half up and at least 1, null for a ticket not done or
 # done with no launch before it (logged by hand). A task with no ticket files prints none (--json,
 # []), saying so on stderr.
 # --check prints, as "<file>:<line>: <reason>" (the file alone when there is no line), and exits 1
@@ -368,18 +371,22 @@ def cycle($g; $start):
   ] as $problems
 | ($events | to_entries) as $indexed
 | (reduce ($named[] | .ticket) as $n ({};
-    . + {($n): {
-      done: ([$indexed[] | select(.value.event == "ticket-done" and .value.ticket == $n) | .key] | last),
-      launch: ([$indexed[] | select(.value.event == "launch" and .value.role == "builder"
-        and .value.brief == "brief-build-\($n)")] | last)}})) as $runs
-| ($runs | map_values(
+    ([$indexed[] | select(.value.event == "ticket-done" and .value.ticket == $n) | .key]) as $done
+    | ([$indexed[] | select(.value.event == "launch" and .value.role == "builder"
+        and .value.brief == "brief-build-\($n)")] | last) as $launch
+    | . + {($n): {done: ($done | last), launch: $launch,
+        ended: (if $launch == null then null else first($done[] | select(. > $launch.key)) // null end)}})) as $runs
+| ($runs | with_entries(.key as $n | .value |=
     if .launch and (.done == null or .launch.key > .done) then "running"
-    elif .done != null then "done" else null end)) as $ran
-# A done ticket's build minutes: from its latest launch to its latest ticket-done, rounded half up
-# and at least 1, or null with no launch before that ticket-done or a time that does not parse.
+    elif .done == null then null
+    elif IN($n; $built[]) then "built"
+    else "done" end)) as $ran
+# A done ticket's build minutes: from its latest launch to the first ticket-done after it (a built
+# ticket is logged done again once integrated), rounded half up and at least 1, or null with no such
+# ticket-done or a time that does not parse.
 | ($runs | map_values(
-    if .done != null and .launch and .launch.key < .done then
-      (try ((($events[.done].ts | fromdate) - (.launch.value.ts | fromdate)) / 60 + 0.5 | floor | [., 1] | max)
+    if .ended != null then
+      (try ((($events[.ended].ts | fromdate) - (.launch.value.ts | fromdate)) / 60 + 0.5 | floor | [., 1] | max)
        catch null)
     else null end)) as $minutes
 | {problems: $problems,
@@ -400,7 +407,8 @@ JQ
 # then the tickets as --json prints them or as text lines.
 mode=text
 [[ -z $json$html_set$graph ]] || mode=json
-out=$(jq -r --arg task "$task" --arg files_tsv "$files_tsv" --arg marks_tsv "$marks_tsv" --arg dirs_tsv "$dirs_tsv" \
+built=$(ledger_jq 'built_tickets($home)' -c <<<"$events")
+out=$(jq -r --argjson built "$built" --arg task "$task" --arg files_tsv "$files_tsv" --arg marks_tsv "$marks_tsv" --arg dirs_tsv "$dirs_tsv" \
   --arg scope_tsv "$scope_tsv" --arg sections_tsv "$sections_tsv" --arg check "$check" --arg me "${0##*/}" \
   --arg mode "$mode" '
   def rows: split("\n") | map(select(. != "") | split("\t"));
@@ -416,6 +424,7 @@ out=$(jq -r --arg task "$task" --arg files_tsv "$files_tsv" --arg marks_tsv "$ma
      elif $mode == "json" then .tickets
      else .tickets[] | "\(.ticket) \(.state + "       " | .[:7]) \(.slug)" + (
        if .state == "running" then ": session \(.session)"
+       elif .state == "built" then ": not on the task branch"
        elif .state == "blocked" then ": on \(.on | join(", "))"
        elif .state == "waiting" then ": \(.waits_for)" else "" end) end)' <<<"$events")
 read -r problems count <<<"${out%%$'\n'*}"
