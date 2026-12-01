@@ -3009,7 +3009,7 @@ def digest_waiting($unblocks):
 # waiting.json with its post recorded: at $at, in the channel $channel, as the messages $ids, whose
 # contents were $sent; the items it showed are those whose numbered lines ("- **<n>** ") are in
 # them, as #coordinator's post or the digest shows each. A record from before channel was kept has
-# none, which reads as #coordinator's.
+# none.
 def waiting_posted($at; $ids; $sent; $channel):
   ([$sent[] | split("\n")[]]) as $lines
   | .posted = {at: $at, channel: $channel, messages: $ids,

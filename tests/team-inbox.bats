@@ -475,8 +475,7 @@ $RANKED"
   log_events '{"task":"T3","event":"asked","id":"a","text":"A?"}' \
     '{"task":"T3","event":"asked","id":"b","text":"B?"}'
   run_bin -0 team-inbox
-  # A post recorded before posted named its channel has none, which reads as #coordinator's: its
-  # numbers hold all the same.
+  # A post recorded before posted named its channel has none: its numbers hold all the same.
   posted_as
   jq -e '.posted | has("channel") | not' "$TEAM_HOME/waiting.json"
   # a settles and is asked again: the new ask is a new item, which skips the 1 the post showed.

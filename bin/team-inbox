@@ -99,12 +99,11 @@
 # anyone and flags 4, so no link shows a preview card; a post over 2000 characters is packed into
 # several messages of at most 2000 each, cut only between lines, posted in order. Once they are
 # posted, waiting.json's posted is {at, channel, messages, items}: the post's time, the channel it
-# went to (#coordinator's id for a plain --post; a record from before channel was kept has none,
-# which reads as #coordinator's), its message ids and the items it showed (each whose numbered line,
-# "- **<n>** ", the post holds), whose numbers no new item takes until the next post, in whichever
-# channel that goes. When a later message
-# fails after an earlier one went, posted records the ones that went and the items their lines
-# showed; when the first fails, nothing is recorded. The record is committed and pushed to the
+# went to (#coordinator's id for a plain --post; a record from before channel was kept has none),
+# its message ids and the items it showed (each whose numbered line, "- **<n>** ", the post holds),
+# whose numbers no new item takes until the next post, in whichever channel that goes. When a later
+# message fails after an earlier one went, posted records the ones that went and the items their
+# lines showed; when the first fails, nothing is recorded. The record is committed and pushed to the
 # team home's origin at once (waiting.json and waiting.md alone), since a holder that steals the
 # lease after a crash numbers from origin's copy; when it cannot be (the team holding offline,
 # origin unreachable or refusing), a line on stderr says so, the run still exits 0, and the next
