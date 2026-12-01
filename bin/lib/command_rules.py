@@ -9,7 +9,7 @@ text in parts as command_text.code_parts gives them (the command with each hered
 out unless a shell may read it, then each string a shell, eval, env -S and find -exec run, and
 what is piped into a shell, a part of its own, so a quote one leaves open hides no other, then the
 parts of each script the command writes to a file and runs, by a heredoc, a here-string, echo or
-printf, and of each literal base64 text it decodes into a shell, as its header says), each heredoc a part still opens blanked (blank_heredocs) so that
+printf, as its header says), each heredoc a part still opens blanked (blank_heredocs) so that
 every line of it is code, and walks each simple
 command each part runs, then each one the command's own text runs (its heredocs'
 bodies left out as Bash reads them, so a substitution a body leaves open in the code text hides
@@ -24,7 +24,8 @@ row refuses ends the walk: it prints one JSON line, {"rule": <id>, "reason": <te
 <text or null>, "where": <text or null>}, the reason being the text command-guard puts after
 "Blocked by command-guard: ",
 and the allowed way the row's, or one a delete row's refusal names of its own (a relative path
-read from a cd's directory), null for every row but force-push, docker-run, decode-unread and the kill and delete rows; where, for a call of
+read from a cd's directory), null for every row but force-push, docker-run, decode-unread and the
+kill and delete rows; where, for a call of
 more than one line, "It stands on line <n> of the call: <the line>", the first line whose own walk
 runs the refused command, else the first holding each of its words (one outside a heredoc's body
 first), and, after a heredoc's closing line, "; the heredoc opened on line <n> (<its operator and
@@ -148,12 +149,15 @@ The rows, in order:
     worktree and the job tmp, of either of them, the worktree's .scratch/task or a directory
     holding one, of a repository's .git, of a variable the command leaves empty, by a find with no
     start path, and of a path the guard cannot read before it runs, each naming its allowed way.
-  decode-unread: a base64 decoder whose output a shell may read as code and whose input the guard
-    cannot decode, as command_text.undecoded reads it (a file, a variable, a substitution, another
-    command's output, xargs or parallel, a command between it and the shell, other words or
-    output beside its substitution, or text that is no base64, no UTF-8 or holds a NUL); a literal
-    one's decoded text is a code part every row reads, and a script it writes and the call runs. Reason: the guard cannot judge
-    the command it runs. Its allowed way: write the command out as it is.
+  decode-unread: a base64 decoder whose output may reach code a shell runs, as
+    command_text.shell_decoders reads the call: piped into a shell, eval or source, or in a
+    command or process substitution a shell, eval or source reads or that names a command; or one
+    writing a file, or whose output a variable or a function keeps, when the call runs code
+    anywhere (eval, source, a shell's -c string, stdin or script file, a command by a path outside
+    the system's bin directories). It decodes nothing, so it refuses whatever the text decodes
+    to. Reason: the guard does not read a decoded text, so it cannot judge the command it runs.
+    Its allowed way: write the command out plainly, or decode in a call of its own and run what
+    is needed in a separate plain call.
   login-emptied, last so each row above speaks first: any other command behind an emptied
     environment, as environment-emptied reads one: it would run with no GH_CONFIG_DIR, so gh and
     git in it, directly or through any program or script, answer as the machine's own login.
@@ -178,11 +182,12 @@ process or path it needs cannot be read), it refuses. They do not promise to see
 chosen to hide a name or a path from the reader, nor what Not seen lists below: those are for a
 kernel layer to hold where a machine has one, which this guard is not.
 Not seen: a name built by a substitution or held in a variable; a function of one's own, a
-script of one's own written by an earlier call or the Write tool (one this call writes from text
-it holds, base64 decoded among it, and runs is read), or a copy or link of a guarded one; a string another interpreter runs (python3 -c, node -e,
+script of one's own written by an earlier call or the Write tool (one this call writes and runs is
+read), or a copy or link of a guarded one; a string another interpreter runs (python3 -c, node -e,
 perl -e, a require of the capture script); a file a shell reads on stdin (cat x | bash); a text
-decoded into a shell by anything but base64, gbase64, basenc --base64 or openssl's base64 (python3
--m base64, basenc --base64url, busybox base64, xxd -r, gunzip; printf's escapes aside); what
+decoded by anything but base64, gbase64, basenc --base64 or openssl's base64 and enc (python3 -m
+base64, basenc --base64url, busybox base64, xxd -r, gunzip), or a decoder's output kept in a
+variable or file that a later call runs; what
 command_text.commands does not walk (its header lists it: ssh's remote command, nsenter, chroot,
 unshare, systemd-run, tmux send-keys, git rebase's --exec); each under an emptied environment
 too, so a team script one of those runs there goes unseen. Of a kill or a delete, not seen: one in
@@ -211,7 +216,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from command_text import (  # noqa: E402
     ASSIGNMENT, DECODERS, call_commands, command_name, commands, from_wrappers, has_blank, heads, leads,
-    read_command, short_cluster, undecoded,
+    read_command, shell_decoders, short_cluster,
 )
 import delete_rules  # noqa: E402
 import kill_rules  # noqa: E402
@@ -324,8 +329,8 @@ class Context:
         return self.environ.get("AGENT_TEAM_ROLE", "")
 
     @functools.cached_property
-    def undecoded(self):
-        return frozenset(undecoded(self.text))
+    def decoders(self):
+        return dict(shell_decoders(self.text))
 
 
 def _before_end(args):
@@ -931,11 +936,12 @@ def _docker_run(command, context):
 
 
 def _decode_unread(command, context):
-    """A base64 decoder whose output a shell may read and whose input the guard cannot decode, as
-    command_text.undecoded reads the call, by any reading of where its name stands."""
+    """A base64 decoder whose output may reach code a shell runs, as command_text.shell_decoders
+    reads the call, by any reading of where its name stands."""
     for words in heads(command):
-        if words and command_name(words[0]) in DECODERS and tuple(words) in context.undecoded:
-            return DECODE_REASON.format(" ".join(words))
+        how = context.decoders.get(tuple(words)) if words and command_name(words[0]) in DECODERS else None
+        if how:
+            return (DECODE_REASON if how == "shell" else DECODE_KEPT).format(" ".join(words))
     return False
 
 
@@ -956,9 +962,16 @@ DOCKER_WAY = (
     " server (Conventioner's scripts/real-mongo-test.sh)"
 )
 DECODE_REASON = (
-    "a base64 text decoded into a shell that the guard cannot read, so it cannot judge the command it runs ({})"
+    "a base64 text decoded into a shell, which the guard does not read, so it cannot judge the command it runs ({})"
 )
-DECODE_WAY = "write the command out as it is, which the guard reads"
+DECODE_KEPT = (
+    "a base64 text decoded into a file or a variable in a call that also runs code, which the guard does not read,"
+    " so it cannot judge the command it may run ({})"
+)
+DECODE_WAY = (
+    "write the command out plainly, which the guard reads; to keep a decoded file or value, decode it in a call of"
+    " its own and run what you need in a separate plain call"
+)
 CD_SECRETS = "a cd into ~/.config/agent-team or ~/.claude/channels, which hold the team's keys and the Discord bot's files"
 CD_ASSISTANT = "a cd into ~/.config/agent-team or the Discord bot's directories, which hold the team's keys and the bot's files"
 ROLE_REASON = "a worker's role and task are its settings' ({})"
