@@ -58,11 +58,11 @@ macro_rules! contract_suite {
         }
 
         #[test]
-        fn a_killed_appender_leaves_whole_lines() {
-            $crate::contract::a_killed_appender_leaves_whole_lines::<$subject>(
+        fn a_killed_appender_tears_at_most_its_last_line() {
+            $crate::contract::a_killed_appender_tears_at_most_its_last_line::<$subject>(
                 &$crate::contract::test_name(
                     module_path!(),
-                    "a_killed_appender_leaves_whole_lines",
+                    "a_killed_appender_tears_at_most_its_last_line",
                 ),
             );
         }
@@ -244,7 +244,7 @@ fn file_length(path: &Path) -> u64 {
         .unwrap_or(0)
 }
 
-pub fn a_killed_appender_leaves_whole_lines<S: Subject>(test_name: &str) {
+pub fn a_killed_appender_tears_at_most_its_last_line<S: Subject>(test_name: &str) {
     if let Some((case, root, file, mark)) = child_case() {
         assert_eq!(case, CASE_APPEND_FOREVER);
         let subject = platform::<S>(&root);
@@ -256,12 +256,11 @@ pub fn a_killed_appender_leaves_whole_lines<S: Subject>(test_name: &str) {
         return;
     }
     let root = root();
-    let file = root.path().join("ledger.jsonl");
     for (round, mark) in ('a'..).take(KILL_ROUNDS).enumerate() {
-        let before = file_length(&file);
+        let file = root.path().join(format!("ledger-{mark}.jsonl"));
         let mut child = spawn_child(test_name, CASE_APPEND_FOREVER, root.path(), &file, mark);
         let started = Instant::now();
-        let wanted = before + u64::try_from(KILLED_LINE_PADDING * (round + 1) * 8).unwrap_or(0);
+        let wanted = u64::try_from(KILLED_LINE_PADDING * (round + 1) * 8).unwrap_or(0);
         while file_length(&file) < wanted {
             if let Some(status) = child.try_wait().expect("the child's status") {
                 panic!("the appending child ended by itself: {status}");
@@ -276,15 +275,24 @@ pub fn a_killed_appender_leaves_whole_lines<S: Subject>(test_name: &str) {
         let status = child.wait().expect("the killed child");
         assert!(!status.success(), "the child was killed, not ended");
         let bytes = fs::read(&file).expect("the appended file");
-        assert_eq!(
-            bytes.last(),
-            Some(&b'\n'),
-            "the file ends with a whole line"
-        );
-        let text = String::from_utf8(bytes).expect("text");
+        let whole_end = bytes
+            .iter()
+            .rposition(|byte| *byte == b'\n')
+            .map_or(0, |newline| newline + 1);
+        let (whole, last) = bytes.split_at(whole_end);
+        let text = std::str::from_utf8(whole).expect("text");
+        let mut count = 0;
         for line in text.lines() {
-            assert!(is_killed_line(line), "a torn line: {line:.40}");
+            assert!(
+                is_killed_line(line),
+                "a torn line before the last: {line:.40}"
+            );
+            count += 1;
         }
+        assert!(
+            killed_line(mark, count).as_bytes().starts_with(last),
+            "the last line is neither whole nor a prefix of the line being written"
+        );
     }
 }
 

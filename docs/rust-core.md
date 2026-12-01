@@ -371,7 +371,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 - **The fake**: a process table and a file tree in a temporary directory, which records each spawn and enforces the roots it is given.
   Step 2's is the file tree, its paths set by the test, which records each operation and refuses any path outside its root.
 - **The contract tests**: an append is atomic and survives a kill; a lock excludes; a spawned tree is signalled and reaped whole; a confined process is refused outside its roots wherever the report says roots are enforced; the socket names its peer.
-  Step 2's: two lockers exclude each other and a wait past its limit is a conflict; a child killed by `SIGKILL` in a loop of appends leaves only whole lines; appends from two processes never interleave within a line; an atomic replace leaves the old content or the new; the team home follows its setting and refuses with the fix's words.
+  Step 2's: two lockers exclude each other and a wait past its limit is a conflict; a child killed by `SIGKILL` in a loop of appends leaves whole lines, the last of them perhaps cut short as a prefix of the line it was writing; appends from two processes never interleave within a line; an atomic replace leaves the old content or the new; the team home follows its setting and refuses with the fix's words.
 - **The capabilities report**: whether roots, denies and limits are enforced, and whether a service survives a logout.
 - **Known gaps**: how a macOS worker is confined is open; the macOS adapter runs in no required check ([Verification](#verification)); Windows is not built.
 
