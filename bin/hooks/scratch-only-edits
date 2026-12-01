@@ -35,26 +35,27 @@
 # is judged the same with or without <file>, against .scratch/ and a planner's other task
 # directories (the ops session that passes one has no Bash).
 #
-# A Bash call is allowed unread when it holds no > and not the letters tee once every ', " and \ is
-# taken out of it (and every \ that ends a line, with its newline), and holds no ANSI-C string
-# $'...' and no { and } with a , or a .. between them, either of which may spell tee. Every other
-# Bash command is read whole against the grammar below, and refused unread, with a message naming
-# the form, at the first thing outside it; nothing is judged until the whole command is read. A word
-# the hook cannot work out where it decides what bash runs or assigns (a command word, a wrapper's
-# word, an option of a command the hook reads, cd, tee, mktemp and the builtins among them, a name
-# an assigning builtin or printf -v gives, and a word that may become several before such a name) is
-# refused unread, never read as what it may be. Where an option of cd, tee or mktemp, or the -- that
-# ends them, may stand, a word the hook works out only through the values of variables is refused
-# unread when one of its values may start with a -, and for tee and mktemp when the walk cannot work
-# its values out; cd's leaves the directory unknown then. Where GNU's, BSD's and bash's readings of
-# a word of a command the hook reads may differ, the command is refused unread too: a word written
-# -... after env's lone -, a lone - after env's --, an env long option whose value would be the next
-# word (BSD's env reads --name as - and bundled letters, so only --name=value reads alike), a word
-# written -... after tee's first file or mktemp's template (GNU's tools read it as an option, BSD's
-# as a file or a template), and the word after a -t of mktemp written -..., or letters after that -t
-# in its word (BSD's mktemp reads either as -t's prefix). Wherever the walk reads a word by its
-# place, an unquoted word whose expansion may be empty counts as possibly absent, since bash removes
-# it.
+# A Bash call is allowed unread when it holds no > and none of the letters tee, ln, link and cp once
+# every ', " and \ is taken out of it (and every \ that ends a line, with its newline), and holds no
+# ANSI-C string $'...' and no { and } with a , or a .. between them, either of which may spell one
+# of those. Every other Bash command is read whole against the grammar below, and refused unread,
+# with a message naming the form, at the first thing outside it; nothing is judged until the whole
+# command is read. A word the hook cannot work out where it decides what bash runs or assigns (a
+# command word, a wrapper's word, an option of a command the hook reads, cd, tee, mktemp and the
+# builtins among them, a name an assigning builtin or printf -v gives, and a word that may become
+# several before such a name) is refused unread, never read as what it may be. Where an option of
+# cd, tee, mktemp or a command that makes links (below), or the -- that ends them, may stand, a word
+# the hook works out only through the values of variables is refused unread when one of its values
+# may start with a -, and, but for cd's, when the walk cannot work its values out; cd's leaves the
+# directory unknown then. Where GNU's, BSD's and bash's readings of a word of a command the hook
+# reads may differ, the command is refused unread too: a word written -... after env's lone -, a
+# lone - after env's --, an env long option whose value would be the next word (BSD's env reads
+# --name as - and bundled letters, so only --name=value reads alike), a word written -... after
+# tee's first file, mktemp's template or the first operand of a command that makes links (GNU's
+# tools read it as an option, BSD's as a file, a template or an operand), and the word after a -t of
+# mktemp written -..., or letters after that -t in its word (BSD's mktemp reads either as -t's
+# prefix). Wherever the walk reads a word by its place, an unquoted word whose expansion may be
+# empty counts as possibly absent, since bash removes it.
 #
 # The grammar:
 # - Words: unquoted text, '...', "..." (with the escapes \$ \` \" \\ and its expansions),
@@ -168,6 +169,21 @@
 # nothing, each judged, and is unknown unquoted in a tee file, a cd's word or a for loop's, which
 # bash splits.
 #
+# The links: ln, link, and cp with -l, -s, --link or --symbolic-link (or a long name cut short to a
+# start of either) make links, through which a later write lands where they point, so each path of
+# such a command is judged as a target, its words as a tee file's: the link's name and what the link
+# points to. Its options are read as GNU's parse them, anywhere before a --, a long name cut short
+# to a start no other name shares, a value in its option's word or the next. The links' names are
+# the -t directory, or else the last operand; what they point to is each other operand: a hard
+# link's and cp's taken from the directory the shell is in, and ln's symbolic link's, when relative,
+# from the directory the link is made in, which is the -t directory, or else both the last operand,
+# when it is a directory, and the directory that holds it, but with -T the latter alone and with
+# more than two operands the former alone; with ln's -r, from the directory the shell is in. Refused
+# unread, each naming its form: an ln with one operand and no -t, which links in the directory the
+# shell is in; an operand or a -t value that may be empty, which bash removes or the command
+# refuses; and a -t or --target-directory value in its word whose option name is not a plain start
+# of the word's first part.
+#
 # Following cd: the walk goes through the command in the order bash runs it, keeping the set of
 # directories the shell may be in, which starts as the session's and may become unknown. Each
 # command leaves one set for when it succeeds and one for when it fails: in a && b, b starts from
@@ -240,34 +256,36 @@
 # variable in a target is unknown, since bash may split it by another IFS.
 #
 # The verdict: a relative target is unknown when the directory is, and behind a wrapper option that
-# holds a C or a D (env's -C, sudo's -D) or is --chdir, for a tee file; otherwise it is taken from
-# each directory the shell may be in. The target, its symlinks resolved, must then lie under
-# .scratch/, a planner's other task directories (above), or under /tmp, $TMPDIR or $CLAUDE_JOB_DIR,
-# or be, as written, /dev/null, /dev/stdout, /dev/stderr or /dev/fd/*; an empty one writes nothing. A target holding any other expansion (a
-# $( ) but basename's among them), a variable the walk does not follow there, an unquoted brace,
-# *, ?, [, a ~ after = or :, a ~user, an ANSI-C escape, or an unquoted variable whose value holds a
-# blank or a glob character, is one the hook cannot work out, and is refused, never allowed.
-# A refusal names each target outside as written, its . and .. resolved by text and its symlinks
-# kept and a basename's name as the command spells it, and each target it cannot work out as the
-# command spells it, with why; that one comes first. A relative target outside only from a directory
-# the shell is in because a cd before it failed, or did not run when its and-or list was cut short
-# before it, and inside from another, is one a cd before it may have failed; a target outside only
-# for a failed mktemp's empty value, and inside otherwise, is one the mktemp may leave empty.
+# holds a C or a D (env's -C, sudo's -D) or is --chdir, for a tee file or a link's path taken from
+# the directory the shell is in; otherwise it is taken from each directory the shell may be in. The
+# target, its symlinks resolved, must then lie under .scratch/, a planner's other task directories
+# (above), or under /tmp, $TMPDIR or $CLAUDE_JOB_DIR, or be, as written, /dev/null, /dev/stdout,
+# /dev/stderr or /dev/fd/*; an empty one writes nothing. A target holding any other expansion (a
+# $( ) but basename's among them), a variable the walk does not follow there, an unquoted brace, *,
+# ?, [, a ~ after = or :, a ~user, an ANSI-C escape, or an unquoted variable whose value holds a
+# blank or a glob character, is one the hook cannot work out, and is refused, never allowed. A
+# refusal names each target outside as written, its . and .. resolved by text and its symlinks kept
+# and a basename's name as the command spells it, and each target it cannot work out as the command
+# spells it, with why; that one comes first, and a link's paths outside last, in a message of their
+# own. A relative target outside only from a directory the shell is in because a cd before it
+# failed, or did not run when its and-or list was cut short before it, and inside from another, is
+# one a cd before it may have failed; a target outside only for a failed mktemp's empty value, and
+# inside otherwise, is one the mktemp may leave empty.
 #
-# The hook never claims: a program that writes files itself (cp, mv, sed -i, git, an interpreter,
-# sh -c, bash -c, ssh, xargs, find -exec, a tee named through an expansion or a glob in a command
-# the fast path allows unread), and a link such a program makes before a write of the same command
-# goes through it (ln -s ../src .scratch/s && echo x > .scratch/s/a), since the judge reads the
-# filesystem as it is at the call; text run as shell code (eval, source, ., trap actions, arithmetic
-# over a variable whose value holds an array subscript with a substitution in it, or assigns HOME,
-# TMPDIR or CLAUDE_JOB_DIR, an expansion's value inside an array subscript bash evaluates, and a
-# value assigned to a variable with the integer or nameref attribute); or the session shell's own
-# configuration (the functions, aliases and options its snapshot sets, which the hook takes to leave
-# cd, tee, mktemp, basename and the wrappers as the commands they name, CDPATH as the hook's own
-# environment holds it, and IFS at its default). It is a speed bump for the plain shell write, never
-# a guarantee.
-# Test seams: TEAM_SYSTEM_ROOT stands for / in /tmp, as in the library's tool_dirs, and
-# TEAM_BASH_VERSION (major.minor) for the running bash's version.
+# The hook never claims: a program that writes files itself (cp but for the links it makes, mv,
+# sed -i, git, an interpreter, sh -c, bash -c, ssh, xargs, find -exec, a tee, ln, link or cp named
+# through an expansion or a glob in a command the fast path allows unread), and a link such a
+# program copies or moves, rather than makes, before a write of the same command goes through it,
+# since the judge reads the filesystem as it is at the call; text run as shell code (eval, source,
+# ., trap actions, arithmetic over a variable whose value holds an array subscript with a
+# substitution in it, or assigns HOME, TMPDIR or CLAUDE_JOB_DIR, an expansion's value inside an
+# array subscript bash evaluates, and a value assigned to a variable with the integer or nameref
+# attribute); or the session shell's own configuration (the functions, aliases and options its
+# snapshot sets, which the hook takes to leave cd, tee, mktemp, basename, ln, link, cp and the
+# wrappers as the commands they name, CDPATH as the hook's own environment holds it, and IFS at its
+# default). It is a speed bump for the plain shell write, never a guarantee. Test seams:
+# TEAM_SYSTEM_ROOT stands for / in /tmp, as in the library's tool_dirs, and TEAM_BASH_VERSION
+# (major.minor) for the running bash's version.
 #
 # Checks: arguments, input, path, command, triggers, grammar, targets, task-dirs, in the order they
 # can run (bin/lib/guard.sh): arguments, its command line; input, the hook's input read as JSON with
@@ -275,13 +293,14 @@
 # string that is not empty), whose refusing rows are path:one-file, given <file>, and path:outside;
 # command, a Bash call's command (tool_input.command, a string); triggers, the fast path above, with
 # no trigger a pass; grammar, the reader and the walk, which refuse a form they do not read at
-# grammar; targets, the judge, whose rows are targets:unknown and targets:outside, the first when
-# both refuse, as its message comes first; and task-dirs, the ledger's read for a planner's other
-# task directories, when it runs. A refusal's stderr ends with one line naming the checks that ran
-# and where it stopped, "scratch-only-edits checks: arguments, input, command, triggers, grammar,
-# targets; refused at targets:outside.", or "...; could not decide at <check>." when it could not
-# read its input, the path or the command, or a command of its own failed; a pass prints nothing,
-# and writes its checks to the report only when TEAM_GUARD_REPORT names a file.
+# grammar; targets, the judge, whose rows are targets:unknown, targets:outside and targets:link (a
+# link's paths), the first of them that refuses, as its message comes first; and task-dirs, the
+# ledger's read for a planner's other task directories, when it runs. A refusal's stderr ends with
+# one line naming the checks that ran and where it stopped, "scratch-only-edits checks: arguments,
+# input, command, triggers, grammar, targets; refused at targets:outside.", or "...; could not
+# decide at <check>." when it could not read its input, the path or the command, or a command of its
+# own failed; a pass prints nothing, and writes its checks to the report only when TEAM_GUARD_REPORT
+# names a file.
 set -euo pipefail
 # A guard decides or refuses (bin/lib/team.sh), and needs no team home, reading the ledger only for
 # a planner's other task directories, so it decides on a machine that names none.
@@ -381,13 +400,13 @@ guard_check command
 command=$(jq -er '.tool_input.command | strings' <<<"$input" 2>/dev/null) ||
   undecided "the Bash call's command (tool_input.command, a string)"
 guard_check triggers
-# The fast path: every output redirection holds a >, and a tee command word written out is the
-# letters tee once its quotes, backslashes and line continuations are taken out, or comes from an
-# ANSI-C string or a brace expansion (a { and a } with a , or a .. between them).
+# The fast path: every output redirection holds a >, and a tee, ln, link or cp command word written
+# out is those letters once its quotes, backslashes and line continuations are taken out, or comes
+# from an ANSI-C string or a brace expansion (a { and a } with a , or a .. between them).
 plain=${command//\\$'\n'/}
 [[ $plain != *"\$'"* ]] || plain+='>'
 plain=${plain//[\'\"\\]/}
-[[ $plain == *'>'* || $plain == *tee* || $plain == *'{'*[,.]*'}'* ]] || exit 0
+[[ $plain == *'>'* || $plain == *@(tee|ln|link|cp)* || $plain == *'{'*[,.]*'}'* ]] || exit 0
 guard_check grammar
 
 # unread <form>: refuse the command unread, naming the form the hook does not read, refused at
@@ -3114,10 +3133,11 @@ word_values() {
 }
 
 # The targets judged, in the order the walk meets them: tw each one as written, tr why it cannot be
-# worked out ('' when it can); paths their absolute values, pf the flag of the directory each was
-# taken from (1 when only a failed cd leaves the shell there), pm the variable a failed mktemp left
-# empty in it ('' for none) and pi the target each belongs to.
-tw=() tr=() paths=() pf=() pm=() pi=()
+# worked out ('' when it can), tl 1 for a path of a link (its name or what it points to); paths
+# their absolute values, pf the flag of the directory each was taken from (1 when only a failed cd
+# leaves the shell there), pm the variable a failed mktemp left empty in it ('' for none) and pi the
+# target each belongs to.
+tw=() tr=() tl=() paths=() pf=() pm=() pi=()
 
 # reason <why> [name]: set rs to the reason's words.
 reason() {
@@ -3137,15 +3157,19 @@ reason() {
   esac
 }
 
-# judge <event> <dup> <moved> <mode>: work out the target word of the event in the environment
-# cur, taking a relative value from each directory the shell may be in: with dup, a value that is
-# digits, - or digits and - is a duplication, no file; with moved, a relative value is unknown;
-# the mode is word_values'.
+# judge <event> <dup> <moved> <mode> [skip [link]]: work out the target word of the event in the
+# environment cur, its first skip characters left out (an option's name, for an option's value in
+# its word), taking a relative value from each directory the shell may be in, or with link 2 from
+# each directory of lb (its flags in lbf); with dup, a value that is digits, - or digits and - is a
+# duplication, no file; with moved, a relative value from the directory the shell is in is
+# unknown; the mode is word_values'. With link, the target is a path of a link. jp and jf are its
+# absolute values and their flags, none when it cannot be worked out.
 judge() {
-  local e=$1 v i d id=${#tw[@]} fp=() ff=() fm=()
-  tw+=("${ER[e]}") tr+=('')
+  local e=$1 v i d id=${#tw[@]} fp=() ff=() fm=() cut=${5:-0} link=${6:-0}
+  tw+=("${ER[e]:cut}") tr+=('') tl+=($((link > 0)))
+  jp=() jf=()
   env_dirs "$cur"
-  word_values "${EA[e]}" "${EB[e]}" "$4"
+  word_values "${EA[e]}" "${EB[e]}" "$4" "$cut"
   if [[ -n $why ]]; then
     reason "$why" "$wvar"
     tr[id]=$rs
@@ -3158,6 +3182,10 @@ judge() {
     if [[ $v == /* ]]; then
       fp+=("$v") fm+=("${vorg[i]}")
       if ((d >= 0)); then ff+=("${df[d]}"); else ff+=(0); fi
+      continue
+    fi
+    if ((link == 2)); then
+      for d in "${!lb[@]}"; do fp+=("${lb[d]}/$v") ff+=("${lbf[d]}") fm+=("${vorg[i]}"); done
       continue
     fi
     if (($3)) || ((d < 0 && dunk)); then
@@ -3173,6 +3201,7 @@ judge() {
   done
   paths+=("${fp[@]}") pf+=("${ff[@]}") pm+=("${fm[@]}")
   for v in "${fp[@]}"; do pi+=("$id"); done
+  jp=("${fp[@]}") jf=("${ff[@]}")
 }
 
 # opt_values <event> <command>: for a word of cd, tee or mktemp that the hook works out only through
@@ -3186,6 +3215,161 @@ opt_values() {
   [[ -z $why ]] || return 1
   for v in "${vals[@]}"; do
     [[ $v != -* && $v != $'\x01'* ]] || unread "the $2 word ${ER[$1]}"
+  done
+}
+
+# The long names of the commands that make links, in GNU's spelling (BSD's ln and cp take a subset
+# of GNU's letters, and no long names), each followed by = when it takes a value (after = or the
+# next word), by ? when it may take one after = alone, and by nothing when it takes none.
+ln_long=' backup? directory force interactive logical no-dereference no-target-directory physical '
+ln_long+='relative suffix= symbolic target-directory= verbose help version '
+cp_long=' archive attributes-only backup? context? copy-contents debug dereference exchange force '
+cp_long+='interactive keep-directory-symlink link no-clobber no-dereference no-preserve= '
+cp_long+='no-target-directory one-file-system parents preserve? recursive reflink? remove-destination '
+cp_long+='sparse= strip-trailing-slashes suffix= symbolic-link target-directory= update? verbose help '
+cp_long+='version '
+
+# begins_with <text> <start>: whether the text starts with the start.
+begins_with() {
+  [[ $1 == "$2"* ]]
+}
+
+# long_name <name> <names>: set lh to the entry of the names (as ln_long's) the long option's name
+# stands for, cut short or not: the one it is, or else the only one it starts; '' for none or
+# several, an error, on which the command makes nothing.
+long_name() {
+  local h known=() hits=()
+  lh=''
+  read -ra known <<<"$2"
+  for h in "${known[@]}"; do
+    if [[ ${h%[=?]} == "$1" ]]; then
+      lh=$h
+      return 0
+    fi
+    [[ ${h%[=?]} != "$1"* ]] || hits+=("$h")
+  done
+  ((${#hits[@]} != 1)) || lh=${hits[0]}
+}
+
+# link_paths <S>: judge the paths of a command that makes links, ln, link, and cp with -l, -s,
+# --link or --symbolic-link (or a long name cut short to a start of either), as paths of a link:
+# each link's name and what it points to. Its options are read as GNU's parse them, anywhere before
+# a --; BSD's stop at the first operand, so a word written -... after one is refused unread. The
+# links' names are the -t directory's, or else the last operand; what they point to is each other
+# operand, a hard link's and cp's from the directory the shell is in, and a symbolic link's made by
+# ln, relative, from the directory the link is made in: the -t directory, or else the last operand
+# (when it is a directory) and the directory that holds it, both judged, but with -T the latter
+# alone and with more than two operands the former alone; with -r, from the directory the shell is
+# in. An ln with one operand and no -t, which links in the directory the shell is in, an operand or
+# a -t value that may be empty, and an operand known only through variables where an option may
+# stand (as opt_values says) are refused unread.
+link_paths() {
+  local s=$1 cmd=${CN[$1]##*/} e opts=1 want='' sym=0 rel=0 notdir=0 linking=1 late=-1 ops=() maybe=()
+  local tdir=-1 tskip=0 long='' rest ch name n i p v
+  case $cmd in
+    ln) long=$ln_long ;;
+    cp) long=$cp_long linking=0 ;;
+  esac
+  args_of "$s"
+  for e in "${args[@]}"; do
+    name_of "${EA[e]}" "${EB[e]}"
+    if [[ -n $want ]]; then
+      if [[ $want == t ]]; then tdir=$e tskip=0; fi
+      want=''
+      continue
+    fi
+    if ((opts && !nu)) && [[ $nm == -?* ]]; then
+      if ((${#ops[@]} && late < 0)); then late=$e; fi
+      if [[ $nm == -- ]]; then
+        opts=0
+      elif [[ $cmd == link ]]; then
+        # link takes only --help and --version, and refuses any other option.
+        :
+      elif [[ $nm == --* ]]; then
+        name=${nm#--} name=${name%%=*}
+        long_name "$name" "$long"
+        if [[ $cmd == cp ]]; then
+          # A start several names share is an error, which judging as a link at worst refuses.
+          if begins_with link "$name"; then linking=1; fi
+          if begins_with symbolic-link "$name"; then linking=1 sym=1; fi
+        fi
+        case ${lh%[=?]} in
+          symbolic) sym=1 ;;
+          relative) rel=1 ;;
+          no-target-directory) notdir=1 ;;
+        esac
+        if [[ $lh == *= && $nm != *=* ]]; then
+          want=x
+          [[ $lh != target-directory= ]] || want=t
+        elif [[ $lh == target-directory= ]]; then
+          tdir=$e tskip=$((${#name} + 3))
+        fi
+      else
+        rest=${nm:1}
+        while [[ -n $rest ]]; do
+          ch=${rest:0:1} rest=${rest:1}
+          case $cmd$ch in
+            lns | cps) sym=1 linking=1 ;;
+            cpl) linking=1 ;;
+            lnr) rel=1 ;;
+            *T) notdir=1 ;;
+            *[St])
+              if [[ -z $rest ]]; then
+                want=$ch
+              elif [[ $ch == t ]]; then
+                tdir=$e tskip=$((${#nm} - ${#rest}))
+              fi
+              break
+              ;;
+          esac
+        done
+      fi
+      continue
+    fi
+    if ((opts && nu)) && [[ -z $nl || $nl == -* ]]; then maybe+=("$e"); fi
+    ops+=("$e")
+  done
+  ((linking)) || return 0
+  if ((late >= 0)); then unread "the $cmd word ${ER[late]}"; fi
+  for e in ${maybe[@]+"${maybe[@]}"}; do opt_values "$e" "$cmd" || unread "the $cmd word ${ER[e]}"; done
+  n=${#ops[@]}
+  if ((tdir < 0 && n == 1)) && [[ $cmd == ln ]]; then unread 'an ln with one operand'; fi
+  # An option's value in its word is read past its name, a plain start of the word's first part.
+  if ((tdir >= 0 && tskip)) && { [[ ${pk[EA[tdir]]} != l ]] || ((${#pt[EA[tdir]]} < tskip)); }; then
+    unread "the $cmd word ${ER[tdir]}"
+  fi
+  env_dirs "$cur"
+  for e in ${ops[@]+"${ops[@]}"} "$tdir"; do
+    ((e >= 0)) || continue
+    i=0
+    [[ $e != "$tdir" ]] || i=$tskip
+    word_values "${EA[e]}" "${EB[e]}" t "$i"
+    [[ -z $why ]] || continue
+    for v in "${vals[@]}"; do [[ -n $v ]] || unread "the $cmd word ${ER[e]}"; done
+  done
+  lb=() lbf=()
+  if ((tdir >= 0)); then
+    judge "$tdir" 0 "${CH[s]}" t "$tskip" 1
+    lb=("${jp[@]}") lbf=("${jf[@]}")
+  else
+    # cp or link with one operand is an error, and makes nothing.
+    ((n >= 2)) || return 0
+    judge "${ops[n - 1]}" 0 "${CH[s]}" t 0 1
+    for i in "${!jp[@]}"; do
+      p=${jp[i]}
+      while [[ $p == ?*/ ]]; do p=${p%/}; done
+      if ((!notdir)); then lb+=("$p") lbf+=("${jf[i]}"); fi
+      p=${p%/*}
+      if ((notdir || n == 2)); then lb+=("${p:-/}") lbf+=("${jf[i]}"); fi
+    done
+    unset 'ops[n-1]'
+  fi
+  for e in ${ops[@]+"${ops[@]}"}; do
+    if ((sym && !rel)) && [[ $cmd == ln ]]; then
+      judge "$e" 0 "${CH[s]}" t 0 2
+    else
+      judge "$e" 0 "${CH[s]}" t 0 1
+    fi
   done
 }
 
@@ -3638,6 +3822,7 @@ walk_simple() {
       fi
     done
   fi
+  if ((!CU[s])) && [[ ${CN[s]##*/} == @(ln|link|cp) ]]; then link_paths "$s"; fi
   # A command word whose every value names a program runs that program, never a builtin or a
   # function, so it neither moves the shell nor assigns a variable; one the walk cannot work out
   # there, or whose value may name another command, is refused unread.
@@ -3680,7 +3865,7 @@ named_by_values() {
   [[ -z $why ]] || return 1
   for v in "${vals[@]}"; do
     [[ -n $v && $v != *[[:space:]\*\?\[\]\{\}\'\"\\]* ]] || return 1
-    [[ ${v##*/} != @(tee|env|sudo|nohup|timeout|nice|stdbuf|command|exec|time|builtin|bash|sh|dash|zsh|ksh|mksh|busybox) ]] || return 1
+    [[ ${v##*/} != @(tee|ln|link|cp|env|sudo|nohup|timeout|nice|stdbuf|command|exec|time|builtin|bash|sh|dash|zsh|ksh|mksh|busybox) ]] || return 1
     [[ $v != */* ]] || continue
     [[ -z ${shell_names[$v]:-} && -z ${defined[$v]:-} ]] || return 1
   done
@@ -4034,7 +4219,7 @@ if ((${#paths[@]})); then
     fi
   done
 fi
-unknown=() outside=()
+unknown=() outside=() links=()
 for id in "${!tw[@]}"; do
   if [[ -n ${tr[id]} ]]; then
     unknown+=("${tw[id]} (${tr[id]})")
@@ -4052,13 +4237,19 @@ for k in "${!isout[@]}"; do
   if [[ $text == *$'\x01'* ]]; then
     for d in "${!bnraw[@]}"; do text=${text//$'\x01'$d$'\x01'/${bnraw[d]}}; done
   fi
-  outside+=("$text")
+  if ((tl[id])); then links+=("$text"); else outside+=("$text"); fi
 done
 
-((${#unknown[@]} + ${#outside[@]})) || exit 0
+((${#unknown[@]} + ${#outside[@]} + ${#links[@]})) || exit 0
 task_dirs
 guard_check targets
-if ((${#unknown[@]})); then guard_at unknown; else guard_at outside; fi
+if ((${#unknown[@]})); then
+  guard_at unknown
+elif ((${#outside[@]})); then
+  guard_at outside
+else
+  guard_at link
+fi
 if ((${#unknown[@]})); then
   list=$(printf '%s, ' "${unknown[@]}")
   echo "Blocked: this hook cannot tell where these targets point: ${list%, }; spell each path out, or write files under $where with the Write tool." >&2
@@ -4066,5 +4257,9 @@ fi
 if ((${#outside[@]})); then
   list=$(printf '%s, ' "${outside[@]}")
   echo "Blocked: this role may write files only under $where; write there with the Write tool, not a shell redirection or tee (tried ${list%, })." >&2
+fi
+if ((${#links[@]})); then
+  list=$(printf '%s, ' "${links[@]}")
+  echo "Blocked: this role may make a link only under $where, and only to a path there, since a write through a link lands where it points; copy the file there instead (tried ${list%, })." >&2
 fi
 exit 2
