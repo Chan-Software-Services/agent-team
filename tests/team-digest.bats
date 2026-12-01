@@ -249,7 +249,7 @@ FOOT="-# Answer by number in #coordinator, or in the linked thread; the four wor
   draft_views
   stub_reply team-inbox "**Waiting on you**
 - **1** T4 Four: ready to merge <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
-- **3** T20 Instagram ingest: topic under way <#2020> - unblocks 0
+- **3** T20 Cache design: topic under way <#2020> - unblocks 0
 $RANKED
 -# Owed you: T4 the reply"
   opened 2026-11-20T10:00:00Z T6 Six
@@ -259,7 +259,7 @@ $RANKED
   opened 2026-11-20T10:00:00Z T9 Nine
   event 2026-11-23T10:00:00Z T9 stowed '{machine: "home-pc", worktrees: [], roles: ["builder"], cause: "level"}'
   opened 2026-11-24T12:00:00Z T12 Twelve
-  opened 2026-11-24T13:00:00Z T20 "Instagram ingest" topic
+  opened 2026-11-24T13:00:00Z T20 "Cache design" topic
   event 2026-11-24T13:01:00Z T20 interview-thread '{discord_thread: "2020"}'
   opened 2026-11-24T14:00:00Z T21 "Toolkits" topic
   event 2026-11-24T14:01:00Z T21 interview-thread '{discord_thread: "2121"}'
@@ -275,7 +275,7 @@ $RANKED
 
 **Waiting on you**
 - **1** T4 Four: ready to merge <https://github.com/owner/proj/pull/4>
-- **3** T20 Instagram ingest: topic under way <#2020>
+- **3** T20 Cache design: topic under way <#2020>
 $RANKED
 -# Owed you: T4 the reply
 $FOOT
@@ -285,7 +285,7 @@ $FOOT
 
 **Opened and queued**
 - T12 Twelve (feature)
-- T20 Instagram ingest (topic)
+- T20 Cache design (topic)
 - T21 Toolkits (topic)
 - Queue: 2 ready; next: top.md (proj, priority 1, S): the fix
 
@@ -299,7 +299,7 @@ Production: all 2 checks up, last checked 05:55
 - Week: 38% left, resets Mon 09:00
 
 **Topics**
-- T20 Instagram ingest <#2020>: session none, last message 3 h ago
+- T20 Cache design <#2020>: session none, last message 3 h ago
 - T21 Toolkits <#2121>: session live, last message unknown"
   # Each source was asked as the spec says, and each topic's thread once.
   assert_equal "$(stub_calls team-inbox)" '["--lines"]'
@@ -438,7 +438,7 @@ $(for i in $(seq 39 46); do echo "- T$i Task $i: <https://github.com/owner/proj/
 
 @test "a source that fails is its section's unread line, and the draft still prints" {
   draft_views
-  opened 2026-11-24T13:00:00Z T20 "Instagram ingest" topic
+  opened 2026-11-24T13:00:00Z T20 "Cache design" topic
   event 2026-11-24T13:01:00Z T20 interview-thread '{discord_thread: "2020"}'
   mkdir -p "$TEAM_HOME/tasks/queued"
   stub_script team-inbox <<<'echo "team-inbox: a planner session edits nothing in Discord" >&2; exit 1'
@@ -458,7 +458,7 @@ SH
 -# Waiting on you unread: a planner session edits nothing in Discord
 
 **Opened and queued**
-- T20 Instagram ingest (topic)
+- T20 Cache design (topic)
 -# Opened and queued unread: cannot read the queue
 
 **Stuck**
@@ -470,18 +470,18 @@ SH
 -# Usage and warnings unread: team-quota status printed no team-quota/1 object
 
 **Topics**
-- T20 Instagram ingest <#2020>: session unknown, last message unknown"
+- T20 Cache design <#2020>: session unknown, last message unknown"
 }
 
 @test "draft writes nothing and posts nothing: Discord gets GETs alone, and the team home and HOME are as they were" {
   draft_views
-  opened 2026-11-24T13:00:00Z T20 "Instagram ingest" topic
+  opened 2026-11-24T13:00:00Z T20 "Cache design" topic
   event 2026-11-24T13:01:00Z T20 interview-thread '{discord_thread: "2020"}'
   thread_last 2020 600
   local before
   before=$(find "$TEAM_HOME" "$HOME" -type f -print0 | sort -z | xargs -0r sha256sum)
   run_bin -0 team-digest draft
-  assert_equal "${lines[-1]}" "- T20 Instagram ingest <#2020>: session none, last message 10 min ago"
+  assert_equal "${lines[-1]}" "- T20 Cache design <#2020>: session none, last message 10 min ago"
   assert_equal "$(find "$TEAM_HOME" "$HOME" -type f -print0 | sort -z | xargs -0r sha256sum)" "$before"
   # One call, a GET: no -X, no body.
   assert_equal "$(stub_calls curl | jq -c 'map(select(IN("-X", "-d", "--data-binary", "--data")))')" '[]'
