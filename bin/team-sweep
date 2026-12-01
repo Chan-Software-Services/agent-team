@@ -47,7 +47,9 @@
 #                  resumed with no brief after one (no review, ask, answer or builder's launch),
 #                  which Claude Code calls blocked for a last summary that says it waits on the
 #                  merge, and which is idle with a ledger event since its launch; nor one, but a
-#                  ticket's builder, that a later builder launch of its worktree superseded
+#                  ticket's builder, that a later builder launch of its worktree superseded; nor
+#                  the latest launch of a built ticket (team-tickets), with no dialog open, which
+#                  team-next --fill asks for it
 #   silent         a live, idle session of an open task, not parked, with no ledger event for the
 #                  task after that session's latest launch but denied ones (one waiting for input
 #                  is not also silent); a ticket's builder by its own events: none since its
@@ -173,8 +175,9 @@
 #                  <session> is gone with the ticket not done; next: recover it (the
 #                  recover-worker skill)"
 #   ticket-worktree-left  an open ticket worktree of an open task, not parked, whose ticket has a
-#                  ticket-done since the worktree was added (or moved or rehomed), with no stowed
-#                  after that ticket-done and no park of its ticket standing, with session null:
+#                  ticket-done since the worktree was added (or moved or rehomed) and is not built
+#                  (team-tickets), with no stowed after that ticket-done and no park of its ticket
+#                  standing, with session null:
 #                  "ticket <NN> is done, but its worktree <path> is still open; next: team-close
 #                  T<n> --ticket <NN>"
 #   ci-due         after the task's other findings, an open task in awaiting-merge, with no ask

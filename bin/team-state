@@ -21,12 +21,12 @@
 # waiting, parks, stowing, walk, interview, rehome_failures, checks_wait, pr, and progress;
 # pending_asks are the asks no later event settles, an answered or a
 # merge-preapproved with the ask's id or a merge-approved whose url its text names.
-# progress is where the task is: tickets (done, the ticket numbers with a ticket-done, each once,
-# total, the ticket files team-tickets T<n> --json lists, or null when it refuses them, and graph,
-# the page team-tickets T<n> --graph wrote in the task directory of the first ticket listed, as
-# {html, png, fresh}, png null without tickets.png and fresh true only while the page's digest is
-# that of the --json list now, tickets.png exists and it is no older than tickets.html, or null
-# with no tickets, no tickets.html or a refused set), on
+# progress is where the task is: tickets (done, the ticket numbers with a ticket-done, each once, a
+# built one (team-tickets) excepted, total, the ticket files team-tickets T<n> --json lists, or null
+# when it refuses them, and graph, the page team-tickets T<n> --graph wrote in the task directory of
+# the first ticket listed, as {html, png, fresh}, png null without tickets.png and fresh true only
+# while the page's digest is that of the --json list now, tickets.png exists and it is no older than
+# tickets.html, or null with no tickets, no tickets.html or a refused set), on
 # (each live worker's role, session and brief), and reviews (count, the task's review events, and
 # the latest one's verdict, head and sent_back, each null when there is none).
 # Recorded worktree paths under another machine's home (/home/<name>, /Users/<name>) show as the
