@@ -4,8 +4,10 @@
 # (--thread interview: the latest interview-thread event, which team-thread --interview logs) or
 # to #coordinator (text only), never to a channel named by id. Unlike discord_api alone, it
 # refuses on a machine that is fenced or that lost the lease (lease_refusal in bin/lib/team.sh, as
-# the lease-fence hook does), and posts nothing then; while the team holds offline it still
-# posts, since Discord is up and the plugin's posts go on too. In a worker session it posts only a
+# the lease-fence hook does), and posts nothing then. Its own check passes a lease it cannot read,
+# an unreachable GitHub among the causes, so run outside a session it still posts then; in a
+# session the lease-fence hook refuses the call while it cannot read the lease, until origin
+# answers a lease probe again (sops/portability.md). In a worker session it posts only a
 # planner's question or a topic session's message, with its images, to its own task's interview
 # thread, or retracts one of those images (worker_refusal in bin/lib/team.sh); the coordinator
 # posts the rest, the task's thread's images included.

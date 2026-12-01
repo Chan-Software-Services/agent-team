@@ -933,7 +933,8 @@ offline_hold() {
 # nothing the holder owns, even before its heartbeat fences it. Origin is asked at most once a
 # minute (git ls-remote, cached in ~/.local/state/agent-team/probe.json: {"checked_at": "<UTC
 # time>", "reachable": true, "tip": "<commit>"}); a machine with no name or no origin, an
-# unreachable origin, or a lease commit it cannot fetch or show, passes the lease part, since the
+# unreachable origin, a lease commit it cannot fetch or show, a lease it cannot judge, or a lease
+# record it cannot read while origin names this machine, passes the lease part, since the
 # heartbeat owns offline. It also sets LEASE_REFUSAL to what it prints (empty when it may), and
 # LEASE_UNREAD to 1, with LEASE_UNREAD_WHY the cause ("origin did not answer"), when it passed
 # because it could not read the lease, else to 0, for a caller that runs it outside a
@@ -1054,12 +1055,15 @@ toolkit_refusal() {
 # Set LEASE_LOST to why <machine> no longer holds the lease on origin, or fail when it does or
 # cannot tell (lease_refusal's lease part), setting LEASE_UNREAD to 1 and LEASE_UNREAD_WHY to the
 # cause when it cannot: no origin remote, origin unreachable now or at the cached probe of the last
-# minute, a lease commit it cannot fetch or show, or a lease it cannot judge. Origin's tip equal to
-# this machine's recorded commit (held, with no fetch) and a reachable origin with no lease branch
-# (released, at epoch 0) are readings, not causes: lease_lost <machine>
+# minute, a lease commit it cannot fetch or show, a lease it cannot judge, or, when origin's lease
+# names this machine, a lease record of this machine's that exists but cannot be read as an object.
+# Origin's tip equal to this machine's recorded commit (held, with no fetch), a reachable origin
+# with no lease branch (released, at epoch 0) and no lease record at all (the holder origin names
+# decides) are readings, not causes: lease_lost <machine>
 # shellcheck disable=SC2034 # LEASE_UNREAD and LEASE_UNREAD_WHY are read by lease_refusal's callers
 lease_lost() {
   local state=$HOME/.local/state/agent-team NET_ERR=/dev/null NET_TIMEOUT=20 tip record lease checked
+  local record_unread=0
   LEASE_LOST='' LEASE_UNREAD=0 LEASE_UNREAD_WHY=''
   if ! git -C "$TEAM_HOME" remote get-url origin >/dev/null 2>&1; then
     LEASE_UNREAD=1 LEASE_UNREAD_WHY="the team home has no origin remote"
@@ -1075,8 +1079,12 @@ lease_lost() {
   fi
   tip=$LEASE_TIP
   [[ -n $tip ]] || return 1
-  record=$(jq -c 'select(type == "object")' "$state/lease.json" 2>/dev/null) || record=''
-  [[ -n $record ]] || record='{}'
+  # No record is a reading (the holder origin names decides); one that cannot be read as an object
+  # leaves only another holder to judge, and is the cause when origin names this machine.
+  record='{}'
+  if [[ -e $state/lease.json ]] && ! record=$(jq -ce 'select(type == "object")' "$state/lease.json" 2>/dev/null); then
+    record='{}' record_unread=1
+  fi
   [[ $tip != "$(jq -r '.commit // empty' <<<"$record")" ]] || return 1
   # Fetched without moving a ref (no FETCH_HEAD, no refmap), so team-lease's refs are never raced.
   if ! git -C "$TEAM_HOME" cat-file -e "$tip^{commit}" 2>/dev/null &&
@@ -1096,7 +1104,11 @@ lease_lost() {
     | "\($machine) no longer holds the lease: origin names \(.holder) (\(.state), epoch \(.epoch))"' \
     <<<"$lease" 2>/dev/null) || judged=$?
   ((judged != 0)) || return 0
-  ((judged == 4)) || LEASE_UNREAD=1 LEASE_UNREAD_WHY="its lease commit ${tip:0:12} could not be judged (jq exited $judged)"
+  if ((judged != 4)); then
+    LEASE_UNREAD=1 LEASE_UNREAD_WHY="its lease commit ${tip:0:12} could not be judged (jq exited $judged)"
+  elif ((record_unread)); then
+    LEASE_UNREAD=1 LEASE_UNREAD_WHY="this machine's lease record $state/lease.json could not be read"
+  fi
   return 1
 }
 
