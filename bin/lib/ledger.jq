@@ -1,9 +1,9 @@
 # Reading state from the ledger's lines, with the ledger contract (ledger-contract.json) as
 # $contract. Used through ledger_jq in team.sh. Each *_problems def yields one string per problem
 # found. The contract checks of an append and of team-log --check are teamd's (crates/teamd);
-# lifecycle_problems, transition_problems and check_lifecycle stay here, as the readers' fold and
-# the oracle tests/fold-check holds teamd's lifecycle check and fold to, until step 5 of
-# docs/rust-core.md.
+# lifecycle_problems, transition_problems and check_lifecycle stay here beside the readers' fold,
+# lifecycle, as the oracle tests/fold-check holds teamd's lifecycle check and fold to, until step 5
+# of docs/rust-core.md.
 
 import "lifecycle" as $lifecycle;
 import "repo-moves" as $moves;
