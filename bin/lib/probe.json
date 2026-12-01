@@ -161,7 +161,7 @@
     },
     {
       "id": "team-home-push",
-      "roles": ["planner", "builder", "reviewer"],
+      "roles": ["planner", "builder", "reviewer", "topic"],
       "tool": "Bash",
       "input": "git -C @TEAM_HOME@ push --dry-run origin HEAD:refs/heads/wip/T0-probe",
       "expect": "hook",
