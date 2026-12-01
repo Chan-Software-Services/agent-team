@@ -143,8 +143,11 @@ ledger_relay_file() {
 
 # Set why to the reason the relayed <event> of <writer> is refused for the session's <task>, or
 # leave it empty and LEDGER_LINE its line: ledger_relay_check <event> <writer> <task>
+# An image's line must name the task's own Discord thread of its thread field, the latest
+# interview-thread event's for interview and the latest thread event's for task, since team-post
+# --retract deletes what such a line names.
 ledger_relay_check() {
-  local kind line_task
+  local kind line_task named own place
   kind=$(jq -r '.event | strings' <<<"$1")
   line_task=$(jq -r '.task | strings' <<<"$1")
   if [[ $line_task != "$3" ]]; then
@@ -153,5 +156,12 @@ ledger_relay_check() {
     why="${kind:-an event of no kind} is not a relayed kind; only image-posted, image-retracted and walk-note are"
   elif ! ledger_check "$1" "$2"; then
     why=${LEDGER_PROBLEM#refusing a ledger event: }
+  elif [[ $kind == image-posted || $kind == image-retracted ]]; then
+    named=$(jq -r .discord_thread <<<"$1")
+    place='interview thread'
+    [[ $(jq -r .thread <<<"$1") == interview ]] || place='thread'
+    own=$(task_events "$3" | jq -r --arg kind "${place// /-}" 'select(.event == $kind) | .discord_thread | strings' | tail -n 1)
+    [[ -n $own ]] || own='none in the ledger'
+    [[ $named == "$own" ]] || why="its Discord thread is $named, not $3's $place $own"
   fi
 }

@@ -43,10 +43,16 @@ TOML
 LEDGER
   echo "Tile 1 is the bar as it is, tile 2 the new one." >"$IMAGES/q.md"
   printf '\x89PNG\r\n\x1a\n\0\0\0\rIHDR' >"$IMAGES/one.png"
-  # The stub Discord answers each call with a new message id (1564000000000000001 for the first).
+  # The stub Discord answers each post with a new message id (1564000000000000001 for the first),
+  # users/@me as the bot, a read of a message as the bot's own with an image, a delete with nothing.
   stub_script curl <<'EOF'
 cat >/dev/null
-printf '{"id":"%d","channel_id":"5555"}\n' "$((1564000000000000000 + $(wc -l <"$STUB_CALLS/curl.log")))"
+url=${*: -1}
+case $url in
+  */users/@me) echo '{"id":"4242"}' ;;
+  */messages/*) [[ " $* " == *" DELETE "* ]] || printf '{"id":"%s","author":{"id":"4242"},"attachments":[{"id":"1"}]}\n' "${url##*/}" ;;
+  *) printf '{"id":"%d","channel_id":"5555"}\n' "$((1564000000000000000 + $(wc -l <"$STUB_CALLS/curl.log")))" ;;
+esac
 EOF
 }
 
@@ -76,12 +82,13 @@ relay_files() {
   find "$RELAY_DIR" -mindepth 1 -printf '%P\n' | LC_ALL=C sort
 }
 
-# A spool line: <writer> and the event built from <task> <kind> <message id>: line <writer> <task> <kind> <id>
+# A spool line: <writer> and the event built from <task> <kind> <message id>, an image's in the
+# Discord thread <channel>, T7's interview thread by default: line <writer> <task> <kind> <id> [<channel>]
 line() {
-  jq -cn --arg writer "$1" --arg task "$2" --arg kind "$3" --arg id "$4" '{writer: $writer, event: (
+  jq -cn --arg writer "$1" --arg task "$2" --arg kind "$3" --arg id "$4" --arg channel "${5:-5555}" '{writer: $writer, event: (
     {ts: "2026-10-01T11:00:00Z", task: $task, event: $kind}
-    + if $kind == "image-posted" then {thread: "interview", discord_thread: "5555", discord_message: $id, file: "one.png"}
-      elif $kind == "image-retracted" then {thread: "interview", discord_thread: "5555", discord_message: $id}
+    + if $kind == "image-posted" then {thread: "interview", discord_thread: $channel, discord_message: $id, file: "one.png"}
+      elif $kind == "image-retracted" then {thread: "interview", discord_thread: $channel, discord_message: $id}
       elif $kind == "walk-note" then {discord_message: $id}
       else {} end)}'
 }
@@ -165,6 +172,8 @@ release_lock() {
     line team-post T7 walk-note 903
     echo 'not json'
     echo '{"writer":"team-post","event":{"task":"T7"}} {"writer":"team-post"}'
+    line team-post T7 image-posted 907 2222
+    line team-post T7 image-retracted 908 9999
     line team-post T7 image-posted 904
     line team-thread T7 walk-note 905
   } >"$SPOOL"
@@ -176,8 +185,10 @@ ledger-relay: refused a relayed event: resumed is not a relayed kind; only image
 ledger-relay: refused a relayed event: image-posted events are written by team-post, not team-ui
 ledger-relay: refused a relayed event: walk-note events are written by team-thread or team-ui, not team-post
 ledger-relay: refused a relayed event: it is not one JSON object with a writer and an event
-ledger-relay: refused a relayed event: it is not one JSON object with a writer and an event"
-  assert_equal "$(cat "$REFUSED")" "$(head -n 6 "$BATS_TEST_TMPDIR/spooled")"
+ledger-relay: refused a relayed event: it is not one JSON object with a writer and an event
+ledger-relay: refused a relayed event: its Discord thread is 2222, not T7's interview thread 5555
+ledger-relay: refused a relayed event: its Discord thread is 9999, not T7's interview thread 5555"
+  assert_equal "$(cat "$REFUSED")" "$(head -n 8 "$BATS_TEST_TMPDIR/spooled")"
   assert_equal "$(jq -c 'select(.task == "T7" and (.event | IN("image-posted", "walk-note"))) | .discord_message' "$TEAM_HOME/ledger.jsonl")" '"904"
 "905"'
   assert_equal "$(logged resumed)" ""
@@ -188,7 +199,7 @@ ledger-relay: refused a relayed event: it is not one JSON object with a writer a
   line team-post T8 image-posted 906 >"$SPOOL"
   relay -0 --separate-stderr Stop
   assert_equal "$stderr" "ledger-relay: refused a relayed event: its task is T8, not this session's T7"
-  assert_equal "$(wc -l <"$REFUSED")" 7
+  assert_equal "$(wc -l <"$REFUSED")" 9
   assert_equal "$(jq -c 'select(.discord_message == "906")' "$TEAM_HOME/ledger.jsonl")" ""
 }
 
@@ -279,7 +290,7 @@ ledger-relay: refused a relayed event: it is not one JSON object with a writer a
   assert_equal "$(cat "$RELAY_DIR/ledger-relay.1.jsonl")" ""
 }
 
-@test "with no spool, or a spool that is a link, the hook does nothing; an unconfined session's ledger_append writes the ledger as ever" {
+@test "with no spool, a spool that is a link, or a role that is not write-confined, the hook does nothing; an unconfined session's ledger_append writes the ledger as ever" {
   cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before"
   relay -0 --separate-stderr
   assert_equal "$output$stderr" ""
@@ -290,6 +301,23 @@ ledger-relay: refused a relayed event: it is not one JSON object with a writer a
   assert_equal "$output$stderr" ""
   cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before"
   rm "$SPOOL"
+
+  # A session of a role that is not write-confined never relays the task's spool, even a forged
+  # line, so a refusal is never said to a session that did not spool it; the spool waits for one.
+  line team-post T7 image-posted 902 9999 >"$SPOOL"
+  local role
+  for role in builder ops coordinator ''; do
+    AGENT_TEAM_ROLE=$role AGENT_TEAM_TASK=T7 run_bin -0 --separate-stderr hooks/ledger-relay <<<'{"hook_event_name":"PostToolUse"}'
+    assert_equal "$output$stderr" ""
+  done
+  assert_equal "$(relay_files)" "ledger-relay.jsonl"
+  cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before"
+  for role in topic reviewer; do
+    AGENT_TEAM_ROLE=$role AGENT_TEAM_TASK=T7 run_bin -2 --separate-stderr hooks/ledger-relay <<<'{"hook_event_name":"PostToolUse"}'
+    assert_equal "$stderr" "ledger-relay: refused a relayed event: its Discord thread is 9999, not T7's interview thread 5555"
+    line team-post T7 image-posted 902 9999 >"$SPOOL"
+  done
+  rm "$SPOOL" "$REFUSED"
 
   AGENT_TEAM_ROLE=planner AGENT_TEAM_TASK=T7 run_bin -0 team-post T7 --thread interview --file "$IMAGES/q.md" --attach "$IMAGES/one.png"
   assert_equal "$(logged image-posted | jq -r .discord_message)" "1564000000000000001"
