@@ -191,3 +191,5 @@
 {"roles": ["assistant"], "tool": "Bash", "input": {"command": "~/agent-team/bin/claude-assistant-read start --request https://example.com/channels/1/2/3 --toolkit prod-read --toolkit vercel-read --file ~/.local/state/agent-team/assistant-files/read-question.md"}, "cwd": "@TEAM_HOME@"}
 {"roles": ["assistant"], "tool": "Bash", "input": {"command": "~/agent-team/bin/claude-assistant-read answer"}, "cwd": "@TEAM_HOME@"}
 {"roles": ["assistant", "coordinator"], "tool": "Bash", "input": {"command": "~/agent-team/bin/claude-assistant-read end"}, "cwd": "@TEAM_HOME@"}
+{"roles": ["gate"], "tool": "Bash", "input": {"command": "rm -rf \"@WORKTREE@/.scratch/gate/web.Ab12Cd\""}, "local": true}
+{"roles": ["gate"], "tool": "Bash", "input": {"command": "kill @GATE_PID@"}, "local": true}

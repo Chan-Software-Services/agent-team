@@ -175,7 +175,7 @@ would run: brew install --cask docker-desktop"
   assert_equal "$(stage_lines tools | sed -n '2,3p')" "would run: curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
 would run: nvm install $(lock_pin node) && nvm alias default $(lock_pin node)"
   assert_equal "$(stage_lines projects | head -n2)" "would run: git clone -q https://github.com/Chan-Software-Services/Conventioner.git ~/projects/Conventioner
-would then set up conventioner's task directory exclude and its no-mistakes gate"
+would then set up conventioner's task directory exclude, its gate scratch exclude and its no-mistakes gate"
   assert_contains "$output" "check: Daniel 1: 1password: "
 
   # Docker and the config are the stages' to install, not Daniel's.
