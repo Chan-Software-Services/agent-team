@@ -290,9 +290,10 @@ if ((retracting)); then
     -D "$scratch/headers" 2>"$scratch/error") ||
     call_failed retract "nothing was retracted" "no answer"
   bot=$(jq -r 'objects | .id | strings | select(test("^[0-9]+$"))' <<<"$bot" 2>/dev/null) || bot=''
-  [[ -n $bot ]] && jq -e --arg bot "$bot" 'objects | .author.id == $bot and (.attachments | arrays | length > 0)' \
-    <<<"$message" >/dev/null 2>&1 ||
+  if [[ -z $bot ]] || ! jq -e --arg bot "$bot" 'objects | .author.id == $bot and (.attachments | arrays | length > 0)' \
+    <<<"$message" >/dev/null 2>&1; then
     die "Discord does not show message $retract in $task's interview thread as the bot's own with images, so nothing was retracted"
+  fi
   discord_api "channels/$channel/messages/$retract" -X DELETE --max-time "$POST_TIMEOUT" \
     -D "$scratch/headers" >/dev/null 2>"$scratch/error" ||
     call_failed retract "nothing was retracted" "no answer"
