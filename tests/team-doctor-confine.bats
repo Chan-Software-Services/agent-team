@@ -1,10 +1,11 @@
 #!/usr/bin/env bats
 # team-doctor's confine line (bin/lib/doctor.d/093-confine.sh), on the machine
 # tests/helpers/doctor.bash builds: it runs the real pair, bin/lib/confine-session and the program
-# it writes, which runs bin/lib/confine-shell and bin/lib/confine.py, on this machine's kernel
-# for the pass, which is skipped, naming the ABI, where the kernel's Landlock is below 2, and,
-# since the wrapper has no seam, through tests/helpers/confine-seams.py in the wrapper's place
-# (CONFINE_TEST_ABI, CONFINE_TEST_FAIL) and a stubbed macOS for the warning and the failure.
+# it writes, which runs bin/lib/confine-shell and bin/lib/confine.py, with and without a role's
+# write set (bin/lib/confine-writes), on this machine's kernel for the pass, which is skipped,
+# naming the ABI, where the kernel's Landlock is below 3, and, since the wrapper has no seam,
+# through tests/helpers/confine-seams.py in the wrapper's place (CONFINE_TEST_ABI,
+# CONFINE_TEST_FAIL) and a stubbed macOS for the warnings and the failures.
 
 load helpers/common
 load helpers/doctor
@@ -18,11 +19,21 @@ setup() {
 # The kernel's Landlock ABI, as the wrapper reads it.
 abi() { python3 -I "$REPO_ROOT/bin/lib/confine.py" --abi; }
 
-# Skip a test that needs the domain on a machine without it.
+# Skip a test that needs the domain, or with writes the write domain, on a machine without it.
 needs_landlock() {
   local n
   n=$(abi)
   ((n >= 2)) || skip "this kernel's Landlock ABI is $n, below 2"
+}
+needs_writes() {
+  local n
+  n=$(abi)
+  ((n >= 3)) || skip "this kernel's Landlock ABI is $n, below 3"
+}
+
+# The confine line's pass on this kernel, ending with what it says of the builders: pass_line <end>
+pass_line() {
+  echo "PASS confine: Landlock ABI $(abi); a topic, planner and reviewer session's writes are held by the kernel (a planner's shell wrote its session tmp and was refused outside its write set); a builder's shell commands can run confined (a session's shell and prefix ran true in a sandbox worktree); $1"
 }
 
 # Puts tests/helpers/confine-seams.py where the doctor's checkout has the wrapper, loading the real
@@ -36,12 +47,12 @@ seams() {
 FIX="fix: bin/lib/confine-session's, bin/lib/confine-shell's and bin/lib/confine.py's own --help say what each needs"
 
 @test "the confine line passes with the kernel's ABI where the real pair runs a session's shell and prefix confined, and leaves no directory behind" {
-  needs_landlock
+  needs_writes
   tools_at arch
   # A task or a session named in the doctor's environment names no session tmp for its run.
   local task="T$((7100000000 + $$))"
   AGENT_TEAM_TASK=$task CLAUDE_CODE_SESSION_ID=abcdef0123456789 run_bin -0 team-doctor
-  assert_equal "$(line_of confine)" "PASS confine: Landlock ABI $(abi); a worker's shell commands can run confined (a session's shell and prefix ran true in a sandbox worktree); no project has confine on, so every worker runs on the text guard alone"
+  assert_equal "$(line_of confine)" "$(pass_line 'no project has confine on, so every builder runs on the text guard alone')"
   [[ ! -e /tmp/agent-team-$task && ! -e /tmp/agent-team-gate-abcdef01 && ! -e /tmp/agent-team-doctor ]]
   # Nothing under the home directory's ~/.config, and nothing left of the doctor's own scratch.
   [[ ! -e $HOME/.config/agent-team/confine ]]
@@ -51,7 +62,7 @@ FIX="fix: bin/lib/confine-session's, bin/lib/confine-shell's and bin/lib/confine
 }
 
 @test "a doctor scratch whose random name holds \"zsh\", which a session's shell path may not, is made again, so the confine line still passes" {
-  needs_landlock
+  needs_writes
   tools_at arch
   # mktemp's first scratch holds "zsh", as one in a few tens of thousands of its names does.
   shared_make mktemp-zsh <<'STUB'
@@ -69,36 +80,81 @@ STUB
   ln -f "$BATS_RUN_TMPDIR/shared/mktemp-zsh" "$BATS_TEST_TMPDIR/stubs/mktemp"
   run_bin -0 team-doctor
   [[ -e $BATS_TEST_TMPDIR/mktemp-zsh-made ]]
-  assert_equal "$(line_of confine)" "PASS confine: Landlock ABI $(abi); a worker's shell commands can run confined (a session's shell and prefix ran true in a sandbox worktree); no project has confine on, so every worker runs on the text guard alone"
+  assert_equal "$(line_of confine)" "$(pass_line 'no project has confine on, so every builder runs on the text guard alone')"
   [[ ! -e ${TMPDIR:-/tmp}/tmp.96tSnTzshi ]]
 }
 
-@test "the confine line's pass names the projects whose workers run confined, those with confine on" {
-  needs_landlock
+@test "the confine line's pass names the projects whose builders run confined, those with confine on" {
+  needs_writes
   tools_at arch
   local project
   for project in $(TEAM_HOME=$TEAM_HOME "$CODE_CHECKOUT/bin/team-project" --list); do
     sed -i "s/^\\[$project\\]\$/&\\nconfine = \"on\"/" "$TEAM_HOME/projects.toml"
   done
   run_bin -0 team-doctor
-  assert_equal "$(line_of confine)" "PASS confine: Landlock ABI $(abi); a worker's shell commands can run confined (a session's shell and prefix ran true in a sandbox worktree); confine is on for $(TEAM_HOME=$TEAM_HOME "$CODE_CHECKOUT/bin/team-project" --list | paste -sd, | sed 's/,/, /g')"
+  assert_equal "$(line_of confine)" "$(pass_line "confine is on for $(TEAM_HOME=$TEAM_HOME "$CODE_CHECKOUT/bin/team-project" --list | paste -sd, | sed 's/,/, /g'), whose builders run confined")"
 }
 
-@test "the confine line warns, with no fix, on macOS and on a kernel with no Landlock or ABI 1" {
+@test "the confine line warns, with no fix, that both forms are off on macOS and on a kernel with no Landlock or ABI 1" {
   tools_at arch
   seams
+  local off="so its workers run on the text guard alone: the kernel holds neither a builder's removes nor a topic, planner or reviewer session's writes (bin/lib/confine.py)"
   CONFINE_TEST_ABI=0 run_bin -0 team-doctor
-  assert_equal "$(line_of confine)" "WARN confine: this machine has no Landlock (ABI 0), so its workers run on the text guard alone (bin/lib/confine.py)"
+  assert_equal "$(line_of confine)" "WARN confine: this machine has no Landlock (ABI 0), $off"
   CONFINE_TEST_ABI=1 run_bin -0 team-doctor
-  assert_equal "$(line_of confine)" "WARN confine: this machine has no Landlock (ABI 1), so its workers run on the text guard alone (bin/lib/confine.py)"
+  assert_equal "$(line_of confine)" "WARN confine: this machine has no Landlock (ABI 1), $off"
   CONFINE_TEST_ABI=0 run_bin -0 --separate-stderr team-doctor --json
   jq -e '.[] | select(.check == "confine") | .verdict == "WARN" and .fix == ""' <<<"$output"
   # macOS, whatever the kernel under the test.
   on_macos
   tools_at macos
   run_bin -0 team-doctor
-  assert_equal "$(line_of confine)" "WARN confine: this machine has no Landlock (ABI 0), so its workers run on the text guard alone (bin/lib/confine.py)"
+  assert_equal "$(line_of confine)" "WARN confine: this machine has no Landlock (ABI 0), $off"
   grep -qF 'Where the kernel has no Landlock' "$REPO_ROOT/bin/lib/confine.py"
+}
+
+@test "the confine line warns, with no fix, at ABI 2, where a builder's removes are held but a topic, planner or reviewer session's writes are not" {
+  needs_landlock
+  tools_at arch
+  seams
+  CONFINE_TEST_ABI=2 run_bin -0 team-doctor
+  assert_equal "$(line_of confine)" "WARN confine: Landlock ABI 2 cannot hold writes: topic, planner and reviewer sessions run on the text guard for writes, the kernel holding only their removes and renames; a builder's shell commands can run confined (a session's shell and prefix ran true in a sandbox worktree); no project has confine on, so every builder runs on the text guard alone"
+  CONFINE_TEST_ABI=2 run_bin -0 --separate-stderr team-doctor --json
+  jq -e '.[] | select(.check == "confine") | .verdict == "WARN" and .fix == ""' <<<"$output"
+  assert_equal "$(find "${TMPDIR:-/tmp}" -maxdepth 4 -name confine-home -user "$(id -un)" 2>/dev/null)" ""
+}
+
+@test "the confine line fails when a planner's shell writes outside its write set, as where the domain is never entered" {
+  needs_writes
+  tools_at arch
+  # The doctor's wrapper says this kernel's ABI but runs each command as ABI 0 would, unconfined.
+  rm "$CODE_CHECKOUT/bin/lib/confine.py"
+  cat >"$CODE_CHECKOUT/bin/lib/confine.py" <<'PY'
+import importlib.util, os, sys
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("confine", os.environ["CONFINE_REAL"])
+confine = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(confine)
+if "--abi" not in sys.argv:
+    confine.abi = lambda: 0
+sys.exit(confine.main(sys.argv[1:]))
+PY
+  export CONFINE_REAL=$REPO_ROOT/bin/lib/confine.py
+  run_bin -1 team-doctor
+  assert_contains "$(line_of confine)" "FAIL confine: a planner's shell wrote "
+  assert_contains "$(line_of confine)" "/confine-home/outside, outside its write set, so the kernel does not hold a topic, planner or reviewer session's writes; $FIX"
+  assert_equal "$(find "${TMPDIR:-/tmp}" -maxdepth 4 -name confine-home -user "$(id -un)" 2>/dev/null)" ""
+}
+
+@test "the confine line fails with the kernel's refusal when a planner's shell cannot write its own session tmp" {
+  needs_writes
+  tools_at arch
+  # The doctor's write sets name no session tmp.
+  sed -i '/ dir @SESSION_TMP@$/d' "$CODE_CHECKOUT/bin/lib/confine-writes"
+  run -1 grep ' dir @SESSION_TMP@$' "$CODE_CHECKOUT/bin/lib/confine-writes"
+  run_bin -1 team-doctor
+  assert_contains "$(line_of confine)" "FAIL confine: "
+  assert_contains "$(line_of confine)" "/confine-home/tmp/inside: Permission denied; $FIX"
 }
 
 @test "the confine line fails with the wrapper's last line when it cannot enter the domain where Landlock is" {
@@ -145,7 +201,7 @@ STUB
 
 @test "team-doctor --help lists the confine line after the guard hooks line" {
   run_bin -0 team-doctor --help
-  assert_contains "$output" "  confine       Whether this machine's workers can have the kernel layer under the text guard:"
+  assert_contains "$output" "  confine       Whether this machine's workers can have the kernel layer under the text guard,"
   local guard confine records
   guard=$(grep -n '^  guard hooks ' <<<"$output" | cut -d: -f1)
   confine=$(grep -n '^  confine ' <<<"$output" | cut -d: -f1)

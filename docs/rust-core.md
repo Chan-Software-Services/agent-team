@@ -375,7 +375,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 ### Platform
 
 - **Purpose**: everything the operating system does for the team, so no command asks which system it runs on.
-- **Operations**: the process primitive (spawn a process tree in a directory, an environment, a confinement and a limit; signal it; wait and reap it); confinement (file-system roots and denies); resource limits and the heavy-run lock; the service lifecycle of `teamd` (install, start, stop, status); the local socket, with the peer's credentials; paths (config, data, state, runtime, temp); secrets (a `SecretStore` over the OS keychain, with the 1Password restore as a separate provider); locks and file semantics (atomic append and rename, advisory locks, `fsync`, watching a file); the machine's readings (memory, load); and finding a program the team runs, such as Chrome.
+- **Operations**: the process primitive (spawn a process tree in a directory, an environment, a confinement and a limit; signal it; wait and reap it); confinement (file-system write sets and roots, per role within its task, as `team-model` data, and denies); resource limits and the heavy-run lock; the service lifecycle of `teamd` (install, start, stop, status); the local socket, with the peer's credentials; paths (config, data, state, runtime, temp); secrets (a `SecretStore` over the OS keychain, with the 1Password restore as a separate provider); locks and file semantics (atomic append and rename, advisory locks, `fsync`, watching a file); the machine's readings (memory, load); and finding a program the team runs, such as Chrome.
 - **Adapters**: Linux now (systemd user units and scopes, cgroups, Landlock, `/proc`); macOS at step 7 (launchd and its limits); Windows later, the trait naming its terms now.
 - **The fake**: a process table and a file tree in a temporary directory, which records each spawn and enforces the roots it is given.
 - **The contract tests**: an append is atomic and survives a kill; a lock excludes; a spawned tree is signalled and reaped whole; a confined process is refused outside its roots wherever the report says roots are enforced; the socket names its peer.
@@ -701,7 +701,7 @@ Each choice still open, with the step that needs it and who decides:
 | Whether the tiers move to Cedar | 5 | Daniel, only if they outgrow a `match` |
 | Where a guard of one door's tools lives | 6 | Step 6's planner |
 | How a successor `teamd` meets a lease its predecessor still holds while draining | 7 | Daniel, from the Quint spec's result |
-| How macOS workers are confined | 7 and 8 | Daniel, after research |
+| How macOS workers are confined; the write sets are platform-neutral data, so its backend enforces the same sets | 7 and 8 | Daniel, after research |
 | How the sessions with no task (the coordinator and the assistant) are confined | 8 | Daniel |
 | Whether a harness can run on the Claude subscription | after the core | The reviewer pilot's result |
 | Which of the 16 interface proposals Daniel keeps | after the core | Daniel |
@@ -827,6 +827,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/hooks/git/pre-merge-commit` | `team-guard` | `vcs` | 8 | |
 | `bin/hooks/git/pre-push` | `team-guard` | `vcs` | 8 | |
 | `bin/hooks/lease-fence` | `team-guard` | `harness` | 7 | The fence |
+| `bin/hooks/ledger-relay` | `teamd` | `api` | 3 | Replaced by the API's claims |
 | `bin/hooks/ops-log` | `harness-claude-code` | `harness` | 5 | |
 | `bin/hooks/records-git/pre-commit` | `team-guard` | `vcs` | 8 | |
 | `bin/hooks/scratch-only-edits` | `team-guard` | `harness` | 8 | Confinement's roots take its place |
@@ -844,6 +845,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | - | - | - | - | - |
 | `bin/lib/advisory-checks` | `team-model` | `vcs` | 5 | Config: the checks no merge waits on |
 | `bin/lib/branch-names.jq` | `team-core` | `none` | 5 | `team-open`'s and `team-queue`'s branch and file name checks |
+| `bin/lib/broker_rules.py` | `team-guard` | `harness` | 8 | What the kernel cannot hold: brokers |
 | `bin/lib/capacity.jq` | `team-core` | `platform` | 5 | The admission rule and its readings |
 | `bin/lib/channel-access.sh` | `door-discord` | `api` | 4 | |
 | `bin/lib/chrome.sh` | `team-platform` | `platform` | 8 | The trait here, each OS's path in its own crate |
@@ -854,7 +856,8 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/confine-roots` | `team-platform-linux` | `platform` | 5 | Config: the shared roots |
 | `bin/lib/confine-session` | `harness-claude-code` | `harness`, `platform` | 5 | How the adapter puts a session's shell in its confinement |
 | `bin/lib/confine-shell` | `harness-claude-code` | `harness`, `platform` | 5 | |
-| `bin/lib/confine.py` | `team-platform-linux` | `platform` | 5 | Landlock |
+| `bin/lib/confine-writes` | `team-model`, `team-platform-linux` | `platform` | 5 | Config: each role's write set |
+| `bin/lib/confine.py` | `team-platform-linux` | `platform` | 5 | Landlock: removes, and writes for a write set |
 | `bin/lib/context-mark` | `team-model` | `harness` | 5 | Config: the builders' context mark, their auto-compaction window and the fix round's mark |
 | `bin/lib/context-mark.sh` | `retires` | `none` | 5 | Its reader |
 | `bin/lib/data-check` | `team-guard` | `none` | 8 | |
@@ -877,6 +880,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/kill_rules.py` | `team-guard` | `harness` | 8 | |
 | `bin/lib/launch.sh` | `harness-claude-code` | `harness` | 5 | |
 | `bin/lib/ledger-contract.json` | `team-model` | `none` | 2 | Becomes the event enum; a schema is generated from it |
+| `bin/lib/ledger-relay.sh` | `teamd` | `api` | 3 | Replaced by the API's claims |
 | `bin/lib/ledger.jq` | `team-model` | `none` | 2 to 5 | The read model; the oracle until each read model's step deletes its part |
 | `bin/lib/lifecycle.json` | `team-model` | `none` | 2 | The lifecycle table |
 | `bin/lib/messages.jq` | `retires` | `none` | 3 | Once a worker's message is a report; its `message_carried`, the tickets a PR carried, moves to the PR report's handling |
@@ -1044,7 +1048,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `~/.config/agent-team/stack.json` | the machine | `team-core` | `stacks` | 5 | Config |
 | `~/.config/agent-team/review-app.pem` | the machine | `vcs-github` | `vcs` | 5 | A secret |
 | `~/.config/agent-team/gh-worker/` | the machine | `vcs-github` | `vcs` | 3 | The worker login |
-| `~/.config/agent-team/confine/` | the machine | `harness-claude-code` | `harness`, `platform` | 5 | Each confined session's roots |
+| `~/.config/agent-team/confine/` | the machine | `harness-claude-code` | `harness`, `platform` | 5 | Each confined session's roots, write set and wrappers |
 | `~/.local/state/agent-team/` | the machine | `team-platform` (paths), `teamd` | `platform` | 3 | The machine's state: the lease, the health record, `teamd`'s log, quota and uptime readings, locks; its `notices.json` and inbox become projections at step 4 |
 | `settings/*.json` | the code | `harness-claude-code` | `harness` | 8 | Workers' Claude Code settings: the adapter's render-config writes them once the deny rules are deleted |
 | `coordinator.settings.json`, `assistant.settings.json`, `assistant-read.settings.json` | the code | `harness-claude-code` | `harness` | 8 | |

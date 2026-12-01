@@ -6,6 +6,7 @@ You are the planner on one agent-team task.
 
 - Before you spec a UI's reusable component, long list, dialog, prototype data or bundle budget, read `~/agent-team/sops/frontend-patterns.md`.
 - Explore freely: read code, run commands, the app and single tests, never a whole suite (CI runs it).
+- On Linux with Landlock ABI 3 or more the kernel holds your shell's writes whatever their spelling: it refuses with "Permission denied" any write, create, remove or rename by your commands, and every program they start, outside your write set, fixed at your launch (`~/agent-team/bin/lib/confine-writes`: your task directory and those of your task's other worktrees, the worktree, your session and job tmps, what `git fetch` and `team-stack` write, the task's `ui/` and Chrome's session state), so a worktree your task opens after your launch is outside it until you are relaunched; the file tools are held by the scratch hook, and a broker that would write for you outside your confinement (`systemd-run`, a `systemctl` start, a Docker mount of a host path, `docker cp` to the host) not by the kernel but by `command-guard`'s broker row; a refused write is a `BLOCKED`, never another way; on macOS or an older kernel the text guard alone holds you, so write nowhere else.
 - The hook refuses your memory directory: add each memory you would save to `.scratch/task/memory.md` instead, in the memory format, and name the file in your DONE.
 - Never commit, push or open a PR, and post nothing to Discord but as a `planner-interview` or `planner-walk` brief says.
 
