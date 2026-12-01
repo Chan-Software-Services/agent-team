@@ -669,6 +669,31 @@ posted the overnight progress digest due 2026-11-25 06:00 Asia/Taipei, late: htt
   assert_equal "$(new_digests | jq -c '[.state, .messages]' | paste -sd ' ')" '["posting",null] ["posting",null] ["posted",["1569000000000000002"]]'
 }
 
+@test "a digest posted by a holder that died before its lines reached origin is not posted again by the next holder" {
+  run_views
+  tuesday_posted
+  TEAM_DIGEST_NOW=$AT_0600 run_bin -0 team-digest run
+  # The team home as origin holds it after a steal: team-inbox pushed waiting.json at once, with
+  # its post in #assistant at 06:00:05, and digests.jsonl's two lines waited for a checkpoint that
+  # never came.
+  jq '.posted.at = "2026-11-24T22:00:05Z"' "$TEAM_HOME/waiting.json" >"$BATS_TEST_TMPDIR/waiting.json"
+  cp "$BATS_TEST_TMPDIR/waiting.json" "$TEAM_HOME/waiting.json"
+  head -n 3 "$TEAM_HOME/assistant/digests.jsonl" >"$BATS_TEST_TMPDIR/tuesday"
+  cp "$BATS_TEST_TMPDIR/tuesday" "$TEAM_HOME/assistant/digests.jsonl"
+  TEAM_DIGEST_NOW=$((AT_0600 + 600)) run_bin -0 --separate-stderr team-digest run
+  assert_equal "$stderr" ""
+  assert_equal "$output" "skipped the overnight progress digest due 2026-11-25 06:00 Asia/Taipei: covered by the digest posted 2026-11-24T22:00:05Z"
+  assert_equal "$(inbox_calls | grep -c '^POST ')" 1
+  assert_equal "$(new_digests)" '{"slot":"2026-11-24T22:00:00Z","skipped":"covered by the digest posted 2026-11-24T22:00:05Z"}'
+
+  # A post in #coordinator covers no digest slot.
+  cp "$BATS_TEST_TMPDIR/tuesday" "$TEAM_HOME/assistant/digests.jsonl"
+  jq '.posted.channel = "1550000000000000099"' "$BATS_TEST_TMPDIR/waiting.json" >"$TEAM_HOME/waiting.json"
+  TEAM_DIGEST_NOW=$((AT_0600 + 900)) run_bin -0 --separate-stderr team-digest run
+  assert_equal "$(inbox_calls | grep -c '^POST ')" 2
+  assert_equal "$(new_digests | jq -r .state | paste -sd ' ')" "posting posted"
+}
+
 @test "a post Discord refuses exits 1, or 75 on a 429, leaving the posting for the next run; so does an unreadable #assistant" {
   run_views
   tuesday_posted

@@ -64,7 +64,8 @@ Each run, in order:
 2. With no `assistant/digest.json` it does nothing; a bad one fails the step, said once an hour so the log is not flooded, and at once when it breaks again after a good run.
 3. It reads the slots of the last 24 hours against `assistant/digests.jsonl` in the team home, where a slot is its UTC instant, such as `2026-11-24T22:00:00Z`.
    A slot with a `posted` or `skipped` line is done.
-4. The due slot is the latest open slot at most 3 hours past whose instant is not before the latest `posted` line's `at`.
+4. The due slot is the latest open slot at most 3 hours past whose instant is not before the latest `posted` line's `at`, or the time of `waiting.json`'s post when that went to `#assistant`.
+   `team-inbox` pushes `waiting.json` at each post while these lines wait for a checkpoint, so after a holder dies and the lease is stolen, that post may be the only record of a digest that went.
 5. Every other open slot with no line at all gets a `skipped` line and one log line: "missed by over 3 h" when more than 3 hours past, "covered by the digest posted <at>" when a digest went after it, else "a later slot came due".
 6. When the due slot has a `posting` line with no `posted` after it, a run stopped mid-post: it reads `#assistant`'s latest 50 messages, and the bot's message whose first line is that posting's `head` is the post, recorded as `posted` with nothing posted again.
    When Discord cannot be read the step fails and posts nothing, so the next run looks again.
@@ -73,10 +74,10 @@ Each run, in order:
 8. On success it appends a `posted` line with the message ids, and logs "posted the <label> digest due <date> <HH:MM> <zone>: <link>".
    When Discord refuses the post, the step fails (exit 75 on a 429, else 1) and the `posting` line stays for the next run.
 
-So a slot posts at most once, across crashes and a lease handoff, since every holder reads the same `assistant/digests.jsonl`:
+So a slot posts at most once, across crashes, a lease handoff and a steal, since every holder reads the same `assistant/digests.jsonl` and `waiting.json`:
 
 - Missed: a slot more than 3 hours past is skipped, never posted, so a machine that was off all night posts one late digest, never three.
-- Duplicate: a slot with a `posted` line, or covered by a later `posted` line, is never posted, so a zone change in `assistant/digest.json` posts no twin of a slot it moves.
+- Duplicate: a slot with a `posted` line, or covered by a later `posted` line or `#assistant` post in `waiting.json`, is never posted, so a zone change in `assistant/digest.json` posts no twin of a slot it moves.
 - A late digest's head says so: `... 08:59 Asia/Taipei (late: due 06:00)`.
 
 The step's log lines are in `~/.local/state/agent-team/heartbeat.log` as `digest: ...`, and 12 failed runs in a row are the `step-digest` alert.
