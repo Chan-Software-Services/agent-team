@@ -93,13 +93,17 @@ library's ledger_append spools to, and each name and value of the file's env obj
 value the empty string, beside TMPDIR; the wrapper's own variables win over an env name of theirs.
 Each is set before the domain and is only informational to the command, never a root.
 The write domain's claim: a topic, planner or reviewer session changes nothing outside the
-write set its launcher wrote; its session file and its program bash, under
-~/.config/agent-team, are in no set, since no entry may be under a directory of kept.
+write set its launcher wrote, though a later program that runs outside the domain may act on what
+it changed inside it (below); its session file and its program bash, under ~/.config/agent-team,
+are in no set, since no entry may be under a directory of kept.
 Not held: a broker outside the domain, which writes the host for
 the session wherever it is asked (systemd-run, the Docker daemon's bind mounts and docker cp,
 ssh), since connecting to a Unix socket by path is no Landlock right, and which the command-guard
-rows refuse instead; signals; whatever the command does inside its set; and macOS, which has no
-Landlock and runs on the text guard alone.
+rows refuse instead; signals; whatever the command does inside its set, which includes two things
+a later program outside the domain trusts: the worktree's .git file, which names the git
+directory, with its config and hooks, that any later git run in the worktree uses, and the
+remote-tracking refs under refs/remotes, which a later caller that does not fetch first takes as
+the remote's; and macOS, which has no Landlock and runs on the text guard alone.
 The write domain needs ABI 3 (TRUNCATE): on ABI 2 a session file with writes enters the
 remove-only domain from the roots above, and stderr says "confine: this kernel's Landlock (ABI
 2) cannot hold writes, so this command's writes are held by the text guard alone", once per
