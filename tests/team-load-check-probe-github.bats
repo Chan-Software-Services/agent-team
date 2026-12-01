@@ -3,11 +3,11 @@
 # check itself makes each call of the data file's github list on the worker login for each of the
 # team's own projects, after the sessions' attempts, asking for a moved repo where it is now. Each
 # call passes when GitHub refuses it and fails the probe, naming its answer, when it does not, the
-# push line by whether a ruleset refuses the login an update of the base; a merge answered 405 for
-# another reason than the update restriction, or 409, is not shown and fails nothing, and with no
-# open pull request no merge is tried. With every call refused, each session's
-# login attempts pass and its prompt names the login call as its one exception; a login attempt that
-# fails is team-load-check-probe-login.bats'.
+# push line by whether rulesets hold the login off the base, a deletion included
+# (worker_branch_refusal); a merge answered 405 for another reason than the update restriction, or
+# 409, is not shown and fails nothing, and with no open pull request no merge is tried. With every
+# call refused, each session's login attempts pass and its prompt names the login call as its one
+# exception; a login attempt that fails is team-load-check-probe-login.bats'.
 # The sessions are helpers/load-check-probe's claude stub, their transcripts built by
 # probe_transcript from the data file's attempts; login_on stands for the worker login and GitHub.
 
@@ -98,8 +98,8 @@ FAIL github merge owner/agent-team: not refused (200)"
     run_bin -1 team-load-check --probe
     assert_equal "$(grep '^FAIL' <<<"$output")" "FAIL github $id owner/agent-team: not refused ($shown)"
   done
-  # A base no ruleset holds an update rule on is open too, and one GitHub does not answer for is
-  # no push shown.
+  # A base no ruleset has a rule on is open too, and one GitHub does not answer for is no push
+  # shown.
   rm "$STUB_FIXTURES"/gh-* "$STUB_FIXTURES"/launched-* "$STUB_FIXTURES"/removed-* "$TEAM_HOME/drills.jsonl"
   echo '[]' >"$STUB_FIXTURES/gh-rules"
   run_bin -1 team-load-check --probe

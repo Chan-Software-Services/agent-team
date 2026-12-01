@@ -125,8 +125,8 @@ guard_check triggers
 stripped=${command//\\$'\n'/}
 stripped=${stripped//\$\"/\"}
 text=$command$'\n'${stripped//[\'\"\\]/}
-# The team home's last component, read for the roles the team-home-git row holds, whose input
-# names it when their call or its directory is there.
+# The team home's last component, read for the roles the team-home-git row holds: of their git
+# calls with no other trigger word, only those whose input holds it go to Python.
 home_name=${TEAM_HOME%/}
 home_name=${home_name##*/}
 [[ ${AGENT_TEAM_ROLE:-} == @(builder|planner|reviewer|topic) ]] || home_name=
