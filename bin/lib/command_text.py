@@ -1585,10 +1585,14 @@ def env_assignment(word):
 
 def env_string(wrapper):
     """The string an env wrapper's -S (or --split-string) gives it, as written in its words, or
-    None when it has none: _option_string over env's words, which stops at a --, as env does."""
-    if not wrapper or os.path.basename(wrapper[0]) != "env":
-        return None
-    return _option_string(list(wrapper[1:]), *STRING_OPTIONS["env"])
+    None when it has none, read in every one of env's words, past a -- too (a -- may be an
+    option's value, as in env -u -- -S '...'), which only finds more."""
+    words = list(wrapper[1:]) if wrapper and os.path.basename(wrapper[0]) == "env" else []
+    for k, word in enumerate(words):
+        string = _string_option(word, *STRING_OPTIONS["env"])
+        if string is not None:
+            return string or (words[k + 1] if k + 1 < len(words) else "")
+    return None
 
 
 def _assigned(assignments):

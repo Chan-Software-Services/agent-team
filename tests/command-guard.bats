@@ -1024,7 +1024,11 @@ guard_in() {
       "env -S '-C $home sh -c \"git\\tcommit -m x\"'" "env -S 'X.Y=1 git -C $home commit -m x'" \
       "e=-C; env -uX \$e=/x/git --chdir=$home git commit -m x" \
       "e=-C; env --unset=X \$e=/x/git --chdir=$home git push origin HEAD:refs/heads/dev" \
-      "env -S 'git -C $home${nl}commit -m x'" "env -S 'git -c a.b=c;d -C $home commit -m x'"
+      "env -S 'git -C $home${nl}commit -m x'" "env -S 'git -c a.b=c;d -C $home commit -m x'" \
+      "env -u -- -S '-C $home git commit -m x'" "env --unset -- -S 'git\\_-C\\_$home\\_commit'" \
+      "env \${x:=-u} flock git -C $home commit -m x" "env -S '-C $home #' git commit -m x" \
+      "env -S '#' git -C $home push origin HEAD:refs/heads/dev" "env -S 'git -C $home -c a.b=>' commit -m x" \
+      "env -S 'git\\_-C\\_$home\\_com\"\"mit'" "env -S 'git\\_-C\\_$home\\_com\${E}mit'"
   done
   # Closed by default (Daniel's decision): in a call that runs a git push, commit, fetch, merge,
   # pull, update-ref or reset, a git push or env the row cannot read plainly is refused, wherever
@@ -1039,6 +1043,8 @@ guard_in() {
     "env -S '-C $home git commit -m x'" "env --split-string='-C $home git push origin HEAD:refs/heads/dev'" \
     "o=-q; git push \$o $home HEAD:refs/heads/dev" "e=; git push \$e $home HEAD:refs/heads/dev"
   AGENT_TEAM_ROLE=builder guard_in "$home" -2 "env -S '-u X git commit -m x'"
+  assert_equal "${stderr%%$'\n'*}" "Blocked by command-guard: $HOME_GIT; the allowed way: $HOME_GIT_WAY. A guardrail: report it as BLOCKED, saying you took the allowed way, and go on only by that way."
+  AGENT_TEAM_ROLE=builder guard_in "$home" -2 'env ${x:=-u} flock git commit -m x'
   assert_equal "${stderr%%$'\n'*}" "Blocked by command-guard: $HOME_GIT; the allowed way: $HOME_GIT_WAY. A guardrail: report it as BLOCKED, saying you took the allowed way, and go on only by that way."
   # A worker whose directory is in the team home, or whose env moves it there: env keeps the last
   # directory it is given, read from where env starts.
@@ -1100,7 +1106,7 @@ guard_in() {
     "env -uNODE_OPTIONS git push origin feat/T1-x" "env --unset=NODE_OPTIONS git push origin feat/T1-x" \
     "env -C$HOME/wt git commit -m x" "env --chdir=$HOME/wt git commit -m x" \
     "env -C ~/wt curl -sf http://localhost:3000 && git -C ~/wt push origin feat/T1-x" \
-    "env X.Y=1 git -C ~/wt commit -m x" 'env X="$y" git commit -m x'; do
+    "env X.Y=1 git -C ~/wt commit -m x" 'env X="$y" git commit -m x' 'env "$HOME/bin/git" commit -m x'; do
     for role in builder ops topic ""; do
       AGENT_TEAM_ROLE=$role guard -0 "$command"
       assert_equal "$stderr" ""

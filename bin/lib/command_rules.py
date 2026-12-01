@@ -146,22 +146,26 @@ The rows, in order:
     holding an =, an assignment to env whatever its name, is never git, a value ending in /git among
     them) that runs git, a shell or a wrapper, or find, eval, su or script (GIT_RUNNERS; no curl or
     wget); any env -S string, whatever else it holds, that names git before a push, commit, fetch,
-    merge, pull, update-ref or reset, among its words or in a shell's string among them, split at
-    each of the shell's metacharacters (blanks, ; & | ( ) < >) and white space, quotes stripped and
-    each backslash escape read as a blank; a command right behind an env whose first word holds $ or
-    a backtick, or with such an assignment among env's words, before a git that names one of those
-    commands; an env with a directory that runs a shell, its string, the script it reads, a wrapper,
-    find, eval, su or script, rather than git itself; or one before git whose directory the guard
-    cannot read; what runs behind an env that empties the environment is left to login-emptied,
-    which refuses it. An absolute path is judged after a -C the guard cannot read. Reason: the team
-    home's records change only through the team's own scripts, which run git there in their own
-    processes, never in a Bash call's text, and the assistant's own commits. Its allowed way, chosen
-    for the command it refuses, the first in the walk's order: for a command it cannot read plainly,
-    write the git command plainly in a call of its own (HOME_GIT_WAY); for one it reads in or into
-    the team home, none. A path the guard cannot read in git's -C, --git-dir, --work-tree or a cd (a
-    substitution, a variable the call leaves unread, a relative path after a -C it cannot read) is
-    not judged, nor git's alias of one of those commands, a remote named for the team home's path, a
-    GIT_DIR exported by an earlier command, or another command that changes its refs.
+    merge, pull, update-ref or reset, among its words, the words after it or a shell's string among
+    them, split at each of the shell's metacharacters (blanks, ; & | ( ) < >) and white space,
+    quotes stripped at a part's ends and each backslash escape read as a blank; and, closed by
+    default, any call with an env holding a -S or --split-string option or such an assignment among
+    its words, read past a -- too, whose whole text names git before one of those commands, its
+    quotes removed wherever they stand, each backslash escape read as a blank and each ${...} kept
+    or taken out; a command right behind an env whose first word holds $ or a backtick, before a git
+    after it that names one of those commands; an env with a directory that runs a shell, its
+    string, the script it reads, a wrapper, find, eval, su or script, rather than git itself; or one
+    before git whose directory the guard cannot read; what runs behind an env that empties the
+    environment is left to login-emptied, which refuses it. An absolute path is judged after a -C
+    the guard cannot read. Reason: the team home's records change only through the team's own
+    scripts, which run git there in their own processes, never in a Bash call's text, and the
+    assistant's own commits. Its allowed way, chosen for the command it refuses, the first in the
+    walk's order: for a command it cannot read plainly, write the git command plainly in a call of
+    its own (HOME_GIT_WAY); for one it reads in or into the team home, none. A path the guard cannot
+    read in git's -C, --git-dir, --work-tree or a cd (a substitution, a variable the call leaves
+    unread, a relative path after a -C it cannot read) is not judged, nor git's alias of one of
+    those commands, a remote named for the team home's path, a GIT_DIR exported by an earlier
+    command, or another command that changes its refs.
   cd-secrets, for a session with a role: cd or pushd whose first operand, as written, holds
     .config/agent-team, or for a worker .claude/channels, or for the assistant whose last
     component is discord or discord-assistant. Reason: they hold the team's keys and the Discord
@@ -1069,24 +1073,49 @@ def _split_git(command):
 # too (a carriage return, a vertical tab, a form feed).
 SHELL_SPLIT = re.compile(r"[\s" + re.escape("".join(sorted(METACHARACTERS))) + "]+")
 
+
+# A ${...} in a call's text, which env -S puts nothing for when it names an unset variable.
+BRACED = re.compile(r"\$\{[^}]*\}")
+
+
+@functools.lru_cache(maxsize=None)
+def _call_names_home_git(text):
+    """Whether a call's whole text names git before a push, commit, fetch, merge, pull, update-ref
+    or reset, as _names_home_git splits it, each backslash escape read as a blank and its quotes
+    removed wherever they stand, both with each ${...} kept and with each taken out."""
+    unescaped = re.sub(r"\\.?", " ", text, flags=re.DOTALL)
+    return any(
+        _names_home_git([re.sub(r"[\'\"]", "", form)]) for form in (unescaped, BRACED.sub("", unescaped))
+    )
+
+
+def _marked_git(command, context):
+    """Closed by default: whether one of the command's env wrappers holds, in any of its words, a -S
+    or --split-string option (env_string) or a _hidden_assignment, in a call whose whole text names
+    a team home git command (_call_names_home_git), however env would split or expand it."""
+    marked = any(
+        wrapper and command_name(wrapper[0]) == "env"
+        and (env_string(wrapper) is not None or any(_hidden_assignment(word) for word in wrapper[1:]))
+        for wrapper in command.wrappers
+    )
+    return marked and _call_names_home_git(context.text)
+
+
 def _names_home_git(words):
     """Whether words, split into parts at each of the shell's metacharacters (blanks, ; & | ( ) <
-    >) and white space (SHELL_SPLIT; quotes stripped), name git before a push, commit, fetch,
+    >) and white space (SHELL_SPLIT; quotes stripped at a part's ends), name git before a push, commit, fetch,
     merge, pull, update-ref or reset."""
     parts = [part.strip("'\"") for word in words for part in SHELL_SPLIT.split(word) if part]
     return any(command_name(part) == "git" and set(parts[k + 1 :]) & HOME_GIT for k, part in enumerate(parts))
 
 
 def _dropped_git(command):
-    """Whether the command runs right behind an env with a word the shell may drop or turn into an
-    option, its first word holding $ or a backtick (e=; env -C X $e git commit) or one of env's
-    own words a _hidden_assignment (env ${x:=-C} X git commit), before a git among the command's
-    words that names one of the row's commands."""
+    """Whether the command runs right behind an env with a first word the shell may drop or turn
+    into an option (one holding $ or a backtick: e=; env -C X $e git commit), before a git after it
+    that names one of the row's commands; an env holding a _hidden_assignment is _marked_git's."""
     words, wrappers = command.words, command.wrappers
-    if not (words and wrappers and wrappers[-1] and command_name(wrappers[-1][0]) == "env"):
-        return False
-    hidden = "$" in words[0] or "`" in words[0] or any(_hidden_assignment(word) for word in wrappers[-1][1:])
-    return hidden and _names_home_git(words)
+    return bool(words and wrappers and wrappers[-1] and command_name(wrappers[-1][0]) == "env"
+                and ("$" in words[0] or "`" in words[0]) and _names_home_git(words[1:]))
 
 
 def _env_git(command):
@@ -1184,14 +1213,17 @@ def _team_home_git(command, context):
     """A git push, commit, fetch, merge, pull, update-ref or reset run in or at the team home (its
     directory, past a plain env's directory and each -C, its --git-dir, --work-tree, GIT_DIR or
     GIT_WORK_TREE), a git push into the team home's path, or, closed by default by Daniel's
-    decision, one the row cannot read plainly (_unreadable's env, _split_git's string, _dropped_git's word, a push that
-    is not plain, or whose repository it cannot read or reads as empty or an option), by any session
-    but the assistant, the team home's own writer by its role: a worker, a topic session and a gate
-    agent, which has no role, are held. One it reads in or into the team home names no allowed way;
+    decision, one the row cannot read plainly (_unreadable's env, _split_git's string, _dropped_git's
+    word, _marked_git's env, a push that is not plain, or whose repository it cannot read or reads
+    as empty or an option), by any session but the assistant, the team home's own writer by its
+    role: a worker, a topic session and a gate agent, which has no role, are held. One it reads in or into the team home names no allowed way;
     one it cannot read names HOME_GIT_WAY."""
-    if context.role == "assistant" or not _home_git(command) or not context.team_homes:
+    if context.role == "assistant" or not context.team_homes:
         return False
-    unread = _split_git(command) or _dropped_git(command) or _unreadable(context)
+    marked = _marked_git(command, context)
+    if not marked and not _home_git(command):
+        return False
+    unread = marked or _split_git(command) or _dropped_git(command) or _unreadable(context)
     for words in _git_heads(command):
         parts = _git_parts(words)
         if parts is None or parts[2] not in HOME_GIT:
