@@ -5,9 +5,10 @@
 # TEAM_GUARD_REPORT set, in the machine state the case names (tests/helpers/guard-corpus.bash).
 # A hook its expect names must exit 2 and end its stderr with its checks line and that outcome,
 # and its report line must agree; every other hook must pass in silence, a converted guard (one
-# with an injection file) writing a report of a pass. A gate agent's cases also run through the
-# opencode gate's plugin, bin/lib/opencode-guard.js, by tests/helpers/opencode-driver.mjs, and must
-# get command-guard's outcome there. Each refusal must still end with its checks line when python3
+# with an injection file) writing a report of a pass. A gate agent's cases whose input an opencode
+# call can carry (an object with a tool_name and a tool_input object) also run through the opencode
+# gate's plugin, bin/lib/opencode-guard.js, by tests/helpers/opencode-driver.mjs, and must get
+# command-guard's outcome there. Each refusal must still end with its checks line when python3
 # fails, when jq fails, and with no team home: the bash implementation's faults, which stay here,
 # out of the corpus. tests/fixtures/guard-corpus/README.md is the corpus's format; the tests below
 # also hold the corpus to it and to fixtures, and hold every guard hook entry of every settings
