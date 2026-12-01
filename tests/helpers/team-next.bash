@@ -317,6 +317,18 @@ outside_calls() {
     or (.[0] == "api" and (.[1] | test("/compare/|/branches/|/rulesets/[0-9]+$|/pulls/[0-9]+(/files)?$|/actions/runs[?](head_sha=|status=in_progress&)|/commits/[0-9a-f]+/(check-runs[?]|status([?]|$))"))) | not)'
 }
 
+# own_app: proj is the team's own project (its repo the code checkout's origin), with the reviewer
+# App on and team-review-check the stub, which keeps how many reviews the ledger held when called.
+own_app() {
+  code_checkout
+  git -C "${CODE_CHECKOUT:?}" remote set-url origin git@github.com:owner/proj.git
+  review_app_on
+  stub_script team-review-check <<'SH'
+grep -c '"event":"review"' "$TEAM_HOME/ledger.jsonl" >>"$STUB_FIXTURES/reviews-at-post"
+echo 4242
+SH
+}
+
 # second_repo: T7 also has a worktree in other, a second registered project the App posts nothing
 # for, with a builder there (b0000002) and a PR 4 ($url_other) at its head ($head_other), not
 # logged yet.

@@ -85,6 +85,15 @@
 # default, the settings' word, when no line names one; a models.toml that does not read is said on
 # stderr, the open going on with default. It goes only with a new task (a usage error with --add,
 # --resume or --ticket).
+# A new task and --add also refuse, before anything is taken, a name that a Bash deny rule of the
+# workers' settings matches as Claude Code does, since every worker call naming it would be refused:
+# first the --queued file's name (a read of tasks/queued/<file>), then the slug and the branch it
+# makes (a push of the branch, a read of its ref, and a read of a queued file called by the slug, a
+# number not yet claimed standing as T<n>). The rules are those of settings/worker.json and of each
+# other role's file in settings/ but topic.json, which stands in their place for a new topic. The
+# refusal names the rule, with a name without its word when there is one (bin/lib/branch-names.jq);
+# a rule that would refuse those commands whatever they named counts for none. --resume and --ticket
+# take the branch the task has. Deny rules that cannot be read refuse the open.
 # Prints the task's facts as JSON; the project's other open tasks go to stderr, each with the files
 # its branch changes against the base (git diff --name-only origin/<base>...<branch>, origin's
 # branch when pushed, else the local one), or "no branch yet". Exit 75 when a new task has no room
@@ -314,11 +323,7 @@ if [[ -n $queued_given ]]; then
   if [[ -z $project ]]; then
     project=$item_project
     if [[ $item_size == S ]]; then path=small type=fix; else path=feature type=feat; fi
-    slug=${queued_file%.md}
-    if ((${#slug} > 40)); then
-      slug=${slug:0:41}
-      if [[ ${slug:40} == - ]]; then slug=${slug:0:40}; else slug=${slug:0:40} slug=${slug%-*}; fi
-    fi
+    slug=$(jq -rn -L "$TEAM_LIB" --arg file "$queued_file" 'include "branch-names"; queued_slug($file)')
     [[ $slug =~ ^[a-z0-9]+(-[a-z0-9]+)*$ && ${#slug} -le 40 ]] ||
       die "the slug \"$slug\" from $queued_file is not lower-case kebab case of at most 40 characters; give every argument: team-open --queued $queued_file <project> <path> <type> <slug> <title...>"
     title=${item_title:-$item_summary}
@@ -332,6 +337,28 @@ if [[ -z $resume && -z $ticket ]]; then
     usage_error "type must be feat, fix, docs, chore, build, ci, test, refactor, perf or research, got '$type'"
   [[ $slug =~ ^[a-z0-9]+(-[a-z0-9]+)*$ && ${#slug} -le 40 ]] ||
     usage_error "slug must be lower-case kebab case of at most 40 characters, got '$slug'"
+  # A name a worker deny rule matches is refused before anything is taken (see the header). An
+  # unclaimed number stands as T<n>.
+  code=$(dirname "$bin")
+  topic_rules=false
+  [[ $path != topic ]] || topic_rules=true
+  denied=$(jq -rn -L "$TEAM_LIB" --argjson topic "$topic_rules" --arg type "$type" --arg task "${task:-T<n>}" \
+    --arg slug "$slug" --arg file "${queued_given:+$queued_file}" '
+    include "branch-names";
+    deny_rules($topic) as $rules
+    | ($file | rtrimstr(".md")) as $name
+    | (if $file == "" then null else refusing_file($rules; $name) end) as $by_file
+    | if $by_file != null then
+        $by_file
+        | "\(rule_label) matches a command naming tasks/queued/\($file), so its workers would be refused every such call; \(rename_advice($rules; $type; $task; $name))"
+      else
+        refusing_slug($rules; $type; $task; $slug) // empty
+        | "\(rule_label) matches a command naming the branch \(branch_name($type; $task; $slug)), so its workers would be refused every such call, the push included; "
+          + (suggested_slug($rules; $type; $task; $slug)
+            | if . == null then "give another slug" else "give a slug without it, such as \"\(.)\"" end)
+      end' \
+    "$code"/settings/*.json) || die "cannot read the workers' deny rules in $code/settings"
+  [[ -z $denied ]] || die "$denied"
 fi
 
 # team-project refuses a broken registry itself, with every problem on stderr.

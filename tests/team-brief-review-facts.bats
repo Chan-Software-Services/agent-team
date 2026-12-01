@@ -549,7 +549,7 @@ review() {
   run_bin -0 team-brief T14 verify --name verify --set pr="$pr" --set head="$head14" --set findings=2
   assert_contains "$(<"$TEAM_HOME/tasks/T12/brief-rereview.md")" "No PR yet: reviewed at"
   assert_contains "$(<"$TEAM_HOME/tasks/T12/brief-verify.md")" "No PR yet: reviewed at"
-  local rule="Name each listed dependency in \`review.md\` with its version; one \`spec.md\` does not name is a plain \`note\` of scope \`change\`, which goes back: the builder removes it, or the PR records Daniel's decision to keep it."
+  local rule="Name each listed dependency in \`review.md\` with its version; one \`spec.md\` does not name is \`blocking\`: the builder removes it, or the PR records Daniel's decision to keep it."
   local first="An assertion, test or check the change loosens counts as dropped too (a wider match or tolerance, a test marked to fail, retry or run less, a check turned off), every commit on the branch included, whoever made it: name each dropped test and each loosening in \`review.md\` with the reason the change gives for it; one with no reason is **blocking**"
   for brief in "$TEAM_HOME"/tasks/T1[24]/brief-*.md; do
     template=${brief##*brief-}
