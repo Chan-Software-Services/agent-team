@@ -345,7 +345,17 @@
 #                     that is older than the ledger or a list team-inbox reads, as after an inbox
 #                     step that failed once one of them changed) fails its
 #                     own step alone, never the run, so 12 runs in a row are the step-threads alert.
-#              finished  On the holder, after the threads step, every run, whatever the level and
+#              digest  On the holder, after the threads step, every run: team-digest run, which
+#                     posts the posted digest's due slot in #assistant once (bin/team-digest's
+#                     header and sops/digest.md say how) and does nothing with no
+#                     assistant/digest.json. Each line it prints is logged ("digest: posted the
+#                     check-in digest due 2026-11-15 12:00 UTC: <link>", "digest: skipped the ...
+#                     digest due ...: missed by over 3 h"), and a quiet run logs nothing. It is
+#                     stopped after 120 s, killed 10 s later ("digest: failed: timed out after 120
+#                     s"), and a run that fails (Discord refusing the post, a bad schedule, said
+#                     once an hour) fails its own step alone, never the run, so 12 runs in a row
+#                     are the step-digest alert.
+#              finished  On the holder, after the digest step, every run, whatever the level and
 #                     budget: claude stop (30 s, killed 10 s later) of each finished session of
 #                     every open task, the idle live session of a launch whose work is handed on
 #                     (plan_tasks' finished in bin/lib/ledger.jq, the predicate team-worker and the
@@ -395,8 +405,8 @@
 #            the current step (whose pr conditions ask GitHub) after 120 s, the queue step (whose
 #            commit pushes) after 60 s, the uptime step after 180 s, the quota step's usage read
 #            after 60 s (logged as "quota: usage read timed out after 60 s", failing nothing) and
-#            its status after 60 s, the github step's read after 20 s, the tmp step and the threads
-#            step after 120 s, the disk step after 180 s, each reading and the place after 60 s, the
+#            its status after 60 s, the github step's read after 20 s, the tmp, threads and digest
+#            steps after 120 s, the disk step after 180 s, each reading and the place after 60 s, the
 #            level step, the sweep and the pack after 300 s and the janitor after 1200 s, each
 #            logged as "<step>: failed: timed out after <n> s" (the quota step's as "quota: failed:
 #            team-quota status timed out after 60 s"; a janitor stopped so wrote no report, so the
@@ -457,14 +467,15 @@
 # TEAM_TIMERS_FINISHED_SECONDS, TEAM_TIMERS_FINISHED_CALL_SECONDS,
 # TEAM_TIMERS_COORDINATOR_SWEEP_SECONDS, TEAM_TIMERS_UPTIME_SECONDS, TEAM_TIMERS_QUOTA_SECONDS,
 # TEAM_TIMERS_QUOTA_USAGE_SECONDS, TEAM_TIMERS_GITHUB_SECONDS, TEAM_TIMERS_TMP_SECONDS,
-# TEAM_TIMERS_DISK_SECONDS, TEAM_TIMERS_THREADS_SECONDS, TEAM_TIMERS_CAPACITY_SECONDS,
+# TEAM_TIMERS_DISK_SECONDS, TEAM_TIMERS_THREADS_SECONDS, TEAM_TIMERS_DIGEST_SECONDS,
+# TEAM_TIMERS_CAPACITY_SECONDS,
 # TEAM_TIMERS_LEVEL_SECONDS, TEAM_TIMERS_SWEEP_SECONDS, TEAM_TIMERS_JANITOR_SECONDS,
 # TEAM_TIMERS_RUN_SECONDS, TEAM_TIMERS_LOCK_SECONDS and TEAM_TIMERS_KILL_SECONDS replace the
 # checkpoint step's 300 s, the queue step's 60 s, the current step's 120 s, the finished step's 90 s
 # after which no stop starts, its 30 s for each call (the back step's and the coordinator step's
 # session lists' too), the coordinator step's 60 s for its sweep, the uptime step's 180 s, the quota
-# step's 60 s for its status and 60 s for its usage read, the github step's 20 s, the tmp step's and
-# the threads step's 120 s, the disk step's 180 s, the capacity step's 60 s for each of its
+# step's 60 s for its status and 60 s for its usage read, the github step's 20 s, the tmp step's,
+# the threads step's and the digest step's 120 s, the disk step's 180 s, the capacity step's 60 s for each of its
 # commands, the level step's 300 s, the sweep's 300 s, the janitor's 1200 s, the run's 4200 s,
 # enable's 60 s wait for the run's lock and the 10 s after a time limit at which a command still
 # running is killed, TEAM_TIMERS_FAILURES_DAYS the failures log's 30 days, and
@@ -504,13 +515,13 @@ INBOX_TIMEOUT=120
 # (UPTIME_TIMEOUT), the quota step 120 (its usage read 60, QUOTA_USAGE_TIMEOUT, and its status 60,
 # QUOTA_TIMEOUT), the github step 20 (GITHUB_TIMEOUT), the tmp step 120 (TMP_TIMEOUT), the disk
 # step 180 (DISK_TIMEOUT), the inbox step 120 (INBOX_TIMEOUT above), the threads step 120
-# (THREADS_TIMEOUT), the finished step 120 (its session list and each stop 30 s,
+# (THREADS_TIMEOUT), the digest step 120 (DIGEST_TIMEOUT), the finished step 120 (its session list and each stop 30 s,
 # FINISHED_CALL_TIMEOUT, and no stop started once FINISHED_TIMEOUT has passed, so at most 90 s and
 # one last stop's 30), the capacity step's sample and place 60 each, the level step 300, the sweep
-# 300, the pack 300 and the janitor 1200. That is 3770 s in all, 3970 s with the kills (10 s each
-# for the other steps' nineteen commands and the finished step's last stop), about 66 minutes. The
+# 300, the pack 300 and the janitor 1200. That is 3890 s in all, 4100 s with the kills (10 s each
+# for the other steps' twenty commands and the finished step's last stop), about 68 minutes. The
 # lease step leaves a lease unrenewed only under 14 minutes old, so a run that hits every limit ends
-# with it about 80 minutes old, past the lease's hour (team-lease's TTL_MINUTES), and the next run
+# with it about 82 minutes old, past the lease's hour (team-lease's TTL_MINUTES), and the next run
 # starts at the next mark, up to INTERVAL minutes and SLACK_SECONDS later, and renews behind its
 # read of origin. A lease past its ttl is stale, which changes only what team-lease take says on
 # another machine (stale, not fresh): the holder still holds it, and the renewal makes it fresh
@@ -533,6 +544,7 @@ GITHUB_TIMEOUT=${TEAM_TIMERS_GITHUB_SECONDS:-20}
 TMP_TIMEOUT=${TEAM_TIMERS_TMP_SECONDS:-120}
 DISK_TIMEOUT=${TEAM_TIMERS_DISK_SECONDS:-180}
 THREADS_TIMEOUT=${TEAM_TIMERS_THREADS_SECONDS:-120}
+DIGEST_TIMEOUT=${TEAM_TIMERS_DIGEST_SECONDS:-120}
 CAPACITY_TIMEOUT=${TEAM_TIMERS_CAPACITY_SECONDS:-60}
 LEVEL_TIMEOUT=${TEAM_TIMERS_LEVEL_SECONDS:-300}
 SWEEP_TIMEOUT=${TEAM_TIMERS_SWEEP_SECONDS:-300}
@@ -1687,7 +1699,15 @@ threads_step() {
   run_step --fails-no-run threads "$THREADS_TIMEOUT" team-thread archive
 }
 
-# The finished step, on the holder after the threads step, every run, whatever the level and budget:
+# The digest step, on the holder after the threads step, every run: team-digest run (DIGEST_TIMEOUT,
+# killed KILL_SECONDS later), which posts the due slot's digest in #assistant once, each line it
+# prints logged; a run that fails or is stopped fails this step alone, never the run, since Discord
+# may be down.
+digest_step() {
+  run_step --fails-no-run digest "$DIGEST_TIMEOUT" team-digest run
+}
+
+# The finished step, on the holder after the digest step, every run, whatever the level and budget:
 # claude stop of each finished session of every open task but a planner whose plan is not approved
 # yet, as the header's finished says, each call killed 10 s after its time limit, as run_step's
 # are. Never fails the run: a stop that fails, a session list or ledger that cannot be read, and
@@ -2087,6 +2107,7 @@ run_heartbeat() {
     run_step disk "$DISK_TIMEOUT" team-janitor disk
     inbox_step
     threads_step
+    digest_step
     finished_step
     capacity_step
     level_step
