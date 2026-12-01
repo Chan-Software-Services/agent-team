@@ -20,9 +20,9 @@
 // Each refusal of the plugin's own ends with its checks line, as a guard hook's does:
 // "opencode-guard checks: command; could not decide at command." when the command is not a
 // string, and "opencode-guard checks: command, guard; could not decide at guard." when
-// command-guard could not start, timed out, was ended by a signal or exited other than 0 or 2. It
-// writes no report (TEAM_GUARD_REPORT), which command-guard, given the plugin's environment, writes
-// for its own runs.
+// command-guard could not start, timed out, was ended by a signal, exited 2 with nothing on stderr
+// or exited other than 0 or 2. It writes no report (TEAM_GUARD_REPORT), which command-guard, given
+// the plugin's environment, writes for its own runs.
 //
 // opencode calls every export of a plugin module as a plugin, so this file exports one function.
 import { spawn } from "node:child_process";
