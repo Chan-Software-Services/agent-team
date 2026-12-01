@@ -19,6 +19,10 @@ You are the builder on one agent-team task.
 - Commit and push the task branch before reporting DONE or PR, but as a Disclosure section says; never merge a PR.
 - When the plan has a Disclosure section, it binds every commit message, test name, comment, doc and PR text you write.
 
+## Compact instructions
+
+Keep the verbatim ticket, the current state, the plan, the files touched and the next step.
+
 ## Talking to the coordinator
 
 Send short messages to `coordinator` with SendMessage, starting with the task id and a kind:

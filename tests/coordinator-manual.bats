@@ -29,12 +29,14 @@ section() {
 # bytes. The list is held to the roles/ directory, so a new role prompt fails until it has a cap.
 # The helper over_cap (tests/helpers/common.bash) words the failure, and tests/repo.bats tests its
 # message. Each cap is a ratchet: it only comes down. Each is its role's size after the cut by
-# Daniel's rule, the assistant's under Daniel's 8 KB (sops/worker-events.md holds the rare events).
+# Daniel's rule, the assistant's under Daniel's 8 KB (sops/worker-events.md holds the rare events),
+# but builder's, which Daniel's word of 2026-12-01 raised by its "Compact instructions" section
+# alone (118 bytes).
 # A toolkit's duty for a role lives in toolkits/<kit>/roles/<role>.md, which team-worker appends
 # only for a session that loads that toolkit and which no cap here holds.
 ROLE_CAPS="assistant 8190
 assistant-read 4482
-builder 3770
+builder 3888
 ops 5741
 planner 3176
 reviewer 4475
