@@ -218,7 +218,7 @@ lease_decided_refused() {
   age_probe 61
   fails_on_call jq 'no longer holds'
   reply -2
-  assert_equal "$stderr" "$(unread "its lease commit $(git -C "$BATS_TEST_TMPDIR/origin/agent-team.git" rev-parse --short=12 lease) could not be judged (jq exited 5)" home-pc "report it as BLOCKED and do not reach it another way.")"
+  assert_equal "$stderr" "$(unread "its lease commit $(git -C "${BATS_TEST_TMPDIR:?}/origin/agent-team.git" rev-parse --short=12 lease) could not be judged (jq exited 5)" home-pc "report it as BLOCKED and do not reach it another way.")"
   assert_equal "$checks" "lease-fence checks: arguments, input, lease; could not decide at lease."
 }
 
