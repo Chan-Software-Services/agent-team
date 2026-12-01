@@ -3,8 +3,8 @@
 # team-doctor: one PASS, WARN or FAIL line per thing this machine needs, on the machine
 # tests/helpers/doctor.bash builds: every tool a version stub, the OS a stubbed uname.
 # This file: the team home push line, whether a worker's GitHub credential may write to the
-# records repository, on a stub gh that answers as GitHub would for the login each call runs on
-# (the worker login's directory or the owner's) and logs the login variables beside each call.
+# records repository, on a stub gh that answers each question as GitHub would and logs the login
+# variables (the worker login's directory or the owner's) beside each call.
 
 load helpers/common
 load helpers/doctor

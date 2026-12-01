@@ -1026,8 +1026,9 @@ guard_in() {
       "e=-C; env --unset=X \$e=/x/git --chdir=$home git push origin HEAD:refs/heads/dev" \
       "env -S 'git -C $home${nl}commit -m x'" "env -S 'git -c a.b=c;d -C $home commit -m x'"
   done
-  # Closed by default (Daniel's decision): a git push or env the row cannot read plainly is
-  # refused, wherever it runs, naming the plain way to write it.
+  # Closed by default (Daniel's decision): in a call that runs a git push, commit, fetch, merge,
+  # pull, update-ref or reset, a git push or env the row cannot read plainly is refused, wherever
+  # it runs, naming the plain way to write it.
   refuses_as builder "$HOME_GIT" "$HOME_GIT_WAY" \
     "env -C $home bash -c 'cd ~/wt${nl}git commit -m x'" "env -C ~/wt timeout 5 git commit -m x" \
     "echo x | env -C ~/wt xargs git commit -m" "env -C ~/wt -- git push origin HEAD:feat/T1-x" "env -S 'git push origin x'" \
