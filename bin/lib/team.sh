@@ -22,6 +22,7 @@
 # LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, and LEDGER_INBOX_DUE for refresh_inbox.
 # It sources bin/lib/github-login.sh, whose header lists what it provides: the GitHub logins' functions and arrays,
 # and bin/lib/temp-files.sh, whose header lists its own: team_mktemp, team_tmp_add, team_tmp_rm, team_tmp_clean, team_exit_trap and team_exit_action;
+# and bin/lib/teamd.sh, whose header lists its own: teamd_path, teamd_build and teamd_stale;
 # and, in a guard hook, bin/lib/guard.sh, whose header lists its own: guard_check, guard_undecided and guard_at.
 # Exit codes: 0 done, 1 refused or a check failed, 2 usage error, 75 try again later; a guard hook
 # that sets team_guard (below) exits 2 for every exit of its but 0.
@@ -80,6 +81,9 @@ source "$TEAM_LIB/github-login.sh"
 # Temporary files that go however the script ends, and the script's own exit action beside them.
 # shellcheck source=bin/lib/temp-files.sh
 source "$TEAM_LIB/temp-files.sh"
+# The teamd the scripts run, built from this checkout when it is missing or stale.
+# shellcheck source=bin/lib/teamd.sh
+source "$TEAM_LIB/teamd.sh"
 # The extensions of an image, an extended regular expression's alternatives matched in any case:
 # the records hook refuses them (data-check) and a task's archive leaves them out
 # (archive_left_out), so a screenshot never reaches the team home's history.

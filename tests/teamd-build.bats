@@ -1,0 +1,208 @@
+#!/usr/bin/env bats
+# bin/lib/teamd.sh: the teamd bash runs (teamd_path), built under its lock when it is missing or
+# older than its sources, and the build team-merge and team-bootstrap run (teamd_build), on a
+# copied code tree whose cargo is the logging stub: it writes target/release/teamd in the
+# directory it runs in, or fails as a build that does not compile.
+
+load helpers/common
+
+setup() {
+  sandbox
+  sandbox_teamd=${TEAM_TEAMD:-}
+  unset TEAM_TEAMD
+  code=$BATS_TEST_TMPDIR/code
+  mkdir -p "$code/crates/teamd/src"
+  copy_bin "$code/bin"
+  # The sources, each a file of the test's own, so a test sets its time.
+  rm "$code/bin/lib/repo-moves.json"
+  cp "$REPO_ROOT/bin/lib/repo-moves.json" "$code/bin/lib/repo-moves.json"
+  echo 'fn main() {}' >"$code/crates/teamd/src/main.rs"
+  echo '[workspace]' >"$code/Cargo.toml"
+  echo '# lock' >"$code/Cargo.lock"
+  echo '[toolchain]' >"$code/rust-toolchain.toml"
+  stub_command cargo
+  stub_script cargo <<'SH'
+sleep "${CARGO_SECONDS:-0}"
+if [[ -e $STUB_FIXTURES/cargo-fails ]]; then
+  echo "   Compiling teamd v0.1.0"
+  echo "error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error" >&2
+  exit 101
+fi
+mkdir -p target/release
+printf '#!/bin/sh\necho teamd\n' >target/release/teamd
+chmod +x target/release/teamd
+echo "$PWD" >>"$STUB_CALLS/cargo.pwd"
+SH
+  binary=$code/target/release/teamd
+}
+
+# Run a function of the copied tree's teamd.sh, sourced alone as tests/helpers/common.bash
+# sources it: teamd <function> [<argument>...]
+teamd() {
+  run --separate-stderr bash -c 'source "$1"; "${@:2}"' _ "$code/bin/lib/teamd.sh" "$@"
+}
+
+# A built binary, older than every source (stale) or newer than every one (fresh).
+built() {
+  mkdir -p "$code/target/release"
+  printf '#!/bin/sh\necho old\n' >"$binary"
+  chmod +x "$binary"
+  case $1 in
+    stale) touch -d '1 hour ago' "$binary" ;;
+    fresh)
+      find "$code/crates" "$code/Cargo.toml" "$code/Cargo.lock" "$code/rust-toolchain.toml" \
+        "$code/bin/lib/repo-moves.json" -exec touch -d '2 hours ago' {} +
+      touch -d '1 hour ago' "$binary"
+      ;;
+  esac
+}
+
+# The cargo calls, one per line.
+cargo_calls() {
+  cat "$STUB_CALLS/cargo.log" 2>/dev/null || true
+}
+
+@test "a fresh teamd is the path, and nothing is built" {
+  built fresh
+  teamd teamd_path
+  assert_equal "$status" 0
+  assert_equal "$output" "$binary"
+  assert_equal "$(cargo_calls)" ""
+  teamd teamd_stale
+  assert_equal "$status" 1
+  assert_equal "$output" ""
+}
+
+@test "a missing teamd is built in the code checkout, quietly and locked, its output in the build log" {
+  teamd teamd_stale
+  assert_equal "$status" 0
+  assert_equal "$output" "target/release/teamd is not built"
+  teamd teamd_path
+  assert_equal "$status" 0
+  assert_equal "$output" "$binary"
+  assert_equal "$(cargo_calls)" '["build","--release","--locked","--bin","teamd","-q"]'
+  assert_equal "$(cat "$STUB_CALLS/cargo.pwd")" "$code"
+  assert_equal "$("$binary")" teamd
+  [[ -f $code/target/teamd-build.log && -f $code/target/teamd-build.lock ]]
+  # The binary it built is current, so the next call builds nothing.
+  teamd teamd_path
+  assert_equal "$(cargo_calls | wc -l)" 1
+}
+
+@test "a teamd older than any of its sources is stale and built again" {
+  local source
+  for source in crates/teamd/src/main.rs Cargo.toml Cargo.lock rust-toolchain.toml bin/lib/repo-moves.json; do
+    built fresh
+    touch "$code/$source"
+    teamd teamd_stale
+    assert_equal "$status" 0
+    assert_equal "$output" "target/release/teamd is older than $source"
+  done
+  teamd teamd_path
+  assert_equal "$status" 0
+  assert_equal "$output" "$binary"
+  assert_equal "$(cargo_calls | wc -l)" 1
+  assert_equal "$("$binary")" teamd
+}
+
+@test "a build that leaves the binary as it was still makes it current, as of the build's start" {
+  built stale
+  # cargo finds nothing to do: the binary is left with its old time.
+  stub_script cargo <<<':'
+  teamd teamd_path
+  assert_equal "$status" 0
+  teamd teamd_stale
+  assert_equal "$status" 1
+  # A source changed during the build reads as newer than what it built.
+  stub_script cargo <<<'touch -d "+1 minute" crates/teamd/src/main.rs'
+  built stale
+  teamd teamd_path
+  teamd teamd_stale
+  assert_equal "$status" 0
+  assert_equal "$output" "target/release/teamd is older than crates/teamd/src/main.rs"
+}
+
+@test "two callers at once on a stale teamd build it once, the second taking the first's build" {
+  built stale
+  export CARGO_SECONDS=1
+  local one two
+  bash -c 'source "$1"; teamd_path >"$2"' _ "$code/bin/lib/teamd.sh" "$BATS_TEST_TMPDIR/one" &
+  one=$!
+  bash -c 'source "$1"; teamd_path >"$2"' _ "$code/bin/lib/teamd.sh" "$BATS_TEST_TMPDIR/two" &
+  two=$!
+  wait "$one"
+  wait "$two"
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/one")" "$binary"
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/two")" "$binary"
+  assert_equal "$(cargo_calls | wc -l)" 1
+}
+
+@test "a failed build refuses with the log's last line, its path and the command to run" {
+  touch "$STUB_FIXTURES/cargo-fails"
+  teamd teamd_path
+  assert_equal "$status" 1
+  assert_equal "$output" ""
+  assert_equal "$stderr" "cannot build teamd: error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error; the log: $code/target/teamd-build.log; run cargo build --release --locked --bin teamd in $code"
+  assert_equal "$(cat "$code/target/teamd-build.log")" "   Compiling teamd v0.1.0
+error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error"
+  # A build that fails with nothing on stdout or stderr: its exit code.
+  stub_script cargo <<<'exit 3'
+  teamd teamd_path
+  assert_equal "$stderr" "cannot build teamd: cargo exited 3; the log: $code/target/teamd-build.log; run cargo build --release --locked --bin teamd in $code"
+}
+
+@test "a build lock held past the wait refuses as teamd being built, building nothing" {
+  built stale
+  mkdir -p "$code/target"
+  local held start
+  exec {held}>>"$code/target/teamd-build.lock"
+  flock -x "$held"
+  start=$EPOCHREALTIME
+  teamd teamd_path 1
+  under_seconds 5 "$start"
+  assert_equal "$status" 1
+  assert_equal "$stderr" "teamd is being built (target/teamd-build.lock); try again once it ends"
+  teamd teamd_build 1
+  assert_equal "$status" 1
+  assert_equal "$stderr" "teamd is being built (target/teamd-build.lock); try again once it ends"
+  # A fresh one needs no lock.
+  built fresh
+  teamd teamd_path 1
+  assert_equal "$status" 0
+  assert_equal "$output" "$binary"
+  exec {held}>&-
+  assert_equal "$(cargo_calls)" ""
+}
+
+@test "teamd_build builds a fresh teamd too" {
+  built fresh
+  teamd teamd_build
+  assert_equal "$status" 0
+  assert_equal "$output" ""
+  assert_equal "$(cargo_calls | wc -l)" 1
+  assert_equal "$("$binary")" teamd
+}
+
+@test "TEAM_TEAMD is taken as it is, checked only for being an executable file" {
+  local other=$BATS_TEST_TMPDIR/prebuilt/teamd
+  mkdir -p "${other%/*}"
+  printf '#!/bin/sh\n' >"$other"
+  chmod +x "$other"
+  # The checkout's own is missing, and nothing builds it.
+  TEAM_TEAMD=$other teamd teamd_path
+  assert_equal "$status" 0
+  assert_equal "$output" "$other"
+  assert_equal "$(cargo_calls)" ""
+  chmod -x "$other"
+  TEAM_TEAMD=$other teamd teamd_path
+  assert_equal "$status" 1
+  assert_equal "$stderr" "TEAM_TEAMD names $other, which is not an executable file"
+  TEAM_TEAMD=$BATS_TEST_TMPDIR/prebuilt teamd teamd_path
+  assert_equal "$status" 1
+  assert_equal "$stderr" "TEAM_TEAMD names $BATS_TEST_TMPDIR/prebuilt, which is not an executable file"
+}
+
+@test "the sandbox hands every test the run's one teamd as TEAM_TEAMD" {
+  [[ -n $sandbox_teamd && -x $sandbox_teamd ]]
+  assert_equal "$sandbox_teamd" "$TEAMD_FOR_TESTS"
+}
