@@ -3,7 +3,7 @@
 The reference for writing or changing a test, a test helper or a CI job.
 It holds every rule a test, a test helper or a CI job keeps, with the reasons behind the sandbox, path variable, `wait`, jq include, macOS and hook entry rules, and says how the suite runs, what CI runs and what the sandbox gives a test; `CLAUDE.md` keeps only the conventions every change keeps.
 The repo invariants, the byte caps among them, are tests in `tests/repo.bats` and `tests/coordinator-manual.bats`.
-Exact commands are in each script's header (`tests/run --help`), and a builder's brief gives the one-file and one-test commands, from the registry's `changed_tests`.
+Exact commands are in each script's header (`tests/run --help`), and a builder's brief gives the commands that run one test file, and one bats test, from the registry's `changed_tests`.
 
 ## How `tests/run` runs
 
@@ -46,6 +46,7 @@ The Bootstrap workflow (`.github/workflows/bootstrap.yml`) runs only by hand: `t
 ## The toolkit tests
 
 The toolkit tests are `node --test` files in `tests/toolkits/`, run after `servers/install`: each starts a toolkit's server exactly as its `.mcp.json` declares, with `op` stubbed and a throwaway MongoDB in Docker (for `vercel-read`, a fake of Vercel's API on the loopback instead), and speaks MCP to it over stdio (`tests/toolkits/helpers/` documents the helpers); the rust toolkit has no server, and its test runs its hooks on stub cargo and, where the pinned toolchain is installed, on real cargo, skipping those cases otherwise unless `RUST_TOOLKIT_TESTS=require`.
+One test of a toolkit file runs with `--test-name-pattern '<part of its name>'` added to its `node --test` command.
 The prototyping host's tests (`proto-*.test.mjs`) run each of `playwright-core`'s pinned browsers, skipping one the machine lacks with the reason but failing under `CI=true`, so CI's `toolkits` job installs all three, their system libraries by `tests/playwright-deps`.
 That job keeps in GitHub's cache the browsers by `playwright-core`'s version, and the libraries' apt packages by that and the runner image's; a run that finds no packages there (as a PR's first run or a merge queue's trial commit does unless a run started by hand on `dev` saved them) fetches them under the script's time limits, which go on to another mirror when the runner's is slow.
 Each test file's header comment says what it checks and against what.
