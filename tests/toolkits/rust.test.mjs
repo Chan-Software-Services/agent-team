@@ -249,7 +249,7 @@ describe("the rust-core skill", () => {
         "in Conventioner's format", "team queue item", "a fixed allowlist a checker will hold",
         "never one made by judgment", "lint directives, license headers", "generated-file markers",
         "until the checker exists review holds the line",
-        "a workspace test holds that no line of the Rust tree begins with a comment outside the allowlist",
+        "step 3 a workspace test holds that no line of the Rust tree begins with a comment outside the allowlist",
         "that every crate takes the workspace's lints", "review holds trailing comments"]],
       [root, ["crate's root has `#![forbid(unsafe_code)]`, so no `// SAFETY:` comment ever arises",
         "a crate that someday needs `unsafe` is decided then"]],
