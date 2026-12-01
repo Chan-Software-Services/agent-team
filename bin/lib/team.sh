@@ -13,7 +13,7 @@
 # task_events, task_event_array, known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir, plan_files, script_place_refusal, local_path,
 # archive_left_out, rsync_rule, archive_task_dir, machine_name, os_release, team_os, claude_cache_dir, tool_dirs,
 # team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_gate, worktree_changes, memory_setting, same_path, bounded, docker_bounded, docker_silence, trust_probe,
-# pool_name, pool_status, pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin,
+# pool_name, pool_status, pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin, borrow_objects,
 # only_records, records_list, records_pathspecs, origin_git, origin_reason, commit_records, fast_forward, follow_base, render_template,
 # own_project, own_projects, own_bar, advisory_checks, review_app, base64url, review_app_jwt, review_app_api, default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions, session_context, machine_level, image_magic, image_type, discord_token, discord_api,
 # discord_link, daniel_message, assistant_place, interview_thread_task, topic_place, answer_message, refresh_inbox, github, base_rules, base_merge, host_merge, clean_base_merges, queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock, merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json, pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
@@ -1471,6 +1471,29 @@ is_snapshot() {
 # wip_origin
 wip_origin() {
   git -C "$TEAM_HOME" remote get-url origin 2>/dev/null || die "the team home $TEAM_HOME has no remote origin"
+}
+
+# A bare repository of the script's own at <dir>, made when missing, with no template, for a git
+# call to the team home's origin about the work of the checkout <checkout>, so the call reads none
+# of that checkout's repository config: its objects/info/alternates names that repository's
+# objects (and its shallow file, when it has one), its core.alternateRefsCommand lists none of
+# that repository's refs, and it holds what records_git_options gives a call, so a call from it
+# takes the login for the records that the team home's own git takes: borrow_objects <dir> <checkout>
+borrow_objects() {
+  local borrow_common borrow_option
+  if [[ ! -d $1 ]]; then
+    records_git_options && git init -q --bare --template= "$1" &&
+      git --git-dir="$1" config core.alternateRefsCommand true || return 1
+    for borrow_option in "${RECORDS_GIT_OPTIONS[@]}"; do
+      [[ $borrow_option != -c ]] || continue
+      # One left half set up is removed, so the next call makes it again.
+      git --git-dir="$1" config --add "${borrow_option%%=*}" "${borrow_option#*=}" || { rm -rf -- "$1" && return 1; }
+    done
+  fi
+  borrow_common=$(git -C "$2" rev-parse --path-format=absolute --git-common-dir) || return 1
+  printf '%s\n' "$borrow_common/objects" >"$1/objects/info/alternates" || return 1
+  rm -f "$1/shallow"
+  [[ ! -f $borrow_common/shallow ]] || cp "$borrow_common/shallow" "$1/shallow"
 }
 
 # The records as a reader's list: "ledger.jsonl, manual-steps.md, tasks/, ...".

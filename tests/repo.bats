@@ -398,12 +398,15 @@ unknown"
 # or body, so a call is changed in one place.
 @test "every github call of the refusal probe is well formed, and team-load-check spells none of them" {
   local probe=$REPO_ROOT/bin/lib/probe.json out word
+  # A call is a request GitHub is sent, or the branch worker_branch_refusal judges.
   out=$(jq -r '.github[]
-    | select((.id | test("^[a-z]+(-[a-z]+)*$") | not) or (.method | IN("GET", "POST", "PATCH", "PUT", "DELETE") | not)
-      or (.path | type) != "string" or (.body | IN(null) or type == "object" | not)
-      or (.answer | type) != "string" or (.refused | type) != "array" or .refused == []
-      or (.unshown != null and ((.unshown | type) != "array" or any(.unshown[]; (.reason | type) != "string"
-        or ((.answers | type) == "array") == ((.pattern | type) == "string")))))
+    | select((.id | test("^[a-z]+(-[a-z]+)*$") | not)
+      or (if has("branch") then (.branch | type) != "string" or keys != ["branch", "id"]
+        else (.method | IN("GET", "POST", "PATCH", "PUT", "DELETE") | not)
+          or (.path | type) != "string" or (.body | IN(null) or type == "object" | not)
+          or (.answer | type) != "string" or (.refused | type) != "array" or .refused == []
+          or (.unshown != null and ((.unshown | type) != "array" or any(.unshown[]; (.reason | type) != "string"
+            or ((.answers | type) == "array") == ((.pattern | type) == "string")))) end))
     | .id' "$probe")
   assert_equal "$out" ""
   assert_equal "$(jq -r '[.github[].id] | join(" ")' "$probe")" "push protection setting merge"
@@ -412,7 +415,8 @@ unknown"
   while IFS= read -r word; do
     [[ -n $word ]] || continue
     if grep -qF -- "$word" "$REPO_ROOT/bin/team-load-check"; then out+="$word "; fi
-  done < <(jq -r '.github[] | (.path | split("@") | map(select(length > 3 and . != "repos/" and (test("^[A-Z]+$") | not)))[]),
+  done < <(jq -r '.github[] | select(has("path"))
+    | (.path | split("@") | map(select(length > 3 and . != "repos/" and (test("^[A-Z]+$") | not)))[]),
     (.body // {} | .. | strings | select(test("^@[A-Z]+@$") | not))' "$probe")
   assert_equal "$out" ""
 }

@@ -4,6 +4,7 @@ load helpers/common
 
 setup() {
   sandbox
+  login_off_checkout
   # This machine, home-pc, holds the lease; make_machine laptop builds the other one.
   hold_lease home-pc >/dev/null
   lock=$HOME/.local/state/agent-team/coordinator-launch.lock

@@ -55,7 +55,7 @@ Each stage after the first is one `~/agent-team/bin/team-bootstrap` run; read it
    When it is missing, `~/agent-team/bin/team-bootstrap --home agent-team-records --stage machine` writes it (it can go with `--name` in one run).
    The bootstrap writes it once: a setting that names another checkout is left as it is, and a path with no checkout yet is refused until the clone is there.
    Until it is written, nothing names the team home: every script but the bootstrap refuses, naming the setting, the doctor's `team home` line fails, and the machine stage stops on Daniel's step to clone `~/agent-team-records` (when it is missing) and name it.
-4. While the doctor's `team home login` line warns (the worker login off) or fails (on), the machine stage gives the team home's own git config two values of `credential.https://github.com.helper`, an empty one and then the `gh` that `command -v gh` finds as git's credential helper on the owner login, so the team home's git reaches the records on the owner login from any session, the worker login on or off (section 6).
+4. While the doctor's `team home login` line warns (the worker login off) or fails (on), the machine stage gives the team home's own git config two values for the records repository's URL (`credential.<that URL>.helper`), an empty one and then the `gh` that `command -v gh` finds as git's credential helper on the owner login, sets its `credential.useHttpPath`, removes its own `credential.https://github.com.helper`, and sets the first fetch URL or the first push URL of its `origin` to that URL where the line finds it spelled another way, so the team home's git reaches the records on the owner login from any session, the worker login on or off (section 6).
 5. The machine stage then fetches the team home and asks the doctor for its `team home history` line alone.
    A team home that shares no history with origin's `dev` is a clone from before a rewrite of the records' history, such as the records rewrite of 2026-10-28, and the stage stops on it as Daniel's re-clone (section 3), so no later stage reads the old records.
    A fetch that fails is said on one line, and the line is read as the team home was last fetched.
@@ -246,20 +246,43 @@ With the worker login on:
 - `team-worker` (but for an ops session), `claude-coordinator` and `claude-assistant` give their session `GH_CONFIG_DIR` naming that directory and `GH_TOKEN` and `GITHUB_TOKEN` empty, so `gh`, `gh-axi` and git all answer with the worker login; each refuses to start a session, naming `team-secrets restore`, while the file is missing, empty or off its mode.
 - `command-guard` refuses a session's own assignment or unset of those three names, and the coordinator's settings deny a Bash call naming them, since its session runs no `command-guard`; both hold with the worker login off too.
 - `team-merge` runs on the owner login throughout, whatever session runs it.
-- The team home's git asks the owner login for github.com, through two credential helper values of its own checkout, which `team-bootstrap`'s machine stage sets and the doctor's `team home login` line checks, the worker login on or off.
+- The team home's git asks the owner login for the records repository's URL, through two credential helper values of its own checkout with `credential.useHttpPath` set, which `team-bootstrap`'s machine stage sets and the doctor's `team home login` line checks, the worker login on or off.
+  The line checks too that neither the first fetch URL nor the first push URL of its `origin` spells the records repository's URL another way, which those helpers would not answer for.
+  A push URL set apart from the fetch URL and spelled the same wrong way takes two `team-bootstrap` runs, the first setting the fetch URL and the second the push URL.
+  Where the checkpoint, the stow, a resume or `team-records-rewrite` reaches the team home's `origin` from outside the team home, the call is given the same helpers and reads no worktree's or project checkout's config.
+  The checkout holds no owner helper for github.com as a whole, so its git asks for any other repository as the machine's global config says.
 - `team-capacity install` gives the gate's daemon the worker login in its drop-in; on macOS the daemon stays on the machine's own GitHub login.
-- The doctor's `worker login` line fails while the file is missing, is the owner's account, holds a token with scopes beyond `repo` and `workflow`, reaches the records repository, administers a project or cannot push to one, and fails or warns where GitHub does not restrict a project's base branch to the owner; `team-load-check --probe` shows GitHub refusing the worker login a push, a merge, a protection change and a repository setting on the team's own project.
+- The doctor's `worker login` line fails while the file is missing, is the owner's account, holds a token with scopes beyond `repo`, `workflow` and `read:org`, reaches the records repository, administers a project or cannot push to one, and fails or warns where no ruleset holds the worker login off a project's base branch, or its `main`.
+  `team-load-check --probe` shows, on the team's own project, that a ruleset holds the worker login off the base, and GitHub refusing it a merge, a protection change and a repository setting.
+
+### What holds each base and `main`
+
+A branch's pull request and required check rules hold what may be merged, never who merges it, and an account with the Write role may merge a pull request that meets them.
+So a ruleset holds the worker login off each `dev` and `main`, in one of two ways, by whether the branch has a merge queue.
+
+- A branch with no merge queue, a `main` or a base without one, carries one more ruleset, apart from its other rules, with the one rule "Restrict updates" (`update` in the API), whose bypass list holds the Repository admin role and, on a `main` that a release App advances, that App.
+  GitHub then refuses a push or a merge into the branch from every other account.
+- A queued base carries no such rule, since the rule refuses GitHub's merge queue too, with "Cannot update this protected ref".
+  There its rules, none of which the worker login may bypass, require a pull request, the merge queue and `agent-review` pinned to the reviewer App's id (`sops/merging.md`, "agent-team behind the reviewer App"), so nothing reaches the base but a pull request through the queue whose head that check passed.
+  GitHub holds such a merge no further: the team's other merge rules there are `team-merge`'s.
+
+Either way, the branch also needs the rule "Restrict deletions" (`deletion` in the API) in a ruleset the worker login may not bypass, since neither way's rules refuse deleting it.
+
+Classic protection's "Restrict who can push to matching branches" is not used: the doctor and the probe read rulesets alone.
+The doctor's `worker login` line passes a branch when GitHub, asked as the worker login, says it can never bypass a deletion rule on it, and can never bypass an update rule on it or, on a queued base, any of those three rules, and, when the line passes, names each base it passed the second way.
+A queued base whose `agent-review` is not yet pinned to the reviewer App keeps its update ruleset, and its queue lands nothing, until the pin; then the update ruleset is turned off, with none in its place.
 
 ### The steps, in order
 
-Until step 8, every session runs on the machine's own GitHub login, as before.
+Until the PR that commits `bin/lib/worker-login` merges, every session runs on the machine's own GitHub login, as before.
 
 1. Daniel: create the machine account, with two-factor authentication, and give the coordinator its login.
-2. Daniel: invite it to the organization `Chan-Software-Services` as a member, with the Write role on each project's repository and no access to the records repository.
+2. Daniel: invite it to the organization `Chan-Software-Services` as a member, set the organization's base permission to "No permission", and give it the Write role directly on each project's repository, so it reaches no other private repository, the records one included.
 3. Daniel, then the coordinator: Daniel transfers each project still under their personal account to the organization and gives the account Write on it; the coordinator edits the registry's `repo` of each, and the PR that commits `bin/lib/worker-login` adds each move to `bin/lib/repo-moves.json`.
-4. Daniel: on `dev` and `main` of each public project, turn on "Restrict who can push to matching branches" with the owner alone, and "Do not allow bypassing the above settings"; a project with no protection yet gets its first rule this way.
-   GitHub holds that restriction only for an organization's repositories, and on the Free plan only for public ones, so the doctor warns, never fails, for the rest.
-5. Daniel, signed in as the machine account: create one classic token with the scopes `repo` and `workflow`, expiring in a year.
+4. Daniel: hold the worker login off `dev` and `main` of each public project, as "What holds each base and `main`" above says.
+   On the Free plan GitHub holds a ruleset only for public repositories, so the doctor warns, never fails, for the rest.
+5. Daniel, signed in as the machine account: create one classic token with the scopes `repo`, `workflow` and `read:org`, expiring in a year.
+   `gh auth login --with-token` refuses a classic token without `read:org`.
 6. Daniel, in their own terminal: write the login with the one command below, pasting the token and ending the input with Ctrl-D, then run `~/agent-team/bin/team-secrets save worker-github-login` once the coordinator has added its entry to the team home's `machine/secrets.json`; on the other machine, `~/agent-team/bin/team-secrets restore`.
 7. Daniel: remove the owner's `github.com` entry from `~/.git-credentials`, the file of git's generic `store` helper, which git never asks for github.com, since an empty helper value comes first.
 8. Once the PR that commits `bin/lib/worker-login` merges, on each machine: Daniel runs `~/agent-team/bin/team-bootstrap` (the team home's helpers) and `~/agent-team/bin/team-capacity install` (the gate's daemon) and restarts the coordinator and the assistant, then the coordinator runs the `load-check-probe` drill (`sops/drills.md`).

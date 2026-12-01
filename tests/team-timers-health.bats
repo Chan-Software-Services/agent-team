@@ -11,6 +11,7 @@ load helpers/github-api
 
 setup() {
   sandbox
+  login_off_checkout
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   stub_reply claude "$COORDINATOR"
   origin=$(hold_lease home-pc)
