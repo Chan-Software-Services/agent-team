@@ -2500,12 +2500,12 @@ YAML
 # The registry fixture is shaped like the team home's, whose required checks for agent-team are
 # the ones dev's protection requires: CI's job ids, each a check name on GitHub, but the jobs
 # another job waits for: the plan the shards split by (shard-plan), the shards themselves
-# (test-shards) and future-clock, which test waits for.
+# (test-shards), future-clock and teamd, which test waits for.
 @test "CI's jobs but those another job waits for are exactly agent-team's required checks, and agent-team has no local checks" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   run_bin -0 team-project agent-team
-  assert_equal "$(ci_needed "$ci")" $'future-clock\nshard-plan\ntest-shards'
+  assert_equal "$(ci_needed "$ci")" $'future-clock\nshard-plan\nteamd\ntest-shards'
   assert_equal "$(jq -c '[.required_checks, .local_checks]' <<<"$output")" \
     "[$(sed -n '/^jobs:$/,$s/^  \([a-z_-]*\):$/\1/p' "$ci" | grep -vxF -f <(ci_needed "$ci") | jq -R . | jq -cs .),[]]"
 }
@@ -2515,9 +2515,9 @@ ci_needed() {
   sed -n '/^jobs:$/,$s/^    needs: //p' "$1" | tr -d '[]' | tr ',' '\n' | sed 's/^ *//; s/ *$//' | LC_ALL=C sort -u
 }
 
-# A shard job is never a required check itself: the job of the required id waits for every shard
-# and for future-clock, runs even when one failed, and passes only when all did.
-@test "each shard job is needed by the job its name begins with, beside future-clock, which always runs and passes only on their success" {
+# A shard job is never a required check itself: the job of the required id waits for every shard,
+# for future-clock and for teamd, runs even when one failed, and passes only when all did.
+@test "each shard job is needed by the job its name begins with, beside future-clock and teamd, which always runs and passes only on their success" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml id shards
   # Each job's block, from its "  <id>:" line to the next job's.
   job_block() { sed -n "/^jobs:\$/,\$p" "$ci" | sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '$d'; }
@@ -2526,11 +2526,12 @@ ci_needed() {
   for id in $shards; do
     job_block "$id-shards" | grep -qx '      matrix: {shard: \[1, 2, 3\]}' || { echo "$id-shards has no three-shard matrix" >&2; return 1; }
     job_block "$id-shards" | grep -qxF '      - run: tests/run bats --shard "$SHARD/3"' || { echo "$id-shards runs no shard" >&2; return 1; }
-    job_block "$id" | grep -qx "    needs: \[$id-shards, future-clock\]" || { echo "$id does not need $id-shards and future-clock" >&2; return 1; }
+    job_block "$id" | grep -qx "    needs: \[$id-shards, future-clock, teamd\]" || { echo "$id does not need $id-shards, future-clock and teamd" >&2; return 1; }
     job_block "$id" | grep -qx '    if: always()' || { echo "$id does not always run" >&2; return 1; }
     job_block "$id" | grep -qxF "          RESULT: \${{ needs.$id-shards.result }}" || { echo "$id reads no result of $id-shards" >&2; return 1; }
     job_block "$id" | grep -qxF "          CLOCK_RESULT: \${{ needs.future-clock.result }}" || { echo "$id reads no result of future-clock" >&2; return 1; }
-    job_block "$id" | grep -qxF "        run: '[[ \$RESULT == success && \$CLOCK_RESULT == success ]]'" || { echo "$id does not pass only on both's success" >&2; return 1; }
+    job_block "$id" | grep -qxF "          TEAMD_RESULT: \${{ needs.teamd.result }}" || { echo "$id reads no result of teamd" >&2; return 1; }
+    job_block "$id" | grep -qxF "        run: '[[ \$RESULT == success && \$CLOCK_RESULT == success && \$TEAMD_RESULT == success ]]'" || { echo "$id does not pass only on all three's success" >&2; return 1; }
   done
 }
 
@@ -2556,7 +2557,7 @@ ci_needed() {
   # The base reaches GITHUB_ENV only as a full sha, so an input with a newline sets no variable.
   assert_equal "$(grep -A1 -xF '          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)' <<<"$block" | tail -n 1)" \
     '          [[ $base =~ ^[0-9a-f]{40}$ ]] || { echo "the base is no full commit or tree sha: $base" >&2; exit 1; }'
-  assert_equal "$(grep -c 'GITHUB_ENV' <<<"$block")" 1
+  assert_equal "$(grep -v TEAM_TEAMD <<<"$block" | grep -c 'GITHUB_ENV')" 1
   grep -A2 -xF '          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)' <<<"$block" | tail -n 1 | grep -qxF '          echo "CLOCK_BASE=$base" >>"$GITHUB_ENV"'
   grep -qxF '      - run: tests/run bats --clock-ahead 365 --touched "$CLOCK_BASE"' <<<"$block"
   # Its jq is built from the release source, Oniguruma's too, each tarball checked by its pin, so
@@ -2593,12 +2594,12 @@ ci_needed() {
   grep -qxF '          name: timings' <<<"$plan"
   grep -qxF '          path: timings/timings.tsv' <<<"$plan"
   # Every shard waits for it and downloads its timings over tests/timings.tsv before it runs.
-  grep -qx '    needs: shard-plan' <<<"$shards"
+  grep -qx '    needs: \[shard-plan, teamd\]' <<<"$shards"
   grep -qx '      - uses: actions/download-artifact@[0-9a-f]\{40\} # v[0-9.]*' <<<"$shards"
   grep -qxF '          name: timings' <<<"$shards"
   grep -qxF '          path: ${{ runner.temp }}/timings' <<<"$shards"
   grep -qxF '          echo "TESTS_TIMINGS=$RUNNER_TEMP/timings/timings.tsv" >>"$GITHUB_ENV"' <<<"$shards"
-  (($(grep -n 'actions/download-artifact' <<<"$shards" | cut -d: -f1) < $(grep -nF 'tests/run bats --shard' <<<"$shards" | cut -d: -f1)))
+  (($(grep -n 'actions/download-artifact' <<<"$shards" | head -n 1 | cut -d: -f1) < $(grep -nF 'tests/run bats --shard' <<<"$shards" | cut -d: -f1)))
   # The committed tests/timings.tsv stays in place, so tests/repo.bats still checks it.
   if grep -nE 'path: tests$|timings\.tsv +tests/' <<<"$shards"; then echo "test-shards writes over tests/timings.tsv" >&2; return 1; fi
   # A hung gh ends the update before the job's limit, its failure caught like any other, and the
@@ -2615,6 +2616,35 @@ ci_needed() {
       return 1
     fi
   done
+}
+
+# The teamd every bats job runs is built once per run, by the teamd job on the pinned toolchain,
+# and handed to each shard and to future-clock as an artifact they download, make executable and
+# name by TEAM_TEAMD before they run bats, so tests/helpers/common.bash builds nothing.
+@test "the teamd job builds teamd once for every bats job, which runs it as TEAM_TEAMD" {
+  local ci=$REPO_ROOT/.github/workflows/ci.yml block id job
+  job_block() { sed -n "/^jobs:\$/,\$p" "$ci" | sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '$d' | grep -v '^ *#'; }
+  block=$(job_block teamd)
+  grep -qx '    runs-on: ubuntu-24.04' <<<"$block"
+  grep -qx '    timeout-minutes: [0-9]*' <<<"$block"
+  grep -qxF '          rustup toolchain install' <<<"$block"
+  grep -qxF '      - run: cargo build --release --locked --bin teamd' <<<"$block"
+  grep -qx '      - uses: actions/upload-artifact@[0-9a-f]\{40\} # v[0-9.]*' <<<"$block"
+  grep -qxF '          name: teamd' <<<"$block"
+  grep -qxF '          path: target/release/teamd' <<<"$block"
+  grep -qxF '          if-no-files-found: error' <<<"$block"
+  grep -qxF '          retention-days: 1' <<<"$block"
+  # Every job that runs bats needs it and names its binary before the bats run.
+  while read -r id; do
+    job=$(job_block "$id")
+    grep -q 'tests/run bats' <<<"$job" || continue
+    grep -qxE '    needs: (teamd|\[.*\bteamd\b.*\])' <<<"$job" || { echo "$id runs bats without needing teamd" >&2; return 1; }
+    grep -qxF '          name: teamd' <<<"$job" || { echo "$id downloads no teamd" >&2; return 1; }
+    grep -qxF '          path: ${{ runner.temp }}/teamd' <<<"$job"
+    grep -qxF '          chmod +x "$RUNNER_TEMP/teamd/teamd"' <<<"$job"
+    grep -qxF '          echo "TEAM_TEAMD=$RUNNER_TEMP/teamd/teamd" >>"$GITHUB_ENV"' <<<"$job"
+    (($(grep -nF 'TEAM_TEAMD=' <<<"$job" | cut -d: -f1) < $(grep -nF 'tests/run bats' <<<"$job" | cut -d: -f1)))
+  done < <(sed -n '/^jobs:$/,$s/^  \([a-z_-]*\):$/\1/p' "$ci")
 }
 
 # A newer run cancels an older one of the same workflow, event and ref (a pull request's runs, by
