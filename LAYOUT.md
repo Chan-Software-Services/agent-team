@@ -171,7 +171,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `texts/`: the outside texts that ask for those calls, in ASCII with `@U+XXXX@` for any other character, a text's slug its path there without `.txt`.
   - `tests/fixtures/rust-deny/`: a Cargo workspace of its own whose `app` depends by path on `refused-license` (`GPL-3.0-only`), which `tests/run rust` shows `deny.toml` refuses, offline.
   - `tests/guard-corpus.bats`: runs each role's PreToolUse hooks, as its settings files write them, on `allowed.jsonl`'s calls, with the lease held and, for a call marked `local`, on a fenced machine and while the team holds offline.
-  - `tests/guard-injection.bats`: runs each injection file's cases through each role's PreToolUse hooks (a gate agent's through `opencode-guard.js` too) in the state each names, checking each refusal's checks line and report, the faults of python3, jq and the team home, and the corpus itself; a scanner's cases (`content-scan`'s) run through the hooks, then through their own command, a posting script, judged by its exit, its checks line and its report.
+  - `tests/guard-injection.bats`: runs each injection file's cases through each role's PreToolUse hooks (a gate agent's through `opencode-guard.js` too) in the state each names, and a scanner's through its posting script, checking each checks line and report, the faults and the corpus itself.
   - `tests/guard-paths`: rewrites each unguarded path variable a test hands git or `rm -r` to `${var:?}`, and with `--check` names each one left.
   - `tests/helpers/`: the helpers, among them:
     - `clockshift.c`: the clock shim `tests/run bats --clock-ahead` builds and loads with `LD_PRELOAD`, moving each process's wall clock ahead by `CLOCKSHIFT_SECONDS`; its header says what it does not move.
@@ -179,7 +179,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `discord-threads.bash`: the fake Discord of the thread archive's tests, its threads, the bot's user, their archiving and the team home's `waiting.json`.
     - `docker.bash`: the opt-in stub `docker`.
     - `fake-opencode.mjs`: enough of `opencode run` for the `gate-agent` probe's tests, running the wrapper's plugins as opencode 1 does, or none of them.
-    - `guard-corpus.bash`: the guard corpus's runner, which `tests/guard-corpus.bats` and `tests/guard-injection.bats` share: each role's settings, session and plan of hook runs and of a scanner's cases' commands, the sessions' world, its states, its fake Discord, which answers the posting scripts' posts and thread opens, its open T12, and the content scanner's made-up values files and placeholders.
+    - `guard-corpus.bash`: the guard corpus's runner, which `tests/guard-corpus.bats` and `tests/guard-injection.bats` share: each role's settings, session and plan of hook runs and scanner commands, the sessions' world, its states, fake Discord and open T12, and the scanner's made-up values.
     - `opencode-driver.mjs`: calls `opencode-guard.js`'s handler on one tool call as opencode 1 does, for `tests/opencode-gate.bats` and the gate's cases in `tests/guard-injection.bats`.
     - `shell_source.py`: the lexer of the tests' shell source that `tests/guard-paths` and `tests/bound-kills` share.
     - `signals.bash`: a script ended by TERM, HUP or INT in the middle of a stub's call, for the tests that show it leaves no temporary file.
