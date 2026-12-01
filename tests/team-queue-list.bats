@@ -36,6 +36,7 @@ TOML
   CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
   mkdir -p "$CODE_CHECKOUT"
   copy_bin "$CODE_CHECKOUT/bin"
+  cp -R "$REPO_ROOT/settings" "$CODE_CHECKOUT/"
   shared_make stub "$REPO_ROOT/tests/helpers/stub"
   ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-capacity"
   stub_script team-capacity <<'SH'
@@ -525,6 +526,21 @@ fix each file team-queue index --check names"
   ready d-good.md 2 S "a good one"
   assert_equal "$(findings | jq -r .kind)" "queue-ready
 queue"
+}
+
+@test "list warns on stderr of a queued name a worker deny rule matches, and lists with or without the settings to check it" {
+  ready agent-team-proto-flake.md 2 S "a flake"
+  local warning='team-queue: warning: tasks/queued/agent-team-proto-flake.md: the worker deny rule Bash(*agent-team-proto*) (settings/worker.json) matches its name, or the branch team-open --queued makes of it, so workers would be refused calls naming it; rename it, such as to flake.md'
+  run_bin -0 --separate-stderr team-queue list --json
+  assert_equal "$stderr" "$warning"
+  assert_equal "$(jq -c '[.ready[].file]' <<<"$output")" '["agent-team-proto-flake.md"]'
+  run_bin -0 --separate-stderr team-queue list
+  assert_equal "$stderr" "$warning"
+  assert_contains "$output" "agent-team-proto-flake.md (proj, priority 2, S): a flake"
+  rm -r "${CODE_CHECKOUT:?}/settings"
+  run_bin -0 --separate-stderr team-queue list --json
+  assert_contains "$stderr" "team-queue: cannot check the queued names against the workers' deny rules in $CODE_CHECKOUT/settings"
+  assert_equal "$(jq -c '[.ready[].file]' <<<"$output")" '["agent-team-proto-flake.md"]'
 }
 
 @test "list runs in an assistant session as for the coordinator, writing nothing" {
