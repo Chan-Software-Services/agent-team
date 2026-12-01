@@ -15,6 +15,7 @@ One path per bullet and one thing per line, alphabetical within each list, so tw
     - `records-git/`: git's hooks for the team home.
   - `bin/lib/`: the shared library.
     - `advisory-checks`: the checks of the team's own project that no merge waits on, one `<workflow file> <check name>` line each, a committed constant, which `team-ci-wait` and `pr_part` pass over (`sops/merging.md`).
+    - `branch-names.jq`: the workers' Bash deny rules matched against a branch or a queued file's name as Claude Code matches them, a name without the matched words, and the slug a queued file's name gives, for `team-open`, which refuses such a name, and `team-queue`, which warns of such a file.
     - `capacity.jq`: `team-capacity`'s settings of `capacity.json`, the worktrees held, a reading of the machine's load and the team's use per task, the cost samples and estimates, the reservations and the admission rule, the stow and resume plans, and their texts.
     - `channel-access.sh`: the bot's permissions in one Discord channel, worked out as Discord does from its roles and the channel's overwrites, and the doctor line reported from them, for the doctor's interview and assistant channel lines.
     - `chrome.sh`: the one lookup of a machine's Chrome, its executable and its app, which `team-doctor`'s `chrome` line and `team-tickets --graph` both take.
@@ -38,7 +39,7 @@ One path per bullet and one thing per line, alphabetical within each list, so tw
     - `fence_rules.py`: `bin/hooks/lease-fence`'s reader, the classes of command the fence holds (a `git push`, `gh`, the team scripts that post, answer, wait or write) among those a Bash call runs, by `command_text.py`'s walk, never where a call only names one.
     - `gate-claude-settings.json`: the settings the gate's Claude takes with `--settings`, its commit attribution off, `gate-rules.md` printed at each session start and `command-guard` run on Bash from `~/agent-team`, since it loads no user settings.
     - `gate-config.awk`: reads and sets the one key the team writes in Daniel's no-mistakes config (`agent_path_override`'s opencode), and reads `agent_args_override`'s list for one agent.
-    - `gate-rules.md`: the rules every agent of the gate reads, on either agent: at most 4 busy CPU cores of added load with a timeout, each process stopped by its own pid, and names without a task's.
+    - `gate-rules.md`: the rules every agent of the gate reads, on either agent: at most 4 busy CPU cores of added load with a timeout, each scratch path under the worktree's `.scratch/gate/` and never under `/tmp`, each process stopped by its own pid, and names without a task's.
     - `github-api.sh`: the one reader of GitHub's REST answers for the scripts that poll it, its state one per GitHub login: a cache revalidated with ETags, the budget each answer reports, a rate-limit refusal held until it lifts, and a log of each request by the command that sent it.
     - `github-login.sh`: where the worker and owner logins live, sourced by `team.sh`: the worker login's constant read, its gh directory judged, a session's environment on it, gh or any command (`bounded` too) run on either login, and the team home's GitHub credential helpers on the owner login.
     - `guard.sh`: a guard hook's checks report, sourced by `team.sh` when the hook sets `team_guard`: `guard_check`, `guard_undecided`, `guard_at`, the refusal's last line naming the checks that ran, and the `TEAM_GUARD_REPORT` line.
@@ -93,7 +94,7 @@ One path per bullet and one thing per line, alphabetical within each list, so tw
   - `team-core/`: the core, a dependency-free skeleton (`version()` and its test) until step 2 of the port; each platform's implementation and each interface is a crate of its own beside it, which it never depends on.
 - `deny.toml`: the dependency policy, which `tests/run rust` holds the workspace to with `cargo-deny`: the licenses allowed, the advisories that fail, the bans and crates.io as the one source.
 - `docs/`: design docs, beside what a stranger reads first in `README.md`.
-  - `rust-core.md`: the Rust core's design and its port map, kept by hand: the crates, the platform and interface seams, what was decided since the first design, and each `bin/` script, ledger event kind and config file against its future crate and seam.
+  - `rust-core.md`: the Rust core's design: its principles and glossary, the record, the machines, authority, effects, the engine, the ports and the API, the crates, the order of work, what is open, the port map of each `bin/` script, ledger event kind and config file, and the decisions index.
 - `LAYOUT.md`: this file, where the layout's lines and the team home's table live, which `CLAUDE.md` points to.
 - `LICENSE`: the Apache License 2.0; vendored bats-core and git filter-repo keep their own.
 - `plugins/assistant-skills/`: skills loaded only into the assistant by `bin/claude-assistant`: `walk`, through what waits on Daniel one item at a time.
@@ -174,6 +175,7 @@ One path per bullet and one thing per line, alphabetical within each list, so tw
   - `tests/playwright-deps`: run as root by CI's `toolkits` job alone, installs the system libraries Playwright's pinned browsers need, fetching the apt packages the job's cache lacks first, under a time limit and with other mirrors to fall back on.
   - `tests/playwright-deps.bats`: runs `tests/playwright-deps` on a stub `node` and a stub `apt-get`, with apt's directories in the test's own.
   - `tests/README.md`: the reference for writing a test, a test helper or a CI job: how `tests/run` runs, CI's jobs, the toolkit tests and the sandbox's seams, which `CLAUDE.md` points to.
+  - `tests/rust-core-doc.bats`: holds `docs/rust-core.md` to its own rules: no retired name, each decision of its index cited once in the section it lands in, each port in the template's seven parts, each step needing earlier steps only.
   - `tests/shards`: splits the bats files into `tests/run bats --shard`'s shards by their seconds in the timings, and `tests/shards update` rewrites their Linux seconds from a CI run's shard jobs, keeping their macOS ones, into `tests/timings.tsv` or `--to`'s file, as CI's `shard-plan` runs it.
   - `tests/task-life.bats`: a whole task's life across the scripts.
   - `tests/tests-run-clock.bats`: `tests/run bats --clock-ahead` on a checkout of its own: a date 30 days ahead fails a year ahead, a `wall-clock` test is not run, the files a change, a fixture or the clock run's own code touches, and the refusals.

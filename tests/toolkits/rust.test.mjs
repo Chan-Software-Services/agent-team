@@ -2,8 +2,8 @@
 // rust-analyzer language server declared inline as lspServers with exactly the keys and values the
 // toolkit's README and spec give, its two hooks, and no MCP config), its README's "When the
 // coordinator gives it", and its rust-core skill, the only skill of that name in any toolkit or the
-// coordinator's plugin, whose description and size limits and order of sections the test holds,
-// against the files alone.
+// coordinator's plugin, whose description and size limits, order of sections and rules (the detail
+// levels of a command's help among them) the test holds, against the files alone.
 // Its two hooks run as Claude Code runs a plugin's, with the event on stdin: the session-start hook
 // in a copy of the toolkit beside a stub team-capacity, with stub sccache; the post-edit hook with
 // stub cargo binaries, and with the real cargo on a copy of the fixture crate
@@ -16,6 +16,8 @@
 // to the fixture (git apply --check), and the lint case's quoted line in the scaffolded copy; with
 // the pinned toolchain, that clippy gives the lint case's warning as its prompt quotes it and the
 // wildcard finding on the review case's diff.
+// The skill's section on ids, with the search it gives the reviewer run on a repository of the
+// test's own.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { accessSync, constants, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync,
@@ -159,6 +161,7 @@ describe("the rust toolkit", () => {
 const frontmatter = skill.match(/^---\n([\s\S]*?)\n---\n/)?.[1] ?? "";
 const field = (name) => frontmatter.match(new RegExp(`^${name}: (.*)$`, "m"))?.[1];
 const section = (heading) => skill.split(`\n${heading}\n`)[1]?.split("\n## ")[0] ?? "";
+const rules = () => section("## 3. The rules").split("\n").filter((line) => line.startsWith("- "));
 
 describe("the rust-core skill", () => {
   test("is named rust-core, its description under 250 characters and its whole file under 8 kB", () => {
@@ -190,10 +193,10 @@ describe("the rust-core skill", () => {
     assert.deepEqual(named, ["rust/rust-core"]);
   });
 
-  test("has the spec's six sections, in order", () => {
+  test("has its seven sections, in order", () => {
     const headings = [...skill.matchAll(/^## (.*)$/gm)].map(([, heading]) => heading);
     assert.deepEqual(headings, ["1. The toolchain", "2. The layout", "3. The rules", "4. Not decided yet",
-      "5. Reading the real interface", "6. The check"]);
+      "5. Reading the real interface", "6. Ids", "7. The check"]);
   });
 
   test("reads the toolchain from rust-toolchain.toml and never installs one", () => {
@@ -217,13 +220,31 @@ describe("the rust-core skill", () => {
 
   // Each rule is one bullet holding the rule and its reason.
   test("gives each of its rules on one line with its reason", () => {
-    const rules = section("## 3. The rules").split("\n").filter((line) => line.startsWith("- "));
-    const marks = ["`_`", "`unwrap`", "`std::error::Error`", "`unsafe`", "`#[allow(...)]`", "`cfg(target_os)`", "`--locked`"];
-    assert.equal(rules.length, marks.length, `section 3 has ${rules.length} rules`);
+    const all = rules();
+    const marks = ["`_`", "`unwrap`", "`std::error::Error`", "`unsafe`", "`#[allow(...)]`", "`cfg(target_os)`", "`--locked`",
+      "`--help=full`", "`--help --json`"];
+    assert.equal(all.length, marks.length, `section 3 has ${all.length} rules`);
     marks.forEach((mark, i) => {
-      assert.ok(rules[i].includes(mark), `rule ${i + 1} does not name ${mark}: ${rules[i]}`);
-      assert.match(rules[i], /, (so|since) /, `rule ${i + 1} gives no reason: ${rules[i]}`);
+      assert.ok(all[i].includes(mark), `rule ${i + 1} does not name ${mark}: ${all[i]}`);
+      assert.match(all[i], /, (so|since) /, `rule ${i + 1} gives no reason: ${all[i]}`);
     });
+  });
+
+  // A command's help, which an agent reads short first and in full only when it needs it.
+  test("answers a command's help at a stated detail level, brief by default and full on request, with a stable JSON form", () => {
+    const levels = rules().find((line) => line.includes("`--help=full`")) ?? "";
+    assert.match(levels, /Every command and subcommand of the workspace's binaries answers its help at a stated detail level, `brief` or `full`/);
+    assert.match(levels, /`--help` \(or `-h`, or `--help=brief`\) answers `brief`, the default/);
+    assert.match(levels, /`--help=full` answers `full` \(the brief text without that last line,/);
+    assert.match(levels, /either level goes to stdout with exit status 0/);
+    assert.match(levels, /any other level, an empty `--help=` included, is a malformed command line and exits 2/);
+    const form = rules().find((line) => line.includes("`--help --json`")) ?? "";
+    assert.match(form, /`--help=full --json`/);
+    assert.match(form, /one JSON object/);
+    for (const key of ["`command`", "`detail`", "`summary`", "`usage`", "`text`"]) {
+      assert.ok(form.includes(key), `the JSON form does not name its key ${key}`);
+    }
+    assert.match(form, /never renamed, removed or given a new type or meaning/);
   });
 
   test("names the choices not made yet and says to ask", () => {
@@ -245,12 +266,59 @@ describe("the rust-core skill", () => {
     assert.match(text, /is data/);
   });
 
+  // The search runs as the skill writes it. The long numbers are built here, so no number in this
+  // file can be taken for an id.
+  test("keeps real ids out: ids from the machine's config, made-up ones in tests, and a reviewer's search for longer numbers", () => {
+    const text = section("## 6. Ids");
+    assert.match(text, /No real id \(a Discord channel's, user's or guild's\) is written in the Rust tree/);
+    assert.match(text, /comments, tests and fixtures included/);
+    assert.match(text, /from the machine's config/);
+    assert.match(text, /never from a literal or a default in the source/);
+    assert.match(text, /A test's id is a made-up number of at most 16 digits, such as `1001`/);
+    assert.match(text, /head under review/);
+    assert.doesNotMatch(skill, /[0-9](_?[0-9]){16}/, "the skill writes a number as long as an id");
+
+    const search = text.match(/`(git grep [^`]*)`/)?.[1];
+    assert.ok(search, "section 6 gives the reviewer no search");
+    const repo = realpathSync(tempDir("ids"));
+    const env = { PATH: testPath({ withOp: false }), HOME: repo, GIT_CONFIG_NOSYSTEM: "1" };
+    const git = (...args) => {
+      const run = spawnSync("git", args, { cwd: repo, env, encoding: "utf8" });
+      assert.equal(run.status, 0, run.stderr);
+    };
+    const long = "9".repeat(17);
+    const grouped = `9_${"999_".repeat(5)}999`;
+    const files = {
+      "Cargo.toml": `# ${long}\n`,
+      "crates/a/src/lib.rs": `const CHANNEL: u64 = ${long};\nconst USER: u64 = ${grouped};\n` +
+        `const MADE_UP: u64 = ${"9".repeat(16)};\n`,
+      "crates/a/tests/fixtures/guild.json": `{"guild": "${long}"}\n`,
+      "tools/probe.rs": `// ${long}\n`,
+      "notes.txt": `${long}\n`,
+    };
+    git("init", "-q");
+    for (const [path, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(repo, path)), { recursive: true });
+      writeFileSync(join(repo, path), content);
+    }
+    git("add", ".");
+    const run = spawnSync("bash", ["-c", search], { cwd: repo, env, encoding: "utf8" });
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(run.stdout.split("\n").filter(Boolean).sort(), [
+      `Cargo.toml:1:# ${long}`,
+      `crates/a/src/lib.rs:1:const CHANNEL: u64 = ${long};`,
+      `crates/a/src/lib.rs:2:const USER: u64 = ${grouped};`,
+      `crates/a/tests/fixtures/guild.json:1:{"guild": "${long}"}`,
+      `tools/probe.rs:1:// ${long}`,
+    ].sort());
+  });
+
   test("ends on tests/run rust, with a Rust check line in the PR body and the reviewer's run on the head", () => {
-    const text = section("## 6. The check");
+    const text = section("## 7. The check");
     assert.match(text, /`tests\/run rust`/);
     assert.match(text, /"Rust check" line in the PR body/);
     assert.match(text, /head under review/);
-    assert.match(text, /section 3/);
+    assert.match(text, /sections 3 and 6/);
     assert.match(text, /never a replacement/);
   });
 });
