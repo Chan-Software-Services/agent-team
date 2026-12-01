@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The daily Docker janitor: removes what the team left behind (team-stack reap --apply), reports
-# on what Docker holds, and alerts #coordinator when something needs Daniel (sops/docker.md).
+# on what Docker holds, and keeps an alert in the day's report when something needs Daniel, which
+# the posted digest lists (bin/team-digest; sops/docker.md).
 #
 # Usage: team-janitor [--dry-run]
 #        team-janitor tmp [--dry-run]   (the sweep of temporary files, below)
@@ -11,7 +12,7 @@
 # With no subcommand, the daily Docker run: it runs team-stack reap --apply, then writes the
 # day's report, ~/.local/state/agent-team/janitor/<local date>.md, a second run of the day
 # replacing it, with these sections:
-#   Alerts                  each alert, and whether it was posted
+#   Alerts                  each alert, one "- <kind>: <alert>" line each, or "None."
 #   Disk                    free and used space on the file system Docker keeps its data on (as
 #                           team-stack's admission reads it: docker info's DockerRootDir, and on
 #                           macOS the home directory, where Docker Desktop keeps its disk image)
@@ -28,15 +29,11 @@
 #   waits    admission waits (~/.local/state/agent-team/stacks/waits.jsonl) adding up to more than
 #            an hour in the last 24 hours, each counted for its part inside them
 #   removal  a removal the reaper could not make
-# Each kind is posted to #coordinator ("Docker on <machine>: <kind>: <alert>. The day's report:
-# <path>") at most once a local day, through discord_api with a 20 s timeout, remembered in
-# janitor/posted-<local date>.json ({<kind>: <UTC time posted>}). A post that fails is in the
-# report and on stderr, is tried again on the next run (the heartbeat's is the next day's, since
-# the day's report is written), and changes no exit code. An oom alert "not checked: ..." (docker
-# events failed) stays in the report, never posted, and the run exits 1.
+# None is posted: the posted digest's Usage and warnings lists the day's report's Alerts lines. An
+# oom alert "not checked: ..." (docker events failed) is in the report, and the run exits 1.
 # Docker not answering is the report's one line, and the summary's, and exit 1.
 # --dry-run runs the reaper's dry run instead, writes <local date>-dry-run.md (never the day's
-# real report) with "Would remove" for "Removed", and posts nothing.
+# real report) with "Would remove" for "Removed".
 #
 # Exit 0 done, 1 Docker does not answer, the reaper or a removal failed, or a part of the report
 # could not be read or written, 2 usage error.
@@ -92,25 +89,20 @@
 # (findmnt -T) and its size and use (df -Pk), and judges the warning: one notice of the tmp
 # source in the notice record (bin/lib/notice.jq, ~/.local/state/agent-team/notices.json), wanted
 # when the file system is a tmpfs, never on macOS, and at least 50% full by its own use, or, once
-# the notice stands, at least 45%, so a reading that hovers at 50% posts once. It is posted to
-# #coordinator through discord_api with a 20 s timeout, mentioning no one, cut to 2000
-# characters, as
+# the notice stands, at least 45%, so a reading that hovers at 50% opens it once. tmp is a digest
+# source: the notice is never posted, and the posted digest (bin/team-digest) lists its text while
+# it stands, each run's reading, cut to 2000 characters:
 #   /tmp on <machine> is 52% full (8.3 GiB of 16.0 GiB), past 50%; systemd holds each user to 80%
-#   of it. Largest of yours: <name> <size>, ... . `team-janitor tmp status` lists them; today's
-#   removals: <the day's file, or none>.
+#   of it. `team-janitor tmp status` lists the largest entries; today's removals: <the day's
+#   file, or none>.
 # the clause about 80% only when the mount options hold usrquota, and ", past 50%" only when it
-# is; reminded 240 minutes after the post or the last reminder, with that run's reading, as the
-# same text beginning "/tmp on <machine> is still 61% full"; and closed with no post once it is no
-# longer wanted. It is judged with the lease record's taken_at, so a notice of an earlier holding
-# is posted afresh. A post that goes through is recorded and printed as
-#   posted to #coordinator (message <id>): /tmp is 52% full
-# or ": /tmp is still 61% full" for a reminder; one Discord refuses is said on stderr ("the post
-# to #coordinator failed (<reason>); it is tried again next run"), fails the run, and is tried
-# again at the next. A notice record that is not team-notices/1 is set aside as notices.json.bad,
-# saying so on stderr, and fails the run. The largest entries are read only when a post is due.
-# A run that removes nothing and has no warning to post prints nothing.
-# --dry-run removes nothing, writes nothing, takes no lock, posts nothing, judges no warning, and
-# prints "would remove" for "removed".
+# is; it closes once it is no longer wanted. It is judged with the lease record's taken_at, so a
+# notice of an earlier holding is opened afresh. A run that opens it prints
+#   kept for the digest: /tmp is 52% full
+# A notice record that is not team-notices/1 is set aside as notices.json.bad, saying so on
+# stderr, and fails the run. A run that removes nothing and opens no warning prints nothing.
+# --dry-run removes nothing, writes nothing, takes no lock, judges no warning, and prints "would
+# remove" for "removed".
 #
 # status reads only: how full /tmp is, its five largest entries of this user's directly under
 # the root (du), and the day's removals, as
@@ -129,8 +121,8 @@
 # bytes> <options>", is read in place of findmnt and df.
 #
 # Exit 0 done, nothing to remove included, 1 a removal failed, the processes, a root or the /tmp
-# root's file system could not be read, the day's file or the notice record could not be
-# written, or a post failed, 2 usage error.
+# root's file system could not be read, or the day's file or the notice record could not be
+# written, 2 usage error.
 #
 # Usage: team-janitor disk [--dry-run]
 #        team-janitor disk status [--json]
@@ -252,9 +244,6 @@ STATE=$HOME/.local/state/agent-team
 DIR=$STATE/janitor
 DAY=$(date +%F)
 REPORT=$DIR/$DAY${DRY:+-dry-run}.md
-POSTED=$DIR/posted-$DAY.json
-# The most one Discord post may take, as team-timers posts.
-POST_TIMEOUT=20
 WORK=$(team_mktemp -d)
 MACHINE=$(machine_name 2>/dev/null || hostname -s 2>/dev/null || echo "this machine")
 # Set when the run ends with exit 1.
@@ -396,34 +385,8 @@ if ((${#failures[@]})); then
   alert removal "$(count ${#failures[@]} removal) failed: ${joined%; }"
 fi
 
-# Each alert posted once a day, its outcome beside it in the report.
-posted='{}'
-if [[ -f $POSTED ]]; then posted=$(jq -c 'if type == "object" then . else {} end' "$POSTED" 2>/dev/null || echo '{}'); fi
-: >"$WORK/alerts.md"
-while IFS= read -r -d '' kind && IFS= read -r -d '' text; do
-  if [[ -n $DRY ]]; then
-    outcome="not posted (a dry run)"
-  elif [[ $text == "not checked: "* ]]; then
-    outcome="not posted"
-  elif jq -e --arg kind "$kind" 'has($kind)' <<<"$posted" >/dev/null; then
-    outcome="already posted today"
-  elif discord_api "channels/$COORDINATOR_CHANNEL/messages" -X POST -H "Content-Type: application/json" \
-    --max-time "$POST_TIMEOUT" -d "$(jq -cn --arg content "Docker on $MACHINE: $kind: $text. The day's report: $REPORT_SHORT" '{content: $content}')" \
-    >/dev/null 2>"$WORK/post.err"; then
-    outcome="posted to #coordinator"
-    posted=$(jq -c --arg kind "$kind" '.[$kind] = (now | floor | todate)' <<<"$posted")
-    # Not remembered, the alert is posted again on the next run.
-    if ! { mkdir -p "$DIR" && printf '%s\n' "$posted" >"$WORK/posted.json" && mv "$WORK/posted.json" "$POSTED"; }; then
-      echo "${0##*/}: could not write $POSTED" >&2
-      FAILED=1
-    fi
-  else
-    reason=$(last_reason "$WORK/post.err" "no reason given")
-    outcome="the post to #coordinator failed: $reason"
-    echo "${0##*/}: the post of the $kind alert to #coordinator failed: $reason" >&2
-  fi
-  echo "- $kind: $text; $outcome" >>"$WORK/alerts.md"
-done < <(jq -j '.kind, "\u0000", .text, "\u0000"' "$WORK/alerts.jsonl")
+# Each alert, a line of the report's Alerts section.
+jq -r '"- \(.kind): \(.text)"' "$WORK/alerts.jsonl" >"$WORK/alerts.md"
 [[ -s $WORK/alerts.md ]] || echo "None." >"$WORK/alerts.md"
 
 {

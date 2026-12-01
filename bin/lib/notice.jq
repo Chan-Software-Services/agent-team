@@ -1,5 +1,6 @@
-# The notice module: the one lifecycle of every notice the heartbeat gives Daniel in #coordinator
-# of a standing problem, none -> open -> posted -> (reminded)* -> ended -> closed. Its callers judge
+# The notice module: the one lifecycle of every notice the heartbeat keeps of a standing problem,
+# none -> open -> posted -> (reminded)* -> ended -> closed, posted in #coordinator, or for a digest
+# source kept open for the posted digest (bin/team-digest) and never posted. Its callers judge
 # their notices through it and do the I/O (Discord, the record's file, its lock): bin/team-timers
 # for the health alerts, the offline hold's posts, the login refusal's, the quota's crossings and
 # GitHub's API budget's crossings, bin/team-uptime for the production outages (through
@@ -33,20 +34,21 @@
 # The empty record, for a machine that has none yet.
 def notice_empty: {schema: "team-notices/1", written: null, upgraded: [], notices: {}};
 
-# The one table, a row per source: whether a notice's open post is tried again at each judging
-# after one failed (retry_open), what its end does (end: "edit" its message, "post" a message, or
-# null for nothing), whether a notice never posted gets the end action too at its end
-# (unposted_end; else it closes silently), and whether a failed end action is tried again
-# (retry_end; else the notice closes all the same). Reminders are the judging's parameter, not a
-# row.
+# The one table, a row per source: where its notices go (post: "coordinator", posted there, or
+# "digest", listed by the posted digest while they stand and never posted, so a judging of the
+# source takes no action), whether a notice's open post is tried again at each judging after one
+# failed (retry_open), what its end does (end: "edit" its message, "post" a message, or null for
+# nothing), whether a notice never posted gets the end action too at its end (unposted_end; else
+# it closes silently), and whether a failed end action is tried again (retry_end; else the notice
+# closes all the same). Reminders are the judging's parameter, not a row.
 def notice_sources:
-  {health: {retry_open: true, end: "edit", unposted_end: false, retry_end: false},
-   offline: {retry_open: false, end: "post", unposted_end: true, retry_end: false},
-   "login-refused": {retry_open: true, end: null, unposted_end: false, retry_end: false},
-   uptime: {retry_open: true, end: "post", unposted_end: false, retry_end: true},
-   quota: {retry_open: true, end: null, unposted_end: false, retry_end: false},
-   github: {retry_open: true, end: null, unposted_end: false, retry_end: false},
-   tmp: {retry_open: true, end: null, unposted_end: false, retry_end: false}};
+  {health: {post: "coordinator", retry_open: true, end: "edit", unposted_end: false, retry_end: false},
+   offline: {post: "coordinator", retry_open: false, end: "post", unposted_end: true, retry_end: false},
+   "login-refused": {post: "coordinator", retry_open: true, end: null, unposted_end: false, retry_end: false},
+   uptime: {post: "coordinator", retry_open: true, end: "post", unposted_end: false, retry_end: true},
+   quota: {post: "digest", retry_open: true, end: null, unposted_end: false, retry_end: false},
+   github: {post: "digest", retry_open: true, end: null, unposted_end: false, retry_end: false},
+   tmp: {post: "digest", retry_open: true, end: null, unposted_end: false, retry_end: false}};
 
 # The id of the notice of <source>'s problem <key>: notice_id($source; $key)
 def notice_id($source; $key): if $key == $source then $source else "\($source)/\($key)" end;
@@ -66,11 +68,12 @@ def notice_past($taken_at):
 # notice_plan($source; $wanted; $taken_at; $now; $remind_minutes), $wanted the source's problems
 # that stand now, in its own order, each {key, since, text, detail} (text and detail may be null),
 # $taken_at the lease record's taken_at (null when none), $remind_minutes the minutes after which a
-# posted notice is reminded (null for never). Gives {record, actions, closed}: the record with
-# every open and silent close applied; the actions the caller performs, each {do, id, notice}, do
-# one of post, remind or end, the posts and reminders in $wanted's order, then the ends in the
-# record's order; and the silent closes, each {id, notice, why}. Its rules, for the source's
-# notices only:
+# posted notice is reminded (null for never). Gives {record, actions, closed, opened}: the record
+# with every open and silent close applied; the actions the caller performs, each {do, id,
+# notice}, do one of post, remind or end, the posts and reminders in $wanted's order, then the ends
+# in the record's order, and none at all for a digest source; the silent closes, each {id, notice,
+# why}; and the ids of the notices this judging opened (rule 4), in $wanted's order. Its rules, for
+# the source's notices only:
 #   1. A notice of an earlier holding (notice_past) is closed, why earlier-holding, so a problem
 #      that stands is opened afresh by rule 4.
 #   2. A notice whose key is wanted: an open one gets a post action, with this judging's text and
@@ -88,7 +91,7 @@ def notice_plan($source; $wanted; $taken_at; $now; $remind_minutes):
   | ($now | notice_time) as $at
   | ($wanted | map(.key)) as $keys
   | {record: ((if type == "object" then . else notice_empty end) | .notices = (.notices // {})),
-     actions: [], closed: []}
+     actions: [], closed: [], opened: []}
   | reduce (.record.notices | to_entries[] | select(.value.source == $source and (.value | notice_past($taken_at)))) as $e (.;
       .closed += [{id: $e.key, notice: $e.value, why: "earlier-holding"}] | del(.record.notices[$e.key]))
   | reduce $wanted[] as $w (.;
@@ -99,6 +102,7 @@ def notice_plan($source; $wanted; $taken_at; $now; $remind_minutes):
             holding: $taken_at, opened: $at, tried: null, posted: null, message: null, reminded: null,
             ended: null, detail: $w.detail}
           | .actions += [{do: "post", id: $id, notice: .record.notices[$id]}]
+          | .opened += [$id]
         elif $n.state == "open" then
           if $row.retry_open or $n.tried == null then
             .record.notices[$id] += {text: $w.text, detail: $w.detail}
@@ -125,7 +129,8 @@ def notice_plan($source; $wanted; $taken_at; $now; $remind_minutes):
         else
           .record.notices[$id] += {state: "ended", ended: ($n.ended // $at)}
           | .actions += [{do: "end", id: $id, notice: .record.notices[$id]}]
-        end);
+        end)
+  | if $row.post == "digest" then .actions = [] else . end;
 
 # The outcome of one action of a judging, at $at, in the record (the input):
 # notice_done($id; $do; $ok; $message; $at). A post that went through makes the notice posted,
