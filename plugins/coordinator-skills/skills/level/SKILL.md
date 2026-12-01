@@ -43,7 +43,7 @@ You stay up at every level, outside the share.
 
 ## Relaunching a task
 
-A ticket builder of a parallel phase (a builder whose last launch has a `ticket` in `team-state T<n> --json`'s workers) is relaunched with `team-next T<n> --fill`, never by role: it relaunches each stowed ticket builder in its own ticket worktree on its resume brief, then launches each ticket ready under the cap; its 75 is step 2's, and step 3 follows once it has run.
+A ticket builder of a parallel phase (a builder whose last launch has a `ticket` in `team-state T<n> --json`'s workers) is relaunched with `team-next T<n> --fill`, never by role: it relaunches each stowed ticket builder in its own ticket worktree on its resume brief (a `built` ticket's only once it is asked, as `team-next --help` says), then launches each ticket ready under the cap; its 75 is step 2's, and step 3 follows once it has run.
 
 1. **Brief.** For each role the `level-resume` finding names: its last brief, the newest `tasks/T<n>/brief*.md` whose first line is `# T<n> brief (<role>)`, other than a `brief-resume-*.md`; then `team-brief T<n> resume --name resume-<role> --force --set role=<role> --set brief=<that brief> --set from="the stow for the level at <the stowed time>" --set snapshot="none: your worktree stayed in place, as you left it"`, or for a task a handoff stowed the `from` and `snapshot` the `resume` skill gives it.
 2. **Launch.** `team-worker T<n> <role> <worktree> -- "Read your brief at <path>"`, with each `--toolkit` of the role's last launch.

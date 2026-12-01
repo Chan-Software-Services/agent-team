@@ -140,7 +140,7 @@
 # the task's in the project of the PR's repo; before the pr, a ticket-done (commits the PR's head,
 # pr its url) of each ticket the PR carried: each of the PR's project in the PR's phase, the
 # earliest of the project's tickets or, once its latest merged names phases left, the earliest of
-# those, that team-tickets T<n> --json calls neither done nor running and whose file has no box
+# those, that team-tickets T<n> --json calls neither done, built nor running and whose file has no box
 # left open ("- [ ]") outside a fenced code block, so a task one builder built and delivered whole, with no DONE <NN>, reads
 # its tickets done and its merge names no phase left (message_carried in bin/lib/messages.jq);
 # tickets team-tickets cannot read carry none, said on stderr. DONE <NN> <sha>... <line> is a ticket-done (commits

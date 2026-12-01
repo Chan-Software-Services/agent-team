@@ -2268,7 +2268,7 @@ $(carried 02 "$HEAD_A")
   logs_events "{\"task\":\"T7\",\"event\":\"pr\",\"url\":\"$URL\",\"head\":\"$HEAD_B\"}" --from-message "T7 PR $URL"
 }
 
-@test "a PR carries only its phase's tickets, the earliest of its project or the first its latest merged part left, never one done, running or with a box open outside a fenced block" {
+@test "a PR carries only its phase's tickets, the earliest of its project or the first its latest merged part left, never one done, built, running or with a box open outside a fenced block" {
   open_t7
   launched T7 builder b0000001 brief
   # A deliverer's PR once its phase's tickets are done carries no ticket of a later phase.
@@ -2287,6 +2287,11 @@ $(carried 02 "$HEAD_A")
   ticket_file proj 06-six None 'Phase: 3'
   # A box quoted in a fenced code block is no box of the ticket's.
   ticket_file proj 07-fenced None 'Phase: 2' '- [x] built' '```text' '- [ ] a quoted box' '```' '~~~' '1. [ ] another' '~~~'
+  # Built: logged done in a ticket worktree still open, with no head, so not on the PR's branch.
+  ticket_file proj 08-built None 'Phase: 2' '- [x] built'
+  jq -cn --arg wt "$BATS_TEST_TMPDIR/w/proj--08" '{ts: (now | todate), task: "T7", event: "worktree-added", project: "proj",
+    branch: "feat/T7-x--08", base: "feat/T7-x", base_sha: "0123456", worktree: $wt, ticket: "08"},
+    {ts: (now | todate), task: "T7", event: "ticket-done", ticket: "08", commits: ["0a1b2c3"]}' -c >>"$TEAM_HOME/ledger.jsonl"
   on_github "$URL" "$HEAD_B" feat/T7-x
   logs_events "$(carried 02 "$HEAD_B")
 $(carried 05 "$HEAD_B")
