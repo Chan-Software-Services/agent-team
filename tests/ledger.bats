@@ -33,7 +33,7 @@ after_opened() {
 @test "an event that meets the contract is appended by its writer" {
   append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"thread","discord_thread":"1563"}'
   assert_equal "$status" "0"
-  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"thread","discord_thread":"1563"}'
+  assert_equal "$(jq -c 'del(.v, .prev)' "$TEAM_HOME/ledger.jsonl")" '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"thread","discord_thread":"1563"}'
 }
 
 @test "an event is refused, with nothing appended, when it breaks the contract" {

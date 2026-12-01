@@ -11,7 +11,7 @@ setup() {
 
 # The ledger's lines without their ts, one per line.
 ledger_without_ts() {
-  jq -c 'del(.ts)' "$TEAM_HOME/ledger.jsonl"
+  jq -c 'del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
 # A Discord message id sent a minute from now: soon
@@ -116,7 +116,7 @@ SH
 
 # The ledger's lines after its first <n>, without their ts: logged_after <n>
 logged_after() {
-  tail -n +"$(($1 + 1))" "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts)'
+  tail -n +"$(($1 + 1))" "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)'
 }
 
 # Logs the message and checks the events it added, one compact JSON object per line without ts:
@@ -333,7 +333,7 @@ Nothing waits on you."
 
   run_bin -0 team-log T14 resumed all=true
   assert_equal "$(logged_after 2 | wc -l)" "2"
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts)')" '{"task":"T14","event":"resumed","all":true}'
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" '{"task":"T14","event":"resumed","all":true}'
 }
 
 @test "a ledger lock that cannot be opened refuses the event, naming the lock, with nothing appended" {
@@ -407,9 +407,9 @@ LINES
   run_bin -0 team-log T14 review verdict=pass head=a1b2c3d "findings=$kinds" before=4 guarded=none
   run_bin -0 team-log T14 review verdict=pass head=a1b2c3d \
     'findings={"blocking": 0, "correctness": 1, "security": 0, "real-data": 0, "note-change": 2, "note-before": 1}' 'before=[4]' 'guarded=[]'
-  assert_equal "$(sed -n 3p "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts)')" \
+  assert_equal "$(sed -n 3p "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
     '{"task":"T14","event":"review","verdict":"pass","head":"a1b2c3d","findings":{"blocking":0,"correctness":1,"security":0,"real-data":0,"note-change":2,"note-before":1},"before":[4],"guarded":[]}'
-  assert_equal "$(sed -n 4p "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts)')" "$(sed -n 3p "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts)')"
+  assert_equal "$(sed -n 4p "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" "$(sed -n 3p "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')"
   # Each pair trimmed, a value a number when it reads as one.
   run_bin -0 team-log T14 gate-run run=01M5Q9GR head=a1b2c3d outcome=pushed 'minutes=review:3.0, test : 49.9,ci:9'
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c .minutes)" '{"review":3.0,"test":49.9,"ci":9}'
@@ -796,7 +796,7 @@ a_retro() {
   before=$(cat "$TEAM_HOME/ledger.jsonl")
   run_bin -0 team-log T165 retro-change retro=T150 'proposals=1, 3'
   run_bin -0 team-log T150 retro-change retro=T150 'proposals=2 and the SOP review'
-  assert_equal "$(tail -n 2 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts)')" "$(
+  assert_equal "$(tail -n 2 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" "$(
     cat <<'LINES'
 {"task":"T165","event":"retro-change","retro":"T150","proposals":"1, 3"}
 {"task":"T150","event":"retro-change","retro":"T150","proposals":"2 and the SOP review"}
@@ -996,20 +996,20 @@ sha() {
   # With no spec.md or scope.txt, the plan alone, and no scope.
   run_bin -0 team-log T14 plan-approved by=coordinator
   assert_equal "$output" ""
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts)')" \
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
     "{\"task\":\"T14\",\"event\":\"plan-approved\",\"by\":\"coordinator\",\"plan\":{\"tasks/T14/plan.md\":\"$(sha "$TEAM_HOME/tasks/T14/plan.md")\"}}"
   echo "# the spec" >"$task_dir/spec.md"
   printf '%s\n' "bin/team-log" "" "  " "tests/" >"$task_dir/scope.txt"
   plan="{\"tasks/T14/plan.md\":\"$(sha "$TEAM_HOME/tasks/T14/plan.md")\",\".scratch/task/spec.md\":\"$(sha "$task_dir/spec.md")\",\".scratch/task/scope.txt\":\"$(sha "$task_dir/scope.txt")\"}"
   run_bin -0 team-log T14 plan-approved by=coordinator
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts)')" \
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
     "{\"task\":\"T14\",\"event\":\"plan-approved\",\"by\":\"coordinator\",\"plan\":$plan,\"scope\":[\"bin/team-log\",\"tests/\"]}"
   # Daniel's names the ask it answers and their message.
   run_bin -0 team-log T14 asked id=plan 'text=Approve the plan?'
   local message
   message=$(soon)
   run_bin -0 team-log T14 plan-approved by=Daniel ask=plan discord_message="$message"
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts)')" \
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
     "{\"task\":\"T14\",\"event\":\"plan-approved\",\"by\":\"Daniel\",\"ask\":\"plan\",\"discord_message\":\"$message\",\"plan\":$plan,\"scope\":[\"bin/team-log\",\"tests/\"]}"
   run_bin -0 team-log --check
   # The worktree the task moved to is the one read.
@@ -1135,7 +1135,7 @@ sha() {
   local message
   message=$(soon)
   run_bin -0 team-log T14 plan-approval-withdrawn discord_message="$message"
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts)')" \
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
     "{\"task\":\"T14\",\"event\":\"plan-approval-withdrawn\",\"discord_message\":\"$message\"}"
   run_bin -1 team-log T14 plan-approval-withdrawn discord_message="$(soon)"
   assert_equal "$output" "team-log: T14 has no plan approval standing, so plan-approval-withdrawn withdraws nothing"
@@ -1269,7 +1269,7 @@ default_events() {
   run_bin -0 --separate-stderr team-log T14 merge-default-withdrawn scope=task discord_message="$message" discord_channel=1563000000000000001
   assert_equal "$output" ""
   assert_equal "$stderr" ""
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts)')" \
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
     "{\"task\":\"T14\",\"event\":\"merge-default-withdrawn\",\"scope\":\"task\",\"discord_message\":\"$message\",\"discord_channel\":\"1563000000000000001\"}"
   # A project the task's events never name, and every project, in #coordinator.
   run_bin -0 team-log T14 merge-default-withdrawn scope=conv discord_message="$(soon)" discord_channel=$COORDINATOR
@@ -1393,7 +1393,7 @@ merge-default-restored T14 all"
   assert_equal "$(ledger_events | grep -c branch-renamed)" 0
 
   run_bin -0 team-log T14 branch-renamed project=proj branch=feat/T14-x-fresh
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts)')" \
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
     '{"task":"T14","event":"branch-renamed","project":"proj","branch":"feat/T14-x-fresh"}'
   # The latest one is the task's branch now: renaming it to itself is refused, back again is not.
   run_bin -1 team-log T14 branch-renamed project=proj branch=feat/T14-x-fresh
@@ -1534,7 +1534,7 @@ null
   # A decision Daniel gave at the terminal has no message, and is logged as often as it is given.
   run_bin -0 team-log T7 answered id=sign-in answer=five
   run_bin -0 team-log T7 answered id=sign-in answer=five
-  assert_equal "$(jq -c 'select(.event == "answered") | del(.ts)' "$TEAM_HOME/ledger.jsonl")" '{"task":"T7","event":"answered","id":"sign-in","answer":"five"}
+  assert_equal "$(jq -c 'select(.event == "answered") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" '{"task":"T7","event":"answered","id":"sign-in","answer":"five"}
 {"task":"T7","event":"answered","id":"sign-in","answer":"five"}'
 }
 
@@ -1925,7 +1925,7 @@ assert_no_answer_logged() {
     --from-message "T7 DONE $OPS_ANSWER"
   # --print prints what it would log, and no more of the text.
   run_bin -0 team-log T7 --from-message "T7 DONE $OPS_ANSWER" --from T7-ops --print
-  assert_equal "$(jq -c 'del(.ts)' <<<"$output")" '{"task":"T7","event":"done","role":"ops","session":"d0000001","report_chars":64}'
+  assert_equal "$(jq -c 'del(.ts, .v, .prev)' <<<"$output")" '{"task":"T7","event":"done","role":"ops","session":"d0000001","report_chars":64}'
   # With --from naming the ops session, a first word that is another form's is still the answer.
   launched T7 builder b0000001
   logs_events '{"task":"T7","event":"done","role":"ops","session":"d0000001","report_chars":26}' \
@@ -2302,7 +2302,7 @@ $(carried 07 "$HEAD_B")
   ticket_file proj 01-one None '- [x] built'
   on_github "$URL" "$HEAD_A" feat/T7-x
   run_bin -0 --separate-stderr team-log T7 --from-message "T7 PR $URL" --print
-  assert_equal "$(jq -c 'del(.ts)' <<<"$output")" "$(carried 01 "$HEAD_A")
+  assert_equal "$(jq -c 'del(.ts, .v, .prev)' <<<"$output")" "$(carried 01 "$HEAD_A")
 {\"task\":\"T7\",\"event\":\"pr\",\"url\":\"$URL\",\"head\":\"$HEAD_A\"}"
   assert_equal "$stderr" ""
   assert_equal "$(ledger_events | tail -n 1)" launch
@@ -2722,7 +2722,7 @@ ticket_launched() {
   run_bin -0 team-log T7 --from-message "$message" --print
   local printed=$output
   assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" 2
-  assert_equal "$(jq -c 'del(.ts)' <<<"$printed")" "{\"task\":\"T7\",\"event\":\"ticket-done\",\"ticket\":\"03\",\"commits\":[\"a1b2c3d4\",\"$HEAD_A\"],\"note\":\"the parser\"}
+  assert_equal "$(jq -c 'del(.ts, .v, .prev)' <<<"$printed")" "{\"task\":\"T7\",\"event\":\"ticket-done\",\"ticket\":\"03\",\"commits\":[\"a1b2c3d4\",\"$HEAD_A\"],\"note\":\"the parser\"}
 {\"task\":\"T7\",\"event\":\"done\",\"role\":\"builder\",\"session\":\"b0000001\"}"
   # Every printed line has a UTC ts, as a logged one does.
   jq -se 'all(.[]; .ts | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"))' <<<"$printed" >/dev/null
@@ -2730,7 +2730,7 @@ ticket_launched() {
   assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" 2
   run_bin -0 team-log T7 --from-message "$message"
   assert_equal "$output" ""
-  assert_equal "$(logged_after 2)" "$(jq -c 'del(.ts)' <<<"$printed")"
+  assert_equal "$(logged_after 2)" "$(jq -c 'del(.ts, .v, .prev)' <<<"$printed")"
   # A refusal is the same with --print.
   refuses_message "team-log: the message is for T8, not T7" --from-message 'T8 FAILED x' --print
 }

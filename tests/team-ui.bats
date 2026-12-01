@@ -482,7 +482,7 @@ walk_note_count() {
   interview_thread T7
   run_bin -0 team-ui T7 --walk start --in interview
   assert_equal "$output" "walk on for T7 in its interview thread"
-  assert_equal "$(jq -c 'select(.event == "walk") | del(.ts)' "$TEAM_HOME/ledger.jsonl")" '{"task":"T7","event":"walk","state":"on","thread":"interview"}'
+  assert_equal "$(jq -c 'select(.event == "walk") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" '{"task":"T7","event":"walk","state":"on","thread":"interview"}'
   # The interview's item is the walk's while it runs in that thread.
   assert_contains "$(cat "$TEAM_HOME/waiting.md")" "- **1** T7 the More... button height: walk under way <#1563000000000000009> - unblocks 1 (1 task)"
   run_bin -0 team-log --check
@@ -499,7 +499,7 @@ walk_note_count() {
   assert_equal "$(walk_events T7)" "on"
   run_bin -0 team-ui T7 --walk stop
   assert_equal "$output" "walk off for T7"
-  assert_equal "$(jq -c 'select(.event == "walk" and .state == "off") | del(.ts)' "$TEAM_HOME/ledger.jsonl")" '{"task":"T7","event":"walk","state":"off"}'
+  assert_equal "$(jq -c 'select(.event == "walk" and .state == "off") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" '{"task":"T7","event":"walk","state":"off"}'
   run_bin -0 team-ui T7 --walk start
   assert_equal "$output" "walk on for T7"
   since=$(jq -r 'select(.event == "walk" and .state == "on") | .ts' "$TEAM_HOME/ledger.jsonl" | tail -n 1)
@@ -652,7 +652,7 @@ THREAD=1563000000000000009
   run_bin -0 team-ui T7 --walk start --in interview --reseeded "$id"
   local said=", on Daniel's word $id that the primary stack on port 5173 was just reseeded"
   assert_equal "$output" "walk on for T7 in its interview thread$said"
-  assert_equal "$(jq -c 'select(.event == "walk") | del(.ts)' "$TEAM_HOME/ledger.jsonl")" \
+  assert_equal "$(jq -c 'select(.event == "walk") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
     "{\"task\":\"T7\",\"event\":\"walk\",\"state\":\"on\",\"thread\":\"interview\",\"reseeded\":\"$id\",\"reseeded_port\":5173}"
   run_bin -0 team-log --check
   # The read went to Discord with the token on stdin, never on the command line.

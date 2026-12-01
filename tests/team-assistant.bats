@@ -74,7 +74,7 @@ message() {
 
 # The ledger's events after the setup's, without their ts.
 logged() {
-  tail -n +2 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts)'
+  tail -n +2 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)'
 }
 
 # The hand-off log's lines, without their ts.
@@ -598,7 +598,7 @@ assistant/handoffs/H1.md"
   AGENT_TEAM_ROLE=assistant run_bin -0 team-assistant send note --file "$body" --task T5 \
     --daniel "$TOPIC_WORD" --channel "$TOPIC_THREAD"
   assert_equal "$output" "H2 assistant/handoffs/H2.md"
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts)')" '{"task":"T5","event":"handoff","id":"H2","kind":"note","from":"assistant","state":"sent"}'
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" '{"task":"T5","event":"handoff","id":"H2","kind":"note","from":"assistant","state":"sent"}'
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
   assert_equal "$status" 0
   # show reads it again from the same place, and still does once the topic is closed.

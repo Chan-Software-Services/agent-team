@@ -125,7 +125,7 @@ no_item_yes() {
 
 # The ledger's events of T7 after the opened, without ts, one per line.
 events() {
-  jq -c 'select(.event != "opened") | del(.ts)' "$TEAM_HOME/ledger.jsonl"
+  jq -c 'select(.event != "opened") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
 # Refuses with <output>, after <before> when given, running nothing and logging nothing:
@@ -180,7 +180,7 @@ T7 ran fix ($WT/scripts/fix.sh), exit 3; its output is in $log"
   assert_equal "$(git -C "${team_origin:?}" rev-parse dev^)" "$tip"
   assert_equal "$(git -C "${team_origin:?}" log -1 --format=%s dev)" "chore: ledger T7 ran"
   assert_equal "$(git -C "${team_origin:?}" diff-tree -r --no-commit-id --name-only dev)" "ledger.jsonl"
-  assert_equal "$(git -C "${team_origin:?}" show dev:ledger.jsonl | tail -n 1 | jq -c 'del(.ts)')" '{"task":"T7","event":"ran","id":"fix","exit":3}'
+  assert_equal "$(git -C "${team_origin:?}" show dev:ledger.jsonl | tail -n 1 | jq -c 'del(.ts, .v, .prev)')" '{"task":"T7","event":"ran","id":"fix","exit":3}'
 }
 
 @test "a script that exits 0 is exit 0, and one in the task directory runs too" {

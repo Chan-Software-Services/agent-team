@@ -115,7 +115,7 @@ launch() {
 }
 
 events() {
-  jq -c --arg e "$1" 'select(.event == $e) | del(.ts)' "$TEAM_HOME/ledger.jsonl"
+  jq -c --arg e "$1" 'select(.event == $e) | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
 # The claude calls other than reading the session list.

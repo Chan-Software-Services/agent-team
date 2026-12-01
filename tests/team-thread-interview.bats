@@ -242,7 +242,7 @@ reads() {
   assert_contains "$(stub_calls curl)" "\"https://discord.com/api/v10/channels/$INTERVIEW/threads\""
   assert_equal "$(stub_calls curl | jq -r 'index("-d") as $i | .[$i + 1]')" \
     '{"name":"T7 · conventioner · Sign-in limits","type":11,"auto_archive_duration":1440}'
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts)')" \
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
     "{\"task\":\"T7\",\"event\":\"interview-thread\",\"discord_thread\":\"$THREAD\"}"
   # waiting.md lists the interview by the end of the command.
   assert_contains "$(cat "$TEAM_HOME/waiting.md")" "- **1** T7 Sign-in limits: interview under way <#$THREAD>"
@@ -272,7 +272,7 @@ topic_opened() {
   [[ $(stub_calls curl) != *"channels/$INTERVIEW/"* ]]
   assert_equal "$(stub_calls curl | jq -r 'index("-d") as $i | .[$i + 1] | fromjson | .name')" \
     "T9 · agent-team · Release checklist"
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts)')" \
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
     "{\"task\":\"T9\",\"event\":\"interview-thread\",\"discord_thread\":\"$THREAD\"}"
   run_bin -0 --separate-stderr team-thread T7 --interview
   assert_contains "$(stub_calls curl | tail -n 1)" "\"https://discord.com/api/v10/channels/$INTERVIEW/threads\""

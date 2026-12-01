@@ -141,7 +141,7 @@ home_pc_sessions() {
 
 # The ledger's events of <kind> on <machine>'s team home, compact, without their times.
 events_of() {
-  jq -c --arg kind "$1" 'select(.event == $kind) | del(.ts)' "$2/ledger.jsonl"
+  jq -c --arg kind "$1" 'select(.event == $kind) | del(.ts, .v, .prev)' "$2/ledger.jsonl"
 }
 
 # The report the last team-resume wrote, as its report line names it: reported

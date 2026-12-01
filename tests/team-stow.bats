@@ -109,7 +109,7 @@ stops_and_removes() {
 
 # The ledger's stowed events without their ts, compact, one per line.
 stowed_events() {
-  jq -c 'select(.event == "stowed") | del(.ts)' "$TEAM_HOME/ledger.jsonl"
+  jq -c 'select(.event == "stowed") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
 # The ledger's stowing, stowed and stow-failed events as "<task> <event>", a stow-failed's with
@@ -181,7 +181,7 @@ $(stowed_of T2 2 "$head2")"
 T2 stowing
 T1 stowed
 T2 stowed"
-  assert_equal "$(jq -c 'select(.event == "stowing") | del(.ts)' "$TEAM_HOME/ledger.jsonl" | head -n 1)" \
+  assert_equal "$(jq -c 'select(.event == "stowing") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl" | head -n 1)" \
     '{"task":"T1","event":"stowing","machine":"home-pc","cause":"level","roles":["builder"]}'
   # The lease and the heartbeat stay: nothing is released.
   assert_equal "$(lease_json | jq -r .state)" held
@@ -298,7 +298,7 @@ T2 stowed"
   local since
   since=$(jq -r 'select(.event == "stowing") | .ts' "$TEAM_HOME/ledger.jsonl")
   assert_equal "$output" "stowing: T1 since $since"
-  assert_equal "$(jq -c 'select(.event == "stowing") | del(.ts)' "$TEAM_HOME/ledger.jsonl")" \
+  assert_equal "$(jq -c 'select(.event == "stowing") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
     '{"task":"T1","event":"stowing","machine":"home-pc","cause":"level","roles":["builder"]}'
   # It does nothing else: no session or stack stopped.
   assert_equal "$(stops_and_removes)" ""

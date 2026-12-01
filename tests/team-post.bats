@@ -98,7 +98,7 @@ as_planner() {
 
 # The ledger's lines of <kind>, with no ts, one per line: logged <kind>
 logged() {
-  jq -c --arg kind "$1" 'select(.event == $kind) | del(.ts)' "$TEAM_HOME/ledger.jsonl"
+  jq -c --arg kind "$1" 'select(.event == $kind) | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
 # A ledger line for an image message <id> of <task> in <thread>: image_line <task> <thread> <id>

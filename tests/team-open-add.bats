@@ -103,7 +103,7 @@ ledger_line() {
   run -128 git -C "${worktree:?}" rev-parse --abbrev-ref '@{upstream}'
   [[ -d $worktree/.scratch/task ]]
 
-  assert_equal "$(events worktree-added | jq -c 'del(.ts)')" "$(jq -cn --arg wt "$worktree" --arg sha "$ahead" '{
+  assert_equal "$(events worktree-added | jq -c 'del(.ts, .v, .prev)')" "$(jq -cn --arg wt "$worktree" --arg sha "$ahead" '{
     task: "T1", event: "worktree-added", project: "conv", branch: "chore/T1-move-planning-out",
     base: "main", base_sha: $sha, worktree: $wt}')"
   assert_equal "$(events opened | wc -l)" "1"
