@@ -35,7 +35,8 @@
 # resolved worktree and git directory), @FETCH_HEAD@ --fetch-head, @UI@ --ui, @AXI@
 # <home>/.chrome-devtools-axi/sessions/<--axi-session>, and @JOB_TMP@, which job resolves. It makes,
 # each missing directory mode 700, the rows' @SCRATCH@, @SESSION_TMP@, @UI@ and @AXI@, the session
-# tmp's cache/ when an env row names it, and an empty @FETCH_HEAD@; then it leaves out of the write
+# tmp's cache/ when an env row names it, the rows' directories under ~/.local/state/agent-team, and
+# an empty @FETCH_HEAD@ and lock file there; then it leaves out of the write
 # set each dir or file row whose path is still missing, saying on stderr "confine-session: left
 # <path> out of the <role>'s write set, since it is missing", and adds to session.json, version 1
 # still, role, writes (a list of {kind, path}) and env (an object of the env rows' names and
@@ -347,8 +348,8 @@ if [[ -n $has_role ]]; then
       write_path "$path"
       WRITES+=("${ROWS[i]}" "$path")
       case ${ROWS[i]}:$template in
-      dir:@SCRATCH@ | dir:@SESSION_TMP@ | dir:@UI@ | dir:@AXI@) make_dirs+=("$path") ;;
-      file:@FETCH_HEAD@) make_files+=("$path") ;;
+      dir:@SCRATCH@ | dir:@SESSION_TMP@ | dir:@UI@ | dir:@AXI@ | dir:"~/.local/state/agent-team/"*) make_dirs+=("$path") ;;
+      file:@FETCH_HEAD@ | file:"~/.local/state/agent-team/"*) make_files+=("$path") ;;
       esac
     done
   done
@@ -375,14 +376,15 @@ done
 chmod 700 "$dir"
 
 # What a write-confined session's rules need there, each directory made mode 700 down from the
-# first missing one, and FETCH_HEAD empty; then the rows whose path is still missing left out.
+# first missing one, and FETCH_HEAD and the team state's lock files empty; then the rows whose path
+# is still missing left out.
 writes='' env=''
 if [[ -n $has_role ]]; then
   for path in "${make_dirs[@]}"; do
     [[ -e $path || -L $path ]] || (umask 077 && mkdir -p -- "$path")
   done
   for path in "${make_files[@]}"; do
-    [[ -e $path || -L $path ]] || : >"$path"
+    [[ -e $path || -L $path ]] || (umask 077 && mkdir -p -- "${path%/*}" && : >"$path")
   done
   present_writes
   writes=$(writes_json "${KEPT_WRITES[@]}")

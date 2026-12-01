@@ -25,8 +25,9 @@
 #   @UI@           the team home's tasks/<task>/ui (--ui), made mode 700 when missing
 #   @AXI@          ~/.chrome-devtools-axi/sessions/<session name> (--axi-session), made mode 700
 #                  when missing
-# A path still missing once those are made (a git directory with no logs/refs/remotes yet) is
-# left out of the session's write set, which confine-session says on stderr.
+# A path still missing once those and the team state's rows below are made (a git directory with no
+# logs/refs/remotes yet) is left out of the session's write set, which confine-session says on
+# stderr.
 # A topic session has no worktree, git, stack or cache row: a read-only conversation writes its
 # task directory and its tmps alone.
 
@@ -56,7 +57,9 @@ planner,reviewer dir @GIT_COMMON@/refs/remotes
 planner,reviewer dir @GIT_COMMON@/refs/tags
 planner,reviewer dir @GIT_COMMON@/logs/refs/remotes
 # team-stack's records and lock, the team-capacity admission and cost samples it runs, and
-# team-heavy's lock; level/applied.json is only read, and the retired slots paths are not granted.
+# team-heavy's lock, each made when missing (a directory mode 700, a lock file empty), as on a machine
+# that has run no stack, admission or heavy run yet; level/applied.json is only read, and the
+# retired slots paths are not granted.
 planner,reviewer dir ~/.local/state/agent-team/stacks
 planner,reviewer dir ~/.local/state/agent-team/capacity
 planner,reviewer file ~/.local/state/agent-team/stacks.lock

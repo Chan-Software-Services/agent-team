@@ -1234,7 +1234,7 @@ ROLE_FILE=$REPO_ROOT/bin/lib/confine-writes
 
 # A linked worktree of a new repository as WT, its common git directory GIT with every git row's
 # directory, its FETCH_HEAD path FETCH (not yet there), two other task directories OTHER1 and
-# OTHER2, the state paths the stack rows name, and a server SERVER that prints its TMPDIR.
+# OTHER2, and a server SERVER that prints its TMPDIR.
 role_box() {
   rmdir "${WT:?}"
   MAIN=$(make_repo main)
@@ -1244,10 +1244,7 @@ role_box() {
   FETCH=$(git -C "${WT:?}" rev-parse --path-format=absolute --git-path FETCH_HEAD)
   rm -f "${FETCH:?}"
   OTHER1=$BOX/other1/.scratch/task OTHER2=$BOX/other2/.scratch/task
-  mkdir -p "$OTHER1" "$OTHER2" "$HOME/.local/state/agent-team/stacks" "$HOME/.local/state/agent-team/capacity"
-  : >"$HOME/.local/state/agent-team/stacks.lock"
-  : >"$HOME/.local/state/agent-team/capacity.lock"
-  : >"$HOME/.local/state/agent-team/heavy.lock"
+  mkdir -p "$OTHER1" "$OTHER2"
   SERVER=$BOX/server/index.js
   mkdir -p "$BOX/server"
   echo 'console.log(process.env.TMPDIR);' >"$SERVER"
@@ -1393,16 +1390,31 @@ $SFILE"
   role_box
   wt=$(realpath "$WT")
   rm -r "${GIT:?}/logs/refs/remotes"
-  rm "$HOME/.local/state/agent-team/heavy.lock"
   rmdir "$OTHER2"
   role_write planner --task-dir "$OTHER1" --task-dir "$OTHER2"
   assert_equal "$status" 0
   assert_equal "$stderr" "confine-session: left $OTHER2 out of the planner's write set, since it is missing
-confine-session: left $GIT/logs/refs/remotes out of the planner's write set, since it is missing
-confine-session: left $HOME/.local/state/agent-team/heavy.lock out of the planner's write set, since it is missing"
+confine-session: left $GIT/logs/refs/remotes out of the planner's write set, since it is missing"
   run -0 jq -r '.writes[].path' "$SFILE"
-  [[ $output == *"$OTHER1"* && $output != *"$OTHER2"* && $output != *logs/refs/remotes* && $output != *heavy.lock* ]]
-  assert_equal "${#lines[@]}" 16
+  [[ $output == *"$OTHER1"* && $output != *"$OTHER2"* && $output != *logs/refs/remotes* ]]
+  assert_equal "${#lines[@]}" 17
+}
+
+@test "confine-session write --role reviewer: a home with no team state gets its stack, admission and heavy-run paths made, so none is left out" {
+  local state=$HOME/.local/state/agent-team
+  role_box
+  [[ ! -e $state ]]
+  role_write reviewer
+  assert_equal "$status: $stderr" "0: "
+  assert_equal "$(jq -c '[.writes[] | select(.path | startswith($s))]' --arg s "$state/" "$SFILE")" \
+    "$(pairs dir "$state/stacks" dir "$state/capacity" file "$state/stacks.lock" file "$state/capacity.lock" file "$state/heavy.lock")"
+  assert_equal "$(stat -c %a "$state" "$state/stacks" "$state/capacity" | tr '\n' ' ')" "700 700 700 "
+  [[ -f $state/stacks.lock && ! -s $state/stacks.lock && -f $state/capacity.lock && ! -s $state/capacity.lock ]]
+  [[ -f $state/heavy.lock && ! -s $state/heavy.lock ]]
+  # One already there is kept as it is.
+  echo held >"$state/heavy.lock"
+  role_write reviewer
+  assert_equal "$status: $(<"$state/heavy.lock")" "0: held"
 }
 
 @test "confine-session job adds the job tmp to a role's writes once, leaves a missing one out, and gives a session without a role none" {
