@@ -71,9 +71,9 @@
 # ~/.local/state/agent-team/assistant-threads, and prints it. Before that call the title as sent
 # passes the outbound content scan (bin/lib/content-scan --what team-assistant, on no task), in the
 # assistant's session its secrets check alone: a secret refuses it with exit 1, as does a scan that
-# cannot run or ends in any other way, its stderr then the last thing printed, its checks line
-# last, and no thread opens. send and answer are not scanned: they write hand-offs into the team
-# home, which are records the owner keeps, not posts.
+# cannot run or ends in any other way, its stderr then the last thing printed (the checks line
+# last whenever the scanner decides), and no thread opens. send and answer are not scanned: they
+# write hand-offs into the team home, which are records the owner keeps, not posts.
 #
 # thread --close, the assistant's alone too, closes the topic of thread <thread id>, a thread
 # whose parent is #assistant (read from Discord, assistant_thread_of) that the bot opened (its
@@ -481,7 +481,8 @@ case $command in
       body=$(jq -cn --arg name "$title" '{name: $name[0:100], type: 11, auto_archive_duration: $archive}' --argjson archive "$THREAD_ARCHIVE_MINUTES")
     fi
     # The outbound content scan of the title as sent, before the call that opens the thread; on any
-    # exit but 0 its stderr, the checks line last, is the refusal, and nothing follows it.
+    # exit but 0 its stderr (the checks line last whenever the scanner decides) is the refusal, and
+    # nothing follows it.
     jq -j .name <<<"$body" | "$TEAM_LIB/content-scan" --what team-assistant || exit 1
     reply=$(discord_api "$path" -X POST -H "Content-Type: application/json" -d "$body" 2>"$scratch/error") ||
       die "Discord opened no thread under #assistant: $(grep -m 1 . "$scratch/error" || echo "no reason given")"

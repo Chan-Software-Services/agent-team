@@ -128,9 +128,9 @@
 # order (the resources, health and foot lines, or the digest's head and tail, included), passes the
 # outbound content scan (bin/lib/content-scan --what team-inbox, on no task): a secret, one of the
 # owner's details or a registered project's real-data marker refuses it with exit 1, as does a scan
-# that cannot run or ends in any other way, its stderr then the last thing printed, its checks line
-# last; waiting.md and waiting.json stand as written, and no message is posted or recorded. A plain
-# run and --lines post nothing and scan nothing.
+# that cannot run or ends in any other way, its stderr then the last thing printed (the checks line
+# last whenever the scanner decides); waiting.md and waiting.json stand as written, and no message
+# is posted or recorded. A plain run and --lines post nothing and scan nothing.
 # --item <n>, n from 1 to 999, for routing Daniel's numbered reply ("3 yes, 5 no"; team-answer
 # --item runs it): prints the standing item numbered n, as "ask <task> <id>", "pr <task> <url>",
 # "interview <task> <thread>", "walk <task> <thread>" ("walk <task>" for a walk with no thread) or
@@ -515,7 +515,8 @@ else
 fi
 count=$(jq length "$scratch/messages")
 # The outbound content scan of the whole post, its messages joined in order, before the first is
-# posted; on any exit but 0 its stderr, the checks line last, is the refusal, and nothing follows it.
+# posted; on any exit but 0 its stderr (the checks line last whenever the scanner decides) is the
+# refusal, and nothing follows it.
 jq -r '.[]' "$scratch/messages" >"$scratch/post"
 "$TEAM_LIB/content-scan" --what team-inbox --file "$scratch/post" </dev/null {lock}>&- || exit 1
 ids='[]' sent='[]'

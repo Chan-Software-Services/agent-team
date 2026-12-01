@@ -41,9 +41,9 @@
 # ping pass the outbound content scan in one run (bin/lib/content-scan --what team-ask --task
 # T<n>), an ops question with no exception: a secret, one of the owner's details or a registered
 # project's real-data marker refuses the ask, as does a scan that cannot run, its stderr then the
-# last thing printed, its checks line last, and nothing is posted; the scan's own denied event is
-# the only line logged. An ops question naming a marker is asked again by the record's id or a
-# count. team-post scans the question again as it posts it.
+# last thing printed (the checks line last whenever the scanner decides), and nothing is posted; the
+# scan's own denied event is the only line logged. An ops question naming a marker is asked again by
+# the record's id or a count. team-post scans the question again as it posts it.
 # A post that fails logs nothing: when the ping fails, the question stays posted, its id said.
 # A worker session may not run it (worker_refusal in bin/lib/team.sh): its questions go to the
 # coordinator. A topic task (path topic, team-topic's) is refused before any post, "T<n> is a
@@ -138,7 +138,7 @@ jq -nr --arg mentions "$mentions" --arg task "$task" --arg thread "$thread" --ar
   + ($line | if length > $max then .[:$max - 3] + "..." else . end)' >"$scratch/ping"
 
 # The outbound content scan of the question as posted and the ping, in one run, before either is
-# posted; its stderr, the checks line last, is the refusal.
+# posted; its stderr (the checks line last whenever the scanner decides) is the refusal.
 "$TEAM_LIB/content-scan" --what team-ask --task "$task" --file "$scratch/question" --file "$scratch/ping" </dev/null || exit 1
 
 bin=$(dirname "${BASH_SOURCE[0]}")

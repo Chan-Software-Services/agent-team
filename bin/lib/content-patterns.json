@@ -2,7 +2,7 @@
   "about": [
     "The outbound content scanner's secret patterns (bin/lib/content-scan, bin/lib/content-scan.sh): each is matched, in this order, against a post's text with its case and line breaks kept, once the Unicode format and invisible characters are removed, and the first that matches refuses the post at secrets:<id>, the refusal naming the id and its about, never the text.",
     "Each pattern is an extended regular expression in the dialect GNU grep -E (under LC_ALL=C) and Rust's regex crate both read: literal characters, bracket expressions with ranges, \\b, {m,n}, ?, +, *, groups and alternation; no backreference, lookaround, POSIX class or shorthand class such as \\d, so the Rust team-guard reads this file unchanged.",
-    "An entry is {id, about, pattern}: id lower-case letters, digits and dashes; about a short phrase for the refusal; pattern one line. tests/content-scan.bats holds each pattern to a value it builds at run time and to near-misses."
+    "An entry is {id, about, pattern}: id lower-case letters, digits and dashes; about a short phrase for the refusal; pattern one line. tests/content-scan.bats holds each pattern to a value it builds at run time, and some of them to near-misses."
   ],
   "patterns": [
     {

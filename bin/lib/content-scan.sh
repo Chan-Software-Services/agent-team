@@ -60,10 +60,10 @@ content_markers_file() {
 }
 
 # A values file's checks and its entries, in one jq run on the file's raw text: a first line ok or
-# invalid, then, for ok, three lines per entry (its id, kind and normalised value, a digits value
-# as its digits alone), and for invalid one line saying what is wrong. A value is normalised as the
-# text is: the invisible characters dropped by code point, ASCII letters folded, each run of ASCII
-# whitespace one space, and the ends trimmed.
+# invalid, then, for ok, three lines per entry (its id, kind and normalised value, which
+# content_values_read keeps as its digits alone for a digits value), and for invalid one line saying
+# what is wrong. A value is normalised as the text is: the invisible characters dropped by code
+# point, ASCII letters folded, each run of ASCII whitespace one space, and the ends trimmed.
 # shellcheck disable=SC2016 # jq's own variables
 CONTENT_VALUES_JQ='
   def norm: explode

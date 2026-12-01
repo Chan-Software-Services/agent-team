@@ -19,8 +19,8 @@
 # Before the gh call, the comment, the file whole, passes the outbound content scan
 # (bin/lib/content-scan --what team-review-comment, on the session's AGENT_TEAM_TASK): a secret, one
 # of the owner's details or a registered project's real-data marker refuses it with exit 1, as does
-# a scan that cannot run or ends in any other way, its stderr then the last thing printed, its
-# checks line last, and nothing is posted.
+# a scan that cannot run or ends in any other way, its stderr then the last thing printed (the
+# checks line last whenever the scanner decides), and nothing is posted.
 # An assistant session is refused it, one of the coordinator's acts (assistant_refusal in
 # bin/lib/team.sh, beside command-guard's assistant-acts row); its --help still answers.
 set -euo pipefail
@@ -61,7 +61,7 @@ has_not_verified() {
 has_not_verified "$file" || die "$2 has no Not verified section: before its counts, add a ## Not verified list of what this change touches that no reading, test, CI or check proved, or none; nothing was posted"
 
 # The outbound content scan of the comment as posted, before the gh call; on any exit but 0 its
-# stderr, the checks line last, is the refusal, and nothing follows it.
+# stderr (the checks line last whenever the scanner decides) is the refusal, and nothing follows it.
 "$TEAM_LIB/content-scan" --what team-review-comment --file "$file" </dev/null || exit 1
 
 gh pr comment "$number" --repo "$repo" --body-file "$file" || die "GitHub refused the comment on $url"

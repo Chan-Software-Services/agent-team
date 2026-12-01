@@ -7,7 +7,9 @@
 #               written as bin/lib/content-scan --help describes; when the team home's
 #               machine/secrets.json lists it as owner-details (the secrets line's reading),
 #               the fix also offers team-secrets restore, the owner's, in their own terminal.
-#               While the file fails, every post and every coordinator reply is refused.
+#               While the file fails, every post and every coordinator reply is refused, but for the
+#               heartbeat's and the uptime rounds' posts, which go out withheld, and an assistant
+#               session's, whose scan stops after secrets.
 #   content scan <project>
 #               For each project team-project --list names, in its order, its real-data markers,
 #               projects/<project>/real-data-markers.json in the team home, passes with its

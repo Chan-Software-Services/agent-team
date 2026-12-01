@@ -1,12 +1,12 @@
 #!/usr/bin/env bats
 # bin/lib/content-scan, the outbound content scanner the posting scripts run, on its own: each
 # check's refusal and pass in order (secrets, the owner's details, each project's real-data
-# markers), every pattern of bin/lib/content-patterns.json and its near-misses, the text and digits
-# matching rules, the normalisation, the values files' validation and missing-file messages, the
-# assistant's secrets-only set, the denied event and the arguments. Every secret-shaped value is
-# built at run time from parts (secret_for), so no committed file holds one, and every owner's
-# detail and marker is made up. The registry is the fixture's three projects, each with an empty
-# markers file (scan_registry), and T12 is open.
+# markers), every pattern of bin/lib/content-patterns.json and near-misses for some of them, the
+# text and digits matching rules, the normalisation, the values files' validation and missing-file
+# messages, the assistant's secrets-only set, the denied event and the arguments. Every
+# secret-shaped value is built at run time from parts (secret_for), so no committed file holds one,
+# and every owner's detail and marker is made up. The registry is the fixture's three projects, each
+# with an empty markers file (scan_registry), and T12 is open.
 
 load helpers/common
 
