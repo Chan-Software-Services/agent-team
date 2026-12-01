@@ -14,9 +14,10 @@
 # autocompact_arm <task> <model> <mark window>: prints the arm of a builder launch of <task> on
 # <model> (the model it launches on, as its launch event logs it): the autocompact_arm of the
 # task's first builder launch in the ledger, nothing when that one logged none (the task is out
-# of the trial); with no builder launch of the task yet, the arm opposite to that of the latest
-# task whose first builder launch logged one on the same model family, and <mark window> for a
-# family's first. A model's family is opus, sonnet, haiku or fable when its name holds one, else
+# of the trial); with no builder launch of the task yet, the opposite of the latest task's whose
+# first builder launch logged one on the same model family: <mark window> after the trial's
+# window, the trial's window after any other (a mark's, the current one or an earlier), and
+# <mark window> for a family's first. A model's family is opus, sonnet, haiku or fable when its name holds one, else
 # the model as logged (default, say).
 
 # shellcheck shell=bash
@@ -56,6 +57,6 @@ autocompact_arm() {
     | if $own then ($own.autocompact_arm | strings) // ""
       else ([$firsts[] | select((.autocompact_arm | type) == "string" and ((.model | strings) // "default" | family) == ($model | family))]
           | last | .autocompact_arm) as $latest
-        | if $latest == $mark then $trial else $mark end
+        | if $latest == null or $latest == $trial then $mark else $trial end
       end' "$TEAM_HOME/ledger.jsonl"
 }

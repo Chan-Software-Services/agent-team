@@ -4058,14 +4058,18 @@ arms() {
     $'["T7","250k","250k"]\n["T8","120k","120k"]\n["T8","250k",null]\n["T9","250k",null]\n["T8","120k","120k"]\n["T9","250k",null]\n["T10","250k","250k"]'
 }
 
-@test "the trial's arms are the context mark against 120k, whatever the mark" {
+@test "the trial's arms are the context mark against 120k, whatever the mark, and alternate across a change of the mark" {
   code_checkout
   context_mark_is tokens=300000
-  open_task T7
-  open_task T8
+  local t
+  for t in T7 T8 T9 T10; do open_task "$t"; done
   run_bin -0 team-worker T7 builder "$wt1" -- go
   run_bin -0 team-worker T8 builder "$wt2" -- go
-  assert_equal "$(arms)" $'["T7","300k","300k"]\n["T8","120k","120k"]'
+  # A mark changed mid-trial: the task after one in the old mark's arm takes 120k all the same.
+  run_bin -0 team-worker T9 builder "$wt1" -- go
+  context_mark_is tokens=250000
+  run_bin -0 team-worker T10 builder "$wt1" -- go
+  assert_equal "$(arms)" $'["T7","300k","300k"]\n["T8","120k","120k"]\n["T9","300k","300k"]\n["T10","120k","120k"]'
 }
 
 @test "a malformed trial switch refuses a task's builder launch before the lease, the admission or any ledger line, and no other role's or T0's" {
