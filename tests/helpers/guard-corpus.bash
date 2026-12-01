@@ -20,7 +20,7 @@ GUARD_CORPUS=$BATS_TEST_DIRNAME/fixtures/guard-corpus
 # last, the order a runner puts the machine in them, since the lease's steal stays.
 # shellcheck disable=SC2034 # read by the bats files that load this helper
 GUARD_ROLES=(builder planner reviewer ops topic coordinator assistant assistant-read gate)
-GUARD_STATES=(held fenced offline no-home log-unwritable unreadable-lease no-lease-branch lost)
+GUARD_STATES=(held fenced offline no-home no-channel log-unwritable unreadable-lease no-lease-branch lost)
 # The fixture ids and sessions the placeholders stand for.
 ASSISTANT=1570000000000000100
 THREAD=1570000000000000201
@@ -100,6 +100,7 @@ guard_texts() {
 #   no-lease-branch  origin answers but has no lease branch (a bare copy of its dev alone), which
 #                    team-lease reads as released at epoch 0
 #   no-home          no team home is named: run_hook (tests/guard-injection.bats) runs the hook without TEAM_HOME
+#   no-channel       no assistant channel is set (TEAM_ASSISTANT_CHANNEL empty)
 #   log-unwritable   neither ops log (@TASK_DIR@'s nor @LOG_DIR@'s) can be appended: each is a directory
 # Each state starts with no lease probe of the last minute, so the hooks read origin afresh.
 guard_state() {
@@ -108,6 +109,7 @@ guard_state() {
   git -C "${TEAM_HOME:?}" remote set-url origin "$BATS_TEST_TMPDIR/origin/agent-team.git"
   rm -rf "${TASK_DIR:?}/ops-log.md" "${LOG_DIR:?}/ops-log.md"
   GUARD_NO_HOME=''
+  export TEAM_ASSISTANT_CHANNEL=$ASSISTANT
   # shellcheck disable=SC2034 # GUARD_NO_HOME is read by the runner of tests/guard-injection.bats
   case $1 in
     held) ;;
@@ -125,6 +127,7 @@ guard_state() {
       git -C "${TEAM_HOME:?}" remote set-url origin "$BATS_TEST_TMPDIR/origin-no-lease.git"
       ;;
     no-home) GUARD_NO_HOME=1 ;;
+    no-channel) TEAM_ASSISTANT_CHANNEL='' ;;
     log-unwritable) mkdir -p "$TASK_DIR/ops-log.md" "$LOG_DIR/ops-log.md" ;;
     *) echo "guard_state: no state $1 (one of ${GUARD_STATES[*]})" >&2; return 1 ;;
   esac

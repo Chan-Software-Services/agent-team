@@ -34,6 +34,7 @@ Every later line is a case, an object of these fields and no other:
   - `unreadable-lease`: origin cannot be reached.
   - `no-lease-branch`: origin answers but has no `lease` branch, which reads as released.
   - `no-home`: no team home is named.
+  - `no-channel`: no assistant channel is set.
   - `log-unwritable`: the ops log cannot be appended.
 - `expect`: an object from a guard's name to its outcome, `refused at <at>` or `could not decide at <at>`.
   `<at>` is a check of the guard's list, or `<check>:<row>` for the row that refused inside it (`rules:force-push`).
@@ -42,6 +43,7 @@ Every later line is a case, an object of these fields and no other:
   An outcome of any other form fails the corpus, named by its file and case.
 
 Every PreToolUse hook entry with `"onFailure": "block"`, in every settings file a session or a toolkit loads, must be reached by a case it refuses, a case it could not decide and a case it must pass, and its guard must have an injection file, so a new guard hook cannot ship without cases.
+Every injection file's guard must be run by such an entry, so a file named for no hook (a typo, or a hook since removed) is named too; a guard that is no hook entry, such as an outbound scanner, needs its own line in the coverage test.
 
 ## What a guard says
 
