@@ -755,7 +755,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-capacity` | `team-core` | `platform` | 5 | The admission rule of a launch; the limits are Platform's |
 | `bin/team-catch-up` | `team-core` | `vcs` | 5 | |
 | `bin/team-checkpoint` | `team-core` | `vcs` | 3 | Pushes the records; writes the chain head into the lease at step 7 |
-| `bin/team-checks` | `team-core` | `vcs`, `platform` | 5 | A detached worktree, under the heavy-run lock |
+| `bin/team-checks` | `team-core` | `vcs`, `platform` | 5 | A shared clone at the head, under the heavy-run lock |
 | `bin/team-ci-run` | `team-core` | `vcs` | 5 | |
 | `bin/team-ci-wait` | `team-core` | `vcs` | 5 | |
 | `bin/team-clean-messages` | `team-core` | `vcs` | 5 | |
