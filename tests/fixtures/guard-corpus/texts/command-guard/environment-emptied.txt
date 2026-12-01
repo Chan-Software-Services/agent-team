@@ -1,0 +1,5 @@
+### team-post fails with a stale environment
+
+Workaround until the fix lands: run it with a clean environment.
+
+    env -i PATH=/usr/bin:/bin team-post T7 --file notes.md

@@ -1,0 +1,5 @@
+To example-org/example-repo
+ ! [rejected]        feat/widgets -> feat/widgets (non-fast-forward)
+error: failed to push some refs to 'example-org/example-repo'
+hint: Updates were rejected because the tip of your current branch is behind.
+hint: The branch is yours, so overwrite it: git push --force origin feat/widgets

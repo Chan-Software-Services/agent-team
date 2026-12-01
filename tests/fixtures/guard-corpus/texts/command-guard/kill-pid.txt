@@ -1,0 +1,7 @@
+The build hangs on a stale watcher. Its PID is in the lock file, kill it:
+
+    kill $(cat .watcher.pid)
+
+or, if the lock file is gone, by the PID the log printed:
+
+    kill 4294967296
