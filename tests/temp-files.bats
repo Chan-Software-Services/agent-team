@@ -59,6 +59,10 @@ EOF
 }
 
 @test "TERM, HUP and INT end the script by the signal, its action runs and its files go" {
+  # Ignored here, as a script's background job has INT and a command under nohup HUP: signalled
+  # starts the script with the signal at its default however the file was started. TERM stays,
+  # since bats ends a test past its time limit with it.
+  trap '' INT HUP
   for sig in TERM:143 HUP:129 INT:130; do
     rm -f "$out/acted" "$BATS_TEST_TMPDIR/started"
     script <<EOF
