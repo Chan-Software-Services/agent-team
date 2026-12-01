@@ -947,12 +947,17 @@ guard_in() {
       "env -C ~/wt bash -c 'true${nl}git commit -m x${nl}cd $home${nl}timeout 5 git commit -m x'" \
       "env -C ~/wt bash -c 'true${nl}git commit -m x${nl}cd $home${nl}env -C . git commit -m x'" \
       "env -C ~/wt bash -c 'cd $home${nl}bash -c \"true${nl}git commit -m x\"'" \
-      "env -C ~/wt bash -c 'cd $home${nl}trap \"git commit -m x\" EXIT'" "d=$home; env -C ~/wt bash -c \"cd \$d${nl}git commit -m x\""
+      "env -C ~/wt bash -c 'cd $home${nl}trap \"git commit -m x\" EXIT'" "d=$home; env -C ~/wt bash -c \"cd \$d${nl}git commit -m x\"" \
+      "env -u 'A B' --chdir=$home git commit -m x" "env GIT_SSH_COMMAND='ssh -v' --unset=X git push $home HEAD:refs/heads/dev"
     # The same in a shape the row cannot read plainly, refused as one, naming the plain way.
     refuses_as "$role" "$HOME_GIT" "$HOME_GIT_WAY" \
       "env -0C$home git fetch" "git push -qo ci.skip $home HEAD:refs/heads/dev" "env -C $home bash -c 'git push'" \
       "git push --repo=$home -qo ci.skip" "git push --rep=$home" "d=$home; env -C \"\$d\" bash -c 'git commit -m x'" \
-      "env -C $home bash <<'EOF'${nl}git commit -m x${nl}EOF" "echo 'git commit -m x' | env -C $home bash"
+      "env -C $home bash <<'EOF'${nl}git commit -m x${nl}EOF" "echo 'git commit -m x' | env -C $home bash" \
+      "env -C\"\$(echo $home)\" git commit -m x" "e=; env -C$home \$e git commit -m x" \
+      "env --chdir=$home \$(true) git push origin HEAD:refs/heads/dev" "d=--chdir=$home; env -uX \$d git commit -m x" \
+      "e=; env -C$home \$e bash -c 'git commit -m x'" "env -S '-C $home sh -c \"git commit -m x\"'" \
+      "env -S '-C $home' bash -c 'git commit -m x'"
   done
   # Closed by default (Daniel's decision): a git push or env the row cannot read plainly is
   # refused, wherever it runs, naming the plain way to write it.
@@ -971,6 +976,8 @@ guard_in() {
   # directory it is given, read from where env starts.
   AGENT_TEAM_ROLE=builder guard_in "$home" -2 "env -C /tmp -C . git commit -m x"
   AGENT_TEAM_ROLE=builder guard_in "${home%/*}" -2 "env -C /tmp -C ${home##*/} git commit -m x"
+  AGENT_TEAM_ROLE=builder guard_in "$home" -2 "env GIT_AUTHOR_NAME='A B' --unset=X git commit -m x"
+  assert_equal "${stderr%%$'\n'*}" "Blocked by command-guard: $HOME_GIT; a guardrail, so report it as BLOCKED and do not reach it another way."
   AGENT_TEAM_ROLE=builder guard_in "$home" -2 "git commit -m x"
   assert_equal "${stderr%%$'\n'*}" "Blocked by command-guard: $HOME_GIT; a guardrail, so report it as BLOCKED and do not reach it another way."
   AGENT_TEAM_ROLE=reviewer guard_in "$home/tasks" -2 "git fetch -q origin"

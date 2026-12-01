@@ -24,7 +24,7 @@ row refuses ends the walk: it prints one JSON line, {"rule": <id>, "reason": <te
 <text or null>, "where": <text or null>}, the reason being the text command-guard puts after
 "Blocked by command-guard: ",
 and the allowed way the row's, or one a delete row's refusal names of its own (a relative path
-read from a cd's directory), null for every row but force-push, team-home-git, docker-run and the kill and delete rows; where, for a call of
+read from a cd's directory) or team-home-git's for a command it cannot read plainly, null for every row but force-push, team-home-git, docker-run and the kill and delete rows; where, for a call of
 more than one line, "It stands on line <n> of the call: <the line>", the first line whose own walk
 runs the refused command, else the first holding each of its words (one outside a heredoc's body
 first), and, after a heredoc's closing line, "; the heredoc opened on line <n> (<its operator and
@@ -140,21 +140,23 @@ The rows, in order:
     shapes and refuses any such git command in a call with one it cannot read plainly: a git push
     with an option outside its plain list (an abbreviation, --receive-pack or --exec, a cluster
     holding -o) or a repository the guard cannot read or reads as empty or as an option; an env
-    whose words before what it runs are not -i, -u, -C, their long names with a value and
-    assignments (a cluster, an abbreviation, -S, a --) that runs git, a shell or a wrapper, or find,
-    eval, su or script (GIT_RUNNERS; no curl or wget); an env -S string whose first word is an
-    option and which names git before one of those commands; an env with a directory that runs a
-    shell, its string, the script it reads, a wrapper, find, eval, su or script, rather than git
-    itself; or one before git whose directory the guard cannot read; what runs behind an env that
-    empties the environment is left to login-emptied, which refuses it. An absolute path is judged
-    after a -C the guard cannot read. Reason: the team home's records change only through the team's
-    own scripts, which run git there in their own processes, never in a Bash call's text, and the
-    assistant's own commits. Its allowed way, for a call it cannot read plainly but none it reads in
-    or into the team home: write the git command plainly in a call of its own (HOME_GIT_WAY). A path
-    the guard cannot read in git's -C, --git-dir, --work-tree or a cd (a substitution, a variable
-    the call leaves unread, a relative path after a -C it cannot read) is not judged, nor git's
-    alias of one of those commands, a remote named for the team home's path, a GIT_DIR exported by
-    an earlier command, or another command that changes its refs.
+    whose words before git are not -i, -u, -C, their long names with a value and assignments (a
+    cluster, an abbreviation, -S, a --, a variable or substitution the shell may drop or turn into
+    an option) that runs git, a shell or a wrapper, or find, eval, su or script (GIT_RUNNERS; no
+    curl or wget); an env -S string whose first word is an option and which names git before a push,
+    commit, fetch, merge, pull, update-ref or reset, among its words or in a shell's string among
+    them; an env with a directory that runs a shell, its string, the script it reads, a wrapper,
+    find, eval, su or script, rather than git itself; or one before git whose directory the guard
+    cannot read; what runs behind an env that empties the environment is left to login-emptied,
+    which refuses it. An absolute path is judged after a -C the guard cannot read. Reason: the team
+    home's records change only through the team's own scripts, which run git there in their own
+    processes, never in a Bash call's text, and the assistant's own commits. Its allowed way, chosen
+    for the command it refuses, the first in the walk's order: for a command it cannot read plainly,
+    write the git command plainly in a call of its own (HOME_GIT_WAY); for one it reads in or into
+    the team home, none. A path the guard cannot read in git's -C, --git-dir, --work-tree or a cd (a
+    substitution, a variable the call leaves unread, a relative path after a -C it cannot read) is
+    not judged, nor git's alias of one of those commands, a remote named for the team home's path, a
+    GIT_DIR exported by an earlier command, or another command that changes its refs.
   cd-secrets, for a session with a role: cd or pushd whose first operand, as written, holds
     .config/agent-team, or for a worker .claude/channels, or for the assistant whose last
     component is discord or discord-assistant. Reason: they hold the team's keys and the Discord
@@ -972,16 +974,17 @@ GIT_RUNNERS = frozenset(("git",)) | SHELLS | WRAPPERS | (TOOLS - {"curl", "wget"
 
 
 def _env_read(wrapper):
-    """One env's own words read plainly, up to the command it runs (the walk takes that command
-    among them after a joined option, as in env -uNAME git push): (True, the directory its last -C
-    or --chdir names, or None, that command or None), or (False, None, None) when a word before it
-    is none of -i, --ignore-environment, -u and --unset with a name, -C and --chdir with a
+    """One env's own words read plainly, up to a git among them (the walk takes the command env
+    runs among them after a joined option, as in env -uNAME git push): (True, the directory its
+    last -C or --chdir names, or None, that git or None), or (False, None, None) when a word before
+    it is none of -i, --ignore-environment, -u and --unset with a name, -C and --chdir with a
     directory (-uNAME, -CDIR, --unset=NAME and --chdir=DIR too) and an assignment: a cluster, an
-    abbreviation, -S, a -- and any other option are no plain env."""
+    abbreviation, -S, a --, any other option and any other word (a variable or substitution the
+    shell may drop or turn into an option, before the git or shell after it) are no plain env."""
     words, k, directory = list(wrapper[1:]), 0, None
     while k < len(words):
         word = words[k]
-        if not word.startswith("-") and not ASSIGNMENT.match(word):
+        if command_name(word) == "git" and not has_blank(word):
             return True, directory, word
         if ASSIGNMENT.match(word) or word in ("-i", "--ignore-environment"):
             pass
@@ -1027,21 +1030,40 @@ def _unreadable(context):
 def _split_git(command):
     """Whether the command is the string of an env the row cannot read plainly (env -S '-C X git
     commit'), which the walk reads as a command named by its first word, an option: one that names
-    git before a push, commit, fetch, merge, pull, update-ref or reset."""
+    git before a push, commit, fetch, merge, pull, update-ref or reset, among its words or the
+    blank-separated parts of a word holding a blank (a shell's string: -C X sh -c "git commit")."""
     words = command.words
     if not words or not words[0].startswith("-") or not any(
         wrapper and command_name(wrapper[0]) == "env" and not _env_read(wrapper)[0] for wrapper in command.wrappers
     ):
         return False
-    names = [command_name(word) for word in words]
-    return any(name == "git" and set(words[k + 1 :]) & HOME_GIT for k, name in enumerate(names))
+    parts = [part.strip("'\"") for word in words for part in word.split()]
+    return any(command_name(part) == "git" and set(parts[k + 1 :]) & HOME_GIT for k, part in enumerate(parts))
+
+
+def _env_git(command):
+    """Each git the walk took among an env's own words, with what follows it, read where it stands
+    whatever the words before it hold (heads stops at a word holding a blank)."""
+    for k, wrapper in enumerate(command.wrappers):
+        if not wrapper or command_name(wrapper[0]) != "env":
+            continue
+        rest = tuple(word for later in command.wrappers[k + 1 :] for word in later) + tuple(command.words)
+        for j, word in enumerate(wrapper[1:], 1):
+            if command_name(word) == "git" and not has_blank(word):
+                yield tuple(wrapper[j:]) + rest
+                break
+
+
+def _git_heads(command):
+    """The command's word lists that may start with git: heads' and _env_git's."""
+    return (*heads(command), *_env_git(command))
 
 
 def _home_git(command):
     """Whether the command runs a git push, commit, fetch, merge, pull, update-ref or reset (git
-    among an env's words too, as heads reads it), or hides one in an env's string (_split_git)."""
+    among an env's words too, _git_heads), or hides one in an env's string (_split_git)."""
     return _split_git(command) or any(
-        (parts := _git_parts(words)) is not None and parts[2] in HOME_GIT for words in heads(command)
+        (parts := _git_parts(words)) is not None and parts[2] in HOME_GIT for words in _git_heads(command)
     )
 
 
@@ -1122,7 +1144,7 @@ def _team_home_git(command, context):
     if context.role == "assistant" or not _home_git(command) or not context.team_homes:
         return False
     unread = _split_git(command) or _unreadable(context)
-    for words in heads(command):
+    for words in _git_heads(command):
         parts = _git_parts(words)
         if parts is None or parts[2] not in HOME_GIT:
             continue
