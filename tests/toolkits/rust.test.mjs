@@ -228,6 +228,10 @@ describe("the rust-core skill", () => {
       assert.ok(all[i].includes(mark), `rule ${i + 1} does not name ${mark}: ${all[i]}`);
       assert.match(all[i], /, (so|since) /, `rule ${i + 1} gives no reason: ${all[i]}`);
     });
+    // The Rust tree holds no code comment (docs/rust-core.md), so an exception's reason is in its attribute.
+    const exception = all[marks.indexOf("`#[allow(...)]`")];
+    assert.match(exception, /without `reason = "\.\.\."` in the attribute/);
+    assert.match(exception, /the Rust tree holds no code comment/);
   });
 
   // A command's help, which an agent reads short first and in full only when it needs it.
