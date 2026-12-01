@@ -1016,9 +1016,9 @@ toolkit_refusal() {
 # Set LEASE_LOST to why <machine> no longer holds the lease on origin, or fail when it does or
 # cannot tell (lease_refusal's lease part), setting LEASE_UNREAD to 1 and LEASE_UNREAD_WHY to the
 # cause when it cannot: no origin remote, origin unreachable now or at the cached probe of the last
-# minute, or a lease commit it cannot fetch or show. Origin's tip equal to this machine's recorded
-# commit (held, with no fetch) and a reachable origin with no lease branch (released, at epoch 0)
-# are readings, not causes: lease_lost <machine>
+# minute, a lease commit it cannot fetch or show, or a lease it cannot judge. Origin's tip equal to
+# this machine's recorded commit (held, with no fetch) and a reachable origin with no lease branch
+# (released, at epoch 0) are readings, not causes: lease_lost <machine>
 # shellcheck disable=SC2034 # LEASE_UNREAD and LEASE_UNREAD_WHY are read by lease_refusal's callers
 lease_lost() {
   local state=$HOME/.local/state/agent-team NET_ERR=/dev/null NET_TIMEOUT=20 tip record lease checked
@@ -1051,10 +1051,15 @@ lease_lost() {
     LEASE_UNREAD=1 LEASE_UNREAD_WHY="its lease commit ${tip:0:12} holds no lease.json it can read"
     return 1
   fi
+  # jq -e exits 4 when it prints nothing, the lease still held; any other failure is no reading.
+  local judged=0
   LEASE_LOST=$(jq -er --arg machine "$1" --argjson record "$record" '
     select(.holder != $machine or ($record.holder == $machine and .epoch > $record.epoch))
     | "\($machine) no longer holds the lease: origin names \(.holder) (\(.state), epoch \(.epoch))"' \
-    <<<"$lease" 2>/dev/null)
+    <<<"$lease" 2>/dev/null) || judged=$?
+  ((judged != 0)) || return 0
+  ((judged == 4)) || LEASE_UNREAD=1 LEASE_UNREAD_WHY="its lease commit ${tip:0:12} could not be judged (jq exited $judged)"
+  return 1
 }
 
 # Set LEASE_TIP to the tip of origin's lease branch (empty when there is none), from the probe

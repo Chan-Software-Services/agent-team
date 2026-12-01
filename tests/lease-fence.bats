@@ -213,6 +213,13 @@ lease_decided_refused() {
   # Asked afresh, origin's real tip is fetched and read: held.
   age_probe 61
   reply -0
+  # A lease read whose judging jq fails is no reading, not a lease still held.
+  steal_lease laptop home-pc
+  age_probe 61
+  fails_on_call jq 'no longer holds'
+  reply -2
+  assert_equal "$stderr" "$(unread "its lease commit $(git -C "$BATS_TEST_TMPDIR/origin/agent-team.git" rev-parse --short=12 lease) could not be judged (jq exited 5)" home-pc "report it as BLOCKED and do not reach it another way.")"
+  assert_equal "$checks" "lease-fence checks: arguments, input, lease; could not decide at lease."
 }
 
 @test "a reachable origin with no lease branch reads as released, and a call the lease decides passes in silence" {
@@ -297,6 +304,7 @@ lease_decided_refused() {
   fails_on_call jq .tool_input.command
   bash_call -2 ls
   assert_equal "$output" ""
+  assert_equal "$stderr" "Blocked: lease-fence could not read the Bash call's command (a string at tool_input.command); a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way."
   assert_equal "$checks" "lease-fence checks: arguments, input, command; could not decide at command."
   assert_equal "$(wc -l <"$STUB_CALLS/jq.failed")" 1
 }
