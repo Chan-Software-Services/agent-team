@@ -418,15 +418,15 @@ mod tests {
 
     #[test]
     fn door_ref_is_a_door_and_its_wire_is_the_id() {
-        let message = DoorRef::discord("1577206429800992840").unwrap();
+        let message = DoorRef::discord("1234567890123456789").unwrap();
         assert_eq!(message.adapter(), Adapter::DoorDiscord);
-        assert_eq!(message.id(), "1577206429800992840");
+        assert_eq!(message.id(), "1234567890123456789");
         assert_eq!(
             serde_json::to_string(&message).unwrap(),
-            "\"1577206429800992840\""
+            "\"1234567890123456789\""
         );
         assert_eq!(
-            serde_json::from_str::<DoorRef>("\"1577206429800992840\"").unwrap(),
+            serde_json::from_str::<DoorRef>("\"1234567890123456789\"").unwrap(),
             message
         );
         assert!(serde_json::from_str::<DoorRef>("\"not digits\"").is_err());

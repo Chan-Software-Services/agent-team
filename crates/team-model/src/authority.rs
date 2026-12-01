@@ -113,7 +113,7 @@ mod tests {
 
     #[test]
     fn an_attestation_carries_its_target_rule_and_source() {
-        let source = DoorRef::discord("1577206429800992840").unwrap();
+        let source = DoorRef::discord("1234567890123456789").unwrap();
         let attestation = Attestation {
             target: "plan sha256 0f".to_owned(),
             validity: WordKind::PlanApproval.validity(),
