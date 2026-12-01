@@ -1,5 +1,7 @@
 # The builders' context mark, in tokens: the auto-compaction window every builder launches with
-# (team-worker's --autocompact, as <tokens/1000>k) and the context at or past which team-next
+# (team-worker's --autocompact, as <tokens/1000>k), but a task's in the builders' autocompaction
+# trial, which keeps its arm's window, 120k or the mark its first builder launch took
+# (bin/lib/autocompact-trial.sh), and the context at or past which team-next
 # gives a fix round to a fresh builder instead of the holder.
 # Claude Code compacts a builder about 32k under the window.
 # A whole number of tokens of six to nine digits with no leading zero, a multiple of 1000, on the
