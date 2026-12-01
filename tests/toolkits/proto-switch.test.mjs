@@ -303,9 +303,10 @@ describe("the localhost guard in a launched window", () => {
       }
       assert.equal((await proto.page("metrics")).url, `${site.url}home`);
       assert.equal(site.since(mark, site.other, "/other.js").length, 1, "the blocked navigation sent no request");
-      // navigate presses Enter on its link. A click would go to whatever the browser last drew at
-      // that point, a frame under a link not yet drawn among it, or here the page's cover.
       assert.equal((await proto.page("navigate", { url: `${site.url}covered` })).url, `${site.url}covered`);
+      // This navigate starts under that page's cover. navigate presses Enter on its link: a click
+      // would go to whatever the browser last drew at that point, here the cover, and on another
+      // page a frame under a link not yet drawn.
       const local = await proto.page("navigate", { url: `${site.url}other` });
       assert.deepEqual([local.url, local.status], [`${site.url}other`, null]);
     });
