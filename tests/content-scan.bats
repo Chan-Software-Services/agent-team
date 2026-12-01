@@ -404,9 +404,9 @@ content-scan checks: arguments, input, secrets; refused at secrets:slack-token."
   assert_contains "$output" "the owner's details"
 }
 
-@test "the scanner, its checks and its patterns are guardrails of the team's own, not secrets files" {
+@test "the scanner, its checks, its patterns and the alerts' scan are guardrails of the team's own, not secrets files" {
   local path area pattern areas
-  for path in bin/lib/content-scan bin/lib/content-scan.sh bin/lib/content-patterns.json; do
+  for path in bin/lib/content-scan bin/lib/content-scan.sh bin/lib/content-patterns.json bin/lib/alert-scan.sh; do
     areas=''
     while read -r area pattern; do
       if grep -Eiqx -e "$pattern" <<<"$path"; then areas+="${areas:+ }$area"; fi

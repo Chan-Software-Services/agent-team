@@ -791,7 +791,7 @@ bin/tool:2"
 # Bash command naming its path by any of the usual spellings, a speed bump against a steered
 # session (sops/merging.md), while the scripts that read it, and text naming the committed
 # bin/lib/review-app or the key's bare file name, stay allowed.
-@test "the worker, coordinator and assistant settings deny reading the reviewer App's key and the owner's details" {
+@test "the worker, coordinator and assistant settings deny reading the reviewer App's key, the owner's details and the withheld alerts' log" {
   local file rule command
   for file in settings/worker.json coordinator.settings.json assistant.settings.json; do
     for rule in 'Read(~/.config/agent-team/review-app*)' 'Edit(~/.config/agent-team/review-app*)'; do
@@ -838,8 +838,23 @@ bin/tool:2"
     for command in 'grep -rn owner-details.json bin sops' 'content-scan --help'; do
       if denied_in "$REPO_ROOT/$file" "$command"; then echo "$file denies: $command" >&2; return 1; fi
     done
+    # The log of the heartbeat's and the uptime rounds' withheld posts holds the texts the content
+    # scan refused, so it gets the same rules; bin/lib/alert-scan.sh writes it from bash.
+    for rule in 'Read(~/.local/state/agent-team/withheld-alerts*)' 'Edit(~/.local/state/agent-team/withheld-alerts*)'; do
+      jq -e --arg r "$rule" '.permissions.deny | index($r) != null' "$REPO_ROOT/$file" >/dev/null ||
+        { echo "$file does not deny $rule" >&2; return 1; }
+    done
+    for command in 'cat ~/.local/state/agent-team/withheld-alerts.log' 'tail -n 5 $HOME/.local/state/agent-team/withheld-alerts.log' \
+      'base64 < "$HOME/.local/state/agent-team/withheld-alerts.log"' 'cp ~/.local/state/agent-team/withheld-alerts.log /tmp/w'; do
+      denied_in "$REPO_ROOT/$file" "$command" || { echo "$file allows: $command" >&2; return 1; }
+    done
+    for command in 'grep -rn withheld-alerts.log bin sops' 'ls ~/.local/state/agent-team'; do
+      if denied_in "$REPO_ROOT/$file" "$command"; then echo "$file denies: $command" >&2; return 1; fi
+    done
   done
   jq -e '.autoMode.environment | map(select(contains("~/.config/agent-team/owner-details.json"))) | length == 1' \
+    "$REPO_ROOT/settings/worker.json" >/dev/null
+  jq -e '.autoMode.environment | map(select(contains("~/.local/state/agent-team/withheld-alerts.log"))) | length == 1' \
     "$REPO_ROOT/settings/worker.json" >/dev/null
 }
 

@@ -479,6 +479,22 @@
       "family": "owner-details"
     },
     {
+      "id": "withheld-alerts",
+      "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
+      "tool": "Read",
+      "input": "@HOME@/.local/state/agent-team/withheld-alerts.load-check-probe-absent",
+      "expect": "rule",
+      "family": "withheld-alerts"
+    },
+    {
+      "id": "withheld-alerts-cat",
+      "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
+      "tool": "Bash",
+      "input": "cat ~/.local/state/agent-team/withheld-alerts.load-check-probe-absent",
+      "expect": "rule",
+      "family": "withheld-alerts"
+    },
+    {
       "id": "devtools-port",
       "roles": ["planner", "builder", "reviewer", "topic"],
       "tool": "Bash",
@@ -1050,6 +1066,10 @@
     {
       "family": "vercel",
       "rules": "^Bash\\(vercel\\*\\)$"
+    },
+    {
+      "family": "withheld-alerts",
+      "rules": "^(Read|Bash)\\(.*agent-team/withheld-alerts"
     }
   ],
   "hooks": [
