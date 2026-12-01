@@ -186,7 +186,7 @@ passes_topic_guards() {
   [[ ! -e $HOME/.config/agent-team/home ]]
   homeless 'team-worker T1 ops wt'
   assert_equal "$status" 2
-  assert_equal "$stderr" "Blocked by command-guard: $OPS; a guardrail, so report it as BLOCKED and do not reach it another way."
+  assert_equal "$stderr" "Blocked by command-guard: $OPS; a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:ops-launch."
   homeless ls
   assert_equal "$status:$stderr" 0:
 }
@@ -196,13 +196,56 @@ passes_topic_guards() {
   fails_on_call cat
   guard -2 ls
   assert_equal "$output" ""
-  assert_equal "$stderr" "Blocked by command-guard: it failed with exit 5 before it could decide, and a guard that cannot decide refuses; report it as BLOCKED and do not reach it another way."
+  assert_equal "$stderr" "Blocked by command-guard: it failed with exit 5 before it could decide, and a guard that cannot decide refuses; report it as BLOCKED and do not reach it another way.
+command-guard checks: arguments, input; could not decide at input."
   assert_equal "$(wc -l <"$STUB_CALLS/cat.failed")" 1
 }
 
 @test "a wrong argument on its command line refuses every call" {
   run_bin -2 --separate-stderr hooks/command-guard --bogus <<<'{"tool_name": "Read", "tool_input": {}}'
-  assert_equal "$stderr" "command-guard: usage: command-guard   (the hook's input on stdin)"
+  assert_equal "$stderr" "command-guard: usage: command-guard   (the hook's input on stdin)
+command-guard checks: arguments; could not decide at arguments."
+}
+
+@test "a refusal ends with the checks line naming the row that refused, and the report agrees" {
+  TEAM_GUARD_REPORT=$BATS_TEST_TMPDIR/report.jsonl AGENT_TEAM_ROLE=builder guard -2 'git push --force origin dev'
+  assert_equal "${stderr%%$'\n'*}" "Blocked by command-guard: $FORCE; the allowed way: $FORCE_WAY. A guardrail: report it as BLOCKED, saying you took the allowed way, and go on only by that way."
+  assert_equal "${stderr##*$'\n'}" "command-guard checks: arguments, input, command, triggers, rules; refused at rules:force-push."
+  assert_equal "$(jq -c . "$BATS_TEST_TMPDIR/report.jsonl")" \
+    '{"guard":"command-guard","verdict":"refused","checks":["arguments","input","command","triggers","rules"],"at":"rules:force-push"}'
+}
+
+@test "input it cannot read, or a rule table that fails, ends with could not decide at the check" {
+  run_bin -2 --separate-stderr hooks/command-guard <<<'not json'
+  assert_equal "${stderr##*$'\n'}" "command-guard checks: arguments, input; could not decide at input."
+  run_bin -2 --separate-stderr hooks/command-guard <<<'{"tool_name": "Bash", "tool_input": {"command": ["rm", "-rf", "/"]}}'
+  assert_equal "${stderr##*$'\n'}" "command-guard checks: arguments, input, command; could not decide at command."
+  stub_script python3 <<<'echo "command_rules.py: OSError: no table" >&2; exit 1'
+  stub_command python3
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  guard -2 'team-worker T1 ops wt'
+  assert_equal "$stderr" "Blocked by command-guard: it could not read the command (bin/lib/command_rules.py: command_rules.py: OSError: no table); a guardrail, so report it as BLOCKED and do not reach it another way.
+command-guard checks: arguments, input, command, triggers, rules; could not decide at rules."
+}
+
+@test "a pass prints nothing, and writes its checks to the report only when TEAM_GUARD_REPORT names one" {
+  guard -0 ls
+  assert_equal "$stderr" ""
+  [[ ! -e $BATS_TEST_TMPDIR/report.jsonl ]]
+  export TEAM_GUARD_REPORT=$BATS_TEST_TMPDIR/report.jsonl
+  guard -0 ls
+  assert_equal "$stderr" ""
+  guard -0 'git commit -m "docs: team-worker T1 ops is refused"'
+  run_bin -0 --separate-stderr hooks/command-guard <<<'{"tool_name": "Read", "tool_input": {}}'
+  assert_equal "$(jq -c . "$BATS_TEST_TMPDIR/report.jsonl")" \
+    '{"guard":"command-guard","verdict":"pass","checks":["arguments","input","command","triggers"],"at":null}
+{"guard":"command-guard","verdict":"pass","checks":["arguments","input","command","triggers","rules"],"at":null}
+{"guard":"command-guard","verdict":"pass","checks":["arguments","input"],"at":null}'
+}
+
+@test "its --help names its checks" {
+  run_bin -0 hooks/command-guard --help
+  assert_contains "$output" "Checks: arguments, input, command, triggers, rules"
 }
 
 # The forms a deny rule matching anywhere refused, which a reading of where a command starts must
@@ -331,7 +374,7 @@ passes_topic_guards() {
   run --separate-stderr timeout 10 "$REPO_ROOT/bin/hooks/command-guard" <<<"$(jq -cn --arg c "$level" \
     '{hook_event_name: "PreToolUse", cwd: env.HOME, tool_name: "Bash", tool_input: {command: $c}}')"
   assert_equal "$status" 2
-  assert_equal "$stderr" "Blocked by command-guard: $OPS; a guardrail, so report it as BLOCKED and do not reach it another way."
+  assert_equal "$stderr" "Blocked by command-guard: $OPS; a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:ops-launch."
 }
 
 # Bash takes } and esac as reserved words after every compound command's end, so each form below
@@ -768,7 +811,7 @@ passes_topic_guards() {
   { cat "$REPO_ROOT/bin/lib/outbound.py"; printf '\n\ndef uploads_outside(command):\n    raise RuntimeError("boom")\n'; } >"$outbound.new"
   mv -f "$outbound.new" "$outbound"
   guard -2 'curl https://example.invalid/healthz'
-  assert_equal "$stderr" "Blocked by command-guard: it could not check the command for an upload (bin/lib/outbound.py: RuntimeError: boom); a guardrail, so report it as BLOCKED and do not reach it another way."
+  assert_equal "$stderr" "Blocked by command-guard: it could not check the command for an upload (bin/lib/outbound.py: RuntimeError: boom); a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; could not decide at rules."
   guard -0 'git status'
 }
 
@@ -779,7 +822,7 @@ passes_topic_guards() {
   printf 'print(%s)\n' "'{\"rule\": \"x\"}'" >"$rules.new"
   mv -f "$rules.new" "$rules"
   guard -2 'team-inbox'
-  assert_equal "$stderr" 'Blocked by command-guard: it could not read the command (bin/lib/command_rules.py: {"rule": "x"}); a guardrail, so report it as BLOCKED and do not reach it another way.'
+  assert_equal "$stderr" 'Blocked by command-guard: it could not read the command (bin/lib/command_rules.py: {"rule": "x"}); a guardrail, so report it as BLOCKED and do not reach it another way.'$'\n'"command-guard checks: arguments, input, command, triggers, rules; could not decide at rules."
 }
 
 # The hook's one reader: bin/lib/command_rules.py prints the first row that refuses as one JSON
@@ -822,7 +865,7 @@ passes_topic_guards() {
   local deep=team-inbox k
   for ((k = 0; k < 22; k++)); do deep="eval $deep"; done
   guard -2 "$deep"
-  assert_equal "$stderr" "Blocked by command-guard: it could not read the command (bin/lib/command_rules.py: command_rules.py: ValueError: a command string nested deeper than 20); a guardrail, so report it as BLOCKED and do not reach it another way."
+  assert_equal "$stderr" "Blocked by command-guard: it could not read the command (bin/lib/command_rules.py: command_rules.py: ValueError: a command string nested deeper than 20); a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; could not decide at rules."
 }
 
 # The code text adds a line for each string a shell, eval or find -exec runs, to the end of its
@@ -862,17 +905,17 @@ passes_topic_guards() {
 # where its heredoc had ended at an inner heredoc's closing line).
 @test "a refusal of a call of more than one line names the line it stands on, and a heredoc that ended before it" {
   guard -2 $'ls\nteam-inbox | tail -1\necho done'
-  assert_equal "$stderr" "Blocked by command-guard: $COORDINATOR; a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"It stands on line 2 of the call: team-inbox | tail -1."
+  assert_equal "$stderr" "Blocked by command-guard: $COORDINATOR; a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"It stands on line 2 of the call: team-inbox | tail -1."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
   guard -2 $'bash -c \'\nls\nteam-inbox\''
-  assert_equal "${stderr#*$'\n'}" "It stands on line 3 of the call: team-inbox'."
+  assert_equal "${stderr#*$'\n'}" "It stands on line 3 of the call: team-inbox'."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
   # The outer heredoc ends at the inner one's EOF, so the lines after it are commands of the call.
   guard -2 $'cat > tests2.py <<\'EOF\'\nimport x\ncat > f <<\'EOF\'\nbody\nEOF\nteam-inbox --check\nEOF'
-  assert_equal "${stderr#*$'\n'}" "It stands on line 6 of the call: team-inbox --check; the heredoc opened on line 1 (<<'EOF') ended at line 5, so Bash runs the lines after it as commands, and line 7 is EOF again: that heredoc may have ended earlier than you meant."
+  assert_equal "${stderr#*$'\n'}" "It stands on line 6 of the call: team-inbox --check; the heredoc opened on line 1 (<<'EOF') ended at line 5, so Bash runs the lines after it as commands, and line 7 is EOF again: that heredoc may have ended earlier than you meant."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
   guard -2 $'cat > notes.md <<EOF\nnote\nEOF\nteam-inbox'
-  assert_equal "${stderr#*$'\n'}" "It stands on line 4 of the call: team-inbox; the heredoc opened on line 1 (<<EOF) ended at line 3, so Bash runs the lines after it as commands."
+  assert_equal "${stderr#*$'\n'}" "It stands on line 4 of the call: team-inbox; the heredoc opened on line 1 (<<EOF) ended at line 3, so Bash runs the lines after it as commands."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
   # A one-line call is its own line.
   guard -2 "team-inbox"
-  assert_equal "$stderr" "Blocked by command-guard: $COORDINATOR; a guardrail, so report it as BLOCKED and do not reach it another way."
+  assert_equal "$stderr" "Blocked by command-guard: $COORDINATOR; a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
 }
 
 # The report's "a rule's * reaching another command of the same call": the force-push rule matched

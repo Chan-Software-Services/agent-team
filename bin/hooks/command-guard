@@ -66,6 +66,16 @@
 # ~/.config/agent-team/home), so it decides on a machine that names none. A wrong argument on its command line refuses every call, and any command of its own
 # that fails ends as an exit 2 naming the hook and the exit code (team_guard in bin/lib/team.sh): a
 # guard that cannot decide refuses.
+#
+# Checks: arguments, input, command, triggers, rules, in the order they run (bin/lib/guard.sh):
+# arguments, its command line; input, the hook's input read as JSON with a tool_name; command,
+# a Bash call's command; triggers, the trigger words above, with none a pass; rules,
+# command_rules.py's table, whose refusing row is named as rules:<row> by the row's id, its rule
+# field. A refusal's stderr ends with one line naming the checks that ran and where it stopped,
+# "command-guard checks: arguments, input, command, triggers, rules; refused at rules:<row>.", or
+# "...; could not decide at <check>." when it could not read its input or the command, or
+# command_rules.py failed (could not decide at rules); a pass prints nothing, and writes its checks
+# to the report only when TEAM_GUARD_REPORT names a file.
 set -euo pipefail
 # A guard decides or refuses (bin/lib/team.sh), and reads nothing of the team home but where it is,
 # so it decides on a machine that names none.
@@ -74,6 +84,7 @@ team_guard=command-guard team_home_report=1
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/team.sh" "$@"
 
 # A wrong argument in the settings blocks every call the hook sees, the fail-closed side.
+guard_check arguments
 [[ $# -eq 0 ]] || usage_error "usage: command-guard   (the hook's input on stdin)"
 
 # Refuse with <reason>, and the allowed way when one is given, and where the refused command
@@ -90,12 +101,21 @@ block() {
   exit 2
 }
 
+# Refuse as block does, could not decide at the current check: undecided <reason>
+undecided() {
+  guard_undecided
+  block "$1"
+}
+
+guard_check input
 input=$(cat)
 tool=$(jq -er 'if type == "object" then .tool_name | strings else empty end' <<<"$input" 2>/dev/null) ||
-  block "it could not read the hook's input (JSON with a tool_name)"
+  undecided "it could not read the hook's input (JSON with a tool_name)"
 [[ $tool == Bash ]] || exit 0
+guard_check command
 command=$(jq -er '.tool_input.command | strings' <<<"$input" 2>/dev/null) ||
-  block "it could not read the Bash call's command (tool_input.command, a string)"
+  undecided "it could not read the Bash call's command (tool_input.command, a string)"
+guard_check triggers
 # The trigger words are matched on the command and on it with its line continuations, the $ of
 # each $"...", its quotes and its backslashes removed, so a name split by them (pk''ill, r\m, pk$""ill,
 # a backslash-newline) is read; a call that may spell a name otherwise, by a $'...' escape, a brace
@@ -127,17 +147,21 @@ assistant_words=
 
 # The rule table's one line names the first row that refuses; an error of its own, or a row's,
 # is its last line, the upload row's naming outbound.py.
+guard_check rules
 rules=$(python3 -I "$TEAM_LIB/command_rules.py" <<<"$input" 2>&1) || {
   last=${rules##*$'\n'}
   [[ $last != upload:* ]] ||
-    block "it could not check the command for an upload (bin/lib/outbound.py: ${last#upload: })"
-  block "it could not read the command (bin/lib/command_rules.py: $last)"
+    undecided "it could not check the command for an upload (bin/lib/outbound.py: ${last#upload: })"
+  undecided "it could not read the command (bin/lib/command_rules.py: $last)"
 }
 [[ -n $rules ]] || exit 0
+rule=$(jq -er '.rule | strings' <<<"$rules" 2>/dev/null) ||
+  undecided "it could not read the command (bin/lib/command_rules.py: ${rules##*$'\n'})"
 reason=$(jq -er '.reason | strings' <<<"$rules" 2>/dev/null) ||
-  block "it could not read the command (bin/lib/command_rules.py: ${rules##*$'\n'})"
+  undecided "it could not read the command (bin/lib/command_rules.py: ${rules##*$'\n'})"
 allowed=$(jq -r '.allowed // empty | strings' <<<"$rules" 2>/dev/null) ||
-  block "it could not read the command (bin/lib/command_rules.py: ${rules##*$'\n'})"
+  undecided "it could not read the command (bin/lib/command_rules.py: ${rules##*$'\n'})"
 where=$(jq -r '.where // empty | strings' <<<"$rules" 2>/dev/null) ||
-  block "it could not read the command (bin/lib/command_rules.py: ${rules##*$'\n'})"
+  undecided "it could not read the command (bin/lib/command_rules.py: ${rules##*$'\n'})"
+guard_at "$rule"
 block "$reason" "$allowed" "$where"
