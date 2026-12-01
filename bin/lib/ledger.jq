@@ -2974,11 +2974,27 @@ def post_messages($max):
     if length > 0 and (.[-1] | length) + 1 + ($line | length) <= $max then .[-1] += "\n" + $line
     else . + [$line] end);
 
-# waiting.json with its post recorded: at $at, as the messages $ids, whose contents were $sent;
-# the items it showed are those whose lines are in them.
-def waiting_posted($at; $ids; $sent):
+# The posted digest's form of waiting.md's lines (an array, its title first): each item's line
+# without what its answer unblocks, or with $unblocks (the before the night slot's) without it only
+# when it is " - unblocks 0"; then, when any item is there, the foot saying where an answer counts.
+# team-inbox --post --assistant posts these lines and team-digest draft prints them.
+def digest_waiting($unblocks):
+  def item: test("^- \\*\\*[0-9]+\\*\\* ");
+  map(if item | not then .
+      elif $unblocks then sub(" - unblocks 0$"; "")
+      else sub(" - unblocks [0-9]+( \\([^()]*\\))?$"; "") end)
+  | . + if any(.[]; item) then
+      ["-# Answer by number in #coordinator, or in the linked thread; the four words count only there."]
+    else [] end;
+
+# waiting.json with its post recorded: at $at, in the channel $channel, as the messages $ids, whose
+# contents were $sent; the items it showed are those whose numbered lines ("- **<n>** ") are in
+# them, as #coordinator's post or the digest shows each. A record from before channel was kept has
+# none, which reads as #coordinator's.
+def waiting_posted($at; $ids; $sent; $channel):
   ([$sent[] | split("\n")[]]) as $lines
-  | .posted = {at: $at, messages: $ids, items: [.items[] | select(.line | IN($lines[]))]};
+  | .posted = {at: $at, channel: $channel, messages: $ids,
+      items: [.items[] | "- **\(.n)** " as $start | select(any($lines[]; startswith($start)))]};
 
 # team-inbox --item's answer for the number $n, over waiting.json read whole (jq -s): {item} for
 # the standing item numbered $n, the line naming it ("ask <task> <id>", "pr <task> <url>",

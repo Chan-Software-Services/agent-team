@@ -57,7 +57,32 @@
 # more"; a title is cut at 80 characters and a finding at 300. A source that fails is one line in
 # its section, "-# <section> unread: <its last line on stderr>", and the draft still prints.
 #
-# run is not built yet: it is a usage error.
+# run: what team-timers' digest step runs on the lease holder each heartbeat (refused to a worker
+# and to the assistant, exit 1; any argument is a usage error). It takes
+# ~/.local/state/agent-team/digest.lock with flock and no wait, and exits 0 at once, printing
+# nothing, when another run holds it or there is no schedule. A bad schedule fails as above, but
+# once an hour: a run within the hour of the last such line exits 0 silently, and a good run
+# forgets it. A slot of the last 24 hours is done once assistant/digests.jsonl has its posted or
+# skipped line; of the rest the due slot is the latest at most 3 hours past and not before the
+# latest posted line's at (a digest posted after a slot covers it, so a zone change posts no
+# twin), and every other one with no line at all gets a skipped line, {"slot", "skipped": "missed
+# by over 3 h"}, or "covered by the digest posted <at>" or "a later slot came due", and one line
+# on stdout, "skipped the <label> digest due <local date> <HH:MM> <zone>: <why>". The due slot
+# posts as draft would show it then, through team-inbox --post --assistant (with --unblocks at
+# the "before the night" slot), which posts in #assistant, retires the #coordinator list and
+# records the numbers shown: first a posting line {"slot", "state": "posting", "machine", "at",
+# "head", "late"}, then on success a posted line {"slot", "state": "posted", "machine", "at",
+# "messages", "late"} and "posted the <label> digest due <date> <HH:MM> <zone>[, late]: <link>"
+# after any "retired ..." line of team-inbox's. A slot is its UTC instant, "2026-11-24T22:00:00Z";
+# machine is this machine's team name, null when it has none; at is now in UTC; head is the post's
+# first line. A refused post is one line, "team-digest: the <label> digest due ... is not posted:
+# <team-inbox's reason>", exit 75 when team-inbox's is (a 429), else 1, its posting line left. A
+# run that finds a posting with no posted line after it reads #assistant's latest 50 messages
+# (GET users/@me, then channels/<#assistant>/messages?limit=50): the bot's message whose first
+# line is the posting's head, with the bot's messages within 60 s after it, is the post, recorded
+# as posted with "found ... on Discord, posted by a run that stopped before it recorded it:
+# message <id> in #assistant"; with none the digest posts; when Discord cannot be read it fails,
+# exit 1, and posts nothing.
 #
 # TEAM_DIGEST_NOW, the clock seam every subcommand reads, is now in seconds since the epoch; any
 # other value is refused, exit 1.
@@ -76,6 +101,12 @@ PERIOD_SECONDS=86400
 LIST_CAP=15 STUCK_CAP=10
 # The most one call to Discord may take, in seconds.
 CALL_TIMEOUT=20
+# The most a slot may be past and still post, in seconds, and how often a bad schedule is said.
+DUE_SECONDS=10800 BAD_SAY_SECONDS=3600
+# The messages of #assistant a run reads for a post that went before its run stopped, and the most
+# seconds a digest's later messages come after its first.
+HISTORY_LIMIT=50 POST_SPAN_SECONDS=60
+STATE_DIR=$HOME/.local/state/agent-team
 # date reads its zone files from TZDIR when set: the zone checked is the zone used.
 unset TZDIR
 
@@ -89,7 +120,14 @@ read_schedule() {
     echo "the digest is off: no $SCHEDULE"
     return 1
   fi
+  parse_schedule || die "assistant/digest.json: $PROBLEM"
+}
+
+# Read the schedule there is into ZONE and TIMES (sorted), or set PROBLEM to the rule it breaks
+# ("<field>: <why>") and fail.
+parse_schedule() {
   local checked
+  PROBLEM=''
   checked=$(jq -r '
     def no_time: "times: \(tojson) is no time: a time is HH:MM from 00:00 to 23:59";
     if type != "object" then "not a JSON object"
@@ -106,10 +144,15 @@ read_schedule() {
         | select(. != null) | "times: \(tojson) is listed twice") //
       "ok \(.zone) \(.times | sort | join(" "))"
     end' "$SCHEDULE" 2>/dev/null) || checked="not a JSON object"
-  [[ $checked == "ok "* ]] || die "assistant/digest.json: $checked"
+  if [[ $checked != "ok "* ]]; then
+    PROBLEM=$checked
+    return 1
+  fi
   read -r _ ZONE TIMES <<<"$checked"
-  [[ -f $ZONEINFO/$ZONE ]] ||
-    die "assistant/digest.json: zone: \"$ZONE\" has no zoneinfo file $ZONEINFO/$ZONE"
+  if [[ ! -f $ZONEINFO/$ZONE ]]; then
+    PROBLEM="zone: \"$ZONE\" has no zoneinfo file $ZONEINFO/$ZONE"
+    return 1
+  fi
 }
 
 # Set <name> to a UTC offset as date's %z prints it (+0800), in seconds: offset_seconds <name>
@@ -292,47 +335,20 @@ topics() {
         last: $last[$i]}]' <<<"$open"
 }
 
-draft() {
-  local slot=''
-  while (($#)); do
-    case $1 in
-      --slot)
-        (($# >= 2)) && [[ $2 =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || usage_error "--slot takes a time, HH:MM"
-        slot=$2
-        shift 2
-        ;;
-      *) usage_error "$USAGE" ;;
-    esac
-  done
-  read_schedule || return 0
+# The digest of the slot at <instant> labelled <label>, late when <late> is 1, as draft prints it
+# whole, or with post, for team-inbox --post --assistant's tail, every section after the waiting
+# list: compose <instant> <label> <late, 1 or empty> <draft or post>
+compose() {
   # shellcheck source=bin/lib/error-view.sh
   source "$TEAM_LIB/error-view.sh"
-  scratch=$(team_mktemp -d)
-
-  # The slot: --slot's of today, else the latest at or before now, late past LATE_SECONDS. Today's
-  # slots come in the times' order, so --slot's is found by its place even on a day its wall time
-  # does not occur.
-  local all=() times=() instant label i
-  read -ra times <<<"$TIMES"
-  if [[ -n $slot ]]; then
-    for i in "${!times[@]}"; do [[ ${times[i]} != "$slot" ]] || break; done
-    [[ ${times[i]} == "$slot" ]] || die "--slot $slot is no time of the schedule (${TIMES// /, })"
-    mapfile -t all < <(slots 0 0)
-    IFS=$'\t' read -r instant _ _ _ _ label _ <<<"${all[i]}"
-  else
-    mapfile -t all < <(slots -1 0)
-    for i in "${!all[@]}"; do
-      [[ ${all[i]%%$'\t'*} -le $NOW ]] || break
-      IFS=$'\t' read -r instant _ _ _ _ label _ <<<"${all[i]}"
-    done
-  fi
-  local late=''
-  [[ -n $slot ]] || ((NOW - instant <= LATE_SECONDS)) || late=1
+  [[ -n ${scratch:-} ]] || scratch=$(team_mktemp -d)
 
   # The sources, all at once.
   local pids=() pid
-  view inbox team-inbox --lines &
-  pids+=("$!")
+  if [[ $4 == draft ]]; then
+    view inbox team-inbox --lines &
+    pids+=("$!")
+  fi
   view sweep team-sweep --json &
   pids+=("$!")
   view uptime team-uptime status --json &
@@ -349,10 +365,11 @@ draft() {
   topics "$scratch/tasks" >"$scratch/topics"
   for pid in "${pids[@]}"; do wait "$pid"; done
 
-  local inbox sweep uptime quota queue=null since
-  if [[ $(<"$scratch/inbox.rc") == 0 ]]; then
+  # The post's waiting list is team-inbox --post --assistant's own.
+  local inbox=null sweep uptime quota queue=null since
+  if [[ $4 == draft && $(<"$scratch/inbox.rc") == 0 ]]; then
     inbox=$(jq -Rsc '{text: .}' "$scratch/inbox.out")
-  else
+  elif [[ $4 == draft ]]; then
     inbox=$(error_view "$scratch/inbox.err" "team-inbox --lines failed with no reason given" "team-inbox: ")
   fi
   # team-sweep exits 1 when it has findings, which it prints all the same.
@@ -380,15 +397,9 @@ draft() {
     | ($tasks | map_values(map(select(.event == "opened")) | first | .title)) as $titles
     | [$tasks[][]] as $events
     | [[$head],
-       (if $inbox.error != null then [$inbox | unread("Waiting on you")]
-        else ($inbox.text | rtrimstr("\n") | split("\n")
-          | map(if test("^- \\*\\*[0-9]+\\*\\* ") then
-              if $night then sub(" - unblocks 0$"; "") else sub(" - unblocks [0-9]+( \\([^()]*\\))?$"; "") end
-            else . end)) as $lines
-          | $lines + if any($lines[]; test("^- \\*\\*[0-9]+\\*\\* ")) then
-              ["-# Answer by number in #coordinator, or in the linked thread; the four words count only there."]
-            else [] end
-        end),
+       (if $inbox == null then []
+        elif $inbox.error != null then [$inbox | unread("Waiting on you")]
+        else $inbox.text | rtrimstr("\n") | split("\n") | digest_waiting($night) end),
        ([$events[] | select(.event == "merged" and in_period)] | sort_by(.ts)
         | map("- \({task, title: $titles[.task]} | named): " + if .url != null then "<\(.url)>" else "PR \(.pr)" end)
         | capped($cap) | if . == [] then [] else ["**Merged**"] + . end),
@@ -411,17 +422,186 @@ draft() {
        ($topics[0] | map("- \(named) <#\(.thread)>: session \(.session), last message "
           + if .last == null then "unknown" else (.last | ago) end)
         | if . == [] then [] else ["**Topics**"] + . end)]
-    | map(select(. != []) | join("\n")) | join("\n\n")' -nr \
+    | if $post then .[2:] else . end | map(select(. != []) | join("\n")) | join("\n\n")' -nr \
     --slurpfile tasks "$scratch/tasks" --argjson inbox "$inbox" --argjson sweep "$sweep" \
     --argjson uptime "$uptime" --argjson queue "$queue" --slurpfile topics "$scratch/topics" \
-    --arg head "$(head_line "$instant" "$label" "$late")" --arg week "$(week_line "$quota")" \
-    --argjson night "$([[ $label == "before the night" ]] && echo true || echo false)" \
-    --argjson since "$since" --argjson now "$NOW" --argjson cap "$LIST_CAP" --argjson stuck "$STUCK_CAP"
+    --arg head "$(head_line "$1" "$2" "$3")" --arg week "$(week_line "$quota")" \
+    --argjson night "$([[ $2 == "before the night" ]] && echo true || echo false)" \
+    --argjson since "$since" --argjson now "$NOW" --argjson cap "$LIST_CAP" --argjson stuck "$STUCK_CAP" \
+    --argjson post "$([[ $4 == post ]] && echo true || echo false)"
+}
+
+draft() {
+  local slot=''
+  while (($#)); do
+    case $1 in
+      --slot)
+        (($# >= 2)) && [[ $2 =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || usage_error "--slot takes a time, HH:MM"
+        slot=$2
+        shift 2
+        ;;
+      *) usage_error "$USAGE" ;;
+    esac
+  done
+  read_schedule || return 0
+
+  # The slot: --slot's of today, else the latest at or before now, late past LATE_SECONDS. Today's
+  # slots come in the times' order, so --slot's is found by its place even on a day its wall time
+  # does not occur.
+  local all=() times=() instant label i
+  read -ra times <<<"$TIMES"
+  if [[ -n $slot ]]; then
+    for i in "${!times[@]}"; do [[ ${times[i]} != "$slot" ]] || break; done
+    [[ ${times[i]} == "$slot" ]] || die "--slot $slot is no time of the schedule (${TIMES// /, })"
+    mapfile -t all < <(slots 0 0)
+    IFS=$'\t' read -r instant _ _ _ _ label _ <<<"${all[i]}"
+  else
+    mapfile -t all < <(slots -1 0)
+    for i in "${!all[@]}"; do
+      [[ ${all[i]%%$'\t'*} -le $NOW ]] || break
+      IFS=$'\t' read -r instant _ _ _ _ label _ <<<"${all[i]}"
+    done
+  fi
+  local late=''
+  [[ -n $slot ]] || ((NOW - instant <= LATE_SECONDS)) || late=1
+
+  compose "$instant" "$label" "$late" draft
+}
+
+# Append the record <json> to assistant/digests.jsonl: record <json>
+record() {
+  mkdir -p "$(dirname "$DIGESTS")"
+  printf '%s\n' "$1" >>"$DIGESTS"
+}
+
+# The ids of the bot's messages of the digest whose first line is <head>, among #assistant's latest
+# messages, a JSON list, empty when none is there; fails saying why on stderr when Discord cannot
+# be read: posted_ids <head>
+posted_ids() {
+  local bot history
+  bot=$(discord_api users/@me --max-time "$CALL_TIMEOUT" 2>"$scratch/discord" |
+    jq -er 'objects | .id | strings | select(test("^[0-9]+$"))' 2>/dev/null) || {
+    grep -m 1 . "$scratch/discord" >&2 || echo "Discord named no bot user" >&2
+    return 1
+  }
+  history=$(discord_api "channels/$ASSISTANT_CHANNEL/messages?limit=$HISTORY_LIMIT" --max-time "$CALL_TIMEOUT" 2>"$scratch/discord" |
+    jq -c 'select(type == "array")' 2>/dev/null) && [[ -n $history ]] || {
+    grep -m 1 . "$scratch/discord" >&2 || echo "Discord answered with no list of messages" >&2
+    return 1
+  }
+  # A Discord id holds its time, in milliseconds, in its bits above the 22nd; ids sort by length,
+  # then as text, since jq's numbers cannot hold them whole.
+  jq -c --arg bot "$bot" --arg head "$1" --argjson span "$((POST_SPAN_SECONDS * 1000))" '
+    def ms: .id | tonumber / 4194304 | floor;
+    [.[] | objects | select((.id | strings | test("^[0-9]+$")) and (.author.id | tostring) == $bot)]
+    | sort_by([(.id | length), .id])
+    | (map(select(.content | strings | split("\n")[0] == $head)) | last) as $first
+    | if $first == null then []
+      else [.[] | select([(.id | length), .id] >= [($first.id | length), $first.id] and ms - ($first | ms) <= $span) | .id] end' \
+    <<<"$history"
+}
+
+run() {
+  (($# == 0)) || usage_error "$USAGE"
+  local why lock
+  why=$(worker_refusal "" "posts no digest") && die "$why"
+  mkdir -p "$STATE_DIR"
+  exec {lock}>>"$STATE_DIR/digest.lock"
+  flock -n "$lock" || return 0
+  [[ -f $SCHEDULE ]] || return 0
+  # A bad schedule is said once an hour, and at once when it breaks again after a good run.
+  local said=$STATE_DIR/digest-schedule-said said_at=0
+  if ! parse_schedule; then
+    [[ ! -f $said ]] || read -r said_at <"$said" || true
+    [[ $said_at =~ ^[0-9]+$ ]] || said_at=0
+    ((NOW - said_at >= BAD_SAY_SECONDS || NOW < said_at)) || return 0
+    echo "$NOW" >"$said"
+    die "assistant/digest.json: $PROBLEM"
+  fi
+  rm -f "$said"
+  scratch=$(team_mktemp -d)
+
+  # The slots of the last 24 hours, the day before yesterday's too, since a clock change can make
+  # yesterday shorter than a day.
+  local all=() slots_json
+  mapfile -t all < <(slots -2 0)
+  slots_json=$(printf '%s\n' "${all[@]}" |
+    jq -Rsc 'split("\n") | map(select(. != "") | split("\t") | {instant: (.[0] | tonumber), day: .[1], hm: .[2], label: .[5]})')
+  # What the records say of each slot: the due slot, with the posting a stopped run left for it,
+  # and every other slot of the last 24 hours with no line, to skip.
+  local digests=$DIGESTS plan
+  [[ -f $digests ]] || digests=/dev/null
+  plan=$(jq -Rnc --argjson slots "$slots_json" --argjson now "$NOW" --argjson due "$DUE_SECONDS" '
+    [inputs | fromjson? | objects | select(.slot | type == "string")] as $records
+    | ($records | group_by(.slot) | map({key: .[0].slot, value: .}) | from_entries) as $by
+    | ([$records[] | select(.state == "posted") | .at | strings | try fromdateiso8601 catch empty | select(. <= $now)]
+       | max) as $last
+    | [$slots[] | select(.instant <= $now and .instant > $now - 86400) | .slot = (.instant | todate)
+       | select(any($by[.slot][]?; .state == "posted" or has("skipped")) | not)
+       | .covered = ($last != null and .instant < $last)] as $open
+    | ([$open[] | select($now - .instant <= $due and (.covered | not))] | last) as $slot
+    | {due: (if $slot == null then null
+        else $slot + {posting: ($by[$slot.slot] // [] | map(select(.state == "posting")) | last)} end),
+       skip: [$open[] | select(.slot != $slot.slot and $by[.slot] == null)
+         | . + {why: (if $now - .instant > $due then "missed by over 3 h"
+             elif .covered then "covered by the digest posted \($last | todate)"
+             else "a later slot came due" end)}]}' "$digests")
+
+  local machine at
+  machine=$(machine_name 2>/dev/null) || machine=''
+  at=$(TZ=UTC date -d "@$NOW" +%FT%TZ)
+  local skip slot instant label what
+  while IFS= read -r skip; do
+    [[ -n $skip ]] || continue
+    record "$(jq -c '{slot, skipped: .why}' <<<"$skip")"
+    jq -r --arg zone "$ZONE" '"skipped the \(.label) digest due \(.day) \(.hm) \($zone): \(.why)"' <<<"$skip"
+  done < <(jq -c '.skip[]' <<<"$plan")
+  jq -e '.due != null' <<<"$plan" >/dev/null || return 0
+  local due
+  due=$(jq -c .due <<<"$plan")
+  json_vars slot=.slot instant=.instant label=.label <<<"$due"
+  what=$(jq -r --arg zone "$ZONE" '"the \(.label) digest due \(.day) \(.hm) \($zone)"' <<<"$due")
+
+  # A run that stopped mid-post left its posting: the post went when #assistant holds the bot's
+  # message with its head, and is recorded so; else it is posted.
+  local ids
+  if jq -e '.posting != null' <<<"$due" >/dev/null; then
+    ids=$(posted_ids "$(jq -r '.posting.head' <<<"$due")" 2>"$scratch/history") ||
+      die "cannot read #assistant's latest messages to see whether $what went: $(grep -m 1 . "$scratch/history" || echo "no reason given")"
+    if [[ $ids != '[]' ]]; then
+      record "$(jq -c --arg machine "$machine" --arg at "$at" --argjson ids "$ids" \
+        '{slot, state: "posted", machine: ($machine | select(. != "") // null), at: $at, messages: $ids, late: (.posting.late == true)}' <<<"$due")"
+      echo "found $what on Discord, posted by a run that stopped before it recorded it: message$(jq -r 'if length > 1 then "s" else "" end' <<<"$ids") $(jq -r 'join(", ")' <<<"$ids") in #assistant"
+      return 0
+    fi
+  fi
+
+  local late='' head rc=0 out args
+  ((NOW - instant <= LATE_SECONDS)) || late=1
+  head=$(head_line "$instant" "$label" "$late")
+  record "$(jq -c --arg machine "$machine" --arg at "$at" --arg head "$head" --argjson late "$([[ -n $late ]] && echo true || echo false)" \
+    '{slot, state: "posting", machine: ($machine | select(. != "") // null), at: $at, head: $head, late: $late}' <<<"$due")"
+  printf '%s\n' "$head" >"$scratch/head"
+  compose "$instant" "$label" "$late" post >"$scratch/tail"
+  args=(--post --assistant --head "$scratch/head" --tail "$scratch/tail")
+  [[ $label != "before the night" ]] || args+=(--unblocks)
+  out=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-inbox" "${args[@]}" 2>"$scratch/post" </dev/null) || rc=$?
+  if ((rc != 0)); then
+    why=$(grep . "$scratch/post" | tail -n 1 | sed 's/^team-inbox: //') || why="team-inbox exited $rc"
+    echo "team-digest: $what is not posted: $why" >&2
+    ((rc == 75)) && exit 75
+    exit 1
+  fi
+  ids=$(sed -nE 's#^posted https://discord\.com/channels/[0-9]+/[0-9]+/([0-9]+)$#\1#p' <<<"$out" | jq -Rsc 'split("\n") | map(select(. != ""))')
+  record "$(jq -c --arg machine "$machine" --arg at "$at" --argjson ids "$ids" --argjson late "$([[ -n $late ]] && echo true || echo false)" \
+    '{slot, state: "posted", machine: ($machine | select(. != "") // null), at: $at, messages: $ids, late: $late}' <<<"$due")"
+  grep '^retired ' <<<"$out" || true
+  echo "posted $what${late:+, late}: $(sed -n 's/^posted //p' <<<"$out" | paste -sd ' ')"
 }
 
 case ${1:-} in
   next) next "${@:2}" ;;
   draft) draft "${@:2}" ;;
-  run) usage_error "team-digest run is not built yet" ;;
+  run) run "${@:2}" ;;
   *) usage_error "$USAGE" ;;
 esac
