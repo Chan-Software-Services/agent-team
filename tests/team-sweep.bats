@@ -3248,15 +3248,16 @@ assistant-handoff: team-assistant list printed no list: fix what team-assistant 
 # so a look stands waiting on its hand-offs' view, every other file of the look made; the hand-off
 # log is there, so the look starts that view. Before it hangs it makes a directory in its TMPDIR
 # with no trap to remove it, as a script that TERM ends before its trap is set leaves its mktemp,
-# and starts a writer, its pid in $STUB_FIXTURES/writer.pid, that makes a file in its TMPDIR a
-# second later, as a script's own background read goes on once TERM has ended the script.
+# and starts a writer, its pid in $STUB_FIXTURES/writer.pid, that makes a file in its TMPDIR
+# later, as a script's own background read goes on once TERM has ended the script. It lives well
+# past the wait sweep_ended_by_term gives its end, so only a signal ends it within that wait.
 hanging_handoffs() {
   queue_room
   handoff_sent H1 task assistant coordinator 45
   ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-assistant"
   stub_script team-assistant <<'SH'
 mktemp -d >/dev/null
-("$(command -pv sleep)" 1; : >"${TMPDIR:-/tmp}/late") &
+("$(command -pv sleep)" 30; : >"${TMPDIR:-/tmp}/late") &
 echo "$!" >"$STUB_FIXTURES/writer.pid"
 echo "$$" >"$STUB_FIXTURES/assistant.pid.new"
 mv "$STUB_FIXTURES/assistant.pid.new" "$STUB_FIXTURES/assistant.pid"
@@ -3311,11 +3312,17 @@ sweep_ended_by_term() {
   fi
   if [[ -e $STUB_FIXTURES/writer.pid ]]; then
     writer=$(cat "$STUB_FIXTURES/writer.pid")
-    if kill -0 "$writer" 2>/dev/null; then
-      kill "$writer" 2>/dev/null || true
-      echo "team-sweep${*:+ $*} ended by TERM and left the writer below the hung command running" >&2
-      return 1
-    fi
+    # The look does not wait for the writer, which answers kill -0 after its TERM until it has
+    # exited and been reaped, so its end is waited for here.
+    tries=0
+    while kill -0 "$writer" 2>/dev/null; do
+      if ((++tries == 100)); then
+        kill "$writer" 2>/dev/null || true
+        echo "team-sweep${*:+ $*} ended by TERM and left the writer below the hung command running" >&2
+        return 1
+      fi
+      sleep 0.05
+    done
   fi
   assert_equal "$code" 143
   assert_equal "$(find "$TMPDIR" -mindepth 1)" ""
