@@ -72,24 +72,22 @@
 #          level, by: "auto", machine, reason: "other programs use 18.2 GiB of 30.6 GiB and 7.9
 #          of 12 cores", reading: {at, total, others_memory, cpus, others_cores, free, pick}}, the
 #          reading the newest for a drop and the newest of the lowest pick for a rise; it is
-#          printed and posted to #coordinator as one line, "Resources: auto lowered the team to
-#          minor (30%) at 14:05: other programs use ...; T171 and T174 stow" (raised, likewise;
-#          the time this machine's local time; the stow part as the acknowledgement's). A post
-#          that fails is said on stderr (exit 1) and kept in
-#          ~/.local/state/agent-team/level/posted.json ({pending: [{ts, content}], last: {ts,
-#          at}}), and each later tick posts what is kept, in order, each line once. With no
-#          reading of the last 15 minutes it records nothing and says so. In both modes it then
-#          applies the limits, as apply does, on stdout saying nothing of them, and takes the
-#          stow plan's first two steps (team-capacity plan, once over budget is confirmed),
-#          which lose nothing: claude stop (bounded 30 s) of each finished session and
+#          printed as one line, "Resources: auto lowered the team to minor (30%) at 14:05: other
+#          programs use ...; T171 and T174 stow" (raised, likewise; the time this machine's local
+#          time; the stow part as the acknowledgement's), which the heartbeat logs; it is posted
+#          nowhere, and the posted digest (bin/team-digest) lists the period's changes from
+#          level.jsonl. With no reading of the last 15 minutes it records nothing and says so.
+#          In both modes it then applies the limits, as apply does, on stdout saying nothing of
+#          them, and takes the stow plan's first two steps (team-capacity plan, once over budget is
+#          confirmed), which lose nothing: claude stop (bounded 30 s) of each finished session and
 #          team-stack stop --worktree (bounded 120 s) of each idle stack, one line each, "stopped
 #          T7-reviewer r7r7r7r7, its work handed on, to bring the team under its budget at minor
-#          (30%): frees 1.0 GiB" or "stopped conventioner-9 of T9, no busy session in its
-#          worktree, ...". The stows it leaves to the coordinator (team-sweep's level-stow). It
-#          exits 1 when a limit could not be set, the plan failed or a stop failed (each said on
-#          stderr; the other stops still run), the stops' lines before the limits', so the
-#          heartbeat logs a failed stop's own reason; it never says the machine's standing state
-#          (macOS, or a slice not installed), which apply, a change and the doctor say.
+#          (30%): frees 1.0 GiB" or "stopped conventioner-9 of T9, no busy session in its worktree,
+#          ...". The stows it leaves to the coordinator (team-sweep's level-stow). It exits 1 when a
+#          limit could not be set, the plan failed or a stop failed (each said on stderr; the other
+#          stops still run), the stops' lines before the limits', so the heartbeat logs a failed
+#          stop's own reason; it never says the machine's standing state (macOS, or a slice not
+#          installed), which apply, a change and the doctor say.
 # The budget, with T the memory total, C the cores, s the level's share, O_m and O_c what the
 # other programs use, from the newest reading (team-capacity sample) and capacity.json's settings:
 #   memory  max(0, min(s * T, T - O_m - reserve_gib))
@@ -144,7 +142,6 @@ BIN=$(dirname "${BASH_SOURCE[0]}")
 RECORD=$TEAM_HOME/level.jsonl
 READINGS=$HOME/.local/state/agent-team/capacity/readings.jsonl
 APPLIED=$HOME/.local/state/agent-team/level/applied.json
-POSTED=$HOME/.local/state/agent-team/level/posted.json
 SLICE=agent-team.slice
 SLICE_FILE=$HOME/.config/systemd/user/$SLICE
 OWNER_LABEL=io.github.chanjdaniel.team.owner=agent-team
@@ -372,35 +369,6 @@ stop_finished() {
   return "$failed"
 }
 
-# Post the kept lines of posted.json to #coordinator, in order, each once; fails at the first
-# that Discord refuses, keeping it and those after it, with the reason on stderr.
-post_pending() {
-  local count content body out
-  [[ -f $POSTED ]] || return 0
-  count=$(jq '.pending | length' "$POSTED") || die "$POSTED is not readable JSON"
-  while ((count > 0)); do
-    content=$(jq -r '.pending[0].content' "$POSTED")
-    body=$(jq -cn --arg content "$content" '{content: $content}')
-    if ! out=$(discord_api "channels/$COORDINATOR_CHANNEL/messages" -X POST -H "Content-Type: application/json" \
-      --max-time 20 -d "$body" 2>&1 >/dev/null); then
-      echo "${0##*/}: the post to #coordinator failed ($(grep -m1 . <<<"$out" || echo "no reason given")); it is tried again on the next tick" >&2
-      return 1
-    fi
-    jq -c '{pending: .pending[1:], last: {ts: .pending[0].ts, at: (now | floor | todate)}}' "$POSTED" >"$POSTED.$$"
-    mv -f "$POSTED.$$" "$POSTED"
-    count=$((count - 1))
-  done
-}
-
-# Keep <content> of the change at <ts> for post_pending.
-keep_post() {
-  mkdir -p "$(dirname "$POSTED")"
-  { cat "$POSTED" 2>/dev/null || echo '{"pending": []}'; } |
-    jq -c --arg ts "$1" --arg content "$2" '.pending += [{ts: $ts, content: $content}]' >"$POSTED.$$" ||
-    die "$POSTED is not readable JSON"
-  mv -f "$POSTED.$$" "$POSTED"
-}
-
 # The heartbeat's level step, as the header's tick says.
 tick() {
   local failed=0 ts='' content planned=1 auto stale change level extra
@@ -430,9 +398,7 @@ tick() {
       "Resources: auto \(.change) the team to \(.level) (\($state[0].share | percent)) at \({at: $ts} | capacity_time): \(.reading | level_reason); \($stow)"
       ' "$work/auto.json")
     echo "$content"
-    keep_post "$ts" "$content"
   fi
-  post_pending || failed=1
   # The stops' lines on stderr come before the limits', so a failed stop's own reason is the first
   # line the heartbeat logs.
   apply_limits 1 0 2>"$work/apply.err" || failed=1

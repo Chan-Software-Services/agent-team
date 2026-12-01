@@ -762,6 +762,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-close` | `team-core` | `vcs`, `harness`, `stacks`, `platform` | 5 | |
 | `bin/team-config` | `team-cli` | `harness`, `platform` | 8 | The machine's harness config, through the adapter's render-config |
 | `bin/team-current` | `team-core` | `none` | 4 | Retires: its asks and owes become requests |
+| `bin/team-digest` | `teamd` | `clock`, `api` | 6 | The posted digest: a timer of the clock port fires once per slot of `assistant/digest.json`'s schedule; its sections are read model queries a door renders |
 | `bin/team-doctor` | `team-cli` | `platform`, `vcs` | 8 | Its checks become probes `teamd` runs |
 | `bin/team-drill` | `team-core` | `none` | 7 | A drill's run becomes a ledger event |
 | `bin/team-handoff` | `team-core` | `platform`, `vcs` | 7 | The lease handoff |
@@ -1002,6 +1003,7 @@ None is in the contract yet; each is named by the step that adds it.
 | A proposal's states, with the memory kinds `fact` and `rule`; a finding's fate | Proposals in place of queue files | 4 |
 | A topic closed | What `assistant/topics.jsonl` holds today | 6 |
 | A decision's links set or changed | Linked decisions | 6 |
+| A digest slot's posting, posted or skipped | What `assistant/digests.jsonl` holds today | 6 |
 | A drill's run | What `drills.jsonl` holds today | 7 |
 
 <!-- /data: port-map-new-kinds -->
@@ -1029,7 +1031,8 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `projects/<project>/review-rules.md` | the team home | `team-core` | `none` | 5 | Text: a review brief's standing lines |
 | `usage/` | the team home | `team-cli` | `harness`, `provider` | 5 | A declared metric: the usage record, the neutral form of a transcript, and the quota readings |
 | `assistant/handoffs.jsonl`, `assistant/handoffs/`, `assistant/topics.jsonl` | the team home | `team-core` | `api` | 6 | Become ledger events |
-| `assistant/digest.json` | the team home | `teamd` | `clock` | 6 | Planned by T514: config, the digest's schedule, an IANA zone and three local times |
+| `assistant/digest.json` | the team home | `team-model` | `clock` | 6 | Config: the posted digest's schedule, an IANA zone and one to six local times, its format the contract; no file means the digest is off |
+| `assistant/digests.jsonl` | the team home | `teamd` | `none` | 6 | Becomes ledger events: each slot's `posting` line appended before its post and `posted` after, or `skipped` |
 | `manual-steps.md` | the team home | `stays` | `none` | - | Text the assistant keeps |
 | `memory/` | the team home | `stays` | `none` | - | Text: a harness's memory files |
 | `~/.claude/channels/discord/access.json` | the machine | `door-discord` | `api` | 6 | The channel plugin's access, until the door takes its place |
