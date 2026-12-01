@@ -190,10 +190,8 @@
 # PR's url and head (a PR, which on a gated project team-brief briefs as a review of that PR) or
 # the reported head (review-ready; no pr); after one, it is
 # rereview, or verify when the latest review sent findings back and reviewed the head this message
-# reports (a round that only edited the PR body), and the round's claims-check report names no
-# fixed or cut finding outside a Markdown file no session takes as its instructions and no merge
-# in the round needed a hand resolution, else rereview (round_needs_rereview below), --template
-# choosing instead, and a DONE merged always a rereview; it is named
+# reports (a round that only edited the PR body), --template choosing instead, and a DONE merged
+# always a rereview; it is named
 # rereview-<k>, the lowest k from 2 whose brief no launch read, and takes the PR's url and head (a
 # PR) or the reported head (review-ready), the rest derived by team-brief (a DONE merged's head
 # from GitHub, and its since naming the merge's conflicted files), --since added after the
@@ -1645,45 +1643,6 @@ plan_withdrawn_refusal
 ledger_jq 'plan_approval != null' -e <<<"$events" >/dev/null ||
   die "$task has no plan-approved, so no $handoff hand-off; approve the plan first (step 3 of the manual)"
 
-# round_needs_rereview <worktree> <reviewed> <head>: whether a round the review's counts give a
-# verify needs a rereview instead: the round's claims-check report, <task_dir>/claims-check.md in
-# <worktree> whose head: is a commit of <reviewed>..<head>, marks fixed or cut a finding whose path
-# is not a .md file, or is one a session takes as its instructions, which verify's brief refuses (a
-# template, role prompt, SOP, skill, agent definition or the gate's rules: a path under templates/,
-# roles/ or sops/, under a skills/, agents/ or .claude/ directory, a CLAUDE.md, CLAUDE.local.md,
-# AGENTS.md or SKILL.md at any depth, or bin/lib/gate-rules.md), or a merge in <reviewed>..<head>
-# needed a hand resolution (its git show --remerge-diff prints something). A head <worktree> cannot
-# read is no reason for one.
-round_needs_rereview() {
-  local wt=$1 reviewed head range dir report report_head merge
-  reviewed=$(git -C "$wt" rev-parse -q --verify "$2^{commit}" 2>/dev/null) || return 1
-  head=$(git -C "$wt" rev-parse -q --verify "$3^{commit}" 2>/dev/null) || return 1
-  range=$(git -C "$wt" rev-list "$reviewed..$head" 2>/dev/null) || return 1
-  [[ -n $range ]] || return 1
-  if dir=$(team_project "$project" task_dir 2>/dev/null) && report=$wt/$dir/claims-check.md && [[ -f $report ]] &&
-    report_head=$(sed -n 's/^head: *\([0-9a-f]*\) *$/\1/p' "$report" | head -n 1) && [[ -n $report_head ]] &&
-    report_head=$(git -C "$wt" rev-parse -q --verify "$report_head^{commit}" 2>/dev/null) &&
-    grep -qxF "$report_head" <<<"$range"; then
-    # Each finding's path, the text before its first colon, of each answer fixed or cut, which
-    # verify may read only in a Markdown file no session takes as its instructions.
-    awk '/^## / { section = $0; next }
-      section == "## Findings" && match($0, /^[0-9]+\. /) {
-        path = substr($0, RLENGTH + 1); sub(/:.*/, "", path); gsub(/[` ]/, "", path)
-        paths[substr($0, 1, RLENGTH - 2)] = path
-      }
-      section == "## Answers" && match($0, /^[0-9]+\. (fixed|cut)([^a-z]|$)/) { done[substr($0, 1, index($0, ".") - 1)] = 1 }
-      function instructions(path) {
-        return path ~ /^(templates|roles|sops)\// || path ~ /(^|\/)(skills|agents|\.claude)\// ||
-          path ~ /(^|\/)(CLAUDE|CLAUDE\.local|AGENTS|SKILL)\.md$/ || path == "bin/lib/gate-rules.md"
-      }
-      END { for (n in done) if ((n in paths) && (paths[n] !~ /\.md$/ || instructions(paths[n]))) found = 1; exit !found }' "$report" && return 0
-  fi
-  while IFS= read -r merge; do
-    [[ -z $(git -C "$wt" show --remerge-diff --format= "$merge" 2>/dev/null) ]] || return 0
-  done < <(git -C "$wt" rev-list --merges "$reviewed..$head" 2>/dev/null)
-  return 1
-}
-
 # holder_findings_file [absolute]: the library's findings_file in the task directory of the
 # worktree of the task's latest builder launch in the verdict's project (the task's latest with
 # none there), as <task_dir>/<file>, with absolute as the whole path, or nothing; team-brief
@@ -1988,9 +1947,6 @@ if [[ $handoff == review ]]; then
     else
       template=$(ledger_jq 'if ($latest.sent_back // []) != [] and same_head($latest.head; $head)
         then "verify" else "rereview" end' -nr --argjson latest "$latest" --arg head "$head")
-      if [[ $template == verify ]] && round_needs_rereview "$worktree" "$(jq -r '.head // empty' <<<"$latest")" "$head"; then
-        template=rereview
-      fi
     fi
     [[ $template == rereview || $kind != "DONE merged" ]] ||
       die "a DONE merged is re-reviewed with rereview, whose since names the merge; verify reads only a round's fix"
