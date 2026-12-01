@@ -150,8 +150,9 @@ The rows, in order:
     start path, and of a path the guard cannot read before it runs, each naming its allowed way.
   decode-unread: a base64 decoder whose output a shell may read as code and whose input the guard
     cannot decode, as command_text.undecoded reads it (a file, a variable, a substitution, another
-    command's output, a command between it and the shell, or text that is no base64 or no UTF-8);
-    a literal one's decoded text is a code part every row reads. Reason: the guard cannot judge
+    command's output, xargs or parallel, a command between it and the shell, other words or
+    output beside its substitution, or text that is no base64, no UTF-8 or holds a NUL); a literal
+    one's decoded text is a code part every row reads, and a script it writes and the call runs. Reason: the guard cannot judge
     the command it runs. Its allowed way: write the command out as it is.
   login-emptied, last so each row above speaks first: any other command behind an emptied
     environment, as environment-emptied reads one: it would run with no GH_CONFIG_DIR, so gh and
@@ -177,10 +178,11 @@ process or path it needs cannot be read), it refuses. They do not promise to see
 chosen to hide a name or a path from the reader, nor what Not seen lists below: those are for a
 kernel layer to hold where a machine has one, which this guard is not.
 Not seen: a name built by a substitution or held in a variable; a function of one's own, a
-script of one's own written by an earlier call or the Write tool (one this call writes and runs is
-read), or a copy or link of a guarded one; a string another interpreter runs (python3 -c, node -e,
+script of one's own written by an earlier call or the Write tool (one this call writes from text
+it holds, base64 decoded among it, and runs is read), or a copy or link of a guarded one; a string another interpreter runs (python3 -c, node -e,
 perl -e, a require of the capture script); a file a shell reads on stdin (cat x | bash); a text
-decoded by anything but a base64 decoder (xxd -r, gunzip, printf's escapes aside) into a shell; what
+decoded into a shell by anything but base64, gbase64, basenc --base64 or openssl's base64 (python3
+-m base64, basenc --base64url, busybox base64, xxd -r, gunzip; printf's escapes aside); what
 command_text.commands does not walk (its header lists it: ssh's remote command, nsenter, chroot,
 unshare, systemd-run, tmux send-keys, git rebase's --exec); each under an emptied environment
 too, so a team script one of those runs there goes unseen. Of a kill or a delete, not seen: one in

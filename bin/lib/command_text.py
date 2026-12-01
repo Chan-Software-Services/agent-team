@@ -75,9 +75,10 @@ walks each part alone; blank_heredocs(part) blanks the operator and marker of ea
 still opens, so a walk of it reads the lines after it, and a body a shell reads, as code.
 A script the command writes to a file and runs is code too, its parts after the command's, read by
 code_parts in its turn, a script it writes and runs among them, to 20 scripts deep, past which it
-raises. Written are a heredoc's body, a here-string, and what echo and printf print (echo's text as
+raises. Written are a heredoc's body, a here-string, what echo and printf print (echo's text as
 written and again with its escapes decoded, as sh's echo writes it, or only decoded under -e;
-printf's format used again while its arguments last, %b decoded; printf -v writes no file), when
+printf's format used again while its arguments last, %b decoded, a string's precision cutting
+it; printf -v writes no file) and what a base64 decoder decodes from a literal (below), when
 the output of their pipeline segment, of a later segment it is piped into, or of the segment
 holding a group or compound command they stand in, goes to a file: > f, >> f, >| f, &> f, >& f or
 1> f, or tee's files (tee f, tee -a f). The pieces one file is written are read joined, in the
@@ -91,17 +92,26 @@ run under another name (a copy, a link, a path through a cd).
 A base64 text decoded into a shell is code too, its parts after the command's, read by code_parts
 in its turn, to the same depth. A decoder is base64, gbase64 or basenc --base64 with -d, --decode
 or -D, or openssl base64, or openssl enc with -base64 or -a, with -d; an openssl one with any
-option but -d, -a, -A and -base64 (-in, a cipher, a key) is one whose input it cannot read.
-Its output is read as code when it is piped into a shell, as the text above reads one, or when it ends the pipeline of a substitution standing in a command's name word (eval
-"$(...)", source <(...), bash <(...), $(...)) or in any word of a command a string runs (bash -c
-"$(...)"). Its input is read when its output goes straight there, with no other command between,
-and the input is a literal: its one here-string or heredoc with no expansion, or what an echo or
-printf with no expansion piped into it prints, through cat. undecoded(command) gives the words of
-each such decoder whose input is any other (a file, a < redirection, a variable, a substitution,
-another command's output), or that has a command between it and the shell, or whose text is no
-whole padded base64 text or decodes to no UTF-8 text, as command_rules.py's decode-unread row
-reads them. A text that names neither base64 nor openssl, its quotes and backslashes dropped, and
-holds no $'...' escape and no brace list or range, is not scanned.
+option but -d, -a, -A and -base64 (-in, a cipher, a key) is one whose input it cannot read, as is
+one xargs or parallel runs, which passes its input on as arguments.
+Its output is read as code when it is piped into a shell, as the text above reads one, or when it
+ends the pipeline of a substitution that is the whole of a command's name word (eval "$(...)",
+source <(...), bash <(...), $(...)) or of a word of a command a string runs (bash -c "$(...)"),
+with no other word in that command, which Bash would join to it; a shell's or source's process
+substitution may have arguments after it. An unquoted word's text is read again with each run of
+blanks and newlines as one space, as Bash splits it and eval joins it.
+Its input is read when its output goes straight there, with no other command between and, in a
+word, no other command printing beside it, and the input is a literal: its one here-string or
+heredoc with no expansion, or what an echo or printf with no expansion piped into it prints
+(printf's precision cutting a string), through cat, cat - or cat -u.
+undecoded(command) gives the words of each such decoder whose input is any other (a file, macOS's
+-i with one, a < redirection, a variable, a substitution, another command's output), or that has a
+command between it and the shell, or whose word has other words or output beside it, or whose
+text is no whole padded base64 text or decodes to no UTF-8 text or to one holding a NUL, which
+Bash drops and another shell may not; command_rules.py's decode-unread row reads them.
+A decoder that writes a literal's decoded text to a file is one more writer of a script it runs.
+A text that names neither base64 nor openssl, its quotes and backslashes dropped, and holds no
+$'...' escape and no brace list or range, is not scanned.
 
 A word of the walk is the one Bash makes of it: its quotes removed (a $"..." locale string one,
 its text as written), a backslash-newline dropped, a $'...' string's escapes decoded (\\x70,
@@ -965,6 +975,10 @@ def _decoder(words):
         elif word.startswith("-") and word != "-":
             for j, letter in enumerate(word[1:], 2):
                 decode = decode or letter in "dD"
+                if letter == "i" and j < len(word):
+                    # macOS's -i takes a file, joined; alone, GNU reads it as --ignore-garbage.
+                    files.append(word[j:])
+                    break
                 if letter in "wbo":
                     # GNU's -w, macOS's -b and -o take a value, the rest of the word or the next.
                     k += j == len(word)
@@ -977,8 +991,9 @@ def _decoder(words):
 
 
 def _single(text, reading, bodies, start, end):
-    """The segment's one simple command's words past its wrappers, with its redirections, or None
-    when it holds a compound command, a group or more than one simple command."""
+    """The segment's one simple command's words past its wrappers, with its redirections and the
+    words of each wrapper, or None when it holds a compound command, a group or more than one
+    simple command."""
     first = text[start:end].split(None, 1)[:1]
     if not first or first[0] in COMPOUND or first[0].startswith("("):
         return None
@@ -986,13 +1001,25 @@ def _single(text, reading, bodies, start, end):
     simple = _segment_commands(text, start, end, bodies, reading.subscripts, redirects)
     if len(simple) != 1:
         return None
-    return _command(simple[0])[1], redirects
+    _, words, _, wrappers = _command(simple[0])
+    return words, redirects, wrappers
+
+
+# The wrappers that pass their stdin on to the command they run as its arguments, not its stdin.
+ARGUMENT_WRAPPERS = frozenset(("xargs", "parallel"))
+
+
+def _argued(wrappers):
+    """Whether a wrapper passes its stdin on as the command's arguments (ARGUMENT_WRAPPERS)."""
+    return any(os.path.basename(wrapper[0]) in ARGUMENT_WRAPPERS for wrapper in wrappers)
 
 
 def _stdin(text, reading, bodies, pipeline, segment, redirects):
     """What the segment's command reads on stdin, as variants, when the text says it plainly: its
     one here-string or heredoc, or the output of the command piped into it; None for a file, a
-    variable or a substitution the shell expands into it, another fd's text or any other command."""
+    variable or a substitution the shell expands into it, another fd's text or any other command,
+    cat with an option but -u, or a command xargs or parallel runs, which reads its input as
+    arguments."""
     inputs = []
     for operator, _ in redirects:
         fd, kind = re.fullmatch(r"([0-9]*|\{\w+\})(.*)", operator).groups()
@@ -1020,13 +1047,14 @@ def _stdin(text, reading, bodies, pipeline, segment, redirects):
     single = _single(text, reading, bodies, start, end)
     if single is None or _expands(text[start:end]):
         return None
-    words, before = single
-    if any(">" in operator for operator, _ in before):
+    words, before, wrappers = single
+    if any(">" in operator for operator, _ in before) or _argued(wrappers):
         return None
     name = os.path.basename(words[0]) if words else ""
     if name in ("echo", "printf"):
         return _printed(words) or None
-    if name == "cat" and all(word.startswith("-") for word in words[1:]):
+    # cat -E, -A, -n and the rest change the text; -u and - leave it as it is.
+    if name == "cat" and all(word in ("-", "-u") for word in words[1:]):
         return _stdin(text, reading, bodies, pipeline, segment - 1, before)
     return None
 
@@ -1046,24 +1074,32 @@ def _reaches(reading, shells, pipeline, segment):
 
 def _base64_texts(variants):
     """What each variant decodes to as base64 text, as UTF-8; None when one is no whole base64 text
-    or decodes to no UTF-8 text, which the guard cannot read."""
+    or decodes to no UTF-8 text or to one holding a NUL, which the guard cannot read."""
     out = []
     for variant in variants:
         compact = variant.replace("\n", "")
         if not BASE64.fullmatch(compact):
             return None
         try:
-            out.append(base64.b64decode(compact).decode("utf-8"))
+            decoded = base64.b64decode(compact).decode("utf-8")
         except ValueError:
             return None
+        # Bash drops a NUL from a script it reads and from a substitution, and another shell may
+        # not, so a text holding one is read as no shell reads it.
+        if "\0" in decoded:
+            return None
+        out.append(decoded)
     return tuple(dict.fromkeys(out))
 
 
-def _decodes(text, word=False):
+def _decodes(text, word=False, alone=True):
     """Each decoder of the text whose output a shell may read as code, as (its words, what its input
     decodes to as variants, or None when the guard cannot read it): one piped into a shell (_fed);
-    with word, the text being a command's word, one whose output the word holds too. Its input is
-    read only when its output goes straight to that shell or word (_reaches)."""
+    with word, the text being a command's word, one whose output the word holds too, read again
+    with each run of blanks and newlines as one space. Its input is read only when its output goes
+    straight to that shell or word (_reaches), and for a word, when it stands alone (_alone, given
+    as alone) and no other command's output is printed into it beside the decoder's (_shares); a
+    decoder xargs or parallel runs is unread."""
     reading = read_command(text)
     bodies = {h.body[0]: h.end for h in reading.heredocs}
     shells, _ = _shell_segments(text, reading, bodies)
@@ -1071,13 +1107,42 @@ def _decodes(text, word=False):
     for k, (_, segments) in enumerate(reading.pipelines):
         for i, (start, end) in enumerate(segments):
             single = _single(text, reading, bodies, start, end)
-            reads = _decoder(single[0]) if single else None
+            if not single:
+                continue
+            words, reads = single[0], _decoder(single[0])
+            if _argued(single[2]):
+                # Under xargs or parallel a decoder reads its input as arguments, and the wrapper's
+                # options may hide its name: any decoder among their words is unread.
+                every = [held for wrapper in single[2] for held in wrapper] + list(words)
+                at = [j for j, held in enumerate(every) if _decoder(every[j:]) is not None]
+                words, reads = (every[at[0] :], False) if at else (words, None)
             if reads is None or not (word or _fed(reading, shells, k, i + 1)):
                 continue
-            straight = _reaches(reading, shells, k, i) in (("shell", "top") if word else ("shell",))
+            reach = _reaches(reading, shells, k, i)
+            if not word and reach == "top":
+                # Its output is a word of the shell's command, which the word scan reads.
+                continue
+            straight = reach in ("shell", "top")
+            if word and (not alone or _shares(reading, k)):
+                straight = False
             source = _stdin(text, reading, bodies, k, i, single[1]) if reads and straight else None
-            found.append((tuple(single[0]), None if source is None else _base64_texts(source)))
+            decoded = None if source is None else _base64_texts(source)
+            if word and decoded is not None:
+                # An unquoted word is split at blanks and newlines, which eval joins with spaces.
+                decoded = tuple(dict.fromkeys(v for d in decoded for v in (d, re.sub(r"[ \t\n]+", " ", d))))
+            found.append((tuple(words), decoded))
     return found
+
+
+def _shares(reading, pipeline):
+    """Whether another pipeline stands beside the pipeline, or beside a group or substitution it is
+    in, so that the word around prints their output with its own."""
+    while pipeline is not None:
+        parent = reading.pipelines[pipeline][0]
+        if sum(1 for other, _ in reading.pipelines if other == parent) > 1:
+            return True
+        pipeline = parent[0] if parent else None
+    return False
 
 
 def _may_decode(text):
@@ -1087,19 +1152,40 @@ def _may_decode(text):
     return "base64" in plain or "openssl" in plain or SPELLED.search(text) is not None
 
 
+def _alone(word, found):
+    """Whether the word, a Command's, is one substitution and nothing else, and the Command has no
+    other word, or the word is a process substitution a shell runs or sources (SCRIPT, SOURCE)."""
+    opener = next((held for held in ("$(", "<(", ">(", "`") if word.startswith(held)), None)
+    if opener is None:
+        return False
+    inner = [segment for parent, segments in read_command(word).pipelines if parent == (0, 0) for segment in segments]
+    if not inner:
+        return False
+    start, end = min(s for s, _ in inner), max(e for _, e in inner)
+    if word[len(opener) : start].strip() or word[end:].strip() != ("`" if opener == "`" else ")"):
+        return False
+    script = found.reached in (SCRIPT, SOURCE) and opener in ("<(", ">(") and found.words[0] == word
+    return len(found.words) == 1 or script
+
+
 def _decoded_parts(sources, depth, unread):
     """The code parts of what each decoder in the sources decodes to (_decodes), read by code_parts
     in its turn: in each text their walk walks, and in each word of a command that holds a
     substitution and runs as code, its name (a shell's script and a sourced file among them) and, in
     a string a tool runs, any word, which the shell around may have expanded before the string is
-    read. The words of each decoder the guard cannot read are appended to unread."""
+    read. A word's decoder is read only when the word is that one substitution and the command has
+    no other word, which Bash would join to its output, but for a process substitution a shell runs
+    as its script or sources, whose other words are its arguments (_alone). The words of each
+    decoder the guard cannot read are appended to unread."""
     texts, words = [], []
     for source in filter(_may_decode, sources):
         for found in _commands(source, 0, (), DIRECT, texts):
             code = found.words if found.reached in (STRING, JOINED) else found.words[:1]
-            words += [held for held in code if SUBSTITUTION.search(held)]
+            words += [(held, _alone(held, found)) for held in code if SUBSTITUTION.search(held)]
     found = [decoded for text in dict.fromkeys(texts) for decoded in _decodes(text)]
-    found += [decoded for held in dict.fromkeys(words) for decoded in _decodes(held, word=True)]
+    found += [
+        decoded for held, alone in dict.fromkeys(words) for decoded in _decodes(held, word=True, alone=alone)
+    ]
     out, scripts = [], {}
     for decoder, decoded in found:
         if decoded is None:
@@ -1122,8 +1208,8 @@ def undecoded(command):
 
 def _writes(text, reading=None):
     """Each file the text writes a piece of text to, with that piece as variants (as written, and
-    decoded as another echo would), in the order found: a heredoc's body, a here-string and what
-    echo and printf print, when the output of their pipeline segment, of a later segment it is
+    decoded as another echo would), in the order found: a heredoc's body, a here-string, what echo
+    and printf print and what a base64 decoder decodes from a literal (_written_decode), when the output of their pipeline segment, of a later segment it is
     piped into, or of a segment holding the group or compound command it stands in, goes to a file
     (> f, >> f, >| f, &> f, >& f, 1> f, or tee's files)."""
     reading = reading or read_command(text)
@@ -1158,13 +1244,27 @@ def _writes(text, reading=None):
         pieces += [(file, (body,)) for file in reached(heredoc.pipeline, heredoc.segment)]
     for pipeline, segment, word, _ in reading.strings:
         pieces += [(file, (word + "\n",)) for file in reached(pipeline, segment)]
+    decodes = _may_decode(text)
     for pipeline, segments in enumerate(simple):
         for segment, found in enumerate(segments):
             files = reached(pipeline, segment)
             for words in found if files else ():
                 printed = _printed(words)
                 pieces += [(file, printed) for file in files if printed]
+            if files and decodes:
+                decoded = _written_decode(text, reading, bodies, pipeline, segment)
+                pieces += [(file, decoded) for file in files if decoded]
     return pieces
+
+
+def _written_decode(text, reading, bodies, pipeline, segment):
+    """What the segment's base64 decoder writes, as variants, when it decodes a literal (_stdin and
+    _base64_texts); None for any other segment."""
+    single = _single(text, reading, bodies, *reading.pipelines[pipeline][1][segment])
+    if not single or _argued(single[2]) or not _decoder(single[0]):
+        return None
+    source = _stdin(text, reading, bodies, pipeline, segment, single[1])
+    return None if source is None else _base64_texts(source)
 
 
 def _to_file(operator, target):
@@ -1226,7 +1326,7 @@ def _decoded(text, format_=False):
 def _printed(words):
     """What echo or printf prints with words, past its wrappers, as variants: echo's text as written
     and decoded, as another shell's echo or echo -e decodes it; printf's output, its format used
-    again while its arguments last; empty for any other command, or printf -v, which prints none."""
+    again while its arguments last, a string's precision cutting it; empty for any other command, or printf -v, which prints none."""
     _, words, _, _ = _command(list(words))
     if not words:
         return ()
@@ -1260,17 +1360,25 @@ def _printed(words):
             if found.group() == "%%":
                 out.append("%")
                 continue
-            used += (width == "*") + (precision == "*")
+            used += width == "*"
+            limit = precision
+            if precision == "*":
+                limit = values[used] if used < len(values) else ""
+                used += 1
             value = values[used] if used < len(values) else ""
             used += 1
+            # A precision cuts a string's output: one that is no number is 0, a negative one none.
+            cut = None
+            if limit is not None and not limit.startswith("-"):
+                cut = int(limit) if limit.isdigit() else 0
             if kind == "b":
                 value, stopped = _decoded(value)
-                out.append(value)
+                out.append(value[:cut])
                 if stopped:
                     return ("".join(out),)
             else:
                 quoted = shlex.quote(value) if kind == "q" and value else value
-                out.append(value[:1] if kind == "c" else quoted)
+                out.append(value[:1][:cut] if kind == "c" else quoted[:cut] if kind in "sq" else quoted)
         literal, stopped = _decoded(form[i:], format_=True)
         out.append(literal)
         values = values[used:]
