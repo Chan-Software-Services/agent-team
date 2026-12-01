@@ -9,7 +9,7 @@ The heartbeat's `digest` step runs `team-digest run` on the lease holder every r
 
 - The schedule is one records file in the team home, `assistant/digest.json`: `{"zone": "Asia/Taipei", "times": ["06:00", "12:00", "18:00"]}`.
 - With no such file the digest is off, and `team-digest next` says "the digest is off: no <team home>/assistant/digest.json".
-- The zone is an IANA name, never an offset, an abbreviation or the machine's zone: its file `/usr/share/zoneinfo/<zone>` must exist, and the name holds only letters, digits, `_`, `-`, `+` and `/`.
+- The zone is a name whose file `/usr/share/zoneinfo/<zone>` must exist, such as `Asia/Taipei`, never the machine's own zone, and the name holds only letters, digits, `_`, `-`, `+` and `/`, so an offset such as `+08:00` is refused.
 - The times are one to six distinct wall times of that zone, `HH:MM` from 00:00 to 23:59, in any order.
 - A file that breaks a rule is one line, "team-digest: assistant/digest.json: <field>: <why>", and exit 1.
 - Each slot's instant is its wall time in the zone, converted by GNU `date` under `TZ=<zone>`, so the machine's own `TZ` or `/etc/timezone` changes nothing.
@@ -61,7 +61,7 @@ It is never run off the lease, fenced or offline, and a worker or the assistant 
 Each run, in order:
 
 1. It takes `~/.local/state/agent-team/digest.lock` with no wait, and stops at once, quiet, when another run holds it.
-2. With no `assistant/digest.json` it does nothing; a bad one fails the step, said once an hour so the log is not flooded, and at once when it breaks again after a good run.
+2. With no `assistant/digest.json` it does nothing; a bad one fails one run an hour, saying why, and the runs between pass quietly, so it never raises the `step-digest` alert; it is said at once when it breaks again after a good run.
 3. It reads the slots of the last 24 hours against `assistant/digests.jsonl` in the team home, where a slot is its UTC instant, such as `2026-11-24T22:00:00Z`.
    A slot with a `posted` or `skipped` line is done.
 4. The due slot is the latest open slot at most 3 hours past whose instant is not before the latest `posted` line's `at`.
@@ -69,7 +69,7 @@ Each run, in order:
 6. When the due slot has a `posting` line with no `posted` after it, a run stopped mid-post: it reads `#assistant`'s latest 50 messages, and the bot's message whose first line is that posting's `head` is the post, recorded as `posted` with nothing posted again.
    When Discord cannot be read the step fails and posts nothing, so the next run looks again.
 7. Otherwise it appends a `posting` line and pushes `assistant/digests.jsonl` to the team home's origin, then posts the digest as `team-digest draft` would show it, late when more than 15 minutes past, through `team-inbox --post --assistant`.
-   `team-inbox` posts in `#assistant`, retires the list it kept in `#coordinator`, and records the numbers the post showed, so an answer by number in `#coordinator` still finds its item.
+   `team-inbox` posts in `#assistant` (retiring, as every run does, an old list message `inbox.json` still names in `#coordinator`) and records the numbers the post showed, so an answer by number in `#coordinator` still finds its item.
 8. On success it appends a `posted` line with the message ids, pushes the file again, and logs "posted the <label> digest due <date> <HH:MM> <zone>: <link>".
    When Discord refuses the post, the step fails (exit 75 on a 429, else 1) and the `posting` line stays for the next run.
    A push that fails is one stderr line, printed at the run's end and after any refusal of the post, so the step logs the refusal as its failure and a run that posted logs no push line; it fails nothing, and the next checkpoint pushes the line.

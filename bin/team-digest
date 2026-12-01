@@ -77,24 +77,24 @@
 # "covered by the digest posted <at>" or "a later slot came due", and one line on stdout, "skipped
 # the <label> digest due <local date> <HH:MM> <zone>: <why>". The due slot posts as draft would show
 # it then, through team-inbox --post --assistant (with --unblocks at the "before the night" slot),
-# which posts in #assistant, retires the #coordinator list and records the numbers shown: first a
-# posting line {"slot", "state": "posting", "machine", "at", "head", "late"}, then on success a
-# posted line {"slot", "state": "posted", "machine", "at", "messages", "late"}, each committed and
-# pushed to the team home's origin as it is written (a push that fails is one stderr line,
-# "team-digest: the <slot> <state> line is not on origin yet (<why>); the next checkpoint pushes
-# it", printed at the run's end, after any "is not posted" line, and fails nothing), and "posted the
-# <label> digest due <date> <HH:MM> <zone>[, late]: <link>" after any "retired ..." line of
-# team-inbox's. A slot is its UTC instant, "2026-11-24T22:00:00Z"; machine is this machine's team
-# name, null when it has none; at is now in UTC; head is the post's first line. A refused post is
-# one line, "team-digest: the <label> digest due ... is not posted: <team-inbox's reason>", exit 75
-# when team-inbox's is (a 429), else 1, its posting line left. A run that finds a posting with no
-# posted line after it reads #assistant's latest 50 messages (GET users/@me, then
-# channels/<#assistant>/messages?limit=50): the bot's message whose first line is the posting's
-# head, with the bot's messages within 60 s after it, is the post, recorded as posted, and pushed,
-# with "found ... on Discord, posted by a run that stopped before it recorded it: message <id> in
-# #assistant"; with none the digest posts; when Discord cannot be read it fails, exit 1, and posts
-# nothing. So a holder that steals the lease after a crash posts no digest twice once the slot's
-# posting line reached origin.
+# which posts in #assistant (retiring an old list message inbox.json still names, as every
+# team-inbox run does) and records the numbers shown: first a posting line {"slot", "state":
+# "posting", "machine", "at", "head", "late"}, then on success a posted line {"slot", "state":
+# "posted", "machine", "at", "messages", "late"}, each committed and pushed to the team home's
+# origin as it is written (a push that fails is one stderr line, "team-digest: the <slot> <state>
+# line is not on origin yet (<why>); the next checkpoint pushes it", printed at the run's end, after
+# any "is not posted" line, and fails nothing), and "posted the <label> digest due <date> <HH:MM>
+# <zone>[, late]: <link>" after any "retired ..." line of team-inbox's. A slot is its UTC instant,
+# "2026-11-24T22:00:00Z"; machine is this machine's team name, null when it has none; at is now in
+# UTC; head is the post's first line. A refused post is one line, "team-digest: the <label> digest
+# due ... is not posted: <team-inbox's reason>", exit 75 when team-inbox's is (a 429), else 1, its
+# posting line left. A run that finds a posting with no posted line after it reads #assistant's
+# latest 50 messages (GET users/@me, then channels/<#assistant>/messages?limit=50): the bot's
+# message whose first line is the posting's head, with the bot's messages within 60 s after it, is
+# the post, recorded as posted, and pushed, with "found ... on Discord, posted by a run that stopped
+# before it recorded it: message <id> in #assistant"; with none the digest posts; when Discord
+# cannot be read it fails, exit 1, and posts nothing. So a holder that steals the lease after a
+# crash posts no digest twice once the slot's posting line reached origin.
 #
 # TEAM_DIGEST_NOW, the clock seam every subcommand reads, is now in seconds since the epoch; any
 # other value is refused, exit 1.
