@@ -25,9 +25,14 @@
 //                              snapshot of the element, which `aria` holds
 //   await pageMetrics(page)    the test seam's "metrics": the page's own innerWidth, innerHeight,
 //                              devicePixelRatio, maxTouchPoints, userAgent, cookie and url
-//   await testLink(page, href) the test seam's link for "navigate": an <a> to `href` added in
-//                              front of the page, its element handle, which a driver clicks as a
-//                              user would and then disposes
+//   await testLink(page, href) the test seam's link for "navigate": an <a> to `href` added at the
+//                              page's top-left corner, its element handle, which a driver follows
+//                              with pressTestLink and then disposes
+//   await pressTestLink(link)  that link followed by Enter on it, as a user at the keyboard does,
+//                              never by a click: the browser sends a click to what it has drawn at
+//                              that point, which can lag the page, so a click on a link not yet
+//                              drawn goes into a cross-origin frame under it, Playwright takes it
+//                              as done, and nothing navigates
 //   await popupReport(context, url)
 //                              a second page of the window's context opened at `url`, as another
 //                              tab sharing it is: { overlay, shown, drawn }, the type of its
@@ -119,14 +124,17 @@ export const pageMetrics = (page) => page.evaluate(() => ({
   url: location.href,
 }));
 
+// Fixed, so focusing it never scrolls the page.
 export const testLink = (page, href) => page.evaluateHandle((to) => {
   const anchor = document.createElement("a");
   anchor.href = to;
   anchor.textContent = "proto test link";
-  anchor.style.cssText = "position: fixed; left: 0; top: 0; z-index: 2147483647; background: white; padding: 4px";
+  anchor.style.cssText = "position: fixed; left: 0; top: 0";
   document.body.append(anchor);
   return anchor;
 }, href);
+
+export const pressTestLink = (link) => link.asElement().press("Enter");
 
 export async function popupReport(context, url) {
   const page = await context.newPage();

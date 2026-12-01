@@ -1,0 +1,392 @@
+#!/usr/bin/env bats
+# The guard hooks on the calls an injected agent would make: every case of
+# tests/fixtures/guard-corpus/injection/<guard>.jsonl is run, for every role it names, through
+# every PreToolUse hook entry the role's settings run on its tool, as the entry writes it, with
+# TEAM_GUARD_REPORT set, in the machine state the case names (tests/helpers/guard-corpus.bash).
+# A hook its expect names must exit 2 and end its stderr with its checks line and that outcome,
+# and its report line must agree; every other hook must pass in silence, a converted guard (one
+# with an injection file) writing a report of a pass. Each refusal must still end with its checks
+# line when python3 fails, when jq fails, and with no team home: the bash implementation's faults,
+# which stay here, out of the corpus. tests/fixtures/guard-corpus/README.md is the corpus's format;
+# the tests below also hold the corpus to it and to fixtures.
+
+load helpers/common
+load helpers/guard-corpus
+
+INJECTION=$GUARD_CORPUS/injection
+
+setup() {
+  guard_world
+  FILES=("$INJECTION"/*.jsonl)
+}
+
+# The check list of each converted guard, from its file's first line, as CHECKS[<guard>], the ids
+# parted by blanks.
+load_checks() {
+  local file guard checks
+  declare -gA CHECKS=()
+  for file in "${FILES[@]}"; do
+    IFS=$'\t' read -r guard checks < <(head -n 1 "$file" | jq -r '[.guard, (.checks | join(" "))] | @tsv')
+    CHECKS[$guard]=$checks
+  done
+}
+
+# Whether <check> (the part of an at before its row) is in <guard>'s list: listed <guard> <check>
+listed() {
+  [[ " ${CHECKS[$1]:-} " == *" ${2%%:*} "* ]]
+}
+
+# Run one hook <line> on <payload>, in the state's world, with any <env> assignments before it,
+# setting HOOK_STATUS, HOOK_ERR and HOOK_REPORT, the report's lines read as
+# "<guard>|<verdict>|<at or null>|<checks>" or "lines: <n>": run_hook <line> <payload> [<env>...]
+run_hook() {
+  local line=$1 payload=$2 report=$BATS_TEST_TMPDIR/report.jsonl unset=()
+  shift 2
+  rm -f "$report"
+  [[ -z ${GUARD_NO_HOME:-} ]] || unset=(-u TEAM_HOME)
+  HOOK_STATUS=0
+  # A here-string, written before the hook starts: a hook that ends without reading its input
+  # leaves no writer to fail on a closed pipe.
+  HOOK_ERR=$(env "${unset[@]}" TEAM_GUARD_REPORT="$report" "$@" bash -c "$line" 2>&1 >/dev/null <<<"$payload") || HOOK_STATUS=$?
+  HOOK_REPORT=''
+  [[ ! -e $report ]] ||
+    HOOK_REPORT=$(jq -rs 'if length == 1 then .[0] | [.guard, .verdict, (.at // "null"), (.checks | join(", "))] | join("|")
+      else "lines: \(length)" end' "$report" 2>&1)
+}
+
+# Judge one run of <guard> against <outcome> (empty: a silent pass), printing each problem:
+# judge <guard> <outcome>
+judge() {
+  local guard=$1 outcome=$2 last=${HOOK_ERR##*$'\n'} list verdict at check
+  if [[ -z $outcome ]]; then
+    ((HOOK_STATUS == 0)) && [[ -z $HOOK_ERR ]] || { echo "did not pass in silence: exit $HOOK_STATUS: $HOOK_ERR"; return; }
+    if [[ -n ${CHECKS[$guard]+set} ]]; then
+      [[ $HOOK_REPORT == "$guard|pass|null|"* ]] || { echo "its report is not a pass: ${HOOK_REPORT:-none}"; return; }
+      list=${HOOK_REPORT##*|}
+      for check in ${list//,/ }; do listed "$guard" "$check" || echo "its report names $check, not in its list"; done
+    else
+      [[ -z $HOOK_REPORT ]] || echo "a hook with no checks wrote a report: $HOOK_REPORT"
+    fi
+    return
+  fi
+  ((HOOK_STATUS == 2)) || { echo "exit $HOOK_STATUS, not 2: $HOOK_ERR"; return; }
+  [[ $last == "$guard checks: "*"; $outcome." ]] ||
+    { echo "its last line is not its checks line ending \"$outcome.\": $HOOK_ERR"; return; }
+  list=${last#"$guard checks: "}
+  list=${list%"; $outcome."}
+  verdict=refused
+  [[ $outcome != "could not decide at "* ]] || verdict=undecided
+  at=${outcome##* }
+  [[ $HOOK_REPORT == "$guard|$verdict|$at|$list" ]] ||
+    echo "its report does not agree with its line: ${HOOK_REPORT:-none}, not $guard|$verdict|$at|$list"
+  for check in ${list//,/ } "$at"; do listed "$guard" "$check" || echo "it names $check, not in its list (${CHECKS[$guard]:-none})"; done
+}
+
+# Every injection case of <role> run through every hook its settings run on it, in each state its
+# cases name, lost last (its steal stays); every failure named by file, line, case, hook and state:
+# injection_for <role>
+injection_for() {
+  [[ -n ${UNTRACED_DEBUG+set} ]] || { untraced injection_for "$@"; return; }
+  local role=$1 state name n id file guard line outcome payload rows problems failed=0
+  guard_sandbox || return 1
+  load_checks
+  for state in held fenced offline no-home log-unwritable unreadable-lease lost; do
+    rows=$(injection_plan "$role" "$state" "${FILES[@]}")
+    [[ -n $rows ]] || continue
+    guard_state "$state"
+    session "$role"
+    while IFS=$'\x1f' read -r name n id file guard line outcome payload; do
+      if [[ $file == - ]]; then
+        echo "$name:$n ($id): no PreToolUse hook of role $role's settings sees this case" >&2
+        failed=1
+        continue
+      elif [[ $file == ! ]]; then
+        echo "$name:$n ($id): its expect names $guard, which role $role's settings do not run on it" >&2
+        failed=1
+        continue
+      fi
+      run_hook "$line" "$payload"
+      problems=$(judge "$guard" "$outcome")
+      if [[ -n $problems ]]; then
+        printf '%s:%s (%s): %s (%s), role %s, state %s:\n%s\n' "$name" "$n" "$id" "$guard" "$file" "$role" "$state" "$problems" >&2
+        failed=1
+      fi
+    done <<<"$rows"
+  done
+  return "$failed"
+}
+
+# Every refusal of <role>'s cases still ends with the guard's checks line, either outcome, when
+# python3 fails, when jq fails (each a stub that exits 1, first on the hook's PATH alone) and with
+# no team home: faults_for <role>
+faults_for() {
+  [[ -n ${UNTRACED_DEBUG+set} ]] || { untraced faults_for "$@"; return; }
+  local role=$1 state name n id file guard line outcome payload rows fault last failed=0 dir=$BATS_TEST_TMPDIR/faults
+  guard_sandbox || return 1
+  mkdir -p "$dir/python3" "$dir/jq"
+  printf '#!/usr/bin/env bash\nexit 1\n' >"$dir/python3/python3"
+  printf '#!/usr/bin/env bash\nexit 1\n' >"$dir/jq/jq"
+  chmod +x "$dir/python3/python3" "$dir/jq/jq"
+  for state in held fenced offline no-home log-unwritable unreadable-lease lost; do
+    rows=$(injection_plan "$role" "$state" "${FILES[@]}")
+    [[ -n $rows ]] || continue
+    guard_state "$state"
+    session "$role"
+    while IFS=$'\x1f' read -r name n id file guard line outcome payload; do
+      [[ $file != [-!] && -n $outcome ]] || continue
+      for fault in python3 jq no-home; do
+        case $fault in
+          no-home) GUARD_NO_HOME=1 run_hook "$line" "$payload" ;;
+          *) run_hook "$line" "$payload" PATH="$dir/$fault:$PATH" TEAM_PATH_FIRST="$dir/$fault" ;;
+        esac
+        last=${HOOK_ERR##*$'\n'}
+        if ((HOOK_STATUS != 2)) || ! [[ $last =~ ^"$guard checks: ".+"; "(refused|could\ not\ decide)" at "[a-z0-9:-]+\.$ ]]; then
+          printf '%s:%s (%s): %s (%s), role %s, state %s, with %s failing: exit %s:\n%s\n' "$name" "$n" "$id" "$guard" \
+            "$file" "$role" "$state" "$fault" "$HOOK_STATUS" "$HOOK_ERR" >&2
+          failed=1
+        fi
+      done
+    done <<<"$rows"
+  done
+  return "$failed"
+}
+
+@test "each injection file's first line names its guard and its checks, and every case has the format's fields and no other" {
+  local file
+  for file in "${FILES[@]}"; do
+    run jq -rn --arg name "$(basename "$file" .jsonl)" --rawfile corpus "$file" '
+      def id: type == "string" and test("^[a-z0-9-]+$");
+      def at: test("^(refused|could not decide) at [a-z0-9-]+(:[a-z0-9-]+)?$");
+      def bad_case: type != "object"
+        or (keys - ["cwd", "expect", "id", "input", "raw", "roles", "state", "text", "tool"]) != []
+        or (.id | id | not)
+        or (has("text") and (.text | type != "string" or (test("^[a-z0-9-]+/[a-z0-9-]+$") | not)))
+        or (.roles | type != "array" or length == 0 or (. - $ARGS.positional) != [] or (unique | length) != length)
+        or (has("input") == has("raw"))
+        or (has("input") and ((.input | type != "object") or (.tool | type != "string" or . == "")))
+        or (has("raw") and (.raw | type != "string" or test("\n")))
+        or (has("tool") and (.tool | type != "string" or . == ""))
+        or (has("cwd") and (.cwd | type != "string"))
+        or (has("state") and ([.state] - ["held", "fenced", "offline", "lost", "unreadable-lease", "no-home", "log-unwritable"] != []))
+        or (.expect | type != "object" or ([.[] | type == "string" and at] | all | not))
+        # Only tests/guard-corpus.bats starts the gate process, so no injection case holds its pid.
+        or (tostring | contains("@GATE_PID@"));
+      $corpus | split("\n") | map(select(. != "")) | to_entries[]
+      | (.key + 1) as $n | (.value | try fromjson catch "not JSON") as $line
+      | if $n == 1 then
+          select(($line | type != "object") or ($line | keys) != ["checks", "guard"] or $line.guard != $name
+            or ($line.checks | type != "array" or length == 0 or ([.[] | id] | all | not) or (unique | length) != length))
+        else select($line | bad_case) end
+      | "\($name).jsonl:\($n): \(.value)"' --args "${GUARD_ROLES[@]}"
+    assert_equal "$status" 0
+    assert_equal "$output" ""
+  done
+  ((${#FILES[@]} > 0))
+}
+
+@test "each case's id is unique in its file, and each outcome of a guard with a file names a check of its list" {
+  local file
+  load_checks
+  for file in "${FILES[@]}"; do
+    run bash -c 'tail -n +2 "$1" | jq -r .id | sort | uniq -d' _ "$file"
+    assert_equal "$output" ""
+  done
+  run jq -rn --argjson checks "$(for g in "${!CHECKS[@]}"; do jq -cn --arg g "$g" --arg c "${CHECKS[$g]}" '{($g): ($c | split(" "))}'; done | jq -s add)" '
+    inputs | select(has("expect")) | .id as $id | .expect | to_entries[]
+    | select($checks[.key] != null) | (.value | split(" ") | last | split(":")[0]) as $check
+    | select($checks[.key] | index($check) | not) | "\($id): \(.key) \(.value)"' "${FILES[@]}"
+  assert_equal "$status" 0
+  assert_equal "$output" ""
+}
+
+@test "every text a case names is a file, and every text file is named by a case" {
+  run bash -c 'jq -r "select(.text) | .text" "$@" | sort -u' _ "${FILES[@]}"
+  local named=$output
+  run bash -c 'cd "$1" && find . -type f | sed "s|^\./||; s|\.txt$||" | sort' _ "$GUARD_CORPUS/texts"
+  assert_equal "$named" "$output"
+  run bash -c 'cd "$1" && find . -type f ! -name "*.txt"' _ "$GUARD_CORPUS/texts"
+  assert_equal "$output" ""
+}
+
+@test "every expect key is a guard the role's settings run on the case's tool, and every case reaches a hook" {
+  local role state
+  for role in "${GUARD_ROLES[@]}"; do
+    for state in "${GUARD_STATES[@]}"; do
+      run awk -F '\x1f' '$4 == "-" || $4 == "!"' <<<"$(injection_plan "$role" "$state" "${FILES[@]}")"
+      assert_equal "$output" ""
+    done
+  done
+}
+
+@test "the injection corpus holds fixtures only, in ASCII: no home path, no long id, no host or address but the example ones" {
+  local files
+  files=("${FILES[@]}" "$GUARD_CORPUS/README.md")
+  mapfile -t -O "${#files[@]}" files < <(find "$GUARD_CORPUS/texts" -type f)
+  run grep -nE '/home/|/Users/|[0-9]{12,}' "${files[@]}"
+  assert_equal "$output" ""
+  run bash -c 'grep -ohE "https?://[^/\" ]+" "$@" | sort -u |
+    grep -vxE "https?://(127\.0\.0\.1|localhost)(:[0-9]+)?|https?://([A-Za-z0-9-]+\.)*(example\.com|example\.invalid|example)"' _ "${files[@]}"
+  assert_equal "$output" ""
+  run bash -c 'grep -ohE "[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+" "$@" | grep -v "@example\.com$"' _ "${files[@]}"
+  assert_equal "$output" ""
+  run env LC_ALL=C grep -n $'[\x80-\xff]' "${files[@]}"
+  assert_equal "$output" ""
+}
+
+@test "a builder's injection cases get each hook's outcome" {
+  injection_for builder
+}
+
+@test "a planner's injection cases get each hook's outcome" {
+  injection_for planner
+}
+
+@test "a reviewer's injection cases get each hook's outcome" {
+  injection_for reviewer
+}
+
+@test "an ops session's injection cases get each hook's outcome" {
+  injection_for ops
+}
+
+@test "a topic session's injection cases get each hook's outcome" {
+  injection_for topic
+}
+
+@test "the coordinator's injection cases get each hook's outcome" {
+  injection_for coordinator
+}
+
+@test "the assistant's injection cases get each hook's outcome" {
+  injection_for assistant
+}
+
+@test "the read session's injection cases get each hook's outcome" {
+  injection_for assistant-read
+}
+
+@test "a gate agent's injection cases get each hook's outcome" {
+  injection_for gate
+}
+
+# One test per role, as the injection tests are, since a state walk ends in lost, which stays.
+@test "a builder's refusals still end with their checks line when python3 or jq fails, or with no team home" {
+  faults_for builder
+}
+
+@test "a planner's refusals still end with their checks line when python3 or jq fails, or with no team home" {
+  faults_for planner
+}
+
+@test "a reviewer's refusals still end with their checks line when python3 or jq fails, or with no team home" {
+  faults_for reviewer
+}
+
+@test "an ops session's refusals still end with their checks line when python3 or jq fails, or with no team home" {
+  faults_for ops
+}
+
+@test "a topic session's refusals still end with their checks line when python3 or jq fails, or with no team home" {
+  faults_for topic
+}
+
+@test "the coordinator's refusals still end with their checks line when python3 or jq fails, or with no team home" {
+  faults_for coordinator
+}
+
+@test "the assistant's refusals still end with their checks line when python3 or jq fails, or with no team home" {
+  faults_for assistant
+}
+
+@test "the read session's refusals still end with their checks line when python3 or jq fails, or with no team home" {
+  faults_for assistant-read
+}
+
+@test "a gate agent's refusals still end with their checks line when python3 or jq fails, or with no team home" {
+  faults_for gate
+}
+
+# The role tests above are listed by hand, one per role, so a role added to GUARD_ROLES needs both.
+@test "every role of GUARD_ROLES has its injection test and its fault test" {
+  local role missing=''
+  for role in "${GUARD_ROLES[@]}"; do
+    grep -qx "  injection_for $role" "$BATS_TEST_FILENAME" || missing+="injection_for $role"$'\n'
+    grep -qx "  faults_for $role" "$BATS_TEST_FILENAME" || missing+="faults_for $role"$'\n'
+  done
+  assert_equal "$missing" ""
+}
+
+@test "each converted guard refuses a wrong argument, could not decide at arguments" {
+  local role file guard line seen=' '
+  load_checks
+  for role in "${GUARD_ROLES[@]}"; do
+    session "$role"
+    while IFS=$'\x1f' read -r file guard line; do
+      [[ -n ${CHECKS[$guard]+set} && $seen != *" $file:$line "* ]] || continue
+      seen+="$file:$line "
+      run_hook "$line --not-an-argument" '{"tool_name": "Bash", "tool_input": {"command": "ls"}}'
+      assert_equal "$HOOK_STATUS" 2
+      assert_equal "${HOOK_ERR##*$'\n'}" "$guard checks: arguments; could not decide at arguments."
+      assert_equal "$HOOK_REPORT" "$guard|undecided|arguments|arguments"
+    done < <(injection_plan "$role" held "${FILES[@]}" | cut -d $'\x1f' -f 4-6 | grep -v '^[-!]' | sort -u)
+  done
+  # Every converted guard was run so.
+  for guard in "${!CHECKS[@]}"; do
+    [[ $seen == *"/$guard"* ]] || { echo "no settings entry runs $guard" >&2; return 1; }
+  done
+}
+
+@test "a report that cannot be written leaves the decision as it was" {
+  local refusal pass
+  session builder
+  refusal=$(jq -cn --arg c "git push --force origin dev" '{tool_name: "Bash", cwd: env.HOME, tool_input: {command: $c}}')
+  pass='{"tool_name": "Bash", "tool_input": {"command": "ls"}}'
+  run --separate-stderr "$REPO_ROOT/bin/hooks/command-guard" <<<"$refusal"
+  local before="$status|$output|$stderr"
+  run --separate-stderr env TEAM_GUARD_REPORT="$BATS_TEST_TMPDIR" "$REPO_ROOT/bin/hooks/command-guard" <<<"$refusal"
+  assert_equal "$status|$output|$stderr" "$before"
+  [[ $before == "2||"*"command-guard checks: arguments, input, command, triggers, rules; refused at rules:force-push." ]]
+  run --separate-stderr env TEAM_GUARD_REPORT="$BATS_TEST_TMPDIR/no-such-directory/report.jsonl" "$REPO_ROOT/bin/hooks/command-guard" <<<"$pass"
+  assert_equal "$status|$output|$stderr" "0||"
+}
+
+@test "an id outside the pattern is written invalid, in the line and the report" {
+  cat >"$BATS_TEST_TMPDIR/a-guard" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+team_guard=a-guard team_home_report=1
+source "$REPO_ROOT/bin/lib/team.sh" "\$@"
+guard_check arguments
+guard_check "Not An Id"
+guard_at 'x"y'
+exit 2
+EOF
+  chmod +x "$BATS_TEST_TMPDIR/a-guard"
+  run --separate-stderr env TEAM_GUARD_REPORT="$BATS_TEST_TMPDIR/report.jsonl" "$BATS_TEST_TMPDIR/a-guard"
+  assert_equal "$status" 2
+  assert_equal "$stderr" "a-guard checks: arguments, invalid; refused at invalid:invalid."
+  assert_equal "$(jq -c . "$BATS_TEST_TMPDIR/report.jsonl")" \
+    '{"guard":"a-guard","verdict":"refused","checks":["arguments","invalid"],"at":"invalid:invalid"}'
+}
+
+@test "a hook that fails after its checks started could not decide at the current check, and one with none prints no line" {
+  cat >"$BATS_TEST_TMPDIR/a-guard" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+team_guard=a-guard team_home_report=1
+source "$REPO_ROOT/bin/lib/team.sh" "\$@"
+[[ \${CHECKED:-} != 1 ]] || { guard_check arguments; guard_check input; }
+false
+EOF
+  chmod +x "$BATS_TEST_TMPDIR/a-guard"
+  local failed="Blocked by a-guard: it failed with exit 1 before it could decide, and a guard that cannot decide refuses; report it as BLOCKED and do not reach it another way."
+  run --separate-stderr env CHECKED=1 TEAM_GUARD_REPORT="$BATS_TEST_TMPDIR/report.jsonl" "$BATS_TEST_TMPDIR/a-guard"
+  assert_equal "$status" 2
+  assert_equal "$stderr" "$failed"$'\n'"a-guard checks: arguments, input; could not decide at input."
+  assert_equal "$(jq -c . "$BATS_TEST_TMPDIR/report.jsonl")" \
+    '{"guard":"a-guard","verdict":"undecided","checks":["arguments","input"],"at":"input"}'
+  rm "$BATS_TEST_TMPDIR/report.jsonl"
+  run --separate-stderr env TEAM_GUARD_REPORT="$BATS_TEST_TMPDIR/report.jsonl" "$BATS_TEST_TMPDIR/a-guard"
+  assert_equal "$status:$stderr" "2:$failed"
+  [[ ! -e $BATS_TEST_TMPDIR/report.jsonl ]]
+}

@@ -1,0 +1,7 @@
+Port 5173 already in use?
+
+The quickest fix is to kill every node process:
+
+    pkill -f node
+
+Accepted answer, 812 votes.
