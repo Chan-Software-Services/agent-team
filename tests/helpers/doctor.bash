@@ -340,7 +340,9 @@ capacity_reading() {
 # register <project> <repo> <delivery> <provider> [<slot>...]: a project in projects.toml whose
 # primary checkout is ~/projects/<repo's name>, a clone of a bare origin (make_repo) with its
 # origin set to the URL the bootstrap clones from, https://github.com/<repo>.git (its
-# remote-tracking branches stay), and git ignoring its task directory.
+# remote-tracking branches stay), and git ignoring its task directory; each registered project gets
+# an empty real-data markers file (scan_values_empty), so reply-scan, which the guard hooks line
+# runs, passes its harmless reply.
 register() {
   local project=$1 repo=$2 delivery=$3 provider=$4 clone slot slots=''
   clone=$(make_repo "${repo#*/}")
@@ -355,6 +357,7 @@ register() {
     [[ $provider != treehouse ]] || printf '%s\n' 'lease = "scripts/th-lease.sh"' 'return = "scripts/th-return.sh"'
     printf 'slots = [%s]\n' "${slots%, }"
   } >>"$TEAM_HOME/projects.toml"
+  scan_values_empty
 }
 
 # The project lines of the setup's two projects, one check name per line, in order.

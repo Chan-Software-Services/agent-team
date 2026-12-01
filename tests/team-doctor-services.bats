@@ -871,9 +871,10 @@ RECORDS_FIX="fix what it names in the team home (team-log --check and team-proje
   sed -i 's/^base = "main"$/base = 5/' "$TEAM_HOME/projects.toml"
   run_bin -1 team-doctor
   assert_equal "$(line_of records)" "FAIL records: $TEAM_HOME/projects.toml: conventioner.base: must be a string (2 problems); fix: $RECORDS_FIX"
-  # team-config diff and the projects line refuse the same registry; nothing else fails.
+  # team-config diff and the projects line refuse the same registry, and reply-scan, which reads it
+  # for the real-data markers, refuses the doctor's harmless reply; nothing else fails.
   assert_equal "$(grep -v '^PASS ' <<<"$output" | grep -v '^FAIL records: ' | cut -d: -f1 | paste -sd , || true)" \
-    "WARN config,FAIL plugins,WARN memory,FAIL projects"
+    "FAIL guard hooks,WARN config,FAIL plugins,WARN memory,FAIL projects"
 }
 
 @test "the records line fails on each enabled secret machine/secrets.md has no row for; a disabled one needs none" {
