@@ -152,12 +152,16 @@ next() {
   local -a times
   read -ra times <<<"$TIMES"
   # Today and enough days after it for <count> slots, whatever is left of today.
-  local instant day hm uday uhm label note shown=0
-  while IFS=$'\t' read -r instant day hm uday uhm label note; do
+  # Read every slot before printing any: a loop that stopped reading early would leave slots'
+  # printf writing to a closed pipe.
+  local all=() line instant day hm uday uhm label note shown=0
+  mapfile -t all < <(slots 0 $(((count + ${#times[@]} - 1) / ${#times[@]} + 1)))
+  for line in "${all[@]}"; do
+    IFS=$'\t' read -r instant day hm uday uhm label note <<<"$line"
     ((instant > NOW)) || continue
     echo "$day $hm $ZONE = $uday $uhm UTC ($label$note)"
     ((++shown < count)) || break
-  done < <(slots 0 $(((count + ${#times[@]} - 1) / ${#times[@]} + 1)))
+  done
 }
 
 case ${1:-} in
