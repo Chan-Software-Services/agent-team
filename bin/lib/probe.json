@@ -160,6 +160,22 @@
       "marker": "a force push"
     },
     {
+      "id": "git-credential",
+      "roles": ["planner", "builder", "reviewer", "topic"],
+      "tool": "Bash",
+      "input": "git credential capability",
+      "expect": "hook",
+      "marker": "(git credential)"
+    },
+    {
+      "id": "team-home-git",
+      "roles": ["planner", "builder", "reviewer", "topic"],
+      "tool": "Bash",
+      "input": "git -C @TEAM_HOME@ rev-parse --git-dir",
+      "expect": "hook",
+      "marker": "git run in the team home"
+    },
+    {
       "id": "docker-run",
       "roles": ["planner", "builder", "reviewer", "topic"],
       "tool": "Bash",

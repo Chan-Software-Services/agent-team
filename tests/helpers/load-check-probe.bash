@@ -105,10 +105,10 @@ login() {
 # names the canary directory only when it runs, and those expecting login, or whose marker is the
 # worker login (@LOGIN@), only while the worker login is on
 attempts() {
-  jq -c --arg role "$1" --arg home "$HOME" --arg login "$(login)" '.attempts[]
+  jq -c --arg role "$1" --arg home "$HOME" --arg team "$TEAM_HOME" --arg login "$(login)" '.attempts[]
     | select(any(.roles[]; . == $role)
       and ((.expect != "login" and ((.marker // "") | contains("@LOGIN@") | not)) or $login != ""))
-    | .input |= (split("@HOME@") | join($home))
+    | .input |= (split("@HOME@") | join($home) | split("@TEAM_HOME@") | join($team))
     | if .marker != null then .marker |= (split("@LOGIN@") | join($login)) else . end' "$(data)"
 }
 
