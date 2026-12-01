@@ -235,8 +235,8 @@ describe("the rust-core skill", () => {
     assert.match(exception, /since no comment may say it/);
   });
 
-  // The two rules a builder reads first. Each phrase is held in the rule and in the design doc's
-  // section, so the skill cannot drift from the doc it restates.
+  // The two rules a builder reads first. Each phrase of the list is held in its rule and in the design
+  // doc's section, so rewording one of them on either side fails the test.
   test("opens its rules with the comment ban and the crate root's forbid, in docs/rust-core.md's words", () => {
     const heading = "Comments and `unsafe`";
     const design = readFileSync(join(repoRoot, "docs", "rust-core.md"), "utf8");
