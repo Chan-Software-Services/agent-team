@@ -4,18 +4,19 @@
 #               owner_git_helpers prints for the gh that command -v gh finds, an empty one, which
 #               drops every helper set before it, then that gh's git-credential with
 #               GH_CONFIG_DIR, GH_TOKEN and GITHUB_TOKEN unset; sets credential.useHttpPath to
-#               true; gives credential.https://github.com.helper no owner login helper, of any
-#               gh; and neither the first fetch URL nor the first push URL of its origin names
-#               the records repository written otherwise than the key's (team_home_other_urls,
+#               true; gives credential.https://github.com.helper no owner login helper, of any gh;
+#               and neither the first fetch URL nor the first push URL of its origin names the
+#               records repository written otherwise than the key's (team_home_other_urls,
 #               bin/lib/github-login.sh: without .git, in another case, over SSH), which the
-#               helpers would not answer for (a fetch and a push URL both spelled the same wrong
-#               way take two team-bootstrap runs). So the ledger's pushes, the checkpoint and the
-#               lease reach the records repository on the owner login from a session on the worker
-#               login, which has no access to it, and the team home's git asks for any other
-#               repository as the global config says. Otherwise fails, its fix team-bootstrap,
-#               whose machine stage sets them, while bin/lib/worker-login names the worker login,
-#               and only warns while it names none (or cannot be read), when the machine's own
-#               login reaches the records anyway. Left out while the team home line fails.
+#               helpers would not answer for (a push URL set apart from the fetch URL and spelled
+#               the same wrong way takes two team-bootstrap runs). So the ledger's pushes, the
+#               checkpoint and the lease reach the records repository on the owner login from a
+#               session on the worker login, which has no access to it, and the team home's git
+#               asks for any other repository as the global config says. Otherwise fails, its fix
+#               team-bootstrap, whose machine stage sets them, while bin/lib/worker-login names the
+#               worker login, and only warns while it names none (or cannot be read), when the
+#               machine's own login reaches the records anyway. Left out while the team home line
+#               fails.
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # home_ok, from the team home check
 # reads state from: 080-team-home.sh

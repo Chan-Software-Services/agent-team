@@ -248,7 +248,7 @@ With the worker login on:
 - `team-merge` runs on the owner login throughout, whatever session runs it.
 - The team home's git asks the owner login for the records repository's URL, through two credential helper values of its own checkout with `credential.useHttpPath` set, which `team-bootstrap`'s machine stage sets and the doctor's `team home login` line checks, the worker login on or off.
   The line checks too that neither the first fetch URL nor the first push URL of its `origin` spells the records repository's URL another way, which those helpers would not answer for.
-  A fetch URL and a push URL both spelled the same wrong way take two `team-bootstrap` runs, the first setting the fetch URL and the second the push URL.
+  A push URL set apart from the fetch URL and spelled the same wrong way takes two `team-bootstrap` runs, the first setting the fetch URL and the second the push URL.
   Where the checkpoint, the stow, a resume or `team-records-rewrite` reaches the team home's `origin` from outside the team home, the call is given the same helpers and reads no worktree's or project checkout's config.
   The checkout holds no owner helper for github.com as a whole, so its git asks for any other repository as the machine's global config says.
 - `team-capacity install` gives the gate's daemon the worker login in its drop-in; on macOS the daemon stays on the machine's own GitHub login.

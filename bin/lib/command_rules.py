@@ -1020,7 +1020,8 @@ DOCKER_WAY = (
 CD_SECRETS = "a cd into ~/.config/agent-team or ~/.claude/channels, which hold the team's keys and the Discord bot's files"
 CD_ASSISTANT = "a cd into ~/.config/agent-team or the Discord bot's directories, which hold the team's keys and the bot's files"
 HOME_GIT_REASON = (
-    "git run in the team home, whose git the team's scripts run (git -C, --git-dir or a cd naming it)"
+    "git run in the team home, whose git the team's scripts run (git -C, --git-dir, a cd naming it, or a call run"
+    " from there)"
 )
 HOME_GIT_WAY = (
     "read the records' files, and leave the team home's git to the team's scripts; for another repository's git,"

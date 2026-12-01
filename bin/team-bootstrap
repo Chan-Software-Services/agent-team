@@ -26,10 +26,10 @@
 #              (git branch -r -d), local config and refs only, so its wip/* and salvage/* are
 #              never downloaded; then, while the team home login line warns or fails, runs git
 #              remote set-url to the records repository's URL on the first fetch URL or the first
-#              push URL of the team home's origin that the line finds spelled another way (a fetch
-#              and a push URL both spelled the same wrong way take two runs, the first setting the
-#              fetch URL and the second the push URL), removes the team home's own
-#              credential.https://github.com.helper, gives its own helper key for that URL
+#              push URL of the team home's origin that the line finds spelled another way (a push
+#              URL set apart from the fetch URL and spelled the same wrong way takes two runs, the
+#              first setting the fetch URL and the second the push URL), removes the team home's
+#              own credential.https://github.com.helper, gives its own helper key for that URL
 #              (credential.<that URL>.helper) exactly two values, an empty one and the gh that
 #              command -v gh finds as git-credential with GH_CONFIG_DIR, GH_TOKEN and GITHUB_TOKEN
 #              unset, and sets its credential.useHttpPath to true, so its git reaches the records

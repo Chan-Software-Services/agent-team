@@ -1455,7 +1455,7 @@ TOPIC_GITHUB="a GitHub write, which a topic session never makes"
   done
 }
 
-HOME_GIT="git run in the team home, whose git the team's scripts run (git -C, --git-dir or a cd naming it)"
+HOME_GIT="git run in the team home, whose git the team's scripts run (git -C, --git-dir, a cd naming it, or a call run from there)"
 HOME_GIT_WAY="read the records' files, and leave the team home's git to the team's scripts; for another repository's git, name its directory with git -C"
 GIT_CREDENTIAL="a session's GitHub login is its settings' (git credential)"
 
