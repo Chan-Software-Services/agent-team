@@ -44,6 +44,14 @@ pub enum Reason {
         id: String,
     },
     NotADoor(Adapter),
+    NewerSchema {
+        line: usize,
+        version: u64,
+    },
+    UnreadableLine {
+        line: usize,
+        problem: String,
+    },
     HomeUnset,
     TeamHomeUnnamed,
     TeamHomeSettingEmpty,
@@ -204,6 +212,17 @@ impl fmt::Display for Reason {
             }
             Reason::EmptySchedule => {
                 formatter.write_str("a schedule needs at least one time of day")
+            }
+            Reason::NewerSchema { line, version } => write!(
+                formatter,
+                "line {line} is schema version {version}, newer than this team-model's {}: build the current teamd",
+                crate::upcast::CURRENT_VERSION
+            ),
+            Reason::UnreadableLine { line, problem } => {
+                write!(
+                    formatter,
+                    "line {line} does not read as an event: {problem}"
+                )
             }
         }
     }
@@ -423,6 +442,20 @@ mod tests {
             (
                 Reason::EmptySchedule,
                 "a schedule needs at least one time of day",
+            ),
+            (
+                Reason::NewerSchema {
+                    line: 3,
+                    version: 2,
+                },
+                "line 3 is schema version 2, newer than this team-model's 1: build the current teamd",
+            ),
+            (
+                Reason::UnreadableLine {
+                    line: 4,
+                    problem: "missing ts".to_owned(),
+                },
+                "line 4 does not read as an event: missing ts",
             ),
         ];
         for (reason, words) in cases {

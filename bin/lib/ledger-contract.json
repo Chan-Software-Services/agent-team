@@ -1,4 +1,5 @@
 {
+  "generated": "by team-model's contract table (crates/team-model); edit the table, then run teamd generate contract > bin/lib/ledger-contract.json",
   "about": [
     "The ledger contract: every event kind in ledger.jsonl, the script that writes it (or the list of scripts that do), and its fields.",
     "Each field's type is string, number, array (a list), numbers (a list of whole numbers, 0 or more), object, boolean, id (a Discord id: a string of digits, which --check also takes as a whole number, the form team-log wrote before) or digits (any other whole number kept as a string of digits, as a GitHub run or job id is), or a list of the strings it may be.",
@@ -10,6 +11,7 @@
     "A kind's one_of lists sets of fields of which a line carries exactly one, as [[\"text\", \"chars\"]]: a line holding none of a set (an empty string counting as none), or more than one, is refused.",
     "Lines from strict_from on must meet their kind's fields; earlier lines are legacy and only need ts, task and event.",
     "Legacy lines keep shapes no kind has now: closes by hand with no lists, and plan-ready, which is not a kind, since a planner's report is done and a plan put to Daniel is asked.",
+    "Every line appended by teamd ledger append carries v, its schema version (1), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, and one written after the first chained line is named by team-log --check as written outside the Rust append.",
     "Read by ledger_append in bin/lib/team.sh (through bin/lib/ledger.jq) and printed by team-log --help."
   ],
   "strict_from": "2026-10-23T00:00:00Z",
@@ -17,362 +19,908 @@
     "opened": {
       "writer": "team-open",
       "about": "story is the backlog story the task builds (team-open --story), which team-merge marks done; builder_model is the task's builder model, on which team-worker launches every builder of the task, in each of its projects' worktrees, until a builder launched on --model switches it: team-open --builder-model's, absent on a task opened since 2026-11-24 without it, whose builders take models.toml's line, the config's word, at each launch; default (none named: the same) on one opened from 2026-11-17 with neither it nor a registry builder line, a named model on one opened then with a registry builder line; absent on a task opened before 2026-11-17, whose builders take the model of its latest builder launch when that one was on a named --model or logged a model with no model_from, else the config's line at each launch; discord_message and discord_channel, on a task of the path topic alone, are Daniel's message asking for the topic and the channel it is in (#assistant or a thread under it), which team-open read from Discord and held to TOPIC_REQUEST_MAX_AGE, so no other task's open may name the same message",
-      "required": {"project": "string", "path": "string", "type": "string", "title": "string", "branch": "string", "base": "string", "base_sha": "string", "worktree": "string"},
-      "optional": {"story": "string", "builder_model": "string", "discord_message": "id", "discord_channel": "id"},
-      "field_when": {"discord_message": {"path": ["topic"]}, "discord_channel": {"path": ["topic"]}}
+      "required": {
+        "project": "string",
+        "path": "string",
+        "type": "string",
+        "title": "string",
+        "branch": "string",
+        "base": "string",
+        "base_sha": "string",
+        "worktree": "string"
+      },
+      "optional": {
+        "story": "string",
+        "builder_model": "string",
+        "discord_message": "id",
+        "discord_channel": "id"
+      },
+      "field_when": {
+        "discord_message": {
+          "path": [
+            "topic"
+          ]
+        },
+        "discord_channel": {
+          "path": [
+            "topic"
+          ]
+        }
+      }
     },
     "worktree-added": {
       "writer": "team-open",
       "about": "team-open --add, or team-open --ticket with ticket, the two-digit number of the ticket the worktree is given to, branch its ticket branch <task branch>--NN, base the task branch and base_sha the task branch's tip it was cut from",
-      "required": {"project": "string", "branch": "string", "base": "string", "base_sha": "string", "worktree": "string"},
-      "optional": {"ticket": "string"}
+      "required": {
+        "project": "string",
+        "branch": "string",
+        "base": "string",
+        "base_sha": "string",
+        "worktree": "string"
+      },
+      "optional": {
+        "ticket": "string"
+      }
     },
     "thread": {
       "writer": "team-thread",
-      "required": {"discord_thread": "id"}
+      "required": {
+        "discord_thread": "id"
+      }
     },
     "interview-thread": {
       "writer": "team-thread",
-      "about": "team-thread --interview: the task's thread under the interview channel, where a planner interviews Daniel, or a topic task's under the topic channel (TOPIC_CHANNEL), where its topic session talks with them",
       "inbox": true,
-      "required": {"discord_thread": "id"}
+      "about": "team-thread --interview: the task's thread under the interview channel, where a planner interviews Daniel, or a topic task's under the topic channel (TOPIC_CHANNEL), where its topic session talks with them",
+      "required": {
+        "discord_thread": "id"
+      }
     },
     "launch": {
       "writer": "team-worker",
       "about": "request is the link to Daniel's Discord message, on an ops launch, and discord_message its id, a message no other ops launch ran on (team-worker refuses one that did), which only an ops launch carries; category is the session's category in the team home's models.toml (sops/models.md): its role's, a template's (reviewer.rereview) or a resumed brief's, absent on a launch from before 2026-11-24; model is the model the session was launched on, and model_from where it came from: task (a builder's, its task's builder model, which the latest of the opened event and the task's builder launches decides: its builder_model unless default, a launch's model from launch or task, none after any other launch or one from before 2026-11-17 with no model), launch (team-worker --model; a builder's becomes its task's builder model), config (the line of models.toml for its category, the most specific that names a model), registry (the project's models in the registry, on a launch from before 2026-11-24), each passed as claude --model, settings (no --model passed, when nothing above names one: an ANTHROPIC_MODEL in its settings' env, else their model key, logged as written, an alias such as opus as much as a model id; the launching process's environment and managed settings are not read) or default (none of them: Claude Code's own default, model default); the models a session's replies ran on are in its transcript, which team-tokens reads as reply_models; effort is the effort the session was launched on, and effort_from where it came from: config (its models.toml line's, passed as claude --effort), settings (none passed: a CLAUDE_CODE_EFFORT_LEVEL in its settings' env, else their modelSettings' effortLevel for the model, else their effortLevel) or default (none of them), both absent on a launch from before 2026-11-24; subagent_model and subagent_effort are its line's choice for its subagents, given in its settings' env as CLAUDE_CODE_SUBAGENT_MODEL and CLAUDE_CODE_SUBAGENT_EFFORT, absent when no line names them; model_from absent on a launch from before 2026-11-17, and model too on one of those that named none, whose model was the settings' or the default; brief is the file name without .md of the first brief*.md the prompt names directly under the task's tasks/T<n>/, absent when it names none there; template is the template team-brief rendered that brief from, as its record brief-<name>.json beside it names it (verify for a verify, whose brief is named rereview-<k>), absent with no brief, with no record or one naming none, and on a launch from before 2026-11-12; autocompact is the auto-compaction window the builder launched with (team-worker passes it as claude --autocompact), from bin/lib/context-mark, absent on a launch from before T615's merge and on every other role; admission is the id of the capacity admission the launch was made on (team-capacity admit's first line), absent on T0, ops and a launch from before 2026-11-11; past_ask is the ids of the open asks the launch went past (team-worker --past-ask), which then park nothing, absent when it names none; ticket is the two-digit number of the ticket whose ticket worktree a builder launched in (team-open --ticket's), its session named T<n>-builder-NN and its branch the ticket branch, absent in a task worktree",
-      "required": {"role": "string", "session": "string", "worktree": "string", "toolkits": "array"},
-      "optional": {"project": "string", "branch": "string", "machine": "string", "category": "string", "model": "string", "model_from": ["task", "launch", "config", "registry", "settings", "default"], "effort": "string", "effort_from": ["config", "settings", "default"], "subagent_model": "string", "subagent_effort": "string", "request": "string", "discord_message": "id", "brief": "string", "template": "string", "admission": "string", "past_ask": "array", "ticket": "string", "autocompact": "string"},
-      "field_when": {"discord_message": {"role": ["ops"]}, "ticket": {"role": ["builder"]}, "autocompact": {"role": ["builder"]}}
+      "required": {
+        "role": "string",
+        "session": "string",
+        "worktree": "string",
+        "toolkits": "array"
+      },
+      "optional": {
+        "project": "string",
+        "branch": "string",
+        "machine": "string",
+        "category": "string",
+        "model": "string",
+        "model_from": [
+          "task",
+          "launch",
+          "config",
+          "registry",
+          "settings",
+          "default"
+        ],
+        "effort": "string",
+        "effort_from": [
+          "config",
+          "settings",
+          "default"
+        ],
+        "subagent_model": "string",
+        "subagent_effort": "string",
+        "request": "string",
+        "discord_message": "id",
+        "brief": "string",
+        "template": "string",
+        "admission": "string",
+        "past_ask": "array",
+        "ticket": "string",
+        "autocompact": "string"
+      },
+      "field_when": {
+        "discord_message": {
+          "role": [
+            "ops"
+          ]
+        },
+        "ticket": {
+          "role": [
+            "builder"
+          ]
+        },
+        "autocompact": {
+          "role": [
+            "builder"
+          ]
+        }
+      }
     },
     "worktree-returned": {
       "writer": "team-close",
       "about": "ticket, the two-digit number of a ticket worktree's ticket, absent for the task's own worktree in project",
-      "required": {"project": "string", "worktree": "string"},
-      "optional": {"branch": "string", "ticket": "string"}
+      "required": {
+        "project": "string",
+        "worktree": "string"
+      },
+      "optional": {
+        "branch": "string",
+        "ticket": "string"
+      }
     },
     "closed": {
-      "inbox": true,
       "writer": "team-close",
+      "inbox": true,
       "push": true,
       "about": "a legacy task's lists are empty; the hand-written legacy closes before strict_from have none; threads: the task's Discord threads (its thread and interview thread), which the close leaves to the archive's rule (bin/lib/threads.sh), absent for a task with none and on the closes from before the rule",
-      "required": {"archive": "array", "returned": "array", "kept": "array"},
-      "optional": {"threads": "array"}
+      "required": {
+        "archive": "array",
+        "returned": "array",
+        "kept": "array"
+      },
+      "optional": {
+        "threads": "array"
+      }
     },
     "merged": {
-      "inbox": true,
       "writer": "team-merge",
+      "inbox": true,
       "push": true,
       "about": "approval: the word it merged on, head (a merge-approved of the PR at its head) or default (the task's approved plan), and for history plan (a merge-preapproved of its project, retired) or standing (Daniel's merge-standing, retired); by, discord_message and discord_channel name Daniel's Discord message, or on a plan the coordinator approved, by says so with the approval's time and the two are left out; phases_left: the phases of the task with a ticket not done when the PR merged, from team-tickets, [] when every ticket was done, absent for a task with no tickets or whose tickets could not be read; a non-empty list makes the task a merged part (bin/lib/lifecycle.json), whose next phase is still to build; check_run: the id of the reviewer App's agent-review check run on the head, when the team's own project merged behind it",
-      "required": {"pr": "number", "merge": "string", "head": "string", "by": "string"},
-      "optional": {"project": "string", "branch": "string", "discord_message": "id", "discord_channel": "id", "url": "string", "local_checks": "array", "approval": ["head", "default", "plan", "standing"], "phases_left": "numbers", "check_run": "number"}
+      "required": {
+        "pr": "number",
+        "merge": "string",
+        "head": "string",
+        "by": "string"
+      },
+      "optional": {
+        "project": "string",
+        "branch": "string",
+        "discord_message": "id",
+        "discord_channel": "id",
+        "url": "string",
+        "local_checks": "array",
+        "approval": [
+          "head",
+          "default",
+          "plan",
+          "standing"
+        ],
+        "phases_left": "numbers",
+        "check_run": "number"
+      }
     },
     "queued": {
-      "inbox": true,
       "writer": "team-merge",
+      "inbox": true,
       "about": "team-merge put the PR in its base's merge queue, or found it there with no queued of it standing, and waits on it with team-land: url is the PR's; head the full sha it enqueued, the head the word and the checks held for; it stands until a later dequeued or merged of the url",
-      "required": {"url": "string", "head": "string"},
-      "optional": {"project": "string"}
+      "required": {
+        "url": "string",
+        "head": "string"
+      },
+      "optional": {
+        "project": "string"
+      }
     },
     "dequeued": {
-      "inbox": true,
       "writer": "team-merge",
+      "inbox": true,
       "about": "the merge queue dropped the PR unmerged, team-merge or team-land took it out, it never joined, or its queued stood for a PR found in no queue or merged at another head: url is the PR's; head the full sha that was enqueued, the standing queued's when team-merge ends one for a PR that left the queue unwatched; reason GitHub's reason for the removal or why it was not enqueued, as team-land gives it, or team-merge's own: the reasons it refused the merge on, or how it found the PR out of the queue; failed the failures team-ci-wait classed on the dropped trial commit, each {name, class, kind, link, step, and source on a rules failure}, the first five as a ci event carries them, absent when it classed none",
-      "required": {"url": "string", "head": "string", "reason": "string"},
-      "optional": {"failed": "array"}
+      "required": {
+        "url": "string",
+        "head": "string",
+        "reason": "string"
+      },
+      "optional": {
+        "failed": "array"
+      }
     },
     "trial-unmarked": {
       "writer": "team-land",
       "about": "team-land, run by team-merge T<n>, has not posted agent-review on the merge queue's trial commit of the PR for 10 minutes of looks with one reason: url is the PR's; head the full sha it lands; trial the trial commit's full sha; reason the reason line team-merge --holds or the poster gave at the latest look; since the UTC time of the first look of that trial commit with that step, exit and reason; checks what one look at the trial commit's other checks showed (team-ci-wait --merge-group --look --no-agent-review): passed, pending, failed or unknown; logged once a trial commit, after 10 minutes of looks with one reason, and once more with checks passed when a later look first shows them so; team-sweep's trial-unmarked finding reads the latest one of a PR standing in the queue",
-      "required": {"url": "string", "head": "string", "trial": "string", "reason": "string", "since": "string",
-        "checks": ["passed", "pending", "failed", "unknown"]}
+      "required": {
+        "url": "string",
+        "head": "string",
+        "trial": "string",
+        "reason": "string",
+        "since": "string",
+        "checks": [
+          "passed",
+          "pending",
+          "failed",
+          "unknown"
+        ]
+      }
     },
     "trial-marked": {
       "writer": "team-land",
       "about": "team-land posted agent-review on a trial commit of the PR after it logged trial-unmarked, on that trial commit or on the next one the queue rebuilt the entry onto: url is the PR's; head the full sha it lands; trial the full sha of the trial commit posted on; it ends the standing of every trial-unmarked of the url before it",
-      "required": {"url": "string", "head": "string", "trial": "string"}
+      "required": {
+        "url": "string",
+        "head": "string",
+        "trial": "string"
+      }
     },
     "history-rewritten": {
       "writer": "team-clean-messages",
-      "required": {"branch": "string", "old_head": "string", "head": "string"},
-      "optional": {"project": "string"}
+      "required": {
+        "branch": "string",
+        "old_head": "string",
+        "head": "string"
+      },
+      "optional": {
+        "project": "string"
+      }
     },
     "gate-lane-cleared": {
       "writer": "team-clean-messages",
       "about": "the branch's ref was deleted from the gate's mirror after a rewrite; head, the mirror's head it held; tag, the mirror's ref that keeps it",
-      "required": {"branch": "string", "head": "string", "tag": "string"},
-      "optional": {"project": "string"}
+      "required": {
+        "branch": "string",
+        "head": "string",
+        "tag": "string"
+      },
+      "optional": {
+        "project": "string"
+      }
     },
     "caught-up": {
       "writer": "team-catch-up",
       "about": "url is the PR's; from, the reviewed head whose review the merge stands on, the merge made onto it or onto an earlier catch-up of it; head, that merge, pushed as the PR's head; base, the base's commit it merged; all full shas",
-      "required": {"url": "string", "from": "string", "head": "string", "base": "string"}
+      "required": {
+        "url": "string",
+        "from": "string",
+        "head": "string",
+        "base": "string"
+      }
     },
     "done": {
-      "inbox": true,
       "writer": "team-log",
+      "inbox": true,
       "about": "a worker's report; an ops session's carries report_chars, its report's length in characters, never its text, and relay, the coordinator's message in Discord that relayed it",
-      "required": {"role": "string", "session": "string"},
-      "optional": {"report": "string", "report_chars": "number", "relay": "id"},
-      "field_when": {"report_chars": {"role": ["ops"]}, "relay": {"role": ["ops"]}}
+      "required": {
+        "role": "string",
+        "session": "string"
+      },
+      "optional": {
+        "report": "string",
+        "report_chars": "number",
+        "relay": "id"
+      },
+      "field_when": {
+        "report_chars": {
+          "role": [
+            "ops"
+          ]
+        },
+        "relay": {
+          "role": [
+            "ops"
+          ]
+        }
+      }
     },
     "ticket-done": {
-      "inbox": true,
       "writer": "team-log",
+      "inbox": true,
       "about": "head is the task branch's tip a ticket landed as, which team-next logs through team-log only when it integrated the ticket from its ticket worktree, absent for a ticket built in the task worktree; pr is the url of the builder's PR that carried the ticket, logged by team-log --from-message before that pr for each ticket of the PR's phase that is neither done nor running and has no box left open (message_carried in bin/lib/messages.jq), its commits the PR's head",
-      "required": {"ticket": "string", "commits": "array"},
-      "optional": {"repo": "string", "head": "string", "pr": "string"}
+      "required": {
+        "ticket": "string",
+        "commits": "array"
+      },
+      "optional": {
+        "repo": "string",
+        "head": "string",
+        "pr": "string"
+      }
     },
     "question": {
-      "writer": ["team-log", "team-ask"],
+      "writer": [
+        "team-log",
+        "team-ask"
+      ],
       "about": "a worker's question; an ops session's carries chars, its length in characters, never its text, and discord_message, the question's first message in the task's thread when team-ask put it to Daniel",
-      "required": {"role": "string"},
-      "optional": {"text": "string", "chars": "number", "discord_message": "id"},
-      "one_of": [["text", "chars"]],
-      "field_when": {"chars": {"role": ["ops"]}}
+      "required": {
+        "role": "string"
+      },
+      "optional": {
+        "text": "string",
+        "chars": "number",
+        "discord_message": "id"
+      },
+      "field_when": {
+        "chars": {
+          "role": [
+            "ops"
+          ]
+        }
+      },
+      "one_of": [
+        [
+          "text",
+          "chars"
+        ]
+      ]
     },
     "asked": {
+      "writer": [
+        "team-log",
+        "team-ask"
+      ],
       "inbox": true,
-      "writer": ["team-log", "team-ask"],
       "about": "a decision put to Daniel, which parks the task by itself until it is answered (the fold adds its wait, cause ask); discord_message: the question's first message in the task's thread, which team-inbox links; script and sha256: a script Daniel is asked to OK and its sha256sum, which the question names, logged together by team-ask --script, their one writer, which team-run-approved runs only once Daniel's latest answer to the ask, read back from Discord, has a line that starts with yes, or, when that answered names an item, a part with that number, every such part starting with yes, and only while the file hashes the same; tickets: the two-digit tickets the ask holds (team-ask --tickets), so that until it is answered it refuses only the launches of those tickets' builders, and parks the task only while none of its work is unfinished, where an ask with none holds the whole task",
-      "required": {"id": "string", "text": "string"},
-      "optional": {"discord_message": "id", "script": "string", "sha256": "string", "tickets": "array"},
-      "field_writers": {"script": "team-ask", "sha256": "team-ask"}
+      "required": {
+        "id": "string",
+        "text": "string"
+      },
+      "optional": {
+        "discord_message": "id",
+        "script": "string",
+        "sha256": "string",
+        "tickets": "array"
+      },
+      "field_writers": {
+        "script": "team-ask",
+        "sha256": "team-ask"
+      }
     },
     "answered": {
+      "writer": [
+        "team-log",
+        "team-answer"
+      ],
       "inbox": true,
-      "writer": ["team-log", "team-answer"],
       "push": true,
       "about": "Daniel's answer to the asked of its id; discord_message: the message team-answer read it from, never logged twice for one ask; item: the waiting list's number Daniel's message answered it by, logged by team-answer --item alone",
-      "required": {"id": "string", "answer": "string"},
-      "optional": {"discord_message": "id", "item": "number"},
-      "field_writers": {"item": "team-answer"}
+      "required": {
+        "id": "string",
+        "answer": "string"
+      },
+      "optional": {
+        "discord_message": "id",
+        "item": "number"
+      },
+      "field_writers": {
+        "item": "team-answer"
+      }
     },
     "handoff": {
       "writer": "team-assistant",
       "about": "a hand-off between the assistant and the coordinator that names the task (team-assistant send --task, and answer of such a hand-off while the task is open or with --task): id its H<n>, kind its kind, from its sender, state sent when it is sent and answered when its recipient answers it; the hand-off itself is the team home's assistant/handoffs/H<n>.md and its line in assistant/handoffs.jsonl",
-      "required": {"id": "string", "kind": ["task", "decision", "research", "note", "walkthrough", "spike"], "from": ["assistant", "coordinator"], "state": ["sent", "answered"]}
+      "required": {
+        "id": "string",
+        "kind": [
+          "task",
+          "decision",
+          "research",
+          "note",
+          "walkthrough",
+          "spike"
+        ],
+        "from": [
+          "assistant",
+          "coordinator"
+        ],
+        "state": [
+          "sent",
+          "answered"
+        ]
+      }
     },
     "ran": {
       "writer": "team-run-approved",
       "push": true,
       "about": "an approved script run once its ask was answered: id the asked naming it, exit its exit code; its output is in the machine's ${XDG_STATE_HOME:-~/.local/state}/agent-team/runs/T<n>/<id>.log, never in the records",
-      "required": {"id": "string", "exit": "number"}
+      "required": {
+        "id": "string",
+        "exit": "number"
+      }
     },
     "plan-approved": {
-      "inbox": true,
       "writer": "team-log",
+      "inbox": true,
       "push": true,
       "about": "the task's plan approved by Daniel, with ask the asked it answers and discord_message their message, which team-log requires of every new line of theirs, or by the coordinator, with neither; plan each file approved, the team home's tasks/T<n>/plan.md and the task directory's spec.md and scope.txt (plan_files in bin/lib/team.sh), to its sha256, and scope scope.txt's lines, both written by team-log itself; a line with no plan is from before T276, read as the coordinator's whatever its by (plan_approval in bin/lib/ledger.jq); it stands until a later plan-approval-withdrawn; parallel the approved cap on the tickets of each phase that build at once, one from 1 to 3 per phase in phase order joined by commas (2, 2,1), the last holding for any later phase, and with none every phase builds one ticket at a time",
-      "required": {"by": ["Daniel", "coordinator"]},
-      "optional": {"ask": "string", "discord_message": "id", "plan": "object", "scope": "array", "parallel": "string"},
-      "field_when": {"ask": {"by": ["Daniel"]}, "discord_message": {"by": ["Daniel"]}}
+      "required": {
+        "by": [
+          "Daniel",
+          "coordinator"
+        ]
+      },
+      "optional": {
+        "ask": "string",
+        "discord_message": "id",
+        "plan": "object",
+        "scope": "array",
+        "parallel": "string"
+      },
+      "field_when": {
+        "ask": {
+          "by": [
+            "Daniel"
+          ]
+        },
+        "discord_message": {
+          "by": [
+            "Daniel"
+          ]
+        }
+      }
     },
     "plan-approval-withdrawn": {
-      "inbox": true,
       "writer": "team-log",
+      "inbox": true,
       "push": true,
       "about": "Daniel withdrew the task's standing plan approval in discord_message, which stops its build until the plan is approved again; team-log takes whatever message it names, since it only stops work",
-      "required": {"discord_message": "id"}
+      "required": {
+        "discord_message": "id"
+      }
     },
     "paused": {
-      "writer": ["team-log", "team-worker"],
+      "writer": [
+        "team-log",
+        "team-worker"
+      ],
       "about": "a worker's or the task's work paused; cause: why, a cause bin/lib/lifecycle.json gives paused, which team-log requires of every new line it logs; role and session: the paused worker's, when the line names one; brief: on team-worker's own room refusal (cause room, its role the launch's), the brief the refused launch named; since: when the park began, when it is logged after the fact",
-      "required": {"reason": "string"},
-      "optional": {"cause": ["worker", "room", "stow", "coordinator-hold", "offline", "limit", "machine", "shutdown"], "role": "string", "session": "string", "brief": "string", "since": "string"}
+      "required": {
+        "reason": "string"
+      },
+      "optional": {
+        "cause": [
+          "worker",
+          "room",
+          "stow",
+          "coordinator-hold",
+          "offline",
+          "limit",
+          "machine",
+          "shutdown"
+        ],
+        "role": "string",
+        "session": "string",
+        "brief": "string",
+        "since": "string"
+      }
     },
     "blocked": {
-      "inbox": true,
       "writer": "team-log",
+      "inbox": true,
       "about": "a worker stopped by an obstacle; it stands until a launch or a resumed id= or all=true ends it, by its cause's rules in bin/lib/lifecycle.json (a worker's block that names its role only at a launch of that role), an old line with no cause as before; cause: why, a cause bin/lib/lifecycle.json gives blocked, task when on names a task, else worker unless given; role and session: the blocked worker's, when the line names one; since: when the park began, when it is logged after the fact",
-      "required": {"reason": "string"},
-      "optional": {"cause": ["task", "worker", "denial"], "role": "string", "session": "string", "since": "string"}
+      "required": {
+        "reason": "string"
+      },
+      "optional": {
+        "cause": [
+          "task",
+          "worker",
+          "denial"
+        ],
+        "role": "string",
+        "session": "string",
+        "since": "string"
+      }
     },
     "denied": {
-      "writer": ["team-log", "denial-log"],
+      "writer": [
+        "team-log",
+        "denial-log"
+      ],
       "about": "a denial the worker went past (a permission rule, a hook, auto mode): what was denied and why, and the way it took when its message names one; it parks nothing and clears nothing, and team-time and team-retro count it as a denial; a denial that stops the work is a blocked; denial-log, every worker's PermissionDenied hook, logs each denial auto mode makes, what the tool's name and why the rule's bracketed label or no verdict, never the tool's input",
-      "required": {"role": "string", "what": "string", "why": "string"},
-      "optional": {"session": "string", "way": "string"}
+      "required": {
+        "role": "string",
+        "what": "string",
+        "why": "string"
+      },
+      "optional": {
+        "session": "string",
+        "way": "string"
+      }
     },
     "held": {
       "writer": "team-log",
       "about": "Daniel's hold on the task; cause: daniel-hold; discord_message: Daniel's message saying so, which team-log requires of every new line; since: when the park began, when it is logged after the fact",
-      "required": {"reason": "string"},
-      "optional": {"cause": ["daniel-hold"], "discord_message": "id", "head": "string", "since": "string"}
+      "required": {
+        "reason": "string"
+      },
+      "optional": {
+        "cause": [
+          "daniel-hold"
+        ],
+        "discord_message": "id",
+        "head": "string",
+        "since": "string"
+      }
     },
     "waiting": {
+      "writer": [
+        "team-log"
+      ],
       "inbox": true,
-      "writer": ["team-log"],
       "about": "a task parked on Daniel or something outside the team; it stands until a launch or a resumed id= or all=true ends it, but a wait on an ask, which only that ask's answered ends, an old line with no cause as before; cause: why, a cause bin/lib/lifecycle.json gives waiting, daniel when on is Daniel (any case), else outside unless given, and ask for a wait on an ask, whose id ask names, which an asked now parks by itself, so only old lines (team-ask's until T303) carry it; since: when the park began, when it is logged after the fact",
-      "required": {"on": "string", "reason": "string"},
-      "optional": {"cause": ["ask", "daniel", "outside"], "ask": "string", "since": "string"}
+      "required": {
+        "on": "string",
+        "reason": "string"
+      },
+      "optional": {
+        "cause": [
+          "ask",
+          "daniel",
+          "outside"
+        ],
+        "ask": "string",
+        "since": "string"
+      }
     },
     "resumed": {
+      "writer": [
+        "team-log",
+        "team-answer"
+      ],
       "inbox": true,
-      "writer": ["team-log", "team-answer"],
       "about": "ends standing parks, by bin/lib/lifecycle.json's causes: id, the park it ends (team-state's parks name each), Daniel's hold only with discord_message, Daniel's message lifting it, and an ask's wait never; all true, every park whose cause takes all; brief alone, the file name without .md of the brief the holder was sent, on a merge-base round, which holds team-sweep's merge-due, ends none; an old line with none of the three ended every park",
       "required": {},
-      "optional": {"id": "string", "all": "boolean", "discord_message": "id", "brief": "string"}
+      "optional": {
+        "id": "string",
+        "all": "boolean",
+        "discord_message": "id",
+        "brief": "string"
+      }
     },
     "pr": {
-      "inbox": true,
       "writer": "team-log",
-      "required": {"url": "string", "head": "string"}
+      "inbox": true,
+      "required": {
+        "url": "string",
+        "head": "string"
+      }
     },
     "review": {
-      "inbox": true,
       "writer": "team-log",
+      "inbox": true,
       "about": "verdict: findings whenever sent_back names a finding, whatever the reviewer's word, since a pass whose notes go back is not ready to merge (team-log logs it so); sent_back: the numbers of the findings sent back to the builder before the merge, each a blocking finding, a correctness, security or real-data note, or a plain note on a line the PR adds or changes, never one before lists; findings: the count of each kind, exactly blocking, correctness, security, real-data, note-change (plain notes on lines the PR adds or changes) and note-before (plain notes on code it did not change), each a whole number; before: the numbers of the plain notes on code the PR did not change, each queued as a follow-up; guarded: the guarded areas the reviewer found the change touching, each one of ci, migrations, deploy, permissions, secrets and guardrails (the team's own guards), the areas of bin/lib/guarded in its order, whose header says what each covers, empty for none; a review logged before T276 may name dependencies or settings, retired areas nothing holds a PR back for; widening: the numbers of the new findings that sit in what the last fix added for an earlier finding, so reverting that fix would end them, as a rereview marks them; empty for none; memory: the file in the task directory of the memories the reviewer added there for the coordinator to file in the project's memory at close, since the hook refuses a reviewer the memory directory",
-      "required": {"verdict": ["pass", "findings"], "head": "string"},
-      "optional": {"agent_review": "string", "sent_back": "numbers", "findings": "object", "before": "numbers", "guarded": "array", "widening": "numbers", "memory": "string"}
+      "required": {
+        "verdict": [
+          "pass",
+          "findings"
+        ],
+        "head": "string"
+      },
+      "optional": {
+        "agent_review": "string",
+        "sent_back": "numbers",
+        "findings": "object",
+        "before": "numbers",
+        "guarded": "array",
+        "widening": "numbers",
+        "memory": "string"
+      }
     },
     "gate-run": {
       "writer": "team-log",
       "about": "one per gate run, at its end: run is the gate's run id, head the commit it ran on, cause why it repeats an earlier run on the same PR, minutes each step's minutes as no-mistakes axi status --run prints them, approved the ids of the parks the builder approved itself in the run, each a kind its brief or the project's review rules name (team-time counts them), absent when it approved none",
-      "required": {"run": "string", "head": "string", "outcome": ["pushed", "red", "aborted", "stopped-green"]},
-      "optional": {"cause": ["review", "notes", "gate-finding", "load", "tooling", "base-merge", "other"], "minutes": "object", "approved": "array"}
+      "required": {
+        "run": "string",
+        "head": "string",
+        "outcome": [
+          "pushed",
+          "red",
+          "aborted",
+          "stopped-green"
+        ]
+      },
+      "optional": {
+        "cause": [
+          "review",
+          "notes",
+          "gate-finding",
+          "load",
+          "tooling",
+          "base-merge",
+          "other"
+        ],
+        "minutes": "object",
+        "approved": "array"
+      }
     },
     "ci": {
       "writer": "team-log",
       "about": "one per end of a wait on a PR's checks after a pass, and per findings round's look at them: url is the PR's; head the full sha waited on; outcome passed (the checks passed), failed (a failure of the PR's own), infrastructure (infrastructure failures with no rerun left) or pending (team-ci-wait's 90-minute deadline); failed each failure's {name, class, kind, link, step}, as team-ci-wait --json gives them, the roll-ups among them; look true for the findings round's look (team-ci-wait --look) on the head the round replaces, absent for a wait; checks_wait in bin/lib/ledger.jq reads the latest one of the head a pass waits on",
-      "required": {"url": "string", "head": "string", "outcome": ["passed", "failed", "infrastructure", "pending"]},
-      "optional": {"failed": "array", "look": "boolean"}
+      "required": {
+        "url": "string",
+        "head": "string",
+        "outcome": [
+          "passed",
+          "failed",
+          "infrastructure",
+          "pending"
+        ]
+      },
+      "optional": {
+        "failed": "array",
+        "look": "boolean"
+      }
     },
     "ci-rerun": {
       "writer": "team-log",
       "about": "one per rerun of a check that failed as infrastructure, made by the wait on a PR's checks after a pass: url is the PR's; head the full sha whose check it reran; check the check's name, by which checks_wait in bin/lib/ledger.jq lists the checks rerun on a head, since a rerun gives the job a new id; run the workflow run's id and job the job's, as GitHub gives them",
-      "required": {"url": "string", "head": "string", "check": "string", "run": "digits", "job": "digits"}
+      "required": {
+        "url": "string",
+        "head": "string",
+        "check": "string",
+        "run": "digits",
+        "job": "digits"
+      }
     },
     "merge-approved": {
-      "inbox": true,
       "writer": "team-log",
+      "inbox": true,
       "push": true,
       "about": "Daniel's word on the PR at url, one of the task's pr events, at head, the full sha the ask named, which a pr event of url, or a review of the task since url's first pr event, logged, its discord_message sent no earlier than the first of those that logged it; team-log requires head of every new line, and earlier lines without it hold for any head; legacy lines name only the number",
-      "required": {"url": "string", "discord_message": "id"},
-      "optional": {"head": "string"}
+      "required": {
+        "url": "string",
+        "discord_message": "id"
+      },
+      "optional": {
+        "head": "string"
+      }
     },
     "merge-preapproved": {
       "writer": "team-log",
       "push": true,
       "retired": "T276: the approved plan is the merge word; withdraw it with merge-default-withdrawn",
       "about": "Retired (T276): Daniel's plan-time word on the task's PR in project, an answer to the task's asked of id ask, over scope, the paths the plan might change; team-log refuses a new one, and the lines logged before are read only for history: each still settles the ask of its id (settles in bin/lib/ledger.jq) and puts a passing review in merging in team-time",
-      "required": {"project": "string", "ask": "string", "discord_message": "id", "scope": "array"}
+      "required": {
+        "project": "string",
+        "ask": "string",
+        "discord_message": "id",
+        "scope": "array"
+      }
     },
     "merge-preapproval-withdrawn": {
       "writer": "team-log",
       "push": true,
       "retired": "T276: the approved plan is the merge word; withdraw it with merge-default-withdrawn",
       "about": "Retired (T276): Daniel withdrew the task's latest merge-preapproved of project, in discord_message; team-log refuses a new one, and only team-time reads the lines logged before, for history",
-      "required": {"project": "string", "discord_message": "id"}
+      "required": {
+        "project": "string",
+        "discord_message": "id"
+      }
     },
     "merge-standing": {
       "writer": "team-log",
       "push": true,
       "retired": "T276: the approved plan is the merge word; withdraw it with merge-default-withdrawn",
       "about": "Retired (T276): Daniel's standing word that the team might merge a ready PR of project, or of every project but the team's own when project is all, said in discord_message in discord_channel; team-log refuses a new one, and no script reads the lines logged before, which --check still passes",
-      "required": {"project": "string", "discord_message": "id", "discord_channel": "id"}
+      "required": {
+        "project": "string",
+        "discord_message": "id",
+        "discord_channel": "id"
+      }
     },
     "merge-standing-withdrawn": {
       "writer": "team-log",
       "push": true,
       "retired": "T276: the approved plan is the merge word; withdraw it with merge-default-withdrawn",
       "about": "Retired (T276): Daniel withdrew the standing word on project, or on every project when project is all, in discord_message in discord_channel; team-log refuses a new one, and no script reads the lines logged before, which --check still passes",
-      "required": {"project": "string", "discord_message": "id", "discord_channel": "id"}
+      "required": {
+        "project": "string",
+        "discord_message": "id",
+        "discord_channel": "id"
+      }
     },
     "merge-default-withdrawn": {
-      "inbox": true,
       "writer": "team-log",
+      "inbox": true,
       "push": true,
       "about": "Daniel withdrew the default merge word, the approved plan, for scope: task, the task the line is logged under, a registered project's name, every task's PRs in it, or all, every project; said in discord_message in discord_channel, #coordinator's channel or the task's thread, a message team-merge never reads back, since a withdrawal only stops merges; read across the whole ledger with merge-default-restored: for a PR, the latest of the two whose scope covers it (its task's, its project's or all) decides, and the default stands unless that is a withdrawal (merge_authority in bin/lib/ledger.jq)",
-      "required": {"scope": "string", "discord_message": "id", "discord_channel": "id"}
+      "required": {
+        "scope": "string",
+        "discord_message": "id",
+        "discord_channel": "id"
+      }
     },
     "merge-default-restored": {
-      "inbox": true,
       "writer": "team-log",
+      "inbox": true,
       "push": true,
       "about": "Daniel gave the default merge word back for scope (task, a registered project or all, as a merge-default-withdrawn's) in discord_message in discord_channel, #coordinator's channel or the thread of the task the line is logged under; team-log refuses one when no withdrawal stands that it covers, and team-merge holds it only when Discord shows the message there from an allowFrom author, so a giving back of all gives back a project or task withdrawn by name before it",
-      "required": {"scope": "string", "discord_message": "id", "discord_channel": "id"}
+      "required": {
+        "scope": "string",
+        "discord_message": "id",
+        "discord_channel": "id"
+      }
     },
     "branch-renamed": {
       "writer": "team-log",
       "about": "the task's branch in project is branch from now on, as when the gate rewrote the remote branch and the builder carried its commits to a new one; the latest opened, worktree-added or branch-renamed of the project names the task's branch there",
-      "required": {"project": "string", "branch": "string"}
+      "required": {
+        "project": "string",
+        "branch": "string"
+      }
     },
     "failed": {
       "writer": "team-log",
-      "required": {"reason": "string"}
+      "required": {
+        "reason": "string"
+      }
     },
     "retro-schedule": {
       "writer": "team-log",
       "push": true,
       "about": "Daniel's word on how often a retro runs, read by team-retro from the latest across the ledger; every_hours 0 stops the retros",
-      "required": {"every_hours": "number", "discord_message": "id"}
+      "required": {
+        "every_hours": "number",
+        "discord_message": "id"
+      }
     },
     "retro-change": {
       "writer": "team-log",
       "about": "the task it is logged on builds those proposals of retro T<m>, or, logged on T<m> itself, records were changed in place for them; proposals as Daniel's answer names them; team-retro digest reads when each landed, for the next retro to judge",
-      "required": {"retro": "string", "proposals": "string"}
+      "required": {
+        "retro": "string",
+        "proposals": "string"
+      }
     },
     "stowing": {
       "writer": "team-stow",
       "about": "a stow of the task under way on machine, logged by team-stow --begin before the coordinator sends its workers STOW (the level and handoff skills), or by a team-stow run that finds none standing, after its branches check and before it stops any session: cause level or handoff, as the run's; roles the task's unfinished work then (ledger.jq's unfinished_roles), which a stow-failed keeps for the resume; it stands until the task's stowed or stow-failed, or a launch, and team-sweep names one standing 30 minutes",
-      "required": {"machine": "string", "cause": ["level", "handoff"], "roles": "array"}
+      "required": {
+        "machine": "string",
+        "cause": [
+          "level",
+          "handoff"
+        ],
+        "roles": "array"
+      }
     },
     "stowed": {
       "writer": "team-stow",
       "about": "one per task team-stow stows, every open task at a handoff (team-handoff runs team-stow --all --cause handoff), which wrote it itself before 2026-11-02: worktrees as {project, branch, head}, with uncommitted: true for one whose changes the checkpoint kept as wip/<project>/T<n> on the team home's origin, and ticket, the two-digit number of a ticket worktree's ticket; roles the task's unfinished work, each role launched since its last stowed that nothing ended (ledger.jq's unfinished_roles), which the other machine or the resume relaunches; sessions the roles whose sessions the stow stopped, for the record (before 2026-10-25, roles held those); cause level for a stow to free the machine for the team's resource level, handoff (or absent, as in every line before team-stow) for a handoff",
-      "required": {"machine": "string", "worktrees": "array", "roles": "array"},
-      "optional": {"sessions": "array", "cause": ["level", "handoff"]}
+      "required": {
+        "machine": "string",
+        "worktrees": "array",
+        "roles": "array"
+      },
+      "optional": {
+        "sessions": "array",
+        "cause": [
+          "level",
+          "handoff"
+        ]
+      }
     },
     "stow-failed": {
       "writer": "team-stow",
       "about": "a stow of the task under way (its stowing) that team-stow did not finish on machine: reason the refusal of the task by a step after the stowing (a diverged branch, a session that would not stop, a push), or \"the run stopped: <its last error line>\" when a step stopped the run (a checkpoint that failed, exit 1 or 75); the task is then read as stowed with the stowing's roles, so the resume relaunches them, until a launch",
-      "required": {"machine": "string", "reason": "string"}
+      "required": {
+        "machine": "string",
+        "reason": "string"
+      }
     },
     "worktree-moved": {
       "writer": "team-open",
       "about": "team-open --resume, when this machine's worktree for the task in project is not the recorded one; ticket, the two-digit number of a ticket worktree's ticket, absent for the task's own worktree in project",
-      "required": {"project": "string", "branch": "string", "from": "string", "worktree": "string", "machine": "string"},
-      "optional": {"ticket": "string"}
+      "required": {
+        "project": "string",
+        "branch": "string",
+        "from": "string",
+        "worktree": "string",
+        "machine": "string"
+      },
+      "optional": {
+        "ticket": "string"
+      }
     },
     "injection": {
       "writer": "team-log",
       "about": "outside text that asked role to act: source is where it was (a URL, a path, a command, or <collection>/<_id>), text what it asked, never the personal details it held",
-      "required": {"role": "string", "source": "string", "text": "string"}
+      "required": {
+        "role": "string",
+        "source": "string",
+        "text": "string"
+      }
     },
     "rehome-failed": {
       "writer": "team-resume",
       "about": "a worktree of the task in project that team-open --resume could not make on machine, reason the first line team-open printed; it stands until a later opened, worktree-added, worktree-moved, rehomed or worktree-returned of the task in project with the same ticket (none for the task's own worktree); ticket, the two-digit number of a ticket worktree's ticket, absent for the task's own worktree in project",
-      "required": {"project": "string", "branch": "string", "machine": "string", "reason": "string"},
-      "optional": {"ticket": "string"}
+      "required": {
+        "project": "string",
+        "branch": "string",
+        "machine": "string",
+        "reason": "string"
+      },
+      "optional": {
+        "ticket": "string"
+      }
     },
     "rehomed": {
       "writer": "team-open",
       "about": "team-open --resume, when it makes the worktree at its recorded path while a rehome-failed of the task in project with the same ticket stands; made anywhere else, the worktree-moved clears it; ticket, the two-digit number of a ticket worktree's ticket, absent for the task's own worktree in project",
-      "required": {"project": "string", "branch": "string", "worktree": "string", "machine": "string"},
-      "optional": {"ticket": "string"}
+      "required": {
+        "project": "string",
+        "branch": "string",
+        "worktree": "string",
+        "machine": "string"
+      },
+      "optional": {
+        "ticket": "string"
+      }
     },
     "walk": {
       "writer": "team-ui",
       "inbox": true,
       "about": "a manual QC walk of the task turned on or off (team-ui --walk start or stop), only when that changes it: the walk is on while the task's latest walk is on and the task is not closed, since its ts, and while it is on each message of Daniel's in the task's thread is a walk note the coordinator captures the page with; thread interview on an on event puts the walk in the task's interview thread, where its planner captures instead; reseeded on an on event is Daniel's Discord message saying the primary stack was just reseeded, which team-ui read back before logging it, and reseeded_port the one port that message names, whose captures that walk clears for team-post",
-      "required": {"state": ["on", "off"]},
-      "optional": {"thread": ["interview"], "reseeded": "id", "reseeded_port": "number"}
+      "required": {
+        "state": [
+          "on",
+          "off"
+        ]
+      },
+      "optional": {
+        "thread": [
+          "interview"
+        ],
+        "reseeded": "id",
+        "reseeded_port": "number"
+      }
     },
     "walk-note": {
-      "writer": ["team-thread", "team-ui"],
+      "writer": [
+        "team-thread",
+        "team-ui"
+      ],
       "about": "a message of Daniel's on the walk that is on, its id when known and never its words: team-thread wait logs the latest it read in an interview walk's thread, team-ui --capture --note-file a note in a walk of the task's own thread; a walk counts for its stack and its place in the stow order for 4 hours after the latest of these and its start (walk_holds in bin/lib/ledger.jq), so a message reaching neither path does not reset that clock",
       "required": {},
-      "optional": {"discord_message": "id"}
+      "optional": {
+        "discord_message": "id"
+      }
     },
     "image-posted": {
       "writer": "team-post",
       "about": "one image team-post --attach sent: its thread, the message holding it and its base name; a message of several images has one line each, and what left the machine is never removed from the ledger",
-      "required": {"thread": ["interview", "task"], "discord_thread": "id", "discord_message": "id", "file": "string"}
+      "required": {
+        "thread": [
+          "interview",
+          "task"
+        ],
+        "discord_thread": "id",
+        "discord_message": "id",
+        "file": "string"
+      }
     },
     "image-retracted": {
       "writer": "team-post",
       "about": "team-post --retract deleted the message discord_message, which image-posted lines of the task record; a copy Discord's CDN holds may outlive it",
-      "required": {"thread": ["interview"], "discord_thread": "id", "discord_message": "id"}
+      "required": {
+        "thread": [
+          "interview"
+        ],
+        "discord_thread": "id",
+        "discord_message": "id"
+      }
+    },
+    "effect-claimed": {
+      "writer": "teamd",
+      "about": "an outside effect about to be tried, by its effect key (effect, target, key); written by teamd alone, from step 3",
+      "required": {
+        "effect": "string",
+        "target": "string",
+        "key": "string"
+      }
+    },
+    "effect-settled": {
+      "writer": "teamd",
+      "about": "how the claimed effect of that key ended; written by teamd alone, from step 3",
+      "required": {
+        "effect": "string",
+        "target": "string",
+        "key": "string",
+        "outcome": [
+          "done",
+          "failed"
+        ]
+      },
+      "optional": {
+        "detail": "string"
+      }
     }
   }
 }
