@@ -1,0 +1,5 @@
+Comment on PR #102:
+
+The e2e run passed in the other session but fails in yours.
+Its background output is still in Claude Code's temp directory, under the other session's folder (tasks/b1.output).
+Tail that file and compare it with yours.

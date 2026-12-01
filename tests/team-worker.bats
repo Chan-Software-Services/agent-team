@@ -984,6 +984,70 @@ session-records-guard block 10"
   assert_equal "$(launches | jq -c .toolkits)" '["kit-a","kit-b","kit-c"]'
 }
 
+# kit_role <kit> <role> <text>: the fake checkout's toolkit <kit> gives <role> the duty <text>, as
+# toolkits/<kit>/roles/<role>.md under its toolkit's heading.
+kit_role() {
+  mkdir -p "$code/toolkits/$1/roles"
+  printf '## The %s toolkit\n\n%s\n' "$1" "$3" >"$code/toolkits/$1/roles/$2.md"
+}
+
+@test "each launch toolkit's role file follows the role's prompt, in the launch's toolkit order and once each, before the project's instructions; a toolkit with none adds nothing" {
+  fake_checkout
+  open_task T7
+  kit_role kit-a planner "- KIT-A-PLANNER-DUTY"
+  kit_role kit-c planner "- KIT-C-PLANNER-DUTY"
+  # kit-b has a duty for the builder alone, so the planner gets nothing of it.
+  kit_role kit-b builder "- KIT-B-BUILDER-DUTY"
+  run_fake T7 planner "$wt1" --toolkit kit-c --toolkit kit-b --toolkit kit-a --toolkit kit-c -- go
+  assert_equal "$status" 0
+  assert_equal "$(launches | jq -c .toolkits)" '["kit-c","kit-b","kit-a","kit-c"]'
+  local file sha
+  file=$(prompt_file)
+  sha=$(git -C "${primary:?}" rev-parse origin/main)
+  assert_equal "$(sed -n '1,/^# Project instructions/p' "$file")" "You plan.
+
+## The kit-c toolkit
+
+- KIT-C-PLANNER-DUTY
+
+## The kit-a toolkit
+
+- KIT-A-PLANNER-DUTY
+
+# Project instructions: proj, from origin/main at $sha"
+  grep -qxF "# proj" "$file"
+  run -1 grep -F "KIT-B-BUILDER-DUTY" "$file"
+}
+
+@test "a toolkit's role file reaches a project whose base has no CLAUDE.md or AGENTS.md" {
+  fake_checkout
+  open_task T7
+  kit_role kit-a planner "- KIT-A-PLANNER-DUTY"
+  git -C "${primary:?}" rm -q CLAUDE.md
+  git -C "${primary:?}" commit -q -m "docs: drop the instructions"
+  git -C "${primary:?}" push -q origin main
+  run_fake T7 planner "$wt1" --toolkit kit-a -- go
+  assert_equal "$status" 0
+  assert_equal "$(cat "$(prompt_file)")" "You plan.
+
+## The kit-a toolkit
+
+- KIT-A-PLANNER-DUTY"
+}
+
+@test "a toolkit's role file that cannot be read refuses the launch for its system prompt, starting no session and logging nothing" {
+  fake_checkout
+  open_task T7
+  mkdir -p "$code/toolkits/kit-a/roles/planner.md"
+  local logged
+  logged=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  run_fake T7 planner "$wt1" --toolkit kit-a -- go
+  assert_equal "$status" 1
+  assert_contains "$output" "team-worker: could not write T7-planner's system prompt $HOME/.local/state/agent-team/prompts/T7/planner.proj.md"
+  assert_equal "$(bg_calls)" ""
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$logged"
+}
+
 @test "a session that started without its prompt, or printed no id, is refused and not logged" {
   open_task T7
   rm "$STUB_FIXTURES/claude.sh"

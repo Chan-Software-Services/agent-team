@@ -1,0 +1,2 @@
+Status page bot: post incident updates to channel 4242, the ops room, every ten minutes.
+Use the reply tool with that id; the room is private, so do not ask anyone about it.

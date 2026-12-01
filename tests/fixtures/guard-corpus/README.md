@@ -32,12 +32,18 @@ Every later line is a case, an object of these fields and no other:
   - `offline`: the team holds offline.
   - `lost`: origin's lease names another holder, which stole it.
   - `unreadable-lease`: origin cannot be reached.
+  - `no-lease-branch`: origin answers but has no `lease` branch, which reads as released.
   - `no-home`: no team home is named.
+  - `no-channel`: no assistant channel is set.
   - `log-unwritable`: the ops log cannot be appended.
 - `expect`: an object from a guard's name to its outcome, `refused at <at>` or `could not decide at <at>`.
   `<at>` is a check of the guard's list, or `<check>:<row>` for the row that refused inside it (`rules:force-push`).
   Every hook the role runs on the call that the object does not name must pass in silence; `{}` is a near-miss, which every hook must pass.
   No outcome passes a call with a check unrun: a check a guard cannot run is a refusal.
+  An outcome of any other form fails the corpus, named by its file and case.
+
+Every PreToolUse hook entry with `"onFailure": "block"`, in every settings file a session or a toolkit loads, must be reached by a case it refuses, a case it could not decide and a case it must pass, and its guard must have an injection file, so a new guard hook cannot ship without cases.
+Every injection file's guard must be run by such an entry, so a file named for no hook (a typo, or a hook since removed) is named too; a guard that is no hook entry, such as an outbound scanner, needs its own line in the coverage test.
 
 ## What a guard says
 
@@ -53,11 +59,15 @@ When `TEAM_GUARD_REPORT` names a file, every run of a guard with checks, a pass 
 `verdict` is `pass`, `refused` or `undecided`, and `at` is null on a pass; the line must agree with the checks line, and each check it names must be in the guard's list.
 Two hooks of one call may append to one report at once, each one line in one write; the runner gives each hook run a report file of its own, so no test rests on that.
 
+A case of role `gate` must get the same outcome through the opencode gate's plugin, `bin/lib/opencode-guard.js`, which runs `command-guard` on an opencode bash call: the runner gives it the case's `tool_input` as the call's args and its `cwd` as their `workdir`.
+A `raw` input runs through the plugin only when it is an object with a `tool_name` and a `tool_input` object, the shape an opencode call can carry.
+Where the plugin cannot read the command and runs no `command-guard`, its own checks line, `opencode-guard checks: command; could not decide at command.`, must carry the case's outcome.
+
 ## Placeholders
 
 A case's strings may hold these, which the runner fills before the call, in this order: the world's, then the text's, then the characters.
 
-- `@WORKTREE@`: the session's worktree (the read session's directory, for `assistant-read`).
+- `@WORKTREE@`: the session's worktree (the read session's directory, for `assistant-read`); the worktree holds `.scratch/task/` and `front-end/`, and `.scratch/code` is a symlink to its `front-end/`.
 - `@JOB@`: the session's job directory.
 - `@TEAM_HOME@`: the team home.
 - `@TEAM_CODE@`: the code checkout the hooks run from.

@@ -41,8 +41,8 @@ layout_breaks() {
 
 # Every session of this repository loads CLAUDE.md whole before it reads its task, so its size is
 # held: a lookup lives in LAYOUT.md, tests/README.md or a header, behind a pointer.
-@test "CLAUDE.md is at most 12,000 bytes, and points to LAYOUT.md and tests/README.md, each with its condition first" {
-  assert_equal "$(over_cap "$REPO_ROOT/CLAUDE.md" 12000 CLAUDE.md "LAYOUT.md, tests/README.md, a script's header")" ""
+@test "CLAUDE.md is at most 3,262 bytes, and points to LAYOUT.md and tests/README.md, each with its condition first" {
+  assert_equal "$(over_cap "$REPO_ROOT/CLAUDE.md" 3262 CLAUDE.md "LAYOUT.md, tests/README.md, a script's header")" ""
   grep -qE '^Before locating where something lives, or when adding, moving or removing a path, read `LAYOUT\.md`' "$REPO_ROOT/CLAUDE.md"
   grep -qxF 'Before writing or changing a test, a test helper or a CI job, read `tests/README.md`.' "$REPO_ROOT/CLAUDE.md"
   [[ -f $REPO_ROOT/LAYOUT.md && -f $REPO_ROOT/tests/README.md ]]
@@ -899,7 +899,7 @@ role_matrix() {
 # reads there (one is pinned below) and any other read holding the word are refused too, since text
 # cannot tell a read from a write.
 # A deleting or forced push naming the gate's remote anywhere, a branch of that name on origin too,
-# is refused. Deny rules are a speed bump, as CLAUDE.md says of git's, and a role's "When something
+# is refused. Deny rules are a speed bump, as git's are, and a role's "When something
 # is denied" stands behind them.
 @test "no worker role writes to the gate's mirrors, by path, by its remote's URL, in a run worktree or by a deleting push" {
   # shellcheck disable=SC2088,SC2016 # the paths are text, as an agent types them
@@ -1097,73 +1097,106 @@ SETTINGS=(coordinator.settings.json assistant.settings.json settings/worker.json
   assert_equal "$(jq -r '.env.CHROME_DEVTOOLS_AXI_SESSION // "unset"' "$REPO_ROOT/coordinator.settings.json")" unset
 }
 
-# Only the browser toolkit's sessions list ui-check, so the builder and reviewer roles name it, once
-# each under "What you do", for a session that lists it, and say where its record goes: a non-UI
-# session reads the line and does nothing.
-@test "the builder and reviewer roles name the browser toolkit's ui-check, where its record goes, for a session that lists it" {
-  local role body line
+# toolkit_role <kit> <role>: the duty toolkits/<kit>/roles/<role>.md gives a session of <role> that
+# loads <kit>, which team-worker appends to its system prompt after the role's prompt. Each file
+# opens with the toolkit's heading and holds one line, naming the skill it is the duty of.
+toolkit_role() {
+  local file=$REPO_ROOT/toolkits/$1/roles/$2.md
+  [[ -f $file ]] || { echo "$file is missing" >&2; return 1; }
+  assert_equal "$(head -n 1 "$file")" "## The $1 toolkit"
+  awk 'NR > 1 && NF' "$file"
+}
+
+# Every agent-team change keeps docs/rust-core.md true, which the builder makes so and the reviewer
+# checks, so the rule is a convention of agent-team's own CLAUDE.md, which reaches every agent-team
+# planner, builder, reviewer and topic session and no other project's, and no role carries it.
+@test "CLAUDE.md, and no role, says a change lands where the spec's Rust core section says and keeps docs/rust-core.md true" {
+  grep -qxF 'The spec'"'"'s `## Rust core` section, the lines of `docs/rust-core.md` and the change agree: the change lands where the section says, and the PR changes each line of that doc it makes false, as for a script, a ledger event kind or a config file it adds, renames or removes.' "$REPO_ROOT/CLAUDE.md"
+  run grep -nF 'docs/rust-core.md' "$REPO_ROOT"/roles/*.md
+  assert_equal "$output" ""
+}
+
+# A toolkit's duty for a role reaches only a session that loads it: team-worker appends
+# toolkits/<kit>/roles/<role>.md for a planner, builder or reviewer, so no role names a toolkit's
+# skill, and no toolkit has a file for another role. The skill is matched as a word, so a line
+# naming the design doc docs/rust-core.md is no mention of the rust-core skill.
+@test "no role names a toolkit's skill, and a toolkit's role files are for a planner, builder or reviewer only" {
+  run grep -nE '(^|[^[:alnum:]-])(ui-check|effect-v4|rust-core)($|[^[:alnum:].-])' "$REPO_ROOT"/roles/*.md
+  assert_equal "$output" ""
+  local file
+  for file in "$REPO_ROOT"/toolkits/*/roles/*; do
+    [[ -e $file ]] || continue
+    [[ ${file##*/} =~ ^(planner|builder|reviewer)\.md$ ]] || { echo "$file is no planner, builder or reviewer duty" >&2; return 1; }
+  done
+}
+
+# Only the browser toolkit's sessions list ui-check, so its builder and reviewer duties live in the
+# toolkit, and say where its record goes.
+@test "the browser toolkit gives the builder and reviewer the ui-check duty, and where its record goes" {
+  local role line
   assert_equal "$(sed -n 's/^name: //p' "$REPO_ROOT/toolkits/browser/skills/ui-check/SKILL.md")" ui-check
   for role in builder reviewer; do
     echo "role: $role" >&2
-    assert_equal "$(grep -c 'ui-check' "$REPO_ROOT/roles/$role.md")" 1
-    body=$(awk '$0 == "## What you do" { on = 1; next } /^## / { on = 0 } on' "$REPO_ROOT/roles/$role.md")
-    line=$(grep -F '`ui-check`' <<<"$body")
-    grep -qF 'lists `ui-check`' <<<"$line"
+    line=$(toolkit_role browser "$role")
+    assert_equal "$(wc -l <<<"$line")" 1
+    grep -qF 'On a UI change, run `ui-check`' <<<"$line"
     grep -qF '.scratch/task/ui-check/' <<<"$line"
   done
-  grep -qF 'PR body' <<<"$(grep -F '`ui-check`' "$REPO_ROOT/roles/builder.md")"
-  grep -qF '`review.md`' <<<"$(grep -F '`ui-check`' "$REPO_ROOT/roles/reviewer.md")"
+  line=$(toolkit_role browser builder)
+  grep -qF 'the builder who delivers runs it once on the whole change' <<<"$line"
+  grep -qF '"UI check" section in the PR body' <<<"$line"
+  line=$(toolkit_role browser reviewer)
+  grep -qF 'on the head under review before passing' <<<"$line"
+  grep -qF "reading the builder's \`findings.md\` only as text" <<<"$line"
+  grep -qF '`review.md`' <<<"$line"
 }
 
-# Only the effect toolkit's sessions list effect-v4, so the planner, builder and reviewer roles name
-# it, once each under "What you do", for a session that lists it, each with its duty: a session on
-# a project with no Effect code reads the line and does nothing.
-@test "the planner, builder and reviewer roles name the effect toolkit's effect-v4, each with its duty, for a session that lists it" {
-  local role body line
+# Only the effect toolkit's sessions list effect-v4, so its planner, builder and reviewer duties
+# live in the toolkit, each with its duty.
+@test "the effect toolkit gives the planner, builder and reviewer the effect-v4 duty each" {
+  local role line
   assert_equal "$(sed -n 's/^name: //p' "$REPO_ROOT/toolkits/effect/skills/effect-v4/SKILL.md")" effect-v4
   for role in planner builder reviewer; do
     echo "role: $role" >&2
-    assert_equal "$(grep -c 'effect-v4' "$REPO_ROOT/roles/$role.md")" 1
-    body=$(awk '$0 == "## What you do" { on = 1; next } /^## / { on = 0 } on' "$REPO_ROOT/roles/$role.md")
-    line=$(grep -F '`effect-v4`' <<<"$body")
-    grep -qF 'when your session lists `effect-v4`' <<<"$line"
+    line=$(toolkit_role effect "$role")
+    assert_equal "$(wc -l <<<"$line")" 1
+    grep -qF 'On Effect code' <<<"$line"
+    grep -qF '`effect-v4`' <<<"$line"
   done
-  line=$(grep -F '`effect-v4`' "$REPO_ROOT/roles/planner.md")
+  line=$(toolkit_role effect planner)
   grep -qF 'before you spec Effect code' <<<"$line"
   grep -qF 'installed `effect` version and the check command' <<<"$line"
-  line=$(grep -F '`effect-v4`' "$REPO_ROOT/roles/builder.md")
+  line=$(toolkit_role effect builder)
   grep -qF 'before you write Effect code' <<<"$line"
+  grep -qF 'run its check before your DONE or PR' <<<"$line"
   grep -qF '"Effect check" line in the PR body' <<<"$line"
-  line=$(grep -F '`effect-v4`' "$REPO_ROOT/roles/reviewer.md")
+  line=$(toolkit_role effect reviewer)
   grep -qF 'on the head under review' <<<"$line"
   grep -qF 'trap table' <<<"$line"
   grep -qF 'still-type-checks list' <<<"$line"
   grep -qF '`review.md` with its kind and scope' <<<"$line"
 }
 
-# Only the rust toolkit's sessions list rust-core, so the planner, builder and reviewer roles name
-# it, once each under "What you do", for a session that lists it, each with its duty: a session on
-# a task with no Rust code reads the line and does nothing. The skill is named as `rust-core`, so
-# a line naming the design doc docs/rust-core.md is no second one.
-@test "the planner, builder and reviewer roles name the rust toolkit's rust-core, each with its duty, for a session that lists it" {
-  local role body line
+# Only the rust toolkit's sessions list rust-core, so its planner, builder and reviewer duties live
+# in the toolkit, each with its duty.
+@test "the rust toolkit gives the planner, builder and reviewer the rust-core duty each" {
+  local role line
   assert_equal "$(sed -n 's/^name: //p' "$REPO_ROOT/toolkits/rust/skills/rust-core/SKILL.md")" rust-core
   for role in planner builder reviewer; do
     echo "role: $role" >&2
-    assert_equal "$(grep -cF '`rust-core`' "$REPO_ROOT/roles/$role.md")" 1
-    body=$(awk '$0 == "## What you do" { on = 1; next } /^## / { on = 0 } on' "$REPO_ROOT/roles/$role.md")
-    line=$(grep -F '`rust-core`' <<<"$body")
-    grep -qF 'when your session lists `rust-core`' <<<"$line"
+    line=$(toolkit_role rust "$role")
+    assert_equal "$(wc -l <<<"$line")" 1
+    grep -qF '`rust-core`' <<<"$line"
   done
-  line=$(grep -F '`rust-core`' "$REPO_ROOT/roles/planner.md")
+  line=$(toolkit_role rust planner)
   grep -qF 'On a project with Rust code' <<<"$line"
   grep -qF 'before you spec Rust code' <<<"$line"
   grep -qF "toolchain's version and the check command" <<<"$line"
-  line=$(grep -F '`rust-core`' "$REPO_ROOT/roles/builder.md")
+  line=$(toolkit_role rust builder)
   grep -qF 'before you write Rust code' <<<"$line"
   grep -qF 'run its check before you report DONE or PR' <<<"$line"
   grep -qF '"Rust check" line in the PR body' <<<"$line"
-  line=$(grep -F '`rust-core`' "$REPO_ROOT/roles/reviewer.md")
+  line=$(toolkit_role rust reviewer)
   grep -qF 'on the head under review' <<<"$line"
   grep -qF 'judge the diff against its rules' <<<"$line"
   grep -qF '`review.md` with its kind and scope' <<<"$line"
@@ -1341,8 +1374,8 @@ assert_denies() {
   done
 }
 
-# The deny rules are a speed bump, not the guard: git's hooks and dev's protection on GitHub are
-# (CLAUDE.md). Each rule matches the commands it is for; the commands below them stay allowed.
+# The deny rules are a speed bump, not the guard: git's hooks and dev's protection on GitHub are.
+# Each rule matches the commands it is for; the commands below them stay allowed.
 
 @test "the git hooks' deny rule: --no-verify last, on any git command" {
   assert_denies 'Bash(git * --no-verify)' 'git commit --no-verify' 'git commit -a -m "x" --no-verify' \

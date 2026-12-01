@@ -406,7 +406,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 | stop | End a session |
 | remove | Drop a session's record |
 | logs | Read a session's recent output |
-| inject-context | Give a session the role prompt, the project's instructions and the first prompt |
+| inject-context | Give a session the role prompt, each loaded toolkit's duty for its role, the project's instructions and the first prompt |
 | send | Put text into a running session's next turn |
 | answer-permission | Answer a session's pending permission request |
 | guard-tool-call | Render the harness's pre-tool event into the guard input contract, and the guard's refusal into the harness's block |
@@ -1055,6 +1055,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | The rule registry's TOML files | the code | `team-model` | `none` | 5 | Planned: the rules, read at build time; the authority file among them is a guarded path |
 | `.github/workflows/*.yml` | the code | `stays` | `vcs` | - | |
 | `toolkits/*/.mcp.json`, `mcp-roles.json`, `hooks/hooks.json` | the code | `stays` | `harness` | - | A toolkit's parts in one harness's format |
+| `toolkits/frontend/proto/selection.v1.schema.json` | the code | `stays` | `api` | - | The selection payload's contract: a selection's directory, which `send_to_session`'s file transfer carries, is checked against it |
 | `~/.no-mistakes/` config | the machine | `team-cli` | `none` | 8 | The gate's, read and set by `gate-config.awk` |
 
 <!-- /data: port-map-records -->

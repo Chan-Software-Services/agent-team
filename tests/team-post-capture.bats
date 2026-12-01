@@ -5,8 +5,8 @@
 # that the primary stack on that port was just reseeded, which the real team-ui reads from the stub
 # Discord. The
 # capture's text and the post's text are scanned for a real email address, with bin/lib/data-check's
-# own rule. Every address at a real provider here is built from a variable, as CLAUDE.md's data rule
-# says.
+# own rule. Every address at a real provider here is built from a variable, as tests/README.md's "The
+# sandbox" says.
 
 load helpers/common
 load helpers/docker
