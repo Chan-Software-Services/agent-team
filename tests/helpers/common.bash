@@ -61,6 +61,25 @@ own_pids() {
     OWN="BATS_TEST_TMPDIR=$BATS_TEST_TMPDIR" SELF=$$ awk '$1 != ENVIRON["SELF"] && index($0 " ", " " ENVIRON["OWN"] " ") { print $1 }'
 }
 
+# gone_or_zombie <pid>: within 5 s, process <pid> is gone, or at most a zombie its parent has yet
+# to reap, as a process another killed is for a moment.
+gone_or_zombie() {
+  local stat i
+  for ((i = 0; i < 50; i++)); do
+    stat=$(ps -o stat= -p "$1" || true)
+    [[ -n $stat && $stat != Z* ]] || return 0
+    sleep 0.1
+  done
+  echo "process $1 is still running: $stat" >&2
+  return 1
+}
+
+# under_seconds <seconds> <start>: less than <seconds> have passed since <start>, an EPOCHREALTIME.
+under_seconds() {
+  local now=$EPOCHREALTIME
+  (((${now/[.,]/} - ${2/[.,]/}) < $1 * 1000000)) || { echo "started at $2, still running at $now" >&2; return 1; }
+}
+
 # macOS assesses every new executable file on its first run, a quarter of a second each, so a
 # test that wrote its stubs or copied bin/ afresh spent most of its time waiting on that. The
 # executables tests share are therefore made once per bats run, read-only, under
@@ -1132,6 +1151,16 @@ keeps_named() {
   done < <(grep -ohE '`/[a-z][a-z0-9-]*`|skills/[a-z][a-z0-9-]*/SKILL\.md|the `[a-z][a-z0-9-]*` skill' "$@" |
     sed -E 's#^`/##; s#`$##; s#^skills/##; s#/SKILL\.md$##; s#^the `##; s#` skill$##' | sort -u)
   return "$found"
+}
+
+# over_cap <file> <cap> <name> <pointers>: the line that says <file>, called <name>, is over its
+# cap of <cap> bytes, and nothing when it is not; the file's size is wc -c's, and <pointers> says
+# where its material may move.
+over_cap() {
+  local over_cap_bytes
+  over_cap_bytes=$(wc -c <"$1")
+  ((over_cap_bytes <= $2)) ||
+    echo "$3 is $over_cap_bytes bytes, over its cap of $2: move material behind a pointer ($4), and never raise the cap without Daniel's word"
 }
 
 # hold_merge_lock <task>: a process that holds the task's merge lock as team-merge does, the file

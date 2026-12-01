@@ -190,12 +190,14 @@
 # the reported head (review-ready; no pr); after one, it is
 # rereview, or verify when the latest review sent findings back and either counted
 # none but plain notes or reviewed the head this message reports (a round that only edited the PR
-# body), --template choosing instead, and a DONE merged always a rereview; it is named
-# rereview-<k>, the lowest k from 2 whose brief no launch read, and takes the PR's url and head (a
-# PR) or the reported head (review-ready), the rest derived by team-brief (a DONE merged's head
-# from GitHub, and its since naming the merge's conflicted files), --since added after the
-# derived since. Each of these briefs names the instruction and settings files its head changes
-# against the base, team-brief's instruction_files; a brief team-brief refuses (that list
+# body), and the round's claims-check report names no fixed or cut finding outside a Markdown file
+# no session takes as its instructions and no merge in the round needed a hand resolution, else
+# rereview (round_needs_rereview below), --template choosing instead, and a DONE merged always a
+# rereview; it is named rereview-<k>, the lowest k from 2 whose brief no launch read, and takes the
+# PR's url and head (a PR) or the reported head (review-ready), the rest derived by team-brief (a
+# DONE merged's head from GitHub, and its since naming the merge's conflicted files), --since added
+# after the derived since. Each of these briefs names the instruction and settings files its head
+# changes against the base, team-brief's instruction_files; a brief team-brief refuses (that list
 # unreadable, say, or exit 75 on an unreachable origin) logs and launches nothing, with its exit
 # code. It launches as a reviewer with the toolkits of the task's latest reviewer launch, else of
 # its latest builder launch, among its launches in the hand-off's project (launch_in), else among
@@ -204,36 +206,39 @@
 # when the task has no plan-approved, a DONE findings without --sent-back, a pass that counts a
 # blocking, correctness, security, real-data or note-change finding with no --sent-back list of
 # them (they go back before the merge, so it prints no merge line), and a pass whose PR head on
-# GitHub is not the reviewed head, naming both (exit 75 when GitHub cannot be read); on a project
-# whose agent-review the reviewer App posts, a verdict whose --from is not the session id of the
-# latest reviewer launch in the verdict's project (team-log's refusal, naming it). The verdict's
-# project is its sender's launch's: its PR is that project's latest (team-state T<n> --json
-# --project <it>; the task's latest when the launch names none), and the holder of its work that
-# project's latest builder launch, so a verdict in one repository never reads another's PR. For
-# a PR of a project the App posts for (own_bar in bin/lib/team.sh), once the review and its done
-# are logged it runs team-review-check on the reviewed head, success for a pass and failure for
-# findings, its summary "T<n>'s review of <head> passed" or "... found findings", and prints
-# "posted agent-review <conclusion> on <head> as the reviewer App's check run <id>", which --ci's
-# merge line then names as GitHub shows it; findings on a head the PR moved past, and a review
-# naming its head by a prefix, not in full, post nothing and say so; a post that fails exits 1 after naming the
-# team-review-check command, the review staying logged, and a rerun posts it again, but one whose
-# check run was posted and whose token alone was not revoked is said as posted, with why. Once
-# the review and its done are logged, the last line is what is left for the coordinator, the
-# holder being the task's latest builder launch, under the context mark (`bin/lib/context-mark`,
+# GitHub is not the reviewed head, naming both (exit 75 when GitHub cannot be read); on a
+# project whose agent-review the reviewer App posts, a verdict whose --from is not the session
+# id of the latest reviewer launch in the verdict's project (team-log's refusal, naming it). The
+# verdict's project is its sender's launch's: its PR is that project's latest (team-state T<n>
+# --json --project <it>; the task's latest when the launch names none), and the holder of its
+# work that project's latest builder launch in the task's own worktree (one naming no ticket, so
+# never a later phase's ticket builder in a worktree of its own), so a verdict in one repository
+# never reads another's PR. For a PR of a project the App posts for (own_bar in
+# bin/lib/team.sh), once the review and its done are logged it runs team-review-check on the
+# reviewed head, success for a pass and failure for findings, its summary "T<n>'s review of
+# <head> passed" or "... found findings", and prints "posted agent-review <conclusion> on <head>
+# as the reviewer App's check run <id>", which --ci's merge line then names as GitHub shows it;
+# findings on a head the PR moved past, and a review naming its head by a prefix, not in full,
+# post nothing and say so; a post that fails exits 1 after naming the team-review-check command,
+# the review staying logged, and a rerun posts it again, but one whose check run was posted and
+# whose token alone was not revoked is said as posted, with why. Once the review and its done
+# are logged, the last line is what is left for the coordinator, the holder being the task's
+# latest builder launch naming no ticket, under the context mark (`bin/lib/context-mark`,
 # 250,000 tokens today) while team-state reads its context under it or none, and gone when its
-# session is not live. For a pass on a PR,
-# whatever its checks show, the last line arms the checks wait and no
-# merge line is printed: "checks: arm team-next T<n> --ci with Bash run_in_background unless it
-# is already running: it waits on the checks of <url> at <short>, then prints the merge ask or
-# hands a red check back as a round".
+# session is not live. For a pass on a PR, whatever its checks show, the last line arms the
+# checks wait, with no merge line: "checks: arm team-next T<n> --ci with Bash run_in_background
+# unless it is already running: it waits on the checks of <url> at <short>, then prints the
+# merge ask or hands a red check back as a round".
 # For a pass with no PR (a review-ready, a gated or Disclosure task's, or a later phase's whose
 # earlier PR GitHub says is merged), the message telling the holder to go on with its delivery.
 # For findings, or a pass that sent some back (which team-log logs as findings): the message for
 # the holder under the mark (its name, the findings sent back and the findings file the message names,
 # for a pass the newest of review.md and rereview*.md in the holder's task directory, as
 # team-brief derives a round's, and that each is fixed as narrowly as it asks, a fix reaching
-# shapes it does not name a T<n> QUESTION first), else the T<n> STOW to send it (after recovering
-# it when gone), or no hand-off when nothing was sent back.
+# shapes it does not name a T<n> QUESTION first, and on a PR, whether or not GitHub can be read,
+# that it first brings the branch to the PR's head with git merge --ff-only, a T<n> BLOCKED when
+# that fails), else the T<n> STOW to
+# send it (after recovering it when gone), or no hand-off when nothing was sent back.
 # The findings round's look: when findings go back on a PR, before that line, one look at the
 # reviewed head, team-ci-wait --no-agent-review --json --look <url> <head> (the review's own
 # agent-review is no check). Its failures of class pr (the PR's own) are written to the report
@@ -379,19 +384,21 @@
 # are all widening but which sends back a plain note outside it is a plain fix round. A verify
 # review, or a first review, marks no widening, so either breaks a chain, and so does a phase's
 # first review, which follows a pass.
-# A PAUSED stowed (its reason the word stowed, alone or with more after it) hands on the round of
-# the stowed builder's project: its launch's (the paused's session, as team-log names the sender),
-# else the task's latest builder launch's. While the latest review made in that project
+# A PAUSED stowed (its reason the word stowed, alone or with more after it) hands on the round
+# of the stowed builder's project: its launch's (the paused's session, as team-log names the
+# sender), else the task's latest builder launch's naming no ticket, never a later phase's
+# ticket builder's in a worktree of its own. While the latest review made in that project
 # (project_reviews) sent findings back, or a ci of outcome failed on a PR of its repo, or naming
 # none (--ci's round on a pass's checks), was logged after it, with no launch in that project
-# (launch_in) since that review or that ci but an ops session's (round_wait in bin/lib/ledger.jq),
-# it launches the fix round: team-brief T<n> builder-round --name round-<k>, the lowest k from 1
-# whose brief no launch read, every fact derived (the findings, the newest findings file, or the
-# failed checks and their report, the PR and the plan's goal), in that project's worktree, as a
-# builder with the toolkits of the task's latest builder launch there; so another repository's
-# review, ci or launch never starts or takes the round. Any other PAUSED stowed has no hand-off. The builder's
-# next PR after a round on failed checks gets a rereview, since the latest review is a pass that
-# sent nothing back, whose derived since says those checks failed on the pass.
+# (launch_in) since that review or that ci but an ops session's or a ticket builder's
+# (round_wait in bin/lib/ledger.jq), it launches the fix round: team-brief T<n> builder-round
+# --name round-<k>, the lowest k from 1 whose brief no launch read, every fact derived (the
+# findings, the newest findings file, or the failed checks and their report, the PR and the
+# plan's goal), in that project's worktree, as a builder with the toolkits of the task's latest
+# builder launch there; so another repository's review, ci or launch never starts or takes the
+# round. Any other PAUSED stowed has no hand-off. The builder's next PR after a round on
+# failed checks gets a rereview, since the latest review is a pass that sent nothing back, whose
+# derived since says those checks failed on the pass.
 # A ticket's brief is refused when a launch already read it (the deliverer, round and rereview
 # names take the next free one instead), and each brief is rendered again with --force when none
 # did (a rerun after a failed launch). The brief is rendered before the events
@@ -528,30 +535,35 @@ ci_report() {
 # hand-offs read of it for the review $review, each in a variable of its own. With a project, the
 # review's when it is known, the PR is that project's (team-state --project) and the holder its
 # latest builder launch there (one naming no project counts), the task's latest when it has none,
-# so a task with a PR in each of two repositories hands each review to its own.
+# so a task with a PR in each of two repositories hands each review to its own. The holder is
+# always a launch naming no ticket, in the task's own worktree, which holds the PR's branch: a
+# later phase's ticket builder, in a worktree of its own, never holds a review's work.
 read_state() {
   local in=${1:-} state_opts=() holder_session=''
   if [[ -n $in ]]; then
     state_opts=(--project "$in")
-    holder_session=$(jq -r --arg p "$in" '[.[] | select(.event == "launch" and .role == "builder")]
+    holder_session=$(jq -r --arg p "$in" '[.[] | select(.event == "launch" and .role == "builder" and (.ticket | type) != "string")]
       | (map(select(.project == null or .project == $p)) | last) // last | .session // empty' <<<"$events")
   fi
   state=$(sibling team-state "$task" --json "${state_opts[@]}") || exit
   state=$(jq -c --arg s "$holder_session" 'if $s == "" then . else .workers |= (map(select(.role != "builder"))
     + (map(select(.role == "builder")) | map(select(.session != $s)) + map(select(.session == $s)))) end' <<<"$state") || exit
   # In one jq run over the task's state: its PR (null when none); the builder who holds the
-  # worktree's context, the task's latest builder launch (holder, false when none), its session,
-  # whether it holds it (live and under the mark: holds, else full or gone) and its context as
-  # "<context>k"; whether GitHub could not be read for the PR, its url, error and head; whether
-  # that head is the reviewed one; the fix round's findings (sent), the reviewed head's first 8
-  # characters, and the PR's facts for a merge base.
+  # worktree's context, the task's latest builder launch naming no ticket (holder, false when
+  # none), its session, whether it holds it (live and under the mark: holds, else full or gone)
+  # and its context as "<context>k"; whether GitHub could not be read for the PR, its url, error
+  # and head; whether that head is the reviewed one; the fix round's findings (sent), the
+  # reviewed head's first 8 characters, and the PR's facts for a merge base; the PR's branch for
+  # a fix round's step, GitHub's or, when GitHub cannot be read, the task's own branch in the
+  # PR's project.
   pr='' holder='' session='' holds='' context='' pr_error='' pr_url='' pr_reason='' live_head='' reviewed=''
-  same='' sent='' short='' behind='' base='' pr_project='' branch='' before='' queue=''
-  json_vars --ledger pr='.pr | if (.state? // "") == "merged" then null else . end | tojson' holder='[.workers[] | select(.role == "builder")] | last | . != null' \
-    session='[.workers[] | select(.role == "builder")] | last | .session | tostring' \
-    holds='[.workers[] | select(.role == "builder")] | last
+  same='' sent='' short='' behind='' base='' pr_project='' branch='' pr_branch='' before='' queue=''
+  local own='[.workers[] | select(.role == "builder" and (.ticket | type) != "string")] | last'
+  json_vars --ledger pr='.pr | if (.state? // "") == "merged" then null else . end | tojson' holder="$own"' | . != null' \
+    session="$own"' | .session | tostring' \
+    holds="$own"'
       | if .live | not then "gone" elif (.context | type) == "number" and .context >= $mark then "full" else "holds" end' \
-    context='[.workers[] | select(.role == "builder")] | last
+    context="$own"'
       | if .live | not then "gone" elif (.context | type) == "number" then "\(.context / 1000 | round)k" else "context unknown" end' \
     pr_error='.pr | objects | has("error")' pr_url='.pr | objects | .url | tostring' pr_reason='.pr | objects | .error | tostring' \
     live_head='.pr | objects | .head | tostring' reviewed='$review.head | tostring' \
@@ -559,22 +571,29 @@ read_state() {
     sent='$review.sent_back // [] | tojson' short='$review.head[:8] | tostring' \
     behind='.pr | objects | .behind_by // 0' base='.pr | objects | .base | tostring' \
     pr_project='.pr | objects | .project // empty' branch='.pr | objects | .branch // empty' \
+    pr_branch='(.pr | objects) as $pr | $pr.branch
+      // ([.worktrees[] | select(.project == $pr.project and .ticket == null and (.returned | not))] | last | .branch)
+      // empty' \
     queue='.pr | objects | .queue != null' \
     before='$review.before // [] | map(tostring)
       | if length < 2 then join("") else "\(.[:-1] | join(", ")) and \(.[-1])" end' \
     -- --argjson review "$review" --argjson mark "$mark" <<<"$state"
-  [[ $holder == true ]] || die "$task has no builder launch, so no builder holds the review's work"
+  [[ $holder == true ]] || die "$task has no builder launch in its own worktree, so no builder holds the review's work"
   who="$task-builder ($session, $context)"
   gone="$task-builder $session is gone: recover it (the recover-worker skill), then send it"
 }
 
 # round_line <what>: a fix round's hand-off, from read_state's variables, for findings sent back
-# or for the failed checks of a pass: the message to fix <what> for the holder under the mark, else
-# the STOW to send it, after recovering it when gone.
+# or for the failed checks of a pass: the message to fix <what> for the holder under the mark,
+# which on a PR, GitHub read or not, first brings the branch to the PR's head, as a builder-round
+# brief's step 1 does, since team-catch-up may have moved it; else the STOW to send it, after
+# recovering it when gone.
 round_line() {
-  local stow="$task STOW; its PAUSED stowed goes to team-next, which launches the round"
+  local stow="$task STOW; its PAUSED stowed goes to team-next, which launches the round" ff=''
+  [[ $pr == null || -z $pr ]] ||
+    ff="; before you start, bring the branch to the PR's head with \`git fetch origin && git merge --ff-only origin/${pr_branch:-<its branch>}\`, and send $task BLOCKED <git's reason> if it fails"
   case $holds in
-    holds) echo "send to $who: $task fix $1 on the same branch, each as narrowly as it asks (a fix that would reach shapes it does not name is a $task QUESTION first), then deliver again as your brief says" ;;
+    holds) echo "send to $who: $task fix $1 on the same branch, each as narrowly as it asks (a fix that would reach shapes it does not name is a $task QUESTION first), then deliver again as your brief says$ff" ;;
     full) echo "send to $who: $stow" ;;
     gone) echo "$gone $stow" ;;
   esac
@@ -1555,13 +1574,13 @@ fill() {
 }
 
 # A stow's round is of the stowed builder's project: its launch's (launch_project, the paused's
-# session as team-log names the sender), else the task's latest builder launch's; its repo is that
-# project's.
+# session as team-log names the sender), else the task's latest builder launch's naming no
+# ticket; its repo is that project's.
 round_project='' round_repo=''
 if [[ $handoff == round ]]; then
   round_project=$launch_project
   if [[ -z $round_project ]]; then
-    round_project=$(jq -r 'map(select(.event == "launch" and .role == "builder")) | last | .project // empty' <<<"$events")
+    round_project=$(jq -r 'map(select(.event == "launch" and .role == "builder" and (.ticket | type) != "string")) | last | .project // empty' <<<"$events")
   fi
   if [[ -n $round_project ]]; then round_repo=$(team_project "$round_project" repo) || exit 1; fi
 fi
@@ -1594,13 +1613,52 @@ plan_withdrawn_refusal
 ledger_jq 'plan_approval != null' -e <<<"$events" >/dev/null ||
   die "$task has no plan-approved, so no $handoff hand-off; approve the plan first (step 3 of the manual)"
 
+# round_needs_rereview <worktree> <reviewed> <head>: whether a round the review's counts give a
+# verify needs a rereview instead: the round's claims-check report, <task_dir>/claims-check.md in
+# <worktree> whose head: is a commit of <reviewed>..<head>, marks fixed or cut a finding whose path
+# is not a .md file, or is one a session takes as its instructions, which verify's brief refuses (a
+# template, role prompt, SOP, skill, agent definition or the gate's rules: a path under templates/,
+# roles/ or sops/, under a skills/, agents/ or .claude/ directory, a CLAUDE.md, CLAUDE.local.md,
+# AGENTS.md or SKILL.md at any depth, or bin/lib/gate-rules.md), or a merge in <reviewed>..<head>
+# needed a hand resolution (its git show --remerge-diff prints something). A head <worktree> cannot
+# read is no reason for one.
+round_needs_rereview() {
+  local wt=$1 reviewed head range dir report report_head merge
+  reviewed=$(git -C "$wt" rev-parse -q --verify "$2^{commit}" 2>/dev/null) || return 1
+  head=$(git -C "$wt" rev-parse -q --verify "$3^{commit}" 2>/dev/null) || return 1
+  range=$(git -C "$wt" rev-list "$reviewed..$head" 2>/dev/null) || return 1
+  [[ -n $range ]] || return 1
+  if dir=$(team_project "$project" task_dir 2>/dev/null) && report=$wt/$dir/claims-check.md && [[ -f $report ]] &&
+    report_head=$(sed -n 's/^head: *\([0-9a-f]*\) *$/\1/p' "$report" | head -n 1) && [[ -n $report_head ]] &&
+    report_head=$(git -C "$wt" rev-parse -q --verify "$report_head^{commit}" 2>/dev/null) &&
+    grep -qxF "$report_head" <<<"$range"; then
+    # Each finding's path, the text before its first colon, of each answer fixed or cut, which
+    # verify may read only in a Markdown file no session takes as its instructions.
+    awk '/^## / { section = $0; next }
+      section == "## Findings" && match($0, /^[0-9]+\. /) {
+        path = substr($0, RLENGTH + 1); sub(/:.*/, "", path); gsub(/[` ]/, "", path)
+        paths[substr($0, 1, RLENGTH - 2)] = path
+      }
+      section == "## Answers" && match($0, /^[0-9]+\. (fixed|cut)([^a-z]|$)/) { done[substr($0, 1, index($0, ".") - 1)] = 1 }
+      function instructions(path) {
+        return path ~ /^(templates|roles|sops)\// || path ~ /(^|\/)(skills|agents|\.claude)\// ||
+          path ~ /(^|\/)(CLAUDE|CLAUDE\.local|AGENTS|SKILL)\.md$/ || path == "bin/lib/gate-rules.md"
+      }
+      END { for (n in done) if ((n in paths) && (paths[n] !~ /\.md$/ || instructions(paths[n]))) found = 1; exit !found }' "$report" && return 0
+  fi
+  while IFS= read -r merge; do
+    [[ -z $(git -C "$wt" show --remerge-diff --format= "$merge" 2>/dev/null) ]] || return 0
+  done < <(git -C "$wt" rev-list --merges "$reviewed..$head" 2>/dev/null)
+  return 1
+}
+
 # holder_findings_file: the library's findings_file in the task directory of the worktree of the
-# task's latest builder launch in the verdict's project (the task's latest with none there), as
-# <task_dir>/<file>, or nothing; team-brief derives a round's from
-# the same function.
+# task's latest builder launch naming no ticket in the verdict's project (the task's latest such
+# with none there), as <task_dir>/<file>, or nothing; team-brief derives a round's from the same
+# function.
 holder_findings_file() {
   local launch dir newest
-  launch=$(ledger_jq 'map(select(.event == "launch" and .role == "builder"))
+  launch=$(ledger_jq 'map(select(.event == "launch" and .role == "builder" and (.ticket | type) != "string"))
     | (map(select($p == "" or .project == null or .project == $p)) | last) // last
     | {worktree: (.worktree | local_path($home)), project}' -c --arg p "$launch_project" <<<"$events")
   dir=$(team_project "$(jq -r .project <<<"$launch")" task_dir) || return 0
@@ -1860,6 +1918,9 @@ if [[ $handoff == review ]]; then
           and ((($latest.findings // {}) as $f | ["blocking", "correctness", "security", "real-data"] | all(.[]; $f[.] == 0))
             or same_head($latest.head; $head))
         then "verify" else "rereview" end' -nr --argjson latest "$latest" --arg head "$head")
+      if [[ $template == verify ]] && round_needs_rereview "$worktree" "$(jq -r '.head // empty' <<<"$latest")" "$head"; then
+        template=rereview
+      fi
     fi
     [[ $template == rereview || $kind != "DONE merged" ]] ||
       die "a DONE merged is re-reviewed with rereview, whose since names the merge; verify reads only a round's fix"
