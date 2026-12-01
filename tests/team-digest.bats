@@ -579,6 +579,12 @@ new_digests() {
   tail -n +4 "$TEAM_HOME/assistant/digests.jsonl" | jq -c .
 }
 
+# Date team-inbox's record of its last post at <at>, as the real clock it reads would: inbox_posted_at <at>
+inbox_posted_at() {
+  jq --arg at "$1" '.posted.at = $at' "$TEAM_HOME/waiting.json" >"$BATS_TEST_TMPDIR/waiting.json"
+  cp "$BATS_TEST_TMPDIR/waiting.json" "$TEAM_HOME/waiting.json"
+}
+
 # The content of the fake Discord's message numbered <n> (1569...<n>): message <n>
 message() {
   jq -r .content "$STUB_FIXTURES/inbox/$((1569000000000000000 + $1)).json"
@@ -648,8 +654,10 @@ posted the overnight progress digest due 2026-11-25 06:00 Asia/Taipei, late: htt
   run_views
   tuesday_posted
   TEAM_DIGEST_NOW=$AT_0600 run_bin -0 team-digest run
-  # The run stopped after the post, before its posted line.
+  # The run stopped after the post, before its posted line; team-inbox had recorded the post in
+  # waiting.json, at 06:00:05 as the real clock stamps it.
   sed -i '$d' "$TEAM_HOME/assistant/digests.jsonl"
+  inbox_posted_at 2026-11-24T22:00:05Z
   TEAM_DIGEST_NOW=$((AT_0600 + 300)) run_bin -0 --separate-stderr team-digest run
   assert_equal "$stderr" ""
   assert_equal "$output" "found the overnight progress digest due 2026-11-25 06:00 Asia/Taipei on Discord, posted by a run that stopped before it recorded it: message 1569000000000000001 in #assistant"
@@ -667,30 +675,75 @@ posted the overnight progress digest due 2026-11-25 06:00 Asia/Taipei, late: htt
   TEAM_DIGEST_NOW=$((AT_0600 + 600)) run_bin -0 --separate-stderr team-digest run
   assert_equal "$output" "posted the overnight progress digest due 2026-11-25 06:00 Asia/Taipei: https://discord.com/channels/$INBOX_GUILD/$ASSISTANT/1569000000000000002"
   assert_equal "$(new_digests | jq -c '[.state, .messages]' | paste -sd ' ')" '["posting",null] ["posting",null] ["posted",["1569000000000000002"]]'
-}
 
-@test "a digest posted by a holder that died before its lines reached origin is not posted again by the next holder" {
-  run_views
-  tuesday_posted
-  TEAM_DIGEST_NOW=$AT_0600 run_bin -0 team-digest run
-  # The team home as origin holds it after a steal: team-inbox pushed waiting.json at once, with
-  # its post in #assistant at 06:00:05, and digests.jsonl's two lines waited for a checkpoint that
-  # never came.
-  jq '.posted.at = "2026-11-24T22:00:05Z"' "$TEAM_HOME/waiting.json" >"$BATS_TEST_TMPDIR/waiting.json"
-  cp "$BATS_TEST_TMPDIR/waiting.json" "$TEAM_HOME/waiting.json"
+  # A digest of two messages whose second Discord refused: the first went, so the next run finds
+  # it and records the slot as posted with its id, however waiting.json dates the post.
   head -n 3 "$TEAM_HOME/assistant/digests.jsonl" >"$BATS_TEST_TMPDIR/tuesday"
   cp "$BATS_TEST_TMPDIR/tuesday" "$TEAM_HOME/assistant/digests.jsonl"
-  TEAM_DIGEST_NOW=$((AT_0600 + 600)) run_bin -0 --separate-stderr team-digest run
+  rm "$STUB_FIXTURES/history-extra.json"
+  stub_reply team-sweep "$(jq -nc '[range(10) | {task: "T\(. + 50)", kind: "silent", text: ("T\(. + 50) silent " + "x" * 280)}]')"
+  echo "4 500" >"$STUB_FIXTURES/inbox/fail-post"
+  TEAM_DIGEST_NOW=$((AT_0600 + 900)) run_bin -1 --separate-stderr team-digest run
+  assert_equal "$stderr" "team-digest: the overnight progress digest due 2026-11-25 06:00 Asia/Taipei is not posted: Discord refused the post of the digest's message 2 of 2: curl: (22) The requested URL returned error: 500"
+  assert_equal "$(message 3 | head -n 1)" "$HEAD_0600"
+  rm "$STUB_FIXTURES/inbox/fail-post"
+  inbox_posted_at 2026-11-24T22:15:05Z
+  TEAM_DIGEST_NOW=$((AT_0600 + 1200)) run_bin -0 --separate-stderr team-digest run
   assert_equal "$stderr" ""
-  assert_equal "$output" "skipped the overnight progress digest due 2026-11-25 06:00 Asia/Taipei: covered by the digest posted 2026-11-24T22:00:05Z"
-  assert_equal "$(inbox_calls | grep -c '^POST ')" 1
-  assert_equal "$(new_digests)" '{"slot":"2026-11-24T22:00:00Z","skipped":"covered by the digest posted 2026-11-24T22:00:05Z"}'
+  assert_equal "$output" "found the overnight progress digest due 2026-11-25 06:00 Asia/Taipei on Discord, posted by a run that stopped before it recorded it: message 1569000000000000003 in #assistant"
+  assert_equal "$(new_digests | jq -c '[.state, .messages]' | paste -sd ' ')" '["posting",null] ["posted",["1569000000000000003"]]'
+  assert_equal "$(inbox_calls | grep -c '^POST ')" 4
+}
 
-  # A post in #coordinator covers no digest slot.
+@test "run pushes its posting and posted lines at once, so a holder that steals the lease after a crash posts no digest again" {
+  run_views
+  tuesday_posted
+  local origin
+  origin=$(make_team_home)
+  TEAM_DIGEST_NOW=$AT_0600 run_bin -0 --separate-stderr team-digest run
+  assert_equal "$stderr" ""
+  assert_equal "$(git -C "${origin:?}" log -2 --format=%s dev | paste -sd '|')" \
+    "chore: digest 2026-11-24T22:00:00Z posted|chore: waiting list posted"
+  assert_equal "$(git -C "${origin:?}" log -3 --format=%s dev | tail -n 1)" "chore: digest 2026-11-24T22:00:00Z posting"
+  assert_equal "$(git -C "${origin:?}" show dev:assistant/digests.jsonl)" "$(cat "$TEAM_HOME/assistant/digests.jsonl")"
+  # The holder posts the list in #coordinator and dies before a checkpoint: a holder that steals
+  # the lease has origin's records, whose waiting.json names #coordinator's post.
+  run_bin -0 team-inbox --post
+  assert_equal "$(git -C "${origin:?}" show dev:waiting.json | jq -r .posted.channel)" 1562486564871995482
+  git -C "${origin:?}" show dev:assistant/digests.jsonl >"$TEAM_HOME/assistant/digests.jsonl"
+  git -C "${origin:?}" show dev:waiting.json >"$TEAM_HOME/waiting.json"
+  TEAM_DIGEST_NOW=$((AT_0600 + 600)) run_bin -0 --separate-stderr team-digest run
+  assert_equal "$output$stderr" ""
+  assert_equal "$(inbox_calls | grep -c "^POST channels/$ASSISTANT/")" 1
+
+  # A run that stopped after its posting line went to origin: the next holder looks on Discord,
+  # whose #assistant lacks the list (the fake's history holds every channel's posts).
+  git -C "${origin:?}" show dev~2:assistant/digests.jsonl >"$TEAM_HOME/assistant/digests.jsonl"
+  rm "$STUB_FIXTURES/inbox/1569000000000000002.json"
+  assert_equal "$(new_digests | jq -r .state)" posting
+  TEAM_DIGEST_NOW=$((AT_0600 + 600)) run_bin -0 --separate-stderr team-digest run
+  assert_equal "$output" "found the overnight progress digest due 2026-11-25 06:00 Asia/Taipei on Discord, posted by a run that stopped before it recorded it: message 1569000000000000001 in #assistant"
+  assert_equal "$(git -C "${origin:?}" show dev:assistant/digests.jsonl | tail -n 1 | jq -r .state)" posted
+
+  # Held offline, it does not try; with origin unreachable, the push fails; either way the digest
+  # posts, its lines recorded here for the next checkpoint to push.
+  head -n 3 "$TEAM_HOME/assistant/digests.jsonl" >"$BATS_TEST_TMPDIR/tuesday"
   cp "$BATS_TEST_TMPDIR/tuesday" "$TEAM_HOME/assistant/digests.jsonl"
-  jq '.posted.channel = "1550000000000000099"' "$BATS_TEST_TMPDIR/waiting.json" >"$TEAM_HOME/waiting.json"
+  rm "$STUB_FIXTURES/inbox/1569000000000000001.json"
+  echo '{"since": "2026-11-10T10:00:00Z"}' >"$HOME/.local/state/agent-team/offline"
   TEAM_DIGEST_NOW=$((AT_0600 + 900)) run_bin -0 --separate-stderr team-digest run
-  assert_equal "$(inbox_calls | grep -c '^POST ')" 2
+  assert_contains "$output" "posted the overnight progress digest due 2026-11-25 06:00 Asia/Taipei: "
+  assert_contains "$stderr" "team-digest: the 2026-11-24T22:00:00Z posting line is not on origin yet (GitHub is unreachable since "
+  assert_contains "$stderr" "team-digest: the 2026-11-24T22:00:00Z posted line is not on origin yet (GitHub is unreachable since "
+  assert_equal "$(new_digests | jq -r .state | paste -sd ' ')" "posting posted"
+  rm "$HOME/.local/state/agent-team/offline"
+  cp "$BATS_TEST_TMPDIR/tuesday" "$TEAM_HOME/assistant/digests.jsonl"
+  rm "$STUB_FIXTURES"/inbox/1569*.json
+  git -C "${TEAM_HOME:?}" remote set-url origin "$BATS_TEST_TMPDIR/nowhere.git"
+  TEAM_DIGEST_NOW=$((AT_0600 + 1200)) run_bin -0 --separate-stderr team-digest run
+  assert_contains "$output" "posted the overnight progress digest due 2026-11-25 06:00 Asia/Taipei, late: "
+  assert_contains "$stderr" "team-digest: the 2026-11-24T22:00:00Z posting line is not on origin yet ("
+  assert_contains "$stderr" "); the next checkpoint pushes it"
   assert_equal "$(new_digests | jq -r .state | paste -sd ' ')" "posting posted"
 }
 

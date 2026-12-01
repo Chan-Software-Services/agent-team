@@ -70,26 +70,28 @@
 # once an hour: a run within the hour of the last such line exits 0 silently, and a good run forgets
 # it. A slot of the last 24 hours is done once assistant/digests.jsonl has its posted or skipped
 # line; of the rest the due slot is the latest at most 3 hours past and not before the latest posted
-# line's at, or waiting.json's posted at when its channel is #assistant's (a digest posted after a
-# slot covers it, so a zone change posts no twin, and a holder that stole the lease from one that
-# died before its lines reached origin, while team-inbox's push of waiting.json did, posts none
-# again), and every other one with no line at all gets a skipped line, {"slot", "skipped": "missed
-# by over 3 h"}, or "covered by the digest posted <at>" or "a later slot came due", and one line on
-# stdout, "skipped the <label> digest due <local date> <HH:MM> <zone>: <why>". The due slot posts as
-# draft would show it then, through team-inbox --post --assistant (with --unblocks at the "before
-# the night" slot), which posts in #assistant, retires the #coordinator list and records the numbers
-# shown: first a posting line {"slot", "state": "posting", "machine", "at", "head", "late"}, then on
-# success a posted line {"slot", "state": "posted", "machine", "at", "messages", "late"} and "posted
-# the <label> digest due <date> <HH:MM> <zone>[, late]: <link>" after any "retired ..." line of
-# team-inbox's. A slot is its UTC instant, "2026-11-24T22:00:00Z"; machine is this machine's team
-# name, null when it has none; at is now in UTC; head is the post's first line. A refused post is
-# one line, "team-digest: the <label> digest due ... is not posted: <team-inbox's reason>", exit 75
-# when team-inbox's is (a 429), else 1, its posting line left. A run that finds a posting with no
-# posted line after it reads #assistant's latest 50 messages (GET users/@me, then
-# channels/<#assistant>/messages?limit=50): the bot's message whose first line is the posting's
-# head, with the bot's messages within 60 s after it, is the post, recorded as posted with "found
-# ... on Discord, posted by a run that stopped before it recorded it: message <id> in #assistant";
-# with none the digest posts; when Discord cannot be read it fails, exit 1, and posts nothing.
+# line's at (a digest posted after a slot covers it, so a zone change posts no twin), and every
+# other one with no line at all gets a skipped line, {"slot", "skipped": "missed by over 3 h"}, or
+# "covered by the digest posted <at>" or "a later slot came due", and one line on stdout, "skipped
+# the <label> digest due <local date> <HH:MM> <zone>: <why>". The due slot posts as draft would show
+# it then, through team-inbox --post --assistant (with --unblocks at the "before the night" slot),
+# which posts in #assistant, retires the #coordinator list and records the numbers shown: first a
+# posting line {"slot", "state": "posting", "machine", "at", "head", "late"}, then on success a
+# posted line {"slot", "state": "posted", "machine", "at", "messages", "late"}, each committed and
+# pushed to the team home's origin as it is written (a push that fails is one stderr line,
+# "team-digest: the <slot> <state> line is not on origin yet (<why>); the next checkpoint pushes
+# it", and fails nothing), and "posted the <label> digest due <date> <HH:MM> <zone>[, late]: <link>"
+# after any "retired ..." line of team-inbox's. A slot is its UTC instant, "2026-11-24T22:00:00Z";
+# machine is this machine's team name, null when it has none; at is now in UTC; head is the post's
+# first line. A refused post is one line, "team-digest: the <label> digest due ... is not posted:
+# <team-inbox's reason>", exit 75 when team-inbox's is (a 429), else 1, its posting line left. A run
+# that finds a posting with no posted line after it reads #assistant's latest 50 messages (GET
+# users/@me, then channels/<#assistant>/messages?limit=50): the bot's message whose first line is
+# the posting's head, with the bot's messages within 60 s after it, is the post, recorded as posted,
+# and pushed, with "found ... on Discord, posted by a run that stopped before it recorded it:
+# message <id> in #assistant"; with none the digest posts; when Discord cannot be read it fails,
+# exit 1, and posts nothing. So a holder that steals the lease after a crash posts no digest twice
+# once the slot's posting line reached origin.
 #
 # TEAM_DIGEST_NOW, the clock seam every subcommand reads, is now in seconds since the epoch; any
 # other value is refused, exit 1.
@@ -515,6 +517,26 @@ record() {
   printf '%s\n' "$1" >>"$DIGESTS"
 }
 
+# Commit and push assistant/digests.jsonl as it stands, its last line the <slot>'s <state> line,
+# so a holder that steals the lease after a crash finds it on origin: said on stderr when it is not
+# on origin yet (the next checkpoint pushes it), never failing the run, as team-inbox's push of
+# waiting.json does. The push runs with digest.lock closed for it, so a git helper it leaves running
+# never holds the lock: push_line <slot> <state>
+push_line() {
+  local why since what="the $1 $2 line"
+  [[ -e $TEAM_HOME/.git ]] && git -C "$TEAM_HOME" remote get-url origin >/dev/null 2>&1 || return 0
+  if ! fence_reason >/dev/null && since=$(offline_since); then
+    echo "team-digest: $what is not on origin yet (GitHub is unreachable since $(date -d "$since" +%H:%M), and the team is holding); the next checkpoint pushes it" >&2
+    return 0
+  fi
+  if ! (exec {lock}>&-; NET_ERR=$scratch/net NET_TIMEOUT=20 commit_records "chore: digest $1 $2" assistant/digests.jsonl \
+    >/dev/null 2>"$scratch/push"); then
+    why=$({ grep -m1 . "$scratch/push" || true; } | sed -E "s/^team-digest: team home: //; s/^committed [0-9a-f]+ [^;]*; //; s/:$//")
+    echo "team-digest: $what is not on origin yet (${why:-commit_records failed with no reason}); the next checkpoint pushes it" >&2
+  fi
+  return 0
+}
+
 # The ids of the bot's messages of the digest whose first line is <head>, among #assistant's latest
 # messages, a JSON list, empty when none is there; fails saying why on stderr when Discord cannot
 # be read: posted_ids <head>
@@ -570,18 +592,12 @@ run() {
     jq -Rsc 'split("\n") | map(select(. != "") | split("\t") | {instant: (.[0] | tonumber), day: .[1], hm: .[2], label: .[5]})')
   # What the records say of each slot: the due slot, with the posting a stopped run left for it,
   # and every other slot of the last 24 hours with no line, to skip.
-  local digests=$DIGESTS plan inbox_post=null
+  local digests=$DIGESTS plan
   [[ -f $digests ]] || digests=/dev/null
-  # team-inbox pushes waiting.json at each post, and these lines wait for a checkpoint, so after a
-  # holder dies and the lease is stolen, waiting.json's post in #assistant may be the only record
-  # of a digest that went: its time covers the slots before it as a posted line's does.
-  inbox_post=$(jq -c --arg channel "$ASSISTANT_CHANNEL" '.posted | objects | select(.channel == $channel) | .at | strings' \
-    "$TEAM_HOME/waiting.json" 2>/dev/null) || inbox_post=null
-  [[ -n $inbox_post ]] || inbox_post=null
-  plan=$(jq -Rnc --argjson slots "$slots_json" --argjson now "$NOW" --argjson due "$DUE_SECONDS" --argjson inbox "$inbox_post" '
+  plan=$(jq -Rnc --argjson slots "$slots_json" --argjson now "$NOW" --argjson due "$DUE_SECONDS" '
     [inputs | fromjson? | objects | select(.slot | type == "string")] as $records
     | ($records | group_by(.slot) | map({key: .[0].slot, value: .}) | from_entries) as $by
-    | ([($records[] | select(.state == "posted") | .at), $inbox | strings | try fromdateiso8601 catch empty | select(. <= $now)]
+    | ([$records[] | select(.state == "posted") | .at | strings | try fromdateiso8601 catch empty | select(. <= $now)]
        | max) as $last
     | [$slots[] | select(.instant <= $now and .instant > $now - 86400) | .slot = (.instant | todate)
        | select(any($by[.slot][]?; .state == "posted" or has("skipped")) | not)
@@ -618,6 +634,7 @@ run() {
     if [[ $ids != '[]' ]]; then
       record "$(jq -c --arg machine "$machine" --arg at "$at" --argjson ids "$ids" \
         '{slot, state: "posted", machine: ($machine | select(. != "") // null), at: $at, messages: $ids, late: (.posting.late == true)}' <<<"$due")"
+      push_line "$slot" posted
       echo "found $what on Discord, posted by a run that stopped before it recorded it: message$(jq -r 'if length > 1 then "s" else "" end' <<<"$ids") $(jq -r 'join(", ")' <<<"$ids") in #assistant"
       return 0
     fi
@@ -628,6 +645,7 @@ run() {
   head=$(head_line "$instant" "$label" "$late")
   record "$(jq -c --arg machine "$machine" --arg at "$at" --arg head "$head" --argjson late "$([[ -n $late ]] && echo true || echo false)" \
     '{slot, state: "posting", machine: ($machine | select(. != "") // null), at: $at, head: $head, late: $late}' <<<"$due")"
+  push_line "$slot" posting
   printf '%s\n' "$head" >"$scratch/head"
   compose "$instant" "$label" "$late" post >"$scratch/tail"
   args=(--post --assistant --head "$scratch/head" --tail "$scratch/tail")
@@ -642,6 +660,7 @@ run() {
   ids=$(sed -nE 's#^posted https://discord\.com/channels/[0-9]+/[0-9]+/([0-9]+)$#\1#p' <<<"$out" | jq -Rsc 'split("\n") | map(select(. != ""))')
   record "$(jq -c --arg machine "$machine" --arg at "$at" --argjson ids "$ids" --argjson late "$([[ -n $late ]] && echo true || echo false)" \
     '{slot, state: "posted", machine: ($machine | select(. != "") // null), at: $at, messages: $ids, late: $late}' <<<"$due")"
+  push_line "$slot" posted
   grep '^retired ' <<<"$out" || true
   echo "posted $what${late:+, late}: $(sed -n 's/^posted //p' <<<"$out" | paste -sd ' ')"
 }
