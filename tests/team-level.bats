@@ -21,8 +21,10 @@ setup() {
   mkdir -p "$UNITS" "$HOME/.fake-systemd"
   printf '%s\n' '[Unit]' 'Description=the team' '' '[Slice]' >"$UNITS/agent-team.slice"
   stub_reply claude '[]'
-  # A fixture id for #coordinator, which every post goes to.
+  # A fixture id for #coordinator, which no post of team-level's goes to: a change is level.jsonl's
+  # line, which the posted digest lists.
   export TEAM_COORDINATOR_CHANNEL=1563000000000000777
+  stub_reply curl "curl must not be called" 99
 }
 
 # reading <minutes ago> <others GiB> [<others cores>]: a stored reading of a 32 GiB, 12-core
@@ -53,25 +55,6 @@ change() {
 # The readings so far are gone.
 no_readings() {
   rm -f "$HOME/.local/state/agent-team/capacity/readings.jsonl"
-}
-
-# The content of each post to #coordinator, one JSON string per line.
-posts() {
-  stub_calls curl | jq -c --arg channel "$TEAM_COORDINATOR_CHANNEL" 'select(.[-1] == "https://discord.com/api/v10/channels/\($channel)/messages")
-    | index("-d") as $i | select($i) | .[$i + 1] | fromjson | .content'
-}
-
-# Discord answers each post with a message id, or fails with <status> when given.
-discord_answers() {
-  if [[ -z ${1:-} ]]; then
-    rm -f "$STUB_FIXTURES/curl.sh"
-    stub_reply curl '{"id":"1563000000000000001"}'
-  else
-    stub_script curl <<EOF
-echo "curl: (22) The requested URL returned error: $1" >&2
-exit 22
-EOF
-  fi
 }
 
 # The level records' [level, by], one per line.
@@ -367,8 +350,7 @@ CPUQuota=360% MemoryHigh=$((21 * GIB / 2)) MemoryMax=$((12 * GIB))"
   assert_equal "$(tail -n 1 "$RECORD" | jq -c '[.mode, .level, .by, .reason]')" '["auto","full","Daniel","other programs use 8.0 GiB of 32.0 GiB"]'
 }
 
-@test "tick drops the level at once on one reading that picks lower, and posts the change" {
-  discord_answers
+@test "tick drops the level at once on one reading that picks lower, and prints the change, posting none" {
   change 30 auto full
   reading 10 8 2
   reading 5 8 2
@@ -378,7 +360,8 @@ CPUQuota=360% MemoryHigh=$((21 * GIB / 2)) MemoryMax=$((12 * GIB))"
   assert_equal "$(levels | paste -sd' ')" '["full","Daniel"] ["minor","auto"]'
   assert_equal "$(tail -n 1 "$RECORD" | jq -c '[.mode, .reason, .reading.others_memory, .reading.pick]')" \
     "[\"auto\",\"other programs use 16.0 GiB of 32.0 GiB and 2.0 of 12 cores\",$((16 * GIB)),\"minor\"]"
-  assert_equal "$(posts)" "$(jq -n --arg s "$output" '$s')"
+  assert_equal "$(stub_calls curl)" ""
+  [[ ! -e $HOME/.local/state/agent-team/level/posted.json ]]
   # The new level's limits are applied in the same step.
   assert_equal "$(slice_calls | cut -d' ' -f1)" "CPUQuota=360%"
   # Another reading picking none drops again, at once, though the last change is a minute old.
@@ -386,17 +369,15 @@ CPUQuota=360% MemoryHigh=$((21 * GIB / 2)) MemoryMax=$((12 * GIB))"
   run_bin -0 --separate-stderr team-level tick
   [[ $output =~ ^"Resources: auto lowered the team to none (0%) at "[0-9:]{5}": other programs use 25.0 GiB of 32.0 GiB and 2.0 of 12 cores; nothing needs to stow"$ ]]
   assert_equal "$(levels | tail -n 1)" '["none","auto"]'
-  assert_equal "$(posts | wc -l)" 2
-  # A reading that picks the same level changes nothing and posts nothing.
+  # A reading that picks the same level changes nothing and prints nothing.
   reading 0 25 2
   run_bin -0 --separate-stderr team-level tick
   assert_equal "$output" ""
   assert_equal "$(wc -l <"$RECORD")" 3
-  assert_equal "$(posts | wc -l)" 2
+  assert_equal "$(stub_calls curl)" ""
 }
 
 @test "tick raises the level only after rise_minutes of readings above it, to the lowest of their picks" {
-  discord_answers
   change 60 auto none auto
   # Higher picks for less than rise_minutes (15): the reading 20 minutes ago still picks none.
   reading 20 25 2
@@ -423,7 +404,6 @@ CPUQuota=360% MemoryHigh=$((21 * GIB / 2)) MemoryMax=$((12 * GIB))"
   run_bin -0 --separate-stderr team-level tick
   [[ $output =~ ^"Resources: auto raised the team to minor (30%) at "[0-9:]{5}": other programs use 16.0 GiB of 32.0 GiB and 3.0 of 12 cores; nothing needs to stow"$ ]]
   assert_equal "$(levels | tail -n 1)" '["minor","auto"]'
-  assert_equal "$(posts | wc -l)" 1
   # The change is less than rise_minutes old, so full's readings wait.
   no_readings
   reading 20 8 2
@@ -443,31 +423,19 @@ CPUQuota=360% MemoryHigh=$((21 * GIB / 2)) MemoryMax=$((12 * GIB))"
   assert_equal "$(levels | tail -n 1)" '["full","auto"]'
 }
 
-@test "a post that fails is said, kept, and posted once on a later tick" {
-  discord_answers 503
+@test "a kept line of an older team-level is left unposted" {
+  mkdir -p "$HOME/.local/state/agent-team/level"
+  echo '{"pending": [{"ts": "2026-01-01T00:00:00Z", "content": "Resources: auto lowered the team to minor"}]}' \
+    >"$HOME/.local/state/agent-team/level/posted.json"
   change 30 auto full
   reading 1 16 2
-  run_bin -1 --separate-stderr team-level tick
-  [[ $output =~ ^"Resources: auto lowered the team to minor (30%) at "[0-9:]{5}": " ]]
-  local said=$output
-  assert_equal "$stderr" "team-level: the post to #coordinator failed (curl: (22) The requested URL returned error: 503); it is tried again on the next tick"
-  # The change stands, and its limits are applied.
+  run_bin -0 --separate-stderr team-level tick
+  assert_equal "$stderr" ""
+  assert_equal "$(stub_calls curl)" ""
   assert_equal "$(levels | tail -n 1)" '["minor","auto"]'
-  assert_equal "$(slice_calls | cut -d' ' -f1)" "CPUQuota=360%"
-  assert_equal "$(jq -c '.pending | length' "$HOME/.local/state/agent-team/level/posted.json")" 1
-  # Discord answers: the kept post goes, once, and the tick has nothing new to say.
-  : >"$STUB_CALLS/curl.log"
-  discord_answers
-  run_bin -0 --separate-stderr team-level tick
-  assert_equal "$output" ""
-  assert_equal "$(posts)" "$(jq -n --arg s "$said" '$s')"
-  run_bin -0 --separate-stderr team-level tick
-  assert_equal "$(posts | wc -l)" 1
-  assert_equal "$(jq -c '.pending' "$HOME/.local/state/agent-team/level/posted.json")" '[]'
 }
 
 @test "in manual mode tick changes no level and still applies the limits" {
-  stub_reply curl "curl must not be called" 99
   change 30 manual minor
   reading 1 25 2
   run_bin -0 --separate-stderr team-level tick
@@ -484,7 +452,6 @@ CPUQuota=360% MemoryHigh=$((21 * GIB / 2)) MemoryMax=$((12 * GIB))"
 }
 
 @test "with no reading of the last 15 minutes tick changes no level and says so" {
-  stub_reply curl "curl must not be called" 99
   change 60 auto full auto
   reading 20 25 2
   run_bin -0 --separate-stderr team-level tick
@@ -558,13 +525,12 @@ SH
   assert_equal "$output" "Resources: manual, none (0%): 0.0 GiB and 0.0 cores for the team; 0.5 GiB reserved; T7 and T9 stow."
   run_bin -0 team-level none
   assert_equal "${lines[1]}" "Resources: manual, none (0%): 0.0 GiB and 0.0 cores for the team; 0.5 GiB reserved; T7 and T9 stow."
-  # The automatic post names them too.
-  discord_answers
+  # The automatic change's line names them too.
   change 30 auto full auto
   reading 0 25 2
   run_bin -0 team-level tick
   [[ ${lines[0]} =~ ^"Resources: auto lowered the team to none (0%) at "[0-9:]{5}": other programs use 25.0 GiB of 32.0 GiB and 2.0 of 12 cores; T7 and T9 stow"$ ]]
-  assert_equal "$(posts)" "$(jq -n --arg s "${lines[0]}" '$s')"
+  assert_equal "$(stub_calls curl)" ""
   # A plan that fails leaves the record standing, said on stderr (the other programs now leave
   # minor 3 GiB).
   echo 'not json' >"$STUB_FIXTURES/agents.json"

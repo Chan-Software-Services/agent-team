@@ -292,12 +292,11 @@ The heartbeat runs it once a day once Daniel turns `heartbeat_janitor` on ("The 
   | `waits` | admission waits (`stacks/waits.jsonl`) adding up to more than an hour in the last 24 hours, each counted for its part inside them |
   | `removal` | a removal the reaper could not make |
 
-- Each kind is posted to `#coordinator` at most once a local day, for example `Docker on home-pc: disk: 40.0 GB free of 1.0 TB (3.9%) on the file system of /var/lib/docker, under 15% or 50 GB. The day's report: ~/.local/state/agent-team/janitor/2026-10-25.md`, and remembered in `janitor/posted-<local date>.json`; the report says beside each alert whether it was posted, already posted that day, or why its post failed.
-- A post that fails is also on stderr, is tried again on the next run, and changes no exit code: the run exits 1 only when the reaper or a removal failed, a part of the report could not be read, or the report could not be written.
-  The heartbeat's next run of the janitor is the next day's, since the day's report is written, so a failed post waits for that day or for a run by hand.
-- An `oom` alert of `not checked: ...` (`docker events` failed) stays in the report and is never posted, and the run exits 1.
-- Docker not answering is the report's one line and the summary's, nothing is posted, and it exits 1.
-- `--dry-run` runs the reaper's dry run, writes `<local date>-dry-run.md` (never the day's real report) with "Would remove" for "Removed", and posts nothing.
+- The alerts go to the digest: each is a line of the report's Alerts section, such as `- disk: 40.0 GB free of 1.0 TB (3.9%) on the file system of /var/lib/docker, under 15% or 50 GB`, none is posted, and the assistant's posted digest lists the day's report's alerts under "Usage and warnings" (`sops/digest.md`).
+- The run exits 1 when Docker does not answer, `docker events` failed, the reaper or a removal failed, a part of the report could not be read, or the report could not be written.
+- An `oom` alert of `not checked: ...` (`docker events` failed) is in the report, and the run exits 1.
+- Docker not answering is the report's one line and the summary's, and it exits 1.
+- `--dry-run` runs the reaper's dry run, writes `<local date>-dry-run.md` (never the day's real report) with "Would remove" for "Removed".
 - It writes no ledger event: every ledger line needs a task, and the report belongs to none.
 
 ## The heartbeat's steps
@@ -313,9 +312,9 @@ The heartbeat (`team-timers run`, every 5 minutes on the lease holder) can run t
   The next run picks it up: there is nothing to restart.
 - To turn it off, they set the key to `false` or remove it; a missing file is every key off.
 - Both run only where the checkpoint runs: on the lease holder, after the lease step (or the back step, after an outage), never on a fenced machine, while GitHub is unreachable, on a machine that does not hold the lease, or while another run holds the heartbeat's lock.
-  The checkpoint is the first step after the lease step, so no slower step widens the window of records not yet on origin; the ledger, current, queue, coordinator, alert, uptime, quota, github, tmp, inbox, threads, finished, capacity, level, stacks, pack and janitor steps follow it in that order.
+  The checkpoint is the first step after the lease step, so no slower step widens the window of records not yet on origin; the ledger, current, queue, coordinator, alert, uptime, quota, github, tmp, inbox, threads, digest, finished, capacity, level, stacks, pack and janitor steps follow it in that order.
 - Each logs one line in `~/.local/state/agent-team/heartbeat.log` per line its command prints, and nothing while it is off.
-  A step that fails, or whose `stack.json` is malformed, is logged as `<step>: failed: <reason>`; the steps after it still run, and the run exits 1, but for the current, queue, coordinator, github, inbox and threads steps, whose failure fails the step alone.
+  A step that fails, or whose `stack.json` is malformed, is logged as `<step>: failed: <reason>`; the steps after it still run, and the run exits 1, but for the current, queue, coordinator, github, inbox, threads and digest steps, whose failure fails the step alone.
   That line, like every heartbeat line that reports a problem, goes to `heartbeat-failures.log` beside it too, which keeps 30 days, while the heartbeat log keeps its last 1000 to 2000 lines.
   The checkpoint is such a step too: one that fails, is stopped at its limit or exits 75 (GitHub unreachable, or another checkpoint still running) leaves the sweep and the janitor to run as usual.
 - A hung Docker never holds the heartbeat's lock past the lease's renewals: the sweep is stopped after 5 minutes and the janitor after 20, each with every command it started, and logged as `<step>: failed: timed out after <seconds> s`.
