@@ -6,7 +6,7 @@
 {"ts":"2026-11-20T00:06:00Z","task":"T6","event":"opened","base":"dev","base_sha":"b0b0b0b","branch":"feat/T6-fixture","path":"topic","project":"example-app","title":"Fixture task T6","type":"topic","worktree":"/work/T6"}
 {"ts":"2026-11-20T00:07:00Z","task":"T7","event":"opened","base":"dev","base_sha":"b0b0b0b","branch":"feat/T7-fixture","path":"chore","project":"example-app","title":"Fixture task T7","type":"chore","worktree":"/work/T7"}
 {"ts":"2026-11-20T00:08:00Z","task":"T1","event":"thread","discord_thread":"200000000000000001"}
-{"ts":"2026-11-20T00:09:00Z","task":"T1","event":"plan-approved","by":"daniel","plan":"plan-1","scope":"whole","parallel":2,"ask":"Q1","discord_message":"200000000000000002"}
+{"ts":"2026-11-20T00:09:00Z","task":"T1","event":"plan-approved","by":"Daniel","plan":{"tasks/T1/plan.md":"fixture-plan-1"},"scope":["fixture scope"],"parallel":"2,1","ask":"Q1","discord_message":"200000000000000002"}
 {"ts":"2026-11-20T00:10:00Z","task":"T1","event":"worktree-added","base":"dev","base_sha":"b0b0b0b","branch":"feat/T1-fixture--01","project":"example-app","worktree":"/work/T1-01","ticket":"01"}
 {"ts":"2026-11-20T00:11:00Z","task":"T1","event":"launch","role":"builder","session":"s-t1-b01","toolkits":[],"worktree":"/work/T1","ticket":"01","brief":"brief-build-01"}
 {"ts":"2026-11-20T00:12:00Z","task":"T1","event":"paused","reason":"no room for session:builder at load 9","brief":"brief-build-01"}
@@ -31,11 +31,11 @@
 {"ts":"2026-11-20T00:31:00Z","task":"T1","event":"merged","pr":11,"head":"e00e001","by":"daniel","merge":"squash","url":"https://github.com/example/app/pull/11","phases_left":[]}
 {"ts":"2026-11-20T00:32:00Z","task":"T1","event":"closed","archive":[],"kept":[],"returned":[]}
 {"ts":"2026-11-20T00:33:00Z","task":"T1","event":"retro-change","retro":"T3"}
-{"ts":"2026-11-20T00:34:00Z","task":"T2","event":"plan-approved","by":"coordinator","discord_message":"200000000000000003"}
+{"ts":"2026-11-20T00:34:00Z","task":"T2","event":"plan-approved","by":"coordinator"}
 {"ts":"2026-11-20T00:35:00Z","task":"T2","event":"plan-approval-withdrawn","discord_message":"200000000000000004"}
 {"ts":"2026-11-20T00:36:00Z","task":"T2","event":"launch","role":"builder","session":"s-t2-b1","toolkits":[],"worktree":"/work/T2"}
 {"ts":"2026-11-20T00:37:00Z","task":"T2","event":"ticket-done","ticket":"01","commits":1}
-{"ts":"2026-11-20T00:38:00Z","task":"T2","event":"plan-approved","by":"daniel","plan":"plan-2","discord_message":"200000000000000005"}
+{"ts":"2026-11-20T00:38:00Z","task":"T2","event":"plan-approved","by":"Daniel","plan":{"tasks/T2/plan.md":"fixture-plan-2"},"discord_message":"200000000000000005"}
 {"ts":"2026-11-20T00:39:00Z","task":"T3","event":"asked","id":"Q31","text":"Which way?","discord_message":"200000000000000006"}
 {"ts":"2026-11-20T00:40:00Z","task":"T3","event":"answered","id":"Q31","answer":"This way"}
 {"ts":"2026-11-20T00:41:00Z","task":"T3","event":"asked","id":"Q32","text":"Merge https://github.com/example/app/pull/30 now?"}

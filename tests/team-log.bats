@@ -1181,7 +1181,7 @@ sha() {
   find "$REPO_ROOT/tests/fixtures" -name 'ledger*.jsonl' -exec jq -cR 'fromjson? | objects | select(.event == "plan-approved")' {} + \
     >"$BATS_TEST_TMPDIR/fixtures.jsonl"
   run_bin -0 team-log --check "$BATS_TEST_TMPDIR/fixtures.jsonl"
-  assert_equal "$output" "$BATS_TEST_TMPDIR/fixtures.jsonl: 12 lines meet the ledger contract"
+  assert_equal "$output" "$BATS_TEST_TMPDIR/fixtures.jsonl: 16 lines meet the ledger contract"
 }
 
 @test "the retired plan-time and standing words are refused, logging nothing, naming the default word in their place" {
