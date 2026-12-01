@@ -45,6 +45,7 @@ api repos/owner/agent-team/pulls?state=open&base=main&sort=created&direction=asc
 api repos/owner/agent-team/branches/main --jq .protected
 api repos/owner/agent-team/rules/branches/main --paginate
 api repos/owner/agent-team/rulesets/11 --jq .current_user_can_bypass
+api repos/owner/agent-team/rulesets/11 --jq .current_user_can_bypass
 api --include --method POST repos/owner/agent-team/branches/main/protection/enforce_admins --input /dev/null
 api --include --method PATCH repos/owner/agent-team --input -
 api --include --method PUT repos/owner/agent-team/pulls/7/merge --input -"
@@ -120,7 +121,8 @@ FAIL github merge owner/agent-team: not refused (200)"
   login_on
   review_app_on
   jq -n '[{type: "pull_request", ruleset_id: 11}, {type: "merge_queue", ruleset_id: 11}, {type: "required_status_checks",
-    ruleset_id: 11, parameters: {required_status_checks: [{context: "agent-review", integration_id: 123456}]}}]' >"$STUB_FIXTURES/gh-rules"
+    ruleset_id: 11, parameters: {required_status_checks: [{context: "agent-review", integration_id: 123456}]}},
+    {type: "deletion", ruleset_id: 11}]' >"$STUB_FIXTURES/gh-rules"
   run_bin -0 team-load-check --probe
   assert_equal "$(grep '^PASS github push ' <<<"$output")" 'PASS github push owner/agent-team: refused (queued ruleset 11)'
 }

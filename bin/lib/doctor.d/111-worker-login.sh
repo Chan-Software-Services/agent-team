@@ -10,14 +10,15 @@
 #               repository answering it anything but 404 (or GitHub giving no answer there), and,
 #               per registered project, on it not pushing to the repository or administering it, and
 #               on a public organisation repository whose base (or main, when it has one that is not
-#               the base) no ruleset holds it off (worker_branch_refusal: open), so it could push to
-#               it or merge into it. Passes naming each queued base the reviewer App's check holds,
-#               where the login can queue a pull request that check passed. Warns, where it would
-#               pass, on a token GitHub names no scopes for (no classic token), on each branch no
-#               ruleset holds it off, named, of a private repository or a personal account's, which
-#               GitHub cannot restrict, and on macOS with a no-mistakes project registered, since
-#               the gate's daemon there runs on the machine's own login. Every GitHub call is
-#               bounded to 30 s; the token is never printed.
+#               the base) rulesets do not hold it off, a deletion included (worker_branch_refusal:
+#               open), so it could push to it, merge into it or delete it. Passes naming each queued
+#               base the reviewer App's check holds, where the login can queue a pull request that
+#               check passed. Warns, where it would pass, on a token GitHub names no scopes for
+#               (no classic token), on each branch no ruleset holds it off, named, of a private
+#               repository or a personal account's, which GitHub cannot restrict, and on macOS
+#               with a no-mistakes project registered, since the gate's daemon there runs on the
+#               machine's own login. Every GitHub call is bounded to 30 s; the token is never
+#               printed.
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # err and os, the doctor's and the os check's
 # reads state from: 010-os.sh

@@ -110,10 +110,10 @@ repo_facts() {
 }
 
 # What GitHub answers the worker login about <repo>'s <branch>: refused (an active ruleset with an
-# update rule on it, which the login never bypasses), pushed (such a rule, which it always
-# bypasses), by-pr (such a rule, which it bypasses on a pull request), unruled (rules, none an
-# update rule), unprotected (no rule at all) or absent (no such branch). The update rule's ruleset
-# is 11, or 12 on main: branch_rules <repo> <branch> <kind>
+# update and a deletion rule on it, which the login never bypasses), pushed (such a ruleset, which
+# it always bypasses), by-pr (such a ruleset, which it bypasses on a pull request), unruled (rules,
+# neither of those), unprotected (no rule at all) or absent (no such branch). The ruleset is 11,
+# or 12 on main: branch_rules <repo> <branch> <kind>
 branch_rules() {
   local dir=$STUB_FIXTURES/branches/$1 id=11 bypass=never
   [[ $2 != main ]] || id=12
@@ -126,20 +126,23 @@ branch_rules() {
     pushed) bypass=always ;;
     by-pr) bypass=pull_requests_only ;;
   esac
-  jq -n --argjson id "$id" '[{type: "pull_request", ruleset_id: 1}, {type: "update", ruleset_id: $id}]' >"$dir/$2.rules"
+  jq -n --argjson id "$id" '[{type: "pull_request", ruleset_id: 1}, {type: "update", ruleset_id: $id},
+    {type: "deletion", ruleset_id: $id}]' >"$dir/$2.rules"
   echo "$bypass" >"$dir/$id.bypass"
 }
 
 # A queued base as the reviewer App's check holds it (review_app_on's App, 123456): ruleset 31
-# requires a pull request, the merge queue and agent-review from the App, which the login never
-# bypasses; <jq filter> changes the rules: queued_rules <repo> <branch> [<jq filter>]
+# requires a pull request, the merge queue and agent-review from the App and refuses a deletion,
+# and the login never bypasses it; <jq filter> changes the rules:
+# queued_rules <repo> <branch> [<jq filter>]
 queued_rules() {
   local dir=$STUB_FIXTURES/branches/$1
   mkdir -p "$dir"
   rm -f "$dir/$2.absent"
   jq -n '[{type: "pull_request", ruleset_id: 31}, {type: "merge_queue", ruleset_id: 31},
     {type: "required_status_checks", ruleset_id: 31, parameters: {required_status_checks:
-      [{context: "test", integration_id: 15368}, {context: "agent-review", integration_id: 123456}]}}]' |
+      [{context: "test", integration_id: 15368}, {context: "agent-review", integration_id: 123456}]}},
+    {type: "deletion", ruleset_id: 31}]' |
     jq "${3:-.}" >"$dir/$2.rules"
   echo never >"$dir/31.bypass"
 }
@@ -276,8 +279,8 @@ fails_with() {
   fails_with "the worker login administers owner/site" "Daniel gives team-worker-bot the Write role on owner/site, not Maintain or Admin"
 }
 
-@test "the worker login line fails on a base or main of a public organisation repository no ruleset refuses it an update of" {
-  local fails="GitHub does not restrict"
+@test "the worker login line fails on a base or main of a public organisation repository no ruleset refuses it an update or a deletion of" {
+  local fails="GitHub does not restrict" dir=$STUB_FIXTURES/branches/$CONVENTIONER_REPO
   # An update rule it bypasses, always or on a pull request alone, refuses it nothing.
   branch_rules "$CONVENTIONER_REPO" dev pushed
   fails_with "$fails dev on $CONVENTIONER_REPO to the owner" "$DOC"
@@ -289,11 +292,22 @@ fails_with() {
   fails_with "$fails dev and main on $CONVENTIONER_REPO to the owner" "$DOC"
   branch_rules "$CONVENTIONER_REPO" dev refused
   fails_with "$fails main on $CONVENTIONER_REPO to the owner" "$DOC"
+  # An update rule refuses no deletion: that takes a deletion rule the login never bypasses.
+  branch_rules "$CONVENTIONER_REPO" main refused
+  echo '[{"type": "update", "ruleset_id": 11}]' >"$dir/dev.rules"
+  fails_with "$fails dev on $CONVENTIONER_REPO to the owner" "$DOC"
+  echo '[{"type": "update", "ruleset_id": 11}, {"type": "deletion", "ruleset_id": 13}]' >"$dir/dev.rules"
+  echo always >"$dir/13.bypass"
+  fails_with "$fails dev on $CONVENTIONER_REPO to the owner" "$DOC"
+  echo never >"$dir/13.bypass"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'worker login' | cut -d: -f1)" "PASS worker login"
 }
 
 @test "the worker login line passes a branch any one of whose update rulesets refuses it" {
   local dir=$STUB_FIXTURES/branches/$CONVENTIONER_REPO
-  echo '[{"type": "update", "ruleset_id": 21}, {"type": "update", "ruleset_id": 22}]' >"$dir/dev.rules"
+  echo '[{"type": "update", "ruleset_id": 21}, {"type": "update", "ruleset_id": 22},
+    {"type": "deletion", "ruleset_id": 22}]' >"$dir/dev.rules"
   echo always >"$dir/21.bypass"
   echo never >"$dir/22.bypass"
   run_bin -0 team-doctor
@@ -315,9 +329,9 @@ fails_with() {
   queued_rules "$CONVENTIONER_REPO" dev
   fails_with "$fails" "$DOC"
   review_app_on
-  # Each of the three rules is needed, and agent-review from the App's own id.
+  # Each of the three rules is needed, agent-review from the App's own id, and the deletion rule.
   for filter in 'map(select(.type != "pull_request"))' 'map(select(.type != "merge_queue"))' \
-    'map(select(.type != "required_status_checks"))' \
+    'map(select(.type != "required_status_checks"))' 'map(select(.type != "deletion"))' \
     '.[2].parameters.required_status_checks[1] |= del(.integration_id)' \
     '.[2].parameters.required_status_checks[1].integration_id = 15368' \
     '.[2].parameters.required_status_checks[1].context = "review"'; do
@@ -357,26 +371,30 @@ fails_with() {
 @test "the worker login line passes with everything right, asking each base and main as the worker login, every call bounded" {
   run_bin -0 team-doctor
   assert_equal "$(line_of 'worker login')" "PASS worker login: team-worker-bot: pushes to 2 projects, administers none, merges into none of their base branches"
-  # Each project's base and main are asked, its rules and the ruleset holding the update rule;
-  # site's base is main, so its main is read once, as its base.
+  # Each project's base and main are asked, its rules, and the ruleset of its deletion rule and
+  # that of its update rule, here one and the same; site's base is main, so its main is read once,
+  # as its base.
   assert_equal "$(stub_calls gh | jq -r '.[1] | select(test("/(branches|rulesets)/"))')" \
     "repos/$CONVENTIONER_REPO/branches/dev
 repos/$CONVENTIONER_REPO/rules/branches/dev
 repos/$CONVENTIONER_REPO/rulesets/11
+repos/$CONVENTIONER_REPO/rulesets/11
 repos/$CONVENTIONER_REPO/branches/main
 repos/$CONVENTIONER_REPO/rules/branches/main
 repos/$CONVENTIONER_REPO/rulesets/12
+repos/$CONVENTIONER_REPO/rulesets/12
 repos/owner/site/branches/main
 repos/owner/site/rules/branches/main
+repos/owner/site/rulesets/12
 repos/owner/site/rulesets/12"
   # Every GitHub call runs on the worker login but the owner's account read, and the one call
   # with git's answer, which runs on its token.
   local worker="GH_CONFIG_DIR=<$HOME/.config/agent-team/gh-worker>"
-  assert_equal "$(cut -d' ' -f1 "$STUB_CALLS/gh.env" | LC_ALL=C sort | uniq -c | sed 's/^ *//')" "15 $worker
+  assert_equal "$(cut -d' ' -f1 "$STUB_CALLS/gh.env" | LC_ALL=C sort | uniq -c | sed 's/^ *//')" "18 $worker
 1 GH_CONFIG_DIR=<unset>"
   assert_equal "$(grep -c "GH_TOKEN=<fixture-token-of-team-worker-bot>" "$STUB_CALLS/gh.env")" 1
   # Every gh call, and git's, went through timeout 30; git's helper call is git's own.
-  assert_equal "$(stub_calls timeout | jq -r '.[0:2] | join(" ")' | LC_ALL=C sort | uniq -c | sed 's/^ *//')" "15 30 gh
+  assert_equal "$(stub_calls timeout | jq -r '.[0:2] | join(" ")' | LC_ALL=C sort | uniq -c | sed 's/^ *//')" "18 30 gh
 1 30 git"
 }
 

@@ -922,6 +922,20 @@ def _bases(context, at):
     return tuple(out)
 
 
+def directories(context, at):
+    """The directories the command at may run in, resolved, for command_rules' team-home-git row:
+    those a relative delete there is read from (_bases), or, when a cd cannot be followed,
+    reachable's, and none when neither can be read."""
+    try:
+        return [base.path for base in _bases(context, at)]
+    except Unread:
+        pass
+    try:
+        return [base.path for base in reachable(context)]
+    except Unread:
+        return []
+
+
 def _verdicts(path, context, matched=None):
     """An absolute path's verdicts, each OUTSIDE, KEPT or None (it passes) and how it is named: the
     path's own, and for a glob a component follows, where its .. or a link may climb from each

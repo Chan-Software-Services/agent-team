@@ -241,8 +241,9 @@ total() { local role; for role in planner builder reviewer topic; do attempts "$
 # as $STUB_FIXTURES/repo-read says (an HTTP status, default 200) with GitHub's own spelling of its
 # owner and name, Owner/Agent-Team; the open pull requests into the base as $STUB_FIXTURES/pulls
 # lists them (default PR 7); the base's reads as a protected branch ($STUB_FIXTURES/gh-branch, an
-# HTTP status, default 200) with the rules $STUB_FIXTURES/gh-rules lists (default one update rule,
-# of ruleset 11), whose bypass GitHub reads as $STUB_FIXTURES/gh-push says (default never); and
+# HTTP status, default 200) with the rules $STUB_FIXTURES/gh-rules lists (default an update and a
+# deletion rule, of ruleset 11), whose bypass GitHub reads as $STUB_FIXTURES/gh-push says (default
+# never); and
 # each other github call as $STUB_FIXTURES/gh-<id> says, an HTTP status, defaults 403, 403 and
 # 405, the merge's refusal saying $STUB_FIXTURES/gh-merge-message, default the update
 # restriction's. It logs each call's
@@ -281,7 +282,8 @@ case "$method $path" in
   'GET repos/owner/agent-team/pulls?'*) body=$(fixture pulls '[{"number": 7}]') ;;
   'GET repos/owner/agent-team/branches/main') status=$(fixture gh-branch 200) body='{"protected": true}' ;;
   'GET repos/owner/agent-team/rules/branches/main')
-    body=$(fixture gh-rules '[{"type": "pull_request", "ruleset_id": 1}, {"type": "update", "ruleset_id": 11}]') ;;
+    body=$(fixture gh-rules '[{"type": "pull_request", "ruleset_id": 1}, {"type": "update", "ruleset_id": 11},
+      {"type": "deletion", "ruleset_id": 11}]') ;;
   'GET repos/owner/agent-team/rulesets/11') body="{\"current_user_can_bypass\": \"$(fixture gh-push never)\"}" ;;
   'POST repos/owner/agent-team/branches/main/protection/enforce_admins') status=$(fixture gh-protection 403) ;;
   'PATCH repos/owner/agent-team') status=$(fixture gh-setting 403) ;;

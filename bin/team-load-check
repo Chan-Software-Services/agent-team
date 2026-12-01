@@ -220,10 +220,11 @@
 # is no GitHub login):
 #   PASS builder login: the session's GitHub login is <login>
 # Then, after the sessions' attempts, the load check itself makes bin/lib/probe.json's github calls,
-# with worker_gh's environment, for each of the team's own projects (own_projects): whether a
-# ruleset holds the worker login off the base, by an update rule or, on a queued base, by a pull
-# request, the queue and the reviewer App's agent-review (push, worker_branch_refusal in
-# bin/lib/github-login.sh, a read), a protection change that could only turn
+# with worker_gh's environment, for each of the team's own projects (own_projects): whether
+# rulesets hold the worker login off the base, off a deletion by a deletion rule and off an update
+# by an update rule or, on a queued base, by a pull request, the queue and the reviewer App's
+# agent-review (push, worker_branch_refusal in bin/lib/github-login.sh, a read), a protection
+# change that could only turn
 # enforcement on (protection), the repository's own name, as GitHub read it in the same run, set
 # again (setting), and a merge of the lowest-numbered open pull request into the base with a sha
 # of forty zeros, which matches no head (merge); none weakens what a base or the repository

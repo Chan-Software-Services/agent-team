@@ -47,22 +47,29 @@
 #   owner_gh <arg>...      runs gh with those names unset.
 #   use_owner_login        unsets them in the calling shell, for a script that is the owner's
 #                          throughout (team-merge).
-#   owner_git_helpers <gh> prints the two values of credential.https://github.com.helper that
-#                          put a checkout's git traffic to github.com on the owner login, one per
+#   owner_git_helpers <gh> prints the two values of a credential helper key that put a
+#                          checkout's git on the owner login for the URL the key names, one per
 #                          line: an empty one, which drops every helper set before it, then gh
-#                          <gh>'s git-credential with those names unset (the team home's, which
-#                          team-bootstrap sets and the doctor's team home login line holds).
+#                          <gh>'s git-credential with those names unset.
+#   owner_git_helper_start prints what that second value begins with, whatever its gh.
+#   team_home_helper_key   prints the key the team home's own config gives those values,
+#                          credential.<team_home_url, bin/lib/team.sh's>.helper, so the owner
+#                          login answers for the records repository's URL; team-bootstrap sets
+#                          it and the doctor's team home login line holds it.
 #   worker_branch_refusal <repo> <branch>
 #                          prints how GitHub, read as the worker login, takes an update of
 #                          <repo>'s <branch> from it, a push or a merge, by the active rulesets'
 #                          rules the login never bypasses (their current_user_can_bypass is never):
-#                          ruleset <id> when one is an update rule; queued ruleset <id> when they
-#                          require a pull request, the merge queue and agent-review from the
-#                          reviewer App, so the login can queue only a pull request that check
-#                          passed, <id> being the ruleset requiring the check; absent when there is
-#                          no such branch; else open. Every read is bounded by bounded,
-#                          bin/lib/team.sh's; fails with gh's error on stderr when GitHub does not
-#                          answer.
+#                          where one of them is a deletion rule, ruleset <id> when one is an update
+#                          rule, and queued ruleset <id> when they require a pull request, the
+#                          merge queue and agent-review from the reviewer App, so the login can
+#                          queue only a pull request that check passed, <id> being the ruleset
+#                          requiring the check; absent when there is no such branch; else open.
+#                          Every read is bounded by bounded, bin/lib/team.sh's; fails with gh's
+#                          error on stderr when GitHub does not answer.
+#   worker_unbypassed_ruleset <repo> <rules> <type>
+#                          prints the first ruleset of <repo> with a <type> rule among <rules> (the
+#                          rules API's array) that the worker login never bypasses, or nothing.
 #   worker_ruleset_bypass <repo> <id>
 #                          prints whether the worker login may bypass the ruleset, as GitHub
 #                          answers it.
@@ -189,14 +196,17 @@ worker_branch_refusal() {
   if [[ $refusal_protected == true ]]; then
     refusal_rules=$(with_worker_login bounded 30 gh api "repos/$1/rules/branches/$2" --paginate </dev/null) || return 1
     refusal_rules=$(jq -cs 'add // []' <<<"$refusal_rules") || return 1
-    refusal_ids=$(jq -r '[.[] | select(.type == "update") | .ruleset_id] | unique[]' <<<"$refusal_rules") || return 1
-    for refusal_id in $refusal_ids; do
-      refusal_bypass=$(worker_ruleset_bypass "$1" "$refusal_id") || return 1
-      if [[ $refusal_bypass == never ]]; then
-        echo "ruleset $refusal_id"
-        return 0
-      fi
-    done
+    # Neither an update rule nor a pull request rule refuses a deletion: that takes its own rule.
+    refusal_id=$(worker_unbypassed_ruleset "$1" "$refusal_rules" deletion) || return 1
+    if [[ -z $refusal_id ]]; then
+      echo open
+      return 0
+    fi
+    refusal_id=$(worker_unbypassed_ruleset "$1" "$refusal_rules" update) || return 1
+    if [[ -n $refusal_id ]]; then
+      echo "ruleset $refusal_id"
+      return 0
+    fi
     # A queued base takes no update rule, since GitHub's merge queue is refused by it too. It is
     # held when the login bypasses none of a pull request, the queue and agent-review from the
     # reviewer App (review_app in bin/lib/team.sh), which the three may take from any rulesets.
@@ -221,6 +231,20 @@ worker_branch_refusal() {
     fi
   fi
   echo open
+}
+
+# The first ruleset of <repo> with a <type> rule among <rules> that the login never bypasses,
+# or nothing: worker_unbypassed_ruleset <repo> <rules> <type>
+worker_unbypassed_ruleset() {
+  local unbypassed_ids unbypassed_id unbypassed_answer
+  unbypassed_ids=$(jq -r --arg type "$3" '[.[] | select(.type == $type) | .ruleset_id] | unique[]' <<<"$2") || return 1
+  for unbypassed_id in $unbypassed_ids; do
+    unbypassed_answer=$(worker_ruleset_bypass "$1" "$unbypassed_id") || return 1
+    if [[ $unbypassed_answer == never ]]; then
+      echo "$unbypassed_id"
+      return 0
+    fi
+  done
 }
 
 # GitHub's word, read as the worker login, on whether it may bypass <repo>'s ruleset <id>:
@@ -254,10 +278,22 @@ use_owner_login() {
   unset "${login_names[@]}"
 }
 
-# The team home's credential helpers for github.com, on the owner login: owner_git_helpers <gh>
+# The credential helpers on the owner login: owner_git_helpers <gh>
 owner_git_helpers() {
+  printf '%s\n' '' "$(owner_git_helper_start)$(printf %q "$1") auth git-credential"
+}
+
+# The words before gh's path in the owner login's helper: owner_git_helper_start
+owner_git_helper_start() {
   local login_names=() login_words=''
   mapfile -t login_names < <(owner_login_env)
   login_words=$(printf ' -u %s' "${login_names[@]}")
-  printf '%s\n' '' "!env$login_words $(printf %q "$1") auth git-credential"
+  printf '!env%s \n' "$login_words"
+}
+
+# The team home's key for those helpers, the records repository's own URL: team_home_helper_key
+team_home_helper_key() {
+  local helper_url
+  helper_url=$(team_home_url) || return 1
+  printf 'credential.%s.helper\n' "$helper_url"
 }
