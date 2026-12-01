@@ -114,12 +114,13 @@
 # <project> until each is: NN is asked now, the rest in turn".
 # Running are the phase's tickets team-tickets calls running, whatever their sessions' state. With
 # cap 1, the lowest-numbered ready ticket is launched in the task's worktree, as a DONE <NN>'s
-# hand-off launches it (T<n>-builder), when none runs. That launch is refused, exit 1, with nothing
-# changed, while the task branch of its project takes none of the phase's tickets (above), since the
-# new builder would stop an earlier phase's idle deliverer or work beside a busy one, and take its
-# PR's fix rounds: after the line of each built ticket held the same way, "phase <p> waits: <why>;
-# the task worktree <worktree> is on that branch, so no ticket of phase <p> is launched there: once
-# it has merged, run team-next T<n> --fill again".
+# hand-off launches it (T<n>-builder), when none runs. That launch is refused while the task branch
+# of its project takes none of the phase's tickets (above), since the new builder would stop an
+# earlier phase's idle deliverer or work beside a busy one, and take its PR's fix rounds. The fill
+# then launches no ready ticket and brings no task branch up to its base for one; it does its steps
+# for the built tickets (above) and returns done tickets' worktrees (below), and ends, exit 1,
+# "phase <p> waits: <why>; the task worktree <worktree> is on that branch, so no ticket of phase <p>
+# is launched there: once it has merged, run team-next T<n> --fill again".
 # With a cap above 1, each ready ticket is launched in number order while fewer than the cap run, one
 # with no Touches: line only when none runs and nothing beside it once it does: team-open --task
 # T<n> --ticket NN (a ticket worktree, which a rerun reuses),
@@ -1655,9 +1656,9 @@ task_worktree_held() {
 # line a step and, when it launched nothing or tickets wait, the line that says why. Its built
 # tickets come first (built_lines).
 fill() {
-  local tickets phase building cap problem open started running_tsv candidates_tsv built_tsv n alone project k=0 c held other
+  local tickets phase building cap problem open started running_tsv candidates_tsv built_tsv n alone project k=0 c held=''
   local -a running=() starts=() moves=() waiting=() todo=() todo_projects=() bare=() launched=()
-  local -a built_projects=() free=() first_built=()
+  local -a built_projects=() free=() first_built=() ahead=()
   local -A built=() busy=()
   tickets=$(task_tickets) || exit
   json_vars phase='.phase' building='.building' problem='.problem' open='.open' started='.started' \
@@ -1697,24 +1698,21 @@ fill() {
     [[ -n ${busy[$project]} ]] || free+=("$project")
   done
   # At cap 1, with none running, the first candidate that no built ticket keeps back goes into its
-  # project's task worktree; a refusal of it still says each held built ticket's line.
+  # project's task worktree. While that one is held, the fill refuses it only once the built tickets
+  # are dealt with, and gets no branch ready for a ready ticket.
   if ((cap == 1)) && [[ -z $running_tsv ]]; then
     for project in "${todo_projects[@]}"; do
       [[ -n ${built[$project]:-} && -z ${busy[$project]} ]] && continue
       held=$(task_worktree_held "$project" "$phase" "$tickets") || exit
-      [[ -n $held ]] || break
-      for other in "${built_projects[@]}"; do
-        # shellcheck disable=SC2086 # the ticket numbers, one word each
-        [[ -z ${busy[$other]} ]] || built_lines "$other" "$phase" "${busy[$other]}" ${built[$other]}
-      done
-      die "$held"
+      break
     done
   fi
+  [[ -n $held ]] || ahead=("${todo_projects[@]}")
   # A project's first launch of a phase after a merged part starts on a task branch that holds
   # origin's base, as does the integration of its first built ticket: every such project is checked
   # first, so a refusal moves no branch.
-  if ((${#todo[@]} + ${#free[@]})); then
-    mapfile -t starts < <(printf '%s\n' "${todo_projects[@]}" "${free[@]}" | awk 'NR == FNR { if ($0 != "") s[$0] = 1; next } !($0 in s) && !seen[$0]++' \
+  if ((${#ahead[@]} + ${#free[@]})); then
+    mapfile -t starts < <(printf '%s\n' "${ahead[@]}" "${free[@]}" | awk 'NR == FNR { if ($0 != "") s[$0] = 1; next } !($0 in s) && !seen[$0]++' \
       <(printf '%s\n' "$started") -)
     moves=()
     for project in "${starts[@]}"; do base_due "$project" "$phase" "$tickets"; done
@@ -1741,6 +1739,7 @@ fill() {
     # shellcheck disable=SC2086 # the ticket numbers, one word each
     built_lines "$project" "$phase" "${busy[$project]}" ${built[$project]}
   done
+  [[ -z $held ]] || die "$held"
   for ((i = 0; i < ${#todo[@]}; i++)); do
     n=${todo[i]} note=''
     # A project asked for a built ticket launches none, so none starts on a task branch without it.
