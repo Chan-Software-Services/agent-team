@@ -1989,10 +1989,10 @@ def merge_due_finding($withdrawals; $sessions; $own; $landing):
           "\(merge_due_step($due; [$behind[].url])); on a refusal, ask Daniel for the per-head word with team-ask")
     else empty end;
 
-# The queued events in the ledger's lines, one {task, url, since} each: team-sweep reads them
-# before it reads the merge locks, for queue_wait_findings.
-def queued_logged:
-  inputs | select(contains("\"queued\"")) | fromjson? | objects | select(.event == "queued") | canonical_event
+# The queued events among $lines, lines of the ledger as one text, one {task, url, since} each:
+# team-sweep takes the lines before it reads the merge locks, for queue_wait_findings.
+def queued_logged($lines):
+  $lines | split("\n")[] | fromjson? | objects | select(.event == "queued") | canonical_event
   | {task, url: (.url | strings | rtrimstr("/")), since: .ts};
 
 # team-sweep's queue-wait findings, over a task's events, one for each of its PRs that stands in

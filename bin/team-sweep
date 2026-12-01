@@ -562,14 +562,17 @@ look() {
   [[ -n $activity ]] || activity='{"error": "session-activity printed nothing"}'
   [[ -n $own ]] || own=null
   # The queued events, then the merge locks, then the ledger again: queue_wait_findings in
-  # bin/lib/ledger.jq says why in that order.
-  queued=$(ledger_jq 'queued_logged' -nRc "$ledger") || rc=$?
-  if ((rc == 0)); then
+  # bin/lib/ledger.jq says why in that order. The first read is a grep, which costs next to
+  # nothing, where a jq run would compile ledger.jq a second time; it exits 1 when no line matches.
+  queued=$(grep -aF '"queued"' "$ledger") || rc=$?
+  if ((rc <= 1)); then
+    rc=0
     landing=$(merge_locks_held)
-    found=$(ledger_jq 'ledger_events | sweep($sessions; $plan; $activity; $own; $health; $self; $landing; $queued)' -nRc \
+    found=$(ledger_jq 'ledger_events
+        | sweep($sessions; $plan; $activity; $own; $health; $self; $landing; [queued_logged($queued)])' -nRc \
       --argjson sessions "$sessions" --argjson plan "$plan" --argjson activity "$activity" --argjson own "$own" \
       --argjson health "$health" --arg self "${CLAUDE_CODE_SESSION_ID:-}" --argjson landing "$landing" \
-      --slurpfile queued <(printf '%s\n' "$queued") "$ledger") || rc=$?
+      --rawfile queued <(printf '%s\n' "$queued") "$ledger") || rc=$?
   fi
   [[ -z $queue_pid ]] || wait "$queue_pid" || true
   [[ -z $current_pid ]] || wait "$current_pid" || true
