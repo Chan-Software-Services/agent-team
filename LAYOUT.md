@@ -93,7 +93,7 @@ One path per bullet and one thing per line, alphabetical within each list, so tw
   - `team-core/`: the core, a dependency-free skeleton (`version()` and its test) until step 2 of the port; each platform's implementation and each interface is a crate of its own beside it, which it never depends on.
 - `deny.toml`: the dependency policy, which `tests/run rust` holds the workspace to with `cargo-deny`: the licenses allowed, the advisories that fail, the bans and crates.io as the one source.
 - `docs/`: design docs, beside what a stranger reads first in `README.md`.
-  - `rust-core.md`: the Rust core's design and its port map, kept by hand: the crates, the platform and interface seams, what was decided since the first design, and each `bin/` script, ledger event kind and config file against its future crate and seam.
+  - `rust-core.md`: the Rust core's design: its principles and glossary, the record, the machines, authority, effects, the engine, the ports and the API, the crates, the order of work, what is open, the port map of each `bin/` script, ledger event kind and config file, and the decisions index.
 - `LAYOUT.md`: this file, where the layout's lines and the team home's table live, which `CLAUDE.md` points to.
 - `LICENSE`: the Apache License 2.0; vendored bats-core and git filter-repo keep their own.
 - `plugins/assistant-skills/`: skills loaded only into the assistant by `bin/claude-assistant`: `walk`, through what waits on Daniel one item at a time.
@@ -173,6 +173,7 @@ One path per bullet and one thing per line, alphabetical within each list, so tw
   - `tests/playwright-deps`: run as root by CI's `toolkits` job alone, installs the system libraries Playwright's pinned browsers need, fetching the apt packages the job's cache lacks first, under a time limit and with other mirrors to fall back on.
   - `tests/playwright-deps.bats`: runs `tests/playwright-deps` on a stub `node` and a stub `apt-get`, with apt's directories in the test's own.
   - `tests/README.md`: the reference for writing a test, a test helper or a CI job: how `tests/run` runs, CI's jobs, the toolkit tests and the sandbox's seams, which `CLAUDE.md` points to.
+  - `tests/rust-core-doc.bats`: holds `docs/rust-core.md` to its own rules: no retired name, each decision of its index cited once in the section it lands in, each port in the template's seven parts, each step needing earlier steps only.
   - `tests/shards`: splits the bats files into `tests/run bats --shard`'s shards by their seconds in the timings, and `tests/shards update` rewrites their Linux seconds from a CI run's shard jobs, keeping their macOS ones, into `tests/timings.tsv` or `--to`'s file, as CI's `shard-plan` runs it.
   - `tests/task-life.bats`: a whole task's life across the scripts.
   - `tests/tests-run-clock.bats`: `tests/run bats --clock-ahead` on a checkout of its own: a date 30 days ahead fails a year ahead, a `wall-clock` test is not run, the files a change, a fixture or the clock run's own code touches, and the refusals.
