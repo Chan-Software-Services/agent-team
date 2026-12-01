@@ -173,22 +173,31 @@
 # The MCP config merges the chosen toolkits' .mcp.json servers, each but those a toolkit's
 # mcp-roles.json names for other roles only; an ops launch's servers each get AGENT_TEAM_ROLE=ops
 # in their own environment, since the production servers read no secret without it.
-# A planner, builder, reviewer or topic session of a project whose registry entry says
-# confine = "on", and each of T0's, runs every shell command where the kernel refuses a delete or
-# rename outside the session's roots, which are fixed at this launch: bin/lib/confine-session writes
-# the session's directory, ~/.config/agent-team/confine/<task>/<the stem below>/, holding
-# session.json, the roots (the worktree's real path, its common git directory as git names it now,
-# the session tmp /tmp/agent-team-<task>, the team home among the directories no root may be in),
-# and the program bash, and the settings' env names that program as CLAUDE_CODE_SHELL and
-# CLAUDE_CODE_SHELL_PREFIX, so no shell runs before the domain and no later call asks the
-# environment or the worktree's own files for a root; a refusal of confine-session ends the launch
-# with its text. The env also holds RUSTUP_AUTO_INSTALL "0", so a missing Rust toolchain fails
-# instead of downloading into ~/.rustup, which is no root. Once claude --bg has printed the
-# session's id, confine-session job records its job tmp, ~/.claude/jobs/<id>/tmp, as a root; when
-# that fails the launch stands, with a warning that its commands cannot remove or rename there. With
-# "off" or no key the env holds none of them and no directory is written, and ops, which has no
-# shell, never has either. The roles' hooks are in exec form (a command with "args"), which Claude
-# Code runs without the prefix.
+# Every topic, planner and reviewer session, T0's included, runs write-confined whatever its
+# project's confine key says: every shell command runs where the kernel refuses any write outside
+# the role's write set, which bin/lib/confine-writes names and this launch fixes, resolving the
+# worktree's own FETCH_HEAD as git names it, the session's name for chrome-devtools-axi's session
+# directory, the team home's tasks/<task>/ui, and each other open worktree's task directory as the
+# ledger names them now, so one opened later is not in a running planner's set. A builder of a
+# project whose registry entry says confine = "on", and each of T0's, runs every shell command
+# where the kernel refuses a delete or rename outside the session's roots; the key is the builders'
+# switch. Both are fixed at this launch: bin/lib/confine-session writes the session's directory,
+# ~/.config/agent-team/confine/<task>/<the stem below>/, holding session.json, the roots (the
+# worktree's real path, its common git directory as git names it now, the session tmp
+# /tmp/agent-team-<task>, the team home among the directories no root may be in), a write-confined
+# session's role, write set and env, and the program bash, and the settings' env names that program
+# as CLAUDE_CODE_SHELL and CLAUDE_CODE_SHELL_PREFIX, so no shell runs before the domain and no
+# later call asks the environment or the worktree's own files for a root; a refusal of
+# confine-session ends the launch with its text. The env also holds RUSTUP_AUTO_INSTALL "0", so a
+# missing Rust toolchain fails instead of downloading into ~/.rustup, which is no root, and for a
+# write-confined session CLAUDE_CODE_TMPDIR, the session tmp, where Claude Code writes each call's
+# working directory file, and CHROME_DEVTOOLS_AXI_MCP_PATH, the session directory's
+# chrome-devtools-mcp.mjs, which starts the server settings/worker.json names with the session tmp
+# as its TMPDIR. Once claude --bg has printed the session's id, confine-session job records its job
+# tmp, ~/.claude/jobs/<id>/tmp, as a root; when that fails the launch stands, with a warning that
+# its commands cannot remove or rename there. A builder with "off" or no key has an env holding
+# none of them and no directory written, and ops, which has no shell, never has either. The roles'
+# hooks are in exec form (a command with "args"), which Claude Code runs without the prefix.
 # The merged settings and MCP config are generated into tasks/<task>/ (gitignored), as
 # settings.<role>.<project>.json and mcp.<role>.<project>.json for a planner, builder, reviewer or
 # topic session with a project (so a task's sessions on two projects' worktrees never share one),
@@ -990,13 +999,17 @@ substitute='walk(if type == "string" then gsub("@TEAM_CODE@"; $code) | gsub("@TA
   | gsub("@PROJECT_VISIBILITY@"; $facts.visibility) | gsub("@PROJECT_BASES@"; $facts.bases)
   | gsub("@PROJECT_ORIGINS@"; $facts.origins) else . end)'
 
-# A planner, builder, reviewer or topic session of a project whose registry entry says
-# confine = "on", and each of T0, the load check, runs its shell commands confined:
-# bin/lib/confine-session writes the session's directory here, with the worktree's real path and its
-# common git directory, read above at this launch, and the settings' env names its program as the
-# session's shell and shell prefix. Ops has no shell, and is never confined.
+# Each topic, planner and reviewer session, T0's included, runs write-confined whatever its
+# project's confine key says: bin/lib/confine-session writes the session's directory here with the
+# role's write set from bin/lib/confine-writes, resolved at this launch, so the kernel refuses its
+# shell any write outside it. A builder of a project whose registry entry says confine = "on", and
+# each of T0's, runs confined to the roots alone, the worktree's real path and its common git
+# directory, read above at this launch. The settings' env names the program as the session's shell
+# and shell prefix. Ops has no shell, and is never confined.
 confine=''
-if [[ $role != ops ]]; then
+if [[ $role == topic || $role == planner || $role == reviewer ]]; then
+  confine=writes
+elif [[ $role == builder ]]; then
   if [[ $task == T0 ]]; then
     confine=on
   elif [[ -n $launch_project ]]; then
@@ -1004,9 +1017,31 @@ if [[ $role != ops ]]; then
   fi
 fi
 shell_program='' session_dir=$HOME/.config/agent-team/confine/$task/$stem
-if [[ $confine == on ]]; then
-  shell_program=$("$code/bin/lib/confine-session" write --dir "$session_dir" --task "$task" --worktree "$worktree" \
-    --git-dir "$common_dir" --team-home "$TEAM_HOME" --home "$HOME" --session-tmp "${TEAM_SYSTEM_ROOT:-}/tmp/agent-team-$task") || exit 1
+session_tmp=${TEAM_SYSTEM_ROOT:-}/tmp/agent-team-$task write_env='{}'
+session_args=(write --dir "$session_dir" --task "$task" --worktree "$worktree" --git-dir "$common_dir"
+  --team-home "$TEAM_HOME" --home "$HOME" --session-tmp "$session_tmp")
+if [[ $confine == writes ]]; then
+  # The write set's places this launch knows: the worktree's own FETCH_HEAD as git names it, the
+  # session's name for chrome-devtools-axi's session directory, the team home's tasks/<task>/ui,
+  # each other open worktree's task directory as the ledger names them now (so one opened later is
+  # not in a running planner's set), and the Chrome server the shared settings name, which the
+  # session directory's wrapper starts with the session tmp as its TMPDIR.
+  fetch_head=$(git -C "$worktree" rev-parse --path-format=absolute --git-path FETCH_HEAD) || exit 1
+  chrome_mcp=$(jq -r --arg code "$code" '.env.CHROME_DEVTOOLS_AXI_MCP_PATH // "" | gsub("@TEAM_CODE@"; $code)' \
+    "$code/settings/worker.json") || exit 1
+  [[ -n $chrome_mcp ]] ||
+    die "$code/settings/worker.json names no CHROME_DEVTOOLS_AXI_MCP_PATH, the server a write-confined session's wrapper starts"
+  session_args+=(--role "$role" --fetch-head "$fetch_head" --axi-session "$name" --ui "$TEAM_HOME/tasks/$task/ui"
+    --chrome-mcp "$chrome_mcp")
+  task_own_dirs "$task"
+  for own_dir in "${TASK_OWN_DIRS[@]}"; do
+    [[ $own_dir == "$worktree"/* ]] || session_args+=(--task-dir "$own_dir")
+  done
+  write_env=$(jq -cn --arg tmp "$session_tmp" --arg wrapper "$session_dir/chrome-devtools-mcp.mjs" \
+    '{CLAUDE_CODE_TMPDIR: $tmp, CHROME_DEVTOOLS_AXI_MCP_PATH: $wrapper}')
+fi
+if [[ $confine == writes || $confine == on ]]; then
+  shell_program=$("$code/bin/lib/confine-session" "${session_args[@]}") || exit 1
 fi
 
 # Role settings layered on the shared worker settings; permission lists, each event's hook list
@@ -1017,7 +1052,7 @@ fi
 # reviewer get Remote Control off (see the header).
 settings=$taskdir/settings.$stem.json
 jq -s --arg code "$code" --arg task "$task" --arg taskdir "$taskdir" --arg worktree "$worktree" --arg role "$role" --arg session "$name" --argjson facts "$facts" \
-  --arg memory "$memory" --arg shell_program "$shell_program" \
+  --arg memory "$memory" --arg shell_program "$shell_program" --argjson write_env "$write_env" \
   --arg subagent_model "$subagent_model" --arg subagent_effort "$subagent_effort" \
   --argjson login_env "$login_env" --arg login_line "$login_line" '.[0] as $base | .[1] as $own
   | ($base * $own)
@@ -1038,6 +1073,7 @@ jq -s --arg code "$code" --arg task "$task" --arg taskdir "$taskdir" --arg workt
   | if $task == "T0" and $role != "ops" then .remoteControlAtStartup = false else . end
   | if $memory != "" then .autoMemoryDirectory = $memory else . end
   | if $shell_program != "" then .env += {CLAUDE_CODE_SHELL: $shell_program, CLAUDE_CODE_SHELL_PREFIX: $shell_program, RUSTUP_AUTO_INSTALL: "0"} else . end
+  | .env += $write_env
   | if $subagent_model != "" then .env += {CLAUDE_CODE_SUBAGENT_MODEL: $subagent_model} else . end
   | if $subagent_effort != "" then .env += {CLAUDE_CODE_SUBAGENT_EFFORT: $subagent_effort} else . end
   | '"$substitute"'

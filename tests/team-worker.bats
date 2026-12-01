@@ -31,6 +31,12 @@ EOF
   fake_process 4242 1 - claude --bg
   # A reading of the machine with room for every launch, so team-capacity admit takes none.
   capacity_room $((16 * 1073741824))
+  # The state a machine that has run a stack, an admission and a heavy suite has, which a planner's and a
+  # reviewer's write set names (bin/lib/confine-writes), so their launches leave none of it out.
+  mkdir -p "$HOME/.local/state/agent-team/stacks"
+  : >"$HOME/.local/state/agent-team/stacks.lock"
+  : >"$HOME/.local/state/agent-team/heavy.lock"
+: >"$HOME/.local/state/agent-team/capacity.lock"
 }
 
 # The claude calls that started a session, one JSON array each.
@@ -146,7 +152,7 @@ fake_checkout() {
   copy_bin "$code/bin"
   echo "You plan." >"$code/roles/planner.md"
   cat >"$code/settings/worker.json" <<'JSON'
-{"disableClaudeAiConnectors": true, "env": {"A": "worker", "B": "worker"},
+{"disableClaudeAiConnectors": true, "env": {"A": "worker", "B": "worker", "CHROME_DEVTOOLS_AXI_MCP_PATH": "@TEAM_CODE@/chrome.js"},
  "permissions": {"deny": ["Bash(git clean*)", "Bash(gh pr merge*)"], "allow": ["Read"]},
  "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "@TEAM_CODE@/bin/hooks/w"}]}],
    "Stop": [{"hooks": [{"type": "command", "command": "s"}]}]}}
@@ -714,9 +720,14 @@ base_link() {
   open_task T7
   run_fake T7 planner "$wt1" -- go
   assert_equal "$status" "0"
-  assert_equal "$(jq -cS . "$TEAM_HOME/tasks/T7/settings.planner.proj.json")" "$(jq -cnS --arg code "$code" --arg memory "$TEAM_HOME/memory/proj" '{
+  # A planner is write-confined, so its env adds its session directory's two programs, the
+  # session tmp and no rustup install to the files' own.
+  assert_equal "$(jq -cS . "$TEAM_HOME/tasks/T7/settings.planner.proj.json")" "$(jq -cnS --arg code "$code" --arg memory "$TEAM_HOME/memory/proj" \
+    --arg dir "$HOME/.config/agent-team/confine/T7/planner.proj" --arg tmp "$TEAM_SYSTEM_ROOT/tmp/agent-team-T7" '{
     autoMemoryDirectory: $memory, worktree: {bgIsolation: "none"},
-    disableClaudeAiConnectors: true, env: {A: "worker", B: "planner"},
+    disableClaudeAiConnectors: true, env: {A: "worker", B: "planner", CLAUDE_CODE_SHELL: "\($dir)/bash",
+      CLAUDE_CODE_SHELL_PREFIX: "\($dir)/bash", RUSTUP_AUTO_INSTALL: "0", CLAUDE_CODE_TMPDIR: $tmp,
+      CHROME_DEVTOOLS_AXI_MCP_PATH: "\($dir)/chrome-devtools-mcp.mjs"},
     permissions: {deny: ["Bash(git clean*)", "Bash(gh pr merge*)", "Bash(git push*)"], allow: ["Read", "Edit"]},
     hooks: {PreToolUse: [{matcher: "Bash", hooks: [{type: "command", command: "\($code)/bin/hooks/w"}]},
         {hooks: [{type: "command", command: "\($code)/bin/hooks/x \($code)"}]}],
@@ -1811,54 +1822,202 @@ reviewer.proj"
   session_written T7 builder.proj "$wt1" 4f2a9c1e
 }
 
-@test "a refusal of confine-session ends the launch with its text, and a job tmp that cannot be recorded is a warning" {
-  registry --first 'confine = "on"' proj other
+@test "a refusal of confine-session ends the launch with its text, and a job tmp that cannot be recorded is a warning, for a builder and a write-confined reviewer" {
   open_task T7
-  local dir
-  dir=$(session_directory T7 builder.proj)
-  mkdir -p "$HOME/.config/agent-team" "$HOME/elsewhere"
-  ln -s "$HOME/elsewhere" "$HOME/.config/agent-team/confine"
-  run_bin -1 team-worker T7 builder "$wt1" -- go
-  assert_equal "$output" "confine-session: $HOME/.config/agent-team/confine is a link, no directory or another user's"
-  assert_equal "$(stub_calls claude)" ""
-  [[ -z $(ls -A "$HOME/elsewhere") ]]
-  rm "${HOME:?}/.config/agent-team/confine"
   # The session is running by the time its id is known, so the launch stands: here the session
   # file is gone by then, a directory in its place.
-  echo "$dir/session.json" >"$STUB_FIXTURES/session-file"
   stub_script claude <<'EOF'
-if [[ $1 == agents ]]; then echo '[{"id": "4f2a9c1e", "name": "T7-builder", "pid": 4242}]'; exit 0; fi
+if [[ $1 == agents ]]; then jq -cn --arg name "$(<"$STUB_FIXTURES/name")" '[{id: "4f2a9c1e", name: $name, pid: 4242}]'; exit 0; fi
 file=$(<"$STUB_FIXTURES/session-file")
 rm -f "${file:?}" && mkdir "$file"
 echo "Started background session 4f2a9c1e (${*: -2:1}). Attach with: claude attach 4f2a9c1e"
 EOF
-  run --separate-stderr "$REPO_ROOT/bin/team-worker" T7 builder "$wt1" -- go
-  assert_equal "$status" 0
-  assert_equal "$output" 4f2a9c1e
-  assert_contains "$stderr" "team-worker: warning: could not record T7-builder's job tmp ($dir/session.json is no session file of this user's), so its commands cannot remove or rename there"
+  # A builder confined by its project's key, a reviewer whatever the key says.
+  registry --first 'confine = "on"' proj other
+  local role dir
+  mkdir -p "$HOME/.config/agent-team" "$HOME/elsewhere"
+  ln -s "$HOME/elsewhere" "$HOME/.config/agent-team/confine"
+  for role in builder reviewer; do
+    run_bin -1 team-worker T7 "$role" "$wt1" -- go
+    assert_equal "$output" "confine-session: $HOME/.config/agent-team/confine is a link, no directory or another user's"
+    assert_equal "$(stub_calls claude)" ""
+    [[ -z $(ls -A "$HOME/elsewhere") ]]
+    registry proj other
+  done
+  rm "${HOME:?}/.config/agent-team/confine"
+  registry --first 'confine = "on"' proj other
+  for role in builder reviewer; do
+    dir=$(session_directory T7 "$role.proj")
+    echo "$dir/session.json" >"$STUB_FIXTURES/session-file"
+    echo "T7-$role" >"$STUB_FIXTURES/name"
+    run --separate-stderr "$REPO_ROOT/bin/team-worker" T7 "$role" "$wt1" -- go
+    assert_equal "$status" 0
+    assert_equal "$output" 4f2a9c1e
+    assert_contains "$stderr" "team-worker: warning: could not record T7-$role's job tmp ($dir/session.json is no session file of this user's), so its commands cannot remove or rename there"
+    registry proj other
+  done
 }
 
-@test "a project with confine off or no confine key renders no shell, prefix or rustup switch, and writes no session directory" {
+@test "a builder of a project with confine off or no confine key renders no shell, prefix or rustup switch, and writes no session directory" {
   open_task T7
   run_bin -0 team-worker T7 builder "$wt1" -- go
   assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
   registry --first 'confine = "off"' proj other
-  run_bin -0 team-worker T7 reviewer "$wt1" -- go
-  assert_equal "$(confinement "$(generated settings reviewer)")" "$UNCONFINED"
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
   registry --first 'confine = "on"' other proj
-  run_bin -0 team-worker T7 planner "$wt1" -- go
-  assert_equal "$(confinement "$(generated settings planner)")" "$UNCONFINED"
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
+  # Claude Code's temp directory is its own, and axi starts the shared settings' server.
+  assert_equal "$(jq -c '[.env.CLAUDE_CODE_TMPDIR, .env.CHROME_DEVTOOLS_AXI_MCP_PATH]' "$(generated settings builder)")" \
+    "$(jq -cn --arg server "$REPO_ROOT/servers/node_modules/chrome-devtools-mcp/build/src/bin/chrome-devtools-mcp.js" '[null, $server]')"
   [[ ! -e $HOME/.config/agent-team/confine ]]
+}
+
+# pairs <kind> <path>...: the write entries, as a session file lists them.
+pairs() {
+  jq -cn '$ARGS.positional as $words | [range(0; $words | length; 2) | {kind: $words[.], path: $words[. + 1]}]' --args "$@"
+}
+
+# The write set of <role>'s launch named <session> on proj's $wt1 for T7, as bin/lib/confine-writes
+# resolves for it, with the other task directories given: role_writes <role> <session> [<task dir>...]
+role_writes() {
+  local wt git tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-T7 state=$HOME/.local/state/agent-team entries dir
+  wt=$(realpath "$wt1")
+  git=$(realpath "$(git -C "$wt1" rev-parse --path-format=absolute --git-common-dir)")
+  entries=(dir "$wt/.scratch" dir "$tmp" file /dev/null tree /proc dir "$HOME/.chrome-devtools-axi/sessions/$2")
+  if [[ $1 == planner ]]; then
+    for dir in "${@:3}"; do entries+=(dir "$dir"); done
+  fi
+  [[ $1 == reviewer ]] || entries+=(dir "$TEAM_HOME/tasks/T7/ui")
+  [[ $1 == topic ]] || entries+=(dir "$wt" file "$git/worktrees/1/FETCH_HEAD" dir "$git/objects" dir "$git/refs/remotes"
+    dir "$git/refs/tags" dir "$git/logs/refs/remotes" dir "$state/stacks" dir "$state/capacity" file "$state/stacks.lock"
+    file "$state/capacity.lock" file "$state/heavy.lock")
+  pairs "${entries[@]}"
+}
+
+# Holds the launch of <role> with the generated files' <stem> to the write domain: the shell and
+# prefix as any confined launch's, the session file as session_written holds it with the role,
+# <writes> and the role's env, the session tmp as Claude Code's temp directory, and axi's server
+# the session directory's wrapper of the shared settings' one: write_confined <role> <stem> <writes>
+write_confined() {
+  local dir settings=$TEAM_HOME/tasks/T7/settings.$2.json tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-T7 env='{}'
+  dir=$(session_directory T7 "$2")
+  assert_equal "$(confinement "$settings")" "$(confined_as T7 "$2")"
+  session_written T7 "$2" "$wt1" 4f2a9c1e
+  [[ $1 == topic ]] || env=$(jq -cn --arg tmp "$tmp" --arg home "$HOME" '{XDG_CACHE_HOME: "\($tmp)/cache",
+    npm_config_cache: "\($tmp)/cache/npm", npm_config_store_dir: "\($tmp)/cache/pnpm-store", GOMODCACHE: "\($tmp)/cache/go-mod",
+    CARGO_HOME: "\($tmp)/cache/cargo", PIP_CACHE_DIR: "\($tmp)/cache/pip", UV_CACHE_DIR: "\($tmp)/cache/uv", RUSTC_WRAPPER: "",
+    CODEGRAPH_TELEMETRY: "0", DO_NOT_TRACK: "1", PLAYWRIGHT_BROWSERS_PATH: "\($home)/.cache/ms-playwright",
+    RUSTUP_HOME: "\($home)/.rustup"}')
+  assert_equal "$(jq -c '[.role, .writes, .env // {}]' "$dir/session.json")" "$(jq -cn --arg role "$1" --argjson writes "$3" \
+    --argjson env "$env" '[$role, $writes, $env]')"
+  assert_equal "$(jq -c '[.env.CLAUDE_CODE_TMPDIR, .env.CHROME_DEVTOOLS_AXI_MCP_PATH]' "$settings")" \
+    "$(jq -cn --arg tmp "$tmp" --arg wrapper "$dir/chrome-devtools-mcp.mjs" '[$tmp, $wrapper]')"
+  assert_equal "$(stat -c %a "$dir/chrome-devtools-mcp.mjs")" 400
+  grep -Fq "process.env.TMPDIR = '$tmp';" "$dir/chrome-devtools-mcp.mjs"
+  grep -Fq "pathToFileURL('$REPO_ROOT/servers/node_modules/chrome-devtools-mcp/build/src/bin/chrome-devtools-mcp.js')" "$dir/chrome-devtools-mcp.mjs"
+}
+
+@test "a topic, planner and reviewer of a project with confine off each run write-confined: their role's write set, Claude Code's temp directory and axi's server in the session's own places" {
+  registry --first 'confine = "off"' proj other
+  open_task T7
+  local role
+  for role in planner reviewer; do
+    run_bin -0 --separate-stderr team-worker T7 "$role" "$wt1" -- go
+    assert_equal "$(notes "$stderr")" ""
+    write_confined "$role" "$role.proj" "$(role_writes "$role" "T7-$role")"
+  done
+  # The places the launch made for the set: the task directory, the session tmp and its caches,
+  # axi's session directory, the task's ui/ and the worktree's FETCH_HEAD, each but the file mode 700.
+  local made
+  for made in "$wt1/.scratch" "$TEAM_SYSTEM_ROOT/tmp/agent-team-T7" "$TEAM_SYSTEM_ROOT/tmp/agent-team-T7/cache" \
+    "$HOME/.chrome-devtools-axi/sessions/T7-planner" "$TEAM_HOME/tasks/T7/ui"; do
+    assert_equal "$(stat -c '%F %a' "$made")" "directory 700"
+  done
+  [[ -f $(git -C "$wt1" rev-parse --path-format=absolute --git-path FETCH_HEAD) ]]
+  # On a kernel that holds writes, the planner's program writes its task directory, its ui/ and the
+  # worktree, and is refused the box above the worktree.
+  if (($(python3 -I "$REPO_ROOT/bin/lib/confine.py" --abi) >= 3)); then
+    run "$(session_directory T7 planner.proj)/bash" \
+      "echo a >$wt1/.scratch/in; echo b >$TEAM_HOME/tasks/T7/ui/in; echo c >$wt1/in; echo d >$HOME/slots/out"
+    [[ $status -ne 0 && $output == *"Permission denied"* ]]
+    [[ -f $wt1/.scratch/in && -f $TEAM_HOME/tasks/T7/ui/in && -f $wt1/in && ! -e $HOME/slots/out ]]
+  fi
+  # And with no confine key, the topic of a topic task.
+  registry proj other
+  : >"$TEAM_HOME/ledger.jsonl"
+  open_topic T7
+  run_bin -0 team-worker T7 topic "$wt1" -- go
+  write_confined topic topic.proj "$(role_writes topic T7-topic)"
+  # A builder beside them keeps the key's word, here none.
+  open_task T7
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
+  assert_equal "$(ls "$HOME/.config/agent-team/confine/T7")" "planner.proj
+reviewer.proj
+topic.proj"
+}
+
+@test "a planner's other task directories are each other open worktree's, as the ledger names them at the launch" {
+  local other own
+  other=$(make_repo other)
+  git -C "${other:?}" worktree add -q -b chore/T7-two "$HOME/slots/other/1"
+  mkdir -p "$HOME/slots/other/1/.scratch/task"
+  own=$(realpath "$HOME/slots/other/1/.scratch/task")
+  open_task T7
+  # One worktree: no other task directory.
+  run_bin -0 team-worker T7 planner "$wt1" -- go
+  write_confined planner planner.proj "$(role_writes planner T7-planner)"
+  # The task adds a second project's worktree: the next launch takes its task directory, but not
+  # its own worktree's, which its .scratch holds; a reviewer takes none.
+  ledger_line --arg wt "$HOME/slots/other/1" '{ts: (now | todate), task: "T7", event: "worktree-added",
+    project: "other", branch: "chore/T7-two", base: "main", base_sha: "0123456", worktree: $wt}'
+  run_bin -0 team-worker T7 planner "$wt1" -- go
+  write_confined planner planner.proj "$(role_writes planner T7-planner "$own")"
+  run_bin -0 team-worker T7 reviewer "$wt1" -- go
+  write_confined reviewer reviewer.proj "$(role_writes reviewer T7-reviewer)"
+  # From the second worktree, the first's task directory is the other one, once it is there.
+  run_bin -0 --separate-stderr team-worker T7 planner "$HOME/slots/other/1" -- go
+  assert_contains "$stderr" "confine-session: left $(realpath "$wt1")/.scratch/task out of the planner's write set, since it is missing"
+  mkdir "$wt1/.scratch/task"
+  run_bin -0 team-worker T7 planner "$HOME/slots/other/1" -- go
+  assert_equal "$(jq -c '[.writes[] | select(.path | endswith("/.scratch/task")) | .path]' \
+    "$(session_directory T7 planner.other)/session.json")" "$(jq -cn --arg dir "$(realpath "$wt1")/.scratch/task" '[$dir]')"
+}
+
+@test "a shared settings file naming no Chrome server refuses a write-confined launch, nothing started or logged" {
+  fake_checkout
+  jq 'del(.env.CHROME_DEVTOOLS_AXI_MCP_PATH)' "$code/settings/worker.json" >"$code/w.json"
+  mv "$code/w.json" "$code/settings/worker.json"
+  open_task T7
+  run_fake T7 planner "$wt1" -- go
+  assert_equal "$status" 1
+  assert_equal "$output" "team-worker: $code/settings/worker.json names no CHROME_DEVTOOLS_AXI_MCP_PATH, the server a write-confined session's wrapper starts"
+  assert_equal "$(bg_calls)" ""
+  assert_equal "$(launches)" ""
+}
+
+# What a T0 launch with the generated files' <stem> confines its writes to, as JSON: the session
+# file's role and whether it names a write set, and Claude Code's temp directory: t0_writes <stem>
+t0_writes() {
+  jq -c --slurpfile settings "$TEAM_HOME/tasks/T0/settings.$1.json" '[.role, has("writes"), $settings[0].env.CLAUDE_CODE_TMPDIR]' \
+    "$(session_directory T0 "$1")/session.json"
 }
 
 @test "T0, the load check, is always confined but for ops, whatever its project says or with none" {
   ops_stub
-  local role
-  for role in planner builder reviewer; do
+  local role tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-T0
+  for role in topic planner builder reviewer; do
     run_bin -0 team-worker T0 "$role" "$wt1" -- go
     assert_equal "$(confinement "$TEAM_HOME/tasks/T0/settings.$role.proj.json")" "$(confined_as T0 "$role.proj")"
     session_written T0 "$role.proj" "$wt1" "${lines[-1]}"
   done
+  # Its topic, planner and reviewer are write-confined, its builder to the roots alone.
+  for role in topic planner reviewer; do
+    assert_equal "$(t0_writes "$role.proj")" "$(jq -cn --arg role "$role" --arg tmp "$tmp" '[$role, true, $tmp]')"
+  done
+  assert_equal "$(t0_writes builder.proj)" '[null,false,null]'
   run_bin -0 team-worker T0 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
   assert_equal "$(confinement "$TEAM_HOME/tasks/T0/settings.ops.json")" "$UNCONFINED"
   # A worktree of no registered project is confined too.
@@ -1868,6 +2027,9 @@ EOF
   run_bin -0 team-worker T0 builder "$HOME/slots/loose/1" -- go
   assert_equal "$(confinement "$TEAM_HOME/tasks/T0/settings.builder.json")" "$(confined_as T0 builder)"
   session_written T0 builder "$HOME/slots/loose/1" "${lines[-1]}"
+  run_bin -0 team-worker T0 reviewer "$HOME/slots/loose/1" -- go
+  session_written T0 reviewer "$HOME/slots/loose/1" "${lines[-1]}"
+  assert_equal "$(t0_writes reviewer)" "$(jq -cn --arg tmp "$tmp" '["reviewer", true, $tmp]')"
 }
 
 @test "every hook of a worker role's settings is in exec form, which Claude Code runs without the shell prefix" {
