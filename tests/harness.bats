@@ -58,8 +58,22 @@ setup() {
 }
 
 @test "the sandbox's git config is the file git config --global writes" {
-  assert_equal "$(cat "$HOME/.gitconfig")" "$(printf '[user]\n\tname = Team Test\n\temail = team-test@example.invalid\n[init]\n\tdefaultBranch = main\n[advice]\n\tdetachedHead = false')"
-  assert_equal "$(git config --global --list)" "$(printf '%s\n' user.name='Team Test' user.email=team-test@example.invalid init.defaultbranch=main advice.detachedhead=false)"
+  assert_equal "$(cat "$HOME/.gitconfig")" "$(printf '[user]\n\tname = Team Test\n\temail = team-test@example.invalid\n[init]\n\tdefaultBranch = main\n[advice]\n\tdetachedHead = false\n[maintenance]\n\tauto = false')"
+  assert_equal "$(git config --global --list)" "$(printf '%s\n' user.name='Team Test' user.email=team-test@example.invalid init.defaultbranch=main advice.detachedhead=false maintenance.auto=false)"
+}
+
+# git's automatic maintenance detaches and writes on after the git command that started it has
+# returned, so a test that reads each file of a repository could list one that is then gone.
+@test "a commit, a push received and a fetch in the sandbox start no automatic git maintenance" {
+  local repo=$BATS_TEST_TMPDIR/repo bare=$BATS_TEST_TMPDIR/bare.git
+  git init -q "${repo:?}"
+  git init -q --bare "${bare:?}"
+  GIT_TRACE=1 run -0 git -C "${repo:?}" commit --allow-empty -m one
+  [[ $output != *"maintenance run"* ]] || { echo "$output" >&2; return 1; }
+  GIT_TRACE=1 run -0 git -C "${repo:?}" push "$bare" main
+  [[ $output != *"maintenance run"* ]] || { echo "$output" >&2; return 1; }
+  GIT_TRACE=1 run -0 git -C "${bare:?}" fetch "$repo" main
+  [[ $output != *"maintenance run"* ]] || { echo "$output" >&2; return 1; }
 }
 
 @test "the sandbox's systemd-run runs the command after --, or fails as a refused scope" {
