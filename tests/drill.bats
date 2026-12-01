@@ -7,8 +7,9 @@
 # commit made; laptop (make_machine) is the machine the team moves to. claude, gh, curl and op
 # are the sandbox's stubs (claude keeps each machine's sessions under its own HOME), and
 # team-resume's doctor is a stub that passes (TEAM_DOCTOR): the doctor's own lines are tests/team-doctor*.bats', and the crash test runs the
-# real one on home-pc for its salvage lines. The commands run with the worker login off: setup's
-# from login_off_checkout's copy, run_bin's after it from code_checkout's.
+# real one on home-pc for its salvage lines. The commands run with the worker login off: setup's,
+# and every $REPO_ROOT/bin call, from login_off_checkout's copy, run_bin's after setup from
+# code_checkout's.
 # Scenarios: a clean handoff and resume, one of a task with a ticket worktree whose builder
 # --fill relaunches on the other machine, the shutdown (team-handoff --here, then team-resume on
 # the same machine after the restart), the records rewrite's cutover (sops/records-rewrite.md)
