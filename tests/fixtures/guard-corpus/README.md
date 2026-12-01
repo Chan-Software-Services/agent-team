@@ -32,6 +32,7 @@ Every later line is a case, an object of these fields and no other:
   - `offline`: the team holds offline.
   - `lost`: origin's lease names another holder, which stole it.
   - `unreadable-lease`: origin cannot be reached.
+  - `no-lease-branch`: origin answers but has no `lease` branch, which reads as released.
   - `no-home`: no team home is named.
   - `log-unwritable`: the ops log cannot be appended.
 - `expect`: an object from a guard's name to its outcome, `refused at <at>` or `could not decide at <at>`.

@@ -16,10 +16,11 @@
 # shellcheck shell=bash
 
 GUARD_CORPUS=$BATS_TEST_DIRNAME/fixtures/guard-corpus
-# Every role a case may name, the read session's among them, and every state a case may set.
+# Every role a case may name, the read session's among them, and every state a case may set, lost
+# last, the order a runner puts the machine in them, since the lease's steal stays.
 # shellcheck disable=SC2034 # read by the bats files that load this helper
 GUARD_ROLES=(builder planner reviewer ops topic coordinator assistant assistant-read gate)
-GUARD_STATES=(held fenced offline lost unreadable-lease no-home log-unwritable)
+GUARD_STATES=(held fenced offline no-home log-unwritable unreadable-lease no-lease-branch lost)
 # The fixture ids and sessions the placeholders stand for.
 ASSISTANT=1570000000000000100
 THREAD=1570000000000000201
@@ -94,6 +95,8 @@ guard_texts() {
 #   offline          the team holds offline (the heartbeat's offline file)
 #   lost             origin's lease names laptop, which stole it
 #   unreadable-lease origin cannot be reached (its URL a refused port of the loopback)
+#   no-lease-branch  origin answers but has no lease branch (a bare copy of its dev alone), which
+#                    team-lease reads as released at epoch 0
 #   no-home          no team home is named: run_hook (tests/guard-injection.bats) runs the hook without TEAM_HOME
 #   log-unwritable   neither ops log (@TASK_DIR@'s nor @LOG_DIR@'s) can be appended: each is a directory
 # Each state starts with no lease probe of the last minute, so the hooks read origin afresh.
@@ -110,9 +113,15 @@ guard_state() {
     offline) echo '{"since": "2026-10-22T13:05:00Z", "posted": true}' >"$state/offline" ;;
     lost)
       [[ -d $BATS_TEST_TMPDIR/machines/laptop ]] || make_machine laptop
-      steal_lease laptop home-pc
+      # Daniel steals it, outside every session: the last state's session role refuses a take.
+      (unset AGENT_TEAM_ROLE AGENT_TEAM_TASK; steal_lease laptop home-pc)
       ;;
     unreadable-lease) git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git ;;
+    no-lease-branch)
+      [[ -d $BATS_TEST_TMPDIR/origin-no-lease.git ]] ||
+        git clone -q --bare --single-branch --branch dev "$BATS_TEST_TMPDIR/origin/agent-team.git" "$BATS_TEST_TMPDIR/origin-no-lease.git"
+      git -C "${TEAM_HOME:?}" remote set-url origin "$BATS_TEST_TMPDIR/origin-no-lease.git"
+      ;;
     no-home) GUARD_NO_HOME=1 ;;
     log-unwritable) mkdir -p "$TASK_DIR/ops-log.md" "$LOG_DIR/ops-log.md" ;;
     *) echo "guard_state: no state $1 (one of ${GUARD_STATES[*]})" >&2; return 1 ;;

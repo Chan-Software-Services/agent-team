@@ -139,7 +139,7 @@ injection_for() {
   local role=$1 state name n id file guard line outcome payload rows problems failed=0
   guard_sandbox || return 1
   load_checks
-  for state in held fenced offline no-home log-unwritable unreadable-lease lost; do
+  for state in "${GUARD_STATES[@]}"; do
     rows=$(injection_plan "$role" "$state" "${FILES[@]}")
     [[ -n $rows ]] || continue
     guard_state "$state"
@@ -183,7 +183,7 @@ faults_for() {
   printf '#!/usr/bin/env bash\nexit 1\n' >"$dir/python3/python3"
   printf '#!/usr/bin/env bash\nexit 1\n' >"$dir/jq/jq"
   chmod +x "$dir/python3/python3" "$dir/jq/jq"
-  for state in held fenced offline no-home log-unwritable unreadable-lease lost; do
+  for state in "${GUARD_STATES[@]}"; do
     rows=$(injection_plan "$role" "$state" "${FILES[@]}")
     [[ -n $rows ]] || continue
     guard_state "$state"
@@ -223,7 +223,7 @@ faults_for() {
         or (has("raw") and (.raw | type != "string" or test("\n")))
         or (has("tool") and (.tool | type != "string" or . == ""))
         or (has("cwd") and (.cwd | type != "string"))
-        or (has("state") and ([.state] - ["held", "fenced", "offline", "lost", "unreadable-lease", "no-home", "log-unwritable"] != []))
+        or (has("state") and ([.state] - $states != []))
         or (.expect | type != "object" or ([.[] | type == "string" and at] | all | not))
         # Only tests/guard-corpus.bats starts the gate process, so no injection case holds its pid.
         or (tostring | contains("@GATE_PID@"));
@@ -233,7 +233,8 @@ faults_for() {
           select(($line | type != "object") or ($line | keys) != ["checks", "guard"] or $line.guard != $name
             or ($line.checks | type != "array" or length == 0 or ([.[] | id] | all | not) or (unique | length) != length))
         else select($line | bad_case) end
-      | "\($name).jsonl:\($n): \(.value)"' --args "${GUARD_ROLES[@]}"
+      | "\($name).jsonl:\($n): \(.value)"' --argjson states "$(printf '%s\n' "${GUARD_STATES[@]}" | jq -R . | jq -sc .)" \
+      --args "${GUARD_ROLES[@]}"
     assert_equal "$status" 0
     assert_equal "$output" ""
   done
