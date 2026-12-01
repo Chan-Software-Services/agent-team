@@ -6,8 +6,9 @@
 # assistant's git push, team-assistant and team-current then too, a worker's git push when fenced,
 # and a worker's git push, gh and team-thread wait, and the assistant's git push and gh, while the
 # team holds offline. A call the lease decides is refused, could not decide at lease, when the
-# hook cannot read the lease: origin unreachable, no origin remote, no machine name, or a lease
-# commit it cannot fetch or show. Every refusal ends with its checks line (bin/lib/guard.sh), which
+# hook cannot read the lease: origin unreachable, no origin remote, no machine name, a lease
+# commit it cannot fetch or show, a lease it cannot judge, or, with origin naming this machine, a
+# lease record that exists but cannot be read. Every refusal ends with its checks line (bin/lib/guard.sh), which
 # guard_run moves to checks. home-pc holds the lease on a bare origin; laptop is the other machine.
 
 load helpers/common
@@ -220,6 +221,37 @@ lease_decided_refused() {
   reply -2
   assert_equal "$stderr" "$(unread "its lease commit $(git -C "${BATS_TEST_TMPDIR:?}/origin/agent-team.git" rev-parse --short=12 lease) could not be judged (jq exited 5)" home-pc "report it as BLOCKED and do not reach it another way.")"
   assert_equal "$checks" "lease-fence checks: arguments, input, lease; could not decide at lease."
+}
+
+@test "a lease record that exists but cannot be read is refused, could not decide at lease; with no record the holder named decides" {
+  # The record names an older epoch than origin's, so the lease is read as lost.
+  jq -c '.epoch = 0 | .commit = ""' "$state/lease.json" >"$state/lease.json.new"
+  mv "$state/lease.json.new" "$state/lease.json"
+  reply -2
+  assert_equal "$checks" "lease-fence checks: arguments, input, lease; refused at lease:post."
+  # The record's read failing is no record to judge by, so the hook cannot decide.
+  fails_on_call jq agent-team/lease.json
+  reply -2
+  assert_equal "$stderr" "$(unread "this machine's lease record $state/lease.json could not be read" home-pc "report it as BLOCKED and do not reach it another way.")"
+  assert_equal "$checks" "lease-fence checks: arguments, input, lease; could not decide at lease."
+  # A damaged record, and one that is not an object, are refused the same way.
+  rm "$BATS_TEST_TMPDIR/stubs/jq"
+  printf '{"holder": "home-pc", "ep' >"$state/lease.json"
+  reply -2
+  assert_equal "$checks" "lease-fence checks: arguments, input, lease; could not decide at lease."
+  echo '[]' >"$state/lease.json"
+  reply -2
+  assert_equal "$checks" "lease-fence checks: arguments, input, lease; could not decide at lease."
+  # No record at all is a reading: the holder origin names decides, and it is this machine.
+  rm "$state/lease.json"
+  reply -0
+  # Origin naming another holder is refused as lost, whatever the record.
+  steal_lease laptop home-pc
+  echo '[]' >"$state/lease.json"
+  age_probe 61
+  reply -2
+  assert_contains "$stderr" "home-pc no longer holds the lease: origin names laptop (held, epoch 2)"
+  assert_equal "$checks" "lease-fence checks: arguments, input, lease; refused at lease:post."
 }
 
 @test "a reachable origin with no lease branch reads as released, and a call the lease decides passes in silence" {
