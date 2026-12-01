@@ -263,7 +263,7 @@ So a ruleset holds the worker login off each `dev` and `main`, in one of two way
   GitHub holds such a merge no further: the team's other merge rules there are `team-merge`'s.
 
 Classic protection's "Restrict who can push to matching branches" is not used: the doctor and the probe read rulesets alone.
-The doctor's `worker login` line passes a branch when GitHub, asked as the worker login, says it can never bypass an update rule on it, or, on a queued base, any of those three rules, and names each base it passes the second way.
+The doctor's `worker login` line passes a branch when GitHub, asked as the worker login, says it can never bypass an update rule on it, or, on a queued base, any of those three rules, and, when the line passes, names each base it passed the second way.
 Conventioner's `dev` has a merge queue, and its `agent-review` is not yet the App's check, so its update ruleset 28442483 is not turned off yet.
 Once the reviewer App posts that check there and `dev`'s ruleset 27548362 pins it, the pinned check takes its place, and 28442483 is turned off, before Conventioner's next merge into `dev`.
 
