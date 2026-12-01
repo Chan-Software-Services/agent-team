@@ -699,7 +699,6 @@ dependencies = [
  "clap",
  "serde",
  "serde_json",
- "team-clock",
  "team-core",
  "team-model",
  "team-platform",

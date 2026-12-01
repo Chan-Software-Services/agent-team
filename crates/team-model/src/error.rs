@@ -77,6 +77,14 @@ pub enum Reason {
     EmptySchedule,
     EffectDoneAlready(String),
     EffectNoClaimStanding(String),
+    NotAJsonObject(String),
+    NotOneJsonObject(String),
+    EventRefused(Vec<String>),
+    LifecycleRefused(Vec<String>),
+    LedgerLockHeld(Option<Duration>),
+    LedgerTorn(u64),
+    LedgerUnwritable(PathBuf),
+    NoPlatformAdapter(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -229,6 +237,42 @@ impl fmt::Display for Reason {
             Reason::EffectDoneAlready(key) => write!(formatter, "effect {key} is done already"),
             Reason::EffectNoClaimStanding(key) => {
                 write!(formatter, "effect {key} has no claim standing")
+            }
+            Reason::NotAJsonObject(input) => {
+                write!(formatter, "not a JSON object for the ledger: {input}")
+            }
+            Reason::NotOneJsonObject(input) => {
+                write!(formatter, "not one JSON object for the ledger: {input}")
+            }
+            Reason::EventRefused(problems) => {
+                write!(
+                    formatter,
+                    "refusing a ledger event: {}",
+                    problems.join("; ")
+                )
+            }
+            Reason::LifecycleRefused(problems) => write!(
+                formatter,
+                "refusing a ledger event: lifecycle: {}",
+                problems.join("; ")
+            ),
+            Reason::LedgerLockHeld(Some(wait)) => write!(
+                formatter,
+                "could not take the ledger's lock within {}",
+                Wait(*wait)
+            ),
+            Reason::LedgerLockHeld(None) => formatter.write_str("could not take the ledger's lock"),
+            Reason::LedgerTorn(byte) => write!(
+                formatter,
+                "the ledger's last line is torn at byte {byte}: append nothing until it is mended by hand"
+            ),
+            Reason::LedgerUnwritable(lock) => write!(
+                formatter,
+                "could not append the event to the ledger under its lock, {}",
+                lock.display()
+            ),
+            Reason::NoPlatformAdapter(os) => {
+                write!(formatter, "no platform adapter for {os} until step 7")
             }
         }
     }
@@ -470,6 +514,45 @@ mod tests {
             (
                 Reason::EffectNoClaimStanding("merge T1 pr-1".to_owned()),
                 "effect merge T1 pr-1 has no claim standing",
+            ),
+            (
+                Reason::NotAJsonObject("[1]".to_owned()),
+                "not a JSON object for the ledger: [1]",
+            ),
+            (
+                Reason::NotOneJsonObject("{} {}".to_owned()),
+                "not one JSON object for the ledger: {} {}",
+            ),
+            (
+                Reason::EventRefused(vec![
+                    "missing ts".to_owned(),
+                    "queued needs task".to_owned(),
+                ]),
+                "refusing a ledger event: missing ts; queued needs task",
+            ),
+            (
+                Reason::LifecycleRefused(vec!["a".to_owned(), "b".to_owned()]),
+                "refusing a ledger event: lifecycle: a; b",
+            ),
+            (
+                Reason::LedgerLockHeld(Some(Duration::from_secs(1))),
+                "could not take the ledger's lock within 1s",
+            ),
+            (
+                Reason::LedgerLockHeld(None),
+                "could not take the ledger's lock",
+            ),
+            (
+                Reason::LedgerTorn(812),
+                "the ledger's last line is torn at byte 812: append nothing until it is mended by hand",
+            ),
+            (
+                Reason::LedgerUnwritable(PathBuf::from("/r/ledger.jsonl.lock")),
+                "could not append the event to the ledger under its lock, /r/ledger.jsonl.lock",
+            ),
+            (
+                Reason::NoPlatformAdapter("macos".to_owned()),
+                "no platform adapter for macos until step 7",
             ),
         ];
         for (reason, words) in cases {

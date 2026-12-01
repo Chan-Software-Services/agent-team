@@ -1,1 +1,415 @@
+use std::collections::HashMap;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
+use serde::Serialize;
+use serde_json::ser::Formatter;
+use serde_json::{Map, Value};
+use team_model::chain;
+use team_model::contract::CONTRACT;
+use team_model::error::{Error, FileAction, Reason};
+use team_model::lifecycle::{LifecycleReport, TABLE};
+use team_model::plan::Plan;
+use team_model::upcast::CURRENT_VERSION;
+use team_platform::Platform;
+
+pub const LEDGER: &str = "ledger.jsonl";
+
+pub const LOCK: &str = "ledger.jsonl.lock";
+
+pub const LIFECYCLE_FROM_SETTING: &str = "TEAM_LIFECYCLE_FROM";
+
+pub const TAIL_BYTES: u64 = 64 * 1024;
+
+const NOT_JSON: &str = "not JSON";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Appended {
+    pub push: bool,
+    pub inbox: bool,
+    pub task: String,
+    pub kind: String,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BadLine {
+    pub line: usize,
+    pub problems: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ContractReport {
+    pub total: usize,
+    pub bad: Vec<BadLine>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TaskFold {
+    pub task: String,
+    pub lifecycle: Value,
+    pub plan_approval: Value,
+}
+
+#[must_use]
+pub fn ledger_path(home: &Path) -> PathBuf {
+    home.join(LEDGER)
+}
+
+#[must_use]
+pub fn lock_path(home: &Path) -> PathBuf {
+    home.join(LOCK)
+}
+
+#[must_use]
+pub fn lifecycle_from(setting: Option<&str>) -> Option<&str> {
+    match setting {
+        Some("null") => None,
+        Some(from) if !from.is_empty() => Some(from),
+        Some(_) | None => TABLE.lifecycle_from,
+    }
+}
+
+#[must_use]
+pub fn lifecycle_from_environment() -> Option<String> {
+    let setting = std::env::var(LIFECYCLE_FROM_SETTING).ok();
+    lifecycle_from(setting.as_deref()).map(str::to_owned)
+}
+
+struct JqFormatter;
+
+impl Formatter for JqFormatter {
+    fn write_string_fragment<W>(&mut self, writer: &mut W, fragment: &str) -> io::Result<()>
+    where
+        W: ?Sized + io::Write,
+    {
+        let mut parts = fragment.split('\u{7f}');
+        if let Some(first) = parts.next() {
+            writer.write_all(first.as_bytes())?;
+        }
+        for part in parts {
+            writer.write_all(b"\\u007f")?;
+            writer.write_all(part.as_bytes())?;
+        }
+        Ok(())
+    }
+}
+
+#[must_use]
+pub fn compact(value: &Value) -> String {
+    let mut bytes = Vec::new();
+    let mut serializer = serde_json::Serializer::with_formatter(&mut bytes, JqFormatter);
+    match value.serialize(&mut serializer) {
+        Ok(()) => String::from_utf8(bytes).unwrap_or_else(|_| value.to_string()),
+        Err(_) => value.to_string(),
+    }
+}
+
+fn one_object(input: &str) -> Result<Map<String, Value>, Error> {
+    let shown = input.strip_suffix('\n').unwrap_or(input).to_owned();
+    let mut objects = Vec::new();
+    for value in serde_json::Deserializer::from_str(input).into_iter::<Value>() {
+        match value {
+            Ok(Value::Object(object)) => objects.push(object),
+            Ok(
+                Value::Null
+                | Value::Bool(_)
+                | Value::Number(_)
+                | Value::String(_)
+                | Value::Array(_),
+            ) => {}
+            Err(_) => return Err(Error::refused(Reason::NotAJsonObject(shown))),
+        }
+    }
+    let mut objects = objects.into_iter();
+    match (objects.next(), objects.next()) {
+        (Some(object), None) => Ok(object),
+        (None, _) => Err(Error::refused(Reason::NotAJsonObject(shown))),
+        (Some(_), Some(_)) => Err(Error::refused(Reason::NotOneJsonObject(shown))),
+    }
+}
+
+fn lines(ledger: &[u8]) -> impl Iterator<Item = &[u8]> {
+    let body = ledger.strip_suffix(b"\n").unwrap_or(ledger);
+    body.split(|byte| *byte == b'\n')
+        .filter(move |_| !ledger.is_empty())
+}
+
+fn holds(line: &[u8], text: &[u8]) -> bool {
+    !text.is_empty() && line.windows(text.len()).any(|window| window == text)
+}
+
+fn not_newer(number: usize, line: &Value) -> Result<(), Error> {
+    match line.get("v").and_then(Value::as_u64) {
+        Some(version) if version > CURRENT_VERSION => {
+            Err(Error::unavailable(Reason::NewerSchema {
+                line: number,
+                version,
+            }))
+        }
+        Some(_) | None => Ok(()),
+    }
+}
+
+fn not_newer_raw(number: usize, line: &[u8]) -> Result<(), Error> {
+    if !holds(line, b"\"v\"") {
+        return Ok(());
+    }
+    match serde_json::from_slice::<Value>(line) {
+        Ok(value) => not_newer(number, &value),
+        Err(_) => Ok(()),
+    }
+}
+
+fn under_lock(lock: &Path, wait: Option<Duration>) -> impl Fn(Error) -> Error {
+    move |error| {
+        if let Reason::LockWaitExpired { .. } = error.reason {
+            Error::conflict(Reason::LedgerLockHeld(wait))
+        } else if let Reason::PathUnavailable { .. } = error.reason {
+            Error::unavailable(Reason::LedgerUnwritable(lock.to_path_buf()))
+        } else {
+            error
+        }
+    }
+}
+
+fn text_of<'line>(object: &'line Map<String, Value>, key: &str) -> &'line str {
+    object.get(key).and_then(Value::as_str).unwrap_or_default()
+}
+
+pub fn append(
+    platform: &dyn Platform,
+    home: &Path,
+    writer: &str,
+    input: &str,
+    wait: Option<Duration>,
+    lifecycle_from: Option<&str>,
+) -> Result<Appended, Error> {
+    let object = one_object(input)?;
+    let event = Value::Object(object);
+    let problems = CONTRACT.append_problems(&event, writer);
+    if !problems.is_empty() {
+        return Err(Error::refused(Reason::EventRefused(problems)));
+    }
+    let Value::Object(mut object) = event else {
+        return Err(Error::refused(Reason::NotAJsonObject(input.to_owned())));
+    };
+    let task = text_of(&object, "task").to_owned();
+    let kind = text_of(&object, "event").to_owned();
+    let spec = CONTRACT.kind(&kind);
+    let ledger = ledger_path(home);
+    let lock = lock_path(home);
+    let failed = under_lock(&lock, wait);
+    let _guard = platform.lock_exclusive(&lock, wait).map_err(&failed)?;
+    let mut warnings = Vec::new();
+    let mut whole = None;
+    if TABLE.refusing_writers.contains(&writer) {
+        let bytes = platform.read(&ledger).map_err(&failed)?.unwrap_or_default();
+        let problems = lifecycle_problems(&bytes, &object)?;
+        let ts = text_of(&object, "ts");
+        match lifecycle_from {
+            Some(from) if !problems.is_empty() && ts >= from => {
+                return Err(Error::refused(Reason::LifecycleRefused(problems)));
+            }
+            Some(_) | None => {
+                let from = lifecycle_from.unwrap_or("not set yet");
+                warnings = problems
+                    .into_iter()
+                    .map(|problem| {
+                        format!(
+                            "{writer}: lifecycle: {problem} (logged anyway; bin/lib/lifecycle.json refuses it from its lifecycle_from, {from})"
+                        )
+                    })
+                    .collect();
+            }
+        }
+        whole = Some(bytes);
+    }
+    let prev = match whole {
+        Some(bytes) => prev_of_whole(&bytes)?,
+        None => prev_from_tail(platform, &ledger, &failed)?,
+    };
+    object.insert("v".to_owned(), Value::from(CURRENT_VERSION));
+    object.insert("prev".to_owned(), Value::from(prev));
+    let line = compact(&Value::Object(object));
+    platform
+        .append_line(&ledger, line.as_bytes())
+        .map_err(&failed)?;
+    Ok(Appended {
+        push: spec.is_some_and(|spec| spec.push),
+        inbox: spec.is_some_and(|spec| spec.inbox),
+        task,
+        kind,
+        warnings,
+    })
+}
+
+fn lifecycle_problems(ledger: &[u8], object: &Map<String, Value>) -> Result<Vec<String>, Error> {
+    let task = text_of(object, "task");
+    let mut events = Vec::new();
+    for (index, line) in lines(ledger).enumerate() {
+        if !holds(line, task.as_bytes()) {
+            continue;
+        }
+        let Ok(value) = serde_json::from_slice::<Value>(line) else {
+            continue;
+        };
+        if value.get("task").and_then(Value::as_str) != Some(task) {
+            continue;
+        }
+        not_newer(index + 1, &value)?;
+        events.push(value);
+    }
+    Ok(TABLE.transition_problems(&events, &Value::Object(object.clone())))
+}
+
+fn torn(ledger: &[u8]) -> Result<(), Error> {
+    if ledger.is_empty() || ledger.ends_with(b"\n") {
+        return Ok(());
+    }
+    let start = ledger
+        .iter()
+        .rposition(|byte| *byte == b'\n')
+        .map_or(0, |newline| newline + 1);
+    Err(Error::bug(Reason::LedgerTorn(start as u64)))
+}
+
+fn prev_of_whole(ledger: &[u8]) -> Result<String, Error> {
+    torn(ledger)?;
+    if let Some(line) = chain::last_line(ledger) {
+        let number = ledger.iter().filter(|byte| **byte == b'\n').count();
+        not_newer_raw(number, line)?;
+    }
+    Ok(chain::prev(ledger))
+}
+
+fn prev_from_tail(
+    platform: &dyn Platform,
+    ledger: &Path,
+    failed: &impl Fn(Error) -> Error,
+) -> Result<String, Error> {
+    let whole = || -> Result<String, Error> {
+        let bytes = platform.read(ledger).map_err(failed)?.unwrap_or_default();
+        prev_of_whole(&bytes)
+    };
+    let Some(tail) = platform.read_tail(ledger, TAIL_BYTES).map_err(failed)? else {
+        return Ok(chain::prev(b""));
+    };
+    if (tail.len() as u64) < TAIL_BYTES {
+        return prev_of_whole(&tail);
+    }
+    let Some(body) = tail.strip_suffix(b"\n") else {
+        return whole();
+    };
+    let Some(newline) = body.iter().rposition(|byte| *byte == b'\n') else {
+        return whole();
+    };
+    let line = &body[newline + 1..];
+    if !chain::carries_v(line) {
+        return whole();
+    }
+    match serde_json::from_slice::<Value>(line) {
+        Ok(value) if not_newer(0, &value).is_err() => whole(),
+        Ok(_) | Err(_) => Ok(chain::sha256_hex(line)),
+    }
+}
+
+pub fn check(writer: &str, inputs: &str) -> Result<Vec<String>, Error> {
+    let mut checked = Vec::new();
+    for line in inputs.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let value: Value = serde_json::from_str(line)
+            .map_err(|_| Error::refused(Reason::NotAJsonObject(line.to_owned())))?;
+        let problems = CONTRACT.append_problems(&value, writer);
+        if !problems.is_empty() {
+            return Err(Error::refused(Reason::EventRefused(problems)));
+        }
+        checked.push(compact(&value));
+    }
+    Ok(checked)
+}
+
+fn read_ledger(platform: &dyn Platform, path: &Path) -> Result<Vec<u8>, Error> {
+    platform.read(path)?.ok_or_else(|| {
+        Error::unavailable(Reason::PathUnavailable {
+            action: FileAction::Read,
+            path: path.to_path_buf(),
+            cause: "it does not exist".to_owned(),
+        })
+    })
+}
+
+pub fn check_contract(platform: &dyn Platform, path: &Path) -> Result<ContractReport, Error> {
+    let ledger = read_ledger(platform, path)?;
+    let mut breaks: HashMap<usize, Vec<String>> = HashMap::new();
+    for found in chain::verify(&ledger) {
+        breaks.entry(found.line).or_default().push(found.problem);
+    }
+    let mut total = 0;
+    let mut bad = Vec::new();
+    for (index, line) in lines(&ledger).enumerate() {
+        total += 1;
+        let number = index + 1;
+        let mut problems = match serde_json::from_slice::<Value>(line) {
+            Ok(value) => {
+                not_newer(number, &value)?;
+                CONTRACT.check_problems(&value)
+            }
+            Err(_) => vec![NOT_JSON.to_owned()],
+        };
+        problems.extend(breaks.remove(&number).unwrap_or_default());
+        if !problems.is_empty() {
+            bad.push(BadLine {
+                line: number,
+                problems,
+            });
+        }
+    }
+    Ok(ContractReport { total, bad })
+}
+
+pub fn check_lifecycle(
+    platform: &dyn Platform,
+    path: &Path,
+    lifecycle_from: Option<&str>,
+) -> Result<LifecycleReport, Error> {
+    let ledger = read_ledger(platform, path)?;
+    for (index, line) in lines(&ledger).enumerate() {
+        not_newer_raw(index + 1, line)?;
+    }
+    Ok(TABLE.check_lifecycle(&String::from_utf8_lossy(&ledger), lifecycle_from))
+}
+
+pub fn fold(platform: &dyn Platform, path: &Path) -> Result<Vec<TaskFold>, Error> {
+    let ledger = read_ledger(platform, path)?;
+    let mut order: Vec<String> = Vec::new();
+    let mut tasks: HashMap<String, Vec<Value>> = HashMap::new();
+    for (index, line) in lines(&ledger).enumerate() {
+        let Ok(value) = serde_json::from_slice::<Value>(line) else {
+            continue;
+        };
+        let Some(task) = value.get("task").and_then(Value::as_str).map(str::to_owned) else {
+            continue;
+        };
+        not_newer(index + 1, &value)?;
+        let events = tasks.entry(task.clone()).or_insert_with(|| {
+            order.push(task);
+            Vec::new()
+        });
+        events.push(value);
+    }
+    Ok(order
+        .into_iter()
+        .map(|task| {
+            let events = tasks.remove(&task).unwrap_or_default();
+            TaskFold {
+                lifecycle: TABLE.fold(&events).to_json(),
+                plan_approval: Plan::fold(&events).approval_json(),
+                task,
+            }
+        })
+        .collect())
+}
