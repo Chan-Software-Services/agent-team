@@ -184,11 +184,12 @@ The rows, in order:
     git in it, directly or through any program or script, answer as the machine's own login.
     Reason: a session's GitHub login is its settings', as for the login rows.
 Each row is given the call's context (Context): the command's text, the hook input's cwd, the
-worktree, the job tmp, the roots, the kept paths, the role and the team home's paths, each read on
-a row's first use of it; only the kill, delete and team-home-git rows read the process table or a
-file from it (the team-home-git row ~/.config/agent-team/home and where each cd target leads, only
-for a call by any session but the assistant that runs one of its git commands), so any other call reads no process or file
-for it.
+worktree, the job tmp, the roots, the kept paths, the role and the team home's paths, each read on a
+row's first use of it; only the kill, delete and team-home-git rows read the process table or a file
+from it (the team-home-git row ~/.config/agent-team/home, the team home's paths and each path it
+judges, resolved, cd targets, -C, --git-dir, --work-tree and a push's repository among them, only
+for a call by any session but the assistant that runs one of its git commands), so any other call
+reads no process or file for it.
 A row reads every command the walk yields, a shell's script file and a sourced one among them (a
 file named team-worker that bash runs is team-worker), but for the upload and delete rows, which
 read no file's name as curl or rm.
