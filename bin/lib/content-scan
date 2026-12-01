@@ -17,8 +17,8 @@
 # secrets:github-token." (bin/lib/guard.sh).
 #
 # Checks: arguments, input, secrets, owner, real-data, in the order they run; the first match
-# refuses and no later check runs, and a message names the check, the pattern or entry id and the
-# file, never the value:
+# refuses and no later check runs, and a message names the check and the pattern id, the owner's
+# entry id and its file, or the project and marker id, never the value:
 #   arguments  the command line: any other argument, a missing or unknown --what or a malformed
 #              --task could not decide here
 #   input      the text, read whole as bytes; a --file that is not a readable regular file, or a
