@@ -77,14 +77,19 @@
 # task's opened or worktree-added events, its branch is the task's there now (the latest opened,
 # worktree-added or branch-renamed of the project), does not name the task, or is no branch name git
 # takes (git check-ref-format --branch). A review whose sent_back names any finding is logged with
-# verdict findings, a pass's too, since a pass whose notes go back before the merge is not ready to
-# merge. A review's findings, when given, must count exactly blocking, correctness, security,
+# verdict findings, a pass's too, since a pass whose findings go back before the merge is not ready
+# to merge. A review's findings, when given, must count exactly blocking, correctness, security,
 # real-data, note-change and note-before, each a whole number, and its guarded list only ci,
 # migrations, deploy, permissions, secrets and guardrails, the areas of bin/lib/guarded
-# (dependencies and settings are retired); its before, the numbers of its plain notes on code the PR
-# did not change, distinct whole numbers above 0, is required when findings counts a note-before, as
-# many as it counts, and a sent_back naming one of them is refused, since such a note is queued,
-# never sent back; its widening, the numbers of a rereview's new findings in what the last fix
+# (dependencies and settings are retired); its change, the numbers of its plain notes on lines the
+# PR adds or changes, and its before, those of its plain notes on code the PR did not change, are
+# distinct whole numbers above 0, none in both, each list required when findings counts a note of
+# its kind, as many as it counts, and a sent_back naming a before one is refused, since such a note
+# is queued, never sent back. A review whose findings count no blocking, correctness, security or
+# real-data finding counts only plain notes, so it passes, its notes queued as the task's
+# review-notes follow-up: a sent_back naming any number is refused, and so is a verdict of
+# findings, which is never rewritten to pass, since a status its reviewer set itself would still
+# read failed. A review's widening, the numbers of a rereview's new findings in what the last fix
 # added, distinct whole numbers above 0 too, is refused naming any before lists, since a before note
 # is on code the PR did not change, and may name a finding sent_back does not. A park (waiting,
 # blocked, paused, held) carries a cause, one bin/lib/lifecycle.json's causes give its kind, and a
@@ -146,11 +151,11 @@
 # tickets team-tickets cannot read carry none, said on stderr. DONE <NN> <sha>... <line> is a ticket-done (commits
 # the shas of 7 to 40 hex digits, note the line) and the builder's done; DONE review-ready <sha> and
 # DONE merged <base> <sha> conflicts: <files or none> the builder's done, report the rest;
-# DONE pass <PR url or head> and DONE findings <path>, each followed by findings=, before=,
+# DONE pass <PR url or head> and DONE findings <path>, each followed by findings=, change=, before=,
 # guarded=, on a rereview widening=, and, when the reviewer added a memory, memory= as team-log
 # takes them, a review and the reviewer's done, either taking --sent-back's list as sent_back (a
-# pass's being the notes that go back before the merge, which make it a findings review, as above;
-# no other message takes it);
+# pass's being the findings that go back before the merge, which make it a findings review, as
+# above; no other message takes it);
 # DONE gate <key=value>... a gate-run;
 # any other DONE the sender's done, report the rest. An ops session's DONE, whatever its first word
 # when --from names that session, and its QUESTION, whose text may hold production data, log its
@@ -589,39 +594,59 @@ if [[ $event == branch-renamed && -n ${seen[project]:-} && -n ${seen[branch]:-} 
     die "$branch is not a branch name git takes (git check-ref-format --branch)"
 fi
 
-# A review's finding counts, before and widening notes and guarded areas, as the reviewer's DONE gives them.
+# A review's finding counts, note lists, widening findings and guarded areas, as the reviewer's
+# DONE gives them, and what its counts let it send back.
 if [[ $event == review ]]; then
   problem=$(ledger_jq '
     def listed: (.[:-1] | join(", ")) + " and " + last;
     def lines: map("\n  " + .) | add;
     def numbered: map(tostring) | if length == 1 then first else listed end;
-    def notes($n): "\($n) plain note\(if $n == 1 then "" else "s" end) on code the PR did not change";
+    def plural($n; $noun): "\($n) \($noun)\(if $n == 1 then "" else "s" end)";
     $line.findings as $f
+    | $line.change as $c
     | $line.before as $b
     | $line.sent_back as $s
     | $line.guarded as $g
     | $line.widening as $w
     | (if ($f | type) == "object" then [$f | findings_problems] == [] else false end) as $f_ok
-    | (if ($b | type) == "array" then [$b | before_problems] == [] else false end) as $b_ok
-    | ($f | objects | [findings_problems] | select(. != [])
+    | (if ($c | type) == "array" then [$c | finding_numbers_problems] == [] else false end) as $c_ok
+    | (if ($b | type) == "array" then [$b | finding_numbers_problems] == [] else false end) as $b_ok
+    # The list of the plain notes of the findings kind note-$name, on $where: its shape, and as many
+    # as that kind counts.
+    | def note_list($name; $list; $ok; $where):
+        def notes($n): "\(plural($n; "plain note")) on \($where)";
+        ($list | arrays | [finding_numbers_problems] | select(. != [])
+          | "\($name) lists the numbers of the plain notes on \($where), each a whole number above 0, once:" + lines),
+        (select($f_ok and $list == null and $f["note-\($name)"] > 0)
+          | "findings counts \(notes($f["note-\($name)"])): \($name) lists their numbers"),
+        (select($f_ok and $ok and ($list | length) != $f["note-\($name)"])
+          | "\($name) lists \(plural($list | length; "note")), but findings counts \(notes($f["note-\($name)"]))");
+      # The numbers of $list that before names too.
+      def also_before($name; $list):
+        select($b_ok and ($list | type) == "array") | [$list[] | select(IN($b[]))] | unique | select(. != [])
+          | "\($name) names note\(if length == 1 then "" else "s" end) \(numbered), which before lists as on code the PR did not change";
+      ($f | objects | [findings_problems] | select(. != [])
         | "findings holds the count of each finding kind, exactly \(finding_kinds | listed), each a whole number:" + lines),
-      ($b | arrays | [before_problems] | select(. != [])
-        | "before lists the numbers of the plain notes on code the PR did not change, each a whole number above 0, once:" + lines),
-      (select($f_ok and $b == null and $f["note-before"] > 0)
-        | "findings counts \(notes($f["note-before"])): before lists their numbers"),
-      (select($f_ok and $b_ok and ($b | length) != $f["note-before"])
-        | "before lists \($b | length) note\(if ($b | length) == 1 then "" else "s" end), but findings counts \(notes($f["note-before"]))"),
+      note_list("change"; $c; $c_ok; "lines the PR changes"),
+      also_before("change"; $c),
+      note_list("before"; $b; $b_ok; "code the PR did not change"),
       (select($b_ok and ($s | type) == "array") | [$s[] | select(IN($b[]))] | unique | select(. != [])
         | "sent_back names note\(if length == 1 then "" else "s" end) \(numbered), which before lists as "
           + (if length == 1 then "a plain note" else "plain notes" end)
           + " on code the PR did not change: such a note is queued as a follow-up, never sent back"),
-      ($w | arrays | [before_problems] | select(. != [])
+      # $word is the verdict as given, since a pass that names a sent_back is typed as findings by
+      # now (review_sent_back) and its reviewer already said pass, so has no line to be sent.
+      (select($f_ok and all(serious_kinds[]; $f[.] == 0))
+        | (select(($s | type) == "array" and $s != [])
+            | "a review that counts only plain notes passes: its notes are queued as the task'"'"'s review-notes follow-up, never sent back"),
+          (select($word == "findings")
+            | "\($task)'"'"'s review counts no blocking, correctness, security or real-data finding, so it is a pass: ask the reviewer to send DONE pass (and, where it sets agent-review itself, success)")),
+      ($w | arrays | [finding_numbers_problems] | select(. != [])
         | "widening lists the numbers of the findings in what the last fix added, each a whole number above 0, once:" + lines),
-      (select($b_ok and ($w | type) == "array") | [$w[] | select(IN($b[]))] | unique | select(. != [])
-        | "widening names note\(if length == 1 then "" else "s" end) \(numbered), which before lists as on code the PR did not change"),
+      also_before("widening"; $w),
       ($g | arrays | [guarded_problems] | select(. != [])
         | "guarded lists the guarded areas the change touches, each one of \(guarded_areas | listed):" + lines)' \
-    -nr --argjson line "$typed")
+    -nr --arg task "$task" --arg word "${seen[verdict]:-}" --argjson line "$typed")
   [[ -z $problem ]] || die "$problem"
 fi
 

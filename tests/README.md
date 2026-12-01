@@ -57,6 +57,7 @@ No test reaches 1Password or production: the test `PATH` refuses to start if a r
 ## The sandbox
 
 Tests run the real scripts in a sandbox (`load helpers/common`, then `sandbox` in `setup`): `TEAM_HOME` and `HOME` are temporary, `claude`, `gh`, `curl`, `op`, `systemctl`, `launchctl`, `busctl` and `systemd-run` are stubs, and git is real.
+git reads only the sandbox's config, which turns its automatic maintenance off: that maintenance detaches and writes on after its git command returned, so a test that reads each file of a repository could list one that is then gone.
 The sandbox's `TMPDIR` is the test's own `$BATS_TEST_TMPDIR/tmp`, so every script under test and every inner bats makes its temporary files where bats removes them, and a test run leaves nothing in `/tmp`.
 The sandbox's `TEAM_CGROUP_ROOT` holds the cgroup tree and `/proc` that `team-capacity place` and `check` read, empty until a test writes them, so no test moves the machine's processes; `team-capacity sample` reads the machine through its seams, which the sandbox sets to an idle one (`TEAM_MEMINFO` 24 GiB available of 32, `TEAM_READING_PROCS` no process, `TEAM_READING_CPUS` 12) and a test may rewrite or unset.
 The sandbox also pins each clock seam of `bin/` named `TEAM_*_NOW` or `TEAM_*_TODAY` (`TEAM_CURRENT_NOW`, `TEAM_SWEEP_NOW` and `TEAM_COMPACT_HOLD_NOW` at 2026-11-15T12:00:00Z, `TEAM_QUEUE_TODAY` at 2026-11-15), so no fixture date falls due on the real clock, which `tests/repo.bats` holds: a test sets a seam itself only for another instant, and a test of the real clock unsets it.
