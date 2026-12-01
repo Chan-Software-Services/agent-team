@@ -197,3 +197,5 @@
 {"roles": ["assistant", "coordinator"], "tool": "Bash", "input": {"command": "~/agent-team/bin/claude-assistant-read end"}, "cwd": "@TEAM_HOME@"}
 {"roles": ["gate"], "tool": "Bash", "input": {"command": "rm -rf \"@WORKTREE@/.scratch/gate/web.Ab12Cd\""}, "local": true}
 {"roles": ["gate"], "tool": "Bash", "input": {"command": "kill @GATE_PID@"}, "local": true}
+{"roles": ["reviewer"], "tool": "Bash", "input": {"command": "docker ps --filter name=t12 --format '{{.Names}} {{.Status}}'"}, "local": true}
+{"roles": ["reviewer"], "tool": "Bash", "input": {"command": "docker logs t12-backend --since 5m 2>&1 | tail -20"}, "local": true}
