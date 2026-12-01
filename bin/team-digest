@@ -63,8 +63,10 @@
 # (whose failures read "unknown", above) is one line in its section, "-# <section> unread: <its
 # last line on stderr>", and the draft still prints.
 #
-# run: what team-timers' digest step runs on the lease holder each heartbeat (refused to a worker
-# and to the assistant, exit 1; any argument is a usage error). It takes
+# run: what team-timers' digest step runs on the lease holder each heartbeat (refused to a worker,
+# to the assistant and to a machine that is fenced or lost the lease, as lease_refusal words it,
+# "team-digest: home-pc is fenced since <time> (...): a fenced machine posts no digest; the holder's
+# heartbeat posts it", before it writes anything, exit 1; any argument is a usage error). It takes
 # ~/.local/state/agent-team/digest.lock with flock and no wait, and exits 0 at once, printing
 # nothing, when another run holds it or there is no schedule. A bad schedule fails as above, but
 # once an hour: a run within the hour of the last such line exits 0 silently, and a good run forgets
@@ -80,18 +82,19 @@
 # posted line {"slot", "state": "posted", "machine", "at", "messages", "late"}, each committed and
 # pushed to the team home's origin as it is written (a push that fails is one stderr line,
 # "team-digest: the <slot> <state> line is not on origin yet (<why>); the next checkpoint pushes
-# it", and fails nothing), and "posted the <label> digest due <date> <HH:MM> <zone>[, late]: <link>"
-# after any "retired ..." line of team-inbox's. A slot is its UTC instant, "2026-11-24T22:00:00Z";
-# machine is this machine's team name, null when it has none; at is now in UTC; head is the post's
-# first line. A refused post is one line, "team-digest: the <label> digest due ... is not posted:
-# <team-inbox's reason>", exit 75 when team-inbox's is (a 429), else 1, its posting line left. A run
-# that finds a posting with no posted line after it reads #assistant's latest 50 messages (GET
-# users/@me, then channels/<#assistant>/messages?limit=50): the bot's message whose first line is
-# the posting's head, with the bot's messages within 60 s after it, is the post, recorded as posted,
-# and pushed, with "found ... on Discord, posted by a run that stopped before it recorded it:
-# message <id> in #assistant"; with none the digest posts; when Discord cannot be read it fails,
-# exit 1, and posts nothing. So a holder that steals the lease after a crash posts no digest twice
-# once the slot's posting line reached origin.
+# it", printed at the run's end, after any "is not posted" line, and fails nothing), and "posted the
+# <label> digest due <date> <HH:MM> <zone>[, late]: <link>" after any "retired ..." line of
+# team-inbox's. A slot is its UTC instant, "2026-11-24T22:00:00Z"; machine is this machine's team
+# name, null when it has none; at is now in UTC; head is the post's first line. A refused post is
+# one line, "team-digest: the <label> digest due ... is not posted: <team-inbox's reason>", exit 75
+# when team-inbox's is (a 429), else 1, its posting line left. A run that finds a posting with no
+# posted line after it reads #assistant's latest 50 messages (GET users/@me, then
+# channels/<#assistant>/messages?limit=50): the bot's message whose first line is the posting's
+# head, with the bot's messages within 60 s after it, is the post, recorded as posted, and pushed,
+# with "found ... on Discord, posted by a run that stopped before it recorded it: message <id> in
+# #assistant"; with none the digest posts; when Discord cannot be read it fails, exit 1, and posts
+# nothing. So a holder that steals the lease after a crash posts no digest twice once the slot's
+# posting line reached origin.
 #
 # TEAM_DIGEST_NOW, the clock seam every subcommand reads, is now in seconds since the epoch; any
 # other value is refused, exit 1.
@@ -518,23 +521,30 @@ record() {
 }
 
 # Commit and push assistant/digests.jsonl as it stands, its last line the <slot>'s <state> line,
-# so a holder that steals the lease after a crash finds it on origin: said on stderr when it is not
-# on origin yet (the next checkpoint pushes it), never failing the run, as team-inbox's push of
-# waiting.json does. The push runs with digest.lock closed for it, so a git helper it leaves running
-# never holds the lock: push_line <slot> <state>
+# so a holder that steals the lease after a crash finds it on origin: when it is not on origin yet
+# (the next checkpoint pushes it), a line in PUSH_SAID, which said_pushes prints on stderr, never
+# failing the run, as team-inbox's push of waiting.json does. The push runs with digest.lock
+# closed for it, so a git helper it leaves running never holds the lock: push_line <slot> <state>
+PUSH_SAID=()
 push_line() {
   local why since what="the $1 $2 line"
   [[ -e $TEAM_HOME/.git ]] && git -C "$TEAM_HOME" remote get-url origin >/dev/null 2>&1 || return 0
   if ! fence_reason >/dev/null && since=$(offline_since); then
-    echo "team-digest: $what is not on origin yet (GitHub is unreachable since $(date -d "$since" +%H:%M), and the team is holding); the next checkpoint pushes it" >&2
+    PUSH_SAID+=("team-digest: $what is not on origin yet (GitHub is unreachable since $(date -d "$since" +%H:%M), and the team is holding); the next checkpoint pushes it")
     return 0
   fi
   if ! (exec {lock}>&-; NET_ERR=$scratch/net NET_TIMEOUT=20 commit_records "chore: digest $1 $2" assistant/digests.jsonl \
     >/dev/null 2>"$scratch/push"); then
     why=$({ grep -m1 . "$scratch/push" || true; } | sed -E "s/^team-digest: team home: //; s/^committed [0-9a-f]+ [^;]*; //; s/:$//")
-    echo "team-digest: $what is not on origin yet (${why:-commit_records failed with no reason}); the next checkpoint pushes it" >&2
+    PUSH_SAID+=("team-digest: $what is not on origin yet (${why:-commit_records failed with no reason}); the next checkpoint pushes it")
   fi
   return 0
+}
+
+# Print push_line's lines on stderr, at the run's end, so a refused post's line comes first, the
+# one the heartbeat logs as the step's failure: said_pushes
+said_pushes() {
+  ((${#PUSH_SAID[@]} == 0)) || printf '%s\n' "${PUSH_SAID[@]}" >&2
 }
 
 # The ids of the bot's messages of the digest whose first line is <head>, among #assistant's latest
@@ -568,6 +578,7 @@ run() {
   (($# == 0)) || usage_error "$USAGE"
   local why lock
   why=$(worker_refusal "" "posts no digest") && die "$why"
+  why=$(lease_refusal "posts no digest; the holder's heartbeat posts it") && die "$why"
   mkdir -p "$STATE_DIR"
   exec {lock}>>"$STATE_DIR/digest.lock"
   flock -n "$lock" || return 0
@@ -635,6 +646,7 @@ run() {
       record "$(jq -c --arg machine "$machine" --arg at "$at" --argjson ids "$ids" \
         '{slot, state: "posted", machine: ($machine | select(. != "") // null), at: $at, messages: $ids, late: (.posting.late == true)}' <<<"$due")"
       push_line "$slot" posted
+      said_pushes
       echo "found $what on Discord, posted by a run that stopped before it recorded it: message$(jq -r 'if length > 1 then "s" else "" end' <<<"$ids") $(jq -r 'join(", ")' <<<"$ids") in #assistant"
       return 0
     fi
@@ -654,6 +666,7 @@ run() {
   if ((rc != 0)); then
     why=$(grep . "$scratch/post" | tail -n 1 | sed 's/^team-inbox: //') || why="team-inbox exited $rc"
     echo "team-digest: $what is not posted: $why" >&2
+    said_pushes
     ((rc == 75)) && exit 75
     exit 1
   fi
@@ -661,6 +674,7 @@ run() {
   record "$(jq -c --arg machine "$machine" --arg at "$at" --argjson ids "$ids" --argjson late "$([[ -n $late ]] && echo true || echo false)" \
     '{slot, state: "posted", machine: ($machine | select(. != "") // null), at: $at, messages: $ids, late: $late}' <<<"$due")"
   push_line "$slot" posted
+  said_pushes
   grep '^retired ' <<<"$out" || true
   echo "posted $what${late:+, late}: $(sed -n 's/^posted //p' <<<"$out" | paste -sd ' ')"
 }

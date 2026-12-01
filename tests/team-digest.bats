@@ -745,6 +745,31 @@ posted the overnight progress digest due 2026-11-25 06:00 Asia/Taipei, late: htt
   assert_contains "$stderr" "team-digest: the 2026-11-24T22:00:00Z posting line is not on origin yet ("
   assert_contains "$stderr" "); the next checkpoint pushes it"
   assert_equal "$(new_digests | jq -r .state | paste -sd ' ')" "posting posted"
+
+  # A post Discord refuses, its posting line unpushed: the refusal is the first stderr line, the
+  # one the heartbeat logs as the step's failure, and the push's line follows it.
+  cp "$BATS_TEST_TMPDIR/tuesday" "$TEAM_HOME/assistant/digests.jsonl"
+  echo "1 500" >"$STUB_FIXTURES/inbox/fail-post"
+  TEAM_DIGEST_NOW=$((AT_0600 + 1500)) run_bin -1 --separate-stderr team-digest run
+  assert_equal "${stderr_lines[0]}" "team-digest: the overnight progress digest due 2026-11-25 06:00 Asia/Taipei is not posted: Discord refused the post of the digest: curl: (22) The requested URL returned error: 500"
+  assert_contains "${stderr_lines[1]}" "team-digest: the 2026-11-24T22:00:00Z posting line is not on origin yet ("
+  assert_equal "${#stderr_lines[@]}" 2
+  assert_equal "$(new_digests | jq -r .state)" posting
+}
+
+@test "a fenced machine posts no digest, writes no line and pushes nothing" {
+  run_views
+  tuesday_posted
+  local origin tip
+  origin=$(make_team_home)
+  tip=$(git -C "${origin:?}" rev-parse dev)
+  echo '{"since": "2026-11-24T21:00:00Z", "holder": "other", "epoch": 2}' >"$HOME/.local/state/agent-team/fenced"
+  TEAM_DIGEST_NOW=$AT_0600 run_bin -1 --separate-stderr team-digest run
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-digest: home-pc is fenced since 2026-11-24T21:00:00Z (holder seen other, epoch 2): a fenced machine posts no digest; the holder's heartbeat posts it"
+  assert_equal "$(git -C "${origin:?}" rev-parse dev)" "$tip"
+  assert_equal "$(new_digests)" ""
+  assert_equal "$(inbox_calls)" ""
 }
 
 @test "a post Discord refuses exits 1, or 75 on a 429, leaving the posting for the next run; so does an unreadable #assistant" {

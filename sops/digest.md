@@ -57,7 +57,7 @@ What still pings in `#coordinator`: asks, plans, merges ready, interviews, a wor
 ## The post
 
 `team-digest run` is the heartbeat's `digest` step, on the lease holder after the `threads` step, stopped after 120 s and killed 10 s later.
-It is never run off the lease, fenced or offline, and a worker or the assistant running it is refused.
+It is never run off the lease, fenced or offline, and a worker or the assistant running it is refused, as is a machine that is fenced or lost the lease, before it writes anything.
 Each run, in order:
 
 1. It takes `~/.local/state/agent-team/digest.lock` with no wait, and stops at once, quiet, when another run holds it.
@@ -72,7 +72,7 @@ Each run, in order:
    `team-inbox` posts in `#assistant`, retires the list it kept in `#coordinator`, and records the numbers the post showed, so an answer by number in `#coordinator` still finds its item.
 8. On success it appends a `posted` line with the message ids, pushes the file again, and logs "posted the <label> digest due <date> <HH:MM> <zone>: <link>".
    When Discord refuses the post, the step fails (exit 75 on a 429, else 1) and the `posting` line stays for the next run.
-   A push that fails is one stderr line, which the step does not log, and fails nothing: the next checkpoint pushes the line.
+   A push that fails is one stderr line, printed at the run's end and after any refusal of the post, so the step logs the refusal as its failure and a run that posted logs no push line; it fails nothing, and the next checkpoint pushes the line.
    Step 6's `posted` line is pushed the same way.
 
 So a slot posts at most once across crashes and a lease handoff, and across a steal once its `posting` line reached origin, since a holder that steals the lease then finds it there and looks on Discord:
