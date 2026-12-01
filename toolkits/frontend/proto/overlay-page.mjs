@@ -16,8 +16,8 @@
 //                              frame is on localhost (guards.mjs's isLocalUrl); a frame that is not
 //                              it is answered { show: false } to hello by the host
 //   kitSource()                the kit (page/kit.js) and the adapters that register with it
-//                              (page/adapter-attr.js), one script in that order, to run in a page
-//                              that has no init script of it
+//                              (page/adapter-attr.js, page/adapter-vue.js), one script in that
+//                              order, to run in a page that has no init script of it
 //   pushState(page, state)     window.__protoOverlay.update(state) in `page` while it is on
 //                              localhost, else nothing; a page between documents is skipped, its
 //                              next hello reads the state
@@ -53,7 +53,7 @@ import { mintSecret } from "./mac.mjs";
 const source = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
 
 // One script: Playwright runs a context's init scripts in no promised order.
-export const kitSource = () => ["./page/kit.js", "./page/adapter-attr.js"].map(source).join("\n");
+export const kitSource = () => ["./page/kit.js", "./page/adapter-attr.js", "./page/adapter-vue.js"].map(source).join("\n");
 
 const overlaySource = (secret) => `(() => {
 "use strict";
