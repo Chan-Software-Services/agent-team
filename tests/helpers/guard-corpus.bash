@@ -31,7 +31,7 @@ SESSION=0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
 OTHER_SESSION=11111111-2222-4333-8444-555555555555
 
 # The sessions' world: this machine, home-pc, holds the lease on a bare origin; a worktree with a
-# task directory, the session's job directory, a task's directory in the team home, the read
+# task directory and a link .scratch/code to its front-end/, the session's job directory, a task's directory in the team home, the read
 # session's directory and its log directory; the assistant's channel and a thread of it in its
 # thread list, and another text channel and a thread of that, which a fake Discord answers (GET
 # channels/<id>, which the Discord guard reads at every call), failing to connect for any other
@@ -45,6 +45,7 @@ guard_world() {
   mkdir -p "$WT/.scratch/task/work" "$WT/.scratch/gate/web.Ab12Cd" "$WT/front-end/test-results" "$WT/front-end/dist" "$WT/.stack-logs" \
     "$JOB/tmp/replay" "$TASK_DIR" "$TEAM_HOME/assistant/research" "$HOME/.local/state/agent-team" \
     "$READ_DIR/.scratch" "$LOG_DIR"
+  ln -s "$WT/front-end" "$WT/.scratch/code"
   echo "# Report" >"$TEAM_HOME/assistant/research/2026-01-02-widget-counts.md"
   echo "$THREAD" >"$HOME/.local/state/agent-team/assistant-threads"
   export TEAM_ASSISTANT_CHANNEL=$ASSISTANT
