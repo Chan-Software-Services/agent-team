@@ -820,7 +820,7 @@ team-merge: teamd built at ${merge:0:7}"
   assert_equal "$(git -C "${code:?}" rev-parse HEAD)" "$merge"
   assert_equal "$(merged_events | wc -l)" 1
   assert_contains "$stderr" "team-merge: the code checkout $code: dev fast-forwarded to ${merge:0:7}
-team-merge: teamd did not build: cannot build teamd: error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error; the log: $code/target/teamd-build.log; run cargo build --release --locked --bin teamd in $code; the next append builds it"
+team-merge: cannot build teamd: error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error; the log: $code/target/teamd-build.log; run cargo build --release --locked --bin teamd in $code; the next append builds it"
 }
 
 @test "a code checkout on another branch is left as it is, saying why and how, and the merge exits 0" {
