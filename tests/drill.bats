@@ -41,6 +41,8 @@ toolkits = []
 provider = "git"
 slots = ["slots/home/1", "slots/home/2"]
 TOML
+  # The content scanner's values files for this registry, so a thread's name gets past the scan.
+  scan_values_empty
   printf 'ledger.jsonl.lock\n' >"$TEAM_HOME/.gitignore"
   # The team's Claude config, captured earlier: each machine has it, or applies it on resume.
   mkdir -p "$TEAM_HOME/machine/claude" "$HOME/.claude"

@@ -88,6 +88,12 @@
 # message (offline_hold) when the team holds offline. In a worker session only a planner's or a
 # topic session's wait and history on its own task run (worker_refusal in bin/lib/team.sh); the
 # coordinator opens the threads.
+# Before the call that opens a task's thread or an interview thread, its name as sent passes the
+# outbound content scan (bin/lib/content-scan --what team-thread --task T<n>): a secret, one of the
+# owner's details or a registered project's real-data marker refuses it with exit 1, as does a scan
+# that cannot run or ends in any other way, its stderr then the last thing printed, its checks line
+# last, and no thread opens, the scan's own denied event the only line logged. A thread already
+# logged is printed with no scan.
 # Needs the bot token in ~/.claude/channels/discord/.env.
 # Exit codes: 0 done, 1 refused or Discord refused a read, 2 a malformed command line, 75 the
 # team holds offline.
@@ -128,6 +134,9 @@ open_thread() {
   discord_token >/dev/null || die "no DISCORD_BOT_TOKEN in ~/.claude/channels/discord/.env"
   body=$(jq -cn --arg name "$4" --argjson archive "$THREAD_ARCHIVE_MINUTES" \
     '{name: $name[0:100], type: 11, auto_archive_duration: $archive}')
+  # The outbound content scan of the name as sent, before the call that opens the thread; on any
+  # exit but 0 its stderr, the checks line last, is the refusal, and nothing follows it.
+  jq -j .name <<<"$body" | "$TEAM_LIB/content-scan" --what team-thread --task "$1" || exit 1
   id=$(discord_api "channels/$3/threads" -X POST -H "Content-Type: application/json" \
     -d "$body" | jq -r .id 2>/dev/null || true)
   [[ $id =~ ^[0-9]+$ ]] || die "Discord did not return a thread id"

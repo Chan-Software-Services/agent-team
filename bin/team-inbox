@@ -107,6 +107,12 @@
 # checkpoint pushes it. --post refuses before writing anything
 # without a token, and as Discord's refusal says (75 on a 429, else 1) when the guild cannot be
 # read or a message cannot be posted.
+# Before the first message is posted, the whole post, its messages joined in order with the
+# resources, health and foot lines, passes the outbound content scan (bin/lib/content-scan --what
+# team-inbox, on no task): a secret, one of the owner's details or a registered project's real-data
+# marker refuses it with exit 1, as does a scan that cannot run or ends in any other way, its stderr
+# then the last thing printed, its checks line last; waiting.md and waiting.json stand as written,
+# and no message is posted or recorded. A plain run posts nothing and scans nothing.
 # --item <n>, n from 1 to 999, for routing Daniel's numbered reply ("3 yes, 5 no"; team-answer
 # --item runs it): prints the standing item numbered n, as "ask <task> <id>", "pr <task> <url>",
 # "interview <task> <thread>", "walk <task> <thread>" ("walk <task>" for a walk with no thread) or
@@ -431,6 +437,10 @@ jq -c --arg list "$(cat "$TEAM_HOME/waiting.md")" --argjson waits "$(jq '.items 
   + [if $waits then "-# Answer by number, as \"1 yes, 2 no\"; posted <t:\($now):R>" else "-# Posted <t:\($now):R>" end]
   | post_messages($max)' <<<"$(sed -n 3p "$scratch/list")" >"$scratch/messages"
 count=$(jq length "$scratch/messages")
+# The outbound content scan of the whole post, its messages joined in order, before the first is
+# posted; on any exit but 0 its stderr, the checks line last, is the refusal, and nothing follows it.
+jq -r '.[]' "$scratch/messages" >"$scratch/post"
+"$TEAM_LIB/content-scan" --what team-inbox --file "$scratch/post" </dev/null {lock}>&- || exit 1
 ids='[]' sent='[]'
 # Record the messages that went, so the numbers they showed are not given to a new item, and push
 # the record at once: a holder that steals the lease after a crash numbers from origin's
