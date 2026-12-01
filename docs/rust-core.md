@@ -405,7 +405,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 | stop | End a session |
 | remove | Drop a session's record |
 | logs | Read a session's recent output |
-| inject-context | Give a session the role prompt, the project's instructions and the first prompt |
+| inject-context | Give a session the role prompt, each loaded toolkit's duty for its role, the project's instructions and the first prompt |
 | send | Put text into a running session's next turn |
 | answer-permission | Answer a session's pending permission request |
 | guard-tool-call | Render the harness's pre-tool event into the guard input contract, and the guard's refusal into the harness's block |

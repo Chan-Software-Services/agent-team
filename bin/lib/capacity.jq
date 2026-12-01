@@ -4,7 +4,7 @@
 # the budget, the reservations and the room, the admission rule, the slice's limits, the stow and
 # resume plans, and the texts.
 # Included as: jq -L bin/lib 'include "capacity"; include "stack"; ...', stack after it, as
-# CLAUDE.md's script conventions say for jq 1.8.2. The program, not this module, reads the ledger
+# tests/README.md's "jq includes" says for jq 1.8.2. The program, not this module, reads the ledger
 # (held_worktrees; plan_tasks in ledger.jq for the plans).
 include "stack";
 
