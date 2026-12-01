@@ -163,12 +163,21 @@ def typed_value($name; $want):
     else . end;
 
 # A typed review line whose sent_back names any finding as verdict findings, whatever the
-# reviewer's word: a pass whose notes go back before the merge is not ready to merge, so every
+# reviewer's word: a pass whose findings go back before the merge is not ready to merge, so every
 # reader of a review's verdict (phase, team-sweep, team-inbox, team-merge) holds it back. team-log
 # applies it to every review it logs, by hand or from a worker's message; any other line is left.
 def review_sent_back:
   if .event == "review" and .verdict == "pass" and (.sent_back | type) == "array" and .sent_back != []
   then .verdict = "findings" else . end;
+
+# The notes a logged review queues for its task's review-notes follow-up, each {n, scope}, as a
+# stream: its change numbers, then its before ones, less its sent_back, which a pass has none of.
+# team-next runs team-queue notes for a review with any, which records them.
+def queued_notes:
+  def numbered($scope): arrays | .[] | tonumber? | {n: ., $scope};
+  [.sent_back | numbered("") | .n] as $back
+  | (.change | numbered("change")), (.before | numbered("before"))
+  | select(.n | IN($back[]) | not);
 
 # The fields of a ledger line, read raw, that the contract types as whole numbers and that hold
 # strings, as {field: [those strings]}: {} for a line that has none, is not a JSON object or is of
@@ -191,10 +200,12 @@ def numbers_fixed($contract):
 # The shapes team-log holds beyond the contract's types, each *_problems def yielding
 # "<value>: <problem>" lines.
 
-# The finding kinds a review's findings counts, and the guarded areas its guarded may name, the
+# The finding kinds a review's findings counts, the serious ones first, which alone send a review
+# back (one that counts none of them is a pass), and the guarded areas its guarded may name, the
 # areas of bin/lib/guarded in its order; dependencies and settings are retired (T276), so a review
 # logged before naming them holds nothing back.
-def finding_kinds: ["blocking", "correctness", "security", "real-data", "note-change", "note-before"];
+def serious_kinds: ["blocking", "correctness", "security", "real-data"];
+def finding_kinds: serious_kinds + ["note-change", "note-before"];
 def guarded_areas: ["ci", "migrations", "deploy", "permissions", "secrets", "guardrails"];
 
 # How a review's findings, an object, is not the count of each finding kind, exactly.
@@ -205,8 +216,9 @@ def findings_problems:
     (finding_kinds[] | select(in($findings) | not) | "\(.): missing"),
     (keys_unsorted[] | select(IN(finding_kinds[]) | not) | "\(.): not a finding kind");
 
-# How a review's before, a list, is not the numbers of its plain before notes, each once.
-def before_problems:
+# How a list of a review's finding numbers (change, before or widening) holds something other than
+# whole numbers above 0, each once.
+def finding_numbers_problems:
   (.[] | select(type != "number" or . < 1 or . != floor) | "\(tojson): not a finding number"),
   (map(numbers) | group_by(.) | .[] | select(length > 1) | "\(first): listed twice");
 

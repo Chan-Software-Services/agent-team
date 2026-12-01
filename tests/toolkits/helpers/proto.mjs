@@ -37,6 +37,11 @@
 //                         check(read) is true, and that read; an answer that is not 200 (the page
 //                         between documents in a switch) is read again; fails the test, naming
 //                         `why` and the last answer, after 20 s
+//   fieldPage             a page's HTML, the focus in a field in a web component's shadow root,
+//                         and #target a paragraph a link to it moves the focus to; its
+//                         document.cookie, which "metrics" reads, answers as JSON its count of
+//                         links and the focus at that reading, { links, focused }
+//   fieldFocused          that reading, parsed, of the page as it opened
 //   const bridge = await proto.bridge({ cwd, env })
 //                         the bridge, the MCP server `proto`, started exactly as the toolkit's
 //                         .mcp.json declares it (bridgeConfig()) in `cwd` (a session's checkout),
@@ -223,6 +228,14 @@ export function protoSession(t, { env = {} } = {}) {
     },
   };
 }
+
+export const fieldPage = `<title>field</title><x-field></x-field><p id="target" tabindex="-1">target</p><script>
+const root = document.querySelector("x-field").attachShadow({ mode: "open" });
+root.innerHTML = '<input aria-label="name">';
+root.firstChild.focus();
+Object.defineProperty(document, "cookie", { get: () => JSON.stringify({ links: document.links.length, focused: [document.activeElement.localName, root.activeElement?.localName ?? null] }) });
+</script>`;
+export const fieldFocused = { links: 0, focused: ["x-field", "input"] };
 
 export function pngSize(file) {
   const bytes = readFileSync(file);

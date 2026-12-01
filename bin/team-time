@@ -36,7 +36,7 @@
 #   a passing review while a plan-time approval of the task stands (a merge-preapproved of a project
 #   with no later merge-preapproval-withdrawn of it, both retired by T276) merging until the merged,
 #   or until a withdrawal leaves none standing with no merge-approved since that review, a review
-#   that sends notes back (sent_back) building (the builder's fix round, which a reviewer's done
+#   that sends findings back (sent_back) building (the builder's fix round, which a reviewer's done
 #   leaves building, and in which a paused whose cause is stow (its own, or a reason starting with
 #   stowed) is building up to the fresh builder's launch, until a builder's done, pr or ticket-done,
 #   another review, a merged or another role's launch), and a done (save one in that merging),
