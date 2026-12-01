@@ -40,14 +40,14 @@ The period is since the latest `posted` line of `assistant/digests.jsonl` in the
 | Usage and warnings | `team-quota status --json`, `~/.local/state/agent-team/notices.json`, the janitor's report of the day and `level.jsonl` | the week's use left and its reset, in the digest's zone, with the reading's age when it is stale; each open notice of the usage window, the GitHub API budget and `/tmp`, oldest first; each alert of this machine's Docker report of the day at now; and each resource level change of the period |
 | Topics | the ledger, `claude agents --json` and one `GET channels/<thread>` per open topic | `<task> <title> <#thread>`, its session live, stowed or none, and how long since the thread's last message, or "last message unknown" |
 
-A source that fails is one line in its section, "-# <section> unread: <its last line on stderr>", and the rest of the digest still prints.
+A source that fails is one line in its section, "-# <section> unread: <its last line on stderr>" (a topic's session or last message reads "unknown" instead), and the rest of the digest still prints.
 `team-digest draft --slot <HH:MM>` reads as that time of today's post would on time, so Daniel or the assistant can see what a slot would say.
 
 ## What stopped pinging
 
 These used to post in `#coordinator` and now reach Daniel only through the digest, so a ping there means something needs them:
 
-- The usage-window notices (the heartbeat's `quota` step), the GitHub API budget notices (`github`) and the `/tmp` notice (`team-janitor tmp`): still opened, kept and closed in `notices.json` as before, never posted, and listed under "Usage and warnings" while they stand.
+- The usage-window notices (the heartbeat's `quota` step), the GitHub API budget notices (`github`) and the `/tmp` notice (`team-janitor tmp`): still opened, kept and closed in `notices.json`, a lower threshold's closing once a higher one of its window is wanted, never posted, and listed under "Usage and warnings" while they stand.
 - The Docker janitor's alerts: kept in the day's report, `~/.local/state/agent-team/janitor/<local date>.md`, and listed under "Usage and warnings" (`sops/docker.md`).
 - The resource level's automatic changes: kept in `level.jsonl` and the heartbeat log, and listed under "Usage and warnings" (`sops/resources.md`); the acknowledgement of Daniel's own level word is posted as before.
 - The merged news: `team-merge` posts in the task's thread alone, and the digest lists the merge under "Merged".
@@ -74,7 +74,7 @@ Each run, in order:
 8. On success it appends a `posted` line with the message ids, and logs "posted the <label> digest due <date> <HH:MM> <zone>: <link>".
    When Discord refuses the post, the step fails (exit 75 on a 429, else 1) and the `posting` line stays for the next run.
 
-So a slot posts at most once, across crashes, a lease handoff and a steal, since every holder reads the same `assistant/digests.jsonl` and `waiting.json`:
+So a slot posts at most once across crashes and a lease handoff, and across a steal once team-inbox's push of `waiting.json` reached origin:
 
 - Missed: a slot more than 3 hours past is skipped, never posted, so a machine that was off all night posts one late digest, never three.
 - Duplicate: a slot with a `posted` line, or covered by a later `posted` line or `#assistant` post in `waiting.json`, is never posted, so a zone change in `assistant/digest.json` posts no twin of a slot it moves.

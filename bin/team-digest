@@ -59,8 +59,9 @@
 #     last_message_id, one GET channels/<thread> each, "last message unknown" when that fails.
 # The period is since the latest posted line of the team home's assistant/digests.jsonl, else the
 # last 24 hours. The merged and opened lists show at most 15 and the findings 10, then "- and <n>
-# more"; a title is cut at 80 characters and a finding at 300. A source that fails is one line in
-# its section, "-# <section> unread: <its last line on stderr>", and the draft still prints.
+# more"; a title is cut at 80 characters and a finding at 300. A source that fails but the topics'
+# (whose failures read "unknown", above) is one line in its section, "-# <section> unread: <its
+# last line on stderr>", and the draft still prints.
 #
 # run: what team-timers' digest step runs on the lease holder each heartbeat (refused to a worker
 # and to the assistant, exit 1; any argument is a usage error). It takes
