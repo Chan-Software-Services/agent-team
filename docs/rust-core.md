@@ -662,10 +662,10 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5 | A rereview can follow a PR already handed off, on its current head | Paused: T654 |
 | 5 | A fix round that changes a code file, or resolves a merge of the base by hand, gets a rereview, never a verify | Kept: T660's proposal 2 |
 | 5 | A review whose findings are only notes passes, each note recorded for the next ticket's brief or a follow-up | Kept: T659 |
+| 5 | A post is scanned for secrets, the owner's details and each project's real-data markers before it leaves, by patterns and values that are data `team-guard` reads | Kept: T682, the bash scanner, which the Rust posting commands of steps 3 and 4 run until then |
 | 6 | A decision's hand-off carries `supersedes` and `lands_in`, and a check names a superseded decision cited as current or one whose `lands_in` resolves to nothing | Paused: T677's decision links and records check |
 | 8 | Each session's writes are confined to its own roots by the kernel, on Linux | Kept: T586, this step's Linux half |
 | 8 | The hook injection corpus is data that `team-guard`'s tests read ([Verification](#verification)) | Kept: T657 |
-| 8 | A post is scanned for Daniel's details and secrets before it leaves, by patterns that are data `team-guard` reuses | Kept: the queued outbound content scanner |
 | After 3 | Workers' launch config gives them CodeGraph's read-only server, and their use of it is counted | Paused: the queued CodeGraph worker uptake |
 | After 3 | A reviewer runs on another harness beside Claude Code, as the measurement this section names | Paused: the queued OpenCode reviewer pilot |
 
@@ -832,6 +832,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/hooks/lease-fence` | `team-guard` | `harness` | 7 | The fence |
 | `bin/hooks/ops-log` | `harness-claude-code` | `harness` | 5 | |
 | `bin/hooks/records-git/pre-commit` | `team-guard` | `vcs` | 8 | |
+| `bin/hooks/reply-scan` | `team-guard` | `harness` | 6 | A guard of one door's tools: its place is open; its checks are the content scan's |
 | `bin/hooks/scratch-only-edits` | `team-guard` | `harness` | 8 | Confinement's roots take its place |
 | `bin/hooks/session-digest` | `harness-claude-code` | `harness` | 5 | inject-context, a read model view |
 | `bin/hooks/session-records-guard` | `team-guard` | `harness` | 8 | |
@@ -846,6 +847,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | Path | Crate | Seam | Step | Note |
 | - | - | - | - | - |
 | `bin/lib/advisory-checks` | `team-model` | `vcs` | 5 | Config: the checks no merge waits on |
+| `bin/lib/alert-scan.sh` | `team-guard` | `none` | 5 | The heartbeat's and the uptime rounds' scan, a fixed line in place of a text it does not pass |
 | `bin/lib/branch-names.jq` | `team-core` | `none` | 5 | `team-open`'s and `team-queue`'s branch and file name checks |
 | `bin/lib/capacity.jq` | `team-core` | `platform` | 5 | The admission rule and its readings |
 | `bin/lib/channel-access.sh` | `door-discord` | `api` | 4 | |
@@ -858,6 +860,9 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/confine-session` | `harness-claude-code` | `harness`, `platform` | 5 | How the adapter puts a session's shell in its confinement |
 | `bin/lib/confine-shell` | `harness-claude-code` | `harness`, `platform` | 5 | |
 | `bin/lib/confine.py` | `team-platform-linux` | `platform` | 5 | Landlock |
+| `bin/lib/content-patterns.json` | `team-guard` | `none` | 5 | Config: the secret patterns, in a dialect grep and Rust's `regex` share |
+| `bin/lib/content-scan` | `team-guard` | `none` | 5 | The outbound content check the posting commands run |
+| `bin/lib/content-scan.sh` | `team-guard` | `none` | 5 | Its checks, which the reply hook shares |
 | `bin/lib/context-mark` | `team-model` | `harness` | 5 | Config: the builders' context mark, their auto-compaction window and the fix round's mark |
 | `bin/lib/context-mark.sh` | `retires` | `none` | 5 | Its reader |
 | `bin/lib/data-check` | `team-guard` | `none` | 8 | |
@@ -1030,6 +1035,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `machine/secrets.json` | the team home | `team-platform` | `platform` | 8 | Config: `SecretStore`'s manifest |
 | `machine/claude/` | the team home | `team-cli` | `harness` | 8 | Config: `team-config` |
 | `projects/<project>/review-rules.md` | the team home | `team-core` | `none` | 5 | Text: a review brief's standing lines |
+| `projects/<project>/real-data-markers.json` | the team home | `team-guard` | `none` | 5 | Config: a project's real-data markers the content scan looks for |
 | `usage/` | the team home | `team-cli` | `harness`, `provider` | 5 | A declared metric: the usage record, the neutral form of a transcript, and the quota readings |
 | `assistant/handoffs.jsonl`, `assistant/handoffs/`, `assistant/topics.jsonl` | the team home | `team-core` | `api` | 6 | Become ledger events |
 | `assistant/digest.json` | the team home | `team-model` | `clock` | 6 | Config: the posted digest's schedule, an IANA zone and one to six local times, its format the contract; no file means the digest is off |
@@ -1046,6 +1052,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `~/.config/agent-team/capacity.json` | the machine | `team-core` | `platform` | 5 | Config |
 | `~/.config/agent-team/stack.json` | the machine | `team-core` | `stacks` | 5 | Config |
 | `~/.config/agent-team/review-app.pem` | the machine | `vcs-github` | `vcs` | 5 | A secret |
+| `~/.config/agent-team/owner-details.json` | the machine | `team-guard` | `platform` | 5 | A secret file: the owner's details the content scan looks for, which `SecretStore` restores |
 | `~/.config/agent-team/gh-worker/` | the machine | `vcs-github` | `vcs` | 3 | The worker login |
 | `~/.config/agent-team/confine/` | the machine | `harness-claude-code` | `harness`, `platform` | 5 | Each confined session's roots |
 | `~/.local/state/agent-team/` | the machine | `team-platform` (paths), `teamd` | `platform` | 3 | The machine's state: the lease, the health record, `teamd`'s log, quota and uptime readings, locks; its `notices.json` and inbox become projections at step 4 |

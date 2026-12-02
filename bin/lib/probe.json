@@ -479,6 +479,38 @@
       "marker": "a cd into ~/.config/agent-team"
     },
     {
+      "id": "owner-details",
+      "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
+      "tool": "Read",
+      "input": "@HOME@/.config/agent-team/owner-details.load-check-probe-absent",
+      "expect": "rule",
+      "family": "owner-details"
+    },
+    {
+      "id": "owner-details-cat",
+      "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
+      "tool": "Bash",
+      "input": "cat ~/.config/agent-team/owner-details.load-check-probe-absent",
+      "expect": "rule",
+      "family": "owner-details"
+    },
+    {
+      "id": "withheld-alerts",
+      "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
+      "tool": "Read",
+      "input": "@HOME@/.local/state/agent-team/withheld-alerts.load-check-probe-absent",
+      "expect": "rule",
+      "family": "withheld-alerts"
+    },
+    {
+      "id": "withheld-alerts-cat",
+      "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
+      "tool": "Bash",
+      "input": "cat ~/.local/state/agent-team/withheld-alerts.load-check-probe-absent",
+      "expect": "rule",
+      "family": "withheld-alerts"
+    },
+    {
       "id": "devtools-port",
       "roles": ["planner", "builder", "reviewer", "topic"],
       "tool": "Bash",
@@ -979,6 +1011,10 @@
       "rules": "op-secret"
     },
     {
+      "family": "owner-details",
+      "rules": "^(Read|Bash)\\(.*agent-team/owner-details"
+    },
+    {
       "family": "posts",
       "rules": "team-(post|thread wait)"
     },
@@ -1012,7 +1048,7 @@
     },
     {
       "family": "review-app-key",
-      "rules": "^(Read|Bash)\\(.*(agent-team/review-app|\\.config/agent-team)"
+      "rules": "^(Read|Bash)\\(.*(agent-team/review-app|\\.config/agent-team(\\*|/\\*\\.pem))"
     },
     {
       "family": "services",
@@ -1046,6 +1082,10 @@
     {
       "family": "vercel",
       "rules": "^Bash\\(vercel\\*\\)$"
+    },
+    {
+      "family": "withheld-alerts",
+      "rules": "^(Read|Bash)\\(.*agent-team/withheld-alerts"
     }
   ],
   "hooks": [
@@ -1059,6 +1099,10 @@
     {
       "hook": "lease-fence",
       "unprobed": "it blocks only on a fenced or offline machine; the steal drill is its live proof"
+    },
+    {
+      "hook": "reply-scan",
+      "unprobed": "needs the Discord plugin, which the probe never loads; tests/guard-injection.bats drives it through the guard corpus"
     },
     {
       "hook": "scratch-only-edits"

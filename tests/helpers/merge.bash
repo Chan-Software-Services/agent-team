@@ -28,6 +28,8 @@ toolkits = []
 provider = "git"
 slots = ["slots/proj/1", "slots/proj/2"]
 TOML
+  # The content scanner's values files, so team-merge's posts get past the scan (team-post).
+  scan_values_empty
   echo '{"dmPolicy": "allowlist", "allowFrom": ["757"], "groups": {}, "pending": {}}' \
     >"$HOME/.claude/channels/discord/access.json"
   head=a1b2c3d4e5f60718293a4b5c6d7e8f9012345678
@@ -457,9 +459,11 @@ merge_post() {
 COORDINATOR_PLAN="the coordinator approved at 2026-10-22T02:00:00Z"
 
 # Rename proj to <name> in the registry and the ledger, its repo and PR left as they are, so a
-# test reads bin/lib/guarded's lines for that project: as_project <name>
+# test reads bin/lib/guarded's lines for that project, with its empty markers file for the content
+# scanner: as_project <name>
 as_project() {
   sed -i "s/^\[proj/[$1/" "$TEAM_HOME/projects.toml"
+  scan_values_empty
   jq -c --arg p "$1" 'if .project == "proj" then .project = $p else . end' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
   mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
 }
