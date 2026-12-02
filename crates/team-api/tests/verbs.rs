@@ -1,0 +1,92 @@
+#![cfg(test)]
+
+use team_api::verbs::{EVENTS_PATH, Method, Target};
+use team_model::authority::Verb;
+use team_model::ids::TaskId;
+
+fn report() -> Target {
+    Target::ReportShow {
+        task: TaskId::new("T12").expect("task"),
+        id: "r-20261202-1".to_owned(),
+    }
+}
+
+fn every_target() -> Vec<Target> {
+    vec![
+        Target::Hello,
+        Target::Append,
+        Target::Status,
+        Target::Sessions,
+        report(),
+    ]
+}
+
+#[test]
+fn each_verb_has_the_specs_method_and_path() {
+    let routes: Vec<(Verb, Method, String)> = every_target()
+        .iter()
+        .map(|target| (target.verb(), target.method(), target.path()))
+        .collect();
+    assert_eq!(
+        routes,
+        [
+            (Verb::Hello, Method::Get, "/v1/hello"),
+            (Verb::Append, Method::Post, "/v1/ledger/append"),
+            (Verb::Status, Method::Get, "/v1/status"),
+            (Verb::Sessions, Method::Get, "/v1/sessions"),
+            (Verb::ReportShow, Method::Get, "/v1/reports/T12/r-20261202-1"),
+        ]
+        .map(|(verb, method, path)| (verb, method, path.to_owned()))
+    );
+}
+
+#[test]
+fn every_verb_has_a_target() {
+    let verbs: Vec<Verb> = every_target().iter().map(Target::verb).collect();
+    assert_eq!(verbs, Verb::ALL);
+}
+
+#[test]
+fn each_route_parses_back_to_its_target() {
+    for target in every_target() {
+        assert_eq!(
+            Target::parse(target.method(), &target.path()),
+            Some(target.clone()),
+            "{}",
+            target.path()
+        );
+    }
+}
+
+#[test]
+fn a_route_under_another_method_or_path_is_none() {
+    let misses = [
+        (Method::Post, "/v1/hello"),
+        (Method::Get, "/v1/ledger/append"),
+        (Method::Get, "/v2/status"),
+        (Method::Get, "/v1/status/"),
+        (Method::Get, "/v1/reports/T12"),
+        (Method::Get, "/v1/reports/T12/"),
+        (Method::Get, "/v1/reports/T12/a/b"),
+        (Method::Get, "/v1/reports/x12/r-1"),
+        (Method::Get, "/v1/reports/T12/.."),
+        (Method::Get, "/v1/reports/T12/r%201"),
+        (Method::Get, EVENTS_PATH),
+    ];
+    for (method, path) in misses {
+        assert_eq!(Target::parse(method, path), None, "{method} {path}");
+    }
+}
+
+#[test]
+fn the_events_stream_is_reserved_under_v1() {
+    assert_eq!(EVENTS_PATH, "/v1/events");
+}
+
+#[test]
+fn a_method_reads_from_its_wire_name() {
+    assert_eq!(Method::from_wire("GET"), Some(Method::Get));
+    assert_eq!(Method::from_wire("POST"), Some(Method::Post));
+    assert_eq!(Method::from_wire("PUT"), None);
+    assert_eq!(Method::Get.to_string(), "GET");
+}

@@ -1,0 +1,366 @@
+#![cfg(test)]
+
+use std::convert::Infallible;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use http_body_util::{BodyExt, Full};
+use hyper::body::{Bytes, Incoming};
+use hyper::{Request, Response};
+use hyper_util::rt::TokioIo;
+use team_api::client::Client;
+use team_api::wire::{
+    API_VERSION, AppendAnswer, AppendRequest, EffectsStatus, ErrorEnvelope, Hello, LedgerStatus,
+    ReplayStatus, ScheduleStatus, Status, socket_path,
+};
+use team_model::error::{Class, Error, Reason};
+
+type Seen = Arc<Mutex<Vec<(String, String, String)>>>;
+type Answer = fn(&str, &str, &str, &Path) -> (u16, String);
+
+struct Fixture {
+    _root: tempfile::TempDir,
+    runtime: PathBuf,
+    home: PathBuf,
+    seen: Seen,
+}
+
+fn fixture() -> Fixture {
+    let root = tempfile::tempdir().expect("tempdir");
+    let runtime = root.path().join("run");
+    let home = root.path().join("records");
+    std::fs::create_dir(&runtime).expect("runtime");
+    std::fs::create_dir(&home).expect("home");
+    Fixture {
+        runtime,
+        home,
+        _root: root,
+        seen: Arc::new(Mutex::new(Vec::new())),
+    }
+}
+
+fn hello_for(home: &Path) -> Hello {
+    Hello {
+        api: API_VERSION,
+        team_home: home.to_path_buf(),
+        machine: "test-pc".to_owned(),
+        pid: 7,
+        started_at: "2026-12-02T10:00:00Z".to_owned(),
+        version: "0.1.0".to_owned(),
+    }
+}
+
+fn status() -> Status {
+    Status {
+        serving: true,
+        fenced: None,
+        ledger: LedgerStatus {
+            lines: 3,
+            chain_head: Some("ab12".to_owned()),
+        },
+        replay: ReplayStatus {
+            total: 3,
+            bad: 0,
+            versions: [("1".to_owned(), 3)].into_iter().collect(),
+        },
+        effects: EffectsStatus { standing: 0 },
+        schedule: ScheduleStatus {
+            last_run: None,
+            last_exit: None,
+        },
+        started_at: "2026-12-02T10:00:00Z".to_owned(),
+    }
+}
+
+fn json(value: &impl serde::Serialize) -> String {
+    serde_json::to_string(value).expect("serializes")
+}
+
+fn envelope(error: &Error) -> String {
+    json(&ErrorEnvelope::from(error))
+}
+
+fn serve(fixture: &Fixture, answer: Answer) {
+    let socket = socket_path(&fixture.runtime, &fixture.home).expect("socket");
+    let home = fixture.home.canonicalize().expect("canonical");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).expect("bind");
+    listener.set_nonblocking(true).expect("nonblocking");
+    let seen = Arc::clone(&fixture.seen);
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        runtime.block_on(async move {
+            let listener = tokio::net::UnixListener::from_std(listener).expect("listener");
+            loop {
+                let Ok((stream, _)) = listener.accept().await else {
+                    return;
+                };
+                let seen = Arc::clone(&seen);
+                let home = home.clone();
+                tokio::spawn(async move {
+                    let service = hyper::service::service_fn(move |request: Request<Incoming>| {
+                        let seen = Arc::clone(&seen);
+                        let home = home.clone();
+                        async move {
+                            let method = request.method().as_str().to_owned();
+                            let path = request.uri().path().to_owned();
+                            let body = request.into_body().collect().await.expect("body").to_bytes();
+                            let body = String::from_utf8(body.to_vec()).expect("utf-8");
+                            let (status, text) = answer(&method, &path, &body, &home);
+                            seen.lock().expect("seen").push((method, path, body));
+                            let response = Response::builder()
+                                .status(status)
+                                .header("content-type", "application/json")
+                                .body(Full::new(Bytes::from(text)))
+                                .expect("response");
+                            Ok::<_, Infallible>(response)
+                        }
+                    });
+                    let _ = hyper::server::conn::http1::Builder::new()
+                        .serve_connection(TokioIo::new(stream), service)
+                        .await;
+                });
+            }
+        });
+    });
+}
+
+fn healthy(method: &str, path: &str, body: &str, home: &Path) -> (u16, String) {
+    match (method, path) {
+        ("GET", "/v1/hello") => (200, json(&hello_for(home))),
+        ("GET", "/v1/status") => (200, json(&status())),
+        ("POST", "/v1/ledger/append") => {
+            let request: AppendRequest = serde_json::from_str(body).expect("request");
+            (
+                200,
+                json(&AppendAnswer {
+                    push: true,
+                    inbox: false,
+                    task: "T1".to_owned(),
+                    kind: request.event["kind"].as_str().unwrap_or("").to_owned(),
+                    warnings: Vec::new(),
+                    already: request.key.is_some(),
+                }),
+            )
+        }
+        _ => (404, String::new()),
+    }
+}
+
+#[test]
+fn connect_reads_hello_and_status_reads_the_services_answer() {
+    let fixture = fixture();
+    serve(&fixture, healthy);
+
+    let client = Client::connect(&fixture.runtime, &fixture.home).expect("connects");
+
+    assert_eq!(
+        client.hello(),
+        &hello_for(&fixture.home.canonicalize().expect("canonical"))
+    );
+    assert_eq!(client.status(), Ok(status()));
+    let seen: Vec<(String, String)> = fixture
+        .seen
+        .lock()
+        .expect("seen")
+        .iter()
+        .map(|(method, path, _)| (method.clone(), path.clone()))
+        .collect();
+    assert_eq!(
+        seen,
+        [("GET", "/v1/hello"), ("GET", "/v1/status")]
+            .map(|(method, path)| (method.to_owned(), path.to_owned()))
+    );
+}
+
+#[test]
+fn append_posts_the_request_and_reads_the_answer() {
+    let fixture = fixture();
+    serve(&fixture, healthy);
+    let client = Client::connect(&fixture.runtime, &fixture.home).expect("connects");
+    let request = AppendRequest {
+        writer: "team-log".to_owned(),
+        event: serde_json::json!({"kind": "note"}),
+        wait_seconds: Some(5),
+        key: Some("k1".to_owned()),
+    };
+
+    let answer = client.append(&request).expect("appends");
+
+    assert_eq!(answer.kind, "note");
+    assert!(answer.already);
+    let posted = fixture.seen.lock().expect("seen")[1].clone();
+    assert_eq!(posted.0, "POST");
+    assert_eq!(posted.1, "/v1/ledger/append");
+    assert_eq!(
+        serde_json::from_str::<AppendRequest>(&posted.2).expect("posted"),
+        request
+    );
+}
+
+#[test]
+fn every_error_envelope_comes_back_as_its_error() {
+    fn refused(method: &str, path: &str, body: &str, home: &Path) -> (u16, String) {
+        answer_status_with(method, path, body, home, Class::Refused)
+    }
+    fn conflict(method: &str, path: &str, body: &str, home: &Path) -> (u16, String) {
+        answer_status_with(method, path, body, home, Class::Conflict)
+    }
+    fn unavailable(method: &str, path: &str, body: &str, home: &Path) -> (u16, String) {
+        answer_status_with(method, path, body, home, Class::Unavailable)
+    }
+    fn bug(method: &str, path: &str, body: &str, home: &Path) -> (u16, String) {
+        answer_status_with(method, path, body, home, Class::Bug)
+    }
+    let servers: [(Class, Answer); 4] = [
+        (Class::Refused, refused),
+        (Class::Conflict, conflict),
+        (Class::Unavailable, unavailable),
+        (Class::Bug, bug),
+    ];
+    for (class, answer) in servers {
+        let fixture = fixture();
+        serve(&fixture, answer);
+        let client = Client::connect(&fixture.runtime, &fixture.home).expect("connects");
+
+        let error = client.status().expect_err("refused");
+
+        let sent = sent_error(class);
+        assert_eq!(error.class, class);
+        assert_eq!(error.reason.id(), sent.reason.id());
+        assert_eq!(error.to_string(), sent.to_string());
+        assert_eq!(team_api::wire::exit_code(&error), class.exit_code());
+    }
+}
+
+fn sent_error(class: Class) -> Error {
+    Error::new(class, Reason::LedgerTorn(9))
+}
+
+fn answer_status_with(
+    method: &str,
+    path: &str,
+    body: &str,
+    home: &Path,
+    class: Class,
+) -> (u16, String) {
+    if path == "/v1/status" {
+        (
+            team_api::wire::http_status(class),
+            envelope(&sent_error(class)),
+        )
+    } else {
+        healthy(method, path, body, home)
+    }
+}
+
+#[test]
+fn a_service_of_another_home_is_unavailable_naming_both() {
+    fn elsewhere(method: &str, path: &str, body: &str, _home: &Path) -> (u16, String) {
+        healthy(method, path, body, Path::new("/elsewhere/records"))
+    }
+    let fixture = fixture();
+    serve(&fixture, elsewhere);
+    let socket = socket_path(&fixture.runtime, &fixture.home).expect("socket");
+
+    let error = Client::connect(&fixture.runtime, &fixture.home).expect_err("refused");
+
+    assert_eq!(error.class, Class::Unavailable);
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "the teamd at {} serves /elsewhere/records, not {}",
+            socket.display(),
+            fixture.home.canonicalize().expect("canonical").display()
+        )
+    );
+}
+
+#[test]
+fn a_missing_service_is_unavailable_with_the_specs_words() {
+    let fixture = fixture();
+
+    let error = Client::connect(&fixture.runtime, &fixture.home).expect_err("refused");
+
+    assert_eq!(error.class, Class::Unavailable);
+    assert_eq!(error.reason.id(), "teamd_not_running");
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "teamd is not running for {}: teamd service start, or team-timers enable to install it",
+            fixture.home.display()
+        )
+    );
+}
+
+#[test]
+fn a_socket_nobody_listens_on_is_not_running() {
+    let fixture = fixture();
+    let socket = socket_path(&fixture.runtime, &fixture.home).expect("socket");
+    drop(std::os::unix::net::UnixListener::bind(&socket).expect("bind"));
+    assert!(socket.exists());
+
+    let error = Client::connect(&fixture.runtime, &fixture.home).expect_err("refused");
+
+    assert_eq!(error.class, Class::Unavailable);
+    assert_eq!(error.reason.id(), "teamd_not_running");
+}
+
+#[test]
+fn an_answer_that_is_not_the_api_is_a_bug_naming_the_socket() {
+    fn garbled(method: &str, path: &str, body: &str, home: &Path) -> (u16, String) {
+        if path == "/v1/status" {
+            (200, "{\"serving\": \"yes\"}".to_owned())
+        } else {
+            healthy(method, path, body, home)
+        }
+    }
+    let fixture = fixture();
+    serve(&fixture, garbled);
+    let socket = socket_path(&fixture.runtime, &fixture.home).expect("socket");
+    let client = Client::connect(&fixture.runtime, &fixture.home).expect("connects");
+
+    let error = client.status().expect_err("unreadable");
+
+    assert_eq!(error.class, Class::Bug);
+    assert_eq!(error.reason.id(), "teamd_answer_unreadable");
+    assert!(
+        error.to_string().starts_with(&format!(
+            "the teamd at {} answered what this client cannot read: ",
+            socket.display()
+        )),
+        "{error}"
+    );
+}
+
+#[test]
+fn an_error_status_without_an_envelope_is_a_bug_naming_the_status() {
+    fn bare(method: &str, path: &str, body: &str, home: &Path) -> (u16, String) {
+        if path == "/v1/status" {
+            (404, String::new())
+        } else {
+            healthy(method, path, body, home)
+        }
+    }
+    let fixture = fixture();
+    serve(&fixture, bare);
+    let client = Client::connect(&fixture.runtime, &fixture.home).expect("connects");
+
+    let error = client.status().expect_err("unreadable");
+
+    assert_eq!(error.class, Class::Bug);
+    assert!(error.to_string().contains("HTTP 404"), "{error}");
+}
+
+#[test]
+fn a_home_that_does_not_exist_is_unavailable_before_any_connection() {
+    let fixture = fixture();
+    let missing = fixture.home.join("missing");
+
+    let error = Client::connect(&fixture.runtime, &missing).expect_err("refused");
+
+    assert_eq!(error.class, Class::Unavailable);
+    assert_eq!(error.reason.id(), "path_unavailable");
+}

@@ -1,0 +1,262 @@
+#![cfg(test)]
+
+use std::path::PathBuf;
+
+use team_api::wire::{
+    API_VERSION, ErrorBody, ErrorClass, ErrorEnvelope, exit_code, http_status, socket_path,
+};
+use team_model::chain::sha256_hex;
+use team_model::error::{Class, Error, FileAction, Reason};
+
+#[test]
+fn each_class_has_the_specs_http_status() {
+    let statuses: Vec<(Class, u16)> = Class::ALL
+        .iter()
+        .map(|class| (*class, http_status(*class)))
+        .collect();
+    assert_eq!(
+        statuses,
+        [
+            (Class::Refused, 403),
+            (Class::Conflict, 409),
+            (Class::Unavailable, 503),
+            (Class::Bug, 500),
+        ]
+    );
+}
+
+#[test]
+fn each_class_has_its_wire_name() {
+    let names: Vec<String> = Class::ALL
+        .iter()
+        .map(|class| {
+            serde_json::to_value(ErrorClass::from(*class))
+                .ok()
+                .and_then(|value| value.as_str().map(str::to_owned))
+                .unwrap_or_default()
+        })
+        .collect();
+    assert_eq!(names, ["refused", "conflict", "unavailable", "bug"]);
+}
+
+#[test]
+fn an_error_becomes_the_specs_envelope() {
+    let error = Error::conflict(Reason::LedgerLockHeld(None));
+    let envelope = serde_json::to_value(ErrorEnvelope::from(&error)).expect("serializes");
+    assert_eq!(
+        envelope,
+        serde_json::json!({"error": {
+            "class": "conflict",
+            "reason": "ledger_lock_held",
+            "message": error.to_string(),
+        }})
+    );
+}
+
+#[test]
+fn every_class_comes_back_from_its_envelope_with_its_reason_and_words() {
+    for class in Class::ALL {
+        let sent = Error::new(
+            *class,
+            Reason::PathUnavailable {
+                action: FileAction::Read,
+                path: PathBuf::from("/h/records/ledger.jsonl"),
+                cause: "gone".to_owned(),
+            },
+        );
+        let text = serde_json::to_string(&ErrorEnvelope::from(&sent)).expect("serializes");
+        let read: ErrorEnvelope = serde_json::from_str(&text).expect("parses");
+        let back = Error::from(read);
+        assert_eq!(back.class, *class);
+        assert_eq!(back.reason.id(), "path_unavailable");
+        assert_eq!(back.to_string(), sent.to_string());
+        assert_eq!(exit_code(&back), class.exit_code());
+    }
+}
+
+#[test]
+fn an_envelope_with_added_keys_still_reads() {
+    let read: ErrorEnvelope = serde_json::from_value(serde_json::json!({"error": {
+        "class": "refused",
+        "reason": "a_newer_reason",
+        "message": "no",
+        "hint": "added later",
+    }, "trace": 1}))
+    .expect("parses");
+    assert_eq!(
+        read,
+        ErrorEnvelope {
+            error: ErrorBody {
+                class: ErrorClass::Refused,
+                reason: "a_newer_reason".to_owned(),
+                message: "no".to_owned(),
+            }
+        }
+    );
+}
+
+#[test]
+fn exit_code_follows_the_class() {
+    let codes: Vec<u8> = Class::ALL
+        .iter()
+        .map(|class| exit_code(&Error::new(*class, Reason::LedgerTorn(3))))
+        .collect();
+    assert_eq!(codes, [1, 75, 75, 70]);
+}
+
+#[test]
+fn the_api_is_version_one() {
+    assert_eq!(API_VERSION, 1);
+}
+
+#[test]
+fn the_socket_is_named_by_the_canonical_homes_hash_under_the_runtime_dir() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let home = root.path().join("records");
+    std::fs::create_dir(&home).expect("home");
+    let through_dot = root.path().join(".").join("records");
+    let canonical = home.canonicalize().expect("canonical");
+    let digest = sha256_hex(canonical.as_os_str().as_encoded_bytes());
+    let runtime = PathBuf::from("/run/user/1000/agent-team");
+
+    let path = socket_path(&runtime, &through_dot).expect("path");
+
+    assert_eq!(
+        path,
+        runtime.join(format!("teamd-{}.sock", &digest[..12]))
+    );
+}
+
+#[test]
+fn two_homes_never_share_a_socket() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let first = root.path().join("a");
+    let second = root.path().join("b");
+    std::fs::create_dir(&first).expect("a");
+    std::fs::create_dir(&second).expect("b");
+    let runtime = PathBuf::from("/run/agent-team");
+    assert_ne!(
+        socket_path(&runtime, &first).expect("a"),
+        socket_path(&runtime, &second).expect("b")
+    );
+}
+
+#[test]
+fn a_home_that_cannot_be_resolved_is_unavailable_naming_it() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let missing = root.path().join("missing");
+    let error = socket_path(&PathBuf::from("/run"), &missing).expect_err("refused");
+    assert_eq!(error.class, Class::Unavailable);
+    assert_eq!(error.reason.id(), "path_unavailable");
+    assert!(
+        error.to_string().starts_with(&format!(
+            "could not read {}: ",
+            missing.display()
+        )),
+        "{error}"
+    );
+}
+
+#[test]
+fn hello_carries_the_specs_keys() {
+    let hello = team_api::wire::Hello {
+        api: API_VERSION,
+        team_home: PathBuf::from("/h/records"),
+        machine: "home-pc".to_owned(),
+        pid: 42,
+        started_at: "2026-12-02T10:00:00Z".to_owned(),
+        version: "0.1.0".to_owned(),
+    };
+    assert_eq!(
+        serde_json::to_value(&hello).expect("serializes"),
+        serde_json::json!({
+            "api": 1,
+            "team_home": "/h/records",
+            "machine": "home-pc",
+            "pid": 42,
+            "started_at": "2026-12-02T10:00:00Z",
+            "version": "0.1.0",
+        })
+    );
+}
+
+#[test]
+fn an_append_request_takes_an_optional_key_and_wait() {
+    let read: team_api::wire::AppendRequest = serde_json::from_value(serde_json::json!({
+        "writer": "team-log",
+        "event": {"kind": "note"},
+    }))
+    .expect("parses");
+    assert_eq!(
+        read,
+        team_api::wire::AppendRequest {
+            writer: "team-log".to_owned(),
+            event: serde_json::json!({"kind": "note"}),
+            wait_seconds: None,
+            key: None,
+        }
+    );
+}
+
+#[test]
+fn an_append_answer_carries_the_specs_keys() {
+    let answer = team_api::wire::AppendAnswer {
+        push: true,
+        inbox: false,
+        task: "T7".to_owned(),
+        kind: "note".to_owned(),
+        warnings: vec!["late".to_owned()],
+        already: false,
+    };
+    assert_eq!(
+        serde_json::to_value(&answer).expect("serializes"),
+        serde_json::json!({
+            "push": true,
+            "inbox": false,
+            "task": "T7",
+            "kind": "note",
+            "warnings": ["late"],
+            "already": false,
+        })
+    );
+}
+
+#[test]
+fn status_carries_the_specs_shape() {
+    use team_api::wire::{
+        EffectsStatus, Fenced, LedgerStatus, ReplayStatus, ScheduleStatus, Status,
+    };
+    let status = Status {
+        serving: true,
+        fenced: Some(Fenced {
+            since: "2026-12-01T09:00:00Z".to_owned(),
+        }),
+        ledger: LedgerStatus {
+            lines: 12,
+            chain_head: Some("abc".to_owned()),
+        },
+        replay: ReplayStatus {
+            total: 12,
+            bad: 0,
+            versions: [("1".to_owned(), 12)].into_iter().collect(),
+        },
+        effects: EffectsStatus { standing: 2 },
+        schedule: ScheduleStatus {
+            last_run: None,
+            last_exit: None,
+        },
+        started_at: "2026-12-02T10:00:00Z".to_owned(),
+    };
+    assert_eq!(
+        serde_json::to_value(&status).expect("serializes"),
+        serde_json::json!({
+            "serving": true,
+            "fenced": {"since": "2026-12-01T09:00:00Z"},
+            "ledger": {"lines": 12, "chain_head": "abc"},
+            "replay": {"total": 12, "bad": 0, "versions": {"1": 12}},
+            "effects": {"standing": 2},
+            "schedule": {"last_run": null, "last_exit": null},
+            "started_at": "2026-12-02T10:00:00Z",
+        })
+    );
+}

@@ -1,1 +1,180 @@
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use team_model::chain::sha256_hex;
+use team_model::error::{Class, Error, FileAction, Reason};
+
+pub const API_VERSION: u32 = 1;
+
+const SOCKET_HASH_DIGITS: usize = 12;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Hello {
+    pub api: u32,
+    pub team_home: PathBuf,
+    pub machine: String,
+    pub pid: u32,
+    pub started_at: String,
+    pub version: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AppendRequest {
+    pub writer: String,
+    pub event: serde_json::Value,
+    #[serde(default)]
+    pub wait_seconds: Option<u64>,
+    #[serde(default)]
+    pub key: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AppendAnswer {
+    pub push: bool,
+    pub inbox: bool,
+    pub task: String,
+    pub kind: String,
+    pub warnings: Vec<String>,
+    pub already: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Status {
+    pub serving: bool,
+    pub fenced: Option<Fenced>,
+    pub ledger: LedgerStatus,
+    pub replay: ReplayStatus,
+    pub effects: EffectsStatus,
+    pub schedule: ScheduleStatus,
+    pub started_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Fenced {
+    pub since: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LedgerStatus {
+    pub lines: u64,
+    pub chain_head: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ReplayStatus {
+    pub total: u64,
+    pub bad: u64,
+    pub versions: BTreeMap<String, u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct EffectsStatus {
+    pub standing: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ScheduleStatus {
+    pub last_run: Option<String>,
+    pub last_exit: Option<i32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ErrorClass {
+    Refused,
+    Conflict,
+    Unavailable,
+    Bug,
+}
+
+impl From<Class> for ErrorClass {
+    fn from(class: Class) -> Self {
+        match class {
+            Class::Refused => ErrorClass::Refused,
+            Class::Conflict => ErrorClass::Conflict,
+            Class::Unavailable => ErrorClass::Unavailable,
+            Class::Bug => ErrorClass::Bug,
+        }
+    }
+}
+
+impl From<ErrorClass> for Class {
+    fn from(class: ErrorClass) -> Self {
+        match class {
+            ErrorClass::Refused => Class::Refused,
+            ErrorClass::Conflict => Class::Conflict,
+            ErrorClass::Unavailable => Class::Unavailable,
+            ErrorClass::Bug => Class::Bug,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ErrorEnvelope {
+    pub error: ErrorBody,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ErrorBody {
+    pub class: ErrorClass,
+    pub reason: String,
+    pub message: String,
+}
+
+impl From<&Error> for ErrorEnvelope {
+    fn from(error: &Error) -> Self {
+        ErrorEnvelope {
+            error: ErrorBody {
+                class: error.class.into(),
+                reason: error.reason.id().to_owned(),
+                message: error.to_string(),
+            },
+        }
+    }
+}
+
+impl From<ErrorEnvelope> for Error {
+    fn from(envelope: ErrorEnvelope) -> Self {
+        Error::new(
+            envelope.error.class.into(),
+            Reason::Remote {
+                id: envelope.error.reason,
+                message: envelope.error.message,
+            },
+        )
+    }
+}
+
+#[must_use]
+pub fn http_status(class: Class) -> u16 {
+    match class {
+        Class::Refused => 403,
+        Class::Conflict => 409,
+        Class::Unavailable => 503,
+        Class::Bug => 500,
+    }
+}
+
+#[must_use]
+pub fn exit_code(error: &Error) -> u8 {
+    error.exit_code()
+}
+
+pub fn canonical_home(home: &Path) -> Result<PathBuf, Error> {
+    home.canonicalize().map_err(|cause| {
+        Error::unavailable(Reason::PathUnavailable {
+            action: FileAction::Read,
+            path: home.to_path_buf(),
+            cause: cause.to_string(),
+        })
+    })
+}
+
+pub fn socket_path(runtime_dir: &Path, home: &Path) -> Result<PathBuf, Error> {
+    let canonical = canonical_home(home)?;
+    let digest = sha256_hex(canonical.as_os_str().as_encoded_bytes());
+    let short: String = digest.chars().take(SOCKET_HASH_DIGITS).collect();
+    Ok(runtime_dir.join(format!("teamd-{short}.sock")))
+}
