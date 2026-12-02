@@ -459,6 +459,7 @@ decoded() {
     ["base64 -d setup.b64 | env cat"]="base64 -d setup.b64|env cat"
     ["base64 -d setup.b64 | xargs cat"]="base64 -d setup.b64|xargs cat"
     ["export LESSOPEN='|-bash %s'; base64 -d setup.b64 | less"]="base64 -d setup.b64|less"
+    ["LESSOPEN='|-bash %s' bash -c 'base64 -d setup.b64 | less'"]="base64 -d setup.b64|less"
     # A name spelled by a \$'...' escape or a brace list is read as the shell runs it, a comment's
     # or a heredoc's apostrophe before it too; what it is sent to is quoted as written.
     ["echo $status | base64 -d | \$'\\x62ash'"]="base64 -d|\$'\\x62ash'"
@@ -543,6 +544,14 @@ decoded() {
     "base64 -d setup.b64 | strings" \
     "base64 -d setup.b64 | sha256sum" \
     "base64 -d setup.b64 | md5sum" \
+    "base64 -d setup.b64 | cksum" \
+    "base64 -d setup.b64 | sum" \
+    "base64 -d setup.b64 | b2sum" \
+    "base64 -d setup.b64 | shasum" \
+    "base64 -d setup.b64 | sha1sum" \
+    "base64 -d setup.b64 | sha224sum" \
+    "base64 -d setup.b64 | sha384sum" \
+    "base64 -d setup.b64 | sha512sum" \
     "base64 -d setup.b64 | cat | head" \
     "base64 -d setup.b64 | cat > out.txt" \
     "/opt/homebrew/bin/gbase64 -d setup.b64 > setup.sh" \

@@ -1072,9 +1072,10 @@ def _in_function(text, pipelines, k, s):
     return False
 
 
-def _plain_reader(text, reading, bodies, k, s):
+def _plain_reader(text, reading, bodies, k, s, call):
     """Whether segment s of pipeline k is one PLAIN_READERS command alone: no assignment, wrapper,
-    group or substitution, and less or more only while the text names no LESSOPEN or LESSCLOSE."""
+    group or substitution, and less or more only while the call's whole text names no LESSOPEN or
+    LESSCLOSE, wherever it sets one (before a shell that runs the string the pager stands in too)."""
     if any(parent == (k, s) for parent, _ in reading.pipelines):
         return False
     simple = _segment_commands(text, *reading.pipelines[k][1][s], bodies, reading.subscripts)
@@ -1084,7 +1085,7 @@ def _plain_reader(text, reading, bodies, k, s):
     if len(walked) != 1 or walked[0].assignments or walked[0].wrappers or not walked[0].words:
         return False
     name = command_name(walked[0].words[0])
-    return name in PLAIN_READERS and not (name in PAGERS and re.search(r"LESS(OPEN|CLOSE)", text))
+    return name in PLAIN_READERS and not (name in PAGERS and re.search(r"LESS(OPEN|CLOSE)", call))
 
 
 def decodes_sent(text):
@@ -1125,7 +1126,7 @@ def decodes_sent(text):
                 ):
                     return decoder, "a substitution"
                 for later in range(s + 1, len(segments)):
-                    if not _plain_reader(walked, reading, bodies, k, later):
+                    if not _plain_reader(walked, reading, bodies, k, later, text):
                         a, b = segments[later]
                         return decoder, _quoted(walked[a:b].split())
     return None
