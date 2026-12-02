@@ -4229,6 +4229,22 @@ briefs_without_gotchas() {
   done
 }
 
+# The list of repositories beside the team's own whose agent-review the reviewer App posts
+# (review_app_repos in bin/lib/team.sh) is committed code too: review_app_repos reads it with no
+# error, and each repository it names is one the registry fixture registers, in any case, so a
+# typo in the committed list fails here before the doctor's warning would name it.
+@test "the committed bin/lib/review-app-repos reads with no error and names only repositories the registry fixture registers" {
+  local repos repo
+  [[ -f $REPO_ROOT/bin/lib/review-app-repos ]] || { echo "bin/lib/review-app-repos is missing, so the App posts for no project but the team's own" >&2; return 1; }
+  run bash -c 'source "$1/bin/lib/team.sh" && review_app_repos' _ "$REPO_ROOT"
+  assert_equal "$status" 0
+  [[ -n $output ]] || { echo "bin/lib/review-app-repos names no repository" >&2; return 1; }
+  repos=$(sed -n 's/^repo = "\(.*\)"$/\1/p' "$REPO_ROOT/tests/fixtures/projects.toml")
+  while IFS= read -r repo; do
+    grep -Fixq -- "$repo" <<<"$repos" || { echo "bin/lib/review-app-repos names $repo, which tests/fixtures/projects.toml registers no project at" >&2; return 1; }
+  done <<<"$output"
+}
+
 # The assistant's read session reads production, so its launcher, its settings and its role
 # prompt come back for Daniel's per-head word as the assistant's own do.
 @test "the assistant's read session's launcher, settings and role prompt are guardrails" {

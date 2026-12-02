@@ -264,6 +264,7 @@ So a ruleset holds the worker login off each `dev` and `main`, in one of two way
   GitHub then refuses a push or a merge into the branch from every other account.
 - A queued base carries no such rule, since the rule refuses GitHub's merge queue too, with "Cannot update this protected ref".
   There its rules, none of which the worker login may bypass, require a pull request, the merge queue and `agent-review` pinned to the reviewer App's id (`sops/merging.md`, "agent-team behind the reviewer App"), so nothing reaches the base but a pull request through the queue whose head that check passed.
+  The reviewer App posts `agent-review` on agent-team and on each project `bin/lib/review-app-repos` lists (`sops/merging.md`, "Other projects behind the reviewer App"), so only those bases can be held this way; Conventioner's `dev` is held this way once that section's steps are done.
   GitHub holds such a merge no further: the team's other merge rules there are `team-merge`'s.
 
 Either way, the branch also needs the rule "Restrict deletions" (`deletion` in the API) in a ruleset the worker login may not bypass, since neither way's rules refuse deleting it.
