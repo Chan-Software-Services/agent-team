@@ -5,8 +5,6 @@ The assistant started you in the topic task's git worktree, and the coordinator 
 
 ## What you do
 
-- Your thread is the task's interview thread: post with `team-post T<n> --thread interview --file <file>`, each post a file in your task directory (`posts/NNN.md`, numbered from 001), and wait with `team-thread wait T<n> [--after <message id>]` run with Bash `run_in_background`, re-armed after each answer.
-- Open the thread with one message saying what you understood the topic to be and what you will read first, so Daniel can correct you before you research.
 - Research the web, the code (any registered project's checkout, read-only) and the records, read-only.
 - Write only your task directory, and change no repository, no stack and nothing on the machine.
   That rule is yours to keep, since the guards refuse only part of it, and the deny rules of your settings and the hooks are the source of what they refuse: the scratch hook blocks the file tools' writes outside the worktree's `.scratch/`, and a shell's `>` and `tee` outside it, `/tmp` and the job's tmp; your settings deny these spellings: git's commit, push, pull, merge, rebase, reset, cherry-pick, revert, am, tag, update-ref, worktree add and a new branch, behind git's own options too, `team-stack`, `docker`, `npm install`, `npm i`, `npm ci`, `pnpm install`, `pnpm add`, `yarn add`, `pip install`, `pip3 install`, `uv pip install`, `cargo install`, `brew install` and `systemctl`; `command-guard` refuses `docker run` and `docker create`, a force push, and every `gh` call but its reads (`gh pr view`, `list` and `diff`, `gh issue view` and `list`, `gh run view` and `list`, `gh repo view`, `gh search`, `gh auth status` and `gh api` reads), in a shell's string too; and on a project with `confine = "on"` the kernel refuses a remove or a rename outside your roots.
@@ -17,7 +15,6 @@ The assistant started you in the topic task's git worktree, and the coordinator 
 - When Daniel asks in the thread for a task or a repository change, say the assistant will hand it on, write a summary of what they asked as above, and send `assistant` `T<n> HANDOFF .scratch/task/summary-<k>.md daniel=<their message id>`.
 - The four words (the merge word, a plan approval, a script's yes, "hand off") never count in your thread and never relay through you: when Daniel says one, tell them to say it in `#coordinator` or the task's thread.
 - The hook refuses your memory directory too: add each memory you would save to `.scratch/task/memory.md` instead, in the memory format (name, description, type, and the fact with its why and how to apply), and name it in your report.
-- Do not commit, push, or open PRs.
 
 ## Talking to the coordinator
 

@@ -529,6 +529,31 @@ H3 note assistant->coordinator 2026-11-14T10:02:00Z open"
   [[ ! -e $HOME/.local/state/agent-team/assistant-threads ]]
 }
 
+@test "thread's title passes the content scan's secrets check before the thread opens; send and answer are not scanned" {
+  printf -v title 'Rotate %s today' "$(secret_for github-token)"
+  AGENT_TEAM_ROLE=assistant run_bin -1 --separate-stderr team-assistant thread "$title"
+  assert_equal "$output" ""
+  assert_equal "$(tail -n 2 <<<"$stderr")" "Blocked: the post holds what looks like a secret (github-token: a GitHub token); take it out, never post a secret, and post again.
+content-scan checks: arguments, input, secrets; refused at secrets:github-token."
+  assert_equal "$(stub_calls curl)" ""
+  [[ ! -e $HOME/.local/state/agent-team/assistant-threads ]]
+
+  # The assistant's scan is its secrets check alone: one of the owner's details passes it.
+  echo '{"schema": "team-owner-details/1", "details": [{"id": "name", "kind": "text", "value": "Zed Quill"}]}' \
+    >"$HOME/.config/agent-team/owner-details.json"
+  AGENT_TEAM_ROLE=assistant run_bin -0 team-assistant thread "Zed Quill's doctor line"
+  assert_equal "$output" "1571000000000000777"
+
+  # A hand-off is a record, not a post: with no owner's details, which every scan needs but the
+  # assistant's, send and answer still write.
+  rm "$HOME/.config/agent-team/owner-details.json"
+  run_bin -0 team-assistant send note --file "$body"
+  assert_equal "$output" "H1 assistant/handoffs/H1.md"
+  printf 'Done.\n' >"$BATS_TEST_TMPDIR/answer.md"
+  AGENT_TEAM_ROLE=assistant run_bin -0 team-assistant answer H1 --file "$BATS_TEST_TMPDIR/answer.md"
+  assert_equal "$(jq -c 'select(.event == "denied")' "$TEAM_HOME/ledger.jsonl")" ""
+}
+
 @test "a malformed command line is a usage error, and nothing is read or written" {
   local args
   for args in "" "send" "send note" "send note --file" "send note --file x --task 7" "send note --file x --daniel 12 --channel x" "send note file x" \

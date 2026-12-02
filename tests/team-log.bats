@@ -169,7 +169,7 @@ plan-approved team-log by
 plan-approval-withdrawn team-log discord_message
 paused team-log,team-worker reason
 blocked team-log reason
-denied team-log,denial-log role what why
+denied team-log,denial-log,content-scan,reply-scan role what why
 held team-log reason
 waiting team-log on reason
 resumed team-log,team-answer
@@ -283,7 +283,7 @@ TABLE
   grep -Eq '^  blocked +team-log +reason; optional cause \(task\|worker\|denial\), role, session, since  \(.*since: when the park began, when it is logged after the fact\)$' <<<"$output"
   grep -Eq '^  held +team-log +reason; optional cause \(daniel-hold\), discord_message \(id\), head, since  \(Daniel.s hold on the task; .*\)$' <<<"$output"
   grep -Eq '^  paused +team-log, team-worker +reason; optional cause \(worker\|room\|stow\|coordinator-hold\|offline\|limit\|machine\|shutdown\), role, session, brief, since  \(.*\)$' <<<"$output"
-  grep -Eq '^  denied +team-log, denial-log +role, what, why; optional session, way  \(a denial the worker went past .*parks nothing and clears nothing.*a denial that stops the work is a blocked; denial-log, every worker.s PermissionDenied hook, .*never the tool.s input\)$' <<<"$output"
+  grep -Eq '^  denied +team-log, denial-log, content-scan, reply-scan +role, what, why; optional session, way  \(a denial the worker went past .*parks nothing and clears nothing.*a denial that stops the work is a blocked; denial-log, every worker.s PermissionDenied hook, .*never the tool.s input; content-scan and reply-scan, the outbound content scanner.s fronts, .*never the post.s text\)$' <<<"$output"
   grep -Eq '^  retro-schedule +team-log +every_hours \(number\), discord_message \(id\); pushed at once  \(.*every_hours 0 stops.*\)$' <<<"$output"
   grep -Eq '^  retro-change +team-log +retro, proposals  \(the task it is logged on builds those proposals of retro T<m>, or, logged on T<m> itself, records were changed in place for them; .*team-retro digest.*\)$' <<<"$output"
   grep -Eq '^  injection +team-log +role, source, text  \(.*never the personal details.*\)$' <<<"$output"

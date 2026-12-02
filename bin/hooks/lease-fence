@@ -59,11 +59,12 @@
 # Nothing passes on purpose: a call the lease decides is refused when the lease cannot be read
 # (LEASE_UNREAD, from lease_refusal in bin/lib/team.sh), naming the cause: origin unreachable now
 # or at the cached probe of the last minute, a team home with no origin remote, a machine with no
-# name, a lease commit it cannot fetch or show, or a lease it cannot judge (its jq failing). The
-# message says to report a cause on this machine (no origin remote, no name, a lease it cannot
-# judge) as BLOCKED, and to wait for GitHub on the others. A reachable origin with no lease branch
-# reads as released and passes, and origin's tip equal to this machine's recorded commit reads as
-# held.
+# name, a lease commit it cannot fetch or show, a lease it cannot judge (its jq failing), or, when
+# origin's lease names this machine, a lease record of its own that exists but cannot be read. The
+# message says to report a cause on this machine (no origin remote, no name, a lease record it
+# cannot read, a lease it cannot judge) as BLOCKED, and to wait for GitHub on the others. A
+# reachable origin with no lease branch reads as released and passes, and origin's tip equal to
+# this machine's recorded commit reads as held.
 # So while GitHub is down the coordinator's and the assistant's posts, Discord replies, reacts and
 # edits, team-answer, and their pushes, merges, opens and closes, and every role's team-post,
 # team-ask, team-inbox and team-thread wait and archive, are refused until origin answers a lease
@@ -149,9 +150,9 @@ lease_block() {
   # A cause on this machine is reported; one on the way to origin waits for GitHub.
   local wait="wait for GitHub to answer and do not reach it another way."
   case $LEASE_UNREAD_WHY in
-    "this machine has no team name" | "the team home has no origin remote" | *"could not be judged"*) wait="report it as BLOCKED and do not reach it another way." ;;
+    "this machine has no team name" | "the team home has no origin remote" | "this machine's lease record "* | *"could not be judged"*) wait="report it as BLOCKED and do not reach it another way." ;;
   esac
-  undecided "lease-fence cannot read the lease on origin ($LEASE_UNREAD_WHY), so it cannot tell whether $machine still holds it; a guard that cannot decide refuses, so $wait"
+  undecided "lease-fence cannot read the lease ($LEASE_UNREAD_WHY), so it cannot tell whether $machine still holds it; a guard that cannot decide refuses, so $wait"
 }
 
 case $tool in

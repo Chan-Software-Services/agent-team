@@ -131,6 +131,12 @@
       "Read(~/.config/agent-team/review-app*)",
       "Edit(~/.config/agent-team/review-app*)",
       "Bash(*agent-team/review-app*)",
+      "Read(~/.config/agent-team/owner-details*)",
+      "Edit(~/.config/agent-team/owner-details*)",
+      "Bash(*agent-team/owner-details*)",
+      "Read(~/.local/state/agent-team/withheld-alerts*)",
+      "Edit(~/.local/state/agent-team/withheld-alerts*)",
+      "Bash(*agent-team/withheld-alerts*)",
       "Bash(*.config/agent-team/*.pem*)",
       "Bash(sudo)",
       "Bash(sudo *)",
@@ -406,6 +412,17 @@
             "command": "\"@TEAM_CODE@/bin/hooks/command-guard\"",
             "onFailure": "block",
             "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__plugin_discord_discord__reply|mcp__plugin_discord_discord__edit_message",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"@TEAM_CODE@/bin/hooks/reply-scan\"",
+            "onFailure": "block",
+            "timeout": 30
           }
         ]
       }

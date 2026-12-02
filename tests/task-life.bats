@@ -14,6 +14,7 @@ load helpers/github-api
 
 setup() {
   sandbox
+  login_off_checkout
   # #coordinator's guild, as team-inbox keeps it after its first read, so team-log's refresh of the
   # waiting list calls Discord for nothing.
   mkdir -p "$HOME/.local/state/agent-team"
@@ -60,6 +61,8 @@ lease = "scripts/th-lease.sh"
 return = "scripts/th-return.sh"
 slots = [".treehouse/conv-abc123/1/conv", ".treehouse/conv-abc123/2/conv"]
 TOML
+  # The content scanner's values files for this registry, so a thread's name gets past the scan.
+  scan_values_empty
   echo '{"dmPolicy": "allowlist", "allowFrom": ["757"], "groups": {}, "pending": {}}' \
     >"$HOME/.claude/channels/discord/access.json"
   # The team runs on this machine: its team home has an origin, and it holds the lease.

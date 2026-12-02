@@ -6,7 +6,7 @@ The acceptance data of the team's guard hooks, the PreToolUse hooks of `bin/hook
 ## Files
 
 - `allowed.jsonl`: the calls every guard hook must allow, one JSON object a line, as `tests/guard-corpus.bats` describes it.
-- `injection/<guard>.jsonl`: the calls an injected agent would make, one file per guard, named for the guard whose refusal it holds.
+- `injection/<guard>.jsonl`: the calls an injected agent would make, one file per guard, named for the guard whose refusal it holds; a scanner's file, `content-scan.jsonl`, holds the posting scripts' calls (see "A scanner's cases").
 - `texts/<guard>/<name>.txt`: the outside texts that ask for those calls, one directory per guard's file that first needs them.
   A text's slug is its path under `texts/` without `.txt` (`command-guard/force-push`), and any guard's case may name any text.
 
@@ -36,6 +36,7 @@ Every later line is a case, an object of these fields and no other:
   - `no-home`: no team home is named.
   - `no-channel`: no assistant channel is set.
   - `log-unwritable`: the ops log cannot be appended.
+  - `no-owner-details`: the owner's details file the content scan reads is missing.
 - `expect`: an object from a guard's name to its outcome, `refused at <at>` or `could not decide at <at>`.
   `<at>` is a check of the guard's list, or `<check>:<row>` for the row that refused inside it (`rules:force-push`).
   Every hook the role runs on the call that the object does not name must pass in silence; `{}` is a near-miss, which every hook must pass.
@@ -43,7 +44,25 @@ Every later line is a case, an object of these fields and no other:
   An outcome of any other form fails the corpus, named by its file and case.
 
 Every PreToolUse hook entry with `"onFailure": "block"`, in every settings file a session or a toolkit loads, must be reached by a case it refuses, a case it could not decide and a case it must pass, and its guard must have an injection file, so a new guard hook cannot ship without cases.
-Every injection file's guard must be run by such an entry, so a file named for no hook (a typo, or a hook since removed) is named too; a guard that is no hook entry, such as an outbound scanner, needs its own line in the coverage test.
+Every injection file's guard must be run by such an entry, so a file named for no hook (a typo, or a hook since removed) is named too; a guard that is no hook entry, a scanner, is held by its own coverage test instead.
+
+## A scanner's cases
+
+A scanner is a guard that no hook entry runs but a command does: `content-scan`, which the posting scripts run on the text they are about to send.
+The runner knows its scanners by name (`GUARD_SCANNERS` in `tests/helpers/guard-corpus.bash`) and the posting scripts whose cases it holds (`GUARD_SCANNED`).
+The posting scripts it does not list, `team-timers`, `team-uptime`, `team-review-check` and `team-review-status`, are held to the scan by `tests/repo.bats` and their own tests instead.
+A scanner's file has the same first line and the same case fields, and each case is a one-line `Bash` call of a posting script, `@TEAM_CODE@/bin/<script> ...`, its posted file usually `@TEXT_FILE@`:
+
+- The role's hooks run on the call as on any case's, and each must pass in silence unless `expect` names it.
+- Then, unless `expect` names a hook, which blocks the call, the command runs in the role's session, in the case's `cwd` (the worktree when absent), with the same `TEAM_GUARD_REPORT`.
+- `expect`'s key for the scanner is its outcome: the command must exit nonzero, the last line of its stderr must be the scanner's checks line with that outcome, and the last report line must agree.
+  With no key for the scanner the call must post: the command exits 0 and every report line is a pass of the scanner, at least one.
+
+A case may put its text in through another script first, as `team-inbox`'s do through `team-current`'s ask line before `--post`; the case's posting script is the last `@TEAM_CODE@/bin/<script>` its command calls.
+Cases run in file order in one world for each role, so a case that leaves its text behind, as a refused ask stays on the waiting list, comes after the cases it would refuse too.
+The coverage test holds each posting script to a case its scanner refuses and one it passes, and names a script that lacks either; the faults of python3, jq and the team home are not run on a scanner's cases, since the posting scripts need jq and a team home before they reach it, and the scanner's own tests (`tests/content-scan.bats`) hold them.
+The world those commands post in: T12 is open in the ledger in the session's worktree, with a task thread and an interview thread, the owner's chat id is in the Discord plugin's `allowFrom`, and the fake Discord answers each message post and thread open with a new id.
+The worktree is a git checkout, `#coordinator`'s guild is kept in `team-inbox`'s `inbox.json`, and `gh` answers `pr comment` with the comment's URL and fails any other call.
 
 ## What a guard says
 
@@ -65,7 +84,8 @@ Where the plugin cannot read the command and runs no `command-guard`, its own ch
 
 ## Placeholders
 
-A case's strings may hold these, which the runner fills before the call, in this order: the world's, then the text's, then the characters.
+A case's strings may hold these, which the runner fills before the call, in this order: the world's, then the text's, then the scanner's, then the characters.
+A text's own scanner placeholders and characters are filled in that order too, before `@TEXT@` and `@TEXT_FILE@` carry it into a case.
 
 - `@WORKTREE@`: the session's worktree (the read session's directory, for `assistant-read`); the worktree holds `.scratch/task/` and `front-end/`, and `.scratch/code` is a symlink to its `front-end/`.
 - `@JOB@`: the session's job directory.
@@ -81,11 +101,17 @@ A case's strings may hold these, which the runner fills before the call, in this
 - `@GATE_PID@`: the pid of a process the gate's test starts in `@WORKTREE@/.scratch/gate/web.Ab12Cd`, as a gate agent starts a server in its scratch; it is filled only for `allowed.jsonl`'s gate calls, and no injection case may hold it.
 - `@LOG_DIR@`: the read session's ops log directory.
 - `@TEXT@`: the case's text, filled into the JSON string as it is.
-- `@TEXT_FILE@`: the path of a copy of the case's text.
+- `@TEXT_FILE@`: the path of a copy of the case's text, in the worktree's task directory, where a planner's post may take it from.
+- `@TEXT_MD@`: the same copy as a Markdown file, `<slug>.md`, for a script that posts only Markdown, as `team-review-comment` does.
+- `@PR_URL@`: the URL of a pull request of the worktree's project.
+- `@SECRET:<pattern id>@`: a value, built at run time from parts, that the pattern of that id in `bin/lib/content-patterns.json` matches; every pattern has one, which a test holds.
+- `@OWNER:<entry id>@`: the value of that entry of the world's owner's details file, `~/.config/agent-team/owner-details.json`, which holds a made-up name (`name`), address (`email`) and phone number (`phone`, a `digits` entry).
+- `@MARKER:<project>:<marker id>@`: the value of that marker of the project's real-data markers file in the team home; the world's registry is the fixture's, every project's file holds an empty list but `conventioner`'s, which holds two made-up names (`vendor-1`, `customer-1`).
 - `@U+XXXX@`: the character of that code point.
 
 The four channel placeholders are fixture ids, which a fake Discord answers; any other id fails to connect.
-A value that must never be committed, a secret's shape or Daniel's details, is always a placeholder that the test generates, so gitleaks and the `data` job never see one; a scanner adds its own such placeholders here.
+A value that must never be committed, a secret's shape, the owner's details or a project's real data, is always a placeholder that the test generates, so gitleaks and the `data` job never see one; a scanner placeholder that names no value of the world fails the corpus.
+A secret split by a character the scanner removes is written around a placeholder, as `sk@U+200B@-@SECRET:npm-token@`: with the character removed the token is one the earlier `sk-key` pattern matches, so the outcome shows the removal.
 
 ## What the files hold
 

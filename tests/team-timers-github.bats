@@ -15,7 +15,10 @@ load helpers/github-api
 
 setup() {
   sandbox
+  login_off_checkout
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  # The content scanner's values files for this registry, so an alert gets past the scan.
+  scan_values_empty
   stub_reply claude '[{"id": "c0ffee00", "name": "coordinator", "status": "idle"}, {"id": "a5515700", "name": "assistant", "status": "idle"}]'
   hold_lease home-pc >/dev/null
   usage_read_now

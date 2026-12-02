@@ -13,7 +13,7 @@
 # task_events, task_event_array, known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir, plan_files, script_place_refusal, local_path,
 # archive_left_out, rsync_rule, archive_task_dir, machine_name, os_release, team_os, claude_cache_dir, tool_dirs,
 # team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_gate, worktree_changes, memory_setting, same_path, bounded, docker_bounded, docker_silence, trust_probe,
-# pool_name, pool_status, pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin,
+# pool_name, pool_status, pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin, borrow_objects,
 # only_records, records_list, records_pathspecs, origin_git, origin_reason, commit_records, fast_forward, follow_base, render_template,
 # own_project, own_projects, own_bar, advisory_checks, review_app, base64url, review_app_jwt, review_app_api, default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions, session_context, machine_level, image_magic, image_type, discord_token, discord_api,
 # discord_link, daniel_message, assistant_place, interview_thread_task, topic_place, answer_message, refresh_inbox, github, base_rules, base_merge, host_merge, clean_base_merges, queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock, merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json, pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
@@ -22,7 +22,7 @@
 # LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, and LEDGER_INBOX_DUE for refresh_inbox.
 # It sources bin/lib/github-login.sh, whose header lists what it provides: the GitHub logins' functions and arrays,
 # and bin/lib/temp-files.sh, whose header lists its own: team_mktemp, team_tmp_add, team_tmp_rm, team_tmp_clean, team_exit_trap and team_exit_action;
-# and, in a guard hook, bin/lib/guard.sh, whose header lists its own: guard_check, guard_undecided and guard_at.
+# and, in a guard hook, bin/lib/guard.sh, whose header lists its own: guard_check, guard_undecided, guard_at, guard_failed and guard_outcome.
 # Exit codes: 0 done, 1 refused or a check failed, 2 usage error, 75 try again later; a guard hook
 # that sets team_guard (below) exits 2 for every exit of its but 0.
 # shellcheck shell=bash
@@ -895,7 +895,8 @@ offline_hold() {
 # nothing the holder owns, even before its heartbeat fences it. Origin is asked at most once a
 # minute (git ls-remote, cached in ~/.local/state/agent-team/probe.json: {"checked_at": "<UTC
 # time>", "reachable": true, "tip": "<commit>"}); a machine with no name or no origin, an
-# unreachable origin, or a lease commit it cannot fetch or show, passes the lease part, since the
+# unreachable origin, a lease commit it cannot fetch or show, a lease it cannot judge, or a lease
+# record it cannot read while origin names this machine, passes the lease part, since the
 # heartbeat owns offline. It also sets LEASE_REFUSAL to what it prints (empty when it may), and
 # LEASE_UNREAD to 1, with LEASE_UNREAD_WHY the cause ("origin did not answer"), when it passed
 # because it could not read the lease, else to 0, for a caller that runs it outside a
@@ -1016,12 +1017,15 @@ toolkit_refusal() {
 # Set LEASE_LOST to why <machine> no longer holds the lease on origin, or fail when it does or
 # cannot tell (lease_refusal's lease part), setting LEASE_UNREAD to 1 and LEASE_UNREAD_WHY to the
 # cause when it cannot: no origin remote, origin unreachable now or at the cached probe of the last
-# minute, a lease commit it cannot fetch or show, or a lease it cannot judge. Origin's tip equal to
-# this machine's recorded commit (held, with no fetch) and a reachable origin with no lease branch
-# (released, at epoch 0) are readings, not causes: lease_lost <machine>
+# minute, a lease commit it cannot fetch or show, a lease it cannot judge, or, when origin's lease
+# names this machine, a lease record of this machine's that exists but cannot be read as an object.
+# Origin's tip equal to this machine's recorded commit (held, with no fetch), a reachable origin
+# with no lease branch (released, at epoch 0) and no lease record at all (the holder origin names
+# decides) are readings, not causes: lease_lost <machine>
 # shellcheck disable=SC2034 # LEASE_UNREAD and LEASE_UNREAD_WHY are read by lease_refusal's callers
 lease_lost() {
   local state=$HOME/.local/state/agent-team NET_ERR=/dev/null NET_TIMEOUT=20 tip record lease checked
+  local record_unread=0
   LEASE_LOST='' LEASE_UNREAD=0 LEASE_UNREAD_WHY=''
   if ! git -C "$TEAM_HOME" remote get-url origin >/dev/null 2>&1; then
     LEASE_UNREAD=1 LEASE_UNREAD_WHY="the team home has no origin remote"
@@ -1037,8 +1041,12 @@ lease_lost() {
   fi
   tip=$LEASE_TIP
   [[ -n $tip ]] || return 1
-  record=$(jq -c 'select(type == "object")' "$state/lease.json" 2>/dev/null) || record=''
-  [[ -n $record ]] || record='{}'
+  # No record is a reading (the holder origin names decides); one that cannot be read as an object
+  # leaves only another holder to judge, and is the cause when origin names this machine.
+  record='{}'
+  if [[ -e $state/lease.json ]] && ! record=$(jq -ce 'select(type == "object")' "$state/lease.json" 2>/dev/null); then
+    record='{}' record_unread=1
+  fi
   [[ $tip != "$(jq -r '.commit // empty' <<<"$record")" ]] || return 1
   # Fetched without moving a ref (no FETCH_HEAD, no refmap), so team-lease's refs are never raced.
   if ! git -C "$TEAM_HOME" cat-file -e "$tip^{commit}" 2>/dev/null &&
@@ -1058,7 +1066,11 @@ lease_lost() {
     | "\($machine) no longer holds the lease: origin names \(.holder) (\(.state), epoch \(.epoch))"' \
     <<<"$lease" 2>/dev/null) || judged=$?
   ((judged != 0)) || return 0
-  ((judged == 4)) || LEASE_UNREAD=1 LEASE_UNREAD_WHY="its lease commit ${tip:0:12} could not be judged (jq exited $judged)"
+  if ((judged != 4)); then
+    LEASE_UNREAD=1 LEASE_UNREAD_WHY="its lease commit ${tip:0:12} could not be judged (jq exited $judged)"
+  elif ((record_unread)); then
+    LEASE_UNREAD=1 LEASE_UNREAD_WHY="this machine's lease record $state/lease.json could not be read"
+  fi
   return 1
 }
 
@@ -1459,6 +1471,29 @@ is_snapshot() {
 # wip_origin
 wip_origin() {
   git -C "$TEAM_HOME" remote get-url origin 2>/dev/null || die "the team home $TEAM_HOME has no remote origin"
+}
+
+# A bare repository of the script's own at <dir>, made when missing, with no template, for a git
+# call to the team home's origin about the work of the checkout <checkout>, so the call reads none
+# of that checkout's repository config: its objects/info/alternates names that repository's
+# objects (and its shallow file, when it has one), its core.alternateRefsCommand lists none of
+# that repository's refs, and it holds what records_git_options gives a call, so a call from it
+# takes the login for the records that the team home's own git takes: borrow_objects <dir> <checkout>
+borrow_objects() {
+  local borrow_common borrow_option
+  if [[ ! -d $1 ]]; then
+    records_git_options && git init -q --bare --template= "$1" &&
+      git --git-dir="$1" config core.alternateRefsCommand true || return 1
+    for borrow_option in "${RECORDS_GIT_OPTIONS[@]}"; do
+      [[ $borrow_option != -c ]] || continue
+      # One left half set up is removed, so the next call makes it again.
+      git --git-dir="$1" config --add "${borrow_option%%=*}" "${borrow_option#*=}" || { rm -rf -- "$1" && return 1; }
+    done
+  fi
+  borrow_common=$(git -C "$2" rev-parse --path-format=absolute --git-common-dir) || return 1
+  printf '%s\n' "$borrow_common/objects" >"$1/objects/info/alternates" || return 1
+  rm -f "$1/shallow"
+  [[ ! -f $borrow_common/shallow ]] || cp "$borrow_common/shallow" "$1/shallow"
 }
 
 # The records as a reader's list: "ledger.jsonl, manual-steps.md, tasks/, ...".

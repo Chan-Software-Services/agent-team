@@ -19,7 +19,9 @@
 # GITHUB_TOKEN, --steal, team-ask, team-answer, team-inbox, team-thread, team-run-approved, curl,
 # wget, kill (pkill, killall and tmux's kill-server among it), fuser, -delete, base64, openssl, push with an f after
 # a dash or a +, .config/agent-team, .claude/channels, discord, and rm and docker as words of their
-# own (git rm among them), nor env or exec before an option, nor, for the assistant alone
+# own (git rm among them), nor git before credential, nor env or exec before an option, nor, for a
+# planner, builder, reviewer or topic session alone, git beside an input (its cwd among it) naming
+# the team home's directory by its last component, nor, for the assistant alone
 # (AGENT_TEAM_ROLE assistant), the coordinator's acts' names (team-checkpoint, team-handoff,
 # team-ops-end, team-records-rewrite, team-resume, team-review-comment, team-stow,
 # claude-coordinator, team-capacity, team-config, team-heavy, team-lease, team-quota, team-secrets,
@@ -43,7 +45,9 @@
 # reads it), a
 # worker's or the assistant's force push or cd into the team's keys' or the Discord bot's
 # directories, a planner's, builder's, reviewer's or topic session's docker run or docker create
-# past docker's global options (a container started by hand, which outlives the session), a kill
+# past docker's global options (a container started by hand, which outlives the session), those
+# four roles' git credential, their git that runs in the team home or names its --git-dir there
+# (the team's scripts run the team home's git), a kill
 # that reaches what is not the session's own (by name or pattern, tmux's kill-*,
 # of PIDs read from input, of a PID it cannot read, of a process group, of a literal PID whose
 # process is not proven its own; bin/lib/kill_rules.py), and a recursive delete that reaches what is
@@ -61,8 +65,9 @@
 # exits non-zero, the call is refused with "it could not check the command for an upload
 # (bin/lib/outbound.py: <the error>)" when the upload row raised, else "it could not read the
 # command (bin/lib/command_rules.py: <its last stderr line>)", and so, naming its last line, when
-# what it prints holds no reason. It reads nothing of the team home, so it decides on a machine that
-# names none. A wrong argument on its command line refuses every call, and any command of its own
+# what it prints holds no reason. It takes the team home's path, as the library finds it, and reads
+# no record of it, so it decides on a machine that names none, where no directory is the team
+# home's. A wrong argument on its command line refuses every call, and any command of its own
 # that fails ends as an exit 2 naming the hook and the exit code (team_guard in bin/lib/team.sh): a
 # guard that cannot decide refuses.
 #
@@ -76,8 +81,8 @@
 # command_rules.py failed (could not decide at rules); a pass prints nothing, and writes its checks
 # to the report only when TEAM_GUARD_REPORT names a file.
 set -euo pipefail
-# A guard decides or refuses (bin/lib/team.sh), and reads nothing of the team home, so it decides
-# on a machine that names none.
+# A guard decides or refuses (bin/lib/team.sh), and reads no record of the team home, so it
+# decides on a machine that names none.
 # shellcheck disable=SC2034 # read by bin/lib/team.sh
 team_guard=command-guard team_home_report=1
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/team.sh" "$@"
@@ -122,6 +127,11 @@ guard_check triggers
 stripped=${command//\\$'\n'/}
 stripped=${stripped//\$\"/\"}
 text=$command$'\n'${stripped//[\'\"\\]/}
+# The team home's last component, read for the roles the team-home-git row holds: of their git
+# calls with no other trigger word, only those whose input holds it go to Python.
+home_name=${TEAM_HOME%/}
+home_name=${home_name##*/}
+[[ ${AGENT_TEAM_ROLE:-} == @(builder|planner|reviewer|topic) ]] || home_name=
 # The assistant's own trigger words: gh and gh-axi, read for the assistant and a topic session
 # alone, whose every call their assistant-github-write and topic-github-write rows read, and the
 # coordinator's acts its assistant-acts row refuses, read for the assistant alone.
@@ -138,6 +148,7 @@ assistant_words=
   ($text == *push* && ($text == *-*f* || $text == *+*)) ||
   $text == *.config/agent-team* || $text == *.claude/channels* || $text == *discord* ||
   $text =~ (^|[^[:alnum:]_.-])rm([^[:alnum:]_.-]|$) || $text =~ (^|[^[:alnum:]_.-])docker([^[:alnum:]_.-]|$) ||
+  $text == *git*credential* || (-n $home_name && $text == *git* && $input == *"$home_name"*) ||
   $text == *env*[[:space:]]-* || $text == *exec*[[:space:]]-* ||
   (-n $assistant_words && $text =~ $assistant_words) ||
   $command == *"\$'"* || $command == *\{*,*\}* || $command == *\{*..*\}* ||
@@ -147,7 +158,7 @@ assistant_words=
 # The rule table's one line names the first row that refuses; an error of its own, or a row's,
 # is its last line, the upload row's naming outbound.py.
 guard_check rules
-rules=$(python3 -I "$TEAM_LIB/command_rules.py" <<<"$input" 2>&1) || {
+rules=$(TEAM_HOME=$TEAM_HOME python3 -I "$TEAM_LIB/command_rules.py" <<<"$input" 2>&1) || {
   last=${rules##*$'\n'}
   [[ $last != upload:* ]] ||
     undecided "it could not check the command for an upload (bin/lib/outbound.py: ${last#upload: })"

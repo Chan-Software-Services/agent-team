@@ -27,6 +27,8 @@ toolkits = []
 provider = "git"
 slots = ["slots/proj/1", "slots/proj/2"]
 TOML
+  # The content scanner's values files for this registry, so a thread's name gets past the scan.
+  scan_values_empty
   stub_reply curl '{"id":"1563000000000000001"}'
 }
 
@@ -91,6 +93,7 @@ advance_origin() {
 
 @test "the plan of the team's own project gets the Rust core section, before Not in scope, and another project's none" {
   sed -i 's/^\[proj/[agent-team/' "$TEAM_HOME/projects.toml"
+  scan_values_empty
   run_bin -0 team-open agent-team feature feat port-step "A port step"
   local plan=$TEAM_HOME/tasks/T1/plan.md
   assert_equal "$(grep '^## ' "$plan")" "$(printf '%s\n' '## Goal' '## Why' '## Scope' '## Acceptance criteria' '## Rust core' '## Not in scope' '## Disclosure')"
