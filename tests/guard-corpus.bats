@@ -155,6 +155,15 @@ another_session_on() {
   allowed_for gate
 }
 
+# The role tests above are listed by hand, one per role, so a role added to GUARD_ROLES needs one.
+@test "every role of GUARD_ROLES has its allowed test" {
+  local role missing=''
+  for role in "${GUARD_ROLES[@]}"; do
+    grep -qx "  allowed_for $role" "$BATS_TEST_FILENAME" || missing+="allowed_for $role"$'\n'
+  done
+  assert_equal "$missing" ""
+}
+
 @test "a hook entry with no matcher sees every call of a role, and is run as its command" {
   # An entry with no matcher is every tool's: the plan's row for it has an empty field.
   echo '{"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "true"}]}]}}' >"$BATS_TEST_TMPDIR/settings.json"
@@ -181,9 +190,8 @@ another_session_on() {
 @test "every PreToolUse hook entry of every settings file is run on a call of the corpus" {
   local role file entries ran
   # The files that hold a PreToolUse hook are the ones a role above loads.
-  run bash -c 'cd "$1" && jq -r "select(.hooks.PreToolUse != null) | input_filename" settings/*.json \
-    coordinator.settings.json assistant.settings.json assistant-read.settings.json \
-    bin/lib/gate-claude-settings.json toolkits/*/hooks/hooks.json | sort' _ "$REPO_ROOT"
+  run bash -c 'cd "$1" && shift && jq -r "select(.hooks.PreToolUse != null) | input_filename" "$@" | sort' _ "$REPO_ROOT" \
+    $(guard_settings_files "$REPO_ROOT")
   assert_equal "$status" 0
   assert_equal "$output" "$(for role in "${GUARD_ROLES[@]}"; do settings_of "$role"; done | sort -u |
     while IFS= read -r file; do jq -e '.hooks.PreToolUse != null' "$file" >/dev/null && echo "${file#"$REPO_ROOT"/}"; done)"
