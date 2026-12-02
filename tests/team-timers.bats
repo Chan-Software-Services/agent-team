@@ -965,10 +965,10 @@ SH
   local lock=$HOME/.local/state/agent-team/heartbeat.lock
   mkdir -p "${lock%/*}"
 
-  # A run that finds the lock held ends at once: the outer flock holds the lock until the run ends, so a
-  # run that waited for it, for as long as TEAM_TIMERS_LOCK_SECONDS says, would hold the test for 3,000 s,
-  # past any test limit, and no stopwatch judges it.
-  TEAM_TIMERS_LOCK_SECONDS=3000 flock "$lock" "$REPO_ROOT/bin/team-timers" run >"$BATS_TEST_TMPDIR/out" 2>&1 || true
+  # A run that finds the lock held skips: the outer flock holds the lock until the run ends, so a run that
+  # waited for it without a limit would never end. A wait with a limit would pass here, slowly, since no
+  # stopwatch judges it.
+  flock "$lock" "$REPO_ROOT/bin/team-timers" run >"$BATS_TEST_TMPDIR/out" 2>&1 || true
   assert_contains "$(cat "$BATS_TEST_TMPDIR/out")" "run: another run is still going; skipped"
   assert_equal "$(leftover_timers)" ""
 
