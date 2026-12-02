@@ -106,7 +106,7 @@ pub fn compact(value: &Value) -> String {
     }
 }
 
-pub(crate) fn one_object(input: &str) -> Result<Map<String, Value>, Error> {
+pub fn one_object(input: &str) -> Result<Map<String, Value>, Error> {
     let shown = input.strip_suffix('\n').unwrap_or(input).to_owned();
     let mut objects = Vec::new();
     for value in serde_json::Deserializer::from_str(input).into_iter::<Value>() {

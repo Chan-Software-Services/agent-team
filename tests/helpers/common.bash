@@ -32,9 +32,10 @@ source "$BATS_TEST_DIRNAME/../bin/lib/platform.sh"
 REPO_ROOT=$(cd "$BATS_TEST_DIRNAME/.." && pwd)
 FAKE_DISCORD_TOKEN=fake-discord-token-for-tests
 
-# The one teamd and the one team every test runs, which the sandbox exports as TEAM_TEAMD and
-# TEAM_CLI, so no test builds them and no copy of bin/ looks for a target/: each variable as the
-# suite was started with, when it names an executable (CI's teamd job's binaries), else teamd_path
+# The one teamd and the one team every test runs, which the sandbox exports as TEAMD_FOR_TESTS
+# (behind TEAM_TEAMD's launcher) and TEAM_CLI, so no test builds them and no copy of bin/ looks
+# for a target/: each variable as the suite was started with, when it names an executable (CI's
+# teamd job's binaries), else teamd_path
 # or team_cli_path in this checkout with the real home, building both under their lock when the
 # one asked for is missing or stale (bin/lib/teamd.sh). Each is resolved once per bats run, by
 # the first file to load this one, and kept in the run's directory. When one cannot be, its
@@ -65,7 +66,10 @@ prebuilt_for_tests() {
   mv -f "$new" "$kept"
   printf '%s\n' "$path"
 }
-TEAMD_FOR_TESTS=$(prebuilt_for_tests teamd TEAM_TEAMD teamd_path)
+# An inner bats, started from a sandboxed test, keeps the outer run's binary, never the launcher.
+if [[ ${TEAM_TEAMD:-} != "$REPO_ROOT/tests/helpers/teamd-for-tests" || ! -x ${TEAMD_FOR_TESTS:-} ]]; then
+  TEAMD_FOR_TESTS=$(prebuilt_for_tests teamd TEAM_TEAMD teamd_path)
+fi
 TEAM_CLI_FOR_TESTS=$(prebuilt_for_tests team TEAM_CLI team_cli_path)
 
 # untraced <command> [<argument>...]: run <command> in this shell with bats's DEBUG trap lifted,
@@ -228,9 +232,10 @@ sandbox() {
   fi
   export TEAM_HOME=$root/team HOME=$root/home
   export STUB_CALLS=$root/calls STUB_FIXTURES=$root/fixtures
-  # The run's one teamd and one team (prebuilt_for_tests, above), whichever code checkout a test
-  # runs.
-  export TEAM_TEAMD=$TEAMD_FOR_TESTS
+  # The run's one teamd, through the launcher that starts the test's own teamd serve on its first
+  # append (tests/helpers/teamd-for-tests), and its one team (prebuilt_for_tests, above), whichever
+  # code checkout a test runs. The service's socket is under the test's own runtime directory.
+  export TEAMD_FOR_TESTS TEAM_TEAMD=$REPO_ROOT/tests/helpers/teamd-for-tests XDG_RUNTIME_DIR=$root/run
   export TEAM_CLI=$TEAM_CLI_FOR_TESTS
   # The library's system tool directories (treehouse's /usr/local/bin on Arch) are under this
   # directory, so a PATH a test trims never gets the machine's own tools back, its 1Password CLI
@@ -241,7 +246,7 @@ sandbox() {
   # directory, which bats removes, never in the TMPDIR the suite was started with.
   export TMPDIR=$root/tmp
   mkdir -p "$TEAM_HOME" "$HOME/.claude/channels/discord" "$HOME/.config/agent-team" "$STUB_CALLS" "$STUB_FIXTURES" \
-    "$TEAM_CGROUP_ROOT/proc" "$TMPDIR"
+    "$TEAM_CGROUP_ROOT/proc" "$TMPDIR" "$XDG_RUNTIME_DIR"
   : >"$TEAM_HOME/ledger.jsonl"
   echo "DISCORD_BOT_TOKEN=$FAKE_DISCORD_TOKEN" >"$HOME/.claude/channels/discord/.env"
   # The content scanner's owner's details, an empty list (scan_values_empty), written by a builtin:
@@ -437,9 +442,31 @@ code_checkout() {
 # with_lifecycle_from <time|null>: the lifecycle table's cutover for the rest of the test, as
 # TEAM_LIFECYCLE_FROM, which teamd reads in place of the table's lifecycle_from: <time> refuses
 # from it on (2026-01-01T00:00:00Z refuses every test event), null warns only, whatever
-# bin/lib/lifecycle.json says, so a test that asserts a mode holds through the cutover.
+# bin/lib/lifecycle.json says, so a test that asserts a mode holds through the cutover. teamd serve
+# reads it at its start, so the test's service is stopped and the next append starts one that
+# reads it.
 with_lifecycle_from() {
   export TEAM_LIFECYCLE_FROM=$1
+  teamd_test_stop
+}
+
+# teamd_test_stop: end TEAM_HOME's teamd serve, which the test's first append started
+# (tests/helpers/teamd-for-tests), at once: TERM to the pid its instance lock names, then wait at
+# most 5 seconds for it to let the lock go. Nothing when none serves the home.
+teamd_test_stop() {
+  local resolved key instance pid tick
+  resolved=$(cd -P -- "$TEAM_HOME" 2>/dev/null && pwd -P) || return 0
+  read -r key _ < <(printf %s "$resolved" | sha256sum)
+  instance=$HOME/.local/state/agent-team/teamd-${key:0:12}.lock
+  [[ -e $instance ]] && ! flock -n "$instance" true || return 0
+  read -r pid <"$instance" || return 0
+  kill -TERM "$pid" 2>/dev/null || return 0
+  for ((tick = 0; tick < 100; tick++)); do
+    flock -n "$instance" true && return 0
+    sleep 0.05
+  done
+  echo "teamd_test_stop: the teamd serve of $TEAM_HOME (pid $pid) still serves 5 seconds after TERM" >&2
+  return 1
 }
 
 # ci_wait_ends <outcome> <head> [<status>] [<text>] [<failures as JSON>]: run_bin runs from a code

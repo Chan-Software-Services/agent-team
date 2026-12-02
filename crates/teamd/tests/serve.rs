@@ -15,6 +15,7 @@ use team_api::client::Client;
 use team_api::wire::{AppendRequest, Fenced, ReplayStatus, canonical_home, socket_path};
 use team_model::chain;
 use team_model::error::{Class, Error};
+use team_model::upcast::CURRENT_VERSION;
 
 const FIXTURE: &str = include_str!("../../../tests/fixtures/fold/ledger.jsonl");
 const RAN: &str = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"ran","id":"a1","exit":0}"#;
@@ -142,6 +143,19 @@ impl Home {
             .write_all(stdin.as_bytes())
             .expect("the input is written");
         child.wait_with_output().expect("teamd ends")
+    }
+
+    fn append_outside(&self, event: &str) {
+        let text = self.text();
+        let mut object: serde_json::Map<String, Value> =
+            serde_json::from_str(event).expect("an event");
+        object.insert("v".to_owned(), Value::from(CURRENT_VERSION));
+        object.insert("prev".to_owned(), Value::from(chain::prev(text.as_bytes())));
+        let mut file = fs::OpenOptions::new()
+            .append(true)
+            .open(self.ledger())
+            .expect("the ledger opens");
+        writeln!(file, "{}", Value::Object(object)).expect("the outside line is written");
     }
 
     fn log(&self) -> String {
@@ -387,8 +401,7 @@ fn an_outside_append_between_two_service_appends_is_replayed_first() {
     let mut service = home.serve(SAFETY_IDLE);
     let client = home.connect(&mut service);
     client.append(&append(RAN, None)).expect("the first append");
-    let outside = home.one_shot(&["ledger", "append", "--writer", "team-merge"], QUEUED);
-    assert_eq!(said(&outside).0, Some(0), "{}", said(&outside).2);
+    home.append_outside(QUEUED);
     client
         .append(&append(RAN, None))
         .expect("the second append");

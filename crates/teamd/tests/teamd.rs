@@ -1,7 +1,7 @@
 #![cfg(test)]
 #![cfg(target_os = "linux")]
 
-use std::fs::{self, File, OpenOptions};
+use std::fs;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -9,11 +9,9 @@ use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
-use team_model::chain::sha256_hex;
 
 const CONTRACT: &str = include_str!("../../../bin/lib/ledger-contract.json");
 const LIFECYCLE: &str = include_str!("../../../bin/lib/lifecycle.json");
-const NOTHING: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const RAN: &str = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"ran","id":"a1","exit":0}"#;
 const DONE: &str =
     r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"done","role":"builder","session":"s1"}"#;
@@ -57,10 +55,6 @@ impl Home {
         self.records().join("ledger.jsonl")
     }
 
-    fn text(&self) -> String {
-        fs::read_to_string(self.ledger()).expect("the ledger reads")
-    }
-
     fn teamd(&self, arguments: &[&str], stdin: &str, environment: &[(&str, &str)]) -> Output {
         let mut command = Command::new(env!("CARGO_BIN_EXE_teamd"));
         command
@@ -93,16 +87,6 @@ fn said(output: &Output) -> (Option<i32>, String, String) {
     )
 }
 
-fn hold(path: &Path) -> File {
-    let file = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-        .expect("the lock file opens");
-    file.lock().expect("the test takes the lock");
-    file
-}
-
 #[test]
 fn generate_prints_the_committed_files_exactly() {
     let home = Home::new();
@@ -113,170 +97,6 @@ fn generate_prints_the_committed_files_exactly() {
     assert_eq!(
         said(&home.teamd(&["generate", "lifecycle"], "", &[])),
         (Some(0), LIFECYCLE.to_owned(), String::new())
-    );
-}
-
-#[test]
-fn append_prints_the_bookkeeping_and_writes_a_chained_line() {
-    let home = Home::new();
-    let output = home.teamd(
-        &["ledger", "append", "--writer", "team-run-approved"],
-        &format!("{RAN}\n"),
-        &[],
-    );
-    assert_eq!(
-        said(&output),
-        (Some(0), "true false T1 ran\n".to_owned(), String::new())
-    );
-    let line = format!(
-        "{},\"v\":1,\"prev\":\"{NOTHING}\"}}",
-        RAN.trim_end_matches('}')
-    );
-    assert_eq!(home.text(), format!("{line}\n"));
-    let output = home.teamd(
-        &[
-            "ledger",
-            "append",
-            "--writer",
-            "team-run-approved",
-            "--wait",
-            "1",
-        ],
-        RAN,
-        &[],
-    );
-    assert_eq!(said(&output).0, Some(0));
-    assert!(
-        home.text()
-            .ends_with(&format!("\"prev\":\"{}\"}}\n", sha256_hex(line.as_bytes())))
-    );
-}
-
-#[test]
-fn a_refused_append_says_why_on_stderr_and_exits_1() {
-    let home = Home::new();
-    let output = home.teamd(&["ledger", "append", "--writer", "team-log"], RAN, &[]);
-    assert_eq!(
-        said(&output),
-        (
-            Some(1),
-            String::new(),
-            "refusing a ledger event: ran events are written by team-run-approved, not team-log\n"
-                .to_owned()
-        )
-    );
-    assert!(!home.ledger().exists());
-}
-
-#[test]
-fn lifecycle_warnings_go_to_stderr_and_lifecycle_from_comes_from_the_environment() {
-    let home = Home::new();
-    let output = home.teamd(
-        &["ledger", "append", "--writer", "team-log"],
-        DONE,
-        &[("TEAM_LIFECYCLE_FROM", "null")],
-    );
-    assert_eq!(
-        said(&output),
-        (
-            Some(0),
-            "false true T1 done\n".to_owned(),
-            format!(
-                "team-log: lifecycle: {DONE_PROBLEM} (logged anyway; bin/lib/lifecycle.json refuses it from its lifecycle_from, not set yet)\n"
-            )
-        )
-    );
-    let output = home.teamd(
-        &["ledger", "append", "--writer", "team-log"],
-        &DONE.replace("T1", "T2"),
-        &[("TEAM_LIFECYCLE_FROM", "2026-11-30T00:00:00Z")],
-    );
-    assert_eq!(said(&output).0, Some(1));
-    let output = home.teamd(
-        &["ledger", "append", "--writer", "team-log"],
-        &DONE.replace("T1", "T3"),
-        &[],
-    );
-    assert_eq!(
-        said(&output),
-        (
-            Some(1),
-            String::new(),
-            format!(
-                "refusing a ledger event: lifecycle: {}\n",
-                DONE_PROBLEM.replace("T1", "T3")
-            )
-        )
-    );
-    assert_eq!(home.text().lines().count(), 1);
-}
-
-#[test]
-fn a_lock_held_past_the_wait_exits_75() {
-    let home = Home::new();
-    let held = hold(&home.records().join("ledger.jsonl.lock"));
-    let output = home.teamd(
-        &[
-            "ledger",
-            "append",
-            "--writer",
-            "team-run-approved",
-            "--wait",
-            "1",
-        ],
-        RAN,
-        &[],
-    );
-    assert_eq!(
-        said(&output),
-        (
-            Some(75),
-            String::new(),
-            "could not take the ledger's lock within 1s\n".to_owned()
-        )
-    );
-    drop(held);
-}
-
-#[test]
-fn a_torn_last_line_exits_70() {
-    let home = Home::new();
-    fs::write(home.ledger(), "{\"task\":\"T1\"}\n{\"ta").expect("written");
-    let output = home.teamd(
-        &["ledger", "append", "--writer", "team-run-approved"],
-        RAN,
-        &[],
-    );
-    assert_eq!(
-        said(&output),
-        (
-            Some(70),
-            String::new(),
-            "the ledger's last line is torn at byte 14: append nothing until it is mended by hand\n"
-                .to_owned()
-        )
-    );
-}
-
-#[test]
-fn a_team_home_that_cannot_be_written_exits_75() {
-    let home = Home::new();
-    let gone = home.records().join("gone");
-    let output = home.teamd(
-        &["ledger", "append", "--writer", "team-run-approved"],
-        RAN,
-        &[("TEAM_HOME", gone.to_str().expect("a UTF-8 path"))],
-    );
-    assert_eq!(
-        said(&output),
-        (
-            Some(75),
-            String::new(),
-            format!(
-                "could not append the event to the ledger under its lock, {}/ledger.jsonl.lock\n",
-                gone.display()
-            )
-        )
     );
 }
 
@@ -437,11 +257,7 @@ fn a_newer_version_line_exits_75_for_every_ledger_command() {
     let words =
         "line 1 is schema version 2, newer than this team-model's 1: build the current teamd\n";
     for (arguments, stdin) in [
-        (
-            &["ledger", "append", "--writer", "team-run-approved"][..],
-            RAN,
-        ),
-        (&["ledger", "check-contract"], ""),
+        (&["ledger", "check-contract"][..], ""),
         (&["ledger", "check-lifecycle"], ""),
         (&["ledger", "fold"], ""),
     ] {

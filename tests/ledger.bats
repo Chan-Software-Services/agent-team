@@ -1059,6 +1059,72 @@ closed_t1() {
   # Refused for the lock, with no warning: the check runs only once the lock is taken.
   assert_equal "$output" "team-log: could not take the ledger's lock within 1s"
   cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before.jsonl"
+  # The refusal is the running teamd serve's, which the append started and which waits on the same
+  # bash flock.
+  [[ -S $(echo "$XDG_RUNTIME_DIR"/agent-team/teamd-*.sock) ]]
+}
+
+# The team home's resolved path, as teamd names it.
+resolved_home() {
+  cd -P -- "$TEAM_HOME" && pwd -P
+}
+
+# The socket of the teamd serve of TEAM_HOME, under the sandbox's XDG_RUNTIME_DIR.
+home_socket() {
+  local key
+  read -r key _ < <(printf %s "$(resolved_home)" | sha256sum)
+  echo "$XDG_RUNTIME_DIR/agent-team/teamd-${key:0:12}.sock"
+}
+
+@test "an append while the home's teamd is down waits its seconds and dies with the not-running words, appending nothing" {
+  # The run's binary itself, never the launcher, so no service starts.
+  TEAM_TEAMD=$TEAMD_FOR_TESTS append_as team-thread \
+    '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"thread","discord_thread":"1563"}' 1
+  assert_equal "$status" "1"
+  assert_equal "$output" "team-thread: teamd is not running for $(resolved_home): teamd service start, or team-timers enable to install it"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
+}
+
+@test "an append whose home's socket reaches the service of another home is refused, appending to neither" {
+  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"thread","discord_thread":"1563"}'
+  assert_equal "$status" "0"
+  local first_socket other_socket first=$TEAM_HOME
+  first_socket=$(home_socket)
+  mkdir -p "$BATS_TEST_TMPDIR/other"
+  : >"$BATS_TEST_TMPDIR/other/ledger.jsonl"
+  other_socket=$(TEAM_HOME=$BATS_TEST_TMPDIR/other home_socket)
+  ln -s "$first_socket" "$other_socket"
+  TEAM_HOME=$BATS_TEST_TMPDIR/other TEAM_TEAMD=$TEAMD_FOR_TESTS append_as team-thread \
+    '{"ts":"2026-10-22T02:01:00Z","task":"T8","event":"thread","discord_thread":"1564"}' 1
+  assert_equal "$status" "1"
+  assert_equal "$output" "team-thread: the teamd at $other_socket serves $(resolved_home), not $(TEAM_HOME=$BATS_TEST_TMPDIR/other resolved_home)"
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/other/ledger.jsonl")" ""
+  assert_equal "$(jq -r .task "$first/ledger.jsonl")" T7
+}
+
+@test "an append whose key was appended answers already and writes nothing" {
+  # Bash's appends carry no key; the API's caller sends one, here with the machine's own curl.
+  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"thread","discord_thread":"1563"}'
+  assert_equal "$status" "0"
+  local curl socket request answer
+  curl=$(PATH=${PATH#"$BATS_TEST_TMPDIR/stubs:"} command -v curl)
+  socket=$(home_socket)
+  request='{"writer":"team-thread","event":{"ts":"2026-10-22T02:01:00Z","task":"T8","event":"thread","discord_thread":"1564"},"key":"T8-thread"}'
+  answer=$("$curl" -q -sS --unix-socket "$socket" -H 'Content-Type: application/json' --data-binary "$request" http://teamd/v1/ledger/append)
+  jq -e '.already == false and .task == "T8" and .kind == "thread"' <<<"$answer"
+  answer=$("$curl" -q -sS --unix-socket "$socket" -H 'Content-Type: application/json' --data-binary "$request" http://teamd/v1/ledger/append)
+  jq -e '.already == true and .task == "T8"' <<<"$answer"
+  assert_equal "$(jq -r .task "$TEAM_HOME/ledger.jsonl" | paste -sd' ')" "T7 T8"
+}
+
+@test "a fenced machine's append is refused with the fence's words, appending nothing" {
+  mkdir -p "$HOME/.local/state/agent-team"
+  printf '%s\n' '{"since":"2026-10-22T14:00:00Z","holder":"box-2","epoch":4}' >"$HOME/.local/state/agent-team/fenced"
+  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"thread","discord_thread":"1563"}'
+  assert_equal "$status" "1"
+  # The sandbox names no machine.
+  assert_equal "$output" "team-thread: this machine is fenced since 2026-10-22T14:00:00Z: teamd appends nothing until a take clears the fence"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
 }
 
 # The sha256 of the text on stdin, in lowercase hex.

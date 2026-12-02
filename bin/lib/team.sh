@@ -227,7 +227,9 @@ LEDGER_TASKS=() LEDGER_KINDS=() LEDGER_PUSH_DUE='' LEDGER_INBOX_DUE=''
 
 # Append one JSON object as one line to the ledger through teamd ledger append (crates/teamd,
 # bin/lib/teamd.sh), which takes an exclusive lock beside the ledger, ledger.jsonl.lock, the one
-# bash's flock and team-current take, so two scripts never interleave a line. The event must meet
+# bash's flock and team-current take, so two scripts never interleave a line. The append is the
+# running teamd serve's, which teamd ledger append asks (crates/teamd/src/client.rs), and an append
+# while it is down dies with "teamd is not running for <home>: ...". The event must meet
 # the ledger contract (team-model's table, generated as bin/lib/ledger-contract.json), the calling
 # script must be its kind's writer, and it may not hold v or prev, which teamd writes: it appends
 # the event's compact line, its keys in the order given, with "v":1 and "prev" (the hash chain)

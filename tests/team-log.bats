@@ -2958,7 +2958,7 @@ origin_subject() {
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r .event)" "plan-approved"
 }
 
-@test "a fenced machine, and one that lost the lease, commits and pushes no ledger, saying why" {
+@test "a fenced machine's teamd appends nothing, and one that lost the lease commits and pushes no ledger, saying why" {
   push_home
   plan_registry
   opened T14 proj
@@ -2966,9 +2966,10 @@ origin_subject() {
   local head tip
   head=$(git -C "${TEAM_HOME:?}" rev-parse HEAD) tip=$(git -C "${team_origin:?}" rev-parse dev)
   echo '{"since": "2026-10-22T14:00:00Z", "holder": "laptop", "epoch": 2}' >"$HOME/.local/state/agent-team/fenced"
-  run_bin -0 --separate-stderr team-log T14 plan-approved by=coordinator
+  run_bin -1 --separate-stderr team-log T14 plan-approved by=coordinator
   assert_equal "$output" ""
-  assert_equal "$stderr" "team-log: the ledger is not on origin yet (home-pc is fenced since 2026-10-22T14:00:00Z (holder seen laptop, epoch 2): a fenced machine commits and pushes no ledger)"
+  assert_equal "$stderr" "team-log: home-pc is fenced since 2026-10-22T14:00:00Z: teamd appends nothing until a take clears the fence"
+  assert_equal "$(logged_after 1)" ""
   assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$head"
   assert_equal "$(git -C "${team_origin:?}" rev-parse dev)" "$tip"
 
@@ -2976,14 +2977,12 @@ origin_subject() {
   make_machine laptop
   steal_lease laptop home-pc
   rm -f "$HOME/.local/state/agent-team/probe.json"
-  plan_md T14 "# T14 plan, changed"
   run_bin -0 --separate-stderr team-log T14 plan-approved by=coordinator
   assert_equal "$output" ""
   [[ $stderr == "team-log: the ledger is not on origin yet (home-pc no longer holds the lease: origin names laptop ("*"): a machine that lost the lease commits and pushes no ledger)" ]]
   assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$head"
   assert_equal "$(git -C "${team_origin:?}" rev-parse dev)" "$tip"
-  assert_equal "$(logged_after 1 | jq -r .event)" "plan-approved
-plan-approved"
+  assert_equal "$(logged_after 1 | jq -r .event)" "plan-approved"
 }
 
 @test "while the team holds offline, the push is skipped at once with no network call, saying the next checkpoint pushes it" {
@@ -3004,11 +3003,12 @@ plan-approved"
   assert_equal "$(git -C "${team_origin:?}" rev-parse dev)" "$tip"
   [[ ! -e $HOME/.local/state/agent-team/probe.json ]]
 
-  # A fenced machine says it is fenced, offline or not.
+  # A fenced machine says it is fenced, offline or not, and its teamd appends nothing.
   echo '{"since": "2026-10-22T14:00:00Z", "holder": "laptop", "epoch": 2}' >"$HOME/.local/state/agent-team/fenced"
   plan_md T14 "# T14 plan, changed"
-  run_bin -0 --separate-stderr team-log T14 plan-approved by=coordinator
-  [[ $stderr == "team-log: the ledger is not on origin yet (home-pc is fenced since "* ]]
+  run_bin -1 --separate-stderr team-log T14 plan-approved by=coordinator
+  assert_equal "$stderr" "team-log: home-pc is fenced since 2026-10-22T14:00:00Z: teamd appends nothing until a take clears the fence"
+  assert_equal "$(logged_after 1 | jq -r .event)" "plan-approved"
 }
 
 @test "a team home with no origin, or that is no git checkout, prints nothing and fails nothing" {

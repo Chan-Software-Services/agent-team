@@ -301,9 +301,9 @@ error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error"
   assert_equal "$stderr" "TEAM_CLI names $other, which is not an executable file"
 }
 
-@test "the sandbox hands every test the run's one teamd as TEAM_TEAMD" {
-  [[ -n $sandbox_teamd && -x $sandbox_teamd ]]
-  assert_equal "$sandbox_teamd" "$TEAMD_FOR_TESTS"
+@test "the sandbox hands every test the run's one teamd, behind the launcher of its service, as TEAM_TEAMD" {
+  [[ -n $TEAMD_FOR_TESTS && -x $TEAMD_FOR_TESTS ]]
+  assert_equal "$sandbox_teamd" "$REPO_ROOT/tests/helpers/teamd-for-tests"
 }
 
 @test "the sandbox hands every test the run's one team as TEAM_CLI" {

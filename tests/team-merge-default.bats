@@ -770,18 +770,16 @@ $(merge_post "$COORDINATOR_PLAN" "\`git revert $MERGE_SHA\`")"
   [[ $stderr != *"post to #coordinator"* ]]
 }
 
-@test "a fenced machine's post fails, said with its text, and the merge stands" {
+@test "a fenced machine's merged event is refused with the fence's words, the merge said to stand unlogged, and nothing posted" {
   default_word
   mkdir -p "$HOME/.local/state/agent-team"
   echo '{"since": "2026-10-22T14:00:00Z", "holder": "laptop", "epoch": 2}' >"$HOME/.local/state/agent-team/fenced"
-  run_bin -0 --separate-stderr team-merge T14
-  assert_equal "$(merged_events | jq -r .approval)" default
+  run_bin -1 --separate-stderr team-merge T14
+  assert_equal "$(merged_events)" ""
   assert_equal "$(posts)" ""
-  assert_contains "$stderr" "team-merge: PR #5 is merged, but its post to the task's thread 1563 failed (team-post: "
-  [[ $stderr != *"post to #coordinator"* ]]
-  assert_contains "$stderr" "is fenced since 2026-10-22T14:00:00Z"
-  assert_contains "$stderr" "post this text with team-post T14 --file <its file>:
-$(merge_post "$COORDINATOR_PLAN" "\`git revert $MERGE_SHA\`")"
+  assert_contains "$stderr" "team-merge: this machine is fenced since 2026-10-22T14:00:00Z: teamd appends nothing until a take clears the fence
+team-merge: PR #5 is merged (merge $MERGE_SHA), but its merged event was not logged"
+  [[ $stderr != *"post to"* ]]
 }
 
 # The default word on a head team-catch-up made: PR #5 is A with what moved_head adds (<step>...),
