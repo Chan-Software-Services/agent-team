@@ -24,18 +24,19 @@ row refuses ends the walk: it prints one JSON line, {"rule": <id>, "reason": <te
 <text or null>, "where": <text or null>}, the reason being the text command-guard puts after
 "Blocked by command-guard: ",
 and the allowed way the row's, or one a delete row's refusal names of its own (a relative path
-read from a cd's directory), null for every row but force-push, docker-run and the kill and delete rows; where, for a call of
-more than one line, "It stands on line <n> of the call: <the line>", the first line whose own walk
-runs the refused command, else the first holding each of its words (one outside a heredoc's body
-first), and, after a heredoc's closing line, "; the heredoc opened on line <n> (<its operator and
-marker>) ended at line <n>, so Bash runs the lines after it as commands", with ", and line <n> is
-<marker> again: that heredoc may have ended earlier than you meant" when a later line is its
-closing line again, ending in a full stop; null for a call of one line, or when no line of it
-holds the refused command. It prints nothing when no row refuses, and exits 0
-either way. Any error of its own exits 1 with one line on stderr, "command_rules.py: <ErrorType>:
-<message>", or "<row id>: <ErrorType>: <message>" when a row raised, so the hook refuses: a guard
-that cannot decide refuses. A RecursionError's message names Python's recursion limit, which its
-own does not: "RecursionError: a reading nested deeper than Python's recursion limit of <n> frames".
+read from a cd's directory), null for every row but force-push, docker-run, team-home-git and the
+kill and delete rows; where, for a call of more than one line, "It stands on line <n> of the call:
+<the line>", the first line whose own walk runs the refused command, else the first holding each of
+its words (one outside a heredoc's body first), and, after a heredoc's closing line, "; the
+heredoc opened on line <n> (<its operator and marker>) ended at line <n>, so Bash runs the lines
+after it as commands", with ", and line <n> is <marker> again: that heredoc may have ended earlier
+than you meant" when a later line is its closing line again, ending in a full stop; null for a call
+of one line, or when no line of it holds the refused command. It prints nothing when no row refuses,
+and exits 0 either way. Any error of its own exits 1 with one line on stderr, "command_rules.py:
+<ErrorType>: <message>", or "<row id>: <ErrorType>: <message>" when a row raised, so the hook
+refuses: a guard that cannot decide refuses. A RecursionError's message names Python's recursion
+limit, which its own does not: "RecursionError: a reading nested deeper than Python's recursion
+limit of <n> frames".
 
 A command's name is its first word's basename, its quotes removed, so a path or a quoted name is
 the name; and as a reading of where a command starts took it, a word past a wrapper's options
@@ -143,6 +144,15 @@ The rows, in order:
     with its volumes, and the reaper never removes it. Its allowed way, but for a topic session,
     whose settings deny team-stack up too, so its refusal names none: start the worktree's stack
     with team-stack up, or run the project's own script for a one-off server.
+  git-credential, for a planner, builder, reviewer or topic session alone: git, past its own
+    options, running credential. Reason: a session's GitHub login is its settings'.
+  team-home-git, for the same four: git that may run in the team home (Context's) or a directory
+    under it, or that names its --git-dir there. The directories are those a relative delete of
+    that command is read from (delete_rules.py's header), taken through each -C in turn; a
+    directory or path the guard cannot read is not judged, and with no team home none is. Reason:
+    the team's scripts run the team home's git. Its allowed way: read the records' files and
+    leave the team home's git to those scripts; for another repository's git, name its directory
+    with git -C.
   The kill rows, bin/lib/kill_rules.py's (its header holds their wording): a kill by name or
     pattern, tmux's kill-*, a kill of PIDs read from input, of a PID the guard cannot read before
     it runs, of a process group, every process or PID 0 or 1, and of a literal PID not proven the
@@ -158,9 +168,9 @@ The rows, in order:
     git in it, directly or through any program or script, answer as the machine's own login.
     Reason: a session's GitHub login is its settings', as for the login rows.
 Each row is given the call's context (Context): the command's text, the hook input's cwd, the
-worktree, the job tmp, the roots, the kept paths and the role, each read on a row's first use of
-it; only the kill and delete rows read the process table or a file from it, so a call with
-neither reads no process or file for it.
+worktree, the job tmp, the roots, the kept paths, the role and the team home, each read on a
+row's first use of it; only the team-home-git, kill and delete rows read the process table or a
+file for it, so a call with no git, kill or delete in it reads neither.
 A row reads every command the walk yields, a shell's script file and a sourced one among them (a
 file named team-worker that bash runs is team-worker), but for the upload and delete rows, which
 read no file's name as curl or rm.
@@ -260,14 +270,15 @@ JOB_ID = re.compile(r"[A-Za-z0-9-]{8}")
 
 
 class Context:
-    """The call's context, each part read on a row's first use of it, so only a call with a kill
-    or a recursive delete in it reads the process table or the file system: the command's text;
+    """The call's context, each part read on a row's first use of it, so only a call with a kill,
+    a recursive delete or git in it reads the process table or the file system: the command's text;
     cwd, the hook input's, resolved; the worktree, CLAUDE_PROJECT_DIR when it is a directory, else
     the git top level of cwd; the job tmp, $CLAUDE_JOB_DIR/tmp when it is a directory, else
     ~/.claude/jobs/<the session id's first 8 characters>/tmp when that is one; the roots, those of
-    the two that exist, resolved; the kept paths, each root and the worktree's .scratch/task; and
-    the role, AGENT_TEAM_ROLE, empty in a gate agent. The assistant's session is read the same
-    way, so its worktree is its directory, the team home."""
+    the two that exist, resolved; the kept paths, each root and the worktree's .scratch/task; the
+    role, AGENT_TEAM_ROLE, empty in a gate agent; and the team home, TEAM_HOME, which the hook
+    passes, resolved when it is a directory, which the team-home-git row reads. The assistant's
+    session is read the same way, so its worktree is its directory, the team home."""
 
     def __init__(self, call, environ=None):
         self.call = call
@@ -321,6 +332,11 @@ class Context:
     @functools.cached_property
     def role(self):
         return self.environ.get("AGENT_TEAM_ROLE", "")
+
+    @functools.cached_property
+    def team_home(self):
+        home = self.environ.get("TEAM_HOME")
+        return os.path.realpath(home) if home and os.path.isdir(home) else None
 
 
 def _before_end(args):
@@ -815,15 +831,22 @@ GIT_VALUED = frozenset(("-C", "-c", "--git-dir", "--work-tree", "--namespace", "
 FORCES = ("force", "force-with-lease", "force-if-includes")
 
 
-def _git_push(words):
-    """git push's words after push, when words run git push past git's own options, else None."""
+def _git_call(words):
+    """git's options before its subcommand and the words from the subcommand on, when words run
+    git, else None."""
     words = list(words)
     if not words or command_name(words[0]) != "git":
         return None
     k = 1
     while k < len(words) and words[k].startswith("-"):
         k += 2 if words[k] in GIT_VALUED else 1
-    return list(words[k + 1 :]) if words[k : k + 1] == ["push"] else None
+    return words[1:k], words[k:]
+
+
+def _git_push(words):
+    """git push's words after push, when words run git push past git's own options, else None."""
+    call = _git_call(words)
+    return call[1][1:] if call and call[1][:1] == ["push"] else None
 
 
 def _forces(args):
@@ -925,6 +948,66 @@ def _docker_run(command, context):
     return False
 
 
+# The roles the git-credential and team-home-git rows hold, every worker's but an ops session's:
+# their git is their project's.
+HOME_GIT_ROLES = frozenset(("planner", "builder", "reviewer", "topic"))
+
+
+def _git_credential(command, context):
+    """A planner's, builder's, reviewer's or topic session's git credential, past git's options."""
+    if context.role not in HOME_GIT_ROLES:
+        return False
+    return any((call := _git_call(words)) is not None and call[1][:1] == ["credential"] for words in heads(command))
+
+
+def _git_paths(word, places, command, context):
+    """The paths git reads the word as from each of places, resolved; none for a word the guard
+    cannot read."""
+    try:
+        paths = delete_rules.expand(word, context, command)
+    except delete_rules.Unread:
+        return []
+    return [
+        os.path.realpath(os.path.join(at, path))
+        for path in paths
+        for at in ([""] if path.startswith("/") else places)
+    ]
+
+
+def _in_team_home(options, command, context):
+    """Whether git, given these options before its subcommand, may run in the team home or a
+    directory under it, or has its --git-dir there: from the command's own directories, through
+    each -C in turn, an empty one moving nowhere."""
+    moves, git_dirs, args = [], [], iter(options)
+    for word in args:
+        if word in GIT_VALUED:
+            value = next(args, "")
+            if word == "-C" and value:
+                moves.append(value)
+            elif word == "--git-dir":
+                git_dirs.append(value)
+        elif word.startswith("--git-dir="):
+            git_dirs.append(word.partition("=")[2])
+    places = delete_rules.directories(context, command)
+    for move in moves:
+        places = _git_paths(move, places, command, context)
+    named = [path for word in git_dirs for path in _git_paths(word, places, command, context)]
+    return any(os.path.commonpath((path, context.team_home)) == context.team_home for path in places + named)
+
+
+def _team_home_git(command, context):
+    """A planner's, builder's, reviewer's or topic session's git that runs in the team home, by
+    the directory it is run from or its -C, or that names its --git-dir there."""
+    if context.role not in HOME_GIT_ROLES:
+        return False
+    return any(
+        (call := _git_call(words)) is not None
+        and context.team_home is not None
+        and _in_team_home(call[0], command, context)
+        for words in heads(command)
+    )
+
+
 FORCE_REASON = (
     "a force push (git push with --force, --force-with-lease, --force-if-includes, -f or a +refspec),"
     " which rewrites what others pushed"
@@ -943,6 +1026,14 @@ DOCKER_WAY = (
 )
 CD_SECRETS = "a cd into ~/.config/agent-team or ~/.claude/channels, which hold the team's keys and the Discord bot's files"
 CD_ASSISTANT = "a cd into ~/.config/agent-team or the Discord bot's directories, which hold the team's keys and the bot's files"
+HOME_GIT_REASON = (
+    "git run in the team home, whose git the team's scripts run (git -C, --git-dir, a cd naming it, or a call run"
+    " from there)"
+)
+HOME_GIT_WAY = (
+    "read the records' files, and leave the team home's git to the team's scripts; for another repository's git,"
+    " name its directory with git -C"
+)
 ROLE_REASON = "a worker's role and task are its settings' ({})"
 LOGIN_REASON = "a session's GitHub login is its settings' ({})"
 SEAM_REASON = "the ledger's test seams are the tests' and CI's, never a session's ({})"
@@ -1003,6 +1094,8 @@ ROWS = (
     Row("force-push", _force_push, FORCE_REASON, FORCE_WAY),
     Row("cd-secrets", _cd_into, None),
     Row("docker-run", _docker_run, DOCKER_REASON, DOCKER_WAY),
+    Row("git-credential", _git_credential, LOGIN_REASON.format("git credential")),
+    Row("team-home-git", _team_home_git, HOME_GIT_REASON, HOME_GIT_WAY),
 ) + tuple(Row(id, test, None, allowed) for id, test, allowed in kill_rules.ROWS + delete_rules.ROWS) + (
     # Last, so a more particular row behind an emptied environment (a team script, an upload, a
     # kill or a delete) speaks first.

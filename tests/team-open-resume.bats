@@ -54,6 +54,8 @@ lease = "scripts/th-lease.sh"
 return = "scripts/th-return.sh"
 slots = [".treehouse/conv-abc123/1/conv", ".treehouse/conv-abc123/2/conv"]
 TOML
+  # The content scanner's values files for this registry, so a thread's name gets past the scan.
+  scan_values_empty
   team_origin=$(make_team_home laptop)
   stub_reply curl '{"id":"1563000000000000001"}'
 }
@@ -826,9 +828,13 @@ ticket_facts() {
 @test "T287: --resume --ticket makes ticket 02's worktree from wip/home/T1--02's head, its task directory from scratch--02" {
   ticket_elsewhere
   cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before"
+  records_over_https
 
   run_bin -0 --separate-stderr team-open --task T1 --resume home --ticket 02
   assert_equal "$stderr" ""
+  # The wip ref's read and fetch from the team home's origin are answered the owner login.
+  assert_equal "$(records_logins)" "fetch owner-login
+ls-remote owner-login"
   assert_equal "$(jq -c . <<<"$output")" "$(ticket_facts "$twt" "$thead" "$twt")"
   assert_equal "$(git -C "${twt:?}" rev-parse --abbrev-ref HEAD)" "$tbranch"
   assert_equal "$(git -C "${twt:?}" rev-parse HEAD)" "$thead"

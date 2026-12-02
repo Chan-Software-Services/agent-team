@@ -34,6 +34,8 @@ toolkits = []
 provider = "git"
 slots = ["slots/home/1", "slots/home/2"]
 TOML
+  # The content scanner's values files for this registry, so a thread's name gets past the scan.
+  scan_values_empty
   printf 'ledger.jsonl.lock\n' >"$TEAM_HOME/.gitignore"
   team_origin=$(hold_lease home-pc)
   stub_reply curl '{"id":"1563000000000000001"}'
@@ -593,6 +595,7 @@ lease = "scripts/th-lease.sh"
 return = "scripts/th-return.sh"
 slots = ["$pool/1/conv", "$pool/2/conv"]
 TOML
+  scan_values_empty
   git -C "${TEAM_HOME:?}" commit -q -m "chore: register conv" projects.toml
   git -C "${TEAM_HOME:?}" push -q origin dev
   slots=("$HOME/$pool/1/conv" "$HOME/$pool/2/conv")

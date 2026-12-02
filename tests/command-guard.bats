@@ -1479,3 +1479,84 @@ TOPIC_GITHUB="a GitHub write, which a topic session never makes"
     done
   done
 }
+
+HOME_GIT="git run in the team home, whose git the team's scripts run (git -C, --git-dir, a cd naming it, or a call run from there)"
+HOME_GIT_WAY="read the records' files, and leave the team home's git to the team's scripts; for another repository's git, name its directory with git -C"
+GIT_CREDENTIAL="a session's GitHub login is its settings' (git credential)"
+
+# A worker's session login is its settings', so git's tool for stored logins is none of its own.
+@test "a worker's git credential is refused anywhere, past git's global options, and every other role's passes" {
+  local role command
+  for role in planner builder reviewer topic; do
+    refuses_as "$role" "$GIT_CREDENTIAL" "" 'git credential fill' 'git -C /tmp credential approve' \
+      'git -c credential.useHttpPath=true credential reject' 'printf "url=x\n" | git credential fill' \
+      "bash -c 'git credential fill'" '/usr/bin/git credential fill' 'timeout 5 git credential fill' \
+      'git cred""ential fill'
+    for command in 'git log --grep credential' 'git config --get-all credential.helper' 'grep -rn "git credential" bin' \
+      'git commit -m "docs: git credential is the engine'"'"'s"'; do
+      AGENT_TEAM_ROLE=$role guard -0 "$command"
+      assert_equal "$stderr" ""
+    done
+  done
+  for role in ops assistant ''; do
+    AGENT_TEAM_ROLE=$role guard -0 'git credential fill'
+  done
+}
+
+# The team's scripts run the team home's git, so a worker's own git never runs there.
+@test "a worker's git in the team home is refused by -C, --git-dir, a cd or the directory it runs in, and other git passes" {
+  export TEAM_HOME=$HOME/records
+  mkdir -p "$TEAM_HOME/.git" "$TEAM_HOME/tasks" "$HOME/code"
+  ln -s "$TEAM_HOME" "$HOME/records-link"
+  local home=$TEAM_HOME role command
+  for role in planner builder reviewer topic; do
+    # shellcheck disable=SC2088 # ~ is part of the command as an agent types it
+    refuses_as "$role" "$HOME_GIT" "$HOME_GIT_WAY" "git -C $home status" "git -C $home/tasks log" \
+      "git -C $home/ -c x.y=z push origin dev" 'git -C ~/records log' 'git -C "$HOME/records" fetch' \
+      "git -C $HOME -C records log" "git -C $HOME/code -C ../records log" "cd $HOME && git -C records show" \
+      "git --git-dir=$home/.git log" "git --git-dir $home/.git log" 'cd ~ && git --git-dir=records/.git log' \
+      "cd $home && git log" 'cd ~/records; git fetch' "pushd $home/tasks >/dev/null && git status" \
+      "(cd $home && git status)" "cd $home && ls && git diff" "cd $home || exit 1; git status" \
+      "bash -c 'cd $home && git status'" "git -C $HOME/records-link status" "d=$home; git -C \"\$d\" status" \
+      "timeout 30 git -C $home ls-files"
+    for command in 'git status' "git -C $HOME/code status" "cat $home/ledger.jsonl; git status" \
+      "cd $home && cat tasks/notes.md" "cd $home && ls; cd $HOME/code && git status" \
+      "cd $home && git -C $HOME/code status" "git commit -m 'docs: never git -C $home'" \
+      "grep -rn 'cd $home && git' $HOME/code" "git -C $HOME/records-copy status" 'git -C "$unset_dir" status'; do
+      AGENT_TEAM_ROLE=$role guard -0 "$command"
+      assert_equal "$stderr" ""
+    done
+    # A call whose own directory is the team home, as a cd of an earlier one leaves it.
+    AGENT_TEAM_ROLE=$role run_bin -2 --separate-stderr hooks/command-guard <<<"$(jq -cn --arg d "$home/tasks" \
+      '{cwd: $d, tool_name: "Bash", tool_input: {command: "git status"}}')"
+    assert_contains "$stderr" "Blocked by command-guard: $HOME_GIT"
+  done
+  for role in ops assistant ''; do
+    for command in "git -C $home status" "cd $home && git log"; do
+      AGENT_TEAM_ROLE=$role guard -0 "$command"
+    done
+  done
+  # The team home the setting names is read as TEAM_HOME is, and with none named no directory is it.
+  mkdir -p "$HOME/.config/agent-team"
+  echo records >"$HOME/.config/agent-team/home"
+  unnamed() {
+    AGENT_TEAM_ROLE=builder run --separate-stderr env -u TEAM_HOME "$REPO_ROOT/bin/hooks/command-guard" \
+      <<<"$(jq -cn --arg c "git -C $home status" '{tool_name: "Bash", tool_input: {command: $c}}')"
+  }
+  unnamed
+  assert_equal "$status" 2
+  assert_contains "$stderr" "Blocked by command-guard: $HOME_GIT"
+  rm "$HOME/.config/agent-team/home"
+  unnamed
+  assert_equal "$status:$stderr" 0:
+  # Git that names no team home passes at the fast path, with no Python run.
+  printf '#!/bin/sh\nexit 3\n' >"$BATS_TEST_TMPDIR/stubs/python3"
+  chmod +x "$BATS_TEST_TMPDIR/stubs/python3"
+  for command in 'git status' "git -C $HOME/code log" "cat $home/ledger.jsonl"; do
+    AGENT_TEAM_ROLE=builder guard -0 "$command"
+  done
+  for command in "git -C $home status" 'git credential fill'; do
+    AGENT_TEAM_ROLE=builder guard -2 "$command"
+    [[ ${stderr%%$'\n'*} == "Blocked by command-guard: it could not read the command"* ]]
+  done
+}

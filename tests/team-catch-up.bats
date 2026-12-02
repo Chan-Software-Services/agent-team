@@ -25,6 +25,9 @@ toolkits = []
 provider = "git"
 slots = ["slots/proj/1", "slots/proj/2"]
 TOML
+  # The content scanner's values files for this registry, so agent-review's description gets past
+  # the scan.
+  scan_values_empty
   primary=$(make_repo proj dev)
   # The primary checkout's own identity, which every worktree of it commits with.
   git -C "${primary:?}" config user.name "Proj Builder"

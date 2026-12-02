@@ -8,8 +8,9 @@
 # team holds offline. A call the lease decides is refused, could not decide at lease, when the
 # hook cannot read the lease: origin unreachable, no origin remote, no machine name, a lease
 # commit it cannot fetch or show, a lease it cannot judge, or, with origin naming this machine, a
-# lease record that exists but cannot be read. Every refusal ends with its checks line (bin/lib/guard.sh), which
-# guard_run moves to checks. home-pc holds the lease on a bare origin; laptop is the other machine.
+# lease record that exists but cannot be read. Every refusal ends with its checks line
+# (bin/lib/guard.sh), which guard_run moves to checks. home-pc holds the lease on a bare origin;
+# laptop is the other machine.
 
 load helpers/common
 
@@ -138,7 +139,7 @@ age_probe() {
 # What the hook says when it cannot read the lease for <cause>, on <machine> (home-pc), with the
 # tail <then> (waiting for GitHub): unread <cause> [<machine>] [<then>]
 unread() {
-  echo "Blocked: lease-fence cannot read the lease on origin ($1), so it cannot tell whether ${2:-home-pc} still holds it; a guard that cannot decide refuses, so ${3:-wait for GitHub to answer and do not reach it another way.}"
+  echo "Blocked: lease-fence cannot read the lease ($1), so it cannot tell whether ${2:-home-pc} still holds it; a guard that cannot decide refuses, so ${3:-wait for GitHub to answer and do not reach it another way.}"
 }
 
 # Every call the lease decides that the coordinator and the assistant make while GitHub is down,

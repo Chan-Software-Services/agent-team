@@ -6,6 +6,7 @@ load helpers/common
 
 setup() {
   sandbox
+  login_off_checkout
   mkdir -p "$HOME/.config/agent-team"
   echo home-pc >"$HOME/.config/agent-team/machine"
   fixtures=$REPO_ROOT/tests/fixtures/quota

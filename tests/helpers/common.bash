@@ -9,6 +9,13 @@
 # each script's under test and each inner bats' run directory land where bats removes them, and
 # a test run leaves nothing in /tmp; a test that needs the TMPDIR the suite started with saves it
 # before calling `sandbox`.
+# The outbound content scanner (bin/lib/content-scan) refuses every post while a values file is
+# missing, so the sandbox writes the owner's details file, ~/.config/agent-team/owner-details.json,
+# with an empty list, and an empty markers file for each project of the team home's registry, of
+# which a fresh sandbox has none, so the scanner's real-data check refuses there, as it does with
+# no registry; a test whose script reaches the scanner calls `scan_registry` (below), which writes
+# the fixture registry and its empty markers files, and a test that writes its own registry, or
+# needs the files empty again, calls `scan_values_empty` (below) after.
 # Bats runs a DEBUG trap before every command of the test's own shell, its functions included,
 # which makes code that loops there (a matrix of commands, a parse in bash) 20 or more times
 # slower than the same code in a script: wrap such code in `untraced` (below), as the deny-rule
@@ -228,9 +235,13 @@ sandbox() {
   # Every script under test and every inner bats makes its temporary files in the test's own
   # directory, which bats removes, never in the TMPDIR the suite was started with.
   export TMPDIR=$root/tmp
-  mkdir -p "$TEAM_HOME" "$HOME/.claude/channels/discord" "$STUB_CALLS" "$STUB_FIXTURES" "$TEAM_CGROUP_ROOT/proc" "$TMPDIR"
+  mkdir -p "$TEAM_HOME" "$HOME/.claude/channels/discord" "$HOME/.config/agent-team" "$STUB_CALLS" "$STUB_FIXTURES" \
+    "$TEAM_CGROUP_ROOT/proc" "$TMPDIR"
   : >"$TEAM_HOME/ledger.jsonl"
   echo "DISCORD_BOT_TOKEN=$FAKE_DISCORD_TOKEN" >"$HOME/.claude/channels/discord/.env"
+  # The content scanner's owner's details, an empty list (scan_values_empty), written by a builtin:
+  # the sandbox's team home has no registry yet, so no markers file.
+  echo "$SCAN_OWNER_EMPTY" >"$HOME/.config/agent-team/owner-details.json"
 
   # claude, gh, curl, op, systemctl, launchctl, busctl and systemd-run are the logging stub, as
   # stub_command makes it, all linked in at once from the run's shared directory of them.
@@ -296,6 +307,59 @@ sandbox() {
   # which every heartbeat run's team-janitor disk trims.
   unset XDG_STATE_HOME XDG_CACHE_HOME CLAUDE_CONFIG_DIR GOCACHE GOENV
   guard_sandbox
+}
+
+# The content scanner's values files with nothing to look for (bin/lib/content-scan's header):
+# the owner's details file, and a markers file for each project of the team home's projects.toml,
+# none when it has none: scan_values_empty
+SCAN_OWNER_EMPTY='{"schema": "team-owner-details/1", "details": []}'
+scan_values_empty() {
+  local project
+  mkdir -p "$HOME/.config/agent-team"
+  echo "$SCAN_OWNER_EMPTY" >"$HOME/.config/agent-team/owner-details.json"
+  [[ -e $TEAM_HOME/projects.toml ]] || return 0
+  while IFS= read -r project; do
+    mkdir -p "$TEAM_HOME/projects/$project"
+    echo '{"schema": "team-real-data-markers/1", "markers": []}' >"$TEAM_HOME/projects/$project/real-data-markers.json"
+  done < <("$REPO_ROOT/bin/team-project" --list)
+}
+
+# <n> characters of a fixed mix of letters and digits (or of <alphabet>), for a made-up secret:
+# secret_chars <n> [<alphabet>]
+secret_chars() {
+  local set=${2:-aZ3kQ9mW2xR7tY5uP8nB4vC6hJ1} out=''
+  while ((${#out} < $1)); do out+=$set; done
+  printf '%s' "${out:0:$1}"
+}
+
+# A value the pattern <id> of bin/lib/content-patterns.json matches, built at run time from parts,
+# so no committed file holds one that gitleaks or the data job would read; it prints nothing for an
+# id it has no builder for: secret_for <id>
+secret_for() {
+  case $1 in
+    private-key) printf '%s' "-----BEG""IN RSA PRIV""ATE KEY-----" ;;
+    github-token) printf '%s' "gh""p_$(secret_chars 36)" ;;
+    github-pat) printf '%s' "github""_pat_$(secret_chars 22)_$(secret_chars 30)" ;;
+    sk-key) printf '%s' "sk""-ant-api03-$(secret_chars 40)" ;;
+    aws-access-key) printf '%s' "AK""IA$(secret_chars 16 ABCDEFGHJ234567)" ;;
+    jwt) printf '%s' "ey""J$(secret_chars 20).ey""J$(secret_chars 30).$(secret_chars 25)" ;;
+    discord-token) printf '%s' "$(secret_chars 26).$(secret_chars 6).$(secret_chars 38)" ;;
+    slack-token) printf '%s' "xo""xb-$(secret_chars 12 0123456789)-$(secret_chars 24)" ;;
+    google-api-key) printf '%s' "AI""za$(secret_chars 35)" ;;
+    stripe-key) printf '%s' "sk""_live_$(secret_chars 24)" ;;
+    op-service-account) printf '%s' "op""s_$(secret_chars 60)" ;;
+    npm-token) printf '%s' "np""m_$(secret_chars 36)" ;;
+    url-credentials) printf '%s' "https://deploy:$(secret_chars 12)@example.com/x" ;;
+    env-assignment) printf '%s' "API_""TOKEN=$(secret_chars 20)" ;;
+  esac
+}
+
+# The fixture registry (tests/fixtures/projects.toml) as the team home's projects.toml, and the
+# content scanner's values files with nothing to look for (scan_values_empty), so a script that
+# reaches the scanner gets past its real-data check: scan_registry
+scan_registry() {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  scan_values_empty
 }
 
 # Fail unless TEAM_HOME and HOME are inside this test's temporary directory, so no test can
@@ -464,6 +528,34 @@ worker_login_on() {
   chmod 600 "$dir/hosts.yml"
 }
 
+# login_off_checkout: for the setup of a test file whose scripts read bin/lib/worker-login, so they
+# run with the worker login off although this checkout commits it: CODE_CHECKOUT, and REPO_ROOT with
+# it, become a copy of this checkout's files without that constant, one commit of its own on dev, so
+# run_bin runs from it and every path a test reads or expects is the copy's. The files are hard
+# links to the run's shared copy: replace a file, never write into it. Call it after sandbox;
+# worker_login_on then turns the login on in the copy.
+login_off_checkout() {
+  [[ -n ${UNTRACED_DEBUG+set} ]] || { untraced login_off_checkout; return; }
+  local shared=$BATS_RUN_TMPDIR/shared/login-off new
+  if [[ ! -d $shared ]]; then
+    mkdir -p "$BATS_RUN_TMPDIR/shared"
+    new=$(mktemp -d "$BATS_RUN_TMPDIR/shared/.new.XXXXXX")
+    mkdir "$new/it"
+    git -C "${REPO_ROOT:?}" ls-files -z --cached --others --exclude-standard |
+      (cd "${REPO_ROOT:?}" && tar --null --verbatim-files-from --ignore-failed-read -T - -cf -) | tar -xf - -C "$new/it"
+    rm -f "$new/it/bin/lib/worker-login"
+    git -C "${new:?}/it" init -q -b dev
+    git -C "${new:?}/it" add -A
+    git -C "${new:?}/it" commit -q -m "test: this checkout with the worker login off"
+    # A copy another test made meanwhile stays: either is the same.
+    mv -T "$new/it" "$shared" 2>/dev/null || true
+    rm -rf "${new:?}"
+  fi
+  export CODE_CHECKOUT=$BATS_TEST_TMPDIR/login-off
+  cp -Rl "$shared" "$CODE_CHECKOUT"
+  REPO_ROOT=$CODE_CHECKOUT
+}
+
 # worker_login_off: the worker login off for the scripts run_bin runs, whatever this checkout's
 # bin/lib/worker-login says: CODE_CHECKOUT (a copy of bin/ made here when the test made none, which
 # copy_bin makes with the login off) has no bin/lib/worker-login. The login's file in the
@@ -475,6 +567,64 @@ worker_login_off() {
     copy_bin "$CODE_CHECKOUT/bin"
   fi
   rm -f "$CODE_CHECKOUT/bin/lib/worker-login"
+}
+
+# The team home's helpers for the records repository's URL, the owner login's for <gh>, and its
+# credential.useHttpPath, as team-bootstrap's machine stage sets them: team_home_login <gh>
+team_home_login() {
+  local key=credential.https://github.com/Chan-Software-Services/agent-team-records.git.helper value
+  git -C "${TEAM_HOME:?}" config --local --unset-all "$key" || true
+  while IFS= read -r value; do
+    git -C "${TEAM_HOME:?}" config --local --add "$key" "$value"
+  done < <(bash -c 'source "$1/bin/lib/team.sh"; owner_git_helpers "$2"' bash "$REPO_ROOT" "$1")
+  git -C "${TEAM_HOME:?}" config --local credential.useHttpPath true
+}
+
+# records_over_https: the team home's origin as a clone names the records repository, its helpers
+# the owner login's (team_home_login), git's global github.com helper another login's, and the
+# session on the worker login's directory. Each later clone, ls-remote, fetch or push of that repository
+# is answered by the origin the team home had, after git, asked with the call's own -C, --git-dir
+# and -c options which password it has for that URL, has logged "<subcommand> <password>" to
+# $STUB_CALLS/records-logins, which records_logins prints once each, sorted.
+records_over_https() {
+  local url=https://github.com/Chan-Software-Services/agent-team-records.git origin real
+  origin=$(git -C "${TEAM_HOME:?}" remote get-url origin)
+  real=$(command -v git)
+  git -C "${TEAM_HOME:?}" remote set-url origin "$url"
+  stub_script gh <<'EOF'
+[[ $* == 'auth git-credential get' ]] || return 0
+if [[ -z ${GH_CONFIG_DIR+set} ]]; then password=owner-login; else password=session-login; fi
+printf 'username=fixture\npassword=%s\n' "$password"
+EOF
+  team_home_login "$BATS_TEST_TMPDIR/stubs/gh"
+  git config --global --add credential.https://github.com.helper '!echo username=fixture; echo password=session-login #'
+  export GH_CONFIG_DIR=$HOME/.config/agent-team/gh-worker GH_TOKEN='' GITHUB_TOKEN=''
+  cat >"$BATS_TEST_TMPDIR/stubs/git" <<EOF
+#!/usr/bin/env bash
+i=1 asked=()
+while [[ \${!i:-} == -* ]]; do
+  case \${!i} in
+    -C | -c) asked+=("\${@:i:2}") i=\$((i + 2)) ;;
+    --git-dir=*) asked+=("\${!i}") i=\$((i + 1)) ;;
+    *) i=\$((i + 1)) ;;
+  esac
+done
+case \${!i:-} in
+  clone | ls-remote | fetch | push)
+    if [[ " \$* " == *" $url "* || (" \$* " == *" -C $TEAM_HOME "* && " \$* " == *" origin "*) ]]; then
+      password=\$(printf 'url=%s\n\n' "$url" | GIT_TERMINAL_PROMPT=0 "$real" "\${asked[@]}" credential fill | sed -n 's/^password=//p')
+      echo "\${!i} \$password" >>"$STUB_CALLS/records-logins"
+    fi
+    exec "$real" -c "url.$origin.insteadOf=$url" "\$@"
+    ;;
+esac
+exec "$real" "\$@"
+EOF
+  chmod +x "$BATS_TEST_TMPDIR/stubs/git"
+}
+
+records_logins() {
+  sort -u "$STUB_CALLS/records-logins"
 }
 
 # plan_md T<n> [<text>]: write the task's plan, tasks/T<n>/plan.md in the sandbox's team home,

@@ -1126,12 +1126,12 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "denied",
-        writer: Writers::List(&["team-log", "denial-log"]),
+        writer: Writers::List(&["team-log", "denial-log", "content-scan", "reply-scan"]),
         inbox: false,
         push: false,
         retired: None,
         about: Some(
-            "a denial the worker went past (a permission rule, a hook, auto mode): what was denied and why, and the way it took when its message names one; it parks nothing and clears nothing, and team-time and team-retro count it as a denial; a denial that stops the work is a blocked; denial-log, every worker's PermissionDenied hook, logs each denial auto mode makes, what the tool's name and why the rule's bracketed label or no verdict, never the tool's input",
+            "a denial the worker went past (a permission rule, a hook, auto mode): what was denied and why, and the way it took when its message names one; it parks nothing and clears nothing, and team-time and team-retro count it as a denial; a denial that stops the work is a blocked; denial-log, every worker's PermissionDenied hook, logs each denial auto mode makes, what the tool's name and why the rule's bracketed label or no verdict, never the tool's input; content-scan and reply-scan, the outbound content scanner's fronts, log each post they refuse on an open task, what the surface (a posting script's name, discord-reply or discord-edit) and why the outcome as the scanner's checks line words it, never the post's text",
         ),
         required: &[
             ("role", FieldType::String),

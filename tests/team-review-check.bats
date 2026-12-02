@@ -35,6 +35,8 @@ toolkits = []
 provider = "git"
 slots = ["slots/agent-team/1"]
 TOML
+  # The content scanner's values files for this registry, so a summary gets past the scan.
+  scan_values_empty
   # The App is on: a copy of bin/ with the App's id and slug, run in place of this checkout's.
   export CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
   mkdir "$CODE_CHECKOUT"
@@ -172,6 +174,21 @@ DELETE installation/token"
   assert_equal "$(bearer 4)" "$TOKEN"
   # Neither is in any argument of any call, nor in curl's environment.
   run ! grep -qF -e "$jwt" -e "$TOKEN" "$STUB_CALLS/curl.log" "$STUB_CALLS/gh.log" "$STUB_CALLS"/curl.env.*
+}
+
+@test "a summary the content scan refuses posts nothing, before GitHub is read or the App's token minted" {
+  jq -n '{schema: "team-owner-details/1", details: [{id: "name", kind: "text", value: "Zed Quill"}]}' \
+    >"$HOME/.config/agent-team/owner-details.json"
+  run_bin -1 --separate-stderr team-review-check "$URL" "$HEAD_SHA" success "no blocking findings, Zed Quill"
+  assert_equal "$output" ""
+  assert_equal "${stderr_lines[-1]}" "content-scan checks: arguments, input, secrets, owner; refused at owner:name."
+  assert_equal "$(curl_calls)" ""
+  assert_equal "$(stub_calls gh)" ""
+  # A scan that cannot decide, the owner's details file gone, posts nothing either.
+  rm "$HOME/.config/agent-team/owner-details.json"
+  run_bin -1 --separate-stderr team-review-check "$URL" "$HEAD_SHA" success "no blocking findings"
+  [[ ${stderr_lines[-1]} == "content-scan checks: "*"; could not decide at owner." ]]
+  assert_equal "$(curl_calls)" ""
 }
 
 @test "the JWT is RS256, signed by the App's key, issued by the App 60 seconds back and expiring 9 minutes on" {

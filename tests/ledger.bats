@@ -664,6 +664,7 @@ answered"
 }
 
 @test "team-thread's event passes the strict check" {
+  scan_registry
   stub_reply curl '{"id":"1563000000000000001"}'
   run_bin -0 team-thread T7 conventioner "Sign-in limits"
   run_bin -0 team-log --check

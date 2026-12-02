@@ -137,10 +137,10 @@ stow_kept_in_wip() {
 # secrets), REPLY head; or a snapshot of <task> whose parent is its HEAD and whose tree is its
 # tree, REPLY snapshot; REPLY the ref's commit either way: stow_wip_holds <task> <wip> <wt>
 stow_wip_holds() {
-  local task=$1 wip=$2 wt=$3 url remote ref head tree
+  local task=$1 wip=$2 wt=$3 url borrow remote ref head tree
   REPLY=''
-  url=$(wip_origin) || return 1
-  remote=$(origin_git -C "$wt" ls-remote "$url" "refs/heads/$wip") || return 1
+  url=$(wip_origin) && borrow=$(team_mktemp -d)/borrow.git && borrow_objects "$borrow" "$wt" || return 1
+  remote=$(origin_git --git-dir="$borrow" ls-remote "$url" "refs/heads/$wip") || return 1
   ref=${remote%%[[:space:]]*}
   [[ -n $ref ]] && git -C "$wt" cat-file -e "$ref^{commit}" 2>/dev/null || return 1
   head=$(git -C "$wt" rev-parse HEAD) && tree=$(worktree_tree "$wt") || return 1

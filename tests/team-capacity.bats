@@ -18,6 +18,7 @@ teardown() {
 
 setup() {
   sandbox
+  login_off_checkout
   fake_service_managers
   fake_placement
   stub_command uname no-mistakes

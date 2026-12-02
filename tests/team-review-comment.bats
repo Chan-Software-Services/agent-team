@@ -33,6 +33,8 @@ toolkits = []
 provider = "git"
 slots = ["slots/proj/1"]
 TOML
+  # The content scanner's values files for this registry, so a comment gets past the scan.
+  scan_values_empty
   wt=$BATS_TEST_TMPDIR/wt
   git init -q "$wt"
   mkdir -p "$wt/.scratch/task"
@@ -159,4 +161,29 @@ TOML
   run_bin -0 team-review-comment --help
   assert_contains "$output" "Not verified"
   assert_contains "$output" "## Not verified"
+}
+
+@test "a comment the content scanner refuses posts nothing, its checks line last, and a refusal on an open task is logged" {
+  local url=https://github.com/owner/proj/pull/5 dir=$wt/.scratch/task
+  printf '## Not verified\nnone\n\nRun it with %s set.\n' "$(secret_for github-token)" >"$dir/leak.md"
+  run_bin -1 --separate-stderr team-review-comment "$url" "$dir/leak.md"
+  assert_equal "$output" ""
+  assert_equal "$(tail -n 2 <<<"$stderr")" "Blocked: the post holds what looks like a secret (github-token: a GitHub token); take it out, never post a secret, and post again.
+content-scan checks: arguments, input, secrets; refused at secrets:github-token."
+  assert_equal "$(stub_calls gh)" ""
+  assert_equal "$(jq -c 'select(.event == "denied")' "$TEAM_HOME/ledger.jsonl")" ""
+
+  # On the reviewer's open task, the refusal is logged as the scan's denied event.
+  echo '{"ts":"2026-10-01T10:00:00Z","task":"T7","event":"opened","project":"proj","path":"feature","type":"feat","title":"x","branch":"feat/T7-x","base":"dev","base_sha":"0123456","worktree":"/w/7"}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+  AGENT_TEAM_ROLE=reviewer AGENT_TEAM_TASK=T7 run_bin -1 --separate-stderr team-review-comment "$url" "$dir/leak.md"
+  assert_equal "${stderr_lines[-1]}" "content-scan checks: arguments, input, secrets; refused at secrets:github-token."
+  assert_equal "$(stub_calls gh)" ""
+  assert_equal "$(jq -c 'select(.event == "denied") | del(.ts)' "$TEAM_HOME/ledger.jsonl")" \
+    '{"task":"T7","event":"denied","role":"reviewer","what":"team-review-comment","why":"content-scan refused at secrets:github-token"}'
+
+  # The same comment without the token posts.
+  printf '## Not verified\nnone\n\nRun it with the token set.\n' >"$dir/leak.md"
+  run_bin -0 team-review-comment "$url" "$dir/leak.md"
+  assert_equal "$(stub_calls gh | wc -l)" 1
 }
