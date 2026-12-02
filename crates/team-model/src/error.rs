@@ -2,6 +2,7 @@ use std::fmt;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::authority::{Principal, Verb};
 use crate::ids::Adapter;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -86,6 +87,28 @@ pub enum Reason {
     LedgerUnwritable(PathBuf),
     NoPlatformAdapter(String),
     NotBuiltYet(String),
+    VerbNotGranted {
+        principal: Principal,
+        verb: Verb,
+    },
+    TeamdNotRunning(PathBuf),
+    TeamdServesOtherHome {
+        socket: PathBuf,
+        serves: PathBuf,
+        home: PathBuf,
+    },
+    TeamdUnreachable {
+        socket: PathBuf,
+        cause: String,
+    },
+    TeamdAnswerUnreadable {
+        socket: PathBuf,
+        problem: String,
+    },
+    Remote {
+        id: String,
+        message: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -120,6 +143,55 @@ impl fmt::Display for Wait {
             write!(formatter, "{}s", self.0.as_secs())
         } else {
             write!(formatter, "{}ms", self.0.as_millis())
+        }
+    }
+}
+
+impl Reason {
+    #[must_use]
+    pub fn id(&self) -> &str {
+        match self {
+            Reason::InvalidTaskId(..) => "invalid_task_id",
+            Reason::InvalidTicketNumber(..) => "invalid_ticket_number",
+            Reason::InvalidAskId(..) => "invalid_ask_id",
+            Reason::InvalidParkId(..) => "invalid_park_id",
+            Reason::InvalidHandoffId(..) => "invalid_handoff_id",
+            Reason::InvalidTs(..) => "invalid_ts",
+            Reason::UnknownAdapter(..) => "unknown_adapter",
+            Reason::InvalidExternalId { .. } => "invalid_external_id",
+            Reason::NotADoor(..) => "not_a_door",
+            Reason::NewerSchema { .. } => "newer_schema",
+            Reason::UnreadableLine { .. } => "unreadable_line",
+            Reason::HomeUnset => "home_unset",
+            Reason::TeamHomeUnnamed => "team_home_unnamed",
+            Reason::TeamHomeSettingEmpty => "team_home_setting_empty",
+            Reason::TeamHomeNotADirectory(..) => "team_home_not_a_directory",
+            Reason::MachineUnnamed => "machine_unnamed",
+            Reason::InvalidMachineName(..) => "invalid_machine_name",
+            Reason::LockWaitExpired { .. } => "lock_wait_expired",
+            Reason::PathUnavailable { .. } => "path_unavailable",
+            Reason::LineHoldsNewline(..) => "line_holds_newline",
+            Reason::OutsideFakeRoot { .. } => "outside_fake_root",
+            Reason::UnknownTimeZone(..) => "unknown_time_zone",
+            Reason::InvalidScheduleTime(..) => "invalid_schedule_time",
+            Reason::EmptySchedule => "empty_schedule",
+            Reason::EffectDoneAlready(..) => "effect_done_already",
+            Reason::EffectNoClaimStanding(..) => "effect_no_claim_standing",
+            Reason::NotAJsonObject(..) => "not_a_json_object",
+            Reason::NotOneJsonObject(..) => "not_one_json_object",
+            Reason::EventRefused(..) => "event_refused",
+            Reason::LifecycleRefused(..) => "lifecycle_refused",
+            Reason::LedgerLockHeld(..) => "ledger_lock_held",
+            Reason::LedgerTorn(..) => "ledger_torn",
+            Reason::LedgerUnwritable(..) => "ledger_unwritable",
+            Reason::NoPlatformAdapter(..) => "no_platform_adapter",
+            Reason::NotBuiltYet(..) => "not_built_yet",
+            Reason::VerbNotGranted { .. } => "verb_not_granted",
+            Reason::TeamdNotRunning(..) => "teamd_not_running",
+            Reason::TeamdServesOtherHome { .. } => "teamd_serves_other_home",
+            Reason::TeamdUnreachable { .. } => "teamd_unreachable",
+            Reason::TeamdAnswerUnreadable { .. } => "teamd_answer_unreadable",
+            Reason::Remote { id, .. } => id,
         }
     }
 }
@@ -278,6 +350,38 @@ impl fmt::Display for Reason {
             Reason::NotBuiltYet(subcommand) => {
                 write!(formatter, "teamd {subcommand} is not built yet")
             }
+            Reason::VerbNotGranted { principal, verb } => {
+                write!(formatter, "{principal} may not call {verb}")
+            }
+            Reason::TeamdNotRunning(home) => write!(
+                formatter,
+                "teamd is not running for {}: teamd service start, or team-timers enable to install it",
+                home.display()
+            ),
+            Reason::TeamdServesOtherHome {
+                socket,
+                serves,
+                home,
+            } => write!(
+                formatter,
+                "the teamd at {} serves {}, not {}",
+                socket.display(),
+                serves.display(),
+                home.display()
+            ),
+            Reason::TeamdUnreachable { socket, cause } => {
+                write!(
+                    formatter,
+                    "could not reach the teamd at {}: {cause}",
+                    socket.display()
+                )
+            }
+            Reason::TeamdAnswerUnreadable { socket, problem } => write!(
+                formatter,
+                "the teamd at {} answered what this client cannot read: {problem}",
+                socket.display()
+            ),
+            Reason::Remote { message, .. } => formatter.write_str(message),
         }
     }
 }
@@ -562,9 +666,64 @@ mod tests {
                 Reason::NotBuiltYet("serve".to_owned()),
                 "teamd serve is not built yet",
             ),
+            (
+                Reason::VerbNotGranted {
+                    principal: Principal::Door,
+                    verb: Verb::Append,
+                },
+                "a door may not call append",
+            ),
+            (
+                Reason::TeamdNotRunning(PathBuf::from("/h/records")),
+                "teamd is not running for /h/records: teamd service start, or team-timers enable to install it",
+            ),
+            (
+                Reason::TeamdServesOtherHome {
+                    socket: PathBuf::from("/run/agent-team/teamd-0123456789ab.sock"),
+                    serves: PathBuf::from("/h/other"),
+                    home: PathBuf::from("/h/records"),
+                },
+                "the teamd at /run/agent-team/teamd-0123456789ab.sock serves /h/other, not /h/records",
+            ),
+            (
+                Reason::TeamdUnreachable {
+                    socket: PathBuf::from("/r/teamd.sock"),
+                    cause: "permission denied".to_owned(),
+                },
+                "could not reach the teamd at /r/teamd.sock: permission denied",
+            ),
+            (
+                Reason::TeamdAnswerUnreadable {
+                    socket: PathBuf::from("/r/teamd.sock"),
+                    problem: "not JSON".to_owned(),
+                },
+                "the teamd at /r/teamd.sock answered what this client cannot read: not JSON",
+            ),
+            (
+                Reason::Remote {
+                    id: "a_newer_teamds_reason".to_owned(),
+                    message: "words a newer teamd says".to_owned(),
+                },
+                "words a newer teamd says",
+            ),
         ];
-        for (reason, words) in cases {
-            assert_eq!(reason.to_string(), words);
+        let mut ids = std::collections::BTreeMap::new();
+        for (reason, words) in &cases {
+            assert_eq!(reason.to_string(), *words);
+            let id = reason.id();
+            assert!(
+                !id.is_empty()
+                    && id
+                        .bytes()
+                        .all(|byte| byte.is_ascii_lowercase() || byte == b'_'),
+                "{id} is not a snake_case reason id"
+            );
+            let variant = std::mem::discriminant(reason);
+            assert_eq!(
+                *ids.entry(id.to_owned()).or_insert(variant),
+                variant,
+                "two reasons share the id {id}"
+            );
         }
     }
 }
