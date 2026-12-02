@@ -15,7 +15,7 @@
 # team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_gate, worktree_changes, memory_setting, same_path, bounded, docker_bounded, docker_silence, trust_probe,
 # pool_name, pool_status, pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin, borrow_objects,
 # only_records, records_list, records_pathspecs, origin_git, origin_reason, commit_records, fast_forward, follow_base, render_template,
-# own_project, own_projects, own_bar, advisory_checks, review_app, base64url, review_app_jwt, review_app_api, default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions, session_context, machine_level, image_magic, image_type, discord_token, discord_api,
+# own_project, own_projects, own_bar, advisory_checks, review_app, review_app_repos, base64url, review_app_jwt, review_app_api, default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions, session_context, machine_level, image_magic, image_type, discord_token, discord_api,
 # discord_link, daniel_message, assistant_place, interview_thread_task, topic_place, answer_message, refresh_inbox, github, base_rules, base_merge, host_merge, clean_base_merges, queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock, merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json, pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
 # DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER, PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL, TOPIC_CHANNEL, ASSISTANT_CHANNEL, OPS_REQUEST_MAX_AGE,
 # TOPIC_REQUEST_MAX_AGE, TOPIC_MAX_OPEN, and
@@ -2198,35 +2198,63 @@ own_project() {
     -e --arg origin "${BASH_REMATCH[1]}" <<<"$project" >/dev/null
 }
 
-# The registered projects that are the team's own (own_project), in the registry's order, and the
-# reviewer App's id (review_app; null while it is off), as one JSON object {projects, app}, which
-# merge_authority's readers take as own_in's $own. Fails, with team-project's reasons on stderr,
-# on a registry it cannot read, or naming bin/lib/review-app when it is malformed: own_projects
+# The registered projects that are the team's own (own_project) and those whose agent-review the
+# reviewer App posts beside them, each in the registry's order, and the reviewer App's id
+# (review_app; null while it is off), as one JSON object {projects, listed, app}, which
+# merge_authority's readers take as own_in's $own: projects the team's own, listed every other
+# project whose repo bin/lib/review-app-repos names (review_app_repos, read only while the App is
+# on, matched as own_bar matches it; [] while it is off). Fails, with team-project's reasons on
+# stderr, on a registry it cannot read, or naming bin/lib/review-app or bin/lib/review-app-repos
+# when it is malformed: own_projects
 own_projects() (
-  local list project owned=() app
+  local list project owned=() beside_own=() app listed='' repo
   list=$(team_project --list) || exit 1
+  app=$(review_app) || exit 1
+  if [[ -n $app ]]; then listed=$(review_app_repos) || exit 1; fi
   while IFS= read -r project; do
     [[ -n $project ]] || continue
-    if own_project "$project"; then owned+=("$project"); fi
+    if own_project "$project"; then
+      owned+=("$project")
+    elif [[ -n $listed ]]; then
+      repo=$(team_project "$project" repo) || exit 1
+      beside_own+=("$project" "$repo")
+    fi
   done <<<"$list"
-  app=$(review_app) || exit 1
-  jq -cn --arg app "${app%% *}" '{projects: $ARGS.positional, app: (if $app == "" then null else $app | tonumber end)}' \
-    --args "${owned[@]}"
+  ledger_jq '($ARGS.positional | [range(0; length; 2) as $i | {name: .[$i], repo: .[$i + 1]}]) as $others
+      | {projects: $projects, listed: [$others[] | select(.repo | app_listed($listed)) | .name],
+         app: (if $app == "" then null else $app | tonumber end)}' \
+    -cn --arg app "${app%% *}" --argjson projects "$(jq -cn '$ARGS.positional' --args "${owned[@]}")" \
+    --argjson listed "$(jq -Rnc '[inputs | select(. != "")]' <<<"$listed")" --args "${beside_own[@]}"
 )
 
-# The bar merge_authority holds the registered project <name> to, its $own as JSON: false for a
-# project not the team's own (own_project), else {"app": <the reviewer App's id, review_app, or
-# null while it is off>}. Fails on an unknown project, or naming bin/lib/review-app when it is
-# malformed: own_bar <name>
+# The bar merge_authority holds the registered project <name> to, its $own as JSON: for the
+# team's own project (own_project), whatever bin/lib/review-app-repos says, {"own": true, "app":
+# <the reviewer App's id, review_app, or null while it is off>}; for any other project whose repo
+# that list names while the App is on (review_app_repos, compared at the end of its moves and in
+# any case, app_listed in bin/lib/ledger.jq), {"own": false, "app": <the App's id>}; else false,
+# the App off included. So app non-null says the App posts the project's agent-review, and own
+# that the project is the team's own; {"own": false, "app": null} never occurs. The list is read
+# only while the App is on. Fails on an unknown project, or naming bin/lib/review-app or
+# bin/lib/review-app-repos when it is malformed: own_bar <name>
 own_bar() (
-  local app
-  if ! (own_project "$1"); then
-    team_project "$1" >/dev/null || exit 1
-    echo false
+  local app repo listed
+  if (own_project "$1"); then
+    app=$(review_app) || exit 1
+    jq -cn --arg app "${app%% *}" '{own: true, app: (if $app == "" then null else $app | tonumber end)}'
     return
   fi
+  repo=$(team_project "$1" repo) || exit 1
   app=$(review_app) || exit 1
-  jq -cn --arg app "${app%% *}" '{app: (if $app == "" then null else $app | tonumber end)}'
+  if [[ -n $app ]]; then
+    listed=$(review_app_repos) || exit 1
+    if [[ -n $listed ]] &&
+      ledger_jq '$repo | app_listed($listed)' -ne --arg repo "$repo" \
+        --argjson listed "$(jq -Rnc '[inputs | select(. != "")]' <<<"$listed")" >/dev/null; then
+      jq -cn --argjson app "${app%% *}" '{own: false, app: $app}'
+      return
+    fi
+  fi
+  echo false
 )
 
 # The checks of the registered project <name> that no merge waits on, from this checkout's
@@ -2265,6 +2293,31 @@ review_app() {
     return 1
   fi
   printf '%s %s\n' "${lines[0]#id=}" "${lines[1]#slug=}"
+}
+
+# The repositories beside the team's own whose agent-review the reviewer App posts, from this
+# checkout's bin/lib/review-app-repos, a committed constant (never a registry key, since the
+# registry is a record any session can edit), read only while bin/lib/review-app names the App:
+# each line neither blank nor a comment (# after optional spaces) is one <owner>/<name>, printed
+# at the end of its moves (canonical_repo), one per line. Nothing, success, when the file is
+# missing; fails, printing nothing and naming the file on stderr, on any other line, or when the
+# path is not a regular file it can read: review_app_repos
+review_app_repos() {
+  local file=$TEAM_LIB/review-app-repos lines=() line repos=() bad=1
+  [[ -e $file || -L $file ]] || return 0
+  if [[ -f $file && -r $file ]] && mapfile -t lines <"$file"; then
+    bad=''
+    for line in "${lines[@]}"; do
+      [[ ! $line =~ ^[[:space:]]*(#|$) ]] || continue
+      if [[ ! $line =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]]; then bad=1 && break; fi
+      repos+=("$line")
+    done
+  fi
+  if [[ -n $bad ]]; then
+    echo "${0##*/}: $file is not one <owner>/<name> line per repository" >&2
+    return 1
+  fi
+  ((${#repos[@]} == 0)) || ledger_jq '$ARGS.positional[] | canonical_repo' -nr --args "${repos[@]}"
 }
 
 # stdin as base64url with no padding, the encoding of a JWT's parts: base64url

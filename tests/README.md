@@ -65,6 +65,7 @@ The sandbox's `TEAM_SYSTEM_ROOT` puts the library's system tool directories (tre
 It also stands for `/` in the session tmp `team-close` and `team-load-check` remove, `/tmp/agent-team-T<n>`, so no test removes a live task's.
 The sandbox refuses a TMPDIR under `/home` or `/Users` (a job's own tmp under HOME, say), whose paths the ledger reads as a machine's HOME: run the tests with one outside them, as the default is.
 A script run from this checkout has the reviewer App on, since `bin/lib/review-app` names it, while a copy of `bin/` (`copy_bin`) has it off: a test that needs either says so, with `review_app_on` or `review_app_off`.
+A copy of `bin/` lists no repository in `bin/lib/review-app-repos` either, whatever this checkout commits, until the test lists one with `review_app_lists`.
 This checkout commits `bin/lib/worker-login` too, and a script that reads it refuses or fails in a sandbox HOME without the login's file: a test file whose scripts read it calls `login_off_checkout` in its setup, which runs them from a copy of this checkout with the login off and names that copy `REPO_ROOT`.
 A copy of `bin/` has the worker login off, whatever this checkout commits: a test that needs it on says so with `worker_login_on`, which also writes the login's file into the sandbox's HOME.
 `tests/helpers/common.bash` documents the helpers.

@@ -99,14 +99,15 @@ copy_bin_of() {
   copy_bin "$3"
 }
 
-@test "a copy of bin/ (copy_bin) has no bin/lib/worker-login and no bin/lib/review-app, even from a checkout that commits both" {
+@test "a copy of bin/ (copy_bin) has no bin/lib/worker-login, no bin/lib/review-app and no bin/lib/review-app-repos, even from a checkout that commits them" {
   local checkout=$BATS_TEST_TMPDIR/checkout copy=$BATS_TEST_TMPDIR/copy
   mkdir -p "$checkout" "$BATS_TEST_TMPDIR/run"
   cp -R "$REPO_ROOT/bin" "$checkout/bin"
   echo login=some-bot >"$checkout/bin/lib/worker-login"
   printf 'id=1\nslug=some-app\n' >"$checkout/bin/lib/review-app"
+  echo owner/proj >"$checkout/bin/lib/review-app-repos"
   copy_bin_of "$checkout" "$BATS_TEST_TMPDIR/run" "$copy"
-  [[ -f $copy/lib/github-login.sh && ! -e $copy/lib/worker-login && ! -e $copy/lib/review-app ]]
+  [[ -f $copy/lib/github-login.sh && ! -e $copy/lib/worker-login && ! -e $copy/lib/review-app && ! -e $copy/lib/review-app-repos ]]
 }
 
 @test "no tracked code file names an Atlas cluster host" {

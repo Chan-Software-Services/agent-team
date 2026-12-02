@@ -143,12 +143,13 @@ shared_stubs() {
 }
 
 # copy_bin <dest>: a copy of this checkout's bin/ at <dest>, its files linked to the run's shared
-# copy (link_shared), but for bin/lib/review-app and bin/lib/worker-login: a copy has the reviewer
-# App and the worker login off until the test turns them on (review_app_on, worker_login_on),
-# whatever this checkout commits.
+# copy (link_shared), but for bin/lib/review-app, bin/lib/review-app-repos and
+# bin/lib/worker-login: a copy has the reviewer App and the worker login off, and lists no
+# repository for the App, until the test turns them on (review_app_on, review_app_lists,
+# worker_login_on), whatever this checkout commits.
 copy_bin() {
   link_shared bin "$REPO_ROOT/bin" "$1"
-  rm -f "$1/lib/review-app" "$1/lib/worker-login"
+  rm -f "$1/lib/review-app" "$1/lib/review-app-repos" "$1/lib/worker-login"
 }
 
 # Build the test's sandbox and point TEAM_HOME, HOME and PATH into it, untraced. A sandbox runs
@@ -374,6 +375,23 @@ review_app_on() {
   shared_make stub "$REPO_ROOT/tests/helpers/stub"
   ln "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-review-check"
   stub_reply team-review-check 4242
+}
+
+# review_app_lists <owner/name>...: bin/lib/review-app-repos of CODE_CHECKOUT (a copy of bin/
+# made here when the test made none, which lists no repository) names those repositories, one per
+# line under a comment, as the ones whose agent-review the reviewer App posts beside the team's
+# own; none given, the file holds the comment alone. The shared hard link is replaced, never
+# written through. It turns the App on no more than the list does: a test that needs it on calls
+# review_app_on too.
+review_app_lists() {
+  if [[ -z ${CODE_CHECKOUT:-} ]]; then
+    export CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
+    mkdir -p "$CODE_CHECKOUT"
+    copy_bin "$CODE_CHECKOUT/bin"
+  fi
+  local list=$CODE_CHECKOUT/bin/lib/review-app-repos
+  rm -f "$list"
+  printf '%s\n' "# the test's own list" "$@" >"$list"
 }
 
 # review_app_off: the reviewer App off for the scripts run_bin runs, whatever this checkout's

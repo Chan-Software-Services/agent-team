@@ -589,7 +589,7 @@ file_reasons() {
     bin/lib/confine-roots bin/lib/confine-shell bin/lib/confine-session bin/hooks/git/pre-push \
     bin/hooks/records-git/pre-commit bin/hooks/lease-fence settings/worker.json settings/reviewer.json coordinator.settings.json \
     assistant.settings.json \
-    bin/lib/team.sh bin/lib/guard.sh bin/lib/temp-files.sh bin/lib/platform.sh bin/lib/ledger.jq bin/lib/messages.jq bin/lib/review-app bin/lib/advisory-checks bin/team-next \
+    bin/lib/team.sh bin/lib/guard.sh bin/lib/temp-files.sh bin/lib/platform.sh bin/lib/ledger.jq bin/lib/messages.jq bin/lib/review-app bin/lib/review-app-repos bin/lib/advisory-checks bin/team-next \
     bin/team-catch-up bin/team-review-check bin/team-land bin/team-log bin/team-project bin/lib/lifecycle.json roles/reviewer.md \
     roles/coordinator.md deny.toml rust-toolchain.toml .cargo/config.toml rust-toolchain .cargo/config \
     crates/team-core/.cargo/config.toml crates/team-core/rust-toolchain.toml; do
@@ -921,6 +921,38 @@ OWN_LEGACY="the team's own project merges unattended only on a plan Daniel appro
   pinned 123456 non_admins
   pinned --ruleset 123456
   refused "dev's protection enforces its required checks for non_admins, not everyone, so an administrator could merge past them"
+}
+
+@test "with the reviewer App on, a project it posts for merges on the coordinator's plan only once dev pins agent-review to the App, the reason naming the project" {
+  app_on
+  review_app_lists owner/proj
+  default_word coordinator
+  pinned none everyone
+  refused "dev's protection and rulesets do not require agent-review from the reviewer App 123456, so GitHub does not hold its check: proj merges unattended only once it does" \
+    "$(ask_per_head)"
+  : >"$STUB_CALLS/gh.log"
+  green_pr
+  unprotected
+  pinned --ruleset 123456 "RepositoryRole 5"
+  refused "dev's ruleset dev (42) lets RepositoryRole 5 (always) merge past its required checks"
+  : >"$STUB_CALLS/gh.log"
+  green_pr
+  pinned 123456 non_admins
+  refused "dev's protection enforces its required checks for non_admins, not everyone, so an administrator could merge past them"
+  : >"$STUB_CALLS/gh.log"
+  green_pr
+  pinned 123456 everyone
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -c '[.approval, .check_run, .by]')" '["default",4242,"the plan the coordinator approved at 2026-10-22T02:00:00Z"]'
+}
+
+@test "with the reviewer App on, an unlisted project's default word reads no pin, as before" {
+  app_on
+  review_app_lists owner/other
+  default_word coordinator
+  pinned none everyone
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -c '[.approval, .check_run]')" '["default",null]'
 }
 
 @test "with the reviewer App on, an agent-team PR on a plan the coordinator approved, or a legacy approval, is refused on the default word, naming Daniel's approval" {
