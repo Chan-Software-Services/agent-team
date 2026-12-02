@@ -395,7 +395,8 @@ EOF
 # GitHub requiring agent-review from the App, enforced for everyone (protected_by), with no ruleset.
 # gh answers its login, the branch, from $STUB_FIXTURES/branch.json, or fails as
 # $STUB_FIXTURES/branch.err says, its rulesets' rules from $STUB_FIXTURES/rules.json and ruleset
-# <id> from $STUB_FIXTURES/ruleset-<id>.json (ruleset_pin writes both).
+# <id> from $STUB_FIXTURES/ruleset-<id>.json (ruleset_pin writes both); Conventioner's main, the
+# base of a project a test lists (review_app_lists), from $STUB_FIXTURES/listed/ (listed_pin).
 review_app_machine() {
   review_app_on
   register agent-team Chan-Software-Services/agent-team direct-pr git
@@ -415,6 +416,9 @@ case $* in
     cat "$STUB_FIXTURES/branch.json" ;;
   'api repos/Chan-Software-Services/agent-team/rules/branches/dev --paginate') cat "$STUB_FIXTURES/rules.json" ;;
   'api repos/Chan-Software-Services/agent-team/rulesets/'*) cat "$STUB_FIXTURES/ruleset-${2##*/}.json" ;;
+  'api repos/Chan-Software-Services/Conventioner/branches/main') cat "$STUB_FIXTURES/listed/branch.json" ;;
+  'api repos/Chan-Software-Services/Conventioner/rules/branches/main --paginate') cat "$STUB_FIXTURES/listed/rules.json" ;;
+  'api repos/Chan-Software-Services/Conventioner/rulesets/'*) cat "$STUB_FIXTURES/listed/ruleset-${2##*/}.json" ;;
   *) echo "gh stub: unplanned call: $*" >&2; exit 127 ;;
 esac
 EOF
@@ -442,6 +446,22 @@ ruleset_pin() {
     jq -s '{id: 7, name: "dev", enforcement: "active", bypass_actors: .}' >"$STUB_FIXTURES/ruleset-7.json"
   echo '{"name": "dev", "protected": true, "protection": {"enabled": false,
     "required_status_checks": {"enforcement_level": "off", "contexts": [], "checks": []}}}' >"$STUB_FIXTURES/branch.json"
+}
+
+# listed_pin <app id|none> [<actor type>...]: Conventioner's main on GitHub held by its ruleset
+# 27548362 (main) alone, as ruleset_pin holds dev: requiring test from GitHub Actions and agent-review
+# from App <app id> (none: from any source), each <actor type> a bypass actor of it with id 1, and
+# no classic protection.
+listed_pin() {
+  mkdir -p "$STUB_FIXTURES/listed"
+  jq -n --arg app "$1" '[{type: "required_status_checks", ruleset_id: 27548362, parameters: {strict_required_status_checks_policy: false,
+    required_status_checks: [{context: "test", integration_id: 15368},
+      ({context: "agent-review"} + if $app == "none" then {} else {integration_id: ($app | tonumber)} end)]}}]' \
+    >"$STUB_FIXTURES/listed/rules.json"
+  printf '%s\n' "${@:2}" | jq -R 'select(. != "") | {actor_id: 1, actor_type: ., bypass_mode: "always"}' |
+    jq -s '{id: 27548362, name: "main", enforcement: "active", bypass_actors: .}' >"$STUB_FIXTURES/listed/ruleset-27548362.json"
+  echo '{"name": "main", "protected": true, "protection": {"enabled": false,
+    "required_status_checks": {"enforcement_level": "off", "contexts": [], "checks": []}}}' >"$STUB_FIXTURES/listed/branch.json"
 }
 
 @test "with no bin/lib/review-app the review app line passes, saying the App is off, and reads nothing from GitHub" {
@@ -549,6 +569,87 @@ ruleset_pin() {
   sed -i '/^\[agent-team/,$d' "$TEAM_HOME/projects.toml"
   run_bin -1 team-doctor
   assert_equal "$(line_of 'review app')" "FAIL review app: the reviewer App team-reviewer (123456) is on, but no registered project is the team's own, so no base's rules are read; fix: register agent-team in projects.toml (team-project --help)"
+}
+
+@test "the review app line reads each listed project's base after the team's own, and fails on its pin missing with step 3 of the listed projects' steps" {
+  only_checks 112-review-app.sh
+  review_app_machine
+  review_app_lists Chan-Software-Services/Conventioner
+  local key="its key ~/.config/agent-team/review-app.pem is in place with mode 600"
+  listed_pin 123456
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'review app')" "PASS review app: the reviewer App team-reviewer (123456) is on: $key, and dev's protection and rulesets on Chan-Software-Services/agent-team, main's protection and rulesets on Chan-Software-Services/Conventioner require agent-review from it, enforced for everyone"
+  assert_equal "$(stub_calls gh | jq -r '.[1]')" "repos/Chan-Software-Services/agent-team/branches/dev
+repos/Chan-Software-Services/agent-team/rules/branches/dev
+repos/Chan-Software-Services/Conventioner/branches/main
+repos/Chan-Software-Services/Conventioner/rules/branches/main
+repos/Chan-Software-Services/Conventioner/rulesets/27548362"
+  listed_pin none
+  run_bin -1 team-doctor
+  assert_equal "$(line_of 'review app')" "FAIL review app: main's protection and rulesets on Chan-Software-Services/Conventioner do not require agent-review from the reviewer App 123456, so GitHub does not hold its check; fix: Daniel pins agent-review to App 123456 in main's required checks on Chan-Software-Services/Conventioner, step 3 of sops/merging.md's \"Other projects behind the reviewer App\""
+  listed_pin 999
+  run_bin -1 team-doctor
+  assert_contains "$(line_of 'review app')" "FAIL review app: main's protection and rulesets on Chan-Software-Services/Conventioner do not require agent-review from the reviewer App 123456"
+  # Its bypass actor has the team's own fix.
+  listed_pin 123456 Integration
+  run_bin -1 team-doctor
+  assert_equal "$(line_of 'review app')" "FAIL review app: main's ruleset main (27548362) on Chan-Software-Services/Conventioner lets Integration 1 (always) merge past its required checks; fix: Daniel removes the bypass actors of ruleset main (27548362) on Chan-Software-Services/Conventioner"
+  # The team's own base is read first, and keeps step 6.
+  protected_by none everyone
+  run_bin -1 team-doctor
+  assert_equal "$(line_of 'review app')" "FAIL review app: dev's protection and rulesets on Chan-Software-Services/agent-team do not require agent-review from the reviewer App 123456, so GitHub does not hold its check; fix: Daniel takes step 6 of sops/merging.md, agent-review pinned to App 123456 in dev's required checks"
+  # With nothing listed, or the App off, Conventioner's base is not read.
+  protected_by 123456 everyone
+  review_app_lists
+  : >"$STUB_CALLS/gh.log"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'review app')" "PASS review app: the reviewer App team-reviewer (123456) is on: $key, and dev's protection and rulesets on Chan-Software-Services/agent-team require agent-review from it, enforced for everyone"
+  assert_equal "$(stub_calls gh | jq -r '.[1]' | grep -c Conventioner || true)" 0
+}
+
+@test "the review app line fails on a malformed bin/lib/review-app-repos naming it, before reading the registry, and reads no list while the App is off" {
+  only_checks 112-review-app.sh
+  review_app_machine
+  local list=$CODE_CHECKOUT/bin/lib/review-app-repos
+  local fail="FAIL review app: $list is not one <owner>/<name> line per repository; fix: give bin/lib/review-app-repos one <owner>/<name> line per repository through a PR to dev"
+  review_app_lists Chan-Software-Services/Conventioner https://github.com/owner/site
+  run_bin -1 team-doctor
+  assert_equal "$(line_of 'review app')" "$fail"
+  assert_equal "$(stub_calls gh)" ""
+  rm "$list"
+  mkdir "$list"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of 'review app')" "$fail"
+  # Before the registry: a registry that cannot be read is not what the line names.
+  echo 'nonsense = [' >>"$TEAM_HOME/projects.toml"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of 'review app')" "$fail"
+  review_app_off
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'review app')" "PASS review app: off, since no bin/lib/review-app names the reviewer App: the team's own project merges on the per-head word alone"
+}
+
+@test "the review app line warns, once every base passes, on each listed repository no registered project has" {
+  only_checks 112-review-app.sh
+  review_app_machine
+  listed_pin 123456
+  local pass="the reviewer App team-reviewer (123456) is on: its key ~/.config/agent-team/review-app.pem is in place with mode 600, and dev's protection and rulesets on Chan-Software-Services/agent-team, main's protection and rulesets on Chan-Software-Services/Conventioner require agent-review from it, enforced for everyone"
+  review_app_lists Chan-Software-Services/Conventioner owner/typo
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'review app')" "WARN review app: $pass; bin/lib/review-app-repos lists owner/typo, which no registered project has, so its agent-review is not held; fix: register it in projects.toml or remove it from bin/lib/review-app-repos through a PR to dev"
+  review_app_lists owner/typo Chan-Software-Services/Conventioner other/missing
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'review app')" "WARN review app: $pass; bin/lib/review-app-repos lists owner/typo, other/missing, which no registered project has, so their agent-review is not held; fix: register them in projects.toml or remove them from bin/lib/review-app-repos through a PR to dev"
+  # A failing base is named first.
+  listed_pin none
+  run_bin -1 team-doctor
+  assert_contains "$(line_of 'review app')" "FAIL review app: main's protection and rulesets on Chan-Software-Services/Conventioner do not require"
+  # Matched as the bar matches: in any case, and at the end of the repository's moves, so the team's
+  # own listed under its old owner is registered.
+  listed_pin 123456
+  review_app_lists chan-software-services/conventioner chanjdaniel/agent-team
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'review app')" "PASS review app: $pass"
 }
 
 @test "the config line warns on each difference but the plugins, with team-config's commands" {
