@@ -213,10 +213,11 @@ faults_for() {
 # toolkit loads, in <root>, one a line: "<file>: <matcher> <command> <args>", a tab and its guard:
 # guard_entries <root>
 guard_entries() {
+  local files
+  mapfile -t files < <(guard_settings_files "$1")
   (cd "$1" && jq -r '.hooks.PreToolUse // [] | .[] | .matcher as $m | .hooks[] | select(.onFailure == "block")
     | "\(input_filename): \($m // "") \(.command)\(.args // [] | map(" " + .) | join(""))\t\(.command | gsub("\""; "") | split(" ")[0] | split("/")[-1])"' \
-    settings/*.json coordinator.settings.json assistant.settings.json assistant-read.settings.json \
-    bin/lib/gate-claude-settings.json toolkits/*/hooks/hooks.json) | sort -u
+    "${files[@]}") | sort -u
 }
 
 # What the injection cases ask of each hook entry a <role>'s settings run, one a line: the entry as
@@ -374,12 +375,10 @@ probe.jsonl: no-expect: its expect is not an object'
 
 @test "a guard hook entry added with no case is named as a gap, in a session's settings or a toolkit's hooks, and so is an injection file no entry runs" {
   local copy=$BATS_TEST_TMPDIR/copy file entry
-  for file in settings/*.json coordinator.settings.json assistant.settings.json assistant-read.settings.json \
-    bin/lib/gate-claude-settings.json toolkits/*/hooks/hooks.json; do
-    (cd "$REPO_ROOT" && [[ -e $file ]]) || continue
+  while IFS= read -r file; do
     mkdir -p "$copy/$(dirname "$file")"
     cp "$REPO_ROOT/$file" "$copy/$file"
-  done
+  done < <(guard_settings_files "$REPO_ROOT")
   entry='{"matcher": "Bash", "hooks": [{"type": "command", "command": "@TEAM_CODE@/bin/hooks/new-guard", "onFailure": "block", "timeout": 10}]}'
   jq --argjson e "$entry" '.hooks.PreToolUse += [$e]' "$REPO_ROOT/settings/worker.json" >"$copy/settings/worker.json"
   mkdir -p "$copy/toolkits/new/hooks"
