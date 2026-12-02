@@ -17,5 +17,7 @@ pub fn run(
         ServiceCommand::Status { .. } => "status",
         ServiceCommand::Ensure => "ensure",
     };
-    Err(Error::bug(Reason::NotBuiltYet(format!("service {verb}"))))
+    Err(Error::bug(Reason::NotBuiltYet(format!(
+        "teamd service {verb}"
+    ))))
 }

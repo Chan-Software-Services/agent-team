@@ -10,14 +10,18 @@ pub fn activity(
     _streams: &mut Streams<'_>,
 ) -> Result<(), Error> {
     Err(Error::bug(Reason::NotBuiltYet(
-        "session activity".to_owned(),
+        "teamd session activity".to_owned(),
     )))
 }
 
 pub fn list(_os: &str, _all: bool, _streams: &mut Streams<'_>) -> Result<(), Error> {
-    Err(Error::bug(Reason::NotBuiltYet("session list".to_owned())))
+    Err(Error::bug(Reason::NotBuiltYet(
+        "teamd session list".to_owned(),
+    )))
 }
 
 pub fn logs(_os: &str, _id: &str, _streams: &mut Streams<'_>) -> Result<(), Error> {
-    Err(Error::bug(Reason::NotBuiltYet("session logs".to_owned())))
+    Err(Error::bug(Reason::NotBuiltYet(
+        "teamd session logs".to_owned(),
+    )))
 }

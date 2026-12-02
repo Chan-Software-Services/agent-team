@@ -347,8 +347,8 @@ impl fmt::Display for Reason {
             Reason::NoPlatformAdapter(os) => {
                 write!(formatter, "no platform adapter for {os} until step 7")
             }
-            Reason::NotBuiltYet(subcommand) => {
-                write!(formatter, "teamd {subcommand} is not built yet")
+            Reason::NotBuiltYet(command) => {
+                write!(formatter, "{command} is not built yet")
             }
             Reason::VerbNotGranted { principal, verb } => {
                 write!(formatter, "{principal} may not call {verb}")
@@ -663,7 +663,7 @@ mod tests {
                 "no platform adapter for macos until step 7",
             ),
             (
-                Reason::NotBuiltYet("serve".to_owned()),
+                Reason::NotBuiltYet("teamd serve".to_owned()),
                 "teamd serve is not built yet",
             ),
             (
