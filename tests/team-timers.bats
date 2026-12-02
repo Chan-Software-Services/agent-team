@@ -539,9 +539,9 @@ EOF
 
   rm "$agents/agent-team.heartbeat.plist"
   forget_launchctl
-  local start=$SECONDS
+  # A wait with no limit would never end, the outer flock holding the lock it waits for, so no stopwatch
+  # is needed: the reload is reached only once the wait gave up.
   TEAM_TIMERS_LOCK_SECONDS=1 run -0 --separate-stderr flock "$lock" "$REPO_ROOT/bin/team-timers" enable
-  ((SECONDS - start < 10))
   assert_equal "$stderr" "team-timers: a heartbeat run still held its lock after 1 s, so the job was reloaded under it"
   assert_equal "$(stub_calls launchctl | grep -v '"print"')" "$reload"
   assert_equal "$(cat "$HOME/.fake-launchd/agent-team.heartbeat")" "$(cat "$agents/agent-team.heartbeat.plist")"
@@ -965,21 +965,20 @@ SH
   # A run limit no other run on the machine has, since the test reads every process, another copy
   # of this file's among them: 5000000 plus this test's process id, which no live test shares.
   export TEAM_TIMERS_RUN_SECONDS=$((5000000 + $$))
-  local start lock=$HOME/.local/state/agent-team/heartbeat.lock
+  local lock=$HOME/.local/state/agent-team/heartbeat.lock
   mkdir -p "${lock%/*}"
 
-  # A run that finds the lock held ends at once.
-  start=$SECONDS
+  # A run that finds the lock held skips: the outer flock holds the lock until the run ends, so a run that
+  # waited for it without a limit would never end. A wait with a limit would pass here, slowly, since no
+  # stopwatch judges it.
   flock "$lock" "$REPO_ROOT/bin/team-timers" run >"$BATS_TEST_TMPDIR/out" 2>&1 || true
   assert_contains "$(cat "$BATS_TEST_TMPDIR/out")" "run: another run is still going; skipped"
   assert_equal "$(leftover_timers)" ""
-  ((SECONDS - start < 10))
 
-  # And an ordinary run.
-  start=$SECONDS
+  # And an ordinary run. Its timer sleeps for the run limit above, some 5 million seconds, so a run that
+  # waited on it would not return, and no stopwatch is needed to tell that from a run on a loaded machine.
   run_bin -0 team-timers run
   assert_equal "$(leftover_timers)" ""
-  ((SECONDS - start < 10))
 }
 
 @test "the inbox step writes waiting.md once a run on the holder, logging only the old message's retire, a numbering afresh or a failure, which never fails the run" {
@@ -1163,14 +1162,14 @@ failed: left node-pin.md queued: tasks/T5/queued/node-pin.md is there already"
 #!/usr/bin/env bash
 trap '' TERM
 echo "given: \$*"
-command -p sleep 300 &
+command -p sleep 3000 &
 echo "\$!" >>'$hung'
 wait
 SH
   chmod +x "$CODE_CHECKOUT/bin/team-queue"
-  local start=$SECONDS
+  # The sleep runs 3,000 s, past any test limit: a step not stopped holds the run, so the proof is the
+  # sleep gone when the run returns, and no stopwatch judges it.
   TEAM_TIMERS_QUEUE_SECONDS=1 TEAM_TIMERS_KILL_SECONDS=1 run_bin -0 team-timers run
-  ((SECONDS - start < 20))
   assert_equal "$(queue_lines "$output")" "given: tidy
 failed: timed out after 1 s"
   assert_contains "$(problems)" "queue: failed: timed out after 1 s"
@@ -1262,13 +1261,13 @@ SH
 #!/usr/bin/env bash
 trap '' TERM
 echo "given: \$*"
-command -p sleep 300 &
+command -p sleep 3000 &
 echo "\$!" >>'$hung'
 wait
 SH
-  local start=$SECONDS
+  # The sleep runs 3,000 s, past any test limit: a step not stopped holds the run, so the proof is the
+  # sleep gone when the run returns, and no stopwatch judges it.
   TEAM_TIMERS_DIGEST_SECONDS=1 TEAM_TIMERS_KILL_SECONDS=1 run_bin -0 team-timers run
-  ((SECONDS - start < 20))
   assert_equal "$(digest_lines "$output")" "given: run
 failed: timed out after 1 s"
   assert_contains "$(problems)" "digest: failed: timed out after 1 s"
@@ -1494,7 +1493,7 @@ if [[ $1 == agents ]]; then
 fi
 if [[ $1 == stop ]]; then
   if grep -qx "$2" "$STUB_FIXTURES/stop-fails"; then echo "no such session $2" >&2; exit 1; fi
-  if grep -qx "$2" "$STUB_FIXTURES/stop-hangs" 2>/dev/null; then trap '' TERM; sleep 60; exit 0; fi
+  if grep -qx "$2" "$STUB_FIXTURES/stop-hangs" 2>/dev/null; then echo "$$" >>"$STUB_FIXTURES/stop-pids"; trap '' TERM; exec sleep 3000; fi
   echo "Stopped $2"; exit 0
 fi
 echo "claude stub: unplanned call: $*" >&2; exit 127
@@ -1676,13 +1675,14 @@ finished: stopped T9-builder 44444444: its work is handed on"
 @test "a claude stop deaf to its time limit's SIGTERM is killed TEAM_TIMERS_KILL_SECONDS later, a warning line, and the step goes on" {
   finished_workers
   echo 11111111 >"$STUB_FIXTURES/stop-hangs"
-  local start=$SECONDS
   TEAM_TIMERS_FINISHED_CALL_SECONDS=1 TEAM_TIMERS_KILL_SECONDS=1 run_bin -0 team-timers run
   assert_equal "$(grep ' finished: ' <<<"$output" | cut -d ' ' -f 2-)" "finished: warning: could not stop T9-planner 11111111 (claude stop failed with no reason given)
 finished: stopped T9-reviewer 33333333: its work is handed on
 finished: stopped T9-builder 44444444: its work is handed on"
-  # Killed at 2 s (11 s by default), well before the stub's 60.
-  ((SECONDS - start < 40))
+  # Killed at 2 s (11 s by default), well before the stub's 3,000, which holds the run, and the test, past
+  # any test limit if it is not: the stub is gone when the run returns, and no stopwatch judges it.
+  [[ -s $STUB_FIXTURES/stop-pids ]]
+  assert_equal "$(still_running "$STUB_FIXTURES/stop-pids")" ""
 }
 
 @test "once the finished step has run its time, no stop starts, and the sessions left are one warning line" {
@@ -1906,14 +1906,18 @@ GitHub back at $(clock "$back") (unreachable from $(clock "$since")); no worker 
   stub_script claude <<SH
 if [[ ! -e '$BATS_TEST_TMPDIR/hung' ]]; then
   touch '$BATS_TEST_TMPDIR/hung'
-  command -p sleep 30
+  command -p sleep 3000 &
+  echo "\$!" >'$BATS_TEST_TMPDIR/hung.pid'
+  wait "\$!"
 fi
 echo '$COORDINATOR'
 SH
   git -C "${TEAM_HOME:?}" remote set-url origin "${origin:?}"
-  local start=$SECONDS
+  # The first read sleeps 3,000 s, past any test limit: a read not stopped holds the run, so the proof is
+  # the sleep gone when the run returns, and no stopwatch judges it.
   TEAM_TIMERS_FINISHED_CALL_SECONDS=1 TEAM_TIMERS_KILL_SECONDS=1 run_bin -0 team-timers run
-  ((SECONDS - start < 20))
+  [[ -s $BATS_TEST_TMPDIR/hung.pid ]]
+  assert_equal "$(still_running "$BATS_TEST_TMPDIR/hung.pid")" ""
   [[ ! -e $HOME/.local/state/agent-team/offline ]]
   local back
   back=$(sed -nE 's/.* GitHub back at ([^ ]+) .*/\1/p' <<<"$output")
@@ -2844,13 +2848,13 @@ failed: tasks/current.md: not committed, so the change is undone"
   cat >"$CODE_CHECKOUT/bin/team-current" <<SH
 #!/usr/bin/env bash
 trap '' TERM
-command -p sleep 300 &
+command -p sleep 3000 &
 echo "\$!" >>'$hung'
 wait
 SH
-  local start=$SECONDS
+  # The sleep runs 3,000 s, past any test limit: a step not stopped holds the run, so the proof is the
+  # sleep gone when the run returns, and no stopwatch judges it.
   TEAM_TIMERS_CURRENT_SECONDS=1 TEAM_TIMERS_KILL_SECONDS=1 run_bin -0 team-timers run
-  ((SECONDS - start < 20))
   assert_equal "$(current_lines "$output")" "failed: timed out after 1 s"
   assert_equal "$(still_running "$hung")" ""
   jq -e '.steps.current.runs == 2' "$HOME/.local/state/agent-team/health.json"

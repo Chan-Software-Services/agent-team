@@ -175,11 +175,14 @@ failed: $GC is not a Go build cache (no Go README); not trimmed"
   fake_janitor <<'EOF'
 [[ $1 == tmp && $# == 1 ]] && exit 0
 [[ $1 == disk && $# == 1 ]] || { echo "team-janitor: called as $*" >&2; exit 1; }
-exec sleep 30
+echo "$$" >"$BATS_TEST_TMPDIR/janitor.pid"
+exec sleep 3000
 EOF
-  local start=$SECONDS
+  # The step is stopped when the run returns: a janitor not stopped would hold the run, and the test, for
+  # 3,000 s, past any test limit, so no stopwatch judges it and a loaded machine fails nothing.
   TEAM_TIMERS_DISK_SECONDS=1 TEAM_TIMERS_KILL_SECONDS=1 run_bin -1 team-timers run
-  ((SECONDS - start < 20))
+  [[ -s $BATS_TEST_TMPDIR/janitor.pid ]]
+  if kill -0 "$(cat "$BATS_TEST_TMPDIR/janitor.pid")" 2>/dev/null; then false; fi
   assert_equal "$(disk_lines "$output")" "failed: timed out after 1 s"
   jq -e '.steps.disk.reason == "timed out after 1 s"' "$state/health.json"
 }

@@ -3217,6 +3217,26 @@ tests/repo.bats: ok 3 bare # skip
 bats: 3 tests passed; 0 of 1 files failed"
 }
 
+# A test's "timing: " line on fd 3 is named after the file lines of a file that passed, since a
+# file's ok line never shows it; a failed file's whole output is printed, so it is not named twice.
+@test "tests/run bats names each timing line of a passed file after the file lines, and no other line" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  unset TEAM_HOME
+  changed_checkout "$copy"
+  ln -f "$(shared timing-bats <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' 1..1 "timing: best of 3: 0.50 s against 0.30 s" "an ordinary line" "ok 1 runs"
+SH
+)" "$copy/tests/vendor/bats-core/bin/bats"
+  changed_rebase "$copy"
+  echo 'more' >>"$copy/sops/rules.md"
+  TEAM_JOBS=2 run -0 --separate-stderr "$copy/tests/run" bats --changed base
+  assert_equal "$(grep -A 2 '^ok tests/repo.bats (' <<<"$output" | tail -n 2)" \
+    "tests/repo.bats: timing: best of 3: 0.50 s against 0.30 s
+bats: 1 tests passed; 0 of 1 files failed"
+  assert_equal "$(grep -c 'an ordinary line' <<<"$output")" 0
+}
+
 # Commits the copy's working tree and moves its base tag there, so a test's fixture files are no
 # change.
 changed_rebase() {
