@@ -121,6 +121,10 @@
 # for the built tickets (above) and returns done tickets' worktrees (below), and ends, exit 1,
 # "phase <p> waits: <why>; the task worktree <worktree> is on that branch, so no ticket of phase <p>
 # is launched there: once it has merged, run team-next T<n> --fill again".
+# A DONE <NN>'s hand-off launches a ready ticket as it does, so it is refused the same way, after the
+# message's events are logged (a rerun of the message ends the same, "already logged ...", exit 1),
+# and the --fill it names then reads the DONE's ticket-done as logged: its ticket is done, or built
+# while its project's task branch is held.
 # With a cap above 1, each ready ticket is launched in number order while fewer than the cap run, one
 # with no Touches: line only when none runs and nothing beside it once it does: team-open --task
 # T<n> --ticket NN (a ticket worktree, which a rerun reuses),
@@ -187,7 +191,8 @@
 # and --fill, which the hand-off then is, says why. Then the lock is released, and the hand-off
 # is read again: once the phase's tickets are all done, its deliverer as above, unless a builder
 # launch of a deliver brief follows the phase's last ticket-done, "already handed off: <that
-# launch>", exit 0; else --fill's, none ready being no refusal. A rerun once the ticket-done is
+# launch>", exit 0; else --fill's, none ready being no refusal, and the refusal above, exit 1, coming
+# after the events are logged. A rerun once the ticket-done is
 # logged skips the checks and the logging ("already logged ..."), and goes on from the return,
 # unless the ticket is built: then it is checked again and, once the branch takes it, integrated and
 # its ticket-done logged again with its head. The "already handed off" refusal above holds for a
@@ -2154,11 +2159,6 @@ json_vars ticket='$reported.ticket | tostring' commits='[$reported.commits[]? | 
 
 tickets=$(task_tickets) || exit
 
-# In one jq run over the tickets: whether NN is one, and once NN is done (updated): the tickets,
-# NN's phase, whether the task has more than one phase, the phase being built (the earliest, up to
-# NN's, with a ticket not done; empty when none), the ticket chosen (--next's, else that phase's
-# lowest-numbered ready one), whether it is ready or waiting, what it waits on, its phase, its
-# project, and NN's phase's tickets as a list.
 # A ticket worktree's builder's DONE leaves its ticket built while the task branch takes none of its
 # phase's tickets (phase_busy), so integrate does not land it, else done.
 leaves="done"
@@ -2167,6 +2167,12 @@ if [[ -n $sender_ticket ]]; then
     "$(jq -r --arg t "$ticket" 'map(select(.ticket == $t)) | first | .phase // 1' <<<"$tickets")" "$tickets") || exit
   [[ -z $busy ]] || leaves=built
 fi
+
+# In one jq run over the tickets: whether NN is one, and once NN is done, or built while the branch
+# is held (updated): the tickets, NN's phase, whether the task has more than one phase, the phase
+# being built (the earliest, up to NN's, with a ticket not done; empty when none), the ticket chosen
+# (--next's, else that phase's lowest-numbered ready one), whether it is ready or waiting, what it
+# waits on, its phase, its project, and NN's phase's tickets as a list.
 updated="$held_def"'def updated: map(if .ticket == $t then .state = "'"$leaves"'" | .session = null else . end)
   | [.[] | select(.state == "done") | .ticket] as $done
   | map(if .state == "blocked" then (.on - $done) as $on
@@ -2394,6 +2400,15 @@ if [[ $chosen == deliver ]]; then
 else
   template=builder-ticket name=build-$chosen_ticket sets=(--set "ticket=$chosen_ticket")
   project=$chosen_project
+  # With cap 1 this launch is the fill's, so it is refused as the fill's is: the ticket chosen may
+  # be of another project than the sender's, whose task branch takes none of its phase yet. The
+  # message's events are logged first, as on the routes that reach the fill, so the --fill the
+  # refusal names takes the sender's ticket as done.
+  phase_wait=$(task_worktree_held "$project" "$chosen_phase" "$tickets") || exit
+  if [[ -n $phase_wait ]]; then
+    log_events
+    die "$phase_wait"
+  fi
 fi
 [[ -n $project ]] || die "the sending builder's launch names no project, so the deliverer has none"
 worktree=$(project_worktree "$project") || exit
