@@ -133,6 +133,35 @@ pub enum Reason {
     },
     UnitPathUnwritable(PathBuf),
     InvalidVariableName(String),
+    PromptAfterManyValuedOption,
+    LaunchDirectoryMissing(PathBuf),
+    NoSuchSession(String),
+    NoLiveProcess(String),
+    SendFailed {
+        socket: PathBuf,
+        cause: String,
+    },
+    SessionListNotJson {
+        from: String,
+        cause: String,
+    },
+    SessionListNotArray(String),
+    NoStartedAt(String),
+    NotAPrUrl(String),
+    NoPr(String),
+    CommandTimedOut {
+        command: String,
+        limit: Duration,
+    },
+    CommandFailed {
+        command: String,
+        cause: String,
+    },
+    UnreadableAnswer {
+        command: String,
+        cause: String,
+    },
+    InvalidWorkerLogin(PathBuf),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -231,6 +260,20 @@ impl Reason {
             Reason::ServiceCommandFailed { .. } => "service_command_failed",
             Reason::UnitPathUnwritable(..) => "unit_path_unwritable",
             Reason::InvalidVariableName(..) => "invalid_variable_name",
+            Reason::PromptAfterManyValuedOption => "prompt_after_many_valued_option",
+            Reason::LaunchDirectoryMissing(..) => "launch_directory_missing",
+            Reason::NoSuchSession(..) => "no_such_session",
+            Reason::NoLiveProcess(..) => "no_live_process",
+            Reason::SendFailed { .. } => "send_failed",
+            Reason::SessionListNotJson { .. } => "session_list_not_json",
+            Reason::SessionListNotArray(..) => "session_list_not_array",
+            Reason::NoStartedAt(..) => "no_started_at",
+            Reason::NotAPrUrl(..) => "not_a_pr_url",
+            Reason::NoPr(..) => "no_pr",
+            Reason::CommandTimedOut { .. } => "command_timed_out",
+            Reason::CommandFailed { .. } => "command_failed",
+            Reason::UnreadableAnswer { .. } => "unreadable_answer",
+            Reason::InvalidWorkerLogin(..) => "invalid_worker_login",
         }
     }
 }
@@ -467,6 +510,55 @@ impl fmt::Display for Reason {
             Reason::InvalidVariableName(name) => write!(
                 formatter,
                 "'{name}' is not an environment variable name, which is letters, digits and '_', not starting with a digit"
+            ),
+            Reason::PromptAfterManyValuedOption => write!(
+                formatter,
+                "--mcp-config and --tools may not come right before the prompt"
+            ),
+            Reason::LaunchDirectoryMissing(directory) => write!(
+                formatter,
+                "cannot launch a session in {}: it is not a directory",
+                directory.display()
+            ),
+            Reason::NoSuchSession(id) => {
+                write!(formatter, "no session {id} is in the session list")
+            }
+            Reason::NoLiveProcess(name) => {
+                write!(formatter, "{name} has no live process to send to")
+            }
+            Reason::SendFailed { socket, cause } => write!(
+                formatter,
+                "cannot send to the session's socket {}: {cause}",
+                socket.display()
+            ),
+            Reason::SessionListNotJson { from, cause } => {
+                write!(formatter, "the session list {from} is not JSON: {cause}")
+            }
+            Reason::SessionListNotArray(from) => {
+                write!(formatter, "the session list {from} is not a JSON array")
+            }
+            Reason::NoStartedAt(session) => write!(
+                formatter,
+                "session {session} has no startedAt in epoch milliseconds in the session list, which tells its running tool calls from an earlier process's"
+            ),
+            Reason::NotAPrUrl(url) => write!(
+                formatter,
+                "'{url}' is not a PR's URL, which looks like https://github.com/<owner>/<name>/pull/<number>"
+            ),
+            Reason::NoPr(url) => write!(formatter, "no PR {url} on GitHub"),
+            Reason::CommandTimedOut { command, limit } => {
+                write!(formatter, "{command} did not end within {}", Wait(*limit))
+            }
+            Reason::CommandFailed { command, cause } => {
+                write!(formatter, "{command} failed: {cause}")
+            }
+            Reason::UnreadableAnswer { command, cause } => {
+                write!(formatter, "{command} answered what cannot be read: {cause}")
+            }
+            Reason::InvalidWorkerLogin(path) => write!(
+                formatter,
+                "{} is not one login=<a GitHub login> line",
+                path.display()
             ),
         }
     }
@@ -860,6 +952,77 @@ mod tests {
             (
                 Reason::InvalidVariableName("TEAM-HOME".to_owned()),
                 "'TEAM-HOME' is not an environment variable name, which is letters, digits and '_', not starting with a digit",
+            ),
+            (
+                Reason::PromptAfterManyValuedOption,
+                "--mcp-config and --tools may not come right before the prompt",
+            ),
+            (
+                Reason::LaunchDirectoryMissing(PathBuf::from("/srv/gone")),
+                "cannot launch a session in /srv/gone: it is not a directory",
+            ),
+            (
+                Reason::NoSuchSession("4d5e6f70".to_owned()),
+                "no session 4d5e6f70 is in the session list",
+            ),
+            (
+                Reason::NoLiveProcess("T7-builder".to_owned()),
+                "T7-builder has no live process to send to",
+            ),
+            (
+                Reason::SendFailed {
+                    socket: PathBuf::from("/run/user/1000/cc-socks/41.sock"),
+                    cause: "Connection refused (os error 111)".to_owned(),
+                },
+                "cannot send to the session's socket /run/user/1000/cc-socks/41.sock: Connection refused (os error 111)",
+            ),
+            (
+                Reason::SessionListNotJson {
+                    from: "on stdin".to_owned(),
+                    cause: "EOF while parsing a value at line 1 column 0".to_owned(),
+                },
+                "the session list on stdin is not JSON: EOF while parsing a value at line 1 column 0",
+            ),
+            (
+                Reason::SessionListNotArray("on stdin".to_owned()),
+                "the session list on stdin is not a JSON array",
+            ),
+            (
+                Reason::NoStartedAt("77777777".to_owned()),
+                "session 77777777 has no startedAt in epoch milliseconds in the session list, which tells its running tool calls from an earlier process's",
+            ),
+            (
+                Reason::NotAPrUrl("https://github.com/o/r/issues/1".to_owned()),
+                "'https://github.com/o/r/issues/1' is not a PR's URL, which looks like https://github.com/<owner>/<name>/pull/<number>",
+            ),
+            (
+                Reason::NoPr("https://github.com/o/r/pull/1".to_owned()),
+                "no PR https://github.com/o/r/pull/1 on GitHub",
+            ),
+            (
+                Reason::CommandTimedOut {
+                    command: "gh api rate_limit".to_owned(),
+                    limit: Duration::from_secs(20),
+                },
+                "gh api rate_limit did not end within 20s",
+            ),
+            (
+                Reason::CommandFailed {
+                    command: "gh api user".to_owned(),
+                    cause: "gh: Server Error (HTTP 502)".to_owned(),
+                },
+                "gh api user failed: gh: Server Error (HTTP 502)",
+            ),
+            (
+                Reason::UnreadableAnswer {
+                    command: "gh api user".to_owned(),
+                    cause: "missing field `login`".to_owned(),
+                },
+                "gh api user answered what cannot be read: missing field `login`",
+            ),
+            (
+                Reason::InvalidWorkerLogin(PathBuf::from("/code/bin/lib/worker-login")),
+                "/code/bin/lib/worker-login is not one login=<a GitHub login> line",
             ),
         ];
         let mut ids = std::collections::BTreeMap::new();

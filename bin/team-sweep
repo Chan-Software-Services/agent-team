@@ -13,7 +13,7 @@
 # team-capacity costs --json), team-current check --json and team-current due --json --list
 # coordinator while tasks/current.md exists, team-assistant list --open --to coordinator --json
 # while assistant/handoffs.jsonl exists, and, through
-# bin/lib/session-activity, the live sessions' transcripts: their modification times, and from a
+# teamd session activity, the live sessions' transcripts: their modification times, and from a
 # session's quiet past the default limit only its times, tool names, tool call ids, commands and
 # background task marks (never GitHub, never a tool's output or a message's text, and never a new
 # reading of the machine's load), so it runs in about a second.
@@ -222,9 +222,9 @@
 #                  first; next: read claude logs <id> for anything left to hand off, then stop it
 #                  with claude stop <id>" ("ask Daniel to end it, an interactive session, pid
 #                  <pid>" for an interactive one)
-#   activity       after the assistant-twin findings, with task and session null: session-activity
-#                  failed (a Python older than 3.11, say, or a session with a transcript whose
-#                  startedAt is not epoch milliseconds) or printed no JSON object, so no busy
+#   activity       after the assistant-twin findings, with task and session null: teamd session
+#                  activity failed (teamd could not be built, say, or a session with a transcript
+#                  whose startedAt is not epoch milliseconds) or printed no JSON object, so no busy
 #                  worker can be found stalled: "activity: <its last line on stderr>, so no busy
 #                  worker is found stalled: fix what session-activity names"
 #   level-stow     after the activity finding, with task and session null: team-capacity plan (from
@@ -403,23 +403,27 @@ run_file() {
   printf -v "$1" %s "$run_file_path"
 }
 
-# The quiet time from which session-activity may read a session's transcripts: the default stall
-# limit, since no session quieter than that is stalled.
+# The quiet time from which teamd session activity may read a session's transcripts: the default
+# stall limit, since no session quieter than that is stalled.
 parse_after=$(ledger_jq 'stall_limits.default' -nr)
 
-# session-activity's object for the session list (a JSON array), as {sessions: <its object>}:
-# session_activity <sessions>
-# When it fails, or prints no JSON object, {error: <its last line on stderr>} (~ for the home
-# directory), which is the activity finding, so no session is stalled and the other findings
-# still come.
+# teamd session activity's object for the session list (a JSON array), as {sessions: <its
+# object>}: session_activity <sessions>
+# When teamd cannot be had or fails, or prints no JSON object, {error: <its last line on stderr>}
+# (~ for the home directory), which is the activity finding, so no session is stalled and the
+# other findings still come.
 session_activity() {
-  local out errors status=0 reason
+  local teamd out errors status=0 reason
   run_file errors activity.err
-  out=$("$TEAM_LIB/session-activity" --parse-after "$parse_after" <<<"$1" 2>"$errors") || status=$?
+  if teamd=$(teamd_path 2>"$errors"); then
+    out=$(TEAM_HOME=$TEAM_HOME "$teamd" session activity --parse-after "$parse_after" <<<"$1" 2>"$errors") || status=$?
+  else
+    status=$?
+  fi
   if ((status)); then
-    reason=$(grep . "$errors" | tail -n 1) || reason="session-activity failed with exit $status and no reason given"
+    reason=$(grep . "$errors" | tail -n 1) || reason="teamd session activity failed with exit $status and no reason given"
   elif ! out=$(jq -ce 'select(type == "object")' <<<"$out" 2>/dev/null); then
-    reason="session-activity printed no JSON object"
+    reason="teamd session activity printed no JSON object"
   fi
   rm -f "$errors"
   if [[ -n ${reason:-} ]]; then
@@ -562,7 +566,7 @@ look() {
   wait "$own_pid" || true
   activity=$(cat "$plan_file.activity")
   own=$(cat "$plan_file.own")
-  [[ -n $activity ]] || activity='{"error": "session-activity printed nothing"}'
+  [[ -n $activity ]] || activity='{"error": "teamd session activity printed nothing"}'
   [[ -n $own ]] || own=null
   # The queued events, then the merge locks, then the ledger again: queue_wait_findings in
   # bin/lib/ledger.jq says why in that order. The first read is a grep, which spares each look

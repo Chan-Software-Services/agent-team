@@ -12,7 +12,6 @@ contract-suite = ["dep:tempfile"]
 
 [dependencies]
 team-model = { path = "../team-model", version = "0.1.0" }
-team-platform = { path = "../team-platform", version = "0.1.0" }
 serde.workspace = true
 serde_json.workspace = true
 tempfile = { workspace = true, optional = true }

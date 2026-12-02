@@ -479,27 +479,6 @@ mod tests {
     }
 
     #[test]
-    fn the_subcommands_that_need_no_platform_are_not_built_yet_on_every_os() {
-        for os in ["linux", "macos", "windows"] {
-            for (arguments, subcommand) in [
-                (
-                    &["teamd", "session", "activity", "--parse-after", "60"][..],
-                    "session activity",
-                ),
-                (&["teamd", "session", "list"], "session list"),
-                (&["teamd", "session", "list", "--all"], "session list"),
-                (&["teamd", "session", "logs", "abc"], "session logs"),
-                (
-                    &["teamd", "vcs", "pr", "https://github.com/o/r/pull/1"],
-                    "vcs pr",
-                ),
-            ] {
-                assert_not_built_yet(arguments, os, subcommand);
-            }
-        }
-    }
-
-    #[test]
     fn the_subcommands_that_need_the_platform_refuse_on_any_os_but_linux() {
         for os in ["macos", "windows"] {
             for arguments in [
@@ -508,6 +487,10 @@ mod tests {
                 &["teamd", "ledger", "replay-check", "/nowhere"],
                 &["teamd", "service", "ensure"],
                 &["teamd", "service", "status", "--json"],
+                &["teamd", "session", "activity", "--parse-after", "60"],
+                &["teamd", "session", "list"],
+                &["teamd", "session", "list", "--all"],
+                &["teamd", "session", "logs", "abc"],
             ] {
                 let error = outcome(arguments, os).0.expect_err("refused");
                 assert_eq!(

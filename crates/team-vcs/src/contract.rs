@@ -1,1 +1,418 @@
+#![cfg(feature = "contract-suite")]
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "the contract suite is test code, whose failed check panics"
+)]
 
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+use team_model::canonical::RepoMoves;
+use team_model::error::{Class, Error};
+use tempfile::TempDir;
+
+use crate::fake::ScriptedGithub;
+use crate::types::{Login, LoginKind, Pr, PrState, RateLimit};
+use crate::vcs::Vcs;
+
+pub const WORKER: &str = "some-worker";
+pub const OWNER: &str = "some-owner";
+
+pub trait Subject {
+    type Vcs: Vcs;
+    fn vcs(root: &Path, github: &ScriptedGithub) -> Self::Vcs;
+}
+
+#[macro_export]
+macro_rules! contract_suite {
+    ($subject:ty) => {
+        #[test]
+        fn a_clean_merge_of_the_base_adds_only_clean_merges() {
+            $crate::contract::a_clean_merge_of_the_base_adds_only_clean_merges::<$subject>();
+        }
+
+        #[test]
+        fn an_added_commit_is_told_from_a_clean_merge() {
+            $crate::contract::an_added_commit_is_told_from_a_clean_merge::<$subject>();
+        }
+
+        #[test]
+        fn a_merge_that_changes_more_than_the_base_is_not_clean() {
+            $crate::contract::a_merge_that_changes_more_than_the_base_is_not_clean::<$subject>();
+        }
+
+        #[test]
+        fn a_resolved_conflict_is_not_a_clean_merge() {
+            $crate::contract::a_resolved_conflict_is_not_a_clean_merge::<$subject>();
+        }
+
+        #[test]
+        fn a_lineage_that_drops_its_start_is_not_clean() {
+            $crate::contract::a_lineage_that_drops_its_start_is_not_clean::<$subject>();
+        }
+
+        #[test]
+        fn ancestry_reads_both_ways() {
+            $crate::contract::ancestry_reads_both_ways::<$subject>();
+        }
+
+        #[test]
+        fn an_unknown_commit_is_refused() {
+            $crate::contract::an_unknown_commit_is_refused::<$subject>();
+        }
+
+        #[test]
+        fn a_prs_read_is_the_one_set() {
+            $crate::contract::a_prs_read_is_the_one_set::<$subject>();
+        }
+
+        #[test]
+        fn a_moved_repositorys_pr_reads_under_its_canonical_name() {
+            $crate::contract::a_moved_repositorys_pr_reads_under_its_canonical_name::<$subject>();
+        }
+
+        #[test]
+        fn a_missing_pr_is_refused_in_its_words() {
+            $crate::contract::a_missing_pr_is_refused_in_its_words::<$subject>();
+        }
+
+        #[test]
+        fn an_unreachable_host_is_unavailable() {
+            $crate::contract::an_unreachable_host_is_unavailable::<$subject>();
+        }
+
+        #[test]
+        fn the_rate_limit_reads_as_set() {
+            $crate::contract::the_rate_limit_reads_as_set::<$subject>();
+        }
+
+        #[test]
+        fn the_login_reads_as_set_for_either_kind() {
+            $crate::contract::the_login_reads_as_set_for_either_kind::<$subject>();
+        }
+    };
+}
+
+#[must_use]
+pub fn sample_pr(repo: &str, number: u64, state: PrState, head_sha: &str) -> Pr {
+    Pr {
+        url: format!("https://github.com/{repo}/pull/{number}"),
+        number,
+        state,
+        head_sha: head_sha.to_owned(),
+        head_branch: format!("feat/branch-{number}"),
+        base_branch: "dev".to_owned(),
+        repo: repo.to_owned(),
+    }
+}
+
+#[must_use]
+pub fn scripted(prs: Vec<Pr>, kind: LoginKind) -> ScriptedGithub {
+    ScriptedGithub {
+        prs,
+        reachable: true,
+        rate_limit: RateLimit {
+            limit: 5000,
+            remaining: 4321,
+            used: 679,
+            reset: 1_796_000_000,
+        },
+        login: Login {
+            name: match kind {
+                LoginKind::Worker => WORKER,
+                LoginKind::Owner => OWNER,
+            }
+            .to_owned(),
+            kind,
+        },
+    }
+}
+
+fn subject<S: Subject>(github: &ScriptedGithub) -> (TempDir, S::Vcs) {
+    let root = TempDir::new().expect("a temporary directory");
+    let vcs = S::vcs(root.path(), github);
+    (root, vcs)
+}
+
+pub struct Repos {
+    dir: TempDir,
+    pub bare: PathBuf,
+    work: PathBuf,
+}
+
+impl Repos {
+    #[must_use]
+    pub fn new() -> Self {
+        let dir = TempDir::new().expect("a temporary directory");
+        let bare = dir.path().join("repo.git");
+        let work = dir.path().join("work");
+        let repos = Self { dir, bare, work };
+        repos.run(
+            repos.dir.path(),
+            &["init", "-q", "--bare", "-b", "main", "repo.git"],
+        );
+        repos.run(repos.dir.path(), &["clone", "-q", "repo.git", "work"]);
+        let _ = repos.commit("base.txt", "one\ntwo\nthree\n", "the base starts");
+        repos
+    }
+
+    fn output(dir: &Path, arguments: &[&str]) -> Output {
+        Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(arguments)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_AUTHOR_NAME", "Contract")
+            .env("GIT_AUTHOR_EMAIL", "contract@example.invalid")
+            .env("GIT_COMMITTER_NAME", "Contract")
+            .env("GIT_COMMITTER_EMAIL", "contract@example.invalid")
+            .stdin(Stdio::null())
+            .output()
+            .expect("git starts")
+    }
+
+    fn run(&self, dir: &Path, arguments: &[&str]) -> String {
+        let output = Self::output(dir, arguments);
+        assert!(
+            output.status.success(),
+            "git {arguments:?} in {}: {}",
+            dir.display(),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    }
+
+    #[must_use]
+    pub fn git(&self, arguments: &[&str]) -> String {
+        self.run(&self.work, arguments)
+    }
+
+    #[must_use]
+    pub fn commit(&self, file: &str, text: &str, message: &str) -> String {
+        fs::write(self.work.join(file), text).expect("the file is written");
+        let _ = self.git(&["add", "-A"]);
+        let _ = self.git(&["commit", "-q", "-m", message]);
+        self.publish()
+    }
+
+    #[must_use]
+    pub fn publish(&self) -> String {
+        let _ = self.git(&["push", "-q", "origin", "--all"]);
+        self.git(&["rev-parse", "HEAD"])
+    }
+
+    pub fn switch(&self, branch: &str) {
+        let _ = self.git(&["switch", "-q", branch]);
+    }
+
+    pub fn branch(&self, branch: &str) {
+        let _ = self.git(&["switch", "-q", "-c", branch]);
+    }
+
+    pub fn write(&self, file: &str, text: &str) {
+        fs::write(self.work.join(file), text).expect("the file is written");
+    }
+}
+
+impl Default for Repos {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+struct Lineage {
+    repos: Repos,
+    start: String,
+    base: String,
+}
+
+fn lineage() -> Lineage {
+    let repos = Repos::new();
+    repos.branch("task");
+    let start = repos.commit("task.txt", "the task's work\n", "the task's work");
+    repos.switch("main");
+    let base = repos.commit("main.txt", "the base moves\n", "the base moves");
+    repos.switch("task");
+    Lineage { repos, start, base }
+}
+
+fn clean_merge(lineage: &Lineage) -> String {
+    let _ = lineage.repos.git(&["merge", "-q", "--no-edit", "main"]);
+    lineage.repos.publish()
+}
+
+fn adds_only_clean_merges<S: Subject>(lineage: &Lineage, from: &str, to: &str) -> bool {
+    let (_root, vcs) = subject::<S>(&scripted(Vec::new(), LoginKind::Worker));
+    vcs.adds_only_clean_merges(&lineage.repos.bare, from, to, &lineage.base)
+        .expect("the lineage is read")
+}
+
+pub fn a_clean_merge_of_the_base_adds_only_clean_merges<S: Subject>() {
+    let lineage = lineage();
+    let merged = clean_merge(&lineage);
+    assert!(adds_only_clean_merges::<S>(
+        &lineage,
+        &lineage.start,
+        &merged
+    ));
+    assert!(adds_only_clean_merges::<S>(
+        &lineage,
+        &lineage.start,
+        &lineage.start
+    ));
+}
+
+pub fn an_added_commit_is_told_from_a_clean_merge<S: Subject>() {
+    let lineage = lineage();
+    let _ = clean_merge(&lineage);
+    let added = lineage
+        .repos
+        .commit("task.txt", "more of the task's work\n", "an added commit");
+    assert!(!adds_only_clean_merges::<S>(
+        &lineage,
+        &lineage.start,
+        &added
+    ));
+}
+
+pub fn a_merge_that_changes_more_than_the_base_is_not_clean<S: Subject>() {
+    let lineage = lineage();
+    let _ = lineage
+        .repos
+        .git(&["merge", "-q", "--no-ff", "--no-commit", "main"]);
+    lineage
+        .repos
+        .write("task.txt", "changed inside the merge\n");
+    let _ = lineage.repos.git(&["add", "-A"]);
+    let _ = lineage.repos.git(&["commit", "-q", "--no-edit"]);
+    let merged = lineage.repos.publish();
+    assert!(!adds_only_clean_merges::<S>(
+        &lineage,
+        &lineage.start,
+        &merged
+    ));
+}
+
+pub fn a_resolved_conflict_is_not_a_clean_merge<S: Subject>() {
+    let repos = Repos::new();
+    repos.branch("task");
+    let start = repos.commit("base.txt", "one\nthe task's\nthree\n", "the task edits");
+    repos.switch("main");
+    let base = repos.commit("base.txt", "one\nthe base's\nthree\n", "the base edits");
+    repos.switch("task");
+    let merge = Repos::output(&repos.work, &["merge", "-q", "--no-edit", "main"]);
+    assert!(!merge.status.success(), "the merge conflicts");
+    repos.write("base.txt", "one\nboth\nthree\n");
+    let _ = repos.git(&["add", "-A"]);
+    let _ = repos.git(&["commit", "-q", "--no-edit"]);
+    let merged = repos.publish();
+    let lineage = Lineage { repos, start, base };
+    assert!(!adds_only_clean_merges::<S>(
+        &lineage,
+        &lineage.start,
+        &merged
+    ));
+}
+
+pub fn a_lineage_that_drops_its_start_is_not_clean<S: Subject>() {
+    let lineage = lineage();
+    assert!(!adds_only_clean_merges::<S>(
+        &lineage,
+        &lineage.start,
+        &lineage.base
+    ));
+}
+
+pub fn ancestry_reads_both_ways<S: Subject>() {
+    let lineage = lineage();
+    let merged = clean_merge(&lineage);
+    let (_root, vcs) = subject::<S>(&scripted(Vec::new(), LoginKind::Worker));
+    let bare = &lineage.repos.bare;
+    assert_eq!(
+        (
+            vcs.is_ancestor(bare, &lineage.start, &merged).ok(),
+            vcs.is_ancestor(bare, &merged, &lineage.start).ok(),
+            vcs.is_ancestor(bare, &lineage.base, &lineage.start).ok(),
+        ),
+        (Some(true), Some(false), Some(false))
+    );
+}
+
+pub fn an_unknown_commit_is_refused<S: Subject>() {
+    let lineage = lineage();
+    let (_root, vcs) = subject::<S>(&scripted(Vec::new(), LoginKind::Worker));
+    let unknown = "0123456789abcdef0123456789abcdef01234567";
+    let bare = &lineage.repos.bare;
+    for error in [
+        vcs.is_ancestor(bare, unknown, &lineage.start)
+            .expect_err("an unknown commit"),
+        vcs.adds_only_clean_merges(bare, &lineage.start, unknown, &lineage.base)
+            .expect_err("an unknown commit"),
+    ] {
+        assert_eq!(error.class, Class::Refused, "{error}");
+    }
+}
+
+pub fn a_prs_read_is_the_one_set<S: Subject>() {
+    let prs = vec![
+        sample_pr("some-owner/a-repo", 7, PrState::Open, &"a".repeat(40)),
+        sample_pr("some-owner/a-repo", 8, PrState::Closed, &"b".repeat(40)),
+        sample_pr("other-owner/b.repo", 9, PrState::Merged, &"c".repeat(40)),
+    ];
+    let (_root, vcs) = subject::<S>(&scripted(prs.clone(), LoginKind::Worker));
+    for pr in prs {
+        assert_eq!(vcs.pr(&pr.url).expect("the PR is read"), pr);
+    }
+}
+
+pub fn a_moved_repositorys_pr_reads_under_its_canonical_name<S: Subject>() {
+    let moves = RepoMoves::embedded();
+    let moved = moves.moves.first().expect("the embedded moves name one");
+    let canonical = moves.canonical_repo(&moved.from);
+    let pr = sample_pr(&canonical, 12, PrState::Open, &"d".repeat(40));
+    let (_root, vcs) = subject::<S>(&scripted(vec![pr.clone()], LoginKind::Owner));
+    assert_eq!(
+        vcs.pr(&format!("https://github.com/{}/pull/12", moved.from))
+            .expect("the PR is read"),
+        pr
+    );
+}
+
+pub fn a_missing_pr_is_refused_in_its_words<S: Subject>() {
+    let (_root, vcs) = subject::<S>(&scripted(Vec::new(), LoginKind::Worker));
+    let url = "https://github.com/some-owner/a-repo/pull/404";
+    let error = vcs.pr(url).expect_err("no such PR");
+    assert_eq!(
+        (error.class, error.to_string()),
+        (Class::Refused, format!("no PR {url} on GitHub"))
+    );
+}
+
+pub fn an_unreachable_host_is_unavailable<S: Subject>() {
+    let pr = sample_pr("some-owner/a-repo", 7, PrState::Open, &"a".repeat(40));
+    let mut github = scripted(vec![pr.clone()], LoginKind::Worker);
+    github.reachable = false;
+    let (_root, vcs) = subject::<S>(&github);
+    let classes: Vec<Class> = [vcs.pr(&pr.url).map(|_| ()), vcs.rate_limit().map(|_| ())]
+        .into_iter()
+        .map(|answer: Result<(), Error>| answer.expect_err("the host is unreachable").class)
+        .collect();
+    assert_eq!(classes, vec![Class::Unavailable, Class::Unavailable]);
+}
+
+pub fn the_rate_limit_reads_as_set<S: Subject>() {
+    let github = scripted(Vec::new(), LoginKind::Worker);
+    let (_root, vcs) = subject::<S>(&github);
+    assert_eq!(vcs.rate_limit().ok(), Some(github.rate_limit));
+}
+
+pub fn the_login_reads_as_set_for_either_kind<S: Subject>() {
+    for kind in [LoginKind::Worker, LoginKind::Owner] {
+        let github = scripted(Vec::new(), kind);
+        let (_root, vcs) = subject::<S>(&github);
+        assert_eq!(vcs.login().ok(), Some(github.login));
+    }
+}
