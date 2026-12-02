@@ -8,9 +8,10 @@
 // directory's, socket's and token's modes and the token check; two opens at once, a killed
 // host, a stale start lock taken over by eight clients at once and by a client that read it
 // stale before another took it, a client that read no token before the host wrote its own, a
-// client whose status probe a stand-in host leaves unanswered past its timeout, which asks again,
-// and one refused 401, which ends at once, and a host of another protocol; install's call of
-// Playwright's own installer; and an engine whose browser is missing. Every engine the machine
+// client whose status probe a stand-in host leaves unanswered past its timeout, which asks again
+// at its first probe, while it waits on another client's lock and at its check after taking the
+// lock and, its wait spent, gives up naming that wait, and one refused 401, which ends at once,
+// and a host of another protocol; install's call of Playwright's own installer; and an engine whose browser is missing. Every engine the machine
 // has runs; under CI=true a missing one fails, elsewhere it skips with its reason.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -441,16 +442,16 @@ syncBuiltinESMExports();
   });
 
   // A stand-in host on the session's socket, with the token file a real one writes: it leaves
-  // the first GET /v1/status unanswered for `silentMs`, which is past the client's 5 s probe
-  // timeout, and answers every later request with a protocol-2 status, or no engines for
-  // GET /v1/targets.
-  async function standIn(t, proto, { silentMs = 6_000, listenAfterMs = 0 } = {}) {
+  // the first `silentFor` GET /v1/status unanswered for `silentMs`, which is past the client's
+  // 5 s probe timeout, and answers every later request with a protocol-2 status, or no engines
+  // for GET /v1/targets.
+  async function standIn(t, proto, { silentMs = 6_000, silentFor = 1, listenAfterMs = 0 } = {}) {
     mkdirSync(proto.dir, { recursive: true, mode: 0o700 });
     writeFileSync(join(proto.dir, "token"), "stub\n", { mode: 0o600 });
     const seen = [];
     const stub = createServer((request, response) => {
       seen.push(`${request.method} ${request.url}`);
-      if (request.url === "/v1/status" && seen.filter((line) => line === "GET /v1/status").length === 1) {
+      if (request.url === "/v1/status" && seen.filter((line) => line === "GET /v1/status").length <= silentFor) {
         setTimeout(() => response.destroyed || response.end(), silentMs).unref();
         return;
       }
@@ -486,6 +487,56 @@ syncBuiltinESMExports();
     assert.deepEqual(host.seen.slice(0, 2), ["GET /v1/status", "GET /v1/status"]);
   });
 
+  test("a client that takes the start lock just after a host began listening asks again when the check it then makes goes unanswered past 5 s", async (t) => {
+    const proto = protoSession(t);
+    // Preloaded in the client: taking start.lock waits until the test lets it, so the client's
+    // first probe, made before, found no host, and the stand-in listens in between, as a host
+    // another client started would, just before that client released the lock.
+    const dir = tempDir("late-lock");
+    const held = join(dir, "held");
+    const go = join(dir, "go");
+    const hook = join(dir, "late-lock.mjs");
+    writeFileSync(hook, `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const mkdirSync = fs.mkdirSync;
+fs.mkdirSync = (path, ...rest) => {
+  if (String(path).endsWith("start.lock")) {
+    fs.writeFileSync(${JSON.stringify(held)}, "");
+    const until = Date.now() + 20_000;
+    while (!fs.existsSync(${JSON.stringify(go)}) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  }
+  return mkdirSync(path, ...rest);
+};
+syncBuiltinESMExports();
+`);
+    const running = proto.run(["targets"], { env: { NODE_OPTIONS: `--import=${pathToFileURL(hook).href}` } });
+    const deadline = Date.now() + 20_000;
+    while (!existsSync(held)) {
+      assert.ok(Date.now() < deadline, "the client went to take the lock");
+      await sleep(20);
+    }
+    const host = await standIn(t, proto);
+    await host.listening;
+    writeFileSync(go, "");
+    const result = await running;
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(host.seen.slice(0, 3), ["GET /v1/status", "GET /v1/status", "GET /v1/targets"]);
+    assert.match(result.stdout, /^engines:\n/);
+  });
+
+  test("a client whose status probes go unanswered for its whole 20 s wait gives up naming that wait and host.log, not one 5 s try", async (t) => {
+    const proto = protoSession(t);
+    // Its tries begin at 0, 5, 10 and 15 s and end at 5, 10, 15 and 20 s, each a little later
+    // than that, so the wait is spent after the fourth and no fifth is sent; the stand-in
+    // answers what comes after them, the test's own status checks after the run and at its end.
+    const host = await standIn(t, proto, { silentMs: 60_000, silentFor: 4 });
+    await host.listening;
+    const result = await proto.run(["status"]);
+    assert.equal(result.status, 1);
+    assert.equal(result.stderr, `proto: the host did not answer GET /v1/status: each 5 s try timed out, and it was asked again until 20 s had passed; see ${join(proto.dir, "host.log")}\n`);
+    assert.deepEqual(host.seen.slice(0, 4), Array(4).fill("GET /v1/status"));
+  });
+
   test("a client whose status probe the host refuses 401 ends at once, with the refusal", async (t) => {
     const proto = protoSession(t);
     mkdirSync(proto.dir, { recursive: true, mode: 0o700 });
@@ -500,7 +551,8 @@ syncBuiltinESMExports();
     const result = await proto.run(["status"]);
     assert.equal(result.status, 1);
     assert.match(result.stderr, /^proto: the host on \S+ refused the token in \S+; run `proto stop`, or end that host\n$/);
-    assert.ok(Date.now() - started < 3_000);
+    // A 401 taken for a timeout would be asked again for the first probe's whole 20 s.
+    assert.ok(Date.now() - started < 10_000);
   });
 
   test("an engine whose browser is missing is unavailable with its reason, and open on it exits 1 with that reason", async (t) => {
