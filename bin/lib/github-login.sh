@@ -60,12 +60,20 @@
 #                          team home's own values of that key, with credential.useHttpPath, or to
 #                          none while it has none, for a call to the records repository that must
 #                          read no checkout's own config.
-#   team_home_other_urls   prints the first fetch URL and the first push URL of the team home's
-#                          origin where one names the records repository written otherwise than
-#                          team_home_url, which the key above then does not answer for, one line
-#                          each: the words git remote set-url takes before a URL to set it (origin
-#                          for the fetch URL, --push origin for a push URL that differs from it),
-#                          a tab and the URL.
+#   team_home_other_urls   prints each of the first fetch URL and the first push URL of the team
+#                          home's origin that names the records repository written otherwise than
+#                          team_home_url, which the key above then does not answer for (a rewrite by
+#                          a url.<base>.insteadOf entry counts), one line each, four fields
+#                          separated by tabs: the words git remote set-url takes before a URL to set
+#                          it (origin for the fetch URL, --push origin for a push URL that differs
+#                          from it), the URL, why it is not the records repository's, and the fix
+#                          where git remote set-url cannot make it (empty where it can): the
+#                          git config command for an origin key that holds several values, or the
+#                          ones that remove the rewrite (a line saying to remove the entry that
+#                          git config --show-origin shows, where none is in a file).
+#   team_home_rewrite_removal <url> <words>
+#                          prints the git config commands, joined by &&, that remove each rewrite
+#                          of <url> from the file it is in; nothing for one not in a file.
 #   worker_branch_refusal <repo> <branch>
 #                          prints how GitHub, read as the worker login, takes an update of
 #                          <repo>'s <branch> from it, a push or a merge, by the active rulesets'
@@ -321,18 +329,61 @@ records_git_options() {
 }
 
 # The first fetch URL and the first push URL of the team home's origin, each where it names the
-# records repository (origin_repo, bin/lib/team.sh) written otherwise than that key's URL:
-# team_home_other_urls
+# records repository (origin_repo, bin/lib/team.sh) written otherwise than that key's URL, git's
+# rewrite by a url.<base>.insteadOf or pushInsteadOf entry counted as a spelling: team_home_other_urls
+# One line each, four fields, tab-separated: the words git remote set-url takes before a URL, the URL,
+# the reason it is not the records repository's, and the fix when git remote set-url cannot make it
+# (empty when it can): git config --replace-all for an origin key that holds several values, which
+# set-url refuses to overwrite, and the git config --unset of each rewrite in a file for an origin that
+# is the records repository's URL as configured, or else a line saying to remove the entry.
 team_home_other_urls() {
-  local records named fetch push entry url repo
+  local records named fetch push entry words url repo key kind values=() reason fix
   records=$(team_home_url) && named=$(origin_repo "$records") || return 1
   fetch=$(git -C "$TEAM_HOME" remote get-url origin) &&
     push=$(git -C "$TEAM_HOME" remote get-url --push origin) || return 1
   [[ $push != "$fetch" ]] || push=''
   for entry in "origin"$'\t'"$fetch" "--push origin"$'\t'"$push"; do
-    url=${entry#*$'\t'}
+    words=${entry%%$'\t'*} url=${entry#*$'\t'}
     [[ -n $url && $url != "$records" ]] || continue
     repo=$(origin_repo "$url") || return 1
-    [[ ${repo,,} != "${named,,}" ]] || printf '%s\n' "$entry"
+    [[ ${repo,,} == "${named,,}" ]] || continue
+    key=remote.origin.url kind=URL
+    [[ $words == origin ]] || key=remote.origin.pushurl kind="push URL"
+    mapfile -t values < <(git -C "$TEAM_HOME" config --local --get-all "$key")
+    ((${#values[@]} > 0)) || mapfile -t values < <(git -C "$TEAM_HOME" config --local --get-all remote.origin.url)
+    reason="the team home's origin $url is not the records repository's URL, which alone its helpers answer for"
+    fix=''
+    if ((${#values[@]} > 1)); then
+      reason="the team home's origin holds ${#values[@]} ${kind}s (${values[*]}), so git remote set-url cannot set the records repository's, which alone its helpers answer for"
+      fix="git -C $(printf %q "$TEAM_HOME") config --local --replace-all $key $records"
+    elif [[ ${values[0]:-} == "$records" ]]; then
+      reason="git's config rewrites the team home's origin $records to $url, which is not the records repository's URL, which alone its helpers answer for"
+      fix=$(team_home_rewrite_removal "$records" "$words")
+      [[ -n $fix ]] || fix="remove the url.<base>.insteadOf or pushInsteadOf entry that git config --show-origin --get-regexp '^url\\.' shows for it"
+    fi
+    printf '%s\t%s\t%s\t%s\n' "$words" "$url" "$reason" "$fix"
   done
+}
+
+# The git config commands, joined by &&, that remove each url.<base>.insteadOf entry, and each
+# pushInsteadOf one for a push URL, whose value starts <url>, from the file it is in; nothing for
+# one that is not in a file, each file named by an absolute path, as the team home's own config is:
+# team_home_rewrite_removal <url> <words, as team_home_other_urls'>
+team_home_rewrite_removal() {
+  local origin pair key prefix path command commands=() joined=''
+  while IFS=$'\t' read -r origin pair; do
+    key=${pair%% *} prefix=${pair#* }
+    [[ $origin == file:* && $1 == "$prefix"* ]] || continue
+    path=${origin#file:}
+    # A file git shows by a relative path is relative to the team home, where git ran.
+    [[ $path == /* ]] || path=$TEAM_HOME/$path
+    case $key in
+      *.insteadof) key=${key%.insteadof}.insteadOf ;;
+      *.pushinsteadof) [[ $2 == '--push origin' ]] || continue
+        key=${key%.pushinsteadof}.pushInsteadOf ;;
+    esac
+    commands+=("git config --file $(printf %q "$path") --fixed-value --unset $(printf %q "$key") $(printf %q "$prefix")")
+  done < <(git -C "$TEAM_HOME" config --show-origin --get-regexp '^url\..+\.(insteadof|pushinsteadof)$')
+  for command in "${commands[@]}"; do joined+=${joined:+ && }$command; done
+  [[ -z $joined ]] || printf '%s\n' "$joined"
 }

@@ -603,7 +603,8 @@ team_home_login() {
 # session on the worker login's directory. Each later clone, ls-remote, fetch or push of that repository
 # is answered by the origin the team home had, after git, asked with the call's own -C, --git-dir
 # and -c options which password it has for that URL, has logged "<subcommand> <password>" to
-# $STUB_CALLS/records-logins, which records_logins prints once each, sorted.
+# $STUB_CALLS/records-logins, which records_logins prints once each, sorted. The git stub is one
+# shared file, as fails_on_call's is, reading this test's values from $STUB_FIXTURES/git.records-*.
 records_over_https() {
   local url=https://github.com/Chan-Software-Services/agent-team-records.git origin real
   origin=$(git -C "${TEAM_HOME:?}" remote get-url origin)
@@ -617,28 +618,36 @@ EOF
   team_home_login "$BATS_TEST_TMPDIR/stubs/gh"
   git config --global --add credential.https://github.com.helper '!echo username=fixture; echo password=session-login #'
   export GH_CONFIG_DIR=$HOME/.config/agent-team/gh-worker GH_TOKEN='' GITHUB_TOKEN=''
-  cat >"$BATS_TEST_TMPDIR/stubs/git" <<EOF
+  printf '%s\n' "$url" >"$STUB_FIXTURES/git.records-url"
+  printf '%s\n' "$origin" >"$STUB_FIXTURES/git.records-origin"
+  printf '%s\n' "$real" >"$STUB_FIXTURES/git.records-real"
+  printf '%s\n' "$TEAM_HOME" >"$STUB_FIXTURES/git.records-home"
+  shared_make records-over-https-git <<'STUB'
 #!/usr/bin/env bash
+IFS= read -r url <"$STUB_FIXTURES/git.records-url"
+IFS= read -r origin <"$STUB_FIXTURES/git.records-origin"
+IFS= read -r real <"$STUB_FIXTURES/git.records-real"
+IFS= read -r home <"$STUB_FIXTURES/git.records-home"
 i=1 asked=()
-while [[ \${!i:-} == -* ]]; do
-  case \${!i} in
-    -C | -c) asked+=("\${@:i:2}") i=\$((i + 2)) ;;
-    --git-dir=*) asked+=("\${!i}") i=\$((i + 1)) ;;
-    *) i=\$((i + 1)) ;;
+while [[ ${!i:-} == -* ]]; do
+  case ${!i} in
+    -C | -c) asked+=("${@:i:2}") i=$((i + 2)) ;;
+    --git-dir=*) asked+=("${!i}") i=$((i + 1)) ;;
+    *) i=$((i + 1)) ;;
   esac
 done
-case \${!i:-} in
+case ${!i:-} in
   clone | ls-remote | fetch | push)
-    if [[ " \$* " == *" $url "* || (" \$* " == *" -C $TEAM_HOME "* && " \$* " == *" origin "*) ]]; then
-      password=\$(printf 'url=%s\n\n' "$url" | GIT_TERMINAL_PROMPT=0 "$real" "\${asked[@]}" credential fill | sed -n 's/^password=//p')
-      echo "\${!i} \$password" >>"$STUB_CALLS/records-logins"
+    if [[ " $* " == *" $url "* || (" $* " == *" -C $home "* && " $* " == *" origin "*) ]]; then
+      password=$(printf 'url=%s\n\n' "$url" | GIT_TERMINAL_PROMPT=0 "$real" "${asked[@]}" credential fill | sed -n 's/^password=//p')
+      echo "${!i} $password" >>"$STUB_CALLS/records-logins"
     fi
-    exec "$real" -c "url.$origin.insteadOf=$url" "\$@"
+    exec "$real" -c "url.$origin.insteadOf=$url" "$@"
     ;;
 esac
-exec "$real" "\$@"
-EOF
-  chmod +x "$BATS_TEST_TMPDIR/stubs/git"
+exec "$real" "$@"
+STUB
+  ln -f "$BATS_RUN_TMPDIR/shared/records-over-https-git" "$BATS_TEST_TMPDIR/stubs/git"
 }
 
 records_logins() {

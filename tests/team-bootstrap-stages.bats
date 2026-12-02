@@ -499,4 +499,28 @@ $helper"
   assert_equal "$(git -C "${home:?}" remote get-url --push origin)" "$url"
   run_bin -0 team-bootstrap --stage machine
   [[ $output != *'remote set-url'* && $output != *"$key"* ]]
+  # An origin that holds several push URLs, which git remote set-url refuses to overwrite, is named
+  # as Daniel's step with the command that sets the one, after the helpers are set, not before them.
+  git -C "${home:?}" config --local --unset-all "$key"
+  git -C "${home:?}" config --local --unset credential.useHttpPath
+  git -C "${home:?}" config --local --replace-all remote.origin.pushurl "${url%.git}"
+  git -C "${home:?}" config --local --add remote.origin.pushurl "$url"
+  run_bin -1 team-bootstrap --stage machine
+  assert_equal "$(stage_lines machine | grep -F -e "$key" -e Daniel:)" "running: $set_them
+Daniel: the team home's origin holds 2 push URLs (${url%.git} $url), so git remote set-url cannot set the records repository's, which alone its helpers answer for: git -C $home config --local --replace-all remote.origin.pushurl $url; then team-bootstrap again"
+  assert_equal "$(git -C "${home:?}" config --local --get-all "$key")" "
+$helper"
+  assert_equal "$(git -C "${home:?}" config --local --get-all remote.origin.pushurl | wc -l)" 2
+  git -C "${home:?}" config --local --replace-all remote.origin.pushurl "$url"
+  run_bin -0 team-bootstrap --stage machine
+  [[ $output != *'Daniel:'* ]]
+  # A global rewrite of that URL, which git remote set-url cannot clear, is named as Daniel's step
+  # with the command that removes it.
+  local scp="git""@github.com:"
+  git config --global "url.${scp}.insteadOf" https://github.com/
+  run_bin -1 team-bootstrap --stage machine
+  [[ $(stage_lines machine | grep -F Daniel:) == "Daniel: git's config rewrites the team home's origin $url to ${scp}${url#https://github.com/}, "*": git config --file $HOME/.gitconfig --fixed-value --unset url.${scp}.insteadOf https://github.com/; then team-bootstrap again" ]]
+  git config --file "$HOME/.gitconfig" --fixed-value --unset "url.${scp}.insteadOf" https://github.com/
+  run_bin -0 team-bootstrap --stage machine
+  [[ $output != *'Daniel:'* ]]
 }
