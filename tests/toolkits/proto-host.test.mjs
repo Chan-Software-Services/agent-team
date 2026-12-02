@@ -529,8 +529,7 @@ syncBuiltinESMExports();
     const proto = protoSession(t);
     // The stand-in leaves every status request unanswered until the client has exited, so the
     // client gives up whatever number of 5 s tries fit in its 20 s wait (four, or a fifth when
-    // the timers run early), and answers the test's own status checks after the run and at its
-    // end.
+    // the timers run early), and answers the test's own status check at its end.
     let done = false;
     const host = await standIn(t, proto, { silentMs: 60_000, silent: () => !done });
     await host.listening;
