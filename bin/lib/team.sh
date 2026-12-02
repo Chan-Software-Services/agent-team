@@ -2751,18 +2751,19 @@ review_refusal() {
 # rules (base_rules, kept in <dir>/rules for an open PR, or the reason they cannot be read in
 # <dir>/rules.error; null with no queue, for a PR not open or when they cannot be read),
 # caught_up, whether the task's latest caught-up event of the PR made the live head from the
-# ledger head, and its merge_authority null for task_state_json to fill in. For the team's own project with the reviewer App on (own_bar), the
-# App's agent-review on the head, read from GitHub's agent-review check runs of the head and its
-# combined commit status: review_app, the App's id; review_check, success or failure by the App's
-# latest check run whose app.id is the App's and whose head_sha is the head (the highest id, a run
-# not completed with success a failure), else foreign when a check run of that name by another
-# App or a commit status of that name is on the head, else missing; review_check_run, the App's
-# run's id; and review_check_by, what a foreign one is ("a check run of App <id> (<slug>)" or "a
-# commit status by <login>"). Else the four are null, nothing more read, and agent_review alone
-# says agent-review's state. The checks no merge waits on (advisory_checks, but a name required or
-# of the base's rules is never among them) are in none of checks' passed, failing and pending but
-# listed under advisory, each {name, bucket}, a key only a head with one has: pr_part '<events>'
-# '<pr event>' <dir>
+# ledger head, and its merge_authority null for task_state_json to fill in. For a project whose
+# agent-review the reviewer App posts (own_bar's app not null: the team's own with the App on, or
+# one bin/lib/review-app-repos lists), the App's agent-review on the head, read from GitHub's
+# agent-review check runs of the head and its combined commit status: review_app, the App's id;
+# review_check, success or failure by the App's latest check run whose app.id is the App's and whose
+# head_sha is the head (the highest id, a run not completed with success a failure), else foreign
+# when a check run of that name by another App or a commit status of that name is on the head, else
+# missing; review_check_run, the App's run's id; and review_check_by, what a foreign one is ("a
+# check run of App <id> (<slug>)" or "a commit status by <login>"). Else the four are null, nothing
+# more read, and agent_review alone says agent-review's state. The checks no merge waits on
+# (advisory_checks, but a name required or of the base's rules is never among them) are in none of
+# checks' passed, failing and pending but listed under advisory, each {name, bucket}, a key only a
+# head with one has: pr_part '<events>' '<pr event>' <dir>
 pr_part() {
   local events=$1 pr=$2 dir=$3 url project repo='' number required_checks='[]' facts behind_by=null queue=null base head bar=false
   local advisory='[]' rules_required='[]'
@@ -3079,13 +3080,13 @@ task_state_json() (
 
 # The pr part's merge_authority: the words the PR may merge on, as merge_authority in
 # bin/lib/ledger.jq derives them from the task's events, every task's withdrawals of the default
-# word (default_events_json) and the bar the PR's project is held to (own_bar), on the
-# head GitHub shows (the ledger's when GitHub cannot be read), or null for a PR of no registered
-# project. While the task awaits merge and the default word holds on the ledger, the reasons
-# team-merge finds beyond the ledger in GitHub's view are added to it, and holds and word follow:
-# GitHub unreadable, the PR from a branch not the task's, the changed-file reasons (the list not
-# read in full, a guarded path of bin/lib/guarded for the project, pr_file_reasons) and each path
-# outside the approved plan's scope (scope_reasons). Daniel's messages are not read back, the
+# word (default_events_json) and the bar the PR's project is held to (own_bar: {own, app}, or
+# false), on the head GitHub shows (the ledger's when GitHub cannot be read), or null for a PR of no
+# registered project. While the task awaits merge and the default word holds on the ledger, the
+# reasons team-merge finds beyond the ledger in GitHub's view are added to it, and holds and word
+# follow: GitHub unreadable, the PR from a branch not the task's, the changed-file reasons (the list
+# not read in full, a guarded path of bin/lib/guarded for the project, pr_file_reasons) and each
+# path outside the approved plan's scope (scope_reasons). Daniel's messages are not read back, the
 # plan's files are not hashed and the checks are not judged:
 # pr_merge_authority '<events>' '<state>' '<pr part>' <dir>
 pr_merge_authority() {

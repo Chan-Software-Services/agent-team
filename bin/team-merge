@@ -191,11 +191,11 @@
 # the coordinator approved), url (the PR's), approval (head for the per-head word, default for the
 # default one), local_checks (the commands that passed on head) when there were any, check_run (the
 # reviewer App's agent-review check run's id, on a project whose agent-review the reviewer App
-# posts (own_bar)), and phases_left, the phases of the task with a ticket not done, as team-tickets T<n> --json read them
-# just before gh pr merge ([] when every ticket is done, so the task reads merged, else
-# merged-part); a task with no tickets logs none, and a team-tickets that fails logs none and says
-# so on stderr, the merge going on. Prints {task, pr, merge, head, by}, then commits the ledger and
-# pushes it to the team home's origin at once, before any later step (ledger_push in
+# posts (own_bar)), and phases_left, the phases of the task with a ticket not done, as team-tickets
+# T<n> --json read them just before gh pr merge ([] when every ticket is done, so the task reads
+# merged, else merged-part); a task with no tickets logs none, and a team-tickets that fails logs
+# none and says so on stderr, the merge going on. Prints {task, pr, merge, head, by}, then commits
+# the ledger and pushes it to the team home's origin at once, before any later step (ledger_push in
 # bin/lib/team.sh, which says on stderr when it is not on origin yet, the exit staying 0). Then,
 # when the task's opened event names a story (team-open --story) and the PR is of the project it
 # opened in, that story's backlog file in the team home (story_file in bin/lib/team.sh) is marked:
@@ -484,12 +484,12 @@ withdrawals=$(default_events_json) || jq_failed $?
 # The bar the PR's project is held to (own_bar): false; the team's own ({"own": true}) with the
 # reviewer App's id, null while it is off; or a project whose agent-review the App posts beside it
 # ({"own": false}, bin/lib/review-app-repos) with the App's id. own_off is set for the team's own
-# project with the App off, own_app to the App's id for a project whose agent-review the App
-# posts, the team's own or a listed one, and own_listed for a listed one.
+# project with the App off, and own_app to the App's id for a project whose agent-review the App
+# posts, the team's own or a listed one.
 own=$(own_bar "$project") || exit 1
-own_off='' own_app='' own_listed=''
+own_off='' own_app=''
 if [[ $own != false ]]; then
-  json_vars own_app='.app' own_listed='select(.own == false) | 1' <<<"$own" || jq_failed $?
+  own_app=$(jq -r '.app // empty' <<<"$own")
   if [[ -z $own_app ]]; then own_off=1; fi
 fi
 authority=$(ledger_jq 'merge_authority($url; $head; $project; $own; $withdrawals)' -c --arg url "${url%/}" \
@@ -670,11 +670,11 @@ if ! jq -e .applies <<<"$head_word" >/dev/null || ((${#head_reasons[@]})); then
       if [[ -n $own_app && -n $rules_read ]]; then
         pin=$(ledger_jq 'review_app_pin_problems($app)
           | if .kind == "pin" then
-              "\($base)'"'"'s protection and rulesets do not require agent-review from the reviewer App \($app), so GitHub does not hold its check: \(if $listed then $project else "the team'"'"'s own project" end) merges unattended only once it does"
+              "\($base)'"'"'s protection and rulesets do not require agent-review from the reviewer App \($app), so GitHub does not hold its check: \(if $own.own then "the team'"'"'s own project" else $project end) merges unattended only once it does"
             elif .kind == "admins" then "\($base)'"'"'s protection enforces its required checks for \(.level), not everyone, so an administrator could merge past them"
             else "\($base)'"'"'s \(bypass_text(""))" end' \
           -r --argjson app "$own_app" --arg base "$base" --arg project "$project" \
-          --argjson listed "$(if [[ -n $own_listed ]]; then echo true; else echo false; fi)" "$scratch/rules") || jq_failed $?
+          --argjson own "$own" "$scratch/rules") || jq_failed $?
         while IFS= read -r line; do if [[ -n $line ]]; then default_reasons+=("$line"); fi; done <<<"$pin"
       fi
       task_branch=$(jq -r '.facts.branch // empty' <<<"$default_word")
