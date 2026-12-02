@@ -27,6 +27,8 @@ toolkits = []
 provider = "git"
 slots = ["slots/proj/1"]
 TOML
+  # The content scanner's values files for this registry, so a description gets past the scan.
+  scan_values_empty
   export HEAD_SHA
   # gh pr view answers the head; gh api answers the status it created.
   stub_script gh <<'SH'
@@ -67,6 +69,20 @@ group_refused() {
     ["pr", "view", "5", "--repo", "Owner/Proj", "--json", "headRefOid", "--jq", ".headRefOid"],
     ["api", "--method", "POST", "repos/Owner/Proj/statuses/\($head)",
       "-f", "state=success", "-f", "context=agent-review", "-f", "description=no blocking findings"]')"
+}
+
+@test "a description the content scan refuses sets nothing, before GitHub is read" {
+  jq -n '{schema: "team-owner-details/1", details: [{id: "name", kind: "text", value: "Zed Quill"}]}' \
+    >"$HOME/.config/agent-team/owner-details.json"
+  run_bin -1 --separate-stderr team-review-status https://github.com/owner/proj/pull/5 "$HEAD_SHA" success "no blocking findings, Zed Quill"
+  assert_equal "$output" ""
+  assert_equal "${stderr_lines[-1]}" "content-scan checks: arguments, input, secrets, owner; refused at owner:name."
+  assert_equal "$(stub_calls gh)" ""
+  # A scan that cannot decide, the owner's details file gone, sets nothing either.
+  rm "$HOME/.config/agent-team/owner-details.json"
+  run_bin -1 --separate-stderr team-review-status https://github.com/owner/proj/pull/5 "$HEAD_SHA" success "no blocking findings"
+  [[ ${stderr_lines[-1]} == "content-scan checks: "*"; could not decide at owner." ]]
+  assert_equal "$(stub_calls gh)" ""
 }
 
 @test "failure is the other state" {

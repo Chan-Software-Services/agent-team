@@ -202,7 +202,7 @@ ticket() {
   assert_equal "$output" "phase 1's tickets are all done: its deliverer comes from the last ticket's DONE"
   assert_equal "$(jq -c 'select(.event == "launch") | .session' "$TEAM_HOME/ledger.jsonl")" '"b0000001"'
   assert_equal "$(stub_calls claude | jq -c 'select(.[0] == "--bg")')" ""
-  TEAM_HOME=$TEAM_HOME run -0 "$REPO_ROOT/bin/team-log" --check
+  check_passes_unchained
 }
 
 @test "a task with no tickets logs no phases_left" {
@@ -246,7 +246,7 @@ ticket() {
   assert_equal "$(git -C "${team_origin:?}" rev-parse dev^)" "$tip"
   assert_equal "$(git -C "${team_origin:?}" log -1 --format=%s dev)" "chore: ledger T14 merged"
   assert_equal "$(git -C "${team_origin:?}" diff-tree -r --no-commit-id --name-only dev)" "ledger.jsonl"
-  assert_equal "$(git -C "${team_origin:?}" show dev:ledger.jsonl | jq -c 'select(.event == "merged") | del(.ts)')" "$(merged_events)"
+  assert_equal "$(git -C "${team_origin:?}" show dev:ledger.jsonl | jq -c 'select(.event == "merged") | del(.ts, .v, .prev)')" "$(merged_events)"
 
   # The story cannot be marked and waiting.md cannot be written, both after the merge.
   merge_again
@@ -258,7 +258,7 @@ ticket() {
   assert_contains "$stderr" "waiting.md is not updated"
   assert_equal "$(git -C "${team_origin:?}" log -1 --format=%s dev)" "chore: ledger T14 merged"
   assert_equal "$(git -C "${team_origin:?}" rev-parse dev^)" "$tip"
-  assert_equal "$(git -C "${team_origin:?}" show dev:ledger.jsonl | jq -c 'select(.event == "merged") | del(.ts)')" "$(merged_events)"
+  assert_equal "$(git -C "${team_origin:?}" show dev:ledger.jsonl | jq -c 'select(.event == "merged") | del(.ts, .v, .prev)')" "$(merged_events)"
 }
 
 @test "a waiting list team-inbox cannot write is a line on stderr, and the merge stands" {
@@ -805,7 +805,22 @@ EOF
   assert_equal "$(git -C "${code:?}" rev-parse HEAD)" "$(git -C "${PROJ_ORIGIN:?}" rev-parse dev)"
   assert_equal "$(cat "$code/tool.sh")" tool
   assert_equal "$(grep -c 'code checkout' <<<"$stderr")" 1
-  assert_contains "$stderr" "team-merge: the code checkout $code: dev fast-forwarded to ${merge:0:7}"
+  assert_contains "$stderr" "team-merge: the code checkout $code: dev fast-forwarded to ${merge:0:7}
+team-merge: teamd built at ${merge:0:7}"
+  # teamd is built in the code checkout, from the merged sources.
+  assert_equal "$(stub_calls cargo)" '["build","--release","--locked","--bin","teamd","-q"]'
+  [[ -x $code/target/release/teamd ]]
+}
+
+@test "a teamd that does not build after the fast-forward is said, with the next append to build it, and the merge exits 0" {
+  merging_the_code
+  touch "$STUB_FIXTURES/cargo-fails"
+  run_bin -0 --separate-stderr team-merge T14
+  merge=$(jq -r .merge <<<"$output")
+  assert_equal "$(git -C "${code:?}" rev-parse HEAD)" "$merge"
+  assert_equal "$(merged_events | wc -l)" 1
+  assert_contains "$stderr" "team-merge: the code checkout $code: dev fast-forwarded to ${merge:0:7}
+team-merge: cannot build teamd: error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error; the log: $code/target/teamd-build.log; run cargo build --release --locked --bin teamd in $code; the next append builds it"
 }
 
 @test "a code checkout on another branch is left as it is, saying why and how, and the merge exits 0" {
@@ -816,6 +831,8 @@ EOF
   assert_equal "$(merged_events | wc -l)" 1
   assert_equal "$(git -C "${code:?}" rev-parse HEAD)" "$before"
   assert_equal "$(git -C "${code:?}" rev-parse dev)" "$before"
+  # A checkout left as it is builds no teamd.
+  assert_equal "$(stub_calls cargo)" ""
   assert_contains "$stderr" "team-merge: the code checkout $code is left as it is: it is on feat/elsewhere, not dev; to bring in the merged code: git -C $code switch dev && git -C $code pull --ff-only origin dev"
 }
 

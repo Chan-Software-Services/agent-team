@@ -1,0 +1,562 @@
+use std::fmt;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use crate::ids::Adapter;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Class {
+    Refused,
+    Conflict,
+    Unavailable,
+    Bug,
+}
+
+impl Class {
+    pub const ALL: &[Class] = &[
+        Class::Refused,
+        Class::Conflict,
+        Class::Unavailable,
+        Class::Bug,
+    ];
+
+    #[must_use]
+    pub fn exit_code(self) -> u8 {
+        match self {
+            Class::Refused => 1,
+            Class::Conflict | Class::Unavailable => 75,
+            Class::Bug => 70,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reason {
+    InvalidTaskId(String),
+    InvalidTicketNumber(String),
+    InvalidAskId(String),
+    InvalidParkId(String),
+    InvalidHandoffId(String),
+    InvalidTs(String),
+    UnknownAdapter(String),
+    InvalidExternalId {
+        adapter: Adapter,
+        id: String,
+    },
+    NotADoor(Adapter),
+    NewerSchema {
+        line: usize,
+        version: u64,
+    },
+    UnreadableLine {
+        line: usize,
+        problem: String,
+    },
+    HomeUnset,
+    TeamHomeUnnamed,
+    TeamHomeSettingEmpty,
+    TeamHomeNotADirectory(PathBuf),
+    MachineUnnamed,
+    InvalidMachineName(String),
+    LockWaitExpired {
+        path: PathBuf,
+        wait: Duration,
+    },
+    PathUnavailable {
+        action: FileAction,
+        path: PathBuf,
+        cause: String,
+    },
+    LineHoldsNewline(PathBuf),
+    OutsideFakeRoot {
+        path: PathBuf,
+        root: PathBuf,
+    },
+    UnknownTimeZone(String),
+    InvalidScheduleTime(String),
+    EmptySchedule,
+    EffectDoneAlready(String),
+    EffectNoClaimStanding(String),
+    NotAJsonObject(String),
+    NotOneJsonObject(String),
+    EventRefused(Vec<String>),
+    LifecycleRefused(Vec<String>),
+    LedgerLockHeld(Option<Duration>),
+    LedgerTorn(u64),
+    LedgerUnwritable(PathBuf),
+    NoPlatformAdapter(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FileAction {
+    Lock,
+    Append,
+    Read,
+    Replace,
+    CreateDirectory,
+}
+
+impl fmt::Display for FileAction {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            FileAction::Lock => "lock",
+            FileAction::Append => "append to",
+            FileAction::Read => "read",
+            FileAction::Replace => "replace",
+            FileAction::CreateDirectory => "create the directory",
+        })
+    }
+}
+
+const TEAM_HOME_FIX: &str = "name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home";
+const MACHINE_FIX: &str = "write one with: echo <name> > ~/.config/agent-team/machine";
+
+struct Wait(Duration);
+
+impl fmt::Display for Wait {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.0.subsec_nanos() == 0 {
+            write!(formatter, "{}s", self.0.as_secs())
+        } else {
+            write!(formatter, "{}ms", self.0.as_millis())
+        }
+    }
+}
+
+impl fmt::Display for Reason {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Reason::InvalidTaskId(text) => {
+                write!(
+                    formatter,
+                    "'{text}' is not a task id, which looks like T<n>"
+                )
+            }
+            Reason::InvalidTicketNumber(text) => write!(
+                formatter,
+                "'{text}' is not a ticket number, which is two digits"
+            ),
+            Reason::InvalidAskId(_) => formatter.write_str("an ask's id must not be empty"),
+            Reason::InvalidParkId(text) => write!(
+                formatter,
+                "'{text}' is not a park id, which looks like <kind>-<n>, kind held, blocked, waiting, paused or asked"
+            ),
+            Reason::InvalidHandoffId(text) => {
+                write!(
+                    formatter,
+                    "'{text}' is not a hand-off id, which looks like H<n>"
+                )
+            }
+            Reason::InvalidTs(text) => write!(
+                formatter,
+                "'{text}' is not a UTC time like 2026-10-22T01:00:00Z"
+            ),
+            Reason::UnknownAdapter(text) => write!(
+                formatter,
+                "'{text}' is not an adapter: door-discord, harness-claude-code or vcs-github"
+            ),
+            Reason::InvalidExternalId { adapter, id } => match adapter {
+                Adapter::DoorDiscord => write!(
+                    formatter,
+                    "'{id}' is not a {adapter} id, which is a string of digits"
+                ),
+                Adapter::HarnessClaudeCode | Adapter::VcsGithub => {
+                    write!(formatter, "a {adapter} id must not be empty")
+                }
+            },
+            Reason::NotADoor(adapter) => write!(
+                formatter,
+                "a door's reference needs a door's adapter, not {adapter}"
+            ),
+            Reason::HomeUnset => formatter.write_str(
+                "HOME names no directory, so the team's paths have no home to start from",
+            ),
+            Reason::TeamHomeUnnamed => write!(
+                formatter,
+                "neither TEAM_HOME nor ~/.config/agent-team/home names the team home; {TEAM_HOME_FIX}"
+            ),
+            Reason::TeamHomeSettingEmpty => write!(
+                formatter,
+                "the setting ~/.config/agent-team/home names no team home; {TEAM_HOME_FIX}"
+            ),
+            Reason::TeamHomeNotADirectory(path) => write!(
+                formatter,
+                "the team home {}, named by ~/.config/agent-team/home, is not a directory; {TEAM_HOME_FIX}",
+                path.display()
+            ),
+            Reason::MachineUnnamed => {
+                write!(formatter, "this machine has no team name; {MACHINE_FIX}")
+            }
+            Reason::InvalidMachineName(name) => write!(
+                formatter,
+                "~/.config/agent-team/machine names '{name}', not a lower-case kebab-case name like home-pc; {MACHINE_FIX}"
+            ),
+            Reason::LockWaitExpired { path, wait } => write!(
+                formatter,
+                "could not take the lock on {} within {}",
+                path.display(),
+                Wait(*wait)
+            ),
+            Reason::PathUnavailable {
+                action,
+                path,
+                cause,
+            } => write!(formatter, "could not {action} {}: {cause}", path.display()),
+            Reason::LineHoldsNewline(path) => write!(
+                formatter,
+                "a line appended to {} must hold no newline",
+                path.display()
+            ),
+            Reason::OutsideFakeRoot { path, root } => write!(
+                formatter,
+                "the fake platform refuses {}, which is outside its root {}",
+                path.display(),
+                root.display()
+            ),
+            Reason::UnknownTimeZone(name) => write!(
+                formatter,
+                "'{name}' is not an IANA time zone like Europe/London"
+            ),
+            Reason::InvalidScheduleTime(text) => {
+                write!(formatter, "'{text}' is not a time of day like 09:30")
+            }
+            Reason::EmptySchedule => {
+                formatter.write_str("a schedule needs at least one time of day")
+            }
+            Reason::NewerSchema { line, version } => write!(
+                formatter,
+                "line {line} is schema version {version}, newer than this team-model's {}: build the current teamd",
+                crate::upcast::CURRENT_VERSION
+            ),
+            Reason::UnreadableLine { line, problem } => {
+                write!(
+                    formatter,
+                    "line {line} does not read as an event: {problem}"
+                )
+            }
+            Reason::EffectDoneAlready(key) => write!(formatter, "effect {key} is done already"),
+            Reason::EffectNoClaimStanding(key) => {
+                write!(formatter, "effect {key} has no claim standing")
+            }
+            Reason::NotAJsonObject(input) => {
+                write!(formatter, "not a JSON object for the ledger: {input}")
+            }
+            Reason::NotOneJsonObject(input) => {
+                write!(formatter, "not one JSON object for the ledger: {input}")
+            }
+            Reason::EventRefused(problems) => {
+                write!(
+                    formatter,
+                    "refusing a ledger event: {}",
+                    problems.join("; ")
+                )
+            }
+            Reason::LifecycleRefused(problems) => write!(
+                formatter,
+                "refusing a ledger event: lifecycle: {}",
+                problems.join("; ")
+            ),
+            Reason::LedgerLockHeld(Some(wait)) => write!(
+                formatter,
+                "could not take the ledger's lock within {}",
+                Wait(*wait)
+            ),
+            Reason::LedgerLockHeld(None) => formatter.write_str("could not take the ledger's lock"),
+            Reason::LedgerTorn(byte) => write!(
+                formatter,
+                "the ledger's last line is torn at byte {byte}: append nothing until it is mended by hand"
+            ),
+            Reason::LedgerUnwritable(lock) => write!(
+                formatter,
+                "could not append the event to the ledger under its lock, {}",
+                lock.display()
+            ),
+            Reason::NoPlatformAdapter(os) => {
+                write!(formatter, "no platform adapter for {os} until step 7")
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Error {
+    pub class: Class,
+    pub reason: Reason,
+}
+
+impl Error {
+    #[must_use]
+    pub fn new(class: Class, reason: Reason) -> Self {
+        Self { class, reason }
+    }
+
+    #[must_use]
+    pub fn refused(reason: Reason) -> Self {
+        Self::new(Class::Refused, reason)
+    }
+
+    #[must_use]
+    pub fn conflict(reason: Reason) -> Self {
+        Self::new(Class::Conflict, reason)
+    }
+
+    #[must_use]
+    pub fn unavailable(reason: Reason) -> Self {
+        Self::new(Class::Unavailable, reason)
+    }
+
+    #[must_use]
+    pub fn bug(reason: Reason) -> Self {
+        Self::new(Class::Bug, reason)
+    }
+
+    #[must_use]
+    pub fn exit_code(&self) -> u8 {
+        self.class.exit_code()
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.reason.fmt(formatter)
+    }
+}
+
+impl std::error::Error for Error {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_file_action_says_its_verb() {
+        let words: Vec<String> = [
+            FileAction::Lock,
+            FileAction::Read,
+            FileAction::Replace,
+            FileAction::CreateDirectory,
+        ]
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+        assert_eq!(words, ["lock", "read", "replace", "create the directory"]);
+    }
+
+    #[test]
+    fn each_class_exits_with_its_code() {
+        let codes: Vec<(Class, u8)> = Class::ALL
+            .iter()
+            .map(|class| (*class, class.exit_code()))
+            .collect();
+        assert_eq!(
+            codes,
+            vec![
+                (Class::Refused, 1),
+                (Class::Conflict, 75),
+                (Class::Unavailable, 75),
+                (Class::Bug, 70),
+            ]
+        );
+    }
+
+    #[test]
+    fn each_constructor_gives_its_class() {
+        let reason = Reason::InvalidTaskId("T0".to_owned());
+        assert_eq!(Error::refused(reason.clone()).class, Class::Refused);
+        assert_eq!(Error::conflict(reason.clone()).class, Class::Conflict);
+        assert_eq!(Error::unavailable(reason.clone()).class, Class::Unavailable);
+        assert_eq!(Error::bug(reason.clone()).exit_code(), 70);
+        assert_eq!(Error::new(Class::Refused, reason).exit_code(), 1);
+    }
+
+    #[test]
+    fn an_error_says_its_reason_alone() {
+        let error = Error::conflict(Reason::InvalidTaskId("T0".to_owned()));
+        assert_eq!(
+            error.to_string(),
+            "'T0' is not a task id, which looks like T<n>"
+        );
+        assert_eq!(error.to_string(), error.reason.to_string());
+    }
+
+    #[test]
+    fn each_reason_says_its_words() {
+        let cases = [
+            (
+                Reason::InvalidTicketNumber("1".to_owned()),
+                "'1' is not a ticket number, which is two digits",
+            ),
+            (
+                Reason::InvalidAskId(String::new()),
+                "an ask's id must not be empty",
+            ),
+            (
+                Reason::InvalidParkId("x".to_owned()),
+                "'x' is not a park id, which looks like <kind>-<n>, kind held, blocked, waiting, paused or asked",
+            ),
+            (
+                Reason::InvalidHandoffId("H0".to_owned()),
+                "'H0' is not a hand-off id, which looks like H<n>",
+            ),
+            (
+                Reason::InvalidTs("now".to_owned()),
+                "'now' is not a UTC time like 2026-10-22T01:00:00Z",
+            ),
+            (
+                Reason::UnknownAdapter("door-slack".to_owned()),
+                "'door-slack' is not an adapter: door-discord, harness-claude-code or vcs-github",
+            ),
+            (
+                Reason::InvalidExternalId {
+                    adapter: Adapter::DoorDiscord,
+                    id: "12a".to_owned(),
+                },
+                "'12a' is not a door-discord id, which is a string of digits",
+            ),
+            (
+                Reason::InvalidExternalId {
+                    adapter: Adapter::VcsGithub,
+                    id: String::new(),
+                },
+                "a vcs-github id must not be empty",
+            ),
+            (
+                Reason::NotADoor(Adapter::HarnessClaudeCode),
+                "a door's reference needs a door's adapter, not harness-claude-code",
+            ),
+            (
+                Reason::HomeUnset,
+                "HOME names no directory, so the team's paths have no home to start from",
+            ),
+            (
+                Reason::TeamHomeUnnamed,
+                "neither TEAM_HOME nor ~/.config/agent-team/home names the team home; name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home",
+            ),
+            (
+                Reason::TeamHomeSettingEmpty,
+                "the setting ~/.config/agent-team/home names no team home; name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home",
+            ),
+            (
+                Reason::TeamHomeNotADirectory(PathBuf::from("/home/x/records")),
+                "the team home /home/x/records, named by ~/.config/agent-team/home, is not a directory; name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home",
+            ),
+            (
+                Reason::MachineUnnamed,
+                "this machine has no team name; write one with: echo <name> > ~/.config/agent-team/machine",
+            ),
+            (
+                Reason::InvalidMachineName("Home PC".to_owned()),
+                "~/.config/agent-team/machine names 'Home PC', not a lower-case kebab-case name like home-pc; write one with: echo <name> > ~/.config/agent-team/machine",
+            ),
+            (
+                Reason::LockWaitExpired {
+                    path: PathBuf::from("/r/ledger.jsonl.lock"),
+                    wait: Duration::from_secs(1),
+                },
+                "could not take the lock on /r/ledger.jsonl.lock within 1s",
+            ),
+            (
+                Reason::LockWaitExpired {
+                    path: PathBuf::from("/r/x.lock"),
+                    wait: Duration::from_millis(250),
+                },
+                "could not take the lock on /r/x.lock within 250ms",
+            ),
+            (
+                Reason::PathUnavailable {
+                    action: FileAction::Append,
+                    path: PathBuf::from("/r/ledger.jsonl"),
+                    cause: "Permission denied (os error 13)".to_owned(),
+                },
+                "could not append to /r/ledger.jsonl: Permission denied (os error 13)",
+            ),
+            (
+                Reason::LineHoldsNewline(PathBuf::from("/r/ledger.jsonl")),
+                "a line appended to /r/ledger.jsonl must hold no newline",
+            ),
+            (
+                Reason::OutsideFakeRoot {
+                    path: PathBuf::from("/etc/passwd"),
+                    root: PathBuf::from("/tmp/fake"),
+                },
+                "the fake platform refuses /etc/passwd, which is outside its root /tmp/fake",
+            ),
+            (
+                Reason::UnknownTimeZone("Mars/Olympus".to_owned()),
+                "'Mars/Olympus' is not an IANA time zone like Europe/London",
+            ),
+            (
+                Reason::InvalidScheduleTime("9:30".to_owned()),
+                "'9:30' is not a time of day like 09:30",
+            ),
+            (
+                Reason::EmptySchedule,
+                "a schedule needs at least one time of day",
+            ),
+            (
+                Reason::NewerSchema {
+                    line: 3,
+                    version: 2,
+                },
+                "line 3 is schema version 2, newer than this team-model's 1: build the current teamd",
+            ),
+            (
+                Reason::UnreadableLine {
+                    line: 4,
+                    problem: "missing ts".to_owned(),
+                },
+                "line 4 does not read as an event: missing ts",
+            ),
+            (
+                Reason::EffectDoneAlready("merge T1 pr-1".to_owned()),
+                "effect merge T1 pr-1 is done already",
+            ),
+            (
+                Reason::EffectNoClaimStanding("merge T1 pr-1".to_owned()),
+                "effect merge T1 pr-1 has no claim standing",
+            ),
+            (
+                Reason::NotAJsonObject("[1]".to_owned()),
+                "not a JSON object for the ledger: [1]",
+            ),
+            (
+                Reason::NotOneJsonObject("{} {}".to_owned()),
+                "not one JSON object for the ledger: {} {}",
+            ),
+            (
+                Reason::EventRefused(vec![
+                    "missing ts".to_owned(),
+                    "queued needs task".to_owned(),
+                ]),
+                "refusing a ledger event: missing ts; queued needs task",
+            ),
+            (
+                Reason::LifecycleRefused(vec!["a".to_owned(), "b".to_owned()]),
+                "refusing a ledger event: lifecycle: a; b",
+            ),
+            (
+                Reason::LedgerLockHeld(Some(Duration::from_secs(1))),
+                "could not take the ledger's lock within 1s",
+            ),
+            (
+                Reason::LedgerLockHeld(None),
+                "could not take the ledger's lock",
+            ),
+            (
+                Reason::LedgerTorn(812),
+                "the ledger's last line is torn at byte 812: append nothing until it is mended by hand",
+            ),
+            (
+                Reason::LedgerUnwritable(PathBuf::from("/r/ledger.jsonl.lock")),
+                "could not append the event to the ledger under its lock, /r/ledger.jsonl.lock",
+            ),
+            (
+                Reason::NoPlatformAdapter("macos".to_owned()),
+                "no platform adapter for macos until step 7",
+            ),
+        ];
+        for (reason, words) in cases {
+            assert_eq!(reason.to_string(), words);
+        }
+    }
+}

@@ -13,12 +13,18 @@
 //                                 with `env` and its output to host.log (truncated), waits up to
 //                                 20 s for it to answer, and releases the lock; a client that
 //                                 finds the lock held waits up to 25 s for the host to answer.
+//                                 Each status request waits 5 s, and one that times out is sent
+//                                 again until the wait it belongs to is spent: the first probe's
+//                                 20 s, the check after the lock is taken, 20 s of its own, and
+//                                 the polling for the host, 20 s after the spawn, 25 s while the
+//                                 lock is held; a refused token ends the client at once on the
+//                                 two probes, and is asked again in the polling.
 //                                 Throws a one-line reason: a host on another protocol ("a proto
 //                                 host of older code is running (protocol <n>); run `proto
 //                                 stop`, then retry"; with `toStop`, which `proto stop` asks, one
 //                                 on any protocol from 1, whose POST /v1/stop is the same, is
 //                                 answered), a refused token, a host that never answered (naming
-//                                 host.log), or a runtime directory refused
+//                                 host.log, and the wait), or a runtime directory refused
 //   host.pid, host.status         the host's pid, and its first /v1/status answer
 //   await host.request(method, path, body, { timeoutMs })
 //                                 one request, 30 s by default; resolves the answer's JSON, and
@@ -58,9 +64,10 @@ const pollMs = 100;
 const collectionMs = 120_000;
 
 class HostError extends Error {
-  constructor(message, status) {
+  constructor(message, status, { timedOut = false } = {}) {
     super(message);
     this.status = status;
+    this.timedOut = timedOut;
   }
 }
 
@@ -117,7 +124,7 @@ function sendOnce(paths, token, method, path, body, { timeoutMs = 30_000 } = {})
         reject(new HostError(value?.error ?? `the host answered ${response.statusCode}`, response.statusCode));
       });
     });
-    request.on("timeout", () => request.destroy(new HostError(`the host did not answer ${method} ${path} in ${Math.round(timeoutMs / 1000)} s`)));
+    request.on("timeout", () => request.destroy(new HostError(`the host did not answer ${method} ${path} in ${Math.round(timeoutMs / 1000)} s`, undefined, { timedOut: true })));
     request.on("error", reject);
     request.end(payload);
   });
@@ -139,6 +146,22 @@ async function probe(paths, { toStop = false } = {}) {
     throw new HostError(`a proto host of older code is running (protocol ${status.protocol}); run \`proto stop\`, then retry`);
   }
   return status;
+}
+
+// probe, but a request that times out is sent again until `waitMs` has passed since the first,
+// since a host that is there and busy, as on a loaded machine while it starts, answers a later
+// one; once it has passed, the reason names the whole wait and host.log, not the one try. Any
+// other error, a 401 included, ends it at once.
+async function probeWithin(paths, waitMs, options) {
+  const until = Date.now() + waitMs;
+  for (;;) {
+    try {
+      return await probe(paths, options);
+    } catch (error) {
+      if (!error.timedOut) throw error;
+      if (Date.now() > until) throw new HostError(`the host did not answer GET /v1/status: each 5 s try timed out, and it was asked again until ${waitMs / 1000} s had passed; see ${paths.log}`);
+    }
+  }
 }
 
 const alive = (pid) => {
@@ -172,21 +195,21 @@ export async function connect({ start = false, env = process.env, toStop = false
   const dir = runtimeDir(env);
   if (!checkRuntimeDir(dir, { create: start })) return null;
   const paths = runtimePaths(dir);
-  const status = await probe(paths, { toStop });
+  const status = await probeWithin(paths, startWaitMs, { toStop });
   if (status) return handle(paths, status);
   if (!start) return null;
   return handle(paths, await startHost(paths, env));
 }
 
 // Polls until the host answers, `until` passes or `gaveUp()` names a reason to stop. A refused
-// token while a host starts is asked again.
+// token while a host starts, and a request that timed out, are asked again.
 async function answering(paths, until, gaveUp = () => null) {
   for (;;) {
     try {
       const status = await probe(paths);
       if (status) return status;
     } catch (error) {
-      if (error.status !== 401) throw error;
+      if (error.status !== 401 && !error.timedOut) throw error;
     }
     const reason = gaveUp();
     if (reason) throw new HostError(reason);
@@ -232,7 +255,7 @@ async function startHost(paths, env) {
   const held = await takeLock(paths);
   if (held !== true) return held;
   try {
-    const running = await probe(paths);
+    const running = await probeWithin(paths, startWaitMs);
     if (running) return running;
     if (existsSync(paths.socket)) rmSync(paths.socket, { force: true });
     const log = openSync(paths.log, "w", 0o600);

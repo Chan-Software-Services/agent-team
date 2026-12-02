@@ -8,8 +8,9 @@
 # team holds offline. A call the lease decides is refused, could not decide at lease, when the
 # hook cannot read the lease: origin unreachable, no origin remote, no machine name, a lease
 # commit it cannot fetch or show, a lease it cannot judge, or, with origin naming this machine, a
-# lease record that exists but cannot be read. Every refusal ends with its checks line (bin/lib/guard.sh), which
-# guard_run moves to checks. home-pc holds the lease on a bare origin; laptop is the other machine.
+# lease record that exists but cannot be read. Every refusal ends with its checks line
+# (bin/lib/guard.sh), which guard_run moves to checks. home-pc holds the lease on a bare origin;
+# laptop is the other machine.
 
 load helpers/common
 
@@ -138,7 +139,7 @@ age_probe() {
 # What the hook says when it cannot read the lease for <cause>, on <machine> (home-pc), with the
 # tail <then> (waiting for GitHub): unread <cause> [<machine>] [<then>]
 unread() {
-  echo "Blocked: lease-fence cannot read the lease on origin ($1), so it cannot tell whether ${2:-home-pc} still holds it; a guard that cannot decide refuses, so ${3:-wait for GitHub to answer and do not reach it another way.}"
+  echo "Blocked: lease-fence cannot read the lease ($1), so it cannot tell whether ${2:-home-pc} still holds it; a guard that cannot decide refuses, so ${3:-wait for GitHub to answer and do not reach it another way.}"
 }
 
 # Every call the lease decides that the coordinator and the assistant make while GitHub is down,
@@ -204,13 +205,13 @@ lease_decided_refused() {
   # cached probe fetches nothing.
   jq -n --arg tip "$missing" '{checked_at: (now | floor | todate), reachable: true, tip: $tip}' >"$state/probe.json"
   reply -2
-  assert_equal "$stderr" "$(unread "its lease commit 0123456789ab could not be fetched")"
+  assert_equal "$stderr" "$(unread "origin's lease commit 0123456789ab could not be fetched")"
   assert_equal "$checks" "lease-fence checks: arguments, input, lease; could not decide at lease."
   # Origin's tip is a commit with no lease.json.
   dev=$(git -C "${TEAM_HOME:?}" rev-parse HEAD)
   jq -n --arg tip "$dev" '{checked_at: (now | floor | todate), reachable: true, tip: $tip}' >"$state/probe.json"
   coordinator_call -2 "team-post --coordinator --file q.md"
-  assert_equal "$stderr" "$(unread "its lease commit ${dev:0:12} holds no lease.json it can read")"
+  assert_equal "$stderr" "$(unread "origin's lease commit ${dev:0:12} holds no lease.json it can read")"
   # Asked afresh, origin's real tip is fetched and read: held.
   age_probe 61
   reply -0
@@ -219,7 +220,7 @@ lease_decided_refused() {
   age_probe 61
   fails_on_call jq 'no longer holds'
   reply -2
-  assert_equal "$stderr" "$(unread "its lease commit $(git -C "${BATS_TEST_TMPDIR:?}/origin/agent-team.git" rev-parse --short=12 lease) could not be judged (jq exited 5)" home-pc "report it as BLOCKED and do not reach it another way.")"
+  assert_equal "$stderr" "$(unread "origin's lease commit $(git -C "${BATS_TEST_TMPDIR:?}/origin/agent-team.git" rev-parse --short=12 lease) could not be judged (jq exited 5)" home-pc "report it as BLOCKED and do not reach it another way.")"
   assert_equal "$checks" "lease-fence checks: arguments, input, lease; could not decide at lease."
 }
 

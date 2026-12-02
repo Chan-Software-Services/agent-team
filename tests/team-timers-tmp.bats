@@ -18,6 +18,8 @@ setup() {
   sandbox
   login_off_checkout
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  # The content scanner's values files for this registry, so an alert gets past the scan.
+  scan_values_empty
   stub_reply claude '[{"id": "c0ffee00", "name": "coordinator", "status": "idle"}, {"id": "a5515700", "name": "assistant", "status": "idle"}]'
   origin=$(hold_lease home-pc)
   usage_read_now
@@ -156,11 +158,14 @@ removed $VAR_ROOT/git-template-4 (0 MB, untouched 2 h; no-mistakes)"
 @test "a team-janitor tmp still running past TEAM_TIMERS_TMP_SECONDS is stopped and fails the run" {
   fake_janitor <<'EOF'
 [[ $1 == tmp && $# == 1 ]] || { echo "team-janitor: called as $*" >&2; exit 1; }
-exec sleep 30
+echo "$$" >"$BATS_TEST_TMPDIR/janitor.pid"
+exec sleep 3000
 EOF
-  local start=$SECONDS
+  # The step is stopped when the run returns: a janitor not stopped would hold the run, and the test, for
+  # 3,000 s, past any test limit, so no stopwatch judges it and a loaded machine fails nothing.
   TEAM_TIMERS_TMP_SECONDS=1 TEAM_TIMERS_KILL_SECONDS=1 run_bin -1 team-timers run
-  ((SECONDS - start < 20))
+  [[ -s $BATS_TEST_TMPDIR/janitor.pid ]]
+  if kill -0 "$(cat "$BATS_TEST_TMPDIR/janitor.pid")" 2>/dev/null; then false; fi
   assert_equal "$(tmp_lines "$output")" "failed: timed out after 1 s"
   jq -e '.steps.tmp.reason == "timed out after 1 s"' "$state/health.json"
 }

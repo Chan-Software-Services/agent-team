@@ -186,9 +186,12 @@ builder_launch() {
     assert_equal "$left $(fold_read phase)" "$left $want"
   done
   # The contract takes phases_left as a list of whole numbers, and only that.
-  assert_equal "$(fold_read '[.[-1] | append_problems($contract; "team-merge")]')" '[]'
+  run "$TEAM_TEAMD" ledger check --writer team-merge <<<"${events[-1]}"
+  assert_equal "$status" 0
   on merged '{pr: 5, merge: "fedcba9", head: "1111111", by: "Daniel", phases_left: ["2"]}'
-  assert_contains "$(fold_read '[.[-1] | append_problems($contract; "team-merge")] | join("; ")')" "phases_left must be"
+  run "$TEAM_TEAMD" ledger check --writer team-merge <<<"${events[-1]}"
+  assert_equal "$status" 1
+  assert_contains "$output" "phases_left must be"
 }
 
 @test "after a merge, a builder launch or a ticket-done builds again and a pr is in review" {
@@ -513,7 +516,7 @@ problems() {
   assert_equal "$(problems plan-approved)" ""
   FOLD_LIB=$BATS_TEST_TMPDIR/lib
   mkdir -p "$FOLD_LIB"
-  cp "$REPO_ROOT/bin/lib/ledger.jq" "$REPO_ROOT/bin/lib/repo-moves.json" "$FOLD_LIB/"
+  cp "$REPO_ROOT/bin/lib/ledger.jq" "$REPO_ROOT/bin/lib/repo-moves.json" "$REPO_ROOT/bin/lib/stall-limits.json" "$FOLD_LIB/"
   jq '.kinds["plan-approved"].phases = ["planning", "building", "merged-part", "merged"]' "$REPO_ROOT/bin/lib/lifecycle.json" \
     >"$FOLD_LIB/lifecycle.json"
   assert_equal "$(problems plan-approved)" \

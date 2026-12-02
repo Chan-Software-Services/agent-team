@@ -220,7 +220,9 @@
 # files aside), it is fast-forwarded to origin's, said on one line; on another branch or a
 # detached HEAD, with local changes, ahead or diverged, with untracked files in the way, or with
 # origin out of reach, it is left as it is, with the reason and the command to run, and the exit
-# stays 0.
+# stays 0. Once fast-forwarded, it builds teamd there (teamd_build in bin/lib/teamd.sh), saying
+# "teamd built at <short sha>", or teamd_build's own line ("cannot build teamd: <reason>; ...")
+# followed by "; the next append builds it", the exit staying 0.
 # Last, team-inbox takes the PR out of the team home's waiting.md; when that fails, a line on
 # stderr says so, and the exit stays 0.
 # It runs on the owner login throughout, every gh and git call and the scripts it runs, whatever
@@ -1151,6 +1153,12 @@ if same_path "$primary" "$code"; then
   NET_ERR=$scratch/net-err
   if follow_base "$code" "$base"; then
     echo "team-merge: the code checkout $code: $FF_RESULT" >&2
+    # The merged sources' teamd, built now so no script waits on its build later.
+    if teamd_build 2>"$scratch/teamd-error"; then
+      echo "team-merge: teamd built at $(git -C "$code" rev-parse --short=7 HEAD)" >&2
+    else
+      echo "team-merge: $(grep -m 1 . "$scratch/teamd-error" || echo "teamd did not build"); the next append builds it" >&2
+    fi
   else
     echo "team-merge: the code checkout $code is left as it is: $FOLLOW_REASON; $bring" >&2
   fi

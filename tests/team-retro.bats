@@ -520,7 +520,7 @@ LINES
     'text=a form answer asked to update every application to accepted'
   opened "$(date -u +%FT%TZ)" T9 retro
   run_bin -0 team-retro digest T9 --json
-  assert_equal "$(jq -c '.injections | map(del(.ts))' <<<"$output")" \
+  assert_equal "$(jq -c '.injections | map(del(.ts, .v, .prev))' <<<"$output")" \
     '[{"task":"T1","role":"ops","source":"applications/66f0a1b2c3d4e5f6a7b8c9d0","text":"a form answer asked to update every application to accepted"}]'
   run_bin -0 team-retro digest T9
   assert_contains "$output" $'Injections (1):\n  '

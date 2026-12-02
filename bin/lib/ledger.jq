@@ -1,9 +1,13 @@
-# Checking ledger lines against the ledger contract (ledger-contract.json, passed as $contract),
-# and reading state from them. Used through ledger_jq in team.sh. Each *_problems def yields one
-# string per problem found.
+# Reading state from the ledger's lines, with the ledger contract (ledger-contract.json) as
+# $contract. Used through ledger_jq in team.sh. Each *_problems def yields one string per problem
+# found. The contract checks of an append and of team-log --check are teamd's (crates/teamd);
+# lifecycle_problems, transition_problems and check_lifecycle stay here beside the readers' fold,
+# lifecycle, as the oracle tests/fold-check holds teamd's lifecycle check and fold to, until step 5
+# of docs/rust-core.md.
 
 import "lifecycle" as $lifecycle;
 import "repo-moves" as $moves;
+import "stall-limits" as $stalls;
 
 # The repositories that moved owner, bin/lib/repo-moves.json, imported as data: each {from, to,
 # on}, from an owner/name compared in any case, as GitHub compares them, to spelled as GitHub
@@ -57,71 +61,8 @@ def whole_number: type == "number" and . >= 0 and . == floor;
 # Whether a value is a whole number written as a string, as a comma list or an old team-log left one.
 def whole_number_string: type == "string" and test("^[0-9]{1,15}$");
 
-# What every line must meet, legacy lines included: an object with ts, task and event.
-def line_problems:
-  if type != "object" then "not a JSON object"
-  else
-    (("ts", "task", "event") as $key | select(has($key) | not) | "missing \($key)"),
-    (select(has("ts")) | .ts | select(type != "string" or (test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$") | not))
-      | "ts must be a UTC time like 2026-10-22T01:00:00Z"),
-    (select(has("task")) | .task | select(type != "string" or (test("^T[1-9][0-9]*$") | not)) | "task must look like T<n>"),
-    (select(has("event")) | .event | select(type != "string" or . == "") | "event must be a kind's name")
-  end;
-
-# How the value breaks field <name>'s contract type (a type name, or a list of allowed strings).
-# An id is a Discord id, a string of digits, and digits any other whole number kept as one (a
-# GitHub run or job id). With $legacy (--check), an id may be a whole number too, as
-# team-log wrote one before the contract typed every Discord id (its digits are the id, since jq
-# keeps a number's literal through tostring). A list of whole numbers whose other items are whole
-# numbers written as strings, as team-log stored sent_back before the contract typed it, passes
-# with $legacy too, and check_notes names it.
-# (A parameter named $type would shadow the builtin type inside the def.)
-def type_problems($name; $want; $legacy):
-  if ($want | type) == "array" then
-    select(IN($want[]) | not) | "\($name) must be one of \($want | join(", "))"
-  elif $want == "numbers" then
-    if type != "array" then "\($name) must be a list of whole numbers, got \(type | noun)"
-    else [.[] | select(whole_number | not)] | select(. != [])
-      | select($legacy and all(.[]; whole_number_string) | not)
-      | "\($name) must be a list of whole numbers, got \(map(tojson) | join(", "))"
-    end
-  elif $want == "id" then
-    if type == "string" then select(test("^[0-9]+$") | not) | "\($name) must be a Discord id, a string of digits, got a string that is not one"
-    elif type == "number" and $legacy then select(. < 0 or . != floor) | "\($name) must be a Discord id, a string of digits, got a number that is not one"
-    else "\($name) must be a Discord id, a string of digits, got \(type | noun)" end
-  elif $want == "digits" then
-    if type == "string" then select(test("^[0-9]+$") | not) | "\($name) must be a whole number written in digits, got a string that is not one"
-    else "\($name) must be a whole number written in digits, got \(type | noun)" end
-  elif type != $want then
-    "\($name) must be \($want | noun), got \(type | noun)"
-  else empty end;
-
 # The field types a kind's line may carry: its required and optional fields, and note.
 def field_types($kind): $kind.required + ($kind.optional // {}) + {note: "string"};
-
-# What a line of a known kind must meet: its required fields present and not empty, exactly one
-# field of each of its one_of sets present and not empty, every field the contract types holding
-# that type ($legacy: as --check reads an existing line), and every field of its field_when only
-# beside the values it names.
-def kind_problems($contract; $legacy):
-  . as $line
-  | .event as $event
-  | $contract.kinds[$event] as $kind
-  | if $kind == null then "unknown event kind '\($event)'"
-    else
-      ($kind.required | keys_unsorted[] | select($line[.] == null or $line[.] == "") | "\($event) needs \(.)"),
-      (($kind.one_of // [])[] | . as $set | [.[] | select($line[.] != null and $line[.] != "")] | length
-        | (if $event | test("^[aeiou]") then "an" else "a" end) as $a
-        | if . == 0 then "\($a) \($event) needs \($set | join(" or "))"
-          elif . > 1 then "\($a) \($event) takes \($set | join(" or ")), \(if ($set | length) == 2 then "not both" else "only one" end)"
-          else empty end),
-      (field_types($kind) | to_entries[] | .key as $name | .value as $type
-        | $line[$name] | select(. != null and . != "") | type_problems($name; $type; $legacy)),
-      (($kind.field_when // {}) | to_entries[] | .key as $name | select($line[$name] != null)
-        | .value | to_entries[] | .key as $on | .value as $values
-        | select(any($values[]; . == $line[$on]) | not)
-        | "\(if $event | test("^[aeiou]") then "an" else "a" end) \($event)'s \($name) is only for \($on) \($values | join(" or ")), not \($line[$on] | tojson)")
-    end;
 
 # A value team-log was given for field $name, whose contract type is $want (null for a field the
 # contract does not type), as {value} or {problems}. A list (array, numbers) or an object that
@@ -179,24 +120,6 @@ def queued_notes:
   | (.change | numbered("change")), (.before | numbered("before"))
   | select(.n | IN($back[]) | not);
 
-# The fields of a ledger line, read raw, that the contract types as whole numbers and that hold
-# strings, as {field: [those strings]}: {} for a line that has none, is not a JSON object or is of
-# no kind the contract knows. team-log --fix-sent-back converts them, every line's, legacy too.
-def number_strings($contract):
-  (try fromjson catch null) as $line
-  | if ($line | type) != "object" or ($line.event | type) != "string" or $contract.kinds[$line.event] == null then {}
-    else [field_types($contract.kinds[$line.event]) | to_entries[] | select(.value == "numbers") | .key as $field
-        | $line[$field] | arrays | [.[] | strings] | select(. != []) | {key: $field, value: .}]
-      | from_entries end;
-
-# A ledger line, read raw, with the whole numbers number_strings finds stored as numbers, or
-# unchanged, byte for byte, when it finds none.
-def numbers_fixed($contract):
-  number_strings($contract) as $fields
-  | if $fields == {} then .
-    else fromjson | reduce ($fields | keys_unsorted[]) as $field (.; .[$field] |= map(if whole_number_string then tonumber else . end))
-      | tojson end;
-
 # The shapes team-log holds beyond the contract's types, each *_problems def yielding
 # "<value>: <problem>" lines.
 
@@ -240,57 +163,8 @@ def path_problem:
 # clean repository paths.
 def scope_problems: .[] | path_problem as $problem | "\(tojson): \($problem)";
 
-# What a line in an existing ledger must meet: legacy lines (before strict_from) only the basics.
-def check_problems($contract):
-  [line_problems] as $basic
-  | if $basic != [] then $basic[]
-    elif .ts >= $contract.strict_from then kind_problems($contract; true)
-    else empty end;
-
-# What a line in an existing ledger holds in a legacy form its contract still takes, one string
-# each: a list of whole numbers from strict_from on that holds some as strings, whose conversion
-# team-log --fix-sent-back is.
-def check_notes($contract):
-  if type == "object" and ([line_problems] == []) and .ts >= $contract.strict_from
-    and $contract.kinds[.event] != null then
-    . as $line
-    | field_types($contract.kinds[.event]) | to_entries[] | select(.value == "numbers") | .key as $name
-    | $line[$name] | arrays | [.[] | select(whole_number | not)]
-    | select(. != [] and all(.[]; whole_number_string))
-    | "\($name) holds whole numbers as strings (\(map(tojson) | join(", "))): team-log --fix-sent-back stores them as numbers"
-  else empty end;
-
 # The scripts that write a kind ($kind.writer, one name or a list), as a list.
 def writers($kind): [$kind.writer // empty] | flatten;
-
-# What an event must meet to be appended by script $writer: the basics, then that $writer is
-# one of the kind's writers and of each field_writers field it holds, then the kind's fields,
-# whatever its ts. Only the first failing step is told.
-def append_problems($contract; $writer):
-  (if type == "object" then .event else null end) as $event
-  | . as $line
-  | ([line_problems] | select(. != []))
-    // ([writers($contract.kinds[$event]) | select(. != [] and (index($writer) | not))
-        | "\($event) events are written by \(join(" or ")), not \($writer)"]
-      | select(. != []))
-    // ([$contract.kinds[$event].field_writers // {} | to_entries[]
-        | select((.key | in($line)) and .value != $writer)
-        | "\(if $event | test("^[aeiou]") then "an" else "a" end) \($event)'s \(.key) is written by \(.value), not \($writer)"]
-      | select(. != []))
-    // [kind_problems($contract; false)]
-  | .[];
-
-# The report of checking a ledger read as raw lines (jq -nR):
-# {total, bad: [{line, problems}], noted: [{line, notes}]}, noted holding the check_notes of
-# lines with no problem.
-def check_ledger($contract):
-  [inputs
-    | (if test("^\\s*$") then null else (try {value: fromjson} catch null) end) as $parsed
-    | if $parsed == null then {problems: ["not JSON"], notes: []}
-      else {problems: [$parsed.value | check_problems($contract)], notes: [$parsed.value | check_notes($contract)]} end]
-  | {total: length,
-     bad: [to_entries[] | select(.value.problems != []) | {line: (.key + 1), problems: .value.problems}],
-     noted: [to_entries[] | select(.value.problems == [] and .value.notes != []) | {line: (.key + 1), notes: .value.notes}]};
 
 # Pad a string with spaces to $width.
 def pad($width): . + ([range($width - length)] | map(" ") | add // "");
@@ -848,7 +722,7 @@ def transition_problems($e): lifecycle | lifecycle_problems($e);
 
 # The replay of a ledger read as raw lines (jq -nR) against the table, in one pass: each line that
 # is a JSON object with a task and an event checked against its task's state before it
-# (lifecycle_problems), then folded into it; any other line is check_ledger's to name. As
+# (lifecycle_problems), then folded into it; any other line is team-log --check's to name. As
 # {total (the lines), from (the table's lifecycle_from), bad: [{line, task, event, ts, problems}]}.
 def check_lifecycle:
   reduce inputs as $raw ({total: 0, tasks: {}, bad: []};
@@ -2201,19 +2075,19 @@ def park_over_findings($tasks):
       "waits on \($park.on), closed at \($closed.ts) (\($ago | duration) ago): \($park.reason // "no reason logged")";
       "do what it says (tell its holder, or launch its builder), then team-log \($task) resumed id=\($park.id)");
 
-# The stall limits, in seconds: how long a busy session's transcripts may go unwritten before
-# team-sweep calls it stalled. default, 50 minutes, so with the sweep watch's three-minute stand
-# the coordinator is woken within the hour (a full Playwright run or tests/run, up to about 33
-# minutes seen, passes); gate, 180 minutes, while a running call runs the gate, whose runs went
-# up to about 115; ci_wait, 110 minutes, while a running call runs team-ci-wait, whose deadline of
-# 90 minutes of sleeps (GitHub's rate limit slept out within it) ends it by about 100, each look's
-# reads taking a few seconds on top of its interval; ci_run, 205 minutes, while a running call
-# runs team-ci-run, which ends in that wait after at most two graces (2 minutes each, up to 5 at a
-# look interval of 300 s) and 90 minutes of sleeps through GitHub's rate limit, so by about 200;
-# interview, none (null),
-# while a running call waits on Daniel with team-thread wait. session-activity names each call's limit from its whole command. team-sweep
+# The stall limits, bin/lib/stall-limits.json imported as data, in seconds: how long a busy
+# session's transcripts may go unwritten before team-sweep calls it stalled. default, 50 minutes, so
+# with the sweep watch's three-minute stand the coordinator is woken within the hour (a full
+# Playwright run or tests/run, up to about 33 minutes seen, passes); gate, 180 minutes, while a
+# running call runs the gate, whose runs went up to about 115; ci_wait, 110 minutes, while a running
+# call runs team-ci-wait, whose deadline of 90 minutes of sleeps (GitHub's rate limit slept out
+# within it) ends it by about 100, each look's reads taking a few seconds on top of its interval;
+# ci_run, 205 minutes, while a running call runs team-ci-run, which ends in that wait after at most
+# two graces (2 minutes each, up to 5 at a look interval of 300 s) and 90 minutes of sleeps through
+# GitHub's rate limit, so by about 200; interview, none (null), while a running call waits on Daniel
+# with team-thread wait. session-activity names each call's limit from its whole command. team-sweep
 # reads the session-activity floor from default too, since no session quieter than it is stalled.
-def stall_limits: {default: 3000, gate: 10800, ci_wait: 6600, ci_run: 12300, interview: null};
+def stall_limits: $stalls::stalls[0];
 
 # A running call's stall limit: the one session-activity names for it (its limit), else default.
 def call_limit:

@@ -10,7 +10,8 @@
 # (every test is sandboxed, so files share nothing), the slowest first by tests/shards' weights:
 # one line per file as it ends, then the whole output of each file that failed, each skipped
 # test's line as "tests/<file>.bats: ok <n> <name> # skip <reason>" (a skip counts as passed),
-# and the count of tests passed. Each test has a time limit, TESTS_TEST_SECONDS (default 600, as
+# each line a passed file's test wrote to bats' fd 3 as "timing: <what it measured>" as
+# "tests/<file>.bats: timing: <what it measured>", and the count of tests passed. Each test has a time limit, TESTS_TEST_SECONDS (default 600, as
 # bats' BATS_TEST_TIMEOUT), past which bats fails it as "not ok <n> <name> # timeout after <s>s";
 # each file one, TESTS_FILE_MINUTES (default 40), past which it is stopped (timeout -k 30) as
 # "not ok tests/<name>.bats (<n>s): stopped at its <m>-minute limit", its output so far printed as a
@@ -92,13 +93,14 @@
 # times the kernel writes on files) is not run; it names each such test of the files it runs, as
 # "tests/<name>.bats: <test> # not run: tagged wall-clock", after the file lines. What the shim
 # moves and what it does not, its header says.
-# The rust part checks the Cargo workspace at the root in six steps, each printed first as
+# The rust part checks the Cargo workspace at the root in seven steps, each printed first as
 # "rust: <step>", stopping at the first that fails with "rust: <step> failed": cargo fmt --all
 # --check; cargo clippy --workspace --all-targets --locked -- -D warnings; cargo nextest run
 # --workspace --locked --no-tests=pass; cargo test --doc --workspace --locked (nextest runs no doc
-# test); cargo-deny --locked --config deny.toml check, which fetches the advisory database; and the
+# test); cargo-deny --locked --config deny.toml check, which fetches the advisory database; the
 # policy's refusal, cargo-deny --offline on tests/fixtures/rust-deny with the root's deny.toml,
-# which passes only when it fails naming refused-license and GPL-3.0-only. It first names each of
+# which passes only when it fails naming refused-license and GPL-3.0-only; and "the crate rules
+# hold", tests/crate-rules on the workspace's dependency graph. It first names each of
 # cargo, cargo-nextest and cargo-deny missing from PATH, and team-doctor, and fails. It sets
 # CARGO_BUILD_JOBS and NEXTEST_TEST_THREADS to TEAM_JOBS, else team-capacity jobs when a team home is
 # found, else neither (cargo's default, the CPU count: CI, a fresh clone), and RUSTC_WRAPPER to
@@ -106,7 +108,9 @@
 # builds in seconds; once it passes 5 minutes or 4 GiB of peak memory on home-pc, the task that sees
 # it puts it under team-heavy. With --changed, it runs only when a Rust path changed since <base>
 # (the paths bats --changed starts from): Cargo.toml, Cargo.lock, clippy.toml, deny.toml,
-# rust-toolchain.toml, tests/run, .github/workflows/ci.yml, .github/workflows/rust-macos.yml, or
+# rust-toolchain.toml, tests/run, tests/crate-rules, .github/workflows/ci.yml,
+# .github/workflows/rust-macos.yml, bin/lib/ledger-contract.json, bin/lib/lifecycle.json and
+# bin/lib/repo-moves.json (which crates generate or embed, so a hand edit runs the drift tests), or
 # anything under crates/, tests/fixtures/rust-deny/, toolkits/rust/ or
 # tests/toolkits/fixtures/rust-crate/, printing them first, and otherwise prints "rust: no Rust
 # path changed, nothing to check" and passes; --list prints those paths, one per line, and runs
@@ -491,7 +495,7 @@ parallelism() {
 }
 
 # The Rust paths (see the header), as an extended regular expression on a path from the root.
-rust_paths='^(Cargo\.toml|Cargo\.lock|clippy\.toml|deny\.toml|rust-toolchain\.toml|tests/run|\.github/workflows/(ci|rust-macos)\.yml|(crates|tests/fixtures/rust-deny|toolkits/rust|tests/toolkits/fixtures/rust-crate)/.+)$'
+rust_paths='^(Cargo\.toml|Cargo\.lock|clippy\.toml|deny\.toml|rust-toolchain\.toml|tests/(run|crate-rules)|\.github/workflows/(ci|rust-macos)\.yml|bin/lib/(ledger-contract|lifecycle|repo-moves)\.json|(crates|tests/fixtures/rust-deny|toolkits/rust|tests/toolkits/fixtures/rust-crate)/.+)$'
 
 # The changed Rust paths, one per line, sorted (see the header).
 changed_rust_paths() {
@@ -500,7 +504,7 @@ changed_rust_paths() {
   grep -E -- "$rust_paths" <<<"$paths" || (($? == 1))
 }
 
-# The Rust check's six steps in the root, each named on a line of its own first, stopping at the
+# The Rust check's seven steps in the root, each named on a line of its own first, stopping at the
 # first that fails, naming it (see the header).
 run_rust() {
   local tool missing=() count step deny_out deny_rc
@@ -541,6 +545,9 @@ run_rust() {
       "$deny_out"
     return 1
   fi
+  step='the crate rules hold'
+  echo "rust: $step"
+  "$root/tests/crate-rules" || { echo "rust: $step failed"; return 1; }
 }
 
 # One line for each bats file whose seconds in <dir>/<name>.seconds exceed both 1.5 times and
@@ -682,6 +689,13 @@ run_bats() {
   # A skipped test counts as passed, so each one is named, which a file's ok line never shows.
   for file in "$out"/*.bats; do
     grep -E '^ok [0-9]+ .* # skip( |$)' "$file" | sed "s|^|tests/${file##*/}: |" || (($? == 1))
+  done
+  # A test that measures something writes "timing: <what>" to bats' fd 3, and its line is named the
+  # same way for a file that passed, since a passing file's ok line shows no more; a failed file's
+  # output above holds it already.
+  for file in "$out"/*.bats; do
+    [[ ! -e $file.failed ]] || continue
+    grep -E '^timing: ' "$file" | sed "s|^|tests/${file##*/}: |" || (($? == 1))
   done
   [[ -z $clock ]] || wall_clock_tests "$out/files"
   echo "bats: $(cat "$out"/*.bats | grep -c '^ok ') tests passed; $failed of $(find "$out" -name '*.bats' | wc -l) files failed"

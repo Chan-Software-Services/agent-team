@@ -54,6 +54,8 @@ lease = "scripts/th-lease.sh"
 return = "scripts/th-return.sh"
 slots = [".treehouse/conv-abc123/1/conv", ".treehouse/conv-abc123/2/conv"]
 TOML
+  # The content scanner's values files for this registry, so a thread's name gets past the scan.
+  scan_values_empty
   team_origin=$(make_team_home)
   # team-thread's post answers with the thread's id, and team-close's read of it with the thread
   # archived already, so the close leaves it be; team-inbox's calls go to the fake Discord.
@@ -115,7 +117,7 @@ launch() {
 }
 
 events() {
-  jq -c --arg e "$1" 'select(.event == $e) | del(.ts)' "$TEAM_HOME/ledger.jsonl"
+  jq -c --arg e "$1" 'select(.event == $e) | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
 # The claude calls other than reading the session list.
@@ -164,7 +166,7 @@ rm 4f2a9c1e archive:2 worktrees:2"
     '{task: "T1", event: "worktree-returned", project: "home", worktree: $wt, branch: "feat/T1-work"}')"
   assert_equal "$(events closed)" "$(jq -cn --arg wt "$slot" \
     '{task: "T1", event: "closed", archive: ["tasks/T1/scratch"], returned: [$wt], kept: [], threads: ["1563000000000000001"]}')"
-  run_bin -0 team-log --check
+  check_passes_unchained
   run_bin -0 team-state T1
   assert_contains "$output" "closed"
 }
@@ -602,7 +604,7 @@ rehome_ledger() {
   [[ ! -e $slot ]]
   assert_equal "$(events worktree-returned | jq -r .worktree)" "$slot"
   assert_equal "$(events opened | jq -r .worktree)" "/home/someone/slots/home/1"
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "a task whose worktree moved on another machine's resume closes the slot it moved to" {
@@ -621,7 +623,7 @@ rehome_ledger() {
   assert_equal "$(cat "$TEAM_HOME/tasks/T1/scratch/spec.md")" "spec"
   [[ ! -e $slot ]]
   assert_equal "$(events worktree-returned | jq -r .worktree)" "$slot"
-  run_bin -0 team-log --check
+  check_passes_unchained
   stub_reply claude "[]"
   run_bin -0 team-state T1 --json
   assert_equal "$(jq -c .worktrees <<<"$output")" "$(jq -cn --arg wt "$slot" \
@@ -1298,7 +1300,7 @@ $conv_wt"
   assert_equal "$(events closed)" "$(jq -cn --arg h "$home_wt" --arg c "$conv_wt" \
     '{task: "T1", event: "closed", archive: ["tasks/T1/scratch", "tasks/T1/scratch-conv"], returned: [$h, $c], kept: [],
       threads: ["1563000000000000001"]}')"
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "the task's wip/<project>/T<n> snapshots are deleted on the team home's origin and in each primary checkout once its worktrees are returned" {
@@ -1617,7 +1619,7 @@ rm 7c7c7c7c archive:3 worktrees:3"
   assert_equal "$(events worktree-returned)" "$(jq -cn --arg wt "$twt" \
     '{task: "T1", event: "worktree-returned", project: "home", worktree: $wt, branch: "feat/T1-work--03", ticket: "03"}')"
   assert_equal "$(events closed)" ""
-  run_bin -0 team-log --check
+  check_passes_unchained
   run_bin -0 --separate-stderr team-state T1 --json
   assert_equal "$(jq -c '[.worktrees[] | select(.returned | not) | .worktree]' <<<"$output")" "$(jq -cn --arg wt "$wt" '[$wt]')"
 }
@@ -1798,7 +1800,7 @@ rm 8d8d8d8d"
     '{task: "T1", event: "worktree-returned", project: "home", worktree: $wt, branch: "feat/T1-work"},
      {task: "T1", event: "worktree-returned", project: "home", worktree: $twt, branch: "feat/T1-work--03", ticket: "03"}' | jq -c .)"
   [[ -f $TEAM_HOME/tasks/T1/scratch--03/tickets/03-t.md ]]
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "the close counts a ticket head a squash-merged PR of the task branch holds as landed" {
@@ -2080,7 +2082,7 @@ feat/T1-work--x
 feat/T10-work--03
 main"
   assert_equal "$(events closed | jq -c .returned)" "$(jq -cn --arg wt "$wt" --arg twt "$twt3" '[$wt, $twt]')"
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "the close with no ticket branch on origin says nothing of origin's" {
@@ -2124,7 +2126,7 @@ threaded_task() {
   assert_contains "$stderr" "team-close: archived T1's thread 1563000000000000001"
   assert_contains "$stderr" "team-close: keeps T1's interview thread 1563000000000000702 in view: its last message is 2 h old, under a day; the heartbeat archives it once the rule allows (team-thread archive)"
   assert_equal "$(archived_threads)" "1563000000000000001"
-  run_bin -0 team-log --check
+  check_passes_unchained
 
   # The heartbeat's pass finds the one kept, still under a day: nothing more is archived.
   run_bin -0 team-thread archive

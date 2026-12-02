@@ -676,7 +676,7 @@ land_log() {
   cat "$HOME/.local/state/agent-team/merge/land/owner/proj/5.log" 2>/dev/null || true
 }
 kind_events() {
-  jq -c --arg kind "$1" 'select(.event == $kind) | del(.ts)' "$TEAM_HOME/ledger.jsonl" 2>/dev/null || true
+  jq -c --arg kind "$1" 'select(.event == $kind) | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl" 2>/dev/null || true
 }
 
 @test "each look that did not post agent-review is logged with the trial commit, the step, the exit and the reason line" {

@@ -54,6 +54,8 @@ lease = "scripts/th-lease.sh"
 return = "scripts/th-return.sh"
 slots = [".treehouse/conv-abc123/1/conv", ".treehouse/conv-abc123/2/conv"]
 TOML
+  # The content scanner's values files for this registry, so a thread's name gets past the scan.
+  scan_values_empty
   team_origin=$(make_team_home laptop)
   stub_reply curl '{"id":"1563000000000000001"}'
 }
@@ -265,7 +267,7 @@ restored_from() {
 
   run_bin -0 --separate-stderr team-open --task T1 --resume home
   assert_equal "$(jq -c . <<<"$output")" "$(facts home "$branch" "$wt" "$head" "$wt" '"tasks/T1/scratch"')"
-  assert_equal "$(events rehomed | jq -c 'del(.ts)')" "$(jq -cn --arg b "$branch" --arg wt "$wt" \
+  assert_equal "$(events rehomed | jq -c 'del(.ts, .v, .prev)')" "$(jq -cn --arg b "$branch" --arg wt "$wt" \
     '{task: "T1", event: "rehomed", project: "home", branch: $b, worktree: $wt, machine: "laptop"}')"
   assert_equal "$(events worktree-moved)" ""
   stub_reply claude '[]'
@@ -289,7 +291,7 @@ restored_from() {
   assert_equal "$(git -C "${moved:?}" rev-parse HEAD)" "$head"
   assert_equal "$(git -C "${wt:?}" rev-parse --abbrev-ref HEAD)" "feat/T2-other"
   restored_from "$moved/.scratch/task" scratch
-  assert_equal "$(events worktree-moved | jq -c 'del(.ts)')" "$(jq -cn --arg b "$branch" --arg from "$wt" --arg wt "$moved" \
+  assert_equal "$(events worktree-moved | jq -c 'del(.ts, .v, .prev)')" "$(jq -cn --arg b "$branch" --arg from "$wt" --arg wt "$moved" \
     '{task: "T1", event: "worktree-moved", project: "home", branch: $b, from: $from, worktree: $wt, machine: "laptop"}')"
   run_bin -0 team-log --check
 
@@ -914,9 +916,9 @@ ls-remote owner-login"
   assert_equal "$(jq -c . <<<"$output")" "$(ticket_facts "$wt" "$thead" "$twt")"
   assert_equal "$(git -C "${wt:?}" rev-parse --abbrev-ref HEAD)" "$tbranch"
   restored_from "$wt/.scratch/task" scratch--02
-  assert_equal "$(events worktree-moved | jq -c 'del(.ts)')" "$(jq -cn --arg b "$tbranch" --arg from "$twt" --arg wt "$wt" \
+  assert_equal "$(events worktree-moved | jq -c 'del(.ts, .v, .prev)')" "$(jq -cn --arg b "$tbranch" --arg from "$twt" --arg wt "$wt" \
     '{task: "T1", event: "worktree-moved", project: "home", branch: $b, from: $from, worktree: $wt, machine: "laptop", ticket: "02"}')"
-  run_bin -0 team-log --check
+  check_passes_unchained
   stub_reply claude '[]'
   run_bin -0 team-state T1 --json
   assert_equal "$(jq -c '.worktrees | map({branch, worktree, ticket})' <<<"$output")" "$(jq -cn --arg b "$branch" --arg tb "$tbranch" \
@@ -937,14 +939,14 @@ ls-remote owner-login"
   assert_contains "$output" " | not re-homed: home on laptop: no slot; home--02 on laptop: no wip ref"
 
   run_bin -0 --separate-stderr team-open --task T1 --resume home --ticket 02
-  assert_equal "$(events rehomed | jq -c 'del(.ts)')" "$(jq -cn --arg b "$tbranch" --arg wt "$twt" \
+  assert_equal "$(events rehomed | jq -c 'del(.ts, .v, .prev)')" "$(jq -cn --arg b "$tbranch" --arg wt "$twt" \
     '{task: "T1", event: "rehomed", project: "home", branch: $b, worktree: $wt, machine: "laptop", ticket: "02"}')"
   run_bin -0 team-state T1 --json
   assert_equal "$(jq -c '.rehome_failures | map([.project, .ticket])' <<<"$output")" '[["home",null]]'
 
   # The task's own worktree logs its own rehomed, with no ticket, which clears the last.
   run_bin -0 --separate-stderr team-open --task T1 --resume home
-  assert_equal "$(events rehomed | jq -c 'del(.ts) | [.branch, .ticket]')" "$(printf '%s\n' "[\"$tbranch\",\"02\"]" "[\"$branch\",null]")"
+  assert_equal "$(events rehomed | jq -c 'del(.ts, .v, .prev) | [.branch, .ticket]')" "$(printf '%s\n' "[\"$tbranch\",\"02\"]" "[\"$branch\",null]")"
   run_bin -0 team-state T1 --json
   assert_equal "$(jq -c .rehome_failures <<<"$output")" '[]'
   run_bin -0 --separate-stderr team-open --task T1 --resume home --ticket 02

@@ -38,7 +38,7 @@ hook() {
 
 # The ledger's denied lines, without their ts.
 denied_lines() {
-  jq -c 'select(.event == "denied") | del(.ts)' "$TEAM_HOME/ledger.jsonl"
+  jq -c 'select(.event == "denied") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
 @test "a classifier denial appends one denied line with the rule's label, and none of the tool's input" {
@@ -151,7 +151,7 @@ mcp__prod-write__update: Production Deploy"
   assert_equal "$(jq -c '.hooks.PermissionDenied' "$REPO_ROOT/settings/worker.json")" \
     '[{"hooks":[{"type":"command","command":"@TEAM_CODE@/bin/hooks/denial-log","args":[],"timeout":10}]}]'
   [[ -x $REPO_ROOT/bin/hooks/denial-log ]]
-  assert_equal "$(jq -c '.kinds.denied.writer' "$REPO_ROOT/bin/lib/ledger-contract.json")" '["team-log","denial-log"]'
+  assert_equal "$(jq -c '.kinds.denied.writer' "$REPO_ROOT/bin/lib/ledger-contract.json")" '["team-log","denial-log","content-scan","reply-scan"]'
   run_bin -0 hooks/denial-log --help
   assert_contains "$output" "PermissionDenied"
 }

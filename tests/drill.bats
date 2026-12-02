@@ -43,6 +43,8 @@ toolkits = []
 provider = "git"
 slots = ["slots/home/1", "slots/home/2"]
 TOML
+  # The content scanner's values files for this registry, so a thread's name gets past the scan.
+  scan_values_empty
   printf 'ledger.jsonl.lock\n' >"$TEAM_HOME/.gitignore"
   # The team's Claude config, captured earlier: each machine has it, or applies it on resume.
   mkdir -p "$TEAM_HOME/machine/claude" "$HOME/.claude"
@@ -143,7 +145,7 @@ home_pc_sessions() {
 
 # The ledger's events of <kind> on <machine>'s team home, compact, without their times.
 events_of() {
-  jq -c --arg kind "$1" 'select(.event == $kind) | del(.ts)' "$2/ledger.jsonl"
+  jq -c --arg kind "$1" 'select(.event == $kind) | del(.ts, .v, .prev)' "$2/ledger.jsonl"
 }
 
 # The report the last team-resume wrote, as its report line names it: reported

@@ -13,6 +13,8 @@ setup() {
 {"ts":"2026-10-01T10:00:02Z","task":"T7","event":"thread","discord_thread":"2222"}
 LEDGER
   echo "Which of the two sign-in limits stays?" >"$BATS_TEST_TMPDIR/q.md"
+  # The registry and the content scanner's values files, so a post gets past the scan.
+  scan_registry
   discord_posts
 }
 
@@ -65,6 +67,7 @@ TOML
 {"ts":"2026-10-01T10:00:04Z","task":"T17","event":"interview-thread","discord_thread":"6666"}
 LEDGER
   echo "Tile 1 is the bar as it is, tile 2 the new one." >"$IMAGES/q.md"
+  scan_values_empty
 }
 
 # A PNG at <path>, of <size> bytes when given (a sparse file, which the stub curl never reads):
@@ -98,7 +101,7 @@ as_planner() {
 
 # The ledger's lines of <kind>, with no ts, one per line: logged <kind>
 logged() {
-  jq -c --arg kind "$1" 'select(.event == $kind) | del(.ts)' "$TEAM_HOME/ledger.jsonl"
+  jq -c --arg kind "$1" 'select(.event == $kind) | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
 # A ledger line for an image message <id> of <task> in <thread>: image_line <task> <thread> <id>
@@ -317,6 +320,8 @@ run_of() {
   assert_equal "$(stub_calls curl | wc -l)" "1"
 
   make_machine laptop
+  # The holder's own registry and content scanner's values files, as any machine that posts has.
+  on_machine laptop scan_registry
   steal_lease laptop home-pc
   rm "$HOME/.local/state/agent-team/probe.json"
   run_bin -1 team-post T7 --file "$BATS_TEST_TMPDIR/q.md"
@@ -391,6 +396,51 @@ EOF
   : >"$HOME/.claude/channels/discord/.env"
   run_bin -1 team-post T7 --file "$BATS_TEST_TMPDIR/q.md"
   assert_equal "$output" "team-post: no DISCORD_BOT_TOKEN in ~/.claude/channels/discord/.env"
+  assert_equal "$(stub_calls curl)" ""
+}
+
+@test "a post the content scanner refuses sends nothing, its checks line last, and a refusal on an open task is logged" {
+  printf 'The key is %s, paste it in.\n' "$(secret_for github-token)" >"$BATS_TEST_TMPDIR/leak.md"
+  run_bin -1 --separate-stderr team-post T7 --file "$BATS_TEST_TMPDIR/leak.md"
+  assert_equal "$output" ""
+  assert_equal "${stderr_lines[-1]}" "content-scan checks: arguments, input, secrets; refused at secrets:github-token."
+  run_bin -1 --separate-stderr team-post --coordinator --file "$BATS_TEST_TMPDIR/leak.md"
+  assert_equal "${stderr_lines[-1]}" "content-scan checks: arguments, input, secrets; refused at secrets:github-token."
+  assert_equal "$(stub_calls curl)" ""
+  # Neither T7 of the setup, which the ledger shows no open, nor a #coordinator post is logged.
+  assert_equal "$(jq -c 'select(.event == "denied")' "$TEAM_HOME/ledger.jsonl")" ""
+
+  # A post on an open task is logged as one denied event, the scan's surface team-post.
+  interview_task
+  printf 'Ask %s about it.\n' "$(secret_for slack-token)" >"$IMAGES/leak.md"
+  AGENT_TEAM_ROLE=planner AGENT_TEAM_TASK=T7 run_bin -1 --separate-stderr team-post T7 --thread interview --file "$IMAGES/leak.md"
+  assert_equal "${stderr_lines[-1]}" "content-scan checks: arguments, input, secrets; refused at secrets:slack-token."
+  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(jq -c 'select(.event == "denied") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
+    '{"task":"T7","event":"denied","role":"planner","what":"team-post","why":"content-scan refused at secrets:slack-token"}'
+
+  # An image's name goes with the post as its file name, so it is scanned with the text.
+  jq -n '{schema: "team-owner-details/1", details: [{id: "name", kind: "text", value: "Zed Quill"}]}' \
+    >"$HOME/.config/agent-team/owner-details.json"
+  png "$IMAGES/Zed Quill.png"
+  run_bin -1 --separate-stderr team-post T7 --thread interview --file "$IMAGES/q.md" --attach "$IMAGES/Zed Quill.png"
+  assert_equal "${stderr_lines[-1]}" "content-scan checks: arguments, input, secrets, owner; refused at owner:name."
+  assert_equal "$(stub_calls curl)" ""
+}
+
+@test "a content scanner that fails in any way refuses the post, exit 1 and nothing sent" {
+  guard_sandbox
+  copy_bin "$BATS_TEST_TMPDIR/bin"
+  # The copy's content-scan is a hard link to the run's shared copy, so it is removed, not written.
+  rm -f "$BATS_TEST_TMPDIR/bin/lib/content-scan"
+  printf '#!/usr/bin/env bash\necho "content-scan: killed" >&2\nexit 9\n' >"$BATS_TEST_TMPDIR/bin/lib/content-scan"
+  chmod +x "$BATS_TEST_TMPDIR/bin/lib/content-scan"
+  run --separate-stderr "$BATS_TEST_TMPDIR/bin/team-post" T7 --file "$BATS_TEST_TMPDIR/q.md"
+  assert_equal "$status" 1
+  assert_equal "$output" ""
+  assert_equal "$stderr" "content-scan: killed"
+  run --separate-stderr "$BATS_TEST_TMPDIR/bin/team-post" --coordinator --file "$BATS_TEST_TMPDIR/q.md"
+  assert_equal "$status" 1
   assert_equal "$(stub_calls curl)" ""
 }
 

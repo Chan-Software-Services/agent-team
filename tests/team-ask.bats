@@ -19,6 +19,8 @@ LEDGER
   echo '{"dmPolicy": "allowlist", "allowFrom": ["757"], "groups": {}, "pending": {}}' \
     >"$HOME/.claude/channels/discord/access.json"
   printf '\n  Which of the two sign-in limits stays?  \n\nFive tries a minute, or ten an hour.\n' >"$BATS_TEST_TMPDIR/q.md"
+  # The registry and the content scanner's values files, so a question gets past the scan.
+  scan_registry
   discord_posts
   inbox_discord
 }
@@ -51,7 +53,7 @@ channels() {
 
 # The ledger's events after the setup's, without their ts.
 logged() {
-  tail -n +7 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts)'
+  tail -n +7 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)'
 }
 
 @test "an ask posts the question in the thread and a ping in #coordinator, logs question and asked, which parks the task, and prints the ids" {
@@ -220,6 +222,49 @@ https://discord.com/api/v10/channels/1562486564871995482/messages"
 team-ask: the question was not posted, so nothing is logged"
   assert_equal "$(stub_calls curl)" ""
   assert_equal "$(logged)" ""
+}
+
+# Made-up real-data markers of the registry's conventioner, for the content scanner: scan_markers
+scan_markers() {
+  echo '{"schema": "team-real-data-markers/1", "markers": [{"id": "vendor-1", "kind": "text", "value": "Larkspur Catering"}, {"id": "orchard", "kind": "text", "value": "fenwick"}]}' \
+    >"$TEAM_HOME/projects/conventioner/real-data-markers.json"
+}
+
+@test "a question the content scanner refuses is posted nowhere, and only the scan's denial is logged" {
+  printf 'Is %s still the key to use?\n' "$(secret_for aws-access-key)" >"$BATS_TEST_TMPDIR/leak.md"
+  run_bin -1 --separate-stderr team-ask T7 key --file "$BATS_TEST_TMPDIR/leak.md" --from planner
+  assert_equal "$output" ""
+  assert_equal "${stderr_lines[-1]}" "content-scan checks: arguments, input, secrets; refused at secrets:aws-access-key."
+  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(logged)" '{"task":"T7","event":"denied","role":"owner","what":"team-ask","why":"content-scan refused at secrets:aws-access-key"}'
+  assert_equal "$(waiting_items_shown)" ""
+}
+
+@test "an ops question naming a real-data marker is refused, with no exception for ops, and asks again by an id" {
+  scan_markers
+  printf 'Void the open order of larkspur   CATERING?\n\nfilter {_id: 1187}\n' >"$BATS_TEST_TMPDIR/ops.md"
+  run_bin -1 --separate-stderr team-ask T7 void --file "$BATS_TEST_TMPDIR/ops.md" --from ops
+  assert_equal "$output" ""
+  assert_equal "$(tail -n 2 <<<"$stderr")" "Blocked: the post holds a real-data marker of project conventioner (vendor-1); refer to the record by an id or a count instead, and post again.
+content-scan checks: arguments, input, secrets, owner, real-data; refused at real-data:conventioner."
+  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(logged | jq -r '[.event, .what, .why] | join(" ")')" "denied team-ask content-scan refused at real-data:conventioner"
+
+  # The same question by the record's id is asked.
+  printf 'Void the open order 1187?\n' >"$BATS_TEST_TMPDIR/ops.md"
+  run_bin -0 team-ask T7 void --file "$BATS_TEST_TMPDIR/ops.md" --from ops
+  assert_equal "$(channels)" "2222
+1562486564871995482"
+}
+
+@test "the scan reads the question as posted, its --script lines included" {
+  scan_markers
+  mkdir -p "$TEAM_HOME/tasks/T7/scripts/fenwick"
+  printf 'echo fixing\n' >"$TEAM_HOME/tasks/T7/scripts/fenwick/fix.sh"
+  run_bin -1 --separate-stderr team-ask T7 fix --file "$BATS_TEST_TMPDIR/q.md" --script "$TEAM_HOME/tasks/T7/scripts/fenwick/fix.sh"
+  assert_equal "${stderr_lines[-1]}" "content-scan checks: arguments, input, secrets, owner, real-data; refused at real-data:conventioner."
+  assert_contains "$stderr" "(orchard)"
+  assert_equal "$(stub_calls curl)" ""
 }
 
 @test "a refused question posts no ping and logs nothing" {

@@ -439,7 +439,7 @@ launched T7-builder-05 c0000004"
   git -C "$(ticket_wt 04)" merge-base --is-ancestor "$m3" HEAD
   git -C "${wt:?}" merge-base --is-ancestor "$h2" HEAD
   git -C "${wt:?}" merge-base --is-ancestor "$h3" HEAD
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "cap 1's --fill refused on a held task branch still says which built tickets wait, changing nothing" {
@@ -526,6 +526,69 @@ launched T7-builder-02 c0000003
 $(ask_line 02 c0000003 "$merge_tip")
 tickets 02, 03 are built and not on feat/T7-toil, so no ticket of phase 2 is launched in proj until each is: 02 is asked now, the rest in turn"
   assert_equal "$(bg_calls | wc -l)" 3
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
+
+# built_free: T7 after two_phases with 02 built (its DONE sent) and phase 1 merged, so the task
+# branch is free and --fill is to ask 02's builder; 02's worktree is tw2.
+built_free() {
+  two_phases
+  h2=$(built 02 two.txt)
+  tw2=$(ticket_wt 02)
+  run_bin -0 team-next T7 -- "T7 DONE 02 $h2 two"
+  merge_phase_one
+}
+
+@test "--fill names the command that brings back a built ticket's worktree gone from this machine, and launches nothing" {
+  local h2 tw2
+  built_free
+  rm -rf "${tw2:?}"
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_contains "$output" "ticket 02's worktree $tw2 is not on this machine: run team-open --task T7 --resume proj --ticket 02, then team-next T7 --fill again"
+  assert_contains "$output" "ticket 02 is built and not on feat/T7-toil, so no ticket of phase 2 is launched in proj until it is"
+  [[ $output != *"send to T7-builder-02"* ]]
+  assert_equal "$(bg_calls | wc -l)" 2
+}
+
+@test "--fill says a built ticket has no builder to ask, and names what to do, when the ledger holds no builder launch for it" {
+  local h2 tw2
+  built_free
+  jq -c 'select(.event != "launch" or .role != "builder" or .ticket != "02")' "$TEAM_HOME/ledger.jsonl" >"$BATS_TEST_TMPDIR/ledger"
+  cp "$BATS_TEST_TMPDIR/ledger" "$TEAM_HOME/ledger.jsonl"
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_contains "$output" "ticket 02 has no builder to ask: merge its branch into feat/T7-toil in $wt, then run team-close T7 --ticket 02"
+  [[ $output != *"send to T7-builder-02"* ]]
+  assert_equal "$(bg_calls | wc -l)" 2
+}
+
+@test "--fill refuses to ask a built ticket's builder to merge a task branch that is not in the task worktree" {
+  local h2 tw2
+  built_free
+  git -C "${wt:?}" checkout -q --detach
+  git -C "${wt:?}" branch -D -q feat/T7-toil
+  run_bin -1 --separate-stderr team-next T7 --fill
+  assert_contains "$stderr" "the task branch feat/T7-toil is not in $wt, so ticket 02's builder is not asked to merge it"
+}
+
+@test "a built ticket's DONE at cap 1 logs its events, then the fill's refusal ends it, exit 1, and a rerun ends the same" {
+  local h2 h3 held
+  two_phases
+  h2=$(built 02 two.txt)
+  run_bin -0 team-next T7 -- "T7 DONE 02 $h2 two"
+  # The cap lowered to 1, and a ready ticket added: 03's builder was running, so 05 would go into the
+  # held task worktree.
+  event plan-approved '{by: "Daniel", parallel: "1"}'
+  ticket 05-fifth "Blocked by: None" "Phase: 2"
+  h3=$(built 03 three.txt)
+  held="phase 1 has not merged in proj, and holds the branch until it does"
+  run_bin -1 --separate-stderr team-next T7 -- "T7 DONE 03 $h3 three"
+  assert_contains "$output" "logged ticket-done ticket=03 commits=[\"$h3\"] note=three"
+  assert_contains "$output" "logged done role=builder session=c0000002"
+  assert_contains "$stderr" "team-next: phase 2 waits: $held; the task worktree $wt is on that branch, so no ticket of phase 2 is launched there: once it has merged, run team-next T7 --fill again"
+  assert_equal "$(bg_calls | wc -l)" 2
+  run_bin -1 --separate-stderr team-next T7 -- "T7 DONE 03 $h3 three"
+  assert_contains "$output" "already logged ticket-done ticket=03 commits=[\"$h3\"] note=three"
+  assert_contains "$stderr" "phase 2 waits: $held"
+  assert_equal "$(bg_calls | wc -l)" 2
+}

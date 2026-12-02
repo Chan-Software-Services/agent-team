@@ -16,6 +16,8 @@ setup() {
   sandbox
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   stack_project shop
+  # The content scanner's values files for the registry, so a post gets past the scan.
+  scan_values_empty
   docker_stub "$STACK_WORKTREE"
   capacity_room $((16 * 1073741824))
   task_events T22 "$STACK_WORKTREE" 5555

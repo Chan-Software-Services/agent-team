@@ -107,7 +107,7 @@ commit() {
 
 # The ledger's T7 lines from the n-th on, without ts.
 logged_from() {
-  tail -n +"$1" "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts)'
+  tail -n +"$1" "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)'
 }
 
 # What a refusal must leave as it was: the ledger, the task's files and the claude calls but its
