@@ -121,10 +121,9 @@
 # for the built tickets (above) and returns done tickets' worktrees (below), and ends, exit 1,
 # "phase <p> waits: <why>; the task worktree <worktree> is on that branch, so no ticket of phase <p>
 # is launched there: once it has merged, run team-next T<n> --fill again".
-# A DONE <NN>'s hand-off launches a ready ticket as it does, so it is refused the same way: a ticket
-# worktree builder's DONE, or one with a built ticket in the phase, after the message's events are
-# logged (a rerun of the message ends the same, "already logged ...", exit 1); a task worktree
-# builder's DONE with none built, before anything is logged.
+# A DONE <NN>'s hand-off launches a ready ticket as it does, so it is refused the same way, after the
+# message's events are logged (a rerun of the message ends the same, "already logged ...", exit 1),
+# and the --fill it names then takes the DONE's ticket as done.
 # With a cap above 1, each ready ticket is launched in number order while fewer than the cap run, one
 # with no Touches: line only when none runs and nothing beside it once it does: team-open --task
 # T<n> --ticket NN (a ticket worktree, which a rerun reuses),
@@ -2401,11 +2400,14 @@ else
   template=builder-ticket name=build-$chosen_ticket sets=(--set "ticket=$chosen_ticket")
   project=$chosen_project
   # With cap 1 this launch is the fill's, so it is refused as the fill's is: the ticket chosen may
-  # be of another project than the sender's, whose task branch takes none of its phase yet.
-  tickets=$(task_tickets) || exit
-  events=$(task_event_array "$task")
+  # be of another project than the sender's, whose task branch takes none of its phase yet. The
+  # message's events are logged first, as on the routes that reach the fill, so the --fill the
+  # refusal names takes the sender's ticket as done.
   phase_wait=$(task_worktree_held "$project" "$chosen_phase" "$tickets") || exit
-  [[ -z $phase_wait ]] || die "$phase_wait"
+  if [[ -n $phase_wait ]]; then
+    log_events
+    die "$phase_wait"
+  fi
 fi
 [[ -n $project ]] || die "the sending builder's launch names no project, so the deliverer has none"
 worktree=$(project_worktree "$project") || exit
