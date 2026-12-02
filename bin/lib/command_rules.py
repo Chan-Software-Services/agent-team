@@ -19,25 +19,24 @@ and flock with its file, their options and env's assignments, into the substitut
 arithmetic, and into the strings a shell's -c, eval, trap's action, su's and script's -c, env -S,
 flock -c, watch and parallel, and find -exec run, a shell's script file and what source or .
 reads among them, by its name.
-For each row of the table in order, and each command in the walk's order, the first command a row
-refuses ends the walk (decode-unread reads the call's text once, in its place in the order): it
-prints one JSON line, {"rule": <id>, "reason": <text>, "allowed": <text or null>, "where": <text
-or null>}, the reason being the text command-guard puts after "Blocked by command-guard: ", and
-the allowed way the row's, or one a delete row's refusal names of its own (a relative path read
-from a cd's directory), null for every row but force-push, docker-run, team-home-git,
-decode-unread and the kill and delete rows; where, for a call of more than one line, "It stands
-on line <n> of the call: <the line>", the first line whose own walk runs the refused command (for
-decode-unread, the line its decoder stands on), else the first holding each of its words (one
-outside a heredoc's body first), and, after a heredoc's closing line, "; the heredoc opened on
-line <n> (<its operator and marker>) ended at line <n>, so Bash runs the lines after it as
-commands", with ", and line <n> is <marker> again: that heredoc may have ended earlier than you
-meant" when a later line is its closing line again, ending in a full stop; null for a call of one
-line, or when no line of it holds the refused command. It prints nothing when no row refuses, and
-exits 0 either way. Any error of its own exits 1 with one line on stderr, "command_rules.py:
-<ErrorType>: <message>", or "<row id>: <ErrorType>: <message>" when a row raised, so the hook
-refuses: a guard that cannot decide refuses. A RecursionError's message names Python's recursion
-limit, which its own does not: "RecursionError: a reading nested deeper than Python's recursion
-limit of <n> frames".
+For each row of the table in order, and each command in the walk's order, the first command a
+row refuses ends the walk: it prints one JSON line, {"rule": <id>, "reason": <text>, "allowed":
+<text or null>, "where": <text or null>}, the reason being the text command-guard puts after
+"Blocked by command-guard: ",
+and the allowed way the row's, or one a delete row's refusal names of its own (a relative path
+read from a cd's directory), null for every row but force-push, docker-run, team-home-git,
+decode-unread and the kill and delete rows; where, for a call of more than one line, "It stands on
+line <n> of the call: <the line>", the first line whose own walk runs the refused command, else the
+first holding each of its words (one outside a heredoc's body first), and, after a heredoc's closing
+line, "; the heredoc opened on line <n> (<its operator and marker>) ended at line <n>, so Bash runs
+the lines after it as commands", with ", and line <n> is <marker> again: that heredoc may have ended
+earlier than you meant" when a later line is its closing line again, ending in a full stop; null for
+a call of one line, or when no line of it holds the refused command. It prints nothing when no row
+refuses, and exits 0 either way. Any error of its own exits 1 with one line on stderr,
+"command_rules.py: <ErrorType>: <message>", or "<row id>: <ErrorType>: <message>" when a row raised,
+so the hook refuses: a guard that cannot decide refuses. A RecursionError's message names Python's
+recursion limit, which its own does not: "RecursionError: a reading nested deeper than Python's
+recursion limit of <n> frames".
 
 A command's name is its first word's basename, its quotes removed, so a path or a quoted name is
 the name; and as a reading of where a command starts took it, a word past a wrapper's options
@@ -164,25 +163,24 @@ The rows, in order:
     worktree and the job tmp, of either of them, the worktree's .scratch/task or a directory
     holding one, of a repository's .git, of a variable the command leaves empty, by a find with no
     start path, and of a path the guard cannot read before it runs, each naming its allowed way.
-  decode-unread, for every session but the assistant: a call whose text, with its line
-    continuations, quotes and backslashes removed, its $'...' escapes decoded and its unquoted
-    brace lists and ranges expanded ($'\\x62ash' and {bash,} are bash), names a base64 decoder
-    anywhere and anything that runs code anywhere, read from that text alone with no walk, so a
-    mention in a comment, a commit message or a search counts, and a decoder and a shell in
-    unrelated commands do too.
-    A decoder: base64 or gbase64, by any path, with, before any --, -d, -D, a short cluster
-    holding either before a letter that takes a value (-w, -b, -o; -id and -idw0 among them) or a
-    prefix of --decode; basenc with the same, whatever its encoding; openssl base64, or any
-    openssl command with -a or -base64, with -d, each spelled with one dash or two. What runs
-    code: a shell (bash, sh, zsh, dash, ksh) by any path, eval, source, trap, exec, watch, -c,
-    --command, find's -exec and -execdir, git's --exec, env -S or --split-string; and where a
-    command starts (past assignments and the wrappers nohup, env, sudo, doas, setsid, nice,
-    ionice, timeout, stdbuf, command, builtin, time, xargs, parallel and flock), ., a word starting
-    with $ or a backtick, or a path outside /bin, /sbin, /usr/bin and /usr/sbin that is no
-    decoder's. It decodes nothing, so it refuses whatever the text decodes to. Reason: the guard
-    does not read the decoded text, so it cannot judge what the call runs (<the decoder's command>
-    beside <the first thing named that runs code>). Its allowed way: split the decode and the run
-    into separate calls. Its where names the line the decoder stands on.
+  decode-unread, for every session but the assistant: a base64 decoder the walk reads (in a group, a
+    compound command, a string a shell, eval or trap runs, a find -exec or a heredoc's body too),
+    read past each wrapper and its options, whose output the call pipes or substitutes into anything
+    but a plain reader, whatever it decodes to and whatever names follow: a decoder in a
+    substitution, $(...), a backtick's or <(...), whatever reads it; one whose command writes into a
+    >(...); one in a function's definition, whose caller may send its output anywhere; and one in a
+    pipeline any later segment of which is no plain reader. A plain reader is cat, head, tail, less,
+    more, xxd, od, hexdump, wc, grep, jq, cmp, file, strings or a checksum tool (cksum, sum, md5sum,
+    b2sum, shasum and the sha*sum ones) alone, with no assignment, wrapper, group or substitution,
+    and less and more only while the call names no LESSOPEN or LESSCLOSE. A decoder: base64 or
+    gbase64, by any path, with, before any --, -d, -D, a short cluster holding either before a
+    letter that takes a value (-w, -b, -o; -id and -idw0 among them) or a prefix of --decode; basenc
+    with the same, whatever its encoding; openssl base64, or any openssl command with -a or -base64,
+    with -d, each spelled with one dash or two; busybox base64 and python's -m base64 alike. A
+    decode to a file, to the call's own output or into a plain reader passes. Reason: the guard does
+    not read the decoded text, so it cannot judge what it runs (<the decoder's command> into <the
+    later segment, a substitution or a function>). Its allowed way: decode to a file under .scratch/
+    and read that file, or pipe the decoder only into a plain reader.
   login-emptied, last so each row above speaks first: any other command behind an emptied
     environment, as environment-emptied reads one: it would run with no GH_CONFIG_DIR, so gh and
     git in it, directly or through any program or script, answer as the machine's own login.
@@ -210,10 +208,9 @@ Not seen: a name built by a substitution or held in a variable; a function of on
 script of one's own written by an earlier call or the Write tool (one this call writes and runs is
 read), or a copy or link of a guarded one; a string another interpreter runs (python3 -c, node -e,
 perl -e, a require of the capture script); a file a shell reads on stdin (cat x | bash); a text
-decoded by anything but base64, gbase64, basenc or openssl's base64 and enc (xxd -r, gunzip;
-python3 -m base64 -d and busybox base64 -d are read, as base64), and a decoder's output that a
-later call runs, that a command takes as its words (xargs) or that another interpreter runs from a
-file (python3 out.py); what
+decoded by anything but base64, gbase64, basenc or openssl's base64 and enc (xxd -r, gunzip); a
+decoder's output written to a file (> x.sh, -o, -out) that this call or a later one runs, as
+any file the worker wrote is; what
 command_text.commands does not walk (its header lists it: ssh's remote command, nsenter, chroot,
 unshare, systemd-run, tmux send-keys, git rebase's --exec); each under an emptied environment
 too, so a team script one of those runs there goes unseen. Of a kill or a delete, not seen: one in
@@ -241,8 +238,8 @@ from typing import Callable
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from command_text import (  # noqa: E402
-    ANSI_STRING, ASSIGNMENT, SHELLS, _ansi, _braced, call_commands, command_name, commands, from_wrappers,
-    has_blank, heads, leads, read_command, short_cluster,
+    ASSIGNMENT, DIRECT, FUNCTION, _segment_commands, _walk, blank_heredocs, call_commands, code_parts, command_name, commands,
+    from_wrappers, has_blank, heads, leads, places, read_command, short_cluster,
 )
 import delete_rules  # noqa: E402
 import kill_rules  # noqa: E402
@@ -281,15 +278,12 @@ EMPTIES = {
 class Row:
     """A rule: its id, its test over one Command and the call's context, which refuses by
     returning True (the row's reason), a reason of its own, or a reason and an allowed way of its
-    own as a tuple, its reason and its allowed way (None: the refusal names none); or, for a row
-    over the call (call), its test over the call's text and context, which refuses by returning
-    its reason and the line of the call it names."""
+    own as a tuple, its reason and its allowed way (None: the refusal names none)."""
 
     id: str
     test: Callable
     reason: str | None
     allowed: str | None = None
-    call: bool = False
 
 
 # A session id's first 8 characters, which name a background session's job directory.
@@ -303,14 +297,19 @@ class Context:
     the git top level of cwd; the job tmp, $CLAUDE_JOB_DIR/tmp when it is a directory, else
     ~/.claude/jobs/<the session id's first 8 characters>/tmp when that is one; the roots, those of
     the two that exist, resolved; the kept paths, each root and the worktree's .scratch/task; the
-    role, AGENT_TEAM_ROLE, empty in a gate agent; and the team home, TEAM_HOME, which the hook
-    passes, resolved when it is a directory, which the team-home-git row reads. The assistant's
-    session is read the same way, so its worktree is its directory, the team home."""
+    role, AGENT_TEAM_ROLE, empty in a gate agent; the team home, TEAM_HOME, which the hook
+    passes, resolved when it is a directory, which the team-home-git row reads; and the decoder
+    whose output the call sends on (decodes_sent), which the decode-unread row reads. The
+    assistant's session is read the same way, so its worktree is its directory, the team home."""
 
     def __init__(self, call, environ=None):
         self.call = call
         self.environ = os.environ if environ is None else environ
         self.text = call["tool_input"]["command"]
+
+    @functools.cached_property
+    def decodes_sent(self):
+        return decodes_sent(self.text)
 
     @functools.cached_property
     def cwd(self):
@@ -975,130 +974,20 @@ def _docker_run(command, context):
     return False
 
 
-# A word's edges in a call's plain text: a blank, a list's or a pipeline's separator, a
-# redirection, a parenthesis, a brace, a backtick, = and !.
-_EDGE = r"\s;&|()<>`{}=!"
-_FROM = rf"(?:^|(?<=[{_EDGE}]))"
-_TO = r"(?=[\s;&|()<>`{}]|$)"
-# A word's character: anything but a blank, a list's or a pipeline's separator, a redirection, a
-# parenthesis or a backtick.
-_WORD = r"[^\s;&|()<>`]"
-# A base64 decoder's name, by any path: base64, gbase64, basenc or openssl.
-DECODER = re.compile(rf"{_FROM}({_WORD}*/)?(g?base64|basenc|openssl){_TO}")
-# The rest of a decoder's command: its words as far as a list's or a pipeline's separator, a
-# redirection, a parenthesis, a backtick or the line's end.
-DECODER_REST = re.compile(r"[^;&|()<>`\n]*")
-# What runs code wherever it stands: a shell by any path, eval, source, trap, exec and watch; a
-# -c or --command option; find's -exec and -execdir and git rebase's --exec; env -S or
-# --split-string, past env's other options.
-RUNNER = re.compile(
-    rf"{_FROM}(?:{_WORD}*/)?(?:{'|'.join(sorted(SHELLS))}|eval|source|trap|exec|watch){_TO}"
-    rf"|{_FROM}(?:-c|-exec|-execdir){_TO}|{_FROM}--(?:command|exec)(?=[\s;&|()<>`{{}}=]|$)"
-    rf"|{_FROM}(?P<env>env(?:[ \t]+-{_WORD}*)*?[ \t]+(?:-[A-Za-z]*S{_WORD}*|--split-string){_TO})"
+# The commands a decoder's output may be piped into: they read it and print, run nothing of it.
+# less and more only while the call names no LESSOPEN or LESSCLOSE, by which less runs a program.
+PLAIN_READERS = frozenset(
+    "cat head tail less more xxd od hexdump wc grep jq cmp file strings cksum sum md5sum b2sum shasum sha1sum"
+    " sha224sum sha256sum sha384sum sha512sum".split()
 )
-# A command's first word, where a command starts: the line's start, a list's or a pipeline's
-# separator, !, a group's or a subshell's opening (no array's list, no ${), a substitution's, or
-# then, do, else, elif and time; past assignments and the wrappers that run the word after their
-# options, numbers and assignments as a command.
-COMMAND_FIRST = re.compile(
-    r"(?:^|[;&|\n`!]|(?<![$=])\{|(?<!=)\(|(?<![\w-])(?:then|do|else|elif|time)(?=\s))[ \t]*"
-    rf"(?:[A-Za-z_]\w*(?:\[[^\]]*\])?\+?={_WORD}*[ \t]+)*"
-    r"(?:(?:nohup|env|sudo|doas|setsid|nice|ionice|timeout|stdbuf|command|builtin|time|xargs|parallel|flock)[ \t]+"
-    rf"(?:-{_WORD}*[ \t]+|\d{_WORD}*[ \t]+|[A-Za-z_]\w*={_WORD}*[ \t]+)*)*"
-    rf"(?P<word>`|{_WORD}+)",
-    re.M,
-)
-# The directories a command may be run from by its path without being a script the call wrote:
-# those only root writes.
-SYSTEM_BIN = re.compile(r"/(?:usr/)?s?bin/[^/]+")
-# The most characters of a decoder's command a refusal quotes.
+PAGERS = frozenset(("less", "more"))
+# What a pipeline in a group stands right after when it is the first of a substitution's: $(, a
+# backtick or <(.
+SUBSTITUTION_OPENERS = ("$(", "`", "<(")
+# What a pipeline stands right after when it is a later one of its group: a list's separator.
+LIST_SEPARATORS = (";", "&", "|", "\n")
+# The most characters of a decoder's command, or of where it sends its output, a refusal quotes.
 DECODER_CHARACTERS = 80
-
-
-# A quoted or escaped {, , or }, which brace expansion leaves as it is, held as a character no
-# call writes while plain_text expands the rest, then put back.
-_LITERAL = {"{": "\ue000", ",": "\ue001", "}": "\ue002"}
-_UNLITERAL = str.maketrans({held: c for c, held in _LITERAL.items()})
-
-
-def plain_text(text):
-    """The call's text as the shell reads the names in it: its line continuations, quotes and
-    backslashes removed (each quote, wherever it stands, and a backslash in single quotes too), a
-    $'...' string's escapes decoded (\\x62, \\142) and a $"..." read as its quotes, then each
-    word's brace lists and ranges expanded into words ({bash,} is bash) but for a brace, a comma or
-    a closing brace in quotes or escaped; and for each character of it the offset of the one it
-    was, a decoded or expanded one the offset of where its string or word starts. A substitution,
-    $(...) or a backtick's, is read as unquoted, a double-quoted one too, as the shell reads it."""
-    plain, offsets, k, stack = [], [], 0, [None]
-
-    def add(characters, at, literal):
-        for c in characters:
-            plain.append(_LITERAL.get(c, c) if literal else c)
-            offsets.append(at)
-
-    while k < len(text):
-        c, top = text[k], stack[-1]
-        if text.startswith("\\\n", k):
-            k += 2
-        elif top == "'":
-            if c == "'":
-                stack.pop()
-            elif c not in '"\\':
-                add(c, k, True)
-            k += 1
-        elif c == "\\":
-            add(text[k + 1 : k + 2], k + 1, True)
-            k += 2
-        elif top != '"' and (ansi := ANSI_STRING.match(text, k)) is not None:
-            add(_ansi(ansi.group(1)), k, True)
-            k = ansi.end()
-        elif text.startswith("$(", k):
-            add("$(", k, False)
-            stack.append("(")
-            k += 2
-        elif c == "`":
-            add(c, k, False)
-            if top == "`":
-                stack.pop()
-            else:
-                stack.append("`")
-            k += 1
-        elif top == '"':
-            if c == '"':
-                stack.pop()
-            elif c != "'":
-                add(c, k, True)
-            k += 1
-        elif c == "'":
-            stack.append("'")
-            k += 1
-        elif c == '"' or text.startswith('$"', k):
-            stack.append('"')
-            k += 1 if c == '"' else 2
-        else:
-            if c == "(" and top == "(":
-                stack.append("(")
-            elif c == ")" and top == "(":
-                stack.pop()
-            add(c, k, False)
-            k += 1
-    plain = "".join(plain)
-    expanded, at, k = [], [], 0
-    for word in re.finditer(rf"{_WORD}+", plain):
-        expanded.append(plain[k : word.start()])
-        at += offsets[k : word.start()]
-        pieces, _ = _braced(word.group(0)) if "{" in word.group(0) else ([word.group(0)], False)
-        if pieces == [word.group(0)]:
-            expanded.append(word.group(0))
-            at += offsets[word.start() : word.end()]
-        else:
-            joined = " ".join(piece for piece in pieces if piece)
-            expanded.append(joined)
-            at += [offsets[word.start()]] * len(joined)
-        k = word.end()
-    expanded.append(plain[k:])
-    at += offsets[k:]
-    return "".join(expanded).translate(_UNLITERAL), at
 
 
 def _decodes(name, args):
@@ -1125,55 +1014,132 @@ def _decodes(name, args):
     return False
 
 
-def decoder_named(plain):
-    """The first base64 decoder the plain text names, as (its offset, its name and the rest of its
-    command), or None."""
-    for match in DECODER.finditer(plain):
-        rest = DECODER_REST.match(plain, match.end()).group(0).split()
-        if _decodes(match.group(2), rest):
-            words = " ".join([match.group(0)] + rest)
-            if len(words) > DECODER_CHARACTERS:
-                words = words[: DECODER_CHARACTERS - 3] + "..."
-            return match.start(), words
+def _decoder(words):
+    """Whether a Command's words run a base64 decoder: base64, gbase64, basenc or openssl by any
+    path, as _decodes reads its words, busybox's and python's -m base64 among them."""
+    if not words:
+        return False
+    name, args = command_name(words[0]), list(words[1:])
+    if name == "busybox" and args:
+        name, args = command_name(args[0]), args[1:]
+    elif re.fullmatch(r"python[0-9.]*", name) and "-m" in args:
+        at = args.index("-m")
+        name, args = (args[at + 1], args[at + 2 :]) if args[at + 1 : at + 2] == ["base64"] else ("", [])
+    return name in ("base64", "gbase64", "basenc", "openssl") and _decodes(name, args)
+
+
+def _quoted(words):
+    """A Command's words as a refusal quotes them, cut to DECODER_CHARACTERS."""
+    text = " ".join(words)
+    return text if len(text) <= DECODER_CHARACTERS else text[: DECODER_CHARACTERS - 3] + "..."
+
+
+def _substituted(text, pipelines, k):
+    """Whether pipeline k, one in a group or a substitution, stands in a substitution, $(...), a
+    backtick's or <(...): the first pipeline of its group, back past those its list separates,
+    stands right after one of SUBSTITUTION_OPENERS; one standing after anything else, a (, a { or a
+    compound command's word, is in a group. A pipeline it cannot place so counts as substituted."""
+    parent = pipelines[k][0]
+    for j in range(k, -1, -1):
+        found, segments = pipelines[j]
+        if found != parent or not segments:
+            continue
+        before = text[: segments[0][0]].rstrip(" \t")
+        if before.endswith(SUBSTITUTION_OPENERS):
+            return True
+        if not before.endswith(LIST_SEPARATORS):
+            return False
+    return True
+
+
+def _writes_substitution(text, pipelines, k, s):
+    """Whether segment s of pipeline k holds an output process substitution, >(...), that the
+    segment's commands may write to: a pipeline standing in the segment right after >(."""
+    return any(
+        found == (k, s) and segments and text[: segments[0][0]].rstrip(" \t").endswith(">(")
+        for found, segments in pipelines
+    )
+
+
+def _in_function(text, pipelines, k, s):
+    """Whether segment s of pipeline k, or a segment it stands in, defines a function (FUNCTION)."""
+    at = (k, s)
+    while at is not None:
+        start, end = pipelines[at[0]][1][at[1]]
+        if FUNCTION.match(text[start:end].lstrip()):
+            return True
+        at = pipelines[at[0]][0]
+    return False
+
+
+def _plain_reader(text, reading, bodies, k, s):
+    """Whether segment s of pipeline k is one PLAIN_READERS command alone: no assignment, wrapper,
+    group or substitution, and less or more only while the text names no LESSOPEN or LESSCLOSE."""
+    if any(parent == (k, s) for parent, _ in reading.pipelines):
+        return False
+    simple = _segment_commands(text, *reading.pipelines[k][1][s], bodies, reading.subscripts)
+    if len(simple) != 1:
+        return False
+    walked = list(_walk(simple[0], text, 0, (), DIRECT))
+    if len(walked) != 1 or walked[0].assignments or walked[0].wrappers or not walked[0].words:
+        return False
+    name = command_name(walked[0].words[0])
+    return name in PLAIN_READERS and not (name in PAGERS and re.search(r"LESS(OPEN|CLOSE)", text))
+
+
+def decodes_sent(text):
+    """The first base64 decoder the call runs whose output it sends on to what is no plain reader,
+    as (the decoder's words, where they go), or None. It reads the call's text, each command string
+    the walk reads in it, then each code part call_commands walks (a heredoc's body a shell or a
+    substitution reads among them) and each string in one. A pipeline segment one of whose commands,
+    as the walk reads them (in a group, a compound command, a string it runs or a find -exec too),
+    is a decoder (_decoder) by any of its heads sends its output to a function when it defines one,
+    whose caller may send it anywhere, to a substitution when its pipeline stands in one
+    (_substituted) or its segment holds a >(...) (_writes_substitution), else to each later segment
+    of its pipeline that is no plain reader (_plain_reader). A decoder's output to a file, to the
+    call's own output or into a plain reader is not sent on."""
+    roots = [text] + [blank_heredocs(part) for part in code_parts(text)]
+    strings = [place.text for root in roots for at in places(root).values() for place in at]
+    texts = list(dict.fromkeys(roots[:1] + strings + roots[1:]))
+    for walked in texts:
+        reading = read_command(walked)
+        bodies = {h.body[0]: h.end for h in reading.heredocs}
+        for k, (parent, segments) in enumerate(reading.pipelines):
+            for s, (start, end) in enumerate(segments):
+                decoder = next(
+                    (
+                        tuple(head)
+                        for words in _segment_commands(walked, start, end, bodies, reading.subscripts)
+                        for found in _walk(words, walked, 0, (), DIRECT)
+                        for head in heads(found)
+                        if _decoder(head)
+                    ),
+                    None,
+                )
+                if decoder is None:
+                    continue
+                if _in_function(walked, reading.pipelines, k, s):
+                    return decoder, "a function"
+                if _writes_substitution(walked, reading.pipelines, k, s) or (
+                    parent is not None and _substituted(walked, reading.pipelines, k)
+                ):
+                    return decoder, "a substitution"
+                for later in range(s + 1, len(segments)):
+                    if not _plain_reader(walked, reading, bodies, k, later):
+                        a, b = segments[later]
+                        return decoder, _quoted(walked[a:b].split())
     return None
 
 
-def runner_named(plain):
-    """The first thing the plain text names that runs code, by its offset, as the words a refusal
-    names it by, or None: a RUNNER, or a command's first word (COMMAND_FIRST) that is ., starts with
-    $ or a backtick, or is a path outside SYSTEM_BIN that names no decoder."""
-    found = []
-    match = RUNNER.search(plain)
-    if match:
-        found.append((match.start(), "env -S" if match.group("env") else match.group(0)))
-    for match in COMMAND_FIRST.finditer(plain):
-        word = match.group("word")
-        if word == ".":
-            found.append((match.start("word"), "."))
-        elif word[0] in "$`":
-            found.append((match.start("word"), "a command named by an expansion"))
-        elif "/" in word and not SYSTEM_BIN.fullmatch(os.path.normpath(word)) and not DECODER.fullmatch(
-            os.path.basename(word)
-        ):
-            found.append((match.start("word"), word))
-        else:
-            continue
-        break
-    return min(found) if found else None
-
-
-def _decode_unread(text, context):
-    """For every session but the assistant, a call whose plain text (plain_text) names both a base64
-    decoder (decoder_named) and something that runs code (runner_named), wherever each stands:
-    its reason, and the line of the call the decoder stands on."""
-    if context.role == "assistant":
+def _decode_unread(command, context):
+    """For every session but the assistant, a decoder whose output the call sends on (decodes_sent):
+    its reason."""
+    if context is None or context.role == "assistant":
         return False
-    plain, offsets = plain_text(text)
-    decoder = decoder_named(plain)
-    runner = runner_named(plain) if decoder else None
-    if not runner:
+    sent = context.decodes_sent
+    if sent is None or not any(tuple(head) == sent[0] for head in heads(command)):
         return False
-    return DECODE_REASON.format(decoder[1], runner[1]), _line_number(text, offsets[decoder[0]])
+    return DECODE_REASON.format(_quoted(sent[0]), sent[1])
 
 
 # The roles the git-credential and team-home-git rows hold, every worker's but an ops session's:
@@ -1253,12 +1219,12 @@ DOCKER_WAY = (
     " server (Conventioner's scripts/real-mongo-test.sh)"
 )
 DECODE_REASON = (
-    "a base64 decoder in a call that also runs code ({} beside {}), whose decoded text the guard does not read, so it"
-    " cannot judge what the call runs"
+    "a base64 decoder's output piped or substituted into what is no plain reader ({} into {}): the guard does not"
+    " read the decoded text, so it cannot judge what it runs"
 )
 DECODE_WAY = (
-    "split the decode and the run into separate calls: decode in a call of its own that runs no code, then run what"
-    " you need in a separate call that names no decoder"
+    "decode to a file under .scratch/ (base64 -d in.b64 > .scratch/out) and read that file, or pipe the decoder only"
+    " into a plain reader (cat, head, tail, grep, jq, wc, xxd or od)"
 )
 CD_SECRETS = "a cd into ~/.config/agent-team or ~/.claude/channels, which hold the team's keys and the Discord bot's files"
 CD_ASSISTANT = "a cd into ~/.config/agent-team or the Discord bot's directories, which hold the team's keys and the bot's files"
@@ -1333,7 +1299,7 @@ ROWS = (
     Row("git-credential", _git_credential, LOGIN_REASON.format("git credential")),
     Row("team-home-git", _team_home_git, HOME_GIT_REASON, HOME_GIT_WAY),
 ) + tuple(Row(id, test, None, allowed) for id, test, allowed in kill_rules.ROWS + delete_rules.ROWS) + (
-    Row("decode-unread", _decode_unread, None, DECODE_WAY, call=True),
+    Row("decode-unread", _decode_unread, None, DECODE_WAY),
     # Last, so a more particular row behind an emptied environment (a team script, an upload, a
     # kill or a delete) speaks first.
     Row(
@@ -1383,12 +1349,8 @@ def where(found, text):
     again; None for a call of one line, or when no line holds the command."""
     if "\n" not in text.rstrip("\n"):
         return None
-    return where_at(_line_of(found, text), text)
-
-
-def where_at(n, text):
-    """where's line for line n of the call; None for a call of one line, or no line."""
-    if n is None or "\n" not in text.rstrip("\n"):
+    n = _line_of(found, text)
+    if n is None:
         return None
     lines = text.split("\n")
     line = lines[n - 1].strip()
@@ -1426,14 +1388,6 @@ def refusal(command, context=None):
     allowed way, or None; each row is given the call's context."""
     walked = call_commands(command)
     for row in ROWS:
-        if row.call:
-            try:
-                refused = row.test(command, context)
-            except Exception as error:  # noqa: BLE001 - named, then refused by the caller
-                raise RowError(f"{row.id}: {error_text(error)}") from error
-            if refused:
-                return {"rule": row.id, "reason": refused[0], "allowed": row.allowed, "where": where_at(refused[1], command)}
-            continue
         for found in walked:
             try:
                 refused = row.test(found, context)
