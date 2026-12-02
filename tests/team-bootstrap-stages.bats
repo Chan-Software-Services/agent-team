@@ -140,14 +140,14 @@ printf '#!/bin/sh\n' >target/release/teamd
 chmod +x target/release/teamd
 echo "$PWD" >>"$STUB_CALLS/cargo.pwd"
 SH
-  local build="cargo build --release --locked --bin teamd in $CODE_CHECKOUT"
+  local build="cargo build --release --locked --bin teamd --bin team in $CODE_CHECKOUT"
   run_bin -0 team-bootstrap --stage teamd --dry-run
   assert_equal "$output" "teamd: would run: $build (target/release/teamd is not built)"
   assert_equal "$(stub_calls cargo)" ""
 
   run_bin -0 team-bootstrap --stage teamd
   assert_equal "$output" "teamd: running: $build (target/release/teamd is not built)"
-  assert_equal "$(stub_calls cargo)" '["build","--release","--locked","--bin","teamd","-q"]'
+  assert_equal "$(stub_calls cargo)" '["build","--release","--locked","--bin","teamd","--bin","team","-q"]'
   assert_equal "$(cat "$STUB_CALLS/cargo.pwd")" "$CODE_CHECKOUT"
   run_bin -0 team-bootstrap --stage teamd
   assert_equal "$output" "teamd: done: target/release/teamd is not older than its sources"

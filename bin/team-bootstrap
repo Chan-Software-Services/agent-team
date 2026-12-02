@@ -66,10 +66,10 @@
 #              ~/.no-mistakes/bin and ~/.cargo/bin, which no installer puts on PATH (rustup's runs
 #              with --no-modify-path), get one line each in the shell's rc file (~/.zshrc or
 #              ~/.bashrc) when PATH lacks them.
-#   teamd      While the doctor's teamd line fails, builds the code checkout's teamd with the
-#              tools stage's toolchain (teamd_build in bin/lib/teamd.sh: cargo build --release
-#              --locked --bin teamd, under its build lock); no line, no rust-toolchain.toml in the
-#              code checkout, builds nothing.
+#   teamd      While the doctor's teamd line fails, builds the code checkout's teamd and team with
+#              the tools stage's toolchain (teamd_build in bin/lib/teamd.sh: cargo build --release
+#              --locked --bin teamd --bin team, under its build lock); no line, no
+#              rust-toolchain.toml in the code checkout, builds nothing.
 #   projects   Each registered project with a failing checkout, origin, task dir or gate line:
 #              cloned from https://github.com/<repo>.git to its registry path, that exact origin
 #              (treehouse names its pool from it, so a treehouse project whose origin names a
@@ -643,7 +643,7 @@ stage_teamd() {
   case $verdict in
     '') say "done: the code checkout has no rust-toolchain.toml, so no teamd to build" ;;
     PASS) say "done: $reason" ;;
-    *) act "source $(printf %q "$TEAM_LIB/teamd.sh") && teamd_build" "cargo build --release --locked --bin teamd in $(tilde "$code") ($reason)" ;;
+    *) act "source $(printf %q "$TEAM_LIB/teamd.sh") && teamd_build" "cargo build --release --locked --bin teamd --bin team in $(tilde "$code") ($reason)" ;;
   esac
 }
 

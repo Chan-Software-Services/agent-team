@@ -808,7 +808,7 @@ EOF
   assert_contains "$stderr" "team-merge: the code checkout $code: dev fast-forwarded to ${merge:0:7}
 team-merge: teamd built at ${merge:0:7}"
   # teamd is built in the code checkout, from the merged sources.
-  assert_equal "$(stub_calls cargo)" '["build","--release","--locked","--bin","teamd","-q"]'
+  assert_equal "$(stub_calls cargo)" '["build","--release","--locked","--bin","teamd","--bin","team","-q"]'
   [[ -x $code/target/release/teamd ]]
 }
 
