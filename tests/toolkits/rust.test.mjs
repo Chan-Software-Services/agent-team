@@ -197,7 +197,7 @@ describe("the rust-core skill", () => {
 
   test("has its seven sections, in order", () => {
     const headings = [...skill.matchAll(/^## (.*)$/gm)].map(([, heading]) => heading);
-    assert.deepEqual(headings, ["1. The toolchain", "2. The layout", "3. The rules", "4. Not decided yet",
+    assert.deepEqual(headings, ["1. The toolchain", "2. The layout", "3. The rules", "4. What is decided",
       "5. Reading the real interface", "6. Ids", "7. The check"]);
   });
 
@@ -283,11 +283,13 @@ describe("the rust-core skill", () => {
     assert.match(form, /never renamed, removed or given a new type or meaning/);
   });
 
-  test("names the choices not made yet and says to ask", () => {
-    const text = section("## 4. Not decided yet");
-    for (const choice of ["async", "command line parser", "serialization", "error helper crate", "logging"]) {
+  test("names what steps 2 and 3 decided and says to ask for anything else", () => {
+    const text = section("## 4. What is decided");
+    for (const choice of ["async", "command line parser", "serialization", "error helper crate", "logging",
+      "`serde`", "`serde_json`", "`clap`", "`tokio`", "`hyper`", "`tracing`", "`schemars`", "`rustix`"]) {
       assert.ok(text.includes(choice), `section 4 does not name ${choice}`);
     }
+    assert.doesNotMatch(text, /async or not/, "section 4 still lists async as a later step's choice");
     assert.match(text, /`QUESTION`/);
   });
 
