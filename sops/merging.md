@@ -255,7 +255,7 @@ A project beside agent-team can have its `agent-review` posted by the reviewer A
 - It is read only while the App is on: with the App off, a listed project is held as before, and a malformed list is not read, so it can never stop the App being turned off.
   While the App is on, a malformed list (a line that is not `<owner>/<name>`, a directory in its place) stops every script that takes the bar, naming the file.
 - A project is listed when the registry's `repo`, at the end of its moves (`bin/lib/repo-moves.json`), is a listed repository at the end of its moves, in any case.
-  The bar (`own_bar` in `bin/lib/team.sh`, and `own_in` in `bin/lib/ledger.jq`) then says the App posts its `agent-review`, and the project is not the team's own.
+  For a project other than the team's own, the bar (`own_bar` in `bin/lib/team.sh`, and `own_in` in `bin/lib/ledger.jq`) then says the App posts its `agent-review`, and the project is not the team's own; the team's own stays the team's own, listed or not.
 - With the App on, a listed project gets the App's check on every path as agent-team does: the reviewer sets no status and sends its verdict, `team-review-status` refuses it, `team-next` posts the App's check on the reviewed head, `team-catch-up` on its clean merge and `team-land` on each trial commit, and `team-merge` refuses a head without the App's `success`, naming a commit status or another App's check as such.
 - It keeps its own default word: the coordinator's plan approval still holds for it, and none of agent-team's `@own` lines of the short list apply to it.
   On the default word, `team-merge` also needs its base's rules to pin `agent-review` to the App, as on agent-team, its reason naming the project.
