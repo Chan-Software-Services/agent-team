@@ -617,6 +617,32 @@ SH
   [[ ! -e $GH_DIR/statuses ]]
 }
 
+@test "with the reviewer App on, a project bin/lib/review-app-repos lists gets the App's check on its clean merge; one it does not list gets the status" {
+  local base merge next
+  # A copy of bin/ that is no checkout of proj, so proj is not the team's own: only the list holds it.
+  review_app_on
+  review_app_lists owner/proj
+  base=$(base_moves)
+  run_bin -0 --separate-stderr team-catch-up T14
+  merge=$(git --git-dir="${PROJ_ORIGIN:?}" rev-parse "refs/heads/$branch")
+  [[ $merge != "$head" ]]
+  assert_equal "$(stub_calls team-review-check)" "$(jq -cn --arg url "$url" --arg m "$merge" \
+    --arg d "clean merge of dev ${base:0:7} onto ${head:0:7}, reviewed" '[$url, $m, "success", $d]')"
+  assert_contains "$stderr" "team-catch-up: posted agent-review success on ${merge:0:7} as the reviewer App's check run 4242"
+  [[ ! -e $GH_DIR/statuses ]]
+
+  # The list naming another repository: the next clean merge gets the commit status, as before.
+  review_app_lists owner/other
+  review "$merge" pass
+  base_moves src/third.py >/dev/null
+  run_bin -0 --separate-stderr team-catch-up T14
+  next=$(git --git-dir="${PROJ_ORIGIN:?}" rev-parse "refs/heads/$branch")
+  [[ $next != "$merge" ]]
+  assert_equal "$(stub_calls team-review-check | wc -l)" 1
+  assert_contains "$stderr" "agent-review success on owner/proj@${next:0:7}"
+  [[ -s $GH_DIR/statuses ]]
+}
+
 @test "with the reviewer App on, a check posted whose token was not revoked is said as posted, and the catch-up succeeds" {
   local base merge
   own_app
