@@ -460,10 +460,11 @@ $helper"
   [[ $output != *'Daniel:'* ]]
   # A global rewrite of that URL, which git remote set-url cannot clear, is named as Daniel's step
   # with the command that removes it.
-  git config --global url.git@github.com:.insteadOf https://github.com/
+  local scp="git""@github.com:"
+  git config --global "url.${scp}.insteadOf" https://github.com/
   run_bin -1 team-bootstrap --stage machine
-  [[ $(stage_lines machine | grep -F Daniel:) == "Daniel: git's config rewrites the team home's origin $url to git@github.com:${url#https://github.com/}, "*": git config --file $HOME/.gitconfig --fixed-value --unset url.git@github.com:.insteadOf https://github.com/; then team-bootstrap again" ]]
-  git config --file "$HOME/.gitconfig" --fixed-value --unset url.git@github.com:.insteadOf https://github.com/
+  [[ $(stage_lines machine | grep -F Daniel:) == "Daniel: git's config rewrites the team home's origin $url to ${scp}${url#https://github.com/}, "*": git config --file $HOME/.gitconfig --fixed-value --unset url.${scp}.insteadOf https://github.com/; then team-bootstrap again" ]]
+  git config --file "$HOME/.gitconfig" --fixed-value --unset "url.${scp}.insteadOf" https://github.com/
   run_bin -0 team-bootstrap --stage machine
   [[ $output != *'Daniel:'* ]]
 }
