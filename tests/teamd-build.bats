@@ -1,15 +1,17 @@
 #!/usr/bin/env bats
-# bin/lib/teamd.sh: the teamd bash runs (teamd_path), built under its lock when it is missing or
-# older than its sources, and the build team-merge and team-bootstrap run (teamd_build), on a
-# copied code tree whose cargo is the logging stub: it writes target/release/teamd in the
-# directory it runs in, or fails as a build that does not compile.
+# bin/lib/teamd.sh: the teamd bash runs (teamd_path) and the team bin/team runs (team_cli_path),
+# built together under one lock when the one asked for is missing or older than its sources, and
+# the build team-merge and team-bootstrap run (teamd_build), on a copied code tree whose cargo is
+# the logging stub: it writes target/release/teamd and target/release/team in the directory it
+# runs in, or fails as a build that does not compile.
 
 load helpers/common
 
 setup() {
   sandbox
   sandbox_teamd=${TEAM_TEAMD:-}
-  unset TEAM_TEAMD
+  sandbox_team_cli=${TEAM_CLI:-}
+  unset TEAM_TEAMD TEAM_CLI
   code=$BATS_TEST_TMPDIR/code
   mkdir -p "$code/crates/teamd/src"
   copy_bin "$code/bin"
@@ -30,10 +32,12 @@ if [[ -e $STUB_FIXTURES/cargo-fails ]]; then
 fi
 mkdir -p target/release
 printf '#!/bin/sh\necho teamd\n' >target/release/teamd
-chmod +x target/release/teamd
+printf '#!/bin/sh\necho team\n' >target/release/team
+chmod +x target/release/teamd target/release/team
 echo "$PWD" >>"$STUB_CALLS/cargo.pwd"
 SH
   binary=$code/target/release/teamd
+  cli=$code/target/release/team
 }
 
 # Run a function of the copied tree's teamd.sh, sourced alone as tests/helpers/common.bash
@@ -80,7 +84,7 @@ cargo_calls() {
   teamd teamd_path
   assert_equal "$status" 0
   assert_equal "$output" "$binary"
-  assert_equal "$(cargo_calls)" '["build","--release","--locked","--bin","teamd","-q"]'
+  assert_equal "$(cargo_calls)" '["build","--release","--locked","--bin","teamd","--bin","team","-q"]'
   assert_equal "$(cat "$STUB_CALLS/cargo.pwd")" "$code"
   assert_equal "$("$binary")" teamd
   [[ -f $code/target/teamd-build.log && -f $code/target/teamd-build.lock ]]
@@ -206,13 +210,61 @@ error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error"
   assert_equal "$(cargo_calls | wc -l)" 1
 }
 
-@test "teamd_build builds a fresh teamd too" {
+@test "teamd_build builds a fresh teamd too, and team with it" {
   built fresh
   teamd teamd_build
   assert_equal "$status" 0
   assert_equal "$output" ""
-  assert_equal "$(cargo_calls | wc -l)" 1
+  assert_equal "$(cargo_calls)" '["build","--release","--locked","--bin","teamd","--bin","team","-q"]'
   assert_equal "$("$binary")" teamd
+  assert_equal "$("$cli")" team
+}
+
+# wall-clock: freshness compares file times, which a test sets through touch -d from the moved
+# clock while the kernel writes a new file's, and the build's stamp, from the real one.
+# bats test_tags=wall-clock
+@test "a missing team is built by the same build, which makes teamd current too" {
+  built stale
+  teamd team_cli_path
+  assert_equal "$status" 0
+  assert_equal "$output" "$cli"
+  assert_equal "$(cargo_calls)" '["build","--release","--locked","--bin","teamd","--bin","team","-q"]'
+  assert_equal "$("$cli")" team
+  assert_equal "$("$binary")" teamd
+  [[ ! $cli -nt $binary && ! $binary -nt $cli ]]
+  # One build served both.
+  teamd teamd_path
+  assert_equal "$output" "$binary"
+  teamd team_cli_path
+  assert_equal "$output" "$cli"
+  assert_equal "$(cargo_calls | wc -l)" 1
+}
+
+# wall-clock: freshness compares file times, which a test sets through touch -d from the moved
+# clock while the kernel writes a new file's, and the build's stamp, from the real one.
+# bats test_tags=wall-clock
+@test "team's own freshness decides team_cli_path, and its refusals name team" {
+  built fresh
+  teamd team_cli_path 1
+  assert_equal "$status" 1
+  assert_equal "$stderr" "team is stale: target/release/team is not built; a script with no wait builds it, or run cargo build --release --locked --bin team in $code"
+  # A fresh teamd beside a stale team: team is built, teamd's path builds nothing.
+  cp "$binary" "$cli"
+  touch -d '3 hours ago' "$cli"
+  teamd teamd_path
+  assert_equal "$output" "$binary"
+  assert_equal "$(cargo_calls)" ""
+  teamd team_cli_path 1
+  assert_equal "$stderr" "team is stale: target/release/team is older than crates; a script with no wait builds it, or run cargo build --release --locked --bin team in $code"
+  touch "$STUB_FIXTURES/cargo-fails"
+  teamd team_cli_path
+  assert_equal "$status" 1
+  assert_equal "$stderr" "cannot build team: error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error; the log: $code/target/teamd-build.log; run cargo build --release --locked --bin team in $code"
+  rm "$STUB_FIXTURES/cargo-fails"
+  teamd team_cli_path
+  assert_equal "$status" 0
+  assert_equal "$output" "$cli"
+  assert_equal "$("$cli")" team
 }
 
 @test "TEAM_TEAMD is taken as it is, checked only for being an executable file" {
@@ -234,7 +286,27 @@ error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error"
   assert_equal "$stderr" "TEAM_TEAMD names $BATS_TEST_TMPDIR/prebuilt, which is not an executable file"
 }
 
+@test "TEAM_CLI is taken as it is, checked only for being an executable file" {
+  local other=$BATS_TEST_TMPDIR/prebuilt/team
+  mkdir -p "${other%/*}"
+  printf '#!/bin/sh\n' >"$other"
+  chmod +x "$other"
+  TEAM_CLI=$other teamd team_cli_path
+  assert_equal "$status" 0
+  assert_equal "$output" "$other"
+  assert_equal "$(cargo_calls)" ""
+  chmod -x "$other"
+  TEAM_CLI=$other teamd team_cli_path
+  assert_equal "$status" 1
+  assert_equal "$stderr" "TEAM_CLI names $other, which is not an executable file"
+}
+
 @test "the sandbox hands every test the run's one teamd as TEAM_TEAMD" {
   [[ -n $sandbox_teamd && -x $sandbox_teamd ]]
   assert_equal "$sandbox_teamd" "$TEAMD_FOR_TESTS"
+}
+
+@test "the sandbox hands every test the run's one team as TEAM_CLI" {
+  [[ -n $sandbox_team_cli && -x $sandbox_team_cli ]]
+  assert_equal "$sandbox_team_cli" "$TEAM_CLI_FOR_TESTS"
 }

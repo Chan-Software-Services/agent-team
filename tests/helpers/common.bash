@@ -32,38 +32,41 @@ source "$BATS_TEST_DIRNAME/../bin/lib/platform.sh"
 REPO_ROOT=$(cd "$BATS_TEST_DIRNAME/.." && pwd)
 FAKE_DISCORD_TOKEN=fake-discord-token-for-tests
 
-# The one teamd every test runs, which the sandbox exports as TEAM_TEAMD, so no test builds it and
-# no copy of bin/ looks for a target/: TEAM_TEAMD as the suite was started with, when it names an
-# executable (CI's teamd job's binary), else teamd_path in this checkout with the real home,
-# building it under its lock when it is missing or stale (bin/lib/teamd.sh). It is resolved once
-# per bats run, by the first file to load this one, and kept in the run's directory. When it
-# cannot be, TEAMD_FOR_TESTS is a stand-in that fails naming why, so only the tests that run
-# teamd fail.
-teamd_for_tests() {
-  local kept=$BATS_RUN_TMPDIR/teamd-for-tests path new
-  if [[ -n ${TEAM_TEAMD:-} && -f $TEAM_TEAMD && -x $TEAM_TEAMD ]]; then
-    TEAMD_FOR_TESTS=$TEAM_TEAMD
+# The one teamd and the one team every test runs, which the sandbox exports as TEAM_TEAMD and
+# TEAM_CLI, so no test builds them and no copy of bin/ looks for a target/: each variable as the
+# suite was started with, when it names an executable (CI's teamd job's binaries), else teamd_path
+# or team_cli_path in this checkout with the real home, building both under their lock when the
+# one asked for is missing or stale (bin/lib/teamd.sh). Each is resolved once per bats run, by
+# the first file to load this one, and kept in the run's directory. When one cannot be, its
+# TEAMD_FOR_TESTS or TEAM_CLI_FOR_TESTS is a stand-in that fails naming why, so only the tests
+# that run it fail.
+# prebuilt_for_tests <binary> <variable> <path function>: prints the path.
+prebuilt_for_tests() {
+  local kept=$BATS_RUN_TMPDIR/$1-for-tests prebuilt=${!2:-} path new
+  if [[ -n $prebuilt && -f $prebuilt && -x $prebuilt ]]; then
+    printf '%s\n' "$prebuilt"
     return
   fi
   if [[ -s $kept ]]; then
-    TEAMD_FOR_TESTS=$(<"$kept")
+    printf '%s\n' "$(<"$kept")"
     return
   fi
   # shellcheck source=bin/lib/teamd.sh
   source "$REPO_ROOT/bin/lib/teamd.sh"
-  new=$(mktemp "$BATS_RUN_TMPDIR/.teamd.XXXXXX")
-  if ! path=$(teamd_path 2>"$new"); then
-    path=$BATS_RUN_TMPDIR/teamd-unbuilt
-    echo "tests/helpers/common.bash: no teamd for the tests: $(tail -n 1 "$new")" >"$path.why"
+  new=$(mktemp "$BATS_RUN_TMPDIR/.$1.XXXXXX")
+  if ! path=$("$3" 2>"$new"); then
+    path=$BATS_RUN_TMPDIR/$1-unbuilt
+    echo "tests/helpers/common.bash: no $1 for the tests: $(tail -n 1 "$new")" >"$path.why"
     printf '#!/bin/sh\ncat "%s" >&2\nexit 1\n' "$path.why" >"$path.new"
     chmod +x "$path.new"
     mv -f "$path.new" "$path"
   fi
   printf '%s\n' "$path" >"$new"
   mv -f "$new" "$kept"
-  TEAMD_FOR_TESTS=$path
+  printf '%s\n' "$path"
 }
-teamd_for_tests
+TEAMD_FOR_TESTS=$(prebuilt_for_tests teamd TEAM_TEAMD teamd_path)
+TEAM_CLI_FOR_TESTS=$(prebuilt_for_tests team TEAM_CLI team_cli_path)
 
 # untraced <command> [<argument>...]: run <command> in this shell with bats's DEBUG trap lifted,
 # put the trap back after, and return the command's status. A command that fails where `set -e`
@@ -225,8 +228,10 @@ sandbox() {
   fi
   export TEAM_HOME=$root/team HOME=$root/home
   export STUB_CALLS=$root/calls STUB_FIXTURES=$root/fixtures
-  # The run's one teamd (teamd_for_tests, above), whichever code checkout a test runs.
+  # The run's one teamd and one team (prebuilt_for_tests, above), whichever code checkout a test
+  # runs.
   export TEAM_TEAMD=$TEAMD_FOR_TESTS
+  export TEAM_CLI=$TEAM_CLI_FOR_TESTS
   # The library's system tool directories (treehouse's /usr/local/bin on Arch) are under this
   # directory, so a PATH a test trims never gets the machine's own tools back, its 1Password CLI
   # above all (tool_dirs in bin/lib/team.sh).
