@@ -16,8 +16,9 @@
 # line's writer when every check holds: the line is one JSON object with a writer and an event,
 # the event's task is the session's AGENT_TEAM_TASK, its kind is one of the three, it meets the
 # ledger contract with the writer one of its kind's writers (ledger_check in bin/lib/team.sh), and
-# an image-posted or image-retracted event names the task's own Discord thread of its thread
-# field, as the ledger's latest interview-thread or thread event names it; a line identical to one already in the ledger is skipped. Then it removes the taken file. A
+# an image-posted or image-retracted event names one of the task's own Discord threads of its
+# thread field, as any of the ledger's interview-thread or thread events of the task names it; a
+# line identical to one already in the ledger is skipped. Then it removes the taken file. A
 # taken file a killed run left is processed first, the oldest first, so a rerun appends nothing
 # twice; one run at a time per task, on a lock of the spool's directory waited on 20 s at most,
 # and the ledger's lock 20 s at most, within the hook's 30.

@@ -205,6 +205,28 @@ ledger-relay: refused a relayed event: its Discord thread is 9999, not T7's inte
   assert_equal "$(jq -c 'select(.discord_message == "906")' "$TEAM_HOME/ledger.jsonl")" ""
 }
 
+@test "an image line of any of the task's interview threads is appended, an earlier one's included, and one of no thread of the task's refused" {
+  # A reseeded interview opens a new thread; a retract goes to the thread that holds the post.
+  echo '{"ts":"2026-10-01T10:30:00Z","task":"T7","event":"interview-thread","discord_thread":"6666"}' >>"$TEAM_HOME/ledger.jsonl"
+  {
+    line team-post T7 image-retracted 901 5555
+    line team-post T7 image-posted 902 5555
+    line team-post T7 image-posted 903 6666
+    line team-post T7 image-posted 904 9999
+    line team-post T7 image-posted 905 2222
+  } >"$SPOOL"
+  relay -2 --separate-stderr
+  assert_equal "$stderr" "ledger-relay: refused a relayed event: its Discord thread is 9999, not one of T7's interview threads 5555, 6666
+ledger-relay: refused a relayed event: its Discord thread is 2222, not one of T7's interview threads 5555, 6666"
+  assert_equal "$(jq -r 'select(.task == "T7" and (.event | IN("image-posted", "image-retracted"))) | "\(.event) \(.discord_thread) \(.discord_message)"' \
+    "$TEAM_HOME/ledger.jsonl")" "image-retracted 5555 901
+image-posted 5555 902
+image-posted 6666 903"
+  assert_equal "$(jq -r .event.discord_message "$REFUSED")" "904
+905"
+  run_bin -0 team-log --check
+}
+
 @test "a line already in the task's events is skipped, so a rerun appends nothing twice" {
   line team-post T7 image-posted 901 >"$SPOOL"
   relay -0
