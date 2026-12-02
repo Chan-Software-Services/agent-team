@@ -956,6 +956,31 @@ SH
   assert_contains "$output" "team-land: posted agent-review success on the trial commit 6f6f6f6 as the reviewer App's check run 4243, but the installation token could not be revoked: HTTP 500"
 }
 
+@test "a project bin/lib/review-app-repos lists, with the App on, gets the App's check run on each trial commit; one it does not list keeps the status" {
+  review_app_on
+  pr_at 0 OPEN "$t1"
+  trial_checks 0 "$t1" "$(check_run test in_progress)"
+  pr_at 2 MERGED
+  # Listed in another case: the list is matched in any case.
+  review_app_lists Owner/Proj
+  run_bin team-land "$url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(end_json)" "[\"merged\",\"$merge\",null,[]]"
+  assert_equal "$(posted_on team-review-check)" "--merge-group $url $t1"
+  assert_equal "$(posted_on team-review-status)" ""
+  assert_contains "$output" "team-land: posted agent-review success on the trial commit 5e5e5e5 as the reviewer App's check run 4242"
+  # The same landing with the list naming another repository: the commit status, as before.
+  echo 0 >"$GH_DIR/look"
+  rm -f "$STUB_CALLS/team-review-check.log" "$STUB_CALLS/team-review-status.log"
+  review_app_lists owner/other
+  run_bin team-land "$url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(end_json)" "[\"merged\",\"$merge\",null,[]]"
+  assert_equal "$(posted_on team-review-status)" "--merge-group $url $t1"
+  assert_equal "$(posted_on team-review-check)" ""
+  assert_contains "$output" "team-land: set agent-review success on the trial commit 5e5e5e5"
+}
+
 @test "a PR found merged at another head than the one it lands is refused, never reported merged at that head" {
   pr_at 0 OPEN "$t1"
   trial_checks 0 "$t1" "$(check_run test in_progress)"
