@@ -426,6 +426,7 @@ one() {
   blocked 'cmd > .scratch/loop/../../src/x' "$wt/src/x"
   linked 'ln -s ../../src .scratch/loop/x' "$wt/src"
   passes 'cmd > .scratch/loop/x'
+  passes 'ln -s x .scratch/loop/y'
 }
 
 @test "a link made under .scratch/ to a path outside it is blocked, naming what it points to" {
