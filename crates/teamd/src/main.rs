@@ -43,7 +43,7 @@ enum Group {
     Generate(Generated),
     #[command(
         about = "Serve the team home's API on its socket, the one writer of its ledger",
-        after_long_help = "Reads the team home's ledger and records, and API requests on teamd-<12 hex>.sock under the runtime directory.\nWrites the team home's ledger, its socket, and its lock and log under the state directory.\nRefuses to start while another teamd serves the same team home, exiting 75.\nNot built yet: it exits 70 until its ticket lands."
+        after_long_help = "Reads the team home's ledger and records, and API requests on teamd-<12 hex>.sock under the runtime directory.\nWrites the team home's ledger, its socket, and its lock and log under the state directory.\nRefuses to start while another teamd serves the same team home, exiting 75."
     )]
     Serve {
         #[arg(
@@ -115,7 +115,7 @@ enum LedgerCommand {
     },
     #[command(
         about = "Replay the ledger through every typed machine, printing the events they refuse",
-        after_long_help = "Reads the ledger, by default the team home's.\nWrites nothing but stdout.\nRefuses a ledger it cannot read.\nNot built yet: it exits 70 until its ticket lands."
+        after_long_help = "Reads the ledger, by default the team home's.\nWrites nothing but stdout.\nRefuses a ledger it cannot read."
     )]
     ReplayCheck {
         #[arg(help = "The ledger, by default the team home's")]
@@ -234,7 +234,7 @@ struct Streams<'io> {
     stderr: &'io mut dyn Write,
 }
 
-fn platform(os: &str) -> Result<Box<dyn Platform>, Error> {
+fn platform(os: &str) -> Result<Box<dyn Platform + Send + Sync>, Error> {
     if os == "linux" {
         linux()
     } else {
@@ -243,12 +243,12 @@ fn platform(os: &str) -> Result<Box<dyn Platform>, Error> {
 }
 
 #[cfg(target_os = "linux")]
-fn linux() -> Result<Box<dyn Platform>, Error> {
+fn linux() -> Result<Box<dyn Platform + Send + Sync>, Error> {
     Ok(Box::new(team_platform_linux::LinuxPlatform::from_process()?))
 }
 
 #[cfg(not(target_os = "linux"))]
-fn linux() -> Result<Box<dyn Platform>, Error> {
+fn linux() -> Result<Box<dyn Platform + Send + Sync>, Error> {
     Err(Error::unavailable(Reason::NoPlatformAdapter(
         std::env::consts::OS.to_owned(),
     )))
@@ -508,13 +508,7 @@ mod tests {
     #[test]
     fn on_linux_the_subcommands_that_need_the_platform_are_not_built_yet() {
         for (arguments, subcommand) in [
-            (&["teamd", "serve"][..], "serve"),
-            (&["teamd", "serve", "--idle-exit", "10"], "serve"),
-            (
-                &["teamd", "ledger", "replay-check", "/nowhere/ledger.jsonl"],
-                "ledger replay-check",
-            ),
-            (&["teamd", "service", "install"], "service install"),
+            (&["teamd", "service", "install"][..], "service install"),
             (&["teamd", "service", "uninstall"], "service uninstall"),
             (&["teamd", "service", "start"], "service start"),
             (&["teamd", "service", "stop"], "service stop"),

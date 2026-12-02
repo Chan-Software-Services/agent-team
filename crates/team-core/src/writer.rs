@@ -14,7 +14,7 @@ use crate::replay::{self, Replay};
 
 pub const FENCE: &str = "fenced";
 
-const THIS_MACHINE: &str = "this machine";
+pub const THIS_MACHINE: &str = "this machine";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {

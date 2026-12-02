@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
-# tests/fold-check: the Rust fold (teamd ledger fold and check-lifecycle, on the suite's teamd,
-# TEAM_TEAMD) against the jq oracle's over tests/fixtures/fold/ledger.jsonl, a synthetic ledger
+# tests/fold-check: the Rust fold (teamd ledger fold, check-lifecycle and replay-check, on the
+# suite's teamd, TEAM_TEAMD) against the jq oracle's over tests/fixtures/fold/ledger.jsonl, a synthetic ledger
 # reaching every effect, cause and path of the lifecycle table: the two agree, and an oracle copy
 # with one line changed is named by task and path, never by an event's content, and exits 1.
 
@@ -13,10 +13,11 @@ setup() {
   cp -R "$REPO_ROOT/bin/lib" "$oracle"
 }
 
-@test "the Rust fold and check-lifecycle agree with the jq oracle on the fixture" {
+@test "the Rust fold, check-lifecycle and replay-check agree with the jq oracle on the fixture" {
   run -0 --separate-stderr "$REPO_ROOT/tests/fold-check" "$fixture"
   assert_equal "$output" "$fixture: 10 tasks: the Rust fold agrees with the jq fold
-$fixture: check-lifecycle agrees, 34 of 128 lines break the table"
+$fixture: check-lifecycle agrees, 34 of 128 lines break the table
+$fixture: replay-check agrees, 34 of 128 lines break a table"
   assert_equal "$stderr" ""
 }
 
@@ -26,7 +27,8 @@ $fixture: check-lifecycle agrees, 34 of 128 lines break the table"
   run -1 --separate-stderr "$REPO_ROOT/tests/fold-check" --oracle "$oracle" "$fixture"
   assert_equal "$output" "$fixture: the Rust fold differs from the jq fold for 1 of 10 tasks
 T5: .lifecycle.since
-$fixture: check-lifecycle agrees, 34 of 128 lines break the table"
+$fixture: check-lifecycle agrees, 34 of 128 lines break the table
+$fixture: replay-check agrees, 34 of 128 lines break a table"
 }
 
 @test "a difference in every task names the first five, in the ledger's order" {
@@ -39,16 +41,18 @@ T2: .lifecycle.seen
 T3: .lifecycle.asks[0].i
 T4: .lifecycle.seen
 T5: .lifecycle.seen
-$fixture: check-lifecycle agrees, 34 of 128 lines break the table"
+$fixture: check-lifecycle agrees, 34 of 128 lines break the table
+$fixture: replay-check agrees, 34 of 128 lines break a table"
 }
 
-@test "a check-lifecycle difference is named by its path and both counts" {
+@test "a check-lifecycle and replay-check difference is named by its path and both counts" {
   sed -i 's/is not opened (no opened event), and it takes only/is not open, and takes only/' "$oracle/ledger.jq"
   run -1 cmp -s "$REPO_ROOT/bin/lib/ledger.jq" "$oracle/ledger.jq"
   run -1 --separate-stderr "$REPO_ROOT/tests/fold-check" --oracle "$oracle" "$fixture"
-  assert_equal "${#lines[@]}" 2
+  assert_equal "${#lines[@]}" 3
   assert_equal "${lines[0]}" "$fixture: 10 tasks: the Rust fold agrees with the jq fold"
   [[ ${lines[1]} =~ ^"$fixture: check-lifecycle differs at .bad["[0-9]+"].problems[0]: teamd finds 34 of 128 lines break the table, the jq oracle 34 of 128"$ ]]
+  [[ ${lines[2]} =~ ^"$fixture: replay-check differs at .bad["[0-9]+"].problems[0]: teamd finds 34 of 128 lines break the lifecycle table, the jq oracle 34 of 128"$ ]]
 }
 
 @test "a malformed command line, a missing ledger and an incomplete oracle are refused" {

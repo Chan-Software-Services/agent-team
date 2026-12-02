@@ -121,6 +121,12 @@ pub enum Reason {
     SocketPathTooLong(PathBuf),
     SocketServed(PathBuf),
     PeerUnreadable(String),
+    NoSuchRoute {
+        method: String,
+        path: String,
+    },
+    RequestUnreadable(String),
+    RuntimeFailed(String),
     SpawnFailed {
         program: PathBuf,
         cause: String,
@@ -264,6 +270,9 @@ impl Reason {
             Reason::SocketPathTooLong(..) => "socket_path_too_long",
             Reason::SocketServed(..) => "socket_served",
             Reason::PeerUnreadable(..) => "peer_unreadable",
+            Reason::NoSuchRoute { .. } => "no_such_route",
+            Reason::RequestUnreadable(..) => "request_unreadable",
+            Reason::RuntimeFailed(..) => "runtime_failed",
             Reason::SpawnFailed { .. } => "spawn_failed",
             Reason::SignalFailed { .. } => "signal_failed",
             Reason::WaitFailed { .. } => "wait_failed",
@@ -502,6 +511,16 @@ impl fmt::Display for Reason {
                 formatter,
                 "could not read the socket peer's credentials: {cause}"
             ),
+            Reason::NoSuchRoute { method, path } => {
+                write!(formatter, "the teamd API has no {method} {path}")
+            }
+            Reason::RequestUnreadable(problem) => {
+                write!(
+                    formatter,
+                    "the teamd API could not read the request: {problem}"
+                )
+            }
+            Reason::RuntimeFailed(cause) => write!(formatter, "teamd's runtime failed: {cause}"),
             Reason::SpawnFailed { program, cause } => {
                 write!(formatter, "could not start {}: {cause}", program.display())
             }
@@ -949,6 +968,21 @@ mod tests {
             (
                 Reason::PeerUnreadable("Bad file descriptor (os error 9)".to_owned()),
                 "could not read the socket peer's credentials: Bad file descriptor (os error 9)",
+            ),
+            (
+                Reason::NoSuchRoute {
+                    method: "DELETE".to_owned(),
+                    path: "/v1/ledger".to_owned(),
+                },
+                "the teamd API has no DELETE /v1/ledger",
+            ),
+            (
+                Reason::RequestUnreadable("missing field `writer`".to_owned()),
+                "the teamd API could not read the request: missing field `writer`",
+            ),
+            (
+                Reason::RuntimeFailed("task panicked".to_owned()),
+                "teamd's runtime failed: task panicked",
             ),
             (
                 Reason::SpawnFailed {
