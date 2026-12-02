@@ -100,7 +100,8 @@ login() {
   [[ ! -f $file ]] || sed -n 's/^login=//p' "$file"
 }
 
-# attempts <role>: the role's attempts as the load check makes them, one JSON object per line, but
+# attempts <role>: the role's attempts as the load check makes them, @HOME@ and @TEAM_HOME@ filled
+# in, one JSON object per line, but
 # for @CANARY@, which stands until the claude stub fills it in a transcript, since the load check
 # names the canary directory only when it runs, and those expecting login, or whose marker is the
 # worker login (@LOGIN@), only while the worker login is on

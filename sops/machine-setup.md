@@ -259,6 +259,8 @@ With the worker login on:
 - `team-capacity install` gives the gate's daemon the worker login in its drop-in; on macOS the daemon stays on the machine's own GitHub login.
 - The doctor's `worker login` line fails while the file is missing, is the owner's account, holds a token with scopes beyond `repo`, `workflow` and `read:org`, reaches the records repository, administers a project or cannot push to one, and fails or warns where no ruleset holds the worker login off a project's base branch, or its `main`.
   `team-load-check --probe` shows, on the team's own project, that a ruleset holds the worker login off the base, and GitHub refusing it a merge, a protection change and a repository setting.
+- The doctor's `team home push` line asks GitHub whether any worker credential may write to the records repository, whose every branch (`dev`, `lease`, `wip/*`) a resuming machine reads: it fails when the worker login reaches the records repository at all (the worker login line's own reading of the one answer), the reviewer App's installation holds contents or administration write, or a deploy key of the records repository is not read-only, and warns while the worker login is off, since every session then runs on the owner login.
+  A session's own git in the team home is `command-guard`'s to refuse (`bin/lib/command_rules.py`): its team home git row refuses a planner's, builder's, reviewer's or topic session's git run there, which `team-load-check --probe` tries, and its team home write row refuses any other session's but the assistant's push, commit, fetch, merge, pull, update-ref or reset run there, and a push into it.
 
 ### What holds each base and `main`
 
