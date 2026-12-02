@@ -8,17 +8,20 @@
 #               trial commit, a required check named "Analyze (<language>)" while the repository's
 #               CodeQL default setup is configured (read on the owner login, 30 seconds bounded,
 #               only for a base requiring such a check), which runs nothing on a trial commit and
-#               refuses the workflow's uploads, or, for a project that is the team's own while the
-#               reviewer App is on, agent-review pinned to the App's id missing from the required
-#               checks; each fix is Daniel's step 6 of sops/merging.md. A base whose rules, or a
-#               repository whose default setup, cannot be read fails too, with the github login
+#               refuses the workflow's uploads, or, while the reviewer App is on, for a project
+#               that is the team's own or that bin/lib/review-app-repos lists (own_projects),
+#               agent-review pinned to the App's id missing from the required checks; each fix is
+#               Daniel's step 6 of sops/merging.md, but for a listed project's missing pin, step 3
+#               of its "Other projects behind the reviewer App". A base whose rules, or
+#               a repository whose default setup, cannot be read fails too, with the github login
 #               line's fix. Passes naming each project with a queue and the queue's settings, its
 #               merge method, the most entries it builds and merges at once and its check timeout
-#               ("conventioner (dev on <repo>: merge, build 2, merge 5, timeout 120 min)"), the
-#               team's own adding the App's pin, or saying none has one; a base with no queue, an
-#               unprotected one included, is not named. Nothing is read while team-project
-#               refuses the registry, which is the projects line's, or bin/lib/review-app is
-#               malformed, which is the review app line's.
+#               ("conventioner (dev on <repo>: merge, build 2, merge 5, timeout 120 min)"), each
+#               project the App posts for adding the App's pin, or saying none has one; a base
+#               with no queue, an unprotected one included, is not named. Nothing is read while
+#               team-project refuses the registry, which is the projects line's, or
+#               bin/lib/review-app or, with the App on, bin/lib/review-app-repos is malformed,
+#               which is the review app line's.
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # err, the doctor's
 
@@ -36,10 +39,15 @@ code_scanning_setup() {
 }
 
 merge_queue_check() {
-  local own app project repo base method rules problem is_own fields setup settings queued=() reasons=() fixes=() joined
-  # {projects, app}: the team's own projects and the App's id, null while it is off.
-  if ! own=$(own_projects 2>/dev/null) || ! project_registry --list 2>/dev/null; then
-    report "merge queue" PASS "not read, since the registry or bin/lib/review-app cannot be read, which the projects and review app lines say"
+  local own app project repo base method rules problem kind pinned fields setup settings queued=() reasons=() fixes=() joined
+  # {projects, listed, app}: the team's own projects, those the App posts for beside them, and the
+  # App's id, null while it is off.
+  if ! own=$(own_projects 2>"$err") || ! project_registry --list 2>/dev/null; then
+    if [[ $(first_error) == *"/review-app-repos is not one <owner>/<name> line per repository" ]]; then
+      report "merge queue" PASS "not read, since bin/lib/review-app-repos cannot be read, which the review app line says"
+    else
+      report "merge queue" PASS "not read, since the registry or bin/lib/review-app cannot be read, which the projects and review app lines say"
+    fi
     return
   fi
   app=$(jq -r '.app // empty' <<<"$own")
@@ -64,9 +72,12 @@ merge_queue_check() {
         continue
       fi
     fi
-    is_own=$(jq --arg project "$project" '.projects | index($project) != null' <<<"$own")
-    # The first problem as "<reason>\t<what step 6 sets>", or nothing.
-    problem=$(jq -r --arg method "$method" --arg base "$base" --arg repo "$repo" --arg app "$app" --arg setup "$setup" --argjson own "$is_own" '
+    # own, listed or nothing: whether the App posts the project's agent-review, and why.
+    pinned=$(jq -r --arg project "$project" 'if .app == null then empty elif .projects | index($project) then "own"
+      elif .listed // [] | index($project) then "listed" else empty end' <<<"$own")
+    # The first problem as "<kind>\t<reason>\t<what step 6 sets>", or nothing; kind is pin for the
+    # App's missing pin, else step.
+    problem=$(jq -r --arg method "$method" --arg base "$base" --arg repo "$repo" --arg app "$app" --arg setup "$setup" --arg pinned "$pinned" '
       "\($base)'"'"'s merge queue on \($repo)" as $queue
       | first(
           (select((.queue.merge_method // "" | ascii_downcase) != $method)
@@ -80,25 +91,30 @@ merge_queue_check() {
           (select($setup == "configured")
             | [.required[] | .context | select(startswith("Analyze ("))] | unique
             | "\($queue) requires \(join(", ")) while CodeQL'"'"'s default setup is configured, which runs nothing on a trial commit and refuses the workflow'"'"'s uploads\tCodeQL'"'"'s default setup turned off on \($repo)"),
-          (select($own and $app != "")
+          (select($pinned != "")
             | select(any(.required[]?; .context == "agent-review" and .app_id == ($app | tonumber)) | not)
-            | "\($queue) stands beside required checks without agent-review from the reviewer App \($app), so GitHub does not hold its check\tagent-review pinned to App \($app) in \($base)'"'"'s required checks"),
-          empty)' <<<"$rules") || {
+            | "pin\t\($queue) stands beside required checks without agent-review from the reviewer App \($app), so GitHub does not hold its check\tagent-review pinned to App \($app) in \($base)'"'"'s required checks"),
+          empty) | if startswith("pin\t") then . else "step\t\(.)" end' <<<"$rules") || {
       reasons+=("$base's rules on $repo could not be judged")
       fixes+=("run team-doctor again")
       continue
     }
     if [[ -z $problem ]]; then
       settings=$(jq -r '.queue | "\(.merge_method // "no method" | ascii_downcase), build \(.max_entries_to_build // "unset"), merge \(.max_entries_to_merge // "unset"), timeout \(.check_response_timeout_minutes // "unset") min"' <<<"$rules")
-      if [[ $is_own == true && -n $app ]]; then
+      if [[ -n $pinned ]]; then
         queued+=("$project ($base on $repo: $settings, agent-review pinned to the reviewer App $app)")
       else
         queued+=("$project ($base on $repo: $settings)")
       fi
       continue
     fi
+    kind=${problem%%$'\t'*} problem=${problem#*$'\t'}
     reasons+=("${problem%%$'\t'*}")
-    fixes+=("Daniel takes step 6 of sops/merging.md on $repo, ${problem#*$'\t'}")
+    if [[ $kind == pin && $pinned == listed ]]; then
+      fixes+=("Daniel pins agent-review to App $app in $base's required checks on $repo, step 3 of sops/merging.md's \"Other projects behind the reviewer App\"")
+    else
+      fixes+=("Daniel takes step 6 of sops/merging.md on $repo, ${problem#*$'\t'}")
+    fi
   done <<<"$registry_reply"
 
   if ((${#reasons[@]})); then
