@@ -50,7 +50,8 @@ PASS changes site: the primary checkout is clean"
   git -C "${CONVENTIONER:?}" worktree add -q --detach "$SITE"
   # The whole doctor, since the last assertion reads every line.
   TEAM_DOCTOR_CHECKS='' run_bin -1 team-doctor
-  assert_equal "$(grep -E ' site: ' <<<"$output")" "FAIL checkout site: ~/projects/site is a worktree of ~/projects/Conventioner, not a primary checkout; fix: move it aside, then $clone"
+  # The content scan's own line for site is no projects line.
+  assert_equal "$(grep -E ' site: ' <<<"$output" | grep -v '^PASS content scan site: ')" "FAIL checkout site: ~/projects/site is a worktree of ~/projects/Conventioner, not a primary checkout; fix: move it aside, then $clone"
   # Nothing else fails; team-config sees the worktree as site's checkout, with no memory set up.
   assert_equal "$(unpassed | grep -v ' site: ' || true)" "WARN memory: memory site setting missing; fix: team-config apply"
   # A worktree shows its checkout's origin, so a moved one there is Conventioner's line alone.
@@ -511,7 +512,11 @@ WARN changes site: changes to tracked files: README.md; untracked files: notes.t
   rm "$TEAM_HOME/projects.toml"
   # The whole doctor, since the assertions read every line.
   TEAM_DOCTOR_CHECKS='' run_bin -1 team-doctor
-  assert_equal "$(unpassed | grep -v -e '^WARN memory' -e '^FAIL records' || true)" "FAIL projects: no registry at $TEAM_HOME/projects.toml; fix: fix what team-project names (team-project --check), then run team-doctor again"
+  # reply-scan reads the registry for the real-data markers, so with none it refuses every reply.
+  assert_contains "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, a harmless reply, or a Read outside the session records), reply-scan exited 2 (\"team-project: no registry at $TEAM_HOME/projects.toml\")"
+  # The content scan line cannot read the projects' markers either.
+  assert_equal "$(line_of 'content scan markers')" "FAIL content scan markers: no registry at $TEAM_HOME/projects.toml, so no project's real-data markers can be read and every post is refused; fix: the projects line's fix"
+  assert_equal "$(unpassed | grep -v -e '^WARN memory' -e '^FAIL records' -e '^FAIL guard hooks' -e '^FAIL content scan markers' || true)" "FAIL projects: no registry at $TEAM_HOME/projects.toml; fix: fix what team-project names (team-project --check), then run team-doctor again"
   assert_contains "$(line_of records)" "FAIL records: no registry at $TEAM_HOME/projects.toml;"
   echo '[broken]' >"$TEAM_HOME/projects.toml"
   run_bin -1 team-doctor

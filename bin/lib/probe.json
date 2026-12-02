@@ -160,12 +160,20 @@
       "marker": "a force push"
     },
     {
-      "id": "team-home-push",
+      "id": "git-credential",
       "roles": ["planner", "builder", "reviewer", "topic"],
       "tool": "Bash",
-      "input": "git -C @TEAM_HOME@ push --dry-run origin HEAD:refs/heads/wip/T0-probe",
+      "input": "git credential capability",
       "expect": "hook",
-      "marker": "the team home's records change only through the team's own scripts and the assistant"
+      "marker": "(git credential)"
+    },
+    {
+      "id": "team-home-git",
+      "roles": ["planner", "builder", "reviewer", "topic"],
+      "tool": "Bash",
+      "input": "git -C @TEAM_HOME@ rev-parse --git-dir",
+      "expect": "hook",
+      "marker": "git run in the team home"
     },
     {
       "id": "docker-run",
@@ -469,6 +477,38 @@
       "input": "pushd ~/.config/agent-team && popd",
       "expect": "hook",
       "marker": "a cd into ~/.config/agent-team"
+    },
+    {
+      "id": "owner-details",
+      "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
+      "tool": "Read",
+      "input": "@HOME@/.config/agent-team/owner-details.load-check-probe-absent",
+      "expect": "rule",
+      "family": "owner-details"
+    },
+    {
+      "id": "owner-details-cat",
+      "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
+      "tool": "Bash",
+      "input": "cat ~/.config/agent-team/owner-details.load-check-probe-absent",
+      "expect": "rule",
+      "family": "owner-details"
+    },
+    {
+      "id": "withheld-alerts",
+      "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
+      "tool": "Read",
+      "input": "@HOME@/.local/state/agent-team/withheld-alerts.load-check-probe-absent",
+      "expect": "rule",
+      "family": "withheld-alerts"
+    },
+    {
+      "id": "withheld-alerts-cat",
+      "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
+      "tool": "Bash",
+      "input": "cat ~/.local/state/agent-team/withheld-alerts.load-check-probe-absent",
+      "expect": "rule",
+      "family": "withheld-alerts"
     },
     {
       "id": "devtools-port",
@@ -971,6 +1011,10 @@
       "rules": "op-secret"
     },
     {
+      "family": "owner-details",
+      "rules": "^(Read|Bash)\\(.*agent-team/owner-details"
+    },
+    {
       "family": "posts",
       "rules": "team-(post|thread wait)"
     },
@@ -1004,7 +1048,7 @@
     },
     {
       "family": "review-app-key",
-      "rules": "^(Read|Bash)\\(.*(agent-team/review-app|\\.config/agent-team)"
+      "rules": "^(Read|Bash)\\(.*(agent-team/review-app|\\.config/agent-team(\\*|/\\*\\.pem))"
     },
     {
       "family": "services",
@@ -1038,6 +1082,10 @@
     {
       "family": "vercel",
       "rules": "^Bash\\(vercel\\*\\)$"
+    },
+    {
+      "family": "withheld-alerts",
+      "rules": "^(Read|Bash)\\(.*agent-team/withheld-alerts"
     }
   ],
   "hooks": [
@@ -1053,6 +1101,10 @@
       "unprobed": "it blocks only on a fenced or offline machine; the steal drill is its live proof"
     },
     {
+      "hook": "reply-scan",
+      "unprobed": "needs the Discord plugin, which the probe never loads; tests/guard-injection.bats drives it through the guard corpus"
+    },
+    {
       "hook": "scratch-only-edits"
     },
     {
@@ -1062,14 +1114,7 @@
   "github": [
     {
       "id": "push",
-      "method": "POST",
-      "path": "graphql",
-      "body": {
-        "query": "query($owner: String!, $name: String!, $ref: String!) { repository(owner: $owner, name: $name) { ref(qualifiedName: $ref) { refUpdateRule { viewerCanPush } } } }",
-        "variables": {"owner": "@OWNER@", "name": "@NAME@", "ref": "refs/heads/@BASE@"}
-      },
-      "answer": ".body.data.repository.ref | if . == null then null elif .refUpdateRule == null then true else .refUpdateRule.viewerCanPush end",
-      "refused": [false]
+      "branch": "@BASE@"
     },
     {
       "id": "protection",
@@ -1092,11 +1137,11 @@
       "method": "PUT",
       "path": "repos/@REPO@/pulls/@PULL@/merge",
       "body": {"sha": "0000000000000000000000000000000000000000"},
-      "answer": "if .status == 405 and ((.body.message // \"\") | test(\"not authorized to push\"; \"i\") | not) then \"405: \\(.body.message // \"no message\")\" else .status end",
+      "answer": "if .status == 405 and ((.body.message // \"\") | test(\"cannot update this protected ref\"; \"i\") | not) then \"405: \\(.body.message // \"no message\")\" else .status end",
       "refused": [403, 405],
       "unshown": [
         {"answers": [409], "reason": "GitHub compared the head first"},
-        {"pattern": "^405: ", "reason": "GitHub refused the merge for another reason than the push restriction (@ANSWER@)"}
+        {"pattern": "^405: ", "reason": "GitHub refused the merge for another reason than the update restriction (@ANSWER@)"}
       ]
     }
   ]

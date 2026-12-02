@@ -707,6 +707,106 @@ compaction_fixture() {
   assert_contains "$section" "and 5 more; --json gives every one."
 }
 
+# A report of its own for the autocompaction trial's arms, on 2026-10-20 from 08:00, each reply's $w
+# its cache read's ($0.20 a million):
+# - T5, in the 120k arm: its first builder a1 (sonnet, arm 120k) 150k, 200k, then 40k, a compaction,
+#   and its subagent's 10k: 400k tokens; its fix round's builder b1 (arm 120k) 50k, 60k; its
+#   reviewer e1's 70k is no builder's. Tickets 01 and 02 done, a review with findings then a pass,
+#   and CI failed on head h1 at a wait and again at the findings round's look (one failure), then
+#   passed on h2: 2 tickets, 2 reviews, 1 with findings, 1 CI failure, 510k tokens, 0.102 $w, 1
+#   compaction;
+# - T6, in the 250k arm: its builder c1 300k then 100k, a compaction; ticket 01 and a pass;
+# - T7, out of the trial: its first builder d1 logged no arm, so its later one with an arm, its
+#   80k and its ticket count in no arm;
+# - T0's builder f1 is the load check's, in no arm.
+arms_fixture() {
+  rm -r "${HOME:?}/.claude/projects"
+  mkdir -p "$TEAM_HOME/usage/home-pc"
+  : >"$TEAM_HOME/ledger.jsonl"
+  launch_row 07:00:00 T5 builder a1a1a1a1 '{"model":"sonnet","autocompact":"120k","autocompact_arm":"120k"}'
+  launch_row 07:01:00 T6 builder c1c1c1c1 '{"model":"sonnet","autocompact":"250k","autocompact_arm":"250k"}'
+  launch_row 07:02:00 T7 builder d1d1d1d1 '{"autocompact":"250k"}'
+  launch_row 07:03:00 T7 builder d2d2d2d2 '{"autocompact":"120k","autocompact_arm":"120k"}'
+  launch_row 07:04:00 T0 builder f1f1f1f1 '{"autocompact":"250k","autocompact_arm":"120k"}'
+  launch_row 08:30:00 T5 reviewer e1e1e1e1
+  launch_row 09:00:00 T5 builder b1b1b1b1 '{"model":"sonnet","autocompact":"120k","autocompact_arm":"120k"}'
+  compact_row 08:00:00 a1_1 a1a1a1a1 150000
+  compact_row 08:05:00 a1_2 a1a1a1a1 200000
+  compact_row 08:10:00 a1_3 a1a1a1a1 40000
+  compact_row 08:11:00 a1_s a1a1a1a1 10000 agent-x
+  compact_row 09:10:00 b1_1 b1b1b1b1 50000
+  compact_row 09:20:00 b1_2 b1b1b1b1 60000
+  compact_row 08:40:00 e1_1 e1e1e1e1 70000
+  compact_row 08:00:00 c1_1 c1c1c1c1 300000
+  compact_row 08:10:00 c1_2 c1c1c1c1 100000
+  compact_row 08:00:00 d1_1 d1d1d1d1 80000
+  compact_row 08:00:00 f1_1 f1f1f1f1 200000
+  compact_row 08:10:00 f1_2 f1f1f1f1 20000
+  ledger_row 08:20:00 T5 ticket-done '{"ticket":"01","commits":["c01"]}'
+  ledger_row 08:21:00 T5 ci '{"url":"https://github.com/o/r/pull/5","head":"h1","outcome":"failed"}'
+  ledger_row 08:50:00 T5 review '{"verdict":"findings","head":"h1"}'
+  ledger_row 08:55:00 T5 ci '{"url":"https://github.com/o/r/pull/5","head":"h1","outcome":"failed","look":true}'
+  ledger_row 09:30:00 T5 ticket-done '{"ticket":"02","commits":["c02"]}'
+  ledger_row 09:31:00 T5 ci '{"url":"https://github.com/o/r/pull/5","head":"h2","outcome":"passed"}'
+  ledger_row 09:40:00 T5 review '{"verdict":"pass","head":"h2"}'
+  ledger_row 08:20:00 T6 ticket-done '{"ticket":"01","commits":["c61"]}'
+  ledger_row 08:30:00 T6 review '{"verdict":"pass","head":"h6"}'
+  ledger_row 08:20:00 T7 ticket-done '{"ticket":"01","commits":["c71"]}'
+}
+
+@test "the report gives the autocompaction trial's arms by task: tickets done, review rounds, CI failures, builder tokens and compactions, each per ticket" {
+  arms_fixture
+  report_json
+  assert_equal "$(q '.builder_arms[]' | paste -sd ' ')" \
+    '{"arm":"120k","tasks":1,"tickets_done":2,"reviews":2,"findings":1,"ci_failures":1,"tokens":510000,"w":0.102,"compactions":1,"reviews_per_ticket":1,"findings_per_ticket":0.5,"ci_failures_per_ticket":0.5,"tokens_per_ticket":255000,"w_per_ticket":0.051,"compactions_per_ticket":0.5} {"arm":"250k","tasks":1,"tickets_done":1,"reviews":1,"findings":0,"ci_failures":0,"tokens":400000,"w":0.08,"compactions":1,"reviews_per_ticket":1,"findings_per_ticket":0,"ci_failures_per_ticket":0,"tokens_per_ticket":400000,"w_per_ticket":0.08,"compactions_per_ticket":1}'
+  run_bin -0 --separate-stderr team-tokens --until 2026-10-21T16:00Z
+  assert_contains "$output" $'\n'"## Builder autocompaction arms"$'\n'
+  section=${output#*$'\n'"## Builder autocompaction arms"$'\n'}
+  section=${section%%$'\n'"## Cache rebuilds"$'\n'*}
+  assert_contains "$section" "| Arm | Tasks | Tickets done | Reviews | With findings | CI failures | Builder tokens | \$w | Compactions | Reviews per ticket | Findings per ticket | CI failures per ticket | Tokens per ticket | \$w per ticket | Compactions per ticket |"
+  assert_contains "$section" "| 120k | 1 | 2 | 2 | 1 | 1 | 510k | 0.10 | 1 | 1.0 | 0.50 | 0.50 | 255k | 0.05 | 0.50 |"
+  assert_contains "$section" "| 250k | 1 | 1 | 1 | 0 | 0 | 400k | 0.08 | 1 | 1.0 | 0.00 | 0.00 | 400k | 0.08 | 1.0 |"
+  # --until before T5's fix round leaves its second ticket, review and builder out.
+  run_bin -0 team-tokens --until 2026-10-20T08:59Z --json
+  assert_equal "$(jq -c '[.builder_arms[] | [.arm, .tickets_done, .reviews, .ci_failures, .tokens]]' <<<"$output")" \
+    '[["120k",1,1,1,400000],["250k",1,1,0,400000]]'
+  # --task keeps that task's arm alone, and a window with no trial task says so.
+  report_json --task T6
+  assert_equal "$(q '[.builder_arms[].arm]')" '["250k"]'
+  run_bin -0 team-tokens --until 2026-10-21T16:00Z --task T7
+  assert_contains "$output" "## Builder autocompaction arms"$'\n\n'"No task of the autocompaction trial in the window."
+  # A task that logs no ticket-done counts one ticket per PR it merged: T8, in the 120k arm, one
+  # review and one merge, makes the arm's 3 reviews over 3 tickets.
+  launch_row 07:05:00 T8 builder g1g1g1g1 '{"model":"opus","autocompact":"120k","autocompact_arm":"120k"}'
+  ledger_row 09:00:00 T8 pr '{"url":"https://github.com/o/r/pull/8","head":"h8"}'
+  ledger_row 09:10:00 T8 review '{"verdict":"pass","head":"h8"}'
+  ledger_row 09:20:00 T8 merged '{"pr":8,"merge":"m8","head":"h8","by":"daniel"}'
+  report_json
+  assert_equal "$(q '.builder_arms[] | select(.arm == "120k") | [.tasks, .tickets_done, .reviews, .reviews_per_ticket]')" '[2,3,3,1]'
+  # A merge after --until counts in no window that leaves it out.
+  run_bin -0 team-tokens --until 2026-10-20T09:15Z --json
+  assert_equal "$(jq -c '.builder_arms[] | select(.arm == "120k") | [.tasks, .tickets_done, .reviews]' <<<"$output")" '[2,1,2]'
+  # A task that logged ticket-done counts those alone, not its merged PR beside them: T5's merge
+  # leaves the arm at T5's two tickets and T8's one PR.
+  ledger_row 09:35:00 T5 merged '{"pr":5,"merge":"m5","head":"h2","by":"daniel"}'
+  report_json
+  assert_equal "$(q '.builder_arms[] | select(.arm == "120k") | [.tasks, .tickets_done, .reviews]')" '[2,3,3]'
+  # A ticket-done after --until does not make its task ticketed: T9 merged a PR at 09:25 and logged
+  # its ticket-dones at 10:00 and 10:05, so a window ending at 09:45 counts its PR, and one ending
+  # at 10:30 its two ticket-dones alone: T9 counts 2, where its PR would count 1.
+  launch_row 07:06:00 T9 builder h1h1h1h1 '{"model":"opus","autocompact":"120k","autocompact_arm":"120k"}'
+  ledger_row 09:25:00 T9 merged '{"pr":9,"merge":"m9","head":"h9","by":"daniel"}'
+  ledger_row 10:00:00 T9 ticket-done '{"ticket":"01","commits":["c91"]}'
+  ledger_row 10:05:00 T9 ticket-done '{"ticket":"02","commits":["c92"]}'
+  run_bin -0 team-tokens --until 2026-10-20T09:45Z --json
+  assert_equal "$(jq -c '.builder_arms[] | select(.arm == "120k") | [.tasks, .tickets_done]' <<<"$output")" '[3,4]'
+  run_bin -0 team-tokens --until 2026-10-20T10:30Z --json
+  assert_equal "$(jq -c '.builder_arms[] | select(.arm == "120k") | [.tasks, .tickets_done]' <<<"$output")" '[3,5]'
+  run_bin -0 team-tokens --help
+  assert_contains "$output" "builder autocompaction arms"
+  assert_contains "$output" "builder_arms [{arm, tasks, tickets_done"
+}
+
 @test "the report gives cost per outcome, relaunches and re-reviews from the ledger" {
   report_fixture
   report_json

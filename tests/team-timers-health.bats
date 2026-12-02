@@ -11,7 +11,10 @@ load helpers/github-api
 
 setup() {
   sandbox
+  login_off_checkout
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  # The content scanner's values files for this registry, so an alert gets past the scan.
+  scan_values_empty
   stub_reply claude "$COORDINATOR"
   origin=$(hold_lease home-pc)
   usage_read_now
@@ -602,6 +605,36 @@ fail_checkpoint() {
   assert_equal "$(alerts_shown | wc -l)" 2
   [[ $(alerts_shown | tail -n 1 | jq -r .id) != "$id" ]]
   [[ $(alerts_shown | tail -n 1 | jq -r .content) == "Checkpoints are failing on home-pc since "*" (2 runs): "* ]]
+}
+
+@test "an alert the content scan refuses goes out as a fixed line, its resolved edit too, its text in the local withheld log alone" {
+  run_bin -0 team-timers run
+  # The checkpoint's failure line, which the alert carries, holds one of the owner's details.
+  jq -n '{schema: "team-owner-details/1", details: [{id: "branch", kind: "text", value: "not on a branch"}]}' \
+    >"$HOME/.config/agent-team/owner-details.json"
+  fail_checkpoint
+  run_bin -1 team-timers run
+  checkpoint_due
+  run_bin -1 team-timers run
+  local id withheld='Heartbeat alert: its detail was withheld by the content scan (refused at owner:branch); see ~/.local/state/agent-team/withheld-alerts.log'
+  id=$(jq -r .id <<<"$(alerts_shown)")
+  assert_equal "$(jq -r .content <<<"$(alerts_shown)")" "$withheld"
+  assert_equal "$(alert_lines)" "alert: checkpoint: posted to #coordinator (message $id)"
+  assert_equal "$(grep -c ' scan: ' "$log")" 1
+  assert_contains "$(grep ' scan: ' "$log")" "scan: withheld a post's text from #coordinator (refused at owner:branch); the full text is in ~/.local/state/agent-team/withheld-alerts.log"
+  # The text reaches no curl call, and is in the withheld log, readable by its owner alone.
+  run ! grep -qF 'not on a branch' "$STUB_CALLS/curl.log"
+  grep -qF "Checkpoints are failing on home-pc" "$state/withheld-alerts.log"
+  grep -qF 'not on a branch' "$state/withheld-alerts.log"
+  assert_equal "$(stat -c %a "$state/withheld-alerts.log")" 600
+
+  # The resolved edit is the fixed line with the resolved line under it.
+  git -C "${TEAM_HOME:?}" checkout -q dev
+  checkpoint_due
+  run_bin -0 team-timers run
+  [[ $(jq -r .content <<<"$(alerts_shown)") =~ ^"$withheld"$'\n'"-# Resolved at "[0-9]{2}:[0-9]{2}"."$ ]]
+  assert_equal "$(alert_lines | tail -n 1)" "alert: checkpoint: resolved (message $id edited)"
+  run ! grep -qF 'not on a branch' "$STUB_CALLS/curl.log"
 }
 
 @test "a last good checkpoint over 15 minutes old with no failure recorded posts the stale alert once, saying since when and why" {

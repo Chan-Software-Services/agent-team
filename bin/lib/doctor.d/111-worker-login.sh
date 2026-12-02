@@ -6,14 +6,17 @@
 #               global helpers for github.com being anything but an empty value then one gh auth
 #               git-credential, on GitHub refusing it, on its login being another than the
 #               constant's or the owner login's own, on git answering for github.com with another
-#               login, on its token holding a scope beyond repo and workflow, on the records
+#               login, on its token holding a scope beyond WORKER_TOKEN_SCOPES, on the records
 #               repository answering it anything but 404 (or GitHub giving no answer there), and,
 #               per registered project, on it not pushing to the repository or administering it, and
 #               on a public organisation repository whose base (or main, when it has one that is not
-#               the base) GitHub lets it push to. Warns, where it would pass, on a token GitHub
-#               names no scopes for (no classic token), on each such branch, named, of a private
-#               repository or a personal account's, which GitHub cannot restrict, and on macOS with
-#               a no-mistakes project registered, since the gate's daemon there runs on the
+#               the base) rulesets do not hold it off, a deletion included (worker_branch_refusal:
+#               open), so it could push to it, merge into it or delete it. Passes naming each queued
+#               base the reviewer App's check holds, where the login can queue a pull request that
+#               check passed. Warns, where it would pass, on a token GitHub names no scopes for
+#               (no classic token), on each branch no ruleset holds it off, named, of a private
+#               repository or a personal account's, which GitHub cannot restrict, and on macOS
+#               with a no-mistakes project registered, since the gate's daemon there runs on the
 #               machine's own login. Every GitHub call is bounded to 30 s; the token is never
 #               printed.
 # shellcheck shell=bash
@@ -51,19 +54,10 @@ git_token_login() {
   bounded 30 gh api user --jq .login
 }
 
-# The branches of <repo> GitHub lets the worker login push to, one per line, from its GraphQL
-# answer on stdin: its base <base>, then main when <main> is true. A branch with no protection rule
-# is one; one that is not there is left out: unrestricted_branches <base> <main>
-unrestricted_branches() {
-  jq -r --arg base "$1" --argjson main "$2" '(.data.repository // error("GitHub answered with no repository")) as $r
-    | ["base", $base], (if $main then ["main", "main"] else empty end)
-    | select($r[.[0]] != null and ($r[.[0]].refUpdateRule == null or $r[.[0]].refUpdateRule.viewerCanPush == true))
-    | .[1]'
-}
-
 worker_login_check() {
   local login problem helpers=() gh_helper reply headers body seen owner_login pushes scope scopes=() extra=() held
-  local records project repo base facts refs main branches=() branch warn=() warn_fix='' gate=0 count noun
+  local records project repo base facts refusal names=() branches=() branch warn=() warn_fix='' gate=0 count noun
+  local queued=() merges
   local projects=() fix_new="a new token, as sops/machine-setup.md says" doc='sops/machine-setup.md, "The worker login"'
   local -A repo_of=() base_of=() facts_of=()
   if ! login=$(worker_login 2>"$err"); then
@@ -130,7 +124,8 @@ worker_login_check() {
     [[ -n $held ]] || extra+=("$scope")
   done
   if ((${#extra[@]})); then
-    report "worker login" FAIL "the worker login's token holds $(printf '%s, ' "${scopes[@]}" | sed 's/, $//'), more than $(printf '%s and ' "${WORKER_TOKEN_SCOPES[@]}" | sed 's/ and $//')" "$fix_new"
+    held=$(printf '%s, ' "${WORKER_TOKEN_SCOPES[@]:0:${#WORKER_TOKEN_SCOPES[@]}-1}")
+    report "worker login" FAIL "the worker login's token holds $(printf '%s, ' "${scopes[@]}" | sed 's/, $//'), more than ${held%, } and ${WORKER_TOKEN_SCOPES[-1]}" "$fix_new"
     return
   fi
 
@@ -176,23 +171,20 @@ worker_login_check() {
   done
 
   # And merges into none of its base branches: each project's base, and main when the repository
-  # has one that is not the base, which GitHub must refuse the worker login a push to.
+  # has one that is not the base, each of which a ruleset must hold the worker login off.
   for project in "${projects[@]}"; do
-    repo=${repo_of[$project]} base=${base_of[$project]} main=true
-    [[ $base != main ]] || main=false
-    if ! refs=$(with_worker_login bounded 30 gh api graphql -f owner="${repo%%/*}" -f name="${repo#*/}" \
-      -f base="refs/heads/$base" -f main=refs/heads/main -f query='query($owner: String!, $name: String!, $base: String!, $main: String!) {
-  repository(owner: $owner, name: $name) {
-    base: ref(qualifiedName: $base) { refUpdateRule { viewerCanPush } }
-    main: ref(qualifiedName: $main) { refUpdateRule { viewerCanPush } }
-  }
-}' 2>"$err" </dev/null) || ! refs=$(unrestricted_branches "$base" "$main" <<<"$refs" 2>"$err"); then
-      report "worker login" FAIL "the branches of $repo cannot be read from GitHub as the worker login: $(first_error)" \
-        "run team-doctor again once GitHub answers"
-      return
-    fi
-    [[ -n $refs ]] || continue
-    mapfile -t branches <<<"$refs"
+    repo=${repo_of[$project]} base=${base_of[$project]} names=("${base_of[$project]}") branches=()
+    [[ $base == main ]] || names+=(main)
+    for branch in "${names[@]}"; do
+      if ! refusal=$(worker_branch_refusal "$repo" "$branch" 2>"$err"); then
+        report "worker login" FAIL "the branches of $repo cannot be read from GitHub as the worker login: $(first_error)" \
+          "run team-doctor again once GitHub answers"
+        return
+      fi
+      [[ $refusal != open ]] || branches+=("$branch")
+      [[ $refusal != 'queued ruleset '* ]] || queued+=("$branch on $repo")
+    done
+    ((${#branches[@]})) || continue
     branch=$(printf '%s and ' "${branches[@]}" | sed 's/ and $//')
     if jq -e '.private != true and .owner.type == "Organization"' <<<"${facts_of[$project]}" >/dev/null; then
       report "worker login" FAIL "GitHub does not restrict $branch on $repo to the owner" "$doc"
@@ -210,7 +202,12 @@ worker_login_check() {
   if ((${#warn[@]})); then
     report "worker login" WARN "$login: pushes to $count $noun and administers none, but $(printf '%s; ' "${warn[@]}" | sed 's/; $//')" "$warn_fix"
   else
-    report "worker login" PASS "$login: pushes to $count $noun, administers none, merges into none of their base branches"
+    merges="merges into none of their base branches"
+    if ((${#queued[@]})); then
+      merges=$(printf '%s and ' "${queued[@]}" | sed 's/ and $//')
+      merges="and merges into no base branch of theirs but $merges, where it can queue only a pull request carrying the reviewer App's agent-review"
+    fi
+    report "worker login" PASS "$login: pushes to $count $noun, administers none, $merges"
   fi
 }
 worker_login_check

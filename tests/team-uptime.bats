@@ -11,6 +11,8 @@ load helpers/uptime
 setup() {
   sandbox
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  # The content scanner's values files for this registry, so a post gets past the scan.
+  scan_values_empty
   uptime_holder home-pc
   inbox_discord alerts
   uptime_curl
@@ -105,6 +107,27 @@ posted to #coordinator (message 1569000000000000001): down: conventioner/api"
   assert_equal "$(outage conventioner/api '[.since, .message, .reminded, .back] | @json')" \
     "$(jq -nc --arg since "$since" '[$since, "1569000000000000001", null, null]')"
   outage conventioner/api '.posted | fromdateiso8601 > now - 60' | grep -qx true
+}
+
+@test "a post the content scan refuses goes out as a fixed line, its text in the local withheld log alone" {
+  # The reason a failure gives names the check's expect, here one of the owner's details.
+  jq -n '{schema: "team-owner-details/1", details: [{id: "name", kind: "text", value: "Zed Quill"}]}' \
+    >"$HOME/.config/agent-team/owner-details.json"
+  uptime_check conventioner api "$base/api" 'Zed Quill'
+  uptime_answer api 200 'nothing of note'
+  run_bin -0 team-uptime run
+  run_bin -0 --separate-stderr team-uptime run
+  assert_equal "$(uptime_posts)" "Production alert: its detail was withheld by the content scan (refused at owner:name); see ~/.local/state/agent-team/withheld-alerts.log"
+  assert_contains "$output" "posted to #coordinator (message 1569000000000000001): down: conventioner/api"
+  assert_equal "$stderr" "team-uptime: withheld a post's text from #coordinator (refused at owner:name); the full text is in ~/.local/state/agent-team/withheld-alerts.log"
+  # The outage stands posted, so it is not posted again.
+  assert_equal "$(outage conventioner/api .message)" 1569000000000000001
+  # The text reaches no curl call, and is in the withheld log, readable by its owner alone.
+  run ! grep -qF 'Zed Quill' "$STUB_CALLS/curl.log"
+  local withheld=$HOME/.local/state/agent-team/withheld-alerts.log
+  grep -qF "Production down: conventioner api (<$base/api>)" "$withheld"
+  grep -qF 'Zed Quill' "$withheld"
+  assert_equal "$(stat -c %a "$withheld")" 600
 }
 
 @test "a third failure posts nothing more" {

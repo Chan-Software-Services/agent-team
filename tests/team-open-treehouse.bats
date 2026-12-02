@@ -36,6 +36,8 @@ lease = "scripts/th-lease.sh"
 return = "scripts/th-return.sh"
 slots = [".treehouse/proj-abc123/1/proj", ".treehouse/proj-abc123/2/proj"]
 TOML
+  # The content scanner's values files for this registry, so a thread's name gets past the scan.
+  scan_values_empty
   stub_reply curl '{"id":"1563000000000000001"}'
 }
 

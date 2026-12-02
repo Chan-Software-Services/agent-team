@@ -9,6 +9,13 @@
 # each script's under test and each inner bats' run directory land where bats removes them, and
 # a test run leaves nothing in /tmp; a test that needs the TMPDIR the suite started with saves it
 # before calling `sandbox`.
+# The outbound content scanner (bin/lib/content-scan) refuses every post while a values file is
+# missing, so the sandbox writes the owner's details file, ~/.config/agent-team/owner-details.json,
+# with an empty list, and an empty markers file for each project of the team home's registry, of
+# which a fresh sandbox has none, so the scanner's real-data check refuses there, as it does with
+# no registry; a test whose script reaches the scanner calls `scan_registry` (below), which writes
+# the fixture registry and its empty markers files, and a test that writes its own registry, or
+# needs the files empty again, calls `scan_values_empty` (below) after.
 # Bats runs a DEBUG trap before every command of the test's own shell, its functions included,
 # which makes code that loops there (a matrix of commands, a parse in bash) 20 or more times
 # slower than the same code in a script: wrap such code in `untraced` (below), as the deny-rule
@@ -24,6 +31,39 @@ source "$BATS_TEST_DIRNAME/../bin/lib/platform.sh"
 # The checkout under test, whichever worktree it is.
 REPO_ROOT=$(cd "$BATS_TEST_DIRNAME/.." && pwd)
 FAKE_DISCORD_TOKEN=fake-discord-token-for-tests
+
+# The one teamd every test runs, which the sandbox exports as TEAM_TEAMD, so no test builds it and
+# no copy of bin/ looks for a target/: TEAM_TEAMD as the suite was started with, when it names an
+# executable (CI's teamd job's binary), else teamd_path in this checkout with the real home,
+# building it under its lock when it is missing or stale (bin/lib/teamd.sh). It is resolved once
+# per bats run, by the first file to load this one, and kept in the run's directory. When it
+# cannot be, TEAMD_FOR_TESTS is a stand-in that fails naming why, so only the tests that run
+# teamd fail.
+teamd_for_tests() {
+  local kept=$BATS_RUN_TMPDIR/teamd-for-tests path new
+  if [[ -n ${TEAM_TEAMD:-} && -f $TEAM_TEAMD && -x $TEAM_TEAMD ]]; then
+    TEAMD_FOR_TESTS=$TEAM_TEAMD
+    return
+  fi
+  if [[ -s $kept ]]; then
+    TEAMD_FOR_TESTS=$(<"$kept")
+    return
+  fi
+  # shellcheck source=bin/lib/teamd.sh
+  source "$REPO_ROOT/bin/lib/teamd.sh"
+  new=$(mktemp "$BATS_RUN_TMPDIR/.teamd.XXXXXX")
+  if ! path=$(teamd_path 2>"$new"); then
+    path=$BATS_RUN_TMPDIR/teamd-unbuilt
+    echo "tests/helpers/common.bash: no teamd for the tests: $(tail -n 1 "$new")" >"$path.why"
+    printf '#!/bin/sh\ncat "%s" >&2\nexit 1\n' "$path.why" >"$path.new"
+    chmod +x "$path.new"
+    mv -f "$path.new" "$path"
+  fi
+  printf '%s\n' "$path" >"$new"
+  mv -f "$new" "$kept"
+  TEAMD_FOR_TESTS=$path
+}
+teamd_for_tests
 
 # untraced <command> [<argument>...]: run <command> in this shell with bats's DEBUG trap lifted,
 # put the trap back after, and return the command's status. A command that fails where `set -e`
@@ -142,6 +182,14 @@ shared_stubs() {
   rm -rf "${new:?}"
 }
 
+# check_passes_unchained: team-log --check passes the team home's ledger read with v and prev
+# deleted, for a test that writes fixture lines by hand after appended ones, outside the Rust
+# append, which the chain would name; its output names the copy, unchained.jsonl.
+check_passes_unchained() {
+  jq -c 'del(.v, .prev)' "$TEAM_HOME/ledger.jsonl" >"$BATS_TEST_TMPDIR/unchained.jsonl"
+  run_bin -0 team-log --check "$BATS_TEST_TMPDIR/unchained.jsonl"
+}
+
 # copy_bin <dest>: a copy of this checkout's bin/ at <dest>, its files linked to the run's shared
 # copy (link_shared), but for bin/lib/review-app and bin/lib/worker-login: a copy has the reviewer
 # App and the worker login off until the test turns them on (review_app_on, worker_login_on),
@@ -177,6 +225,8 @@ sandbox() {
   fi
   export TEAM_HOME=$root/team HOME=$root/home
   export STUB_CALLS=$root/calls STUB_FIXTURES=$root/fixtures
+  # The run's one teamd (teamd_for_tests, above), whichever code checkout a test runs.
+  export TEAM_TEAMD=$TEAMD_FOR_TESTS
   # The library's system tool directories (treehouse's /usr/local/bin on Arch) are under this
   # directory, so a PATH a test trims never gets the machine's own tools back, its 1Password CLI
   # above all (tool_dirs in bin/lib/team.sh).
@@ -185,9 +235,13 @@ sandbox() {
   # Every script under test and every inner bats makes its temporary files in the test's own
   # directory, which bats removes, never in the TMPDIR the suite was started with.
   export TMPDIR=$root/tmp
-  mkdir -p "$TEAM_HOME" "$HOME/.claude/channels/discord" "$STUB_CALLS" "$STUB_FIXTURES" "$TEAM_CGROUP_ROOT/proc" "$TMPDIR"
+  mkdir -p "$TEAM_HOME" "$HOME/.claude/channels/discord" "$HOME/.config/agent-team" "$STUB_CALLS" "$STUB_FIXTURES" \
+    "$TEAM_CGROUP_ROOT/proc" "$TMPDIR"
   : >"$TEAM_HOME/ledger.jsonl"
   echo "DISCORD_BOT_TOKEN=$FAKE_DISCORD_TOKEN" >"$HOME/.claude/channels/discord/.env"
+  # The content scanner's owner's details, an empty list (scan_values_empty), written by a builtin:
+  # the sandbox's team home has no registry yet, so no markers file.
+  echo "$SCAN_OWNER_EMPTY" >"$HOME/.config/agent-team/owner-details.json"
 
   # claude, gh, curl, op, systemctl, launchctl, busctl and systemd-run are the logging stub, as
   # stub_command makes it, all linked in at once from the run's shared directory of them.
@@ -224,11 +278,11 @@ sandbox() {
 
   # The scripts' clock seams stand at one instant, 2026-11-15T12:00:00Z, so no fixture date (a
   # review date, an until, an age, a queue item's after:) falls due on the real clock:
-  # team-current's, team-sweep's, the compact hold's, in epoch seconds as compact-hold.sh reads it,
-  # and team-queue's day. A test of the real clock unsets one; tests/repo.bats holds that every
+  # team-current's, team-sweep's, the compact hold's and team-digest's, in epoch seconds as
+  # compact-hold.sh and team-digest read them, and team-queue's day. A test of the real clock unsets one; tests/repo.bats holds that every
   # TEAM_*_NOW and TEAM_*_TODAY seam of bin/ is here.
   export TEAM_CURRENT_NOW=2026-11-15T12:00:00Z TEAM_SWEEP_NOW=2026-11-15T12:00:00Z
-  export TEAM_COMPACT_HOLD_NOW=1794744000 TEAM_QUEUE_TODAY=2026-11-15
+  export TEAM_COMPACT_HOLD_NOW=1794744000 TEAM_DIGEST_NOW=1794744000 TEAM_QUEUE_TODAY=2026-11-15
 
   # git reads only the sandbox's config: user.name "Team Test", user.email
   # team-test@example.invalid, init.defaultBranch main, advice.detachedHead false and
@@ -253,6 +307,59 @@ sandbox() {
   # which every heartbeat run's team-janitor disk trims.
   unset XDG_STATE_HOME XDG_CACHE_HOME CLAUDE_CONFIG_DIR GOCACHE GOENV
   guard_sandbox
+}
+
+# The content scanner's values files with nothing to look for (bin/lib/content-scan's header):
+# the owner's details file, and a markers file for each project of the team home's projects.toml,
+# none when it has none: scan_values_empty
+SCAN_OWNER_EMPTY='{"schema": "team-owner-details/1", "details": []}'
+scan_values_empty() {
+  local project
+  mkdir -p "$HOME/.config/agent-team"
+  echo "$SCAN_OWNER_EMPTY" >"$HOME/.config/agent-team/owner-details.json"
+  [[ -e $TEAM_HOME/projects.toml ]] || return 0
+  while IFS= read -r project; do
+    mkdir -p "$TEAM_HOME/projects/$project"
+    echo '{"schema": "team-real-data-markers/1", "markers": []}' >"$TEAM_HOME/projects/$project/real-data-markers.json"
+  done < <("$REPO_ROOT/bin/team-project" --list)
+}
+
+# <n> characters of a fixed mix of letters and digits (or of <alphabet>), for a made-up secret:
+# secret_chars <n> [<alphabet>]
+secret_chars() {
+  local set=${2:-aZ3kQ9mW2xR7tY5uP8nB4vC6hJ1} out=''
+  while ((${#out} < $1)); do out+=$set; done
+  printf '%s' "${out:0:$1}"
+}
+
+# A value the pattern <id> of bin/lib/content-patterns.json matches, built at run time from parts,
+# so no committed file holds one that gitleaks or the data job would read; it prints nothing for an
+# id it has no builder for: secret_for <id>
+secret_for() {
+  case $1 in
+    private-key) printf '%s' "-----BEG""IN RSA PRIV""ATE KEY-----" ;;
+    github-token) printf '%s' "gh""p_$(secret_chars 36)" ;;
+    github-pat) printf '%s' "github""_pat_$(secret_chars 22)_$(secret_chars 30)" ;;
+    sk-key) printf '%s' "sk""-ant-api03-$(secret_chars 40)" ;;
+    aws-access-key) printf '%s' "AK""IA$(secret_chars 16 ABCDEFGHJ234567)" ;;
+    jwt) printf '%s' "ey""J$(secret_chars 20).ey""J$(secret_chars 30).$(secret_chars 25)" ;;
+    discord-token) printf '%s' "$(secret_chars 26).$(secret_chars 6).$(secret_chars 38)" ;;
+    slack-token) printf '%s' "xo""xb-$(secret_chars 12 0123456789)-$(secret_chars 24)" ;;
+    google-api-key) printf '%s' "AI""za$(secret_chars 35)" ;;
+    stripe-key) printf '%s' "sk""_live_$(secret_chars 24)" ;;
+    op-service-account) printf '%s' "op""s_$(secret_chars 60)" ;;
+    npm-token) printf '%s' "np""m_$(secret_chars 36)" ;;
+    url-credentials) printf '%s' "https://deploy:$(secret_chars 12)@example.com/x" ;;
+    env-assignment) printf '%s' "API_""TOKEN=$(secret_chars 20)" ;;
+  esac
+}
+
+# The fixture registry (tests/fixtures/projects.toml) as the team home's projects.toml, and the
+# content scanner's values files with nothing to look for (scan_values_empty), so a script that
+# reaches the scanner gets past its real-data check: scan_registry
+scan_registry() {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  scan_values_empty
 }
 
 # Fail unless TEAM_HOME and HOME are inside this test's temporary directory, so no test can
@@ -322,22 +429,12 @@ code_checkout() {
   printf '/%s\n' bin roles settings templates plugins toolkits coordinator.settings.json assistant.settings.json >>"$exclude"
 }
 
-# with_lifecycle_from <time|null>: run_bin runs from a code checkout of the test's own whose
-# bin/lib/lifecycle.json is this checkout's with lifecycle_from set to <time> (refusing from it
-# on; 2026-01-01T00:00:00Z refuses every test event) or null (warning only), whatever the file
-# here says, so a test that asserts a mode holds through the cutover. It is CODE_CHECKOUT when a
-# test made one (code_checkout first, for a script that reads roles or settings), else a copy of
-# bin/ made here (copy_bin). The shared hard link is replaced, never written through.
+# with_lifecycle_from <time|null>: the lifecycle table's cutover for the rest of the test, as
+# TEAM_LIFECYCLE_FROM, which teamd reads in place of the table's lifecycle_from: <time> refuses
+# from it on (2026-01-01T00:00:00Z refuses every test event), null warns only, whatever
+# bin/lib/lifecycle.json says, so a test that asserts a mode holds through the cutover.
 with_lifecycle_from() {
-  if [[ -z ${CODE_CHECKOUT:-} ]]; then
-    export CODE_CHECKOUT=$BATS_TEST_TMPDIR/lifecycle-code
-    mkdir -p "$CODE_CHECKOUT"
-    copy_bin "$CODE_CHECKOUT/bin"
-  fi
-  local table=$CODE_CHECKOUT/bin/lib/lifecycle.json
-  jq --arg from "$1" '.lifecycle_from = (if $from == "null" then null else $from end)' \
-    "$REPO_ROOT/bin/lib/lifecycle.json" >"$table.new"
-  mv -f "$table.new" "$table"
+  export TEAM_LIFECYCLE_FROM=$1
 }
 
 # ci_wait_ends <outcome> <head> [<status>] [<text>] [<failures as JSON>]: run_bin runs from a code
@@ -431,6 +528,34 @@ worker_login_on() {
   chmod 600 "$dir/hosts.yml"
 }
 
+# login_off_checkout: for the setup of a test file whose scripts read bin/lib/worker-login, so they
+# run with the worker login off although this checkout commits it: CODE_CHECKOUT, and REPO_ROOT with
+# it, become a copy of this checkout's files without that constant, one commit of its own on dev, so
+# run_bin runs from it and every path a test reads or expects is the copy's. The files are hard
+# links to the run's shared copy: replace a file, never write into it. Call it after sandbox;
+# worker_login_on then turns the login on in the copy.
+login_off_checkout() {
+  [[ -n ${UNTRACED_DEBUG+set} ]] || { untraced login_off_checkout; return; }
+  local shared=$BATS_RUN_TMPDIR/shared/login-off new
+  if [[ ! -d $shared ]]; then
+    mkdir -p "$BATS_RUN_TMPDIR/shared"
+    new=$(mktemp -d "$BATS_RUN_TMPDIR/shared/.new.XXXXXX")
+    mkdir "$new/it"
+    git -C "${REPO_ROOT:?}" ls-files -z --cached --others --exclude-standard |
+      (cd "${REPO_ROOT:?}" && tar --null --verbatim-files-from --ignore-failed-read -T - -cf -) | tar -xf - -C "$new/it"
+    rm -f "$new/it/bin/lib/worker-login"
+    git -C "${new:?}/it" init -q -b dev
+    git -C "${new:?}/it" add -A
+    git -C "${new:?}/it" commit -q -m "test: this checkout with the worker login off"
+    # A copy another test made meanwhile stays: either is the same.
+    mv -T "$new/it" "$shared" 2>/dev/null || true
+    rm -rf "${new:?}"
+  fi
+  export CODE_CHECKOUT=$BATS_TEST_TMPDIR/login-off
+  cp -Rl "$shared" "$CODE_CHECKOUT"
+  REPO_ROOT=$CODE_CHECKOUT
+}
+
 # worker_login_off: the worker login off for the scripts run_bin runs, whatever this checkout's
 # bin/lib/worker-login says: CODE_CHECKOUT (a copy of bin/ made here when the test made none, which
 # copy_bin makes with the login off) has no bin/lib/worker-login. The login's file in the
@@ -442,6 +567,64 @@ worker_login_off() {
     copy_bin "$CODE_CHECKOUT/bin"
   fi
   rm -f "$CODE_CHECKOUT/bin/lib/worker-login"
+}
+
+# The team home's helpers for the records repository's URL, the owner login's for <gh>, and its
+# credential.useHttpPath, as team-bootstrap's machine stage sets them: team_home_login <gh>
+team_home_login() {
+  local key=credential.https://github.com/Chan-Software-Services/agent-team-records.git.helper value
+  git -C "${TEAM_HOME:?}" config --local --unset-all "$key" || true
+  while IFS= read -r value; do
+    git -C "${TEAM_HOME:?}" config --local --add "$key" "$value"
+  done < <(bash -c 'source "$1/bin/lib/team.sh"; owner_git_helpers "$2"' bash "$REPO_ROOT" "$1")
+  git -C "${TEAM_HOME:?}" config --local credential.useHttpPath true
+}
+
+# records_over_https: the team home's origin as a clone names the records repository, its helpers
+# the owner login's (team_home_login), git's global github.com helper another login's, and the
+# session on the worker login's directory. Each later clone, ls-remote, fetch or push of that repository
+# is answered by the origin the team home had, after git, asked with the call's own -C, --git-dir
+# and -c options which password it has for that URL, has logged "<subcommand> <password>" to
+# $STUB_CALLS/records-logins, which records_logins prints once each, sorted.
+records_over_https() {
+  local url=https://github.com/Chan-Software-Services/agent-team-records.git origin real
+  origin=$(git -C "${TEAM_HOME:?}" remote get-url origin)
+  real=$(command -v git)
+  git -C "${TEAM_HOME:?}" remote set-url origin "$url"
+  stub_script gh <<'EOF'
+[[ $* == 'auth git-credential get' ]] || return 0
+if [[ -z ${GH_CONFIG_DIR+set} ]]; then password=owner-login; else password=session-login; fi
+printf 'username=fixture\npassword=%s\n' "$password"
+EOF
+  team_home_login "$BATS_TEST_TMPDIR/stubs/gh"
+  git config --global --add credential.https://github.com.helper '!echo username=fixture; echo password=session-login #'
+  export GH_CONFIG_DIR=$HOME/.config/agent-team/gh-worker GH_TOKEN='' GITHUB_TOKEN=''
+  cat >"$BATS_TEST_TMPDIR/stubs/git" <<EOF
+#!/usr/bin/env bash
+i=1 asked=()
+while [[ \${!i:-} == -* ]]; do
+  case \${!i} in
+    -C | -c) asked+=("\${@:i:2}") i=\$((i + 2)) ;;
+    --git-dir=*) asked+=("\${!i}") i=\$((i + 1)) ;;
+    *) i=\$((i + 1)) ;;
+  esac
+done
+case \${!i:-} in
+  clone | ls-remote | fetch | push)
+    if [[ " \$* " == *" $url "* || (" \$* " == *" -C $TEAM_HOME "* && " \$* " == *" origin "*) ]]; then
+      password=\$(printf 'url=%s\n\n' "$url" | GIT_TERMINAL_PROMPT=0 "$real" "\${asked[@]}" credential fill | sed -n 's/^password=//p')
+      echo "\${!i} \$password" >>"$STUB_CALLS/records-logins"
+    fi
+    exec "$real" -c "url.$origin.insteadOf=$url" "\$@"
+    ;;
+esac
+exec "$real" "\$@"
+EOF
+  chmod +x "$BATS_TEST_TMPDIR/stubs/git"
+}
+
+records_logins() {
+  sort -u "$STUB_CALLS/records-logins"
 }
 
 # plan_md T<n> [<text>]: write the task's plan, tasks/T<n>/plan.md in the sandbox's team home,

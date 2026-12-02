@@ -16,10 +16,13 @@ COORDINATOR='[{"id": "c0ffee00", "name": "coordinator", "status": "idle"}, {"id"
 
 setup() {
   sandbox
+  login_off_checkout
   # A registry, committed with the team home, for the capacity step's readings, and a
   # claude daemon whose one live session is the coordinator, which the coordinator and capacity
   # steps read.
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  # The content scanner's values files for this registry, so a thread's name gets past the scan.
+  scan_values_empty
   stub_reply claude "$COORDINATOR"
   origin=$(hold_lease home-pc)
   usage_read_now
@@ -762,6 +765,7 @@ toolkits = []
 provider = "git"
 slots = ["slots/home/1"]
 TOML
+  scan_values_empty
   # team-thread's post answers with the thread's id; team-inbox's calls go to the fake Discord.
   stub_script curl <<'SH'
 [[ ! -f $STUB_FIXTURES/inbox.sh ]] || source "$STUB_FIXTURES/inbox.sh"
@@ -1172,6 +1176,126 @@ failed: timed out after 1 s"
   assert_contains "$(problems)" "queue: failed: timed out after 1 s"
   assert_equal "$(still_running "$hung")" ""
   grep -q '^QUEUE_TIMEOUT=${TEAM_TIMERS_QUEUE_SECONDS:-60}$' "$REPO_ROOT/bin/team-timers"
+}
+
+# The lines of the digest step in <output>, each without its time and step.
+digest_lines() {
+  grep -E '^[^ ]+ digest: ' <<<"$1" | cut -d' ' -f3- || true
+}
+
+# Run team-timers from a code checkout of the test's own whose team-digest records each call's
+# arguments in $BATS_TEST_TMPDIR/digest-calls and answers with $STUB_FIXTURES/digest.out on stdout,
+# digest.err on stderr and digest.status (default 0), and whose team-thread archive prints one
+# line, so the order of the two steps shows in the log.
+digest_stub() {
+  CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
+  mkdir -p "$CODE_CHECKOUT"
+  copy_bin "$CODE_CHECKOUT/bin"
+  rm "$CODE_CHECKOUT/bin/team-digest" "$CODE_CHECKOUT/bin/team-thread"
+  cat >"$CODE_CHECKOUT/bin/team-digest" <<'SH'
+#!/usr/bin/env bash
+echo "$*" >>"$BATS_TEST_TMPDIR/digest-calls"
+[[ ! -f $STUB_FIXTURES/digest.out ]] || cat "$STUB_FIXTURES/digest.out"
+[[ ! -f $STUB_FIXTURES/digest.err ]] || cat "$STUB_FIXTURES/digest.err" >&2
+exit "$(cat "$STUB_FIXTURES/digest.status" 2>/dev/null || echo 0)"
+SH
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "archived 1563000000000000701 T7'"'"'s thread: T7 · agent-team · Done"' \
+    >"$CODE_CHECKOUT/bin/team-thread"
+  chmod +x "$CODE_CHECKOUT/bin/team-digest" "$CODE_CHECKOUT/bin/team-thread"
+}
+
+@test "on the holder the digest step runs team-digest run after the threads step, posting the due digest in #assistant, each line logged" {
+  # The real team-digest: a check-in at 12:00 UTC, the sandbox's now.
+  mkdir -p "$TEAM_HOME/assistant"
+  echo '{"zone": "UTC", "times": ["12:00"]}' >"$TEAM_HOME/assistant/digest.json"
+  run_bin -0 team-timers run
+  assert_equal "$output" "$(cat "$log")"
+  local posted
+  posted=$(digest_lines "$output" | grep '^posted ')
+  [[ $posted =~ ^posted\ the\ check-in\ digest\ due\ 2026-11-15\ 12:00\ UTC:\ https://discord\.com/channels/1560000000000000000/1570965039278596199/1569[0-9]{15}$ ]]
+  assert_equal "$(grep -c 'POST channels/1570965039278596199/messages' "$STUB_FIXTURES/inbox/calls")" 1
+  jq -se 'map(.state) == ["posting", "posted"] and .[1].machine == "home-pc"' "$TEAM_HOME/assistant/digests.jsonl"
+  jq -e '(.steps | has("digest") | not) and .last_run.ended == "ok"' "$HOME/.local/state/agent-team/health.json"
+
+  # The next run finds the slot posted and logs nothing.
+  run_bin -0 team-timers run
+  assert_equal "$(digest_lines "$output")" ""
+  assert_equal "$(grep -c 'POST channels/1570965039278596199/messages' "$STUB_FIXTURES/inbox/calls")" 1
+
+  # After the threads step and before the next step that logs.
+  digest_stub
+  echo "posted the check-in digest due 2026-11-15 12:00 UTC: https://discord.com/channels/1/2/3" >"$STUB_FIXTURES/digest.out"
+  run_bin -0 team-timers run
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/digest-calls")" "run"
+  [[ " $(steps "$output") " == *" threads digest "* ]]
+  assert_equal "$(digest_lines "$output")" "posted the check-in digest due 2026-11-15 12:00 UTC: https://discord.com/channels/1/2/3"
+}
+
+@test "a digest step that fails fails alone, the run still ending 0, and 12 runs in a row raise step-digest" {
+  digest_stub
+  echo "team-digest: the check-in digest due 2026-11-15 12:00 UTC is not posted: Discord refused the post of the digest: curl: (22) The requested URL returned error: 500" \
+    >"$STUB_FIXTURES/digest.err"
+  echo 1 >"$STUB_FIXTURES/digest.status"
+  run_bin -0 team-timers run
+  local reason="the check-in digest due 2026-11-15 12:00 UTC is not posted: Discord refused the post of the digest: curl: (22) The requested URL returned error: 500"
+  assert_equal "$(digest_lines "$output")" "failed: $reason"
+  assert_contains "$(problems)" "digest: failed: $reason"
+  local state=$HOME/.local/state/agent-team
+  jq -e --arg reason "$reason" '.steps.digest.runs == 1 and .steps.digest.reason == $reason and .last_run.ended == "ok"' "$state/health.json"
+
+  jq '.steps.digest.runs = 11' "$state/health.json" >"$state/health.json.new"
+  mv "$state/health.json.new" "$state/health.json"
+  run_bin -0 team-timers run
+  run_bin -1 team-timers health --json
+  jq -e 'first(.problems[] | select(.key == "step-digest")) | .alerting and (.text | contains("(12 runs)"))' <<<"$output"
+
+  # A run that posts clears it.
+  rm "$STUB_FIXTURES/digest.err" "$STUB_FIXTURES/digest.status"
+  run_bin -0 team-timers run
+  jq -e '.steps | has("digest") | not' "$state/health.json"
+}
+
+@test "TEAM_TIMERS_DIGEST_SECONDS replaces the digest step's 120 s, after which it is stopped with what it started, failing its step alone" {
+  local hung=$BATS_TEST_TMPDIR/hung
+  digest_stub
+  cat >"$CODE_CHECKOUT/bin/team-digest" <<SH
+#!/usr/bin/env bash
+trap '' TERM
+echo "given: \$*"
+command -p sleep 300 &
+echo "\$!" >>'$hung'
+wait
+SH
+  local start=$SECONDS
+  TEAM_TIMERS_DIGEST_SECONDS=1 TEAM_TIMERS_KILL_SECONDS=1 run_bin -0 team-timers run
+  ((SECONDS - start < 20))
+  assert_equal "$(digest_lines "$output")" "given: run
+failed: timed out after 1 s"
+  assert_contains "$(problems)" "digest: failed: timed out after 1 s"
+  assert_equal "$(still_running "$hung")" ""
+  grep -q '^DIGEST_TIMEOUT=${TEAM_TIMERS_DIGEST_SECONDS:-120}$' "$REPO_ROOT/bin/team-timers"
+}
+
+@test "the digest step never runs off the lease, offline or on a fenced machine" {
+  digest_stub
+  make_machine laptop
+  on_machine laptop run_bin -0 team-timers run
+  [[ ! -e $BATS_TEST_TMPDIR/digest-calls ]]
+
+  stub_sleep </dev/null
+  discord_answers
+  cut_origin
+  run_bin -75 team-timers run
+  run_bin -75 team-timers run
+  [[ ! -e $BATS_TEST_TMPDIR/digest-calls ]]
+  git -C "${TEAM_HOME:?}" remote set-url origin "${origin:?}"
+
+  steal_lease laptop home-pc
+  run_bin -0 team-timers run
+  assert_contains "$output" "fenced home-pc"
+  run_bin -0 team-timers run
+  assert_contains "$output" "home-pc is fenced since "
+  [[ ! -e $BATS_TEST_TMPDIR/digest-calls ]]
 }
 
 # Conventioner's API as a production check on the stub production, answering <status> with <body>,
@@ -2100,6 +2224,9 @@ stack_json() {
 docker_machine() {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   stack_project shop
+  # The content scanner's values files for this registry, shop's among them, so a thread's name and
+  # an alert get past the scan.
+  scan_values_empty
   docker_stub "$STACK_WORKTREE"
   reap_machine
   stub_reply claude "$COORDINATOR"
@@ -2567,7 +2694,7 @@ EOF2
   assert_equal "$(command -v launchctl)" "$BATS_TEST_TMPDIR/stubs/launchctl"
 }
 
-@test "the level step runs team-level tick after the capacity step, logging an automatic change and its post" {
+@test "the level step runs team-level tick after the capacity step, logging an automatic change it posts nowhere" {
   discord_answers
   fake_placement
   fake_process 100 99 - claude
@@ -2586,7 +2713,8 @@ EOF2
   assert_equal "$output" "$(cat "$log")"
   assert_equal "$(steps "$output")" "lease checkpoint capacity level"
   [[ $(grep ' level: ' <<<"$output") =~ ^[0-9T:Z-]+" level: Resources: auto raised the team to full (90%) at "[0-9:]{5}": other programs use "[0-9.]+" GiB of 32.0 GiB; nothing needs to stow"$ ]]
-  assert_equal "$(posts)" "$(grep ' level: ' <<<"$output" | cut -d ' ' -f 3- | jq -R .)"
+  # The change is level.jsonl's line, which the posted digest lists; nothing reaches #coordinator.
+  assert_equal "$(posts)" ""
   assert_equal "$(jq -c '[.mode, .level, .by]' <(tail -n 1 "$TEAM_HOME/level.jsonl"))" '["auto","full","auto"]'
   # The level record went into the checkpoint.
   assert_equal "$(git -C "${TEAM_HOME:?}" log -1 --format=%s -- level.jsonl)" "$(git -C "${TEAM_HOME:?}" log -1 --format=%s)"

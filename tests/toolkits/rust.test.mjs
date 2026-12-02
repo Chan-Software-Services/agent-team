@@ -248,8 +248,8 @@ describe("the rust-core skill", () => {
         "a constant's source goes into its name or a named constant", "`docs/adr/NNNN-slug.md`",
         "in Conventioner's format", "team queue item", "a fixed allowlist a checker will hold",
         "never one made by judgment", "lint directives, license headers", "generated-file markers",
-        "until the checker exists a workspace test and review hold the line",
-        "that test holds that no line of the Rust tree begins with a comment outside the allowlist",
+        "until the checker exists review holds the line",
+        "step 3 a workspace test holds that no line of the Rust tree begins with a comment outside the allowlist",
         "that every crate takes the workspace's lints", "review holds trailing comments"]],
       [root, ["crate's root has `#![forbid(unsafe_code)]`, so no `// SAFETY:` comment ever arises",
         "a crate that someday needs `unsafe` is decided then"]],
@@ -307,7 +307,8 @@ describe("the rust-core skill", () => {
   test("keeps real ids out: ids from the machine's config, made-up ones in tests, and a reviewer's search for longer numbers", () => {
     const text = section("## 6. Ids");
     assert.match(text, /No real id \(a Discord channel's, user's or guild's\) is written in the Rust tree/);
-    assert.match(text, /comments, tests and fixtures included/);
+    assert.match(text, /whether in code, tests, fixtures or the allowlisted lint directives, license headers and generated-file markers/);
+    assert.doesNotMatch(text, /comments, tests and fixtures included/);
     assert.match(text, /from the machine's config/);
     assert.match(text, /never from a literal or a default in the source/);
     assert.match(text, /A test's id is a made-up number of at most 16 digits, such as `1001`/);

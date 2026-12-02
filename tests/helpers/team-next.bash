@@ -13,9 +13,11 @@
 # answering with a --json end (ci_wait_ends). $url is T7's PR, 9, and $counts a verdict's
 # findings counts, every one 0.
 
-# team_next_sandbox: sandbox, then T7 in proj as the header says; call it in setup.
+# team_next_sandbox: sandbox and login_off_checkout, then T7 in proj as the header says; call it in
+# setup.
 team_next_sandbox() {
   sandbox
+  login_off_checkout
   hold_lease home-pc >/dev/null
   # #coordinator's guild, as team-inbox keeps it after its first read, so team-log's refresh of the
   # waiting list calls Discord for nothing.
@@ -105,7 +107,7 @@ commit() {
 
 # The ledger's T7 lines from the n-th on, without ts.
 logged_from() {
-  tail -n +"$1" "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts)'
+  tail -n +"$1" "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)'
 }
 
 # What a refusal must leave as it was: the ledger, the task's files and the claude calls but its

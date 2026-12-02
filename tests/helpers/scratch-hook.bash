@@ -58,6 +58,13 @@ blocked() {
   assert_equal "$stderr" "Blocked: this role may write files only under $wt/.scratch; write there with the Write tool, not a shell redirection or tee (tried $2)."$'\n'"$SHELL_CHECKS, targets; refused at targets:outside."
 }
 
+# linked <command> <paths> [cwd]: the hook refuses the command, naming the paths of its links outside.
+linked() {
+  shell -2 "$1" "${3:-$wt}"
+  assert_equal "$output" ""
+  assert_equal "$stderr" "Blocked: this role may make a link only under $wt/.scratch, and only to a path there, since a write through a link lands where it points; copy the file there instead (tried $2)."$'\n'"$SHELL_CHECKS, targets; refused at targets:link."
+}
+
 # unread <command> <form>: the hook refuses the command unread, naming the form it does not read.
 unread() {
   shell -2 "$1"

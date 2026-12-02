@@ -29,7 +29,9 @@ A word that does not hold falls to the next only for its own reasons, never for 
 
 Every merge, on either word, needs the checks every merge gets: the PR open, not a draft, not conflicting and on the project's base; every required check present and passed on the head, none failing or pending (a check no merge waits on aside, see "The checks no merge waits on"); `agent-review` success on the head, which on agent-team with the reviewer App on is the App's own check run (see "agent-team behind the reviewer App"); no agent attribution line in its commits; and the project's local checks passing on the head through `team-checks`.
 
-GitHub holds one more thing once `bin/lib/worker-login` names the worker login and a base's protection restricts who can push to the owner alone (`sops/machine-setup.md`, "The worker login"): that restriction refuses a merge into the base by a session's login, the worker login, so a PR merges only through `team-merge`, which runs on the owner login whatever session runs it.
+GitHub holds one more thing once `bin/lib/worker-login` names the worker login (`sops/machine-setup.md`, "What holds each base and `main`").
+Where a base carries an update rule the worker login never bypasses, GitHub refuses a merge into it by a session's login, the worker login, so a PR merges only through `team-merge`, which runs on the owner login whatever session runs it.
+On a queued base held with no update rule, since the merge queue cannot run under one, GitHub lets that login bring in only a pull request through the queue whose head carries the reviewer App's `agent-review`.
 
 The per-head word needs Daniel's message read back from Discord, in the task's thread or `#coordinator`, from an author in `allowFrom`, sent no earlier than the head was first logged, and the PR's head the approval's head, or one that adds only merges of the base since it, either with a passing review logged after the word, or made by `team-catch-up` from a head whose latest review is a pass logged after the word (git showing it adds only clean merges of the base to that head), or each clean (a merge of the base whose tree is `git merge-tree`'s of its parents, as `team-catch-up` makes it) with no review logged after the word that found something.
 
@@ -161,7 +163,7 @@ On a base whose rules have a merge queue (`queue` in `base_rules` of `bin/lib/te
 ## What never merges on any word
 
 - A release to `main`: it stays Daniel's own, outside `team-merge`.
-- A merge by a session's own login, with the worker login on, into a base whose protection restricts pushes to the owner: GitHub refuses it, and only `team-merge`, on the owner login, merges.
+- With the worker login on, a merge by a session's own login into a base with an update rule it never bypasses, or into a queued base of a pull request without the reviewer App's `agent-review`: GitHub refuses both.
 - A PR with a required check missing or not passed, any check failing or pending (a check no merge waits on aside), or any other check every merge gets unmet.
 - On the default word, a PR of agent-team, the team's own project, until the reviewer App is set up and `dev`'s protection pins its check, or on a plan the coordinator approved, or one approved before T276: it merges on the per-head word.
 - On any word, a PR of agent-team with the reviewer App on whose head lacks the App's own `agent-review` check run passed.
@@ -187,7 +189,7 @@ On a base whose rules have a merge queue (`queue` in `base_rules` of `bin/lib/te
 - `team-sweep`'s `merge-due` finding wakes the coordinator for a task awaiting merge with no ask open, no pause and no wait, the checks of its latest pass logged passed by the checks wait, no merge-base round in flight (a builder launch or `resumed` naming a merge-base brief, with no review since and a worker on it live), and a PR not merged whose default word holds on the ledger at the latest head the task logged; it reads no GitHub, so a short-list path no reviewer named, a changed plan or a message that does not read back is `team-merge`'s to find.
 - Its `ci-due` finding names a pass whose checks no wait has ended, and none of them was rerun, for 100 minutes, to arm `team-next T<n> --ci` again unless it is running.
   A second `--ci` armed beside a running one says the wait is already running and ends, waiting on nothing (`team-next`'s per-task lock).
-- On a merge on the default word, `team-merge` posts it in the task's thread and in `#coordinator`, with the approval it merged on, "on the plan you approved, <link>" or "on the plan the coordinator approved at <ts>", the merge commit and how to revert it; the coordinator posts with `team-post` the text of any post it says failed.
+- On a merge on the default word, `team-merge` posts it in the task's thread alone, with the approval it merged on, "on the plan you approved, <link>" or "on the plan the coordinator approved at <ts>", the merge commit and how to revert it, and the assistant's posted digest lists it under "Merged"; with no thread it posts nothing; the coordinator posts with `team-post` the text of any post it says failed.
   A per-head merge posts nothing.
 - On a refusal, `team-merge` names every reason it cannot merge, each once, and merges nothing.
   When the default word does not hold, it lists the per-head word's reasons when a `merge-approved` names the PR (or the task logged no plan approval either), then the default word's, then the checks every merge gets, and ends with the ask: "(Daniel's default word does not hold: ask them for the per-head word on the head <short head> with team-ask, naming <url>)"; the coordinator asks Daniel for the per-head word with `team-ask`, its text naming the PR's URL, or approves a changed plan again, as "The plan approval" says.
@@ -203,7 +205,7 @@ On a base whose rules have a merge queue (`queue` in `base_rules` of `bin/lib/te
 
 ## agent-team behind the reviewer App
 
-T243 found that any session can write a passing `review` ledger event and post the `agent-review` commit status with Daniel's own token, so agent-team, whose PRs change the guards themselves, merges unattended only behind a check no session's token can post.
+agent-team's PRs change the guards themselves, so it merges unattended only behind a check no session's token can post, the reviewer App's (T243).
 
 - The reviewer App is one GitHub App owned by `chanjdaniel`, with Checks read and write and Metadata read and no webhook, installed on the organization `Chan-Software-Services` for all its repositories.
 - `bin/lib/review-app` names it, one `id=<n>` and one `slug=<s>` line, a committed constant read by `review_app` in `bin/lib/team.sh`, never a registry key, since the registry is a record any session can edit; with no such file the App is off, and agent-team merges on the per-head word alone.
@@ -223,7 +225,8 @@ What it does not prove, each a speed bump against a steered session of the same 
 - a session that writes `~/agent-team/bin/` directly changes the scripts with no merge at all;
 - a session that writes the ledger or the live checkout's `bin/lib/review-app` changes what `team-merge` reads on this machine, though GitHub's pin still refuses the merge, which is why `team-merge` checks the pin;
 - a script run with `AGENT_TEAM_ROLE` cleared is not refused as a worker's;
-- while the worker login is off, a merge by the raw API, around `team-merge`, skips its other rules (the approved plan, the short list, the findings rule), which GitHub does not hold.
+- while the worker login is off, a merge by the raw API, around `team-merge`, skips its other rules (the approved plan, the short list, the findings rule), which GitHub does not hold;
+- on a queued base, GitHub holds the pull request, the queue and the App's check, and the rules named above stay `team-merge`'s.
 
 A second App check, posted by `team-merge` itself just before it merges and required by the protection, would put those rules behind the key too; it is a small follow-up, not part of T276.
 

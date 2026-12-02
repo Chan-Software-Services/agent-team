@@ -218,6 +218,11 @@ X"
   # Both kinds at once: the unknown target's message comes first, and so does its row.
   shell -2 'echo x > "$out"; echo y > src/a'
   assert_equal "${stderr##*$'\n'}" "$SHELL_CHECKS, targets; refused at targets:unknown."
+  shell -2 'ln -s ../src .scratch/s'
+  assert_equal "${stderr##*$'\n'}" "$SHELL_CHECKS, targets; refused at targets:link."
+  # A link and a write outside: the write's message comes first, and so does its row.
+  shell -2 'ln -s ../src .scratch/s; echo y > src/a'
+  assert_equal "${stderr##*$'\n'}" "$SHELL_CHECKS, targets; refused at targets:outside."
   shell -2 'cmd | t{e,}e out'
   assert_equal "${stderr##*$'\n'}" "$SHELL_CHECKS; refused at grammar."
   # A form the walk refuses unread, once the whole command is read, is the reader's too.
@@ -229,6 +234,8 @@ X"
 ["refused","targets:outside","arguments input command triggers grammar targets"]
 ["refused","targets:unknown","arguments input command triggers grammar targets"]
 ["refused","targets:unknown","arguments input command triggers grammar targets"]
+["refused","targets:link","arguments input command triggers grammar targets"]
+["refused","targets:outside","arguments input command triggers grammar targets"]
 ["refused","grammar","arguments input command triggers grammar"]
 ["refused","grammar","arguments input command triggers grammar"]'
 }
@@ -407,6 +414,85 @@ one() {
   blocked 'cmd > ~/linked/../src/x' "$HOME/src/x"
   ln -s "$HOME/elsewhere" "$wt/.scratch/out"
   blocked 'cmd > .scratch/out/x' "$wt/.scratch/out/x"
+  # A write onto a link is judged where the link points.
+  ln -s "$HOME/elsewhere/target.md" "$wt/.scratch/file.md"
+  blocked 'cmd > .scratch/file.md' "$wt/.scratch/file.md"
+  blocked 'cmd | tee .scratch/file.md' "$wt/.scratch/file.md"
+}
+
+@test "a link made under .scratch/ to a path outside it is blocked, naming what it points to" {
+  # Symbolic, its relative target from the directory the link is made in, the write through it in
+  # the same command included.
+  linked 'ln -s ../src .scratch/s && echo x > .scratch/s/main.sh' "$wt/src"
+  linked 'ln -s ../src .scratch/s' "$wt/src"
+  linked 'ln -sfn "$PWD/src" .scratch/s' "$wt/src"
+  linked 'ln -s ~/elsewhere .scratch/e' "$HOME/elsewhere"
+  linked 'ln --symbolic ../src .scratch/s' "$wt/src"
+  linked 'ln --sym ../src .scratch/s' "$wt/src"
+  linked 'ln -s ../src s' "$wt/src" "$wt/.scratch"
+  # The last operand may be a directory, the link made in it, or the link itself: both are judged.
+  linked 'ln -s ../../src .scratch/task' "$wt/src, $HOME/src"
+  linked 'ln -sT ../src .scratch/s' "$wt/src"
+  linked 'ln -s task/a task/b ../../src .scratch/task' "$wt/src"
+  linked 'ln -s -t .scratch/task ../../src' "$wt/src"
+  linked 'ln -st.scratch/task ../../src' "$wt/src"
+  linked 'ln -s --target-directory=.scratch/task ../../src' "$wt/src"
+  linked 'ln -s --target-directory .scratch/task ../../src' "$wt/src"
+  # With -r, the target is taken from the directory the shell is in.
+  linked 'ln -rs src .scratch/s' "$wt/src"
+  linked 'ln --relative -s src .scratch/s' "$wt/src"
+  # A hard link, by ln, link or cp, and a symbolic one by cp, from the directory the shell is in.
+  linked 'ln src/main.sh .scratch/main.sh' "$wt/src/main.sh"
+  linked 'ln -f src/main.sh .scratch/' "$wt/src/main.sh"
+  linked 'link src/main.sh .scratch/main.sh' "$wt/src/main.sh"
+  linked 'cp -l src/main.sh .scratch/' "$wt/src/main.sh"
+  linked 'cp -al src .scratch/src' "$wt/src"
+  linked 'cp --link src/main.sh .scratch/' "$wt/src/main.sh"
+  linked 'cp --li src/main.sh .scratch/' "$wt/src/main.sh"
+  linked 'cp -t .scratch -l src/main.sh' "$wt/src/main.sh"
+  linked 'cp -s "$PWD/src/main.sh" .scratch/main.sh' "$wt/src/main.sh"
+  linked 'cp --symbolic-link "$PWD/src/main.sh" .scratch/main.sh' "$wt/src/main.sh"
+  linked 'cp -S .bak -l src/main.sh .scratch/' "$wt/src/main.sh"
+  # Behind a wrapper, by a path, or spelled with quotes.
+  linked 'command ln -s ../src .scratch/s' "$wt/src"
+  linked 'env ln -s ../src .scratch/s' "$wt/src"
+  linked '/usr/bin/ln -s ../src .scratch/s' "$wt/src"
+  linked "l'n' -s ../src .scratch/s" "$wt/src"
+  # A link outside .scratch/ is a write outside it.
+  linked 'ln -s .scratch/task src/t' "$wt/src/t, $wt/src/t/.scratch/task, $wt/src/.scratch/task"
+}
+
+@test "a link inside .scratch/ to a path there, and a plain copy into it, pass" {
+  mkdir -p "$tmp" "$job/tmp"
+  passes 'ln -s task/review.md .scratch/review.md' \
+    'ln -s ../task .scratch/task/up' \
+    'ln -sfn "$PWD/.scratch/task" .scratch/t' \
+    'ln .scratch/task/a .scratch/b' \
+    'cd .scratch && ln -s task/a b' \
+    'ln -s -t .scratch/task ../review.md' \
+    'ln -rs .scratch/task/a .scratch/b' \
+    'cp -l .scratch/task/a .scratch/b' \
+    'ln -s "$TMPDIR/x" "$CLAUDE_JOB_DIR/tmp/y"' \
+    'ln --help' \
+    'cp src/main.sh .scratch/task/' \
+    'cp -rp src .scratch/task/src' \
+    'cp a -r .scratch/b' \
+    'cp --preserve=mode src/main.sh .scratch/' \
+    'grep -n println src/Main.java | head -5'
+}
+
+@test "a link command the hook cannot read is refused unread" {
+  # GNU's ln and cp read a word written -... after an operand as an option, BSD's as an operand.
+  unread 'ln src -s .scratch/s' 'the ln word -s'
+  unread 'ln -s src -- .scratch/s' 'the ln word --'
+  unread 'cp -l src -r .scratch/s' 'the cp word -r'
+  unread 'ln -s ../src' 'an ln with one operand'
+  # An operand that may be empty, which bash removes, or that may be an option.
+  unread 'e=; ln -s ../src .scratch/s $e' 'the ln word $e'
+  unread 'ln -s ../src .scratch/s "$e"' 'the ln word "$e"'
+  unread 'e=-t; ln -s "$e" .scratch ../src' 'the ln word "$e"'
+  unread 'ln -"t"x ../src' 'the ln word -"t"x'
+  unread 'x=ln; $x -s ../src .scratch/s' 'the command word $x'
 }
 
 @test "every blocked target of one command is named" {

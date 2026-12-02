@@ -34,6 +34,8 @@ toolkits = []
 provider = "git"
 slots = ["slots/home/1", "slots/home/2"]
 TOML
+  # The content scanner's values files for this registry, so a thread's name gets past the scan.
+  scan_values_empty
   printf 'ledger.jsonl.lock\n' >"$TEAM_HOME/.gitignore"
   team_origin=$(hold_lease home-pc)
   stub_reply curl '{"id":"1563000000000000001"}'
@@ -145,7 +147,7 @@ interrupt_after() {
   run_bin -0 team-handoff
   [[ ${lines[-2]} == "Released at "* ]]
   assert_equal "${lines[-1]}" "Config captured: CLAUDE.md (new)."
-  assert_equal "$(stowed_events | jq -c 'del(.ts)')" \
+  assert_equal "$(stowed_events | jq -c 'del(.ts, .v, .prev)')" \
     "{\"task\":\"T1\",\"event\":\"stowed\",\"machine\":\"home-pc\",\"worktrees\":[{\"project\":\"home\",\"branch\":\"feat/T1-work\",\"head\":\"$head\"}],\"roles\":[\"builder\"],\"sessions\":[\"builder\"],\"cause\":\"handoff\"}"
   assert_equal "$(team_subjects | grep -c '^chore: handoff from home-pc$')" 1
   # The stowed lands in the handoff's own commit, whatever step was interrupted.
@@ -225,7 +227,7 @@ config: "
   assert_equal "$(git -C "${home_origin:?}" rev-parse feat/T1-work)" "$head"
 
   # One stowed, with that head and the live builder's role.
-  assert_equal "$(stowed_events | jq -c 'del(.ts)')" \
+  assert_equal "$(stowed_events | jq -c 'del(.ts, .v, .prev)')" \
     "{\"task\":\"T1\",\"event\":\"stowed\",\"machine\":\"home-pc\",\"worktrees\":[{\"project\":\"home\",\"branch\":\"feat/T1-work\",\"head\":\"$head\"}],\"roles\":[\"builder\"],\"sessions\":[\"builder\"],\"cause\":\"handoff\"}"
 
   # The worker's session alone was stopped and removed; the coordinator stays for --retire.
@@ -375,7 +377,7 @@ SH
   assert_equal "$(git -C "${team_origin:?}" show "$wip:a.txt")" "edited"
   assert_equal "$(git -C "${team_origin:?}" show "$wip:late.txt")" "late"
   assert_equal "$(git -C "${team_origin:?}" ls-tree --name-only "$wip" | paste -sd ' ')" ".gitignore README.md a.txt b.txt late.txt"
-  assert_equal "$(stowed_events | jq -c 'del(.ts)')" "$(jq -cn --arg h "$head" --arg wt "$wt" '{task: "T1", event: "stowed",
+  assert_equal "$(stowed_events | jq -c 'del(.ts, .v, .prev)')" "$(jq -cn --arg h "$head" --arg wt "$wt" '{task: "T1", event: "stowed",
     machine: "home-pc", worktrees: [{project: "home", branch: "feat/T1-work", head: $h, uncommitted: true}],
     roles: ["builder"], sessions: ["builder"], note: "untracked files left out of wip/home/T1 stay on home-pc in \($wt): .env.local",
     cause: "handoff"}')"

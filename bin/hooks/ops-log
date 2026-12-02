@@ -26,7 +26,9 @@
 # own that fails ends as an exit 2 naming the hook and the exit code (team_guard in
 # bin/lib/team.sh): a guard that cannot decide refuses. It reads nothing of the team home but the
 # directory it is given, yet refuses every event on a machine that names no team home, could not
-# decide at input, with "Blocked: ops-log runs only on a machine that names its team home: <why>".
+# decide at input, with "Blocked: ops-log runs only on a machine that names its team home: <why>";
+# after the call, which has already run, that line drops its "Blocked: " and follows the report
+# above ("ops-log: this production call ran (or failed) but could not be logged to <log>; ...").
 #
 # Checks: arguments, input, log, in the order they run (bin/lib/guard.sh): arguments, its command
 # line; input, the event read as JSON naming a production tool and its hook event; log, the
@@ -50,11 +52,6 @@ task=${dir##*/}
 log=$dir/ops-log.md
 
 guard_check input
-if [[ -n $TEAM_HOME_PROBLEM ]]; then
-  guard_undecided
-  echo "Blocked: ops-log runs only on a machine that names its team home: $TEAM_HOME_PROBLEM" >&2
-  exit 2
-fi
 input=$(cat)
 
 # An email-shaped string, also with its dots escaped as in a regular expression (a\.b@c\.org).
@@ -116,6 +113,18 @@ lost_line() {
   [[ $event != PostToolUseFailure ]] || what=failed
   echo "ops-log: this production call $what but could not be logged to $log; say so in your report." >&2
 }
+
+# With no team home named, every event is refused; one after the call is also reported as a line
+# it could not log, since the call has already run.
+if [[ -n $TEAM_HOME_PROBLEM ]]; then
+  guard_undecided
+  case $event in
+    PostToolUse | PostToolUseFailure) lost_line ;;
+    *) printf 'Blocked: ' >&2 ;;
+  esac
+  echo "ops-log runs only on a machine that names its team home: $TEAM_HOME_PROBLEM" >&2
+  exit 2
+fi
 
 if [[ -z $facts ]]; then
   guard_undecided

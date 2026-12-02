@@ -11,10 +11,11 @@ wherever its assignment stands), reachable (the
 directories a relative one is read against, as Bases, those of _candidates or, past a cd it cannot
 follow, the rest) and Unread, which either raises, and find_paths (find's start paths among its
 words).
-bin/lib/command_rules.py's team-home-git row reads where a git command runs and what its paths name
-by expand, reachable and Unread too, and by bases_at (the directories a relative path of one
-command is read from: in a plain sequence the cwd and each cd before it in order, else those of
-_candidates) and within (whether a resolved path is a root or under it).
+bin/lib/command_rules.py's team-home-git and team-home-write rows read where a git command runs by
+directories (bases_at: the directories a relative path of one command is read from, in a plain
+sequence the cwd and each cd before it in order, else those of _candidates; or reachable's), and
+what its paths name by expand and Unread too, team-home-write by within (whether a resolved path is
+a root or under it).
 A recursive delete passes only when every path it deletes resolves strictly inside a root (the
 worktree or the job tmp), is no kept path (a root or the worktree's .scratch/task) nor a directory
 holding one, and is no repository's .git; and when no operand holds a variable it leaves empty,
@@ -924,6 +925,20 @@ def bases_at(context, at):
     for k in places:
         out = _merged(out, _ordered(context, k), False)
     return tuple(out)
+
+
+def directories(context, at):
+    """The directories the command at may run in, resolved, for command_rules' team-home-git and
+    team-home-write rows: those a relative delete there is read from (bases_at), or, when a cd
+    cannot be followed, reachable's, and none when neither can be read."""
+    try:
+        return [base.path for base in bases_at(context, at)]
+    except Unread:
+        pass
+    try:
+        return [base.path for base in reachable(context)]
+    except Unread:
+        return []
 
 
 def _verdicts(path, context, matched=None):

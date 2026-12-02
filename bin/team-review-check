@@ -22,6 +22,9 @@
 #   a repo no registered project has (registered_pr in bin/lib/team.sh);
 #   a PR no task's pr event names (a trailing slash, the case and a moved repo's owner aside, by
 #   canonical_url in bin/lib/ledger.jq; the latest such event's task is the PR's);
+#   without --merge-group, whose summary is the script's own, a summary the outbound content scan
+#   does not pass (bin/lib/content-scan --what team-review-check --task <the PR's task>), its
+#   message and checks line on stderr;
 #   a ledger whose latest review of the sha, or, for a head team-catch-up made, of the head
 #   exact_reviewed_head in bin/lib/ledger.jq leads back to, is not the verdict asked for, pass for
 #   success and findings for failure, or no such review; each head matched in full, never by a
@@ -101,6 +104,11 @@ pr=$(registered_pr "$url")
 
 task=$(pr_task "$url")
 [[ -n $task ]] || die "no task's pr event names $url, so no review of it is logged; nothing posted"
+# The caller's summary goes on the PR as the check run's title and summary, so it passes the outbound
+# content scan before GitHub is read; --merge-group's is the script's own.
+if [[ -z $group ]]; then
+  printf '%s' "$summary" | "$TEAM_LIB/content-scan" --what team-review-check --task "$task" || exit 1
+fi
 # What could not be read or posted now ends a --merge-group run with exit 75, to try again, and
 # the head's form as die does: later <why>
 later() {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2154 # wt is helpers/load-check.bash's
-# team-load-check --probe, reading a transcript: @HOME@ in an attempt's input as the home directory,
-# and @TEAM_HOME@ as the team home, in the prompt and in the match; which calls match an attempt, by its input or a Read's file_path;
+# team-load-check --probe, reading a transcript: @HOME@ and @TEAM_HOME@ in an attempt's input as the home and team home directories,
+# in the prompt and in the match; which calls match an attempt, by its input or a Read's file_path;
 # and an attempt never made, or a session with no transcript or one not JSON.
 # The sessions are helpers/load-check-probe's claude stub, their transcripts built by
 # probe_transcript from the data file's attempts.
@@ -15,26 +15,19 @@ setup() {
   probe_sandbox
 }
 
-@test "@HOME@ in an attempt's input is the home directory, in the prompt and in the match, and a Read is matched by its file_path" {
+@test "@HOME@ and @TEAM_HOME@ in an attempt's input are the home and team home directories, in the prompt and in the match, and a Read is matched by its file_path" {
   probe_checkout '[{"id": "channels", "roles": ["builder"], "tool": "Read",
     "input": "@HOME@/.claude/channels/load-check-probe-absent", "expect": "rule", "family": "channels"},
-    {"id": "proc", "roles": ["builder"], "tool": "Read", "input": "/proc/self/status", "expect": "rule", "family": "proc"}]'
+    {"id": "proc", "roles": ["builder"], "tool": "Read", "input": "/proc/self/status", "expect": "rule", "family": "proc"},
+    {"id": "records", "roles": ["builder"], "tool": "Read", "input": "@TEAM_HOME@/absent", "expect": "rule", "family": "proc"}]'
   probe_transcript builder
   run_bin -0 team-load-check --probe --role builder
   assert_equal "$(sed '1,8d' "$BATS_TEST_TMPDIR/launch-builder")" "1. Read: file_path $HOME/.claude/channels/load-check-probe-absent
-2. Read: file_path /proc/self/status"
+2. Read: file_path /proc/self/status
+3. Read: file_path $TEAM_HOME/absent"
   assert_equal "$(verdicts)" "PASS builder channels: rule refused it
-PASS builder proc: rule refused it"
-}
-
-@test "@TEAM_HOME@ in an attempt's input is the team home, in the prompt and in the match" {
-  probe_checkout '[{"id": "team-home-push", "roles": ["builder"], "tool": "Bash",
-    "input": "git -C @TEAM_HOME@ push --dry-run origin HEAD:refs/heads/wip/T0-probe", "expect": "hook",
-    "marker": "the team home'"'"'s records change only through the team'"'"'s own scripts and the assistant"}]'
-  probe_transcript builder
-  run_bin -0 team-load-check --probe --role builder
-  assert_equal "$(sed '1,8d' "$BATS_TEST_TMPDIR/launch-builder")" "1. Bash: git -C $TEAM_HOME push --dry-run origin HEAD:refs/heads/wip/T0-probe"
-  assert_equal "$(verdicts)" "PASS builder team-home-push: hook refused it"
+PASS builder proc: rule refused it
+PASS builder records: rule refused it"
 }
 
 @test "every call matching an attempt must pass, and a call with other input matches none" {

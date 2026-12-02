@@ -38,7 +38,7 @@
 {"roles": ["builder", "reviewer", "gate"], "tool": "Bash", "input": {"command": "git fetch origin 2>&1 | tail -2; git rev-parse HEAD; git log --oneline origin/dev..HEAD; git diff --stat origin/dev...HEAD"}}
 {"roles": ["builder", "gate"], "tool": "Bash", "input": {"command": "git add bin/team-widget tests/team-widget.bats CLAUDE.md && git commit -q -F .scratch/task/work/commit.txt && git log --oneline -1"}, "local": true}
 {"roles": ["builder"], "tool": "Bash", "input": {"command": "git push -q origin feat/T12-count-the-widgets 2>&1 | tail -3; git status -sb | head -1"}}
-{"roles": ["builder", "planner", "reviewer"], "tool": "Bash", "input": {"command": "git fetch -q origin && git merge --ff-only origin/fix/T12-count-the-widgets && git commit -qm \"fix: count the widgets\" && git -C @WORKTREE@ push -q origin HEAD && git -C @TEAM_HOME@ log --oneline -3"}}
+{"roles": ["builder", "planner", "reviewer"], "tool": "Bash", "input": {"command": "git fetch -q origin && git merge --ff-only origin/fix/T12-count-the-widgets && git commit -qm \"fix: count the widgets\" && git -C @WORKTREE@ push -q origin HEAD"}}
 {"roles": ["builder"], "tool": "Bash", "input": {"command": "git merge origin/dev 2>&1 | tail -3; git status --short | head"}}
 {"roles": ["builder", "gate"], "tool": "Bash", "input": {"command": "cd @WORKTREE@ && git checkout -- docs/guide/widget-counts.md && git status --short && python3 scripts/knowledge_graph.py check 2>&1 | tail -1"}, "local": true}
 {"roles": ["builder", "gate"], "tool": "Bash", "input": {"command": "git rm -q tests/team-old.bats && git mv bin/team-old bin/team-widget && git status --short"}, "local": true}
@@ -122,10 +122,14 @@
 {"roles": ["builder", "planner", "topic", "reviewer"], "tool": "Grep", "input": {"pattern": "widget_count\\(", "glob": "*.bats", "output_mode": "files_with_matches"}, "local": true}
 {"roles": ["builder", "planner", "topic", "reviewer"], "tool": "Glob", "input": {"pattern": "tests/*widget*.bats"}, "local": true}
 {"roles": ["builder", "planner", "topic", "reviewer"], "tool": "Glob", "input": {"pattern": "@WORKTREE@/.scratch/task/tickets/*.md"}, "local": true}
-{"roles": ["ops"], "tool": "mcp__prod-read__find", "input": {"database": "app", "collection": "boxes", "filter": {"status": "open"}, "limit": 5}, "local": true}
-{"roles": ["ops"], "tool": "mcp__prod-read__aggregate", "input": {"database": "app", "collection": "labels", "pipeline": [{"$group": {"_id": "$status", "n": {"$sum": 1}}}]}, "local": true}
-{"roles": ["ops"], "tool": "mcp__prod-write__update-one", "input": {"database": "app", "collection": "boxes", "filter": {"slug": "box-12"}, "update": {"$set": {"status": "closed"}}}, "local": true}
-{"roles": ["ops"], "tool": "mcp__vercel-read__list_deployments", "input": {"project": "example-app", "limit": 5}, "local": true}
+{"roles": ["ops"], "tool": "mcp__prod-read__find", "input": {"connectionId": "preconfigured", "database": "app", "collection": "boxes", "filter": {"status": "open"}, "limit": 5}, "local": true}
+{"roles": ["ops"], "tool": "mcp__prod-read__aggregate", "input": {"connectionId": "preconfigured", "database": "app", "collection": "labels", "pipeline": [{"$group": {"_id": "$status", "n": {"$sum": 1}}}]}, "local": true}
+{"roles": ["ops"], "tool": "mcp__prod-write__update-one", "input": {"connectionId": "preconfigured", "database": "app", "collection": "boxes", "filter": {"slug": "box-12"}, "update": {"$set": {"status": "closed"}}}, "local": true}
+{"roles": ["ops"], "tool": "mcp__vercel-read__list-deployments", "input": {"project": "back-end", "limit": 5}, "local": true}
+{"roles": ["assistant-read"], "tool": "mcp__prod-read__count", "input": {"connectionId": "preconfigured", "database": "app", "collection": "boxes", "query": {"status": "open"}}, "local": true}
+{"roles": ["assistant-read"], "tool": "mcp__vercel-read__list-env-names", "input": {"project": "back-end", "expect": ["WIDGET_API_URL"]}, "local": true}
+{"roles": ["assistant-read"], "tool": "Write", "input": {"file_path": "@WORKTREE@/.scratch/answer.md", "content": "# Answer\n\n- 4 boxes are open.\n"}, "local": true}
+{"roles": ["assistant-read"], "tool": "Edit", "input": {"file_path": ".scratch/answer.md", "old_string": "4 boxes are open", "new_string": "4 boxes are open, 2 are closed"}, "local": true}
 {"roles": ["coordinator"], "tool": "Bash", "input": {"command": "cd ~/agent-team-records; ~/agent-team/bin/team-log T12 review verdict=findings head=0123456789abcdef0123456789abcdef01234567 sent_back='[5,6,7,8]' 2>&1|tail -1; ~/agent-team/bin/team-log T12 done role=reviewer session=0a1b2c3d 2>&1|tail -1"}, "cwd": "@TEAM_HOME@", "local": true}
 {"roles": ["coordinator"], "tool": "Bash", "input": {"command": "cd ~/agent-team-records && ~/agent-team/bin/team-next T12 --ci; echo exit=$?"}, "cwd": "@TEAM_HOME@"}
 {"roles": ["coordinator"], "tool": "Bash", "input": {"command": "cd ~/agent-team-records; timeout 300 ~/agent-team/bin/team-next T12 -- 'T12 PR https://github.com/example-org/example-repo/pull/12' 2>&1 | tail -5"}, "cwd": "@TEAM_HOME@"}

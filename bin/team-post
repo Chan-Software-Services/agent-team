@@ -4,8 +4,10 @@
 # (--thread interview: the latest interview-thread event, which team-thread --interview logs) or
 # to #coordinator (text only), never to a channel named by id. Unlike discord_api alone, it
 # refuses on a machine that is fenced or that lost the lease (lease_refusal in bin/lib/team.sh, as
-# the lease-fence hook does), and posts nothing then; while the team holds offline it still
-# posts, since Discord is up and the plugin's posts go on too. In a worker session it posts only a
+# the lease-fence hook does), and posts nothing then. Its own check passes a lease it cannot read,
+# an unreachable GitHub among the causes, so run outside a session it still posts then; in a
+# session the lease-fence hook refuses the call while it cannot read the lease, until origin
+# answers a lease probe again (sops/portability.md). In a worker session it posts only a
 # planner's question or a topic session's message, with its images, to its own task's interview
 # thread, or retracts one of those images (worker_refusal in bin/lib/team.sh); the coordinator
 # posts the rest, the task's thread's images included.
@@ -49,6 +51,12 @@
 # and the scan a backstop.
 # Each refusal names the path and, for an address, the capture, the file and the kind, never the
 # value; it comes before anything is sent, and leaves the capture in place.
+# Before anything is sent, the text, the file whole, passes the outbound content scan,
+# bin/lib/content-scan --what team-post, with --task T<n> unless --coordinator: a secret, one of
+# the owner's details or a registered project's real-data marker refuses the post, as does a scan
+# that cannot run or ends in any other way, its stderr then the last thing printed (the checks
+# line last whenever the scanner decides). Each image's name, which goes as its file name, is
+# scanned with the text; its pixels are not, since no text scan can read them.
 # Exit codes: 0 posted; 1 refused, or Discord refused a part (the parts before it stay posted,
 # their ids printed, and none after it is sent); 2 a malformed command line; 75 Discord answered
 # 429, with the retry time from its headers on stderr.
@@ -254,6 +262,19 @@ fi
 
 why=$(lease_refusal "posts nothing to Discord; the coordinator on the holder answers there.") && die "$why"
 discord_token >/dev/null || die "no DISCORD_BOT_TOKEN in ~/.claude/channels/discord/.env"
+# The outbound content scan of the text as posted, its file whole, and each image's name, which
+# goes as its file name, once its own checks pass and before the first call to Discord; on any exit
+# but 0 its stderr (the checks line last whenever the scanner decides) is the refusal, and nothing
+# follows it.
+if ((!retracting)); then
+  scan_task=() scan_names=()
+  ((coordinator)) || scan_task=(--task "$task")
+  if ((${#names[@]})); then
+    scan_names=(--file "$(team_mktemp)")
+    printf '%s\n' "${names[@]}" >"${scan_names[1]}"
+  fi
+  "$TEAM_LIB/content-scan" --what team-post "${scan_task[@]}" --file "$file" "${scan_names[@]}" </dev/null || exit 1
+fi
 
 scratch=$(team_mktemp -d)
 

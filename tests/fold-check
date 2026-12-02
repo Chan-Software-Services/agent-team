@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# Folds one ledger two ways and compares them: teamd ledger fold, the Rust fold, against the jq
+# fold of an oracle's ledger.jq, by default this checkout's bin/lib (a directory holding
+# ledger.jq, ledger-contract.json, lifecycle.json and repo-moves.json). The jq side reads the
+# ledger's lines as teamd does, each JSON object with a string task, groups them by task in the
+# order of each task's first line, and runs lifecycle and plan_approval over each task's
+# canonical events in ledger order. It compares the two task by task after jq -S, and then
+# teamd ledger check-lifecycle (lifecycle_from as its own table gives it) with the oracle's
+# check_lifecycle. The teamd it runs is bin/lib/teamd.sh's teamd_path: TEAM_TEAMD when set, else
+# this checkout's, built when stale.
+#
+# It prints no event's content, only task ids, counts and paths into the state, so its output may
+# go into a PR body. When both agree it prints two lines and exits 0:
+#   <ledger>: <n> tasks: the Rust fold agrees with the jq fold
+#   <ledger>: check-lifecycle agrees, <b> of <total> lines break the table
+# Otherwise, for the fold, "<ledger>: the Rust fold differs from the jq fold for <k> of <n>
+# tasks" and then the first five such tasks, in the ledger's order, one line each, "<task>:
+# <path>" (the first differing path into the task's state, such as .lifecycle.phase or
+# .plan_approval.state; a key that is not a plain name shows as [*]), or "<task>: only in
+# teamd's fold" or "<task>: only in the jq fold"; for check-lifecycle, "<ledger>: check-lifecycle
+# differs at <path>: teamd finds <b> of <total> lines break the table, the jq oracle <b> of
+# <total>"; and exits 1.
+#
+# Usage: tests/fold-check [--oracle <lib dir>] <ledger>
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# It needs no team home: it reads only the ledger it is given.
+# shellcheck disable=SC2034 # read by bin/lib/team.sh
+team_home_report=1
+# shellcheck source=bin/lib/team.sh
+source "$root/bin/lib/team.sh" "$@"
+
+usage="usage: tests/fold-check [--oracle <lib dir>] <ledger>"
+oracle=$root/bin/lib
+ledger=
+while (($#)); do
+  case $1 in
+    --oracle)
+      (($# >= 2)) || usage_error "$usage"
+      oracle=$2
+      shift 2
+      ;;
+    -*) usage_error "$usage" ;;
+    *)
+      [[ -z $ledger ]] || usage_error "$usage"
+      ledger=$1
+      shift
+      ;;
+  esac
+done
+[[ -n $ledger ]] || usage_error "$usage"
+[[ -f $ledger ]] || die "no ledger $ledger"
+for file in ledger.jq ledger-contract.json lifecycle.json repo-moves.json; do
+  [[ -f $oracle/$file ]] || die "the oracle $oracle has no $file"
+done
+
+teamd=$(teamd_path) || die "no teamd to run"
+
+# The oracle's ledger.jq run as ledger_jq runs this checkout's.
+oracle_jq() {
+  jq -L "$oracle" --slurpfile contract "$oracle/ledger-contract.json" --arg home "$HOME" \
+    "include \"ledger\"; \$contract[0] as \$contract | $1" "${@:2}"
+}
+
+rust_fold=$(team_mktemp)
+jq_fold=$(team_mktemp)
+rust_lifecycle=$(team_mktemp)
+jq_lifecycle=$(team_mktemp)
+
+"$teamd" ledger fold "$ledger" >"$rust_fold" || die "teamd ledger fold failed on $ledger"
+env -u TEAM_LIFECYCLE_FROM "$teamd" ledger check-lifecycle "$ledger" >"$rust_lifecycle" ||
+  die "teamd ledger check-lifecycle failed on $ledger"
+oracle_jq '
+  reduce (inputs
+    | if test("^\\s*$") then null else (try fromjson catch null) end
+    | select(type == "object" and (.task | type) == "string")) as $e
+    ({order: [], tasks: {}};
+      (if .tasks | has($e.task) then . else .order += [$e.task] end)
+      | .tasks[$e.task] += [$e | canonical_event])
+  | .tasks as $tasks
+  | .order[]
+  | {task: ., lifecycle: ($tasks[.] | lifecycle), plan_approval: ($tasks[.] | plan_approval)}' \
+  -nRc <"$ledger" >"$jq_fold" || die "the jq fold of $oracle failed on $ledger"
+oracle_jq 'check_lifecycle' -nRc <"$ledger" >"$jq_lifecycle" ||
+  die "the jq check_lifecycle of $oracle failed on $ledger"
+
+# The comparison, with no event's content: the first path at which two values differ, shown
+# with plain names and indexes only.
+compare='
+  def plain: test("^[A-Za-z_][A-Za-z0-9_-]*$");
+  def first_diff($a; $b; $path):
+    if $a == $b then empty
+    elif ($a | type) == "object" and ($b | type) == "object" then
+      first(([$a | keys[]] + [$b | keys[]] | unique)[] as $k
+        | if ($a | has($k)) != ($b | has($k)) then $path + [$k]
+          else first_diff($a[$k]; $b[$k]; $path + [$k]) end) // $path
+    elif ($a | type) == "array" and ($b | type) == "array" then
+      first(range([($a | length), ($b | length)] | max) as $i
+        | if $i >= ($a | length) or $i >= ($b | length) then $path + [$i]
+          else first_diff($a[$i]; $b[$i]; $path + [$i]) end) // $path
+    else $path end;
+  def shown: if . == [] then "." else map(if type == "number" then "[\(.)]" elif plain then ".\(.)" else "[*]" end) | join("") end;'
+
+fold_report=$(jq -nr --arg ledger "$ledger" --slurpfile rust "$rust_fold" --slurpfile oracle "$jq_fold" "$compare"'
+  ($rust | map({key: .task, value: .}) | from_entries) as $r
+  | ($oracle | map({key: .task, value: .}) | from_entries) as $o
+  | ([$oracle[].task] + [$rust[].task | . as $t | select($o | has($t) | not)]) as $order
+  | [$order[] as $task
+     | if ($r | has($task) | not) then "\($task): only in the jq fold"
+       elif ($o | has($task) | not) then "\($task): only in teamd'"'"'s fold"
+       else (first_diff($r[$task]; $o[$task]; []) | "\($task): \(shown)") end] as $differ
+  | if $differ == [] then "\($ledger): \($order | length) tasks: the Rust fold agrees with the jq fold"
+    else "\($ledger): the Rust fold differs from the jq fold for \($differ | length) of \($order | length) tasks",
+      $differ[:5][]
+    end')
+lifecycle_report=$(jq -nr --arg ledger "$ledger" --slurpfile rust "$rust_lifecycle" --slurpfile oracle "$jq_lifecycle" "$compare"'
+  $rust[0] as $r | $oracle[0] as $o
+  | if $r == $o then "\($ledger): check-lifecycle agrees, \($r.bad | length) of \($r.total) lines break the table"
+    else "\($ledger): check-lifecycle differs at \(first_diff($r; $o; []) | shown): teamd finds \($r.bad | length) of \($r.total) lines break the table, the jq oracle \($o.bad | length) of \($o.total)"
+    end')
+
+printf '%s\n%s\n' "$fold_report" "$lifecycle_report"
+[[ $fold_report == *": the Rust fold agrees with the jq fold" && $lifecycle_report == *": check-lifecycle agrees, "* ]]

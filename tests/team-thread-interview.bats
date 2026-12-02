@@ -18,6 +18,8 @@ LEDGER
   echo "{\"dmPolicy\": \"allowlist\", \"allowFrom\": [\"$DANIEL\"], \"groups\": {\"1562486564871995482\": {\"requireMention\": false, \"allowFrom\": [\"$DANIEL\"]}}, \"pending\": {}}" \
     >"$HOME/.claude/channels/discord/access.json"
   export TEAM_INTERVIEW_CHANNEL=$INTERVIEW
+  # The registry and the content scanner's values files, so a thread's name gets past the scan.
+  scan_registry
   export DISCORD_DIR=$BATS_TEST_TMPDIR/discord
   mkdir -p "$DISCORD_DIR"
   : >"$DISCORD_DIR/$THREAD.jsonl"
@@ -242,7 +244,7 @@ reads() {
   assert_contains "$(stub_calls curl)" "\"https://discord.com/api/v10/channels/$INTERVIEW/threads\""
   assert_equal "$(stub_calls curl | jq -r 'index("-d") as $i | .[$i + 1]')" \
     '{"name":"T7 · conventioner · Sign-in limits","type":11,"auto_archive_duration":1440}'
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts)')" \
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
     "{\"task\":\"T7\",\"event\":\"interview-thread\",\"discord_thread\":\"$THREAD\"}"
   # waiting.md lists the interview by the end of the command.
   assert_contains "$(cat "$TEAM_HOME/waiting.md")" "- **1** T7 Sign-in limits: interview under way <#$THREAD>"
@@ -263,6 +265,21 @@ topic_opened() {
     >>"$TEAM_HOME/ledger.jsonl"
 }
 
+@test "an interview thread whose name the content scanner refuses opens nothing, its checks line last, and only the scan's denial is logged" {
+  echo '{"schema": "team-owner-details/1", "details": [{"id": "name", "kind": "text", "value": "Zed Quill"}]}' \
+    >"$HOME/.config/agent-team/owner-details.json"
+  sed -i 's/"title":"Sign-in limits"/"title":"Ask zed  quill about sign-in limits"/' "$TEAM_HOME/ledger.jsonl"
+  run_bin -1 --separate-stderr team-thread T7 --interview
+  assert_equal "$output" ""
+  assert_equal "$(tail -n 2 <<<"$stderr")" "Blocked: the post holds one of the owner's details (name of ~/.config/agent-team/owner-details.json); take it out and post again.
+content-scan checks: arguments, input, secrets, owner; refused at owner:name."
+  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
+    '{"task":"T7","event":"denied","role":"owner","what":"team-thread","why":"content-scan refused at owner:name"}'
+  assert_equal "$(grep -c interview-thread "$TEAM_HOME/ledger.jsonl")" 0
+  [[ ! -e $TEAM_HOME/waiting.md ]]
+}
+
 @test "a topic's thread opens under the topic channel, every other task's under the interview channel" {
   topic_opened
   export TEAM_TOPIC_CHANNEL=6666
@@ -272,7 +289,7 @@ topic_opened() {
   [[ $(stub_calls curl) != *"channels/$INTERVIEW/"* ]]
   assert_equal "$(stub_calls curl | jq -r 'index("-d") as $i | .[$i + 1] | fromjson | .name')" \
     "T9 · agent-team · Release checklist"
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts)')" \
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
     "{\"task\":\"T9\",\"event\":\"interview-thread\",\"discord_thread\":\"$THREAD\"}"
   run_bin -0 --separate-stderr team-thread T7 --interview
   assert_contains "$(stub_calls curl | tail -n 1)" "\"https://discord.com/api/v10/channels/$INTERVIEW/threads\""
@@ -365,7 +382,7 @@ walk_logged() {
   assert_equal "$(ids)" "1564000000000000002
 1564000000000000004"
   assert_equal "$(walk_notes)" 1564000000000000004
-  assert_equal "$(jq -c 'select(.event == "walk-note") | keys' "$TEAM_HOME/ledger.jsonl")" '["discord_message","event","task","ts"]'
+  assert_equal "$(jq -c 'select(.event == "walk-note") | del(.v, .prev) | keys' "$TEAM_HOME/ledger.jsonl")" '["discord_message","event","task","ts"]'
   assert_equal "$(grep -c 'this one\|button' "$TEAM_HOME/ledger.jsonl" || true)" 0
   # Another member's message alone wakes no wait and is no note of Daniel's.
   say 1564000000000000005 "$OTHER" "still not"

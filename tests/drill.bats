@@ -7,7 +7,8 @@
 # commit made; laptop (make_machine) is the machine the team moves to. claude, gh, curl and op
 # are the sandbox's stubs (claude keeps each machine's sessions under its own HOME), and
 # team-resume's doctor is a stub that passes (TEAM_DOCTOR): the doctor's own lines are tests/team-doctor*.bats', and the crash test runs the
-# real one on home-pc for its salvage lines.
+# real one on home-pc for its salvage lines. The commands run with the worker login off: setup's
+# from login_off_checkout's copy, run_bin's after it from code_checkout's.
 # Scenarios: a clean handoff and resume, one of a task with a ticket worktree whose builder
 # --fill relaunches on the other machine, the shutdown (team-handoff --here, then team-resume on
 # the same machine after the restart), the records rewrite's cutover (sops/records-rewrite.md)
@@ -19,6 +20,7 @@ load helpers/docker
 
 setup() {
   sandbox
+  login_off_checkout
   home=$(make_repo home)
   printf '.scratch/\n' >"$home/.gitignore"
   git -C "${home:?}" add .gitignore
@@ -41,6 +43,8 @@ toolkits = []
 provider = "git"
 slots = ["slots/home/1", "slots/home/2"]
 TOML
+  # The content scanner's values files for this registry, so a thread's name gets past the scan.
+  scan_values_empty
   printf 'ledger.jsonl.lock\n' >"$TEAM_HOME/.gitignore"
   # The team's Claude config, captured earlier: each machine has it, or applies it on resume.
   mkdir -p "$TEAM_HOME/machine/claude" "$HOME/.claude"
@@ -141,7 +145,7 @@ home_pc_sessions() {
 
 # The ledger's events of <kind> on <machine>'s team home, compact, without their times.
 events_of() {
-  jq -c --arg kind "$1" 'select(.event == $kind) | del(.ts)' "$2/ledger.jsonl"
+  jq -c --arg kind "$1" 'select(.event == $kind) | del(.ts, .v, .prev)' "$2/ledger.jsonl"
 }
 
 # The report the last team-resume wrote, as its report line names it: reported

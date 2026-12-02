@@ -256,22 +256,21 @@
 #                     whose windows past a threshold (the week's 70% and 90%, the 5-hour window's
 #                     and each model's week's 90%) are each, at its highest threshold crossed, a
 #                     notice of the quota source (bin/lib/notice.jq), keyed
-#                     "<window>/<threshold>/<resets_at>" and posted once to #coordinator, mentioning
-#                     no one: "Claude usage: the week is at 72%, past 70%; it resets Mon 14:30."
-#                     ("the 5-hour window", "Fable's week"; the reset as team-quota words it, in
-#                     this machine's local time). A notice stays in the record until its window's
-#                     reset comes, whatever later readings say, so a crossing is posted once per
-#                     window, a lease taken back included, and no lower threshold is posted after a
-#                     higher one of the same window; then it closes with no post. One whose post has
-#                     not gone through closes with no post once a higher threshold of its window is
-#                     wanted. Each post, failed post and close is a log line ("quota:
-#                     seven_day/70/2036-11-17T09:00:00Z: posted to #coordinator (message <id>)",
-#                     "quota: <key>: closed with no post (its window reset)"), and with nothing to
-#                     post or close it logs nothing. A team-quota that fails, prints no team-quota/1
+#                     "<window>/<threshold>/<resets_at>", with the text "Claude usage: the week is
+#                     at 72%, past 70%; it resets Mon 14:30." ("the 5-hour window", "Fable's
+#                     week"; the reset as team-quota words it, in this machine's local time). The
+#                     quota is a digest source: its notices are kept in the record for the posted
+#                     digest's Usage and warnings (bin/team-digest), never posted. A notice stays
+#                     until its window's reset comes, whatever later readings say, so a crossing is
+#                     opened once per window, a lease taken back included, and no lower threshold
+#                     after a higher one of the same window; then it closes. A lower threshold's
+#                     notice closes once a higher one of its window is wanted. Each opening and
+#                     close is a log line ("quota: seven_day/70/2036-11-17T09:00:00Z: kept for the
+#                     digest", "quota: <key>: closed (its window reset)"), and with nothing to open
+#                     or close it logs nothing. A team-quota that fails, prints no team-quota/1
 #                     object or is stopped after 60 s, killed 10 s later ("quota: failed: team-quota
-#                     status timed out after 60 s"), a notice record it cannot write and a post
-#                     Discord refuses (tried again next run) each fail the step, so 12 runs in a row
-#                     are the step-quota alert.
+#                     status timed out after 60 s") and a notice record it cannot write each fail
+#                     the step, so 12 runs in a row are the step-quota alert.
 #              github  On the holder, after the quota step: gh api rate_limit (GitHub's own reading
 #                     of the user's API budget, which it does not count against it) on the owner
 #                     login, and on the worker login too when bin/lib/worker-login names one
@@ -279,9 +278,9 @@
 #                     core and graphql it writes to that login's budget.json (bin/lib/github-api.sh
 #                     keeps each login's state apart). Each of them at or past 70% or 90% of its
 #                     hour's limit is, at its highest threshold crossed, a notice of the github
-#                     source (bin/lib/notice.jq), keyed "<resource>/<threshold>/<reset as a UTC
-#                     time>" ("worker/<resource>/..." for the worker login's) and posted once to
-#                     #coordinator, mentioning no one: "GitHub's API: core requests at 72% of 5,000
+#                     source (bin/lib/notice.jq), a digest source as the quota's, keyed
+#                     "<resource>/<threshold>/<reset as a UTC time>" ("worker/<resource>/..." for
+#                     the worker login's) and kept for the posted digest: "GitHub's API: core requests at 72% of 5,000
 #                     for the hour, past 70%; it resets at 07:27. Most: team-ci-wait 1,830 (9),
 #                     team-ci-run 240 (3), team-next 40 (2); 1,100 not logged (workers' own gh and
 #                     other scripts)." ("GitHub's API on the worker login <name>: ..." for the
@@ -291,26 +290,25 @@
 #                     brackets, as gh_spenders gives them; and the use no log accounts for, left
 #                     out when 0, "Daniel's own gh and other scripts" for the owner login's while
 #                     the worker login is on). As the quota's, a notice stays until its
-#                     reset passes, so a crossing is posted once per window and no lower threshold
-#                     after a higher one; one not yet posted closes with no post once a higher one
-#                     of its window is wanted; then it closes with no post. Each post, failed post
-#                     and close is a log line as the quota step's ("github:
-#                     core/70/2026-11-16T07:27:14Z: posted to #coordinator (message <id>)"). A read
+#                     reset passes, so a crossing is opened once per window and no lower threshold
+#                     after a higher one; a lower one closes once a higher one of its window is
+#                     wanted; then it closes. Each opening and close is a log line as the quota
+#                     step's ("github: core/70/2026-11-16T07:27:14Z: kept for the digest"). A read
 #                     that fails, prints no reading or is stopped ("github: failed: gh api
 #                     rate_limit timed out after 20 s", "gh api rate_limit on the worker login
 #                     <name>: ..." for the worker login's), a bin/lib/worker-login that is not one
-#                     login=<name> line, a worker login named but not on this machine, a notice
-#                     record it cannot write and a post Discord refuses (tried again next run) each
+#                     login=<name> line, a worker login named but not on this machine and a notice
+#                     record it cannot write each
 #                     fail the step, never the run, the other login's reading still written and
 #                     judged, so 12 runs in a row are the step-github alert. Like every step on the
 #                     holder, it makes no read on a run that is offline, fenced or off the lease.
 #              tmp    On the holder, after the github step, every run, with no setting: team-janitor
-#                     tmp, which removes the team's stale leftovers from /tmp and /var/tmp and posts
-#                     in #coordinator once a memory /tmp passes half full, reminding every 4 hours
-#                     while it stands (bin/team-janitor's header says how). Each line it prints is
+#                     tmp, which removes the team's stale leftovers from /tmp and /var/tmp and keeps
+#                     a notice for the posted digest while a memory /tmp stands past half full
+#                     (bin/team-janitor's header says how). Each line it prints is
 #                     logged ("tmp: removed /tmp/nm-cli-home-123 (373 MB, untouched 5 h;
 #                     no-mistakes)"), and a quiet run logs nothing. A team-janitor tmp that fails (a
-#                     removal, a post Discord refused, a notice record it cannot write, processes it
+#                     removal, a notice record it cannot write, processes it
 #                     cannot read) fails the step with its first line on stderr ("tmp: failed: could
 #                     not remove <path>: <why>"), so 12 runs in a row are the step-tmp alert. It is
 #                     stopped after 120 s, killed 10 s later ("tmp: failed: timed out after 120 s").
@@ -345,7 +343,17 @@
 #                     that is older than the ledger or a list team-inbox reads, as after an inbox
 #                     step that failed once one of them changed) fails its
 #                     own step alone, never the run, so 12 runs in a row are the step-threads alert.
-#              finished  On the holder, after the threads step, every run, whatever the level and
+#              digest  On the holder, after the threads step, every run: team-digest run, which
+#                     posts the posted digest's due slot in #assistant once (bin/team-digest's
+#                     header and sops/digest.md say how) and does nothing with no
+#                     assistant/digest.json. Each line it prints is logged ("digest: posted the
+#                     check-in digest due 2026-11-15 12:00 UTC: <link>", "digest: skipped the ...
+#                     digest due ...: missed by over 3 h"), and a quiet run logs nothing. It is
+#                     stopped after 120 s, killed 10 s later ("digest: failed: timed out after 120
+#                     s"), and a run that fails (Discord refusing the post, a bad schedule, said
+#                     once an hour) fails its own step alone, never the run, so 12 runs in a row
+#                     are the step-digest alert.
+#              finished  On the holder, after the digest step, every run, whatever the level and
 #                     budget: claude stop (30 s, killed 10 s later) of each finished session of
 #                     every open task, the idle live session of a launch whose work is handed on
 #                     (plan_tasks' finished in bin/lib/ledger.jq, the predicate team-worker and the
@@ -365,11 +373,11 @@
 #                     --quiet, which puts each live team session in its task's slice again (one
 #                     the claude daemon restarted, say) and logs only those it placed.
 #              level  On the holder, after the capacity step, every run: team-level tick, which in
-#                     automatic mode picks the level from the readings, records and posts each
-#                     change (logged as its post's line), and in either mode applies the level's
-#                     limits again and, once the team is over its budget, stops its finished
-#                     sessions and idle stacks; it logs only a change, a stale reading and each
-#                     stop.
+#                     automatic mode picks the level from the readings and records each change,
+#                     logged as the line it prints and posted nowhere (the posted digest lists
+#                     it), and in either mode applies the level's limits again and, once the team
+#                     is over its budget, stops its finished sessions and idle stacks; it logs
+#                     only a change, a stale reading and each stop.
 #              stacks On the holder, after the level step, when heartbeat_sweep is true in
 #                     ~/.config/agent-team/stack.json (team-stack's settings, off by default):
 #                     team-stack sweep, which removes each gate stack the stored readings have
@@ -387,16 +395,16 @@
 #            steps log one line per line their command prints (a good capacity step prints only the
 #            sessions it placed, and a level step only a change); a step that is off logs nothing. A
 #            checkpoint, ledger, uptime, quota, tmp, disk, capacity, level, stacks, pack or janitor
-#            step that fails (a level step's post that Discord refused, kept for its next run, too),
-#            or whose stack.json (capacity.json for the capacity and level steps) is malformed, is
-#            logged as "<step>: failed: <reason>", the steps after it still run (the capacity step's
-#            place after its sample too), and the run exits 1 at its end. A hung GitHub, production
-#            or Docker never holds the run's lock for good: the checkpoint is stopped after 300 s,
+#            step that fails, or whose stack.json (capacity.json for the capacity and level steps)
+#            is malformed, is logged as "<step>: failed: <reason>", the steps after it still run (the
+#            capacity step's place after its sample too), and the run exits 1 at its end. A hung
+#            GitHub, production or Docker never holds the run's lock for good: the checkpoint is
+#            stopped after 300 s,
 #            the current step (whose pr conditions ask GitHub) after 120 s, the queue step (whose
 #            commit pushes) after 60 s, the uptime step after 180 s, the quota step's usage read
 #            after 60 s (logged as "quota: usage read timed out after 60 s", failing nothing) and
-#            its status after 60 s, the github step's read after 20 s, the tmp step and the threads
-#            step after 120 s, the disk step after 180 s, each reading and the place after 60 s, the
+#            its status after 60 s, the github step's read after 20 s, the tmp, threads and digest
+#            steps after 120 s, the disk step after 180 s, each reading and the place after 60 s, the
 #            level step, the sweep and the pack after 300 s and the janitor after 1200 s, each
 #            logged as "<step>: failed: timed out after <n> s" (the quota step's as "quota: failed:
 #            team-quota status timed out after 60 s"; a janitor stopped so wrote no report, so the
@@ -427,6 +435,13 @@
 #            no expiry and wakes it once, when the command ends: the flag as it finds it is no
 #            change (team-lease status shows a hold already on), and it prints the first change,
 #            the same line, and exits 0. Re-arm it after acting on that line.
+# Every post and edit team-timers itself makes in #coordinator, the probe's and the back step's as
+# the alerts', passes the outbound content scan first (bin/lib/alert-scan.sh, --what team-timers):
+# a text it refuses, or cannot decide, goes out as the fixed line "Heartbeat alert: its detail was
+# withheld by the content scan (<why>); see ~/.local/state/agent-team/withheld-alerts.log" (a
+# resolved edit with its resolved line under it), counted as the post it stands for, the text
+# written to that log alone, with a log line "scan: withheld a post's text from #coordinator
+# (<why>); the full text is in ~/.local/state/agent-team/withheld-alerts.log".
 # In ~/.local/state/agent-team/: health.json (the health record, team-health/1, written whole by the
 # run alone, after the coordinator step, before the inbox step, and when the run ends, however it
 # ends, a run its time limit stopped as timed-out: the last run, its start, end, how it ended (ok,
@@ -438,8 +453,8 @@
 # saw a session named coordinator, and one named assistant, and since which run each has not; the
 # sweep findings it last saw, each with the time of the first look that saw it, and the time of the
 # run's look, none when the run made none), notices.json (the notice record, team-notices/1,
-# bin/lib/notice.jq's: the open alerts, the offline notice, the login-refused notice, the quota's
-# crossings and GitHub's API budget's, each with since when, its text, the holding of the lease it
+# bin/lib/notice.jq's: the open alerts, the offline notice, the login-refused notice, and the
+# quota's crossings and GitHub's API budget's, kept for the posted digest, each with since when, its text, the holding of the lease it
 # opened in, when it was posted and its message, the login refusal's reason in its detail; written
 # whole under notices.lock, through bin/lib/notices.sh; its first write moves health.json's open
 # alerts, the offline flag's posted, the login-refused file and uptime.json's outages from before it
@@ -450,6 +465,9 @@
 # reports a problem, the same line: a failed step, a warning, a failed or refused probe and each
 # run's line of an outage, a lease not checked or not renewed, a failed post, a skipped or timed-out
 # run; kept 30 days, the older lines dropped once a run), heartbeat.lock (one run at a time),
+# withheld-alerts.log (each post's text the content scan withheld, mode 600,
+# bin/lib/alert-scan.sh's, which the worker, coordinator and assistant settings deny them and the
+# owner reads in their own terminal),
 # offline ({since}: GitHub unreachable since the UTC time, the hold; read by team-lease status, the
 # fence hook, the doctor and the session digest; whether #coordinator was told is the offline
 # notice's), and on macOS heartbeat.err, the job's stderr (systemd keeps it in the journal).
@@ -457,14 +475,15 @@
 # TEAM_TIMERS_FINISHED_SECONDS, TEAM_TIMERS_FINISHED_CALL_SECONDS,
 # TEAM_TIMERS_COORDINATOR_SWEEP_SECONDS, TEAM_TIMERS_UPTIME_SECONDS, TEAM_TIMERS_QUOTA_SECONDS,
 # TEAM_TIMERS_QUOTA_USAGE_SECONDS, TEAM_TIMERS_GITHUB_SECONDS, TEAM_TIMERS_TMP_SECONDS,
-# TEAM_TIMERS_DISK_SECONDS, TEAM_TIMERS_THREADS_SECONDS, TEAM_TIMERS_CAPACITY_SECONDS,
+# TEAM_TIMERS_DISK_SECONDS, TEAM_TIMERS_THREADS_SECONDS, TEAM_TIMERS_DIGEST_SECONDS,
+# TEAM_TIMERS_CAPACITY_SECONDS,
 # TEAM_TIMERS_LEVEL_SECONDS, TEAM_TIMERS_SWEEP_SECONDS, TEAM_TIMERS_JANITOR_SECONDS,
 # TEAM_TIMERS_RUN_SECONDS, TEAM_TIMERS_LOCK_SECONDS and TEAM_TIMERS_KILL_SECONDS replace the
 # checkpoint step's 300 s, the queue step's 60 s, the current step's 120 s, the finished step's 90 s
 # after which no stop starts, its 30 s for each call (the back step's and the coordinator step's
 # session lists' too), the coordinator step's 60 s for its sweep, the uptime step's 180 s, the quota
-# step's 60 s for its status and 60 s for its usage read, the github step's 20 s, the tmp step's and
-# the threads step's 120 s, the disk step's 180 s, the capacity step's 60 s for each of its
+# step's 60 s for its status and 60 s for its usage read, the github step's 20 s, the tmp step's,
+# the threads step's and the digest step's 120 s, the disk step's 180 s, the capacity step's 60 s for each of its
 # commands, the level step's 300 s, the sweep's 300 s, the janitor's 1200 s, the run's 4200 s,
 # enable's 60 s wait for the run's lock and the 10 s after a time limit at which a command still
 # running is killed, TEAM_TIMERS_FAILURES_DAYS the failures log's 30 days, and
@@ -484,6 +503,8 @@ source "$TEAM_LIB/notices.sh"
 source "$TEAM_LIB/quota.sh"
 # shellcheck source=bin/lib/github-api.sh
 source "$TEAM_LIB/github-api.sh"
+# shellcheck source=bin/lib/alert-scan.sh
+source "$TEAM_LIB/alert-scan.sh"
 
 # The one definition: every INTERVAL minutes, run this checkout's team-timers run.
 INTERVAL=5
@@ -504,13 +525,13 @@ INBOX_TIMEOUT=120
 # (UPTIME_TIMEOUT), the quota step 120 (its usage read 60, QUOTA_USAGE_TIMEOUT, and its status 60,
 # QUOTA_TIMEOUT), the github step 20 (GITHUB_TIMEOUT), the tmp step 120 (TMP_TIMEOUT), the disk
 # step 180 (DISK_TIMEOUT), the inbox step 120 (INBOX_TIMEOUT above), the threads step 120
-# (THREADS_TIMEOUT), the finished step 120 (its session list and each stop 30 s,
+# (THREADS_TIMEOUT), the digest step 120 (DIGEST_TIMEOUT), the finished step 120 (its session list and each stop 30 s,
 # FINISHED_CALL_TIMEOUT, and no stop started once FINISHED_TIMEOUT has passed, so at most 90 s and
 # one last stop's 30), the capacity step's sample and place 60 each, the level step 300, the sweep
-# 300, the pack 300 and the janitor 1200. That is 3770 s in all, 3970 s with the kills (10 s each
-# for the other steps' nineteen commands and the finished step's last stop), about 66 minutes. The
+# 300, the pack 300 and the janitor 1200. That is 3890 s in all, 4100 s with the kills (10 s each
+# for the other steps' twenty commands and the finished step's last stop), about 68 minutes. The
 # lease step leaves a lease unrenewed only under 14 minutes old, so a run that hits every limit ends
-# with it about 80 minutes old, past the lease's hour (team-lease's TTL_MINUTES), and the next run
+# with it about 82 minutes old, past the lease's hour (team-lease's TTL_MINUTES), and the next run
 # starts at the next mark, up to INTERVAL minutes and SLACK_SECONDS later, and renews behind its
 # read of origin. A lease past its ttl is stale, which changes only what team-lease take says on
 # another machine (stale, not fresh): the holder still holds it, and the renewal makes it fresh
@@ -533,6 +554,7 @@ GITHUB_TIMEOUT=${TEAM_TIMERS_GITHUB_SECONDS:-20}
 TMP_TIMEOUT=${TEAM_TIMERS_TMP_SECONDS:-120}
 DISK_TIMEOUT=${TEAM_TIMERS_DISK_SECONDS:-180}
 THREADS_TIMEOUT=${TEAM_TIMERS_THREADS_SECONDS:-120}
+DIGEST_TIMEOUT=${TEAM_TIMERS_DIGEST_SECONDS:-120}
 CAPACITY_TIMEOUT=${TEAM_TIMERS_CAPACITY_SECONDS:-60}
 LEVEL_TIMEOUT=${TEAM_TIMERS_LEVEL_SECONDS:-300}
 SWEEP_TIMEOUT=${TEAM_TIMERS_SWEEP_SECONDS:-300}
@@ -1212,10 +1234,20 @@ held_tasks() {
   fi
 }
 
-# Post <text> to #coordinator; fails with the reason in POST_ERROR.
+# The text to post in place of <text>, in ALERT_TEXT: <text> when the outbound content scan passes
+# it, else the fixed line (bin/lib/alert-scan.sh), which a scan line in the log names.
+scanned() {
+  alert_scan Heartbeat team-timers "$1" {run_fd}>&-
+  [[ -z $ALERT_WITHHELD ]] ||
+    log scan "withheld a post's text from #coordinator ($ALERT_WITHHELD); the full text is in $ALERT_WITHHELD_LOG"
+}
+
+# Post <text> to #coordinator, as the content scan leaves it (scanned); fails with the reason in
+# POST_ERROR.
 post() {
   local body
-  body=$(jq -cn --arg content "$1" '{content: $content}')
+  scanned "$1"
+  body=$(jq -cn --arg content "$ALERT_TEXT" '{content: $content}')
   if discord_api "channels/$COORDINATOR_CHANNEL/messages" -X POST -H "Content-Type: application/json" \
     --max-time "$POST_TIMEOUT" -d "$body" >/dev/null 2>"$err" {run_fd}>&-; then
     return 0
@@ -1224,12 +1256,14 @@ post() {
   return 1
 }
 
-# Post <text> to #coordinator as an alert, mentioning no one whatever the text holds; the new
-# message's id in ALERT_ID (empty when Discord gave none), or fails with the reason in POST_ERROR.
+# Post <text> to #coordinator as an alert, as the content scan leaves it (scanned), mentioning no
+# one whatever the text holds; the new message's id in ALERT_ID (empty when Discord gave none), or
+# fails with the reason in POST_ERROR.
 alert_post() {
   local body reply
   ALERT_ID=''
-  body=$(jq -cn --arg content "$1" '{content: $content, allowed_mentions: {parse: []}}')
+  scanned "$1"
+  body=$(jq -cn --arg content "$ALERT_TEXT" '{content: $content, allowed_mentions: {parse: []}}')
   if reply=$(discord_api "channels/$COORDINATOR_CHANNEL/messages" -X POST -H "Content-Type: application/json" \
     --max-time "$POST_TIMEOUT" -d "$body" 2>"$err" {run_fd}>&-); then
     ALERT_ID=$(jq -r '.id // empty | strings' <<<"$reply" 2>/dev/null) || ALERT_ID=''
@@ -1239,11 +1273,13 @@ alert_post() {
   return 1
 }
 
-# Edit the alert message <message> to <text>, mentioning no one; fails with the reason in
-# POST_ERROR: alert_edit <message> <text>
+# Edit the alert message <message> to <text> as the content scan leaves it (scanned), then a
+# newline and <line>, the script's own, mentioning no one; fails with the reason in POST_ERROR:
+# alert_edit <message> <text> <line>
 alert_edit() {
   local body
-  body=$(jq -cn --arg content "$2" '{content: $content, allowed_mentions: {parse: []}}')
+  scanned "$2"
+  body=$(jq -cn --arg content "$ALERT_TEXT"$'\n'"$3" '{content: $content, allowed_mentions: {parse: []}}')
   if discord_api "channels/$COORDINATOR_CHANNEL/messages/$1" -X PATCH -H "Content-Type: application/json" \
     --max-time "$POST_TIMEOUT" -d "$body" >/dev/null 2>"$err" {run_fd}>&-; then
     return 0
@@ -1316,7 +1352,7 @@ alerts_step() {
         ;;
       end)
         message=$(jq -r .notice.message <<<"$entry")
-        if alert_edit "$message" "$text"$'\n'"-# Resolved at $(date +%H:%M)."; then
+        if alert_edit "$message" "$text" "-# Resolved at $(date +%H:%M)."; then
           note_alert "$key" "$id" end true
           log alert "$key: resolved (message $message edited)"
         else
@@ -1419,11 +1455,11 @@ checkpoint_step() {
 }
 
 # The quota notices, from team-quota status --json's windows ($status) and the notice record (the
-# input): each window past a threshold wants a notice of its highest one crossed, with its post's
-# text, unless a notice of its window and reset at that threshold or above is already kept; and
-# each kept notice whose reset has not come stays wanted, so a crossing posts once per window
-# whatever later readings say, and closes with no post when its window resets. A kept notice not
-# yet posted is dropped, with no post, once a higher threshold of its window is wanted.
+# input): each window past a threshold wants a notice of its highest one crossed, with its text,
+# unless a notice of its window and reset at that threshold or above is already kept; and each
+# kept notice whose reset has not come stays wanted, so a crossing opens once per window whatever
+# later readings say, and closes when its window resets. A kept notice still open (every one the
+# digest keeps, since none is posted) is dropped once a higher threshold of its window is wanted.
 # shellcheck disable=SC2016 # jq's variables
 QUOTA_PLAN='
 def quota_text($t):
@@ -1469,9 +1505,9 @@ quota_usage_read() {
 # The quota step, on the holder after the uptime step, as the header's quota says: first the usage
 # read, then the crossings of team-quota status --json (bin/lib/quota.sh's quota_read) as notices
 # of the quota source (bin/lib/notice.jq), judged with no holding, since a crossing is the team's,
-# not a lease's; each posted once as an alert, and closed with no post when its window resets. A
-# team-quota status that fails or is stopped, a notice record it cannot write and a post Discord
-# refuses fail the step; the usage read never does.
+# not a lease's; each kept for the posted digest, never posted, and closed when its window resets.
+# A team-quota status that fails or is stopped and a notice record it cannot write fail the step;
+# the usage read never does.
 quota_step() {
   local why=''
   quota_usage_read {run_fd}>&-
@@ -1483,39 +1519,26 @@ quota_step() {
     step_failed quota "$why"
     return 0
   fi
-  crossing_actions quota "$(date +%s)"
-  if [[ -n $CROSSING_WHY ]]; then step_failed quota "$CROSSING_WHY"; else step_ok quota; fi
+  crossing_log quota "$(date +%s)"
+  step_ok quota
 }
 
-# The actions of a judging of crossings (the quota's and GitHub's notices) in NOTICE_PLAN, at <now>
-# in epoch seconds: each silent close logged as a line of <step>, its reason its key's reset (one
-# whose reset has not come was passed by a higher threshold before it was posted, and any other,
-# posted or not, closed as its window reset); then each post sent as an alert, logged, and noted in
-# the notice record. The reason of a post Discord refused or a record it could not write is in
-# CROSSING_WHY, empty when none: crossing_actions <step> <now>
-crossing_actions() {
-  local entry id key
-  CROSSING_WHY=''
+# The outcome of a judging of crossings (the quota's and GitHub's notices, both digest sources, so
+# the judging takes no action) in NOTICE_PLAN, at <now> in epoch seconds, as lines of <step>: each
+# notice it opened, "<key>: kept for the digest", then each close, its reason its key's reset (one
+# whose reset has not come was passed by a higher threshold, and any other closed as its window
+# reset): crossing_log <step> <now>
+crossing_log() {
+  local entry
   while IFS= read -r entry; do
     [[ -n $entry ]] || continue
     log "$1" "$entry"
-  done < <(jq -r --argjson now "$2" '.closed[] | .notice.key as $k
-    | "\($k): closed with no post ("
-      + (if ([$k | capture("/(?<r>[^/]+)$").r][0] // "" | try fromdateiso8601 catch 0) > $now
-         then "a higher threshold of its window was crossed before it was posted" else "its window reset" end)
-      + ")"' <<<"$NOTICE_PLAN")
-  while IFS= read -r entry; do
-    [[ -n $entry ]] || continue
-    id=$(jq -r .id <<<"$entry") key=$(jq -r .notice.key <<<"$entry")
-    if alert_post "$(jq -r .notice.text <<<"$entry")"; then
-      note_notice "$id" post true "$ALERT_ID" || CROSSING_WHY="cannot write the notice record $NOTICES: $(first_error)"
-      log "$1" "$key: posted to #coordinator (message ${ALERT_ID:-none})"
-    else
-      note_notice "$id" post false || true
-      problem "$1" "$key: the post to #coordinator failed ($POST_ERROR); it is tried again next run"
-      CROSSING_WHY="the post of $key to #coordinator failed ($POST_ERROR)"
-    fi
-  done < <(jq -c '.actions[] | select(.do == "post")' <<<"$NOTICE_PLAN")
+  done < <(jq -r --argjson now "$2" '(.record.notices as $n | .opened[] | "\($n[.].key): kept for the digest"),
+    (.closed[] | .notice.key as $k
+     | "\($k): closed ("
+       + (if ([$k | capture("/(?<r>[^/]+)$").r][0] // "" | try fromdateiso8601 catch 0) > $now
+          then "a higher threshold of its window was crossed" else "its window reset" end)
+       + ")")' <<<"$NOTICE_PLAN")
 }
 
 # The GitHub notices, from each login's gh api rate_limit core and graphql ($readings, each {login
@@ -1527,9 +1550,8 @@ crossing_actions() {
 # highest threshold crossed, keyed "<resource>/<threshold>/<reset as a UTC time>" for the owner
 # login and "worker/<resource>/<threshold>/<reset>" for the worker login, unless a notice of its
 # login, resource and reset at that threshold or above is already kept; each kept notice whose
-# reset has not come stays wanted, so a crossing posts once per window and closes with no post when
-# its reset passes; a kept notice not yet posted is dropped, with no post, once a higher threshold
-# of its window is wanted. The text names the worker login when it is that login's, the top three
+# reset has not come stays wanted, so a crossing opens once per window and closes when its reset
+# passes; a kept notice still open is dropped once a higher threshold of its window is wanted. The text names the worker login when it is that login's, the top three
 # spenders of the hour, each with its subjects counted, and the use no log accounts for, left out
 # when 0.
 # shellcheck disable=SC2016 # jq's variables
@@ -1566,11 +1588,11 @@ def github_text($t):
 # login, and on the worker login when bin/lib/worker-login names one, gh api rate_limit, which
 # GitHub does not count (GITHUB_TIMEOUT, killed KILL_SECONDS later), its core and graphql written to
 # that login's budget.json (bin/lib/github-api.sh's gh_use_login), and each crossing of 70% or 90% of
-# an hour's limit a notice of the github source, judged with no holding as the quota's are, posted
-# once as an alert and closed with no post when its reset passes. A read that fails or is stopped,
-# a bin/lib/worker-login that is not one login=<name> line, a worker login named but not on this
-# machine, a notice record it cannot write and a post Discord refuses fail the step alone, never
-# the run; the other login's reading is still written and judged.
+# an hour's limit a notice of the github source, judged with no holding as the quota's are, kept for
+# the posted digest, never posted, and closed when its reset passes. A read that fails or is
+# stopped, a bin/lib/worker-login that is not one login=<name> line, a worker login named but not
+# on this machine and a notice record it cannot write fail the step alone, never the run; the other
+# login's reading is still written and judged.
 github_step() {
   local why='' clock readings='[]' on_login account='' problem out unlogged session_dir=$GITHUB_API_DIR
   local resource limit remaining used reset spenders
@@ -1611,8 +1633,7 @@ github_step() {
   GITHUB_API_DIR=$session_dir
   if [[ $readings != '[]' ]]; then
     if notices_judge github notice "$GITHUB_PLAN" --argjson readings "$readings" --argjson clock "$clock"; then
-      crossing_actions github "$clock"
-      [[ -z $CROSSING_WHY ]] || whys+=("$CROSSING_WHY")
+      crossing_log github "$clock"
     else
       whys+=("cannot judge the github notices in $NOTICES: $(first_error)")
     fi
@@ -1687,7 +1708,15 @@ threads_step() {
   run_step --fails-no-run threads "$THREADS_TIMEOUT" team-thread archive
 }
 
-# The finished step, on the holder after the threads step, every run, whatever the level and budget:
+# The digest step, on the holder after the threads step, every run: team-digest run (DIGEST_TIMEOUT,
+# killed KILL_SECONDS later), which posts the due slot's digest in #assistant once, each line it
+# prints logged; a run that fails or is stopped fails this step alone, never the run, since Discord
+# may be down.
+digest_step() {
+  run_step --fails-no-run digest "$DIGEST_TIMEOUT" team-digest run
+}
+
+# The finished step, on the holder after the digest step, every run, whatever the level and budget:
 # claude stop of each finished session of every open task but a planner whose plan is not approved
 # yet, as the header's finished says, each call killed 10 s after its time limit, as run_step's
 # are. Never fails the run: a stop that fails, a session list or ledger that cannot be read, and
@@ -2087,6 +2116,7 @@ run_heartbeat() {
     run_step disk "$DISK_TIMEOUT" team-janitor disk
     inbox_step
     threads_step
+    digest_step
     finished_step
     capacity_step
     level_step

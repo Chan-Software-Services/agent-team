@@ -846,24 +846,18 @@ RECORDS_FIX="fix what it names in the team home (team-log --check and team-proje
   assert_equal "$(line_of records)" "FAIL records: no ledger at $TEAM_HOME/ledger.jsonl; fix: $RECORDS_FIX"
 }
 
-@test "the records line warns on a ledger whose sent_back holds whole numbers as strings, naming the conversion, and fails nothing" {
+@test "the records line fails on a ledger line written outside the Rust append, after the chain began" {
   only_checks 180-records.sh
   tools_at arch
-  local strict
-  strict=$(jq -r .strict_from "$REPO_ROOT/bin/lib/ledger-contract.json")
-  printf '%s\n' "{\"ts\": \"$strict\", \"task\": \"T1\", \"event\": \"review\", \"verdict\": \"findings\", \"head\": \"a1b2c3d\", \"sent_back\": [\"5\"]}" \
-    >>"$TEAM_HOME/ledger.jsonl"
-  # The whole doctor, since the second assertion reads every line.
-  TEAM_DOCTOR_CHECKS='' run_bin -0 team-doctor
-  assert_equal "$(line_of records)" "WARN records: the ledger meets its contract (1 line), but 1 of its lines holds whole numbers as strings in a sent_back or before, the registry passes (2 projects) and machine/secrets.md describes every enabled secret; fix: run team-log --fix-sent-back, which stores them as numbers"
-  assert_equal "$(unpassed | grep -v '^WARN records: ' || true)" ""
-  printf '%s\n' "{\"ts\": \"$strict\", \"task\": \"T1\", \"event\": \"review\", \"verdict\": \"findings\", \"head\": \"a1b2c3d\", \"sent_back\": [\"6\", 7]}" \
-    >>"$TEAM_HOME/ledger.jsonl"
+  local empty
+  empty=$(printf '' | sha256sum | cut -d' ' -f1)
+  printf '%s\n' "{\"ts\":\"2026-10-24T01:00:00Z\",\"task\":\"T1\",\"event\":\"thread\",\"discord_thread\":\"1563\",\"v\":1,\"prev\":\"$empty\"}" \
+    >"$TEAM_HOME/ledger.jsonl"
   run_bin -0 team-doctor
-  assert_contains "$(line_of records)" "WARN records: the ledger meets its contract (2 lines), but 2 of its lines hold whole numbers as strings in a sent_back or before,"
-  run_bin -0 team-log --fix-sent-back
-  run_bin -0 team-doctor
-  assert_equal "$(line_of records)" "PASS records: the ledger meets its contract (2 lines), the registry passes (2 projects) and machine/secrets.md describes every enabled secret"
+  assert_equal "$(line_of records)" "PASS records: the ledger meets its contract (1 line), the registry passes (2 projects) and machine/secrets.md describes every enabled secret"
+  echo '{"ts":"2026-10-24T01:01:00Z","task":"T2","event":"thread","discord_thread":"1564"}' >>"$TEAM_HOME/ledger.jsonl"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of records)" "FAIL records: $TEAM_HOME/ledger.jsonl:2: carries no v after the chain began at line 1, so it was written outside the Rust append (1 of 2 lines break the ledger contract); fix: $RECORDS_FIX"
 }
 
 @test "the records line fails on a registry team-project --check refuses, naming its first problem and the count" {
@@ -871,9 +865,11 @@ RECORDS_FIX="fix what it names in the team home (team-log --check and team-proje
   sed -i 's/^base = "main"$/base = 5/' "$TEAM_HOME/projects.toml"
   run_bin -1 team-doctor
   assert_equal "$(line_of records)" "FAIL records: $TEAM_HOME/projects.toml: conventioner.base: must be a string (2 problems); fix: $RECORDS_FIX"
-  # team-config diff and the projects line refuse the same registry; nothing else fails.
+  # team-config diff and the projects line refuse the same registry, and reply-scan and the content
+  # scan line, which read it for the real-data markers, refuse the doctor's harmless reply and the
+  # markers; nothing else fails.
   assert_equal "$(unpassed | grep -v '^FAIL records: ' | cut -d: -f1 | paste -sd , || true)" \
-    "WARN config,FAIL plugins,WARN memory,FAIL projects"
+    "FAIL guard hooks,WARN config,FAIL plugins,WARN memory,FAIL content scan markers,FAIL projects"
 }
 
 @test "the records line fails on each enabled secret machine/secrets.md has no row for; a disabled one needs none" {

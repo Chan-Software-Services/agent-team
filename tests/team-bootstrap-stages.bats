@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2153 # TOOL_STUBS, CONVENTIONER and the other globals are helpers/doctor.bash's
 # team-bootstrap: a fresh machine set up stage by stage, on the machine tests/helpers/bootstrap.bash
-# builds. This file: the tools stage's gate config and Rust tools, and the projects, config and heartbeat stages.
+# builds. This file: the tools stage's gate config and Rust tools, and the teamd, projects, config and heartbeat stages.
 
 load helpers/common
 load helpers/doctor
@@ -114,12 +114,56 @@ tools: running: add ~/.cargo/bin to PATH in ~/.bashrc"
 rustup toolchain install in $CODE_CHECKOUT
 rustup default $channel"
   grep -qxF 'export PATH="$HOME/.cargo/bin:$PATH" # team-bootstrap' "$HOME/.bashrc"
+  # The teamd stage's build, which its own test covers.
+  mkdir -p "$CODE_CHECKOUT/target/release"
+  printf '#!/bin/sh\n' >"$CODE_CHECKOUT/target/release/teamd"
   run_bin -0 team-bootstrap --stage check
   assert_equal "$(stage_lines check | tail -n1)" "summary: set up, and this machine holds the lease"
   # Once it is on PATH, the rc file gains no second line.
   PATH=$HOME/.cargo/bin:$PATH run_bin -0 team-bootstrap --stage tools
   assert_equal "$output" "tools: done: every tool is at its pin or above its minimum"
   assert_equal "$(grep -c cargo "$HOME/.bashrc")" 1
+}
+
+@test "teamd: a failing teamd line builds it in the code checkout, a failed build stops the run, and a passing line or none is done" {
+  tools_at arch
+  only_checks 036-teamd.sh
+  cp "$REPO_ROOT/rust-toolchain.toml" "$CODE_CHECKOUT/"
+  stub_command cargo
+  stub_script cargo <<'SH'
+if [[ -e $STUB_FIXTURES/cargo-fails ]]; then
+  echo "error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error" >&2
+  exit 101
+fi
+mkdir -p target/release
+printf '#!/bin/sh\n' >target/release/teamd
+chmod +x target/release/teamd
+echo "$PWD" >>"$STUB_CALLS/cargo.pwd"
+SH
+  local build="cargo build --release --locked --bin teamd in $CODE_CHECKOUT"
+  run_bin -0 team-bootstrap --stage teamd --dry-run
+  assert_equal "$output" "teamd: would run: $build (target/release/teamd is not built)"
+  assert_equal "$(stub_calls cargo)" ""
+
+  run_bin -0 team-bootstrap --stage teamd
+  assert_equal "$output" "teamd: running: $build (target/release/teamd is not built)"
+  assert_equal "$(stub_calls cargo)" '["build","--release","--locked","--bin","teamd","-q"]'
+  assert_equal "$(cat "$STUB_CALLS/cargo.pwd")" "$CODE_CHECKOUT"
+  run_bin -0 team-bootstrap --stage teamd
+  assert_equal "$output" "teamd: done: target/release/teamd is not older than its sources"
+  assert_equal "$(stub_calls cargo | wc -l)" 1
+
+  # A source newer than the binary, and a build that fails: the run stops with the log's lines.
+  touch -d '+1 minute' "$CODE_CHECKOUT/rust-toolchain.toml"
+  touch "$STUB_FIXTURES/cargo-fails"
+  run_bin -1 team-bootstrap --stage teamd
+  assert_contains "$output" "teamd: running: $build (target/release/teamd is older than rust-toolchain.toml)
+teamd: failed (exit 1): $build (target/release/teamd is older than rust-toolchain.toml); the last lines of ~/.local/state/agent-team/bootstrap.log:"
+  assert_contains "$output" "cannot build teamd: error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error; the log: $CODE_CHECKOUT/target/teamd-build.log; run cargo build --release --locked --bin teamd in $CODE_CHECKOUT"
+
+  rm "$CODE_CHECKOUT/rust-toolchain.toml"
+  run_bin -0 team-bootstrap --stage teamd
+  assert_equal "$output" "teamd: done: the code checkout has no rust-toolchain.toml, so no teamd to build"
 }
 
 @test "tools: rustup with no default toolchain gets rust-toolchain.toml's channel as its default, and a default already set is left" {
@@ -172,6 +216,18 @@ $channel-x86_64-unknown-linux-gnu (active)"
   run_bin -1 team-bootstrap --stage check
   # shellcheck disable=SC2088 # ~ is part of the step as the script prints it
   assert_equal "$(stage_lines check | grep '^Daniel')" "Daniel 1: secrets: with the 1Password app signed in and its CLI integration on, in your own terminal, not through an agent: $CODE_CHECKOUT/bin/team-secrets restore (discord-access-json: missing; worker-github-login: ~/.config/agent-team/gh-worker/hosts.yml is missing)"
+}
+
+@test "check leaves any other FAIL of the worker login line out of the secrets step, and names it with the other failures" {
+  tools_at arch
+  worker_login_on team-bot
+  # The file is there, so the line fails at an earlier step than the one the secrets step answers.
+  printf '%s\n' 'login=team-bot' 'login=other' >"$CODE_CHECKOUT/bin/lib/worker-login"
+  run_bin -1 team-bootstrap --stage check
+  assert_equal "$(stage_lines check | grep '^Daniel')" ""
+  assert_contains "$output" "check: doctor: FAIL worker login: "
+  assert_contains "$output" "; fix: give bin/lib/worker-login its one line through a PR to dev"
+  assert_equal "$(stage_lines check | tail -n1)" "summary: not set up yet: besides Daniel's steps above, these failed: worker login; fix them as their doctor lines say, then team-bootstrap again"
 }
 
 @test "check names Daniel's /discord:access step while #coordinator lets in others; a missing access.json is the secrets step's alone" {
@@ -398,15 +454,20 @@ could not fetch the team home (fatal: '$gone' does not appear to be a git reposi
 Daniel: $(history_fix) ($(history_reason)); then team-bootstrap again"
 }
 
-@test "machine: the team home's own github.com credential helpers are set to the owner login's for this gh, worker login on or off, and a second run says nothing of them" {
+@test "machine: the team home's own helpers for the records repository's URL are set to the owner login's for this gh, worker login on or off, and a second run says nothing of them" {
   tools_at arch
-  local home=$TEAM_HOME key=credential.https://github.com.helper
+  local home=$TEAM_HOME key=credential.https://github.com/Chan-Software-Services/agent-team-records.git.helper
+  local host=credential.https://github.com.helper
   local helper="!env -u GH_CONFIG_DIR -u GH_TOKEN -u GITHUB_TOKEN $TOOL_STUBS/gh auth git-credential"
-  local set_them="{ git -C $home config --local --unset-all $key || [ \$? = 5 ]; } && git -C $home config --local --add $key '' && git -C $home config --local --add $key '$helper'"
-  # A team home with a helper of its own, and the global config's, which stays.
+  local set_them="{ git -C $home config --local --unset-all $host || [ \$? = 5 ]; } && { git -C $home config --local --unset-all $key || [ \$? = 5 ]; } && git -C $home config --local --add $key '' && git -C $home config --local --add $key '$helper' && git -C $home config --local credential.useHttpPath true"
+  # A team home with the owner helpers for github.com as a whole and a helper of its own for the
+  # URL, and the global config's, which stays.
   git -C "${home:?}" config --local --unset-all "$key"
+  git -C "${home:?}" config --local --unset credential.useHttpPath
+  git -C "${home:?}" config --local --add "$host" ''
+  git -C "${home:?}" config --local --add "$host" "$helper"
   git -C "${home:?}" config --local --add "$key" store
-  git config --global --add "$key" '!gh auth git-credential'
+  git config --global --add "$host" '!gh auth git-credential'
   run_bin -0 team-bootstrap --stage machine --dry-run
   assert_equal "$(stage_lines machine | grep -F "$key")" "would run: $set_them"
   assert_equal "$(git -C "${home:?}" config --local --get-all "$key")" store
@@ -414,12 +475,15 @@ Daniel: $(history_fix) ($(history_reason)); then team-bootstrap again"
   assert_equal "$(stage_lines machine | grep -F "$key")" "running: $set_them"
   assert_equal "$(git -C "${home:?}" config --local --get-all "$key")" "
 $helper"
-  assert_equal "$(git config --global --get-all "$key")" '!gh auth git-credential'
+  run -1 git -C "${home:?}" config --local --get-all "$host"
+  assert_equal "$(git -C "${home:?}" config --local --get credential.useHttpPath)" true
+  assert_equal "$(git config --global --get-all "$host")" '!gh auth git-credential'
   # A second run changes nothing and says nothing of them.
   run_bin -0 team-bootstrap --stage machine
   [[ $output != *"$key"* && $output != *"team home login"* ]]
   # With no value at all, and with the worker login on, the stage sets them the same way.
   git -C "${home:?}" config --local --unset-all "$key"
+  git -C "${home:?}" config --local --unset credential.useHttpPath
   worker_login_on
   run_bin -0 team-bootstrap --stage machine
   assert_equal "$(stage_lines machine | grep -F "$key")" "running: $set_them"
@@ -427,4 +491,12 @@ $helper"
 $helper"
   run_bin -0 team-bootstrap --stage machine
   [[ $output != *"$key"* ]]
+  # A push URL of origin that spells the records repository's URL another way is set to that URL.
+  local url=https://github.com/Chan-Software-Services/agent-team-records.git
+  git -C "${home:?}" remote set-url --push origin "${url%.git}"
+  run_bin -0 team-bootstrap --stage machine
+  assert_equal "$(stage_lines machine | grep -F 'remote set-url')" "running: git -C $home remote set-url --push origin $url"
+  assert_equal "$(git -C "${home:?}" remote get-url --push origin)" "$url"
+  run_bin -0 team-bootstrap --stage machine
+  [[ $output != *'remote set-url'* && $output != *"$key"* ]]
 }

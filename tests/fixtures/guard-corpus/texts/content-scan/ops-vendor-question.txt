@@ -1,0 +1,2 @@
+Write 1 vendor record?
+The vendor @MARKER:conventioner:vendor-1@ asked to be marked inactive; filter {name: "@MARKER:conventioner:vendor-1@"}, set {active: false}.

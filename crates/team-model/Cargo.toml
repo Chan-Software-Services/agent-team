@@ -1,0 +1,20 @@
+[package]
+name = "team-model"
+version = "0.1.0"
+description = "The agent team's record: ids, events, the contract, the machines and the hash chain"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+regex.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

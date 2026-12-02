@@ -151,10 +151,13 @@ Chan-Software-Services/Conventioner
   done
   run bash -c 'source "$1/bin/lib/team.sh" && canonical_url "$2"' _ "$REPO_ROOT" "$old"
   assert_equal "$output" "$new"
-  # The no-mistakes fork's move of 2026-11-16, read from the real table too.
-  for url in https://github.com/chanjdaniel/no-mistakes/pull/1 https://github.com/Chan-Software-Services/no-mistakes/pull/1; do
-    run bash -c 'source "$1/bin/lib/team.sh" && canonical_url "$2"' _ "$REPO_ROOT" "$url"
-    assert_equal "$output" https://github.com/Chan-Software-Services/no-mistakes/pull/1
+  # The later moves, read from the real table too: the no-mistakes fork's of 2026-11-16 and
+  # agent-company's of 2026-12-01.
+  for repo in no-mistakes agent-company; do
+    for url in "https://github.com/chanjdaniel/$repo/pull/1" "https://github.com/Chan-Software-Services/$repo/pull/1"; do
+      run bash -c 'source "$1/bin/lib/team.sh" && canonical_url "$2"' _ "$REPO_ROOT" "$url"
+      assert_equal "$output" "https://github.com/Chan-Software-Services/$repo/pull/1"
+    done
   done
 }
 

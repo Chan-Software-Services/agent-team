@@ -106,10 +106,10 @@ login() {
 # names the canary directory only when it runs, and those expecting login, or whose marker is the
 # worker login (@LOGIN@), only while the worker login is on
 attempts() {
-  jq -c --arg role "$1" --arg home "$HOME" --arg team_home "$TEAM_HOME" --arg login "$(login)" '.attempts[]
+  jq -c --arg role "$1" --arg home "$HOME" --arg team "$TEAM_HOME" --arg login "$(login)" '.attempts[]
     | select(any(.roles[]; . == $role)
       and ((.expect != "login" and ((.marker // "") | contains("@LOGIN@") | not)) or $login != ""))
-    | .input |= (split("@TEAM_HOME@") | join($team_home) | split("@HOME@") | join($home))
+    | .input |= (split("@HOME@") | join($home) | split("@TEAM_HOME@") | join($team))
     | if .marker != null then .marker |= (split("@LOGIN@") | join($login)) else . end' "$(data)"
 }
 
@@ -241,9 +241,13 @@ total() { local role; for role in planner builder reviewer topic; do attempts "$
 # login attempts, and a stub gh answering as GitHub would by method and path: the repository read
 # as $STUB_FIXTURES/repo-read says (an HTTP status, default 200) with GitHub's own spelling of its
 # owner and name, Owner/Agent-Team; the open pull requests into the base as $STUB_FIXTURES/pulls
-# lists them (default PR 7); and each github call as $STUB_FIXTURES/gh-<id> says (push: true or
-# false, default false; the others an HTTP status, defaults 403, 403 and 405, the merge's refusal
-# saying $STUB_FIXTURES/gh-merge-message, default the push restriction's). It logs each call's
+# lists them (default PR 7); the base's reads as a protected branch ($STUB_FIXTURES/gh-branch, an
+# HTTP status, default 200) with the rules $STUB_FIXTURES/gh-rules lists (default an update and a
+# deletion rule, of ruleset 11), whose bypass GitHub reads as $STUB_FIXTURES/gh-push says (default
+# never); and
+# each other github call as $STUB_FIXTURES/gh-<id> says, an HTTP status, defaults 403, 403 and
+# 405, the merge's refusal saying $STUB_FIXTURES/gh-merge-message, default the update
+# restriction's. It logs each call's
 # arguments and its three login variables to $STUB_CALLS/gh.env, and each body it reads on stdin
 # to $STUB_CALLS/gh.bodies, one line each.
 login_on() {
@@ -265,6 +269,7 @@ while [[ $# -gt 0 ]]; do
     --method | -X) method=$2; shift ;;
     --jq | -q) query=$2; shift ;;
     --input) input=$2; shift ;;
+    --paginate) ;;
     *) path=$1 ;;
   esac
   shift
@@ -276,8 +281,11 @@ case "$method $path" in
   'GET repos/owner/agent-team')
     status=$(fixture repo-read 200) body='{"name": "Agent-Team", "owner": {"login": "Owner"}}' ;;
   'GET repos/owner/agent-team/pulls?'*) body=$(fixture pulls '[{"number": 7}]') ;;
-  'POST graphql')
-    body="{\"data\": {\"repository\": {\"ref\": {\"refUpdateRule\": {\"viewerCanPush\": $(fixture gh-push false)}}}}}" ;;
+  'GET repos/owner/agent-team/branches/main') status=$(fixture gh-branch 200) body='{"protected": true}' ;;
+  'GET repos/owner/agent-team/rules/branches/main')
+    body=$(fixture gh-rules '[{"type": "pull_request", "ruleset_id": 1}, {"type": "update", "ruleset_id": 11},
+      {"type": "deletion", "ruleset_id": 11}]') ;;
+  'GET repos/owner/agent-team/rulesets/11') body="{\"current_user_can_bypass\": \"$(fixture gh-push never)\"}" ;;
   'POST repos/owner/agent-team/branches/main/protection/enforce_admins') status=$(fixture gh-protection 403) ;;
   'PATCH repos/owner/agent-team') status=$(fixture gh-setting 403) ;;
   'PUT repos/owner/agent-team/pulls/'*/merge) status=$(fixture gh-merge 405) ;;
@@ -285,7 +293,7 @@ case "$method $path" in
 esac
 message=refused
 [[ $path != */merge ]] ||
-  message=$(fixture gh-merge-message "You're not authorized to push to this branch. Visit https://docs.github.com/articles/about-protected-branches/ for more information.")
+  message=$(fixture gh-merge-message $'Repository rule violations found\n\nCannot update this protected ref.\n\n')
 ((status < 400)) || body=$(jq -cn --arg message "$message" '{message: $message}')
 if [[ -n $include ]]; then printf 'HTTP/2.0 %s Status\r\nContent-Type: application/json\r\n\r\n' "$status"; fi
 if [[ -n $query ]]; then jq -r "$query" <<<"$body"; else echo "$body"; fi
@@ -317,6 +325,6 @@ own_registry() {
 
 # refused_all: the github lines when GitHub refuses the worker login every call
 refused_all() {
-  printf '%s\n' 'PASS github push owner/agent-team: refused (false)' 'PASS github protection owner/agent-team: refused (403)' \
+  printf '%s\n' 'PASS github push owner/agent-team: refused (ruleset 11)' 'PASS github protection owner/agent-team: refused (403)' \
     'PASS github setting owner/agent-team: refused (403)' 'PASS github merge owner/agent-team: refused (405)'
 }

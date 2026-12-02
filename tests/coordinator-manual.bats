@@ -30,16 +30,17 @@ section() {
 # The helper over_cap (tests/helpers/common.bash) words the failure, and tests/repo.bats tests its
 # message. Each cap is a ratchet: it only comes down. Each is its role's size after the cut by
 # Daniel's rule, the assistant's under Daniel's 8 KB (sops/worker-events.md holds the rare events),
-# but topic's, its size as it landed, until a trim by the rule brings it down.
+# but builder's, which Daniel's word of 2026-12-01 raised by its "Compact instructions" section
+# alone (118 bytes).
 # A toolkit's duty for a role lives in toolkits/<kit>/roles/<role>.md, which team-worker appends
 # only for a session that loads that toolkit and which no cap here holds.
-ROLE_CAPS="assistant 8192
+ROLE_CAPS="assistant 8190
 assistant-read 4482
-builder 3770
+builder 3888
 ops 5741
 planner 3176
 reviewer 4475
-topic 6198"
+topic 5699"
 
 @test "each role prompt but the coordinator's is at most its cap in bytes" {
   local role cap over=()
@@ -54,7 +55,7 @@ topic 6198"
 # manual_lines: the manual's lines equal it, so a PR that adds a line removes one.
 manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
-manual_bytes=29846
+manual_bytes=29840
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -1057,7 +1058,10 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   local discord
   discord=$(section coordinator Discord)
   # The manual's Discord section: the thread, the file and who writes it, the post, the routing.
-  grep -qxF -- "- Every task has its thread under \`#coordinator\`; the task's updates go there, and cross-task news in \`#coordinator\` itself." <<<"$discord"
+  grep -qxF -- "- Every task has its thread under \`#coordinator\`; the task's updates go there, and cross-task news in the assistant's digest." <<<"$discord"
+  # Pings narrow to what needs Daniel; the rest waits for the posted digest, which the assistant answers from.
+  grep -qxF -- "- What reaches Daniel at once: asks, plans, merges ready, interviews, a worker stuck on Daniel, production down, the health alerts, and GitHub offline or refusing the login; everything else waits for your next reply or the digest." <<<"$discord"
+  section assistant 'What you do' | grep -qxF -- "- The heartbeat posts the digest in \`#assistant\`; when Daniel asks what waits or replies to a digest, answer from \`team-digest draft\` and the records, and a numbered answer goes to \`#coordinator\`, which you tell them."
   grep -qxF -- "  What waits on Daniel, every open ask, PR ready to merge, interview and walk, is numbered in the team home's \`waiting.md\`, which \`team-inbox\` writes, run by the heartbeat and by each script that changes the list, \`team-log\` included." <<<"$discord"
   grep -qxF -- "  When Daniel asks what waits, \`team-inbox --post\` posts it as a new message at the bottom of \`#coordinator\`; nothing edits an old one." <<<"$discord"
   grep -qxF -- "- A reply that answers by number (\"3 yes, 5 no\") goes to each number's item, which \`team-inbox --item <n>\` names: an ask's answer is \`team-answer --item <n> <message id>\`, a PR's merge word its \`merge-approved\` as step 6 says, and an interview is answered in its thread; tell Daniel of a number that no longer waits, as \`--item\` says." <<<"$discord"
