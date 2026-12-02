@@ -27,20 +27,39 @@ ledger_relay_kind() {
   esac
 }
 
+# Check <event> as <writer>'s, as ledger_append does before its lock: one JSON object, meeting the
+# ledger contract with <writer> one of its kind's writers (teamd ledger check, never building a
+# missing or stale teamd), holding no address the records refuse; print its compact line, or die
+# with the refusal in ledger_append's words: ledger_relay_checked <event> <writer>
+ledger_relay_checked() {
+  local relay_object relay_refused
+  relay_object=$(jq -c 'objects' <<<"$1" 2>/dev/null) || relay_object=''
+  [[ -n $relay_object ]] || die "not a JSON object for the ledger: $1"
+  [[ $relay_object != *$'\n'* ]] || die "not one JSON object for the ledger: $1"
+  teamd_run -w 20 ledger check --writer "$2" <<<"$relay_object"
+  if [[ $TEAMD_OUT =~ $DATA_EMAIL ]]; then
+    relay_refused=$(ledger_refused_data "$TEAMD_OUT")
+    [[ -z $relay_refused ]] ||
+      die "refusing a ledger event: $relay_refused, which the records never take and the append-only ledger could never drop; give it without the address"
+  fi
+  printf '%s\n' "$TEAMD_OUT"
+}
+
 # Spool <event> for the relay hook, the calling script its writer, after the checks ledger_append
-# runs before its lock (ledger_check); a kind not relayed is refused, "<script>: a write-confined
-# session cannot log <kind>; only image-posted, image-retracted and walk-note are relayed", and so
-# is a session that names no spool (AGENT_TEAM_LEDGER_RELAY, which confine.py sets beside
-# AGENT_TEAM_CONFINE_WRITES), each exit 1 with nothing spooled: ledger_relay_spool <event>
+# runs before its lock (ledger_relay_checked); a kind not relayed is refused, "<script>: a
+# write-confined session cannot log <kind>; only image-posted, image-retracted and walk-note are
+# relayed", and so is a session that names no spool (AGENT_TEAM_LEDGER_RELAY, which confine.py
+# sets beside AGENT_TEAM_CONFINE_WRITES), each exit 1 with nothing spooled:
+# ledger_relay_spool <event>
 ledger_relay_spool() {
-  local writer=${0##*/} spool=${AGENT_TEAM_LEDGER_RELAY:-} kind entry fd tries status
-  ledger_check "$1" "$writer" || die "$LEDGER_PROBLEM"
-  kind=${LEDGER_FACTS##* }
+  local writer=${0##*/} spool=${AGENT_TEAM_LEDGER_RELAY:-} line kind entry fd tries status
+  line=$(ledger_relay_checked "$1" "$writer") || exit 1
+  kind=$(jq -r '.event | strings' <<<"$line")
   ledger_relay_kind "$kind" ||
     die "a write-confined session cannot log $kind; only image-posted, image-retracted and walk-note are relayed"
   [[ $spool == /* ]] ||
     die "a write-confined session names no relay spool (AGENT_TEAM_LEDGER_RELAY), so it cannot log $kind"
-  entry=$(jq -cn --arg writer "$writer" --argjson event "$LEDGER_LINE" '{writer: $writer, event: $event}')
+  entry=$(jq -cn --arg writer "$writer" --argjson event "$line" '{writer: $writer, event: $event}')
   # The lock is the spool's own, so the file locked must still be the one at the path: the hook
   # renames the spool it takes, under this lock.
   for tries in 1 2 3 4 5 6 7 8 9 10; do
@@ -124,8 +143,11 @@ ledger_relay_file() {
       ledger_relay_check "$(jq -c .event <<<"$parsed")" "$writer" "$task"
     fi
     if [[ -z $why ]]; then
-      # A line already in the ledger is one a killed run appended.
-      ! grep -Fxq -- "$LEDGER_LINE" "$ledger" 2>/dev/null || continue
+      # A line already in the ledger, with or without the chain teamd puts after its keys, is one a
+      # killed run appended.
+      ! RELAY_LINE=$LEDGER_LINE RELAY_CHAINED="${LEDGER_LINE%\}},\"v\":" \
+        awk 'index($0, ENVIRON["RELAY_CHAINED"]) == 1 || $0 == ENVIRON["RELAY_LINE"] { found = 1; exit }
+          END { exit !found }' "$ledger" 2>/dev/null || continue
       # In a subshell, since ledger_append dies on a refusal; none of the relayed kinds is push or
       # inbox, so the subshell loses no due push. The ledger's lock is waited on 20 s at most,
       # inside the hook's 30.
@@ -155,8 +177,10 @@ ledger_relay_check() {
     why="its task is ${line_task:-none}, not this session's $3"
   elif ! ledger_relay_kind "$kind"; then
     why="${kind:-an event of no kind} is not a relayed kind; only image-posted, image-retracted and walk-note are"
-  elif ! ledger_check "$1" "$2"; then
-    why=${LEDGER_PROBLEM#refusing a ledger event: }
+  elif ! LEDGER_LINE=$(ledger_relay_checked "$1" "$2" 2>&1); then
+    why=${LEDGER_LINE##*$'\n'} LEDGER_LINE=''
+    why=${why#"${0##*/}: "}
+    why=${why#refusing a ledger event: }
   elif [[ $kind == image-posted || $kind == image-retracted ]]; then
     named=$(jq -r .discord_thread <<<"$1")
     place='interview thread'

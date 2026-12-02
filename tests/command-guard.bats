@@ -23,6 +23,7 @@ SET="a worker's role and task are its settings' (an assignment of AGENT_TEAM_ROL
 UNSET="a worker's role and task are its settings' (an unset of AGENT_TEAM_ROLE or AGENT_TEAM_TASK)"
 LOGIN_SET="a session's GitHub login is its settings' (an assignment of GH_CONFIG_DIR, GH_TOKEN or GITHUB_TOKEN)"
 LOGIN_UNSET="a session's GitHub login is its settings' (an unset of GH_CONFIG_DIR, GH_TOKEN or GITHUB_TOKEN)"
+SEAM_SET="the ledger's test seams are the tests' and CI's, never a session's (an assignment of TEAM_TEAMD or TEAM_LIFECYCLE_FROM)"
 UPLOAD="an upload to a host outside the team's own; a file's contents never go to an outside host"
 LOGIN_EMPTIED="a session's GitHub login is its settings' (a command run with its environment emptied, by env -i, env --ignore-environment, env - or exec -c)"
 EMPTIED="a worker's role and task are its settings' (a team script run with its environment emptied, by env -i, env --ignore-environment, env - or exec -c)"
@@ -611,6 +612,30 @@ command-guard checks: arguments, input, command, triggers, rules; could not deci
     [[ ${stderr%%$'\n'*} == "Blocked by command-guard: it could not read the command"* ]]
   done
   guard -0 'gh auth status'
+}
+
+# TEAM_TEAMD names the teamd every append runs and TEAM_LIFECYCLE_FROM moves the lifecycle table's
+# refusals, both read in production for the tests and CI, so the role rows' reader refuses an
+# assignment of either in every form it reads.
+@test "an assignment of TEAM_TEAMD or TEAM_LIFECYCLE_FROM is refused, alone, before a command, through env, export, declare, read or printf -v" {
+  refuses "$SEAM_SET" 'TEAM_TEAMD=/tmp/x team-post T7 --file f' 'TEAM_LIFECYCLE_FROM=null team-log T7 review' \
+    'env TEAM_TEAMD=/tmp/x team-log T7 review' 'export TEAM_LIFECYCLE_FROM=2099-01-01T00:00:00Z' \
+    'declare -x TEAM_TEAMD=/tmp/x' 'read -r TEAM_TEAMD <<<x' 'printf -v TEAM_LIFECYCLE_FROM %s null' \
+    'TEAM_TEAMD+=x team-log T7 review' "bash -c 'TEAM_TEAMD=/tmp/x team-log T7 review'" \
+    'eval "TEAM_LIFECYCLE_FROM=null team-log T7 review"' "env -S 'TEAM_TEAMD=/tmp/x team-log T7 review'"
+}
+
+@test "a search, a read and an unset of TEAM_TEAMD or TEAM_LIFECYCLE_FROM pass, and an assignment goes to Python past the fast path" {
+  passes "grep -rn 'TEAM_TEAMD=' bin/" 'git grep -n TEAM_LIFECYCLE_FROM' 'echo "${TEAM_TEAMD:-}"' \
+    'unset TEAM_TEAMD' 'env -u TEAM_LIFECYCLE_FROM team-log T7 review' 'TEAM_TEAMDS=x cmd' \
+    'git commit -m "fix: TEAM_TEAMD=x is refused"'
+  printf '#!/bin/sh\nexit 3\n' >"$BATS_TEST_TMPDIR/stubs/python3"
+  chmod +x "$BATS_TEST_TMPDIR/stubs/python3"
+  local name
+  for name in TEAM_TEAMD TEAM_LIFECYCLE_FROM; do
+    guard -2 "$name=x team-log T7 review"
+    [[ ${stderr%%$'\n'*} == "Blocked by command-guard: it could not read the command"* ]]
+  done
 }
 
 @test "the login rows' names are bin/lib/github-login.sh's LOGIN_VARIABLES" {

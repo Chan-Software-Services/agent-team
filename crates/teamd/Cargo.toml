@@ -1,0 +1,20 @@
+[package]
+name = "teamd"
+version = "0.1.0"
+description = "The agent team's daemon, from step 2 the one-shot ledger and generate commands bash calls"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+team-model = { path = "../team-model", version = "0.1.0" }
+team-platform = { path = "../team-platform", version = "0.1.0" }
+team-platform-linux = { path = "../team-platform-linux", version = "0.1.0" }
+team-core = { path = "../team-core", version = "0.1.0" }
+serde.workspace = true
+serde_json.workspace = true
+clap.workspace = true
+
+[lints]
+workspace = true

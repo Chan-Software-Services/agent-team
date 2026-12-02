@@ -189,7 +189,7 @@ $three docs: message only
 
   # It never pushes.
   assert_equal "$(git -C "${primary:?}" ls-remote origin refs/heads/feat/T7-thing | cut -f1)" "$old"
-  assert_equal "$(jq -c 'del(.ts)' "$TEAM_HOME/ledger.jsonl")" \
+  assert_equal "$(jq -c 'del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
     "{\"task\":\"T7\",\"event\":\"history-rewritten\",\"project\":\"proj\",\"branch\":\"feat/T7-thing\",\"old_head\":\"$old\",\"head\":\"$new\"}"
   run_bin -0 team-log --check
 
@@ -603,7 +603,7 @@ refs/tags/no-mistakes-abandoned/feat/T7-thing/$old $old"
   git -C "${wt:?}" push -q no-mistakes feat/T7-thing
   assert_equal "$(git --git-dir "${mirror:?}" rev-parse feat/T7-thing)" "$new"
   # The ledger says the lane was cleared.
-  assert_equal "$(jq -c 'select(.event == "gate-lane-cleared") | del(.ts)' "$TEAM_HOME/ledger.jsonl")" \
+  assert_equal "$(jq -c 'select(.event == "gate-lane-cleared") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
     "{\"task\":\"T7\",\"event\":\"gate-lane-cleared\",\"project\":\"proj\",\"branch\":\"feat/T7-thing\",\"head\":\"$old\",\"tag\":\"refs/tags/no-mistakes-abandoned/feat/T7-thing/$old\"}"
   run_bin -0 team-log --check
 }

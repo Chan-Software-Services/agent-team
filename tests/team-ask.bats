@@ -53,7 +53,7 @@ channels() {
 
 # The ledger's events after the setup's, without their ts.
 logged() {
-  tail -n +7 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts)'
+  tail -n +7 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)'
 }
 
 @test "an ask posts the question in the thread and a ping in #coordinator, logs question and asked, which parks the task, and prints the ids" {

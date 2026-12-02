@@ -242,7 +242,7 @@ no_merge_call() {
 }
 
 merged_events() {
-  jq -c 'select(.event == "merged") | del(.ts)' "$TEAM_HOME/ledger.jsonl"
+  jq -c 'select(.event == "merged") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
 # proj gets local_checks ./check.sh, and PR #5's head becomes a real commit on origin's
@@ -349,7 +349,8 @@ proj_worktrees() {
 # (git's url.insteadOf leads there), and its primary checkout at $HOME/agent-team, a clone of it,
 # is the code checkout team-merge runs from. PR #5's head is a real commit on origin's
 # feat/T14-tooling, and gh pr merge merges it on origin with a merge commit that GitHub then names
-# as PR #5's.
+# as PR #5's. cargo is the logging stub, building target/release/teamd in the directory it runs
+# in, or failing as a build that does not compile once $STUB_FIXTURES/cargo-fails exists.
 merging_the_code() {
   local pr_clone=$BATS_TEST_TMPDIR/pr start=$BATS_TEST_TMPDIR/start
   export PROJ_ORIGIN=$BATS_TEST_TMPDIR/origin/proj.git
@@ -384,6 +385,16 @@ git -C "$clone" push -q origin dev
 m=$(git -C "$clone" rev-parse HEAD)
 jq --arg m "$m" '.state = "MERGED" | .mergeCommit = {oid: $m}' "$GH_DIR/pr.json" >"$GH_DIR/pr.next"
 mv "$GH_DIR/pr.next" "$GH_DIR/pr.json"
+SH
+  stub_command cargo
+  stub_script cargo <<'SH'
+if [[ -e $STUB_FIXTURES/cargo-fails ]]; then
+  echo "error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error" >&2
+  exit 101
+fi
+mkdir -p target/release
+printf '#!/bin/sh\n' >target/release/teamd
+chmod +x target/release/teamd
 SH
 }
 
@@ -640,5 +651,5 @@ land() {
 
 # The ledger's queue events and merges of T14, in order, their times left out.
 queue_events() {
-  jq -c 'select(.event | IN("queued", "dequeued", "merged")) | del(.ts)' "$TEAM_HOME/ledger.jsonl"
+  jq -c 'select(.event | IN("queued", "dequeued", "merged")) | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
 }

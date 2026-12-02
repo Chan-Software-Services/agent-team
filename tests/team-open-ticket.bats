@@ -113,7 +113,7 @@ open_task() {
     assert_equal "$(cat "$ticket_wt/.scratch/task/$file")" "$(cat "$wt/.scratch/task/$file")"
   done
 
-  assert_equal "$(events worktree-added | jq -c 'del(.ts)')" "$(jq -cn --arg wt "$ticket_wt" --arg sha "$tip" '{
+  assert_equal "$(events worktree-added | jq -c 'del(.ts, .v, .prev)')" "$(jq -cn --arg wt "$ticket_wt" --arg sha "$tip" '{
     task: "T1", event: "worktree-added", project: "home", branch: "feat/T1-one--02",
     base: "feat/T1-one", base_sha: $sha, worktree: $wt, ticket: "02"}')"
   mv "$BATS_TEST_TMPDIR/away.git" "$BATS_TEST_TMPDIR/origin/home.git"

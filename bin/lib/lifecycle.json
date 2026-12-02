@@ -1,4 +1,5 @@
 {
+  "generated": "by team-model's lifecycle table (crates/team-model); edit the table, then run teamd generate lifecycle > bin/lib/lifecycle.json",
   "about": [
     "The task lifecycle's table: which ledger event kinds a task takes in each status and phase, and what each does to the task's state, read by the lifecycle fold in bin/lib/ledger.jq (import \"lifecycle\" as $lifecycle).",
     "status is the task's status before the event: unknown (no event yet), legacy (events but no opened), open (opened, not closed), closed; closed-own-retro is a closed retro taking its own retro-change (the event's retro is this task).",
@@ -12,62 +13,294 @@
   ],
   "asked_parks_from": "2026-11-12T12:00:00Z",
   "lifecycle_from": "2026-11-15T11:58:29Z",
-  "refusing_writers": ["team-answer", "team-log", "team-ui"],
-  "start": {"feature": "planning", "research": "planning", "retro": "planning", "small": "building", "bug": "building", "topic": "planning"},
-  "phases": ["planning", "building", "in-review", "awaiting-merge", "merged-part", "merged"],
-  "default": {"status": ["open"], "phases": null},
+  "refusing_writers": [
+    "team-answer",
+    "team-log",
+    "team-ui"
+  ],
+  "start": {
+    "feature": "planning",
+    "research": "planning",
+    "retro": "planning",
+    "small": "building",
+    "bug": "building",
+    "topic": "planning"
+  },
+  "phases": [
+    "planning",
+    "building",
+    "in-review",
+    "awaiting-merge",
+    "merged-part",
+    "merged"
+  ],
+  "default": {
+    "status": [
+      "open"
+    ],
+    "phases": null
+  },
   "kinds": {
-    "thread": {"status": ["unknown", "legacy", "open"]},
-    "opened": {"status": ["unknown", "legacy"], "effect": "open"},
-    "closed": {"status": ["legacy", "open"], "effect": "close"},
-    "retro-change": {"status": ["open", "closed-own-retro"]},
-    "merge-standing": {"status": ["open", "closed"]},
-    "merge-standing-withdrawn": {"status": ["open", "closed"]},
-    "merge-default-withdrawn": {"status": ["open", "closed"]},
-    "merge-default-restored": {"status": ["open", "closed"]},
-    "retro-schedule": {"status": ["open", "closed"]},
-    "plan-approved": {"effect": "approve"},
-    "plan-approval-withdrawn": {"effect": "withdraw"},
-    "launch": {"effect": "launch"},
-    "ticket-done": {"effect": "build"},
-    "done": {"effect": "done"},
-    "pr": {"effect": "pr"},
-    "review": {"effect": "review"},
-    "history-rewritten": {"effect": "rewrite"},
-    "merged": {"effect": "merge"},
+    "thread": {
+      "status": [
+        "unknown",
+        "legacy",
+        "open"
+      ]
+    },
+    "opened": {
+      "status": [
+        "unknown",
+        "legacy"
+      ],
+      "effect": "open"
+    },
+    "closed": {
+      "status": [
+        "legacy",
+        "open"
+      ],
+      "effect": "close"
+    },
+    "retro-change": {
+      "status": [
+        "open",
+        "closed-own-retro"
+      ]
+    },
+    "merge-standing": {
+      "status": [
+        "open",
+        "closed"
+      ]
+    },
+    "merge-standing-withdrawn": {
+      "status": [
+        "open",
+        "closed"
+      ]
+    },
+    "merge-default-withdrawn": {
+      "status": [
+        "open",
+        "closed"
+      ]
+    },
+    "merge-default-restored": {
+      "status": [
+        "open",
+        "closed"
+      ]
+    },
+    "retro-schedule": {
+      "status": [
+        "open",
+        "closed"
+      ]
+    },
+    "plan-approved": {
+      "effect": "approve"
+    },
+    "plan-approval-withdrawn": {
+      "effect": "withdraw"
+    },
+    "launch": {
+      "effect": "launch"
+    },
+    "ticket-done": {
+      "effect": "build"
+    },
+    "done": {
+      "effect": "done"
+    },
+    "pr": {
+      "effect": "pr"
+    },
+    "review": {
+      "effect": "review"
+    },
+    "history-rewritten": {
+      "effect": "rewrite"
+    },
+    "merged": {
+      "effect": "merge"
+    },
     "queued": {},
     "dequeued": {},
     "trial-unmarked": {},
     "trial-marked": {},
-    "asked": {"effect": "ask"},
-    "answered": {"effect": "settle"},
-    "merge-approved": {"effect": "settle"},
-    "merge-preapproved": {"effect": "settle"},
-    "held": {"effect": "park"},
-    "blocked": {"effect": "park"},
-    "waiting": {"effect": "park"},
-    "paused": {"effect": "park"},
-    "resumed": {"effect": "resume"},
-    "stowing": {"effect": "stowing"},
-    "stowed": {"effect": "stowed"},
-    "stow-failed": {"effect": "stow-failed"},
-    "worktree-added": {"effect": "worktree"},
-    "worktree-returned": {"effect": "worktree"}
+    "asked": {
+      "effect": "ask"
+    },
+    "answered": {
+      "effect": "settle"
+    },
+    "merge-approved": {
+      "effect": "settle"
+    },
+    "merge-preapproved": {
+      "effect": "settle"
+    },
+    "held": {
+      "effect": "park"
+    },
+    "blocked": {
+      "effect": "park"
+    },
+    "waiting": {
+      "effect": "park"
+    },
+    "paused": {
+      "effect": "park"
+    },
+    "resumed": {
+      "effect": "resume"
+    },
+    "stowing": {
+      "effect": "stowing"
+    },
+    "stowed": {
+      "effect": "stowed"
+    },
+    "stow-failed": {
+      "effect": "stow-failed"
+    },
+    "worktree-added": {
+      "effect": "worktree"
+    },
+    "worktree-returned": {
+      "effect": "worktree"
+    }
   },
   "causes": {
-    "daniel-hold": {"kinds": ["held"], "launch": "never", "resume": "daniel", "all": false, "class": "wait:daniel"},
-    "ask": {"kinds": ["waiting"], "launch": "never", "resume": "never", "all": false, "class": "wait:daniel"},
-    "daniel": {"kinds": ["waiting"], "launch": "any", "resume": "id", "all": true, "class": "wait:daniel"},
-    "outside": {"kinds": ["waiting"], "launch": "any", "resume": "id", "all": true, "class": "wait:external", "class_by_on": true},
-    "task": {"kinds": ["blocked"], "launch": "any", "resume": "id", "all": true, "class": "wait:task"},
-    "worker": {"kinds": ["blocked", "paused"], "launch": "role", "resume": "id", "all": true, "class": "wait:other", "class_by_words": true},
-    "denial": {"kinds": ["blocked"], "launch": "any", "resume": "id", "all": true, "class": "wait:denial"},
-    "room": {"kinds": ["paused"], "launch": "role", "resume": "id", "all": true, "class": "wait:machine"},
-    "stow": {"kinds": ["paused"], "launch": "role", "resume": "id", "all": true, "class": "wait:off"},
-    "coordinator-hold": {"kinds": ["paused"], "launch": "role", "resume": "id", "all": true, "class": "wait:off"},
-    "offline": {"kinds": ["paused"], "launch": "role", "resume": "id", "all": true, "class": "wait:external"},
-    "limit": {"kinds": ["paused"], "launch": "any", "resume": "id", "all": true, "class": "wait:limit"},
-    "machine": {"kinds": ["paused"], "launch": "any", "resume": "id", "all": true, "class": "wait:machine"},
-    "shutdown": {"kinds": ["paused"], "launch": "any", "resume": "id", "all": true, "class": "wait:off"}
+    "daniel-hold": {
+      "kinds": [
+        "held"
+      ],
+      "launch": "never",
+      "resume": "daniel",
+      "all": false,
+      "class": "wait:daniel"
+    },
+    "ask": {
+      "kinds": [
+        "waiting"
+      ],
+      "launch": "never",
+      "resume": "never",
+      "all": false,
+      "class": "wait:daniel"
+    },
+    "daniel": {
+      "kinds": [
+        "waiting"
+      ],
+      "launch": "any",
+      "resume": "id",
+      "all": true,
+      "class": "wait:daniel"
+    },
+    "outside": {
+      "kinds": [
+        "waiting"
+      ],
+      "launch": "any",
+      "resume": "id",
+      "all": true,
+      "class": "wait:external",
+      "class_by_on": true
+    },
+    "task": {
+      "kinds": [
+        "blocked"
+      ],
+      "launch": "any",
+      "resume": "id",
+      "all": true,
+      "class": "wait:task"
+    },
+    "worker": {
+      "kinds": [
+        "blocked",
+        "paused"
+      ],
+      "launch": "role",
+      "resume": "id",
+      "all": true,
+      "class": "wait:other",
+      "class_by_words": true
+    },
+    "denial": {
+      "kinds": [
+        "blocked"
+      ],
+      "launch": "any",
+      "resume": "id",
+      "all": true,
+      "class": "wait:denial"
+    },
+    "room": {
+      "kinds": [
+        "paused"
+      ],
+      "launch": "role",
+      "resume": "id",
+      "all": true,
+      "class": "wait:machine"
+    },
+    "stow": {
+      "kinds": [
+        "paused"
+      ],
+      "launch": "role",
+      "resume": "id",
+      "all": true,
+      "class": "wait:off"
+    },
+    "coordinator-hold": {
+      "kinds": [
+        "paused"
+      ],
+      "launch": "role",
+      "resume": "id",
+      "all": true,
+      "class": "wait:off"
+    },
+    "offline": {
+      "kinds": [
+        "paused"
+      ],
+      "launch": "role",
+      "resume": "id",
+      "all": true,
+      "class": "wait:external"
+    },
+    "limit": {
+      "kinds": [
+        "paused"
+      ],
+      "launch": "any",
+      "resume": "id",
+      "all": true,
+      "class": "wait:limit"
+    },
+    "machine": {
+      "kinds": [
+        "paused"
+      ],
+      "launch": "any",
+      "resume": "id",
+      "all": true,
+      "class": "wait:machine"
+    },
+    "shutdown": {
+      "kinds": [
+        "paused"
+      ],
+      "launch": "any",
+      "resume": "id",
+      "all": true,
+      "class": "wait:off"
+    }
   }
 }

@@ -53,7 +53,7 @@ full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
   event ticket-done '{ticket: "03", commits: ["0123456"], head: "0123456"}'
   run_bin -0 --separate-stderr team-next T7 --fill
   assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder-04 c0000003"
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "--fill launches nothing beside a running ticket with no Touches: line, and such a ticket only when none runs" {
@@ -451,7 +451,7 @@ launched T7-builder-03 c0000002"
   [[ $output != *brought* ]]
   assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder-05 c0000004"
   assert_equal "$(task_tip)" "$base_tip"
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "cap 1's --fill brings the task branch to origin's base before a merged part's next phase, and launches its first ticket in the task worktree" {
@@ -691,7 +691,7 @@ brief $TEAM_HOME/tasks/T7/brief-resume-build-02-2.md
 launched T7-builder-02 c0000005
 full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
   assert_equal "$(jq -r .values.from "$TEAM_HOME/tasks/T7/brief-resume-build-02-2.json")" "the handoff from home-pc at 2026-11-01T10:00:00Z"
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 # builder_model <model>: T7's opened event names <model> as its builder model, as team-open
@@ -756,7 +756,7 @@ logged_models() {
     $'["T7-builder-02","sonnet"]\n["T7-builder-03","sonnet"]\n["T7-builder-02","sonnet"]\n["T7-builder-03","sonnet"]'
   assert_equal "$(logged_models)" \
     $'["brief-build-02","sonnet","task"]\n["brief-build-03","sonnet","task"]\n["brief-resume-build-02","sonnet","task"]\n["brief-resume-build-03","sonnet","task"]'
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "T287: --fill relaunches a crashed ticket builder on resume-crash, with the resume report's checkpoint and snapshot" {
@@ -801,7 +801,7 @@ full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
   assert_equal "$(sed -n 2p <<<"$output")" "brief $TEAM_HOME/tasks/T7/brief-resume-build-02-2.md"
   assert_equal "$(jq -c '.values | [.machine, .checkpoint, .snapshot]' "$TEAM_HOME/tasks/T7/brief-resume-build-02-2.json")" \
     '["laptop","an unknown time: no resume report since its last launch names it","none: your worktree stayed in place, as you left it"]'
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "T287: --fill names a gone ticket builder that was neither stowed nor crashed, or whose worktree is not here, and relaunches none" {

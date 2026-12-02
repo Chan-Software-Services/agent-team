@@ -126,10 +126,7 @@ mapfile -t lines < <(jq -nc --arg ts "$now" --arg task "$task" --arg id "$id" --
     $e + {event: "asked", id: $id, text: $line}
       + (if $script != "" then {script: $script, sha256: $sha256} else {} end)
       + (if $tickets != "" then {tickets: ($tickets | split(","))} else {} end)')
-for event in "${lines[@]}"; do
-  problems=$(ledger_jq '[append_problems($contract; "team-ask")] | join("; ")' -r <<<"$event")
-  [[ -z $problems ]] || die "refusing a ledger event: $problems"
-done
+teamd_run ledger check --writer team-ask < <(printf '%s\n' "${lines[@]}")
 
 scratch=$(team_mktemp -d)
 printf '%s\n' "$question" >"$scratch/question"

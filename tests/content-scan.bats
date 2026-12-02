@@ -47,9 +47,9 @@ markers() {
     >"$TEAM_HOME/projects/$1/real-data-markers.json"
 }
 
-# The ledger's denied lines, without their ts.
+# The ledger's denied lines, without their ts and chain fields.
 denied_lines() {
-  jq -c 'select(.event == "denied") | del(.ts)' "$TEAM_HOME/ledger.jsonl"
+  jq -c 'select(.event == "denied") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
 ALL_CHECKS='content-scan checks: arguments, input, secrets, owner, real-data'
