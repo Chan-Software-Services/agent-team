@@ -53,7 +53,7 @@ full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
   event ticket-done '{ticket: "03", commits: ["0123456"], head: "0123456"}'
   run_bin -0 --separate-stderr team-next T7 --fill
   assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder-04 c0000003"
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "--fill launches nothing beside a running ticket with no Touches: line, and such a ticket only when none runs" {
@@ -451,7 +451,7 @@ launched T7-builder-03 c0000002"
   [[ $output != *brought* ]]
   assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder-05 c0000004"
   assert_equal "$(task_tip)" "$base_tip"
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "cap 1's --fill brings the task branch to origin's base before a merged part's next phase, and launches its first ticket in the task worktree" {
@@ -691,7 +691,7 @@ brief $TEAM_HOME/tasks/T7/brief-resume-build-02-2.md
 launched T7-builder-02 c0000005
 full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
   assert_equal "$(jq -r .values.from "$TEAM_HOME/tasks/T7/brief-resume-build-02-2.json")" "the handoff from home-pc at 2026-11-01T10:00:00Z"
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 # builder_model <model>: T7's opened event names <model> as its builder model, as team-open
@@ -756,7 +756,7 @@ logged_models() {
     $'["T7-builder-02","sonnet"]\n["T7-builder-03","sonnet"]\n["T7-builder-02","sonnet"]\n["T7-builder-03","sonnet"]'
   assert_equal "$(logged_models)" \
     $'["brief-build-02","sonnet","task"]\n["brief-build-03","sonnet","task"]\n["brief-resume-build-02","sonnet","task"]\n["brief-resume-build-03","sonnet","task"]'
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "T287: --fill relaunches a crashed ticket builder on resume-crash, with the resume report's checkpoint and snapshot" {
@@ -801,7 +801,7 @@ full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
   assert_equal "$(sed -n 2p <<<"$output")" "brief $TEAM_HOME/tasks/T7/brief-resume-build-02-2.md"
   assert_equal "$(jq -c '.values | [.machine, .checkpoint, .snapshot]' "$TEAM_HOME/tasks/T7/brief-resume-build-02-2.json")" \
     '["laptop","an unknown time: no resume report since its last launch names it","none: your worktree stayed in place, as you left it"]'
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "T287: --fill names a gone ticket builder that was neither stowed nor crashed, or whose worktree is not here, and relaunches none" {
@@ -841,4 +841,33 @@ full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
 brief $TEAM_HOME/tasks/T7/brief-resume-build-03.md
 launched T7-builder-03 c0000004
 full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
+}
+
+@test "a task worktree builder's DONE at cap 1 launches no ticket into another project's task worktree while its earlier phase has not merged, and a --fill once it has merged launches it" {
+  local launches sha
+  fill_ready
+  rm "$wt"/.scratch/task/tickets/0[34]-*.md
+  second_repo
+  echo ".scratch/" >>"$(git -C "${wt_other:?}" rev-parse --git-common-dir)/info/exclude"
+  mkdir -p "$wt_other/.scratch/task/tickets"
+  # proj's phase 1 merged and its builder of 02 is in the task worktree; other's phase 1 is done, its
+  # PR not merged, and 07, its phase 2 ticket, is ready.
+  ticket 02-second "Blocked by: 01" "Phase: 2"
+  event merged "$(jq -cn --arg url "$url" '{pr: 9, url: $url, merge: "m1", head: "0123456", by: "team-merge",
+    project: "proj", phases_left: [2]}')"
+  launched c0000009 brief-build-02
+  other_ticket 06-sixth "Blocked by: None"
+  event ticket-done '{ticket: "06", commits: ["0123456"]}'
+  other_ticket 07-seventh "Blocked by: None" "Phase: 2"
+  sha=$(git -C "${wt:?}" rev-parse HEAD)
+  launches=$(bg_calls)
+  run_bin -1 --separate-stderr team-next T7 -- "T7 DONE 02 ${sha:0:8} two"
+  assert_contains "$output" "logged ticket-done ticket=02 commits=[\"${sha:0:8}\"] note=two"
+  assert_contains "$stderr" "phase 2 waits: phase 1 has not merged in other, and holds the branch until it does; the task worktree $wt_other is on that branch"
+  assert_equal "$(bg_calls)" "$launches"
+  # Its phase 1 merged, the fill launches 07, since the DONE is logged and 02 is done.
+  event merged '{pr: 4, merge: "m2", head: "h2", by: "team-merge", project: "other", phases_left: [2]}'
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_contains "$output" "launched T7-builder c0000001"
+  assert_equal "$(bg_calls | wc -l)" 1
 }

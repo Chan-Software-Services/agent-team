@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2153 # TOOL_STUBS, CONVENTIONER and the other globals are helpers/doctor.bash's
 # team-bootstrap: a fresh machine set up stage by stage, on the machine tests/helpers/bootstrap.bash
-# builds. This file: the tools stage's gate config and Rust tools, and the projects, config and heartbeat stages.
+# builds. This file: the tools stage's gate config and Rust tools, and the teamd, projects, config and heartbeat stages.
 
 load helpers/common
 load helpers/doctor
@@ -114,12 +114,56 @@ tools: running: add ~/.cargo/bin to PATH in ~/.bashrc"
 rustup toolchain install in $CODE_CHECKOUT
 rustup default $channel"
   grep -qxF 'export PATH="$HOME/.cargo/bin:$PATH" # team-bootstrap' "$HOME/.bashrc"
+  # The teamd stage's build, which its own test covers.
+  mkdir -p "$CODE_CHECKOUT/target/release"
+  printf '#!/bin/sh\n' >"$CODE_CHECKOUT/target/release/teamd"
   run_bin -0 team-bootstrap --stage check
   assert_equal "$(stage_lines check | tail -n1)" "summary: set up, and this machine holds the lease"
   # Once it is on PATH, the rc file gains no second line.
   PATH=$HOME/.cargo/bin:$PATH run_bin -0 team-bootstrap --stage tools
   assert_equal "$output" "tools: done: every tool is at its pin or above its minimum"
   assert_equal "$(grep -c cargo "$HOME/.bashrc")" 1
+}
+
+@test "teamd: a failing teamd line builds it in the code checkout, a failed build stops the run, and a passing line or none is done" {
+  tools_at arch
+  only_checks 036-teamd.sh
+  cp "$REPO_ROOT/rust-toolchain.toml" "$CODE_CHECKOUT/"
+  stub_command cargo
+  stub_script cargo <<'SH'
+if [[ -e $STUB_FIXTURES/cargo-fails ]]; then
+  echo "error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error" >&2
+  exit 101
+fi
+mkdir -p target/release
+printf '#!/bin/sh\n' >target/release/teamd
+chmod +x target/release/teamd
+echo "$PWD" >>"$STUB_CALLS/cargo.pwd"
+SH
+  local build="cargo build --release --locked --bin teamd in $CODE_CHECKOUT"
+  run_bin -0 team-bootstrap --stage teamd --dry-run
+  assert_equal "$output" "teamd: would run: $build (target/release/teamd is not built)"
+  assert_equal "$(stub_calls cargo)" ""
+
+  run_bin -0 team-bootstrap --stage teamd
+  assert_equal "$output" "teamd: running: $build (target/release/teamd is not built)"
+  assert_equal "$(stub_calls cargo)" '["build","--release","--locked","--bin","teamd","-q"]'
+  assert_equal "$(cat "$STUB_CALLS/cargo.pwd")" "$CODE_CHECKOUT"
+  run_bin -0 team-bootstrap --stage teamd
+  assert_equal "$output" "teamd: done: target/release/teamd is not older than its sources"
+  assert_equal "$(stub_calls cargo | wc -l)" 1
+
+  # A source newer than the binary, and a build that fails: the run stops with the log's lines.
+  touch -d '+1 minute' "$CODE_CHECKOUT/rust-toolchain.toml"
+  touch "$STUB_FIXTURES/cargo-fails"
+  run_bin -1 team-bootstrap --stage teamd
+  assert_contains "$output" "teamd: running: $build (target/release/teamd is older than rust-toolchain.toml)
+teamd: failed (exit 1): $build (target/release/teamd is older than rust-toolchain.toml); the last lines of ~/.local/state/agent-team/bootstrap.log:"
+  assert_contains "$output" "cannot build teamd: error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error; the log: $CODE_CHECKOUT/target/teamd-build.log; run cargo build --release --locked --bin teamd in $CODE_CHECKOUT"
+
+  rm "$CODE_CHECKOUT/rust-toolchain.toml"
+  run_bin -0 team-bootstrap --stage teamd
+  assert_equal "$output" "teamd: done: the code checkout has no rust-toolchain.toml, so no teamd to build"
 }
 
 @test "tools: rustup with no default toolchain gets rust-toolchain.toml's channel as its default, and a default already set is left" {
@@ -172,6 +216,18 @@ $channel-x86_64-unknown-linux-gnu (active)"
   run_bin -1 team-bootstrap --stage check
   # shellcheck disable=SC2088 # ~ is part of the step as the script prints it
   assert_equal "$(stage_lines check | grep '^Daniel')" "Daniel 1: secrets: with the 1Password app signed in and its CLI integration on, in your own terminal, not through an agent: $CODE_CHECKOUT/bin/team-secrets restore (discord-access-json: missing; worker-github-login: ~/.config/agent-team/gh-worker/hosts.yml is missing)"
+}
+
+@test "check leaves any other FAIL of the worker login line out of the secrets step, and names it with the other failures" {
+  tools_at arch
+  worker_login_on team-bot
+  # The file is there, so the line fails at an earlier step than the one the secrets step answers.
+  printf '%s\n' 'login=team-bot' 'login=other' >"$CODE_CHECKOUT/bin/lib/worker-login"
+  run_bin -1 team-bootstrap --stage check
+  assert_equal "$(stage_lines check | grep '^Daniel')" ""
+  assert_contains "$output" "check: doctor: FAIL worker login: "
+  assert_contains "$output" "; fix: give bin/lib/worker-login its one line through a PR to dev"
+  assert_equal "$(stage_lines check | tail -n1)" "summary: not set up yet: besides Daniel's steps above, these failed: worker login; fix them as their doctor lines say, then team-bootstrap again"
 }
 
 @test "check names Daniel's /discord:access step while #coordinator lets in others; a missing access.json is the secrets step's alone" {

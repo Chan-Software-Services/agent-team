@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# tests/run rust, the Rust part of the code's checks: its six steps in order with their flags,
+# tests/run rust, the Rust part of the code's checks: its seven steps in order with their flags,
 # the stop at a failing step, the missing tool's line, the jobs and compiler wrapper it sets, that
 # it takes no heavy-run lock, its --changed and --list forms, and plain tests/run running all four
 # parts. Every Rust tool is a logging stub in a checkout of its own; tests/run rust itself runs the
@@ -21,17 +21,18 @@ link_script() {
   ln -f "$BATS_RUN_TMPDIR/shared/tests-run-rust/$1" "$2"
 }
 
-# A checkout of its own at <copy>, committed and tagged base: this checkout's bin/ and tests/run,
-# with a bin/team-heavy that logs to $STUB_CALLS/team-heavy and refuses, so a part that takes the
-# lock shows, and a bin/team-capacity whose jobs is 7. The Rust tools are stubs: cargo and
+# A checkout of its own at <copy>, committed and tagged base: this checkout's bin/, tests/run and
+# tests/crate-rules, with a bin/team-heavy that logs to $STUB_CALLS/team-heavy and refuses, so a
+# part that takes the lock shows, and a bin/team-capacity whose jobs is 7. The Rust tools are stubs: cargo and
 # cargo-deny log each call, and the jobs and wrapper each step sees, to $STUB_CALLS/rust-env;
 # cargo-deny refuses the fixture's crate as the real one does (exit 4, naming it and its license)
-# when run --offline, and passes otherwise.
+# when run --offline, and passes otherwise; cargo metadata prints the crate rules' clean fixture.
 rust_checkout() {
   local copy=$1
   mkdir -p "$copy/tests" "$copy/crates/team-core/src"
   copy_bin "$copy/bin"
   link_shared tests-run "$REPO_ROOT/tests/run" "$copy/tests/run"
+  link_shared tests-crate-rules "$REPO_ROOT/tests/crate-rules" "$copy/tests/crate-rules"
   printf '%s\n' '#!/usr/bin/env bash' 'echo "$*" >>"$STUB_CALLS/team-heavy"' 'exit 1' |
     link_script team-heavy-refusing "$copy/bin/team-heavy"
   printf '%s\n' '#!/usr/bin/env bash' '[[ $1 == jobs ]] && echo 7' | link_script team-capacity "$copy/bin/team-capacity"
@@ -43,7 +44,8 @@ rust_checkout() {
   git -C "${copy:?}" tag base
   stub_command cargo cargo-nextest cargo-deny
   local env_line='echo "${0##*/} $1 jobs=${CARGO_BUILD_JOBS-unset} threads=${NEXTEST_TEST_THREADS-unset} wrapper=${RUSTC_WRAPPER-unset}" >>"$STUB_CALLS/rust-env"'
-  echo "$env_line" | stub_script cargo
+  printf '%s\n' "$env_line" "[[ \$1 != metadata ]] || cat '$REPO_ROOT/tests/fixtures/crate-rules/clean.json'" |
+    stub_script cargo
   stub_script cargo-deny <<SH
 $env_line
 if [[ \$1 == --offline ]]; then
@@ -78,7 +80,7 @@ path_without() {
   echo "$links"
 }
 
-@test "tests/run rust runs its six steps in order, each named first, with their flags, and takes no heavy-run lock" {
+@test "tests/run rust runs its seven steps in order, each named first, with their flags, and takes no heavy-run lock" {
   local copy=$BATS_TEST_TMPDIR/copy
   rust_checkout "$copy"
   run -0 --separate-stderr "$copy/tests/run" rust
@@ -87,11 +89,13 @@ rust: cargo clippy --workspace --all-targets --locked -- -D warnings
 rust: cargo nextest run --workspace --locked --no-tests=pass
 rust: cargo test --doc --workspace --locked
 rust: cargo-deny --locked --config deny.toml check
-rust: the policy refuses tests/fixtures/rust-deny's refused-license (GPL-3.0-only)"
+rust: the policy refuses tests/fixtures/rust-deny's refused-license (GPL-3.0-only)
+rust: the crate rules hold"
   assert_equal "$(cat "$STUB_CALLS/cargo.log")" '["fmt","--all","--check"]
 ["clippy","--workspace","--all-targets","--locked","--","-D","warnings"]
 ["nextest","run","--workspace","--locked","--no-tests=pass"]
-["test","--doc","--workspace","--locked"]'
+["test","--doc","--workspace","--locked"]
+["metadata","--format-version","1","--offline","--locked","--no-deps"]'
   assert_equal "$(cat "$STUB_CALLS/cargo-deny.log")" '["--locked","--config","deny.toml","check"]
 ["--offline","--manifest-path","tests/fixtures/rust-deny/Cargo.toml","--config","deny.toml","check","licenses"]'
   [[ $(tail -n 1 <<<"$output") =~ ^tests/run\ rust:\ 0m\ [0-9]{2}s$ ]]
@@ -108,6 +112,19 @@ rust: cargo clippy --workspace --all-targets --locked -- -D warnings failed"
   assert_equal "$(jq -r '.[0]' "$STUB_CALLS/cargo.log")" $'fmt\nclippy'
   [[ ! -e $STUB_CALLS/cargo-deny.log ]]
   [[ $output != *"rust: cargo nextest"* ]]
+}
+
+# The last step runs tests/crate-rules on the workspace's metadata, and a broken rule fails it.
+@test "tests/run rust fails the crate rules step when a crate breaks a rule, naming the break" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  rust_checkout "$copy"
+  echo "[[ \$1 != metadata ]] || { cat '$REPO_ROOT/tests/fixtures/crate-rules/core.json'; exit; }" >"$STUB_FIXTURES/cargo.sh.new"
+  cat "$STUB_FIXTURES/cargo.sh" >>"$STUB_FIXTURES/cargo.sh.new"
+  mv "$STUB_FIXTURES/cargo.sh.new" "$STUB_FIXTURES/cargo.sh"
+  run -1 --separate-stderr "$copy/tests/run" rust
+  assert_contains "$output" "rust: the crate rules hold
+team-core depends on team-platform-linux: team-core depends on no adapter
+rust: the crate rules hold failed"
 }
 
 # The last step passes only when cargo-deny refuses the fixture naming its crate and its license,
@@ -200,17 +217,20 @@ error: failed to read Cargo.lock"
   crates/team-core/src/lib.rs
   toolkits/rust/README.md
 rust: cargo fmt --all --check"
-  assert_equal "$(wc -l <"$STUB_CALLS/cargo.log")" 4
+  assert_equal "$(wc -l <"$STUB_CALLS/cargo.log")" 5
   [[ ! -e $STUB_CALLS/team-heavy ]]
 }
 
 @test "tests/run rust --changed takes each Rust path of the list, and refuses a base that is no commit and any other word" {
   local copy=$BATS_TEST_TMPDIR/copy path
   rust_checkout "$copy"
+  # A file of the copied bin/ is a link to the run's shared copy, so each is removed, not written into.
   for path in Cargo.toml Cargo.lock clippy.toml deny.toml rust-toolchain.toml .github/workflows/ci.yml \
     .github/workflows/rust-macos.yml crates/new/Cargo.toml tests/fixtures/rust-deny/Cargo.toml toolkits/rust/x \
-    tests/toolkits/fixtures/rust-crate/src/lib.rs; do
+    tests/toolkits/fixtures/rust-crate/src/lib.rs bin/lib/ledger-contract.json bin/lib/lifecycle.json \
+    bin/lib/repo-moves.json tests/crate-rules; do
     mkdir -p "$copy/$(dirname "$path")"
+    rm -f "${copy:?}/$path"
     echo x >"$copy/$path"
   done
   mkdir -p "$copy/tests/fixtures/rust-denied" "$copy/toolkits/rusty" "$copy/crates-old"
@@ -218,15 +238,23 @@ rust: cargo fmt --all --check"
   echo x >"$copy/toolkits/rusty/x"
   echo x >"$copy/crates-old/x"
   echo x >"$copy/Cargo.toml.bak"
+  rm -f "${copy:?}/bin/lib/drills.json"
+  echo x >"$copy/bin/lib/drills.json"
+  echo x >"$copy/bin/lib/lifecycle.json.bak"
+  echo x >"$copy/tests/crate-rules.bats"
   run -0 --separate-stderr "$copy/tests/run" rust --changed base --list
   assert_equal "$output" ".github/workflows/ci.yml
 .github/workflows/rust-macos.yml
 Cargo.lock
 Cargo.toml
+bin/lib/ledger-contract.json
+bin/lib/lifecycle.json
+bin/lib/repo-moves.json
 clippy.toml
 crates/new/Cargo.toml
 deny.toml
 rust-toolchain.toml
+tests/crate-rules
 tests/fixtures/rust-deny/Cargo.toml
 tests/toolkits/fixtures/rust-crate/src/lib.rs
 toolkits/rust/x"
@@ -253,7 +281,7 @@ toolkits/rust/x"
   stub_script shellcheck <<<'[[ $1 != --version ]] || echo "version: 9.9.9"'
   stub_reply node 'node ran'
   run -0 --separate-stderr "$copy/tests/run"
-  assert_equal "$(grep -oE '^(shellcheck 9\.9\.9: [0-9]+ scripts|bats: 1 tests passed|installed|node ran|rust: cargo [a-z]+|rust: cargo-deny|rust: the policy)' <<<"$output")" "shellcheck 9.9.9: $(grep -oE '[0-9]+ scripts' <<<"$output")
+  assert_equal "$(grep -oE '^(shellcheck 9\.9\.9: [0-9]+ scripts|bats: 1 tests passed|installed|node ran|rust: cargo [a-z]+|rust: cargo-deny|rust: the policy|rust: the crate rules hold)' <<<"$output")" "shellcheck 9.9.9: $(grep -oE '[0-9]+ scripts' <<<"$output")
 bats: 1 tests passed
 installed
 node ran
@@ -262,6 +290,7 @@ rust: cargo clippy
 rust: cargo nextest
 rust: cargo test
 rust: cargo-deny
-rust: the policy"
+rust: the policy
+rust: the crate rules hold"
   [[ $(tail -n 1 <<<"$output") =~ ^tests/run\ all: ]]
 }

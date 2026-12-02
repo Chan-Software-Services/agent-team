@@ -1,0 +1,436 @@
+#![cfg(test)]
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
+use serde_json::{Map, Value, json};
+use team_model::contract::{
+    CHAIN_ABOUT, CONTRACT, Contract, EFFECT_KINDS, FieldType, GENERATED, KindSpec, NOTE_FIELD,
+    READ_BY, Writers, contract_json,
+};
+use team_model::event::{AttachmentPosted, DOOR_NEUTRAL, EventKind, KINDS, LEGACY_GAPS};
+
+fn repo_file(path: &str) -> String {
+    let full = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(path);
+    std::fs::read_to_string(&full)
+        .unwrap_or_else(|error| panic!("cannot read {}: {error}", full.display()))
+}
+
+fn parse(text: &str) -> Value {
+    serde_json::from_str(text).unwrap_or_else(|error| panic!("not JSON: {error}"))
+}
+
+fn sorted(value: &Value) -> Value {
+    match value {
+        Value::Object(object) => {
+            let mut keys: Vec<&String> = object.keys().collect();
+            keys.sort();
+            Value::Object(
+                keys.into_iter()
+                    .map(|key| (key.clone(), sorted(&object[key])))
+                    .collect(),
+            )
+        }
+        Value::Array(items) => Value::Array(items.iter().map(sorted).collect()),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => value.clone(),
+    }
+}
+
+#[test]
+fn the_committed_contract_is_the_generators_output() {
+    let committed = repo_file("../../bin/lib/ledger-contract.json");
+    assert!(
+        committed == contract_json(),
+        "bin/lib/ledger-contract.json differs from team-model's table: run teamd generate contract > bin/lib/ledger-contract.json"
+    );
+}
+
+#[test]
+fn the_generated_contract_is_pretty_json_with_its_marker_first_and_a_final_newline() {
+    let text = contract_json();
+    assert!(text.starts_with(&format!(
+        "{{\n  \"generated\": \"{GENERATED}\",\n  \"about\": [\n    \""
+    )));
+    assert!(text.ends_with("}\n"));
+    assert!(!text.ends_with("\n\n"));
+    let parsed = parse(&text);
+    let keys: Vec<&String> = parsed
+        .as_object()
+        .map(Map::keys)
+        .into_iter()
+        .flatten()
+        .collect();
+    assert_eq!(keys, ["generated", "about", "strict_from", "kinds"]);
+    let kinds: Vec<&String> = parsed["kinds"]
+        .as_object()
+        .map(Map::keys)
+        .into_iter()
+        .flatten()
+        .collect();
+    let table: Vec<&str> = CONTRACT.kinds.iter().map(|kind| kind.name).collect();
+    assert_eq!(kinds, table);
+}
+
+const ORIGIN_DEVS_READ_BY_BEFORE_TEAMD: &str = "Read by ledger_append in bin/lib/team.sh (through bin/lib/ledger.jq) and printed by team-log --help.";
+
+#[test]
+fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_and_the_chain_line_rewording_who_applies_it()
+ {
+    let origin = parse(&repo_file("tests/fixtures/ledger-contract-origin.json"));
+    let mut generated = parse(&contract_json());
+    let Some(object) = generated.as_object_mut() else {
+        unreachable!("the contract is an object");
+    };
+    assert_eq!(object.shift_remove("generated"), Some(json!(GENERATED)));
+    if let Some(Value::Array(about)) = object.get_mut("about") {
+        let before = about.len();
+        about.retain(|line| line.as_str() != Some(CHAIN_ABOUT));
+        assert_eq!(about.len(), before - 1);
+        let read_by = about.iter().position(|line| line.as_str() == Some(READ_BY));
+        assert!(
+            read_by.is_some(),
+            "the about names who applies the contract"
+        );
+        if let Some(at) = read_by {
+            about[at] = json!(ORIGIN_DEVS_READ_BY_BEFORE_TEAMD);
+        }
+    }
+    if let Some(Value::Object(kinds)) = object.get_mut("kinds") {
+        for kind in EFFECT_KINDS {
+            assert!(
+                kinds.shift_remove(*kind).is_some(),
+                "{kind} is in the table"
+            );
+        }
+    }
+    assert_eq!(
+        serde_json::to_string(&sorted(&generated)).unwrap_or_default(),
+        serde_json::to_string(&sorted(&origin)).unwrap_or_default()
+    );
+}
+
+#[test]
+fn the_effect_kinds_are_written_by_teamd_alone_with_the_specs_fields() {
+    let claimed = CONTRACT.kind("effect-claimed").map(KindSpec::to_json);
+    assert_eq!(
+        claimed,
+        Some(json!({
+            "writer": "teamd",
+            "about": "an outside effect about to be tried, by its effect key (effect, target, key); written by teamd alone, from step 3",
+            "required": {"effect": "string", "target": "string", "key": "string"}
+        }))
+    );
+    let settled = CONTRACT.kind("effect-settled").map(KindSpec::to_json);
+    assert_eq!(
+        settled,
+        Some(json!({
+            "writer": "teamd",
+            "about": "how the claimed effect of that key ended; written by teamd alone, from step 3",
+            "required": {"effect": "string", "target": "string", "key": "string", "outcome": ["done", "failed"]},
+            "optional": {"detail": "string"}
+        }))
+    );
+    let bash_writers: BTreeSet<&str> = CONTRACT
+        .kinds
+        .iter()
+        .filter(|kind| !EFFECT_KINDS.contains(&kind.name))
+        .flat_map(KindSpec::writers)
+        .copied()
+        .collect();
+    assert!(!bash_writers.contains("teamd"));
+}
+
+#[test]
+fn a_kinds_writer_keeps_its_wire_form_one_name_or_a_list() {
+    let writer = |name: &str| CONTRACT.kind(name).map(|kind| kind.writer);
+    assert_eq!(writer("failed"), Some(Writers::One("team-log")));
+    assert_eq!(writer("waiting"), Some(Writers::List(&["team-log"])));
+    assert_eq!(
+        writer("denied"),
+        Some(Writers::List(&[
+            "team-log",
+            "denial-log",
+            "content-scan",
+            "reply-scan"
+        ]))
+    );
+    assert_eq!(
+        CONTRACT.kind("waiting").map(KindSpec::writers),
+        Some(&["team-log"][..])
+    );
+}
+
+fn camel(kind: &str) -> String {
+    kind.split('-')
+        .map(|part| {
+            let mut chars = part.chars();
+            chars.next().map_or_else(String::new, |first| {
+                first.to_uppercase().chain(chars).collect()
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn every_kind_has_exactly_one_variant_and_every_variant_one_kind() {
+    let table: Vec<&str> = CONTRACT.kinds.iter().map(|kind| kind.name).collect();
+    let variants: Vec<&str> = KINDS.iter().map(|(kind, _, _)| *kind).collect();
+    assert_eq!(variants, table);
+    assert_eq!(table.iter().collect::<BTreeSet<_>>().len(), table.len());
+    assert_eq!(table.len(), 59);
+    for (kind, variant, _) in KINDS {
+        let neutral = DOOR_NEUTRAL
+            .iter()
+            .find(|(wire, _)| wire == kind)
+            .map(|(_, name)| (*name).to_owned());
+        assert_eq!(*variant, neutral.unwrap_or_else(|| camel(kind)), "{kind}");
+    }
+    for (wire, _) in DOOR_NEUTRAL {
+        assert!(CONTRACT.kind(wire).is_some(), "{wire}");
+    }
+}
+
+#[test]
+fn each_structs_fields_are_its_kinds_fields_and_note_optional_exactly_where_the_spec_says() {
+    for (kind, _, fields) in KINDS {
+        let Some(spec) = CONTRACT.kind(kind) else {
+            unreachable!("every variant has a kind");
+        };
+        let mut expected: Vec<(&str, FieldType, bool)> = spec
+            .required
+            .iter()
+            .map(|(name, want)| (*name, *want, LEGACY_GAPS.contains(&(kind, name))))
+            .collect();
+        expected.extend(
+            spec.optional
+                .iter()
+                .map(|(name, want)| (*name, *want, true)),
+        );
+        expected.push((NOTE_FIELD.0, NOTE_FIELD.1, true));
+        assert_eq!(fields.to_vec(), expected, "{kind}");
+    }
+}
+
+#[test]
+fn the_legacy_gaps_are_required_fields_of_their_kinds() {
+    assert_eq!(LEGACY_GAPS.len(), 6);
+    for (kind, field) in LEGACY_GAPS {
+        let required = CONTRACT
+            .kind(kind)
+            .is_some_and(|spec| spec.required.iter().any(|(name, _)| name == field));
+        assert!(required, "{kind}'s {field}");
+    }
+}
+
+fn sample(want: FieldType) -> Value {
+    match want {
+        FieldType::String => json!("text"),
+        FieldType::Number => json!(7),
+        FieldType::Array => json!(["item", 1]),
+        FieldType::Numbers => json!([1, 2]),
+        FieldType::Object => json!({"key": 1}),
+        FieldType::Boolean => json!(true),
+        FieldType::Id => json!("1234567890123456789"),
+        FieldType::Digits => json!("46591402419"),
+        FieldType::OneOf(choices) => json!(choices.last().copied().unwrap_or_default()),
+    }
+}
+
+#[test]
+fn a_full_line_of_each_kind_reads_as_its_variant_with_every_field() {
+    for spec in CONTRACT.kinds {
+        let fields: Map<String, Value> = spec
+            .field_types()
+            .into_iter()
+            .map(|(name, want)| (name.to_owned(), sample(want)))
+            .collect();
+        let mut line = Map::new();
+        line.insert("ts".to_owned(), json!("2026-12-01T00:00:00Z"));
+        line.insert("task".to_owned(), json!("T1"));
+        line.insert("event".to_owned(), json!(spec.name));
+        line.insert("v".to_owned(), json!(1));
+        line.insert("unknown_field".to_owned(), json!("ignored"));
+        line.extend(fields.clone());
+        let read = EventKind::read(spec.name, &Value::Object(line));
+        let Ok(kind) = read else {
+            unreachable!("{} does not read: {read:?}", spec.name);
+        };
+        assert_eq!(kind.kind(), spec.name);
+        assert_eq!(
+            kind.fields().ok(),
+            Some(Value::Object(fields)),
+            "{}",
+            spec.name
+        );
+    }
+}
+
+#[test]
+fn the_door_neutral_variants_and_fields_keep_the_wire_names() {
+    let line = json!({
+        "thread": "task", "discord_thread": "11", "discord_message": "22", "file": "a.png"
+    });
+    let read = EventKind::read("image-posted", &line);
+    let Ok(EventKind::AttachmentPosted(boxed)) = read else {
+        unreachable!("image-posted reads as AttachmentPosted: {read:?}");
+    };
+    let AttachmentPosted {
+        conversation,
+        message,
+        file,
+        ..
+    } = *boxed;
+    assert_eq!(
+        (conversation.id(), message.id(), file.as_str()),
+        ("11", "22", "a.png")
+    );
+    let read = EventKind::read("thread", &json!({"discord_thread": "33"}));
+    assert!(
+        matches!(read, Ok(EventKind::Conversation(ref read)) if read.conversation.id() == "33")
+    );
+    let read = EventKind::read(
+        "opened",
+        &json!({"project": "p", "path": "topic", "type": "t", "title": "t", "branch": "b", "base": "d",
+                "base_sha": "s", "worktree": "w", "discord_message": "44", "discord_channel": "55"}),
+    );
+    assert!(matches!(read, Ok(EventKind::Opened(ref read))
+        if read.message.as_ref().map(|id| id.id()) == Some("44") && read.channel.as_ref().map(|id| id.id()) == Some("55")));
+}
+
+#[test]
+fn a_kind_the_contract_lacks_reads_as_unknown() {
+    let read = EventKind::read("plan-ready", &json!({"anything": 1}));
+    assert_eq!(
+        read.ok(),
+        Some(EventKind::Unknown {
+            kind: "plan-ready".to_owned()
+        })
+    );
+}
+
+fn cases() -> Vec<Value> {
+    repo_file("tests/fixtures/contract-problems.jsonl")
+        .lines()
+        .map(parse)
+        .collect()
+}
+
+fn problems_of(case: &Value) -> Vec<String> {
+    let line = &case["line"];
+    match case["check"].as_str() {
+        Some("append") => {
+            CONTRACT.append_problems(line, case["writer"].as_str().unwrap_or_default())
+        }
+        Some("check") => CONTRACT.check_problems(line),
+        other => panic!("a case's check is append or check, not {other:?}"),
+    }
+}
+
+fn assert_cases(name: &str) {
+    let cases: Vec<Value> = cases()
+        .into_iter()
+        .filter(|case| case["name"] == name)
+        .collect();
+    assert!(!cases.is_empty(), "no case is named {name}");
+    for case in cases {
+        let expected: Vec<String> = case["problems"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|problem| problem.as_str().unwrap_or_default().to_owned())
+            .collect();
+        assert_eq!(problems_of(&case), expected, "{case}");
+    }
+}
+
+macro_rules! message_tests {
+    ($($name:ident),+ $(,)?) => {
+        $(
+            #[test]
+            fn $name() {
+                assert_cases(stringify!($name));
+            }
+        )+
+
+        #[test]
+        fn every_case_of_the_fixture_has_its_test() {
+            let tested: BTreeSet<&str> = [$(stringify!($name)),+].into_iter().collect();
+            let named: BTreeSet<String> = cases()
+                .iter()
+                .map(|case| case["name"].as_str().unwrap_or_default().to_owned())
+                .collect();
+            assert_eq!(named.iter().map(String::as_str).collect::<BTreeSet<_>>(), tested);
+        }
+    };
+}
+
+message_tests!(
+    not_a_json_object,
+    missing_key,
+    ts_shape,
+    task_shape,
+    event_name,
+    line_problems_together,
+    writer,
+    field_writer,
+    needs,
+    one_of_none,
+    one_of_both,
+    type_string,
+    type_number,
+    type_array,
+    type_object,
+    type_boolean,
+    type_choice,
+    numbers_not_a_list,
+    numbers_items,
+    id_string,
+    id_number,
+    id_other,
+    digits_string,
+    digits_other,
+    empty_optional_untyped,
+    field_when,
+    unknown_kind,
+    legacy_before_strict_from,
+    first_failing_step,
+    problems_in_order,
+    appended_fields,
+    passes,
+);
+
+static THREE_WAY: Contract = Contract {
+    about: &[],
+    strict_from: "2026-10-23T00:00:00Z",
+    kinds: &[KindSpec {
+        name: "estimate",
+        writer: Writers::One("team-log"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: None,
+        required: &[],
+        optional: &[
+            ("hours", FieldType::Number),
+            ("days", FieldType::Number),
+            ("weeks", FieldType::Number),
+        ],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[&["hours", "days", "weeks"]],
+    }],
+};
+
+#[test]
+fn one_of_more_than_two_takes_only_one() {
+    let line = json!({"ts": "2026-11-01T00:00:00Z", "task": "T1", "event": "estimate", "hours": 1, "weeks": 2});
+    assert_eq!(
+        THREE_WAY.append_problems(&line, "team-log"),
+        ["an estimate takes hours or days or weeks, only one"]
+    );
+    let line = json!({"ts": "2026-11-01T00:00:00Z", "task": "T1", "event": "estimate"});
+    assert_eq!(
+        THREE_WAY.kind_problems(&line, false),
+        ["an estimate needs hours or days or weeks"]
+    );
+}

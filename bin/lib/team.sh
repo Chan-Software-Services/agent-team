@@ -9,7 +9,7 @@
 # exported, so every script and every session it starts runs with that one PATH. It sets
 # TEAM_HOME (unless already set, the first line of ~/.config/agent-team/home under
 # HOME) and TEAM_HOME_FROM, answers --help with the calling script's header (then runs
-# the script's help_more, if it defined one before sourcing), and provides die, usage_error, team_project, ledger_jq, json_vars, email_kind, refused_emails, ledger_append, ledger_push,
+# the script's help_more, if it defined one before sourcing), and provides die, usage_error, team_project, ledger_jq, json_vars, email_kind, refused_emails, ledger_append, teamd_run, ledger_push,
 # task_events, task_event_array, known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir, plan_files, script_place_refusal, local_path,
 # archive_left_out, rsync_rule, archive_task_dir, machine_name, os_release, team_os, claude_cache_dir, tool_dirs,
 # team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_gate, worktree_changes, memory_setting, same_path, bounded, docker_bounded, docker_silence, trust_probe,
@@ -19,10 +19,11 @@
 # discord_link, daniel_message, assistant_place, interview_thread_task, topic_place, answer_message, refresh_inbox, github, base_rules, base_merge, host_merge, clean_base_merges, queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock, merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json, pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
 # DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER, PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL, TOPIC_CHANNEL, ASSISTANT_CHANNEL, OPS_REQUEST_MAX_AGE,
 # TOPIC_REQUEST_MAX_AGE, TOPIC_MAX_OPEN, and
-# LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, and LEDGER_INBOX_DUE for refresh_inbox.
+# LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, LEDGER_INBOX_DUE for refresh_inbox, and TEAMD_OUT for teamd_run.
 # It sources bin/lib/github-login.sh, whose header lists what it provides: the GitHub logins' functions and arrays,
 # and bin/lib/temp-files.sh, whose header lists its own: team_mktemp, team_tmp_add, team_tmp_rm, team_tmp_clean, team_exit_trap and team_exit_action;
-# and, in a guard hook, bin/lib/guard.sh, whose header lists its own: guard_check, guard_undecided and guard_at.
+# and bin/lib/teamd.sh, whose header lists its own: teamd_path, teamd_build and teamd_stale;
+# and, in a guard hook, bin/lib/guard.sh, whose header lists its own: guard_check, guard_undecided, guard_at, guard_failed and guard_outcome.
 # Exit codes: 0 done, 1 refused or a check failed, 2 usage error, 75 try again later; a guard hook
 # that sets team_guard (below) exits 2 for every exit of its but 0.
 # shellcheck shell=bash
@@ -80,6 +81,9 @@ source "$TEAM_LIB/github-login.sh"
 # Temporary files that go however the script ends, and the script's own exit action beside them.
 # shellcheck source=bin/lib/temp-files.sh
 source "$TEAM_LIB/temp-files.sh"
+# The teamd the scripts run, built from this checkout when it is missing or stale.
+# shellcheck source=bin/lib/teamd.sh
+source "$TEAM_LIB/teamd.sh"
 # The extensions of an image, an extended regular expression's alternatives matched in any case:
 # the records hook refuses them (data-check) and a task's archive leaves them out
 # (archive_left_out), so a screenshot never reaches the team home's history.
@@ -221,83 +225,82 @@ ledger_refused_data() {
 # for team-log's refresh_inbox.
 LEDGER_TASKS=() LEDGER_KINDS=() LEDGER_PUSH_DUE='' LEDGER_INBOX_DUE=''
 
-# Append one JSON object as one line to the ledger, under an exclusive lock beside it, so two
-# scripts never interleave a line. The event must meet the ledger contract, and the calling
-# script must be its kind's writer, and no string in it may hold what the records hook refuses (an
-# address at a public provider), since the ledger is append-only and that line would fail every
-# later commit of it; these checks read the event alone, before the lock.
+# Append one JSON object as one line to the ledger through teamd ledger append (crates/teamd,
+# bin/lib/teamd.sh), which takes an exclusive lock beside the ledger, ledger.jsonl.lock, the one
+# bash's flock and team-current take, so two scripts never interleave a line. The event must meet
+# the ledger contract (team-model's table, generated as bin/lib/ledger-contract.json), the calling
+# script must be its kind's writer, and it may not hold v or prev, which teamd writes: it appends
+# the event's compact line, its keys in the order given, with "v":1 and "prev" (the hash chain)
+# after them. No string in it may hold what the records hook refuses (an address at a public
+# provider), since the ledger is append-only and that line would fail every later commit of it:
+# an event that holds an address is first refused here when it holds no object or more than one,
+# then checked against the contract by teamd ledger check, then for the address, so the
+# refusals come in the order they always did. These checks read the event alone, before the lock.
 # Under the lock, the event of a writer in bin/lib/lifecycle.json's refusing_writers is checked
-# against the task's state, its events read from the ledger and folded in one jq run
-# (transition_problems in bin/lib/ledger.jq), so no other writer appends between the read and the
-# append. An event the table takes is appended with nothing said. One it refuses is, from the
-# table's lifecycle_from on, refused, "refusing a ledger event: lifecycle: <problems joined by ; >",
-# with nothing appended; the table's is 2026-11-15T11:58:29Z, so it refuses every event logged now.
-# With a lifecycle_from that is null or after the event's ts, as a test sets one, it is appended
-# with one line on stderr per problem, "<script>: lifecycle: <problem> (logged anyway;
-# bin/lib/lifecycle.json refuses it from its lifecycle_from, not set yet)", or
-# "..., <lifecycle_from>)". Any other
-# writer acted before it logs, so its event is appended unchecked, saying nothing, and team-log
-# --check-lifecycle names it. With <seconds>, the lock is waited on at most that long, and a lock
-# still held then is a refusal, before any lifecycle check, and so is a lock or ledger that cannot
-# be written, nothing appended, whatever the caller's set -e. An event of a kind the contract marks
-# push (Daniel's word, or an outside fact) makes a push due, which the script's ledger_push makes,
-# and one of a kind it marks inbox sets LEDGER_INBOX_DUE: ledger_append <event> [<seconds>]
+# against the task's state, its events read from the ledger and folded, so no other writer
+# appends between the read and the append. An event the table takes is appended with nothing
+# said. One it refuses is, from the table's lifecycle_from on, refused, "refusing a ledger event:
+# lifecycle: <problems joined by ; >", with nothing appended; the table's is 2026-11-15T11:58:29Z,
+# so it refuses every event logged now. With a lifecycle_from that is null or after the event's
+# ts, as a test sets one through TEAM_LIFECYCLE_FROM, it is appended with one line on stderr per
+# problem, "<script>: lifecycle: <problem> (logged anyway; bin/lib/lifecycle.json refuses it from
+# its lifecycle_from, not set yet)", or "..., <lifecycle_from>)". Any other writer acted before it
+# logs, so its event is appended unchecked, saying nothing, and team-log --check-lifecycle names
+# it. With <seconds>, the lock is waited on at most that long (teamd's --wait), and a missing or
+# stale teamd is refused, never built; a lock still held then is a refusal, before any lifecycle
+# check, and so is a lock or ledger that cannot be written, or a torn last line, nothing appended,
+# whatever the caller's set -e. Every refusal of teamd's, and a build of it that fails, dies with
+# its last line on stderr, exit 1, whatever teamd's exit (teamd_run). An
+# event of a kind the contract marks push (Daniel's word, or an outside fact) makes a push due,
+# which the script's ledger_push makes, and one of a kind it marks inbox sets LEDGER_INBOX_DUE:
+# ledger_append <event> [<seconds>]
 ledger_append() {
-  local out line problems push inbox task event refusing verdict ledger=$TEAM_HOME/ledger.jsonl lock_wait=()
-  # One jq run: the object's compact line, then "<push> <inbox> <refusing> <task> <event>", then its
-  # problems ("none" when the input holds no object or is not JSON, "many" when it holds more than
-  # one). Any other failure (an unreadable contract or table, an error in ledger.jq) is jq's own,
-  # and its message is shown.
-  out=$(ledger_jq '(try [inputs | select(type == "object")] catch []) as $objects
-      | if ($objects | length) == 0 then "none" elif ($objects | length) > 1 then "many"
-        else ($objects[0] | tojson),
-          ($objects[0] | ((.event | strings) // "") as $event
-            | "\(($contract.kinds[$event] // {}).push == true) \(($contract.kinds[$event] // {}).inbox == true)"
-              + " \($writer | IN(lifecycle_table.refusing_writers[]))"
-              + " \((.task | strings) // "") \($event)"),
-          ([$objects[0] | append_problems($contract; $writer)] | join("; ")) end' \
-    -nr --arg writer "${0##*/}" <<<"$1") || die "cannot check the event against the ledger contract: $1"
-  line=${out%%$'\n'*} problems=''
-  [[ $line != none ]] || die "not a JSON object for the ledger: $1"
-  [[ $line != many ]] || die "not one JSON object for the ledger: $1"
-  out=${out#*$'\n'}
-  read -r push inbox refusing task event <<<"${out%%$'\n'*}"
-  [[ $out != *$'\n'* ]] || problems=${out#*$'\n'}
-  [[ -z $problems ]] || die "refusing a ledger event: $problems"
-  [[ ! $line =~ $DATA_EMAIL ]] || problems=$(ledger_refused_data "$line")
-  [[ -z $problems ]] ||
-    die "refusing a ledger event: $problems, which the records never take and the append-only ledger could never drop; give it without the address"
-  [[ -z ${2:-} ]] || lock_wait=(-w "$2")
-  {
-    flock -x "${lock_wait[@]}" 9 || die "could not take the ledger's lock${2:+ within ${2}s}"
-    if [[ $refusing == true ]]; then
-      # The verdict: nothing when the table takes the event, else "warn" and a line per problem,
-      # or "refuse" and the problems joined. The task's events are the lines naming it (a cheap
-      # test before each is parsed) that are its objects, each url canonical, as the event's is,
-      # so a PR logged under an old owner and the new one is one PR.
-      verdict=$(ledger_jq '($e | canonical_event) as $e
-          | [inputs | select(contains($e.task)) | fromjson? | select(type == "object" and .task == $e.task) | canonical_event]
-          | [transition_problems($e)] as $problems
-          | lifecycle_table.lifecycle_from as $from
-          | if $problems == [] then empty
-            elif $from != null and $e.ts >= $from then "refuse", ($problems | join("; "))
-            else "warn", ($problems[] | "\($writer): lifecycle: \(.) (logged anyway; bin/lib/lifecycle.json refuses it"
-              + " from its lifecycle_from, \($from // "not set yet"))") end' \
-        -nrR --argjson e "$line" --arg writer "${0##*/}" "$([[ -e $ledger ]] && echo "$ledger" || echo /dev/null)") ||
-        die "cannot check the event against the lifecycle table: $line"
-      case ${verdict%%$'\n'*} in
-        refuse) die "refusing a ledger event: lifecycle: ${verdict#*$'\n'}" ;;
-        warn) printf '%s\n' "${verdict#*$'\n'}" >&2 ;;
-      esac
-    fi
-    printf '%s\n' "$line" >>"$ledger"
-  } 9>>"$TEAM_HOME/ledger.jsonl.lock" ||
-    die "could not append the event to the ledger under its lock, $TEAM_HOME/ledger.jsonl.lock"
-  [[ " ${LEDGER_TASKS[*]} " == *" $task "* ]] || LEDGER_TASKS+=("$task")
-  [[ " ${LEDGER_KINDS[*]} " == *" $event "* ]] || LEDGER_KINDS+=("$event")
-  [[ $push != true ]] || LEDGER_PUSH_DUE=1
+  # Every local is prefixed, since a caller's exit action that runs from a die in here sees these
+  # in place of its own variables of the same names (a task, an event).
+  local append_object append_refused append_push append_inbox append_task append_kind
+  local append_writer=${0##*/} append_build_wait=() append_lock_wait=()
+  [[ -z ${2:-} ]] || append_build_wait=(-w "$2") append_lock_wait=(--wait "$2")
+  if [[ $1 =~ $DATA_EMAIL ]]; then
+    # The objects the input holds, as teamd's append finds them, so a refusal of their count is in
+    # its words; then the one object's contract refusal, then the address.
+    append_object=$(jq -c 'objects' <<<"$1" 2>/dev/null) || append_object=''
+    [[ -n $append_object ]] || die "not a JSON object for the ledger: $1"
+    [[ $append_object != *$'\n'* ]] || die "not one JSON object for the ledger: $1"
+    teamd_run "${append_build_wait[@]}" ledger check --writer "$append_writer" <<<"$append_object"
+    append_refused=$(ledger_refused_data "$TEAMD_OUT")
+    [[ -z $append_refused ]] ||
+      die "refusing a ledger event: $append_refused, which the records never take and the append-only ledger could never drop; give it without the address"
+  fi
+  teamd_run "${append_build_wait[@]}" ledger append --writer "$append_writer" "${append_lock_wait[@]}" <<<"$1"
+  read -r append_push append_inbox append_task append_kind <<<"$TEAMD_OUT"
+  [[ " ${LEDGER_TASKS[*]} " == *" $append_task "* ]] || LEDGER_TASKS+=("$append_task")
+  [[ " ${LEDGER_KINDS[*]} " == *" $append_kind "* ]] || LEDGER_KINDS+=("$append_kind")
+  [[ $append_push != true ]] || LEDGER_PUSH_DUE=1
   # shellcheck disable=SC2034 # read by team-log
-  [[ $inbox != true ]] || LEDGER_INBOX_DUE=1
+  [[ $append_inbox != true ]] || LEDGER_INBOX_DUE=1
+}
+
+# Run teamd (teamd_path, built first when it is missing or stale) with <args>, TEAM_HOME in its
+# environment and the caller's stdin, its stdout in TEAMD_OUT, its trailing newline stripped, and
+# what it says on stderr when it succeeds (an append's lifecycle warnings) on stderr. On any
+# failure, of the build or of teamd, whatever its exit, it dies with the last line of its stderr,
+# or, when teamd said nothing there (a signal killed it), "teamd exited <n> and said nothing".
+# With -w <seconds>, a missing or stale teamd is refused, never built (teamd_path). Its locals are
+# prefixed, as ledger_append's are, for a caller's exit action:
+# teamd_run [-w <seconds>] <args>...
+TEAMD_OUT=''
+teamd_run() {
+  local run_teamd run_err run_said run_exit=0 run_build_wait=()
+  if [[ $1 == -w ]]; then run_build_wait=("$2") && shift 2; fi
+  run_err=$(team_mktemp)
+  run_teamd=$(teamd_path "${run_build_wait[@]}" 2>"$run_err") || die "$(tail -n 1 "$run_err")"
+  TEAMD_OUT=$(TEAM_HOME=$TEAM_HOME "$run_teamd" "$@" 2>"$run_err") || run_exit=$?
+  if ((run_exit != 0)); then
+    run_said=$(tail -n 1 "$run_err")
+    die "${run_said:-teamd exited $run_exit and said nothing}"
+  fi
+  cat "$run_err" >&2
+  team_tmp_rm "$run_err"
 }
 
 # Commit and push the ledger at once when this script appended an event of a kind the contract

@@ -41,6 +41,8 @@ compose = "scripts/compose.sh"
 seed = "scripts/seed.sh"
 log_services = ["web"]
 TOML
+  # The content scanner's values files for this registry, so a thread's name gets past the scan.
+  scan_values_empty
   printf 'ledger.jsonl.lock\n' >"$TEAM_HOME/.gitignore"
   team_origin=$(hold_lease home-pc)
   stub_reply curl '{"id":"1563000000000000001"}'
@@ -109,7 +111,7 @@ stops_and_removes() {
 
 # The ledger's stowed events without their ts, compact, one per line.
 stowed_events() {
-  jq -c 'select(.event == "stowed") | del(.ts)' "$TEAM_HOME/ledger.jsonl"
+  jq -c 'select(.event == "stowed") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
 # The ledger's stowing, stowed and stow-failed events as "<task> <event>", a stow-failed's with
@@ -181,7 +183,7 @@ $(stowed_of T2 2 "$head2")"
 T2 stowing
 T1 stowed
 T2 stowed"
-  assert_equal "$(jq -c 'select(.event == "stowing") | del(.ts)' "$TEAM_HOME/ledger.jsonl" | head -n 1)" \
+  assert_equal "$(jq -c 'select(.event == "stowing") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl" | head -n 1)" \
     '{"task":"T1","event":"stowing","machine":"home-pc","cause":"level","roles":["builder"]}'
   # The lease and the heartbeat stay: nothing is released.
   assert_equal "$(lease_json | jq -r .state)" held
@@ -269,7 +271,7 @@ as_topic() {
 rm a2a2a2a2"
   assert_equal "$(stowed_events)" "$(stowed_of T2 2 "$head2" handoff | jq -c '.roles = ["topic"] | .sessions = ["topic"]')"
   assert_equal "$(jq -c 'select(.event == "stowing") | .roles' "$TEAM_HOME/ledger.jsonl")" '["topic"]'
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "a diverged branch refuses its task before its sessions stop, and the others still stow" {
@@ -298,7 +300,7 @@ T2 stowed"
   local since
   since=$(jq -r 'select(.event == "stowing") | .ts' "$TEAM_HOME/ledger.jsonl")
   assert_equal "$output" "stowing: T1 since $since"
-  assert_equal "$(jq -c 'select(.event == "stowing") | del(.ts)' "$TEAM_HOME/ledger.jsonl")" \
+  assert_equal "$(jq -c 'select(.event == "stowing") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
     '{"task":"T1","event":"stowing","machine":"home-pc","cause":"level","roles":["builder"]}'
   # It does nothing else: no session or stack stopped.
   assert_equal "$(stops_and_removes)" ""

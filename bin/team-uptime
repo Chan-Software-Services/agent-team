@@ -58,7 +58,14 @@
 #   Production still down: <project> <name> (<<url>>) since <HH:MM>, <duration>: <reason>.
 #   Production back: <project> <name> (<<url>>) answers again at <HH:MM>, down since <HH:MM> (<duration>).
 # times as this machine's local hours and minutes, durations as "<n> minutes", "<h> hours" or
-# "<h> hours <n> minutes", singular for 1. A post that went through is recorded in the notice
+# "<h> hours <n> minutes", singular for 1. Each post passes the outbound content scan first
+# (bin/lib/alert-scan.sh, --what team-uptime): one it refuses, or cannot decide, goes out as the
+# fixed line "Production alert: its detail was withheld by the content scan (<why>); see
+# ~/.local/state/agent-team/withheld-alerts.log", counted as the post it stands for, its text
+# written to that log alone (mode 600, which the worker, coordinator and assistant settings deny
+# them and the owner reads in their own terminal), and "team-uptime: withheld a post's text from #coordinator
+# (<why>); the full text is in ~/.local/state/agent-team/withheld-alerts.log" said on stderr,
+# failing nothing. A post that went through is recorded in the notice
 # record, so neither a later run nor a restart posts it again; one Discord refused is not, so it is
 # due again at the next run, and it fails this one ("team-uptime: the post to #coordinator failed
 # (<reason>); it is tried again next run" on stderr). A check the registry no longer names, or
@@ -119,6 +126,8 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 # shellcheck source=bin/lib/notices.sh
 source "$TEAM_LIB/notices.sh"
+# shellcheck source=bin/lib/alert-scan.sh
+source "$TEAM_LIB/alert-scan.sh"
 
 USAGE="usage: team-uptime run | status [--json]"
 STATE_DIR=$HOME/.local/state/agent-team
@@ -236,11 +245,16 @@ write_state() {
   fi
 }
 
-# Post <content> to #coordinator, mentioning no one and with no link preview; prints the new
-# message's id (empty when Discord gave none), or fails with discord_api's reason in $err.
+# Post <content> to #coordinator, mentioning no one and with no link preview, or in its place the
+# fixed line the outbound content scan leaves when it does not pass it (bin/lib/alert-scan.sh), said
+# on stderr; prints the new message's id (empty when Discord gave none), or fails with
+# discord_api's reason in $err.
 post() {
   local payload reply
-  payload=$(jq -cn --arg content "$1" '{content: $content, allowed_mentions: {parse: []}, flags: 4}')
+  alert_scan Production team-uptime "$1" {lock_fd}>&-
+  [[ -z $ALERT_WITHHELD ]] ||
+    echo "team-uptime: withheld a post's text from #coordinator ($ALERT_WITHHELD); the full text is in $ALERT_WITHHELD_LOG" >&2
+  payload=$(jq -cn --arg content "$ALERT_TEXT" '{content: $content, allowed_mentions: {parse: []}, flags: 4}')
   reply=$(discord_api "channels/$COORDINATOR_CHANNEL/messages" -X POST -H "Content-Type: application/json" \
     --max-time "$POST_TIMEOUT" -d "$payload" 2>"$err") || return 1
   jq -r '.id // empty | strings' <<<"$reply" 2>/dev/null || true

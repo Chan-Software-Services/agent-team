@@ -1,0 +1,459 @@
+use std::fmt;
+use std::str::FromStr;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{Error, Reason};
+
+pub(crate) fn digits(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+fn ordinal(text: &str) -> bool {
+    digits(text) && !text.starts_with('0')
+}
+
+fn prefixed_ordinal(text: &str, prefix: char) -> bool {
+    text.strip_prefix(prefix).is_some_and(ordinal)
+}
+
+macro_rules! string_id {
+    ($name:ident, $valid:expr, $reason:expr) => {
+        #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+        #[serde(try_from = "String", into = "String")]
+        pub struct $name(String);
+
+        impl $name {
+            pub fn new(text: impl Into<String>) -> Result<Self, Error> {
+                let text = text.into();
+                let valid: fn(&str) -> bool = $valid;
+                if valid(&text) {
+                    Ok(Self(text))
+                } else {
+                    let reason: fn(String) -> Reason = $reason;
+                    Err(Error::refused(reason(text)))
+                }
+            }
+
+            #[must_use]
+            pub fn as_str(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str(&self.0)
+            }
+        }
+
+        impl FromStr for $name {
+            type Err = Error;
+
+            fn from_str(text: &str) -> Result<Self, Error> {
+                Self::new(text)
+            }
+        }
+
+        impl TryFrom<String> for $name {
+            type Error = Error;
+
+            fn try_from(text: String) -> Result<Self, Error> {
+                Self::new(text)
+            }
+        }
+
+        impl From<$name> for String {
+            fn from(id: $name) -> String {
+                id.0
+            }
+        }
+    };
+}
+
+string_id!(
+    TaskId,
+    |text| prefixed_ordinal(text, 'T'),
+    Reason::InvalidTaskId
+);
+
+string_id!(
+    TicketNumber,
+    |text| text.len() == 2 && digits(text),
+    Reason::InvalidTicketNumber
+);
+
+string_id!(AskId, |text| !text.is_empty(), Reason::InvalidAskId);
+
+string_id!(
+    ParkId,
+    |text| {
+        PARK_KINDS.iter().any(|kind| {
+            text.strip_prefix(kind)
+                .and_then(|rest| rest.strip_prefix('-'))
+                .is_some_and(ordinal)
+        })
+    },
+    Reason::InvalidParkId
+);
+
+string_id!(
+    HandoffId,
+    |text| prefixed_ordinal(text, 'H'),
+    Reason::InvalidHandoffId
+);
+
+string_id!(
+    Ts,
+    |text| {
+        text.len() == TS_SHAPE.len()
+            && text.bytes().zip(TS_SHAPE.bytes()).all(|(byte, shape)| {
+                if shape == b'0' {
+                    byte.is_ascii_digit()
+                } else {
+                    byte == shape
+                }
+            })
+    },
+    Reason::InvalidTs
+);
+
+const TS_SHAPE: &str = "0000-00-00T00:00:00Z";
+
+pub const PARK_KINDS: &[&str] = &["held", "blocked", "waiting", "paused", "asked"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Adapter {
+    DoorDiscord,
+    HarnessClaudeCode,
+    VcsGithub,
+}
+
+impl Adapter {
+    pub const ALL: &[Adapter] = &[
+        Adapter::DoorDiscord,
+        Adapter::HarnessClaudeCode,
+        Adapter::VcsGithub,
+    ];
+
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Adapter::DoorDiscord => "door-discord",
+            Adapter::HarnessClaudeCode => "harness-claude-code",
+            Adapter::VcsGithub => "vcs-github",
+        }
+    }
+
+    #[must_use]
+    pub fn is_door(self) -> bool {
+        match self {
+            Adapter::DoorDiscord => true,
+            Adapter::HarnessClaudeCode | Adapter::VcsGithub => false,
+        }
+    }
+
+    fn takes(self, id: &str) -> bool {
+        match self {
+            Adapter::DoorDiscord => digits(id),
+            Adapter::HarnessClaudeCode | Adapter::VcsGithub => !id.is_empty(),
+        }
+    }
+}
+
+impl fmt::Display for Adapter {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.name())
+    }
+}
+
+impl FromStr for Adapter {
+    type Err = Error;
+
+    fn from_str(text: &str) -> Result<Self, Error> {
+        Adapter::ALL
+            .iter()
+            .copied()
+            .find(|adapter| adapter.name() == text)
+            .ok_or_else(|| Error::refused(Reason::UnknownAdapter(text.to_owned())))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "ExternalRefWire", into = "ExternalRefWire")]
+pub struct ExternalRef {
+    adapter: Adapter,
+    id: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ExternalRefWire {
+    adapter: Adapter,
+    id: String,
+}
+
+impl ExternalRef {
+    pub fn new(adapter: Adapter, id: impl Into<String>) -> Result<Self, Error> {
+        let id = id.into();
+        if adapter.takes(&id) {
+            Ok(Self { adapter, id })
+        } else {
+            Err(Error::refused(Reason::InvalidExternalId { adapter, id }))
+        }
+    }
+
+    #[must_use]
+    pub fn adapter(&self) -> Adapter {
+        self.adapter
+    }
+
+    #[must_use]
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+}
+
+impl fmt::Display for ExternalRef {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}:{}", self.adapter, self.id)
+    }
+}
+
+impl TryFrom<ExternalRefWire> for ExternalRef {
+    type Error = Error;
+
+    fn try_from(wire: ExternalRefWire) -> Result<Self, Error> {
+        Self::new(wire.adapter, wire.id)
+    }
+}
+
+impl From<ExternalRef> for ExternalRefWire {
+    fn from(reference: ExternalRef) -> Self {
+        Self {
+            adapter: reference.adapter,
+            id: reference.id,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct DoorRef(ExternalRef);
+
+impl DoorRef {
+    pub fn new(reference: ExternalRef) -> Result<Self, Error> {
+        if reference.adapter.is_door() {
+            Ok(Self(reference))
+        } else {
+            Err(Error::refused(Reason::NotADoor(reference.adapter)))
+        }
+    }
+
+    pub fn discord(id: impl Into<String>) -> Result<Self, Error> {
+        Self::new(ExternalRef::new(Adapter::DoorDiscord, id)?)
+    }
+
+    #[must_use]
+    pub fn reference(&self) -> &ExternalRef {
+        &self.0
+    }
+
+    #[must_use]
+    pub fn adapter(&self) -> Adapter {
+        self.0.adapter
+    }
+
+    #[must_use]
+    pub fn id(&self) -> &str {
+        &self.0.id
+    }
+}
+
+impl fmt::Display for DoorRef {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
+impl TryFrom<String> for DoorRef {
+    type Error = Error;
+
+    fn try_from(id: String) -> Result<Self, Error> {
+        Self::discord(id)
+    }
+}
+
+impl From<DoorRef> for String {
+    fn from(reference: DoorRef) -> String {
+        reference.0.id
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::Class;
+
+    fn refused<T: fmt::Debug>(result: Result<T, Error>) -> Reason {
+        let error = result.expect_err("a refusal");
+        assert_eq!(error.class, Class::Refused);
+        error.reason
+    }
+
+    #[test]
+    fn task_id_takes_t_and_an_ordinal() {
+        assert_eq!(TaskId::new("T674").unwrap().as_str(), "T674");
+        assert_eq!(TaskId::new("T1").unwrap().to_string(), "T1");
+        for bad in ["T0", "T07", "674", "t674", "T", "T6a", ""] {
+            assert_eq!(
+                refused(TaskId::new(bad)),
+                Reason::InvalidTaskId(bad.to_owned())
+            );
+        }
+    }
+
+    #[test]
+    fn ticket_number_takes_two_digits() {
+        assert_eq!(TicketNumber::new("01").unwrap().as_str(), "01");
+        for bad in ["1", "001", "0a", ""] {
+            assert_eq!(
+                refused(TicketNumber::new(bad)),
+                Reason::InvalidTicketNumber(bad.to_owned())
+            );
+        }
+    }
+
+    #[test]
+    fn ask_id_takes_any_text_but_none() {
+        assert_eq!(AskId::new("q-1 plan").unwrap().as_str(), "q-1 plan");
+        assert_eq!(refused(AskId::new("")), Reason::InvalidAskId(String::new()));
+    }
+
+    #[test]
+    fn park_id_takes_a_park_kind_and_an_ordinal() {
+        for good in ["held-1", "blocked-2", "waiting-10", "paused-3", "asked-1"] {
+            assert_eq!(ParkId::new(good).unwrap().as_str(), good);
+        }
+        for bad in ["held-0", "stowed-1", "asked-", "asked1", "held-01", ""] {
+            assert_eq!(
+                refused(ParkId::new(bad)),
+                Reason::InvalidParkId(bad.to_owned())
+            );
+        }
+    }
+
+    #[test]
+    fn handoff_id_takes_h_and_an_ordinal() {
+        assert_eq!(HandoffId::new("H289").unwrap().as_str(), "H289");
+        for bad in ["H0", "h289", "T289", "H"] {
+            assert_eq!(
+                refused(HandoffId::new(bad)),
+                Reason::InvalidHandoffId(bad.to_owned())
+            );
+        }
+    }
+
+    #[test]
+    fn ts_takes_a_utc_second_and_orders_as_time() {
+        let early = Ts::new("2026-10-22T01:00:00Z").unwrap();
+        let late = Ts::new("2026-12-01T00:00:00Z").unwrap();
+        assert!(early < late);
+        for bad in [
+            "2026-10-22T01:00:00",
+            "2026-10-22 01:00:00Z",
+            "2026-10-22T01:00:00.5Z",
+            "2026-10-22T01:00:00+00:00",
+            "26-10-22T01:00:00Z",
+        ] {
+            assert_eq!(refused(Ts::new(bad)), Reason::InvalidTs(bad.to_owned()));
+        }
+    }
+
+    #[test]
+    fn adapter_reads_and_writes_its_name() {
+        for adapter in Adapter::ALL {
+            assert_eq!(adapter.name().parse::<Adapter>().unwrap(), *adapter);
+            assert_eq!(
+                serde_json::to_string(adapter).unwrap(),
+                format!("\"{}\"", adapter.name())
+            );
+        }
+        assert_eq!(
+            refused("door-slack".parse::<Adapter>()),
+            Reason::UnknownAdapter("door-slack".to_owned())
+        );
+    }
+
+    #[test]
+    fn external_ref_holds_its_adapter_and_id() {
+        let pr =
+            ExternalRef::new(Adapter::VcsGithub, "Chan-Software-Services/agent-team#283").unwrap();
+        assert_eq!(pr.adapter(), Adapter::VcsGithub);
+        assert_eq!(pr.id(), "Chan-Software-Services/agent-team#283");
+        let wire = serde_json::to_string(&pr).unwrap();
+        assert_eq!(
+            wire,
+            r#"{"adapter":"vcs-github","id":"Chan-Software-Services/agent-team#283"}"#
+        );
+        assert_eq!(serde_json::from_str::<ExternalRef>(&wire).unwrap(), pr);
+        assert_eq!(
+            refused(ExternalRef::new(Adapter::DoorDiscord, "12a")),
+            Reason::InvalidExternalId {
+                adapter: Adapter::DoorDiscord,
+                id: "12a".to_owned()
+            }
+        );
+        assert_eq!(
+            refused(ExternalRef::new(Adapter::HarnessClaudeCode, "")),
+            Reason::InvalidExternalId {
+                adapter: Adapter::HarnessClaudeCode,
+                id: String::new()
+            }
+        );
+        assert!(
+            serde_json::from_str::<ExternalRef>(r#"{"adapter":"door-discord","id":"x"}"#).is_err()
+        );
+    }
+
+    #[test]
+    fn door_ref_is_a_door_and_its_wire_is_the_id() {
+        let message = DoorRef::discord("1234567890123456789").unwrap();
+        assert_eq!(message.adapter(), Adapter::DoorDiscord);
+        assert_eq!(message.id(), "1234567890123456789");
+        assert_eq!(
+            serde_json::to_string(&message).unwrap(),
+            "\"1234567890123456789\""
+        );
+        assert_eq!(
+            serde_json::from_str::<DoorRef>("\"1234567890123456789\"").unwrap(),
+            message
+        );
+        assert!(serde_json::from_str::<DoorRef>("\"not digits\"").is_err());
+        let session = ExternalRef::new(Adapter::HarnessClaudeCode, "4a0f503f").unwrap();
+        assert_eq!(
+            refused(DoorRef::new(session)),
+            Reason::NotADoor(Adapter::HarnessClaudeCode)
+        );
+    }
+
+    #[test]
+    fn ids_read_and_write_their_wire_string() {
+        assert_eq!(
+            serde_json::to_string(&TaskId::new("T9").unwrap()).unwrap(),
+            "\"T9\""
+        );
+        assert_eq!(
+            serde_json::from_str::<TaskId>("\"T9\"").unwrap().as_str(),
+            "T9"
+        );
+        assert!(serde_json::from_str::<TaskId>("\"T0\"").is_err());
+        assert!(serde_json::from_str::<Ts>("\"yesterday\"").is_err());
+        assert_eq!(
+            serde_json::from_str::<ParkId>("\"asked-2\"")
+                .unwrap()
+                .as_str(),
+            "asked-2"
+        );
+    }
+}

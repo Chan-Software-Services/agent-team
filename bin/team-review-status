@@ -28,8 +28,11 @@
 # Refused, exit 2 with nothing set: any other command line; exit 1: a repo no project has, a
 # project whose agent-review the reviewer App posts (own_bar in bin/lib/team.sh: the team's own,
 # with bin/lib/review-app), before GitHub is read ("the reviewer App posts agent-review on
-# <project>: send your verdict to the coordinator, whose team-next posts it"), a PR whose head is
-# no longer the reviewed sha, and a status GitHub refuses.
+# <project>: send your verdict to the coordinator, whose team-next posts it"), without
+# --merge-group, whose description is the script's own, a description the outbound content scan
+# does not pass (bin/lib/content-scan --what team-review-status, on the
+# session's AGENT_TEAM_TASK), its message and checks line on stderr, both before GitHub is read, a
+# PR whose head is no longer the reviewed sha, and a status GitHub refuses.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 if [[ -n ${AGENT_TEAM_ROLE:-} && $AGENT_TEAM_ROLE != @(reviewer|coordinator) ]]; then
@@ -56,6 +59,11 @@ pr=$(registered_pr "$url")
 bar=$(own_bar "$project") || exit 1
 [[ -z $(jq -r '.app? // empty' <<<"$bar") ]] ||
   die "the reviewer App posts agent-review on $project: send your verdict to the coordinator, whose team-next posts it"
+# The caller's description goes on the PR's commit status, so it passes the outbound content scan
+# before GitHub is read; --merge-group's is the script's own.
+if [[ -z $group ]]; then
+  printf '%s' "$description" | "$TEAM_LIB/content-scan" --what team-review-status || exit 1
+fi
 
 # What could not be read or set now ends a --merge-group run with exit 75, to try again, and the
 # head's form as die does: later <why>

@@ -28,6 +28,8 @@ toolkits = []
 provider = "git"
 slots = ["slots/proj/1", "slots/proj/2"]
 TOML
+  # The content scanner's values files, so team-merge's posts get past the scan (team-post).
+  scan_values_empty
   echo '{"dmPolicy": "allowlist", "allowFrom": ["757"], "groups": {}, "pending": {}}' \
     >"$HOME/.claude/channels/discord/access.json"
   head=a1b2c3d4e5f60718293a4b5c6d7e8f9012345678
@@ -240,7 +242,7 @@ no_merge_call() {
 }
 
 merged_events() {
-  jq -c 'select(.event == "merged") | del(.ts)' "$TEAM_HOME/ledger.jsonl"
+  jq -c 'select(.event == "merged") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
 # proj gets local_checks ./check.sh, and PR #5's head becomes a real commit on origin's
@@ -347,7 +349,8 @@ proj_worktrees() {
 # (git's url.insteadOf leads there), and its primary checkout at $HOME/agent-team, a clone of it,
 # is the code checkout team-merge runs from. PR #5's head is a real commit on origin's
 # feat/T14-tooling, and gh pr merge merges it on origin with a merge commit that GitHub then names
-# as PR #5's.
+# as PR #5's. cargo is the logging stub, building target/release/teamd in the directory it runs
+# in, or failing as a build that does not compile once $STUB_FIXTURES/cargo-fails exists.
 merging_the_code() {
   local pr_clone=$BATS_TEST_TMPDIR/pr start=$BATS_TEST_TMPDIR/start
   export PROJ_ORIGIN=$BATS_TEST_TMPDIR/origin/proj.git
@@ -382,6 +385,16 @@ git -C "$clone" push -q origin dev
 m=$(git -C "$clone" rev-parse HEAD)
 jq --arg m "$m" '.state = "MERGED" | .mergeCommit = {oid: $m}' "$GH_DIR/pr.json" >"$GH_DIR/pr.next"
 mv "$GH_DIR/pr.next" "$GH_DIR/pr.json"
+SH
+  stub_command cargo
+  stub_script cargo <<'SH'
+if [[ -e $STUB_FIXTURES/cargo-fails ]]; then
+  echo "error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error" >&2
+  exit 101
+fi
+mkdir -p target/release
+printf '#!/bin/sh\n' >target/release/teamd
+chmod +x target/release/teamd
 SH
 }
 
@@ -457,9 +470,11 @@ merge_post() {
 COORDINATOR_PLAN="the coordinator approved at 2026-10-22T02:00:00Z"
 
 # Rename proj to <name> in the registry and the ledger, its repo and PR left as they are, so a
-# test reads bin/lib/guarded's lines for that project: as_project <name>
+# test reads bin/lib/guarded's lines for that project, with its empty markers file for the content
+# scanner: as_project <name>
 as_project() {
   sed -i "s/^\[proj/[$1/" "$TEAM_HOME/projects.toml"
+  scan_values_empty
   jq -c --arg p "$1" 'if .project == "proj" then .project = $p else . end' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
   mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
 }
@@ -636,5 +651,5 @@ land() {
 
 # The ledger's queue events and merges of T14, in order, their times left out.
 queue_events() {
-  jq -c 'select(.event | IN("queued", "dequeued", "merged")) | del(.ts)' "$TEAM_HOME/ledger.jsonl"
+  jq -c 'select(.event | IN("queued", "dequeued", "merged")) | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
 }

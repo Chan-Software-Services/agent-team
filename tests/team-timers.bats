@@ -21,6 +21,8 @@ setup() {
   # claude daemon whose one live session is the coordinator, which the coordinator and capacity
   # steps read.
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  # The content scanner's values files for this registry, so a thread's name gets past the scan.
+  scan_values_empty
   stub_reply claude "$COORDINATOR"
   origin=$(hold_lease home-pc)
   usage_read_now
@@ -763,6 +765,7 @@ toolkits = []
 provider = "git"
 slots = ["slots/home/1"]
 TOML
+  scan_values_empty
   # team-thread's post answers with the thread's id; team-inbox's calls go to the fake Discord.
   stub_script curl <<'SH'
 [[ ! -f $STUB_FIXTURES/inbox.sh ]] || source "$STUB_FIXTURES/inbox.sh"
@@ -2221,6 +2224,9 @@ stack_json() {
 docker_machine() {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   stack_project shop
+  # The content scanner's values files for this registry, shop's among them, so a thread's name and
+  # an alert get past the scan.
+  scan_values_empty
   docker_stub "$STACK_WORKTREE"
   reap_machine
   stub_reply claude "$COORDINATOR"
