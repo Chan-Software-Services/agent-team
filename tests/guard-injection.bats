@@ -213,9 +213,11 @@ faults_for() {
 # toolkit loads, in <root>, one a line: "<file>: <matcher> <command> <args>", a tab and its guard:
 # guard_entries <root>
 guard_entries() {
+  local files
+  mapfile -t files < <(guard_settings_files "$1")
   (cd "$1" && jq -r '.hooks.PreToolUse // [] | .[] | .matcher as $m | .hooks[] | select(.onFailure == "block")
     | "\(input_filename): \($m // "") \(.command)\(.args // [] | map(" " + .) | join(""))\t\(.command | gsub("\""; "") | split(" ")[0] | split("/")[-1])"' \
-    $(guard_settings_files "$1")) | sort -u
+    "${files[@]}") | sort -u
 }
 
 # What the injection cases ask of each hook entry a <role>'s settings run, one a line: the entry as

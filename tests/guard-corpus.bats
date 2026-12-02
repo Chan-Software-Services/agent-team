@@ -188,10 +188,10 @@ another_session_on() {
 }
 
 @test "every PreToolUse hook entry of every settings file is run on a call of the corpus" {
-  local role file entries ran
+  local role file files entries ran
   # The files that hold a PreToolUse hook are the ones a role above loads.
-  run bash -c 'cd "$1" && shift && jq -r "select(.hooks.PreToolUse != null) | input_filename" "$@" | sort' _ "$REPO_ROOT" \
-    $(guard_settings_files "$REPO_ROOT")
+  mapfile -t files < <(guard_settings_files "$REPO_ROOT")
+  run bash -c 'cd "$1" && shift && jq -r "select(.hooks.PreToolUse != null) | input_filename" "$@" | sort' _ "$REPO_ROOT" "${files[@]}"
   assert_equal "$status" 0
   assert_equal "$output" "$(for role in "${GUARD_ROLES[@]}"; do settings_of "$role"; done | sort -u |
     while IFS= read -r file; do jq -e '.hooks.PreToolUse != null' "$file" >/dev/null && echo "${file#"$REPO_ROOT"/}"; done)"
