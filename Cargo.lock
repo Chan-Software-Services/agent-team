@@ -942,6 +942,8 @@ dependencies = [
  "serde_json",
  "team-api",
  "team-model",
+ "team-platform",
+ "team-platform-linux",
  "tempfile",
 ]
 

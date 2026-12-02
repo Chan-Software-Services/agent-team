@@ -1,1 +1,180 @@
+use std::fmt::Write;
+use std::path::Path;
 
+use team_api::client::Client;
+use team_api::wire::{Hello, Status};
+use team_model::error::Error;
+use team_platform::Platform;
+
+pub fn run(platform: &dyn Platform, json: bool) -> Result<String, Error> {
+    let client = Client::connect(&platform.runtime_dir(), &platform.team_home()?)?;
+    let status = client.status()?;
+    if json {
+        return Ok(serde_json::to_value(&status)
+            .map_or_else(|error| error.to_string(), |value| format!("{value}\n")));
+    }
+    Ok(lines(client.hello(), client.socket(), &status))
+}
+
+pub fn lines(hello: &Hello, socket: &Path, status: &Status) -> String {
+    let serving = if status.serving {
+        "serving"
+    } else {
+        "not serving"
+    };
+    let fenced = status.fenced.as_ref().map_or_else(
+        || "no".to_owned(),
+        |fenced| format!("since {}", fenced.since),
+    );
+    let head = status.ledger.chain_head.as_deref().map_or_else(
+        || "no chain head".to_owned(),
+        |head| format!("chain head {head}"),
+    );
+    let versions = if status.replay.versions.is_empty() {
+        "no versions".to_owned()
+    } else {
+        let counts: Vec<String> = status
+            .replay
+            .versions
+            .iter()
+            .map(|(version, count)| format!("{version}: {count}"))
+            .collect();
+        format!("versions {}", counts.join(", "))
+    };
+    let schedule = match (&status.schedule.last_run, status.schedule.last_exit) {
+        (None, _) => "never run".to_owned(),
+        (Some(run), None) => format!("last run {run}, no exit yet"),
+        (Some(run), Some(exit)) => format!("last run {run}, exit {exit}"),
+    };
+    let mut text = String::new();
+    let rows = [
+        (
+            "teamd",
+            format!(
+                "{serving}, pid {} on {}, version {}, started {}",
+                hello.pid, hello.machine, hello.version, status.started_at
+            ),
+        ),
+        ("home", hello.team_home.display().to_string()),
+        ("socket", socket.display().to_string()),
+        ("fenced", fenced),
+        ("ledger", format!("{} lines, {head}", status.ledger.lines)),
+        (
+            "replay",
+            format!(
+                "{} events, {} bad, {versions}",
+                status.replay.total, status.replay.bad
+            ),
+        ),
+        ("effects", format!("{} standing", status.effects.standing)),
+        ("schedule", schedule),
+    ];
+    for (name, value) in rows {
+        let _infallible = writeln!(text, "{:9} {value}", format!("{name}:"));
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use team_api::wire::{
+        API_VERSION, EffectsStatus, Fenced, LedgerStatus, ReplayStatus, ScheduleStatus,
+    };
+
+    use super::*;
+
+    fn hello() -> Hello {
+        Hello {
+            api: API_VERSION,
+            team_home: PathBuf::from("/records"),
+            machine: "test-pc".to_owned(),
+            pid: 7,
+            started_at: "2026-12-02T10:00:00Z".to_owned(),
+            version: "0.1.0".to_owned(),
+        }
+    }
+
+    fn status() -> Status {
+        Status {
+            serving: true,
+            fenced: None,
+            ledger: LedgerStatus {
+                lines: 3,
+                chain_head: Some("ab12".to_owned()),
+            },
+            replay: ReplayStatus {
+                total: 3,
+                bad: 1,
+                versions: [("1".to_owned(), 2), ("2".to_owned(), 1)]
+                    .into_iter()
+                    .collect(),
+            },
+            effects: EffectsStatus { standing: 4 },
+            schedule: ScheduleStatus {
+                last_run: Some("2026-12-02T09:00:00Z".to_owned()),
+                last_exit: Some(0),
+            },
+            started_at: "2026-12-02T10:00:00Z".to_owned(),
+        }
+    }
+
+    #[test]
+    fn lines_name_each_part_of_the_status_one_to_a_line() {
+        assert_eq!(
+            lines(
+                &hello(),
+                Path::new("/run/teamd-0123456789ab.sock"),
+                &status()
+            ),
+            "\
+teamd:    serving, pid 7 on test-pc, version 0.1.0, started 2026-12-02T10:00:00Z
+home:     /records
+socket:   /run/teamd-0123456789ab.sock
+fenced:   no
+ledger:   3 lines, chain head ab12
+replay:   3 events, 1 bad, versions 1: 2, 2: 1
+effects:  4 standing
+schedule: last run 2026-12-02T09:00:00Z, exit 0
+"
+        );
+    }
+
+    #[test]
+    fn lines_say_a_fence_an_empty_ledger_and_a_schedule_never_run() {
+        let mut status = status();
+        status.serving = false;
+        status.fenced = Some(Fenced {
+            since: "2026-12-01T08:00:00Z".to_owned(),
+        });
+        status.ledger = LedgerStatus {
+            lines: 0,
+            chain_head: None,
+        };
+        status.replay = ReplayStatus {
+            total: 0,
+            bad: 0,
+            versions: std::collections::BTreeMap::new(),
+        };
+        status.schedule.last_run = None;
+        let text = lines(&hello(), Path::new("/run/s.sock"), &status);
+        for line in [
+            "teamd:    not serving, pid 7",
+            "fenced:   since 2026-12-01T08:00:00Z\n",
+            "ledger:   0 lines, no chain head\n",
+            "replay:   0 events, 0 bad, no versions\n",
+            "schedule: never run\n",
+        ] {
+            assert!(text.contains(line), "{line}: {text}");
+        }
+        status.schedule = ScheduleStatus {
+            last_run: Some("2026-12-02T09:00:00Z".to_owned()),
+            last_exit: None,
+        };
+        assert!(
+            lines(&hello(), Path::new("/run/s.sock"), &status)
+                .contains("schedule: last run 2026-12-02T09:00:00Z, no exit yet\n")
+        );
+    }
+}
