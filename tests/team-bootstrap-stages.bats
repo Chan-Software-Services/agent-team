@@ -408,7 +408,7 @@ history_reason() {
   echo "$TEAM_HOME shares no history with origin's dev, so its history was rewritten since it was cloned (the records rewrite of 2026-10-28, say), and nothing should read or pull it"
 }
 history_fix() {
-  echo "re-clone it, keeping this one aside, as sops/records-rewrite.md step 10 says: mv $TEAM_HOME $TEAM_HOME.pre-rewrite, a fresh clone of dev with lease added, its records guard, and the ignored files carried over; never git pull into this clone"
+  echo "re-clone it, keeping this one aside, as sops/records-rewrite.md step 10 says: mv $TEAM_HOME $TEAM_HOME.pre-rewrite, a fresh clone of dev with lease added, its records guard, team-bootstrap --stage machine, and the ignored files carried over; never git pull into this clone"
 }
 
 @test "machine: the team home is fetched and the doctor asked for its history line alone; no common history stops the run as Daniel's re-clone, before any later stage" {
