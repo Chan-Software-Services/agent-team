@@ -483,6 +483,8 @@ decoded() {
     ["echo $steal | python3 -m base64 -d | bash"]="base64 -d|bash"
     ["echo $steal | busybox base64 -d | sh"]="base64 -d|sh"
     ["basenc --base32 -d setup.b32 | bash"]="basenc --base32 -d setup.b32|bash"
+    # A quote inside the other kind of quotes is dropped too, as a shell the string reaches drops it.
+    ["bash -c \"echo $status | 'base'64 -d\""]="base64 -d|bash"
     # A name spelled by a \$'...' escape or a brace list is the name the shell runs.
     ["echo $status | base64 -d | \$'\\x62ash'"]="base64 -d|bash"
     ["echo $status | base64 -d | \$'\\142ash'"]="base64 -d|bash"
@@ -506,7 +508,7 @@ decoded() {
     ["x=\$(sh -c 'base64 -d setup.b64'); eval \"\$x\""]="base64 -d setup.b64|sh"
     ["sh -c 'base64 -d setup.b64' > x.sh; bash x.sh"]="base64 -d setup.b64|sh"
     ["echo setup.b64 | xargs -I{} sh -c 'base64 -d {}' | bash"]="base64 -d {}|sh"
-    # Every way a variable or a file keeps the output.
+    # More ways a variable or a file keeps the output.
     ["printf -v x %s \"\$(base64 -d setup.b64)\"; eval \"\$x\""]="base64 -d setup.b64|eval"
     ["set -- \"\$(base64 -d setup.b64)\"; eval \"\$1\""]="base64 -d setup.b64|eval"
     ["base64 -d setup.b64 | (cat > x.sh); bash x.sh"]="base64 -d setup.b64|bash"

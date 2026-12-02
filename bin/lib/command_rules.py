@@ -1043,7 +1043,7 @@ def plain_text(text):
         elif top == "'":
             if c == "'":
                 stack.pop()
-            elif c != "\\":
+            elif c not in '"\\':
                 add(c, k, True)
             k += 1
         elif c == "\\":
@@ -1066,7 +1066,7 @@ def plain_text(text):
         elif top == '"':
             if c == '"':
                 stack.pop()
-            else:
+            elif c != "'":
                 add(c, k, True)
             k += 1
         elif c == "'":
