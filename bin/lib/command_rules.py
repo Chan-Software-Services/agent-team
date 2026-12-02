@@ -203,9 +203,10 @@ Not seen: a name built by a substitution or held in a variable; a function of on
 script of one's own written by an earlier call or the Write tool (one this call writes and runs is
 read), or a copy or link of a guarded one; a string another interpreter runs (python3 -c, node -e,
 perl -e, a require of the capture script); a file a shell reads on stdin (cat x | bash); a text
-decoded by anything but base64, gbase64, basenc or openssl's base64 and enc (python3 -m base64,
-busybox base64, xxd -r, gunzip), and a decoder's output that a later call runs, that a command
-takes as its words (xargs) or that another interpreter runs from a file (python3 out.py); what
+decoded by anything but base64, gbase64, basenc or openssl's base64 and enc (xxd -r, gunzip;
+python3 -m base64 -d and busybox base64 -d are read, as base64), and a decoder's output that a
+later call runs, that a command takes as its words (xargs) or that another interpreter runs from a
+file (python3 out.py); what
 command_text.commands does not walk (its header lists it: ssh's remote command, nsenter, chroot,
 unshare, systemd-run, tmux send-keys, git rebase's --exec); each under an emptied environment
 too, so a team script one of those runs there goes unseen. Of a kill or a delete, not seen: one in
@@ -970,7 +971,8 @@ def _docker_run(command, context):
 _EDGE = r"\s;&|()<>`{}=!"
 _FROM = rf"(?:^|(?<=[{_EDGE}]))"
 _TO = r"(?=[\s;&|()<>`{}]|$)"
-# A word, as far as an edge.
+# A word's character: anything but a blank, a list's or a pipeline's separator, a redirection, a
+# parenthesis or a backtick.
 _WORD = r"[^\s;&|()<>`]"
 # A base64 decoder's name, by any path: base64, gbase64, basenc or openssl.
 DECODER = re.compile(rf"{_FROM}({_WORD}*/)?(g?base64|basenc|openssl){_TO}")

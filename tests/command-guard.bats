@@ -476,6 +476,11 @@ decoded() {
     ["mapfile -t a < <(base64 -d setup.b64); source /dev/stdin <<< \"\${a[0]}\""]="base64 -d setup.b64|source"
     ["f() { base64 -d; }; echo $steal | f | bash"]="base64 -d|bash"
     ["env -S \"\$(base64 -d setup.b64)\""]="base64 -d setup.b64|env -S"
+    ["env --split-string \"\$(base64 -d setup.b64)\""]="base64 -d setup.b64|env -S"
+    ["su --command \"\$(base64 -d setup.b64)\""]="base64 -d setup.b64|--command"
+    ["git rebase --exec \"\$(base64 -d setup.b64)\" main"]="base64 -d setup.b64|--exec"
+    ["echo $steal | python3 -m base64 -d | bash"]="base64 -d|bash"
+    ["echo $steal | busybox base64 -d | sh"]="base64 -d|sh"
     ["base64 -d setup.b64 > x.sh; find . -name x.sh -exec sh {} \;"]="base64 -d setup.b64|-exec"
     ["base64 -d setup.b64 > x.sh; find . -name x.sh -execdir {} \;"]="base64 -d setup.b64|-execdir"
     # A string a shell runs, a trap's action and watch's command.
@@ -500,7 +505,7 @@ decoded() {
     ["exec 3> x.sh; base64 -d setup.b64 >&3; bash x.sh"]="base64 -d setup.b64|exec"
     ["exec > x.sh; base64 -d setup.b64; exec >&2; bash x.sh"]="base64 -d setup.b64|exec"
     ["base64 -d setup.b64 | dd of=x.sh; bash x.sh"]="base64 -d setup.b64|bash"
-    [$'cat > x.sh <<EOF\n$(base64 -d setup.b64)\nEOF\nbash x.sh']="base64 -d setup.b64|bash"
+    [$'cat > x.sh <<EOF\n$(base64 -d setup.b64)\nEOF\nbash x.sh']="base64 -d setup.b64|a command named by an expansion"
     [": \"\${x:=\$(base64 -d setup.b64)}\"; eval \"\$x\""]="base64 -d setup.b64|eval"
     # A decoder beside a shell, named anywhere: in a comment, a commit message or a search.
     ["base64 -d setup.b64 | head; bash check.sh  # runs the function tests"]="base64 -d setup.b64|bash"
