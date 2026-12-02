@@ -179,7 +179,7 @@ content-scan checks: arguments, input, secrets; refused at secrets:github-token.
   AGENT_TEAM_ROLE=reviewer AGENT_TEAM_TASK=T7 run_bin -1 --separate-stderr team-review-comment "$url" "$dir/leak.md"
   assert_equal "${stderr_lines[-1]}" "content-scan checks: arguments, input, secrets; refused at secrets:github-token."
   assert_equal "$(stub_calls gh)" ""
-  assert_equal "$(jq -c 'select(.event == "denied") | del(.ts)' "$TEAM_HOME/ledger.jsonl")" \
+  assert_equal "$(jq -c 'select(.event == "denied") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
     '{"task":"T7","event":"denied","role":"reviewer","what":"team-review-comment","why":"content-scan refused at secrets:github-token"}'
 
   # The same comment without the token posts.

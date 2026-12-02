@@ -114,7 +114,7 @@ EOF
   assert_equal "$(tail -n 2 <<<"$stderr")" "Blocked: the post holds a real-data marker of project conventioner (vendor-1); refer to the record by an id or a count instead, and post again.
 content-scan checks: arguments, input, secrets, owner, real-data; refused at real-data:conventioner."
   assert_equal "$(stub_calls curl)" ""
-  assert_equal "$(jq -c 'select(.task == "T7" and .event != "opened") | del(.ts)' "$TEAM_HOME/ledger.jsonl")" \
+  assert_equal "$(jq -c 'select(.task == "T7" and .event != "opened") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
     '{"task":"T7","event":"denied","role":"owner","what":"team-thread","why":"content-scan refused at real-data:conventioner"}'
 
   # The name as sent is what is scanned: a marker past the cut at 100 characters is never sent.

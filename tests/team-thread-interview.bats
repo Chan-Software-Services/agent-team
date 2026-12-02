@@ -274,7 +274,7 @@ topic_opened() {
   assert_equal "$(tail -n 2 <<<"$stderr")" "Blocked: the post holds one of the owner's details (name of ~/.config/agent-team/owner-details.json); take it out and post again.
 content-scan checks: arguments, input, secrets, owner; refused at owner:name."
   assert_equal "$(stub_calls curl)" ""
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts)')" \
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
     '{"task":"T7","event":"denied","role":"owner","what":"team-thread","why":"content-scan refused at owner:name"}'
   assert_equal "$(grep -c interview-thread "$TEAM_HOME/ledger.jsonl")" 0
   [[ ! -e $TEAM_HOME/waiting.md ]]
