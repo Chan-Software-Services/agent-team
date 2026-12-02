@@ -465,8 +465,9 @@
 # reports a problem, the same line: a failed step, a warning, a failed or refused probe and each
 # run's line of an outage, a lease not checked or not renewed, a failed post, a skipped or timed-out
 # run; kept 30 days, the older lines dropped once a run), heartbeat.lock (one run at a time),
-# withheld-alerts.log (each post's text the content scan withheld, mode 600, bin/lib/alert-scan.sh's,
-# which the sessions' settings deny them and the owner reads in their own terminal),
+# withheld-alerts.log (each post's text the content scan withheld, mode 600,
+# bin/lib/alert-scan.sh's, which the worker, coordinator and assistant settings deny them and the
+# owner reads in their own terminal),
 # offline ({since}: GitHub unreachable since the UTC time, the hold; read by team-lease status, the
 # fence hook, the doctor and the session digest; whether #coordinator was told is the offline
 # notice's), and on macOS heartbeat.err, the job's stderr (systemd keeps it in the journal).
