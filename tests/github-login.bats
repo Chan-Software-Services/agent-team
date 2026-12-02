@@ -208,3 +208,17 @@ worker_dir() {
   library 'printf "%s\n" "${LOGIN_VARIABLES[@]}"; echo -; owner_login_env; echo -; printf "%s\n" "${WORKER_TOKEN_SCOPES[@]}"'
   assert_equal "$output" "$(printf '%s\n' GH_CONFIG_DIR GH_TOKEN GITHUB_TOKEN - GH_CONFIG_DIR GH_TOKEN GITHUB_TOKEN - repo workflow read:org)"
 }
+
+@test "borrow_objects removes the directory it made when a step after git init fails, so the next call makes it again" {
+  local borrowed=$BATS_TEST_TMPDIR/borrowed.git
+  worker_login_off
+  git init -q "${TEAM_HOME:?}"
+  # A failed core.alternateRefsCommand, the first step after the directory is made.
+  fails_on_call git core.alternateRefsCommand
+  library "borrow_objects $borrowed; echo \"status \$?\"; [[ -d $borrowed ]] && echo left || echo removed"
+  assert_equal "$output" "$(printf '%s\n' 'status 1' removed)"
+  assert_equal "$(wc -l <"$STUB_CALLS/git.failed")" 1
+  rm "$BATS_TEST_TMPDIR/stubs/git"
+  library "borrow_objects $borrowed; echo \"status \$?\"; git --git-dir=$borrowed config core.alternateRefsCommand"
+  assert_equal "$output" "$(printf '%s\n' 'status 0' true)"
+}
