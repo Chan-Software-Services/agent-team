@@ -13,6 +13,10 @@ impl Subject for Fake {
     fn platform(root: &Path, environment: Environment) -> Result<FakePlatform, Error> {
         FakePlatform::with_environment(root, environment)
     }
+
+    fn service_platform(root: &Path) -> Result<FakePlatform, String> {
+        FakePlatform::new(root).map_err(|error| error.to_string())
+    }
 }
 
 team_platform::contract_suite!(Fake);

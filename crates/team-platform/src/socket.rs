@@ -1,1 +1,122 @@
+use std::fs::{self, DirBuilder, Permissions};
+use std::io;
+use std::os::unix::fs::{DirBuilderExt, FileTypeExt, PermissionsExt};
+use std::os::unix::net::{UnixListener as StdUnixListener, UnixStream as StdUnixStream};
+use std::path::{Path, PathBuf};
 
+use team_model::error::{Error, FileAction, Reason};
+
+use crate::files::unavailable;
+
+pub use tokio::net::{UnixListener, UnixStream};
+
+pub const SOCKET_PATH_MAX: usize = 107;
+const DIRECTORY_MODE: u32 = 0o700;
+const SOCKET_MODE: u32 = 0o600;
+
+#[derive(Debug)]
+pub struct Listener {
+    listener: StdUnixListener,
+    path: PathBuf,
+}
+
+impl Listener {
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn into_tokio(self) -> Result<UnixListener, Error> {
+        let fail = |cause: String| {
+            Error::bug(Reason::PathUnavailable {
+                action: FileAction::Listen,
+                path: self.path.clone(),
+                cause,
+            })
+        };
+        if tokio::runtime::Handle::try_current().is_err() {
+            return Err(fail("no tokio runtime is running".to_owned()));
+        }
+        self.listener
+            .set_nonblocking(true)
+            .map_err(|error| unavailable(FileAction::Listen, &self.path, &error))?;
+        UnixListener::from_std(self.listener)
+            .map_err(|error| unavailable(FileAction::Listen, &self.path, &error))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Peer {
+    pub uid: u32,
+    pub gid: u32,
+    pub pid: Option<u32>,
+}
+
+pub fn listen(path: &Path) -> Result<Listener, Error> {
+    if path.as_os_str().len() > SOCKET_PATH_MAX {
+        return Err(Error::unavailable(Reason::SocketPathTooLong(
+            path.to_path_buf(),
+        )));
+    }
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        create_directory(parent)?;
+    }
+    let listener = match StdUnixListener::bind(path) {
+        Ok(listener) => listener,
+        Err(error) if error.kind() == io::ErrorKind::AddrInUse => replace_stale(path)?,
+        Err(error) => return Err(unavailable(FileAction::Listen, path, &error)),
+    };
+    fs::set_permissions(path, Permissions::from_mode(SOCKET_MODE))
+        .map_err(|error| unavailable(FileAction::Listen, path, &error))?;
+    Ok(Listener {
+        listener,
+        path: path.to_path_buf(),
+    })
+}
+
+fn create_directory(directory: &Path) -> Result<(), Error> {
+    if directory.is_dir() {
+        return Ok(());
+    }
+    let fail = |error: io::Error| unavailable(FileAction::CreateDirectory, directory, &error);
+    DirBuilder::new()
+        .recursive(true)
+        .mode(DIRECTORY_MODE)
+        .create(directory)
+        .map_err(fail)?;
+    fs::set_permissions(directory, Permissions::from_mode(DIRECTORY_MODE)).map_err(fail)
+}
+
+fn replace_stale(path: &Path) -> Result<StdUnixListener, Error> {
+    let fail = |error: io::Error| unavailable(FileAction::Listen, path, &error);
+    let metadata = fs::symlink_metadata(path).map_err(fail)?;
+    if !metadata.file_type().is_socket() {
+        return Err(Error::unavailable(Reason::PathUnavailable {
+            action: FileAction::Listen,
+            path: path.to_path_buf(),
+            cause: "it is not a socket".to_owned(),
+        }));
+    }
+    match StdUnixStream::connect(path) {
+        Ok(_) => Err(Error::conflict(Reason::SocketServed(path.to_path_buf()))),
+        Err(error) if error.kind() == io::ErrorKind::ConnectionRefused => {
+            fs::remove_file(path).map_err(fail)?;
+            StdUnixListener::bind(path).map_err(fail)
+        }
+        Err(error) => Err(fail(error)),
+    }
+}
+
+pub fn peer(stream: &UnixStream) -> Result<Peer, Error> {
+    let credentials = stream
+        .peer_cred()
+        .map_err(|error| Error::unavailable(Reason::PeerUnreadable(error.to_string())))?;
+    Ok(Peer {
+        uid: credentials.uid(),
+        gid: credentials.gid(),
+        pid: credentials.pid().and_then(|pid| u32::try_from(pid).ok()),
+    })
+}

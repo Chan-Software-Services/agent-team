@@ -1,15 +1,26 @@
 #![forbid(unsafe_code)]
 #![cfg(target_os = "linux")]
 
+pub mod systemd;
+
 use std::env;
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::process::ExitStatus;
 use std::time::Duration;
 
+use rustix::io::Errno;
+use rustix::process::{Pid, kill_process_group};
 use team_model::error::{Error, FileAction, Reason};
 use team_platform::files::{self, unavailable};
-use team_platform::{Capabilities, Environment, LockGuard, Platform, lock};
+use team_platform::service::check_name;
+use team_platform::{
+    Capabilities, Child, Environment, Listener, LockGuard, Peer, Platform, ProcessSpec,
+    ServiceSpec, ServiceStatus, Signal, UnixStream, Watch, lock, process, socket,
+};
+
+const LINGER: &str = "/var/lib/systemd/linger";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinuxPlatform {
@@ -42,6 +53,47 @@ impl LinuxPlatform {
     #[must_use]
     pub fn environment(&self) -> &Environment {
         &self.environment
+    }
+
+    fn unit(&self, name: &str) -> Result<PathBuf, Error> {
+        check_name(name)?;
+        Ok(systemd::unit_directory(&self.environment.home).join(format!("{name}.service")))
+    }
+
+    fn installed_unit(&self, name: &str) -> Result<String, Error> {
+        if self.unit(name)?.exists() {
+            Ok(format!("{name}.service"))
+        } else {
+            Err(Error::refused(Reason::ServiceNotInstalled(name.to_owned())))
+        }
+    }
+}
+
+fn user_name() -> Option<String> {
+    let uid = rustix::process::getuid().as_raw();
+    fs::read_to_string("/etc/passwd")
+        .ok()
+        .and_then(|passwd| {
+            passwd.lines().find_map(|line| {
+                let mut fields = line.split(':');
+                let name = fields.next()?;
+                let id: u32 = fields.nth(1)?.parse().ok()?;
+                (id == uid).then(|| name.to_owned())
+            })
+        })
+        .or_else(|| env::var("USER").ok().filter(|user| !user.is_empty()))
+}
+
+fn lingers() -> bool {
+    user_name().is_some_and(|user| Path::new(LINGER).join(user).exists())
+}
+
+fn signal_number(signal: Signal) -> rustix::process::Signal {
+    match signal {
+        Signal::Hangup => rustix::process::Signal::HUP,
+        Signal::Interrupt => rustix::process::Signal::INT,
+        Signal::Terminate => rustix::process::Signal::TERM,
+        Signal::Kill => rustix::process::Signal::KILL,
     }
 }
 
@@ -107,6 +159,101 @@ impl Platform for LinuxPlatform {
     }
 
     fn capabilities(&self) -> Capabilities {
-        Capabilities::ALL
+        Capabilities {
+            service_survives_logout: lingers(),
+            ..Capabilities::ALL
+        }
+    }
+
+    fn service_install(&self, spec: &ServiceSpec) -> Result<(), Error> {
+        let text = systemd::unit_file(spec)?;
+        let path = self.unit(&spec.name)?;
+        let directory = systemd::unit_directory(&self.environment.home);
+        fs::create_dir_all(&directory)
+            .map_err(|error| unavailable(FileAction::CreateDirectory, &directory, &error))?;
+        self.replace_atomically(&path, text.as_bytes())?;
+        systemd::systemctl(&["daemon-reload"])?;
+        systemd::systemctl(&["enable", &format!("{}.service", spec.name)]).map(drop)
+    }
+
+    fn service_uninstall(&self, name: &str) -> Result<(), Error> {
+        let path = self.unit(name)?;
+        if !path.exists() {
+            return Ok(());
+        }
+        systemd::systemctl(&["disable", "--now", &format!("{name}.service")])?;
+        fs::remove_file(&path).map_err(|error| unavailable(FileAction::Remove, &path, &error))?;
+        systemd::systemctl(&["daemon-reload"]).map(drop)
+    }
+
+    fn service_start(&self, name: &str) -> Result<(), Error> {
+        systemd::systemctl(&["start", &self.installed_unit(name)?]).map(drop)
+    }
+
+    fn service_stop(&self, name: &str) -> Result<(), Error> {
+        systemd::systemctl(&["stop", &self.installed_unit(name)?]).map(drop)
+    }
+
+    fn service_restart(&self, name: &str) -> Result<(), Error> {
+        systemd::systemctl(&["restart", &self.installed_unit(name)?]).map(drop)
+    }
+
+    fn service_status(&self, name: &str) -> Result<ServiceStatus, Error> {
+        if !self.unit(name)?.exists() {
+            return Ok(ServiceStatus::NOT_INSTALLED);
+        }
+        let shown = systemd::systemctl(&[
+            "show",
+            &format!("{name}.service"),
+            "-p",
+            "LoadState,ActiveState,MainPID,ActiveEnterTimestamp",
+            "--timestamp=unix",
+        ])?;
+        Ok(systemd::parse_status(&shown))
+    }
+
+    fn listen(&self, path: &Path) -> Result<Listener, Error> {
+        socket::listen(path)
+    }
+
+    fn peer(&self, stream: &UnixStream) -> Result<Peer, Error> {
+        socket::peer(stream)
+    }
+
+    fn spawn(&self, spec: &ProcessSpec) -> Result<Child, Error> {
+        process::spawn(spec)
+    }
+
+    fn signal(&self, child: &Child, signal: Signal) -> Result<(), Error> {
+        let Some(group) = child.group() else {
+            return Ok(());
+        };
+        let failed = |cause: String| {
+            Error::unavailable(Reason::SignalFailed {
+                group,
+                signal: signal.name().to_owned(),
+                cause,
+            })
+        };
+        let pid = i32::try_from(group)
+            .ok()
+            .and_then(Pid::from_raw)
+            .ok_or_else(|| failed("it is not a process id".to_owned()))?;
+        match kill_process_group(pid, signal_number(signal)) {
+            Ok(()) | Err(Errno::SRCH) => Ok(()),
+            Err(errno) => Err(failed(errno.to_string())),
+        }
+    }
+
+    fn wait(&self, child: &mut Child, timeout: Duration) -> Result<Option<ExitStatus>, Error> {
+        process::wait(child, timeout)
+    }
+
+    fn reap(&self, child: Child) -> Result<ExitStatus, Error> {
+        process::reap(child)
+    }
+
+    fn watch(&self, paths: &[PathBuf], interval: Duration) -> Result<Watch, Error> {
+        Ok(Watch::new(paths.to_vec(), interval))
     }
 }

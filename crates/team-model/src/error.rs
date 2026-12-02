@@ -109,6 +109,30 @@ pub enum Reason {
         id: String,
         message: String,
     },
+    SocketPathTooLong(PathBuf),
+    SocketServed(PathBuf),
+    PeerUnreadable(String),
+    SpawnFailed {
+        program: PathBuf,
+        cause: String,
+    },
+    SignalFailed {
+        group: u32,
+        signal: String,
+        cause: String,
+    },
+    WaitFailed {
+        pid: u32,
+        cause: String,
+    },
+    InvalidServiceName(String),
+    ServiceNotInstalled(String),
+    ServiceCommandFailed {
+        command: String,
+        cause: String,
+    },
+    UnitPathUnwritable(PathBuf),
+    InvalidVariableName(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -118,6 +142,8 @@ pub enum FileAction {
     Read,
     Replace,
     CreateDirectory,
+    Listen,
+    Remove,
 }
 
 impl fmt::Display for FileAction {
@@ -128,6 +154,8 @@ impl fmt::Display for FileAction {
             FileAction::Read => "read",
             FileAction::Replace => "replace",
             FileAction::CreateDirectory => "create the directory",
+            FileAction::Listen => "listen on",
+            FileAction::Remove => "remove",
         })
     }
 }
@@ -192,6 +220,17 @@ impl Reason {
             Reason::TeamdUnreachable { .. } => "teamd_unreachable",
             Reason::TeamdAnswerUnreadable { .. } => "teamd_answer_unreadable",
             Reason::Remote { id, .. } => id,
+            Reason::SocketPathTooLong(..) => "socket_path_too_long",
+            Reason::SocketServed(..) => "socket_served",
+            Reason::PeerUnreadable(..) => "peer_unreadable",
+            Reason::SpawnFailed { .. } => "spawn_failed",
+            Reason::SignalFailed { .. } => "signal_failed",
+            Reason::WaitFailed { .. } => "wait_failed",
+            Reason::InvalidServiceName(..) => "invalid_service_name",
+            Reason::ServiceNotInstalled(..) => "service_not_installed",
+            Reason::ServiceCommandFailed { .. } => "service_command_failed",
+            Reason::UnitPathUnwritable(..) => "unit_path_unwritable",
+            Reason::InvalidVariableName(..) => "invalid_variable_name",
         }
     }
 }
@@ -382,6 +421,53 @@ impl fmt::Display for Reason {
                 socket.display()
             ),
             Reason::Remote { message, .. } => formatter.write_str(message),
+            Reason::SocketPathTooLong(path) => write!(
+                formatter,
+                "the socket path {} is longer than a Unix socket takes (107 bytes)",
+                path.display()
+            ),
+            Reason::SocketServed(path) => write!(
+                formatter,
+                "a process already answers on the socket {}",
+                path.display()
+            ),
+            Reason::PeerUnreadable(cause) => write!(
+                formatter,
+                "could not read the socket peer's credentials: {cause}"
+            ),
+            Reason::SpawnFailed { program, cause } => {
+                write!(formatter, "could not start {}: {cause}", program.display())
+            }
+            Reason::SignalFailed {
+                group,
+                signal,
+                cause,
+            } => write!(
+                formatter,
+                "could not send SIG{signal} to process group {group}: {cause}"
+            ),
+            Reason::WaitFailed { pid, cause } => {
+                write!(formatter, "could not wait for process {pid}: {cause}")
+            }
+            Reason::InvalidServiceName(name) => write!(
+                formatter,
+                "'{name}' is not a service name, which is letters, digits, '-', '_' and '.', not starting with '.'"
+            ),
+            Reason::ServiceNotInstalled(name) => {
+                write!(formatter, "no service named {name} is installed")
+            }
+            Reason::ServiceCommandFailed { command, cause } => {
+                write!(formatter, "{command} failed: {cause}")
+            }
+            Reason::UnitPathUnwritable(path) => write!(
+                formatter,
+                "the path {} cannot go in a unit file, which takes an absolute UTF-8 path with no control character and no trailing space or backslash",
+                path.display()
+            ),
+            Reason::InvalidVariableName(name) => write!(
+                formatter,
+                "'{name}' is not an environment variable name, which is letters, digits and '_', not starting with a digit"
+            ),
         }
     }
 }
@@ -443,11 +529,23 @@ mod tests {
             FileAction::Read,
             FileAction::Replace,
             FileAction::CreateDirectory,
+            FileAction::Listen,
+            FileAction::Remove,
         ]
         .iter()
         .map(ToString::to_string)
         .collect();
-        assert_eq!(words, ["lock", "read", "replace", "create the directory"]);
+        assert_eq!(
+            words,
+            [
+                "lock",
+                "read",
+                "replace",
+                "create the directory",
+                "listen on",
+                "remove"
+            ]
+        );
     }
 
     #[test]
@@ -705,6 +803,63 @@ mod tests {
                     message: "words a newer teamd says".to_owned(),
                 },
                 "words a newer teamd says",
+            ),
+            (
+                Reason::SocketPathTooLong(PathBuf::from("/run/user/1000/agent-team/teamd.sock")),
+                "the socket path /run/user/1000/agent-team/teamd.sock is longer than a Unix socket takes (107 bytes)",
+            ),
+            (
+                Reason::SocketServed(PathBuf::from("/run/user/1000/agent-team/teamd.sock")),
+                "a process already answers on the socket /run/user/1000/agent-team/teamd.sock",
+            ),
+            (
+                Reason::PeerUnreadable("Bad file descriptor (os error 9)".to_owned()),
+                "could not read the socket peer's credentials: Bad file descriptor (os error 9)",
+            ),
+            (
+                Reason::SpawnFailed {
+                    program: PathBuf::from("/usr/bin/claude"),
+                    cause: "No such file or directory (os error 2)".to_owned(),
+                },
+                "could not start /usr/bin/claude: No such file or directory (os error 2)",
+            ),
+            (
+                Reason::SignalFailed {
+                    group: 4242,
+                    signal: "TERM".to_owned(),
+                    cause: "Operation not permitted (os error 1)".to_owned(),
+                },
+                "could not send SIGTERM to process group 4242: Operation not permitted (os error 1)",
+            ),
+            (
+                Reason::WaitFailed {
+                    pid: 4242,
+                    cause: "No child processes (os error 10)".to_owned(),
+                },
+                "could not wait for process 4242: No child processes (os error 10)",
+            ),
+            (
+                Reason::InvalidServiceName("../x".to_owned()),
+                "'../x' is not a service name, which is letters, digits, '-', '_' and '.', not starting with '.'",
+            ),
+            (
+                Reason::ServiceNotInstalled("agent-team".to_owned()),
+                "no service named agent-team is installed",
+            ),
+            (
+                Reason::ServiceCommandFailed {
+                    command: "systemctl --user start agent-team".to_owned(),
+                    cause: "Failed to connect to bus: No medium found".to_owned(),
+                },
+                "systemctl --user start agent-team failed: Failed to connect to bus: No medium found",
+            ),
+            (
+                Reason::UnitPathUnwritable(PathBuf::from("opt/teamd")),
+                "the path opt/teamd cannot go in a unit file, which takes an absolute UTF-8 path with no control character and no trailing space or backslash",
+            ),
+            (
+                Reason::InvalidVariableName("TEAM-HOME".to_owned()),
+                "'TEAM-HOME' is not an environment variable name, which is letters, digits and '_', not starting with a digit",
             ),
         ];
         let mut ids = std::collections::BTreeMap::new();
