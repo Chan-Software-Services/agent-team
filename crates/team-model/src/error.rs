@@ -92,6 +92,15 @@ pub enum Reason {
         verb: Verb,
     },
     TeamdNotRunning(PathBuf),
+    TeamdAlreadyServes {
+        home: PathBuf,
+        pid: String,
+    },
+    MachineFenced {
+        machine: String,
+        since: String,
+    },
+    PeerNotTeamdUser(String),
     TeamdServesOtherHome {
         socket: PathBuf,
         serves: PathBuf,
@@ -245,6 +254,9 @@ impl Reason {
             Reason::NotBuiltYet(..) => "not_built_yet",
             Reason::VerbNotGranted { .. } => "verb_not_granted",
             Reason::TeamdNotRunning(..) => "teamd_not_running",
+            Reason::TeamdAlreadyServes { .. } => "teamd_already_serves",
+            Reason::MachineFenced { .. } => "machine_fenced",
+            Reason::PeerNotTeamdUser(..) => "peer_not_teamd_user",
             Reason::TeamdServesOtherHome { .. } => "teamd_serves_other_home",
             Reason::TeamdUnreachable { .. } => "teamd_unreachable",
             Reason::TeamdAnswerUnreadable { .. } => "teamd_answer_unreadable",
@@ -440,6 +452,18 @@ impl fmt::Display for Reason {
                 "teamd is not running for {}: teamd service start, or team-timers enable to install it",
                 home.display()
             ),
+            Reason::TeamdAlreadyServes { home, pid } => write!(
+                formatter,
+                "another teamd serves {} (pid {pid})",
+                home.display()
+            ),
+            Reason::MachineFenced { machine, since } => write!(
+                formatter,
+                "{machine} is fenced since {since}: teamd appends nothing until a take clears the fence"
+            ),
+            Reason::PeerNotTeamdUser(user) => {
+                write!(formatter, "the teamd API answers only {user}")
+            }
             Reason::TeamdServesOtherHome {
                 socket,
                 serves,
@@ -866,6 +890,24 @@ mod tests {
             (
                 Reason::TeamdNotRunning(PathBuf::from("/h/records")),
                 "teamd is not running for /h/records: teamd service start, or team-timers enable to install it",
+            ),
+            (
+                Reason::TeamdAlreadyServes {
+                    home: PathBuf::from("/h/records"),
+                    pid: "4242".to_owned(),
+                },
+                "another teamd serves /h/records (pid 4242)",
+            ),
+            (
+                Reason::MachineFenced {
+                    machine: "laptop".to_owned(),
+                    since: "2026-12-01T00:00:00Z".to_owned(),
+                },
+                "laptop is fenced since 2026-12-01T00:00:00Z: teamd appends nothing until a take clears the fence",
+            ),
+            (
+                Reason::PeerNotTeamdUser("daniel".to_owned()),
+                "the teamd API answers only daniel",
             ),
             (
                 Reason::TeamdServesOtherHome {

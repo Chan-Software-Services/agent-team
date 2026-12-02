@@ -106,7 +106,7 @@ pub fn compact(value: &Value) -> String {
     }
 }
 
-fn one_object(input: &str) -> Result<Map<String, Value>, Error> {
+pub(crate) fn one_object(input: &str) -> Result<Map<String, Value>, Error> {
     let shown = input.strip_suffix('\n').unwrap_or(input).to_owned();
     let mut objects = Vec::new();
     for value in serde_json::Deserializer::from_str(input).into_iter::<Value>() {
@@ -134,7 +134,7 @@ fn holds(line: &[u8], text: &[u8]) -> bool {
     !text.is_empty() && line.windows(text.len()).any(|window| window == text)
 }
 
-fn not_newer(number: usize, line: &Value) -> Result<(), Error> {
+pub(crate) fn not_newer(number: usize, line: &Value) -> Result<(), Error> {
     match line.get("v").and_then(Value::as_u64) {
         Some(version) if version > CURRENT_VERSION => {
             Err(Error::unavailable(Reason::NewerSchema {
@@ -186,7 +186,7 @@ pub fn append(
     if !problems.is_empty() {
         return Err(Error::refused(Reason::EventRefused(problems)));
     }
-    let Value::Object(mut object) = event else {
+    let Value::Object(object) = event else {
         return Err(Error::refused(Reason::NotAJsonObject(input.to_owned())));
     };
     let task = text_of(&object, "task").to_owned();
@@ -224,9 +224,7 @@ pub fn append(
         Some(bytes) => prev_of_whole(&bytes)?,
         None => prev_from_tail(platform, &ledger, &failed)?,
     };
-    object.insert("v".to_owned(), Value::from(CURRENT_VERSION));
-    object.insert("prev".to_owned(), Value::from(prev));
-    let line = compact(&Value::Object(object));
+    let line = chained_line(object, prev);
     platform
         .append_line(&ledger, line.as_bytes())
         .map_err(&failed)?;
@@ -237,6 +235,12 @@ pub fn append(
         kind,
         warnings,
     })
+}
+
+pub(crate) fn chained_line(mut object: Map<String, Value>, prev: String) -> String {
+    object.insert("v".to_owned(), Value::from(CURRENT_VERSION));
+    object.insert("prev".to_owned(), Value::from(prev));
+    compact(&Value::Object(object))
 }
 
 fn lifecycle_problems(ledger: &[u8], object: &Map<String, Value>) -> Result<Vec<String>, Error> {
@@ -258,7 +262,7 @@ fn lifecycle_problems(ledger: &[u8], object: &Map<String, Value>) -> Result<Vec<
     Ok(TABLE.transition_problems(&events, &Value::Object(object.clone())))
 }
 
-fn torn(ledger: &[u8]) -> Result<(), Error> {
+pub(crate) fn torn(ledger: &[u8]) -> Result<(), Error> {
     if ledger.is_empty() || ledger.ends_with(b"\n") {
         return Ok(());
     }
@@ -335,7 +339,7 @@ pub fn check(writer: &str, inputs: &str) -> Result<Vec<String>, Error> {
     Ok(checked)
 }
 
-fn read_ledger(platform: &dyn Platform, path: &Path) -> Result<Vec<u8>, Error> {
+pub(crate) fn read_ledger(platform: &dyn Platform, path: &Path) -> Result<Vec<u8>, Error> {
     platform.read(path)?.ok_or_else(|| {
         Error::unavailable(Reason::PathUnavailable {
             action: FileAction::Read,
