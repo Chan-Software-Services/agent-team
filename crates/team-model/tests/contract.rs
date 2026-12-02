@@ -147,7 +147,12 @@ fn a_kinds_writer_keeps_its_wire_form_one_name_or_a_list() {
     assert_eq!(writer("waiting"), Some(Writers::List(&["team-log"])));
     assert_eq!(
         writer("denied"),
-        Some(Writers::List(&["team-log", "denial-log"]))
+        Some(Writers::List(&[
+            "team-log",
+            "denial-log",
+            "content-scan",
+            "reply-scan"
+        ]))
     );
     assert_eq!(
         CONTRACT.kind("waiting").map(KindSpec::writers),
