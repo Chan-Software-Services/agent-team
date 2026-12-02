@@ -318,6 +318,7 @@ toolkits = []
 provider = "git"
 slots = ["slots/agent-team/1"]
 TOML
+  scan_values_empty
   default_word
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(merged_events | jq -r '[.project, .approval] | join(" ")')" "proj default"
@@ -367,6 +368,7 @@ toolkits = []
 provider = "git"
 slots = ["slots/lib/1"]
 TOML
+  scan_values_empty
   run_bin -0 team-merge T14
   assert_equal "$(merged_events | jq -r '[.approval, .branch] | join(" ")')" "default feat/T14-tooling"
 }

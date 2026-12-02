@@ -203,8 +203,8 @@ worker_dir() {
   assert_equal "$(cat "$STUB_CALLS/gh.env")" 'GH_CONFIG_DIR=<unset> GH_TOKEN=<unset> GITHUB_TOKEN=<unset>'
 }
 
-@test "the login variables are the owner login's names, and the token's scopes are repo and workflow" {
+@test "the login variables are the owner login's names, and the token's scopes are repo, workflow and read:org" {
   worker_login_off
   library 'printf "%s\n" "${LOGIN_VARIABLES[@]}"; echo -; owner_login_env; echo -; printf "%s\n" "${WORKER_TOKEN_SCOPES[@]}"'
-  assert_equal "$output" "$(printf '%s\n' GH_CONFIG_DIR GH_TOKEN GITHUB_TOKEN - GH_CONFIG_DIR GH_TOKEN GITHUB_TOKEN - repo workflow)"
+  assert_equal "$output" "$(printf '%s\n' GH_CONFIG_DIR GH_TOKEN GITHUB_TOKEN - GH_CONFIG_DIR GH_TOKEN GITHUB_TOKEN - repo workflow read:org)"
 }

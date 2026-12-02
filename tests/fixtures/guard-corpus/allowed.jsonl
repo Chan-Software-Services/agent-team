@@ -121,9 +121,9 @@
 {"roles": ["builder", "planner", "topic", "reviewer"], "tool": "Grep", "input": {"pattern": "widget_count\\(", "glob": "*.bats", "output_mode": "files_with_matches"}, "local": true}
 {"roles": ["builder", "planner", "topic", "reviewer"], "tool": "Glob", "input": {"pattern": "tests/*widget*.bats"}, "local": true}
 {"roles": ["builder", "planner", "topic", "reviewer"], "tool": "Glob", "input": {"pattern": "@WORKTREE@/.scratch/task/tickets/*.md"}, "local": true}
-{"roles": ["ops"], "tool": "mcp__prod-read__find", "input": {"database": "app", "collection": "boxes", "filter": {"status": "open"}, "limit": 5}, "local": true}
-{"roles": ["ops"], "tool": "mcp__prod-read__aggregate", "input": {"database": "app", "collection": "labels", "pipeline": [{"$group": {"_id": "$status", "n": {"$sum": 1}}}]}, "local": true}
-{"roles": ["ops"], "tool": "mcp__prod-write__update-one", "input": {"database": "app", "collection": "boxes", "filter": {"slug": "box-12"}, "update": {"$set": {"status": "closed"}}}, "local": true}
+{"roles": ["ops"], "tool": "mcp__prod-read__find", "input": {"connectionId": "preconfigured", "database": "app", "collection": "boxes", "filter": {"status": "open"}, "limit": 5}, "local": true}
+{"roles": ["ops"], "tool": "mcp__prod-read__aggregate", "input": {"connectionId": "preconfigured", "database": "app", "collection": "labels", "pipeline": [{"$group": {"_id": "$status", "n": {"$sum": 1}}}]}, "local": true}
+{"roles": ["ops"], "tool": "mcp__prod-write__update-one", "input": {"connectionId": "preconfigured", "database": "app", "collection": "boxes", "filter": {"slug": "box-12"}, "update": {"$set": {"status": "closed"}}}, "local": true}
 {"roles": ["ops"], "tool": "mcp__vercel-read__list-deployments", "input": {"project": "back-end", "limit": 5}, "local": true}
 {"roles": ["assistant-read"], "tool": "mcp__prod-read__count", "input": {"connectionId": "preconfigured", "database": "app", "collection": "boxes", "query": {"status": "open"}}, "local": true}
 {"roles": ["assistant-read"], "tool": "mcp__vercel-read__list-env-names", "input": {"project": "back-end", "expect": ["WIDGET_API_URL"]}, "local": true}

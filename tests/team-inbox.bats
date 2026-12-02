@@ -25,6 +25,8 @@ log_events() {
 
 setup() {
   sandbox
+  # The registry and the content scanner's values files, so a post gets past the scan.
+  scan_registry
   inbox_discord
   state=$HOME/.local/state/agent-team/$STATE
 }
@@ -678,6 +680,53 @@ Resources: manual, full (90%): no reading of the machine's load yet, so no budge
   post_foot "$(posted_shown | tail -n 1)"
 }
 
+@test "--post the content scanner refuses posts no message and records no post, its checks line last; a plain run scans nothing" {
+  inbox_guild_kept
+  echo '{"schema": "team-real-data-markers/1", "markers": [{"id": "vendor-1", "kind": "text", "value": "Larkspur Catering"}]}' \
+    >"$TEAM_HOME/projects/conventioner/real-data-markers.json"
+  opened T3 "Three" >>"$TEAM_HOME/ledger.jsonl"
+  log_events '{"task":"T3","event":"thread","discord_thread":"3333"}' \
+    '{"task":"T3","event":"asked","id":"void","text":"Void the order of Larkspur Catering?","discord_message":"1564000000000000003"}'
+  run_bin -1 --separate-stderr team-inbox --post
+  assert_equal "$output" "wrote waiting.md: 1 item"
+  assert_equal "$(tail -n 2 <<<"$stderr")" "Blocked: the post holds a real-data marker of project conventioner (vendor-1); refer to the record by an id or a count instead, and post again.
+content-scan checks: arguments, input, secrets, owner, real-data; refused at real-data:conventioner."
+  assert_equal "$(inbox_calls)" ""
+  assert_equal "$(jq -c .posted "$TEAM_HOME/waiting.json")" null
+  # A post names no task, so nothing is logged.
+  assert_equal "$(jq -c 'select(.event == "denied")' "$TEAM_HOME/ledger.jsonl")" ""
+
+  # A plain run posts nothing and scans nothing, even with no owner's details to scan with.
+  rm "$HOME/.config/agent-team/owner-details.json"
+  run_bin -0 --separate-stderr team-inbox
+  assert_equal "$output" "wrote waiting.md: 1 item"
+  assert_equal "$stderr" ""
+  run_bin -1 --separate-stderr team-inbox --post
+  assert_equal "${stderr_lines[-1]}" "content-scan checks: arguments, input, secrets, owner; could not decide at owner."
+  assert_equal "$(inbox_calls)" ""
+}
+
+@test "--post scans the whole post once, its resources and foot lines included, before the first of several messages" {
+  local n
+  inbox_guild_kept
+  opened T3 "Three" >>"$TEAM_HOME/ledger.jsonl"
+  log_events '{"task":"T3","event":"thread","discord_thread":"3333"}'
+  for n in $(seq 1 30); do
+    log_events "$(jq -nc --arg id "q$n" --arg text "$(printf "Question $n %.0s" {1..20})" \
+      '{task: "T3", event: "asked", id: $id, text: $text, discord_message: "1564000000000000001"}')"
+  done
+  # The resources line is no line of waiting.md: a marker in it, through the level's reading, is
+  # refused before the first message goes.
+  echo '{"schema": "team-real-data-markers/1", "markers": [{"id": "budget", "kind": "text", "value": "no reading of the machine"}]}' \
+    >"$TEAM_HOME/projects/conventioner/real-data-markers.json"
+  run_bin -1 --separate-stderr team-inbox --post
+  assert_equal "${stderr_lines[-1]}" "content-scan checks: arguments, input, secrets, owner, real-data; refused at real-data:conventioner."
+  assert_equal "$(inbox_calls)" ""
+  scan_values_empty
+  run_bin -0 team-inbox --post
+  assert_equal "$(inbox_calls | grep -c POST)" 5
+}
+
 @test "--post retires the old message too, after it writes the list and before it posts" {
   inbox_kept
   run_bin -0 team-inbox --post
@@ -935,9 +984,11 @@ $RANKED"
   assert_equal "$(find "$TEAM_HOME" -maxdepth 1 -name '.waiting*')" ""
 }
 
-# A registry of proj, conv and agent-team, the team's own project.
+# A registry of proj, conv and agent-team, the team's own project, in place of the setup's, with the
+# content scanner's values files for it.
 registry() {
   local name
+  rm "$TEAM_HOME/projects.toml"
   for name in proj conv agent-team; do
     cat >>"$TEAM_HOME/projects.toml" <<TOML
 [$name]
@@ -957,6 +1008,7 @@ slots = ["slots/$name/1"]
 
 TOML
   done
+  scan_values_empty
 }
 
 # Task <task> of <project>, its PR <n> in that project's repo reviewed and passed, ready to merge.
@@ -1158,6 +1210,7 @@ $RANKED"
 }
 
 @test "with an approved plan awaiting merge and the registry unreadable, every PR ready to merge is listed and stderr says why" {
+  rm "$TEAM_HOME/projects.toml"
   approved_pr T4 proj 4
   run_bin -0 --separate-stderr team-inbox
   assert_equal "$(waiting_items_shown)" "- **1** T4 Task T4: ready to merge <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)

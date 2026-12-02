@@ -28,7 +28,10 @@
 # trap (bin/lib/guard.sh), the library's one EXIT trap that runs it (bin/lib/temp-files.sh), the
 # permission settings, the role prompts,
 # the ledger contract and the lifecycle table (lifecycle.json) the ledger holds events to,
-# data-check, the records and code lists, the command guard's readers
+# data-check, the outbound content scanner (bin/lib/content-scan, its checks bin/lib/content-scan.sh,
+# its secret patterns bin/lib/content-patterns.json and the heartbeat's and uptime rounds' scan
+# bin/lib/alert-scan.sh), the records and code lists, the command
+# guard's readers
 # (command_rules.py, command_text.py, outbound.py, kill_rules.py, delete_rules.py), the session
 # records guard's table (session_records.py), the lease fence's (fence_rules.py), the kernel
 # layer's wrapper, its roots, its shell and prefix and the writer of a session's directory
@@ -58,7 +61,7 @@ secrets .*\.(pem|key|p12|pfx)
 secrets (.*/)?[^/]*(secret|credential)[^/]*
 guardrails@own bin/team-(merge|checks|heavy|review-status|ask|run-approved|worker|lease|log|project)
 guardrails@own bin/claude-(coordinator|assistant|assistant-read)
-guardrails@own bin/lib/(guarded|ledger-contract\.json|lifecycle\.json|data-check|records|code|command_rules\.py|command_text\.py|outbound\.py|kill_rules\.py|delete_rules\.py|session_records\.py|fence_rules\.py|gate-claude-settings\.json|gate-rules\.md|opencode-gate|opencode-guard\.js|confine\.py|confine-roots|confine-writes|broker_rules\.py|ledger-relay\.sh|confine-shell|confine-session)
+guardrails@own bin/lib/(guarded|ledger-contract\.json|lifecycle\.json|data-check|content-scan|content-scan\.sh|content-patterns\.json|alert-scan\.sh|records|code|command_rules\.py|command_text\.py|outbound\.py|kill_rules\.py|delete_rules\.py|session_records\.py|fence_rules\.py|gate-claude-settings\.json|gate-rules\.md|opencode-gate|opencode-guard\.js|confine\.py|confine-roots|confine-writes|broker_rules\.py|ledger-relay\.sh|confine-shell|confine-session)
 guardrails@own bin/hooks/.*
 guardrails@own settings/[^/]*\.json
 guardrails@own (coordinator|assistant|assistant-read)\.settings\.json

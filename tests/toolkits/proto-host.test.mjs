@@ -7,10 +7,11 @@
 // and moved by a second open in the same host; status, targets and stop; the runtime
 // directory's, socket's and token's modes and the token check; two opens at once, a killed
 // host, a stale start lock taken over by eight clients at once and by a client that read it
-// stale before another took it, a client that read no token before the host wrote its own, and
-// a host of another protocol; install's call of Playwright's own installer; and an engine whose
-// browser is missing. Every engine the machine has runs; under CI=true a missing one fails,
-// elsewhere it skips with its reason.
+// stale before another took it, a client that read no token before the host wrote its own, a
+// client whose status probe a stand-in host leaves unanswered past its timeout, which asks again,
+// and one refused 401, which ends at once, and a host of another protocol; install's call of
+// Playwright's own installer; and an engine whose browser is missing. Every engine the machine
+// has runs; under CI=true a missing one fails, elsewhere it skips with its reason.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
@@ -437,6 +438,69 @@ syncBuiltinESMExports();
       const result = await proto.run(args);
       assert.deepEqual([result.status, result.stderr], [1, "proto: a proto host of older code is running (protocol 0); run `proto stop`, then retry\n"], args.join(" "));
     }
+  });
+
+  // A stand-in host on the session's socket, with the token file a real one writes: it leaves
+  // the first GET /v1/status unanswered for `silentMs`, which is past the client's 5 s probe
+  // timeout, and answers every later request with a protocol-2 status, or no engines for
+  // GET /v1/targets.
+  async function standIn(t, proto, { silentMs = 6_000, listenAfterMs = 0 } = {}) {
+    mkdirSync(proto.dir, { recursive: true, mode: 0o700 });
+    writeFileSync(join(proto.dir, "token"), "stub\n", { mode: 0o600 });
+    const seen = [];
+    const stub = createServer((request, response) => {
+      seen.push(`${request.method} ${request.url}`);
+      if (request.url === "/v1/status" && seen.filter((line) => line === "GET /v1/status").length === 1) {
+        setTimeout(() => response.destroyed || response.end(), silentMs).unref();
+        return;
+      }
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify(request.url === "/v1/targets" ? { engines: [], current: null } : { protocol: 2, pid: null, window: null }));
+    });
+    t.after(() => {
+      stub.closeAllConnections();
+      return new Promise((resolve) => stub.close(resolve));
+    });
+    const listening = sleep(listenAfterMs).then(() => new Promise((resolve) => stub.listen(join(proto.dir, "host.sock"), resolve)));
+    return { seen, listening };
+  }
+
+  test("a client whose first status probe goes unanswered past its 5 s timeout asks again and is answered by the host", async (t) => {
+    const proto = protoSession(t);
+    const host = await standIn(t, proto);
+    await host.listening;
+    const result = await proto.run(["status"]);
+    assert.deepEqual([result.status, result.stderr, result.stdout], [0, "", "proto: host null; no window\n"]);
+    assert.deepEqual(host.seen.slice(0, 2), ["GET /v1/status", "GET /v1/status"]);
+  });
+
+  test("a client waiting on another client's start lock asks again when its status probe goes unanswered past 5 s", async (t) => {
+    const proto = protoSession(t);
+    // A fresh lock, held by a start that the stand-in, listening only after this client found
+    // no host, stands for.
+    mkdirSync(join(proto.dir, "start.lock"), { recursive: true, mode: 0o700 });
+    const host = await standIn(t, proto, { listenAfterMs: 1_000 });
+    const result = await proto.run(["targets"]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^engines:\n/);
+    assert.deepEqual(host.seen.slice(0, 2), ["GET /v1/status", "GET /v1/status"]);
+  });
+
+  test("a client whose status probe the host refuses 401 ends at once, with the refusal", async (t) => {
+    const proto = protoSession(t);
+    mkdirSync(proto.dir, { recursive: true, mode: 0o700 });
+    writeFileSync(join(proto.dir, "token"), "stub\n", { mode: 0o600 });
+    const stub = createServer((request, response) => {
+      response.writeHead(401, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: "bad token" }));
+    });
+    await new Promise((resolve) => stub.listen(join(proto.dir, "host.sock"), resolve));
+    t.after(() => new Promise((resolve) => stub.close(resolve)));
+    const started = Date.now();
+    const result = await proto.run(["status"]);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /^proto: the host on \S+ refused the token in \S+; run `proto stop`, or end that host\n$/);
+    assert.ok(Date.now() - started < 3_000);
   });
 
   test("an engine whose browser is missing is unavailable with its reason, and open on it exits 1 with that reason", async (t) => {

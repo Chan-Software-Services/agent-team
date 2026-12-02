@@ -148,6 +148,7 @@ lock_has_its_shape() {
     echo 'interview channel'
     echo 'assistant channel'
     echo gate-agent
+    printf '%s\n' "content scan owner's details" 'content scan conventioner' 'content scan site'
     echo records
     echo models
     echo drills
@@ -183,6 +184,7 @@ lock_has_its_shape() {
     echo 'interview channel'
     echo 'assistant channel'
     echo gate-agent
+    printf '%s\n' "content scan owner's details" 'content scan conventioner' 'content scan site'
     echo records
     echo models
     echo drills

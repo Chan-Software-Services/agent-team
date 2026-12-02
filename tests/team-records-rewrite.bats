@@ -73,10 +73,20 @@ said() {
 }
 
 @test "a rehearsal drops the bulk and the scrubbed pages, keeps every record byte-identical, and prints no push while the lease is held" {
-  local old
+  local old url=https://github.com/Chan-Software-Services/agent-team-records.git
   old=$(git -C "${origin:?}" rev-parse dev)
+  records_over_https
+  # Run from a checkout whose own config would send the records' URL elsewhere, as a session's
+  # directory may hold: no call reads it.
+  git init -q "$BATS_TEST_TMPDIR/checkout"
+  git -C "${BATS_TEST_TMPDIR:?}/checkout" config "url.$BATS_TEST_TMPDIR/nowhere.insteadOf" "$url"
+  cd "$BATS_TEST_TMPDIR/checkout" || return
   run_bin -0 team-records-rewrite "$work"
-  assert_equal "$(said origin)" "$origin, dev at $old, lease at $(git -C "${origin:?}" rev-parse lease)"
+  cd "$TEAM_HOME" || return
+  assert_equal "$(said origin)" "$url, dev at $old, lease at $(git -C "${origin:?}" rev-parse lease)"
+  # Each call to the records is answered by the login the team home's git takes.
+  assert_equal "$(records_logins)" "clone owner-login
+ls-remote owner-login"
   assert_equal "$(said verify | grep -v '^passed')" "commits compared: 7
 commits whose tree is unchanged: 3
 dropped paths, summed over commits: 38
