@@ -9,9 +9,9 @@
 // host, a stale start lock taken over by eight clients at once and by a client that read it
 // stale before another took it, a client that read no token before the host wrote its own, a
 // client whose status probe a stand-in host leaves unanswered past its timeout, which asks again
-// at each place it probes and, its wait spent, gives up naming that wait, and one refused 401,
-// which ends at once, and a host of another protocol; install's call of
-// Playwright's own installer; and an engine whose browser is missing. Every engine the machine
+// at its first probe, while it waits on another client's lock and at its check after taking the
+// lock and, its wait spent, gives up naming that wait, and one refused 401, which ends at once,
+// and a host of another protocol; install's call of Playwright's own installer; and an engine whose browser is missing. Every engine the machine
 // has runs; under CI=true a missing one fails, elsewhere it skips with its reason.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -528,7 +528,7 @@ syncBuiltinESMExports();
     const proto = protoSession(t);
     // Its tries begin at 0, 5, 10 and 15 s and end at 5, 10, 15 and 20 s, each a little later
     // than that, so the wait is spent after the fourth and no fifth is sent; the stand-in
-    // answers what comes after them, such as the test's own checks and its stop.
+    // answers what comes after them, the test's own status checks after the run and at its end.
     const host = await standIn(t, proto, { silentMs: 60_000, silentFor: 4 });
     await host.listening;
     const result = await proto.run(["status"]);
