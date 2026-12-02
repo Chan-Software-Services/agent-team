@@ -11,8 +11,9 @@
 // client whose status probe a stand-in host leaves unanswered past its timeout, which asks again
 // at its first probe, while it waits on another client's lock and at its check after taking the
 // lock and, its wait spent, gives up naming that wait, and one refused 401, which ends at once,
-// and a host of another protocol; install's call of Playwright's own installer; and an engine whose browser is missing. Every engine the machine
-// has runs; under CI=true a missing one fails, elsewhere it skips with its reason.
+// and a host of another protocol; install's call of Playwright's own installer; and an engine
+// whose browser is missing. Every engine the machine has runs; under CI=true a missing one
+// fails, elsewhere it skips with its reason.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
@@ -24,7 +25,7 @@ import { pathToFileURL } from "node:url";
 import { serveFixture } from "./helpers/chrome.mjs";
 import { repoRoot, tempDir } from "./helpers/mcp.mjs";
 import { children, ownedPid, startingEnvironment } from "./helpers/process.mjs";
-import { protoSession, runScript } from "./helpers/proto.mjs";
+import { protoCli, protoSession, runScript } from "./helpers/proto.mjs";
 
 const hostScript = join(repoRoot, "toolkits", "frontend", "proto", "host.mjs");
 const clientModule = join(repoRoot, "toolkits", "frontend", "proto", "client.mjs");
@@ -442,16 +443,16 @@ syncBuiltinESMExports();
   });
 
   // A stand-in host on the session's socket, with the token file a real one writes: it leaves
-  // the first `silentFor` GET /v1/status unanswered for `silentMs`, which is past the client's
-  // 5 s probe timeout, and answers every later request with a protocol-2 status, or no engines
-  // for GET /v1/targets.
-  async function standIn(t, proto, { silentMs = 6_000, silentFor = 1, listenAfterMs = 0 } = {}) {
+  // the first `silentFor` GET /v1/status, or each while `silent()` is true when given, unanswered
+  // for `silentMs`, which is past the client's 5 s probe timeout, and answers every later request
+  // with a protocol-2 status, or no engines for GET /v1/targets.
+  async function standIn(t, proto, { silentMs = 6_000, silentFor = 1, silent = null, listenAfterMs = 0 } = {}) {
     mkdirSync(proto.dir, { recursive: true, mode: 0o700 });
     writeFileSync(join(proto.dir, "token"), "stub\n", { mode: 0o600 });
     const seen = [];
     const stub = createServer((request, response) => {
       seen.push(`${request.method} ${request.url}`);
-      if (request.url === "/v1/status" && seen.filter((line) => line === "GET /v1/status").length <= silentFor) {
+      if (request.url === "/v1/status" && (silent ? silent() : seen.filter((line) => line === "GET /v1/status").length <= silentFor)) {
         setTimeout(() => response.destroyed || response.end(), silentMs).unref();
         return;
       }
@@ -526,15 +527,18 @@ syncBuiltinESMExports();
 
   test("a client whose status probes go unanswered for its whole 20 s wait gives up naming that wait and host.log, not one 5 s try", async (t) => {
     const proto = protoSession(t);
-    // Its tries begin at 0, 5, 10 and 15 s and end at 5, 10, 15 and 20 s, each a little later
-    // than that, so the wait is spent after the fourth and no fifth is sent; the stand-in
-    // answers what comes after them, the test's own status checks after the run and at its end.
-    const host = await standIn(t, proto, { silentMs: 60_000, silentFor: 4 });
+    // The stand-in leaves every status request unanswered until the client has exited, so the
+    // client gives up whatever number of 5 s tries fit in its 20 s wait (four, or a fifth when
+    // the timers run early), and answers the test's own status checks after the run and at its
+    // end.
+    let done = false;
+    const host = await standIn(t, proto, { silentMs: 60_000, silent: () => !done });
     await host.listening;
-    const result = await proto.run(["status"]);
+    const result = await runScript(t, protoCli, ["status"], { env: proto.env });
+    done = true;
     assert.equal(result.status, 1);
     assert.equal(result.stderr, `proto: the host did not answer GET /v1/status: each 5 s try timed out, and it was asked again until 20 s had passed; see ${join(proto.dir, "host.log")}\n`);
-    assert.deepEqual(host.seen.slice(0, 4), Array(4).fill("GET /v1/status"));
+    assert.ok(host.seen.length >= 4 && host.seen.every((line) => line === "GET /v1/status"), host.seen.join(", "));
   });
 
   test("a client whose status probe the host refuses 401 ends at once, with the refusal", async (t) => {

@@ -60,6 +60,8 @@ const startWaitMs = 20_000;
 const heldWaitMs = 25_000;
 const staleLockMs = 30_000;
 const pollMs = 100;
+// How long one status request waits before it is sent again.
+const probeMs = 5_000;
 // A collection takes its turn after a switch (90 s at most) and then takes its pictures.
 const collectionMs = 120_000;
 
@@ -137,7 +139,7 @@ const notListening = (error) => error.code === "ENOENT" || error.code === "ECONN
 async function probe(paths, { toStop = false } = {}) {
   let status;
   try {
-    status = await send(paths, "GET", "/v1/status", undefined, { timeoutMs: 5_000 });
+    status = await send(paths, "GET", "/v1/status", undefined, { timeoutMs: probeMs });
   } catch (error) {
     if (notListening(error)) return null;
     throw error;
@@ -159,7 +161,7 @@ async function probeWithin(paths, waitMs, options) {
       return await probe(paths, options);
     } catch (error) {
       if (!error.timedOut) throw error;
-      if (Date.now() > until) throw new HostError(`the host did not answer GET /v1/status: each 5 s try timed out, and it was asked again until ${waitMs / 1000} s had passed; see ${paths.log}`);
+      if (Date.now() > until) throw new HostError(`the host did not answer GET /v1/status: each ${probeMs / 1000} s try timed out, and it was asked again until ${waitMs / 1000} s had passed; see ${paths.log}`);
     }
   }
 }
