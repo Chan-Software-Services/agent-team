@@ -250,7 +250,7 @@ Until step 6, agent-team merges on the per-head word as before; no other project
 
 A project beside agent-team can have its `agent-review` posted by the reviewer App too, so that its base can require a check no session's token can post, and a queued base be held by its own rules with no update ruleset (`sops/machine-setup.md`, "What holds each base and `main`") (T687).
 
-- `bin/lib/review-app-repos` names those projects' repositories, one `<owner>/<name>` line each, beside `bin/lib/review-app`: a committed constant read by `review_app_repos` in `bin/lib/team.sh`, never a registry key, and on the short list, so a change to it comes back to Daniel for the per-head word.
+- `bin/lib/review-app-repos` names those projects' repositories, one `<owner>/<name>` line each, beside `bin/lib/review-app`: a committed constant read by `review_app_repos` and `review_app_repo_lines` in `bin/lib/team.sh`, never a registry key, and on the short list, so a change to it comes back to Daniel for the per-head word.
   It names `Chan-Software-Services/Conventioner`.
 - It is read only while the App is on: with the App off, a listed project is held as before, and a malformed list is not read, so it can never stop the App being turned off.
   While the App is on, a malformed list (a line that is not `<owner>/<name>`, a directory in its place) stops every script that takes the bar, naming the file.

@@ -1204,8 +1204,9 @@ def default_events:
          .task as $t | .thread = ([$all[] | select(.task == $t and .event == "thread") | .discord_thread | tostring] | last)
        else . end];
 
-# Whether the repo, <owner>/<name>, is one of $listed, the repositories review_app_repos in team.sh
-# prints (each at the end of its moves): compared at the end of its moves (canonical_repo) and in
+# Whether the repo, <owner>/<name>, is one of $listed, the list's repositories each at the end of
+# its moves (as review_app_repos in team.sh prints them, or own_bar and own_projects make them of
+# review_app_repo_lines'): compared at the end of its moves (canonical_repo) and in
 # any case, so a registry and a list naming a moved repo under either owner agree.
 def app_listed($listed):
   (canonical_repo | ascii_downcase) as $repo | any($listed[]; ascii_downcase == $repo);
