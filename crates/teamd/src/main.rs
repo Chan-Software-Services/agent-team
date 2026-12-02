@@ -408,13 +408,6 @@ mod tests {
                     "generate api-schema",
                 ),
                 (
-                    &["teamd", "session", "activity", "--parse-after", "60"],
-                    "session activity",
-                ),
-                (&["teamd", "session", "list"], "session list"),
-                (&["teamd", "session", "list", "--all"], "session list"),
-                (&["teamd", "session", "logs", "abc"], "session logs"),
-                (
                     &["teamd", "vcs", "pr", "https://github.com/o/r/pull/1"],
                     "vcs pr",
                 ),
@@ -433,6 +426,10 @@ mod tests {
                 &["teamd", "ledger", "replay-check", "/nowhere"],
                 &["teamd", "service", "ensure"],
                 &["teamd", "service", "status", "--json"],
+                &["teamd", "session", "activity", "--parse-after", "60"],
+                &["teamd", "session", "list"],
+                &["teamd", "session", "list", "--all"],
+                &["teamd", "session", "logs", "abc"],
             ] {
                 let error = outcome(arguments, os).0.expect_err("refused");
                 assert_eq!(

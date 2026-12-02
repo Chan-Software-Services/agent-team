@@ -976,7 +976,6 @@ dependencies = [
  "serde_json",
  "team-harness",
  "team-model",
- "team-platform",
  "tempfile",
 ]
 

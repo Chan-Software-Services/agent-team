@@ -110,6 +110,24 @@ pub enum Reason {
     },
     UnitPathUnwritable(PathBuf),
     InvalidVariableName(String),
+    SessionCommandFailed {
+        command: String,
+        cause: String,
+    },
+    PromptAfterManyValuedOption,
+    LaunchDirectoryMissing(PathBuf),
+    NoSuchSession(String),
+    NoLiveProcess(String),
+    SendFailed {
+        socket: PathBuf,
+        cause: String,
+    },
+    SessionListNotJson {
+        from: String,
+        cause: String,
+    },
+    SessionListNotArray(String),
+    NoStartedAt(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -352,6 +370,39 @@ impl fmt::Display for Reason {
             Reason::InvalidVariableName(name) => write!(
                 formatter,
                 "'{name}' is not an environment variable name, which is letters, digits and '_', not starting with a digit"
+            ),
+            Reason::SessionCommandFailed { command, cause } => {
+                write!(formatter, "{command} failed: {cause}")
+            }
+            Reason::PromptAfterManyValuedOption => write!(
+                formatter,
+                "--mcp-config and --tools may not come right before the prompt"
+            ),
+            Reason::LaunchDirectoryMissing(directory) => write!(
+                formatter,
+                "cannot launch a session in {}: it is not a directory",
+                directory.display()
+            ),
+            Reason::NoSuchSession(id) => {
+                write!(formatter, "no session {id} is in the session list")
+            }
+            Reason::NoLiveProcess(name) => {
+                write!(formatter, "{name} has no live process to send to")
+            }
+            Reason::SendFailed { socket, cause } => write!(
+                formatter,
+                "cannot send to the session's socket {}: {cause}",
+                socket.display()
+            ),
+            Reason::SessionListNotJson { from, cause } => {
+                write!(formatter, "the session list {from} is not JSON: {cause}")
+            }
+            Reason::SessionListNotArray(from) => {
+                write!(formatter, "the session list {from} is not a JSON array")
+            }
+            Reason::NoStartedAt(session) => write!(
+                formatter,
+                "session {session} has no startedAt in epoch milliseconds in the session list, which tells its running tool calls from an earlier process's"
             ),
         }
     }
@@ -705,6 +756,51 @@ mod tests {
             (
                 Reason::InvalidVariableName("TEAM-HOME".to_owned()),
                 "'TEAM-HOME' is not an environment variable name, which is letters, digits and '_', not starting with a digit",
+            ),
+            (
+                Reason::SessionCommandFailed {
+                    command: "claude stop 4d5e6f70".to_owned(),
+                    cause: "exit 1: no such session".to_owned(),
+                },
+                "claude stop 4d5e6f70 failed: exit 1: no such session",
+            ),
+            (
+                Reason::PromptAfterManyValuedOption,
+                "--mcp-config and --tools may not come right before the prompt",
+            ),
+            (
+                Reason::LaunchDirectoryMissing(PathBuf::from("/srv/gone")),
+                "cannot launch a session in /srv/gone: it is not a directory",
+            ),
+            (
+                Reason::NoSuchSession("4d5e6f70".to_owned()),
+                "no session 4d5e6f70 is in the session list",
+            ),
+            (
+                Reason::NoLiveProcess("T7-builder".to_owned()),
+                "T7-builder has no live process to send to",
+            ),
+            (
+                Reason::SendFailed {
+                    socket: PathBuf::from("/run/user/1000/cc-socks/41.sock"),
+                    cause: "Connection refused (os error 111)".to_owned(),
+                },
+                "cannot send to the session's socket /run/user/1000/cc-socks/41.sock: Connection refused (os error 111)",
+            ),
+            (
+                Reason::SessionListNotJson {
+                    from: "on stdin".to_owned(),
+                    cause: "EOF while parsing a value at line 1 column 0".to_owned(),
+                },
+                "the session list on stdin is not JSON: EOF while parsing a value at line 1 column 0",
+            ),
+            (
+                Reason::SessionListNotArray("on stdin".to_owned()),
+                "the session list on stdin is not a JSON array",
+            ),
+            (
+                Reason::NoStartedAt("77777777".to_owned()),
+                "session 77777777 has no startedAt in epoch milliseconds in the session list, which tells its running tool calls from an earlier process's",
             ),
         ];
         for (reason, words) in cases {

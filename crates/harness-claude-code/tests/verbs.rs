@@ -1,0 +1,471 @@
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a failed expectation is the test's report"
+)]
+
+mod common;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use harness_claude_code::verbs::ClaudeCode;
+use team_harness::harness::{Harness, LaunchSpec, Launched, Permissions};
+use team_harness::listing::SessionListing;
+use team_model::error::{Class, Error, Reason};
+use tempfile::TempDir;
+
+const ID: &str = "4d5e6f70";
+const STARTED: &str =
+    "Started background session 4d5e6f70 (n). Attach with: claude attach 4d5e6f70";
+
+struct Stub {
+    root: TempDir,
+    claude: ClaudeCode,
+}
+
+impl Stub {
+    fn new() -> Self {
+        let root = tempfile::tempdir().expect("a temporary directory");
+        let record = root.path().join("record");
+        fs::create_dir_all(&record).expect("the record directory");
+        let script = format!(
+            r#"#!/bin/bash
+record='{record}'
+printf '%s\n' "$PWD" > "$record/cwd"
+printf '%s\0' "$@" > "$record/argv"
+printf 'x' >> "$record/calls"
+if [ -e "$record/sleep" ]; then exec sleep 10; fi
+if [ -e "$record/stdout" ]; then cat "$record/stdout"; else echo "out $*"; fi
+echo "err $*" >&2
+exit "$(cat "$record/rc" 2>/dev/null || echo 0)"
+"#,
+            record = record.display()
+        );
+        let claude = common::claude_code(root.path(), &script);
+        Self { root, claude }
+    }
+
+    fn record(&self, name: &str) -> PathBuf {
+        self.root.path().join("record").join(name)
+    }
+
+    fn answer(&self, stdout: &str, rc: i32) -> &Self {
+        fs::write(self.record("stdout"), stdout).expect("the stub's output");
+        fs::write(self.record("rc"), rc.to_string()).expect("the stub's exit code");
+        self
+    }
+
+    fn exit(&self, rc: i32) -> &Self {
+        let _ = fs::remove_file(self.record("stdout"));
+        fs::write(self.record("rc"), rc.to_string()).expect("the stub's exit code");
+        self
+    }
+
+    fn hang(&self) -> &Self {
+        fs::write(self.record("sleep"), "").expect("the stub's hang");
+        self
+    }
+
+    fn argv(&self) -> Vec<String> {
+        let raw = fs::read(self.record("argv")).expect("the stub's argv");
+        let text = String::from_utf8(raw).expect("UTF-8 words");
+        text.split_terminator('\0').map(str::to_owned).collect()
+    }
+
+    fn calls(&self) -> usize {
+        fs::read(self.record("calls")).map_or(0, |calls| calls.len())
+    }
+
+    fn cwd(&self) -> PathBuf {
+        let text = fs::read_to_string(self.record("cwd")).expect("the stub's cwd");
+        PathBuf::from(text.trim_end_matches('\n'))
+    }
+
+    fn work(&self) -> PathBuf {
+        let work = self.root.path().join("work");
+        fs::create_dir_all(&work).expect("the work directory");
+        work
+    }
+
+    fn launch(&self, spec: LaunchSpec) -> Result<Launched, Error> {
+        self.claude.launch(
+            &LaunchSpec {
+                directory: Some(self.work()),
+                ..spec
+            },
+            None,
+        )
+    }
+}
+
+fn words(words: &[&str]) -> Vec<String> {
+    words.iter().map(|word| (*word).to_owned()).collect()
+}
+
+fn failed(command: &str, cause: &str) -> Reason {
+    Reason::SessionCommandFailed {
+        command: command.to_owned(),
+        cause: cause.to_owned(),
+    }
+}
+
+#[test]
+fn each_verb_runs_claude_with_its_own_words() {
+    let stub = Stub::new();
+    stub.answer("[]", 0);
+    stub.claude.list(false, None).expect("the list");
+    assert_eq!(stub.argv(), words(&["agents", "--json"]));
+    stub.claude.list(true, None).expect("the whole list");
+    assert_eq!(stub.argv(), words(&["agents", "--json", "--all"]));
+    stub.claude.stop(ID, None).expect("the stop");
+    assert_eq!(stub.argv(), words(&["stop", ID]));
+    stub.claude.remove(ID, None).expect("the removal");
+    assert_eq!(stub.argv(), words(&["rm", ID]));
+    stub.claude.logs(ID, None).expect("the logs");
+    assert_eq!(stub.argv(), words(&["logs", ID]));
+}
+
+#[test]
+fn a_verb_that_exits_non_zero_is_unavailable_with_its_last_error_line() {
+    let stub = Stub::new();
+    stub.exit(0);
+    stub.claude.stop(ID, None).expect("exit 0 succeeds");
+    for rc in [1, 3] {
+        stub.exit(rc);
+        let failures = [
+            (
+                stub.claude.stop(ID, None).expect_err("stop"),
+                "claude stop 4d5e6f70",
+                "stop 4d5e6f70",
+            ),
+            (
+                stub.claude.remove(ID, None).expect_err("rm"),
+                "claude rm 4d5e6f70",
+                "rm 4d5e6f70",
+            ),
+            (
+                stub.claude.logs(ID, None).expect_err("logs"),
+                "claude logs 4d5e6f70",
+                "logs 4d5e6f70",
+            ),
+            (
+                stub.claude.list(true, None).expect_err("list"),
+                "claude agents --json --all",
+                "agents --json --all",
+            ),
+        ];
+        for (failure, command, said) in failures {
+            assert_eq!(failure.class, Class::Unavailable, "{failure}");
+            assert_eq!(
+                failure.reason,
+                failed(command, &format!("exit {rc}: err {said}"))
+            );
+        }
+    }
+}
+
+#[test]
+fn logs_are_claude_s_output_as_it_wrote_it() {
+    let stub = Stub::new();
+    let text = "first line\n  second: \"quoted\" é\n\n";
+    stub.answer(text, 0);
+    assert_eq!(stub.claude.logs(ID, None).expect("the logs"), text);
+}
+
+#[test]
+fn a_list_reads_each_session_object_and_skips_the_rest() {
+    let stub = Stub::new();
+    stub.answer(
+        r#"[{"id":"4d5e6f70","name":"T7-builder","state":"running","sessionId":"s-1","startedAt":1700000000000,"pid":4242,"cwd":"/w","kind":"bg","status":"busy"},"text",{"id":"0badc0de","state":"stopped"}]"#,
+        0,
+    );
+    let sessions = stub.claude.list(true, None).expect("the list");
+    assert_eq!(
+        sessions,
+        vec![
+            SessionListing {
+                id: Some(ID.to_owned()),
+                name: Some("T7-builder".to_owned()),
+                state: Some("running".to_owned()),
+                session_id: Some("s-1".to_owned()),
+                started_at: Some(1_700_000_000_000),
+                pid: Some(4242),
+                cwd: Some("/w".to_owned()),
+                kind: Some("bg".to_owned()),
+                status: Some("busy".to_owned()),
+            },
+            SessionListing {
+                id: Some("0badc0de".to_owned()),
+                state: Some("stopped".to_owned()),
+                ..SessionListing::default()
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_list_that_is_not_a_json_array_is_unavailable() {
+    let stub = Stub::new();
+    stub.answer("Not logged in\n", 0);
+    let failure = stub.claude.list(false, None).expect_err("not JSON");
+    assert_eq!(failure.class, Class::Unavailable);
+    assert!(
+        matches!(&failure.reason, Reason::SessionListNotJson { from, .. } if from == "from claude agents --json"),
+        "{failure:?}"
+    );
+    stub.answer("{\"sessions\":[]}", 0);
+    let failure = stub.claude.list(true, None).expect_err("not an array");
+    assert_eq!(failure.class, Class::Unavailable);
+    assert_eq!(
+        failure.reason,
+        Reason::SessionListNotArray("from claude agents --json --all".to_owned())
+    );
+}
+
+#[test]
+fn a_verb_past_its_time_limit_is_ended_and_unavailable() {
+    let stub = Stub::new();
+    stub.hang();
+    let limit = Some(Duration::from_secs(1));
+    let started = Instant::now();
+    let failures = [
+        (
+            "claude stop 4d5e6f70",
+            stub.claude.stop(ID, limit).expect_err("stop"),
+        ),
+        (
+            "claude rm 4d5e6f70",
+            stub.claude.remove(ID, limit).expect_err("rm"),
+        ),
+        (
+            "claude logs 4d5e6f70",
+            stub.claude.logs(ID, limit).expect_err("logs"),
+        ),
+        (
+            "claude agents --json",
+            stub.claude.list(false, limit).expect_err("list"),
+        ),
+        (
+            "claude --bg",
+            stub.claude
+                .launch(&LaunchSpec::default(), limit)
+                .expect_err("launch"),
+        ),
+    ];
+    assert!(
+        started.elapsed() < Duration::from_secs(9),
+        "{:?}",
+        started.elapsed()
+    );
+    for (command, failure) in failures {
+        assert_eq!(failure.class, Class::Unavailable);
+        assert_eq!(failure.reason, failed(command, "it did not end within 1s"));
+    }
+}
+
+#[test]
+fn a_launch_passes_every_option_in_one_fixed_order_and_the_prompt_last() {
+    let stub = Stub::new();
+    stub.answer(STARTED, 0);
+    let launched = stub
+        .launch(LaunchSpec {
+            name: Some("T7-builder".to_owned()),
+            model: Some("opus".to_owned()),
+            effort: Some("high".to_owned()),
+            compact_at: Some(400_000),
+            settings: Some("/s.json".to_owned()),
+            user_settings_only: true,
+            mcp_config: Some("/m.json".to_owned()),
+            mcp_only: true,
+            toolkit_dirs: vec![PathBuf::from("/k1"), PathBuf::from("/k 2")],
+            system_prompt_file: Some(PathBuf::from("/role.md")),
+            permissions: Some(Permissions::Auto),
+            channel: Some("plugin:discord".to_owned()),
+            restricted: true,
+            tools: Some("Read,Bash".to_owned()),
+            directory: None,
+            prompt: Some("Read your brief at /x.md".to_owned()),
+        })
+        .expect("the launch");
+    assert_eq!(
+        launched,
+        Launched {
+            id: Some(ID.to_owned()),
+            promptless: false,
+            untrusted: false
+        }
+    );
+    assert_eq!(
+        stub.argv(),
+        words(&[
+            "--bg",
+            "--restricted",
+            "--tools",
+            "Read,Bash",
+            "--strict-mcp-config",
+            "--mcp-config",
+            "/m.json",
+            "--name",
+            "T7-builder",
+            "--model",
+            "opus",
+            "--effort",
+            "high",
+            "--autocompact",
+            "400000",
+            "--settings",
+            "/s.json",
+            "--setting-sources",
+            "user",
+            "--plugin-dir",
+            "/k1",
+            "--plugin-dir",
+            "/k 2",
+            "--append-system-prompt-file",
+            "/role.md",
+            "--permission-mode",
+            "auto",
+            "--channels",
+            "plugin:discord",
+            "Read your brief at /x.md",
+        ])
+    );
+    assert_eq!(stub.cwd(), stub.work());
+    stub.launch(LaunchSpec {
+        permissions: Some(Permissions::Bypass),
+        ..LaunchSpec::default()
+    })
+    .expect("the launch");
+    assert_eq!(
+        stub.argv(),
+        words(&["--bg", "--dangerously-skip-permissions"])
+    );
+}
+
+#[test]
+fn a_prompt_is_the_last_word_with_no_separator_and_a_blank_one_is_still_passed() {
+    let stub = Stub::new();
+    stub.answer(STARTED, 0);
+    let spec =
+        |mcp: Option<&str>, tools: Option<&str>, name: Option<&str>, prompt: Option<&str>| {
+            LaunchSpec {
+                mcp_config: mcp.map(str::to_owned),
+                tools: tools.map(str::to_owned),
+                name: name.map(str::to_owned),
+                prompt: prompt.map(str::to_owned),
+                ..LaunchSpec::default()
+            }
+        };
+    let cases = [
+        (
+            spec(None, None, Some("n"), Some("Read your brief at /x.md")),
+            words(&["--bg", "--name", "n", "Read your brief at /x.md"]),
+        ),
+        (
+            spec(Some("m"), None, Some("n"), Some("")),
+            words(&["--bg", "--mcp-config", "m", "--name", "n", ""]),
+        ),
+        (
+            spec(None, None, Some("n"), None),
+            words(&["--bg", "--name", "n"]),
+        ),
+        (
+            spec(Some("m"), None, None, None),
+            words(&["--bg", "--mcp-config", "m"]),
+        ),
+        (
+            spec(None, Some("Read"), None, None),
+            words(&["--bg", "--tools", "Read"]),
+        ),
+        (spec(None, None, None, None), words(&["--bg"])),
+    ];
+    for (spec, argv) in cases {
+        stub.launch(spec).expect("the launch");
+        assert_eq!(stub.argv(), argv);
+    }
+}
+
+#[test]
+fn a_prompt_right_after_a_many_valued_option_is_refused_before_claude_runs() {
+    let stub = Stub::new();
+    for spec in [
+        LaunchSpec {
+            mcp_config: Some("m".to_owned()),
+            prompt: Some("p".to_owned()),
+            ..LaunchSpec::default()
+        },
+        LaunchSpec {
+            tools: Some("Read".to_owned()),
+            prompt: Some("p".to_owned()),
+            ..LaunchSpec::default()
+        },
+    ] {
+        let refused = stub.launch(spec).expect_err("refused");
+        assert_eq!(refused.class, Class::Refused);
+        assert_eq!(refused.reason, Reason::PromptAfterManyValuedOption);
+    }
+    assert_eq!(stub.calls(), 0);
+}
+
+#[test]
+fn a_launch_into_a_missing_directory_never_runs_claude() {
+    let stub = Stub::new();
+    let missing = stub.root.path().join("missing");
+    let refused = stub
+        .claude
+        .launch(
+            &LaunchSpec {
+                directory: Some(missing.clone()),
+                ..LaunchSpec::default()
+            },
+            None,
+        )
+        .expect_err("refused");
+    assert_eq!(refused.class, Class::Refused);
+    assert_eq!(refused.reason, Reason::LaunchDirectoryMissing(missing));
+    assert_eq!(stub.calls(), 0);
+}
+
+#[test]
+fn a_launch_reads_its_promptless_and_untrusted_answers() {
+    let stub = Stub::new();
+    stub.answer(
+        "Started background session 4d5e6f70; send a prompt to start it\n",
+        0,
+    );
+    assert_eq!(
+        stub.launch(LaunchSpec::default()).expect("the launch"),
+        Launched {
+            id: Some(ID.to_owned()),
+            promptless: true,
+            untrusted: false
+        }
+    );
+    stub.answer("Error: Workspace not trusted. Run claude in it first.\n", 1);
+    assert_eq!(
+        stub.launch(LaunchSpec::default())
+            .expect("an untrusted launch is an answer"),
+        Launched {
+            id: None,
+            promptless: false,
+            untrusted: true
+        }
+    );
+    stub.exit(2);
+    let failure = stub
+        .launch(LaunchSpec::default())
+        .expect_err("a failed launch");
+    assert_eq!(failure.class, Class::Unavailable);
+    assert_eq!(failure.reason, failed("claude --bg", "exit 2: err --bg"));
+}
+
+#[test]
+fn a_launch_runs_claude_in_the_session_s_directory() {
+    let stub = Stub::new();
+    stub.answer(STARTED, 0);
+    stub.launch(LaunchSpec::default()).expect("the launch");
+    assert_eq!(stub.cwd(), stub.work());
+    assert_ne!(stub.cwd(), Path::new("/"));
+}
