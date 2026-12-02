@@ -10,7 +10,8 @@
 # (every test is sandboxed, so files share nothing), the slowest first by tests/shards' weights:
 # one line per file as it ends, then the whole output of each file that failed, each skipped
 # test's line as "tests/<file>.bats: ok <n> <name> # skip <reason>" (a skip counts as passed),
-# and the count of tests passed. Each test has a time limit, TESTS_TEST_SECONDS (default 600, as
+# each line a passed file's test wrote to bats' fd 3 as "timing: <what it measured>" as
+# "tests/<file>.bats: timing: <what it measured>", and the count of tests passed. Each test has a time limit, TESTS_TEST_SECONDS (default 600, as
 # bats' BATS_TEST_TIMEOUT), past which bats fails it as "not ok <n> <name> # timeout after <s>s";
 # each file one, TESTS_FILE_MINUTES (default 40), past which it is stopped (timeout -k 30) as
 # "not ok tests/<name>.bats (<n>s): stopped at its <m>-minute limit", its output so far printed as a
@@ -682,6 +683,13 @@ run_bats() {
   # A skipped test counts as passed, so each one is named, which a file's ok line never shows.
   for file in "$out"/*.bats; do
     grep -E '^ok [0-9]+ .* # skip( |$)' "$file" | sed "s|^|tests/${file##*/}: |" || (($? == 1))
+  done
+  # A test that measures something writes "timing: <what>" to bats' fd 3, and its line is named the
+  # same way for a file that passed, since a passing file's ok line shows no more; a failed file's
+  # output above holds it already.
+  for file in "$out"/*.bats; do
+    [[ ! -e $file.failed ]] || continue
+    grep -E '^timing: ' "$file" | sed "s|^|tests/${file##*/}: |" || (($? == 1))
   done
   [[ -z $clock ]] || wall_clock_tests "$out/files"
   echo "bats: $(cat "$out"/*.bats | grep -c '^ok ') tests passed; $failed of $(find "$out" -name '*.bats' | wc -l) files failed"

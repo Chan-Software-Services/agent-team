@@ -2186,17 +2186,17 @@ def park_over_findings($tasks):
       "waits on \($park.on), closed at \($closed.ts) (\($ago | duration) ago): \($park.reason // "no reason logged")";
       "do what it says (tell its holder, or launch its builder), then team-log \($task) resumed id=\($park.id)");
 
-# The stall limits, bin/lib/stall-limits.json imported as data, in seconds: how long a busy session's transcripts may go unwritten before
-# team-sweep calls it stalled. default, 50 minutes, so with the sweep watch's three-minute stand
-# the coordinator is woken within the hour (a full Playwright run or tests/run, up to about 33
-# minutes seen, passes); gate, 180 minutes, while a running call runs the gate, whose runs went
-# up to about 115; ci_wait, 110 minutes, while a running call runs team-ci-wait, whose deadline of
-# 90 minutes of sleeps (GitHub's rate limit slept out within it) ends it by about 100, each look's
-# reads taking a few seconds on top of its interval; ci_run, 205 minutes, while a running call
-# runs team-ci-run, which ends in that wait after at most two graces (2 minutes each, up to 5 at a
-# look interval of 300 s) and 90 minutes of sleeps through GitHub's rate limit, so by about 200;
-# interview, none (null),
-# while a running call waits on Daniel with team-thread wait. session-activity names each call's limit from its whole command. team-sweep
+# The stall limits, bin/lib/stall-limits.json imported as data, in seconds: how long a busy
+# session's transcripts may go unwritten before team-sweep calls it stalled. default, 50 minutes, so
+# with the sweep watch's three-minute stand the coordinator is woken within the hour (a full
+# Playwright run or tests/run, up to about 33 minutes seen, passes); gate, 180 minutes, while a
+# running call runs the gate, whose runs went up to about 115; ci_wait, 110 minutes, while a running
+# call runs team-ci-wait, whose deadline of 90 minutes of sleeps (GitHub's rate limit slept out
+# within it) ends it by about 100, each look's reads taking a few seconds on top of its interval;
+# ci_run, 205 minutes, while a running call runs team-ci-run, which ends in that wait after at most
+# two graces (2 minutes each, up to 5 at a look interval of 300 s) and 90 minutes of sleeps through
+# GitHub's rate limit, so by about 200; interview, none (null), while a running call waits on Daniel
+# with team-thread wait. session-activity names each call's limit from its whole command. team-sweep
 # reads the session-activity floor from default too, since no session quieter than it is stalled.
 def stall_limits: $stalls::stalls[0];
 
