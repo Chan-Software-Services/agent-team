@@ -8,13 +8,15 @@ mod service;
 mod session;
 mod vcs;
 
+use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use serde::Serialize;
+use team_api::help;
 use team_api::schema::api_schema_json;
 use team_core::ledger;
 use team_model::contract::contract_json;
@@ -39,7 +41,10 @@ enum Group {
     Ledger(LedgerCommand),
     #[command(subcommand, about = "Print a file generated from team-model's tables")]
     Generate(Generated),
-    #[command(about = "Serve the team home's API on its socket, the one writer of its ledger")]
+    #[command(
+        about = "Serve the team home's API on its socket, the one writer of its ledger",
+        after_long_help = "Reads the team home's ledger and records, and API requests on teamd-<12 hex>.sock under the runtime directory.\nWrites the team home's ledger, its socket, and its lock and log under the state directory.\nRefuses to start while another teamd serves the same team home, exiting 75.\nNot built yet: it exits 70 until its ticket lands."
+    )]
     Serve {
         #[arg(
             long,
@@ -59,7 +64,8 @@ enum Group {
 #[derive(Debug, Subcommand)]
 enum LedgerCommand {
     #[command(
-        about = "Append the event on stdin, printing <push> <inbox> <task> <kind>, its lifecycle warnings on stderr"
+        about = "Append the event on stdin, printing <push> <inbox> <task> <kind>, its lifecycle warnings on stderr",
+        after_long_help = "Reads one JSON event on stdin, and the team home's ledger.\nWrites the event as one line of the team home's ledger.\nRefuses an event the ledger's contract refuses, a writer it does not name, and a ledger whose lock is held past --wait."
     )]
     Append {
         #[arg(long, value_name = "SCRIPT", help = "The script appending it")]
@@ -71,7 +77,10 @@ enum LedgerCommand {
         )]
         wait: Option<u64>,
     },
-    #[command(about = "Check each JSON line on stdin against the contract, printing it compact")]
+    #[command(
+        about = "Check each JSON line on stdin against the contract, printing it compact",
+        after_long_help = "Reads JSON lines on stdin.\nWrites nothing but stdout.\nRefuses a line the ledger's contract refuses for --writer, naming it."
+    )]
     Check {
         #[arg(
             long,
@@ -80,25 +89,33 @@ enum LedgerCommand {
         )]
         writer: String,
     },
-    #[command(about = "Report the ledger's lines that break the contract or the hash chain")]
+    #[command(
+        about = "Report the ledger's lines that break the contract or the hash chain",
+        after_long_help = "Reads the ledger, by default the team home's.\nWrites nothing but stdout.\nRefuses a ledger it cannot read."
+    )]
     CheckContract {
         #[arg(help = "The ledger, by default the team home's")]
         file: Option<PathBuf>,
     },
-    #[command(about = "Report the ledger's events that break the lifecycle table")]
+    #[command(
+        about = "Report the ledger's events that break the lifecycle table",
+        after_long_help = "Reads the ledger, by default the team home's.\nWrites nothing but stdout.\nRefuses a ledger it cannot read."
+    )]
     CheckLifecycle {
         #[arg(help = "The ledger, by default the team home's")]
         file: Option<PathBuf>,
     },
     #[command(
-        about = "Print each task's lifecycle state and plan approval, one JSON line per task"
+        about = "Print each task's lifecycle state and plan approval, one JSON line per task",
+        after_long_help = "Reads the ledger, by default the team home's.\nWrites nothing but stdout.\nRefuses a ledger it cannot read."
     )]
     Fold {
         #[arg(help = "The ledger, by default the team home's")]
         file: Option<PathBuf>,
     },
     #[command(
-        about = "Replay the ledger through every typed machine, printing the events they refuse"
+        about = "Replay the ledger through every typed machine, printing the events they refuse",
+        after_long_help = "Reads the ledger, by default the team home's.\nWrites nothing but stdout.\nRefuses a ledger it cannot read.\nNot built yet: it exits 70 until its ticket lands."
     )]
     ReplayCheck {
         #[arg(help = "The ledger, by default the team home's")]
@@ -108,38 +125,71 @@ enum LedgerCommand {
 
 #[derive(Debug, Clone, Copy, Subcommand)]
 enum Generated {
-    #[command(about = "bin/lib/ledger-contract.json")]
+    #[command(
+        about = "Print the ledger's contract, committed as bin/lib/ledger-contract.json",
+        after_long_help = "Reads nothing: it prints from the tables compiled into teamd.\nWrites nothing but stdout.\nRefuses nothing."
+    )]
     Contract,
-    #[command(about = "bin/lib/lifecycle.json")]
+    #[command(
+        about = "Print the lifecycle table, committed as bin/lib/lifecycle.json",
+        after_long_help = "Reads nothing: it prints from the tables compiled into teamd.\nWrites nothing but stdout.\nRefuses nothing."
+    )]
     Lifecycle,
-    #[command(about = "crates/team-api/api-v1.schema.json")]
+    #[command(
+        about = "Print the API's /v1 schema, committed as crates/team-api/api-v1.schema.json",
+        after_long_help = "Reads nothing: it prints from the tables compiled into teamd.\nWrites nothing but stdout.\nRefuses nothing."
+    )]
     ApiSchema,
 }
 
 #[derive(Debug, Clone, Copy, Subcommand)]
 enum ServiceCommand {
-    #[command(about = "Install the service's unit")]
+    #[command(
+        about = "Install the service's unit",
+        after_long_help = "Reads TEAM_HOME and PATH.\nWrites the user unit agent-team-teamd.\nRefuses on a machine with no service manager.\nNot built yet: it exits 70 until its ticket lands."
+    )]
     Install,
-    #[command(about = "Remove the service's unit")]
+    #[command(
+        about = "Remove the service's unit",
+        after_long_help = "Reads the user unit agent-team-teamd.\nWrites it away, stopping the service.\nRefuses on a machine with no service manager.\nNot built yet: it exits 70 until its ticket lands."
+    )]
     Uninstall,
-    #[command(about = "Start the service")]
+    #[command(
+        about = "Start the service",
+        after_long_help = "Reads the user unit agent-team-teamd.\nWrites nothing but the service's state.\nRefuses when the unit is not installed.\nNot built yet: it exits 70 until its ticket lands."
+    )]
     Start,
-    #[command(about = "Stop the service")]
+    #[command(
+        about = "Stop the service",
+        after_long_help = "Reads the user unit agent-team-teamd.\nWrites nothing but the service's state.\nRefuses when the unit is not installed.\nNot built yet: it exits 70 until its ticket lands."
+    )]
     Stop,
-    #[command(about = "Restart the service")]
+    #[command(
+        about = "Restart the service",
+        after_long_help = "Reads the user unit agent-team-teamd.\nWrites nothing but the service's state.\nRefuses when the unit is not installed.\nNot built yet: it exits 70 until its ticket lands."
+    )]
     Restart,
-    #[command(about = "Print whether the service is installed and running")]
+    #[command(
+        about = "Print whether the service is installed and running",
+        after_long_help = "Reads the user unit agent-team-teamd and its state.\nWrites nothing but stdout.\nRefuses on a machine with no service manager.\nNot built yet: it exits 70 until its ticket lands."
+    )]
     Status {
         #[arg(long, help = "Print one JSON object")]
         json: bool,
     },
-    #[command(about = "Install, start or restart the service as it needs, saying which")]
+    #[command(
+        about = "Install, start or restart the service as it needs, saying which",
+        after_long_help = "Reads the user unit agent-team-teamd, its state and the teamd binary's modification time.\nWrites the unit when it is missing or differs, and the service's state.\nRefuses on a machine with no service manager.\nNot built yet: it exits 70 until its ticket lands."
+    )]
     Ensure,
 }
 
 #[derive(Debug, Subcommand)]
 enum SessionCommand {
-    #[command(about = "Print each session's activity from the session list on stdin")]
+    #[command(
+        about = "Print each session's activity from the session list on stdin",
+        after_long_help = "Reads the session list on stdin and the harness's transcripts written within --parse-after.\nWrites nothing but stdout.\nRefuses a session list that is not JSON.\nNot built yet: it exits 70 until its ticket lands."
+    )]
     Activity {
         #[arg(
             long,
@@ -148,12 +198,18 @@ enum SessionCommand {
         )]
         parse_after: u64,
     },
-    #[command(about = "Print the harness's sessions")]
+    #[command(
+        about = "Print the harness's sessions",
+        after_long_help = "Reads the harness's session list.\nWrites nothing but stdout.\nRefuses when the harness cannot be asked.\nNot built yet: it exits 70 until its ticket lands."
+    )]
     List {
         #[arg(long, help = "Include the sessions that have ended")]
         all: bool,
     },
-    #[command(about = "Print a session's log")]
+    #[command(
+        about = "Print a session's log",
+        after_long_help = "Reads the harness's log of the session.\nWrites nothing but stdout.\nRefuses a session the harness does not know.\nNot built yet: it exits 70 until its ticket lands."
+    )]
     Logs {
         #[arg(help = "The session's id")]
         id: String,
@@ -162,7 +218,10 @@ enum SessionCommand {
 
 #[derive(Debug, Subcommand)]
 enum VcsCommand {
-    #[command(about = "Print a pull request as one JSON line")]
+    #[command(
+        about = "Print a pull request as one JSON line",
+        after_long_help = "Reads the pull request from the version control host.\nWrites nothing but stdout.\nRefuses a URL that names no pull request.\nNot built yet: it exits 70 until its ticket lands."
+    )]
     Pr {
         #[arg(help = "The pull request's URL")]
         url: String,
@@ -302,17 +361,32 @@ fn exit(code: u8) -> ExitCode {
     ExitCode::from(code)
 }
 
+fn cli() -> clap::Command {
+    help::without_clap_help(Command::command())
+}
+
+fn parse(arguments: &[OsString], stderr: &mut dyn Write) -> Result<Command, u8> {
+    cli()
+        .try_get_matches_from(arguments)
+        .and_then(|matches| Command::from_arg_matches(&matches))
+        .map_err(|error| {
+            let _ignored = write!(stderr, "{}", error.render());
+            u8::try_from(error.exit_code()).unwrap_or(2)
+        })
+}
+
 fn main() -> ExitCode {
-    let command = match Command::try_parse() {
-        Ok(command) => command,
-        Err(error) => {
-            let _ignored = error.print();
-            return exit(u8::try_from(error.exit_code()).unwrap_or(2));
-        }
-    };
+    let arguments: Vec<OsString> = std::env::args_os().collect();
     let mut stdin = io::stdin().lock();
     let mut stdout = io::stdout().lock();
     let mut stderr = io::stderr().lock();
+    if let Some(code) = help::answer(&cli(), &arguments, &mut stdout, &mut stderr) {
+        return exit(code);
+    }
+    let command = match parse(&arguments, &mut stderr) {
+        Ok(command) => command,
+        Err(code) => return exit(code),
+    };
     let mut streams = Streams {
         stdin: &mut stdin,
         stdout: &mut stdout,
@@ -333,7 +407,8 @@ mod tests {
     use team_model::error::Class;
 
     fn outcome(arguments: &[&str], os: &str) -> (Result<(), Error>, String) {
-        let command = Command::try_parse_from(arguments).expect("the command line parses");
+        let arguments: Vec<OsString> = arguments.iter().map(OsString::from).collect();
+        let command = parse(&arguments, &mut Vec::new()).expect("the command line parses");
         let mut stdin: &[u8] = b"";
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
@@ -466,6 +541,81 @@ mod tests {
             (&["teamd", "service", "ensure"], "service ensure"),
         ] {
             assert_not_built_yet(arguments, "linux", subcommand);
+        }
+    }
+
+    fn helped(words: &[String]) -> (Option<u8>, String, String) {
+        let arguments: Vec<OsString> = words.iter().map(OsString::from).collect();
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let code = help::answer(&cli(), &arguments, &mut stdout, &mut stderr);
+        (
+            code,
+            String::from_utf8(stdout).expect("text"),
+            String::from_utf8(stderr).expect("text"),
+        )
+    }
+
+    #[test]
+    fn every_command_and_subcommand_answers_help_at_each_level_and_refuses_another() {
+        let cli = cli();
+        assert_eq!(help::gaps(&cli), Vec::<String>::new());
+        let paths = help::paths(&cli);
+        assert!(paths.len() > 20, "{paths:?}");
+        for path in paths {
+            let words = path.join(" ");
+            for flags in [
+                &["--help"][..],
+                &["-h"],
+                &["--help=brief"],
+                &["--help=full"],
+                &["--help", "--json"],
+                &["--help=full", "--json"],
+            ] {
+                let line: Vec<String> = path
+                    .iter()
+                    .cloned()
+                    .chain(flags.iter().map(|flag| (*flag).to_owned()))
+                    .collect();
+                let (code, stdout, stderr) = helped(&line);
+                assert_eq!((code, stderr.as_str()), (Some(0), ""), "{line:?}");
+                if flags.contains(&"--json") {
+                    let object: serde_json::Value =
+                        serde_json::from_str(&stdout).expect("one JSON object");
+                    assert_eq!(object["command"], serde_json::json!(words), "{line:?}");
+                } else {
+                    assert!(
+                        stdout.contains(&format!("\nUsage:\n  {words}")),
+                        "{line:?}: {stdout}"
+                    );
+                }
+                if flags[0] == "--help=full" && !flags.contains(&"--json") {
+                    assert!(stdout.contains("\nExit codes:\n"), "{line:?}: {stdout}");
+                } else if !flags.contains(&"--json") {
+                    assert!(
+                        stdout.ends_with(&format!("Full help: {words} --help=full\n")),
+                        "{line:?}: {stdout}"
+                    );
+                }
+            }
+            for flag in ["--help=", "--help=long"] {
+                let line: Vec<String> = path.iter().cloned().chain([flag.to_owned()]).collect();
+                let (code, stdout, stderr) = helped(&line);
+                assert_eq!((code, stdout.as_str()), (Some(2), ""), "{line:?}");
+                assert!(stderr.contains("is not a help level"), "{line:?}: {stderr}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_line_without_a_help_flag_is_left_to_the_parser() {
+        for words in [
+            &["teamd", "ledger", "fold"][..],
+            &["teamd", "generate", "contract"],
+            &["teamd", "service", "status", "--json"],
+        ] {
+            let words: Vec<String> = words.iter().map(|word| (*word).to_owned()).collect();
+            assert_eq!(helped(&words), (None, String::new(), String::new()));
         }
     }
 
