@@ -101,7 +101,7 @@ as_planner() {
 
 # The ledger's lines of <kind>, with no ts, one per line: logged <kind>
 logged() {
-  jq -c --arg kind "$1" 'select(.event == $kind) | del(.ts)' "$TEAM_HOME/ledger.jsonl"
+  jq -c --arg kind "$1" 'select(.event == $kind) | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
 # A ledger line for an image message <id> of <task> in <thread>: image_line <task> <thread> <id>
@@ -416,7 +416,7 @@ EOF
   AGENT_TEAM_ROLE=planner AGENT_TEAM_TASK=T7 run_bin -1 --separate-stderr team-post T7 --thread interview --file "$IMAGES/leak.md"
   assert_equal "${stderr_lines[-1]}" "content-scan checks: arguments, input, secrets; refused at secrets:slack-token."
   assert_equal "$(stub_calls curl)" ""
-  assert_equal "$(jq -c 'select(.event == "denied") | del(.ts)' "$TEAM_HOME/ledger.jsonl")" \
+  assert_equal "$(jq -c 'select(.event == "denied") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
     '{"task":"T7","event":"denied","role":"planner","what":"team-post","why":"content-scan refused at secrets:slack-token"}'
 
   # An image's name goes with the post as its file name, so it is scanned with the text.

@@ -14,6 +14,18 @@ rust-version = "1.100"
 license = "Apache-2.0"
 publish = false
 
+# The crates.io dependencies of the workspace, each declared here once and taken by a crate with
+# `workspace = true`; deny.toml holds their licenses and sources.
+[workspace.dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["preserve_order", "arbitrary_precision"] }
+regex = "1.13.2"
+sha2 = "0.11.3"
+jiff = { version = "1.0.3", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
+clap = { version = "4.6.10", features = ["derive"] }
+proptest = "1.12.0"
+tempfile = "3.27.0"
+
 # The lints every crate takes with `[lints] workspace = true`: a closed set with every case handled
 # and no panic outside a test. tests/run rust turns every warning into an error (-D warnings).
 [workspace.lints.rust]

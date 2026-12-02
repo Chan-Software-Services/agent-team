@@ -1075,14 +1075,15 @@ if [[ -z $anchor_project ]] && jq -e 'any(.[]; .event | IN("question", "injectio
     'include "messages"; include "ledger"; message_sender($task; .; $from; null) | .sender.project // empty' <<<"$events") || exit 1
 fi
 
-# same($p): whether the event is the parsed event $p, as a rerun finds it logged.
+# same($p): whether the event is the parsed event $p, as a rerun finds it logged; a logged line's v
+# and prev, which teamd's append adds, are no part of the event.
 same_def='def same($p): .event == $p.event and
   if $p.event == "ticket-done" then .ticket == $p.ticket
   elif $p.event == "done" then .session == $p.session and .role == $p.role and .report == $p.report
     and .report_chars == $p.report_chars
   elif $p.event == "pr" then .url == $p.url and same_head(.head; $p.head)
   elif $p.event == "review" then .verdict == $p.verdict and same_head(.head; $p.head)
-  else del(.ts) == ($p | del(.ts)) end;'
+  else del(.ts, .v, .prev) == ($p | del(.ts)) end;'
 
 # In one jq run over the task's events and the message's:
 # - kind: the message's kind as the hand-off reads it, for what is printed. A PAUSED stowed is the

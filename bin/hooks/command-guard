@@ -16,7 +16,7 @@
 # Input it cannot read is refused, naming why: not JSON, no tool_name, or a Bash call whose
 # tool_input.command is missing or not a string. Another tool's call passes, and so does a command
 # naming none of team-worker, team-load-check, ui-capture, AGENT_TEAM_, GH_CONFIG_DIR, GH_TOKEN,
-# GITHUB_TOKEN, --steal, team-ask, team-answer, team-inbox, team-thread, team-run-approved, curl,
+# GITHUB_TOKEN, TEAM_TEAMD, TEAM_LIFECYCLE_FROM, --steal, team-ask, team-answer, team-inbox, team-thread, team-run-approved, curl,
 # wget, kill (pkill, killall and tmux's kill-server among it), fuser, -delete, base64, basenc,
 # openssl, push with an f after
 # a dash or a +, .config/agent-team, .claude/channels, discord, and rm and docker as words of their
@@ -35,7 +35,8 @@
 # script or a sourced file by its name), and
 # prints the first row that refuses one, in its table's order: an ops launch, the frontend toolkit's
 # capture script, an assignment or an unset of AGENT_TEAM_ROLE or AGENT_TEAM_TASK, an assignment or
-# an unset of GH_CONFIG_DIR, GH_TOKEN or GITHUB_TOKEN (the session's GitHub login), a team script
+# an unset of GH_CONFIG_DIR, GH_TOKEN or GITHUB_TOKEN (the session's GitHub login), an assignment
+# of TEAM_TEAMD or TEAM_LIFECYCLE_FROM (the ledger's test seams), a team script
 # run with its environment emptied, a lease steal, the coordinator's commands (but the assistant's
 # first --help or -h of each and its team-inbox --item <n>), the assistant's run of one of the
 # coordinator's acts (any but a first --help or -h), the assistant's GitHub write by gh or gh-axi
@@ -142,6 +143,7 @@ assistant_words=
   assistant_words='team-(checkpoint|handoff|ops-end|records-rewrite|resume|review-comment|stow|capacity|config|heavy|lease|quota|secrets|stack|timers)|claude-coordinator|(^|[^[:alnum:]_.-])gh(-axi)?([^[:alnum:]_.-]|$)'
 [[ $text == *team-worker* || $text == *team-load-check* || $text == *ui-capture* ||
   $text == *AGENT_TEAM_* || $text == *GH_CONFIG_DIR* || $text == *GH_TOKEN* || $text == *GITHUB_TOKEN* ||
+  $text == *TEAM_TEAMD* || $text == *TEAM_LIFECYCLE_FROM* ||
   $text == *--steal* || $text == *team-ask* || $text == *team-answer* ||
   $text == *team-inbox* || $text == *team-thread* || $text == *team-run-approved* ||
   $text == *curl* || $text == *wget* || $text == *kill* || $text == *fuser* || $text == *-delete* ||

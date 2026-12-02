@@ -556,7 +556,7 @@ team-doctor-trust-home"
   # shows it until the worktree is made.
   local reason
   reason=$(jq -r '.tasks[0].failures[0].reason' "$report")
-  assert_equal "$(jq -c 'select(.event == "rehome-failed") | del(.ts)' "$laptop/team/ledger.jsonl")" \
+  assert_equal "$(jq -c 'select(.event == "rehome-failed") | del(.ts, .v, .prev)' "$laptop/team/ledger.jsonl")" \
     "$(jq -cn --arg r "${reason%%$'\n'*}" '{task: "T1", event: "rehome-failed", project: "home", branch: "feat/T1-work", machine: "laptop", reason: $r}')"
   on_machine laptop run_bin -0 team-state T1
   assert_contains "$output" " | not re-homed: home on laptop: feat/T1-work here has commits that "
@@ -942,7 +942,7 @@ open_ticket() {
   assert_equal "$(jq -c 'select(.event == "worktree-moved") | [.project, .ticket, .worktree]' "$laptop/team/ledger.jsonl")" \
     "$(printf '%s\n' "[\"home\",null,\"$laptop/home/slots/home/1\"]" "[\"side\",null,\"$laptop/home/slots/side/1\"]" \
       "[\"home\",\"02\",\"$lt\"]")"
-  on_machine laptop run_bin -0 team-log --check
+  on_machine laptop check_passes_unchained
 }
 
 @test "T287: a ticket worktree that cannot be re-made is a rehome-failed with its ticket, while the task's worktree resumes" {
@@ -960,7 +960,7 @@ open_ticket() {
   assert_contains "$output" "T1 home: $laptop/home/slots/home/1 on feat/T1-work at "
   assert_equal "$(jq -c '.tasks[0] | {worktrees: (.worktrees | map([.project, .ticket])), failures}' "$report")" \
     "$(jq -cn --arg r "$reason" '{worktrees: [["home", null]], failures: [{project: "home", branch: "feat/T1-work--02", reason: $r, ticket: "02"}]}')"
-  assert_equal "$(jq -c 'select(.event == "rehome-failed") | del(.ts)' "$laptop/team/ledger.jsonl")" \
+  assert_equal "$(jq -c 'select(.event == "rehome-failed") | del(.ts, .v, .prev)' "$laptop/team/ledger.jsonl")" \
     "$(jq -cn --arg r "$reason" '{task: "T1", event: "rehome-failed", project: "home", branch: "feat/T1-work--02", machine: "laptop", reason: $r, ticket: "02"}')"
   # team-state shows it apart from the task's worktree, made since, until the ticket's is made.
   on_machine laptop run_bin -0 team-state T1

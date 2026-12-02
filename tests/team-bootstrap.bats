@@ -26,6 +26,7 @@ machine: running: git -C $TEAM_HOME fetch origin
 machine: done: the team home shares history with origin's dev
 packages: done: every OS package is installed
 tools: done: every tool is at its pin or above its minimum
+teamd: done: the code checkout has no rust-toolchain.toml, so no teamd to build
 projects: done: every project is cloned and set up
 config: done: this machine's Claude config is the team home's
 heartbeat: done: enabled, and this machine holds the lease"
@@ -249,7 +250,7 @@ brew ["upgrade","--cask","docker-desktop"]'
   run_bin -2 team-bootstrap --name Home_PC
   assert_equal "$output" "team-bootstrap: --name Home_PC is not a lower-case kebab-case name like laptop or home-pc"
   run_bin -2 team-bootstrap --stage nope
-  assert_equal "$output" "team-bootstrap: no stage nope; the stages are preflight machine packages tools projects config heartbeat check trust"
+  assert_equal "$output" "team-bootstrap: no stage nope; the stages are preflight machine packages tools teamd projects config heartbeat check trust"
   run_bin -0 team-bootstrap --help
   assert_contains "$output" "Usage: team-bootstrap [--name <name>] [--home <path>] [--stage <stage>] [--dry-run]"
   # An OS the team does not run on is refused before anything.

@@ -38,7 +38,7 @@ hook() {
 
 # The ledger's denied lines, without their ts.
 denied_lines() {
-  jq -c 'select(.event == "denied") | del(.ts)' "$TEAM_HOME/ledger.jsonl"
+  jq -c 'select(.event == "denied") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
 @test "a classifier denial appends one denied line with the rule's label, and none of the tool's input" {

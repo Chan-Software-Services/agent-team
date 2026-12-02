@@ -102,7 +102,7 @@ TOML
 }
 
 launches() {
-  jq -c 'select(.event == "launch") | del(.ts)' "$TEAM_HOME/ledger.jsonl"
+  jq -c 'select(.event == "launch") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
 # The id of the admission team-capacity admit made last, as admitted.json keeps it.
@@ -1278,7 +1278,7 @@ logged_choices() {
   assert_equal "$(logged_choices | tail -n 3)" \
     $'["builder","sonnet","config","high","config"]\n["builder.fix","sonnet","config","max","config"]\n["builder","opus","config","high","config"]'
   assert_equal "$(bg_choices | tail -n 3)" $'["sonnet","high"]\n["sonnet","max"]\n["opus","high"]'
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "a resume takes the category of the brief it resumes, and with no readable record of it its role's, warned" {
@@ -1410,7 +1410,7 @@ logged_choices() {
   run_bin -0 team-worker T8 reviewer "$HOME/slots/other/2" -- go
   assert_equal "$(launches | tail -n 2 | jq -c '[.project, .role, .model, .model_from]')" \
     $'["other","builder","haiku","task"]\n["other","reviewer","sonnet","config"]'
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "--model launches on the model it names instead of the config's, and logs it, for T0 too" {
@@ -1426,7 +1426,7 @@ logged_choices() {
   assert_equal "$(bg_calls | jq -c '[(index("--model") // empty) as $i | .[$i + 1], (index("--effort") // empty) as $i | .[$i + 1], .[-2], .[-1]]')" \
     $'["opus","high","T7-reviewer","Review it"]\n["sonnet[1m]","high","T8-planner","go"]\n["haiku","high","T0-planner","go"]\n["haiku","high","T0-builder","go"]'
   assert_equal "$(launches | jq -c '[.task, .model, .model_from, .effort_from]')" $'["T7","opus","launch","config"]\n["T8","sonnet[1m]","launch","config"]'
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "a task's builder model, its opened event's builder_model, is every builder launch's over the config's; default is none" {
@@ -1997,7 +1997,7 @@ UNLISTED="a new toolkit for a project takes Daniel's yes, then its name in that 
   assert_equal "$(launches | tail -n 1 | jq -c '{task, role, project, toolkits}')" \
     '{"task":"T7","role":"builder","project":"agent-team","toolkits":[]}'
   assert_equal "$(bg_calls | wc -l)" 2
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "T0 takes the registered project at the worktree's main checkout; a worktree of no registered project gets no toolkit" {
@@ -3503,7 +3503,7 @@ LINES
   [[ ! -e $HOME/.local/state/agent-team/capacity/admitted.json ]]
   # T278's A4b: the refusal is logged here, the task's room park, with the admission's line and
   # the refused launch's brief, which the coordinator no longer logs.
-  assert_equal "$(jq -c 'select(.event == "paused") | del(.ts)' "$TEAM_HOME/ledger.jsonl")" \
+  assert_equal "$(jq -c 'select(.event == "paused") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
     '{"task":"T7","event":"paused","cause":"room","role":"reviewer","reason":"no room for session:reviewer at full (90%): 0.0 GiB of 0.3 GiB reserved, a reviewer needs 0.5 GiB; room comes when the team'"'"'s work shrinks or the level rises","brief":"brief-review"}'
   run_bin -0 team-log --check
 

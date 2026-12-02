@@ -439,7 +439,7 @@ launched T7-builder-05 c0000004"
   git -C "$(ticket_wt 04)" merge-base --is-ancestor "$m3" HEAD
   git -C "${wt:?}" merge-base --is-ancestor "$h2" HEAD
   git -C "${wt:?}" merge-base --is-ancestor "$h3" HEAD
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "cap 1's --fill refused on a held task branch still says which built tickets wait, changing nothing" {
@@ -526,7 +526,7 @@ launched T7-builder-02 c0000003
 $(ask_line 02 c0000003 "$merge_tip")
 tickets 02, 03 are built and not on feat/T7-toil, so no ticket of phase 2 is launched in proj until each is: 02 is asked now, the rest in turn"
   assert_equal "$(bg_calls | wc -l)" 3
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 

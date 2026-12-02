@@ -188,7 +188,7 @@ library() {
   assert_contains "$stderr" "agent-review success on owner/proj@$merge"
 
   # caught-up, with the reviewed head, the merge and the base merged.
-  assert_equal "$(jq -c 'select(.event == "caught-up") | del(.ts)' "$TEAM_HOME/ledger.jsonl")" \
+  assert_equal "$(jq -c 'select(.event == "caught-up") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
     "$(jq -cn --arg url "$url" --arg from "$head" --arg m "$merge" --arg b "$base" \
       '{task: "T14", event: "caught-up", url: $url, from: $from, head: $m, base: $b}')"
   run_bin -0 team-log --check
