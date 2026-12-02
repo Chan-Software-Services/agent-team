@@ -64,7 +64,9 @@ guard_is() {
 @test "the guard hooks line runs each guard on a harmless call and fails naming each one that does not pass" {
   only_checks 092-guard-hooks.sh
   tools_at arch
-  local passes="PASS guard hooks: scratch-only-edits, command-guard, lease-fence, lease-fence --coordinator, lease-fence --assistant and session-records-guard each pass a harmless Bash call (ls), assistant-discord-guard a read of #assistant, and session-records-guard a Read outside the session records"
+  # The content scan reads the owner's details and each registered project's markers.
+  scan_registry
+  local passes="PASS guard hooks: scratch-only-edits, command-guard, lease-fence, lease-fence --coordinator, lease-fence --assistant and session-records-guard each pass a harmless Bash call (ls), assistant-discord-guard a read of #assistant, reply-scan a harmless reply, and session-records-guard a Read outside the session records"
   run_bin -0 team-doctor
   assert_equal "$(line_of 'guard hooks')" "$passes"
   # --json gives the line too.
@@ -73,38 +75,44 @@ guard_is() {
   # The Discord guard read #assistant itself, asking Discord nothing.
   assert_equal "$(stub_calls curl)" ""
   # With no team home named, each still decides on ls: lease-fence refuses only what the lease
-  # decides, and the Discord guard needs it only for a reply's files.
+  # decides, and the Discord guard needs it only for a reply's files; the content scan cannot read
+  # the projects' markers, so it would block every reply, and the line says so.
   rm "$HOME/.config/agent-team/home"
   run env -u TEAM_HOME "$CODE_CHECKOUT/bin/team-doctor"
-  assert_equal "$(line_of 'guard hooks')" "$passes"
+  local fix="fix: fix each hook named in $CODE_CHECKOUT/bin/hooks, then run team-doctor again"
+  assert_equal "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, a harmless reply, or a Read outside the session records), reply-scan exited 2 (\"Blocked: the content scan cannot run: neither TEAM_HOME nor ~/.config/agent-team/home names the team home; name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home; every post is refused until the team home is there, since each project's real-data markers live in it.\"), so each blocks every call it guards; $fix"
   echo "$TEAM_HOME" >"$HOME/.config/agent-team/home"
+  # A missing owner's details file blocks every reply too.
+  mv "$HOME/.config/agent-team/owner-details.json" "$BATS_TEST_TMPDIR/owner-details.json"
+  run_bin -1 team-doctor
+  assert_contains "$(line_of 'guard hooks')" "reply-scan exited 2 (\"Blocked: the content scan cannot run: ~/.config/agent-team/owner-details.json is missing, and every post is refused until it is there."
+  mv "$BATS_TEST_TMPDIR/owner-details.json" "$HOME/.config/agent-team/owner-details.json"
   # A command of its own that fails inside scratch-only-edits (its read of the cwd) ends as the
   # guard's refusal, which the line quotes; the other guards still pass.
   fails_on_call jq '.cwd // empty'
   run_bin -1 team-doctor
-  local fix="fix: fix each hook named in $CODE_CHECKOUT/bin/hooks, then run team-doctor again"
-  assert_equal "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, or a Read outside the session records), scratch-only-edits exited 2 (\"Blocked by scratch-only-edits: it failed with exit 5 before it could decide, and a guard that cannot decide refuses; report it as BLOCKED and do not reach it another way.\"), so each blocks every call it guards; $fix"
+  assert_equal "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, a harmless reply, or a Read outside the session records), scratch-only-edits exited 2 (\"Blocked by scratch-only-edits: it failed with exit 5 before it could decide, and a guard that cannot decide refuses; report it as BLOCKED and do not reach it another way.\"), so each blocks every call it guards; $fix"
   rm "$BATS_TEST_TMPDIR/stubs/jq"
   # A guard that dies on its own, with or without a word on stderr, and one past its timeout.
   guard_is scratch-only-edits <<<'echo "line 3: broken" >&2; echo more >&2; exit 1'
   guard_is command-guard <<<'exit 127'
   guard_is lease-fence <<<'[[ $# -eq 0 ]] || exit 124; exit 0'
   run_bin -1 team-doctor
-  assert_equal "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, or a Read outside the session records), scratch-only-edits exited 1 (\"line 3: broken\"); command-guard exited 127; lease-fence --coordinator did not answer within its 60 s; lease-fence --assistant did not answer within its 60 s, so each blocks every call it guards; $fix"
+  assert_equal "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, a harmless reply, or a Read outside the session records), scratch-only-edits exited 1 (\"line 3: broken\"); command-guard exited 127; lease-fence --coordinator did not answer within its 60 s; lease-fence --assistant did not answer within its 60 s, so each blocks every call it guards; $fix"
   # The Discord guard fails on its own input: with no #assistant set, it cannot decide.
   guard_is scratch-only-edits <<<'exit 0'
   guard_is command-guard <<<'exit 0'
   guard_is lease-fence <<<'exit 0'
   TEAM_ASSISTANT_CHANNEL='' run_bin -1 team-doctor
-  assert_equal "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, or a Read outside the session records), assistant-discord-guard exited 2 (\"Blocked: no assistant channel is set (TEAM_ASSISTANT_CHANNEL is empty), so assistant-discord-guard cannot tell #assistant; a guard that cannot decide refuses, so tell Daniel and do not reach it another way.\"), so each blocks every call it guards; $fix"
+  assert_equal "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, a harmless reply, or a Read outside the session records), assistant-discord-guard exited 2 (\"Blocked: no assistant channel is set (TEAM_ASSISTANT_CHANNEL is empty), so assistant-discord-guard cannot tell #assistant; a guard that cannot decide refuses, so tell Daniel and do not reach it another way.\"), so each blocks every call it guards; $fix"
   # The session records guard fails on its own input too: the others pass a Read it cannot read.
   guard_is session-records-guard <<<'[[ $(jq -r .tool_name) != Read ]] || { echo "Blocked by session-records-guard: broken" >&2; exit 2; }'
   run_bin -1 team-doctor
-  assert_equal "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, or a Read outside the session records), session-records-guard exited 2 (\"Blocked by session-records-guard: broken\"), so each blocks every call it guards; $fix"
+  assert_equal "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, a harmless reply, or a Read outside the session records), session-records-guard exited 2 (\"Blocked by session-records-guard: broken\"), so each blocks every call it guards; $fix"
   # One that fails only on the harmless Bash call is named the same way.
   guard_is session-records-guard <<<'[[ $(jq -r .tool_name) != Bash ]] || { echo "Blocked by session-records-guard: broken on Bash" >&2; exit 2; }'
   run_bin -1 team-doctor
-  assert_equal "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, or a Read outside the session records), session-records-guard exited 2 (\"Blocked by session-records-guard: broken on Bash\"), so each blocks every call it guards; $fix"
+  assert_equal "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, a harmless reply, or a Read outside the session records), session-records-guard exited 2 (\"Blocked by session-records-guard: broken on Bash\"), so each blocks every call it guards; $fix"
   # Its real calls are the harmless ls and a Read of a file in the doctor's scratch directory, both
   # by a session that is no UUID.
   guard_is session-records-guard <<<'jq -c . >>"$BATS_TEST_TMPDIR/records-guard-calls"'

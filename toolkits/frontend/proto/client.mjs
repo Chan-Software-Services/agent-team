@@ -12,7 +12,10 @@
 //                                 again, removes a stale socket, spawns `node host.mjs` detached
 //                                 with `env` and its output to host.log (truncated), waits up to
 //                                 20 s for it to answer, and releases the lock; a client that
-//                                 finds the lock held waits up to 25 s for the host to answer.
+//                                 finds the lock held waits up to 25 s for the host to answer;
+//                                 a status request of those that times out (5 s) is sent again
+//                                 within the wait, the first one's 20 s, and a refused token on
+//                                 the first probe ends the client at once.
 //                                 Throws a one-line reason: a host on another protocol ("a proto
 //                                 host of older code is running (protocol <n>); run `proto
 //                                 stop`, then retry"; with `toStop`, which `proto stop` asks, one
@@ -58,9 +61,10 @@ const pollMs = 100;
 const collectionMs = 120_000;
 
 class HostError extends Error {
-  constructor(message, status) {
+  constructor(message, status, { timedOut = false } = {}) {
     super(message);
     this.status = status;
+    this.timedOut = timedOut;
   }
 }
 
@@ -117,7 +121,7 @@ function sendOnce(paths, token, method, path, body, { timeoutMs = 30_000 } = {})
         reject(new HostError(value?.error ?? `the host answered ${response.statusCode}`, response.statusCode));
       });
     });
-    request.on("timeout", () => request.destroy(new HostError(`the host did not answer ${method} ${path} in ${Math.round(timeoutMs / 1000)} s`)));
+    request.on("timeout", () => request.destroy(new HostError(`the host did not answer ${method} ${path} in ${Math.round(timeoutMs / 1000)} s`, undefined, { timedOut: true })));
     request.on("error", reject);
     request.end(payload);
   });
@@ -139,6 +143,19 @@ async function probe(paths, { toStop = false } = {}) {
     throw new HostError(`a proto host of older code is running (protocol ${status.protocol}); run \`proto stop\`, then retry`);
   }
   return status;
+}
+
+// probe, but a request that times out is sent again until `until`, since a host that is there
+// and busy, as on a loaded machine while it starts, answers a later one; the last timeout is
+// thrown once `until` has passed. Any other error, a 401 included, ends it at once.
+async function probeWithin(paths, until, options) {
+  for (;;) {
+    try {
+      return await probe(paths, options);
+    } catch (error) {
+      if (!error.timedOut || Date.now() > until) throw error;
+    }
+  }
 }
 
 const alive = (pid) => {
@@ -172,21 +189,21 @@ export async function connect({ start = false, env = process.env, toStop = false
   const dir = runtimeDir(env);
   if (!checkRuntimeDir(dir, { create: start })) return null;
   const paths = runtimePaths(dir);
-  const status = await probe(paths, { toStop });
+  const status = await probeWithin(paths, Date.now() + startWaitMs, { toStop });
   if (status) return handle(paths, status);
   if (!start) return null;
   return handle(paths, await startHost(paths, env));
 }
 
 // Polls until the host answers, `until` passes or `gaveUp()` names a reason to stop. A refused
-// token while a host starts is asked again.
+// token while a host starts, and a request that timed out, are asked again.
 async function answering(paths, until, gaveUp = () => null) {
   for (;;) {
     try {
       const status = await probe(paths);
       if (status) return status;
     } catch (error) {
-      if (error.status !== 401) throw error;
+      if (error.status !== 401 && !error.timedOut) throw error;
     }
     const reason = gaveUp();
     if (reason) throw new HostError(reason);
@@ -232,7 +249,7 @@ async function startHost(paths, env) {
   const held = await takeLock(paths);
   if (held !== true) return held;
   try {
-    const running = await probe(paths);
+    const running = await probeWithin(paths, Date.now() + startWaitMs);
     if (running) return running;
     if (existsSync(paths.socket)) rmSync(paths.socket, { force: true });
     const log = openSync(paths.log, "w", 0o600);

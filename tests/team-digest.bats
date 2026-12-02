@@ -9,6 +9,8 @@ load helpers/inbox
 
 setup() {
   sandbox
+  # run posts through team-inbox, whose post passes the outbound content scan.
+  scan_registry
   mkdir -p "$TEAM_HOME/assistant"
   schedule=$TEAM_HOME/assistant/digest.json
   # 2026-11-24T14:35:00Z, 22:35 in Taipei.
@@ -797,6 +799,19 @@ posted the overnight progress digest due 2026-11-25 06:00 Asia/Taipei, late: htt
   rm "$STUB_FIXTURES/history-refused"
   TEAM_DIGEST_NOW=$((AT_0600 + 900)) run_bin -0 team-digest run
   assert_equal "$(new_digests | jq -r .state | paste -sd ' ')" "posting posting posting posted"
+}
+
+@test "a digest holding one of the owner's details is refused by team-inbox's content scan and posts nothing" {
+  run_views
+  tuesday_posted
+  jq -n '{schema: "team-owner-details/1", details: [{id: "name", kind: "text", value: "Zed Quill"}]}' \
+    >"$HOME/.config/agent-team/owner-details.json"
+  stub_reply team-uptime '{"schema": "team-uptime/1", "line": "Production: Zed Quill paused 1 check, last checked 05:55"}'
+  TEAM_DIGEST_NOW=$AT_0600 run_bin -1 --separate-stderr team-digest run
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-digest: the overnight progress digest due 2026-11-25 06:00 Asia/Taipei is not posted: content-scan checks: arguments, input, secrets, owner; refused at owner:name."
+  assert_equal "$(inbox_calls | grep -c '^POST ')" 0
+  assert_equal "$(new_digests | jq -r .state)" posting
 }
 
 @test "a zone change between two runs never posts a slot twice" {

@@ -9,6 +9,13 @@
 # each script's under test and each inner bats' run directory land where bats removes them, and
 # a test run leaves nothing in /tmp; a test that needs the TMPDIR the suite started with saves it
 # before calling `sandbox`.
+# The outbound content scanner (bin/lib/content-scan) refuses every post while a values file is
+# missing, so the sandbox writes the owner's details file, ~/.config/agent-team/owner-details.json,
+# with an empty list, and an empty markers file for each project of the team home's registry, of
+# which a fresh sandbox has none, so the scanner's real-data check refuses there, as it does with
+# no registry; a test whose script reaches the scanner calls `scan_registry` (below), which writes
+# the fixture registry and its empty markers files, and a test that writes its own registry, or
+# needs the files empty again, calls `scan_values_empty` (below) after.
 # Bats runs a DEBUG trap before every command of the test's own shell, its functions included,
 # which makes code that loops there (a matrix of commands, a parse in bash) 20 or more times
 # slower than the same code in a script: wrap such code in `untraced` (below), as the deny-rule
@@ -185,9 +192,13 @@ sandbox() {
   # Every script under test and every inner bats makes its temporary files in the test's own
   # directory, which bats removes, never in the TMPDIR the suite was started with.
   export TMPDIR=$root/tmp
-  mkdir -p "$TEAM_HOME" "$HOME/.claude/channels/discord" "$STUB_CALLS" "$STUB_FIXTURES" "$TEAM_CGROUP_ROOT/proc" "$TMPDIR"
+  mkdir -p "$TEAM_HOME" "$HOME/.claude/channels/discord" "$HOME/.config/agent-team" "$STUB_CALLS" "$STUB_FIXTURES" \
+    "$TEAM_CGROUP_ROOT/proc" "$TMPDIR"
   : >"$TEAM_HOME/ledger.jsonl"
   echo "DISCORD_BOT_TOKEN=$FAKE_DISCORD_TOKEN" >"$HOME/.claude/channels/discord/.env"
+  # The content scanner's owner's details, an empty list (scan_values_empty), written by a builtin:
+  # the sandbox's team home has no registry yet, so no markers file.
+  echo "$SCAN_OWNER_EMPTY" >"$HOME/.config/agent-team/owner-details.json"
 
   # claude, gh, curl, op, systemctl, launchctl, busctl and systemd-run are the logging stub, as
   # stub_command makes it, all linked in at once from the run's shared directory of them.
@@ -253,6 +264,59 @@ sandbox() {
   # which every heartbeat run's team-janitor disk trims.
   unset XDG_STATE_HOME XDG_CACHE_HOME CLAUDE_CONFIG_DIR GOCACHE GOENV
   guard_sandbox
+}
+
+# The content scanner's values files with nothing to look for (bin/lib/content-scan's header):
+# the owner's details file, and a markers file for each project of the team home's projects.toml,
+# none when it has none: scan_values_empty
+SCAN_OWNER_EMPTY='{"schema": "team-owner-details/1", "details": []}'
+scan_values_empty() {
+  local project
+  mkdir -p "$HOME/.config/agent-team"
+  echo "$SCAN_OWNER_EMPTY" >"$HOME/.config/agent-team/owner-details.json"
+  [[ -e $TEAM_HOME/projects.toml ]] || return 0
+  while IFS= read -r project; do
+    mkdir -p "$TEAM_HOME/projects/$project"
+    echo '{"schema": "team-real-data-markers/1", "markers": []}' >"$TEAM_HOME/projects/$project/real-data-markers.json"
+  done < <("$REPO_ROOT/bin/team-project" --list)
+}
+
+# <n> characters of a fixed mix of letters and digits (or of <alphabet>), for a made-up secret:
+# secret_chars <n> [<alphabet>]
+secret_chars() {
+  local set=${2:-aZ3kQ9mW2xR7tY5uP8nB4vC6hJ1} out=''
+  while ((${#out} < $1)); do out+=$set; done
+  printf '%s' "${out:0:$1}"
+}
+
+# A value the pattern <id> of bin/lib/content-patterns.json matches, built at run time from parts,
+# so no committed file holds one that gitleaks or the data job would read; it prints nothing for an
+# id it has no builder for: secret_for <id>
+secret_for() {
+  case $1 in
+    private-key) printf '%s' "-----BEG""IN RSA PRIV""ATE KEY-----" ;;
+    github-token) printf '%s' "gh""p_$(secret_chars 36)" ;;
+    github-pat) printf '%s' "github""_pat_$(secret_chars 22)_$(secret_chars 30)" ;;
+    sk-key) printf '%s' "sk""-ant-api03-$(secret_chars 40)" ;;
+    aws-access-key) printf '%s' "AK""IA$(secret_chars 16 ABCDEFGHJ234567)" ;;
+    jwt) printf '%s' "ey""J$(secret_chars 20).ey""J$(secret_chars 30).$(secret_chars 25)" ;;
+    discord-token) printf '%s' "$(secret_chars 26).$(secret_chars 6).$(secret_chars 38)" ;;
+    slack-token) printf '%s' "xo""xb-$(secret_chars 12 0123456789)-$(secret_chars 24)" ;;
+    google-api-key) printf '%s' "AI""za$(secret_chars 35)" ;;
+    stripe-key) printf '%s' "sk""_live_$(secret_chars 24)" ;;
+    op-service-account) printf '%s' "op""s_$(secret_chars 60)" ;;
+    npm-token) printf '%s' "np""m_$(secret_chars 36)" ;;
+    url-credentials) printf '%s' "https://deploy:$(secret_chars 12)@example.com/x" ;;
+    env-assignment) printf '%s' "API_""TOKEN=$(secret_chars 20)" ;;
+  esac
+}
+
+# The fixture registry (tests/fixtures/projects.toml) as the team home's projects.toml, and the
+# content scanner's values files with nothing to look for (scan_values_empty), so a script that
+# reaches the scanner gets past its real-data check: scan_registry
+scan_registry() {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  scan_values_empty
 }
 
 # Fail unless TEAM_HOME and HOME are inside this test's temporary directory, so no test can

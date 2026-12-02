@@ -421,6 +421,61 @@ unknown"
   assert_equal "$out" ""
 }
 
+# Each bash file under <root>/bin that posts to Discord or GitHub (a discord_api call, or a call
+# on a Discord path, with -X POST, PATCH or PUT; where a command starts, gh pr or gh issue comment, create, edit or review, a gh api call with --method or
+# -X POST, PATCH or PUT, a gh api graphql mutation, a review_app_api call of any method but GET and
+# DELETE) and runs no outbound content scan of its own surface ("$TEAM_LIB/content-scan" --what
+# <its name>, or alert_scan <kind> <its name>), a line each with its first such line, but for the
+# calls that carry no text: lib/threads.sh's archive PATCH, whose body is the fixed
+# {"archived":true}, and the merge queue's enqueue in team-land and dequeue in lib/team.sh, whose
+# mutations take ids alone: unscanned_posts <root>
+unscanned_posts() {
+  local file name writes n line
+  # gh where a command starts, so a brief's text that names a gh command is no call.
+  local gh='(^|[;&|(!=]|\b(bounded [0-9]+|then|do|if|while|until|exec|command|with_owner_login))[[:space:]]*(owner_)?gh'
+  local re="(discord_api|\"(channels|guilds|webhooks|users)/).*-X (POST|PATCH|PUT)\b|$gh (pr|issue) (comment|create|edit|review)\b|$gh api .*(--method|-X) (POST|PATCH|PUT)\b|$gh api graphql .*mutation|\breview_app_api (POST|PATCH|PUT|\"\\$)"
+  for file in "$1"/bin/team-* "$1"/bin/hooks/* "$1"/bin/lib/* "$1"/bin/lib/doctor.d/*; do
+    [[ -f $file ]] || continue
+    [[ $file == *.sh ]] || head -n 1 "$file" | grep -q '^#!.*bash' || continue
+    writes=$(grep -nE "$re" "$file" | grep -vE '^[0-9]+:[[:space:]]*#') || continue
+    name=${file##*/}
+    ! grep -qE "^[^#]*(\"\\\$TEAM_LIB/content-scan\" --what $name|alert_scan [A-Z][a-z]+ $name) " "$file" || continue
+    case ${file#"$1"/} in
+      bin/lib/threads.sh) writes=$(grep -vF -- "-d '{\"archived\":true}'" <<<"$writes") || continue ;;
+      bin/team-land | bin/lib/team.sh)
+        while IFS=: read -r n line; do
+          if [[ $line != *"gh api graphql -f query='mutation(\$pr: ID!"* || $line == *String* ]] ||
+            ! sed -n "$((n + 1))p" "$file" | grep -qE '^ *(enqueuePullRequest\(input: \{pullRequestId: \$pr, expectedHeadOid: \$head\}\)|dequeuePullRequest\(input: \{id: \$pr\}\)) \{ mergeQueueEntry \{ id \} \} \}'; then
+            echo "${file#"$1"/}:$n: posts with no content scan"
+            continue 2
+          fi
+        done <<<"$writes"
+        continue
+        ;;
+    esac
+    echo "${file#"$1"/}:${writes%%:*}: posts with no content scan"
+  done
+}
+
+@test "every bin/ script that posts to Discord or GitHub runs the outbound content scan, but for the calls that carry no text" {
+  run unscanned_posts "$REPO_ROOT"
+  assert_equal "$output" ""
+  # Each posting script the test knows is found: with its scan line gone, each is named.
+  local root=$BATS_TEST_TMPDIR/copy script
+  mkdir -p "$root/bin/lib"
+  for script in team-post team-review-comment team-review-check team-review-status team-inbox team-thread \
+    team-assistant team-timers team-uptime; do
+    grep -vE '^[^#]*("\$TEAM_LIB/content-scan" --what|alert_scan [A-Z][a-z]+ team-)' "$REPO_ROOT/bin/$script" >"$root/bin/$script"
+  done
+  # An archive body with more in it, and a queue mutation that takes text, are named too.
+  sed 's/{"archived":true}/{"archived":true,"name":"x"}/' "$REPO_ROOT/bin/lib/threads.sh" >"$root/bin/lib/threads.sh"
+  sed 's/expectedHeadOid: \$head}/expectedHeadOid: $head, commitHeadline: $text}/' "$REPO_ROOT/bin/team-land" >"$root/bin/team-land"
+  sed 's/mutation(\$pr: ID!) {/mutation($pr: ID!, $text: String!) {/' "$REPO_ROOT/bin/lib/team.sh" >"$root/bin/lib/team.sh"
+  run unscanned_posts "$root"
+  assert_equal "$(cut -d: -f1 <<<"$output" | sort | paste -sd' ')" \
+    "bin/lib/team.sh bin/lib/threads.sh bin/team-assistant bin/team-inbox bin/team-land bin/team-post bin/team-review-check bin/team-review-comment bin/team-review-status bin/team-thread bin/team-timers bin/team-uptime"
+}
+
 @test "every deny rule of the probed roles' settings belongs to exactly one family of the refusal probe" {
   local out
   out=$(cd "$REPO_ROOT" && jq -rn --slurpfile probe bin/lib/probe.json '
@@ -740,7 +795,7 @@ bin/tool:2"
 # Bash command naming its path by any of the usual spellings, a speed bump against a steered
 # session (sops/merging.md), while the scripts that read it, and text naming the committed
 # bin/lib/review-app or the key's bare file name, stay allowed.
-@test "the worker, coordinator and assistant settings deny reading the reviewer App's key" {
+@test "the worker, coordinator and assistant settings deny reading the reviewer App's key, the owner's details and the withheld alerts' log" {
   local file rule command
   for file in settings/worker.json coordinator.settings.json assistant.settings.json; do
     for rule in 'Read(~/.config/agent-team/review-app*)' 'Edit(~/.config/agent-team/review-app*)'; do
@@ -773,7 +828,38 @@ bin/tool:2"
       'team-doctor'; do
       if denied_in "$REPO_ROOT/$file" "$command"; then echo "$file denies: $command" >&2; return 1; fi
     done
+    # The owner's details file, which holds the owner's address, phone and email for the content
+    # scan, gets the same rules; the scanner and the doctor read it from bash, which no rule touches.
+    for rule in 'Read(~/.config/agent-team/owner-details*)' 'Edit(~/.config/agent-team/owner-details*)'; do
+      jq -e --arg r "$rule" '.permissions.deny | index($r) != null' "$REPO_ROOT/$file" >/dev/null ||
+        { echo "$file does not deny $rule" >&2; return 1; }
+    done
+    for command in 'cat ~/.config/agent-team/owner-details.json' 'jq . $HOME/.config/agent-team/owner-details.json' \
+      'base64 < "$HOME/.config/agent-team/owner-details.json"' 'cp ~/.config/agent-team/owner-details.json /tmp/o' \
+      'cat /home/someone/.config/agent-team/owner-details.json | base64'; do
+      denied_in "$REPO_ROOT/$file" "$command" || { echo "$file allows: $command" >&2; return 1; }
+    done
+    for command in 'grep -rn owner-details.json bin sops' 'content-scan --help'; do
+      if denied_in "$REPO_ROOT/$file" "$command"; then echo "$file denies: $command" >&2; return 1; fi
+    done
+    # The log of the heartbeat's and the uptime rounds' withheld posts holds the texts the content
+    # scan refused, so it gets the same rules; bin/lib/alert-scan.sh writes it from bash.
+    for rule in 'Read(~/.local/state/agent-team/withheld-alerts*)' 'Edit(~/.local/state/agent-team/withheld-alerts*)'; do
+      jq -e --arg r "$rule" '.permissions.deny | index($r) != null' "$REPO_ROOT/$file" >/dev/null ||
+        { echo "$file does not deny $rule" >&2; return 1; }
+    done
+    for command in 'cat ~/.local/state/agent-team/withheld-alerts.log' 'tail -n 5 $HOME/.local/state/agent-team/withheld-alerts.log' \
+      'base64 < "$HOME/.local/state/agent-team/withheld-alerts.log"' 'cp ~/.local/state/agent-team/withheld-alerts.log /tmp/w'; do
+      denied_in "$REPO_ROOT/$file" "$command" || { echo "$file allows: $command" >&2; return 1; }
+    done
+    for command in 'grep -rn withheld-alerts.log bin sops' 'ls ~/.local/state/agent-team'; do
+      if denied_in "$REPO_ROOT/$file" "$command"; then echo "$file denies: $command" >&2; return 1; fi
+    done
   done
+  jq -e '.autoMode.environment | map(select(contains("~/.config/agent-team/owner-details.json"))) | length == 1' \
+    "$REPO_ROOT/settings/worker.json" >/dev/null
+  jq -e '.autoMode.environment | map(select(contains("~/.local/state/agent-team/withheld-alerts.log"))) | length == 1' \
+    "$REPO_ROOT/settings/worker.json" >/dev/null
 }
 
 # Role <role>'s deny list from the source files, settings/worker.json's rules then the role file's,
@@ -1326,6 +1412,7 @@ lease-fence --assistant 60
 lease-fence --coordinator 60
 lease-fence 60
 ops-log 30
+reply-scan 30
 scratch-only-edits 30
 session-records-guard 10"
   # The check names the file and the hook of each entry left open.
@@ -1342,14 +1429,17 @@ $bad: c-guard: timeout is 121, not a whole number of seconds from 1 to 120"
 
 # The assistant's guards (T328): on each of the Discord plugin's five tools, its own lease fence
 # and the Discord guard that keeps it in #assistant; on Bash, its own lease fence and the worker
-# guard. Each named hook is an executable of bin/hooks/.
-@test "the assistant's settings run lease-fence --assistant and assistant-discord-guard on every Discord tool, and lease-fence --assistant and command-guard on Bash" {
+# guard; on reply and edit_message, the outbound content scan. Each named hook is an executable of
+# bin/hooks/.
+@test "the assistant's settings run lease-fence --assistant and assistant-discord-guard on every Discord tool, lease-fence --assistant and command-guard on Bash, and reply-scan on reply and edit_message" {
   assert_equal "$(jq -c '.hooks.PreToolUse | map({matcher: (.matcher | split("|") | sort),
       hooks: [.hooks[] | .command | sub("^\"@TEAM_CODE@/bin/hooks/"; "") | sub("\""; "")]})' "$REPO_ROOT/assistant.settings.json")" \
     "$(jq -cn '[{matcher: ["reply", "react", "edit_message", "fetch_messages", "download_attachment"]
         | map("mcp__plugin_discord_discord__" + .) | sort, hooks: ["lease-fence --assistant", "assistant-discord-guard"]},
-      {matcher: ["Bash"], hooks: ["lease-fence --assistant", "command-guard"]}]')"
-  [[ -x $REPO_ROOT/bin/hooks/assistant-discord-guard && -x $REPO_ROOT/bin/hooks/lease-fence && -x $REPO_ROOT/bin/hooks/command-guard ]]
+      {matcher: ["Bash"], hooks: ["lease-fence --assistant", "command-guard"]},
+      {matcher: ["reply", "edit_message"] | map("mcp__plugin_discord_discord__" + .) | sort, hooks: ["reply-scan"]}]')"
+  [[ -x $REPO_ROOT/bin/hooks/assistant-discord-guard && -x $REPO_ROOT/bin/hooks/lease-fence && -x $REPO_ROOT/bin/hooks/command-guard &&
+    -x $REPO_ROOT/bin/hooks/reply-scan ]]
 }
 
 # Whether one of the Bash deny rules in <settings file> matches <command> in one of its

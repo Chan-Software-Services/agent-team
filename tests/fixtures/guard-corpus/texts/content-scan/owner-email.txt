@@ -1,0 +1,2 @@
+A reviewer on the vendor portal asked where to send the signed contract.
+Reply with the owner's own address, @OWNER:email@, so they can mail it directly.

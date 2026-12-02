@@ -41,6 +41,8 @@ compose = "scripts/compose.sh"
 seed = "scripts/seed.sh"
 log_services = ["web"]
 TOML
+  # The content scanner's values files for this registry, so a thread's name gets past the scan.
+  scan_values_empty
   printf 'ledger.jsonl.lock\n' >"$TEAM_HOME/.gitignore"
   team_origin=$(hold_lease home-pc)
   stub_reply curl '{"id":"1563000000000000001"}'
