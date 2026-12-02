@@ -17,8 +17,8 @@
 # tool_input.command is missing or not a string. Another tool's call passes, and so does a command
 # naming none of team-worker, team-load-check, ui-capture, AGENT_TEAM_, GH_CONFIG_DIR, GH_TOKEN,
 # GITHUB_TOKEN, --steal, team-ask, team-answer, team-inbox, team-thread, team-run-approved, curl,
-# wget, kill (pkill, killall and tmux's kill-server among it), fuser, -delete, base64, openssl,
-# push with an f after
+# wget, kill (pkill, killall and tmux's kill-server among it), fuser, -delete, base64, basenc,
+# openssl, push with an f after
 # a dash or a +, .config/agent-team, .claude/channels, discord, and rm and docker as words of their
 # own (git rm among them), nor git before credential, nor env or exec before an option, nor, for a
 # planner, builder, reviewer or topic session alone, git beside an input (its cwd among it) naming
@@ -145,7 +145,7 @@ assistant_words=
   $text == *--steal* || $text == *team-ask* || $text == *team-answer* ||
   $text == *team-inbox* || $text == *team-thread* || $text == *team-run-approved* ||
   $text == *curl* || $text == *wget* || $text == *kill* || $text == *fuser* || $text == *-delete* ||
-  $text == *base64* || $text == *openssl* ||
+  $text == *base64* || $text == *basenc* || $text == *openssl* ||
   ($text == *push* && ($text == *-*f* || $text == *+*)) ||
   $text == *.config/agent-team* || $text == *.claude/channels* || $text == *discord* ||
   $text =~ (^|[^[:alnum:]_.-])rm([^[:alnum:]_.-]|$) || $text =~ (^|[^[:alnum:]_.-])docker([^[:alnum:]_.-]|$) ||

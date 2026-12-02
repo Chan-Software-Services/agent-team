@@ -160,9 +160,11 @@ The rows, in order:
     holding one, of a repository's .git, of a variable the command leaves empty, by a find with no
     start path, and of a path the guard cannot read before it runs, each naming its allowed way.
   decode-unread, for every session but the assistant: a call whose text, with its line
-    continuations, quotes and backslashes removed, names a base64 decoder anywhere and anything
-    that runs code anywhere, read from that text alone with no walk, so a mention in a comment, a
-    commit message or a search counts, and a decoder and a shell in unrelated commands do too.
+    continuations, quotes and backslashes removed, its $'...' escapes decoded and its unquoted
+    brace lists and ranges expanded ($'\\x62ash' and {bash,} are bash), names a base64 decoder
+    anywhere and anything that runs code anywhere, read from that text alone with no walk, so a
+    mention in a comment, a commit message or a search counts, and a decoder and a shell in
+    unrelated commands do too.
     A decoder: base64 or gbase64, by any path, with, before any --, -d, -D, a short cluster
     holding either before a letter that takes a value (-w, -b, -o; -id and -idw0 among them) or a
     prefix of --decode; basenc with the same, whatever its encoding; openssl base64, or any
@@ -234,8 +236,8 @@ from typing import Callable
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from command_text import (  # noqa: E402
-    ASSIGNMENT, SHELLS, call_commands, command_name, commands, from_wrappers, has_blank, heads, leads,
-    read_command, short_cluster,
+    ANSI_STRING, ASSIGNMENT, SHELLS, _ansi, _braced, call_commands, command_name, commands, from_wrappers,
+    has_blank, heads, leads, read_command, short_cluster,
 )
 import delete_rules  # noqa: E402
 import kill_rules  # noqa: E402
@@ -1006,20 +1008,90 @@ SYSTEM_BIN = re.compile(r"/(?:usr/)?s?bin/[^/]+")
 DECODER_CHARACTERS = 80
 
 
+# A quoted or escaped {, , or }, which brace expansion leaves as it is, held as a character no
+# call writes while plain_text expands the rest, then put back.
+_LITERAL = {"{": "\ue000", ",": "\ue001", "}": "\ue002"}
+_UNLITERAL = str.maketrans({held: c for c, held in _LITERAL.items()})
+
+
 def plain_text(text):
-    """The call's text with its line continuations, quotes and backslashes removed ($'...' and
-    $"..." read as their quotes), and for each character of it the offset of the one it was."""
-    plain, offsets, k = [], [], 0
+    """The call's text as the shell reads the names in it: its line continuations, quotes and
+    backslashes removed (each quote, wherever it stands, and a backslash in single quotes too), a
+    $'...' string's escapes decoded (\\x62, \\142) and a $"..." read as its quotes, then each
+    word's brace lists and ranges expanded into words ({bash,} is bash) but for a brace, a comma or
+    a closing brace in quotes or escaped; and for each character of it the offset of the one it
+    was, a decoded or expanded one the offset of where its string or word starts. A substitution,
+    $(...) or a backtick's, is read as unquoted, a double-quoted one too, as the shell reads it."""
+    plain, offsets, k, stack = [], [], 0, [None]
+
+    def add(characters, at, literal):
+        for c in characters:
+            plain.append(_LITERAL.get(c, c) if literal else c)
+            offsets.append(at)
+
     while k < len(text):
-        pair = text[k : k + 2]
-        if pair == "\\\n" or pair in ("$'", '$"'):
-            k += 1 if pair[0] == "$" else 2
-            continue
-        if text[k] not in "'\"\\":
-            plain.append(text[k])
-            offsets.append(k)
-        k += 1
-    return "".join(plain), offsets
+        c, top = text[k], stack[-1]
+        if text.startswith("\\\n", k):
+            k += 2
+        elif top == "'":
+            if c == "'":
+                stack.pop()
+            elif c != "\\":
+                add(c, k, True)
+            k += 1
+        elif c == "\\":
+            add(text[k + 1 : k + 2], k + 1, True)
+            k += 2
+        elif top != '"' and (ansi := ANSI_STRING.match(text, k)) is not None:
+            add(_ansi(ansi.group(1)), k, True)
+            k = ansi.end()
+        elif text.startswith("$(", k):
+            add("$(", k, False)
+            stack.append("(")
+            k += 2
+        elif c == "`":
+            add(c, k, False)
+            if top == "`":
+                stack.pop()
+            else:
+                stack.append("`")
+            k += 1
+        elif top == '"':
+            if c == '"':
+                stack.pop()
+            else:
+                add(c, k, True)
+            k += 1
+        elif c == "'":
+            stack.append("'")
+            k += 1
+        elif c == '"' or text.startswith('$"', k):
+            stack.append('"')
+            k += 1 if c == '"' else 2
+        else:
+            if c == "(" and top == "(":
+                stack.append("(")
+            elif c == ")" and top == "(":
+                stack.pop()
+            add(c, k, False)
+            k += 1
+    plain = "".join(plain)
+    expanded, at, k = [], [], 0
+    for word in re.finditer(rf"{_WORD}+", plain):
+        expanded.append(plain[k : word.start()])
+        at += offsets[k : word.start()]
+        pieces, _ = _braced(word.group(0)) if "{" in word.group(0) else ([word.group(0)], False)
+        if pieces == [word.group(0)]:
+            expanded.append(word.group(0))
+            at += offsets[word.start() : word.end()]
+        else:
+            joined = " ".join(piece for piece in pieces if piece)
+            expanded.append(joined)
+            at += [offsets[word.start()]] * len(joined)
+        k = word.end()
+    expanded.append(plain[k:])
+    at += offsets[k:]
+    return "".join(expanded).translate(_UNLITERAL), at
 
 
 def _decodes(name, args):

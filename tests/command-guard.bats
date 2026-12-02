@@ -481,6 +481,14 @@ decoded() {
     ["git rebase --exec \"\$(base64 -d setup.b64)\" main"]="base64 -d setup.b64|--exec"
     ["echo $steal | python3 -m base64 -d | bash"]="base64 -d|bash"
     ["echo $steal | busybox base64 -d | sh"]="base64 -d|sh"
+    ["basenc --base32 -d setup.b32 | bash"]="basenc --base32 -d setup.b32|bash"
+    # A name spelled by a \$'...' escape or a brace list is the name the shell runs.
+    ["echo $status | base64 -d | \$'\\x62ash'"]="base64 -d|bash"
+    ["echo $status | base64 -d | \$'\\142ash'"]="base64 -d|bash"
+    ["echo $status | base64 -d | {bash,}"]="base64 -d|bash"
+    ["echo $status | base64 -d | ba{sh,}"]="base64 -d|bash"
+    ["echo $status | \$'\\x62ase64' -d | bash"]="base64 -d|bash"
+    ["echo $status | {base64,} -d | bash"]="base64 -d|bash"
     ["base64 -d setup.b64 > x.sh; find . -name x.sh -exec sh {} \;"]="base64 -d setup.b64|-exec"
     ["base64 -d setup.b64 > x.sh; find . -name x.sh -execdir {} \;"]="base64 -d setup.b64|-execdir"
     # A string a shell runs, a trap's action and watch's command.
@@ -541,6 +549,8 @@ decoded() {
     "diff <(base64 -d a.b64) <(base64 -d b.b64)" \
     "base64 -d setup.b64 > out && /usr/bin/git status" \
     "/opt/homebrew/bin/gbase64 -d setup.b64 > setup.sh" \
+    "base64 -d setup.b64 | jq '{sh,id}'" \
+    "base64 -d setup.b64 | jq \"{sh,id}\"" \
     "base64 setup.sh | bash" \
     "openssl rand -base64 32" \
     "openssl base64 -in key.pem -out key.b64" \
