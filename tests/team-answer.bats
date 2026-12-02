@@ -55,7 +55,7 @@ message() {
 
 # The ledger's events after the setup's, without their ts.
 logged() {
-  tail -n +5 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts)'
+  tail -n +5 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)'
 }
 
 # The reads of a message by id, team-inbox's calls left out.
@@ -191,7 +191,7 @@ answered 1564000000000000002"
     jq -c '. + {ts: "2026-10-01T10:00:04Z", task: "T7"}' <<<"$park" >>"$TEAM_HOME/l"
     mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
     run_bin -0 team-answer T7 sign-in 1564000000000000001
-    assert_equal "$(tail -n +6 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts)' | jq -sc 'map([.event, .id])')" '[["answered","sign-in"],["resumed","waiting-1"]]'
+    assert_equal "$(tail -n +6 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)' | jq -sc 'map([.event, .id])')" '[["answered","sign-in"],["resumed","waiting-1"]]'
   done
   # A launch, or an old resumed, ended it already: no resumed is logged.
   for park in \
@@ -382,7 +382,7 @@ listed_again() {
 
 # The ledger's events since listed, without their ts.
 logged_since() {
-  tail -n +"$(($(wc -l <"$BATS_TEST_TMPDIR/ledger") + 1))" "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts)'
+  tail -n +"$(($(wc -l <"$BATS_TEST_TMPDIR/ledger") + 1))" "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)'
 }
 
 @test "one reply answering asks of two tasks by number logs each answer whole with its item, and prints each its own part" {

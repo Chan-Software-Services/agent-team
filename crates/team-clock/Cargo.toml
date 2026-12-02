@@ -1,0 +1,15 @@
+[package]
+name = "team-clock"
+version = "0.1.0"
+description = "The agent team's Clock port: the system clock, schedules, a fake and a contract suite"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+team-model = { path = "../team-model", version = "0.1.0" }
+jiff.workspace = true
+
+[lints]
+workspace = true

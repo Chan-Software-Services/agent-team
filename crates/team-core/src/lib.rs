@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+pub mod ledger;
+
 #[must_use]
 pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")

@@ -32,6 +32,39 @@ source "$BATS_TEST_DIRNAME/../bin/lib/platform.sh"
 REPO_ROOT=$(cd "$BATS_TEST_DIRNAME/.." && pwd)
 FAKE_DISCORD_TOKEN=fake-discord-token-for-tests
 
+# The one teamd every test runs, which the sandbox exports as TEAM_TEAMD, so no test builds it and
+# no copy of bin/ looks for a target/: TEAM_TEAMD as the suite was started with, when it names an
+# executable (CI's teamd job's binary), else teamd_path in this checkout with the real home,
+# building it under its lock when it is missing or stale (bin/lib/teamd.sh). It is resolved once
+# per bats run, by the first file to load this one, and kept in the run's directory. When it
+# cannot be, TEAMD_FOR_TESTS is a stand-in that fails naming why, so only the tests that run
+# teamd fail.
+teamd_for_tests() {
+  local kept=$BATS_RUN_TMPDIR/teamd-for-tests path new
+  if [[ -n ${TEAM_TEAMD:-} && -f $TEAM_TEAMD && -x $TEAM_TEAMD ]]; then
+    TEAMD_FOR_TESTS=$TEAM_TEAMD
+    return
+  fi
+  if [[ -s $kept ]]; then
+    TEAMD_FOR_TESTS=$(<"$kept")
+    return
+  fi
+  # shellcheck source=bin/lib/teamd.sh
+  source "$REPO_ROOT/bin/lib/teamd.sh"
+  new=$(mktemp "$BATS_RUN_TMPDIR/.teamd.XXXXXX")
+  if ! path=$(teamd_path 2>"$new"); then
+    path=$BATS_RUN_TMPDIR/teamd-unbuilt
+    echo "tests/helpers/common.bash: no teamd for the tests: $(tail -n 1 "$new")" >"$path.why"
+    printf '#!/bin/sh\ncat "%s" >&2\nexit 1\n' "$path.why" >"$path.new"
+    chmod +x "$path.new"
+    mv -f "$path.new" "$path"
+  fi
+  printf '%s\n' "$path" >"$new"
+  mv -f "$new" "$kept"
+  TEAMD_FOR_TESTS=$path
+}
+teamd_for_tests
+
 # untraced <command> [<argument>...]: run <command> in this shell with bats's DEBUG trap lifted,
 # put the trap back after, and return the command's status. A command that fails where `set -e`
 # holds still fails the test, reported at the line that called untraced; one called within
@@ -149,6 +182,14 @@ shared_stubs() {
   rm -rf "${new:?}"
 }
 
+# check_passes_unchained: team-log --check passes the team home's ledger read with v and prev
+# deleted, for a test that writes fixture lines by hand after appended ones, outside the Rust
+# append, which the chain would name; its output names the copy, unchained.jsonl.
+check_passes_unchained() {
+  jq -c 'del(.v, .prev)' "$TEAM_HOME/ledger.jsonl" >"$BATS_TEST_TMPDIR/unchained.jsonl"
+  run_bin -0 team-log --check "$BATS_TEST_TMPDIR/unchained.jsonl"
+}
+
 # copy_bin <dest>: a copy of this checkout's bin/ at <dest>, its files linked to the run's shared
 # copy (link_shared), but for bin/lib/review-app and bin/lib/worker-login: a copy has the reviewer
 # App and the worker login off until the test turns them on (review_app_on, worker_login_on),
@@ -184,6 +225,8 @@ sandbox() {
   fi
   export TEAM_HOME=$root/team HOME=$root/home
   export STUB_CALLS=$root/calls STUB_FIXTURES=$root/fixtures
+  # The run's one teamd (teamd_for_tests, above), whichever code checkout a test runs.
+  export TEAM_TEAMD=$TEAMD_FOR_TESTS
   # The library's system tool directories (treehouse's /usr/local/bin on Arch) are under this
   # directory, so a PATH a test trims never gets the machine's own tools back, its 1Password CLI
   # above all (tool_dirs in bin/lib/team.sh).
@@ -386,22 +429,12 @@ code_checkout() {
   printf '/%s\n' bin roles settings templates plugins toolkits coordinator.settings.json assistant.settings.json >>"$exclude"
 }
 
-# with_lifecycle_from <time|null>: run_bin runs from a code checkout of the test's own whose
-# bin/lib/lifecycle.json is this checkout's with lifecycle_from set to <time> (refusing from it
-# on; 2026-01-01T00:00:00Z refuses every test event) or null (warning only), whatever the file
-# here says, so a test that asserts a mode holds through the cutover. It is CODE_CHECKOUT when a
-# test made one (code_checkout first, for a script that reads roles or settings), else a copy of
-# bin/ made here (copy_bin). The shared hard link is replaced, never written through.
+# with_lifecycle_from <time|null>: the lifecycle table's cutover for the rest of the test, as
+# TEAM_LIFECYCLE_FROM, which teamd reads in place of the table's lifecycle_from: <time> refuses
+# from it on (2026-01-01T00:00:00Z refuses every test event), null warns only, whatever
+# bin/lib/lifecycle.json says, so a test that asserts a mode holds through the cutover.
 with_lifecycle_from() {
-  if [[ -z ${CODE_CHECKOUT:-} ]]; then
-    export CODE_CHECKOUT=$BATS_TEST_TMPDIR/lifecycle-code
-    mkdir -p "$CODE_CHECKOUT"
-    copy_bin "$CODE_CHECKOUT/bin"
-  fi
-  local table=$CODE_CHECKOUT/bin/lib/lifecycle.json
-  jq --arg from "$1" '.lifecycle_from = (if $from == "null" then null else $from end)' \
-    "$REPO_ROOT/bin/lib/lifecycle.json" >"$table.new"
-  mv -f "$table.new" "$table"
+  export TEAM_LIFECYCLE_FROM=$1
 }
 
 # ci_wait_ends <outcome> <head> [<status>] [<text>] [<failures as JSON>]: run_bin runs from a code

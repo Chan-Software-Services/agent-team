@@ -51,7 +51,7 @@ LEDGER
     '{"name":"T7 · conventioner · Sign-in limits","type":11,"auto_archive_duration":1440}'
 
   assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "1"
-  assert_equal "$(jq -c 'del(.ts)' "$TEAM_HOME/ledger.jsonl")" \
+  assert_equal "$(jq -c 'del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
     '{"task":"T7","event":"thread","discord_thread":"1563000000000000001"}'
   jq -e '.ts | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$")' "$TEAM_HOME/ledger.jsonl"
 
@@ -114,7 +114,7 @@ EOF
   assert_equal "$(tail -n 2 <<<"$stderr")" "Blocked: the post holds a real-data marker of project conventioner (vendor-1); refer to the record by an id or a count instead, and post again.
 content-scan checks: arguments, input, secrets, owner, real-data; refused at real-data:conventioner."
   assert_equal "$(stub_calls curl)" ""
-  assert_equal "$(jq -c 'select(.task == "T7" and .event != "opened") | del(.ts)' "$TEAM_HOME/ledger.jsonl")" \
+  assert_equal "$(jq -c 'select(.task == "T7" and .event != "opened") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
     '{"task":"T7","event":"denied","role":"owner","what":"team-thread","why":"content-scan refused at real-data:conventioner"}'
 
   # The name as sent is what is scanned: a marker past the cut at 100 characters is never sent.
