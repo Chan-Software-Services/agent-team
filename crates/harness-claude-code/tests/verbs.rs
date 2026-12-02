@@ -105,7 +105,7 @@ fn words(words: &[&str]) -> Vec<String> {
 }
 
 fn failed(command: &str, cause: &str) -> Reason {
-    Reason::SessionCommandFailed {
+    Reason::CommandFailed {
         command: command.to_owned(),
         cause: cause.to_owned(),
     }
@@ -261,7 +261,13 @@ fn a_verb_past_its_time_limit_is_ended_and_unavailable() {
     );
     for (command, failure) in failures {
         assert_eq!(failure.class, Class::Unavailable);
-        assert_eq!(failure.reason, failed(command, "it did not end within 1s"));
+        assert_eq!(
+            failure.reason,
+            Reason::CommandTimedOut {
+                command: command.to_owned(),
+                limit: Duration::from_secs(1),
+            }
+        );
     }
 }
 

@@ -110,10 +110,6 @@ pub enum Reason {
     },
     UnitPathUnwritable(PathBuf),
     InvalidVariableName(String),
-    SessionCommandFailed {
-        command: String,
-        cause: String,
-    },
     PromptAfterManyValuedOption,
     LaunchDirectoryMissing(PathBuf),
     NoSuchSession(String),
@@ -128,6 +124,21 @@ pub enum Reason {
     },
     SessionListNotArray(String),
     NoStartedAt(String),
+    NotAPrUrl(String),
+    NoPr(String),
+    CommandTimedOut {
+        command: String,
+        limit: Duration,
+    },
+    CommandFailed {
+        command: String,
+        cause: String,
+    },
+    UnreadableAnswer {
+        command: String,
+        cause: String,
+    },
+    InvalidWorkerLogin(PathBuf),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -371,9 +382,6 @@ impl fmt::Display for Reason {
                 formatter,
                 "'{name}' is not an environment variable name, which is letters, digits and '_', not starting with a digit"
             ),
-            Reason::SessionCommandFailed { command, cause } => {
-                write!(formatter, "{command} failed: {cause}")
-            }
             Reason::PromptAfterManyValuedOption => write!(
                 formatter,
                 "--mcp-config and --tools may not come right before the prompt"
@@ -403,6 +411,25 @@ impl fmt::Display for Reason {
             Reason::NoStartedAt(session) => write!(
                 formatter,
                 "session {session} has no startedAt in epoch milliseconds in the session list, which tells its running tool calls from an earlier process's"
+            ),
+            Reason::NotAPrUrl(url) => write!(
+                formatter,
+                "'{url}' is not a PR's URL, which looks like https://github.com/<owner>/<name>/pull/<number>"
+            ),
+            Reason::NoPr(url) => write!(formatter, "no PR {url} on GitHub"),
+            Reason::CommandTimedOut { command, limit } => {
+                write!(formatter, "{command} did not end within {}", Wait(*limit))
+            }
+            Reason::CommandFailed { command, cause } => {
+                write!(formatter, "{command} failed: {cause}")
+            }
+            Reason::UnreadableAnswer { command, cause } => {
+                write!(formatter, "{command} answered what cannot be read: {cause}")
+            }
+            Reason::InvalidWorkerLogin(path) => write!(
+                formatter,
+                "{} is not one login=<a GitHub login> line",
+                path.display()
             ),
         }
     }
@@ -758,13 +785,6 @@ mod tests {
                 "'TEAM-HOME' is not an environment variable name, which is letters, digits and '_', not starting with a digit",
             ),
             (
-                Reason::SessionCommandFailed {
-                    command: "claude stop 4d5e6f70".to_owned(),
-                    cause: "exit 1: no such session".to_owned(),
-                },
-                "claude stop 4d5e6f70 failed: exit 1: no such session",
-            ),
-            (
                 Reason::PromptAfterManyValuedOption,
                 "--mcp-config and --tools may not come right before the prompt",
             ),
@@ -801,6 +821,39 @@ mod tests {
             (
                 Reason::NoStartedAt("77777777".to_owned()),
                 "session 77777777 has no startedAt in epoch milliseconds in the session list, which tells its running tool calls from an earlier process's",
+            ),
+            (
+                Reason::NotAPrUrl("https://github.com/o/r/issues/1".to_owned()),
+                "'https://github.com/o/r/issues/1' is not a PR's URL, which looks like https://github.com/<owner>/<name>/pull/<number>",
+            ),
+            (
+                Reason::NoPr("https://github.com/o/r/pull/1".to_owned()),
+                "no PR https://github.com/o/r/pull/1 on GitHub",
+            ),
+            (
+                Reason::CommandTimedOut {
+                    command: "gh api rate_limit".to_owned(),
+                    limit: Duration::from_secs(20),
+                },
+                "gh api rate_limit did not end within 20s",
+            ),
+            (
+                Reason::CommandFailed {
+                    command: "gh api user".to_owned(),
+                    cause: "gh: Server Error (HTTP 502)".to_owned(),
+                },
+                "gh api user failed: gh: Server Error (HTTP 502)",
+            ),
+            (
+                Reason::UnreadableAnswer {
+                    command: "gh api user".to_owned(),
+                    cause: "missing field `login`".to_owned(),
+                },
+                "gh api user answered what cannot be read: missing field `login`",
+            ),
+            (
+                Reason::InvalidWorkerLogin(PathBuf::from("/code/bin/lib/worker-login")),
+                "/code/bin/lib/worker-login is not one login=<a GitHub login> line",
             ),
         ];
         for (reason, words) in cases {

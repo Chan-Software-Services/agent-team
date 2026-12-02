@@ -134,7 +134,7 @@ impl Drop for Capture {
 }
 
 fn command_failed(command: &str, cause: String) -> Error {
-    Error::unavailable(Reason::SessionCommandFailed {
+    Error::unavailable(Reason::CommandFailed {
         command: command.to_owned(),
         cause,
     })
@@ -235,10 +235,10 @@ impl ClaudeCode {
                         self.platform.signal(&child, Signal::Kill)?;
                     }
                     self.platform.reap(child)?;
-                    return Err(command_failed(
-                        &command,
-                        format!("it did not end within {limit:?}"),
-                    ));
+                    return Err(Error::unavailable(Reason::CommandTimedOut {
+                        command,
+                        limit,
+                    }));
                 }
             },
         };

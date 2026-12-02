@@ -400,20 +400,13 @@ mod tests {
     }
 
     #[test]
-    fn the_subcommands_that_need_no_platform_are_not_built_yet_on_every_os() {
+    fn generate_api_schema_is_not_built_yet_on_every_os() {
         for os in ["linux", "macos", "windows"] {
-            for (arguments, subcommand) in [
-                (
-                    &["teamd", "generate", "api-schema"][..],
-                    "generate api-schema",
-                ),
-                (
-                    &["teamd", "vcs", "pr", "https://github.com/o/r/pull/1"],
-                    "vcs pr",
-                ),
-            ] {
-                assert_not_built_yet(arguments, os, subcommand);
-            }
+            assert_not_built_yet(
+                &["teamd", "generate", "api-schema"],
+                os,
+                "generate api-schema",
+            );
         }
     }
 

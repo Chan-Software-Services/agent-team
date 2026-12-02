@@ -287,7 +287,7 @@ pub fn a_verb_on_an_unknown_session_is_unavailable<S: Subject>() {
     for failure in failures {
         assert_eq!(failure.class, Class::Unavailable, "{failure}");
         assert!(
-            matches!(failure.reason, Reason::SessionCommandFailed { .. }),
+            matches!(failure.reason, Reason::CommandFailed { .. }),
             "{failure:?}"
         );
     }

@@ -107,7 +107,7 @@ impl FakeHarness {
 }
 
 fn no_such_session(verb: &str, id: &str) -> Error {
-    Error::unavailable(Reason::SessionCommandFailed {
+    Error::unavailable(Reason::CommandFailed {
         command: format!("claude {verb} {id}"),
         cause: format!("exit 1: no session {id}"),
     })
