@@ -76,9 +76,9 @@
 # launch in its project (launch_in in bin/lib/ledger.jq: one naming no project counts), else of its
 # latest builder launch. A DONE <NN> with tickets of its phase left is logged and checked the same
 # way, but its hand-off is --fill's at any cap (below), the message's events logged first so that it
-# reads the DONE's ticket as done; with cap 1 and no built ticket, none ready is still a refusal,
-# where in a phase whose cap is above 1, or while the phase being built has a built ticket, it is
-# none, since others may run.
+# reads the DONE's ticket as done; from the task worktree with cap 1 and no built ticket, none ready
+# is still a refusal, where in a phase whose cap is above 1, while the phase being built has a built
+# ticket, or after a ticket worktree's integration, it is none, since others may run.
 # --fill, with no message, takes the same task checks and needs a plan-approved; it launches the
 # ready tickets of the phase being built (the earliest with a ticket not done), as team-tickets
 # T<n> --json reads them (its refusal is its own). A phase's cap is the latest plan-approved's
