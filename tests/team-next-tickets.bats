@@ -871,3 +871,40 @@ full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
   assert_contains "$output" "launched T7-builder c0000001"
   assert_equal "$(bg_calls | wc -l)" 1
 }
+
+@test "a task worktree builder's DONE at cap 1 brings another project's task branch to its base before launching that project's first ticket of the phase" {
+  local sha old_other
+  fill_ready
+  rm "$wt"/.scratch/task/tickets/0[34]-*.md
+  ticket 02-second "Blocked by: 01" "Phase: 2"
+  event merged "$(jq -cn --arg url "$url" '{pr: 9, url: $url, merge: "m1", head: "0123456", by: "team-merge",
+    project: "proj", phases_left: [2]}')"
+  # other's phase 1 merged and its base moved since, so its task branch is behind origin's main.
+  other_phase_ready
+  launched c0000009 brief-build-02
+  old_other=$(git -C "${wt_other:?}" rev-parse HEAD)
+  other_ticket 07-seventh "Blocked by: None" "Phase: 2"
+  sha=$(git -C "${wt:?}" rev-parse HEAD)
+  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE 02 ${sha:0:8} two"
+  assert_contains "$output" "brought phase 2's task branch to origin/main: feat/T7-toil ${old_other:0:8}..${other_tip:0:8} in $wt_other"
+  assert_contains "$output" "launched T7-builder c0000001"
+  assert_equal "$(git -C "${wt_other:?}" rev-parse HEAD)" "$other_tip"
+  assert_equal "$(bg_calls | wc -l)" 1
+}
+
+@test "a task worktree builder's DONE at cap 1 reads its own ticket as done, so an open PR of the repo does not hold the launch it was refused for" {
+  local sha
+  fill_ready
+  rm "$wt"/.scratch/task/tickets/04-*.md
+  # 02 and 03 are phase 2's; phase 1 merged, 02's builder is in the task worktree and a PR is open.
+  ticket 02-second "Blocked by: 01" "Phase: 2"
+  ticket 03-third "Blocked by: 01" "Phase: 2"
+  event merged "$(jq -cn --arg url "$url" '{pr: 9, url: $url, merge: "m1", head: "0123456", by: "team-merge",
+    project: "proj", phases_left: [2]}')"
+  launched c0000009 brief-build-02
+  event pr "$(jq -cn --arg url "$url" --arg h "$(git -C "${wt:?}" rev-parse HEAD)" '{url: $url, head: $h}')"
+  sha=$(git -C "${wt:?}" rev-parse HEAD)
+  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE 02 ${sha:0:8} two"
+  assert_contains "$output" "launched T7-builder c0000001"
+  assert_equal "$(fill_launches | tail -n 1 | jq -r .brief)" brief-build-03
+}
