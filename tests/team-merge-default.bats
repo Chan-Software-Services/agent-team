@@ -596,14 +596,15 @@ file_reasons() {
     roles/coordinator.md deny.toml rust-toolchain.toml .cargo/config.toml rust-toolchain .cargo/config \
     crates/team-core/.cargo/config.toml crates/team-core/rust-toolchain.toml bin/lib/teamd.sh \
     crates/team-model/src/contract.rs crates/team-core/src/ledger.rs crates/team-platform/src/lock.rs \
-    crates/team-platform-linux/src/lib.rs crates/teamd/src/main.rs; do
+    crates/team-platform-linux/src/lib.rs crates/teamd/src/main.rs crates/team-clock/src/clock.rs \
+    crates/team-api/src/lib.rs crates/harness-claude-code/src/transcript.rs bin/team; do
     paths+=("$path")
     expected+=("$path is a guarded path (guardrails): a change there comes back to Daniel")
   done
   expected+=(".github/workflows/ci.yml is a guarded path (ci): a change there comes back to Daniel")
   files "${paths[@]}" bin/team-time sops/docker.md tests/team-time.bats bin/lib/time.jq bin/team-state \
     bin/lib/capacity.jq README.md src/bin/team-merge.md roles.md .github/workflows/ci.yml crates/team-core/Cargo.toml \
-    crates/team-core/deny.toml.md crates/team-model/tests/contract.rs crates/team-clock/src/clock.rs crates/teamd/Cargo.toml
+    crates/team-core/deny.toml.md crates/team-model/tests/contract.rs crates/team-clock/Cargo.toml crates/teamd/Cargo.toml bin/teamd
   file_reasons
   assert_equal "$status" 0
   assert_equal "$output" "$(printf '%s\n' "${expected[@]}")"
