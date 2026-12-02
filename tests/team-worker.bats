@@ -1882,7 +1882,8 @@ pairs() {
 }
 
 # The write set of <role>'s launch named <session> on proj's $wt1 for T7, as bin/lib/confine-writes
-# resolves for it, with the other task directories given: role_writes <role> <session> [<task dir>...]
+# resolves for it, with the other task directories given, and its job tmp:
+# role_writes <role> <session> [<task dir>...]
 role_writes() {
   local wt git tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-T7 state=$HOME/.local/state/agent-team entries dir
   wt=$(realpath "$wt1")
@@ -1895,6 +1896,9 @@ role_writes() {
   [[ $1 == topic ]] || entries+=(dir "$wt" file "$git/worktrees/1/FETCH_HEAD" dir "$git/objects" dir "$git/refs/remotes"
     dir "$git/refs/tags" dir "$git/logs/refs/remotes" dir "$state/stacks" dir "$state/capacity" file "$state/stacks.lock"
     file "$state/capacity.lock" file "$state/heavy.lock")
+  # The job tmp the stub claude makes, as a running session has, which the launch adds once it has
+  # the session's id.
+  entries+=(dir "$HOME/.claude/jobs/4f2a9c1e/tmp")
   pairs "${entries[@]}"
 }
 

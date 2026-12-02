@@ -36,6 +36,8 @@ lease = "scripts/th-lease.sh"
 return = "scripts/th-return.sh"
 slots = ["wt"]
 TOML
+  # The content scan every post runs needs its values files, empty here.
+  scan_values_empty
   cat >"$TEAM_HOME/ledger.jsonl" <<LEDGER
 {"ts":"2026-10-01T10:00:00Z","task":"T7","event":"thread","discord_thread":"2222"}
 {"ts":"2026-10-01T10:00:00Z","task":"T7","event":"opened","project":"shop","branch":"feat/x","base":"main","base_sha":"abc1234","worktree":"$WT"}
