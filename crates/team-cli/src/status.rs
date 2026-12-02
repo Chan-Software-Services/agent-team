@@ -3,15 +3,21 @@ use std::path::Path;
 
 use team_api::client::Client;
 use team_api::wire::{Hello, Status};
-use team_model::error::Error;
+use team_model::error::{Error, Reason};
 use team_platform::Platform;
 
 pub fn run(platform: &dyn Platform, json: bool) -> Result<String, Error> {
     let client = Client::connect(&platform.runtime_dir(), &platform.team_home()?)?;
     let status = client.status()?;
     if json {
-        return Ok(serde_json::to_value(&status)
-            .map_or_else(|error| error.to_string(), |value| format!("{value}\n")));
+        return serde_json::to_string(&status)
+            .map(|text| text + "\n")
+            .map_err(|error| {
+                Error::bug(Reason::TeamdAnswerUnreadable {
+                    socket: client.socket().to_owned(),
+                    problem: error.to_string(),
+                })
+            });
     }
     Ok(lines(client.hello(), client.socket(), &status))
 }
