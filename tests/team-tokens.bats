@@ -792,8 +792,8 @@ arms_fixture() {
   report_json
   assert_equal "$(q '.builder_arms[] | select(.arm == "120k") | [.tasks, .tickets_done, .reviews]')" '[2,3,3]'
   # A ticket-done after --until does not make its task ticketed: T9 merged a PR at 09:25 and logged
-  # its ticket-done at 10:00, so a window ending at 09:45 counts its PR, and one ending at 10:30
-  # its two ticket-dones alone: T9 counts 2, where its PR would count 1.
+  # its ticket-dones at 10:00 and 10:05, so a window ending at 09:45 counts its PR, and one ending
+  # at 10:30 its two ticket-dones alone: T9 counts 2, where its PR would count 1.
   launch_row 07:06:00 T9 builder h1h1h1h1 '{"model":"opus","autocompact":"120k","autocompact_arm":"120k"}'
   ledger_row 09:25:00 T9 merged '{"pr":9,"merge":"m9","head":"h9","by":"daniel"}'
   ledger_row 10:00:00 T9 ticket-done '{"ticket":"01","commits":["c91"]}'
