@@ -24,7 +24,7 @@ row refuses ends the walk: it prints one JSON line, {"rule": <id>, "reason": <te
 <text or null>, "where": <text or null>}, the reason being the text command-guard puts after
 "Blocked by command-guard: ",
 and the allowed way the row's, or one a delete row's refusal names of its own (a relative path
-read from a cd's directory) or team-home-git's for a command it cannot read plainly, null for every row but force-push, team-home-git, env-unread, docker-run and the kill and delete rows; where, for a call of
+read from a cd's directory) or team-home-git's for a git push it cannot read plainly, null for every row but force-push, team-home-git, env-unread, docker-run and the kill and delete rows; where, for a call of
 more than one line, "It stands on line <n> of the call: <the line>", the first line whose own walk
 runs the refused command, else the first holding each of its words (one outside a heredoc's body
 first), and, after a heredoc's closing line, "; the heredoc opened on line <n> (<its operator and
@@ -131,35 +131,23 @@ The rows, in order:
     as bin/lib/team.sh reads that file, both, each that names a directory, resolved): git, past its
     own options, running push, commit, fetch, merge, pull, update-ref or reset in or at the team
     home: its directory (in a plain sequence, the cwd and each cd or pushd before it in order, as
-    the delete rows read it; else the cwd and any cd or pushd target anywhere in the call; then the
-    last -C or --chdir of a plain env right before git, -CDIR and --chdir=DIR too; then each of
-    git's own -C in turn), its --git-dir or --work-tree, or a GIT_DIR or GIT_WORK_TREE assigned
-    before it (env's too), at or under the team home; or git push whose repository (its first
-    operand, or without one its --repo, as git takes them, its variables read) is a path, a file://
-    URL's too, at or under it. Closed by default, by Daniel's decision, the row reads only plain
-    shapes and refuses any such git command in a call with one it cannot read plainly: a git push
-    with an option outside its plain list (an abbreviation, --receive-pack or --exec, a cluster
-    holding -o) or a repository the guard cannot read or reads as empty or as an option; an env
-    whose words before git are not -i, -u, -C, their long names with a value and assignments (a
-    cluster, an abbreviation, -S, a --, a variable or substitution the shell may drop or turn into
-    an option; an assignment whose name before its first = holds a $, a backtick or a quote; a word
-    holding an =, an assignment to env whatever its name, is never git, a value ending in /git among
-    them) that runs git, a shell or a wrapper, or find, eval, su or script (GIT_RUNNERS; no curl or
-    wget); a command right behind an env whose first word holds $ or a backtick, before a git after
-    it that names one of those commands; an env with a directory that runs a shell, its string, the
-    script it reads, a wrapper, find, eval, su or script, rather than git itself; or one before git
-    whose directory the guard cannot read; what runs behind an env that empties the environment is
-    left to login-emptied, which refuses it, and any env -S, an assignment whose name holds a dot, a
-    $ or a backtick, and a bare variable or substitution where env reads its command or an option's
-    value are env-unread's, which refuses them git or not. An absolute path is judged after a -C the
-    guard cannot read. Reason: the team home's records change only through the team's own scripts,
-    which run git there in their own processes, never in a Bash call's text, and the assistant's own
-    commits. Its allowed way, chosen for the command it refuses, the first in the walk's order: for
-    a command it cannot read plainly, write the git command plainly in a call of its own
-    (HOME_GIT_WAY); for one it reads in or into the team home, none. A path the guard cannot read in
-    git's -C, --git-dir, --work-tree or a cd (a substitution, a variable the call leaves unread, a
-    relative path after a -C it cannot read) is not judged, nor git's alias of one of those
-    commands, a remote named for the team home's path, a GIT_DIR exported by an earlier command, or
+    the delete rows read it; else the cwd and any cd or pushd target anywhere in the call; then
+    each of git's own -C in turn), its --git-dir or --work-tree, or a GIT_DIR or GIT_WORK_TREE
+    assigned before it (a plain env's too), at or under the team home; or git push whose
+    repository (its first operand, or without one its --repo, as git takes them, its variables
+    read) is a path, a file:// URL's too, at or under it. Closed by default, by Daniel's decision,
+    it also refuses a git push it cannot read plainly, wherever it runs: one with an option outside
+    its plain list (an abbreviation, --receive-pack or --exec, a cluster holding -o) or a
+    repository the guard cannot read or reads as empty or as an option. An env before git is
+    env-unread's. An absolute path is judged after a -C the guard cannot read. Reason: the team
+    home's records change only through the team's own scripts, which run git there in their own
+    processes, never in a Bash call's text, and the assistant's own commits. Its allowed way,
+    chosen for the command it refuses, the first in the walk's order: for a git push it cannot read
+    plainly, write it plainly (HOME_GIT_WAY); for one it reads in or into the team home, none. A
+    path the guard cannot read in git's -C, --git-dir, --work-tree or a cd (a substitution, a
+    variable the call leaves unread, a relative path after a -C it cannot read) is not judged, nor
+    git's alias of one of those commands, a remote named for the team home's path, a GIT_DIR
+    exported by an earlier command, or
     another command that changes its refs.
   cd-secrets, for a session with a role: cd or pushd whose first operand, as written, holds
     .config/agent-team, or for a worker .claude/channels, or for the assistant whose last
@@ -185,21 +173,23 @@ The rows, in order:
     worktree and the job tmp, of either of them, the worktree's .scratch/task or a directory
     holding one, of a repository's .git, of a variable the command leaves empty, by a find with no
     start path, and of a path the guard cannot read before it runs, each naming its allowed way.
-  env-unread, for every session but the assistant, after each row above, so a team home git
-    command, a kill or a delete behind such an env speaks first: an env, git or not, whose words,
-    read as env reads them (its -a, -C and -u and their long names taking the next word whatever it
-    is named, a -- ending its options), hold a -S or --split-string by any spelling, an assignment
-    whose name before its first = holds a dot, a $ or a backtick, or, where env takes its command
-    or an option's value, a word holding a substitution ($( or a backtick) or starting with $ unless
-    its text as written starts with a double quote wherever it stands (env "$HOME/bin/git" passes).
-    Reason: the guard cannot read such an env plainly, since the shell may split, drop or turn
-    such a word into an option and env splits its -S string by rules of its own (Daniel's
-    decision). Its allowed way: write the command plainly (ENV_UNREAD_WAY), as git -C <dir> or
-    cd <dir> && git.
-  login-emptied, last so each row above speaks first: any other command behind an emptied
+  login-emptied, after each row above, so each speaks first: any other command behind an emptied
     environment, as environment-emptied reads one: it would run with no GH_CONFIG_DIR, so gh and
     git in it, directly or through any program or script, answer as the machine's own login.
     Reason: a session's GitHub login is its settings', as for the login rows.
+  env-unread, last, so each row above speaks first for what runs behind the env it refuses, for
+    every session but the assistant: an env, git or not, by any path and wherever the walk finds
+    it, in any form but its plain one (Daniel's decision): env, then any number of plain
+    assignments (PLAIN_ASSIGNMENT: a shell name, =, and a value of letters, digits and
+    _ . / : , @ % + = - alone), then, when it runs one, a plain command word (PLAIN_WORD, no leading
+    - and no =), each written as the walk reads it wherever the same word stands in the call
+    (plain_words: no quote, backslash, expansion or brace). Any option, a quoted, escaped or
+    expanded word, and anything else is refused; env alone, or with assignments and no command,
+    runs nothing and passes. A plain env whose last word ends a shell's one-line string (bash -c
+    'env A=1 ls') is refused, since the walk reads the rest of that line too, the string's closing
+    quote on its last word. Reason: the guard reads env only in its plain form, since the shell and
+    env's own options may turn other words into others. Its allowed way: write env plainly, or do
+    without it (ENV_UNREAD_WAY).
 Each row is given the call's context (Context): the command's text, the hook input's cwd, the
 worktree, the job tmp, the roots, the kept paths, the role and the team home's paths, each read on a
 row's first use of it; only the kill, delete and team-home-git rows read the process table or a file
@@ -253,9 +243,8 @@ from typing import Callable
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from command_text import (  # noqa: E402
-    ASSIGNMENT, METACHARACTERS, SHELLS, TOOLS, WRAPPERS, call_commands, command_name, commands, env_assignment,
-    env_option, env_splits, from_wrappers, has_blank, heads,
-    leads, quoted_words, read_command, short_cluster,
+    ASSIGNMENT, call_commands, command_name, commands, from_wrappers, has_blank, heads, leads, plain_words,
+    read_command, short_cluster,
 )
 import delete_rules  # noqa: E402
 import kill_rules  # noqa: E402
@@ -983,173 +972,43 @@ def _push_repository(args):
     return True, operand if operand is not None else repo
 
 
-# The commands that may run git or a command that runs it (git, a shell, a wrapper, find, eval, su
-# and script, but no curl or wget), which an env the row cannot read plainly, or one with a
-# directory but before git itself, never runs in a call with a team home git command.
-GIT_RUNNERS = frozenset(("git",)) | SHELLS | WRAPPERS | (TOOLS - {"curl", "wget"})
-
-
-def _git_word(word):
-    """Whether one of env's words names git: no option, holding no = (an assignment as env takes
-    one, whatever its name, and a value ending in /git are none) and no blank."""
-    return command_name(word) == "git" and not has_blank(word) and not word.startswith("-") and "=" not in word
-
-
-def _hidden_assignment(word):
-    """Whether one of env's words is an assignment whose name, before its first =, holds a $, a
-    backtick or a quote, which the shell may turn into an option or another word ($x=1 with
-    x=-C)."""
-    name = word.partition("=")[0]
-    return env_assignment(word) and any(c in name for c in "$`'\"")
-
-
-def _env_read(wrapper):
-    """One env's own words read plainly, up to a git among them (the walk takes the command env
-    runs among them after a joined option, as in env -uNAME git push): (True, the directory its
-    last -C or --chdir names, or None, that git or None), or (False, None, None) when a word before
-    it is none of -i, --ignore-environment, -u and --unset with a name, -C and --chdir with a
-    directory (-uNAME, -CDIR, --unset=NAME and --chdir=DIR too) and an assignment: a cluster, an
-    abbreviation, -S, a --, any other option and any other word (a variable or substitution the
-    shell may drop or turn into an option, before the git or shell after it, _hidden_assignment's
-    among them) are no plain env."""
-    words, k, directory = list(wrapper[1:]), 0, None
-    while k < len(words):
-        word = words[k]
-        if _git_word(word):
-            return True, directory, word
-        if (env_assignment(word) and not _hidden_assignment(word)) or word in ("-i", "--ignore-environment"):
-            pass
-        elif word in ("-C", "-u", "--chdir", "--unset"):
-            if k + 1 >= len(words):
-                return False, None, None
-            k += 1
-            directory = words[k] if word in ("-C", "--chdir") else directory
-        elif word.startswith(("--chdir=", "--unset=")) or (word[:2] in ("-C", "-u") and len(word) > 2):
-            value = word.partition("=")[2] if word.startswith("--") else word[2:]
-            directory = value if word.startswith(("-C", "--chdir=")) else directory
-        else:
-            return False, None, None
-        k += 1
-    return True, directory, None
-
-
-@functools.lru_cache(maxsize=None)
-def _unreadable(context):
-    """Whether the call has an env the row cannot read plainly before what may run git: one whose
-    words are no plain env (_env_read) that runs one of GIT_RUNNERS or holds one among its words (a
-    -- before git), or one with a directory that runs one of them but git itself (a shell, its
-    string or the script it reads, a wrapper, find, eval, su or script), or git with a directory the
-    guard cannot read; an env that empties the environment is left to login-emptied."""
-    for command in call_commands(context.text):
-        for k, wrapper in enumerate(command.wrappers):
-            # What runs behind an emptied environment is login-emptied's, refused with its reason.
-            if not wrapper or command_name(wrapper[0]) != "env" or _empties(wrapper):
-                continue
-            plain, directory, runs = _env_read(wrapper)
-            if runs is None:
-                runs = command.wrappers[k + 1][0] if k + 1 < len(command.wrappers) else (command.words or [""])[0]
-            named = {command_name(word) for word in (runs, *wrapper[1:])}
-            if not plain and named & GIT_RUNNERS:
-                return True
-            if directory is not None and command_name(runs) in GIT_RUNNERS and (
-                command_name(runs) != "git" or not _expanded(directory, command, context)
-            ):
-                return True
-    return False
-
-
-# What parts a shell's string splits into, for _names_home_git: at each of the shell's
-# metacharacters (blanks, ; & | ( ) < >) and each white space character, which env -S splits at
-# too (a carriage return, a vertical tab, a form feed).
-SHELL_SPLIT = re.compile(r"[\s" + re.escape("".join(sorted(METACHARACTERS))) + "]+")
-
-
-def _names_home_git(words):
-    """Whether words, split into parts at each of the shell's metacharacters (blanks, ; & | ( ) <
-    >) and white space (SHELL_SPLIT; quotes stripped at a part's ends), name git before a push, commit, fetch,
-    merge, pull, update-ref or reset."""
-    parts = [part.strip("'\"") for word in words for part in SHELL_SPLIT.split(word) if part]
-    return any(command_name(part) == "git" and set(parts[k + 1 :]) & HOME_GIT for k, part in enumerate(parts))
-
-
-def _dropped_git(command):
-    """Whether the command runs right behind an env with a first word the shell may drop or turn
-    into an option (one holding $ or a backtick: e=; env -C X $e git commit), before a git after it
-    that names one of the row's commands; an env holding an assignment whose name holds a $ or a
-    backtick is env-unread's."""
-    words, wrappers = command.words, command.wrappers
-    return bool(words and wrappers and wrappers[-1] and command_name(wrappers[-1][0]) == "env"
-                and ("$" in words[0] or "`" in words[0]) and _names_home_git(words[1:]))
-
-
-def _env_git(command):
-    """Each git the walk took among an env's own words (_git_word), with what follows it, read
-    where it stands whatever the words before it hold (heads stops at a word holding a blank)."""
-    for k, wrapper in enumerate(command.wrappers):
-        if not wrapper or command_name(wrapper[0]) != "env":
-            continue
-        rest = tuple(word for later in command.wrappers[k + 1 :] for word in later) + tuple(command.words)
-        for j, word in enumerate(wrapper[1:], 1):
-            if _git_word(word):
-                yield tuple(wrapper[j:]) + rest
-
-
-def _git_heads(command):
-    """The command's word lists that may start with git: heads' and _env_git's."""
-    return (*heads(command), *_env_git(command))
-
-
 def _home_git(command):
-    """Whether the command runs a git push, commit, fetch, merge, pull, update-ref or reset (git
-    among an env's words too, _git_heads), or names one behind a word the shell may drop or turn
-    into an option (_dropped_git)."""
-    return _dropped_git(command) or any(
-        (parts := _git_parts(words)) is not None and parts[2] in HOME_GIT for words in _git_heads(command)
+    """Whether the command runs a git push, commit, fetch, merge, pull, update-ref or reset."""
+    return any((parts := _git_parts(words)) is not None and parts[2] in HOME_GIT for words in heads(command))
+
+
+# The plain form of env, the one env-unread passes (Daniel's decision): its words, each written of
+# letters, digits and _ . / : , @ % + = - alone, which the shell neither quotes, expands, splits nor
+# globs; its assignments each a shell name, = and such a value; its command no option and no
+# assignment.
+PLAIN_WORD = re.compile(r"[A-Za-z0-9_./:,@%+=-]+")
+PLAIN_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_./:,@%+=-]*")
+
+
+def _plain_env(words, runs, plain):
+    """Whether an env's words (its name first) and the first word of what it runs (none when it
+    runs nothing) are its plain form: env, plain NAME=value words, then a plain command word, each
+    written as the walk reads it wherever it stands in the call (plain, plain_words)."""
+    return (
+        all(word in plain for word in (*words, *runs))
+        and PLAIN_WORD.fullmatch(words[0]) is not None
+        and all(PLAIN_ASSIGNMENT.fullmatch(word) for word in words[1:])
+        and all(PLAIN_WORD.fullmatch(word) and not word.startswith("-") and "=" not in word for word in runs)
     )
 
 
-def _unread_word(word, quoted):
-    """Whether a word env takes as its command or an option's value may be split, dropped or made
-    by the shell into another: one holding a substitution ($( or a backtick), or starting with $
-    unless its text as written starts with a double quote wherever it stands (quoted_words)."""
-    return "$(" in word or "`" in word or (word.startswith("$") and word not in quoted)
-
-
 def _env_unread(command, context):
-    """Every session's but the assistant's env, git or not, whose words, read as env reads them
-    (its -a, -C and -u and their long names taking the next word whatever it is named, a -- ending
-    its options), hold a -S or --split-string by any spelling, an assignment whose name before its
-    first = holds a dot, a $ or a backtick, or, where env takes its command or an option's value, an
-    _unread_word."""
+    """Every session's but the assistant's env, git or not, by any path and wherever the walk finds
+    it, in any form but its plain one (_plain_env): an option, a quoted or expanded word or
+    anything else in its words or its command's place."""
     if context.role == "assistant":
         return False
     for k, wrapper in enumerate(command.wrappers):
         if not wrapper or command_name(wrapper[0]) != "env":
             continue
         runs = command.wrappers[k + 1][:1] if k + 1 < len(command.wrappers) else command.words[:1]
-        words, j, ended = [*wrapper[1:], *runs], 0, False
-        quoted = quoted_words(context.text)
-        while j < len(words):
-            word = words[j]
-            if not ended and word == "--":
-                ended = True
-            elif not ended and word.startswith("-") and word != "-":
-                if env_splits(word):
-                    return True
-                value = env_option(word)
-                if value is None:
-                    j += 1
-                    value = words[j] if j < len(words) else ""
-                if value and _unread_word(value, quoted):
-                    return True
-            elif env_assignment(word):
-                if any(c in word.partition("=")[0] for c in ".$`"):
-                    return True
-            elif word != "-" or ended:
-                if _unread_word(word, quoted):
-                    return True
-                break
-            j += 1
+        if not _plain_env(wrapper, runs, plain_words(context.text)):
+            return True
     return False
 
 
@@ -1200,44 +1059,30 @@ def _directories(command, context):
         return [context.cwd] if context.cwd else []
 
 
-def _env_bases(command, context, bases):
-    """bases moved by the env right before git, when it has a directory: its last -C or --chdir,
-    read from where it starts. An env with a directory before anything else that may run git is
-    _unreadable's, but one that empties the environment, which is login-emptied's."""
-    for k, wrapper in enumerate(command.wrappers):
-        if not wrapper or command_name(wrapper[0]) != "env":
-            continue
-        _, directory, runs = _env_read(wrapper)
-        last = k + 1 == len(command.wrappers)
-        if directory is not None and command_name(runs or (command.words[0] if last and command.words else "")) == "git":
-            bases = _paths(directory, command, context, bases)
-    return bases
-
-
 def _in_team_home(paths, context):
     return any(delete_rules.within(path, home) for path in paths for home in context.team_homes)
 
 
 def _team_home_git(command, context):
     """A git push, commit, fetch, merge, pull, update-ref or reset run in or at the team home (its
-    directory, past a plain env's directory and each -C, its --git-dir, --work-tree, GIT_DIR or
-    GIT_WORK_TREE), a git push into the team home's path, or, closed by default by Daniel's
-    decision, one the row cannot read plainly (_unreadable's env, _dropped_git's word, a push that
-    is not plain, or whose repository it cannot read or reads
-    as empty or an option), by any session but the assistant, the team home's own writer by its
-    role: a worker, a topic session and a gate agent, which has no role, are held. One it reads in or into the team home names no allowed way;
-    one it cannot read names HOME_GIT_WAY."""
+    directory, past each -C, its --git-dir, --work-tree, GIT_DIR or GIT_WORK_TREE), a git push into
+    the team home's path, or, closed by default by Daniel's decision, a git push the row cannot read
+    plainly (one that is not plain, or whose repository it cannot read or reads as empty or an
+    option), by any session but the assistant, the team home's own writer by its role: a worker, a
+    topic session and a gate agent, which has no role, are held. An env before git is env-unread's.
+    One it reads in or into the team home names no allowed way; one it cannot read names
+    HOME_GIT_WAY."""
     if context.role == "assistant":
         return False
     if not _home_git(command) or not context.team_homes:
         return False
-    unread = _dropped_git(command) or _unreadable(context)
-    for words in _git_heads(command):
+    unread = False
+    for words in heads(command):
         parts = _git_parts(words)
         if parts is None or parts[2] not in HOME_GIT:
             continue
         dirs, places, name, args = parts
-        bases = _env_bases(command, context, _directories(command, context))
+        bases = _directories(command, context)
         for directory in dirs:
             bases = _paths(directory, command, context, bases)
         places = places + [
@@ -1342,23 +1187,20 @@ FORCE_WAY = (
 )
 HOME_GIT_REASON = (
     "the team home's records change only through the team's own scripts and the assistant (a git push, commit, fetch,"
-    " merge, pull, update-ref or reset run in the team home, or a git push into it; one beside a git push or env the guard"
-    " cannot read plainly is refused as one)"
+    " merge, pull, update-ref or reset run in the team home, or a git push into it; a git push the guard cannot read"
+    " plainly is refused as one)"
 )
 ENV_UNREAD_REASON = (
-    "an env the guard cannot read plainly, git or not: an env -S string, an assignment whose name holds a dot,"
-    " a $ or a backtick, or a variable or substitution where env reads its command or an option's value, which"
-    " the shell may split, drop or turn into an option"
+    "the guard reads env only in its plain form, env NAME=value ... <command>, git or not: no option, and no quoted,"
+    " escaped or expanded word, which the shell or env's options may turn into another"
 )
 ENV_UNREAD_WAY = (
-    "write the command plainly, its directory and command as written, as git -C <dir> ... or cd <dir> && git ...:"
-    " no env -S, each variable set as NAME=value with no dot, $ or backtick in its name, and no bare variable or"
-    " substitution where env reads its command or an option's value"
+    "write env plainly, env NAME=value ... <command>, each word unquoted with no $, backtick, backslash or glob, or"
+    " with no env: NAME=\"$value\" <command> for a variable, cd <dir> && <command> or git -C <dir> for a directory"
 )
 HOME_GIT_WAY = (
-    "write the git command plainly in a call of its own, as git -C <worktree> push <remote> <branch>: no env,"
-    " shell or wrapper around it, no option abbreviated or clustered with -o, and no variable that may hold"
-    " an option or nothing"
+    "write the git push plainly, as git -C <worktree> push <remote> <branch>: no option abbreviated or clustered with"
+    " -o, and no variable that may hold an option or nothing"
 )
 DOCKER_REASON = (
     "a container started by hand outlives the session with its volumes, and the reaper never removes it"
@@ -1426,11 +1268,8 @@ ROWS = (
     Row("cd-secrets", _cd_into, None),
     Row("docker-run", _docker_run, DOCKER_REASON, DOCKER_WAY),
 ) + tuple(Row(id, test, None, allowed) for id, test, allowed in kill_rules.ROWS + delete_rules.ROWS) + (
-    # After every more particular row, so a team home git command, a kill or a delete behind such
-    # an env speaks first.
-    Row("env-unread", _env_unread, ENV_UNREAD_REASON, ENV_UNREAD_WAY),
-    # Last, so a more particular row behind an emptied environment (a team script, an upload, a
-    # kill or a delete) speaks first.
+    # After every more particular row, so a team script, an upload, a kill or a delete behind an
+    # emptied environment speaks first.
     Row(
         "login-emptied",
         _behind_emptied(_command_word),
@@ -1438,6 +1277,8 @@ ROWS = (
             "a command run with its environment emptied, by env -i, env --ignore-environment, env - or exec -c"
         ),
     ),
+    # Last, so each row above speaks first for what runs behind an env it refuses.
+    Row("env-unread", _env_unread, ENV_UNREAD_REASON, ENV_UNREAD_WAY),
 )
 
 

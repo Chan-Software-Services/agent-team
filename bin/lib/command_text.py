@@ -107,8 +107,7 @@ that is no shell assignment stays among env's own words, $x=1 among them);
 its words from the name of what runs on, past the wrappers env, command, builtin, exec, nohup,
 time, nice, ionice, stdbuf, timeout, setsid, sudo, doas, xargs, parallel, watch and flock with
 their options (env's lone - among them; command's, and time's -p and --, take no value, so
-command -p source runs source; env's -a, -C and -u and their long names take the next word
-whatever it is named, so env -u sh git runs git, and its -- ends its options), numbers and flock's file, parallel's inputs after its ::: or
+command -p source runs source), numbers and flock's file, parallel's inputs after its ::: or
 :::: left out but for those with a scheme (https://host/u), read as URLs; the wrappers it ran
 behind, each its own words, the outermost first, with the command that ran its string, its find,
 or the shell or source that ran its file; and how it was reached: directly, in a string a tool
@@ -1071,11 +1070,11 @@ def _closed(text, i, j, end):
 
 
 @functools.lru_cache(maxsize=None)
-def quoted_words(command):
+def plain_words(command):
     """The words, as the walk reads them, of the simple commands of a Bash call (call_commands'
-    texts and every string the walk walks) that the shell can neither split nor drop: each whose
-    text as written starts with a double quote wherever it stands, and none of them where it
-    stands with no quote first (a $, a backtick, a backslash or a single quote), closed by default."""
+    texts and every string the walk walks) written as the walk reads them wherever they stand: no
+    quote, backslash, expansion or brace changed any of them; a word the walk reads anywhere from
+    other text, or never from a simple command's words, is none, closed by default."""
     texts, found = [], []
     for part in [*(blank_heredocs(part) for part in code_parts(command)), command]:
         for _ in _commands(part, 0, (), DIRECT, texts):
@@ -1085,9 +1084,8 @@ def quoted_words(command):
         bodies = {h.body[0]: h.end for h in reading.heredocs}
         for _, segments in reading.pipelines:
             for start, end in segments:
-                _segment_commands(text, start, end, bodies, reading.subscripts, starts=found)
-    quoted = {word for word, first in found if first == '"'}
-    return frozenset(quoted - {word for word, first in found if first != '"'})
+                _segment_commands(text, start, end, bodies, reading.subscripts, written=found)
+    return frozenset({word for word, raw in found} - {word for word, raw in found if word != raw})
 
 
 def _command_word(text, i, end):
@@ -1325,14 +1323,14 @@ def _brace_words(raw, word):
     return out
 
 
-def _segment_commands(text, start, end, bodies, subscripts, redirects=None, expanding=None, starts=None):
+def _segment_commands(text, start, end, bodies, subscripts, redirects=None, expanding=None, written=None):
     """The simple commands of the segment from start to end, each its words, as simple_commands
     says; bodies maps where each heredoc body starts to where its closing line ends, and subscripts
     where each subscript read_command read as one bracket pair starts its word to just past its ].
     With a redirects list, each redirection with a word as its target is appended to it as its
     operator (the fd before it included) and that word; with an expanding list, each word whose
     text as written holds a $ or a backtick the shell expands (_expands), as _command_word reads it;
-    with a starts list, each word with the first character of its text as written."""
+    with a written list, each word, a brace's each, with its text as written."""
     commands, words, i = [], [], start
 
     def close():
@@ -1384,13 +1382,14 @@ def _segment_commands(text, start, end, bodies, subscripts, redirects=None, expa
             word, j = _command_word(text, i, end)
             if expanding is not None and _expands(text[i:j]):
                 expanding.append(word)
-            if starts is not None:
-                starts.append((word, text[i]))
             if ASSIGNMENT.match(word) and all(w in LEADING or ASSIGNMENT.match(w) for w in words):
                 # Bash expands no brace in an assignment before a command's name.
-                words.append(word)
+                read = [word]
             else:
-                words += _brace_words(text[i:j], word)
+                read = _brace_words(text[i:j], word)
+            words += read
+            if written is not None:
+                written += [(each, text[i:j]) for each in read]
             i = j
     close()
     return commands
@@ -1607,33 +1606,6 @@ def env_assignment(word):
     return "=" in word and not word.startswith("-")
 
 
-# env's options that take a value, by their long names; -a, -C, -S and -u are their short ones.
-ENV_VALUED = frozenset(("argv0", "chdir", "split-string", "unset"))
-
-
-def env_option(word):
-    """How env reads one of its words as an option, as getopt does: None when it is none (an
-    assignment, its command, a lone -), else (its value joined to it, or None when it takes the
-    next word as its value, or "" when it takes none). A long one is named by any prefix that
-    names it alone; a cluster's flags run to the first that takes a value."""
-    _, _, options, values = STRING_OPTIONS["env"]
-    if word.startswith("--") and word != "--":
-        name, eq, value = word[2:].partition("=")
-        named = long_options(name, options)
-        if len(named) == 1 and named <= ENV_VALUED:
-            return value if eq else None
-        return ""
-    if word.startswith("-") and word not in ("-", "--"):
-        _, flag, joined = short_cluster(word, values)
-        return "" if flag is None else (joined or None)
-    return None
-
-
-def env_splits(word):
-    """Whether one of env's words is its -S or --split-string, by any spelling getopt takes."""
-    return _string_option(word, *STRING_OPTIONS["env"]) is not None
-
-
 def _assigned(assignments):
     """The assignments as a command's text puts them, each value quoted."""
     pairs = (assignment.partition("=") for assignment in assignments)
@@ -1671,7 +1643,7 @@ def _command(words):
     assignments = words[:i]
     while i < n and os.path.basename(words[i]) in WRAPPERS:
         start, wrapper = i, os.path.basename(words[i])
-        file_left, option, takes, ended = wrapper == "flock", False, False, False
+        file_left, option = wrapper == "flock", False
         # command's options (-p, -v, -V) take no value, and builtin takes none, so the word after
         # one may be the builtin they run (source, ., trap); so does time's -p, the reserved word's
         # only option, or --, but the external time's other options, as -o FILE, take a value.
@@ -1684,17 +1656,8 @@ def _command(words):
         i += 1
         while i < n:
             word = words[i]
-            if takes:
-                # env's -a, -C and -u, and their long names, take the next word whatever it is
-                # named (env -u sh unsets sh), as getopt does.
-                takes = option = False
-                i += 1
-                continue
-            if ended and not env_assignment(word):
-                # Past env's --, a word holding no = is the command it runs.
-                break
             string = None
-            if wrapper in STRING_OPTIONS and not ended:
+            if wrapper in STRING_OPTIONS:
                 string = _string_option(word, *STRING_OPTIONS[wrapper])
             if string is not None:
                 # The option's value, the rest of the word or the next word, is the command, the
@@ -1720,10 +1683,6 @@ def _command(words):
             elif wrapper == "env" and word == "-":
                 # env's lone -, -i's other name, takes no value.
                 option = False
-            elif wrapper == "env" and word == "--":
-                ended, option = True, False
-            elif wrapper == "env" and env_option(word) is None and word.startswith("-"):
-                takes = True
             elif word.startswith("-") and word != "-":
                 option = not valueless and word not in timeless
             elif NUMBER.fullmatch(word):
