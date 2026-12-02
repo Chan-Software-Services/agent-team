@@ -166,7 +166,7 @@ Each side store becomes ledger events, a projection, a declared metric or text, 
 | Store | What it becomes |
 | - | - |
 | `sessions.jsonl` | Ledger events |
-| `assistant/handoffs.jsonl` | Ledger events |
+| `assistant/handoffs.jsonl`, `assistant/handoffs/` | Ledger events |
 | `assistant/topics.jsonl` | Ledger events |
 | `drills.jsonl` | Ledger events |
 | `waiting.json` | A projection |
@@ -240,6 +240,7 @@ A judgment or a conversation session calls the API with its own token, held to i
 
 The authority policy is a guarded path in each of its forms, the authority tables of `team-model` and the rule registry's authority file, so a change to either needs Daniel's per-head word (H262 Q4).
 Each goes on `bin/lib/guarded`'s short list in the PR that creates it, the tables' file with step 2's authority types and the registry's authority file at step 5.
+The tables of `team-model` that list the engine's checks (step 5) and the guard's checks are guarded paths too, since a removed row would change which check runs, and each goes on `bin/lib/guarded` in the PR that creates it, so a later edit of a table needs the per-head word as well.
 
 The words that grant count only from a door, never from a turn typed into a session, and nothing a session says counts as one (H1 d7).
 The command line carries none either, until confinement separates a session from Daniel's shell, since any process of Daniel's user can run it.
