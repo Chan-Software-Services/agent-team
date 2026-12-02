@@ -145,6 +145,17 @@ set_helpers() {
   git config --file "$HOME/.gitconfig" --fixed-value --unset url.${scp}.insteadOf https://github.com/
   run_bin -0 team-doctor
   assert_equal "$(line_of 'team home login' | cut -d: -f1)" "PASS team home login"
+  # The same rewrite in the team home's own config, which git shows by a path relative to it, is
+  # removed by a fix that names that file so it acts from any directory, here the home one.
+  git -C "${TEAM_HOME:?}" config --local "url.${scp}.insteadOf" https://github.com/
+  run_bin -1 team-doctor
+  local fix
+  fix=$(line_of 'team home login')
+  fix=${fix#*"fix: "}
+  [[ $fix == *"--file $TEAM_HOME/.git/config "* ]]
+  (cd "$HOME" && bash -c "$fix")
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'team home login' | cut -d: -f1)" "PASS team home login"
   git -C "${TEAM_HOME:?}" remote set-url --push origin "${url%.git}"
   worker_login_off
   run_bin -0 team-doctor

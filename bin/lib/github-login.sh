@@ -367,13 +367,16 @@ team_home_other_urls() {
 
 # The git config commands, joined by &&, that remove each url.<base>.insteadOf entry, and each
 # pushInsteadOf one for a push URL, whose value starts <url>, from the file it is in; nothing for
-# one that is not in a file: team_home_rewrite_removal <url> <words, as team_home_other_urls'>
+# one that is not in a file, each file named by an absolute path, as the team home's own config is:
+# team_home_rewrite_removal <url> <words, as team_home_other_urls'>
 team_home_rewrite_removal() {
   local origin pair key prefix path command commands=() joined=''
   while IFS=$'\t' read -r origin pair; do
     key=${pair%% *} prefix=${pair#* }
     [[ $origin == file:* && $1 == "$prefix"* ]] || continue
     path=${origin#file:}
+    # A file git shows by a relative path is relative to the team home, where git ran.
+    [[ $path == /* ]] || path=$TEAM_HOME/$path
     case $key in
       *.insteadof) key=${key%.insteadof}.insteadOf ;;
       *.pushinsteadof) [[ $2 == '--push origin' ]] || continue

@@ -505,13 +505,13 @@ EOF
   export GH_CONFIG_DIR=$HOME/.config/agent-team/gh-worker GH_TOKEN='' GITHUB_TOKEN=''
   printf '%s\n' "$url" >"$STUB_FIXTURES/git.records-url"
   printf '%s\n' "$origin" >"$STUB_FIXTURES/git.records-origin"
-  printf '%s\n' "$real" >"$STUB_FIXTURES/git.real"
+  printf '%s\n' "$real" >"$STUB_FIXTURES/git.records-real"
   printf '%s\n' "$TEAM_HOME" >"$STUB_FIXTURES/git.records-home"
   shared_make records-over-https-git <<'STUB'
 #!/usr/bin/env bash
 IFS= read -r url <"$STUB_FIXTURES/git.records-url"
 IFS= read -r origin <"$STUB_FIXTURES/git.records-origin"
-IFS= read -r real <"$STUB_FIXTURES/git.real"
+IFS= read -r real <"$STUB_FIXTURES/git.records-real"
 IFS= read -r home <"$STUB_FIXTURES/git.records-home"
 i=1 asked=()
 while [[ ${!i:-} == -* ]]; do
