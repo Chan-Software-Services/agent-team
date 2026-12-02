@@ -106,7 +106,12 @@ fn serve(fixture: &Fixture, answer: Answer) {
                         async move {
                             let method = request.method().as_str().to_owned();
                             let path = request.uri().path().to_owned();
-                            let body = request.into_body().collect().await.expect("body").to_bytes();
+                            let body = request
+                                .into_body()
+                                .collect()
+                                .await
+                                .expect("body")
+                                .to_bytes();
                             let body = String::from_utf8(body.to_vec()).expect("utf-8");
                             let (status, text) = answer(&method, &path, &body, &home);
                             seen.lock().expect("seen").push((method, path, body));

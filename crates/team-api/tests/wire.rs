@@ -121,10 +121,7 @@ fn the_socket_is_named_by_the_canonical_homes_hash_under_the_runtime_dir() {
 
     let path = socket_path(&runtime, &through_dot).expect("path");
 
-    assert_eq!(
-        path,
-        runtime.join(format!("teamd-{}.sock", &digest[..12]))
-    );
+    assert_eq!(path, runtime.join(format!("teamd-{}.sock", &digest[..12])));
 }
 
 #[test]
@@ -149,10 +146,9 @@ fn a_home_that_cannot_be_resolved_is_unavailable_naming_it() {
     assert_eq!(error.class, Class::Unavailable);
     assert_eq!(error.reason.id(), "path_unavailable");
     assert!(
-        error.to_string().starts_with(&format!(
-            "could not read {}: ",
-            missing.display()
-        )),
+        error
+            .to_string()
+            .starts_with(&format!("could not read {}: ", missing.display())),
         "{error}"
     );
 }

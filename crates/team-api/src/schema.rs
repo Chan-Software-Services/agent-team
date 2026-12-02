@@ -1,7 +1,134 @@
-use team_model::error::{Error, Reason};
+use schemars::consts::meta_schemas::DRAFT2020_12;
+use schemars::generate::{SchemaGenerator, SchemaSettings};
+use serde_json::{Map, Value};
+use team_model::authority::Verb;
 
-pub fn api_schema() -> Result<String, Error> {
-    Err(Error::bug(Reason::NotBuiltYet(
-        "generate api-schema".to_owned(),
-    )))
+use crate::verbs::route;
+use crate::wire::{API_VERSION, AppendAnswer, AppendRequest, ErrorEnvelope, Hello, Status};
+
+pub const SCHEMA_FILE: &str = "crates/team-api/api-v1.schema.json";
+
+pub const GENERATED: &str = "by team-api's wire types (crates/team-api); edit them, then run teamd generate api-schema > crates/team-api/api-v1.schema.json";
+
+const VERB_KEYS: [&str; 4] = ["method", "path", "request", "answer"];
+
+#[must_use]
+pub fn api_schema() -> Value {
+    let mut generator = SchemaSettings::draft2020_12().into_generator();
+    let mut verbs = Map::new();
+    for verb in Verb::ALL {
+        let (method, path) = route(*verb);
+        let mut entry = Map::new();
+        entry.insert("method".to_owned(), Value::from(method.as_str()));
+        entry.insert("path".to_owned(), Value::from(path));
+        let (request, answer) = types(*verb, &mut generator);
+        if let Some(request) = request {
+            entry.insert("request".to_owned(), request);
+        }
+        if let Some(answer) = answer {
+            entry.insert("answer".to_owned(), answer);
+        }
+        verbs.insert(verb.name().to_owned(), Value::Object(entry));
+    }
+    let error = generator.subschema_for::<ErrorEnvelope>().to_value();
+    let mut schema = Map::new();
+    schema.insert("generated".to_owned(), Value::from(GENERATED));
+    schema.insert("$schema".to_owned(), Value::from(DRAFT2020_12));
+    schema.insert("api".to_owned(), Value::from(API_VERSION));
+    schema.insert("verbs".to_owned(), Value::Object(verbs));
+    schema.insert("error".to_owned(), error);
+    schema.insert(
+        "$defs".to_owned(),
+        Value::Object(generator.take_definitions(true)),
+    );
+    Value::Object(schema)
+}
+
+#[must_use]
+pub fn api_schema_json() -> String {
+    format!("{:#}\n", api_schema())
+}
+
+fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<Value>) {
+    match verb {
+        Verb::Hello => (None, Some(generator.subschema_for::<Hello>().to_value())),
+        Verb::Append => (
+            Some(generator.subschema_for::<AppendRequest>().to_value()),
+            Some(generator.subschema_for::<AppendAnswer>().to_value()),
+        ),
+        Verb::Status => (None, Some(generator.subschema_for::<Status>().to_value())),
+        Verb::Sessions | Verb::ReportShow => (None, None),
+    }
+}
+
+#[must_use]
+pub fn breaking_changes(old: &Value, new: &Value) -> Vec<String> {
+    let mut problems = Vec::new();
+    for (name, was) in entries(&old["$defs"]) {
+        match new["$defs"].get(name) {
+            None => problems.push(format!("the type {name} was removed")),
+            Some(now) => type_changes(name, was, now, &mut problems),
+        }
+    }
+    if old.get("error").is_some() && old["error"] != new["error"] {
+        problems.push(format!(
+            "the error was retyped from {} to {}",
+            old["error"], new["error"]
+        ));
+    }
+    for (verb, was) in entries(&old["verbs"]) {
+        let Some(now) = new["verbs"].get(verb) else {
+            problems.push(format!("the verb {verb} was removed"));
+            continue;
+        };
+        for key in VERB_KEYS {
+            if was.get(key).is_some() && was[key] != now[key] {
+                problems.push(format!(
+                    "the verb {verb}'s {key} was changed from {} to {}",
+                    was[key], now[key]
+                ));
+            }
+        }
+    }
+    problems
+}
+
+fn entries(value: &Value) -> impl Iterator<Item = (&String, &Value)> {
+    value.as_object().into_iter().flatten()
+}
+
+fn type_changes(name: &str, was: &Value, now: &Value, problems: &mut Vec<String>) {
+    if let (Some(properties), Some(current)) =
+        (was["properties"].as_object(), now["properties"].as_object())
+    {
+        for (property, schema) in properties {
+            match current.get(property) {
+                None => problems.push(format!("{name}.{property} was removed")),
+                Some(retyped) if retyped != schema => problems.push(format!(
+                    "{name}.{property} was retyped from {schema} to {retyped}"
+                )),
+                Some(_) => {}
+            }
+        }
+        return;
+    }
+    if let (Some(values), Some(current)) = (was["enum"].as_array(), now["enum"].as_array())
+        && without_enum(was) == without_enum(now)
+    {
+        for value in values.iter().filter(|value| !current.contains(value)) {
+            problems.push(format!("{name} lost the value {value}"));
+        }
+        return;
+    }
+    if was != now {
+        problems.push(format!("the type {name} was retyped from {was} to {now}"));
+    }
+}
+
+fn without_enum(schema: &Value) -> Value {
+    let mut rest = schema.clone();
+    if let Some(object) = rest.as_object_mut() {
+        object.remove("enum");
+    }
+    rest
 }

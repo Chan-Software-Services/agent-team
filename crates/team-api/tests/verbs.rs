@@ -34,7 +34,11 @@ fn each_verb_has_the_specs_method_and_path() {
             (Verb::Append, Method::Post, "/v1/ledger/append"),
             (Verb::Status, Method::Get, "/v1/status"),
             (Verb::Sessions, Method::Get, "/v1/sessions"),
-            (Verb::ReportShow, Method::Get, "/v1/reports/T12/r-20261202-1"),
+            (
+                Verb::ReportShow,
+                Method::Get,
+                "/v1/reports/T12/r-20261202-1"
+            ),
         ]
         .map(|(verb, method, path)| (verb, method, path.to_owned()))
     );

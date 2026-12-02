@@ -10,6 +10,18 @@ const APPEND: &str = "/v1/ledger/append";
 const STATUS: &str = "/v1/status";
 const SESSIONS: &str = "/v1/sessions";
 const REPORTS: &str = "/v1/reports/";
+const REPORT_SHOW: &str = "/v1/reports/{task}/{id}";
+
+#[must_use]
+pub fn route(verb: Verb) -> (Method, &'static str) {
+    match verb {
+        Verb::Hello => (Method::Get, HELLO),
+        Verb::Append => (Method::Post, APPEND),
+        Verb::Status => (Method::Get, STATUS),
+        Verb::Sessions => (Method::Get, SESSIONS),
+        Verb::ReportShow => (Method::Get, REPORT_SHOW),
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
@@ -63,12 +75,7 @@ impl Target {
 
     #[must_use]
     pub fn method(&self) -> Method {
-        match self {
-            Target::Append => Method::Post,
-            Target::Hello | Target::Status | Target::Sessions | Target::ReportShow { .. } => {
-                Method::Get
-            }
-        }
+        route(self.verb()).0
     }
 
     #[must_use]

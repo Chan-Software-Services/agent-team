@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 use serde::Serialize;
-use team_api::schema::api_schema;
+use team_api::schema::api_schema_json;
 use team_core::ledger;
 use team_model::contract::contract_json;
 use team_model::error::{Error, Reason};
@@ -240,7 +240,7 @@ fn run(command: Command, os: &str, streams: &mut Streams<'_>) -> Result<(), Erro
             write!(streams.stdout, "{}", lifecycle_json()).map_err(|error| output_failed(&error))
         }
         Group::Generate(Generated::ApiSchema) => {
-            write!(streams.stdout, "{}", api_schema()?).map_err(|error| output_failed(&error))
+            write!(streams.stdout, "{}", api_schema_json()).map_err(|error| output_failed(&error))
         }
         Group::Ledger(command) => {
             let platform = platform(os)?;
@@ -382,6 +382,10 @@ mod tests {
                 outcome(&["teamd", "generate", "lifecycle"], os).1,
                 lifecycle_json()
             );
+            assert_eq!(
+                outcome(&["teamd", "generate", "api-schema"], os).1,
+                api_schema_json()
+            );
         }
     }
 
@@ -404,11 +408,7 @@ mod tests {
         for os in ["linux", "macos", "windows"] {
             for (arguments, subcommand) in [
                 (
-                    &["teamd", "generate", "api-schema"][..],
-                    "generate api-schema",
-                ),
-                (
-                    &["teamd", "session", "activity", "--parse-after", "60"],
+                    &["teamd", "session", "activity", "--parse-after", "60"][..],
                     "session activity",
                 ),
                 (&["teamd", "session", "list"], "session list"),
