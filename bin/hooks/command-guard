@@ -17,7 +17,8 @@
 # tool_input.command is missing or not a string. Another tool's call passes, and so does a command
 # naming none of team-worker, team-load-check, ui-capture, AGENT_TEAM_, GH_CONFIG_DIR, GH_TOKEN,
 # GITHUB_TOKEN, --steal, team-ask, team-answer, team-inbox, team-thread, team-run-approved, curl,
-# wget, kill (pkill, killall and tmux's kill-server among it), fuser, -delete, base64, openssl, push with an f after
+# wget, kill (pkill, killall and tmux's kill-server among it), fuser, -delete, base64, openssl,
+# push with an f after
 # a dash or a +, .config/agent-team, .claude/channels, discord, and rm and docker as words of their
 # own (git rm among them), nor git before credential, nor env or exec before an option, nor, for a
 # planner, builder, reviewer or topic session alone, git beside an input (its cwd among it) naming
@@ -53,9 +54,9 @@
 # process is not proven its own; bin/lib/kill_rules.py), and a recursive delete that reaches what is
 # not the worker's own (outside the worktree and the job's tmp, either of them or its .scratch/task,
 # a repository's .git, a variable left empty, a find with no start path, or a path it cannot read
-# before it runs; bin/lib/delete_rules.py), a base64 decoder whose output may reach a shell, eval or
-# source, or that writes a file or variable in a call that runs code, whatever it decodes to, and
-# last any other command run with its environment
+# before it runs; bin/lib/delete_rules.py), for every session but the assistant, a base64 decoder
+# named anywhere in a call that also names anything that runs code (a shell, eval, source, trap,
+# exec, -c, a script), whatever it decodes to, and last any other command run with its environment
 # emptied, which drops the session's GitHub login. The hook refuses with that row's reason, and its
 # allowed way when it names one, and for a call of more than one line a second line naming the line
 # the refused command stands on when one holds it, and a heredoc that ended before it ("It stands on
