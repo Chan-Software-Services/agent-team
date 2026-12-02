@@ -1470,12 +1470,8 @@ pretooluse_problems() {
 # A guard hook blocks the call on any failure only when its entry says so, and Claude Code waits
 # 600 seconds on one that hangs by default (T248, R1): every PreToolUse entry fails closed, soon.
 @test "every PreToolUse hook blocks on its failure and has a timeout, in every settings and toolkit hooks file" {
-  local files=() file bad=$BATS_TEST_TMPDIR/bad.json
-  for file in "$REPO_ROOT"/settings/*.json "$REPO_ROOT"/coordinator.settings.json "$REPO_ROOT"/assistant.settings.json \
-    "$REPO_ROOT"/assistant-read.settings.json "$REPO_ROOT"/bin/lib/gate-claude-settings.json \
-    "$REPO_ROOT"/toolkits/*/hooks/hooks.json; do
-    files+=("${file#"$REPO_ROOT/"}")
-  done
+  local files=() bad=$BATS_TEST_TMPDIR/bad.json
+  mapfile -t files < <(guard_settings_files "$REPO_ROOT")
   assert_equal "$(cd "$REPO_ROOT" && pretooluse_problems "${files[@]}")" ""
   # Each of the guards, at its timeout, and the gate's command-guard, which names the code
   # checkout by $HOME, since no-mistakes fills in no @TEAM_CODE@.

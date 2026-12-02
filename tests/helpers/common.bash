@@ -1366,6 +1366,19 @@ over_cap() {
     echo "$3 is $over_cap_bytes bytes, over its cap of $2: move material behind a pointer ($4), and never raise the cap without Daniel's word"
 }
 
+# Every file in <root> that may hold a PreToolUse hook, relative to it, one a line, sorted: the
+# role files under settings/, any top-level *.settings.json (so a new one is read with no edit
+# here), the gate's settings and each toolkit's hooks/hooks.json. A file with no such hook is
+# listed too, for the reader to filter; tests/guard-corpus.bats, tests/guard-injection.bats and
+# the PreToolUse hook check in tests/repo.bats read it, so a new file needs no edit in any of them:
+# guard_settings_files <root>
+guard_settings_files() {
+  (
+    cd "$1" && shopt -s nullglob &&
+      printf '%s\n' settings/*.json *.settings.json bin/lib/gate-claude-settings.json toolkits/*/hooks/hooks.json
+  ) | sort
+}
+
 # hold_merge_lock <task>: a process that holds the task's merge lock as team-merge does, the file
 # open and locked, until the test kills it; prints its pid once the lock is held.
 hold_merge_lock() {
