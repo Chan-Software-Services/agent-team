@@ -960,7 +960,7 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `ci` | `team-log` | `team-core` | `vcs` |
 | `ci-rerun` | `team-log` | `team-core` | `vcs` |
 | `closed` | `team-close` | `team-core` | `none` |
-| `denied` | `team-log`, `denial-log` | `team-core`, from the harness adapter's report of a denial | `harness` |
+| `denied` | `team-log`, `denial-log`, `content-scan`, `reply-scan` | `team-core`, from the harness adapter's report of a denial or the content scan's refusal of a post | `harness` |
 | `dequeued` | `team-merge` | `team-core` | `vcs` |
 | `done` | `team-log` | a worker's report (step 3) | `none` |
 | `effect-claimed` | none | `teamd` | `none` |
