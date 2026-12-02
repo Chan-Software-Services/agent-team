@@ -104,9 +104,10 @@
 # cargo, cargo-nextest and cargo-deny missing from PATH, and team-doctor, and fails. It sets
 # CARGO_BUILD_JOBS and NEXTEST_TEST_THREADS to TEAM_JOBS, else team-capacity jobs when a team home is
 # found, else neither (cargo's default, the CPU count: CI, a fresh clone), and RUSTC_WRAPPER to
-# sccache when it is unset and sccache is on PATH. Alone, it takes no heavy-run lock: the skeleton
-# builds in seconds; once it passes 5 minutes or 4 GiB of peak memory on home-pc, the task that sees
-# it puts it under team-heavy. With --changed, it runs only when a Rust path changed since <base>
+# sccache when it is unset and sccache is on PATH. Alone, it takes no heavy-run lock: the whole
+# run, six crates built and tested, took about 30 seconds on home-pc, far under the bar; once it
+# passes 5 minutes or 4 GiB of peak memory on home-pc, the task that sees it puts it under
+# team-heavy. With --changed, it runs only when a Rust path changed since <base>
 # (the paths bats --changed starts from): Cargo.toml, Cargo.lock, clippy.toml, deny.toml,
 # rust-toolchain.toml, tests/run, tests/crate-rules, .github/workflows/ci.yml,
 # .github/workflows/rust-macos.yml, bin/lib/ledger-contract.json, bin/lib/lifecycle.json and
