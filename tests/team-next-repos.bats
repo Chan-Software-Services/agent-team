@@ -37,6 +37,33 @@ $(arm_line "$sha")"
     grep -qF 'which `team-next` runs on a verdict where the App is on, taken only with `--from <the reviewer'"'"'s session id>`'
 }
 
+@test "a pass on a PR of a project bin/lib/review-app-repos lists, with the reviewer App on, posts the App's check on the reviewed head after the log; unlisted, it posts nothing" {
+  listed_app
+  reviewing "$sha"
+  pr_on_github "$sha"
+  local pass="T7 DONE pass $url $counts before=none guarded=none" reviews
+  refused "team-log: the reviewer App posts agent-review on proj, so its verdict is taken only from T7's latest reviewer session, T7-reviewer (r0000002): run it again with --from r0000002 once the message came from that session" \
+    T7 -- "$pass"
+  reviews=$(grep -c '"event":"review"' "$TEAM_HOME/ledger.jsonl" || true)
+  run_bin -0 --separate-stderr team-next T7 --from r0000002 -- "$pass"
+  assert_equal "$output" "logged review verdict=pass head=$sha findings={\"blocking\":0,\"correctness\":0,\"security\":0,\"real-data\":0,\"note-change\":0,\"note-before\":0} before=[] guarded=[]
+logged done role=reviewer session=r0000002
+posted agent-review success on ${sha:0:8} as the reviewer App's check run 4242
+$(arm_line "$sha")"
+  assert_equal "$(stub_calls team-review-check)" "$(jq -cn --arg url "$url" --arg sha "$sha" '[$url, $sha, "success", "T7'"'"'s review of \($sha[:8]) passed"]')"
+  assert_equal "$(cat "$STUB_FIXTURES/reviews-at-post")" "$((reviews + 1))"
+  assert_equal "$(outside_calls)" ""
+  # Unlisted, with the App on: logged with no --from, and nothing posted.
+  review_app_lists owner/other
+  launched r0000003 brief-review '["browser"]' reviewer
+  run_bin -0 --separate-stderr team-next T7 -- "$pass"
+  assert_equal "$output" "logged review verdict=pass head=$sha findings={\"blocking\":0,\"correctness\":0,\"security\":0,\"real-data\":0,\"note-change\":0,\"note-before\":0} before=[] guarded=[]
+logged done role=reviewer session=r0000003
+$(arm_line "$sha")"
+  assert_equal "$(stub_calls team-review-check | wc -l)" 1
+  assert_equal "$(outside_calls)" ""
+}
+
 @test "a findings verdict with the reviewer App on posts its check as failure, and a post that fails exits 1 naming the command, the review logged" {
   own_app
   reviewing "$sha"

@@ -26,10 +26,11 @@
 # only a reviewer, the coordinator (team-catch-up runs it while the App is off) and a terminal
 # set a status.
 # Refused, exit 2 with nothing set: any other command line; exit 1: a repo no project has, a
-# project whose agent-review the reviewer App posts (own_bar in bin/lib/team.sh: the team's own,
-# with bin/lib/review-app), before GitHub is read ("the reviewer App posts agent-review on
-# <project>: send your verdict to the coordinator, whose team-next posts it"), a PR whose head is
-# no longer the reviewed sha, and a status GitHub refuses.
+# project whose agent-review the reviewer App posts (own_bar in bin/lib/team.sh: while
+# bin/lib/review-app names the App, the team's own and each bin/lib/review-app-repos lists),
+# before GitHub is read ("the reviewer App posts agent-review on <project>: send your verdict to
+# the coordinator, whose team-next posts it"), a PR whose head is no longer the reviewed sha, and
+# a status GitHub refuses.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 if [[ -n ${AGENT_TEAM_ROLE:-} && $AGENT_TEAM_ROLE != @(reviewer|coordinator) ]]; then

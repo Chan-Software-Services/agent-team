@@ -710,6 +710,38 @@ EOF
   refute_grep -F 'reviewer App' "$output"
 }
 
+@test "with the reviewer App on, a project bin/lib/review-app-repos lists has review briefs that set no status; unlisted or with the App off, they set the status" {
+  reviewer_app on
+  review_app_lists Chan-Software-Services/Conventioner
+  open_t12
+  reviewed_branch T12 dev
+  local pr=https://github.com/Chan-Software-Services/Conventioner/pull/9 template line set_status
+  line="- Set no status on conv: its \`agent-review\` is the reviewer App's check run, which the coordinator posts from the verdict you send below, and \`team-review-status\` refuses it."
+  set_status="\`$CODE_CHECKOUT/bin/team-review-status $pr $head <success|failure> \"<one line, at most 140 characters>\"\`."
+  for template in reviewer rereview verify; do
+    local -a sets=(--set pr="$pr" --set head="$head")
+    case $template in
+      reviewer) sets+=(--set "checks=the checks") ;;
+      rereview) sets+=(--set "since=the fix") ;;
+      verify) sets+=(--set reviewed="$reviewed" --set findings=5) ;;
+    esac
+    run_bin -0 team-brief T12 "$template" --name "$template" "${sets[@]}"
+    grep -qxF -- "$line" "$output"
+    refute_grep -e 'team-review-status [^`]' -e 'review-status}}' "$output"
+    grep -qF -- "- Send \`T12 DONE pass $pr " "$output"
+  done
+  # Unlisted with the App on, and listed with the App off: the status, as before.
+  review_app_lists Chan-Software-Services/no-mistakes
+  run_bin -0 team-brief T12 rereview --name unlisted --set pr="$pr" --set head="$head" --set "since=the fix"
+  grep -qF -- "$set_status" "$output"
+  refute_grep -F 'reviewer App' "$output"
+  review_app_lists Chan-Software-Services/Conventioner
+  review_app_off
+  run_bin -0 team-brief T12 rereview --name app-off --set pr="$pr" --set head="$head" --set "since=the fix"
+  grep -qF -- "$set_status" "$output"
+  refute_grep -F 'reviewer App' "$output"
+}
+
 @test "each review brief gives every finding a number, a kind and a scope, so the notes sent back and queued follow it" {
   open_t12
   open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"

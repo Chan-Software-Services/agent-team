@@ -2707,6 +2707,38 @@ $(carried 07 "$HEAD_B")
     --from-message "$pass"
 }
 
+@test "--from-message takes a verdict on a project bin/lib/review-app-repos lists, with the reviewer App on, only with --from naming its latest reviewer session; unlisted or with the App off, with none" {
+  plan_registry
+  opened T7 conv
+  review_app_on
+  review_app_lists owner/conv
+  launched T7 reviewer c0000001 '' conv
+  launched T7 reviewer c0000002 '' conv
+  local pass="T7 DONE pass $HEAD_A findings=blocking:0,correctness:0,security:0,real-data:0,note-change:0,note-before:0 before=none guarded=none"
+  local needs="the reviewer App posts agent-review on conv, so its verdict is taken only from T7's latest reviewer session, T7-reviewer (c0000002)"
+  local logged="{\"task\":\"T7\",\"event\":\"review\",\"verdict\":\"pass\",\"head\":\"$HEAD_A\",\"findings\":{\"blocking\":0,\"correctness\":0,\"security\":0,\"real-data\":0,\"note-change\":0,\"note-before\":0},\"before\":[],\"guarded\":[]}"
+  refuses_message "team-log: $needs: run it again with --from c0000002 once the message came from that session" \
+    --from-message "$pass"
+  refuses_message "team-log: --from c0000001 is not T7's latest reviewer session, T7-reviewer (c0000002): the reviewer App posts agent-review on conv, so its verdict is taken only from that session" \
+    --from-message "$pass" --from c0000001
+  logs_events "$logged
+{\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000002\"}" \
+    --from-message "$pass" --from c0000002
+  # Unlisted with the App on: the latest reviewer's, with no --from, as before.
+  review_app_lists owner/proj
+  launched T7 reviewer c0000003 '' conv
+  logs_events "$logged
+{\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000003\"}" \
+    --from-message "$pass"
+  # Listed with the App off: the same.
+  review_app_lists owner/conv
+  review_app_off
+  launched T7 reviewer c0000004 '' conv
+  logs_events "$logged
+{\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000004\"}" \
+    --from-message "$pass"
+}
+
 @test "--from-message takes each project's verdict from that project's latest reviewer, the App's project's by its session alone, and a pass naming a PR from that PR's project" {
   plan_registry "$(plan_project agent-team)"
   opened T7 agent-team
