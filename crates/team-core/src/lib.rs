@@ -1,6 +1,12 @@
 #![forbid(unsafe_code)]
 
+pub mod effects;
 pub mod ledger;
+pub mod notice;
+pub mod replay;
+pub mod reports;
+pub mod sessions;
+pub mod writer;
 
 #[must_use]
 pub fn version() -> &'static str {

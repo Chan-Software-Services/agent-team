@@ -85,6 +85,7 @@ pub enum Reason {
     LedgerTorn(u64),
     LedgerUnwritable(PathBuf),
     NoPlatformAdapter(String),
+    NotBuiltYet(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -273,6 +274,9 @@ impl fmt::Display for Reason {
             ),
             Reason::NoPlatformAdapter(os) => {
                 write!(formatter, "no platform adapter for {os} until step 7")
+            }
+            Reason::NotBuiltYet(subcommand) => {
+                write!(formatter, "teamd {subcommand} is not built yet")
             }
         }
     }
@@ -553,6 +557,10 @@ mod tests {
             (
                 Reason::NoPlatformAdapter("macos".to_owned()),
                 "no platform adapter for macos until step 7",
+            ),
+            (
+                Reason::NotBuiltYet("serve".to_owned()),
+                "teamd serve is not built yet",
             ),
         ];
         for (reason, words) in cases {

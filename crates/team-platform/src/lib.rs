@@ -6,6 +6,10 @@ pub mod fake;
 pub mod files;
 pub mod lock;
 pub mod paths;
+pub mod process;
+pub mod service;
+pub mod socket;
+pub mod watch;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

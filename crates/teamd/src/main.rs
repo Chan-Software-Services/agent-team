@@ -1,5 +1,13 @@
 #![forbid(unsafe_code)]
 
+mod api;
+mod client;
+mod schedule;
+mod serve;
+mod service;
+mod session;
+mod vcs;
+
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -7,6 +15,7 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 use serde::Serialize;
+use team_api::schema::api_schema;
 use team_core::ledger;
 use team_model::contract::contract_json;
 use team_model::error::{Error, Reason};
@@ -30,6 +39,21 @@ enum Group {
     Ledger(LedgerCommand),
     #[command(subcommand, about = "Print a file generated from team-model's tables")]
     Generate(Generated),
+    #[command(about = "Serve the team home's API on its socket, the one writer of its ledger")]
+    Serve {
+        #[arg(
+            long,
+            value_name = "SECONDS",
+            help = "Exit once no request has come for this long"
+        )]
+        idle_exit: Option<u64>,
+    },
+    #[command(subcommand, about = "Install, run and read the teamd service")]
+    Service(ServiceCommand),
+    #[command(subcommand, about = "Read the harness's sessions")]
+    Session(SessionCommand),
+    #[command(subcommand, about = "Read the version control host")]
+    Vcs(VcsCommand),
 }
 
 #[derive(Debug, Subcommand)]
@@ -73,6 +97,13 @@ enum LedgerCommand {
         #[arg(help = "The ledger, by default the team home's")]
         file: Option<PathBuf>,
     },
+    #[command(
+        about = "Replay the ledger through every typed machine, printing the events they refuse"
+    )]
+    ReplayCheck {
+        #[arg(help = "The ledger, by default the team home's")]
+        file: Option<PathBuf>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, Subcommand)]
@@ -81,6 +112,61 @@ enum Generated {
     Contract,
     #[command(about = "bin/lib/lifecycle.json")]
     Lifecycle,
+    #[command(about = "crates/team-api/api-v1.schema.json")]
+    ApiSchema,
+}
+
+#[derive(Debug, Clone, Copy, Subcommand)]
+enum ServiceCommand {
+    #[command(about = "Install the service's unit")]
+    Install,
+    #[command(about = "Remove the service's unit")]
+    Uninstall,
+    #[command(about = "Start the service")]
+    Start,
+    #[command(about = "Stop the service")]
+    Stop,
+    #[command(about = "Restart the service")]
+    Restart,
+    #[command(about = "Print whether the service is installed and running")]
+    Status {
+        #[arg(long, help = "Print one JSON object")]
+        json: bool,
+    },
+    #[command(about = "Install, start or restart the service as it needs, saying which")]
+    Ensure,
+}
+
+#[derive(Debug, Subcommand)]
+enum SessionCommand {
+    #[command(about = "Print each session's activity from the session list on stdin")]
+    Activity {
+        #[arg(
+            long,
+            value_name = "SECONDS",
+            help = "Read only transcripts written within this long"
+        )]
+        parse_after: u64,
+    },
+    #[command(about = "Print the harness's sessions")]
+    List {
+        #[arg(long, help = "Include the sessions that have ended")]
+        all: bool,
+    },
+    #[command(about = "Print a session's log")]
+    Logs {
+        #[arg(help = "The session's id")]
+        id: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum VcsCommand {
+    #[command(about = "Print a pull request as one JSON line")]
+    Pr {
+        #[arg(help = "The pull request's URL")]
+        url: String,
+    },
 }
 
 struct Streams<'io> {
@@ -153,10 +239,21 @@ fn run(command: Command, os: &str, streams: &mut Streams<'_>) -> Result<(), Erro
         Group::Generate(Generated::Lifecycle) => {
             write!(streams.stdout, "{}", lifecycle_json()).map_err(|error| output_failed(&error))
         }
+        Group::Generate(Generated::ApiSchema) => {
+            write!(streams.stdout, "{}", api_schema()?).map_err(|error| output_failed(&error))
+        }
         Group::Ledger(command) => {
             let platform = platform(os)?;
             run_ledger(command, platform.as_ref(), streams)
         }
+        Group::Serve { idle_exit } => serve::run(platform(os)?, idle_exit.map(Duration::from_secs)),
+        Group::Service(command) => service::run(platform(os)?.as_ref(), command, streams),
+        Group::Session(SessionCommand::Activity { parse_after }) => {
+            session::activity(os, Duration::from_secs(parse_after), streams)
+        }
+        Group::Session(SessionCommand::List { all }) => session::list(os, all, streams),
+        Group::Session(SessionCommand::Logs { id }) => session::logs(os, &id, streams),
+        Group::Vcs(VcsCommand::Pr { url }) => vcs::pr(&url, streams),
     }
 }
 
@@ -167,27 +264,7 @@ fn run_ledger(
 ) -> Result<(), Error> {
     match command {
         LedgerCommand::Append { writer, wait } => {
-            let input = stdin_text(streams.stdin)?;
-            let home = platform.team_home()?;
-            let from = ledger::lifecycle_from_environment();
-            let appended = ledger::append(
-                platform,
-                &home,
-                &writer,
-                &input,
-                wait.map(Duration::from_secs),
-                from.as_deref(),
-            )?;
-            for warning in &appended.warnings {
-                say(streams.stderr, warning)?;
-            }
-            say(
-                streams.stdout,
-                &format!(
-                    "{} {} {} {}",
-                    appended.push, appended.inbox, appended.task, appended.kind
-                ),
-            )
+            client::append(platform, &writer, wait.map(Duration::from_secs), streams)
         }
         LedgerCommand::Check { writer } => {
             let input = stdin_text(streams.stdin)?;
@@ -213,6 +290,10 @@ fn run_ledger(
                 say(streams.stdout, &json_line(&task))?;
             }
             Ok(())
+        }
+        LedgerCommand::ReplayCheck { file } => {
+            let path = ledger_file(platform, file)?;
+            serve::replay_check(platform, &path, streams)
         }
     }
 }
@@ -301,6 +382,90 @@ mod tests {
                 outcome(&["teamd", "generate", "lifecycle"], os).1,
                 lifecycle_json()
             );
+        }
+    }
+
+    fn assert_not_built_yet(arguments: &[&str], os: &str, subcommand: &str) {
+        let (result, stdout) = outcome(arguments, os);
+        let error = result.expect_err("not built yet");
+        assert_eq!(
+            (error.class, error.to_string(), error.exit_code(), stdout),
+            (
+                Class::Bug,
+                format!("teamd {subcommand} is not built yet"),
+                70,
+                String::new()
+            )
+        );
+    }
+
+    #[test]
+    fn the_subcommands_that_need_no_platform_are_not_built_yet_on_every_os() {
+        for os in ["linux", "macos", "windows"] {
+            for (arguments, subcommand) in [
+                (
+                    &["teamd", "generate", "api-schema"][..],
+                    "generate api-schema",
+                ),
+                (
+                    &["teamd", "session", "activity", "--parse-after", "60"],
+                    "session activity",
+                ),
+                (&["teamd", "session", "list"], "session list"),
+                (&["teamd", "session", "list", "--all"], "session list"),
+                (&["teamd", "session", "logs", "abc"], "session logs"),
+                (
+                    &["teamd", "vcs", "pr", "https://github.com/o/r/pull/1"],
+                    "vcs pr",
+                ),
+            ] {
+                assert_not_built_yet(arguments, os, subcommand);
+            }
+        }
+    }
+
+    #[test]
+    fn the_subcommands_that_need_the_platform_refuse_on_any_os_but_linux() {
+        for os in ["macos", "windows"] {
+            for arguments in [
+                &["teamd", "serve"][..],
+                &["teamd", "serve", "--idle-exit", "10"],
+                &["teamd", "ledger", "replay-check", "/nowhere"],
+                &["teamd", "service", "ensure"],
+                &["teamd", "service", "status", "--json"],
+            ] {
+                let error = outcome(arguments, os).0.expect_err("refused");
+                assert_eq!(
+                    (error.class, error.to_string()),
+                    (
+                        Class::Unavailable,
+                        format!("no platform adapter for {os} until step 7")
+                    )
+                );
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn on_linux_the_subcommands_that_need_the_platform_are_not_built_yet() {
+        for (arguments, subcommand) in [
+            (&["teamd", "serve"][..], "serve"),
+            (&["teamd", "serve", "--idle-exit", "10"], "serve"),
+            (
+                &["teamd", "ledger", "replay-check", "/nowhere/ledger.jsonl"],
+                "ledger replay-check",
+            ),
+            (&["teamd", "service", "install"], "service install"),
+            (&["teamd", "service", "uninstall"], "service uninstall"),
+            (&["teamd", "service", "start"], "service start"),
+            (&["teamd", "service", "stop"], "service stop"),
+            (&["teamd", "service", "restart"], "service restart"),
+            (&["teamd", "service", "status"], "service status"),
+            (&["teamd", "service", "status", "--json"], "service status"),
+            (&["teamd", "service", "ensure"], "service ensure"),
+        ] {
+            assert_not_built_yet(arguments, "linux", subcommand);
         }
     }
 
