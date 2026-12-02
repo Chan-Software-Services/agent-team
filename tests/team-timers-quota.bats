@@ -361,12 +361,15 @@ EOF
   # It ignores the stop, so only the kill ends it.
   fake_usage <<'EOF'
 trap '' TERM
-exec sleep 30
+echo "$$" >"$BATS_TEST_TMPDIR/usage.pid"
+exec sleep 3000
 EOF
   reading 72
-  local start=$SECONDS
+  # The read is killed when the run returns: one not killed would hold the run, and the test, for 3,000 s,
+  # past any test limit, so no stopwatch judges it and a loaded machine fails nothing.
   TEAM_TIMERS_QUOTA_USAGE_SECONDS=1 TEAM_TIMERS_KILL_SECONDS=1 run_bin -0 team-timers run
-  ((SECONDS - start < 20))
+  [[ -s $BATS_TEST_TMPDIR/usage.pid ]]
+  if kill -0 "$(cat "$BATS_TEST_TMPDIR/usage.pid")" 2>/dev/null; then false; fi
   assert_equal "$(quota_log | grep -v -e ': kept for the digest$' -e ': closed (.*)$')" "quota: usage read timed out after 1 s"
   assert_equal "$(quota_calls | head -n 2)" "usage --if-due
 status --json"
