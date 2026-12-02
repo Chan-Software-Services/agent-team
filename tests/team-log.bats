@@ -1911,10 +1911,12 @@ $TEAM_HOME/ledger.jsonl: 3 of 4 lines break the ledger contract"
 OPS_ANSWER='3 accounts match; the newest is Jean Dupré, order 1187, on 11-02'
 
 # Asserts that no line of the ledger holds the ops answer's text, or any of its distinctive parts.
+# Each line is read without its prev, the hash of the line before, whose hex digits spell 1187 by
+# chance in about one line of a thousand (61 places, each 16^-4).
 assert_no_answer_logged() {
   local part
   for part in Dupré 1187 'accounts match' 'what store'; do
-    if grep -qF "$part" "$TEAM_HOME/ledger.jsonl"; then
+    if jq -c 'del(.prev)' "$TEAM_HOME/ledger.jsonl" | grep -qF "$part"; then
       echo "the ledger holds '$part':" >&2
       cat "$TEAM_HOME/ledger.jsonl" >&2
       return 1
