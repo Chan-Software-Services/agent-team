@@ -888,6 +888,9 @@ full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
   run_bin -0 --separate-stderr team-next T7 -- "T7 DONE 02 ${sha:0:8} two"
   assert_contains "$output" "brought phase 2's task branch to origin/main: feat/T7-toil ${old_other:0:8}..${other_tip:0:8} in $wt_other"
   assert_contains "$output" "launched T7-builder c0000001"
+  # The move comes before the launch, and the launch is 07's.
+  (($(grep -n "^brought phase 2's task branch" <<<"$output" | head -n 1 | cut -d: -f1) < $(grep -n "^launched T7-builder" <<<"$output" | head -n 1 | cut -d: -f1)))
+  assert_equal "$(fill_launches | tail -n 1 | jq -r .brief)" brief-build-07
   assert_equal "$(git -C "${wt_other:?}" rev-parse HEAD)" "$other_tip"
   assert_equal "$(bg_calls | wc -l)" 1
 }
