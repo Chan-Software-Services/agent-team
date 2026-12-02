@@ -174,6 +174,18 @@ $channel-x86_64-unknown-linux-gnu (active)"
   assert_equal "$(stage_lines check | grep '^Daniel')" "Daniel 1: secrets: with the 1Password app signed in and its CLI integration on, in your own terminal, not through an agent: $CODE_CHECKOUT/bin/team-secrets restore (discord-access-json: missing; worker-github-login: ~/.config/agent-team/gh-worker/hosts.yml is missing)"
 }
 
+@test "check leaves any other FAIL of the worker login line out of the secrets step, and names it with the other failures" {
+  tools_at arch
+  worker_login_on team-bot
+  # The file is there, so the line fails at an earlier step than the one the secrets step answers.
+  printf '%s\n' 'login=team-bot' 'login=other' >"$CODE_CHECKOUT/bin/lib/worker-login"
+  run_bin -1 team-bootstrap --stage check
+  assert_equal "$(stage_lines check | grep '^Daniel')" ""
+  assert_contains "$output" "check: doctor: FAIL worker login: "
+  assert_contains "$output" "; fix: give bin/lib/worker-login its one line through a PR to dev"
+  assert_equal "$(stage_lines check | tail -n1)" "summary: not set up yet: besides Daniel's steps above, these failed: worker login; fix them as their doctor lines say, then team-bootstrap again"
+}
+
 @test "check names Daniel's /discord:access step while #coordinator lets in others; a missing access.json is the secrets step's alone" {
   tools_at arch
   access_json "[\"$DANIEL_ID\"]" '[]'
