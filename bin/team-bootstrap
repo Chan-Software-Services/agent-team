@@ -35,9 +35,10 @@
 #              push URL set apart from the fetch URL and spelled the same wrong way takes two runs,
 #              the first setting the fetch URL and the second the push URL); an origin that holds
 #              several URLs, which git remote set-url refuses to overwrite, and one rewritten by a
-#              url.<base>.insteadOf entry in git's config are not set that way but said last, each
-#              as Daniel's step with the git config command that sets the one or removes the
-#              rewrite; then, while the team home line passes, fetches the team home (git fetch
+#              url.<base>.insteadOf entry in git's config are not set that way: the first is said
+#              last as Daniel's step, which stops the run, with the git config command that sets
+#              the one URL or removes the rewrite (a line saying to remove the entry, for a
+#              rewrite in no file); then, while the team home line passes, fetches the team home (git fetch
 #              origin; one that fails is said, and the history read as last fetched) and asks the
 #              doctor for its team home history line alone: a team home that shares no history with
 #              origin's dev, a clone from before a rewrite of the records, stops the run as Daniel's
