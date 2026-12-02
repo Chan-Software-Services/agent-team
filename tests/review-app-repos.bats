@@ -154,13 +154,16 @@ repo_is() {
   assert_equal "$stderr" ""
 }
 
-@test "with the App on a malformed list fails the bar and own_projects, naming the file" {
+@test "with the App on a malformed list fails the bar of every project, the team's own included, and own_projects, naming the file" {
   review_app_on
   review_app_lists owner/proj 'not a repo'
-  library 'own_bar proj'
-  assert_equal "$status" 1
-  assert_equal "$output" ""
-  assert_equal "$stderr" "library: $(list_file) is not one <owner>/<name> line per repository"
+  local project
+  for project in proj agent-team other; do
+    library "own_bar $project"
+    assert_equal "$status" 1
+    assert_equal "$output" ""
+    assert_equal "$stderr" "library: $(list_file) is not one <owner>/<name> line per repository"
+  done
   library 'own_projects'
   assert_equal "$status" 1
   assert_equal "$output" ""

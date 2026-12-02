@@ -15,7 +15,7 @@
 # team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_gate, worktree_changes, memory_setting, same_path, bounded, docker_bounded, docker_silence, trust_probe,
 # pool_name, pool_status, pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin, borrow_objects,
 # only_records, records_list, records_pathspecs, origin_git, origin_reason, commit_records, fast_forward, follow_base, render_template,
-# own_project, own_projects, own_bar, advisory_checks, review_app, review_app_repos, base64url, review_app_jwt, review_app_api, default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions, session_context, machine_level, image_magic, image_type, discord_token, discord_api,
+# own_project, own_projects, own_bar, advisory_checks, review_app, review_app_repos, review_app_repo_lines, base64url, review_app_jwt, review_app_api, default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions, session_context, machine_level, image_magic, image_type, discord_token, discord_api,
 # discord_link, daniel_message, assistant_place, interview_thread_task, topic_place, answer_message, refresh_inbox, github, base_rules, base_merge, host_merge, clean_base_merges, queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock, merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json, pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
 # DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER, PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL, TOPIC_CHANNEL, ASSISTANT_CHANNEL, OPS_REQUEST_MAX_AGE,
 # TOPIC_REQUEST_MAX_AGE, TOPIC_MAX_OPEN, and
@@ -2205,57 +2205,61 @@ own_project() {
 # reviewer App posts beside them, each in the registry's order, and the reviewer App's id
 # (review_app; null while it is off), as one JSON object {projects, listed, app}, which
 # merge_authority's readers take as own_in's $own: projects the team's own, listed every other
-# project whose repo bin/lib/review-app-repos names (review_app_repos, read only while the App is
-# on, matched as own_bar matches it; [] while it is off). Fails, with team-project's reasons on
-# stderr, on a registry it cannot read, or naming bin/lib/review-app or bin/lib/review-app-repos
-# when it is malformed: own_projects
+# project whose repo bin/lib/review-app-repos names (review_app_repo_lines, read only while the App
+# is on, matched as own_bar matches it; [] while it is off). The ledger's definitions are compiled
+# only when the list names a repository and some project is not the team's own, to match them.
+# Fails, with team-project's reasons on stderr, on a registry it cannot read, or naming
+# bin/lib/review-app or bin/lib/review-app-repos when it is malformed: own_projects
 own_projects() (
-  local list project owned=() beside_own=() app listed='' repo
+  local list project owned=() others='' app lines='' repo listed='[]'
   list=$(team_project --list) || exit 1
   app=$(review_app) || exit 1
-  if [[ -n $app ]]; then listed=$(review_app_repos) || exit 1; fi
+  if [[ -n $app ]]; then lines=$(review_app_repo_lines) || exit 1; fi
   while IFS= read -r project; do
     [[ -n $project ]] || continue
     if own_project "$project"; then
       owned+=("$project")
-    elif [[ -n $listed ]]; then
+    elif [[ -n $lines ]]; then
       repo=$(team_project "$project" repo) || exit 1
-      beside_own+=("$project" "$repo")
+      others+=$project$'\t'$repo$'\n'
     fi
   done <<<"$list"
-  ledger_jq '($ARGS.positional | [range(0; length; 2) as $i | {name: .[$i], repo: .[$i + 1]}]) as $others
-      | {projects: $projects, listed: [$others[] | select(.repo | app_listed($listed)) | .name],
-         app: (if $app == "" then null else $app | tonumber end)}' \
-    -cn --arg app "${app%% *}" --argjson projects "$(jq -cn '$ARGS.positional' --args "${owned[@]}")" \
-    --argjson listed "$(jq -Rnc '[inputs | select(. != "")]' <<<"$listed")" --args "${beside_own[@]}"
+  if [[ -n $others ]]; then
+    listed=$(ledger_jq '[$lines | splits("\n") | select(. != "") | canonical_repo] as $repos
+        | [$others | splits("\n") | select(. != "") | split("\t") | select(.[1] | app_listed($repos)) | .[0]]' \
+      -cn --arg lines "$lines" --arg others "$others") || exit 1
+  fi
+  jq -cn --arg app "${app%% *}" --argjson listed "$listed" \
+    '{projects: $ARGS.positional, listed: $listed, app: (if $app == "" then null else $app | tonumber end)}' \
+    --args "${owned[@]}"
 )
 
 # The bar merge_authority holds the registered project <name> to, its $own as JSON: for the
 # team's own project (own_project), whatever bin/lib/review-app-repos says, {"own": true, "app":
 # <the reviewer App's id, review_app, or null while it is off>}; for any other project whose repo
-# that list names while the App is on (review_app_repos, compared at the end of its moves and in
-# any case, app_listed in bin/lib/ledger.jq), {"own": false, "app": <the App's id>}; else false,
-# the App off included. So app non-null says the App posts the project's agent-review, and own
-# that the project is the team's own; {"own": false, "app": null} never occurs. The list is read
-# only while the App is on. Fails on an unknown project, or naming bin/lib/review-app or
-# bin/lib/review-app-repos when it is malformed: own_bar <name>
+# that list names while the App is on (review_app_repo_lines, compared at the end of its moves
+# and in any case, app_listed in bin/lib/ledger.jq), {"own": false, "app": <the App's id>}; else
+# false, the App off included. So app non-null says the App posts the project's agent-review, and
+# own that the project is the team's own; {"own": false, "app": null} never occurs. The list is
+# read only while the App is on, and then before the team's own project is told apart, so a
+# malformed one fails every project's bar alike; the ledger's definitions are compiled only to
+# match a project that is not the team's own against a list that names a repository. Fails on an
+# unknown project, or naming bin/lib/review-app or bin/lib/review-app-repos when it is malformed:
+# own_bar <name>
 own_bar() (
-  local app repo listed
+  local app lines='' repo
+  app=$(review_app) || exit 1
+  if [[ -n $app ]]; then lines=$(review_app_repo_lines) || exit 1; fi
   if (own_project "$1"); then
-    app=$(review_app) || exit 1
     jq -cn --arg app "${app%% *}" '{own: true, app: (if $app == "" then null else $app | tonumber end)}'
     return
   fi
   repo=$(team_project "$1" repo) || exit 1
-  app=$(review_app) || exit 1
-  if [[ -n $app ]]; then
-    listed=$(review_app_repos) || exit 1
-    if [[ -n $listed ]] &&
-      ledger_jq '$repo | app_listed($listed)' -ne --arg repo "$repo" \
-        --argjson listed "$(jq -Rnc '[inputs | select(. != "")]' <<<"$listed")" >/dev/null; then
-      jq -cn --argjson app "${app%% *}" '{own: false, app: $app}'
-      return
-    fi
+  if [[ -n $lines ]]; then
+    ledger_jq 'if $repo | app_listed([$lines | splits("\n") | select(. != "") | canonical_repo])
+      then {own: false, app: $app} else false end' \
+      -cn --arg repo "$repo" --argjson app "${app%% *}" --arg lines "$lines"
+    return
   fi
   echo false
 )
@@ -2306,6 +2310,17 @@ review_app() {
 # missing; fails, printing nothing and naming the file on stderr, on any other line, or when the
 # path is not a regular file it can read: review_app_repos
 review_app_repos() {
+  local lines repos
+  lines=$(review_app_repo_lines) || return 1
+  [[ -n $lines ]] || return 0
+  mapfile -t repos <<<"$lines"
+  ledger_jq '$ARGS.positional[] | canonical_repo' -nr --args "${repos[@]}"
+}
+
+# The repositories of bin/lib/review-app-repos as review_app_repos reads and refuses them, but each
+# as the file writes it, with no jq run, for a caller that compares them at the end of their moves
+# itself: review_app_repo_lines
+review_app_repo_lines() {
   local file=$TEAM_LIB/review-app-repos lines=() line repos=() bad=1
   [[ -e $file || -L $file ]] || return 0
   if [[ -f $file && -r $file ]] && mapfile -t lines <"$file"; then
@@ -2320,7 +2335,7 @@ review_app_repos() {
     echo "${0##*/}: $file is not one <owner>/<name> line per repository" >&2
     return 1
   fi
-  ((${#repos[@]} == 0)) || ledger_jq '$ARGS.positional[] | canonical_repo' -nr --args "${repos[@]}"
+  ((${#repos[@]} == 0)) || printf '%s\n' "${repos[@]}"
 }
 
 # stdin as base64url with no padding, the encoding of a JWT's parts: base64url
