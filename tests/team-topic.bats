@@ -150,8 +150,8 @@ Daniel wants to design the release checklist: what it checks, when it runs, wher
   assert_equal "$(head -n 1 "$TEAM_HOME/tasks/T1/brief.md")" "# T1 brief (topic): The release checklist"
   assert_contains "$(cat "$TEAM_HOME/tasks/T1/brief.md")" "Daniel wants to design the release checklist"
   assert_contains "$(cat "$TEAM_HOME/tasks/T1/brief.md")" "Discord thread \`1563000000000000001\`"
-  # The brief alone says how the session opens the thread, posts and waits: roles/topic.md leaves
-  # them to it.
+  # The brief says how the session opens the thread, posts and waits: roles/topic.md only tells a
+  # compacted session to keep its commands.
   assert_contains "$(cat "$TEAM_HOME/tasks/T1/brief.md")" "what you understood the topic to be, in a few lines, and what you will read first"
   assert_contains "$(cat "$TEAM_HOME/tasks/T1/brief.md")" "/team-post T1 --thread interview --file .scratch/task/posts/001.md"
   assert_contains "$(cat "$TEAM_HOME/tasks/T1/brief.md")" "/team-thread wait T1\`, run with Bash \`run_in_background\`"
