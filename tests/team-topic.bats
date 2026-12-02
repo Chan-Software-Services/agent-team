@@ -12,6 +12,7 @@ TOPICS=1565336720998928556
 
 setup() {
   sandbox
+  login_off_checkout
   # This machine, home-pc, holds the lease, so the topic's session may launch here.
   hold_lease home-pc >/dev/null
   primary=$(make_repo proj)
@@ -149,6 +150,12 @@ Daniel wants to design the release checklist: what it checks, when it runs, wher
   assert_equal "$(head -n 1 "$TEAM_HOME/tasks/T1/brief.md")" "# T1 brief (topic): The release checklist"
   assert_contains "$(cat "$TEAM_HOME/tasks/T1/brief.md")" "Daniel wants to design the release checklist"
   assert_contains "$(cat "$TEAM_HOME/tasks/T1/brief.md")" "Discord thread \`1563000000000000001\`"
+  # The brief alone says how the session opens the thread, posts and waits: roles/topic.md leaves
+  # them to it.
+  assert_contains "$(cat "$TEAM_HOME/tasks/T1/brief.md")" "what you understood the topic to be, in a few lines, and what you will read first"
+  assert_contains "$(cat "$TEAM_HOME/tasks/T1/brief.md")" "/team-post T1 --thread interview --file .scratch/task/posts/001.md"
+  assert_contains "$(cat "$TEAM_HOME/tasks/T1/brief.md")" "/team-thread wait T1\`, run with Bash \`run_in_background\`"
+  assert_contains "$(cat "$TEAM_HOME/tasks/T1/brief.md")" "each post is its own file in \`.scratch/task/posts/\`"
   assert_equal "$(stub_calls claude | jq -r 'select(.[0] == "--bg") | [.[-2], .[-1]] | join(" ")')" \
     "T1-topic Read your brief at $TEAM_HOME/tasks/T1/brief.md"
 }

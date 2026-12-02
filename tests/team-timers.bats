@@ -16,6 +16,7 @@ COORDINATOR='[{"id": "c0ffee00", "name": "coordinator", "status": "idle"}, {"id"
 
 setup() {
   sandbox
+  login_off_checkout
   # A registry, committed with the team home, for the capacity step's readings, and a
   # claude daemon whose one live session is the coordinator, which the coordinator and capacity
   # steps read.

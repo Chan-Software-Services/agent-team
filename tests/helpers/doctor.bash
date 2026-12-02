@@ -256,8 +256,8 @@ EOF
   tool_stub treehouse
   echo 'cat "$STUB_FIXTURES/pool.json"' >"$TOOL_ANSWERS/treehouse/status_--json.sh"
   tool_stub no-mistakes
-  # The team home's git asks gh for github.com on the owner login, as team-bootstrap sets it, with
-  # the gh version stub the doctor's command -v gh finds.
+  # The team home's git asks gh on the owner login for the records repository's URL, as
+  # team-bootstrap sets it, with the gh version stub the doctor's command -v gh finds.
   tool_stub gh
   team_home_login "$TOOL_STUBS/gh"
   cat >"$TOOL_ANSWERS/no-mistakes/status.sh" <<'EOF'
@@ -288,16 +288,6 @@ good_usage_read() {
   jq -n --arg now "$(date -u +%FT%TZ)" '{at: $now, ok: true, why: null, reading: {at: $now, machine: "home-pc",
     source: "usage", windows: {seven_day: {used: 30, resets_at: "2036-01-07T14:00:00Z"}},
     models: [{name: "Fable", used: 40, resets_at: "2036-01-07T14:00:00Z"}]}}' >"$state/quota-usage.json"
-}
-
-# The team home's credential.https://github.com.helper values, the owner login's for <gh>, as
-# team-bootstrap's machine stage sets them: team_home_login <gh>
-team_home_login() {
-  local key=credential.https://github.com.helper value
-  git -C "${TEAM_HOME:?}" config --local --unset-all "$key" || true
-  while IFS= read -r value; do
-    git -C "${TEAM_HOME:?}" config --local --add "$key" "$value"
-  done < <(bash -c 'source "$1/bin/lib/team.sh"; owner_git_helpers "$2"' bash "$REPO_ROOT" "$1")
 }
 
 # The health record a good heartbeat run on the holder home-pc leaves, just now, with its

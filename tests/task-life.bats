@@ -14,6 +14,7 @@ load helpers/github-api
 
 setup() {
   sandbox
+  login_off_checkout
   # #coordinator's guild, as team-inbox keeps it after its first read, so team-log's refresh of the
   # waiting list calls Discord for nothing.
   mkdir -p "$HOME/.local/state/agent-team"

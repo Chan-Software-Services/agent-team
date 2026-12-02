@@ -198,6 +198,144 @@ full: 1 of phase 1's cap 1 build (02); ready and waiting for a slot: 05"
   assert_equal "$(bg_calls | wc -l)" 1
 }
 
+# At cap 1 the launch goes into the task worktree, which holds an earlier phase's branch until that
+# phase's PR merged: its deliverer's, who holds the PR's fix rounds.
+
+# two_phases: T7 at cap 1 with ticket 01 of phase 1 done and ticket 02 of phase 2 ready, and phase
+# 1's deliverer, b0000005, launched in the task worktree.
+two_phases() {
+  fill_ready
+  rm "$wt"/.scratch/task/tickets/0[34]-*.md
+  ticket 02-second "Blocked by: 01" "Phase: 2"
+  launched b0000005 brief-deliver-p1 '["browser"]'
+}
+
+@test "cap 1's --fill starts no later phase in the task worktree before the earlier one merges, so a fix round on its PR goes to its deliverer" {
+  two_phases
+  local held="phase 2 waits: phase 1 has not merged in proj, and holds the branch until it does; the task worktree $wt is on that branch, so no ticket of phase 2 is launched there: once it has merged, run team-next T7 --fill again"
+  # The deliverer works, its PR not up yet: a builder launched now would hold the PR once it is.
+  refused "$held" T7 --fill
+  # The PR is up.
+  reviewing "$sha"
+  refused "$held" T7 --fill
+  refused "$held" T7 --fill --next 02
+  # Its findings go to the deliverer.
+  pr_on_github "$sha"
+  echo "# review" >"$wt/.scratch/task/review.md"
+  live b0000005 120000
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- \
+    "T7 DONE pass $url ${counts/correctness:0/correctness:1} before=none guarded=none"
+  local line
+  line=$(fix_line 3 .scratch/task/review.md)
+  assert_equal "$(tail -n 1 <<<"$output")" "${line/b0000001/b0000005}"
+  assert_equal "$(bg_calls | wc -l)" 0
+  # Merged, with phase 2 left: the fill starts it.
+  event merged "$(jq -cn --arg url "$url" --arg h "$sha" '{pr: 9, url: $url, merge: "m1", head: $h, by: "team-merge",
+    project: "proj", phases_left: [2]}')"
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder c0000001"
+}
+
+@test "cap 1's --fill starts no later phase beside an open PR of an earlier one, but adds a ticket to the open PR's own phase" {
+  two_phases
+  # Phase 2 was built beside phase 1, whose PR merged once 02 was done, so its merge left only
+  # phase 3; phase 2's PR is up.
+  ticket 03-third "Blocked by: 02" "Phase: 3"
+  event ticket-done '{ticket: "02", commits: ["0123456"]}'
+  event merged '{pr: 8, url: "https://github.com/owner/proj/pull/8", merge: "m1", head: "0123456", by: "team-merge", project: "proj", phases_left: [3]}'
+  event pr "$(jq -cn --arg url "$url" --arg h "$sha" '{url: $url, head: $h}')"
+  # origin's main holds the branch and has moved past it, and the held branch stays where it is.
+  git -C "${primary:?}" merge -q --no-ff -m "Merge pull request #8 from owner/feat/T7-toil" feat/T7-toil
+  git -C "${primary:?}" push -q origin main
+  local tip
+  tip=$(task_tip)
+  refused "phase 3 waits: $url, an earlier PR of proj, is open and holds the branch until it merges; the task worktree $wt is on that branch, so no ticket of phase 3 is launched there: once it has merged, run team-next T7 --fill again" \
+    T7 --fill
+  assert_equal "$(task_tip)" "$tip"
+  # A ticket added to phase 2, whose PR it is, builds on that branch.
+  ticket 04-fourth "Blocked by: None" "Phase: 2"
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder c0000001"
+  assert_equal "$(fill_launches | jq -r 'select(.session == "c0000001") | .brief')" "brief-build-04"
+}
+
+@test "cap 1's --fill waits for an earlier phase only in the repository whose task worktree holds it" {
+  two_phases
+  second_repo
+  echo ".scratch/" >>"$(git -C "${wt_other:?}" rev-parse --git-common-dir)/info/exclude"
+  mkdir -p "$wt_other/.scratch/task/tickets"
+  other_ticket 05-fifth "Blocked by: None" "Phase: 2"
+  other_ticket 06-sixth "Blocked by: None"
+  event ticket-done '{ticket: "06", commits: ["0123456"]}'
+  event merged '{pr: 5, url: "https://github.com/owner/other/pull/5", merge: "m1", head: "0123456", by: "team-merge", project: "other", phases_left: []}'
+  # proj's phase 1 has not merged and its PR is open, while other's phase 1 merged.
+  event pr "$(jq -cn --arg url "$url" --arg h "$sha" '{url: $url, head: $h}')"
+  run_bin -0 --separate-stderr team-next T7 --fill --next 05
+  assert_equal "$(grep '^launched' <<<"$output")" "launched T7-builder c0000001"
+}
+
+@test "cap 1's --fill counts a project's phase merged though its merge left it for another project's ticket" {
+  two_phases
+  second_repo
+  echo ".scratch/" >>"$(git -C "${wt_other:?}" rev-parse --git-common-dir)/info/exclude"
+  mkdir -p "$wt_other/.scratch/task/tickets"
+  other_ticket 05-fifth "Blocked by: None"
+  # proj's PR merged while other's ticket of phase 1 was still to build.
+  event merged "$(jq -cn --arg url "$url" '{pr: 9, url: $url, merge: "m1", head: "0123456", by: "team-merge",
+    project: "proj", phases_left: [1, 2]}')"
+  event ticket-done '{ticket: "05", commits: ["0123456"]}'
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$(grep '^launched' <<<"$output")" "launched T7-builder c0000001"
+}
+
+@test "cap 1's --fill checks the task worktree of the ticket it would launch, past a project whose built ticket keeps its tickets back" {
+  two_phases
+  second_repo
+  echo ".scratch/" >>"$(git -C "${wt_other:?}" rev-parse --git-common-dir)/info/exclude"
+  mkdir -p "$wt_other/.scratch/task/tickets"
+  # proj's phase 1 merged and 03 is built, off its free branch, so 02 is not launched before it.
+  ticket 03-third "Blocked by: 01" "Phase: 2"
+  event merged "$(jq -cn --arg url "$url" '{pr: 9, url: $url, merge: "m1", head: "0123456", by: "team-merge",
+    project: "proj", phases_left: [2]}')"
+  event worktree-added "$(jq -cn --arg wt "$HOME/slots/proj/3" \
+    '{project: "proj", worktree: $wt, branch: "feat/T7-toil--03", ticket: "03"}')"
+  event ticket-done '{ticket: "03", commits: ["0123456"]}'
+  # other's phase 1 has not merged, and 07 is the next ticket a builder would go into its worktree for.
+  other_ticket 06-sixth "Blocked by: None"
+  event ticket-done '{ticket: "06", commits: ["0123456"]}'
+  other_ticket 07-seventh "Blocked by: None" "Phase: 2"
+  local launches
+  launches=$(bg_calls)
+  run_bin -1 team-next T7 --fill
+  assert_contains "$output" "ticket 03's worktree $HOME/slots/proj/3 is not on this machine: run team-open --task T7 --resume proj --ticket 03, then team-next T7 --fill again
+ticket 03 is built and not on feat/T7-toil, so no ticket of phase 2 is launched in proj until it is"
+  assert_contains "$output" "team-next: phase 2 waits: phase 1 has not merged in other, and holds the branch until it does; the task worktree $wt_other is on that branch"
+  assert_equal "$(bg_calls)" "$launches"
+
+  # With 03's worktree on this machine, its builder stowed and proj's base moved, proj's branch is
+  # brought to it, and the builder relaunched and asked, before the same refusal.
+  local tw=$HOME/slots/proj/3 old tip
+  git -C "${primary:?}" worktree add -q -b feat/T7-toil--03 "$tw" feat/T7-toil
+  event launch "$(jq -cn --arg wt "$tw" '{role: "builder", session: "d0000003", worktree: $wt, ticket: "03",
+    toolkits: ["browser"], project: "proj", branch: "feat/T7-toil--03", machine: "home-pc", brief: "brief-build-03"}')"
+  event ticket-done '{ticket: "03", commits: ["0123456"]}'
+  event stowed '{machine: "home-pc", worktrees: [], roles: ["builder"], sessions: ["builder"], cause: "level"}'
+  old=$(task_tip)
+  git -C "${primary:?}" merge -q --no-ff -m "Merge pull request #9 from owner/feat/T7-toil" feat/T7-toil
+  git -C "${primary:?}" push -q origin main
+  tip=$(git -C "${primary:?}" rev-parse HEAD)
+  run_bin -1 --separate-stderr team-next T7 --fill
+  assert_equal "$output" "brought phase 2's task branch to origin/main: feat/T7-toil ${old:0:8}..${tip:0:8} in $wt
+ticket 03's builder d0000003 was stowed at 2026-11-01T10:00:00Z: it resumes in $tw
+brief $TEAM_HOME/tasks/T7/brief-resume-build-03.md
+launched T7-builder-03 c0000001
+send to T7-builder-03 (c0000001): T7 your ticket 03 is not on the task branch: merge feat/T7-toil at ${tip:0:8} into your branch, run your checks again on the merged head and send DONE 03 again with that head last
+ticket 03 is built and not on feat/T7-toil, so no ticket of phase 2 is launched in proj until it is"
+  assert_contains "$stderr" "team-next: phase 2 waits: phase 1 has not merged in other"
+  assert_equal "$(bg_calls | jq -r '.[index("--name") + 1]')" "T7-builder-03"
+  assert_equal "$(git -C "${wt_other:?}" rev-parse HEAD)" "$head_other"
+}
+
 @test "--fill reads each phase's cap from parallel, the last for a later phase, and builds the earliest phase with a ticket not done" {
   fill_ready 1,2
   ticket 02-second "Blocked by: 01" "Phase: 2" "Touches: two.txt"

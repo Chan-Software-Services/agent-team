@@ -138,9 +138,10 @@
 # stopped without a handoff, while one last launched here is no crash, its worktree live here; or
 # its latest stowed recorded the worktree with uncommitted changes, which the handoff's checkpoint
 # kept), or a branch on neither origin nor here, the last checkpoint's wip/<project>/T<n> is fetched
-# from the team home's origin into refs/remotes/team-home/ (so nothing counts it as on the project's
-# origin): the branch head it holds (a clean checkpoint's head, or a snapshot's parent) is the
-# branch's when origin has no branch or it is behind that head. For a worktree that resumes from a
+# from the team home's origin, through a repository of team-open's own (borrow_objects in
+# bin/lib/team.sh), into the primary checkout's refs/remotes/team-home/ (so nothing counts it as on
+# the project's origin): the branch head it holds (a clean checkpoint's head, or a snapshot's parent)
+# is the branch's when origin has no branch or it is behind that head. For a worktree that resumes from a
 # snapshot, the snapshot's diff against its parent is then applied to the worktree as uncommitted
 # changes, when that parent is the branch's head and the worktree has no other uncommitted changes;
 # else it is skipped with the reason. Its facts are the JSON's snapshot, {ref, commit, parent, at,
@@ -636,13 +637,23 @@ if [[ -n $resume ]]; then
   wip='' wip_head='' target=$remote target_name="origin's $branch" wip_ref=wip/$project/$task${ticket:+--$ticket}
   if [[ -n $ticket || $snapshot_due == true || (-z $remote && -z $here) ]]; then
     wip_url=$(wip_origin) || exit 1
-    wip=$(git -C "$primary" ls-remote "$wip_url" "refs/heads/$wip_ref") ||
-      die "cannot reach the team home's origin from $primary"
+    # The team home's origin is read from a repository of team-open's own, and the primary
+    # checkout takes the ref from there.
+    borrow=$(team_mktemp -d)/borrow.git
+    borrow_objects "$borrow" "$primary" || die "cannot make a repository to read the team home's origin from"
+    wip=$(git --git-dir="$borrow" ls-remote "$wip_url" "refs/heads/$wip_ref") ||
+      die "cannot reach the team home's origin"
     wip=${wip%%[[:space:]]*}
   fi
   if [[ -n $wip ]]; then
-    git -C "$primary" fetch -q "$wip_url" "+refs/heads/$wip_ref:refs/remotes/team-home/$wip_ref" ||
-      die "cannot fetch $wip_ref from the team home's origin in $primary"
+    wip_spec=refs/remotes/team-home/$wip_ref
+    # Given the primary's refs too, the fetch asks only for what the primary lacks.
+    {
+      git -C "$primary" for-each-ref --format='create refs/primary/%(refname) %(objectname)' |
+        git --git-dir="$borrow" update-ref --stdin &&
+        git --git-dir="$borrow" fetch -q "$wip_url" "+refs/heads/$wip_ref:$wip_spec" &&
+        git -C "$primary" fetch -q "$borrow" "+$wip_spec:$wip_spec"
+    } || die "cannot fetch $wip_ref from the team home's origin into $primary"
     wip_head=$wip
     if is_snapshot "$primary" "$wip" "$task"; then wip_head=$(git -C "$primary" rev-parse "$wip^1"); fi
     if [[ -n $ticket ]]; then

@@ -11,6 +11,7 @@ load helpers/github-api
 
 setup() {
   sandbox
+  login_off_checkout
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   # The content scanner's values files for this registry, so a thread's name gets past the scan.
   scan_values_empty
