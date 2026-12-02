@@ -793,14 +793,15 @@ arms_fixture() {
   assert_equal "$(q '.builder_arms[] | select(.arm == "120k") | [.tasks, .tickets_done, .reviews]')" '[2,3,3]'
   # A ticket-done after --until does not make its task ticketed: T9 merged a PR at 09:25 and logged
   # its ticket-done at 10:00, so a window ending at 09:45 counts its PR, and one ending at 10:30
-  # its ticket-done alone.
+  # its two ticket-dones alone: T9 counts 2, where its PR would count 1.
   launch_row 07:06:00 T9 builder h1h1h1h1 '{"model":"opus","autocompact":"120k","autocompact_arm":"120k"}'
   ledger_row 09:25:00 T9 merged '{"pr":9,"merge":"m9","head":"h9","by":"daniel"}'
   ledger_row 10:00:00 T9 ticket-done '{"ticket":"01","commits":["c91"]}'
+  ledger_row 10:05:00 T9 ticket-done '{"ticket":"02","commits":["c92"]}'
   run_bin -0 team-tokens --until 2026-10-20T09:45Z --json
   assert_equal "$(jq -c '.builder_arms[] | select(.arm == "120k") | [.tasks, .tickets_done]' <<<"$output")" '[3,4]'
   run_bin -0 team-tokens --until 2026-10-20T10:30Z --json
-  assert_equal "$(jq -c '.builder_arms[] | select(.arm == "120k") | [.tasks, .tickets_done]' <<<"$output")" '[3,4]'
+  assert_equal "$(jq -c '.builder_arms[] | select(.arm == "120k") | [.tasks, .tickets_done]' <<<"$output")" '[3,5]'
   run_bin -0 team-tokens --help
   assert_contains "$output" "builder autocompaction arms"
   assert_contains "$output" "builder_arms [{arm, tasks, tickets_done"
