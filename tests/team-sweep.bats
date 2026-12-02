@@ -189,6 +189,16 @@ plus() {
   date -u -d "@$(($(date -u -d "$1" +%s) + $2 * 3600))" +%FT%TZ
 }
 
+# activity_teamd <<<body: make TEAM_TEAMD a teamd that runs <body> in place of its session
+# subcommands and is the run's real teamd for every other call, as a stand-in for a session
+# activity that fails, prints the wrong thing or hangs.
+activity_teamd() {
+  local stub=$BATS_TEST_TMPDIR/stub-teamd
+  { printf '#!/usr/bin/env bash\nif [[ ${1:-} != session ]]; then exec %q "$@"; fi\n' "$TEAMD_FOR_TESTS"; cat; } >"$stub"
+  chmod +x "$stub"
+  export TEAM_TEAMD=$stub
+}
+
 @test "nothing to find is exit 0 with nothing printed, and --json prints an empty list" {
   opened T3
   launch T3 builder 4f2a9c1e
@@ -760,7 +770,7 @@ T9 stalled: T9-builder 9a8b7c6d has written nothing for 55m, waiting on \"tests/
     call toolu_04 58 Bash "gh pr checks 217 --watch" background; result toolu_04 58 background
     call toolu_05 57 Bash $'export A=1\nno-mistakes run' background; result toolu_05 57 background
     call toolu_06 56 Read; } | transcript - 4f2a9c1e 55
-  run --separate-stderr "$REPO_ROOT/bin/lib/session-activity" --parse-after 3000 <<<"$sessions_json"
+  run --separate-stderr "$TEAM_TEAMD" session activity --parse-after 3000 <<<"$sessions_json"
   assert_equal "$status" 0
   assert_equal "$stderr" ""
   no_markers
@@ -775,35 +785,25 @@ T9 stalled: T9-builder 9a8b7c6d has written nothing for 55m, waiting on \"tests/
   launch T8 builder 4f2a9c1e
   sessions "$(session 4f2a9c1e T8-builder busy working)"
   transcript 4f2a9c1e 55
-  # python3 runs the reader as Python 3.9 would, and every other script as itself.
-  local python
-  python=$(command -v python3)
-  stub_command python3
-  stub_script python3 <<EOF
-if [[ \${2:-} == */session-activity ]]; then
-  echo "session-activity: needs Python 3.11 or later, but runs under Python 3.9.6 ($HOME/.pyenv/bin/python3)" >&2
-  exit 1
-fi
-exec "$python" "\$@"
+  # A teamd whose session activity fails, naming a path under HOME; every other call is the real teamd's.
+  activity_teamd <<EOF
+echo "could not read $HOME/.claude/projects: permission denied" >&2
+exit 1
 EOF
   run_bin -1 --separate-stderr team-sweep
   assert_equal "$stderr" ""
   assert_equal "$output" "T3 no-worker: opened with no worker launched; next: launch one with team-worker, or log what is known with team-log
-activity: session-activity: needs Python 3.11 or later, but runs under Python 3.9.6 (~/.pyenv/bin/python3), so no busy worker is found stalled: fix what session-activity names"
+activity: could not read ~/.claude/projects: permission denied, so no busy worker is found stalled: fix what session-activity names"
   run_bin -1 team-sweep --json
   assert_equal "$(jq -c '.[1] | del(.text)' <<<"$output")" \
     '{"task":null,"kind":"activity","session":null,"name":null,"next":"fix what session-activity names"}'
   # A reader that prints no JSON object is as one that fails.
-  stub_script python3 <<EOF
-if [[ \${2:-} == */session-activity ]]; then
-  echo '[]'
-  exit 0
-fi
-exec "$python" "\$@"
+  activity_teamd <<'EOF'
+echo '[]'
 EOF
   run_bin -1 --separate-stderr team-sweep
   assert_equal "$stderr" ""
-  assert_equal "${lines[1]}" "activity: session-activity printed no JSON object, so no busy worker is found stalled: fix what session-activity names"
+  assert_equal "${lines[1]}" "activity: teamd session activity printed no JSON object, so no busy worker is found stalled: fix what session-activity names"
 }
 
 @test "activity: a session with a transcript and no startedAt in epoch milliseconds fails the reader closed" {
@@ -816,12 +816,12 @@ EOF
     sessions "$(session 4f2a9c1e T8-builder busy working)" "$(session 9a8b7c6d other idle '' "$started")"
     run_bin -1 --separate-stderr team-sweep
     assert_equal "$stderr" ""
-    assert_equal "$output" "activity: session-activity: session 9a8b7c6d has no startedAt in epoch milliseconds in the session list, which tells its running tool calls from an earlier process's, so no busy worker is found stalled: fix what session-activity names"
+    assert_equal "$output" "activity: session 9a8b7c6d has no startedAt in epoch milliseconds in the session list, which tells its running tool calls from an earlier process's, so no busy worker is found stalled: fix what session-activity names"
   done
   # Missing, it fails the same; a session with no transcript is never read, so it does not matter.
   sessions "$(session 4f2a9c1e T8-builder busy working)" "$(session 9a8b7c6d other idle | jq -c 'del(.startedAt)')"
   run_bin -1 team-sweep
-  assert_contains "$output" "activity: session-activity: session 9a8b7c6d has no startedAt"
+  assert_contains "$output" "activity: session 9a8b7c6d has no startedAt"
   rm "$HOME/.claude/projects/-w-1/9a8b7c6d-1111-4222-8333-444455556666.jsonl"
   run_bin -0 team-sweep
 }
@@ -833,7 +833,7 @@ EOF
   looks "[$(session 4f2a9c1e T8-builder busy working)]" "[$(session 4f2a9c1e T8-builder busy working null)]"
   run_bin -0 --separate-stderr team-sweep --wait
   assert_equal "$stderr" ""
-  assert_contains "$output" "activity: session-activity: session 4f2a9c1e has no startedAt"
+  assert_contains "$output" "activity: session 4f2a9c1e has no startedAt"
   # Seen at the second look (0:30), it has stood three minutes at the eighth (3:30).
   assert_equal "$(waits)" 7
 }
@@ -3268,20 +3268,13 @@ exec "$(command -pv sleep)" 30
 SH
 }
 
-# A python3 that runs session-activity as a reader that hangs, its pid in
-# $STUB_FIXTURES/activity.pid, and every other script as itself, so a look stands waiting on its
-# activity.
+# A teamd whose session activity hangs, its pid in $STUB_FIXTURES/activity.pid, so a look stands
+# waiting on its activity.
 hanging_activity() {
-  local python
-  python=$(command -v python3)
-  stub_command python3
-  stub_script python3 <<EOF
-if [[ \${2:-} == */session-activity ]]; then
-  echo "\$\$" >"\$STUB_FIXTURES/activity.pid.new"
-  mv "\$STUB_FIXTURES/activity.pid.new" "\$STUB_FIXTURES/activity.pid"
-  exec "\$(command -pv sleep)" 30
-fi
-exec "$python" "\$@"
+  activity_teamd <<'EOF'
+echo "$$" >"$STUB_FIXTURES/activity.pid.new"
+mv "$STUB_FIXTURES/activity.pid.new" "$STUB_FIXTURES/activity.pid"
+exec "$(command -pv sleep)" 30
 EOF
 }
 
@@ -3340,7 +3333,7 @@ sweep_ended_by_term() {
 
 # The look's own reads, the activity and the registry's, run beside its views, so its end by TERM
 # ends them as it does the views, before it removes the files they write.
-@test "a look ended by TERM while session-activity reads the transcripts ends it and leaves no file under its TMPDIR, in each mode" {
+@test "a look ended by TERM while teamd session activity reads the transcripts ends it and leaves no file under its TMPDIR, in each mode" {
   queue_room
   hanging_activity
   sweep_ended_by_term "$STUB_FIXTURES/activity.pid"
