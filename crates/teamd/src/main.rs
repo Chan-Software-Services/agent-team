@@ -414,10 +414,6 @@ mod tests {
                 (&["teamd", "session", "list"], "session list"),
                 (&["teamd", "session", "list", "--all"], "session list"),
                 (&["teamd", "session", "logs", "abc"], "session logs"),
-                (
-                    &["teamd", "vcs", "pr", "https://github.com/o/r/pull/1"],
-                    "vcs pr",
-                ),
             ] {
                 assert_not_built_yet(arguments, os, subcommand);
             }

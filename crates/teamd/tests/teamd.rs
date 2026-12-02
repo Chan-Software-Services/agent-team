@@ -3,6 +3,7 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -450,4 +451,81 @@ fn a_newer_version_line_exits_75_for_every_ledger_command() {
             "{arguments:?}"
         );
     }
+}
+
+const SERVING_GH: &str = r#"#!/bin/sh
+[ "$1" = probe ] && exit 0
+case $2 in
+repos/some-owner/a-repo/pulls/7)
+  printf '%s\n' '{"html_url":"https://github.com/some-owner/a-repo/pull/7","number":7,"state":"closed","merged_at":"2026-12-01T00:00:00Z","head":{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ref":"feat/a-branch"},"base":{"ref":"dev","repo":{"full_name":"some-owner/a-repo"}}}'
+  ;;
+repos/some-owner/a-repo/pulls/9)
+  echo 'gh: Server Error (HTTP 502)' >&2
+  exit 1
+  ;;
+*)
+  echo 'gh: Not Found (HTTP 404)' >&2
+  exit 1
+  ;;
+esac
+"#;
+
+fn serving_gh(home: &Home) -> String {
+    let stubs = home.root.path().join("stubs");
+    fs::create_dir_all(&stubs).expect("the stubs directory");
+    let gh = stubs.join("gh");
+    fs::write(&gh, SERVING_GH).expect("the stub is written");
+    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).expect("the stub runs");
+    for _ in 0..500 {
+        match Command::new(&gh).arg("probe").status() {
+            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            status => {
+                assert!(
+                    status.expect("the stub starts").success(),
+                    "the stub probes"
+                );
+                return format!("{}:/usr/bin:/bin", stubs.display());
+            }
+        }
+    }
+    panic!("{} stayed open for writing", gh.display());
+}
+
+#[test]
+fn vcs_pr_prints_what_gh_answers_as_one_json_line_or_exits_by_its_class() {
+    let home = Home::new();
+    let path = serving_gh(&home);
+    let environment = [("PATH", path.as_str())];
+    let url = |number: u32| format!("https://github.com/some-owner/a-repo/pull/{number}");
+    let sha = "a".repeat(40);
+    assert_eq!(
+        said(&home.teamd(&["vcs", "pr", &url(7)], "", &environment)),
+        (
+            Some(0),
+            format!(
+                "{{\"url\":\"{}\",\"number\":7,\"state\":\"merged\",\"head_sha\":\"{sha}\",\"head_branch\":\"feat/a-branch\",\"base_branch\":\"dev\",\"repo\":\"some-owner/a-repo\"}}\n",
+                url(7)
+            ),
+            String::new()
+        )
+    );
+    assert_eq!(
+        said(&home.teamd(&["vcs", "pr", &url(8)], "", &environment)),
+        (
+            Some(1),
+            String::new(),
+            format!("no PR {} on GitHub\n", url(8))
+        )
+    );
+    assert_eq!(
+        said(&home.teamd(&["vcs", "pr", &url(9)], "", &environment)),
+        (
+            Some(75),
+            String::new(),
+            "gh api repos/some-owner/a-repo/pulls/9 failed: gh: Server Error (HTTP 502)\n"
+                .to_owned()
+        )
+    );
 }
