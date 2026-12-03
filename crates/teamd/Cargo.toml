@@ -1,7 +1,7 @@
 [package]
 name = "teamd"
 version = "0.1.0"
-description = "The agent team's daemon, from step 2 the one-shot ledger and generate commands bash calls"
+description = "The agent team's daemon: the engine service, its user unit and the commands bash calls"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

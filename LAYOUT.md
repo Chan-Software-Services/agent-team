@@ -10,7 +10,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
 
 - `assistant-read.settings.json`: the settings of the assistant's read session, which `claude-assistant-read` fills in: no shell or web, its one answer file, its production reads' log, Remote Control off and its role.
 - `assistant.settings.json`: the assistant's own settings, which `claude-assistant` fills in: its Discord state directory, its memory, its hooks and its denials.
-- `bin/`: the team's commands, `team-*`, `claude-assistant`, `claude-assistant-read` and `claude-coordinator`.
+- `bin/`: the team's commands, `team`, `team-*`, `claude-assistant`, `claude-assistant-read` and `claude-coordinator`.
   - `bin/hooks/`: the sessions' hooks.
     - `git/`: git's hooks for the code checkout.
     - `records-git/`: git's hooks for the team home.
@@ -40,7 +40,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `delete_rules.py`: `command_rules.py`'s delete rows, refusing a recursive delete (`rm -r`, `find -delete`, `find -exec rm`) outside the worktree and the job's tmp, of either, its `.scratch/task` or what holds one, of a `.git`, an empty variable or no `find` start path, or of an unread path.
     - `disk.sh`: `team-janitor disk`'s sweep of the home directory's caches, which empties the job tmp of each team session nothing will wake or quiet for a day and trims Go's build cache to its cap, and `disk_clear_job_tmp`, its one clearing, which `team-close` calls too.
     - `doctor.d/`: `team-doctor`'s checks, one file each, which it sources in the order of their names (a new check is a new file, its number between its neighbours').
-      - `036-teamd.sh`: the `teamd` line, which passes when the binary exists and is not older than its sources and fails naming the build command as its fix; skipped without a `rust-toolchain.toml`.
+      - `036-teamd.sh`: the `teamd` line, which fails when the binary is missing or older than its sources, naming the build command, and on Linux when `agent-team-teamd` is not installed, not active or runs an older `teamd`, naming `teamd service ensure`; skipped without a `rust-toolchain.toml`.
     - `drills.jq`: the drills module, the one place that says what a line of the team home's `drills.jsonl` is, when a drill is due and how `team-drill status` shows it.
     - `drills.json`: the drill registry, each drill's name, what it is, who runs it (`coordinator`, or `daniel` when it needs them present) and the code it proves, with the one age past which a drill is due.
     - `error-view.sh`: a sibling script's failure as the `{error}` a view holds in its place, its last stderr line with `~` for the home directory, for `team-queue`, `team-snapshot` and `team-sweep`.
@@ -74,12 +74,11 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `repo-moves.json`: the repositories that moved owner, each old `owner/name` to its new one with the date, a constant `ledger.jq` imports, so a PR URL under either owner is one PR to the ledger's event readers, and `team-project` reads for `--find repo` and `--check`.
     - `review-app`: the reviewer App's id and slug, one `id=<n>` and one `slug=<s>` line, a committed constant; with no such file the App is off and agent-team merges on the per-head word alone.
     - `review_facts.py`: the facts of a diff a review brief lists for its reviewer, the tests it drops and the direct dependencies it adds or changes, which `team-brief` derives as `dropped_tests` and `dependencies`.
-    - `session-activity`: how long each live session's transcripts have gone unwritten, and the tool calls still running in a quiet one, for `team-sweep`'s stalled finding.
     - `session-purge.sh`: the deletion of what a background session left on this machine, its transcript and `<uuid>/` directory, its own MCP logs, its `session-env/` and `file-history/` directories, by its full uuid, which `team-ops-end` and the read session's end share.
     - `session_records.py`: `bin/hooks/session-records-guard`'s table of every session-record place of Claude Code, keyed by a session or job id or refused whole, and its rule for one path of a Read, Grep or Glob and for each path a Bash call's commands spell.
     - `stack.jq`: `team-stack`'s owner classes, Docker's sizes, the reaper's rules and the `stack.json` settings, with the keys no longer read since the level's budget admits a stack.
     - `stow.sh`: `team-stow`'s steps, which `team-handoff` takes through `team-stow`: each task's branches checked and pushed, its `stowing` logged, its sessions stopped, its ops session ended, its `stowed` logged, or its `stow-failed` when a later step refuses it or the run stops.
-    - `teamd.sh`: builds `teamd` for bash, sourced by `team.sh` and alone by `tests/helpers/common.bash`: `teamd_path`, the binary bash runs, built when stale, `teamd_build` for `team-merge` and `team-bootstrap`, and `teamd_stale` for `team-doctor`.
+    - `teamd.sh`: builds `teamd` and `team` for bash, sourced by `team.sh` and alone by `tests/helpers/common.bash`: `teamd_path`, the binary bash runs, built when stale, `team_cli_path` for `bin/team`, `teamd_build` for `team-merge` and `team-bootstrap`, and `teamd_stale` for `team-doctor`.
     - `temp-files.sh`: the temporary files and directories a script makes with `team_mktemp`, its `mktemp`, removed by the one EXIT trap however the script ends, a signal included, after the script's own exit action (`team_exit_trap`); sourced by `team.sh`, and alone by `confine-session`.
     - `threads.sh`: the archive of the team's Discord threads, sourced by `team-thread`, `team-close`, `team-assistant` and `lease-fence`: the 1-day idle time, the rule (archived only once a current `waiting.json` names nothing of it and its last message is a day old) and its one-thread pass.
     - `ticket_graph.py`: draws a task's ticket list, as `team-tickets --json` prints it, as the self-contained HTML page of its dependency graph that `team-tickets --html` writes.
@@ -100,12 +99,19 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
 - `clippy.toml`: clippy's settings, the one place a test may unwrap, expect and panic.
 - `coordinator.settings.json`: the coordinator's own settings: Discord, its hooks, its denials and the skills kept out of its listing.
 - `crates/`: the team's Rust crates, one per directory, the workspace's members, which `tests/crate-rules` holds to `docs/rust-core.md`'s crate rules; `team-model`'s tables generate `bin/lib/ledger-contract.json` and `bin/lib/lifecycle.json`.
+  - `harness-claude-code/`: the Harness adapter for Claude Code: the session verbs by `claude`, send by the messaging socket and the read-transcript behind `teamd session activity`.
+  - `team-api/`: the API of `/v1`: its wire types, the verbs' wire names, the client, the help levels and the schema, with `api-v1.schema.json`.
+    - `api-v1.schema.json`: the API's JSON Schema, generated by `teamd generate api-schema` and held to the wire types by a drift test.
+  - `team-cli/`: the `team` binary, the client of `teamd`'s API that `bin/team` runs: `team status`, the sessions, `team report show` and the team's MCP server, `team mcp`.
   - `team-clock/`: the Clock port: the trait, schedules in an IANA zone, deadlines, the system clock, the fake a test moves, and the contract suite both run.
-  - `team-core/`: the engine over ports, from step 2 its `ledger` module: the append (contract, lifecycle check, hash chain, lock, one write and `fsync`), the checks and the fold, over `team-platform`'s trait; it never depends on an adapter.
+  - `team-core/`: the engine over ports: its `ledger` module (the append's contract, lifecycle check, hash chain, lock, one write and `fsync`, the checks and the fold), the single writer, effects, replay, notices, reports and sessions; it never depends on an adapter.
+  - `team-harness/`: the Harness port: the session verbs, the session list's types, the fake and the contract suite.
   - `team-model/`: the record's types, with no I/O: ids and references, the error type, the authority types, the contract table, the event enum with schema versions and the upcaster, canonical URLs, the lifecycle, plan and effect machines with their tables and folds, and the hash chain.
-  - `team-platform-linux/`: Platform's Linux adapter, an empty crate on any other OS until step 7.
+  - `team-platform-linux/`: Platform's Linux adapter, with the `agent-team-teamd` user service by `systemctl --user` (`systemd`), the socket's peer credentials, the process primitive and a polled file watch; an empty crate on any other OS until step 7.
   - `team-platform/`: the Platform port: paths, locks and file operations, the capabilities report, the fake (a file tree that refuses any path outside its root) and the contract suite, behind the `contract-suite` feature.
-  - `teamd/`: the `teamd` binary, wiring `team-core` to the Linux adapter: `teamd ledger append`, `check`, `check-contract`, `check-lifecycle` and `fold`, and `teamd generate contract|lifecycle`; on any OS but Linux its `ledger` commands refuse.
+  - `team-vcs/`: the Vcs port: pull requests, ancestry, the rate limit and the login, with the fake and the contract suite.
+  - `teamd/`: the `teamd` binary, wiring `team-core` to the adapters: `teamd serve`, the engine service on its socket with its five-minute heartbeat; `teamd service`, its user unit; `teamd ledger`, its client and checks; `generate`, `session` and `vcs`; on any OS but Linux it refuses.
+  - `vcs-github/`: the Vcs adapter for GitHub, by `gh` and `git` as the worker or the owner login.
 - `deny.toml`: the dependency policy, which `tests/run rust` holds the workspace to with `cargo-deny`: the licenses allowed, the advisories that fail, the bans and crates.io as the one source.
 - `docs/`: design docs, beside what a stranger reads first in `README.md`.
   - `rust-core.md`: the Rust core's design: its principles and glossary, the record, the machines, authority, effects, the engine, the ports and the API, the crates, the order of work, what is open, the port map of each `bin/` script, ledger event kind and config file, and the decisions index.
@@ -182,6 +188,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `README.md`: the corpus's format, its placeholders and what its files may hold.
     - `texts/`: the outside texts that ask for those calls, in ASCII with `@U+XXXX@` for any other character, a text's slug its path there without `.txt`.
   - `tests/fixtures/rust-deny/`: a Cargo workspace of its own whose `app` depends by path on `refused-license` (`GPL-3.0-only`), which `tests/run rust` shows `deny.toml` refuses, offline.
+  - `tests/fixtures/rust-tree-rules/`: trees for `tests/rust-tree-rules.bats`, a clean one and one breaking each rule or using an allowed form.
   - `tests/fold-check`: folds one ledger by `teamd ledger fold`, `check-lifecycle` and `replay-check` and by an oracle's `ledger.jq`, and compares them task by task and line by line, printing only task ids, counts and paths into the state.
   - `tests/fold-check.bats`: runs `tests/fold-check` on the fold fixture with the suite's `teamd`, where the folds and the replay check agree, and on an oracle copy with one line changed, named by task and path.
   - `tests/guard-corpus.bats`: runs each role's PreToolUse hooks, as its settings files write them, on `allowed.jsonl`'s calls, with the lease held and, for a call marked `local`, on a fenced machine and while the team holds offline.
@@ -197,15 +204,19 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `opencode-driver.mjs`: calls `opencode-guard.js`'s handler on one tool call as opencode 1 does, for `tests/opencode-gate.bats` and the gate's cases in `tests/guard-injection.bats`.
     - `shell_source.py`: the lexer of the tests' shell source that `tests/guard-paths` and `tests/bound-kills` share.
     - `signals.bash`: a script ended by TERM, HUP or INT in the middle of a stub's call, for the tests that show it leaves no temporary file.
+    - `teamd-for-tests`: the sandbox's `TEAM_TEAMD`, the run's prebuilt `teamd`, which for `teamd ledger append` first starts the test's own `teamd serve --no-heartbeat` for its team home, ending once idle.
   - `tests/merge-queue-drill`: run by hand by the coordinator, since it merges real PRs; it lands two PRs at once through a scratch repository's merge queue with `team-land` in a sandbox team home, checks each trial commit, and records its run.
   - `tests/merge-queue-drill.bats`: dry-runs `tests/merge-queue-drill` on a stub `gh`, a stub `team-land` and a bare repository.
   - `tests/playwright-deps`: run as root by CI's `toolkits` job alone, installs the system libraries Playwright's pinned browsers need, fetching the apt packages the job's cache lacks first, under a time limit and with other mirrors to fall back on.
   - `tests/playwright-deps.bats`: runs `tests/playwright-deps` on a stub `node` and a stub `apt-get`, with apt's directories in the test's own.
   - `tests/README.md`: the reference for writing a test, a test helper or a CI job: how `tests/run` runs, CI's jobs, the toolkit tests and the sandbox's seams, which `CLAUDE.md` points to.
   - `tests/rust-core-doc.bats`: holds `docs/rust-core.md` to its own rules: no retired name, each decision of its index cited once in the section it lands in, each port in the template's seven parts, each step needing earlier steps only.
+  - `tests/rust-tree-rules`: holds the Rust tree to `docs/rust-core.md`'s comment and unsafe rules (no whole-line comment, each crate on the workspace's lints with `#![forbid(unsafe_code)]`) until the comment checker replaces it, as a step of `tests/run rust`.
+  - `tests/rust-tree-rules.bats`: runs `tests/rust-tree-rules` on its fixture trees and on the checkout's own.
   - `tests/shards`: splits the bats files into `tests/run bats --shard`'s shards by their seconds in the timings, and `tests/shards update` rewrites their Linux seconds from a CI run's shard jobs, keeping their macOS ones, into `tests/timings.tsv` or `--to`'s file, as CI's `shard-plan` runs it.
   - `tests/task-life.bats`: a whole task's life across the scripts.
   - `tests/teamd-build.bats`: `bin/lib/teamd.sh` on a copied code tree with a stub `cargo`: when `teamd` is built, under its lock, and what a failed build, a held lock, a caller's wait and `TEAM_TEAMD` give.
+  - `tests/teamd-service.bats`: `tests/helpers/teamd-for-tests`: a test's first append starts its own `teamd serve`, later ones reuse it, and it ends when stopped or idle.
   - `tests/tests-run-clock.bats`: `tests/run bats --clock-ahead` on a checkout of its own: a date 30 days ahead fails a year ahead, a `wall-clock` test is not run, the files a change, a fixture or the clock run's own code touches, and the refusals.
   - `tests/tests-run-rust.bats`: `tests/run rust` on stub Rust tools: its steps, their stop, the missing tool, the jobs and wrapper it sets, `--changed` and `--list`.
   - `tests/timings.tsv`: each bats file's seconds on Linux in one CI run, and on macOS as the last CI run with macOS bats jobs had them, which `tests/shards` weighs it by on a local run, and on CI only when `shard-plan` cannot read the latest successful run.

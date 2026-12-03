@@ -407,7 +407,7 @@ worker_roles() { roles | grep -vxe coordinator -e assistant -e assistant-read; }
     grep -qF "| \`$path\` |" "$doc" || missing+=("$path")
   done < <(grep -v -e '^#' -e '^$' "$REPO_ROOT/bin/lib/records")
   assert_equal "${missing[*]}" ""
-  grep -qxF -- '- `bin/`: the team'"'"'s commands, `team-*`, `claude-assistant`, `claude-assistant-read` and `claude-coordinator`.' "$doc"
+  grep -qxF -- '- `bin/`: the team'"'"'s commands, `team`, `team-*`, `claude-assistant`, `claude-assistant-read` and `claude-coordinator`.' "$doc"
   grep -qE '^- `assistant\.settings\.json`: ' "$doc"
   grep -qE '^- `assistant-read\.settings\.json`: ' "$doc"
   grep -qE '^    - `launch\.sh`: ' "$doc"
