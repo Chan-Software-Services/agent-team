@@ -13,6 +13,7 @@ use team_core::replay::Machine;
 use team_core::writer::{Answer, Request, Writer};
 use team_core::{effects, ledger, replay};
 use team_model::error::{Class, Error, FileAction, Reason};
+use team_platform::socket::Hangup;
 use team_platform::{LockGuard, Platform};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -41,7 +42,11 @@ const PROC_SELF: &str = "/proc/self";
 
 #[derive(Debug)]
 pub enum Job {
-    Append(Request, oneshot::Sender<Result<Answer, Error>>),
+    Append(
+        Request,
+        Option<Arc<Hangup>>,
+        oneshot::Sender<Result<Answer, Error>>,
+    ),
     Stop,
 }
 
@@ -235,11 +240,13 @@ fn write(
     published: &watch::Sender<Arc<Snapshot>>,
 ) {
     while let Some(job) = queue.blocking_recv() {
-        let (request, reply) = match job {
-            Job::Append(request, reply) => (request, reply),
+        let (request, hangup, reply) = match job {
+            Job::Append(request, hangup, reply) => (request, hangup, reply),
             Job::Stop => break,
         };
-        let answer = writer.append_unless_gone(platform.as_ref(), &request, &|| reply.is_closed());
+        let answer = writer.append_unless_gone(platform.as_ref(), &request, &|| {
+            reply.is_closed() || hangup.as_ref().is_some_and(|hangup| hangup.hung_up())
+        });
         if let Err(error) = &answer {
             tracing::info!("an append from {} was refused: {error}", request.writer);
         }

@@ -191,6 +191,7 @@ fn lock_unless_gone(
             Err(error)
                 if matches!(error.reason, Reason::LockWaitExpired { .. })
                     && deadline.is_none_or(|deadline| Instant::now() < deadline) => {}
+            Ok(_) if gone() => return Err(Error::conflict(Reason::CallerGone)),
             taken => return taken,
         }
     }

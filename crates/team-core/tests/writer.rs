@@ -1,5 +1,6 @@
 #![cfg(test)]
 
+use std::cell::Cell;
 use std::fs::{self, File};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -177,6 +178,31 @@ fn a_caller_gone_before_the_append_starts_appends_nothing() {
         .expect_err("a caller gone");
     assert_eq!(error.reason, Reason::CallerGone);
     assert_eq!(home.text(), "");
+}
+
+#[test]
+fn a_caller_gone_while_the_lock_is_taken_appends_nothing() {
+    let home = Home::new();
+    let mut writer = home.open().expect("the writer");
+    let asked = Cell::new(0);
+    let gone = || {
+        asked.set(asked.get() + 1);
+        asked.get() > 1
+    };
+    let error = writer
+        .append_unless_gone(
+            &home.platform,
+            &request("team-run-approved", RAN, None),
+            &gone,
+        )
+        .expect_err("a caller gone");
+    assert_eq!(error.reason, Reason::CallerGone);
+    assert_eq!(asked.get(), 2);
+    assert_eq!(home.text(), "");
+    writer
+        .append(&home.platform, &request("team-run-approved", RAN, None))
+        .expect("the lock was let go");
+    assert_eq!(home.text().lines().count(), 1);
 }
 
 #[test]

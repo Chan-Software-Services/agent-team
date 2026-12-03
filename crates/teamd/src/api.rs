@@ -21,6 +21,7 @@ use team_core::writer::{self, Request, THIS_MACHINE};
 use team_model::authority::{Principal, authorize};
 use team_model::error::{Error, Reason};
 use team_platform::UnixStream;
+use team_platform::socket::Hangup;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
@@ -118,12 +119,17 @@ pub async fn connection(shared: Arc<Shared>, stream: UnixStream) {
     if let Err(error) = &principal {
         tracing::info!("a peer was refused: {error}");
     }
+    let hangup = Hangup::of(&stream)
+        .inspect_err(|error| tracing::warn!("a caller's hang-up cannot be watched: {error}"))
+        .ok()
+        .map(Arc::new);
     let service = service_fn(move |request| {
         let shared = Arc::clone(&shared);
         let principal = principal.clone();
+        let hangup = hangup.clone();
         async move {
             let _busy = shared.activity.busy();
-            Ok::<_, Infallible>(respond(answer(&shared, principal, request).await))
+            Ok::<_, Infallible>(respond(answer(&shared, principal, hangup, request).await))
         }
     });
     if let Err(error) = http1::Builder::new()
@@ -137,13 +143,14 @@ pub async fn connection(shared: Arc<Shared>, stream: UnixStream) {
 async fn answer(
     shared: &Shared,
     principal: Result<Principal, Error>,
+    hangup: Option<Arc<Hangup>>,
     request: HttpRequest<Incoming>,
 ) -> Result<Bytes, Error> {
     let target = target(&principal?, request.method().as_str(), request.uri().path())?;
     match target {
         Target::Hello => json(&hello(shared)),
         Target::Status => json(&status(shared)?),
-        Target::Append => json(&append(shared, request.into_body()).await?),
+        Target::Append => json(&append(shared, hangup, request.into_body()).await?),
         Target::Sessions => Err(Error::bug(Reason::NotBuiltYet(
             "GET /v1/sessions".to_owned(),
         ))),
@@ -186,7 +193,11 @@ fn status(shared: &Shared) -> Result<Status, Error> {
     })
 }
 
-async fn append(shared: &Shared, body: Incoming) -> Result<AppendAnswer, Error> {
+async fn append(
+    shared: &Shared,
+    hangup: Option<Arc<Hangup>>,
+    body: Incoming,
+) -> Result<AppendAnswer, Error> {
     let bytes = Limited::new(body, BODY_LIMIT)
         .collect()
         .await
@@ -204,7 +215,7 @@ async fn append(shared: &Shared, body: Incoming) -> Result<AppendAnswer, Error> 
     let stopped = || Error::unavailable(Reason::TeamdNotRunning(shared.identity.team_home.clone()));
     shared
         .jobs
-        .send(Job::Append(job, reply))
+        .send(Job::Append(job, hangup, reply))
         .await
         .map_err(|_| stopped())?;
     let answer = answered.await.map_err(|_| stopped())??;

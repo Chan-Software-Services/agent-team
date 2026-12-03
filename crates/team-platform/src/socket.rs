@@ -1,9 +1,12 @@
 use std::fs::{self, DirBuilder, Permissions};
 use std::io;
+use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, PermissionsExt};
 use std::os::unix::net::{UnixListener as StdUnixListener, UnixStream as StdUnixStream};
 use std::path::{Path, PathBuf};
 
+use rustix::io::Errno;
+use rustix::net::{RecvFlags, recv};
 use team_model::error::{Error, FileAction, Reason};
 
 use crate::files::unavailable;
@@ -119,4 +122,26 @@ pub fn peer(stream: &UnixStream) -> Result<Peer, Error> {
         gid: credentials.gid(),
         pid: credentials.pid().and_then(|pid| u32::try_from(pid).ok()),
     })
+}
+
+#[derive(Debug)]
+pub struct Hangup(OwnedFd);
+
+impl Hangup {
+    pub fn of(stream: &UnixStream) -> Result<Hangup, Error> {
+        let unreadable =
+            |error: io::Error| Error::unavailable(Reason::PeerUnreadable(error.to_string()));
+        let watched = stream.as_fd().try_clone_to_owned().map_err(unreadable)?;
+        Ok(Hangup(watched))
+    }
+
+    #[must_use]
+    pub fn hung_up(&self) -> bool {
+        let mut byte = [0_u8; 1];
+        match recv(&self.0, &mut byte, RecvFlags::PEEK | RecvFlags::DONTWAIT) {
+            Ok((_, 0)) => true,
+            Ok(_) => false,
+            Err(error) => !matches!(error, Errno::AGAIN | Errno::INTR),
+        }
+    }
 }
