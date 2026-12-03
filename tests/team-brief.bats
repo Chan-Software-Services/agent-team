@@ -936,15 +936,15 @@ EOF
   grep -qxF -- '- `T<n> QUESTION <text> | options: a / b / c` when the plan leaves a real choice open, or `T<n> QUESTION <path>` for a round of several, as your brief says. Then wait for the answer.' "$REPO_ROOT/roles/planner.md"
 }
 
-@test "each build-path planner brief has the spec list the glossary terms and ADR candidates, right after its failure modes line" {
+@test "each build-path planner brief has the planner read the glossary and ADRs and give the spec a Design section where the project keeps docs/adr/, right after its failure modes line" {
   open_t12
   event T12 interview-thread '{discord_thread: "1565400000000000012"}'
   local template glossary
-  glossary='   When the project keeps a glossary (`CONTEXT.md`, or `CONTEXT-MAP.md` and its contexts'"'"' `CONTEXT.md`) or ADRs (a `docs/adr/` directory), it also lists the new glossary terms and the ADR candidates the builder should write.'
+  glossary='   When the project keeps a glossary (`CONTEXT.md`) or ADRs (`docs/adr/`), read them first and use the glossary'"'"'s words; on a project with `docs/adr/` the spec has a `## Design` section, which `team-tickets --check` requires there: the answer to "does this add a special case where a design change would remove the class?" (when yes, the design change, or why not now), the ADRs the plan follows, any it contradicts (each put to Daniel as a question to supersede it, never decided by the plan), the new glossary terms, and each new ADR the plan'"'"'s design decision needs, written in full in the format of `docs/adr/README.md` for the builder to add with the next number, or `none`.'
   for template in planner-feature planner-interview; do
     run_bin -0 team-brief T12 "$template" --name "$template" --set 'read=- `AGENTS.md`.'
     grep -A1 -F '   Between its Implementation Decisions and its Testing Decisions it has a `## Failure modes and assumptions` section' "$output" | tail -n 1 | grep -qxF -- "$glossary" ||
-      { echo "$template lacks the glossary line after the failure modes line" >&2; cat "$output" >&2; return 1; }
+      { echo "$template lacks the glossary and design line after the failure modes line" >&2; cat "$output" >&2; return 1; }
   done
 }
 
