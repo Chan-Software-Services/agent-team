@@ -229,7 +229,7 @@ $SHELL_CHECKS, targets; refused at targets:unknown."
   for before in 'I=eval; $I a' 'I=cd; $I /etc' 'I=if; $I' 'I=f; f() { :; }; $I' 'I=tee; $I x' 'I=/usr/bin/tee; $I src/x' \
     'I=env; $I tee x' 'I=/usr/bin/env; $I tee src/x' 'I=/bin/bash; $I' 'I="/opt/x a"; "$I"' "I='x*'; \"\$I\"" \
     "I='x{a,b}'; \"\$I\"" "I='x\\y'; \"\$I\"" 'I=/opt/x; I=eval; $I a' 'I="/opt/x a"; $I' \
-    'eval x; I=/opt/x; $I' '$J/bin/x'; do
+    'eval x; I=/opt/x; $I' '$J/bin/x' 'I=link; $I a .scratch/b' 'I=/usr/bin/cp; $I -s a .scratch/b'; do
     word=${before##*; }
     unread "$before; cmd > .scratch/y" "the command word ${word%% *}"
   done
