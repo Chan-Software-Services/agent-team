@@ -3,9 +3,13 @@ pub mod outbox;
 pub mod reviewer;
 pub mod simple;
 
+use std::path::Path;
+
 use serde_json::{Map, Value};
 use team_model::ids::TaskId;
 use team_model::report::Body;
+use team_platform::Platform;
+use team_vcs::vcs::Vcs;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sender {
@@ -13,8 +17,19 @@ pub struct Sender {
     pub session: String,
 }
 
-pub fn events(task: &TaskId, sender: &Sender, body: &Body) -> Result<Vec<Value>, Vec<String>> {
-    let kind = body.kind();
+pub struct Context<'a> {
+    pub platform: &'a dyn Platform,
+    pub home: &'a Path,
+    pub code: &'a Path,
+    pub vcs: &'a dyn Vcs,
+}
+
+pub fn events(
+    context: &Context<'_>,
+    task: &TaskId,
+    sender: &Sender,
+    body: &Body,
+) -> Result<Vec<Value>, Vec<String>> {
     let events = match body {
         Body::Question(question) => simple::question(sender, question),
         Body::Blocked(blocked) => simple::blocked(sender, blocked),
@@ -23,9 +38,10 @@ pub fn events(task: &TaskId, sender: &Sender, body: &Body) -> Result<Vec<Value>,
         Body::Paused(paused) => simple::paused(sender, paused),
         Body::Failed(failed) => simple::failed(failed),
         Body::Injection(injection) => simple::injection(sender, injection),
-        Body::TicketDone(_) | Body::ReviewReady(_) | Body::MergedBase(_) | Body::Pr(_) => {
-            builder::events(kind)
-        }
+        Body::TicketDone(done) => builder::ticket_done(sender, done),
+        Body::ReviewReady(ready) => builder::review_ready(sender, ready),
+        Body::MergedBase(merged) => builder::merged_base(sender, merged),
+        Body::Pr(pr) => builder::pr(context, task, pr),
         Body::Verdict(_) => Err(vec![
             "the verdict report is checked with the reviewer's facts, which teamd reads".to_owned(),
         ]),

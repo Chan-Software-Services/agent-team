@@ -1,9 +1,11 @@
 #![cfg(test)]
 
+mod common;
+
 use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
-use team_core::reports::outbox::{Handling, Review, handle, reviewed};
+use team_core::reports::outbox::{self, Handling, Review, reviewed};
 use team_core::reports::reviewer::{Facts, verdict};
 use team_core::reports::{Sender, events};
 use team_model::ids::TaskId;
@@ -77,19 +79,22 @@ fn body(kind: &str, fields: Value) -> Body {
 }
 
 fn logged(from: &Sender, kind: &str, fields: Value) -> Vec<Value> {
-    events(&task(), from, &body(kind, fields)).unwrap()
+    common::with_context(|context| events(context, &task(), from, &body(kind, fields))).unwrap()
 }
 
 fn refused(from: &Sender, kind: &str, fields: Value) -> Vec<String> {
-    events(&task(), from, &body(kind, fields)).unwrap_err()
+    common::with_context(|context| events(context, &task(), from, &body(kind, fields))).unwrap_err()
 }
 
 fn gate(pairs: Value) -> Result<Vec<Value>, Vec<String>> {
-    events(
-        &task(),
-        &sender("coordinator", ""),
-        &body("gate", json!({"pairs": pairs})),
-    )
+    common::with_context(|context| {
+        events(
+            context,
+            &task(),
+            &sender("coordinator", ""),
+            &body("gate", json!({"pairs": pairs})),
+        )
+    })
 }
 
 #[test]
@@ -319,7 +324,9 @@ fn the_outbox_hands_a_verdict_on_with_its_launch_and_its_review_reads_pending() 
         "fields": clean("pass", "abc1234"), "at": "2026-12-04T00:00:00Z"
     }))
     .unwrap();
-    let Handling::Review(held) = handle("r1", &bytes, "/w/r0000001", &[reviewer()]) else {
+    let Handling::Review(held) = common::with_context(|context| {
+        outbox::handle(context, "r1", &bytes, "/w/r0000001", &[reviewer()])
+    }) else {
         panic!("a verdict is handed on");
     };
     let Review {

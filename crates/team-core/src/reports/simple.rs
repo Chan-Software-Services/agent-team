@@ -187,6 +187,14 @@ impl Check {
         text
     }
 
+    pub(super) fn kind(&self) -> &'static str {
+        self.kind
+    }
+
+    pub(super) fn refuse(&mut self, problem: String) {
+        self.problems.push(problem);
+    }
+
     pub(super) fn done(self) -> Result<(), Vec<String>> {
         if self.problems.is_empty() {
             Ok(())

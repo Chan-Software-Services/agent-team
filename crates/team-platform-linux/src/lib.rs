@@ -137,9 +137,16 @@ impl Platform for LinuxPlatform {
     }
 
     fn append_line(&self, path: &Path, bytes: &[u8]) -> Result<(), Error> {
-        let line = files::line(path, bytes)?;
+        self.append_lines(path, &[bytes])
+    }
+
+    fn append_lines(&self, path: &Path, lines: &[&[u8]]) -> Result<(), Error> {
+        let joined = files::lines(path, lines)?;
+        if joined.is_empty() {
+            return Ok(());
+        }
         let mut file = files::open_append(path)?;
-        file.write_all(&line)
+        file.write_all(&joined)
             .and_then(|()| file.sync_data())
             .map_err(|error| unavailable(FileAction::Append, path, &error))
     }

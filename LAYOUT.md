@@ -195,6 +195,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `injection/`: one file per guard, the calls an injected agent would make and each hook's outcome, its first line the guard's check list; a scanner's file (`content-scan.jsonl`) holds the posting scripts' calls and the scanner's outcome.
     - `README.md`: the corpus's format, its placeholders and what its files may hold.
     - `texts/`: the outside texts that ask for those calls, in ASCII with `@U+XXXX@` for any other character, a text's slug its path there without `.txt`.
+  - `tests/fixtures/reports/builder/`: one builder report a file, its kind and fields, the PR GitHub gives, the ticket files and ledger lines it reads, and the events or refusals it gives, which `crates/team-core/tests/reports_builder.rs` holds to `team-log --from-message --print`.
   - `tests/fixtures/reports/reviewer/`: one verdict, gate or done report a file, its kind and fields, its sender's role, whether the reviewer's brief record is set aside, and the refusals it gives, which `tests/team-reports-reviewer.bats` holds to `team-log --from-message`.
   - `tests/fixtures/reports/simple/`: one report of a simple kind a file, its kind and fields, an ops sender's role, and the refusals it gives, which `tests/team-reports.bats` holds to `team-log --from-message`.
   - `tests/fixtures/rust-deny/`: a Cargo workspace of its own whose `app` depends by path on `refused-license` (`GPL-3.0-only`), which `tests/run rust` shows `deny.toml` refuses, offline.

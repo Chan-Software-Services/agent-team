@@ -1,5 +1,7 @@
 #![cfg(test)]
 
+mod common;
+
 use serde_json::{Value, json};
 use team_core::reports::{Sender, events};
 use team_model::ids::TaskId;
@@ -21,11 +23,12 @@ fn body(kind: &str, fields: Value) -> Body {
 }
 
 fn logged(sender: &Sender, kind: &str, fields: Value) -> Vec<Value> {
-    events(&task(), sender, &body(kind, fields)).unwrap()
+    common::with_context(|context| events(context, &task(), sender, &body(kind, fields))).unwrap()
 }
 
 fn refused(sender: &Sender, kind: &str, fields: Value) -> Vec<String> {
-    events(&task(), sender, &body(kind, fields)).unwrap_err()
+    common::with_context(|context| events(context, &task(), sender, &body(kind, fields)))
+        .unwrap_err()
 }
 
 fn keys(event: &Value) -> Vec<&str> {
@@ -247,25 +250,4 @@ fn every_problem_of_a_report_is_named_at_once() {
             "the blocked report's why has 2 lines, and a report's text is one line, but for an ops session's question or done; send it on one line"
         ]
     );
-}
-
-#[test]
-fn the_builders_kinds_are_not_built_yet() {
-    for (kind, fields) in [
-        (
-            "ticket-done",
-            json!({"ticket": "03", "commits": ["abc1234"]}),
-        ),
-        ("review-ready", json!({"sha": "abc1234"})),
-        (
-            "merged-base",
-            json!({"base": "dev", "sha": "abc1234", "conflicts": []}),
-        ),
-        ("pr", json!({"url": "https://github.com/o/r/pull/1"})),
-    ] {
-        assert_eq!(
-            refused(&builder(), kind, fields),
-            [format!("the {kind} report is not built yet")]
-        );
-    }
 }

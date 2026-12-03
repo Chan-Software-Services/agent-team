@@ -91,6 +91,11 @@ macro_rules! contract_suite {
         }
 
         #[test]
+        fn appended_lines_land_together_or_not_at_all() {
+            $crate::contract::appended_lines_land_together_or_not_at_all::<$subject>();
+        }
+
+        #[test]
         fn an_unwritable_path_is_unavailable() {
             $crate::contract::an_unwritable_path_is_unavailable::<$subject>();
         }
@@ -415,6 +420,37 @@ pub fn an_appended_line_holds_no_newline<S: Subject>() {
         subject.read(&file).expect("the file"),
         Some(b"{\"kind\":\"a\"}\n{\"kind\":\"b\"}\n".to_vec())
     );
+}
+
+pub fn appended_lines_land_together_or_not_at_all<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let file = root.path().join("ledger.jsonl");
+    subject
+        .append_line(&file, b"{\"kind\":\"a\"}")
+        .expect("a line");
+    let refused = subject
+        .append_lines(&file, &[b"{\"kind\":\"b\"}", b"{\"kind\":\"c\"}\n"])
+        .expect_err("a batch with a newline in a line");
+    assert_eq!(refused.class, Class::Bug);
+    assert_eq!(refused.reason, Reason::LineHoldsNewline(file.clone()));
+    assert_eq!(
+        subject.read(&file).expect("the file"),
+        Some(b"{\"kind\":\"a\"}\n".to_vec())
+    );
+    subject
+        .append_lines(&file, &[b"{\"kind\":\"b\"}", b"{\"kind\":\"c\"}"])
+        .expect("two lines");
+    subject.append_lines(&file, &[]).expect("no lines");
+    assert_eq!(
+        subject.read(&file).expect("the file"),
+        Some(b"{\"kind\":\"a\"}\n{\"kind\":\"b\"}\n{\"kind\":\"c\"}\n".to_vec())
+    );
+    let missing = root.path().join("missing").join("ledger.jsonl");
+    let unwritable = subject
+        .append_lines(&missing, &[b"x"])
+        .expect_err("an append under a missing directory");
+    assert_eq!(unwritable.class, Class::Unavailable);
 }
 
 pub fn an_unwritable_path_is_unavailable<S: Subject>() {

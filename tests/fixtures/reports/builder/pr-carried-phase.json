@@ -1,0 +1,1 @@
+{"kind":"pr","fields":{"url":"https://github.com/owner/proj/pull/12"},"github":{"head":"0123456789abcdef0123456789abcdef01234567","branch":"feat/T7-x"},"tickets":{"01-first":["Phase: 1"],"02-second":["Phase: 2"],"03-third":["Phase: 2"],"04-later":["Phase: 3"]},"ledger":[{"task":"T7","event":"merged","project":"proj","phases_left":[2,3]}],"carried":["02","03"]}

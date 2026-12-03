@@ -18,6 +18,7 @@ serde_json.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+team-platform-linux = { path = "../team-platform-linux", version = "0.1.0" }
 tempfile.workspace = true
 
 [lints]
