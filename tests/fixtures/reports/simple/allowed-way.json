@@ -1,0 +1,1 @@
+{"kind":"allowed-way","fields":{"what":"Bash","why":"command-guard refused a chained read","way":"read each file alone"}}
