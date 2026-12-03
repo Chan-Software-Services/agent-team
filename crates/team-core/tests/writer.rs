@@ -113,6 +113,33 @@ fn each_append_is_written_once_and_folded_in_as_a_full_replay_would() {
 }
 
 #[test]
+fn a_read_model_failure_after_the_write_answers_ok_and_the_next_request_replays() {
+    let home = Home::new();
+    let mut writer = home.open().expect("the writer");
+    home.platform.fail_next_read_tail_after_append();
+    let first = writer
+        .append(
+            &home.platform,
+            &request("team-run-approved", RAN, Some("k-1")),
+        )
+        .expect("the append the read model failed after");
+    assert!(!first.already);
+    assert_eq!(home.text().lines().count(), 1);
+    assert_eq!(writer.replay().report.total, 0);
+    assert_eq!(
+        writer.refresh(&home.platform).expect("the refresh"),
+        Some(1)
+    );
+    assert_folded_as_a_full_replay(&home, &writer);
+    let again = writer
+        .append(&home.platform, &request("team-merge", QUEUED, Some("k-1")))
+        .expect("the keyed append");
+    assert!(again.already);
+    assert_eq!(again.appended, first.appended);
+    assert_eq!(home.text().lines().count(), 1);
+}
+
+#[test]
 fn a_key_already_held_answers_already_and_writes_nothing() {
     let home = Home::new();
     let mut writer = home.open().expect("the writer");

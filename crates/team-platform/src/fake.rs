@@ -106,6 +106,7 @@ struct Tables {
     scripted: BTreeMap<PathBuf, i32>,
     peer: Option<Peer>,
     next_pid: u32,
+    read_tail_fails_after_append: bool,
 }
 
 #[derive(Debug)]
@@ -181,6 +182,10 @@ impl FakePlatform {
         self.tables().peer = peer;
     }
 
+    pub fn fail_next_read_tail_after_append(&self) {
+        self.tables().read_tail_fails_after_append = true;
+    }
+
     pub fn socket_pair(&self) -> io::Result<(UnixStream, UnixStream)> {
         tokio::runtime::Handle::try_current().map_err(io::Error::other)?;
         UnixStream::pair()
@@ -204,6 +209,19 @@ impl FakePlatform {
             .get_mut(name)
             .ok_or_else(|| Error::refused(Reason::ServiceNotInstalled(name.to_owned())))?;
         Ok(change(service, next_pid))
+    }
+
+    fn read_tail_fails(&self) -> bool {
+        let appended = self
+            .operations()
+            .iter()
+            .any(|operation| matches!(operation, Operation::AppendLine { .. }));
+        let mut tables = self.tables();
+        let fails = appended && tables.read_tail_fails_after_append;
+        if fails {
+            tables.read_tail_fails_after_append = false;
+        }
+        fails
     }
 
     fn record(&self, operation: Operation) {
@@ -297,6 +315,13 @@ impl Platform for FakePlatform {
             max,
         });
         self.inside(path)?;
+        if self.read_tail_fails() {
+            return Err(unavailable(
+                FileAction::Read,
+                path,
+                &io::Error::other("the fake platform fails this read"),
+            ));
+        }
         files::read_tail(path, max)
     }
 

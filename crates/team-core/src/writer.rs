@@ -49,6 +49,7 @@ pub struct Writer {
     lifecycle_from: Option<String>,
     replay: Replay,
     state: Option<FileState>,
+    stale: bool,
 }
 
 impl Writer {
@@ -62,6 +63,7 @@ impl Writer {
             lifecycle_from,
             replay: Replay::empty(),
             state: None,
+            stale: false,
         };
         writer.replay_whole(platform)?;
         Ok(writer)
@@ -78,7 +80,7 @@ impl Writer {
     }
 
     pub fn refresh(&mut self, platform: &dyn Platform) -> Result<Option<u64>, Error> {
-        if file_state(&self.ledger())? == self.state {
+        if !self.stale && file_state(&self.ledger())? == self.state {
             return Ok(None);
         }
         self.replay_whole(platform)?;
@@ -128,13 +130,9 @@ impl Writer {
             self.lifecycle_from.as_deref(),
             gone,
         )?;
-        let after = file_state(&self.ledger())?;
-        if self.wrote_only(platform, before, after, &line)? {
-            self.replay.fold_line(line.as_bytes())?;
-            self.replay.prev = chain::sha256_hex(line.as_bytes());
-            self.state = after;
-        } else {
-            self.refresh(platform)?;
+        if let Err(error) = self.fold_in(platform, before, &line) {
+            tracing::warn!("the ledger line was written but not folded in: {error}");
+            self.stale = true;
         }
         if let Some(key) = &request.key {
             self.replay
@@ -146,6 +144,23 @@ impl Writer {
             appended,
             already: false,
         })
+    }
+
+    fn fold_in(
+        &mut self,
+        platform: &dyn Platform,
+        before: Option<FileState>,
+        line: &str,
+    ) -> Result<(), Error> {
+        let after = file_state(&self.ledger())?;
+        if self.wrote_only(platform, before, after, line)? {
+            self.replay.fold_line(line.as_bytes())?;
+            self.replay.prev = chain::sha256_hex(line.as_bytes());
+            self.state = after;
+        } else {
+            self.refresh(platform)?;
+        }
+        Ok(())
     }
 
     fn ledger(&self) -> PathBuf {
@@ -182,6 +197,7 @@ impl Writer {
         }
         self.replay = replayed;
         self.state = state;
+        self.stale = false;
         Ok(())
     }
 }
