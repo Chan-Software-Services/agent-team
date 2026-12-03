@@ -58,7 +58,8 @@ $fixture: replay-check agrees, 34 of 128 lines break a table"
 }
 
 @test "a replay-check that alone differs is named by its path and exits 1" {
-  FOLD_TEAMD=$TEAM_TEAMD FOLD_REWRITE=differ TEAM_TEAMD=$REPO_ROOT/tests/fixtures/fold/teamd-rewriting-replay-check \
+  local teamd=$TEAM_TEAMD
+  FOLD_TEAMD=$teamd FOLD_REWRITE=differ TEAM_TEAMD=$REPO_ROOT/tests/fixtures/fold/teamd-rewriting-replay-check \
     run -1 --separate-stderr "$REPO_ROOT/tests/fold-check" "$fixture"
   assert_equal "${#lines[@]}" 3
   assert_equal "${lines[0]}" "$fixture: 10 tasks: the Rust fold agrees with the jq fold"
@@ -68,13 +69,15 @@ $fixture: replay-check agrees, 34 of 128 lines break a table"
 }
 
 @test "a plan break counts among the lines that break a table and leaves replay-check agreeing" {
-  FOLD_TEAMD=$TEAM_TEAMD FOLD_REWRITE=plan TEAM_TEAMD=$REPO_ROOT/tests/fixtures/fold/teamd-rewriting-replay-check \
+  local teamd=$TEAM_TEAMD
+  FOLD_TEAMD=$teamd FOLD_REWRITE=plan TEAM_TEAMD=$REPO_ROOT/tests/fixtures/fold/teamd-rewriting-replay-check \
     run -0 --separate-stderr "$REPO_ROOT/tests/fold-check" "$fixture"
   assert_equal "${lines[2]}" "$fixture: replay-check agrees, 35 of 128 lines break a table"
 }
 
 @test "a failing replay-check stops the check with its reason" {
-  FOLD_TEAMD=$TEAM_TEAMD FOLD_REWRITE=fail TEAM_TEAMD=$REPO_ROOT/tests/fixtures/fold/teamd-rewriting-replay-check \
+  local teamd=$TEAM_TEAMD
+  FOLD_TEAMD=$teamd FOLD_REWRITE=fail TEAM_TEAMD=$REPO_ROOT/tests/fixtures/fold/teamd-rewriting-replay-check \
     run -1 --separate-stderr "$REPO_ROOT/tests/fold-check" "$fixture"
   assert_equal "$stderr" "fold-check: teamd ledger replay-check failed on $fixture"
   assert_equal "$output" ""
