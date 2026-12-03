@@ -55,7 +55,7 @@ topic 5960"
 # manual_lines: the manual's lines equal it, so a PR that adds a line removes one.
 manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
-manual_bytes=29817
+manual_bytes=29815
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -773,7 +773,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
 @test "the manual, the roles, the review briefs and the contract say one rule for the notes that go back" {
   local reviewer brief
   reviewer=$(section reviewer 'What you do')
-  grep -qF 'Each `blocking` finding, `note: correctness`, `security` or `real-data` goes back, all of a review'"'"'s in one round, with the plain `change` notes of that round, as the review'"'"'s `sent_back`; a review that counts only plain notes is a pass, and `team-next` queues every review'"'"'s plain notes not sent back as the task'"'"'s review-notes follow-up' "$manual"
+  grep -qF 'Each `blocking` finding, `note: correctness`, `security` or `real-data` goes back, all of a review'"'"'s in one round, with its plain `change` notes but a `note: design`, as the review'"'"'s `sent_back`; a review that counts only plain notes is a pass, and `team-next` queues every review'"'"'s plain notes not sent back as a review-notes follow-up' "$manual"
   grep -qF '`verify` when the round only edited the PR body, else with `rereview`' "$manual"
   grep -qF 'ask Daniel in the thread to merge, with the full PR URL, naming the notes the merge line names' "$manual"
   grep -qF '`change` is on a line the PR adds or changes, `before` on code it did not change' <<<"$reviewer"
