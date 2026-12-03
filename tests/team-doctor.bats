@@ -344,7 +344,7 @@ refs/remotes/origin/lease"
   git -C "${home:?}" fetch -q origin
   run_bin -1 team-doctor
   assert_equal "$(line_of 'team home history')" \
-    "FAIL team home history: $home shares no history with origin's dev, so its history was rewritten since it was cloned (the records rewrite of 2026-10-28, say), and nothing should read or pull it; fix: re-clone it, keeping this one aside, as sops/records-rewrite.md step 10 says: mv $home $home.pre-rewrite, a fresh clone of dev with lease added, its records guard, and the ignored files carried over; never git pull into this clone"
+    "FAIL team home history: $home shares no history with origin's dev, so its history was rewritten since it was cloned (the records rewrite of 2026-10-28, say), and nothing should read or pull it; fix: re-clone it, keeping this one aside, as sops/records-rewrite.md step 10 says: mv $home $home.pre-rewrite, a fresh clone of dev with lease added, its records guard, team-bootstrap --stage machine, and the ignored files carried over; never git pull into this clone"
   # Without origin's dev the line is left out: the fetch line and team-resume say why.
   git -C "${home:?}" update-ref -d refs/remotes/origin/dev
   run_bin -0 team-doctor

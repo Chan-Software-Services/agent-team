@@ -11,6 +11,11 @@ wherever its assignment stands), reachable (the
 directories a relative one is read against, as Bases, those of _candidates or, past a cd it cannot
 follow, the rest) and Unread, which either raises, and find_paths (find's start paths among its
 words).
+bin/lib/command_rules.py's team-home-git and team-home-write rows read where a git command runs by
+directories (bases_at: the directories a relative path of one command is read from, in a plain
+sequence the cwd and each cd before it in order, else those of _candidates; or reachable's), and
+what its paths name by expand and Unread too, team-home-write by within (whether a resolved path is
+a root or under it).
 A recursive delete passes only when every path it deletes resolves strictly inside a root (the
 worktree or the job tmp), is no kept path (a root or the worktree's .scratch/task) nor a directory
 holding one, and is no repository's .git; and when no operand holds a variable it leaves empty,
@@ -548,7 +553,7 @@ def _values(name, context, depth, at=None, placed=True):
     if name == "PWD":
         if _rebound(name, context):
             raise Unread
-        return [base.path for base in _bases(context, at)]
+        return [base.path for base in bases_at(context, at)]
     values = _assigned(name, context)
     # A variable no assignment of which surely holds where the command at runs may hold another value.
     if values is None or depth >= MAX_DEPTH or (placed and at is not None and not _held(name, at, context)):
@@ -687,7 +692,7 @@ def _cd_targets(command):
         yield args[0]
 
 
-def _within(path, root):
+def within(path, root):
     return path == root or path.startswith(root.rstrip("/") + "/")
 
 
@@ -906,7 +911,7 @@ def _sequence(context):
     return sequence if all(command in ran for command in _walked(context)) else None
 
 
-def _bases(context, at):
+def bases_at(context, at):
     """The Bases a relative path of the command at is read from: in a plain sequence, those of
     each place it stands in it (_ordered); else, or with no command, every directory the call may
     be in (_candidates)."""
@@ -923,11 +928,11 @@ def _bases(context, at):
 
 
 def directories(context, at):
-    """The directories the command at may run in, resolved, for command_rules' team-home-git row:
-    those a relative delete there is read from (_bases), or, when a cd cannot be followed,
-    reachable's, and none when neither can be read."""
+    """The directories the command at may run in, resolved, for command_rules' team-home-git and
+    team-home-write rows: those a relative delete there is read from (bases_at), or, when a cd
+    cannot be followed, reachable's, and none when neither can be read."""
     try:
-        return [base.path for base in _bases(context, at)]
+        return [base.path for base in bases_at(context, at)]
     except Unread:
         pass
     try:
@@ -974,10 +979,10 @@ def _verdict(path, context):
         directory = os.path.realpath("/".join(parts[:first]) or "/")
         shown = directory.rstrip("/") + "/" + "/".join(parts[first:])
         dotted = parts[first].startswith(".")
-    root = next((root for root in context.roots if _within(directory, root)), None)
+    root = next((root for root in context.roots if within(directory, root)), None)
     if root is None:
         return OUTSIDE, shown
-    if dotted or any(_within(kept, directory) for kept in context.kept):
+    if dotted or any(within(kept, directory) for kept in context.kept):
         return KEPT, shown
     # A .git or a path inside one, below the root, so a root's own path is never read for it.
     if ".git" in shown[len(root.rstrip("/")) :].split("/"):
@@ -994,7 +999,7 @@ def _judge(word, opening, context, at=None):
         paths, empty = [], False
         for path in expand(word, context, at):
             if path and not path.startswith("/"):
-                paths += [(os.path.join(base.path, path), base) for base in _bases(context, at)]
+                paths += [(os.path.join(base.path, path), base) for base in bases_at(context, at)]
             elif path:
                 paths.append((path, None))
             else:
@@ -1035,12 +1040,12 @@ def inside_roots(word, context, at=None):
         for path in expand(word, context, at):
             if not path:
                 return False
-            paths += [path] if path.startswith("/") else [os.path.join(b.path, path) for b in _bases(context, at)]
+            paths += [path] if path.startswith("/") else [os.path.join(b.path, path) for b in bases_at(context, at)]
     except Unread:
         return False
     resolved = [os.path.realpath(path) for path in paths if not path.startswith(LIVE)]
     return bool(paths) and len(resolved) == len(paths) and all(
-        any(_within(path, root) and path != root for root in context.roots) for path in resolved
+        any(within(path, root) and path != root for root in context.roots) for path in resolved
     )
 
 

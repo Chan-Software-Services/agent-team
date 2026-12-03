@@ -131,16 +131,18 @@ worker_login_check() {
 
   # The records repository, which the worker login must not see at all.
   records=$(team_home_url) records=${records#https://github.com/} records=${records%.git}
-  if with_worker_login bounded 30 gh api "repos/$records" >/dev/null 2>"$err" </dev/null || grep -q '(HTTP [0-9]*)' "$err"; then
-    if ! grep -q '(HTTP 404)' "$err"; then
+  worker_records_reach
+  case $worker_records in
+    reaches)
       report "worker login" FAIL "the worker login reaches the records repository" "Daniel removes $login's access to $records on GitHub"
       return
-    fi
-  else
-    report "worker login" FAIL "GitHub did not answer whether the worker login reaches the records repository: $(first_error)" \
-      "run team-doctor again once GitHub answers"
-    return
-  fi
+      ;;
+    unanswered)
+      report "worker login" FAIL "GitHub did not answer whether the worker login reaches the records repository: $worker_records_error" \
+        "run team-doctor again once GitHub answers"
+      return
+      ;;
+  esac
 
   # Each registered project: the worker login pushes to it and administers nothing there.
   if ! project_registry --list 2>"$err"; then
