@@ -167,12 +167,13 @@ service_pid() {
 }
 
 @test "an append while the instance lock is held with no socket, as a stopping service holds it, waits for the lock and starts a service" {
-  local instance
+  local instance holder
   instance=$(teamd_test_instance)
   mkdir -p "${instance%/*}"
   flock "$instance" sleep 2 3>&- &
+  holder=$!
   until [[ -e $instance ]] && ! flock -n "$instance" true; do sleep 0.01; done
   thread T1
   assert_equal "$(jq -r .task "$TEAM_HOME/ledger.jsonl")" T1
-  wait
+  wait "$holder"
 }
