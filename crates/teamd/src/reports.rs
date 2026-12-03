@@ -4,15 +4,19 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use team_clock::{Clock, SystemClock};
+use team_core::reports::Context;
 use team_core::reports::outbox::{self, Handling, event_line, recorded, refused, waiting};
 use team_core::writer::Batch;
 use team_model::error::{Class, Error};
 use team_model::report::{self, Verdict, report_path, verdict_path};
 use team_model::session::TaskSession;
 use team_platform::watch::Watch;
+use team_vcs::vcs::Vcs;
+use teamd::service;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::serve::{Job, SharedPlatform, Snapshot};
+use crate::vcs;
 
 pub const WRITER: &str = "teamd";
 const TICK: Duration = Duration::from_secs(1);
@@ -103,7 +107,14 @@ async fn handle_outbox(
                 continue;
             }
         };
-        let verdict = match outbox::handle(&id, &bytes, worktree, sessions) {
+        let handling = match judge(platform, &id, bytes, worktree, sessions).await {
+            Ok(handling) => handling,
+            Err(error) => {
+                tracing::warn!("the report {id} in {worktree} waits for a later try: {error}");
+                continue;
+            }
+        };
+        let verdict = match handling {
             Handling::Refused(verdict) => verdict,
             Handling::Append { task, id, events } => match append(jobs, &id, &events).await {
                 Appended::Done => recorded(&task, &id, events),
@@ -118,6 +129,39 @@ async fn handle_outbox(
         write_verdict(platform, &directory, &verdict);
     }
     true
+}
+
+async fn judge(
+    platform: &SharedPlatform,
+    id: &str,
+    bytes: Vec<u8>,
+    worktree: &str,
+    sessions: &[TaskSession],
+) -> Result<Handling, String> {
+    let platform = Arc::clone(platform);
+    let (id, worktree, sessions) = (id.to_owned(), worktree.to_owned(), sessions.to_vec());
+    tokio::task::spawn_blocking(move || {
+        let home = platform.team_home().map_err(|error| error.to_string())?;
+        let code = service::code_dir();
+        let github = vcs::github(Arc::clone(&platform));
+        let unready;
+        let vcs: &dyn Vcs = match &github {
+            Ok(github) => github,
+            Err(error) => {
+                unready = vcs::Unready(error.clone());
+                &unready
+            }
+        };
+        let context = Context {
+            platform: platform.as_ref(),
+            home: &home,
+            code: &code,
+            vcs,
+        };
+        Ok(outbox::handle(&context, &id, &bytes, &worktree, &sessions))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 enum Appended {

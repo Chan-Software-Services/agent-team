@@ -1,9 +1,11 @@
 #![cfg(test)]
 
+mod common;
+
 use std::fs;
 
 use serde_json::{Value, json};
-use team_core::reports::outbox::{Handling, event_line, handle, waiting, worktree_sessions};
+use team_core::reports::outbox::{self, Handling, event_line, waiting, worktree_sessions};
 use team_model::ids::TaskId;
 use team_model::report::Outcome;
 use team_model::session::{SessionLife, TaskSession};
@@ -46,6 +48,10 @@ fn report(fields: Value) -> Vec<u8> {
         }
     }
     serde_json::to_vec(&report).unwrap()
+}
+
+fn handle(id: &str, bytes: &[u8], worktree: &str, candidates: &[TaskSession]) -> Handling {
+    common::with_context(|context| outbox::handle(context, id, bytes, worktree, candidates))
 }
 
 fn problems(handling: Handling) -> Vec<String> {
