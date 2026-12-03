@@ -3,11 +3,12 @@
 # binary, TEAMD_FOR_TESTS, run with the arguments given. For teamd ledger append, which asks the
 # running teamd serve of TEAM_HOME, it first starts the test's own service when none serves that
 # home: under flock on $BATS_TEST_TMPDIR/teamd-start.lock, so two appends at once start one,
-# setsid teamd serve --idle-exit 10 with stdin from /dev/null, stdout and stderr to
-# $BATS_TEST_TMPDIR/teamd-<key>.log and every other descriptor closed (fd 3 included, so bats never
-# waits on it), then at most 5 seconds for its socket, where it answers hello. The service ends on
-# its own 10 seconds after its last request; teamd_test_stop ends it at once. A service that exits
-# before it serves (a torn last line, a newer ledger) is said with its log's last line and exit.
+# setsid teamd serve --idle-exit 10 --no-heartbeat (so a test's heartbeat-enabled runs no real
+# heartbeat) with stdin from /dev/null, stdout and stderr to $BATS_TEST_TMPDIR/teamd-<key>.log and
+# every other descriptor closed (fd 3 included, so bats never waits on it), then at most 5 seconds
+# for its socket, where it answers hello. The service ends on its own 10 seconds after its last
+# request; teamd_test_stop ends it at once. A service that exits before it serves (a torn last
+# line, a newer ledger) is said with its log's last line and exit.
 # teamd-for-tests <teamd arguments>
 set -euo pipefail
 
@@ -64,7 +65,7 @@ if ! serving; then
         # The braces keep 2>/dev/null to the one exec, which would otherwise hold it for the service.
         if ((fd > 2)); then { exec {fd}>&-; } 2>/dev/null || true; fi
       done
-      exec "${session[@]}" "$teamd" serve --idle-exit 10
+      exec "${session[@]}" "$teamd" serve --idle-exit 10 --no-heartbeat
     ) </dev/null >>"$log" 2>&1 &
     service=$!
     for ((tick = 0; tick < 100; tick++)); do

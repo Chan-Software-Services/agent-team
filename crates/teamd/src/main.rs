@@ -51,6 +51,8 @@ enum Group {
             help = "Exit once no request has come for this long"
         )]
         idle_exit: Option<u64>,
+        #[arg(long, help = "Run no heartbeat, whatever heartbeat-enabled says")]
+        no_heartbeat: bool,
     },
     #[command(subcommand, about = "Install, run and read the teamd service")]
     Service(ServiceCommand),
@@ -310,7 +312,16 @@ fn run(command: Command, os: &str, streams: &mut Streams<'_>) -> Result<(), Erro
             let platform = platform(os)?;
             run_ledger(command, platform.as_ref(), streams)
         }
-        Group::Serve { idle_exit } => serve::run(platform(os)?, idle_exit.map(Duration::from_secs)),
+        Group::Serve {
+            idle_exit,
+            no_heartbeat,
+        } => serve::run(
+            platform(os)?,
+            serve::Serving {
+                idle_exit: idle_exit.map(Duration::from_secs),
+                heartbeat: !no_heartbeat,
+            },
+        ),
         Group::Service(command) => run_service(command, platform(os)?.as_ref(), streams),
         Group::Session(SessionCommand::Activity { parse_after }) => {
             session::activity(os, Duration::from_secs(parse_after), streams)
@@ -509,6 +520,7 @@ mod tests {
             for arguments in [
                 &["teamd", "serve"][..],
                 &["teamd", "serve", "--idle-exit", "10"],
+                &["teamd", "serve", "--no-heartbeat"],
                 &["teamd", "ledger", "replay-check", "/nowhere"],
                 &["teamd", "service", "ensure"],
                 &["teamd", "service", "status", "--json"],

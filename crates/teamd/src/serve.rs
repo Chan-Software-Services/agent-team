@@ -7,7 +7,7 @@ use std::process;
 use std::sync::Arc;
 use std::time::Duration;
 
-use team_api::wire::{ReplayStatus, canonical_home, socket_path};
+use team_api::wire::{ReplayStatus, ScheduleStatus, canonical_home, socket_path};
 use team_clock::{Clock, SystemClock};
 use team_core::replay::Machine;
 use team_core::writer::{Answer, Request, Writer};
@@ -69,13 +69,16 @@ impl Snapshot {
     }
 }
 
-pub fn run(
-    platform: Box<dyn Platform + Send + Sync>,
-    idle_exit: Option<Duration>,
-) -> Result<(), Error> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Serving {
+    pub idle_exit: Option<Duration>,
+    pub heartbeat: bool,
+}
+
+pub fn run(platform: Box<dyn Platform + Send + Sync>, serving: Serving) -> Result<(), Error> {
     let platform: SharedPlatform = Arc::from(platform);
     log_to_files(platform.as_ref())?;
-    let outcome = serve(platform, idle_exit);
+    let outcome = serve(platform, serving);
     match &outcome {
         Ok(()) => tracing::info!("teamd stopped"),
         Err(error) => tracing::error!(target: FILE_ONLY, "teamd stopped: {error}"),
@@ -92,7 +95,7 @@ pub fn replay_check(
     say(streams.stdout, &json_line(&report))
 }
 
-fn serve(platform: SharedPlatform, idle_exit: Option<Duration>) -> Result<(), Error> {
+fn serve(platform: SharedPlatform, serving: Serving) -> Result<(), Error> {
     let home = platform.team_home()?;
     let lock = instance_lock(platform.as_ref(), &home)?;
     let writer = Writer::open(
@@ -112,7 +115,7 @@ fn serve(platform: SharedPlatform, idle_exit: Option<Duration>) -> Result<(), Er
         .enable_all()
         .build()
         .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())))?;
-    let outcome = runtime.block_on(listen(platform, identity, writer, &home, idle_exit));
+    let outcome = runtime.block_on(listen(platform, identity, writer, &home, serving));
     drop(lock);
     outcome
 }
@@ -122,8 +125,9 @@ async fn listen(
     identity: Identity,
     writer: Writer,
     home: &Path,
-    idle_exit: Option<Duration>,
+    serving: Serving,
 ) -> Result<(), Error> {
+    let idle_exit = serving.idle_exit;
     let mut terminate = signal(SignalKind::terminate()).map_err(|error| signal_failed(&error))?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(|error| signal_failed(&error))?;
     let socket = socket_path(&platform.runtime_dir(), home)?;
@@ -132,9 +136,13 @@ async fn listen(
     let (published, snapshot) = watch::channel(Arc::new(Snapshot::of(&writer)));
     let writes = Arc::clone(&platform);
     let writing = tokio::task::spawn_blocking(move || write(&writes, writer, queue, &published));
-    let mut scheduler = Scheduler::new(&service::code_dir(), SystemClock.now());
-    log_schedule(scheduler.start(platform.as_ref(), SystemClock.now()));
-    let (scheduled, schedule) = watch::channel(scheduler.status());
+    let mut scheduler = serving
+        .heartbeat
+        .then(|| Scheduler::new(&service::code_dir(), SystemClock.now()));
+    if let Some(scheduler) = &mut scheduler {
+        log_schedule(scheduler.start(platform.as_ref(), SystemClock.now()));
+    }
+    let (scheduled, schedule) = watch::channel(schedule_status(scheduler.as_ref()));
     let shared = Arc::new(Shared {
         platform,
         identity,
@@ -164,9 +172,11 @@ async fn listen(
                 tracing::info!("SIGINT: teamd stops serving");
                 break;
             }
-            () = tokio::time::sleep(scheduler.next_wake(SystemClock.now())) => {
-                log_schedule(scheduler.tick(shared.platform.as_ref(), SystemClock.now()));
-                scheduled.send_replace(scheduler.status());
+            () = next_wake(scheduler.as_ref()) => {
+                if let Some(scheduler) = &mut scheduler {
+                    log_schedule(scheduler.tick(shared.platform.as_ref(), SystemClock.now()));
+                }
+                scheduled.send_replace(schedule_status(scheduler.as_ref()));
             }
             () = idle_until(idle_at) => {
                 if let Some(idle) = idle_exit
@@ -186,6 +196,23 @@ async fn listen(
     writing
         .await
         .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())))
+}
+
+fn schedule_status(scheduler: Option<&Scheduler>) -> ScheduleStatus {
+    scheduler.map_or(
+        ScheduleStatus {
+            last_run: None,
+            last_exit: None,
+        },
+        Scheduler::status,
+    )
+}
+
+async fn next_wake(scheduler: Option<&Scheduler>) {
+    match scheduler {
+        Some(scheduler) => tokio::time::sleep(scheduler.next_wake(SystemClock.now())).await,
+        None => future::pending().await,
+    }
 }
 
 fn log_schedule(lines: Vec<String>) {

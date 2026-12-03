@@ -449,6 +449,26 @@ fn idle_exit_ends_the_service_with_0_after_its_seconds_with_no_request() {
 }
 
 #[test]
+fn no_heartbeat_runs_no_heartbeat_even_when_heartbeat_enabled_says_to() {
+    let home = Home::new();
+    fs::create_dir_all(home.state()).expect("the state directory");
+    fs::write(home.state().join("heartbeat-enabled"), "").expect("the flag");
+    let mut service = home
+        .command(&["serve", "--idle-exit", SAFETY_IDLE, "--no-heartbeat"])
+        .stdin(Stdio::null())
+        .spawn()
+        .expect("teamd serve starts");
+    let status = home.connect(&mut service).status().expect("the status");
+    assert_eq!(
+        (status.schedule.last_run, status.schedule.last_exit),
+        (None, None)
+    );
+    let (code, _, stderr) = said(&terminate(&mut service));
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(!home.log().contains("heartbeat:"), "{}", home.log());
+}
+
+#[test]
 fn a_fenced_machine_shows_its_fence_and_refuses_an_append_with_the_spec_words() {
     let home = Home::new();
     home.name_machine("box-1");
