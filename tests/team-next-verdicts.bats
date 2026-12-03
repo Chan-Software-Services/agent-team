@@ -785,9 +785,12 @@ brief $TEAM_HOME/tasks/T7/brief-round-1.md
 launched T7-builder c0000001"
 }
 
-@test "team-next never runs team-post, team-merge or Discord, and the manual's steps 5 and 6 name the verdicts and the stow" {
-  if grep -En 'sibling team-(post|merge|ask|answer|inbox|thread)|/team-(post|merge|ask|answer|inbox|thread)\b|discord_api|\bcurl\b' \
+@test "team-next never runs team-post, team-merge or Discord but the design pause's one team-ask, and the manual's steps 5 and 6 name the verdicts and the stow" {
+  if grep -En 'sibling team-(post|merge|answer|inbox|thread)|/team-(post|merge|ask|answer|inbox|thread)\b|discord_api|\bcurl\b' \
     "$REPO_ROOT/bin/team-next"; then return 1; fi
+  # Its one team-ask is the design pause's, under its own design-<head8> id.
+  assert_equal "$(grep -c 'sibling team-ask' "$REPO_ROOT/bin/team-next")" 1
+  grep -qF 'sibling team-ask "$task" "$id" --file "$question"' "$REPO_ROOT/bin/team-next"
   local manual=$REPO_ROOT/roles/coordinator.md
   grep -qF '`team-next` logs a `DONE pass`, refusing a pass whose PR head moved, and says to arm the checks wait, `team-next T<n> --ci`' "$manual"
   grep -qF 'a `DONE findings` with `--sent-back <list>`' "$manual"
