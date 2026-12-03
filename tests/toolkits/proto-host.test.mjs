@@ -444,14 +444,19 @@ syncBuiltinESMExports();
 
   // A stand-in host on the session's socket, with the token file a real one writes: it leaves
   // the first `silentFor` GET /v1/status, or each while `silent()` is true when given, unanswered
-  // for `silentMs`, which is past the client's 5 s probe timeout, and answers every later request
-  // with a protocol-2 status, or no engines for GET /v1/targets.
-  async function standIn(t, proto, { silentMs = 6_000, silentFor = 1, silent = null, listenAfterMs = 0 } = {}) {
+  // for `silentMs`, which is past the client's 5 s probe timeout, or, with `resetFirst`, resets
+  // the first GET /v1/status connection at once, and answers every later request with a
+  // protocol-2 status, or no engines for GET /v1/targets.
+  async function standIn(t, proto, { silentMs = 6_000, silentFor = 1, silent = null, listenAfterMs = 0, resetFirst = false } = {}) {
     mkdirSync(proto.dir, { recursive: true, mode: 0o700 });
     writeFileSync(join(proto.dir, "token"), "stub\n", { mode: 0o600 });
     const seen = [];
     const stub = createServer((request, response) => {
       seen.push(`${request.method} ${request.url}`);
+      if (resetFirst && request.url === "/v1/status" && seen.filter((line) => line === "GET /v1/status").length === 1) {
+        request.socket.destroy();
+        return;
+      }
       if (request.url === "/v1/status" && (silent ? silent() : seen.filter((line) => line === "GET /v1/status").length <= silentFor)) {
         setTimeout(() => response.destroyed || response.end(), silentMs).unref();
         return;
@@ -470,6 +475,15 @@ syncBuiltinESMExports();
   test("a client whose first status probe goes unanswered past its 5 s timeout asks again and is answered by the host", async (t) => {
     const proto = protoSession(t);
     const host = await standIn(t, proto);
+    await host.listening;
+    const result = await proto.run(["status"]);
+    assert.deepEqual([result.status, result.stderr, result.stdout], [0, "", "proto: host null; no window\n"]);
+    assert.deepEqual(host.seen.slice(0, 2), ["GET /v1/status", "GET /v1/status"]);
+  });
+
+  test("a client whose first status probe the host's socket resets asks again and is answered by the host", async (t) => {
+    const proto = protoSession(t);
+    const host = await standIn(t, proto, { resetFirst: true });
     await host.listening;
     const result = await proto.run(["status"]);
     assert.deepEqual([result.status, result.stderr, result.stdout], [0, "", "proto: host null; no window\n"]);
@@ -536,7 +550,7 @@ syncBuiltinESMExports();
     const result = await runScript(t, protoCli, ["status"], { env: proto.env });
     done = true;
     assert.equal(result.status, 1);
-    assert.equal(result.stderr, `proto: the host did not answer GET /v1/status: each 5 s try timed out, and it was asked again until 20 s had passed; see ${join(proto.dir, "host.log")}\n`);
+    assert.equal(result.stderr, `proto: the host did not answer GET /v1/status: each 5 s try timed out or was reset, and it was asked again until 20 s had passed; see ${join(proto.dir, "host.log")}\n`);
     assert.ok(host.seen.length >= 4 && host.seen.every((line) => line === "GET /v1/status"), host.seen.join(", "));
   });
 

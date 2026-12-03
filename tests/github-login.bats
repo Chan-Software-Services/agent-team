@@ -9,6 +9,9 @@ load helpers/common
 
 setup() {
   sandbox
+  # The login variables are the test's to set, never the caller's shell's: a test that shows one
+  # unset in the stub's environment holds in any shell.
+  unset GITHUB_TOKEN GH_TOKEN GH_CONFIG_DIR
   # The stub gh logs, beside each call, the login variables it ran with, "unset" for one it
   # did not have, and exits GH_EXIT (default 0).
   stub_script gh <<'EOF'
