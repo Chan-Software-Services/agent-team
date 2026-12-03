@@ -212,6 +212,14 @@ impl Platform for LinuxPlatform {
         Ok(systemd::parse_status(&shown))
     }
 
+    fn service_matches(&self, spec: &ServiceSpec) -> Result<bool, Error> {
+        let path = self.unit(&spec.name)?;
+        let wanted = systemd::unit_file(spec)?;
+        Ok(self
+            .read(&path)?
+            .is_some_and(|text| text == wanted.as_bytes()))
+    }
+
     fn listen(&self, path: &Path) -> Result<Listener, Error> {
         socket::listen(path)
     }

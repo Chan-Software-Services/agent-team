@@ -896,11 +896,18 @@ pub fn an_installed_service_reads_back<S: Subject>() {
         environment: vec![("AGENT_TEAM_CONTRACT".to_owned(), "1".to_owned())],
         working_directory: Some(root.path().to_path_buf()),
     };
+    assert!(!subject.service_matches(&spec).expect("the match"));
     subject.service_install(&spec).expect("the install");
     let installed = Installed {
         platform: &subject,
         name: name.clone(),
     };
+    assert!(subject.service_matches(&spec).expect("the match"));
+    let changed = ServiceSpec {
+        environment: vec![("AGENT_TEAM_CONTRACT".to_owned(), "2".to_owned())],
+        ..spec.clone()
+    };
+    assert!(!subject.service_matches(&changed).expect("the match"));
     let status = subject.service_status(&name).expect("the status");
     assert_eq!(
         status,
@@ -938,4 +945,5 @@ pub fn an_installed_service_reads_back<S: Subject>() {
         subject.service_status(&name).expect("the status"),
         ServiceStatus::NOT_INSTALLED
     );
+    assert!(!subject.service_matches(&spec).expect("the match"));
 }

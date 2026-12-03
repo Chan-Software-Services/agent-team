@@ -63,6 +63,9 @@ pub enum Operation {
     ServiceStatus {
         name: String,
     },
+    ServiceMatches {
+        spec: ServiceSpec,
+    },
     Listen {
         path: PathBuf,
     },
@@ -381,6 +384,16 @@ impl Platform for FakePlatform {
             .services
             .get(name)
             .map_or(ServiceStatus::NOT_INSTALLED, |service| service.status))
+    }
+
+    fn service_matches(&self, spec: &ServiceSpec) -> Result<bool, Error> {
+        self.record(Operation::ServiceMatches { spec: spec.clone() });
+        check_name(&spec.name)?;
+        Ok(self
+            .tables()
+            .services
+            .get(&spec.name)
+            .is_some_and(|service| service.spec == *spec))
     }
 
     fn listen(&self, path: &Path) -> Result<Listener, Error> {
