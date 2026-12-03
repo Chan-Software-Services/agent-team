@@ -308,6 +308,7 @@ One error type in `team-model` has four classes, each with its exit code (T648 g
 
 A malformed command line stays exit 2, the command line's alone.
 Each `teamd ledger` command exits by its error's class: 1 for a refused event, 75 for the ledger's lock still held past the caller's wait, for no platform adapter on this OS, for a line of a newer schema version or for a ledger it cannot write, and 70 for a torn last line.
+An append's caller waits for `teamd`'s answer 30 seconds past its own wait, and `teamd`'s one writer takes appends in turn, so a lock held that long, or appends queued behind it, end in 75 with "no answer within <n> seconds", nothing appended.
 The API carries the class and a typed reason, and the `team` command maps a class to its exit code in one place.
 
 An effect is retried only through its claim, under its idempotency key, so a retry is the same effect.

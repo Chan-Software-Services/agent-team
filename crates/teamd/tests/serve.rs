@@ -646,3 +646,47 @@ fn a_request_that_outlasts_the_idle_time_leaves_the_service_asleep_while_it_wait
     );
     assert_eq!(wait_for(&mut service, END_WAIT).code(), Some(0));
 }
+
+#[test]
+fn an_append_with_no_wait_gives_up_after_30_seconds_of_a_held_lock_and_is_never_written() {
+    let home = Home::new();
+    let mut service = home.serve(SAFETY_IDLE);
+    home.connect(&mut service);
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(home.records().join("ledger.jsonl.lock"))
+        .expect("the lock file opens");
+    lock.lock().expect("the test takes the lock");
+    let started = Instant::now();
+    let mut client = home
+        .command(&["ledger", "append", "--writer", "team-run-approved"])
+        .spawn()
+        .expect("teamd ledger append runs");
+    client
+        .stdin
+        .take()
+        .expect("its stdin")
+        .write_all(RAN.as_bytes())
+        .expect("the input is written");
+    let ended = wait_for(&mut client, Duration::from_secs(40));
+    let waited = started.elapsed();
+    let (code, _, stderr) = said(&finish(&mut client));
+    assert_eq!(ended.code(), code);
+    assert_eq!(code, Some(75), "{stderr}");
+    assert!(stderr.contains("no answer within 30 seconds"), "{stderr}");
+    assert!(
+        waited >= Duration::from_secs(30) && waited < Duration::from_secs(35),
+        "the append gave up after {waited:?}"
+    );
+    drop(lock);
+    home.connect(&mut service)
+        .append(&append(RAN, None))
+        .expect("an append after the lock is let go");
+    assert_eq!(
+        home.text().lines().count(),
+        1,
+        "the dropped append was written"
+    );
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
