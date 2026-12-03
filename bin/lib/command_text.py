@@ -99,7 +99,11 @@ commands(text), which --commands prints as one JSON line each, yields a Command 
 command the text runs (simple_commands: those in a group, a substitution, a pipeline or a list
 too): the assignments before its name, env's and an array element's (X[0]=1, its subscript one
 bracket pair as Bash's lexer reads it there, blanks, quotes, nested brackets and operators in it,
-kept as written: X[ 0 ]=1, X[;]=1) among them, since Bash runs the command after one it refuses;
+kept as written: X[ 0 ]=1, X[;]=1) among them, since Bash runs the command after one it refuses
+(env takes a word holding an = as an assignment, whatever its name, as
+spring.profiles.active=test, unless an option before it takes it as its value: the walk passes
+each such word behind env, whatever comes before it, so what env runs is read past it, and one
+that is no shell assignment stays among env's own words, $x=1 among them);
 its words from the name of what runs on, past the wrappers env, command, builtin, exec, nohup,
 time, nice, ionice, stdbuf, timeout, setsid, sudo, doas, xargs, parallel, watch and flock with
 their options (env's lone - among them; command's, and time's -p and --, take no value, so
@@ -1065,6 +1069,25 @@ def _closed(text, i, j, end):
     return i + 1 < j <= end and text[j - 1] == text[i]
 
 
+@functools.lru_cache(maxsize=None)
+def plain_words(command):
+    """The words, as the walk reads them, of the simple commands of a Bash call (call_commands'
+    texts and every string the walk walks) written as the walk reads them wherever they stand: no
+    quote, backslash, expansion or brace changed any of them; a word the walk reads anywhere from
+    other text, or never from a simple command's words, is none, closed by default."""
+    texts, found = [], []
+    for part in [*(blank_heredocs(part) for part in code_parts(command)), command]:
+        for _ in _commands(part, 0, (), DIRECT, texts):
+            pass
+    for text in texts:
+        reading = read_command(text)
+        bodies = {h.body[0]: h.end for h in reading.heredocs}
+        for _, segments in reading.pipelines:
+            for start, end in segments:
+                _segment_commands(text, start, end, bodies, reading.subscripts, written=found)
+    return frozenset({word for word, raw in found} - {word for word, raw in found if word != raw})
+
+
 def _command_word(text, i, end):
     """The word at i, before end, as a command's argument, and where it ends: its quotes removed,
     as _word reads them, but for a quote's text holding $ or a backtick and a substitution, $(...),
@@ -1300,13 +1323,14 @@ def _brace_words(raw, word):
     return out
 
 
-def _segment_commands(text, start, end, bodies, subscripts, redirects=None, expanding=None):
+def _segment_commands(text, start, end, bodies, subscripts, redirects=None, expanding=None, written=None):
     """The simple commands of the segment from start to end, each its words, as simple_commands
     says; bodies maps where each heredoc body starts to where its closing line ends, and subscripts
     where each subscript read_command read as one bracket pair starts its word to just past its ].
     With a redirects list, each redirection with a word as its target is appended to it as its
     operator (the fd before it included) and that word; with an expanding list, each word whose
-    text as written holds a $ or a backtick the shell expands (_expands), as _command_word reads it."""
+    text as written holds a $ or a backtick the shell expands (_expands), as _command_word reads it;
+    with a written list, each word, a brace's each, with its text as written."""
     commands, words, i = [], [], start
 
     def close():
@@ -1360,9 +1384,12 @@ def _segment_commands(text, start, end, bodies, subscripts, redirects=None, expa
                 expanding.append(word)
             if ASSIGNMENT.match(word) and all(w in LEADING or ASSIGNMENT.match(w) for w in words):
                 # Bash expands no brace in an assignment before a command's name.
-                words.append(word)
+                read = [word]
             else:
-                words += _brace_words(text[i:j], word)
+                read = _brace_words(text[i:j], word)
+            words += read
+            if written is not None:
+                written += [(each, text[i:j]) for each in read]
             i = j
     close()
     return commands
@@ -1573,6 +1600,12 @@ def _string_option(word, shorts, longs, options, values):
     return None
 
 
+def env_assignment(word):
+    """Whether env takes a word as an assignment: no option, holding an = (GNU env reads every
+    such operand as one, whatever its name)."""
+    return "=" in word and not word.startswith("-")
+
+
 def _assigned(assignments):
     """The assignments as a command's text puts them, each value quoted."""
     pairs = (assignment.partition("=") for assignment in assignments)
@@ -1638,6 +1671,12 @@ def _command(words):
                 return assignments, [], strings, wrappers
             if ASSIGNMENT.match(word):
                 assignments.append(word)
+                option = False
+            elif wrapper == "env" and env_assignment(word):
+                # env takes any operand holding = as an assignment, a name no shell identifier
+                # (spring.profiles.active=test) too; one the shell's own assignments leave out. It
+                # is passed whether or not an option came before it (-v takes no value), so one
+                # ending in a tool's name never ends env's words.
                 option = False
             elif os.path.basename(word) in TOOLS | WRAPPERS:
                 break

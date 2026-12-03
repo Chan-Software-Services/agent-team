@@ -363,13 +363,14 @@ jobs:
           cargo --version
       - run: tests/run toolkits
 
-  # The Cargo workspace, by tests/run rust's six steps (fmt, clippy, nextest, doc tests, cargo-deny,
-  # the policy's refusal of tests/fixtures/rust-deny). On a pull request and on a merge queue's trial
-  # commit it checks only a change that reaches a Rust path since the base, the one the data job
-  # reads its range from, and otherwise passes at once, so the required check reports on every PR
-  # and a new advisory fails only a PR that touches Rust; by hand it checks the whole workspace.
-  # No sccache and no cache action: the skeleton builds in seconds; add one, and raise the limit,
-  # when its runs near it.
+  # The Cargo workspace, by tests/run rust's seven steps (fmt, clippy, nextest, doc tests, cargo-deny,
+  # the policy's refusal of tests/fixtures/rust-deny, the crate rules). On a pull request and on a
+  # merge queue's trial commit it checks only a change that reaches a Rust path since the base, the
+  # one the data job reads its range from, and otherwise passes at once, so the required check
+  # reports on every PR and a new advisory fails only a PR that touches Rust; by hand it checks the
+  # whole workspace.
+  # No sccache and no cache action: the workspace builds in well under the limit; add one, and
+  # raise the limit, when its runs near it.
   rust:
     runs-on: ubuntu-24.04
     timeout-minutes: 5

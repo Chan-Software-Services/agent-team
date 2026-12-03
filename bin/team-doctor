@@ -104,6 +104,29 @@ project_registry() {
   registry_kept[$key]=$registry_reply
 }
 
+# Whether the worker login reaches the records repository (team_home_url), asked of GitHub on that
+# login once a run, bounded to 30 s, so the worker login and team home push lines judge the one
+# answer: sets worker_records to none (GitHub answers 404), unanswered (no answer, or one that says
+# nothing of the repository: a refused token's 401, a rate limit, a 5xx; its reason in
+# worker_records_error) or reaches (any other answer, a refusal's HTTP status such as a 403
+# included).
+worker_records='' worker_records_error=''
+worker_records_reach() {
+  local records
+  [[ -z $worker_records ]] || return 0
+  records=$(team_home_url) records=${records#https://github.com/} records=${records%.git}
+  if with_worker_login bounded 30 gh api "repos/$records" >/dev/null 2>"$err" </dev/null; then
+    worker_records=reaches
+  elif grep -q '(HTTP 404)' "$err"; then
+    worker_records=none
+  elif grep -q '(HTTP [0-9]*)' "$err" && ! grep -Eqi '\(HTTP (401|429|5[0-9][0-9])\)|rate limit' "$err"; then
+    worker_records=reaches
+  else
+    # shellcheck disable=SC2034 # read by the worker login and team home push checks
+    worker_records=unanswered worker_records_error=$(first_error)
+  fi
+}
+
 # The trust line of <project> (or "team home"), from trust_probe in its root <path> with the probe
 # session <name> (team-doctor-trust-<project> by default).
 probe_trust() {

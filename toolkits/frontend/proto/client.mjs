@@ -60,6 +60,8 @@ const startWaitMs = 20_000;
 const heldWaitMs = 25_000;
 const staleLockMs = 30_000;
 const pollMs = 100;
+// How long one status request waits before it is sent again.
+const probeMs = 5_000;
 // A collection takes its turn after a switch (90 s at most) and then takes its pictures.
 const collectionMs = 120_000;
 
@@ -132,12 +134,17 @@ function sendOnce(paths, token, method, path, body, { timeoutMs = 30_000 } = {})
 
 const notListening = (error) => error.code === "ENOENT" || error.code === "ECONNREFUSED";
 
+// A status probe that is asked again: one that timed out, or whose connection the host's socket
+// reset (ECONNRESET, "read ECONNRESET" or "socket hang up"), as a host does that is busy or
+// still starting, and answers a later one.
+const askedAgain = (error) => error.timedOut || error.code === "ECONNRESET";
+
 // The host's status, or null when none listens; throws for one on another protocol, but with
 // `toStop` for none from 1, the first, on.
 async function probe(paths, { toStop = false } = {}) {
   let status;
   try {
-    status = await send(paths, "GET", "/v1/status", undefined, { timeoutMs: 5_000 });
+    status = await send(paths, "GET", "/v1/status", undefined, { timeoutMs: probeMs });
   } catch (error) {
     if (notListening(error)) return null;
     throw error;
@@ -148,18 +155,20 @@ async function probe(paths, { toStop = false } = {}) {
   return status;
 }
 
-// probe, but a request that times out is sent again until `waitMs` has passed since the first,
-// since a host that is there and busy, as on a loaded machine while it starts, answers a later
-// one; once it has passed, the reason names the whole wait and host.log, not the one try. Any
-// other error, a 401 included, ends it at once.
+// probe, but a request that times out, or that the host's socket resets, is sent again until
+// `waitMs` has passed since the first, since a host that is there and busy, as on a loaded machine
+// while it starts, answers a later one; once it has passed, the reason names the whole wait and
+// host.log, not the one try. Any other error, a 401 included, ends it at once.
 async function probeWithin(paths, waitMs, options) {
   const until = Date.now() + waitMs;
   for (;;) {
     try {
       return await probe(paths, options);
     } catch (error) {
-      if (!error.timedOut) throw error;
-      if (Date.now() > until) throw new HostError(`the host did not answer GET /v1/status: each 5 s try timed out, and it was asked again until ${waitMs / 1000} s had passed; see ${paths.log}`);
+      if (!askedAgain(error)) throw error;
+      if (Date.now() > until) throw new HostError(`the host did not answer GET /v1/status: each ${probeMs / 1000} s try timed out or was reset, and it was asked again until ${waitMs / 1000} s had passed; see ${paths.log}`);
+      // A reset comes at once, where a timeout took its 5 s: leave the host a moment.
+      if (!error.timedOut) await sleep(pollMs);
     }
   }
 }
@@ -202,14 +211,14 @@ export async function connect({ start = false, env = process.env, toStop = false
 }
 
 // Polls until the host answers, `until` passes or `gaveUp()` names a reason to stop. A refused
-// token while a host starts, and a request that timed out, are asked again.
+// token while a host starts, and a request that timed out or was reset, are asked again.
 async function answering(paths, until, gaveUp = () => null) {
   for (;;) {
     try {
       const status = await probe(paths);
       if (status) return status;
     } catch (error) {
-      if (error.status !== 401 && !error.timedOut) throw error;
+      if (error.status !== 401 && !askedAgain(error)) throw error;
     }
     const reason = gaveUp();
     if (reason) throw new HostError(reason);

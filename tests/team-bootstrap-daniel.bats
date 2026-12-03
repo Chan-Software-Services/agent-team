@@ -250,7 +250,7 @@ exit 1
 EOF2
   run_bin -1 team-bootstrap --stage check
   local reason="$TEAM_HOME shares no history with origin's dev, so its history was rewritten since it was cloned (the records rewrite of 2026-10-28, say), and nothing should read or pull it"
-  local fix="re-clone it, keeping this one aside, as sops/records-rewrite.md step 10 says: mv $TEAM_HOME $TEAM_HOME.pre-rewrite, a fresh clone of dev with lease added, its records guard, and the ignored files carried over; never git pull into this clone"
+  local fix="re-clone it, keeping this one aside, as sops/records-rewrite.md step 10 says: mv $TEAM_HOME $TEAM_HOME.pre-rewrite, a fresh clone of dev with lease added, its records guard, team-bootstrap --stage machine, and the ignored files carried over; never git pull into this clone"
   assert_equal "$(stage_lines check | grep -m1 '^Daniel 1: ')" "Daniel 1: team home history: $fix ($reason)"
   assert_contains "$(stage_lines check | grep '^Daniel 2: ')" "Daniel 2: github login: "
   assert_contains "$output" "check: doctor: FAIL team home history: $reason; fix: $fix"

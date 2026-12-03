@@ -26,7 +26,7 @@ daemon_refuses() {
   daemon_refuses "permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock: Get \"http://%2Fvar%2Frun%2Fdocker.sock/v1.51/info\": dial unix /var/run/docker.sock: connect: permission denied"
   # The whole doctor, since the next assertion reads every line.
   TEAM_DOCTOR_CHECKS='' run_bin -1 team-doctor
-  assert_equal "$(grep -v '^PASS ' <<<"$output")" "FAIL docker: \`docker info\` cannot reach the daemon: permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock: Get \"http://%2Fvar%2Frun%2Fdocker.sock/v1.51/info\": dial unix /var/run/docker.sock: connect: permission denied; fix: Daniel runs sudo usermod -aG docker \$USER, then logs out and in"
+  assert_equal "$(unpassed)" "FAIL docker: \`docker info\` cannot reach the daemon: permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock: Get \"http://%2Fvar%2Frun%2Fdocker.sock/v1.51/info\": dial unix /var/run/docker.sock: connect: permission denied; fix: Daniel runs sudo usermod -aG docker \$USER, then logs out and in"
   daemon_refuses "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"
   run_bin -1 team-doctor
   assert_equal "$(line_of docker)" "FAIL docker: \`docker info\` cannot reach the daemon: Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?; fix: Daniel runs sudo systemctl enable --now docker.service"
@@ -190,7 +190,7 @@ PASS secret conventioner-front-end-env: in place
 FAIL secret conventioner-back-end-env: not a file; fix: move aside what is at its target in machine/secrets.json, then Daniel runs team-secrets restore in their own terminal"
   # Nothing else fails but the discord access line, which reads the emptied access.json, and the
   # interview and assistant channel lines, which need the missing bot token.
-  assert_equal "$(grep -v '^PASS ' <<<"$output" | grep -v '^FAIL secret ' || true)" \
+  assert_equal "$(unpassed | grep -v '^FAIL secret ' || true)" \
     "FAIL discord access: ~/.claude/channels/discord/access.json is empty, so the plugin delivers nothing from #coordinator; fix: the secret discord-access-json line's fix
 FAIL interview channel: no DISCORD_BOT_TOKEN in ~/.claude/channels/discord/.env, so the bot's access to the interview channel cannot be checked; fix: the secret discord-bot-env line's fix
 FAIL assistant channel: no DISCORD_BOT_TOKEN in ~/.claude/channels/discord/.env, so the bot's access to #assistant cannot be checked; fix: the secret discord-bot-env line's fix"
@@ -215,7 +215,7 @@ FAIL assistant channel: no DISCORD_BOT_TOKEN in ~/.claude/channels/discord/.env,
   access_json "[\"$DANIEL_ID\"]" '[]'
   # The whole doctor, since the assertion reads every line.
   TEAM_DOCTOR_CHECKS='' run_bin -1 team-doctor
-  assert_equal "$(grep -v '^PASS ' <<<"$output")" "FAIL discord access: #coordinator's group allowFrom is empty, $open; $fix"
+  assert_equal "$(unpassed)" "FAIL discord access: #coordinator's group allowFrom is empty, $open; $fix"
   seen+=$output
   # A group with no allowFrom at all is the plugin's empty one.
   jq 'del(.groups[].allowFrom)' "$file" >"$BATS_TEST_TMPDIR/access.json"
@@ -280,7 +280,7 @@ guilds/$GUILD_ID/roles"
 
   # The whole doctor, since the assertion reads every line.
   TEAM_INTERVIEW_CHANNEL='' TEAM_DOCTOR_CHECKS='' run_bin -1 team-doctor
-  assert_equal "$(grep -v '^PASS ' <<<"$output")" "FAIL interview channel: no interview channel is set, so no planner can interview Daniel; $make"
+  assert_equal "$(unpassed)" "FAIL interview channel: no interview channel is set, so no planner can interview Daniel; $make"
 
   jq --arg c "$INTERVIEW_ID" '.groups[$c] = {requireMention: false, allowFrom: []}' "$HOME/.claude/channels/discord/access.json" >"$BATS_TEST_TMPDIR/access.json"
   cp "$BATS_TEST_TMPDIR/access.json" "$HOME/.claude/channels/discord/access.json"
@@ -468,7 +468,7 @@ EOF
   TEAM_DOCTOR_CHECKS='' run_bin -1 team-doctor
   assert_equal "$(line_of gate-agent)" "FAIL gate-agent: ~/.no-mistakes/bin/opencode-gate is not installed; fix: $install"
   # Nothing else fails, on macOS alike.
-  assert_equal "$(grep -v '^PASS ' <<<"$output" || true)" "$(line_of gate-agent)"
+  assert_equal "$(unpassed)" "$(line_of gate-agent)"
   on_macos
   tools_at macos
   run_bin -1 team-doctor
@@ -825,7 +825,7 @@ EOF
   # The whole doctor, since the last assertion reads every line.
   TEAM_DOCTOR_CHECKS='' run_bin -1 team-doctor
   assert_equal "$(line_of servers)" "FAIL servers: servers/node_modules is missing, so the toolkits' servers and the sessions' chrome-devtools-mcp cannot start; fix: $fix"
-  assert_equal "$(grep -v '^PASS ' <<<"$output" || true)" "$(line_of servers)"
+  assert_equal "$(unpassed)" "$(line_of servers)"
 }
 
 # The records line's fix, after the problems it names.
@@ -840,7 +840,7 @@ RECORDS_FIX="fix what it names in the team home (team-log --check and team-proje
   TEAM_DOCTOR_CHECKS='' run_bin -1 team-doctor
   assert_equal "$(line_of records)" "FAIL records: $TEAM_HOME/ledger.jsonl:1: launch needs toolkits (2 of 2 lines break the ledger contract); fix: $RECORDS_FIX"
   # Nothing else fails.
-  assert_equal "$(grep -v '^PASS ' <<<"$output" | grep -v '^FAIL records: ' || true)" ""
+  assert_equal "$(unpassed | grep -v '^FAIL records: ' || true)" ""
   rm "$TEAM_HOME/ledger.jsonl"
   run_bin -1 team-doctor
   assert_equal "$(line_of records)" "FAIL records: no ledger at $TEAM_HOME/ledger.jsonl; fix: $RECORDS_FIX"
@@ -868,7 +868,7 @@ RECORDS_FIX="fix what it names in the team home (team-log --check and team-proje
   # team-config diff and the projects line refuse the same registry, and reply-scan and the content
   # scan line, which read it for the real-data markers, refuse the doctor's harmless reply and the
   # markers; nothing else fails.
-  assert_equal "$(grep -v '^PASS ' <<<"$output" | grep -v '^FAIL records: ' | cut -d: -f1 | paste -sd , || true)" \
+  assert_equal "$(unpassed | grep -v '^FAIL records: ' | cut -d: -f1 | paste -sd , || true)" \
     "FAIL guard hooks,WARN config,FAIL plugins,WARN memory,FAIL content scan markers,FAIL projects"
 }
 
@@ -879,7 +879,7 @@ RECORDS_FIX="fix what it names in the team home (team-log --check and team-proje
   # The whole doctor, since the second assertion reads every line.
   TEAM_DOCTOR_CHECKS='' run_bin -1 team-doctor
   assert_equal "$(line_of records)" "FAIL records: machine/secrets.md has no row for discord-bot-env, conventioner-env; fix: $RECORDS_FIX"
-  assert_equal "$(grep -v '^PASS ' <<<"$output" | grep -v '^FAIL records: ' || true)" ""
+  assert_equal "$(unpassed | grep -v '^FAIL records: ' || true)" ""
   # Every problem at once, one after another.
   echo 'not json' >>"$TEAM_HOME/ledger.jsonl"
   rm "$TEAM_HOME/machine/secrets.md"
