@@ -117,8 +117,8 @@
 # summary "<project>: T<n>'s review notes, the plain notes its PR merged with, for a follow-up",
 # project <project>, priority 3, size S, after "T<n> merged", from T<n> and, for a project whose
 # design_watch is true (team-project),
-# "waits: the next architecture review's triage (bin/lib/architecture)", so it waits until that
-# review triages its notes and the coordinator never opens it alone, then "# T<n>'s review
+# "waits: the next architecture review's triage (bin/lib/architecture)", so it lists as waiting
+# until that line is removed and the coordinator never opens it alone, then "# T<n>'s review
 # notes"; an item there keeps its own, so an item queued before the waits line gets none. The
 # section is "## The review of <head8>, <pass or findings>", then "Review: <ts>, head <sha>, <file>
 # (archived at T<n>'s close as tasks/T<n>/scratch/<file below the task directory>)",

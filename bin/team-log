@@ -600,7 +600,7 @@ if [[ $event == review ]]; then
             | "a review that counts only plain notes passes: its notes are queued as the task'"'"'s review-notes follow-up, never sent back"),
           (select($word == "findings")
             | "\($task)'"'"'s review counts no blocking, correctness, security or real-data finding, so it is a pass: ask the reviewer to send DONE pass (and, where it sets agent-review itself, success)")),
-      # A design note is a plain note of one scope, queued for the architecture review, never sent back.
+      # A design note is a plain note of one scope, queued with the other plain notes, never sent back.
       ($d | arrays | [finding_numbers_problems] | select(. != [])
         | "design lists the numbers of the plain notes that name a design smell, each a whole number above 0, once:" + lines),
       ($d | arrays | [finding_numbers_problems] | select(. == []) | [($c, $b) | arrays | .[]] as $plain
