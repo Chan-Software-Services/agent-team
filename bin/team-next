@@ -693,7 +693,7 @@ notes_clause() {
       reduce (inputs | capture("^(?<file>[^\t]*)\t(?<line>.*)$")) as $l ({}; .[$l.file] += [$l.line])
       | [to_entries[] | select(.value | queue_front_keys | queue_from | any(.[]; . == $task))]
       | select(. != [])
-      | [.[].value[] | capture("^- Note (?<n>[0-9]+) \\((change|before)\\): (?<text>.*)$")
+      | [.[].value[] | capture("^- Note (?<n>[0-9]+) \\((change|before)(, design)?\\): (?<text>.*)$")
           | "n\(.n) \(.text | if length > 100 then "\(.[:100])…" else . end)"] as $notes
       | "; plain notes queued in tasks/queued/\(map(.key) | join(", ")): \($notes | join("; ")); say so in the ask"'
 }
