@@ -44,7 +44,7 @@ case "$1" in
     count=$(cat "$store/count" 2>/dev/null || echo 0)
     echo $((count + 1)) > "$store/count"
     id=$(printf '%08x' $((0x4d5e6f70 + count)))
-    printf '%s\n' "$name" running $((40000 + count)) "$id-0000-4000-8000-000000000000" "$(date +%s%3N)" \
+    printf '%s\n' "$name" running $((40000 + count)) "$id-0000-4000-8000-000000000000" "$(($(date +%s) * 1000))" \
       > "$store/sessions/$id"
     echo "Started background session $id ($name). Attach with: claude attach $id"
     [ -n "$prompted" ] && [ -n "$prompt" ] || echo "The session is waiting: send a prompt to start it."
@@ -62,7 +62,8 @@ case "$1" in
     ;;
   stop)
     [ -e "$store/sessions/$2" ] || unknown "$2"
-    sed -i -e '2s/.*/stopped/' -e '3s/.*//' "$store/sessions/$2"
+    sed -e '2s/.*/stopped/' -e '3s/.*//' "$store/sessions/$2" > "$store/sessions/$2.next"
+    mv "$store/sessions/$2.next" "$store/sessions/$2"
     ;;
   rm)
     [ -e "$store/sessions/$2" ] || unknown "$2"
