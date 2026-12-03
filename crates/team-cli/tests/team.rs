@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use team_api::wire::{
-    API_VERSION, EffectsStatus, ErrorEnvelope, Hello, LedgerStatus, ReplayStatus, ScheduleStatus,
-    Status, exit_code, http_status, socket_path,
+    API_VERSION, Activity, CallLimit, EffectsStatus, ErrorEnvelope, Hello, LedgerStatus, Life,
+    NamedSession, ReplayStatus, Running, ScheduleStatus, SessionRow, SessionsAnswer, Status,
+    exit_code, http_status, socket_path,
 };
 use team_model::error::{Class, Error, Reason};
 
@@ -90,7 +91,7 @@ fn json(value: &impl serde::Serialize) -> String {
     serde_json::to_string(value).expect("serializes")
 }
 
-fn serve(fixture: &Fixture, on_status: (u16, String)) -> PathBuf {
+fn serve(fixture: &Fixture, path: &'static str, answer: (u16, String)) -> PathBuf {
     let socket = socket_path(&fixture.runtime, &fixture.home).expect("socket");
     let hello = json(&hello_for(&fixture.home.canonicalize().expect("canonical")));
     let listener = UnixListener::bind(&socket).expect("bind");
@@ -106,7 +107,7 @@ fn serve(fixture: &Fixture, on_status: (u16, String)) -> PathBuf {
             }
             let (code, body) = match request.split(' ').nth(1) {
                 Some("/v1/hello") => (200, hello.clone()),
-                Some("/v1/status") => on_status.clone(),
+                Some(asked) if asked == path => answer.clone(),
                 _ => (404, String::new()),
             };
             let _ = write!(
@@ -122,7 +123,7 @@ fn serve(fixture: &Fixture, on_status: (u16, String)) -> PathBuf {
 #[test]
 fn status_prints_the_services_status_as_lines() {
     let fixture = fixture();
-    let socket = serve(&fixture, (200, json(&status())));
+    let socket = serve(&fixture, "/v1/status", (200, json(&status())));
 
     let output = team(&fixture, &["status"]);
 
@@ -148,7 +149,7 @@ fn status_prints_the_services_status_as_lines() {
 #[test]
 fn status_json_prints_the_answer_as_one_object() {
     let fixture = fixture();
-    serve(&fixture, (200, json(&status())));
+    serve(&fixture, "/v1/status", (200, json(&status())));
 
     let output = team(&fixture, &["status", "--json"]);
 
@@ -161,6 +162,113 @@ fn status_json_prints_the_answer_as_one_object() {
     assert_eq!(
         serde_json::from_str::<Status>(&stdout).expect("a Status"),
         status()
+    );
+}
+
+fn sessions() -> SessionsAnswer {
+    SessionsAnswer {
+        sessions: vec![
+            SessionRow {
+                task: "T1".to_owned(),
+                name: "T1-builder-01".to_owned(),
+                session: "bbbb2222".to_owned(),
+                role: "builder".to_owned(),
+                ticket: Some("01".to_owned()),
+                worktree: "/w/3".to_owned(),
+                life: Life::Resumed,
+                activity: Activity::Busy,
+                quiet: Some(12),
+                running: Some(vec![Running {
+                    tool: "Bash".to_owned(),
+                    command: Some("team-ci-run".to_owned()),
+                    limit: Some(CallLimit::CiRun),
+                    background: false,
+                    since: "2026-12-04T10:00:00Z".to_owned(),
+                    seconds: 40,
+                    subagent: false,
+                }]),
+            },
+            SessionRow {
+                task: "T2".to_owned(),
+                name: "T2-reviewer".to_owned(),
+                session: "cccc3333".to_owned(),
+                role: "reviewer".to_owned(),
+                ticket: None,
+                worktree: "/w/4".to_owned(),
+                life: Life::Stowed,
+                activity: Activity::Gone,
+                quiet: None,
+                running: None,
+            },
+        ],
+        coordinator: NamedSession {
+            name: "coordinator".to_owned(),
+            session: Some("eeee5555".to_owned()),
+            activity: Activity::WaitingOnPermission,
+            quiet: Some(3),
+            running: None,
+        },
+        assistant: NamedSession {
+            name: "assistant".to_owned(),
+            session: None,
+            activity: Activity::Gone,
+            quiet: None,
+            running: None,
+        },
+    }
+}
+
+#[test]
+fn sessions_prints_one_line_a_session_then_the_coordinator_and_the_assistant() {
+    let fixture = fixture();
+    serve(&fixture, "/v1/sessions", (200, json(&sessions())));
+
+    let output = team(&fixture, &["sessions"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(
+        text(&output.stdout),
+        "\
+T1-builder-01 bbbb2222 resumed busy, quiet 12s, running Bash 40s
+T2-reviewer cccc3333 stowed gone
+coordinator eeee5555 waiting-on-permission, quiet 3s
+assistant - gone
+"
+    );
+    assert_eq!(text(&output.stderr), "");
+}
+
+#[test]
+fn sessions_json_prints_the_answer_as_one_object() {
+    let fixture = fixture();
+    serve(&fixture, "/v1/sessions", (200, json(&sessions())));
+
+    let output = team(&fixture, &["sessions", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let stdout = text(&output.stdout);
+    assert!(
+        stdout.ends_with('\n') && stdout.lines().count() == 1,
+        "{stdout}"
+    );
+    assert_eq!(
+        serde_json::from_str::<SessionsAnswer>(&stdout).expect("a SessionsAnswer"),
+        sessions()
+    );
+}
+
+#[test]
+fn sessions_without_a_service_exits_75() {
+    let fixture = fixture();
+
+    let output = team(&fixture, &["sessions"]);
+
+    assert_eq!(output.status.code(), Some(75));
+    assert_eq!(text(&output.stdout), "");
+    assert!(
+        text(&output.stderr).starts_with("teamd is not running for "),
+        "{}",
+        text(&output.stderr)
     );
 }
 
@@ -193,6 +301,7 @@ fn each_error_class_the_service_answers_exits_by_its_code() {
         let error = Error::new(class, Reason::LedgerTorn(9));
         serve(
             &fixture,
+            "/v1/status",
             (http_status(class), json(&ErrorEnvelope::from(&error))),
         );
 
@@ -209,9 +318,8 @@ fn each_error_class_the_service_answers_exits_by_its_code() {
 fn a_command_not_built_yet_exits_70_naming_itself() {
     let fixture = fixture();
     for (words, command) in [
-        (&["sessions"][..], "team sessions"),
         (
-            &["report", "show", "T1", "r1", "--json"],
+            &["report", "show", "T1", "r1", "--json"][..],
             "team report show",
         ),
         (

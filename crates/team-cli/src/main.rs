@@ -39,7 +39,7 @@ enum Group {
     },
     #[command(
         about = "Print the harness's sessions as teamd sees them",
-        after_long_help = "Reads teamd's sessions answer.\nWrites nothing but stdout.\nRefuses when no teamd serves the team home, exiting 75.\nNot built yet: it exits 70 until a later release builds it."
+        after_long_help = "Reads teamd's sessions answer.\nWrites nothing but stdout.\nRefuses when no teamd serves the team home, exiting 75."
     )]
     Sessions {
         #[arg(long, help = "Print one JSON object")]
@@ -127,7 +127,12 @@ fn run(command: Command, os: &str, stdout: &mut dyn Write) -> Result<(), Error> 
                 .write_all(text.as_bytes())
                 .map_err(|error| output_failed(&error))
         }
-        Group::Sessions { json: _ } => sessions::run(),
+        Group::Sessions { json } => {
+            let text = sessions::run(platform(os)?.as_ref(), json)?;
+            stdout
+                .write_all(text.as_bytes())
+                .map_err(|error| output_failed(&error))
+        }
         Group::Report(ReportCommand::Show { .. }) => report::show(),
         Group::Mcp { .. } => mcp::run(),
     }
@@ -262,10 +267,12 @@ mod tests {
     }
 
     #[test]
-    fn sessions_report_show_and_mcp_are_bugs_until_their_tickets_land() {
+    fn report_show_and_mcp_are_bugs_until_their_tickets_land() {
         for (line, command) in [
-            (&["team", "sessions", "--json"][..], "team sessions"),
-            (&["team", "report", "show", "T1", "r1"], "team report show"),
+            (
+                &["team", "report", "show", "T1", "r1"][..],
+                "team report show",
+            ),
             (
                 &[
                     "team",
@@ -295,9 +302,14 @@ mod tests {
     }
 
     #[test]
-    fn status_refuses_on_any_os_but_linux() {
-        for os in ["macos", "windows"] {
-            let (result, stdout) = outcome(&["team", "status"], os);
+    fn status_and_sessions_refuse_on_any_os_but_linux() {
+        for (os, line) in [
+            ("macos", &["team", "status"][..]),
+            ("windows", &["team", "status"]),
+            ("macos", &["team", "sessions"]),
+            ("windows", &["team", "sessions", "--json"]),
+        ] {
+            let (result, stdout) = outcome(line, os);
             let error = result.expect_err("refused");
             assert_eq!(
                 (error.class, error.to_string(), stdout),
