@@ -115,17 +115,21 @@
 # tasks/queued/<project>-t<n>-review-notes.md, or, when that name has an opened: key or has left
 # the queue, to the first -2.md, -3.md and so on that has neither. A new item's front matter is
 # summary "<project>: T<n>'s review notes, the plain notes its PR merged with, for a follow-up",
-# project <project>, priority 3, size S, after "T<n> merged" and from T<n>, then "# T<n>'s review
-# notes"; an item there keeps its own. The section is "## The review of <head8>, <pass or
-# findings>", then "Review: <ts>, head <sha>, <file> (archived at T<n>'s close as
-# tasks/T<n>/scratch/<file below the task directory>)", scratch-<project> for a project added to
-# the task, with no archive for - or a file outside the project's task directory, then for each
-# number "- Note <n> (<change or before>): <the note's first line, less its number and heading
-# marker>" and the rest of its block, indented by four spaces. A note's block starts at the findings
-# file's first line "<n>. ", after one to six # and spaces or none, that holds the word note in any
-# case, and runs to the line before the next heading (a line starting #) or numbered item at the
-# line's start, its trailing blank lines dropped, and is kept to 40 lines, a longer one followed by
-# "(cut at 40 lines; read the rest in the review)". A number with no such line, every number for a
+# project <project>, priority 3, size S, after "T<n> merged", from T<n> and
+# "waits: the next architecture review's triage (bin/lib/architecture)", so it waits until that
+# review triages its notes and the coordinator never opens it alone, then "# T<n>'s review
+# notes"; an item there keeps its own, so an item queued before the waits line gets none. The
+# section is "## The review of <head8>, <pass or findings>", then "Review: <ts>, head <sha>, <file>
+# (archived at T<n>'s close as tasks/T<n>/scratch/<file below the task directory>)",
+# scratch-<project> for a project added to the task, with no archive for - or a file outside the
+# project's task directory, then for each number "- Note <n> (<change or before>): <the note's
+# first line, less its number and heading marker>" and the rest of its block, indented by four
+# spaces, a design note (one the review's design lists) marked in its scope, here and below, as
+# "- Note <n> (<change or before>, design): <the note's first line ...>". A note's block starts at
+# the findings file's first line "<n>. ", after one to six # and spaces or none, that holds the
+# word note in any case, and runs to the line before the next heading (a line starting #) or
+# numbered item at the line's start, its trailing blank lines dropped, and is kept to 40 lines, a
+# longer one followed by "(cut at 40 lines; read the rest in the review)". A number with no such line, every number for a
 # file of - or one that cannot be read, has the entry
 # "- Note <n> (<scope>): not found in <file>; read it in the review there", and is also printed as
 # "note <n> of T<n>'s review of <head8> was not found in <file>: its entry says so". A review is
@@ -500,15 +504,19 @@ notes_place() {
   done
 }
 
-# One entry for each of the notes <wanted> ("<n>:<scope> ..."), in that order, copied from the
-# findings file <file> in one pass, as notes' paragraph above says, <shown> standing for the file
-# in an entry for a note it does not hold, whose number goes into <missing>, one a line:
+# One entry for each of the notes <wanted> ("<n>:<scope> ...", a design note's "<n>:<scope>:design"),
+# in that order, copied from the findings file <file> in one pass, as notes' paragraph above says,
+# <shown> standing for the file in an entry for a note it does not hold, whose number goes into
+# <missing>, one a line:
 # note_entries <wanted> <file> <shown> <missing>
 note_entries() {
   SHOWN=$3 awk -v wanted="$1" -v missing="$4" '
     BEGIN {
       count = split(wanted, pairs, " ")
-      for (i = 1; i <= count; i++) { split(pairs[i], pair, ":"); number[i] = pair[1]; scope[i] = pair[2]; asked[pair[1]] = 1 }
+      for (i = 1; i <= count; i++) {
+        split(pairs[i], pair, ":")
+        number[i] = pair[1]; scope[i] = pair[2] (pair[3] == "design" ? ", design" : ""); asked[pair[1]] = 1
+      }
     }
     { sub(/\r$/, "") }
     /^#/ || /^[0-9]+\. / { open = "" }
@@ -553,8 +561,8 @@ notes_text() {
     cat -- "$1" && { [[ -z $(tail -c 1 -- "$1") ]] || echo; }
   else
     printf '%s\n' --- "summary: $notes_project: $notes_task's review notes, the plain notes its PR merged with, for a follow-up" \
-      "project: $notes_project" "priority: 3" "size: S" "after: $notes_task merged" "from: $notes_task" --- \
-      "# $notes_task's review notes"
+      "project: $notes_project" "priority: 3" "size: S" "after: $notes_task merged" "from: $notes_task" \
+      "waits: the next architecture review's triage (bin/lib/architecture)" --- "# $notes_task's review notes"
   fi && echo && cat -- "$notes_section"
 }
 
@@ -798,7 +806,8 @@ case $command in
     [[ $notes_task =~ ^T[1-9][0-9]*$ ]] || usage_error "task must look like T<n>, got '$notes_task'"
     task_dir=$(team_project "$notes_project" task_dir) || exit 1
     events=$(task_event_array "$notes_task")
-    # The review's queued numbers, "<n>:<scope>" each, and what the section says of the review.
+    # The review's queued numbers, "<n>:<scope>" each, ":design" after a design note's, and what
+    # the section says of the review.
     judged=$(ledger_jq '
       . as $events
       | (map(select(.event == "opened")) | first) as $opened
@@ -810,7 +819,7 @@ case $command in
         else $events[$i]
           | [queued_notes] as $notes
           | [$notes[].n | tostring] as $numbers
-          | {verdict, head, wanted: ([$notes[] | "\(.n):\(.scope)"] | join(" ")),
+          | {verdict, head, wanted: ([$notes[] | "\(.n):\(.scope)\(if .design then ":design" else "" end)"] | join(" ")),
              list: ($numbers | if length < 2 then join("") else "\(.[:-1] | join(", ")) and \(last)" end),
              folder: (if $opened.project == $project then "scratch" else "scratch-\($project)" end)}
         end' -c --arg task "$notes_task" --arg project "$notes_project" --arg at "$notes_at" <<<"$events") ||
