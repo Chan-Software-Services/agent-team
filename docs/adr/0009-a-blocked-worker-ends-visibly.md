@@ -18,6 +18,6 @@ The sweep backs this up from outside, naming a session that waits for input or h
 
 ## Consequences
 
-- Each role tells its worker to send `BLOCKED` and stop when a permission, a hook or a missing tool refuses it, rather than retry another way.
+- Each worker role tells its worker to send `BLOCKED` and stop that line of work when a permission rule, a hook or auto mode's safety check denies an action, unless a `command-guard` refusal names an allowed way, which it takes.
 - `team-sweep` reports a live session of an open task that is waiting for input or silent, so a worker stuck despite its role is still found.
 - A wait a worker starts must end on its own, so a check whose status never settles cannot hold it forever.
