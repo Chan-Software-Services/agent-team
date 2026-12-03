@@ -826,12 +826,15 @@ stub_calls() {
 
 # Make the systemctl and launchctl stubs behave as the user's systemd and launchd would, each
 # machine's units kept under its own HOME: systemctl --user daemon-reload, enable, disable (with
-# --now), restart, is-enabled and is-active on unit files under ~/.config/systemd/user, show -P
+# --now), start, stop, restart, is-enabled and is-active on unit files under ~/.config/systemd/user
+# (start and restart keeping the time as ActiveEnterTimestamp), show -P
 # <property> [<unit>], which answers the manager's Version as 262 and a unit's property from
 # ~/.fake-systemd/<unit>.<property> (empty without one), a test's to write, and show -p
 # <property>,... <unit>..., one block of <property>=<value> lines per unit as systemd prints
-# them, a blank line between, Id the unit's name and a property with no file "[not set]" for a
-# Memory or CPU one (a unit that is not running), else empty, and set-property --runtime <unit>
+# them, a blank line between (the units before -p or after it, --timestamp=unix ignored), Id the
+# unit's name and a property with no file LoadState loaded or not-found by its unit file,
+# ActiveState active or inactive by enable --now, start and stop, "[not set]" for a Memory or CPU
+# one (a unit that is not running), else empty, and set-property --runtime <unit>
 # <property>=<value>... on a unit file there, which keeps each value for show (CPUQuota=<n>% as
 # CPUQuotaPerSecUSec, in systemd's form: 360% is 3.600000s); every call fails as a
 # user manager that does not answer once ~/.fake-systemd/down exists; launchctl
@@ -854,15 +857,22 @@ if [[ ${2:-} == show && ${3:-} == -P ]]; then
   fi
   exit 0
 fi
-if [[ ${2:-} == show && ${3:-} == -p ]]; then
-  IFS=, read -ra props <<<"$4"
+if [[ ${2:-} == show && " ${*:3} " == *" -p "* ]]; then
+  props=() names=() next=''
+  for arg in "${@:3}"; do
+    if [[ $next == props ]]; then IFS=, read -ra props <<<"$arg"; next=''
+    elif [[ $arg == -p ]]; then next=props
+    elif [[ $arg != --timestamp=* ]]; then names+=("$arg"); fi
+  done
   first=1
-  for name in "${@:5}"; do
+  for name in "${names[@]}"; do
     ((first)) || echo
     first=0
     for prop in "${props[@]}"; do
       if [[ $prop == Id ]]; then echo "Id=$name"
       elif [[ -e $state/$name.$prop ]]; then echo "$prop=$(cat "$state/$name.$prop")"
+      elif [[ $prop == LoadState ]]; then if [[ -f $units/$name ]]; then echo LoadState=loaded; else echo LoadState=not-found; fi
+      elif [[ $prop == ActiveState ]]; then if [[ -e $state/$name.active ]]; then echo ActiveState=active; else echo ActiveState=inactive; fi
       elif [[ $prop == Memory* || $prop == CPU* ]]; then echo "$prop=[not set]"
       else echo "$prop="; fi
     done
@@ -903,7 +913,8 @@ case $verb in
   daemon-reload) ;;
   enable) for name in "${names[@]}"; do touch "$state/$name.enabled"; if ((now)); then touch "$state/$name.active"; fi; done ;;
   disable) for name in "${names[@]}"; do rm -f "$state/$name.enabled"; if ((now)); then rm -f "$state/$name.active"; fi; done ;;
-  restart) for name in "${names[@]}"; do touch "$state/$name.active"; done ;;
+  start | restart) for name in "${names[@]}"; do touch "$state/$name.active"; echo "@$(date +%s)" >"$state/$name.ActiveEnterTimestamp"; done ;;
+  stop) for name in "${names[@]}"; do rm -f "$state/$name.active" "$state/$name.ActiveEnterTimestamp"; done ;;
   is-enabled)
     if [[ -e $state/${names[0]}.enabled ]]; then ((quiet)) || echo enabled; exit 0; fi
     ((quiet)) || echo disabled
