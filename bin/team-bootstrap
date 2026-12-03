@@ -68,8 +68,10 @@
 #              ~/.bashrc) when PATH lacks them.
 #   teamd      While the doctor's teamd line fails, builds the code checkout's teamd and team with
 #              the tools stage's toolchain (teamd_build in bin/lib/teamd.sh: cargo build --release
-#              --locked --bin teamd --bin team, under its build lock); no line, no
-#              rust-toolchain.toml in the code checkout, builds nothing.
+#              --locked --bin teamd --bin team, under its build lock), then on Linux runs its
+#              teamd service ensure, which installs, starts or restarts the user service
+#              agent-team-teamd as it needs; a line that fails on the service alone runs only the
+#              ensure. No line, no rust-toolchain.toml in the code checkout, builds nothing.
 #   projects   Each registered project with a failing checkout, origin, task dir or gate line:
 #              cloned from https://github.com/<repo>.git to its registry path, that exact origin
 #              (treehouse names its pool from it, so a treehouse project whose origin names a
@@ -643,7 +645,16 @@ stage_teamd() {
   case $verdict in
     '') say "done: the code checkout has no rust-toolchain.toml, so no teamd to build" ;;
     PASS) say "done: $reason" ;;
-    *) act "source $(printf %q "$TEAM_LIB/teamd.sh") && teamd_build" "cargo build --release --locked --bin teamd --bin team in $(tilde "$code") ($reason)" ;;
+    *)
+      # A line that fails on the service alone names its ensure as the fix, and needs no build.
+      if [[ $fix != *' service ensure' ]]; then
+        act "source $(printf %q "$TEAM_LIB/teamd.sh") && teamd_build" "cargo build --release --locked --bin teamd --bin team in $(tilde "$code") ($reason)"
+        reason=''
+      fi
+      [[ $os != macos ]] || return 0
+      act "TEAM_HOME=$(printf %q "$TEAM_HOME") $(printf %q "$code/target/release/teamd") service ensure" \
+        "$(tilde "$code")/target/release/teamd service ensure${reason:+ ($reason)}"
+      ;;
   esac
 }
 

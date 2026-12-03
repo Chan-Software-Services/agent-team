@@ -2,7 +2,9 @@
 # team-doctor: one PASS, WARN or FAIL line per thing this machine needs, on the machine
 # tests/helpers/doctor.bash builds: every tool a version stub, the OS a stubbed uname.
 # This file: the teamd line, whether the code checkout's target/release/teamd is built and not
-# older than its sources; tests/teamd-build.bats covers bin/lib/teamd.sh itself.
+# older than its sources, and on Linux whether the user service agent-team-teamd is installed,
+# active and running it; tests/teamd-build.bats covers bin/lib/teamd.sh itself, and
+# crates/teamd/tests/service.rs teamd service status.
 
 load helpers/common
 load helpers/doctor
@@ -23,23 +25,83 @@ setup() {
   find "$CODE_CHECKOUT/crates" "$CODE_CHECKOUT/Cargo.toml" "$CODE_CHECKOUT/Cargo.lock" \
     "$CODE_CHECKOUT/rust-toolchain.toml" "$CODE_CHECKOUT/bin/lib/repo-moves.json" -exec touch -d '2 hours ago' {} +
   fix="cd $CODE_CHECKOUT && cargo build --release --locked --bin teamd"
+  ensure="$CODE_CHECKOUT/target/release/teamd service ensure"
 }
 
-# The checkout's teamd, built an hour ago.
+# The checkout's teamd, built an hour ago, a stub whose teamd service status --json prints the
+# status it is given (service_is), else one of a service installed, active and current, and
+# logs each call with its TEAM_HOME.
 built() {
   mkdir -p "$CODE_CHECKOUT/target/release"
-  printf '#!/bin/sh\n' >"$CODE_CHECKOUT/target/release/teamd"
+  cat >"$CODE_CHECKOUT/target/release/teamd" <<'SH'
+#!/bin/sh
+echo "TEAM_HOME=$TEAM_HOME $*" >>"$(dirname "$0")/calls"
+if [ -e "$(dirname "$0")/status-fails" ]; then
+  echo "teamd: systemctl --user show agent-team-teamd failed: Failed to connect to user scope bus via local transport: No such file or directory" >&2
+  exit 1
+fi
+if [ -e "$(dirname "$0")/status.json" ]; then cat "$(dirname "$0")/status.json"; else
+  echo '{"installed":true,"active":true,"main_pid":4242,"since":"2026-12-03T09:00:00Z","unit_current":true,"binary_current":true,"current":true}'
+fi
+SH
   chmod +x "$CODE_CHECKOUT/target/release/teamd"
   touch -d '1 hour ago' "$CODE_CHECKOUT/target/release/teamd"
 }
 
-@test "the teamd line passes when target/release/teamd is not older than its sources" {
+# service_is <json>: what the built teamd's service status --json prints.
+service_is() {
+  echo "$1" >"$CODE_CHECKOUT/target/release/status.json"
+}
+
+pass="PASS teamd: target/release/teamd is not older than its sources, and agent-team-teamd runs it"
+
+@test "the teamd line passes when target/release/teamd is not older than its sources and the service runs it" {
   built
   run_bin -0 team-doctor
-  assert_equal "$output" "PASS teamd: target/release/teamd is not older than its sources"
+  assert_equal "$output" "$pass"
+  assert_equal "$(cat "$CODE_CHECKOUT/target/release/calls")" "TEAM_HOME=$TEAM_HOME service status --json"
   # Whatever TEAM_TEAMD names: the line is the code checkout's binary.
   TEAM_TEAMD=/nowhere/teamd run_bin -0 team-doctor
+  assert_equal "$output" "$pass"
+}
+
+@test "on Linux the teamd line fails when agent-team-teamd is not installed, not active, or runs an older teamd, naming teamd service ensure" {
+  built
+  service_is '{"installed":false,"active":false,"main_pid":null,"since":null,"unit_current":false,"binary_current":null,"current":false}'
+  run_bin -1 team-doctor
+  assert_equal "$output" "FAIL teamd: the user service agent-team-teamd is not installed; fix: $ensure"
+  service_is '{"installed":true,"active":false,"main_pid":null,"since":null,"unit_current":true,"binary_current":null,"current":false}'
+  run_bin -1 team-doctor
+  assert_equal "$output" "FAIL teamd: the user service agent-team-teamd is not active; fix: $ensure"
+  service_is '{"installed":true,"active":true,"main_pid":4242,"since":"2026-12-03T09:00:00Z","unit_current":true,"binary_current":false,"current":false}'
+  run_bin -1 team-doctor
+  assert_equal "$output" "FAIL teamd: the user service agent-team-teamd runs a teamd older than target/release/teamd (pid 4242 since 2026-12-03T09:00:00Z); fix: $ensure"
+  touch "$CODE_CHECKOUT/target/release/status-fails"
+  run_bin -1 team-doctor
+  assert_equal "$output" "FAIL teamd: cannot read the user service agent-team-teamd: teamd: systemctl --user show agent-team-teamd failed: Failed to connect to user scope bus via local transport: No such file or directory; fix: $ensure"
+  # The code checkout under HOME is named by ~, as on a machine.
+  mv "$CODE_CHECKOUT" "$HOME/agent-team"
+  CODE_CHECKOUT=$HOME/agent-team run_bin -1 team-doctor
+  assert_equal "$output" "FAIL teamd: cannot read the user service agent-team-teamd: teamd: systemctl --user show agent-team-teamd failed: Failed to connect to user scope bus via local transport: No such file or directory; fix: ~/agent-team/target/release/teamd service ensure"
+}
+
+@test "on macOS the teamd line reads no service, until step 7 gives teamd one there" {
+  built
+  on_macos
+  tools_at macos
+  service_is '{"installed":false,"active":false,"main_pid":null,"since":null,"unit_current":false,"binary_current":null,"current":false}'
+  run_bin -0 team-doctor
   assert_equal "$output" "PASS teamd: target/release/teamd is not older than its sources"
+  [[ ! -e $CODE_CHECKOUT/target/release/calls ]]
+}
+
+@test "a stale teamd fails on its build alone, reading no service" {
+  built
+  touch -d '30 minutes ago' "$CODE_CHECKOUT/Cargo.lock"
+  service_is '{"installed":false,"active":false,"main_pid":null,"since":null,"unit_current":false,"binary_current":null,"current":false}'
+  run_bin -1 team-doctor
+  assert_equal "$output" "FAIL teamd: target/release/teamd is older than Cargo.lock; fix: $fix"
+  [[ ! -e $CODE_CHECKOUT/target/release/calls ]]
 }
 
 # wall-clock: freshness compares file times, which a test sets through touch -d from the moved

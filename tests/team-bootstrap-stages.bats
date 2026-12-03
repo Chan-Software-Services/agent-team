@@ -114,9 +114,10 @@ tools: running: add ~/.cargo/bin to PATH in ~/.bashrc"
 rustup toolchain install in $CODE_CHECKOUT
 rustup default $channel"
   grep -qxF 'export PATH="$HOME/.cargo/bin:$PATH" # team-bootstrap' "$HOME/.bashrc"
-  # The teamd stage's build, which its own test covers.
+  # The teamd stage's build and service, which its own test covers.
   mkdir -p "$CODE_CHECKOUT/target/release"
-  printf '#!/bin/sh\n' >"$CODE_CHECKOUT/target/release/teamd"
+  printf '#!/bin/sh\necho %s\n' "'{\"installed\":true,\"active\":true,\"binary_current\":true}'" >"$CODE_CHECKOUT/target/release/teamd"
+  chmod +x "$CODE_CHECKOUT/target/release/teamd"
   run_bin -0 team-bootstrap --stage check
   assert_equal "$(stage_lines check | tail -n1)" "summary: set up, and this machine holds the lease"
   # Once it is on PATH, the rc file gains no second line.
@@ -125,45 +126,88 @@ rustup default $channel"
   assert_equal "$(grep -c cargo "$HOME/.bashrc")" 1
 }
 
-@test "teamd: a failing teamd line builds it in the code checkout, a failed build stops the run, and a passing line or none is done" {
+@test "teamd: a failing teamd line builds it and ensures its service, a failing service alone is ensured, a failed build stops the run, and a passing line or none is done" {
   tools_at arch
   only_checks 036-teamd.sh
   cp "$REPO_ROOT/rust-toolchain.toml" "$CODE_CHECKOUT/"
   stub_command cargo
+  # The built teamd's service is installed and current once its ensure has run.
   stub_script cargo <<'SH'
 if [[ -e $STUB_FIXTURES/cargo-fails ]]; then
   echo "error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error" >&2
   exit 101
 fi
 mkdir -p target/release
-printf '#!/bin/sh\n' >target/release/teamd
+cat >target/release/teamd <<'TEAMD'
+#!/bin/sh
+echo "TEAM_HOME=$TEAM_HOME $*" >>"$STUB_CALLS/teamd.log"
+case $* in
+  'service ensure') touch "$STUB_FIXTURES/ensured"; echo "teamd installed and started as agent-team-teamd" ;;
+  'service status --json')
+    if [ -e "$STUB_FIXTURES/ensured" ]; then echo '{"installed":true,"active":true,"binary_current":true}'
+    else echo '{"installed":false,"active":false,"binary_current":null}'; fi ;;
+esac
+TEAMD
 chmod +x target/release/teamd
 echo "$PWD" >>"$STUB_CALLS/cargo.pwd"
 SH
   local build="cargo build --release --locked --bin teamd --bin team in $CODE_CHECKOUT"
+  local ensure="$CODE_CHECKOUT/target/release/teamd service ensure"
   run_bin -0 team-bootstrap --stage teamd --dry-run
-  assert_equal "$output" "teamd: would run: $build (target/release/teamd is not built)"
+  assert_equal "$output" "teamd: would run: $build (target/release/teamd is not built)
+teamd: would run: $ensure"
   assert_equal "$(stub_calls cargo)" ""
 
   run_bin -0 team-bootstrap --stage teamd
-  assert_equal "$output" "teamd: running: $build (target/release/teamd is not built)"
+  assert_equal "$output" "teamd: running: $build (target/release/teamd is not built)
+teamd: running: $ensure"
   assert_equal "$(stub_calls cargo)" '["build","--release","--locked","--bin","teamd","--bin","team","-q"]'
   assert_equal "$(cat "$STUB_CALLS/cargo.pwd")" "$CODE_CHECKOUT"
+  assert_equal "$(cat "$STUB_CALLS/teamd.log")" "TEAM_HOME=$TEAM_HOME service ensure"
   run_bin -0 team-bootstrap --stage teamd
-  assert_equal "$output" "teamd: done: target/release/teamd is not older than its sources"
+  assert_equal "$output" "teamd: done: target/release/teamd is not older than its sources, and agent-team-teamd runs it"
   assert_equal "$(stub_calls cargo | wc -l)" 1
 
-  # A source newer than the binary, and a build that fails: the run stops with the log's lines.
+  # A service that is not installed, its binary current: only the ensure runs.
+  rm "$STUB_FIXTURES/ensured" "$STUB_CALLS/teamd.log"
+  run_bin -0 team-bootstrap --stage teamd
+  assert_equal "$output" "teamd: running: $ensure (the user service agent-team-teamd is not installed)"
+  assert_equal "$(stub_calls cargo | wc -l)" 1
+  assert_equal "$(grep -c 'service ensure' "$STUB_CALLS/teamd.log")" 1
+
+  # A source newer than the binary, and a build that fails: the run stops with the log's lines,
+  # and no ensure runs.
+  : >"$STUB_CALLS/teamd.log"
   touch -d '+1 minute' "$CODE_CHECKOUT/rust-toolchain.toml"
   touch "$STUB_FIXTURES/cargo-fails"
   run_bin -1 team-bootstrap --stage teamd
   assert_contains "$output" "teamd: running: $build (target/release/teamd is older than rust-toolchain.toml)
 teamd: failed (exit 1): $build (target/release/teamd is older than rust-toolchain.toml); the last lines of ~/.local/state/agent-team/bootstrap.log:"
   assert_contains "$output" "cannot build teamd: error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error; the log: $CODE_CHECKOUT/target/teamd-build.log; run cargo build --release --locked --bin teamd in $CODE_CHECKOUT"
+  [[ $output != *"teamd: running: $ensure"* ]]
+  assert_equal "$(grep -c 'service ensure' "$STUB_CALLS/teamd.log")" 0
 
   rm "$CODE_CHECKOUT/rust-toolchain.toml"
   run_bin -0 team-bootstrap --stage teamd
   assert_equal "$output" "teamd: done: the code checkout has no rust-toolchain.toml, so no teamd to build"
+}
+
+@test "teamd: on macOS the stage builds teamd and ensures no service" {
+  on_macos
+  tools_at macos
+  only_checks 036-teamd.sh
+  cp "$REPO_ROOT/rust-toolchain.toml" "$CODE_CHECKOUT/"
+  stub_command cargo
+  stub_script cargo <<'SH'
+mkdir -p target/release
+printf '#!/bin/sh\necho "$*" >>"$STUB_CALLS/teamd.log"\n' >target/release/teamd
+chmod +x target/release/teamd
+SH
+  run_bin -0 team-bootstrap --stage teamd
+  assert_equal "$output" "teamd: running: cargo build --release --locked --bin teamd --bin team in $CODE_CHECKOUT (target/release/teamd is not built)"
+  run_bin -0 team-bootstrap --stage teamd
+  assert_equal "$output" "teamd: done: target/release/teamd is not older than its sources"
+  [[ ! -e $STUB_CALLS/teamd.log ]]
 }
 
 @test "tools: rustup with no default toolchain gets rust-toolchain.toml's channel as its default, and a default already set is left" {

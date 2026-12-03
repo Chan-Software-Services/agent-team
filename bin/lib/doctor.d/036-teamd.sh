@@ -1,8 +1,13 @@
 # teamd        The code checkout's target/release/teamd, the binary the scripts run
-#               (bin/lib/teamd.sh): it passes when it is built and not older than any of its
-#               sources (crates/, Cargo.toml, Cargo.lock, rust-toolchain.toml and
-#               bin/lib/repo-moves.json), and fails when it is missing or older than one, naming
-#               which, the fix `cd <code checkout> && cargo build --release --locked --bin teamd`.
+#               (bin/lib/teamd.sh): it fails when it is missing or older than any of its sources
+#               (crates/, Cargo.toml, Cargo.lock, rust-toolchain.toml and
+#               bin/lib/repo-moves.json), naming which, the fix
+#               `cd <code checkout> && cargo build --release --locked --bin teamd`. Built and
+#               current, on Linux it reads the user service agent-team-teamd with that binary's
+#               teamd service status --json, and fails when the service is not installed, not
+#               active, or runs a teamd older than the binary, or when its status cannot be read,
+#               the fix `<code checkout>/target/release/teamd service ensure`; it passes when the
+#               service runs it. macOS reads no service until teamd has one there (step 7).
 #               It never builds, and TEAM_TEAMD does not change it. No line without a
 #               rust-toolchain.toml, as the toolchain's own line.
 # shellcheck shell=bash
@@ -10,9 +15,24 @@
 
 teamd_code=$(dirname "$bin")
 if [[ -f $teamd_code/rust-toolchain.toml ]]; then
+  teamd_fresh="target/release/teamd is not older than its sources"
+  teamd_ensure="$(tilde "$teamd_code")/target/release/teamd service ensure"
+  teamd_err=$(team_mktemp)
   if teamd_why=$(teamd_stale); then
     report teamd FAIL "$teamd_why" "cd $(tilde "$teamd_code") && cargo build --release --locked --bin teamd"
+  elif [[ $(uname -s) != Linux ]]; then
+    report teamd PASS "$teamd_fresh"
+  elif ! teamd_status=$(TEAM_HOME=${TEAM_HOME:-} "$teamd_code/target/release/teamd" service status --json 2>"$teamd_err" 3>&-); then
+    report teamd FAIL "cannot read the user service agent-team-teamd: $(grep . "$teamd_err" | tail -n 1 || echo "teamd service status failed and said nothing")" "$teamd_ensure"
   else
-    report teamd PASS "target/release/teamd is not older than its sources"
+    teamd_why=$(jq -er 'if .installed != true then "is not installed"
+      elif .active != true then "is not active"
+      elif .binary_current == false then "runs a teamd older than target/release/teamd (pid \(.main_pid // "?") since \(.since // "?"))"
+      else "" end' <<<"$teamd_status" 2>/dev/null) || teamd_why="is unknown: teamd service status --json printed no status"
+    if [[ -n $teamd_why ]]; then
+      report teamd FAIL "the user service agent-team-teamd $teamd_why" "$teamd_ensure"
+    else
+      report teamd PASS "$teamd_fresh, and agent-team-teamd runs it"
+    fi
   fi
 fi
