@@ -736,39 +736,11 @@ fi
 task_events_once
 # A reviewer's verdict on a project whose agent-review the reviewer App posts is taken only from the
 # session of the latest reviewer launch in the verdict's project (message_app_sender in
-# bin/lib/messages.jq). pr_project: the project of the PR a DONE pass names, by the task's pr
-# event of that URL when it names one, else the registered project of the URL's repo, or nothing.
-# apps: the task's projects that own_bar gives the App, of the project of each of its pr events
-# (by its project, else the registered project of its URL's repo), whose PR team-next posts the
-# check for, of each of its reviewer launches, and pr_project.
+# bin/lib/messages.jq), by the facts verdict_facts gives in bin/lib/team.sh.
 apps='[]' pr_project=''
 if [[ $message =~ ^[[:space:]]*T[0-9]+[[:space:]]+DONE[[:space:]]+(pass|findings)[[:space:]]+([^[:space:]]+) ]]; then
-  target=${BASH_REMATCH[2]%/}
-  if [[ ${BASH_REMATCH[1]} == pass && $target =~ ^https://github\.com/([^/]+/[^/]+)/pull/[0-9]+$ ]]; then
-    repo=${BASH_REMATCH[1]}
-    pr_project=$(jq -r --arg url "$target" '[.[] | select(.event == "pr" and (.url | strings | rtrimstr("/")) == $url)
-      | .project | strings] | last // empty' <<<"$TASK_EVENTS")
-    if [[ -z $pr_project ]]; then
-      pr_project=$(team_project --find repo "$repo") || exit 1
-      pr_project=${pr_project%%$'\n'*}
-    fi
-  fi
-  declare -A seen_project=()
-  while IFS= read -r reviewed_in; do
-    if [[ $reviewed_in == repo:* ]]; then
-      reviewed_in=$(team_project --find repo "${reviewed_in#repo:}") || exit 1
-      reviewed_in=${reviewed_in%%$'\n'*}
-    fi
-    [[ -n $reviewed_in && -z ${seen_project[$reviewed_in]:-} ]] || continue
-    seen_project[$reviewed_in]=1
-    bar=$(own_bar "$reviewed_in") || exit 1
-    if [[ $(jq -r '.app? // empty' <<<"$bar") ]]; then
-      apps=$(jq -c --arg p "$reviewed_in" '. + [$p]' <<<"$apps")
-    fi
-  done < <(jq -r '(.[] | select(.event == "pr") | .project // (.url | strings
-      | capture("^https://github\\.com/(?<repo>[^/]+/[^/]+)/pull/").repo | "repo:\(.)") // empty),
-    (.[] | select(.event == "launch" and .role == "reviewer") | .project // empty), $named' \
-    --arg named "$pr_project" <<<"$TASK_EVENTS")
+  facts=$(verdict_facts "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" <<<"$TASK_EVENTS") || exit 1
+  json_vars apps=.apps pr_project=.pr_project <<<"$facts"
 fi
 parsed=$(jq -L "$TEAM_LIB" -c --arg task "$task" --arg message "$message" --arg from "$from" \
   --arg sent_back "$sent_back" --arg relay "$relay" --argjson apps "$apps" --arg pr_project "$pr_project" \
