@@ -225,7 +225,7 @@ TABLE
     '[{"project":"string","discord_message":"id","discord_channel":"id"},{"project":"string","discord_message":"id","discord_channel":"id"}]'
   assert_equal "$(jq -c '[.kinds["merge-default-withdrawn", "merge-default-restored"] | [.required, .push]]' "$CONTRACT")" \
     '[[{"scope":"string","discord_message":"id","discord_channel":"id"},true],[{"scope":"string","discord_message":"id","discord_channel":"id"},true]]'
-  assert_equal "$(jq -c '.kinds.review.optional' "$CONTRACT")" '{"agent_review":"string","sent_back":"numbers","findings":"object","change":"numbers","before":"numbers","guarded":"array","widening":"numbers","memory":"string"}'
+  assert_equal "$(jq -c '.kinds.review.optional' "$CONTRACT")" '{"agent_review":"string","sent_back":"numbers","findings":"object","change":"numbers","before":"numbers","design":"numbers","guarded":"array","widening":"numbers","memory":"string"}'
   assert_equal "$(jq -c '.kinds.merged.optional.approval' "$CONTRACT")" '["head","default","plan","standing"]'
   assert_equal "$(jq -c '.kinds.walk.required.state' "$CONTRACT")" '["on","off"]'
   assert_equal "$(jq -c '[.kinds.ci | .required.outcome, .optional]' "$CONTRACT")" '[["passed","failed","infrastructure","pending"],{"failed":"array","look":"boolean"}]'
@@ -262,7 +262,7 @@ TABLE
     }
   done
   grep -Eq '^  opened +team-open +project, path, type, title, branch, base, base_sha, worktree; optional story, builder_model, discord_message \(id\), discord_channel \(id\)  \(story is the backlog story .*team-merge marks done; builder_model is the task.s builder model, .*default .*; discord_message and discord_channel, on a task of the path topic alone, are Daniel.s message asking for the topic .*\)$' <<<"$output"
-  grep -Eq '^  review +team-log +verdict \(pass\|findings\), head; optional agent_review, sent_back \(list of whole numbers\), findings \(object\), change \(list of whole numbers\), before \(list of whole numbers\), guarded \(list\), widening \(list of whole numbers\), memory  \(verdict: findings whenever sent_back names a finding, whatever the reviewer.s word, .*sent_back: the numbers of the findings sent back .*findings: the count of each kind.*change: the numbers of the plain notes on lines the PR adds or changes.*before: the numbers of the plain notes .*guarded: the guarded areas.*widening: the numbers of the new findings that sit in what the last fix added for an earlier finding, so reverting that fix would end them, as a rereview marks them; empty for none; memory: the file in the task directory of the memories.*\)$' <<<"$output"
+  grep -Eq '^  review +team-log +verdict \(pass\|findings\), head; optional agent_review, sent_back \(list of whole numbers\), findings \(object\), change \(list of whole numbers\), before \(list of whole numbers\), design \(list of whole numbers\), guarded \(list\), widening \(list of whole numbers\), memory  \(verdict: findings whenever sent_back names a finding, whatever the reviewer.s word, .*sent_back: the numbers of the findings sent back .*findings: the count of each kind.*change: the numbers of the plain notes on lines the PR adds or changes.*before: the numbers of the plain notes .*design: the numbers of the plain notes that name a design smell, each in change or before, queued for the architecture review and never sent back; empty or absent for none; guarded: the guarded areas.*widening: the numbers of the new findings that sit in what the last fix added for an earlier finding, so reverting that fix would end them, as a rereview marks them; empty for none; memory: the file in the task directory of the memories.*\)$' <<<"$output"
   local retired
   for retired in merge-preapproved merge-preapproval-withdrawn merge-standing merge-standing-withdrawn; do
     grep -Eq "^  $retired +team-log +.*; pushed at once  \\(Retired \\(T276\\): .*team-log refuses a new one.*\\)$" <<<"$output"
@@ -1608,6 +1608,51 @@ null
   assert_equal "$(logged_after 2 | wc -l)" "4"
 }
 
+@test "a review names its design notes as distinct numbers above 0, each a plain note change or before lists, never sent back" {
+  opened_task T14
+  local counts='"blocking": 1, "correctness": 0, "security": 0, "real-data": 0'
+  local notes="findings={$counts, \"note-change\": 2, \"note-before\": 1}"
+  # A design note of either scope, none, and no list at all, which reads as none.
+  run_bin -0 team-log T14 review verdict=findings head=a1b2c3d "$notes" change=3,5 before=7 design=5,7 sent_back=1
+  run_bin -0 team-log T14 review verdict=findings head=e4f5a6b "$notes" change=3,5 before=7 design=none sent_back=1,3
+  run_bin -0 team-log T14 review verdict=findings head=e4f5a6b "$notes" change=3,5 before=7 sent_back=1
+  assert_equal "$(logged_after 2 | jq -c 'select(.event == "review") | .design')" '[5,7]
+[]
+null'
+  run_bin -0 team-log --check
+
+  # The list's shape.
+  run_bin -1 team-log T14 review verdict=findings head=a1b2c3d "$notes" change=3,5 before=7 design=0
+  assert_equal "$output" "team-log: design lists the numbers of the plain notes that name a design smell, each a whole number above 0, once:
+  0: not a finding number"
+  run_bin -1 team-log T14 review verdict=findings head=a1b2c3d "$notes" change=3,5 before=7 design=5,5
+  assert_equal "$output" "team-log: design lists the numbers of the plain notes that name a design smell, each a whole number above 0, once:
+  5: listed twice"
+  run_bin -1 team-log T14 review verdict=findings head=a1b2c3d design=x
+  assert_equal "$output" "team-log: design: x is not a whole number"
+  # A design note is a plain note of one scope, so change or before lists it.
+  run_bin -1 team-log T14 review verdict=findings head=a1b2c3d "$notes" change=3,5 before=7 design=2 sent_back=1
+  assert_equal "$output" "team-log: design names note 2, which neither change nor before lists: a design note is a plain note of one scope"
+  run_bin -1 team-log T14 review verdict=findings head=a1b2c3d sent_back=2 design=1,4
+  assert_equal "$output" "team-log: design names notes 1 and 4, which neither change nor before lists: a design note is a plain note of one scope"
+  # A design note goes to the architecture review, never back to the builder.
+  run_bin -1 team-log T14 review verdict=findings head=a1b2c3d "$notes" change=3,5 before=7 design=3,5 sent_back=1,3
+  assert_equal "$output" "team-log: sent_back names design note 3: a design note goes to the architecture review, never back to the builder"
+  run_bin -1 team-log T14 review verdict=findings head=a1b2c3d "$notes" change=3,5 before=7 design=3,5 sent_back=1,3,5
+  assert_equal "$output" "team-log: sent_back names design notes 3 and 5: a design note goes to the architecture review, never back to the builder"
+  assert_equal "$(logged_after 2 | wc -l)" "3"
+}
+
+@test "queued_notes marks each queued note of a logged review by whether it is a design note" {
+  opened_task T14
+  local notes='findings={"blocking": 1, "correctness": 0, "security": 0, "real-data": 0, "note-change": 2, "note-before": 1}'
+  run_bin -0 team-log T14 review verdict=findings head=a1b2c3d "$notes" change=3,5 before=7 design=5,7 sent_back=1,3
+  run_bin -0 team-log T14 review verdict=findings head=e4f5a6b "$notes" change=3,5 before=7 sent_back=1
+  assert_equal "$(logged_after 2 | jq -L "$REPO_ROOT/bin/lib" -c 'include "ledger"; select(.event == "review") | [queued_notes]')" \
+    '[{"n":5,"scope":"change","design":true},{"n":7,"scope":"before","design":true}]
+[{"n":3,"scope":"change","design":false},{"n":5,"scope":"change","design":false},{"n":7,"scope":"before","design":false}]'
+}
+
 @test "an answered naming a Discord message is refused, naming team-answer, in both forms; one with no message is logged" {
   open_t7
   # team-answer reads the message from Discord and checks it is Daniel's, so a logged message id
@@ -2443,6 +2488,35 @@ $(carried 07 "$HEAD_B")
     --from-message "T7 DONE findings .scratch/task/review.md findings=blocking:1,correctness:0,security:0,real-data:0,note-change:0,note-before:1 before=2 guarded=none widening=2" --sent-back 1
 }
 
+@test "--from-message logs a DONE's design= on its review, none as an empty list, and no field when the message has none" {
+  open_t7
+  launched T7 builder b0000001
+  launched T7 reviewer c0000001 brief-review
+  brief_record T7 brief-review "{\"pr\": \"$URL\", \"head\": \"$HEAD_A\"}"
+  local counts='blocking:0,correctness:0,security:0,real-data:0,note-change:2,note-before:1'
+  local logged='"findings":{"blocking":0,"correctness":0,"security":0,"real-data":0,"note-change":2,"note-before":1},"change":[3,5],"before":[7]'
+  # templates/briefs/review/direct-pr.md: `... before=<...> design=<the design notes' numbers, comma-separated, or none> guarded=<...>`
+  logs_events "{\"task\":\"T7\",\"event\":\"review\",\"verdict\":\"pass\",\"head\":\"$HEAD_A\",$logged,\"design\":[5,7],\"guarded\":[]}
+{\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000001\"}" \
+    --from-message "T7 DONE pass $URL findings=$counts change=3,5 before=7 design=5,7 guarded=none"
+  launched T7 reviewer c0000002 brief-review
+  logs_events "{\"task\":\"T7\",\"event\":\"review\",\"verdict\":\"pass\",\"head\":\"$HEAD_A\",$logged,\"design\":[],\"guarded\":[]}
+{\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000002\"}" \
+    --from-message "T7 DONE pass $URL findings=$counts change=3,5 before=7 design=none guarded=none"
+  # A reviewer launched before design= existed sends none, and is logged as before, with no field.
+  launched T7 reviewer c0000003 brief-review
+  logs_events "{\"task\":\"T7\",\"event\":\"review\",\"verdict\":\"pass\",\"head\":\"$HEAD_A\",$logged,\"guarded\":[]}
+{\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000003\"}" \
+    --from-message "T7 DONE pass $URL findings=$counts change=3,5 before=7 guarded=none"
+  check_passes_unchained
+  # The review's own checks hold on a message too, logging nothing.
+  launched T7 reviewer c0000004 brief-review
+  refuses_message "team-log: design names note 4, which neither change nor before lists: a design note is a plain note of one scope" \
+    --from-message "T7 DONE pass $URL findings=$counts change=3,5 before=7 design=4 guarded=none"
+  refuses_message "team-log: sent_back names design note 5: a design note goes to the architecture review, never back to the builder" \
+    --from-message "T7 DONE findings .scratch/task/review.md findings=${counts/blocking:0/blocking:1} change=3,5 before=7 design=5 guarded=none" --sent-back 1,5
+}
+
 @test "a pass that sends findings back is logged as findings, by hand and from a message, and one that sends none stays a pass" {
   open_t7
   launched T7 builder b0000001
@@ -2730,7 +2804,7 @@ ticket_launched() {
   refuses_message "team-log: the message is for T8, not T7" --from-message 'T8 DONE 01 a1b2c3d x'
   refuses_message "team-log: a worker's message starts with its task, T7, then its kind; got 'DONE 01 a1b2c3d x'" \
     --from-message 'DONE 01 a1b2c3d x'
-  local forms="QUESTION <text>, BLOCKED <what> <why>, BLOCKED <what> <why>; took its allowed way [<way>], NEED toolkit <name>, PAUSED <why>, PR <full url> [merged <base> conflicts: <files or none>], DONE <NN> <sha>... <line>, DONE review-ready <sha>, DONE merged <base> <sha> conflicts: <files or none>, DONE pass <PR url or head> findings=<kind:n,...> [change=<list>] [before=<list>] guarded=<list> [widening=<list>] [memory=<path>], DONE findings <path> findings=<kind:n,...> [change=<list>] [before=<list>] guarded=<list> [widening=<list>] [memory=<path>], DONE gate <key=value>..., DONE <report>, FAILED <why>, INJECTION <where> <what it asked>"
+  local forms="QUESTION <text>, BLOCKED <what> <why>, BLOCKED <what> <why>; took its allowed way [<way>], NEED toolkit <name>, PAUSED <why>, PR <full url> [merged <base> conflicts: <files or none>], DONE <NN> <sha>... <line>, DONE review-ready <sha>, DONE merged <base> <sha> conflicts: <files or none>, DONE pass <PR url or head> findings=<kind:n,...> [change=<list>] [before=<list>] [design=<list>] guarded=<list> [widening=<list>] [memory=<path>], DONE findings <path> findings=<kind:n,...> [change=<list>] [before=<list>] [design=<list>] guarded=<list> [widening=<list>] [memory=<path>], DONE gate <key=value>..., DONE <report>, FAILED <why>, INJECTION <where> <what it asked>"
   refuses_message "team-log: cannot read 'T7 HELLO there': expected one of $forms" --from-message 'T7 HELLO there'
   refuses_message "team-log: cannot read 'T7 QUESTION': expected one of $forms" --from-message 'T7 QUESTION'
   # Malformed parts of a review, each named.
@@ -2738,7 +2812,7 @@ ticket_launched() {
   assert_contains "$output" "findings holds the count of each finding kind"
   refuses_message "team-log: findings: blocking is not a key:value pair" \
     --from-message 'T7 DONE pass a1b2c3d findings=blocking,correctness:1 guarded=none'
-  refuses_message "team-log: DONE pass takes findings=<kind:n,...>, change=<list>, before=<list>, guarded=<list>, widening=<list> and memory=<path>, got bogus" \
+  refuses_message "team-log: DONE pass takes findings=<kind:n,...>, change=<list>, before=<list>, design=<list>, guarded=<list>, widening=<list> and memory=<path>, got bogus" \
     --from-message 'T7 DONE pass a1b2c3d findings=blocking:0,correctness:0,security:0,real-data:0,note-change:0,note-before:0 guarded=none bogus=1'
   refuses_message "team-log: DONE pass needs findings= and guarded=" \
     --from-message 'T7 DONE pass a1b2c3d guarded=none'

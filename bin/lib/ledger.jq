@@ -111,14 +111,17 @@ def review_sent_back:
   if .event == "review" and .verdict == "pass" and (.sent_back | type) == "array" and .sent_back != []
   then .verdict = "findings" else . end;
 
-# The notes a logged review queues for its task's review-notes follow-up, each {n, scope}, as a
-# stream: its change numbers, then its before ones, less its sent_back, which a pass has none of.
-# team-next runs team-queue notes for a review with any, which records them.
+# The notes a logged review queues for its task's review-notes follow-up, each {n, scope, design},
+# as a stream: its change numbers, then its before ones, less its sent_back, which a pass has none
+# of; design is true for a note its design lists, one that names a design smell, for the
+# architecture review. team-next runs team-queue notes for a review with any, which records them.
 def queued_notes:
   def numbered($scope): arrays | .[] | tonumber? | {n: ., $scope};
   [.sent_back | numbered("") | .n] as $back
+  | [.design | numbered("") | .n] as $design
   | (.change | numbered("change")), (.before | numbered("before"))
-  | select(.n | IN($back[]) | not);
+  | select(.n | IN($back[]) | not)
+  | .design = (.n | IN($design[]));
 
 # The shapes team-log holds beyond the contract's types, each *_problems def yielding
 # "<value>: <problem>" lines.

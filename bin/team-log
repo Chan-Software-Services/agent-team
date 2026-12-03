@@ -84,15 +84,19 @@
 # PR adds or changes, and its before, those of its plain notes on code the PR did not change, are
 # distinct whole numbers above 0, none in both, each list required when findings counts a note of
 # its kind, as many as it counts, and a sent_back naming a before one is refused, since such a note
-# is queued, never sent back. A review whose findings count no blocking, correctness, security or
-# real-data finding counts only plain notes, so it passes, its notes queued as the task's
-# review-notes follow-up: a sent_back naming any number is refused, and so is a verdict of
-# findings, which is never rewritten to pass, since a status its reviewer set itself would still
-# read failed. A review's widening, the numbers of a rereview's new findings in what the last fix
-# added, distinct whole numbers above 0 too, is refused naming any before lists, since a before note
-# is on code the PR did not change, and may name a finding sent_back does not. A park (waiting,
-# blocked, paused, held) carries a cause, one bin/lib/lifecycle.json's causes give its kind, and a
-# cause= given is kept: a held is daniel-hold, Daniel's hold, and is refused without discord_message
+# is queued, never sent back. Its design, the numbers of the plain notes that name a design smell,
+# distinct whole numbers above 0 too, is refused naming one neither change nor before lists ("a
+# design note is a plain note of one scope"), and a sent_back naming one ("a design note goes to the
+# architecture review, never back to the builder"); a review with no design names none. A review
+# whose findings count no blocking, correctness, security or real-data finding counts only plain
+# notes, so it passes, its notes queued as the task's review-notes follow-up: a sent_back naming
+# any number is refused, and so is a verdict of findings, which is never rewritten to pass, since a
+# status its reviewer set itself would still read failed. A review's widening, the numbers of a
+# rereview's new findings in what the last fix added, distinct whole numbers above 0 too, is
+# refused naming any before lists, since a before note is on code the PR did not change, and may
+# name a finding sent_back does not. A park (waiting, blocked, paused, held) carries a cause, one
+# bin/lib/lifecycle.json's causes give its kind, and a cause= given is kept: a held is
+# daniel-hold, Daniel's hold, and is refused without discord_message
 # ("a held is Daniel's hold, and needs discord_message, the id of Daniel's message saying so"); a
 # waiting on=Daniel (any case) is daniel, on anyone else outside (ask is an asked's own wait, which
 # it parks itself); a blocked on=T<m> is task, any other worker (denial, for a denial that stops the
@@ -151,10 +155,11 @@
 # the shas of 7 to 40 hex digits, note the line) and the builder's done; DONE review-ready <sha> and
 # DONE merged <base> <sha> conflicts: <files or none> the builder's done, report the rest;
 # DONE pass <PR url or head> and DONE findings <path>, each followed by findings=, change=, before=,
-# guarded=, on a rereview widening=, and, when the reviewer added a memory, memory= as team-log
-# takes them, a review and the reviewer's done, either taking --sent-back's list as sent_back (a
-# pass's being the findings that go back before the merge, which make it a findings review, as
-# above; no other message takes it);
+# design= (absent from a reviewer launched before it, logged with no design), guarded=, on a
+# rereview widening=, and, when the reviewer added a memory, memory= as team-log takes them, a
+# review and the reviewer's done, either taking --sent-back's list as sent_back (a pass's being the
+# findings that go back before the merge, which make it a findings review, as above; no other
+# message takes it);
 # DONE gate <key=value>... a gate-run;
 # any other DONE the sender's done, report the rest. An ops session's DONE, whatever its first word
 # when --from names that session, and its QUESTION, whose text may hold production data, log its
@@ -547,8 +552,8 @@ if [[ $event == branch-renamed && -n ${seen[project]:-} && -n ${seen[branch]:-} 
     die "$branch is not a branch name git takes (git check-ref-format --branch)"
 fi
 
-# A review's finding counts, note lists, widening findings and guarded areas, as the reviewer's
-# DONE gives them, and what its counts let it send back.
+# A review's finding counts, note lists, design notes, widening findings and guarded areas, as the
+# reviewer's DONE gives them, and what its counts let it send back.
 if [[ $event == review ]]; then
   problem=$(ledger_jq '
     def listed: (.[:-1] | join(", ")) + " and " + last;
@@ -561,6 +566,7 @@ if [[ $event == review ]]; then
     | $line.sent_back as $s
     | $line.guarded as $g
     | $line.widening as $w
+    | $line.design as $d
     | (if ($f | type) == "object" then [$f | findings_problems] == [] else false end) as $f_ok
     | (if ($c | type) == "array" then [$c | finding_numbers_problems] == [] else false end) as $c_ok
     | (if ($b | type) == "array" then [$b | finding_numbers_problems] == [] else false end) as $b_ok
@@ -594,6 +600,14 @@ if [[ $event == review ]]; then
             | "a review that counts only plain notes passes: its notes are queued as the task'"'"'s review-notes follow-up, never sent back"),
           (select($word == "findings")
             | "\($task)'"'"'s review counts no blocking, correctness, security or real-data finding, so it is a pass: ask the reviewer to send DONE pass (and, where it sets agent-review itself, success)")),
+      # A design note is a plain note of one scope, queued for the architecture review, never sent back.
+      ($d | arrays | [finding_numbers_problems] | select(. != [])
+        | "design lists the numbers of the plain notes that name a design smell, each a whole number above 0, once:" + lines),
+      ($d | arrays | [finding_numbers_problems] | select(. == []) | [($c, $b) | arrays | .[]] as $plain
+        | [$d[] | select(IN($plain[]) | not)] | unique | select(. != [])
+        | "design names note\(if length == 1 then "" else "s" end) \(numbered), which neither change nor before lists: a design note is a plain note of one scope"),
+      (select(($d | type) == "array" and ($s | type) == "array") | [$s[] | select(IN($d[]))] | unique | select(. != [])
+        | "sent_back names design note\(if length == 1 then "" else "s" end) \(numbered): a design note goes to the architecture review, never back to the builder"),
       ($w | arrays | [finding_numbers_problems] | select(. != [])
         | "widening lists the numbers of the findings in what the last fix added, each a whole number above 0, once:" + lines),
       also_before("widening"; $w),
