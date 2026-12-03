@@ -4,20 +4,28 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use team_clock::{Clock, SystemClock};
-use team_core::reports::outbox::{self, Handling, event_line, recorded, refused, waiting};
+use team_core::reports::outbox::{
+    self, Handling, Review, event_line, recorded, refused, reviewed, waiting,
+};
+use team_core::reports::reviewer::{self, Facts, Reviewed};
 use team_core::writer::Request;
-use team_model::error::{Class, Error};
-use team_model::report::{self, Verdict, report_path, verdict_path};
+use team_model::error::{Class, Error, Reason};
+use team_model::ids::TaskId;
+use team_model::report::{self, ReviewVerdict, ReviewWord, Verdict, report_path, verdict_path};
 use team_model::session::TaskSession;
 use team_platform::watch::Watch;
+use team_platform::{ProcessSpec, Stdio};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::serve::{Job, SharedPlatform, Snapshot};
+use teamd::service;
 
 pub const WRITER: &str = "teamd";
 const TICK: Duration = Duration::from_secs(1);
 const RESCAN: Duration = Duration::from_secs(10);
 const APPEND_WAIT: Duration = Duration::from_secs(30);
+const FACTS_WAIT: Duration = Duration::from_secs(60);
+const VERDICT_FACTS: &str = "bin/lib/verdict-facts";
 
 type Outboxes = BTreeMap<String, Vec<TaskSession>>;
 
@@ -28,11 +36,13 @@ pub async fn watch_outboxes(
     mut stopping: watch::Receiver<bool>,
 ) {
     let mut outboxes = Outboxes::new();
+    let mut all: Vec<TaskSession> = Vec::new();
     let mut watch = Watch::new(Vec::new(), TICK);
     let mut rescan = tokio::time::interval(RESCAN);
     let mut tick = tokio::time::interval(TICK);
     loop {
-        let now = outboxes_of(&snapshot.borrow_and_update().sessions);
+        all.clone_from(&snapshot.borrow_and_update().sessions);
+        let now = outboxes_of(&all);
         let mut due: Vec<String> = Vec::new();
         if now.keys().ne(outboxes.keys()) {
             watch = Watch::new(
@@ -65,7 +75,7 @@ pub async fn watch_outboxes(
             let Some(sessions) = outboxes.get(&worktree) else {
                 continue;
             };
-            if !handle_outbox(&platform, &jobs, &worktree, sessions).await {
+            if !handle_outbox(&platform, &jobs, &worktree, sessions, &all).await {
                 return;
             }
         }
@@ -92,6 +102,7 @@ async fn handle_outbox(
     jobs: &mpsc::Sender<Job>,
     worktree: &str,
     sessions: &[TaskSession],
+    all: &[TaskSession],
 ) -> bool {
     let directory = outbox_of(worktree);
     for id in waiting(&directory) {
@@ -114,10 +125,124 @@ async fn handle_outbox(
                 }
                 Appended::Stopped => return false,
             },
+            Handling::Review(held) => {
+                let Review {
+                    task,
+                    id,
+                    launch,
+                    verdict,
+                } = *held;
+                match review(platform, &task, &launch, &verdict, all).await {
+                    Ok(Err(problems)) => refused(task.as_str(), &id, problems),
+                    Err(error) => {
+                        tracing::warn!(
+                            "the verdict {id} in {worktree} waits for a later try: {error}"
+                        );
+                        continue;
+                    }
+                    Ok(Ok(done)) => match append(jobs, &id, &done.events).await {
+                        Appended::Done => reviewed(&task, &id, done),
+                        Appended::Refused(error) => {
+                            refused(task.as_str(), &id, vec![error.to_string()])
+                        }
+                        Appended::Later(error) => {
+                            tracing::warn!(
+                                "the report {id} in {worktree} waits for a later try: {error}"
+                            );
+                            continue;
+                        }
+                        Appended::Stopped => return false,
+                    },
+                }
+            }
         };
         write_verdict(platform, &directory, &verdict);
     }
     true
+}
+
+async fn review(
+    platform: &SharedPlatform,
+    task: &TaskId,
+    launch: &TaskSession,
+    verdict: &ReviewVerdict,
+    all: &[TaskSession],
+) -> Result<Result<Reviewed, Vec<String>>, Error> {
+    let home = platform.team_home()?;
+    let word = match verdict.verdict {
+        ReviewWord::Pass => "pass",
+        ReviewWord::Findings => "findings",
+    };
+    let mut spec = ProcessSpec::new(service::code_dir().join(VERDICT_FACTS)).args([
+        task.as_str(),
+        word,
+        verdict.target.trim(),
+    ]);
+    spec.environment = vec![("TEAM_HOME".into(), home.clone().into_os_string())];
+    spec.stdin = Stdio::Null;
+    spec.stdout = Stdio::Capture;
+    spec.stderr = Stdio::Capture;
+    let running = Arc::clone(platform);
+    let finished = tokio::task::spawn_blocking(move || {
+        let child = running.spawn(&spec)?;
+        running.finish(child, Some(FACTS_WAIT))
+    })
+    .await
+    .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))))?;
+    let Some(status) = finished.status else {
+        return Err(Error::unavailable(Reason::CommandTimedOut {
+            command: format!("{VERDICT_FACTS} {} {word}", task.as_str()),
+            limit: FACTS_WAIT,
+        }));
+    };
+    if !status.success() {
+        let said = finished.stderr.trim();
+        return Ok(Err(vec![format!(
+            "the reviewer's facts on {} do not read: {said}",
+            task.as_str()
+        )]));
+    }
+    let read: FactsRead = match serde_json::from_str(&finished.stdout) {
+        Ok(read) => read,
+        Err(error) => {
+            return Ok(Err(vec![format!(
+                "the reviewer's facts on {} do not read: {error}",
+                task.as_str()
+            )]));
+        }
+    };
+    let heads = launch
+        .brief
+        .iter()
+        .filter(|brief| brief.starts_with("brief") && !brief.contains('/'))
+        .filter_map(|brief| {
+            let path = home
+                .join("tasks")
+                .join(task.as_str())
+                .join(format!("{brief}.json"));
+            let bytes = platform.read(&path).ok().flatten()?;
+            let record: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+            let head = record.pointer("/values/head")?.as_str()?.to_owned();
+            Some((brief.clone(), head))
+        })
+        .collect();
+    let facts = Facts {
+        reviewers: all
+            .iter()
+            .filter(|session| session.task == *task && session.role == "reviewer")
+            .cloned()
+            .collect(),
+        heads,
+        apps: read.apps,
+        pr_project: read.pr_project,
+    };
+    Ok(reviewer::verdict(launch, &facts, verdict))
+}
+
+#[derive(serde::Deserialize)]
+struct FactsRead {
+    apps: Vec<String>,
+    pr_project: String,
 }
 
 enum Appended {
