@@ -6,8 +6,13 @@ pub mod fake;
 pub mod files;
 pub mod lock;
 pub mod paths;
+pub mod process;
+pub mod service;
+pub mod socket;
+pub mod watch;
 
 use std::path::{Path, PathBuf};
+use std::process::ExitStatus;
 use std::time::Duration;
 
 use team_model::error::Error;
@@ -15,6 +20,10 @@ use team_model::error::Error;
 pub use capabilities::Capabilities;
 pub use lock::LockGuard;
 pub use paths::Environment;
+pub use process::{AFTER_TERMINATE, Child, Finished, ProcessSpec, Signal, Stdio};
+pub use service::{ServiceSpec, ServiceStatus};
+pub use socket::{Listener, Peer, UnixListener, UnixStream};
+pub use watch::Watch;
 
 pub trait Platform {
     fn team_home(&self) -> Result<PathBuf, Error>;
@@ -29,4 +38,22 @@ pub trait Platform {
     fn read_tail(&self, path: &Path, max: u64) -> Result<Option<Vec<u8>>, Error>;
     fn replace_atomically(&self, path: &Path, bytes: &[u8]) -> Result<(), Error>;
     fn capabilities(&self) -> Capabilities;
+    fn service_install(&self, spec: &ServiceSpec) -> Result<(), Error>;
+    fn service_uninstall(&self, name: &str) -> Result<(), Error>;
+    fn service_start(&self, name: &str) -> Result<(), Error>;
+    fn service_stop(&self, name: &str) -> Result<(), Error>;
+    fn service_restart(&self, name: &str) -> Result<(), Error>;
+    fn service_status(&self, name: &str) -> Result<ServiceStatus, Error>;
+    fn service_matches(&self, spec: &ServiceSpec) -> Result<bool, Error>;
+    fn service_environment(&self, name: &str) -> Result<Option<Vec<(String, String)>>, Error>;
+    fn listen(&self, path: &Path) -> Result<Listener, Error>;
+    fn peer(&self, stream: &UnixStream) -> Result<Peer, Error>;
+    fn spawn(&self, spec: &ProcessSpec) -> Result<Child, Error>;
+    fn signal(&self, child: &Child, signal: Signal) -> Result<(), Error>;
+    fn wait(&self, child: &mut Child, timeout: Duration) -> Result<Option<ExitStatus>, Error>;
+    fn reap(&self, child: Child) -> Result<ExitStatus, Error>;
+    fn finish(&self, child: Child, limit: Option<Duration>) -> Result<Finished, Error> {
+        process::finish(self, child, limit)
+    }
+    fn watch(&self, paths: &[PathBuf], interval: Duration) -> Result<Watch, Error>;
 }

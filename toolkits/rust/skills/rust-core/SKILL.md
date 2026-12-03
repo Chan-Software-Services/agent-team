@@ -32,10 +32,10 @@ A missing or wrong one is `team-doctor`'s line to report: quote its `tool` line 
 - Every command and subcommand of the workspace's binaries answers its help at a stated detail level, `brief` or `full`: `--help` (or `-h`, or `--help=brief`) answers `brief`, the default (one sentence saying what it does, one line for each form of its call, and a last line naming `--help=full`), and `--help=full` answers `full` (the brief text without that last line, then what each flag does, each exit code, what it reads and writes and what it refuses), so an agent reads a short summary first and the full text only when it needs it; either level goes to stdout with exit status 0, and any other level, an empty `--help=` included, is a malformed command line and exits 2.
 - `--help --json` and `--help=full --json` answer the `brief` and `full` levels, each as one JSON object with the keys `command` (a string, the words that call it with no path, such as `team drill record`), `detail` (`brief` or `full`), `summary` (a string, the sentence saying what it does), `usage` (a list of strings, one for each form of its call) and, at `full` alone, `text` (a string, what `full` adds), and a key may be added but never renamed, removed or given a new type or meaning, so whatever parses it keeps working.
 
-## 4. Not decided yet
+## 4. What is decided
 
-These are each a later step's spec's to settle: async or not, the command line parser, serialization, an error helper crate, logging.
-A session that needs one stops and asks with a `QUESTION` to the coordinator, naming the options, and writes none in by habit: no `tokio`, `clap`, `serde`, `thiserror`, `anyhow` or `tracing` until a ticket names it.
+Steps 2 and 3 settled the crates.io dependencies, in the root `[workspace.dependencies]`: serialization is `serde` and `serde_json`; the command line parser is `clap`; async is `tokio` on one thread with `hyper` over a Unix socket and no HTTP framework; logging is `tracing` to a daily file; JSON Schema is `schemars`; `rustix` is the two platform crates' alone; and no error helper crate, since an error is written by hand.
+A session that needs a crate or feature the workspace does not take stops and asks with a `QUESTION` to the coordinator, naming the options, and writes none in by habit.
 
 ## 5. Reading the real interface
 

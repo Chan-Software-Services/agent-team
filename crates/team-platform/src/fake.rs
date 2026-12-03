@@ -1,12 +1,21 @@
-use std::io::Write;
+use std::collections::BTreeMap;
+use std::io::{self, Write};
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Component, Path, PathBuf};
+use std::process::{Command, ExitStatus};
 use std::sync::{Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use team_model::error::{Error, FileAction, Reason};
 
 use crate::files::{self, unavailable};
-use crate::{Capabilities, Environment, LockGuard, Platform, lock};
+use crate::service::check_name;
+use crate::{
+    Capabilities, Child, Environment, Listener, LockGuard, Peer, Platform, ProcessSpec,
+    ServiceSpec, ServiceStatus, Signal, UnixStream, Watch, lock, process, socket,
+};
+
+const FIRST_FAKE_PID: u32 = 4_000_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Operation {
@@ -36,6 +45,68 @@ pub enum Operation {
         bytes: Vec<u8>,
     },
     Capabilities,
+    ServiceInstall {
+        spec: ServiceSpec,
+    },
+    ServiceUninstall {
+        name: String,
+    },
+    ServiceStart {
+        name: String,
+    },
+    ServiceStop {
+        name: String,
+    },
+    ServiceRestart {
+        name: String,
+    },
+    ServiceStatus {
+        name: String,
+    },
+    ServiceMatches {
+        spec: ServiceSpec,
+    },
+    ServiceEnvironment {
+        name: String,
+    },
+    Listen {
+        path: PathBuf,
+    },
+    Peer,
+    Spawn {
+        spec: ProcessSpec,
+    },
+    Signal {
+        pid: u32,
+        signal: Signal,
+    },
+    Wait {
+        pid: u32,
+        timeout: Duration,
+    },
+    Reap {
+        pid: u32,
+    },
+    Watch {
+        paths: Vec<PathBuf>,
+        interval: Duration,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FakeService {
+    pub spec: ServiceSpec,
+    pub status: ServiceStatus,
+}
+
+#[derive(Debug, Default)]
+struct Tables {
+    services: BTreeMap<String, FakeService>,
+    processes: Vec<(u32, ProcessSpec)>,
+    scripted: BTreeMap<PathBuf, i32>,
+    peer: Option<Peer>,
+    next_pid: u32,
+    read_tail_fails_after_append: bool,
 }
 
 #[derive(Debug)]
@@ -43,6 +114,7 @@ pub struct FakePlatform {
     root: PathBuf,
     environment: Environment,
     operations: Mutex<Vec<Operation>>,
+    tables: Mutex<Tables>,
 }
 
 impl FakePlatform {
@@ -55,6 +127,10 @@ impl FakePlatform {
             root: root.to_path_buf(),
             environment,
             operations: Mutex::new(Vec::new()),
+            tables: Mutex::new(Tables {
+                next_pid: FIRST_FAKE_PID,
+                ..Tables::default()
+            }),
         };
         fake.inside(&fake.environment.home)?;
         fake.inside(&fake.environment.runtime_dir())?;
@@ -86,6 +162,66 @@ impl FakePlatform {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    #[must_use]
+    pub fn services(&self) -> BTreeMap<String, FakeService> {
+        self.tables().services.clone()
+    }
+
+    #[must_use]
+    pub fn processes(&self) -> Vec<(u32, ProcessSpec)> {
+        self.tables().processes.clone()
+    }
+
+    pub fn script_exit(&self, program: &Path, code: i32) {
+        self.tables().scripted.insert(program.to_path_buf(), code);
+    }
+
+    pub fn set_peer(&self, peer: Option<Peer>) {
+        self.tables().peer = peer;
+    }
+
+    pub fn fail_next_read_tail_after_append(&self) {
+        self.tables().read_tail_fails_after_append = true;
+    }
+
+    pub fn socket_pair(&self) -> io::Result<(UnixStream, UnixStream)> {
+        tokio::runtime::Handle::try_current().map_err(io::Error::other)?;
+        UnixStream::pair()
+    }
+
+    fn tables(&self) -> std::sync::MutexGuard<'_, Tables> {
+        self.tables.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn with_service<T>(
+        &self,
+        name: &str,
+        change: impl FnOnce(&mut FakeService, &mut u32) -> T,
+    ) -> Result<T, Error> {
+        check_name(name)?;
+        let mut tables = self.tables();
+        let Tables {
+            services, next_pid, ..
+        } = &mut *tables;
+        let service = services
+            .get_mut(name)
+            .ok_or_else(|| Error::refused(Reason::ServiceNotInstalled(name.to_owned())))?;
+        Ok(change(service, next_pid))
+    }
+
+    fn read_tail_fails(&self) -> bool {
+        let appended = self
+            .operations()
+            .iter()
+            .any(|operation| matches!(operation, Operation::AppendLine { .. }));
+        let mut tables = self.tables();
+        let fails = appended && tables.read_tail_fails_after_append;
+        if fails {
+            tables.read_tail_fails_after_append = false;
+        }
+        fails
     }
 
     fn record(&self, operation: Operation) {
@@ -179,6 +315,13 @@ impl Platform for FakePlatform {
             max,
         });
         self.inside(path)?;
+        if self.read_tail_fails() {
+            return Err(unavailable(
+                FileAction::Read,
+                path,
+                &io::Error::other("the fake platform fails this read"),
+            ));
+        }
         files::read_tail(path, max)
     }
 
@@ -195,5 +338,199 @@ impl Platform for FakePlatform {
     fn capabilities(&self) -> Capabilities {
         self.record(Operation::Capabilities);
         Capabilities::ALL
+    }
+
+    fn service_install(&self, spec: &ServiceSpec) -> Result<(), Error> {
+        self.record(Operation::ServiceInstall { spec: spec.clone() });
+        check_name(&spec.name)?;
+        let mut tables = self.tables();
+        let status = tables.services.get(&spec.name).map_or(
+            ServiceStatus {
+                installed: true,
+                ..ServiceStatus::NOT_INSTALLED
+            },
+            |service| service.status,
+        );
+        tables.services.insert(
+            spec.name.clone(),
+            FakeService {
+                spec: spec.clone(),
+                status,
+            },
+        );
+        Ok(())
+    }
+
+    fn service_uninstall(&self, name: &str) -> Result<(), Error> {
+        self.record(Operation::ServiceUninstall {
+            name: name.to_owned(),
+        });
+        check_name(name)?;
+        self.tables().services.remove(name);
+        Ok(())
+    }
+
+    fn service_start(&self, name: &str) -> Result<(), Error> {
+        self.record(Operation::ServiceStart {
+            name: name.to_owned(),
+        });
+        self.with_service(name, |service, next_pid| {
+            if !service.status.active {
+                service.status = started(next_pid);
+            }
+        })
+    }
+
+    fn service_stop(&self, name: &str) -> Result<(), Error> {
+        self.record(Operation::ServiceStop {
+            name: name.to_owned(),
+        });
+        self.with_service(name, |service, _| {
+            service.status = ServiceStatus {
+                installed: true,
+                ..ServiceStatus::NOT_INSTALLED
+            };
+        })
+    }
+
+    fn service_restart(&self, name: &str) -> Result<(), Error> {
+        self.record(Operation::ServiceRestart {
+            name: name.to_owned(),
+        });
+        self.with_service(name, |service, next_pid| {
+            service.status = started(next_pid);
+        })
+    }
+
+    fn service_status(&self, name: &str) -> Result<ServiceStatus, Error> {
+        self.record(Operation::ServiceStatus {
+            name: name.to_owned(),
+        });
+        check_name(name)?;
+        Ok(self
+            .tables()
+            .services
+            .get(name)
+            .map_or(ServiceStatus::NOT_INSTALLED, |service| service.status))
+    }
+
+    fn service_matches(&self, spec: &ServiceSpec) -> Result<bool, Error> {
+        self.record(Operation::ServiceMatches { spec: spec.clone() });
+        check_name(&spec.name)?;
+        Ok(self
+            .tables()
+            .services
+            .get(&spec.name)
+            .is_some_and(|service| service.spec == *spec))
+    }
+
+    fn service_environment(&self, name: &str) -> Result<Option<Vec<(String, String)>>, Error> {
+        self.record(Operation::ServiceEnvironment {
+            name: name.to_owned(),
+        });
+        check_name(name)?;
+        Ok(self
+            .tables()
+            .services
+            .get(name)
+            .map(|service| service.spec.environment.clone()))
+    }
+
+    fn listen(&self, path: &Path) -> Result<Listener, Error> {
+        self.record(Operation::Listen {
+            path: path.to_path_buf(),
+        });
+        self.inside(path)?;
+        socket::listen(path)
+    }
+
+    fn peer(&self, stream: &UnixStream) -> Result<Peer, Error> {
+        self.record(Operation::Peer);
+        match self.tables().peer {
+            Some(peer) => Ok(peer),
+            None => socket::peer(stream),
+        }
+    }
+
+    fn spawn(&self, spec: &ProcessSpec) -> Result<Child, Error> {
+        self.record(Operation::Spawn { spec: spec.clone() });
+        for path in spec.paths() {
+            self.inside(path)?;
+        }
+        let scripted = self.tables().scripted.get(&spec.program).copied();
+        let child = match scripted {
+            Some(code) => {
+                let mut tables = self.tables();
+                let pid = tables.next_pid;
+                tables.next_pid += 1;
+                Child::exited(pid, ExitStatus::from_raw(code << 8))
+            }
+            None => process::spawn(spec)?,
+        };
+        self.tables().processes.push((child.id(), spec.clone()));
+        Ok(child)
+    }
+
+    fn signal(&self, child: &Child, signal: Signal) -> Result<(), Error> {
+        self.record(Operation::Signal {
+            pid: child.id(),
+            signal,
+        });
+        let Some(group) = child.group() else {
+            return Ok(());
+        };
+        let failed = |cause: String| {
+            Error::unavailable(Reason::SignalFailed {
+                group,
+                signal: signal.name().to_owned(),
+                cause,
+            })
+        };
+        let output = Command::new("kill")
+            .args(["-s", signal.name(), "--", &format!("-{group}")])
+            .env("LC_ALL", "C")
+            .output()
+            .map_err(|error| failed(error.to_string()))?;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if output.status.success() || stderr.contains("No such process") {
+            Ok(())
+        } else {
+            Err(failed(stderr.trim().to_owned()))
+        }
+    }
+
+    fn wait(&self, child: &mut Child, timeout: Duration) -> Result<Option<ExitStatus>, Error> {
+        self.record(Operation::Wait {
+            pid: child.id(),
+            timeout,
+        });
+        process::wait(child, timeout)
+    }
+
+    fn reap(&self, child: Child) -> Result<ExitStatus, Error> {
+        self.record(Operation::Reap { pid: child.id() });
+        process::reap(child)
+    }
+
+    fn watch(&self, paths: &[PathBuf], interval: Duration) -> Result<Watch, Error> {
+        self.record(Operation::Watch {
+            paths: paths.to_vec(),
+            interval,
+        });
+        for path in paths {
+            self.inside(path)?;
+        }
+        Ok(Watch::new(paths.to_vec(), interval))
+    }
+}
+
+fn started(next_pid: &mut u32) -> ServiceStatus {
+    let pid = *next_pid;
+    *next_pid += 1;
+    ServiceStatus {
+        installed: true,
+        active: true,
+        main_pid: Some(pid),
+        since: Some(SystemTime::now()),
     }
 }

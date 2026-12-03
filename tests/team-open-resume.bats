@@ -90,7 +90,7 @@ push() {
 # origin: salvaged <project> <commit>
 salvaged() {
   local command
-  command=$(sed -n 's/.*save them with: \(.*\), then make .*/\1/p' <<<"$output")
+  command=$(sed -n 's/.*login, with: \(.*\), then make .*/\1/p' <<<"$output")
   [[ -n $command ]]
   eval "$command" 2>/dev/null
   assert_equal "$(git -C "${team_origin:?}" rev-parse "refs/heads/salvage/$1/T1-laptop")" "$2"
@@ -313,13 +313,16 @@ restored_from() {
   open_elsewhere home feat work
   run_bin -0 team-open --task T2 home feature feat other "Other work"
   # At level none a room check would refuse; none runs, so team-capacity keeps no state at all.
+  # The test's teamd serve, whose instance lock is there too, is stopped first, and the next append
+  # starts another, whose lock is the one name left.
+  teamd_test_stop
   rm -rf "${HOME:?}/.local/state/agent-team"
   jq -cn '{ts: (now | floor | todate), mode: "manual", level: "none", by: "Daniel", machine: "home-pc"}' >>"$TEAM_HOME/level.jsonl"
   run_bin -0 --separate-stderr team-open --task T1 --resume home
   assert_equal "$stderr" ""
   assert_equal "$(jq -r .worktree <<<"$output")" "${home_slots[1]}"
   assert_equal "$(git -C "${home_slots[1]:?}" rev-parse --abbrev-ref HEAD)" "$branch"
-  [[ ! -e $HOME/.local/state/agent-team ]]
+  assert_equal "$(state_but_teamd)" ""
 }
 
 @test "a recorded on-demand worktree that is free here is made again at its path, before a free listed slot" {
@@ -635,7 +638,7 @@ restored_from() {
 
   run_bin -1 team-open --task T1 --resume home
   assert_contains "$output" "$br here has commits that origin's $br lacks"
-  assert_contains "$output" "save them with: git -C $slot push $team_origin HEAD:refs/heads/salvage/home/T1-laptop, then"
+  assert_contains "$output" "save them from Daniel's own terminal, where git asks Daniel's login, with: git -C $slot push $team_origin HEAD:refs/heads/salvage/home/T1-laptop, then"
   assert_equal "$(git -C "${slot:?}" rev-parse HEAD)" "$mine"
   assert_equal "$(cat "$slot/.scratch/task/notes.md")" "mine"
   cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before"
@@ -646,7 +649,7 @@ restored_from() {
   work "$other" theirs.txt >/dev/null
   push "$other"
   run_bin -1 team-open --task T1 --resume home
-  assert_contains "$output" "save them with: git -C $slot push $team_origin HEAD:refs/heads/salvage/home/T1-laptop, then"
+  assert_contains "$output" "save them from Daniel's own terminal, where git asks Daniel's login, with: git -C $slot push $team_origin HEAD:refs/heads/salvage/home/T1-laptop, then"
   assert_equal "$(git -C "${slot:?}" rev-parse HEAD)" "$mine"
   salvaged home "$mine"
 }
@@ -656,7 +659,7 @@ restored_from() {
   git -C "${home:?}" update-ref "refs/heads/$branch" "$(git -C "${home:?}" commit-tree -p "$head" -m "feat: mine" "$head^{tree}")"
 
   run_bin -1 team-open --task T1 --resume home
-  assert_contains "$output" "save them with: git -C $home push $team_origin refs/heads/$branch:refs/heads/salvage/home/T1-laptop, then"
+  assert_contains "$output" "save them from Daniel's own terminal, where git asks Daniel's login, with: git -C $home push $team_origin refs/heads/$branch:refs/heads/salvage/home/T1-laptop, then"
   [[ ! -e $wt ]]
   salvaged home "$(git -C "${home:?}" rev-parse "refs/heads/$branch")"
 }
@@ -968,7 +971,7 @@ ls-remote owner-login"
   git -C "${twt:?}" reset -q --hard "$head"
   work "$twt" other.txt >/dev/null
   run_bin -1 --separate-stderr team-open --task T1 --resume home --ticket 02
-  assert_contains "$stderr" "team-open: $tbranch here has commits that wip/home/T1--02 lacks; save them with: git -C $twt push $team_origin HEAD:refs/heads/salvage/home/T1--02-laptop, then make $tbranch here equal to wip/home/T1--02 and run this again"
+  assert_contains "$stderr" "team-open: $tbranch here has commits that wip/home/T1--02 lacks; save them from Daniel's own terminal, where git asks Daniel's login, with: git -C $twt push $team_origin HEAD:refs/heads/salvage/home/T1--02-laptop, then make $tbranch here equal to wip/home/T1--02 and run this again"
 }
 
 @test "T287: --resume --ticket needs two digits after it, and an open worktree of that ticket" {

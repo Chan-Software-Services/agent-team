@@ -18,9 +18,10 @@
 # guards on its code repository: team-merge with the library and jq it runs and team-land, which
 # lands a PR for it through a merge queue, the scripts whose events and checks it reads
 # (team-checks, team-heavy, team-next, team-catch-up, team-review-status, team-review-check, and
-# bin/lib/review-app, which names the reviewer App, and bin/lib/advisory-checks, which names the
-# checks no merge waits on), bin/lib/worker-login, which names the worker
-# login, and bin/lib/github-login.sh, which says where it and the owner login live, team-ask and
+# bin/lib/review-app, which names the reviewer App, and bin/lib/review-app-repos, which names the
+# repositories beside the team's own whose agent-review the App posts, and bin/lib/advisory-checks,
+# which names the checks no merge waits on), bin/lib/worker-login, which names the worker login, and
+# bin/lib/github-login.sh, which says where it and the owner login live, team-ask and
 # team-run-approved, team-log, which logs the reviews, words and approvals team-merge reads,
 # team-project, the registry's one reader, the launchers (team-worker, claude-coordinator,
 # claude-assistant and their shared bin/lib/launch.sh, and claude-assistant-read, which starts the
@@ -28,8 +29,8 @@
 # trap (bin/lib/guard.sh), the library's one EXIT trap that runs it (bin/lib/temp-files.sh), the
 # permission settings, the role prompts,
 # the ledger contract and the lifecycle table (lifecycle.json) the ledger holds events to, and the
-# Rust append that applies them: bin/lib/teamd.sh, which picks the binary bash runs, and the
-# sources of team-model, team-core, team-platform, team-platform-linux and teamd,
+# Rust append that applies them: bin/lib/teamd.sh, which picks the binary bash runs, bin/team,
+# which runs the team binary, and the sources of every crate,
 # data-check, the outbound content scanner (bin/lib/content-scan, its checks bin/lib/content-scan.sh,
 # its secret patterns bin/lib/content-patterns.json and the heartbeat's and uptime rounds' scan
 # bin/lib/alert-scan.sh), the records and code lists, the command
@@ -37,9 +38,10 @@
 # (command_rules.py, command_text.py, outbound.py, kill_rules.py, delete_rules.py), the session
 # records guard's table (session_records.py), the lease fence's (fence_rules.py), the kernel
 # layer's wrapper, its roots, its shell and prefix and the writer of a session's directory
-# (confine.py, confine-roots, confine-shell, confine-session), the
-# Rust build's own guards in any directory, since cargo and rustup read them from the one they run
-# in and every parent (deny.toml, the dependency policy; rust-toolchain.toml or rust-toolchain, the
+# (confine.py, confine-roots, confine-shell, confine-session), its write sets (confine-writes),
+# the ledger relay's spool (ledger-relay.sh) and the command guard's broker rows
+# (broker_rules.py), the Rust build's own guards in any directory, since cargo and rustup read
+# them from the one they run in and every parent (deny.toml, the dependency policy; rust-toolchain.toml or rust-toolchain, the
 # compiler every build runs; .cargo/config.toml or .cargo/config, which can name a wrapper or runner
 # for every build) and this file.
 # team-merge reads this file from its own checkout, so a PR cannot loosen its own check, only the
@@ -62,13 +64,14 @@ secrets .*\.(pem|key|p12|pfx)
 secrets (.*/)?[^/]*(secret|credential)[^/]*
 guardrails@own bin/team-(merge|checks|heavy|review-status|ask|run-approved|worker|lease|log|project)
 guardrails@own bin/claude-(coordinator|assistant|assistant-read)
-guardrails@own bin/lib/(guarded|ledger-contract\.json|lifecycle\.json|data-check|content-scan|content-scan\.sh|content-patterns\.json|alert-scan\.sh|records|code|command_rules\.py|command_text\.py|outbound\.py|kill_rules\.py|delete_rules\.py|session_records\.py|fence_rules\.py|gate-claude-settings\.json|gate-rules\.md|opencode-gate|opencode-guard\.js|confine\.py|confine-roots|confine-shell|confine-session)
+guardrails@own bin/lib/(guarded|ledger-contract\.json|lifecycle\.json|data-check|content-scan|content-scan\.sh|content-patterns\.json|alert-scan\.sh|records|code|command_rules\.py|command_text\.py|outbound\.py|kill_rules\.py|delete_rules\.py|session_records\.py|fence_rules\.py|gate-claude-settings\.json|gate-rules\.md|opencode-gate|opencode-guard\.js|confine\.py|confine-roots|confine-writes|broker_rules\.py|ledger-relay\.sh|confine-shell|confine-session)
 guardrails@own bin/hooks/.*
 guardrails@own settings/[^/]*\.json
 guardrails@own (coordinator|assistant|assistant-read)\.settings\.json
-guardrails@own bin/lib/(team\.sh|guard\.sh|temp-files\.sh|platform\.sh|launch\.sh|github-login\.sh|ledger\.jq|messages\.jq|review-app|worker-login|advisory-checks)
+guardrails@own bin/lib/(team\.sh|guard\.sh|temp-files\.sh|platform\.sh|launch\.sh|github-login\.sh|ledger\.jq|messages\.jq|review-app|review-app-repos|worker-login|advisory-checks)
 guardrails@own bin/team-(next|catch-up|review-check|land)
+guardrails@own bin/team
 guardrails@own roles/.*
 guardrails@own (.*/)?(deny\.toml|rust-toolchain(\.toml)?|\.cargo/config(\.toml)?)
 guardrails@own bin/lib/teamd\.sh
-guardrails@own crates/(team-model|team-core|team-platform(-linux)?|teamd)/src/.*
+guardrails@own crates/[^/]+/src/.*

@@ -97,34 +97,18 @@ script_path() {
   bash -c 'source "$1/bin/lib/team.sh"; printf "%s\n" "$PATH"' script_path "$REPO_ROOT"
 }
 
-expected_service() {
-  cat <<EOF
-# Written by team-timers enable; team-timers disable removes it.
-[Unit]
-Description=agent-team heartbeat (team-timers run)
-
-[Service]
-Type=oneshot
-Environment="TEAM_HOME=$TEAM_HOME"
-Environment="PATH=$1"
-ExecStart="$REPO_ROOT/bin/team-timers" run
-TimeoutStartSec=4500
-EOF
+# The systemctl calls a test made, one a line, without the show calls that read a unit's state.
+systemd_calls() {
+  stub_calls systemctl | grep -v '"show"' || true
 }
 
-expected_timer() {
-  cat <<'EOF'
-# Written by team-timers enable; team-timers disable removes it.
-[Unit]
-Description=agent-team heartbeat every 5 minutes
-
-[Timer]
-OnCalendar=*:0/5
-Persistent=true
-
-[Install]
-WantedBy=timers.target
-EOF
+# The heartbeat's old systemd timer and service, as enable wrote them before teamd ran the
+# heartbeat, enabled and running.
+old_timer_units() {
+  mkdir -p "$units" "$HOME/.fake-systemd"
+  printf '[Service]\nType=oneshot\nExecStart="%s/bin/team-timers" run\n' "$REPO_ROOT" >"$units/agent-team-heartbeat.service"
+  printf '[Timer]\nOnCalendar=*:0/5\n' >"$units/agent-team-heartbeat.timer"
+  touch "$HOME/.fake-systemd/agent-team-heartbeat.timer.enabled" "$HOME/.fake-systemd/agent-team-heartbeat.timer.active"
 }
 
 plist_head() {
@@ -185,15 +169,18 @@ expected_caffeinate_plist() {
 EOF
 }
 
-@test "on Linux, enable writes the service and the timer, pointing at this checkout's team-timers run, and starts the timer" {
+@test "on Linux, enable installs and starts teamd as agent-team-teamd with this shell's PATH and writes heartbeat-enabled" {
   run_bin -0 team-timers enable
-  assert_equal "$output" "the heartbeat is enabled: agent-team-heartbeat.timer runs $REPO_ROOT/bin/team-timers run every 5 minutes"
-  assert_equal "$(cat "$units/agent-team-heartbeat.service")" "$(expected_service "$PATH")"
-  assert_equal "$(cat "$units/agent-team-heartbeat.timer")" "$(expected_timer)"
-  assert_equal "$(stub_calls systemctl | grep -v '"is-')" \
-    "$(printf '%s\n' '["--user","daemon-reload"]' '["--user","enable","--now","agent-team-heartbeat.timer"]')"
-  # No caffeinate and no LaunchAgent on Linux.
-  [[ ! -e $agents ]]
+  assert_equal "$output" "$(printf '%s\n' "teamd installed and started as agent-team-teamd" \
+    "the heartbeat is enabled: teamd runs $REPO_ROOT/bin/team-timers run every 5 minutes")"
+  grep -qx 'ExecStart=.*/target/release/teamd serve' "$units/agent-team-teamd.service"
+  grep -qxF "Environment=\"TEAM_HOME=$TEAM_HOME\"" "$units/agent-team-teamd.service"
+  grep -qxF "Environment=\"PATH=$PATH\"" "$units/agent-team-teamd.service"
+  [[ -e $HOME/.local/state/agent-team/heartbeat-enabled ]]
+  assert_equal "$(systemd_calls)" "$(printf '%s\n' '["--user","daemon-reload"]' \
+    '["--user","enable","agent-team-teamd.service"]' '["--user","start","agent-team-teamd.service"]')"
+  # No old timer, no caffeinate and no LaunchAgent on Linux.
+  [[ ! -e $units/agent-team-heartbeat.timer && ! -e $agents ]]
   assert_equal "$(stub_calls launchctl)" ""
 }
 
@@ -212,53 +199,66 @@ EOF
   assert_equal "$(stub_calls systemctl)" ""
 }
 
-@test "on Linux, enable and disable are idempotent, and disable stops and removes the units" {
+@test "on Linux, enable and disable are idempotent, and disable leaves teamd serving" {
   run_bin -0 team-timers enable
   : >"$STUB_CALLS/systemctl.log"
   run_bin -0 team-timers enable
-  assert_equal "$output" "the heartbeat is already enabled: agent-team-heartbeat.timer"
-  assert_equal "$(stub_calls systemctl | grep -v '"is-')" ""
+  assert_equal "$output" "$(printf '%s\n' "teamd is running and current" \
+    "the heartbeat is already enabled: teamd runs $REPO_ROOT/bin/team-timers run every 5 minutes")"
+  assert_equal "$(systemd_calls)" ""
 
   run_bin -0 team-timers disable
-  assert_equal "$output" "the heartbeat is disabled: agent-team-heartbeat.timer stopped and removed"
-  assert_equal "$(stub_calls systemctl | grep -v '"is-')" \
-    "$(printf '%s\n' '["--user","disable","--now","agent-team-heartbeat.timer"]' '["--user","daemon-reload"]')"
-  [[ ! -e $units/agent-team-heartbeat.service && ! -e $units/agent-team-heartbeat.timer ]]
+  assert_equal "$output" "the heartbeat is disabled: teamd keeps serving and runs no heartbeat"
+  assert_equal "$(systemd_calls)" ""
+  [[ ! -e $HOME/.local/state/agent-team/heartbeat-enabled ]]
+  [[ -f $units/agent-team-teamd.service && -e $HOME/.fake-systemd/agent-team-teamd.service.active ]]
 
-  : >"$STUB_CALLS/systemctl.log"
   run_bin -0 team-timers disable
   assert_equal "$output" "the heartbeat is not installed; nothing to disable"
-  assert_equal "$(stub_calls systemctl | grep -v '"is-')" ""
+  assert_equal "$(systemd_calls)" ""
 }
 
-@test "on Linux, enable after a unit changed or the timer stopped puts it right" {
+@test "on Linux, enable after teamd's unit changed or teamd stopped puts it right, and another PATH is written" {
   run_bin -0 team-timers enable
-  # An older definition: rewritten, reloaded and the running timer restarted.
-  echo "# stale" >>"$units/agent-team-heartbeat.timer"
+  # An older definition: rewritten and teamd restarted.
+  sed -i 's/ serve$/ serve --old/' "$units/agent-team-teamd.service"
   : >"$STUB_CALLS/systemctl.log"
   run_bin -0 team-timers enable
-  assert_equal "$(cat "$units/agent-team-heartbeat.timer")" "$(expected_timer)"
-  assert_equal "$(stub_calls systemctl | grep -v '"is-')" "$(printf '%s\n' '["--user","daemon-reload"]' \
-    '["--user","enable","--now","agent-team-heartbeat.timer"]' '["--user","restart","agent-team-heartbeat.timer"]')"
+  assert_equal "${lines[0]}" "teamd's unit rewritten and teamd restarted"
+  grep -qx 'ExecStart=.*/target/release/teamd serve' "$units/agent-team-teamd.service"
+  assert_equal "$(systemd_calls)" "$(printf '%s\n' '["--user","daemon-reload"]' \
+    '["--user","enable","agent-team-teamd.service"]' '["--user","restart","agent-team-teamd.service"]')"
 
   # Stopped by hand: started again.
-  rm "$HOME/.fake-systemd/agent-team-heartbeat.timer.active"
+  rm "$HOME/.fake-systemd/agent-team-teamd.service.active"
   : >"$STUB_CALLS/systemctl.log"
   run_bin -0 team-timers enable
-  assert_equal "$(stub_calls systemctl | grep -v '"is-')" '["--user","enable","--now","agent-team-heartbeat.timer"]'
+  assert_equal "${lines[0]}" "teamd started"
+  assert_equal "$(systemd_calls)" '["--user","start","agent-team-teamd.service"]'
+
+  # Enabled again from a shell with more on its PATH (claude installed since): teamd runs with it.
+  mkdir -p "$BATS_TEST_TMPDIR/more"
+  PATH=$PATH:$BATS_TEST_TMPDIR/more run_bin -0 team-timers enable
+  assert_equal "${lines[0]}" "teamd's unit rewritten and teamd restarted"
+  grep -qxF "Environment=\"PATH=$PATH:$BATS_TEST_TMPDIR/more\"" "$units/agent-team-teamd.service"
 }
 
-@test "on Linux, enable rewrites and reloads an installed service with no TimeoutStartSec" {
+@test "on Linux, enable and disable stop and remove the old heartbeat timer and service, leaving a run of it to end" {
+  old_timer_units
   run_bin -0 team-timers enable
-  # The service as enable wrote it before it had a start timeout.
-  expected_service "$PATH" | grep -v '^TimeoutStartSec=' >"$units/agent-team-heartbeat.service"
+  assert_equal "${lines[1]}" "the heartbeat is enabled: teamd runs $REPO_ROOT/bin/team-timers run every 5 minutes; agent-team-heartbeat.timer stopped and removed"
+  [[ ! -e $units/agent-team-heartbeat.timer && ! -e $units/agent-team-heartbeat.service ]]
+  [[ ! -e $HOME/.fake-systemd/agent-team-heartbeat.timer.active ]]
+  assert_equal "$(systemd_calls | grep heartbeat)" '["--user","disable","--now","agent-team-heartbeat.timer"]'
+
+  # The fence's disable, with an old timer back and no flag: the service is never stopped.
+  run_bin -0 team-timers disable
+  old_timer_units
   : >"$STUB_CALLS/systemctl.log"
-  run_bin -0 team-timers enable
-  assert_equal "$output" "the heartbeat is enabled: agent-team-heartbeat.timer runs $REPO_ROOT/bin/team-timers run every 5 minutes"
-  assert_equal "$(cat "$units/agent-team-heartbeat.service")" "$(expected_service "$PATH")"
-  assert_equal "$(grep -c '^TimeoutStartSec=4500$' "$units/agent-team-heartbeat.service")" 1
-  assert_equal "$(stub_calls systemctl | grep -v '"is-')" "$(printf '%s\n' '["--user","daemon-reload"]' \
-    '["--user","enable","--now","agent-team-heartbeat.timer"]' '["--user","restart","agent-team-heartbeat.timer"]')"
+  run_bin -0 team-timers disable
+  assert_equal "$output" "the heartbeat is disabled: teamd keeps serving and runs no heartbeat; agent-team-heartbeat.timer stopped and removed"
+  assert_equal "$(systemd_calls)" "$(printf '%s\n' '["--user","disable","--now","agent-team-heartbeat.timer"]' '["--user","daemon-reload"]')"
+  [[ ! -e $units/agent-team-heartbeat.timer && ! -e $units/agent-team-heartbeat.service ]]
 }
 
 @test "on macOS, enable and disable are idempotent, a changed LaunchAgent is reloaded, and caffeinate goes with the heartbeat" {
@@ -569,10 +569,15 @@ EOF
   jq -e --arg last "$last" --arg good "$good" --arg health "$health" \
     '. == {installed: true, enabled: true, current: true, last_run: $last, last_good_run: $good, health: $health}' <<<"$output"
 
-  # Installed but stopped is not enabled.
-  rm "$HOME/.fake-systemd/agent-team-heartbeat.timer.active"
+  # teamd installed but stopped, or serving with no heartbeat-enabled, is not enabled.
+  rm "$HOME/.fake-systemd/agent-team-teamd.service.active"
   run_bin -0 team-timers status
+  assert_equal "${lines[0]}" "installed: yes"
   assert_equal "${lines[1]}" "enabled: no"
+  run_bin -0 team-timers enable
+  run_bin -0 team-timers disable
+  run_bin -0 team-timers status --json
+  jq -e '.installed and (.enabled | not) and .current' <<<"$output"
 
   as_macos
   run_bin -0 team-timers status --json
@@ -586,6 +591,22 @@ EOF
   jq -e '.installed and (.enabled | not)' <<<"$output"
 }
 
+@test "status on Linux refuses a stale teamd and never builds it" {
+  unset TEAM_TEAMD
+  stub_command cargo
+  # A code checkout whose teamd is older than a source of its own.
+  CODE_CHECKOUT=$BATS_TEST_TMPDIR/stale-code
+  mkdir -p "$CODE_CHECKOUT/crates/teamd/src" "$CODE_CHECKOUT/target/release"
+  copy_bin "$CODE_CHECKOUT/bin"
+  printf '#!/bin/sh\necho "{\\"installed\\":true,\\"active\\":true,\\"current\\":true}"\n' >"$CODE_CHECKOUT/target/release/teamd"
+  chmod +x "$CODE_CHECKOUT/target/release/teamd"
+  touch -d '2001-01-01 00:00 UTC' "$CODE_CHECKOUT/target/release/teamd"
+  echo 'fn main() {}' >"$CODE_CHECKOUT/crates/teamd/src/main.rs"
+  run_bin -1 team-timers status
+  assert_equal "$output" "team-timers: teamd is stale: target/release/teamd is older than crates; a script with no wait builds it, or run cargo build --release --locked --bin teamd in $CODE_CHECKOUT"
+  assert_equal "$(stub_calls cargo)" ""
+}
+
 @test "status says whether the installed job is the one this checkout defines, the PATH it was enabled with aside" {
   run_bin -0 team-timers enable
   # Another shell's PATH is no change: the job keeps the one enable captured.
@@ -594,8 +615,8 @@ EOF
   run_bin -0 team-timers status
   assert_equal "${lines[0]}" "installed: yes"
 
-  # A service with no start timeout, as an older checkout wrote it.
-  sed -i '/^TimeoutStartSec=/d' "$units/agent-team-heartbeat.service"
+  # teamd's unit as an older checkout wrote it.
+  sed -i 's/ serve$/ serve --old/' "$units/agent-team-teamd.service"
   run_bin -0 team-timers status --json
   jq -e '.installed and .enabled and .current == false' <<<"$output"
   run_bin -0 team-timers status
@@ -604,20 +625,10 @@ EOF
   run_bin -0 team-timers status --json
   jq -e '.current == true' <<<"$output"
 
-  # Another checkout's job, or another team home's, is not this one's.
-  sed -i "s#^ExecStart=.*#ExecStart=\"$HOME/other/bin/team-timers\" run#" "$units/agent-team-heartbeat.service"
+  # Another team home's teamd is not this one's.
+  sed -i "s#^Environment=\"TEAM_HOME=.*#Environment=\"TEAM_HOME=$HOME/other-home\"#" "$units/agent-team-teamd.service"
   run_bin -0 team-timers status --json
   jq -e '.current == false' <<<"$output"
-  run_bin -0 team-timers enable
-  sed -i "s#^Environment=\"TEAM_HOME=.*#Environment=\"TEAM_HOME=$HOME/other-home\"#" "$units/agent-team-heartbeat.service"
-  run_bin -0 team-timers status --json
-  jq -e '.current == false' <<<"$output"
-
-  # Half installed is not current either.
-  run_bin -0 team-timers enable
-  rm "$units/agent-team-heartbeat.timer"
-  run_bin -0 team-timers status --json
-  jq -e '.installed == false and .current == false' <<<"$output"
 
   # On macOS, the heartbeat's LaunchAgent or caffeinate's.
   as_macos
@@ -2080,7 +2091,7 @@ EOF
   tip=$(lease_tip)
   git -C "${TEAM_HOME:?}" remote set-url origin "${origin:?}"
   run_bin -0 team-timers run
-  [[ $output =~ ^[0-9T:Z-]+" back: home-pc no longer holds the lease: laptop holds it (epoch 2); fenced home-pc: stopped coordinator (3169fcbd), T5-builder (81f08540); the heartbeat is disabled: agent-team-heartbeat.timer stopped and removed; team-lease take clears the fence"$ ]]
+  [[ $output =~ ^[0-9T:Z-]+" back: home-pc no longer holds the lease: laptop holds it (epoch 2); fenced home-pc: stopped coordinator (3169fcbd), T5-builder (81f08540); the heartbeat is disabled: teamd keeps serving and runs no heartbeat; team-lease take clears the fence"$ ]]
   [[ -e $HOME/.local/state/agent-team/fenced && ! -e $HOME/.local/state/agent-team/offline ]]
   assert_equal "$(posts | wc -l)" 1
   assert_equal "$(lease_tip)" "$tip"
@@ -2135,11 +2146,11 @@ EOF
   tip=$(lease_tip)
 
   run_bin -0 team-timers run
-  [[ $output =~ ^[0-9T:Z-]+" lease: home-pc no longer holds the lease: laptop holds it (epoch 2); fenced home-pc: stopped coordinator (3169fcbd), T5-builder (81f08540), T12-reviewer (a3586a81); the heartbeat is disabled: agent-team-heartbeat.timer stopped and removed; team-lease take clears the fence"$ ]]
+  [[ $output =~ ^[0-9T:Z-]+" lease: home-pc no longer holds the lease: laptop holds it (epoch 2); fenced home-pc: stopped coordinator (3169fcbd), T5-builder (81f08540), T12-reviewer (a3586a81); the heartbeat is disabled: teamd keeps serving and runs no heartbeat; team-lease take clears the fence"$ ]]
   assert_equal "$output" "$(tail -n 1 "$log")"
   jq -e '.holder == "laptop" and .epoch == 2 and ((.since | fromdateiso8601) > now - 120)' "$HOME/.local/state/agent-team/fenced"
   assert_equal "$(stub_calls claude)" "$(printf '%s\n' '["agents","--json","--all"]' '["stop","3169fcbd"]' '["stop","81f08540"]' '["stop","a3586a81"]')"
-  [[ ! -e $units/agent-team-heartbeat.timer && ! -e $HOME/.fake-systemd/agent-team-heartbeat.timer.enabled ]]
+  [[ ! -e $HOME/.local/state/agent-team/heartbeat-enabled ]]
   assert_equal "$(stub_calls curl)" ""
   assert_equal "$(lease_tip)" "$tip"
 
@@ -2673,14 +2684,19 @@ EOF2
   assert_equal "$stderr" "team-timers: FreeBSD has neither systemd nor launchd; the heartbeat runs on Linux or macOS"
 }
 
-@test "enable refuses a path the unit or plist would need escaped, and writes nothing" {
+@test "on macOS, enable refuses a path the plist would need escaped, and writes nothing; on Linux teamd's unit quotes it" {
   local odd
   odd=$BATS_TEST_TMPDIR/team\&co
   mkdir "$odd"
+  as_macos
   TEAM_HOME=$odd run_bin -1 --separate-stderr team-timers enable
   assert_equal "$stderr" "team-timers: cannot write the heartbeat's job: '$odd' holds one of % \" \\ & < > or a newline"
-  [[ ! -e $units ]]
-  assert_equal "$(stub_calls systemctl)" ""
+  [[ ! -e $agents ]]
+  assert_equal "$(stub_calls launchctl)" ""
+
+  stub_reply uname Linux
+  TEAM_HOME=$odd run_bin -0 team-timers enable
+  grep -qxF "Environment=\"TEAM_HOME=$odd\"" "$units/agent-team-teamd.service"
 }
 
 @test "team-timers refuses a malformed command line" {

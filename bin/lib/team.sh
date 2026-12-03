@@ -15,7 +15,7 @@
 # team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_gate, worktree_changes, memory_setting, same_path, bounded, docker_bounded, docker_silence, trust_probe,
 # pool_name, pool_status, pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin, borrow_objects,
 # only_records, records_list, records_pathspecs, origin_git, origin_reason, commit_records, fast_forward, follow_base, render_template,
-# own_project, own_projects, own_bar, advisory_checks, review_app, base64url, review_app_jwt, review_app_api, default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions, session_context, machine_level, image_magic, image_type, discord_token, discord_api,
+# own_project, own_projects, own_bar, advisory_checks, review_app, review_app_repos, review_app_repo_lines, base64url, review_app_jwt, review_app_api, default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions, session_context, machine_level, image_magic, image_type, discord_token, discord_api,
 # discord_link, daniel_message, assistant_place, interview_thread_task, topic_place, answer_message, refresh_inbox, github, base_rules, base_merge, host_merge, clean_base_merges, queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock, merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json, pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
 # DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER, PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL, TOPIC_CHANNEL, ASSISTANT_CHANNEL, OPS_REQUEST_MAX_AGE,
 # TOPIC_REQUEST_MAX_AGE, TOPIC_MAX_OPEN, and
@@ -23,7 +23,8 @@
 # It sources bin/lib/github-login.sh, whose header lists what it provides: the GitHub logins' functions and arrays,
 # and bin/lib/temp-files.sh, whose header lists its own: team_mktemp, team_tmp_add, team_tmp_rm, team_tmp_clean, team_exit_trap and team_exit_action;
 # and bin/lib/teamd.sh, whose header lists its own: teamd_path, teamd_build and teamd_stale;
-# and, in a guard hook, bin/lib/guard.sh, whose header lists its own: guard_check, guard_undecided, guard_at, guard_failed and guard_outcome.
+# and, in a guard hook, bin/lib/guard.sh, whose header lists its own: guard_check, guard_undecided, guard_at, guard_failed and guard_outcome;
+# and, in a write-confined session's ledger_append, bin/lib/ledger-relay.sh, whose header lists its own.
 # Exit codes: 0 done, 1 refused or a check failed, 2 usage error, 75 try again later; a guard hook
 # that sets team_guard (below) exits 2 for every exit of its but 0.
 # shellcheck shell=bash
@@ -227,7 +228,9 @@ LEDGER_TASKS=() LEDGER_KINDS=() LEDGER_PUSH_DUE='' LEDGER_INBOX_DUE=''
 
 # Append one JSON object as one line to the ledger through teamd ledger append (crates/teamd,
 # bin/lib/teamd.sh), which takes an exclusive lock beside the ledger, ledger.jsonl.lock, the one
-# bash's flock and team-current take, so two scripts never interleave a line. The event must meet
+# bash's flock and team-current take, so two scripts never interleave a line. The append is the
+# running teamd serve's, which teamd ledger append asks (crates/teamd/src/client.rs), and an append
+# while it is down dies with "teamd is not running for <home>: ...". The event must meet
 # the ledger contract (team-model's table, generated as bin/lib/ledger-contract.json), the calling
 # script must be its kind's writer, and it may not hold v or prev, which teamd writes: it appends
 # the event's compact line, its keys in the order given, with "v":1 and "prev" (the hash chain)
@@ -249,16 +252,33 @@ LEDGER_TASKS=() LEDGER_KINDS=() LEDGER_PUSH_DUE='' LEDGER_INBOX_DUE=''
 # it. With <seconds>, the lock is waited on at most that long (teamd's --wait), and a missing or
 # stale teamd is refused, never built; a lock still held then is a refusal, before any lifecycle
 # check, and so is a lock or ledger that cannot be written, or a torn last line, nothing appended,
-# whatever the caller's set -e. Every refusal of teamd's, and a build of it that fails, dies with
-# its last line on stderr, exit 1, whatever teamd's exit (teamd_run). An
+# whatever the caller's set -e. teamd's one writer takes appends in turn, and an append waits for
+# its answer 30 seconds plus any <seconds>, so a lock held that long, with no <seconds> too, or
+# held while appends queue behind it, ends one "could not reach the teamd at <socket>: no answer
+# within <n> seconds", nothing appended. Every refusal of teamd's, and a build of it that fails,
+# dies with its last line on stderr, exit 1, whatever teamd's exit (teamd_run). An
 # event of a kind the contract marks push (Daniel's word, or an outside fact) makes a push due,
-# which the script's ledger_push makes, and one of a kind it marks inbox sets LEDGER_INBOX_DUE:
-# ledger_append <event> [<seconds>]
+# which the script's ledger_push makes, and one of a kind it marks inbox sets LEDGER_INBOX_DUE.
+# The writer is the calling script's name, but in bin/hooks/ledger-relay itself, which appends each
+# relayed event as the script that spooled it, LEDGER_WRITER, so no other caller names another
+# writer. In a write-confined session (AGENT_TEAM_CONFINE_WRITES=1, which confine.py sets) it
+# appends nothing: ledger_relay_spool (bin/lib/ledger-relay.sh) checks the event as above, before
+# the lock, and spools it for that hook, or refuses it: ledger_append <event> [<seconds>]
 ledger_append() {
+  if [[ ${AGENT_TEAM_CONFINE_WRITES:-} == 1 ]]; then
+    # shellcheck source=bin/lib/ledger-relay.sh
+    source "$TEAM_LIB/ledger-relay.sh"
+    ledger_relay_spool "$1"
+    return
+  fi
   # Every local is prefixed, since a caller's exit action that runs from a die in here sees these
   # in place of its own variables of the same names (a task, an event).
   local append_object append_refused append_push append_inbox append_task append_kind
   local append_writer=${0##*/} append_build_wait=() append_lock_wait=()
+  if [[ $append_writer == ledger-relay && $0 -ef $TEAM_LIB/../hooks/ledger-relay ]]; then
+    append_writer=${LEDGER_WRITER:-}
+    [[ -n $append_writer ]] || die "names no LEDGER_WRITER for the relayed event: $1"
+  fi
   [[ -z ${2:-} ]] || append_build_wait=(-w "$2") append_lock_wait=(--wait "$2")
   if [[ $1 =~ $DATA_EMAIL ]]; then
     # The objects the input holds, as teamd's append finds them, so a refusal of their count is in
@@ -1079,8 +1099,10 @@ lease_lost() {
 
 # Set LEASE_TIP to the tip of origin's lease branch (empty when there is none), from the probe
 # file <probe> when it is at most a minute old, else from a new probe written there, and
-# LEASE_PROBED to 1 when this call asked origin; fails when origin was unreachable. Network
-# calls go through origin_git (NET_ERR and NET_TIMEOUT are the caller's): lease_origin_tip <probe>
+# LEASE_PROBED to 1 when this call asked origin; fails when origin was unreachable. A probe file
+# it cannot write, as in a write-confined session, is skipped saying nothing, so the next call asks
+# origin again. Network calls go through origin_git (NET_ERR and NET_TIMEOUT are the caller's):
+# lease_origin_tip <probe>
 lease_origin_tip() {
   local out reachable=true
   LEASE_PROBED=0
@@ -1091,11 +1113,13 @@ lease_origin_tip() {
   LEASE_PROBED=1
   out=$(origin_git -C "$TEAM_HOME" ls-remote origin refs/heads/lease) || reachable=false
   LEASE_TIP=${out%%[[:space:]]*}
-  mkdir -p "$(dirname "$1")"
-  jq -n --argjson reachable "$reachable" --arg tip "$LEASE_TIP" \
-    '{checked_at: (now | floor | todate), reachable: $reachable} + if $reachable then {tip: $tip} else {} end' \
-    >"$1.$$"
-  mv -f "$1.$$" "$1"
+  {
+    mkdir -p "$(dirname "$1")" &&
+      jq -n --argjson reachable "$reachable" --arg tip "$LEASE_TIP" \
+        '{checked_at: (now | floor | todate), reachable: $reachable} + if $reachable then {tip: $tip} else {} end' \
+        >"$1.$$" &&
+      mv -f "$1.$$" "$1"
+  } 2>/dev/null || rm -f "$1.$$" 2>/dev/null || true
   [[ $reachable == true ]]
 }
 
@@ -1485,11 +1509,12 @@ wip_origin() {
 borrow_objects() {
   local borrow_common borrow_option
   if [[ ! -d $1 ]]; then
-    records_git_options && git init -q --bare --template= "$1" &&
-      git --git-dir="$1" config core.alternateRefsCommand true || return 1
+    records_git_options || return 1
+    # One left half set up is removed, so the next call makes it again.
+    git init -q --bare --template= "$1" || { rm -rf -- "$1" && return 1; }
+    git --git-dir="$1" config core.alternateRefsCommand true || { rm -rf -- "$1" && return 1; }
     for borrow_option in "${RECORDS_GIT_OPTIONS[@]}"; do
       [[ $borrow_option != -c ]] || continue
-      # One left half set up is removed, so the next call makes it again.
       git --git-dir="$1" config --add "${borrow_option%%=*}" "${borrow_option#*=}" || { rm -rf -- "$1" && return 1; }
     done
   fi
@@ -2201,35 +2226,67 @@ own_project() {
     -e --arg origin "${BASH_REMATCH[1]}" <<<"$project" >/dev/null
 }
 
-# The registered projects that are the team's own (own_project), in the registry's order, and the
-# reviewer App's id (review_app; null while it is off), as one JSON object {projects, app}, which
-# merge_authority's readers take as own_in's $own. Fails, with team-project's reasons on stderr,
-# on a registry it cannot read, or naming bin/lib/review-app when it is malformed: own_projects
+# The registered projects that are the team's own (own_project) and those whose agent-review the
+# reviewer App posts beside them, each in the registry's order, and the reviewer App's id
+# (review_app; null while it is off), as one JSON object {projects, listed, app}, which
+# merge_authority's readers take as own_in's $own: projects the team's own, listed every other
+# project whose repo bin/lib/review-app-repos names (review_app_repo_lines, read only while the App
+# is on, matched as own_bar matches it; [] while it is off). The ledger's definitions are compiled
+# only when the list names a repository and some project is not the team's own, to match them.
+# Fails, with team-project's reasons on stderr, on a registry it cannot read, or naming
+# bin/lib/review-app or bin/lib/review-app-repos when it is malformed: own_projects
 own_projects() (
-  local list project owned=() app
+  local list project owned=() others='' app lines='' repo listed='[]'
   list=$(team_project --list) || exit 1
+  app=$(review_app) || exit 1
+  if [[ -n $app ]]; then lines=$(review_app_repo_lines) || exit 1; fi
   while IFS= read -r project; do
     [[ -n $project ]] || continue
-    if own_project "$project"; then owned+=("$project"); fi
+    if own_project "$project"; then
+      owned+=("$project")
+    elif [[ -n $lines ]]; then
+      repo=$(team_project "$project" repo) || exit 1
+      others+=$project$'\t'$repo$'\n'
+    fi
   done <<<"$list"
-  app=$(review_app) || exit 1
-  jq -cn --arg app "${app%% *}" '{projects: $ARGS.positional, app: (if $app == "" then null else $app | tonumber end)}' \
+  if [[ -n $others ]]; then
+    listed=$(ledger_jq '[$lines | splits("\n") | select(. != "") | canonical_repo] as $repos
+        | [$others | splits("\n") | select(. != "") | split("\t") | select(.[1] | app_listed($repos)) | .[0]]' \
+      -cn --arg lines "$lines" --arg others "$others") || exit 1
+  fi
+  jq -cn --arg app "${app%% *}" --argjson listed "$listed" \
+    '{projects: $ARGS.positional, listed: $listed, app: (if $app == "" then null else $app | tonumber end)}' \
     --args "${owned[@]}"
 )
 
-# The bar merge_authority holds the registered project <name> to, its $own as JSON: false for a
-# project not the team's own (own_project), else {"app": <the reviewer App's id, review_app, or
-# null while it is off>}. Fails on an unknown project, or naming bin/lib/review-app when it is
-# malformed: own_bar <name>
+# The bar merge_authority holds the registered project <name> to, its $own as JSON: for the
+# team's own project (own_project), whatever bin/lib/review-app-repos says, {"own": true, "app":
+# <the reviewer App's id, review_app, or null while it is off>}; for any other project whose repo
+# that list names while the App is on (review_app_repo_lines, compared at the end of its moves
+# and in any case, app_listed in bin/lib/ledger.jq), {"own": false, "app": <the App's id>}; else
+# false, the App off included. So app non-null says the App posts the project's agent-review, and
+# own that the project is the team's own; {"own": false, "app": null} never occurs. The list is
+# read only while the App is on, and then before the team's own project is told apart, so a
+# malformed one fails every project's bar alike; the ledger's definitions are compiled only to
+# match a project that is not the team's own against a list that names a repository. Fails on an
+# unknown project, or naming bin/lib/review-app or bin/lib/review-app-repos when it is malformed:
+# own_bar <name>
 own_bar() (
-  local app
-  if ! (own_project "$1"); then
-    team_project "$1" >/dev/null || exit 1
-    echo false
+  local app lines='' repo
+  app=$(review_app) || exit 1
+  if [[ -n $app ]]; then lines=$(review_app_repo_lines) || exit 1; fi
+  if (own_project "$1"); then
+    jq -cn --arg app "${app%% *}" '{own: true, app: (if $app == "" then null else $app | tonumber end)}'
     return
   fi
-  app=$(review_app) || exit 1
-  jq -cn --arg app "${app%% *}" '{app: (if $app == "" then null else $app | tonumber end)}'
+  repo=$(team_project "$1" repo) || exit 1
+  if [[ -n $lines ]]; then
+    ledger_jq 'if $repo | app_listed([$lines | splits("\n") | select(. != "") | canonical_repo])
+      then {own: false, app: $app} else false end' \
+      -cn --arg repo "$repo" --argjson app "${app%% *}" --arg lines "$lines"
+    return
+  fi
+  echo false
 )
 
 # The checks of the registered project <name> that no merge waits on, from this checkout's
@@ -2268,6 +2325,42 @@ review_app() {
     return 1
   fi
   printf '%s %s\n' "${lines[0]#id=}" "${lines[1]#slug=}"
+}
+
+# The repositories beside the team's own whose agent-review the reviewer App posts, from this
+# checkout's bin/lib/review-app-repos, a committed constant (never a registry key, since the
+# registry is a record any session can edit), read only while bin/lib/review-app names the App:
+# each line neither blank nor a comment (# after optional spaces) is one <owner>/<name>, printed
+# at the end of its moves (canonical_repo), one per line. Nothing, success, when the file is
+# missing; fails, printing nothing and naming the file on stderr, on any other line, or when the
+# path is not a regular file it can read: review_app_repos
+review_app_repos() {
+  local lines repos
+  lines=$(review_app_repo_lines) || return 1
+  [[ -n $lines ]] || return 0
+  mapfile -t repos <<<"$lines"
+  ledger_jq '$ARGS.positional[] | canonical_repo' -nr --args "${repos[@]}"
+}
+
+# The repositories of bin/lib/review-app-repos as review_app_repos reads and refuses them, but each
+# as the file writes it, with no jq run, for a caller that compares them at the end of their moves
+# itself: review_app_repo_lines
+review_app_repo_lines() {
+  local file=$TEAM_LIB/review-app-repos lines=() line repos=() bad=1
+  [[ -e $file || -L $file ]] || return 0
+  if [[ -f $file && -r $file ]] && mapfile -t lines <"$file"; then
+    bad=''
+    for line in "${lines[@]}"; do
+      [[ ! $line =~ ^[[:space:]]*(#|$) ]] || continue
+      if [[ ! $line =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]]; then bad=1 && break; fi
+      repos+=("$line")
+    done
+  fi
+  if [[ -n $bad ]]; then
+    echo "${0##*/}: $file is not one <owner>/<name> line per repository" >&2
+    return 1
+  fi
+  ((${#repos[@]} == 0)) || printf '%s\n' "${repos[@]}"
 }
 
 # stdin as base64url with no padding, the encoding of a JWT's parts: base64url
@@ -2701,18 +2794,19 @@ review_refusal() {
 # rules (base_rules, kept in <dir>/rules for an open PR, or the reason they cannot be read in
 # <dir>/rules.error; null with no queue, for a PR not open or when they cannot be read),
 # caught_up, whether the task's latest caught-up event of the PR made the live head from the
-# ledger head, and its merge_authority null for task_state_json to fill in. For the team's own project with the reviewer App on (own_bar), the
-# App's agent-review on the head, read from GitHub's agent-review check runs of the head and its
-# combined commit status: review_app, the App's id; review_check, success or failure by the App's
-# latest check run whose app.id is the App's and whose head_sha is the head (the highest id, a run
-# not completed with success a failure), else foreign when a check run of that name by another
-# App or a commit status of that name is on the head, else missing; review_check_run, the App's
-# run's id; and review_check_by, what a foreign one is ("a check run of App <id> (<slug>)" or "a
-# commit status by <login>"). Else the four are null, nothing more read, and agent_review alone
-# says agent-review's state. The checks no merge waits on (advisory_checks, but a name required or
-# of the base's rules is never among them) are in none of checks' passed, failing and pending but
-# listed under advisory, each {name, bucket}, a key only a head with one has: pr_part '<events>'
-# '<pr event>' <dir>
+# ledger head, and its merge_authority null for task_state_json to fill in. For a project whose
+# agent-review the reviewer App posts (own_bar's app not null: the team's own with the App on, or
+# one bin/lib/review-app-repos lists), the App's agent-review on the head, read from GitHub's
+# agent-review check runs of the head and its combined commit status: review_app, the App's id;
+# review_check, success or failure by the App's latest check run whose app.id is the App's and whose
+# head_sha is the head (the highest id, a run not completed with success a failure), else foreign
+# when a check run of that name by another App or a commit status of that name is on the head, else
+# missing; review_check_run, the App's run's id; and review_check_by, what a foreign one is ("a
+# check run of App <id> (<slug>)" or "a commit status by <login>"). Else the four are null, nothing
+# more read, and agent_review alone says agent-review's state. The checks no merge waits on
+# (advisory_checks, but a name required or of the base's rules is never among them) are in none of
+# checks' passed, failing and pending but listed under advisory, each {name, bucket}, a key only a
+# head with one has: pr_part '<events>' '<pr event>' <dir>
 pr_part() {
   local events=$1 pr=$2 dir=$3 url project repo='' number required_checks='[]' facts behind_by=null queue=null base head bar=false
   local advisory='[]' rules_required='[]'
@@ -3029,13 +3123,13 @@ task_state_json() (
 
 # The pr part's merge_authority: the words the PR may merge on, as merge_authority in
 # bin/lib/ledger.jq derives them from the task's events, every task's withdrawals of the default
-# word (default_events_json) and the bar the PR's project is held to (own_bar), on the
-# head GitHub shows (the ledger's when GitHub cannot be read), or null for a PR of no registered
-# project. While the task awaits merge and the default word holds on the ledger, the reasons
-# team-merge finds beyond the ledger in GitHub's view are added to it, and holds and word follow:
-# GitHub unreadable, the PR from a branch not the task's, the changed-file reasons (the list not
-# read in full, a guarded path of bin/lib/guarded for the project, pr_file_reasons) and each path
-# outside the approved plan's scope (scope_reasons). Daniel's messages are not read back, the
+# word (default_events_json) and the bar the PR's project is held to (own_bar: {own, app}, or
+# false), on the head GitHub shows (the ledger's when GitHub cannot be read), or null for a PR of no
+# registered project. While the task awaits merge and the default word holds on the ledger, the
+# reasons team-merge finds beyond the ledger in GitHub's view are added to it, and holds and word
+# follow: GitHub unreadable, the PR from a branch not the task's, the changed-file reasons (the list
+# not read in full, a guarded path of bin/lib/guarded for the project, pr_file_reasons) and each
+# path outside the approved plan's scope (scope_reasons). Daniel's messages are not read back, the
 # plan's files are not hashed and the checks are not judged:
 # pr_merge_authority '<events>' '<state>' '<pr part>' <dir>
 pr_merge_authority() {

@@ -1,0 +1,189 @@
+use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
+
+use serde::Serialize;
+use serde_json::Value;
+use team_model::canonical::RepoMoves;
+use team_model::chain::{self, Break};
+use team_model::contract::CONTRACT;
+use team_model::effect::Effects;
+use team_model::error::Error;
+use team_model::lifecycle::{LifecycleState, TABLE};
+use team_model::plan::{Plan, PlanEvent};
+use team_model::upcast;
+use team_platform::Platform;
+
+use crate::ledger::{Appended, not_newer, read_ledger, torn};
+
+const NOT_JSON: &str = "not JSON";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Machine {
+    Lifecycle,
+    Plan,
+    Effect,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BadEvent {
+    pub line: u64,
+    pub task: String,
+    pub event: String,
+    pub ts: Value,
+    pub machine: Machine,
+    pub problems: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Report {
+    pub total: u64,
+    pub versions: BTreeMap<String, u64>,
+    pub bad: Vec<BadEvent>,
+}
+
+impl Report {
+    #[must_use]
+    pub fn bad_lines(&self) -> u64 {
+        let mut lines: Vec<u64> = self.bad.iter().map(|bad| bad.line).collect();
+        lines.dedup();
+        lines.len() as u64
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Replay {
+    pub report: Report,
+    pub prev: String,
+    pub breaks: Vec<Break>,
+    pub unreadable: Vec<(u64, String)>,
+    pub effects: Effects,
+    pub plans: HashMap<String, Plan>,
+    pub lifecycles: HashMap<String, LifecycleState>,
+    pub keys: HashMap<String, Appended>,
+}
+
+impl Replay {
+    #[must_use]
+    pub fn empty() -> Replay {
+        Replay {
+            report: Report {
+                total: 0,
+                versions: BTreeMap::new(),
+                bad: Vec::new(),
+            },
+            prev: chain::prev(b""),
+            breaks: Vec::new(),
+            unreadable: Vec::new(),
+            effects: Effects::new(),
+            plans: HashMap::new(),
+            lifecycles: HashMap::new(),
+            keys: HashMap::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn chain_head(&self) -> Option<&str> {
+        (self.report.total > 0).then_some(self.prev.as_str())
+    }
+
+    pub fn fold_line(&mut self, line: &[u8]) -> Result<(), Error> {
+        self.report.total += 1;
+        let number = self.report.total;
+        match serde_json::from_slice::<Value>(line) {
+            Ok(value) => {
+                not_newer(usize::try_from(number).unwrap_or(usize::MAX), &value)?;
+                self.fold(number, &value);
+            }
+            Err(_) => self.unreadable.push((number, NOT_JSON.to_owned())),
+        }
+        Ok(())
+    }
+
+    fn fold(&mut self, number: u64, value: &Value) {
+        if value.is_object()
+            && let Ok(version) = upcast::version(0, value)
+        {
+            *self.report.versions.entry(version.to_string()).or_default() += 1;
+        }
+        let task = text(value, "task");
+        let kind = text(value, "event");
+        if let Some(report) = value.get("report").and_then(Value::as_str) {
+            self.keys
+                .entry(report.to_owned())
+                .or_insert_with(|| answered(task, kind));
+        }
+        let mut refusal = |machine: Machine, problems: Vec<String>| {
+            self.report.bad.push(BadEvent {
+                line: number,
+                task: task.to_owned(),
+                event: kind.to_owned(),
+                ts: value.get("ts").cloned().unwrap_or(Value::Null),
+                machine,
+                problems,
+            });
+        };
+        if let (Some(Value::String(_)), Some(Value::String(_))) =
+            (value.get("task"), value.get("event"))
+        {
+            let state = self.lifecycles.entry(task.to_owned()).or_default();
+            let problems = TABLE.problems(state, value);
+            TABLE.step(state, value);
+            if !problems.is_empty() {
+                refusal(Machine::Lifecycle, problems);
+            }
+        }
+        if PlanEvent::from_name(kind).is_some() && !task.is_empty() {
+            let plan = self.plans.entry(task.to_owned()).or_default();
+            let from = plan.state;
+            if plan
+                .step(&RepoMoves::embedded().canonical_event(value))
+                .is_none()
+            {
+                refusal(
+                    Machine::Plan,
+                    vec![format!("{kind} has no row from plan state {}", from.name())],
+                );
+            }
+        }
+        match upcast::upcast(usize::try_from(number).unwrap_or(usize::MAX), value) {
+            Ok(event) => {
+                if let Some(Err(error)) = self.effects.apply(&event.kind) {
+                    refusal(Machine::Effect, vec![error.to_string()]);
+                }
+            }
+            Err(error) => self.unreadable.push((number, error.to_string())),
+        }
+    }
+}
+
+fn text<'value>(value: &'value Value, key: &str) -> &'value str {
+    value.get(key).and_then(Value::as_str).unwrap_or_default()
+}
+
+fn answered(task: &str, kind: &str) -> Appended {
+    let spec = CONTRACT.kind(kind);
+    Appended {
+        push: spec.is_some_and(|spec| spec.push),
+        inbox: spec.is_some_and(|spec| spec.inbox),
+        task: task.to_owned(),
+        kind: kind.to_owned(),
+        warnings: Vec::new(),
+    }
+}
+
+pub fn replay(ledger: &[u8]) -> Result<Replay, Error> {
+    torn(ledger)?;
+    let mut replayed = Replay::empty();
+    for line in chain::lines(ledger) {
+        replayed.fold_line(line)?;
+    }
+    replayed.breaks = chain::verify(ledger);
+    replayed.prev = chain::prev(ledger);
+    Ok(replayed)
+}
+
+pub fn check(platform: &dyn Platform, path: &Path) -> Result<Report, Error> {
+    let ledger = read_ledger(platform, path)?;
+    replay(&ledger).map(|replayed| replayed.report)
+}

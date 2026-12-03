@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 team-model = { path = "../team-model", version = "0.1.0" }
 team-platform = { path = "../team-platform", version = "0.1.0" }
+rustix.workspace = true
 
 [dev-dependencies]
 team-platform = { path = "../team-platform", version = "0.1.0", features = ["contract-suite"] }

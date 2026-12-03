@@ -1,0 +1,384 @@
+#![cfg(test)]
+
+use std::cell::Cell;
+use std::fs::{self, File};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime};
+
+use team_core::ledger::{self, Appended};
+use team_core::replay;
+use team_core::writer::{Fenced, Request, Writer, fenced};
+use team_model::chain;
+use team_model::error::{Class, Error, Reason};
+use team_model::lifecycle::TABLE;
+use team_platform::Platform;
+use team_platform::fake::FakePlatform;
+use tempfile::TempDir;
+
+const RAN: &str =
+    r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"ran","id":"a1","exit":1.50}"#;
+const QUEUED: &str = r#"{"task":"T2","event":"queued","ts":"2026-12-01T00:00:01Z","url":"https://github.com/o/r/pull/1","head":"abc"}"#;
+const REPORTED: &str =
+    r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"thread","report":"r-1"}"#;
+
+struct Home {
+    _root: TempDir,
+    platform: FakePlatform,
+    home: PathBuf,
+}
+
+impl Home {
+    fn new() -> Home {
+        let root = TempDir::new().expect("a temporary directory");
+        let platform = FakePlatform::new(root.path()).expect("the fake platform");
+        let home = root.path().join("records");
+        fs::create_dir(&home).expect("the team home");
+        Home {
+            _root: root,
+            platform,
+            home,
+        }
+    }
+
+    fn ledger(&self) -> PathBuf {
+        ledger::ledger_path(&self.home)
+    }
+
+    fn text(&self) -> String {
+        fs::read_to_string(self.ledger()).unwrap_or_default()
+    }
+
+    fn open(&self) -> Result<Writer, Error> {
+        Writer::open(
+            &self.platform,
+            &self.home,
+            TABLE.lifecycle_from.map(str::to_owned),
+        )
+    }
+
+    fn name_machine(&self, name: &str) {
+        let config = self.platform.config_dir();
+        fs::create_dir_all(&config).expect("the config directory");
+        fs::write(config.join("machine"), format!("{name}\n")).expect("the machine");
+    }
+
+    fn fence(&self, text: &str) -> PathBuf {
+        let state = self.platform.state_dir();
+        fs::create_dir_all(&state).expect("the state directory");
+        let path = state.join("fenced");
+        fs::write(&path, text).expect("the fence");
+        path
+    }
+}
+
+fn request(writer: &str, event: &str, key: Option<&str>) -> Request {
+    Request {
+        writer: writer.to_owned(),
+        event: event.to_owned(),
+        wait: Some(Duration::from_secs(5)),
+        key: key.map(str::to_owned),
+    }
+}
+
+fn assert_folded_as_a_full_replay(home: &Home, writer: &Writer) {
+    let text = home.text();
+    let full = replay::replay(text.as_bytes()).expect("the full replay");
+    assert_eq!(writer.replay().report, full.report);
+    assert_eq!(writer.replay().prev, chain::prev(text.as_bytes()));
+    assert_eq!(writer.replay().effects.keys(), full.effects.keys());
+    assert!(chain::verify(text.as_bytes()).is_empty());
+}
+
+#[test]
+fn each_append_is_written_once_and_folded_in_as_a_full_replay_would() {
+    let home = Home::new();
+    let mut writer = home.open().expect("the writer");
+    assert_eq!(writer.replay().chain_head(), None);
+    let first = writer
+        .append(&home.platform, &request("team-run-approved", RAN, None))
+        .expect("the first append");
+    assert!(!first.already);
+    assert_eq!(first.appended.task, "T1");
+    assert_eq!(first.appended.kind, "ran");
+    writer
+        .append(&home.platform, &request("team-merge", QUEUED, None))
+        .expect("the second append");
+    assert_eq!(home.text().lines().count(), 2);
+    assert_eq!(writer.replay().report.total, 2);
+    assert_eq!(writer.refresh(&home.platform).expect("the refresh"), None);
+    assert_folded_as_a_full_replay(&home, &writer);
+}
+
+#[test]
+fn a_read_model_failure_after_the_write_answers_ok_and_the_next_request_replays() {
+    let home = Home::new();
+    let mut writer = home.open().expect("the writer");
+    home.platform.fail_next_read_tail_after_append();
+    let first = writer
+        .append(
+            &home.platform,
+            &request("team-run-approved", RAN, Some("k-1")),
+        )
+        .expect("the append the read model failed after");
+    assert!(!first.already);
+    assert_eq!(home.text().lines().count(), 1);
+    assert_eq!(writer.replay().report.total, 0);
+    assert_eq!(
+        writer.refresh(&home.platform).expect("the refresh"),
+        Some(1)
+    );
+    assert_folded_as_a_full_replay(&home, &writer);
+    let again = writer
+        .append(&home.platform, &request("team-merge", QUEUED, Some("k-1")))
+        .expect("the keyed append");
+    assert!(again.already);
+    assert_eq!(again.appended, first.appended);
+    assert_eq!(home.text().lines().count(), 1);
+}
+
+#[test]
+fn a_key_already_held_answers_already_and_writes_nothing() {
+    let home = Home::new();
+    let mut writer = home.open().expect("the writer");
+    let first = writer
+        .append(
+            &home.platform,
+            &request("team-run-approved", RAN, Some("k-1")),
+        )
+        .expect("the first append");
+    let written = home.text();
+    let again = writer
+        .append(&home.platform, &request("team-merge", QUEUED, Some("k-1")))
+        .expect("the keyed append");
+    assert!(again.already);
+    assert_eq!(again.appended, first.appended);
+    assert_eq!(home.text(), written);
+}
+
+#[test]
+fn a_caller_gone_while_the_lock_is_held_elsewhere_appends_nothing() {
+    let home = Home::new();
+    let mut writer = home.open().expect("the writer");
+    let held = team_platform::lock::exclusive(&ledger::lock_path(&home.home), None)
+        .expect("the ledger's lock");
+    let gone = Arc::new(AtomicBool::new(false));
+    let hang_up = {
+        let gone = Arc::clone(&gone);
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(200));
+            gone.store(true, Ordering::SeqCst);
+        })
+    };
+    let started = Instant::now();
+    let error = writer
+        .append_unless_gone(
+            &home.platform,
+            &request("team-run-approved", RAN, None),
+            &|| gone.load(Ordering::SeqCst),
+        )
+        .expect_err("a caller gone");
+    hang_up.join().expect("the hang-up");
+    assert_eq!(error.reason, Reason::CallerGone);
+    assert!(started.elapsed() < Duration::from_secs(5));
+    drop(held);
+    assert_eq!(home.text(), "");
+    writer
+        .append(&home.platform, &request("team-run-approved", RAN, None))
+        .expect("the next append");
+    assert_eq!(home.text().lines().count(), 1);
+    assert_folded_as_a_full_replay(&home, &writer);
+}
+
+#[test]
+fn a_caller_gone_before_the_append_starts_appends_nothing() {
+    let home = Home::new();
+    let mut writer = home.open().expect("the writer");
+    let error = writer
+        .append_unless_gone(
+            &home.platform,
+            &request("team-run-approved", RAN, None),
+            &|| true,
+        )
+        .expect_err("a caller gone");
+    assert_eq!(error.reason, Reason::CallerGone);
+    assert_eq!(home.text(), "");
+}
+
+#[test]
+fn a_caller_gone_while_the_lock_is_taken_appends_nothing() {
+    let home = Home::new();
+    let mut writer = home.open().expect("the writer");
+    let asked = Cell::new(0);
+    let gone = || {
+        asked.set(asked.get() + 1);
+        asked.get() > 1
+    };
+    let error = writer
+        .append_unless_gone(
+            &home.platform,
+            &request("team-run-approved", RAN, None),
+            &gone,
+        )
+        .expect_err("a caller gone");
+    assert_eq!(error.reason, Reason::CallerGone);
+    assert_eq!(asked.get(), 2);
+    assert_eq!(home.text(), "");
+    writer
+        .append(&home.platform, &request("team-run-approved", RAN, None))
+        .expect("the lock was let go");
+    assert_eq!(home.text().lines().count(), 1);
+}
+
+#[test]
+fn a_report_id_in_the_ledger_at_start_is_a_key_already_held() {
+    let home = Home::new();
+    fs::write(home.ledger(), format!("{REPORTED}\n")).expect("the ledger");
+    let mut writer = home.open().expect("the writer");
+    let answer = writer
+        .append(&home.platform, &request("team-merge", QUEUED, Some("r-1")))
+        .expect("the keyed append");
+    assert!(answer.already);
+    assert_eq!(
+        answer.appended,
+        Appended {
+            push: answer.appended.push,
+            inbox: answer.appended.inbox,
+            task: "T1".to_owned(),
+            kind: "thread".to_owned(),
+            warnings: Vec::new(),
+        }
+    );
+    assert_eq!(home.text(), format!("{REPORTED}\n"));
+}
+
+#[test]
+fn an_append_from_outside_between_two_of_the_writers_is_replayed_first() {
+    let home = Home::new();
+    let mut writer = home.open().expect("the writer");
+    writer
+        .append(&home.platform, &request("team-run-approved", RAN, None))
+        .expect("the writer's first append");
+    ledger::append(
+        &home.platform,
+        &home.home,
+        "team-merge",
+        QUEUED,
+        None,
+        TABLE.lifecycle_from,
+    )
+    .expect("the outside append");
+    assert_eq!(
+        writer.refresh(&home.platform).expect("the refresh"),
+        Some(2)
+    );
+    assert_eq!(writer.refresh(&home.platform).expect("the refresh"), None);
+    ledger::append(
+        &home.platform,
+        &home.home,
+        "team-merge",
+        QUEUED,
+        None,
+        TABLE.lifecycle_from,
+    )
+    .expect("a second outside append");
+    writer
+        .append(&home.platform, &request("team-run-approved", RAN, None))
+        .expect("the writer's second append");
+    assert_eq!(home.text().lines().count(), 4);
+    assert_eq!(writer.replay().report.total, 4);
+    assert_folded_as_a_full_replay(&home, &writer);
+}
+
+#[test]
+fn a_ledger_replaced_by_one_of_the_same_length_is_replayed() {
+    let home = Home::new();
+    let mut writer = home.open().expect("the writer");
+    writer
+        .append(&home.platform, &request("team-run-approved", RAN, None))
+        .expect("the append");
+    let other = home.home.join("other.jsonl");
+    fs::write(&other, home.text().replace("\"a1\"", "\"b1\"")).expect("the other ledger");
+    fs::rename(&other, home.ledger()).expect("the replacement");
+    assert_eq!(
+        writer.refresh(&home.platform).expect("the refresh"),
+        Some(1)
+    );
+}
+
+#[test]
+fn a_fenced_machine_appends_nothing_with_the_fences_words() {
+    let home = Home::new();
+    home.name_machine("box-1");
+    let mut writer = home.open().expect("the writer");
+    home.fence(r#"{"since":"2026-12-01T09:30:00Z","holder":"box-2","epoch":4}"#);
+    assert_eq!(
+        fenced(&home.platform).expect("the fence"),
+        Some(Fenced {
+            since: "2026-12-01T09:30:00Z".to_owned()
+        })
+    );
+    let error = writer
+        .append(&home.platform, &request("team-run-approved", RAN, None))
+        .expect_err("fenced");
+    assert_eq!(error.class, Class::Refused);
+    assert_eq!(
+        error.to_string(),
+        "box-1 is fenced since 2026-12-01T09:30:00Z: teamd appends nothing until a take clears the fence"
+    );
+    assert_eq!(home.text(), "");
+}
+
+#[test]
+fn a_fence_with_no_since_is_dated_from_its_modification_time() {
+    let home = Home::new();
+    let path = home.fence("not json\n");
+    let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_764_581_696);
+    File::options()
+        .write(true)
+        .open(&path)
+        .and_then(|file| file.set_modified(at))
+        .expect("the fence's time");
+    assert_eq!(
+        fenced(&home.platform).expect("the fence"),
+        Some(Fenced {
+            since: "2025-12-01T09:34:56Z".to_owned()
+        })
+    );
+    let mut writer = home.open().expect("the writer");
+    let error = writer
+        .append(&home.platform, &request("team-run-approved", RAN, None))
+        .expect_err("fenced");
+    assert_eq!(
+        error.reason,
+        Reason::MachineFenced {
+            machine: "this machine".to_owned(),
+            since: "2025-12-01T09:34:56Z".to_owned()
+        }
+    );
+}
+
+#[test]
+fn an_unfenced_machine_has_no_fence() {
+    let home = Home::new();
+    assert_eq!(fenced(&home.platform).expect("no fence"), None);
+}
+
+#[test]
+fn a_torn_or_newer_ledger_refuses_to_open_with_the_appends_words() {
+    let home = Home::new();
+    fs::write(home.ledger(), format!("{RAN}\n{{\"ts\":")).expect("a torn ledger");
+    let torn = home.open().expect_err("torn");
+    assert_eq!(torn.class, Class::Bug);
+    assert_eq!(torn.exit_code(), 70);
+    let newer = format!(
+        "{RAN}\n{}\n",
+        r#"{"ts":"2026-12-01T00:00:01Z","task":"T1","event":"thread","v":2}"#
+    );
+    fs::write(home.ledger(), newer).expect("a newer ledger");
+    let newer = home.open().expect_err("newer");
+    assert_eq!(newer.class, Class::Unavailable);
+    assert_eq!(newer.exit_code(), 75);
+}

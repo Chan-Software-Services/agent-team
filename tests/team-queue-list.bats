@@ -24,6 +24,7 @@ required_checks = []
 task_dir = ".scratch/task"
 docs = []
 toolkits = []
+design_watch = true
 
 [proj.pool]
 provider = "git"
@@ -290,6 +291,22 @@ says() {
   rm "$queued"/*.md
   run_bin -0 team-queue list
   assert_equal "$output" "room for one more task at full (90%): 11.7 GiB of 16.9 GiB free, a builder needs 1.7 GiB"
+}
+
+@test "an item team-queue notes made lists as waiting on the architecture review's triage once its task merged, never ready" {
+  opened_task T7
+  event T7 review 2026-11-15T10:00:00Z '{verdict: "pass", head: "abcdef1234567890abcdef1234567890abcdef12", change: [3]}'
+  run_bin -0 team-queue notes T7 proj 2026-11-15T10:00:00Z -
+  event T7 merged 2026-11-15T11:00:00Z '{phases_left: []}'
+  event T7 closed 2026-11-15T12:00:00Z
+  run_bin -0 --separate-stderr team-queue list
+  assert_equal "$stderr" ""
+  assert_equal "$output" "room for one more task at full (90%): 11.7 GiB of 16.9 GiB free, a builder needs 1.7 GiB
+
+## Waiting
+
+- proj-t7-review-notes.md (proj, priority 3, S): proj: T7's review notes, the plain notes its PR merged with, for a follow-up; waits for the next architecture review's triage (bin/lib/architecture) (under a day)"
+  assert_equal "$(findings)" ""
 }
 
 

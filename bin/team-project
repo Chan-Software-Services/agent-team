@@ -67,10 +67,14 @@
 #   visibility       optional: "public" or "private", the GitHub repository's visibility, which
 #                    team-worker states in each worker's autoMode lines (default "public", the
 #                    reading that treats whatever reaches the repository as published)
-#   confine          optional: "off" or "on", whether team-worker runs every shell command of the
-#                    project's planners, builders and reviewers through the program
+#   confine          optional: "off" or "on", the builders' switch: whether team-worker runs every
+#                    shell command of the project's builders through the program
 #                    bin/lib/confine-session writes for the session, its shell and shell prefix,
-#                    where the kernel refuses a delete outside the session's roots (default "off")
+#                    where the kernel refuses a delete outside the session's roots (default "off");
+#                    its topic, planner and reviewer sessions run write-confined whatever it says
+#   design_watch     optional: true or false, whether team-queue notes holds each new review-notes
+#                    item for the weekly architecture review's triage (its waits: line) and
+#                    team-next pauses a churning task with a design-<head8> ask (default false)
 # Per project pool ([<name>.pool]), where task worktrees come from:
 #   provider         "treehouse" (leased pre-warmed slots) or "git" (plain git worktrees)
 #   lease, return    treehouse only: the lease and return commands, run from the primary
@@ -141,7 +145,15 @@ RESERVED = {
     "own": "the team's own project in bin/lib/guarded's @own lines",
 }
 # Optional keys, with the value a project without one has.
-PROJECT_OPTIONAL = {"local_checks": [], "changed_tests": "", "branch_ci": "", "uptime": [], "visibility": "public", "confine": "off"}
+PROJECT_OPTIONAL = {
+    "local_checks": [],
+    "changed_tests": "",
+    "branch_ci": "",
+    "uptime": [],
+    "visibility": "public",
+    "confine": "off",
+    "design_watch": False,
+}
 # A branch_ci: one workflow's file name, no directory.
 BRANCH_CI = re.compile(r"[A-Za-z0-9._-]+\.ya?ml")
 # Keys no project may hold any more, each with why and what to do, which --check names in place of
@@ -425,6 +437,8 @@ def check(registry):
             problems.append(f"{name}.visibility: must be one of {', '.join(VISIBILITIES)}")
         if project.get("confine", "off") not in CONFINES:
             problems.append(f"{name}.confine: must be one of {', '.join(CONFINES)}")
+        if not isinstance(project.get("design_watch", False), bool):
+            problems.append(f"{name}.design_watch: must be true or false")
         if is_string_list(project.get("docs")):
             problems.extend(
                 f"{name}.docs: '{doc}' must be a relative path"

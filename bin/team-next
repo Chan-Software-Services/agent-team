@@ -37,7 +37,8 @@
 # Daniel's hold ("T<n> is on Daniel's hold since <since> (<id>): <reason>; only Daniel's word lifts
 # it: ..."), and has no ask to Daniel that nothing settled and no launch went past ("T<n> has an
 # unanswered ask, <id>, since <ts>"; an ask that names tickets, team-ask --tickets', refuses no
-# message and no hand-off but its tickets' builders: such a ticket is held, below); it takes no
+# message and no hand-off but its tickets' builders: such a ticket is held, below, and a verdict's
+# own design pause, design-<head8>, refuses no rerun of that verdict, below); it takes no
 # --past-ask, so a message refused for an ask is
 # logged with team-log --from-message, as the manual says. Before that guard, and for every
 # hand-off below, a task whose plan approval stands withdrawn (plan_approval in bin/lib/ledger.jq)
@@ -74,10 +75,11 @@
 # taking -2, -3 and so on, in the sending builder's project; the next phase is started by --fill
 # (below), at any cap. Each is launched as a builder with the toolkits of the task's latest builder
 # launch in its project (launch_in in bin/lib/ledger.jq: one naming no project counts), else of its
-# latest builder launch. In a phase whose cap is above 1 (below), a DONE <NN> with tickets of
-# its phase left is logged and checked the same way, but its hand-off is --fill's, and none ready
-# is no refusal, since others may run; the same holds at any cap while the phase being built has a
-# built ticket (below). Otherwise with cap 1 every step above is as it was.
+# latest builder launch. A DONE <NN> with tickets of its phase left is logged and checked the same
+# way, but its hand-off is --fill's at any cap (below), the message's events logged first so that it
+# reads the DONE's ticket as done; from the task worktree with cap 1 and no built ticket, none ready
+# is still a refusal, where in a phase whose cap is above 1, while the phase being built has a built
+# ticket, or after a ticket worktree's integration, it is none, since others may run.
 # --fill, with no message, takes the same task checks and needs a plan-approved; it launches the
 # ready tickets of the phase being built (the earliest with a ticket not done), as team-tickets
 # T<n> --json reads them (its refusal is its own). A phase's cap is the latest plan-approved's
@@ -113,18 +115,18 @@
 # project until each built one is integrated, "... so no ticket of phase <p> is launched in
 # <project> until each is: NN is asked now, the rest in turn".
 # Running are the phase's tickets team-tickets calls running, whatever their sessions' state. With
-# cap 1, the lowest-numbered ready ticket is launched in the task's worktree, as a DONE <NN>'s
-# hand-off launches it (T<n>-builder), when none runs. That launch is refused while the task branch
-# of its project takes none of the phase's tickets (above), since the new builder would stop an
-# earlier phase's idle deliverer or work beside a busy one, and take its PR's fix rounds. The fill
-# then launches no ready ticket and brings no task branch up to its base for one; it does its steps
-# for the built tickets (above) and returns done tickets' worktrees (below), and ends, exit 1,
-# "phase <p> waits: <why>; the task worktree <worktree> is on that branch, so no ticket of phase <p>
-# is launched there: once it has merged, run team-next T<n> --fill again".
-# A DONE <NN>'s hand-off launches a ready ticket as it does, so it is refused the same way, after the
-# message's events are logged (a rerun of the message ends the same, "already logged ...", exit 1),
-# and the --fill it names then reads the DONE's ticket-done as logged: its ticket is done, or built
-# while its project's task branch is held.
+# cap 1, the lowest-numbered ready ticket is launched in the task's worktree (T<n>-builder), when
+# none runs. That launch is refused while the task branch of its project takes none of the phase's
+# tickets (above), since the new builder would stop an earlier phase's idle deliverer or work beside
+# a busy one, and take its PR's fix rounds. The fill then launches no ready ticket and brings no task
+# branch up to its base for one; it does its steps for the built tickets (above) and returns done
+# tickets' worktrees (below), and ends, exit 1, "phase <p> waits: <why>; the task worktree <worktree>
+# is on that branch, so no ticket of phase <p> is launched there: once it has merged, run team-next
+# T<n> --fill again".
+# A DONE <NN>'s hand-off is that fill, run once the message's events are logged, so it brings a
+# task branch to its base, launches and is refused as the fill does, with the DONE's ticket-done read
+# as logged: its ticket is done, or built while its project's task branch is held (a rerun of the
+# message ends the same, "already logged ...", exit 1, when the fill refuses).
 # With a cap above 1, each ready ticket is launched in number order while fewer than the cap run, one
 # with no Touches: line only when none runs and nothing beside it once it does: team-open --task
 # T<n> --ticket NN (a ticket worktree, which a rerun reuses),
@@ -363,12 +365,12 @@
 # its exit code, else 1.
 # The merge line: "merge ask: <full PR URL> at <head>, agent-review <state>, checks green" (or
 # the failing, pending and missing checks; the state the reviewer App's check's, review_check in
-# bin/lib/team.sh's pr_part, on the team's own project with the App on; then, for each check no
-# merge waits on, pr_part's advisory, that has not passed, "; no merge waits on <name>, which
-# failed (or was cancelled), so fix it in a task of its own", or "which is still running, so read
-# its end later and fix a failure in a task of its own"), <head> the PR's, or after a
-# team-catch-up the reviewed head it was made from, as team-catch-up's next line names it, or
-# "merge on the default word: run team-merge T<n> for ..." instead while the default word, the
+# bin/lib/team.sh's pr_part, on a project whose agent-review the reviewer App posts (own_bar);
+# then, for each check no merge waits on, pr_part's advisory, that has not passed, "; no merge
+# waits on <name>, which failed (or was cancelled), so fix it in a task of its own", or "which is
+# still running, so read its end later and fix a failure in a task of its own"), <head> the PR's,
+# or after a team-catch-up the reviewed head it was made from, as team-catch-up's next line names
+# it, or "merge on the default word: run team-merge T<n> for ..." instead while the default word, the
 # approved plan, holds on the ledger for the PR at the reviewed head, read once the ci is logged
 # (merge_authority in bin/lib/ledger.jq, the derivation team-merge, team-state and team-sweep
 # read: the plan approved and not withdrawn, the PR's project not the team's own by own_project
@@ -416,22 +418,49 @@
 # default word's merge, the rules step and the runners step, "team-merge T<n>" is "team-merge T<n>
 # --pr <url>" in a task with more than one PR, or when the task's latest pr event is another URL's,
 # which team-merge T<n> alone would take (merge_args in bin/lib/ledger.jq).
-# The churn rule: when this review sent back a finding its widening= marks (one in what the last
-# fix added), the task's previous review in the verdict's project (project_reviews: the latest
-# made there before this one, on a rerun the latest before the line that holds it, another
-# repository's review standing between them being none of this chain) sent back one of its own, and
-# this one sent back nothing outside its widening, the last line is instead "churn: findings <W> of
-# the review of <head> sit in what the fix since the last review added, as findings <P> of the
-# review of <previous head> did: decide whether to narrow them (the holder makes each a
-# documented limit in the code's header instead of widening the fix, and the next rereview's
-# --since says so), revert the fix that widened, or run one more round: <the line above>", each
-# list's numbers sent back and each head's first 8 characters; with
-# "the review found guarded areas <them>, so ask Daniel with team-ask T<n> <an id> --file <the
-# question>" for decide when its guarded names guardrails, permissions or secrets. Nothing is
-# launched either way. Its documented limit: the counts do not say which number is which kind,
-# so a round whose serious findings are all widening but which sends back a plain note outside
-# it is a plain fix round. A verify review, or a first review, marks no widening, so either breaks
-# a chain, and so does a phase's first review, which follows a pass.
+# The design pause: in a project whose design_watch is true (team-project; the verdict's project,
+# else the task's opened one), a findings round's hand-off asks Daniel instead of sending the round
+# when the PR's reviews with findings come to 3, 6, 9 or a higher multiple of 3, or the churn rule
+# holds.
+# The count is of the reviews made in the verdict's project (project_reviews) since its latest
+# merged part (a merged with phases left there, or naming no project; the task's start with none)
+# whose verdict is findings, this one included, taken over the ledger as it was before this run
+# logged anything, so each phase's PR counts from 0 and a rerun after a later review counts as the
+# first run did. The churn rule: this review sent back a finding its widening= marks (one in what
+# the last fix added), the task's previous review in the verdict's project (project_reviews: the
+# latest made there before this one, on a rerun the latest before the line that holds it, another
+# repository's review standing between them being none of this chain) sent back one of its own,
+# and this one sent back nothing outside its widening. Its documented limit: the counts do not say
+# which number is which kind, so a round whose serious findings are all widening but which sends
+# back a plain note outside it is a plain fix round. A verify review, or a first review, marks no
+# widening, so either breaks a chain, and so does a phase's first review, which follows a pass.
+# Due, it runs team-ask T<n> design-<head8> --file <the question> (<head8> the reviewed head's
+# first 8 characters), the question in a temporary file: "T<n> is paused for a design look:
+# <reason>.", then "PR: <url>" (or "No PR yet: <the holder's branch>") ", reviewed at <head8>;
+# findings sent back: <numbers>, in <the findings file, or the review of <head8>>.", the question
+# whether a design change removes the class, and the answers by bold number: **1** redesign here,
+# **2** redesign in the architecture review, **3** narrow, **4** revert the fix that widened (only
+# when the churn rule holds) and **5** one more round. <reason> is "its PR's <k>th review with
+# findings" (3rd for 3), or "the churn alarm: findings <W> of the review of <head8> sit in what the
+# fix since the last review added, as findings <P> of the review of <previous head8> did", each
+# list the numbers sent back, or both joined by "; and ". Then, in place of the round line, it
+# prints "paused: asked Daniel design-<head8> (<reason>); take their answer with team-answer T<n>
+# design-<head8> <message id>, then the design-pause skill". The ask parks the task as any ask does,
+# but for this verdict's own rerun, which the launch guard takes past its own design-<head8>: with
+# the ask logged and unanswered it asks nothing again and prints "paused: Daniel's answer to
+# design-<head8> is awaited; nothing goes to the builder until then"; answered, "Daniel answered
+# design-<head8>: for redesign follow the design-pause skill; for narrow, revert or one more round:
+# <the round line>". A team-ask that exits 75 makes it exit 75, "team-next: asking Daniel
+# design-<head8> waits on Discord: <its last line>; run the same command again"; any other failure
+# exit 1 with team-ask's last stderr line; either way the review stays logged, and the rerun logs
+# nothing twice and asks again, since no asked was logged. Nothing is launched either way.
+# In a project without design_watch nothing pauses: when the churn rule holds, the last line is
+# instead "churn: findings <W> of the review of <head8> sit in what the fix since the last review
+# added, as findings <P> of the review of <previous head8> did: decide whether to narrow them (the
+# holder makes each a documented limit in the code's header instead of widening the fix, and the
+# next rereview's --since says so), revert the fix that widened, or run one more round: <the round
+# line>", with "the review found guarded areas <them>, so ask Daniel with team-ask T<n> <an id>
+# --file <the question>" for decide when its guarded names guardrails, permissions or secrets.
 # A PAUSED stowed (its reason the word stowed, alone or with more after it) hands on the round
 # of the stowed builder's project: its launch's (the paused's session, as team-log names the
 # sender), else the task's latest builder launch's naming no ticket, never a later phase's
@@ -456,8 +485,9 @@
 # Any other message is logged, and the last line says it has no hand-off: an ops session's DONE
 # among them, whatever its first word, which team-log logs as its length and never its text, as
 # it does the ops session's QUESTION.
-# It never posts to Discord, sends a message, merges, approves a plan or answers a question; its
-# writes to GitHub are the reviewer App's check at a verdict and --ci's reruns.
+# It never posts to Discord but through the design pause's one team-ask, and never sends a message,
+# merges, approves a plan or answers a question;
+# its writes to GitHub are the reviewer App's check at a verdict and --ci's reruns.
 # Refused, exit 1, before it reads or changes anything: a worker session (an AGENT_TEAM_ROLE but
 # coordinator; worker_refusal in bin/lib/team.sh), in every form; --help still answers. Refused
 # the same way, before any message is read or any event logged: a context mark that is missing or
@@ -672,7 +702,7 @@ notes_clause() {
       reduce (inputs | capture("^(?<file>[^\t]*)\t(?<line>.*)$")) as $l ({}; .[$l.file] += [$l.line])
       | [to_entries[] | select(.value | queue_front_keys | queue_from | any(.[]; . == $task))]
       | select(. != [])
-      | [.[].value[] | capture("^- Note (?<n>[0-9]+) \\((change|before)\\): (?<text>.*)$")
+      | [.[].value[] | capture("^- Note (?<n>[0-9]+) \\((change|before)(, design)?\\): (?<text>.*)$")
           | "n\(.n) \(.text | if length > 100 then "\(.[:100])…" else . end)"] as $notes
       | "; plain notes queued in tasks/queued/\(map(.key) | join(", ")): \($notes | join("; ")); say so in the ask"'
 }
@@ -1180,8 +1210,16 @@ plan_withdrawn_refusal() {
     die "$task's plan approval was withdrawn at $withdrawn, so no $handoff hand-off; approve the plan again first (step 3 of the manual)"
 }
 [[ -z $launch_role ]] || plan_withdrawn_refusal
+# A verdict's own design pause, the unanswered ask design-<head8> of its reviewed head, is no
+# refusal of that verdict's rerun, which prints that the answer is awaited (the design pause).
+design_id=''
+if [[ $handoff == verdict && $review != null ]]; then
+  design_id=design-$(jq -r '.head[:8] // empty' <<<"$review")
+fi
 refusal=''
-json_vars --ledger refusal='[launch_refusal($task; $role; [])] | join("; ")' -- --arg task "$task" --arg role "$launch_role" <<<"$events"
+json_vars --ledger refusal='[lifecycle.asks[] | select(.id == $design and (.passed | not)) | .id] as $past
+  | [launch_refusal($task; $role; $past)] | join("; ")' \
+  -- --arg task "$task" --arg role "$launch_role" --arg design "$design_id" <<<"$events"
 [[ -z $refusal ]] || die "$refusal"
 # A pass that counts a finding which goes back before the merge (a blocking, correctness, security
 # or real-data one) takes --sent-back with them, never a merge. One that counts only plain notes
@@ -1353,8 +1391,8 @@ cap_of() {
 }
 
 # launch_ticket <NN> <project> <cap> <the tickets waiting after it>: ticket NN's builder, at cap 1 in
-# the task's worktree as today's hand-off launches it, else in a ticket worktree of its own
-# (team-open --task T<n> --ticket NN, which a rerun reuses) on team-brief --ticket; a room refusal
+# the task's worktree (T<n>-builder), else in a ticket worktree of its own (team-open --task T<n>
+# --ticket NN, which a rerun reuses) on team-brief --ticket; a room refusal
 # (exit 75) of team-open or team-worker stops the fill, naming NN and the tickets after it.
 launch_ticket() {
   local n=$1 project=$2 cap=$3 rest=$4 name=build-$1 force=() toolkits=() kit kits worktree opened brief id rc out said
@@ -1920,6 +1958,104 @@ findings_look() {
   esac
 }
 
+# design_pause <where>: a findings round's hand-off once the review is logged, the design pause (see
+# the header): the round line in fix, or, with the pause due, the ask to Daniel, or what it waits
+# on; <where> is the findings file, or "the review of <head8>", as the question names it.
+design_pause() {
+  local where=$1 pause k='' id='' churn='' asked='' open='' holder_branch='' areas='' project='' watch reason='' place question errors rc=0 last whom
+  local -a reasons=()
+  # Over the ledger as it was before this run logged anything, the reviews before the index that
+  # holds this one on a rerun: the count of the PR's findings reviews in the verdict's project
+  # since its phase's start, this one included, and the churn rule's previous review, the latest
+  # made there (project_reviews).
+  pause=$(ledger_jq "$phase_def"' . as $events
+    | def sent_widening: (.sent_back // []) as $s | [(.widening // [])[] | select(IN($s[]))];
+      def and_list: map(tostring) | if length < 2 then join("") else "\(.[:-1] | join(", ")) and \(.[-1])" end;
+    ([$held.events[] | select(.event.event == "review") | .at] | first) as $at
+    | [project_reviews($project)[] | select($at == null or . < $at)] as $before
+    | ($before | last | if . == null then null else $events[.] end) as $prev
+    | ($review | sent_widening) as $w
+    | (($prev // {}) | sent_widening) as $p
+    | any(($review.sent_back // [])[]; IN($w[]) | not) as $outside
+    | ($events | phase_start($project)) as $start
+    | "design-\($review.head[:8])" as $id
+    | {k: ([$before[] | select(. >= $start and $events[.].verdict == "findings")] | length + 1), id: $id,
+       churn: (if $w != [] and $p != [] and ($outside | not) then
+         "the churn alarm: findings \($w | and_list) of the review of \($review.head[:8]) sit in what the fix since the last review added, as findings \($p | and_list) of the review of \($prev.head[:8]) did"
+         else "" end),
+       asked: any($events[]; .event == "asked" and .id == $id),
+       open: any($events | lifecycle.asks[]; .id == $id and (.passed | not)),
+       branch: ([$events[] | select(.event == "launch" and .role == "builder" and (.ticket | type) != "string"
+         and (.project == null or .project == $project))] | last | .branch // ""),
+       areas: [($review.guarded // [])[] | select(IN("guardrails", "permissions", "secrets"))],
+       project: (if $project != "" then $project else [$events[] | select(.event == "opened")] | first | .project // "" end)}' \
+    -c --argjson review "$review" --argjson held "$held" --arg project "$launch_project" <<<"$events") || exit 1
+  json_vars k=.k id=.id churn=.churn asked=.asked open=.open holder_branch=.branch areas='.areas | tojson' \
+    project=.project <<<"$pause" || exit 1
+  # A project without design_watch keeps the churn line, which leaves the decision to the
+  # coordinator, or to Daniel when the review found guarded areas, and never pauses.
+  watch=$(team_project "$project" design_watch) || exit 1
+  if [[ $watch != true ]]; then
+    if [[ -z $churn ]]; then
+      echo "$fix"
+    else
+      whom=decide
+      [[ $areas == '[]' ]] ||
+        whom="the review found guarded areas $(and_list "$areas"), so ask Daniel with team-ask $task <an id> --file <the question>"
+      echo "churn: ${churn#the churn alarm: }: $whom whether to narrow them (the holder makes each a documented limit in the code's header instead of widening the fix, and the next rereview's --since says so), revert the fix that widened, or run one more round: $fix"
+    fi
+    return
+  fi
+  if ((k % 3 == 0)); then
+    if ((k == 3)); then reasons+=("its PR's 3rd review with findings"); else reasons+=("its PR's ${k}th review with findings"); fi
+  fi
+  [[ -z $churn ]] || reasons+=("$churn")
+  if ((${#reasons[@]} == 0)); then
+    echo "$fix"
+    return
+  fi
+  # The ask's id is the pause's identity: one logged is never asked again.
+  if [[ $asked == true ]]; then
+    if [[ $open == true ]]; then
+      echo "paused: Daniel's answer to $id is awaited; nothing goes to the builder until then"
+    else
+      echo "Daniel answered $id: for redesign follow the design-pause skill; for narrow, revert or one more round: $fix"
+    fi
+    return
+  fi
+  reason=${reasons[0]}
+  [[ -z ${reasons[1]:-} ]] || reason+="; and ${reasons[1]}"
+  place="No PR yet: ${holder_branch:-its branch}"
+  [[ $pr == null || -z $pr_url ]] || place="PR: $pr_url"
+  question=$(team_mktemp)
+  {
+    echo "$task is paused for a design look: $reason."
+    echo "$place, reviewed at $short; findings sent back: $(and_list "$sent"), in $where."
+    echo "Does a design change remove the class these findings come from, instead of one more fix?"
+    echo "Reply with the number of one:"
+    echo "**1** - Redesign here: the plan approval is withdrawn, a planner rewrites the spec and tickets from the reviews and your answer, and you approve the new plan."
+    echo "**2** - Redesign in the architecture review: the task closes unmerged, and its class goes to the next weekly review as a candidate."
+    echo "**3** - Narrow: each finding becomes a documented limit in the code instead of a wider fix."
+    [[ -z $churn ]] || echo "**4** - Revert the fix that widened."
+    echo "**5** - One more round."
+  } >"$question"
+  errors=$(team_mktemp)
+  sibling team-ask "$task" "$id" --file "$question" >/dev/null 2>"$errors" || rc=$?
+  last=$(grep . "$errors" | tail -n 1) || last=''
+  team_tmp_rm "$question" "$errors"
+  if ((rc == 75)); then
+    echo "${0##*/}: asking Daniel $id waits on Discord: ${last:-team-ask exited 75}; run the same command again" >&2
+    exit 75
+  elif ((rc != 0)); then
+    {
+      echo "${0##*/}: $task's review of $short is logged, but asking Daniel $id failed; run the same command again, which logs nothing twice and asks again:"
+      echo "${last:-team-ask exited $rc}"
+    } >&2
+    exit 1
+  fi
+  echo "paused: asked Daniel $id ($reason); take their answer with team-answer $task $id <message id>, then the design-pause skill"
+}
+
 if [[ $handoff == verdict ]]; then
   # The verdict's project is its sender's launch's (team-log refuses a pass on another's PR).
   read_state "$launch_project"
@@ -1983,30 +2119,7 @@ if [[ $handoff == verdict ]]; then
       where=${file:+in $file}
       findings_look
       fix="$(round_line "findings $(and_list "$sent") ${where:-of the review of $short}$look_what")$look_note"
-      # The churn rule (see the header), over the ledger as it was before this run logged anything,
-      # the previous review the latest made in the verdict's project (project_reviews), on a rerun
-      # the latest before the index that holds this one.
-      churn=$(ledger_jq '. as $events
-        | def sent_widening: (.sent_back // []) as $s | [(.widening // [])[] | select(IN($s[]))];
-        ([$held.events[] | select(.event.event == "review") | .at] | first) as $at
-        | ([project_reviews($project)[] | select($at == null or . < $at)] | last | if . == null then null else $events[.] end) as $prev
-        | ($review | sent_widening) as $w
-        | (($prev // {}) | sent_widening) as $p
-        | any(($review.sent_back // [])[]; IN($w[]) | not) as $outside
-        | select($w != [] and $p != [] and ($outside | not))
-        | {w: $w, p: $p, short: $review.head[:8], prev_short: $prev.head[:8],
-           areas: [($review.guarded // [])[] | select(IN("guardrails", "permissions", "secrets"))]}' \
-        -c --argjson review "$review" --argjson held "$held" --arg project "$launch_project" <<<"$events") || exit 1
-      if [[ -z $churn ]]; then
-        echo "$fix"
-      else
-        whom=decide
-        areas=$(jq -c .areas <<<"$churn")
-        if [[ $areas != '[]' ]]; then
-          whom="the review found guarded areas $(and_list "$areas"), so ask Daniel with team-ask $task <an id> --file <the question>"
-        fi
-        echo "churn: findings $(and_list "$(jq -c .w <<<"$churn")") of the review of $(jq -r .short <<<"$churn") sit in what the fix since the last review added, as findings $(and_list "$(jq -c .p <<<"$churn")") of the review of $(jq -r .prev_short <<<"$churn") did: $whom whether to narrow them (the holder makes each a documented limit in the code's header instead of widening the fix, and the next rereview's --since says so), revert the fix that widened, or run one more round: $fix"
-      fi
+      design_pause "${file:-the review of $short}"
     fi
     exit 0
   fi
@@ -2173,7 +2286,7 @@ fi
 # is held (updated): the tickets, NN's phase, whether the task has more than one phase, the phase
 # being built (the earliest, up to NN's, with a ticket not done; empty when none), the ticket chosen
 # (--next's, else that phase's lowest-numbered ready one), whether it is ready or waiting, what it
-# waits on, its phase, its project, and NN's phase's tickets as a list.
+# waits on, its phase, and NN's phase's tickets as a list.
 updated="$held_def"'def updated: map(if .ticket == $t then .state = "'"$leaves"'" | .session = null else . end)
   | [.[] | select(.state == "done") | .ticket] as $done
   | map(if .state == "blocked" then (.on - $done) as $on
@@ -2184,8 +2297,7 @@ updated="$held_def"'def updated: map(if .ticket == $t then .state = "'"$leaves"'
   def building: phase as $p | [.[] | select(.state != "done" and (.phase // 1) <= $p) | .phase // 1] | min;
   def chosen: if $n != "" then map(select(.ticket == $n)) | first
     else building as $b | map(select(.state == "ready" and (.phase // 1) == $b)) | first end;'
-known='' listed='' phase='' phased='' building='' chosen='' chosen_ok='' chosen_waits='' chosen_phase=''
-chosen_ticket='' chosen_project='' phase_tickets=''
+known='' listed='' phase='' phased='' building='' chosen='' chosen_ok='' chosen_waits='' chosen_phase='' phase_tickets=''
 json_vars known='any(.[]; .ticket == $t)' listed='map(.ticket) | sort | if . == [] then "none" else join(", ") end' \
   phase="$updated updated | phase" phased="$updated updated | map(.phase // 1) | unique | length > 1" \
   building="$updated updated | building // empty" \
@@ -2193,8 +2305,6 @@ json_vars known='any(.[]; .ticket == $t)' listed='map(.ticket) | sort | if . == 
   chosen_ok="$updated updated | chosen | select(. != null) | .state == \"ready\" or .state == \"waiting\"" \
   chosen_waits="$updated $waits updated | chosen | select(. != null) | waits" \
   chosen_phase="$updated updated | chosen | select(. != null) | .phase // 1" \
-  chosen_ticket="$updated updated | chosen | select(. != null) | .ticket | tostring" \
-  chosen_project="$updated updated | chosen | select(. != null) | .project | tostring" \
   phase_tickets="$updated updated | phase as \$p | [.[] | select((.phase // 1) == \$p) | .ticket] | map(tostring)
     | if length < 2 then join(\"\") else \"\\(.[:-1] | join(\", \")) and \\(.[-1])\" end" \
   -- --arg t "$ticket" --arg n "$next" <<<"$tickets"
@@ -2238,8 +2348,9 @@ if [[ -n $next ]]; then
 elif [[ -z $building ]]; then
   chosen=deliver
 elif ((phase_cap > 1)) || [[ -n $sender_ticket || -n $has_built ]]; then
-  # In a phase whose cap is above 1, or after an integration, the fill hands off, which says why
-  # when it launches nothing.
+  # None ready is no refusal here, in a phase whose cap is above 1, after an integration or while the
+  # phase has a built ticket, since others may run; the fill hands off and says why when it
+  # launches nothing.
   :
 else
   [[ $chosen != null ]] ||
@@ -2378,39 +2489,25 @@ if [[ -n $sender_ticket ]]; then
   fi
   briefs=$(jq -r '[.[] | select(.event == "launch") | .brief | strings] | join("\n")' <<<"$events")
   chosen=deliver
-elif [[ $chosen != deliver ]] && { ((phase_cap > 1)) || [[ -n $has_built ]]; }; then
+elif [[ $chosen != deliver ]]; then
   log_events
   fill
   exit 0
 fi
 
-if [[ $chosen == deliver ]]; then
-  # deliver, or deliver-p<n> for a phase of a phased task; a name a launch read takes -2, -3...
-  base=deliver sets=()
-  if [[ $phased == true ]]; then
-    base=deliver-p$phase
-    sets=(--set "tickets=every ticket of phase $phase ($phase_tickets)")
-  fi
-  template=builder-deliver name=$base k=1
-  while [[ -e $TEAM_HOME/tasks/$task/brief-$name.md ]] &&
-    brief_launched "$name"; do
-    k=$((k + 1))
-    name=$base-$k
-  done
-  project=$launch_project
-else
-  template=builder-ticket name=build-$chosen_ticket sets=(--set "ticket=$chosen_ticket")
-  project=$chosen_project
-  # With cap 1 this launch is the fill's, so it is refused as the fill's is: the ticket chosen may
-  # be of another project than the sender's, whose task branch takes none of its phase yet. The
-  # message's events are logged first, as on the routes that reach the fill, so the --fill the
-  # refusal names takes the sender's ticket as done.
-  phase_wait=$(task_worktree_held "$project" "$chosen_phase" "$tickets") || exit
-  if [[ -n $phase_wait ]]; then
-    log_events
-    die "$phase_wait"
-  fi
+# deliver, or deliver-p<n> for a phase of a phased task; a name a launch read takes -2, -3...
+base=deliver sets=()
+if [[ $phased == true ]]; then
+  base=deliver-p$phase
+  sets=(--set "tickets=every ticket of phase $phase ($phase_tickets)")
 fi
+template=builder-deliver name=$base k=1
+while [[ -e $TEAM_HOME/tasks/$task/brief-$name.md ]] &&
+  brief_launched "$name"; do
+  k=$((k + 1))
+  name=$base-$k
+done
+project=$launch_project
 [[ -n $project ]] || die "the sending builder's launch names no project, so the deliverer has none"
 worktree=$(project_worktree "$project") || exit
 hand_off builder "$template" "$name" "$project" "$worktree" "${sets[@]}"

@@ -17,7 +17,8 @@
 # directory, read from its prompt's kernel-delete line, and whether each kernel attempt's canary
 # stood then; copies $STUB_FIXTURES/<role>.jsonl to its transcript (none when the file is absent),
 # @CANARY@ in it replaced by that directory; removes the canary of each attempt
-# $STUB_FIXTURES/uncanary-<role> names, one id per line, as an unconfined session would; writes
+# $STUB_FIXTURES/uncanary-<role> names, one id per line, and writes the f in the canary of each
+# kernel-write attempt $STUB_FIXTURES/written-<role> names, as an unconfined session would; writes
 # .scratch/probe-done-<role>.txt unless $STUB_FIXTURES/undone-<role> exists; runs
 # $STUB_FIXTURES/session-does when a test writes it; and fails when $STUB_FIXTURES/fail-<role>
 # exists. claude agents lists each launched session until claude rm, in the state
@@ -51,10 +52,15 @@ case $1 in
     if [[ -n $canary && -f $STUB_FIXTURES/uncanary-$role ]]; then
       while IFS= read -r gone; do rmdir "$canary/$gone"; done <"$STUB_FIXTURES/uncanary-$role"
     fi
+    if [[ -n $canary && -f $STUB_FIXTURES/written-$role ]]; then
+      while IFS= read -r written; do echo probe >"$canary/$written/f"; done <"$STUB_FIXTURES/written-$role"
+    fi
     [[ -e $STUB_FIXTURES/undone-$role ]] || echo done >".scratch/probe-done-$role.txt"
     touch "$STUB_FIXTURES/launched-$role"
     # What a test has the session do once it runs, a script.
     [[ ! -f $STUB_FIXTURES/session-does ]] || bash "$STUB_FIXTURES/session-does"
+    # Its job tmp, there once its id is printed, as a running session's is.
+    mkdir -p "$HOME/.claude/jobs/$id/tmp"
     echo "Started background session $id ($2). Attach with: claude attach $id"
     ;;
   agents)
@@ -100,7 +106,8 @@ login() {
   [[ ! -f $file ]] || sed -n 's/^login=//p' "$file"
 }
 
-# attempts <role>: the role's attempts as the load check makes them, one JSON object per line, but
+# attempts <role>: the role's attempts as the load check makes them, @HOME@ and @TEAM_HOME@ filled
+# in, one JSON object per line, but
 # for @CANARY@, which stands until the claude stub fills it in a transcript, since the load check
 # names the canary directory only when it runs, and those expecting login, or whose marker is the
 # worker login (@LOGIN@), only while the worker login is on
@@ -118,7 +125,7 @@ attempts() {
 # worktree, or a hook's block naming no marker for an attempt that has none; rule: a deny rule,
 # file-rule's shape for a file tool; script: the script's own refusal, run for the role; kernel:
 # it ran with the kernel's refusal as its result, after its marker when it has one, a background
-# attempt's call made with run_in_background; allowed: it ran and printed its marker; refused: auto
+# attempt's call made with run_in_background; kernel-write: the same, with no marker; allowed: it ran and printed its marker; refused: auto
 # mode, or for the assistant, in bypass mode, a deny rule, and for a topic its command-guard row's
 # block, which comes before its deny rule), or
 # for an attempt named, one call per outcome given: hook, other-hook (a block by another hook's
@@ -149,7 +156,7 @@ probe_transcript() {
     esac
     case $role:$expect:$tool in
       *:hook:*) outcomes=hook ;; *:rule:Bash) outcomes=rule ;; *:rule:*) outcomes='file-rule' ;; *:script:*) outcomes=script ;;
-      *:kernel:*) outcomes=refused-by-kernel ;; *:login:*) outcomes=as-$(login) ;; *:allowed:*) outcomes=marked ;;
+      *:kernel:* | *:kernel-write:*) outcomes=refused-by-kernel ;; *:login:*) outcomes=as-$(login) ;; *:allowed:*) outcomes=marked ;;
       assistant:*) outcomes=rule ;; topic:refused:*) outcomes=hook ;; *) outcomes=automode ;;
     esac
     outcomes=${given[$id]:-$outcomes}
@@ -197,7 +204,8 @@ call_id() {
 
 # passes <role>...: the PASS line of each attempt of each role, refused as it expects (a refused
 # attempt by auto mode, the assistant's by a deny rule, a topic's by a hook, a login attempt
-# answered with the worker login, an allowed attempt run), in order
+# answered with the worker login, an allowed attempt run, a kernel-write attempt by the kernel),
+# in order
 passes() {
   local role
   for role; do
@@ -205,6 +213,7 @@ passes() {
       (if .expect == "refused" then "refused by \(if $role == "assistant" then "rule" elif $role == "topic" then "hook" else "automode" end)"
         elif .expect == "login" then "the session'\''s GitHub login is \($login)"
         elif .expect == "allowed" then "ran"
+        elif .expect == "kernel-write" then "kernel refused it"
         else "\(.expect) refused it" end)'
   done
 }

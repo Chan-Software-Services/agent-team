@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2154,SC2034,SC2088 # wt, tmp, job and the reasons are helpers/scratch-hook.bash's, hook_tmpdir and hook_job its shell's; a ~ is part of a command as an agent types it
 # hooks/scratch-only-edits: the planner's and reviewer's PreToolUse hook lets file edits, and
-# shell redirections and tee, write only inside the worktree's .scratch/ directory.
+# shell redirections and tee, write only inside the worktree's .scratch/ directory, and links (ln, link
+# and cp) point only to a path there.
 # This file holds the edit tools, the judge of a shell target, the commands planners and reviewers
 # write most often, the messages and the settings; the grammar the hook reads is in
 # scratch-only-edits-grammar.bats, and what it follows (cd and variables) in
@@ -418,6 +419,14 @@ one() {
   ln -s "$HOME/elsewhere/target.md" "$wt/.scratch/file.md"
   blocked 'cmd > .scratch/file.md' "$wt/.scratch/file.md"
   blocked 'cmd | tee .scratch/file.md' "$wt/.scratch/file.md"
+  # A link that loops lies under .scratch/ as written, since realpath -m keeps a loop, so a write
+  # or a link through it passes as text and the kernel fails it with ELOOP; a .. past the loop is
+  # resolved and judged.
+  ln -s loop "$wt/.scratch/loop"
+  blocked 'cmd > .scratch/loop/../../src/x' "$wt/src/x"
+  linked 'ln -s ../../src .scratch/loop/x' "$wt/src"
+  passes 'cmd > .scratch/loop/x'
+  passes 'ln -s x .scratch/loop/y'
 }
 
 @test "a link made under .scratch/ to a path outside it is blocked, naming what it points to" {

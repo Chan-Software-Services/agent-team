@@ -8,8 +8,6 @@
 #   guard_world               the sandbox and the sessions' world, the machine in state held
 #   guard_state <state>       the machine in one of GUARD_STATES, from held or any state but lost
 #   settings_of <role>        the settings files a role's session loads its hooks from
-#   guard_settings_files <root>
-#                             every file in <root> that may hold a PreToolUse hook, relative to it
 #   session <role>            the environment a role's session gives its hooks
 #   plan <role> [local]       each run of a hook the allowed corpus ($CORPUS) asks for
 #   injection_plan <role> <state> <file>...
@@ -231,17 +229,6 @@ settings_of() {
     assistant-read) echo "$REPO_ROOT/assistant-read.settings.json" ;;
     gate) echo "$REPO_ROOT/bin/lib/gate-claude-settings.json" ;;
   esac
-}
-
-# Every file in <root> that may hold a PreToolUse hook, relative to it, one a line, sorted: the
-# role files under settings/, any top-level *.settings.json (so a new one is read with no edit
-# here), the gate's settings and each toolkit's hooks/hooks.json. A file with no such hook is
-# listed too, for the reader to filter: guard_settings_files <root>
-guard_settings_files() {
-  (
-    cd "$1" && shopt -s nullglob &&
-      printf '%s\n' settings/*.json *.settings.json bin/lib/gate-claude-settings.json toolkits/*/hooks/hooks.json
-  ) | sort
 }
 
 # What a <role>'s session has in its environment when a hook runs, its settings' AGENT_TEAM_ROLE

@@ -4,22 +4,27 @@
 # ledger.jq, ledger-contract.json, lifecycle.json and repo-moves.json). The jq side reads the
 # ledger's lines as teamd does, each JSON object with a string task, groups them by task in the
 # order of each task's first line, and runs lifecycle and plan_approval over each task's
-# canonical events in ledger order. It compares the two task by task after jq -S, and then
-# teamd ledger check-lifecycle (lifecycle_from as its own table gives it) with the oracle's
-# check_lifecycle. The teamd it runs is bin/lib/teamd.sh's teamd_path: TEAM_TEAMD when set, else
-# this checkout's, built when stale.
+# canonical events in ledger order. It compares the two task by task after jq -S, then teamd
+# ledger check-lifecycle (lifecycle_from as its own table gives it) with the oracle's
+# check_lifecycle, and then teamd ledger replay-check's lifecycle findings, line for line, with the
+# same check_lifecycle's total and bad. The teamd it runs is bin/lib/teamd.sh's teamd_path: TEAM_TEAMD when set,
+# else this checkout's, built when stale.
 #
 # It prints no event's content, only task ids, counts and paths into the state, so its output may
-# go into a PR body. When both agree it prints two lines and exits 0:
+# go into a PR body. When all three agree it prints three lines and exits 0:
 #   <ledger>: <n> tasks: the Rust fold agrees with the jq fold
 #   <ledger>: check-lifecycle agrees, <b> of <total> lines break the table
+#   <ledger>: replay-check agrees, <b> of <total> lines break a table
+# where the last <b> counts the lines that break any of the replay's tables, the lifecycle's, the
+# plan's or the effects'.
 # Otherwise, for the fold, "<ledger>: the Rust fold differs from the jq fold for <k> of <n>
 # tasks" and then the first five such tasks, in the ledger's order, one line each, "<task>:
 # <path>" (the first differing path into the task's state, such as .lifecycle.phase or
 # .plan_approval.state; a key that is not a plain name shows as [*]), or "<task>: only in
 # teamd's fold" or "<task>: only in the jq fold"; for check-lifecycle, "<ledger>: check-lifecycle
 # differs at <path>: teamd finds <b> of <total> lines break the table, the jq oracle <b> of
-# <total>"; and exits 1.
+# <total>"; for replay-check, "<ledger>: replay-check differs at <path>: teamd finds <b> of
+# <total> lines break the lifecycle table, the jq oracle <b> of <total>"; and exits 1.
 #
 # Usage: tests/fold-check [--oracle <lib dir>] <ledger>
 set -euo pipefail
@@ -67,10 +72,13 @@ rust_fold=$(team_mktemp)
 jq_fold=$(team_mktemp)
 rust_lifecycle=$(team_mktemp)
 jq_lifecycle=$(team_mktemp)
+rust_replay=$(team_mktemp)
 
 "$teamd" ledger fold "$ledger" >"$rust_fold" || die "teamd ledger fold failed on $ledger"
 env -u TEAM_LIFECYCLE_FROM "$teamd" ledger check-lifecycle "$ledger" >"$rust_lifecycle" ||
   die "teamd ledger check-lifecycle failed on $ledger"
+env -u TEAM_LIFECYCLE_FROM "$teamd" ledger replay-check "$ledger" >"$rust_replay" ||
+  die "teamd ledger replay-check failed on $ledger"
 oracle_jq '
   reduce (inputs
     | if test("^\\s*$") then null else (try fromjson catch null) end
@@ -120,5 +128,14 @@ lifecycle_report=$(jq -nr --arg ledger "$ledger" --slurpfile rust "$rust_lifecyc
     else "\($ledger): check-lifecycle differs at \(first_diff($r; $o; []) | shown): teamd finds \($r.bad | length) of \($r.total) lines break the table, the jq oracle \($o.bad | length) of \($o.total)"
     end')
 
-printf '%s\n%s\n' "$fold_report" "$lifecycle_report"
-[[ $fold_report == *": the Rust fold agrees with the jq fold" && $lifecycle_report == *": check-lifecycle agrees, "* ]]
+replay_report=$(jq -nr --arg ledger "$ledger" --slurpfile rust "$rust_replay" --slurpfile oracle "$jq_lifecycle" "$compare"'
+  $rust[0] as $replay | ($oracle[0] | {total, bad}) as $o
+  | {total: $replay.total, bad: [$replay.bad[] | select(.machine == "lifecycle") | del(.machine)]} as $r
+  | if $r == $o then "\($ledger): replay-check agrees, \([$replay.bad[].line] | unique | length) of \($replay.total) lines break a table"
+    else "\($ledger): replay-check differs at \(first_diff($r; $o; []) | shown): teamd finds \($r.bad | length) of \($r.total) lines break the lifecycle table, the jq oracle \($o.bad | length) of \($o.total)"
+    end')
+
+printf '%s\n%s\n%s\n' "$fold_report" "$lifecycle_report" "$replay_report"
+[[ $fold_report == *": the Rust fold agrees with the jq fold" &&
+  $lifecycle_report == *": check-lifecycle agrees, "* &&
+  $replay_report == *": replay-check agrees, "* ]]

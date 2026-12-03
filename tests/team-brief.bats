@@ -120,6 +120,16 @@ not_verified() {
   if [[ ${2-} == posts ]]; then echo "$sentence, and \`team-review-comment\` refuses to post a file without it."; else echo "$sentence."; fi
 }
 
+# The two lines asking for <file>'s Design section, the hard question and the ADR rule, in a review
+# brief's findings bullet, with the verify brief's clause for a round that only edited the PR body:
+# design_section <file> [verify].
+design_section() {
+  local sentences="in one or two sentences"
+  [[ ${2-} != verify ]] || sentences+=" (a round that only edited the PR body has no design to judge, and says so in one line)"
+  echo "Before \`## Not verified\`, $1 holds a \`## Design\` section answering, for the whole change, \"does this add a special case where a design change would remove the class?\" $sentences, and, when the project keeps \`docs/adr/\`, naming the ADRs the change touches.
+  A change or a spec that contradicts an ADR, when the plan records no word of Daniel's superseding it, is \`blocking\`, naming the ADR's number; any other design smell, the hard question answered yes included, is a \`note: design\`, a plain note of its scope, queued with the task's review notes, which a project with \`design_watch\` holds for the weekly architecture review, and never sent back."
+}
+
 # Everything under the task's directory, for "nothing written".
 task_files() {
   (cd "$TEAM_HOME/tasks" && find . -type f -printf '%P %s\n' | sort)
@@ -570,6 +580,9 @@ walk_brief() {
 }
 
 @test "a gated project's review reads the branch's local head before the gate and posts nothing, and one of a PR it is given comments on that PR" {
+  # The reviewer App on and conv unlisted, whatever bin/lib/review-app-repos commits, so the
+  # reviewer sets conv's status.
+  reviewer_app on
   open_t12
   branch_head T12 dev
   run_bin -0 --separate-stderr team-brief T12 reviewer --name review --set head="$head" --set "checks=the checks"
@@ -610,13 +623,15 @@ the checks
 ## Deliver
 
 - Local checks: none.
-  Run them on `@HEAD@` with `@CODE@/bin/team-checks conv @HEAD@`, which runs them as `team-merge` does, in a fresh detached worktree of that head, and say in `.scratch/task/review.md` whether it passed; a failure is **blocking**, and they set no GitHub status.
+  Run them on `@HEAD@` with `@CODE@/bin/team-checks conv @HEAD@`, which runs them as `team-merge` does, in a fresh shared clone checked out at that head, and say in `.scratch/task/review.md` whether it passed; a failure is **blocking**, and they set no GitHub status.
 - Before its counts, `.scratch/task/review.md` holds a `## Not verified` section: each behaviour this change touches that neither your reading, a test, CI nor a check proved (on a platform CI does not run, against a real outside service or real data, or a step only Daniel can take), each with what would prove it, or the line `none`; it is no finding and moves no count.
 - There is no PR yet: the builder stopped before the no-mistakes gate, which runs once this review passes or its findings are fixed, and reviews the code line by line after you.
-- Write your findings to `.scratch/task/review.md`, numbered, each with its file and line, one kind, `blocking`, `note: correctness`, `note: security`, `note: real-data` or `note`, and one scope, `change` (a line the branch adds or changes) or `before` (code it did not change).
-  End it with the count of each kind, the plain notes as `note-change` and `note-before` (0 for none), the numbers of the `change` and `before` notes, and the guarded areas the change touches, of `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails`, by the paths `@CODE@/bin/lib/guarded` lists for the project or by what the code does in a file of any name (CI or the checks a PR must pass, a migration of production data, the deploy, auth or permission checks, secrets handling and, on agent-team, the team's guards), or none.
+- Write your findings to `.scratch/task/review.md`, numbered, each with its file and line, one kind, `blocking`, `note: correctness`, `note: security`, `note: real-data`, `note: design` or `note`, and one scope, `change` (a line the branch adds or changes) or `before` (code it did not change).
+  Before `## Not verified`, it holds a `## Design` section answering, for the whole change, "does this add a special case where a design change would remove the class?" in one or two sentences, and, when the project keeps `docs/adr/`, naming the ADRs the change touches.
+  A change or a spec that contradicts an ADR, when the plan records no word of Daniel's superseding it, is `blocking`, naming the ADR's number; any other design smell, the hard question answered yes included, is a `note: design`, a plain note of its scope, queued with the task's review notes, which a project with `design_watch` holds for the weekly architecture review, and never sent back.
+  End it with the count of each kind, the plain notes as `note-change` and `note-before` (0 for none), each `note: design` counted with them by its scope, the numbers of the `change` and `before` notes, the numbers of the `note: design` ones among them, and the guarded areas the change touches, of `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails`, by the paths `@CODE@/bin/lib/guarded` lists for the project or by what the code does in a file of any name (CI or the checks a PR must pass, a migration of production data, the deploy, auth or permission checks, secrets handling and, on agent-team, the team's guards), or none.
   Post nothing to GitHub: the re-review of the gate's PR posts the comment and sets the status.
-- Send `T12 DONE pass @HEAD@ findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:<n> change=<the change notes' numbers, comma-separated, or none> before=<the before notes' numbers, comma-separated, or none> guarded=<areas, comma-separated, or none>` or `T12 DONE findings .scratch/task/review.md findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:<n> change=<the change notes' numbers, comma-separated, or none> before=<the before notes' numbers, comma-separated, or none> guarded=<areas, comma-separated, or none>` to `coordinator`, the counts, numbers and areas as `.scratch/task/review.md` gives them.
+- Send `T12 DONE pass @HEAD@ findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:<n> change=<the change notes' numbers, comma-separated, or none> before=<the before notes' numbers, comma-separated, or none> design=<the design notes' numbers, comma-separated, or none> guarded=<areas, comma-separated, or none>` or `T12 DONE findings .scratch/task/review.md findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:<n> change=<the change notes' numbers, comma-separated, or none> before=<the before notes' numbers, comma-separated, or none> design=<the design notes' numbers, comma-separated, or none> guarded=<areas, comma-separated, or none>` to `coordinator`, the counts, numbers and areas as `.scratch/task/review.md` gives them.
 
 ## Rules
 
@@ -624,7 +639,7 @@ Read `@CODE@/sops/platform-gotchas.md` before your first command.
 Never the em dash; refer to Daniel with they/them.
 EOF
   )
-  expected=${expected//@CODE@/$REPO_ROOT} expected=${expected//@HEAD@/$head}
+  expected=${expected//@CODE@/$CODE_CHECKOUT} expected=${expected//@HEAD@/$head}
   local -a want got
   mapfile -t want <<<"$expected"
   mapfile -t got <"$TEAM_HOME/tasks/T12/brief-review.md"
@@ -639,8 +654,8 @@ EOF
     --set pr="$pr"
   brief=$(<"$output")
   assert_contains "$brief" "There is no wait on the PR's GitHub checks in a review: read, and deliver on \`$head\`"
-  assert_contains "$brief" "The comment on PR $pr is that file, posted with this exact command, the only comment your settings allow: \`$REPO_ROOT/bin/team-review-comment $pr .scratch/task/review.md\`"
-  assert_contains "$brief" "\`$REPO_ROOT/bin/team-review-status $pr $head <success|failure> \"<one line, at most 140 characters>\"\`."
+  assert_contains "$brief" "The comment on PR $pr is that file, posted with this exact command, the only comment your settings allow: \`$CODE_CHECKOUT/bin/team-review-comment $pr .scratch/task/review.md\`"
+  assert_contains "$brief" "\`$CODE_CHECKOUT/bin/team-review-status $pr $head <success|failure> \"<one line, at most 140 characters>\"\`."
   assert_contains "$brief" "- Send \`T12 DONE pass $pr findings="
   [[ $brief != *"no PR yet"* && $brief != *"no-mistakes gate"* && $brief != *"Post nothing"* && $brief != *'{{'* ]]
   # The brief's record names the PR it reviews.
@@ -648,6 +663,8 @@ EOF
 }
 
 @test "a gated project's review made by hand while its PR is open, with no --set pr, is that PR's review" {
+  # As above: the App on and conv unlisted, so the brief sets the PR's status.
+  reviewer_app on
   open_t12
   branch_head T12 dev
   local pr=https://github.com/Chan-Software-Services/Conventioner/pull/9 brief
@@ -656,8 +673,8 @@ EOF
   brief=$(<"$output")
   # The ledger's open PR is the one the brief reads, comments on and sets the status of.
   assert_contains "$brief" "There is no wait on the PR's GitHub checks in a review: read, and deliver on \`$head\`"
-  assert_contains "$brief" "The comment on PR $pr is that file, posted with this exact command, the only comment your settings allow: \`$REPO_ROOT/bin/team-review-comment $pr .scratch/task/review.md\`"
-  assert_contains "$brief" "\`$REPO_ROOT/bin/team-review-status $pr $head <success|failure> \"<one line, at most 140 characters>\"\`."
+  assert_contains "$brief" "The comment on PR $pr is that file, posted with this exact command, the only comment your settings allow: \`$CODE_CHECKOUT/bin/team-review-comment $pr .scratch/task/review.md\`"
+  assert_contains "$brief" "\`$CODE_CHECKOUT/bin/team-review-status $pr $head <success|failure> \"<one line, at most 140 characters>\"\`."
   assert_contains "$brief" "- Send \`T12 DONE pass $pr findings="
   [[ $brief != *"no PR yet"* && $brief != *"no-mistakes gate"* && $brief != *"Post nothing"* && $brief != *'{{'* ]]
   assert_equal "$(jq -r '.values.pr' "$TEAM_HOME/tasks/T12/brief-review.json")" "$pr"
@@ -676,7 +693,7 @@ EOF
   assert_contains "$brief" "The comment on PR $pr is that file, posted with this exact command, the only comment your settings allow: \`$CODE_CHECKOUT/bin/team-review-comment $pr .work/task/review.md\`, which refuses a file with no \`## Not verified\` section."
   assert_contains "$brief" "\`$CODE_CHECKOUT/bin/team-review-status $pr $head <success|failure> \"<one line, at most 140 characters>\"\`."
   refute_grep -F 'reviewer App' "$output"
-  assert_contains "$brief" "- Send \`T14 DONE pass $pr findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:<n> change=<the change notes' numbers, comma-separated, or none> before=<the before notes' numbers, comma-separated, or none> guarded=<areas, comma-separated, or none>\` or \`T14 DONE findings .work/task/review.md findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:<n> change=<the change notes' numbers, comma-separated, or none> before=<the before notes' numbers, comma-separated, or none> guarded=<areas, comma-separated, or none>\` to \`coordinator\`, the counts, numbers and areas as \`.work/task/review.md\` gives them."
+  assert_contains "$brief" "- Send \`T14 DONE pass $pr findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:<n> change=<the change notes' numbers, comma-separated, or none> before=<the before notes' numbers, comma-separated, or none> design=<the design notes' numbers, comma-separated, or none> guarded=<areas, comma-separated, or none>\` or \`T14 DONE findings .work/task/review.md findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:<n> change=<the change notes' numbers, comma-separated, or none> before=<the before notes' numbers, comma-separated, or none> design=<the design notes' numbers, comma-separated, or none> guarded=<areas, comma-separated, or none>\` to \`coordinator\`, the counts, numbers and areas as \`.work/task/review.md\` gives them."
 }
 
 # Where the reviewer App posts agent-review, a reviewer sets no status: team-review-status
@@ -710,6 +727,38 @@ EOF
   refute_grep -F 'reviewer App' "$output"
 }
 
+@test "with the reviewer App on, a project bin/lib/review-app-repos lists has review briefs that set no status; unlisted or with the App off, they set the status" {
+  reviewer_app on
+  review_app_lists Chan-Software-Services/Conventioner
+  open_t12
+  reviewed_branch T12 dev
+  local pr=https://github.com/Chan-Software-Services/Conventioner/pull/9 template line set_status
+  line="- Set no status on conv: its \`agent-review\` is the reviewer App's check run, which the coordinator posts from the verdict you send below, and \`team-review-status\` refuses it."
+  set_status="\`$CODE_CHECKOUT/bin/team-review-status $pr $head <success|failure> \"<one line, at most 140 characters>\"\`."
+  for template in reviewer rereview verify; do
+    local -a sets=(--set pr="$pr" --set head="$head")
+    case $template in
+      reviewer) sets+=(--set "checks=the checks") ;;
+      rereview) sets+=(--set "since=the fix") ;;
+      verify) sets+=(--set reviewed="$reviewed" --set findings=5) ;;
+    esac
+    run_bin -0 team-brief T12 "$template" --name "$template" "${sets[@]}"
+    grep -qxF -- "$line" "$output"
+    refute_grep -e 'team-review-status [^`]' -e 'review-status}}' "$output"
+    grep -qF -- "- Send \`T12 DONE pass $pr " "$output"
+  done
+  # Unlisted with the App on, and listed with the App off: the status, as before.
+  review_app_lists Chan-Software-Services/no-mistakes
+  run_bin -0 team-brief T12 rereview --name unlisted --set pr="$pr" --set head="$head" --set "since=the fix"
+  grep -qF -- "$set_status" "$output"
+  refute_grep -F 'reviewer App' "$output"
+  review_app_lists Chan-Software-Services/Conventioner
+  review_app_off
+  run_bin -0 team-brief T12 rereview --name app-off --set pr="$pr" --set head="$head" --set "since=the fix"
+  grep -qF -- "$set_status" "$output"
+  refute_grep -F 'reviewer App' "$output"
+}
+
 @test "each review brief gives every finding a number, a kind and a scope, so the notes sent back and queued follow it" {
   open_t12
   open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
@@ -719,7 +768,7 @@ EOF
   heads[T12]=$head
   reviewed_branch T14 main
   heads[T14]=$head
-  local each='each with its file and line, one kind, `blocking`, `note: correctness`, `note: security`, `note: real-data` or `note`, and one scope, `change` (a line the PR adds or changes) or `before` (code it did not change)'
+  local each='each with its file and line, one kind, `blocking`, `note: correctness`, `note: security`, `note: real-data`, `note: design` or `note`, and one scope, `change` (a line the PR adds or changes) or `before` (code it did not change)'
   local kinds="numbered, $each."
   # Before its PR, a review's change scope is a line the branch adds or changes.
   run_bin -0 team-brief T12 reviewer --name review --set head="${heads[T12]}" --set "checks=the checks"
@@ -733,7 +782,7 @@ EOF
     run_bin -0 team-brief "$task" rereview --name rereview --set pr=https://github.com/Chan-Software-Services/agent-team/pull/9 \
       --set head="$at" --set "since=the fix"
     assert_contains "$(<"$output")" "its new findings numbered on from the last, $each; then write the same result alone to \`$dir/rereview.md\`."
-    assert_contains "$(<"$output")" "(each \`blocking\`, \`note: correctness\`, \`note: security\` and \`note: real-data\`, and, in a review that holds one of those, each plain \`note\` whose scope is \`change\`) is fixed at \`$at\`"
+    assert_contains "$(<"$output")" "(each \`blocking\`, \`note: correctness\`, \`note: security\` and \`note: real-data\`, and, in a review that holds one of those, each plain \`note\` whose scope is \`change\`, except a \`note: design\`) is fixed at \`$at\`"
     assert_contains "$(<"$output")" "every other plain \`note\` is queued as the task's follow-up, not for this PR."
     refute_grep -F '**note**' "$output"
   done
@@ -749,7 +798,7 @@ EOF
   reviewed_branch T14 main
   heads[T14]=$head revs[T14]=$reviewed
   local pr=https://github.com/Chan-Software-Services/agent-team/pull/9 brief
-  local counts="findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:<n> change=<the change notes' numbers, comma-separated, or none> before=<the before notes' numbers, comma-separated, or none> guarded=<areas, comma-separated, or none>"
+  local counts="findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:<n> change=<the change notes' numbers, comma-separated, or none> before=<the before notes' numbers, comma-separated, or none> design=<the design notes' numbers, comma-separated, or none> guarded=<areas, comma-separated, or none>"
   local widening="widening=<the widening findings' numbers, comma-separated, or none>"
   # The widening sentence of a rereview of the fix since <reviewed>.
   marks() {
@@ -770,9 +819,10 @@ EOF
     run_bin -0 team-brief "$task" rereview --name rereview --set pr=$pr --set head="$at" --set "since=the fix"
     brief=$(<"$output")
     assert_contains "$brief" "$areas"
-    assert_contains "$brief" "the findings that stand at \`$at\`, its new ones and any earlier one sent back and not fixed, the plain notes as \`note-change\` and \`note-before\` (0 for none), the numbers of the \`change\` notes it counts and of its new \`before\` notes"
+    assert_contains "$brief" "the findings that stand at \`$at\`, its new ones and any earlier one sent back and not fixed, the plain notes as \`note-change\` and \`note-before\` (0 for none), each \`note: design\` counted with them by its scope, the numbers of the \`change\` notes it counts and of its new \`before\` notes, the numbers of the \`note: design\` ones among them"
     assert_contains "$brief" "- Send \`$task DONE pass $pr $counts $widening\` or \`$task DONE findings $dir/review.md $counts $widening\` to \`coordinator\`, the counts, numbers and areas as \`$dir/rereview.md\` gives them."
     assert_contains "$brief" "then write the same result alone to \`$dir/rereview.md\`.
+  $(design_section "\`$dir/rereview.md\`")
   $(not_verified "$dir/rereview.md" posts)
   $(marks "${revs[$task]}")
   Give in it the count of each kind"
@@ -783,6 +833,7 @@ EOF
   assert_contains "$brief" "No PR yet: reviewed at \`${revs[T12]}\`"
   assert_contains "$brief" "- Send \`T12 DONE pass ${heads[T12]} $counts $widening\` or \`T12 DONE findings .scratch/task/review.md $counts $widening\` to \`coordinator\`, the counts, numbers and areas as \`.scratch/task/rereview.md\` gives them."
   assert_contains "$brief" "then write the same result alone to \`.scratch/task/rereview.md\`.
+  $(design_section "\`.scratch/task/rereview.md\`")
   $(not_verified .scratch/task/rereview.md)
   $(marks "${revs[T12]}")
   Give in it the count of each kind"
@@ -820,21 +871,63 @@ EOF
   # A re-review and a verify on the PR post rereview.md, so they name the refusal.
   run_bin -0 team-brief T14 rereview --name rereview --set pr=$pr --set head="${heads[T14]}" --set "since=the fix"
   assert_contains "$(<"$output")" "$written \`.work/task/rereview.md\`.
+  $(design_section "\`.work/task/rereview.md\`")
   $(not_verified .work/task/rereview.md posts)
   Mark a new finding"
   run_bin -0 team-brief T14 verify --name verify --set pr=$pr --set head="${heads[T14]}" --set findings=5
   assert_contains "$(<"$output")" "$written \`.work/task/rereview.md\`.
+  $(design_section "\`.work/task/rereview.md\`" verify)
   $(not_verified .work/task/rereview.md posts)
   Give in it the count"
   # Before the PR they post nothing, so the sentence ends at its count.
   run_bin -0 team-brief T12 rereview --name rereview --set head="${heads[T12]}" --set "since=the fix"
   assert_contains "$(<"$output")" "$written \`.scratch/task/rereview.md\`.
+  $(design_section "\`.scratch/task/rereview.md\`")
   $(not_verified .scratch/task/rereview.md)
   Mark a new finding"
   run_bin -0 team-brief T12 verify --name verify --set head="${heads[T12]}" --set findings=5
   assert_contains "$(<"$output")" "$written \`.scratch/task/rereview.md\`.
+  $(design_section "\`.scratch/task/rereview.md\`" verify)
   $(not_verified .scratch/task/rereview.md)
   Give in it the count"
+}
+
+@test "each review brief asks for a Design section with the hard question and the ADR rule, and design= after before= in its DONE" {
+  open_t12
+  open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
+  local -A heads=()
+  reviewed_branch T12 dev
+  heads[T12]=$head
+  reviewed_branch T14 main
+  heads[T14]=$head
+  local pr=https://github.com/Chan-Software-Services/agent-team/pull/9 run task template rest dir file
+  local design="before=(none|<[^>]*>) design=<the design notes' numbers, comma-separated, or none> guarded="
+  # Each brief, by task, template and its own --set values: the gated first review, rereview and
+  # verify before their PR (T12) and the direct-PR ones on it (T14).
+  for run in "T12 reviewer --set head=${heads[T12]} --set checks=c" "T12 rereview --set head=${heads[T12]} --set since=s" \
+    "T12 verify --set head=${heads[T12]} --set findings=5" "T14 reviewer --set pr=$pr --set head=${heads[T14]} --set checks=c" \
+    "T14 rereview --set pr=$pr --set head=${heads[T14]} --set since=s" "T14 verify --set pr=$pr --set head=${heads[T14]} --set findings=5"; do
+    read -r task template rest <<<"$run"
+    dir=.scratch/task
+    [[ $task == T12 ]] || dir=.work/task
+    # shellcheck disable=SC2086 # rest is the run's --set words
+    run_bin -0 team-brief "$task" "$template" --name "$template" $rest
+    case $template in
+      reviewer) file=it ;;
+      *) file="\`$dir/rereview.md\`" ;;
+    esac
+    if [[ $template == verify ]]; then
+      assert_contains "$(<"$output")" "$(design_section "$file" verify)"
+    else
+      assert_contains "$(<"$output")" "$(design_section "$file")"
+    fi
+    # Both DONE forms name the design notes after before= and before guarded=.
+    assert_equal "$(grep -cE "^- Send .* $design.* or .* $design" "$output")" 1
+  done
+  # The review partial of a direct-PR project before its PR asks for the same section.
+  grep -qF -- "$(design_section it)" "$REPO_ROOT/templates/briefs/review/direct-pr-before-pr.md"
+  # The reviewer's role is at its byte cap: a design note is a plain note, which it already covers.
+  refute_grep -F 'design' "$REPO_ROOT/roles/reviewer.md"
 }
 
 @test "each build-path planner brief gives one round rule in the same sentences: at most 8, numbered with a recommendation, facts looked up" {
@@ -1288,7 +1381,7 @@ Name each listed dependency in `review.md` with its version; one `spec.md` does 
 
 ## Check
 
-1. Run the project's local checks (none) on `def5678` with `@CODE@/bin/team-checks home def5678`, which runs them as `team-merge` does, in a fresh detached worktree of that head; every one must pass, and `.work/task/rereview.md` says which local checks passed (they set no GitHub status).
+1. Run the project's local checks (none) on `def5678` with `@CODE@/bin/team-checks home def5678`, which runs them as `team-merge` does, in a fresh shared clone checked out at that head; every one must pass, and `.work/task/rereview.md` says which local checks passed (they set no GitHub status).
    Start no wait on the PR's GitHub checks: deliver on `def5678`, the head you read, since the coordinator's script waits on the checks of a pass, and the merge needs every one green.
 2. Review what changed since the last review, `git diff abc1234 def5678`, and the commit messages of `origin/main..def5678`.
    Read nothing else: not the rest of the PR, the spec's or the story's acceptance list, or the knowledge graph; run the UI check only when that diff touches a UI file and your session lists `ui-check`, on the states it touched and their siblings.
@@ -1301,13 +1394,15 @@ Name each listed dependency in `review.md` with its version; one `spec.md` does 
 
 ## Deliver
 
-- Add the result to `.work/task/review.md` under a heading naming `def5678`, its new findings numbered on from the last, each with its file and line, one kind, `blocking`, `note: correctness`, `note: security`, `note: real-data` or `note`, and its scope, `change`; then write the same result alone to `.work/task/rereview.md`.
+- Add the result to `.work/task/review.md` under a heading naming `def5678`, its new findings numbered on from the last, each with its file and line, one kind, `blocking`, `note: correctness`, `note: security`, `note: real-data`, `note: design` or `note`, and its scope, `change`; then write the same result alone to `.work/task/rereview.md`.
+  Before `## Not verified`, `.work/task/rereview.md` holds a `## Design` section answering, for the whole change, "does this add a special case where a design change would remove the class?" in one or two sentences (a round that only edited the PR body has no design to judge, and says so in one line), and, when the project keeps `docs/adr/`, naming the ADRs the change touches.
+  A change or a spec that contradicts an ADR, when the plan records no word of Daniel's superseding it, is `blocking`, naming the ADR's number; any other design smell, the hard question answered yes included, is a `note: design`, a plain note of its scope, queued with the task's review notes, which a project with `design_watch` holds for the weekly architecture review, and never sent back.
   Before its counts, `.work/task/rereview.md` holds a `## Not verified` section: each behaviour this change touches that neither your reading, a test, CI nor a check proved (on a platform CI does not run, against a real outside service or real data, or a step only Daniel can take), each with what would prove it, or the line `none`; it is no finding and moves no count, and `team-review-comment` refuses to post a file without it.
-  Give in it the count of each kind among the findings that stand at `def5678`, its new ones and any finding sent back and not fixed, the plain notes as `note-change` and `note-before` (0 for none), the numbers of the `change` notes it counts, and the guarded areas the change touches, of `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails`, by the paths `@CODE@/bin/lib/guarded` lists for the project or by what the code does in a file of any name (CI or the checks a PR must pass, a migration of production data, the deploy, auth or permission checks, secrets handling and, on agent-team, the team's guards), or none.
+  Give in it the count of each kind among the findings that stand at `def5678`, its new ones and any finding sent back and not fixed, the plain notes as `note-change` and `note-before` (0 for none), each `note: design` counted with them by its scope, the numbers of the `change` notes it counts, the numbers of the `note: design` ones among them, and the guarded areas the change touches, of `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails`, by the paths `@CODE@/bin/lib/guarded` lists for the project or by what the code does in a file of any name (CI or the checks a PR must pass, a migration of production data, the deploy, auth or permission checks, secrets handling and, on agent-team, the team's guards), or none.
   Post that as one PR comment with this exact command, the only comment your settings allow: `@CODE@/bin/team-review-comment https://github.com/Chan-Software-Services/agent-team/pull/9 .work/task/rereview.md`.
 - The status on the head you reviewed, with this exact command, the only status your settings allow: `@CODE@/bin/team-review-status https://github.com/Chan-Software-Services/agent-team/pull/9 def5678 <success|failure> "<one line, at most 140 characters>"`.
   It sets the status on `def5678`, the head you reviewed, and refuses when the PR has moved past it: then set nothing and tell the coordinator.
-- Send `T14 DONE pass https://github.com/Chan-Software-Services/agent-team/pull/9 findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:0 change=<the change notes' numbers, comma-separated, or none> before=none guarded=<areas, comma-separated, or none>` or `T14 DONE findings .work/task/review.md findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:0 change=<the change notes' numbers, comma-separated, or none> before=none guarded=<areas, comma-separated, or none>` to `coordinator`, the counts, numbers and areas as `.work/task/rereview.md` gives them.
+- Send `T14 DONE pass https://github.com/Chan-Software-Services/agent-team/pull/9 findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:0 change=<the change notes' numbers, comma-separated, or none> before=none design=<the design notes' numbers, comma-separated, or none> guarded=<areas, comma-separated, or none>` or `T14 DONE findings .work/task/review.md findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:0 change=<the change notes' numbers, comma-separated, or none> before=none design=<the design notes' numbers, comma-separated, or none> guarded=<areas, comma-separated, or none>` to `coordinator`, the counts, numbers and areas as `.work/task/rereview.md` gives them.
 
 ## Rules
 
@@ -2402,7 +2497,7 @@ after"
     --set head="$head" --set "checks=the checks"
   brief=$(<"$output")
   assert_contains "$brief" "- Local checks: \`tests/run\`, \`make lint\`."
-  assert_contains "$brief" "Run them on \`$head\` with \`$REPO_ROOT/bin/team-checks home $head\`, which runs them as \`team-merge\` does, in a fresh detached worktree of that head, and say in \`.work/task/review.md\` whether it passed"
+  assert_contains "$brief" "Run them on \`$head\` with \`$REPO_ROOT/bin/team-checks home $head\`, which runs them as \`team-merge\` does, in a fresh shared clone checked out at that head, and say in \`.work/task/review.md\` whether it passed"
   run_bin -0 team-brief T14 rereview --name rereview --set pr=https://github.com/Chan-Software-Services/agent-team/pull/9 \
     --set head="$head"
   assert_contains "$(<"$output")" "1. Run the project's local checks (\`tests/run\`, \`make lint\`) on \`$head\` with \`$REPO_ROOT/bin/team-checks home $head\`, which runs them as \`team-merge\` does"

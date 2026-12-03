@@ -143,6 +143,19 @@ guard() {
     '{"reached":"direct","assignments":["B=2"],"wrappers":[["env","-","B=2"]],"words":["run","x"]}'
 }
 
+@test "a word env takes as an assignment that is no shell one stays among env's words, and what env runs follows it" {
+  walks 'env spring.profiles.active=test run x' \
+    '{"reached":"direct","assignments":[],"wrappers":[["env","spring.profiles.active=test"]],"words":["run","x"]}'
+  walks 'env -C /tmp X.Y=/tmp/git run x' \
+    '{"reached":"direct","assignments":[],"wrappers":[["env","-C","/tmp","X.Y=/tmp/git"]],"words":["run","x"]}'
+  walks 'env -u X.Y=1 run x' \
+    '{"reached":"direct","assignments":[],"wrappers":[["env","-u","X.Y=1"]],"words":["run","x"]}'
+  walks 'env -v X.Y=/tmp/find a.b=1 run x' \
+    '{"reached":"direct","assignments":[],"wrappers":[["env","-v","X.Y=/tmp/find","a.b=1"]],"words":["run","x"]}'
+  walks 'env $x=1 run x' \
+    '{"reached":"direct","assignments":[],"wrappers":[["env","$x=1"]],"words":["run","x"]}'
+}
+
 @test "a substitution inside arithmetic is walked, in \$((...)), \$[...], ((...)) and a double quote" {
   walks 'echo $(( $(run x) + 1 ))' \
     '{"reached":"direct","assignments":[],"wrappers":[],"words":["echo","$(( $(run x) + 1 ))"]}' \

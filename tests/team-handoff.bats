@@ -245,9 +245,9 @@ rm 81f08540"
   assert_equal "$(git -C "${team_origin:?}" show dev:projects/home/backlog/s.md)" "a story"
   assert_equal "$(git -C "${TEAM_HOME:?}" status --porcelain)" ""
 
-  # The heartbeat is disabled and the lease released.
+  # The heartbeat is disabled, teamd keeps serving, and the lease is released.
   run -0 "$REPO_ROOT/bin/team-timers" status --json
-  assert_equal "$(jq -c '[.installed, .enabled]' <<<"$output")" "[false,false]"
+  assert_equal "$(jq -c '[.installed, .enabled]' <<<"$output")" "[true,false]"
   assert_equal "$(lease_json | jq -c '[.holder, .epoch, .state]')" '["home-pc",1,"released"]'
 
   # The other machine takes the lease and finds everything there.

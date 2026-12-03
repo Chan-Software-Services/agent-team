@@ -30,17 +30,19 @@ section() {
 # The helper over_cap (tests/helpers/common.bash) words the failure, and tests/repo.bats tests its
 # message. Each cap is a ratchet: it only comes down. Each is its role's size after the cut by
 # Daniel's rule, the assistant's under Daniel's 8 KB (sops/worker-events.md holds the rare events),
-# but builder's, which Daniel's word of 2026-12-01 raised by its "Compact instructions" section
-# alone (118 bytes).
+# but the builder's and the topic's, which Daniel's words of 2026-12-01 and 2026-12-02 raised by
+# their "Compact instructions" sections alone (118 and 261 bytes), and the planner's and the
+# reviewer's, which Daniel's word of 2026-12-02 raised by their "When something is denied"
+# section's pointer to sops/confinement.md and when to read it alone (97 bytes each).
 # A toolkit's duty for a role lives in toolkits/<kit>/roles/<role>.md, which team-worker appends
 # only for a session that loads that toolkit and which no cap here holds.
 ROLE_CAPS="assistant 8190
 assistant-read 4482
 builder 3888
 ops 5741
-planner 3176
-reviewer 4475
-topic 5699"
+planner 3273
+reviewer 4572
+topic 5864"
 
 @test "each role prompt but the coordinator's is at most its cap in bytes" {
   local role cap over=()
@@ -55,7 +57,7 @@ topic 5699"
 # manual_lines: the manual's lines equal it, so a PR that adds a line removes one.
 manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
-manual_bytes=29840
+manual_bytes=29815
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -204,11 +206,11 @@ manual_task_numbers() {
   assert_equal "${unnamed[*]}" ""
 }
 
-@test "the manual triggers exactly the plugin's skills, handoff, level, recover-worker, resume, retro, stow, status-report and ui-intake" {
+@test "the manual triggers exactly the plugin's skills, design-pause, handoff, level, recover-worker, resume, retro, stow, status-report and ui-intake" {
   local skill
-  assert_equal "$(triggered_skills | paste -sd ' ')" "handoff level recover-worker resume retro status-report stow ui-intake"
+  assert_equal "$(triggered_skills | paste -sd ' ')" "design-pause handoff level recover-worker resume retro status-report stow ui-intake"
   assert_equal "$(cd "$plugin/skills" && find . -mindepth 1 -maxdepth 1 -type d -printf '%P\n' | sort | paste -sd ' ')" \
-    "handoff level recover-worker resume retro status-report stow ui-intake"
+    "design-pause handoff level recover-worker resume retro status-report stow ui-intake"
   for skill in $(triggered_skills); do
     # One line per trigger, so each stays a one-line pointer.
     assert_equal "$(grep -c "\`$skill\` skill" "$manual")" 1
@@ -407,7 +409,7 @@ worker_roles() { roles | grep -vxe coordinator -e assistant -e assistant-read; }
     grep -qF "| \`$path\` |" "$doc" || missing+=("$path")
   done < <(grep -v -e '^#' -e '^$' "$REPO_ROOT/bin/lib/records")
   assert_equal "${missing[*]}" ""
-  grep -qxF -- '- `bin/`: the team'"'"'s commands, `team-*`, `claude-assistant`, `claude-assistant-read` and `claude-coordinator`.' "$doc"
+  grep -qxF -- '- `bin/`: the team'"'"'s commands, `team`, `team-*`, `claude-assistant`, `claude-assistant-read` and `claude-coordinator`.' "$doc"
   grep -qE '^- `assistant\.settings\.json`: ' "$doc"
   grep -qE '^- `assistant-read\.settings\.json`: ' "$doc"
   grep -qE '^    - `launch\.sh`: ' "$doc"
@@ -773,7 +775,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
 @test "the manual, the roles, the review briefs and the contract say one rule for the notes that go back" {
   local reviewer brief
   reviewer=$(section reviewer 'What you do')
-  grep -qF 'Each `blocking` finding, `note: correctness`, `security` or `real-data` goes back, all of a review'"'"'s in one round, with the plain `change` notes of that round, as the review'"'"'s `sent_back`; a review that counts only plain notes is a pass, and `team-next` queues every review'"'"'s plain notes not sent back as the task'"'"'s review-notes follow-up' "$manual"
+  grep -qF 'Each `blocking` finding, `note: correctness`, `security` or `real-data` goes back, all of a review'"'"'s in one round, with its plain `change` notes but a `note: design`, as the review'"'"'s `sent_back`; a review that counts only plain notes is a pass, and `team-next` queues every review'"'"'s plain notes not sent back as a review-notes follow-up' "$manual"
   grep -qF '`verify` when the round only edited the PR body, else with `rereview`' "$manual"
   grep -qF 'ask Daniel in the thread to merge, with the full PR URL, naming the notes the merge line names' "$manual"
   grep -qF '`change` is on a line the PR adds or changes, `before` on code it did not change' <<<"$reviewer"

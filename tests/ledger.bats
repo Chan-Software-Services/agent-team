@@ -325,8 +325,9 @@ approval_of() {
 }
 
 # merge_authority over the events read from stdin, as approval_of reads them, for PR 5 of proj at
-# the head a1b2c3d4e5, held to the bar <own> (merge_authority's $own: false, or the team's own
-# project as {"app": <the reviewer App's id or null>}), with the ledger's
+# the head a1b2c3d4e5, held to the bar <own> (merge_authority's $own, as own_bar gives it: false,
+# the team's own project as {"own": true, "app": <the reviewer App's id or null>}, or a project
+# the App posts for beside it as {"own": false, "app": <the App's id>}), with the ledger's
 # merge-default-withdrawn and merge-default-restored events <withdrawals> (a JSON array, default
 # none), a string printed raw: authority_of [<own>] [<filter>] [<withdrawals>]
 authority_of() {
@@ -511,19 +512,36 @@ merge-approved names the head 0fedcba, which no pr event of https://github.com/o
   assert_equal "$(printf '%s\n' "$coordinator" | authority_of false '.words[1].reasons[]')" \
     "no review of the head a1b2c3d is logged, so no reviewer has passed it"
   # The team's own project: the one reason, whoever approved.
-  assert_equal "$(printf '%s\n' "$asked" "$daniel" "$pass" | authority_of '{"app": null}' '.word, .words[1].reasons')" \
+  assert_equal "$(printf '%s\n' "$asked" "$daniel" "$pass" | authority_of '{"own": true, "app": null}' '.word, .words[1].reasons')" \
     'null
 ["the team'"'"'s own project merges unattended only behind the reviewer App'"'"'s check, which is not set up"]'
   # With the reviewer App on: Daniel's approval holds, the coordinator's and a legacy one do not,
   # and the other reasons are given as for any project.
-  assert_equal "$(printf '%s\n' "$asked" "$daniel" "$pass" | authority_of '{"app": 123456}' '.word, .words[1].reasons')" \
+  assert_equal "$(printf '%s\n' "$asked" "$daniel" "$pass" | authority_of '{"own": true, "app": 123456}' '.word, .words[1].reasons')" \
     'default
 []'
-  assert_equal "$(printf '%s\n' "$coordinator" | authority_of '{"app": 123456}' '.words[1].reasons[]')" \
+  assert_equal "$(printf '%s\n' "$coordinator" | authority_of '{"own": true, "app": 123456}' '.words[1].reasons[]')" \
     "the team's own project merges unattended only on a plan Daniel approved, and the coordinator approved T1's at 2026-11-01T00:02:00Z: ask Daniel to approve it
 no review of the head a1b2c3d is logged, so no reviewer has passed it"
-  assert_equal "$(printf '%s\n' '{"event": "plan-approved", "by": "Daniel"}' "$pass" | authority_of '{"app": 123456}' '.words[1].reasons[]')" \
+  assert_equal "$(printf '%s\n' '{"event": "plan-approved", "by": "Daniel"}' "$pass" | authority_of '{"own": true, "app": 123456}' '.words[1].reasons[]')" \
     "the team's own project merges unattended only on a plan Daniel approved, and T1's approval at 2026-11-01T00:02:00Z is a legacy one, logged with no plan: ask Daniel to approve it"
+  # A project the App posts for beside the team's own gets exactly the reasons any other project
+  # gets: the coordinator's approval holds, and the rest is said as for false.
+  assert_equal "$(printf '%s\n' "$coordinator" "$pass" | authority_of '{"own": false, "app": 123456}' '.word, .words[1].reasons')" \
+    'default
+[]'
+  local bar
+  for bar in false '{"own": false, "app": 123456}'; do
+    assert_equal "$(printf '%s\n' "$coordinator" | authority_of "$bar" '.words[1].reasons[]')" \
+      "no review of the head a1b2c3d is logged, so no reviewer has passed it"
+  done
+  # own_in gives that bar from own_projects' answer: listed while the App is on, and none while it
+  # is off or the object has no listed.
+  assert_equal "$(jq -L "$REPO_ROOT/bin/lib" -nc 'include "ledger";
+      {projects: ["mine"], listed: ["proj"], app: 123456} as $on | ($on | .app = null) as $off
+      | [own_in($on; "proj"), own_in($on; "mine"), own_in($on; "agent-team"), own_in($on; "other"),
+         own_in($off; "proj"), own_in($off; "mine"), own_in({projects: [], app: 123456}; "proj")]')" \
+    '[{"own":false,"app":123456},{"own":true,"app":123456},{"own":true,"app":123456},false,false,{"own":true,"app":null},false]'
 }
 
 @test "merge_authority's default word is withdrawn when the latest withdrawal or giving back covering the PR is a withdrawal" {
@@ -563,7 +581,7 @@ null'
   assert_equal "$({ said withdrawn T5 all 9; said restored T5 conv 10; } | covered | sed -n 2p)" \
     '["the default word was withdrawn for every project at 2026-11-01T00:09:00Z in Discord message 159, and not given back since"]'
   # The team's own project gives its one reason alone, withdrawn or not.
-  assert_equal "$(printf '%s\n' "$coordinator" "$pass" | authority_of '{"app": null}' '.words[1].reasons' "$(said withdrawn T1 all 9 | jq -sc .)")" \
+  assert_equal "$(printf '%s\n' "$coordinator" "$pass" | authority_of '{"own": true, "app": null}' '.words[1].reasons' "$(said withdrawn T1 all 9 | jq -sc .)")" \
     '["the team'"'"'s own project merges unattended only behind the reviewer App'"'"'s check, which is not set up"]'
 }
 
@@ -1059,6 +1077,72 @@ closed_t1() {
   # Refused for the lock, with no warning: the check runs only once the lock is taken.
   assert_equal "$output" "team-log: could not take the ledger's lock within 1s"
   cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before.jsonl"
+  # The refusal is the running teamd serve's, which the append started and which waits on the same
+  # bash flock.
+  [[ -S $(echo "$XDG_RUNTIME_DIR"/agent-team/teamd-*.sock) ]]
+}
+
+# The team home's resolved path, as teamd names it.
+resolved_home() {
+  cd -P -- "$TEAM_HOME" && pwd -P
+}
+
+# The socket of the teamd serve of TEAM_HOME, under the sandbox's XDG_RUNTIME_DIR.
+home_socket() {
+  local key
+  read -r key _ < <(printf %s "$(resolved_home)" | sha256sum)
+  echo "$XDG_RUNTIME_DIR/agent-team/teamd-${key:0:12}.sock"
+}
+
+@test "an append while the home's teamd is down waits its seconds and dies with the not-running words, appending nothing" {
+  # The run's binary itself, never the launcher, so no service starts.
+  TEAM_TEAMD=$TEAMD_FOR_TESTS append_as team-thread \
+    '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"thread","discord_thread":"1563"}' 1
+  assert_equal "$status" "1"
+  assert_equal "$output" "team-thread: teamd is not running for $(resolved_home): teamd service start, or team-timers enable to install it"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
+}
+
+@test "an append whose home's socket reaches the service of another home is refused, appending to neither" {
+  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"thread","discord_thread":"1563"}'
+  assert_equal "$status" "0"
+  local first_socket other_socket first=$TEAM_HOME
+  first_socket=$(home_socket)
+  mkdir -p "$BATS_TEST_TMPDIR/other"
+  : >"$BATS_TEST_TMPDIR/other/ledger.jsonl"
+  other_socket=$(TEAM_HOME=$BATS_TEST_TMPDIR/other home_socket)
+  ln -s "$first_socket" "$other_socket"
+  TEAM_HOME=$BATS_TEST_TMPDIR/other TEAM_TEAMD=$TEAMD_FOR_TESTS append_as team-thread \
+    '{"ts":"2026-10-22T02:01:00Z","task":"T8","event":"thread","discord_thread":"1564"}' 1
+  assert_equal "$status" "1"
+  assert_equal "$output" "team-thread: the teamd at $other_socket serves $(resolved_home), not $(TEAM_HOME=$BATS_TEST_TMPDIR/other resolved_home)"
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/other/ledger.jsonl")" ""
+  assert_equal "$(jq -r .task "$first/ledger.jsonl")" T7
+}
+
+@test "an append whose key was appended answers already and writes nothing" {
+  # Bash's appends carry no key; the API's caller sends one, here with the machine's own curl.
+  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"thread","discord_thread":"1563"}'
+  assert_equal "$status" "0"
+  local curl socket request answer
+  curl=$(PATH=${PATH#"$BATS_TEST_TMPDIR/stubs:"} command -v curl)
+  socket=$(home_socket)
+  request='{"writer":"team-thread","event":{"ts":"2026-10-22T02:01:00Z","task":"T8","event":"thread","discord_thread":"1564"},"key":"T8-thread"}'
+  answer=$("$curl" -q -sS --unix-socket "$socket" -H 'Content-Type: application/json' --data-binary "$request" http://teamd/v1/ledger/append)
+  jq -e '.already == false and .task == "T8" and .kind == "thread"' <<<"$answer"
+  answer=$("$curl" -q -sS --unix-socket "$socket" -H 'Content-Type: application/json' --data-binary "$request" http://teamd/v1/ledger/append)
+  jq -e '.already == true and .task == "T8"' <<<"$answer"
+  assert_equal "$(jq -r .task "$TEAM_HOME/ledger.jsonl" | paste -sd' ')" "T7 T8"
+}
+
+@test "a fenced machine's append is refused with the fence's words, appending nothing" {
+  mkdir -p "$HOME/.local/state/agent-team"
+  printf '%s\n' '{"since":"2026-10-22T14:00:00Z","holder":"box-2","epoch":4}' >"$HOME/.local/state/agent-team/fenced"
+  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"thread","discord_thread":"1563"}'
+  assert_equal "$status" "1"
+  # The sandbox names no machine.
+  assert_equal "$output" "team-thread: this machine is fenced since 2026-10-22T14:00:00Z: teamd appends nothing until a take clears the fence"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
 }
 
 # The sha256 of the text on stdin, in lowercase hex.

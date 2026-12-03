@@ -588,22 +588,24 @@ file_reasons() {
     bin/lib/ledger-contract.json bin/lib/data-check bin/lib/records bin/lib/code bin/lib/command_rules.py \
     bin/lib/command_text.py bin/lib/outbound.py bin/lib/kill_rules.py bin/lib/delete_rules.py \
     bin/lib/gate-claude-settings.json bin/lib/gate-rules.md bin/lib/opencode-gate bin/lib/opencode-guard.js bin/lib/confine.py \
-    bin/lib/confine-roots bin/lib/confine-shell bin/lib/confine-session bin/hooks/git/pre-push \
+    bin/lib/confine-roots bin/lib/confine-writes bin/lib/broker_rules.py bin/lib/ledger-relay.sh bin/lib/confine-shell \
+    bin/lib/confine-session bin/hooks/git/pre-push \
     bin/hooks/records-git/pre-commit bin/hooks/lease-fence settings/worker.json settings/reviewer.json coordinator.settings.json \
     assistant.settings.json \
-    bin/lib/team.sh bin/lib/guard.sh bin/lib/temp-files.sh bin/lib/platform.sh bin/lib/ledger.jq bin/lib/messages.jq bin/lib/review-app bin/lib/advisory-checks bin/team-next \
+    bin/lib/team.sh bin/lib/guard.sh bin/lib/temp-files.sh bin/lib/platform.sh bin/lib/ledger.jq bin/lib/messages.jq bin/lib/review-app bin/lib/review-app-repos bin/lib/advisory-checks bin/team-next \
     bin/team-catch-up bin/team-review-check bin/team-land bin/team-log bin/team-project bin/lib/lifecycle.json roles/reviewer.md \
     roles/coordinator.md deny.toml rust-toolchain.toml .cargo/config.toml rust-toolchain .cargo/config \
     crates/team-core/.cargo/config.toml crates/team-core/rust-toolchain.toml bin/lib/teamd.sh \
     crates/team-model/src/contract.rs crates/team-core/src/ledger.rs crates/team-platform/src/lock.rs \
-    crates/team-platform-linux/src/lib.rs crates/teamd/src/main.rs; do
+    crates/team-platform-linux/src/lib.rs crates/teamd/src/main.rs crates/team-clock/src/clock.rs \
+    crates/team-api/src/lib.rs crates/harness-claude-code/src/transcript.rs bin/team; do
     paths+=("$path")
     expected+=("$path is a guarded path (guardrails): a change there comes back to Daniel")
   done
   expected+=(".github/workflows/ci.yml is a guarded path (ci): a change there comes back to Daniel")
   files "${paths[@]}" bin/team-time sops/docker.md tests/team-time.bats bin/lib/time.jq bin/team-state \
     bin/lib/capacity.jq README.md src/bin/team-merge.md roles.md .github/workflows/ci.yml crates/team-core/Cargo.toml \
-    crates/team-core/deny.toml.md crates/team-model/tests/contract.rs crates/team-clock/src/clock.rs crates/teamd/Cargo.toml
+    crates/team-core/deny.toml.md crates/team-model/tests/contract.rs crates/team-clock/Cargo.toml crates/teamd/Cargo.toml bin/teamd
   file_reasons
   assert_equal "$status" 0
   assert_equal "$output" "$(printf '%s\n' "${expected[@]}")"
@@ -769,18 +771,24 @@ $(merge_post "$COORDINATOR_PLAN" "\`git revert $MERGE_SHA\`")"
   [[ $stderr != *"post to #coordinator"* ]]
 }
 
-@test "a fenced machine's post fails, said with its text, and the merge stands" {
+@test "on a fenced machine nothing is merged, with the fence's words, and nothing logged or posted" {
   default_word
   mkdir -p "$HOME/.local/state/agent-team"
   echo '{"since": "2026-10-22T14:00:00Z", "holder": "laptop", "epoch": 2}' >"$HOME/.local/state/agent-team/fenced"
-  run_bin -0 --separate-stderr team-merge T14
-  assert_equal "$(merged_events | jq -r .approval)" default
+  run_bin -1 --separate-stderr team-merge T14
+  no_merge_call
+  assert_equal "$(merged_events)" ""
   assert_equal "$(posts)" ""
-  assert_contains "$stderr" "team-merge: PR #5 is merged, but its post to the task's thread 1563 failed (team-post: "
-  [[ $stderr != *"post to #coordinator"* ]]
-  assert_contains "$stderr" "is fenced since 2026-10-22T14:00:00Z"
-  assert_contains "$stderr" "post this text with team-post T14 --file <its file>:
-$(merge_post "$COORDINATOR_PLAN" "\`git revert $MERGE_SHA\`")"
+  assert_equal "$stderr" "team-merge: this machine is fenced since 2026-10-22T14:00:00Z (holder seen laptop, epoch 2): teamd appends nothing until a take clears the fence, so PR #5 was not merged"
+}
+
+@test "with no teamd serving the team home nothing is merged, with team status's words, and nothing logged or posted" {
+  default_word
+  TEAM_CLI=$TEAM_CLI_FOR_TESTS run_bin -1 --separate-stderr team-merge T14
+  no_merge_call
+  assert_equal "$(merged_events)" ""
+  assert_equal "$(posts)" ""
+  assert_equal "$stderr" "team-merge: teamd does not answer (teamd is not running for $TEAM_HOME: teamd service start, or team-timers enable to install it), so PR #5 was not merged"
 }
 
 # The default word on a head team-catch-up made: PR #5 is A with what moved_head adds (<step>...),
@@ -925,6 +933,38 @@ OWN_LEGACY="the team's own project merges unattended only on a plan Daniel appro
   pinned 123456 non_admins
   pinned --ruleset 123456
   refused "dev's protection enforces its required checks for non_admins, not everyone, so an administrator could merge past them"
+}
+
+@test "with the reviewer App on, a project it posts for merges on the coordinator's plan only once dev pins agent-review to the App, the reason naming the project" {
+  app_on
+  review_app_lists owner/proj
+  default_word coordinator
+  pinned none everyone
+  refused "dev's protection and rulesets do not require agent-review from the reviewer App 123456, so GitHub does not hold its check: proj merges unattended only once it does" \
+    "$(ask_per_head)"
+  : >"$STUB_CALLS/gh.log"
+  green_pr
+  unprotected
+  pinned --ruleset 123456 "RepositoryRole 5"
+  refused "dev's ruleset dev (42) lets RepositoryRole 5 (always) merge past its required checks"
+  : >"$STUB_CALLS/gh.log"
+  green_pr
+  pinned 123456 non_admins
+  refused "dev's protection enforces its required checks for non_admins, not everyone, so an administrator could merge past them"
+  : >"$STUB_CALLS/gh.log"
+  green_pr
+  pinned 123456 everyone
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -c '[.approval, .check_run, .by]')" '["default",4242,"the plan the coordinator approved at 2026-10-22T02:00:00Z"]'
+}
+
+@test "with the reviewer App on, an unlisted project's default word reads no pin, as before" {
+  app_on
+  review_app_lists owner/other
+  default_word coordinator
+  pinned none everyone
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -c '[.approval, .check_run]')" '["default",null]'
 }
 
 @test "with the reviewer App on, an agent-team PR on a plan the coordinator approved, or a legacy approval, is refused on the default word, naming Daniel's approval" {

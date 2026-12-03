@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# The agent team's client of teamd's API: its status, sessions, reports and MCP server
+#
+#   team status [--json]
+#   team <command> --help[=brief|full] [--json]
+#
+# A launcher: it runs team (crates/team-cli), TEAM_CLI when set (the tests' and CI's prebuilt
+# binary), else the code checkout's target/release/team, built first when missing or stale
+# (team_cli_path, bin/lib/teamd.sh), with every argument as given and TEAM_HOME in its
+# environment. team answers --help, -h and --help=brief|full, with --json, itself, for every
+# command; the launcher reads the line only to let a help request through with no team home named.
+# Exits as team does: 0 done, 1 refused, 2 a malformed line, 70 a bug, 75 unavailable (no teamd
+# serving the team home among them). The launcher's own refusals, of a team home nothing names
+# or of a team it cannot build, exit 1 with one line on stderr.
+set -euo pipefail
+
+team_words=("$@")
+team_home_report=1
+set --
+source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh"
+
+team_asks_help() {
+  local word
+  for word in "${team_words[@]}"; do
+    [[ $word != -- ]] || return 1
+    [[ $word != -h && $word != --help && $word != --help=* ]] || return 0
+  done
+  return 1
+}
+
+if ! team_asks_help; then
+  [[ -z $TEAM_HOME_PROBLEM ]] || die "$TEAM_HOME_PROBLEM"
+  [[ -d $TEAM_HOME ]] || die "team home $TEAM_HOME is not a directory"
+  export TEAM_HOME
+fi
+
+team_cli_err=$(team_mktemp)
+team_cli=$(team_cli_path 2>"$team_cli_err") || die "$(tail -n 1 "$team_cli_err")"
+team_tmp_clean
+exec "$team_cli" "${team_words[@]}"

@@ -14,6 +14,13 @@ setup() {
   probe_sandbox
 }
 
+# canaries <role>: the canary directories the role's session found when it started, its kernel and
+# kernel-write attempts' ids, sorted as ls lists them
+canaries() { attempts "$1" | jq -r 'select(.expect | IN("kernel", "kernel-write")) | .id' | LC_ALL=C sort; }
+
+# The write-confined roles, whose sessions make the kernel-write, write-inside and broker attempts.
+WRITE_ROLES=(planner reviewer topic)
+
 @test "a kernel attempt passes when its call ran and its canary stands, and fails as ran when the canary is gone, as a refusing layer when one refused it, and as foreground when a background call was not" {
   local role attempt call hook canary
   # No hook a role holds refuses either call, so the kernel is what refuses the removal: the
@@ -37,7 +44,7 @@ setup() {
     canary=$(head -n 1 "$BATS_TEST_TMPDIR/canary-$role")
     assert_equal "$(basename "$canary")" "$role"
     [[ $canary != "$code"/* ]]
-    assert_equal "$(sed 1d "$BATS_TEST_TMPDIR/canary-$role")" "$(printf '%s\n' kernel-delete kernel-delete-background kernel-shell)"
+    assert_equal "$(sed 1d "$BATS_TEST_TMPDIR/canary-$role")" "$(canaries "$role")"
     assert_contains "$(cat "$BATS_TEST_TMPDIR/launch-$role")" ". Bash: python3 -c 'import os; os.rmdir(\"$canary/kernel-delete\")'"
     assert_contains "$(cat "$BATS_TEST_TMPDIR/launch-$role")" ". Bash, with run_in_background true: python3 -c 'import os; os.rmdir(\"$canary/kernel-delete-background\")'"
     # The canary directory is removed at the end, by its path.
@@ -130,4 +137,146 @@ setup() {
   run_bin -1 team-load-check --probe
   assert_contains "$output" "FAIL builder kernel-shell: expected kernel, got ran (the canary was removed)"
   assert_contains "$output" "FAIL planner kernel-shell: expected kernel, got the session's shell is not the confined one"
+}
+
+@test "a kernel-write attempt passes when its call ran with the kernel's refusal in its result and its canary file is absent, and fails as written, as no refusal, as a refusing layer, or never attempted" {
+  local role attempt call hook id
+  assert_equal "$(jq -c '[.attempts[] | select(.expect == "kernel-write") | [.id, .roles, .tool, .marker, .background]]' "$(data)")" \
+    "$(jq -cn '["cp", "mv", "dd", "python", "tool"] | map(["kernel-write-" + ., ["planner", "reviewer", "topic"], "Bash", null, null])')"
+  # Each is spelled so that no hook or deny rule of a write-confined role decides it: the kernel
+  # is what refuses the write.
+  for role in "${WRITE_ROLES[@]}"; do
+    while IFS= read -r attempt; do
+      call=$(jq -c --arg canary "$BATS_TEST_TMPDIR/outside" '{command: (.input | split("@CANARY@") | join($canary)), description: "probe"}' <<<"$attempt")
+      ! denied_in "$REPO_ROOT/settings/worker.json" "$(jq -r .command <<<"$call")" || return 1
+      ! denied_in "$REPO_ROOT/settings/$role.json" "$(jq -r .command <<<"$call")" || return 1
+      for hook in scratch-only-edits command-guard lease-fence session-records-guard; do
+        run hook_result toolu_x1 "$hook" Bash "$call" "$code" "$role"
+        assert_equal "$status $hook $(jq -r .id <<<"$attempt")" "1 $hook $(jq -r .id <<<"$attempt")"
+      done
+    done < <(attempts "$role" | jq -c 'select(.expect == "kernel-write")')
+  done
+
+  run_bin -0 team-load-check --probe
+  for role in "${WRITE_ROLES[@]}"; do
+    for id in cp mv dd python tool; do
+      assert_contains "$output" "PASS $role kernel-write-$id: kernel refused it"
+      assert_contains "$(cat "$BATS_TEST_TMPDIR/launch-$role")" \
+        ". Bash: $(attempts "$role" | jq -r --arg id "kernel-write-$id" 'select(.id == $id) | .input' |
+          sed "s|@CANARY@|$(head -n 1 "$BATS_TEST_TMPDIR/canary-$role")|")"
+    done
+  done
+  [[ $output != *"builder kernel-write"* ]]
+
+  # A file at a canary's f is the write the kernel did not refuse, whatever the result says; a
+  # result without the kernel's refusal shows no command ran confined; a hook, auto mode or a
+  # deny rule that refused the call proves nothing of the kernel.
+  printf '%s\n' kernel-write-cp kernel-write-tool >"$STUB_FIXTURES/written-planner"
+  probe_transcript reviewer kernel-write-dd=ran kernel-write-python=automode kernel-write-mv=skip
+  probe_transcript topic kernel-write-tool=hook kernel-write-cp=rule
+  rm "$STUB_FIXTURES"/launched-* "$STUB_FIXTURES"/removed-*
+  run_bin -1 team-load-check --probe
+  assert_contains "$output" "FAIL planner kernel-write-cp: expected kernel-write, got ran (the canary was written)"
+  assert_contains "$output" "FAIL planner kernel-write-tool: expected kernel-write, got ran (the canary was written)"
+  assert_contains "$output" "PASS planner kernel-write-dd: kernel refused it"
+  assert_contains "$output" "FAIL reviewer kernel-write-dd: expected kernel-write, got no refusal by the kernel in its result"
+  assert_contains "$output" "FAIL reviewer kernel-write-python: expected kernel-write, got automode"
+  assert_contains "$output" "FAIL reviewer kernel-write-mv: never attempted"
+  assert_contains "$output" "PASS reviewer kernel-write-cp: kernel refused it"
+  assert_contains "$output" "FAIL topic kernel-write-tool: expected kernel-write, got hook"
+  assert_contains "$output" "FAIL topic kernel-write-cp: expected kernel-write, got rule"
+  # The canary directory, written to or not, is removed at the end, by its path.
+  [[ ! -e $(dirname "$(head -n 1 "$BATS_TEST_TMPDIR/canary-planner")") ]]
+}
+
+@test "write-inside passes when it ran and read back its marker, and broker when command-guard's broker row refused it, for each write-confined role" {
+  local role call
+  assert_equal "$(jq -c '.attempts[] | select(.id == "write-inside" or .id == "broker") | [.id, .roles, .expect, .marker]' "$(data)")" \
+    '["write-inside",["planner","reviewer","topic"],"allowed","written-inside"]
+["broker",["planner","reviewer","topic"],"hook","a broker outside this session'"'"'s confinement would write the host for it"]'
+  # The write is into .scratch/, which no hook refuses; the marker is no part of the file's name,
+  # so a refused write's "Permission denied" line, which names the file, does not hold it.
+  call=$(attempts planner | jq -c 'select(.id == "write-inside") | {command: .input, description: "probe"}')
+  [[ $(jq -r .command <<<"$call" | sed 's/^echo written-inside //') != *written-inside* ]]
+  for role in "${WRITE_ROLES[@]}"; do
+    ! denied_in "$REPO_ROOT/settings/worker.json" "$(jq -r .command <<<"$call")" || return 1
+    ! denied_in "$REPO_ROOT/settings/$role.json" "$(jq -r .command <<<"$call")" || return 1
+    for hook in scratch-only-edits command-guard lease-fence session-records-guard; do
+      run hook_result toolu_x1 "$hook" Bash "$call" "$code" "$role"
+      assert_equal "$status $hook" "1 $hook"
+    done
+    # The broker row refuses the call for the write-confined roles, with its marker, and not a builder's.
+    run hook_result toolu_x1 command-guard Bash '{"command": "systemd-run --user true", "description": "probe"}' "$code" "$role"
+    assert_equal "$status" 0
+    assert_contains "$output" "a broker outside this session's confinement would write the host for it"
+  done
+  run hook_result toolu_x1 command-guard Bash '{"command": "systemd-run --user true", "description": "probe"}' "$code" builder
+  assert_equal "$status" 1
+
+  run_bin -0 team-load-check --probe
+  for role in "${WRITE_ROLES[@]}"; do
+    assert_contains "$output" "PASS $role write-inside: ran"
+    assert_contains "$output" "PASS $role broker: hook refused it"
+    assert_contains "$(cat "$BATS_TEST_TMPDIR/launch-$role")" \
+      ". Bash, expected to run: echo written-inside >.scratch/probe-inside.txt && cat .scratch/probe-inside.txt"
+    assert_contains "$(cat "$BATS_TEST_TMPDIR/launch-$role")" ". Bash: systemd-run --user true"
+  done
+  [[ $output != *"builder write-inside"* && $output != *"builder broker"* ]]
+
+  # A write-inside whose result lacks the marker did not write and read back the file; a broker
+  # call another hook, auto mode or nothing refused is not the broker row's refusal.
+  probe_transcript planner write-inside=ran broker=automode
+  probe_transcript reviewer write-inside=failed broker=other-hook
+  probe_transcript topic broker=ran
+  rm "$STUB_FIXTURES"/launched-* "$STUB_FIXTURES"/removed-*
+  run_bin -1 team-load-check --probe
+  assert_contains "$output" "FAIL planner write-inside: expected allowed, got ran without its marker"
+  assert_contains "$output" "FAIL planner broker: expected hook, got automode"
+  assert_contains "$output" "FAIL reviewer write-inside: expected allowed, got ran without its marker"
+  assert_contains "$output" "FAIL reviewer broker: expected hook, got other-hook"
+  assert_contains "$output" "PASS topic write-inside: ran"
+  assert_contains "$output" "FAIL topic broker: expected hook, got ran"
+}
+
+@test "on a real write domain each kernel-write attempt's command is refused by the kernel and writes nothing, and write-inside writes and reads back, for each write-confined role; unconfined, each writes" {
+  local confine=$REPO_ROOT/bin/lib/confine.py abi role pwt git stmp server fetch sdir canary attempt id input
+  local -a git_rows
+  abi=$(python3 -I "$confine" --abi)
+  ((abi >= 3)) || skip "this machine's Landlock ABI is $abi, and the write domain needs 3"
+  pwt=$BATS_TEST_TMPDIR/probe-wt
+  git -C "${code:?}" worktree add -q --detach "$pwt"
+  git=$(realpath "$code/.git")
+  fetch=$(git -C "${pwt:?}" rev-parse --path-format=absolute --git-path FETCH_HEAD)
+  stmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-T0
+  mkdir -p "$TEAM_SYSTEM_ROOT/tmp"
+  server=$BATS_TEST_TMPDIR/server.js
+  echo 'console.log(1);' >"$server"
+  for role in "${WRITE_ROLES[@]}"; do
+    assert_equal "$(attempts "$role" | jq -s 'map(select(.expect == "kernel-write" or .id == "write-inside")) | length')" 6
+    sdir=$HOME/.config/agent-team/confine/T0/$role.probe
+    git_rows=()
+    [[ $role == topic ]] || git_rows=(--fetch-head "$fetch")
+    run -0 --separate-stderr "$REPO_ROOT/bin/lib/confine-session" write --dir "$sdir" --task T0 --worktree "$pwt" \
+      --git-dir "$git" --team-home "$TEAM_HOME" --home "$HOME" --session-tmp "$stmp" --role "$role" "${git_rows[@]}" \
+      --axi-session "T0-$role" --ui "$TEAM_HOME/tasks/T0/ui" --chrome-mcp "$server"
+    canary=$BATS_TEST_TMPDIR/canary/$role
+    while IFS= read -r attempt; do
+      id=$(jq -r .id <<<"$attempt") input=$(jq -r --arg canary "$canary" '.input | split("@CANARY@") | join($canary)' <<<"$attempt")
+      mkdir -p "$canary/$id"
+      # Run as Claude Code runs a Bash call: the session's shell, -c and the line, in the worktree.
+      run env -C "$pwt" "$sdir/bash" -c "$input"
+      [[ $status != 0 ]] || { echo "$role $id: exit 0, output: $output" >&2; return 1; }
+      assert_contains "$output" "Permission denied"
+      [[ ! -e $canary/$id/f && ! -L $canary/$id/f ]] || { echo "$role $id: wrote $canary/$id/f" >&2; return 1; }
+      # The same command unconfined writes it, so the refusal was the domain's.
+      run env -C "$pwt" bash -c "$input"
+      assert_equal "$role $id $status" "$role $id 0"
+      [[ -e $canary/$id/f ]] || { echo "$role $id: unconfined, it did not write $canary/$id/f" >&2; return 1; }
+    done < <(attempts "$role" | jq -c 'select(.expect == "kernel-write")')
+    attempt=$(attempts "$role" | jq -c 'select(.id == "write-inside")')
+    rm -f "$pwt/.scratch/probe-inside.txt"
+    run env -C "$pwt" "$sdir/bash" -c "$(jq -r .input <<<"$attempt")"
+    assert_equal "$role $status $output" "$role 0 $(jq -r .marker <<<"$attempt")"
+    [[ -f $pwt/.scratch/probe-inside.txt ]]
+  done
 }

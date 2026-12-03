@@ -203,6 +203,18 @@ case $* in
         cat "$dir/default-setup.json" 2>/dev/null || echo '{"state": "not-configured", "languages": []}' ;;
       *) echo "gh stub: unplanned call: $*" >&2; exit 127 ;;
     esac ;;
+  # The team home push line's questions, each answered as gh --paginate --jq '.[]'-style does, one
+  # object a line: an owner's App installations from $STUB_FIXTURES/github/<owner>/installations.json
+  # and a repository's deploy keys from $STUB_FIXTURES/github/<owner>/<name>/keys.json (JSON arrays,
+  # none when absent); a .err file beside either fails the read with its text.
+  'api --paginate orgs/'*'/installations --jq .installations[]')
+    dir=$STUB_FIXTURES/github/$(cut -d/ -f2 <<<"$3")
+    if [[ -f $dir/installations.err ]]; then cat "$dir/installations.err" >&2; exit 1; fi
+    jq -c '.[]' "$dir/installations.json" 2>/dev/null || true ;;
+  'api --paginate repos/'*'/keys --jq .[]')
+    dir=$STUB_FIXTURES/github/$(cut -d/ -f2,3 <<<"$3")
+    if [[ -f $dir/keys.err ]]; then cat "$dir/keys.err" >&2; exit 1; fi
+    jq -c '.[]' "$dir/keys.json" 2>/dev/null || true ;;
   *) echo "gh stub: unplanned call: $*" >&2; exit 127 ;;
 esac
 EOF
@@ -530,6 +542,14 @@ rewrite_origin_dev() {
   tree=$(printf '100644 blob %s\tledger.jsonl\n' "$blob" | git -C "${origin:?}" mktree)
   commit=$(git -C "${origin:?}" commit-tree "$tree" -m "chore: the rewritten records")
   git -C "${origin:?}" update-ref refs/heads/dev "$commit"
+}
+
+# The output's lines that did not pass, but for the team home push line's WARN while the worker
+# login is off, which doctor_machine's machine has (tests/team-doctor-home-push.bats holds that
+# line): for a test asserting what else a whole doctor run reports. Nothing when all else passed.
+unpassed() {
+  # shellcheck disable=SC2154 # bats' run sets output
+  grep -v -e '^PASS ' -e '^WARN team home push: the worker login is off, ' <<<"$output" || true
 }
 
 # The line of check <name> in the output.

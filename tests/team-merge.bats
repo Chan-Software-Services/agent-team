@@ -808,7 +808,7 @@ EOF
   assert_contains "$stderr" "team-merge: the code checkout $code: dev fast-forwarded to ${merge:0:7}
 team-merge: teamd built at ${merge:0:7}"
   # teamd is built in the code checkout, from the merged sources.
-  assert_equal "$(stub_calls cargo)" '["build","--release","--locked","--bin","teamd","-q"]'
+  assert_equal "$(stub_calls cargo)" '["build","--release","--locked","--bin","teamd","--bin","team","-q"]'
   [[ -x $code/target/release/teamd ]]
 }
 
@@ -821,6 +821,77 @@ team-merge: teamd built at ${merge:0:7}"
   assert_equal "$(merged_events | wc -l)" 1
   assert_contains "$stderr" "team-merge: the code checkout $code: dev fast-forwarded to ${merge:0:7}
 team-merge: cannot build teamd: error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error; the log: $code/target/teamd-build.log; run cargo build --release --locked --bin teamd in $code; the next append builds it"
+}
+
+@test "after teamd's build, teamd service ensure installs and starts teamd, saying its line, and with no old timer nothing moves" {
+  merging_the_code
+  run_bin -0 --separate-stderr team-merge T14
+  merge=$(jq -r .merge <<<"$output")
+  assert_contains "$stderr" "team-merge: teamd built at ${merge:0:7}
+team-merge: teamd installed and started as agent-team-teamd"
+  [[ -f $HOME/.config/systemd/user/agent-team-teamd.service && -e $HOME/.fake-systemd/agent-team-teamd.service.active ]]
+  # The unit runs this checkout's teamd, with the team home and the PATH of the merge's shell.
+  grep -qx "ExecStart=$REPO_ROOT/target/release/teamd serve" "$HOME/.config/systemd/user/agent-team-teamd.service"
+  grep -qx "Environment=\"TEAM_HOME=$TEAM_HOME\"" "$HOME/.config/systemd/user/agent-team-teamd.service"
+  [[ $stderr != *heartbeat* && ! -e $HOME/.local/state/agent-team/heartbeat-enabled ]]
+}
+
+@test "a merge that finds the old heartbeat timer installed moves the heartbeat into teamd, once" {
+  merging_the_code
+  local units=$HOME/.config/systemd/user
+  mkdir -p "$units" "$HOME/.fake-systemd"
+  printf '[Service]\nType=oneshot\nExecStart="%s/bin/team-timers" run\n' "$code" >"$units/agent-team-heartbeat.service"
+  printf '[Timer]\nOnCalendar=*:0/5\n' >"$units/agent-team-heartbeat.timer"
+  touch "$HOME/.fake-systemd/agent-team-heartbeat.timer.enabled" "$HOME/.fake-systemd/agent-team-heartbeat.timer.active"
+  run_bin -0 --separate-stderr team-merge T14
+  merge=$(jq -r .merge <<<"$output")
+  assert_contains "$stderr" "team-merge: teamd built at ${merge:0:7}
+team-merge: teamd installed and started as agent-team-teamd
+team-merge: the heartbeat moved into teamd"
+  [[ -e $HOME/.local/state/agent-team/heartbeat-enabled ]]
+  [[ ! -e $units/agent-team-heartbeat.timer && ! -e $units/agent-team-heartbeat.service ]]
+  [[ ! -e $HOME/.fake-systemd/agent-team-heartbeat.timer.active ]]
+}
+
+@test "a cutover that fails is said with its reason and the command to run, and the merge exits 0" {
+  merging_the_code
+  local units=$HOME/.config/systemd/user
+  mkdir -p "$units" "$HOME/.local/state/agent-team/heartbeat-enabled"
+  printf '[Timer]\nOnCalendar=*:0/5\n' >"$units/agent-team-heartbeat.timer"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | wc -l)" 1
+  assert_contains "$stderr" "team-merge: teamd installed and started as agent-team-teamd
+team-merge: the heartbeat did not move into teamd: "
+  assert_contains "$stderr" "; run team-timers enable"
+  [[ -e $units/agent-team-heartbeat.timer ]]
+}
+
+@test "a teamd service ensure that fails is said with its reason, the merge exits 0, and nothing moves" {
+  merging_the_code
+  local units=$HOME/.config/systemd/user
+  mkdir -p "$units" "$HOME/.fake-systemd"
+  printf '[Timer]\nOnCalendar=*:0/5\n' >"$units/agent-team-heartbeat.timer"
+  touch "$HOME/.fake-systemd/down"
+  run_bin -0 --separate-stderr team-merge T14
+  merge=$(jq -r .merge <<<"$output")
+  assert_equal "$(merged_events | wc -l)" 1
+  [[ $stderr =~ "team-merge: teamd built at ${merge:0:7}"$'\n'"team-merge: teamd did not restart: "[^$'\n']*"Failed to connect to user scope bus"[^$'\n']*"; run teamd service ensure" ]]
+  [[ $stderr != *"did not restart: team-merge: "* && $stderr != *heartbeat* ]]
+  [[ -e $units/agent-team-heartbeat.timer && ! -e $HOME/.local/state/agent-team/heartbeat-enabled ]]
+}
+
+@test "a machine fenced by the time teamd is built runs no teamd service ensure and moves nothing, saying why" {
+  merging_the_code
+  local units=$HOME/.config/systemd/user
+  mkdir -p "$units"
+  printf '[Timer]\nOnCalendar=*:0/5\n' >"$units/agent-team-heartbeat.timer"
+  touch "$STUB_FIXTURES/fence-at-build"
+  run_bin -0 --separate-stderr team-merge T14
+  merge=$(jq -r .merge <<<"$output")
+  assert_contains "$stderr" "team-merge: teamd built at ${merge:0:7}
+team-merge: teamd service ensure skipped: this machine is fenced since 2026-12-01T00:00:00Z (holder seen box-2, epoch 4)"
+  assert_equal "$(stub_calls systemctl)" ""
+  [[ ! -e $units/agent-team-teamd.service && -e $units/agent-team-heartbeat.timer ]]
 }
 
 @test "a code checkout on another branch is left as it is, saying why and how, and the merge exits 0" {
@@ -1000,6 +1071,30 @@ app_case() {
         "no review of the head ${head:0:7} is logged"
     fi
   done
+}
+
+@test "with the reviewer App on, a PR of a project it posts for is refused on every word with only a commit status of agent-review, and merges on the status with the App off" {
+  local word
+  for word in head default; do
+    : >"$TEAM_HOME/ledger.jsonl"
+    rm -f "$STUB_CALLS/gh.log"
+    open_task
+    app_on
+    review_app_lists owner/proj
+    # The coordinator's approval, which holds for a listed project as for any other.
+    if [[ $word == default ]]; then default_word coordinator; fi
+    event T14 review "{verdict: \"pass\", head: \"$head\", guarded: [],
+      findings: {blocking: 0, correctness: 0, security: 0, \"real-data\": 0, \"note-change\": 0, \"note-before\": 0}}"
+    app_runs
+    agent_review_status success
+    refused "agent-review on the head is a commit status by chanjdaniel, not the reviewer App's check"
+  done
+  # With the App off, the same list holds the project to the status, as before.
+  review_app_off
+  : >"$STUB_CALLS/gh.log"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -c '[.approval, .check_run]')" '["default",null]'
+  [[ -z $(stub_calls gh | jq -c 'select(.[1] // "" | test("/commits/"))') ]]
 }
 
 @test "with the reviewer App on, an agent-team PR is refused on every word with another App's check, the App's on another sha, or its latest a failure" {

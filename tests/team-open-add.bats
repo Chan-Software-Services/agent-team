@@ -203,12 +203,15 @@ ledger_line() {
 @test "--add is never held to a machine cap or the level's room: a task holding a worktree here refuses nothing" {
   run_bin -0 team-open home feature feat one "One"
   # At level none a room check would refuse; none runs, so team-capacity keeps no state at all.
+  # The test's teamd serve, whose instance lock is there too, is stopped first, and the next append
+  # starts another, whose lock is the one name left.
+  teamd_test_stop
   rm -rf "${HOME:?}/.local/state/agent-team"
   jq -cn '{ts: (now | floor | todate), mode: "manual", level: "none", by: "Daniel", machine: "home-pc"}' >>"$TEAM_HOME/level.jsonl"
   run_bin -0 --separate-stderr team-open --task T1 --add conv chore two
   assert_equal "$(jq -r .worktree <<<"$output")" "${conv_slots[0]}"
   assert_equal "$(events worktree-added | jq -r .project)" "conv"
-  [[ ! -e $HOME/.local/state/agent-team ]]
+  assert_equal "$(state_but_teamd)" ""
 }
 
 @test "with the treehouse pool full --add exits 75 with the lease's message" {

@@ -6,9 +6,10 @@
 # only with every one passed on it; test passes only when every shard of test-shards and
 # future-clock did, so a shard job is never a required check itself, nor is shard-plan, whose
 # timings every shard splits by, nor future-clock, nor teamd.
-# teamd builds the Rust binary the scripts run once per run (cargo build --release --locked --bin
-# teamd) and hands it to every shard and to future-clock as the teamd artifact, kept a day, which
-# each names by TEAM_TEAMD, so no bats run builds it; test waits on it with the shard jobs.
+# teamd builds the Rust binaries the scripts run once per run (cargo build --release --locked
+# --bin teamd --bin team) and hands them to every shard and to future-clock as the teamd artifact,
+# kept a day, which each names by TEAM_TEAMD and TEAM_CLI, so no bats run builds them; test waits
+# on it with the shard jobs.
 # future-clock runs the bats files a change touches with the wall clock a year ahead
 # (tests/run bats --clock-ahead 365 --touched <base>), so a test that will fail on a later date
 # fails in the PR that writes it; by hand, its clock-base input names the base, the empty tree's
@@ -111,9 +112,9 @@ jobs:
           overwrite: true
           retention-days: 30
 
-  # The teamd every bats job runs (TEAM_TEAMD), built once on the pinned toolchain. Its first runs
-  # took about 40 s, the toolchain's download and a cold release build; its limit leaves room for a
-  # slow download, as the rust job's does.
+  # The teamd and team every bats job runs (TEAM_TEAMD, TEAM_CLI), built once on the pinned
+  # toolchain. Its first runs took about 40 s, the toolchain's download and a cold release build;
+  # its limit leaves room for a slow download, as the rust job's does.
   teamd:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -126,11 +127,13 @@ jobs:
         run: |
           rustup toolchain install
           cargo --version
-      - run: cargo build --release --locked --bin teamd
+      - run: cargo build --release --locked --bin teamd --bin team
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: teamd
-          path: target/release/teamd
+          path: |
+            target/release/teamd
+            target/release/team
           if-no-files-found: error
           overwrite: true
           retention-days: 1
@@ -178,8 +181,9 @@ jobs:
       # The artifact keeps no mode.
       - name: Run the teamd job's binary
         run: |
-          chmod +x "$RUNNER_TEMP/teamd/teamd"
+          chmod +x "$RUNNER_TEMP/teamd/teamd" "$RUNNER_TEMP/teamd/team"
           echo "TEAM_TEAMD=$RUNNER_TEMP/teamd/teamd" >>"$GITHUB_ENV"
+          echo "TEAM_CLI=$RUNNER_TEMP/teamd/team" >>"$GITHUB_ENV"
       - run: tests/run bats --shard "$SHARD/3"
 
   # The bats files a change adds or changes, those naming a fixture it changes, and
@@ -247,8 +251,9 @@ jobs:
       # The artifact keeps no mode.
       - name: Run the teamd job's binary
         run: |
-          chmod +x "$RUNNER_TEMP/teamd/teamd"
+          chmod +x "$RUNNER_TEMP/teamd/teamd" "$RUNNER_TEMP/teamd/team"
           echo "TEAM_TEAMD=$RUNNER_TEMP/teamd/teamd" >>"$GITHUB_ENV"
+          echo "TEAM_CLI=$RUNNER_TEMP/teamd/team" >>"$GITHUB_ENV"
       - run: tests/run bats --clock-ahead 365 --touched "$CLOCK_BASE"
 
   test:
@@ -363,13 +368,14 @@ jobs:
           cargo --version
       - run: tests/run toolkits
 
-  # The Cargo workspace, by tests/run rust's six steps (fmt, clippy, nextest, doc tests, cargo-deny,
-  # the policy's refusal of tests/fixtures/rust-deny). On a pull request and on a merge queue's trial
-  # commit it checks only a change that reaches a Rust path since the base, the one the data job
-  # reads its range from, and otherwise passes at once, so the required check reports on every PR
-  # and a new advisory fails only a PR that touches Rust; by hand it checks the whole workspace.
-  # No sccache and no cache action: the skeleton builds in seconds; add one, and raise the limit,
-  # when its runs near it.
+  # The Cargo workspace, by tests/run rust's seven steps (fmt, clippy, nextest, doc tests, cargo-deny,
+  # the policy's refusal of tests/fixtures/rust-deny, the crate rules). On a pull request and on a
+  # merge queue's trial commit it checks only a change that reaches a Rust path since the base, the
+  # one the data job reads its range from, and otherwise passes at once, so the required check
+  # reports on every PR and a new advisory fails only a PR that touches Rust; by hand it checks the
+  # whole workspace.
+  # No sccache and no cache action: the workspace builds in well under the limit; add one, and
+  # raise the limit, when its runs near it.
   rust:
     runs-on: ubuntu-24.04
     timeout-minutes: 5

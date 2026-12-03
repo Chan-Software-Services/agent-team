@@ -28,6 +28,7 @@ required_checks = []
 task_dir = ".scratch/task"
 docs = []
 toolkits = []
+design_watch = true
 
 [proj.pool]
 provider = "git"
@@ -92,7 +93,7 @@ queue_state() {
   find "$TEAM_HOME/tasks" -type f -print0 | sort -z | xargs -0r sha256sum
 }
 
-@test "notes makes the item of a pass's change and before notes, each copied from the findings file, and commits it with the index alone" {
+@test "notes makes the item of a pass's change and before notes, waiting for the architecture review's triage, each copied from the findings file, and commits it with the index alone" {
   reviewed T7 "$at" pass "$head" '{"change": [3, 5], "before": [7]}'
   run_bin -0 --separate-stderr team-queue notes T7 proj "$at" "$review"
   assert_equal "$output" "recorded notes 3, 5 and 7 of T7's review of abcdef12 in tasks/queued/proj-t7-review-notes.md"
@@ -104,6 +105,7 @@ priority: 3
 size: S
 after: T7 merged
 from: T7
+waits: the next architecture review's triage (bin/lib/architecture)
 ---
 # T7's review notes
 
@@ -127,7 +129,45 @@ tasks/queued/proj-t7-review-notes.md"
   assert_equal "$output" ""
   assert_contains "$(cat "$queued/index.md")" "## Waiting
 
-- proj-t7-review-notes.md (proj, priority 3, S): proj: T7's review notes, the plain notes its PR merged with, for a follow-up; waits for T7 merged"
+- proj-t7-review-notes.md (proj, priority 3, S): proj: T7's review notes, the plain notes its PR merged with, for a follow-up; waits for the next architecture review's triage (bin/lib/architecture), T7 merged"
+}
+
+@test "a section appended to an item queued before the waits line adds none and changes none of its keys" {
+  printf '%s\n' --- "summary: proj: T7's review notes, the plain notes its PR merged with, for a follow-up" \
+    "project: proj" "priority: 3" "size: S" "after: T7 merged" "from: T7" --- "# T7's review notes" >"$item"
+  local before
+  before=$(cat "$item")
+  reviewed T7 "$at" pass "$head" '{"change": [3]}'
+  run_bin -0 team-queue notes T7 proj "$at" "$review"
+  assert_equal "$output" "recorded notes 3 of T7's review of abcdef12 in tasks/queued/proj-t7-review-notes.md"
+  assert_equal "$(cat "$item")" "$before
+
+## The review of abcdef12, pass
+
+Review: $at, head $head, .scratch/task/review.md (archived at T7's close as tasks/T7/scratch/review.md)
+
+- Note 3 (change): **note**, scope \`change\`: \`bin/a:1\`, the first line of three.
+    It goes on here.
+
+       An indented line after a blank one."
+  [[ $(grep -c '^waits: ' "$item") == 0 ]]
+}
+
+@test "a design note's entry is marked as such, found or not, and a plain note's is not" {
+  reviewed T7 "$at" findings "$head" '{"change": [3, 5, 4], "before": [7], "sent_back": [3], "design": [5, 7, 4]}'
+  run_bin -0 team-queue notes T7 proj "$at" "$review"
+  assert_equal "$output" "recorded notes 5, 4 and 7 of T7's review of abcdef12 in tasks/queued/proj-t7-review-notes.md
+note 4 of T7's review of abcdef12 was not found in .scratch/task/review.md: its entry says so"
+  assert_equal "$(section "$head" | sed -n '5,$p')" "- Note 5 (change, design): \`note\`, scope \`change\`: the heading's note.
+    - a bullet of it
+- Note 4 (change, design): not found in .scratch/task/review.md; read it in the review there
+- Note 7 (before, design): \`path:1\` - **note**, scope \`before\`: the note on old code."
+  # A later review's design list marks only its own notes.
+  printf '9. note: plain.\n10. note: designed.\n' >"$task_dir/rereview.md"
+  reviewed T7 2026-11-15T11:00:00Z pass "$second" '{"change": [9], "before": [10], "design": [10]}'
+  run_bin -0 team-queue notes T7 proj 2026-11-15T11:00:00Z "$task_dir/rereview.md"
+  assert_equal "$(section "$second" | sed -n '5,$p')" "- Note 9 (change): note: plain.
+- Note 10 (before, design): note: designed."
 }
 
 @test "a second review's section is appended, the item's front matter and earlier section kept, and a review already recorded is not written again" {
@@ -287,7 +327,7 @@ tasks/queued/proj-t7-review-notes-3.md"
   assert_equal "$output" "recorded notes 5 of T7's review of 1234abcd in tasks/queued/proj-t7-review-notes-3.md"
 }
 
-@test "reviews of one task in two projects each get their own item, an added project's naming its own archive folder" {
+@test "reviews of one task in two projects each get their own item, an added project's naming its own archive folder, and only a design_watch project's waits for the triage" {
   # Both logged at one time: each project's is the review its reviewer's launch names.
   jq -cn --arg ts "$at" --arg head "$head" --arg second "$second" '
     {ts: $ts, task: "T7", event: "launch", role: "reviewer", session: "a0000001", project: "proj"},
@@ -303,6 +343,13 @@ tasks/queued/proj-t7-review-notes-3.md"
   assert_contains "$(cat "$queued/other-t7-review-notes.md")" \
     "Review: $at, head $second, .scratch/task/review.md (archived at T7's close as tasks/T7/scratch-other/review.md)"
   assert_contains "$(cat "$queued/other-t7-review-notes.md")" "project: other"
+  # Only a project with design_watch holds its item for the architecture review's triage.
+  assert_contains "$(cat "$queued/proj-t7-review-notes.md")" "from: T7
+waits: the next architecture review's triage (bin/lib/architecture)
+---"
+  assert_contains "$(cat "$queued/other-t7-review-notes.md")" "from: T7
+---"
+  [[ $(cat "$queued/other-t7-review-notes.md") != *waits:* ]]
 }
 
 @test "notes refuses a review the ledger does not hold, an unknown project and a task never opened, writing nothing" {
@@ -334,4 +381,6 @@ tasks/queued/proj-t7-review-notes-3.md"
   run_bin -0 team-queue --help
   assert_contains "$output" "team-queue notes T<n> <project> <review ts> <findings file or ->"
   assert_contains "$output" "(cut at 40 lines; read the rest in the review)"
+  assert_contains "$output" "waits: the next architecture review's triage (bin/lib/architecture)"
+  assert_contains "$output" '"- Note <n> (<change or before>, design): <the note'
 }

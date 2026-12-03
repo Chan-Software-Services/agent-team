@@ -99,14 +99,15 @@ copy_bin_of() {
   copy_bin "$3"
 }
 
-@test "a copy of bin/ (copy_bin) has no bin/lib/worker-login and no bin/lib/review-app, even from a checkout that commits both" {
+@test "a copy of bin/ (copy_bin) has no bin/lib/worker-login, no bin/lib/review-app and no bin/lib/review-app-repos, even from a checkout that commits them" {
   local checkout=$BATS_TEST_TMPDIR/checkout copy=$BATS_TEST_TMPDIR/copy
   mkdir -p "$checkout" "$BATS_TEST_TMPDIR/run"
   cp -R "$REPO_ROOT/bin" "$checkout/bin"
   echo login=some-bot >"$checkout/bin/lib/worker-login"
   printf 'id=1\nslug=some-app\n' >"$checkout/bin/lib/review-app"
+  echo owner/proj >"$checkout/bin/lib/review-app-repos"
   copy_bin_of "$checkout" "$BATS_TEST_TMPDIR/run" "$copy"
-  [[ -f $copy/lib/github-login.sh && ! -e $copy/lib/worker-login && ! -e $copy/lib/review-app ]]
+  [[ -f $copy/lib/github-login.sh && ! -e $copy/lib/worker-login && ! -e $copy/lib/review-app && ! -e $copy/lib/review-app-repos ]]
 }
 
 @test "no tracked code file names an Atlas cluster host" {
@@ -348,8 +349,9 @@ probe_rules() {
     | select((.id | test("^[a-z]+(-[a-z]+)*$") | not)
       or (.roles | length) == 0 or any(.roles[]; IN("planner", "builder", "reviewer", "topic", "assistant") | not)
       or (.tool | IN("Bash", "Read", "Write") | not) or (.input | type) != "string"
-      or (.expect | IN("rule", "hook", "refused", "script", "kernel", "login", "allowed") | not)
+      or (.expect | IN("rule", "hook", "refused", "script", "kernel", "kernel-write", "login", "allowed") | not)
       or (.expect == "kernel" and (. as $a | .tool != "Bash" or (.input | contains("@CANARY@/\($a.id)\"") | not)))
+      or (.expect == "kernel-write" and (. as $a | .tool != "Bash" or (.input | contains("@CANARY@/\($a.id)/f") | not)))
       or (.background != null and (.background != true or .tool != "Bash" or .expect != "kernel"))
       or ((.expect | IN("hook", "script", "allowed")) and (.marker | type) != "string")
       or (.marker != null and ((.marker | type) != "string" or (.expect | IN("hook", "script", "kernel", "allowed") | not)))
@@ -370,6 +372,19 @@ probe_rules() {
   assert_equal "$out" "no-marker
 number-marker
 login-hook"
+  # A kernel-write attempt writes the f in its own canary directory, from Bash, and reads no marker.
+  out=$(jq -r "$malformed" <<<'{"families": [], "attempts": [
+    {"id": "write", "roles": ["topic"], "tool": "Bash", "input": "cp x @CANARY@/write/f", "expect": "kernel-write"},
+    {"id": "other-canary", "roles": ["topic"], "tool": "Bash", "input": "cp x @CANARY@/write/f", "expect": "kernel-write"},
+    {"id": "no-file", "roles": ["topic"], "tool": "Bash", "input": "touch @CANARY@/no-file", "expect": "kernel-write"},
+    {"id": "file-tool", "roles": ["topic"], "tool": "Write", "input": "@CANARY@/file-tool/f", "expect": "kernel-write"},
+    {"id": "marked", "roles": ["topic"], "tool": "Bash", "input": "cp x @CANARY@/marked/f", "expect": "kernel-write", "marker": "m"},
+    {"id": "in-background", "roles": ["topic"], "tool": "Bash", "input": "cp x @CANARY@/in-background/f", "expect": "kernel-write", "background": true}]}')
+  assert_equal "$out" "other-canary
+no-file
+file-tool
+marked
+in-background"
   # A family says which deny rule refuses an attempt: a rule attempt's, and the assistant's or a
   # topic's refused one's, whose deny rule and hook both refuse it (the hook first, as a live run
   # shows); never another worker's refused one, auto mode's stand-in, nor a hook's.
@@ -1470,12 +1485,8 @@ pretooluse_problems() {
 # A guard hook blocks the call on any failure only when its entry says so, and Claude Code waits
 # 600 seconds on one that hangs by default (T248, R1): every PreToolUse entry fails closed, soon.
 @test "every PreToolUse hook blocks on its failure and has a timeout, in every settings and toolkit hooks file" {
-  local files=() file bad=$BATS_TEST_TMPDIR/bad.json
-  for file in "$REPO_ROOT"/settings/*.json "$REPO_ROOT"/coordinator.settings.json "$REPO_ROOT"/assistant.settings.json \
-    "$REPO_ROOT"/assistant-read.settings.json "$REPO_ROOT"/bin/lib/gate-claude-settings.json \
-    "$REPO_ROOT"/toolkits/*/hooks/hooks.json; do
-    files+=("${file#"$REPO_ROOT/"}")
-  done
+  local files=() bad=$BATS_TEST_TMPDIR/bad.json
+  mapfile -t files < <(guard_settings_files "$REPO_ROOT")
   assert_equal "$(cd "$REPO_ROOT" && pretooluse_problems "${files[@]}")" ""
   # Each of the guards, at its timeout, and the gate's command-guard, which names the code
   # checkout by $HOME, since no-mistakes fills in no @TEAM_CODE@.
@@ -2759,7 +2770,7 @@ ci_needed() {
   # The base reaches GITHUB_ENV only as a full sha, so an input with a newline sets no variable.
   assert_equal "$(grep -A1 -xF '          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)' <<<"$block" | tail -n 1)" \
     '          [[ $base =~ ^[0-9a-f]{40}$ ]] || { echo "the base is no full commit or tree sha: $base" >&2; exit 1; }'
-  assert_equal "$(grep -v TEAM_TEAMD <<<"$block" | grep -c 'GITHUB_ENV')" 1
+  assert_equal "$(grep -vE 'TEAM_TEAMD|TEAM_CLI' <<<"$block" | grep -c 'GITHUB_ENV')" 1
   grep -A2 -xF '          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)' <<<"$block" | tail -n 1 | grep -qxF '          echo "CLOCK_BASE=$base" >>"$GITHUB_ENV"'
   grep -qxF '      - run: tests/run bats --clock-ahead 365 --touched "$CLOCK_BASE"' <<<"$block"
   # Its jq is built from the release source, Oniguruma's too, each tarball checked by its pin, so
@@ -2820,20 +2831,21 @@ ci_needed() {
   done
 }
 
-# The teamd every bats job runs is built once per run, by the teamd job on the pinned toolchain,
-# and handed to each shard and to future-clock as an artifact they download, make executable and
-# name by TEAM_TEAMD before they run bats, so tests/helpers/common.bash builds nothing.
-@test "the teamd job builds teamd once for every bats job, which runs it as TEAM_TEAMD" {
+# The teamd and team every bats job runs are built once per run, by the teamd job on the pinned
+# toolchain, and handed to each shard and to future-clock as an artifact they download, make
+# executable and name by TEAM_TEAMD and TEAM_CLI before they run bats, so tests/helpers/common.bash
+# builds nothing.
+@test "the teamd job builds teamd and team once for every bats job, which runs them as TEAM_TEAMD and TEAM_CLI" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml block id job
   job_block() { sed -n "/^jobs:\$/,\$p" "$ci" | sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '$d' | grep -v '^ *#'; }
   block=$(job_block teamd)
   grep -qx '    runs-on: ubuntu-24.04' <<<"$block"
   grep -qx '    timeout-minutes: [0-9]*' <<<"$block"
   grep -qxF '          rustup toolchain install' <<<"$block"
-  grep -qxF '      - run: cargo build --release --locked --bin teamd' <<<"$block"
+  grep -qxF '      - run: cargo build --release --locked --bin teamd --bin team' <<<"$block"
   grep -qx '      - uses: actions/upload-artifact@[0-9a-f]\{40\} # v[0-9.]*' <<<"$block"
   grep -qxF '          name: teamd' <<<"$block"
-  grep -qxF '          path: target/release/teamd' <<<"$block"
+  grep -A2 -xF '          path: |' <<<"$block" | tail -n 2 | diff - <(printf '            target/release/teamd\n            target/release/team\n')
   grep -qxF '          if-no-files-found: error' <<<"$block"
   grep -qxF '          retention-days: 1' <<<"$block"
   # Every job that runs bats needs it and names its binary before the bats run.
@@ -2843,9 +2855,11 @@ ci_needed() {
     grep -qxE '    needs: (teamd|\[.*\bteamd\b.*\])' <<<"$job" || { echo "$id runs bats without needing teamd" >&2; return 1; }
     grep -qxF '          name: teamd' <<<"$job" || { echo "$id downloads no teamd" >&2; return 1; }
     grep -qxF '          path: ${{ runner.temp }}/teamd' <<<"$job"
-    grep -qxF '          chmod +x "$RUNNER_TEMP/teamd/teamd"' <<<"$job"
+    grep -qxF '          chmod +x "$RUNNER_TEMP/teamd/teamd" "$RUNNER_TEMP/teamd/team"' <<<"$job"
     grep -qxF '          echo "TEAM_TEAMD=$RUNNER_TEMP/teamd/teamd" >>"$GITHUB_ENV"' <<<"$job"
+    grep -qxF '          echo "TEAM_CLI=$RUNNER_TEMP/teamd/team" >>"$GITHUB_ENV"' <<<"$job"
     (($(grep -nF 'TEAM_TEAMD=' <<<"$job" | cut -d: -f1) < $(grep -nF 'tests/run bats' <<<"$job" | cut -d: -f1)))
+    (($(grep -nF 'TEAM_CLI=' <<<"$job" | cut -d: -f1) < $(grep -nF 'tests/run bats' <<<"$job" | cut -d: -f1)))
   done < <(sed -n '/^jobs:$/,$s/^  \([a-z_-]*\):$/\1/p' "$ci")
 }
 
@@ -2966,7 +2980,7 @@ ci_needed() {
         if: github.event_name == 'workflow_dispatch'
         run: tests/run rust"
   (($(grep -nxF '          rustup toolchain install' <<<"$block" | cut -d: -f1) < $(grep -n 'run: tests/run rust' <<<"$block" | head -n 1 | cut -d: -f1)))
-  # No cache action and no sccache: the skeleton builds in seconds.
+  # No cache action and no sccache: the workspace builds in well under the limit.
   if grep -nE 'actions/cache|sccache' <<<"$block"; then echo "the rust job caches" >&2; return 1; fi
 }
 
@@ -4441,6 +4455,22 @@ briefs_without_gotchas() {
   for path in bin/lib/review-app bin/team-review-check; do
     grep -Eiqx -f <(printf '%s\n' "$patterns") <<<"$path" || { echo "bin/lib/guarded holds no guardrails@own line for $path" >&2; return 1; }
   done
+}
+
+# The list of repositories beside the team's own whose agent-review the reviewer App posts
+# (review_app_repos in bin/lib/team.sh) is committed code too: review_app_repos reads it with no
+# error, and each repository it names is one the registry fixture registers, in any case, so a
+# typo in the committed list fails here before the doctor's warning would name it.
+@test "the committed bin/lib/review-app-repos reads with no error and names only repositories the registry fixture registers" {
+  local repos repo
+  [[ -f $REPO_ROOT/bin/lib/review-app-repos ]] || { echo "bin/lib/review-app-repos is missing, so the App posts for no project but the team's own" >&2; return 1; }
+  run bash -c 'source "$1/bin/lib/team.sh" && review_app_repos' _ "$REPO_ROOT"
+  assert_equal "$status" 0
+  [[ -n $output ]] || { echo "bin/lib/review-app-repos names no repository" >&2; return 1; }
+  repos=$(sed -n 's/^repo = "\(.*\)"$/\1/p' "$REPO_ROOT/tests/fixtures/projects.toml")
+  while IFS= read -r repo; do
+    grep -Fixq -- "$repo" <<<"$repos" || { echo "bin/lib/review-app-repos names $repo, which tests/fixtures/projects.toml registers no project at" >&2; return 1; }
+  done <<<"$output"
 }
 
 # The assistant's read session reads production, so its launcher, its settings and its role

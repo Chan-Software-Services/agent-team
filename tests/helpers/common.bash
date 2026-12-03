@@ -32,38 +32,47 @@ source "$BATS_TEST_DIRNAME/../bin/lib/platform.sh"
 REPO_ROOT=$(cd "$BATS_TEST_DIRNAME/.." && pwd)
 FAKE_DISCORD_TOKEN=fake-discord-token-for-tests
 
-# The one teamd every test runs, which the sandbox exports as TEAM_TEAMD, so no test builds it and
-# no copy of bin/ looks for a target/: TEAM_TEAMD as the suite was started with, when it names an
-# executable (CI's teamd job's binary), else teamd_path in this checkout with the real home,
-# building it under its lock when it is missing or stale (bin/lib/teamd.sh). It is resolved once
-# per bats run, by the first file to load this one, and kept in the run's directory. When it
-# cannot be, TEAMD_FOR_TESTS is a stand-in that fails naming why, so only the tests that run
-# teamd fail.
-teamd_for_tests() {
-  local kept=$BATS_RUN_TMPDIR/teamd-for-tests path new
-  if [[ -n ${TEAM_TEAMD:-} && -f $TEAM_TEAMD && -x $TEAM_TEAMD ]]; then
-    TEAMD_FOR_TESTS=$TEAM_TEAMD
+# The one teamd and the one team every test runs, which the sandbox exports as TEAMD_FOR_TESTS
+# and TEAM_CLI_FOR_TESTS (behind TEAM_TEAMD's and TEAM_CLI's launchers), so no test builds them
+# and no copy of bin/ looks for a target/: each variable as the suite was started with, when it
+# names an executable (CI's teamd job's binaries), else teamd_path
+# or team_cli_path in this checkout with the real home, building both under their lock when the
+# one asked for is missing or stale (bin/lib/teamd.sh). Each is resolved once per bats run, by
+# the first file to load this one, and kept in the run's directory. When one cannot be, its
+# TEAMD_FOR_TESTS or TEAM_CLI_FOR_TESTS is a stand-in that fails naming why, so only the tests
+# that run it fail.
+# prebuilt_for_tests <binary> <variable> <path function>: prints the path.
+prebuilt_for_tests() {
+  local kept=$BATS_RUN_TMPDIR/$1-for-tests prebuilt=${!2:-} path new
+  if [[ -n $prebuilt && -f $prebuilt && -x $prebuilt ]]; then
+    printf '%s\n' "$prebuilt"
     return
   fi
   if [[ -s $kept ]]; then
-    TEAMD_FOR_TESTS=$(<"$kept")
+    printf '%s\n' "$(<"$kept")"
     return
   fi
   # shellcheck source=bin/lib/teamd.sh
   source "$REPO_ROOT/bin/lib/teamd.sh"
-  new=$(mktemp "$BATS_RUN_TMPDIR/.teamd.XXXXXX")
-  if ! path=$(teamd_path 2>"$new"); then
-    path=$BATS_RUN_TMPDIR/teamd-unbuilt
-    echo "tests/helpers/common.bash: no teamd for the tests: $(tail -n 1 "$new")" >"$path.why"
+  new=$(mktemp "$BATS_RUN_TMPDIR/.$1.XXXXXX")
+  if ! path=$("$3" 2>"$new"); then
+    path=$BATS_RUN_TMPDIR/$1-unbuilt
+    echo "tests/helpers/common.bash: no $1 for the tests: $(tail -n 1 "$new")" >"$path.why"
     printf '#!/bin/sh\ncat "%s" >&2\nexit 1\n' "$path.why" >"$path.new"
     chmod +x "$path.new"
     mv -f "$path.new" "$path"
   fi
   printf '%s\n' "$path" >"$new"
   mv -f "$new" "$kept"
-  TEAMD_FOR_TESTS=$path
+  printf '%s\n' "$path"
 }
-teamd_for_tests
+# An inner bats, started from a sandboxed test, keeps the outer run's binaries, never the launchers.
+if [[ ${TEAM_TEAMD:-} != "$REPO_ROOT/tests/helpers/teamd-for-tests" || ! -x ${TEAMD_FOR_TESTS:-} ]]; then
+  TEAMD_FOR_TESTS=$(prebuilt_for_tests teamd TEAM_TEAMD teamd_path)
+fi
+if [[ ${TEAM_CLI:-} != "$REPO_ROOT/tests/helpers/team-for-tests" || ! -x ${TEAM_CLI_FOR_TESTS:-} ]]; then
+  TEAM_CLI_FOR_TESTS=$(prebuilt_for_tests team TEAM_CLI team_cli_path)
+fi
 
 # untraced <command> [<argument>...]: run <command> in this shell with bats's DEBUG trap lifted,
 # put the trap back after, and return the command's status. A command that fails where `set -e`
@@ -191,12 +200,13 @@ check_passes_unchained() {
 }
 
 # copy_bin <dest>: a copy of this checkout's bin/ at <dest>, its files linked to the run's shared
-# copy (link_shared), but for bin/lib/review-app and bin/lib/worker-login: a copy has the reviewer
-# App and the worker login off until the test turns them on (review_app_on, worker_login_on),
-# whatever this checkout commits.
+# copy (link_shared), but for bin/lib/review-app, bin/lib/review-app-repos and
+# bin/lib/worker-login: a copy has the reviewer App and the worker login off, and lists no
+# repository for the App, until the test turns them on (review_app_on, review_app_lists,
+# worker_login_on), whatever this checkout commits.
 copy_bin() {
   link_shared bin "$REPO_ROOT/bin" "$1"
-  rm -f "$1/lib/review-app" "$1/lib/worker-login"
+  rm -f "$1/lib/review-app" "$1/lib/review-app-repos" "$1/lib/worker-login"
 }
 
 # Build the test's sandbox and point TEAM_HOME, HOME and PATH into it, untraced. A sandbox runs
@@ -225,8 +235,12 @@ sandbox() {
   fi
   export TEAM_HOME=$root/team HOME=$root/home
   export STUB_CALLS=$root/calls STUB_FIXTURES=$root/fixtures
-  # The run's one teamd (teamd_for_tests, above), whichever code checkout a test runs.
-  export TEAM_TEAMD=$TEAMD_FOR_TESTS
+  # The run's one teamd and one team (prebuilt_for_tests, above), whichever code checkout a test
+  # runs, each through a launcher that starts the test's own teamd serve on its first append or
+  # team status (tests/helpers/teamd-for-tests and team-for-tests). The service's socket is under
+  # the test's own runtime directory.
+  export TEAMD_FOR_TESTS TEAM_TEAMD=$REPO_ROOT/tests/helpers/teamd-for-tests XDG_RUNTIME_DIR=$root/run
+  export TEAM_CLI_FOR_TESTS TEAM_CLI=$REPO_ROOT/tests/helpers/team-for-tests
   # The library's system tool directories (treehouse's /usr/local/bin on Arch) are under this
   # directory, so a PATH a test trims never gets the machine's own tools back, its 1Password CLI
   # above all (tool_dirs in bin/lib/team.sh).
@@ -236,7 +250,7 @@ sandbox() {
   # directory, which bats removes, never in the TMPDIR the suite was started with.
   export TMPDIR=$root/tmp
   mkdir -p "$TEAM_HOME" "$HOME/.claude/channels/discord" "$HOME/.config/agent-team" "$STUB_CALLS" "$STUB_FIXTURES" \
-    "$TEAM_CGROUP_ROOT/proc" "$TMPDIR"
+    "$TEAM_CGROUP_ROOT/proc" "$TMPDIR" "$XDG_RUNTIME_DIR"
   : >"$TEAM_HOME/ledger.jsonl"
   echo "DISCORD_BOT_TOKEN=$FAKE_DISCORD_TOKEN" >"$HOME/.claude/channels/discord/.env"
   # The content scanner's owner's details, an empty list (scan_values_empty), written by a builtin:
@@ -432,9 +446,50 @@ code_checkout() {
 # with_lifecycle_from <time|null>: the lifecycle table's cutover for the rest of the test, as
 # TEAM_LIFECYCLE_FROM, which teamd reads in place of the table's lifecycle_from: <time> refuses
 # from it on (2026-01-01T00:00:00Z refuses every test event), null warns only, whatever
-# bin/lib/lifecycle.json says, so a test that asserts a mode holds through the cutover.
+# bin/lib/lifecycle.json says, so a test that asserts a mode holds through the cutover. teamd serve
+# reads it at its start, so the test's service is stopped and the next append starts one that
+# reads it.
 with_lifecycle_from() {
   export TEAM_LIFECYCLE_FROM=$1
+  teamd_test_stop
+}
+
+# teamd_test_stop: end TEAM_HOME's teamd serve, which the test's first append started
+# (tests/helpers/teamd-for-tests), at once: TERM to the pid its instance lock names, then wait at
+# most 5 seconds for it to let the lock go. Nothing when none serves the home.
+teamd_test_stop() {
+  local instance pid tick
+  instance=$(teamd_test_instance) || return 0
+  [[ -e $instance ]] && ! flock -n "$instance" true || return 0
+  read -r pid <"$instance" || return 0
+  kill -TERM "$pid" 2>/dev/null || return 0
+  for ((tick = 0; tick < 100; tick++)); do
+    flock -n "$instance" true && return 0
+    sleep 0.05
+  done
+  echo "teamd_test_stop: the teamd serve of $TEAM_HOME (pid $pid) still serves 5 seconds after TERM" >&2
+  return 1
+}
+
+# teamd_test_instance: the path of the instance lock of TEAM_HOME's teamd serve, under HOME's
+# state directory, named by the first 12 hex of the sha256 of the home's resolved path; a failure
+# when the home cannot be resolved.
+teamd_test_instance() {
+  local resolved key
+  resolved=$(cd -P -- "$TEAM_HOME" 2>/dev/null && pwd -P) || return 1
+  read -r key _ < <(printf %s "$resolved" | sha256sum)
+  printf '%s\n' "$HOME/.local/state/agent-team/teamd-${key:0:12}.lock"
+}
+
+# state_but_teamd: the names in ~/.local/state/agent-team, one a line, but those of the teamd
+# serve the test's appends start: TEAM_HOME's instance lock and the teamd directory of its logs;
+# nothing when the directory is gone. For a test that a script keeps no state of its own there:
+# assert_equal "$(state_but_teamd)" "".
+state_but_teamd() {
+  local state=$HOME/.local/state/agent-team instance
+  [[ -d $state ]] || return 0
+  instance=$(teamd_test_instance) || instance=''
+  find "$state" -mindepth 1 -maxdepth 1 ! -path "$instance" ! -path "$state/teamd" -printf '%f\n' | sort
 }
 
 # ci_wait_ends <outcome> <head> [<status>] [<text>] [<failures as JSON>]: run_bin runs from a code
@@ -471,6 +526,23 @@ review_app_on() {
   shared_make stub "$REPO_ROOT/tests/helpers/stub"
   ln "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-review-check"
   stub_reply team-review-check 4242
+}
+
+# review_app_lists <owner/name>...: bin/lib/review-app-repos of CODE_CHECKOUT (a copy of bin/
+# made here when the test made none, which lists no repository) names those repositories, one per
+# line under a comment, as the ones whose agent-review the reviewer App posts beside the team's
+# own; none given, the file holds the comment alone. The shared hard link is replaced, never
+# written through. It turns the App on no more than the list does: a test that needs it on calls
+# review_app_on too.
+review_app_lists() {
+  if [[ -z ${CODE_CHECKOUT:-} ]]; then
+    export CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
+    mkdir -p "$CODE_CHECKOUT"
+    copy_bin "$CODE_CHECKOUT/bin"
+  fi
+  local list=$CODE_CHECKOUT/bin/lib/review-app-repos
+  rm -f "$list"
+  printf '%s\n' "# the test's own list" "$@" >"$list"
 }
 
 # review_app_off: the reviewer App off for the scripts run_bin runs, whatever this checkout's
@@ -585,7 +657,8 @@ team_home_login() {
 # session on the worker login's directory. Each later clone, ls-remote, fetch or push of that repository
 # is answered by the origin the team home had, after git, asked with the call's own -C, --git-dir
 # and -c options which password it has for that URL, has logged "<subcommand> <password>" to
-# $STUB_CALLS/records-logins, which records_logins prints once each, sorted.
+# $STUB_CALLS/records-logins, which records_logins prints once each, sorted. The git stub is one
+# shared file, as fails_on_call's is, reading this test's values from $STUB_FIXTURES/git.records-*.
 records_over_https() {
   local url=https://github.com/Chan-Software-Services/agent-team-records.git origin real
   origin=$(git -C "${TEAM_HOME:?}" remote get-url origin)
@@ -599,28 +672,36 @@ EOF
   team_home_login "$BATS_TEST_TMPDIR/stubs/gh"
   git config --global --add credential.https://github.com.helper '!echo username=fixture; echo password=session-login #'
   export GH_CONFIG_DIR=$HOME/.config/agent-team/gh-worker GH_TOKEN='' GITHUB_TOKEN=''
-  cat >"$BATS_TEST_TMPDIR/stubs/git" <<EOF
+  printf '%s\n' "$url" >"$STUB_FIXTURES/git.records-url"
+  printf '%s\n' "$origin" >"$STUB_FIXTURES/git.records-origin"
+  printf '%s\n' "$real" >"$STUB_FIXTURES/git.records-real"
+  printf '%s\n' "$TEAM_HOME" >"$STUB_FIXTURES/git.records-home"
+  shared_make records-over-https-git <<'STUB'
 #!/usr/bin/env bash
+IFS= read -r url <"$STUB_FIXTURES/git.records-url"
+IFS= read -r origin <"$STUB_FIXTURES/git.records-origin"
+IFS= read -r real <"$STUB_FIXTURES/git.records-real"
+IFS= read -r home <"$STUB_FIXTURES/git.records-home"
 i=1 asked=()
-while [[ \${!i:-} == -* ]]; do
-  case \${!i} in
-    -C | -c) asked+=("\${@:i:2}") i=\$((i + 2)) ;;
-    --git-dir=*) asked+=("\${!i}") i=\$((i + 1)) ;;
-    *) i=\$((i + 1)) ;;
+while [[ ${!i:-} == -* ]]; do
+  case ${!i} in
+    -C | -c) asked+=("${@:i:2}") i=$((i + 2)) ;;
+    --git-dir=*) asked+=("${!i}") i=$((i + 1)) ;;
+    *) i=$((i + 1)) ;;
   esac
 done
-case \${!i:-} in
+case ${!i:-} in
   clone | ls-remote | fetch | push)
-    if [[ " \$* " == *" $url "* || (" \$* " == *" -C $TEAM_HOME "* && " \$* " == *" origin "*) ]]; then
-      password=\$(printf 'url=%s\n\n' "$url" | GIT_TERMINAL_PROMPT=0 "$real" "\${asked[@]}" credential fill | sed -n 's/^password=//p')
-      echo "\${!i} \$password" >>"$STUB_CALLS/records-logins"
+    if [[ " $* " == *" $url "* || (" $* " == *" -C $home "* && " $* " == *" origin "*) ]]; then
+      password=$(printf 'url=%s\n\n' "$url" | GIT_TERMINAL_PROMPT=0 "$real" "${asked[@]}" credential fill | sed -n 's/^password=//p')
+      echo "${!i} $password" >>"$STUB_CALLS/records-logins"
     fi
-    exec "$real" -c "url.$origin.insteadOf=$url" "\$@"
+    exec "$real" -c "url.$origin.insteadOf=$url" "$@"
     ;;
 esac
-exec "$real" "\$@"
-EOF
-  chmod +x "$BATS_TEST_TMPDIR/stubs/git"
+exec "$real" "$@"
+STUB
+  ln -f "$BATS_RUN_TMPDIR/shared/records-over-https-git" "$BATS_TEST_TMPDIR/stubs/git"
 }
 
 records_logins() {
@@ -775,12 +856,15 @@ stub_calls() {
 
 # Make the systemctl and launchctl stubs behave as the user's systemd and launchd would, each
 # machine's units kept under its own HOME: systemctl --user daemon-reload, enable, disable (with
-# --now), restart, is-enabled and is-active on unit files under ~/.config/systemd/user, show -P
+# --now), start, stop, restart, is-enabled and is-active on unit files under ~/.config/systemd/user
+# (start and restart keeping the time as ActiveEnterTimestamp), show -P
 # <property> [<unit>], which answers the manager's Version as 262 and a unit's property from
 # ~/.fake-systemd/<unit>.<property> (empty without one), a test's to write, and show -p
 # <property>,... <unit>..., one block of <property>=<value> lines per unit as systemd prints
-# them, a blank line between, Id the unit's name and a property with no file "[not set]" for a
-# Memory or CPU one (a unit that is not running), else empty, and set-property --runtime <unit>
+# them, a blank line between (the units before -p or after it, --timestamp=unix ignored), Id the
+# unit's name and a property with no file LoadState loaded or not-found by its unit file,
+# ActiveState active or inactive by enable --now, start and stop, "[not set]" for a Memory or CPU
+# one (a unit that is not running), else empty, and set-property --runtime <unit>
 # <property>=<value>... on a unit file there, which keeps each value for show (CPUQuota=<n>% as
 # CPUQuotaPerSecUSec, in systemd's form: 360% is 3.600000s); every call fails as a
 # user manager that does not answer once ~/.fake-systemd/down exists; launchctl
@@ -803,15 +887,22 @@ if [[ ${2:-} == show && ${3:-} == -P ]]; then
   fi
   exit 0
 fi
-if [[ ${2:-} == show && ${3:-} == -p ]]; then
-  IFS=, read -ra props <<<"$4"
+if [[ ${2:-} == show && " ${*:3} " == *" -p "* ]]; then
+  props=() names=() next=''
+  for arg in "${@:3}"; do
+    if [[ $next == props ]]; then IFS=, read -ra props <<<"$arg"; next=''
+    elif [[ $arg == -p ]]; then next=props
+    elif [[ $arg != --timestamp=* ]]; then names+=("$arg"); fi
+  done
   first=1
-  for name in "${@:5}"; do
+  for name in "${names[@]}"; do
     ((first)) || echo
     first=0
     for prop in "${props[@]}"; do
       if [[ $prop == Id ]]; then echo "Id=$name"
       elif [[ -e $state/$name.$prop ]]; then echo "$prop=$(cat "$state/$name.$prop")"
+      elif [[ $prop == LoadState ]]; then if [[ -f $units/$name ]]; then echo LoadState=loaded; else echo LoadState=not-found; fi
+      elif [[ $prop == ActiveState ]]; then if [[ -e $state/$name.active ]]; then echo ActiveState=active; else echo ActiveState=inactive; fi
       elif [[ $prop == Memory* || $prop == CPU* ]]; then echo "$prop=[not set]"
       else echo "$prop="; fi
     done
@@ -852,7 +943,8 @@ case $verb in
   daemon-reload) ;;
   enable) for name in "${names[@]}"; do touch "$state/$name.enabled"; if ((now)); then touch "$state/$name.active"; fi; done ;;
   disable) for name in "${names[@]}"; do rm -f "$state/$name.enabled"; if ((now)); then rm -f "$state/$name.active"; fi; done ;;
-  restart) for name in "${names[@]}"; do touch "$state/$name.active"; done ;;
+  start | restart) for name in "${names[@]}"; do touch "$state/$name.active"; echo "@$(date +%s)" >"$state/$name.ActiveEnterTimestamp"; done ;;
+  stop) for name in "${names[@]}"; do rm -f "$state/$name.active" "$state/$name.ActiveEnterTimestamp"; done ;;
   is-enabled)
     if [[ -e $state/${names[0]}.enabled ]]; then ((quiet)) || echo enabled; exit 0; fi
     ((quiet)) || echo disabled
@@ -1364,6 +1456,19 @@ over_cap() {
   over_cap_bytes=$(wc -c <"$1")
   ((over_cap_bytes <= $2)) ||
     echo "$3 is $over_cap_bytes bytes, over its cap of $2: move material behind a pointer ($4), and never raise the cap without Daniel's word"
+}
+
+# Every file in <root> that may hold a PreToolUse hook, relative to it, one a line, sorted: the
+# role files under settings/, any top-level *.settings.json (so a new one is read with no edit
+# here), the gate's settings and each toolkit's hooks/hooks.json. A file with no such hook is
+# listed too, for the reader to filter; tests/guard-corpus.bats, tests/guard-injection.bats and
+# the PreToolUse hook check in tests/repo.bats read it, so a new file needs no edit in any of them:
+# guard_settings_files <root>
+guard_settings_files() {
+  (
+    cd "$1" && shopt -s nullglob &&
+      printf '%s\n' settings/*.json *.settings.json bin/lib/gate-claude-settings.json toolkits/*/hooks/hooks.json
+  ) | sort
 }
 
 # hold_merge_lock <task>: a process that holds the task's merge lock as team-merge does, the file

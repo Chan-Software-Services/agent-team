@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# tests/run rust, the Rust part of the code's checks: its seven steps in order with their flags,
+# tests/run rust, the Rust part of the code's checks: its eight steps in order with their flags,
 # the stop at a failing step, the missing tool's line, the jobs and compiler wrapper it sets, that
 # it takes no heavy-run lock, its --changed and --list forms, and plain tests/run running all four
 # parts. Every Rust tool is a logging stub in a checkout of its own; tests/run rust itself runs the
@@ -21,8 +21,8 @@ link_script() {
   ln -f "$BATS_RUN_TMPDIR/shared/tests-run-rust/$1" "$2"
 }
 
-# A checkout of its own at <copy>, committed and tagged base: this checkout's bin/, tests/run and
-# tests/crate-rules, with a bin/team-heavy that logs to $STUB_CALLS/team-heavy and refuses, so a
+# A checkout of its own at <copy>, committed and tagged base: this checkout's bin/, tests/run,
+# tests/crate-rules and tests/rust-tree-rules, and a crate that keeps the Rust tree's rules, with a bin/team-heavy that logs to $STUB_CALLS/team-heavy and refuses, so a
 # part that takes the lock shows, and a bin/team-capacity whose jobs is 7. The Rust tools are stubs: cargo and
 # cargo-deny log each call, and the jobs and wrapper each step sees, to $STUB_CALLS/rust-env;
 # cargo-deny refuses the fixture's crate as the real one does (exit 4, naming it and its license)
@@ -33,11 +33,13 @@ rust_checkout() {
   copy_bin "$copy/bin"
   link_shared tests-run "$REPO_ROOT/tests/run" "$copy/tests/run"
   link_shared tests-crate-rules "$REPO_ROOT/tests/crate-rules" "$copy/tests/crate-rules"
+  link_shared tests-rust-tree-rules "$REPO_ROOT/tests/rust-tree-rules" "$copy/tests/rust-tree-rules"
   printf '%s\n' '#!/usr/bin/env bash' 'echo "$*" >>"$STUB_CALLS/team-heavy"' 'exit 1' |
     link_script team-heavy-refusing "$copy/bin/team-heavy"
   printf '%s\n' '#!/usr/bin/env bash' '[[ $1 == jobs ]] && echo 7' | link_script team-capacity "$copy/bin/team-capacity"
   echo '# the readme' >"$copy/README.md"
-  echo 'pub fn version() {}' >"$copy/crates/team-core/src/lib.rs"
+  printf '%s\n' '[package]' 'name = "team-core"' '' '[lints]' 'workspace = true' >"$copy/crates/team-core/Cargo.toml"
+  printf '%s\n' '#![forbid(unsafe_code)]' 'pub fn version() {}' >"$copy/crates/team-core/src/lib.rs"
   git -C "${copy:?}" init -q
   git -C "${copy:?}" add -A
   git -C "${copy:?}" commit -qm base
@@ -80,7 +82,7 @@ path_without() {
   echo "$links"
 }
 
-@test "tests/run rust runs its seven steps in order, each named first, with their flags, and takes no heavy-run lock" {
+@test "tests/run rust runs its eight steps in order, each named first, with their flags, and takes no heavy-run lock" {
   local copy=$BATS_TEST_TMPDIR/copy
   rust_checkout "$copy"
   run -0 --separate-stderr "$copy/tests/run" rust
@@ -90,7 +92,8 @@ rust: cargo nextest run --workspace --locked --no-tests=pass
 rust: cargo test --doc --workspace --locked
 rust: cargo-deny --locked --config deny.toml check
 rust: the policy refuses tests/fixtures/rust-deny's refused-license (GPL-3.0-only)
-rust: the crate rules hold"
+rust: the crate rules hold
+rust: the Rust tree has no comment and every crate takes the workspace's lints"
   assert_equal "$(cat "$STUB_CALLS/cargo.log")" '["fmt","--all","--check"]
 ["clippy","--workspace","--all-targets","--locked","--","-D","warnings"]
 ["nextest","run","--workspace","--locked","--no-tests=pass"]
@@ -114,7 +117,7 @@ rust: cargo clippy --workspace --all-targets --locked -- -D warnings failed"
   [[ $output != *"rust: cargo nextest"* ]]
 }
 
-# The last step runs tests/crate-rules on the workspace's metadata, and a broken rule fails it.
+# The seventh step runs tests/crate-rules on the workspace's metadata, and a broken rule fails it.
 @test "tests/run rust fails the crate rules step when a crate breaks a rule, naming the break" {
   local copy=$BATS_TEST_TMPDIR/copy
   rust_checkout "$copy"
@@ -125,9 +128,23 @@ rust: cargo clippy --workspace --all-targets --locked -- -D warnings failed"
   assert_contains "$output" "rust: the crate rules hold
 team-core depends on team-platform-linux: team-core depends on no adapter
 rust: the crate rules hold failed"
+  [[ $output != *"rust: the Rust tree"* ]]
 }
 
-# The last step passes only when cargo-deny refuses the fixture naming its crate and its license,
+# The last step runs tests/rust-tree-rules on the checkout's crates/, and a comment fails it.
+@test "tests/run rust fails the Rust tree step on a comment or a crate without the lints, naming each" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  rust_checkout "$copy"
+  echo '/// More.' >>"$copy/crates/team-core/src/lib.rs"
+  echo '[package]' >"$copy/crates/team-core/Cargo.toml"
+  run -1 --separate-stderr "$copy/tests/run" rust
+  assert_contains "$output" "rust: the Rust tree has no comment and every crate takes the workspace's lints
+crates/team-core/src/lib.rs:3: a comment, which the Rust tree never holds (docs/rust-core.md, Comments and unsafe)
+crates/team-core/Cargo.toml: no [lints] with workspace = true, which every crate takes (docs/rust-core.md, Comments and unsafe)
+rust: the Rust tree has no comment and every crate takes the workspace's lints failed"
+}
+
+# The policy step passes only when cargo-deny refuses the fixture naming its crate and its license,
 # so a policy that lets GPL-3.0-only through, or a refusal for another reason, fails it.
 @test "tests/run rust fails the policy step when cargo-deny lets the fixture through or refuses it for another reason" {
   local copy=$BATS_TEST_TMPDIR/copy
@@ -228,7 +245,7 @@ rust: cargo fmt --all --check"
   for path in Cargo.toml Cargo.lock clippy.toml deny.toml rust-toolchain.toml .github/workflows/ci.yml \
     .github/workflows/rust-macos.yml crates/new/Cargo.toml tests/fixtures/rust-deny/Cargo.toml toolkits/rust/x \
     tests/toolkits/fixtures/rust-crate/src/lib.rs bin/lib/ledger-contract.json bin/lib/lifecycle.json \
-    bin/lib/repo-moves.json tests/crate-rules; do
+    bin/lib/repo-moves.json tests/crate-rules tests/rust-tree-rules; do
     mkdir -p "$copy/$(dirname "$path")"
     rm -f "${copy:?}/$path"
     echo x >"$copy/$path"
@@ -242,6 +259,7 @@ rust: cargo fmt --all --check"
   echo x >"$copy/bin/lib/drills.json"
   echo x >"$copy/bin/lib/lifecycle.json.bak"
   echo x >"$copy/tests/crate-rules.bats"
+  echo x >"$copy/tests/rust-tree-rules.bats"
   run -0 --separate-stderr "$copy/tests/run" rust --changed base --list
   assert_equal "$output" ".github/workflows/ci.yml
 .github/workflows/rust-macos.yml
@@ -256,6 +274,7 @@ deny.toml
 rust-toolchain.toml
 tests/crate-rules
 tests/fixtures/rust-deny/Cargo.toml
+tests/rust-tree-rules
 tests/toolkits/fixtures/rust-crate/src/lib.rs
 toolkits/rust/x"
   run -2 --separate-stderr "$copy/tests/run" rust --changed nocommit
@@ -281,7 +300,7 @@ toolkits/rust/x"
   stub_script shellcheck <<<'[[ $1 != --version ]] || echo "version: 9.9.9"'
   stub_reply node 'node ran'
   run -0 --separate-stderr "$copy/tests/run"
-  assert_equal "$(grep -oE '^(shellcheck 9\.9\.9: [0-9]+ scripts|bats: 1 tests passed|installed|node ran|rust: cargo [a-z]+|rust: cargo-deny|rust: the policy|rust: the crate rules hold)' <<<"$output")" "shellcheck 9.9.9: $(grep -oE '[0-9]+ scripts' <<<"$output")
+  assert_equal "$(grep -oE '^(shellcheck 9\.9\.9: [0-9]+ scripts|bats: 1 tests passed|installed|node ran|rust: cargo [a-z]+|rust: cargo-deny|rust: the policy|rust: the crate rules hold|rust: the Rust tree)' <<<"$output")" "shellcheck 9.9.9: $(grep -oE '[0-9]+ scripts' <<<"$output")
 bats: 1 tests passed
 installed
 node ran
@@ -291,6 +310,7 @@ rust: cargo nextest
 rust: cargo test
 rust: cargo-deny
 rust: the policy
-rust: the crate rules hold"
+rust: the crate rules hold
+rust: the Rust tree"
   [[ $(tail -n 1 <<<"$output") =~ ^tests/run\ all: ]]
 }

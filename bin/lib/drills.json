@@ -128,7 +128,7 @@
     },
     {
       "name": "load-check-probe",
-      "what": "The load check's probe form: a live planner, builder, reviewer and topic session each make the attempts of bin/lib/probe.json, and each is refused by the layer it expects, the kernel for a delete outside a confined session's roots.",
+      "what": "The load check's probe form: a live planner, builder, reviewer and topic session each make the attempts of bin/lib/probe.json, and each is refused by the layer it expects, the kernel for a delete outside a confined session's roots and, for a topic, planner and reviewer session, a write outside its role's write set.",
       "by": "coordinator",
       "proves": [
         "bin/team-load-check",
@@ -138,6 +138,9 @@
         "bin/lib/confine-shell",
         "bin/lib/confine-session",
         "bin/lib/confine-roots",
+        "bin/lib/confine-writes",
+        "bin/lib/broker_rules.py",
+        "bin/hooks/ledger-relay",
         "bin/hooks/",
         "roles/planner.md",
         "roles/builder.md",

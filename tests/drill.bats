@@ -7,8 +7,9 @@
 # commit made; laptop (make_machine) is the machine the team moves to. claude, gh, curl and op
 # are the sandbox's stubs (claude keeps each machine's sessions under its own HOME), and
 # team-resume's doctor is a stub that passes (TEAM_DOCTOR): the doctor's own lines are tests/team-doctor*.bats', and the crash test runs the
-# real one on home-pc for its salvage lines. The commands run with the worker login off: setup's
-# from login_off_checkout's copy, run_bin's after it from code_checkout's.
+# real one on home-pc for its salvage lines. The commands run with the worker login off: setup's,
+# and every $REPO_ROOT/bin call, from login_off_checkout's copy, run_bin's after setup from
+# code_checkout's.
 # Scenarios: a clean handoff and resume, one of a task with a ticket worktree whose builder
 # --fill relaunches on the other machine, the shutdown (team-handoff --here, then team-resume on
 # the same machine after the restart), the records rewrite's cutover (sops/records-rewrite.md)
@@ -450,8 +451,9 @@ Only in $TEAM_HOME.pre-rewrite/tasks/T1: old.git"
   assert_contains "$output" "lease: home-pc no longer holds the lease: laptop holds it (epoch 2); fenced home-pc: stopped coordinator ($coordinator), assistant ($assistant), T1-builder ($builder)"
   jq -e '.holder == "laptop" and .epoch == 2' "$state/fenced"
   assert_equal "$(home_pc_sessions)" "$(printf '%s\n' "coordinator stopped" "assistant stopped" "T1-builder stopped")"
+  # The heartbeat is off, while teamd's unit stays installed and serving.
   run -0 "$REPO_ROOT/bin/team-timers" status --json
-  assert_equal "$(jq -c '[.installed, .enabled]' <<<"$output")" "[false,false]"
+  assert_equal "$(jq -c '[.installed, .enabled]' <<<"$output")" "[true,false]"
   assert_equal "$(stub_calls curl)" ""
   assert_equal "$(lease_json | jq -c '[.holder, .epoch]')" '["laptop",2]'
 

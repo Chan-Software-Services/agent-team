@@ -1,0 +1,242 @@
+#![cfg(test)]
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::PathBuf;
+
+use serde_json::{Value, json};
+use team_core::ledger::Appended;
+use team_core::replay::{self, Machine, Replay};
+use team_model::chain;
+use team_model::error::{Class, Reason};
+use team_model::lifecycle::TABLE;
+use team_platform::fake::FakePlatform;
+use tempfile::TempDir;
+
+const FIXTURE: &str = include_str!("../../../tests/fixtures/fold/ledger.jsonl");
+const OPENED: &str = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"opened","base":"dev","base_sha":"b0b0b0b","branch":"feat/T1-x","path":"feature","project":"example-app","title":"x","type":"feature","worktree":"/work/T1"}"#;
+
+fn replayed(ledger: &str) -> Replay {
+    replay::replay(ledger.as_bytes()).expect("the replay")
+}
+
+fn effect(kind: &str, extra: &Value) -> String {
+    let mut event = json!({
+        "ts": "2026-12-01T00:00:02Z",
+        "task": "T1",
+        "event": kind,
+        "effect": "merge",
+        "target": "T1",
+        "key": "pr-1",
+    });
+    if let (Value::Object(event), Value::Object(extra)) = (&mut event, extra) {
+        event.extend(extra.clone());
+    }
+    event.to_string()
+}
+
+#[test]
+fn the_lifecycle_part_of_the_fixture_is_check_lifecycles_line_for_line() {
+    let replay = replayed(FIXTURE);
+    let oracle = TABLE.check_lifecycle(FIXTURE, None);
+    assert_eq!(replay.report.total, oracle.total);
+    let lifecycle: Vec<_> = replay
+        .report
+        .bad
+        .iter()
+        .filter(|bad| bad.machine == Machine::Lifecycle)
+        .map(|bad| {
+            (
+                bad.line,
+                bad.task.clone(),
+                bad.event.clone(),
+                bad.ts.clone(),
+                bad.problems.clone(),
+            )
+        })
+        .collect();
+    let expected: Vec<_> = oracle
+        .bad
+        .iter()
+        .map(|bad| {
+            (
+                bad.line,
+                bad.task.clone(),
+                bad.event.clone(),
+                bad.ts.clone(),
+                bad.problems.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(lifecycle, expected);
+    assert!(!expected.is_empty());
+    let objects = FIXTURE
+        .lines()
+        .filter(|line| serde_json::from_str::<Value>(line).is_ok_and(|value| value.is_object()))
+        .count() as u64;
+    assert!(objects < replay.report.total);
+    assert_eq!(
+        replay.report.versions,
+        BTreeMap::from([("0".to_owned(), objects)])
+    );
+    assert_eq!(
+        replay.chain_head(),
+        Some(chain::prev(FIXTURE.as_bytes()).as_str())
+    );
+}
+
+#[test]
+fn versions_count_each_schema_present_and_an_empty_ledger_has_no_head() {
+    let chained = format!(
+        "{OPENED}\n{}\n",
+        json!({"ts": "2026-12-01T00:00:01Z", "task": "T1", "event": "thread", "v": 1, "prev": chain::sha256_hex(OPENED.as_bytes())})
+    );
+    let replay = replayed(&chained);
+    assert_eq!(
+        replay.report.versions,
+        BTreeMap::from([("0".to_owned(), 1), ("1".to_owned(), 1)])
+    );
+    let empty = replayed("");
+    assert_eq!(empty.report.total, 0);
+    assert_eq!(empty.chain_head(), None);
+    assert!(empty.report.bad.is_empty());
+    assert!(empty.report.versions.is_empty());
+}
+
+#[test]
+fn a_torn_last_line_stops_the_replay_as_the_append_does() {
+    let error =
+        replay::replay(format!("{OPENED}\n{{\"ts\":").as_bytes()).expect_err("a torn ledger");
+    assert_eq!(error.class, Class::Bug);
+    assert_eq!(error.reason, Reason::LedgerTorn(OPENED.len() as u64 + 1));
+}
+
+#[test]
+fn a_line_of_a_newer_schema_stops_the_replay_as_the_append_does() {
+    let newer = format!(
+        "{OPENED}\n{}\n",
+        json!({"ts": "2026-12-01T00:00:01Z", "task": "T1", "event": "thread", "v": 2})
+    );
+    let error = replay::replay(newer.as_bytes()).expect_err("a newer line");
+    assert_eq!(error.class, Class::Unavailable);
+    assert_eq!(
+        error.reason,
+        Reason::NewerSchema {
+            line: 2,
+            version: 2
+        }
+    );
+}
+
+#[test]
+fn the_effect_table_names_a_settle_with_no_claim_and_counts_the_standing_claims() {
+    let ledger = format!(
+        "{OPENED}\n{}\n{}\n{}\n",
+        effect("effect-settled", &json!({"outcome": "done"})),
+        effect("effect-claimed", &json!({"key": "pr-2"})),
+        effect("effect-claimed", &json!({"key": "pr-3"})),
+    );
+    let replay = replayed(&ledger);
+    let effects: Vec<_> = replay
+        .report
+        .bad
+        .iter()
+        .filter(|bad| bad.machine == Machine::Effect)
+        .collect();
+    assert_eq!(effects.len(), 1);
+    assert_eq!(effects[0].line, 2);
+    assert_eq!(effects[0].task, "T1");
+    assert_eq!(effects[0].event, "effect-settled");
+    assert_eq!(effects[0].ts, json!("2026-12-01T00:00:02Z"));
+    assert_eq!(effects[0].problems.len(), 1);
+    assert!(
+        effects[0].problems[0].contains("merge T1 pr-1"),
+        "{:?}",
+        effects[0].problems
+    );
+    assert_eq!(replay.effects.interrupted().len(), 2);
+}
+
+#[test]
+fn the_report_serialises_with_the_machine_named() {
+    let ledger = format!(
+        "{OPENED}\n{}\n",
+        effect("effect-settled", &json!({"outcome": "done"}))
+    );
+    let shown = serde_json::to_value(&replayed(&ledger).report).expect("a JSON report");
+    assert_eq!(shown["total"], json!(2));
+    assert_eq!(shown["versions"], json!({"0": 2}));
+    let machines: Vec<&Value> = shown["bad"]
+        .as_array()
+        .expect("bad")
+        .iter()
+        .map(|bad| &bad["machine"])
+        .collect();
+    assert!(machines.contains(&&json!("effect")), "{shown}");
+    let keys: Vec<&String> = shown["bad"][0]
+        .as_object()
+        .expect("a bad line")
+        .keys()
+        .collect();
+    assert_eq!(keys, ["line", "task", "event", "ts", "machine", "problems"]);
+}
+
+#[test]
+fn a_line_upcasting_fails_on_is_left_to_the_log_and_breaks_no_table() {
+    let ledger = format!(
+        "{OPENED}\nnot json\n{}\n",
+        json!({"ts": "2026-12-01T00:00:01Z", "task": "T1", "event": "effect-claimed"})
+    );
+    let replay = replayed(&ledger);
+    assert_eq!(replay.report.total, 3);
+    assert!(
+        replay
+            .report
+            .bad
+            .iter()
+            .all(|bad| bad.machine == Machine::Lifecycle),
+        "{:?}",
+        replay.report.bad
+    );
+    let lines: Vec<u64> = replay.unreadable.iter().map(|(line, _)| *line).collect();
+    assert_eq!(lines, [2, 3]);
+}
+
+#[test]
+fn the_key_index_holds_each_reports_first_event_as_its_append_answered() {
+    let first =
+        json!({"ts": "2026-12-01T00:00:01Z", "task": "T1", "event": "thread", "report": "r-1"});
+    let second =
+        json!({"ts": "2026-12-01T00:00:02Z", "task": "T1", "event": "done", "report": "r-1"});
+    let ledger = format!("{OPENED}\n{first}\n{second}\n");
+    let replay = replayed(&ledger);
+    assert_eq!(replay.keys.len(), 1);
+    let held = replay.keys.get("r-1").expect("r-1");
+    assert_eq!(held.task, "T1");
+    assert_eq!(held.kind, "thread");
+    assert!(held.warnings.is_empty());
+    assert_eq!(
+        *held,
+        Appended {
+            push: held.push,
+            inbox: held.inbox,
+            task: "T1".to_owned(),
+            kind: "thread".to_owned(),
+            warnings: Vec::new(),
+        }
+    );
+}
+
+#[test]
+fn a_ledger_file_replays_read_only_and_a_missing_one_is_unavailable() {
+    let root = TempDir::new().expect("a temporary directory");
+    let platform = FakePlatform::new(root.path()).expect("the fake platform");
+    let path: PathBuf = root.path().join("ledger.jsonl");
+    fs::write(&path, FIXTURE).expect("the ledger");
+    let report = replay::check(&platform, &path).expect("the check");
+    assert_eq!(report, replayed(FIXTURE).report);
+    assert_eq!(fs::read_to_string(&path).expect("the ledger"), FIXTURE);
+    let missing =
+        replay::check(&platform, &root.path().join("none.jsonl")).expect_err("a missing ledger");
+    assert_eq!(missing.class, Class::Unavailable);
+}

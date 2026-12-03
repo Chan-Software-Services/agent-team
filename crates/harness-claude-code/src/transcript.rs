@@ -1,0 +1,396 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader};
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde_json::{Map, Value};
+use team_harness::listing::{
+    Activity, RunningCall, SessionListing, StallLimit, is_space, shown_command,
+};
+use team_model::error::{Error, Reason};
+
+use crate::iso::epoch_seconds;
+
+const NOTICE_OPEN: &str = "<tool-use-id>";
+const NOTICE_CLOSE: &str = "</tool-use-id>";
+const LONGEST_NOTICED_ID: usize = 200;
+
+struct Call {
+    tool: String,
+    command: Option<String>,
+    limit: Option<StallLimit>,
+    since: String,
+    at: f64,
+    subagent: bool,
+}
+
+#[derive(Default)]
+struct Calls {
+    order: Vec<String>,
+    by_id: BTreeMap<String, Call>,
+    background: BTreeSet<String>,
+    ended: BTreeSet<String>,
+}
+
+impl Calls {
+    fn start(&mut self, id: &str, call: Call) {
+        if self.by_id.insert(id.to_owned(), call).is_none() {
+            self.order.push(id.to_owned());
+        }
+    }
+}
+
+#[must_use]
+pub fn is_session_id(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+}
+
+fn epoch(time: SystemTime) -> f64 {
+    match time.duration_since(UNIX_EPOCH) {
+        Ok(since) => since.as_secs_f64(),
+        Err(before) => -before.duration().as_secs_f64(),
+    }
+}
+
+fn whole_seconds(seconds: f64) -> u64 {
+    if seconds > 0.0 { seconds as u64 } else { 0 }
+}
+
+fn visible(name: &OsString) -> bool {
+    name.as_bytes().first() != Some(&b'.')
+}
+
+fn names(directory: &Path) -> Vec<OsString> {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return Vec::new();
+    };
+    let mut names: Vec<OsString> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name())
+        .filter(visible)
+        .collect();
+    names.sort();
+    names
+}
+
+fn transcript_paths(projects: &Path, session_id: &str) -> Vec<PathBuf> {
+    let projects_names = names(projects);
+    let own = projects_names
+        .iter()
+        .map(|project| projects.join(project).join(format!("{session_id}.jsonl")));
+    let subagents = projects_names.iter().flat_map(|project| {
+        let directory = projects.join(project).join(session_id).join("subagents");
+        names(&directory)
+            .into_iter()
+            .filter(|name| name.as_bytes().ends_with(b".jsonl"))
+            .map(move |name| directory.join(name))
+    });
+    own.chain(subagents).collect()
+}
+
+fn in_subagents(projects: &Path, path: &Path) -> bool {
+    let tail = path
+        .as_os_str()
+        .as_bytes()
+        .get(projects.as_os_str().len()..)
+        .unwrap_or_default();
+    tail.windows(b"/subagents/".len())
+        .any(|window| window == b"/subagents/")
+}
+
+fn truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(flag) => *flag,
+        Value::Number(number) => number.as_f64().is_none_or(|number| number != 0.0),
+        Value::String(text) => !text.is_empty(),
+        Value::Array(items) => !items.is_empty(),
+        Value::Object(fields) => !fields.is_empty(),
+    }
+}
+
+fn noticed_ids(text: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut rest = text;
+    while let Some(open) = rest.find(NOTICE_OPEN) {
+        let inside = &rest[open + NOTICE_OPEN.len()..];
+        let length = inside
+            .find(|character: char| character == '<' || is_space(character))
+            .unwrap_or(inside.len());
+        let id = &inside[..length];
+        if (1..=LONGEST_NOTICED_ID).contains(&id.chars().count())
+            && inside[length..].starts_with(NOTICE_CLOSE)
+        {
+            found.push(id.to_owned());
+            rest = &inside[length + NOTICE_CLOSE.len()..];
+        } else {
+            rest = inside;
+        }
+    }
+    found
+}
+
+fn notice_texts(line: &Map<String, Value>) -> Vec<&str> {
+    let content = || {
+        line.get("message")
+            .and_then(Value::as_object)
+            .and_then(|message| message.get("content"))
+    };
+    match line.get("type").and_then(Value::as_str) {
+        Some("queue-operation") => line
+            .get("content")
+            .and_then(Value::as_str)
+            .into_iter()
+            .collect(),
+        Some("user") => match content() {
+            Some(Value::String(text)) => vec![text.as_str()],
+            Some(Value::Array(parts)) => parts
+                .iter()
+                .filter_map(Value::as_object)
+                .filter(|part| part.get("type").and_then(Value::as_str) == Some("text"))
+                .filter_map(|part| part.get("text").and_then(Value::as_str))
+                .collect(),
+            Some(_) | None => Vec::new(),
+        },
+        Some(_) | None => Vec::new(),
+    }
+}
+
+fn read_line(raw: &[u8], started: f64, subagent: bool, calls: &mut Calls) {
+    let names_a_call = |needle: &[u8]| raw.windows(needle.len()).any(|window| window == needle);
+    if !names_a_call(b"tool_use") && !names_a_call(b"tool-use-id") {
+        return;
+    }
+    let Ok(Value::Object(line)) = serde_json::from_slice::<Value>(raw) else {
+        return;
+    };
+    let parts = line
+        .get("message")
+        .and_then(Value::as_object)
+        .and_then(|message| message.get("content"))
+        .and_then(Value::as_array);
+    for part in parts.into_iter().flatten().filter_map(Value::as_object) {
+        let kind = part.get("type").and_then(Value::as_str);
+        if kind == Some("tool_use") && line.get("type").and_then(Value::as_str) == Some("assistant")
+        {
+            let since = line.get("timestamp").and_then(Value::as_str);
+            let at = since.and_then(epoch_seconds);
+            let (Some(since), Some(at), Some(Value::String(id)), Some(Value::String(tool))) =
+                (since, at, part.get("id"), part.get("name"))
+            else {
+                continue;
+            };
+            if at < started {
+                continue;
+            }
+            let command = part
+                .get("input")
+                .and_then(Value::as_object)
+                .filter(|_| tool == "Bash")
+                .and_then(|input| input.get("command"))
+                .and_then(Value::as_str);
+            calls.start(
+                id,
+                Call {
+                    tool: tool.clone(),
+                    command: command.map(shown_command),
+                    limit: command.and_then(StallLimit::of),
+                    since: since.to_owned(),
+                    at,
+                    subagent,
+                },
+            );
+        } else if kind == Some("tool_result")
+            && let Some(Value::String(id)) = part.get("tool_use_id")
+        {
+            let backgrounded = line
+                .get("toolUseResult")
+                .and_then(Value::as_object)
+                .and_then(|result| result.get("backgroundTaskId"))
+                .is_some_and(truthy);
+            if backgrounded {
+                calls.background.insert(id.clone());
+            } else {
+                calls.ended.insert(id.clone());
+            }
+        }
+    }
+    for text in notice_texts(&line) {
+        if text.contains("<task-notification>") {
+            calls.ended.extend(noticed_ids(text));
+        }
+    }
+}
+
+fn read_calls(path: &Path, started: f64, subagent: bool, calls: &mut Calls) {
+    let Ok(file) = File::open(path) else {
+        return;
+    };
+    let mut reader = BufReader::new(file);
+    let mut raw = Vec::new();
+    loop {
+        raw.clear();
+        match reader.read_until(b'\n', &mut raw) {
+            Ok(0) | Err(_) => return,
+            Ok(_) => read_line(&raw, started, subagent, calls),
+        }
+    }
+}
+
+pub fn activity(
+    projects: &Path,
+    session: &SessionListing,
+    parse_after: Duration,
+    now: SystemTime,
+) -> Result<Option<Activity>, Error> {
+    let Some(session_id) = session.session_id.as_deref().filter(|id| is_session_id(id)) else {
+        return Ok(None);
+    };
+    let mut paths = Vec::new();
+    let mut newest: Option<f64> = None;
+    for path in transcript_paths(projects, session_id) {
+        let Ok(modified) = fs::metadata(&path).and_then(|metadata| metadata.modified()) else {
+            continue;
+        };
+        let modified = epoch(modified);
+        newest = Some(newest.map_or(modified, |newest| newest.max(modified)));
+        paths.push(path);
+    }
+    let Some(newest) = newest else {
+        return Ok(None);
+    };
+    let Some(started_at) = session.started_at else {
+        return Err(Error::refused(Reason::NoStartedAt(
+            session_id.chars().take(8).collect(),
+        )));
+    };
+    let now = epoch(now);
+    let quiet = whole_seconds(now - newest);
+    if (quiet as f64) < parse_after.as_secs_f64() {
+        return Ok(Some(Activity {
+            quiet,
+            running: None,
+        }));
+    }
+    let started = started_at as f64 / 1000.0;
+    let mut calls = Calls::default();
+    for path in &paths {
+        read_calls(path, started, in_subagents(projects, path), &mut calls);
+    }
+    let Calls {
+        order,
+        mut by_id,
+        background,
+        ended,
+    } = calls;
+    let mut running: Vec<(String, Call)> = order
+        .into_iter()
+        .filter(|id| !ended.contains(id))
+        .filter_map(|id| by_id.remove(&id).map(|call| (id, call)))
+        .collect();
+    running.sort_by(|(_, one), (_, other)| one.at.total_cmp(&other.at));
+    Ok(Some(Activity {
+        quiet,
+        running: Some(
+            running
+                .into_iter()
+                .map(|(id, call)| RunningCall {
+                    tool: call.tool,
+                    command: call.command,
+                    limit: call.limit,
+                    background: background.contains(&id),
+                    since: call.since,
+                    seconds: whole_seconds(now - call.at),
+                    subagent: call.subagent,
+                })
+                .collect(),
+        ),
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(
+        clippy::expect_used,
+        clippy::panic,
+        reason = "a failed expectation is the test's report"
+    )]
+
+    use serde_json::json;
+
+    use super::{is_session_id, noticed_ids, truthy};
+
+    #[test]
+    fn a_notice_names_each_tool_call_id_between_its_tags() {
+        assert_eq!(
+            noticed_ids(
+                "<task-notification><tool-use-id>toolu_01</tool-use-id> and \
+                 <tool-use-id>toolu_02</tool-use-id></task-notification>"
+            ),
+            ["toolu_01", "toolu_02"]
+        );
+    }
+
+    #[test]
+    fn a_notice_id_with_space_or_markup_or_past_200_characters_is_not_read() {
+        let long = "x".repeat(201);
+        let longest = "é".repeat(200);
+        for text in [
+            "<tool-use-id></tool-use-id>".to_owned(),
+            "<tool-use-id>a b</tool-use-id>".to_owned(),
+            "<tool-use-id>a\u{1f}b</tool-use-id>".to_owned(),
+            "<tool-use-id>a<b</tool-use-id>".to_owned(),
+            "<tool-use-id>open".to_owned(),
+            format!("<tool-use-id>{long}</tool-use-id>"),
+        ] {
+            assert_eq!(noticed_ids(&text), Vec::<String>::new(), "{text}");
+        }
+        assert_eq!(
+            noticed_ids(&format!("<tool-use-id>{longest}</tool-use-id>")),
+            [longest]
+        );
+        assert_eq!(
+            noticed_ids("<tool-use-id><tool-use-id>inner</tool-use-id>"),
+            ["inner"]
+        );
+    }
+
+    #[test]
+    fn a_background_task_id_counts_when_python_would_call_it_true() {
+        for value in [
+            json!("t1"),
+            json!(1),
+            json!(-0.5),
+            json!(true),
+            json!([0]),
+            json!({"a": 0}),
+        ] {
+            assert!(truthy(&value), "{value}");
+        }
+        for value in [
+            json!(null),
+            json!(""),
+            json!(0),
+            json!(0.0),
+            json!(false),
+            json!([]),
+            json!({}),
+        ] {
+            assert!(!truthy(&value), "{value}");
+        }
+    }
+
+    #[test]
+    fn a_session_id_is_letters_digits_and_dashes() {
+        assert!(is_session_id("0b5e7a1d-2c3d-4e5f-8a9b-0c1d2e3f4a5b"));
+        for text in ["", "../x", "a/b", "a.b", "a b", "é"] {
+            assert!(!is_session_id(text), "{text}");
+        }
+    }
+}
