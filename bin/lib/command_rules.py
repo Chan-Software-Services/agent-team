@@ -212,8 +212,8 @@ The rows, in order:
     letter that takes a value (-w, -b, -o; -id and -idw0 among them) or a prefix of --decode; basenc
     with the same, whatever its encoding; openssl base64, or any openssl command with -a or -base64,
     with -d, each spelled with one dash or two; busybox base64 and python's -m base64 alike. A
-    decode to a file, to the call's own output or into a plain reader passes, in a call holding no
-    >(...) or coproc.
+    decode to a file, to the call's own output or into a plain reader passes when it stands in no
+    substitution or function's definition, in a call holding no >(...) or coproc.
     Reason: the guard does not read the decoded text, so it cannot judge what it runs (<the
     decoder's command> into <the later segment, a substitution, a coproc or a function>). Its
     allowed way: decode to a file under .scratch/ and read that file, or pipe the decoder only into
@@ -260,7 +260,8 @@ Not seen: a name built by a substitution or held in a variable; a function of on
 script of one's own written by an earlier call or the Write tool (one this call writes and runs is
 read), or a copy or link of a guarded one; a string another interpreter runs (python3 -c, node -e,
 perl -e, a require of the capture script); a file a shell reads on stdin (cat x | bash); a text
-decoded by anything but base64, gbase64, basenc or openssl's base64 and enc (xxd -r, gunzip); a
+decoded by anything but base64, gbase64, basenc, python's -m base64 or an openssl command with
+base64, -a or -base64 (xxd -r, gunzip); a
 decoder's output written to a file (> x.sh, -o, -out) that this call or a later one runs, as
 any file the worker wrote is; what
 command_text.commands does not walk (its header lists it: ssh's remote command, nsenter, chroot,
@@ -1328,9 +1329,9 @@ def _plain_reader(text, reading, bodies, k, s):
 
 def decodes_sent(text):
     """The first base64 decoder the call runs whose output it sends on to what is no plain reader,
-    as (the decoder's words, where they go), or None. It reads the call's text, each command string
-    the walk reads in it, then each code part call_commands walks (a heredoc's body a shell or a
-    substitution reads among them) and each string in one. A pipeline segment one of whose commands,
+    as (the decoder's words, where they go), or None. It reads the call's text, then each command
+    string the walk reads in it or in each code part call_commands walks, then those code parts (a
+    heredoc's body a shell or a substitution reads among them). A pipeline segment one of whose commands,
     as the walk reads them (in a group, a compound command, a string it runs or a find -exec too),
     is a decoder (_decoder) by any of its heads sends its output to a function when it defines one,
     whose caller may send it anywhere; to a substitution or a coproc when any text read holds a
@@ -1338,7 +1339,8 @@ def decodes_sent(text):
     coproc's pipe may lead its output into; to a substitution when its pipeline stands in one
     (_substituted); else to each later segment of its pipeline that is no plain reader
     (_plain_reader). A decoder's output to a file, to the call's own output or into a plain reader
-    is not sent on."""
+    is not sent on, outside a function's definition or a substitution, in a call with no >(...) or
+    coproc."""
     roots = [text] + [blank_heredocs(part) for part in code_parts(text)]
     strings = [place.text for root in roots for at in places(root).values() for place in at]
     texts = list(dict.fromkeys(roots[:1] + strings + roots[1:]))

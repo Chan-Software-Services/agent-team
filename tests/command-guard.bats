@@ -473,6 +473,7 @@ decoded() {
     ["base64 -d setup.b64 | (cat > x.sh)"]="base64 -d setup.b64|(cat > x.sh)"
     ["base64 -d setup.b64 | cat | bash"]="base64 -d setup.b64|bash"
     # A plain reader behind an assignment or a wrapper.
+    ["base64 -d setup.b64 | LC_ALL=C cat"]="base64 -d setup.b64|LC_ALL=C cat"
     ["base64 -d setup.b64 | env cat"]="base64 -d setup.b64|env cat"
     ["base64 -d setup.b64 | xargs cat"]="base64 -d setup.b64|xargs cat"
     # A pager, which runs a program a LESSOPEN names, however that name is spelled.
