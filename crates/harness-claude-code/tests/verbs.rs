@@ -86,7 +86,7 @@ exit "$(cat "$record/rc" 2>/dev/null || echo 0)"
     fn work(&self) -> PathBuf {
         let work = self.root.path().join("work");
         fs::create_dir_all(&work).expect("the work directory");
-        work
+        fs::canonicalize(&work).expect("the work directory's real path")
     }
 
     fn launch(&self, spec: LaunchSpec) -> Result<Launched, Error> {
