@@ -839,8 +839,16 @@ pub fn a_service_name_is_checked_and_an_unknown_one_not_installed<S: Subject>() 
             .expect_err("a bad name is refused");
         assert_eq!(refused.class, Class::Refused);
         assert_eq!(refused.reason, Reason::InvalidServiceName(name.to_owned()));
+        let refused = subject
+            .service_environment(name)
+            .expect_err("a bad name is refused");
+        assert_eq!(refused.reason, Reason::InvalidServiceName(name.to_owned()));
     }
     let name = "agent-team-contract-unknown";
+    assert_eq!(
+        subject.service_environment(name).expect("the environment"),
+        None
+    );
     assert_eq!(
         subject.service_status(name).expect("the status"),
         ServiceStatus::NOT_INSTALLED
@@ -893,16 +901,30 @@ pub fn an_installed_service_reads_back<S: Subject>() {
         description: "agent-team's contract suite, 100% temporary".to_owned(),
         program: PathBuf::from("/bin/sh"),
         args: vec!["-c".to_owned(), "exec sleep 600".to_owned()],
-        environment: vec![("AGENT_TEAM_CONTRACT".to_owned(), "1".to_owned())],
+        environment: vec![
+            ("AGENT_TEAM_CONTRACT".to_owned(), "1".to_owned()),
+            (
+                "AGENT_TEAM_WORDS".to_owned(),
+                "a b \"c\" 100% $d \\e\tf".to_owned(),
+            ),
+        ],
         working_directory: Some(root.path().to_path_buf()),
     };
     assert!(!subject.service_matches(&spec).expect("the match"));
+    assert_eq!(
+        subject.service_environment(&name).expect("the environment"),
+        None
+    );
     subject.service_install(&spec).expect("the install");
     let installed = Installed {
         platform: &subject,
         name: name.clone(),
     };
     assert!(subject.service_matches(&spec).expect("the match"));
+    assert_eq!(
+        subject.service_environment(&name).expect("the environment"),
+        Some(spec.environment.clone())
+    );
     let changed = ServiceSpec {
         environment: vec![("AGENT_TEAM_CONTRACT".to_owned(), "2".to_owned())],
         ..spec.clone()
@@ -946,4 +968,8 @@ pub fn an_installed_service_reads_back<S: Subject>() {
         ServiceStatus::NOT_INSTALLED
     );
     assert!(!subject.service_matches(&spec).expect("the match"));
+    assert_eq!(
+        subject.service_environment(&name).expect("the environment"),
+        None
+    );
 }

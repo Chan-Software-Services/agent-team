@@ -145,7 +145,7 @@ enum Generated {
 enum ServiceCommand {
     #[command(
         about = "Install the service's unit",
-        after_long_help = "Reads TEAM_HOME and PATH.\nWrites the user unit agent-team-teamd.\nRefuses on a machine with no service manager."
+        after_long_help = "Reads TEAM_HOME and PATH.\nWrites the user unit agent-team-teamd with this shell's PATH, which ensure and status keep.\nRefuses on a machine with no service manager."
     )]
     Install,
     #[command(
@@ -178,7 +178,7 @@ enum ServiceCommand {
     },
     #[command(
         about = "Install, start or restart the service as it needs, saying which",
-        after_long_help = "Reads the user unit agent-team-teamd, its state and the teamd binary's modification time.\nWrites the unit when it is missing or differs, and the service's state.\nRefuses on a machine with no service manager."
+        after_long_help = "Reads the user unit agent-team-teamd, its state and the teamd binary's modification time.\nWrites the unit when it is missing or differs but for its PATH, which an installed unit keeps, and the service's state.\nRefuses on a machine with no service manager."
     )]
     Ensure,
 }

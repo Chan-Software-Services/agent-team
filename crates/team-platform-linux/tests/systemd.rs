@@ -7,7 +7,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use team_model::error::{Class, Reason};
 use team_platform::{Environment, Platform, ServiceSpec, ServiceStatus};
 use team_platform_linux::LinuxPlatform;
-use team_platform_linux::systemd::{parse_status, unit_file};
+use team_platform_linux::systemd::{environment, parse_status, unit_file};
 
 fn spec() -> ServiceSpec {
     ServiceSpec {
@@ -52,6 +52,29 @@ fn the_unit_file_says_exactly_what_the_spec_gives() {
         "WantedBy=default.target\n",
     );
     assert_eq!(unit_file(&spec()).expect("the unit file"), expected);
+}
+
+#[test]
+fn a_unit_files_environment_reads_back_as_the_spec_gave_it() {
+    let tricky = ServiceSpec {
+        environment: vec![
+            ("TEAM_HOME".to_owned(), "/srv/team".to_owned()),
+            (
+                "NOTE".to_owned(),
+                "say \"hi\" 50%\tthen\nstop \\ $x".to_owned(),
+            ),
+            ("CONTROL".to_owned(), "a\u{1}b\u{85}c".to_owned()),
+            ("EMPTY".to_owned(), String::new()),
+            ("EQUALS".to_owned(), "a=b".to_owned()),
+        ],
+        ..spec()
+    };
+    let text = unit_file(&tricky).expect("the unit file");
+    assert_eq!(environment(&text), tricky.environment);
+    assert_eq!(
+        environment("[Service]\nEnvironment=unquoted\nEnvironment=\"bad%x\"\n"),
+        Vec::new()
+    );
 }
 
 #[test]

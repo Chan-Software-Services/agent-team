@@ -112,6 +112,46 @@ pub fn unit_file(spec: &ServiceSpec) -> Result<String, Error> {
     Ok(text)
 }
 
+fn unquoted(text: &str) -> Option<String> {
+    let inner = text.strip_prefix('"')?.strip_suffix('"')?;
+    let mut out = String::new();
+    let mut characters = inner.chars();
+    while let Some(character) = characters.next() {
+        match character {
+            '\\' => match characters.next()? {
+                'n' => out.push('\n'),
+                't' => out.push('\t'),
+                escape @ ('x' | 'u') => {
+                    let width = if escape == 'x' { 2 } else { 4 };
+                    let digits: String = characters.by_ref().take(width).collect();
+                    out.push(char::from_u32(u32::from_str_radix(&digits, 16).ok()?)?);
+                }
+                other => out.push(other),
+            },
+            '%' => {
+                if characters.next()? != '%' {
+                    return None;
+                }
+                out.push('%');
+            }
+            other => out.push(other),
+        }
+    }
+    Some(out)
+}
+
+pub fn environment(unit: &str) -> Vec<(String, String)> {
+    unit.lines()
+        .filter_map(|line| line.strip_prefix("Environment="))
+        .filter_map(unquoted)
+        .filter_map(|assignment| {
+            assignment
+                .split_once('=')
+                .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        })
+        .collect()
+}
+
 pub fn parse_status(text: &str) -> ServiceStatus {
     let fields: BTreeMap<&str, &str> = text
         .lines()

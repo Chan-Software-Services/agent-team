@@ -246,7 +246,7 @@ fn ensure_installs_and_starts_a_missing_unit() {
 fn ensure_rewrites_a_unit_that_differs_and_restarts_a_running_service() {
     let machine = Machine::new();
     let mut old = machine.spec();
-    old.environment[1].1 = "/bin".to_owned();
+    old.environment[0].1 = "/srv/another-home".to_owned();
     machine.platform.service_install(&old).expect("installed");
     machine.platform.service_start(NAME).expect("started");
     let first = machine.pid();
@@ -255,6 +255,48 @@ fn ensure_rewrites_a_unit_that_differs_and_restarts_a_running_service() {
     assert_eq!(ensured.line(), "teamd's unit rewritten and teamd restarted");
     assert_eq!(machine.platform.services()[NAME].spec, machine.spec());
     assert_ne!(machine.pid(), first);
+}
+
+#[test]
+fn ensure_and_status_judge_the_unit_by_the_path_it_was_installed_with() {
+    let machine = Machine::new();
+    machine.built_at(SystemTime::now() - hours(1));
+    let mut installed = machine.spec();
+    installed.environment[1].1 = "/opt/installing-shell/bin:/usr/bin".to_owned();
+    machine
+        .platform
+        .service_install(&installed)
+        .expect("installed");
+    machine.platform.service_start(NAME).expect("started");
+    let report = service::status(&machine.platform, &machine.spec()).expect("status");
+    assert!(report.unit_current && report.current, "{report:?}");
+    assert_eq!(machine.ensure(), Ensured::Current);
+    assert_eq!(
+        machine.platform.services()[NAME].spec,
+        installed,
+        "ensure keeps the installing shell's PATH"
+    );
+    let mut moved = machine.spec();
+    moved.program = machine.root.join("elsewhere/target/release/teamd");
+    let report = service::status(&machine.platform, &moved).expect("status");
+    assert!(!report.unit_current, "{report:?}");
+    assert_eq!(
+        service::ensure(&machine.platform, &moved).expect("ensured"),
+        Ensured::Rewritten { restarted: true }
+    );
+    let mut wanted = moved.clone();
+    wanted.environment[1].1 = "/opt/installing-shell/bin:/usr/bin".to_owned();
+    assert_eq!(
+        machine.platform.services()[NAME].spec,
+        wanted,
+        "a rewrite keeps the installed PATH too"
+    );
+    service::install(&machine.platform, &machine.spec()).expect("installed");
+    assert_eq!(
+        machine.platform.services()[NAME].spec,
+        machine.spec(),
+        "install writes this shell's PATH"
+    );
 }
 
 #[test]
@@ -435,7 +477,7 @@ fn status_text_has_a_line_for_each_and_names_the_fix() {
         )
     );
     let mut old = spec.clone();
-    old.environment[1].1 = "/bin".to_owned();
+    old.args = vec!["serve".to_owned(), "--idle-exit".to_owned(), "9".to_owned()];
     machine.platform.service_install(&old).expect("rewritten");
     assert_eq!(
         text().lines().nth(2),

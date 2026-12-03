@@ -220,6 +220,13 @@ impl Platform for LinuxPlatform {
             .is_some_and(|text| text == wanted.as_bytes()))
     }
 
+    fn service_environment(&self, name: &str) -> Result<Option<Vec<(String, String)>>, Error> {
+        let path = self.unit(name)?;
+        Ok(self
+            .read(&path)?
+            .map(|text| systemd::environment(&String::from_utf8_lossy(&text))))
+    }
+
     fn listen(&self, path: &Path) -> Result<Listener, Error> {
         socket::listen(path)
     }

@@ -66,6 +66,9 @@ pub enum Operation {
     ServiceMatches {
         spec: ServiceSpec,
     },
+    ServiceEnvironment {
+        name: String,
+    },
     Listen {
         path: PathBuf,
     },
@@ -394,6 +397,18 @@ impl Platform for FakePlatform {
             .services
             .get(&spec.name)
             .is_some_and(|service| service.spec == *spec))
+    }
+
+    fn service_environment(&self, name: &str) -> Result<Option<Vec<(String, String)>>, Error> {
+        self.record(Operation::ServiceEnvironment {
+            name: name.to_owned(),
+        });
+        check_name(name)?;
+        Ok(self
+            .tables()
+            .services
+            .get(name)
+            .map(|service| service.spec.environment.clone()))
     }
 
     fn listen(&self, path: &Path) -> Result<Listener, Error> {

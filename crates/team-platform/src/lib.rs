@@ -45,6 +45,7 @@ pub trait Platform {
     fn service_restart(&self, name: &str) -> Result<(), Error>;
     fn service_status(&self, name: &str) -> Result<ServiceStatus, Error>;
     fn service_matches(&self, spec: &ServiceSpec) -> Result<bool, Error>;
+    fn service_environment(&self, name: &str) -> Result<Option<Vec<(String, String)>>, Error>;
     fn listen(&self, path: &Path) -> Result<Listener, Error>;
     fn peer(&self, stream: &UnixStream) -> Result<Peer, Error>;
     fn spawn(&self, spec: &ProcessSpec) -> Result<Child, Error>;

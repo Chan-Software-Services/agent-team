@@ -108,6 +108,20 @@ fn binary_newer(program: &Path, status: &ServiceStatus) -> bool {
     }
 }
 
+fn with_installed_path(platform: &dyn Platform, spec: &ServiceSpec) -> Result<ServiceSpec, Error> {
+    let installed = platform.service_environment(NAME)?.unwrap_or_default();
+    let Some((_, path)) = installed.iter().find(|(name, _)| name == "PATH") else {
+        return Ok(spec.clone());
+    };
+    let mut kept = spec.clone();
+    for (name, value) in &mut kept.environment {
+        if name == "PATH" {
+            value.clone_from(path);
+        }
+    }
+    Ok(kept)
+}
+
 pub fn ensure(platform: &dyn Platform, spec: &ServiceSpec) -> Result<Ensured, Error> {
     let status = platform.service_status(NAME)?;
     if !status.installed {
@@ -115,6 +129,7 @@ pub fn ensure(platform: &dyn Platform, spec: &ServiceSpec) -> Result<Ensured, Er
         platform.service_start(NAME)?;
         return Ok(Ensured::Installed);
     }
+    let spec = &with_installed_path(platform, spec)?;
     if !platform.service_matches(spec)? {
         platform.service_install(spec)?;
         if status.active {
@@ -150,7 +165,8 @@ pub struct Report {
 
 pub fn status(platform: &dyn Platform, spec: &ServiceSpec) -> Result<Report, Error> {
     let status = platform.service_status(NAME)?;
-    let unit_current = status.installed && platform.service_matches(spec)?;
+    let unit_current =
+        status.installed && platform.service_matches(&with_installed_path(platform, spec)?)?;
     let binary_current = status.active.then(|| !binary_newer(&spec.program, &status));
     Ok(Report {
         installed: status.installed,
