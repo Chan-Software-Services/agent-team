@@ -1,0 +1,36 @@
+---
+name: design-pause
+description: Carry out Daniel's answer to a design pause. Use when team-next prints a line starting "paused:", or Daniel answers a design- ask.
+---
+
+# Carry out a design pause
+
+At a findings round, when a PR's reviews with findings come to 3, 6, 9 or a later multiple of 3, or the churn alarm holds, `team-next` asks Daniel itself with `team-ask T<n> design-<head8>`, prints `paused: asked Daniel design-<head8> (<reason>)`, and sends nothing to the builder.
+The ask parks the task until Daniel answers, so `team-next` and `team-worker` refuse every launch meanwhile, and a rerun of the same `team-next` asks nothing again: it prints that the answer is awaited.
+
+1. **Take the answer.** On Daniel's reply, run `team-answer T<n> design-<head8> <message id>`, which checks the message is theirs, logs it, ends the wait and prints its text.
+   Their answer is one bold number, as the question offered: **1** redesign here, **2** redesign in the architecture review, **3** narrow, **4** revert the fix that widened (offered only on the churn alarm), **5** one more round.
+   An answer that is none of them, or more than one, goes back to Daniel as a one-line question in the task's thread before anything else.
+2. **Act on the number.**
+
+**1** - Redesign here: the plan is rewritten, not patched.
+
+- When the task has a `plan-approved`, withdraw it with Daniel's answer: `team-log T<n> plan-approval-withdrawn discord_message=<their answer's id>`.
+- Write a read file in `tasks/T<n>/` naming the task's review files (the findings files the reviews' messages named), the PR's URL and Daniel's answer verbatim.
+- Run `team-brief T<n> planner-feature --set-file read=<file>`, then `team-worker T<n> planner <the task's worktree> -- "Read your brief at <path>"`, the path being what `team-brief` printed.
+  Tell the planner, in that file, to keep each done ticket whose work stands, delete those the redesign drops, and number new tickets on from the highest.
+- On the planner's DONE, take the plan to approval as step 3 of the manual says, put to Daniel whatever the task's path.
+- Once approved, the builders rework the same branch and PR.
+
+**2** - Redesign in the architecture review: the task closes unmerged, and its class is designed across the code.
+
+- Write the queue item `tasks/queued/agent-team-redesign-t<n>.md`, its front matter as `team-queue`'s help gives it, priority 2, size M, `from: T<n>`, and `waits: the next architecture review's triage (bin/lib/architecture)`; its body lists the reviews' findings, each with its review file, and quotes Daniel's answer.
+- Close the PR unmerged with a comment naming the item: `gh pr close <url> --comment "<text>"`.
+- Run `team-close T<n>`; when it refuses a worktree whose work has not landed, Daniel's answer **2** is the word `--keep-worktree` needs, so run it again with `--keep-worktree`.
+- Post the outcome in the task's thread, naming the queue item.
+
+**3**, **4** and **5** - The round goes on, as Daniel chose.
+
+- Run the same `team-next` again, which now prints `Daniel answered design-<head8>: ...` with the round line, and send that round line.
+- For **3**, add to the message "make each finding a documented limit in the code's header instead of widening the fix"; for **4**, "revert the fix that widened"; for **5**, send it as it is.
+- When the round's PR comes back, the rereview's `--since <file>` names Daniel's choice, so the reviewer judges the round by it.

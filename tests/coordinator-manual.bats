@@ -55,7 +55,7 @@ topic 5960"
 # manual_lines: the manual's lines equal it, so a PR that adds a line removes one.
 manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
-manual_bytes=29840
+manual_bytes=29817
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -204,11 +204,11 @@ manual_task_numbers() {
   assert_equal "${unnamed[*]}" ""
 }
 
-@test "the manual triggers exactly the plugin's skills, handoff, level, recover-worker, resume, retro, stow, status-report and ui-intake" {
+@test "the manual triggers exactly the plugin's skills, design-pause, handoff, level, recover-worker, resume, retro, stow, status-report and ui-intake" {
   local skill
-  assert_equal "$(triggered_skills | paste -sd ' ')" "handoff level recover-worker resume retro status-report stow ui-intake"
+  assert_equal "$(triggered_skills | paste -sd ' ')" "design-pause handoff level recover-worker resume retro status-report stow ui-intake"
   assert_equal "$(cd "$plugin/skills" && find . -mindepth 1 -maxdepth 1 -type d -printf '%P\n' | sort | paste -sd ' ')" \
-    "handoff level recover-worker resume retro status-report stow ui-intake"
+    "design-pause handoff level recover-worker resume retro status-report stow ui-intake"
   for skill in $(triggered_skills); do
     # One line per trigger, so each stays a one-line pointer.
     assert_equal "$(grep -c "\`$skill\` skill" "$manual")" 1
