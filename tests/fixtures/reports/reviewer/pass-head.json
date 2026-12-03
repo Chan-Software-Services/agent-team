@@ -1,0 +1,1 @@
+{"kind":"verdict","role":"reviewer","fields":{"verdict":"pass","target":"abc1234","findings":{"blocking":0,"correctness":0,"security":0,"real-data":0,"note-change":0,"note-before":0},"guarded":[]}}

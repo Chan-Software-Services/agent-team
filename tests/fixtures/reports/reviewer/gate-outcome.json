@@ -1,0 +1,1 @@
+{"kind":"gate","fields":{"pairs":{"run":"r","head":"abc1234","outcome":"green"}},"refused":["the gate report's outcome is one of pushed, red, aborted and stopped-green, got 'green'"]}

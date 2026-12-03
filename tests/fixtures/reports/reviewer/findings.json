@@ -1,0 +1,1 @@
+{"kind":"verdict","role":"reviewer","fields":{"verdict":"findings","target":".scratch/task/findings.md","findings":{"blocking":1,"correctness":0,"security":0,"real-data":0,"note-change":2,"note-before":1},"change":[2,3],"before":[4],"design":[3],"guarded":["ci","secrets"],"widening":[1],"memory":".scratch/task/memories.md"}}
