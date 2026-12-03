@@ -14,6 +14,7 @@ use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use team_api::help;
 use team_api::wire::exit_code;
 use team_model::error::{Error, FileAction, Reason};
+use team_model::ids::TaskId;
 use team_platform::Platform;
 
 #[derive(Debug, Parser)]
@@ -49,7 +50,7 @@ enum Group {
     Report(ReportCommand),
     #[command(
         about = "Serve the team's messaging MCP server over stdio for one session",
-        after_long_help = "Reads MCP requests on stdin, and teamd's answers.\nWrites MCP answers on stdout, and reports into --outbox.\nRefuses when no teamd serves the team home, exiting 75.\nNot built yet: it exits 70 until a later release builds it."
+        after_long_help = "Reads MCP requests on stdin, one JSON-RPC message a line, and each report's verdict <id>.verdict.json from --outbox, waiting at most 30 seconds for it.\nWrites MCP answers on stdout, and each report as <id>.json into --outbox by a temporary file and a rename, with the session id CLAUDE_CODE_SESSION_ID names when it is set.\nRefuses a report's arguments that no report kind takes, writing nothing; a verdict teamd has not written in 30 seconds leaves the report in the outbox for teamd's next start."
     )]
     Mcp {
         #[arg(long, value_name = "TASK", help = "The task, as T<n>")]
@@ -65,7 +66,7 @@ enum Group {
 enum ReportCommand {
     #[command(
         about = "Print one report",
-        after_long_help = "Reads teamd's answer for the report.\nWrites nothing but stdout.\nRefuses a report teamd does not hold, and exits 75 when no teamd serves the team home.\nNot built yet: it exits 70 until a later release builds it."
+        after_long_help = "Reads teamd's report_show answer: the report from the outbox of one of the task's sessions, and its verdict when teamd has written one.\nWrites nothing but stdout.\nRefuses a report no outbox of the task holds, and exits 75 when no teamd serves the team home."
     )]
     Show {
         #[arg(value_name = "TASK", help = "The task, as T<n>")]
@@ -133,8 +134,29 @@ fn run(command: Command, os: &str, stdout: &mut dyn Write) -> Result<(), Error> 
                 .write_all(text.as_bytes())
                 .map_err(|error| output_failed(&error))
         }
-        Group::Report(ReportCommand::Show { .. }) => report::show(),
-        Group::Mcp { .. } => mcp::run(),
+        Group::Report(ReportCommand::Show { task, id, json }) => {
+            let platform = platform(os)?;
+            let text = report::show(platform.as_ref(), &TaskId::new(task)?, &id, json)?;
+            stdout
+                .write_all(text.as_bytes())
+                .map_err(|error| output_failed(&error))
+        }
+        Group::Mcp {
+            task,
+            session,
+            outbox,
+        } => {
+            let platform = platform(os)?;
+            let server = mcp::Server {
+                platform: platform.as_ref(),
+                task: TaskId::new(task)?,
+                session,
+                session_id: std::env::var("CLAUDE_CODE_SESSION_ID").ok(),
+                outbox,
+                wait: mcp::VERDICT_WAIT,
+            };
+            server.serve(&mut io::stdin().lock(), stdout)
+        }
     }
 }
 
@@ -267,13 +289,15 @@ mod tests {
     }
 
     #[test]
-    fn report_show_and_mcp_are_bugs_until_their_tickets_land() {
-        for (line, command) in [
+    fn every_command_refuses_on_any_os_but_linux() {
+        for (os, line) in [
+            ("macos", &["team", "status"][..]),
+            ("windows", &["team", "status"]),
+            ("macos", &["team", "sessions"]),
+            ("windows", &["team", "sessions", "--json"]),
+            ("macos", &["team", "report", "show", "T1", "r1"]),
             (
-                &["team", "report", "show", "T1", "r1"][..],
-                "team report show",
-            ),
-            (
+                "macos",
                 &[
                     "team",
                     "mcp",
@@ -284,30 +308,7 @@ mod tests {
                     "--outbox",
                     "/o",
                 ],
-                "team mcp",
             ),
-        ] {
-            let (result, stdout) = outcome(line, "linux");
-            let error = result.expect_err("not built yet");
-            assert_eq!(
-                (error.class, error.to_string(), stdout),
-                (
-                    Class::Bug,
-                    format!("{command} is not built yet"),
-                    String::new()
-                )
-            );
-            assert_eq!(exit_code(&error), 70);
-        }
-    }
-
-    #[test]
-    fn status_and_sessions_refuse_on_any_os_but_linux() {
-        for (os, line) in [
-            ("macos", &["team", "status"][..]),
-            ("windows", &["team", "status"]),
-            ("macos", &["team", "sessions"]),
-            ("windows", &["team", "sessions", "--json"]),
         ] {
             let (result, stdout) = outcome(line, os);
             let error = result.expect_err("refused");

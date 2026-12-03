@@ -87,7 +87,6 @@ pub enum Reason {
     LedgerTorn(u64),
     LedgerUnwritable(PathBuf),
     NoPlatformAdapter(String),
-    NotBuiltYet(String),
     VerbNotGranted {
         principal: Principal,
         verb: Verb,
@@ -267,7 +266,6 @@ impl Reason {
             Reason::LedgerTorn(..) => "ledger_torn",
             Reason::LedgerUnwritable(..) => "ledger_unwritable",
             Reason::NoPlatformAdapter(..) => "no_platform_adapter",
-            Reason::NotBuiltYet(..) => "not_built_yet",
             Reason::VerbNotGranted { .. } => "verb_not_granted",
             Reason::TeamdNotRunning(..) => "teamd_not_running",
             Reason::TeamdAlreadyServes { .. } => "teamd_already_serves",
@@ -464,9 +462,6 @@ impl fmt::Display for Reason {
             ),
             Reason::NoPlatformAdapter(os) => {
                 write!(formatter, "no platform adapter for {os} until step 7")
-            }
-            Reason::NotBuiltYet(command) => {
-                write!(formatter, "{command} is not built yet")
             }
             Reason::VerbNotGranted { principal, verb } => {
                 write!(formatter, "{principal} may not call {verb}")
@@ -922,10 +917,6 @@ mod tests {
             (
                 Reason::NoPlatformAdapter("macos".to_owned()),
                 "no platform adapter for macos until step 7",
-            ),
-            (
-                Reason::NotBuiltYet("team mcp".to_owned()),
-                "team mcp is not built yet",
             ),
             (
                 Reason::VerbNotGranted {
