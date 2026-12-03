@@ -2171,11 +2171,34 @@ threaded_task() {
   assert_equal "$(archived_threads)" ""
 }
 
-@test "a fenced machine's close archives no thread" {
+@test "a fenced machine's close appends nothing and stops half closed, archiving no thread" {
   threaded_task 172800 172800
-  mkdir -p "$HOME/.local/state/agent-team"
-  echo '{"since": "2026-10-22T14:00:00Z", "holder": "laptop", "epoch": 2}' >"$HOME/.local/state/agent-team/fenced"
-  run_bin -0 --separate-stderr team-close T1
+  local state=$HOME/.local/state/agent-team
+  mkdir -p "$state"
+  echo '{"since": "2026-10-22T14:00:00Z", "holder": "laptop", "epoch": 2}' >"$state/fenced"
+  run_bin -1 --separate-stderr team-close T1
+  assert_contains "$stderr" "team-close: home-pc is fenced since 2026-10-22T14:00:00Z: teamd appends nothing until a take clears the fence
+team-close: T1 is half closed; fix the cause above and run team-close T1 again"
+  assert_equal "$(events closed)" ""
+  assert_equal "$(archived_threads)" ""
+}
+
+@test "a machine fenced once its close is logged archives no thread" {
+  threaded_task 172800 172800
+  local state=$HOME/.local/state/agent-team
+  mkdir -p "$state"
+  # The heartbeat's fence, set just after teamd appends closed.
+  cat >"$BATS_TEST_TMPDIR/teamd-then-fence" <<SCRIPT
+#!/usr/bin/env bash
+set -euo pipefail
+event=\$(cat)
+"$TEAM_TEAMD" "\$@" <<<"\$event"
+[[ \$event != *'"event":"closed"'* ]] || cp "$BATS_TEST_TMPDIR/fence" "$state/fenced"
+SCRIPT
+  chmod +x "$BATS_TEST_TMPDIR/teamd-then-fence"
+  echo '{"since": "2026-10-22T14:00:00Z", "holder": "laptop", "epoch": 2}' >"$BATS_TEST_TMPDIR/fence"
+  TEAM_TEAMD=$BATS_TEST_TMPDIR/teamd-then-fence run_bin -0 --separate-stderr team-close T1
   assert_contains "$stderr" "team-close: keeps T1's thread 1563000000000000001 in view: home-pc is fenced since 2026-10-22T14:00:00Z (holder seen laptop, epoch 2): a fenced machine archives no thread; the coordinator on the holder does."
+  assert_equal "$(events closed | jq -r .event)" closed
   assert_equal "$(archived_threads)" ""
 }

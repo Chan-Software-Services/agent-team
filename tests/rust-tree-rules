@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Holds the Rust tree to the rules of docs/rust-core.md ("Comments and unsafe") until the comment
+# checker replaces it: the checkout's root, or <tree>, a directory holding a crates/ directory as
+# the root does (the tests' fixtures). It reads every .rs file under crates/ and names each line
+# whose first non-blank characters are // or /*, but for a first line that is
+# "// SPDX-License-Identifier: <id>" and a line "// @generated <text>" among a file's first three;
+# a trailing comment stays review's. It then reads each crate, a directory under crates/ holding a
+# Cargo.toml, and names one whose Cargo.toml has no [lints] table with workspace = true, and one
+# whose root (src/lib.rs, else src/main.rs) does not have #![forbid(unsafe_code)] as its first
+# inner attribute, or that has no root.
+# Each broken rule is one line, the comments first by path then line, "<path>:<line>: a comment,
+# which the Rust tree never holds (...)", then the crates by name; paths are relative to the tree;
+# exit 1 on any, 0 with no output when every rule holds. tests/run rust runs it as its eighth step.
+#
+# Usage: tests/rust-tree-rules [<tree>]
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# It needs no team home, as tests/run does not.
+# shellcheck disable=SC2034 # read by bin/lib/team.sh
+team_home_report=1
+# shellcheck source=bin/lib/team.sh
+source "$root/bin/lib/team.sh" "$@"
+
+usage="usage: tests/rust-tree-rules [<tree>]"
+(($# <= 1)) || usage_error "$usage"
+[[ ${1:-} != -* ]] || usage_error "$usage"
+
+tree=${1:-$root}
+[[ -d $tree/crates ]] || die "no crates directory under $tree"
+cd "$tree"
+
+why="(docs/rust-core.md, Comments and unsafe)"
+broken=()
+
+mapfile -d '' files < <(find crates -type f -name '*.rs' -print0 | LC_ALL=C sort -z)
+if ((${#files[@]})); then
+  mapfile -t comments < <(awk -v why="$why" '
+    /^[[:space:]]*(\/\/|\/\*)/ {
+      if (FNR == 1 && /^\/\/ SPDX-License-Identifier: [^[:space:]]/) next
+      if (FNR <= 3 && /^\/\/ @generated [^[:space:]]/) next
+      print FILENAME ":" FNR ": a comment, which the Rust tree never holds " why
+    }
+  ' "${files[@]}")
+  broken+=("${comments[@]}")
+fi
+
+mapfile -d '' manifests < <(find crates -mindepth 2 -maxdepth 2 -type f -name Cargo.toml -print0 | LC_ALL=C sort -z)
+for manifest in "${manifests[@]}"; do
+  crate=${manifest%/Cargo.toml}
+  awk '
+    /^[[:space:]]*\[/ { table = $0; gsub(/[[:space:]]/, "", table); next }
+    table == "[lints]" && /^[[:space:]]*workspace[[:space:]]*=[[:space:]]*true[[:space:]]*$/ { found = 1 }
+    END { exit !found }
+  ' "$manifest" ||
+    broken+=("$manifest: no [lints] with workspace = true, which every crate takes $why")
+  if [[ -f $crate/src/lib.rs ]]; then
+    crate_root=$crate/src/lib.rs
+  elif [[ -f $crate/src/main.rs ]]; then
+    crate_root=$crate/src/main.rs
+  else
+    broken+=("$crate: no src/lib.rs or src/main.rs, the root that holds #![forbid(unsafe_code)] $why")
+    continue
+  fi
+  awk '
+    /^[[:space:]]*#!\[/ { first = $0; gsub(/[[:space:]]/, "", first); exit }
+    END { exit first != "#![forbid(unsafe_code)]" }
+  ' "$crate_root" ||
+    broken+=("$crate_root: #![forbid(unsafe_code)] is not its first inner attribute, which every crate's root has $why")
+done
+
+((${#broken[@]} == 0)) || {
+  printf '%s\n' "${broken[@]}"
+  exit 1
+}

@@ -29,8 +29,8 @@
 # trap (bin/lib/guard.sh), the library's one EXIT trap that runs it (bin/lib/temp-files.sh), the
 # permission settings, the role prompts,
 # the ledger contract and the lifecycle table (lifecycle.json) the ledger holds events to, and the
-# Rust append that applies them: bin/lib/teamd.sh, which picks the binary bash runs, and the
-# sources of team-model, team-core, team-platform, team-platform-linux and teamd,
+# Rust append that applies them: bin/lib/teamd.sh, which picks the binary bash runs, bin/team,
+# which runs the team binary, and the sources of every crate,
 # data-check, the outbound content scanner (bin/lib/content-scan, its checks bin/lib/content-scan.sh,
 # its secret patterns bin/lib/content-patterns.json and the heartbeat's and uptime rounds' scan
 # bin/lib/alert-scan.sh), the records and code lists, the command
@@ -70,7 +70,8 @@ guardrails@own settings/[^/]*\.json
 guardrails@own (coordinator|assistant|assistant-read)\.settings\.json
 guardrails@own bin/lib/(team\.sh|guard\.sh|temp-files\.sh|platform\.sh|launch\.sh|github-login\.sh|ledger\.jq|messages\.jq|review-app|review-app-repos|worker-login|advisory-checks)
 guardrails@own bin/team-(next|catch-up|review-check|land)
+guardrails@own bin/team
 guardrails@own roles/.*
 guardrails@own (.*/)?(deny\.toml|rust-toolchain(\.toml)?|\.cargo/config(\.toml)?)
 guardrails@own bin/lib/teamd\.sh
-guardrails@own crates/(team-model|team-core|team-platform(-linux)?|teamd)/src/.*
+guardrails@own crates/[^/]+/src/.*

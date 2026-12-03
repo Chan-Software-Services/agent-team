@@ -1,0 +1,23 @@
+[package]
+name = "team-vcs"
+version = "0.1.0"
+description = "The agent team's Vcs port: pull requests, ancestry, the rate limit and the login, with a fake and a contract suite"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+contract-suite = ["dep:tempfile"]
+
+[dependencies]
+team-model = { path = "../team-model", version = "0.1.0" }
+serde.workspace = true
+tempfile = { workspace = true, optional = true }
+
+[dev-dependencies]
+team-vcs = { path = ".", version = "0.1.0", features = ["contract-suite"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

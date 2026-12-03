@@ -88,7 +88,7 @@ Act on each, then end the turn."
   stop -0
   assert_equal "$stderr" ""
   assert_equal "$(jq -r .reason <<<"$output")" "team-sweep found 1 thing to reconcile before this turn ends:
-activity: session-activity: session 77777777 has no startedAt in epoch milliseconds in the session list, which tells its running tool calls from an earlier process's, so no busy worker is found stalled: fix what session-activity names
+activity: session 77777777 has no startedAt in epoch milliseconds in the session list, which tells its running tool calls from an earlier process's, so no busy worker is found stalled: fix what teamd session activity names
 Act on each, then end the turn."
 }
 

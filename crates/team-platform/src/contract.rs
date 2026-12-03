@@ -8,15 +8,22 @@
 use std::env;
 use std::ffi::OsString;
 use std::fs;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
+use std::process::{self, Child, Command};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use team_model::error::{Class, Error, Reason};
+use team_model::error::{Class, Error, FileAction, Reason};
 use tempfile::TempDir;
 
-use crate::{Capabilities, Environment, Platform};
+use crate::socket::SOCKET_PATH_MAX;
+use crate::watch::DEFAULT_INTERVAL;
+use crate::{
+    AFTER_TERMINATE, Capabilities, Environment, Platform, ProcessSpec, ServiceSpec, ServiceStatus,
+    Signal, Stdio, UnixStream,
+};
 
 pub const CHILD_CASE: &str = "TEAM_PLATFORM_CONTRACT_CHILD";
 const CHILD_ROOT: &str = "TEAM_PLATFORM_CONTRACT_ROOT";
@@ -37,6 +44,7 @@ const TEAM_HOME_FIX: &str = "name its checkout there, relative to your home dire
 pub trait Subject {
     type Platform: Platform + Sync;
     fn platform(root: &Path, environment: Environment) -> Result<Self::Platform, Error>;
+    fn service_platform(root: &Path) -> Result<Self::Platform, String>;
 }
 
 #[macro_export]
@@ -115,6 +123,65 @@ macro_rules! contract_suite {
         #[test]
         fn capabilities_report_every_group() {
             $crate::contract::capabilities_report_every_group::<$subject>();
+        }
+
+        #[test]
+        fn a_spawned_tree_is_signalled_and_reaped_whole() {
+            $crate::contract::a_spawned_tree_is_signalled_and_reaped_whole::<$subject>();
+        }
+
+        #[test]
+        fn a_wait_past_its_timeout_leaves_the_child_running() {
+            $crate::contract::a_wait_past_its_timeout_leaves_the_child_running::<$subject>();
+        }
+
+        #[test]
+        fn a_finished_child_gives_its_captured_output_and_status() {
+            $crate::contract::a_finished_child_gives_its_captured_output_and_status::<$subject>();
+        }
+
+        #[test]
+        fn a_finish_past_its_limit_stops_the_child() {
+            $crate::contract::a_finish_past_its_limit_stops_the_child::<$subject>();
+        }
+
+        #[test]
+        fn a_finish_past_its_limit_kills_a_lingering_grandchild() {
+            $crate::contract::a_finish_past_its_limit_kills_a_lingering_grandchild::<$subject>();
+        }
+
+        #[test]
+        fn the_socket_names_its_peers_uid_and_pid() {
+            $crate::contract::the_socket_names_its_peers_uid_and_pid::<$subject>();
+        }
+
+        #[test]
+        fn a_socket_path_past_107_bytes_is_refused() {
+            $crate::contract::a_socket_path_past_107_bytes_is_refused::<$subject>();
+        }
+
+        #[test]
+        fn a_stale_socket_is_replaced_and_a_served_one_refused() {
+            $crate::contract::a_stale_socket_is_replaced_and_a_served_one_refused::<$subject>();
+        }
+
+        #[test]
+        fn a_watched_files_append_replace_and_removal_each_show_once() {
+            $crate::contract::a_watched_files_append_replace_and_removal_each_show_once::<
+                $subject,
+            >();
+        }
+
+        #[test]
+        fn a_service_name_is_checked_and_an_unknown_one_not_installed() {
+            $crate::contract::a_service_name_is_checked_and_an_unknown_one_not_installed::<
+                $subject,
+            >();
+        }
+
+        #[test]
+        fn an_installed_service_reads_back() {
+            $crate::contract::an_installed_service_reads_back::<$subject>();
         }
     };
 }
@@ -550,12 +617,470 @@ pub fn paths_follow_the_environment<S: Subject>() {
 pub fn capabilities_report_every_group<S: Subject>() {
     let root = root();
     let subject = platform::<S>(root.path());
+    let reported = subject.capabilities();
     assert_eq!(
-        subject.capabilities(),
+        reported,
         Capabilities {
-            advisory_locks: true,
-            durable_append: true,
-            atomic_replace: true,
+            service_survives_logout: reported.service_survives_logout,
+            ..Capabilities::ALL
         }
+    );
+}
+
+fn shell(script: &str, words: &[&OsString]) -> ProcessSpec {
+    let mut args = vec![
+        OsString::from("-c"),
+        OsString::from(script),
+        OsString::from("sh"),
+    ];
+    args.extend(words.iter().map(|word| (*word).clone()));
+    ProcessSpec::new("/bin/sh").args(args)
+}
+
+fn process_exists(pid: u32) -> bool {
+    Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stderr(process::Stdio::null())
+        .status()
+        .expect("kill -0 runs")
+        .success()
+}
+
+fn until<T>(what: &str, mut check: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + CHILD_PATIENCE;
+    loop {
+        if let Some(value) = check() {
+            return value;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{what} within {CHILD_PATIENCE:?}"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+pub fn a_spawned_tree_is_signalled_and_reaped_whole<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let record = root.path().join("grandchild");
+    let mut child = subject
+        .spawn(&shell(
+            "sleep 600 & echo $! > \"$1.part\" && mv \"$1.part\" \"$1\"; wait",
+            &[&record.clone().into_os_string()],
+        ))
+        .expect("the child spawns");
+    let grandchild: u32 = until("the grandchild's pid", || {
+        fs::read_to_string(&record)
+            .ok()
+            .and_then(|text| text.trim().parse().ok())
+    });
+    assert!(process_exists(grandchild), "the grandchild runs");
+    subject
+        .signal(&child, Signal::Kill)
+        .expect("the group is signalled");
+    let waited = subject
+        .wait(&mut child, CHILD_PATIENCE)
+        .expect("the wait")
+        .expect("the child ends within the wait");
+    assert_eq!(waited.signal(), Some(9));
+    let status = subject.reap(child).expect("the child is reaped");
+    assert_eq!(status.signal(), Some(9));
+    until("the grandchild gone", || {
+        (!process_exists(grandchild)).then_some(())
+    });
+}
+
+pub fn a_wait_past_its_timeout_leaves_the_child_running<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let mut child = subject
+        .spawn(&shell("exec sleep 600", &[]))
+        .expect("the child spawns");
+    let started = Instant::now();
+    let waited = subject.wait(&mut child, SHORT_WAIT).expect("the wait");
+    assert_eq!(waited, None);
+    assert!(
+        started.elapsed() >= SHORT_WAIT,
+        "the wait lasts its timeout"
+    );
+    assert!(process_exists(child.id()), "the child still runs");
+    subject
+        .signal(&child, Signal::Terminate)
+        .expect("the group is signalled");
+    let status = subject.reap(child).expect("the child is reaped");
+    assert_eq!(status.signal(), Some(15));
+
+    let mut ending = subject
+        .spawn(&shell("exit 3", &[]))
+        .expect("the child spawns");
+    let ended = subject
+        .wait(&mut ending, CHILD_PATIENCE)
+        .expect("the wait")
+        .expect("the child ends within the wait");
+    assert_eq!(ended.code(), Some(3));
+    assert_eq!(subject.reap(ending).expect("the reap").code(), Some(3));
+}
+
+fn captured(script: &str, words: &[&OsString]) -> ProcessSpec {
+    ProcessSpec {
+        stdout: Stdio::Capture,
+        stderr: Stdio::Capture,
+        ..shell(script, words)
+    }
+}
+
+pub fn a_finished_child_gives_its_captured_output_and_status<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let child = subject
+        .spawn(&captured("echo out; echo err >&2; exit 4", &[]))
+        .expect("the child spawns");
+    let finished = subject
+        .finish(child, Some(CHILD_PATIENCE))
+        .expect("the finish");
+    assert_eq!(finished.status.and_then(|status| status.code()), Some(4));
+    assert_eq!(finished.stdout, "out\n");
+    assert_eq!(finished.stderr, "err\n");
+
+    let child = subject
+        .spawn(&captured(
+            "i=0; while [ $i -lt 4000 ]; do echo 0123456789012345678901234567890123456789012345678; i=$((i+1)); done; echo done >&2",
+            &[],
+        ))
+        .expect("the child spawns");
+    let finished = subject.finish(child, None).expect("the finish");
+    assert_eq!(finished.status.and_then(|status| status.code()), Some(0));
+    assert_eq!(finished.stdout.len(), 4000 * 50);
+    assert_eq!(finished.stderr, "done\n");
+
+    let refused = subject
+        .spawn(&ProcessSpec {
+            stdin: Stdio::Capture,
+            ..shell("exit 0", &[])
+        })
+        .expect_err("a captured stdin");
+    assert!(
+        matches!(refused.reason, Reason::SpawnFailed { .. }),
+        "{refused}"
+    );
+}
+
+pub fn a_finish_past_its_limit_stops_the_child<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let child = subject
+        .spawn(&captured("echo started; exec sleep 600", &[]))
+        .expect("the child spawns");
+    let id = child.id();
+    let started = Instant::now();
+    let finished = subject.finish(child, Some(SHORT_WAIT)).expect("the finish");
+    assert_eq!(finished.status, None);
+    assert!(
+        started.elapsed() >= SHORT_WAIT,
+        "the finish lasts its limit"
+    );
+    assert!(
+        started.elapsed() < AFTER_TERMINATE,
+        "a child that ends on TERM is not waited for past it"
+    );
+    assert_eq!(finished.stdout, "started\n");
+    assert!(!process_exists(id), "the child is gone");
+}
+
+pub fn a_finish_past_its_limit_kills_a_lingering_grandchild<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let record = root.path().join("grandchild");
+    let child = subject
+        .spawn(&captured(
+            "trap '' TERM; sleep 600 & echo $! > \"$1.part\" && mv \"$1.part\" \"$1\"; echo started; wait",
+            &[&record.clone().into_os_string()],
+        ))
+        .expect("the child spawns");
+    let id = child.id();
+    let grandchild: u32 = until("the grandchild's pid", || {
+        fs::read_to_string(&record)
+            .ok()
+            .and_then(|text| text.trim().parse().ok())
+    });
+    let started = Instant::now();
+    let finished = subject.finish(child, Some(SHORT_WAIT)).expect("the finish");
+    assert_eq!(finished.status, None);
+    assert!(
+        started.elapsed() < AFTER_TERMINATE + CHILD_PATIENCE,
+        "the finish ends though the child ignores TERM"
+    );
+    assert_eq!(finished.stdout, "started\n");
+    assert!(!process_exists(id), "the child is gone");
+    until("the grandchild gone", || {
+        (!process_exists(grandchild)).then_some(())
+    });
+}
+
+fn runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .enable_time()
+        .build()
+        .expect("a tokio runtime")
+}
+
+fn mode(path: &Path) -> u32 {
+    fs::symlink_metadata(path)
+        .expect("the path's metadata")
+        .permissions()
+        .mode()
+        & 0o777
+}
+
+pub fn the_socket_names_its_peers_uid_and_pid<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let directory = subject.runtime_dir();
+    let path = directory.join("teamd-contract.sock");
+    let listener = subject.listen(&path).expect("the socket listens");
+    assert_eq!(listener.path(), path);
+    assert_eq!(mode(&directory), 0o700);
+    assert_eq!(mode(&path), 0o600);
+    let owner = fs::metadata(root.path())
+        .expect("the root's metadata")
+        .uid();
+    runtime().block_on(async {
+        let listener = listener.into_tokio().expect("a tokio listener");
+        let _client = UnixStream::connect(&path)
+            .await
+            .expect("the client connects");
+        let (server, _) = listener.accept().await.expect("the server accepts");
+        let peer = subject.peer(&server).expect("the peer's credentials");
+        assert_eq!(peer.uid, owner);
+        assert_eq!(peer.pid, Some(process::id()));
+    });
+}
+
+pub fn a_socket_path_past_107_bytes_is_refused<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let base = root.path().join("s");
+    let padding = (SOCKET_PATH_MAX + 1).saturating_sub(base.as_os_str().len());
+    let path = PathBuf::from(format!("{}{}", base.display(), "x".repeat(padding)));
+    assert_eq!(path.as_os_str().len(), SOCKET_PATH_MAX + 1);
+    let refused = subject.listen(&path).expect_err("a long path is refused");
+    assert_eq!(refused.class, Class::Unavailable);
+    assert_eq!(refused.reason, Reason::SocketPathTooLong(path.clone()));
+    assert_eq!(
+        refused.to_string(),
+        format!(
+            "the socket path {} is longer than a Unix socket takes (107 bytes)",
+            path.display()
+        )
+    );
+    assert!(!path.exists(), "nothing is bound");
+}
+
+pub fn a_stale_socket_is_replaced_and_a_served_one_refused<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let path = subject.runtime_dir().join("teamd-contract.sock");
+    drop(subject.listen(&path).expect("the first listener"));
+    assert!(path.exists(), "the stale socket file stays");
+    until("no process answers on the dropped socket", || {
+        std::os::unix::net::UnixStream::connect(&path)
+            .err()
+            .filter(|error| error.kind() == std::io::ErrorKind::ConnectionRefused)
+    });
+    let serving = subject.listen(&path).expect("a stale socket is replaced");
+    let refused = subject
+        .listen(&path)
+        .expect_err("a served socket is not replaced");
+    assert_eq!(refused.class, Class::Conflict);
+    assert_eq!(refused.reason, Reason::SocketServed(path.clone()));
+    drop(serving);
+
+    let plain = root.path().join("plain");
+    fs::write(&plain, "not a socket").expect("a plain file");
+    let refused = subject.listen(&plain).expect_err("a plain file is kept");
+    assert_eq!(refused.class, Class::Unavailable);
+    assert_eq!(
+        refused.reason,
+        Reason::PathUnavailable {
+            action: FileAction::Listen,
+            path: plain.clone(),
+            cause: "it is not a socket".to_owned(),
+        }
+    );
+    assert_eq!(
+        fs::read_to_string(&plain).expect("the plain file"),
+        "not a socket"
+    );
+}
+
+pub fn a_watched_files_append_replace_and_removal_each_show_once<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let file = root.path().join("outbox.jsonl");
+    let still = root.path().join("still.jsonl");
+    let absent = root.path().join("absent.jsonl");
+    fs::write(&file, "one\n").expect("the watched file");
+    fs::write(&still, "still\n").expect("the unchanged file");
+    let mut watch = subject
+        .watch(&[file.clone(), still.clone(), absent], DEFAULT_INTERVAL)
+        .expect("the watch");
+    assert_eq!(watch.interval(), DEFAULT_INTERVAL);
+    assert_eq!(watch.changes(), Vec::<PathBuf>::new());
+    subject.append_line(&file, b"two").expect("the append");
+    assert_eq!(watch.changes(), vec![file.clone()]);
+    assert_eq!(watch.changes(), Vec::<PathBuf>::new());
+    subject
+        .replace_atomically(&file, b"one\ntwo\n")
+        .expect("the replace");
+    assert_eq!(watch.changes(), vec![file.clone()]);
+    assert_eq!(watch.changes(), Vec::<PathBuf>::new());
+    fs::remove_file(&file).expect("the removal");
+    assert_eq!(watch.changes(), vec![file.clone()]);
+    assert_eq!(watch.changes(), Vec::<PathBuf>::new());
+}
+
+pub fn a_service_name_is_checked_and_an_unknown_one_not_installed<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    for name in ["", ".hidden", "../escape", "a b", "a/b"] {
+        let refused = subject
+            .service_status(name)
+            .expect_err("a bad name is refused");
+        assert_eq!(refused.class, Class::Refused);
+        assert_eq!(refused.reason, Reason::InvalidServiceName(name.to_owned()));
+        let refused = subject
+            .service_environment(name)
+            .expect_err("a bad name is refused");
+        assert_eq!(refused.reason, Reason::InvalidServiceName(name.to_owned()));
+    }
+    let name = "agent-team-contract-unknown";
+    assert_eq!(
+        subject.service_environment(name).expect("the environment"),
+        None
+    );
+    assert_eq!(
+        subject.service_status(name).expect("the status"),
+        ServiceStatus::NOT_INSTALLED
+    );
+    for refused in [
+        subject.service_start(name),
+        subject.service_stop(name),
+        subject.service_restart(name),
+    ] {
+        let refused = refused.expect_err("an unknown service is refused");
+        assert_eq!(refused.class, Class::Refused);
+        assert_eq!(refused.reason, Reason::ServiceNotInstalled(name.to_owned()));
+    }
+    subject
+        .service_uninstall(name)
+        .expect("uninstalling an unknown service does nothing");
+}
+
+struct Installed<'platform, P: Platform> {
+    platform: &'platform P,
+    name: String,
+}
+
+impl<P: Platform> Drop for Installed<'_, P> {
+    fn drop(&mut self) {
+        let _ = self.platform.service_uninstall(&self.name);
+    }
+}
+
+pub fn an_installed_service_reads_back<S: Subject>() {
+    let root = root();
+    let subject = match S::service_platform(root.path()) {
+        Ok(subject) => subject,
+        Err(reason) => {
+            eprintln!("skipped: {reason}");
+            return;
+        }
+    };
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("a clock after 1970")
+        .subsec_nanos();
+    let name = format!("agent-team-contract-{}-{nanos}", process::id());
+    assert_eq!(
+        subject.service_status(&name).expect("the status"),
+        ServiceStatus::NOT_INSTALLED
+    );
+    let spec = ServiceSpec {
+        name: name.clone(),
+        description: "agent-team's contract suite, 100% temporary".to_owned(),
+        program: PathBuf::from("/bin/sh"),
+        args: vec!["-c".to_owned(), "exec sleep 600".to_owned()],
+        environment: vec![
+            ("AGENT_TEAM_CONTRACT".to_owned(), "1".to_owned()),
+            (
+                "AGENT_TEAM_WORDS".to_owned(),
+                "a b \"c\" 100% $d \\e\tf".to_owned(),
+            ),
+        ],
+        working_directory: Some(root.path().to_path_buf()),
+    };
+    assert!(!subject.service_matches(&spec).expect("the match"));
+    assert_eq!(
+        subject.service_environment(&name).expect("the environment"),
+        None
+    );
+    subject.service_install(&spec).expect("the install");
+    let installed = Installed {
+        platform: &subject,
+        name: name.clone(),
+    };
+    assert!(subject.service_matches(&spec).expect("the match"));
+    assert_eq!(
+        subject.service_environment(&name).expect("the environment"),
+        Some(spec.environment.clone())
+    );
+    let changed = ServiceSpec {
+        environment: vec![("AGENT_TEAM_CONTRACT".to_owned(), "2".to_owned())],
+        ..spec.clone()
+    };
+    assert!(!subject.service_matches(&changed).expect("the match"));
+    let status = subject.service_status(&name).expect("the status");
+    assert_eq!(
+        status,
+        ServiceStatus {
+            installed: true,
+            ..ServiceStatus::NOT_INSTALLED
+        }
+    );
+    let before = SystemTime::now() - Duration::from_secs(2);
+    subject.service_start(&name).expect("the start");
+    let started = subject.service_status(&name).expect("the status");
+    assert!(started.installed && started.active, "{started:?}");
+    assert!(started.main_pid.is_some(), "{started:?}");
+    assert!(
+        started.since.is_some_and(|since| since >= before),
+        "{started:?}"
+    );
+    subject.service_restart(&name).expect("the restart");
+    let restarted = subject.service_status(&name).expect("the status");
+    assert!(
+        restarted.active && restarted.main_pid.is_some(),
+        "{restarted:?}"
+    );
+    subject.service_stop(&name).expect("the stop");
+    let stopped = subject.service_status(&name).expect("the status");
+    assert_eq!(
+        stopped,
+        ServiceStatus {
+            installed: true,
+            ..ServiceStatus::NOT_INSTALLED
+        }
+    );
+    drop(installed);
+    assert_eq!(
+        subject.service_status(&name).expect("the status"),
+        ServiceStatus::NOT_INSTALLED
+    );
+    assert!(!subject.service_matches(&spec).expect("the match"));
+    assert_eq!(
+        subject.service_environment(&name).expect("the environment"),
+        None
     );
 }

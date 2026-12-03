@@ -2,6 +2,7 @@ use std::fmt;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::authority::{Principal, Verb};
 use crate::ids::Adapter;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -82,9 +83,101 @@ pub enum Reason {
     EventRefused(Vec<String>),
     LifecycleRefused(Vec<String>),
     LedgerLockHeld(Option<Duration>),
+    CallerGone,
     LedgerTorn(u64),
     LedgerUnwritable(PathBuf),
     NoPlatformAdapter(String),
+    NotBuiltYet(String),
+    VerbNotGranted {
+        principal: Principal,
+        verb: Verb,
+    },
+    TeamdNotRunning(PathBuf),
+    TeamdAlreadyServes {
+        home: PathBuf,
+        pid: String,
+    },
+    MachineFenced {
+        machine: String,
+        since: String,
+    },
+    PeerNotTeamdUser(String),
+    TeamdServesOtherHome {
+        socket: PathBuf,
+        serves: PathBuf,
+        home: PathBuf,
+    },
+    TeamdUnreachable {
+        socket: PathBuf,
+        cause: String,
+    },
+    TeamdAnswerUnreadable {
+        socket: PathBuf,
+        problem: String,
+    },
+    Remote {
+        id: String,
+        message: String,
+    },
+    SocketPathTooLong(PathBuf),
+    SocketServed(PathBuf),
+    PeerUnreadable(String),
+    NoSuchRoute {
+        method: String,
+        path: String,
+    },
+    RequestUnreadable(String),
+    RuntimeFailed(String),
+    SpawnFailed {
+        program: PathBuf,
+        cause: String,
+    },
+    SignalFailed {
+        group: u32,
+        signal: String,
+        cause: String,
+    },
+    WaitFailed {
+        pid: u32,
+        cause: String,
+    },
+    InvalidServiceName(String),
+    ServiceNotInstalled(String),
+    ServiceCommandFailed {
+        command: String,
+        cause: String,
+    },
+    UnitPathUnwritable(PathBuf),
+    InvalidVariableName(String),
+    PromptAfterManyValuedOption,
+    LaunchDirectoryMissing(PathBuf),
+    NoSuchSession(String),
+    NoLiveProcess(String),
+    SendFailed {
+        socket: PathBuf,
+        cause: String,
+    },
+    SessionListNotJson {
+        from: String,
+        cause: String,
+    },
+    SessionListNotArray(String),
+    NoStartedAt(String),
+    NotAPrUrl(String),
+    NoPr(String),
+    CommandTimedOut {
+        command: String,
+        limit: Duration,
+    },
+    CommandFailed {
+        command: String,
+        cause: String,
+    },
+    UnreadableAnswer {
+        command: String,
+        cause: String,
+    },
+    InvalidWorkerLogin(PathBuf),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -94,6 +187,8 @@ pub enum FileAction {
     Read,
     Replace,
     CreateDirectory,
+    Listen,
+    Remove,
 }
 
 impl fmt::Display for FileAction {
@@ -104,6 +199,8 @@ impl fmt::Display for FileAction {
             FileAction::Read => "read",
             FileAction::Replace => "replace",
             FileAction::CreateDirectory => "create the directory",
+            FileAction::Listen => "listen on",
+            FileAction::Remove => "remove",
         })
     }
 }
@@ -119,6 +216,87 @@ impl fmt::Display for Wait {
             write!(formatter, "{}s", self.0.as_secs())
         } else {
             write!(formatter, "{}ms", self.0.as_millis())
+        }
+    }
+}
+
+impl Reason {
+    #[must_use]
+    pub fn id(&self) -> &str {
+        match self {
+            Reason::InvalidTaskId(..) => "invalid_task_id",
+            Reason::InvalidTicketNumber(..) => "invalid_ticket_number",
+            Reason::InvalidAskId(..) => "invalid_ask_id",
+            Reason::InvalidParkId(..) => "invalid_park_id",
+            Reason::InvalidHandoffId(..) => "invalid_handoff_id",
+            Reason::InvalidTs(..) => "invalid_ts",
+            Reason::UnknownAdapter(..) => "unknown_adapter",
+            Reason::InvalidExternalId { .. } => "invalid_external_id",
+            Reason::NotADoor(..) => "not_a_door",
+            Reason::NewerSchema { .. } => "newer_schema",
+            Reason::UnreadableLine { .. } => "unreadable_line",
+            Reason::HomeUnset => "home_unset",
+            Reason::TeamHomeUnnamed => "team_home_unnamed",
+            Reason::TeamHomeSettingEmpty => "team_home_setting_empty",
+            Reason::TeamHomeNotADirectory(..) => "team_home_not_a_directory",
+            Reason::MachineUnnamed => "machine_unnamed",
+            Reason::InvalidMachineName(..) => "invalid_machine_name",
+            Reason::LockWaitExpired { .. } => "lock_wait_expired",
+            Reason::PathUnavailable { .. } => "path_unavailable",
+            Reason::LineHoldsNewline(..) => "line_holds_newline",
+            Reason::OutsideFakeRoot { .. } => "outside_fake_root",
+            Reason::UnknownTimeZone(..) => "unknown_time_zone",
+            Reason::InvalidScheduleTime(..) => "invalid_schedule_time",
+            Reason::EmptySchedule => "empty_schedule",
+            Reason::EffectDoneAlready(..) => "effect_done_already",
+            Reason::EffectNoClaimStanding(..) => "effect_no_claim_standing",
+            Reason::NotAJsonObject(..) => "not_a_json_object",
+            Reason::NotOneJsonObject(..) => "not_one_json_object",
+            Reason::EventRefused(..) => "event_refused",
+            Reason::LifecycleRefused(..) => "lifecycle_refused",
+            Reason::LedgerLockHeld(..) => "ledger_lock_held",
+            Reason::CallerGone => "caller_gone",
+            Reason::LedgerTorn(..) => "ledger_torn",
+            Reason::LedgerUnwritable(..) => "ledger_unwritable",
+            Reason::NoPlatformAdapter(..) => "no_platform_adapter",
+            Reason::NotBuiltYet(..) => "not_built_yet",
+            Reason::VerbNotGranted { .. } => "verb_not_granted",
+            Reason::TeamdNotRunning(..) => "teamd_not_running",
+            Reason::TeamdAlreadyServes { .. } => "teamd_already_serves",
+            Reason::MachineFenced { .. } => "machine_fenced",
+            Reason::PeerNotTeamdUser(..) => "peer_not_teamd_user",
+            Reason::TeamdServesOtherHome { .. } => "teamd_serves_other_home",
+            Reason::TeamdUnreachable { .. } => "teamd_unreachable",
+            Reason::TeamdAnswerUnreadable { .. } => "teamd_answer_unreadable",
+            Reason::Remote { id, .. } => id,
+            Reason::SocketPathTooLong(..) => "socket_path_too_long",
+            Reason::SocketServed(..) => "socket_served",
+            Reason::PeerUnreadable(..) => "peer_unreadable",
+            Reason::NoSuchRoute { .. } => "no_such_route",
+            Reason::RequestUnreadable(..) => "request_unreadable",
+            Reason::RuntimeFailed(..) => "runtime_failed",
+            Reason::SpawnFailed { .. } => "spawn_failed",
+            Reason::SignalFailed { .. } => "signal_failed",
+            Reason::WaitFailed { .. } => "wait_failed",
+            Reason::InvalidServiceName(..) => "invalid_service_name",
+            Reason::ServiceNotInstalled(..) => "service_not_installed",
+            Reason::ServiceCommandFailed { .. } => "service_command_failed",
+            Reason::UnitPathUnwritable(..) => "unit_path_unwritable",
+            Reason::InvalidVariableName(..) => "invalid_variable_name",
+            Reason::PromptAfterManyValuedOption => "prompt_after_many_valued_option",
+            Reason::LaunchDirectoryMissing(..) => "launch_directory_missing",
+            Reason::NoSuchSession(..) => "no_such_session",
+            Reason::NoLiveProcess(..) => "no_live_process",
+            Reason::SendFailed { .. } => "send_failed",
+            Reason::SessionListNotJson { .. } => "session_list_not_json",
+            Reason::SessionListNotArray(..) => "session_list_not_array",
+            Reason::NoStartedAt(..) => "no_started_at",
+            Reason::NotAPrUrl(..) => "not_a_pr_url",
+            Reason::NoPr(..) => "no_pr",
+            Reason::CommandTimedOut { .. } => "command_timed_out",
+            Reason::CommandFailed { .. } => "command_failed",
+            Reason::UnreadableAnswer { .. } => "unreadable_answer",
+            Reason::InvalidWorkerLogin(..) => "invalid_worker_login",
         }
     }
 }
@@ -262,6 +440,9 @@ impl fmt::Display for Reason {
                 Wait(*wait)
             ),
             Reason::LedgerLockHeld(None) => formatter.write_str("could not take the ledger's lock"),
+            Reason::CallerGone => formatter.write_str(
+                "the caller hung up before the ledger's lock was taken, so nothing was appended",
+            ),
             Reason::LedgerTorn(byte) => write!(
                 formatter,
                 "the ledger's last line is torn at byte {byte}: append nothing until it is mended by hand"
@@ -274,6 +455,159 @@ impl fmt::Display for Reason {
             Reason::NoPlatformAdapter(os) => {
                 write!(formatter, "no platform adapter for {os} until step 7")
             }
+            Reason::NotBuiltYet(command) => {
+                write!(formatter, "{command} is not built yet")
+            }
+            Reason::VerbNotGranted { principal, verb } => {
+                write!(formatter, "{principal} may not call {verb}")
+            }
+            Reason::TeamdNotRunning(home) => write!(
+                formatter,
+                "teamd is not running for {}: teamd service start, or team-timers enable to install it",
+                home.display()
+            ),
+            Reason::TeamdAlreadyServes { home, pid } => write!(
+                formatter,
+                "another teamd serves {} (pid {pid})",
+                home.display()
+            ),
+            Reason::MachineFenced { machine, since } => write!(
+                formatter,
+                "{machine} is fenced since {since}: teamd appends nothing until a take clears the fence"
+            ),
+            Reason::PeerNotTeamdUser(user) => {
+                write!(formatter, "the teamd API answers only {user}")
+            }
+            Reason::TeamdServesOtherHome {
+                socket,
+                serves,
+                home,
+            } => write!(
+                formatter,
+                "the teamd at {} serves {}, not {}",
+                socket.display(),
+                serves.display(),
+                home.display()
+            ),
+            Reason::TeamdUnreachable { socket, cause } => {
+                write!(
+                    formatter,
+                    "could not reach the teamd at {}: {cause}",
+                    socket.display()
+                )
+            }
+            Reason::TeamdAnswerUnreadable { socket, problem } => write!(
+                formatter,
+                "the teamd at {} answered what this client cannot read: {problem}",
+                socket.display()
+            ),
+            Reason::Remote { message, .. } => formatter.write_str(message),
+            Reason::SocketPathTooLong(path) => write!(
+                formatter,
+                "the socket path {} is longer than a Unix socket takes (107 bytes)",
+                path.display()
+            ),
+            Reason::SocketServed(path) => write!(
+                formatter,
+                "a process already answers on the socket {}",
+                path.display()
+            ),
+            Reason::PeerUnreadable(cause) => write!(
+                formatter,
+                "could not read the socket peer's credentials: {cause}"
+            ),
+            Reason::NoSuchRoute { method, path } => {
+                write!(formatter, "the teamd API has no {method} {path}")
+            }
+            Reason::RequestUnreadable(problem) => {
+                write!(
+                    formatter,
+                    "the teamd API could not read the request: {problem}"
+                )
+            }
+            Reason::RuntimeFailed(cause) => write!(formatter, "teamd's runtime failed: {cause}"),
+            Reason::SpawnFailed { program, cause } => {
+                write!(formatter, "could not start {}: {cause}", program.display())
+            }
+            Reason::SignalFailed {
+                group,
+                signal,
+                cause,
+            } => write!(
+                formatter,
+                "could not send SIG{signal} to process group {group}: {cause}"
+            ),
+            Reason::WaitFailed { pid, cause } => {
+                write!(formatter, "could not wait for process {pid}: {cause}")
+            }
+            Reason::InvalidServiceName(name) => write!(
+                formatter,
+                "'{name}' is not a service name, which is letters, digits, '-', '_' and '.', not starting with '.'"
+            ),
+            Reason::ServiceNotInstalled(name) => {
+                write!(formatter, "no service named {name} is installed")
+            }
+            Reason::ServiceCommandFailed { command, cause } => {
+                write!(formatter, "{command} failed: {cause}")
+            }
+            Reason::UnitPathUnwritable(path) => write!(
+                formatter,
+                "the path {} cannot go in a unit file, which takes an absolute UTF-8 path with no control character and no trailing space or backslash",
+                path.display()
+            ),
+            Reason::InvalidVariableName(name) => write!(
+                formatter,
+                "'{name}' is not an environment variable name, which is letters, digits and '_', not starting with a digit"
+            ),
+            Reason::PromptAfterManyValuedOption => write!(
+                formatter,
+                "--mcp-config and --tools may not come right before the prompt"
+            ),
+            Reason::LaunchDirectoryMissing(directory) => write!(
+                formatter,
+                "cannot launch a session in {}: it is not a directory",
+                directory.display()
+            ),
+            Reason::NoSuchSession(id) => {
+                write!(formatter, "no session {id} is in the session list")
+            }
+            Reason::NoLiveProcess(name) => {
+                write!(formatter, "{name} has no live process to send to")
+            }
+            Reason::SendFailed { socket, cause } => write!(
+                formatter,
+                "cannot send to the session's socket {}: {cause}",
+                socket.display()
+            ),
+            Reason::SessionListNotJson { from, cause } => {
+                write!(formatter, "the session list {from} is not JSON: {cause}")
+            }
+            Reason::SessionListNotArray(from) => {
+                write!(formatter, "the session list {from} is not a JSON array")
+            }
+            Reason::NoStartedAt(session) => write!(
+                formatter,
+                "session {session} has no startedAt in epoch milliseconds in the session list, which tells its running tool calls from an earlier process's"
+            ),
+            Reason::NotAPrUrl(url) => write!(
+                formatter,
+                "'{url}' is not a PR's URL, which looks like https://github.com/<owner>/<name>/pull/<number>"
+            ),
+            Reason::NoPr(url) => write!(formatter, "no PR {url} on GitHub"),
+            Reason::CommandTimedOut { command, limit } => {
+                write!(formatter, "{command} did not end within {}", Wait(*limit))
+            }
+            Reason::CommandFailed { command, cause } => {
+                write!(formatter, "{command} failed: {cause}")
+            }
+            Reason::UnreadableAnswer { command, cause } => {
+                write!(formatter, "{command} answered what cannot be read: {cause}")
+            }
+            Reason::InvalidWorkerLogin(path) => write!(
+                formatter,
+                "{} is not one login=<a GitHub login> line",
+                path.display()
+            ),
         }
     }
 }
@@ -335,11 +669,23 @@ mod tests {
             FileAction::Read,
             FileAction::Replace,
             FileAction::CreateDirectory,
+            FileAction::Listen,
+            FileAction::Remove,
         ]
         .iter()
         .map(ToString::to_string)
         .collect();
-        assert_eq!(words, ["lock", "read", "replace", "create the directory"]);
+        assert_eq!(
+            words,
+            [
+                "lock",
+                "read",
+                "replace",
+                "create the directory",
+                "listen on",
+                "remove"
+            ]
+        );
     }
 
     #[test]
@@ -543,6 +889,10 @@ mod tests {
                 "could not take the ledger's lock",
             ),
             (
+                Reason::CallerGone,
+                "the caller hung up before the ledger's lock was taken, so nothing was appended",
+            ),
+            (
                 Reason::LedgerTorn(812),
                 "the ledger's last line is torn at byte 812: append nothing until it is mended by hand",
             ),
@@ -554,9 +904,229 @@ mod tests {
                 Reason::NoPlatformAdapter("macos".to_owned()),
                 "no platform adapter for macos until step 7",
             ),
+            (
+                Reason::NotBuiltYet("team mcp".to_owned()),
+                "team mcp is not built yet",
+            ),
+            (
+                Reason::VerbNotGranted {
+                    principal: Principal::Door,
+                    verb: Verb::Append,
+                },
+                "a door may not call append",
+            ),
+            (
+                Reason::TeamdNotRunning(PathBuf::from("/h/records")),
+                "teamd is not running for /h/records: teamd service start, or team-timers enable to install it",
+            ),
+            (
+                Reason::TeamdAlreadyServes {
+                    home: PathBuf::from("/h/records"),
+                    pid: "4242".to_owned(),
+                },
+                "another teamd serves /h/records (pid 4242)",
+            ),
+            (
+                Reason::MachineFenced {
+                    machine: "laptop".to_owned(),
+                    since: "2026-12-01T00:00:00Z".to_owned(),
+                },
+                "laptop is fenced since 2026-12-01T00:00:00Z: teamd appends nothing until a take clears the fence",
+            ),
+            (
+                Reason::PeerNotTeamdUser("daniel".to_owned()),
+                "the teamd API answers only daniel",
+            ),
+            (
+                Reason::TeamdServesOtherHome {
+                    socket: PathBuf::from("/run/agent-team/teamd-0123456789ab.sock"),
+                    serves: PathBuf::from("/h/other"),
+                    home: PathBuf::from("/h/records"),
+                },
+                "the teamd at /run/agent-team/teamd-0123456789ab.sock serves /h/other, not /h/records",
+            ),
+            (
+                Reason::TeamdUnreachable {
+                    socket: PathBuf::from("/r/teamd.sock"),
+                    cause: "permission denied".to_owned(),
+                },
+                "could not reach the teamd at /r/teamd.sock: permission denied",
+            ),
+            (
+                Reason::TeamdAnswerUnreadable {
+                    socket: PathBuf::from("/r/teamd.sock"),
+                    problem: "not JSON".to_owned(),
+                },
+                "the teamd at /r/teamd.sock answered what this client cannot read: not JSON",
+            ),
+            (
+                Reason::Remote {
+                    id: "a_newer_teamds_reason".to_owned(),
+                    message: "words a newer teamd says".to_owned(),
+                },
+                "words a newer teamd says",
+            ),
+            (
+                Reason::SocketPathTooLong(PathBuf::from("/run/user/1000/agent-team/teamd.sock")),
+                "the socket path /run/user/1000/agent-team/teamd.sock is longer than a Unix socket takes (107 bytes)",
+            ),
+            (
+                Reason::SocketServed(PathBuf::from("/run/user/1000/agent-team/teamd.sock")),
+                "a process already answers on the socket /run/user/1000/agent-team/teamd.sock",
+            ),
+            (
+                Reason::PeerUnreadable("Bad file descriptor (os error 9)".to_owned()),
+                "could not read the socket peer's credentials: Bad file descriptor (os error 9)",
+            ),
+            (
+                Reason::NoSuchRoute {
+                    method: "DELETE".to_owned(),
+                    path: "/v1/ledger".to_owned(),
+                },
+                "the teamd API has no DELETE /v1/ledger",
+            ),
+            (
+                Reason::RequestUnreadable("missing field `writer`".to_owned()),
+                "the teamd API could not read the request: missing field `writer`",
+            ),
+            (
+                Reason::RuntimeFailed("task panicked".to_owned()),
+                "teamd's runtime failed: task panicked",
+            ),
+            (
+                Reason::SpawnFailed {
+                    program: PathBuf::from("/usr/bin/claude"),
+                    cause: "No such file or directory (os error 2)".to_owned(),
+                },
+                "could not start /usr/bin/claude: No such file or directory (os error 2)",
+            ),
+            (
+                Reason::SignalFailed {
+                    group: 4242,
+                    signal: "TERM".to_owned(),
+                    cause: "Operation not permitted (os error 1)".to_owned(),
+                },
+                "could not send SIGTERM to process group 4242: Operation not permitted (os error 1)",
+            ),
+            (
+                Reason::WaitFailed {
+                    pid: 4242,
+                    cause: "No child processes (os error 10)".to_owned(),
+                },
+                "could not wait for process 4242: No child processes (os error 10)",
+            ),
+            (
+                Reason::InvalidServiceName("../x".to_owned()),
+                "'../x' is not a service name, which is letters, digits, '-', '_' and '.', not starting with '.'",
+            ),
+            (
+                Reason::ServiceNotInstalled("agent-team".to_owned()),
+                "no service named agent-team is installed",
+            ),
+            (
+                Reason::ServiceCommandFailed {
+                    command: "systemctl --user start agent-team".to_owned(),
+                    cause: "Failed to connect to bus: No medium found".to_owned(),
+                },
+                "systemctl --user start agent-team failed: Failed to connect to bus: No medium found",
+            ),
+            (
+                Reason::UnitPathUnwritable(PathBuf::from("opt/teamd")),
+                "the path opt/teamd cannot go in a unit file, which takes an absolute UTF-8 path with no control character and no trailing space or backslash",
+            ),
+            (
+                Reason::InvalidVariableName("TEAM-HOME".to_owned()),
+                "'TEAM-HOME' is not an environment variable name, which is letters, digits and '_', not starting with a digit",
+            ),
+            (
+                Reason::PromptAfterManyValuedOption,
+                "--mcp-config and --tools may not come right before the prompt",
+            ),
+            (
+                Reason::LaunchDirectoryMissing(PathBuf::from("/srv/gone")),
+                "cannot launch a session in /srv/gone: it is not a directory",
+            ),
+            (
+                Reason::NoSuchSession("4d5e6f70".to_owned()),
+                "no session 4d5e6f70 is in the session list",
+            ),
+            (
+                Reason::NoLiveProcess("T7-builder".to_owned()),
+                "T7-builder has no live process to send to",
+            ),
+            (
+                Reason::SendFailed {
+                    socket: PathBuf::from("/run/user/1000/cc-socks/41.sock"),
+                    cause: "Connection refused (os error 111)".to_owned(),
+                },
+                "cannot send to the session's socket /run/user/1000/cc-socks/41.sock: Connection refused (os error 111)",
+            ),
+            (
+                Reason::SessionListNotJson {
+                    from: "on stdin".to_owned(),
+                    cause: "EOF while parsing a value at line 1 column 0".to_owned(),
+                },
+                "the session list on stdin is not JSON: EOF while parsing a value at line 1 column 0",
+            ),
+            (
+                Reason::SessionListNotArray("on stdin".to_owned()),
+                "the session list on stdin is not a JSON array",
+            ),
+            (
+                Reason::NoStartedAt("77777777".to_owned()),
+                "session 77777777 has no startedAt in epoch milliseconds in the session list, which tells its running tool calls from an earlier process's",
+            ),
+            (
+                Reason::NotAPrUrl("https://github.com/o/r/issues/1".to_owned()),
+                "'https://github.com/o/r/issues/1' is not a PR's URL, which looks like https://github.com/<owner>/<name>/pull/<number>",
+            ),
+            (
+                Reason::NoPr("https://github.com/o/r/pull/1".to_owned()),
+                "no PR https://github.com/o/r/pull/1 on GitHub",
+            ),
+            (
+                Reason::CommandTimedOut {
+                    command: "gh api rate_limit".to_owned(),
+                    limit: Duration::from_secs(20),
+                },
+                "gh api rate_limit did not end within 20s",
+            ),
+            (
+                Reason::CommandFailed {
+                    command: "gh api user".to_owned(),
+                    cause: "gh: Server Error (HTTP 502)".to_owned(),
+                },
+                "gh api user failed: gh: Server Error (HTTP 502)",
+            ),
+            (
+                Reason::UnreadableAnswer {
+                    command: "gh api user".to_owned(),
+                    cause: "missing field `login`".to_owned(),
+                },
+                "gh api user answered what cannot be read: missing field `login`",
+            ),
+            (
+                Reason::InvalidWorkerLogin(PathBuf::from("/code/bin/lib/worker-login")),
+                "/code/bin/lib/worker-login is not one login=<a GitHub login> line",
+            ),
         ];
-        for (reason, words) in cases {
-            assert_eq!(reason.to_string(), words);
+        let mut ids = std::collections::BTreeMap::new();
+        for (reason, words) in &cases {
+            assert_eq!(reason.to_string(), *words);
+            let id = reason.id();
+            assert!(
+                !id.is_empty()
+                    && id
+                        .bytes()
+                        .all(|byte| byte.is_ascii_lowercase() || byte == b'_'),
+                "{id} is not a snake_case reason id"
+            );
+            let variant = std::mem::discriminant(reason);
+            assert_eq!(
+                *ids.entry(id.to_owned()).or_insert(variant),
+                variant,
+                "two reasons share the id {id}"
+            );
         }
     }
 }

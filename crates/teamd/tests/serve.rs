@@ -1,0 +1,692 @@
+#![cfg(test)]
+#![cfg(target_os = "linux")]
+
+use std::fs;
+use std::io::{Read, Write};
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Output, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use team_api::client::Client;
+use team_api::wire::{AppendRequest, Fenced, ReplayStatus, canonical_home, socket_path};
+use team_model::chain;
+use team_model::error::{Class, Error};
+use team_model::upcast::CURRENT_VERSION;
+
+const FIXTURE: &str = include_str!("../../../tests/fixtures/fold/ledger.jsonl");
+const RAN: &str = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"ran","id":"a1","exit":0}"#;
+const QUEUED: &str = r#"{"ts":"2026-12-01T00:00:01Z","task":"T2","event":"queued","url":"https://github.com/o/r/pull/1","head":"abc"}"#;
+const NEWER: &str = r#"{"ts":"2026-12-01T00:00:01Z","task":"T1","event":"thread","v":2}"#;
+const SAFETY_IDLE: &str = "60";
+const START_WAIT: Duration = Duration::from_secs(20);
+const END_WAIT: Duration = Duration::from_secs(20);
+
+static HOMES: AtomicUsize = AtomicUsize::new(0);
+
+struct Home {
+    root: PathBuf,
+    runtime: PathBuf,
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        let _ignored = fs::remove_dir_all(&self.root);
+        let _ignored = fs::remove_dir_all(&self.runtime);
+    }
+}
+
+impl Home {
+    fn new() -> Home {
+        let number = HOMES.fetch_add(1, Ordering::SeqCst);
+        let name = format!("teamd-serve-{}-{number}", std::process::id());
+        let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(&name);
+        let runtime = std::env::temp_dir().join(&name);
+        let _ignored = fs::remove_dir_all(&root);
+        let _ignored = fs::remove_dir_all(&runtime);
+        fs::create_dir_all(root.join("records")).expect("the team home");
+        fs::create_dir_all(&runtime).expect("the runtime directory");
+        Home { root, runtime }
+    }
+
+    fn records(&self) -> PathBuf {
+        self.root.join("records")
+    }
+
+    fn ledger(&self) -> PathBuf {
+        self.records().join("ledger.jsonl")
+    }
+
+    fn text(&self) -> String {
+        fs::read_to_string(self.ledger()).unwrap_or_default()
+    }
+
+    fn state(&self) -> PathBuf {
+        self.root.join(".local/state/agent-team")
+    }
+
+    fn agent_runtime(&self) -> PathBuf {
+        self.runtime.join("agent-team")
+    }
+
+    fn socket(&self) -> PathBuf {
+        socket_path(&self.agent_runtime(), &self.records()).expect("the socket path")
+    }
+
+    fn name_machine(&self, name: &str) {
+        let config = self.root.join(".config/agent-team");
+        fs::create_dir_all(&config).expect("the config directory");
+        fs::write(config.join("machine"), format!("{name}\n")).expect("the machine");
+    }
+
+    fn fence(&self, since: &str) {
+        fs::create_dir_all(self.state()).expect("the state directory");
+        fs::write(
+            self.state().join("fenced"),
+            json!({"since": since, "holder": "box-2", "epoch": 4}).to_string(),
+        )
+        .expect("the fence");
+    }
+
+    fn command(&self, arguments: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_teamd"));
+        command
+            .args(arguments)
+            .env_clear()
+            .env("HOME", &self.root)
+            .env("TEAM_HOME", self.records())
+            .env("XDG_RUNTIME_DIR", &self.runtime)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        command
+    }
+
+    fn serve(&self, idle_exit: &str) -> Child {
+        self.command(&["serve", "--idle-exit", idle_exit])
+            .stdin(Stdio::null())
+            .spawn()
+            .expect("teamd serve starts")
+    }
+
+    fn connect(&self, service: &mut Child) -> Client {
+        let started = Instant::now();
+        loop {
+            match Client::connect(&self.agent_runtime(), &self.records()) {
+                Ok(client) => return client,
+                Err(error) => {
+                    if let Some(status) = service.try_wait().expect("the service's state") {
+                        panic!(
+                            "teamd serve ended with {status} before answering: {}",
+                            said(&finish(service)).2
+                        );
+                    }
+                    assert!(
+                        started.elapsed() < START_WAIT,
+                        "teamd serve did not answer: {error}"
+                    );
+                    thread::sleep(Duration::from_millis(20));
+                }
+            }
+        }
+    }
+
+    fn one_shot(&self, arguments: &[&str], stdin: &str) -> Output {
+        let mut child = self.command(arguments).spawn().expect("teamd runs");
+        child
+            .stdin
+            .take()
+            .expect("its stdin")
+            .write_all(stdin.as_bytes())
+            .expect("the input is written");
+        child.wait_with_output().expect("teamd ends")
+    }
+
+    fn append_outside(&self, event: &str) {
+        let text = self.text();
+        let mut object: serde_json::Map<String, Value> =
+            serde_json::from_str(event).expect("an event");
+        object.insert("v".to_owned(), Value::from(CURRENT_VERSION));
+        object.insert("prev".to_owned(), Value::from(chain::prev(text.as_bytes())));
+        let mut file = fs::OpenOptions::new()
+            .append(true)
+            .open(self.ledger())
+            .expect("the ledger opens");
+        writeln!(file, "{}", Value::Object(object)).expect("the outside line is written");
+    }
+
+    fn log(&self) -> String {
+        let directory = self.state().join("teamd");
+        let mut text = String::new();
+        for entry in fs::read_dir(&directory).expect("the log directory") {
+            let path = entry.expect("a log file").path();
+            let name = path.file_name().expect("a name").to_string_lossy();
+            assert!(name.starts_with("teamd.log."), "{name}");
+            text.push_str(&fs::read_to_string(&path).expect("the log reads"));
+        }
+        text
+    }
+
+    fn raw(&self, request: &str) -> (u16, Value) {
+        let mut stream = UnixStream::connect(self.socket()).expect("the socket answers");
+        stream
+            .write_all(request.as_bytes())
+            .expect("the request is written");
+        let mut answer = String::new();
+        stream
+            .read_to_string(&mut answer)
+            .expect("the answer reads");
+        let status = answer
+            .split(' ')
+            .nth(1)
+            .and_then(|code| code.parse().ok())
+            .expect("an HTTP status");
+        let body = answer.split("\r\n\r\n").nth(1).expect("a body");
+        (status, serde_json::from_str(body).expect("a JSON body"))
+    }
+}
+
+fn wait_for(service: &mut Child, limit: Duration) -> ExitStatus {
+    let started = Instant::now();
+    loop {
+        if let Some(status) = service.try_wait().expect("the service's state") {
+            return status;
+        }
+        if started.elapsed() > limit {
+            let _ignored = service.kill();
+            panic!("teamd serve did not end within {limit:?}");
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn finish(service: &mut Child) -> Output {
+    wait_for(service, END_WAIT);
+    let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
+    if let Some(mut out) = service.stdout.take() {
+        out.read_to_end(&mut stdout).expect("stdout reads");
+    }
+    if let Some(mut err) = service.stderr.take() {
+        err.read_to_end(&mut stderr).expect("stderr reads");
+    }
+    Output {
+        status: service.wait().expect("the service ended"),
+        stdout,
+        stderr,
+    }
+}
+
+fn terminate(service: &mut Child) -> Output {
+    let status = Command::new("kill")
+        .args(["-TERM", &service.id().to_string()])
+        .status()
+        .expect("kill runs");
+    assert!(status.success());
+    finish(service)
+}
+
+fn said(output: &Output) -> (Option<i32>, String, String) {
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+fn append(event: &str, key: Option<&str>) -> AppendRequest {
+    let writer = if event == QUEUED {
+        "team-merge"
+    } else {
+        "team-run-approved"
+    };
+    AppendRequest {
+        writer: writer.to_owned(),
+        event: serde_json::from_str(event).expect("a JSON event"),
+        wait_seconds: Some(5),
+        key: key.map(str::to_owned),
+    }
+}
+
+fn replay_check(home: &Home, file: &Path) -> Value {
+    let output = home.one_shot(&["ledger", "replay-check", &file.to_string_lossy()], "");
+    let (code, stdout, stderr) = said(&output);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(stdout.lines().count(), 1, "{stdout}");
+    serde_json::from_str(&stdout).expect("one JSON line")
+}
+
+fn distinct_bad_lines(report: &Value) -> u64 {
+    let mut lines: Vec<u64> = report["bad"]
+        .as_array()
+        .expect("bad")
+        .iter()
+        .map(|bad| bad["line"].as_u64().expect("a line number"))
+        .collect();
+    lines.dedup();
+    lines.len() as u64
+}
+
+#[test]
+fn replay_check_prints_total_versions_and_bad_and_leaves_the_ledger_as_it_was() {
+    let home = Home::new();
+    fs::write(home.ledger(), FIXTURE).expect("the ledger");
+    let report = replay_check(&home, &home.ledger());
+    assert_eq!(
+        report
+            .as_object()
+            .expect("an object")
+            .keys()
+            .collect::<Vec<_>>(),
+        ["total", "versions", "bad"]
+    );
+    assert_eq!(report["total"], json!(FIXTURE.lines().count()));
+    let lifecycle = report["bad"]
+        .as_array()
+        .expect("bad")
+        .iter()
+        .filter(|bad| bad["machine"] == json!("lifecycle"))
+        .count();
+    assert!(lifecycle > 0, "{report}");
+    assert_eq!(home.text(), FIXTURE);
+    let missing = home.one_shot(&["ledger", "replay-check", "/nowhere/ledger.jsonl"], "");
+    assert_eq!(said(&missing).0, Some(75));
+}
+
+#[test]
+fn hello_status_and_append_answer_as_the_spec_says_and_a_term_exits_0() {
+    let home = Home::new();
+    home.name_machine("box-1");
+    fs::write(home.ledger(), FIXTURE).expect("the ledger");
+    let report = replay_check(&home, &home.ledger());
+    let mut service = home.serve(SAFETY_IDLE);
+    let client = home.connect(&mut service);
+
+    let hello = client.hello();
+    assert_eq!(hello.api, 1);
+    assert_eq!(
+        hello.team_home,
+        canonical_home(&home.records()).expect("the home")
+    );
+    assert_eq!(hello.machine, "box-1");
+    assert_eq!(hello.pid, service.id());
+    assert_eq!(hello.version, env!("CARGO_PKG_VERSION"));
+    assert!(hello.started_at.ends_with('Z'), "{}", hello.started_at);
+
+    let status = client.status().expect("the status");
+    assert!(status.serving);
+    assert_eq!(status.fenced, None);
+    assert_eq!(status.started_at, hello.started_at);
+    assert_eq!(status.ledger.lines, FIXTURE.lines().count() as u64);
+    assert_eq!(
+        status.ledger.chain_head,
+        Some(chain::prev(FIXTURE.as_bytes()))
+    );
+    assert_eq!(
+        status.replay,
+        ReplayStatus {
+            total: FIXTURE.lines().count() as u64,
+            bad: distinct_bad_lines(&report),
+            versions: serde_json::from_value(report["versions"].clone()).expect("versions"),
+        }
+    );
+    assert_eq!(status.effects.standing, 0);
+    assert_eq!(
+        (status.schedule.last_run, status.schedule.last_exit),
+        (None, None)
+    );
+
+    let answer = client.append(&append(RAN, None)).expect("the append");
+    assert_eq!(
+        (answer.task.as_str(), answer.kind.as_str(), answer.already),
+        ("T1", "ran", false)
+    );
+    let text = home.text();
+    assert_eq!(text.lines().count(), FIXTURE.lines().count() + 1);
+    assert!(text.starts_with(FIXTURE));
+    let status = client.status().expect("the status after the append");
+    assert_eq!(status.ledger.lines, FIXTURE.lines().count() as u64 + 1);
+    assert_eq!(status.ledger.chain_head, Some(chain::prev(text.as_bytes())));
+
+    let first = client
+        .append(&append(QUEUED, Some("k-1")))
+        .expect("the keyed append");
+    assert!(!first.already);
+    let written = home.text();
+    let again = client
+        .append(&append(RAN, Some("k-1")))
+        .expect("the keyed append again");
+    assert!(again.already);
+    assert_eq!((again.task.as_str(), again.kind.as_str()), ("T2", "queued"));
+    assert_eq!(home.text(), written);
+
+    let output = terminate(&mut service);
+    assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
+    assert!(!home.socket().exists());
+    let log = home.log();
+    assert!(log.contains("replayed"), "{log}");
+    for line in log.lines() {
+        assert!(!home.text().contains(line), "{line}");
+    }
+    assert!(home.text().lines().all(|line| !line.contains("INFO")));
+}
+
+#[test]
+fn a_second_service_for_the_same_home_exits_75_naming_the_first() {
+    let home = Home::new();
+    let mut first = home.serve(SAFETY_IDLE);
+    home.connect(&mut first);
+    let mut second = home.serve(SAFETY_IDLE);
+    let output = finish(&mut second);
+    let (code, _, stderr) = said(&output);
+    assert_eq!(code, Some(75));
+    assert!(
+        stderr.contains(&format!(
+            "another teamd serves {} (pid {})",
+            home.records().display(),
+            first.id()
+        )),
+        "{stderr}"
+    );
+    assert!(home.socket().exists());
+    assert_eq!(said(&terminate(&mut first)).0, Some(0));
+}
+
+#[test]
+fn an_outside_append_between_two_service_appends_is_replayed_first() {
+    let home = Home::new();
+    let mut service = home.serve(SAFETY_IDLE);
+    let client = home.connect(&mut service);
+    client.append(&append(RAN, None)).expect("the first append");
+    home.append_outside(QUEUED);
+    client
+        .append(&append(RAN, None))
+        .expect("the second append");
+    let text = home.text();
+    assert_eq!(text.lines().count(), 3);
+    assert!(chain::verify(text.as_bytes()).is_empty());
+    let status = client.status().expect("the status");
+    assert_eq!(status.ledger.lines, 3);
+    assert_eq!(status.ledger.chain_head, Some(chain::prev(text.as_bytes())));
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+    let log = home.log();
+    assert!(
+        log.contains("the ledger changed outside teamd: replayed 2 lines"),
+        "{log}"
+    );
+}
+
+#[test]
+fn a_torn_last_line_at_start_exits_70_and_a_newer_version_exits_75() {
+    let home = Home::new();
+    fs::write(home.ledger(), format!("{RAN}\n{{\"ts\":")).expect("a torn ledger");
+    let mut torn = home.serve(SAFETY_IDLE);
+    let output = finish(&mut torn);
+    assert_eq!(said(&output).0, Some(70), "{}", said(&output).2);
+    assert!(!home.socket().exists());
+
+    fs::write(home.ledger(), format!("{RAN}\n{NEWER}\n")).expect("a newer ledger");
+    let mut newer = home.serve(SAFETY_IDLE);
+    let output = finish(&mut newer);
+    assert_eq!(said(&output).0, Some(75), "{}", said(&output).2);
+    assert!(said(&output).2.contains("line 2"), "{}", said(&output).2);
+    assert!(!home.socket().exists());
+}
+
+#[test]
+fn idle_exit_ends_the_service_with_0_after_its_seconds_with_no_request() {
+    let home = Home::new();
+    let mut service = home.serve("1");
+    home.connect(&mut service);
+    let asked = Instant::now();
+    let status = wait_for(&mut service, END_WAIT);
+    assert_eq!(status.code(), Some(0));
+    assert!(asked.elapsed() >= Duration::from_millis(900));
+    assert!(!home.socket().exists());
+}
+
+#[test]
+fn no_heartbeat_runs_no_heartbeat_even_when_heartbeat_enabled_says_to() {
+    let home = Home::new();
+    fs::create_dir_all(home.state()).expect("the state directory");
+    fs::write(home.state().join("heartbeat-enabled"), "").expect("the flag");
+    let mut service = home
+        .command(&["serve", "--idle-exit", SAFETY_IDLE, "--no-heartbeat"])
+        .stdin(Stdio::null())
+        .spawn()
+        .expect("teamd serve starts");
+    let status = home.connect(&mut service).status().expect("the status");
+    assert_eq!(
+        (status.schedule.last_run, status.schedule.last_exit),
+        (None, None)
+    );
+    let (code, _, stderr) = said(&terminate(&mut service));
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(!home.log().contains("heartbeat:"), "{}", home.log());
+}
+
+#[test]
+fn a_fenced_machine_shows_its_fence_and_refuses_an_append_with_the_spec_words() {
+    let home = Home::new();
+    home.name_machine("box-1");
+    let mut service = home.serve(SAFETY_IDLE);
+    let client = home.connect(&mut service);
+    home.fence("2026-12-01T09:30:00Z");
+    assert_eq!(
+        client.status().expect("the status").fenced,
+        Some(Fenced {
+            since: "2026-12-01T09:30:00Z".to_owned()
+        })
+    );
+    let error: Error = client.append(&append(RAN, None)).expect_err("fenced");
+    assert_eq!(error.class, Class::Refused);
+    assert_eq!(
+        error.to_string(),
+        "box-1 is fenced since 2026-12-01T09:30:00Z: teamd appends nothing until a take clears the fence"
+    );
+    assert_eq!(home.text(), "");
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_route_teamd_lacks_and_an_unreadable_request_are_refused_with_an_error_envelope() {
+    let home = Home::new();
+    let mut service = home.serve(SAFETY_IDLE);
+    home.connect(&mut service);
+    let (status, body) =
+        home.raw("DELETE /v1/ledger HTTP/1.1\r\nHost: teamd\r\nConnection: close\r\n\r\n");
+    assert_eq!(status, 403);
+    assert_eq!(
+        body,
+        json!({"error": {
+            "class": "refused",
+            "reason": "no_such_route",
+            "message": "the teamd API has no DELETE /v1/ledger"
+        }})
+    );
+    let request = "{\"event\":{}}";
+    let (status, body) = home.raw(&format!(
+        "POST /v1/ledger/append HTTP/1.1\r\nHost: teamd\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{request}",
+        request.len()
+    ));
+    assert_eq!(status, 403);
+    assert_eq!(body["error"]["reason"], json!("request_unreadable"));
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .expect("a message")
+            .starts_with("the teamd API could not read the request: missing field `writer`"),
+        "{body}"
+    );
+    assert_eq!(home.text(), "");
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn an_append_in_flight_at_a_term_is_answered_or_never_written() {
+    let home = Home::new();
+    let mut service = home.serve(SAFETY_IDLE);
+    home.connect(&mut service);
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(home.records().join("ledger.jsonl.lock"))
+        .expect("the lock file opens");
+    lock.lock().expect("the test takes the lock");
+    let mut client = home
+        .command(&[
+            "ledger",
+            "append",
+            "--writer",
+            "team-run-approved",
+            "--wait",
+            "20",
+        ])
+        .spawn()
+        .expect("teamd ledger append runs");
+    client
+        .stdin
+        .take()
+        .expect("its stdin")
+        .write_all(RAN.as_bytes())
+        .expect("the input is written");
+    thread::sleep(Duration::from_secs(1));
+    let killed = Command::new("kill")
+        .args(["-TERM", &service.id().to_string()])
+        .status()
+        .expect("kill runs");
+    assert!(killed.success());
+    thread::sleep(Duration::from_millis(300));
+    drop(lock);
+    let output = finish(&mut client);
+    let (code, stdout, stderr) = said(&output);
+    let lines = home.text().lines().count();
+    if code == Some(0) {
+        assert_eq!(
+            (stdout.as_str(), lines),
+            ("true false T1 ran\n", 1),
+            "{stderr}"
+        );
+    } else {
+        assert_eq!(
+            lines, 0,
+            "the line was written, yet the client exited {code:?}: {stderr}"
+        );
+    }
+    assert_eq!(said(&finish(&mut service)).0, Some(0));
+}
+
+fn cpu_ticks(pid: u32) -> u64 {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).expect("the service's stat");
+    let fields: Vec<&str> = stat
+        .rsplit_once(')')
+        .expect("the stat's command")
+        .1
+        .split_whitespace()
+        .collect();
+    fields[11].parse::<u64>().expect("utime") + fields[12].parse::<u64>().expect("stime")
+}
+
+fn ticks_per_second() -> u64 {
+    let output = Command::new("getconf")
+        .arg("CLK_TCK")
+        .output()
+        .expect("getconf runs");
+    String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .parse()
+        .expect("CLK_TCK")
+}
+
+#[test]
+fn a_request_that_outlasts_the_idle_time_leaves_the_service_asleep_while_it_waits() {
+    let home = Home::new();
+    let mut service = home.serve("1");
+    home.connect(&mut service);
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(home.records().join("ledger.jsonl.lock"))
+        .expect("the lock file opens");
+    lock.lock().expect("the test takes the lock");
+    let mut client = home
+        .command(&[
+            "ledger",
+            "append",
+            "--writer",
+            "team-run-approved",
+            "--wait",
+            "10",
+        ])
+        .spawn()
+        .expect("teamd ledger append runs");
+    client
+        .stdin
+        .take()
+        .expect("its stdin")
+        .write_all(RAN.as_bytes())
+        .expect("the input is written");
+    thread::sleep(Duration::from_millis(1500));
+    let before = cpu_ticks(service.id());
+    thread::sleep(Duration::from_secs(3));
+    let spent = cpu_ticks(service.id()) - before;
+    drop(lock);
+    let (code, stdout, stderr) = said(&finish(&mut client));
+    assert_eq!(
+        (code, stdout.as_str()),
+        (Some(0), "true false T1 ran\n"),
+        "{stderr}"
+    );
+    assert!(
+        spent * 10 < ticks_per_second() * 3,
+        "the service spent {spent} ticks of CPU in 3 seconds of waiting"
+    );
+    assert_eq!(wait_for(&mut service, END_WAIT).code(), Some(0));
+}
+
+#[test]
+fn an_append_with_no_wait_gives_up_after_30_seconds_of_a_held_lock_and_is_never_written() {
+    let home = Home::new();
+    let mut service = home.serve(SAFETY_IDLE);
+    home.connect(&mut service);
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(home.records().join("ledger.jsonl.lock"))
+        .expect("the lock file opens");
+    lock.lock().expect("the test takes the lock");
+    let started = Instant::now();
+    let mut client = home
+        .command(&["ledger", "append", "--writer", "team-run-approved"])
+        .spawn()
+        .expect("teamd ledger append runs");
+    client
+        .stdin
+        .take()
+        .expect("its stdin")
+        .write_all(RAN.as_bytes())
+        .expect("the input is written");
+    let ended = wait_for(&mut client, Duration::from_secs(40));
+    let waited = started.elapsed();
+    let (code, _, stderr) = said(&finish(&mut client));
+    assert_eq!(ended.code(), code);
+    assert_eq!(code, Some(75), "{stderr}");
+    assert!(stderr.contains("no answer within 30 seconds"), "{stderr}");
+    assert!(
+        waited >= Duration::from_secs(30) && waited < Duration::from_secs(35),
+        "the append gave up after {waited:?}"
+    );
+    drop(lock);
+    home.connect(&mut service)
+        .append(&append(RAN, None))
+        .expect("an append after the lock is let go");
+    assert_eq!(
+        home.text().lines().count(),
+        1,
+        "the dropped append was written"
+    );
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}

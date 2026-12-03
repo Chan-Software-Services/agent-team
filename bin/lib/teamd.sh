@@ -1,17 +1,18 @@
-# The teamd bash runs (crates/teamd), built from the code checkout when it is missing or stale.
-# Sourced by bin/lib/team.sh, so every script that sources the library has it, and alone by
-# tests/helpers/common.bash, which resolves the one teamd every test runs:
+# The binaries bash runs, built from the code checkout when missing or stale: teamd (crates/teamd)
+# and team (crates/team-cli). Sourced by bin/lib/team.sh, so every script that sources the library
+# has it, by bin/team, and alone by tests/helpers/common.bash, which resolves the one teamd and the
+# one team every test runs:
 #
 #   source "$(dirname "${BASH_SOURCE[0]}")/teamd.sh"
 #
-# The binary is the code checkout's target/release/teamd (the checkout is the directory above
-# bin/), built there by
-#   cargo build --release --locked --bin teamd -q
+# The binaries are the code checkout's target/release/teamd and target/release/team (the checkout
+# is the directory above bin/), built together, so one build serves both, by
+#   cargo build --release --locked --bin teamd --bin team -q
 # under an exclusive flock on target/teamd-build.lock, cargo's output in target/teamd-build.log.
-# It is current when no source is newer than it: no file or directory under crates/, nor
+# A binary is current when no source is newer than it: no file or directory under crates/, nor
 # Cargo.toml, Cargo.lock, rust-toolchain.toml or bin/lib/repo-moves.json. A build that succeeds
-# gives the binary the time the build started, so a build cargo found nothing to do for still
-# makes it current, and a source changed while it ran still reads as newer.
+# gives both binaries the time the build started, so a build cargo found nothing to do for still
+# makes them current, and a source changed while it ran still reads as newer.
 # It provides:
 #   teamd_path [<seconds>]
 #                       prints the path of the teamd to run. With TEAM_TEAMD set (the tests' and
@@ -22,29 +23,34 @@
 #                       as long as the build holds it. With <seconds> (as ledger_append's wait),
 #                       a missing or stale binary is refused, never built, so a caller that
 #                       bounds its wait (a hook) never runs a build or waits on one.
+#   team_cli_path [<seconds>]
+#                       the same for team, bin/team's binary, with TEAM_CLI in place of TEAM_TEAMD.
 #   teamd_build [<seconds>]
-#                       builds the checkout's binary under the same lock, current or not:
+#                       builds the checkout's binaries under the same lock, current or not:
 #                       team-merge after its fast-forward, team-bootstrap's teamd stage.
 #   teamd_stale
-#                       true when the checkout's binary is missing or older than a source,
+#                       true when the checkout's teamd is missing or older than a source,
 #                       printing why ("target/release/teamd is not built", or "... is older than
 #                       <source>", relative to the checkout); false, printing nothing, when it is
 #                       current: team-doctor's teamd line.
-# On failure teamd_path and teamd_build return 1 with one line on stderr, no script name before
-# it, for the caller to die with or say:
-#   teamd is being built (target/teamd-build.lock); try again once it ends
-#   teamd is stale: <teamd_stale's reason>; a script with no wait builds it, or run cargo build --release --locked --bin teamd in <checkout>
-#   cannot build teamd: <the log's last line>; the log: <path>; run cargo build --release --locked --bin teamd in <checkout>
+# On failure teamd_path, team_cli_path and teamd_build return 1 with one line on stderr, no script
+# name before it, for the caller to die with or say, <binary> being teamd or team (teamd_build's
+# is teamd):
+#   <binary> is being built (target/teamd-build.lock); try again once it ends
+#   <binary> is stale: <the reason, as teamd_stale's>; a script with no wait builds it, or run cargo build --release --locked --bin <binary> in <checkout>
+#   cannot build <binary>: <the log's last line>; the log: <path>; run cargo build --release --locked --bin <binary> in <checkout>
 #   TEAM_TEAMD names <path>, which is not an executable file
+#   TEAM_CLI names <path>, which is not an executable file
 # shellcheck shell=bash
 
 # The code checkout this file belongs to.
 _teamd_code=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 
-teamd_stale() {
-  local binary=$_teamd_code/target/release/teamd source teamd_sources=() newer
+# Why the checkout's <binary> is missing or stale, true when it is: _teamd_binary_stale <binary>
+_teamd_binary_stale() {
+  local binary=$_teamd_code/target/release/$1 source teamd_sources=() newer
   if [[ ! -e $binary ]]; then
-    echo "target/release/teamd is not built"
+    echo "target/release/$1 is not built"
     return 0
   fi
   for source in crates Cargo.toml Cargo.lock rust-toolchain.toml bin/lib/repo-moves.json; do
@@ -53,62 +59,78 @@ teamd_stale() {
   ((${#teamd_sources[@]})) || return 1
   newer=$(find "${teamd_sources[@]}" -newer "$binary" -print -quit 2>/dev/null) || true
   [[ -n $newer ]] || return 1
-  echo "target/release/teamd is older than ${newer#"$_teamd_code"/}"
+  echo "target/release/$1 is older than ${newer#"$_teamd_code"/}"
 }
 
-# Build under the lock: _teamd_locked_build <if-stale|always> [<seconds>]
+teamd_stale() {
+  _teamd_binary_stale teamd
+}
+
+# Build both under the lock, for <binary>: _teamd_locked_build <binary> <if-stale|always> [<seconds>]
 _teamd_locked_build() {
-  local target=$_teamd_code/target teamd_wait=() fd rc=0 last
+  local target=$_teamd_code/target teamd_wait=() fd rc=0 last built
   local log=$target/teamd-build.log started=$target/teamd-build.started
-  [[ -z ${2:-} ]] || teamd_wait=(-w "$2")
+  local fix="run cargo build --release --locked --bin $1 in $_teamd_code"
+  [[ -z ${3:-} ]] || teamd_wait=(-w "$3")
   if ! { mkdir -p "$target" && exec {fd}>>"$target/teamd-build.lock"; } 2>/dev/null; then
-    echo "cannot build teamd: cannot open its lock, $target/teamd-build.lock; run cargo build --release --locked --bin teamd in $_teamd_code" >&2
+    echo "cannot build $1: cannot open its lock, $target/teamd-build.lock; $fix" >&2
     return 1
   fi
   if ! flock -x "${teamd_wait[@]}" "$fd"; then
     exec {fd}>&-
-    echo "teamd is being built (target/teamd-build.lock); try again once it ends" >&2
+    echo "$1 is being built (target/teamd-build.lock); try again once it ends" >&2
     return 1
   fi
-  if [[ $1 == if-stale ]] && ! teamd_stale >/dev/null; then
+  if [[ $2 == if-stale ]] && ! _teamd_binary_stale "$1" >/dev/null; then
     exec {fd}>&-
     return 0
   fi
   touch "$started"
   # cargo's children (an sccache server) may outlive it: none of them holds the lock.
-  (cd "$_teamd_code" && cargo build --release --locked --bin teamd -q) >"$log" 2>&1 </dev/null {fd}>&- || rc=$?
-  if ((rc == 0)) && [[ -x $target/release/teamd ]]; then
-    touch -r "$started" "$target/release/teamd"
+  (cd "$_teamd_code" && cargo build --release --locked --bin teamd --bin team -q) >"$log" 2>&1 </dev/null {fd}>&- || rc=$?
+  if ((rc == 0)) && [[ -x $target/release/$1 ]]; then
+    for built in teamd team; do
+      [[ ! -x $target/release/$built ]] || touch -r "$started" "$target/release/$built"
+    done
     exec {fd}>&-
     return 0
   fi
   exec {fd}>&-
   last=$(grep . "$log" | tail -n 1) || true
-  ((rc)) || last=${last:-cargo built no target/release/teamd}
-  echo "cannot build teamd: ${last:-cargo exited $rc}; the log: $log; run cargo build --release --locked --bin teamd in $_teamd_code" >&2
+  ((rc)) || last=${last:-cargo built no target/release/$1}
+  echo "cannot build $1: ${last:-cargo exited $rc}; the log: $log; $fix" >&2
   return 1
 }
 
-teamd_path() {
-  if [[ -n ${TEAM_TEAMD:-} ]]; then
-    if [[ ! -f $TEAM_TEAMD || ! -x $TEAM_TEAMD ]]; then
-      echo "TEAM_TEAMD names $TEAM_TEAMD, which is not an executable file" >&2
+# The path of <binary>, as teamd_path says: _teamd_binary_path <binary> <variable> [<seconds>]
+_teamd_binary_path() {
+  local prebuilt=${!2:-} teamd_stale_reason
+  if [[ -n $prebuilt ]]; then
+    if [[ ! -f $prebuilt || ! -x $prebuilt ]]; then
+      echo "$2 names $prebuilt, which is not an executable file" >&2
       return 1
     fi
-    printf '%s\n' "$TEAM_TEAMD"
+    printf '%s\n' "$prebuilt"
     return 0
   fi
-  local teamd_stale_reason
-  if teamd_stale_reason=$(teamd_stale); then
-    if [[ -n ${1:-} ]]; then
-      echo "teamd is stale: $teamd_stale_reason; a script with no wait builds it, or run cargo build --release --locked --bin teamd in $_teamd_code" >&2
+  if teamd_stale_reason=$(_teamd_binary_stale "$1"); then
+    if [[ -n ${3:-} ]]; then
+      echo "$1 is stale: $teamd_stale_reason; a script with no wait builds it, or run cargo build --release --locked --bin $1 in $_teamd_code" >&2
       return 1
     fi
-    _teamd_locked_build if-stale || return 1
+    _teamd_locked_build "$1" if-stale || return 1
   fi
-  printf '%s\n' "$_teamd_code/target/release/teamd"
+  printf '%s\n' "$_teamd_code/target/release/$1"
+}
+
+teamd_path() {
+  _teamd_binary_path teamd TEAM_TEAMD "${1:-}"
+}
+
+team_cli_path() {
+  _teamd_binary_path team TEAM_CLI "${1:-}"
 }
 
 teamd_build() {
-  _teamd_locked_build always "${1:-}"
+  _teamd_locked_build teamd always "${1:-}"
 }

@@ -10,4 +10,6 @@ pub mod event;
 pub mod ids;
 pub mod lifecycle;
 pub mod plan;
+pub mod report;
+pub mod session;
 pub mod upcast;

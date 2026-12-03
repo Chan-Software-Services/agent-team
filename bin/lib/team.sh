@@ -228,7 +228,9 @@ LEDGER_TASKS=() LEDGER_KINDS=() LEDGER_PUSH_DUE='' LEDGER_INBOX_DUE=''
 
 # Append one JSON object as one line to the ledger through teamd ledger append (crates/teamd,
 # bin/lib/teamd.sh), which takes an exclusive lock beside the ledger, ledger.jsonl.lock, the one
-# bash's flock and team-current take, so two scripts never interleave a line. The event must meet
+# bash's flock and team-current take, so two scripts never interleave a line. The append is the
+# running teamd serve's, which teamd ledger append asks (crates/teamd/src/client.rs), and an append
+# while it is down dies with "teamd is not running for <home>: ...". The event must meet
 # the ledger contract (team-model's table, generated as bin/lib/ledger-contract.json), the calling
 # script must be its kind's writer, and it may not hold v or prev, which teamd writes: it appends
 # the event's compact line, its keys in the order given, with "v":1 and "prev" (the hash chain)
@@ -250,8 +252,11 @@ LEDGER_TASKS=() LEDGER_KINDS=() LEDGER_PUSH_DUE='' LEDGER_INBOX_DUE=''
 # it. With <seconds>, the lock is waited on at most that long (teamd's --wait), and a missing or
 # stale teamd is refused, never built; a lock still held then is a refusal, before any lifecycle
 # check, and so is a lock or ledger that cannot be written, or a torn last line, nothing appended,
-# whatever the caller's set -e. Every refusal of teamd's, and a build of it that fails, dies with
-# its last line on stderr, exit 1, whatever teamd's exit (teamd_run). An
+# whatever the caller's set -e. teamd's one writer takes appends in turn, and an append waits for
+# its answer 30 seconds plus any <seconds>, so a lock held that long, with no <seconds> too, or
+# held while appends queue behind it, ends one "could not reach the teamd at <socket>: no answer
+# within <n> seconds", nothing appended. Every refusal of teamd's, and a build of it that fails,
+# dies with its last line on stderr, exit 1, whatever teamd's exit (teamd_run). An
 # event of a kind the contract marks push (Daniel's word, or an outside fact) makes a push due,
 # which the script's ledger_push makes, and one of a kind it marks inbox sets LEDGER_INBOX_DUE.
 # The writer is the calling script's name, but in bin/hooks/ledger-relay itself, which appends each

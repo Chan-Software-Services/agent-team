@@ -634,12 +634,15 @@ holding() {
   stub_reply curl '{"message":"Missing Access"}'
   run_bin -1 team-open proj feature feat flaky "Flaky"
   # At level none, a room check would refuse; none runs, so team-capacity keeps no state at all.
+  # The test's teamd serve, whose instance lock is there too, is stopped first, and the next append
+  # starts another, whose lock is the one name left.
+  teamd_test_stop
   rm -rf "${HOME:?}/.local/state/agent-team"
   jq -cn '{ts: (now | floor | todate), mode: "manual", level: "none", by: "Daniel", machine: "home-pc"}' >>"$TEAM_HOME/level.jsonl"
   stub_reply curl '{"id":"1563000000000000009"}'
   run_bin -0 --separate-stderr team-open --task T1 proj feature feat flaky "Flaky"
   assert_equal "$(jq -r '"\(.task) \(.worktree)"' <<<"$output")" "T1 $slots/1"
-  [[ ! -e $HOME/.local/state/agent-team ]]
+  assert_equal "$(state_but_teamd)" ""
 }
 
 # Run team-open proj twice at once, the first run's `git worktree add` held until the second run

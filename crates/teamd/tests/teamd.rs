@@ -1,18 +1,17 @@
 #![cfg(test)]
 #![cfg(target_os = "linux")]
 
-use std::fs::{self, File, OpenOptions};
+use std::fs;
 use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
-use team_model::chain::sha256_hex;
 
 const CONTRACT: &str = include_str!("../../../bin/lib/ledger-contract.json");
 const LIFECYCLE: &str = include_str!("../../../bin/lib/lifecycle.json");
-const NOTHING: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const RAN: &str = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"ran","id":"a1","exit":0}"#;
 const DONE: &str =
     r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"done","role":"builder","session":"s1"}"#;
@@ -56,10 +55,6 @@ impl Home {
         self.records().join("ledger.jsonl")
     }
 
-    fn text(&self) -> String {
-        fs::read_to_string(self.ledger()).expect("the ledger reads")
-    }
-
     fn teamd(&self, arguments: &[&str], stdin: &str, environment: &[(&str, &str)]) -> Output {
         let mut command = Command::new(env!("CARGO_BIN_EXE_teamd"));
         command
@@ -92,16 +87,6 @@ fn said(output: &Output) -> (Option<i32>, String, String) {
     )
 }
 
-fn hold(path: &Path) -> File {
-    let file = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-        .expect("the lock file opens");
-    file.lock().expect("the test takes the lock");
-    file
-}
-
 #[test]
 fn generate_prints_the_committed_files_exactly() {
     let home = Home::new();
@@ -112,170 +97,6 @@ fn generate_prints_the_committed_files_exactly() {
     assert_eq!(
         said(&home.teamd(&["generate", "lifecycle"], "", &[])),
         (Some(0), LIFECYCLE.to_owned(), String::new())
-    );
-}
-
-#[test]
-fn append_prints_the_bookkeeping_and_writes_a_chained_line() {
-    let home = Home::new();
-    let output = home.teamd(
-        &["ledger", "append", "--writer", "team-run-approved"],
-        &format!("{RAN}\n"),
-        &[],
-    );
-    assert_eq!(
-        said(&output),
-        (Some(0), "true false T1 ran\n".to_owned(), String::new())
-    );
-    let line = format!(
-        "{},\"v\":1,\"prev\":\"{NOTHING}\"}}",
-        RAN.trim_end_matches('}')
-    );
-    assert_eq!(home.text(), format!("{line}\n"));
-    let output = home.teamd(
-        &[
-            "ledger",
-            "append",
-            "--writer",
-            "team-run-approved",
-            "--wait",
-            "1",
-        ],
-        RAN,
-        &[],
-    );
-    assert_eq!(said(&output).0, Some(0));
-    assert!(
-        home.text()
-            .ends_with(&format!("\"prev\":\"{}\"}}\n", sha256_hex(line.as_bytes())))
-    );
-}
-
-#[test]
-fn a_refused_append_says_why_on_stderr_and_exits_1() {
-    let home = Home::new();
-    let output = home.teamd(&["ledger", "append", "--writer", "team-log"], RAN, &[]);
-    assert_eq!(
-        said(&output),
-        (
-            Some(1),
-            String::new(),
-            "refusing a ledger event: ran events are written by team-run-approved, not team-log\n"
-                .to_owned()
-        )
-    );
-    assert!(!home.ledger().exists());
-}
-
-#[test]
-fn lifecycle_warnings_go_to_stderr_and_lifecycle_from_comes_from_the_environment() {
-    let home = Home::new();
-    let output = home.teamd(
-        &["ledger", "append", "--writer", "team-log"],
-        DONE,
-        &[("TEAM_LIFECYCLE_FROM", "null")],
-    );
-    assert_eq!(
-        said(&output),
-        (
-            Some(0),
-            "false true T1 done\n".to_owned(),
-            format!(
-                "team-log: lifecycle: {DONE_PROBLEM} (logged anyway; bin/lib/lifecycle.json refuses it from its lifecycle_from, not set yet)\n"
-            )
-        )
-    );
-    let output = home.teamd(
-        &["ledger", "append", "--writer", "team-log"],
-        &DONE.replace("T1", "T2"),
-        &[("TEAM_LIFECYCLE_FROM", "2026-11-30T00:00:00Z")],
-    );
-    assert_eq!(said(&output).0, Some(1));
-    let output = home.teamd(
-        &["ledger", "append", "--writer", "team-log"],
-        &DONE.replace("T1", "T3"),
-        &[],
-    );
-    assert_eq!(
-        said(&output),
-        (
-            Some(1),
-            String::new(),
-            format!(
-                "refusing a ledger event: lifecycle: {}\n",
-                DONE_PROBLEM.replace("T1", "T3")
-            )
-        )
-    );
-    assert_eq!(home.text().lines().count(), 1);
-}
-
-#[test]
-fn a_lock_held_past_the_wait_exits_75() {
-    let home = Home::new();
-    let held = hold(&home.records().join("ledger.jsonl.lock"));
-    let output = home.teamd(
-        &[
-            "ledger",
-            "append",
-            "--writer",
-            "team-run-approved",
-            "--wait",
-            "1",
-        ],
-        RAN,
-        &[],
-    );
-    assert_eq!(
-        said(&output),
-        (
-            Some(75),
-            String::new(),
-            "could not take the ledger's lock within 1s\n".to_owned()
-        )
-    );
-    drop(held);
-}
-
-#[test]
-fn a_torn_last_line_exits_70() {
-    let home = Home::new();
-    fs::write(home.ledger(), "{\"task\":\"T1\"}\n{\"ta").expect("written");
-    let output = home.teamd(
-        &["ledger", "append", "--writer", "team-run-approved"],
-        RAN,
-        &[],
-    );
-    assert_eq!(
-        said(&output),
-        (
-            Some(70),
-            String::new(),
-            "the ledger's last line is torn at byte 14: append nothing until it is mended by hand\n"
-                .to_owned()
-        )
-    );
-}
-
-#[test]
-fn a_team_home_that_cannot_be_written_exits_75() {
-    let home = Home::new();
-    let gone = home.records().join("gone");
-    let output = home.teamd(
-        &["ledger", "append", "--writer", "team-run-approved"],
-        RAN,
-        &[("TEAM_HOME", gone.to_str().expect("a UTF-8 path"))],
-    );
-    assert_eq!(
-        said(&output),
-        (
-            Some(75),
-            String::new(),
-            format!(
-                "could not append the event to the ledger under its lock, {}/ledger.jsonl.lock\n",
-                gone.display()
-            )
-        )
     );
 }
 
@@ -436,11 +257,7 @@ fn a_newer_version_line_exits_75_for_every_ledger_command() {
     let words =
         "line 1 is schema version 2, newer than this team-model's 1: build the current teamd\n";
     for (arguments, stdin) in [
-        (
-            &["ledger", "append", "--writer", "team-run-approved"][..],
-            RAN,
-        ),
-        (&["ledger", "check-contract"], ""),
+        (&["ledger", "check-contract"][..], ""),
         (&["ledger", "check-lifecycle"], ""),
         (&["ledger", "fold"], ""),
     ] {
@@ -450,4 +267,136 @@ fn a_newer_version_line_exits_75_for_every_ledger_command() {
             "{arguments:?}"
         );
     }
+}
+
+const SERVING_GH: &str = r#"#!/bin/sh
+[ "$1" = probe ] && exit 0
+case $2 in
+repos/some-owner/a-repo/pulls/7)
+  printf '%s\n' '{"html_url":"https://github.com/some-owner/a-repo/pull/7","number":7,"state":"closed","merged_at":"2026-12-01T00:00:00Z","head":{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ref":"feat/a-branch"},"base":{"ref":"dev","repo":{"full_name":"some-owner/a-repo"}}}'
+  ;;
+repos/some-owner/a-repo/pulls/9)
+  echo 'gh: Server Error (HTTP 502)' >&2
+  exit 1
+  ;;
+*)
+  echo 'gh: Not Found (HTTP 404)' >&2
+  exit 1
+  ;;
+esac
+"#;
+
+fn stubbed(home: &Home, name: &str, script: &str) -> String {
+    let stubs = home.root.path().join("stubs");
+    fs::create_dir_all(&stubs).expect("the stubs directory");
+    let stub = stubs.join(name);
+    fs::write(&stub, script).expect("the stub is written");
+    fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).expect("the stub runs");
+    for _ in 0..500 {
+        match Command::new(&stub).arg("probe").status() {
+            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            status => {
+                assert!(
+                    status.expect("the stub starts").success(),
+                    "the stub probes"
+                );
+                return format!("{}:/usr/bin:/bin", stubs.display());
+            }
+        }
+    }
+    panic!("{} stayed open for writing", stub.display());
+}
+
+#[test]
+fn vcs_pr_prints_what_gh_answers_as_one_json_line_or_exits_by_its_class() {
+    let home = Home::new();
+    let path = stubbed(&home, "gh", SERVING_GH);
+    let environment = [("PATH", path.as_str())];
+    let url = |number: u32| format!("https://github.com/some-owner/a-repo/pull/{number}");
+    let sha = "a".repeat(40);
+    assert_eq!(
+        said(&home.teamd(&["vcs", "pr", &url(7)], "", &environment)),
+        (
+            Some(0),
+            format!(
+                "{{\"url\":\"{}\",\"number\":7,\"state\":\"merged\",\"head_sha\":\"{sha}\",\"head_branch\":\"feat/a-branch\",\"base_branch\":\"dev\",\"repo\":\"some-owner/a-repo\"}}\n",
+                url(7)
+            ),
+            String::new()
+        )
+    );
+    assert_eq!(
+        said(&home.teamd(&["vcs", "pr", &url(8)], "", &environment)),
+        (
+            Some(1),
+            String::new(),
+            format!("no PR {} on GitHub\n", url(8))
+        )
+    );
+    assert_eq!(
+        said(&home.teamd(&["vcs", "pr", &url(9)], "", &environment)),
+        (
+            Some(75),
+            String::new(),
+            "gh api repos/some-owner/a-repo/pulls/9 failed: gh: Server Error (HTTP 502)\n"
+                .to_owned()
+        )
+    );
+}
+
+#[test]
+fn session_list_and_logs_print_the_adapter_s_answers() {
+    let home = Home::new();
+    let calls = home.root.path().join("calls");
+    let stub = format!(
+        r#"#!/bin/bash
+[ "$1" = probe ] && exit 0
+printf '%s\n' "$*" >>'{calls}'
+case "$*" in
+  'agents --json') echo '[{{"id":"4d5e6f70","name":"T1-builder","state":"running","pid":40000,"extra":1}}, "not a session"]' ;;
+  'agents --json --all') echo '[{{"id":"4d5e6f70","state":"running"}},{{"id":"4d5e6f71","state":"stopped"}}]' ;;
+  'logs 4d5e6f70') printf 'first line\nlast line\n' ;;
+  *) echo "No session found with id $2" >&2; exit 1 ;;
+esac
+"#,
+        calls = calls.display()
+    );
+    let path = stubbed(&home, "claude", &stub);
+    let environment = [("PATH", path.as_str())];
+    assert_eq!(
+        said(&home.teamd(&["session", "list"], "", &environment)),
+        (
+            Some(0),
+            "[{\"id\":\"4d5e6f70\",\"name\":\"T1-builder\",\"state\":\"running\",\"pid\":40000}]\n"
+                .to_owned(),
+            String::new()
+        )
+    );
+    assert_eq!(
+        said(&home.teamd(&["session", "list", "--all"], "", &environment)),
+        (
+            Some(0),
+            "[{\"id\":\"4d5e6f70\",\"state\":\"running\"},{\"id\":\"4d5e6f71\",\"state\":\"stopped\"}]\n"
+                .to_owned(),
+            String::new()
+        )
+    );
+    assert_eq!(
+        said(&home.teamd(&["session", "logs", "4d5e6f70"], "", &environment)),
+        (Some(0), "first line\nlast line\n".to_owned(), String::new())
+    );
+    assert_eq!(
+        said(&home.teamd(&["session", "logs", "0badc0de"], "", &environment)),
+        (
+            Some(75),
+            String::new(),
+            "claude logs 0badc0de failed: exit 1: No session found with id 0badc0de\n".to_owned()
+        )
+    );
+    assert_eq!(
+        fs::read_to_string(&calls).expect("the stub's calls"),
+        "agents --json\nagents --json --all\nlogs 4d5e6f70\nlogs 0badc0de\n"
+    );
 }
