@@ -25,7 +25,8 @@ use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{Layer, fmt};
 
 use crate::api::{self, Activity, Identity, Shared};
-use crate::{Streams, json_line, say, schedule};
+use crate::{Streams, json_line, say};
+use teamd::schedule;
 
 pub type SharedPlatform = Arc<dyn Platform + Send + Sync>;
 

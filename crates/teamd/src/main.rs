@@ -2,9 +2,7 @@
 
 mod api;
 mod client;
-mod schedule;
 mod serve;
-mod service;
 mod session;
 mod vcs;
 
@@ -23,6 +21,7 @@ use team_model::contract::contract_json;
 use team_model::error::{Error, Reason};
 use team_model::lifecycle::lifecycle_json;
 use team_platform::Platform;
+use teamd::service;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -146,32 +145,32 @@ enum Generated {
 enum ServiceCommand {
     #[command(
         about = "Install the service's unit",
-        after_long_help = "Reads TEAM_HOME and PATH.\nWrites the user unit agent-team-teamd.\nRefuses on a machine with no service manager.\nNot built yet: it exits 70 until its ticket lands."
+        after_long_help = "Reads TEAM_HOME and PATH.\nWrites the user unit agent-team-teamd.\nRefuses on a machine with no service manager."
     )]
     Install,
     #[command(
         about = "Remove the service's unit",
-        after_long_help = "Reads the user unit agent-team-teamd.\nWrites it away, stopping the service.\nRefuses on a machine with no service manager.\nNot built yet: it exits 70 until its ticket lands."
+        after_long_help = "Reads the user unit agent-team-teamd.\nWrites it away, stopping the service.\nRefuses on a machine with no service manager."
     )]
     Uninstall,
     #[command(
         about = "Start the service",
-        after_long_help = "Reads the user unit agent-team-teamd.\nWrites nothing but the service's state.\nRefuses when the unit is not installed.\nNot built yet: it exits 70 until its ticket lands."
+        after_long_help = "Reads the user unit agent-team-teamd.\nWrites nothing but the service's state.\nRefuses when the unit is not installed."
     )]
     Start,
     #[command(
         about = "Stop the service",
-        after_long_help = "Reads the user unit agent-team-teamd.\nWrites nothing but the service's state.\nRefuses when the unit is not installed.\nNot built yet: it exits 70 until its ticket lands."
+        after_long_help = "Reads the user unit agent-team-teamd.\nWrites nothing but the service's state.\nRefuses when the unit is not installed."
     )]
     Stop,
     #[command(
         about = "Restart the service",
-        after_long_help = "Reads the user unit agent-team-teamd.\nWrites nothing but the service's state.\nRefuses when the unit is not installed.\nNot built yet: it exits 70 until its ticket lands."
+        after_long_help = "Reads the user unit agent-team-teamd.\nWrites nothing but the service's state.\nRefuses when the unit is not installed."
     )]
     Restart,
     #[command(
         about = "Print whether the service is installed and running",
-        after_long_help = "Reads the user unit agent-team-teamd and its state.\nWrites nothing but stdout.\nRefuses on a machine with no service manager.\nNot built yet: it exits 70 until its ticket lands."
+        after_long_help = "Reads the user unit agent-team-teamd and its state.\nWrites nothing but stdout.\nRefuses on a machine with no service manager."
     )]
     Status {
         #[arg(long, help = "Print one JSON object")]
@@ -179,7 +178,7 @@ enum ServiceCommand {
     },
     #[command(
         about = "Install, start or restart the service as it needs, saying which",
-        after_long_help = "Reads the user unit agent-team-teamd, its state and the teamd binary's modification time.\nWrites the unit when it is missing or differs, and the service's state.\nRefuses on a machine with no service manager.\nNot built yet: it exits 70 until its ticket lands."
+        after_long_help = "Reads the user unit agent-team-teamd, its state and the teamd binary's modification time.\nWrites the unit when it is missing or differs, and the service's state.\nRefuses on a machine with no service manager."
     )]
     Ensure,
 }
@@ -306,7 +305,7 @@ fn run(command: Command, os: &str, streams: &mut Streams<'_>) -> Result<(), Erro
             run_ledger(command, platform.as_ref(), streams)
         }
         Group::Serve { idle_exit } => serve::run(platform(os)?, idle_exit.map(Duration::from_secs)),
-        Group::Service(command) => service::run(platform(os)?.as_ref(), command, streams),
+        Group::Service(command) => run_service(command, platform(os)?.as_ref(), streams),
         Group::Session(SessionCommand::Activity { parse_after }) => {
             session::activity(os, Duration::from_secs(parse_after), streams)
         }
@@ -314,6 +313,33 @@ fn run(command: Command, os: &str, streams: &mut Streams<'_>) -> Result<(), Erro
         Group::Session(SessionCommand::Logs { id }) => session::logs(os, &id, streams),
         Group::Vcs(VcsCommand::Pr { url }) => vcs::pr(&url, streams),
     }
+}
+
+fn run_service(
+    command: ServiceCommand,
+    platform: &dyn Platform,
+    streams: &mut Streams<'_>,
+) -> Result<(), Error> {
+    let spec = || {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let path = path
+            .to_str()
+            .ok_or_else(|| Error::refused(Reason::UnitPathUnwritable(PathBuf::from(&path))))?;
+        service::spec(&platform.team_home()?, &service::code_dir(), path)
+    };
+    let line = match command {
+        ServiceCommand::Install => service::install(platform, &spec()?)?,
+        ServiceCommand::Uninstall => service::uninstall(platform)?,
+        ServiceCommand::Start => service::start(platform)?,
+        ServiceCommand::Stop => service::stop(platform)?,
+        ServiceCommand::Restart => service::restart(platform)?,
+        ServiceCommand::Status { json: true } => json_line(&service::status(platform, &spec()?)?),
+        ServiceCommand::Status { json: false } => {
+            service::status(platform, &spec()?)?.lines().join("\n")
+        }
+        ServiceCommand::Ensure => service::ensure(platform, &spec()?)?.line(),
+    };
+    say(streams.stdout, &line)
 }
 
 fn run_ledger(
@@ -464,20 +490,6 @@ mod tests {
         }
     }
 
-    fn assert_not_built_yet(arguments: &[&str], os: &str, subcommand: &str) {
-        let (result, stdout) = outcome(arguments, os);
-        let error = result.expect_err("not built yet");
-        assert_eq!(
-            (error.class, error.to_string(), error.exit_code(), stdout),
-            (
-                Class::Bug,
-                format!("teamd {subcommand} is not built yet"),
-                70,
-                String::new()
-            )
-        );
-    }
-
     #[test]
     fn the_subcommands_that_need_the_platform_refuse_on_any_os_but_linux() {
         for os in ["macos", "windows"] {
@@ -501,23 +513,6 @@ mod tests {
                     )
                 );
             }
-        }
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn on_linux_the_subcommands_that_need_the_platform_are_not_built_yet() {
-        for (arguments, subcommand) in [
-            (&["teamd", "service", "install"][..], "service install"),
-            (&["teamd", "service", "uninstall"], "service uninstall"),
-            (&["teamd", "service", "start"], "service start"),
-            (&["teamd", "service", "stop"], "service stop"),
-            (&["teamd", "service", "restart"], "service restart"),
-            (&["teamd", "service", "status"], "service status"),
-            (&["teamd", "service", "status", "--json"], "service status"),
-            (&["teamd", "service", "ensure"], "service ensure"),
-        ] {
-            assert_not_built_yet(arguments, "linux", subcommand);
         }
     }
 
