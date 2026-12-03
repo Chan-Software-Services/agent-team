@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use team_core::ledger::{self, Appended};
 use team_core::replay;
-use team_core::writer::{Fenced, Request, Writer, fenced};
+use team_core::writer::{Batch, Fenced, Request, Writer, fenced};
 use team_model::chain;
 use team_model::error::{Class, Error, Reason};
 use team_model::lifecycle::TABLE;
@@ -158,6 +158,69 @@ fn a_key_already_held_answers_already_and_writes_nothing() {
     assert!(again.already);
     assert_eq!(again.appended, first.appended);
     assert_eq!(home.text(), written);
+}
+
+#[test]
+fn a_batch_lands_under_its_one_key_and_a_retry_appends_none_of_it_twice() {
+    let home = Home::new();
+    let mut writer = home.open().expect("the writer");
+    let events = [
+        QUEUED,
+        &QUEUED.replace("T2", "T3"),
+        &QUEUED.replace("T2", "T4"),
+    ]
+    .map(|event| event.replace("\"head\":\"abc\"", "\"head\":\"abc\",\"report_id\":\"r-9\""));
+    let batch = Batch {
+        writer: "team-merge".to_owned(),
+        events: events.to_vec(),
+        wait: Some(Duration::from_secs(5)),
+        key: Some("r-9".to_owned()),
+    };
+    let first = writer
+        .append_all_unless_gone(&home.platform, &batch, &|| false)
+        .expect("the batch");
+    assert!(!first.already);
+    assert_eq!(
+        first
+            .appended
+            .iter()
+            .map(|appended| appended.task.as_str())
+            .collect::<Vec<_>>(),
+        vec!["T2", "T3", "T4"]
+    );
+    assert_eq!(home.text().lines().count(), 3);
+    assert_eq!(writer.refresh(&home.platform).expect("the refresh"), None);
+    assert_folded_as_a_full_replay(&home, &writer);
+    let again = writer
+        .append_all_unless_gone(&home.platform, &batch, &|| false)
+        .expect("the retry");
+    assert!(again.already);
+    assert_eq!(again.appended, vec![first.appended[0].clone()]);
+    assert_eq!(home.text().lines().count(), 3);
+    let mut restarted = home.open().expect("the writer after a restart");
+    let after_restart = restarted
+        .append_all_unless_gone(&home.platform, &batch, &|| false)
+        .expect("the retry after a restart");
+    assert!(after_restart.already);
+    assert_eq!(home.text().lines().count(), 3);
+}
+
+#[test]
+fn a_batch_one_event_of_which_is_refused_appends_nothing_and_holds_no_key() {
+    let home = Home::new();
+    let mut writer = home.open().expect("the writer");
+    let batch = Batch {
+        writer: "team-merge".to_owned(),
+        events: vec![QUEUED.to_owned(), RAN.to_owned()],
+        wait: Some(Duration::from_secs(5)),
+        key: Some("r-8".to_owned()),
+    };
+    let refused = writer
+        .append_all_unless_gone(&home.platform, &batch, &|| false)
+        .expect_err("the batch is refused");
+    assert_eq!(refused.class, Class::Refused);
+    assert_eq!(home.text(), "");
+    assert!(!writer.replay().keys.contains_key("r-8"));
 }
 
 #[test]

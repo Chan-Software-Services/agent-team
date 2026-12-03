@@ -11,7 +11,7 @@ use team_api::wire::{ReplayStatus, ScheduleStatus, canonical_home, socket_path};
 use team_clock::{Clock, SystemClock};
 use team_core::replay::Machine;
 use team_core::sessions::Poll;
-use team_core::writer::{Answer, Request, Writer};
+use team_core::writer::{Answer, Batch, Batched, Request, Writer};
 use team_core::{effects, ledger, replay};
 use team_model::error::{Class, Error, FileAction, Reason};
 use team_model::session::TaskSession;
@@ -52,6 +52,7 @@ pub enum Job {
         Option<Arc<Hangup>>,
         oneshot::Sender<Result<Answer, Error>>,
     ),
+    AppendAll(Batch, oneshot::Sender<Result<Batched, Error>>),
     Stop,
 }
 
@@ -274,20 +275,36 @@ fn write(
     published: &watch::Sender<Arc<Snapshot>>,
 ) {
     while let Some(job) = queue.blocking_recv() {
-        let (request, hangup, reply) = match job {
-            Job::Append(request, hangup, reply) => (request, hangup, reply),
+        match job {
+            Job::Append(request, hangup, reply) => {
+                let answer = writer.append_unless_gone(platform.as_ref(), &request, &|| {
+                    reply.is_closed() || hangup.as_ref().is_some_and(|hangup| hangup.hung_up())
+                });
+                answered(&writer, published, &request.writer, answer, reply);
+            }
+            Job::AppendAll(batch, reply) => {
+                let answer =
+                    writer.append_all_unless_gone(platform.as_ref(), &batch, &|| reply.is_closed());
+                answered(&writer, published, &batch.writer, answer, reply);
+            }
             Job::Stop => break,
-        };
-        let answer = writer.append_unless_gone(platform.as_ref(), &request, &|| {
-            reply.is_closed() || hangup.as_ref().is_some_and(|hangup| hangup.hung_up())
-        });
-        if let Err(error) = &answer {
-            tracing::info!("an append from {} was refused: {error}", request.writer);
         }
-        published.send_replace(Arc::new(Snapshot::of(&writer)));
-        if reply.send(answer).is_err() {
-            tracing::info!("an append from {} answered no one", request.writer);
-        }
+    }
+}
+
+fn answered<T>(
+    writer: &Writer,
+    published: &watch::Sender<Arc<Snapshot>>,
+    from: &str,
+    answer: Result<T, Error>,
+    reply: oneshot::Sender<Result<T, Error>>,
+) {
+    if let Err(error) = &answer {
+        tracing::info!("an append from {from} was refused: {error}");
+    }
+    published.send_replace(Arc::new(Snapshot::of(writer)));
+    if reply.send(answer).is_err() {
+        tracing::info!("an append from {from} answered no one");
     }
 }
 

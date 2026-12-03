@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use team_core::ledger::{
-    self, Appended, LOCK, TAIL_BYTES, append, check, check_contract, check_lifecycle, compact,
-    fold, lifecycle_from,
+    self, Appended, LOCK, TAIL_BYTES, append, append_all_unless_gone, check, check_contract,
+    check_lifecycle, compact, fold, lifecycle_from,
 };
 use team_model::chain::{self, sha256_hex};
 use team_model::error::{Class, Reason};
@@ -176,6 +176,111 @@ fn two_appends_chain() {
         Some(chained(QUEUED, &sha256_hex(first.as_bytes())).as_str())
     );
     assert_eq!(chain::verify(text.as_bytes()), vec![]);
+}
+
+#[test]
+fn a_batch_chains_its_lines_and_lands_in_one_write() {
+    let home = Home::new();
+    home.write("{\"task\":\"T1\"}\n");
+    let appended = append_all_unless_gone(
+        &home.platform,
+        &home.home,
+        "team-merge",
+        &[QUEUED, &QUEUED.replace("T2", "T3")],
+        None,
+        TABLE.lifecycle_from,
+        &|| false,
+    )
+    .expect("appended");
+    assert_eq!(
+        appended
+            .iter()
+            .map(|one| (one.task.as_str(), one.kind.as_str()))
+            .collect::<Vec<_>>(),
+        vec![("T2", "queued"), ("T3", "queued")]
+    );
+    let text = home.text();
+    let first = chained(QUEUED, &sha256_hex(b"{\"task\":\"T1\"}\n"));
+    let second = chained(&QUEUED.replace("T2", "T3"), &sha256_hex(first.as_bytes()));
+    assert_eq!(text, format!("{{\"task\":\"T1\"}}\n{first}\n{second}\n"));
+    assert_eq!(chain::verify(text.as_bytes()), vec![]);
+    assert_eq!(
+        home.platform
+            .operations()
+            .iter()
+            .filter(|operation| matches!(
+                operation,
+                Operation::AppendLine { .. } | Operation::AppendLines { .. }
+            ))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn a_batch_with_one_refused_event_appends_none_of_it() {
+    let home = Home::new();
+    let result = append_all_unless_gone(
+        &home.platform,
+        &home.home,
+        "team-merge",
+        &[
+            QUEUED,
+            r#"{"ts":"2026-12-01T00:00:00Z","task":"T2","event":"queued"}"#,
+        ],
+        None,
+        TABLE.lifecycle_from,
+        &|| false,
+    );
+    assert_eq!(
+        result.map_err(|error| (error.class, error.to_string())),
+        Err((
+            Class::Refused,
+            "refusing a ledger event: queued needs url; queued needs head".to_owned()
+        ))
+    );
+    assert!(!home.ledger().exists());
+}
+
+#[test]
+fn a_refusing_writers_batch_is_refused_whole_when_one_event_breaks_the_lifecycle() {
+    let home = Home::new();
+    let opened = r#"{"ts":"2026-11-30T00:00:00Z","task":"T1","event":"opened","path":"small","project":"p","type":"feature","title":"t","branch":"b","base":"dev","base_sha":"s","worktree":"w"}"#;
+    home.write(&format!("{opened}\n"));
+    let result = append_all_unless_gone(
+        &home.platform,
+        &home.home,
+        "team-log",
+        &[DONE, &DONE.replace("T1", "T3")],
+        None,
+        Some("2026-12-01T00:00:00Z"),
+        &|| false,
+    );
+    assert_eq!(
+        result.map_err(|error| error.to_string()),
+        Err(format!(
+            "refusing a ledger event: lifecycle: {}",
+            DONE_PROBLEM.replace("T1", "T3")
+        ))
+    );
+    assert_eq!(home.text(), format!("{opened}\n"));
+}
+
+#[test]
+fn an_empty_batch_appends_nothing() {
+    let home = Home::new();
+    let appended = append_all_unless_gone(
+        &home.platform,
+        &home.home,
+        "team-merge",
+        &[],
+        None,
+        TABLE.lifecycle_from,
+        &|| false,
+    )
+    .expect("nothing to append");
+    assert_eq!(appended, vec![]);
+    assert!(!home.ledger().exists());
 }
 
 #[test]

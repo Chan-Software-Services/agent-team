@@ -137,15 +137,6 @@ pub fn handle(id: &str, bytes: &[u8], worktree: &str, candidates: &[TaskSession]
         session: launch.session.clone(),
     };
     match events(&launch.task, &from, &report.body) {
-        Ok(events) if events.len() > 1 => Handling::Refused(refused(
-            launch.task.as_str(),
-            id,
-            vec![format!(
-                "the {} report gives {} events, and teamd appends one event a report until the batch under one key is built",
-                report.body.kind(),
-                events.len()
-            )],
-        )),
         Ok(events) => Handling::Append {
             task: launch.task.clone(),
             id: id.to_owned(),

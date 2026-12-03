@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use team_clock::{Clock, SystemClock};
 use team_core::reports::outbox::{self, Handling, event_line, recorded, refused, waiting};
-use team_core::writer::Request;
+use team_core::writer::Batch;
 use team_model::error::{Class, Error};
 use team_model::report::{self, Verdict, report_path, verdict_path};
 use team_model::session::TaskSession;
@@ -129,29 +129,34 @@ enum Appended {
 
 async fn append(jobs: &mpsc::Sender<Job>, id: &str, events: &[serde_json::Value]) -> Appended {
     let ts = format!("{:.0}", SystemClock.now());
-    for event in events {
-        let request = Request {
-            writer: WRITER.to_owned(),
-            event: event_line(event, id, &ts),
-            wait: Some(APPEND_WAIT),
-            key: Some(id.to_owned()),
-        };
-        let (reply, answer) = oneshot::channel();
-        if jobs.send(Job::Append(request, None, reply)).await.is_err() {
-            return Appended::Stopped;
-        }
-        match answer.await {
-            Err(_) => return Appended::Stopped,
-            Ok(Err(error)) if error.class == Class::Refused => return Appended::Refused(error),
-            Ok(Err(error)) => return Appended::Later(error),
-            Ok(Ok(answer)) => {
-                for warning in &answer.appended.warnings {
-                    tracing::info!("the report {id}: {warning}");
-                }
+    let batch = Batch {
+        writer: WRITER.to_owned(),
+        events: events
+            .iter()
+            .map(|event| event_line(event, id, &ts))
+            .collect(),
+        wait: Some(APPEND_WAIT),
+        key: Some(id.to_owned()),
+    };
+    let (reply, answer) = oneshot::channel();
+    if jobs.send(Job::AppendAll(batch, reply)).await.is_err() {
+        return Appended::Stopped;
+    }
+    match answer.await {
+        Err(_) => Appended::Stopped,
+        Ok(Err(error)) if error.class == Class::Refused => Appended::Refused(error),
+        Ok(Err(error)) => Appended::Later(error),
+        Ok(Ok(batched)) => {
+            for warning in batched
+                .appended
+                .iter()
+                .flat_map(|appended| &appended.warnings)
+            {
+                tracing::info!("the report {id}: {warning}");
             }
+            Appended::Done
         }
     }
-    Appended::Done
 }
 
 fn write_verdict(platform: &SharedPlatform, directory: &Path, verdict: &Verdict) {

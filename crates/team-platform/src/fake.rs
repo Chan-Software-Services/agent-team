@@ -216,15 +216,12 @@ impl FakePlatform {
     }
 
     fn read_tail_fails(&self) -> bool {
-        let appended = self
-            .operations()
-            .iter()
-            .any(|operation| {
-                matches!(
-                    operation,
-                    Operation::AppendLine { .. } | Operation::AppendLines { .. }
-                )
-            });
+        let appended = self.operations().iter().any(|operation| {
+            matches!(
+                operation,
+                Operation::AppendLine { .. } | Operation::AppendLines { .. }
+            )
+        });
         let mut tables = self.tables();
         let fails = appended && tables.read_tail_fails_after_append;
         if fails {
