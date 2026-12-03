@@ -2,7 +2,10 @@
 
 use std::fs::{self, File};
 use std::path::PathBuf;
-use std::time::{Duration, SystemTime};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime};
 
 use team_core::ledger::{self, Appended};
 use team_core::replay;
@@ -125,6 +128,55 @@ fn a_key_already_held_answers_already_and_writes_nothing() {
     assert!(again.already);
     assert_eq!(again.appended, first.appended);
     assert_eq!(home.text(), written);
+}
+
+#[test]
+fn a_caller_gone_while_the_lock_is_held_elsewhere_appends_nothing() {
+    let home = Home::new();
+    let mut writer = home.open().expect("the writer");
+    let held = team_platform::lock::exclusive(&ledger::lock_path(&home.home), None)
+        .expect("the ledger's lock");
+    let gone = Arc::new(AtomicBool::new(false));
+    let hang_up = {
+        let gone = Arc::clone(&gone);
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(200));
+            gone.store(true, Ordering::SeqCst);
+        })
+    };
+    let started = Instant::now();
+    let error = writer
+        .append_unless_gone(
+            &home.platform,
+            &request("team-run-approved", RAN, None),
+            &|| gone.load(Ordering::SeqCst),
+        )
+        .expect_err("a caller gone");
+    hang_up.join().expect("the hang-up");
+    assert_eq!(error.reason, Reason::CallerGone);
+    assert!(started.elapsed() < Duration::from_secs(5));
+    drop(held);
+    assert_eq!(home.text(), "");
+    writer
+        .append(&home.platform, &request("team-run-approved", RAN, None))
+        .expect("the next append");
+    assert_eq!(home.text().lines().count(), 1);
+    assert_folded_as_a_full_replay(&home, &writer);
+}
+
+#[test]
+fn a_caller_gone_before_the_append_starts_appends_nothing() {
+    let home = Home::new();
+    let mut writer = home.open().expect("the writer");
+    let error = writer
+        .append_unless_gone(
+            &home.platform,
+            &request("team-run-approved", RAN, None),
+            &|| true,
+        )
+        .expect_err("a caller gone");
+    assert_eq!(error.reason, Reason::CallerGone);
+    assert_eq!(home.text(), "");
 }
 
 #[test]

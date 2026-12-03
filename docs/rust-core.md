@@ -312,6 +312,7 @@ The API carries the class and a typed reason, and the `team` command maps a clas
 
 An effect is retried only through its claim, under its idempotency key, so a retry is the same effect.
 A ledger append is exactly once by its key: an append carries a key, and `teamd` answers a key it has already appended with `already`, appending nothing.
+An append whose caller hangs up before `teamd` takes the ledger's lock is dropped, so a caller killed while it waits leaves no event behind, as when it appended in its own process.
 The event stream to a door is at least once, and a door drops what it has seen by sequence number.
 A notice is posted at least once, and a door may post it twice after a crash, which its claim's settle records.
 

@@ -83,6 +83,7 @@ pub enum Reason {
     EventRefused(Vec<String>),
     LifecycleRefused(Vec<String>),
     LedgerLockHeld(Option<Duration>),
+    CallerGone,
     LedgerTorn(u64),
     LedgerUnwritable(PathBuf),
     NoPlatformAdapter(String),
@@ -254,6 +255,7 @@ impl Reason {
             Reason::EventRefused(..) => "event_refused",
             Reason::LifecycleRefused(..) => "lifecycle_refused",
             Reason::LedgerLockHeld(..) => "ledger_lock_held",
+            Reason::CallerGone => "caller_gone",
             Reason::LedgerTorn(..) => "ledger_torn",
             Reason::LedgerUnwritable(..) => "ledger_unwritable",
             Reason::NoPlatformAdapter(..) => "no_platform_adapter",
@@ -438,6 +440,9 @@ impl fmt::Display for Reason {
                 Wait(*wait)
             ),
             Reason::LedgerLockHeld(None) => formatter.write_str("could not take the ledger's lock"),
+            Reason::CallerGone => formatter.write_str(
+                "the caller hung up before the ledger's lock was taken, so nothing was appended",
+            ),
             Reason::LedgerTorn(byte) => write!(
                 formatter,
                 "the ledger's last line is torn at byte {byte}: append nothing until it is mended by hand"
@@ -882,6 +887,10 @@ mod tests {
             (
                 Reason::LedgerLockHeld(None),
                 "could not take the ledger's lock",
+            ),
+            (
+                Reason::CallerGone,
+                "the caller hung up before the ledger's lock was taken, so nothing was appended",
             ),
             (
                 Reason::LedgerTorn(812),

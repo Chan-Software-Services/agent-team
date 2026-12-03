@@ -239,7 +239,7 @@ fn write(
             Job::Append(request, reply) => (request, reply),
             Job::Stop => break,
         };
-        let answer = writer.append(platform.as_ref(), &request);
+        let answer = writer.append_unless_gone(platform.as_ref(), &request, &|| reply.is_closed());
         if let Err(error) = &answer {
             tracing::info!("an append from {} was refused: {error}", request.writer);
         }

@@ -88,6 +88,15 @@ impl Writer {
     }
 
     pub fn append(&mut self, platform: &dyn Platform, request: &Request) -> Result<Answer, Error> {
+        self.append_unless_gone(platform, request, &|| false)
+    }
+
+    pub fn append_unless_gone(
+        &mut self,
+        platform: &dyn Platform,
+        request: &Request,
+        gone: &dyn Fn() -> bool,
+    ) -> Result<Answer, Error> {
         if let Some(fence) = fenced(platform)? {
             let machine = platform
                 .machine()
@@ -110,13 +119,14 @@ impl Writer {
         }
         let line = chained_line(one_object(&request.event)?, self.replay.prev.clone());
         let before = self.state;
-        let appended = ledger::append(
+        let appended = ledger::append_unless_gone(
             platform,
             &self.home,
             &request.writer,
             &request.event,
             request.wait,
             self.lifecycle_from.as_deref(),
+            gone,
         )?;
         let after = file_state(&self.ledger())?;
         if self.wrote_only(platform, before, after, &line)? {

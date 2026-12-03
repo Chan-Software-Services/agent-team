@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::ser::Formatter;
@@ -13,6 +13,7 @@ use team_model::lifecycle::{LifecycleReport, TABLE};
 use team_model::plan::Plan;
 use team_model::upcast::CURRENT_VERSION;
 use team_platform::Platform;
+use team_platform::lock::LockGuard;
 
 pub const LEDGER: &str = "ledger.jsonl";
 
@@ -23,6 +24,8 @@ pub const LIFECYCLE_FROM_SETTING: &str = "TEAM_LIFECYCLE_FROM";
 pub const TAIL_BYTES: u64 = 64 * 1024;
 
 const NOT_JSON: &str = "not JSON";
+
+const GONE_CHECK_EVERY: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Appended {
@@ -168,6 +171,31 @@ fn under_lock(lock: &Path, wait: Option<Duration>) -> impl Fn(Error) -> Error {
     }
 }
 
+fn lock_unless_gone(
+    platform: &dyn Platform,
+    lock: &Path,
+    wait: Option<Duration>,
+    gone: &dyn Fn() -> bool,
+) -> Result<LockGuard, Error> {
+    let deadline = wait.map(|wait| Instant::now() + wait);
+    loop {
+        if gone() {
+            return Err(Error::conflict(Reason::CallerGone));
+        }
+        let slice = deadline.map_or(GONE_CHECK_EVERY, |deadline| {
+            deadline
+                .saturating_duration_since(Instant::now())
+                .min(GONE_CHECK_EVERY)
+        });
+        match platform.lock_exclusive(lock, Some(slice)) {
+            Err(error)
+                if matches!(error.reason, Reason::LockWaitExpired { .. })
+                    && deadline.is_none_or(|deadline| Instant::now() < deadline) => {}
+            taken => return taken,
+        }
+    }
+}
+
 fn text_of<'line>(object: &'line Map<String, Value>, key: &str) -> &'line str {
     object.get(key).and_then(Value::as_str).unwrap_or_default()
 }
@@ -179,6 +207,20 @@ pub fn append(
     input: &str,
     wait: Option<Duration>,
     lifecycle_from: Option<&str>,
+) -> Result<Appended, Error> {
+    append_unless_gone(platform, home, writer, input, wait, lifecycle_from, &|| {
+        false
+    })
+}
+
+pub fn append_unless_gone(
+    platform: &dyn Platform,
+    home: &Path,
+    writer: &str,
+    input: &str,
+    wait: Option<Duration>,
+    lifecycle_from: Option<&str>,
+    gone: &dyn Fn() -> bool,
 ) -> Result<Appended, Error> {
     let object = one_object(input)?;
     let event = Value::Object(object);
@@ -195,7 +237,7 @@ pub fn append(
     let ledger = ledger_path(home);
     let lock = lock_path(home);
     let failed = under_lock(&lock, wait);
-    let _guard = platform.lock_exclusive(&lock, wait).map_err(&failed)?;
+    let _guard = lock_unless_gone(platform, &lock, wait, gone).map_err(&failed)?;
     let mut warnings = Vec::new();
     let mut whole = None;
     if TABLE.refusing_writers.contains(&writer) {
