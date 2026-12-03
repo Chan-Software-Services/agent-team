@@ -58,8 +58,13 @@ impl Activity {
         }
     }
 
-    pub fn last(&self) -> Instant {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner).1
+    pub fn idle_at(&self, idle: Duration) -> Instant {
+        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if state.0 == 0 {
+            state.1 + idle
+        } else {
+            Instant::now() + idle
+        }
     }
 
     pub fn idle_for(&self, idle: Duration) -> bool {

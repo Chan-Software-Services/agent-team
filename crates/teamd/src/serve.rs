@@ -162,7 +162,7 @@ async fn listen(
     let mut connections = JoinSet::new();
     tracing::info!("serving {} on {}", home.display(), socket.display());
     loop {
-        let idle_at = idle_exit.map(|idle| shared.activity.last() + idle);
+        let idle_at = idle_exit.map(|idle| shared.activity.idle_at(idle));
         tokio::select! {
             accepted = listener.accept() => match accepted {
                 Ok((stream, _)) => {

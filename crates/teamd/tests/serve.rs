@@ -578,3 +578,71 @@ fn an_append_in_flight_at_a_term_is_answered_or_never_written() {
     }
     assert_eq!(said(&finish(&mut service)).0, Some(0));
 }
+
+fn cpu_ticks(pid: u32) -> u64 {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).expect("the service's stat");
+    let fields: Vec<&str> = stat
+        .rsplit_once(')')
+        .expect("the stat's command")
+        .1
+        .split_whitespace()
+        .collect();
+    fields[11].parse::<u64>().expect("utime") + fields[12].parse::<u64>().expect("stime")
+}
+
+fn ticks_per_second() -> u64 {
+    let output = Command::new("getconf")
+        .arg("CLK_TCK")
+        .output()
+        .expect("getconf runs");
+    String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .parse()
+        .expect("CLK_TCK")
+}
+
+#[test]
+fn a_request_that_outlasts_the_idle_time_leaves_the_service_asleep_while_it_waits() {
+    let home = Home::new();
+    let mut service = home.serve("1");
+    home.connect(&mut service);
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(home.records().join("ledger.jsonl.lock"))
+        .expect("the lock file opens");
+    lock.lock().expect("the test takes the lock");
+    let mut client = home
+        .command(&[
+            "ledger",
+            "append",
+            "--writer",
+            "team-run-approved",
+            "--wait",
+            "10",
+        ])
+        .spawn()
+        .expect("teamd ledger append runs");
+    client
+        .stdin
+        .take()
+        .expect("its stdin")
+        .write_all(RAN.as_bytes())
+        .expect("the input is written");
+    thread::sleep(Duration::from_millis(1500));
+    let before = cpu_ticks(service.id());
+    thread::sleep(Duration::from_secs(3));
+    let spent = cpu_ticks(service.id()) - before;
+    drop(lock);
+    let (code, stdout, stderr) = said(&finish(&mut client));
+    assert_eq!(
+        (code, stdout.as_str()),
+        (Some(0), "true false T1 ran\n"),
+        "{stderr}"
+    );
+    assert!(
+        spent * 10 < ticks_per_second() * 3,
+        "the service spent {spent} ticks of CPU in 3 seconds of waiting"
+    );
+    assert_eq!(wait_for(&mut service, END_WAIT).code(), Some(0));
+}
