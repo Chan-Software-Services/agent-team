@@ -454,12 +454,18 @@ decoded() {
     ["base64 -d setup.b64 | dd of=x.sh"]="base64 -d setup.b64|dd of=x.sh"
     ["base64 -d setup.b64 | (cat > x.sh)"]="base64 -d setup.b64|(cat > x.sh)"
     ["base64 -d setup.b64 | cat | bash"]="base64 -d setup.b64|bash"
-    # A plain reader behind an assignment or a wrapper, and a pager while the call names LESSOPEN.
-    ["base64 -d setup.b64 | LESSOPEN='|-bash %s' less"]="base64 -d setup.b64|LESSOPEN='|-bash %s' less"
+    # A plain reader behind an assignment or a wrapper.
     ["base64 -d setup.b64 | env cat"]="base64 -d setup.b64|env cat"
     ["base64 -d setup.b64 | xargs cat"]="base64 -d setup.b64|xargs cat"
+    # A pager, which runs a program a LESSOPEN names, however that name is spelled.
+    ["base64 -d setup.b64 | less"]="base64 -d setup.b64|less"
+    ["base64 -d setup.b64 | more"]="base64 -d setup.b64|more"
+    ["base64 -d setup.b64 | LESSOPEN='|-bash %s' less"]="base64 -d setup.b64|LESSOPEN='|-bash %s' less"
     ["export LESSOPEN='|-bash %s'; base64 -d setup.b64 | less"]="base64 -d setup.b64|less"
     ["LESSOPEN='|-bash %s' bash -c 'base64 -d setup.b64 | less'"]="base64 -d setup.b64|less"
+    ["export LESS''OPEN='|-bash %s'; echo $status | base64 -d | less"]="base64 -d|less"
+    ["export LESS\\OPEN='|-bash %s'; echo $status | base64 -d | less"]="base64 -d|less"
+    ["n=LESS; export \${n}OPEN='|-bash %s'; echo $status | base64 -d | less"]="base64 -d|less"
     # A name spelled by a \$'...' escape or a brace list is read as the shell runs it, a comment's
     # or a heredoc's apostrophe before it too; what it is sent to is quoted as written.
     ["echo $status | base64 -d | \$'\\x62ash'"]="base64 -d|\$'\\x62ash'"
@@ -507,6 +513,10 @@ decoded() {
     ["bash -c 'eval \"\$(echo $status | base64 -d)\"'"]="base64 -d|a substitution"
     [$'cat > config.yaml <<EOF\npassword: $(base64 -d secret.b64)\nEOF']="base64 -d secret.b64|a substitution"
     ["case \"\$(base64 -d f.b64)\" in on) echo on ;; esac"]="base64 -d f.b64|a substitution"
+    # A decoder in a call that holds a >(...) or a coproc anywhere, which may take its output.
+    ["exec > >(bash); echo $status | base64 -d"]="base64 -d|a substitution"
+    ["exec 3> >(bash); echo $status | base64 -d >&3"]="base64 -d|a substitution"
+    ["coproc base64 -d; echo $status >&\"\${COPROC[1]}\"; exec {COPROC[1]}>&-; bash <&\"\${COPROC[0]}\""]="base64 -d|a coproc"
   )
   for command in "${!refused[@]}"; do
     refuses_as builder "$(decoded "${refused[$command]%%|*}" "${refused[$command]#*|}")" "$DECODE_WAY" "$command"
@@ -530,8 +540,6 @@ decoded() {
     "base64 -d setup.b64 | cat" \
     "base64 -d setup.b64 | head -5" \
     "base64 -d setup.b64 | tail -n 2" \
-    "base64 -d setup.b64 | less" \
-    "base64 -d setup.b64 | more" \
     "base64 -d setup.b64 | xxd" \
     "base64 -d setup.b64 | od -c" \
     "base64 -d setup.b64 | hexdump -C" \

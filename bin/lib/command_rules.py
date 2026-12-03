@@ -167,19 +167,22 @@ The rows, in order:
     compound command, a string a shell, eval or trap runs, a find -exec or a heredoc's body too),
     read past each wrapper and its options, whose output the call pipes or substitutes into anything
     but a plain reader, whatever it decodes to and whatever names follow: a decoder in a
-    substitution, $(...), a backtick's or <(...), whatever reads it; one whose command writes into a
-    >(...); one in a function's definition, whose caller may send its output anywhere; and one in a
-    pipeline any later segment of which is no plain reader. A plain reader is cat, head, tail, less,
-    more, xxd, od, hexdump, wc, grep, jq, cmp, file, strings or a checksum tool (cksum, sum, md5sum,
-    b2sum, shasum and the sha*sum ones) alone, with no assignment, wrapper, group or substitution,
-    and less and more only while the call names no LESSOPEN or LESSCLOSE. A decoder: base64 or
+    substitution, $(...), a backtick's or <(...), whatever reads it; one in a call that holds a
+    >(...) or the word coproc anywhere, whatever else it says, since an exec's redirection, a
+    descriptor or a coproc's pipe may lead the decoder's output into it; one in a function's
+    definition, whose caller may send its output anywhere; and one in a pipeline any later segment
+    of which is no plain reader. A plain reader is cat, head, tail, xxd, od, hexdump, wc, grep, jq,
+    cmp, file, strings or a checksum tool (cksum, sum, md5sum, b2sum, shasum and the sha*sum ones)
+    alone, with no assignment, wrapper, group or substitution; no pager is one, since less runs the
+    program a LESSOPEN names, however the call spells that name. A decoder: base64 or
     gbase64, by any path, with, before any --, -d, -D, a short cluster holding either before a
     letter that takes a value (-w, -b, -o; -id and -idw0 among them) or a prefix of --decode; basenc
     with the same, whatever its encoding; openssl base64, or any openssl command with -a or -base64,
     with -d, each spelled with one dash or two; busybox base64 and python's -m base64 alike. A
-    decode to a file, to the call's own output or into a plain reader passes. Reason: the guard does
-    not read the decoded text, so it cannot judge what it runs (<the decoder's command> into <the
-    later segment, a substitution or a function>). Its allowed way: decode to a file under .scratch/
+    decode to a file, to the call's own output or into a plain reader passes, in a call holding no
+    >(...) or coproc.
+    Reason: the guard does not read the decoded text, so it cannot judge what it runs (<the
+    decoder's command> into <the later segment, a substitution, a coproc or a function>). Its allowed way: decode to a file under .scratch/
     and read that file, or pipe the decoder only into a plain reader.
   login-emptied, last so each row above speaks first: any other command behind an emptied
     environment, as environment-emptied reads one: it would run with no GH_CONFIG_DIR, so gh and
@@ -975,12 +978,14 @@ def _docker_run(command, context):
 
 
 # The commands a decoder's output may be piped into: they read it and print, run nothing of it.
-# less and more only while the call names no LESSOPEN or LESSCLOSE, by which less runs a program.
+# No pager is one: less runs the program a LESSOPEN names, which a call may spell any way.
 PLAIN_READERS = frozenset(
-    "cat head tail less more xxd od hexdump wc grep jq cmp file strings cksum sum md5sum b2sum shasum sha1sum"
-    " sha224sum sha256sum sha384sum sha512sum".split()
+    "cat head tail xxd od hexdump wc grep jq cmp file strings cksum sum md5sum b2sum shasum sha1sum sha224sum"
+    " sha256sum sha384sum sha512sum".split()
 )
-PAGERS = frozenset(("less", "more"))
+# What a call may send any decoder's output into wherever it stands, an exec's redirection or a
+# coproc's descriptor among them, as decodes_sent names it.
+HOLDERS = ((re.compile(r">\("), "a substitution"), (re.compile(r"\bcoproc\b"), "a coproc"))
 # What a pipeline in a group stands right after when it is the first of a substitution's: $(, a
 # backtick or <(.
 SUBSTITUTION_OPENERS = ("$(", "`", "<(")
@@ -1052,15 +1057,6 @@ def _substituted(text, pipelines, k):
     return True
 
 
-def _writes_substitution(text, pipelines, k, s):
-    """Whether segment s of pipeline k holds an output process substitution, >(...), that the
-    segment's commands may write to: a pipeline standing in the segment right after >(."""
-    return any(
-        found == (k, s) and segments and text[: segments[0][0]].rstrip(" \t").endswith(">(")
-        for found, segments in pipelines
-    )
-
-
 def _in_function(text, pipelines, k, s):
     """Whether segment s of pipeline k, or a segment it stands in, defines a function (FUNCTION)."""
     at = (k, s)
@@ -1072,10 +1068,9 @@ def _in_function(text, pipelines, k, s):
     return False
 
 
-def _plain_reader(text, reading, bodies, k, s, call):
+def _plain_reader(text, reading, bodies, k, s):
     """Whether segment s of pipeline k is one PLAIN_READERS command alone: no assignment, wrapper,
-    group or substitution, and less or more only while the call's whole text names no LESSOPEN or
-    LESSCLOSE, wherever it sets one (before a shell that runs the string the pager stands in too)."""
+    group or substitution."""
     if any(parent == (k, s) for parent, _ in reading.pipelines):
         return False
     simple = _segment_commands(text, *reading.pipelines[k][1][s], bodies, reading.subscripts)
@@ -1084,8 +1079,7 @@ def _plain_reader(text, reading, bodies, k, s, call):
     walked = list(_walk(simple[0], text, 0, (), DIRECT))
     if len(walked) != 1 or walked[0].assignments or walked[0].wrappers or not walked[0].words:
         return False
-    name = command_name(walked[0].words[0])
-    return name in PLAIN_READERS and not (name in PAGERS and re.search(r"LESS(OPEN|CLOSE)", call))
+    return command_name(walked[0].words[0]) in PLAIN_READERS
 
 
 def decodes_sent(text):
@@ -1095,13 +1089,16 @@ def decodes_sent(text):
     substitution reads among them) and each string in one. A pipeline segment one of whose commands,
     as the walk reads them (in a group, a compound command, a string it runs or a find -exec too),
     is a decoder (_decoder) by any of its heads sends its output to a function when it defines one,
-    whose caller may send it anywhere, to a substitution when its pipeline stands in one
-    (_substituted) or its segment holds a >(...) (_writes_substitution), else to each later segment
-    of its pipeline that is no plain reader (_plain_reader). A decoder's output to a file, to the
-    call's own output or into a plain reader is not sent on."""
+    whose caller may send it anywhere; to a substitution or a coproc when any text read holds a
+    >(...) or the word coproc anywhere (HOLDERS), which an exec's redirection, a descriptor or a
+    coproc's pipe may lead its output into; to a substitution when its pipeline stands in one
+    (_substituted); else to each later segment of its pipeline that is no plain reader
+    (_plain_reader). A decoder's output to a file, to the call's own output or into a plain reader
+    is not sent on."""
     roots = [text] + [blank_heredocs(part) for part in code_parts(text)]
     strings = [place.text for root in roots for at in places(root).values() for place in at]
     texts = list(dict.fromkeys(roots[:1] + strings + roots[1:]))
+    held = next((where for holder, where in HOLDERS if any(holder.search(t) for t in texts)), None)
     for walked in texts:
         reading = read_command(walked)
         bodies = {h.body[0]: h.end for h in reading.heredocs}
@@ -1121,12 +1118,12 @@ def decodes_sent(text):
                     continue
                 if _in_function(walked, reading.pipelines, k, s):
                     return decoder, "a function"
-                if _writes_substitution(walked, reading.pipelines, k, s) or (
-                    parent is not None and _substituted(walked, reading.pipelines, k)
-                ):
+                if held:
+                    return decoder, held
+                if parent is not None and _substituted(walked, reading.pipelines, k):
                     return decoder, "a substitution"
                 for later in range(s + 1, len(segments)):
-                    if not _plain_reader(walked, reading, bodies, k, later, text):
+                    if not _plain_reader(walked, reading, bodies, k, later):
                         a, b = segments[later]
                         return decoder, _quoted(walked[a:b].split())
     return None

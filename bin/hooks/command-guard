@@ -57,8 +57,9 @@
 # a repository's .git, a variable left empty, a find with no start path, or a path it cannot read
 # before it runs; bin/lib/delete_rules.py), for every session but the assistant, a base64 decoder
 # whose output the call pipes or substitutes into anything but a plain reader (cat, head, grep, jq
-# and the like), whatever it decodes to (a limit of this shape rule: a decode to a file that this
-# call or a later one runs passes, as any file the worker wrote does), and last any other command
+# and the like, no pager), or in a call holding a >(...) or a coproc anywhere, whatever it decodes
+# to (a limit of this shape rule: a decode to a file that this call or a later one runs passes, as
+# any file the worker wrote does), and last any other command
 # run with its environment emptied, which drops the session's GitHub login. The hook refuses with
 # that row's reason, and its allowed way when it names one, and for a call of more than one line a
 # second line naming the line the refused command stands on when one holds it, and a heredoc that
