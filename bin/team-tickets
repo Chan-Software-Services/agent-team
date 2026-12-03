@@ -64,11 +64,12 @@
 # section and an empty one. A task directory of the team's own project (own_project, agent-team)
 # is held the same way to one "## Rust core" section as well, saying where the change lands in
 # docs/rust-core.md (its crate, seam and config) and the lines of that doc it adds or changes, or
-# none; another project's spec needs none. A task directory whose worktree (the open worktree it is
-# in) holds a "docs/adr/" directory is held the same way to one "## Design" section, saying the
-# project keeps ADRs (docs/adr/): answer the design question ("does this add a special case where a
-# design change would remove the class?"), and name the ADRs the plan follows, contradicts or adds,
-# or none; a worktree without that directory needs none.
+# none; another project's spec needs none. A task directory of a project whose design_watch is true
+# (team-project) and whose worktree (the open worktree it is in) holds a "docs/adr/" directory is
+# held the same way to one "## Design" section, saying the project keeps ADRs (docs/adr/): answer
+# the design question ("does this add a special case where a design change would remove the
+# class?"), and name the ADRs the plan follows, contradicts or adds, or none; a project without
+# design_watch, or a worktree without that directory, needs none.
 # A clean set prints how many tickets it read; one with none says so on stderr.
 # --html <file> writes the tickets as one self-contained HTML page of their dependency graph
 # (bin/lib/ticket_graph.py draws it, its header says how): each ticket a box by level, top to
@@ -137,8 +138,9 @@ events=$(known_task_events "$task")
 # one path) is read once. Each task directory with tickets/ also gives its scope.txt and spec.md
 # when it has them (dirs_tsv, "<project>\t<task directory>\t<scope.txt or nothing>\t<spec.md or
 # nothing>\t<1 when --check runs and the project is the team's own (own_project), else 0>\t<1 when
-# --check runs and the worktree holds a docs/adr/ directory, else 0>", and specs), own_any is 1
-# when any is the team's own, and adr_any when any worktree keeps ADRs.
+# --check runs, the project's design_watch is true and the worktree holds a docs/adr/ directory,
+# else 0>", and specs), own_any is 1 when any is the team's own, and adr_any when any is held to
+# its Design section.
 files=()
 projects=()
 task_dirs=()
@@ -166,7 +168,10 @@ while IFS=$'\t' read -r project worktree; do
   own=0
   [[ -z $check ]] || ! own_project "$project" || own=1 own_any=1
   adr=0
-  [[ -z $check || ! -d $worktree/docs/adr ]] || adr=1 adr_any=1
+  if [[ -n $check && -d $worktree/docs/adr ]]; then
+    watch=$(team_project "$project" design_watch) || exit 1
+    [[ $watch != true ]] || adr=1 adr_any=1
+  fi
   dirs_tsv+="$project"$'\t'"$task_dir"$'\t'"$scope"$'\t'"$spec"$'\t'"$own"$'\t'"$adr"$'\n'
 done < <(ledger_jq 'open_worktrees(.[]; $home) | select(.ticket == null) | [.project, .worktree] | @tsv' -r <<<"$events")
 
@@ -374,8 +379,8 @@ def cycle($g; $start):
           | ([$phase[]] | max) as $p | select($k > $p)
           | "\(where(.)): Parallel: names \($k) caps, but the tickets have \($p) phases")),
     # --check alone holds each task directory with ticket files to its spec's one failure modes
-    # section, one of the team's own project to its one Rust core section too, and one whose
-    # worktree keeps ADRs to its one Design section.
+    # section, one of the team's own project to its one Rust core section too, and one of a
+    # project with design_watch whose worktree keeps ADRs to its one Design section.
     (select($check != "") | $dirs[] | .dir as $dir | select([$files[] | select(.dir == $dir)] != [])
       | if .spec == "" then "\($dir)/spec.md: no spec.md beside the tickets: write it, with a \(failure_section) section"
         else .spec as $spec

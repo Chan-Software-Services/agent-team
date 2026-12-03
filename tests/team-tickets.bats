@@ -5,8 +5,8 @@
 # running, ready, waiting or blocked from the ledger; --check refuses a malformed set, a Touches:
 # path outside scope.txt, two tickets that may build at once and share a path, and a spec without
 # one ## Failure modes and assumptions section holding an item, a spec of the team's own project
-# without one ## Rust core section holding one, and a spec whose worktree keeps docs/adr/ without
-# one ## Design section holding one. The fixture tickets are T172's as
+# without one ## Rust core section holding one, and a spec of a project with design_watch whose
+# worktree keeps docs/adr/ without one ## Design section holding one. The fixture tickets are T172's as
 # planned (tests/fixtures/tickets-T172/), with no builder's ticks or notes, beside a stand-in
 # spec.md holding that section, and a small set with Touches: lines, its scope.txt and spec.md
 # (tests/fixtures/tickets-touches/); each test's ledger says which are done.
@@ -540,7 +540,7 @@ Blocked by: None
   assert_equal "$output" "T172: 19 tickets, every Blocked by:, Waits for:, Phase:, Touches: and Parallel: line well-formed, and the spec's failure modes section present"
 }
 
-@test "--check holds a spec whose worktree keeps docs/adr/ to one ## Design section, and asks nothing of one without it" {
+@test "--check holds a spec of a project with design_watch whose worktree keeps docs/adr/ to one ## Design section, and asks nothing of one without either" {
   local section="## Design" spec=$task_dir/spec.md listing json body lines
   local plain="T172: 19 tickets, every Blocked by:, Waits for:, Phase:, Touches: and Parallel: line well-formed, and the spec's failure modes section present"
   local missing="no $section section: the project keeps ADRs (docs/adr/): answer the design question, and name the ADRs the plan follows, contradicts or adds, or none"
@@ -557,6 +557,10 @@ Blocked by: None
   json=$output
   rm "$wt/docs/adr"
   mkdir "$wt/docs/adr"
+  # A project without design_watch needs none, though its worktree keeps docs/adr/.
+  run_bin -0 --separate-stderr team-tickets T172 --check
+  assert_equal "$output" "$plain"
+  sed -i '/^\[proj\]$/a design_watch = true' "$TEAM_HOME/projects.toml"
   # A level-3 heading of its name, the name in prose, a heading of a longer name or one in a fence.
   spec_file "$spec" "### Design" "" "- follows ADR 0001" "" "The ## Design section is required." \
     "## Design notes" "- a note" '```' "$section" "- in the fence" '```'
@@ -586,8 +590,9 @@ Blocked by: None
     run_bin -0 --separate-stderr team-tickets T172 --check
     assert_equal "$output" "$plain, and the Design section where the project keeps ADRs"
   done
-  # Each task directory is held by its own worktree: another one without docs/adr/ needs none,
-  # and once it keeps the directory its spec is refused too.
+  # Each task directory is held by its own worktree and project: another one without docs/adr/
+  # needs none, nor one keeping it in a project without design_watch, and once both hold its spec
+  # is refused too.
   local wt2=$BATS_TEST_TMPDIR/wt2
   mkdir -p "$wt2/.work/task/tickets"
   printf '# 20: other\n\nBlocked by: None\n' >"$wt2/.work/task/tickets/20-other.md"
@@ -596,6 +601,8 @@ Blocked by: None
     '{project: "other", branch: "feat/T172-other", base: "main", base_sha: "644a76b", worktree: $wt}')"
   run_bin -0 --separate-stderr team-tickets T172 --check
   mkdir -p "$wt2/docs/adr"
+  run_bin -0 --separate-stderr team-tickets T172 --check
+  sed -i '/^\[other\]$/a design_watch = true' "$TEAM_HOME/projects.toml"
   run_bin -1 --separate-stderr team-tickets T172 --check
   assert_equal "$stderr" "team-tickets: $wt2/.work/task/spec.md: $missing"
 }
@@ -681,7 +688,8 @@ team-tickets: $wt2/.work/task/scope.txt:3: bin/team-c is in no ticket's Touches:
   assert_contains "$output" '"## Failure modes and assumptions" section in its spec.md'
   assert_contains "$output" "a task directory with no spec.md, a spec with no such"
   assert_contains "$output" 'one "## Rust core" section as well'
-  assert_contains "$output" 'a "docs/adr/" directory is held the same way to one "## Design" section'
+  assert_contains "$output" 'A task directory of a project whose design_watch is true'
+  assert_contains "$output" 'held the same way to one "## Design" section'
 }
 
 # The two briefs that write tickets give the formats, so the planner's role, which every planner
