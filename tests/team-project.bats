@@ -765,6 +765,25 @@ TOML
   assert_contains "$stderr" "alpha.confine: must be one of off, on"
 }
 
+@test "design_watch is optional, false by default, and true or false" {
+  run_bin -0 team-project alpha design_watch
+  assert_equal "$output" false
+  run_bin -0 team-project alpha
+  assert_equal "$(jq -r .design_watch <<<"$output")" false
+  sed -i '0,/^toolkits = \[\]$/s||toolkits = []\ndesign_watch = true|' "$TEAM_HOME/projects.toml"
+  run_bin -0 team-project --check
+  run_bin -0 team-project alpha design_watch
+  assert_equal "$output" true
+  run_bin -0 team-project beta design_watch
+  assert_equal "$output" false
+  run_bin -0 team-project --find design_watch true
+  assert_equal "$output" alpha
+
+  sed -i 's|^design_watch = true$|design_watch = "yes"|' "$TEAM_HOME/projects.toml"
+  run_bin -1 --separate-stderr team-project --check
+  assert_contains "$stderr" "alpha.design_watch: must be true or false"
+}
+
 @test "the fixture registry confines one project" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   run_bin -0 team-project --find confine on

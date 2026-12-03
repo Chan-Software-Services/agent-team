@@ -24,6 +24,7 @@ required_checks = []
 task_dir = ".scratch/task"
 docs = []
 toolkits = []
+design_watch = true
 
 [proj.pool]
 provider = "git"

@@ -115,7 +115,8 @@
 # tasks/queued/<project>-t<n>-review-notes.md, or, when that name has an opened: key or has left
 # the queue, to the first -2.md, -3.md and so on that has neither. A new item's front matter is
 # summary "<project>: T<n>'s review notes, the plain notes its PR merged with, for a follow-up",
-# project <project>, priority 3, size S, after "T<n> merged", from T<n> and
+# project <project>, priority 3, size S, after "T<n> merged", from T<n> and, for a project whose
+# design_watch is true (team-project),
 # "waits: the next architecture review's triage (bin/lib/architecture)", so it waits until that
 # review triages its notes and the coordinator never opens it alone, then "# T<n>'s review
 # notes"; an item there keeps its own, so an item queued before the waits line gets none. The
@@ -561,8 +562,9 @@ notes_text() {
     cat -- "$1" && { [[ -z $(tail -c 1 -- "$1") ]] || echo; }
   else
     printf '%s\n' --- "summary: $notes_project: $notes_task's review notes, the plain notes its PR merged with, for a follow-up" \
-      "project: $notes_project" "priority: 3" "size: S" "after: $notes_task merged" "from: $notes_task" \
-      "waits: the next architecture review's triage (bin/lib/architecture)" --- "# $notes_task's review notes"
+      "project: $notes_project" "priority: 3" "size: S" "after: $notes_task merged" "from: $notes_task"
+    [[ $notes_watch != true ]] || echo "waits: the next architecture review's triage (bin/lib/architecture)"
+    printf '%s\n' --- "# $notes_task's review notes"
   fi && echo && cat -- "$notes_section"
 }
 
@@ -805,6 +807,7 @@ case $command in
     notes_task=$1 notes_project=$2 notes_at=$3 findings=$4
     [[ $notes_task =~ ^T[1-9][0-9]*$ ]] || usage_error "task must look like T<n>, got '$notes_task'"
     task_dir=$(team_project "$notes_project" task_dir) || exit 1
+    notes_watch=$(team_project "$notes_project" design_watch) || exit 1
     events=$(task_event_array "$notes_task")
     # The review's queued numbers, "<n>:<scope>" each, ":design" after a design note's, and what
     # the section says of the review.

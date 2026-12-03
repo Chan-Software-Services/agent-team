@@ -28,6 +28,7 @@ required_checks = []
 task_dir = ".scratch/task"
 docs = []
 toolkits = []
+design_watch = true
 
 [proj.pool]
 provider = "git"
@@ -326,7 +327,7 @@ tasks/queued/proj-t7-review-notes-3.md"
   assert_equal "$output" "recorded notes 5 of T7's review of 1234abcd in tasks/queued/proj-t7-review-notes-3.md"
 }
 
-@test "reviews of one task in two projects each get their own item, an added project's naming its own archive folder" {
+@test "reviews of one task in two projects each get their own item, an added project's naming its own archive folder, and only a design_watch project's waits for the triage" {
   # Both logged at one time: each project's is the review its reviewer's launch names.
   jq -cn --arg ts "$at" --arg head "$head" --arg second "$second" '
     {ts: $ts, task: "T7", event: "launch", role: "reviewer", session: "a0000001", project: "proj"},
@@ -342,6 +343,13 @@ tasks/queued/proj-t7-review-notes-3.md"
   assert_contains "$(cat "$queued/other-t7-review-notes.md")" \
     "Review: $at, head $second, .scratch/task/review.md (archived at T7's close as tasks/T7/scratch-other/review.md)"
   assert_contains "$(cat "$queued/other-t7-review-notes.md")" "project: other"
+  # Only a project with design_watch holds its item for the architecture review's triage.
+  assert_contains "$(cat "$queued/proj-t7-review-notes.md")" "from: T7
+waits: the next architecture review's triage (bin/lib/architecture)
+---"
+  assert_contains "$(cat "$queued/other-t7-review-notes.md")" "from: T7
+---"
+  [[ $(cat "$queued/other-t7-review-notes.md") != *waits:* ]]
 }
 
 @test "notes refuses a review the ledger does not hold, an unknown project and a task never opened, writing nothing" {
