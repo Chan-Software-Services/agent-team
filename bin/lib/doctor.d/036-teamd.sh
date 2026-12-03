@@ -6,8 +6,8 @@
 #               current, on Linux it reads the user service agent-team-teamd with that binary's
 #               teamd service status --json, and fails when the service is not installed, not
 #               active, or runs a teamd older than the binary, or when its status cannot be read,
-#               the fix `<code checkout>/target/release/teamd service ensure`; it passes when the
-#               service runs it. macOS reads no service until teamd has one there (step 7).
+#               the fix `<code checkout>/target/release/teamd service ensure`; it passes
+#               otherwise. macOS reads no service until teamd has one there (step 7).
 #               It never builds, and TEAM_TEAMD does not change it. No line without a
 #               rust-toolchain.toml, as the toolchain's own line.
 # shellcheck shell=bash
@@ -32,7 +32,7 @@ if [[ -f $teamd_code/rust-toolchain.toml ]]; then
     if [[ -n $teamd_why ]]; then
       report teamd FAIL "the user service agent-team-teamd $teamd_why" "$teamd_ensure"
     else
-      report teamd PASS "$teamd_fresh, and agent-team-teamd runs it"
+      report teamd PASS "$teamd_fresh, and agent-team-teamd is active and not older than it"
     fi
   fi
 fi

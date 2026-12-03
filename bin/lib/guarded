@@ -29,7 +29,7 @@
 # permission settings, the role prompts,
 # the ledger contract and the lifecycle table (lifecycle.json) the ledger holds events to, and the
 # Rust append that applies them: bin/lib/teamd.sh, which picks the binary bash runs, bin/team,
-# which runs the team binary every work session's MCP server is, and the sources of every crate,
+# which runs the team binary, and the sources of every crate,
 # data-check, the outbound content scanner (bin/lib/content-scan, its checks bin/lib/content-scan.sh,
 # its secret patterns bin/lib/content-patterns.json and the heartbeat's and uptime rounds' scan
 # bin/lib/alert-scan.sh), the records and code lists, the command

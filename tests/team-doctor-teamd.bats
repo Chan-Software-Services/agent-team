@@ -3,7 +3,7 @@
 # tests/helpers/doctor.bash builds: every tool a version stub, the OS a stubbed uname.
 # This file: the teamd line, whether the code checkout's target/release/teamd is built and not
 # older than its sources, and on Linux whether the user service agent-team-teamd is installed,
-# active and running it; tests/teamd-build.bats covers bin/lib/teamd.sh itself, and
+# active and not older than it; tests/teamd-build.bats covers bin/lib/teamd.sh itself, and
 # crates/teamd/tests/service.rs teamd service status.
 
 load helpers/common
@@ -53,9 +53,9 @@ service_is() {
   echo "$1" >"$CODE_CHECKOUT/target/release/status.json"
 }
 
-pass="PASS teamd: target/release/teamd is not older than its sources, and agent-team-teamd runs it"
+pass="PASS teamd: target/release/teamd is not older than its sources, and agent-team-teamd is active and not older than it"
 
-@test "the teamd line passes when target/release/teamd is not older than its sources and the service runs it" {
+@test "the teamd line passes when target/release/teamd is not older than its sources and the service is active and not older than it" {
   built
   run_bin -0 team-doctor
   assert_equal "$output" "$pass"
