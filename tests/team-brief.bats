@@ -745,7 +745,7 @@ EOF
     run_bin -0 team-brief "$task" rereview --name rereview --set pr=https://github.com/Chan-Software-Services/agent-team/pull/9 \
       --set head="$at" --set "since=the fix"
     assert_contains "$(<"$output")" "its new findings numbered on from the last, $each; then write the same result alone to \`$dir/rereview.md\`."
-    assert_contains "$(<"$output")" "(each \`blocking\`, \`note: correctness\`, \`note: security\` and \`note: real-data\`, and, in a review that holds one of those, each plain \`note\` whose scope is \`change\`, but a \`note: design\`) is fixed at \`$at\`"
+    assert_contains "$(<"$output")" "(each \`blocking\`, \`note: correctness\`, \`note: security\` and \`note: real-data\`, and, in a review that holds one of those, each plain \`note\` whose scope is \`change\`, except a \`note: design\`) is fixed at \`$at\`"
     assert_contains "$(<"$output")" "every other plain \`note\` is queued as the task's follow-up, not for this PR."
     refute_grep -F '**note**' "$output"
   done

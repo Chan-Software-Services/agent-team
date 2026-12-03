@@ -26,7 +26,7 @@ Name each listed dependency in `review.md` with its version; one `spec.md` does 
 
 ## Check
 
-1. Every finding in `{{task_dir}}/review.md` that went back to the builder (each `blocking`, `note: correctness`, `note: security` and `note: real-data`, and, in a review that holds one of those, each plain `note` whose scope is `change`, but a `note: design`) is fixed at `{{head}}`, or the task records Daniel's decision to keep it; every other plain `note` is queued as the task's follow-up, not for this task.
+1. Every finding in `{{task_dir}}/review.md` that went back to the builder (each `blocking`, `note: correctness`, `note: security` and `note: real-data`, and, in a review that holds one of those, each plain `note` whose scope is `change`, except a `note: design`) is fixed at `{{head}}`, or the task records Daniel's decision to keep it; every other plain `note` is queued as the task's follow-up, not for this task.
    A finding with a test plan is answered by the test it planned, passing at `{{head}}`, and a note in `{{task_dir}}/build-notes/` saying whether it failed before the fix or the suspicion was wrong.
 {{> rereview}}
 3. Run the project's local checks ({{local_checks}}) on `{{head}}` with `{{team_bin}}/team-checks {{project}} {{head}}`, which runs them as `team-merge` does, in a fresh detached worktree of that head; every one must pass, and `{{task_dir}}/review.md` says which local checks passed (they set no GitHub status, and with no PR there are no GitHub checks to wait for).

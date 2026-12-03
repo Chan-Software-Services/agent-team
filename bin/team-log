@@ -94,9 +94,9 @@
 # status its reviewer set itself would still read failed. A review's widening, the numbers of a
 # rereview's new findings in what the last fix added, distinct whole numbers above 0 too, is
 # refused naming any before lists, since a before note is on code the PR did not change, and may
-# name a finding sent_back does not. A park (waiting,
-# blocked, paused, held) carries a cause, one bin/lib/lifecycle.json's causes give its kind, and a
-# cause= given is kept: a held is daniel-hold, Daniel's hold, and is refused without discord_message
+# name a finding sent_back does not. A park (waiting, blocked, paused, held) carries a cause, one
+# bin/lib/lifecycle.json's causes give its kind, and a cause= given is kept: a held is
+# daniel-hold, Daniel's hold, and is refused without discord_message
 # ("a held is Daniel's hold, and needs discord_message, the id of Daniel's message saying so"); a
 # waiting on=Daniel (any case) is daniel, on anyone else outside (ask is an asked's own wait, which
 # it parks itself); a blocked on=T<m> is task, any other worker (denial, for a denial that stops the

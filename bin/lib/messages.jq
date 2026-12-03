@@ -190,6 +190,9 @@ def message_app_sender($task; $events; $from; $apps; $pr_project):
           message_refused("\($why) \($latest): run it again with --from \($l.session) once the message came from that session")
         else message_refused("--from \($from) is not \($latest): \($why) that session") end end;
 
+# The keys a reviewer's DONE pass or findings takes, in the order its forms give them.
+def message_review_keys: ["findings", "change", "before", "design", "guarded", "widening", "memory"];
+
 # A reviewer's DONE pass or findings: the review and the reviewer's done, the review carrying
 # design=, the numbers of its design notes, widening=, the numbers of a rereview's new findings in
 # what the last fix added, and memory=, the file of memories the reviewer added for the coordinator
@@ -214,9 +217,9 @@ def message_review($task; $events; $records; $from; $sent_back; $apps; $pr_proje
       message_refused("DONE pass takes a PR url or a head of 7 to 40 hex digits, got '\($m.target)'")
     else ($m.pairs | message_pairs("DONE \($verdict)")) as $p
       | if $p.problems then $p
-        elif any($p.pairs[]; .[0] | IN("findings", "change", "before", "design", "guarded", "widening", "memory") | not) then
+        elif any($p.pairs[]; .[0] | IN(message_review_keys[]) | not) then
           message_refused("DONE \($verdict) takes findings=<kind:n,...>, change=<list>, before=<list>, design=<list>, guarded=<list>, widening=<list> and memory=<path>, got "
-            + ([$p.pairs[] | .[0] | select(IN("findings", "change", "before", "design", "guarded", "widening", "memory") | not)] | join(", ")))
+            + ([$p.pairs[] | .[0] | select(IN(message_review_keys[]) | not)] | join(", ")))
         elif ([$p.pairs[] | .[0] | select(IN("findings", "guarded"))] | length) < 2 then
           message_refused("DONE \($verdict) needs findings= and guarded=")
         else with_sender($task; $events; $from; "reviewer";
