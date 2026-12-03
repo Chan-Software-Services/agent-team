@@ -2962,7 +2962,7 @@ ci_needed() {
         if: github.event_name == 'workflow_dispatch'
         run: tests/run rust"
   (($(grep -nxF '          rustup toolchain install' <<<"$block" | cut -d: -f1) < $(grep -n 'run: tests/run rust' <<<"$block" | head -n 1 | cut -d: -f1)))
-  # No cache action and no sccache: the skeleton builds in seconds.
+  # No cache action and no sccache: the workspace builds in well under the limit.
   if grep -nE 'actions/cache|sccache' <<<"$block"; then echo "the rust job caches" >&2; return 1; fi
 }
 
