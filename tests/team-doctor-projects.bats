@@ -768,6 +768,50 @@ default_setup() {
   assert_equal "$output" "FAIL merge queue: main's merge queue on Chan-Software-Services/Conventioner stands beside a strict rule, which holds each PR until its branch is up to date with main; $reason; fix: Daniel takes step 6 of sops/merging.md on Chan-Software-Services/Conventioner, the strict rule off in main's ruleset, and its classic protection removed; $fix"
 }
 
+@test "the merge queue line requires the App's pin on a listed project's queued base, with step 3 of the listed projects' steps, and judges an unlisted one as before" {
+  only_checks 113-merge-queue.sh
+  tools_at arch
+  review_app_on
+  review_app_lists Chan-Software-Services/Conventioner
+  local reason="main's merge queue on Chan-Software-Services/Conventioner stands beside required checks without agent-review from the reviewer App 123456, so GitHub does not hold its check"
+  local fix="Daniel pins agent-review to App 123456 in main's required checks on Chan-Software-Services/Conventioner, step 3 of sops/merging.md's \"Other projects behind the reviewer App\""
+  local tail="each queue merges with the registry's merge_method, with no strict rule and no classic protection beside it"
+  queue_on Chan-Software-Services/Conventioner
+  queue_on owner/site
+  run_bin -1 team-doctor
+  assert_equal "$output" "FAIL merge queue: $reason; fix: $fix"
+  queue_on Chan-Software-Services/Conventioner pin=999
+  run_bin -1 team-doctor
+  assert_equal "$output" "FAIL merge queue: $reason; fix: $fix"
+  queue_on Chan-Software-Services/Conventioner pin=123456
+  run_bin -0 team-doctor
+  assert_equal "$output" "PASS merge queue: conventioner (main on Chan-Software-Services/Conventioner: merge, build 2, merge 5, timeout 120 min, agent-review pinned to the reviewer App 123456), site (main on owner/site: merge, build 2, merge 5, timeout 120 min): $tail"
+  # Its other problems keep step 6's fix.
+  queue_on Chan-Software-Services/Conventioner pin=123456 strict=true
+  run_bin -1 team-doctor
+  assert_equal "$output" "FAIL merge queue: main's merge queue on Chan-Software-Services/Conventioner stands beside a strict rule, which holds each PR until its branch is up to date with main; fix: Daniel takes step 6 of sops/merging.md on Chan-Software-Services/Conventioner, the strict rule off in main's ruleset, and its classic protection removed"
+  # Unlisted, or with the App off, it needs no pin and none is named.
+  queue_on Chan-Software-Services/Conventioner
+  review_app_lists owner/elsewhere
+  run_bin -0 team-doctor
+  assert_equal "$output" "PASS merge queue: conventioner (main on Chan-Software-Services/Conventioner: merge, build 2, merge 5, timeout 120 min), site (main on owner/site: merge, build 2, merge 5, timeout 120 min): $tail"
+  review_app_lists Chan-Software-Services/Conventioner
+  review_app_off
+  run_bin -0 team-doctor
+  assert_equal "$output" "PASS merge queue: conventioner (main on Chan-Software-Services/Conventioner: merge, build 2, merge 5, timeout 120 min), site (main on owner/site: merge, build 2, merge 5, timeout 120 min): $tail"
+}
+
+@test "the merge queue line reads nothing while bin/lib/review-app-repos is malformed and the App on, which the review app line says" {
+  only_checks 113-merge-queue.sh
+  tools_at arch
+  queue_on Chan-Software-Services/Conventioner
+  review_app_on
+  review_app_lists 'not a repository'
+  run_bin -0 team-doctor
+  assert_equal "$output" "PASS merge queue: not read, since bin/lib/review-app-repos cannot be read, which the review app line says"
+  assert_equal "$(stub_calls gh)" ""
+}
+
 @test "the merge queue line fails on a queue requiring the roll-up CodeQL from GitHub Advanced Security or no integration, after the classic problems and before the App's pin" {
   only_checks 113-merge-queue.sh
   tools_at arch

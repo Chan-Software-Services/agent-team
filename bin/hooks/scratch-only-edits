@@ -3856,8 +3856,9 @@ walk_simple() {
 # named_by_values <S>: whether every value of the command's command word, in cur, names a program
 # the walk knows: a single word with no blank, glob, brace, quote or backslash in it, whose last
 # part is neither a tee, ln, link or cp, a wrapper nor a shell or interpreter the hook reads
-# specially (bash, sh, dash, zsh, ksh, mksh, busybox), and that holds a /, which bash runs as that file, or is a bare
-# name that is no builtin or reserved word of bash's and no function the command defines.
+# specially (bash, sh, dash, zsh, ksh, mksh, busybox), and that holds a /, which bash runs as that
+# file, or is a bare name that is no builtin or reserved word of bash's and no function the command
+# defines.
 named_by_values() {
   local e=${CW[$1]} v
   env_dirs "$cur"

@@ -335,7 +335,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 - **Adapters**: `vcs-github` now; none other planned.
 - **The fake**: bare repositories in a temporary directory and a scripted GitHub, as the bats suite's stubs are.
 - **The contract tests**: a lineage that adds only clean merges is told from one that adds a commit; a push that is not a fast-forward is refused; a check's state on an exact head is read; an unreachable host is unavailable, never a pass.
-- **The capabilities report**: which logins exist, whether the merge queue is on, whether the reviewer App is named.
+- **The capabilities report**: which logins exist, whether the merge queue is on, whether the reviewer App is named, and for which repositories beside the team's own it posts.
 - **Known gaps**: while GitHub is unreachable the team holds; a repository that moved owner answers under both names.
 
 ### Harness
@@ -862,6 +862,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/records-rewrite/` | `team-cli` | `vcs` | 8 | With `team-records-rewrite` |
 | `bin/lib/repo-moves.json` | `team-model` | `none` | 2 | Config, embedded in team-model at build |
 | `bin/lib/review-app` | `vcs-github` | `vcs` | 5 | Config: the reviewer App |
+| `bin/lib/review-app-repos` | `vcs-github` | `vcs` | 5 | Config: the repositories beside the team's own whose agent-review the reviewer App posts |
 | `bin/lib/review_facts.py` | `team-core` | `vcs` | 5 | |
 | `bin/lib/session-activity` | `team-core` | `harness` | 3 | What the session machine observes |
 | `bin/lib/session-purge.sh` | `harness-claude-code` | `harness` | 5 | The records operation |
