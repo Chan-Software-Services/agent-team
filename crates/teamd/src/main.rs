@@ -195,7 +195,7 @@ enum ServiceCommand {
 enum SessionCommand {
     #[command(
         about = "Print each session's activity from the session list on stdin",
-        after_long_help = "Reads the session list on stdin and the harness's transcripts written within --parse-after.\nWrites nothing but stdout.\nRefuses a session list that is not JSON.\nNot built yet: it exits 70 until its ticket lands."
+        after_long_help = "Reads the session list on stdin and the harness's transcripts written within --parse-after.\nWrites nothing but stdout.\nRefuses a session list that is not JSON."
     )]
     Activity {
         #[arg(
@@ -207,7 +207,7 @@ enum SessionCommand {
     },
     #[command(
         about = "Print the harness's sessions",
-        after_long_help = "Reads the harness's session list.\nWrites nothing but stdout.\nRefuses when the harness cannot be asked.\nNot built yet: it exits 70 until its ticket lands."
+        after_long_help = "Reads the harness's session list.\nWrites nothing but stdout.\nRefuses when the harness cannot be asked."
     )]
     List {
         #[arg(long, help = "Include the sessions that have ended")]
@@ -215,7 +215,7 @@ enum SessionCommand {
     },
     #[command(
         about = "Print a session's log",
-        after_long_help = "Reads the harness's log of the session.\nWrites nothing but stdout.\nRefuses a session the harness does not know.\nNot built yet: it exits 70 until its ticket lands."
+        after_long_help = "Reads the harness's log of the session.\nWrites nothing but stdout.\nRefuses a session the harness does not know."
     )]
     Logs {
         #[arg(help = "The session's id")]
@@ -227,7 +227,7 @@ enum SessionCommand {
 enum VcsCommand {
     #[command(
         about = "Print a pull request as one JSON line",
-        after_long_help = "Reads the pull request from the version control host.\nWrites nothing but stdout.\nRefuses a URL that names no pull request.\nNot built yet: it exits 70 until its ticket lands."
+        after_long_help = "Reads the pull request from the version control host.\nWrites nothing but stdout.\nRefuses a URL that names no pull request."
     )]
     Pr {
         #[arg(help = "The pull request's URL")]
