@@ -1,6 +1,3 @@
-//! The effects `teamd` claims and settles in the ledger, and the reconciler
-//! that settles or retries, at each start, every claim a crash left standing.
-
 use std::cell::OnceCell;
 
 use serde_json::{Map, Value};
@@ -17,13 +14,9 @@ pub enum Settle {
     Failed(String),
 }
 
-/// How the reconciler learns how a standing claim of a kind ended.
 #[derive(Clone, Copy)]
 pub enum Check {
-    /// No check can tell, and the effect is safe to try again: it is left to
-    /// be tried again and settled then.
     Resend,
-    /// Asks the Vcs how the effect ended.
     Vcs(fn(&dyn Vcs, &EffectKey) -> Result<Settle, Error>),
 }
 
@@ -33,7 +26,6 @@ pub struct Row {
     pub check: Check,
 }
 
-/// One row for each effect kind `teamd` claims.
 pub static CHECKS: &[Row] = &[Row {
     effect: notice::EFFECT,
     check: Check::Resend,
@@ -52,7 +44,6 @@ pub struct Reconciled {
     pub logs: Vec<String>,
 }
 
-/// The `effect-claimed` line for `key`, once the machine takes the claim.
 pub fn claim(
     effects: &mut Effects,
     task: &str,
@@ -63,7 +54,6 @@ pub fn claim(
     Ok(line(task, "effect-claimed", key, ts, Map::new()))
 }
 
-/// The `effect-settled` line for `key`, once the machine takes the settle.
 pub fn settle(
     effects: &mut Effects,
     task: &str,
@@ -96,7 +86,6 @@ fn line(task: &str, event: &str, key: &EffectKey, ts: &str, extra: Map<String, V
     Value::Object(line).to_string()
 }
 
-/// Every claim the ledger leaves standing, with the task its claim named.
 #[must_use]
 pub fn standing(replay: &Replay) -> Vec<Claim> {
     replay
@@ -110,10 +99,6 @@ pub fn standing(replay: &Replay) -> Vec<Claim> {
         .collect()
 }
 
-/// Settles each standing claim by its kind's row in `rows`: a resend is left
-/// to be sent again, a Vcs check settles by its answer (the Vcs built once,
-/// and only when a row needs it), and a kind with no row is settled failed.
-/// A check that cannot answer leaves its claim standing for the next start.
 #[must_use]
 pub fn reconcile(
     claims: &[Claim],

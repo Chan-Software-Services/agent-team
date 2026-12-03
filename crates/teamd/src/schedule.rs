@@ -192,20 +192,17 @@ impl Scheduler {
     }
 }
 
-/// A notice's failed sends in a row, kept while `teamd` runs.
 struct Retry {
     failures: u32,
     not_before: Timestamp,
     session: String,
 }
 
-/// The notices `teamd` owes the coordinator, sent at each session poll.
 pub struct Notices {
     resend: Vec<Claim>,
     retries: HashMap<String, Retry>,
 }
 
-/// Appends one ledger line, or says why it could not.
 pub type Append<'append> = dyn FnMut(String) -> Result<(), Error> + 'append;
 
 fn coordinator(listings: &[SessionListing]) -> Option<(&str, String)> {
@@ -223,7 +220,6 @@ fn coordinator(listings: &[SessionListing]) -> Option<(&str, String)> {
 }
 
 impl Notices {
-    /// `resend` holds the `session-send` claims the last run left standing.
     #[must_use]
     pub fn new(resend: Vec<Claim>) -> Self {
         Self {
@@ -232,18 +228,11 @@ impl Notices {
         }
     }
 
-    /// Whether a tick has work: a claim from before the start to settle, or
-    /// a notice of `found` that `effects` leaves owed. The session list is
-    /// read only then.
     #[must_use]
     pub fn pending(&self, found: &[Notice], effects: &Effects) -> bool {
         !self.resend.is_empty() || !notice::owed(found.to_vec(), effects).is_empty()
     }
 
-    /// Sends each notice of `found` that `effects` leaves owed and that is
-    /// due, when `listings` name a live coordinator with a pid: its claim, the
-    /// send, then its settle, each line through `append`. With no such
-    /// coordinator nothing is written. Answers the lines for `teamd`'s log.
     pub fn tick(
         &mut self,
         now: Timestamp,

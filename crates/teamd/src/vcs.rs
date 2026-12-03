@@ -23,7 +23,6 @@ fn github(platform: SharedPlatform) -> Result<GitHub, Error> {
     GitHub::new(&Settings::new(&home, Path::new(WORKER_LOGIN)), platform)
 }
 
-/// GitHub as the worker login, for the reconciler's Vcs checks.
 pub fn boxed(platform: SharedPlatform) -> Result<Box<dyn Vcs>, Error> {
     Ok(Box::new(github(platform)?))
 }

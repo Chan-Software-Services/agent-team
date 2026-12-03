@@ -173,9 +173,6 @@ fn write_verdict(platform: &SharedPlatform, directory: &Path, verdict: &Verdict)
     }
 }
 
-/// At each session poll, sends the coordinator the notice of each verdict it
-/// is owed, by the session list the poll read. The list is read only while a
-/// notice or a claim is pending, so a quiet `teamd` runs no harness command.
 pub async fn send_notices(
     shared: Arc<Shared>,
     mut notices: Notices,

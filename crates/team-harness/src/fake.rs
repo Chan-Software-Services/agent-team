@@ -81,8 +81,6 @@ impl FakeHarness {
         self.tables().launches.clone()
     }
 
-    /// The next `count` sends to a session with a pid fail as a socket that
-    /// refuses the text would.
     pub fn fail_sends(&self, count: u32) {
         self.tables().failing_sends = count;
     }

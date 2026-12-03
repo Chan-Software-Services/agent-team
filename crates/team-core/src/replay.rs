@@ -59,7 +59,6 @@ pub struct Replay {
     pub breaks: Vec<Break>,
     pub unreadable: Vec<(u64, String)>,
     pub effects: Effects,
-    /// The task of each effect key's latest claim.
     pub effect_tasks: HashMap<EffectKey, String>,
     pub plans: HashMap<String, Plan>,
     pub lifecycles: HashMap<String, LifecycleState>,

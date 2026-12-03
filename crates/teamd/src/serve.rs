@@ -64,7 +64,6 @@ pub struct Snapshot {
     pub replay: ReplayStatus,
     pub standing: u64,
     pub sessions: Vec<TaskSession>,
-    /// Every session the ledger knows, the ended ones included.
     pub known: Vec<TaskSession>,
     pub effects: Effects,
 }
@@ -260,8 +259,6 @@ async fn listen(
     written
 }
 
-/// Settles the claims a crash left standing that their kind's check can
-/// settle, and answers the ones to be sent again.
 fn reconcile(platform: &SharedPlatform, writer: &mut Writer) -> Vec<Claim> {
     let standing = effects::standing(writer.replay());
     let vcs = || vcs::boxed(Arc::clone(platform));

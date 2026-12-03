@@ -1,6 +1,3 @@
-//! The notice `teamd` owes the coordinator after each report's verdict: one
-//! line naming the report and the one command that takes it on.
-
 use std::fs;
 use std::path::Path;
 
@@ -15,8 +12,6 @@ use crate::sessions::COORDINATOR;
 pub const EFFECT: &str = "session-send";
 pub const TARGET: &str = COORDINATOR;
 pub const REFUSED: &str = "nothing: refused, the worker was told";
-/// After this many failed settles in a row, a notice waits for a new
-/// coordinator session.
 pub const FAILED_SETTLES: u32 = 3;
 pub const SUMMARY_CHARS: usize = 200;
 const CUT: &str = "...";
@@ -38,8 +33,6 @@ pub fn key(id: &str) -> EffectKey {
 }
 
 impl Notice {
-    /// The notice of a report and its verdict; `report` is `None` when the
-    /// report's file does not read, as for a report refused for that.
     #[must_use]
     pub fn of(task: &str, report: Option<&Report>, verdict: &Verdict) -> Notice {
         let (outcome, command) = match verdict.outcome {
@@ -124,8 +117,6 @@ fn cut(text: &str) -> String {
     format!("{}{CUT}", kept.trim_end())
 }
 
-/// The notice of each verdict in `outbox`, for the task whose worktree it is,
-/// oldest first.
 #[must_use]
 pub fn found(outbox: &Path, task: &str) -> Vec<Notice> {
     let Ok(entries) = fs::read_dir(outbox) else {
@@ -154,8 +145,6 @@ pub fn found(outbox: &Path, task: &str) -> Vec<Notice> {
         .collect()
 }
 
-/// The notices in the outbox of each worktree `sessions` name, the ended
-/// sessions' included, since a verdict's notice is owed after its sender ends.
 #[must_use]
 pub fn found_in(sessions: &[TaskSession]) -> Vec<Notice> {
     let mut seen: Vec<&str> = Vec::new();
@@ -173,7 +162,6 @@ pub fn found_in(sessions: &[TaskSession]) -> Vec<Notice> {
     notices
 }
 
-/// The notices with no `session-send` settled `done` of their id, by id.
 #[must_use]
 pub fn owed(notices: Vec<Notice>, effects: &Effects) -> Vec<Notice> {
     let mut owed: Vec<Notice> = notices
