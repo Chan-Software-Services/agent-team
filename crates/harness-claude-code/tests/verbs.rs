@@ -83,10 +83,15 @@ exit "$(cat "$record/rc" 2>/dev/null || echo 0)"
         PathBuf::from(text.trim_end_matches('\n'))
     }
 
+    fn ran_in_work(&self) -> bool {
+        let real = |path: PathBuf| fs::canonicalize(path).expect("a real path");
+        real(self.cwd()) == real(self.work())
+    }
+
     fn work(&self) -> PathBuf {
         let work = self.root.path().join("work");
         fs::create_dir_all(&work).expect("the work directory");
-        fs::canonicalize(&work).expect("the work directory's real path")
+        work
     }
 
     fn launch(&self, spec: LaunchSpec) -> Result<Launched, Error> {
@@ -338,7 +343,7 @@ fn a_launch_passes_every_option_in_one_fixed_order_and_the_prompt_last() {
             "Read your brief at /x.md",
         ])
     );
-    assert_eq!(stub.cwd(), stub.work());
+    assert!(stub.ran_in_work(), "claude ran in {}", stub.cwd().display());
     stub.launch(LaunchSpec {
         permissions: Some(Permissions::Bypass),
         ..LaunchSpec::default()
@@ -472,6 +477,6 @@ fn a_launch_runs_claude_in_the_session_s_directory() {
     let stub = Stub::new();
     stub.answer(STARTED, 0);
     stub.launch(LaunchSpec::default()).expect("the launch");
-    assert_eq!(stub.cwd(), stub.work());
+    assert!(stub.ran_in_work(), "claude ran in {}", stub.cwd().display());
     assert_ne!(stub.cwd(), Path::new("/"));
 }
