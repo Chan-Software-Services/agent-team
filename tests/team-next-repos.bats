@@ -442,10 +442,10 @@ launched T7-builder c0000001"
   pr_on_github "$fix"
   live b0000001 120000
   echo "# rereview" >"$wt/.scratch/task/rereview-2.md"
+  ask_stub
   run_bin -0 --separate-stderr team-next T7 --from r0000004 --sent-back 3 -- \
     "T7 DONE findings .scratch/task/rereview-2.md ${counts/blocking:0/blocking:1} before=none guarded=none widening=3"
-  assert_equal "$(tail -n 1 <<<"$output")" \
-    "$(churn_line 3 "$fix" 2 decide "$(fix_line 3 .scratch/task/rereview-2.md)")"
+  assert_equal "$(tail -n 1 <<<"$output")" "$(paused_line "$fix" "$(churn_reason 3 "$fix" 2)")"
   assert_equal "$(bg_calls)" ""
 }
 

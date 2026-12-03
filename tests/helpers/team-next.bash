@@ -365,9 +365,74 @@ launched_in() {
     '{role: $r, session: $s, worktree: $wt, toolkits: [], project: $p, branch: "feat/T7-toil", machine: "home-pc", brief: $b}')"
 }
 
-# churn_line <findings> <head> <earlier findings> <who> <fix line>: the churn line team-next prints.
-churn_line() {
-  echo "churn: findings $1 of the review of ${2:0:8} sit in what the fix since the last review added, as findings $3 of the review of ${sha:0:8} did: $4 whether to narrow them (the holder makes each a documented limit in the code's header instead of widening the fix, and the next rereview's --since says so), revert the fix that widened, or run one more round: $5"
+# churn_reason <findings> <head> <earlier findings>: the design pause's reason for a churn whose
+# earlier review is of $sha.
+churn_reason() {
+  echo "the churn alarm: findings $1 of the review of ${2:0:8} sit in what the fix since the last review added, as findings $3 of the review of ${sha:0:8} did"
+}
+
+# paused_line <head> <reason>: the line team-next prints having asked Daniel design-<head8>.
+paused_line() {
+  echo "paused: asked Daniel design-${1:0:8} ($2); take their answer with team-answer T7 design-${1:0:8} <message id>, then the design-pause skill"
+}
+
+# awaited_line <head>: the line a rerun prints while the ask design-<head8> is unanswered.
+awaited_line() {
+  echo "paused: Daniel's answer to design-${1:0:8} is awaited; nothing goes to the builder until then"
+}
+
+# answered_line <head> <round line>: the line a rerun prints once Daniel answered design-<head8>.
+answered_line() {
+  echo "Daniel answered design-${1:0:8}: for redesign follow the design-pause skill; for narrow, revert or one more round: $2"
+}
+
+# pause_question <head> <reason> <findings> <file> [churn]: the question team-next hands team-ask
+# for the design pause of <head>'s review on PR 9, the line **4** only with a fifth argument.
+pause_question() {
+  printf '%s\n' "T7 is paused for a design look: $2." \
+    "PR: $url, reviewed at ${1:0:8}; findings sent back: $3, in $4." \
+    "Does a design change remove the class these findings come from, instead of one more fix?" \
+    "Reply with the number of one:" \
+    "**1** - Redesign here: the plan approval is withdrawn, a planner rewrites the spec and tickets from the reviews and your answer, and you approve the new plan." \
+    "**2** - Redesign in the architecture review: the task closes unmerged, and its class goes to the next weekly review as a candidate." \
+    "**3** - Narrow: each finding becomes a documented limit in the code instead of a wider fix."
+  [[ -z ${5:-} ]] || echo "**4** - Revert the fix that widened."
+  echo "**5** - One more round."
+}
+
+# ask_stub [<status> <last line>]: run_bin runs from a code checkout (CODE_CHECKOUT when the test
+# made one, else a copy of bin/ made here) whose team-ask is the logging stub: each call keeps its
+# question file's text as $STUB_FIXTURES/question-<n>, the n-th call's, then exits 0 having
+# appended T7's asked of its id to the ledger, as team-ask logs it, or with <status> having
+# printed a line and then <last line> on stderr. Its calls are stub_calls team-ask.
+ask_stub() {
+  if [[ -z ${CODE_CHECKOUT:-} ]]; then
+    export CODE_CHECKOUT=$BATS_TEST_TMPDIR/ask-code
+    mkdir -p "$CODE_CHECKOUT"
+    copy_bin "$CODE_CHECKOUT/bin"
+  fi
+  shared_make stub "$REPO_ROOT/tests/helpers/stub"
+  ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-ask"
+  printf '%s\n' "${1:-0}" "${2:-}" >"$STUB_FIXTURES/team-ask.end"
+  stub_script team-ask <<'SH'
+{ read -r status; IFS= read -r last; } <"$STUB_FIXTURES/team-ask.end"
+n=$(($(cat "$STUB_FIXTURES/team-ask.count" 2>/dev/null || echo 0) + 1))
+echo "$n" >"$STUB_FIXTURES/team-ask.count"
+print_file "$4" >"$STUB_FIXTURES/question-$n"
+if [[ $status != 0 ]]; then
+  echo "team-ask: a line before the last" >&2
+  echo "$last" >&2
+  exit "$status"
+fi
+jq -cn --arg id "$2" --arg text "$(head -n 1 "$4")" '{ts: "2026-11-01T10:00:00Z", task: "T7", event: "asked", id: $id,
+  text: $text, discord_message: "1570000000000000001"}' >>"$TEAM_HOME/ledger.jsonl"
+jq -cn --arg id "$2" '{task: "T7", id: $id, question: ["1570000000000000001"], ping: "1570000000000000002"}'
+SH
+}
+
+# answered <head>: Daniel's answer to the ask design-<head8>, logged as team-answer logs it.
+answered() {
+  event answered "$(jq -cn --arg id "design-${1:0:8}" '{id: $id, answer: "5", discord_message: "1570000000000000003"}')"
 }
 
 # ff_step: the step a holder's fix message on PR 9 ends with, bringing feat/T7-toil to the PR's head.
