@@ -29,6 +29,7 @@ use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{Layer, fmt};
 
 use crate::api::{self, Activity, Identity, Shared};
+use crate::reports;
 use crate::{Streams, json_line, say};
 use teamd::schedule::Scheduler;
 use teamd::service;
@@ -154,6 +155,13 @@ async fn listen(
         log_schedule(scheduler.start(platform.as_ref(), SystemClock.now()));
     }
     let (scheduled, schedule) = watch::channel(schedule_status(scheduler.as_ref()));
+    let (stop, stopping) = watch::channel(false);
+    let outboxes = tokio::spawn(reports::watch_outboxes(
+        Arc::clone(&platform),
+        jobs.clone(),
+        snapshot.clone(),
+        stopping.clone(),
+    ));
     let shared = Arc::new(Shared {
         platform,
         identity,
@@ -164,7 +172,6 @@ async fn listen(
         observe: api::observe_harness(),
         poll: tokio::sync::Mutex::new(Poll::new()),
     });
-    let (stop, stopping) = watch::channel(false);
     let mut connections = JoinSet::new();
     tracing::info!("serving {} on {}", home.display(), socket.display());
     loop {
@@ -207,6 +214,9 @@ async fn listen(
     drop(listener);
     remove_socket(&socket);
     stop.send_replace(true);
+    if let Err(error) = outboxes.await {
+        tracing::warn!("the outbox watch ended badly: {error}");
+    }
     if jobs.send(Job::Stop).await.is_err() {
         tracing::warn!("the writer had already stopped");
     }

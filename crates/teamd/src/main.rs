@@ -2,6 +2,7 @@
 
 mod api;
 mod client;
+mod reports;
 mod serve;
 mod session;
 mod vcs;

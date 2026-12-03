@@ -787,3 +787,205 @@ fn sessions_answers_each_standing_session_and_the_named_two_from_one_list_in_ten
     let output = terminate(&mut service);
     assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
 }
+
+const REPORT_ID: &str = "20261202T213300Z-0a1b2c";
+const VERDICT_WAIT: Duration = Duration::from_secs(20);
+
+fn launch(task: &str, ticket: &str, session: &str, worktree: &Path) -> String {
+    json!({
+        "ts": "2026-12-01T00:00:00Z",
+        "task": task,
+        "event": "launch",
+        "role": "builder",
+        "session": session,
+        "toolkits": [],
+        "worktree": worktree.to_string_lossy(),
+        "ticket": ticket,
+        "brief": format!("brief-build-{ticket}"),
+    })
+    .to_string()
+}
+
+fn outbox(worktree: &Path) -> PathBuf {
+    worktree.join(".scratch/task/outbox")
+}
+
+fn write_report(worktree: &Path, id: &str, session: &str, session_id: &str, why: &str) {
+    let outbox = outbox(worktree);
+    fs::create_dir_all(&outbox).expect("the outbox");
+    let report = json!({
+        "id": id,
+        "task": "T1",
+        "session": session,
+        "session_id": session_id,
+        "kind": "failed",
+        "fields": {"why": why},
+        "at": "2026-12-02T21:33:00Z",
+    });
+    let temporary = outbox.join(format!(".{id}.json.tmp"));
+    fs::write(&temporary, report.to_string()).expect("the report");
+    fs::rename(&temporary, outbox.join(format!("{id}.json"))).expect("the report lands");
+}
+
+fn verdict(worktree: &Path, id: &str, service: &mut Child) -> Value {
+    let path = outbox(worktree).join(format!("{id}.verdict.json"));
+    let started = Instant::now();
+    loop {
+        if let Ok(text) = fs::read_to_string(&path) {
+            return serde_json::from_str(&text).expect("the verdict is JSON");
+        }
+        if let Some(status) = service.try_wait().expect("the service's state") {
+            panic!(
+                "teamd serve ended with {status}: {}",
+                said(&finish(service)).2
+            );
+        }
+        assert!(
+            started.elapsed() < VERDICT_WAIT,
+            "no verdict for {id} in {VERDICT_WAIT:?}"
+        );
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn last_line(home: &Home) -> Value {
+    let text = home.text();
+    serde_json::from_str(text.lines().last().expect("a line")).expect("a JSON line")
+}
+
+#[test]
+fn a_report_written_while_teamd_is_down_is_recorded_at_its_start_and_one_written_later_too() {
+    let home = Home::new();
+    let worktree = home.root.join("work/T1-01");
+    fs::write(
+        home.ledger(),
+        format!("{}\n", launch("T1", "01", "aaaa1111", &worktree)),
+    )
+    .expect("the ledger");
+    write_report(
+        &worktree,
+        REPORT_ID,
+        "T1-builder-01",
+        "aaaa1111-0000-4000-8000-000000000000",
+        "the base is gone",
+    );
+    let mut service = home.serve(SAFETY_IDLE);
+
+    let answered = verdict(&worktree, REPORT_ID, &mut service);
+    let event = json!({"task": "T1", "event": "failed", "reason": "the base is gone"});
+    assert_eq!(
+        answered,
+        json!({
+            "id": REPORT_ID,
+            "outcome": "recorded",
+            "events": [event],
+            "pending": [],
+            "problems": [],
+            "next": format!("team-next T1 --report {REPORT_ID}"),
+        })
+    );
+    let line = last_line(&home);
+    assert_eq!(line["event"], "failed");
+    assert_eq!(line["reason"], "the base is gone");
+    assert_eq!(line["report_id"], REPORT_ID);
+    assert!(line.get("report").is_none(), "{line}");
+
+    let later = "20261202T213301Z-0d0e0f";
+    write_report(&worktree, later, "T1-builder-01", "", "the runner is gone");
+    let answered = verdict(&worktree, later, &mut service);
+    assert_eq!(answered["outcome"], "recorded", "{answered}");
+    assert_eq!(last_line(&home)["report_id"], later);
+    assert_eq!(home.text().lines().count(), 3);
+
+    let output = terminate(&mut service);
+    assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
+}
+
+#[test]
+fn a_report_appended_by_a_service_killed_before_its_verdict_is_not_appended_again() {
+    let home = Home::new();
+    let worktree = home.root.join("work/T1-01");
+    fs::write(
+        home.ledger(),
+        format!("{}\n", launch("T1", "01", "aaaa1111", &worktree)),
+    )
+    .expect("the ledger");
+    home.append_outside(
+        &json!({
+            "ts": "2026-12-02T21:33:01Z",
+            "task": "T1",
+            "event": "failed",
+            "reason": "the base is gone",
+            "report_id": REPORT_ID,
+        })
+        .to_string(),
+    );
+    write_report(
+        &worktree,
+        REPORT_ID,
+        "T1-builder-01",
+        "aaaa1111-0000-4000-8000-000000000000",
+        "the base is gone",
+    );
+    let before = home.text();
+    let mut service = home.serve(SAFETY_IDLE);
+
+    let answered = verdict(&worktree, REPORT_ID, &mut service);
+    assert_eq!(answered["outcome"], "recorded", "{answered}");
+    assert_eq!(
+        answered["events"],
+        json!([{"task": "T1", "event": "failed", "reason": "the base is gone"}])
+    );
+    assert_eq!(home.text(), before);
+
+    let output = terminate(&mut service);
+    assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
+}
+
+#[test]
+fn a_hand_written_report_from_another_sessions_outbox_is_refused() {
+    let home = Home::new();
+    let mine = home.root.join("work/T1-01");
+    let theirs = home.root.join("work/T1-02");
+    fs::write(
+        home.ledger(),
+        format!(
+            "{}\n{}\n",
+            launch("T1", "01", "aaaa1111", &mine),
+            launch("T1", "02", "bbbb2222", &theirs)
+        ),
+    )
+    .expect("the ledger");
+    fs::create_dir_all(outbox(&theirs)).expect("their outbox");
+    write_report(
+        &mine,
+        REPORT_ID,
+        "T1-builder-02",
+        "bbbb2222-0000-4000-8000-000000000000",
+        "not mine to say",
+    );
+    let before = home.text();
+    let mut service = home.serve(SAFETY_IDLE);
+
+    let answered = verdict(&mine, REPORT_ID, &mut service);
+    assert_eq!(
+        answered,
+        json!({
+            "id": REPORT_ID,
+            "outcome": "refused",
+            "events": [],
+            "pending": [],
+            "problems": [format!("T1-builder-02 is no live launch of T1 in {}", mine.display())],
+            "next": format!("team-next T1 --report {REPORT_ID}"),
+        })
+    );
+    assert_eq!(home.text(), before);
+    assert!(
+        !outbox(&theirs)
+            .join(format!("{REPORT_ID}.verdict.json"))
+            .exists()
+    );
+
+    let output = terminate(&mut service);
+    assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
+}
