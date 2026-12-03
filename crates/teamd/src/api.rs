@@ -41,6 +41,7 @@ pub struct Shared {
     pub identity: Identity,
     pub jobs: mpsc::Sender<Job>,
     pub snapshot: watch::Receiver<Arc<Snapshot>>,
+    pub schedule: watch::Receiver<ScheduleStatus>,
     pub activity: Activity,
 }
 
@@ -180,10 +181,7 @@ fn status(shared: &Shared) -> Result<Status, Error> {
         effects: EffectsStatus {
             standing: snapshot.standing,
         },
-        schedule: ScheduleStatus {
-            last_run: None,
-            last_exit: None,
-        },
+        schedule: shared.schedule.borrow().clone(),
         started_at: shared.identity.started_at.clone(),
     })
 }

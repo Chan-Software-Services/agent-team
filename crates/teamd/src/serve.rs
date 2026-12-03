@@ -26,7 +26,8 @@ use tracing_subscriber::{Layer, fmt};
 
 use crate::api::{self, Activity, Identity, Shared};
 use crate::{Streams, json_line, say};
-use teamd::schedule;
+use teamd::schedule::Scheduler;
+use teamd::service;
 
 pub type SharedPlatform = Arc<dyn Platform + Send + Sync>;
 
@@ -101,7 +102,6 @@ fn serve(platform: SharedPlatform, idle_exit: Option<Duration>) -> Result<(), Er
     )?;
     log_replay(&writer);
     effects::reconcile(&writer.replay().effects)?;
-    schedule::start(platform.as_ref())?;
     let identity = Identity {
         team_home: canonical_home(&home)?,
         started_at: format!("{:.0}", SystemClock.now()),
@@ -132,11 +132,15 @@ async fn listen(
     let (published, snapshot) = watch::channel(Arc::new(Snapshot::of(&writer)));
     let writes = Arc::clone(&platform);
     let writing = tokio::task::spawn_blocking(move || write(&writes, writer, queue, &published));
+    let mut scheduler = Scheduler::new(&service::code_dir(), SystemClock.now());
+    log_schedule(scheduler.start(platform.as_ref(), SystemClock.now()));
+    let (scheduled, schedule) = watch::channel(scheduler.status());
     let shared = Arc::new(Shared {
         platform,
         identity,
         jobs: jobs.clone(),
         snapshot,
+        schedule,
         activity: Activity::new(Instant::now()),
     });
     tracing::info!("serving {} on {}", home.display(), socket.display());
@@ -160,6 +164,10 @@ async fn listen(
                 tracing::info!("SIGINT: teamd stops serving");
                 break;
             }
+            () = tokio::time::sleep(scheduler.next_wake(SystemClock.now())) => {
+                log_schedule(scheduler.tick(shared.platform.as_ref(), SystemClock.now()));
+                scheduled.send_replace(scheduler.status());
+            }
             () = idle_until(idle_at) => {
                 if let Some(idle) = idle_exit
                     && shared.activity.idle_for(idle)
@@ -178,6 +186,12 @@ async fn listen(
     writing
         .await
         .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())))
+}
+
+fn log_schedule(lines: Vec<String>) {
+    for line in lines {
+        tracing::info!("{line}");
+    }
 }
 
 async fn idle_until(at: Option<Instant>) {
