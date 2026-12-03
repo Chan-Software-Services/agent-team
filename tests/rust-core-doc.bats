@@ -1,11 +1,14 @@
 #!/usr/bin/env bats
-# docs/rust-core.md held to its own rules ("How it is kept"): no retired name, each decision of its
+# docs/rust-core.md held to its own rules ("How it is kept"): no retired name, an _Avoid_ entry of
+# CONTEXT.md, outside that file's _Avoid_ lines and the doc's decisions index, each decision of its
 # index cited once in the section it lands in, each port in the template's seven parts, each step
-# needing earlier steps only. Each check reads a doc's path and prints one line per problem, as
-# "<line>: <reason>", or nothing; it runs on the real doc and on printf fixtures of each problem.
+# needing earlier steps only. Each check reads a doc's path, the retired names' the glossary's too,
+# and prints one line per problem, as "<line>: <reason>" ("<file's name>:<line>: <reason>" for the
+# retired names), or nothing; it runs on the real files and on printf fixtures of each problem.
 load helpers/common
 
 doc=$REPO_ROOT/docs/rust-core.md
+context=$REPO_ROOT/CONTEXT.md
 
 # The table between the doc <doc>'s pair of markers named <name> ("<!-- data: <name> -->" and
 # "<!-- /data: <name> -->", each alone on its line): its header row and each data row, the rule
@@ -56,20 +59,29 @@ function read_row(s,   tab, n, i, w, names) {
   return 0
 }'
 
-# The lines of the doc <doc> outside its retired-names and decisions tables that hold a retired
-# name, a first cell of the retired-names table with its backticks dropped, as a fixed string in
-# any case: retired_name_lines <doc>
+# The retired names, each comma-separated entry of a line of the glossary <context> that begins
+# "_Avoid_:", with its backticks dropped, and the lines that hold one as a fixed string in any case:
+# those of the doc <doc> outside its decisions table, then those of <context> outside its "_Avoid_:"
+# lines, each as "<file's name>:<line>: <name> is a retired name", or one line saying <context> is
+# missing or has no "_Avoid_:" line: retired_name_lines <context> <doc>
 retired_name_lines() {
-  awk -v want=Retired "$TABLE_AWK"'
-    FILENAME == ARGV[1] {
-      if (read_row($0)) { term = cell[col["Retired"]]; gsub(/`/, "", term); if (term != "") terms[++n] = term }
+  [[ -f $1 ]] || { printf '%s:0: no such glossary\n' "${1##*/}"; return; }
+  awk '
+    function name(path) { sub(/^.*\//, "", path); return path }
+    FNR == 1 { pass++ }
+    pass == 1 && /^_Avoid_:/ {
+      k = split(substr($0, 9), entry, ",")
+      for (i = 1; i <= k; i++) { term = entry[i]; gsub(/`/, "", term); gsub(/^ +| +$/, "", term); if (term != "") terms[++n] = term }
       next
     }
-    /^<!-- data: (retired-names|decisions) -->$/ { skip = 1; next }
-    /^<!-- \/data: (retired-names|decisions) -->$/ { skip = 0; next }
-    skip { next }
-    { text = tolower($0); for (i = 1; i <= n; i++) if (index(text, tolower(terms[i]))) print FNR ": " terms[i] " is a retired name" }
-  ' <(data_rows "$1" retired-names) "$1" | sort -t: -k1,1n -s
+    pass == 1 { next }
+    !n { print name(ARGV[1]) ":0: no line begins _Avoid_:, so no name is retired"; exit }
+    pass == 2 && /^<!-- data: decisions -->$/ { skip = 1; next }
+    pass == 2 && /^<!-- \/data: decisions -->$/ { skip = 0; next }
+    pass == 2 && skip { next }
+    pass == 3 && /^_Avoid_:/ { next }
+    { text = tolower($0); for (i = 1; i <= n; i++) if (index(text, tolower(terms[i]))) print name(FILENAME) ":" FNR ": " terms[i] " is a retired name" }
+  ' "$1" "$2" "$1"
 }
 
 # The problems of the doc <doc>'s decisions index against its text outside the index. An Id cell
@@ -204,8 +216,8 @@ step_lines() {
     }' | sort -t: -k1,1n -s
 }
 
-@test "the real doc holds no retired name outside its retired-names and decisions tables" {
-  assert_equal "$(retired_name_lines "$doc")" ""
+@test "the real doc and glossary hold no retired name outside the doc's decisions table and the glossary's _Avoid_ lines" {
+  assert_equal "$(retired_name_lines "$context" "$doc")" ""
 }
 
 @test "the real doc cites each decision of its index once, in the section it lands in" {
@@ -220,15 +232,31 @@ step_lines() {
   assert_equal "$(step_lines "$doc")" ""
 }
 
-@test "a retired name in a section is named, and one in the retired-names or decisions table is not" {
+@test "a retired name read from the glossary's _Avoid_ lines is named in the doc outside its decisions table and in the glossary outside those lines" {
+  printf '%s\n' '# Team' '' '## Language' '' '**Notice**:' 'An item that tells Daniel of a problem.' \
+    '_Avoid_: `Notifier`' '' '**Seam**:' 'Where the core meets something outside it, unlike two seams.' \
+    '_Avoid_: two seams, interface seam ,' '' '## Retired senses' '' '- A notifier sense.' \
+    >"$BATS_TEST_TMPDIR/CONTEXT.md"
   printf '%s\n' '# Doc' '' '## Glossary' '' '<!-- data: retired-names -->' '' '| Retired | Use |' '| - | - |' \
-    '| `Notifier` | a notice |' '| two seams | the ports and the API |' '' '<!-- /data: retired-names -->' '' \
-    '## Ports' '' 'The NOTIFIER posts across the Two Seams.' 'A `notifier` here.' '' '<!-- data: decisions -->' '' \
+    '| `Notifier` | a notice |' '' '<!-- /data: retired-names -->' '' \
+    '## Ports' '' 'The NOTIFIER posts across the Two Seams.' 'An `interface seam` here.' '' '<!-- data: decisions -->' '' \
     '| Id | Says | Supersedes | Lands in |' '| - | - | - | - |' "| H1 | Drops the Notifier | H0's two seams | superseded |" \
-    '' '<!-- /data: decisions -->' >"$BATS_TEST_TMPDIR/doc.md"
-  assert_equal "$(retired_name_lines "$BATS_TEST_TMPDIR/doc.md")" "$(
-    printf '%s\n' '16: Notifier is a retired name' '16: two seams is a retired name' '17: Notifier is a retired name'
+    '' '<!-- /data: decisions -->' 'After it, two seams.' >"$BATS_TEST_TMPDIR/doc.md"
+  assert_equal "$(retired_name_lines "$BATS_TEST_TMPDIR/CONTEXT.md" "$BATS_TEST_TMPDIR/doc.md")" "$(
+    printf '%s\n' 'doc.md:9: Notifier is a retired name' 'doc.md:15: Notifier is a retired name' \
+      'doc.md:15: two seams is a retired name' 'doc.md:16: interface seam is a retired name' \
+      'doc.md:25: two seams is a retired name' 'CONTEXT.md:10: two seams is a retired name' \
+      'CONTEXT.md:15: Notifier is a retired name'
   )"
+}
+
+@test "a glossary that is missing or has no _Avoid_ line is named, since it would retire no name" {
+  printf '%s\n' '# Team' '' '## Language' '' '**Notice**:' 'An item. Avoid: Notifier' >"$BATS_TEST_TMPDIR/CONTEXT.md"
+  printf '%s\n' '# Doc' '' 'The Notifier.' >"$BATS_TEST_TMPDIR/doc.md"
+  assert_equal "$(retired_name_lines "$BATS_TEST_TMPDIR/CONTEXT.md" "$BATS_TEST_TMPDIR/doc.md")" \
+    'CONTEXT.md:0: no line begins _Avoid_:, so no name is retired'
+  assert_equal "$(retired_name_lines "$BATS_TEST_TMPDIR/none/CONTEXT.md" "$BATS_TEST_TMPDIR/doc.md")" \
+    'CONTEXT.md:0: no such glossary'
 }
 
 @test "a decision in two rows, landing nowhere, cited twice, elsewhere, nowhere or when it must not be, and a citation of no row are named" {
@@ -303,8 +331,9 @@ step_lines() {
 }
 
 @test "a clean doc prints nothing under every check" {
-  printf '%s\n' '# Doc' '' 'Opening.' '' '## Glossary' '' 'A notice is an item (H1).' '' '<!-- data: retired-names -->' '' \
-    '| Retired | Use |' '| - | - |' '| `Notifier` | a notice |' '' '<!-- /data: retired-names -->' '' \
+  printf '%s\n' '# Team' '' '## Language' '' '**Notice**:' 'An item that tells Daniel of a problem.' '_Avoid_: `Notifier`' \
+    >"$BATS_TEST_TMPDIR/CONTEXT.md"
+  printf '%s\n' '# Doc' '' 'Opening.' '' '## Glossary' '' 'A notice is an item (H1).' '' \
     '## Ports and adapters' '' '### The template' '' 'Seven parts.' '' '### Platform' '' '- **Purpose**: p.' \
     '- **Operations**: o.' '' '| Operation | What it does |' '| - | - |' '| spawn | starts (not a citation) |' '' \
     '- **Adapters**: a.' '- **The fake**: f.' '- **The contract tests**: c.' '- **The capabilities report**: r.' \
@@ -315,8 +344,9 @@ step_lines() {
     '| H1 | Drops the Notifier | H0, H3 | [Glossary](#glossary) |' '| H2 q1 | x | - | [The order of work](#the-order-of-work) |' \
     '| H3, H4 | x | - | superseded |' '| H5 | x | H4 | [Decisions index](#decisions-index) |' '' \
     '<!-- /data: decisions -->' >"$BATS_TEST_TMPDIR/doc.md"
+  assert_equal "$(retired_name_lines "$BATS_TEST_TMPDIR/CONTEXT.md" "$BATS_TEST_TMPDIR/doc.md")" ""
   local check
-  for check in retired_name_lines decision_lines port_lines step_lines; do
+  for check in decision_lines port_lines step_lines; do
     assert_equal "$check: $("$check" "$BATS_TEST_TMPDIR/doc.md")" "$check: "
   done
 }
