@@ -1207,11 +1207,25 @@ def default_events:
          .task as $t | .thread = ([$all[] | select(.task == $t and .event == "thread") | .discord_thread | tostring] | last)
        else . end];
 
-# The bar merge_authority holds $project to, its $own, given $own, own_projects' {projects, app}
-# in team.sh: {app} when $project is the team's own (one of projects; agent-team by name always
-# is), else false.
+# Whether the repo, <owner>/<name>, is one of $listed, the list's repositories each at the end of
+# its moves (as review_app_repos in team.sh prints them, or own_bar and own_projects make them of
+# review_app_repo_lines'): compared at the end of its moves (canonical_repo) and in
+# any case, so a registry and a list naming a moved repo under either owner agree.
+def app_listed($listed):
+  (canonical_repo | ascii_downcase) as $repo | any($listed[]; ascii_downcase == $repo);
+
+# The bar merge_authority holds $project to, its $own, as own_bar in team.sh gives it, given $own,
+# own_projects' {projects, listed, app} in team.sh: {own: true, app} when $project is the team's
+# own (one of projects; agent-team by name always is); {own: false, app} when it is one of listed
+# (read as [] when the object has none, as the fallbacks of team-sweep and team-inbox) while app is
+# not null; else false.
 def own_in($own; $project):
-  if $project == "agent-team" or ($project | IN($own.projects[])) then {app: $own.app} else false end;
+  if $project == "agent-team" or ($project | IN($own.projects[])) then {own: true, app: $own.app}
+  elif $own.app != null and ($project | IN(($own.listed // [])[])) then {own: false, app: $own.app}
+  else false end;
+
+# Whether the bar $own (own_bar's or own_in's) is the team's own project's: {own: true, app}.
+def own_bar_own: type == "object" and .own == true;
 
 # The project of the task's PR $url (a trailing slash aside), over the task's events: its latest
 # pr event's project, else the task's opened one's, else null.
@@ -1607,8 +1621,11 @@ def unattended_review_reasons($head):
 # array) alone, every reader's one derivation of them: {words, word}, words the per-head word and
 # then the default word, in the order team-merge tries them, each {word: "head" or "default",
 # applies, holds, reasons, facts}, and word the first that holds on the ledger, or null. $own is
-# the bar $project is held to (own_bar in bin/lib/team.sh): false for a project not the team's
-# own, else {app}, the reviewer App's id, or null while it is off; $withdrawals is the ledger's
+# the bar $project is held to (own_bar in bin/lib/team.sh): {own: true, app} for the team's own
+# project, app the reviewer App's id or null while it is off; {own: false, app} for a project whose
+# agent-review the App posts beside it (bin/lib/review-app-repos), which gets exactly the reasons
+# any other project gets, since what differs for it is GitHub's check, which team-merge reads; else
+# false. Its two own-project reasons read own, never the value's truth; $withdrawals is the ledger's
 # merge-default-withdrawn and merge-default-restored events, every task's, in ledger order, each
 # giving back with thread, the latest thread of the task it was logged under, when team-merge adds
 # it.
@@ -1652,9 +1669,9 @@ def merge_authority($url; $head; $project; $own; $withdrawals):
      reasons: (if $plan == null then ["\($task) has no approved plan: no plan-approved is logged"]
                elif $plan.state == "withdrawn" then
                  ["\($task)'s plan approval was withdrawn at \($plan.ts) in Discord message \($plan.discord_message): approve the plan again"]
-               elif $own and $own.app == null then
+               elif ($own | own_bar_own) and $own.app == null then
                  ["the team's own project merges unattended only behind the reviewer App's check, which is not set up"]
-               else [(select($own) | "the team's own project merges unattended only on a plan Daniel approved, and "
+               else [(select($own | own_bar_own) | "the team's own project merges unattended only on a plan Daniel approved, and "
                        + if $plan.legacy then "\($task)'s approval at \($plan.ts) is a legacy one, logged with no plan: ask Daniel to approve it"
                          elif $plan.by != "Daniel" then "the coordinator approved \($task)'s at \($plan.ts): ask Daniel to approve it"
                          else empty end),
@@ -1853,7 +1870,7 @@ def merge_base_round($sessions):
 # Whether the default word, the approved plan, holds on the ledger for the task's PR $pr (one of
 # task_prs) at the latest head the task logged for it (pr_heads, since no pr event logs a fix), as
 # merge_authority says it over the task's events (the input), $withdrawals (default_events') and
-# $own (own_projects' {projects, app}, read through own_in), the PR's project its latest pr
+# $own (own_projects' {projects, listed, app}, read through own_in), the PR's project its latest pr
 # event's, else the task's opened one's.
 def default_holds($pr; $withdrawals; $own):
   pr_project($pr.url) as $project
@@ -1889,7 +1906,7 @@ def merge_due_step($due; $behind):
 # names; nor any PR of a task whose merge lock is held ($landing, the tasks a team-merge is landing
 # a PR of now). A named PR the queue dropped for a runner backlog (queue_state's runners_due) is
 # said as dropped, with merge_due_step's next step. $withdrawals is default_events' and $own
-# own_projects' {projects, app} (own_in), or null when the registry cannot be read, which raises
+# own_projects' {projects, listed, app} (own_in), or null when the registry cannot be read, which raises
 # none.
 def merge_due_finding($withdrawals; $sessions; $own; $landing):
   .[0].task as $task
@@ -2428,8 +2445,8 @@ def assistant_twin_lines($self):
 # is what it names, then the stray sessions (named like a team worker
 # whose task is closed or not in the ledger, never the load check's T0, whose session the
 # coordinator waits on for up to 30 minutes), in task number order; then the coordinator-twin,
-# assistant-twin, activity, level, retro-due and health findings. $own is the registered projects
-# that are the team's own, or null, as merge_due_finding takes it, $health the health view, as
+# assistant-twin, activity, level, retro-due and health findings. $own is own_projects' {projects,
+# listed, app}, or null, as merge_due_finding takes it, $health the health view, as
 # health_findings takes it, $self the sweep's own session id, as coordinator_twin_findings takes it,
 # $landing the tasks whose merge lock a process holds, as merge_due_finding takes it, and $queued
 # the queued events logged before those locks were read, as queue_wait_findings takes them.
@@ -2734,7 +2751,8 @@ def word_stands($pr):
 # fix is the base's rules or a workflow, and no word is asked until it is queued again, or a pr
 # event of it or a review of the task follows), whose per-head word does not stand (word_stands),
 # and whose default word does not hold on the ledger (default_holds over $withdrawals,
-# default_events', and $own, own_projects' {projects, app}, the team's own and the reviewer App;
+# default_events', and $own, own_projects' {projects, listed, app}, the team's own, the projects the
+# reviewer App posts for beside them and the App;
 # with $own null, as when the registry cannot be read, none holds).
 def merge_ready_prs($withdrawals; $own):
   . as $events
@@ -2758,7 +2776,7 @@ def blocked_on_counts:
 # <the asked's ts>", kind: "ask", task, title, id, text (its first line), thread (the task's
 # thread when it was asked), message (the question's discord_message)}), then the PRs ready to
 # merge ({key: "pr <url, its trailing slash dropped>", kind: "pr", task, title, url}), as
-# merge_ready_prs has them over $own (own_projects' {projects, app}, or null),
+# merge_ready_prs has them over $own (own_projects' {projects, listed, app}, or null),
 # then the interviews under way ({key: "interview <task> <thread>", kind: "interview", task, title,
 # thread}, and topic: true for a topic's, its thread while the topic is open, which holds no task),
 # none whose walk is on in that thread, which the walks list, then the walks under way

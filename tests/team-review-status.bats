@@ -230,6 +230,31 @@ SH
     "$REPO_ROOT/templates/briefs/review-status/reviewer-app.md"
 }
 
+@test "on a project bin/lib/review-app-repos lists, with the reviewer App on, it sets nothing and sends the reviewer to the coordinator before GitHub is read; with the App off or the project unlisted, it sets the status" {
+  # proj is not the team's own: a copy of bin/ is no checkout of its repo.
+  review_app_on
+  review_app_lists owner/proj
+  local role
+  for role in reviewer coordinator ''; do
+    AGENT_TEAM_ROLE=$role AGENT_TEAM_TASK=T7 run_bin -1 --separate-stderr team-review-status \
+      https://github.com/owner/proj/pull/5 "$HEAD_SHA" success "no blocking findings"
+    assert_equal "$output" ""
+    assert_equal "$stderr" "team-review-status: the reviewer App posts agent-review on proj: send your verdict to the coordinator, whose team-next posts it"
+  done
+  assert_equal "$(stub_calls gh)" ""
+  assert_equal "$(stub_calls team-review-check)" ""
+  # An unlisted project with the App on: the status, as before.
+  review_app_lists other/repo
+  run_bin -0 team-review-status https://github.com/owner/proj/pull/5 "$HEAD_SHA" success "no blocking findings"
+  assert_equal "$output" "agent-review success on Owner/Proj@$HEAD_SHA"
+  # The listed project with the App off: the status, as before.
+  review_app_lists owner/proj
+  review_app_off
+  run_bin -0 team-review-status https://github.com/owner/proj/pull/5 "$HEAD_SHA" failure "2 blocking"
+  assert_equal "$output" "agent-review failure on Owner/Proj@$HEAD_SHA"
+  assert_equal "$(stub_calls gh | grep -c statuses)" 2
+}
+
 @test "--merge-group sets success on the queue's trial commit that is the reviewed head merged cleanly onto the entry's base, its fetch given no task's merge lock" {
   queued_pr
   local trial

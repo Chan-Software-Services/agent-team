@@ -323,6 +323,20 @@ outside_calls() {
 own_app() {
   code_checkout
   git -C "${CODE_CHECKOUT:?}" remote set-url origin git@github.com:owner/proj.git
+  app_check_stub
+}
+
+# listed_app [<owner/name>...]: proj is not the team's own (the code checkout has no origin) and
+# bin/lib/review-app-repos lists the repositories given (default owner/proj), with the reviewer App
+# on and team-review-check the stub, as own_app's.
+listed_app() {
+  review_app_lists "${@:-owner/proj}"
+  app_check_stub
+}
+
+# app_check_stub: the reviewer App on, team-review-check the stub, which keeps how many reviews the
+# ledger held when called, and answers check run 4242.
+app_check_stub() {
   review_app_on
   stub_script team-review-check <<'SH'
 grep -c '"event":"review"' "$TEAM_HOME/ledger.jsonl" >>"$STUB_FIXTURES/reviews-at-post"

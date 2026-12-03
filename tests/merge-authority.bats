@@ -239,3 +239,26 @@ readers() {
   local review_shown=missing
   readers true '[]' refused "the reviewer App's agent-review check is missing on the head ${head:0:7}"
 }
+
+@test "the coordinator's approval on a project the reviewer App posts for: the default word holds for every reader, and merges behind the App's check" {
+  app_on
+  review_app_lists owner/proj
+  default_word coordinator
+  launches
+  readers true '[]' default
+  assert_equal "$(merged_events | jq -r .check_run)" 4242
+  assert_equal "$(merged_events | jq -r .by)" "the plan $COORDINATOR_PLAN"
+  # team-next posted the App's check on the reviewed head, as on the team's own project.
+  assert_equal "$(stub_calls team-review-check)" \
+    "$(jq -cn --arg h "$head" '["https://github.com/owner/proj/pull/5", $h, "success", "T14'"'"'s review of \($h[:8]) passed"]')"
+}
+
+@test "a listed project with the reviewer App off reads the commit status, as an unlisted one does" {
+  review_app_off
+  review_app_lists owner/proj
+  default_word coordinator
+  launches
+  readers true '[]' default
+  assert_equal "$(merged_events | jq -r .check_run)" null
+  [[ ! -s $STUB_CALLS/team-review-check.log ]]
+}

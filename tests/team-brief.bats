@@ -580,6 +580,9 @@ walk_brief() {
 }
 
 @test "a gated project's review reads the branch's local head before the gate and posts nothing, and one of a PR it is given comments on that PR" {
+  # The reviewer App on and conv unlisted, whatever bin/lib/review-app-repos commits, so the
+  # reviewer sets conv's status.
+  reviewer_app on
   open_t12
   branch_head T12 dev
   run_bin -0 --separate-stderr team-brief T12 reviewer --name review --set head="$head" --set "checks=the checks"
@@ -636,7 +639,7 @@ Read `@CODE@/sops/platform-gotchas.md` before your first command.
 Never the em dash; refer to Daniel with they/them.
 EOF
   )
-  expected=${expected//@CODE@/$REPO_ROOT} expected=${expected//@HEAD@/$head}
+  expected=${expected//@CODE@/$CODE_CHECKOUT} expected=${expected//@HEAD@/$head}
   local -a want got
   mapfile -t want <<<"$expected"
   mapfile -t got <"$TEAM_HOME/tasks/T12/brief-review.md"
@@ -651,8 +654,8 @@ EOF
     --set pr="$pr"
   brief=$(<"$output")
   assert_contains "$brief" "There is no wait on the PR's GitHub checks in a review: read, and deliver on \`$head\`"
-  assert_contains "$brief" "The comment on PR $pr is that file, posted with this exact command, the only comment your settings allow: \`$REPO_ROOT/bin/team-review-comment $pr .scratch/task/review.md\`"
-  assert_contains "$brief" "\`$REPO_ROOT/bin/team-review-status $pr $head <success|failure> \"<one line, at most 140 characters>\"\`."
+  assert_contains "$brief" "The comment on PR $pr is that file, posted with this exact command, the only comment your settings allow: \`$CODE_CHECKOUT/bin/team-review-comment $pr .scratch/task/review.md\`"
+  assert_contains "$brief" "\`$CODE_CHECKOUT/bin/team-review-status $pr $head <success|failure> \"<one line, at most 140 characters>\"\`."
   assert_contains "$brief" "- Send \`T12 DONE pass $pr findings="
   [[ $brief != *"no PR yet"* && $brief != *"no-mistakes gate"* && $brief != *"Post nothing"* && $brief != *'{{'* ]]
   # The brief's record names the PR it reviews.
@@ -660,6 +663,8 @@ EOF
 }
 
 @test "a gated project's review made by hand while its PR is open, with no --set pr, is that PR's review" {
+  # As above: the App on and conv unlisted, so the brief sets the PR's status.
+  reviewer_app on
   open_t12
   branch_head T12 dev
   local pr=https://github.com/Chan-Software-Services/Conventioner/pull/9 brief
@@ -668,8 +673,8 @@ EOF
   brief=$(<"$output")
   # The ledger's open PR is the one the brief reads, comments on and sets the status of.
   assert_contains "$brief" "There is no wait on the PR's GitHub checks in a review: read, and deliver on \`$head\`"
-  assert_contains "$brief" "The comment on PR $pr is that file, posted with this exact command, the only comment your settings allow: \`$REPO_ROOT/bin/team-review-comment $pr .scratch/task/review.md\`"
-  assert_contains "$brief" "\`$REPO_ROOT/bin/team-review-status $pr $head <success|failure> \"<one line, at most 140 characters>\"\`."
+  assert_contains "$brief" "The comment on PR $pr is that file, posted with this exact command, the only comment your settings allow: \`$CODE_CHECKOUT/bin/team-review-comment $pr .scratch/task/review.md\`"
+  assert_contains "$brief" "\`$CODE_CHECKOUT/bin/team-review-status $pr $head <success|failure> \"<one line, at most 140 characters>\"\`."
   assert_contains "$brief" "- Send \`T12 DONE pass $pr findings="
   [[ $brief != *"no PR yet"* && $brief != *"no-mistakes gate"* && $brief != *"Post nothing"* && $brief != *'{{'* ]]
   assert_equal "$(jq -r '.values.pr' "$TEAM_HOME/tasks/T12/brief-review.json")" "$pr"
@@ -719,6 +724,38 @@ EOF
   run_bin -0 team-brief T12 rereview --name rereview --set pr=https://github.com/Chan-Software-Services/Conventioner/pull/9 \
     --set head="$head" --set "since=the fix"
   grep -qF "\`$CODE_CHECKOUT/bin/team-review-status https://github.com/Chan-Software-Services/Conventioner/pull/9 $head <success|failure> \"<one line, at most 140 characters>\"\`." "$output"
+  refute_grep -F 'reviewer App' "$output"
+}
+
+@test "with the reviewer App on, a project bin/lib/review-app-repos lists has review briefs that set no status; unlisted or with the App off, they set the status" {
+  reviewer_app on
+  review_app_lists Chan-Software-Services/Conventioner
+  open_t12
+  reviewed_branch T12 dev
+  local pr=https://github.com/Chan-Software-Services/Conventioner/pull/9 template line set_status
+  line="- Set no status on conv: its \`agent-review\` is the reviewer App's check run, which the coordinator posts from the verdict you send below, and \`team-review-status\` refuses it."
+  set_status="\`$CODE_CHECKOUT/bin/team-review-status $pr $head <success|failure> \"<one line, at most 140 characters>\"\`."
+  for template in reviewer rereview verify; do
+    local -a sets=(--set pr="$pr" --set head="$head")
+    case $template in
+      reviewer) sets+=(--set "checks=the checks") ;;
+      rereview) sets+=(--set "since=the fix") ;;
+      verify) sets+=(--set reviewed="$reviewed" --set findings=5) ;;
+    esac
+    run_bin -0 team-brief T12 "$template" --name "$template" "${sets[@]}"
+    grep -qxF -- "$line" "$output"
+    refute_grep -e 'team-review-status [^`]' -e 'review-status}}' "$output"
+    grep -qF -- "- Send \`T12 DONE pass $pr " "$output"
+  done
+  # Unlisted with the App on, and listed with the App off: the status, as before.
+  review_app_lists Chan-Software-Services/no-mistakes
+  run_bin -0 team-brief T12 rereview --name unlisted --set pr="$pr" --set head="$head" --set "since=the fix"
+  grep -qF -- "$set_status" "$output"
+  refute_grep -F 'reviewer App' "$output"
+  review_app_lists Chan-Software-Services/Conventioner
+  review_app_off
+  run_bin -0 team-brief T12 rereview --name app-off --set pr="$pr" --set head="$head" --set "since=the fix"
+  grep -qF -- "$set_status" "$output"
   refute_grep -F 'reviewer App' "$output"
 }
 
