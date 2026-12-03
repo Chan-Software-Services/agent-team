@@ -172,8 +172,8 @@ impl Platform for LinuxPlatform {
         fs::create_dir_all(&directory)
             .map_err(|error| unavailable(FileAction::CreateDirectory, &directory, &error))?;
         self.replace_atomically(&path, text.as_bytes())?;
-        systemd::systemctl(&["daemon-reload"])?;
-        systemd::systemctl(&["enable", &format!("{}.service", spec.name)]).map(drop)
+        systemd::systemctl(self, &["daemon-reload"])?;
+        systemd::systemctl(self, &["enable", &format!("{}.service", spec.name)]).map(drop)
     }
 
     fn service_uninstall(&self, name: &str) -> Result<(), Error> {
@@ -181,34 +181,37 @@ impl Platform for LinuxPlatform {
         if !path.exists() {
             return Ok(());
         }
-        systemd::systemctl(&["disable", "--now", &format!("{name}.service")])?;
+        systemd::systemctl(self, &["disable", "--now", &format!("{name}.service")])?;
         fs::remove_file(&path).map_err(|error| unavailable(FileAction::Remove, &path, &error))?;
-        systemd::systemctl(&["daemon-reload"]).map(drop)
+        systemd::systemctl(self, &["daemon-reload"]).map(drop)
     }
 
     fn service_start(&self, name: &str) -> Result<(), Error> {
-        systemd::systemctl(&["start", &self.installed_unit(name)?]).map(drop)
+        systemd::systemctl(self, &["start", &self.installed_unit(name)?]).map(drop)
     }
 
     fn service_stop(&self, name: &str) -> Result<(), Error> {
-        systemd::systemctl(&["stop", &self.installed_unit(name)?]).map(drop)
+        systemd::systemctl(self, &["stop", &self.installed_unit(name)?]).map(drop)
     }
 
     fn service_restart(&self, name: &str) -> Result<(), Error> {
-        systemd::systemctl(&["restart", &self.installed_unit(name)?]).map(drop)
+        systemd::systemctl(self, &["restart", &self.installed_unit(name)?]).map(drop)
     }
 
     fn service_status(&self, name: &str) -> Result<ServiceStatus, Error> {
         if !self.unit(name)?.exists() {
             return Ok(ServiceStatus::NOT_INSTALLED);
         }
-        let shown = systemd::systemctl(&[
-            "show",
-            &format!("{name}.service"),
-            "-p",
-            "LoadState,ActiveState,MainPID,ActiveEnterTimestamp",
-            "--timestamp=unix",
-        ])?;
+        let shown = systemd::systemctl(
+            self,
+            &[
+                "show",
+                &format!("{name}.service"),
+                "-p",
+                "LoadState,ActiveState,MainPID,ActiveEnterTimestamp",
+                "--timestamp=unix",
+            ],
+        )?;
         Ok(systemd::parse_status(&shown))
     }
 

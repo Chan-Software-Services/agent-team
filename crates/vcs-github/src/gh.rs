@@ -1,16 +1,16 @@
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Duration;
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use team_model::canonical::RepoMoves;
 use team_model::error::{Error, Reason};
+use team_platform::ProcessSpec;
 use team_vcs::lineage;
 use team_vcs::types::{Login, LoginKind, Pr, PrState, PrUrl, RateLimit};
 use team_vcs::vcs::Vcs;
 
-use crate::git::{BoundedGit, bounded};
+use crate::git::{BoundedGit, SharedPlatform, bounded};
 use crate::login::Identity;
 
 pub const LIMIT: Duration = Duration::from_secs(20);
@@ -101,7 +101,7 @@ fn pr_state(command: &str, state: &str, merged_at: Option<&str>) -> Result<PrSta
 }
 
 impl GitHub {
-    pub fn new(settings: &Settings) -> Result<Self, Error> {
+    pub fn new(settings: &Settings, platform: SharedPlatform) -> Result<Self, Error> {
         let identity = Identity::read(&settings.worker_login_file, &settings.home)?;
         Ok(Self {
             gh: settings.gh.clone(),
@@ -109,16 +109,21 @@ impl GitHub {
                 git: settings.git.clone(),
                 identity,
                 limit: settings.limit,
+                platform,
             },
         })
     }
 
     fn api<T: DeserializeOwned>(&self, endpoint: &str, missing: Option<&str>) -> Result<T, Error> {
         let command_text = format!("gh api {endpoint}");
-        let mut command = Command::new(&self.gh);
-        command.arg("api").arg(endpoint);
-        self.git.identity.apply(&mut command);
-        let output = bounded(command, &command_text, self.git.limit)?;
+        let mut spec = ProcessSpec::new(&self.gh).args(["api", endpoint]);
+        self.git.identity.apply(&mut spec);
+        let output = bounded(
+            self.git.platform.as_ref(),
+            spec,
+            &command_text,
+            self.git.limit,
+        )?;
         match (output.code, missing) {
             (Some(0), _) => serde_json::from_str(&output.stdout).map_err(|cause| {
                 Error::unavailable(Reason::UnreadableAnswer {

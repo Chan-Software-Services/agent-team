@@ -20,7 +20,7 @@ use team_model::error::Error;
 pub use capabilities::Capabilities;
 pub use lock::LockGuard;
 pub use paths::Environment;
-pub use process::{Child, ProcessSpec, Signal, Stdio};
+pub use process::{AFTER_TERMINATE, Child, Finished, ProcessSpec, Signal, Stdio};
 pub use service::{ServiceSpec, ServiceStatus};
 pub use socket::{Listener, Peer, UnixListener, UnixStream};
 pub use watch::Watch;
@@ -52,5 +52,8 @@ pub trait Platform {
     fn signal(&self, child: &Child, signal: Signal) -> Result<(), Error>;
     fn wait(&self, child: &mut Child, timeout: Duration) -> Result<Option<ExitStatus>, Error>;
     fn reap(&self, child: Child) -> Result<ExitStatus, Error>;
+    fn finish(&self, child: Child, limit: Option<Duration>) -> Result<Finished, Error> {
+        process::finish(self, child, limit)
+    }
     fn watch(&self, paths: &[PathBuf], interval: Duration) -> Result<Watch, Error>;
 }

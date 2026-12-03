@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use team_model::error::{Error, Reason};
 use team_vcs::vcs::Vcs;
 use vcs_github::gh::{GitHub, Settings};
+use vcs_github::git::SharedPlatform;
 
 use crate::{Streams, json_line, say};
 
@@ -14,12 +15,12 @@ fn print(vcs: &impl Vcs, url: &str, streams: &mut Streams<'_>) -> Result<(), Err
     say(streams.stdout, &json_line(&pr))
 }
 
-pub fn pr(url: &str, streams: &mut Streams<'_>) -> Result<(), Error> {
+pub fn pr(url: &str, platform: SharedPlatform, streams: &mut Streams<'_>) -> Result<(), Error> {
     let home = env::var_os("HOME")
         .filter(|home| !home.is_empty())
         .map(PathBuf::from)
         .ok_or_else(|| Error::refused(Reason::HomeUnset))?;
-    let github = GitHub::new(&Settings::new(&home, Path::new(WORKER_LOGIN)))?;
+    let github = GitHub::new(&Settings::new(&home, Path::new(WORKER_LOGIN)), platform)?;
     print(&github, url, streams)
 }
 

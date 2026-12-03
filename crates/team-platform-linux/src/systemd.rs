@@ -1,12 +1,13 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::time::{Duration, UNIX_EPOCH};
 
 use team_model::error::{Error, Reason};
 use team_platform::service::check_name;
-use team_platform::{ServiceSpec, ServiceStatus};
+use team_platform::{Platform, ProcessSpec, ServiceSpec, ServiceStatus, Stdio};
+
+pub const LIMIT: Duration = Duration::from_secs(10);
 
 const PLAIN: &str = "/_.,=+-";
 
@@ -180,7 +181,16 @@ pub fn unit_directory(home: &Path) -> PathBuf {
     home.join(".config").join("systemd").join("user")
 }
 
-pub fn systemctl(args: &[&str]) -> Result<String, Error> {
+pub fn systemctl(platform: &dyn Platform, args: &[&str]) -> Result<String, Error> {
+    run(platform, Path::new("systemctl"), args, LIMIT)
+}
+
+fn run(
+    platform: &dyn Platform,
+    program: &Path,
+    args: &[&str],
+    limit: Duration,
+) -> Result<String, Error> {
     let command = format!("systemctl --user {}", args.join(" "));
     let failed = |cause: String| {
         Error::unavailable(Reason::ServiceCommandFailed {
@@ -188,30 +198,123 @@ pub fn systemctl(args: &[&str]) -> Result<String, Error> {
             cause,
         })
     };
-    let output = Command::new("systemctl")
-        .arg("--user")
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
+    let mut spec = ProcessSpec::new(program).args(["--user"]).args(args);
+    spec.stdout = Stdio::Capture;
+    spec.stderr = Stdio::Capture;
+    let child = platform
+        .spawn(&spec)
         .map_err(|error| failed(error.to_string()))?;
-    if output.status.success() {
-        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+    let finished = platform.finish(child, Some(limit))?;
+    let Some(status) = finished.status else {
+        return Err(Error::unavailable(Reason::CommandTimedOut {
+            command,
+            limit,
+        }));
+    };
+    if status.success() {
+        return Ok(finished.stdout);
     }
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    let stderr = finished.stderr.trim().to_owned();
     Err(failed(if stderr.is_empty() {
-        output.status.to_string()
+        status.to_string()
     } else {
         stderr
     }))
 }
 
 #[must_use]
-pub fn user_manager_answers() -> bool {
-    Command::new("systemctl")
-        .args(["--user", "show", "-p", "Version"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+pub fn user_manager_answers(platform: &dyn Platform) -> bool {
+    systemctl(platform, &["show", "-p", "Version"]).is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::io::ErrorKind;
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+    use std::thread;
+    use std::time::Instant;
+
+    use team_model::error::{Class, Reason};
+    use team_platform::Environment;
+
+    use super::*;
+    use crate::LinuxPlatform;
+
+    fn stub(path: &Path, body: &str) {
+        fs::write(
+            path,
+            format!("#!/bin/sh\n[ \"$1\" = probe ] && exit 0\n{body}"),
+        )
+        .expect("the stub is written");
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("the stub runs");
+        for _ in 0..500 {
+            match Command::new(path).arg("probe").status() {
+                Err(error) if error.kind() == ErrorKind::ExecutableFileBusy => {
+                    thread::sleep(Duration::from_millis(10));
+                }
+                status => {
+                    assert!(
+                        status.expect("the stub starts").success(),
+                        "the stub probes"
+                    );
+                    return;
+                }
+            }
+        }
+        panic!("{} stayed open for writing", path.display());
+    }
+
+    #[test]
+    fn a_systemctl_past_its_limit_is_stopped_and_unavailable() {
+        let root = tempfile::tempdir().expect("a temporary directory");
+        let program = root.path().join("systemctl");
+        stub(&program, "exec sleep 600\n");
+        let platform = LinuxPlatform::new(Environment::inside(root.path()));
+        let limit = Duration::from_millis(200);
+        let started = Instant::now();
+        let error = run(&platform, &program, &["show", "teamd.service"], limit)
+            .expect_err("a wedged user manager");
+        assert!(
+            started.elapsed() < LIMIT,
+            "it waited {:?}",
+            started.elapsed()
+        );
+        assert_eq!(error.class, Class::Unavailable);
+        assert!(
+            matches!(
+                &error.reason,
+                Reason::CommandTimedOut { command, limit: waited }
+                    if command == "systemctl --user show teamd.service" && *waited == limit
+            ),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_failing_systemctl_says_its_last_words() {
+        let root = tempfile::tempdir().expect("a temporary directory");
+        let program = root.path().join("systemctl");
+        stub(
+            &program,
+            "echo \"$@\"; echo 'Unit teamd.service not found.' >&2; exit 5\n",
+        );
+        let platform = LinuxPlatform::new(Environment::inside(root.path()));
+        let error =
+            run(&platform, &program, &["start", "teamd.service"], LIMIT).expect_err("no such unit");
+        assert_eq!(
+            error.to_string(),
+            Error::unavailable(Reason::ServiceCommandFailed {
+                command: "systemctl --user start teamd.service".to_owned(),
+                cause: "Unit teamd.service not found.".to_owned(),
+            })
+            .to_string()
+        );
+        stub(&program, "echo \"$@\"\n");
+        assert_eq!(
+            run(&platform, &program, &["show", "-p", "Version"], LIMIT).expect("it answers"),
+            "--user show -p Version\n"
+        );
+    }
 }

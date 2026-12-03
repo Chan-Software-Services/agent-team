@@ -328,7 +328,7 @@ fn run(command: Command, os: &str, streams: &mut Streams<'_>) -> Result<(), Erro
         }
         Group::Session(SessionCommand::List { all }) => session::list(os, all, streams),
         Group::Session(SessionCommand::Logs { id }) => session::logs(os, &id, streams),
-        Group::Vcs(VcsCommand::Pr { url }) => vcs::pr(&url, streams),
+        Group::Vcs(VcsCommand::Pr { url }) => vcs::pr(&url, platform(os)?.into(), streams),
     }
 }
 

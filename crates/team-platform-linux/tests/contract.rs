@@ -24,10 +24,11 @@ impl Subject for Linux {
                     .to_owned(),
             );
         }
-        if !user_manager_answers() {
+        let platform = LinuxPlatform::from_process().map_err(|error| error.to_string())?;
+        if !user_manager_answers(&platform) {
             return Err("no systemd user manager answers systemctl --user".to_owned());
         }
-        LinuxPlatform::from_process().map_err(|error| error.to_string())
+        Ok(platform)
     }
 }
 

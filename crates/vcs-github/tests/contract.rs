@@ -6,12 +6,15 @@ use std::io::ErrorKind;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
 use team_model::canonical::RepoMoves;
 use team_model::error::{Class, Error};
+use team_platform::Environment;
+use team_platform_linux::LinuxPlatform;
 use team_vcs::contract::{Repos, Subject, sample_pr, scripted};
 use team_vcs::fake::ScriptedGithub;
 use team_vcs::types::{LoginKind, PrState};
@@ -35,7 +38,11 @@ fi
 echo 'gh: Not Found (HTTP 404)' >&2
 exit 1
 "#;
-const SLEEPING: &str = "exec sleep 5\n";
+const SLEEPING: &str = r#"here=$(dirname "$0")
+sleep 30 &
+echo $! >"$here/helper.part" && mv "$here/helper.part" "$here/helper"
+wait
+"#;
 const SHORT: Duration = Duration::from_millis(200);
 const UNREACHABLE: &str = "error connecting to api.github.com";
 const MERGED_AT: &str = "2026-12-01T00:00:00Z";
@@ -84,6 +91,11 @@ fn settings(root: &Path) -> Settings {
     }
 }
 
+fn connect(settings: &Settings) -> Result<GitHub, Error> {
+    let platform = LinuxPlatform::new(Environment::inside(&settings.home));
+    GitHub::new(settings, Arc::new(platform))
+}
+
 fn serve(root: &Path, github: &ScriptedGithub) {
     stub(&root.join("gh"), SERVING_GH);
     if !github.reachable {
@@ -130,7 +142,7 @@ impl Subject for Adapter {
 
     fn vcs(root: &Path, github: &ScriptedGithub) -> GitHub {
         serve(root, github);
-        GitHub::new(&settings(root)).expect("the adapter is made")
+        connect(&settings(root)).expect("the adapter is made")
     }
 }
 
@@ -145,6 +157,25 @@ fn served(kind: LoginKind) -> (TempDir, GitHub) {
 
 fn called(root: &Path) -> String {
     fs::read_to_string(root.join("called")).expect("gh was called")
+}
+
+fn helper_is_gone(root: &Path) {
+    let helper = fs::read_to_string(root.join("helper")).expect("the helper started");
+    let pid = helper.trim();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Command::new("kill")
+        .args(["-0", pid])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .expect("kill -0 runs")
+        .success()
+    {
+        assert!(
+            Instant::now() < deadline,
+            "the helper {pid} outlived the command it served"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
 }
 
 fn words(error: &Error) -> (Class, String) {
@@ -237,7 +268,7 @@ fn an_unreadable_answer_is_unavailable() {
 fn a_gh_that_outlives_its_limit_is_unavailable() {
     let root = TempDir::new().expect("a temporary directory");
     stub(&root.path().join("gh"), SLEEPING);
-    let vcs = GitHub::new(&Settings {
+    let vcs = connect(&Settings {
         limit: SHORT,
         ..settings(root.path())
     })
@@ -255,6 +286,7 @@ fn a_gh_that_outlives_its_limit_is_unavailable() {
             "gh api rate_limit did not end within 200ms".to_owned()
         )
     );
+    helper_is_gone(root.path());
 }
 
 #[test]
@@ -262,7 +294,7 @@ fn a_git_that_outlives_its_limit_is_unavailable() {
     let root = TempDir::new().expect("a temporary directory");
     let git = root.path().join("git");
     stub(&git, SLEEPING);
-    let vcs = GitHub::new(&Settings {
+    let vcs = connect(&Settings {
         git,
         limit: SHORT,
         ..settings(root.path())
@@ -288,12 +320,13 @@ fn a_git_that_outlives_its_limit_is_unavailable() {
             )
         )
     );
+    helper_is_gone(root.path());
 }
 
 #[test]
 fn a_gh_that_cannot_start_is_unavailable() {
     let root = TempDir::new().expect("a temporary directory");
-    let vcs = GitHub::new(&settings(root.path())).expect("the adapter is made");
+    let vcs = connect(&settings(root.path())).expect("the adapter is made");
     assert_eq!(
         vcs.rate_limit().expect_err("there is no gh").class,
         Class::Unavailable
@@ -306,7 +339,7 @@ fn a_worker_login_file_that_names_no_login_is_refused() {
     let file = root.path().join("worker-login");
     fs::write(&file, "login=two words\n").expect("the file is written");
     let refused = |file: &Path| {
-        words(&GitHub::new(&settings(root.path())).expect_err("no login is named"))
+        words(&connect(&settings(root.path())).expect_err("no login is named"))
             == (
                 Class::Refused,
                 format!("{} is not one login=<a GitHub login> line", file.display()),

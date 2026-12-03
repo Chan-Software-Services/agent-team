@@ -21,8 +21,8 @@ use tempfile::TempDir;
 use crate::socket::SOCKET_PATH_MAX;
 use crate::watch::DEFAULT_INTERVAL;
 use crate::{
-    Capabilities, Environment, Platform, ProcessSpec, ServiceSpec, ServiceStatus, Signal,
-    UnixStream,
+    AFTER_TERMINATE, Capabilities, Environment, Platform, ProcessSpec, ServiceSpec, ServiceStatus,
+    Signal, Stdio, UnixStream,
 };
 
 pub const CHILD_CASE: &str = "TEAM_PLATFORM_CONTRACT_CHILD";
@@ -133,6 +133,21 @@ macro_rules! contract_suite {
         #[test]
         fn a_wait_past_its_timeout_leaves_the_child_running() {
             $crate::contract::a_wait_past_its_timeout_leaves_the_child_running::<$subject>();
+        }
+
+        #[test]
+        fn a_finished_child_gives_its_captured_output_and_status() {
+            $crate::contract::a_finished_child_gives_its_captured_output_and_status::<$subject>();
+        }
+
+        #[test]
+        fn a_finish_past_its_limit_stops_the_child() {
+            $crate::contract::a_finish_past_its_limit_stops_the_child::<$subject>();
+        }
+
+        #[test]
+        fn a_finish_past_its_limit_kills_a_lingering_grandchild() {
+            $crate::contract::a_finish_past_its_limit_kills_a_lingering_grandchild::<$subject>();
         }
 
         #[test]
@@ -705,6 +720,102 @@ pub fn a_wait_past_its_timeout_leaves_the_child_running<S: Subject>() {
         .expect("the child ends within the wait");
     assert_eq!(ended.code(), Some(3));
     assert_eq!(subject.reap(ending).expect("the reap").code(), Some(3));
+}
+
+fn captured(script: &str, words: &[&OsString]) -> ProcessSpec {
+    ProcessSpec {
+        stdout: Stdio::Capture,
+        stderr: Stdio::Capture,
+        ..shell(script, words)
+    }
+}
+
+pub fn a_finished_child_gives_its_captured_output_and_status<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let child = subject
+        .spawn(&captured("echo out; echo err >&2; exit 4", &[]))
+        .expect("the child spawns");
+    let finished = subject
+        .finish(child, Some(CHILD_PATIENCE))
+        .expect("the finish");
+    assert_eq!(finished.status.and_then(|status| status.code()), Some(4));
+    assert_eq!(finished.stdout, "out\n");
+    assert_eq!(finished.stderr, "err\n");
+
+    let child = subject
+        .spawn(&captured(
+            "i=0; while [ $i -lt 4000 ]; do echo 0123456789012345678901234567890123456789012345678; i=$((i+1)); done; echo done >&2",
+            &[],
+        ))
+        .expect("the child spawns");
+    let finished = subject.finish(child, None).expect("the finish");
+    assert_eq!(finished.status.and_then(|status| status.code()), Some(0));
+    assert_eq!(finished.stdout.len(), 4000 * 50);
+    assert_eq!(finished.stderr, "done\n");
+
+    let refused = subject
+        .spawn(&ProcessSpec {
+            stdin: Stdio::Capture,
+            ..shell("exit 0", &[])
+        })
+        .expect_err("a captured stdin");
+    assert!(
+        matches!(refused.reason, Reason::SpawnFailed { .. }),
+        "{refused}"
+    );
+}
+
+pub fn a_finish_past_its_limit_stops_the_child<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let child = subject
+        .spawn(&captured("echo started; exec sleep 600", &[]))
+        .expect("the child spawns");
+    let id = child.id();
+    let started = Instant::now();
+    let finished = subject.finish(child, Some(SHORT_WAIT)).expect("the finish");
+    assert_eq!(finished.status, None);
+    assert!(
+        started.elapsed() >= SHORT_WAIT,
+        "the finish lasts its limit"
+    );
+    assert!(
+        started.elapsed() < AFTER_TERMINATE,
+        "a child that ends on TERM is not waited for past it"
+    );
+    assert_eq!(finished.stdout, "started\n");
+    assert!(!process_exists(id), "the child is gone");
+}
+
+pub fn a_finish_past_its_limit_kills_a_lingering_grandchild<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let record = root.path().join("grandchild");
+    let child = subject
+        .spawn(&captured(
+            "trap '' TERM; sleep 600 & echo $! > \"$1.part\" && mv \"$1.part\" \"$1\"; echo started; wait",
+            &[&record.clone().into_os_string()],
+        ))
+        .expect("the child spawns");
+    let id = child.id();
+    let grandchild: u32 = until("the grandchild's pid", || {
+        fs::read_to_string(&record)
+            .ok()
+            .and_then(|text| text.trim().parse().ok())
+    });
+    let started = Instant::now();
+    let finished = subject.finish(child, Some(SHORT_WAIT)).expect("the finish");
+    assert_eq!(finished.status, None);
+    assert!(
+        started.elapsed() < AFTER_TERMINATE + CHILD_PATIENCE,
+        "the finish ends though the child ignores TERM"
+    );
+    assert_eq!(finished.stdout, "started\n");
+    assert!(!process_exists(id), "the child is gone");
+    until("the grandchild gone", || {
+        (!process_exists(grandchild)).then_some(())
+    });
 }
 
 fn runtime() -> tokio::runtime::Runtime {

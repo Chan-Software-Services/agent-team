@@ -1,9 +1,10 @@
+use std::ffi::OsString;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use team_model::error::{Error, FileAction, Reason};
+use team_platform::ProcessSpec;
 
 const LOGIN_MAX: usize = 39;
 const LOGIN_VARIABLES: [&str; 3] = ["GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN"];
@@ -70,15 +71,15 @@ impl Identity {
         })
     }
 
-    pub fn apply(&self, command: &mut Command) {
-        for variable in LOGIN_VARIABLES {
-            command.env_remove(variable);
-        }
+    pub fn apply(&self, spec: &mut ProcessSpec) {
+        spec.unset_environment
+            .extend(LOGIN_VARIABLES.map(OsString::from));
         if let Self::Worker { config_dir, .. } = self {
-            command
-                .env("GH_CONFIG_DIR", config_dir)
-                .env("GH_TOKEN", "")
-                .env("GITHUB_TOKEN", "");
+            spec.environment.extend([
+                ("GH_CONFIG_DIR".into(), config_dir.into()),
+                ("GH_TOKEN".into(), OsString::new()),
+                ("GITHUB_TOKEN".into(), OsString::new()),
+            ]);
         }
     }
 }

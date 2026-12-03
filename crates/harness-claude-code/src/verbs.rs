@@ -1,27 +1,19 @@
 use std::ffi::OsString;
-use std::fs::{self, DirBuilder};
-use std::io;
-use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
 use team_harness::harness::{Harness, HarnessCapabilities, LaunchSpec, Launched, Permissions};
 use team_harness::listing::{Activity, SessionListing};
-use team_model::error::{Error, FileAction, Reason};
-use team_platform::files::unavailable;
-use team_platform::{Environment, Platform, ProcessSpec, Signal, Stdio};
+use team_model::error::{Error, Reason};
+use team_platform::{Environment, Platform, ProcessSpec, Stdio};
 
 use crate::{send, transcript};
 
 const PROGRAM: &str = "claude";
-const AFTER_TERMINATE: Duration = Duration::from_secs(2);
 const MANY_VALUED: [&str; 2] = ["--tools", "--mcp-config"];
-
-static CAPTURES: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Places {
@@ -89,47 +81,6 @@ impl Ran {
                 None => ended,
             },
         )
-    }
-}
-
-struct Capture {
-    directory: PathBuf,
-}
-
-impl Capture {
-    fn new(temp: &Path) -> Result<Self, Error> {
-        fs::create_dir_all(temp)
-            .map_err(|error| unavailable(FileAction::CreateDirectory, temp, &error))?;
-        loop {
-            let number = CAPTURES.fetch_add(1, Ordering::Relaxed);
-            let directory = temp.join(format!("claude-{}-{number}", std::process::id()));
-            match DirBuilder::new().mode(0o700).create(&directory) {
-                Ok(()) => return Ok(Self { directory }),
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(error) => {
-                    return Err(unavailable(FileAction::CreateDirectory, &directory, &error));
-                }
-            }
-        }
-    }
-
-    fn file(&self, name: &str) -> PathBuf {
-        self.directory.join(name)
-    }
-
-    fn read(&self, name: &str) -> Result<String, Error> {
-        let path = self.file(name);
-        match fs::read(&path) {
-            Ok(bytes) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
-            Err(error) => Err(unavailable(FileAction::Read, &path, &error)),
-        }
-    }
-}
-
-impl Drop for Capture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.directory);
     }
 }
 
@@ -218,35 +169,24 @@ impl ClaudeCode {
         directory: Option<&Path>,
         limit: Option<Duration>,
     ) -> Result<Ran, Error> {
-        let capture = Capture::new(&self.platform.temp_dir())?;
         let mut spec = ProcessSpec::new(&self.places.program).args(words);
         spec.directory = directory.map(Path::to_path_buf);
         spec.environment.clone_from(&self.places.environment);
-        spec.stdout = Stdio::File(capture.file("out"));
-        spec.stderr = Stdio::File(capture.file("err"));
-        let mut child = self.platform.spawn(&spec)?;
-        let status = match limit {
-            None => self.platform.reap(child)?,
-            Some(limit) => match self.platform.wait(&mut child, limit)? {
-                Some(status) => status,
-                None => {
-                    self.platform.signal(&child, Signal::Terminate)?;
-                    if self.platform.wait(&mut child, AFTER_TERMINATE)?.is_none() {
-                        self.platform.signal(&child, Signal::Kill)?;
-                    }
-                    self.platform.reap(child)?;
-                    return Err(Error::unavailable(Reason::CommandTimedOut {
-                        command,
-                        limit,
-                    }));
-                }
-            },
+        spec.stdout = Stdio::Capture;
+        spec.stderr = Stdio::Capture;
+        let child = self.platform.spawn(&spec)?;
+        let finished = self.platform.finish(child, limit)?;
+        let Some(status) = finished.status else {
+            return Err(Error::unavailable(Reason::CommandTimedOut {
+                command,
+                limit: limit.unwrap_or_default(),
+            }));
         };
         Ok(Ran {
             command,
             status,
-            stdout: capture.read("out")?,
-            stderr: capture.read("err")?,
+            stdout: finished.stdout,
+            stderr: finished.stderr,
         })
     }
 
