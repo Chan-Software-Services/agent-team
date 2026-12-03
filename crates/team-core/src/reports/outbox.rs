@@ -3,14 +3,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 use team_model::ids::TaskId;
-use team_model::report::{Outcome, Report, Verdict};
+use team_model::report::{Outcome, REPORT_SUFFIX, Report, VERDICT_SUFFIX, Verdict, verdict_path};
 use team_model::session::{SessionLife, TaskSession};
 
 use super::{Sender, events};
-
-pub const OUTBOX: &str = ".scratch/task/outbox";
-pub const REPORT_SUFFIX: &str = ".json";
-pub const VERDICT_SUFFIX: &str = ".verdict.json";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Handling {
@@ -20,21 +16,6 @@ pub enum Handling {
         events: Vec<Value>,
     },
     Refused(Verdict),
-}
-
-#[must_use]
-pub fn outbox(worktree: &Path) -> PathBuf {
-    worktree.join(OUTBOX)
-}
-
-#[must_use]
-pub fn report_path(outbox: &Path, id: &str) -> PathBuf {
-    outbox.join(format!("{id}{REPORT_SUFFIX}"))
-}
-
-#[must_use]
-pub fn verdict_path(outbox: &Path, id: &str) -> PathBuf {
-    outbox.join(format!("{id}{VERDICT_SUFFIX}"))
 }
 
 #[must_use]

@@ -20,13 +20,13 @@ use team_api::wire::{
     SessionsAnswer, Status, http_status,
 };
 use team_core::ledger;
-use team_core::reports::outbox::{outbox, report_path, verdict_path};
 use team_core::sessions::{self, Listed, NamedView, Poll, View};
 use team_core::writer::{self, Request, THIS_MACHINE};
 use team_harness::listing::{RunningCall, StallLimit};
 use team_model::authority::{Principal, authorize};
 use team_model::error::{Error, Reason};
 use team_model::ids::TaskId;
+use team_model::report::{outbox, report_path, verdict_path};
 use team_platform::UnixStream;
 use team_platform::socket::Hangup;
 use tokio::sync::{mpsc, oneshot, watch};

@@ -4,9 +4,7 @@ use std::fs;
 use std::path::Path;
 
 use serde_json::{Value, json};
-use team_core::reports::outbox::{
-    Handling, event_line, handle, outbox, verdict_path, waiting, worktree_sessions,
-};
+use team_core::reports::outbox::{Handling, event_line, handle, waiting, worktree_sessions};
 use team_model::ids::TaskId;
 use team_model::report::Outcome;
 use team_model::session::{SessionLife, TaskSession};
@@ -60,18 +58,6 @@ fn problems(handling: Handling) -> Vec<String> {
         }
         Handling::Append { events, .. } => panic!("appended {events:?}"),
     }
-}
-
-#[test]
-fn the_outbox_of_a_worktree_is_its_task_directorys() {
-    assert_eq!(
-        outbox(Path::new(WORKTREE)),
-        Path::new("/work/T7-03/.scratch/task/outbox")
-    );
-    assert_eq!(
-        verdict_path(Path::new("/o"), ID),
-        Path::new("/o/20261202T213300Z-0a1b2c.verdict.json")
-    );
 }
 
 #[test]

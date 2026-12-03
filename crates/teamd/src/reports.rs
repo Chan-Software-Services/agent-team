@@ -4,12 +4,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use team_clock::{Clock, SystemClock};
-use team_core::reports::outbox::{
-    self, Handling, event_line, recorded, refused, report_path, verdict_path, waiting,
-};
+use team_core::reports::outbox::{self, Handling, event_line, recorded, refused, waiting};
 use team_core::writer::Request;
 use team_model::error::{Class, Error};
-use team_model::report::Verdict;
+use team_model::report::{self, Verdict, report_path, verdict_path};
 use team_model::session::TaskSession;
 use team_platform::watch::Watch;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -75,7 +73,7 @@ pub async fn watch_outboxes(
 }
 
 fn outbox_of(worktree: &str) -> PathBuf {
-    outbox::outbox(Path::new(worktree))
+    report::outbox(Path::new(worktree))
 }
 
 fn outboxes_of(sessions: &[TaskSession]) -> Outboxes {

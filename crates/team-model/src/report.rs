@@ -1,8 +1,15 @@
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+
+use crate::ids::Ts;
+
+pub const OUTBOX: &str = ".scratch/task/outbox";
+pub const REPORT_SUFFIX: &str = ".json";
+pub const VERDICT_SUFFIX: &str = ".verdict.json";
 
 pub const KINDS: [&str; 14] = [
     "question",
@@ -269,4 +276,28 @@ pub fn tool_schema() -> Value {
         schema.insert("$defs".to_owned(), defs.clone());
     }
     Value::Object(schema)
+}
+
+#[must_use]
+pub fn outbox(worktree: &Path) -> PathBuf {
+    worktree.join(OUTBOX)
+}
+
+#[must_use]
+pub fn report_path(outbox: &Path, id: &str) -> PathBuf {
+    outbox.join(format!("{id}{REPORT_SUFFIX}"))
+}
+
+#[must_use]
+pub fn verdict_path(outbox: &Path, id: &str) -> PathBuf {
+    outbox.join(format!("{id}{VERDICT_SUFFIX}"))
+}
+
+#[must_use]
+pub fn report_id(at: &Ts, random: u32) -> String {
+    format!(
+        "{}-{:06x}",
+        at.as_str().replace(['-', ':'], ""),
+        random & 0x00ff_ffff
+    )
 }
