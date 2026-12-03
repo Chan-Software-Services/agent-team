@@ -95,6 +95,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `treehouse_state.py`: for `team-pool-move`, the folder of a checkout's treehouse pools, found as treehouse finds it, and a pool's state, each entry authenticated by a digest over its path, checked, then renamed and re-rooted under its lock, and the versions it was checked against.
     - `uptime.jq`: `team-uptime`'s rules, the counting of each production check, when one is down, its outages judged as notices through `notice.jq`, each post's text, and the status line.
     - `vendor/git-filter-repo/`: git filter-repo 2.47.0, vendored with its MIT license.
+    - `verdict-facts`: what a reviewer's verdict needs of the registry, the projects whose `agent-review` the reviewer App posts and the PR's project, which `teamd` runs on a verdict, until step 5 ports the registry reader.
     - `worker-login`: the worker login's GitHub account, one `login=<name>` line, a committed constant; with no such file the worker login is off and every session runs on the machine's own GitHub login.
     - `workers.jq`: `team-time`'s worker lifetimes, from each launch to its done, pr or ticket-done, review, replacement, stow or close, with their averages by role, path, project, model and toolkits, the longest, the running, and the classes and breakdown of their time rows.
     - `working-set.awk`: a cgroup's working set, its `memory.current` less the reclaimable page cache, the one measure of memory use `team-capacity`, `team-heavy` and `team-level` read a cgroup by.
@@ -194,6 +195,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `injection/`: one file per guard, the calls an injected agent would make and each hook's outcome, its first line the guard's check list; a scanner's file (`content-scan.jsonl`) holds the posting scripts' calls and the scanner's outcome.
     - `README.md`: the corpus's format, its placeholders and what its files may hold.
     - `texts/`: the outside texts that ask for those calls, in ASCII with `@U+XXXX@` for any other character, a text's slug its path there without `.txt`.
+  - `tests/fixtures/reports/reviewer/`: one verdict, gate or done report a file, its kind and fields, its sender's role, whether the reviewer's brief record is set aside, and the refusals it gives, which `tests/team-reports-reviewer.bats` holds to `team-log --from-message`.
   - `tests/fixtures/reports/simple/`: one report of a simple kind a file, its kind and fields, an ops sender's role, and the refusals it gives, which `tests/team-reports.bats` holds to `team-log --from-message`.
   - `tests/fixtures/rust-deny/`: a Cargo workspace of its own whose `app` depends by path on `refused-license` (`GPL-3.0-only`), which `tests/run rust` shows `deny.toml` refuses, offline.
   - `tests/fixtures/rust-tree-rules/`: trees for `tests/rust-tree-rules.bats`, a clean one and one breaking each rule or using an allowed form.
@@ -226,6 +228,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/shards`: splits the bats files into `tests/run bats --shard`'s shards by their seconds in the timings, and `tests/shards update` rewrites their Linux seconds from a CI run's shard jobs, keeping their macOS ones, into `tests/timings.tsv` or `--to`'s file, as CI's `shard-plan` runs it.
   - `tests/task-life.bats`: a whole task's life across the scripts.
   - `tests/team-cli.bats`: `bin/team` on a stub `team`, a stale build and the real one: its arguments, `TEAM_CLI`'s refusal, `team status` with no service, `team sessions` against the test's own service with a stub `claude`, and each help level.
+  - `tests/team-reports-reviewer.bats`: the reviewer's verdict, the gate, the plain done and an ops session's done end to end, each kind's events and refusals against `team-log --from-message --print`'s, a verdict's review held in its verdict's `pending`.
   - `tests/team-reports.bats`: a report end to end, `team mcp` on stdin to the test's own `teamd serve` to the ledger and the verdict, and each simple kind's events and refusals against `team-log --from-message --print`'s.
   - `tests/teamd-build.bats`: `bin/lib/teamd.sh` on a copied code tree with a stub `cargo`: when `teamd` is built, under its lock, and what a failed build, a held lock, a caller's wait and `TEAM_TEAMD` give.
   - `tests/teamd-service.bats`: `tests/helpers/teamd-for-tests` and `team-for-tests`: a test's first append or `team status` starts its own `teamd serve`, later ones reuse it, and it ends when stopped or idle.

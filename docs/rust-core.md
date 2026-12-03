@@ -439,6 +439,7 @@ The usage record, `usage/<machine>/<day>.jsonl`, is the neutral form of read-tra
 Messaging is a team MCP server every session has, `team mcp`, written in Rust (T703 Q2): a session reports to the engine or to a session by name, and lists the team's sessions.
 Its delivery is the adapter's send, so the model's habit of reporting to the coordinator holds on every harness.
 Step 3 built its one tool, `report`: `team mcp` writes the report as `<id>.json` into the session's outbox, `teamd` finds its sender among the task's live launches, appends its events keyed by `report_id` and writes `<id>.verdict.json`, which `team mcp` answers with, and `team report show` reads both through the API's `report_show`.
+A reviewer's verdict is checked by `teamd` against the head its launch's brief record names and the registry's facts `bin/lib/verdict-facts` gives, its `done` appended and its `review` held in the verdict's `pending` for the coordinator's sent-back list.
 
 - **Adapters**: `harness-claude-code` now, one process per session; `harness-opencode` after the core, one server per task; the gate already runs OpenCode behind `opencode-guard.js`.
 - **The fake**: scripted sessions that take a launch, answer a list and replay a transcript.
@@ -957,6 +958,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/treehouse_state.py` | `team-cli` | `vcs` | 8 | With `team-pool-move` |
 | `bin/lib/uptime.jq` | `team-model` | `none` | 4 | |
 | `bin/lib/vendor/` | `stays` | `none` | - | Vendored: git filter-repo |
+| `bin/lib/verdict-facts` | `team-core` | `none` | 5 | What a reviewer's verdict needs of the registry, which `teamd` runs until the registry reader and `own_bar` are ported |
 | `bin/lib/worker-login` | `vcs-github` | `vcs` | 3 | Config: the worker login, absent while it is off |
 | `bin/lib/workers.jq` | `team-model` | `none` | 5 | |
 | `bin/lib/working-set.awk` | `team-platform-linux` | `platform` | 5 | |
