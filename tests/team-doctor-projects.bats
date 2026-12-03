@@ -53,7 +53,7 @@ PASS changes site: the primary checkout is clean"
   # The content scan's own line for site is no projects line.
   assert_equal "$(grep -E ' site: ' <<<"$output" | grep -v '^PASS content scan site: ')" "FAIL checkout site: ~/projects/site is a worktree of ~/projects/Conventioner, not a primary checkout; fix: move it aside, then $clone"
   # Nothing else fails; team-config sees the worktree as site's checkout, with no memory set up.
-  assert_equal "$(grep -v '^PASS ' <<<"$output" | grep -v ' site: ' || true)" "WARN memory: memory site setting missing; fix: team-config apply"
+  assert_equal "$(unpassed | grep -v ' site: ' || true)" "WARN memory: memory site setting missing; fix: team-config apply"
   # A worktree shows its checkout's origin, so a moved one there is Conventioner's line alone.
   git -C "${CONVENTIONER:?}" remote set-url origin https://github.com/chanjdaniel/Conventioner.git
   TEAM_DOCTOR_CHECKS='084-moved-origins.sh 200-projects.sh' run_bin -1 team-doctor
@@ -206,7 +206,7 @@ PASS moved origin site: site's checkout ~/projects/site has origin ssh://git@git
   tools_at arch
   sed -i 's#\.treehouse/Conventioner-3930b8/2/#.treehouse/Conventioner-8e12e0/2/#' "$TEAM_HOME/projects.toml"
   run_bin -1 team-doctor
-  assert_equal "$(grep -v '^PASS ' <<<"$output")" "FAIL slots conventioner: not in the pool Conventioner-3930b8, as treehouse names it from origin: ~/.treehouse/Conventioner-8e12e0/2/Conventioner; fix: put conventioner's pool.slots in projects.toml under the pool's directory, ~/.treehouse/Conventioner-3930b8/ unless its treehouse.toml sets another root"
+  assert_equal "$(unpassed)" "FAIL slots conventioner: not in the pool Conventioner-3930b8, as treehouse names it from origin: ~/.treehouse/Conventioner-8e12e0/2/Conventioner; fix: put conventioner's pool.slots in projects.toml under the pool's directory, ~/.treehouse/Conventioner-3930b8/ unless its treehouse.toml sets another root"
 }
 
 @test "slots: a slot that is a worktree of another clone of the same origin warns, naming it and how many slots are the team's (report F13)" {
@@ -328,7 +328,7 @@ ledger_opened() {
   sed -i '\#^/\.scratch/task/$#d' "$SITE/.git/info/exclude"
   # The whole doctor, since the assertion reads every line.
   TEAM_DOCTOR_CHECKS='' run_bin -1 team-doctor
-  assert_equal "$(grep -v '^PASS ' <<<"$output")" "FAIL task dir site: git does not ignore .scratch/task/; fix: echo /.scratch/task/ >> ~/projects/site/.git/info/exclude"
+  assert_equal "$(unpassed)" "FAIL task dir site: git does not ignore .scratch/task/; fix: echo /.scratch/task/ >> ~/projects/site/.git/info/exclude"
   # Ignored by the project's own .gitignore, it passes.
   echo .scratch/ >"$SITE/.gitignore"
   git -C "${SITE:?}" add .gitignore
@@ -344,7 +344,7 @@ ledger_opened() {
   : >"$STUB_FIXTURES/gates"
   # The whole doctor, since the assertion reads every line.
   TEAM_DOCTOR_CHECKS='' run_bin -1 team-doctor
-  assert_equal "$(grep -v '^PASS ' <<<"$output")" "FAIL gate conventioner: no-mistakes has no gate for ~/projects/Conventioner; fix: cd ~/projects/Conventioner && no-mistakes init"
+  assert_equal "$(unpassed)" "FAIL gate conventioner: no-mistakes has no gate for ~/projects/Conventioner; fix: cd ~/projects/Conventioner && no-mistakes init"
   assert_equal "$(checks | grep -c '^gate ')" 1
   answer "no-mistakes status"
   run_bin -1 team-doctor
@@ -363,7 +363,7 @@ ledger_opened() {
     {"id": "abcdef12", "name": "T9-builder", "state": "working"}]' >"$STUB_FIXTURES/agents.json"
   # The whole doctor, since the assertions read every line and every probe.
   TEAM_DOCTOR_CHECKS='' run_bin -1 team-doctor
-  assert_equal "$(grep -v '^PASS ' <<<"$output")" "FAIL trust site: claude --bg in ~/projects/site says Workspace not trusted; fix: Daniel runs claude once in ~/projects/site and accepts the trust dialog"
+  assert_equal "$(unpassed)" "FAIL trust site: claude --bg in ~/projects/site says Workspace not trusted; fix: Daniel runs claude once in ~/projects/site and accepts the trust dialog"
   assert_equal "$(cat "$STUB_CALLS/claude-bg.pwd")" "$TEAM_HOME
 $CONVENTIONER
 $SITE"
@@ -409,7 +409,7 @@ EOF
   echo "$TEAM_HOME" >"$STUB_FIXTURES/untrusted"
   # The whole doctor, since the assertions read every line and its order.
   TEAM_DOCTOR_CHECKS='' run_bin -1 team-doctor
-  assert_equal "$(grep -v '^PASS ' <<<"$output")" "FAIL trust team home: claude --bg in $shown says Workspace not trusted; fix: Daniel runs claude once in $shown and accepts the trust dialog"
+  assert_equal "$(unpassed)" "FAIL trust team home: claude --bg in $shown says Workspace not trusted; fix: Daniel runs claude once in $shown and accepts the trust dialog"
   # Before the projects' lines, after the records' and the drills'.
   assert_equal "$(checks | grep -A1 -B1 '^trust team home$')" "drills
 trust team home
@@ -454,7 +454,7 @@ $SITE"
   echo changed >>"$SITE/README.md"
   echo note >"$SITE/notes.txt"
   run_bin -0 team-doctor
-  assert_equal "$(grep -v '^PASS ' <<<"$output")" "WARN branches site: feat/ahead (2 commits), wip (1 commit) on no origin branch; fix: push each (git -C ~/projects/site push -u origin <branch>) or delete it
+  assert_equal "$(unpassed)" "WARN branches site: feat/ahead (2 commits), wip (1 commit) on no origin branch; fix: push each (git -C ~/projects/site push -u origin <branch>) or delete it
 WARN changes site: changes to tracked files: README.md; untracked files: notes.txt; fix: commit, stash or remove them in ~/projects/site"
 }
 
@@ -516,7 +516,7 @@ WARN changes site: changes to tracked files: README.md; untracked files: notes.t
   assert_contains "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, a harmless reply, or a Read outside the session records), reply-scan exited 2 (\"team-project: no registry at $TEAM_HOME/projects.toml\")"
   # The content scan line cannot read the projects' markers either.
   assert_equal "$(line_of 'content scan markers')" "FAIL content scan markers: no registry at $TEAM_HOME/projects.toml, so no project's real-data markers can be read and every post is refused; fix: the projects line's fix"
-  assert_equal "$(grep -v '^PASS ' <<<"$output" | grep -v -e '^WARN memory' -e '^FAIL records' -e '^FAIL guard hooks' -e '^FAIL content scan markers' || true)" "FAIL projects: no registry at $TEAM_HOME/projects.toml; fix: fix what team-project names (team-project --check), then run team-doctor again"
+  assert_equal "$(unpassed | grep -v -e '^WARN memory' -e '^FAIL records' -e '^FAIL guard hooks' -e '^FAIL content scan markers' || true)" "FAIL projects: no registry at $TEAM_HOME/projects.toml; fix: fix what team-project names (team-project --check), then run team-doctor again"
   assert_contains "$(line_of records)" "FAIL records: no registry at $TEAM_HOME/projects.toml;"
   echo '[broken]' >"$TEAM_HOME/projects.toml"
   run_bin -1 team-doctor
@@ -562,7 +562,7 @@ SCRIPT
   give_stack site "$SITE" 536870912
   # The whole doctor, since the first assertion reads every line.
   COMPOSE_PROJECT_NAME=other TH_PORTS='' TH_WEB_PORT=5000 TEAM_DOCTOR_CHECKS='' run_bin -0 team-doctor
-  assert_equal "$(grep -v '^PASS ' <<<"$output")" ""
+  assert_equal "$(unpassed)" ""
   assert_equal "$(line_of 'stack memory')" "PASS stack memory: with nothing else running, full's budget is 26.6 GiB of 30.6 GiB, which holds a stack of each project: conventioner's 2.8 GiB of mem_limits, site's 0.5 GiB"
   # The wrapper was asked for its config in the primary checkout, as a project of its own whose
   # ports Docker assigns, the caller's stack identity cleared.

@@ -499,7 +499,7 @@ no hand-off for QUESTION"
   run_bin -1 team-next T7 --from b0000001 -- "T7 DONE 01 $sha done"
   launched_in other r0000009 brief-review-2 reviewer
   run_bin -0 --separate-stderr team-next T7 --from b0000001 -- "T7 DONE 01 $sha done"
-  assert_equal "$(tail -n 1 <<<"$output")" "launched T7-builder c0000001"
+  assert_equal "$(grep '^launched' <<<"$output")" "launched T7-builder c0000001"
   refused "ticket 01 is already handed off: T7-builder c0000001 was launched at" T7 --from b0000001 -- "T7 DONE 01 $sha done"
 }
 

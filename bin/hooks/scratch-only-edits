@@ -209,11 +209,11 @@
 # command's end, outside a ( ) or a substitution they are in, since a trap they set, a function they
 # define or the code they run may move it at any later point. A command word of text and variables
 # alone is named by its values where it runs: each must be a single word with no blank, glob, brace,
-# quote or backslash, whose last part is no tee, wrapper or shell (bash, sh, dash, zsh, ksh, mksh,
-# busybox), and either hold a /, which bash runs as that file, or be a bare name that is no builtin
-# or reserved word of bash's and no function the command defines; any other value, or one the walk
-# cannot work out, refuses the command unread. Such a program neither moves the shell nor ends the
-# following (below). A loop that holds a command that may move the shell, outside a ( ) or a
+# quote or backslash, whose last part is no tee, ln, link, cp, wrapper or shell (bash, sh, dash, zsh,
+# ksh, mksh, busybox), and either hold a /, which bash runs as that file, or be a bare name that is
+# no builtin or reserved word of bash's and no function the command defines; any other value, or one
+# the walk cannot work out, refuses the command unread. Such a program neither moves the shell nor
+# ends the following (below). A loop that holds a command that may move the shell, outside a ( ) or a
 # substitution in it, makes the directory unknown from its start, as its body may run again. A
 # function's body is judged where it is defined, with the directory unknown when the command holds a
 # command that may move the shell anywhere; one whose body holds such a command, outside a ( ) or a
@@ -3855,8 +3855,8 @@ walk_simple() {
 
 # named_by_values <S>: whether every value of the command's command word, in cur, names a program
 # the walk knows: a single word with no blank, glob, brace, quote or backslash in it, whose last
-# part is neither a tee, a wrapper nor a shell or interpreter the hook reads specially (bash, sh,
-# dash, zsh, ksh, mksh, busybox), and that holds a /, which bash runs as that file, or is a bare
+# part is neither a tee, ln, link or cp, a wrapper nor a shell or interpreter the hook reads
+# specially (bash, sh, dash, zsh, ksh, mksh, busybox), and that holds a /, which bash runs as that file, or is a bare
 # name that is no builtin or reserved word of bash's and no function the command defines.
 named_by_values() {
   local e=${CW[$1]} v

@@ -30,10 +30,10 @@ section() {
 # The helper over_cap (tests/helpers/common.bash) words the failure, and tests/repo.bats tests its
 # message. Each cap is a ratchet: it only comes down. Each is its role's size after the cut by
 # Daniel's rule, the assistant's under Daniel's 8 KB (sops/worker-events.md holds the rare events),
-# but builder's, which Daniel's word of 2026-12-01 raised by its "Compact instructions" section
-# alone (118 bytes), and planner's and reviewer's, which Daniel's word of 2026-12-02 raised by their
-# "When something is denied" section's pointer to sops/confinement.md and when to read it alone
-# (97 bytes each).
+# but the builder's and the topic's, which Daniel's words of 2026-12-01 and 2026-12-02 raised by
+# their "Compact instructions" sections alone (118 and 261 bytes), and the planner's and the
+# reviewer's, which Daniel's word of 2026-12-02 raised by their "When something is denied"
+# section's pointer to sops/confinement.md and when to read it alone (97 bytes each).
 # A toolkit's duty for a role lives in toolkits/<kit>/roles/<role>.md, which team-worker appends
 # only for a session that loads that toolkit and which no cap here holds.
 ROLE_CAPS="assistant 8190
@@ -42,7 +42,7 @@ builder 3888
 ops 5741
 planner 3273
 reviewer 4572
-topic 5603"
+topic 5864"
 
 @test "each role prompt but the coordinator's is at most its cap in bytes" {
   local role cap over=()

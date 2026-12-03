@@ -1069,12 +1069,12 @@ lease_lost() {
   # Fetched without moving a ref (no FETCH_HEAD, no refmap), so team-lease's refs are never raced.
   if ! git -C "$TEAM_HOME" cat-file -e "$tip^{commit}" 2>/dev/null &&
     ! { ((LEASE_PROBED)) && origin_git -C "$TEAM_HOME" fetch -q --no-tags --no-write-fetch-head --refmap= origin refs/heads/lease; }; then
-    LEASE_UNREAD=1 LEASE_UNREAD_WHY="its lease commit ${tip:0:12} could not be fetched"
+    LEASE_UNREAD=1 LEASE_UNREAD_WHY="origin's lease commit ${tip:0:12} could not be fetched"
     return 1
   fi
   if ! lease=$(git -C "$TEAM_HOME" show "$tip:lease.json" 2>/dev/null) ||
     ! jq -e 'type == "object"' <<<"$lease" >/dev/null 2>&1; then
-    LEASE_UNREAD=1 LEASE_UNREAD_WHY="its lease commit ${tip:0:12} holds no lease.json it can read"
+    LEASE_UNREAD=1 LEASE_UNREAD_WHY="origin's lease commit ${tip:0:12} holds no lease.json it can read"
     return 1
   fi
   # jq -e exits 4 when it prints nothing, the lease still held; any other failure is no reading.
@@ -1085,7 +1085,7 @@ lease_lost() {
     <<<"$lease" 2>/dev/null) || judged=$?
   ((judged != 0)) || return 0
   if ((judged != 4)); then
-    LEASE_UNREAD=1 LEASE_UNREAD_WHY="its lease commit ${tip:0:12} could not be judged (jq exited $judged)"
+    LEASE_UNREAD=1 LEASE_UNREAD_WHY="origin's lease commit ${tip:0:12} could not be judged (jq exited $judged)"
   elif ((record_unread)); then
     LEASE_UNREAD=1 LEASE_UNREAD_WHY="this machine's lease record $state/lease.json could not be read"
   fi
@@ -1504,11 +1504,12 @@ wip_origin() {
 borrow_objects() {
   local borrow_common borrow_option
   if [[ ! -d $1 ]]; then
-    records_git_options && git init -q --bare --template= "$1" &&
-      git --git-dir="$1" config core.alternateRefsCommand true || return 1
+    records_git_options || return 1
+    # One left half set up is removed, so the next call makes it again.
+    git init -q --bare --template= "$1" || { rm -rf -- "$1" && return 1; }
+    git --git-dir="$1" config core.alternateRefsCommand true || { rm -rf -- "$1" && return 1; }
     for borrow_option in "${RECORDS_GIT_OPTIONS[@]}"; do
       [[ $borrow_option != -c ]] || continue
-      # One left half set up is removed, so the next call makes it again.
       git --git-dir="$1" config --add "${borrow_option%%=*}" "${borrow_option#*=}" || { rm -rf -- "$1" && return 1; }
     done
   fi

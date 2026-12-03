@@ -74,10 +74,11 @@
 # taking -2, -3 and so on, in the sending builder's project; the next phase is started by --fill
 # (below), at any cap. Each is launched as a builder with the toolkits of the task's latest builder
 # launch in its project (launch_in in bin/lib/ledger.jq: one naming no project counts), else of its
-# latest builder launch. In a phase whose cap is above 1 (below), a DONE <NN> with tickets of
-# its phase left is logged and checked the same way, but its hand-off is --fill's, and none ready
-# is no refusal, since others may run; the same holds at any cap while the phase being built has a
-# built ticket (below). Otherwise with cap 1 every step above is as it was.
+# latest builder launch. A DONE <NN> with tickets of its phase left is logged and checked the same
+# way, but its hand-off is --fill's at any cap (below), the message's events logged first so that it
+# reads the DONE's ticket as done; from the task worktree with cap 1 and no built ticket, none ready
+# is still a refusal, where in a phase whose cap is above 1, while the phase being built has a built
+# ticket, or after a ticket worktree's integration, it is none, since others may run.
 # --fill, with no message, takes the same task checks and needs a plan-approved; it launches the
 # ready tickets of the phase being built (the earliest with a ticket not done), as team-tickets
 # T<n> --json reads them (its refusal is its own). A phase's cap is the latest plan-approved's
@@ -113,18 +114,18 @@
 # project until each built one is integrated, "... so no ticket of phase <p> is launched in
 # <project> until each is: NN is asked now, the rest in turn".
 # Running are the phase's tickets team-tickets calls running, whatever their sessions' state. With
-# cap 1, the lowest-numbered ready ticket is launched in the task's worktree, as a DONE <NN>'s
-# hand-off launches it (T<n>-builder), when none runs. That launch is refused while the task branch
+# cap 1, the lowest-numbered ready ticket is launched in the task's worktree (T<n>-builder), when
+# none runs. That launch is refused while the task branch
 # of its project takes none of the phase's tickets (above), since the new builder would stop an
 # earlier phase's idle deliverer or work beside a busy one, and take its PR's fix rounds. The fill
 # then launches no ready ticket and brings no task branch up to its base for one; it does its steps
 # for the built tickets (above) and returns done tickets' worktrees (below), and ends, exit 1,
 # "phase <p> waits: <why>; the task worktree <worktree> is on that branch, so no ticket of phase <p>
 # is launched there: once it has merged, run team-next T<n> --fill again".
-# A DONE <NN>'s hand-off launches a ready ticket as it does, so it is refused the same way, after the
-# message's events are logged (a rerun of the message ends the same, "already logged ...", exit 1),
-# and the --fill it names then reads the DONE's ticket-done as logged: its ticket is done, or built
-# while its project's task branch is held.
+# A DONE <NN>'s hand-off is that fill, run once the message's events are logged, so it brings a
+# task branch to its base, launches and is refused as the fill does, with the DONE's ticket-done read
+# as logged: its ticket is done, or built while its project's task branch is held (a rerun of the
+# message ends the same, "already logged ...", exit 1, when the fill refuses).
 # With a cap above 1, each ready ticket is launched in number order while fewer than the cap run, one
 # with no Touches: line only when none runs and nothing beside it once it does: team-open --task
 # T<n> --ticket NN (a ticket worktree, which a rerun reuses),
@@ -2184,8 +2185,7 @@ updated="$held_def"'def updated: map(if .ticket == $t then .state = "'"$leaves"'
   def building: phase as $p | [.[] | select(.state != "done" and (.phase // 1) <= $p) | .phase // 1] | min;
   def chosen: if $n != "" then map(select(.ticket == $n)) | first
     else building as $b | map(select(.state == "ready" and (.phase // 1) == $b)) | first end;'
-known='' listed='' phase='' phased='' building='' chosen='' chosen_ok='' chosen_waits='' chosen_phase=''
-chosen_ticket='' chosen_project='' phase_tickets=''
+known='' listed='' phase='' phased='' building='' chosen='' chosen_ok='' chosen_waits='' chosen_phase='' phase_tickets=''
 json_vars known='any(.[]; .ticket == $t)' listed='map(.ticket) | sort | if . == [] then "none" else join(", ") end' \
   phase="$updated updated | phase" phased="$updated updated | map(.phase // 1) | unique | length > 1" \
   building="$updated updated | building // empty" \
@@ -2193,8 +2193,6 @@ json_vars known='any(.[]; .ticket == $t)' listed='map(.ticket) | sort | if . == 
   chosen_ok="$updated updated | chosen | select(. != null) | .state == \"ready\" or .state == \"waiting\"" \
   chosen_waits="$updated $waits updated | chosen | select(. != null) | waits" \
   chosen_phase="$updated updated | chosen | select(. != null) | .phase // 1" \
-  chosen_ticket="$updated updated | chosen | select(. != null) | .ticket | tostring" \
-  chosen_project="$updated updated | chosen | select(. != null) | .project | tostring" \
   phase_tickets="$updated updated | phase as \$p | [.[] | select((.phase // 1) == \$p) | .ticket] | map(tostring)
     | if length < 2 then join(\"\") else \"\\(.[:-1] | join(\", \")) and \\(.[-1])\" end" \
   -- --arg t "$ticket" --arg n "$next" <<<"$tickets"
@@ -2378,7 +2376,7 @@ if [[ -n $sender_ticket ]]; then
   fi
   briefs=$(jq -r '[.[] | select(.event == "launch") | .brief | strings] | join("\n")' <<<"$events")
   chosen=deliver
-elif [[ $chosen != deliver ]] && { ((phase_cap > 1)) || [[ -n $has_built ]]; }; then
+elif [[ $chosen != deliver ]]; then
   log_events
   fill
   exit 0
@@ -2398,18 +2396,6 @@ if [[ $chosen == deliver ]]; then
     name=$base-$k
   done
   project=$launch_project
-else
-  template=builder-ticket name=build-$chosen_ticket sets=(--set "ticket=$chosen_ticket")
-  project=$chosen_project
-  # With cap 1 this launch is the fill's, so it is refused as the fill's is: the ticket chosen may
-  # be of another project than the sender's, whose task branch takes none of its phase yet. The
-  # message's events are logged first, as on the routes that reach the fill, so the --fill the
-  # refusal names takes the sender's ticket as done.
-  phase_wait=$(task_worktree_held "$project" "$chosen_phase" "$tickets") || exit
-  if [[ -n $phase_wait ]]; then
-    log_events
-    die "$phase_wait"
-  fi
 fi
 [[ -n $project ]] || die "the sending builder's launch names no project, so the deliverer has none"
 worktree=$(project_worktree "$project") || exit

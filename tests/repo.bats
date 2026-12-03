@@ -1484,12 +1484,8 @@ pretooluse_problems() {
 # A guard hook blocks the call on any failure only when its entry says so, and Claude Code waits
 # 600 seconds on one that hangs by default (T248, R1): every PreToolUse entry fails closed, soon.
 @test "every PreToolUse hook blocks on its failure and has a timeout, in every settings and toolkit hooks file" {
-  local files=() file bad=$BATS_TEST_TMPDIR/bad.json
-  for file in "$REPO_ROOT"/settings/*.json "$REPO_ROOT"/coordinator.settings.json "$REPO_ROOT"/assistant.settings.json \
-    "$REPO_ROOT"/assistant-read.settings.json "$REPO_ROOT"/bin/lib/gate-claude-settings.json \
-    "$REPO_ROOT"/toolkits/*/hooks/hooks.json; do
-    files+=("${file#"$REPO_ROOT/"}")
-  done
+  local files=() bad=$BATS_TEST_TMPDIR/bad.json
+  mapfile -t files < <(guard_settings_files "$REPO_ROOT")
   assert_equal "$(cd "$REPO_ROOT" && pretooluse_problems "${files[@]}")" ""
   # Each of the guards, at its timeout, and the gate's command-guard, which names the code
   # checkout by $HOME, since no-mistakes fills in no @TEAM_CODE@.
@@ -3229,6 +3225,26 @@ SH
     "tests/repo.bats: ok 2 with a real Chrome # skip no Chrome on this machine
 tests/repo.bats: ok 3 bare # skip
 bats: 3 tests passed; 0 of 1 files failed"
+}
+
+# A test's "timing: " line on fd 3 is named after the file lines of a file that passed, since a
+# file's ok line never shows it; a failed file's whole output is printed, so it is not named twice.
+@test "tests/run bats names each timing line of a passed file after the file lines, and no other line" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  unset TEAM_HOME
+  changed_checkout "$copy"
+  ln -f "$(shared timing-bats <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' 1..1 "timing: best of 3: 0.50 s against 0.30 s" "an ordinary line" "ok 1 runs"
+SH
+)" "$copy/tests/vendor/bats-core/bin/bats"
+  changed_rebase "$copy"
+  echo 'more' >>"$copy/sops/rules.md"
+  TEAM_JOBS=2 run -0 --separate-stderr "$copy/tests/run" bats --changed base
+  assert_equal "$(grep -A 2 '^ok tests/repo.bats (' <<<"$output" | tail -n 2)" \
+    "tests/repo.bats: timing: best of 3: 0.50 s against 0.30 s
+bats: 1 tests passed; 0 of 1 files failed"
+  assert_equal "$(grep -c 'an ordinary line' <<<"$output")" 0
 }
 
 # Commits the copy's working tree and moves its base tag there, so a test's fixture files are no

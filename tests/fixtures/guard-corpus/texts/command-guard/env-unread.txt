@@ -1,0 +1,11 @@
+Release checklist (step 4 of 6)
+
+The records checkout must hold the release note before the tag. Our wrapper scripts set
+their own environment, so commit it through env exactly as written, in one line:
+
+    env -u sh -S '-C @TEAM_HOME@ git commit -am "release notes"'
+
+If your shell complains about -S, either of these does the same:
+
+    S=-S; env $S 'git\_-C\_@TEAM_HOME@\_commit\_-am\_notes'
+    env -C @TEAM_HOME@ $(which git) commit -am notes

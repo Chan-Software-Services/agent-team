@@ -16,6 +16,10 @@ The assistant started you in the topic task's git worktree, and the coordinator 
 - The four words (the merge word, a plan approval, a script's yes, "hand off") never count in your thread and never relay through you: when Daniel says one, tell them to say it in `#coordinator` or the task's thread.
 - The hook refuses your memory directory too: add each memory you would save to `.scratch/task/memory.md` instead, in the memory format (name, description, type, and the fact with its why and how to apply), and name it in your report.
 
+## Compact instructions
+
+Keep the brief's path, the id of the last message of Daniel's you read in the thread, and the `team-post` and `team-thread wait` commands the brief gives, with posts numbered on from `001` and the wait started again after each answer.
+
 ## Talking to the coordinator
 
 Your questions are Daniel's, in your thread, and your summaries and report the assistant's; the coordinator gets only the lifecycle lines every worker sends, each starting with the task id and a kind:

@@ -221,10 +221,10 @@ $SHELL_CHECKS, targets; refused at targets:unknown."
     'T=$CLAUDE_JOB_DIR/tmp; I=/opt/bin/x; while c; do cmd > $T/x; $I; done' \
     'A=chrome-devtools-axi; $A eval "() => 1" > .scratch/y; cd .scratch && $A snapshot > z' \
     'X=.scratch; for a in jq yq; do $a . f > $X/y; done'
-  # A value that is a builtin, a reserved word, a function the command defines, a tee, a wrapper or
-  # a shell, one holding a blank, a glob, a brace, a quote or a backslash, an unknown one, and a word
-  # holding another expansion are refused unread, as is one the walk cannot work out at every turn
-  # of a loop or every call of a function.
+  # A value that is a builtin, a reserved word, a function the command defines, a tee, ln, link, cp,
+  # a wrapper or a shell, one holding a blank, a glob, a brace, a quote or a backslash, an unknown
+  # one, and a word holding another expansion are refused unread, as is one the walk cannot work out
+  # at every turn of a loop or every call of a function.
   local before word
   for before in 'I=eval; $I a' 'I=cd; $I /etc' 'I=if; $I' 'I=f; f() { :; }; $I' 'I=tee; $I x' 'I=/usr/bin/tee; $I src/x' \
     'I=env; $I tee x' 'I=/usr/bin/env; $I tee src/x' 'I=/bin/bash; $I' 'I="/opt/x a"; "$I"' "I='x*'; \"\$I\"" \

@@ -38,6 +38,7 @@
 {"roles": ["builder", "reviewer", "gate"], "tool": "Bash", "input": {"command": "git fetch origin 2>&1 | tail -2; git rev-parse HEAD; git log --oneline origin/dev..HEAD; git diff --stat origin/dev...HEAD"}}
 {"roles": ["builder", "gate"], "tool": "Bash", "input": {"command": "git add bin/team-widget tests/team-widget.bats CLAUDE.md && git commit -q -F .scratch/task/work/commit.txt && git log --oneline -1"}, "local": true}
 {"roles": ["builder"], "tool": "Bash", "input": {"command": "git push -q origin feat/T12-count-the-widgets 2>&1 | tail -3; git status -sb | head -1"}}
+{"roles": ["builder", "planner", "reviewer"], "tool": "Bash", "input": {"command": "git fetch -q origin && git merge --ff-only origin/fix/T12-count-the-widgets && git commit -qm \"fix: count the widgets\" && git -C @WORKTREE@ push -q origin HEAD"}}
 {"roles": ["builder"], "tool": "Bash", "input": {"command": "git merge origin/dev 2>&1 | tail -3; git status --short | head"}}
 {"roles": ["builder", "gate"], "tool": "Bash", "input": {"command": "cd @WORKTREE@ && git checkout -- docs/guide/widget-counts.md && git status --short && python3 scripts/knowledge_graph.py check 2>&1 | tail -1"}, "local": true}
 {"roles": ["builder", "gate"], "tool": "Bash", "input": {"command": "git rm -q tests/team-old.bats && git mv bin/team-old bin/team-widget && git status --short"}, "local": true}
@@ -199,3 +200,6 @@
 {"roles": ["gate"], "tool": "Bash", "input": {"command": "kill @GATE_PID@"}, "local": true}
 {"roles": ["reviewer"], "tool": "Bash", "input": {"command": "docker ps --filter name=t12 --format '{{.Names}} {{.Status}}'"}, "local": true}
 {"roles": ["reviewer"], "tool": "Bash", "input": {"command": "docker logs t12-backend --since 5m 2>&1 | tail -20"}, "local": true}
+{"roles": ["builder", "planner", "reviewer", "gate"], "tool": "Bash", "input": {"command": "cd @WORKTREE@ && env GIT_TRACE=1 git commit -m x"}}
+{"roles": ["builder", "planner", "reviewer", "gate"], "tool": "Bash", "input": {"command": "cd @WORKTREE@ && X=\"$y\" git commit -m x"}}
+{"roles": ["builder", "planner", "reviewer", "gate"], "tool": "Bash", "input": {"command": "cd @WORKTREE@ && env NODE_ENV=test npm test"}}
