@@ -178,9 +178,15 @@ enum ServiceCommand {
     },
     #[command(
         about = "Install, start or restart the service as it needs, saying which",
-        after_long_help = "Reads the user unit agent-team-teamd, its state and the teamd binary's modification time.\nWrites the unit when it is missing or differs but for its PATH, which an installed unit keeps, and the service's state.\nRefuses on a machine with no service manager."
+        after_long_help = "Reads the user unit agent-team-teamd, its state and the teamd binary's modification time.\nWrites the unit when it is missing or differs but for its PATH, which an installed unit keeps unless --path is given, and the service's state.\nRefuses on a machine with no service manager."
     )]
-    Ensure,
+    Ensure {
+        #[arg(
+            long,
+            help = "Write this shell's PATH into the unit too, as team-timers enable does"
+        )]
+        path: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -337,7 +343,14 @@ fn run_service(
         ServiceCommand::Status { json: false } => {
             service::status(platform, &spec()?)?.lines().join("\n")
         }
-        ServiceCommand::Ensure => service::ensure(platform, &spec()?)?.line(),
+        ServiceCommand::Ensure { path } => {
+            let path = if path {
+                service::UnitPath::Given
+            } else {
+                service::UnitPath::Kept
+            };
+            service::ensure(platform, &spec()?, path)?.line()
+        }
     };
     say(streams.stdout, &line)
 }

@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use team_model::error::Class;
 use team_platform::fake::{FakePlatform, Operation};
 use team_platform::{Environment, Platform, ServiceSpec};
-use teamd::service::{self, Ensured, NAME};
+use teamd::service::{self, Ensured, NAME, UnitPath};
 
 static ROOTS: AtomicUsize = AtomicUsize::new(0);
 
@@ -116,7 +116,7 @@ impl Machine {
     }
 
     fn ensure(&self) -> Ensured {
-        service::ensure(&self.platform, &self.spec()).expect("ensured")
+        service::ensure(&self.platform, &self.spec(), UnitPath::Kept).expect("ensured")
     }
 }
 
@@ -281,7 +281,7 @@ fn ensure_and_status_judge_the_unit_by_the_path_it_was_installed_with() {
     let report = service::status(&machine.platform, &moved).expect("status");
     assert!(!report.unit_current, "{report:?}");
     assert_eq!(
-        service::ensure(&machine.platform, &moved).expect("ensured"),
+        service::ensure(&machine.platform, &moved, UnitPath::Kept).expect("ensured"),
         Ensured::Rewritten { restarted: true }
     );
     let mut wanted = moved.clone();
@@ -291,6 +291,20 @@ fn ensure_and_status_judge_the_unit_by_the_path_it_was_installed_with() {
         wanted,
         "a rewrite keeps the installed PATH too"
     );
+    assert_eq!(
+        service::ensure(&machine.platform, &machine.spec(), UnitPath::Given).expect("ensured"),
+        Ensured::Rewritten { restarted: true },
+        "ensure --path writes this shell's PATH and restarts teamd under it"
+    );
+    assert_eq!(machine.platform.services()[NAME].spec, machine.spec());
+    assert_eq!(
+        service::ensure(&machine.platform, &machine.spec(), UnitPath::Given).expect("ensured"),
+        Ensured::Current
+    );
+    machine
+        .platform
+        .service_install(&installed)
+        .expect("installed");
     service::install(&machine.platform, &machine.spec()).expect("installed");
     assert_eq!(
         machine.platform.services()[NAME].spec,

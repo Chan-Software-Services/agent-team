@@ -122,14 +122,27 @@ fn with_installed_path(platform: &dyn Platform, spec: &ServiceSpec) -> Result<Se
     Ok(kept)
 }
 
-pub fn ensure(platform: &dyn Platform, spec: &ServiceSpec) -> Result<Ensured, Error> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnitPath {
+    Kept,
+    Given,
+}
+
+pub fn ensure(
+    platform: &dyn Platform,
+    spec: &ServiceSpec,
+    path: UnitPath,
+) -> Result<Ensured, Error> {
     let status = platform.service_status(NAME)?;
     if !status.installed {
         platform.service_install(spec)?;
         platform.service_start(NAME)?;
         return Ok(Ensured::Installed);
     }
-    let spec = &with_installed_path(platform, spec)?;
+    let spec = &match path {
+        UnitPath::Kept => with_installed_path(platform, spec)?,
+        UnitPath::Given => spec.clone(),
+    };
     if !platform.service_matches(spec)? {
         platform.service_install(spec)?;
         if status.active {
