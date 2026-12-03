@@ -3,7 +3,7 @@ use team_model::report::{AllowedWay, Blocked, Failed, Injection, NeedToolkit, Pa
 
 use super::{Fields, Sender};
 
-type Events = Result<Vec<(&'static str, Fields)>, Vec<String>>;
+pub(super) type Events = Result<Vec<(&'static str, Fields)>, Vec<String>>;
 
 pub fn question(sender: &Sender, question: &Question) -> Events {
     let mut check = Check::new("question");
@@ -125,7 +125,7 @@ fn paused_cause(why: &str) -> &'static str {
     }
 }
 
-fn one<'field>(
+pub(super) fn one<'field>(
     event: &'static str,
     fields: impl IntoIterator<Item = (&'field str, Value)>,
 ) -> Events {
@@ -138,24 +138,24 @@ fn one<'field>(
     )])
 }
 
-fn text_value(text: &str) -> Value {
+pub(super) fn text_value(text: &str) -> Value {
     Value::from(text)
 }
 
-struct Check {
+pub(super) struct Check {
     kind: &'static str,
     problems: Vec<String>,
 }
 
 impl Check {
-    fn new(kind: &'static str) -> Check {
+    pub(super) fn new(kind: &'static str) -> Check {
         Check {
             kind,
             problems: Vec::new(),
         }
     }
 
-    fn filled<'text>(&mut self, field: &str, text: &'text str) -> &'text str {
+    pub(super) fn filled<'text>(&mut self, field: &str, text: &'text str) -> &'text str {
         let text = text.trim();
         if text.is_empty() {
             self.problems
@@ -164,19 +164,19 @@ impl Check {
         text
     }
 
-    fn line<'text>(&mut self, field: &str, text: &'text str) -> &'text str {
+    pub(super) fn line<'text>(&mut self, field: &str, text: &'text str) -> &'text str {
         let text = self.filled(field, text);
         let lines = text.split('\n').count();
         if lines > 1 {
             self.problems.push(format!(
-                "the {} report's {field} has {lines} lines, and a report's text is one line, but for an ops session's question; send it on one line",
+                "the {} report's {field} has {lines} lines, and a report's text is one line, but for an ops session's question or done; send it on one line",
                 self.kind
             ));
         }
         text
     }
 
-    fn word<'text>(&mut self, field: &str, text: &'text str, whose: &str) -> &'text str {
+    pub(super) fn word<'text>(&mut self, field: &str, text: &'text str, whose: &str) -> &'text str {
         let text = self.filled(field, text);
         if text.contains(char::is_whitespace) {
             self.problems.push(format!(
@@ -187,7 +187,7 @@ impl Check {
         text
     }
 
-    fn done(self) -> Result<(), Vec<String>> {
+    pub(super) fn done(self) -> Result<(), Vec<String>> {
         if self.problems.is_empty() {
             Ok(())
         } else {

@@ -3,9 +3,12 @@ use std::path::Path;
 
 use serde_json::{Map, Value};
 use team_model::ids::TaskId;
-use team_model::report::{Outcome, REPORT_SUFFIX, Report, VERDICT_SUFFIX, Verdict, verdict_path};
+use team_model::report::{
+    Body, Outcome, REPORT_SUFFIX, Report, ReviewVerdict, VERDICT_SUFFIX, Verdict, verdict_path,
+};
 use team_model::session::{SessionLife, TaskSession};
 
+use super::reviewer::Reviewed;
 use super::{Sender, events};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -15,7 +18,16 @@ pub enum Handling {
         id: String,
         events: Vec<Value>,
     },
+    Review(Box<Review>),
     Refused(Verdict),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Review {
+    pub task: TaskId,
+    pub id: String,
+    pub launch: TaskSession,
+    pub verdict: ReviewVerdict,
 }
 
 #[must_use]
@@ -66,6 +78,23 @@ pub fn recorded(task: &TaskId, id: &str, events: Vec<Value>) -> Verdict {
         pending: Vec::new(),
         problems: Vec::new(),
         next: next(task.as_str(), id),
+    }
+}
+
+#[must_use]
+pub fn reviewed(task: &TaskId, id: &str, reviewed: Reviewed) -> Verdict {
+    let next = next(task.as_str(), id);
+    Verdict {
+        id: id.to_owned(),
+        outcome: Outcome::Recorded,
+        events: reviewed.events,
+        pending: vec![reviewed.review],
+        problems: Vec::new(),
+        next: if reviewed.sends_back {
+            format!("{next} --sent-back <the numbers you send back, or none>")
+        } else {
+            next
+        },
     }
 }
 
@@ -131,6 +160,14 @@ pub fn handle(id: &str, bytes: &[u8], worktree: &str, candidates: &[TaskSession]
                 launch.task
             )],
         ));
+    }
+    if let Body::Verdict(verdict) = &report.body {
+        return Handling::Review(Box::new(Review {
+            task: launch.task.clone(),
+            id: id.to_owned(),
+            launch: launch.clone(),
+            verdict: verdict.clone(),
+        }));
     }
     let from = Sender {
         role: launch.role.clone(),

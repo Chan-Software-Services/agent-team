@@ -189,7 +189,7 @@ fn a_field_of_more_than_one_line_is_refused_but_an_ops_question() {
     assert_eq!(
         refused(&builder(), "question", json!({"text": "one\ntwo\nthree"})),
         [
-            "the question report's text has 3 lines, and a report's text is one line, but for an ops session's question; send it on one line"
+            "the question report's text has 3 lines, and a report's text is one line, but for an ops session's question or done; send it on one line"
         ]
     );
     assert_eq!(
@@ -199,7 +199,7 @@ fn a_field_of_more_than_one_line_is_refused_but_an_ops_question() {
             json!({"what": "rm", "why": "x", "way": "a\nb"})
         ),
         [
-            "the allowed-way report's way has 2 lines, and a report's text is one line, but for an ops session's question; send it on one line"
+            "the allowed-way report's way has 2 lines, and a report's text is one line, but for an ops session's question or done; send it on one line"
         ]
     );
     let ops = Sender {
@@ -209,7 +209,7 @@ fn a_field_of_more_than_one_line_is_refused_but_an_ops_question() {
     assert_eq!(
         refused(&ops, "failed", json!({"why": "a\nb"})),
         [
-            "the failed report's why has 2 lines, and a report's text is one line, but for an ops session's question; send it on one line"
+            "the failed report's why has 2 lines, and a report's text is one line, but for an ops session's question or done; send it on one line"
         ]
     );
 }
@@ -244,13 +244,13 @@ fn every_problem_of_a_report_is_named_at_once() {
         refused(&builder(), "blocked", json!({"what": "", "why": "a\nb"})),
         [
             "the blocked report's what is empty",
-            "the blocked report's why has 2 lines, and a report's text is one line, but for an ops session's question; send it on one line"
+            "the blocked report's why has 2 lines, and a report's text is one line, but for an ops session's question or done; send it on one line"
         ]
     );
 }
 
 #[test]
-fn the_builders_and_reviewers_kinds_are_not_built_yet() {
+fn the_builders_kinds_are_not_built_yet() {
     for (kind, fields) in [
         (
             "ticket-done",
@@ -262,12 +262,6 @@ fn the_builders_and_reviewers_kinds_are_not_built_yet() {
             json!({"base": "dev", "sha": "abc1234", "conflicts": []}),
         ),
         ("pr", json!({"url": "https://github.com/o/r/pull/1"})),
-        (
-            "verdict",
-            json!({"verdict": "pass", "target": "abc1234", "findings": {}, "guarded": []}),
-        ),
-        ("gate", json!({"pairs": {"run": "r1"}})),
-        ("done", json!({"report": "all green"})),
     ] {
         assert_eq!(
             refused(&builder(), kind, fields),

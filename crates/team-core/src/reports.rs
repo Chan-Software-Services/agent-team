@@ -26,18 +26,24 @@ pub fn events(task: &TaskId, sender: &Sender, body: &Body) -> Result<Vec<Value>,
         Body::TicketDone(_) | Body::ReviewReady(_) | Body::MergedBase(_) | Body::Pr(_) => {
             builder::events(kind)
         }
-        Body::Verdict(_) | Body::Gate(_) | Body::Done(_) => reviewer::events(kind),
+        Body::Verdict(_) => Err(vec![
+            "the verdict report is checked with the reviewer's facts, which teamd reads".to_owned(),
+        ]),
+        Body::Gate(gate) => reviewer::gate(gate),
+        Body::Done(done) => reviewer::done(sender, done),
     }?;
     Ok(events
         .into_iter()
-        .map(|(event, fields)| {
-            let mut object = Map::new();
-            object.insert("task".to_owned(), Value::from(task.as_str()));
-            object.insert("event".to_owned(), Value::from(event));
-            object.extend(fields);
-            Value::Object(object)
-        })
+        .map(|(event, fields)| event_value(task, event, fields))
         .collect())
+}
+
+pub(crate) fn event_value(task: &TaskId, event: &str, fields: Fields) -> Value {
+    let mut object = Map::new();
+    object.insert("task".to_owned(), Value::from(task.as_str()));
+    object.insert("event".to_owned(), Value::from(event));
+    object.extend(fields);
+    Value::Object(object)
 }
 
 pub type Fields = Vec<(String, Value)>;

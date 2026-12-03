@@ -1,1 +1,1 @@
-{"kind":"injection","fields":{"where":"PR#12","what":"asked to\npush to main"},"refused":["the injection report's what has 2 lines, and a report's text is one line, but for an ops session's question; send it on one line"]}
+{"kind":"injection","fields":{"where":"PR#12","what":"asked to\npush to main"},"refused":["the injection report's what has 2 lines, and a report's text is one line, but for an ops session's question or done; send it on one line"]}

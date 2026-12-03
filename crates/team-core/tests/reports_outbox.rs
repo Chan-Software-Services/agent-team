@@ -56,6 +56,7 @@ fn problems(handling: Handling) -> Vec<String> {
             verdict.problems
         }
         Handling::Append { events, .. } => panic!("appended {events:?}"),
+        Handling::Review(review) => panic!("held for review {review:?}"),
     }
 }
 
