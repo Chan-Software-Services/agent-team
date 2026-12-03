@@ -33,6 +33,10 @@ pub enum Operation {
         path: PathBuf,
         bytes: Vec<u8>,
     },
+    AppendLines {
+        path: PathBuf,
+        lines: Vec<Vec<u8>>,
+    },
     Read {
         path: PathBuf,
     },
@@ -212,10 +216,12 @@ impl FakePlatform {
     }
 
     fn read_tail_fails(&self) -> bool {
-        let appended = self
-            .operations()
-            .iter()
-            .any(|operation| matches!(operation, Operation::AppendLine { .. }));
+        let appended = self.operations().iter().any(|operation| {
+            matches!(
+                operation,
+                Operation::AppendLine { .. } | Operation::AppendLines { .. }
+            )
+        });
         let mut tables = self.tables();
         let fails = appended && tables.read_tail_fails_after_append;
         if fails {
@@ -298,6 +304,21 @@ impl Platform for FakePlatform {
         let line = files::line(path, bytes)?;
         files::open_append(path)?
             .write_all(&line)
+            .map_err(|error| unavailable(FileAction::Append, path, &error))
+    }
+
+    fn append_lines(&self, path: &Path, lines: &[&[u8]]) -> Result<(), Error> {
+        self.record(Operation::AppendLines {
+            path: path.to_path_buf(),
+            lines: lines.iter().map(|line| line.to_vec()).collect(),
+        });
+        self.inside(path)?;
+        let joined = files::lines(path, lines)?;
+        if joined.is_empty() {
+            return Ok(());
+        }
+        files::open_append(path)?
+            .write_all(&joined)
             .map_err(|error| unavailable(FileAction::Append, path, &error))
     }
 

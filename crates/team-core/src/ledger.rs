@@ -223,8 +223,73 @@ pub fn append_unless_gone(
     lifecycle_from: Option<&str>,
     gone: &dyn Fn() -> bool,
 ) -> Result<Appended, Error> {
-    let object = one_object(input)?;
-    let event = Value::Object(object);
+    append_all_unless_gone(platform, home, writer, &[input], wait, lifecycle_from, gone)?
+        .pop()
+        .ok_or_else(|| Error::refused(Reason::NotAJsonObject(input.to_owned())))
+}
+
+pub fn append_all_unless_gone(
+    platform: &dyn Platform,
+    home: &Path,
+    writer: &str,
+    inputs: &[&str],
+    wait: Option<Duration>,
+    lifecycle_from: Option<&str>,
+    gone: &dyn Fn() -> bool,
+) -> Result<Vec<Appended>, Error> {
+    let mut objects = Vec::with_capacity(inputs.len());
+    for input in inputs {
+        objects.push(contracted(input, writer)?);
+    }
+    if objects.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ledger = ledger_path(home);
+    let lock = lock_path(home);
+    let failed = under_lock(&lock, wait);
+    let _guard = lock_unless_gone(platform, &lock, wait, gone).map_err(&failed)?;
+    let refusing = TABLE.refusing_writers.contains(&writer);
+    let mut whole = if refusing {
+        Some(platform.read(&ledger).map_err(&failed)?.unwrap_or_default())
+    } else {
+        None
+    };
+    let mut prev = match &whole {
+        Some(bytes) => prev_of_whole(bytes)?,
+        None => prev_from_tail(platform, &ledger, &failed)?,
+    };
+    let mut appended = Vec::with_capacity(objects.len());
+    let mut lines = Vec::with_capacity(objects.len());
+    for object in objects {
+        let warnings = match &whole {
+            Some(bytes) => lifecycle_warnings(bytes, &object, writer, lifecycle_from)?,
+            None => Vec::new(),
+        };
+        let task = text_of(&object, "task").to_owned();
+        let kind = text_of(&object, "event").to_owned();
+        let spec = CONTRACT.kind(&kind);
+        let line = chained_line(object, prev);
+        prev = chain::sha256_hex(line.as_bytes());
+        if let Some(bytes) = &mut whole {
+            bytes.extend_from_slice(line.as_bytes());
+            bytes.push(b'\n');
+        }
+        lines.push(line);
+        appended.push(Appended {
+            push: spec.is_some_and(|spec| spec.push),
+            inbox: spec.is_some_and(|spec| spec.inbox),
+            task,
+            kind,
+            warnings,
+        });
+    }
+    let bytes: Vec<&[u8]> = lines.iter().map(String::as_bytes).collect();
+    platform.append_lines(&ledger, &bytes).map_err(&failed)?;
+    Ok(appended)
+}
+
+fn contracted(input: &str, writer: &str) -> Result<Map<String, Value>, Error> {
+    let event = Value::Object(one_object(input)?);
     let problems = CONTRACT.append_problems(&event, writer);
     if !problems.is_empty() {
         return Err(Error::refused(Reason::EventRefused(problems)));
@@ -232,52 +297,33 @@ pub fn append_unless_gone(
     let Value::Object(object) = event else {
         return Err(Error::refused(Reason::NotAJsonObject(input.to_owned())));
     };
-    let task = text_of(&object, "task").to_owned();
-    let kind = text_of(&object, "event").to_owned();
-    let spec = CONTRACT.kind(&kind);
-    let ledger = ledger_path(home);
-    let lock = lock_path(home);
-    let failed = under_lock(&lock, wait);
-    let _guard = lock_unless_gone(platform, &lock, wait, gone).map_err(&failed)?;
-    let mut warnings = Vec::new();
-    let mut whole = None;
-    if TABLE.refusing_writers.contains(&writer) {
-        let bytes = platform.read(&ledger).map_err(&failed)?.unwrap_or_default();
-        let problems = lifecycle_problems(&bytes, &object)?;
-        let ts = text_of(&object, "ts");
-        match lifecycle_from {
-            Some(from) if !problems.is_empty() && ts >= from => {
-                return Err(Error::refused(Reason::LifecycleRefused(problems)));
-            }
-            Some(_) | None => {
-                let from = lifecycle_from.unwrap_or("not set yet");
-                warnings = problems
-                    .into_iter()
-                    .map(|problem| {
-                        format!(
-                            "{writer}: lifecycle: {problem} (logged anyway; bin/lib/lifecycle.json refuses it from its lifecycle_from, {from})"
-                        )
-                    })
-                    .collect();
-            }
+    Ok(object)
+}
+
+fn lifecycle_warnings(
+    ledger: &[u8],
+    object: &Map<String, Value>,
+    writer: &str,
+    lifecycle_from: Option<&str>,
+) -> Result<Vec<String>, Error> {
+    let problems = lifecycle_problems(ledger, object)?;
+    let ts = text_of(object, "ts");
+    match lifecycle_from {
+        Some(from) if !problems.is_empty() && ts >= from => {
+            Err(Error::refused(Reason::LifecycleRefused(problems)))
         }
-        whole = Some(bytes);
+        Some(_) | None => {
+            let from = lifecycle_from.unwrap_or("not set yet");
+            Ok(problems
+                .into_iter()
+                .map(|problem| {
+                    format!(
+                        "{writer}: lifecycle: {problem} (logged anyway; bin/lib/lifecycle.json refuses it from its lifecycle_from, {from})"
+                    )
+                })
+                .collect())
+        }
     }
-    let prev = match whole {
-        Some(bytes) => prev_of_whole(&bytes)?,
-        None => prev_from_tail(platform, &ledger, &failed)?,
-    };
-    let line = chained_line(object, prev);
-    platform
-        .append_line(&ledger, line.as_bytes())
-        .map_err(&failed)?;
-    Ok(Appended {
-        push: spec.is_some_and(|spec| spec.push),
-        inbox: spec.is_some_and(|spec| spec.inbox),
-        task,
-        kind,
-        warnings,
-    })
 }
 
 pub(crate) fn chained_line(mut object: Map<String, Value>, prev: String) -> String {

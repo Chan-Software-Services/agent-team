@@ -401,7 +401,9 @@ fn the_scheduler_never_writes_the_ledger_or_any_file() {
         .filter(|operation| {
             matches!(
                 operation,
-                Operation::AppendLine { .. } | Operation::ReplaceAtomically { .. }
+                Operation::AppendLine { .. }
+                    | Operation::AppendLines { .. }
+                    | Operation::ReplaceAtomically { .. }
             )
         })
         .collect();

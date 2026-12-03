@@ -27,6 +27,14 @@ pub fn line(path: &Path, bytes: &[u8]) -> Result<Vec<u8>, Error> {
     Ok(line)
 }
 
+pub fn lines(path: &Path, lines: &[&[u8]]) -> Result<Vec<u8>, Error> {
+    let mut joined = Vec::with_capacity(lines.iter().map(|line| line.len() + 1).sum());
+    for bytes in lines {
+        joined.extend(line(path, bytes)?);
+    }
+    Ok(joined)
+}
+
 pub fn open_append(path: &Path) -> Result<File, Error> {
     OpenOptions::new()
         .append(true)

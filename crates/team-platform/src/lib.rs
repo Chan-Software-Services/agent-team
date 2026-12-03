@@ -34,6 +34,7 @@ pub trait Platform {
     fn temp_dir(&self) -> PathBuf;
     fn lock_exclusive(&self, path: &Path, wait: Option<Duration>) -> Result<LockGuard, Error>;
     fn append_line(&self, path: &Path, bytes: &[u8]) -> Result<(), Error>;
+    fn append_lines(&self, path: &Path, lines: &[&[u8]]) -> Result<(), Error>;
     fn read(&self, path: &Path) -> Result<Option<Vec<u8>>, Error>;
     fn read_tail(&self, path: &Path, max: u64) -> Result<Option<Vec<u8>>, Error>;
     fn replace_atomically(&self, path: &Path, bytes: &[u8]) -> Result<(), Error>;

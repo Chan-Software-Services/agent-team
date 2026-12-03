@@ -6,7 +6,7 @@ use team_model::ids::TaskId;
 use team_model::report::{Outcome, REPORT_SUFFIX, Report, VERDICT_SUFFIX, Verdict, verdict_path};
 use team_model::session::{SessionLife, TaskSession};
 
-use super::{Sender, events};
+use super::{Context, Sender, events};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Handling {
@@ -82,7 +82,13 @@ pub fn refused(task: &str, id: &str, problems: Vec<String>) -> Verdict {
 }
 
 #[must_use]
-pub fn handle(id: &str, bytes: &[u8], worktree: &str, candidates: &[TaskSession]) -> Handling {
+pub fn handle(
+    context: &Context<'_>,
+    id: &str,
+    bytes: &[u8],
+    worktree: &str,
+    candidates: &[TaskSession],
+) -> Handling {
     let worktree_task = candidates
         .first()
         .map(|session| session.task.as_str().to_owned());
@@ -136,16 +142,7 @@ pub fn handle(id: &str, bytes: &[u8], worktree: &str, candidates: &[TaskSession]
         role: launch.role.clone(),
         session: launch.session.clone(),
     };
-    match events(&launch.task, &from, &report.body) {
-        Ok(events) if events.len() > 1 => Handling::Refused(refused(
-            launch.task.as_str(),
-            id,
-            vec![format!(
-                "the {} report gives {} events, and teamd appends one event a report until the batch under one key is built",
-                report.body.kind(),
-                events.len()
-            )],
-        )),
+    match events(context, &launch.task, &from, &report.body) {
         Ok(events) => Handling::Append {
             task: launch.task.clone(),
             id: id.to_owned(),

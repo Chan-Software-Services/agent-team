@@ -29,6 +29,8 @@ fn the_fake_records_each_operation() {
     let wait = Some(Duration::from_secs(1));
     let guard = fake.lock_exclusive(&lock, wait).expect("the lock");
     fake.append_line(&file, b"one").expect("an append");
+    fake.append_lines(&file, &[b"two", b"three"])
+        .expect("an append of lines");
     fake.read(&file).expect("a read");
     fake.read_tail(&file, 2).expect("a tail");
     fake.replace_atomically(&file, b"two\n").expect("a replace");
@@ -78,6 +80,10 @@ fn the_fake_records_each_operation() {
             Operation::AppendLine {
                 path: file.clone(),
                 bytes: b"one".to_vec()
+            },
+            Operation::AppendLines {
+                path: file.clone(),
+                lines: vec![b"two".to_vec(), b"three".to_vec()]
             },
             Operation::Read { path: file.clone() },
             Operation::ReadTail {
