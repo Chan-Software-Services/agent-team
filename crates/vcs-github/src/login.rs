@@ -90,7 +90,7 @@ mod tests {
     #[test]
     fn a_login_line_names_the_worker() {
         for (text, name) in [
-            ("login=chanjdaniel-agents\n", "chanjdaniel-agents"),
+            ("login=example-agents\n", "example-agents"),
             ("login=a1\n", "a1"),
             ("login=solo", "solo"),
         ] {
