@@ -113,6 +113,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `teamd/`: the `teamd` binary, wiring `team-core` to the Linux adapter: `teamd ledger append`, `check`, `check-contract`, `check-lifecycle` and `fold`, and `teamd generate contract|lifecycle`; on any OS but Linux its `ledger` commands refuse.
 - `deny.toml`: the dependency policy, which `tests/run rust` holds the workspace to with `cargo-deny`: the licenses allowed, the advisories that fail, the bans and crates.io as the one source.
 - `docs/`: design docs, beside what a stranger reads first in `README.md`.
+  - `adr/`: the team's architecture decisions, one `NNNN-kebab-title.md` each, and `README.md`, their bar, format, numbering and index, which `tests/adr.bats` holds them to.
   - `rust-core.md`: the Rust core's design: principles, the glossary's link to `CONTEXT.md`, the record, the machines, authority, effects, the engine, the ports and the API, the crates, the order of work, what is open, the port map of each script, event kind and config file, the decisions index.
 - `LAYOUT.md`: this file, where the layout's lines and the team home's table live, which `CLAUDE.md` points to.
 - `LICENSE`: the Apache License 2.0; vendored bats-core and git filter-repo keep their own.
@@ -172,6 +173,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `plan-rust-core.md`: the `## Rust core` section `team-open` puts in a plan of the team's own project alone, where `templates/plan.md` has `{{rust_core}}`.
   - `topic-plan.md`: a topic task's `plan.md`, which `team-topic open` writes in place of a plan: the title, Daniel's message asking for it and what they asked for (`{{about}}`).
 - `tests/`: the bats suite, one `.bats` file per script (a long one split by topic, as `team-doctor-*.bats`).
+  - `tests/adr.bats`: holds `docs/adr/` to its README's format: names and numbers, the frontmatter, each `describes` path still there, each source an id or team home path, nothing private, and the index listing each ADR once by its title.
   - `tests/bootstrap-drill`: runs `team-bootstrap` on a fresh runner for the by-hand Bootstrap workflow, and ends with the record line `team-drill import` reads from the job's log.
   - `tests/bootstrap-drill.bats`: runs `tests/bootstrap-drill` on a stub `team-bootstrap`.
   - `tests/bound-kills`: names each process search in the tests whose pids a kill may reach and that is not bound by both its owner and the test's own temporary directory.
@@ -208,7 +210,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/playwright-deps`: run as root by CI's `toolkits` job alone, installs the system libraries Playwright's pinned browsers need, fetching the apt packages the job's cache lacks first, under a time limit and with other mirrors to fall back on.
   - `tests/playwright-deps.bats`: runs `tests/playwright-deps` on a stub `node` and a stub `apt-get`, with apt's directories in the test's own.
   - `tests/README.md`: the reference for writing a test, a test helper or a CI job: how `tests/run` runs, CI's jobs, the toolkit tests and the sandbox's seams, which `CLAUDE.md` points to.
-  - `tests/rust-core-doc.bats`: holds `docs/rust-core.md` to its own rules: no retired name (`CONTEXT.md`'s `_Avoid_` entries) outside its decisions index or those lines, each decision cited once where it lands, each port in the template's seven parts, each step needing earlier steps only.
+  - `tests/rust-core-doc.bats`: holds `docs/rust-core.md` to its own rules: no retired name (`CONTEXT.md`'s `_Avoid_` entries) outside the index or those lines, each decision cited once where it lands or in its ADR's sources, each port in the template's seven parts, each step needing earlier ones.
   - `tests/shards`: splits the bats files into `tests/run bats --shard`'s shards by their seconds in the timings, and `tests/shards update` rewrites their Linux seconds from a CI run's shard jobs, keeping their macOS ones, into `tests/timings.tsv` or `--to`'s file, as CI's `shard-plan` runs it.
   - `tests/task-life.bats`: a whole task's life across the scripts.
   - `tests/teamd-build.bats`: `bin/lib/teamd.sh` on a copied code tree with a stub `cargo`: when `teamd` is built, under its lock, and what a failed build, a held lock, a caller's wait and `TEAM_TEAMD` give.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # docs/rust-core.md held to its own rules ("How it is kept"): no retired name, an _Avoid_ entry of
 # CONTEXT.md, outside that file's _Avoid_ lines and the doc's decisions index, each decision of its
-# index cited once in the section it lands in, each port in the template's seven parts, each step
+# index cited once in the section it lands in, or listed by the ADR it lands in, each port in the template's seven parts, each step
 # needing earlier steps only. Each check reads a doc's path, the retired names' the glossary's too,
 # and prints one line per problem, as "<line>: <reason>" ("<file's name>:<line>: <reason>" for the
 # retired names), or nothing; it runs on the real files and on printf fixtures of each problem.
@@ -86,14 +86,31 @@ retired_name_lines() {
 
 # The problems of the doc <doc>'s decisions index against its text outside the index. An Id cell
 # of several ids joined by ", " is a row for each. An id may be in one row; its "Lands in" cell
-# is a link to a second-level heading's slug or the word superseded; an id landing in a section
-# is cited, as "(<id>)", exactly once, in that section; one landing in decisions-index or
-# superseded is cited nowhere; a superseded id is named in another row's Supersedes cell; and
-# every citation is an id of the index: decision_lines <doc>
+# is a link to a second-level heading's slug, an ADR's link "[ADR NNNN](adr/NNNN-slug.md)" or the
+# word superseded; an id landing in a section is cited, as "(<id>)", exactly once, in that
+# section; one landing in an ADR is listed in the sources of that file, beside the doc, and is
+# cited nowhere, as one landing in decisions-index or superseded is; a superseded id is named in
+# another row's Supersedes cell; and every citation is an id of the index: decision_lines <doc>
 decision_lines() {
-  awk -v want='Id|Supersedes|Lands in' "$TABLE_AWK"'
+  awk -v want='Id|Supersedes|Lands in' -v doc_dir="$(dirname "$1")" "$TABLE_AWK"'
     function slug(s) { s = tolower(s); gsub(/[^a-z0-9 -]/, "", s); gsub(/ /, "-", s); return s }
     function out(line, reason) { print line ": " reason }
+    # The sources of the ADR at <path>, beside the doc, read once: each entry of its frontmatter
+    # line "sources: [...]" as a key of adr_source[path, entry]; 0 when the file cannot be read.
+    function read_adr(path,   file, l, fm, k, i, e, entry) {
+      if (path in adr_read) return adr_read[path]
+      file = doc_dir "/" path
+      adr_read[path] = 0
+      while ((getline l < file) > 0) {
+        adr_read[path] = 1
+        if (l == "---") { if (++fm == 2) break; continue }
+        if (fm != 1 || l !~ /^sources: \[.*\]$/) continue
+        k = split(substr(l, 11, length(l) - 11), entry, ",")
+        for (i = 1; i <= k; i++) { e = entry[i]; gsub(/^[ \t"]+|[ \t"]+$/, "", e); adr_source[path, e] = 1 }
+      }
+      close(file)
+      return adr_read[path]
+    }
     FILENAME == ARGV[1] {
       if (!read_row($0)) next
       rows++
@@ -101,13 +118,17 @@ decision_lines() {
       lands_cell = cell[col["Lands in"]]
       if (lands_cell == "superseded") where = "superseded"
       else if (lands_cell ~ /^\[[^]]*\]\(#[a-z0-9-]+\)$/) { where = lands_cell; sub(/^.*\(#/, "", where); sub(/\)$/, "", where) }
+      else if (lands_cell ~ /^\[ADR [0-9][0-9][0-9][0-9]\]\(adr\/[0-9][0-9][0-9][0-9]-[a-z0-9-]+\.md\)$/ && substr(lands_cell, 6, 4) == substr(lands_cell, 16, 4)) {
+        where = "adr"; adr_path = substr(lands_cell, 12, length(lands_cell) - 12); adr_number = substr(lands_cell, 6, 4)
+      }
       else where = ""
       k = split(cell[col["Id"]], these, ", ")
       for (i = 1; i <= k; i++) {
         id = these[i]
         if (id in id_line) { out(row_line, id " is in two rows, first on line " id_line[id]); continue }
         ids[++nids] = id; id_line[id] = row_line; id_row[id] = rows; lands[id] = where
-        if (where == "") out(row_line, id " lands in neither a link to a section nor superseded")
+        if (where == "adr") { adr_of[id] = adr_path; adr_number_of[id] = adr_number }
+        if (where == "") out(row_line, id " lands in neither a link to a section, an ADR\047s link nor superseded")
       }
       next
     }
@@ -125,6 +146,11 @@ decision_lines() {
     END {
       for (i = 1; i <= nids; i++) {
         id = ids[i]; w = lands[id]
+        if (w == "adr") {
+          if (!read_adr(adr_of[id])) out(id_line[id], id " lands in " adr_of[id] ", which does not exist")
+          else if (!((adr_of[id], id) in adr_source)) out(id_line[id], id " lands in " adr_of[id] ", whose sources do not list it")
+          continue
+        }
         if (w != "" && w != "superseded" && !(w in heading)) { out(id_line[id], id " lands in #" w ", which is no second-level heading"); lands[id] = "" }
       }
       for (i = 1; i <= cites; i++) {
@@ -134,6 +160,7 @@ decision_lines() {
         if (w == "") continue
         if (w == "superseded") { out(line, id " is cited, but it is superseded"); continue }
         if (w == "decisions-index") { out(line, id " is cited, but it lands in the decisions index"); continue }
+        if (w == "adr") { out(line, id " is cited, but it lands in ADR " adr_number_of[id]); continue }
         if (cite_in[i] != w) {
           here = cite_in[i] == "" ? "the opening" : heading[cite_in[i]]
           out(line, id " is cited in " here ", but lands in " heading[w]); continue
@@ -143,7 +170,7 @@ decision_lines() {
       }
       for (i = 1; i <= nids; i++) {
         id = ids[i]; w = lands[id]
-        if (w != "" && w != "superseded" && w != "decisions-index" && !cited[id]) out(id_line[id], id " is cited nowhere, but lands in " heading[w])
+        if (w != "" && w != "superseded" && w != "decisions-index" && w != "adr" && !cited[id]) out(id_line[id], id " is cited nowhere, but lands in " heading[w])
         if (w != "superseded") continue
         named = 0
         for (r = 1; r <= rows; r++)
@@ -274,7 +301,30 @@ step_lines() {
       '14: H7 is cited, but it is superseded' '24: H6 is cited nowhere, but lands in Authority' \
       '25: H1 a is in two rows, first on line 22' '28: H8 is superseded, but no other row supersedes it' \
       '29: H10 lands in #open, which is no second-level heading' \
-      '30: H11 lands in neither a link to a section nor superseded'
+      "30: H11 lands in neither a link to a section, an ADR's link nor superseded"
+  )"
+}
+
+@test "a decision landing in an ADR's link whose file is missing, whose sources do not list it, or that the doc cites, is named" {
+  mkdir -p "$BATS_TEST_TMPDIR/docs/adr"
+  printf '%s\n' '---' 'layer: implementation' 'kind: adr' 'describes: [bin/x]' 'verified: 2026-12-03' \
+    'sources: [H1, "H4", H6 Q1, T2]' 'status: accepted' '---' '' '# One' '' 'Not a source here: H3.' \
+    >"$BATS_TEST_TMPDIR/docs/adr/0001-one.md"
+  printf '%s\n' '# One' '' 'No frontmatter: H7.' >"$BATS_TEST_TMPDIR/docs/adr/0002-two.md"
+  printf '%s\n' '# Doc' '' '## Authority' '' 'Daniel grants (H4).' '' '## Decisions index' '' '<!-- data: decisions -->' '' \
+    '| Id | Says | Supersedes | Lands in |' '| - | - | - | - |' '| H1 | x | - | [ADR 0001](adr/0001-one.md) |' \
+    '| H2 | x | - | [ADR 0009](adr/0009-gone.md) |' '| H3 | x | - | [ADR 0001](adr/0001-one.md) |' \
+    '| H4 | x | - | [ADR 0001](adr/0001-one.md) |' '| H5 | x | - | [ADR 0003](adr/0001-one.md) |' \
+    '| H6 Q1 | x | - | [ADR 0001](adr/0001-one.md) |' '| H6 | x | - | [ADR 0001](adr/0001-one.md) |' \
+    '| H7 | x | - | [ADR 0002](adr/0002-two.md) |' '| H8 | x | - | [ADR 0001](docs/adr/0001-one.md) |' '' \
+    '<!-- /data: decisions -->' >"$BATS_TEST_TMPDIR/docs/doc.md"
+  assert_equal "$(decision_lines "$BATS_TEST_TMPDIR/docs/doc.md")" "$(
+    printf '%s\n' "5: H4 is cited, but it lands in ADR 0001" '14: H2 lands in adr/0009-gone.md, which does not exist' \
+      '15: H3 lands in adr/0001-one.md, whose sources do not list it' \
+      "17: H5 lands in neither a link to a section, an ADR's link nor superseded" \
+      '19: H6 lands in adr/0001-one.md, whose sources do not list it' \
+      '20: H7 lands in adr/0002-two.md, whose sources do not list it' \
+      "21: H8 lands in neither a link to a section, an ADR's link nor superseded"
   )"
 }
 

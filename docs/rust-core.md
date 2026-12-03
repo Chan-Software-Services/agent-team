@@ -16,7 +16,7 @@ It states the design in the present tense, and what was decided when is in the [
   - `steps`, `port-map-new-kinds` and the hand-written columns of every table are their own source, edited in place.
   - The retired names are not a table here: they are `CONTEXT.md`'s `_Avoid_` entries, held by `tests/rust-core-doc.bats` until step 5's `team check` takes it over.
   - Until step 5 the port map rule below holds the port map's tables by review, and `tests/rust-core-doc.bats` holds its four rules.
-- A decision is cited once, at the statement it decides, as its id in parentheses, and the [decisions index](#decisions-index) says what each id is, what it supersedes and the section it lands in (H271 Q2).
+- A decision is cited once, at the statement it decides, as its id in parentheses, and the [decisions index](#decisions-index) says what each id is, what it supersedes and the section it lands in, or an ADR's link, for a decision whose home is an ADR (H271 Q2).
   An id names a hand-off or a task in the team home; the records themselves never come here.
   The index stays written by hand and is checked: `team check` holds its "Lands in" column from step 5, as `tests/rust-core-doc.bats` does until then, and from step 6 `teamd`'s decision check compares its "Supersedes" column with the hand-offs' links ([The machines](#the-machines)) (T677 Q7).
 - From step 5 prose cites a rule of the registry as `[R:<id>]`, and a line that begins with `[R:<id>]` states that rule, its text held to the registry's sentence by `team check` ([Verification](#verification)); until then [P6](#principles) holds by review alone.
@@ -25,7 +25,7 @@ It states the design in the present tense, and what was decided when is in the [
 - A step of the port reads this doc first; when it replaces a script, it deletes the bash and the script's row together, and the crate's own docs take over.
 - The design sections bind a step; the crate names, the port map's rows and each statement a section marks as a proposal are proposals, which the step that reaches one confirms or changes in its own PR.
 - A choice still open is listed under [Open](#open) with the step that needs it and who decides, and is never written as decided.
-- `tests/rust-core-doc.bats` holds the doc to four rules: no retired name, an `_Avoid_` entry of `CONTEXT.md`, outside that file's `_Avoid_` lines and this doc's decisions index; every decision of the index lands in one section that exists and is cited there once and nowhere else, or lands in the index or is superseded by another row and is cited nowhere, and every citation is in the index; every port's subsection has the template's seven parts; and each step needs earlier steps only (T648 Q8).
+- `tests/rust-core-doc.bats` holds the doc to four rules: no retired name, an `_Avoid_` entry of `CONTEXT.md`, outside that file's `_Avoid_` lines and this doc's decisions index; every decision of the index lands in one section that exists and is cited there once and nowhere else, or lands in an ADR that lists it in its `sources`, or in the index, or is superseded by another row, and is cited nowhere, and every citation is in the index; every port's subsection has the template's seven parts; and each step needs earlier steps only (T648 Q8).
   Step 5's `team check` takes over the four rules, and the PR that builds it deletes the file.
 
 Sources, each a path in the team home, which this doc summarises and never replaces:
@@ -65,15 +65,13 @@ Nobody pastes a worker's message, re-arms a watch or carries a rule in memory.
 
 Every decision of the core passes these seven principles, and a proposal that fails one is changed, or the principle is, by Daniel (H271 Q1).
 
-| Principle | Says | Rules out |
-| - | - | - |
-| P1, one log | The ledger is the only truth; every other store is a projection replay rebuilds, or a metric declared outside the truth | A second log, a state file that cannot be rebuilt, a second writer |
-| P2, typed machines | Every stateful thing is a typed machine, stored or derived, checked by the engine on every append and by replay | State inferred differently by each reader, a transition no table allows |
-| P3, a port for every outside system | Each outside system is behind a port with adapters and a fake; the core and the model never name an OS, a harness, a door or a host | An event kind or a field named for one product, a command that asks which system it runs on |
-| P4, authority is verified, never granted | Only Daniel's attested words grant; every other mechanism can only narrow | A model, a door, a button or a session that grants |
-| P5, effects are claimed and settled | Every outside effect has a claim before, a settle after and a way to reconcile, under an idempotency key | An action whose crash leaves nobody knowing whether it happened |
-| P6, each rule is stated once | A rule or a decision has one home and every other mention cites it; a table that can be generated is | A restated decision, a hand-kept copy of data |
-| P7, confinement is the boundary | Guards and deny rules are a speed bump; what a session can reach is what its confinement lets it reach | A guarantee that rests on reading a shell command's text |
+- [P1, one log](adr/0001-one-log.md)
+- [P2, typed machines](adr/0002-typed-machines.md)
+- [P3, a port for every outside system](adr/0003-a-port-for-every-outside-system.md)
+- [P4, authority is verified, never granted](adr/0004-authority-is-verified-never-granted.md)
+- [P5, effects are claimed and settled](adr/0005-effects-are-claimed-and-settled.md)
+- [P6, each rule is stated once](adr/0006-each-rule-is-stated-once.md)
+- [P7, confinement is the boundary](adr/0007-confinement-is-the-boundary.md)
 
 ## Glossary
 
@@ -490,7 +488,7 @@ Test files fall under the same rule, while the fixtures under the repository's `
 The only exemptions are a fixed allowlist a checker will hold, never one made by judgment: lint directives, license headers and generated-file markers (H289 Q2).
 
 There is no tag that excuses a comment: a constant's source goes into its name or a named constant, and a non-obvious decision goes into an ADR (H289 Q4).
-An ADR is `docs/adr/NNNN-slug.md`, in Conventioner's format, and names the paths it governs, which a check will verify still exist (H289 Q7).
+An ADR is `docs/adr/NNNN-slug.md`, in Conventioner's format, and names the paths it governs, which `tests/adr.bats` verifies still exist (H289 Q7).
 A hack is never explained in a comment: it becomes a team queue item (H289 Q5).
 
 The checker will enforce the rule by a committed per-file baseline of comment counts that only goes down, the Rust tree's starting at zero, and until the checker exists review holds the line (H289 Q6).
@@ -1037,7 +1035,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 
 ## Decisions index
 
-An id is a hand-off or a task of the team home, with the answer's own label where one holds several; "Lands in" is the one section that cites it, and a row that lands in this index is recorded here alone.
+An id is a hand-off or a task of the team home, with the answer's own label where one holds several; "Lands in" is the one section that cites it, a row that lands in an ADR is cited by that ADR's `sources` alone, and a row that lands in this index is recorded here alone.
 
 <!-- data: decisions -->
 
