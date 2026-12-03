@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# PostToolUse (matcher Bash) and Stop hook for every worker session, acting only in a topic,
+# planner or reviewer session's: append to the ledger the events a write-confined session's
+# scripts spooled, which they cannot write themselves.
+#
+# Usage: ledger-relay, with Claude Code's hook event on stdin
+#
+# A topic, planner or reviewer session's shell runs in confine.py's write domain, where
+# ledger_append spools image-posted, image-retracted and walk-note events to the session tmp's
+# ledger-relay.jsonl and refuses every other kind (bin/lib/ledger-relay.sh). Claude Code runs this
+# hook in exec form, outside the domain, so it writes the ledger for them. In a session whose
+# AGENT_TEAM_ROLE is topic, planner or reviewer, when
+# /tmp/agent-team-<AGENT_TEAM_TASK>/ledger-relay.jsonl is a regular file of this user's, no link,
+# in a directory of this user's, it takes the spool's lock, renames it to ledger-relay.<pid>.jsonl,
+# releases the lock, and for each line, in order, appends its event with ledger_append as that
+# line's writer when every check holds: the line is one JSON object with a writer and an event,
+# the event's task is the session's AGENT_TEAM_TASK, its kind is one of the three, it meets the
+# ledger contract with the writer one of its kind's writers (teamd ledger check, through
+# bin/lib/ledger-relay.sh's ledger_relay_checked), and an image-posted or image-retracted event
+# names one of the task's own Discord threads of its thread field, as any of the ledger's
+# interview-thread or thread events of the task names it; a line identical to one already in the
+# ledger, but for the hash chain teamd adds, is skipped. Then it removes the taken file. A
+# taken file a killed run left is processed first, the oldest first, so a rerun appends nothing
+# twice; one run at a time per task, on a lock of the spool's directory waited on 20 s at most,
+# and the ledger's lock 20 s at most, within the hook's 30.
+# A line that fails a check, or that ledger_append refuses, is not appended: it prints
+# "ledger-relay: refused a relayed event: <why>" on stderr for each and keeps the line in
+# ledger-relay.refused.jsonl beside the spool.
+# Exit 2 after a Bash call (PostToolUse) when it refused a line, which Claude Code shows the
+# session, so it reports BLOCKED; else 0, at the stop always. With another role, no spool, or no
+# task, it does nothing and exits 0, so builders, ops and the coordinator never relay a spool and
+# are never told of a line they did not spool, which waits for a session of the three roles of its
+# task; 2 on any argument but --help or -h.
+# Test seam: TEAM_SYSTEM_ROOT stands for / in /tmp.
+set -euo pipefail
+# It runs after every Bash call of every worker, so the usual case, nothing spooled, ends before
+# the library loads.
+task=${AGENT_TEAM_TASK:-}
+dir=${TEAM_SYSTEM_ROOT:-}/tmp/agent-team-$task
+if [[ $# -eq 0 ]]; then
+  [[ ${AGENT_TEAM_ROLE:-} =~ ^(topic|planner|reviewer)$ && $task =~ ^T[0-9]+$ ]] || exit 0
+  [[ -e $dir/ledger-relay.jsonl ]] || compgen -G "$dir/ledger-relay.[0-9]*.jsonl" >/dev/null || exit 0
+fi
+# A machine with no team home has no spool to relay, so its sessions' calls are never held here.
+# shellcheck disable=SC2034 # read by bin/lib/team.sh
+team_home_report=1
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/team.sh" "$@"
+# shellcheck source=bin/lib/ledger-relay.sh
+source "$TEAM_LIB/ledger-relay.sh"
+
+[[ $# -eq 0 ]] || usage_error "usage: ledger-relay, with the hook event on stdin"
+[[ -z $TEAM_HOME_PROBLEM ]] || die "$TEAM_HOME_PROBLEM"
+# Outside the domain, so its own ledger_append writes the ledger, whatever the environment says.
+unset AGENT_TEAM_CONFINE_WRITES
+
+input=''
+IFS= read -r -d '' input || true
+hook_event=$(jq -r '.hook_event_name // empty' <<<"$input" 2>/dev/null) || hook_event=''
+
+ledger_relay_run "$dir" "$task"
+[[ $LEDGER_RELAY_REFUSED -gt 0 && $hook_event == PostToolUse ]] && exit 2
+exit 0

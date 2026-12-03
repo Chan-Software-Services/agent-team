@@ -588,7 +588,8 @@ file_reasons() {
     bin/lib/ledger-contract.json bin/lib/data-check bin/lib/records bin/lib/code bin/lib/command_rules.py \
     bin/lib/command_text.py bin/lib/outbound.py bin/lib/kill_rules.py bin/lib/delete_rules.py \
     bin/lib/gate-claude-settings.json bin/lib/gate-rules.md bin/lib/opencode-gate bin/lib/opencode-guard.js bin/lib/confine.py \
-    bin/lib/confine-roots bin/lib/confine-shell bin/lib/confine-session bin/hooks/git/pre-push \
+    bin/lib/confine-roots bin/lib/confine-writes bin/lib/broker_rules.py bin/lib/ledger-relay.sh bin/lib/confine-shell \
+    bin/lib/confine-session bin/hooks/git/pre-push \
     bin/hooks/records-git/pre-commit bin/hooks/lease-fence settings/worker.json settings/reviewer.json coordinator.settings.json \
     assistant.settings.json \
     bin/lib/team.sh bin/lib/guard.sh bin/lib/temp-files.sh bin/lib/platform.sh bin/lib/ledger.jq bin/lib/messages.jq bin/lib/review-app bin/lib/advisory-checks bin/team-next \

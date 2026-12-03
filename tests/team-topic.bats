@@ -64,7 +64,7 @@ fi
 STUB
   jq -n --arg id "$ASKED_IN" --arg p "$ASSISTANT" '{id: $id, type: 11, parent_id: $p}' >"$DISCORD_DIR/channel-$ASKED_IN.json"
   # claude: the session list is $STUB_FIXTURES/agents.json (none at first), a launch adds its
-  # session to it, idle, and prints its id.
+  # session to it, idle, makes its job tmp, and prints its id.
   echo '[]' >"$STUB_FIXTURES/agents.json"
   stub_script claude <<'STUB'
 if [[ $1 == agents ]]; then cat "$STUB_FIXTURES/agents.json"; exit 0; fi
@@ -73,6 +73,7 @@ name=${*: -2:1}
 jq --arg name "$name" '. + [{id: "4f2a9c1e", name: $name, state: "idle", status: "idle", pid: 4242}]' \
   "$STUB_FIXTURES/agents.json" >"$STUB_FIXTURES/agents.next"
 mv "$STUB_FIXTURES/agents.next" "$STUB_FIXTURES/agents.json"
+mkdir -p "$HOME/.claude/jobs/4f2a9c1e/tmp"
 echo "Started background session 4f2a9c1e ($name). Attach with: claude attach 4f2a9c1e"
 STUB
   fake_process 4242 1 - claude --bg

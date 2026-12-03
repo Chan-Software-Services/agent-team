@@ -4,6 +4,8 @@
 #
 # Usage: confine-session write --dir <directory> --task <task> --worktree <path> --git-dir <path>
 #                              --team-home <path> --home <path> [--session-tmp <path>]
+#                              [--role <role> --chrome-mcp <path> [--fetch-head <path>]
+#                               [--axi-session <name>] [--ui <path>] [--task-dir <path>]...]
 #        confine-session job --dir <directory> --session-id <8 hexadecimal characters>
 #
 # write makes <directory>, and each missing directory from <home>/.config/agent-team down to it,
@@ -26,6 +28,26 @@
 # no launch puts a root, so no confined command removes or renames an entry there, and on the
 # machine, never in the team home, since the program is code.
 #
+# write --role <role> writes a write-confined session's directory, for a topic, planner or reviewer:
+# it reads bin/lib/confine-writes beside this file, keeps the rows naming <role>, and resolves each
+# row's ~/ (the home) and placeholders: @SCRATCH@ the worktree's .scratch, @TASK_DIRS@ each
+# --task-dir (one entry each, none with none), @SESSION_TMP@, @WORKTREE@ and @GIT_COMMON@ (the
+# resolved worktree and git directory), @FETCH_HEAD@ --fetch-head, @UI@ --ui, @AXI@
+# <home>/.chrome-devtools-axi/sessions/<--axi-session>, and @JOB_TMP@, which job resolves. It makes,
+# each missing directory mode 700, the rows' @SCRATCH@, @SESSION_TMP@, @UI@ and @AXI@, the session
+# tmp's cache/ when an env row names it, the rows' directories under ~/.local/state/agent-team, and
+# an empty @FETCH_HEAD@ and lock file there; then it leaves out of the write
+# set each dir or file row whose path is still missing, saying on stderr "confine-session: left
+# <path> out of the <role>'s write set, since it is missing", and adds to session.json, version 1
+# still, role, writes (a list of {kind, path}) and env (an object of the env rows' names and
+# values), which bin/lib/confine.py enters its write domain from. It also writes, beside the
+# program, chrome-devtools-mcp.mjs, mode 400: it sets process.env.TMPDIR to the session tmp, then
+# imports the server --chrome-mcp names, so chrome-devtools-axi's server, which its bridge starts
+# with no TMPDIR, keeps its temporary files in the session tmp. Without --role it writes neither
+# key nor that file, and takes away a file an earlier write left; --fetch-head, --axi-session,
+# --ui, --task-dir and --chrome-mcp are taken only with --role (exit 2), --chrome-mcp always, and
+# each of the first three when a kept row names its placeholder.
+#
 # write refuses (exit 1, "confine-session: <reason>"):
 #   - a <directory> or a checkout path holding a single quote, a newline, " -" or "zsh"
 #     ("<path> holds <what>, which the session's shell path may not"): the program quotes both
@@ -34,11 +56,19 @@
 #   - a directory from <home>/.config/agent-team down to <directory> that is a link, no directory
 #     or another user's;
 #   - a worktree or a git directory that is no directory, and a home that is none;
-#   - no bash in the four places.
+#   - no bash in the four places;
+#   - with --role, a confine-writes it cannot read ("cannot read <file>"), a row it cannot read
+#     ("cannot read line <n> of <file>: <row>"), a role no row names ("<file> names no write set
+#     for the role <role>"), a resolved path that is not absolute or holds a .. part ("the write
+#     path <path> is not an absolute path", "holds a .. part"), and a session tmp or --chrome-mcp
+#     path holding a single quote, a backslash or a newline ("<path> holds <what>, which the Chrome
+#     server's wrapper may not"), each before it makes anything.
 #
 # job records the job tmp of the session, <home>/.claude/jobs/<id>/tmp, in <directory>'s
 # session.json, by a temporary file and a rename, once the session has an id; until then the
-# session's commands remove and rename nothing there.
+# session's commands remove and rename nothing there. For a session file with a role, it also
+# resolves that role's @JOB_TMP@ rows into its writes, in place of an earlier job's, and leaves
+# out one whose path is missing, as write says.
 #
 # Exit status: 0 done, 1 refused, 2 a malformed command line.
 # It sources no library but bin/lib/temp-files.sh, for its temporary files, and needs no team
@@ -84,6 +114,127 @@ place() {
   mv -f -- "$tmp" "$dir/$1"
 }
 
+# Refuses <path> when it holds what the Chrome server's wrapper may not.
+module_path() {
+  local what=''
+  case $1 in
+  *\'*) what="a single quote" ;;
+  *\\*) what="a backslash" ;;
+  *$'\n'*) what="a newline" ;;
+  esac
+  [[ -z $what ]] || refuse "$1 holds $what, which the Chrome server's wrapper may not"
+}
+
+# Reads confine-writes for <role> into ROWS (kind, then template, per row) and ENVS (name, then
+# value), refusing the file or a row it cannot read and a role no row names: role_rows <role>
+ROWS=() ENVS=()
+role_rows() {
+  local file=$lib/confine-writes line roles kind rest name value number=0 named='' word
+  ROWS=() ENVS=()
+  [[ -f $file && -r $file ]] || refuse "cannot read $file"
+  while IFS= read -r line || [[ -n $line ]]; do
+    number=$((number + 1))
+    [[ -n ${line//[[:space:]]/} && $line != '#'* ]] || continue
+    read -r roles kind rest <<<"$line"
+    name='' value=''
+    if [[ $kind == env ]]; then
+      name=${rest%%[[:space:]]*}
+      value=${rest#"$name"}
+      value=${value#[[:space:]]}
+      word=$value
+    else
+      word=$rest
+    fi
+    readable_row "$roles" "$kind" "$rest" "$name" "$word" ||
+      refuse "cannot read line $number of $file: $line"
+    [[ ,$roles, == *,"$1",* ]] || continue
+    named=1
+    if [[ $kind == env ]]; then
+      ENVS+=("$name" "$value")
+    else
+      ROWS+=("$kind" "$rest")
+    fi
+  done <"$file"
+  [[ -n $named ]] || refuse "$file names no write set for the role $1"
+}
+
+# Whether a row reads: readable_row <roles> <kind> <rest> <env name> <path or env value>
+readable_row() {
+  local role placeholder text=$5
+  [[ -n $1 && $1 != ,* && $1 != *, && $1 != *,,* ]] || return 1
+  for role in ${1//,/ }; do
+    [[ $role == topic || $role == planner || $role == reviewer ]] || return 1
+  done
+  case $2 in
+  dir | file | tree) [[ -n $3 && $3 != *[[:space:]]* ]] || return 1 ;;
+  env) [[ $4 =~ ^[A-Za-z_][A-Za-z0-9_]*$ && $5 != *@TASK_DIRS@* && $5 != *@JOB_TMP@* ]] || return 1 ;;
+  *) return 1 ;;
+  esac
+  while [[ $text =~ @([A-Za-z_]*)@ ]]; do
+    placeholder=${BASH_REMATCH[1]}
+    case $placeholder in
+    SCRATCH | TASK_DIRS | SESSION_TMP | JOB_TMP | WORKTREE | FETCH_HEAD | GIT_COMMON | UI | AXI) ;;
+    *) return 1 ;;
+    esac
+    text=${text/"@$placeholder@"/}
+  done
+  # A @JOB_TMP@ row, which job resolves alone, names no other placeholder.
+  [[ $5 != *@JOB_TMP@* || ${5//@JOB_TMP@/} != *@*@* ]]
+}
+
+# A template resolved into RESOLVED, one path or value each, none for @TASK_DIRS@ with no
+# --task-dir; <job tmp> is empty but in job: resolved <template> [<job tmp>]
+RESOLVED=()
+resolved() {
+  local text=$1 dir
+  RESOLVED=()
+  # A literal ~/ of the row, which stands for the session file's home.
+  # shellcheck disable=SC2088
+  [[ $text != '~/'* ]] || text=$home/${text#'~/'}
+  text=${text//@SCRATCH@/"$worktree/.scratch"}
+  text=${text//@SESSION_TMP@/"$session_tmp"}
+  text=${text//@WORKTREE@/"$worktree"}
+  text=${text//@GIT_COMMON@/"$git_dir"}
+  text=${text//@FETCH_HEAD@/"$fetch_head"}
+  text=${text//@UI@/"$ui"}
+  text=${text//@AXI@/"$home/.chrome-devtools-axi/sessions/$axi_session"}
+  text=${text//@JOB_TMP@/"${2-}"}
+  if [[ $text == *@TASK_DIRS@* ]]; then
+    for dir in "${task_dirs[@]}"; do
+      RESOLVED+=("${text//@TASK_DIRS@/"$dir"}")
+    done
+  else
+    RESOLVED=("$text")
+  fi
+}
+
+# Refuses a resolved write path that is not absolute or holds a .. part.
+write_path() {
+  [[ $1 == /* ]] || refuse "the write path $1 is not an absolute path"
+  [[ /$1/ != */../* ]] || refuse "the write path $1 holds a .. part"
+}
+
+# Each kind and path of WRITES whose path is there into KEPT_WRITES, saying on stderr which are not.
+KEPT_WRITES=()
+present_writes() {
+  local i
+  KEPT_WRITES=()
+  for ((i = 0; i < ${#WRITES[@]}; i += 2)); do
+    if [[ ${WRITES[i]} == tree || -e ${WRITES[i + 1]} || -L ${WRITES[i + 1]} ]]; then
+      KEPT_WRITES+=("${WRITES[i]}" "${WRITES[i + 1]}")
+    else
+      echo "confine-session: left ${WRITES[i + 1]} out of the $role's write set, since it is missing" >&2
+    fi
+  done
+}
+
+# A JSON list of {kind, path}, from kind and path pairs: writes_json <kind> <path>...
+writes_json() {
+  jq -cn '[range(0; $ARGS.positional | length; 2) as $i | {kind: $ARGS.positional[$i], path: $ARGS.positional[$i + 1]}]' \
+    --args "$@"
+}
+
+lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 command=${1-}
 [[ $# -eq 0 ]] || shift
 case $command in
@@ -96,6 +247,7 @@ write | job) ;;
 esac
 
 dir='' task='' worktree='' git_dir='' team_home='' home='' session_tmp='' session_id=''
+role='' has_role='' role_options='' fetch_head='' axi_session='' ui='' chrome_mcp='' task_dirs=()
 while (($# > 0)); do
   (($# > 1)) || usage_error "$1 takes a value"
   case $command:$1 in
@@ -106,6 +258,12 @@ while (($# > 0)); do
   write:--team-home) team_home=$2 ;;
   write:--home) home=$2 ;;
   write:--session-tmp) session_tmp=$2 ;;
+  write:--role) role=$2 has_role=1 ;;
+  write:--fetch-head) fetch_head=$2 role_options=1 ;;
+  write:--axi-session) axi_session=$2 role_options=1 ;;
+  write:--ui) ui=$2 role_options=1 ;;
+  write:--task-dir) task_dirs+=("$2") role_options=1 ;;
+  write:--chrome-mcp) chrome_mcp=$2 role_options=1 ;;
   job:--session-id) session_id=$2 ;;
   *) usage_error "$command takes no $1" ;;
   esac
@@ -118,9 +276,29 @@ if [[ $command == job ]]; then
   [[ $session_id =~ ^[0-9a-f]{8}$ ]] || usage_error "--session-id takes 8 hexadecimal characters"
   [[ ! -L $dir/session.json && -f $dir/session.json && -O $dir/session.json ]] ||
     refuse "$dir/session.json is no session file of this user's"
-  jq --arg id "$session_id" '.job_tmp = .home + "/.claude/jobs/" + $id + "/tmp"' "$dir/session.json" | place session.json 400
+  job_writes='[]' jobs=''
+  role=$(jq -r 'if has("writes") and (.role | type) == "string" then .role else "" end' "$dir/session.json")
+  if [[ -n $role ]]; then
+    home=$(jq -r .home "$dir/session.json")
+    jobs=$home/.claude/jobs/
+    role_rows "$role"
+    WRITES=()
+    for ((i = 0; i < ${#ROWS[@]}; i += 2)); do
+      [[ ${ROWS[i + 1]} == *@JOB_TMP@* ]] || continue
+      resolved "${ROWS[i + 1]}" "$jobs$session_id/tmp"
+      write_path "${RESOLVED[0]}"
+      WRITES+=("${ROWS[i]}" "${RESOLVED[0]}")
+    done
+    present_writes
+    job_writes=$(writes_json "${KEPT_WRITES[@]}")
+  fi
+  jq --arg id "$session_id" --arg jobs "$jobs" --argjson add "$job_writes" '.job_tmp = .home + "/.claude/jobs/" + $id + "/tmp"
+    | if $jobs == "" then . else .writes = [.writes[] | select(.path | startswith($jobs) | not)] + $add end' \
+    "$dir/session.json" | place session.json 400
   exit 0
 fi
+[[ -n $has_role || -z $role_options ]] ||
+  usage_error "--fetch-head, --axi-session, --ui, --task-dir and --chrome-mcp are taken only with --role"
 
 [[ $task =~ ^[A-Za-z0-9._-]+$ ]] || usage_error "--task takes a task's id"
 for value in "$worktree" "$git_dir" "$team_home" "$home"; do
@@ -129,7 +307,6 @@ done
 session_tmp=${session_tmp:-/tmp/agent-team-$task}
 [[ $session_tmp == /* ]] || usage_error "--session-tmp takes an absolute path"
 
-lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 shell_path "$dir"
 shell_path "$lib"
 [[ -d $home ]] || refuse "the home directory $home is no directory"
@@ -149,6 +326,42 @@ for candidate in /opt/homebrew/bin/bash /usr/local/bin/bash /usr/bin/bash /bin/b
 done
 [[ -n $shell ]] || refuse "no bash in /opt/homebrew/bin, /usr/local/bin, /usr/bin or /bin"
 
+# A write-confined session's rows, resolved and checked before anything is made.
+worktree=$(realpath -- "$worktree")
+git_dir=$(realpath -- "$git_dir")
+WRITES=() ENV_PAIRS=() make_dirs=() make_files=()
+if [[ -n $has_role ]]; then
+  [[ -n $chrome_mcp ]] || usage_error "--role takes --chrome-mcp"
+  [[ $chrome_mcp == /* ]] || usage_error "--chrome-mcp takes an absolute path"
+  [[ -z $axi_session || $axi_session =~ ^[A-Za-z0-9._-]+$ && $axi_session != . && $axi_session != .. ]] ||
+    usage_error "--axi-session takes a session's name"
+  role_rows "$role"
+  for ((i = 0; i < ${#ROWS[@]}; i += 2)); do
+    template=${ROWS[i + 1]}
+    [[ $template != *@JOB_TMP@* ]] || continue
+    for needed in FETCH_HEAD:--fetch-head:$fetch_head AXI:--axi-session:$axi_session UI:--ui:$ui; do
+      IFS=: read -r placeholder option value <<<"$needed"
+      [[ $template != *"@$placeholder@"* || -n $value ]] || usage_error "the $role's rows take $option"
+    done
+    resolved "$template"
+    for path in "${RESOLVED[@]}"; do
+      write_path "$path"
+      WRITES+=("${ROWS[i]}" "$path")
+      case ${ROWS[i]}:$template in
+      dir:@SCRATCH@ | dir:@SESSION_TMP@ | dir:@UI@ | dir:@AXI@ | dir:"~/.local/state/agent-team/"*) make_dirs+=("$path") ;;
+      file:@FETCH_HEAD@ | file:"~/.local/state/agent-team/"*) make_files+=("$path") ;;
+      esac
+    done
+  done
+  for ((i = 0; i < ${#ENVS[@]}; i += 2)); do
+    [[ ${ENVS[i + 1]} != *@SESSION_TMP@/cache* ]] || make_dirs+=("$session_tmp/cache")
+    resolved "${ENVS[i + 1]}"
+    ENV_PAIRS+=("${ENVS[i]}" "${RESOLVED[0]}")
+  done
+  module_path "$session_tmp"
+  module_path "$chrome_mcp"
+fi
+
 # Each directory from <home>/.config/agent-team down to the session's, made mode 700 when missing.
 mkdir -p -- "$home/.config"
 step=$kept
@@ -162,12 +375,41 @@ while :; do
 done
 chmod 700 "$dir"
 
+# What a write-confined session's rules need there, each directory made mode 700 down from the
+# first missing one, and FETCH_HEAD and the team state's lock files empty; then the rows whose path
+# is still missing left out.
+writes='' env=''
+if [[ -n $has_role ]]; then
+  for path in "${make_dirs[@]}"; do
+    [[ -e $path || -L $path ]] || (umask 077 && mkdir -p -- "$path")
+  done
+  for path in "${make_files[@]}"; do
+    [[ -e $path || -L $path ]] || (umask 077 && mkdir -p -- "${path%/*}" && : >"$path")
+  done
+  present_writes
+  writes=$(writes_json "${KEPT_WRITES[@]}")
+  env=$(jq -cn 'reduce range(0; $ARGS.positional | length; 2) as $i ({}; .[$ARGS.positional[$i]] = $ARGS.positional[$i + 1])' \
+    --args "${ENV_PAIRS[@]}")
+fi
+
 jq -n --arg task "$task" --arg home "$home" --arg team_home "$(realpath -m -- "$team_home")" \
   --arg config "$(realpath -m -- "$kept")" --arg claude "$(realpath -m -- "$home/.claude")" \
-  --arg worktree "$(realpath -- "$worktree")" --arg git_dir "$(realpath -- "$git_dir")" \
+  --arg worktree "$worktree" --arg git_dir "$git_dir" \
   --arg session_tmp "$session_tmp" --arg shell "$shell" \
   '{version: 1, task: $task, home: $home, kept: [$team_home, $config, $claude], worktree: $worktree,
-    git_dir: $git_dir, session_tmp: $session_tmp, shell: $shell}' | place session.json 400
+    git_dir: $git_dir, session_tmp: $session_tmp, shell: $shell}' |
+  if [[ -n $has_role ]]; then
+    jq --arg role "$role" --argjson writes "$writes" --argjson env "$env" '. + {role: $role, writes: $writes, env: $env}'
+  else
+    cat
+  fi | place session.json 400
+if [[ -n $has_role ]]; then
+  printf '%s\n' "// Written by confine-session for $task's ${dir##*/}: axi's Chrome server, with the session tmp as its TMPDIR." \
+    "import { pathToFileURL } from 'node:url';" "process.env.TMPDIR = '$session_tmp';" \
+    "await import(pathToFileURL('$chrome_mcp').href);" | place chrome-devtools-mcp.mjs 400
+else
+  rm -f -- "$dir/chrome-devtools-mcp.mjs"
+fi
 printf '%s\n' '#!/bin/sh' "# Written by confine-session for $task's ${dir##*/}: the session's shell, which enters its domain first." \
   "exec '$lib/confine-shell' --session '$dir/session.json' \"\$@\"" | place bash 500
 echo "$dir/bash"

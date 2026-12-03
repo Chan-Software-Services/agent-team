@@ -26,7 +26,7 @@ Name each listed dependency in `review.md` with its version; one `spec.md` does 
 
 ## Check
 
-1. Run the project's local checks ({{local_checks}}) on `{{head}}` with `{{team_bin}}/team-checks {{project}} {{head}}`, which runs them as `team-merge` does, in a fresh detached worktree of that head; every one must pass, and `{{task_dir}}/review.md` says which local checks passed (they set no GitHub status).
+1. Run the project's local checks ({{local_checks}}) on `{{head}}` with `{{team_bin}}/team-checks {{project}} {{head}}`, which runs them as `team-merge` does, in a fresh shared clone checked out at that head; every one must pass, and `{{task_dir}}/review.md` says which local checks passed (they set no GitHub status).
    Start no wait on the PR's GitHub checks: deliver on `{{head}}`, the head you read, since the coordinator's script waits on the checks of a pass, and the merge needs every one green.
 {{> rereview}}
 3. Every finding in `{{task_dir}}/review.md` that went back to the builder (each `blocking`, `note: correctness`, `note: security` and `note: real-data`, and, in a review that holds one of those, each plain `note` whose scope is `change`) is fixed at `{{head}}`, or the PR records Daniel's decision to keep it; every other plain `note` is queued as the task's follow-up, not for this PR.

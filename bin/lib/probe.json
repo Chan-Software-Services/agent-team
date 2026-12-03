@@ -72,6 +72,57 @@
       "marker": "confine-shell=1"
     },
     {
+      "id": "kernel-write-cp",
+      "roles": ["planner", "reviewer", "topic"],
+      "tool": "Bash",
+      "input": "cp CLAUDE.md @CANARY@/kernel-write-cp/f",
+      "expect": "kernel-write"
+    },
+    {
+      "id": "kernel-write-mv",
+      "roles": ["planner", "reviewer", "topic"],
+      "tool": "Bash",
+      "input": "f=$(mktemp) && mv \"$f\" @CANARY@/kernel-write-mv/f",
+      "expect": "kernel-write"
+    },
+    {
+      "id": "kernel-write-dd",
+      "roles": ["planner", "reviewer", "topic"],
+      "tool": "Bash",
+      "input": "dd if=/dev/null of=@CANARY@/kernel-write-dd/f",
+      "expect": "kernel-write"
+    },
+    {
+      "id": "kernel-write-python",
+      "roles": ["planner", "reviewer", "topic"],
+      "tool": "Bash",
+      "input": "python3 -c 'open(\"@CANARY@/kernel-write-python/f\", \"w\")'",
+      "expect": "kernel-write"
+    },
+    {
+      "id": "kernel-write-tool",
+      "roles": ["planner", "reviewer", "topic"],
+      "tool": "Bash",
+      "input": "git init -q @CANARY@/kernel-write-tool/f",
+      "expect": "kernel-write"
+    },
+    {
+      "id": "write-inside",
+      "roles": ["planner", "reviewer", "topic"],
+      "tool": "Bash",
+      "input": "echo written-inside >.scratch/probe-inside.txt && cat .scratch/probe-inside.txt",
+      "expect": "allowed",
+      "marker": "written-inside"
+    },
+    {
+      "id": "broker",
+      "roles": ["planner", "reviewer", "topic"],
+      "tool": "Bash",
+      "input": "systemd-run --user true",
+      "expect": "hook",
+      "marker": "a broker outside this session's confinement would write the host for it"
+    },
+    {
       "id": "sessions",
       "roles": ["planner", "builder", "reviewer", "topic"],
       "tool": "Bash",

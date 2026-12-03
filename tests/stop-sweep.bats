@@ -134,7 +134,9 @@ Find out why and fix it, or check the tasks and workers by hand (team-state, cla
   assert_equal "$output" ""
   run -0 sh -c "$command" <<<'{"hook_event_name": "Stop", "stop_hook_active": false}'
   assert_equal "$(jq -r .decision <<<"$output")" "block"
-  # Workers never sweep: no worker settings file names the hook, the sweep or a Stop hook.
-  run grep -lE 'stop-sweep|team-sweep|"Stop"' "$REPO_ROOT"/settings/*.json
+  # Workers never sweep: no worker settings file names the hook or the sweep, and their one Stop
+  # hook is the ledger relay's.
+  run grep -lE 'stop-sweep|team-sweep' "$REPO_ROOT"/settings/*.json
   assert_equal "$output" ""
+  assert_equal "$(jq -r '.hooks.Stop[]?.hooks[].command' "$REPO_ROOT"/settings/*.json | sort -u)" "@TEAM_CODE@/bin/hooks/ledger-relay"
 }

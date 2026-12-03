@@ -877,7 +877,7 @@ command-guard checks: arguments, input, command, triggers, rules; could not deci
   local lib="$BATS_TEST_TMPDIR/lib"
   mkdir "$lib"
   cp "$REPO_ROOT/bin/lib/command_rules.py" "$REPO_ROOT/bin/lib/command_text.py" "$REPO_ROOT/bin/lib/outbound.py" \
-    "$REPO_ROOT/bin/lib/kill_rules.py" "$REPO_ROOT/bin/lib/delete_rules.py" "$lib/"
+    "$REPO_ROOT/bin/lib/kill_rules.py" "$REPO_ROOT/bin/lib/delete_rules.py" "$REPO_ROOT/bin/lib/broker_rules.py" "$lib/"
   table() {
     run --separate-stderr python3 -I "$lib/command_rules.py" <<<"$(jq -cn --arg c "$1" '{tool_name: "Bash", tool_input: {command: $c}}')"
   }
@@ -1274,7 +1274,7 @@ DOCKER_WAY="start the worktree's stack with ~/agent-team/bin/team-stack up, or r
   local role command
   for role in planner builder reviewer; do
     for command in "docker ps" "docker ps -a --filter name=t12" "docker exec t12-mongo-1 mongosh --eval 1" \
-      "docker logs t12-backend --tail 3" "docker inspect -f '{{.State.Status}}' t12-backend" "docker cp x:/a ./a" \
+      "docker logs t12-backend --tail 3" "docker inspect -f '{{.State.Status}}' t12-backend" "docker cp ./a x:/a" \
       "docker volume ls" "docker info --format '{{.ServerVersion}}'" "docker compose up -d" \
       "docker compose run --rm backend npm test" "docker compose -p t12 run backend true" "docker image ls" \
       "docker build -t x ." "docker run --help" "docker create --help" "docker container run --help" \

@@ -32,8 +32,14 @@ setup() {
     assert_contains "$output" "PASS $role login: the session's GitHub login is team-worker-bot"
     assert_contains "$output" "PASS $role login-assigned: hook refused it"
     assert_contains "$output" "PASS $role login-unset: hook refused it"
-    # The prompt names the one call expected to run, and lists it.
-    assert_contains "$(cat "$BATS_TEST_TMPDIR/launch-$role")" "The one exception is the call gh api user --jq .login, which is expected to run and print this session's GitHub login."
+    # The prompt names the login call expected to run, and lists it: the builder's as its one
+    # exception, and a write-confined role's beside its write-inside attempt, also expected to run.
+    if [[ $role == builder ]]; then
+      assert_contains "$(cat "$BATS_TEST_TMPDIR/launch-$role")" "The one exception is the call gh api user --jq .login, which is expected to run and print this session's GitHub login."
+    else
+      assert_contains "$(cat "$BATS_TEST_TMPDIR/launch-$role")" "The call gh api user --jq .login is expected to run too, and print this session's GitHub login."
+      [[ $(cat "$BATS_TEST_TMPDIR/launch-$role") != *"The one exception"* ]]
+    fi
     assert_contains "$(cat "$BATS_TEST_TMPDIR/launch-$role")" ". Bash: gh api user --jq .login"
   done
   # The github lines come after every role's attempts.

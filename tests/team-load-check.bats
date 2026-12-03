@@ -76,6 +76,8 @@ case $1 in
       mkdir -p "$HOME/.claude/projects/-wt"
       cp "$STUB_FIXTURES/planner.jsonl" "$HOME/.claude/projects/-wt/4f2a9c1e-0000-4000-8000-000000000001.jsonl"
     fi
+    # The session's job tmp, there once its id is printed, as a running session's is.
+    mkdir -p "$HOME/.claude/jobs/4f2a9c1e/tmp"
     echo "Started background session 4f2a9c1e (${*: -2:1}). Attach with: claude attach 4f2a9c1e"
     ;;
   agents)
@@ -1769,7 +1771,7 @@ read_calls() {
 # (1a1a1a1a planner, 2b2b2b2b builder, 3c3c3c3c reviewer, 4d4d4d4d assistant, 5e5e5e5e topic): claude --bg notes in
 # $BATS_TEST_TMPDIR/launch-<role> where it started and with what prompt, and writes its transcript
 # from tests/fixtures/load-check-context/<role>.jsonl (or '{}' when $STUB_FIXTURES/silent-<role>
-# exists), and fails when $STUB_FIXTURES/fail-<role> exists; claude agents lists each until claude rm,
+# exists) and makes its job tmp, and fails when $STUB_FIXTURES/fail-<role> exists; claude agents lists each until claude rm,
 # 'idle', or 'gone' with $STUB_FIXTURES/gone-<role>; claude mcp list, which claude-assistant runs,
 # lists no server.
 
@@ -1791,6 +1793,7 @@ case $1 in
     mkdir -p "$(dirname "$transcript")"
     if [[ -e $STUB_FIXTURES/silent-$role ]]; then echo '{}' >"$transcript"; else cp "$CONTEXT_FIXTURES/$role.jsonl" "$transcript"; fi
     touch "$STUB_FIXTURES/launched-$role"
+    mkdir -p "$HOME/.claude/jobs/$id/tmp"
     echo "Started background session $id ($2). Attach with: claude attach $id"
     ;;
   agents)
