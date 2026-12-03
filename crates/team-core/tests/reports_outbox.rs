@@ -1,7 +1,6 @@
 #![cfg(test)]
 
 use std::fs;
-use std::path::Path;
 
 use serde_json::{Value, json};
 use team_core::reports::outbox::{Handling, event_line, handle, waiting, worktree_sessions};
