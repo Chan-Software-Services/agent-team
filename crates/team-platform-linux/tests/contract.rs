@@ -18,6 +18,12 @@ impl Subject for Linux {
     }
 
     fn service_platform(_root: &Path) -> Result<LinuxPlatform, String> {
+        if std::env::var_os("AGENT_TEAM_LIVE_SYSTEMD").is_none_or(|value| value != "1") {
+            return Err(
+                "it installs a unit in the live systemd user manager, so it runs only with AGENT_TEAM_LIVE_SYSTEMD=1"
+                    .to_owned(),
+            );
+        }
         if !user_manager_answers() {
             return Err("no systemd user manager answers systemctl --user".to_owned());
         }
@@ -26,3 +32,15 @@ impl Subject for Linux {
 }
 
 team_platform::contract_suite!(Linux);
+
+#[test]
+fn the_live_service_case_is_skipped_unless_it_is_asked_for() {
+    if std::env::var_os("AGENT_TEAM_LIVE_SYSTEMD").is_some_and(|value| value == "1") {
+        return;
+    }
+    let root = tempfile::tempdir().expect("a temporary directory");
+    match Linux::service_platform(root.path()) {
+        Ok(_) => panic!("the live service case ran with AGENT_TEAM_LIVE_SYSTEMD unset"),
+        Err(reason) => assert!(reason.contains("AGENT_TEAM_LIVE_SYSTEMD=1"), "{reason}"),
+    }
+}
