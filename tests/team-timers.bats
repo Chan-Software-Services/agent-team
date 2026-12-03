@@ -591,6 +591,22 @@ EOF
   jq -e '.installed and (.enabled | not)' <<<"$output"
 }
 
+@test "status on Linux refuses a stale teamd and never builds it" {
+  unset TEAM_TEAMD
+  stub_command cargo
+  # A code checkout whose teamd is older than a source of its own.
+  CODE_CHECKOUT=$BATS_TEST_TMPDIR/stale-code
+  mkdir -p "$CODE_CHECKOUT/crates/teamd/src" "$CODE_CHECKOUT/target/release"
+  copy_bin "$CODE_CHECKOUT/bin"
+  printf '#!/bin/sh\necho "{\\"installed\\":true,\\"active\\":true,\\"current\\":true}"\n' >"$CODE_CHECKOUT/target/release/teamd"
+  chmod +x "$CODE_CHECKOUT/target/release/teamd"
+  touch -d '1 hour ago' "$CODE_CHECKOUT/target/release/teamd"
+  echo 'fn main() {}' >"$CODE_CHECKOUT/crates/teamd/src/main.rs"
+  run_bin -1 team-timers status
+  assert_equal "$output" "team-timers: teamd is stale: target/release/teamd is older than crates; a script with no wait builds it, or run cargo build --release --locked --bin teamd in $CODE_CHECKOUT"
+  assert_equal "$(stub_calls cargo)" ""
+}
+
 @test "status says whether the installed job is the one this checkout defines, the PATH it was enabled with aside" {
   run_bin -0 team-timers enable
   # Another shell's PATH is no change: the job keeps the one enable captured.

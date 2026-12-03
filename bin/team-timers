@@ -53,7 +53,8 @@
 #            from `teamd service status --json` and the flag: installed is teamd's unit
 #            installed, enabled is the flag there and teamd active, and current is teamd's own
 #            (its unit as this checkout defines it, the PATH it was installed with aside, and its
-#            process not older than its binary; null when it is not installed). On macOS,
+#            process not older than its binary; null when it is not installed), and a missing or
+#            stale teamd is refused as teamd_path's wait says, never built. On macOS,
 #            installed is both plists there, enabled both jobs loaded, and current whether they
 #            are what enable would write from this checkout, the PATH it was enabled
 #            with aside (null when nothing is installed). The last run is the time of the heartbeat
@@ -886,7 +887,7 @@ status() {
   if [[ $mgr == systemd ]]; then
     # teamd serves the heartbeat: installed and current are its unit's, enabled the flag while it
     # is active.
-    teamd_run service status --json
+    teamd_run -w 0 service status --json
     installed=$(jq '.installed' <<<"$TEAMD_OUT")
     current=$(jq 'if .installed then .current else null end' <<<"$TEAMD_OUT")
     [[ ! -e $enabled_flag || $(jq '.active' <<<"$TEAMD_OUT") != true ]] || enabled=true
