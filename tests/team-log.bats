@@ -158,24 +158,24 @@ trial-marked team-land url head trial
 history-rewritten team-clean-messages branch old_head head
 gate-lane-cleared team-clean-messages branch head tag
 caught-up team-catch-up url from head base
-done team-log role session
-ticket-done team-log ticket commits
-question team-log,team-ask role
+done team-log,teamd role session
+ticket-done team-log,teamd ticket commits
+question team-log,team-ask,teamd role
 asked team-log,team-ask id text
 answered team-log,team-answer id answer
 handoff team-assistant id kind from state
 ran team-run-approved id exit
 plan-approved team-log by
 plan-approval-withdrawn team-log discord_message
-paused team-log,team-worker reason
-blocked team-log reason
-denied team-log,denial-log,content-scan,reply-scan role what why
+paused team-log,team-worker,teamd reason
+blocked team-log,teamd reason
+denied team-log,denial-log,content-scan,reply-scan,teamd role what why
 held team-log reason
 waiting team-log on reason
 resumed team-log,team-answer
-pr team-log url head
+pr team-log,teamd url head
 review team-log verdict head
-gate-run team-log run head outcome
+gate-run team-log,teamd run head outcome
 ci team-log url head outcome
 ci-rerun team-log url head check run job
 merge-approved team-log url discord_message
@@ -185,15 +185,15 @@ merge-standing team-log project discord_message discord_channel
 merge-standing-withdrawn team-log project discord_message discord_channel
 merge-default-withdrawn team-log scope discord_message discord_channel
 merge-default-restored team-log scope discord_message discord_channel
-branch-renamed team-log project branch
-failed team-log reason
+branch-renamed team-log,teamd project branch
+failed team-log,teamd reason
 retro-schedule team-log every_hours discord_message
 retro-change team-log retro proposals
 stowing team-stow machine cause roles
 stowed team-stow machine worktrees roles
 stow-failed team-stow machine reason
 worktree-moved team-open project branch from worktree machine
-injection team-log role source text
+injection team-log,teamd role source text
 rehome-failed team-resume project branch machine reason
 rehomed team-open project branch worktree machine
 walk team-ui state
@@ -211,14 +211,14 @@ TABLE
   assert_equal "$(jq -c '.kinds.answered.optional' "$CONTRACT")" '{"discord_message":"id","item":"number"}'
   assert_equal "$(jq -c '.kinds.asked.optional' "$CONTRACT")" '{"discord_message":"id","script":"string","sha256":"string","tickets":"array"}'
   assert_equal "$(jq -c '.kinds.ran.required' "$CONTRACT")" '{"id":"string","exit":"number"}'
-  assert_equal "$(jq -c '.kinds.done.optional' "$CONTRACT")" '{"report":"string","report_chars":"number","relay":"id"}'
-  assert_equal "$(jq -c '.kinds.question | [.optional, .one_of]' "$CONTRACT")" '[{"text":"string","chars":"number","discord_message":"id"},[["text","chars"]]]'
+  assert_equal "$(jq -c '.kinds.done.optional' "$CONTRACT")" '{"report":"string","report_chars":"number","relay":"id","report_id":"string"}'
+  assert_equal "$(jq -c '.kinds.question | [.optional, .one_of]' "$CONTRACT")" '[{"text":"string","chars":"number","discord_message":"id","report_id":"string"},[["text","chars"]]]'
   assert_equal "$(jq -c '[.kinds[] | (.required, .optional // {}) | to_entries[] | select(.key | startswith("discord_")) | .value] | unique' "$CONTRACT")" '["id"]'
   assert_equal "$(jq -c '[.kinds.waiting, .kinds.blocked, .kinds.paused, .kinds.held | .optional.since]' "$CONTRACT")" '["string","string","string","string"]'
   # Each park kind's cause, its choices bin/lib/lifecycle.json's causes of the kind, and the fields
   # beside it: Daniel's message on a held, the ask on a waiting, the worker on a blocked and a paused.
   assert_equal "$(jq -c '[.kinds.held, .kinds.waiting, .kinds.blocked, .kinds.paused | .optional | del(.since)]' "$CONTRACT")" \
-    '[{"cause":["daniel-hold"],"discord_message":"id","head":"string"},{"cause":["ask","daniel","outside"],"ask":"string"},{"cause":["task","worker","denial"],"role":"string","session":"string"},{"cause":["worker","room","stow","coordinator-hold","offline","limit","machine","shutdown"],"role":"string","session":"string","brief":"string"}]'
+    '[{"cause":["daniel-hold"],"discord_message":"id","head":"string"},{"cause":["ask","daniel","outside"],"ask":"string"},{"cause":["task","worker","denial"],"role":"string","session":"string","report_id":"string"},{"cause":["worker","room","stow","coordinator-hold","offline","limit","machine","shutdown"],"role":"string","session":"string","brief":"string","report_id":"string"}]'
   assert_equal "$(jq -c '[.kinds.closed.required[]]' "$CONTRACT")" '["array","array","array"]'
   assert_equal "$(jq -c '.kinds["merge-preapproved"].required' "$CONTRACT")" '{"project":"string","ask":"string","discord_message":"id","scope":"array"}'
   assert_equal "$(jq -c '[.kinds["merge-standing", "merge-standing-withdrawn"].required]' "$CONTRACT")" \
@@ -270,7 +270,7 @@ TABLE
   grep -Eq '^  merge-default-withdrawn +team-log +scope, discord_message \(id\), discord_channel \(id\); pushed at once  \(Daniel withdrew the default merge word.*task, the task the line is logged under.*the latest of the two whose scope covers it .*decides.*\)$' <<<"$output"
   grep -Eq '^  merge-default-restored +team-log +scope, discord_message \(id\), discord_channel \(id\); pushed at once  \(Daniel gave the default merge word back.*team-merge holds it only when Discord shows the message .*from an allowFrom author.*\)$' <<<"$output"
   grep -Eq '^  merged +team-merge +pr \(number\), merge, head, by; optional .*approval \(head\|default\|plan\|standing\), phases_left \(list of whole numbers\), check_run \(number\); pushed at once  \(approval: .*\)$' <<<"$output"
-  grep -Eq '^  gate-run +team-log +run, head, outcome \(pushed\|red\|aborted\|stopped-green\); optional cause \(review\|notes\|gate-finding\|load\|tooling\|base-merge\|other\), minutes \(object\), approved \(list\)  \(.*approved the ids of the parks the builder approved itself.*\)$' <<<"$output"
+  grep -Eq '^  gate-run +team-log, teamd +run, head, outcome \(pushed\|red\|aborted\|stopped-green\); optional cause \(review\|notes\|gate-finding\|load\|tooling\|base-merge\|other\), minutes \(object\), approved \(list\), report_id  \(.*approved the ids of the parks the builder approved itself.*\)$' <<<"$output"
   grep -Eq '^  closed +team-close +archive \(list\), returned \(list\), kept \(list\); optional threads \(list\); pushed at once  \(.*legacy.*threads: the task.s Discord threads .*bin/lib/threads\.sh.*\)$' <<<"$output"
   grep -Eq '^  walk-note +team-thread, team-ui +-; optional discord_message \(id\)  \(a message of Daniel.s on the walk that is on.*never its words.*\)$' <<<"$output"
   grep -Eq '^  walk +team-ui +state \(on\|off\); optional thread \(interview\), reseeded \(id\), reseeded_port \(number\)  \(a manual QC walk of the task.*team-ui --walk.*\)$' <<<"$output"
@@ -281,13 +281,13 @@ TABLE
   grep -Eq '^  ran +team-run-approved +id, exit \(number\); pushed at once  \(.*\)$' <<<"$output"
   grep -Eq '^  waiting +team-log +on, reason; optional cause \(ask\|daniel\|outside\), ask, since  \(.*cause: why, .*daniel when on is Daniel.*\)$' <<<"$output"
   grep -Eq '^  resumed +team-log, team-answer +-; optional id, all \(boolean\), discord_message \(id\), brief +\(ends standing parks, by bin/lib/lifecycle.json.s causes: id, .*all true, .*brief alone, .*ends none; .*\)$' <<<"$output"
-  grep -Eq '^  blocked +team-log +reason; optional cause \(task\|worker\|denial\), role, session, since  \(.*since: when the park began, when it is logged after the fact\)$' <<<"$output"
+  grep -Eq '^  blocked +team-log, teamd +reason; optional cause \(task\|worker\|denial\), role, session, since, report_id  \(.*since: when the park began, when it is logged after the fact\)$' <<<"$output"
   grep -Eq '^  held +team-log +reason; optional cause \(daniel-hold\), discord_message \(id\), head, since  \(Daniel.s hold on the task; .*\)$' <<<"$output"
-  grep -Eq '^  paused +team-log, team-worker +reason; optional cause \(worker\|room\|stow\|coordinator-hold\|offline\|limit\|machine\|shutdown\), role, session, brief, since  \(.*\)$' <<<"$output"
-  grep -Eq '^  denied +team-log, denial-log, content-scan, reply-scan +role, what, why; optional session, way  \(a denial the worker went past .*parks nothing and clears nothing.*a denial that stops the work is a blocked; denial-log, every worker.s PermissionDenied hook, .*never the tool.s input; content-scan and reply-scan, the outbound content scanner.s fronts, .*never the post.s text\)$' <<<"$output"
+  grep -Eq '^  paused +team-log, team-worker, teamd +reason; optional cause \(worker\|room\|stow\|coordinator-hold\|offline\|limit\|machine\|shutdown\), role, session, brief, since, report_id  \(.*\)$' <<<"$output"
+  grep -Eq '^  denied +team-log, denial-log, content-scan, reply-scan, teamd +role, what, why; optional session, way, report_id  \(a denial the worker went past .*parks nothing and clears nothing.*a denial that stops the work is a blocked; denial-log, every worker.s PermissionDenied hook, .*never the tool.s input; content-scan and reply-scan, the outbound content scanner.s fronts, .*never the post.s text\)$' <<<"$output"
   grep -Eq '^  retro-schedule +team-log +every_hours \(number\), discord_message \(id\); pushed at once  \(.*every_hours 0 stops.*\)$' <<<"$output"
   grep -Eq '^  retro-change +team-log +retro, proposals  \(the task it is logged on builds those proposals of retro T<m>, or, logged on T<m> itself, records were changed in place for them; .*team-retro digest.*\)$' <<<"$output"
-  grep -Eq '^  injection +team-log +role, source, text  \(.*never the personal details.*\)$' <<<"$output"
+  grep -Eq '^  injection +team-log, teamd +role, source, text; optional report_id  \(.*never the personal details.*\)$' <<<"$output"
   grep -Eq '^  stowed +team-stow +machine, worktrees \(list\), roles \(list\); optional sessions \(list\), cause \(level\|handoff\)  \(one per task team-stow stows, every open task at a handoff .*unfinished_roles.*\)$' <<<"$output"
   grep -Eq '^  stowing +team-stow +machine, cause \(level\|handoff\), roles \(list\)  \(a stow of the task under way on machine, logged by team-stow --begin .*stands until the task.s stowed or stow-failed, or a launch.*\)$' <<<"$output"
   grep -Eq '^  stow-failed +team-stow +machine, reason  \(a stow of the task under way .*the run stopped: <its last error line>.*read as stowed with the stowing.s roles.*\)$' <<<"$output"

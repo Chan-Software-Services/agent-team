@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use serde_json::{Map, Value, json};
 use team_model::contract::{
     CHAIN_ABOUT, CONTRACT, Contract, EFFECT_KINDS, FieldType, GENERATED, KindSpec, NOTE_FIELD,
-    READ_BY, Writers, contract_json,
+    READ_BY, REPORT_ID_ABOUT, REPORT_ID_FIELD, REPORT_KINDS, Writers, contract_json,
 };
 use team_model::event::{AttachmentPosted, DOOR_NEUTRAL, EventKind, KINDS, LEGACY_GAPS};
 
@@ -74,18 +74,22 @@ fn the_generated_contract_is_pretty_json_with_its_marker_first_and_a_final_newli
 const ORIGIN_DEVS_READ_BY_BEFORE_TEAMD: &str = "Read by ledger_append in bin/lib/team.sh (through bin/lib/ledger.jq) and printed by team-log --help.";
 
 #[test]
-fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_and_the_chain_line_rewording_who_applies_it()
+fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the_report_id_and_the_chain_line_rewording_who_applies_it()
  {
-    let origin = parse(&repo_file("tests/fixtures/ledger-contract-origin.json"));
+    let mut origin = parse(&repo_file("tests/fixtures/ledger-contract-origin.json"));
     let mut generated = parse(&contract_json());
+    without_report_id(&mut origin);
+    without_report_id(&mut generated);
     let Some(object) = generated.as_object_mut() else {
         unreachable!("the contract is an object");
     };
     assert_eq!(object.shift_remove("generated"), Some(json!(GENERATED)));
     if let Some(Value::Array(about)) = object.get_mut("about") {
         let before = about.len();
-        about.retain(|line| line.as_str() != Some(CHAIN_ABOUT));
-        assert_eq!(about.len(), before - 1);
+        about.retain(|line| {
+            line.as_str() != Some(CHAIN_ABOUT) && line.as_str() != Some(REPORT_ID_ABOUT)
+        });
+        assert_eq!(about.len(), before - 2);
         let read_by = about.iter().position(|line| line.as_str() == Some(READ_BY));
         assert!(
             read_by.is_some(),
@@ -106,6 +110,95 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_and
     assert_eq!(
         serde_json::to_string(&sorted(&generated)).unwrap_or_default(),
         serde_json::to_string(&sorted(&origin)).unwrap_or_default()
+    );
+}
+
+fn without_report_id(contract: &mut Value) {
+    let Some(Value::Object(kinds)) = contract.get_mut("kinds") else {
+        unreachable!("the contract has kinds");
+    };
+    for name in REPORT_KINDS {
+        let Some(Value::Object(kind)) = kinds.get_mut(*name) else {
+            unreachable!("{name} is a kind");
+        };
+        let writers: Vec<Value> = match kind.get("writer") {
+            Some(Value::Array(names)) => names
+                .iter()
+                .filter(|writer| writer.as_str() != Some("teamd"))
+                .cloned()
+                .collect(),
+            Some(one) => vec![one.clone()],
+            None => Vec::new(),
+        };
+        kind.insert("writer".to_owned(), Value::Array(writers));
+        for field in ["optional", "field_writers"] {
+            if let Some(Value::Object(fields)) = kind.get_mut(field) {
+                fields.shift_remove(REPORT_ID_FIELD.0);
+                if fields.is_empty() {
+                    kind.shift_remove(field);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn every_kind_a_report_appends_takes_teamd_last_and_the_report_id_written_by_teamd_alone() {
+    assert_eq!(
+        REPORT_KINDS,
+        [
+            "question",
+            "blocked",
+            "denied",
+            "paused",
+            "failed",
+            "injection",
+            "ticket-done",
+            "done",
+            "pr",
+            "branch-renamed",
+            "gate-run"
+        ]
+    );
+    assert_eq!(REPORT_ID_FIELD, ("report_id", FieldType::String));
+    for spec in CONTRACT.kinds {
+        let report = REPORT_KINDS.contains(&spec.name);
+        let effect = EFFECT_KINDS.contains(&spec.name);
+        assert_eq!(
+            spec.writers().last() == Some(&"teamd"),
+            report || effect,
+            "{}",
+            spec.name
+        );
+        assert_eq!(
+            spec.optional.last() == Some(&REPORT_ID_FIELD),
+            report,
+            "{}",
+            spec.name
+        );
+        assert_eq!(
+            spec.field_writers.last() == Some(&(REPORT_ID_FIELD.0, "teamd")),
+            report,
+            "{}",
+            spec.name
+        );
+        assert!(
+            !spec
+                .required
+                .iter()
+                .any(|(name, _)| *name == REPORT_ID_FIELD.0),
+            "{}",
+            spec.name
+        );
+    }
+    let line = json!({"ts": "2026-12-01T00:00:00Z", "task": "T1", "event": "failed", "reason": "the build broke", "report_id": "20261201T000000Z-abc123"});
+    assert_eq!(
+        CONTRACT.append_problems(&line, "teamd"),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        CONTRACT.append_problems(&line, "team-log"),
+        ["a failed's report_id is written by teamd, not team-log"]
     );
 }
 
@@ -133,7 +226,7 @@ fn the_effect_kinds_are_written_by_teamd_alone_with_the_specs_fields() {
     let bash_writers: BTreeSet<&str> = CONTRACT
         .kinds
         .iter()
-        .filter(|kind| !EFFECT_KINDS.contains(&kind.name))
+        .filter(|kind| !EFFECT_KINDS.contains(&kind.name) && !REPORT_KINDS.contains(&kind.name))
         .flat_map(KindSpec::writers)
         .copied()
         .collect();
@@ -143,7 +236,11 @@ fn the_effect_kinds_are_written_by_teamd_alone_with_the_specs_fields() {
 #[test]
 fn a_kinds_writer_keeps_its_wire_form_one_name_or_a_list() {
     let writer = |name: &str| CONTRACT.kind(name).map(|kind| kind.writer);
-    assert_eq!(writer("failed"), Some(Writers::One("team-log")));
+    assert_eq!(writer("opened"), Some(Writers::One("team-open")));
+    assert_eq!(
+        writer("failed"),
+        Some(Writers::List(&["team-log", "teamd"]))
+    );
     assert_eq!(writer("waiting"), Some(Writers::List(&["team-log"])));
     assert_eq!(
         writer("denied"),
@@ -151,7 +248,8 @@ fn a_kinds_writer_keeps_its_wire_form_one_name_or_a_list() {
             "team-log",
             "denial-log",
             "content-scan",
-            "reply-scan"
+            "reply-scan",
+            "teamd"
         ]))
     );
     assert_eq!(

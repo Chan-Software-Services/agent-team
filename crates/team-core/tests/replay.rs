@@ -205,9 +205,9 @@ fn a_line_upcasting_fails_on_is_left_to_the_log_and_breaks_no_table() {
 #[test]
 fn the_key_index_holds_each_reports_first_event_as_its_append_answered() {
     let first =
-        json!({"ts": "2026-12-01T00:00:01Z", "task": "T1", "event": "thread", "report": "r-1"});
+        json!({"ts": "2026-12-01T00:00:01Z", "task": "T1", "event": "thread", "report_id": "r-1"});
     let second =
-        json!({"ts": "2026-12-01T00:00:02Z", "task": "T1", "event": "done", "report": "r-1"});
+        json!({"ts": "2026-12-01T00:00:02Z", "task": "T1", "event": "done", "report_id": "r-1"});
     let ledger = format!("{OPENED}\n{first}\n{second}\n");
     let replay = replayed(&ledger);
     assert_eq!(replay.keys.len(), 1);

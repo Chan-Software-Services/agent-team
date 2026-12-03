@@ -111,7 +111,7 @@ impl Replay {
         }
         let task = text(value, "task");
         let kind = text(value, "event");
-        if let Some(report) = value.get("report").and_then(Value::as_str) {
+        if let Some(report) = value.get("report_id").and_then(Value::as_str) {
             self.keys
                 .entry(report.to_owned())
                 .or_insert_with(|| answered(task, kind));

@@ -12,6 +12,7 @@
     "Lines from strict_from on must meet their kind's fields; earlier lines are legacy and only need ts, task and event.",
     "Legacy lines keep shapes no kind has now: closes by hand with no lists, and plan-ready, which is not a kind, since a planner's report is done and a plan put to Daniel is asked.",
     "Every line appended by teamd ledger append carries v, its schema version (1), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, and one written after the first chained line is named by team-log --check as written outside the Rust append.",
+    "report_id, on each kind a worker's report appends, is the id of the report teamd appended it from (team mcp's report tool, through the session's outbox) and the key it appended it under, so a report is logged once whatever restart comes between; teamd alone writes it, from step 3.",
     "Applied by teamd ledger append and ledger check, which ledger_append in bin/lib/team.sh, team-ask and team-log call, read by bin/lib/ledger.jq's readers and printed by team-log --help."
   ],
   "strict_from": "2026-10-23T00:00:00Z",
@@ -279,7 +280,10 @@
       }
     },
     "done": {
-      "writer": "team-log",
+      "writer": [
+        "team-log",
+        "teamd"
+      ],
       "inbox": true,
       "about": "a worker's report; an ops session's carries report_chars, its report's length in characters, never its text, and relay, the coordinator's message in Discord that relayed it",
       "required": {
@@ -289,7 +293,11 @@
       "optional": {
         "report": "string",
         "report_chars": "number",
-        "relay": "id"
+        "relay": "id",
+        "report_id": "string"
+      },
+      "field_writers": {
+        "report_id": "teamd"
       },
       "field_when": {
         "report_chars": {
@@ -305,7 +313,10 @@
       }
     },
     "ticket-done": {
-      "writer": "team-log",
+      "writer": [
+        "team-log",
+        "teamd"
+      ],
       "inbox": true,
       "about": "head is the task branch's tip a ticket landed as, which team-next logs through team-log only when it integrated the ticket from its ticket worktree, absent for a ticket built in the task worktree and for one in a ticket worktree not integrated, as while the task branch takes none of its phase (team-tickets reads that one built while the worktree is open); pr is the url of the builder's PR that carried the ticket, logged by team-log --from-message before that pr for each ticket of the PR's phase that is neither done, built nor running and has no box left open (message_carried in bin/lib/messages.jq), its commits the PR's head",
       "required": {
@@ -315,13 +326,18 @@
       "optional": {
         "repo": "string",
         "head": "string",
-        "pr": "string"
+        "pr": "string",
+        "report_id": "string"
+      },
+      "field_writers": {
+        "report_id": "teamd"
       }
     },
     "question": {
       "writer": [
         "team-log",
-        "team-ask"
+        "team-ask",
+        "teamd"
       ],
       "about": "a worker's question; an ops session's carries chars, its length in characters, never its text, and discord_message, the question's first message in the task's thread when team-ask put it to Daniel",
       "required": {
@@ -330,7 +346,11 @@
       "optional": {
         "text": "string",
         "chars": "number",
-        "discord_message": "id"
+        "discord_message": "id",
+        "report_id": "string"
+      },
+      "field_writers": {
+        "report_id": "teamd"
       },
       "field_when": {
         "chars": {
@@ -463,7 +483,8 @@
     "paused": {
       "writer": [
         "team-log",
-        "team-worker"
+        "team-worker",
+        "teamd"
       ],
       "about": "a worker's or the task's work paused; cause: why, a cause bin/lib/lifecycle.json gives paused, which team-log requires of every new line it logs; role and session: the paused worker's, when the line names one; brief: on team-worker's own room refusal (cause room, its role the launch's), the brief the refused launch named; since: when the park began, when it is logged after the fact",
       "required": {
@@ -483,11 +504,18 @@
         "role": "string",
         "session": "string",
         "brief": "string",
-        "since": "string"
+        "since": "string",
+        "report_id": "string"
+      },
+      "field_writers": {
+        "report_id": "teamd"
       }
     },
     "blocked": {
-      "writer": "team-log",
+      "writer": [
+        "team-log",
+        "teamd"
+      ],
       "inbox": true,
       "about": "a worker stopped by an obstacle; it stands until a launch or a resumed id= or all=true ends it, by its cause's rules in bin/lib/lifecycle.json (a worker's block that names its role only at a launch of that role), an old line with no cause as before; cause: why, a cause bin/lib/lifecycle.json gives blocked, task when on names a task, else worker unless given; role and session: the blocked worker's, when the line names one; since: when the park began, when it is logged after the fact",
       "required": {
@@ -501,7 +529,11 @@
         ],
         "role": "string",
         "session": "string",
-        "since": "string"
+        "since": "string",
+        "report_id": "string"
+      },
+      "field_writers": {
+        "report_id": "teamd"
       }
     },
     "denied": {
@@ -509,7 +541,8 @@
         "team-log",
         "denial-log",
         "content-scan",
-        "reply-scan"
+        "reply-scan",
+        "teamd"
       ],
       "about": "a denial the worker went past (a permission rule, a hook, auto mode): what was denied and why, and the way it took when its message names one; it parks nothing and clears nothing, and team-time and team-retro count it as a denial; a denial that stops the work is a blocked; denial-log, every worker's PermissionDenied hook, logs each denial auto mode makes, what the tool's name and why the rule's bracketed label or no verdict, never the tool's input; content-scan and reply-scan, the outbound content scanner's fronts, log each post they refuse on an open task, what the surface (a posting script's name, discord-reply or discord-edit) and why the outcome as the scanner's checks line words it, never the post's text",
       "required": {
@@ -519,7 +552,11 @@
       },
       "optional": {
         "session": "string",
-        "way": "string"
+        "way": "string",
+        "report_id": "string"
+      },
+      "field_writers": {
+        "report_id": "teamd"
       }
     },
     "held": {
@@ -573,11 +610,20 @@
       }
     },
     "pr": {
-      "writer": "team-log",
+      "writer": [
+        "team-log",
+        "teamd"
+      ],
       "inbox": true,
       "required": {
         "url": "string",
         "head": "string"
+      },
+      "optional": {
+        "report_id": "string"
+      },
+      "field_writers": {
+        "report_id": "teamd"
       }
     },
     "review": {
@@ -604,7 +650,10 @@
       }
     },
     "gate-run": {
-      "writer": "team-log",
+      "writer": [
+        "team-log",
+        "teamd"
+      ],
       "about": "one per gate run, at its end: run is the gate's run id, head the commit it ran on, cause why it repeats an earlier run on the same PR, minutes each step's minutes as no-mistakes axi status --run prints them, approved the ids of the parks the builder approved itself in the run, each a kind its brief or the project's review rules name (team-time counts them), absent when it approved none",
       "required": {
         "run": "string",
@@ -627,7 +676,11 @@
           "other"
         ],
         "minutes": "object",
-        "approved": "array"
+        "approved": "array",
+        "report_id": "string"
+      },
+      "field_writers": {
+        "report_id": "teamd"
       }
     },
     "ci": {
@@ -739,17 +792,35 @@
       }
     },
     "branch-renamed": {
-      "writer": "team-log",
+      "writer": [
+        "team-log",
+        "teamd"
+      ],
       "about": "the task's branch in project is branch from now on, as when the gate rewrote the remote branch and the builder carried its commits to a new one; the latest opened, worktree-added or branch-renamed of the project names the task's branch there",
       "required": {
         "project": "string",
         "branch": "string"
+      },
+      "optional": {
+        "report_id": "string"
+      },
+      "field_writers": {
+        "report_id": "teamd"
       }
     },
     "failed": {
-      "writer": "team-log",
+      "writer": [
+        "team-log",
+        "teamd"
+      ],
       "required": {
         "reason": "string"
+      },
+      "optional": {
+        "report_id": "string"
+      },
+      "field_writers": {
+        "report_id": "teamd"
       }
     },
     "retro-schedule": {
@@ -820,12 +891,21 @@
       }
     },
     "injection": {
-      "writer": "team-log",
+      "writer": [
+        "team-log",
+        "teamd"
+      ],
       "about": "outside text that asked role to act: source is where it was (a URL, a path, a command, or <collection>/<_id>), text what it asked, never the personal details it held",
       "required": {
         "role": "string",
         "source": "string",
         "text": "string"
+      },
+      "optional": {
+        "report_id": "string"
+      },
+      "field_writers": {
+        "report_id": "teamd"
       }
     },
     "rehome-failed": {

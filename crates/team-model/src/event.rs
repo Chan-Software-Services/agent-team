@@ -493,6 +493,7 @@ events! {
         report: Option<String> = "report",
         report_chars: Option<Number> = "report_chars",
         relay: Option<DoorRef> = "relay",
+        report_id: Option<String> = "report_id",
         note: Option<String> = "note",
     },
     TicketDone = "ticket-done" {
@@ -501,6 +502,7 @@ events! {
         repo: Option<String> = "repo",
         head: Option<String> = "head",
         pr: Option<String> = "pr",
+        report_id: Option<String> = "report_id",
         note: Option<String> = "note",
     },
     Question = "question" {
@@ -508,6 +510,7 @@ events! {
         text: Option<String> = "text",
         chars: Option<Number> = "chars",
         message: Option<DoorRef> = "discord_message",
+        report_id: Option<String> = "report_id",
         note: Option<String> = "note",
     },
     Asked = "asked" {
@@ -558,6 +561,7 @@ events! {
         session: Option<String> = "session",
         brief: Option<String> = "brief",
         since: Option<String> = "since",
+        report_id: Option<String> = "report_id",
         note: Option<String> = "note",
     },
     Blocked = "blocked" {
@@ -566,6 +570,7 @@ events! {
         role: Option<String> = "role",
         session: Option<String> = "session",
         since: Option<String> = "since",
+        report_id: Option<String> = "report_id",
         note: Option<String> = "note",
     },
     Denied = "denied" {
@@ -574,6 +579,7 @@ events! {
         why: String = "why",
         session: Option<String> = "session",
         way: Option<String> = "way",
+        report_id: Option<String> = "report_id",
         note: Option<String> = "note",
     },
     Held = "held" {
@@ -602,6 +608,7 @@ events! {
     Pr = "pr" {
         url: String = "url",
         head: String = "head",
+        report_id: Option<String> = "report_id",
         note: Option<String> = "note",
     },
     Review = "review" {
@@ -625,6 +632,7 @@ events! {
         cause: Option<GateRunCause> = "cause",
         minutes: Option<Map<String, Value>> = "minutes",
         approved: Option<Vec<Value>> = "approved",
+        report_id: Option<String> = "report_id",
         note: Option<String> = "note",
     },
     Ci = "ci" {
@@ -688,10 +696,12 @@ events! {
     BranchRenamed = "branch-renamed" {
         project: String = "project",
         branch: String = "branch",
+        report_id: Option<String> = "report_id",
         note: Option<String> = "note",
     },
     Failed = "failed" {
         reason: String = "reason",
+        report_id: Option<String> = "report_id",
         note: Option<String> = "note",
     },
     RetroSchedule = "retro-schedule" {
@@ -736,6 +746,7 @@ events! {
         role: String = "role",
         source: String = "source",
         text: String = "text",
+        report_id: Option<String> = "report_id",
         note: Option<String> = "note",
     },
     RehomeFailed = "rehome-failed" {

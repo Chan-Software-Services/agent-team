@@ -22,7 +22,9 @@ const RAN: &str =
     r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"ran","id":"a1","exit":1.50}"#;
 const QUEUED: &str = r#"{"task":"T2","event":"queued","ts":"2026-12-01T00:00:01Z","url":"https://github.com/o/r/pull/1","head":"abc"}"#;
 const REPORTED: &str =
-    r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"thread","report":"r-1"}"#;
+    r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"thread","report_id":"r-1"}"#;
+const REPORT_TEXT: &str =
+    r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"done","role":"reviewer","report":"r-2"}"#;
 
 struct Home {
     _root: TempDir,
@@ -252,6 +254,18 @@ fn a_report_id_in_the_ledger_at_start_is_a_key_already_held() {
         }
     );
     assert_eq!(home.text(), format!("{REPORTED}\n"));
+}
+
+#[test]
+fn a_done_line_s_report_text_is_no_key() {
+    let home = Home::new();
+    fs::write(home.ledger(), format!("{REPORT_TEXT}\n")).expect("the ledger");
+    let mut writer = home.open().expect("the writer");
+    let answer = writer
+        .append(&home.platform, &request("team-merge", QUEUED, Some("r-2")))
+        .expect("the keyed append");
+    assert!(!answer.already);
+    assert_eq!(home.text().lines().count(), 2);
 }
 
 #[test]

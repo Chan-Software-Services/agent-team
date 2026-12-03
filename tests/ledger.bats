@@ -957,7 +957,7 @@ awaiting() {
   append_as team-log "{$at,\"event\":\"branch-renamed\",\"project\":\"proj\"}"
   assert_contains "$output" "branch-renamed needs branch"
   append_as team-open "{$at,\"event\":\"branch-renamed\",\"project\":\"proj\",\"branch\":\"feat/T7-x-fresh\"}"
-  assert_contains "$output" "branch-renamed events are written by team-log, not team-open"
+  assert_contains "$output" "branch-renamed events are written by team-log or teamd, not team-open"
   assert_equal "$(after_opened | wc -l)" "1"
 }
 
