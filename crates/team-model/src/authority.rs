@@ -1,3 +1,6 @@
+use std::fmt;
+
+use crate::error::{Error, Reason};
 use crate::ids::{DoorRef, TaskId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -74,6 +77,101 @@ pub enum Principal {
     },
     Door,
     Engine,
+}
+
+impl fmt::Display for SessionKind {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            SessionKind::Judgment => "judgment",
+            SessionKind::Work => "work",
+            SessionKind::Conversation => "conversation",
+        })
+    }
+}
+
+impl fmt::Display for Principal {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Principal::DanielThroughDoor => formatter.write_str("a door acting for Daniel"),
+            Principal::DanielAtCommandLine => formatter.write_str("Daniel at the command line"),
+            Principal::Session { kind, role, .. } => {
+                let article = if role.starts_with(['a', 'e', 'i', 'o', 'u']) {
+                    "an"
+                } else {
+                    "a"
+                };
+                write!(formatter, "{article} {role}'s {kind} session")
+            }
+            Principal::Door => formatter.write_str("a door"),
+            Principal::Engine => formatter.write_str("the engine"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Verb {
+    Hello,
+    Append,
+    Status,
+    Sessions,
+    ReportShow,
+}
+
+impl Verb {
+    pub const ALL: &[Verb] = &[
+        Verb::Hello,
+        Verb::Append,
+        Verb::Status,
+        Verb::Sessions,
+        Verb::ReportShow,
+    ];
+
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Verb::Hello => "hello",
+            Verb::Append => "append",
+            Verb::Status => "status",
+            Verb::Sessions => "sessions",
+            Verb::ReportShow => "report_show",
+        }
+    }
+}
+
+impl fmt::Display for Verb {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.name())
+    }
+}
+
+const READERS: &[Verb] = &[Verb::Hello, Verb::Status, Verb::Sessions, Verb::ReportShow];
+
+#[must_use]
+pub fn verbs(principal: &Principal) -> &'static [Verb] {
+    match principal {
+        Principal::Engine | Principal::DanielAtCommandLine => Verb::ALL,
+        Principal::Session {
+            kind: SessionKind::Judgment | SessionKind::Conversation,
+            ..
+        } => READERS,
+        Principal::Session {
+            kind: SessionKind::Work,
+            ..
+        }
+        | Principal::DanielThroughDoor
+        | Principal::Door => &[],
+    }
+}
+
+pub fn authorize(principal: &Principal, verb: Verb) -> Result<(), Error> {
+    if verbs(principal).contains(&verb) {
+        Ok(())
+    } else {
+        Err(Error::refused(Reason::VerbNotGranted {
+            principal: principal.clone(),
+            verb,
+        }))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

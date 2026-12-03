@@ -1,0 +1,311 @@
+{
+  "generated": "by team-api's wire types (crates/team-api); edit them, then run teamd generate api-schema > crates/team-api/api-v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "api": 1,
+  "verbs": {
+    "hello": {
+      "method": "GET",
+      "path": "/v1/hello",
+      "answer": {
+        "$ref": "#/$defs/Hello"
+      }
+    },
+    "append": {
+      "method": "POST",
+      "path": "/v1/ledger/append",
+      "request": {
+        "$ref": "#/$defs/AppendRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/AppendAnswer"
+      }
+    },
+    "status": {
+      "method": "GET",
+      "path": "/v1/status",
+      "answer": {
+        "$ref": "#/$defs/Status"
+      }
+    },
+    "sessions": {
+      "method": "GET",
+      "path": "/v1/sessions"
+    },
+    "report_show": {
+      "method": "GET",
+      "path": "/v1/reports/{task}/{id}"
+    }
+  },
+  "error": {
+    "$ref": "#/$defs/ErrorEnvelope"
+  },
+  "$defs": {
+    "Hello": {
+      "type": "object",
+      "properties": {
+        "api": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "team_home": {
+          "type": "string"
+        },
+        "machine": {
+          "type": "string"
+        },
+        "pid": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "api",
+        "team_home",
+        "machine",
+        "pid",
+        "started_at",
+        "version"
+      ]
+    },
+    "AppendRequest": {
+      "type": "object",
+      "properties": {
+        "writer": {
+          "type": "string"
+        },
+        "event": true,
+        "wait_seconds": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "default": null
+        },
+        "key": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "writer",
+        "event"
+      ]
+    },
+    "AppendAnswer": {
+      "type": "object",
+      "properties": {
+        "push": {
+          "type": "boolean"
+        },
+        "inbox": {
+          "type": "boolean"
+        },
+        "task": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "already": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "push",
+        "inbox",
+        "task",
+        "kind",
+        "warnings",
+        "already"
+      ]
+    },
+    "Status": {
+      "type": "object",
+      "properties": {
+        "serving": {
+          "type": "boolean"
+        },
+        "fenced": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fenced"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ledger": {
+          "$ref": "#/$defs/LedgerStatus"
+        },
+        "replay": {
+          "$ref": "#/$defs/ReplayStatus"
+        },
+        "effects": {
+          "$ref": "#/$defs/EffectsStatus"
+        },
+        "schedule": {
+          "$ref": "#/$defs/ScheduleStatus"
+        },
+        "started_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "serving",
+        "ledger",
+        "replay",
+        "effects",
+        "schedule",
+        "started_at"
+      ]
+    },
+    "Fenced": {
+      "type": "object",
+      "properties": {
+        "since": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "since"
+      ]
+    },
+    "LedgerStatus": {
+      "type": "object",
+      "properties": {
+        "lines": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "chain_head": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "lines"
+      ]
+    },
+    "ReplayStatus": {
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "bad": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "versions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          }
+        }
+      },
+      "required": [
+        "total",
+        "bad",
+        "versions"
+      ]
+    },
+    "EffectsStatus": {
+      "type": "object",
+      "properties": {
+        "standing": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "standing"
+      ]
+    },
+    "ScheduleStatus": {
+      "type": "object",
+      "properties": {
+        "last_run": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "last_exit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        }
+      }
+    },
+    "ErrorEnvelope": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/ErrorBody"
+        }
+      },
+      "required": [
+        "error"
+      ]
+    },
+    "ErrorBody": {
+      "type": "object",
+      "properties": {
+        "class": {
+          "$ref": "#/$defs/ErrorClass"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "class",
+        "reason",
+        "message"
+      ]
+    },
+    "ErrorClass": {
+      "type": "string",
+      "enum": [
+        "refused",
+        "conflict",
+        "unavailable",
+        "bug"
+      ]
+    }
+  }
+}

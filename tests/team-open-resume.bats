@@ -313,13 +313,16 @@ restored_from() {
   open_elsewhere home feat work
   run_bin -0 team-open --task T2 home feature feat other "Other work"
   # At level none a room check would refuse; none runs, so team-capacity keeps no state at all.
+  # The test's teamd serve, whose instance lock is there too, is stopped first, and the next append
+  # starts another, whose lock is the one name left.
+  teamd_test_stop
   rm -rf "${HOME:?}/.local/state/agent-team"
   jq -cn '{ts: (now | floor | todate), mode: "manual", level: "none", by: "Daniel", machine: "home-pc"}' >>"$TEAM_HOME/level.jsonl"
   run_bin -0 --separate-stderr team-open --task T1 --resume home
   assert_equal "$stderr" ""
   assert_equal "$(jq -r .worktree <<<"$output")" "${home_slots[1]}"
   assert_equal "$(git -C "${home_slots[1]:?}" rev-parse --abbrev-ref HEAD)" "$branch"
-  [[ ! -e $HOME/.local/state/agent-team ]]
+  assert_equal "$(state_but_teamd)" ""
 }
 
 @test "a recorded on-demand worktree that is free here is made again at its path, before a free listed slot" {

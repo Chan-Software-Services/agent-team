@@ -350,7 +350,9 @@ proj_worktrees() {
 # is the code checkout team-merge runs from. PR #5's head is a real commit on origin's
 # feat/T14-tooling, and gh pr merge merges it on origin with a merge commit that GitHub then names
 # as PR #5's. cargo is the logging stub, building target/release/teamd in the directory it runs
-# in, or failing as a build that does not compile once $STUB_FIXTURES/cargo-fails exists.
+# in, or failing as a build that does not compile once $STUB_FIXTURES/cargo-fails exists, and
+# fencing the machine as it builds once $STUB_FIXTURES/fence-at-build exists. The OS is Linux and
+# systemctl the sandbox's fake systemd (fake_service_managers), for teamd service ensure.
 merging_the_code() {
   local pr_clone=$BATS_TEST_TMPDIR/pr start=$BATS_TEST_TMPDIR/start
   export PROJ_ORIGIN=$BATS_TEST_TMPDIR/origin/proj.git
@@ -386,8 +388,15 @@ m=$(git -C "$clone" rev-parse HEAD)
 jq --arg m "$m" '.state = "MERGED" | .mergeCommit = {oid: $m}' "$GH_DIR/pr.json" >"$GH_DIR/pr.next"
 mv "$GH_DIR/pr.next" "$GH_DIR/pr.json"
 SH
+  stub_command uname
+  stub_reply uname Linux
+  fake_service_managers
   stub_command cargo
   stub_script cargo <<'SH'
+if [[ -e $STUB_FIXTURES/fence-at-build ]]; then
+  mkdir -p "$HOME/.local/state/agent-team"
+  echo '{"since": "2026-12-01T00:00:00Z", "holder": "box-2", "epoch": 4}' >"$HOME/.local/state/agent-team/fenced"
+fi
 if [[ -e $STUB_FIXTURES/cargo-fails ]]; then
   echo "error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error" >&2
   exit 101

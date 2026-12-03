@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# The team every test runs, as TEAM_CLI (tests/helpers/common.bash's sandbox): the run's prebuilt
+# binary, TEAM_CLI_FOR_TESTS, run with the arguments given. For team status, which asks the running
+# teamd serve of TEAM_HOME, it first starts the test's own service when none serves that home, as
+# teamd-for-tests does for an append, and runs with the test's stubs off PATH
+# (tests/helpers/teamd-start.bash says how); a help request starts nothing. A test of team status
+# with no service runs TEAM_CLI_FOR_TESTS itself.
+# team-for-tests <team arguments>
+set -euo pipefail
+
+team=${TEAM_CLI_FOR_TESTS:?team-for-tests: TEAM_CLI_FOR_TESTS names no team}
+if [[ ${1:-} != status ]]; then
+  exec "$team" "$@"
+fi
+for word in "$@"; do
+  if [[ $word == -h || $word == --help || $word == --help=* ]]; then exec "$team" "$@"; fi
+done
+source "$(dirname "${BASH_SOURCE[0]}")/teamd-start.bash"
+teamd_test_start "${TEAMD_FOR_TESTS:?team-for-tests: TEAMD_FOR_TESTS names no teamd}"
+exec "$team" "$@"

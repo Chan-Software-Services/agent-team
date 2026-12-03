@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# A teamd for tests/fold-check.bats: it runs FOLD_TEAMD, the suite's teamd, with every call's
+# arguments, but rewrites teamd ledger replay-check's answer as FOLD_REWRITE says: differ changes
+# the first break's problem, plan adds a plan break on line 1, which breaks no other table, and
+# fail exits 1 with no output.
+set -euo pipefail
+
+if [[ ${1-} != ledger || ${2-} != replay-check ]]; then
+  exec "${FOLD_TEAMD:?}" "$@"
+fi
+case ${FOLD_REWRITE:?} in
+  differ) filter='.bad[0].problems[0] = "a problem teamd never names"' ;;
+  plan) filter='.bad += [{line: 1, machine: "plan", problems: ["a plan break"]}]' ;;
+  fail) exit 1 ;;
+  *) exit 2 ;;
+esac
+"${FOLD_TEAMD:?}" "$@" | jq -c "$filter"

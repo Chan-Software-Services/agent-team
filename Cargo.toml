@@ -25,6 +25,15 @@ jiff = { version = "1.0.3", default-features = false, features = ["std", "tz-sys
 clap = { version = "4.6.10", features = ["derive"] }
 proptest = "1.12.0"
 tempfile = "3.27.0"
+tokio = { version = "1.54.1", features = ["rt", "net", "io-util", "time", "sync", "signal", "macros"] }
+hyper = { version = "1.13.0", features = ["http1", "server", "client"] }
+hyper-util = { version = "0.1.21", features = ["tokio"] }
+http-body-util = "0.1.5"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std"] }
+tracing-appender = "0.2.5"
+schemars = { version = "1.2.3", features = ["derive"] }
+rustix = { version = "1.1.6", features = ["net", "process"] }
 
 # The lints every crate takes with `[lints] workspace = true`: a closed set with every case handled
 # and no panic outside a test. tests/run rust turns every warning into an error (-D warnings).

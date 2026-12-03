@@ -1,0 +1,108 @@
+use std::time::Duration;
+
+use harness_claude_code::verbs::ClaudeCode;
+use serde::{Serialize, Serializer};
+use serde_json::Value;
+use team_harness::harness::Harness;
+use team_harness::listing::{Activity, SessionListing};
+use team_model::error::{Error, Reason};
+
+use crate::{Streams, json_line, output_failed, say, stdin_text};
+
+const ON_STDIN: &str = "on stdin";
+
+struct Found(Vec<(String, Activity)>);
+
+impl Found {
+    fn note(&mut self, session_id: String, activity: Activity) {
+        match self.0.iter_mut().find(|(known, _)| *known == session_id) {
+            Some((_, known)) => *known = activity,
+            None => self.0.push((session_id, activity)),
+        }
+    }
+}
+
+impl Serialize for Found {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(
+            self.0
+                .iter()
+                .map(|(session_id, activity)| (session_id, activity)),
+        )
+    }
+}
+
+fn adapter(os: &str) -> Result<ClaudeCode, Error> {
+    if os == "linux" {
+        linux()
+    } else {
+        Err(Error::unavailable(Reason::NoPlatformAdapter(os.to_owned())))
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn linux() -> Result<ClaudeCode, Error> {
+    use std::os::unix::fs::MetadataExt;
+    use std::path::Path;
+
+    use harness_claude_code::verbs::Places;
+    use team_model::error::FileAction;
+    use team_platform::files::unavailable;
+    use team_platform_linux::LinuxPlatform;
+
+    let platform = LinuxPlatform::from_process()?;
+    let process = Path::new("/proc/self");
+    let uid = std::fs::metadata(process)
+        .map_err(|error| unavailable(FileAction::Read, process, &error))?
+        .uid();
+    let places = Places::of(platform.environment(), uid);
+    Ok(ClaudeCode::new(Box::new(platform), places))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn linux() -> Result<ClaudeCode, Error> {
+    Err(Error::unavailable(Reason::NoPlatformAdapter(
+        std::env::consts::OS.to_owned(),
+    )))
+}
+
+fn session_list(text: &str) -> Result<Vec<Value>, Error> {
+    let value: Value = serde_json::from_str(text).map_err(|error| {
+        Error::refused(Reason::SessionListNotJson {
+            from: ON_STDIN.to_owned(),
+            cause: error.to_string(),
+        })
+    })?;
+    match value {
+        Value::Array(sessions) => Ok(sessions),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Object(_) => {
+            Err(Error::refused(Reason::SessionListNotArray(
+                ON_STDIN.to_owned(),
+            )))
+        }
+    }
+}
+
+pub fn activity(os: &str, parse_after: Duration, streams: &mut Streams<'_>) -> Result<(), Error> {
+    let harness = adapter(os)?;
+    let sessions = session_list(&stdin_text(streams.stdin)?)?;
+    let mut found = Found(Vec::new());
+    for session in sessions.iter().filter_map(SessionListing::from_value) {
+        if let Some(activity) = harness.read_transcript(&session, parse_after, None)?
+            && let Some(session_id) = session.session_id
+        {
+            found.note(session_id, activity);
+        }
+    }
+    say(streams.stdout, &json_line(&found))
+}
+
+pub fn list(os: &str, all: bool, streams: &mut Streams<'_>) -> Result<(), Error> {
+    let sessions = adapter(os)?.list(all, None)?;
+    say(streams.stdout, &json_line(&sessions))
+}
+
+pub fn logs(os: &str, id: &str, streams: &mut Streams<'_>) -> Result<(), Error> {
+    let text = adapter(os)?.logs(id, None)?;
+    write!(streams.stdout, "{text}").map_err(|error| output_failed(&error))
+}

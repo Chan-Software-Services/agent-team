@@ -1,0 +1,192 @@
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a failed expectation is the test's report"
+)]
+
+mod common;
+
+use std::fs::{self, File};
+use std::io::Read;
+use std::os::unix::net::UnixListener;
+use std::path::{Path, PathBuf};
+use std::thread::{self, JoinHandle};
+
+use harness_claude_code::verbs::ClaudeCode;
+use serde_json::{Value, json};
+use team_harness::contract::Subject;
+use team_harness::fake::{ScriptedCall, ScriptedTranscript};
+use team_harness::listing::SessionListing;
+
+const STUB: &str = r#"#!/bin/bash
+set -euo pipefail
+store='@STATE@'
+mkdir -p "$store/sessions" "$store/logs"
+unknown() { echo "No session found with id $1" >&2; exit 1; }
+row() {
+  local id=$1 name state pid session_id started
+  { read -r name; read -r state; read -r pid; read -r session_id; read -r started; } < "$store/sessions/$id"
+  local live=""
+  [ -n "$pid" ] && live=",\"pid\":$pid"
+  printf '{"id":"%s","name":"%s","state":"%s","sessionId":"%s","startedAt":%s%s,"kind":"bg"}' \
+    "$id" "$name" "$state" "$session_id" "$started" "$live"
+}
+case "$1" in
+  --bg)
+    shift
+    name="" prompt="" prompted=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --name) name=$2; shift 2 ;;
+        *) prompt=$1; prompted=1; shift ;;
+      esac
+    done
+    count=$(cat "$store/count" 2>/dev/null || echo 0)
+    echo $((count + 1)) > "$store/count"
+    id=$(printf '%08x' $((0x4d5e6f70 + count)))
+    printf '%s\n' "$name" running $((40000 + count)) "$id-0000-4000-8000-000000000000" "$(($(date +%s) * 1000))" \
+      > "$store/sessions/$id"
+    echo "Started background session $id ($name). Attach with: claude attach $id"
+    [ -n "$prompted" ] && [ -n "$prompt" ] || echo "The session is waiting: send a prompt to start it."
+    ;;
+  agents)
+    printf '['
+    comma=""
+    for file in "$store"/sessions/*; do
+      [ -e "$file" ] || continue
+      id=${file##*/}
+      if [ "${2:-}" = --json ] && [ "${3:-}" != --all ] && [ "$(sed -n 2p "$file")" = stopped ]; then continue; fi
+      printf '%s' "$comma"; row "$id"; comma=,
+    done
+    printf ']\n'
+    ;;
+  stop)
+    [ -e "$store/sessions/$2" ] || unknown "$2"
+    sed -e '2s/.*/stopped/' -e '3s/.*//' "$store/sessions/$2" > "$store/sessions/$2.next"
+    mv "$store/sessions/$2.next" "$store/sessions/$2"
+    ;;
+  rm)
+    [ -e "$store/sessions/$2" ] || unknown "$2"
+    rm "$store/sessions/$2"
+    ;;
+  logs)
+    [ -e "$store/sessions/$2" ] || unknown "$2"
+    cat "$store/logs/$2" 2>/dev/null || true
+    ;;
+  *) echo "unknown command $1" >&2; exit 2 ;;
+esac
+"#;
+
+struct ClaudeCodeStub;
+
+fn tool_use(call: &ScriptedCall) -> Value {
+    let mut part = json!({"type": "tool_use", "id": call.id, "name": call.tool});
+    if let Some(command) = &call.command {
+        part["input"] = json!({"command": command, "description": "a call"});
+    }
+    json!({
+        "type": "assistant",
+        "timestamp": call.since,
+        "message": {"role": "assistant", "content": [part]},
+    })
+}
+
+fn tool_result(call: &ScriptedCall) -> Value {
+    let mut line = json!({
+        "type": "user",
+        "message": {
+            "role": "user",
+            "content": [{"type": "tool_result", "tool_use_id": call.id, "content": "done"}],
+        },
+    });
+    if call.background {
+        line["toolUseResult"] = json!({"backgroundTaskId": "b7"});
+    }
+    line
+}
+
+fn write_lines(path: &Path, lines: &[Value]) {
+    let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+    fs::write(path, text).expect("the transcript");
+}
+
+impl Subject for ClaudeCodeStub {
+    type Harness = ClaudeCode;
+    type Inbox = JoinHandle<Vec<u8>>;
+
+    fn harness(root: &Path) -> ClaudeCode {
+        let state = root.join("state");
+        common::claude_code(root, &STUB.replace("@STATE@", &state.display().to_string()))
+    }
+
+    fn script_logs(_harness: &ClaudeCode, root: &Path, id: &str, text: &str) {
+        let logs = root.join("state").join("logs");
+        fs::create_dir_all(&logs).expect("the logs directory");
+        fs::write(logs.join(id), text).expect("the log");
+    }
+
+    fn script_transcript(
+        harness: &ClaudeCode,
+        _root: &Path,
+        session: &SessionListing,
+        transcript: &ScriptedTranscript,
+    ) {
+        let session_id = session.session_id.as_deref().expect("a session id");
+        let project = harness.places().projects.join("-home-w");
+        let subagents = project.join(session_id).join("subagents");
+        fs::create_dir_all(&subagents).expect("the subagents directory");
+        let (mut own, mut theirs) = (Vec::new(), Vec::new());
+        for call in &transcript.calls {
+            let lines = if call.subagent { &mut theirs } else { &mut own };
+            lines.push(tool_use(call));
+            if call.ended || call.background {
+                lines.push(tool_result(call));
+            }
+        }
+        let paths: [PathBuf; 2] = [
+            project.join(format!("{session_id}.jsonl")),
+            subagents.join("agent-a1.jsonl"),
+        ];
+        write_lines(&paths[0], &own);
+        write_lines(&paths[1], &theirs);
+        for path in paths {
+            File::options()
+                .write(true)
+                .open(&path)
+                .and_then(|file| file.set_modified(transcript.written))
+                .expect("the transcript's time");
+        }
+    }
+
+    fn listen(harness: &ClaudeCode, _root: &Path, session: &SessionListing) -> JoinHandle<Vec<u8>> {
+        let sockets = &harness.places().sockets;
+        fs::create_dir_all(sockets).expect("the sockets directory");
+        let pid = session.pid.expect("a live session's pid");
+        let listener =
+            UnixListener::bind(sockets.join(format!("{pid}.sock"))).expect("the session's socket");
+        thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("the sender");
+            let mut bytes = Vec::new();
+            stream.read_to_end(&mut bytes).expect("the sent bytes");
+            bytes
+        })
+    }
+
+    fn received(_harness: &ClaudeCode, inbox: JoinHandle<Vec<u8>>) -> Vec<String> {
+        let bytes = inbox.join().expect("the listener");
+        let text = String::from_utf8(bytes).expect("UTF-8 lines");
+        text.lines()
+            .map(|line| {
+                let message: Value = serde_json::from_str(line).expect("a JSON line");
+                assert_eq!(message["type"], "user");
+                assert_eq!(message["message"]["role"], "user");
+                message["message"]["content"]
+                    .as_str()
+                    .expect("the content as text")
+                    .to_owned()
+            })
+            .collect()
+    }
+}
+
+team_harness::contract_suite!(ClaudeCodeStub);

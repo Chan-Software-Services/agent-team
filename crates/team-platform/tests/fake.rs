@@ -1,10 +1,24 @@
 use std::ffi::OsString;
-use std::path::Path;
+use std::os::unix::process::ExitStatusExt;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use team_model::error::{Class, Reason};
 use team_platform::fake::{FakePlatform, Operation};
-use team_platform::{Environment, Platform};
+use team_platform::{
+    Environment, Peer, Platform, ProcessSpec, ServiceSpec, ServiceStatus, Signal, Stdio,
+};
+
+fn spec(name: &str) -> ServiceSpec {
+    ServiceSpec {
+        name: name.to_owned(),
+        description: "a fake service".to_owned(),
+        program: PathBuf::from("/usr/bin/teamd"),
+        args: vec!["run".to_owned()],
+        environment: vec![("TEAM_HOME".to_owned(), "/srv/team".to_owned())],
+        working_directory: None,
+    }
+}
 
 #[test]
 fn the_fake_records_each_operation() {
@@ -28,6 +42,35 @@ fn the_fake_records_each_operation() {
         fake.temp_dir(),
     );
     let _ = fake.capabilities();
+    let service = spec("teamd");
+    fake.service_install(&service).expect("an install");
+    fake.service_start("teamd").expect("a start");
+    fake.service_restart("teamd").expect("a restart");
+    fake.service_stop("teamd").expect("a stop");
+    fake.service_status("teamd").expect("a status");
+    fake.service_uninstall("teamd").expect("an uninstall");
+    let socket = root.path().join("teamd.sock");
+    let listener = fake.listen(&socket).expect("a listener");
+    drop(listener);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .build()
+        .expect("a runtime");
+    let entered = runtime.enter();
+    let (near, far) = fake.socket_pair().expect("a socket pair");
+    fake.peer(&near).expect("a peer");
+    drop((near, far, entered));
+    let program = PathBuf::from("/usr/bin/heartbeat");
+    fake.script_exit(&program, 0);
+    let process = ProcessSpec::new(&program);
+    let mut child = fake.spawn(&process).expect("a spawn");
+    let pid = child.id();
+    fake.signal(&child, Signal::Terminate).expect("a signal");
+    fake.wait(&mut child, Duration::ZERO).expect("a wait");
+    fake.reap(child).expect("a reap");
+    let watched = vec![file.clone()];
+    fake.watch(&watched, Duration::from_secs(2))
+        .expect("a watch");
     assert_eq!(
         fake.operations(),
         vec![
@@ -52,7 +95,178 @@ fn the_fake_records_each_operation() {
             Operation::RuntimeDir,
             Operation::TempDir,
             Operation::Capabilities,
+            Operation::ServiceInstall { spec: service },
+            Operation::ServiceStart {
+                name: "teamd".to_owned()
+            },
+            Operation::ServiceRestart {
+                name: "teamd".to_owned()
+            },
+            Operation::ServiceStop {
+                name: "teamd".to_owned()
+            },
+            Operation::ServiceStatus {
+                name: "teamd".to_owned()
+            },
+            Operation::ServiceUninstall {
+                name: "teamd".to_owned()
+            },
+            Operation::Listen { path: socket },
+            Operation::Peer,
+            Operation::Spawn { spec: process },
+            Operation::Signal {
+                pid,
+                signal: Signal::Terminate
+            },
+            Operation::Wait {
+                pid,
+                timeout: Duration::ZERO
+            },
+            Operation::Reap { pid },
+            Operation::Watch {
+                paths: watched,
+                interval: Duration::from_secs(2)
+            },
         ]
+    );
+}
+
+#[test]
+fn the_fake_plays_a_scripted_exit_and_records_each_spawn() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let fake = FakePlatform::new(root.path()).expect("the fake");
+    let program = PathBuf::from("/usr/bin/heartbeat");
+    fake.script_exit(&program, 3);
+    let first = ProcessSpec::new(&program).args(["--once"]);
+    let second = ProcessSpec::new(&program);
+    let mut child = fake.spawn(&first).expect("the first spawn");
+    assert_eq!(child.group(), None, "a scripted child has no group");
+    let status = fake
+        .wait(&mut child, Duration::ZERO)
+        .expect("a wait")
+        .expect("a scripted child has exited");
+    assert_eq!(status.code(), Some(3));
+    let first_pid = child.id();
+    assert_eq!(fake.reap(child).expect("a reap").code(), Some(3));
+    let other = fake.spawn(&second).expect("the second spawn");
+    assert_ne!(other.id(), first_pid, "each spawn gets its own pid");
+    fake.signal(&other, Signal::Kill)
+        .expect("signalling an exited child does nothing");
+    assert_eq!(
+        fake.processes(),
+        vec![(first_pid, first), (other.id(), second)]
+    );
+    assert!(
+        fake.reap(other).expect("a reap").signal().is_none(),
+        "a scripted exit is not a signal"
+    );
+}
+
+#[test]
+fn the_fake_keeps_a_service_table() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let fake = FakePlatform::new(root.path()).expect("the fake");
+    let service = spec("teamd");
+    fake.service_install(&service).expect("an install");
+    fake.service_start("teamd").expect("a start");
+    let started = fake.service_status("teamd").expect("a status");
+    assert!(started.installed && started.active);
+    let first_pid = started.main_pid.expect("a started service has a pid");
+    assert!(started.since.is_some());
+    fake.service_install(&spec("teamd")).expect("a reinstall");
+    assert_eq!(
+        fake.service_status("teamd").expect("a status"),
+        started,
+        "a reinstall leaves a running service running"
+    );
+    fake.service_restart("teamd").expect("a restart");
+    let restarted = fake.service_status("teamd").expect("a status");
+    assert_ne!(
+        restarted.main_pid,
+        Some(first_pid),
+        "a restart gives a new pid"
+    );
+    assert_eq!(fake.services()["teamd"].spec, service);
+    fake.service_stop("teamd").expect("a stop");
+    assert_eq!(
+        fake.service_status("teamd").expect("a status"),
+        ServiceStatus {
+            installed: true,
+            ..ServiceStatus::NOT_INSTALLED
+        }
+    );
+    fake.service_uninstall("teamd").expect("an uninstall");
+    assert!(fake.services().is_empty());
+    let refused = fake
+        .service_install(&spec("../teamd"))
+        .expect_err("a name with a slash");
+    assert_eq!(
+        refused.reason,
+        Reason::InvalidServiceName("../teamd".to_owned())
+    );
+}
+
+#[test]
+fn the_fake_answers_a_test_set_peer_on_its_socket_pair() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let fake = FakePlatform::new(root.path()).expect("the fake");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .build()
+        .expect("a runtime");
+    runtime.block_on(async {
+        let (near, _far) = fake.socket_pair().expect("a socket pair");
+        let own = fake.peer(&near).expect("the real peer");
+        assert_eq!(own.pid, Some(std::process::id()));
+        let set = Peer {
+            uid: 4242,
+            gid: 4343,
+            pid: Some(4444),
+        };
+        fake.set_peer(Some(set));
+        assert_eq!(fake.peer(&near).expect("the set peer"), set);
+        fake.set_peer(None);
+        assert_eq!(fake.peer(&near).expect("the real peer again"), own);
+    });
+}
+
+#[test]
+fn the_fake_refuses_a_socket_watch_or_spawn_path_outside_its_root() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let fake = FakePlatform::new(root.path()).expect("the fake");
+    let outside = tempfile::tempdir().expect("another temporary directory");
+    let path = outside.path().join("teamd.sock");
+    let expected = Reason::OutsideFakeRoot {
+        path: path.clone(),
+        root: root.path().to_path_buf(),
+    };
+    let directory = ProcessSpec {
+        directory: Some(path.clone()),
+        ..ProcessSpec::new("/bin/true")
+    };
+    let output = ProcessSpec {
+        stdout: Stdio::File(path.clone()),
+        ..ProcessSpec::new("/bin/true")
+    };
+    let refusals = [
+        fake.listen(&path).map(drop).expect_err("a listen"),
+        fake.watch(std::slice::from_ref(&path), Duration::from_secs(1))
+            .map(drop)
+            .expect_err("a watch"),
+        fake.spawn(&directory).map(drop).expect_err("a directory"),
+        fake.spawn(&output).map(drop).expect_err("an output file"),
+    ];
+    for refused in refusals {
+        assert_eq!(refused.class, Class::Refused);
+        assert_eq!(refused.reason, expected);
+    }
+    assert!(fake.processes().is_empty(), "no refused spawn ran");
+    assert!(
+        std::fs::read_dir(outside.path())
+            .expect("the outside directory")
+            .next()
+            .is_none(),
+        "nothing was made outside the root"
     );
 }
 
