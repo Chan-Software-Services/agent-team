@@ -612,6 +612,7 @@ events! {
         findings: Option<Map<String, Value>> = "findings",
         change: Option<Vec<u64>> = "change",
         before: Option<Vec<u64>> = "before",
+        design: Option<Vec<u64>> = "design",
         guarded: Option<Vec<Value>> = "guarded",
         widening: Option<Vec<u64>> = "widening",
         memory: Option<String> = "memory",
