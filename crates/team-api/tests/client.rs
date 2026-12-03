@@ -10,8 +10,8 @@ use hyper::{Request, Response};
 use hyper_util::rt::TokioIo;
 use team_api::client::Client;
 use team_api::wire::{
-    API_VERSION, AppendAnswer, AppendRequest, EffectsStatus, ErrorEnvelope, Hello, LedgerStatus,
-    ReplayStatus, ScheduleStatus, Status, socket_path,
+    API_VERSION, Activity, AppendAnswer, AppendRequest, EffectsStatus, ErrorEnvelope, Hello,
+    LedgerStatus, NamedSession, ReplayStatus, ScheduleStatus, SessionsAnswer, Status, socket_path,
 };
 use team_model::error::{Class, Error, Reason};
 
@@ -69,6 +69,21 @@ fn status() -> Status {
             last_exit: None,
         },
         started_at: "2026-12-02T10:00:00Z".to_owned(),
+    }
+}
+
+fn sessions() -> SessionsAnswer {
+    let named = |name: &str| NamedSession {
+        name: name.to_owned(),
+        session: None,
+        activity: Activity::Gone,
+        quiet: None,
+        running: None,
+    };
+    SessionsAnswer {
+        sessions: Vec::new(),
+        coordinator: named("coordinator"),
+        assistant: named("assistant"),
     }
 }
 
@@ -136,6 +151,7 @@ fn healthy(method: &str, path: &str, body: &str, home: &Path) -> (u16, String) {
     match (method, path) {
         ("GET", "/v1/hello") => (200, json(&hello_for(home))),
         ("GET", "/v1/status") => (200, json(&status())),
+        ("GET", "/v1/sessions") => (200, json(&sessions())),
         ("POST", "/v1/ledger/append") => {
             let request: AppendRequest = serde_json::from_str(body).expect("request");
             (
@@ -155,7 +171,7 @@ fn healthy(method: &str, path: &str, body: &str, home: &Path) -> (u16, String) {
 }
 
 #[test]
-fn connect_reads_hello_and_status_reads_the_services_answer() {
+fn connect_reads_hello_and_status_and_sessions_read_the_services_answers() {
     let fixture = fixture();
     serve(&fixture, healthy);
 
@@ -166,6 +182,7 @@ fn connect_reads_hello_and_status_reads_the_services_answer() {
         &hello_for(&fixture.home.canonicalize().expect("canonical"))
     );
     assert_eq!(client.status(), Ok(status()));
+    assert_eq!(client.sessions(), Ok(sessions()));
     let seen: Vec<(String, String)> = fixture
         .seen
         .lock()
@@ -175,8 +192,12 @@ fn connect_reads_hello_and_status_reads_the_services_answer() {
         .collect();
     assert_eq!(
         seen,
-        [("GET", "/v1/hello"), ("GET", "/v1/status")]
-            .map(|(method, path)| (method.to_owned(), path.to_owned()))
+        [
+            ("GET", "/v1/hello"),
+            ("GET", "/v1/status"),
+            ("GET", "/v1/sessions")
+        ]
+        .map(|(method, path)| (method.to_owned(), path.to_owned()))
     );
 }
 

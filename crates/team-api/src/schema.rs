@@ -4,7 +4,9 @@ use serde_json::{Map, Value};
 use team_model::authority::Verb;
 
 use crate::verbs::route;
-use crate::wire::{API_VERSION, AppendAnswer, AppendRequest, ErrorEnvelope, Hello, Status};
+use crate::wire::{
+    API_VERSION, AppendAnswer, AppendRequest, ErrorEnvelope, Hello, SessionsAnswer, Status,
+};
 
 pub const SCHEMA_FILE: &str = "crates/team-api/api-v1.schema.json";
 
@@ -57,7 +59,11 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
             Some(generator.subschema_for::<AppendAnswer>().to_value()),
         ),
         Verb::Status => (None, Some(generator.subschema_for::<Status>().to_value())),
-        Verb::Sessions | Verb::ReportShow => (None, None),
+        Verb::Sessions => (
+            None,
+            Some(generator.subschema_for::<SessionsAnswer>().to_value()),
+        ),
+        Verb::ReportShow => (None, None),
     }
 }
 

@@ -13,7 +13,8 @@ use tokio::runtime::Runtime;
 
 use crate::verbs::{Method, Target};
 use crate::wire::{
-    AppendAnswer, AppendRequest, ErrorEnvelope, Hello, Status, canonical_home, socket_path,
+    AppendAnswer, AppendRequest, ErrorEnvelope, Hello, SessionsAnswer, Status, canonical_home,
+    socket_path,
 };
 
 const ANSWER_WAIT: Duration = Duration::from_secs(30);
@@ -62,6 +63,10 @@ impl Client {
 
     pub fn status(&self) -> Result<Status, Error> {
         self.call(&Target::Status, None, ANSWER_WAIT)
+    }
+
+    pub fn sessions(&self) -> Result<SessionsAnswer, Error> {
+        self.call(&Target::Sessions, None, ANSWER_WAIT)
     }
 
     pub fn append(&self, request: &AppendRequest) -> Result<AppendAnswer, Error> {

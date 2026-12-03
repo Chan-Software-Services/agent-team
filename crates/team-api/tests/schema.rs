@@ -85,6 +85,10 @@ fn each_request_and_answer_names_its_type_and_every_named_type_is_defined() {
         json!({"$ref": "#/$defs/AppendAnswer"})
     );
     assert_eq!(verbs["status"]["answer"], json!({"$ref": "#/$defs/Status"}));
+    assert_eq!(
+        verbs["sessions"]["answer"],
+        json!({"$ref": "#/$defs/SessionsAnswer"})
+    );
     assert_eq!(schema["error"], json!({"$ref": "#/$defs/ErrorEnvelope"}));
     let text = api_schema_json();
     for name in keys(&schema["$defs"]) {
@@ -106,6 +110,14 @@ fn each_request_and_answer_names_its_type_and_every_named_type_is_defined() {
     assert_eq!(
         schema["$defs"]["ErrorClass"]["enum"],
         json!(["refused", "conflict", "unavailable", "bug"])
+    );
+    assert_eq!(
+        schema["$defs"]["Activity"]["enum"],
+        json!(["busy", "idle", "stalled", "waiting-on-permission", "gone"])
+    );
+    assert_eq!(
+        schema["$defs"]["Life"]["enum"],
+        json!(["launched", "resumed", "stowed", "ended"])
     );
 }
 

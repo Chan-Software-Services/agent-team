@@ -29,7 +29,10 @@
     },
     "sessions": {
       "method": "GET",
-      "path": "/v1/sessions"
+      "path": "/v1/sessions",
+      "answer": {
+        "$ref": "#/$defs/SessionsAnswer"
+      }
     },
     "report_show": {
       "method": "GET",
@@ -267,6 +270,197 @@
           "format": "int32"
         }
       }
+    },
+    "SessionsAnswer": {
+      "type": "object",
+      "properties": {
+        "sessions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SessionRow"
+          }
+        },
+        "coordinator": {
+          "$ref": "#/$defs/NamedSession"
+        },
+        "assistant": {
+          "$ref": "#/$defs/NamedSession"
+        }
+      },
+      "required": [
+        "sessions",
+        "coordinator",
+        "assistant"
+      ]
+    },
+    "SessionRow": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "ticket": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "worktree": {
+          "type": "string"
+        },
+        "life": {
+          "$ref": "#/$defs/Life"
+        },
+        "activity": {
+          "$ref": "#/$defs/Activity"
+        },
+        "quiet": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "running": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/Running"
+          }
+        }
+      },
+      "required": [
+        "task",
+        "name",
+        "session",
+        "role",
+        "worktree",
+        "life",
+        "activity"
+      ]
+    },
+    "Life": {
+      "type": "string",
+      "enum": [
+        "launched",
+        "resumed",
+        "stowed",
+        "ended"
+      ]
+    },
+    "Activity": {
+      "type": "string",
+      "enum": [
+        "busy",
+        "idle",
+        "stalled",
+        "waiting-on-permission",
+        "gone"
+      ]
+    },
+    "Running": {
+      "type": "object",
+      "properties": {
+        "tool": {
+          "type": "string"
+        },
+        "command": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CallLimit"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "background": {
+          "type": "boolean"
+        },
+        "since": {
+          "type": "string"
+        },
+        "seconds": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "subagent": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "tool",
+        "background",
+        "since",
+        "seconds",
+        "subagent"
+      ]
+    },
+    "CallLimit": {
+      "type": "string",
+      "enum": [
+        "interview",
+        "ci_run",
+        "gate",
+        "ci_wait"
+      ]
+    },
+    "NamedSession": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "session": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "activity": {
+          "$ref": "#/$defs/Activity"
+        },
+        "quiet": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "running": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/Running"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "activity"
+      ]
     },
     "ErrorEnvelope": {
       "type": "object",
