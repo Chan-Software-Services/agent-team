@@ -99,14 +99,15 @@ copy_bin_of() {
   copy_bin "$3"
 }
 
-@test "a copy of bin/ (copy_bin) has no bin/lib/worker-login and no bin/lib/review-app, even from a checkout that commits both" {
+@test "a copy of bin/ (copy_bin) has no bin/lib/worker-login, no bin/lib/review-app and no bin/lib/review-app-repos, even from a checkout that commits them" {
   local checkout=$BATS_TEST_TMPDIR/checkout copy=$BATS_TEST_TMPDIR/copy
   mkdir -p "$checkout" "$BATS_TEST_TMPDIR/run"
   cp -R "$REPO_ROOT/bin" "$checkout/bin"
   echo login=some-bot >"$checkout/bin/lib/worker-login"
   printf 'id=1\nslug=some-app\n' >"$checkout/bin/lib/review-app"
+  echo owner/proj >"$checkout/bin/lib/review-app-repos"
   copy_bin_of "$checkout" "$BATS_TEST_TMPDIR/run" "$copy"
-  [[ -f $copy/lib/github-login.sh && ! -e $copy/lib/worker-login && ! -e $copy/lib/review-app ]]
+  [[ -f $copy/lib/github-login.sh && ! -e $copy/lib/worker-login && ! -e $copy/lib/review-app && ! -e $copy/lib/review-app-repos ]]
 }
 
 @test "no tracked code file names an Atlas cluster host" {
@@ -4454,6 +4455,22 @@ briefs_without_gotchas() {
   for path in bin/lib/review-app bin/team-review-check; do
     grep -Eiqx -f <(printf '%s\n' "$patterns") <<<"$path" || { echo "bin/lib/guarded holds no guardrails@own line for $path" >&2; return 1; }
   done
+}
+
+# The list of repositories beside the team's own whose agent-review the reviewer App posts
+# (review_app_repos in bin/lib/team.sh) is committed code too: review_app_repos reads it with no
+# error, and each repository it names is one the registry fixture registers, in any case, so a
+# typo in the committed list fails here before the doctor's warning would name it.
+@test "the committed bin/lib/review-app-repos reads with no error and names only repositories the registry fixture registers" {
+  local repos repo
+  [[ -f $REPO_ROOT/bin/lib/review-app-repos ]] || { echo "bin/lib/review-app-repos is missing, so the App posts for no project but the team's own" >&2; return 1; }
+  run bash -c 'source "$1/bin/lib/team.sh" && review_app_repos' _ "$REPO_ROOT"
+  assert_equal "$status" 0
+  [[ -n $output ]] || { echo "bin/lib/review-app-repos names no repository" >&2; return 1; }
+  repos=$(sed -n 's/^repo = "\(.*\)"$/\1/p' "$REPO_ROOT/tests/fixtures/projects.toml")
+  while IFS= read -r repo; do
+    grep -Fixq -- "$repo" <<<"$repos" || { echo "bin/lib/review-app-repos names $repo, which tests/fixtures/projects.toml registers no project at" >&2; return 1; }
+  done <<<"$output"
 }
 
 # The assistant's read session reads production, so its launcher, its settings and its role

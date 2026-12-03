@@ -685,6 +685,31 @@ TOML
   assert_equal "$output" "T14 proj feature in-review | no live worker | PR #5 GitHub unavailable"
 }
 
+@test "with the reviewer App on, a project bin/lib/review-app-repos lists reads the App's check run on the head, as the team's own does; one it does not list reads none" {
+  open_task
+  event T14 pr "{url: \"https://github.com/owner/proj/pull/5\", head: \"$head\", project: \"proj\"}"
+  app_on
+  # proj is not the team's own: only the list holds it.
+  git -C "${CODE_CHECKOUT:?}" remote set-url origin https://github.com/owner/other.git
+  review_app_lists owner/proj
+  runs "4242 success"
+  review_facts '[123456,"success",4242,null]'
+  runs
+  review_status
+  review_facts '[123456,"foreign",null,"a commit status by chanjdaniel"]'
+  run_bin -0 team-state T14
+  assert_equal "$output" \
+    "T14 proj feature in-review | no live worker | PR #5 a1b2c3d checks 1/1 agent-review foreign (a commit status by chanjdaniel, not the reviewer App's check)"
+
+  # The list naming another repository: no check run read, agent_review alone, as before.
+  review_app_lists owner/elsewhere
+  rm -f "$STUB_CALLS/gh.log"
+  review_facts '[null,null,null,null]'
+  [[ -z $(stub_calls gh | jq -c 'select(.[1] // "" | test("/commits/"))') ]]
+  run_bin -0 team-state T14
+  assert_equal "$output" "T14 proj feature in-review | no live worker | PR #5 a1b2c3d checks 1/1 agent-review success"
+}
+
 @test "a PR with no checks, or no server-required ones, has empty lists and agent-review missing" {
   open_task
   event T14 pr "{url: \"https://github.com/owner/proj/pull/5\", head: \"$head\"}"

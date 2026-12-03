@@ -443,7 +443,7 @@ launched T7-builder c0000001"
   assert_contains "$stderr" "the checks wait of T7 moved to $url at f00ba47a while it waited on ${sha:0:8}: arm team-next T7 --ci again"
 }
 
-@test "the merge line of --ci names each queued review-notes item from the task, and each note's number and first line, cut at 100 characters" {
+@test "the merge line of --ci names each queued review-notes item from the task, and each note's number and first line, a design note's too, cut at 100 characters" {
   local ninety long item=$TEAM_HOME/tasks/queued/proj-t7-review-notes
   local notes=${counts/note-change:0,note-before:0/note-change:1,note-before:1}
   ninety=$(printf 'é%.0s' {1..90})
@@ -457,11 +457,11 @@ launched T7-builder c0000001"
   # One saved with no final newline, whose last line is its own.
   printf '%s\n%s\n%s\n%s\n%s' --- "from: T7" --- "# notes" "- Note 9 (before): nine." >"$item-10.md"
   printf '%s\n' --- "summary: more" "from: T3, T7" --- "# notes" "" "## A review" "" "- Note 8 (change): eight." \
-    "    - Note 99 (change): a note's own text." >"$item-2.md"
+    "    - Note 99 (change): a note's own text." "- Note 11 (before, design): eleven." >"$item-2.md"
   printf '%s\n' --- "from: T70" --- "# notes" "- Note 6 (before): another's." >"$item-3.md"
   ci_wait_ends passed "$sha"
   run_bin -0 --separate-stderr team-next T7 --ci
-  assert_equal "$(tail -n 1 <<<"$output")" "merge on the default word: run team-merge T7 for $url at $sha, agent-review success, checks green; plain notes queued in tasks/queued/proj-t7-review-notes.md, proj-t7-review-notes-2.md, proj-t7-review-notes-10.md: n5 **note**: five.; n3 **note**: ${ninety}…; n8 eight.; n9 nine.; say so in the ask"
+  assert_equal "$(tail -n 1 <<<"$output")" "merge on the default word: run team-merge T7 for $url at $sha, agent-review success, checks green; plain notes queued in tasks/queued/proj-t7-review-notes.md, proj-t7-review-notes-2.md, proj-t7-review-notes-10.md: n5 **note**: five.; n3 **note**: ${ninety}…; n8 eight.; n11 eleven.; n9 nine.; say so in the ask"
 }
 
 @test "a second --ci while one waits on the task's checks says so and ends, waiting on nothing" {

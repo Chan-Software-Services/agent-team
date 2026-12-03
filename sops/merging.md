@@ -27,7 +27,7 @@ A word that does not hold falls to the next only for its own reasons, never for 
 
 ## What each word holds the PR to
 
-Every merge, on either word, needs the checks every merge gets: the PR open, not a draft, not conflicting and on the project's base; every required check present and passed on the head, none failing or pending (a check no merge waits on aside, see "The checks no merge waits on"); `agent-review` success on the head, which on agent-team with the reviewer App on is the App's own check run (see "agent-team behind the reviewer App"); no agent attribution line in its commits; and the project's local checks passing on the head through `team-checks`.
+Every merge, on either word, needs the checks every merge gets: the PR open, not a draft, not conflicting and on the project's base; every required check present and passed on the head, none failing or pending (a check no merge waits on aside, see "The checks no merge waits on"); `agent-review` success on the head, which with the reviewer App on is the App's own check run on agent-team (see "agent-team behind the reviewer App") and on a project `bin/lib/review-app-repos` lists (see "Other projects behind the reviewer App"); no agent attribution line in its commits; and the project's local checks passing on the head through `team-checks`.
 
 GitHub holds one more thing once `bin/lib/worker-login` names the worker login (`sops/machine-setup.md`, "What holds each base and `main`").
 Where a base carries an update rule the worker login never bypasses, GitHub refuses a merge into it by a session's login, the worker login, so a PR merges only through `team-merge`, which runs on the owner login whatever session runs it.
@@ -120,9 +120,9 @@ On a base whose rules have a merge queue (`queue` in `base_rules` of `bin/lib/te
   A PR dropped for a failure of its own on the trial merge, whatever else failed, until a `pr` event of it or a review of the task follows, is `team-sweep`'s `trial-failed`, never `merge-due`, is left out of `team-inbox`'s PRs ready to merge, and `team-next T<n> --ci` prints the `builder-merge-base` step for it in place of the merge line.
   A PR dropped for a `rules` failure and none of its own, until a `queued`, a `pr` event of it or a review of the task follows (`queue_state`'s `rules_due` in `bin/lib/ledger.jq`), is `team-sweep`'s `trial-rules`, to run `team-doctor`, tell Daniel and run `team-merge T<n>` once the rules or the workflow are fixed (for a check the project's `required_checks` alone require, once they or the workflow are), never `merge-due` or `trial-failed`, is left out of `team-inbox`'s PRs ready to merge, and `team-next T<n> --ci` prints `team-merge`'s rules step for it, its line starting `merge rules:`, in place of the merge line, and no merge-base or catch-up step.
   A PR dropped for a runner backlog, until a `queued`, a `pr` event of it or a review of the task follows (`queue_state`'s `runners_due`), keeps its `merge-due` while the default word holds, which then says the queue dropped it and names `team-merge`'s runners step, and `team-next T<n> --ci` prints that step, its line starting `merge runners:`, in place of the merge line, a merge-base step coming first, and the merge line staying after a `team-catch-up` line, for the merge it makes.
-- `team-doctor`'s `merge queue` line holds each queued base's rules to this, naming the first problem of each base: the queue's merge method not the registry's, the strict rule on, classic protection left beside the ruleset, the roll-up `CodeQL` required (from GitHub Advanced Security, integration 57789, or from no integration), which never posts on a trial commit, a required `Analyze (<language>)` check while the repository's CodeQL default setup is configured (read on the owner login only for such a base), and on agent-team `agent-review` not pinned to the App.
-  Each fix is Daniel's step 6 below on the repository; a base's rules or a default setup that cannot be read fails it too, with the `github login` line's fix.
-  It passes naming each queued project with its queue's settings, as "conventioner (dev on Chan-Software-Services/Conventioner: merge, build 2, merge 5, timeout 120 min)", the team's own adding the App's pin.
+- `team-doctor`'s `merge queue` line holds each queued base's rules to this, naming the first problem of each base: the queue's merge method not the registry's, the strict rule on, classic protection left beside the ruleset, the roll-up `CodeQL` required (from GitHub Advanced Security, integration 57789, or from no integration), which never posts on a trial commit, a required `Analyze (<language>)` check while the repository's CodeQL default setup is configured (read on the owner login only for such a base), and on agent-team and each project the App posts for `agent-review` not pinned to the App.
+  Each fix is Daniel's step 6 below on the repository, but a listed project's missing pin, whose fix is step 3 of "Other projects behind the reviewer App"; a base's rules or a default setup that cannot be read fails it too, with the `github login` line's fix.
+  It passes naming each queued project with its queue's settings, as "conventioner (dev on Chan-Software-Services/Conventioner: merge, build 2, merge 5, timeout 120 min)", each project the App posts for adding the App's pin.
 - `tests/merge-queue-drill` proves the path on a scratch repository (`sops/drills.md`, the merge queue drill), which is run before a base first gets a queue.
 
 ## The plan approval
@@ -245,6 +245,33 @@ Until step 6, agent-team merges on the per-head word as before; no other project
    The ruleset bodies and the calls T464 gave the drill's repository, Conventioner and agent-team are in the team home's `tasks/T464/` (`daniel-steps.md` and its ruleset files), which this SOP never copies.
 7. The coordinator runs the drill once and records it: a commit status `agent-review` success posted with Daniel's token on a scratch PR leaves it blocked on GitHub, and `team-merge` refuses it.
 8. `team-doctor`'s `review app` line passes on both machines.
+
+## Other projects behind the reviewer App
+
+A project beside agent-team can have its `agent-review` posted by the reviewer App too, so that its base can require a check no session's token can post, and a queued base be held by its own rules with no update ruleset (`sops/machine-setup.md`, "What holds each base and `main`") (T687).
+
+- `bin/lib/review-app-repos` names those projects' repositories, one `<owner>/<name>` line each, beside `bin/lib/review-app`: a committed constant read by `review_app_repos` and `review_app_repo_lines` in `bin/lib/team.sh`, never a registry key, and on the short list, so a change to it comes back to Daniel for the per-head word.
+  It names `Chan-Software-Services/Conventioner`.
+- It is read only while the App is on: with the App off, a listed project is held as before, and a malformed list is not read, so it can never stop the App being turned off.
+  While the App is on, a malformed list (a line that is not `<owner>/<name>`, a directory in its place) stops every script that takes the bar, naming the file.
+- A project is listed when the registry's `repo`, at the end of its moves (`bin/lib/repo-moves.json`), is a listed repository at the end of its moves, in any case.
+  For a project other than the team's own, the bar (`own_bar` in `bin/lib/team.sh`, and `own_in` in `bin/lib/ledger.jq`) then says the App posts its `agent-review`, and the project is not the team's own; the team's own stays the team's own, listed or not.
+- With the App on, a listed project gets the App's check on every path as agent-team does: the reviewer sets no status and sends its verdict, `team-review-status` refuses it, `team-next` posts the App's check on the reviewed head, `team-catch-up` on its clean merge and `team-land` on each trial commit, and `team-merge` refuses a head without the App's `success`, naming a commit status or another App's check as such.
+- It keeps its own default word: the coordinator's plan approval still holds for it, and none of agent-team's `@own` lines of the short list apply to it.
+  On the default word, `team-merge` also needs its base's rules to pin `agent-review` to the App, as on agent-team, its reason naming the project.
+- `team-doctor`'s `review app` line reads each listed project's base after the team's own, failing on a missing pin with step 3 below as its fix, fails on a malformed list before it reads the registry, and warns naming a listed repository no registered project has, since no project gets the App from it.
+  Its `merge queue` line requires the App's pin on a listed project's queued base, with the same fix.
+
+### The steps, in order
+
+The list lands in the PR that commits it; these steps hold Conventioner's `dev` by its own rules, and must all be done before Conventioner's next merge into `dev`.
+
+1. Daniel: check that the reviewer App's installation on `Chan-Software-Services` covers Conventioner; it was installed for all the organization's repositories, so nothing may need changing.
+2. The coordinator: post the App's check with `team-review-check`, from `~/agent-team`, on every open Conventioner PR whose head a task's review passed, so none loses its `agent-review` at step 3; a PR no task's `pr` event names, such as Dependabot's, gets none, as on agent-team.
+3. Daniel: in Conventioner's `dev` ruleset 27548362, pin the required check `agent-review` to the App, as `{"context": "agent-review", "integration_id": 5727451}`; the strict rule stays off, and the ruleset keeps no bypass actor and `dev` no classic protection.
+4. The coordinator: run `team-doctor` from the PR's worktree's `bin/` at the PR's head, whose `review app` and `merge queue` lines pass naming Conventioner, then ask Daniel for the per-head word, since the PR changes guarded paths.
+5. The coordinator, after the merge: post the App's check again on any open Conventioner PR reviewed since step 2.
+6. Daniel: turn off Conventioner's `dev` update ruleset 28442483; then `team-doctor`'s `worker login` line passes Conventioner's `dev` the queued way, naming it, and its merge queue lands PRs.
 
 ## The retired words
 

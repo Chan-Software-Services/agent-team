@@ -1073,6 +1073,30 @@ app_case() {
   done
 }
 
+@test "with the reviewer App on, a PR of a project it posts for is refused on every word with only a commit status of agent-review, and merges on the status with the App off" {
+  local word
+  for word in head default; do
+    : >"$TEAM_HOME/ledger.jsonl"
+    rm -f "$STUB_CALLS/gh.log"
+    open_task
+    app_on
+    review_app_lists owner/proj
+    # The coordinator's approval, which holds for a listed project as for any other.
+    if [[ $word == default ]]; then default_word coordinator; fi
+    event T14 review "{verdict: \"pass\", head: \"$head\", guarded: [],
+      findings: {blocking: 0, correctness: 0, security: 0, \"real-data\": 0, \"note-change\": 0, \"note-before\": 0}}"
+    app_runs
+    agent_review_status success
+    refused "agent-review on the head is a commit status by chanjdaniel, not the reviewer App's check"
+  done
+  # With the App off, the same list holds the project to the status, as before.
+  review_app_off
+  : >"$STUB_CALLS/gh.log"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -c '[.approval, .check_run]')" '["default",null]'
+  [[ -z $(stub_calls gh | jq -c 'select(.[1] // "" | test("/commits/"))') ]]
+}
+
 @test "with the reviewer App on, an agent-team PR is refused on every word with another App's check, the App's on another sha, or its latest a failure" {
   local word
   for word in head default; do
