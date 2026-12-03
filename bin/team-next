@@ -115,13 +115,13 @@
 # <project> until each is: NN is asked now, the rest in turn".
 # Running are the phase's tickets team-tickets calls running, whatever their sessions' state. With
 # cap 1, the lowest-numbered ready ticket is launched in the task's worktree (T<n>-builder), when
-# none runs. That launch is refused while the task branch
-# of its project takes none of the phase's tickets (above), since the new builder would stop an
-# earlier phase's idle deliverer or work beside a busy one, and take its PR's fix rounds. The fill
-# then launches no ready ticket and brings no task branch up to its base for one; it does its steps
-# for the built tickets (above) and returns done tickets' worktrees (below), and ends, exit 1,
-# "phase <p> waits: <why>; the task worktree <worktree> is on that branch, so no ticket of phase <p>
-# is launched there: once it has merged, run team-next T<n> --fill again".
+# none runs. That launch is refused while the task branch of its project takes none of the phase's
+# tickets (above), since the new builder would stop an earlier phase's idle deliverer or work beside
+# a busy one, and take its PR's fix rounds. The fill then launches no ready ticket and brings no task
+# branch up to its base for one; it does its steps for the built tickets (above) and returns done
+# tickets' worktrees (below), and ends, exit 1, "phase <p> waits: <why>; the task worktree <worktree>
+# is on that branch, so no ticket of phase <p> is launched there: once it has merged, run team-next
+# T<n> --fill again".
 # A DONE <NN>'s hand-off is that fill, run once the message's events are logged, so it brings a
 # task branch to its base, launches and is refused as the fill does, with the DONE's ticket-done read
 # as logged: its ticket is done, or built while its project's task branch is held (a rerun of the
@@ -1354,8 +1354,8 @@ cap_of() {
 }
 
 # launch_ticket <NN> <project> <cap> <the tickets waiting after it>: ticket NN's builder, at cap 1 in
-# the task's worktree as today's hand-off launches it, else in a ticket worktree of its own
-# (team-open --task T<n> --ticket NN, which a rerun reuses) on team-brief --ticket; a room refusal
+# the task's worktree (T<n>-builder), else in a ticket worktree of its own (team-open --task T<n>
+# --ticket NN, which a rerun reuses) on team-brief --ticket; a room refusal
 # (exit 75) of team-open or team-worker stops the fill, naming NN and the tickets after it.
 launch_ticket() {
   local n=$1 project=$2 cap=$3 rest=$4 name=build-$1 force=() toolkits=() kit kits worktree opened brief id rc out said
@@ -2174,7 +2174,7 @@ fi
 # is held (updated): the tickets, NN's phase, whether the task has more than one phase, the phase
 # being built (the earliest, up to NN's, with a ticket not done; empty when none), the ticket chosen
 # (--next's, else that phase's lowest-numbered ready one), whether it is ready or waiting, what it
-# waits on, its phase, its project, and NN's phase's tickets as a list.
+# waits on, its phase, and NN's phase's tickets as a list.
 updated="$held_def"'def updated: map(if .ticket == $t then .state = "'"$leaves"'" | .session = null else . end)
   | [.[] | select(.state == "done") | .ticket] as $done
   | map(if .state == "blocked" then (.on - $done) as $on
@@ -2236,8 +2236,9 @@ if [[ -n $next ]]; then
 elif [[ -z $building ]]; then
   chosen=deliver
 elif ((phase_cap > 1)) || [[ -n $sender_ticket || -n $has_built ]]; then
-  # In a phase whose cap is above 1, or after an integration, the fill hands off, which says why
-  # when it launches nothing.
+  # None ready is no refusal here, in a phase whose cap is above 1, after an integration or while the
+  # phase has a built ticket, since others may run; the fill hands off and says why when it
+  # launches nothing.
   :
 else
   [[ $chosen != null ]] ||
@@ -2382,21 +2383,19 @@ elif [[ $chosen != deliver ]]; then
   exit 0
 fi
 
-if [[ $chosen == deliver ]]; then
-  # deliver, or deliver-p<n> for a phase of a phased task; a name a launch read takes -2, -3...
-  base=deliver sets=()
-  if [[ $phased == true ]]; then
-    base=deliver-p$phase
-    sets=(--set "tickets=every ticket of phase $phase ($phase_tickets)")
-  fi
-  template=builder-deliver name=$base k=1
-  while [[ -e $TEAM_HOME/tasks/$task/brief-$name.md ]] &&
-    brief_launched "$name"; do
-    k=$((k + 1))
-    name=$base-$k
-  done
-  project=$launch_project
+# deliver, or deliver-p<n> for a phase of a phased task; a name a launch read takes -2, -3...
+base=deliver sets=()
+if [[ $phased == true ]]; then
+  base=deliver-p$phase
+  sets=(--set "tickets=every ticket of phase $phase ($phase_tickets)")
 fi
+template=builder-deliver name=$base k=1
+while [[ -e $TEAM_HOME/tasks/$task/brief-$name.md ]] &&
+  brief_launched "$name"; do
+  k=$((k + 1))
+  name=$base-$k
+done
+project=$launch_project
 [[ -n $project ]] || die "the sending builder's launch names no project, so the deliverer has none"
 worktree=$(project_worktree "$project") || exit
 hand_off builder "$template" "$name" "$project" "$worktree" "${sets[@]}"
