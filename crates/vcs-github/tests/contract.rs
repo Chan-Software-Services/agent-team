@@ -13,8 +13,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 use team_model::canonical::RepoMoves;
 use team_model::error::{Class, Error};
-use team_platform::Environment;
-use team_platform_linux::LinuxPlatform;
+use team_platform::fake::FakePlatform;
 use team_vcs::contract::{Repos, Subject, sample_pr, scripted};
 use team_vcs::fake::ScriptedGithub;
 use team_vcs::types::{LoginKind, PrState};
@@ -92,7 +91,7 @@ fn settings(root: &Path) -> Settings {
 }
 
 fn connect(settings: &Settings) -> Result<GitHub, Error> {
-    let platform = LinuxPlatform::new(Environment::inside(&settings.home));
+    let platform = FakePlatform::new(&settings.home)?;
     GitHub::new(settings, Arc::new(platform))
 }
 

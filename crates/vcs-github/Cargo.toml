@@ -15,7 +15,6 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-team-platform-linux = { path = "../team-platform-linux", version = "0.1.0" }
 team-vcs = { path = "../team-vcs", version = "0.1.0", features = ["contract-suite"] }
 tempfile.workspace = true
 
