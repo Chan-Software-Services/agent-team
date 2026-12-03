@@ -418,8 +418,10 @@
 # default word's merge, the rules step and the runners step, "team-merge T<n>" is "team-merge T<n>
 # --pr <url>" in a task with more than one PR, or when the task's latest pr event is another URL's,
 # which team-merge T<n> alone would take (merge_args in bin/lib/ledger.jq).
-# The design pause: a findings round's hand-off asks Daniel instead of sending the round when the
-# PR's reviews with findings come to 3, 6, 9 or a higher multiple of 3, or the churn rule holds.
+# The design pause: in a project whose design_watch is true (team-project; the verdict's project,
+# else the task's opened one), a findings round's hand-off asks Daniel instead of sending the round
+# when the PR's reviews with findings come to 3, 6, 9 or a higher multiple of 3, or the churn rule
+# holds.
 # The count is of the reviews made in the verdict's project (project_reviews) since its latest
 # merged part (a merged with phases left there, or naming no project; the task's start with none)
 # whose verdict is findings, this one included, taken over the ledger as it was before this run
@@ -452,6 +454,13 @@
 # design-<head8> waits on Discord: <its last line>; run the same command again"; any other failure
 # exit 1 with team-ask's last stderr line; either way the review stays logged, and the rerun logs
 # nothing twice and asks again, since no asked was logged. Nothing is launched either way.
+# In a project without design_watch nothing pauses: when the churn rule holds, the last line is
+# instead "churn: findings <W> of the review of <head8> sit in what the fix since the last review
+# added, as findings <P> of the review of <previous head8> did: decide whether to narrow them (the
+# holder makes each a documented limit in the code's header instead of widening the fix, and the
+# next rereview's --since says so), revert the fix that widened, or run one more round: <the round
+# line>", with "the review found guarded areas <them>, so ask Daniel with team-ask T<n> <an id>
+# --file <the question>" for decide when its guarded names guardrails, permissions or secrets.
 # A PAUSED stowed (its reason the word stowed, alone or with more after it) hands on the round
 # of the stowed builder's project: its launch's (the paused's session, as team-log names the
 # sender), else the task's latest builder launch's naming no ticket, never a later phase's
@@ -1953,7 +1962,7 @@ findings_look() {
 # the header): the round line in fix, or, with the pause due, the ask to Daniel, or what it waits
 # on; <where> is the findings file, or "the review of <head8>", as the question names it.
 design_pause() {
-  local where=$1 pause k='' id='' churn='' asked='' open='' holder_branch='' reason='' place question errors rc=0 last
+  local where=$1 pause k='' id='' churn='' asked='' open='' holder_branch='' areas='' project='' watch reason='' place question errors rc=0 last whom
   local -a reasons=()
   # Over the ledger as it was before this run logged anything, the reviews before the index that
   # holds this one on a rerun: the count of the PR's findings reviews in the verdict's project
@@ -1977,9 +1986,26 @@ design_pause() {
        asked: any($events[]; .event == "asked" and .id == $id),
        open: any($events | lifecycle.asks[]; .id == $id and (.passed | not)),
        branch: ([$events[] | select(.event == "launch" and .role == "builder" and (.ticket | type) != "string"
-         and (.project == null or .project == $project))] | last | .branch // "")}' \
+         and (.project == null or .project == $project))] | last | .branch // ""),
+       areas: [($review.guarded // [])[] | select(IN("guardrails", "permissions", "secrets"))],
+       project: (if $project != "" then $project else [$events[] | select(.event == "opened")] | first | .project // "" end)}' \
     -c --argjson review "$review" --argjson held "$held" --arg project "$launch_project" <<<"$events") || exit 1
-  json_vars k=.k id=.id churn=.churn asked=.asked open=.open holder_branch=.branch <<<"$pause" || exit 1
+  json_vars k=.k id=.id churn=.churn asked=.asked open=.open holder_branch=.branch areas='.areas | tojson' \
+    project=.project <<<"$pause" || exit 1
+  # A project without design_watch keeps the churn line, which leaves the decision to the
+  # coordinator, or to Daniel when the review found guarded areas, and never pauses.
+  watch=$(team_project "$project" design_watch) || exit 1
+  if [[ $watch != true ]]; then
+    if [[ -z $churn ]]; then
+      echo "$fix"
+    else
+      whom=decide
+      [[ $areas == '[]' ]] ||
+        whom="the review found guarded areas $(and_list "$areas"), so ask Daniel with team-ask $task <an id> --file <the question>"
+      echo "churn: ${churn#the churn alarm: }: $whom whether to narrow them (the holder makes each a documented limit in the code's header instead of widening the fix, and the next rereview's --since says so), revert the fix that widened, or run one more round: $fix"
+    fi
+    return
+  fi
   if ((k % 3 == 0)); then
     if ((k == 3)); then reasons+=("its PR's 3rd review with findings"); else reasons+=("its PR's ${k}th review with findings"); fi
   fi

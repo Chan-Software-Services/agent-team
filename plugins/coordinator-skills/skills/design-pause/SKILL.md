@@ -5,7 +5,8 @@ description: Carry out Daniel's answer to a design pause. Use when team-next pri
 
 # Carry out a design pause
 
-At a findings round, when a PR's reviews with findings come to 3, 6, 9 or a later multiple of 3, or the churn alarm holds, `team-next` asks Daniel itself with `team-ask T<n> design-<head8>`, prints `paused: asked Daniel design-<head8> (<reason>)`, and sends nothing to the builder.
+In a project whose `design_watch` is true (`team-project <project> design_watch`), at a findings round, when a PR's reviews with findings come to 3, 6, 9 or a later multiple of 3, or the churn alarm holds, `team-next` asks Daniel itself with `team-ask T<n> design-<head8>`, prints `paused: asked Daniel design-<head8> (<reason>)`, and sends nothing to the builder.
+A project without `design_watch` never pauses, so this skill, answer **2** included, never applies there: its churn alarm prints a `churn:` line leaving the call to you, or to Daniel for guarded areas, as `team-next`'s help says.
 The ask parks the task until Daniel answers, so `team-next` and `team-worker` refuse every launch meanwhile, and a rerun of the same `team-next` asks nothing again: it prints that the answer is awaited.
 
 1. **Take the answer.** On Daniel's reply, run `team-answer T<n> design-<head8> <message id>`, which checks the message is theirs, logs it, ends the wait and prints its text.

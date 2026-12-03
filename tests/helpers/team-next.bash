@@ -37,6 +37,7 @@ required_checks = []
 task_dir = ".scratch/task"
 docs = []
 toolkits = ["browser"]
+design_watch = true
 pool = { provider = "git", slots = ["slots/proj/1", "slots/proj/2"] }
 TOML
   mkdir -p "$TEAM_HOME/tasks/T7" "$wt/.scratch/task/tickets"
@@ -363,6 +364,17 @@ TOML
 launched_in() {
   event launch "$(jq -cn --arg p "$1" --arg s "$2" --arg b "$3" --arg r "$4" --arg wt "$HOME/slots/$1/1" \
     '{role: $r, session: $s, worktree: $wt, toolkits: [], project: $p, branch: "feat/T7-toil", machine: "home-pc", brief: $b}')"
+}
+
+# churn_line <findings> <head> <earlier findings> <who> <fix line>: the churn line team-next prints
+# for a project without design_watch.
+churn_line() {
+  echo "churn: findings $1 of the review of ${2:0:8} sit in what the fix since the last review added, as findings $3 of the review of ${sha:0:8} did: $4 whether to narrow them (the holder makes each a documented limit in the code's header instead of widening the fix, and the next rereview's --since says so), revert the fix that widened, or run one more round: $5"
+}
+
+# no_design_watch: proj without design_watch, as a project the design pause does not reach.
+no_design_watch() {
+  sed -i '/^design_watch = true$/d' "$TEAM_HOME/projects.toml"
 }
 
 # churn_reason <findings> <head> <earlier findings>: the design pause's reason for a churn whose
