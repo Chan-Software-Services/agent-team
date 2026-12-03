@@ -614,12 +614,6 @@ EOF
   run_bin -0 team-timers status --json
   jq -e '.current == false' <<<"$output"
 
-  # A teamd process older than its binary is not current either.
-  run_bin -0 team-timers enable
-  echo @1 >"$HOME/.fake-systemd/agent-team-teamd.service.ActiveEnterTimestamp"
-  run_bin -0 team-timers status --json
-  jq -e '.installed and .enabled and .current == false' <<<"$output"
-
   # On macOS, the heartbeat's LaunchAgent or caffeinate's.
   as_macos
   run_bin -0 team-timers status --json

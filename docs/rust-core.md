@@ -559,7 +559,7 @@ An ADR is `docs/adr/NNNN-slug.md`, in Conventioner's format, and names the paths
 A hack is never explained in a comment: it becomes a team queue item (H289 Q5).
 
 The checker will enforce the rule by a committed per-file baseline of comment counts that only goes down, the Rust tree's starting at zero, and until the checker exists review holds the line (H289 Q6).
-From step 3 a workspace test, `tests/rust-tree-rules`, a step of `tests/run rust`, holds that no line of the Rust tree begins with a comment outside the allowlist, and that every crate takes the workspace's lints, which forbid `unsafe` code; review holds trailing comments, and the checker deletes the test (T677 Q9).
+From step 3 a workspace test holds that no line of the Rust tree begins with a comment outside the allowlist, and that every crate takes the workspace's lints, which forbid `unsafe` code; the test is `tests/rust-tree-rules`, a step of `tests/run rust`, review holds trailing comments, and the checker deletes the test (T677 Q9).
 
 The core forbids `unsafe` code: each crate's root has `#![forbid(unsafe_code)]`, so no `// SAFETY:` comment ever arises, and a crate that someday needs `unsafe` is decided then (H290 Q13).
 

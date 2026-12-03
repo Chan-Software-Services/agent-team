@@ -450,8 +450,9 @@ Only in $TEAM_HOME.pre-rewrite/tasks/T1: old.git"
   assert_contains "$output" "lease: home-pc no longer holds the lease: laptop holds it (epoch 2); fenced home-pc: stopped coordinator ($coordinator), assistant ($assistant), T1-builder ($builder)"
   jq -e '.holder == "laptop" and .epoch == 2' "$state/fenced"
   assert_equal "$(home_pc_sessions)" "$(printf '%s\n' "coordinator stopped" "assistant stopped" "T1-builder stopped")"
+  # The heartbeat is off, while teamd's unit stays installed and serving.
   run -0 "$REPO_ROOT/bin/team-timers" status --json
-  assert_equal "$(jq -c '[.installed, .enabled]' <<<"$output")" "[false,false]"
+  assert_equal "$(jq -c '[.installed, .enabled]' <<<"$output")" "[true,false]"
   assert_equal "$(stub_calls curl)" ""
   assert_equal "$(lease_json | jq -c '[.holder, .epoch]')" '["laptop",2]'
 
