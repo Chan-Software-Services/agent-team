@@ -10,6 +10,7 @@ use team_model::effect::Effects;
 use team_model::error::Error;
 use team_model::lifecycle::{LifecycleState, TABLE};
 use team_model::plan::{Plan, PlanEvent};
+use team_model::session::Sessions;
 use team_model::upcast;
 use team_platform::Platform;
 
@@ -61,6 +62,7 @@ pub struct Replay {
     pub plans: HashMap<String, Plan>,
     pub lifecycles: HashMap<String, LifecycleState>,
     pub keys: HashMap<String, Appended>,
+    pub sessions: Sessions,
 }
 
 impl Replay {
@@ -79,6 +81,7 @@ impl Replay {
             plans: HashMap::new(),
             lifecycles: HashMap::new(),
             keys: HashMap::new(),
+            sessions: Sessions::new(),
         }
     }
 
@@ -151,6 +154,7 @@ impl Replay {
                 if let Some(Err(error)) = self.effects.apply(&event.kind) {
                     refusal(Machine::Effect, vec![error.to_string()]);
                 }
+                self.sessions.apply(&event);
             }
             Err(error) => self.unreadable.push((number, error.to_string())),
         }
