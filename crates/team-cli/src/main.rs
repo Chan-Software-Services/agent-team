@@ -39,7 +39,7 @@ enum Group {
     },
     #[command(
         about = "Print the harness's sessions as teamd sees them",
-        after_long_help = "Reads teamd's sessions answer.\nWrites nothing but stdout.\nRefuses when no teamd serves the team home, exiting 75.\nNot built yet: it exits 70 until its ticket lands."
+        after_long_help = "Reads teamd's sessions answer.\nWrites nothing but stdout.\nRefuses when no teamd serves the team home, exiting 75.\nNot built yet: it exits 70 until a later release builds it."
     )]
     Sessions {
         #[arg(long, help = "Print one JSON object")]
@@ -49,7 +49,7 @@ enum Group {
     Report(ReportCommand),
     #[command(
         about = "Serve the team's messaging MCP server over stdio for one session",
-        after_long_help = "Reads MCP requests on stdin, and teamd's answers.\nWrites MCP answers on stdout, and reports into --outbox.\nRefuses when no teamd serves the team home, exiting 75.\nNot built yet: it exits 70 until its ticket lands."
+        after_long_help = "Reads MCP requests on stdin, and teamd's answers.\nWrites MCP answers on stdout, and reports into --outbox.\nRefuses when no teamd serves the team home, exiting 75.\nNot built yet: it exits 70 until a later release builds it."
     )]
     Mcp {
         #[arg(long, value_name = "TASK", help = "The task, as T<n>")]
@@ -65,7 +65,7 @@ enum Group {
 enum ReportCommand {
     #[command(
         about = "Print one report",
-        after_long_help = "Reads teamd's answer for the report.\nWrites nothing but stdout.\nRefuses a report teamd does not hold, and exits 75 when no teamd serves the team home.\nNot built yet: it exits 70 until its ticket lands."
+        after_long_help = "Reads teamd's answer for the report.\nWrites nothing but stdout.\nRefuses a report teamd does not hold, and exits 75 when no teamd serves the team home.\nNot built yet: it exits 70 until a later release builds it."
     )]
     Show {
         #[arg(value_name = "TASK", help = "The task, as T<n>")]

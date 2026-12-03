@@ -905,8 +905,8 @@ mod tests {
                 "no platform adapter for macos until step 7",
             ),
             (
-                Reason::NotBuiltYet("teamd serve".to_owned()),
-                "teamd serve is not built yet",
+                Reason::NotBuiltYet("team mcp".to_owned()),
+                "team mcp is not built yet",
             ),
             (
                 Reason::VerbNotGranted {

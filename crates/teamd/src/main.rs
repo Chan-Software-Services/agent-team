@@ -26,7 +26,7 @@ use teamd::service;
 #[derive(Debug, Parser)]
 #[command(
     name = "teamd",
-    about = "The agent team's ledger and generated files, as one-shot commands bash calls",
+    about = "The agent team's engine: the API service that is the ledger's one writer, its install, and the commands bash calls",
     disable_version_flag = true
 )]
 struct Command {
