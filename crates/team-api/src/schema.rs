@@ -5,7 +5,8 @@ use team_model::authority::Verb;
 
 use crate::verbs::route;
 use crate::wire::{
-    API_VERSION, AppendAnswer, AppendRequest, ErrorEnvelope, Hello, SessionsAnswer, Status,
+    API_VERSION, AppendAnswer, AppendRequest, ErrorEnvelope, Hello, ReportShowAnswer,
+    SessionsAnswer, Status,
 };
 
 pub const SCHEMA_FILE: &str = "crates/team-api/api-v1.schema.json";
@@ -63,7 +64,10 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
             None,
             Some(generator.subschema_for::<SessionsAnswer>().to_value()),
         ),
-        Verb::ReportShow => (None, None),
+        Verb::ReportShow => (
+            None,
+            Some(generator.subschema_for::<ReportShowAnswer>().to_value()),
+        ),
     }
 }
 

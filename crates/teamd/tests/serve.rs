@@ -18,6 +18,7 @@ use team_api::wire::{
 };
 use team_model::chain;
 use team_model::error::{Class, Error};
+use team_model::ids::TaskId;
 use team_model::upcast::CURRENT_VERSION;
 
 const FIXTURE: &str = include_str!("../../../tests/fixtures/fold/ledger.jsonl");
@@ -889,6 +890,24 @@ fn a_report_written_while_teamd_is_down_is_recorded_at_its_start_and_one_written
     assert_eq!(line["reason"], "the base is gone");
     assert_eq!(line["report_id"], REPORT_ID);
     assert!(line.get("report").is_none(), "{line}");
+    let client = home.connect(&mut service);
+    let shown = client
+        .report_show(&TaskId::new("T1").expect("a task id"), REPORT_ID)
+        .expect("the report");
+    assert_eq!(shown.report.id, REPORT_ID);
+    assert_eq!(shown.report.session, "T1-builder-01");
+    assert_eq!(
+        serde_json::to_value(&shown.verdict).expect("the verdict"),
+        answered
+    );
+    let unknown = client
+        .report_show(
+            &TaskId::new("T1").expect("a task id"),
+            "20261202T213309Z-ffffff",
+        )
+        .expect_err("no such report");
+    assert_eq!(unknown.class, Class::Refused, "{unknown}");
+    assert_eq!(unknown.reason.id(), "no_such_report", "{unknown}");
 
     let later = "20261202T213301Z-0d0e0f";
     write_report(&worktree, later, "T1-builder-01", "", "the runner is gone");

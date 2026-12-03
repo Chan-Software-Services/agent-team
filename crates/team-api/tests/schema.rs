@@ -89,6 +89,10 @@ fn each_request_and_answer_names_its_type_and_every_named_type_is_defined() {
         verbs["sessions"]["answer"],
         json!({"$ref": "#/$defs/SessionsAnswer"})
     );
+    assert_eq!(
+        verbs["report_show"]["answer"],
+        json!({"$ref": "#/$defs/ReportShowAnswer"})
+    );
     assert_eq!(schema["error"], json!({"$ref": "#/$defs/ErrorEnvelope"}));
     let text = api_schema_json();
     for name in keys(&schema["$defs"]) {

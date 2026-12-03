@@ -1,5 +1,5 @@
 use std::convert::Infallible;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -12,18 +12,21 @@ use hyper::service::service_fn;
 use hyper::{Request as HttpRequest, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 use team_api::verbs::{Method, Target};
 use team_api::wire::{
     API_VERSION, AppendAnswer, AppendRequest, CallLimit, EffectsStatus, ErrorEnvelope, Fenced,
-    Hello, LedgerStatus, NamedSession, Running, ScheduleStatus, SessionRow, SessionsAnswer, Status,
-    http_status,
+    Hello, LedgerStatus, NamedSession, ReportShowAnswer, Running, ScheduleStatus, SessionRow,
+    SessionsAnswer, Status, http_status,
 };
 use team_core::ledger;
+use team_core::reports::outbox::{outbox, report_path, verdict_path};
 use team_core::sessions::{self, Listed, NamedView, Poll, View};
 use team_core::writer::{self, Request, THIS_MACHINE};
 use team_harness::listing::{RunningCall, StallLimit};
 use team_model::authority::{Principal, authorize};
 use team_model::error::{Error, Reason};
+use team_model::ids::TaskId;
 use team_platform::UnixStream;
 use team_platform::socket::Hangup;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -183,9 +186,7 @@ async fn answer(
         Target::Status => json(&status(shared)?),
         Target::Append => json(&append(shared, hangup, request.into_body()).await?),
         Target::Sessions => json(&sessions_of(shared).await?),
-        Target::ReportShow { .. } => Err(Error::bug(Reason::NotBuiltYet(
-            "GET /v1/reports/<task>/<id>".to_owned(),
-        ))),
+        Target::ReportShow { task, id } => json(&report_show(shared, &task, &id)?),
     }
 }
 
@@ -226,6 +227,42 @@ async fn sessions_of(shared: &Shared) -> Result<SessionsAnswer, Error> {
     let listed = polled(&shared.poll, &shared.observe, std::time::Instant::now()).await?;
     let snapshot = Arc::clone(&shared.snapshot.borrow());
     Ok(sessions_answer(sessions::view(&snapshot.sessions, &listed)))
+}
+
+fn report_show(shared: &Shared, task: &TaskId, id: &str) -> Result<ReportShowAnswer, Error> {
+    let snapshot = Arc::clone(&shared.snapshot.borrow());
+    let mut worktrees: Vec<&str> = snapshot
+        .sessions
+        .iter()
+        .filter(|session| session.task == *task)
+        .map(|session| session.worktree.as_str())
+        .collect();
+    worktrees.sort_unstable();
+    worktrees.dedup();
+    for worktree in worktrees {
+        let directory = outbox(Path::new(worktree));
+        let Some(report) = read_json(shared, &report_path(&directory, id))? else {
+            continue;
+        };
+        let verdict = read_json(shared, &verdict_path(&directory, id))?;
+        return Ok(ReportShowAnswer { report, verdict });
+    }
+    Err(Error::refused(Reason::NoSuchReport {
+        task: task.to_string(),
+        id: id.to_owned(),
+    }))
+}
+
+fn read_json<T: DeserializeOwned>(shared: &Shared, path: &Path) -> Result<Option<T>, Error> {
+    let Some(bytes) = shared.platform.read(path)? else {
+        return Ok(None);
+    };
+    serde_json::from_slice(&bytes).map(Some).map_err(|problem| {
+        Error::refused(Reason::ReportUnreadable {
+            path: path.to_path_buf(),
+            problem: problem.to_string(),
+        })
+    })
 }
 
 async fn polled(

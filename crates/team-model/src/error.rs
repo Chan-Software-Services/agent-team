@@ -152,6 +152,14 @@ pub enum Reason {
     PromptAfterManyValuedOption,
     LaunchDirectoryMissing(PathBuf),
     NoSuchSession(String),
+    NoSuchReport {
+        task: String,
+        id: String,
+    },
+    ReportUnreadable {
+        path: PathBuf,
+        problem: String,
+    },
     NoLiveProcess(String),
     SendFailed {
         socket: PathBuf,
@@ -286,6 +294,8 @@ impl Reason {
             Reason::PromptAfterManyValuedOption => "prompt_after_many_valued_option",
             Reason::LaunchDirectoryMissing(..) => "launch_directory_missing",
             Reason::NoSuchSession(..) => "no_such_session",
+            Reason::NoSuchReport { .. } => "no_such_report",
+            Reason::ReportUnreadable { .. } => "report_unreadable",
             Reason::NoLiveProcess(..) => "no_live_process",
             Reason::SendFailed { .. } => "send_failed",
             Reason::SessionListNotJson { .. } => "session_list_not_json",
@@ -570,6 +580,15 @@ impl fmt::Display for Reason {
             ),
             Reason::NoSuchSession(id) => {
                 write!(formatter, "no session {id} is in the session list")
+            }
+            Reason::ReportUnreadable { path, problem } => {
+                write!(formatter, "{} does not read: {problem}", path.display())
+            }
+            Reason::NoSuchReport { task, id } => {
+                write!(
+                    formatter,
+                    "no outbox of {task}'s sessions holds the report {id}"
+                )
             }
             Reason::NoLiveProcess(name) => {
                 write!(formatter, "{name} has no live process to send to")
@@ -1049,6 +1068,20 @@ mod tests {
             (
                 Reason::NoSuchSession("4d5e6f70".to_owned()),
                 "no session 4d5e6f70 is in the session list",
+            ),
+            (
+                Reason::NoSuchReport {
+                    task: "T7".to_owned(),
+                    id: "20261202T213300Z-0a1b2c".to_owned(),
+                },
+                "no outbox of T7's sessions holds the report 20261202T213300Z-0a1b2c",
+            ),
+            (
+                Reason::ReportUnreadable {
+                    path: PathBuf::from("/w/.scratch/task/outbox/r.json"),
+                    problem: "expected value at line 1 column 1".to_owned(),
+                },
+                "/w/.scratch/task/outbox/r.json does not read: expected value at line 1 column 1",
             ),
             (
                 Reason::NoLiveProcess("T7-builder".to_owned()),

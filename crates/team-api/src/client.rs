@@ -9,12 +9,13 @@ use hyper_util::rt::TokioIo;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use team_model::error::{Error, Reason};
+use team_model::ids::TaskId;
 use tokio::runtime::Runtime;
 
 use crate::verbs::{Method, Target};
 use crate::wire::{
-    AppendAnswer, AppendRequest, ErrorEnvelope, Hello, SessionsAnswer, Status, canonical_home,
-    socket_path,
+    AppendAnswer, AppendRequest, ErrorEnvelope, Hello, ReportShowAnswer, SessionsAnswer, Status,
+    canonical_home, socket_path,
 };
 
 const ANSWER_WAIT: Duration = Duration::from_secs(30);
@@ -67,6 +68,14 @@ impl Client {
 
     pub fn sessions(&self) -> Result<SessionsAnswer, Error> {
         self.call(&Target::Sessions, None, ANSWER_WAIT)
+    }
+
+    pub fn report_show(&self, task: &TaskId, id: &str) -> Result<ReportShowAnswer, Error> {
+        let target = Target::ReportShow {
+            task: task.clone(),
+            id: id.to_owned(),
+        };
+        self.call(&target, None, ANSWER_WAIT)
     }
 
     pub fn append(&self, request: &AppendRequest) -> Result<AppendAnswer, Error> {
