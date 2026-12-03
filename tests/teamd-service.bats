@@ -150,3 +150,29 @@ service_pid() {
   assert_equal "$(stub_calls sleep)$(stub_calls flock)$(stub_calls sha256sum)$(stub_calls setsid)$(stub_calls tail)" ""
 }
 
+@test "an append that arrives as the service stops for being idle waits for it to go and starts another" {
+  # Each round waits for the service to log its idle stop, then appends at once, while it may still
+  # hold its instance lock with its socket gone.
+  export TEAMD_TEST_IDLE_EXIT=1
+  local round seen tick
+  for ((round = 1; round <= 20; round++)); do
+    seen=$(cat "$HOME"/.local/state/agent-team/teamd/teamd.log.* 2>/dev/null | grep -c 'no request for 1 seconds') || true
+    thread "T$round"
+    for ((tick = 0; tick < 500; tick++)); do
+      (($(cat "$HOME"/.local/state/agent-team/teamd/teamd.log.* | grep -c 'no request for 1 seconds') > seen)) && break
+      sleep 0.01
+    done
+  done
+  assert_equal "$(jq -c .task "$TEAM_HOME/ledger.jsonl" | wc -l)" 20
+}
+
+@test "an append while the instance lock is held with no socket, as a stopping service holds it, waits for the lock and starts a service" {
+  local instance
+  instance=$(teamd_test_instance)
+  mkdir -p "${instance%/*}"
+  flock "$instance" sleep 2 3>&- &
+  until [[ -e $instance ]] && ! flock -n "$instance" true; do sleep 0.01; done
+  thread T1
+  assert_equal "$(jq -r .task "$TEAM_HOME/ledger.jsonl")" T1
+  wait
+}

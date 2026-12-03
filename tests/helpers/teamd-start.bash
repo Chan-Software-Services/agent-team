@@ -9,8 +9,11 @@
 # runs all run without them.
 #
 # teamd_test_start <teamd>: starts the test's own service when none serves that home, under flock on
-# $BATS_TEST_TMPDIR/teamd-start.lock, so two clients at once start one: setsid <teamd> serve
-# --idle-exit 10 --no-heartbeat (so a test's heartbeat-enabled runs no real heartbeat) with stdin
+# $BATS_TEST_TMPDIR/teamd-start.lock, so two clients at once start one. A service serves when it holds
+# the home's instance lock and its socket is there; one holding the lock with its socket gone is
+# stopping, so the start waits at most 10 seconds for it to let the lock go (exit 75 when it does
+# not). It starts setsid <teamd> serve --idle-exit 10 (TEAMD_TEST_IDLE_EXIT's seconds when set)
+# --no-heartbeat (so a test's heartbeat-enabled runs no real heartbeat) with stdin
 # from /dev/null, stdout and stderr to $BATS_TEST_TMPDIR/teamd-<key>.log and every other descriptor
 # closed (fd 3 included, so bats never waits on it), then at most 5 seconds for its socket, where it
 # answers hello. The service ends on its own 10 seconds after its last request; teamd_test_stop ends
@@ -44,11 +47,15 @@ teamd_test_start() {
   else
     socket=$HOME/.local/state/agent-team/run/teamd-$key.sock
   fi
-  if teamd_test_serving "$instance"; then return 0; fi
+  if teamd_test_serving "$instance" && [[ -S $socket ]]; then return 0; fi
   directory=${BATS_TEST_TMPDIR:-${TMPDIR:-/tmp}}
   exec {start}>>"$directory/teamd-start.lock"
   flock "$start"
-  if ! teamd_test_serving "$instance"; then
+  if ! { teamd_test_serving "$instance" && [[ -S $socket ]]; }; then
+    if [[ -e $instance ]] && ! flock -w 10 "$instance" true; then
+      echo "teamd-start: the teamd serve of $home still holds $instance 10 seconds after its socket went" >&2
+      exit 75
+    fi
     log=$directory/teamd-$key.log
     if command -v setsid >/dev/null; then session=(setsid); fi
     (
@@ -57,7 +64,7 @@ teamd_test_start() {
         # The braces keep 2>/dev/null to the one exec, which would otherwise hold it for the service.
         if ((fd > 2)); then { exec {fd}>&-; } 2>/dev/null || true; fi
       done
-      exec "${session[@]}" "$teamd" serve --idle-exit 10 --no-heartbeat
+      exec "${session[@]}" "$teamd" serve --idle-exit "${TEAMD_TEST_IDLE_EXIT:-10}" --no-heartbeat
     ) </dev/null >>"$log" 2>&1 &
     service=$!
     for ((tick = 0; tick < 100; tick++)); do
