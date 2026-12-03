@@ -1,0 +1,210 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde_json::{Map, Value};
+use team_model::ids::TaskId;
+use team_model::report::{Outcome, Report, Verdict};
+use team_model::session::{SessionLife, TaskSession};
+
+use super::{Sender, events};
+
+pub const OUTBOX: &str = ".scratch/task/outbox";
+pub const REPORT_SUFFIX: &str = ".json";
+pub const VERDICT_SUFFIX: &str = ".verdict.json";
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Handling {
+    Append {
+        task: TaskId,
+        id: String,
+        events: Vec<Value>,
+    },
+    Refused(Verdict),
+}
+
+#[must_use]
+pub fn outbox(worktree: &Path) -> PathBuf {
+    worktree.join(OUTBOX)
+}
+
+#[must_use]
+pub fn report_path(outbox: &Path, id: &str) -> PathBuf {
+    outbox.join(format!("{id}{REPORT_SUFFIX}"))
+}
+
+#[must_use]
+pub fn verdict_path(outbox: &Path, id: &str) -> PathBuf {
+    outbox.join(format!("{id}{VERDICT_SUFFIX}"))
+}
+
+#[must_use]
+pub fn waiting(outbox: &Path) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(outbox) else {
+        return Vec::new();
+    };
+    let mut ids: Vec<String> = entries
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| !name.starts_with('.') && !name.ends_with(VERDICT_SUFFIX))
+        .filter_map(|name| name.strip_suffix(REPORT_SUFFIX).map(str::to_owned))
+        .filter(|id| !verdict_path(outbox, id).exists())
+        .collect();
+    ids.sort();
+    ids
+}
+
+#[must_use]
+pub fn live(session: &TaskSession) -> bool {
+    matches!(session.life, SessionLife::Launched | SessionLife::Resumed)
+}
+
+#[must_use]
+pub fn worktree_sessions<'a>(sessions: &'a [TaskSession], worktree: &str) -> Vec<&'a TaskSession> {
+    sessions
+        .iter()
+        .filter(|session| live(session) && session.worktree == worktree)
+        .collect()
+}
+
+#[must_use]
+pub fn next(task: &str, id: &str) -> String {
+    if task.is_empty() {
+        format!("team-next --report {id}")
+    } else {
+        format!("team-next {task} --report {id}")
+    }
+}
+
+#[must_use]
+pub fn recorded(task: &TaskId, id: &str, events: Vec<Value>) -> Verdict {
+    Verdict {
+        id: id.to_owned(),
+        outcome: Outcome::Recorded,
+        events,
+        pending: Vec::new(),
+        problems: Vec::new(),
+        next: next(task.as_str(), id),
+    }
+}
+
+#[must_use]
+pub fn refused(task: &str, id: &str, problems: Vec<String>) -> Verdict {
+    Verdict {
+        id: id.to_owned(),
+        outcome: Outcome::Refused,
+        events: Vec::new(),
+        pending: Vec::new(),
+        problems,
+        next: next(task, id),
+    }
+}
+
+#[must_use]
+pub fn handle(id: &str, bytes: &[u8], worktree: &str, candidates: &[TaskSession]) -> Handling {
+    let worktree_task = candidates
+        .first()
+        .map(|session| session.task.as_str().to_owned());
+    let report: Report = match serde_json::from_slice(bytes) {
+        Ok(report) => report,
+        Err(error) => {
+            let task = worktree_task
+                .or_else(|| named_task(bytes))
+                .unwrap_or_default();
+            return Handling::Refused(refused(
+                &task,
+                id,
+                vec![format!("the report does not read: {error}")],
+            ));
+        }
+    };
+    let task = worktree_task.unwrap_or_else(|| report.task.clone());
+    if report.id != id {
+        return Handling::Refused(refused(
+            &task,
+            id,
+            vec![format!(
+                "the report's id is {}, and its file is {id}{REPORT_SUFFIX}",
+                report.id
+            )],
+        ));
+    }
+    let Some(launch) = sender(&report, candidates) else {
+        return Handling::Refused(refused(
+            &task,
+            id,
+            vec![format!(
+                "{} is no live launch of {} in {worktree}",
+                report.session, report.task
+            )],
+        ));
+    };
+    if report.task != launch.task.as_str() {
+        return Handling::Refused(refused(
+            launch.task.as_str(),
+            id,
+            vec![format!(
+                "the report's task is {}, and {}'s launch is of {}",
+                report.task,
+                launch.name(),
+                launch.task
+            )],
+        ));
+    }
+    let from = Sender {
+        role: launch.role.clone(),
+        session: launch.session.clone(),
+    };
+    match events(&launch.task, &from, &report.body) {
+        Ok(events) if events.len() > 1 => Handling::Refused(refused(
+            launch.task.as_str(),
+            id,
+            vec![format!(
+                "the {} report gives {} events, and teamd appends one event a report until the batch under one key is built",
+                report.body.kind(),
+                events.len()
+            )],
+        )),
+        Ok(events) => Handling::Append {
+            task: launch.task.clone(),
+            id: id.to_owned(),
+            events,
+        },
+        Err(problems) => Handling::Refused(refused(launch.task.as_str(), id, problems)),
+    }
+}
+
+fn sender<'a>(report: &Report, candidates: &'a [TaskSession]) -> Option<&'a TaskSession> {
+    let by_id = report.session_id.as_deref().and_then(|full| {
+        candidates
+            .iter()
+            .find(|session| !session.session.is_empty() && full.starts_with(&session.session))
+    });
+    by_id.or_else(|| {
+        candidates
+            .iter()
+            .find(|session| session.name() == report.session)
+    })
+}
+
+fn named_task(bytes: &[u8]) -> Option<String> {
+    let value: Value = serde_json::from_slice(bytes).ok()?;
+    let task = value.get("task")?.as_str()?;
+    TaskId::new(task).ok().map(|task| task.as_str().to_owned())
+}
+
+#[must_use]
+pub fn event_line(event: &Value, id: &str, ts: &str) -> String {
+    let mut line = Map::new();
+    line.insert("ts".to_owned(), Value::from(ts));
+    if let Some(fields) = event.as_object() {
+        line.extend(
+            fields
+                .iter()
+                .filter(|(key, _)| key.as_str() != "ts" && key.as_str() != "report_id")
+                .map(|(key, value)| (key.clone(), value.clone())),
+        );
+    }
+    line.insert("report_id".to_owned(), Value::from(id));
+    Value::Object(line).to_string()
+}
