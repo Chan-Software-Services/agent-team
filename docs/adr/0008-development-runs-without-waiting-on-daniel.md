@@ -21,7 +21,3 @@ The safety lives at those three gates, not in watching every round.
 - A merge happens only on Daniel's recorded word, which `team-merge` checks against the ledger and the message it names.
 - `team-next` decides the next step of a task from the ledger and asks Daniel only where one of the three gates is reached.
 - A step that needs Daniel parks its task with an ask, and the rest of the team goes on.
-
-## Considered and rejected
-
-- Asking Daniel before each launch or each round: safe, but development would wait on their attention, which is what this decision rules out.

@@ -20,7 +20,3 @@ No session but the ops role's has a production toolkit, and an ops session start
 - A worker's permissions, tools and toolkits are its role's alone, and a builder never inherits what the coordinator may do.
 - `team-worker` refuses an ops launch that does not name Daniel's message asking for it.
 - The production toolkits under `toolkits/` are given only to an ops session.
-
-## Considered and rejected
-
-- A coordinator subagent for short research: cheaper to start, but it would run with the coordinator's rights and outside the ledger's view of launches.

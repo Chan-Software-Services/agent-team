@@ -16,7 +16,7 @@ Holding every merge on design would stop the work, and letting design go unseen 
 Every reviewer asks one hard question of each change: does it add a special case where a design change would remove the class?
 A design finding holds the merge only when the change contradicts an accepted ADR; any other is a design note, which goes with the review's plain notes to the weekly architecture review.
 That review triages the notes: a design smell becomes a candidate for Daniel to pick, and the rest go into one follow-up task a week.
-A task that keeps failing review pauses at its 3rd, 6th and 9th review with findings, or when the churn alarm fires, and the pause asks Daniel, offering a redesign beside narrowing, reverting and one more round.
+A task that keeps failing review pauses at every third review with findings (its 3rd, 6th, 9th and on), or when the churn alarm fires, and the pause asks Daniel, offering a redesign beside narrowing, reverting and one more round.
 
 ## Consequences
 
