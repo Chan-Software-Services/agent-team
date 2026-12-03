@@ -4,20 +4,25 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use team_clock::{Clock, SystemClock};
+use team_core::notice;
 use team_core::reports::outbox::{self, Handling, event_line, recorded, refused, waiting};
+use team_core::sessions::POLL_EVERY;
 use team_core::writer::Request;
-use team_model::error::{Class, Error};
+use team_model::error::{Class, Error, Reason};
 use team_model::report::{self, Verdict, report_path, verdict_path};
 use team_model::session::TaskSession;
 use team_platform::watch::Watch;
+use teamd::schedule::Notices;
 use tokio::sync::{mpsc, oneshot, watch};
 
+use crate::api::{self, Shared};
 use crate::serve::{Job, SharedPlatform, Snapshot};
+use crate::session;
 
 pub const WRITER: &str = "teamd";
 const TICK: Duration = Duration::from_secs(1);
 const RESCAN: Duration = Duration::from_secs(10);
-const APPEND_WAIT: Duration = Duration::from_secs(30);
+pub const APPEND_WAIT: Duration = Duration::from_secs(30);
 
 type Outboxes = BTreeMap<String, Vec<TaskSession>>;
 
@@ -166,4 +171,88 @@ fn write_verdict(platform: &SharedPlatform, directory: &Path, verdict: &Verdict)
     if let Err(error) = platform.replace_atomically(&path, &text) {
         tracing::warn!("teamd could not write {}: {error}", path.display());
     }
+}
+
+/// At each session poll, sends the coordinator the notice of each verdict it
+/// is owed, by the session list the poll read. The list is read only while a
+/// notice or a claim is pending, so a quiet `teamd` runs no harness command.
+pub async fn send_notices(
+    shared: Arc<Shared>,
+    mut notices: Notices,
+    mut stopping: watch::Receiver<bool>,
+) {
+    let mut poll = tokio::time::interval(POLL_EVERY);
+    loop {
+        tokio::select! {
+            _ = stopping.wait_for(|stop| *stop) => return,
+            _ = poll.tick() => {}
+        }
+        let snapshot = Arc::clone(&shared.snapshot.borrow());
+        let known = Arc::clone(&snapshot);
+        let found = match tokio::task::spawn_blocking(move || notice::found_in(&known.known)).await
+        {
+            Ok(found) => found,
+            Err(error) => {
+                tracing::warn!("the notices to the coordinator stopped: {error}");
+                return;
+            }
+        };
+        if !notices.pending(&found, &snapshot.effects) {
+            continue;
+        }
+        let listings: Vec<_> =
+            match api::polled(&shared.poll, &shared.observe, std::time::Instant::now()).await {
+                Ok(listed) => listed.into_iter().map(|listed| listed.listing).collect(),
+                Err(error) => {
+                    tracing::warn!("notices wait: the session list is unread: {error}");
+                    continue;
+                }
+            };
+        let jobs = shared.jobs.clone();
+        let ticked = tokio::task::spawn_blocking(move || {
+            let lines = match session::adapter(std::env::consts::OS) {
+                Ok(harness) => notices.tick(
+                    SystemClock.now(),
+                    &listings,
+                    &harness,
+                    found,
+                    snapshot.effects.clone(),
+                    &mut |event| append_blocking(&jobs, event),
+                ),
+                Err(error) => vec![format!("notices wait: no harness: {error}")],
+            };
+            (notices, lines)
+        })
+        .await;
+        match ticked {
+            Ok((kept, lines)) => {
+                notices = kept;
+                for line in lines {
+                    tracing::info!("{line}");
+                }
+            }
+            Err(error) => {
+                tracing::warn!("the notices to the coordinator stopped: {error}");
+                return;
+            }
+        }
+    }
+}
+
+fn append_blocking(jobs: &mpsc::Sender<Job>, event: String) -> Result<(), Error> {
+    let stopped = || {
+        Error::bug(Reason::RuntimeFailed(
+            "the ledger writer stopped".to_owned(),
+        ))
+    };
+    let request = Request {
+        writer: WRITER.to_owned(),
+        event,
+        wait: Some(APPEND_WAIT),
+        key: None,
+    };
+    let (reply, answer) = oneshot::channel();
+    jobs.blocking_send(Job::Append(request, None, reply))
+        .map_err(|_| stopped())?;
+    answer.blocking_recv().map_err(|_| stopped())?.map(|_| ())
 }
