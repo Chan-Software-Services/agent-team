@@ -454,10 +454,8 @@ with_lifecycle_from() {
 # (tests/helpers/teamd-for-tests), at once: TERM to the pid its instance lock names, then wait at
 # most 5 seconds for it to let the lock go. Nothing when none serves the home.
 teamd_test_stop() {
-  local resolved key instance pid tick
-  resolved=$(cd -P -- "$TEAM_HOME" 2>/dev/null && pwd -P) || return 0
-  read -r key _ < <(printf %s "$resolved" | sha256sum)
-  instance=$HOME/.local/state/agent-team/teamd-${key:0:12}.lock
+  local instance pid tick
+  instance=$(teamd_test_instance) || return 0
   [[ -e $instance ]] && ! flock -n "$instance" true || return 0
   read -r pid <"$instance" || return 0
   kill -TERM "$pid" 2>/dev/null || return 0
@@ -467,6 +465,27 @@ teamd_test_stop() {
   done
   echo "teamd_test_stop: the teamd serve of $TEAM_HOME (pid $pid) still serves 5 seconds after TERM" >&2
   return 1
+}
+
+# teamd_test_instance: the path of the instance lock of TEAM_HOME's teamd serve, under HOME's
+# state directory, named by the first 12 hex of the sha256 of the home's resolved path; a failure
+# when the home cannot be resolved.
+teamd_test_instance() {
+  local resolved key
+  resolved=$(cd -P -- "$TEAM_HOME" 2>/dev/null && pwd -P) || return 1
+  read -r key _ < <(printf %s "$resolved" | sha256sum)
+  printf '%s\n' "$HOME/.local/state/agent-team/teamd-${key:0:12}.lock"
+}
+
+# state_but_teamd: the names in ~/.local/state/agent-team, one a line, but those of the teamd
+# serve the test's appends start: TEAM_HOME's instance lock and the teamd directory of its logs;
+# nothing when the directory is gone. For a test that a script keeps no state of its own there:
+# assert_equal "$(state_but_teamd)" "".
+state_but_teamd() {
+  local state=$HOME/.local/state/agent-team instance
+  [[ -d $state ]] || return 0
+  instance=$(teamd_test_instance) || instance=''
+  find "$state" -mindepth 1 -maxdepth 1 ! -path "$instance" ! -path "$state/teamd" -printf '%f\n' | sort
 }
 
 # ci_wait_ends <outcome> <head> [<status>] [<text>] [<failures as JSON>]: run_bin runs from a code

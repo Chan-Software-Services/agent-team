@@ -16,6 +16,19 @@ if [[ ${1:-} != ledger || ${2:-} != append ]]; then
   exec "$teamd" "$@"
 fi
 
+# The test's stubs are the script under test's, never this launcher's or its service's: a stub
+# sleep counts a landing's looks (team-land.bats), so each sleep here would be one more. Its own
+# commands run, and the service starts, with PATH lacking $BATS_TEST_TMPDIR/stubs.
+if [[ -n ${BATS_TEST_TMPDIR:-} ]]; then
+  kept=()
+  IFS=: read -ra dirs <<<"$PATH"
+  for dir in "${dirs[@]}"; do
+    if [[ $dir != "$BATS_TEST_TMPDIR/stubs" ]]; then kept+=("$dir"); fi
+  done
+  joined=$(IFS=:; printf %s "${kept[*]}")
+  PATH=$joined
+fi
+
 # The key teamd names the home's socket and lock by: the first 12 hex of the sha256 of the home's
 # resolved path. A home that cannot be resolved is left to the client to refuse in its words.
 home=${TEAM_HOME:-}

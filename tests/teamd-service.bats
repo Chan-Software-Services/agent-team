@@ -121,3 +121,11 @@ service_pid() {
   assert_equal "$status" 1
   [[ ! -e $(echo "$XDG_RUNTIME_DIR"/agent-team/teamd-*.sock) ]]
 }
+
+@test "the launcher and its service run none of the test's stubs, so a stub sleep counting a script's looks sees no call of theirs" {
+  stub_command sleep flock sha256sum setsid tail
+  thread T1
+  thread T2
+  assert_equal "$(jq -r .task "$TEAM_HOME/ledger.jsonl" | paste -sd' ')" "T1 T2"
+  assert_equal "$(stub_calls sleep)$(stub_calls flock)$(stub_calls sha256sum)$(stub_calls setsid)$(stub_calls tail)" ""
+}
