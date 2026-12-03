@@ -9,10 +9,12 @@ use std::time::Duration;
 
 use team_api::wire::{ReplayStatus, ScheduleStatus, canonical_home, socket_path};
 use team_clock::{Clock, SystemClock};
+use team_core::effects::{self, CHECKS, Claim};
 use team_core::replay::Machine;
 use team_core::sessions::Poll;
 use team_core::writer::{Answer, Batch, Batched, Request, Writer};
-use team_core::{effects, ledger, replay};
+use team_core::{ledger, replay};
+use team_model::effect::Effects;
 use team_model::error::{Class, Error, FileAction, Reason};
 use team_model::session::TaskSession;
 use team_platform::socket::Hangup;
@@ -29,9 +31,9 @@ use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{Layer, fmt};
 
 use crate::api::{self, Activity, Identity, Shared};
-use crate::reports;
 use crate::{Streams, json_line, say};
-use teamd::schedule::Scheduler;
+use crate::{reports, vcs};
+use teamd::schedule::{Notices, Scheduler};
 use teamd::service;
 
 pub type SharedPlatform = Arc<dyn Platform + Send + Sync>;
@@ -63,6 +65,8 @@ pub struct Snapshot {
     pub replay: ReplayStatus,
     pub standing: u64,
     pub sessions: Vec<TaskSession>,
+    pub known: Vec<TaskSession>,
+    pub effects: Effects,
 }
 
 impl Snapshot {
@@ -78,6 +82,8 @@ impl Snapshot {
             },
             standing: replay.effects.interrupted().len() as u64,
             sessions: replay.sessions.standing().cloned().collect(),
+            known: replay.sessions.all().to_vec(),
+            effects: replay.effects.clone(),
         }
     }
 }
@@ -111,13 +117,13 @@ pub fn replay_check(
 fn serve(platform: SharedPlatform, serving: Serving) -> Result<(), Error> {
     let home = platform.team_home()?;
     let lock = instance_lock(platform.as_ref(), &home)?;
-    let writer = Writer::open(
+    let mut writer = Writer::open(
         platform.as_ref(),
         &home,
         ledger::lifecycle_from_environment(),
     )?;
     log_replay(&writer);
-    effects::reconcile(&writer.replay().effects)?;
+    let resend = reconcile(&platform, &mut writer);
     let identity = Identity {
         team_home: canonical_home(&home)?,
         started_at: format!("{:.0}", SystemClock.now()),
@@ -128,7 +134,14 @@ fn serve(platform: SharedPlatform, serving: Serving) -> Result<(), Error> {
         .enable_all()
         .build()
         .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())))?;
-    let outcome = runtime.block_on(listen(platform, identity, writer, &home, serving));
+    let outcome = runtime.block_on(listen(
+        platform,
+        identity,
+        writer,
+        &home,
+        serving,
+        Notices::new(resend),
+    ));
     drop(lock);
     outcome
 }
@@ -139,6 +152,7 @@ async fn listen(
     writer: Writer,
     home: &Path,
     serving: Serving,
+    notices: Notices,
 ) -> Result<(), Error> {
     let idle_exit = serving.idle_exit;
     let mut terminate = signal(SignalKind::terminate()).map_err(|error| signal_failed(&error))?;
@@ -173,6 +187,11 @@ async fn listen(
         observe: api::observe_harness(),
         poll: tokio::sync::Mutex::new(Poll::new()),
     });
+    let notifying = tokio::spawn(reports::send_notices(
+        Arc::clone(&shared),
+        notices,
+        stopping.clone(),
+    ));
     let mut connections = JoinSet::new();
     tracing::info!("serving {} on {}", home.display(), socket.display());
     loop {
@@ -218,6 +237,9 @@ async fn listen(
     if let Err(error) = outboxes.await {
         tracing::warn!("the outbox watch ended badly: {error}");
     }
+    if let Err(error) = notifying.await {
+        tracing::warn!("the notices to the coordinator ended badly: {error}");
+    }
     if jobs.send(Job::Stop).await.is_err() {
         tracing::warn!("the writer had already stopped");
     }
@@ -236,6 +258,39 @@ async fn listen(
         );
     }
     written
+}
+
+fn reconcile(platform: &SharedPlatform, writer: &mut Writer) -> Vec<Claim> {
+    let standing = effects::standing(writer.replay());
+    let vcs = || vcs::boxed(Arc::clone(platform));
+    let reconciled = effects::reconcile(&standing, CHECKS, &vcs);
+    for line in &reconciled.logs {
+        tracing::warn!("reconciler: {line}");
+    }
+    let mut machine = writer.replay().effects.clone();
+    let ts = format!("{:.0}", SystemClock.now());
+    for (claim, settle) in &reconciled.settles {
+        let written =
+            effects::settle(&mut machine, &claim.task, &claim.key, settle, &ts).and_then(|event| {
+                writer.append(
+                    platform.as_ref(),
+                    &Request {
+                        writer: reports::WRITER.to_owned(),
+                        event,
+                        wait: Some(reports::APPEND_WAIT),
+                        key: None,
+                    },
+                )
+            });
+        if let Err(error) = written {
+            tracing::warn!(
+                "reconciler: {} {} stays claimed: its settle was not written: {error}",
+                claim.task,
+                claim.key
+            );
+        }
+    }
+    reconciled.resend
 }
 
 fn schedule_status(scheduler: Option<&Scheduler>) -> ScheduleStatus {

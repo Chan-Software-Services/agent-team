@@ -6,7 +6,7 @@ use serde_json::Value;
 use team_model::canonical::RepoMoves;
 use team_model::chain::{self, Break};
 use team_model::contract::CONTRACT;
-use team_model::effect::Effects;
+use team_model::effect::{EffectInput, EffectKey, Effects};
 use team_model::error::Error;
 use team_model::lifecycle::{LifecycleState, TABLE};
 use team_model::plan::{Plan, PlanEvent};
@@ -59,6 +59,7 @@ pub struct Replay {
     pub breaks: Vec<Break>,
     pub unreadable: Vec<(u64, String)>,
     pub effects: Effects,
+    pub effect_tasks: HashMap<EffectKey, String>,
     pub plans: HashMap<String, Plan>,
     pub lifecycles: HashMap<String, LifecycleState>,
     pub keys: HashMap<String, Appended>,
@@ -78,6 +79,7 @@ impl Replay {
             breaks: Vec::new(),
             unreadable: Vec::new(),
             effects: Effects::new(),
+            effect_tasks: HashMap::new(),
             plans: HashMap::new(),
             lifecycles: HashMap::new(),
             keys: HashMap::new(),
@@ -151,6 +153,9 @@ impl Replay {
         }
         match upcast::upcast(usize::try_from(number).unwrap_or(usize::MAX), value) {
             Ok(event) => {
+                if let Some((key, EffectInput::Claim)) = EffectInput::of(&event.kind) {
+                    self.effect_tasks.insert(key, task.to_owned());
+                }
                 if let Some(Err(error)) = self.effects.apply(&event.kind) {
                     refusal(Machine::Effect, vec![error.to_string()]);
                 }

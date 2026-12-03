@@ -41,6 +41,7 @@ struct Tables {
     transcripts: BTreeMap<String, ScriptedTranscript>,
     launches: Vec<LaunchSpec>,
     sent: Vec<Sent>,
+    failing_sends: u32,
     launched: u32,
 }
 
@@ -78,6 +79,10 @@ impl FakeHarness {
     #[must_use]
     pub fn launches(&self) -> Vec<LaunchSpec> {
         self.tables().launches.clone()
+    }
+
+    pub fn fail_sends(&self, count: u32) {
+        self.tables().failing_sends = count;
     }
 
     #[must_use]
@@ -208,6 +213,13 @@ impl Harness for FakeHarness {
             return Err(Error::unavailable(Reason::NoLiveProcess(
                 session.named().to_owned(),
             )));
+        }
+        if tables.failing_sends > 0 {
+            tables.failing_sends -= 1;
+            return Err(Error::unavailable(Reason::SendFailed {
+                socket: format!("/fake/{id}.sock").into(),
+                cause: "scripted failure".to_owned(),
+            }));
         }
         tables.sent.push(Sent {
             id: id.to_owned(),

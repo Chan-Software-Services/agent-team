@@ -265,7 +265,7 @@ fn read_json<T: DeserializeOwned>(shared: &Shared, path: &Path) -> Result<Option
     })
 }
 
-async fn polled(
+pub async fn polled(
     poll: &tokio::sync::Mutex<Poll>,
     observe: &Observe,
     now: std::time::Instant,
