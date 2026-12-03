@@ -53,6 +53,7 @@ home: none"
 }
 
 @test "a TEAM_CLI that is no executable file is refused, naming it" {
+  # shellcheck disable=SC2030,SC2031 # each test is a subshell of its own
   export TEAM_CLI=$BATS_TEST_TMPDIR/missing-team
   run_bin -1 --separate-stderr team status
   assert_equal "$stderr" "team: TEAM_CLI names $TEAM_CLI, which is not an executable file"
@@ -81,6 +82,8 @@ SH
 }
 
 @test "team status, with no teamd serving the team home, exits 75 with the words to start one" {
+  # shellcheck disable=SC2030,SC2031 # each test is a subshell of its own
+  export TEAM_CLI=$TEAM_CLI_FOR_TESTS
   run_bin -75 --separate-stderr team status
   assert_equal "$stderr" "teamd is not running for $TEAM_HOME: teamd service start, or team-timers enable to install it"
   assert_equal "$output" ""

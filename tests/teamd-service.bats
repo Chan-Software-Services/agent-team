@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
-# tests/helpers/teamd-for-tests, the sandbox's TEAM_TEAMD: a test's first append starts its own
-# teamd serve for its team home, later appends reuse it, teamd_test_stop ends it at once, and it
-# ends by itself once idle, so no test needs a teardown.
+# tests/helpers/teamd-for-tests and team-for-tests, the sandbox's TEAM_TEAMD and TEAM_CLI: a test's
+# first append or team status starts its own teamd serve for its team home, later ones reuse it,
+# teamd_test_stop ends it at once, and it ends by itself once idle, so no test needs a teardown.
 
 load helpers/common
 
@@ -49,6 +49,26 @@ service_pid() {
   assert_equal "$(jq -r .task "$TEAM_HOME/ledger.jsonl" | paste -sd' ')" "T1 T2"
   # One log, of the one service started.
   assert_equal "$(find "$BATS_TEST_TMPDIR" -maxdepth 1 -name 'teamd-*.log' | wc -l)" 1
+}
+
+@test "a first team status starts the test's one teamd serve and is answered by it, and an append reuses it" {
+  run service_pid
+  assert_equal "$status" 1
+  run_bin -0 --separate-stderr team status
+  assert_equal "$stderr" ""
+  local first
+  first=$(service_pid)
+  kill -0 "$first"
+  thread T1
+  assert_equal "$(service_pid)" "$first"
+  run_bin -0 team status --help
+  assert_equal "$(service_pid)" "$first"
+}
+
+@test "team status --help starts no service" {
+  run_bin -0 team status --help
+  run service_pid
+  assert_equal "$status" 1
 }
 
 @test "two team homes in one test get two services, each appending to its own ledger" {
@@ -129,3 +149,4 @@ service_pid() {
   assert_equal "$(jq -r .task "$TEAM_HOME/ledger.jsonl" | paste -sd' ')" "T1 T2"
   assert_equal "$(stub_calls sleep)$(stub_calls flock)$(stub_calls sha256sum)$(stub_calls setsid)$(stub_calls tail)" ""
 }
+

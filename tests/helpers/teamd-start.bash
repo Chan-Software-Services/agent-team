@@ -1,0 +1,85 @@
+# shellcheck shell=bash
+# The start of a test's own teamd serve, sourced by the run's two launchers: teamd-for-tests (as
+# TEAM_TEAMD, before teamd ledger append) and team-for-tests (as TEAM_CLI, before team status), each
+# a client of the running teamd serve of TEAM_HOME.
+#
+# Sourcing it takes $BATS_TEST_TMPDIR/stubs off PATH: the test's stubs are the script under test's,
+# never a launcher's or its service's (a stub sleep counts a landing's looks in team-land.bats, so
+# each sleep here would be one more), so the launcher's own commands, its service and the client it
+# runs all run without them.
+#
+# teamd_test_start <teamd>: starts the test's own service when none serves that home, under flock on
+# $BATS_TEST_TMPDIR/teamd-start.lock, so two clients at once start one: setsid <teamd> serve
+# --idle-exit 10 --no-heartbeat (so a test's heartbeat-enabled runs no real heartbeat) with stdin
+# from /dev/null, stdout and stderr to $BATS_TEST_TMPDIR/teamd-<key>.log and every other descriptor
+# closed (fd 3 included, so bats never waits on it), then at most 5 seconds for its socket, where it
+# answers hello. The service ends on its own 10 seconds after its last request; teamd_test_stop ends
+# it at once. A service that exits before it serves (a torn last line, a newer ledger) is said with
+# its log's last line, and the launcher exits as it did; one that never answers is exit 75. A home
+# that cannot be resolved starts nothing, left to the client to refuse in its words.
+
+if [[ -n ${BATS_TEST_TMPDIR:-} ]]; then
+  teamd_test_kept=()
+  IFS=: read -ra teamd_test_dirs <<<"$PATH"
+  for teamd_test_dir in "${teamd_test_dirs[@]}"; do
+    if [[ $teamd_test_dir != "$BATS_TEST_TMPDIR/stubs" ]]; then teamd_test_kept+=("$teamd_test_dir"); fi
+  done
+  PATH=$(IFS=:; printf %s "${teamd_test_kept[*]}")
+fi
+
+teamd_test_start() {
+  local teamd=$1 home=${TEAM_HOME:-} resolved key instance runtime socket directory start log service code tick
+  local session=()
+  if [[ -z $home ]] || ! resolved=$(cd -P -- "$home" 2>/dev/null && pwd -P); then
+    return 0
+  fi
+  # The key teamd names the home's socket and lock by: the first 12 hex of the sha256 of the home's
+  # resolved path.
+  read -r key _ < <(printf %s "$resolved" | sha256sum)
+  key=${key:0:12}
+  instance=$HOME/.local/state/agent-team/teamd-$key.lock
+  runtime=${XDG_RUNTIME_DIR:?teamd-start: XDG_RUNTIME_DIR is not set}
+  if [[ $runtime == /* ]]; then
+    socket=$runtime/agent-team/teamd-$key.sock
+  else
+    socket=$HOME/.local/state/agent-team/run/teamd-$key.sock
+  fi
+  if teamd_test_serving "$instance"; then return 0; fi
+  directory=${BATS_TEST_TMPDIR:-${TMPDIR:-/tmp}}
+  exec {start}>>"$directory/teamd-start.lock"
+  flock "$start"
+  if ! teamd_test_serving "$instance"; then
+    log=$directory/teamd-$key.log
+    if command -v setsid >/dev/null; then session=(setsid); fi
+    (
+      for open in /dev/fd/*; do
+        fd=${open##*/}
+        # The braces keep 2>/dev/null to the one exec, which would otherwise hold it for the service.
+        if ((fd > 2)); then { exec {fd}>&-; } 2>/dev/null || true; fi
+      done
+      exec "${session[@]}" "$teamd" serve --idle-exit 10 --no-heartbeat
+    ) </dev/null >>"$log" 2>&1 &
+    service=$!
+    for ((tick = 0; tick < 100; tick++)); do
+      if [[ -S $socket ]] && teamd_test_serving "$instance"; then break; fi
+      if ! kill -0 "$service" 2>/dev/null; then
+        code=0
+        wait "$service" || code=$?
+        if ((code == 0)); then code=1; fi
+        tail -n 1 "$log" >&2
+        exit "$code"
+      fi
+      sleep 0.05
+    done
+    if ! [[ -S $socket ]]; then
+      echo "teamd-start: the test's teamd serve did not answer within 5 seconds; its log: $log" >&2
+      exit 75
+    fi
+  fi
+  exec {start}>&-
+}
+
+# True when a service holds the home's instance lock: teamd_test_serving <instance lock>
+teamd_test_serving() {
+  [[ -e $1 ]] && ! flock -n "$1" true
+}

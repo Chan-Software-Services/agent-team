@@ -306,7 +306,7 @@ error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error"
   assert_equal "$sandbox_teamd" "$REPO_ROOT/tests/helpers/teamd-for-tests"
 }
 
-@test "the sandbox hands every test the run's one team as TEAM_CLI" {
-  [[ -n $sandbox_team_cli && -x $sandbox_team_cli ]]
-  assert_equal "$sandbox_team_cli" "$TEAM_CLI_FOR_TESTS"
+@test "the sandbox hands every test the run's one team, behind the launcher that starts its service, as TEAM_CLI" {
+  [[ -n $TEAM_CLI_FOR_TESTS && -x $TEAM_CLI_FOR_TESTS ]]
+  assert_equal "$sandbox_team_cli" "$REPO_ROOT/tests/helpers/team-for-tests"
 }

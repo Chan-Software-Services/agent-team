@@ -33,9 +33,9 @@ REPO_ROOT=$(cd "$BATS_TEST_DIRNAME/.." && pwd)
 FAKE_DISCORD_TOKEN=fake-discord-token-for-tests
 
 # The one teamd and the one team every test runs, which the sandbox exports as TEAMD_FOR_TESTS
-# (behind TEAM_TEAMD's launcher) and TEAM_CLI, so no test builds them and no copy of bin/ looks
-# for a target/: each variable as the suite was started with, when it names an executable (CI's
-# teamd job's binaries), else teamd_path
+# and TEAM_CLI_FOR_TESTS (behind TEAM_TEAMD's and TEAM_CLI's launchers), so no test builds them
+# and no copy of bin/ looks for a target/: each variable as the suite was started with, when it
+# names an executable (CI's teamd job's binaries), else teamd_path
 # or team_cli_path in this checkout with the real home, building both under their lock when the
 # one asked for is missing or stale (bin/lib/teamd.sh). Each is resolved once per bats run, by
 # the first file to load this one, and kept in the run's directory. When one cannot be, its
@@ -66,11 +66,13 @@ prebuilt_for_tests() {
   mv -f "$new" "$kept"
   printf '%s\n' "$path"
 }
-# An inner bats, started from a sandboxed test, keeps the outer run's binary, never the launcher.
+# An inner bats, started from a sandboxed test, keeps the outer run's binaries, never the launchers.
 if [[ ${TEAM_TEAMD:-} != "$REPO_ROOT/tests/helpers/teamd-for-tests" || ! -x ${TEAMD_FOR_TESTS:-} ]]; then
   TEAMD_FOR_TESTS=$(prebuilt_for_tests teamd TEAM_TEAMD teamd_path)
 fi
-TEAM_CLI_FOR_TESTS=$(prebuilt_for_tests team TEAM_CLI team_cli_path)
+if [[ ${TEAM_CLI:-} != "$REPO_ROOT/tests/helpers/team-for-tests" || ! -x ${TEAM_CLI_FOR_TESTS:-} ]]; then
+  TEAM_CLI_FOR_TESTS=$(prebuilt_for_tests team TEAM_CLI team_cli_path)
+fi
 
 # untraced <command> [<argument>...]: run <command> in this shell with bats's DEBUG trap lifted,
 # put the trap back after, and return the command's status. A command that fails where `set -e`
@@ -232,11 +234,12 @@ sandbox() {
   fi
   export TEAM_HOME=$root/team HOME=$root/home
   export STUB_CALLS=$root/calls STUB_FIXTURES=$root/fixtures
-  # The run's one teamd, through the launcher that starts the test's own teamd serve on its first
-  # append (tests/helpers/teamd-for-tests), and its one team (prebuilt_for_tests, above), whichever
-  # code checkout a test runs. The service's socket is under the test's own runtime directory.
+  # The run's one teamd and one team (prebuilt_for_tests, above), whichever code checkout a test
+  # runs, each through a launcher that starts the test's own teamd serve on its first append or
+  # team status (tests/helpers/teamd-for-tests and team-for-tests). The service's socket is under
+  # the test's own runtime directory.
   export TEAMD_FOR_TESTS TEAM_TEAMD=$REPO_ROOT/tests/helpers/teamd-for-tests XDG_RUNTIME_DIR=$root/run
-  export TEAM_CLI=$TEAM_CLI_FOR_TESTS
+  export TEAM_CLI_FOR_TESTS TEAM_CLI=$REPO_ROOT/tests/helpers/team-for-tests
   # The library's system tool directories (treehouse's /usr/local/bin on Arch) are under this
   # directory, so a PATH a test trims never gets the machine's own tools back, its 1Password CLI
   # above all (tool_dirs in bin/lib/team.sh).

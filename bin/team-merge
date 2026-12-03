@@ -178,8 +178,10 @@
 # not hold now and logs merged, with no local checks run; when the word does not hold now, merged
 # carries no approval or Discord message, its by names the queued event it stood on, and nothing is
 # posted.
-# On a base with no queue: gh pr merge <number> --repo <repo> --<merge_method> --match-head-commit
-# <head>, never --auto or --admin; the PR is read again and must be merged (if gh left it open with
+# On a base with no queue: first, so no PR is merged that the ledger cannot learn of, exit 1 with
+# nothing merged on a fenced machine (fence_reason in bin/lib/team.sh) or when team status (bin/team)
+# gets no answer from teamd, each said with its reason; then gh pr merge <number> --repo <repo>
+# --<merge_method> --match-head-commit <head>, never --auto or --admin; the PR is read again and must be merged (if gh left it open with
 # auto-merge on, auto-merge is turned off and it is exit 1); then merged is appended with pr, merge,
 # head, by (naming the Discord message and its author, or "the plan the coordinator approved at
 # <ts>"), project, branch, discord_message and discord_channel (Daniel's message, left out on a plan
@@ -992,6 +994,14 @@ if [[ -n $landing ]]; then
     *) die "team-land ended $outcome, which is no outcome of its: check PR #$number on GitHub, then run team-merge $(merge_target) again" ;;
   esac
 else
+  # The merged event goes through teamd, which refuses it on a fenced machine and cannot take it
+  # while it is down, so either refuses here, before GitHub merges anything.
+  if fenced=$(fence_reason); then
+    die "this machine is $fenced: teamd appends nothing until a take clears the fence, so PR #$number was not merged"
+  fi
+  if ! TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" status >/dev/null 2>"$scratch/teamd-status"; then
+    die "teamd does not answer ($(grep . "$scratch/teamd-status" | tail -n 1 || echo "team status failed")), so PR #$number was not merged"
+  fi
   gh pr merge "$number" --repo "$repo" "--$method" --match-head-commit "$head" >&2 ||
     die "gh pr merge did not merge PR #$number (exit $?); nothing was logged"
 

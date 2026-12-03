@@ -771,16 +771,24 @@ $(merge_post "$COORDINATOR_PLAN" "\`git revert $MERGE_SHA\`")"
   [[ $stderr != *"post to #coordinator"* ]]
 }
 
-@test "a fenced machine's merged event is refused with the fence's words, the merge said to stand unlogged, and nothing posted" {
+@test "on a fenced machine nothing is merged, with the fence's words, and nothing logged or posted" {
   default_word
   mkdir -p "$HOME/.local/state/agent-team"
   echo '{"since": "2026-10-22T14:00:00Z", "holder": "laptop", "epoch": 2}' >"$HOME/.local/state/agent-team/fenced"
   run_bin -1 --separate-stderr team-merge T14
+  no_merge_call
   assert_equal "$(merged_events)" ""
   assert_equal "$(posts)" ""
-  assert_contains "$stderr" "team-merge: this machine is fenced since 2026-10-22T14:00:00Z: teamd appends nothing until a take clears the fence
-team-merge: PR #5 is merged (merge $MERGE_SHA), but its merged event was not logged"
-  [[ $stderr != *"post to"* ]]
+  assert_equal "$stderr" "team-merge: this machine is fenced since 2026-10-22T14:00:00Z (holder seen laptop, epoch 2): teamd appends nothing until a take clears the fence, so PR #5 was not merged"
+}
+
+@test "with no teamd serving the team home nothing is merged, with team status's words, and nothing logged or posted" {
+  default_word
+  TEAM_CLI=$TEAM_CLI_FOR_TESTS run_bin -1 --separate-stderr team-merge T14
+  no_merge_call
+  assert_equal "$(merged_events)" ""
+  assert_equal "$(posts)" ""
+  assert_equal "$stderr" "team-merge: teamd does not answer (teamd is not running for $TEAM_HOME: teamd service start, or team-timers enable to install it), so PR #5 was not merged"
 }
 
 # The default word on a head team-catch-up made: PR #5 is A with what moved_head adds (<step>...),
