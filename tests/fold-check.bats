@@ -2,7 +2,9 @@
 # tests/fold-check: the Rust fold (teamd ledger fold, check-lifecycle and replay-check, on the
 # suite's teamd, TEAM_TEAMD) against the jq oracle's over tests/fixtures/fold/ledger.jsonl, a synthetic ledger
 # reaching every effect, cause and path of the lifecycle table: the two agree, and an oracle copy
-# with one line changed is named by task and path, never by an event's content, and exits 1.
+# with one line changed is named by task and path, never by an event's content, and exits 1;
+# tests/fixtures/fold/teamd-rewriting-replay-check stands in for teamd to make replay-check alone
+# differ, break a plan or fail.
 
 load helpers/common
 
@@ -53,6 +55,29 @@ $fixture: replay-check agrees, 34 of 128 lines break a table"
   assert_equal "${lines[0]}" "$fixture: 10 tasks: the Rust fold agrees with the jq fold"
   [[ ${lines[1]} =~ ^"$fixture: check-lifecycle differs at .bad["[0-9]+"].problems[0]: teamd finds 34 of 128 lines break the table, the jq oracle 34 of 128"$ ]]
   [[ ${lines[2]} =~ ^"$fixture: replay-check differs at .bad["[0-9]+"].problems[0]: teamd finds 34 of 128 lines break the lifecycle table, the jq oracle 34 of 128"$ ]]
+}
+
+@test "a replay-check that alone differs is named by its path and exits 1" {
+  FOLD_TEAMD=$TEAM_TEAMD FOLD_REWRITE=differ TEAM_TEAMD=$REPO_ROOT/tests/fixtures/fold/teamd-rewriting-replay-check \
+    run -1 --separate-stderr "$REPO_ROOT/tests/fold-check" "$fixture"
+  assert_equal "${#lines[@]}" 3
+  assert_equal "${lines[0]}" "$fixture: 10 tasks: the Rust fold agrees with the jq fold"
+  assert_equal "${lines[1]}" "$fixture: check-lifecycle agrees, 34 of 128 lines break the table"
+  assert_equal "${lines[2]}" "$fixture: replay-check differs at .bad[0].problems[0]: teamd finds 34 of 128 lines break the lifecycle table, the jq oracle 34 of 128"
+  assert_equal "$stderr" ""
+}
+
+@test "a plan break counts among the lines that break a table and leaves replay-check agreeing" {
+  FOLD_TEAMD=$TEAM_TEAMD FOLD_REWRITE=plan TEAM_TEAMD=$REPO_ROOT/tests/fixtures/fold/teamd-rewriting-replay-check \
+    run -0 --separate-stderr "$REPO_ROOT/tests/fold-check" "$fixture"
+  assert_equal "${lines[2]}" "$fixture: replay-check agrees, 35 of 128 lines break a table"
+}
+
+@test "a failing replay-check stops the check with its reason" {
+  FOLD_TEAMD=$TEAM_TEAMD FOLD_REWRITE=fail TEAM_TEAMD=$REPO_ROOT/tests/fixtures/fold/teamd-rewriting-replay-check \
+    run -1 --separate-stderr "$REPO_ROOT/tests/fold-check" "$fixture"
+  assert_equal "$stderr" "fold-check: teamd ledger replay-check failed on $fixture"
+  assert_equal "$output" ""
 }
 
 @test "a malformed command line, a missing ledger and an incomplete oracle are refused" {
