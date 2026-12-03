@@ -477,8 +477,8 @@
 # among them, whatever its first word, which team-log logs as its length and never its text, as
 # it does the ops session's QUESTION.
 # It never posts to Discord but through the design pause's one team-ask, and never sends a message,
-# merges, approves a plan or answers a question; its writes to GitHub are the reviewer App's check
-# at a verdict and --ci's reruns.
+# merges, approves a plan or answers a question;
+# its writes to GitHub are the reviewer App's check at a verdict and --ci's reruns.
 # Refused, exit 1, before it reads or changes anything: a worker session (an AGENT_TEAM_ROLE but
 # coordinator; worker_refusal in bin/lib/team.sh), in every form; --help still answers. Refused
 # the same way, before any message is read or any event logged: a context mark that is missing or
