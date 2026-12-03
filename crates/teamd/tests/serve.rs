@@ -524,3 +524,57 @@ fn a_route_teamd_lacks_and_an_unreadable_request_are_refused_with_an_error_envel
     assert_eq!(home.text(), "");
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
+
+#[test]
+fn an_append_in_flight_at_a_term_is_answered_or_never_written() {
+    let home = Home::new();
+    let mut service = home.serve(SAFETY_IDLE);
+    home.connect(&mut service);
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(home.records().join("ledger.jsonl.lock"))
+        .expect("the lock file opens");
+    lock.lock().expect("the test takes the lock");
+    let mut client = home
+        .command(&[
+            "ledger",
+            "append",
+            "--writer",
+            "team-run-approved",
+            "--wait",
+            "20",
+        ])
+        .spawn()
+        .expect("teamd ledger append runs");
+    client
+        .stdin
+        .take()
+        .expect("its stdin")
+        .write_all(RAN.as_bytes())
+        .expect("the input is written");
+    thread::sleep(Duration::from_secs(1));
+    let killed = Command::new("kill")
+        .args(["-TERM", &service.id().to_string()])
+        .status()
+        .expect("kill runs");
+    assert!(killed.success());
+    thread::sleep(Duration::from_millis(300));
+    drop(lock);
+    let output = finish(&mut client);
+    let (code, stdout, stderr) = said(&output);
+    let lines = home.text().lines().count();
+    if code == Some(0) {
+        assert_eq!(
+            (stdout.as_str(), lines),
+            ("true false T1 ran\n", 1),
+            "{stderr}"
+        );
+    } else {
+        assert_eq!(
+            lines, 0,
+            "the line was written, yet the client exited {code:?}: {stderr}"
+        );
+    }
+    assert_eq!(said(&finish(&mut service)).0, Some(0));
+}

@@ -1,5 +1,6 @@
 use std::convert::Infallible;
 use std::path::PathBuf;
+use std::pin::pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -111,7 +112,11 @@ pub fn target(principal: &Principal, method: &str, path: &str) -> Result<Target,
     Ok(target)
 }
 
-pub async fn connection(shared: Arc<Shared>, stream: UnixStream) {
+pub async fn connection(
+    shared: Arc<Shared>,
+    stream: UnixStream,
+    mut stopping: watch::Receiver<bool>,
+) {
     let principal = shared
         .platform
         .peer(&stream)
@@ -132,10 +137,19 @@ pub async fn connection(shared: Arc<Shared>, stream: UnixStream) {
             Ok::<_, Infallible>(respond(answer(&shared, principal, hangup, request).await))
         }
     });
-    if let Err(error) = http1::Builder::new()
-        .serve_connection(TokioIo::new(stream), service)
-        .await
-    {
+    let connection = http1::Builder::new().serve_connection(TokioIo::new(stream), service);
+    let mut connection = pin!(connection);
+    let stopped = async move {
+        let _stopped = stopping.wait_for(|stop| *stop).await;
+    };
+    let ended = tokio::select! {
+        ended = connection.as_mut() => ended,
+        () = stopped => {
+            connection.as_mut().graceful_shutdown();
+            connection.await
+        }
+    };
+    if let Err(error) = ended {
         tracing::info!("a connection ended with an error: {error}");
     }
 }

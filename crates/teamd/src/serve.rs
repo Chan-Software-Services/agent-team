@@ -17,6 +17,7 @@ use team_platform::socket::Hangup;
 use team_platform::{LockGuard, Platform};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{mpsc, oneshot, watch};
+use tokio::task::JoinSet;
 use tokio::time::Instant;
 use tracing::Level;
 use tracing_appender::rolling::{RollingFileAppender, Rotation};
@@ -38,6 +39,7 @@ const LOGS_KEPT: usize = 7;
 const FILE_ONLY: &str = "teamd::file_only";
 const QUEUED_APPENDS: usize = 64;
 const ACCEPT_RETRY: Duration = Duration::from_millis(100);
+const DRAIN: Duration = Duration::from_secs(5);
 const PROC_SELF: &str = "/proc/self";
 
 #[derive(Debug)]
@@ -156,19 +158,22 @@ async fn listen(
         schedule,
         activity: Activity::new(Instant::now()),
     });
+    let (stop, stopping) = watch::channel(false);
+    let mut connections = JoinSet::new();
     tracing::info!("serving {} on {}", home.display(), socket.display());
     loop {
         let idle_at = idle_exit.map(|idle| shared.activity.last() + idle);
         tokio::select! {
             accepted = listener.accept() => match accepted {
                 Ok((stream, _)) => {
-                    tokio::spawn(api::connection(Arc::clone(&shared), stream));
+                    connections.spawn(api::connection(Arc::clone(&shared), stream, stopping.clone()));
                 }
                 Err(error) => {
                     tracing::warn!("teamd could not accept a connection: {error}");
                     tokio::time::sleep(ACCEPT_RETRY).await;
                 }
             },
+            Some(_) = connections.join_next(), if !connections.is_empty() => {}
             _ = terminate.recv() => {
                 tracing::info!("SIGTERM: teamd stops serving");
                 break;
@@ -195,12 +200,25 @@ async fn listen(
     }
     drop(listener);
     remove_socket(&socket);
+    stop.send_replace(true);
     if jobs.send(Job::Stop).await.is_err() {
         tracing::warn!("the writer had already stopped");
     }
-    writing
+    let written = writing
         .await
-        .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())))
+        .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())));
+    let drained = tokio::time::timeout(DRAIN, async {
+        while connections.join_next().await.is_some() {}
+    })
+    .await;
+    if drained.is_err() {
+        tracing::warn!(
+            "{} connections were still open {} seconds after teamd stopped serving",
+            connections.len(),
+            DRAIN.as_secs()
+        );
+    }
+    written
 }
 
 fn schedule_status(scheduler: Option<&Scheduler>) -> ScheduleStatus {
