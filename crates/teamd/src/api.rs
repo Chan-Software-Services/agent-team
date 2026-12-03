@@ -14,11 +14,14 @@ use hyper_util::rt::TokioIo;
 use serde::Serialize;
 use team_api::verbs::{Method, Target};
 use team_api::wire::{
-    API_VERSION, AppendAnswer, AppendRequest, EffectsStatus, ErrorEnvelope, Fenced, Hello,
-    LedgerStatus, ScheduleStatus, Status, http_status,
+    API_VERSION, AppendAnswer, AppendRequest, CallLimit, EffectsStatus, ErrorEnvelope, Fenced,
+    Hello, LedgerStatus, NamedSession, Running, ScheduleStatus, SessionRow, SessionsAnswer, Status,
+    http_status,
 };
 use team_core::ledger;
+use team_core::sessions::{self, Listed, NamedView, Poll, View};
 use team_core::writer::{self, Request, THIS_MACHINE};
+use team_harness::listing::{RunningCall, StallLimit};
 use team_model::authority::{Principal, authorize};
 use team_model::error::{Error, Reason};
 use team_platform::UnixStream;
@@ -45,6 +48,15 @@ pub struct Shared {
     pub snapshot: watch::Receiver<Arc<Snapshot>>,
     pub schedule: watch::Receiver<ScheduleStatus>,
     pub activity: Activity,
+    pub observe: Observe,
+    pub poll: tokio::sync::Mutex<Poll>,
+}
+
+pub type Observe = Arc<dyn Fn() -> Result<Vec<Listed>, Error> + Send + Sync>;
+
+#[must_use]
+pub fn observe_harness() -> Observe {
+    Arc::new(|| sessions::observe(&crate::session::adapter(std::env::consts::OS)?))
 }
 
 pub struct Activity {
@@ -170,9 +182,7 @@ async fn answer(
         Target::Hello => json(&hello(shared)),
         Target::Status => json(&status(shared)?),
         Target::Append => json(&append(shared, hangup, request.into_body()).await?),
-        Target::Sessions => Err(Error::bug(Reason::NotBuiltYet(
-            "GET /v1/sessions".to_owned(),
-        ))),
+        Target::Sessions => json(&sessions_of(shared).await?),
         Target::ReportShow { .. } => Err(Error::bug(Reason::NotBuiltYet(
             "GET /v1/reports/<task>/<id>".to_owned(),
         ))),
@@ -210,6 +220,90 @@ fn status(shared: &Shared) -> Result<Status, Error> {
         schedule: shared.schedule.borrow().clone(),
         started_at: shared.identity.started_at.clone(),
     })
+}
+
+async fn sessions_of(shared: &Shared) -> Result<SessionsAnswer, Error> {
+    let listed = polled(&shared.poll, &shared.observe, std::time::Instant::now()).await?;
+    let snapshot = Arc::clone(&shared.snapshot.borrow());
+    Ok(sessions_answer(sessions::view(&snapshot.sessions, &listed)))
+}
+
+async fn polled(
+    poll: &tokio::sync::Mutex<Poll>,
+    observe: &Observe,
+    now: std::time::Instant,
+) -> Result<Vec<Listed>, Error> {
+    let mut poll = poll.lock().await;
+    if poll.due(now) {
+        let observe = Arc::clone(observe);
+        let listed = tokio::task::spawn_blocking(move || observe())
+            .await
+            .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))));
+        poll.store(now, listed);
+    }
+    match poll.last() {
+        Some(listed) => listed.clone(),
+        None => Err(Error::bug(Reason::RuntimeFailed(
+            "the session list was never read".to_owned(),
+        ))),
+    }
+}
+
+fn sessions_answer(view: View) -> SessionsAnswer {
+    SessionsAnswer {
+        sessions: view
+            .sessions
+            .into_iter()
+            .map(|session| SessionRow {
+                task: session.task,
+                name: session.name,
+                session: session.session,
+                role: session.role,
+                ticket: session.ticket,
+                worktree: session.worktree,
+                life: session.life.into(),
+                activity: session.activity.into(),
+                quiet: session.quiet,
+                running: session.running.map(running),
+            })
+            .collect(),
+        coordinator: named_session(view.coordinator),
+        assistant: named_session(view.assistant),
+    }
+}
+
+fn named_session(named: NamedView) -> NamedSession {
+    NamedSession {
+        name: named.name,
+        session: named.session,
+        activity: named.activity.into(),
+        quiet: named.quiet,
+        running: named.running.map(running),
+    }
+}
+
+fn running(calls: Vec<RunningCall>) -> Vec<Running> {
+    calls
+        .into_iter()
+        .map(|call| Running {
+            tool: call.tool,
+            command: call.command,
+            limit: call.limit.map(call_limit),
+            background: call.background,
+            since: call.since,
+            seconds: call.seconds,
+            subagent: call.subagent,
+        })
+        .collect()
+}
+
+fn call_limit(limit: StallLimit) -> CallLimit {
+    match limit {
+        StallLimit::Interview => CallLimit::Interview,
+        StallLimit::CiRun => CallLimit::CiRun,
+        StallLimit::Gate => CallLimit::Gate,
+        StallLimit::CiWait => CallLimit::CiWait,
+    }
 }
 
 async fn append(
@@ -276,11 +370,21 @@ fn respond(answer: Result<Bytes, Error>) -> Response<Full<Bytes>> {
 
 #[cfg(test)]
 mod tests {
-    use team_api::verbs::Target;
-    use team_model::authority::{Principal, SessionKind, Verb};
-    use team_model::error::{Class, Reason};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
 
-    use super::{resolve, target};
+    use team_api::verbs::Target;
+    use team_api::wire::{
+        self, CallLimit, Life, NamedSession, Running, SessionRow, SessionsAnswer,
+    };
+    use team_core::sessions::{NamedView, Poll, SessionView, View};
+    use team_harness::listing::{RunningCall, StallLimit};
+    use team_model::authority::{Principal, SessionKind, Verb};
+    use team_model::error::{Class, Error, Reason};
+    use team_model::session::{SessionActivity, SessionLife};
+
+    use super::{Observe, polled, resolve, sessions_answer, target};
 
     #[test]
     fn a_peer_of_teamds_own_uid_is_daniel_at_the_command_line() {
@@ -326,10 +430,147 @@ mod tests {
             target(&daniel, "GET", "/v1/status").expect("status"),
             Target::Status
         );
+        assert_eq!(
+            target(&daniel, "GET", "/v1/sessions").expect("sessions"),
+            Target::Sessions
+        );
         let error = target(&daniel, "DELETE", "/v1/ledger").expect_err("no route");
         assert_eq!(error.class, Class::Refused);
         assert_eq!(error.to_string(), "the teamd API has no DELETE /v1/ledger");
         let wrong = target(&daniel, "GET", "/v1/ledger/append").expect_err("a wrong method");
         assert_eq!(wrong.reason.id(), "no_such_route");
+    }
+
+    fn call(limit: Option<StallLimit>) -> RunningCall {
+        RunningCall {
+            tool: "Bash".to_owned(),
+            command: Some("team-ci-run".to_owned()),
+            limit,
+            background: false,
+            since: "2026-12-04T10:00:00Z".to_owned(),
+            seconds: 42,
+            subagent: false,
+        }
+    }
+
+    fn running(limit: Option<CallLimit>) -> Running {
+        Running {
+            tool: "Bash".to_owned(),
+            command: Some("team-ci-run".to_owned()),
+            limit,
+            background: false,
+            since: "2026-12-04T10:00:00Z".to_owned(),
+            seconds: 42,
+            subagent: false,
+        }
+    }
+
+    #[test]
+    fn the_sessions_view_becomes_the_specs_answer() {
+        let view = View {
+            sessions: vec![SessionView {
+                task: "T7".to_owned(),
+                name: "T7-builder-01".to_owned(),
+                session: "aaaa1111".to_owned(),
+                role: "builder".to_owned(),
+                ticket: Some("01".to_owned()),
+                worktree: "/w/aaaa1111".to_owned(),
+                life: SessionLife::Stowed,
+                activity: SessionActivity::Stalled,
+                quiet: Some(9000),
+                running: Some(vec![
+                    call(None),
+                    call(Some(StallLimit::Interview)),
+                    call(Some(StallLimit::CiRun)),
+                    call(Some(StallLimit::Gate)),
+                    call(Some(StallLimit::CiWait)),
+                ]),
+            }],
+            coordinator: NamedView {
+                name: "coordinator".to_owned(),
+                session: Some("cccc3333".to_owned()),
+                activity: SessionActivity::WaitingOnPermission,
+                quiet: Some(5),
+                running: None,
+            },
+            assistant: NamedView {
+                name: "assistant".to_owned(),
+                session: None,
+                activity: SessionActivity::Gone,
+                quiet: None,
+                running: None,
+            },
+        };
+        assert_eq!(
+            sessions_answer(view),
+            SessionsAnswer {
+                sessions: vec![SessionRow {
+                    task: "T7".to_owned(),
+                    name: "T7-builder-01".to_owned(),
+                    session: "aaaa1111".to_owned(),
+                    role: "builder".to_owned(),
+                    ticket: Some("01".to_owned()),
+                    worktree: "/w/aaaa1111".to_owned(),
+                    life: Life::Stowed,
+                    activity: wire::Activity::Stalled,
+                    quiet: Some(9000),
+                    running: Some(vec![
+                        running(None),
+                        running(Some(CallLimit::Interview)),
+                        running(Some(CallLimit::CiRun)),
+                        running(Some(CallLimit::Gate)),
+                        running(Some(CallLimit::CiWait)),
+                    ]),
+                }],
+                coordinator: NamedSession {
+                    name: "coordinator".to_owned(),
+                    session: Some("cccc3333".to_owned()),
+                    activity: wire::Activity::WaitingOnPermission,
+                    quiet: Some(5),
+                    running: None,
+                },
+                assistant: NamedSession {
+                    name: "assistant".to_owned(),
+                    session: None,
+                    activity: wire::Activity::Gone,
+                    quiet: None,
+                    running: None,
+                },
+            }
+        );
+    }
+
+    #[test]
+    fn the_harness_list_is_read_at_most_once_in_ten_seconds_and_a_failure_is_held_too() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&calls);
+        let observe: Observe = Arc::new(move || {
+            if counted.fetch_add(1, Ordering::SeqCst) == 1 {
+                Err(Error::unavailable(Reason::RuntimeFailed(
+                    "no list".to_owned(),
+                )))
+            } else {
+                Ok(Vec::new())
+            }
+        });
+        let poll = tokio::sync::Mutex::new(Poll::new());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("a runtime");
+        let start = Instant::now();
+        let at = |seconds: u64| start + Duration::from_secs(seconds);
+        runtime.block_on(async {
+            assert_eq!(polled(&poll, &observe, at(0)).await, Ok(Vec::new()));
+            assert_eq!(polled(&poll, &observe, at(9)).await, Ok(Vec::new()));
+            assert_eq!(calls.load(Ordering::SeqCst), 1);
+            let failed = polled(&poll, &observe, at(10))
+                .await
+                .expect_err("the list failed");
+            assert_eq!(failed.reason, Reason::RuntimeFailed("no list".to_owned()));
+            assert!(polled(&poll, &observe, at(19)).await.is_err());
+            assert_eq!(calls.load(Ordering::SeqCst), 2);
+            assert_eq!(polled(&poll, &observe, at(20)).await, Ok(Vec::new()));
+            assert_eq!(calls.load(Ordering::SeqCst), 3);
+        });
     }
 }

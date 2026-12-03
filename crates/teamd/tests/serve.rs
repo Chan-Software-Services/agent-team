@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::io::{Read, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
@@ -12,7 +13,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use team_api::client::Client;
-use team_api::wire::{AppendRequest, Fenced, ReplayStatus, canonical_home, socket_path};
+use team_api::wire::{
+    Activity, AppendRequest, Fenced, NamedSession, ReplayStatus, canonical_home, socket_path,
+};
 use team_model::chain;
 use team_model::error::{Class, Error};
 use team_model::upcast::CURRENT_VERSION;
@@ -103,6 +106,28 @@ impl Home {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         command
+    }
+
+    fn stub_claude(&self, list: &Value) -> PathBuf {
+        let bin = self.root.join("bin");
+        fs::create_dir_all(&bin).expect("the stub directory");
+        let calls = self.root.join("claude-calls");
+        let script = format!(
+            "#!/bin/sh\necho \"$*\" >> '{}'\nprintf '%s\\n' '{list}'\n",
+            calls.display()
+        );
+        let claude = bin.join("claude");
+        fs::write(&claude, script).expect("the stub claude");
+        fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).expect("its mode");
+        bin
+    }
+
+    fn claude_calls(&self) -> Vec<String> {
+        fs::read_to_string(self.root.join("claude-calls"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
     }
 
     fn serve(&self, idle_exit: &str) -> Child {
@@ -689,4 +714,76 @@ fn an_append_with_no_wait_gives_up_after_30_seconds_of_a_held_lock_and_is_never_
         "the dropped append was written"
     );
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+const SESSIONS_LEDGER: &str = concat!(
+    r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"launch","role":"builder","session":"aaaa1111","toolkits":[],"worktree":"/work/T1-01","ticket":"01","brief":"brief-build-01"}"#,
+    "\n",
+    r#"{"ts":"2026-12-01T00:01:00Z","task":"T1","event":"launch","role":"builder","session":"bbbb2222","toolkits":[],"worktree":"/work/T1-01","ticket":"01","brief":"brief-resume-build-01"}"#,
+    "\n",
+    r#"{"ts":"2026-12-01T00:02:00Z","task":"T1","event":"launch","role":"reviewer","session":"cccc3333","toolkits":[],"worktree":"/work/T1"}"#,
+    "\n",
+    r#"{"ts":"2026-12-01T00:03:00Z","task":"T2","event":"launch","role":"planner","session":"dddd4444","toolkits":[],"worktree":"/work/T2"}"#,
+    "\n",
+    r#"{"ts":"2026-12-01T00:04:00Z","task":"T2","event":"closed"}"#,
+    "\n",
+);
+
+#[test]
+fn sessions_answers_each_standing_session_and_the_named_two_from_one_list_in_ten_seconds() {
+    let home = Home::new();
+    fs::write(home.ledger(), SESSIONS_LEDGER).expect("the ledger");
+    let list = json!([
+        {"id": "bbbb2222", "name": "T1-builder-01", "state": "working", "sessionId": "bbbb2222-0000"},
+        {"id": "cccc3333", "name": "T1-reviewer", "state": "stopped", "sessionId": "cccc3333-0000"},
+        {"id": "eeee5555", "name": "coordinator", "state": "blocked", "sessionId": "eeee5555-0000"},
+    ]);
+    let bin = home.stub_claude(&list);
+    let mut service = home
+        .command(&["serve", "--idle-exit", SAFETY_IDLE])
+        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .stdin(Stdio::null())
+        .spawn()
+        .expect("teamd serve starts");
+    let client = home.connect(&mut service);
+
+    let answer = client.sessions().expect("the sessions");
+    let rows: Vec<String> = answer
+        .sessions
+        .iter()
+        .map(|row| {
+            format!(
+                "{} {} {} {:?} {:?} {:?}",
+                row.task, row.name, row.session, row.ticket, row.life, row.activity
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            "T1 T1-builder-01 bbbb2222 Some(\"01\") Resumed Busy",
+            "T1 T1-reviewer cccc3333 None Launched Gone",
+        ]
+    );
+    assert_eq!(answer.sessions[0].worktree, "/work/T1-01");
+    assert_eq!(answer.sessions[0].role, "builder");
+    assert_eq!(
+        answer.coordinator,
+        NamedSession {
+            name: "coordinator".to_owned(),
+            session: Some("eeee5555".to_owned()),
+            activity: Activity::WaitingOnPermission,
+            quiet: None,
+            running: None,
+        }
+    );
+    assert_eq!(answer.assistant.activity, Activity::Gone);
+    assert_eq!(answer.assistant.session, None);
+
+    let again = client.sessions().expect("the sessions again");
+    assert_eq!(again, answer);
+    assert_eq!(home.claude_calls(), ["agents --json"]);
+
+    let output = terminate(&mut service);
+    assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
 }

@@ -32,7 +32,7 @@ impl Serialize for Found {
     }
 }
 
-fn adapter(os: &str) -> Result<ClaudeCode, Error> {
+pub(crate) fn adapter(os: &str) -> Result<ClaudeCode, Error> {
     if os == "linux" {
         linux()
     } else {

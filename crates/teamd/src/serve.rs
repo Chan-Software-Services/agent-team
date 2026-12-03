@@ -10,9 +10,11 @@ use std::time::Duration;
 use team_api::wire::{ReplayStatus, ScheduleStatus, canonical_home, socket_path};
 use team_clock::{Clock, SystemClock};
 use team_core::replay::Machine;
+use team_core::sessions::Poll;
 use team_core::writer::{Answer, Request, Writer};
 use team_core::{effects, ledger, replay};
 use team_model::error::{Class, Error, FileAction, Reason};
+use team_model::session::TaskSession;
 use team_platform::socket::Hangup;
 use team_platform::{LockGuard, Platform};
 use tokio::signal::unix::{SignalKind, signal};
@@ -58,6 +60,7 @@ pub struct Snapshot {
     pub chain_head: Option<String>,
     pub replay: ReplayStatus,
     pub standing: u64,
+    pub sessions: Vec<TaskSession>,
 }
 
 impl Snapshot {
@@ -72,6 +75,7 @@ impl Snapshot {
                 versions: replay.report.versions.clone(),
             },
             standing: replay.effects.interrupted().len() as u64,
+            sessions: replay.sessions.standing().cloned().collect(),
         }
     }
 }
@@ -157,6 +161,8 @@ async fn listen(
         snapshot,
         schedule,
         activity: Activity::new(Instant::now()),
+        observe: api::observe_harness(),
+        poll: tokio::sync::Mutex::new(Poll::new()),
     });
     let (stop, stopping) = watch::channel(false);
     let mut connections = JoinSet::new();
