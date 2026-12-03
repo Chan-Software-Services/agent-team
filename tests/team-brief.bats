@@ -620,7 +620,7 @@ the checks
 ## Deliver
 
 - Local checks: none.
-  Run them on `@HEAD@` with `@CODE@/bin/team-checks conv @HEAD@`, which runs them as `team-merge` does, in a fresh detached worktree of that head, and say in `.scratch/task/review.md` whether it passed; a failure is **blocking**, and they set no GitHub status.
+  Run them on `@HEAD@` with `@CODE@/bin/team-checks conv @HEAD@`, which runs them as `team-merge` does, in a fresh shared clone checked out at that head, and say in `.scratch/task/review.md` whether it passed; a failure is **blocking**, and they set no GitHub status.
 - Before its counts, `.scratch/task/review.md` holds a `## Not verified` section: each behaviour this change touches that neither your reading, a test, CI nor a check proved (on a platform CI does not run, against a real outside service or real data, or a step only Daniel can take), each with what would prove it, or the line `none`; it is no finding and moves no count.
 - There is no PR yet: the builder stopped before the no-mistakes gate, which runs once this review passes or its findings are fixed, and reviews the code line by line after you.
 - Write your findings to `.scratch/task/review.md`, numbered, each with its file and line, one kind, `blocking`, `note: correctness`, `note: security`, `note: real-data`, `note: design` or `note`, and one scope, `change` (a line the branch adds or changes) or `before` (code it did not change).
@@ -1344,7 +1344,7 @@ Name each listed dependency in `review.md` with its version; one `spec.md` does 
 
 ## Check
 
-1. Run the project's local checks (none) on `def5678` with `@CODE@/bin/team-checks home def5678`, which runs them as `team-merge` does, in a fresh detached worktree of that head; every one must pass, and `.work/task/rereview.md` says which local checks passed (they set no GitHub status).
+1. Run the project's local checks (none) on `def5678` with `@CODE@/bin/team-checks home def5678`, which runs them as `team-merge` does, in a fresh shared clone checked out at that head; every one must pass, and `.work/task/rereview.md` says which local checks passed (they set no GitHub status).
    Start no wait on the PR's GitHub checks: deliver on `def5678`, the head you read, since the coordinator's script waits on the checks of a pass, and the merge needs every one green.
 2. Review what changed since the last review, `git diff abc1234 def5678`, and the commit messages of `origin/main..def5678`.
    Read nothing else: not the rest of the PR, the spec's or the story's acceptance list, or the knowledge graph; run the UI check only when that diff touches a UI file and your session lists `ui-check`, on the states it touched and their siblings.
@@ -2460,7 +2460,7 @@ after"
     --set head="$head" --set "checks=the checks"
   brief=$(<"$output")
   assert_contains "$brief" "- Local checks: \`tests/run\`, \`make lint\`."
-  assert_contains "$brief" "Run them on \`$head\` with \`$REPO_ROOT/bin/team-checks home $head\`, which runs them as \`team-merge\` does, in a fresh detached worktree of that head, and say in \`.work/task/review.md\` whether it passed"
+  assert_contains "$brief" "Run them on \`$head\` with \`$REPO_ROOT/bin/team-checks home $head\`, which runs them as \`team-merge\` does, in a fresh shared clone checked out at that head, and say in \`.work/task/review.md\` whether it passed"
   run_bin -0 team-brief T14 rereview --name rereview --set pr=https://github.com/Chan-Software-Services/agent-team/pull/9 \
     --set head="$head"
   assert_contains "$(<"$output")" "1. Run the project's local checks (\`tests/run\`, \`make lint\`) on \`$head\` with \`$REPO_ROOT/bin/team-checks home $head\`, which runs them as \`team-merge\` does"

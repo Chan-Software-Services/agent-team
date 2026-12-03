@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
-# Run a project's local checks on a head the way team-merge does: in a fresh detached worktree of it.
+# Run a project's local checks on a head the way team-merge does: in a fresh shared clone of it.
 #
 # Usage: team-checks <project> <head> [--from <checkout>] [--label <text>]
 # Reads the project's local_checks from projects.toml; with none, says so and exits 0. Otherwise
-# adds a detached worktree of <head> (a commit, in full or short) from <checkout> (default: the
-# repository of the current directory) under a fresh mktemp -d outside the home directory, so
-# nothing the checkout has that the head lacks (installs, builds, untracked files) can make a
-# check pass. Each command runs from the worktree's root with bash -c, TMPDIR a fresh directory
-# beside it (the test sandbox refuses one under /home or /Users), under the machine's heavy-run
-# lock (team-heavy run --label "<text>: <command> on <head>", the text "team-checks <project>"
-# by default, its cost sample heavy:checks:<project>), which waits for another holder.
+# checks out <head> (a commit, in full or short, any the repository has, one fetched only to
+# FETCH_HEAD too) of <checkout> (default: the repository of the current directory) detached in a
+# shared clone of it (git clone --shared --no-checkout, its origin removed so no check pushes)
+# under a fresh mktemp -d outside the home directory, so nothing the checkout has that the head
+# lacks (installs, builds, untracked files) can make a check pass. A shared clone borrows the
+# checkout's objects and writes nothing in its git directory, as a linked worktree would under its
+# worktrees/, so it runs from a write-confined reviewer's shell, which may not write there.
+# Each command runs from the clone's root with bash -c, TMPDIR a fresh directory beside it (the
+# test sandbox refuses one under /home or /Users), under the machine's heavy-run lock (team-heavy
+# run --label "<text>: <command> on <head>", the text "team-checks <project>" by default, its cost
+# sample heavy:checks:<project>), which waits for another holder.
 # Each command gets TEAM_JOBS, how many processes it may run at once, which tests/run's bats take:
 # the caller's when set, else team-capacity jobs' (the floor of the level's CPU budget, at least
 # 1), read once before the first command.
@@ -26,11 +30,10 @@
 # directory. The next run of that check on that head overwrites it, or removes it when it passes,
 # and every run removes the project's kept logs older than 30 days; one that cannot be kept is
 # said in the result's line, and neither that nor one that cannot be removed changes an exit.
-# The worktree is removed with git worktree remove --force and its directory by the path mktemp
-# printed, made readable, writable and searchable first (chmod -R u+rwX, failures ignored), so a
-# read-only tree a check left in its TMPDIR, as go's module cache is, goes too, and so does a
-# directory it may not read or search (mode 000); each check's TMPDIR is emptied the same way
-# before the next.
+# The clone goes with the scratch directory, removed on every end by the path mktemp printed,
+# made readable, writable and searchable first (chmod -R u+rwX, failures ignored), so a read-only
+# tree a check left in its TMPDIR, as go's module cache is, goes too, and so does a directory it
+# may not read or search (mode 000); each check's TMPDIR is emptied the same way before the next.
 # Exit 0 all passed or there are none, 1 any failed, 75 none failed but one could not run yet.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
@@ -76,8 +79,12 @@ remove_tree() {
   chmod -R u+rwX "$1" 2>/dev/null || true
   rm -rf "$1"
 }
-team_exit_trap 'git -C "$checkout" worktree remove --force "$scratch/head" 2>/dev/null || true; remove_tree "$scratch"'
-git -C "$checkout" worktree add -q --detach "$scratch/head" "$head" 2>"$scratch/error" ||
+team_exit_trap 'remove_tree "$scratch"'
+{
+  git clone -q --shared --no-checkout "$checkout" "$scratch/head" &&
+    git -C "$scratch/head" remote remove origin &&
+    git -C "$scratch/head" checkout -q --detach "$head"
+} 2>"$scratch/error" ||
   die "cannot check out ${head:0:7} for the local checks: $(grep -m1 . "$scratch/error")"
 
 # A failed check's whole log outlives the scratch directory here, a cache and never a record; what

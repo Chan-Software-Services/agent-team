@@ -28,8 +28,10 @@
 #              image posted is one image-posted event in the ledger, with its thread, message id
 #              and file name, appended once its message is sent.
 #   --retract  Deletes a message the ledger records for the task as carrying images in its
-#              interview thread, and logs image-retracted; any other id, an image of the task's
-#              thread among them, or one already retracted, is refused. Prints
+#              interview thread, once Discord shows it as the bot's own (GET users/@me, then the
+#              message) with an attachment, and logs image-retracted; any other id, an image of
+#              the task's thread among them, one already retracted, or one Discord shows
+#              otherwise, is refused, and nothing is deleted. Prints
 #              "retracted <id>". A copy Discord's CDN holds may outlive it.
 # In a worker session --file must be inside the task's own directory (<worktree>/<task_dir> of its
 # open worktrees), and each --attach there too, or be page.png or element.png of a capture cleared
@@ -299,6 +301,18 @@ call_failed() {
 }
 
 if ((retracting)); then
+  # The ledger's line is not proof enough that team-post sent the message, since a write-confined
+  # session's lines come through its relay: Discord must show it as the bot's own, with images.
+  bot=$(discord_api users/@me --max-time "$POST_TIMEOUT" -D "$scratch/headers" 2>"$scratch/error") ||
+    call_failed retract "nothing was retracted" "no answer"
+  message=$(discord_api "channels/$channel/messages/$retract" --max-time "$POST_TIMEOUT" \
+    -D "$scratch/headers" 2>"$scratch/error") ||
+    call_failed retract "nothing was retracted" "no answer"
+  bot=$(jq -r 'objects | .id | strings | select(test("^[0-9]+$"))' <<<"$bot" 2>/dev/null) || bot=''
+  if [[ -z $bot ]] || ! jq -e --arg bot "$bot" 'objects | .author.id == $bot and (.attachments | arrays | length > 0)' \
+    <<<"$message" >/dev/null 2>&1; then
+    die "Discord does not show message $retract in $task's interview thread as the bot's own with images, so nothing was retracted"
+  fi
   discord_api "channels/$channel/messages/$retract" -X DELETE --max-time "$POST_TIMEOUT" \
     -D "$scratch/headers" >/dev/null 2>"$scratch/error" ||
     call_failed retract "nothing was retracted" "no answer"

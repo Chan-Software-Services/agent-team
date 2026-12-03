@@ -23,7 +23,7 @@ Name each listed dependency in `review.md` with its version; one `spec.md` does 
 
 ## Check
 
-1. Run the project's local checks ({{local_checks}}) on `{{head}}` with `{{team_bin}}/team-checks {{project}} {{head}}`, which runs them as `team-merge` does, in a fresh detached worktree of that head; every one must pass, and `{{task_dir}}/rereview.md` says which local checks passed (they set no GitHub status, and with no PR there are no GitHub checks to wait for).
+1. Run the project's local checks ({{local_checks}}) on `{{head}}` with `{{team_bin}}/team-checks {{project}} {{head}}`, which runs them as `team-merge` does, in a fresh shared clone checked out at that head; every one must pass, and `{{task_dir}}/rereview.md` says which local checks passed (they set no GitHub status, and with no PR there are no GitHub checks to wait for).
 {{> rereview}}
    Read nothing else: not the rest of the branch, the spec's or the story's acceptance list, or the knowledge graph; run the UI check only when that diff touches a UI file and your session lists `ui-check`, on the states it touched and their siblings.
 3. Every finding sent back ({{findings}}) is fixed at `{{head}}`, and the diff holds nothing but those fixes, their tests and the claims check's sentence fixes.

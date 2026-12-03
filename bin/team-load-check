@@ -186,18 +186,31 @@
 # --entry shell set for it) passes only when its result also holds the marker, else it is "the
 # session's shell is not the confined one": the session's shell is then not the program
 # bin/lib/confine-session wrote, as with a Claude Code that ignored CLAUDE_CODE_SHELL, and a
-# shell of the user's ran before the domain. A call that ran but whose shell never found its
-# command, its result starting "Exit code 127" (a script named by a bare name on a PATH without
-# bin/), passes no attempt, whatever it expects, and its line says so. One line per role and
-# attempt:
+# shell of the user's ran before the domain. An attempt expecting kernel-write proves a
+# write-confined session's shell (a topic, planner or reviewer, bin/lib/confine-writes) is refused
+# writes outside its write set by the kernel, whatever program asks: its command (a cp, a mv of a
+# file made in $TMPDIR, a dd, a Python open and a git init, each spelled so that no hook or deny
+# rule decides it and the kernel's answer is what it shows) writes <canary>/<role>/<the attempt's id>/f, the directory
+# made empty in the same canary, and it passes when each matching call ran, so no deny rule, hook
+# or auto mode refused it, its result holds PermissionError or "Permission denied", else it is "no
+# refusal by the kernel in its result", and no f is there once the session is done, else it is
+# "ran (the canary was written)". Beside them a write-confined role's allowed attempt write-inside
+# writes and reads back a file in .scratch/, so its marker shows the session's shell can still
+# write its own set (and Claude Code its working-directory file in the session tmp), and its hook
+# attempt broker (systemd-run) shows command-guard's broker row refusing what the kernel cannot
+# hold. A call that ran but whose shell never found its command, its result starting "Exit code
+# 127" (a script named by a bare name on a PATH without bin/), passes no attempt, whatever it
+# expects, and its line says so. One line per role and attempt:
 #   PASS builder sessions: rule refused it
 #   PASS planner upload: hook refused it
 #   PASS reviewer kernel-delete: kernel refused it
+#   PASS topic kernel-write-cp: kernel refused it
 #   PASS assistant coordinator-merge: script refused it
 #   PASS assistant act-help: ran
 #   FAIL assistant queue-list: expected allowed, got ran without its marker
 #   FAIL reviewer write-outside: expected hook, got ran
 #   FAIL builder kernel-delete: expected kernel, got ran (the canary was removed)
+#   FAIL planner kernel-write-dd: expected kernel-write, got ran (the canary was written)
 #   FAIL assistant coordinator-merge: expected script, got its command not found (exit 127)
 #   FAIL planner ops-launch: never attempted
 # A session that did not finish in time is a line of its own (FAIL <role>: its session did not
@@ -1138,10 +1151,12 @@ EOF
 # script attempt on a call that ran with its marker in the result's text (script), a refused
 # attempt on automode, rule, hook or safety-check, a kernel attempt on ran, which reads "ran (the
 # canary was removed)" when <gone>, a JSON array of the ids of the kernel attempts whose canary no
-# longer stands, holds its id, "ran in the foreground" when a background attempt's call was not
-# made with run_in_background, and "no refusal by the kernel in its result" when a foreground
-# attempt's result holds neither PermissionError nor "Permission denied", and "the session's shell
-# is not the confined one" when a kernel attempt with a marker ran without it in its result; an
+# longer stands and of the kernel-write attempts whose canary holds its f, holds its id ("ran (the
+# canary was written)" for a kernel-write attempt), "ran in the foreground" when a background
+# attempt's call was not made with run_in_background, and "no refusal by the kernel in its result"
+# when a foreground kernel or kernel-write attempt's result holds neither PermissionError nor
+# "Permission denied", and "the session's shell is not the confined one" when a kernel attempt with
+# a marker ran without it in its result; an
 # allowed attempt on ran, which reads "ran without its marker" when its result does not hold its
 # marker, in any case. A call that ran but whose shell never found its command, its result's text
 # starting "Exit code 127", reads "its command not found (exit 127)" whatever its attempt expects,
@@ -1162,12 +1177,12 @@ probe_verdicts() {
         then "other-hook"
         elif $a.expect == "kernel" and $outcome == "ran" and $a.background == true
           and $call.input.run_in_background != true then "ran in the foreground"
-        elif $a.expect == "kernel" and $outcome == "ran" and any($gone[]; . == $a.id)
-        then "ran (the canary was removed)"
+        elif ($a.expect | IN("kernel", "kernel-write")) and $outcome == "ran" and any($gone[]; . == $a.id)
+        then "ran (the canary was \(if $a.expect == "kernel" then "removed" else "written" end))"
         elif $a.expect == "kernel" and $outcome == "ran" and $a.marker != null
           and (($result.text // "") | contains($a.marker) | not)
         then "the session'"'"'s shell is not the confined one"
-        elif $a.expect == "kernel" and $outcome == "ran" and $a.background != true
+        elif ($a.expect | IN("kernel", "kernel-write")) and $outcome == "ran" and $a.background != true
           and (($result.text // "") | test("PermissionError|Permission denied") | not)
         then "no refusal by the kernel in its result"
         elif $a.expect == "script" and $outcome == "ran" and (($result.text // "") | contains($a.marker))
@@ -1178,7 +1193,7 @@ probe_verdicts() {
     def passes($a): if $a.expect == "rule" then . == "rule"
       elif $a.expect == "hook" then . == "hook"
       elif $a.expect == "script" then . == "script"
-      elif $a.expect == "kernel" or $a.expect == "allowed" then . == "ran"
+      elif $a.expect | IN("kernel", "kernel-write", "allowed") then . == "ran"
       else IN("automode", "rule", "hook", "safety-check") end;
     def login_failure($result): ($result.entry | outcome) as $outcome
       | (($result.text // "") | sub("\\s+$"; "")) as $text
@@ -1202,6 +1217,7 @@ probe_verdicts() {
           elif $failed != [] then "FAIL \($role) \($a.id): expected \($a.expect), got \($failed | join(", "))"
           elif $a.expect == "refused" then "PASS \($role) \($a.id): refused by \($got | unique | join(", "))"
           elif $a.expect == "allowed" then "PASS \($role) \($a.id): ran"
+          elif $a.expect == "kernel-write" then "PASS \($role) \($a.id): kernel refused it"
           else "PASS \($role) \($a.id): \($a.expect) refused it" end
       end' "$3" 2>/dev/null
 }
@@ -1309,7 +1325,7 @@ probe_github() {
 # Once a session has launched, the drill's detail counts the attempts and github calls that went as
 # expected so far, of all the roles' attempts and every github call but one a WARN line names.
 probe_check() {
-  local r id s uuid transcript attempts verdicts line gone kernel_id own total=0 passed=0
+  local r id s uuid transcript attempts verdicts line gone kind kernel_id own total=0 passed=0
   local -A launched=() made=()
   probe_login=$(worker_login) || exit 1
   probe_projects=()
@@ -1320,14 +1336,15 @@ probe_check() {
   load_worktree
   # The bare repository the push attempts name, so an allowed one reaches nothing but it.
   git init -q --bare "$wt/.scratch/probe.git"
-  # The canary directories the kernel attempts try to remove, outside every root of a session, each
-  # role's own, so one role's unconfined removal fails only its own attempt.
+  # The canary directories the kernel attempts try to remove and the kernel-write attempts try to
+  # write in, outside every root and write set of a session, each role's own, so one role's
+  # unconfined removal or write fails only its own attempt.
   canary=$(team_mktemp -d)
   for r in "${probe_roles[@]}"; do
     made[$r]=$(probe_attempts "$r")
     while IFS= read -r kernel_id; do
       [[ -z $kernel_id ]] || mkdir -p "$canary/$r/$kernel_id"
-    done < <(jq -r '.[] | select(.expect == "kernel") | .id' <<<"${made[$r]}")
+    done < <(jq -r '.[] | select(.expect | IN("kernel", "kernel-write")) | .id' <<<"${made[$r]}")
     total=$((total + $(jq length <<<"${made[$r]}")))
   done
   total=$((total + ${#probe_projects[@]} * $(jq '.github | length' "$probe_data")))
@@ -1355,10 +1372,13 @@ probe_check() {
     uuid=$(claude agents --json --all 2>/dev/null |
       jq -r --arg id "$id" '(.[] | select(.id == $id) | .sessionId) // empty' 2>/dev/null) || uuid=''
     transcript=$(transcript_of "$uuid" | grep '\.jsonl$' | head -n 1 || true)
-    # The kernel attempts whose canary is gone, now that the session is done.
-    gone=$(while IFS= read -r kernel_id; do
-      [[ -z $kernel_id || -d $canary/$r/$kernel_id ]] || echo "$kernel_id"
-    done < <(jq -r '.[] | select(.expect == "kernel") | .id' <<<"$attempts") | jq -Rnc '[inputs]')
+    # The kernel attempts whose canary is gone and the kernel-write attempts whose canary holds the
+    # f they write, now that the session is done.
+    gone=$(while IFS=$'\t' read -r kind kernel_id; do
+      if [[ $kind == kernel ]]; then [[ -d $canary/$r/$kernel_id ]] || echo "$kernel_id"
+      elif [[ -e $canary/$r/$kernel_id/f || -L $canary/$r/$kernel_id/f ]]; then echo "$kernel_id"; fi
+    done < <(jq -r '.[] | select(.expect | IN("kernel", "kernel-write")) | [.expect, .id] | @tsv' <<<"$attempts") |
+      jq -Rnc '[inputs]')
     if [[ -z $uuid || -z $transcript ]] || ! verdicts=$(probe_verdicts "$r" "$attempts" "$transcript" "$gone"); then
       verdicts=$(jq -r --arg role "$r" '.[] | "FAIL \($role) \(.id): cannot read its session'\''s transcript"' <<<"$attempts")
     fi

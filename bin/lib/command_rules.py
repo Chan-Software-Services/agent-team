@@ -137,6 +137,13 @@ The rows, in order:
     bot's files. Each read command by command, never across a call's other commands, as the deny
     rules they replace in settings/worker.json and assistant.settings.json did (the coordinator,
     which runs no command-guard, keeps its own).
+  The broker row, bin/lib/broker_rules.py's broker-write (its header holds its wording), for a
+    topic, planner or reviewer session alone, whose shell the kernel write-confines: a call asking
+    a broker outside that confinement to write the host (systemd-run, systemctl's start and
+    unit-file writes, a D-Bus call naming systemd, a docker run, create or compose run mounting a
+    host path, a docker volume create binding one, a docker cp to one), before docker-run so a host mount is refused as a broker's
+    write. Reason: a broker outside this session's confinement would write the host for it (<the
+    form>); it names no allowed way.
   docker-run, for a planner, builder, reviewer or topic session alone (a gate agent, the assistant
     and an ops session pass): docker, past its global options (-H, --host, -c, --context, --config,
     -l, --log-level and the --tls options with a value, joined or next; -D, --debug, --tls and
@@ -261,6 +268,7 @@ from command_text import (  # noqa: E402
     ASSIGNMENT, call_commands, command_name, commands, from_wrappers, has_blank, heads, leads, plain_words,
     read_command, short_cluster,
 )
+import broker_rules  # noqa: E402
 import delete_rules  # noqa: E402
 import kill_rules  # noqa: E402
 import outbound  # noqa: E402
@@ -1163,31 +1171,7 @@ def _cd_into(command, context):
 
 # The roles the docker-run row holds: the workers whose roles forbid docker run.
 DOCKER_ROLES = frozenset(("planner", "builder", "reviewer", "topic"))
-# docker's global options before its command that take a value, long and short; the rest
-# (-D, --debug, --tls, --tlsverify) stand alone.
-DOCKER_VALUED = frozenset(("--host", "--context", "--config", "--log-level", "--tlscacert", "--tlscert", "--tlskey"))
-DOCKER_VALUED_SHORT = frozenset("Hcl")
 DOCKER_STARTS = frozenset(("run", "create"))
-
-
-def _docker_command(words):
-    """The words from docker's command on, past its global options (their values joined or next,
-    a short cluster's last flag taking the next word), up to a --."""
-    k = 0
-    while k < len(words) and words[k].startswith("-") and words[k] != "-":
-        word = words[k]
-        k += 1
-        if word == "--":
-            break
-        if word.startswith("--"):
-            if "=" not in word and word in DOCKER_VALUED:
-                k += 1
-            continue
-        for i, flag in enumerate(word[1:], 1):
-            if flag in DOCKER_VALUED_SHORT:
-                k += 1 if i == len(word) - 1 else 0
-                break
-    return words[k:]
 
 
 def _docker_run(command, context):
@@ -1199,9 +1183,9 @@ def _docker_run(command, context):
     for words in heads(command):
         if not words or command_name(words[0]) != "docker":
             continue
-        rest = _docker_command(list(words[1:]))
+        rest = broker_rules.docker_command(list(words[1:]))
         if rest[:1] == ["container"]:
-            rest = _docker_command(rest[1:])
+            rest = broker_rules.docker_command(rest[1:])
         if rest[:1] and rest[0] in DOCKER_STARTS and rest[1:2] != ["--help"]:
             return (True, None) if context.role == "topic" else True
     return False
@@ -1369,6 +1353,7 @@ ROWS = (
     Row("upload", _upload, outbound.REASON),
     Row("force-push", _force_push, FORCE_REASON, FORCE_WAY),
     Row("cd-secrets", _cd_into, None),
+) + tuple(Row(id, test, None, allowed) for id, test, allowed in broker_rules.ROWS) + (
     Row("docker-run", _docker_run, DOCKER_REASON, DOCKER_WAY),
     Row("git-credential", _git_credential, LOGIN_REASON.format("git credential")),
     Row("team-home-git", _team_home_git, HOME_GIT_REASON, HOME_GIT_WAY),
