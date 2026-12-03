@@ -19,11 +19,17 @@ LEDGER
 }
 
 # The stub curl answers each post with a new message id (1564000000000000001 for the first, and
-# so on), keeping the token it read on stdin in curl.stdin.
+# so on), keeping the token it read on stdin in curl.stdin; it answers users/@me as the bot, 4242,
+# a read of a message as the bot's own with one image, and a delete with nothing.
 discord_posts() {
   stub_script curl <<'EOF'
 cat >>"$STUB_CALLS/curl.stdin"
-printf '{"id":"%d","channel_id":"1111"}\n' "$((1564000000000000000 + $(wc -l <"$STUB_CALLS/curl.log")))"
+url=${*: -1}
+case $url in
+  */users/@me) echo '{"id":"4242"}' ;;
+  */messages/*) [[ " $* " == *" DELETE "* ]] || printf '{"id":"%s","author":{"id":"4242"},"attachments":[{"id":"1"}]}\n' "${url##*/}" ;;
+  *) printf '{"id":"%d","channel_id":"1111"}\n' "$((1564000000000000000 + $(wc -l <"$STUB_CALLS/curl.log")))" ;;
+esac
 EOF
 }
 
@@ -745,8 +751,12 @@ EOF
 
   as_planner -0 team-post T7 --thread interview --retract 1564000000000000001
   assert_equal "$output" "retracted 1564000000000000001"
-  assert_equal "$(stub_calls curl | jq -c '[.[3:5], .[-1]]')" \
-    '[["-X","DELETE"],"https://discord.com/api/v10/channels/5555/messages/1564000000000000001"]'
+  # It reads the bot's user and the message first, and deletes only once Discord shows it as the
+  # bot's own with images.
+  assert_equal "$(stub_calls curl | jq -r '(if index("DELETE") then "DELETE " else "GET " end) + .[-1]')" \
+    "GET https://discord.com/api/v10/users/@me
+GET https://discord.com/api/v10/channels/5555/messages/1564000000000000001
+DELETE https://discord.com/api/v10/channels/5555/messages/1564000000000000001"
   assert_equal "$(logged image-retracted)" \
     '{"task":"T7","event":"image-retracted","thread":"interview","discord_thread":"5555","discord_message":"1564000000000000001"}'
   # The record of what left stays.
@@ -759,11 +769,33 @@ EOF
   assert_equal "$(stub_calls curl)" ""
 }
 
+@test "--retract deletes nothing that Discord does not show as the bot's own message with images" {
+  interview_task
+  image_line T7 5555 900
+  local message
+  for message in '{"id":"900","author":{"id":"1"},"attachments":[{"id":"1"}]}' \
+    '{"id":"900","author":{"id":"4242"},"attachments":[]}' '{"id":"900"}' 'not json'; do
+    : >"$STUB_CALLS/curl.log"
+    printf '%s\n' "$message" >"$STUB_FIXTURES/message"
+    stub_script curl <<'EOF'
+case ${*: -1} in
+  */users/@me) echo '{"id":"4242"}' ;;
+  *) cat "$STUB_FIXTURES/message" ;;
+esac
+EOF
+    as_planner -1 team-post T7 --thread interview --retract 900
+    assert_equal "$output" "team-post: Discord does not show message 900 in T7's interview thread as the bot's own with images, so nothing was retracted"
+    assert_equal "$(stub_calls curl | jq -r 'select(index("DELETE"))')" ""
+  done
+  assert_equal "$(logged image-retracted)" ""
+}
+
 @test "--retract goes to the thread that holds the post, not the task's latest" {
   interview_task
   image_line T7 4444 900
   run_bin -0 team-post T7 --thread interview --retract 900
-  assert_equal "$(stub_calls curl | jq -r '.[-1]')" "https://discord.com/api/v10/channels/4444/messages/900"
+  assert_equal "$(stub_calls curl | jq -r '.[-1]' | uniq)" "https://discord.com/api/v10/users/@me
+https://discord.com/api/v10/channels/4444/messages/900"
 }
 
 @test "--retract refuses any other id: a text post, another task's image, an unknown one, and another session's" {

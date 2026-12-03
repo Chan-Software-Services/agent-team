@@ -101,7 +101,7 @@ refuses_wrapped() {
     refuses_wrapped "a kill by name or pattern ($name), $BY_NAME" "$KILL_WAY" "$name -f vite"
   done
   refuses "a kill by name or pattern (pkill), $BY_NAME" "$KILL_WAY" "/usr/bin/pkill -f claude" '"pkill" -f bats-core' \
-    "'pkill' -f x" "timeout 5 pkill x" "xargs -r pkill < names" "command pkill x"
+    "'pkill' -f x" "timeout 5 pkill x" "xargs -r pkill < names" "command pkill x" 'env "A_$n=1" pkill claude'
   refuses "a kill by name or pattern (killall), $BY_NAME" "$KILL_WAY" "killall node" "/usr/bin/killall -9 node"
   # A line the code text adds with an open quote hides no line a shell reads after it.
   refuses "a kill by name or pattern (pkill), $BY_NAME" "$KILL_WAY" "bash <<< \"echo it's\"; bash <<< 'pkill x'" \

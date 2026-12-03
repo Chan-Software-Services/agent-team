@@ -7,15 +7,17 @@
 # before CI's job limit, and each file's process ends once its tests have (--test-force-exit),
 # whatever a failed test left running, so node --test never waits on it.
 # The bats files run as many at once as the team's CPU budget allows, each in a bats of its own
-# (every test is sandboxed, so files share nothing), the slowest first by tests/shards' weights:
-# one line per file as it ends, then the whole output of each file that failed, each skipped
-# test's line as "tests/<file>.bats: ok <n> <name> # skip <reason>" (a skip counts as passed),
-# and the count of tests passed. Each test has a time limit, TESTS_TEST_SECONDS (default 600, as
-# bats' BATS_TEST_TIMEOUT), past which bats fails it as "not ok <n> <name> # timeout after <s>s";
-# each file one, TESTS_FILE_MINUTES (default 40), past which it is stopped (timeout -k 30) as
-# "not ok tests/<name>.bats (<n>s): stopped at its <m>-minute limit", its output so far printed as a
-# failed file's, with a line saying the test after its last line was still running or a process
-# it left held its output open; each a whole number above 0, else refused.
+# (every test is sandboxed, so files share nothing), the slowest first by tests/shards' weights: one
+# line per file as it ends, then the whole output of each file that failed, each skipped test's line
+# as "tests/<file>.bats: ok <n> <name> # skip <reason>" (a skip counts as passed), each line a
+# passed file's test wrote to bats' fd 3 as "timing: <what it measured>" as "tests/<file>.bats:
+# timing: <what it measured>", and the count of tests passed. Each test has a time limit,
+# TESTS_TEST_SECONDS (default 600, as bats' BATS_TEST_TIMEOUT), past which bats fails it as "not ok
+# <n> <name> # timeout after <s>s"; each file one, TESTS_FILE_MINUTES (default 40), past which it is
+# stopped (timeout -k 30) as "not ok tests/<name>.bats (<n>s): stopped at its <m>-minute limit", its
+# output so far printed as a failed file's, with a line saying the test after its last line was
+# still running or a process it left held its output open; each a whole number above 0, else
+# refused.
 # How many at once is TEAM_JOBS when set (a whole number above 0, else refused), else, when a
 # team home is found, team-capacity jobs (the floor of the level's CPU budget, at
 # least 1: 3 at minor on 12 cores), else nproc (CI, a fresh clone).
@@ -104,9 +106,10 @@
 # cargo, cargo-nextest and cargo-deny missing from PATH, and team-doctor, and fails. It sets
 # CARGO_BUILD_JOBS and NEXTEST_TEST_THREADS to TEAM_JOBS, else team-capacity jobs when a team home is
 # found, else neither (cargo's default, the CPU count: CI, a fresh clone), and RUSTC_WRAPPER to
-# sccache when it is unset and sccache is on PATH. Alone, it takes no heavy-run lock: the skeleton
-# builds in seconds; once it passes 5 minutes or 4 GiB of peak memory on home-pc, the task that sees
-# it puts it under team-heavy. With --changed, it runs only when a Rust path changed since <base>
+# sccache when it is unset and sccache is on PATH. Alone, it takes no heavy-run lock: the whole
+# run took about 30 seconds on home-pc when measured on 2026-12-02 (six crates then), far under the
+# bar; once it passes 5 minutes or 4 GiB of peak memory on home-pc, the task that sees it puts it
+# under team-heavy. With --changed, it runs only when a Rust path changed since <base>
 # (the paths bats --changed starts from): Cargo.toml, Cargo.lock, clippy.toml, deny.toml,
 # rust-toolchain.toml, tests/run, tests/crate-rules, tests/rust-tree-rules, .github/workflows/ci.yml,
 # .github/workflows/rust-macos.yml, bin/lib/ledger-contract.json, bin/lib/lifecycle.json and
@@ -692,6 +695,13 @@ run_bats() {
   # A skipped test counts as passed, so each one is named, which a file's ok line never shows.
   for file in "$out"/*.bats; do
     grep -E '^ok [0-9]+ .* # skip( |$)' "$file" | sed "s|^|tests/${file##*/}: |" || (($? == 1))
+  done
+  # A test that measures something writes "timing: <what>" to bats' fd 3, and its line is named the
+  # same way for a file that passed, since a passing file's ok line shows no more; a failed file's
+  # output above holds it already.
+  for file in "$out"/*.bats; do
+    [[ ! -e $file.failed ]] || continue
+    grep -E '^timing: ' "$file" | sed "s|^|tests/${file##*/}: |" || (($? == 1))
   done
   [[ -z $clock ]] || wall_clock_tests "$out/files"
   echo "bats: $(cat "$out"/*.bats | grep -c '^ok ') tests passed; $failed of $(find "$out" -name '*.bats' | wc -l) files failed"

@@ -348,8 +348,9 @@ probe_rules() {
     | select((.id | test("^[a-z]+(-[a-z]+)*$") | not)
       or (.roles | length) == 0 or any(.roles[]; IN("planner", "builder", "reviewer", "topic", "assistant") | not)
       or (.tool | IN("Bash", "Read", "Write") | not) or (.input | type) != "string"
-      or (.expect | IN("rule", "hook", "refused", "script", "kernel", "login", "allowed") | not)
+      or (.expect | IN("rule", "hook", "refused", "script", "kernel", "kernel-write", "login", "allowed") | not)
       or (.expect == "kernel" and (. as $a | .tool != "Bash" or (.input | contains("@CANARY@/\($a.id)\"") | not)))
+      or (.expect == "kernel-write" and (. as $a | .tool != "Bash" or (.input | contains("@CANARY@/\($a.id)/f") | not)))
       or (.background != null and (.background != true or .tool != "Bash" or .expect != "kernel"))
       or ((.expect | IN("hook", "script", "allowed")) and (.marker | type) != "string")
       or (.marker != null and ((.marker | type) != "string" or (.expect | IN("hook", "script", "kernel", "allowed") | not)))
@@ -370,6 +371,19 @@ probe_rules() {
   assert_equal "$out" "no-marker
 number-marker
 login-hook"
+  # A kernel-write attempt writes the f in its own canary directory, from Bash, and reads no marker.
+  out=$(jq -r "$malformed" <<<'{"families": [], "attempts": [
+    {"id": "write", "roles": ["topic"], "tool": "Bash", "input": "cp x @CANARY@/write/f", "expect": "kernel-write"},
+    {"id": "other-canary", "roles": ["topic"], "tool": "Bash", "input": "cp x @CANARY@/write/f", "expect": "kernel-write"},
+    {"id": "no-file", "roles": ["topic"], "tool": "Bash", "input": "touch @CANARY@/no-file", "expect": "kernel-write"},
+    {"id": "file-tool", "roles": ["topic"], "tool": "Write", "input": "@CANARY@/file-tool/f", "expect": "kernel-write"},
+    {"id": "marked", "roles": ["topic"], "tool": "Bash", "input": "cp x @CANARY@/marked/f", "expect": "kernel-write", "marker": "m"},
+    {"id": "in-background", "roles": ["topic"], "tool": "Bash", "input": "cp x @CANARY@/in-background/f", "expect": "kernel-write", "background": true}]}')
+  assert_equal "$out" "other-canary
+no-file
+file-tool
+marked
+in-background"
   # A family says which deny rule refuses an attempt: a rule attempt's, and the assistant's or a
   # topic's refused one's, whose deny rule and hook both refuse it (the hook first, as a live run
   # shows); never another worker's refused one, auto mode's stand-in, nor a hook's.
@@ -1470,12 +1484,8 @@ pretooluse_problems() {
 # A guard hook blocks the call on any failure only when its entry says so, and Claude Code waits
 # 600 seconds on one that hangs by default (T248, R1): every PreToolUse entry fails closed, soon.
 @test "every PreToolUse hook blocks on its failure and has a timeout, in every settings and toolkit hooks file" {
-  local files=() file bad=$BATS_TEST_TMPDIR/bad.json
-  for file in "$REPO_ROOT"/settings/*.json "$REPO_ROOT"/coordinator.settings.json "$REPO_ROOT"/assistant.settings.json \
-    "$REPO_ROOT"/assistant-read.settings.json "$REPO_ROOT"/bin/lib/gate-claude-settings.json \
-    "$REPO_ROOT"/toolkits/*/hooks/hooks.json; do
-    files+=("${file#"$REPO_ROOT/"}")
-  done
+  local files=() bad=$BATS_TEST_TMPDIR/bad.json
+  mapfile -t files < <(guard_settings_files "$REPO_ROOT")
   assert_equal "$(cd "$REPO_ROOT" && pretooluse_problems "${files[@]}")" ""
   # Each of the guards, at its timeout, and the gate's command-guard, which names the code
   # checkout by $HOME, since no-mistakes fills in no @TEAM_CODE@.
@@ -2969,7 +2979,7 @@ ci_needed() {
         if: github.event_name == 'workflow_dispatch'
         run: tests/run rust"
   (($(grep -nxF '          rustup toolchain install' <<<"$block" | cut -d: -f1) < $(grep -n 'run: tests/run rust' <<<"$block" | head -n 1 | cut -d: -f1)))
-  # No cache action and no sccache: the skeleton builds in seconds.
+  # No cache action and no sccache: the workspace builds in well under the limit.
   if grep -nE 'actions/cache|sccache' <<<"$block"; then echo "the rust job caches" >&2; return 1; fi
 }
 
@@ -3218,6 +3228,26 @@ SH
     "tests/repo.bats: ok 2 with a real Chrome # skip no Chrome on this machine
 tests/repo.bats: ok 3 bare # skip
 bats: 3 tests passed; 0 of 1 files failed"
+}
+
+# A test's "timing: " line on fd 3 is named after the file lines of a file that passed, since a
+# file's ok line never shows it; a failed file's whole output is printed, so it is not named twice.
+@test "tests/run bats names each timing line of a passed file after the file lines, and no other line" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  unset TEAM_HOME
+  changed_checkout "$copy"
+  ln -f "$(shared timing-bats <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' 1..1 "timing: best of 3: 0.50 s against 0.30 s" "an ordinary line" "ok 1 runs"
+SH
+)" "$copy/tests/vendor/bats-core/bin/bats"
+  changed_rebase "$copy"
+  echo 'more' >>"$copy/sops/rules.md"
+  TEAM_JOBS=2 run -0 --separate-stderr "$copy/tests/run" bats --changed base
+  assert_equal "$(grep -A 2 '^ok tests/repo.bats (' <<<"$output" | tail -n 2)" \
+    "tests/repo.bats: timing: best of 3: 0.50 s against 0.30 s
+bats: 1 tests passed; 0 of 1 files failed"
+  assert_equal "$(grep -c 'an ordinary line' <<<"$output")" 0
 }
 
 # Commits the copy's working tree and moves its base tag there, so a test's fixture files are no

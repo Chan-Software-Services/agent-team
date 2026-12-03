@@ -62,12 +62,12 @@ No MCP server: none of the read-only crate-docs servers is worth a pin (each bui
 - Each worktree keeps its own `target/` directory, never a shared one: with one shared target directory, a second `cargo` waits on "Blocking waiting for file lock on build directory", so builders would run one at a time.
   Nothing cleans a `target/` directory: a worktree's is under 1 GiB for the skeleton, and step 2 decides a cleanup once sizes are real.
 - `cargo`'s jobs are held to the team's CPU budget by one rule in three places: `tests/run rust` per run (`TEAM_JOBS`, else `team-capacity jobs` with a team home, else `cargo`'s default), a session's own `cargo` calls, and rust-analyzer's, fixed at `CARGO_BUILD_JOBS=2` in its `env`.
-- A build takes no heavy-run lock: a cold build of a 40-crate dependency tree took 6.7 s at 3 jobs and 95 MB of disk, and `tests/run rust` on the skeleton workspace takes 1.8 s of wall time, its six steps passing.
+- A build takes no heavy-run lock: a cold build of a 40-crate dependency tree took 6.7 s at 3 jobs and 95 MB of disk, and `tests/run rust` on the skeleton workspace took 1.8 s of wall time, its six steps passing (measured 2026-11-25); on 2026-12-03, with a warm build, it took 16 s over six crates, its seven steps passing.
   The rule for later steps: when `tests/run rust` passes 5 minutes of wall time or 4 GiB of peak memory on home-pc, the task that sees it puts it under `team-heavy`.
 
 ## Confinement roots
 
-What a Rust build renames or removes outside the worktree, which `bin/lib/confine-roots` holds as roots of every confined session (this toolkit changes no confinement file):
+What a Rust build renames or removes outside the worktree, which `bin/lib/confine-roots` holds as roots of every confined builder's session (this toolkit changes no confinement file); where the kernel holds writes (ABI 3), a write-confined planner's or reviewer's session has none of them, its `CARGO_HOME` in its session tmp and its `RUSTC_WRAPPER` empty (`bin/lib/confine-writes`):
 
 - `~/.cargo`: `cargo` renames and removes entries under `registry/` and `git/` when it fetches or unpacks a crate, and takes `~/.cargo/.package-cache` as its lock; and `cargo-deny check`, the check's fifth step, fetches the RustSec advisory database, a git repository, into `~/.cargo/advisory-dbs/` on every run, under its `db.lock`.
 - `~/.cache/sccache`: the sccache server, which the first compile of any session starts, writes and evicts cache entries by rename and removal; a build of registry crates writes there, and the workspace's own crates, which it does not cache, never do.

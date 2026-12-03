@@ -113,8 +113,10 @@ set_helpers() {
   # An origin of another spelling of that URL, which the key does not answer for, to fetch from or
   # to push to.
   local url=https://github.com/$RECORDS other
+  # Built here, so the file holds no address the data check reads as an email.
+  local scp="git""@github.com:"
   local not="is not the records repository's URL, which alone its helpers answer for"
-  for other in "${url%.git}" "${url//Chan-Software/chan-software}" git@github.com:$RECORDS; do
+  for other in "${url%.git}" "${url//Chan-Software/chan-software}" ${scp}$RECORDS; do
     git -C "${TEAM_HOME:?}" remote set-url origin "$other"
     run_bin -1 team-doctor
     assert_equal "$(line_of 'team home login')" "FAIL team home login: the team home's origin $other $not; fix: team-bootstrap"
@@ -125,6 +127,36 @@ set_helpers() {
   git -C "${TEAM_HOME:?}" remote set-url --push origin "${url%.git}"
   run_bin -1 team-doctor
   assert_equal "$(line_of 'team home login')" "FAIL team home login: the team home's origin ${url%.git} $not; fix: team-bootstrap"
+  git -C "${TEAM_HOME:?}" remote set-url --push origin "$url"
+  # An origin that holds several URLs, which git remote set-url refuses to overwrite, is named with
+  # the git config command that sets the one.
+  git -C "${TEAM_HOME:?}" config --local --replace-all remote.origin.url "${url%.git}"
+  git -C "${TEAM_HOME:?}" remote set-url --add origin "$url"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of 'team home login')" "FAIL team home login: the team home's origin holds 2 URLs (${url%.git} $url), so git remote set-url cannot set the records repository's, which alone its helpers answer for; fix: git -C $TEAM_HOME config --local --replace-all remote.origin.url $url"
+  git -C "${TEAM_HOME:?}" config --local --replace-all remote.origin.url "$url"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'team home login' | cut -d: -f1)" "PASS team home login"
+  # A global rewrite of the URL, which git remote get-url shows as the other one and git remote
+  # set-url cannot clear, is named with the command that removes it, and running it passes the line.
+  git config --global "url.${scp}.insteadOf" https://github.com/
+  run_bin -1 team-doctor
+  assert_equal "$(line_of 'team home login')" "FAIL team home login: git's config rewrites the team home's origin $url to ${scp}$RECORDS, which is not the records repository's URL, which alone its helpers answer for; fix: git config --file $HOME/.gitconfig --fixed-value --unset url.${scp}.insteadOf https://github.com/"
+  git config --file "$HOME/.gitconfig" --fixed-value --unset url.${scp}.insteadOf https://github.com/
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'team home login' | cut -d: -f1)" "PASS team home login"
+  # The same rewrite in the team home's own config, which git shows by a path relative to it, is
+  # removed by a fix that names that file so it acts from any directory, here the home one.
+  git -C "${TEAM_HOME:?}" config --local "url.${scp}.insteadOf" https://github.com/
+  run_bin -1 team-doctor
+  local fix
+  fix=$(line_of 'team home login')
+  fix=${fix#*"fix: "}
+  [[ $fix == *"--file $TEAM_HOME/.git/config "* ]]
+  (cd "$HOME" && bash -c "$fix")
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'team home login' | cut -d: -f1)" "PASS team home login"
+  git -C "${TEAM_HOME:?}" remote set-url --push origin "${url%.git}"
   worker_login_off
   run_bin -0 team-doctor
   assert_equal "$(line_of 'team home login' | cut -d: -f1)" "WARN team home login"

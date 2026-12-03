@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs a command where the kernel refuses a delete or a rename outside its roots.
+"""Runs a command where the kernel refuses a delete or a rename outside its roots, or a write outside its write set.
 
 Usage: python3 -I confine.py [--root <dir>]... [--session <file>] [--shell] [--entry shell|prefix] -- <command or the shell's arguments>
        python3 -I confine.py --abi
@@ -17,6 +17,8 @@ Usage: python3 -I confine.py [--root <dir>]... [--session <file>] [--shell] [--e
 It enters a Landlock domain and then runs the command in its place, so the command, and every
 process it starts, removes or renames a directory entry only under a root: the kernel refuses
 the unlink, rmdir or rename itself, with EACCES or EXDEV, whatever program asks and however the command was spelled. Nothing here reads the command.
+This is the remove-only domain, which every session file but one naming a write set (the write
+domain, below) and every --root alone gets.
 The handled rights are REMOVE_DIR, REMOVE_FILE and REFER only, so reads, writes, creates and
 truncations are as before everywhere. REFER is allowed beneath / and all three beneath each root,
 so a rename out of a directory outside the roots is refused, into a root too, since it removes
@@ -25,7 +27,7 @@ The claim: a confined session's roots are the ones its launcher wrote, and no pr
 session's choosing runs before the domain is entered.
 Not held: a broker outside the domain (systemd-run --user, the Docker daemon, ssh); overwriting
 or truncating a file's contents, the session file, the session's program bash, this file and a
-settings file among them, since the write rights are not handled; a session whose settings no
+settings file among them, since this domain handles no write right; a session whose settings no
 longer name that program; whatever the command does inside its roots; and signals.
 The domain sets no_new_privs, so a setuid program (sudo) gains nothing inside it, and it can
 never be left: a confined command that runs this wrapper again only narrows its own roots.
@@ -34,7 +36,8 @@ never be left: a confined command that runs this wrapper again only narrows its 
 variable of the environment names a root, a home directory or the team home, and nothing is
 asked of the worktree's own files. The file is one
 JSON object, version 1, with the keys task, home, kept, worktree, git_dir, session_tmp, shell
-and, once the session has an id, job_tmp. Each root is resolved through its links:
+and, once the session has an id, job_tmp; a write domain's file adds writes and env, and role,
+which this wrapper never reads. Each root is resolved through its links:
   - worktree, the session's worktree, never the working directory, so a cd into another
     repository roots nothing there;
   - git_dir, that worktree's common git directory, without which git could not remove its own
@@ -57,6 +60,55 @@ The session file is refused, exit 3, and nothing runs:
   which is no program"; "the session file <file> names the worktree <path>, which is no
   directory".
 
+The write domain. A session file that names a writes list (bin/lib/confine-session writes one
+for a topic, planner or reviewer session, from bin/lib/confine-writes) gets another domain: the
+handled rights are the whole write family of ABI 3 (WRITE_FILE, TRUNCATE, REMOVE_DIR, REMOVE_FILE,
+MAKE_CHAR, MAKE_DIR, MAKE_REG, MAKE_SOCK, MAKE_FIFO, MAKE_BLOCK, MAKE_SYM and REFER), never
+EXECUTE, READ_FILE, READ_DIR or IOCTL_DEV, so reads, runs and devices behave as before, and the
+command, and every process it starts, writes, creates, truncates, links, removes or renames only
+inside the entries of its write set: the kernel refuses every other with EACCES ("Permission
+denied") or EXDEV, whatever program asks. Each entry is one object, {kind, path}:
+  - dir, a directory of this user's and never a link, which gets every handled right beneath it;
+  - file, a regular file or character device and never a link, which gets WRITE_FILE and
+    TRUNCATE on itself alone, so it can be written but its directory gains nothing;
+  - tree, /proc alone, which gets WRITE_FILE and TRUNCATE beneath it and no create, remove or
+    rename (a namespace's uid_map, /proc/self/comm); Landlock resolves /proc/<pid>/cwd and
+    /proc/self/fd/<n> to the real path, so it grants nothing beyond procfs itself.
+REFER stays allowed beneath /, so a rename between two entries works, and one out of or into the
+set is refused by its remove or make right. No --root, no confine-roots line and none of the
+session file's worktree, git_dir and job_tmp is added: the write set is all that may change,
+removes and renames included, and a --root beside such a session file is refused (exit 3).
+Each entry is checked from the session file alone, each path resolved through its links, and
+refused (exit 3) naming it, and nothing runs: "the session file <file> names the write path
+<path>, which is not an absolute path", "which is a link or no directory of this user's" (a
+dir), "which is a link or no regular file or device" (a file), "which is no /proc tree" (a tree),
+and "which is, holds or is under <kept dir>"; but two entries may be under a directory of kept,
+never be or hold one: the job tmp, exactly <home>/.claude/jobs/<8 hexadecimal characters>/tmp,
+and the task's images, exactly <kept[0]>/tasks/<task>/ui, each as resolved. A writes that is no
+list of such objects, or an env that is no object of names to strings, is "the session file
+<file> names no writes" or "names no env".
+Each command of a session file with writes, once a domain is entered, gets
+AGENT_TEAM_CONFINE_WRITES=1, AGENT_TEAM_LEDGER_RELAY=<session tmp>/ledger-relay.jsonl, which the
+library's ledger_append spools to, and each name and value of the file's env object, an empty
+value the empty string, beside TMPDIR; the wrapper's own variables win over an env name of theirs.
+Each is set before the domain and is only informational to the command, never a root.
+The write domain's claim: a topic, planner or reviewer session changes nothing outside the
+write set its launcher wrote, though a later program that runs outside the domain may act on what
+it changed inside it (below); its session file and its program bash, under ~/.config/agent-team,
+are in no set, since no entry may be under a directory of kept.
+Not held: a broker outside the domain, which writes the host for
+the session wherever it is asked (systemd-run, the Docker daemon's bind mounts and docker cp,
+ssh), since connecting to a Unix socket by path is no Landlock right, and which the command-guard
+rows refuse instead; signals; whatever the command does inside its set, which includes two things
+a later program outside the domain trusts: the worktree's .git file, which names the git
+directory, with its config and hooks, that any later git run in the worktree uses, and the
+remote-tracking refs under refs/remotes, which a later caller that does not fetch first takes as
+the remote's; and macOS, which has no Landlock and runs on the text guard alone.
+The write domain needs ABI 3 (TRUNCATE): on ABI 2 a session file with writes enters the
+remove-only domain from the roots above, and stderr says "confine: this kernel's Landlock (ABI
+2) cannot hold writes, so this command's writes are held by the text guard alone", once per
+session tmp (the marker file .confine-no-writes in it).
+
 Where the kernel has no Landlock, or only ABI 1 (no REFER), and on macOS, the command runs
 unconfined, and stderr says so: "confine: this machine has no Landlock (ABI <n>), so this
 command runs unconfined; the text guard alone holds it", once per session tmp (the marker file
@@ -75,6 +127,7 @@ import ctypes
 import errno
 import json
 import os
+import re
 import stat
 import sys
 
@@ -83,11 +136,22 @@ import sys
 SYS_CREATE, SYS_ADD_RULE, SYS_RESTRICT = 444, 445, 446
 CREATE_VERSION = 1
 RULE_PATH_BENEATH = 1
-REMOVE_DIR, REMOVE_FILE, REFER = 1 << 4, 1 << 5, 1 << 13
+WRITE_FILE, REMOVE_DIR, REMOVE_FILE = 1 << 1, 1 << 4, 1 << 5
+MAKE_CHAR, MAKE_DIR, MAKE_REG, MAKE_SOCK, MAKE_FIFO, MAKE_BLOCK, MAKE_SYM = (1 << bit for bit in range(6, 13))
+REFER, TRUNCATE = 1 << 13, 1 << 14
 REMOVE = REMOVE_DIR | REMOVE_FILE | REFER
+# The write family of ABI 3; EXECUTE (1 << 0), READ_FILE (1 << 2), READ_DIR (1 << 3) and
+# IOCTL_DEV (1 << 15, ABI 5) are never handled.
+WRITES = (WRITE_FILE | TRUNCATE | REMOVE_DIR | REMOVE_FILE | MAKE_CHAR | MAKE_DIR | MAKE_REG | MAKE_SOCK
+          | MAKE_FIFO | MAKE_BLOCK | MAKE_SYM | REFER)
+FILE_WRITES = WRITE_FILE | TRUNCATE
 PR_SET_NO_NEW_PRIVS = 38
 NEEDED_ABI = 2  # REFER's
+WRITES_ABI = 3  # TRUNCATE's
 MARKER = ".confine-unconfined"
+NO_WRITES_MARKER = ".confine-no-writes"
+WRITE_KINDS = ("dir", "file", "tree")
+JOB_TMP = re.compile(r"/\.claude/jobs/[0-9a-f]{8}/tmp")
 SESSION_KEYS = ("home", "kept", "worktree", "git_dir", "session_tmp", "shell")
 ENTRIES = {"shell": "AGENT_TEAM_CONFINE_SHELL", "prefix": "AGENT_TEAM_CONFINE_PREFIX"}
 
@@ -260,16 +324,83 @@ def session_roots(path, session):
     return roots + _listed_roots(session["home"], kept), tmp
 
 
-def _unconfined_notice(version, tmp):
+def _session_env(path, session):
+    """The session file's env object, {} when it names none; Refused on any other."""
+    env = session.get("env", {})
+    if not (isinstance(env, dict) and all(
+            isinstance(name, str) and name and "=" not in name and "\0" not in name
+            and isinstance(value, str) and "\0" not in value for name, value in env.items())):
+        raise Refused(f"the session file {path} names no env")
+    return env
+
+
+def _write_entries(path, session):
+    """The session file's writes as (kind, path) pairs, None when it names none; Refused on any
+    other shape."""
+    writes = session.get("writes")
+    if writes is None:
+        return None
+    if not (isinstance(writes, list) and all(
+            isinstance(entry, dict) and entry.get("kind") in WRITE_KINDS
+            and isinstance(entry.get("path"), str) and entry["path"] for entry in writes)):
+        raise Refused(f"the session file {path} names no writes")
+    return [(entry["kind"], entry["path"]) for entry in writes]
+
+
+def _excepted(resolved, session, kept):
+    """Whether resolved is the job tmp or the task's images, the two write paths that may be
+    under a directory of kept."""
+    home = os.path.realpath(session["home"])
+    if resolved.startswith(home) and JOB_TMP.fullmatch(resolved[len(home):]):
+        return True
+    task = session.get("task")
+    return (isinstance(task, str) and task not in ("", ".", "..") and "/" not in task
+            and resolved == os.path.join(kept[0], "tasks", task, "ui"))
+
+
+def write_set(path, session, entries):
+    """The write set's rules, (resolved path, rights), from the session file alone; Refused on an
+    entry that may never be one."""
+    kept = [os.path.realpath(directory) for directory in session["kept"]]
+    rules = []
+    for kind, named in entries:
+        told = f"the session file {path} names the write path {named}, which"
+        if not os.path.isabs(named):
+            raise Refused(f"{told} is not an absolute path")
+        try:
+            found = os.lstat(named.rstrip("/") or "/")
+        except OSError:
+            found = None
+        if kind == "dir" and not (found and stat.S_ISDIR(found.st_mode) and found.st_uid == os.geteuid()):
+            raise Refused(f"{told} is a link or no directory of this user's")
+        if kind == "file" and not (found and (stat.S_ISREG(found.st_mode) or stat.S_ISCHR(found.st_mode))):
+            raise Refused(f"{told} is a link or no regular file or device")
+        resolved = os.path.realpath(named)
+        if kind == "tree" and not (resolved == "/proc" and found and stat.S_ISDIR(found.st_mode)):
+            raise Refused(f"{told} is no /proc tree")
+        excepted = _excepted(resolved, session, kept)
+        for directory in kept:
+            if _within(directory, resolved) or (_within(resolved, directory) and not excepted):
+                raise Refused(f"{told} is, holds or is under {directory}")
+        rules.append((resolved, WRITES if kind == "dir" else FILE_WRITES))
+    return rules
+
+
+def _notice(tmp, marker, text):
+    """Prints text once per session tmp, by its marker file there, and every time with none."""
     if tmp:
         try:
-            os.close(os.open(os.path.join(tmp, MARKER), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+            os.close(os.open(os.path.join(tmp, marker), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
         except FileExistsError:
             return
         except OSError:
             pass
-    print(f"confine: this machine has no Landlock (ABI {version}), so this command runs unconfined; "
-          "the text guard alone holds it", file=sys.stderr)
+    print(f"confine: {text}", file=sys.stderr)
+
+
+def _unconfined_notice(version, tmp):
+    _notice(tmp, MARKER, f"this machine has no Landlock (ABI {version}), so this command runs unconfined; "
+            "the text guard alone holds it")
 
 
 def _allow(libc, ruleset, path, access):
@@ -284,17 +415,18 @@ def _allow(libc, ruleset, path, access):
     os.close(fd)
 
 
-def enter(roots):
-    """Enters the domain: from here this process removes and renames only under the roots."""
+def enter(roots, rules=None):
+    """Enters the domain: from here this process removes and renames only under the roots, or,
+    given the write set's rules, writes only inside them."""
     libc = _libc()
-    attr = RulesetAttr(REMOVE)
+    attr = RulesetAttr(REMOVE if rules is None else WRITES)
     ruleset = libc.syscall(SYS_CREATE, ctypes.byref(attr), ctypes.c_size_t(ctypes.sizeof(attr)),
                            ctypes.c_uint32(0))
     if ruleset < 0:
         raise Refused(f"cannot create the ruleset: {_error()}")
     _allow(libc, ruleset, "/", REFER)
-    for root in roots:
-        _allow(libc, ruleset, root, REMOVE)
+    for path, access in rules if rules is not None else [(root, REMOVE) for root in roots]:
+        _allow(libc, ruleset, path, access)
     if libc.prctl(ctypes.c_int(PR_SET_NO_NEW_PRIVS), ctypes.c_ulong(1), ctypes.c_ulong(0),
                   ctypes.c_ulong(0), ctypes.c_ulong(0)) != 0:
         raise Refused(f"cannot set no_new_privs: {_error()}")
@@ -336,20 +468,37 @@ def main(argv):
             if not os.path.isdir(root):
                 raise Refused(f"--root names no directory: {root}")
         roots = [os.path.realpath(root) for root in roots]
-        tmp = None
+        tmp, rules, env = None, None, {}
         if session_file is not None:
             session = read_session(session_file)
+            entries = _write_entries(session_file, session)
+            if entries is not None and roots:
+                raise Refused(f"--root names {roots[0]}, but the session file {session_file} names a write set, "
+                              "which is all that may change")
             found, tmp = session_roots(session_file, session)
             roots += found
-            os.environ["TMPDIR"] = tmp
+            if entries is not None:
+                env = _session_env(session_file, session)
+                rules = write_set(session_file, session, entries)
             if shell:
                 command = [session["shell"]] + command
+        version = abi()
+        if rules is not None and version >= NEEDED_ABI:
+            os.environ.update(env)
+            os.environ["AGENT_TEAM_CONFINE_WRITES"] = "1"
+            os.environ["AGENT_TEAM_LEDGER_RELAY"] = os.path.join(tmp, "ledger-relay.jsonl")
+        if tmp:
+            os.environ["TMPDIR"] = tmp
         if entry:
             os.environ[ENTRIES[entry]] = "1"
-        version = abi()
         if version < NEEDED_ABI:
             _unconfined_notice(version, tmp)
+        elif rules is not None and version >= WRITES_ABI:
+            enter(roots, rules)
         else:
+            if rules is not None:
+                _notice(tmp, NO_WRITES_MARKER, f"this kernel's Landlock (ABI {version}) cannot hold writes, "
+                        "so this command's writes are held by the text guard alone")
             enter(roots)
     except Refused as refused:
         print(f"confine: {refused}", file=sys.stderr)

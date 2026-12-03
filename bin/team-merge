@@ -827,8 +827,8 @@ if [[ -n $queue || -n $landed ]]; then
   fi
 fi
 
-# The project's local checks, last since they are the slowest: team-checks runs them in a detached
-# worktree of the primary checkout at the PR's exact head, then the head is read again. A PR the
+# The project's local checks, last since they are the slowest: team-checks runs them in a shared
+# clone of the primary checkout at the PR's exact head, then the head is read again. A PR the
 # queue landed already has none run.
 local_checks=()
 if [[ -z $landed ]]; then mapfile -t local_checks < <(team_project "$project" local_checks | jq -r '.[]'); fi

@@ -23,7 +23,8 @@
 # It sources bin/lib/github-login.sh, whose header lists what it provides: the GitHub logins' functions and arrays,
 # and bin/lib/temp-files.sh, whose header lists its own: team_mktemp, team_tmp_add, team_tmp_rm, team_tmp_clean, team_exit_trap and team_exit_action;
 # and bin/lib/teamd.sh, whose header lists its own: teamd_path, teamd_build and teamd_stale;
-# and, in a guard hook, bin/lib/guard.sh, whose header lists its own: guard_check, guard_undecided, guard_at, guard_failed and guard_outcome.
+# and, in a guard hook, bin/lib/guard.sh, whose header lists its own: guard_check, guard_undecided, guard_at, guard_failed and guard_outcome;
+# and, in a write-confined session's ledger_append, bin/lib/ledger-relay.sh, whose header lists its own.
 # Exit codes: 0 done, 1 refused or a check failed, 2 usage error, 75 try again later; a guard hook
 # that sets team_guard (below) exits 2 for every exit of its but 0.
 # shellcheck shell=bash
@@ -254,13 +255,27 @@ LEDGER_TASKS=() LEDGER_KINDS=() LEDGER_PUSH_DUE='' LEDGER_INBOX_DUE=''
 # whatever the caller's set -e. Every refusal of teamd's, and a build of it that fails, dies with
 # its last line on stderr, exit 1, whatever teamd's exit (teamd_run). An
 # event of a kind the contract marks push (Daniel's word, or an outside fact) makes a push due,
-# which the script's ledger_push makes, and one of a kind it marks inbox sets LEDGER_INBOX_DUE:
-# ledger_append <event> [<seconds>]
+# which the script's ledger_push makes, and one of a kind it marks inbox sets LEDGER_INBOX_DUE.
+# The writer is the calling script's name, but in bin/hooks/ledger-relay itself, which appends each
+# relayed event as the script that spooled it, LEDGER_WRITER, so no other caller names another
+# writer. In a write-confined session (AGENT_TEAM_CONFINE_WRITES=1, which confine.py sets) it
+# appends nothing: ledger_relay_spool (bin/lib/ledger-relay.sh) checks the event as above, before
+# the lock, and spools it for that hook, or refuses it: ledger_append <event> [<seconds>]
 ledger_append() {
+  if [[ ${AGENT_TEAM_CONFINE_WRITES:-} == 1 ]]; then
+    # shellcheck source=bin/lib/ledger-relay.sh
+    source "$TEAM_LIB/ledger-relay.sh"
+    ledger_relay_spool "$1"
+    return
+  fi
   # Every local is prefixed, since a caller's exit action that runs from a die in here sees these
   # in place of its own variables of the same names (a task, an event).
   local append_object append_refused append_push append_inbox append_task append_kind
   local append_writer=${0##*/} append_build_wait=() append_lock_wait=()
+  if [[ $append_writer == ledger-relay && $0 -ef $TEAM_LIB/../hooks/ledger-relay ]]; then
+    append_writer=${LEDGER_WRITER:-}
+    [[ -n $append_writer ]] || die "names no LEDGER_WRITER for the relayed event: $1"
+  fi
   [[ -z ${2:-} ]] || append_build_wait=(-w "$2") append_lock_wait=(--wait "$2")
   if [[ $1 =~ $DATA_EMAIL ]]; then
     # The objects the input holds, as teamd's append finds them, so a refusal of their count is in
@@ -1056,12 +1071,12 @@ lease_lost() {
   # Fetched without moving a ref (no FETCH_HEAD, no refmap), so team-lease's refs are never raced.
   if ! git -C "$TEAM_HOME" cat-file -e "$tip^{commit}" 2>/dev/null &&
     ! { ((LEASE_PROBED)) && origin_git -C "$TEAM_HOME" fetch -q --no-tags --no-write-fetch-head --refmap= origin refs/heads/lease; }; then
-    LEASE_UNREAD=1 LEASE_UNREAD_WHY="its lease commit ${tip:0:12} could not be fetched"
+    LEASE_UNREAD=1 LEASE_UNREAD_WHY="origin's lease commit ${tip:0:12} could not be fetched"
     return 1
   fi
   if ! lease=$(git -C "$TEAM_HOME" show "$tip:lease.json" 2>/dev/null) ||
     ! jq -e 'type == "object"' <<<"$lease" >/dev/null 2>&1; then
-    LEASE_UNREAD=1 LEASE_UNREAD_WHY="its lease commit ${tip:0:12} holds no lease.json it can read"
+    LEASE_UNREAD=1 LEASE_UNREAD_WHY="origin's lease commit ${tip:0:12} holds no lease.json it can read"
     return 1
   fi
   # jq -e exits 4 when it prints nothing, the lease still held; any other failure is no reading.
@@ -1072,7 +1087,7 @@ lease_lost() {
     <<<"$lease" 2>/dev/null) || judged=$?
   ((judged != 0)) || return 0
   if ((judged != 4)); then
-    LEASE_UNREAD=1 LEASE_UNREAD_WHY="its lease commit ${tip:0:12} could not be judged (jq exited $judged)"
+    LEASE_UNREAD=1 LEASE_UNREAD_WHY="origin's lease commit ${tip:0:12} could not be judged (jq exited $judged)"
   elif ((record_unread)); then
     LEASE_UNREAD=1 LEASE_UNREAD_WHY="this machine's lease record $state/lease.json could not be read"
   fi
@@ -1081,8 +1096,10 @@ lease_lost() {
 
 # Set LEASE_TIP to the tip of origin's lease branch (empty when there is none), from the probe
 # file <probe> when it is at most a minute old, else from a new probe written there, and
-# LEASE_PROBED to 1 when this call asked origin; fails when origin was unreachable. Network
-# calls go through origin_git (NET_ERR and NET_TIMEOUT are the caller's): lease_origin_tip <probe>
+# LEASE_PROBED to 1 when this call asked origin; fails when origin was unreachable. A probe file
+# it cannot write, as in a write-confined session, is skipped saying nothing, so the next call asks
+# origin again. Network calls go through origin_git (NET_ERR and NET_TIMEOUT are the caller's):
+# lease_origin_tip <probe>
 lease_origin_tip() {
   local out reachable=true
   LEASE_PROBED=0
@@ -1093,11 +1110,13 @@ lease_origin_tip() {
   LEASE_PROBED=1
   out=$(origin_git -C "$TEAM_HOME" ls-remote origin refs/heads/lease) || reachable=false
   LEASE_TIP=${out%%[[:space:]]*}
-  mkdir -p "$(dirname "$1")"
-  jq -n --argjson reachable "$reachable" --arg tip "$LEASE_TIP" \
-    '{checked_at: (now | floor | todate), reachable: $reachable} + if $reachable then {tip: $tip} else {} end' \
-    >"$1.$$"
-  mv -f "$1.$$" "$1"
+  {
+    mkdir -p "$(dirname "$1")" &&
+      jq -n --argjson reachable "$reachable" --arg tip "$LEASE_TIP" \
+        '{checked_at: (now | floor | todate), reachable: $reachable} + if $reachable then {tip: $tip} else {} end' \
+        >"$1.$$" &&
+      mv -f "$1.$$" "$1"
+  } 2>/dev/null || rm -f "$1.$$" 2>/dev/null || true
   [[ $reachable == true ]]
 }
 
@@ -1487,11 +1506,12 @@ wip_origin() {
 borrow_objects() {
   local borrow_common borrow_option
   if [[ ! -d $1 ]]; then
-    records_git_options && git init -q --bare --template= "$1" &&
-      git --git-dir="$1" config core.alternateRefsCommand true || return 1
+    records_git_options || return 1
+    # One left half set up is removed, so the next call makes it again.
+    git init -q --bare --template= "$1" || { rm -rf -- "$1" && return 1; }
+    git --git-dir="$1" config core.alternateRefsCommand true || { rm -rf -- "$1" && return 1; }
     for borrow_option in "${RECORDS_GIT_OPTIONS[@]}"; do
       [[ $borrow_option != -c ]] || continue
-      # One left half set up is removed, so the next call makes it again.
       git --git-dir="$1" config --add "${borrow_option%%=*}" "${borrow_option#*=}" || { rm -rf -- "$1" && return 1; }
     done
   fi

@@ -18,14 +18,17 @@
 # naming none of team-worker, team-load-check, ui-capture, AGENT_TEAM_, GH_CONFIG_DIR, GH_TOKEN,
 # GITHUB_TOKEN, TEAM_TEAMD, TEAM_LIFECYCLE_FROM, --steal, team-ask, team-answer, team-inbox, team-thread, team-run-approved, curl,
 # wget, kill (pkill, killall and tmux's kill-server among it), fuser, -delete, push with an f after
-# a dash or a +, .config/agent-team, .claude/channels, discord, and rm and docker as words of their
-# own (git rm among them), nor git before credential, nor env or exec before an option, nor, for a
-# planner, builder, reviewer or topic session alone, git beside an input (its cwd among it) naming
-# the team home's directory by its last component, nor, for the assistant alone
+# a dash or a +, git as a word of its own with push, commit, fetch, merge, pull, update-ref or reset,
+# .config/agent-team, .claude/channels, discord, and rm and docker as words of their own (git rm
+# among them), nor git before credential, nor env as a word of its own, nor exec before an option,
+# nor, for a planner, builder, reviewer or topic session alone, git beside an input (its cwd among
+# it) naming the team home's directory by its last component, nor, for the assistant alone
 # (AGENT_TEAM_ROLE assistant), the coordinator's acts' names (team-checkpoint, team-handoff,
 # team-ops-end, team-records-rewrite, team-resume, team-review-comment, team-stow,
 # claude-coordinator, team-capacity, team-config, team-heavy, team-lease, team-quota, team-secrets,
-# team-stack and team-timers), gh or gh-axi as a word (for a topic session too), as written or with
+# team-stack and team-timers), gh or gh-axi as a word (for a topic session too), nor, for a topic,
+# planner or reviewer session, systemd-run, systemctl, busctl, gdbus, dbus-send or docker-compose
+# as a word, as written or with
 # its quotes and backslashes removed (pk''ill, r\m), and holding no $', no brace list or range ({,}
 # or {..}), and no printf or echo with a > or tee, by which a name may be spelled otherwise, at once,
 # with no Python run. Any other is decided by one rule table, bin/lib/command_rules.py, run once on
@@ -43,20 +46,27 @@
 # query it can read; any other group or subcommand that is no read, an unknown group among them),
 # a topic session's the same, with its fewer reads (no clone, download, gh pr checks, browse or
 # status), an upload of a file or body to a host outside the team's own (as bin/lib/outbound.py
-# reads it), a
-# worker's or the assistant's force push or cd into the team's keys' or the Discord bot's
-# directories, a planner's, builder's, reviewer's or topic session's docker run or docker create
-# past docker's global options (a container started by hand, which outlives the session), those
-# four roles' git credential, their git that runs in the team home or names its --git-dir there
-# (the team's scripts run the team home's git), a kill
+# reads it), a worker's or the assistant's force push or cd into the team's keys' or the Discord
+# bot's directories, a topic, planner or reviewer session's call asking a broker outside its
+# confinement to write the host (systemd-run, systemctl's starts and unit-file writes, a D-Bus call
+# naming systemd, a docker run, create or compose run mounting a host path, a docker volume create
+# binding one, a docker cp to one; bin/lib/broker_rules.py), a planner's, builder's, reviewer's or
+# topic session's docker run or docker create past docker's global options (a container started
+# by hand, which outlives the session), those four roles' git credential, their git that runs in
+# the team home or names its --git-dir there (the team's scripts run the team home's git), any
+# other session's but the assistant's git push, commit, fetch, merge, pull, update-ref or reset run
+# in or at the team home, or push into it, or a git push it cannot read plainly (the assistant, its
+# own writer, passes), a kill
 # that reaches what is not the session's own (by name or pattern, tmux's kill-*,
 # of PIDs read from input, of a PID it cannot read, of a process group, of a literal PID whose
 # process is not proven its own; bin/lib/kill_rules.py), and a recursive delete that reaches what is
 # not the worker's own (outside the worktree and the job's tmp, either of them or its .scratch/task,
 # a repository's .git, a variable left empty, a find with no start path, or a path it cannot read
-# before it runs; bin/lib/delete_rules.py), and last any other command run with its environment
-# emptied, which drops the session's GitHub login. The hook refuses with that row's reason, and its
-# allowed way when it names one, and for a call of more than one line a second line naming the line
+# before it runs; bin/lib/delete_rules.py), any other command run with its environment emptied,
+# which drops the session's GitHub login, and last an env, git or not, by any session but the
+# assistant, in any form but its plain one (env, plain NAME=value words, then a plain command word:
+# no option, and no quoted, escaped or expanded word).
+# The hook refuses with that row's reason, and its allowed way when it names one, and for a call of more than one line a second line naming the line
 # the refused command stands on when one holds it, and a heredoc that ended before it ("It stands on
 # line <n> of the call: <the line>...", command_rules.py's where); command_rules.py's header holds
 # each row's wording, what the guard does not see, and in its Contract paragraph what the kill and
@@ -138,6 +148,11 @@ assistant_words=
 [[ ${AGENT_TEAM_ROLE:-} != topic ]] || assistant_words='(^|[^[:alnum:]_.-])gh(-axi)?([^[:alnum:]_.-]|$)'
 [[ ${AGENT_TEAM_ROLE:-} != assistant ]] ||
   assistant_words='team-(checkpoint|handoff|ops-end|records-rewrite|resume|review-comment|stow|capacity|config|heavy|lease|quota|secrets|stack|timers)|claude-coordinator|(^|[^[:alnum:]_.-])gh(-axi)?([^[:alnum:]_.-]|$)'
+# The broker row's trigger words, read for a write-confined role alone (topic, planner or
+# reviewer): the systemd and D-Bus programs and docker-compose (docker is everyone's below).
+broker_words=
+[[ ${AGENT_TEAM_ROLE:-} != @(topic|planner|reviewer) ]] ||
+  broker_words='(^|[^[:alnum:]_.-])(systemd-run|systemctl|busctl|gdbus|dbus-send|docker-compose)([^[:alnum:]_.-]|$)'
 [[ $text == *team-worker* || $text == *team-load-check* || $text == *ui-capture* ||
   $text == *AGENT_TEAM_* || $text == *GH_CONFIG_DIR* || $text == *GH_TOKEN* || $text == *GITHUB_TOKEN* ||
   $text == *TEAM_TEAMD* || $text == *TEAM_LIFECYCLE_FROM* ||
@@ -145,11 +160,13 @@ assistant_words=
   $text == *team-inbox* || $text == *team-thread* || $text == *team-run-approved* ||
   $text == *curl* || $text == *wget* || $text == *kill* || $text == *fuser* || $text == *-delete* ||
   ($text == *push* && ($text == *-*f* || $text == *+*)) ||
+  ($text =~ (^|[^[:alnum:]_.-])git([^[:alnum:]_.-]|$) && $text =~ push|commit|fetch|merge|pull|update-ref|reset) ||
   $text == *.config/agent-team* || $text == *.claude/channels* || $text == *discord* ||
   $text =~ (^|[^[:alnum:]_.-])rm([^[:alnum:]_.-]|$) || $text =~ (^|[^[:alnum:]_.-])docker([^[:alnum:]_.-]|$) ||
   $text == *git*credential* || (-n $home_name && $text == *git* && $input == *"$home_name"*) ||
-  $text == *env*[[:space:]]-* || $text == *exec*[[:space:]]-* ||
+  $text =~ (^|[^[:alnum:]_.-])env([^[:alnum:]_.-]|$) || $text == *exec*[[:space:]]-* ||
   (-n $assistant_words && $text =~ $assistant_words) ||
+  (-n $broker_words && $text =~ $broker_words) ||
   $command == *"\$'"* || $command == *\{*,*\}* || $command == *\{*..*\}* ||
   (($text == *printf* || $text == *echo*) && ($command == *'>'* || $command == *'|'* || $text == *tee*)) ]] ||
   exit 0

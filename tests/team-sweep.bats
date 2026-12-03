@@ -793,17 +793,17 @@ EOF
   run_bin -1 --separate-stderr team-sweep
   assert_equal "$stderr" ""
   assert_equal "$output" "T3 no-worker: opened with no worker launched; next: launch one with team-worker, or log what is known with team-log
-activity: could not read ~/.claude/projects: permission denied, so no busy worker is found stalled: fix what session-activity names"
+activity: could not read ~/.claude/projects: permission denied, so no busy worker is found stalled: fix what teamd session activity names"
   run_bin -1 team-sweep --json
   assert_equal "$(jq -c '.[1] | del(.text)' <<<"$output")" \
-    '{"task":null,"kind":"activity","session":null,"name":null,"next":"fix what session-activity names"}'
+    '{"task":null,"kind":"activity","session":null,"name":null,"next":"fix what teamd session activity names"}'
   # A reader that prints no JSON object is as one that fails.
   activity_teamd <<'EOF'
 echo '[]'
 EOF
   run_bin -1 --separate-stderr team-sweep
   assert_equal "$stderr" ""
-  assert_equal "${lines[1]}" "activity: teamd session activity printed no JSON object, so no busy worker is found stalled: fix what session-activity names"
+  assert_equal "${lines[1]}" "activity: teamd session activity printed no JSON object, so no busy worker is found stalled: fix what teamd session activity names"
 }
 
 @test "activity: a session with a transcript and no startedAt in epoch milliseconds fails the reader closed" {
@@ -816,7 +816,7 @@ EOF
     sessions "$(session 4f2a9c1e T8-builder busy working)" "$(session 9a8b7c6d other idle '' "$started")"
     run_bin -1 --separate-stderr team-sweep
     assert_equal "$stderr" ""
-    assert_equal "$output" "activity: session 9a8b7c6d has no startedAt in epoch milliseconds in the session list, which tells its running tool calls from an earlier process's, so no busy worker is found stalled: fix what session-activity names"
+    assert_equal "$output" "activity: session 9a8b7c6d has no startedAt in epoch milliseconds in the session list, which tells its running tool calls from an earlier process's, so no busy worker is found stalled: fix what teamd session activity names"
   done
   # Missing, it fails the same; a session with no transcript is never read, so it does not matter.
   sessions "$(session 4f2a9c1e T8-builder busy working)" "$(session 9a8b7c6d other idle | jq -c 'del(.startedAt)')"
@@ -2190,7 +2190,9 @@ timed() {
   # measured beside it, which a slower or busier machine slows too. CPU time moves little with load,
   # so its bound is the tight one, on the sweep's work; wall time moves more, and its looser bound
   # catches a wait only once it takes the sweep's wall time to 6 times the baseline's. Each is the
-  # best of three runs, taken in turn, so one stall judges neither.
+  # best of three runs, taken in turn, so one stall judges neither. The best-of line goes to fd 3 as
+  # a "timing: " line, which tests/run prints for a passed file, so a pass shows how far under each
+  # bound it sits.
   for _ in 1 2 3; do
     timed baseline baseline
     timed sweep run_bin -1 team-sweep
@@ -2200,9 +2202,9 @@ timed() {
   awk '{ cpu = $3 - $2; wall = $5 - $4
       if (!($1 in c) || cpu < c[$1]) c[$1] = cpu
       if (!($1 in w) || wall < w[$1]) w[$1] = wall }
-    END { printf "best of 3: sweep %.2f s CPU, %.2f s wall; baseline %.2f s CPU, %.2f s wall\n",
+    END { printf "timing: best of 3: sweep %.2f s CPU, %.2f s wall; baseline %.2f s CPU, %.2f s wall\n",
         c["sweep"], w["sweep"], c["baseline"], w["baseline"]
-      exit !(c["sweep"] < 4 * c["baseline"] && w["sweep"] < 6 * w["baseline"]) }' "$BATS_TEST_TMPDIR/timed"
+      exit !(c["sweep"] < 4 * c["baseline"] && w["sweep"] < 6 * w["baseline"]) }' "$BATS_TEST_TMPDIR/timed" >&3
 }
 
 # The walk of <task> turned on at <time>, as team-ui logs it: walk_at <task> <time>

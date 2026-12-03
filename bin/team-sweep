@@ -226,7 +226,7 @@
 #                  activity failed (teamd could not be built, say, or a session with a transcript
 #                  whose startedAt is not epoch milliseconds) or printed no JSON object, so no busy
 #                  worker can be found stalled: "activity: <its last line on stderr>, so no busy
-#                  worker is found stalled: fix what session-activity names"
+#                  worker is found stalled: fix what teamd session activity names"
 #   level-stow     after the activity finding, with task and session null: team-capacity plan (from
 #                  the stored readings) confirms the team over its budget at its level and names
 #                  tasks to stow, newest first and a task whose walk counts after every other:
@@ -404,8 +404,9 @@ run_file() {
 }
 
 # The quiet time from which teamd session activity may read a session's transcripts: the default
-# stall limit, since no session quieter than that is stalled.
-parse_after=$(ledger_jq 'stall_limits.default' -nr)
+# stall limit (bin/lib/stall-limits.json, which stall_limits in bin/lib/ledger.jq reads too, and which
+# is read apart from ledger.jq so as not to compile it), since no session quieter than that is stalled.
+parse_after=$(jq -r .default "$TEAM_LIB/stall-limits.json")
 
 # teamd session activity's object for the session list (a JSON array), as {sessions: <its
 # object>}: session_activity <sessions>
@@ -504,12 +505,10 @@ handoffs_view() {
 }
 
 # The registered projects that are the team's own and the reviewer App's id, own_projects' JSON in
-# bin/lib/team.sh, read only while an open task awaits merge with its plan approved
-# (default_may_hold), else no project and no App; null with a registry it cannot read, saying why
-# on stderr.
-own_covered() {
+# bin/lib/team.sh; null with a registry it cannot read, saying why on stderr. The look reads it only
+# once the ledger says an open task awaits merge with its plan approved (default_may_hold).
+own_registry() {
   local found err
-  if ! ledger_jq 'ledger_events | default_may_hold' -nRe "$ledger" >/dev/null; then echo '{"projects": [], "app": null}'; return; fi
   run_file err own.err
   if found=$(own_projects 2>"$err"); then
     printf '%s\n' "$found"
@@ -524,8 +523,9 @@ own_covered() {
 # stow plan and the live sessions' transcripts; fails with the reason on stderr when the session
 # list cannot be read, and with the sweep's exit code when its jq fails.
 look() {
-  local sessions plan activity plan_file own health plan_pid health_pid activity_pid own_pid queue current
+  local sessions plan activity plan_file health plan_pid health_pid activity_pid queue current
   local due handoffs queue_pid='' current_pid='' due_pid='' handoffs_pid='' found queued landing rc=0
+  local own='{"projects": [], "app": null}' own_read=false
   sessions=$(LIVE_SESSIONS='' && live_sessions && printf '%s' "$LIVE_SESSIONS") || return 1
   run_file plan_file plan
   printf '%s\n' "$sessions" >"$plan_file.sessions"
@@ -549,10 +549,8 @@ look() {
   fi
   TMPDIR=$run_tmp session_activity "$sessions" >"$plan_file.activity" &
   activity_pid=$!
-  TMPDIR=$run_tmp own_covered >"$plan_file.own" &
-  own_pid=$!
   wait "$plan_pid" || true
-  # The queue reads the plan just written, beside the ledger pass below.
+  # The queue reads the plan just written, beside the health and activity reads.
   if [[ -d $TEAM_HOME/tasks/queued ]]; then
     TMPDIR=$run_tmp script_view team-queue/1 team-queue list --json --plan "$plan_file" >"$plan_file.queue" &
     queue_pid=$!
@@ -563,24 +561,8 @@ look() {
   [[ -n $plan ]] || plan='{"error": "team-capacity plan printed nothing"}'
   [[ -n $health ]] || health='{"error": "team-timers health printed nothing"}'
   wait "$activity_pid" || true
-  wait "$own_pid" || true
   activity=$(cat "$plan_file.activity")
-  own=$(cat "$plan_file.own")
   [[ -n $activity ]] || activity='{"error": "teamd session activity printed nothing"}'
-  [[ -n $own ]] || own=null
-  # The queued events, then the merge locks, then the ledger again: queue_wait_findings in
-  # bin/lib/ledger.jq says why in that order. The first read is a grep, which spares each look
-  # one more compile of ledger.jq; it exits 1 when no line matches.
-  queued=$(grep -aF '"queued"' "$ledger") || rc=$?
-  if ((rc <= 1)); then
-    rc=0
-    landing=$(merge_locks_held)
-    found=$(ledger_jq 'ledger_events
-        | sweep($sessions; $plan; $activity; $own; $health; $self; $landing; [queued_logged($queued)])' -nRc \
-      --argjson sessions "$sessions" --argjson plan "$plan" --argjson activity "$activity" --argjson own "$own" \
-      --argjson health "$health" --arg self "${CLAUDE_CODE_SESSION_ID:-}" --argjson landing "$landing" \
-      --rawfile queued <(printf '%s\n' "$queued") "$ledger") || rc=$?
-  fi
   [[ -z $queue_pid ]] || wait "$queue_pid" || true
   [[ -z $current_pid ]] || wait "$current_pid" || true
   [[ -z $due_pid ]] || wait "$due_pid" || true
@@ -589,18 +571,41 @@ look() {
   current=$(cat "$plan_file.current")
   due=$(cat "$plan_file.due")
   handoffs=$(cat "$plan_file.handoffs")
-  rm -f "$plan_file" "$plan_file.sessions" "$plan_file.health" "$plan_file.activity" "$plan_file.own" \
+  rm -f "$plan_file" "$plan_file.sessions" "$plan_file.health" "$plan_file.activity" \
     "$plan_file.queue" "$plan_file.current" "$plan_file.due" "$plan_file.handoffs"
-  # A failed sweep fails the look with its exit code, once its scripts are waited for and its
-  # files gone: --wait calls it as a condition, where set -e stops nothing.
-  ((rc == 0)) || return "$rc"
   [[ -n $queue ]] || queue='{"error": "team-queue list printed nothing"}'
   [[ -n $current ]] || current='{"error": "team-current check printed nothing"}'
   [[ -n $due ]] || due='{"error": "team-current due printed nothing"}'
   [[ -n $handoffs ]] || handoffs='{"error": "team-assistant list printed nothing"}'
-  FINDINGS=$(ledger_jq '. + sweep_views($queue; $current; $due; $handoffs; $at | if . == "" then now else fromdate end)' \
-    -c --argjson queue "$queue" --argjson current "$current" --argjson due "$due" --argjson handoffs "$handoffs" \
-    --arg at "$SWEEP_NOW" <<<"$found")
+  # The queued events, then the merge locks, then the ledger again: queue_wait_findings in
+  # bin/lib/ledger.jq says why in that order. The first read is a grep, which spares each look
+  # one more compile of ledger.jq; it exits 1 when no line matches.
+  queued=$(grep -aF '"queued"' "$ledger") || rc=$?
+  if ((rc <= 1)); then
+    rc=0
+    landing=$(merge_locks_held)
+    # One compile of ledger.jq holds the sweep and the views' findings. It reads the registry only
+    # when an open task awaits merge with its plan approved: until $own is read, the program says
+    # "own-needed" for such a ledger, and runs again with the registry's projects.
+    while :; do
+      found=$(ledger_jq 'ledger_events
+          | if $own_read == false and default_may_hold then "own-needed"
+            else sweep($sessions; $plan; $activity; $own; $health; $self; $landing; [queued_logged($queued)])
+              + sweep_views($queue; $current; $due; $handoffs; $at | if . == "" then now else fromdate end) end' -nRc \
+        --argjson sessions "$sessions" --argjson plan "$plan" --argjson activity "$activity" --argjson own "$own" \
+        --argjson own_read "$own_read" --argjson health "$health" --arg self "${CLAUDE_CODE_SESSION_ID:-}" \
+        --argjson landing "$landing" --argjson queue "$queue" --argjson current "$current" --argjson due "$due" \
+        --argjson handoffs "$handoffs" --arg at "$SWEEP_NOW" \
+        --rawfile queued <(printf '%s\n' "$queued") "$ledger") || rc=$?
+      [[ $found == '"own-needed"' ]] || break
+      own=$(TMPDIR=$run_tmp own_registry)
+      own_read=true
+    done
+  fi
+  # A failed sweep fails the look with its exit code, once its scripts are waited for and its
+  # files gone: --wait calls it as a condition, where set -e stops nothing.
+  ((rc == 0)) || return "$rc"
+  FINDINGS=$found
 }
 
 # The watch's own code, read into memory when it starts: this script and the library's files, one

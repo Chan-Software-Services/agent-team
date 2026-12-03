@@ -64,7 +64,7 @@ fi
 STUB
   jq -n --arg id "$ASKED_IN" --arg p "$ASSISTANT" '{id: $id, type: 11, parent_id: $p}' >"$DISCORD_DIR/channel-$ASKED_IN.json"
   # claude: the session list is $STUB_FIXTURES/agents.json (none at first), a launch adds its
-  # session to it, idle, and prints its id.
+  # session to it, idle, makes its job tmp, and prints its id.
   echo '[]' >"$STUB_FIXTURES/agents.json"
   stub_script claude <<'STUB'
 if [[ $1 == agents ]]; then cat "$STUB_FIXTURES/agents.json"; exit 0; fi
@@ -73,6 +73,7 @@ name=${*: -2:1}
 jq --arg name "$name" '. + [{id: "4f2a9c1e", name: $name, state: "idle", status: "idle", pid: 4242}]' \
   "$STUB_FIXTURES/agents.json" >"$STUB_FIXTURES/agents.next"
 mv "$STUB_FIXTURES/agents.next" "$STUB_FIXTURES/agents.json"
+mkdir -p "$HOME/.claude/jobs/4f2a9c1e/tmp"
 echo "Started background session 4f2a9c1e ($name). Attach with: claude attach 4f2a9c1e"
 STUB
   fake_process 4242 1 - claude --bg
@@ -150,8 +151,8 @@ Daniel wants to design the release checklist: what it checks, when it runs, wher
   assert_equal "$(head -n 1 "$TEAM_HOME/tasks/T1/brief.md")" "# T1 brief (topic): The release checklist"
   assert_contains "$(cat "$TEAM_HOME/tasks/T1/brief.md")" "Daniel wants to design the release checklist"
   assert_contains "$(cat "$TEAM_HOME/tasks/T1/brief.md")" "Discord thread \`1563000000000000001\`"
-  # The brief alone says how the session opens the thread, posts and waits: roles/topic.md leaves
-  # them to it.
+  # The brief says how the session opens the thread, posts and waits: roles/topic.md only tells a
+  # compacted session to keep its commands.
   assert_contains "$(cat "$TEAM_HOME/tasks/T1/brief.md")" "what you understood the topic to be, in a few lines, and what you will read first"
   assert_contains "$(cat "$TEAM_HOME/tasks/T1/brief.md")" "/team-post T1 --thread interview --file .scratch/task/posts/001.md"
   assert_contains "$(cat "$TEAM_HOME/tasks/T1/brief.md")" "/team-thread wait T1\`, run with Bash \`run_in_background\`"

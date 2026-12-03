@@ -7,6 +7,7 @@
 
 import "lifecycle" as $lifecycle;
 import "repo-moves" as $moves;
+import "stall-limits" as $stalls;
 
 # The repositories that moved owner, bin/lib/repo-moves.json, imported as data: each {from, to,
 # on}, from an owner/name compared in any case, as GitHub compares them, to spelled as GitHub
@@ -2058,26 +2059,28 @@ def park_over_findings($tasks):
       "waits on \($park.on), closed at \($closed.ts) (\($ago | duration) ago): \($park.reason // "no reason logged")";
       "do what it says (tell its holder, or launch its builder), then team-log \($task) resumed id=\($park.id)");
 
-# The stall limits, in seconds: how long a busy session's transcripts may go unwritten before
-# team-sweep calls it stalled. default, 50 minutes, so with the sweep watch's three-minute stand
-# the coordinator is woken within the hour (a full Playwright run or tests/run, up to about 33
-# minutes seen, passes); gate, 180 minutes, while a running call runs the gate, whose runs went
-# up to about 115; ci_wait, 110 minutes, while a running call runs team-ci-wait, whose deadline of
-# 90 minutes of sleeps (GitHub's rate limit slept out within it) ends it by about 100, each look's
-# reads taking a few seconds on top of its interval; ci_run, 205 minutes, while a running call
-# runs team-ci-run, which ends in that wait after at most two graces (2 minutes each, up to 5 at a
-# look interval of 300 s) and 90 minutes of sleeps through GitHub's rate limit, so by about 200;
-# interview, none (null),
-# while a running call waits on Daniel with team-thread wait. session-activity names each call's limit from its whole command. team-sweep
-# reads the session-activity floor from default too, since no session quieter than it is stalled.
-def stall_limits: {default: 3000, gate: 10800, ci_wait: 6600, ci_run: 12300, interview: null};
+# The stall limits, bin/lib/stall-limits.json imported as data, in seconds: how long a busy
+# session's transcripts may go unwritten before team-sweep calls it stalled. default, 50 minutes, so
+# with the sweep watch's three-minute stand the coordinator is woken within the hour (a full
+# Playwright run or tests/run, up to about 33 minutes seen, passes); gate, 180 minutes, while a
+# running call runs the gate, whose runs went up to about 115; ci_wait, 110 minutes, while a running
+# call runs team-ci-wait, whose deadline of 90 minutes of sleeps (GitHub's rate limit slept out
+# within it) ends it by about 100, each look's reads taking a few seconds on top of its interval;
+# ci_run, 205 minutes, while a running call runs team-ci-run, which ends in that wait after at most
+# two graces (2 minutes each, up to 5 at a look interval of 300 s) and 90 minutes of sleeps through
+# GitHub's rate limit, so by about 200; interview, none (null), while a running call waits on Daniel
+# with team-thread wait. teamd session activity names each call's limit from its whole command.
+# team-sweep reads teamd session activity's floor from default too, since no session quieter than it
+# is stalled.
+def stall_limits: $stalls::stalls[0];
 
-# A running call's stall limit: the one session-activity names for it (its limit), else default.
+# A running call's stall limit: the one teamd session activity names for it (its limit), else
+# default.
 def call_limit:
   (.limit // "default") as $name
   | if stall_limits | has($name) then stall_limits[$name] else stall_limits.default end;
 
-# A session's stall limit from its running calls (session-activity's running, or null when not
+# A session's stall limit from its running calls (teamd session activity's running, or null when not
 # read): the largest of theirs, none when any has none, the default when none runs.
 def stall_limit:
   if . == null or . == [] then stall_limits.default
@@ -2100,7 +2103,7 @@ def waiting_on:
   end;
 
 # The no-worker, waiting-input, silent, stalled, ticket-gone and ticket-worktree-left findings of
-# an open task that is not parked, the stalled one from session-activity's object as team-sweep
+# an open task that is not parked, the stalled one from teamd session activity's object as team-sweep
 # passes it ($activity: {sessions}, its object keyed by full session id, or {error} when it
 # failed, where none is stalled). A live session is judged by its latest launch, and one waiting
 # for input is not also called silent; stalled is a busy session, not waiting for input, whose
@@ -2345,12 +2348,12 @@ def health_findings:
           text: "health: \(join("; ")); next: \($next)"})
   end;
 
-# team-sweep's activity finding, from session-activity's object as task_findings takes it: one
+# team-sweep's activity finding, from teamd session activity's object as task_findings takes it: one
 # naming the error when it failed, since then no busy worker can be found stalled, else none.
 def activity_finding:
   select(.error)
-  | {task: null, kind: "activity", session: null, name: null, next: "fix what session-activity names",
-     text: "activity: \(.error), so no busy worker is found stalled: fix what session-activity names"};
+  | {task: null, kind: "activity", session: null, name: null, next: "fix what teamd session activity names",
+     text: "activity: \(.error), so no busy worker is found stalled: fix what teamd session activity names"};
 
 # A session of the list's short id: its id, or an interactive one's first 8 characters of its
 # session id.
@@ -2416,7 +2419,7 @@ def assistant_twin_lines($self):
       ) named assistant on this machine\(if $known then "" else ", if it is not you" end)";
 
 # team-sweep's findings, over every ledger event as one array, the session list, the stow plan
-# ($plan, as level_findings takes it) and session-activity's object ($activity, as task_findings
+# ($plan, as level_findings takes it) and teamd session activity's object ($activity, as task_findings
 # takes it): each open task's stowing finding, then its merge-due (on the default word, judged with
 # every task's withdrawals), else its findings unless it is parked, then its queue-wait,
 # trial-unmarked, trial-failed and trial-rules findings, then its walk-stale, parked or not, since a parked task's
