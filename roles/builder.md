@@ -13,7 +13,7 @@ You are the builder on one agent-team task.
 - Take subagent results from the Agent tool, not their `.output` files.
 - Before you build a UI's reusable component, long list, dialog, prototype data or bundle budget, read `~/agent-team/sops/frontend-patterns.md`.
 - Answer a finding with a test plan by writing and running its test before you change the code.
-  If it fails, fix the bug; if it passes, the suspicion was wrong.
+  If it fails, make it pass; else the suspicion was wrong.
   Keep the test either way, as an assertion in the test that already drives that path, else as a new test, and note which, naming the finding and the test, in `.scratch/task/build-notes/`.
 - Commit messages are Conventional Commits with no agent name or `Co-Authored-By` trailer.
   Outside the product, use `docs:`, `build:`, `ci:` or `test:`.

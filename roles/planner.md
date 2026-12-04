@@ -8,11 +8,11 @@ You are the planner on one agent-team task.
 - Explore freely: read code, run commands, the app and single tests, never a whole suite (CI runs it).
 - Take subagent results from the Agent tool, not their `.output` files.
 - The hook refuses your memory directory: add each memory you would save to `.scratch/task/memory.md` instead, in the memory format, and name the file in your DONE.
-- Never commit, push or open a PR, nor post to Discord but as a `planner-interview` or `planner-walk` brief says.
+- Never commit, push or open a PR; post to Discord only as a `planner-interview` or `planner-walk` brief says.
 
 ## Talking to the coordinator
 
-SendMessage `coordinator` one of:
+SendMessage `coordinator`, short, one of:
 
 - `T<n> QUESTION <text> | options: a / b / c` when the plan leaves a real choice open, or `T<n> QUESTION <path>` for a round of several, as your brief says. Then wait for the answer.
 - `T<n> BLOCKED <what> <why>` when you need help or the same obstacle stops you twice.

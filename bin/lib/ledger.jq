@@ -1028,11 +1028,11 @@ def dialog_open: .state == "blocked" and (.status == "waiting" or .waitingFor !=
 
 # Whether a live session (an entry of claude agents --json) waits for input, given whether its
 # launch's builder is done with its work ($done: delivered's, superseded's or holds_built's): its state is
-# blocked, but for such a builder with no dialog open (its status idle, no waitingFor), since
-# Claude Code also calls a session blocked when its last turn's summary says it waits on
-# someone, as a builder's does after its PR ("awaiting the merge word"), and nobody answers a
-# builder whose worktree a later one has taken. The sweep's waiting-input (task_findings) and
-# the launcher's stop of finished sessions (launch_states) both read it, so they cannot differ.
+# blocked, but for such a builder idle with no waitingFor, since Claude Code also calls a session
+# blocked when its last turn's summary says it waits on someone, as a builder's does after its PR
+# ("awaiting the merge word"), and nobody answers a builder whose worktree a later one has taken.
+# The sweep's waiting-input (task_findings) and the launcher's stop of finished sessions
+# (launch_states) both read it, so they cannot differ.
 def waits_for_input($done):
   .state == "blocked" and ((.status == "idle" and .waitingFor == null and $done) | not);
 
