@@ -17,7 +17,7 @@ This SOP says what the file holds, how a launch reads it, what each launch logs,
   ```
   The last three lines are examples; the file ships as `tests/fixtures/models.toml`, its header comment and the one `default` line, Opus at `high`, today's choice for every session.
 - A key is a category, then optionally ` project=<registry name>` and then ` path=<path>`, in that order, with single spaces between.
-  A path is `team-open`'s: `feature`, `bug`, `small`, `research`, `retro` or `topic`.
+  A path is `team-open`'s: `feature`, `bug`, `small`, `research`, `retro`, `architecture` or `topic`.
   A project is a name `team-project --list` gives.
 - The key must be quoted: a bare dotted key (`reviewer.rereview = ...`) is TOML's nested table, which `team-models --check` refuses as "quote the key".
 - A value's fields are each optional, and a line names at least one:
