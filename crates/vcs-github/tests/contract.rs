@@ -19,7 +19,7 @@ use team_vcs::fake::ScriptedGithub;
 use team_vcs::types::{LoginKind, PrState};
 use team_vcs::vcs::Vcs;
 use tempfile::TempDir;
-use vcs_github::gh::{GitHub, LIMIT, Settings};
+use vcs_github::gh::{GitHub, LIMIT, RECORD_LIMIT, Settings};
 use vcs_github::login::worker_config_dir;
 
 const SERVING_GH: &str = r#"here=$(dirname "$0")
@@ -87,6 +87,7 @@ fn settings(root: &Path) -> Settings {
         home: root.to_path_buf(),
         worker_login_file: root.join("worker-login"),
         limit: LIMIT,
+        record_limit: RECORD_LIMIT,
     }
 }
 
@@ -348,4 +349,264 @@ fn a_worker_login_file_that_names_no_login_is_refused() {
     fs::remove_file(&file).expect("the file is removed");
     fs::create_dir(&file).expect("a directory in its place");
     assert!(refused(&file));
+}
+
+mod records {
+    use std::fs;
+    use std::path::Path;
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+
+    use team_model::error::Class;
+    use team_vcs::contract::{FILE, REF, Repos};
+    use team_vcs::types::{Record, RecordRead, RecordWrite};
+    use team_vcs::vcs::Vcs;
+    use tempfile::TempDir;
+    use vcs_github::gh::{GitHub, Settings};
+
+    use super::{SHORT, SLEEPING, connect, helper_is_gone, settings, stub};
+
+    const SECRET: &str = "s3cret-word";
+    const SAYS_CREDENTIALS: &str = r#"here=$(dirname "$0")
+fatal() {
+  printf "fatal: unable to access 'https://worker:s3cret-word@host.invalid/x.git/': refused\n" >&2
+  exit 128
+}
+case "$3" in
+  hash-object|mktree) cat >/dev/null; echo 1111111111111111111111111111111111111111 ;;
+  commit-tree) echo 2222222222222222222222222222222222222222 ;;
+  push)
+    [ -f "$here/reject" ] || fatal
+    printf 'To https://worker:s3cret-word@host.invalid/x.git\n'
+    printf '!\t2222222222222222222222222222222222222222:refs/heads/records\t[remote rejected] (https://worker:s3cret-word@host.invalid/x said no)\n'
+    printf 'Done\n'
+    exit 1 ;;
+  *) fatal ;;
+esac
+"#;
+
+    fn record<'a>(bytes: &'a [u8], parent: Option<&'a str>) -> Record<'a> {
+        Record {
+            file: FILE,
+            bytes,
+            parent,
+            message: "a record is written",
+        }
+    }
+
+    fn adapter(root: &Path) -> GitHub {
+        connect(&settings(root)).expect("the adapter is made")
+    }
+
+    fn written(answer: Result<RecordWrite, team_model::error::Error>) -> String {
+        match answer.expect("the write is answered") {
+            RecordWrite::Written(tip) => tip,
+            other @ (RecordWrite::Rejected(_) | RecordWrite::Unreachable(_)) => {
+                panic!("the record is not written: {other:?}")
+            }
+        }
+    }
+
+    fn git_in(dir: &Path, arguments: &[&str]) -> String {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(arguments)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .expect("git starts");
+        assert!(
+            output.status.success(),
+            "git {arguments:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    }
+
+    fn checkout(home: &Path) -> Vec<String> {
+        [
+            &["symbolic-ref", "HEAD"][..],
+            &["ls-files", "-s"],
+            &["diff", "--cached"],
+            &["diff"],
+            &["status", "--porcelain", "--untracked-files=all"],
+            &[
+                "for-each-ref",
+                "--format=%(refname) %(objectname)",
+                "--exclude=refs/remotes/origin/records",
+            ],
+        ]
+        .iter()
+        .map(|arguments| git_in(home, arguments))
+        .collect()
+    }
+
+    #[test]
+    fn a_record_write_leaves_the_checked_out_branch_index_and_working_tree_untouched() {
+        let root = TempDir::new().expect("a temporary directory");
+        let vcs = adapter(root.path());
+        let repos = Repos::new();
+        let home = repos.home();
+        repos.write("base.txt", "one\nstaged\nthree\n");
+        let _ = repos.git(&["add", "base.txt"]);
+        repos.write("base.txt", "one\nstaged\nand not\n");
+        repos.write("loose.txt", "untracked\n");
+        let before = checkout(home);
+        let first = written(vcs.write_record(home, "origin", REF, record(b"first\n", None)));
+        let tip = written(vcs.write_record(home, "origin", REF, record(b"second\n", Some(&first))));
+        assert_eq!(checkout(home), before, "only the tracking ref moved");
+        assert_eq!(
+            fs::read_to_string(home.join("base.txt")).expect("the file reads"),
+            "one\nstaged\nand not\n"
+        );
+        assert!(!home.join(FILE).exists(), "the record is not checked out");
+        assert_eq!(
+            git_in(home, &["rev-parse", "refs/remotes/origin/records"]).trim(),
+            tip
+        );
+        assert_eq!(
+            git_in(&repos.bare, &["rev-parse", "refs/heads/records"]).trim(),
+            tip
+        );
+    }
+
+    #[test]
+    fn a_read_fetches_a_tip_written_elsewhere_and_moves_only_its_tracking_ref() {
+        let root = TempDir::new().expect("a temporary directory");
+        let vcs = adapter(root.path());
+        let repos = Repos::new();
+        let home = repos.home();
+        let elsewhere = root.path().join("elsewhere");
+        let _ = git_in(
+            root.path(),
+            &[
+                "clone",
+                "-q",
+                &repos.bare.to_string_lossy(),
+                &elsewhere.to_string_lossy(),
+            ],
+        );
+        for (key, value) in [
+            ("user.name", "Other"),
+            ("user.email", "other@example.invalid"),
+        ] {
+            let _ = git_in(&elsewhere, &["config", key, value]);
+        }
+        let tip = written(vcs.write_record(&elsewhere, "origin", REF, record(b"far\n", None)));
+        assert!(
+            Command::new("git")
+                .arg("-C")
+                .arg(home)
+                .args(["cat-file", "-e", &format!("{tip}^{{commit}}")])
+                .status()
+                .is_ok_and(|status| !status.success()),
+            "the tip is not local before the read"
+        );
+        let before = checkout(home);
+        assert_eq!(
+            vcs.read_record(home, "origin", REF, FILE).ok(),
+            Some(RecordRead::Found {
+                tip: tip.clone(),
+                bytes: b"far\n".to_vec()
+            })
+        );
+        assert_eq!(checkout(home), before, "only the tracking ref moved");
+        assert_eq!(
+            git_in(home, &["rev-parse", "refs/remotes/origin/records"]).trim(),
+            tip
+        );
+        assert!(
+            !home.join(".git/FETCH_HEAD").exists(),
+            "the fetch writes no FETCH_HEAD"
+        );
+    }
+
+    #[test]
+    fn a_ref_gone_from_the_remote_drops_its_tracking_ref() {
+        let root = TempDir::new().expect("a temporary directory");
+        let vcs = adapter(root.path());
+        let repos = Repos::new();
+        let home = repos.home();
+        let _ = written(vcs.write_record(home, "origin", REF, record(b"held\n", None)));
+        let _ = git_in(&repos.bare, &["update-ref", "-d", "refs/heads/records"]);
+        assert_eq!(
+            vcs.read_record(home, "origin", REF, FILE).ok(),
+            Some(RecordRead::Absent)
+        );
+        assert_eq!(
+            git_in(home, &["for-each-ref", "refs/remotes/origin/records"]),
+            ""
+        );
+    }
+
+    #[test]
+    fn a_reason_never_holds_a_urls_credentials() {
+        let root = TempDir::new().expect("a temporary directory");
+        let git = root.path().join("git");
+        stub(&git, SAYS_CREDENTIALS);
+        let vcs = connect(&Settings {
+            git,
+            ..settings(root.path())
+        })
+        .expect("the adapter is made");
+        let home = root.path();
+        let held = |reason: &str| {
+            assert!(!reason.contains(SECRET), "{reason}");
+            assert!(!reason.contains("worker:"), "{reason}");
+        };
+        match vcs.read_record(home, "origin", REF, FILE) {
+            Ok(RecordRead::Unreachable(reason)) => {
+                assert_eq!(
+                    reason,
+                    "git ls-remote: unable to access 'https://host.invalid/x.git/': refused"
+                );
+            }
+            other => panic!("the read is {other:?}"),
+        }
+        match vcs.write_record(home, "origin", REF, record(b"held\n", None)) {
+            Ok(RecordWrite::Unreachable(reason)) => held(&reason),
+            other => panic!("the write is {other:?}"),
+        }
+        fs::write(root.path().join("reject"), "").expect("the rejection is set");
+        match vcs.write_record(home, "origin", REF, record(b"held\n", None)) {
+            Ok(RecordWrite::Rejected(reason)) => {
+                assert_eq!(reason, "[remote rejected] (https://host.invalid/x said no)")
+            }
+            other => panic!("the write is {other:?}"),
+        }
+        let error = vcs
+            .file_at(home, &"2".repeat(40), FILE)
+            .expect_err("git fails");
+        assert_eq!(error.class, Class::Refused);
+        held(&error.to_string());
+        let remote = format!("https://worker:{SECRET}@host.invalid/x.git");
+        let error = vcs.file_at(home, &remote, FILE).expect_err("git fails");
+        held(&error.to_string());
+    }
+
+    #[test]
+    fn a_record_call_that_outlives_its_limit_is_unreachable() {
+        let root = TempDir::new().expect("a temporary directory");
+        let git = root.path().join("git");
+        stub(&git, SLEEPING);
+        let vcs = connect(&Settings {
+            git,
+            record_limit: SHORT,
+            ..settings(root.path())
+        })
+        .expect("the adapter is made");
+        let started = Instant::now();
+        assert_eq!(
+            vcs.read_record(root.path(), "origin", REF, FILE).ok(),
+            Some(RecordRead::Unreachable(
+                "git ls-remote: no answer in 200ms".to_owned()
+            ))
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(4),
+            "git is stopped at its limit"
+        );
+        helper_is_gone(root.path());
+    }
 }

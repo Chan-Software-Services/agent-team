@@ -11,29 +11,37 @@ use crate::login::Identity;
 
 pub type SharedPlatform = Arc<dyn Platform + Send + Sync>;
 
+pub fn within(
+    platform: &dyn Platform,
+    spec: &ProcessSpec,
+    limit: Duration,
+) -> Result<Option<GitOutput>, Error> {
+    let child = platform.spawn(spec)?;
+    let finished = platform.finish(child, Some(limit))?;
+    Ok(finished.status.map(|status| GitOutput {
+        code: status.code(),
+        stdout: finished.stdout,
+        stderr: finished.stderr,
+    }))
+}
+
 pub fn bounded(
     platform: &dyn Platform,
     spec: ProcessSpec,
     command_text: &str,
     limit: Duration,
 ) -> Result<GitOutput, Error> {
-    let child = platform.spawn(&ProcessSpec {
+    let spec = ProcessSpec {
         stdin: Stdio::Null,
         stdout: Stdio::Capture,
         stderr: Stdio::Capture,
         ..spec
-    })?;
-    let finished = platform.finish(child, Some(limit))?;
-    let Some(status) = finished.status else {
-        return Err(Error::unavailable(Reason::CommandTimedOut {
+    };
+    within(platform, &spec, limit)?.ok_or_else(|| {
+        Error::unavailable(Reason::CommandTimedOut {
             command: command_text.to_owned(),
             limit,
-        }));
-    };
-    Ok(GitOutput {
-        code: status.code(),
-        stdout: finished.stdout,
-        stderr: finished.stderr,
+        })
     })
 }
 

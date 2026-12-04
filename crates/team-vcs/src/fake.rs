@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, PoisonError};
@@ -5,10 +6,11 @@ use std::sync::{Mutex, PoisonError};
 use team_model::error::{Error, Reason};
 
 use crate::lineage::{self, Git, GitOutput};
-use crate::types::{Login, Pr, PrUrl, RateLimit};
+use crate::types::{Login, Pr, PrUrl, RateLimit, Record, RecordRead, RecordWrite};
 use crate::vcs::Vcs;
 
 pub const UNREACHABLE: &str = "the scripted GitHub is unreachable";
+pub const STALE: &str = "[rejected] (fetch first)";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScriptedGithub {
@@ -43,9 +45,26 @@ impl Git for PlainGit {
     }
 }
 
+#[derive(Debug, Default)]
+struct Records {
+    tips: BTreeMap<(String, String), String>,
+    commits: BTreeMap<String, BTreeMap<String, Vec<u8>>>,
+    reject_next: Option<String>,
+}
+
+impl Records {
+    fn commit(&mut self, file: &str, bytes: &[u8]) -> String {
+        let id = format!("{:040x}", self.commits.len() + 1);
+        let files = BTreeMap::from([(file.to_owned(), bytes.to_vec())]);
+        self.commits.insert(id.clone(), files);
+        id
+    }
+}
+
 #[derive(Debug)]
 pub struct FakeVcs {
     github: Mutex<ScriptedGithub>,
+    records: Mutex<Records>,
 }
 
 impl FakeVcs {
@@ -53,7 +72,20 @@ impl FakeVcs {
     pub fn new(github: ScriptedGithub) -> Self {
         Self {
             github: Mutex::new(github),
+            records: Mutex::default(),
         }
+    }
+
+    pub fn reject_next_write(&self, reason: &str) {
+        self.kept(|records| records.reject_next = Some(reason.to_owned()));
+    }
+
+    fn kept<T>(&self, action: impl FnOnce(&mut Records) -> T) -> T {
+        action(&mut self.records.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    fn remote_reachable(&self) -> bool {
+        self.scripted(|github| github.reachable)
     }
 
     pub fn set_reachable(&self, reachable: bool) {
@@ -129,4 +161,73 @@ impl Vcs for FakeVcs {
     fn login(&self) -> Result<Login, Error> {
         self.scripted(|github| Ok(github.login.clone()))
     }
+
+    fn read_record(
+        &self,
+        _repo: &Path,
+        remote: &str,
+        ref_name: &str,
+        file: &str,
+    ) -> Result<RecordRead, Error> {
+        if !self.remote_reachable() {
+            return Ok(RecordRead::Unreachable(UNREACHABLE.to_owned()));
+        }
+        self.kept(|records| {
+            let Some(tip) = records.tips.get(&(remote.to_owned(), ref_name.to_owned())) else {
+                return Ok(RecordRead::Absent);
+            };
+            let bytes = records
+                .commits
+                .get(tip)
+                .and_then(|files| files.get(file))
+                .cloned()
+                .ok_or_else(|| missing(tip, file))?;
+            Ok(RecordRead::Found {
+                tip: tip.clone(),
+                bytes,
+            })
+        })
+    }
+
+    fn write_record(
+        &self,
+        _repo: &Path,
+        remote: &str,
+        ref_name: &str,
+        record: Record<'_>,
+    ) -> Result<RecordWrite, Error> {
+        if !self.remote_reachable() {
+            return Ok(RecordWrite::Unreachable(UNREACHABLE.to_owned()));
+        }
+        self.kept(|records| {
+            if let Some(reason) = records.reject_next.take() {
+                return Ok(RecordWrite::Rejected(reason));
+            }
+            let key = (remote.to_owned(), ref_name.to_owned());
+            if records.tips.get(&key).map(String::as_str) != record.parent {
+                return Ok(RecordWrite::Rejected(STALE.to_owned()));
+            }
+            let tip = records.commit(record.file, record.bytes);
+            records.tips.insert(key, tip.clone());
+            Ok(RecordWrite::Written(tip))
+        })
+    }
+
+    fn file_at(&self, _repo: &Path, commit: &str, path: &str) -> Result<Vec<u8>, Error> {
+        self.kept(|records| {
+            records
+                .commits
+                .get(commit)
+                .and_then(|files| files.get(path))
+                .cloned()
+                .ok_or_else(|| missing(commit, path))
+        })
+    }
+}
+
+fn missing(commit: &str, path: &str) -> Error {
+    Error::refused(Reason::CommandFailed {
+        command: format!("git cat-file blob {commit}:{path}"),
+        cause: format!("the fake holds no '{path}' at {commit}"),
+    })
 }

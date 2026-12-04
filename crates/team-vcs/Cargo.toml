@@ -1,7 +1,7 @@
 [package]
 name = "team-vcs"
 version = "0.1.0"
-description = "The agent team's Vcs port: pull requests, ancestry, the rate limit and the login, with a fake and a contract suite"
+description = "The agent team's Vcs port: pull requests, ancestry, the rate limit, the login and records on a ref, with a fake and a contract suite"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
