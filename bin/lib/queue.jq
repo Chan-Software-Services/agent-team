@@ -2,9 +2,9 @@
 # after: condition is met, how the items rank, the problems team-queue index --check names, the text
 # of the index, the judging of team-queue set's table, of team-queue take and of team-queue tidy's
 # links and moves, whether the level has room for one more task, team-queue list's object and
-# findings, each waits: line's age and team-queue waits' count; and the names of a task's
+# findings, each waits: line's age and team-queue waits' count; the names of a task's
 # review-notes items and an item's front matter read from its lines, which team-next's merge line
-# shares with team-queue notes.
+# shares with team-queue notes; and the review-notes items team-open --queued takes with one.
 # Used by team-queue over the ledger's lines (jq -nR), with the items' cards (team-queue's one awk
 # pass: {file, title, keys, problems}), the registry's project names, the items that left the
 # queue, the queued files the tasks' plans cite, today's UTC date, the time now, for list
