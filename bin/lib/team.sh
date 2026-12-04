@@ -897,13 +897,14 @@ offline_since() {
 }
 
 # Print the hold while the team holds offline (offline_since): "GitHub is unreachable (since
-# 13:05); the team is holding: commit locally, write handoff.md, send T<n> PAUSED offline, and
-# wait.", or with assistant its own tail, "...: keep talking with Daniel, and touch no GitHub (no
-# gh, gh-axi or git push) until your Bash calls stop being held."; fail when it does not hold.
+# 13:05); the team is holding: commit locally, write handoff.md, report paused offline (a topic
+# sends T<n> PAUSED offline), and wait.", or with assistant its own tail, "...: keep talking with
+# Daniel, and touch no GitHub (no gh, gh-axi or git push) until your Bash calls stop being held.";
+# fail when it does not hold.
 # The lease-fence hook, team-thread wait, team-ci-wait and the assistant's digest give it:
 # offline_hold [assistant]
 offline_hold() {
-  local since what="commit locally, write handoff.md, send T<n> PAUSED offline, and wait."
+  local since what="commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait."
   since=$(offline_since) || return 1
   [[ ${1:-} != assistant ]] ||
     what="keep talking with Daniel, and touch no GitHub (no gh, gh-axi or git push) until your Bash calls stop being held."

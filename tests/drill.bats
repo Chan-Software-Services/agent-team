@@ -583,7 +583,7 @@ Only in $TEAM_HOME.pre-rewrite/tasks/T1: old.git"
 
   # The builder's push and gh are held by the hook, with the hold's instructions.
   fence_hook -2 Bash "$(jq -cn --arg c "git -C $wt push origin HEAD" '{command: $c}')"
-  assert_contains "$stderr" "the team is holding: commit locally, write handoff.md, send T<n> PAUSED offline, and wait."
+  assert_contains "$stderr" "the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait."
   fence_hook -2 Bash '{"command": "gh pr view 6"}'
   assert_contains "$stderr" "the team is holding"
   fence_hook -0 Bash '{"command": "git -C . commit -m wip"}'
