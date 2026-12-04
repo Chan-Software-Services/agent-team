@@ -823,7 +823,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/channel-access.sh` | `door-discord` | `api` | 4 | |
 | `bin/lib/chrome.sh` | `team-platform` | `platform` | 8 | The trait here, each OS's path in its own crate |
 | `bin/lib/code` | `team-guard` | `none` | 8 | Config: the code paths |
-| `bin/lib/command_rules.py` | `team-guard` | `harness` | 8 | Its `gate-delete` row holds a delete by refspec on the gate's remote, which no deny rule can spell |
+| `bin/lib/command_rules.py` | `team-guard` | `harness` | 8 | Its `gate-delete` row keeps a delete by refspec off the gate's remote, which no deny rule can spell, by passing plain forms alone |
 | `bin/lib/command_text.py` | `team-guard` | `none` | 8 | |
 | `bin/lib/compact-hold.sh` | `harness-claude-code` | `harness` | 5 | |
 | `bin/lib/confine-roots` | `team-platform-linux` | `platform` | 5 | Config: the shared roots |

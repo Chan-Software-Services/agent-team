@@ -47,10 +47,11 @@
 # a topic session's the same, with its fewer reads (no clone, download, gh pr checks, browse or
 # status), an upload of a file or body to a host outside the team's own (as bin/lib/outbound.py
 # reads it), a worker's or the assistant's force push or cd into the team's keys' or the Discord
-# bot's directories, a worker's push naming the gate's no-mistakes remote with a refspec starting
-# with : (a delete there), a topic, planner or reviewer session's call asking a broker outside its
-# confinement to write the host (systemd-run, systemctl's starts and unit-file writes, a D-Bus call
-# naming systemd, a docker run, create or compose run mounting a host path, a docker volume create
+# bot's directories, a worker's push whose remote word is not plain, or to the gate's no-mistakes
+# remote in any form but its plain one (a :refspec deletes a branch there), a topic, planner or
+# reviewer session's call asking a broker outside its confinement to write the host (systemd-run,
+# systemctl's starts and unit-file writes, a D-Bus call naming systemd, a docker run, create or
+# compose run mounting a host path, a docker volume create
 # binding one, a docker cp to one; bin/lib/broker_rules.py), a planner's, builder's, reviewer's or
 # topic session's docker run or docker create past docker's global options (a container started
 # by hand, which outlives the session), those four roles' git credential, their git that runs in

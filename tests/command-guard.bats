@@ -4,8 +4,8 @@
 # coordinator's commands where a command starts, in place of the deny rules that matched their
 # names anywhere in a call's text, a change of the session's GitHub login, and a curl or wget upload
 # of a file or body to a host outside the team's own, and a worker's or the assistant's force push
-# or cd into the team's keys' directories, a worker's push deleting a branch on the gate's remote by
-# a :refspec, and the assistant's run of the coordinator's acts in
+# or cd into the team's keys' directories, a worker's push whose remote word is not plain or to the
+# gate's remote in any form but its plain one, and the assistant's run of the coordinator's acts in
 # place of its deny rules that matched any call naming the script, and its GitHub writes by gh api,
 # release, secret and variable in place of its deny rules that matched their reads too, naming the line a refusal of a
 # call of several lines stands on. Every command those rules refused when run is still refused (a test per rule),
@@ -1000,34 +1000,64 @@ command-guard checks: arguments, input, command, triggers, rules; could not deci
   guard -0 "cd ~/.config/agent-team"
 }
 
-GATE_DELETE="a push naming the gate's no-mistakes remote with a refspec starting with :, which deletes a branch there"
+GATE_DELETE="a worker's push passes only with a plain remote word, and one whose remote holds no-mistakes, the gate's, only in its plain form: a :refspec there deletes a branch"
+GATE_DELETE_WAY="write the push plainly, git push [-u] <remote> <branch>, the remote a plain word, unquoted with no \$, backtick, backslash, glob or tilde; to the gate, git [-C <dir>] push [-u] no-mistakes <branch> (or HEAD:<branch>), each word after push plain, and no wrapper or assignment before git"
 
 # The deny rules this row replaces ended in :* after another *, which Claude Code reads literally,
 # so they refused none of these, and no rule can say "a colon, then anything" without a start-up
-# warning.
-@test "a push that deletes a branch on the gate's remote by a :refspec is refused in every quoting, and no other push" {
+# warning. The row passes the plain forms it names and reads no other spelling (ADR 0013).
+@test "a worker's push naming the gate's remote passes only in its plain form, so no :refspec deletes a branch there" {
   local role
   for role in builder planner reviewer ops; do
     # shellcheck disable=SC2016 # the commands are text, as an agent types them
-    refuses_as "$role" "$GATE_DELETE" "" "git push no-mistakes :feat/T1-x" "git push -u no-mistakes :feat/T1-x" \
+    refuses_as "$role" "$GATE_DELETE" "$GATE_DELETE_WAY" "git push no-mistakes :feat/T1-x" "git push -u no-mistakes :feat/T1-x" \
       "git push no-mistakes a :feat/T1-x" "git push no-mistakes ':feat/T1-x'" 'git push no-mistakes ":feat/T1-x"' \
       'git push "no-mistakes" :feat/T1-x' "git push 'no-mistakes' ':feat/T1-x'" 'git push no-mistakes \:feat/T1-x' \
       "git push no-mistakes \$':feat/T1-x'" 'git push no-mistakes :"$branch"' 'git push no-mistakes ":$branch"' \
       "git push no-mistakes :refs/heads/feat/T1-x" "git push no-mistakes :" "git -C ~/wt push no-mistakes :feat/T1-x" \
-      "git --no-pager -c x.y=1 push -- no-mistakes :feat/T1-x" "/usr/bin/git push no-mistakes :feat/T1-x" \
-      "git --attr-source HEAD push no-mistakes :feat/T1-x" \
-      "timeout 60 git push --porcelain no-mistakes :feat/T1-x" "bash -c 'git push no-mistakes :feat/T1-x'" \
-      "git fetch no-mistakes && git push no-mistakes :feat/T1-x 2>&1 | tail -1"
+      'git push no-mistakes "$ref"' 'git push no-mistakes $(printf :feat/T1-x)' 'r=no-mistakes; git push $r :feat/T1-x' \
+      "git --attr-source HEAD push no-mistakes feat/T1-x" "git push --porcelain no-mistakes feat/T1-x" \
+      "git push no-mistakes" "git push no-mistakes feat/T1-x feat/T2-y" "git push no-mistakes feat/T1-x:feat/T2-y" \
+      "git push no-mistakes HEAD:" 'git push no-mistakes "feat/T1-x"' "git push no-mistakes feat/T1-*" \
+      "git push --repo=no-mistakes" "git push /srv/.no-mistakes/repos/x.git feat/T1-x" \
+      "git --no-pager push no-mistakes feat/T1-x" "git -c x.y=1 push no-mistakes feat/T1-x" \
+      "/usr/bin/git push no-mistakes feat/T1-x" "GIT_TRACE=1 git push no-mistakes feat/T1-x" \
+      "timeout 60 git push no-mistakes feat/T1-x" "echo :feat/T1-x | xargs git push no-mistakes feat/T1-x" \
+      "bash -c 'git push no-mistakes :feat/T1-x'" "git fetch no-mistakes && git push no-mistakes :feat/T1-x 2>&1 | tail -1"
   done
   # shellcheck disable=SC2016 # the commands are text, as an agent types them
-  passes "git push no-mistakes feat/T1-x" "git push no-mistakes HEAD:feat/T1-x" \
-    "git push -u no-mistakes HEAD:refs/heads/feat/T1-x" "git push origin :feat/T1-x" \
-    "git push origin :fix/T1-no-mistakes-x" "git push no-mistakes feat/T1-x; git log -1 :/fix" \
+  passes "git push no-mistakes feat/T1-x" "git push -u no-mistakes feat/T1-x" "git push no-mistakes HEAD:feat/T1-x" \
+    "git push -u no-mistakes HEAD:refs/heads/feat/T1-x" "git -C /srv/wt push no-mistakes feat/T1-x" \
+    'git -C "$PWD" push no-mistakes feat/T1-x' "git push no-mistakes feat/T1-x 2>&1 | tail -1" \
+    "cd /srv/wt && git push no-mistakes feat/T1-x; git log -1 :/fix" "git push origin :feat/T1-x" \
+    "git push origin :fix/T1-no-mistakes-x" "git push -u origin fix/T1-no-mistakes-x" \
     "git fetch no-mistakes :feat/T1-x" "git commit -m 'docs: git push no-mistakes :feat/T1-x is refused'" \
     "echo 'git push no-mistakes :feat/T1-x' > notes.md" "grep -rn 'push no-mistakes :' tests"
   # The assistant and a gate agent never had those deny rules, so the row leaves them as they were.
   AGENT_TEAM_ROLE=assistant guard -0 "git push no-mistakes :feat/T1-x"
   guard -0 "git push no-mistakes :feat/T1-x"
+}
+
+# A remote held in a variable or written any other way than plainly may be the gate's.
+@test "a worker's push whose remote word is not plain is refused, whatever the remote" {
+  local role
+  for role in builder planner reviewer ops; do
+    # shellcheck disable=SC2016 # the commands are text, as an agent types them
+    refuses_as "$role" "$GATE_DELETE" "$GATE_DELETE_WAY" 'r=origin; git push $r feat/T1-x' 'r=origin; git push "$r" feat/T1-x' \
+      'git push "origin" feat/T1-x' "git push 'origin' :feat/T1-x" 'git push or\igin feat/T1-x' \
+      'r=origin; git push -u ${r} HEAD' 'r=origin; git push --repo="$r"' 'r=origin; git push -- "$r" feat/T1-x'
+  done
+  # shellcheck disable=SC2016 # the commands are text, as an agent types them
+  passes "git push" "git push origin" "git push -u origin HEAD" 'git push origin "$branch"' \
+    'git -C "$wt" push origin HEAD:feat/T1-x' "git push --repo=origin" "git push -o ci.skip origin feat/T1-x" \
+    "timeout 60 git push origin feat/T1-x" "bash -c 'git push origin feat/T1-x'" \
+    'git push -u origin "$(git branch --show-current)"' \
+    $'git commit -F - <<\'EOF\'\nfix: say why "origin" moved\nEOF\ngit push -u origin fix/T1-x' \
+    $'git commit -m "$(cat <<\'EOF\'\nfix: push to "no-mistakes"\nEOF\n)" && git push no-mistakes fix/T1-x'
+  # shellcheck disable=SC2016 # the commands are text, as an agent types them
+  AGENT_TEAM_ROLE=assistant guard -0 'r=origin; git push $r feat/T1-x'
+  # shellcheck disable=SC2016 # the commands are text, as an agent types them
+  guard -0 'r=origin; git push $r feat/T1-x'
 }
 
 HOME_WRITE="the team home's records change only through the team's own scripts and the assistant (a git push, commit, fetch, merge, pull, update-ref or reset run in the team home, or a git push into it; a git push the guard cannot read plainly is refused as one)"
@@ -1258,7 +1288,7 @@ guard_in() {
     "git -C ~/wt fetch origin && git -C ~/wt merge --ff-only origin/feat/T1-x" "git -C ~/wt reset --hard HEAD~1" \
     "grep -rn 'git push' $home/tasks" "git -C ~/wt fetch $home dev" "git push https://github.com/o/r HEAD:x" \
     "git push git@github.com:o/r.git HEAD:x" "cd $home/tasks && ls; cd $HOME/wt && git commit -m x" \
-    'r=origin; git push "$r" HEAD:feat/T1-x' "cd ~/wt && git commit -m x" "git push --repo=$home origin HEAD:feat/T1-x" \
+    "cd ~/wt && git commit -m x" "git push --repo=$home origin HEAD:feat/T1-x" \
     "git push -q origin HEAD:refs/heads/feat/T1-x" "git push --set-upstream origin feat/T1-x" "git push -uq origin feat/T1-x" \
     "git push -o ci.skip origin feat/T1-x" "git push --push-option=ci.skip --follow-tags origin feat/T1-x" "git push" \
     "env GIT_TRACE=1 git -C ~/wt push -q origin feat/T1-x" "env NODE_ENV=test npm test && git -C ~/wt push origin feat/T1-x" \
@@ -1268,6 +1298,9 @@ guard_in() {
       assert_equal "$stderr" ""
     done
   done
+  # A remote in a variable, which gate-delete refuses a worker, reads as elsewhere to this row.
+  # shellcheck disable=SC2016 # the command is text, as an agent types it
+  guard -0 'r=origin; git push "$r" HEAD:feat/T1-x'
   # A read of the team home, which team-home-git refuses for its four roles.
   for command in "git -C $home log --oneline -5" "git -C $home status -sb" "git -C $home show HEAD:ledger.jsonl | tail -1" \
     "git -C $home diff origin/dev" "cd $home && git log -1" "cd $home && git log -1; cd ~/wt && git push origin HEAD"; do
