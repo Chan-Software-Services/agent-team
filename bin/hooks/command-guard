@@ -64,10 +64,11 @@
 # not the worker's own (outside the worktree and the job's tmp, either of them or its .scratch/task,
 # a repository's .git, a variable left empty, a find with no start path, or a path it cannot read
 # before it runs; bin/lib/delete_rules.py), for every session but the assistant, a base64 decoder
-# in a call not written in plain words (no quote, $, backslash, bracket, brace, parenthesis, glob,
-# comment, heredoc, shell keyword, alias, hash, enable, trap or PATH), behind another command, run
-# by xargs or parallel, which may give it its options, or piped into anything but a plain reader
-# (cat, head, grep, jq and the like, no pager), whatever it decodes to (a limit of this rule: a
+# in a call not written in plain words (no quote, $, backslash, backtick, bracket, brace,
+# parenthesis, glob, ~, !, ^, comment, character outside ASCII, heredoc, shell keyword, alias, hash,
+# enable, trap or PATH), behind another command, run by xargs or parallel, which may give it its
+# options, or piped into anything but a plain reader (cat, head, grep, jq and the like, no pager;
+# each segment read without its redirections), whatever it decodes to (a limit of this rule: a
 # decode to a file that this call or a later one runs passes, as any file the worker wrote does),
 # any other command run with its environment emptied, which drops the session's GitHub login, and
 # last an env, git or not, by any session but the assistant, in any form but its plain one (env,
