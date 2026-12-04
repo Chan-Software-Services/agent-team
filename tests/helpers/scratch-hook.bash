@@ -11,6 +11,12 @@
 PATH_CHECKS='scratch-only-edits checks: arguments, input, path'
 SHELL_CHECKS='scratch-only-edits checks: arguments, input, command, triggers, grammar'
 
+# How a refusal's message ends: one that names an allowed way, which a worker takes, and one that
+# names none, which stops that line of work (roles/<role>.md, "When something is denied").
+# shellcheck disable=SC2034 # read by the test files
+GO_BY_IT='A guardrail: report it as BLOCKED, saying you took the allowed way, and go on only by that way.' \
+  STOP='a guardrail, so report it as BLOCKED and do not reach it another way.'
+
 # scratch_setup: a worktree $wt with .scratch/task and src, $HOME/elsewhere, and a temporary
 # directory $tmp and a job directory $job of the test's own (the sandbox's /tmp is under
 # TEAM_SYSTEM_ROOT, since HOME itself lies under the machine's).
@@ -55,21 +61,21 @@ passes() {
 blocked() {
   shell -2 "$1" "${3:-$wt}"
   assert_equal "$output" ""
-  assert_equal "$stderr" "Blocked: this role may write files only under $wt/.scratch; write there with the Write tool, not a shell redirection or tee (tried $2)."$'\n'"$SHELL_CHECKS, targets; refused at targets:outside."
+  assert_equal "$stderr" "Blocked by scratch-only-edits: this role may write files only under $wt/.scratch (tried $2); the allowed way: write there with the Write tool, not a shell redirection or tee. $GO_BY_IT"$'\n'"$SHELL_CHECKS, targets; refused at targets:outside."
 }
 
 # linked <command> <paths> [cwd]: the hook refuses the command, naming the paths of its links outside.
 linked() {
   shell -2 "$1" "${3:-$wt}"
   assert_equal "$output" ""
-  assert_equal "$stderr" "Blocked: this role may make a link only under $wt/.scratch, and only to a path there, since a write through a link lands where it points; copy the file there instead (tried $2)."$'\n'"$SHELL_CHECKS, targets; refused at targets:link."
+  assert_equal "$stderr" "Blocked by scratch-only-edits: this role may make a link only under $wt/.scratch, and only to a path there, since a write through a link lands where it points (tried $2); the allowed way: copy the file there instead. $GO_BY_IT"$'\n'"$SHELL_CHECKS, targets; refused at targets:link."
 }
 
 # unread <command> <form>: the hook refuses the command unread, naming the form it does not read.
 unread() {
   shell -2 "$1"
   assert_equal "$output" ""
-  assert_equal "$stderr" "Blocked: this command holds $2, which this hook does not read, so it cannot tell where the command writes; rewrite it without that, or write files under $wt/.scratch with the Write tool."$'\n'"$SHELL_CHECKS; refused at grammar."
+  assert_equal "$stderr" "Blocked by scratch-only-edits: this command holds $2, which this hook does not read, so it cannot tell where the command writes; the allowed way: rewrite it without that, or write files under $wt/.scratch with the Write tool. $GO_BY_IT"$'\n'"$SHELL_CHECKS; refused at grammar."
 }
 
 # unknown <command> <targets and reasons> [cwd]: the hook refuses the command, naming each target it
@@ -77,7 +83,7 @@ unread() {
 unknown() {
   shell -2 "$1" "${3:-$wt}"
   assert_equal "$output" ""
-  assert_equal "$stderr" "Blocked: this hook cannot tell where these targets point: $2; spell each path out, or write files under $wt/.scratch with the Write tool."$'\n'"$SHELL_CHECKS, targets; refused at targets:unknown."
+  assert_equal "$stderr" "Blocked by scratch-only-edits: this hook cannot tell where these targets point: $2; the allowed way: spell each path out, or write files under $wt/.scratch with the Write tool. $GO_BY_IT"$'\n'"$SHELL_CHECKS, targets; refused at targets:unknown."
 }
 
 # The reasons the unknown-target message gives, which the test files read.
