@@ -107,8 +107,10 @@ pub fn plist(spec: &ServiceSpec, state_dir: &Path) -> Result<String, Error> {
         key(&mut out, "\t", "WorkingDirectory")?;
         string(&mut out, "\t", absolute(directory)?)?;
     }
-    for (name, extension) in [("StandardOutPath", "out"), ("StandardErrorPath", "err")] {
-        let path = state_dir.join(format!("{}.{extension}", spec.name));
+    for (name, path) in ["StandardOutPath", "StandardErrorPath"]
+        .into_iter()
+        .zip(logs(state_dir, &spec.name))
+    {
         key(&mut out, "\t", name)?;
         string(&mut out, "\t", absolute(&path)?)?;
     }
@@ -130,6 +132,11 @@ fn element<'text>(text: &'text str, tag: &str) -> Option<(&'text str, &'text str
         &text[start..start + length],
         &text[start + length + close.len()..],
     ))
+}
+
+#[must_use]
+pub fn logs(state_dir: &Path, name: &str) -> [PathBuf; 2] {
+    ["out", "err"].map(|extension| state_dir.join(format!("{name}.{extension}")))
 }
 
 #[must_use]

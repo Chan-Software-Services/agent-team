@@ -273,11 +273,15 @@ impl Platform for MacPlatform {
             return Ok(());
         }
         self.bootout(name)?;
-        match fs::remove_file(&path) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(unavailable(FileAction::Remove, &path, &error)),
+        let [out, err] = launchd::logs(&self.state_dir(), name);
+        for path in [path, out, err] {
+            match fs::remove_file(&path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(unavailable(FileAction::Remove, &path, &error)),
+            }
         }
+        Ok(())
     }
 
     fn service_start(&self, name: &str) -> Result<(), Error> {
