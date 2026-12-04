@@ -82,6 +82,98 @@ pub struct ScheduleStatus {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
+pub enum LeaseState {
+    Held,
+    Released,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LeaseAnchor {
+    pub lines: u64,
+    pub head: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LeaseStatus {
+    pub holder: Option<String>,
+    pub epoch: u64,
+    pub state: LeaseState,
+    pub taken_at: Option<String>,
+    pub renewed_at: Option<String>,
+    pub ttl_minutes: u64,
+    pub stolen_from: Option<String>,
+    pub anchor: Option<LeaseAnchor>,
+    pub stale: bool,
+    pub age_minutes: Option<i64>,
+    pub mine: bool,
+    pub lost: bool,
+    pub fenced: Option<String>,
+    pub offline_since: Option<String>,
+    pub confirmed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LeaseStatusAnswer {
+    pub lease: LeaseStatus,
+    pub unconfirmed: Option<ErrorBody>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LeaseCheckAnswer {
+    pub line: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct LeaseSteal {
+    #[serde(default)]
+    pub shown: Option<String>,
+    #[serde(default)]
+    pub holder: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct LeaseAccept {
+    #[serde(default)]
+    pub lines: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct LeaseTakeRequest {
+    #[serde(default)]
+    pub steal: Option<LeaseSteal>,
+    #[serde(default)]
+    pub accept_ledger: Option<LeaseAccept>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct LeaseReleaseRequest {
+    #[serde(default)]
+    pub commit: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LeaseAnchorRequest {
+    pub commit: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum LeaseOutcome {
+    Written,
+    Nothing,
+    Ask,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LeaseAnswer {
+    pub outcome: LeaseOutcome,
+    pub text: String,
+    #[serde(default)]
+    pub holder: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
 pub enum ErrorClass {
     Refused,
     Conflict,

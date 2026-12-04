@@ -11,6 +11,12 @@ const STATUS: &str = "/v1/status";
 const SESSIONS: &str = "/v1/sessions";
 const REPORTS: &str = "/v1/reports/";
 const REPORT_SHOW: &str = "/v1/reports/{task}/{id}";
+const LEASE_STATUS: &str = "/v1/lease/status";
+const LEASE_CHECK: &str = "/v1/lease/check";
+const LEASE_TAKE: &str = "/v1/lease/take";
+const LEASE_RENEW: &str = "/v1/lease/renew";
+const LEASE_RELEASE: &str = "/v1/lease/release";
+const LEASE_ANCHOR: &str = "/v1/lease/anchor";
 
 #[must_use]
 pub fn route(verb: Verb) -> (Method, &'static str) {
@@ -20,6 +26,12 @@ pub fn route(verb: Verb) -> (Method, &'static str) {
         Verb::Status => (Method::Get, STATUS),
         Verb::Sessions => (Method::Get, SESSIONS),
         Verb::ReportShow => (Method::Get, REPORT_SHOW),
+        Verb::LeaseStatus => (Method::Get, LEASE_STATUS),
+        Verb::LeaseCheck => (Method::Get, LEASE_CHECK),
+        Verb::LeaseTake => (Method::Post, LEASE_TAKE),
+        Verb::LeaseRenew => (Method::Post, LEASE_RENEW),
+        Verb::LeaseRelease => (Method::Post, LEASE_RELEASE),
+        Verb::LeaseAnchor => (Method::Post, LEASE_ANCHOR),
     }
 }
 
@@ -59,6 +71,12 @@ pub enum Target {
     Status,
     Sessions,
     ReportShow { task: TaskId, id: String },
+    LeaseStatus,
+    LeaseCheck,
+    LeaseTake,
+    LeaseRenew,
+    LeaseRelease,
+    LeaseAnchor,
 }
 
 impl Target {
@@ -70,6 +88,12 @@ impl Target {
             Target::Status => Verb::Status,
             Target::Sessions => Verb::Sessions,
             Target::ReportShow { .. } => Verb::ReportShow,
+            Target::LeaseStatus => Verb::LeaseStatus,
+            Target::LeaseCheck => Verb::LeaseCheck,
+            Target::LeaseTake => Verb::LeaseTake,
+            Target::LeaseRenew => Verb::LeaseRenew,
+            Target::LeaseRelease => Verb::LeaseRelease,
+            Target::LeaseAnchor => Verb::LeaseAnchor,
         }
     }
 
@@ -81,11 +105,17 @@ impl Target {
     #[must_use]
     pub fn path(&self) -> String {
         match self {
-            Target::Hello => HELLO.to_owned(),
-            Target::Append => APPEND.to_owned(),
-            Target::Status => STATUS.to_owned(),
-            Target::Sessions => SESSIONS.to_owned(),
             Target::ReportShow { task, id } => format!("{REPORTS}{task}/{id}"),
+            Target::Hello
+            | Target::Append
+            | Target::Status
+            | Target::Sessions
+            | Target::LeaseStatus
+            | Target::LeaseCheck
+            | Target::LeaseTake
+            | Target::LeaseRenew
+            | Target::LeaseRelease
+            | Target::LeaseAnchor => route(self.verb()).1.to_owned(),
         }
     }
 
@@ -96,6 +126,12 @@ impl Target {
             APPEND => Target::Append,
             STATUS => Target::Status,
             SESSIONS => Target::Sessions,
+            LEASE_STATUS => Target::LeaseStatus,
+            LEASE_CHECK => Target::LeaseCheck,
+            LEASE_TAKE => Target::LeaseTake,
+            LEASE_RENEW => Target::LeaseRenew,
+            LEASE_RELEASE => Target::LeaseRelease,
+            LEASE_ANCHOR => Target::LeaseAnchor,
             other => report(other)?,
         };
         (target.method() == method).then_some(target)

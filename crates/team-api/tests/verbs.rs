@@ -18,6 +18,12 @@ fn every_target() -> Vec<Target> {
         Target::Status,
         Target::Sessions,
         report(),
+        Target::LeaseStatus,
+        Target::LeaseCheck,
+        Target::LeaseTake,
+        Target::LeaseRenew,
+        Target::LeaseRelease,
+        Target::LeaseAnchor,
     ]
 }
 
@@ -39,6 +45,12 @@ fn each_verb_has_the_specs_method_and_path() {
                 Method::Get,
                 "/v1/reports/T12/r-20261202-1"
             ),
+            (Verb::LeaseStatus, Method::Get, "/v1/lease/status"),
+            (Verb::LeaseCheck, Method::Get, "/v1/lease/check"),
+            (Verb::LeaseTake, Method::Post, "/v1/lease/take"),
+            (Verb::LeaseRenew, Method::Post, "/v1/lease/renew"),
+            (Verb::LeaseRelease, Method::Post, "/v1/lease/release"),
+            (Verb::LeaseAnchor, Method::Post, "/v1/lease/anchor"),
         ]
         .map(|(verb, method, path)| (verb, method, path.to_owned()))
     );
@@ -76,6 +88,9 @@ fn a_route_under_another_method_or_path_is_none() {
         (Method::Get, "/v1/reports/T12/.."),
         (Method::Get, "/v1/reports/T12/r%201"),
         (Method::Get, EVENTS_PATH),
+        (Method::Post, "/v1/lease/status"),
+        (Method::Get, "/v1/lease/take"),
+        (Method::Post, "/v1/lease"),
     ];
     for (method, path) in misses {
         assert_eq!(Target::parse(method, path), None, "{method} {path}");

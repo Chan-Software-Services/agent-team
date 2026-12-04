@@ -176,6 +176,12 @@ async fn answer(
         Target::ReportShow { .. } => Err(Error::bug(Reason::NotBuiltYet(
             "GET /v1/reports/<task>/<id>".to_owned(),
         ))),
+        lease @ (Target::LeaseStatus
+        | Target::LeaseCheck
+        | Target::LeaseTake
+        | Target::LeaseRenew
+        | Target::LeaseRelease
+        | Target::LeaseAnchor) => Err(Error::bug(Reason::NotBuiltYet(lease.path()))),
     }
 }
 

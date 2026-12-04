@@ -34,6 +34,57 @@
     "report_show": {
       "method": "GET",
       "path": "/v1/reports/{task}/{id}"
+    },
+    "lease_status": {
+      "method": "GET",
+      "path": "/v1/lease/status",
+      "answer": {
+        "$ref": "#/$defs/LeaseStatusAnswer"
+      }
+    },
+    "lease_check": {
+      "method": "GET",
+      "path": "/v1/lease/check",
+      "answer": {
+        "$ref": "#/$defs/LeaseCheckAnswer"
+      }
+    },
+    "lease_take": {
+      "method": "POST",
+      "path": "/v1/lease/take",
+      "request": {
+        "$ref": "#/$defs/LeaseTakeRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/LeaseAnswer"
+      }
+    },
+    "lease_renew": {
+      "method": "POST",
+      "path": "/v1/lease/renew",
+      "answer": {
+        "$ref": "#/$defs/LeaseAnswer"
+      }
+    },
+    "lease_release": {
+      "method": "POST",
+      "path": "/v1/lease/release",
+      "request": {
+        "$ref": "#/$defs/LeaseReleaseRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/LeaseAnswer"
+      }
+    },
+    "lease_anchor": {
+      "method": "POST",
+      "path": "/v1/lease/anchor",
+      "request": {
+        "$ref": "#/$defs/LeaseAnchorRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/LeaseAnswer"
+      }
     }
   },
   "error": {
@@ -268,15 +319,141 @@
         }
       }
     },
-    "ErrorEnvelope": {
+    "LeaseStatusAnswer": {
       "type": "object",
       "properties": {
-        "error": {
-          "$ref": "#/$defs/ErrorBody"
+        "lease": {
+          "$ref": "#/$defs/LeaseStatus"
+        },
+        "unconfirmed": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ErrorBody"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
-        "error"
+        "lease"
+      ]
+    },
+    "LeaseStatus": {
+      "type": "object",
+      "properties": {
+        "holder": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "epoch": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "state": {
+          "$ref": "#/$defs/LeaseState"
+        },
+        "taken_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "renewed_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ttl_minutes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "stolen_from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "anchor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LeaseAnchor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stale": {
+          "type": "boolean"
+        },
+        "age_minutes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "mine": {
+          "type": "boolean"
+        },
+        "lost": {
+          "type": "boolean"
+        },
+        "fenced": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "offline_since": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "confirmed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "epoch",
+        "state",
+        "ttl_minutes",
+        "stale",
+        "mine",
+        "lost",
+        "confirmed"
+      ]
+    },
+    "LeaseState": {
+      "type": "string",
+      "enum": [
+        "held",
+        "released"
+      ]
+    },
+    "LeaseAnchor": {
+      "type": "object",
+      "properties": {
+        "lines": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "head": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "lines",
+        "head"
       ]
     },
     "ErrorBody": {
@@ -305,6 +482,139 @@
         "conflict",
         "unavailable",
         "bug"
+      ]
+    },
+    "LeaseCheckAnswer": {
+      "type": "object",
+      "properties": {
+        "line": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "line"
+      ]
+    },
+    "LeaseTakeRequest": {
+      "type": "object",
+      "properties": {
+        "steal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LeaseSteal"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "accept_ledger": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LeaseAccept"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      }
+    },
+    "LeaseSteal": {
+      "type": "object",
+      "properties": {
+        "shown": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "holder": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      }
+    },
+    "LeaseAccept": {
+      "type": "object",
+      "properties": {
+        "lines": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      }
+    },
+    "LeaseAnswer": {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "$ref": "#/$defs/LeaseOutcome"
+        },
+        "text": {
+          "type": "string"
+        },
+        "holder": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "outcome",
+        "text"
+      ]
+    },
+    "LeaseOutcome": {
+      "type": "string",
+      "enum": [
+        "written",
+        "nothing",
+        "ask"
+      ]
+    },
+    "LeaseReleaseRequest": {
+      "type": "object",
+      "properties": {
+        "commit": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      }
+    },
+    "LeaseAnchorRequest": {
+      "type": "object",
+      "properties": {
+        "commit": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "commit"
+      ]
+    },
+    "ErrorEnvelope": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/ErrorBody"
+        }
+      },
+      "required": [
+        "error"
       ]
     }
   }
