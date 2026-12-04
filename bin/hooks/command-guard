@@ -46,7 +46,8 @@
 # query it can read; any other group or subcommand that is no read, an unknown group among them),
 # a topic session's the same, with its fewer reads (no clone, download, gh pr checks, browse or
 # status), an upload of a file or body to a host outside the team's own (as bin/lib/outbound.py
-# reads it), a worker's or the assistant's force push or cd into the team's keys' or the Discord
+# reads it), a worker's or the assistant's force push, push naming the gate's no-mistakes remote
+# with a refspec starting with : (a delete there) or cd into the team's keys' or the Discord
 # bot's directories, a topic, planner or reviewer session's call asking a broker outside its
 # confinement to write the host (systemd-run, systemctl's starts and unit-file writes, a D-Bus call
 # naming systemd, a docker run, create or compose run mounting a host path, a docker volume create

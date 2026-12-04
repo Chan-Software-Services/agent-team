@@ -3,8 +3,9 @@
 # frontend toolkit's capture script, a change of the session's role or task, a lease steal and the
 # coordinator's commands where a command starts, in place of the deny rules that matched their
 # names anywhere in a call's text, a change of the session's GitHub login, and a curl or wget upload
-# of a file or body to a host outside the team's own, and a worker's or the assistant's force push
-# or cd into the team's keys' directories, and the assistant's run of the coordinator's acts in
+# of a file or body to a host outside the team's own, and a worker's or the assistant's force push,
+# push deleting a branch on the gate's remote by a :refspec or cd into the team's keys'
+# directories, and the assistant's run of the coordinator's acts in
 # place of its deny rules that matched any call naming the script, and its GitHub writes by gh api,
 # release, secret and variable in place of its deny rules that matched their reads too, naming the line a refusal of a
 # call of several lines stands on. Every command those rules refused when run is still refused (a test per rule),
@@ -996,6 +997,34 @@ command-guard checks: arguments, input, command, triggers, rules; could not deci
   # A gate agent never had those deny rules, so the rows leave it as it was.
   guard -0 "git push --force-with-lease origin feat/T1-x"
   guard -0 "cd ~/.config/agent-team"
+}
+
+GATE_DELETE="a push naming the gate's no-mistakes remote with a refspec starting with :, which deletes a branch there"
+
+# The deny rules this row replaces ended in :* after another *, which Claude Code reads literally,
+# so they refused none of these, and no rule can say "a colon, then anything" without a start-up
+# warning.
+@test "a push that deletes a branch on the gate's remote by a :refspec is refused in every quoting, and no other push" {
+  local role
+  for role in builder planner reviewer ops assistant; do
+    # shellcheck disable=SC2016 # the commands are text, as an agent types them
+    refuses_as "$role" "$GATE_DELETE" "" "git push no-mistakes :feat/T1-x" "git push -u no-mistakes :feat/T1-x" \
+      "git push no-mistakes a :feat/T1-x" "git push no-mistakes ':feat/T1-x'" 'git push no-mistakes ":feat/T1-x"' \
+      'git push "no-mistakes" :feat/T1-x' "git push 'no-mistakes' ':feat/T1-x'" 'git push no-mistakes \:feat/T1-x' \
+      "git push no-mistakes \$':feat/T1-x'" 'git push no-mistakes :"$branch"' 'git push no-mistakes ":$branch"' \
+      "git push no-mistakes :refs/heads/feat/T1-x" "git push no-mistakes :" "git -C ~/wt push no-mistakes :feat/T1-x" \
+      "git --no-pager -c x.y=1 push -- no-mistakes :feat/T1-x" "/usr/bin/git push no-mistakes :feat/T1-x" \
+      "timeout 60 git push --porcelain no-mistakes :feat/T1-x" "bash -c 'git push no-mistakes :feat/T1-x'" \
+      "git fetch no-mistakes && git push no-mistakes :feat/T1-x 2>&1 | tail -1"
+  done
+  # shellcheck disable=SC2016 # the commands are text, as an agent types them
+  passes "git push no-mistakes feat/T1-x" "git push no-mistakes HEAD:feat/T1-x" \
+    "git push -u no-mistakes HEAD:refs/heads/feat/T1-x" "git push origin :feat/T1-x" \
+    "git push origin :fix/T1-no-mistakes-x" "git push no-mistakes feat/T1-x; git log -1 :/fix" \
+    "git fetch no-mistakes :feat/T1-x" "git commit -m 'docs: git push no-mistakes :feat/T1-x is refused'" \
+    "echo 'git push no-mistakes :feat/T1-x' > notes.md" "grep -rn 'push no-mistakes :' tests"
+  # A gate agent never had those deny rules, so the row leaves it as it was.
+  guard -0 "git push no-mistakes :feat/T1-x"
 }
 
 HOME_WRITE="the team home's records change only through the team's own scripts and the assistant (a git push, commit, fetch, merge, pull, update-ref or reset run in the team home, or a git push into it; a git push the guard cannot read plainly is refused as one)"

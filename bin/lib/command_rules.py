@@ -131,6 +131,15 @@ The rows, in order:
     letters or more, f among a short cluster's flags before -o's value (-f, -uf), or a refspec
     starting with + (after a -- too). Reason: it rewrites what others pushed. Its allowed way:
     push without forcing, or start a fresh local branch from the moved remote one.
+  gate-delete, for a session with a role: git, past its own options, running push with a word
+    after push holding no-mistakes (the gate's remote as an operand or in an option's value, its
+    mirror's path, or a branch or other word with the name) and a later word starting with :, a
+    refspec that deletes the branch it names there (a bare :, which pushes every matching branch,
+    is refused with it). Quotes and backslashes are the walk's to remove, so every quoting is read;
+    a remote or refspec held whole in a variable is not seen. A row, and no deny rule: Claude Code
+    reads a rule ending in :* after another * literally, and warns of a :* anywhere else. It
+    names no allowed way. git push's deleting flags and +refspecs on that remote are
+    settings/worker.json's deny rules.
   cd-secrets, for a session with a role: cd or pushd whose first operand, as written, holds
     .config/agent-team, or for a worker .claude/channels, or for the assistant whose last
     component is discord or discord-assistant. Reason: they hold the team's keys and the Discord
@@ -896,6 +905,8 @@ def _upload(command, context):
 GIT_VALUED = frozenset(("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--exec-path"))
 # git push's long options that force, any of which a prefix of three letters or more names.
 FORCES = ("force", "force-with-lease", "force-if-includes")
+# The gate's remote, which a worker only pushes to plainly.
+GATE_REMOTE = "no-mistakes"
 
 
 def _git_call(words):
@@ -964,6 +975,21 @@ def _force_push(command, context):
     if not context.role:
         return False
     return any((args := _git_push(words)) is not None and _forces(args) for words in heads(command))
+
+
+def _deletes_at_gate(args):
+    """Whether git push's words hold one naming the gate's remote and, after it, one starting
+    with :, as the deny rules this reading took over meant."""
+    named = next((k for k, word in enumerate(args) if GATE_REMOTE in word), None)
+    return named is not None and any(word.startswith(":") for word in args[named + 1 :])
+
+
+def _gate_delete(command, context):
+    """A worker's or the assistant's push that deletes a branch on the gate's remote by a refspec;
+    a gate agent, which has no role, passes."""
+    if not context.role:
+        return False
+    return any((args := _git_push(words)) is not None and _deletes_at_gate(args) for words in heads(command))
 
 
 # The git commands that change a repository's refs or its origin's, which a session other than the
@@ -1259,6 +1285,9 @@ FORCE_WAY = (
     "push without forcing; when the remote branch moved under you, start a fresh local branch from it under a new"
     " name and carry your commits over"
 )
+GATE_DELETE_REASON = (
+    "a push naming the gate's no-mistakes remote with a refspec starting with :, which deletes a branch there"
+)
 HOME_WRITE_REASON = (
     "the team home's records change only through the team's own scripts and the assistant (a git push, commit, fetch,"
     " merge, pull, update-ref or reset run in the team home, or a git push into it; a git push the guard cannot read"
@@ -1352,6 +1381,7 @@ ROWS = (
     Row("topic-github-write", _topic_github_write, None),
     Row("upload", _upload, outbound.REASON),
     Row("force-push", _force_push, FORCE_REASON, FORCE_WAY),
+    Row("gate-delete", _gate_delete, GATE_DELETE_REASON),
     Row("cd-secrets", _cd_into, None),
 ) + tuple(Row(id, test, None, allowed) for id, test, allowed in broker_rules.ROWS) + (
     Row("docker-run", _docker_run, DOCKER_REASON, DOCKER_WAY),
