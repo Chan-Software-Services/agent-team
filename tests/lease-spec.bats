@@ -2,7 +2,7 @@
 # tests/lease-spec, the check of the lease's Quint spec: its --changed selection and --list, the
 # refusal of a missing quint or java, the typecheck then one quint verify run per invariant, each
 # on a port of its own at the bound, a violation's line and output, the bound's override, its
-# usage errors, and the driver once it exists. quint, java and cargo are logging stubs in a
+# usage errors, and the driver after them. quint, java and cargo are logging stubs in a
 # checkout of its own; the real run needs quint 0.35.0 and a Java, as CI installs them.
 
 load helpers/common
@@ -24,9 +24,9 @@ teardown() {
 invariants=(epochNeverDecreases oneHolderPerEpoch fencedMakesNoEffect noEffectBelowReadEpoch anchorOnOrigin takeExtendsAnchor successorWaitsOrSteals)
 
 # A checkout of its own at <copy>, committed and tagged base: this checkout's bin/ and
-# tests/lease-spec, a spec file and a readme, with quint and java as logging stubs; quint passes
-# each call, but a verify run of the invariant named in $STUB_FIXTURES/violated, which prints a
-# counterexample and fails.
+# tests/lease-spec, a spec file and a readme, with quint, java and cargo as logging stubs; cargo
+# passes, and quint passes each call, but a verify run of the invariant named in
+# $STUB_FIXTURES/violated, which prints a counterexample and fails.
 lease_checkout() {
   local copy=$1
   mkdir -p "$copy/tests" "$copy/crates/team-core/spec"
@@ -38,7 +38,8 @@ lease_checkout() {
   git -C "${copy:?}" add -A
   git -C "${copy:?}" commit -qm base
   git -C "${copy:?}" tag base
-  stub_command quint java
+  stub_command quint java cargo
+  stub_reply cargo ''
   stub_script quint <<'SH'
 if [[ $1 == verify && -f $STUB_FIXTURES/violated && " $* " == *" --invariant=$(<"$STUB_FIXTURES/violated") "* ]]; then
   echo '[violation] Found an issue'
@@ -91,7 +92,7 @@ verify_calls() {
   assert_equal "$stderr" ""
   # No run leaves its _apalache-out/ in the checkout.
   [[ ! -e $copy/_apalache-out && ! -e $copy/tests/_apalache-out ]]
-  [[ ! -e $STUB_CALLS/cargo.log ]]
+  assert_equal "$(tail -n 1 <<<"$output")" "lease-spec: the driver"
 }
 
 @test "tests/lease-spec names a violated invariant, prints its run's output, still reports the others, and fails" {
@@ -104,6 +105,7 @@ verify_calls() {
   assert_equal "$(grep -c ' holds at ' <<<"$output")" 6
   assert_equal "$(verify_calls | wc -l)" 7
   assert_equal "$stderr" "lease-spec: an invariant failed its check"
+  [[ ! -e $STUB_CALLS/cargo.log ]]
 }
 
 @test "tests/lease-spec refuses a failed typecheck before it verifies anything" {
@@ -191,6 +193,9 @@ verify_calls() {
   echo x >"$copy/crates/team-core/specs/lease.qnt"
   echo x >"$copy/crates/team-core/src/release.rs"
   echo x >"$copy/tests/lease-spec.bats"
+  mkdir -p "$copy/crates/team-core/tests"
+  echo x >"$copy/crates/team-core/tests/lease_spec.rs.orig"
+  echo x >"$copy/crates/team-core/tests/contract.rs"
   PATH=$bare run -0 --separate-stderr "$copy/tests/lease-spec" --changed base
   assert_equal "$output" "lease-spec: no lease path changed since base, nothing to check"
   PATH=$bare run -0 --separate-stderr "$copy/tests/lease-spec" --changed base --list
@@ -205,11 +210,13 @@ verify_calls() {
   echo x >"$copy/crates/team-model/src/lease.rs"
   echo 'module lease { val x = 1 }' >"$copy/crates/team-core/spec/lease.qnt"
   echo x >"$copy/crates/team-core/spec/notes.md"
+  echo x >"$copy/crates/team-core/tests/lease_spec.rs"
   PATH=$bare run -0 --separate-stderr "$copy/tests/lease-spec" --changed base --list
   assert_equal "$output" "crates/team-core/spec/lease.qnt
 crates/team-core/spec/notes.md
 crates/team-core/src/lease.rs
 crates/team-core/src/leases/mod.rs
+crates/team-core/tests/lease_spec.rs
 crates/team-model/src/lease.rs"
   # The script itself is a lease path: here a link to a shared changed copy, since a file of the
   # copied tests/ is a link to the run's shared copy, never written into, and no test writes an
@@ -245,12 +252,9 @@ lease-spec: quint typecheck passed"
   [[ ! -e $STUB_CALLS/quint.log ]]
 }
 
-@test "tests/lease-spec runs the driver once crates/team-core/tests/lease_spec.rs exists, and fails with it" {
+@test "tests/lease-spec runs the driver with AGENT_TEAM_QUINT=1 from the checkout after the invariants, and fails with it" {
   local copy=$BATS_TEST_TMPDIR/copy
   lease_checkout "$copy"
-  mkdir -p "$copy/crates/team-core/tests"
-  echo '// the driver' >"$copy/crates/team-core/tests/lease_spec.rs"
-  stub_command cargo
   stub_script cargo <<<'echo "quint=${AGENT_TEAM_QUINT-unset} cwd=$PWD" >>"$STUB_CALLS/cargo-env"'
   run -0 --separate-stderr "$copy/tests/lease-spec"
   assert_equal "$(tail -n 1 <<<"$output")" "lease-spec: the driver"

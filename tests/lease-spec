@@ -10,8 +10,9 @@
 # loopback port from 18822 up, which quint starts and stops; each prints one line,
 # "lease-spec: <invariant> holds at <n> steps (<s>s)", or, on a violation or a failed run,
 # "lease-spec: <invariant> failed at <n> steps (<s>s)" and then the run's whole output, the
-# counterexample Apalache found among it. Then, once crates/team-core/tests/lease_spec.rs exists,
-# it runs that driver, AGENT_TEAM_QUINT=1 cargo nextest run -p team-core --test lease_spec.
+# counterexample Apalache found among it. When every invariant holds, it runs the driver,
+# crates/team-core/tests/lease_spec.rs, which replays the spec's quint run traces against
+# team-core's lease module: AGENT_TEAM_QUINT=1 cargo nextest run -p team-core --test lease_spec.
 # Exit 0 when every invariant holds and the driver passed, 1 otherwise.
 # It needs quint (0.35.0, which uses Apalache 0.62.4 from QUINT_HOME, ~/.quint by default, and
 # downloads it there when it is missing) and java on PATH, and refuses, naming each one missing,
@@ -21,7 +22,7 @@
 # With --changed, it checks only when a lease path changed since <base> (default origin/dev: git
 # diff --name-only --no-renames <base>...HEAD) or in the working tree (git status --porcelain,
 # untracked files included): a path under crates/team-core/spec/, crates/team-core/src/lease*,
-# crates/team-model/src/lease* or tests/lease-spec itself. It prints those paths first, and with
+# crates/team-model/src/lease*, the driver or tests/lease-spec itself. It prints those paths first, and with
 # none it checks nothing, says so and passes, needing neither tool; --list prints them, one per
 # line, and checks nothing. A named base that is no commit is a usage error; a missing origin/dev
 # is refused.
@@ -60,7 +61,7 @@ spec=$root/crates/team-core/spec/lease.qnt
 invariants=(epochNeverDecreases oneHolderPerEpoch fencedMakesNoEffect noEffectBelowReadEpoch anchorOnOrigin takeExtendsAnchor successorWaitsOrSteals)
 
 # The lease paths (see the header), as an extended regular expression on a path from the root.
-lease_paths='^(crates/team-core/spec/.+|crates/team-core/src/lease.*|crates/team-model/src/lease.*|tests/lease-spec)$'
+lease_paths='^(crates/team-core/spec/.+|crates/team-core/src/lease.*|crates/team-model/src/lease.*|crates/team-core/tests/lease_spec\.rs|tests/lease-spec)$'
 
 # The paths changed since the base and in the working tree, both sides of a rename, as tests/run
 # reads them.
@@ -145,7 +146,5 @@ done
 while ((${#running[@]} > 0)); do reap; done
 ((failed == 0)) || die "an invariant failed its check"
 
-if [[ -e $root/crates/team-core/tests/lease_spec.rs ]]; then
-  echo "lease-spec: the driver"
-  (cd "$root" && AGENT_TEAM_QUINT=1 cargo nextest run -p team-core --test lease_spec) || die "the driver failed"
-fi
+echo "lease-spec: the driver"
+(cd "$root" && AGENT_TEAM_QUINT=1 cargo nextest run -p team-core --test lease_spec) || die "the driver failed"
