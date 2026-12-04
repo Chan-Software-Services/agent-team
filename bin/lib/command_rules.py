@@ -216,9 +216,9 @@ The rows, in order:
     substitution or function's definition, in a call holding no >(...) or coproc. The call is read
     as written and with each backslash-newline dropped, as Bash drops it, and refused when either
     reading refuses.
-    Reason: the guard does not read the decoded text, so it cannot judge what it runs (<the
-    decoder's command> into <the later segment, a substitution, a coproc or a function>). Its
-    allowed way: decode to a file under .scratch/ and read that file, or pipe the decoder only into
+    Reason: a base64 decoder's output piped or substituted into what is no plain reader (<the
+    decoder's command> into <the later segment, a substitution, a coproc or a function>): the guard
+    does not read the decoded text, so it cannot judge what it runs. Its allowed way: decode to a file under .scratch/ and read that file, or pipe the decoder only into
     a plain reader.
   login-emptied, after each row above, so each speaks first: any other command behind an emptied
     environment, as environment-emptied reads one: it would run with no GH_CONFIG_DIR, so gh and

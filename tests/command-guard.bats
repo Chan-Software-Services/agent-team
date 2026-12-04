@@ -536,7 +536,8 @@ decoded() {
     ["exec > >(bash); echo $status | base64 -d"]="base64 -d|a substitution"
     ["exec 3> >(bash); echo $status | base64 -d >&3"]="base64 -d|a substitution"
     ["coproc base64 -d; echo $status >&\"\${COPROC[1]}\"; exec {COPROC[1]}>&-; bash <&\"\${COPROC[0]}\""]="base64 -d|a coproc"
-    # Each of those, and a substitution or a function's definition, split by a line continuation.
+    # An exec's >(...), a coproc, a substitution and a function's definition, each split by a line
+    # continuation.
     [$'exec > >\\\n(bash); echo '"$status"' | base64 -d']="base64 -d|a substitution"
     [$'copr\\\noc base64 -d; echo '"$status"' >&"${COPROC[1]}"']="base64 -d|a coproc"
     [$'bash <\\\n(echo '"$status"' | base64 -d)']="base64 -d|a substitution"
