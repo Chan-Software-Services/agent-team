@@ -563,9 +563,9 @@ def queue_take($task; $files; $part; $cards; $events; $items):
 # ($items, queue_items') and the files that left the queue ($left, [{task, file}]), items_over being
 # queue_items over its input [<cards>, <left>]: {links, moves, index, same}. links are each item
 # that is not opened, that no other item takes, that waits on nothing (no waits:, every after:
-# met, since a plan cites a waiting item for what lands before it or after it), whose front matter
-# take can rewrite and that exactly one open task may take by its plan's citing (queue_items'
-# citing), linked to that task, {file, task, front} in name order; moves, judged once the links are written, are each finished item,
+# met), whose front matter take can rewrite and that exactly one open task may take by its plan's
+# citing (queue_items' citing), linked to that task, {file, task, front} in name order; moves,
+# judged once the links are written, are each finished item,
 # {file, task, why: "T<n> merged" or "T<n> closed"}, followed by each file it takes that is queued,
 # not finished itself, opened by no task and taken by no item that stays nor by an earlier one
 # leaving, {file, task, why: "<taker> takes it"}; index is the index's text once the links and moves

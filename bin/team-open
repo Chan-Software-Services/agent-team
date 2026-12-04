@@ -56,7 +56,7 @@
 # summary; given, every argument is taken as given. Once the task is open, the plan gets the line
 # "From the queue: `tasks/queued/<file>`: <summary>" below its "## Why" comment, and team-queue take
 # T<n> <file> links the item; a take that fails is one line on stderr naming the command to run, and
-# the open still succeeds, since the heartbeat's queue step links an item a plan cites.
+# the open still succeeds, since the heartbeat's queue step links the item from that line.
 # The path topic opens a topic task, on Daniel's word alone, and only with --daniel and --channel,
 # which go with no other path (a usage error), nor --queued ("a topic opens on Daniel's word alone,
 # with team-topic open"). Before anything is taken, each refused, exit 1, naming the message and
@@ -589,8 +589,8 @@ team_exit_trap on_exit
 # Once the task is open, say in its plan that it is built from the queued item, a line below the
 # "## Why" comment (after the comment's end, else before the next heading, else at the end, and
 # never twice), and link the item with team-queue take; a take that fails is one line on stderr
-# naming the command, never a failure of the open, since the heartbeat's queue step links an item
-# a plan cites: link_queued
+# naming the command, never a failure of the open, since the heartbeat's queue step links the item
+# from that line: link_queued
 link_queued() {
   local line="From the queue: \`tasks/queued/$queued_file\`: $item_summary" out rc=0
   if ! grep -qxF -- "$line" "$plan"; then

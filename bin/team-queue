@@ -142,9 +142,10 @@
 # of <head8> in tasks/queued/<file>".
 # tidy keeps the queue true, as the heartbeat's queue step runs it every 5 minutes, in three steps:
 # it links each item that is not opened, that no other item takes, that waits on nothing (no waits:,
-# every after: met: a plan cites a waiting item for what lands before or after it, so a task that
-# builds one takes it by hand) and whose front matter it can rewrite to the one open task whose
-# tasks/T<n>/plan.md cites tasks/queued/<file> (any path ending so), whose projects hold the item's
+# every after: met; a task that builds a waiting item takes it by hand) and whose front matter it
+# can rewrite to the one open task whose tasks/T<n>/plan.md names tasks/queued/<file> on a From the
+# queue: line, as team-open --queued writes it (here and for --check and set, a plan cites a file
+# only so: a line starting "From the queue: `tasks/queued/<file>`"), whose projects hold the item's
 # and whom its from: does not name, writing opened: T<n> as take does ("linked <file> to T<n>: its
 # plan cites it"; an item two such plans cite is linked to neither, which --check names); then it
 # moves each finished item (its opened task merged whole or closed, as above) into
@@ -364,13 +365,13 @@ queue_jq() {
     --slurpfile cards <(cards) \
     --arg names "$names" --arg registry_error "$registry_error" \
     --rawfile left <(find "$TEAM_HOME/tasks" -mindepth 3 -maxdepth 3 -type f -path "$TEAM_HOME/tasks/T*/queued/*.md" 2>/dev/null) \
-    --rawfile cites <( ((${#plans[@]} == 0)) || grep -oHE 'tasks/queued/[A-Za-z0-9][A-Za-z0-9._-]*\.md' -- "${plans[@]}" || true) \
+    --rawfile cites <( ((${#plans[@]} == 0)) || grep -oHE '^From the queue: `tasks/queued/[A-Za-z0-9][A-Za-z0-9._-]*\.md`' -- "${plans[@]}" || true) \
     --rawfile current <(cat "$index" 2>/dev/null || true) \
     --arg today "$today" \
     'include "queue"; include "ledger";
     (if $registry_error == "" then $names | split("\n") | map(select(. != "")) else null end) as $projects
     | [$left | split("\n")[] | capture("/(?<task>T[1-9][0-9]*)/queued/(?<file>[^/]+)$")] as $left
-    | [$cites | split("\n")[] | capture("/(?<task>T[1-9][0-9]*)/plan\\.md:tasks/queued/(?<file>[^/]+)$")] as $cites
+    | [$cites | split("\n")[] | capture("/(?<task>T[1-9][0-9]*)/plan\\.md:From the queue: `tasks/queued/(?<file>[^/`]+)`$")] as $cites
     | ledger_events as $events
     | def queue_items_of($c): queue_items($c; $events; $projects; $left; $cites; $today; now);
     queue_items_of($cards) as $items
