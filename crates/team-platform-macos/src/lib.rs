@@ -26,8 +26,8 @@ use crate::launchd::{Job, LIMIT};
 
 pub const SOCKET_PATH_MAX: usize = 103;
 
-const LAUNCHCTL: &str = "/bin/launchctl";
-const PS: &str = "/bin/ps";
+const LAUNCHCTL: &str = "launchctl";
+const PS: &str = "ps";
 const BOOTOUT_POLL: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
