@@ -144,15 +144,17 @@ service_pid() {
 
 @test "the launcher and its service run none of the test's stubs, so a stub sleep counting a script's looks sees no call of theirs" {
   stub_command sleep flock sha256sum setsid tail
+  : >"$STUB_CALLS/curl.log"
   thread T1
   thread T2
   assert_equal "$(jq -r .task "$TEAM_HOME/ledger.jsonl" | paste -sd' ')" "T1 T2"
-  assert_equal "$(stub_calls sleep)$(stub_calls flock)$(stub_calls sha256sum)$(stub_calls setsid)$(stub_calls tail)" ""
+  assert_equal "$(stub_calls sleep)$(stub_calls flock)$(stub_calls sha256sum)$(stub_calls setsid)$(stub_calls tail)$(stub_calls curl)" ""
 }
 
 @test "an append that arrives as the service stops for being idle waits for it to go and starts another" {
   # Each round waits for the service to log its idle stop, then appends at once, while it may still
   # hold its instance lock with its socket gone.
+  # shellcheck disable=SC2030 # each test is a subshell of its own
   export TEAMD_TEST_IDLE_EXIT=1
   local round seen tick
   for ((round = 1; round <= 20; round++)); do
@@ -164,6 +166,24 @@ service_pid() {
     done
   done
   assert_equal "$(jq -c .task "$TEAM_HOME/ledger.jsonl" | wc -l)" 20
+}
+
+@test "the service a launcher found stays up for its client, however little of its idle time was left" {
+  # shellcheck disable=SC2031 # each test is a subshell of its own
+  export TEAMD_TEST_IDLE_EXIT=5
+  # A client that connects 3 seconds after the launcher looked for the service, 3 seconds after the
+  # first status: past the end of the idle time that status started, within the one the look starts,
+  # with 2 seconds to spare for a loaded machine.
+  cat >"$BATS_TEST_TMPDIR/bin/late-team" <<SCRIPT
+#!/usr/bin/env bash
+sleep 3
+exec "$TEAM_CLI_FOR_TESTS" "\$@"
+SCRIPT
+  chmod +x "$BATS_TEST_TMPDIR/bin/late-team"
+  run_bin -0 team status
+  sleep 3
+  TEAM_CLI_FOR_TESTS=$BATS_TEST_TMPDIR/bin/late-team run_bin -0 --separate-stderr team status
+  assert_equal "$stderr" ""
 }
 
 @test "an append while the instance lock is held with no socket, as a stopping service holds it, waits for the lock and starts a service" {
