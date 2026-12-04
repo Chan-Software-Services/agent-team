@@ -244,7 +244,7 @@ worktree-returned"
   assert_equal "$(stub_calls claude | jq -c 'select(.[0] == "stop")')" '["stop","c0000001"]'
 }
 
-@test "the deliverer is launched after the phase's last integration, once, and a rerun of its report finds it gone with the worktree" {
+@test "the deliverer is launched after the phase's last integration, once, and a rerun says it is already handed off" {
   local h2 h3
   fill_ready 2
   ticket 02-second "Blocked by: 01" "Touches: two.txt"
@@ -257,16 +257,27 @@ worktree-returned"
   assert_equal "$(tail -n 1 <<<"$output")" "nothing to launch: 03 running in session c0000002"
   built 03 three.txt >/dev/null
   h3=$(tip_merged 03)
+  # 03's builder is still busy, so its worktree, and the report in its outbox, are kept.
+  jq -cn '[{id: "c0000002", sessionId: "c0000002-0000", name: "T7-builder-03", kind: "background", status: "busy", state: "working"}]' \
+    >"$STUB_FIXTURES/agents"
   sends builder:03 ticket-done ticket=03 commits="[\"$h3\"]" "line=three"
-  run_bin -0 --separate-stderr team-next T7 --report "$id"
-  assert_equal "$(tail -n 3 <<<"$output")" "returned $HOME/slots/proj/3 for ticket 03
+  TEAM_CLOSE_IDLE_SECONDS=0 run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_equal "$(tail -n 3 <<<"$output")" "kept $HOME/slots/proj/3: T7-builder-03 c0000002 is still busy; run this again once it is idle; the next team-next run of T7 returns it
 brief $TEAM_HOME/tasks/T7/brief-deliver.md
 launched T7-builder c0000003"
   assert_equal "$(jq -c 'select(.event == "launch" and .session == "c0000003") | {brief, ticket, worktree}' "$TEAM_HOME/ledger.jsonl")" \
     "$(jq -cn --arg wt "$wt" '{brief: "brief-deliver", ticket: null, worktree: $wt}')"
 
-  # The report was in the outbox of ticket 03's worktree, returned with it, so a rerun of it
-  # launches nothing again.
+  TEAM_CLOSE_IDLE_SECONDS=0 run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_equal "$(head -n 2 <<<"$output")" "already logged ticket-done ticket=03 commits=[\"$h3\"] note=three
+already logged done role=builder session=c0000002"
+  [[ $(tail -n 1 <<<"$output") =~ ^"already handed off: T7-builder c0000003 was launched at "[0-9T:-]+Z" on brief-deliver"$ ]]
+
+  # Idle now: the rerun returns the worktree, and the report in its outbox goes with it.
+  jq -cn '[{id: "c0000002", sessionId: "c0000002-0000", name: "T7-builder-03", kind: "background", status: "idle", state: "blocked"}]' \
+    >"$STUB_FIXTURES/agents"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_contains "$output" "returned $HOME/slots/proj/3 for ticket 03"
   [[ ! -e $HOME/slots/proj/3 ]]
   run_bin -1 --separate-stderr team-next T7 --report "$id"
   assert_equal "$stderr" "no outbox of T7's sessions holds the report $id"
