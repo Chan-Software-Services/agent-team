@@ -292,8 +292,8 @@ from typing import Callable
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from command_text import (  # noqa: E402
-    ASSIGNMENT, DIRECT, FUNCTION, _segment_commands, _walk, blank_heredocs, call_commands, code_parts, command_name,
-    commands, from_wrappers, has_blank, heads, leads, places, plain_words, read_command, short_cluster,
+    ASSIGNMENT, WORD, call_commands, command_name, commands, from_wrappers, has_blank, heads, leads, plain_words,
+    read_command, short_cluster,
 )
 import broker_rules  # noqa: E402
 import delete_rules  # noqa: E402
@@ -333,12 +333,15 @@ EMPTIES = {
 class Row:
     """A rule: its id, its test over one Command and the call's context, which refuses by
     returning True (the row's reason), a reason of its own, or a reason and an allowed way of its
-    own as a tuple, its reason and its allowed way (None: the refusal names none)."""
+    own as a tuple, its reason and its allowed way (None: the refusal names none); and whether it
+    is a call row, whose test takes the call's context alone, once per call, and refuses by
+    returning its reason and the refusal's second line (None: none), with the row's allowed way."""
 
     id: str
     test: Callable
     reason: str | None
     allowed: str | None = None
+    call: bool = False
 
 
 # A session id's first 8 characters, which name a background session's job directory.
@@ -353,9 +356,10 @@ class Context:
     ~/.claude/jobs/<the session id's first 8 characters>/tmp when that is one; the roots, those of
     the two that exist, resolved; the kept paths, each root and the worktree's .scratch/task; the
     role, AGENT_TEAM_ROLE, empty in a gate agent; the team home, TEAM_HOME, which the hook
-    passes, resolved when it is a directory, which the team-home-git row reads; and the decoder
-    whose output the call sends on (decodes_sent), which the decode-unread row reads. The
-    assistant's session is read the same way, so its worktree is its directory, the team home."""
+    passes, resolved when it is a directory, which the team-home-git row reads; and the commands
+    the call runs (walked), call_commands' walk of the text, which refusal and the decode-unread
+    row read. The assistant's session is read the same way, so its worktree is its directory, the
+    team home."""
 
     def __init__(self, call, environ=None):
         self.call = call
@@ -363,16 +367,8 @@ class Context:
         self.text = call["tool_input"]["command"]
 
     @functools.cached_property
-    def decodes_sent(self):
-        return decodes_sent(self.text)
-
-    @functools.cached_property
-    def decoder_walked(self):
-        """Whether the decoder decodes_sent names is a head of a command of the call's walk."""
-        sent = self.decodes_sent
-        return sent is not None and any(
-            tuple(head) == sent[0] for found in call_commands(self.text) for head in heads(found)
-        )
+    def walked(self):
+        return call_commands(self.text)
 
     @functools.cached_property
     def cwd(self):
@@ -1237,14 +1233,6 @@ PLAIN_READERS = frozenset(
     "cat head tail xxd od hexdump wc grep jq cmp file strings cksum sum md5sum b2sum shasum sha1sum sha224sum"
     " sha256sum sha384sum sha512sum".split()
 )
-# What a call may send any decoder's output into wherever it stands, an exec's redirection or a
-# coproc's descriptor among them, as decodes_sent names it.
-HOLDERS = ((re.compile(r">\("), "a substitution"), (re.compile(r"\bcoproc\b"), "a coproc"))
-# What a pipeline in a group stands right after when it is the first of a substitution's: $(, a
-# backtick or <(.
-SUBSTITUTION_OPENERS = ("$(", "`", "<(")
-# What a pipeline stands right after when it is a later one of its group: a list's separator.
-LIST_SEPARATORS = (";", "&", "|", "\n")
 # The most characters of a decoder's command, or of where it sends its output, a refusal quotes.
 DECODER_CHARACTERS = 80
 
@@ -1287,125 +1275,93 @@ def _decoder(words):
     return name in ("base64", "gbase64", "basenc", "openssl") and _decodes(name, args)
 
 
-def _quoted(words):
-    """A Command's words as a refusal quotes them, cut to DECODER_CHARACTERS."""
-    text = " ".join(words)
+def _quoted(text):
+    """A decoder's words joined by spaces, or a segment as written, as a refusal quotes it, cut to
+    DECODER_CHARACTERS."""
     return text if len(text) <= DECODER_CHARACTERS else text[: DECODER_CHARACTERS - 3] + "..."
 
 
-def _substituted(text, pipelines, k):
-    """Whether pipeline k, one in a group or a substitution, stands in a substitution, $(...), a
-    backtick's or <(...): the first pipeline of its group, back past those its list separates,
-    stands right after one of SUBSTITUTION_OPENERS; one standing after anything else, a (, a { or a
-    compound command's word, is in a group. A pipeline it cannot place so counts as substituted."""
-    parent = pipelines[k][0]
-    for j in range(k, -1, -1):
-        found, segments = pipelines[j]
-        if found != parent or not segments:
-            continue
-        before = text[: segments[0][0]].rstrip(" \t")
-        if before.endswith(SUBSTITUTION_OPENERS):
-            return True
-        if not before.endswith(LIST_SEPARATORS):
-            return False
-    return True
+# The characters of a plain call: PLAIN_WORD's, a blank, a newline, and the operators | ; & < >.
+# So no quote, backslash, $, backtick, parenthesis, brace, bracket, glob, ~, !, # or ^.
+PLAIN_CHARACTERS = re.compile(r"[A-Za-z0-9_./:,@%+=\- \t\n|;&<>]*")
+# The words that make a call not plain: Bash's reserved words, so no compound command or coproc
+# stands in one, and the builtins that change what a bare name runs (alias, hash, enable) or run
+# around other commands (trap). A word holding PATH does too.
+UNPLAIN_WORDS = frozenset(
+    "case coproc do done elif else esac fi for function if in select then time until while alias hash enable"
+    " trap".split()
+)
 
 
-def _in_function(text, pipelines, k, s):
-    """Whether segment s of pipeline k, or a segment it stands in, defines a function (FUNCTION)."""
-    at = (k, s)
-    while at is not None:
-        start, end = pipelines[at[0]][1][at[1]]
-        if FUNCTION.match(text[start:end].lstrip()):
-            return True
-        at = pipelines[at[0]][0]
-    return False
+def _plain(text):
+    """The call's reading when it is written in plain words, else None: only PLAIN_CHARACTERS; each
+    run of < one long or three (a here-string), never a heredoc's; no heredoc and no pipeline in a
+    group or a compound command as read_command reads it; and no word, as WORD finds words, in
+    UNPLAIN_WORDS or holding PATH. In such a call every word the shell runs stands in the text as
+    it runs, and a decoder's output leaves its command only through its pipeline's later segments,
+    its own redirections and the call's output."""
+    if not PLAIN_CHARACTERS.fullmatch(text):
+        return None
+    if any(len(run) == 2 or len(run) > 3 for run in re.findall(r"<+", text)):
+        return None
+    reading = read_command(text)
+    if reading.heredocs or any(parent is not None for parent, _ in reading.pipelines):
+        return None
+    if any(word in UNPLAIN_WORDS or "PATH" in word for word in WORD.findall(text)):
+        return None
+    return reading
 
 
-def _plain_reader(text, reading, bodies, k, s):
-    """Whether segment s of pipeline k is one PLAIN_READERS command alone: no assignment, wrapper,
-    group or substitution."""
-    if any(parent == (k, s) for parent, _ in reading.pipelines):
-        return False
-    simple = _segment_commands(text, *reading.pipelines[k][1][s], bodies, reading.subscripts)
-    if len(simple) != 1:
-        return False
-    walked = list(_walk(simple[0], text, 0, (), DIRECT))
-    if len(walked) != 1 or walked[0].assignments or walked[0].wrappers or not walked[0].words:
-        return False
-    return command_name(walked[0].words[0]) in PLAIN_READERS
-
-
-def decodes_sent(text):
-    """The first base64 decoder the call runs whose output it sends on to what is no plain reader,
-    as (the decoder's words, where they go), or None: _sent's reading of the call's text as
-    written, else of the text with each backslash-newline dropped, as Bash drops it before it reads
-    a token, so an opener, a coproc or a function's parentheses a line continuation splits is read
-    too, and a comment ending in a backslash hides nothing from the first reading."""
-    joined = text.replace("\\\n", "")
-    return _sent(text) or (_sent(joined) if joined != text else None)
-
-
-def _sent(text):
-    """decodes_sent's reading of one text. It reads the text, then each command string the walk
-    reads in it or in each code part call_commands walks, then those code parts (a heredoc's body a
-    shell or a substitution reads among them). A pipeline segment one of whose commands, as the
-    walk reads them (in a group, a compound command, a string it runs or a find -exec too), is a
-    decoder (_decoder) by any of its heads sends its output to a function when it defines one,
-    whose caller may send it anywhere; to a substitution or a coproc when any text read, or the
-    text with each backslash-newline dropped, holds a >(...) or the word coproc anywhere (HOLDERS),
-    which an exec's redirection, a descriptor or a coproc's pipe may lead its output into; to a
-    substitution when its pipeline stands in one (_substituted); else to each later segment of its
-    pipeline that is no plain reader (_plain_reader). A decoder's output to a file, to the call's
-    own output or into a plain reader is not sent on, outside a function's definition or a
-    substitution, in a call with no >(...) or coproc."""
-    roots = [text] + [blank_heredocs(part) for part in code_parts(text)]
-    strings = [place.text for root in roots for at in places(root).values() for place in at]
-    texts = list(dict.fromkeys(roots[:1] + strings + roots[1:]))
-    searched = texts + [text.replace("\\\n", "")]
-    held = next((where for holder, where in HOLDERS if any(holder.search(t) for t in searched)), None)
-    for walked in texts:
-        reading = read_command(walked)
-        bodies = {h.body[0]: h.end for h in reading.heredocs}
-        for k, (parent, segments) in enumerate(reading.pipelines):
-            for s, (start, end) in enumerate(segments):
-                decoder = next(
-                    (
-                        tuple(head)
-                        for words in _segment_commands(walked, start, end, bodies, reading.subscripts)
-                        for found in _walk(words, walked, 0, (), DIRECT)
-                        for head in heads(found)
-                        if _decoder(head)
-                    ),
-                    None,
-                )
-                if decoder is None:
-                    continue
-                if _in_function(walked, reading.pipelines, k, s):
-                    return decoder, "a function"
-                if held:
-                    return decoder, held
-                if parent is not None and _substituted(walked, reading.pipelines, k):
-                    return decoder, "a substitution"
-                for later in range(s + 1, len(segments)):
-                    if not _plain_reader(walked, reading, bodies, k, later):
-                        a, b = segments[later]
-                        return decoder, _quoted(walked[a:b].split())
+def _plain_refusal(text, reading):
+    """A plain call's refusal, (reason, the offset its segment starts at), or None: for each segment
+    in text order, one whose words decode (_decoder) is a head decoder, refused when a later segment
+    of its pipeline has no words or a first word not in PLAIN_READERS as written; any other segment
+    is refused when a run of its words from its second on decodes."""
+    for _, segments in reading.pipelines:
+        words = [WORD.findall(text[start:end]) for start, end in segments]
+        for s, (start, end) in enumerate(segments):
+            at = start + len(text[start:end]) - len(text[start:end].lstrip())
+            if _decoder(words[s]):
+                for later, (a, b) in zip(words[s + 1 :], segments[s + 1 :]):
+                    if not later or later[0] not in PLAIN_READERS:
+                        decoder, segment = _quoted(" ".join(words[s])), _quoted(text[a:b].strip())
+                        return DECODE_INTO.format(decoder, segment), at
+            elif any(_decoder(words[s][i:]) for i in range(1, len(words[s]))):
+                return DECODE_BEHIND.format(_quoted(text[start:end].strip())), at
     return None
 
 
-def _decode_unread(command, context):
-    """For every session but the assistant, a decoder whose output the call sends on (decodes_sent):
-    its reason, on the command whose head it is, or on any command when it heads none of the call's
-    walk (one only the reading with each backslash-newline dropped finds), so the first refuses."""
+def _walked_decoder(found):
+    """The first run of a walked Command's words, each wrapper's then its own, from some word on,
+    that decodes (_decoder), or None."""
+    words = [word for wrapper in found.wrappers for word in wrapper] + list(found.words)
+    return next((words[i:] for i in range(len(words)) if _decoder(words[i:])), None)
+
+
+def _decode_unread(context):
+    """For every session but the assistant, a call row: a plain call (_plain) is judged by its own
+    words (_plain_refusal), its refusal naming the line its segment starts on; any other call is
+    refused when the walk finds a decoder in it (_walked_decoder), in a command of the call's walk,
+    naming that command's line, or, when the call holds a backslash-newline, in one of the walk of
+    the text with each dropped, as Bash drops them, naming no line. (reason, where) or None."""
     if context is None or context.role == "assistant":
-        return False
-    sent = context.decodes_sent
-    if sent is None:
-        return False
-    if context.decoder_walked and not any(tuple(head) == sent[0] for head in heads(command)):
-        return False
-    return DECODE_REASON.format(_quoted(sent[0]), sent[1])
+        return None
+    text = context.text
+    reading = _plain(text)
+    if reading is not None:
+        refused = _plain_refusal(text, reading)
+        if refused is None:
+            return None
+        reason, at = refused
+        return reason, where_at(_line_number(text, at), text)
+    for found in context.walked:
+        if (run := _walked_decoder(found)) is not None:
+            return DECODE_UNPLAIN.format(_quoted(" ".join(run))), where(found, text)
+    if "\\\n" in text:
+        for found in call_commands(text.replace("\\\n", "")):
+            if (run := _walked_decoder(found)) is not None:
+                return DECODE_UNPLAIN.format(_quoted(" ".join(run))), None
+    return None
 
 
 # The roles the git-credential and team-home-git rows hold, every worker's but an ops session's:
@@ -1501,13 +1457,23 @@ DOCKER_WAY = (
     "start the worktree's stack with ~/agent-team/bin/team-stack up, or run the project's own script for a one-off"
     " server (Conventioner's scripts/real-mongo-test.sh)"
 )
-DECODE_REASON = (
-    "a base64 decoder's output piped or substituted into what is no plain reader ({} into {}): the guard does not"
-    " read the decoded text, so it cannot judge what it runs"
+DECODE_INTO = (
+    "a base64 decoder piped into what is no plain reader ({} into {}): the guard does not read the decoded text, so"
+    " it cannot judge what that runs"
+)
+DECODE_BEHIND = (
+    "a base64 decoder run behind another command ({}): the guard passes a decoder only at the head of its own"
+    " command, since it does not read the decoded text"
+)
+DECODE_UNPLAIN = (
+    "a base64 decoder ({}) in a call not written in plain words: the guard does not read the decoded text, so it"
+    " passes a decoder only in a call it reads whole, with no quote, $, backslash, backtick, bracket, brace,"
+    " parenthesis, glob, comment, heredoc, shell keyword, alias, hash, enable, trap or PATH"
 )
 DECODE_WAY = (
-    "decode to a file under .scratch/ (base64 -d in.b64 > .scratch/out) and read that file, or pipe the decoder only"
-    " into a plain reader (cat, head, tail, grep, jq, wc, xxd or od)"
+    "decode in a call of its own, in plain words, with the decoder at the head of its command and its output into a"
+    " file or a plain reader (base64 -d in.b64 > .scratch/out, then read that file; or base64 -d in.b64 | head),"
+    " writing encoded text you hold in a variable or a quoted string to a file first"
 )
 CD_SECRETS = "a cd into ~/.config/agent-team or ~/.claude/channels, which hold the team's keys and the Discord bot's files"
 CD_ASSISTANT = "a cd into ~/.config/agent-team or the Discord bot's directories, which hold the team's keys and the bot's files"
@@ -1584,7 +1550,7 @@ ROWS = (
     Row("team-home-git", _team_home_git, HOME_GIT_REASON, HOME_GIT_WAY),
     Row("team-home-write", _team_home_write, HOME_WRITE_REASON),
 ) + tuple(Row(id, test, None, allowed) for id, test, allowed in kill_rules.ROWS + delete_rules.ROWS) + (
-    Row("decode-unread", _decode_unread, None, DECODE_WAY),
+    Row("decode-unread", _decode_unread, None, DECODE_WAY, call=True),
     # After every more particular row, so a team script, an upload, a kill or a delete behind an
     # emptied environment speaks first.
     Row(
@@ -1631,13 +1597,19 @@ def _line_of(found, text):
 
 
 def where(found, text):
-    """The second line of a refusal of a call of more than one line: the line its command stands
-    on, and the heredoc that ended last before it, with a later line that is its closing line
-    again; None for a call of one line, or when no line holds the command."""
+    """The second line of a refusal of a call of more than one line, for the line its command
+    stands on (where_at); None for a call of one line, or when no line holds the command."""
     if "\n" not in text.rstrip("\n"):
         return None
     n = _line_of(found, text)
-    if n is None:
+    return None if n is None else where_at(n, text)
+
+
+def where_at(n, text):
+    """The second line of a refusal of a call of more than one line: its line n, and the heredoc
+    that ended last before it, with a later line that is its closing line again; None for a call
+    of one line."""
+    if "\n" not in text.rstrip("\n"):
         return None
     lines = text.split("\n")
     line = lines[n - 1].strip()
@@ -1670,16 +1642,28 @@ def error_text(error):
     return f"{type(error).__name__}: {error}"
 
 
+def _asked(row, *args):
+    """The row's test on args, an error it raises named by the row's id."""
+    try:
+        return row.test(*args)
+    except Exception as error:  # noqa: BLE001 - named, then refused by the caller
+        raise RowError(f"{row.id}: {error_text(error)}") from error
+
+
 def refusal(command, context=None):
-    """The first row, in table order, that refuses any command the text runs, with its reason and
-    allowed way, or None; each row is given the call's context."""
-    walked = call_commands(command)
+    """The first row, in table order, that refuses the call, with its reason, allowed way and
+    second line, or None: a call row is asked once, given the call's context, even when the walk
+    yields no command; any other row is asked for each command the text runs, given that and the
+    call's context. The text is walked once: the context's walk when it is the context's text."""
+    walked = context.walked if context is not None and context.text == command else call_commands(command)
     for row in ROWS:
+        if row.call:
+            refused = _asked(row, context)
+            if refused:
+                return {"rule": row.id, "reason": refused[0], "allowed": row.allowed, "where": refused[1]}
+            continue
         for found in walked:
-            try:
-                refused = row.test(found, context)
-            except Exception as error:  # noqa: BLE001 - named, then refused by the caller
-                raise RowError(f"{row.id}: {error_text(error)}") from error
+            refused = _asked(row, found, context)
             if refused:
                 reason, allowed = refused if isinstance(refused, tuple) else (refused, row.allowed)
                 reason = reason if isinstance(reason, str) else row.reason

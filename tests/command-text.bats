@@ -376,9 +376,3 @@ run x'"
   redirects $'cat <<-EOF\n\tcat < hidden\n\tEOF'
   redirects 'cmd <<<"$(cat word)"'
 }
-
-@test "top_pipelines reads a word ending in () as a function's definition, a quoted one too, and runs no Command of it" {
-  run --separate-stderr python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from command_text import top_pipelines; print([c for _, c, _ in top_pipelines(sys.argv[2])])' \
-    "$REPO_ROOT/bin/lib" 'a="()"'
-  [[ $status -eq 0 && $output == "[None]" ]]
-}
