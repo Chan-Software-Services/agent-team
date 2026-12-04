@@ -1248,14 +1248,14 @@ chore: ledger T1 plan-approved"
   tip=$(team_tip) head=$(git -C "${TEAM_HOME:?}" rev-parse HEAD)
 
   make_machine laptop
-  run -0 "$REPO_ROOT/bin/team-lease" release
-  on_machine laptop run -0 "$REPO_ROOT/bin/team-lease" take
+  run -0 "$REPO_ROOT/bin/team" lease release
+  on_machine laptop run -0 "$REPO_ROOT/bin/team" lease take
   run_bin -1 --separate-stderr team-checkpoint --force
   assert_contains "$stderr" "team-checkpoint: only the machine that holds the lease checkpoints"
 
   # Offline: GitHub unreachable from the team home.
-  on_machine laptop run -0 "$REPO_ROOT/bin/team-lease" release
-  run -0 "$REPO_ROOT/bin/team-lease" take
+  on_machine laptop run -0 "$REPO_ROOT/bin/team" lease release
+  run -0 "$REPO_ROOT/bin/team" lease take
   git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git
   run_bin -75 --separate-stderr team-checkpoint --force
   assert_contains "$stderr" "team-checkpoint: GitHub unreachable; no checkpoint while offline"

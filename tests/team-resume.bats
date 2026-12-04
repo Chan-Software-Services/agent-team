@@ -83,7 +83,7 @@ jq -e 'all(.verdict != "FAIL")' "$BATS_TEST_TMPDIR/doctor.json" >/dev/null
 SH
   chmod +x "$TEAM_DOCTOR"
   doctor_says '{"check": "machine", "verdict": "PASS", "reason": "laptop", "fix": ""}' \
-    '{"check": "lease", "verdict": "WARN", "reason": "released, epoch 1", "fix": "team-lease take"}'
+    '{"check": "lease", "verdict": "WARN", "reason": "released, epoch 1", "fix": "team lease take"}'
 
   run_bin -0 team-open home feature feat work "Do the work"
   wt=$HOME/slots/home/1

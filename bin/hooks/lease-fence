@@ -46,7 +46,7 @@
 # wrapper; and a function, alias or script that runs one.
 # A command holding none of gh, push and team-, with its quotes and backslashes removed too, and
 # no $'...' or brace expansion that may spell one, passes without the reader.
-# Reads, in ~/.local/state/agent-team/: fenced (team-lease's), offline (team-timers run's,
+# Reads, in ~/.local/state/agent-team/: fenced (teamd's), offline (team-timers run's,
 # through offline_hold in bin/lib/team.sh), and what lease_refusal reads there.
 # When it cannot decide it refuses, saying so, as a guard does: input that is not a JSON object
 # with a tool_name string; a Bash call whose command is missing or not a string; a call the lease

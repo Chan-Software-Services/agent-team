@@ -45,7 +45,7 @@
 # It refuses (exit 1), in this order: while another launch holds the non-blocking flock on
 # ~/.local/state/agent-team/assistant-launch.lock; while `claude agents --json --all` lists a
 # session named assistant in any state but stopped, naming its id, so two sessions never answer
-# one message; unless `team-lease check` confirms against origin that this machine holds the
+# one message; unless `team lease check` confirms against origin that this machine holds the
 # lease, naming the holder, or saying an assistant never starts offline when GitHub is
 # unreachable; with no ASSISTANT_CHANNEL (an empty TEAM_ASSISTANT_CHANNEL); with no bot token in
 # ~/.claude/channels/discord/.env; with no Daniel's id readable from the coordinator's

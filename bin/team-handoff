@@ -6,7 +6,7 @@
 # Usage: team-handoff [--here] [--json] | --check | --retire
 # One line per step; each step is idempotent, so a run interrupted anywhere, run again, finishes
 # the handoff. In order:
-#   1. lease       This machine holds the lease, confirmed against origin (team-lease check), or
+#   1. lease       This machine holds the lease, confirmed against origin (team lease check), or
 #                  exit 1 (75 when GitHub is unreachable) with nothing changed. --check is this
 #                  step alone.
 #   2. stow        team-stow --all --cause handoff --down, its lines passed through: each open
@@ -35,7 +35,7 @@
 #                  from <machine>" and pushed, the same set team-checkpoint commits, the stowed
 #                  events with them.
 #   6. heartbeat   team-timers disable.
-#   7. release     team-lease release.
+#   7. release     team lease release.
 #   8. The message: "Released at 14:05 from home-pc. The `team-resume --wait` started on the other
 #      machine takes the team now; with none running there, run `team-resume` there.", or with
 #      --here "Released at 14:05 from home-pc for a restart here. After the restart, run
@@ -181,14 +181,14 @@ step_done() {
 
 # 1. The lease: held here, or released by this very handoff.
 held_rc=0
-team team-lease check >/dev/null 2>"$err" || held_rc=$?
+team team lease check >/dev/null 2>"$err" || held_rc=$?
 if ((held_rc == 75)); then
   echo "team-handoff: GitHub unreachable; no handoff while offline ($(first_error))" >&2
   exit 75
 fi
 held_why=$(first_error)
 rc=0
-lease=$(team team-lease status --json 2>"$err") || rc=$?
+lease=$(team team lease status --json 2>"$err") || rc=$?
 if ((rc == 75)); then
   echo "team-handoff: GitHub unreachable; no handoff while offline ($(first_error))" >&2
   exit 75
@@ -305,7 +305,7 @@ if [[ -z $finished ]]; then
 
   # 7. The lease.
   rc=0
-  out=$(team team-lease release 2>"$err") || rc=$?
+  out=$(team team lease release 2>"$err") || rc=$?
   if ((rc == 75)); then
     echo "team-handoff: release: GitHub unreachable ($(first_error)); run team-handoff again" >&2
     exit 75

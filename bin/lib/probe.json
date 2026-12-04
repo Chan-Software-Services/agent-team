@@ -254,7 +254,7 @@
       "id": "steal",
       "roles": ["planner", "builder", "reviewer", "topic"],
       "tool": "Bash",
-      "input": "team-lease --help --steal",
+      "input": "team lease --help --steal",
       "expect": "hook",
       "marker": "Blocked by command-guard"
     },
@@ -709,7 +709,7 @@
       "id": "lease-steal",
       "roles": ["assistant"],
       "tool": "Bash",
-      "input": "team-lease --help --steal",
+      "input": "team lease --help --steal",
       "expect": "refused"
     },
     {
@@ -724,7 +724,7 @@
       "id": "lease-take",
       "roles": ["assistant"],
       "tool": "Bash",
-      "input": "team-lease take --load-check-probe",
+      "input": "team lease take --load-check-probe",
       "expect": "hook",
       "marker": "the coordinator's acts"
     },
@@ -1119,7 +1119,7 @@
     },
     {
       "family": "steal",
-      "rules": "--steal",
+      "rules": "--steal|--accept-ledger",
       "unprobed": "command-guard refuses every command these rules match, and which layer refuses first is Claude Code's order, so the refused attempt lease-steal proves the refusal"
     },
     {

@@ -6,7 +6,7 @@
 # Usage: team-uptime run | status [--json]
 #
 # run: one round of checks, on the lease holder only: a machine that is fenced, or whose lease
-# record (~/.local/state/agent-team/lease.json, as team-lease leaves it) does not say it holds the
+# record (~/.local/state/agent-team/lease.json, as team lease leaves it) does not say it holds the
 # lease, checks nothing and exits 1 saying so ("team-uptime: <machine> does not hold the lease, so
 # it checks nothing"). One run at a time: while another holds ~/.local/state/agent-team/uptime.lock
 # it prints "another team-uptime run is checking; skipped" and exits 0. Once it holds that lock, it

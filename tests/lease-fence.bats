@@ -6,9 +6,9 @@
 # assistant's git push, team-assistant and team-current then too, a worker's git push when fenced,
 # and a worker's git push, gh and team-thread wait, and the assistant's git push and gh, while the
 # team holds offline. A call the lease decides is refused, could not decide at lease, when the
-# hook cannot read the lease: origin unreachable, no origin remote, no machine name, a lease
-# commit it cannot fetch or show, a lease it cannot judge, or, with origin naming this machine, a
-# lease record that exists but cannot be read. Every refusal ends with its checks line
+# hook cannot read the lease: origin unreachable, no origin remote, no machine name, no reading
+# from team lease status, a lease commit whose lease.json teamd could not read, a lease it cannot
+# judge, or, with origin naming this machine, a lease record that exists but cannot be read. Every refusal ends with its checks line
 # (bin/lib/guard.sh), which guard_run moves to checks. home-pc holds the lease on a bare origin;
 # laptop is the other machine.
 
@@ -19,7 +19,10 @@ setup() {
   hold_lease home-pc >/dev/null
   make_machine laptop
   state=$HOME/.local/state/agent-team
-  # Every git call goes through this wrapper, which logs each ls-remote and fetch.
+  # The take cached origin's lease in the probe; without it the hook's first call asks origin.
+  rm "$state/probe.json"
+  # Every git call, teamd's reads of origin included, goes through this wrapper, which logs each
+  # ls-remote and fetch.
   local real_git
   real_git=$(command -v git)
   cat >"$BATS_TEST_TMPDIR/stubs/git" <<EOF
@@ -96,27 +99,24 @@ age_probe() {
 @test "a reply is allowed while the lease on origin is this machine's own last write, its release included" {
   reply -0
   assert_equal "$stderr" ""
-  run -0 "$REPO_ROOT/bin/team-lease" renew
+  run -0 "$REPO_ROOT/bin/team" lease renew
   rm "$state/probe.json"
   reply -0
-  run -0 "$REPO_ROOT/bin/team-lease" release
+  run -0 "$REPO_ROOT/bin/team" lease release
   rm "$state/probe.json"
   reply -0
 }
 
 @test "a reply is blocked when the lease on origin names another holder, before any fence" {
   steal_lease laptop home-pc
-  local refs
-  refs=$(git -C "${TEAM_HOME:?}" for-each-ref)
   reply -2
-  # The new lease was fetched without moving a ref: team-lease's refs are its own.
-  assert_equal "$(git -C "${TEAM_HOME:?}" for-each-ref)" "$refs"
+  # The new lease was fetched, by team lease status.
   grep -qx fetch "$STUB_CALLS/git-net.log"
   assert_equal "$stderr" "Blocked: home-pc no longer holds the lease: origin names laptop (held, epoch 2): a machine that lost the lease posts nothing to Discord; the coordinator on the holder answers there."
   [[ ! -e $state/fenced ]]
 
   # Taken by laptop and released there: the epoch moved past this machine's.
-  on_machine laptop run -0 "$REPO_ROOT/bin/team-lease" release
+  on_machine laptop run -0 "$REPO_ROOT/bin/team" lease release
   rm "$state/probe.json"
   reply -2
   assert_contains "$stderr" "origin names laptop (released, epoch 2)"
@@ -189,6 +189,18 @@ lease_decided_refused() {
   coordinator_call -0 "team-merge T7"
 }
 
+@test "with no teamd serving the team home, a stale probe is refused, naming team lease status's reason; a fresh one still decides" {
+  teamd_test_stop
+  local reason
+  reason=$(TEAM_HOME=$TEAM_HOME "$TEAM_CLI_FOR_TESTS" lease status --json 2>&1 >/dev/null) && false
+  [[ -n $reason ]]
+  TEAM_CLI=$TEAM_CLI_FOR_TESTS lease_decided_refused "$(unread "team lease status read no lease: ${reason%%$'\n'*}")"
+  [[ ! -e $state/probe.json ]]
+  # A probe of the last minute, as teamd's watch writes, needs no answer from teamd.
+  jq -n --arg tip "$(jq -r .commit "$state/lease.json")" '{checked_at: (now | floor | todate), reachable: true, tip: $tip}' >"$state/probe.json"
+  TEAM_CLI=$TEAM_CLI_FOR_TESTS reply -0
+}
+
 @test "with no origin remote or no machine name, every call the lease decides is refused, naming the cause; it passed before" {
   git -C "${TEAM_HOME:?}" remote remove origin
   lease_decided_refused "$(unread "the team home has no origin remote" home-pc "report it as BLOCKED and do not reach it another way.")"
@@ -199,17 +211,15 @@ lease_decided_refused() {
   lease_decided_refused "$(unread "this machine has no team name" "this machine" "report it as BLOCKED and do not reach it another way.")"
 }
 
-@test "a lease commit it cannot fetch or show is refused, naming the commit; it passed before" {
-  local missing=0123456789abcdef0123456789abcdef01234567 dev
-  # Origin's tip, by a probe of the last minute, is a commit this machine does not have, and the
-  # cached probe fetches nothing.
-  jq -n --arg tip "$missing" '{checked_at: (now | floor | todate), reachable: true, tip: $tip}' >"$state/probe.json"
-  reply -2
-  assert_equal "$stderr" "$(unread "origin's lease commit 0123456789ab could not be fetched")"
-  assert_equal "$checks" "lease-fence checks: arguments, input, lease; could not decide at lease."
-  # Origin's tip is a commit with no lease.json.
+@test "a lease commit whose lease.json teamd could not read is refused, naming the commit; it passed before" {
+  local dev
+  # Origin's tip, by a probe of the last minute, is a commit whose lease teamd could not read, as
+  # one with no lease.json.
   dev=$(git -C "${TEAM_HOME:?}" rev-parse HEAD)
-  jq -n --arg tip "$dev" '{checked_at: (now | floor | todate), reachable: true, tip: $tip}' >"$state/probe.json"
+  jq -n --arg tip "$dev" '{checked_at: (now | floor | todate), reachable: true, tip: $tip, lease: null}' >"$state/probe.json"
+  reply -2
+  assert_equal "$stderr" "$(unread "origin's lease commit ${dev:0:12} holds no lease.json it can read")"
+  assert_equal "$checks" "lease-fence checks: arguments, input, lease; could not decide at lease."
   coordinator_call -2 "team-post --coordinator --file q.md"
   assert_equal "$stderr" "$(unread "origin's lease commit ${dev:0:12} holds no lease.json it can read")"
   # Asked afresh, origin's real tip is fetched and read: held.
@@ -263,7 +273,7 @@ lease_decided_refused() {
   reply -0
   coordinator_call -0 "team-merge T7"
   assistant_call -0 "git push"
-  jq -e '.reachable == true and .tip == ""' "$state/probe.json"
+  jq -e '.reachable == true and (.tip // "") == "" and .lease.state == "released"' "$state/probe.json"
 }
 
 @test "with no team home named, a call the lease decides is blocked, saying the hook cannot tell; the others are judged as ever" {
@@ -530,8 +540,8 @@ lease_decided_refused() {
   assert_equal "$(probes)" 1
 
   # laptop takes the lease: once the probe is a minute old, the writes are blocked; the rest pass.
-  run_bin -0 team-lease release
-  on_machine laptop run_bin -0 team-lease take
+  run_bin -0 team lease release
+  on_machine laptop run_bin -0 team lease take
   age_probe 61
   for command in "${writes[@]}"; do
     coordinator_call -2 "$command"
@@ -709,7 +719,7 @@ assistant_call() {
     "team-assistant note --file n.md" "/home/x/agent-team/bin/team-assistant thread 'A topic'"
     "TZ=UTC ~/agent-team/bin/team-current add --file x.md" $'team-log T7 note\nteam-current' "(team-assistant list)")
   local others=("git status" "git log --grep push" "echo team-assistant" "grep -rn 'team-current' bin"
-    "team-assistants list" "cat bin/team-current" "gh pr view 6" "team-lease status")
+    "team-assistants list" "cat bin/team-current" "gh pr view 6" "team lease status")
   for command in "${writes[@]}" "${others[@]}"; do
     assistant_call -0 "$command"
   done

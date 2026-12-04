@@ -3,10 +3,12 @@
 # TEAM_TEAMD, before teamd ledger append) and team-for-tests (as TEAM_CLI, before team status), each
 # a client of the running teamd serve of TEAM_HOME.
 #
-# Sourcing it takes $BATS_TEST_TMPDIR/stubs off PATH: the test's stubs are the script under test's,
-# never a launcher's or its service's (a stub sleep counts a landing's looks in team-land.bats, so
-# each sleep here would be one more), so the launcher's own commands, its service and the client it
-# runs all run without them.
+# Sourcing it takes $BATS_TEST_TMPDIR/stubs off PATH for the launcher's own commands and the client
+# it runs (a stub sleep counts a landing's looks in team-land.bats, so each sleep here would be one
+# more, and a stub curl would answer the readiness request), keeping the PATH it had in
+# teamd_test_path. The service runs with that PATH, stubs first, since the programs the lease runs
+# (git, gh, claude for the fence's session list and stop, systemctl for the heartbeat it disables)
+# are the test's, as they were when the scripts ran them, whichever launcher started it.
 #
 # teamd_test_start <teamd>: starts the test's own service when none answers for that home, under
 # flock on $BATS_TEST_TMPDIR/teamd-start.lock, so two clients at once start one. A service answers
@@ -27,6 +29,7 @@
 # its log's last line, and the launcher exits as it did; one that never answers is exit 75. A home
 # that cannot be resolved starts nothing, left to the client to refuse in its words.
 
+teamd_test_path=$PATH
 if [[ -n ${BATS_TEST_TMPDIR:-} ]]; then
   teamd_test_kept=()
   IFS=: read -ra teamd_test_dirs <<<"$PATH"
@@ -70,6 +73,7 @@ teamd_test_start() {
         # The braces keep 2>/dev/null to the one exec, which would otherwise hold it for the service.
         if ((fd > 2)); then { exec {fd}>&-; } 2>/dev/null || true; fi
       done
+      PATH=$teamd_test_path
       exec "${session[@]}" "$teamd" serve --idle-exit "${TEAMD_TEST_IDLE_EXIT:-10}" --no-heartbeat --no-lease-watch
     ) </dev/null >>"$log" 2>&1 &
     service=$!

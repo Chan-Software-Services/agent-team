@@ -67,10 +67,12 @@ report() {
   printf '%s\n' "$line"
 }
 
-# The first line a command wrote to stderr (in $err), without its "<script>: " prefix.
+# The first line a command wrote to stderr (in $err), without its "<script>: " prefix, the bin/team
+# launcher's "team: " among them.
 first_error() {
   local line
   line=$(grep -m1 . "$err" || true)
+  line=${line#team: }
   printf '%s\n' "${line#team-*: }"
 }
 

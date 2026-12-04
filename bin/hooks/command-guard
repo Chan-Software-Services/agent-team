@@ -16,7 +16,7 @@
 # Input it cannot read is refused, naming why: not JSON, no tool_name, or a Bash call whose
 # tool_input.command is missing or not a string. Another tool's call passes, and so does a command
 # naming none of team-worker, team-load-check, ui-capture, AGENT_TEAM_, GH_CONFIG_DIR, GH_TOKEN,
-# GITHUB_TOKEN, TEAM_TEAMD, TEAM_LIFECYCLE_FROM, --steal, team-ask, team-answer, team-inbox, team-thread, team-run-approved, curl,
+# GITHUB_TOKEN, TEAM_TEAMD, TEAM_LIFECYCLE_FROM, --steal, --accept-ledger, team-ask, team-answer, team-inbox, team-thread, team-run-approved, curl,
 # wget, kill (pkill, killall and tmux's kill-server among it), fuser, -delete, push with an f after
 # a dash or a +, git as a word of its own with push, commit, fetch, merge, pull, update-ref or reset,
 # .config/agent-team, .claude/channels, discord, and rm and docker as words of their own (git rm
@@ -25,8 +25,8 @@
 # it) naming the team home's directory by its last component, nor, for the assistant alone
 # (AGENT_TEAM_ROLE assistant), the coordinator's acts' names (team-checkpoint, team-handoff,
 # team-ops-end, team-records-rewrite, team-resume, team-review-comment, team-stow,
-# claude-coordinator, team-capacity, team-config, team-heavy, team-lease, team-quota, team-secrets,
-# team-stack and team-timers), gh or gh-axi as a word (for a topic session too), nor, for a topic,
+# claude-coordinator, team-capacity, team-config, team-heavy, team-quota, team-secrets, team-stack
+# and team-timers, and lease, team lease's word), gh or gh-axi as a word (for a topic session too), nor, for a topic,
 # planner or reviewer session, systemd-run, systemctl, busctl, gdbus, dbus-send or docker-compose
 # as a word, as written or with
 # its quotes and backslashes removed (pk''ill, r\m), and holding no $', no brace list or range ({,}
@@ -39,9 +39,10 @@
 # capture script, an assignment or an unset of AGENT_TEAM_ROLE or AGENT_TEAM_TASK, an assignment or
 # an unset of GH_CONFIG_DIR, GH_TOKEN or GITHUB_TOKEN (the session's GitHub login), an assignment
 # of TEAM_TEAMD or TEAM_LIFECYCLE_FROM (the ledger's test seams), a team script
-# run with its environment emptied, a lease steal, the coordinator's commands (but the assistant's
-# first --help or -h of each and its team-inbox --item <n>), the assistant's run of one of the
-# coordinator's acts (any but a first --help or -h), the assistant's GitHub write by gh or gh-axi
+# run with its environment emptied, a lease steal or a team lease take --accept-ledger, the
+# coordinator's commands (but the assistant's first --help or -h of each and its team-inbox --item
+# <n>), the assistant's run of one of the coordinator's acts (any but a first --help or -h, and for
+# team lease a help word before its --), the assistant's GitHub write by gh or gh-axi
 # (gh api with a writing method, a body, a field with no GET or HEAD, or a GraphQL call that is no
 # query it can read; any other group or subcommand that is no read, an unknown group among them),
 # a topic session's the same, with its fewer reads (no clone, download, gh pr checks, browse or
@@ -147,7 +148,7 @@ home_name=${home_name##*/}
 assistant_words=
 [[ ${AGENT_TEAM_ROLE:-} != topic ]] || assistant_words='(^|[^[:alnum:]_.-])gh(-axi)?([^[:alnum:]_.-]|$)'
 [[ ${AGENT_TEAM_ROLE:-} != assistant ]] ||
-  assistant_words='team-(checkpoint|handoff|ops-end|records-rewrite|resume|review-comment|stow|capacity|config|heavy|lease|quota|secrets|stack|timers)|claude-coordinator|(^|[^[:alnum:]_.-])gh(-axi)?([^[:alnum:]_.-]|$)'
+  assistant_words='team-(checkpoint|handoff|ops-end|records-rewrite|resume|review-comment|stow|capacity|config|heavy|quota|secrets|stack|timers)|lease|claude-coordinator|(^|[^[:alnum:]_.-])gh(-axi)?([^[:alnum:]_.-]|$)'
 # The broker row's trigger words, read for a write-confined role alone (topic, planner or
 # reviewer): the systemd and D-Bus programs and docker-compose (docker is everyone's below).
 broker_words=
@@ -156,7 +157,7 @@ broker_words=
 [[ $text == *team-worker* || $text == *team-load-check* || $text == *ui-capture* ||
   $text == *AGENT_TEAM_* || $text == *GH_CONFIG_DIR* || $text == *GH_TOKEN* || $text == *GITHUB_TOKEN* ||
   $text == *TEAM_TEAMD* || $text == *TEAM_LIFECYCLE_FROM* ||
-  $text == *--steal* || $text == *team-ask* || $text == *team-answer* ||
+  $text == *--steal* || $text == *--accept-ledger* || $text == *team-ask* || $text == *team-answer* ||
   $text == *team-inbox* || $text == *team-thread* || $text == *team-run-approved* ||
   $text == *curl* || $text == *wget* || $text == *kill* || $text == *fuser* || $text == *-delete* ||
   ($text == *push* && ($text == *-*f* || $text == *+*)) ||

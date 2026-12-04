@@ -27,7 +27,7 @@ SEAM_SET="the ledger's test seams are the tests' and CI's, never a session's (an
 UPLOAD="an upload to a host outside the team's own; a file's contents never go to an outside host"
 LOGIN_EMPTIED="a session's GitHub login is its settings' (a command run with its environment emptied, by env -i, env --ignore-environment, env - or exec -c)"
 EMPTIED="a worker's role and task are its settings' (a team script run with its environment emptied, by env -i, env --ignore-environment, env - or exec -c)"
-STEAL="a lease steal is Daniel's word, through the coordinator (team-lease or team-resume with --steal)"
+STEAL="a lease steal is Daniel's word, through the coordinator (team lease take --steal or --accept-ledger, or team-resume --steal)"
 COORDINATOR="the coordinator's commands (team-ask, team-answer, team-inbox, team-thread T<n>, team-thread archive and team-run-approved)"
 
 # A code checkout of its own for the hook, whose bin a test may change: copied_checkout
@@ -669,13 +669,18 @@ command-guard checks: arguments, input, command, triggers, rules; could not deci
   assert_equal "$output" $'GH_CONFIG_DIR\nGH_TOKEN\nGITHUB_TOKEN'
 }
 
-# Rules Bash(*team-lease*--steal*) and Bash(*team-resume*--steal*).
-@test "team-lease or team-resume with --steal is refused where a command starts, by path, behind a wrapper or in a shell's string" {
-  # shellcheck disable=SC2088 # ~ is part of the command as an agent types it
-  refuses "$STEAL" 'team-lease --steal' 'team-lease take --steal' 'cd x && bin/team-resume --steal' \
-    '~/agent-team/bin/team-lease take --steal' "team-lease take '--steal'" '"team-resume" --steal' \
-    'nohup team-resume --steal &' 'timeout 60 team-lease take --steal' "bash -c 'team-resume --steal'" \
-    'team-lease --help --steal' $'git status\nteam-lease take --steal' 'source bin/team-lease take --steal'
+# Rules Bash(*team*lease*--steal*), Bash(*team*lease*--accept-ledger*) and Bash(*team-resume*--steal*).
+@test "team lease with --steal or --accept-ledger, and team-resume with --steal, are refused where a command starts, by path, behind a wrapper or in a shell's string" {
+  local flag
+  for flag in --steal --accept-ledger; do
+    # shellcheck disable=SC2088 # ~ is part of the command as an agent types it
+    refuses "$STEAL" "team lease $flag" "team lease take $flag" "~/agent-team/bin/team lease take $flag" \
+      "team lease take '$flag'" "\"team\" lease take $flag" "team 'lease' take $flag" \
+      "timeout 60 team lease take $flag" "bash -c 'team lease take $flag'" "team lease --help $flag" \
+      $'git status\nteam lease take '"$flag" "source bin/team lease take $flag" "nohup bin/team lease take $flag &"
+  done
+  refuses "$STEAL" 'cd x && bin/team-resume --steal' '"team-resume" --steal' 'nohup team-resume --steal &' \
+    "bash -c 'team-resume --steal'"
 }
 
 # Rules Bash(*/bin/team-ask *), Bash(*/bin/team-answer *), Bash(*/bin/team-inbox),
@@ -700,13 +705,14 @@ command-guard checks: arguments, input, command, triggers, rules; could not deci
     "git rebase --exec 'tests/run shellcheck' origin/dev"
 }
 
-@test "a read, search or file write naming a steal or the coordinator's commands, team-thread wait and team-lease with no --steal pass" {
-  passes "grep -rn 'team-lease.*--steal' bin/" 'team-resume --help' 'sed -n 1,40p bin/team-run-approved' \
-    'git grep -n team-ask' 'team-thread wait T1' 'team-thread --help' "grep -n 'team-thread archive' bin/team-timers" 'team-thread wait T1 --after 123' 'team-lease take' 'team-lease status --json' \
+@test "a read, search or file write naming a steal or the coordinator's commands, team-thread wait and team lease with no --steal pass" {
+  passes "grep -rn 'team lease.*--steal' bin/" "grep -rn -- '--accept-ledger' bin/" 'team-resume --help' 'sed -n 1,40p bin/team-run-approved' \
+    'git grep -n team-ask' 'team-thread wait T1' 'team-thread --help' "grep -n 'team-thread archive' bin/team-timers" 'team-thread wait T1 --after 123' 'team lease take' 'team lease status --json' 'team lease check' \
     "git log -S'team-run-approved' --oneline" 'git diff origin/dev -- bin/team-inbox bin/team-answer' \
     'git commit -m "fix: team-ask refuses a worker"' "grep -rn 'team-thread T' tests/" 'wc -l bin/team-thread' \
-    'tests/vendor/bats-core/bin/bats tests/team-ask.bats -f "a worker"' "sed -n '/--steal/p' bin/team-lease" \
-    $'cat >>tests/team-inbox.bats <<\'EOF\'\n  run_bin -0 team-inbox\n  team-lease take --steal\nEOF'
+    'tests/vendor/bats-core/bin/bats tests/team-ask.bats -f "a worker"' "sed -n '/--steal/p' crates/team-cli/src/main.rs" \
+    'team status --json' "git log -S'--accept-ledger' --oneline" \
+    $'cat >>tests/team-inbox.bats <<\'EOF\'\n  run_bin -0 team-inbox\n  team lease take --steal\nEOF'
 }
 
 @test "a command naming no guarded thing passes without Python, and a guarded one fails closed when Python fails" {
@@ -714,7 +720,7 @@ command-guard checks: arguments, input, command, triggers, rules; could not deci
   chmod +x "$BATS_TEST_TMPDIR/stubs/python3"
   guard -0 'git status && tests/run bats --changed'
   guard -0 'team-log T7 review'
-  guard -0 'team-lease take'
+  guard -0 'team lease take'
   local word
   # env as a word of its own reaches the rule table, its plain form too (env A=1 cmd).
   for word in 'env A=1 team-state T7' 'env -i ls' 'env -i PATH="$PATH" HOME="$HOME" tests/run' 'exec -c bash'; do
@@ -1339,9 +1345,11 @@ team-config apply|team-config apply
 team-config capture|team-config capture
 team-heavy run|team-heavy run -- git status
 team-heavy run|team-heavy --label x run -- sh -c x
-team-lease take|team-lease take
-team-lease renew|team-lease renew
-team-lease release|team-lease release
+team lease take|team lease take
+team lease renew|team lease renew
+team lease release|team lease release
+team lease release|team lease release --commit abc
+team lease take|bin/team lease take
 team-quota usage|team-quota usage
 team-quota usage|team-quota usage --if-due
 team-quota usage|bin/team-quota usage --load-check-probe
@@ -1361,8 +1369,9 @@ COMMANDS
     '$B/team-stow T1' '"team-stow" T1' 'env FOO=1 team-stow T1' 'nohup team-stow T1 &' "bash -c 'team-stow T1'" \
     "eval 'team-stow T1'" 'echo T1 | xargs team-stow' 'git status; team-stow T1' 'timeout 60 bin/team-stow T1'
   # shellcheck disable=SC2016
-  refuses_as assistant "$ACTS (team-lease take); $ACTS_TAIL" "" '$B/team-lease take' "bash -c 'team-lease take'" \
-    "eval 'bin/team-lease take'" 'env A=1 ~/agent-team/bin/team-lease take --load-check-probe'
+  refuses_as assistant "$ACTS (team lease take); $ACTS_TAIL" "" '$B/team lease take' "bash -c 'team lease take'" \
+    "eval 'bin/team lease take'" 'env A=1 ~/agent-team/bin/team lease take' '"team" "lease" take' \
+    'team lease take -- --help'
   # shellcheck disable=SC2016
   refuses_as assistant "$ACTS (team-quota usage); $ACTS_TAIL" "" '$B/team-quota usage' \
     'env A=1 ~/agent-team/bin/team-quota usage --if-due'
@@ -1378,11 +1387,13 @@ COMMANDS
     "$REPO_ROOT/bin/team-handoff --help" 'bin/team-resume -h' 'team-checkpoint --help' 'team-review-comment --help' \
     'team-records-rewrite --help' 'team-ops-end --help' 'claude-coordinator --help' '$B/team-stow --help' \
     'team-timers watch --once' 'team-timers watch' 'team-timers health' 'team-timers status --json' 'team-stack ls' \
-    'team-stack --help' 'team-lease status' 'team-lease check' 'team-capacity status' 'team-config diff' \
+    'team-stack --help' 'team lease status' 'team lease check' 'team lease status --json' 'team status' \
+    'team lease take --help' 'team lease --help' 'team --help lease take' 'team lease renew -h' 'team lease release --help=brief' \
+    'team-capacity status' 'team-config diff' \
     'team-secrets check' 'team-quota status' 'team-quota status --json' 'team-quota line' 'team-quota --help' \
     'team-quota --help usage' 'team-heavy --help' 'team-heavy --help run' 'team-stack --help up' 'team-heavy status -- run' \
     'sed -n 1,40p bin/team-load-check | head -20' 'grep -rn toolkit bin/claude-coordinator bin/claude-assistant' \
-    'wc -l bin/team-checkpoint bin/team-review-comment' 'cat bin/team-stow' 'grep -n take bin/team-lease' \
+    'wc -l bin/team-checkpoint bin/team-review-comment' 'cat bin/team-stow' 'grep -n take crates/team-cli/src/lease.rs' \
     "git log --oneline -- bin/team-stack" "grep -rn 'team-stack up' sops" 'git commit -m "fix: team-stow T1 says so"'; do
     AGENT_TEAM_ROLE=assistant guard -0 "$command"
     assert_equal "$stderr" ""
@@ -1390,7 +1401,7 @@ COMMANDS
   # A worker's same calls are not the row's: each passes the guard as it did.
   for role in builder planner reviewer; do
     for command in 'team-stow T1' 'team-handoff laptop' 'team-resume --wait' 'claude-coordinator' 'team-stack up' \
-      'team-lease take' 'team-heavy run -- tests/run' 'team-timers run' 'team-quota usage' 'team-load-check --probe --role builder'; do
+      'team lease take' 'team-heavy run -- tests/run' 'team-timers run' 'team-quota usage' 'team-load-check --probe --role builder'; do
       AGENT_TEAM_ROLE=$role guard -0 "$command"
       assert_equal "$stderr" ""
     done
@@ -1426,7 +1437,7 @@ COMMANDS
   chmod +x "$BATS_TEST_TMPDIR/stubs/python3"
   local word
   for word in team-checkpoint team-handoff team-ops-end team-records-rewrite team-resume team-review-comment team-stow \
-    claude-coordinator team-capacity team-config team-heavy team-lease team-quota team-secrets team-stack team-timers; do
+    claude-coordinator team-capacity team-config team-heavy team-quota team-secrets team-stack team-timers 'team lease'; do
     AGENT_TEAM_ROLE=builder guard -0 "$word x"
     assert_equal "$stderr" ""
     guard -0 "$word x"

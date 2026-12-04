@@ -4,7 +4,7 @@
 # that must be durable now).
 #
 # Usage: team-checkpoint [--force] [--deadline <seconds>]
-# Refuses unless team-lease check says this machine holds the lease (exit 1), and exits 75 when
+# Refuses unless team lease check says this machine holds the lease (exit 1), and exits 75 when
 # GitHub is unreachable; either way nothing changes. Without --force, a checkpoint less than 5
 # minutes (less a minute for the timer's slack) after the last does nothing but say so.
 # First, before any worktree, commits ledger.jsonl, level.jsonl and sessions.jsonl (the
@@ -142,7 +142,7 @@ if [[ -z $force && -e $last ]]; then
 fi
 
 rc=0
-TEAM_HOME=$TEAM_HOME "$bin/team-lease" check >/dev/null {lock_fd}>&- || rc=$?
+TEAM_HOME=$TEAM_HOME "$bin/team" lease check >/dev/null {lock_fd}>&- || rc=$?
 case $rc in
   0) ;;
   75)

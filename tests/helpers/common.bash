@@ -1201,7 +1201,7 @@ make_team_home() {
 hold_lease() {
   local origin
   origin=$(make_team_home "${1:-home-pc}")
-  "$REPO_ROOT/bin/team-lease" take >/dev/null
+  "$REPO_ROOT/bin/team" lease take >/dev/null
   echo "$origin"
 }
 
@@ -1286,7 +1286,7 @@ make_machine() {
 }
 
 # Run <command...> on the machine make_machine built: with its HOME and its team home, e.g.
-# `on_machine laptop run_bin -0 team-lease take`.
+# `on_machine laptop run_bin -0 team lease take`.
 on_machine() {
   local root
   root=$BATS_TEST_TMPDIR/machines/$1
@@ -1300,7 +1300,7 @@ steal_lease() {
   local tty
   tty=$BATS_TEST_TMPDIR/steal-tty
   echo "$2" >"$tty"
-  TEAM_LEASE_TTY=$tty on_machine "$1" "$REPO_ROOT/bin/team-lease" take --steal >/dev/null
+  TEAM_LEASE_TTY=$tty on_machine "$1" "$REPO_ROOT/bin/team" lease take --steal >/dev/null
 }
 
 # The subcommands of <command>, one per line and trimmed: its parts between the ;, &, && , | and

@@ -6,9 +6,7 @@
 )]
 
 use std::collections::BTreeSet;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 use proptest::prelude::*;
 use serde_json::{Value, json};
@@ -26,12 +24,6 @@ const OTHER: &str = "mac";
 const NOW: &str = "2026-12-04T12:00:00Z";
 const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 const BASE: &[u8] = b"{\"seq\":1}\n{\"seq\":2}\n";
-
-fn repo_file(path: &str) -> String {
-    let full = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(path);
-    std::fs::read_to_string(&full)
-        .unwrap_or_else(|error| panic!("cannot read {}: {error}", full.display()))
-}
 
 fn time(text: &str) -> Time {
     Time::parse(text).unwrap_or_else(|| panic!("not a time: {text}"))
@@ -124,42 +116,6 @@ fn refusal(result: &Result<Outcome, Error>) -> (Class, String) {
         Ok(outcome) => panic!("not a refusal: {outcome:?}"),
     }
 }
-
-fn run_jq(expression: &str, input: &str) -> Option<String> {
-    let mut child = Command::new("jq")
-        .args(["-ce", expression])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("jq runs");
-    child
-        .stdin
-        .take()
-        .expect("jq's stdin")
-        .write_all(input.as_bytes())
-        .expect("jq reads");
-    let output = child.wait_with_output().expect("jq ends");
-    output.status.success().then(|| {
-        String::from_utf8_lossy(&output.stdout)
-            .trim_end()
-            .to_owned()
-    })
-}
-
-fn lease_at_expression() -> String {
-    let script = repo_file("../../bin/team-lease");
-    let start = script
-        .find("lease.json\" 2>/dev/null | jq -ce '")
-        .expect("lease_at's jq call");
-    let body = &script[start..];
-    let open = body.find('\'').expect("the expression's opening quote") + 1;
-    let close = body[open..]
-        .find("' 2>/dev/null")
-        .expect("the expression's closing quote");
-    body[open..open + close].to_owned()
-}
-
 #[test]
 fn a_lease_from_team_lease_parses_and_serializes_back_byte_for_byte() {
     let text = r#"{"holder":"box","epoch":7,"state":"held","taken_at":"2026-12-04T11:00:00Z","renewed_at":"2026-12-04T11:30:00Z","ttl_minutes":60,"stolen_from":null}"#;
@@ -177,29 +133,6 @@ fn the_released_lease_is_lease_at_s_empty_tip_shape() {
     assert_eq!(
         serde_json::to_string(&Lease::released()).expect("serializes"),
         r#"{"holder":null,"epoch":0,"state":"released","taken_at":null,"renewed_at":null,"ttl_minutes":60,"stolen_from":null}"#
-    );
-}
-
-#[test]
-fn an_anchored_lease_passes_lease_at_s_jq_validation() {
-    let expression = lease_at_expression();
-    let mut lease = held(ME, 4, 5);
-    lease.anchor = Some(Anchor::of(BASE));
-    let text = serde_json::to_string(&lease).expect("serializes");
-    let checked = run_jq(&expression, &text).expect("lease_at accepts an anchored lease");
-    let back: Lease = serde_json::from_str(&checked).expect("jq's output parses");
-    assert_eq!(back, lease);
-    assert_eq!(
-        Lease::parse(COMMIT, checked.as_bytes()).expect("parses"),
-        lease
-    );
-    assert_eq!(
-        run_jq(
-            &expression,
-            r#"{"holder":null,"epoch":1,"state":"held","taken_at":null,"renewed_at":null,"ttl_minutes":60,"stolen_from":null}"#
-        ),
-        None,
-        "the extracted expression still refuses a lease with no holder"
     );
 }
 

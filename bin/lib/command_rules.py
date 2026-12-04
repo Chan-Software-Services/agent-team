@@ -73,8 +73,10 @@ The rows, in order:
     --ignore-environment (or a prefix GNU takes), env - or exec -c, past any wrappers between or
     in a string a shell runs there: it would run with no AGENT_TEAM_ROLE, so its own role check
     would not see the worker.
-  lease-steal: team-lease or team-resume with --steal among its words before its --. Reason: a
-    lease steal is Daniel's word, through the coordinator.
+  lease-steal: team-resume with --steal among its words before its --, or team (bin/team) with
+    lease as its first word and --steal or --accept-ledger among its words before its --. Reason:
+    a lease steal, and a take on a ledger that does not extend the anchor, is Daniel's word,
+    through the coordinator.
   coordinator-commands: team-ask, team-answer, team-inbox or team-run-approved with any words or
     none, or team-thread with a task id (T and digits) or archive as its first word (team-thread
     wait T<n> passes, which each role's settings allow or deny); for the assistant alone
@@ -86,13 +88,16 @@ The rows, in order:
     heartbeat's usage reading, which no deny rule held): team-checkpoint, team-handoff,
     team-load-check, team-ops-end, team-records-rewrite, team-resume, team-review-comment, team-stow
     and claude-coordinator with any words; team-capacity install or place, team-config apply or
-    capture, team-heavy run, team-lease take, renew or release, team-quota usage, team-secrets
-    restore or save, team-stack down, seed, stop or up and team-timers disable, enable or run, any
-    of those among the words before a --; either kind passing with a first word --help or -h, which
-    the library answers before the script does anything. Reason: the coordinator's acts, which an
+    capture, team-heavy run, team-quota usage, team-secrets restore or save, team-stack down,
+    seed, stop or up and team-timers disable, enable or run, any of those among the words before a
+    --; either kind passing with a first word --help or -h, which the library answers before the
+    script does anything; and team (bin/team) with lease as its first word and take, renew or
+    release among the words after it before a --, passing with -h, --help or --help=<form> among
+    those words, which team answers before it acts. Reason: the coordinator's acts, which an
     assistant session never runs (<the act and its subcommand>); its --help and a read of its file
     pass. Each act but team-heavy run also refuses the assistant itself (assistant_refusal in
-    bin/lib/team.sh), where the walk cannot read a call.
+    bin/lib/team.sh, and team lease's own refusal in crates/team-cli), where the walk cannot read
+    a call.
   assistant-github-write, for the assistant alone: a GitHub write by gh or gh-axi, which its deny
     rules held by any gh api call with a field and any release, secret or variable call until this
     row, and the other groups' writes, many of which (gh gist create, gh workflow run) no deny
@@ -569,6 +574,15 @@ def _steal(args):
     return "--steal" in _before_end(args)
 
 
+def _team_lease_take(args):
+    """team lease's take by Daniel's word alone: --steal or --accept-ledger among its words."""
+    return args[:1] == ["lease"] and any(word in ("--steal", "--accept-ledger") for word in _before_end(args))
+
+
+def _lease_steal(command, context):
+    return _named({"team-resume"}, _steal)(command, context) or _named({"team"}, _team_lease_take)(command, context)
+
+
 def _thread(args):
     return bool(args) and (TASK_ID.fullmatch(args[0]) is not None or args[0] == "archive")
 
@@ -608,15 +622,27 @@ ASSISTANT_SUBCOMMAND_ACTS = {
     "team-capacity": ("install", "place"),
     "team-config": ("apply", "capture"),
     "team-heavy": ("run",),
-    "team-lease": ("take", "renew", "release"),
     "team-quota": ("usage",),
     "team-secrets": ("restore", "save"),
     "team-stack": ("down", "seed", "stop", "up"),
     "team-timers": ("disable", "enable", "run"),
 }
+# The team launcher's (bin/team's) acts of the coordinator, by its first word: the words after it
+# that act. team answers a help word anywhere before a -- itself, before it acts.
+ASSISTANT_TEAM_ACTS = {"lease": ("take", "renew", "release")}
 ACTS_REASON = (
     "the coordinator's acts, which an assistant session never runs ({}); its --help and a read of its file pass"
 )
+
+
+def _team_act(args):
+    """The team launcher's act among args, as "team <first word> <act>", or None: none of
+    ASSISTANT_TEAM_ACTS's, or a help word before the -- (which team answers without acting)."""
+    words = _before_end(args)
+    if any(word in HELP or word.startswith("--help=") for word in words):
+        return None
+    acting = next((word for word in words[1:] if word in ASSISTANT_TEAM_ACTS.get(words[0] if words else "", ())), None)
+    return None if acting is None else f"team {words[0]} {acting}"
 
 
 def _assistant_act(command, context):
@@ -632,6 +658,11 @@ def _assistant_act(command, context):
             continue
         if name in ASSISTANT_WHOLE_ACTS:
             return ACTS_REASON.format(name)
+        if name == "team":
+            acting = _team_act(args)
+            if acting is not None:
+                return ACTS_REASON.format(acting)
+            continue
         acting = next((word for word in _before_end(args) if word in ASSISTANT_SUBCOMMAND_ACTS.get(name, ())), None)
         if acting is not None:
             return ACTS_REASON.format(f"{name} {acting}")
@@ -1339,8 +1370,8 @@ ROWS = (
     ),
     Row(
         "lease-steal",
-        _named({"team-lease", "team-resume"}, _steal),
-        "a lease steal is Daniel's word, through the coordinator (team-lease or team-resume with --steal)",
+        _lease_steal,
+        "a lease steal is Daniel's word, through the coordinator (team lease take --steal or --accept-ledger, or team-resume --steal)",
     ),
     Row(
         "coordinator-commands",

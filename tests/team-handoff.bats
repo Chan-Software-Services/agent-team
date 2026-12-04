@@ -251,7 +251,7 @@ rm 81f08540"
   assert_equal "$(lease_json | jq -c '[.holder, .epoch, .state]')" '["home-pc",1,"released"]'
 
   # The other machine takes the lease and finds everything there.
-  on_machine laptop run -0 "$REPO_ROOT/bin/team-lease" take
+  on_machine laptop run -0 "$REPO_ROOT/bin/team" lease take
   assert_equal "$(lease_json | jq -c '[.holder, .epoch, .state]')" '["laptop",2,"held"]'
   on_machine laptop git -C "${BATS_TEST_TMPDIR:?}/machines/laptop/team" pull -q
   assert_equal "$(jq -r 'select(.event == "stowed") | .worktrees[0].head' "$BATS_TEST_TMPDIR/machines/laptop/team/ledger.jsonl")" "$head"
@@ -587,10 +587,10 @@ team-handoff: stow: T1 is not stowed, as team-stow says; fix what it names, then
   assert_equal "$(untouched_state)" "$before"
 
   # Released by hand, not by a handoff: refused.
-  run -0 "$REPO_ROOT/bin/team-lease" release
+  run -0 "$REPO_ROOT/bin/team" lease release
   run_bin -1 --separate-stderr team-handoff
   assert_contains "$stderr" "the lease is released (last held by home-pc, epoch 1)"
-  run -0 "$REPO_ROOT/bin/team-lease" take
+  run -0 "$REPO_ROOT/bin/team" lease take
 
   # Offline.
   before=$(untouched_state)

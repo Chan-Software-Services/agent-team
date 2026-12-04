@@ -74,11 +74,11 @@ module lease {
   def runsHere(m: Machine): bool = record.get(m).held and record.get(m).holder == m
 
   /// Whether a reading of origin's lease is lost for m: its record says it holds, and origin names
-  /// another holder or a higher epoch (team-lease's describe).
+  /// another holder or a higher epoch (Seen::lost in team-model's lease.rs).
   def lostOn(m: Machine, l: Lease): bool =
     runsHere(m) and (l.holder != m or l.epoch > record.get(m).epoch)
 
-  /// Whether origin's lease, read now, is m's to act under (team-lease's not_held, check).
+  /// Whether origin's lease, read now, is m's to act under (not_held and check in team-model's lease.rs).
   def heldBy(m: Machine): bool = lease.held and lease.holder == m and not(fenced.get(m))
 
   /// The probe of a reachable read.

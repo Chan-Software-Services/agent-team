@@ -631,8 +631,9 @@ stop aaaaaaaa"
 # starts, so its settings deny none.
 @test "the coordinator is denied typing a steal and a worker's command-guard refuses one, and both are denied a push to the lease ref" {
   local file command
-  for command in "team-lease take --steal" "$REPO_ROOT/bin/team-lease take --steal" \
-    "TEAM_LEASE_TTY=/tmp/x team-lease take --steal" "cd ~/agent-team && bin/team-lease take --steal"; do
+  for command in "team lease take --steal" "$REPO_ROOT/bin/team lease take --steal" \
+    "TEAM_LEASE_TTY=/tmp/x team lease take --steal" "cd ~/agent-team && bin/team lease take --steal" \
+    "team lease take --accept-ledger" "$REPO_ROOT/bin/team lease take --accept-ledger"; do
     denied_in "$REPO_ROOT/coordinator.settings.json" "$command" || { echo "coordinator.settings.json allows: $command" >&2; return 1; }
     run_bin -2 --separate-stderr hooks/command-guard <<<"$(jq -cn --arg c "$command" '{tool_name: "Bash", tool_input: {command: $c}}')"
     assert_contains "$stderr" "Blocked by command-guard: a lease steal is Daniel's word, through the coordinator"
@@ -643,7 +644,7 @@ stop aaaaaaaa"
       "git push origin lease --force-with-lease"; do
       denied_in "$file" "$command" || { echo "${file##*/} allows: $command" >&2; return 1; }
     done
-    for command in "team-lease take" "team-lease status --json" "git push origin feat/T20-lease-drill" \
+    for command in "team lease take" "team lease status --json" "git push origin feat/T20-lease-drill" \
       "git push -u origin feat/T17-portability"; do
       if denied_in "$file" "$command"; then echo "${file##*/} denies: $command" >&2; return 1; fi
     done

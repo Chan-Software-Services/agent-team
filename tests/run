@@ -68,7 +68,7 @@
 # bin/lib/platform.sh, bin/lib/ledger.jq, bin/lib/ledger-contract.json, tests/helpers/common.bash,
 # tests/run, tests/shards, tests/fixtures/ or tests/vendor/, and each file under bin/ that team.sh
 # or platform.sh reads or runs in its code ($TEAM_LIB/<file>, a bin/ script, a jq include:
-# tools.jq, tools.lock, records, guarded, team-project, team-lease and others), which every test
+# tools.jq, tools.lock, records, guarded, team-project, team and others), which every test
 # runs through. The library's and the harness's own files listed above are never followed as a
 # caller or user of a changed file, or most of bin/lib would reach the whole suite; a file the
 # library reads or runs is, like any other. A named base that is no commit is a usage error; a

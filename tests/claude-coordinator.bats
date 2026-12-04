@@ -576,11 +576,11 @@ JSON
 
 @test "with the lease held by the other machine it refuses, naming the holder and the next step" {
   make_machine laptop
-  run_bin -0 team-lease release
-  on_machine laptop run_bin -0 team-lease take
+  run_bin -0 team lease release
+  on_machine laptop run_bin -0 team lease take
   run_bin -1 --separate-stderr claude-coordinator
   assert_equal "$output" ""
-  assert_contains "$stderr" "team-lease: home-pc no longer holds the lease: laptop holds it (epoch 2"
+  assert_contains "$stderr" "home-pc no longer holds the lease: laptop holds it (epoch 2"
   assert_contains "$stderr" "claude-coordinator: laptop holds the lease: run team-resume --wait here, then hand off there once it says this machine is ready"
   assert_not_launched
   [[ ! -e $HOME/.local/state/agent-team/coordinator.settings.json ]]
@@ -589,19 +589,19 @@ JSON
 @test "with GitHub unreachable it refuses: a coordinator never starts offline" {
   git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git
   run_bin -1 --separate-stderr claude-coordinator
-  assert_contains "$stderr" "team-lease: GitHub is unreachable"
+  assert_contains "$stderr" "GitHub is unreachable"
   assert_contains "$stderr" "claude-coordinator: GitHub unreachable; a coordinator never starts offline"
   assert_not_launched
 }
 
 @test "with the lease released, or held at an epoch this machine has no record of, it refuses with the lease's reason" {
-  run_bin -0 team-lease release
+  run_bin -0 team lease release
   run_bin -1 --separate-stderr claude-coordinator
-  assert_contains "$stderr" "team-lease: the lease is released (last held by home-pc, epoch 1); take it with team-lease take"
+  assert_contains "$stderr" "the lease is released (last held by home-pc, epoch 1); take it with team lease take"
   assert_contains "$stderr" "claude-coordinator: a coordinator starts only on the machine that holds the lease"
   assert_not_launched
 
-  run_bin -0 team-lease take
+  run_bin -0 team lease take
   rm "$HOME/.local/state/agent-team/lease.json"
   run_bin -1 --separate-stderr claude-coordinator
   assert_contains "$stderr" "but this machine has no record of taking it"

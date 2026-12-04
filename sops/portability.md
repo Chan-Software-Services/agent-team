@@ -29,7 +29,7 @@ Two repositories hold the team, each checked out on every machine:
 | - | - | - |
 | Scripts, roles, settings, hooks, templates, plugins, toolkits | the code checkout (`Chan-Software-Services/agent-team`), `dev` | git, through merged PRs: `team-merge` fast-forwards the code checkout after merging its own project, and `team-resume` on the machine taking over |
 | Plans, briefs, the ledger, the registry | the team home (`Chan-Software-Services/agent-team-records`), `dev` | git |
-| The lease | the team home's origin, orphan branch `lease`, one `lease.json` | `team-lease` |
+| The lease | the team home's origin, orphan branch `lease`, one `lease.json` | `team lease` |
 | Each task's scratch (spec, tickets, notes, `handoff.md`) | `tasks/T<n>/scratch/` (`scratch-<project>/` for an added project) | `team-checkpoint`, `team-handoff`; restored by `team-open --resume` |
 | Work in flight | each project's origin: the task branch; the team home's origin: `wip/<project>/T<n>` | workers' pushes; `team-checkpoint` |
 | Claude user config (instructions, settings, skills, plugins) | `machine/claude/` | `team-config capture` (in a handoff), `team-config apply` (in a resume) |
@@ -50,9 +50,9 @@ Two repositories hold the team, each checked out on every machine:
   The epoch rises by one each time the holder changes, and is the fencing token.
 - Every change is a commit on the tip just read, pushed without force: a rejected push means another machine moved it first, so two machines racing end with one holder.
   `git log origin/lease` is its history.
-- `team-lease take` takes a released lease; one another machine holds is refused, saying fresh or stale.
+- `team lease take` takes a released lease; one another machine holds is refused, saying fresh or stale.
   Stale (not renewed for 60 minutes) changes only that message: taking it still needs `take --steal` and the holder's name typed on a terminal, which the coordinator's deny rules and the workers' `command-guard` keep every team session from doing.
-- `claude-coordinator` and `team-worker` (all but the load check's `T0`) refuse unless `team-lease check` confirms against origin that this machine holds it; offline, they refuse too.
+- `claude-coordinator` and `team-worker` (all but the load check's `T0`) refuse unless `team lease check` confirms against origin that this machine holds it; offline, they refuse too.
 - Team sessions run with `isolatePeerMachines`, so a message to a session on another machine asks first.
 
 ## The heartbeat
@@ -104,7 +104,7 @@ So a coordinator left running on a machine that lost the lease (its fence's `cla
 Like a snapshot, a salvage never goes to the project's origin, which may be public; `team-open --resume` names the same place for a branch here with commits origin's lacks.
 A worktree whose head a salvage branch holds, with nothing uncommitted, is salvaged, and neither a salvage nor a snapshot ever counts as landed for `team-close`.
 Its `salvage records` line does the same for the team home itself, as "A crash" says.
-`team-lease take` (inside `team-resume`) clears the fence.
+`team lease take` (inside `team-resume`) clears the fence.
 
 ## Offline
 

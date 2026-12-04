@@ -433,11 +433,12 @@ Only in $TEAM_HOME.pre-rewrite/tasks/T1: old.git"
 }
 
 @test "stale lease: laptop takes it only once it is stale and with --steal; home-pc's next heartbeat fences it, and its hook blocks a reply and a push" {
-  on_machine laptop run_bin -1 --separate-stderr team-lease take
+  # A fresh lease is a conflict (75), to retry once the holder releases; a stale one is refused (1).
+  on_machine laptop run_bin -75 --separate-stderr team lease take
   assert_contains "$stderr" "the lease is held by home-pc (epoch 1), fresh: renewed 0 minutes ago"
 
   age_lease 61
-  on_machine laptop run_bin -1 --separate-stderr team-lease take
+  on_machine laptop run_bin -1 --separate-stderr team lease take
   assert_contains "$stderr" "the lease is held by home-pc (epoch 1), stale: renewed 61 minutes ago"
   assert_equal "$(lease_json | jq -c '[.holder, .epoch]')" '["home-pc",1]'
 

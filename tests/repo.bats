@@ -664,7 +664,7 @@ MACHINE_DOCS=(README.md SETUP.md sops/machine-setup.md sops/portability.md)
 @test "the machine docs name only commands in bin/, with options and subcommands their --help knows" {
   local doc span cmd i found=0 missing=() words
   for doc in "${MACHINE_DOCS[@]}"; do
-    # Each code span's team command and what follows it: `~/agent-team/bin/team-lease take --steal`.
+    # Each code span's team command and what follows it: `~/agent-team/bin/team-resume --steal`.
     while IFS= read -r span; do
       found=$((found + 1))
       read -ra words <<<"$span"
@@ -3419,7 +3419,7 @@ changed_rebase() {
   ln "$(shared changed-records <<<$'#!/usr/bin/env bash\nsource "$(dirname "$0")/lib/team.sh"\ncommit_records x')" "$copy/bin/team-zzrecords"
   echo '@test "team-zzrecords" { true; }' >"$copy/tests/team-zzrecords.bats"
   changed_rebase "$copy"
-  for path in bin/lib/team.sh bin/lib/tools.jq bin/lib/tools.lock bin/lib/records bin/lib/guarded bin/team-project bin/team-lease; do
+  for path in bin/lib/team.sh bin/lib/tools.jq bin/lib/tools.lock bin/lib/records bin/lib/guarded bin/team-project bin/team; do
     cp --remove-destination "$REPO_ROOT/$path" "$copy/$path"
     echo '# changed' >>"$copy/$path"
     run -0 --separate-stderr "$copy/tests/run" bats --changed base --list
@@ -3434,14 +3434,14 @@ changed_rebase() {
   local copy=$BATS_TEST_TMPDIR/copy
   unset TEAM_HOME
   changed_checkout "$copy"
-  cp --remove-destination "$REPO_ROOT/bin/team-lease" "$copy/bin/team-lease"
-  echo '"$(dirname "$0")/team-zzalpha"' >>"$copy/bin/team-lease"
-  echo '@test "the lease" { true; }' >"$copy/tests/team-lease.bats"
+  cp --remove-destination "$REPO_ROOT/bin/team-level" "$copy/bin/team-level"
+  echo '"$(dirname "$0")/team-zzalpha"' >>"$copy/bin/team-level"
+  echo '@test "the level" { true; }' >"$copy/tests/team-level.bats"
   changed_rebase "$copy"
   rm "$copy/bin/team-zzalpha"
   printf '#!/usr/bin/env bash\necho alpha again\n' >"$copy/bin/team-zzalpha"
   run -0 --separate-stderr "$copy/tests/run" bats --changed base --list
-  assert_equal "$output" $'tests/coordinator-manual.bats\ntests/names-alpha.bats\ntests/repo.bats\ntests/team-lease.bats\ntests/team-zzalpha.bats\ntests/team-zzbeta.bats'
+  assert_equal "$output" $'tests/coordinator-manual.bats\ntests/names-alpha.bats\ntests/repo.bats\ntests/team-level.bats\ntests/team-zzalpha.bats\ntests/team-zzbeta.bats'
 }
 
 # A doctor check reaches what bin/team-doctor reaches: the bats files naming team-doctor, beyond
