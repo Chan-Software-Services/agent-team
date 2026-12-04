@@ -1,6 +1,5 @@
 #![forbid(unsafe_code)]
 
-mod api;
 mod client;
 mod serve;
 mod session;

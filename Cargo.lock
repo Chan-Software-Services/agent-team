@@ -1056,6 +1056,7 @@ dependencies = [
  "team-platform-linux",
  "team-platform-macos",
  "team-vcs",
+ "tempfile",
  "tokio",
  "tracing",
  "tracing-appender",

@@ -568,6 +568,13 @@
             "null"
           ],
           "default": null
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
         }
       },
       "required": [

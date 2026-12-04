@@ -170,6 +170,8 @@ pub struct LeaseAnswer {
     pub text: String,
     #[serde(default)]
     pub holder: Option<String>,
+    #[serde(default)]
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

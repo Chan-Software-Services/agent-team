@@ -109,6 +109,15 @@ fn each_request_and_answer_names_its_type_and_every_named_type_is_defined() {
             .map(|properties| properties.keys().cloned().collect::<Vec<_>>()),
         Some(vec!["steal".to_owned(), "accept_ledger".to_owned()])
     );
+    assert_eq!(
+        keys(&schema["$defs"]["LeaseAccept"]["properties"]),
+        ["lines"]
+    );
+    assert_eq!(schema["$defs"]["LeaseAccept"].get("required"), None);
+    assert_eq!(
+        schema["$defs"]["LeaseAnswer"]["properties"]["warnings"]["type"],
+        json!("array")
+    );
     assert_eq!(schema["error"], json!({"$ref": "#/$defs/ErrorEnvelope"}));
     let text = api_schema_json();
     for name in keys(&schema["$defs"]) {

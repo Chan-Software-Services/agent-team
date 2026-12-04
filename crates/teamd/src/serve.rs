@@ -6,16 +6,17 @@ use std::process;
 use std::sync::Arc;
 use std::time::Duration;
 
-use team_api::wire::{ReplayStatus, ScheduleStatus, canonical_home, socket_path};
+use harness_claude_code::verbs::ClaudeCode;
+use team_api::wire::{ScheduleStatus, canonical_home, socket_path};
 use team_clock::{Clock, SystemClock};
+use team_core::lease::Ports;
 use team_core::replay::Machine;
-use team_core::writer::{Answer, Request, Writer};
+use team_core::writer::Writer;
 use team_core::{effects, ledger, replay};
 use team_model::error::{Class, Error, FileAction, Reason};
-use team_platform::socket::Hangup;
 use team_platform::{LockGuard, Platform};
 use tokio::signal::unix::{SignalKind, signal};
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 use tracing::Level;
@@ -25,12 +26,13 @@ use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{Layer, fmt};
 
-use crate::api::{self, Activity, Identity, Shared};
-use crate::{Streams, json_line, own_uid, say};
+use teamd::api::{self, Activity, Identity, Job, Shared, SharedPlatform, Snapshot};
+use teamd::lease::{LeasePorts, LeaseService, PortsFactory};
 use teamd::schedule::Scheduler;
 use teamd::service;
+use vcs_github::gh::GitHub;
 
-pub type SharedPlatform = Arc<dyn Platform + Send + Sync>;
+use crate::{Streams, json_line, own_uid, say, session, vcs};
 
 const LOG_DIRECTORY: &str = "teamd";
 const LOG_PREFIX: &str = "teamd.log";
@@ -39,40 +41,6 @@ const FILE_ONLY: &str = "teamd::file_only";
 const QUEUED_APPENDS: usize = 64;
 const ACCEPT_RETRY: Duration = Duration::from_millis(100);
 const DRAIN: Duration = Duration::from_secs(5);
-
-#[derive(Debug)]
-pub enum Job {
-    Append(
-        Request,
-        Option<Arc<Hangup>>,
-        oneshot::Sender<Result<Answer, Error>>,
-    ),
-    Stop,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Snapshot {
-    pub lines: u64,
-    pub chain_head: Option<String>,
-    pub replay: ReplayStatus,
-    pub standing: u64,
-}
-
-impl Snapshot {
-    fn of(writer: &Writer) -> Snapshot {
-        let replay = writer.replay();
-        Snapshot {
-            lines: replay.report.total,
-            chain_head: replay.chain_head().map(str::to_owned),
-            replay: ReplayStatus {
-                total: replay.report.total,
-                bad: replay.report.bad_lines(),
-                versions: replay.report.versions.clone(),
-            },
-            standing: replay.effects.interrupted().len() as u64,
-        }
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Serving {
@@ -148,9 +116,15 @@ async fn listen(
         log_schedule(scheduler.start(platform.as_ref(), SystemClock.now()));
     }
     let (scheduled, schedule) = watch::channel(schedule_status(scheduler.as_ref()));
+    let lease = LeaseService::new(
+        real_ports(Arc::clone(&platform)),
+        home.to_path_buf(),
+        service::code_dir(),
+    );
     let shared = Arc::new(Shared {
         platform,
         identity,
+        lease,
         jobs: jobs.clone(),
         snapshot,
         schedule,
@@ -392,5 +366,32 @@ fn unavailable(action: FileAction, path: &Path, error: &io::Error) -> Error {
         action,
         path: path.to_path_buf(),
         cause: error.to_string(),
+    })
+}
+
+struct RealPorts {
+    platform: SharedPlatform,
+    github: GitHub,
+    harness: ClaudeCode,
+}
+
+impl LeasePorts for RealPorts {
+    fn ports(&self) -> Ports<'_> {
+        Ports {
+            platform: self.platform.as_ref(),
+            vcs: &self.github,
+            clock: &SystemClock,
+            harness: &self.harness,
+        }
+    }
+}
+
+fn real_ports(platform: SharedPlatform) -> PortsFactory {
+    Arc::new(move || {
+        Ok(Box::new(RealPorts {
+            github: vcs::github(Arc::clone(&platform))?,
+            harness: session::adapter(std::env::consts::OS)?,
+            platform: Arc::clone(&platform),
+        }) as Box<dyn LeasePorts>)
     })
 }
