@@ -384,3 +384,35 @@ fn the_notices_found_are_the_verdicts_in_every_known_worktree_s_outbox() {
     assert!(found[1].text.ends_with(notice::REFUSED));
     assert!(found.iter().all(|notice| notice.task == "T7"));
 }
+
+#[test]
+fn a_reused_worktree_s_notice_is_under_the_report_s_task_not_the_first_launch_s() {
+    let root = tempfile::tempdir().unwrap();
+    let worktree = root.path().join("pool-3");
+    let report = report(Body::Failed(Failed {
+        why: "w".to_owned(),
+    }));
+    write_verdict(
+        &team_model::report::outbox(&worktree),
+        &report,
+        &recorded(&task(), ID, Vec::new()),
+    );
+    let older = TaskSession {
+        task: TaskId::new("T6").unwrap(),
+        ..session(worktree.to_str().unwrap(), SessionLife::Ended)
+    };
+    let unread = "20261202T213400Z-000002";
+    fs::write(
+        verdict_path(&team_model::report::outbox(&worktree), unread),
+        serde_json::to_vec(&refused("", unread, vec!["bad".to_owned()])).unwrap(),
+    )
+    .unwrap();
+    let sessions = [
+        older,
+        session(worktree.to_str().unwrap(), SessionLife::Launched),
+    ];
+    let found = notice::found_in(&sessions);
+    assert_eq!(found.len(), 2);
+    assert!(found.iter().all(|notice| notice.task == "T7"), "{found:?}");
+    assert!(found[0].text.starts_with("T7 report "), "{}", found[0].text);
+}

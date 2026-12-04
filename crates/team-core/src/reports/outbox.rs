@@ -69,6 +69,13 @@ pub fn next(task: &str, id: &str) -> String {
     }
 }
 
+/// The task a verdict was handled under, which `next` wrote into its command.
+#[must_use]
+pub fn task_of(verdict: &Verdict) -> Option<TaskId> {
+    let word = verdict.next.strip_prefix("team-next ")?.split(' ').next()?;
+    TaskId::new(word).ok()
+}
+
 #[must_use]
 pub fn recorded(task: &TaskId, id: &str, events: Vec<Value>) -> Verdict {
     Verdict {

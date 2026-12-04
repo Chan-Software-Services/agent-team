@@ -7,6 +7,7 @@ use team_model::report::{
 };
 use team_model::session::TaskSession;
 
+use crate::reports::outbox;
 use crate::sessions::COORDINATOR;
 
 pub const EFFECT: &str = "session-send";
@@ -140,7 +141,9 @@ pub fn found(outbox: &Path, task: &str) -> Vec<Notice> {
             let report: Option<Report> = fs::read(report_path(outbox, id))
                 .ok()
                 .and_then(|bytes| serde_json::from_slice(&bytes).ok());
-            Some(Notice::of(task, report.as_ref(), &verdict))
+            let task = outbox::task_of(&verdict)
+                .map_or_else(|| task.to_owned(), |task| task.as_str().to_owned());
+            Some(Notice::of(&task, report.as_ref(), &verdict))
         })
         .collect()
 }
@@ -154,9 +157,13 @@ pub fn found_in(sessions: &[TaskSession]) -> Vec<Notice> {
             continue;
         }
         seen.push(&session.worktree);
+        let latest = sessions
+            .iter()
+            .rfind(|later| later.worktree == session.worktree)
+            .unwrap_or(session);
         notices.extend(found(
             &report::outbox(Path::new(&session.worktree)),
-            session.task.as_str(),
+            latest.task.as_str(),
         ));
     }
     notices
