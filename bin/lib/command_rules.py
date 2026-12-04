@@ -367,6 +367,14 @@ class Context:
         return decodes_sent(self.text)
 
     @functools.cached_property
+    def decoder_walked(self):
+        """Whether the decoder decodes_sent names is a head of a command of the call's walk."""
+        sent = self.decodes_sent
+        return sent is not None and any(
+            tuple(head) == sent[0] for found in call_commands(self.text) for head in heads(found)
+        )
+
+    @functools.cached_property
     def cwd(self):
         cwd = self.call.get("cwd")
         return os.path.realpath(cwd) if isinstance(cwd, str) and cwd else None
@@ -1339,22 +1347,23 @@ def decodes_sent(text):
 
 
 def _sent(text):
-    """decodes_sent's reading of one text. It reads the text, then each command
-    string the walk reads in it or in each code part call_commands walks, then those code parts (a
-    heredoc's body a shell or a substitution reads among them). A pipeline segment one of whose commands,
-    as the walk reads them (in a group, a compound command, a string it runs or a find -exec too),
-    is a decoder (_decoder) by any of its heads sends its output to a function when it defines one,
-    whose caller may send it anywhere; to a substitution or a coproc when any text read holds a
-    >(...) or the word coproc anywhere (HOLDERS), which an exec's redirection, a descriptor or a
-    coproc's pipe may lead its output into; to a substitution when its pipeline stands in one
-    (_substituted); else to each later segment of its pipeline that is no plain reader
-    (_plain_reader). A decoder's output to a file, to the call's own output or into a plain reader
-    is not sent on, outside a function's definition or a substitution, in a call with no >(...) or
-    coproc."""
+    """decodes_sent's reading of one text. It reads the text, then each command string the walk
+    reads in it or in each code part call_commands walks, then those code parts (a heredoc's body a
+    shell or a substitution reads among them). A pipeline segment one of whose commands, as the
+    walk reads them (in a group, a compound command, a string it runs or a find -exec too), is a
+    decoder (_decoder) by any of its heads sends its output to a function when it defines one,
+    whose caller may send it anywhere; to a substitution or a coproc when any text read, or the
+    text with each backslash-newline dropped, holds a >(...) or the word coproc anywhere (HOLDERS),
+    which an exec's redirection, a descriptor or a coproc's pipe may lead its output into; to a
+    substitution when its pipeline stands in one (_substituted); else to each later segment of its
+    pipeline that is no plain reader (_plain_reader). A decoder's output to a file, to the call's
+    own output or into a plain reader is not sent on, outside a function's definition or a
+    substitution, in a call with no >(...) or coproc."""
     roots = [text] + [blank_heredocs(part) for part in code_parts(text)]
     strings = [place.text for root in roots for at in places(root).values() for place in at]
     texts = list(dict.fromkeys(roots[:1] + strings + roots[1:]))
-    held = next((where for holder, where in HOLDERS if any(holder.search(t) for t in texts)), None)
+    searched = texts + [text.replace("\\\n", "")]
+    held = next((where for holder, where in HOLDERS if any(holder.search(t) for t in searched)), None)
     for walked in texts:
         reading = read_command(walked)
         bodies = {h.body[0]: h.end for h in reading.heredocs}
@@ -1387,11 +1396,14 @@ def _sent(text):
 
 def _decode_unread(command, context):
     """For every session but the assistant, a decoder whose output the call sends on (decodes_sent):
-    its reason."""
+    its reason, on the command whose head it is, or on any command when it heads none of the call's
+    walk (one only the reading with each backslash-newline dropped finds), so the first refuses."""
     if context is None or context.role == "assistant":
         return False
     sent = context.decodes_sent
-    if sent is None or not any(tuple(head) == sent[0] for head in heads(command)):
+    if sent is None:
+        return False
+    if context.decoder_walked and not any(tuple(head) == sent[0] for head in heads(command)):
         return False
     return DECODE_REASON.format(_quoted(sent[0]), sent[1])
 

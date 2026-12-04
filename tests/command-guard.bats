@@ -542,6 +542,12 @@ decoded() {
     [$'bash <\\\n(echo '"$status"' | base64 -d)']="base64 -d|a substitution"
     [$'x=$\\\n(base64 -d f.b64)']="base64 -d f.b64|a substitution"
     [$'f(\\\n){ base64 -d f.b64; }; f | bash']="base64 -d f.b64|a function"
+    # A split one the call as written reads as no command at all, in double quotes or a heredoc's body.
+    [$'x="$\\\n(echo '"$status"' | base64 -d)"; eval "$x"']="base64 -d|a substitution"
+    [$'echo "$\\\n(base64 -d f.b64)"']="base64 -d f.b64|a substitution"
+    [$'cat <<EOF\n$\\\n(base64 -d f.b64)\nEOF']="base64 -d f.b64|a substitution"
+    # A split >( after a comment ending in a backslash, which joins the next line into the comment.
+    [$'# x \\\nexec > >\\\n(bash); echo '"$status"' | base64 -d']="base64 -d|a substitution"
   )
   for command in "${!refused[@]}"; do
     refuses_as builder "$(decoded "${refused[$command]%%|*}" "${refused[$command]#*|}")" "$DECODE_WAY" "$command"
