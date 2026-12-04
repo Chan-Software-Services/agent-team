@@ -119,7 +119,10 @@ pub enum Reason {
         id: String,
         message: String,
     },
-    SocketPathTooLong(PathBuf),
+    SocketPathTooLong {
+        path: PathBuf,
+        limit: usize,
+    },
     SocketServed(PathBuf),
     PeerUnreadable(String),
     NoSuchRoute {
@@ -148,6 +151,7 @@ pub enum Reason {
         cause: String,
     },
     UnitPathUnwritable(PathBuf),
+    PlistUnwritable(String),
     InvalidVariableName(String),
     PromptAfterManyValuedOption,
     LaunchDirectoryMissing(PathBuf),
@@ -269,7 +273,7 @@ impl Reason {
             Reason::TeamdUnreachable { .. } => "teamd_unreachable",
             Reason::TeamdAnswerUnreadable { .. } => "teamd_answer_unreadable",
             Reason::Remote { id, .. } => id,
-            Reason::SocketPathTooLong(..) => "socket_path_too_long",
+            Reason::SocketPathTooLong { .. } => "socket_path_too_long",
             Reason::SocketServed(..) => "socket_served",
             Reason::PeerUnreadable(..) => "peer_unreadable",
             Reason::NoSuchRoute { .. } => "no_such_route",
@@ -282,6 +286,7 @@ impl Reason {
             Reason::ServiceNotInstalled(..) => "service_not_installed",
             Reason::ServiceCommandFailed { .. } => "service_command_failed",
             Reason::UnitPathUnwritable(..) => "unit_path_unwritable",
+            Reason::PlistUnwritable(..) => "plist_unwritable",
             Reason::InvalidVariableName(..) => "invalid_variable_name",
             Reason::PromptAfterManyValuedOption => "prompt_after_many_valued_option",
             Reason::LaunchDirectoryMissing(..) => "launch_directory_missing",
@@ -502,9 +507,9 @@ impl fmt::Display for Reason {
                 socket.display()
             ),
             Reason::Remote { message, .. } => formatter.write_str(message),
-            Reason::SocketPathTooLong(path) => write!(
+            Reason::SocketPathTooLong { path, limit } => write!(
                 formatter,
-                "the socket path {} is longer than a Unix socket takes (107 bytes)",
+                "the socket path {} is longer than a Unix socket takes ({limit} bytes)",
                 path.display()
             ),
             Reason::SocketServed(path) => write!(
@@ -554,6 +559,10 @@ impl fmt::Display for Reason {
                 formatter,
                 "the path {} cannot go in a unit file, which takes an absolute UTF-8 path with no control character and no trailing space or backslash",
                 path.display()
+            ),
+            Reason::PlistUnwritable(text) => write!(
+                formatter,
+                "{text:?} cannot go in a launchd plist, which takes UTF-8 text with no control character but a tab or a newline, and an absolute path for the program and the working directory"
             ),
             Reason::InvalidVariableName(name) => write!(
                 formatter,
@@ -967,8 +976,11 @@ mod tests {
                 "words a newer teamd says",
             ),
             (
-                Reason::SocketPathTooLong(PathBuf::from("/run/user/1000/agent-team/teamd.sock")),
-                "the socket path /run/user/1000/agent-team/teamd.sock is longer than a Unix socket takes (107 bytes)",
+                Reason::SocketPathTooLong {
+                    path: PathBuf::from("/run/user/1000/agent-team/teamd.sock"),
+                    limit: 103,
+                },
+                "the socket path /run/user/1000/agent-team/teamd.sock is longer than a Unix socket takes (103 bytes)",
             ),
             (
                 Reason::SocketServed(PathBuf::from("/run/user/1000/agent-team/teamd.sock")),
@@ -1033,6 +1045,10 @@ mod tests {
             (
                 Reason::UnitPathUnwritable(PathBuf::from("opt/teamd")),
                 "the path opt/teamd cannot go in a unit file, which takes an absolute UTF-8 path with no control character and no trailing space or backslash",
+            ),
+            (
+                Reason::PlistUnwritable("a\rb".to_owned()),
+                "\"a\\rb\" cannot go in a launchd plist, which takes UTF-8 text with no control character but a tab or a newline, and an absolute path for the program and the working directory",
             ),
             (
                 Reason::InvalidVariableName("TEAM-HOME".to_owned()),

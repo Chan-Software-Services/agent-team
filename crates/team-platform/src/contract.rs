@@ -18,7 +18,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use team_model::error::{Class, Error, FileAction, Reason};
 use tempfile::TempDir;
 
-use crate::socket::SOCKET_PATH_MAX;
 use crate::watch::DEFAULT_INTERVAL;
 use crate::{
     AFTER_TERMINATE, Capabilities, Environment, Platform, ProcessSpec, ServiceSpec, ServiceStatus,
@@ -156,8 +155,8 @@ macro_rules! contract_suite {
         }
 
         #[test]
-        fn a_socket_path_past_107_bytes_is_refused() {
-            $crate::contract::a_socket_path_past_107_bytes_is_refused::<$subject>();
+        fn a_socket_path_past_the_limit_is_refused() {
+            $crate::contract::a_socket_path_past_the_limit_is_refused::<$subject>();
         }
 
         #[test]
@@ -858,24 +857,35 @@ pub fn the_socket_names_its_peers_uid_and_pid<S: Subject>() {
     });
 }
 
-pub fn a_socket_path_past_107_bytes_is_refused<S: Subject>() {
+pub fn a_socket_path_past_the_limit_is_refused<S: Subject>() {
     let root = root();
     let subject = platform::<S>(root.path());
+    let limit = subject.socket_path_max();
     let base = root.path().join("s");
-    let padding = (SOCKET_PATH_MAX + 1).saturating_sub(base.as_os_str().len());
+    let padding = (limit + 1).saturating_sub(base.as_os_str().len());
     let path = PathBuf::from(format!("{}{}", base.display(), "x".repeat(padding)));
-    assert_eq!(path.as_os_str().len(), SOCKET_PATH_MAX + 1);
+    assert_eq!(path.as_os_str().len(), limit + 1);
     let refused = subject.listen(&path).expect_err("a long path is refused");
     assert_eq!(refused.class, Class::Unavailable);
-    assert_eq!(refused.reason, Reason::SocketPathTooLong(path.clone()));
+    assert_eq!(
+        refused.reason,
+        Reason::SocketPathTooLong {
+            path: path.clone(),
+            limit
+        }
+    );
     assert_eq!(
         refused.to_string(),
         format!(
-            "the socket path {} is longer than a Unix socket takes (107 bytes)",
+            "the socket path {} is longer than a Unix socket takes ({limit} bytes)",
             path.display()
         )
     );
     assert!(!path.exists(), "nothing is bound");
+    let fits = PathBuf::from(format!("{}{}", base.display(), "y".repeat(padding - 1)));
+    assert_eq!(fits.as_os_str().len(), limit);
+    let listener = subject.listen(&fits).expect("a path at the limit is bound");
+    assert_eq!(listener.path(), fits);
 }
 
 pub fn a_stale_socket_is_replaced_and_a_served_one_refused<S: Subject>() {
@@ -1026,6 +1036,7 @@ pub fn an_installed_service_reads_back<S: Subject>() {
         subject.service_environment(&name).expect("the environment"),
         None
     );
+    let before = SystemTime::now() - Duration::from_secs(2);
     subject.service_install(&spec).expect("the install");
     let installed = Installed {
         platform: &subject,
@@ -1042,14 +1053,10 @@ pub fn an_installed_service_reads_back<S: Subject>() {
     };
     assert!(!subject.service_matches(&changed).expect("the match"));
     let status = subject.service_status(&name).expect("the status");
-    assert_eq!(
-        status,
-        ServiceStatus {
-            installed: true,
-            ..ServiceStatus::NOT_INSTALLED
-        }
+    assert!(
+        status.installed && status.active == status.main_pid.is_some(),
+        "an install may start the service, as launchd's RunAtLoad does: {status:?}"
     );
-    let before = SystemTime::now() - Duration::from_secs(2);
     subject.service_start(&name).expect("the start");
     let started = subject.service_status(&name).expect("the status");
     assert!(started.installed && started.active, "{started:?}");
