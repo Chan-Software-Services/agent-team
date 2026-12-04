@@ -1,171 +1,197 @@
-# The seconds each bats file took on Linux in CI run 45589961652 (head 66ecd5b, 2026-11-25T09:55:08Z),
-# and on macOS as the timings before it had them, since CI runs no macOS job; tests/shards update rewrites it.
+# The seconds each bats file took on Linux in CI run 47236479309 (head 256d852, 2026-12-04T00:28:19Z),
+# and on macOS as the timings before it had them, since CI runs no bats on macOS; tests/shards update rewrites it.
 file	linux	macos
-tests/assistant-acts.bats	10	
+tests/assistant-acts.bats	13	
 tests/assistant-digest.bats	4	
-tests/assistant-discord-guard.bats	4	
-tests/assistant-stop.bats	8	
+tests/assistant-discord-guard.bats	7	
+tests/assistant-skills.bats	2	
+tests/assistant-stop.bats	10	
 tests/axi-banner.bats	1	3
-tests/bootstrap-drill.bats	1	
-tests/chrome.bats	0	
-tests/claude-assistant-read.bats	24	
-tests/claude-assistant.bats	42	
-tests/claude-coordinator.bats	29	40
-tests/command-guard-delete.bats	137	
-tests/command-guard-kill.bats	58	
-tests/command-guard.bats	308	
-tests/command-text.bats	25	
+tests/bootstrap-drill.bats	2	
+tests/chrome.bats	1	
+tests/claude-assistant-read.bats	41	
+tests/claude-assistant.bats	41	
+tests/claude-coordinator.bats	69	40
+tests/codegraph-sync.bats	3	
+tests/command-guard-broker.bats	336	
+tests/command-guard-delete.bats	248	
+tests/command-guard-kill.bats	98	
+tests/command-guard.bats	840	
+tests/command-text.bats	23	
 tests/compact-hold.bats	9	
-tests/compaction-drill.bats	146	51
-tests/confine.bats	19	
-tests/coordinator-manual.bats	12	18
-tests/data-check.bats	2	6
-tests/denial-log.bats	11	8
-tests/drill.bats	170	100
-tests/gate-config.bats	1	4
+tests/compaction-drill.bats	199	51
+tests/confine.bats	41	
+tests/content-scan.bats	23	
+tests/coordinator-manual.bats	20	18
+tests/crate-rules.bats	1	
+tests/data-check.bats	4	6
+tests/denial-log.bats	8	8
+tests/drill.bats	161	100
+tests/fold-check.bats	3	
+tests/gate-config.bats	2	4
 tests/gate-rules.bats	0	
-tests/github-api.bats	11	
-tests/github-login.bats	3	
-tests/guard-corpus.bats	318	
-tests/harness.bats	1	3
-tests/lease-fence.bats	87	55
-tests/ledger.bats	37	9
-tests/lifecycle.bats	38	
-tests/machine.bats	5	7
-tests/merge-authority.bats	264	
-tests/merge-queue-drill.bats	12	
-tests/opencode-gate.bats	16	1
-tests/ops-log.bats	3	5
-tests/outbound.bats	25	
+tests/github-api.bats	9	
+tests/github-login.bats	6	
+tests/guard-corpus.bats	457	
+tests/guard-injection.bats	502	
+tests/harness.bats	2	3
+tests/lease-fence.bats	101	55
+tests/ledger-relay.bats	19	
+tests/ledger.bats	39	9
+tests/lifecycle.bats	28	
+tests/machine.bats	9	7
+tests/merge-authority.bats	319	
+tests/merge-queue-drill.bats	17	
+tests/opencode-gate.bats	14	1
+tests/ops-log.bats	6	5
+tests/outbound.bats	19	
 tests/platform.bats	2	10
-tests/pre-commit.bats	2	9
+tests/playwright-deps.bats	13	
+tests/pre-commit.bats	4	9
 tests/pre-push.bats	4	9
-tests/records-pre-commit.bats	4	2
-tests/repo-moves.bats	9	
-tests/repo.bats	180	137
-tests/scratch-only-edits-follow.bats	30	74
-tests/scratch-only-edits-grammar.bats	52	116
-tests/scratch-only-edits.bats	20	29
+tests/records-pre-commit.bats	5	2
+tests/repo-moves.bats	11	
+tests/repo.bats	254	137
+tests/review-app-repos.bats	10	
+tests/rust-core-doc.bats	1	
+tests/rust-tree-rules.bats	1	
+tests/scratch-only-edits-follow.bats	39	74
+tests/scratch-only-edits-grammar.bats	95	116
+tests/scratch-only-edits.bats	31	29
 tests/servers-install.bats	1	1
-tests/session-digest.bats	39	18
-tests/session-records-guard-bash.bats	25	
-tests/session-records-guard.bats	136	
-tests/stop-sweep.bats	9	5
-tests/task-life.bats	213	98
-tests/team-answer.bats	117	25
-tests/team-ask.bats	25	12
+tests/session-digest.bats	47	18
+tests/session-records-guard-bash.bats	42	
+tests/session-records-guard.bats	116	
+tests/stop-sweep.bats	8	5
+tests/task-life.bats	156	98
+tests/team-answer.bats	99	25
+tests/team-ask.bats	32	12
 tests/team-assistant-topics.bats	3	
-tests/team-assistant.bats	15	
-tests/team-bootstrap-daniel.bats	175	190
-tests/team-bootstrap-stages.bats	376	220
-tests/team-bootstrap.bats	118	172
-tests/team-brief-review-facts.bats	37	
-tests/team-brief.bats	373	118
+tests/team-assistant.bats	22	
+tests/team-bootstrap-daniel.bats	268	190
+tests/team-bootstrap-stages.bats	460	220
+tests/team-bootstrap.bats	138	172
+tests/team-brief-review-facts.bats	44	
+tests/team-brief.bats	361	118
 tests/team-capacity-quota.bats	3	
-tests/team-capacity.bats	143	73
-tests/team-catch-up.bats	88	34
-tests/team-checkpoint.bats	200	93
-tests/team-checks.bats	21	15
-tests/team-ci-run.bats	47	
-tests/team-ci-wait.bats	827	98
-tests/team-clean-messages.bats	28	28
-tests/team-close.bats	436	167
-tests/team-config-memory.bats	14	32
-tests/team-config.bats	5	22
-tests/team-current.bats	28	20
-tests/team-doctor-confine.bats	18	
-tests/team-doctor-drills.bats	9	
-tests/team-doctor-home-login.bats	8	
-tests/team-doctor-lease.bats	55	48
-tests/team-doctor-memory-index.bats	14	
-tests/team-doctor-models.bats	8	
-tests/team-doctor-projects.bats	196	197
-tests/team-doctor-quota.bats	10	
-tests/team-doctor-resources.bats	36	86
-tests/team-doctor-services.bats	112	130
+tests/team-capacity.bats	263	73
+tests/team-catch-up.bats	86	34
+tests/team-checkpoint.bats	221	93
+tests/team-checks.bats	36	15
+tests/team-ci-run.bats	67	
+tests/team-ci-wait.bats	982	98
+tests/team-clean-messages.bats	35	28
+tests/team-cli.bats	1	
+tests/team-close.bats	568	167
+tests/team-config-memory.bats	11	32
+tests/team-config.bats	10	22
+tests/team-current.bats	29	20
+tests/team-digest.bats	41	
+tests/team-doctor-confine.bats	22	
+tests/team-doctor-content-scan.bats	18	
+tests/team-doctor-disk.bats	7	
+tests/team-doctor-drills.bats	11	
+tests/team-doctor-home-login.bats	23	
+tests/team-doctor-home-push.bats	34	
+tests/team-doctor-lease.bats	90	48
+tests/team-doctor-memory-index.bats	19	
+tests/team-doctor-models.bats	9	
+tests/team-doctor-projects.bats	226	197
+tests/team-doctor-quota.bats	12	
+tests/team-doctor-resources.bats	42	86
+tests/team-doctor-services.bats	260	130
+tests/team-doctor-teamd.bats	13	
 tests/team-doctor-tmp.bats	8	
-tests/team-doctor-tools.bats	155	134
-tests/team-doctor-worker-login.bats	54	
-tests/team-doctor.bats	134	227
-tests/team-drill.bats	10	
-tests/team-handoff.bats	193	175
-tests/team-heavy.bats	50	63
-tests/team-inbox.bats	124	37
+tests/team-doctor-tools.bats	139	134
+tests/team-doctor-worker-login.bats	94	
+tests/team-doctor.bats	189	227
+tests/team-drill.bats	18	
+tests/team-handoff.bats	240	175
+tests/team-heavy.bats	55	63
+tests/team-inbox.bats	168	37
+tests/team-janitor-disk.bats	20	
 tests/team-janitor-tmp.bats	21	
-tests/team-janitor.bats	25	92
-tests/team-land.bats	113	
+tests/team-janitor.bats	34	92
+tests/team-land.bats	222	
 tests/team-lease.bats	29	51
-tests/team-level.bats	72	123
-tests/team-load-check-probe-assistant.bats	260	
-tests/team-load-check-probe-drill.bats	188	
-tests/team-load-check-probe-github.bats	337	
-tests/team-load-check-probe-kernel.bats	205	
-tests/team-load-check-probe-layers.bats	375	
-tests/team-load-check-probe-login.bats	207	
-tests/team-load-check-probe-matching.bats	175	
-tests/team-load-check-probe-sessions.bats	274	
-tests/team-load-check.bats	201	91
-tests/team-log.bats	662	104
-tests/team-merge-default.bats	420	145
-tests/team-merge-queue.bats	189	
-tests/team-merge.bats	304	416
+tests/team-level.bats	101	123
+tests/team-load-check-probe-assistant.bats	510	
+tests/team-load-check-probe-drill.bats	516	
+tests/team-load-check-probe-github.bats	848	
+tests/team-load-check-probe-kernel.bats	539	
+tests/team-load-check-probe-layers.bats	905	
+tests/team-load-check-probe-login.bats	412	
+tests/team-load-check-probe-matching.bats	358	
+tests/team-load-check-probe-sessions.bats	662	
+tests/team-load-check.bats	213	91
+tests/team-log.bats	537	104
+tests/team-merge-default.bats	389	145
+tests/team-merge-queue.bats	280	
+tests/team-merge.bats	488	416
 tests/team-models.bats	7	
-tests/team-next-ci.bats	172	
-tests/team-next-integrate.bats	226	
-tests/team-next-merge.bats	343	
-tests/team-next-repos.bats	364	
-tests/team-next-review.bats	225	
-tests/team-next-tickets.bats	374	
-tests/team-next-verdicts.bats	248	
-tests/team-next.bats	210	
-tests/team-open-add.bats	39	41
-tests/team-open-resume.bats	159	108
-tests/team-open-ticket.bats	37	
+tests/team-next-ci.bats	245	
+tests/team-next-integrate.bats	433	
+tests/team-next-merge.bats	447	
+tests/team-next-repos.bats	303	
+tests/team-next-review.bats	308	
+tests/team-next-tickets.bats	505	
+tests/team-next-verdicts.bats	764	
+tests/team-next.bats	170	
+tests/team-open-add.bats	53	41
+tests/team-open-resume.bats	145	108
+tests/team-open-ticket.bats	33	
 tests/team-open-treehouse.bats	35	47
-tests/team-open.bats	136	61
-tests/team-ops-end.bats	2	4
-tests/team-post-capture.bats	64	
-tests/team-post.bats	38	11
-tests/team-proc.bats	3	
-tests/team-project.bats	14	17
-tests/team-queue-list.bats	34	
-tests/team-queue-tidy.bats	27	
+tests/team-open.bats	160	61
+tests/team-ops-end.bats	4	4
+tests/team-pool-move.bats	16	
+tests/team-post-capture.bats	58	
+tests/team-post.bats	58	11
+tests/team-proc.bats	4	
+tests/team-project.bats	13	17
+tests/team-queue-list.bats	45	
+tests/team-queue-notes.bats	28	
+tests/team-queue-tidy.bats	21	
 tests/team-queue-waits.bats	10	
-tests/team-queue.bats	12	
-tests/team-quota.bats	20	
-tests/team-records-rewrite.bats	6	27
-tests/team-resume.bats	221	233
-tests/team-retro.bats	26	19
+tests/team-queue.bats	18	
+tests/team-quota.bats	34	
+tests/team-records-rewrite.bats	12	27
+tests/team-resume.bats	295	233
+tests/team-retro.bats	25	19
 tests/team-review-check.bats	42	
-tests/team-review-comment.bats	9	5
-tests/team-review-status.bats	23	6
-tests/team-run-approved.bats	98	28
-tests/team-secrets.bats	5	9
-tests/team-snapshot.bats	156	60
-tests/team-stack-live.bats	1	1
-tests/team-stack-network.bats	70	
-tests/team-stack.bats	352	468
-tests/team-state.bats	315	111
-tests/team-stow.bats	230	183
+tests/team-review-comment.bats	13	5
+tests/team-review-status.bats	40	6
+tests/team-run-approved.bats	107	28
+tests/team-secrets.bats	6	9
+tests/team-snapshot.bats	165	60
+tests/team-stack-live.bats	0	1
+tests/team-stack-network.bats	73	
+tests/team-stack.bats	297	468
+tests/team-state.bats	294	111
+tests/team-stow.bats	208	183
 tests/team-stowed.bats	1	
-tests/team-sweep-health.bats	22	
-tests/team-sweep.bats	422	166
-tests/team-thread-archive.bats	6	
-tests/team-thread-interview.bats	28	15
-tests/team-thread.bats	3	3
-tests/team-tickets-graph.bats	44	
-tests/team-tickets.bats	70	14
-tests/team-time.bats	64	29
-tests/team-timers-github.bats	123	
-tests/team-timers-health.bats	656	
-tests/team-timers-quota.bats	182	
-tests/team-timers-threads.bats	18	
-tests/team-timers-tmp.bats	34	
-tests/team-timers.bats	729	368
-tests/team-tokens-quota.bats	3	
-tests/team-tokens.bats	22	26
-tests/team-ui.bats	93	5
-tests/team-uptime.bats	55	
-tests/team-worker.bats	586	193
+tests/team-sweep-health.bats	14	
+tests/team-sweep.bats	497	166
+tests/team-thread-archive.bats	7	
+tests/team-thread-interview.bats	65	15
+tests/team-thread.bats	8	3
+tests/team-tickets-graph.bats	29	
+tests/team-tickets.bats	81	14
+tests/team-time.bats	50	29
+tests/team-timers-disk.bats	40	
+tests/team-timers-github.bats	107	
+tests/team-timers-health.bats	874	
+tests/team-timers-quota.bats	192	
+tests/team-timers-threads.bats	24	
+tests/team-timers-tmp.bats	38	
+tests/team-timers.bats	970	368
+tests/team-tokens-quota.bats	2	
+tests/team-tokens.bats	37	26
+tests/team-topic.bats	107	
+tests/team-ui.bats	129	5
+tests/team-uptime.bats	58	
+tests/team-worker.bats	619	193
+tests/teamd-build.bats	4	
+tests/teamd-service.bats	38	
 tests/temp-files.bats	1	
-tests/tests-run-rust.bats	14	
+tests/tests-run-clock.bats	13	
+tests/tests-run-rust.bats	13	

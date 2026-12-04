@@ -2737,8 +2737,9 @@ ci_needed() {
   shards=$(sed -n '/^jobs:$/,$s/^  \([a-z_-]*\)-shards:$/\1/p' "$ci")
   assert_equal "$shards" test
   for id in $shards; do
-    job_block "$id-shards" | grep -qx '      matrix: {shard: \[1, 2, 3\]}' || { echo "$id-shards has no three-shard matrix" >&2; return 1; }
-    job_block "$id-shards" | grep -qxF '      - run: tests/run bats --shard "$SHARD/3"' || { echo "$id-shards runs no shard" >&2; return 1; }
+    job_block "$id-shards" | grep -A1 -x '      matrix:' | grep -qxF '        shard: ${{ fromJSON(needs.shard-plan.outputs.shards) }}' || { echo "$id-shards has no matrix of shard-plan's shards" >&2; return 1; }
+    job_block "$id-shards" | grep -qxF '      SHARDS: ${{ needs.shard-plan.outputs.count }}' || { echo "$id-shards reads no count of shard-plan's" >&2; return 1; }
+    job_block "$id-shards" | grep -qxF '      - run: tests/run bats --shard "$SHARD/$SHARDS"' || { echo "$id-shards runs no shard" >&2; return 1; }
     job_block "$id" | grep -qx "    needs: \[$id-shards, future-clock, teamd\]" || { echo "$id does not need $id-shards, future-clock and teamd" >&2; return 1; }
     job_block "$id" | grep -qx '    if: always()' || { echo "$id does not always run" >&2; return 1; }
     job_block "$id" | grep -qxF "          RESULT: \${{ needs.$id-shards.result }}" || { echo "$id reads no result of $id-shards" >&2; return 1; }
@@ -2813,6 +2814,14 @@ ci_needed() {
   grep -qxF '          path: ${{ runner.temp }}/timings' <<<"$shards"
   grep -qxF '          echo "TESTS_TIMINGS=$RUNNER_TEMP/timings/timings.tsv" >>"$GITHUB_ENV"' <<<"$shards"
   (($(grep -n 'actions/download-artifact' <<<"$shards" | head -n 1 | cut -d: -f1) < $(grep -nF 'tests/run bats --shard' <<<"$shards" | cut -d: -f1)))
+  # How many shards there are, shard-plan plans from the same timings, for the CPUs of its runner,
+  # the image the shards run on, and hands on as its outputs.
+  grep -qxF '          TESTS_TIMINGS=timings/timings.tsv tests/shards plan "$(nproc)" >>"$GITHUB_OUTPUT"' <<<"$plan"
+  (($(grep -nF 'cp tests/timings.tsv timings/timings.tsv' <<<"$plan" | cut -d: -f1) < $(grep -nF 'tests/shards plan' <<<"$plan" | cut -d: -f1)))
+  grep -qxF '        id: plan' <<<"$plan"
+  grep -qxF '      count: ${{ steps.plan.outputs.count }}' <<<"$plan"
+  grep -qxF '      shards: ${{ steps.plan.outputs.shards }}' <<<"$plan"
+  assert_equal "$(grep -x '    runs-on: .*' <<<"$plan")" "$(grep -x '    runs-on: .*' <<<"$shards")"
   # The committed tests/timings.tsv stays in place, so tests/repo.bats still checks it.
   if grep -nE 'path: tests$|timings\.tsv +tests/' <<<"$shards"; then echo "test-shards writes over tests/timings.tsv" >&2; return 1; fi
   # A hung gh ends the update before the job's limit, its failure caught like any other, and the
@@ -3121,11 +3130,95 @@ ci_needed() {
     assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
   done
   run -2 --separate-stderr "$REPO_ROOT/tests/run" toolkits --shard 1/3
-  for k in '' 0 3x '3 4' 'update x' 'update 1 2'; do
+  for k in '' 0 3x '3 4' 'update x' 'update 1 2' plan 'plan 0' 'plan x' 'plan 4 4'; do
     # shellcheck disable=SC2086 # each form splits into its words
     run -2 --separate-stderr "$REPO_ROOT/tests/shards" $k
-    assert_equal "$stderr" "shards: usage: tests/shards <n> | tests/shards update [--to <file>] [<run id>]"
+    assert_equal "$stderr" "shards: usage: tests/shards <n> | tests/shards plan <jobs> | tests/shards update [--to <file>] [<run id>]"
   done
+}
+
+# A checkout of its own for tests/shards plan: tests/shards, bin/ and one bats file for each of the
+# seconds given, which its timings.tsv names for both platforms: planned_checkout <copy> <seconds>...
+planned_checkout() {
+  local copy=$1 seconds n=0
+  shift
+  rm -rf "${copy:?}"
+  mkdir -p "$copy/tests"
+  copy_bin "$copy/bin"
+  link_shared tests-shards "$REPO_ROOT/tests/shards" "$copy/tests/shards"
+  printf 'file\tlinux\tmacos\n' >"$copy/timings.tsv"
+  for seconds; do
+    n=$((n + 1))
+    : >"$copy/tests/f$n.bats"
+    printf 'tests/f%s.bats\t%s\t%s\n' "$n" "$seconds" "$seconds" >>"$copy/timings.tsv"
+  done
+}
+
+# plan <copy> <jobs>: the planner on the copy's own timings, outside GitHub Actions
+plan() {
+  TESTS_TIMINGS=$1/timings.tsv GITHUB_ACTIONS='' run -0 --separate-stderr "$1/tests/shards" plan "$2"
+}
+
+# so_many <n> <seconds>: <seconds>, <n> times over, a word each
+so_many() { local i; for ((i = 0; i < $1; i++)); do echo "$2"; done; }
+
+# CI's shards stay well inside their job's time limit however the suite grows: the planner names
+# the fewest, from 3, whose largest ends within 30 minutes by the timings, its files started as
+# tests/run starts them, the heaviest first, as many at once as the runner has CPUs.
+@test "tests/shards plan names the fewest shards, from 3, whose largest ends within 30 minutes by the timings" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  unset TEAM_HOME
+  # A light suite keeps three.
+  planned_checkout "$copy" 60 60 60 60
+  plan "$copy" 4
+  assert_equal "$output" $'count=3\nshards=[1,2,3]'
+  # Forty files of 15 minutes, four at once: eight a shard is 30 minutes exactly, so five shards.
+  # shellcheck disable=SC2046 # one word each
+  planned_checkout "$copy" $(so_many 40 900)
+  plan "$copy" 4
+  assert_equal "$output" $'count=5\nshards=[1,2,3,4,5]'
+  assert_equal "$stderr" "$(printf 'tests/shards: shard %s/5: 30.0 minutes of 30, 8 files\n' 1 2 3 4 5)"
+  # Eight at once, three do.
+  plan "$copy" 8
+  assert_equal "$output" $'count=3\nshards=[1,2,3]'
+  # A shard ends with its last file, not at its seconds over the files at once: five files of 1000
+  # seconds are 20.8 minutes of four slots' time, and 33.3 minutes to run.
+  # shellcheck disable=SC2046
+  planned_checkout "$copy" $(so_many 15 1000)
+  plan "$copy" 4
+  assert_equal "$output" $'count=4\nshards=[1,2,3,4]'
+  assert_equal "$(head -n 1 <<<"$stderr")" "tests/shards: shard 1/4: 16.7 minutes of 30, 4 files"
+}
+
+# No count of shards fits a file longer than the budget: the planner stops at eight and says so, on
+# GitHub as a warning annotation, and CI runs them all the same.
+@test "tests/shards plan stops at 8 shards when one still passes 30 minutes, and warns" {
+  local copy=$BATS_TEST_TMPDIR/copy warning
+  unset TEAM_HOME
+  planned_checkout "$copy" 1900 10 10 10 10 10 10 10
+  warning="tests/shards: shard 1/8 takes 31.7 minutes by the timings, over its 30 even at 8 shards: split or speed up its slowest files"
+  plan "$copy" 4
+  assert_equal "$output" $'count=8\nshards=[1,2,3,4,5,6,7,8]'
+  assert_equal "$(tail -n 1 <<<"$stderr")" "$warning"
+  TESTS_TIMINGS=$copy/timings.tsv GITHUB_ACTIONS=true run -0 --separate-stderr "$copy/tests/shards" plan 4
+  assert_equal "$output" $'count=8\nshards=[1,2,3,4,5,6,7,8]'
+  assert_equal "$(tail -n 1 <<<"$stderr")" "::warning title=bats shard over budget::$warning"
+}
+
+# The committed timings, which CI splits by when it cannot read a run's, plan within the budget on
+# a runner's four CPUs.
+@test "the committed timings plan every shard within its 30 minutes on four CPUs" {
+  local shard limit
+  unset TEAM_HOME TESTS_TIMINGS
+  # 30 minutes half again as slow ends inside the shard job's own limit.
+  limit=$(sed -n '/^  test-shards:$/,/^  [a-z_-]*:$/s/^    timeout-minutes: \([0-9]*\)$/\1/p' "$REPO_ROOT/.github/workflows/ci.yml")
+  ((limit * 2 > 30 * 3)) || { echo "test-shards' limit, '$limit' minutes, is not above 1.5 times 30" >&2; return 1; }
+  GITHUB_ACTIONS='' run -0 --separate-stderr "$REPO_ROOT/tests/shards" plan 4
+  assert_contains "$output" "count="
+  while IFS= read -r shard; do
+    [[ $shard =~ ^'tests/shards: shard '[0-9]+/[0-9]+': '([0-9]+)\.([0-9])' minutes of 30, ' ]] || { echo "no shard's line: $shard" >&2; return 1; }
+    ((10#${BASH_REMATCH[1]}${BASH_REMATCH[2]} <= 300)) || { echo "$shard" >&2; return 1; }
+  done <<<"$stderr"
 }
 
 @test "a shard with no file, n above the file count, lists none and passes, running nothing" {
@@ -4276,7 +4369,7 @@ $(printf 'file\tlinux\tmacos\ntests/a.bats\t12\t30\ntests/b.bats\t7\t\ntests/c.b
   run -0 --separate-stderr "$copy/tests/shards" update 4242 --to "$BATS_TEST_TMPDIR/fresh.tsv"
   assert_equal "$output" "tests/shards: wrote $BATS_TEST_TMPDIR/fresh.tsv from CI run 4242"
   run -2 --separate-stderr "$copy/tests/shards" update --to
-  assert_equal "$stderr" "shards: usage: tests/shards <n> | tests/shards update [--to <file>] [<run id>]"
+  assert_equal "$stderr" "shards: usage: tests/shards <n> | tests/shards plan <jobs> | tests/shards update [--to <file>] [<run id>]"
 
   # A run that timed fewer than half the suite's files leaves the timings as they were: the run
   # timed 3 files (a, b and c), of 6 in the checkout's tests/, then of 7.
