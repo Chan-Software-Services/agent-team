@@ -305,7 +305,6 @@ launched T7-builder c0000001"
   local before
   event stowed '{machine: "home-pc", worktrees: [], roles: ["builder"], sessions: ["builder"], cause: "level"}'
   teamd_test_stop
-  "$TEAM_CLI" status >/dev/null
   before=$(state)
   jq -cn '{id: "early", task: "T7", session: "T7-builder", kind: "paused", fields: {why: "stowed"}, at: "2026-11-01T10:00:00Z"}' \
     >"$wt/.scratch/task/outbox/early.json"

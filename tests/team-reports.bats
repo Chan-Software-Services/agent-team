@@ -123,7 +123,6 @@ send() {
     "[\"recorded\",[],[],\"team-next T7 --report $id\"]"
   assert_equal "$(jq -cS '{id, task, session, session_id, kind, fields}' "$box/$id.json")" \
     "{\"fields\":{\"why\":\"the toolchain will not install\"},\"id\":\"$id\",\"kind\":\"failed\",\"session\":\"T7-builder\",\"session_id\":\"b0000001-0000-4000-8000-000000000000\",\"task\":\"T7\"}"
-  "$TEAM_CLI" status >/dev/null
   run -0 "$TEAM_CLI" report show T7 "$id" --json
   assert_equal "$(jq -c '[.report.id, .verdict.outcome]' <<<"$output")" "[\"$id\",\"recorded\"]"
 }

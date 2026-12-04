@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # The start of a test's own teamd serve, sourced by the run's two launchers: teamd-for-tests (as
-# TEAM_TEAMD, before teamd ledger append) and team-for-tests (as TEAM_CLI, before team status or
-# team sessions), each a client of the running teamd serve of TEAM_HOME.
+# TEAM_TEAMD, before teamd ledger append) and team-for-tests (as TEAM_CLI, before team status, team
+# sessions or team report), each a client of the running teamd serve of TEAM_HOME.
 #
 # Sourcing it takes $BATS_TEST_TMPDIR/stubs off PATH: the test's stubs are the script under test's,
 # never a launcher's or its service's (a stub sleep counts a landing's looks in team-land.bats, so
