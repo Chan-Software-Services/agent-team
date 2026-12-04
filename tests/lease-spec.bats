@@ -6,10 +6,19 @@
 # checkout of its own; the real run needs quint 0.35.0 and a Java, as CI installs them.
 
 load helpers/common
+load helpers/signals
 
 setup() {
   sandbox
   export TEAM_JOBS=3
+}
+
+# The TERM test's quint stub writes its own pid and its child's to children, so a failing run of
+# it leaves neither behind.
+teardown() {
+  local pids
+  [[ -f $BATS_TEST_TMPDIR/children ]] || return 0
+  while read -ra pids; do kill "${pids[@]}" 2>/dev/null || true; done <"$BATS_TEST_TMPDIR/children"
 }
 
 invariants=(epochNeverDecreases oneHolderPerEpoch fencedMakesNoEffect noEffectBelowReadEpoch anchorOnOrigin takeExtendsAnchor successorWaitsOrSteals)
@@ -126,6 +135,30 @@ verify_calls() {
   lease_checkout "$copy"
   TEAM_JOBS=1 run -0 --separate-stderr "$copy/tests/lease-spec"
   assert_equal "$(grep ' holds at ' <<<"$output" | cut -d' ' -f2)" "$(printf '%s\n' "${invariants[@]}")"
+}
+
+@test "tests/lease-spec, ended by TERM, ends each run it started with the processes below it, and leaves no temporary file" {
+  local copy=$BATS_TEST_TMPDIR/copy pid tries
+  lease_checkout "$copy"
+  # Each verify run starts a child, as quint starts its Apalache server, and waits in the stub.
+  {
+    echo 'if [[ $1 == verify ]]; then'
+    echo '  sleep 60 &'
+    printf '  echo "$$" "$!" >>%q\n' "$BATS_TEST_TMPDIR/children"
+    stalled "$BATS_TEST_TMPDIR/started"
+    echo 'fi'
+  } | stub_script quint
+  signalled TERM "$BATS_TEST_TMPDIR/started" "$copy/tests/lease-spec"
+  ((status != 0))
+  [[ -s $BATS_TEST_TMPDIR/children ]]
+  for pid in $(<"$BATS_TEST_TMPDIR/children"); do
+    tries=0
+    while kill -0 "$pid" 2>/dev/null; do
+      ((++tries <= 100)) || { echo "the run's process $pid outlived tests/lease-spec" >&2; return 1; }
+      sleep 0.05
+    done
+  done
+  assert_equal "$(leftovers)" ""
 }
 
 @test "tests/lease-spec refuses, naming each, when quint or java is missing" {

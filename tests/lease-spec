@@ -104,19 +104,13 @@ free_port() {
   echo "$port"
 }
 
-# Ends a process and every process below it, the children first.
-end_tree() {
-  local child
-  for child in $(pgrep -P "$1" || true); do end_tree "$child"; done
-  kill "$1" 2>/dev/null || true
-}
-
 declare -A start_of=()
 out=$(team_mktemp -d)
 running=()
+# Each run is a process group of its own (set -m below), so ending it ends its Apalache server too.
 end_running() {
   local pid
-  for pid in "${running[@]}"; do end_tree "$pid"; done
+  for pid in "${running[@]}"; do kill -- "-$pid" 2>/dev/null || true; done
 }
 team_exit_trap end_running
 
@@ -142,7 +136,9 @@ for name in "${invariants[@]}"; do
   port=$(free_port "$port")
   mkdir "$out/$name"
   start_of[$name]=$SECONDS
-  (cd "$out/$name" && exec quint verify --max-steps="$steps" --invariant="$name" --server-endpoint="localhost:$port" "$spec") >"$out/$name.txt" 2>&1 &
+  set -m
+  (cd "$out/$name" && exec quint verify --max-steps="$steps" --invariant="$name" --server-endpoint="localhost:$port" "$spec") </dev/null >"$out/$name.txt" 2>&1 &
+  set +m
   running+=("$!") running_names+=("$name")
   port=$((port + 1))
 done
