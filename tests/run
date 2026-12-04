@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the code's checks: shellcheck on every shell script in bin/, tests/ (not the
+# Run the code's checks: shellcheck -x on every shell script in bin/, tests/ (not the
 # vendored bats), servers/ and toolkits/, then the whole bats suite on the vendored bats-core,
 # then the toolkit tests (node --test on tests/toolkits/, after servers/install), which need
 # Docker for their throwaway MongoDB, then the Rust check (below). Each toolkit test and hook
@@ -21,6 +21,10 @@
 # How many at once is TEAM_JOBS when set (a whole number above 0, else refused), else, when a
 # team home is found, team-capacity jobs (the floor of the level's CPU budget, at
 # least 1: 3 at minor on 12 cores), else nproc (CI, a fresh clone).
+# Each script is checked by a shellcheck of its own, as many at once as the bats files would be,
+# since one process checks its files one after another; their findings print once all have ended,
+# in the scripts' order, and one that ends other than 0 or 1 is named as "shellcheck: <script>
+# ended <status>".
 # Every part but shellcheck alone, rust alone and a --list (a shard's, --changed's or
 # --clock-ahead's) runs under the machine's heavy-run lock (team-heavy run, whose cost sample is
 # heavy:tests-run), so a suite waits for another suite or a gate's end-to-end run instead of
@@ -177,7 +181,7 @@ else
 fi
 
 if [[ -n ${TEAM_JOBS:-} && ! $TEAM_JOBS =~ ^[1-9][0-9]*$ ]]; then
-  die "TEAM_JOBS is the count of bats files or cargo jobs to run at once, a whole number above 0, not '$TEAM_JOBS'"
+  die "TEAM_JOBS is the count of scripts, bats files or cargo jobs to run at once, a whole number above 0, not '$TEAM_JOBS'"
 fi
 if [[ -n ${TESTS_SLOWER_BY+set} && ! $TESTS_SLOWER_BY =~ ^[0-9]+$ ]]; then
   die "TESTS_SLOWER_BY is the seconds a bats file may take over its timing, a whole number, not '$TESTS_SLOWER_BY'"
@@ -489,12 +493,32 @@ budget_jobs() {
   fi
 }
 
-# How many bats files run at once (see the header), read once the heavy-run lock is held: the
-# team's count, else nproc.
+# How many scripts shellcheck checks, or bats files run, at once (see the header): the team's
+# count, else nproc. The bats part reads it once the heavy-run lock is held.
 parallelism() {
   local count
   count=$(budget_jobs)
   if [[ -n $count ]]; then echo "$count"; else nproc; fi
+}
+
+# Checks each script named, relative to the root, with a shellcheck -x of its own, parallelism's
+# count at once, and prints each one's findings once all have ended, in the order named (see the
+# header).
+run_shellcheck() {
+  local scripts=("$@") count out i color='' failed=0
+  count=$(parallelism) || return 1
+  out=$(team_mktemp -d) || return 1
+  # Its output goes to a file, so shellcheck cannot tell that this run's goes to a terminal.
+  [[ ! -t 1 ]] || color=--color=always
+  # shellcheck disable=SC2016 # expanded by each script's bash
+  for i in "${!scripts[@]}"; do printf '%s\0%s\0' "$i" "${scripts[i]}"; done |
+    (cd "$root" && xargs -0 -n 2 -P "$count" bash -c '
+      rc=0
+      shellcheck -x ${1:+"$1"} "$3" >"$0/$2" 2>&1 || rc=$?
+      ((rc < 2)) || echo "shellcheck: $3 ended $rc" >>"$0/$2"
+      ((rc == 0))' "$out" "$color") || failed=1
+  for i in "${!scripts[@]}"; do [[ ! -e $out/$i ]] || cat "$out/$i"; done
+  ((failed == 0))
 }
 
 # The Rust paths (see the header), as an extended regular expression on a path from the root.
@@ -735,11 +759,11 @@ elif [[ -n $changed && $what == shellcheck ]]; then
   mapfile -t scripts <<<"$selected"
   echo "shellcheck $(shellcheck --version | sed -n 's/^version: //p') --changed $base: ${#scripts[@]} of $(shell_scripts | wc -l) scripts"
   printf '  %s\n' "${scripts[@]}"
-  (cd "$root" && shellcheck -x "${scripts[@]}") || fail=1
+  run_shellcheck "${scripts[@]}" || fail=1
 elif [[ $what == all || $what == shellcheck ]]; then
   mapfile -t scripts < <(shell_scripts)
   echo "shellcheck $(shellcheck --version | sed -n 's/^version: //p'): ${#scripts[@]} scripts"
-  (cd "$root" && shellcheck -x "${scripts[@]}") || fail=1
+  run_shellcheck "${scripts[@]}" || fail=1
 fi
 if [[ $what == all || $what == bats ]]; then
   jobs=$(parallelism)

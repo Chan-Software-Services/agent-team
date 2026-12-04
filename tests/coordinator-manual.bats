@@ -37,12 +37,12 @@ section() {
 # A toolkit's duty for a role lives in toolkits/<kit>/roles/<role>.md, which team-worker appends
 # only for a session that loads that toolkit and which no cap here holds.
 ROLE_CAPS="assistant 8190
-assistant-read 4482
-builder 3888
-ops 5741
-planner 3273
-reviewer 4572
-topic 5864"
+assistant-read 4476
+builder 3882
+ops 5735
+planner 3267
+reviewer 4566
+topic 5858"
 
 @test "each role prompt but the coordinator's is at most its cap in bytes" {
   local role cap over=()
@@ -1051,11 +1051,26 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   manual_size_check "$manual"
 }
 
-@test "a worker goes on by a command-guard refusal's allowed way and reports it, which the coordinator logs denied and lists in its status report" {
-  # Each worker role says it in the same words, right after its denial section's first sentence.
-  local sentence="When a \`command-guard\` refusal names an allowed way, take that way and go on, and still report \`allowed-way\` with the refusal and the way you took, which parks nothing; a refusal with no allowed way is as above." role
-  for role in builder planner reviewer ops; do
-    assert_equal "$(grep -A 3 -x '## When something is denied' "$REPO_ROOT/roles/$role.md" | sed -n 4p)" "$sentence"
+@test "a worker goes on by the allowed way a command-guard or scratch-only-edits refusal names and reports it, which the coordinator logs denied and lists in its status report" {
+  # Each worker role says it in the same words, right after its denial section's first sentence: a
+  # work session reports it through its report tool, the topic session, which has none, sends it as a
+  # message line, and the read session reports to the assistant, as READ, and parks nothing as it has
+  # no task.
+  local report="When a \`command-guard\` or \`scratch-only-edits\` refusal names an allowed way, take it and go on, and still report \`allowed-way\` with the refusal and the way you took, which parks nothing; any other refusal is as above."
+  local sentence="When a \`command-guard\` or \`scratch-only-edits\` refusal names an allowed way, take it and go on, and still send \`T<n> BLOCKED <that hook> <its reason>; took its allowed way\`, optionally followed by the way you took in parentheses, which parks nothing; any other refusal is as above."
+  local read_sentence=${sentence/'T<n> BLOCKED'/READ BLOCKED} role want carriers=()
+  read_sentence=${read_sentence/', which parks nothing'/}
+  while read -r role; do
+    if section "$role" 'When something is denied' | grep -F 'allowed way' >/dev/null; then carriers+=("$role"); fi
+  done < <(roles | grep -vx coordinator)
+  assert_equal "${carriers[*]}" 'assistant-read builder ops planner reviewer topic'
+  for role in "${carriers[@]}"; do
+    case $role in
+      assistant-read) want=$read_sentence ;;
+      topic) want=$sentence ;;
+      *) want=$report ;;
+    esac
+    assert_equal "$(section "$role" 'When something is denied' | sed -n 2p)" "$want"
   done
   # The manual's blocked row logs it denied, and the status report lists it.
   grep -E '^\| `blocked`, `allowed-way`' "$manual" |
