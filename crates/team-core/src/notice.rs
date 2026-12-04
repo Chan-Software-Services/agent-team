@@ -2,8 +2,9 @@ use std::fs;
 use std::path::Path;
 
 use team_model::effect::{EffectKey, EffectState, Effects};
+use team_model::ids::TaskId;
 use team_model::report::{
-    self, Body, Outcome, Report, ReviewWord, VERDICT_SUFFIX, Verdict, report_path, verdict_path,
+    self, Outcome, Report, VERDICT_SUFFIX, Verdict, report_path, verdict_path,
 };
 use team_model::session::TaskSession;
 
@@ -14,8 +15,8 @@ pub const EFFECT: &str = "session-send";
 pub const TARGET: &str = COORDINATOR;
 pub const REFUSED: &str = "nothing: refused, the worker was told";
 pub const FAILED_SETTLES: u32 = 3;
-pub const SUMMARY_CHARS: usize = 200;
-const CUT: &str = "...";
+const ROLE_CHARS: usize = 12;
+const TICKET_CHARS: usize = 8;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
@@ -41,16 +42,10 @@ impl Notice {
             Outcome::Refused => ("refused", REFUSED),
         };
         let about = match report {
-            Some(report) => {
-                let summary = summary(&report.body);
-                let kind = report.body.kind();
-                let what = if summary.is_empty() {
-                    kind.to_owned()
-                } else {
-                    format!("{kind} {summary}")
-                };
-                format!(" from {}: {what}", one_line(&report.session))
-            }
+            Some(report) => match sender_name(&report.session) {
+                Some(session) => format!(" from {session}: {}", report.body.kind()),
+                None => format!(": {}", report.body.kind()),
+            },
             None => ": an unreadable report".to_owned(),
         };
         Notice {
@@ -69,53 +64,27 @@ impl Notice {
     }
 }
 
-#[must_use]
-pub fn summary(body: &Body) -> String {
-    let text = match body {
-        Body::Question(question) => question.text.clone(),
-        Body::Blocked(blocked) => format!("{}: {}", blocked.what, blocked.why),
-        Body::AllowedWay(allowed) => match &allowed.way {
-            Some(way) => format!("{}: {} (took {way})", allowed.what, allowed.why),
-            None => format!("{}: {}", allowed.what, allowed.why),
-        },
-        Body::NeedToolkit(need) => need.name.clone(),
-        Body::Paused(paused) => paused.why.clone(),
-        Body::Failed(failed) => failed.why.clone(),
-        Body::Injection(injection) => format!("{}: {}", injection.place, injection.what),
-        Body::TicketDone(done) => match &done.line {
-            Some(line) => format!("{} {line}", done.ticket),
-            None => done.ticket.clone(),
-        },
-        Body::ReviewReady(ready) => ready.sha.clone(),
-        Body::MergedBase(merged) => format!("{} at {}", merged.base, merged.sha),
-        Body::Pr(pr) => pr.url.clone(),
-        Body::Verdict(verdict) => format!(
-            "{} on {}",
-            match verdict.verdict {
-                ReviewWord::Pass => "pass",
-                ReviewWord::Findings => "findings",
-            },
-            verdict.target
-        ),
-        Body::Gate(gate) => format!("{} pairs", gate.pairs.len()),
-        Body::Done(done) => done.report.clone(),
-    };
-    cut(&one_line(&text))
-}
-
-fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-fn cut(text: &str) -> String {
-    if text.chars().count() <= SUMMARY_CHARS {
-        return text.to_owned();
+/// The report's `session` when it reads as a launch's name, `T<n>-<role>` or
+/// `T<n>-<role>-<ticket>`. The field is the worker's own text, and the notice
+/// arrives as a turn in the coordinator's session, so any other text is left out.
+fn sender_name(session: &str) -> Option<&str> {
+    let mut words = session.split('-');
+    TaskId::new(words.next()?).ok()?;
+    let role = words.next()?;
+    if role.is_empty()
+        || role.len() > ROLE_CHARS
+        || !role.bytes().all(|byte| byte.is_ascii_lowercase())
+    {
+        return None;
     }
-    let kept: String = text
-        .chars()
-        .take(SUMMARY_CHARS - CUT.chars().count())
-        .collect();
-    format!("{}{CUT}", kept.trim_end())
+    if let Some(ticket) = words.next()
+        && (ticket.is_empty()
+            || ticket.len() > TICKET_CHARS
+            || !ticket.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+    {
+        return None;
+    }
+    words.next().is_none().then_some(session)
 }
 
 #[must_use]

@@ -54,7 +54,7 @@ Every command below answers `--help` with its exact usage.
 
 ## Reports from workers
 
-A worker reports through its `report` tool; `teamd` logs the report's events (`team-log --help` names them) and sends you its notice, `T<n> report <id> from <session>: <kind> <summary> <outcome>; next: <command>`; before you act, run that command, `team-next T<n> --report <id>` (with the `--sent-back <list>` it names), which hands the work on or prints the one thing left for you; a refused report's says `nothing`; run one `team-next` refuses for a hold or an open ask again once settled, which logs nothing twice.
+A worker reports through its `report` tool; `teamd` logs the report's events (`team-log --help` names them) and sends you its notice, `T<n> report <id> from <session>: <kind> <outcome>; next: <command>`; before you act, run that command, `team-next T<n> --report <id>` (with the `--sent-back <list>` it names), which hands the work on or prints the one thing left for you; a refused report's says `nothing`; run one `team-next` refuses for a hold or an open ask again once settled, which logs nothing twice.
 
 | Report | Run | What it asks of you |
 | - | - | - |

@@ -432,7 +432,7 @@ fn notice(id: &str) -> Notice {
         task: "T7".to_owned(),
         id: id.to_owned(),
         text: format!(
-            "T7 report {id} from T7-builder-03: question which base? recorded; next: team-next T7 --report {id}"
+            "T7 report {id} from T7-builder-03: question recorded; next: team-next T7 --report {id}"
         ),
     }
 }
