@@ -53,6 +53,16 @@ def queue_notes_items($project; $task):
   (queue_notes_name($project; $task; 1) | rtrimstr(".md")) as $stem
   | map(select(startswith($stem) and endswith(".md"))) | sort_by([length, .]);
 
+# Of team-queue list's object, the other review-notes items team-open --queued takes with <file>,
+# so one task builds a project's notes: when <file> is a ready review-notes item (a name ending
+# -review-notes.md or -review-notes-<k>.md, as queue_notes_name names one), each other ready one
+# of its project, in rank order; else none.
+def queue_notes_with($file):
+  def notes: .file | test("-review-notes(-[0-9]+)?\\.md$");
+  .ready
+  | first(.[] | select(.file == $file and notes)) as $item
+  | .[] | select(.file != $file and notes and .project == $item.project);
+
 # Whether a string is a real YYYY-MM-DD date.
 def queue_date: test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$") and ((try (strptime("%Y-%m-%d") | mktime | strftime("%Y-%m-%d")) catch null) == .);
 
