@@ -1,8 +1,9 @@
 #!/usr/bin/env bats
-# team-timers: the heartbeat, one job every 5 minutes running `team-timers run`, as systemd user
-# units on Linux and LaunchAgents on macOS. A stubbed uname picks the OS; the systemctl and
-# launchctl stubs keep each machine's units under its own HOME (fake_service_managers), so no
-# test reaches this machine's own systemd. home-pc holds the lease on a bare origin.
+# team-timers: the heartbeat, `team-timers run` every 5 minutes, which teamd runs on Linux and
+# macOS alike, plus caffeinate's LaunchAgent and the bash-era heartbeat job on macOS. A stubbed
+# uname picks the OS; the systemctl and launchctl stubs keep each machine's units under its own
+# HOME (fake_service_managers), so no test reaches this machine's own systemd.
+# home-pc holds the lease on a bare origin.
 
 load helpers/common
 load helpers/docker
@@ -169,6 +170,23 @@ expected_caffeinate_plist() {
 EOF
 }
 
+# The heartbeat's old LaunchAgent, as enable wrote it before teamd ran the heartbeat on macOS,
+# loaded through the launchctl stub.
+old_heartbeat_job() {
+  mkdir -p "$agents"
+  expected_heartbeat_plist "$(script_path)" >"$agents/agent-team.heartbeat.plist"
+  launchctl bootstrap "gui/$(id -u)" "$agents/agent-team.heartbeat.plist"
+}
+
+# Whether teamd's service is active, as teamd service status --json says.
+teamd_active() {
+  TEAM_HOME=$TEAM_HOME "$TEAM_TEAMD" service status --json | jq -e .active >/dev/null
+}
+
+# On macOS here, teamd's own service is the host's Platform adapter's (the systemctl stub on a
+# Linux host): its LaunchAgent is team-platform-macos's to test, and team-timers's part is to run
+# teamd service ensure and read teamd service status.
+
 @test "on Linux, enable installs and starts teamd as agent-team-teamd with this shell's PATH and writes heartbeat-enabled" {
   run_bin -0 team-timers enable
   assert_equal "$output" "$(printf '%s\n' "teamd installed and started as agent-team-teamd" \
@@ -184,19 +202,19 @@ EOF
   assert_equal "$(stub_calls launchctl)" ""
 }
 
-@test "on macOS, enable writes the heartbeat's LaunchAgent at every fifth minute and caffeinate's, and loads both" {
+@test "on macOS, enable ensures teamd, writes heartbeat-enabled, and writes and loads caffeinate's LaunchAgent" {
   as_macos
-  local path
-  path=$(script_path)
   run_bin -0 team-timers enable
-  assert_equal "$output" "the heartbeat is enabled: agent-team.heartbeat runs $REPO_ROOT/bin/team-timers run every 5 minutes, and agent-team.caffeinate keeps this Mac awake while it is enabled"
-  assert_equal "$(cat "$agents/agent-team.heartbeat.plist")" "$(expected_heartbeat_plist "$path")"
+  assert_equal "$output" "$(printf '%s\n' "teamd installed and started as agent-team-teamd" \
+    "the heartbeat is enabled: teamd runs $REPO_ROOT/bin/team-timers run every 5 minutes, and agent-team.caffeinate keeps this Mac awake while it is enabled")"
+  [[ -e $HOME/.local/state/agent-team/heartbeat-enabled ]]
+  teamd_active
   assert_equal "$(cat "$agents/agent-team.caffeinate.plist")" "$(expected_caffeinate_plist)"
-  assert_equal "$(stub_calls launchctl | grep -v '"print"')" "$(printf '%s\n' \
-    "[\"bootstrap\",\"gui/$(id -u)\",\"$agents/agent-team.heartbeat.plist\"]" \
-    "[\"bootstrap\",\"gui/$(id -u)\",\"$agents/agent-team.caffeinate.plist\"]")"
-  [[ ! -e $units ]]
-  assert_equal "$(stub_calls systemctl)" ""
+  assert_equal "$(cat "$HOME/.fake-launchd/agent-team.caffeinate")" "$(expected_caffeinate_plist)"
+  assert_equal "$(stub_calls launchctl | grep -v '"print"')" \
+    "[\"bootstrap\",\"gui/$(id -u)\",\"$agents/agent-team.caffeinate.plist\"]"
+  # No heartbeat job of its own: teamd runs the heartbeat.
+  [[ ! -e $agents/agent-team.heartbeat.plist && ! -e $HOME/.fake-launchd/agent-team.heartbeat ]]
 }
 
 @test "on Linux, enable and disable are idempotent, and disable leaves teamd serving" {
@@ -261,36 +279,49 @@ EOF
   [[ ! -e $units/agent-team-heartbeat.timer && ! -e $units/agent-team-heartbeat.service ]]
 }
 
-@test "on macOS, enable and disable are idempotent, a changed LaunchAgent is reloaded, and caffeinate goes with the heartbeat" {
+@test "on macOS, enable and disable are idempotent, caffeinate's changed or stopped job is put right, and disable leaves teamd serving" {
   as_macos
-  local uid
+  local uid enabled
   uid=$(id -u)
+  enabled="the heartbeat is enabled: teamd runs $REPO_ROOT/bin/team-timers run every 5 minutes, and agent-team.caffeinate keeps this Mac awake while it is enabled"
   run_bin -0 team-timers enable
   : >"$STUB_CALLS/launchctl.log"
   run_bin -0 team-timers enable
-  assert_equal "$output" "the heartbeat is already enabled: agent-team.heartbeat, agent-team.caffeinate"
+  assert_equal "$output" "$(printf '%s\n' "teamd is running and current" \
+    "the heartbeat is already enabled: teamd runs $REPO_ROOT/bin/team-timers run every 5 minutes, and agent-team.caffeinate keeps this Mac awake while it is enabled")"
   assert_equal "$(stub_calls launchctl | grep -v '"print"')" ""
 
+  # A LaunchAgent an older checkout wrote: rewritten and reloaded.
   echo "<!-- stale -->" >>"$agents/agent-team.caffeinate.plist"
   : >"$STUB_CALLS/launchctl.log"
   run_bin -0 team-timers enable
+  assert_equal "${lines[1]}" "$enabled"
   assert_equal "$(stub_calls launchctl | grep -v '"print"')" "$(printf '%s\n' \
     "[\"bootout\",\"gui/$uid/agent-team.caffeinate\"]" \
     "[\"bootstrap\",\"gui/$uid\",\"$agents/agent-team.caffeinate.plist\"]")"
   assert_equal "$(cat "$HOME/.fake-launchd/agent-team.caffeinate")" "$(expected_caffeinate_plist)"
 
+  # Stopped by hand: loaded again.
+  launchctl bootout "gui/$uid/agent-team.caffeinate"
+  : >"$STUB_CALLS/launchctl.log"
+  run_bin -0 team-timers enable
+  assert_equal "${lines[1]}" "$enabled"
+  assert_equal "$(stub_calls launchctl | grep -v '"print"')" \
+    "[\"bootstrap\",\"gui/$uid\",\"$agents/agent-team.caffeinate.plist\"]"
+
   : >"$STUB_CALLS/launchctl.log"
   run_bin -0 team-timers disable
-  assert_equal "$output" "the heartbeat is disabled: agent-team.heartbeat, agent-team.caffeinate stopped and removed"
-  assert_equal "$(stub_calls launchctl | grep -v '"print"')" "$(printf '%s\n' \
-    "[\"bootout\",\"gui/$uid/agent-team.caffeinate\"]" "[\"bootout\",\"gui/$uid/agent-team.heartbeat\"]")"
-  [[ ! -e $agents/agent-team.heartbeat.plist && ! -e $agents/agent-team.caffeinate.plist ]]
+  assert_equal "$output" "the heartbeat is disabled: teamd keeps serving and runs no heartbeat; agent-team.caffeinate stopped and removed"
+  assert_equal "$(stub_calls launchctl | grep -v '"print"')" "[\"bootout\",\"gui/$uid/agent-team.caffeinate\"]"
+  [[ ! -e $HOME/.local/state/agent-team/heartbeat-enabled && ! -e $agents/agent-team.caffeinate.plist ]]
   [[ ! -e $HOME/.fake-launchd/agent-team.caffeinate ]]
+  teamd_active
 
   : >"$STUB_CALLS/launchctl.log"
   run_bin -0 team-timers disable
   assert_equal "$output" "the heartbeat is not installed; nothing to disable"
   assert_equal "$(stub_calls launchctl | grep -v '"print"')" ""
+  teamd_active
 }
 
 # The calls the fake launchctl made to agent-team.heartbeat, each with the lock's and the plist's
@@ -305,14 +336,15 @@ forget_launchctl() {
   rm -f "$HOME/.fake-launchd/heartbeat-calls"
 }
 
-@test "on macOS, disable with no run in progress removes both LaunchAgents, then stops caffeinate and the heartbeat, the heartbeat under the run's lock" {
+@test "on macOS, disable with no run in progress removes caffeinate and the old heartbeat job's LaunchAgent, then stops both, the old job under the run's lock" {
   as_macos
   local uid
   uid=$(id -u)
   run_bin -0 team-timers enable
+  old_heartbeat_job
   forget_launchctl
   run_bin -0 --separate-stderr team-timers disable
-  assert_equal "$output" "the heartbeat is disabled: agent-team.heartbeat, agent-team.caffeinate stopped and removed"
+  assert_equal "$output" "the heartbeat is disabled: teamd keeps serving and runs no heartbeat; agent-team.caffeinate stopped and removed; agent-team.heartbeat stopped and removed"
   assert_equal "$stderr" ""
   assert_equal "$(stub_calls launchctl | grep -v '"print"')" "$(printf '%s\n' \
     "[\"bootout\",\"gui/$uid/agent-team.caffeinate\"]" "[\"bootout\",\"gui/$uid/agent-team.heartbeat\"]")"
@@ -323,7 +355,7 @@ forget_launchctl() {
   flock -n "$HOME/.local/state/agent-team/heartbeat.lock" true
 }
 
-@test "on macOS, disable while a run holds the lock, and disable inside the heartbeat job, leave the heartbeat to unload itself" {
+@test "on macOS, disable while a run holds the lock, and disable inside the old heartbeat job, leave that job to unload itself" {
   as_macos
   local uid lock=$HOME/.local/state/agent-team/heartbeat.lock case
   uid=$(id -u)
@@ -331,13 +363,14 @@ forget_launchctl() {
   for case in held-outside free-inside held-inside; do
     rm -f "$HOME/.fake-launchd/agent-team.heartbeat"
     run_bin -0 team-timers enable
+    old_heartbeat_job
     forget_launchctl
     case $case in
       held-outside) run -0 --separate-stderr flock "$lock" "$REPO_ROOT/bin/team-timers" disable ;;
       free-inside) TEAM_HEARTBEAT_JOB=agent-team.heartbeat run_bin -0 --separate-stderr team-timers disable ;;
       held-inside) TEAM_HEARTBEAT_JOB=agent-team.heartbeat run -0 --separate-stderr flock "$lock" "$REPO_ROOT/bin/team-timers" disable ;;
     esac
-    assert_equal "$output" "the heartbeat is disabled: agent-team.caffeinate stopped and both removed; agent-team.heartbeat unloads itself when its run in progress ends"
+    assert_equal "$output" "the heartbeat is disabled: teamd keeps serving and runs no heartbeat; agent-team.caffeinate stopped and removed; agent-team.heartbeat removed, and unloads itself when its run in progress ends"
     assert_equal "$stderr" ""
     assert_equal "$(stub_calls launchctl | grep -v '"print"')" "[\"bootout\",\"gui/$uid/agent-team.caffeinate\"]"
     assert_equal "$(heartbeat_calls)" ""
@@ -346,11 +379,11 @@ forget_launchctl() {
   done
 }
 
-@test "on macOS, a run inside the heartbeat job whose LaunchAgent is gone unloads its job and does nothing else" {
+@test "on macOS, a run inside the old heartbeat job whose LaunchAgent is gone unloads its job and does nothing else" {
   as_macos
   local uid stub
   uid=$(id -u)
-  run_bin -0 team-timers enable
+  old_heartbeat_job
   rm "$agents/agent-team.heartbeat.plist"
   for stub in "$STUB_CALLS"/*.log; do : >"$stub"; done
   rm -f "$HOME/.fake-launchd/heartbeat-calls"
@@ -365,11 +398,11 @@ forget_launchctl() {
   done
 }
 
-@test "on macOS, a run inside the job whose LaunchAgent goes during it unloads its job last, after its log line, record and alerts" {
+@test "on macOS, a run inside the old job whose LaunchAgent goes during it unloads its job last, after its log line, record and alerts" {
   as_macos
   local uid
   uid=$(id -u)
-  run_bin -0 team-timers enable
+  old_heartbeat_job
   # The coordinator step's session list, read mid-run, is when a handoff's disable removes the
   # plist.
   stub_script claude <<SH
@@ -385,11 +418,11 @@ SH
   jq -e '.last_run.ended == "ok" and .last_run.holding == true' "$HOME/.local/state/agent-team/health.json"
 }
 
-@test "on macOS, a run inside the job that its time limit stops unloads its job last when its LaunchAgent went" {
+@test "on macOS, a run inside the old job that its time limit stops unloads its job last when its LaunchAgent went" {
   as_macos
   local uid hung=$BATS_TEST_TMPDIR/hung
   uid=$(id -u)
-  run_bin -0 team-timers enable
+  old_heartbeat_job
   stub_script claude <<SH
 [[ \$1 == agents ]] || exit 0
 rm -f '$agents/agent-team.heartbeat.plist'
@@ -407,11 +440,12 @@ SH
   assert_equal "$(heartbeat_calls)" "bootout lock held plist absent"
 }
 
-@test "on macOS, a disable from outside while a run its time limit stopped writes its record leaves the job to unload itself" {
+@test "on macOS, a disable from outside while an old job's run its time limit stopped writes its record leaves the job to unload itself" {
   as_macos
   local uid hung=$BATS_TEST_TMPDIR/hung pid rc
   uid=$(id -u)
   run_bin -0 team-timers enable
+  old_heartbeat_job
   # A session list deaf to SIGTERM that marks it in $hung.term, its sleep deaf to it too: the time
   # limit's stop TERMs both, then kills both KILL_SECONDS later.
   stub_script claude <<SH
@@ -431,7 +465,7 @@ SH
   # The time limit has stopped the run, whose lock went with it, and bounded_run is still in its
   # wait before the timed-out log line and record.
   run_bin -0 --separate-stderr team-timers disable
-  assert_equal "$output" "the heartbeat is disabled: agent-team.caffeinate stopped and both removed; agent-team.heartbeat unloads itself when its run in progress ends"
+  assert_equal "$output" "the heartbeat is disabled: teamd keeps serving and runs no heartbeat; agent-team.caffeinate stopped and removed; agent-team.heartbeat removed, and unloads itself when its run in progress ends"
   wait_for_pid "$pid" "team-timers run to end once its time limit stopped it"
   assert_equal "$rc" 1
   [[ $(tail -n 1 "$log") =~ ^[0-9T:Z-]+" run: failed: timed out after $HANG_RUN_SECONDS s"$ ]]
@@ -442,11 +476,12 @@ SH
   [[ ! -e $HOME/.fake-launchd/agent-team.heartbeat ]]
 }
 
-@test "on macOS, disable passes when the heartbeat job unloads itself between disable's look and its bootout" {
+@test "on macOS, disable passes when the old heartbeat job unloads itself between disable's look and its bootout" {
   as_macos
   local uid
   uid=$(id -u)
   run_bin -0 team-timers enable
+  old_heartbeat_job
   # The fake's first look at the heartbeat finds it loaded, and the job's run unloads it as it
   # answers.
   { cat <<'SH'
@@ -462,14 +497,15 @@ SH
   mv "$BATS_TEST_TMPDIR/launchctl.sh" "$STUB_FIXTURES/launchctl.sh"
   forget_launchctl
   run_bin -0 --separate-stderr team-timers disable
-  assert_equal "$output" "the heartbeat is disabled: agent-team.heartbeat, agent-team.caffeinate stopped and removed"
+  assert_equal "$output" "the heartbeat is disabled: teamd keeps serving and runs no heartbeat; agent-team.caffeinate stopped and removed; agent-team.heartbeat stopped and removed"
   assert_equal "$stderr" ""
   assert_equal "$(stub_calls launchctl | grep -v '"print"')" "[\"bootout\",\"gui/$uid/agent-team.caffeinate\"]"
   [[ ! -e $agents/agent-team.heartbeat.plist && ! -e $HOME/.fake-launchd/agent-team.heartbeat ]]
 }
-@test "on macOS, a run with its LaunchAgent there, or outside the job, never unloads the heartbeat" {
+
+@test "on macOS, a run inside the old job with its LaunchAgent there, or outside the job, never unloads it" {
   as_macos
-  run_bin -0 team-timers enable
+  old_heartbeat_job
   forget_launchctl
   TEAM_HEARTBEAT_JOB=agent-team.heartbeat run_bin -0 team-timers run
   assert_equal "$(stub_calls launchctl | grep -v '"print"')" ""
@@ -483,11 +519,12 @@ SH
   [[ -e $HOME/.fake-launchd/agent-team.heartbeat ]]
 }
 
-@test "on macOS, A holds, B steals: A's next run inside its job fences A, writes its log line and record, and unloads its job last" {
+@test "on macOS, A holds, B steals: A's next run inside the old job fences A, writes its log line and record, and unloads its job last" {
   as_macos
   local uid
   uid=$(id -u)
   run_bin -0 team-timers enable
+  old_heartbeat_job
   stub_reply curl "curl must not be called" 99
   stub_script claude <<'EOF'
 case $1 in
@@ -500,9 +537,9 @@ EOF
   steal_lease laptop home-pc
   forget_launchctl
   TEAM_HEARTBEAT_JOB=agent-team.heartbeat run_bin -0 team-timers run
-  [[ $output =~ ^[0-9T:Z-]+" lease: home-pc no longer holds the lease: laptop holds it (epoch 2); fenced home-pc: stopped coordinator (3169fcbd), T5-builder (81f08540); the heartbeat is disabled: agent-team.caffeinate stopped and both removed; agent-team.heartbeat unloads itself when its run in progress ends; team-lease take clears the fence"$ ]]
+  [[ $output =~ ^[0-9T:Z-]+" lease: home-pc no longer holds the lease: laptop holds it (epoch 2); fenced home-pc: stopped coordinator (3169fcbd), T5-builder (81f08540); the heartbeat is disabled: teamd keeps serving and runs no heartbeat; agent-team.caffeinate stopped and removed; agent-team.heartbeat removed, and unloads itself when its run in progress ends; team-lease take clears the fence"$ ]]
   assert_equal "$output" "$(tail -n 1 "$log")"
-  [[ -e $HOME/.local/state/agent-team/fenced ]]
+  [[ -e $HOME/.local/state/agent-team/fenced && ! -e $HOME/.local/state/agent-team/heartbeat-enabled ]]
   assert_equal "$(stub_calls claude)" "$(printf '%s\n' '["agents","--json","--all"]' '["stop","3169fcbd"]' '["stop","81f08540"]')"
   [[ ! -e $agents/agent-team.heartbeat.plist && ! -e $agents/agent-team.caffeinate.plist ]]
   [[ ! -e $HOME/.fake-launchd/agent-team.caffeinate && ! -e $HOME/.fake-launchd/agent-team.heartbeat ]]
@@ -513,38 +550,34 @@ EOF
   assert_equal "$(stub_calls curl)" ""
 }
 
-@test "on macOS, enable reloads a loaded heartbeat whose LaunchAgent is gone or changed under the run's lock, and past TEAM_TIMERS_LOCK_SECONDS reloads it anyway" {
+@test "on macOS, enable removes the old heartbeat job's LaunchAgent and boots the job out under the run's lock, and past TEAM_TIMERS_LOCK_SECONDS leaves it to unload itself" {
   as_macos
-  local uid lock=$HOME/.local/state/agent-team/heartbeat.lock
+  local uid lock=$HOME/.local/state/agent-team/heartbeat.lock enabled
   uid=$(id -u)
-  run_bin -0 team-timers enable
-  local reload
-  reload=$(printf '%s\n' "[\"bootout\",\"gui/$uid/agent-team.heartbeat\"]" \
-    "[\"bootstrap\",\"gui/$uid\",\"$agents/agent-team.heartbeat.plist\"]")
-
-  rm "$agents/agent-team.heartbeat.plist"
+  enabled="the heartbeat is enabled: teamd runs $REPO_ROOT/bin/team-timers run every 5 minutes, and agent-team.caffeinate keeps this Mac awake while it is enabled"
+  old_heartbeat_job
   forget_launchctl
   run_bin -0 --separate-stderr team-timers enable
+  assert_equal "$output" "$(printf '%s\n' "teamd installed and started as agent-team-teamd" "$enabled; agent-team.heartbeat stopped and removed")"
   assert_equal "$stderr" ""
-  assert_equal "$(stub_calls launchctl | grep -v '"print"')" "$reload"
-  assert_equal "$(heartbeat_calls)" "$(printf '%s\n' "bootout lock held plist present" "bootstrap lock held plist present")"
+  assert_equal "$(stub_calls launchctl | grep -v '"print"')" "$(printf '%s\n' \
+    "[\"bootstrap\",\"gui/$uid\",\"$agents/agent-team.caffeinate.plist\"]" "[\"bootout\",\"gui/$uid/agent-team.heartbeat\"]")"
+  assert_equal "$(heartbeat_calls)" "bootout lock held plist absent"
+  [[ ! -e $agents/agent-team.heartbeat.plist && ! -e $HOME/.fake-launchd/agent-team.heartbeat ]]
   flock -n "$lock" true
 
-  echo "<!-- stale -->" >>"$agents/agent-team.heartbeat.plist"
-  forget_launchctl
-  run_bin -0 --separate-stderr team-timers enable
-  assert_equal "$stderr" ""
-  assert_equal "$(stub_calls launchctl | grep -v '"print"')" "$reload"
-  assert_equal "$(heartbeat_calls)" "$(printf '%s\n' "bootout lock held plist present" "bootstrap lock held plist present")"
-
-  rm "$agents/agent-team.heartbeat.plist"
+  # An enable already done, with the old job back: only the old job is removed.
+  old_heartbeat_job
   forget_launchctl
   # A wait with no limit would never end, the outer flock holding the lock it waits for, so no stopwatch
-  # is needed: the reload is reached only once the wait gave up.
+  # is needed: the job is left only once the wait gave up.
   TEAM_TIMERS_LOCK_SECONDS=1 run -0 --separate-stderr flock "$lock" "$REPO_ROOT/bin/team-timers" enable
-  assert_equal "$stderr" "team-timers: a heartbeat run still held its lock after 1 s, so the job was reloaded under it"
-  assert_equal "$(stub_calls launchctl | grep -v '"print"')" "$reload"
-  assert_equal "$(cat "$HOME/.fake-launchd/agent-team.heartbeat")" "$(cat "$agents/agent-team.heartbeat.plist")"
+  assert_equal "$output" "$(printf '%s\n' "teamd is running and current" \
+    "$enabled; agent-team.heartbeat removed, and unloads itself when its run in progress ends")"
+  assert_equal "$stderr" "team-timers: a heartbeat run still held its lock after 1 s, so agent-team.heartbeat is left to unload itself when that run ends"
+  assert_equal "$(stub_calls launchctl | grep -v '"print"')" ""
+  assert_equal "$(heartbeat_calls)" ""
+  [[ ! -e $agents/agent-team.heartbeat.plist && -e $HOME/.fake-launchd/agent-team.heartbeat ]]
 }
 
 @test "status says installed, enabled, the last run from the heartbeat log, the last good run and health; --json says the same" {
@@ -578,17 +611,45 @@ EOF
   run_bin -0 team-timers disable
   run_bin -0 team-timers status --json
   jq -e '.installed and (.enabled | not) and .current' <<<"$output"
+}
 
+@test "on macOS, status reads teamd and heartbeat-enabled as on Linux, adds caffeinate's job, and --json has the same keys" {
   as_macos
+  local unknown='health: unknown - no health record yet; the heartbeat writes one each run'
+  run_bin -0 team-timers status
+  assert_equal "$output" "$(printf '%s\n' 'installed: no' 'enabled: no' 'caffeinate: not running' 'last run: never' \
+    'last good run: never' "$unknown")"
   run_bin -0 team-timers status --json
-  jq -e --arg last "$last" '{installed, enabled, current, last_run} == {installed: false, enabled: false, current: null, last_run: $last}' <<<"$output"
+  jq -e '. == {installed: false, enabled: false, current: null, last_run: null, last_good_run: null,
+    health: "Health: unknown - no health record yet; the heartbeat writes one each run"}' <<<"$output"
+
   run_bin -0 team-timers enable
+  run_bin -0 team-timers status
+  assert_equal "$output" "$(printf '%s\n' 'installed: yes' 'enabled: yes' 'caffeinate: running' 'last run: never' \
+    'last good run: never' "$unknown")"
   run_bin -0 team-timers status --json
-  jq -e '.installed and .enabled' <<<"$output"
-  # Without caffeinate it is not enabled.
+  jq -e 'keys == ["current", "enabled", "health", "installed", "last_good_run", "last_run"]
+    and .installed and .enabled and .current == true' <<<"$output"
+
+  # Caffeinate's LaunchAgent as an older checkout wrote it is not current.
+  echo "<!-- stale -->" >>"$agents/agent-team.caffeinate.plist"
+  run_bin -0 team-timers status --json
+  jq -e '.installed and .enabled and .current == false' <<<"$output"
+  run_bin -0 team-timers status
+  assert_equal "${lines[0]}" "installed: yes, but not as this checkout defines it (team-timers enable rewrites it)"
+  run_bin -0 team-timers enable
+
+  # Without caffeinate the heartbeat is not enabled.
   launchctl bootout "gui/$(id -u)/agent-team.caffeinate"
+  run_bin -0 team-timers status
+  assert_equal "${lines[1]}" "enabled: no"
+  assert_equal "${lines[2]}" "caffeinate: not running"
+  run_bin -0 team-timers enable
+
+  # Disabled: teamd still installed, serving and current, the heartbeat not enabled.
+  run_bin -0 team-timers disable
   run_bin -0 team-timers status --json
-  jq -e '.installed and (.enabled | not)' <<<"$output"
+  jq -e '.installed and (.enabled | not) and .current' <<<"$output"
 }
 
 @test "status on Linux refuses a stale teamd and never builds it" {
@@ -629,21 +690,6 @@ EOF
   sed -i "s#^Environment=\"TEAM_HOME=.*#Environment=\"TEAM_HOME=$HOME/other-home\"#" "$units/agent-team-teamd.service"
   run_bin -0 team-timers status --json
   jq -e '.current == false' <<<"$output"
-
-  # On macOS, the heartbeat's LaunchAgent or caffeinate's.
-  as_macos
-  run_bin -0 team-timers status --json
-  jq -e '.current == null' <<<"$output"
-  run_bin -0 team-timers enable
-  PATH=$PATH:$BATS_TEST_TMPDIR/elsewhere run_bin -0 team-timers status --json
-  jq -e '.installed and .enabled and .current == true' <<<"$output"
-  echo "<!-- stale -->" >>"$agents/agent-team.caffeinate.plist"
-  run_bin -0 team-timers status --json
-  jq -e '.current == false' <<<"$output"
-  run_bin -0 team-timers enable
-  sed -i "s#<string>$REPO_ROOT/bin/team-timers</string>#<string>$HOME/other/bin/team-timers</string>#" "$agents/agent-team.heartbeat.plist"
-  run_bin -0 team-timers status
-  assert_equal "${lines[0]}" "installed: yes, but not as this checkout defines it (team-timers enable rewrites it)"
 }
 
 @test "run on the holder renews only once the last renewal is 15 minutes old" {
@@ -2684,16 +2730,18 @@ EOF2
   assert_equal "$stderr" "team-timers: FreeBSD has neither systemd nor launchd; the heartbeat runs on Linux or macOS"
 }
 
-@test "on macOS, enable refuses a path the plist would need escaped, and writes nothing; on Linux teamd's unit quotes it" {
+@test "enable takes a TEAM_HOME a service file would need escaped on Linux and macOS alike, teamd's service quoting it" {
+  # teamd's adapter escapes what its service file carries (on macOS the plist's, in its own tests);
+  # caffeinate's LaunchAgent carries no path of the team's.
   local odd
   odd=$BATS_TEST_TMPDIR/team\&co
   mkdir "$odd"
   as_macos
-  TEAM_HOME=$odd run_bin -1 --separate-stderr team-timers enable
-  assert_equal "$stderr" "team-timers: cannot write the heartbeat's job: '$odd' holds one of % \" \\ & < > or a newline"
-  [[ ! -e $agents ]]
-  assert_equal "$(stub_calls launchctl)" ""
+  TEAM_HOME=$odd run_bin -0 team-timers enable
+  grep -qxF "Environment=\"TEAM_HOME=$odd\"" "$units/agent-team-teamd.service"
+  assert_equal "$(cat "$agents/agent-team.caffeinate.plist")" "$(expected_caffeinate_plist)"
 
+  TEAM_HOME=$odd run_bin -0 team-timers disable
   stub_reply uname Linux
   TEAM_HOME=$odd run_bin -0 team-timers enable
   grep -qxF "Environment=\"TEAM_HOME=$odd\"" "$units/agent-team-teamd.service"

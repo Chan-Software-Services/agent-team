@@ -3,11 +3,11 @@
 #               (crates/, Cargo.toml, Cargo.lock, rust-toolchain.toml and
 #               bin/lib/repo-moves.json), naming which, the fix
 #               `cd <code checkout> && cargo build --release --locked --bin teamd`. Built and
-#               current, on Linux it reads the user service agent-team-teamd with that binary's
-#               teamd service status --json, and fails when the service is not installed, not
-#               active, or runs a teamd older than the binary, or when its status cannot be read,
-#               the fix `<code checkout>/target/release/teamd service ensure`; it passes
-#               otherwise. macOS reads no service until teamd has one there (step 7).
+#               current, it reads the user service agent-team-teamd (a systemd user unit on
+#               Linux, a LaunchAgent on macOS) with that binary's teamd service status --json, and
+#               fails when the service is not installed, not active, or runs a teamd older than
+#               the binary, or when its status cannot be read, the fix
+#               `<code checkout>/target/release/teamd service ensure`; it passes otherwise.
 #               It never builds, and TEAM_TEAMD does not change it. No line without a
 #               rust-toolchain.toml, as the toolchain's own line.
 # shellcheck shell=bash
@@ -20,8 +20,6 @@ if [[ -f $teamd_code/rust-toolchain.toml ]]; then
   teamd_err=$(team_mktemp)
   if teamd_why=$(teamd_stale); then
     report teamd FAIL "$teamd_why" "cd $(tilde "$teamd_code") && cargo build --release --locked --bin teamd"
-  elif [[ $(uname -s) != Linux ]]; then
-    report teamd PASS "$teamd_fresh"
   elif ! teamd_status=$(TEAM_HOME=${TEAM_HOME:-} "$teamd_code/target/release/teamd" service status --json 2>"$teamd_err" 3>&-); then
     report teamd FAIL "cannot read the user service agent-team-teamd: $(grep . "$teamd_err" | tail -n 1 || echo "teamd service status failed and said nothing")" "$teamd_ensure"
   else

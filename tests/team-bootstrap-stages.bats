@@ -192,7 +192,7 @@ teamd: failed (exit 1): $build (target/release/teamd is older than rust-toolchai
   assert_equal "$output" "teamd: done: the code checkout has no rust-toolchain.toml, so no teamd to build"
 }
 
-@test "teamd: on macOS the stage builds teamd and ensures no service" {
+@test "teamd: on macOS the stage builds teamd and ensures its LaunchAgent as on Linux" {
   on_macos
   tools_at macos
   only_checks 036-teamd.sh
@@ -200,14 +200,24 @@ teamd: failed (exit 1): $build (target/release/teamd is older than rust-toolchai
   stub_command cargo
   stub_script cargo <<'SH'
 mkdir -p target/release
-printf '#!/bin/sh\necho "$*" >>"$STUB_CALLS/teamd.log"\n' >target/release/teamd
+cat >target/release/teamd <<'TEAMD'
+#!/bin/sh
+echo "TEAM_HOME=$TEAM_HOME $*" >>"$STUB_CALLS/teamd.log"
+case $* in
+  'service ensure') touch "$STUB_FIXTURES/ensured"; echo "teamd installed and started as agent-team-teamd" ;;
+  'service status --json')
+    if [ -e "$STUB_FIXTURES/ensured" ]; then echo '{"installed":true,"active":true,"binary_current":true}'
+    else echo '{"installed":false,"active":false,"binary_current":null}'; fi ;;
+esac
+TEAMD
 chmod +x target/release/teamd
 SH
   run_bin -0 team-bootstrap --stage teamd
-  assert_equal "$output" "teamd: running: cargo build --release --locked --bin teamd --bin team in $CODE_CHECKOUT (target/release/teamd is not built)"
+  assert_equal "$output" "teamd: running: cargo build --release --locked --bin teamd --bin team in $CODE_CHECKOUT (target/release/teamd is not built)
+teamd: running: $CODE_CHECKOUT/target/release/teamd service ensure"
+  assert_equal "$(grep -v 'status --json' "$STUB_CALLS/teamd.log")" "TEAM_HOME=$TEAM_HOME service ensure"
   run_bin -0 team-bootstrap --stage teamd
-  assert_equal "$output" "teamd: done: target/release/teamd is not older than its sources"
-  [[ ! -e $STUB_CALLS/teamd.log ]]
+  assert_equal "$output" "teamd: done: target/release/teamd is not older than its sources, and agent-team-teamd is active and not older than it"
 }
 
 @test "tools: rustup with no default toolchain gets rust-toolchain.toml's channel as its default, and a default already set is left" {
