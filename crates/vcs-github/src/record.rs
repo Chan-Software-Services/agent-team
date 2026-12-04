@@ -320,8 +320,8 @@ mod tests {
     fn credentials_are_cut_from_each_url() {
         for (text, kept) in [
             (
-                "unable to access 'https://user:s3cret@github.com/o/r.git/': 403",
-                "unable to access 'https://github.com/o/r.git/': 403",
+                "unable to access 'https://user:s3cret@host.invalid/o/r.git/': 403",
+                "unable to access 'https://host.invalid/o/r.git/': 403",
             ),
             (
                 "a https://token@host/x and ssh://git@host:22/y",
