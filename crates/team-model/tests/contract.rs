@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
 use team_model::contract::{
-    CHAIN_ABOUT, CONTRACT, Contract, FieldType, GENERATED, KindSpec, NOTE_FIELD, READ_BY,
+    CHAIN_ABOUT, CONTRACT, Contract, FieldType, GENERATED, KindSpec, NOTE_FIELD, READ_BY, TEAM_ABOUT,
     TEAMD_KINDS, Writers, contract_json,
 };
 use team_model::event::{AttachmentPosted, DOOR_NEUTRAL, EventKind, KINDS, LEGACY_GAPS};
@@ -84,8 +84,10 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_and
     assert_eq!(object.shift_remove("generated"), Some(json!(GENERATED)));
     if let Some(Value::Array(about)) = object.get_mut("about") {
         let before = about.len();
-        about.retain(|line| line.as_str() != Some(CHAIN_ABOUT));
-        assert_eq!(about.len(), before - 1);
+        about.retain(|line| {
+            line.as_str() != Some(CHAIN_ABOUT) && line.as_str() != Some(TEAM_ABOUT)
+        });
+        assert_eq!(about.len(), before - 2);
         let read_by = about.iter().position(|line| line.as_str() == Some(READ_BY));
         assert!(
             read_by.is_some(),
@@ -378,6 +380,7 @@ message_tests!(
     missing_key,
     ts_shape,
     task_shape,
+    team_task,
     event_name,
     line_problems_together,
     writer,

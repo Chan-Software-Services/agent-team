@@ -11,6 +11,7 @@
     "A kind's one_of lists sets of fields of which a line carries exactly one, as [[\"text\", \"chars\"]]: a line holding none of a set (an empty string counting as none), or more than one, is refused.",
     "Lines from strict_from on must meet their kind's fields; earlier lines are legacy and only need ts, task and event.",
     "Legacy lines keep shapes no kind has now: closes by hand with no lists, and plan-ready, which is not a kind, since a planner's report is done and a plan put to Daniel is asked.",
+    "ledger-accepted is the team's, not a task's: its lines carry the task team, the one task that is not T<n>, which no other kind takes, the lifecycle table does not check and every reader that lists tasks skips.",
     "Every line appended by teamd ledger append carries v, its schema version (1), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, and one written after the first chained line is named by team-log --check as written outside the Rust append.",
     "Applied by teamd ledger append and ledger check, which ledger_append in bin/lib/team.sh, team-ask and team-log call, read by bin/lib/ledger.jq's readers and printed by team-log --help."
   ],

@@ -92,6 +92,7 @@ The enum's names and its opaque references are door-neutral from step 2 (`thread
 
 Every entity has a team id, and an id from outside (a harness's session, a door's message, a PR) is an opaque reference with its adapter's kind, stored once, on the entity it belongs to (T648 gap8).
 The team ids are a task's, a ticket's, an ask's, a park's and a hand-off's, each validated on construction (`TaskId`, `TicketNumber`, `AskId`, `ParkId`, `HandoffId`).
+A task id is `T<n>` or the one reserved word `team`, the task of the team's own lines, which only `ledger-accepted` carries: the ledger contract refuses it on any other kind and `T<n>` on that one, the lifecycle table neither checks nor folds its lines, and every reader that lists tasks (`ledger_events` in `bin/lib/ledger.jq`, `teamd`'s report route) skips it (T716).
 An outside id is typed as an `ExternalRef`, its adapter (`DoorDiscord`, `HarnessClaudeCode` or `VcsGithub`) and its id, and a door's message, conversation or channel is a `DoorRef`, an `ExternalRef` whose adapter is a door; at step 2 only the door references in the event enum are typed so, a session and a PR staying strings.
 A session's team id comes with the session machine at step 3, a word's with the word's machine at step 4, and an effect's id is its effect key.
 

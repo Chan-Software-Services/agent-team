@@ -140,7 +140,7 @@ impl Target {
 
 fn report(path: &str) -> Option<Target> {
     let (task, id) = path.strip_prefix(REPORTS)?.split_once('/')?;
-    let task = TaskId::new(task).ok()?;
+    let task = TaskId::new(task).ok().filter(|task| !task.is_team())?;
     report_id(id).then(|| Target::ReportShow {
         task,
         id: id.to_owned(),

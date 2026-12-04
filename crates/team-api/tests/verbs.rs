@@ -85,6 +85,7 @@ fn a_route_under_another_method_or_path_is_none() {
         (Method::Get, "/v1/reports/T12/"),
         (Method::Get, "/v1/reports/T12/a/b"),
         (Method::Get, "/v1/reports/x12/r-1"),
+        (Method::Get, "/v1/reports/team/r-1"),
         (Method::Get, "/v1/reports/T12/.."),
         (Method::Get, "/v1/reports/T12/r%201"),
         (Method::Get, EVENTS_PATH),
