@@ -3520,8 +3520,73 @@ shellcheck_checkout() {
   echo 'if [[ $1 == --version ]]; then echo "version: 9.9.9"; fi' >"$STUB_FIXTURES/shellcheck.sh"
 }
 
+# The shellcheck stub's calls that checked something, sorted, since checks run at once log in any
+# order.
+shellcheck_calls() {
+  grep -v '"--version"' "$STUB_CALLS/shellcheck.log" | LC_ALL=C sort
+}
+
+# One shellcheck reads its files one after another, so the whole tree's run is split a script to a
+# process, none left out: the scripts are those a changed .shellcheckrc selects, which is every one.
+@test "tests/run shellcheck hands every script, each once, to a shellcheck -x of its own" {
+  local copy=$BATS_TEST_TMPDIR/copy every
+  unset TEAM_HOME
+  shellcheck_checkout "$copy"
+  echo 'disable=SC2016' >"$copy/.shellcheckrc"
+  every=$("$copy/tests/run" shellcheck --changed base --list)
+  assert_contains "$every" bin/team-zzgamma
+  TEAM_JOBS=4 run -0 --separate-stderr "$copy/tests/run" shellcheck
+  assert_equal "$(head -n 1 <<<"$output")" "shellcheck 9.9.9: $(wc -l <<<"$every") scripts"
+  assert_equal "$(shellcheck_calls)" "$(awk '{ print "[\"-x\",\"" $0 "\"]" }' <<<"$every" | LC_ALL=C sort)"
+}
+
+# team-zzalpha's check waits up to 30 seconds for team-zzbeta's, so it passes its wait only when
+# both run at once, and then finishes last while its findings print first. A check that starts while
+# another holds $STUB_CALLS/busy overlaps it.
+@test "tests/run shellcheck runs TEAM_JOBS checks at once, prints findings in the scripts' order and names a check that ended any other way" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  unset TEAM_HOME
+  shellcheck_checkout "$copy"
+  rm "$copy/bin/team-zzalpha" "$copy/bin/team-zzbeta"
+  printf '#!/usr/bin/env bash\necho alpha again\n' >"$copy/bin/team-zzalpha"
+  printf '#!/usr/bin/env bash\necho beta again\n' >"$copy/bin/team-zzbeta"
+  cat >"$STUB_FIXTURES/shellcheck.sh" <<'SH'
+case ${!#} in
+  --version) echo 'version: 9.9.9' ;;
+  bin/team-zzalpha)
+    for ((i = 0; i < 300; i++)); do [[ ! -e $STUB_CALLS/beta-checked ]] || break; sleep 0.1; done
+    [[ -e $STUB_CALLS/beta-checked ]] || echo 'alpha ran alone'
+    echo 'alpha finding'
+    exit 1
+    ;;
+  bin/team-zzbeta)
+    echo 'beta finding'
+    : >"$STUB_CALLS/beta-checked"
+    exit 1
+    ;;
+esac
+SH
+  TEAM_JOBS=2 run -1 --separate-stderr "$copy/tests/run" shellcheck --changed base
+  assert_equal "$(sed -n '/ finding$\| alone$/p' <<<"$output")" $'alpha finding\nbeta finding'
+  cat >"$STUB_FIXTURES/shellcheck.sh" <<'SH'
+case ${!#} in
+  --version) echo 'version: 9.9.9' ;;
+  *)
+    mkdir "$STUB_CALLS/busy" 2>/dev/null || { echo 'two checks at once'; exit 0; }
+    sleep 0.3
+    rmdir "$STUB_CALLS/busy"
+    [[ ${!#} != bin/team-zzbeta ]] || exit 137
+    ;;
+esac
+SH
+  TEAM_JOBS=1 run -1 --separate-stderr "$copy/tests/run" shellcheck --changed base
+  [[ $output != *'two checks at once'* ]]
+  assert_contains "$output" 'shellcheck: bin/team-zzbeta ended 137'
+  [[ $output != *'bin/team-zzalpha ended'* ]]
+}
+
 # A changed script is checked alone, never the script that runs it, committed since the base or in
-# the working tree alike, with the scripts printed first and handed to one shellcheck -x.
+# the working tree alike, with the scripts printed first and handed to shellcheck -x.
 @test "tests/run shellcheck --changed checks only a changed script, printed first, against an explicit base or origin/dev" {
   local copy=$BATS_TEST_TMPDIR/copy
   unset TEAM_HOME
@@ -3555,7 +3620,7 @@ shellcheck_checkout() {
   run -0 --separate-stderr "$copy/tests/run" shellcheck --changed base --list
   assert_equal "$output" $'bin/lib/zzlib.sh\nbin/lib/zzmid.sh\nbin/team-zzgamma\ntests/zzlib.bats'
   run -0 --separate-stderr "$copy/tests/run" shellcheck --changed base
-  assert_equal "$(grep -v '"--version"' "$STUB_CALLS/shellcheck.log")" '["-x","bin/lib/zzlib.sh","bin/lib/zzmid.sh","bin/team-zzgamma","tests/zzlib.bats"]'
+  assert_equal "$(shellcheck_calls)" $'["-x","bin/lib/zzlib.sh"]\n["-x","bin/lib/zzmid.sh"]\n["-x","bin/team-zzgamma"]\n["-x","tests/zzlib.bats"]'
   # The library in the middle reaches only its own sourcers.
   git -C "${copy:?}" checkout -q -- bin/lib/zzlib.sh
   echo '# more' >>"$copy/bin/lib/zzmid.sh"
