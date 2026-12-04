@@ -185,7 +185,7 @@ status_json() {
   assert_equal "$(status_json | jq -c '[(.[4] | map(.task)), .[7], .[8]]')" '[["T3"],true,["step 0 (T3)"]]'
 }
 
-@test "status: not due while an architecture review is open, and running names it" {
+@test "status: not due while an architecture review is open, or two are, and running names the later" {
   local since
   since=$(ago 300)
   schedule "$since" 48
@@ -201,6 +201,16 @@ status_json() {
   assert_equal "$output" \
     "Architecture reviews every 48h since $since (Discord 1563171945980370967). Last: T9, opened $opened_at, open. Running T9."
   assert_equal "$(status_json | jq -c '[.[2], .[3], .[4], .[7], .[8], .[9]]')" '["T9","T9",[],false,[],null]'
+
+  # Two reviews open at once, neither closed: running names the later, and nothing is due while
+  # they run, T3's landed step included.
+  local later_at
+  later_at=$(ago 0)
+  opened "$later_at" T10 architecture
+  run_bin -0 lib/architecture status
+  assert_equal "$output" \
+    "Architecture reviews every 48h since $since (Discord 1563171945980370967). Last: T10, opened $later_at, open. Running T10."
+  assert_equal "$(status_json | jq -c '[.[2], .[3], .[7], .[8], .[9]]')" '["T10","T10",false,[],null]'
 }
 
 @test "status: a doc it cannot read gives no steps and a steps_error line, and the weekly reason still decides" {
