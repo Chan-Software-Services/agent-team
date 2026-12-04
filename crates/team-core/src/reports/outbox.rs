@@ -53,14 +53,6 @@ pub fn live(session: &TaskSession) -> bool {
 }
 
 #[must_use]
-pub fn worktree_sessions<'a>(sessions: &'a [TaskSession], worktree: &str) -> Vec<&'a TaskSession> {
-    sessions
-        .iter()
-        .filter(|session| live(session) && session.worktree == worktree)
-        .collect()
-}
-
-#[must_use]
 pub fn next(task: &str, id: &str) -> String {
     if task.is_empty() {
         format!("team-next --report {id}")

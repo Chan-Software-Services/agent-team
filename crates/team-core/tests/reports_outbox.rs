@@ -5,7 +5,7 @@ mod common;
 use std::fs;
 
 use serde_json::{Value, json};
-use team_core::reports::outbox::{self, Handling, event_line, waiting, worktree_sessions};
+use team_core::reports::outbox::{self, Handling, event_line, waiting};
 use team_model::ids::TaskId;
 use team_model::report::Outcome;
 use team_model::session::{SessionLife, TaskSession};
@@ -87,19 +87,6 @@ fn the_reports_waiting_are_those_with_no_verdict_oldest_first() {
         ["20261202T213300Z-000001", "20261202T213301Z-000002"]
     );
     assert!(waiting(&dir.join("missing")).is_empty());
-}
-
-#[test]
-fn the_sessions_of_a_worktree_are_the_live_launches_in_it() {
-    let sessions = [
-        builder(),
-        session("T7", "reviewer", None, "0b0b0b0b", "/work/T7-review"),
-        session("T8", "builder", Some("01"), "0c0c0c0c", WORKTREE),
-    ];
-    let found = worktree_sessions(&sessions, WORKTREE);
-    assert_eq!(found.len(), 2);
-    assert_eq!(found[0].session, "5eb003da");
-    assert_eq!(found[1].session, "0c0c0c0c");
 }
 
 #[test]
