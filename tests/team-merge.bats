@@ -596,29 +596,42 @@ proj_moved() {
   # A fence ends only at its own mark, so the other mark inside it is the block's text.
   pr_field '.body = "## Before the merge word\n~~~\n```\n# the check\n```\n~~~\n```\n~~~\n# the check\n```\n- [ ] open step\n"'
   refused "PR #5's body has steps before the merge word not done: - [ ] open step; when each is done, tick it in the body and run team-merge again"
-  # A heading after a fence that ended, or after an indented line that opens none, opens its section:
-  # a shorter run or one with text after it closes nothing, a longer one closes, four spaces indent code.
+  local body
+  # In the section, a shorter run, or one with text after it, closes no fence, so a # line stays code.
+  for body in \
+    '````markdown\n```\n# the check\n````\n' \
+    '```\n```bash\n# the check\n```\n'; do
+    pr_field ".body = \"## Before the merge word\\n${body}- [ ] open step\\n\""
+    refused "PR #5's body has steps before the merge word not done: - [ ] open step; when each is done, tick it in the body and run team-merge again"
+  done
+  # No earlier text hides the heading, whatever block it opens or leaves open.
   for body in \
     '````markdown\n```\n````\n' \
     '```\ncode\n````\n' \
     '```\n```bash\ncode\n```\n' \
-    'Text.\n\n    ```\n\n'; do
-    pr_field ".body = \"${body}## Before the merge word\\n- [ ] open step\\n\""
+    'Text.\n\n    ```\n\n' \
+    '- ```\n  code\n  ```\n\n' \
+    '- item\n\n  ```\n  code\n\n' \
+    '<!--\n```\n-->\n\n' \
+    '```\n## Before the merge word\n```\n'; do
+    pr_field ".body = \"${body}## Before the merge word\\n\`\`\`\\n# the check\\n\`\`\`\\n- [ ] open step\\n\""
     refused "PR #5's body has steps before the merge word not done: - [ ] open step; when each is done, tick it in the body and run team-merge again"
   done
+  # So a body that only quotes the heading and a box is refused too.
+  pr_field '.body = "```\n## Before the merge word\n- [ ] an example\n```\n"'
+  refused "PR #5's body has steps before the merge word not done: - [ ] an example; when each is done, tick it in the body and run team-merge again"
   # A second section of that name never hides the first one's open box.
   pr_field '.body = "## Before the merge word\n- [ ] open step\n## Before the merge word\n- [x] done step\n"'
   refused "PR #5's body has steps before the merge word not done: - [ ] open step; when each is done, tick it in the body and run team-merge again"
 
-  local body
   for body in \
     'null' \
     '""' \
     '"## Before the merge word\n\n- [x] done step\n- [X] another done step\n"' \
     '"## Test plan\n\n- [ ] not a merge step\n"' \
     '"## Before the merge word\n\n- [x] done step\n\n## Test plan\n\n- [ ] not a merge step\n"' \
-    '"## Before the merge word\n```\nfenced\n```\n# Notes\n- [ ] not a merge step\n"' \
-    '"```\n## Before the merge word\n- [ ] an example\n```\n"'; do
+    '"## Before the merge word\n```\nfenced\n````\n# Notes\n- [ ] not a merge step\n"' \
+    '"## Before the merge word\n\n    ```\n\n# Notes\n- [ ] not a merge step\n"'; do
     pr_field ".body = $body"
     run_bin -0 --separate-stderr team-merge T14 --holds "$head"
   done

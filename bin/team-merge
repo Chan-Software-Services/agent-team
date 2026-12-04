@@ -94,6 +94,8 @@
 #   commit status or another App's check run of that name refused as not the App's check, on every
 #   word, else the check or status gh pr checks shows; no commit of the PR carries an agent
 #   attribution line, and the list read ends at the head.
+#   Any line ## Before the merge word in the body opens that section, one a fenced block quotes
+#   included, so no text before the line hides it.
 # Then, for a project with local_checks, team-checks runs them on the PR's head (fetched from
 # origin) from the primary checkout, labelled "team-merge T<n>" under the heavy-run lock, and each
 # must pass (exit 75: the lock stayed held, try again later), a refusal giving each other one's
@@ -405,21 +407,24 @@ else
   if [[ -z $landed ]]; then
     [[ $state == open ]] || merge_reasons+=("PR #$number is $state, not open")
     [[ $(jq -r .isDraft "$scratch/pr") != true ]] || merge_reasons+=("PR #$number is a draft")
-    # The first open box of the body's "## Before the merge word" section, which the next # or ##
-    # heading ends; a line in a fenced block, read as CommonMark fences it, is no heading.
-    box=$(jq -r 'reduce ((.body // "") | split("\n")[] | rtrimstr("\r")) as $line ({};
-        if .box then .
-        elif $line | test("^ {0,3}(`{3,}[^`]*|~{3,}.*)$") then
-          ($line | capture("^ *(?<run>`+|~+)(?<rest>.*)$")) as $f
-          | if .fence == null then .fence = $f.run
-            elif ($f.rest | test("^[ \t]*$")) and (.fence as $open | $f.run | startswith($open)) then .fence = null
-            else . end
-        elif .fence == null and ($line | test("^## Before the merge word[ \t]*$")) then .in = true
-        elif .in != true then .
-        elif .fence == null and ($line | test("^##? ")) then .in = false
-        elif $line | startswith("- [ ] ") then .box = $line
-        else . end)
-      | .box // empty' "$scratch/pr") || jq_failed $?
+    # The first open box of a "## Before the merge word" section. Every line of that heading opens one,
+    # whatever precedes it, and each is read on its own up to the next # or ## heading, where a line in
+    # a block fenced as CommonMark fences it is no heading.
+    box=$(jq -r 'def open_box: reduce .[] as $line ({};
+          if .box or .over then .
+          elif $line | test("^ {0,3}(`{3,}[^`]*|~{3,}.*)$") then
+            ($line | capture("^ *(?<run>`+|~+)(?<rest>.*)$")) as $f
+            | if .fence == null then .fence = $f.run
+              elif ($f.rest | test("^[ \t]*$")) and (.fence as $open | $f.run | startswith($open)) then .fence = null
+              else . end
+          elif .fence == null and ($line | test("^##? ")) then .over = true
+          elif $line | startswith("- [ ] ") then .box = $line
+          else . end)
+        | .box // empty;
+      [(.body // "") | split("\n")[] | rtrimstr("\r")] as $lines
+      | first(range($lines | length) as $i
+          | select($lines[$i] | test("^## Before the merge word[ \t]*$"))
+          | $lines[$i + 1:] | open_box)' "$scratch/pr") || jq_failed $?
     [[ -z $box ]] || merge_reasons+=("PR #$number's body has steps before the merge word not done: $box; when each is done, tick it in the body and $(run_again)")
   fi
   # A base with a merge queue lands the PR through it: the team proves a trial commit only as a
