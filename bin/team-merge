@@ -80,7 +80,8 @@
 #   reasons too when a merge-approved names the PR (or the task logged no plan approval either),
 #   each reason once, and ends with a line saying to ask Daniel for the per-head word on the head;
 #   and every check every merge gets: the PR is open, not a draft, does not conflict, and targets
-#   the project's base; every required check (the base's rules, its protection's and its rulesets'
+#   the project's base; the PR's body holds no open box (- [ ] ) under ## Before the merge word,
+#   the first one named; every required check (the base's rules, its protection's and its rulesets'
 #   required checks, gh pr checks --required and the project's required_checks; rules that cannot be
 #   read are refused as GitHub unreadable) is present on the head and passed (a skipped one passes),
 #   a missing one naming the step on a base with a merge queue when the head is behind its base
@@ -391,7 +392,7 @@ add_reasons() {
 head='' branch='' rules_read='' queue='' entry='' entry_read='' pr_id='' standing='' landed=''
 if jq -e 'has("error")' <<<"$facts" >/dev/null; then
   later merge_reasons "GitHub cannot be read: $(jq -r .error <<<"$facts")"
-elif ! github "$scratch" pr pr view "$number" --repo "$repo" --json isDraft,mergeable,headRefName,headRefOid,changedFiles ||
+elif ! github "$scratch" pr pr view "$number" --repo "$repo" --json isDraft,mergeable,headRefName,headRefOid,changedFiles,body ||
   ! github "$scratch" commits api "repos/$repo/pulls/$number/commits" --paginate; then
   later merge_reasons "GitHub cannot be read: $(<"$scratch/error")"
 else
@@ -402,6 +403,18 @@ else
   if [[ -z $landed ]]; then
     [[ $state == open ]] || merge_reasons+=("PR #$number is $state, not open")
     [[ $(jq -r .isDraft "$scratch/pr") != true ]] || merge_reasons+=("PR #$number is a draft")
+    # The first open box of the body's "## Before the merge word" section, which the next # or ##
+    # heading ends; a "#" line in a fenced block is no heading.
+    box=$(jq -r 'reduce ((.body // "") | split("\n")[] | rtrimstr("\r")) as $line ({};
+        if .box then .
+        elif $line | test("^## Before the merge word[ \t]*$") then {in: true}
+        elif .in != true then .
+        elif $line | test("^[ \t]*(```[^`]*|~~~.*)$") then .fenced |= not
+        elif (.fenced | not) and ($line | test("^##? ")) then .in = false
+        elif $line | startswith("- [ ] ") then .box = $line
+        else . end)
+      | .box // empty' "$scratch/pr") || jq_failed $?
+    [[ -z $box ]] || merge_reasons+=("PR #$number's body has steps before the merge word not done: $box; when each is done, tick it in the body and $(run_again)")
   fi
   # A base with a merge queue lands the PR through it: the team proves a trial commit only as a
   # merge commit, and a PR already in the queue is waited on, never enqueued twice.

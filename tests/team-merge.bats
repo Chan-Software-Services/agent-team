@@ -585,6 +585,32 @@ proj_moved() {
   refused "GitHub has not worked out yet whether PR #5 conflicts with its base; try again in a minute"
 }
 
+@test "a PR whose body has an open box under ## Before the merge word is refused, naming the first, and one with none passes" {
+  # GitHub keeps a body edited in the browser with CRLF line ends.
+  pr_field '.body = "Changes.\r\n\r\n## Before the merge word\r\n\r\n- [x] done step\r\n- [ ] open step one\r\n- [ ] open step two\r\n"'
+  refused "PR #5's body has steps before the merge word not done: - [ ] open step one; when each is done, tick it in the body and run team-merge again"
+  [[ $stderr != *"open step two"* ]]
+  # A deeper heading, and a comment line in a fenced block, leave the section open.
+  pr_field '.body = "## Before the merge word\n### Daniel\n- [x] done step\n```bash\n# the check\n```\n- [ ] open step\n"'
+  refused "PR #5's body has steps before the merge word not done: - [ ] open step; when each is done, tick it in the body and run team-merge again"
+  # A second section of that name never hides the first one's open box.
+  pr_field '.body = "## Before the merge word\n- [ ] open step\n## Before the merge word\n- [x] done step\n"'
+  refused "PR #5's body has steps before the merge word not done: - [ ] open step; when each is done, tick it in the body and run team-merge again"
+
+  local body
+  for body in \
+    'null' \
+    '""' \
+    '"## Before the merge word\n\n- [x] done step\n- [x] another done step\n"' \
+    '"## Test plan\n\n- [ ] not a merge step\n"' \
+    '"## Before the merge word\n\n- [x] done step\n\n## Test plan\n\n- [ ] not a merge step\n"' \
+    '"## Before the merge word\n```\nfenced\n```\n# Notes\n- [ ] not a merge step\n"'; do
+    pr_field ".body = $body"
+    run_bin -0 --separate-stderr team-merge T14 --holds "$head"
+  done
+  no_merge_call
+}
+
 @test "a PR whose base is not the project's base is refused, so main never changes here" {
   pr_field '.baseRefName = "main"'
   refused "PR #5 targets main, not proj's base dev"
