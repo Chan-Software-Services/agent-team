@@ -6,8 +6,9 @@
 # The tickets are the files tickets/NN-<slug>.md in the task directory (the project's task_dir) of
 # each of the task's own open worktrees (never a ticket worktree's copy, team-open --ticket), one
 # set whose numbers are the task's: NN is the ticket's two-digit number, which no two files share.
-# Each ticket has exactly one Blocked by: line, the ticket numbers it waits on, and at most one
-# Waits for: line, an outside condition (a PR, another task), each label optionally bold:
+# Each ticket has exactly one Blocked by: line, the ticket numbers it waits on or None (in any
+# letter case), and at most one Waits for: line, an outside condition (a PR, another task), each
+# label optionally bold:
 #   Blocked by: None
 #   **Blocked by:** 01, 03
 #   Waits for: T171 merged
@@ -202,7 +203,7 @@ read_lines() {
       probe = tolower(probe)
       if (probe ~ /^blocked[[:space:]]+by/) {
         label = "blocked"
-        good = text ~ /^(\*\*Blocked by:\*\*|Blocked by:) +(None|[0-9][0-9](, [0-9][0-9])*) *$/
+        good = text ~ /^(\*\*Blocked by:\*\*|Blocked by:) +([Nn][Oo][Nn][Ee]|[0-9][0-9](, [0-9][0-9])*) *$/
       } else if (probe ~ /^waits[[:space:]]+for/) {
         label = "waits"
         good = text ~ /^(\*\*Waits for:\*\*|Waits for:) +[^ ]/
@@ -218,6 +219,7 @@ read_lines() {
       } else next
       value = text
       if (good) { sub(/^(\*\*[^*]*\*\*|[^:]*:) +/, "", value); sub(/ +$/, "", value) }
+      if (good && label == "blocked" && tolower(value) == "none") value = "None"
       if (good && label == "touches") {
         n = split(value, paths, ", ")
         for (i = 1; i <= n; i++) if (!good_path(paths[i])) good = 0
