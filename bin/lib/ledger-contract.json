@@ -931,6 +931,16 @@
       "optional": {
         "detail": "string"
       }
+    },
+    "ledger-accepted": {
+      "writer": "teamd",
+      "about": "a take that passed with team lease take --accept-ledger on Daniel's terminal: the lease's anchor it passed over and the ledger it accepted, each {lines, head}; written by teamd alone, from step 7",
+      "required": {
+        "machine": "string",
+        "epoch": "number",
+        "anchor": "object",
+        "ledger": "object"
+      }
     }
   }
 }

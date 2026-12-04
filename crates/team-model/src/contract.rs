@@ -190,7 +190,7 @@ pub const READ_BY: &str = "Applied by teamd ledger append and ledger check, whic
 
 pub const STRICT_FROM: &str = "2026-10-23T00:00:00Z";
 
-pub const EFFECT_KINDS: &[&str] = &["effect-claimed", "effect-settled"];
+pub const TEAMD_KINDS: &[&str] = &["effect-claimed", "effect-settled", "ledger-accepted"];
 
 pub const APPENDED_FIELDS_REFUSAL: &str = "v and prev are written by the Rust append, not given";
 
@@ -1777,6 +1777,26 @@ const KINDS: &[KindSpec] = &[
             ("outcome", FieldType::OneOf(&["done", "failed"])),
         ],
         optional: &[("detail", FieldType::String)],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "ledger-accepted",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "a take that passed with team lease take --accept-ledger on Daniel's terminal: the lease's anchor it passed over and the ledger it accepted, each {lines, head}; written by teamd alone, from step 7",
+        ),
+        required: &[
+            ("machine", FieldType::String),
+            ("epoch", FieldType::Number),
+            ("anchor", FieldType::Object),
+            ("ledger", FieldType::Object),
+        ],
+        optional: &[],
         field_writers: &[],
         field_when: &[],
         one_of: &[],
