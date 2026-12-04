@@ -332,36 +332,21 @@ def glob_parts(path):
     return start, rest
 
 
-def matches(start, rest):
-    """Each path on disk a glob's components after its literal start match, as component_matches
-    matches one name."""
-    if not rest:
-        yield start
-        return
-    try:
-        names = sorted(os.listdir(start))
-    except OSError:
-        return
-    for name in names:
-        if component_matches(rest[0], name):
-            yield from matches(os.path.join(start, name), rest[1:])
-
-
 def judge_glob(path, word, table, config):
     """A Bash command's refusal for an absolute path holding a glob, as judge_bash gives it, or None: judged by its literal
     start (its components before the first that holds a glob, resolved), and, from a start above a
     place, by each place the glob's components may reach (the place's root and what lies under
     it, as judge_bash judges them, a glob character left in a name never naming a session's own
-    entry) and by the config directory when it may match that alone; and then, from a start under
-    a place or one that may reach a place, by each path on disk it matches, resolved."""
+    entry) and by the config directory when it may match that alone. What it matches on disk is
+    never read, so a glob that leads into this session's subagents' transcripts only through a
+    match, as tasks/a*.output does over a subagent's .output link, passes: a limit left to Rust
+    step 8's team-guard."""
     parts = path.split("/")
     k = next(i for i, part in enumerate(parts) if GLOB.search(part))
     found = judge_bash(os.path.realpath("/".join(parts[:k]) or "/"), word, table, config)
     if found:
         return found
     start, rest = glob_parts(path)
-    # Whether the glob's matches on disk may lie in a place, so each is resolved below.
-    near = any(relation(*place.fit(start)) == "under" for place in table)
     config_root, fold = config
     targets = [(place.root.lower() if place.fold else place.root, place.fold) for place in table]
     targets.append((config_root, fold))
@@ -377,12 +362,6 @@ def judge_glob(path, word, table, config):
             found = judge_bash("/".join((root,) + remainder), word, table, config)
             if found:
                 return found
-            near = True
-    # Last, so a glob whose names already reach another session's records lists no directory.
-    for match in matches(start, rest) if near else ():
-        found = judge_bash(os.path.realpath(match), word, table, config)
-        if found:
-            return found
     return None
 
 

@@ -185,13 +185,13 @@ CACHES=(.cache/claude-cli-nodejs Library/Caches/claude-cli-nodejs)
   refused "tail -n 5 a0123456.output" subagent-transcript "a Bash command naming a0123456.output: $why" "$tasks"
   refused "cd $tasks && wc -c < a0123456.output" subagent-transcript "a Bash command naming a0123456.output: $why"
   refused "ls $project/$OWN/subagents/*.jsonl" subagent-transcript "a Bash command naming $project/$OWN/subagents/*.jsonl: $why"
-  # A glob is refused when what it matches on disk leads there, as a word naming it is.
+  # The limit the hook's header states: a glob is judged by its text, never by what it matches on
+  # disk, so one that leads there only through a match passes.
   local glob
   for glob in "$tasks/a*.output" "$tasks/*.output" "$project/$OWN/sub*/agent-*.jsonl" \
     "${temp%/*}/claude-*/-home-wt/$OWN/tasks/a0123456.output" "${temp%/*}/claude-*/-home-wt/$OWN/tasks/a*.output"; do
-    refused "cat $glob" subagent-transcript "a Bash command naming $glob: $why"
+    passes "cat $glob"
   done
-  passes "tail -n 5 ${temp%/*}/claude-*/-home-wt/$OWN/tasks/b*.output"
   passes "tail -n 5 $tasks/b0123456.output"
   passes "ls $tasks && tail -n 5 $tasks/b*.output"
 }
