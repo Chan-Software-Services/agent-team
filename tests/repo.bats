@@ -1154,7 +1154,7 @@ role_matrix() {
 
 # Claude Code 2.1.336 reads a rule ending in :* as a literal prefix, so a * before that end is no
 # wildcard, and warns at its start of a :* anywhere else: so a rule holds :* only as the end of a
-# prefix rule with no * before it. Fail, naming the file and each other rule that holds it:
+# prefix rule with no * before it. Print the file and each other rule that holds it, one a line:
 # misread_rules <settings file>...
 misread_rules() {
   jq -r '(.permissions // {}) | (.allow // []) + (.ask // []) + (.deny // []) | .[]
@@ -1164,7 +1164,8 @@ misread_rules() {
 
 @test "no settings file holds a permission rule Claude Code reads other than as written" {
   local bad=$BATS_TEST_TMPDIR/bad.settings.json
-  assert_equal "$(misread_rules "$REPO_ROOT"/settings/*.json "$REPO_ROOT"/*.settings.json)" ""
+  assert_equal "$(misread_rules "$REPO_ROOT"/settings/*.json "$REPO_ROOT"/*.settings.json \
+    "$REPO_ROOT/.claude/settings.json" "$REPO_ROOT/bin/lib/gate-claude-settings.json")" ""
   jq -n '{permissions: {
       allow: ["Bash(npm:*)", "Bash(git * --no-verify)", "Bash(*:9222*)", "Bash(git *:*)"],
       ask: ["Bash(git push origin :*)", "Bash(git push * :*)"],

@@ -3,9 +3,9 @@
 # frontend toolkit's capture script, a change of the session's role or task, a lease steal and the
 # coordinator's commands where a command starts, in place of the deny rules that matched their
 # names anywhere in a call's text, a change of the session's GitHub login, and a curl or wget upload
-# of a file or body to a host outside the team's own, and a worker's or the assistant's force push,
-# push deleting a branch on the gate's remote by a :refspec or cd into the team's keys'
-# directories, and the assistant's run of the coordinator's acts in
+# of a file or body to a host outside the team's own, and a worker's or the assistant's force push
+# or cd into the team's keys' directories, a worker's push deleting a branch on the gate's remote by
+# a :refspec, and the assistant's run of the coordinator's acts in
 # place of its deny rules that matched any call naming the script, and its GitHub writes by gh api,
 # release, secret and variable in place of its deny rules that matched their reads too, naming the line a refusal of a
 # call of several lines stands on. Every command those rules refused when run is still refused (a test per rule),
@@ -974,6 +974,7 @@ command-guard checks: arguments, input, command, triggers, rules; could not deci
       "git -C ~/wt push --force-with-lease=feat/T1-x:abc1234 origin feat/T1-x" "git -C ~/wt push -f origin feat/T1-x" \
       "git -C ~/wt push origin +feat/T1-x" "git push -uf origin feat/T1-x" "git push --forc origin feat/T1-x" \
       "git --no-pager -c x.y=1 push -- origin +feat/T1-x" "bash -c 'git push -f origin feat/T1-x'" \
+      "git --attr-source HEAD push -f origin feat/T1-x" \
       "git push --force-if-includes origin feat/T1-x" "ls; git push -vf origin x"
   done
   for role in builder planner reviewer ops; do
@@ -1006,7 +1007,7 @@ GATE_DELETE="a push naming the gate's no-mistakes remote with a refspec starting
 # warning.
 @test "a push that deletes a branch on the gate's remote by a :refspec is refused in every quoting, and no other push" {
   local role
-  for role in builder planner reviewer ops assistant; do
+  for role in builder planner reviewer ops; do
     # shellcheck disable=SC2016 # the commands are text, as an agent types them
     refuses_as "$role" "$GATE_DELETE" "" "git push no-mistakes :feat/T1-x" "git push -u no-mistakes :feat/T1-x" \
       "git push no-mistakes a :feat/T1-x" "git push no-mistakes ':feat/T1-x'" 'git push no-mistakes ":feat/T1-x"' \
@@ -1014,6 +1015,7 @@ GATE_DELETE="a push naming the gate's no-mistakes remote with a refspec starting
       "git push no-mistakes \$':feat/T1-x'" 'git push no-mistakes :"$branch"' 'git push no-mistakes ":$branch"' \
       "git push no-mistakes :refs/heads/feat/T1-x" "git push no-mistakes :" "git -C ~/wt push no-mistakes :feat/T1-x" \
       "git --no-pager -c x.y=1 push -- no-mistakes :feat/T1-x" "/usr/bin/git push no-mistakes :feat/T1-x" \
+      "git --attr-source HEAD push no-mistakes :feat/T1-x" \
       "timeout 60 git push --porcelain no-mistakes :feat/T1-x" "bash -c 'git push no-mistakes :feat/T1-x'" \
       "git fetch no-mistakes && git push no-mistakes :feat/T1-x 2>&1 | tail -1"
   done
@@ -1023,7 +1025,8 @@ GATE_DELETE="a push naming the gate's no-mistakes remote with a refspec starting
     "git push origin :fix/T1-no-mistakes-x" "git push no-mistakes feat/T1-x; git log -1 :/fix" \
     "git fetch no-mistakes :feat/T1-x" "git commit -m 'docs: git push no-mistakes :feat/T1-x is refused'" \
     "echo 'git push no-mistakes :feat/T1-x' > notes.md" "grep -rn 'push no-mistakes :' tests"
-  # A gate agent never had those deny rules, so the row leaves it as it was.
+  # The assistant and a gate agent never had those deny rules, so the row leaves them as they were.
+  AGENT_TEAM_ROLE=assistant guard -0 "git push no-mistakes :feat/T1-x"
   guard -0 "git push no-mistakes :feat/T1-x"
 }
 
