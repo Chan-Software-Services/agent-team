@@ -1040,7 +1040,7 @@ team-merge: teamd service ensure skipped: this machine is fenced since 2026-12-0
   assert_equal "$(git -C "${code:?}" rev-parse HEAD)" "$(jq -r .merge <<<"$output")"
 }
 
-@test "a merge of any other project leaves the code checkout alone" {
+@test "a merge of any other project leaves the code checkout alone, another task landing or not" {
   code_checkout
   push_to_dev "$CODE_ORIGIN" bin-change.txt >/dev/null
   before=$(git -C "${CODE_CHECKOUT:?}" rev-parse HEAD)
@@ -1048,6 +1048,74 @@ team-merge: teamd service ensure skipped: this machine is fenced since 2026-12-0
   assert_equal "$(git -C "${CODE_CHECKOUT:?}" rev-parse HEAD)" "$before"
   [[ $stderr != *"code checkout"* ]]
   [[ -z $(git -C "${CODE_CHECKOUT:?}" for-each-ref refs/remotes/origin/dev --contains "$(git -C "${CODE_ORIGIN:?}" rev-parse dev)") ]]
+  held=$(hold_merge_lock T99)
+  merge_again
+  run_bin -0 --separate-stderr team-merge T14
+  release_merge_lock "$held"
+  assert_equal "$(merged_events | wc -l)" 1
+  assert_equal "$(git -C "${CODE_CHECKOUT:?}" rev-parse HEAD)" "$before"
+  [[ $stderr != *"code checkout"* && $stderr != *"still landing"* ]]
+}
+
+@test "while another task's team-merge is landing, a merge of the code checkout's project leaves the checkout for it, naming it, and the next team-merge to end follows it, however it ends" {
+  merging_the_code
+  before=$(git -C "${code:?}" rev-parse HEAD)
+  held=$(hold_merge_lock T99)
+  run_bin -0 --separate-stderr team-merge T14
+  release_merge_lock "$held"
+  assert_equal "$(merged_events | wc -l)" 1
+  assert_equal "$(git -C "${code:?}" rev-parse HEAD)" "$before"
+  assert_equal "$(grep -c 'code checkout' <<<"$stderr")" 1
+  assert_contains "$stderr" "team-merge: the code checkout $code follows the base when the last team-merge landing ends (still landing: T99)"
+  assert_equal "$(stub_calls cargo)" ""
+  # A run refused at once ends after it, so it follows the checkout, once.
+  run_bin -1 --separate-stderr team-merge T99
+  merge=$(git -C "${PROJ_ORIGIN:?}" rev-parse dev)
+  assert_equal "$(git -C "${code:?}" rev-parse HEAD)" "$merge"
+  assert_equal "$stderr" "team-merge: unknown task T99: the ledger has no events for it
+team-merge: the code checkout $code: dev fast-forwarded to ${merge:0:7}
+team-merge: teamd built at ${merge:0:7}
+team-merge: teamd installed and started as agent-team-teamd"
+  run_bin -1 --separate-stderr team-merge T99
+  assert_equal "$stderr" "team-merge: unknown task T99: the ledger has no events for it"
+}
+
+@test "two merges of the code checkout's project that end together follow one after the other: one fast-forwards, the other finds it up to date" {
+  merging_the_code
+  two_merges_at_once
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/run-1.exit") $(cat "$BATS_TEST_TMPDIR/run-2.exit")" "0 0"
+  merge=$(git -C "${PROJ_ORIGIN:?}" rev-parse dev)
+  assert_equal "$(git -C "${code:?}" rev-parse HEAD)" "$merge"
+  stderr=$(cat "$BATS_TEST_TMPDIR"/run-[12].err)
+  assert_equal "$(grep -c "^team-merge: the code checkout $code: dev fast-forwarded to ${merge:0:7}\$" <<<"$stderr")" 1
+  assert_equal "$(grep -c "^team-merge: the code checkout $code: dev is up to date at ${merge:0:7}\$" <<<"$stderr")" 1
+  [[ $stderr != *"left as it is"* && $stderr != *"follows the base when"* ]]
+}
+
+@test "a team-merge before its merge lock holds the follow back; one that holds it past the wait leaves the checkout for it to follow" {
+  merging_the_code
+  before=$(git -C "${code:?}" rev-parse HEAD)
+  held=$(hold_code_lock -s)
+  # shellcheck disable=SC2030 # the test's own wait, read by the run below
+  export TEAM_MERGE_CODE_WAIT=1
+  run_bin -0 --separate-stderr team-merge T14
+  release_merge_lock "$held"
+  assert_equal "$(merged_events | wc -l)" 1
+  assert_equal "$(git -C "${code:?}" rev-parse HEAD)" "$before"
+  assert_contains "$stderr" "team-merge: the code checkout $code follows the base when the last team-merge running ends (another team-merge held $HOME/.local/state/agent-team/merge/code-follow.lock past a wait of 1 seconds)"
+  assert_equal "$(stub_calls cargo)" ""
+}
+
+@test "a team-merge started while another follows the code checkout waits for it, and past the wait changes nothing, exit 75" {
+  merging_the_code
+  held=$(hold_code_lock -x)
+  # shellcheck disable=SC2031 # this test's own
+  export TEAM_MERGE_CODE_WAIT=1
+  run_bin -75 --separate-stderr team-merge T14
+  release_merge_lock "$held"
+  assert_equal "$stderr" "team-merge: another team-merge is following the code checkout, and $HOME/.local/state/agent-team/merge/code-follow.lock stayed held past a wait of 1 seconds; run team-merge T14 again"
+  assert_equal "$(stub_calls gh)" ""
+  assert_equal "$(merged_events | wc -l)" 0
 }
 
 @test "a per-head merge reads no file list" {
