@@ -267,9 +267,9 @@ commit_at() {
     mkdir -p "$repo/$(dirname "$path")"
     echo "$subject" >>"$repo/$path"
   done
-  git -C "$repo" add -- "$@"
-  GIT_AUTHOR_DATE=$at GIT_COMMITTER_DATE=$at git -C "$repo" commit -q -m "$subject"
-  git -C "$repo" update-ref refs/remotes/origin/dev HEAD
+  git -C "${repo:?}" add -- "$@"
+  GIT_AUTHOR_DATE=$at GIT_COMMITTER_DATE=$at git -C "${repo:?}" commit -q -m "$subject"
+  git -C "${repo:?}" update-ref refs/remotes/origin/dev HEAD
 }
 
 # adr <file> <status> <describes> <title>: an ADR of the copy's checkout.
@@ -535,7 +535,7 @@ ADRs (3):
   assert_contains "$output" "Previous review: T50, its report $TEAM_HOME/tasks/T50/scratch/report.md, Daniel answered its architecture ask"
 
   # With no previous review, nothing waiting and none paused or merged, each section says none.
-  rm -r "$TEAM_HOME/tasks/queued" "${CODE_CHECKOUT:?}/docs/adr"
+  rm -r "${TEAM_HOME:?}/tasks/queued" "${CODE_CHECKOUT:?}/docs/adr"
   run_bin -0 lib/architecture digest T50
   assert_contains "$output" "Notes: none
 Redesigns: none
