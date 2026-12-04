@@ -524,7 +524,7 @@ launched T7-builder c0000001"
 }
 
 @test "--ci takes no other option, and --help documents it, the pass's arm line and the round on failed checks" {
-  run_bin -2 team-next T7 --ci --report r1
+  run_bin -2 team-next T7 --ci --report 20261101T100000Z-0000a1
   assert_contains "$output" "--ci takes no other option: team-next T<n> --ci"
   run_bin -2 team-next T7 --ci --sent-back 1
   assert_contains "$output" "--ci takes no other option"

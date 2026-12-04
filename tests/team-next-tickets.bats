@@ -598,7 +598,7 @@ full: 1 of phase 2's cap 1 build (02); ready and waiting for a slot: 03, 04"
 }
 
 @test "--fill takes the report form's task checks, needs plan-approved and takes only --next" {
-  run_bin -2 team-next T7 --fill --report early
+  run_bin -2 team-next T7 --fill --report 20261101T100000Z-0000a1
   assert_contains "$output" "--fill takes only --next, not --report"
   run_bin -2 team-next T7 --fill --sent-back 1
   assert_contains "$output" "--fill takes only --next, not --sent-back"
