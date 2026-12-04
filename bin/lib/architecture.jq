@@ -1,8 +1,9 @@
 # The weekly architecture review: when one is due, by its schedule and by the Rust steps that
-# landed, for bin/lib/architecture status and team-sweep's architecture-due finding. Used through
-# ledger_jq --include architecture in team.sh, over every ledger event as one array, with the rows
+# landed, for bin/lib/architecture status and team-sweep's architecture-due finding, and the facts
+# its planner reads, for bin/lib/architecture digest and its text form. Used through ledger_jq
+# --include architecture in team.sh, over every ledger event as one array, with the rows
 # rust_core_steps in team.sh reads from docs/rust-core.md's steps table; bin/lib/architecture's
-# header documents the fields and the rule.
+# header documents the fields and the rules.
 include "ledger";
 
 # The steps table's rows that name their task, from rust_core_steps' lines ($rows, one string):
