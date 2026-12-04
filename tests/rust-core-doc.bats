@@ -2,10 +2,10 @@
 # docs/rust-core.md held to its own rules ("How it is kept"): no retired name, an _Avoid_ entry of
 # CONTEXT.md, outside that file's _Avoid_ lines and the doc's decisions index, each decision of its
 # index cited once in the section it lands in, or listed by the ADR it lands in, each port in the
-# template's seven parts, each step needing earlier steps only, its Done by cell - or a task id. Each check reads a doc's path, and
-# the retired names' check reads the glossary's too; each prints one line per problem, as
-# "<line>: <reason>" ("<file's name>:<line>: <reason>" for the retired names), or nothing; it runs
-# on the real files and on printf fixtures of each problem.
+# template's seven parts, each step needing earlier steps only, its Done by cell - or a task id.
+# Each check reads a doc's path, and the retired names' check reads the glossary's too; each prints
+# one line per problem, as "<line>: <reason>" ("<file's name>:<line>: <reason>" for the retired
+# names), or nothing; it runs on the real files and on printf fixtures of each problem.
 load helpers/common
 
 doc=$REPO_ROOT/docs/rust-core.md
