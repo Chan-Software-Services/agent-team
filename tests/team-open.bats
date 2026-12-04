@@ -832,6 +832,7 @@ TOML
   queued_item proj-t1-review-notes.md "First notes" "project: proj" "priority: 3" "size: S"
   queued_item proj-t2-review-notes-2.md "Second notes" "project: proj" "priority: 4" "size: S"
   queued_item proj-t3-review-notes.md "Waiting notes" "project: proj" "priority: 3" "size: S" "after: 2999-01-01"
+  queued_item proj-t5-review-notes.md "Held notes" "project: proj" "priority: 3" "size: S" "waits: Daniel's word"
   queued_item other-t4-review-notes.md "Another project's notes" "project: other" "priority: 3" "size: S"
   queued_item review-notes-tool.md "No notes item" "project: proj" "priority: 1" "size: S"
 
