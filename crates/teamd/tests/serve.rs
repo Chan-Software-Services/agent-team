@@ -810,7 +810,6 @@ fn launch(task: &str, ticket: &str, session: &str, worktree: &Path) -> String {
     .to_string()
 }
 
-/// A session list whose `T1-builder-01` is the Claude process `pid`, beside a live coordinator.
 fn listed(pid: u32) -> Value {
     json!([
         {"id": "aaaa1111", "name": "T1-builder-01", "state": "working", "sessionId": MINE, "pid": pid},
@@ -831,7 +830,6 @@ fn sent(id: &str, session: &str, session_id: &str, why: &str) -> Report {
     .expect("a report")
 }
 
-/// A report naming no session id, which teamd keeps as its caller's.
 fn unnamed(id: &str, why: &str) -> Report {
     Report {
         session_id: None,

@@ -84,7 +84,6 @@ pub fn merged_base(sender: &Sender, merged: &MergedBase) -> Events {
     )])
 }
 
-/// `problems` gets each problem that logs the PR all the same.
 pub fn pr(context: &Context<'_>, task: &TaskId, pr: &Pr, problems: &mut Vec<String>) -> Events {
     let mut check = Check::new("pr");
     let url = check.filled("url", &pr.url);

@@ -25,8 +25,6 @@ pub struct Context<'a> {
     pub vcs: &'a dyn Vcs,
 }
 
-/// What a report logs: its events, and each problem that did not stop it, which its verdict
-/// gives the coordinator.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Logged {
     pub events: Vec<Value>,

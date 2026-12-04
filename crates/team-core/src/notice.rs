@@ -61,9 +61,6 @@ impl Notice {
     }
 }
 
-/// The report's `session` when it reads as a launch's name, `T<n>-<role>` or
-/// `T<n>-<role>-<ticket>`. The field is the worker's own text, and the notice
-/// arrives as a turn in the coordinator's session, so any other text is left out.
 fn sender_name(session: &str) -> Option<&str> {
     let mut words = session.split('-');
     TaskId::new(words.next()?).ok()?;
@@ -84,7 +81,6 @@ fn sender_name(session: &str) -> Option<&str> {
     words.next().is_none().then_some(session)
 }
 
-/// The notice of each verdict teamd keeps in `directory`, one task's reports, oldest first.
 #[must_use]
 pub fn found(directory: &Path, task: &str) -> Vec<Notice> {
     let Ok(entries) = fs::read_dir(directory) else {
@@ -113,7 +109,6 @@ pub fn found(directory: &Path, task: &str) -> Vec<Notice> {
         .collect()
 }
 
-/// The notice of each verdict teamd keeps under the team home, task by task.
 #[must_use]
 pub fn found_in(home: &Path) -> Vec<Notice> {
     let Ok(entries) = fs::read_dir(home.join("tasks")) else {

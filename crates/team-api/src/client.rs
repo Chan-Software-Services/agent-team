@@ -20,8 +20,6 @@ use crate::wire::{
 };
 
 const ANSWER_WAIT: Duration = Duration::from_secs(30);
-/// A report's answer can wait on the session list, the reviewer's facts (60 seconds) and its
-/// append (30 seconds), behind another report teamd is judging.
 const REPORT_WAIT: Duration = Duration::from_secs(150);
 
 #[derive(Debug)]

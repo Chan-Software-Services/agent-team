@@ -83,16 +83,12 @@ pub fn refused(task: &str, id: &str, problems: Vec<String>) -> Verdict {
     }
 }
 
-/// The launch a report's sender runs in, as its Claude process's listing names it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Caller<'a> {
     pub launch: &'a TaskSession,
     pub session_id: Option<String>,
 }
 
-/// The launch whose Claude process is the nearest of `ancestry` (the sender's pid, then each
-/// parent) that `listings` holds, a live launch before an ended one; none when no ancestor is a
-/// launch's Claude process.
 #[must_use]
 pub fn caller<'a>(
     ancestry: &[u32],
@@ -120,7 +116,6 @@ pub fn caller<'a>(
     })
 }
 
-/// The report as teamd keeps it: under its caller's name and session id.
 #[must_use]
 pub fn attributed(report: &Report, caller: &Caller<'_>) -> Report {
     Report {

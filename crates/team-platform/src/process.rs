@@ -332,8 +332,6 @@ pub(crate) fn finish<P: Platform + ?Sized>(
     })
 }
 
-/// The process `pid`, then its parent, its parent's parent and so on, to the
-/// first process with no parent; a pid met twice ends the walk.
 pub fn walk(
     pid: u32,
     mut parent_of: impl FnMut(u32) -> Result<Option<u32>, Error>,
@@ -352,8 +350,6 @@ pub fn walk(
     Ok(line)
 }
 
-/// The parent pid in a `/proc/<pid>/stat` line: the second field after the
-/// command's closing parenthesis, which the command itself may hold.
 #[must_use]
 pub fn parent_in_stat(stat: &str) -> Option<u32> {
     let (_, after) = stat.rsplit_once(')')?;
@@ -366,7 +362,6 @@ fn ancestry_unreadable(pid: u32, cause: &str) -> Error {
     )))
 }
 
-/// The parent of process `pid` in the OS's process table.
 #[cfg(target_os = "linux")]
 pub fn parent_of(pid: u32) -> Result<Option<u32>, Error> {
     let path = format!("/proc/{pid}/stat");
@@ -377,7 +372,6 @@ pub fn parent_of(pid: u32) -> Result<Option<u32>, Error> {
         .ok_or_else(|| ancestry_unreadable(pid, &format!("{path} holds no parent pid")))
 }
 
-/// The parent of process `pid` in the OS's process table.
 #[cfg(target_os = "macos")]
 pub fn parent_of(pid: u32) -> Result<Option<u32>, Error> {
     let output = Command::new("/bin/ps")
@@ -395,7 +389,6 @@ pub fn parent_of(pid: u32) -> Result<Option<u32>, Error> {
         .map_err(|error| ancestry_unreadable(pid, &format!("ps printed no pid: {error}")))
 }
 
-/// No process table reader serves this OS.
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub fn parent_of(pid: u32) -> Result<Option<u32>, Error> {
     Err(ancestry_unreadable(
@@ -404,7 +397,6 @@ pub fn parent_of(pid: u32) -> Result<Option<u32>, Error> {
     ))
 }
 
-/// The process `pid` and each of its parents, read from the OS's process table.
 pub fn ancestry(pid: u32) -> Result<Vec<u32>, Error> {
     walk(pid, parent_of)
 }

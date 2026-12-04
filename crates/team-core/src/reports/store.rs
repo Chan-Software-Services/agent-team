@@ -1,6 +1,3 @@
-//! The reports teamd judged, each beside its verdict, under `<team home>/tasks/<T>/reports/`:
-//! outside every worktree, so no session can write a report or a verdict there.
-
 use std::path::Path;
 
 use serde::de::DeserializeOwned;
@@ -9,18 +6,13 @@ use team_model::ids::TaskId;
 use team_model::report::{Report, Verdict, report_path, reports_dir, verdict_path};
 use team_platform::Platform;
 
-/// What teamd holds under a report's id when the report comes in.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Prior {
-    /// Nothing: the report is judged.
     New,
-    /// The same report, with no verdict: it is judged again, its keyed append logging nothing twice.
     Unjudged,
-    /// The same report and its verdict, which answers it again.
     Judged(Verdict),
 }
 
-/// Keeps `report` and then `verdict`, each by a temporary file and a rename.
 pub fn keep(
     platform: &dyn Platform,
     home: &Path,
@@ -43,7 +35,6 @@ pub fn keep(
     Ok(())
 }
 
-/// The report teamd keeps under `id`, and its verdict when it has one.
 pub fn kept(
     platform: &dyn Platform,
     home: &Path,
@@ -58,8 +49,6 @@ pub fn kept(
     Ok(Some((report, verdict)))
 }
 
-/// Whether `report` is new, or the report teamd keeps under its id; another report under a kept
-/// id is refused.
 pub fn prior(
     platform: &dyn Platform,
     home: &Path,

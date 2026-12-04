@@ -91,7 +91,6 @@ impl Listed {
     }
 }
 
-/// Whether `listing` is the session whose id is `session`: its id, or the start of its full id.
 #[must_use]
 pub fn listing_is(listing: &SessionListing, session: &str) -> bool {
     !session.is_empty()

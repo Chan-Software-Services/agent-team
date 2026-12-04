@@ -190,8 +190,6 @@ impl FakePlatform {
         self.tables().peer = peer;
     }
 
-    /// Gives `pid` the parent `parent` in every ancestry walk; a pid this sets
-    /// no parent for has the one the OS's process table gives.
     pub fn set_parent(&self, pid: u32, parent: u32) {
         self.tables().parents.insert(pid, parent);
     }

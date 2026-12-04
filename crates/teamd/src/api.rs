@@ -54,9 +54,7 @@ pub struct Shared {
     pub activity: Activity,
     pub observe: Observe,
     pub poll: tokio::sync::Mutex<Poll>,
-    /// The code checkout, whose `bin/lib/verdict-facts` reads a reviewer's facts.
     pub code: PathBuf,
-    /// Held while a report is judged, so two reports under one id are never judged at once.
     pub intake: tokio::sync::Mutex<()>,
 }
 
@@ -260,8 +258,6 @@ pub async fn polled(
     read_list(poll, observe, now, false).await
 }
 
-/// The session list read now, whatever the last read's age: a launch begun since the last read
-/// is in it.
 pub async fn refreshed(
     poll: &tokio::sync::Mutex<Poll>,
     observe: &Observe,

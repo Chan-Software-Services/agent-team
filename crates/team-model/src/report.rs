@@ -278,7 +278,6 @@ pub fn tool_schema() -> Value {
     Value::Object(schema)
 }
 
-/// The directory teamd keeps a task's judged reports and their verdicts in, under the team home and outside every worktree.
 #[must_use]
 pub fn reports_dir(home: &Path, task: &TaskId) -> PathBuf {
     home.join("tasks").join(task.as_str()).join(REPORTS)
@@ -294,7 +293,6 @@ pub fn verdict_path(directory: &Path, id: &str) -> PathBuf {
     directory.join(format!("{id}{VERDICT_SUFFIX}"))
 }
 
-/// Whether `id` is a report id teamd keeps a file under: letters, digits, '-', '_' and '.', not starting with '.'.
 #[must_use]
 pub fn is_report_id(id: &str) -> bool {
     !id.is_empty()

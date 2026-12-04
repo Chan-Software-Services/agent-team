@@ -32,8 +32,6 @@ pub const APPEND_WAIT: Duration = Duration::from_secs(30);
 const FACTS_WAIT: Duration = Duration::from_secs(60);
 const VERDICT_FACTS: &str = "bin/lib/verdict-facts";
 
-/// Judges a report sent over the socket by process `pid`, as the launch whose Claude process is
-/// `pid` or one of its parents, and keeps it and its verdict under the team home.
 pub async fn take(shared: &Shared, pid: Option<u32>, report: Report) -> Result<Verdict, Error> {
     if !is_report_id(&report.id) {
         return Err(Error::refused(Reason::ReportIdUnsafe(report.id)));
@@ -100,8 +98,6 @@ pub async fn take(shared: &Shared, pid: Option<u32>, report: Report) -> Result<V
     Ok(verdict)
 }
 
-/// The launch process `pid` runs in, its Claude process's session id, and every launch teamd
-/// knows; the session list is read again once when the last read holds no launch of `pid`.
 async fn launch_of(
     shared: &Shared,
     pid: Option<u32>,
