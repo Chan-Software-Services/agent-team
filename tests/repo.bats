@@ -3087,10 +3087,10 @@ ci_needed() {
 }
 
 # The rerun workflow follows the macOS Rust workflow by its name, when a run of it ends, for a
-# first attempt that reads failure. Its token may rerun a run and nothing else, it checks out
-# nothing, and its script takes the run's values, a branch's name among them, from the environment
-# alone, since workflow_run runs with a write token whoever's run it follows.
-@test "the macOS Rust job's rerun follows only a failed first attempt of its run, may only rerun, checks out nothing and splices no value into its script" {
+# first attempt that reads failure. Its token has actions: write alone, it checks out nothing, and
+# its script takes the run's values, a branch's name among them, from the environment alone, since
+# workflow_run runs with a write token whoever's run it follows.
+@test "the macOS Rust job's rerun follows only a failed first attempt of its run, has actions: write alone, checks out nothing and splices no value into its script" {
   local file=$REPO_ROOT/.github/workflows/rust-macos-rerun.yml name block
   [[ -f $file ]] || { echo "rust-macos-rerun.yml is missing" >&2; return 1; }
   name=$(sed -n 's/^name: //p' "$REPO_ROOT/.github/workflows/rust-macos.yml")
