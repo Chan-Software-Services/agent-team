@@ -301,7 +301,14 @@ worker_roles() { roles | grep -vxe coordinator -e assistant -e assistant-read; }
       *) assert_equal "$(sed -n 1p <<<"$body")" "$OUTSIDE_TEXT$OWN_FILES." ;;
     esac
     assert_equal "$(sed -n 2p <<<"$body")" "$USE_IT"
-    grep -qE 'INJECTION <|`injection`' <<<"$(section "$role" 'Talking to the coordinator')"
+    # A work session reports through the report tool, the topic, which has none, by a message.
+    case $role in
+      topic) grep -qF 'INJECTION <' <<<"$(section "$role" 'Talking to the coordinator')" ;;
+      *)
+        grep -qF '`injection`' <<<"$(section "$role" 'Talking to the coordinator')"
+        assert_equal "$(grep -cF 'INJECTION' "$REPO_ROOT/roles/$role.md")" 0
+        ;;
+    esac
   done
 }
 
