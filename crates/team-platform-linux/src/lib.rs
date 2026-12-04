@@ -17,7 +17,7 @@ use team_platform::files::{self, unavailable};
 use team_platform::service::check_name;
 use team_platform::{
     Capabilities, Child, Environment, Listener, LockGuard, Peer, Platform, ProcessSpec,
-    ServiceSpec, ServiceStatus, Signal, UnixStream, Watch, lock, process, socket,
+    ServiceSpec, ServiceStatus, Signal, UnixStream, lock, process, socket,
 };
 
 const LINGER: &str = "/var/lib/systemd/linger";
@@ -250,7 +250,7 @@ impl Platform for LinuxPlatform {
     }
 
     fn ancestry(&self, pid: u32) -> Result<Vec<u32>, Error> {
-        process::ancestry(pid)
+        process::walk(pid, parent_of)
     }
 
     fn spawn(&self, spec: &ProcessSpec) -> Result<Child, Error> {
@@ -285,8 +285,19 @@ impl Platform for LinuxPlatform {
     fn reap(&self, child: Child) -> Result<ExitStatus, Error> {
         process::reap(child)
     }
+}
 
-    fn watch(&self, paths: &[PathBuf], interval: Duration) -> Result<Watch, Error> {
-        Ok(Watch::new(paths.to_vec(), interval))
-    }
+#[must_use]
+pub fn parent_in_stat(stat: &str) -> Option<u32> {
+    let (_, after) = stat.rsplit_once(')')?;
+    after.split_whitespace().nth(1)?.parse().ok()
+}
+
+fn parent_of(pid: u32) -> Result<Option<u32>, Error> {
+    let path = format!("/proc/{pid}/stat");
+    let stat = fs::read_to_string(&path)
+        .map_err(|error| process::ancestry_unreadable(pid, &error.to_string()))?;
+    parent_in_stat(&stat)
+        .map(Some)
+        .ok_or_else(|| process::ancestry_unreadable(pid, &format!("{path} holds no parent pid")))
 }

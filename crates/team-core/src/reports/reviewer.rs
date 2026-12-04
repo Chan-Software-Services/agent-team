@@ -41,7 +41,20 @@ pub struct Facts {
 pub struct Reviewed {
     pub events: Vec<Value>,
     pub review: Value,
-    pub sends_back: bool,
+}
+
+#[must_use]
+pub fn sends_back(pending: &[Value]) -> bool {
+    pending
+        .iter()
+        .filter(|event| event["event"] == "review")
+        .any(|review| {
+            SERIOUS.iter().any(|kind| {
+                review["findings"][*kind]
+                    .as_u64()
+                    .is_some_and(|count| count > 0)
+            })
+        })
 }
 
 pub fn verdict(
@@ -125,9 +138,6 @@ pub fn verdict(
     Ok(Reviewed {
         events: vec![event_value(task, "done", done)],
         review: event_value(task, "review", fields),
-        sends_back: SERIOUS
-            .iter()
-            .any(|kind| report.findings.get(*kind).is_some_and(|count| *count > 0)),
     })
 }
 

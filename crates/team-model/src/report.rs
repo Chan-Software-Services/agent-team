@@ -280,7 +280,7 @@ pub fn tool_schema() -> Value {
 
 #[must_use]
 pub fn reports_dir(home: &Path, task: &TaskId) -> PathBuf {
-    home.join("tasks").join(task.as_str()).join(REPORTS)
+    home.join(".scratch").join(REPORTS).join(task.as_str())
 }
 
 #[must_use]
@@ -295,11 +295,16 @@ pub fn verdict_path(directory: &Path, id: &str) -> PathBuf {
 
 #[must_use]
 pub fn is_report_id(id: &str) -> bool {
-    !id.is_empty()
-        && !id.starts_with('.')
-        && id
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    let bytes = id.as_bytes();
+    let digits = |range: std::ops::Range<usize>| bytes[range].iter().all(u8::is_ascii_digit);
+    bytes.len() == 23
+        && digits(0..8)
+        && bytes[8] == b'T'
+        && digits(9..15)
+        && bytes[15..17] == *b"Z-"
+        && bytes[17..]
+            .iter()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
 }
 
 #[must_use]

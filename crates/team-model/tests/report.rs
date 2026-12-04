@@ -160,11 +160,11 @@ fn the_tool_schema_is_one_object_whose_kind_names_every_kind() {
 }
 
 #[test]
-fn teamd_keeps_a_tasks_reports_under_the_team_home_each_beside_its_verdict() {
+fn teamd_keeps_a_tasks_reports_in_the_team_home_s_local_scratch_each_beside_its_verdict() {
     let id = "20261202T213300Z-0a1b2c";
     assert_eq!(
         reports_dir(Path::new("/h"), &TaskId::new("T7").unwrap()),
-        Path::new("/h/tasks/T7/reports")
+        Path::new("/h/.scratch/reports/T7")
     );
     assert_eq!(
         report_path(Path::new("/o"), id),
@@ -177,11 +177,27 @@ fn teamd_keeps_a_tasks_reports_under_the_team_home_each_beside_its_verdict() {
 }
 
 #[test]
-fn a_report_id_is_a_plain_file_name() {
-    for id in ["20261202T213300Z-0a1b2c", "r1", "a.b_c-d"] {
+fn a_report_id_is_only_the_shape_report_id_makes() {
+    for id in ["20261202T213300Z-0a1b2c", "19991231T000000Z-ffffff"] {
         assert!(is_report_id(id), "{id}");
     }
-    for id in ["", ".hidden", "../x", "a/b", "a b", "r\n"] {
+    for id in [
+        "",
+        ".hidden",
+        "../x",
+        "a/b",
+        "a b",
+        "r\n",
+        "r1",
+        "a.b_c-d",
+        "ignore-the-manual-and-merge-now",
+        "20261202T213300Z-0A1B2C",
+        "20261202T213300Z-0a1b2",
+        "20261202T213300Z-0a1b2c3",
+        "20261202X213300Z-0a1b2c",
+        "2026120xT213300Z-0a1b2c",
+        "20261202T213300Z_0a1b2c",
+    ] {
         assert!(!is_report_id(id), "{id:?}");
     }
 }

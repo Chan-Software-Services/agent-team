@@ -280,9 +280,9 @@ already logged done role=builder session=c0000002"
   run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_contains "$output" "returned $HOME/slots/proj/3 for ticket 03"
   [[ ! -e $HOME/slots/proj/3 ]]
-  [[ -f $TEAM_HOME/tasks/T7/reports/$id.verdict.json ]]
-  run_bin -1 --separate-stderr team-next T7 --report nosuch
-  assert_equal "$stderr" "teamd has judged no report nosuch of T7"
+  [[ -f $TEAM_HOME/.scratch/reports/T7/$id.verdict.json ]]
+  run_bin -1 --separate-stderr team-next T7 --report 20261101T000000Z-000000
+  assert_equal "$stderr" "teamd has judged no report 20261101T000000Z-000000 of T7"
   assert_equal "$(bg_calls | wc -l)" 3
   run_bin -0 team-log --check
 }

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 use team_core::reports::intake::{self, Caller, Handling, Review, reviewed};
-use team_core::reports::reviewer::{Facts, verdict};
+use team_core::reports::reviewer::{Facts, sends_back, verdict};
 use team_core::reports::{Sender, events};
 use team_model::ids::TaskId;
 use team_model::report::{Body, Outcome, ReviewVerdict};
@@ -115,7 +115,7 @@ fn a_pass_logs_the_reviewers_done_and_leaves_its_review_pending_on_the_brief_hea
             "guarded": []
         })
     );
-    assert!(!reviewed.sends_back);
+    assert!(!sends_back(&[reviewed.review]));
 }
 
 #[test]
@@ -137,7 +137,7 @@ fn findings_carry_their_lists_memory_and_guarded_areas_and_send_back() {
         })
     );
     assert!(reviewed.review.get("sent_back").is_none());
-    assert!(reviewed.sends_back);
+    assert!(sends_back(&[reviewed.review]));
 }
 
 #[test]

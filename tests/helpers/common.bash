@@ -494,7 +494,7 @@ as_launch() {
 # starts when none runs; leaves team mcp's answer in ANSWER, the id of the report teamd kept in id,
 # and its verdict, as teamd keeps it under the team home, in VERDICT.
 mcp_report() {
-  local reports=$TEAM_HOME/tasks/$1/reports before
+  local reports=$TEAM_HOME/.scratch/reports/$1 before
   before=$(ls "$reports" 2>/dev/null || true)
   "$TEAM_CLI" status >/dev/null
   run -0 --separate-stderr as_launch "$2" "$TEAM_CLI" mcp --task "$1" --session "$3" < <(

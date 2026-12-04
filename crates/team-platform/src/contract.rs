@@ -18,7 +18,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use team_model::error::{Class, Error, FileAction, Reason};
 use tempfile::TempDir;
 
-use crate::watch::DEFAULT_INTERVAL;
 use crate::{
     AFTER_TERMINATE, Capabilities, Environment, Platform, ProcessSpec, ServiceSpec, ServiceStatus,
     Signal, Stdio, UnixStream,
@@ -173,13 +172,6 @@ macro_rules! contract_suite {
         #[test]
         fn a_stale_socket_is_replaced_and_a_served_one_refused() {
             $crate::contract::a_stale_socket_is_replaced_and_a_served_one_refused::<$subject>();
-        }
-
-        #[test]
-        fn a_watched_files_append_replace_and_removal_each_show_once() {
-            $crate::contract::a_watched_files_append_replace_and_removal_each_show_once::<
-                $subject,
-            >();
         }
 
         #[test]
@@ -992,32 +984,6 @@ pub fn a_stale_socket_is_replaced_and_a_served_one_refused<S: Subject>() {
         fs::read_to_string(&plain).expect("the plain file"),
         "not a socket"
     );
-}
-
-pub fn a_watched_files_append_replace_and_removal_each_show_once<S: Subject>() {
-    let root = root();
-    let subject = platform::<S>(root.path());
-    let file = root.path().join("outbox.jsonl");
-    let still = root.path().join("still.jsonl");
-    let absent = root.path().join("absent.jsonl");
-    fs::write(&file, "one\n").expect("the watched file");
-    fs::write(&still, "still\n").expect("the unchanged file");
-    let mut watch = subject
-        .watch(&[file.clone(), still.clone(), absent], DEFAULT_INTERVAL)
-        .expect("the watch");
-    assert_eq!(watch.interval(), DEFAULT_INTERVAL);
-    assert_eq!(watch.changes(), Vec::<PathBuf>::new());
-    subject.append_line(&file, b"two").expect("the append");
-    assert_eq!(watch.changes(), vec![file.clone()]);
-    assert_eq!(watch.changes(), Vec::<PathBuf>::new());
-    subject
-        .replace_atomically(&file, b"one\ntwo\n")
-        .expect("the replace");
-    assert_eq!(watch.changes(), vec![file.clone()]);
-    assert_eq!(watch.changes(), Vec::<PathBuf>::new());
-    fs::remove_file(&file).expect("the removal");
-    assert_eq!(watch.changes(), vec![file.clone()]);
-    assert_eq!(watch.changes(), Vec::<PathBuf>::new());
 }
 
 pub fn a_service_name_is_checked_and_an_unknown_one_not_installed<S: Subject>() {

@@ -609,7 +609,7 @@ impl fmt::Display for Reason {
             }
             Reason::ReportIdUnsafe(id) => write!(
                 formatter,
-                "{id:?} is no report id, which is letters, digits, '-', '_' and '.', not starting with '.'"
+                "{id:?} is no report id, which is the report's UTC second as YYYYMMDDTHHMMSSZ, '-' and six lowercase hex digits"
             ),
             Reason::ReportIdTaken { task, id } => write!(
                 formatter,
@@ -1106,10 +1106,10 @@ mod tests {
             ),
             (
                 Reason::ReportUnreadable {
-                    path: PathBuf::from("/h/tasks/T7/reports/r.json"),
+                    path: PathBuf::from("/h/.scratch/reports/T7/r.json"),
                     problem: "expected value at line 1 column 1".to_owned(),
                 },
-                "/h/tasks/T7/reports/r.json does not read: expected value at line 1 column 1",
+                "/h/.scratch/reports/T7/r.json does not read: expected value at line 1 column 1",
             ),
             (
                 Reason::ReportFromNoLaunch(Some(4242)),
@@ -1121,7 +1121,7 @@ mod tests {
             ),
             (
                 Reason::ReportIdUnsafe("../x".to_owned()),
-                "\"../x\" is no report id, which is letters, digits, '-', '_' and '.', not starting with '.'",
+                "\"../x\" is no report id, which is the report's UTC second as YYYYMMDDTHHMMSSZ, '-' and six lowercase hex digits",
             ),
             (
                 Reason::ReportIdTaken {

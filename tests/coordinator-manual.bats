@@ -264,6 +264,23 @@ events_section() {
   grep -qF 'the planner, the reviewer and the topic go on where `handoff.md` says' <<<"$body"
 }
 
+# The coordinator logs by hand only a PAUSED, BLOCKED, FAILED or INJECTION a worker sends when its
+# report tool fails, so any other kind, a pr or a verdict, retries the tool and then goes as a
+# BLOCKED report-tool the coordinator can log, never as a line no step of its manual takes.
+@test "each work role points a failed report tool at sops/worker-events.md, which sends only the four logged kinds as a message" {
+  local role body
+  for role in builder planner reviewer ops; do
+    grep -qxF "If the \`report\` tool is missing or fails, follow \`~/agent-team/sops/worker-events.md\`'s \"Report tool\"." <<<"$(section "$role" 'Talking to the coordinator')"
+    if grep -nF 'send `T<n> <KIND> <text>`' "$REPO_ROOT/roles/$role.md"; then return 1; fi
+  done
+  body=$(events_section 'Report tool')
+  grep -qxF 'For the planner, the builder, the reviewer and ops, when the `report` tool is missing or fails:' <<<"$body"
+  grep -qxF -- '- A `paused`, `blocked`, `failed` or `injection` report goes as a message: send `T<n> <KIND> <text>`, its kind in capitals, to `coordinator` with SendMessage, and the coordinator logs it.' <<<"$body"
+  grep -qF 'Any other kind is never sent as a message' <<<"$body"
+  grep -qF 'call the tool again, and if it fails again, send `T<n> BLOCKED report-tool <error>`' <<<"$body"
+  grep -qF 'log each `T<n> PAUSED`, `BLOCKED`, `FAILED` or `INJECTION` it sends, or a worker sends if its `report` tool is missing or fails' "$REPO_ROOT/roles/coordinator.md"
+}
+
 # The statement every role prompt carries, without its end: the coordinator and ops go on with
 # OWN_FILES, whose sessions team-worker gives no project instructions, and the planner, builder and
 # reviewer with WORKER_FILES, whose project instructions are in their system prompt.

@@ -632,7 +632,7 @@ fn mcp_with_no_teamd_answers_no_verdict_naming_the_report_for_report_show() {
     assert!(said.contains(": teamd is not running for "), "{said}");
     assert!(
         said.ends_with(&format!(
-            "; `team report show T1 {id}` says whether teamd kept it, and when it did not, send the report again"
+            "; `team report show T1 {id}` says whether teamd kept it; teamd judges a kept report again at its next poll and tells the coordinator, so send it again only when teamd did not keep it"
         )),
         "{said}"
     );

@@ -350,31 +350,14 @@ pub fn walk(
     Ok(line)
 }
 
-#[must_use]
-pub fn parent_in_stat(stat: &str) -> Option<u32> {
-    let (_, after) = stat.rsplit_once(')')?;
-    after.split_whitespace().nth(1)?.parse().ok()
-}
-
-fn ancestry_unreadable(pid: u32, cause: &str) -> Error {
+pub fn ancestry_unreadable(pid: u32, cause: &str) -> Error {
     Error::unavailable(Reason::PeerUnreadable(format!(
         "the parent of process {pid} does not read: {cause}"
     )))
 }
 
-#[cfg(target_os = "linux")]
-pub fn parent_of(pid: u32) -> Result<Option<u32>, Error> {
-    let path = format!("/proc/{pid}/stat");
-    let stat = std::fs::read_to_string(&path)
-        .map_err(|error| ancestry_unreadable(pid, &error.to_string()))?;
-    parent_in_stat(&stat)
-        .map(Some)
-        .ok_or_else(|| ancestry_unreadable(pid, &format!("{path} holds no parent pid")))
-}
-
-#[cfg(target_os = "macos")]
-pub fn parent_of(pid: u32) -> Result<Option<u32>, Error> {
-    let output = Command::new("/bin/ps")
+pub fn parent_listed_by(ps: &Path, pid: u32) -> Result<Option<u32>, Error> {
+    let output = Command::new(ps)
         .args(["-o", "ppid=", "-p", &pid.to_string()])
         .env("LC_ALL", "C")
         .output()
@@ -387,16 +370,4 @@ pub fn parent_of(pid: u32) -> Result<Option<u32>, Error> {
         .parse()
         .map(Some)
         .map_err(|error| ancestry_unreadable(pid, &format!("ps printed no pid: {error}")))
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub fn parent_of(pid: u32) -> Result<Option<u32>, Error> {
-    Err(ancestry_unreadable(
-        pid,
-        "this OS has no process table reader",
-    ))
-}
-
-pub fn ancestry(pid: u32) -> Result<Vec<u32>, Error> {
-    walk(pid, parent_of)
 }

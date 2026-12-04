@@ -12,10 +12,11 @@ use crate::files::{self, unavailable};
 use crate::service::check_name;
 use crate::{
     Capabilities, Child, Environment, Listener, LockGuard, Peer, Platform, ProcessSpec,
-    ServiceSpec, ServiceStatus, Signal, UnixStream, Watch, lock, process, socket,
+    ServiceSpec, ServiceStatus, Signal, UnixStream, lock, process, socket,
 };
 
 const FIRST_FAKE_PID: u32 = 4_000_000;
+const PS: &str = "ps";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Operation {
@@ -93,10 +94,6 @@ pub enum Operation {
     },
     Reap {
         pid: u32,
-    },
-    Watch {
-        paths: Vec<PathBuf>,
-        interval: Duration,
     },
 }
 
@@ -490,7 +487,7 @@ impl Platform for FakePlatform {
         let parents = self.tables().parents.clone();
         process::walk(pid, |at| match parents.get(&at) {
             Some(parent) => Ok(Some(*parent)),
-            None => process::parent_of(at),
+            None => process::parent_listed_by(Path::new(PS), at),
         })
     }
 
@@ -552,17 +549,6 @@ impl Platform for FakePlatform {
     fn reap(&self, child: Child) -> Result<ExitStatus, Error> {
         self.record(Operation::Reap { pid: child.id() });
         process::reap(child)
-    }
-
-    fn watch(&self, paths: &[PathBuf], interval: Duration) -> Result<Watch, Error> {
-        self.record(Operation::Watch {
-            paths: paths.to_vec(),
-            interval,
-        });
-        for path in paths {
-            self.inside(path)?;
-        }
-        Ok(Watch::new(paths.to_vec(), interval))
     }
 }
 

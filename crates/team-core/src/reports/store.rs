@@ -3,7 +3,9 @@ use std::path::Path;
 use serde::de::DeserializeOwned;
 use team_model::error::{Error, FileAction, Reason};
 use team_model::ids::TaskId;
-use team_model::report::{Report, Verdict, report_path, reports_dir, verdict_path};
+use team_model::report::{
+    REPORT_SUFFIX, REPORTS, Report, Verdict, is_report_id, report_path, reports_dir, verdict_path,
+};
 use team_platform::Platform;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -29,10 +31,49 @@ pub fn keep(
         })
     })?;
     platform.replace_atomically(&report_path(&directory, &report.id), &json(report)?)?;
-    if let Some(verdict) = verdict {
-        platform.replace_atomically(&verdict_path(&directory, &report.id), &json(verdict)?)?;
+    match verdict {
+        Some(verdict) => keep_verdict(platform, home, task, verdict),
+        None => Ok(()),
     }
-    Ok(())
+}
+
+pub fn keep_verdict(
+    platform: &dyn Platform,
+    home: &Path,
+    task: &TaskId,
+    verdict: &Verdict,
+) -> Result<(), Error> {
+    let directory = reports_dir(home, task);
+    platform.replace_atomically(&verdict_path(&directory, &verdict.id), &json(verdict)?)
+}
+
+#[must_use]
+pub fn unjudged(home: &Path) -> Vec<(TaskId, String)> {
+    let Ok(entries) = std::fs::read_dir(home.join(".scratch").join(REPORTS)) else {
+        return Vec::new();
+    };
+    let mut tasks: Vec<TaskId> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter_map(|name| TaskId::new(name).ok())
+        .collect();
+    tasks.sort_by(|left, right| left.as_str().cmp(right.as_str()));
+    let mut found = Vec::new();
+    for task in tasks {
+        let directory = reports_dir(home, &task);
+        let Ok(entries) = std::fs::read_dir(&directory) else {
+            continue;
+        };
+        let mut ids: Vec<String> = entries
+            .filter_map(Result::ok)
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter_map(|name| name.strip_suffix(REPORT_SUFFIX).map(str::to_owned))
+            .filter(|id| is_report_id(id) && !verdict_path(&directory, id).exists())
+            .collect();
+        ids.sort();
+        found.extend(ids.into_iter().map(|id| (task.clone(), id)));
+    }
+    found
 }
 
 pub fn kept(

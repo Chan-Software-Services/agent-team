@@ -61,14 +61,7 @@ launched() {
       + if $brief == "" then {} else {brief: $brief} end' >>"$TEAM_HOME/ledger.jsonl"
 }
 
-# A fixture's sender, the launch of its role: worktree_of <role>, session_of <role>
-worktree_of() {
-  case $1 in
-    ops) echo ops ;;
-    reviewer) echo review ;;
-    *) echo proj ;;
-  esac
-}
+# A fixture's sender, the session of its role's launch: session_of <role>
 session_of() {
   case $1 in
     ops) echo o0000001 ;;
@@ -117,6 +110,7 @@ send() {
 
 @test "a verdict that sends findings back names --sent-back in its next step, and an ops done logs its length and never its text" {
   local id
+  make_team_home >/dev/null
   send reviewer "$(jq -c '{kind, fields}' "$FIXTURES/findings.json")"
   assert_equal "$(jq -r .id <<<"$VERDICT")" "$id"
   assert_equal "$(jq -r .next <<<"$VERDICT")" "team-next T7 --report $id --sent-back <the numbers you send back, or none>"
@@ -124,5 +118,11 @@ send() {
   assert_equal "$(grep -c '"event":"review"' "$TEAM_HOME/ledger.jsonl")" 0
   send ops '{"kind":"done","fields":{"report":"customer 4411: refund"}}'
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c '[.event, .role, .report_chars, has("report")]')" '["done","ops",21,false]'
-  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl" "$TEAM_HOME/tasks/T7/reports"/*.verdict.json | grep -c 'customer 4411')" 0
+  assert_equal "$(grep -c 'customer 4411' "$TEAM_HOME/ledger.jsonl" "$TEAM_HOME/.scratch/reports/T7/$id.verdict.json")" "$TEAM_HOME/ledger.jsonl:0
+$TEAM_HOME/.scratch/reports/T7/$id.verdict.json:0"
+  assert_equal "$(jq -r .fields.report "$TEAM_HOME/.scratch/reports/T7/$id.json")" "customer 4411: refund"
+  run -0 bash -c 'source "$1/bin/lib/team.sh" && NET_ERR=$(team_mktemp) && commit_records "chore: the records"' _ "$REPO_ROOT"
+  assert_equal "$(git -C "${TEAM_HOME:?}" log --oneline -1 --format=%s)" "chore: the records"
+  assert_equal "$(grep -rl --exclude-dir=.git --exclude-dir=.scratch 'customer 4411' "$TEAM_HOME")" ""
+  assert_equal "$(git -C "${TEAM_HOME:?}" log -p --all | grep -c 'customer 4411')" 0
 }

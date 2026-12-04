@@ -9,7 +9,6 @@ pub mod paths;
 pub mod process;
 pub mod service;
 pub mod socket;
-pub mod watch;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
@@ -23,7 +22,6 @@ pub use paths::Environment;
 pub use process::{AFTER_TERMINATE, Child, Finished, ProcessSpec, Signal, Stdio};
 pub use service::{ServiceSpec, ServiceStatus};
 pub use socket::{Listener, Peer, UnixListener, UnixStream};
-pub use watch::Watch;
 
 pub trait Platform {
     fn team_home(&self) -> Result<PathBuf, Error>;
@@ -58,5 +56,4 @@ pub trait Platform {
     fn finish(&self, child: Child, limit: Option<Duration>) -> Result<Finished, Error> {
         process::finish(self, child, limit)
     }
-    fn watch(&self, paths: &[PathBuf], interval: Duration) -> Result<Watch, Error>;
 }

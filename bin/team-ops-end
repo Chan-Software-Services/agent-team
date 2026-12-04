@@ -9,8 +9,9 @@
 # - its session directory, <config>/session-env/<session uuid>/;
 # - its file checkpoints, <config>/file-history/<session uuid>/, where Claude Code keeps earlier
 #   texts of the files the session edited, the answer file among them;
-# - and the answer file in its worktree, <cwd>/.scratch/answer.md, which the coordinator has
-#   relayed.
+# - the answer file in its worktree, <cwd>/.scratch/answer.md, which the coordinator has relayed;
+# - and the reports teamd kept of it, which hold its answers: each <id>.json under the team home's
+#   local .scratch/reports/<task>/ whose session is <task>-ops, and its <id>.verdict.json.
 #
 # It cannot delete the session's copy on claude.ai. An ops session runs with Remote Control, which
 # Daniel's phone approvals need, and while it is connected claude.ai stores its conversation, tool
@@ -44,6 +45,15 @@ task=$1
 name=$task-ops
 
 purge_sessions "$name"
+for report in "$TEAM_HOME/.scratch/reports/$task"/*.json; do
+  [[ $report != *.verdict.json && -f $report ]] || continue
+  [[ $(jq -r '.session' "$report" 2>/dev/null) == "$name" ]] || continue
+  for kept in "$report" "${report%.json}.verdict.json"; do
+    [[ -e $kept ]] || continue
+    rm -f -- "$kept"
+    echo "deleted $kept"
+  done
+done
 for i in "${!PURGED_IDS[@]}"; do
   cwd=${PURGED_CWDS[i]}
   answer=$cwd/.scratch/answer.md

@@ -104,7 +104,7 @@ send() {
 {"event":"failed","reason":"the toolchain will not install","task":"T7"}'
   assert_equal "$(jq -c '[.outcome, .pending, .problems, .next]' <<<"$VERDICT")" \
     "[\"recorded\",[],[],\"team-next T7 --report $id\"]"
-  assert_equal "$(jq -cS '{id, task, session, session_id, kind, fields}' "$TEAM_HOME/tasks/T7/reports/$id.json")" \
+  assert_equal "$(jq -cS '{id, task, session, session_id, kind, fields}' "$TEAM_HOME/.scratch/reports/T7/$id.json")" \
     "{\"fields\":{\"why\":\"the toolchain will not install\"},\"id\":\"$id\",\"kind\":\"failed\",\"session\":\"T7-builder\",\"session_id\":\"b0000001-0000-4000-8000-000000000000\",\"task\":\"T7\"}"
   run -0 "$TEAM_CLI" report show T7 "$id" --json
   assert_equal "$(jq -c '[.report.id, .verdict.outcome]' <<<"$output")" "[\"$id\",\"recorded\"]"

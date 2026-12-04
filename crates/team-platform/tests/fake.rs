@@ -70,9 +70,6 @@ fn the_fake_records_each_operation() {
     fake.signal(&child, Signal::Terminate).expect("a signal");
     fake.wait(&mut child, Duration::ZERO).expect("a wait");
     fake.reap(child).expect("a reap");
-    let watched = vec![file.clone()];
-    fake.watch(&watched, Duration::from_secs(2))
-        .expect("a watch");
     assert_eq!(
         fake.operations(),
         vec![
@@ -129,10 +126,6 @@ fn the_fake_records_each_operation() {
                 timeout: Duration::ZERO
             },
             Operation::Reap { pid },
-            Operation::Watch {
-                paths: watched,
-                interval: Duration::from_secs(2)
-            },
         ]
     );
 }
@@ -261,20 +254,6 @@ fn the_fake_walks_a_test_set_parent_then_the_real_process_table() {
 }
 
 #[test]
-fn a_stat_line_gives_its_parent_even_when_the_command_holds_a_parenthesis() {
-    assert_eq!(
-        process::parent_in_stat("4242 (claude) S 4141 4242 4242 0 -1"),
-        Some(4141)
-    );
-    assert_eq!(
-        process::parent_in_stat("4242 (a) b (c) R 77 4242"),
-        Some(77)
-    );
-    assert_eq!(process::parent_in_stat("4242 claude S 4141"), None);
-    assert_eq!(process::parent_in_stat("4242 (claude) S"), None);
-}
-
-#[test]
 fn a_walk_stops_at_no_parent_at_pid_0_and_at_a_pid_met_twice() {
     let table = [(5, 4), (4, 1), (1, 0), (9, 8), (8, 9)];
     let parent = |pid: u32| {
@@ -289,7 +268,7 @@ fn a_walk_stops_at_no_parent_at_pid_0_and_at_a_pid_met_twice() {
 }
 
 #[test]
-fn the_fake_refuses_a_socket_watch_or_spawn_path_outside_its_root() {
+fn the_fake_refuses_a_socket_or_spawn_path_outside_its_root() {
     let root = tempfile::tempdir().expect("a temporary directory");
     let fake = FakePlatform::new(root.path()).expect("the fake");
     let outside = tempfile::tempdir().expect("another temporary directory");
@@ -308,9 +287,6 @@ fn the_fake_refuses_a_socket_watch_or_spawn_path_outside_its_root() {
     };
     let refusals = [
         fake.listen(&path).map(drop).expect_err("a listen"),
-        fake.watch(std::slice::from_ref(&path), Duration::from_secs(1))
-            .map(drop)
-            .expect_err("a watch"),
         fake.spawn(&directory).map(drop).expect_err("a directory"),
         fake.spawn(&output).map(drop).expect_err("an output file"),
     ];

@@ -19,7 +19,7 @@ use team_platform::files::{self, unavailable};
 use team_platform::service::check_name;
 use team_platform::{
     Capabilities, Child, Environment, Listener, LockGuard, Peer, Platform, ProcessSpec,
-    ServiceSpec, ServiceStatus, Signal, UnixStream, Watch, lock, process, socket,
+    ServiceSpec, ServiceStatus, Signal, UnixStream, lock, process, socket,
 };
 
 use crate::launchd::{Job, LIMIT};
@@ -28,6 +28,7 @@ pub const SOCKET_PATH_MAX: usize = 103;
 
 const LAUNCHCTL: &str = "launchctl";
 const PS: &str = "ps";
+const ANCESTRY_PS: &str = "/bin/ps";
 const BOOTOUT_POLL: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -360,7 +361,9 @@ impl Platform for MacPlatform {
     }
 
     fn ancestry(&self, pid: u32) -> Result<Vec<u32>, Error> {
-        process::ancestry(pid)
+        process::walk(pid, |at| {
+            process::parent_listed_by(Path::new(ANCESTRY_PS), at)
+        })
     }
 
     fn spawn(&self, spec: &ProcessSpec) -> Result<Child, Error> {
@@ -394,10 +397,6 @@ impl Platform for MacPlatform {
 
     fn reap(&self, child: Child) -> Result<ExitStatus, Error> {
         process::reap(child)
-    }
-
-    fn watch(&self, paths: &[PathBuf], interval: Duration) -> Result<Watch, Error> {
-        Ok(Watch::new(paths.to_vec(), interval))
     }
 }
 

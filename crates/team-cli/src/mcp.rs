@@ -110,7 +110,7 @@ impl Server<'_> {
             Err(error) if error.class == Class::Refused => text(&format!("refused: {error}"), true),
             Err(error) => text(
                 &format!(
-                    "no verdict for report {id}: {error}; `team report show {task} {id}` says whether teamd kept it, and when it did not, send the report again",
+                    "no verdict for report {id}: {error}; `team report show {task} {id}` says whether teamd kept it; teamd judges a kept report again at its next poll and tells the coordinator, so send it again only when teamd did not keep it",
                     id = report.id,
                     task = report.task,
                 ),

@@ -30,12 +30,12 @@
 # INJECTION; a PAUSED stowed is the answer to a STOW.
 # First every check, each refusal changing nothing (no ledger line, no brief, no launch): the
 # report's verdict (team report show T<n> <id> --json) is read, one teamd has not handled yet
-# waiting ("teamd has not handled report <id> yet: run team-next T<n> --report <id> again once
-# its notice comes", exit 75) and a refused one refused with teamd's problems ("report <id> was
-# refused, so nothing is handed on: <problems>"), and a recorded one's problems, which logged it
-# all the same, each going to stderr as a line of its own. When the events teamd logged for it
-# hold a kind the contract marks inbox, which teamd's append leaves waiting.md behind on, it
-# brings waiting.md up to date (refresh_inbox in bin/lib/team.sh: team-inbox; a failure is one
+# waiting ("teamd has not handled report <id> yet, and judges it again at its next poll: run
+# team-next T<n> --report <id> again once its notice comes", exit 75) and a refused one refused
+# with teamd's problems ("report <id> was refused, so nothing is handed on: <problems>"), and a
+# recorded one's problems, which logged it all the same, each going to stderr as a line of its
+# own. When the events teamd logged for it hold a kind the contract marks inbox, which teamd's
+# append leaves waiting.md behind on, it brings waiting.md up to date (refresh_inbox in bin/lib/team.sh: team-inbox; a failure is one
 # line on stderr, and the run goes on), even on a rerun or a refusal below. Then launch_refusal in
 # bin/lib/ledger.jq, the one guard team-worker checks too, takes a launch of the role the hand-off launches (a builder for a
 # ticket, a findings round, a stow's round or --fill, a reviewer for a review, none for a report
@@ -529,7 +529,7 @@ while (($#)); do
       given[$1]=1
       case $1 in
         --report)
-          [[ $2 =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || usage_error "--report takes a report's id, as teamd's notice names it, got '$2'"
+          [[ $2 =~ ^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{6}$ ]] || usage_error "--report takes a report's id, as teamd's notice names it, got '$2'"
           report_id=$2
           ;;
         --sent-back) sent_back=$2 ;;
@@ -1065,7 +1065,7 @@ if [[ -z $fill ]]; then
   json_vars report_kind=.report.kind outcome='.verdict.outcome // ""' \
     problems='.verdict.problems // [] | join("; ")' <<<"$report"
   if [[ -z $outcome ]]; then
-    echo "teamd has not handled report $report_id yet: run team-next $task --report $report_id again once its notice comes"
+    echo "teamd has not handled report $report_id yet, and judges it again at its next poll: run team-next $task --report $report_id again once its notice comes"
     exit 75
   fi
   [[ $outcome != refused ]] || die "report $report_id was refused, so nothing is handed on: $problems"

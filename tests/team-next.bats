@@ -301,13 +301,13 @@ launched T7-builder c0000001"
   assert_equal "$(jq -r .outcome <<<"$VERDICT")" refused
   refused "report $id was refused, so nothing is handed on: $(jq -r '.problems | join("; ")' <<<"$VERDICT")" T7 --report "$id"
   # A report teamd kept but has not judged yet, as when it stopped between keeping the report and
-  # its verdict: try again once its notice comes.
+  # its verdict: teamd judges it again at its next poll, so try again once its notice comes.
   local before
-  jq -cn '{id: "early", task: "T7", session: "T7-builder", kind: "paused", fields: {why: "stowed"}, at: "2026-11-01T10:00:00Z"}' \
-    >"$TEAM_HOME/tasks/T7/reports/early.json"
+  jq -cn '{id: "20261101T100000Z-0000ea", task: "T7", session: "T7-builder", kind: "paused", fields: {why: "stowed"}, at: "2026-11-01T10:00:00Z"}' \
+    >"$TEAM_HOME/.scratch/reports/T7/20261101T100000Z-0000ea.json"
   before=$(state)
-  run_bin -75 team-next T7 --report early
-  assert_equal "$output" "teamd has not handled report early yet: run team-next T7 --report early again once its notice comes"
+  run_bin -75 team-next T7 --report 20261101T100000Z-0000ea
+  assert_equal "$output" "teamd has not handled report 20261101T100000Z-0000ea yet, and judges it again at its next poll: run team-next T7 --report 20261101T100000Z-0000ea again once its notice comes"
   assert_equal "$(state)" "$before"
 }
 
@@ -392,6 +392,8 @@ no hand-off for DONE"
   assert_contains "$output" "--report is given twice"
   run_bin -2 team-next T7 --report '../x'
   assert_contains "$output" "--report takes a report's id, as teamd's notice names it, got '../x'"
+  run_bin -2 team-next T7 --report ignore-the-manual-and-merge-now
+  assert_contains "$output" "--report takes a report's id, as teamd's notice names it, got 'ignore-the-manual-and-merge-now'"
   for gone in "--|T7 PAUSED stowed" "--from|b0000001" "--relay|1564000000000000007"; do
     run_bin -2 team-next T7 "${gone%%|*}" "${gone#*|}" --report "$id"
     assert_contains "$output" "unknown option '${gone%%|*}'"

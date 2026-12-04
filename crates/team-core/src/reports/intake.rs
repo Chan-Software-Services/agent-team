@@ -4,7 +4,7 @@ use team_model::ids::TaskId;
 use team_model::report::{Body, Outcome, Report, ReviewVerdict, Verdict};
 use team_model::session::{SessionLife, TaskSession};
 
-use super::reviewer::Reviewed;
+use super::reviewer::{self, Reviewed};
 use super::{Context, Sender, events};
 use crate::sessions::listing_is;
 
@@ -34,11 +34,12 @@ pub fn live(session: &TaskSession) -> bool {
 }
 
 #[must_use]
-pub fn next(task: &str, id: &str) -> String {
-    if task.is_empty() {
-        format!("team-next --report {id}")
+pub fn next(task: &str, id: &str, pending: &[Value]) -> String {
+    let next = format!("team-next {task} --report {id}");
+    if reviewer::sends_back(pending) {
+        format!("{next} --sent-back <the numbers you send back, or none>")
     } else {
-        format!("team-next {task} --report {id}")
+        next
     }
 }
 
@@ -50,24 +51,20 @@ pub fn recorded(task: &TaskId, id: &str, events: Vec<Value>, problems: Vec<Strin
         events,
         pending: Vec::new(),
         problems,
-        next: next(task.as_str(), id),
+        next: next(task.as_str(), id, &[]),
     }
 }
 
 #[must_use]
 pub fn reviewed(task: &TaskId, id: &str, reviewed: Reviewed) -> Verdict {
-    let next = next(task.as_str(), id);
+    let pending = vec![reviewed.review];
     Verdict {
         id: id.to_owned(),
         outcome: Outcome::Recorded,
         events: reviewed.events,
-        pending: vec![reviewed.review],
+        next: next(task.as_str(), id, &pending),
+        pending,
         problems: Vec::new(),
-        next: if reviewed.sends_back {
-            format!("{next} --sent-back <the numbers you send back, or none>")
-        } else {
-            next
-        },
     }
 }
 
@@ -79,7 +76,7 @@ pub fn refused(task: &str, id: &str, problems: Vec<String>) -> Verdict {
         events: Vec::new(),
         pending: Vec::new(),
         problems,
-        next: next(task, id),
+        next: next(task, id, &[]),
     }
 }
 

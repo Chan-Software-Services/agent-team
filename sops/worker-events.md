@@ -9,6 +9,14 @@ For the topic and the assistant, which send to `coordinator`; a work session rep
 
 When a send to `coordinator` fails with "N agents are named 'coordinator'", send it again at once to `coordinator [<ref>]`, the row "on this machine" most recently active, never one on another machine, and say nothing else, since the coordinator's sweep raises the twin.
 
+## Report tool
+
+For the planner, the builder, the reviewer and ops, when the `report` tool is missing or fails:
+
+- A `paused`, `blocked`, `failed` or `injection` report goes as a message: send `T<n> <KIND> <text>`, its kind in capitals, to `coordinator` with SendMessage, and the coordinator logs it.
+- Any other kind is never sent as a message, since the coordinator logs no other kind by hand: call the tool again, and if it fails again, send `T<n> BLOCKED report-tool <error>`, the error the tool gave, and wait.
+- A send that finds two coordinators goes as "A send finds two coordinators" says.
+
 ## On STOW
 
 For the builder:

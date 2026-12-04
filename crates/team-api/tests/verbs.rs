@@ -7,7 +7,7 @@ use team_model::ids::TaskId;
 fn report() -> Target {
     Target::ReportShow {
         task: TaskId::new("T12").expect("task"),
-        id: "r-20261202-1".to_owned(),
+        id: "20261202T101500Z-0a1b2c".to_owned(),
     }
 }
 
@@ -38,7 +38,7 @@ fn each_verb_has_the_specs_method_and_path() {
             (
                 Verb::ReportShow,
                 Method::Get,
-                "/v1/reports/T12/r-20261202-1"
+                "/v1/reports/T12/20261202T101500Z-0a1b2c"
             ),
             (Verb::Report, Method::Post, "/v1/reports"),
         ]

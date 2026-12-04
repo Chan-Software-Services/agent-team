@@ -1,11 +1,12 @@
 use std::fs;
 use std::path::Path;
 
+use crate::reports::intake::next;
 use crate::sessions::COORDINATOR;
 use team_model::effect::{EffectKey, EffectState, Effects};
 use team_model::ids::TaskId;
 use team_model::report::{
-    Outcome, Report, VERDICT_SUFFIX, Verdict, report_path, reports_dir, verdict_path,
+    Outcome, REPORTS, Report, VERDICT_SUFFIX, Verdict, report_path, reports_dir, verdict_path,
 };
 
 pub const EFFECT: &str = "session-send";
@@ -35,8 +36,8 @@ impl Notice {
     #[must_use]
     pub fn of(task: &str, report: Option<&Report>, verdict: &Verdict) -> Notice {
         let (outcome, command) = match verdict.outcome {
-            Outcome::Recorded => ("recorded", verdict.next.as_str()),
-            Outcome::Refused => ("refused", REFUSED),
+            Outcome::Recorded => ("recorded", next(task, &verdict.id, &verdict.pending)),
+            Outcome::Refused => ("refused", REFUSED.to_owned()),
         };
         let about = match report {
             Some(report) => match sender_name(&report.session) {
@@ -111,7 +112,7 @@ pub fn found(directory: &Path, task: &str) -> Vec<Notice> {
 
 #[must_use]
 pub fn found_in(home: &Path) -> Vec<Notice> {
-    let Ok(entries) = fs::read_dir(home.join("tasks")) else {
+    let Ok(entries) = fs::read_dir(home.join(".scratch").join(REPORTS)) else {
         return Vec::new();
     };
     let mut tasks: Vec<TaskId> = entries
