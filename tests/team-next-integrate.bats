@@ -126,13 +126,13 @@ nothing to launch: 03 running in session c0000002; 04 blocked on 03"
   before=$(state)$'\n'$(refs)
 
   run_bin -0 --separate-stderr team-next T7 -- "T7 DONE 03 $h3 three"
-  assert_equal "$output" "send to T7-builder-03 (c0000002): T7 the task branch moved: merge feat/T7-toil at ${tip:0:8} into your branch, run your checks again on the merged head and send DONE 03 again with that head last"
+  assert_equal "$output" "send to T7-builder-03 (c0000002): T7 the task branch moved: merge feat/T7-toil at ${tip:0:8} into your branch, run your checks again on the merged head and report DONE 03 again with that head last"
   assert_equal "$(state)"$'\n'"$(refs)" "$before"
 
   merged=$(tip_merged 03)
   before=$(state)$'\n'$(refs)
   run_bin -0 --separate-stderr team-next T7 -- "T7 DONE 03 ${h3:0:8} three"
-  assert_equal "$output" "send to T7-builder-03 (c0000002): T7 your DONE 03 must list the head you tested last, the HEAD of your worktree, ${merged:0:8}; run your checks on it and send DONE 03 again"
+  assert_equal "$output" "send to T7-builder-03 (c0000002): T7 your DONE 03 must list the head you tested last, the HEAD of your worktree, ${merged:0:8}; run your checks on it and report DONE 03 again"
   assert_equal "$(state)"$'\n'"$(refs)" "$before"
   refused "abcdef1 is not a commit the HEAD of $tw holds, so ticket 03 is not handed off" \
     T7 -- "T7 DONE 03 abcdef1 $merged three"
@@ -140,7 +140,7 @@ nothing to launch: 03 running in session c0000002; 04 blocked on 03"
   echo "edited" >"$tw/three.txt"
   echo "stray" >"$tw/stray.txt"
   run_bin -0 --separate-stderr team-next T7 -- "T7 DONE 03 $merged three"
-  assert_equal "$output" "send to T7-builder-03 (c0000002): T7 your worktree has uncommitted changes (three.txt, stray.txt): commit or remove them, run your checks again and send DONE 03 again with your head last"
+  assert_equal "$output" "send to T7-builder-03 (c0000002): T7 your worktree has uncommitted changes (three.txt, stray.txt): commit or remove them, run your checks again and report DONE 03 again with your head last"
   assert_equal "$(state)"$'\n'"$(refs)" "$before"
 
   # Clean, merged and listed last, it lands, and the fill launches 04 in the slot 02 gave back.
@@ -382,7 +382,7 @@ merge_phase_one() {
 
 # ask_line <NN> <session> <tip>: the line --fill sends a built ticket's builder.
 ask_line() {
-  echo "send to T7-builder-$1 ($2): T7 your ticket $1 is not on the task branch: merge feat/T7-toil at ${3:0:8} into your branch, run your checks again on the merged head and send DONE $1 again with that head last"
+  echo "send to T7-builder-$1 ($2): T7 your ticket $1 is not on the task branch: merge feat/T7-toil at ${3:0:8} into your branch, run your checks again on the merged head and report DONE $1 again with that head last"
 }
 
 @test "a later phase's ticket stays off the task branch while an earlier phase holds it, and --fill brings it on once that phase merged, before it launches more" {

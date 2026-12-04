@@ -329,7 +329,7 @@ ticket 03 is built and not on feat/T7-toil, so no ticket of phase 2 is launched 
 ticket 03's builder d0000003 was stowed at 2026-11-01T10:00:00Z: it resumes in $tw
 brief $TEAM_HOME/tasks/T7/brief-resume-build-03.md
 launched T7-builder-03 c0000001
-send to T7-builder-03 (c0000001): T7 your ticket 03 is not on the task branch: merge feat/T7-toil at ${tip:0:8} into your branch, run your checks again on the merged head and send DONE 03 again with that head last
+send to T7-builder-03 (c0000001): T7 your ticket 03 is not on the task branch: merge feat/T7-toil at ${tip:0:8} into your branch, run your checks again on the merged head and report DONE 03 again with that head last
 ticket 03 is built and not on feat/T7-toil, so no ticket of phase 2 is launched in proj until it is"
   assert_contains "$stderr" "team-next: phase 2 waits: phase 1 has not merged in other"
   assert_equal "$(bg_calls | jq -r '.[index("--name") + 1]')" "T7-builder-03"

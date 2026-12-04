@@ -5,13 +5,14 @@
 # and `load helpers/github-api`, and call team_next_sandbox in setup. Each function below says
 # what it does.
 #
-# team-next takes a worker's message to the task's next step: its checks refuse with nothing
-# changed, it logs the message's events through team-log once, and it launches the next session
-# through team-brief and team-worker. T7 runs in proj, its worktree $wt a real git worktree with
-# ticket 01 committed at $sha; claude is a stub whose launches print a fresh session id each. A
-# pass's checks wait, team-next T7 --ci, runs from a copy of bin/ whose team-ci-wait is a stub
-# answering with a --json end (ci_wait_ends). $url is T7's PR, 9, and $counts a verdict's
-# findings counts, every one 0.
+# team-next takes a worker's report, which teamd has recorded (report and sends start a teamd and
+# send one through the team MCP server), to the task's next step: its checks refuse with nothing
+# changed, it logs the report's pending review through team-log once, and it launches the next
+# session through team-brief and team-worker. T7 runs in proj, its worktree $wt a real git worktree
+# with ticket 01 committed at $sha; claude is a stub whose launches print a fresh session id each.
+# A pass's checks wait, team-next T7 --ci, runs from a copy of bin/ whose team-ci-wait is a stub
+# answering with a --json end (ci_wait_ends). $url is T7's PR, 9. A file that sends a report stops
+# its teamd in teardown with teamd_test_stop.
 
 # team_next_sandbox: sandbox and login_off_checkout, then T7 in proj as the header says; call it in
 # setup.
@@ -106,9 +107,9 @@ commit() {
   git -C "${wt:?}" rev-parse HEAD
 }
 
-# The ledger's T7 lines from the n-th on, without ts.
+# The ledger's T7 lines from the n-th on, without ts, v, prev and report_id.
 logged_from() {
-  tail -n +"$1" "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)'
+  tail -n +"$1" "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev, .report_id)'
 }
 
 # What a refusal must leave as it was: the ledger, the task's files and the claude calls but its
@@ -223,7 +224,6 @@ checks() {
   echo "$BATS_TEST_TMPDIR/checks"
 }
 
-counts="findings=blocking:0,correctness:0,security:0,real-data:0,note-change:0,note-before:0"
 
 # pr_on_github <head> [<behind_by>] [<checks as JSON>]: the gh stub answers team-state's reads
 # of PR 9 (open, against main, at <head>), its checks (agent-review passed by default), its
@@ -503,4 +503,65 @@ looks_counted() {
   stub_script sleep <<EOF
 echo \$((\$(cat "$BATS_TEST_TMPDIR/looks") + 1)) >"$BATS_TEST_TMPDIR/looks"
 EOF
+}
+
+# report <sender> <arguments JSON>: one report from T7's last launch of <sender>, a session's 8 hex
+# or a role, or <role>:<NN> for that ticket's, sent through team mcp into that launch's worktree's
+# outbox, the test's teamd serve running, as the session's report tool sends it; leaves the
+# report's id in id and its verdict in VERDICT, for team-next T7 --report "$id".
+report() {
+  local launch box before
+  launch=$(jq -c --arg s "$1" 'select(.task == "T7" and .event == "launch")
+    | select(.session == $s or .role == $s or "\(.role):\(.ticket)" == $s)' "$TEAM_HOME/ledger.jsonl" | tail -n 1)
+  [[ -n $launch ]] || {
+    echo "report: T7 has no launch of $1" >&2
+    return 1
+  }
+  box=$(jq -r .worktree <<<"$launch")/.scratch/task/outbox
+  mkdir -p "$box"
+  before=$(cd "$box" && ls)
+  # teamd reads the ledger at its start and then only at its own appends, so a test's event lines
+  # since its last report reach it through a fresh start.
+  [[ $(cksum <"$TEAM_HOME/ledger.jsonl") == "${REPORT_LEDGER-}" ]] || teamd_test_stop
+  "$TEAM_CLI" status >/dev/null
+  run -0 --separate-stderr env CLAUDE_CODE_SESSION_ID="$(jq -r .session <<<"$launch")-0000-4000-8000-000000000000" \
+    "$TEAM_CLI" mcp --task T7 --session "T7-$(jq -r .role <<<"$launch")" --outbox "$box" < <(
+      echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"bats","version":"1"}}}'
+      echo '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+      jq -cn --argjson arguments "$2" '{jsonrpc: "2.0", id: 2, method: "tools/call", params: {name: "report", arguments: $arguments}}'
+    )
+  assert_equal "${#lines[@]}" 2
+  id=$(cd "$box" && comm -13 <(echo "$before") <(ls) | sed -n 's/\.verdict\.json$//p')
+  [[ $id =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || {
+    echo "report: no one new verdict in $box: $id" >&2
+    return 1
+  }
+  VERDICT=$(cat "$box/$id.verdict.json")
+  REPORT_LEDGER=$(cksum <"$TEAM_HOME/ledger.jsonl")
+}
+
+# sends <sender> <kind> [<field>=<value>]...: report's <sender>, a report of <kind> with those
+# fields, a value that starts with [ or { or is true or false read as JSON, any other a string (a
+# sha of digits stays one).
+sends() {
+  report "$1" "$(jq -cn --arg kind "$2" --argjson fields "$(report_fields '{}' "${@:3}")" '{kind: $kind, fields: $fields}')"
+}
+
+# sends_verdict <sender> <pass|findings> <target> [<field>=<value>]...: sends' verdict report of
+# <target> with no guarded area and every findings count 0 but those a findings=<JSON object> gives.
+sends_verdict() {
+  local fields
+  fields=$(report_fields "$(jq -cn --arg v "$2" --arg t "$3" '{verdict: $v, target: $t, guarded: []}')" "${@:4}")
+  report "$1" "$(jq -cn --argjson fields "$fields" '{kind: "verdict",
+    fields: ($fields | .findings = {blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0} + (.findings // {}))}')"
+}
+
+# report_fields <JSON object> [<field>=<value>]...: the object with each field set as sends reads it.
+report_fields() {
+  local field fields=$1
+  for field in "${@:2}"; do
+    fields=$(jq -c --arg k "${field%%=*}" --arg v "${field#*=}" \
+      '.[$k] = (if ($v | test("^[[{]|^(true|false)$")) then ($v | fromjson) else $v end)' <<<"$fields")
+  done
+  echo "$fields"
 }
