@@ -32,8 +32,9 @@
 # report's verdict (team report show T<n> <id> --json) is read, one teamd has not handled yet
 # waiting ("teamd has not handled report <id> yet: run team-next T<n> --report <id> again once
 # its notice comes", exit 75) and a refused one refused with teamd's problems ("report <id> was
-# refused, so nothing is handed on: <problems>"); and launch_refusal in bin/lib/ledger.jq, the one
-# guard team-worker checks too, takes a launch of the role the hand-off launches (a builder for a
+# refused, so nothing is handed on: <problems>"), and a recorded one's problems, which logged it
+# all the same, each going to stderr as a line of its own; and launch_refusal in
+# bin/lib/ledger.jq, the one guard team-worker checks too, takes a launch of the role the hand-off launches (a builder for a
 # ticket, a findings round, a stow's round or --fill, a reviewer for a review, none for a report
 # that launches nothing): the task is open ("T<n> is closed", "T<n> is not open: the ledger has no
 # opened event for it"), not on Daniel's hold ("T<n> is on Daniel's hold since <since> (<id>):
@@ -1065,6 +1066,7 @@ if [[ -z $fill ]]; then
     exit 75
   fi
   [[ $outcome != refused ]] || die "report $report_id was refused, so nothing is handed on: $problems"
+  jq -r '.verdict.problems[]? | "team-next: \(.)"' <<<"$report" >&2
   if [[ -n $sent_back ]] && ! jq -e 'any(.verdict.pending[]?; .event == "review")' <<<"$report" >/dev/null; then
     usage_error "--sent-back is taken only with a reviewer's verdict report, not a $report_kind report"
   fi

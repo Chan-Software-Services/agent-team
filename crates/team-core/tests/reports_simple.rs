@@ -23,7 +23,9 @@ fn body(kind: &str, fields: Value) -> Body {
 }
 
 fn logged(sender: &Sender, kind: &str, fields: Value) -> Vec<Value> {
-    common::with_context(|context| events(context, &task(), sender, &body(kind, fields))).unwrap()
+    common::with_context(|context| events(context, &task(), sender, &body(kind, fields)))
+        .unwrap()
+        .events
 }
 
 fn refused(sender: &Sender, kind: &str, fields: Value) -> Vec<String> {

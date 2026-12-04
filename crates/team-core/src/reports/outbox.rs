@@ -17,6 +17,7 @@ pub enum Handling {
         task: TaskId,
         id: String,
         events: Vec<Value>,
+        problems: Vec<String>,
     },
     Review(Box<Review>),
     Refused(Verdict),
@@ -69,13 +70,13 @@ pub fn task_of(verdict: &Verdict) -> Option<TaskId> {
 }
 
 #[must_use]
-pub fn recorded(task: &TaskId, id: &str, events: Vec<Value>) -> Verdict {
+pub fn recorded(task: &TaskId, id: &str, events: Vec<Value>, problems: Vec<String>) -> Verdict {
     Verdict {
         id: id.to_owned(),
         outcome: Outcome::Recorded,
         events,
         pending: Vec::new(),
-        problems: Vec::new(),
+        problems,
         next: next(task.as_str(), id),
     }
 }
@@ -200,10 +201,11 @@ pub fn handle(
         session: launch.session.clone(),
     };
     match events(context, &launch.task, &from, &report.body) {
-        Ok(events) => Handling::Append {
+        Ok(logged) => Handling::Append {
             task: launch.task.clone(),
             id: id.to_owned(),
-            events,
+            events: logged.events,
+            problems: logged.problems,
         },
         Err(problems) => Handling::Refused(refused(launch.task.as_str(), id, problems)),
     }

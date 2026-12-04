@@ -79,7 +79,9 @@ fn body(kind: &str, fields: Value) -> Body {
 }
 
 fn logged(from: &Sender, kind: &str, fields: Value) -> Vec<Value> {
-    common::with_context(|context| events(context, &task(), from, &body(kind, fields))).unwrap()
+    common::with_context(|context| events(context, &task(), from, &body(kind, fields)))
+        .unwrap()
+        .events
 }
 
 fn refused(from: &Sender, kind: &str, fields: Value) -> Vec<String> {
@@ -94,6 +96,7 @@ fn gate(pairs: Value) -> Result<Vec<Value>, Vec<String>> {
             &sender("coordinator", ""),
             &body("gate", json!({"pairs": pairs})),
         )
+        .map(|logged| logged.events)
     })
 }
 

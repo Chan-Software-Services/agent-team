@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
-use team_core::reports::{Context, Sender, events};
+use team_core::reports::{Context, Logged, Sender, events};
 use team_model::ids::TaskId;
 use team_model::report::Body;
 use team_platform::paths::Environment;
@@ -40,7 +40,9 @@ fn body(kind: &str, fields: &Value) -> Body {
 }
 
 fn logged(sender: &Sender, kind: &str, fields: Value) -> Vec<Value> {
-    common::with_context(|context| events(context, &task(), sender, &body(kind, &fields))).unwrap()
+    common::with_context(|context| events(context, &task(), sender, &body(kind, &fields)))
+        .unwrap()
+        .events
 }
 
 fn refused(sender: &Sender, kind: &str, fields: Value) -> Vec<String> {
@@ -181,12 +183,7 @@ impl World {
         .unwrap();
     }
 
-    fn rust(
-        &self,
-        sender: &Sender,
-        body: &Body,
-        github: &Value,
-    ) -> Result<Vec<Value>, Vec<String>> {
+    fn rust(&self, sender: &Sender, body: &Body, github: &Value) -> Result<Logged, Vec<String>> {
         let prs = github
             .as_object()
             .map(|pr| {
@@ -276,7 +273,14 @@ fn each_builder_kind_gives_the_fixtures_events_or_its_refusals() {
                 fixture.get("carried").cloned().unwrap_or(json!([])),
                 "{name}: the tickets the PR carried"
             );
-            assert_eq!(rust, Ok(expected), "{name}");
+            assert_eq!(
+                rust,
+                Ok(Logged {
+                    events: expected,
+                    problems: Vec::new()
+                }),
+                "{name}"
+            );
         }
     }
 }
@@ -458,14 +462,22 @@ fn a_pr_carries_no_ticket_when_team_tickets_cannot_read_them() {
         "no number\n",
     )
     .unwrap();
-    assert_eq!(
-        world.rust(
+    let logged = world
+        .rust(
             &builder(),
             &body("pr", &json!({"url": URL})),
             &json!({"head": HEAD, "branch": "feat/T7-x"}),
-        ),
-        Ok(vec![
-            json!({"task": "T7", "event": "pr", "url": URL, "head": HEAD})
-        ])
+        )
+        .unwrap();
+    assert_eq!(
+        logged.events,
+        [json!({"task": "T7", "event": "pr", "url": URL, "head": HEAD})]
+    );
+    assert_eq!(logged.problems.len(), 1, "{:?}", logged.problems);
+    assert!(
+        logged.problems[0].starts_with("teamd cannot read T7's tickets (team-tickets: ")
+            && logged.problems[0].ends_with("), so its PR carries no ticket"),
+        "{:?}",
+        logged.problems
     );
 }

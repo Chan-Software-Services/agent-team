@@ -84,7 +84,8 @@ pub fn merged_base(sender: &Sender, merged: &MergedBase) -> Events {
     )])
 }
 
-pub fn pr(context: &Context<'_>, task: &TaskId, pr: &Pr) -> Events {
+/// `problems` gets each problem that logs the PR all the same.
+pub fn pr(context: &Context<'_>, task: &TaskId, pr: &Pr, problems: &mut Vec<String>) -> Events {
     let mut check = Check::new("pr");
     let url = check.filled("url", &pr.url);
     let parsed = pr_url(url);
@@ -125,19 +126,20 @@ pub fn pr(context: &Context<'_>, task: &TaskId, pr: &Pr) -> Events {
     let renamed = (read.head_branch != task_branch(&events, &project))
         .then(|| renamed(task, &project, &read.head_branch))
         .transpose()?;
-    let mut logged: Vec<(&'static str, Fields)> = carried(context, task, &events, &project)
-        .into_iter()
-        .map(|ticket| {
-            (
-                "ticket-done",
-                fields([
-                    ("ticket", text_value(&ticket)),
-                    ("commits", Value::from(vec![read.head_sha.as_str()])),
-                    ("pr", text_value(url)),
-                ]),
-            )
-        })
-        .collect();
+    let mut logged: Vec<(&'static str, Fields)> =
+        carried(context, task, &events, &project, problems)
+            .into_iter()
+            .map(|ticket| {
+                (
+                    "ticket-done",
+                    fields([
+                        ("ticket", text_value(&ticket)),
+                        ("commits", Value::from(vec![read.head_sha.as_str()])),
+                        ("pr", text_value(url)),
+                    ]),
+                )
+            })
+            .collect();
     logged.push((
         "pr",
         fields([
@@ -349,17 +351,23 @@ fn git_takes_branch(branch: &str) -> bool {
             .all(|part| !part.is_empty() && !part.starts_with('.') && !part.ends_with(".lock"))
 }
 
-fn carried(context: &Context<'_>, task: &TaskId, events: &[Value], project: &str) -> Vec<String> {
+fn carried(
+    context: &Context<'_>,
+    task: &TaskId,
+    events: &[Value],
+    project: &str,
+    problems: &mut Vec<String>,
+) -> Vec<String> {
     let tickets =
         match child(context, "team-tickets", &[task.as_str(), "--json"]).and_then(|text| {
             serde_json::from_str::<Vec<Value>>(&text).map_err(|error| error.to_string())
         }) {
             Ok(tickets) => tickets,
             Err(why) => {
-                tracing::warn!(
+                problems.push(format!(
                     "teamd cannot read {}'s tickets ({why}), so its PR carries no ticket",
                     task.as_str()
-                );
+                ));
                 return Vec::new();
             }
         };

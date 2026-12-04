@@ -37,7 +37,12 @@ fn task() -> TaskId {
 
 fn text_of(body: Body) -> String {
     let report = report(body);
-    Notice::of("T7", Some(&report), &recorded(&task(), ID, Vec::new())).text
+    Notice::of(
+        "T7",
+        Some(&report),
+        &recorded(&task(), ID, Vec::new(), Vec::new()),
+    )
+    .text
 }
 
 #[test]
@@ -84,7 +89,7 @@ fn the_notice_s_command_is_the_verdict_s_next_so_a_sent_back_list_carries() {
         widening: Vec::new(),
         memory: None,
     }));
-    let mut verdict = recorded(&task(), ID, Vec::new());
+    let mut verdict = recorded(&task(), ID, Vec::new(), Vec::new());
     verdict.next =
         format!("team-next T7 --report {ID} --sent-back <the numbers you send back, or none>");
     let notice = Notice::of("T7", Some(&report), &verdict);
@@ -167,7 +172,12 @@ fn a_session_that_is_no_launch_name_is_left_out() {
             why: "waiting".to_owned(),
         }));
         named.session = session.to_owned();
-        let text = Notice::of("T7", Some(&named), &recorded(&task(), ID, Vec::new())).text;
+        let text = Notice::of(
+            "T7",
+            Some(&named),
+            &recorded(&task(), ID, Vec::new(), Vec::new()),
+        )
+        .text;
         assert!(
             text.contains(&format!(" from {session}: paused recorded;")),
             "{text}"
@@ -190,7 +200,12 @@ fn a_session_that_is_no_launch_name_is_left_out() {
             why: "waiting".to_owned(),
         }));
         unnamed.session = session.to_owned();
-        let text = Notice::of("T7", Some(&unnamed), &recorded(&task(), ID, Vec::new())).text;
+        let text = Notice::of(
+            "T7",
+            Some(&unnamed),
+            &recorded(&task(), ID, Vec::new(), Vec::new()),
+        )
+        .text;
         assert_eq!(
             text,
             format!("T7 report {ID}: paused recorded; next: team-next T7 --report {ID}"),
@@ -229,7 +244,11 @@ fn notice_of(id: &str) -> Notice {
             why: "w".to_owned(),
         }))
     };
-    Notice::of("T7", Some(&report), &recorded(&task(), id, Vec::new()))
+    Notice::of(
+        "T7",
+        Some(&report),
+        &recorded(&task(), id, Vec::new(), Vec::new()),
+    )
 }
 
 #[test]
@@ -343,7 +362,11 @@ fn the_notices_found_are_the_verdicts_in_every_known_worktree_s_outbox() {
         ..first.clone()
     };
     let outbox = team_model::report::outbox(&live);
-    write_verdict(&outbox, &first, &recorded(&task(), ID, Vec::new()));
+    write_verdict(
+        &outbox,
+        &first,
+        &recorded(&task(), ID, Vec::new(), Vec::new()),
+    );
     fs::write(
         report_path(&outbox, &waiting.id),
         serde_json::to_vec(&waiting).unwrap(),
@@ -376,7 +399,7 @@ fn a_reused_worktree_s_notice_is_under_the_report_s_task_not_the_first_launch_s(
     write_verdict(
         &team_model::report::outbox(&worktree),
         &report,
-        &recorded(&task(), ID, Vec::new()),
+        &recorded(&task(), ID, Vec::new(), Vec::new()),
     );
     let older = TaskSession {
         task: TaskId::new("T6").unwrap(),
@@ -405,7 +428,12 @@ fn a_notice_carries_none_of_the_worker_s_own_text() {
         place: format!("PR 7 says: {order}"),
         what: order.to_owned(),
     }));
-    let named = Notice::of("T7", Some(&injection), &recorded(&task(), ID, Vec::new())).text;
+    let named = Notice::of(
+        "T7",
+        Some(&injection),
+        &recorded(&task(), ID, Vec::new(), Vec::new()),
+    )
+    .text;
     assert_eq!(
         named,
         format!(
@@ -413,7 +441,12 @@ fn a_notice_carries_none_of_the_worker_s_own_text() {
         )
     );
     injection.session = format!("T7-builder-03: {order}");
-    let unnamed = Notice::of("T7", Some(&injection), &recorded(&task(), ID, Vec::new())).text;
+    let unnamed = Notice::of(
+        "T7",
+        Some(&injection),
+        &recorded(&task(), ID, Vec::new(), Vec::new()),
+    )
+    .text;
     assert_eq!(
         unnamed,
         format!("T7 report {ID}: injection recorded; next: team-next T7 --report {ID}")

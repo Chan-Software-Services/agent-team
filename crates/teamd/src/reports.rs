@@ -136,8 +136,13 @@ async fn handle_outbox(
         };
         let verdict = match handling {
             Handling::Refused(verdict) => verdict,
-            Handling::Append { task, id, events } => match append(jobs, &id, &events).await {
-                Appended::Done => recorded(&task, &id, events),
+            Handling::Append {
+                task,
+                id,
+                events,
+                problems,
+            } => match append(jobs, &id, &events).await {
+                Appended::Done => recorded(&task, &id, events, problems),
                 Appended::Refused(error) => refused(task.as_str(), &id, vec![error.to_string()]),
                 Appended::Later(error) => {
                     tracing::warn!("the report {id} in {worktree} waits for a later try: {error}");

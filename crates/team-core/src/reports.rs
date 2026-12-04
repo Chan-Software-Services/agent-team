@@ -24,12 +24,21 @@ pub struct Context<'a> {
     pub vcs: &'a dyn Vcs,
 }
 
+/// What a report logs: its events, and each problem that did not stop it, which its verdict
+/// gives the coordinator.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Logged {
+    pub events: Vec<Value>,
+    pub problems: Vec<String>,
+}
+
 pub fn events(
     context: &Context<'_>,
     task: &TaskId,
     sender: &Sender,
     body: &Body,
-) -> Result<Vec<Value>, Vec<String>> {
+) -> Result<Logged, Vec<String>> {
+    let mut problems = Vec::new();
     let events = match body {
         Body::Question(question) => simple::question(sender, question),
         Body::Blocked(blocked) => simple::blocked(sender, blocked),
@@ -41,17 +50,20 @@ pub fn events(
         Body::TicketDone(done) => builder::ticket_done(sender, done),
         Body::ReviewReady(ready) => builder::review_ready(sender, ready),
         Body::MergedBase(merged) => builder::merged_base(sender, merged),
-        Body::Pr(pr) => builder::pr(context, task, pr),
+        Body::Pr(pr) => builder::pr(context, task, pr, &mut problems),
         Body::Verdict(_) => Err(vec![
             "the verdict report is checked with the reviewer's facts, which teamd reads".to_owned(),
         ]),
         Body::Gate(gate) => reviewer::gate(gate),
         Body::Done(done) => reviewer::done(sender, done),
     }?;
-    Ok(events
-        .into_iter()
-        .map(|(event, fields)| event_value(task, event, fields))
-        .collect())
+    Ok(Logged {
+        events: events
+            .into_iter()
+            .map(|(event, fields)| event_value(task, event, fields))
+            .collect(),
+        problems,
+    })
 }
 
 pub(crate) fn event_value(task: &TaskId, event: &str, fields: Fields) -> Value {

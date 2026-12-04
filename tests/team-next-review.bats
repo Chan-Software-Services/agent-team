@@ -99,6 +99,19 @@ launched T7-reviewer c0000001"
   assert_equal "$(jq -c 'select(.event == "ticket-done") | .ticket' "$TEAM_HOME/ledger.jsonl" | tr '\n' ' ')" '"01" "02" '
 }
 
+@test "a PR whose tickets team-tickets cannot read logs the pr alone, and team-next says why on stderr" {
+  # A ticket with no Blocked by: line, which team-tickets refuses.
+  ticket 09-bad
+  on_github 9 "$sha"
+  sends builder pr "url=$url"
+  run_bin -0 --separate-stderr team-next T7 --checks "$(checks)" --report "$id"
+  assert_equal "$output" "already logged pr url=$url head=$sha
+brief $TEAM_HOME/tasks/T7/brief-review.md
+launched T7-reviewer c0000001"
+  assert_equal "$(grep '^team-next:' <<<"$stderr")" "team-next: teamd cannot read T7's tickets (team-tickets: $wt/.scratch/task/tickets/09-bad.md: no Blocked by: line; write 'Blocked by: None' or 'Blocked by: 01, 03'), so its PR carries no ticket"
+  assert_equal "$(jq -c 'select(.event == "ticket-done")' "$TEAM_HOME/ledger.jsonl")" ""
+}
+
 @test "a PR's hand-off takes a URL under either owner of a moved repo, with the registry under either, and logs it under the new" {
   # A move of bin/lib/repo-moves.json, the table teamd embeds: chanjdaniel/agent-team moved to
   # Chan-Software-Services/agent-team.

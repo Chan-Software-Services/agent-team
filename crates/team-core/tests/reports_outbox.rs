@@ -92,7 +92,13 @@ fn the_reports_waiting_are_those_with_no_verdict_oldest_first() {
 #[test]
 fn a_report_from_its_worktrees_launch_appends_its_events_by_its_id() {
     let handling = handle(ID, &report(json!({})), WORKTREE, &[builder()]);
-    let Handling::Append { task, id, events } = handling else {
+    let Handling::Append {
+        task,
+        id,
+        events,
+        problems,
+    } = handling
+    else {
         panic!("{handling:?}");
     };
     assert_eq!(task.as_str(), "T7");
@@ -101,6 +107,7 @@ fn a_report_from_its_worktrees_launch_appends_its_events_by_its_id() {
         events,
         [json!({"task": "T7", "event": "failed", "reason": "the base is gone"})]
     );
+    assert_eq!(problems, Vec::<String>::new());
 }
 
 #[test]
