@@ -308,7 +308,7 @@ if [[ -n $queued_given ]]; then
   # ready, the project, size, title and summary, then the file and summary of each item that comes
   # with it; or refuse and why; each ending in a NUL.
   mapfile -d '' -t item < <(jq -j -L "$TEAM_LIB" --arg f "$queued_file" --argjson queued "$is_queued" '
-    include "queue";
+    include "queue"; include "ledger";
     (first(.ready[] | select(.file == $f)) // null) as $ready
     | (first(.waiting[] | select(.file == $f)) // null) as $waiting
     | (first(.opened[] | select(.file == $f)) // null) as $opened
