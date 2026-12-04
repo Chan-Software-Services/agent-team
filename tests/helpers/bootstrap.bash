@@ -230,9 +230,13 @@ install_calls() {
 }
 
 # What a run may change, listed with each file's size and modification time: HOME (the stubs'
-# own logs and fixtures aside) and the team home.
+# own logs and fixtures aside) and the team home. A directory is listed by its path alone, since
+# the files under it say what changed there, and teamd's lease probe is left out: every team lease
+# status rewrites that cache of origin's lease, as the doctor's lease line runs.
 footprint() {
-  find "$HOME" "$TEAM_HOME" -path "$TEAM_HOME/.git" -prune -o -printf '%p %s %T@\n' | sort
+  find "$HOME" "$TEAM_HOME" -path "$TEAM_HOME/.git" -prune \
+    -o -path "$HOME/.local/state/agent-team/probe.json" -prune \
+    -o -type d -printf '%p/\n' -o -printf '%p %s %T@\n' | sort
   git -C "${TEAM_HOME:?}" status --porcelain
 }
 

@@ -41,7 +41,7 @@ fi
 
 teamd_test_start() {
   local teamd=$1 home=${TEAM_HOME:-} resolved key instance runtime socket directory start log service code tick
-  local session=()
+  local session=() setsid
   if [[ -z $home ]] || ! resolved=$(cd -P -- "$home" 2>/dev/null && pwd -P); then
     return 0
   fi
@@ -66,7 +66,8 @@ teamd_test_start() {
       exit 75
     fi
     log=$directory/teamd-$key.log
-    if command -v setsid >/dev/null; then session=(setsid); fi
+    # Its path, found with the stubs off PATH, so the PATH the service gets cannot start a stub setsid.
+    if setsid=$(command -v setsid); then session=("$setsid"); fi
     (
       for open in /dev/fd/*; do
         fd=${open##*/}
