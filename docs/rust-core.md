@@ -8,14 +8,15 @@ It states the design in the present tense, and what was decided when is in the [
 
 - The prose is written by hand (H178).
 - A table that restates data sits between a pair of markers and is data, not prose: `<!-- data: <name> -->` before it and `<!-- /data: <name> -->` after it, each on its own line (T648 Q1).
-  The marked tables are `steps`, `retired-names`, `machines`, `port-map-commands`, `port-map-hooks`, `port-map-library`, `port-map-kinds`, `port-map-new-kinds`, `port-map-records` and `decisions`.
+  The marked tables are `steps`, `machines`, `port-map-commands`, `port-map-hooks`, `port-map-library`, `port-map-kinds`, `port-map-new-kinds`, `port-map-records` and `decisions`.
   Each is generated from its source or checked against it (H262 Q2).
   From step 5 `team check` does both ([The order of work](#the-order-of-work)):
   - It generates the columns `team-model` holds: `port-map-kinds`' Kind column from the event enum, its "Written today by" column from the enum's writers while bash writes, a column step 8 deletes, and `machines`' Machine and States columns from the machines' tables.
-  - It checks the rest: the rows of `port-map-commands`, `port-map-hooks` and `port-map-library` against the tree, until step 8 deletes the first two with the bash and leaves the library's table only its rows that stay or come after the core; that each code path of `port-map-records` exists; that a kind of `port-map-new-kinds` is not yet in the enum; that each step of `steps` needs earlier steps only; that a name of `retired-names` is used nowhere else; and `decisions`, as the next bullet says.
-  - `steps`, `retired-names`, `port-map-new-kinds` and the hand-written columns of every table are their own source, edited in place.
+  - It checks the rest: the rows of `port-map-commands`, `port-map-hooks` and `port-map-library` against the tree, until step 8 deletes the first two with the bash and leaves the library's table only its rows that stay or come after the core; that each code path of `port-map-records` exists; that a kind of `port-map-new-kinds` is not yet in the enum; that each step of `steps` needs earlier steps only; that no retired name is used outside `CONTEXT.md`'s `_Avoid_` lines and the decisions index; and `decisions`, as the next bullet says.
+  - `steps`, `port-map-new-kinds` and the hand-written columns of every table are their own source, edited in place.
+  - The retired names are not a table here: they are `CONTEXT.md`'s `_Avoid_` entries, held by `tests/rust-core-doc.bats` until step 5's `team check` takes it over.
   - Until step 5 the port map rule below holds the port map's tables by review, and `tests/rust-core-doc.bats` holds its four rules.
-- A decision is cited once, at the statement it decides, as its id in parentheses, and the [decisions index](#decisions-index) says what each id is, what it supersedes and the section it lands in (H271 Q2).
+- A decision is cited once, at the statement it decides, as its id in parentheses, and the [decisions index](#decisions-index) says what each id is, what it supersedes and the section it lands in, or an ADR's link, for a decision whose home is an ADR (H271 Q2).
   An id names a hand-off or a task in the team home; the records themselves never come here.
   The index stays written by hand and is checked: `team check` holds its "Lands in" column from step 5, as `tests/rust-core-doc.bats` does until then, and from step 6 `teamd`'s decision check compares its "Supersedes" column with the hand-offs' links ([The machines](#the-machines)) (T677 Q7).
 - From step 5 prose cites a rule of the registry as `[R:<id>]`, and a line that begins with `[R:<id>]` states that rule, its text held to the registry's sentence by `team check` ([Verification](#verification)); until then [P6](#principles) holds by review alone.
@@ -24,7 +25,7 @@ It states the design in the present tense, and what was decided when is in the [
 - A step of the port reads this doc first; when it replaces a script, it deletes the bash and the script's row together, and the crate's own docs take over.
 - The design sections bind a step; the crate names, the port map's rows and each statement a section marks as a proposal are proposals, which the step that reaches one confirms or changes in its own PR.
 - A choice still open is listed under [Open](#open) with the step that needs it and who decides, and is never written as decided.
-- `tests/rust-core-doc.bats` holds the doc to four rules: no retired name outside the glossary's table and the decisions index; every decision of the index lands in one section that exists and is cited there once and nowhere else, or lands in the index or is superseded by another row and is cited nowhere, and every citation is in the index; every port's subsection has the template's seven parts; and each step needs earlier steps only (T648 Q8).
+- `tests/rust-core-doc.bats` holds the doc to four rules: no retired name, an `_Avoid_` entry of `CONTEXT.md`, outside that file's `_Avoid_` lines and this doc's decisions index; every decision of the index lands in one section that exists and is cited there once and nowhere else, or lands in an ADR that lists it in its `sources`, or in the index, or is superseded by another row, and is cited nowhere, and every citation is in the index; every port's subsection has the template's seven parts; and each step needs earlier steps only (T648 Q8).
   Step 5's `team check` takes over the four rules, and the PR that builds it deletes the file.
 
 Sources, each a path in the team home, which this doc summarises and never replaces:
@@ -64,83 +65,19 @@ Nobody pastes a worker's message, re-arms a watch or carries a rule in memory.
 
 Every decision of the core passes these seven principles, and a proposal that fails one is changed, or the principle is, by Daniel (H271 Q1).
 
-| Principle | Says | Rules out |
-| - | - | - |
-| P1, one log | The ledger is the only truth; every other store is a projection replay rebuilds, or a metric declared outside the truth | A second log, a state file that cannot be rebuilt, a second writer |
-| P2, typed machines | Every stateful thing is a typed machine, stored or derived, checked by the engine on every append and by replay | State inferred differently by each reader, a transition no table allows |
-| P3, a port for every outside system | Each outside system is behind a port with adapters and a fake; the core and the model never name an OS, a harness, a door or a host | An event kind or a field named for one product, a command that asks which system it runs on |
-| P4, authority is verified, never granted | Only Daniel's attested words grant; every other mechanism can only narrow | A model, a door, a button or a session that grants |
-| P5, effects are claimed and settled | Every outside effect has a claim before, a settle after and a way to reconcile, under an idempotency key | An action whose crash leaves nobody knowing whether it happened |
-| P6, each rule is stated once | A rule or a decision has one home and every other mention cites it; a table that can be generated is | A restated decision, a hand-kept copy of data |
-| P7, confinement is the boundary | Guards and deny rules are a speed bump; what a session can reach is what its confinement lets it reach | A guarantee that rests on reading a shell command's text |
+- [P1, one log](adr/0001-one-log.md)
+- [P2, typed machines](adr/0002-typed-machines.md)
+- [P3, a port for every outside system](adr/0003-a-port-for-every-outside-system.md)
+- [P4, authority is verified, never granted](adr/0004-authority-is-verified-never-granted.md)
+- [P5, effects are claimed and settled](adr/0005-effects-are-claimed-and-settled.md)
+- [P6, each rule is stated once](adr/0006-each-rule-is-stated-once.md)
+- [P7, confinement is the boundary](adr/0007-confinement-is-the-boundary.md)
 
 ## Glossary
 
-Each concept has one name, and the domain's words are H1's (H1 d9).
-
-| Term | What it is |
-| - | - |
-| Project | A repository the team works on, with its base and how it delivers |
-| Proposal | Work someone thinks should happen, not yet started; proposed, approved, opened, dropped or expired |
-| Task | Work that was started, with a goal and an end; its kind is its workspace and its deliverable |
-| Workspace | Where a task's work happens: a git worktree is one kind, a scratch directory another |
-| Deliverable | What ends a task, each kind with its own check: a PR merged, a report filed, an answer relayed, a decision recorded, an outside effect done |
-| Outline | The coordinator's short statement of a task when it opens it, `plan.md` today (H1 d10) |
-| Plan | A build task's spec and tickets, in versions; an approval names a version |
-| Ticket | One unit of building in a plan, with what it waits for |
-| Brief | What one session is started with |
-| Session | One run of a model in a role, by a brief, of one of three kinds (judgment, work, conversation); it has a team session id, and its harness's own id is an attribute |
-| Report | A work session's typed message to the engine (done, a PR, a question, blocked), which the engine checks before it records the fact |
-| Item | Something that waits on someone, of one of four kinds with one lifecycle: a request, an attention item, a notice or a hand-off |
-| Request | An item that waits on Daniel: a question, an approval, a manual step, a pick, a permission request |
-| Attention item | An item that waits on a judgment session |
-| Notice | An item that tells Daniel of a standing problem |
-| Hand-off | An item between the assistant and the coordinator |
-| The inbox | What waits on Daniel, a view of the open requests |
-| The queue | The task queue, the proposals approved and not yet opened |
-| Word | A message of Daniel's, as written, with its source; it answers a request or grants an action |
-| Attestation | What a word carries so the core can verify it: its target, its validity rule and a reference to its source |
-| Finding | One point of a review, with its kind, its scope and what became of it |
-| Wait | Why a task is not moving, naming the thing awaited |
-| Effect | Something the core does outside itself: a push, a merge, a post, a launch |
-| Claim | The event that says an effect is about to be tried; its **settle** says how it ended |
-| Tier | How freely an action may be taken: free, approve each time, or banned even when approved |
-| Taint | A mark on a session that has read outside text, which narrows what it may do |
-| Guard | A check run before a tool call or a git operation, which can refuse it |
-| Seam | Where the core meets something outside it |
-| Port | A seam inside the process: a trait the core calls, with adapters and a fake |
-| Adapter | One implementation of a port, for one outside system |
-| The API | The seam between processes, `team-api`, which the `team` command and every door use |
-| Door | A separate process on the API that renders asks and notices to Daniel, collects their words and carries conversation to a session |
-| Harness | The program a model session runs in, Claude Code or OpenCode |
-| Lease | The record that says which machine holds the team, with its **epoch**; the **fence** is what stops a machine that no longer holds it |
-| Lease handoff | Moving the team from one machine to another |
-| Principal | Who calls the API: Daniel through a door, Daniel's user at the command line, a session, a door, or `teamd` itself |
-
-These names are retired, by decisions that [Ports and adapters](#ports-and-adapters) and [The machines](#the-machines) cite, each with the name to use in its place:
-
-<!-- data: retired-names -->
-
-| Retired | Use |
-| - | - |
-| interface seam | the API and its doors |
-| interface adapter | door |
-| `adapter-discord` | `door-discord` |
-| `adapter-web` | `door-web` |
-| `Notifier` | a notice, an item on the event stream |
-| `AskPresenter` | a request, an item on the event stream |
-| attention queue | attention items |
-| `list_waiting` | `list_inbox` |
-| two seams | the ports and the API |
-
-<!-- /data: retired-names -->
-
-Four senses of a word are retired too, while the word keeps its other meaning (T648 Q7):
-
-- "Waiting" as a name for the inbox; a task's wait keeps the word.
-- "Claim" for a worker's report.
-- "Finding" for what a sweep or the reconciler finds, which is an attention item.
-- "Handoff" for a hand-off between sessions; the lease handoff keeps it.
+The team's glossary is [`CONTEXT.md`](../CONTEXT.md), which gives each concept one name, and the domain's words are H1's (H1 d9).
+"Plan" means the planner's spec and tickets, and the coordinator's `plan.md` is the outline (H1 d10).
+The retired names and senses are listed there, each name as an `_Avoid_` entry under the term to use in its place (T648 Q7).
 
 ## The record
 
@@ -565,7 +502,7 @@ Test files fall under the same rule, while the fixtures under the repository's `
 The only exemptions are a fixed allowlist a checker will hold, never one made by judgment: lint directives, license headers and generated-file markers (H289 Q2).
 
 There is no tag that excuses a comment: a constant's source goes into its name or a named constant, and a non-obvious decision goes into an ADR (H289 Q4).
-An ADR is `docs/adr/NNNN-slug.md`, in Conventioner's format, and names the paths it governs, which a check will verify still exist (H289 Q7).
+An ADR is `docs/adr/NNNN-slug.md`, in Conventioner's format, and names the paths it governs, which `tests/adr.bats` verifies still exist (H289 Q7).
 A hack is never explained in a comment: it becomes a team queue item (H289 Q5).
 
 The checker will enforce the rule by a committed per-file baseline of comment counts that only goes down, the Rust tree's starting at zero, and until the checker exists review holds the line (H289 Q6).
@@ -1116,7 +1053,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 
 ## Decisions index
 
-An id is a hand-off or a task of the team home, with the answer's own label where one holds several; "Lands in" is the one section that cites it, and a row that lands in this index is recorded here alone.
+An id is a hand-off or a task of the team home, with the answer's own label where one holds several; "Lands in" is the one section that cites it, a row that lands in an ADR is cited by that ADR's `sources` alone, and a row that lands in this index is recorded here alone.
 
 <!-- data: decisions -->
 

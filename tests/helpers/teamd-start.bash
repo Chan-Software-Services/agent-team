@@ -8,11 +8,16 @@
 # each sleep here would be one more), so the launcher's own commands, its service and the client it
 # runs all run without them.
 #
-# teamd_test_start <teamd>: starts the test's own service when none serves that home, under flock on
-# $BATS_TEST_TMPDIR/teamd-start.lock, so two clients at once start one. A service serves when it holds
-# the home's instance lock and its socket is there; one holding the lock with its socket gone is
-# stopping, so the start waits at most 10 seconds for it to let the lock go (exit 75 when it does
-# not). It starts setsid <teamd> serve --idle-exit 10 (TEAMD_TEST_IDLE_EXIT's seconds when set)
+# teamd_test_start <teamd>: starts the test's own service when none answers for that home, under
+# flock on $BATS_TEST_TMPDIR/teamd-start.lock, so two clients at once start one. A service answers
+# when curl's GET of /v1/hello on the home's socket is answered, within the 30 seconds a client
+# waits, and the socket is still there afterwards. That request starts the service's idle time
+# afresh, so the client the launcher runs next has that long to connect, however little was left
+# before. The second look at the socket is for a service that decided to stop as the request
+# arrived: it may still answer, but only once it has removed its socket. A service that does not
+# answer and holds the home's instance lock is taken to be stopping, so the start waits at most 10
+# seconds for the lock (exit 75 when it is still held). It starts
+# setsid <teamd> serve --idle-exit 10 (TEAMD_TEST_IDLE_EXIT's seconds when set)
 # --no-heartbeat (so a test's heartbeat-enabled runs no real heartbeat), and --code CODE_CHECKOUT
 # when the test made its own code checkout (so a report's scripts, bin/lib/verdict-facts and the
 # reviewer App files it reads, are the test's, as they were when the service started) with stdin
@@ -49,13 +54,13 @@ teamd_test_start() {
   else
     socket=$HOME/.local/state/agent-team/run/teamd-$key.sock
   fi
-  if teamd_test_serving "$instance" && [[ -S $socket ]]; then return 0; fi
+  if teamd_test_answers "$socket"; then return 0; fi
   directory=${BATS_TEST_TMPDIR:-${TMPDIR:-/tmp}}
   exec {start}>>"$directory/teamd-start.lock"
   flock "$start"
-  if ! { teamd_test_serving "$instance" && [[ -S $socket ]]; }; then
+  if ! teamd_test_answers "$socket"; then
     if [[ -e $instance ]] && ! flock -w 10 "$instance" true; then
-      echo "teamd-start: the teamd serve of $home still holds $instance 10 seconds after its socket went" >&2
+      echo "teamd-start: the teamd serve of $home does not answer and still holds $instance after 10 seconds" >&2
       exit 75
     fi
     log=$directory/teamd-$key.log
@@ -87,6 +92,14 @@ teamd_test_start() {
     fi
   fi
   exec {start}>&-
+}
+
+# True when the service on the socket answers a request, which starts its idle time afresh, and its
+# socket is still there afterwards: teamd_test_answers <socket>
+teamd_test_answers() {
+  [[ -S $1 ]] &&
+    command curl -q -s -o /dev/null --max-time 30 --noproxy '*' --unix-socket "$1" http://teamd/v1/hello &&
+    [[ -S $1 ]]
 }
 
 # True when a service holds the home's instance lock: teamd_test_serving <instance lock>
