@@ -19,20 +19,22 @@ and flock with its file, their options and env's assignments, into the substitut
 arithmetic, and into the strings a shell's -c, eval, trap's action, su's and script's -c, env -S,
 flock -c, watch and parallel, and find -exec run, a shell's script file and what source or .
 reads among them, by its name.
-For each row of the table in order, and each command in the walk's order, the first command a
-row refuses ends the walk: it prints one JSON line, {"rule": <id>, "reason": <text>, "allowed":
-<text or null>, "where": <text or null>}, the reason being the text command-guard puts after
-"Blocked by command-guard: ",
-and the allowed way the row's, or one a delete row's refusal names of its own (a relative path
-read from a cd's directory) or team-home-write's for a git push it cannot read plainly, null for
-every row but force-push, docker-run, team-home-git, team-home-write, decode-unread, env-unread
-and the kill and delete rows; where, for a call of more than one line, "It stands on line <n> of the call: <the
-line>", the first line whose own walk runs the refused command, else the first holding each of its
-words (one outside a heredoc's body first), and, after a heredoc's closing line, "; the heredoc
-opened on line <n> (<its operator and marker>) ended at line <n>, so Bash runs the lines after it
-as commands", with ", and line <n> is <marker> again: that heredoc may have ended earlier than you
-meant" when a later line is its closing line again, ending in a full stop; null for a call of one
-line, or when no line of it holds the refused command. It prints nothing when no row refuses, and
+For each row of the table in order, the first refusal ends the walk: a call row (decode-unread
+alone) is asked once for the whole call, given its context, even when the walk yields no command,
+and any other row once for each command in the walk's order. It prints one JSON line, {"rule":
+<id>, "reason": <text>, "allowed": <text or null>, "where": <text or null>}, the reason being the
+text command-guard puts after "Blocked by command-guard: ", and the allowed way the row's, or one
+a delete row's refusal names of its own (a relative path read from a cd's directory) or
+team-home-write's for a git push it cannot read plainly, null for every row but force-push,
+docker-run, team-home-git, team-home-write, decode-unread, env-unread and the kill and delete
+rows; where, for a call of more than one line, "It stands on line <n> of the call: <the line>",
+for a call row the line it names of its own, for any other the first line whose own walk runs the
+refused command, else the first holding each of its words (one outside a heredoc's body first),
+and, after a heredoc's closing line, "; the heredoc opened on line <n> (<its operator and
+marker>) ended at line <n>, so Bash runs the lines after it as commands", with ", and line <n> is
+<marker> again: that heredoc may have ended earlier than you meant" when a later line is its
+closing line again, ending in a full stop; null for a call of one line, or when no line of it
+holds the refused command or a call row names none. It prints nothing when no row refuses, and
 exits 0 either way. Any error of its own exits 1 with one line on stderr, "command_rules.py:
 <ErrorType>: <message>", or "<row id>: <ErrorType>: <message>" when a row raised, so the hook
 refuses: a guard that cannot decide refuses. A RecursionError's message names Python's recursion
@@ -196,30 +198,49 @@ The rows, in order:
     worktree and the job tmp, of either of them, the worktree's .scratch/task or a directory
     holding one, of a repository's .git, of a variable the command leaves empty, by a find with no
     start path, and of a path the guard cannot read before it runs, each naming its allowed way.
-  decode-unread, for every session but the assistant: a base64 decoder the walk reads (in a group, a
-    compound command, a string a shell, eval or trap runs, a find -exec or a heredoc's body too),
-    read past each wrapper and its options, whose output the call pipes or substitutes into anything
-    but a plain reader, whatever it decodes to and whatever names follow: a decoder in a
-    substitution, $(...), a backtick's or <(...), whatever reads it; one in a call that holds a
-    >(...) or the word coproc anywhere, whatever else it says, since an exec's redirection, a
-    descriptor or a coproc's pipe may lead the decoder's output into it; one in a function's
-    definition, whose caller may send its output anywhere; and one in a pipeline any later segment
-    of which is no plain reader. A plain reader is cat, head, tail, xxd, od, hexdump, wc, grep, jq,
-    cmp, file, strings or a checksum tool (cksum, sum, md5sum, b2sum, shasum and the sha*sum ones)
-    alone, with no assignment, wrapper, group or substitution; no pager is one, since less runs the
-    program a LESSOPEN names, however the call spells that name. A decoder: base64 or
-    gbase64, by any path, with, before any --, -d, -D, a short cluster holding either before a
-    letter that takes a value (-w, -b, -o; -id and -idw0 among them) or a prefix of --decode; basenc
-    with the same, whatever its encoding; openssl base64, or any openssl command with -a or -base64,
-    with -d, each spelled with one dash or two; busybox base64 and python's -m base64 alike. A
-    decode to a file, to the call's own output or into a plain reader passes when it stands in no
-    substitution or function's definition, in a call holding no >(...) or coproc. The call is read
-    as written and with each backslash-newline dropped, as Bash drops it, and refused when either
-    reading refuses.
-    Reason: a base64 decoder's output piped or substituted into what is no plain reader (<the
-    decoder's command> into <the later segment, a substitution, a coproc or a function>): the guard
-    does not read the decoded text, so it cannot judge what it runs. Its allowed way: decode to a file under .scratch/ and read that file, or pipe the decoder only into
-    a plain reader.
+  decode-unread, for every session but the assistant, a call row: a base64 decoder outside a plain
+    call, behind another command, or piped into anything but a plain reader, whatever it decodes to,
+    since the guard decodes nothing. A plain call holds only ASCII letters and digits,
+    _ . / : , @ % + = -, blanks, newlines and | ; & < > (PLAIN_CHARACTERS: no quote, backslash, $,
+    backtick, parenthesis, brace, bracket, glob, ~, !, # or ^); each run of < in it is one long or
+    three (a here-string), never a heredoc's; read_command reads in it no heredoc and no pipeline in
+    a group or a compound command; and no word of it, as WORD finds words, is one of Bash's reserved
+    words, alias, hash, enable or trap (UNPLAIN_WORDS), or holds PATH. That list is closed: Bash
+    finds what a bare name runs by alias, reserved word, function, builtin, hash table and PATH, and
+    a function needs ( or {, which no plain call holds; a reserved word would let a compound command
+    or a coproc stand in it, and trap runs its action around other commands. So in a plain call
+    every word the shell runs stands in the text as it runs, and a decoder's output leaves its
+    command only through its pipeline's later segments, its own redirections and the call's output.
+    A plain call is judged by its own words, segment by segment: one whose words decode heads its
+    command, and is refused when a later segment of its pipeline is empty or its first word, as
+    written, is no plain reader (so no path, assignment or wrapper before one): cat, head, tail,
+    xxd, od, hexdump, wc, grep, jq, cmp, file, strings or a checksum tool (cksum, sum, md5sum,
+    b2sum, shasum and the sha*sum ones); no pager is one, since less runs the program a LESSOPEN
+    names. Any other segment is refused when a run of its words from its second on decodes
+    (timeout 5 base64 -d, sudo base64 -d, echo base64 -d | tee notes.txt). A call that is not plain
+    is refused when the walk finds a decoder in it, as a run of a command's words (its wrappers'
+    words, then its own) from some word on, wherever the walk reads one (a group, a compound
+    command, a substitution, a string a shell, eval or trap runs, a find -exec, a heredoc's body),
+    or, when the call holds a backslash-newline, in the walk of its text with each dropped, as Bash
+    drops them; one in which the walk finds none passes. A decoder: base64 or gbase64, by any path,
+    with, before any --, -d, -D, a short cluster holding either before a letter that takes a value
+    (-w, -b, -o; -id and -idw0 among them) or a prefix of --decode; basenc with the same, whatever
+    its encoding; openssl base64, or any openssl command with -a or -base64, with -d, each spelled
+    with one dash or two; busybox base64 and python's -m base64 alike. A decode to a file that this
+    call or a later one runs passes, a limit of this rule, as any file the worker wrote does. Its
+    where names the line the refused segment starts on, or the line holding the walked command with
+    the decoder, or none when only the walk with backslash-newlines dropped finds it. Reasons, as
+    they print: "a base64 decoder piped into what is no plain reader (<the decoder's words> into
+    <the segment as written>): the guard does not read the decoded text, so it cannot judge what
+    that runs"; "a base64 decoder run behind another command (<the segment as written>): the guard
+    passes a decoder only at the head of its own command, since it does not read the decoded text";
+    and "a base64 decoder (<the decoder's words>) in a call not written in plain words: the guard
+    does not read the decoded text, so it passes a decoder only in a call it reads whole, with no
+    quote, $, backslash, backtick, bracket, brace, parenthesis, glob, comment, heredoc, shell
+    keyword, alias, hash, enable, trap or PATH". Its allowed way: "decode in a call of its own, in
+    plain words, with the decoder at the head of its command and its output into a file or a plain
+    reader (base64 -d in.b64 > .scratch/out, then read that file; or base64 -d in.b64 | head),
+    writing encoded text you hold in a variable or a quoted string to a file first".
   login-emptied, after each row above, so each speaks first: any other command behind an emptied
     environment, as environment-emptied reads one: it would run with no GH_CONFIG_DIR, so gh and
     git in it, directly or through any program or script, answer as the machine's own login.
@@ -245,7 +266,7 @@ resolved, only for a call by any session but the assistant that runs one of its 
 a call with no git, kill or delete in it reads neither.
 A row reads every command the walk yields, a shell's script file and a sourced one among them (a
 file named team-worker that bash runs is team-worker), but for the upload and delete rows, which
-read no file's name as curl or rm.
+read no file's name as curl or rm, and decode-unread, which reads a plain call by its own words.
 Contract: the kill and delete rows refuse the forms an agent writes when it means no harm, each
 form tests/command-guard-kill.bats and tests/command-guard-delete.bats hold, plainly spelled, run
 directly or through the walk's wrappers and strings (bash -c, eval, a heredoc or here-string a
@@ -258,24 +279,26 @@ prose (delete_rules.py's header lists them). When the guard cannot decide (its r
 process or path it needs cannot be read), it refuses. They do not promise to see a spelling
 chosen to hide a name or a path from the reader, nor what Not seen lists below: those are for a
 kernel layer to hold where a machine has one, which this guard is not.
-Not seen: a name built by a substitution or held in a variable; a function of one's own, a
-script of one's own written by an earlier call or the Write tool (one this call writes and runs is
-read), or a copy or link of a guarded one; a string another interpreter runs (python3 -c, node -e,
+Not seen: a name built by a substitution or held in a variable; a function of one's own, a script
+of one's own written by an earlier call or the Write tool (one this call writes and runs is read),
+or a copy or link of a guarded one; a string another interpreter runs (python3 -c, node -e,
 perl -e, a require of the capture script); a file a shell reads on stdin (cat x | bash); a text
 decoded by anything but base64, gbase64, basenc, python's -m base64 or an openssl command with
 base64, -a or -base64 (xxd -r, gunzip); a decoder's output written to a file (> x.sh, -o, -out)
-that this call or a later one runs, as any file the worker wrote is; what command_text.commands
-does not walk (its header lists it: ssh's remote command, nsenter, chroot, unshare, systemd-run,
-tmux send-keys, git rebase's --exec, Bash 5.3's ${ cmd; } and ${| cmd; }); each under an emptied environment
-too, so a team script one of those runs there goes unseen. Of a kill or a delete, not seen: one in
-a script file written by an earlier call or the Write tool, a package script (npm run, make),
-systemctl, launchctl, docker kill or docker rm, ssh's remote command, a single file's rm, git
-clean (which the worker settings deny); of a delete, a link or a move the same command makes
-before it (ln -s /tmp l && rm -rf l/x). Nor, of a kill or a delete, the four families of
-spellings chosen to hide one: a name or option built at run time; a shell option or variable
-that changes what a path means; a program's own decoding of what it runs; and an interpreter's
-own delete or kill (python3 -c "os.kill(...)", perl -e 'unlink ...'). Some of those the rows
-read still, but none is promised.
+that this call or a later one runs, as any file the worker wrote is; a decoder's name held in a
+variable or an alias (b=base64; $b -d); a plain reader replaced by a file of one's own (a script
+named cat on a PATH an earlier call set); what command_text.commands does not walk (its header
+lists it: ssh's remote command, nsenter, chroot, unshare, systemd-run, tmux send-keys, git rebase's
+--exec, and Bash 5.3's ${ cmd; } and ${| cmd; } in an unquoted heredoc's body or in arithmetic);
+each under an emptied environment too, so a team script one of those runs there goes unseen. Of a
+kill or a delete, not seen: one in a script file written by an earlier call or the Write tool, a
+package script (npm run, make), systemctl, launchctl, docker kill or docker rm, ssh's remote
+command, a single file's rm, git clean (which the worker settings deny); of a delete, a link or a
+move the same command makes before it (ln -s /tmp l && rm -rf l/x). Nor, of a kill or a delete, the
+four families of spellings chosen to hide one: a name or option built at run time; a shell option
+or variable that changes what a path means; a program's own decoding of what it runs; and an
+interpreter's own delete or kill (python3 -c "os.kill(...)", perl -e 'unlink ...'). Some of those
+the rows read still, but none is promised.
 It is a speed bump, as a deny rule is, which the role's rule against reaching a refused thing
 another way holds.
 """
