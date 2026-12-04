@@ -944,6 +944,7 @@ dependencies = [
  "team-model",
  "team-platform",
  "team-platform-linux",
+ "team-platform-macos",
  "tempfile",
 ]
 
@@ -1043,6 +1044,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "rustix",
  "serde",
  "serde_json",
  "team-api",
@@ -1052,6 +1054,7 @@ dependencies = [
  "team-model",
  "team-platform",
  "team-platform-linux",
+ "team-platform-macos",
  "team-vcs",
  "tokio",
  "tracing",

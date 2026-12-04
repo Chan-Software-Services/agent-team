@@ -458,7 +458,7 @@ impl fmt::Display for Reason {
                 lock.display()
             ),
             Reason::NoPlatformAdapter(os) => {
-                write!(formatter, "no platform adapter for {os} until step 7")
+                write!(formatter, "no platform adapter for {os}")
             }
             Reason::NotBuiltYet(command) => {
                 write!(formatter, "{command} is not built yet")
@@ -910,8 +910,8 @@ mod tests {
                 "could not append the event to the ledger under its lock, /r/ledger.jsonl.lock",
             ),
             (
-                Reason::NoPlatformAdapter("macos".to_owned()),
-                "no platform adapter for macos until step 7",
+                Reason::NoPlatformAdapter("windows".to_owned()),
+                "no platform adapter for windows",
             ),
             (
                 Reason::NotBuiltYet("team mcp".to_owned()),
