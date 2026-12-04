@@ -396,9 +396,7 @@ wrote tasks/queued/index.md: 2 files"
 }
 
 @test "tidy links an item an open task's plan cites to that task, and moves it in the same run when the task merged whole" {
-  plan_md T5 "# T5 plan
-
-Builds \`~/agent-team-records/tasks/queued/node-pin.md\` and tasks/queued/bootstrap-drill.md."
+  plan_md T5 "$(queued_line node-pin.md bootstrap-drill.md)"
   run_bin -0 team-queue index
   committed
   run_bin -0 --separate-stderr team-queue tidy
@@ -422,7 +420,7 @@ tasks/queued/index.md
 tasks/queued/node-pin.md"
   # A task that merged whole and is not closed yet is still open: its cited item is linked and moved.
   opened_task T6
-  plan_md T6 "Cites tasks/queued/late.md."
+  plan_md T6 "$(queued_line late.md)"
   ready late.md 2 S "linked late"
   merged T6
   run_bin -0 team-queue tidy
@@ -432,13 +430,43 @@ moved late.md to tasks/T6/queued/: T6 merged"
   assert_equal "$(grep '^opened:' "$TEAM_HOME/tasks/T6/queued/late.md")" "opened: T6"
 }
 
+@test "tidy links an item from a plan's \"From the queue:\" line alone, not from a mention in its scope or what it leaves out" {
+  plan_md T2 "# T2 plan
+
+## Not in scope
+
+- \`tasks/queued/bootstrap-drill.md\`, which a later task builds."
+  plan_md T5 "# T5 plan
+
+## Why
+
+$(queued_line bootstrap-drill.md)
+
+## Scope
+
+- It lands before tasks/queued/node-pin.md.
+- The queue's line, From the queue: \`tasks/queued/node-pin.md\`, quoted mid-line.
+
+## Not in scope
+
+- \`tasks/queued/node-pin.md\`, which a later task builds."
+  run_bin -0 team-queue index
+  committed
+  run_bin -0 team-queue index --check
+  run_bin -0 team-queue list --json
+  assert_equal "$(jq -c '[.problems, [.unranked[].file]]' <<<"$output")" '[[],[]]'
+  run_bin -0 --separate-stderr team-queue tidy
+  assert_equal "$output" "linked bootstrap-drill.md to T5: its plan cites it
+wrote tasks/queued/index.md: 2 files"
+  run -1 grep '^opened:' "$queued/node-pin.md"
+}
+
 @test "tidy links no cited item that waits: one whose after: names a file the task builds, one after the task's merge, one with waits:" {
   ready flakes.md 2 M "the flakes" "opened: T5"
   ready split.md 1 L "the hot-file split, after the flakes" "after: flakes.md"
   ready after-merge.md 3 S "what is left once T5 lands" "after: T5 merged"
   ready ideas.md 4 M "ideas, each on its own incident" "waits: each idea's own incident"
-  plan_md T5 "It lands before the split (tasks/queued/split.md); the rest of tasks/queued/after-merge.md waits;
-it builds two of tasks/queued/ideas.md."
+  plan_md T5 "$(queued_line split.md after-merge.md ideas.md)"
   run_bin -0 team-queue index
   committed
   run_bin -0 team-queue tidy
@@ -449,7 +477,7 @@ it builds two of tasks/queued/ideas.md."
 
 @test "tidy links no cited item another item takes" {
   ready bundle.md 2 M "the bundle" "takes: node-pin.md"
-  plan_md T5 "Cites tasks/queued/node-pin.md."
+  plan_md T5 "$(queued_line node-pin.md)"
   run_bin -0 team-queue index
   committed
   run_bin -0 team-queue tidy
@@ -459,7 +487,7 @@ it builds two of tasks/queued/ideas.md."
 
 @test "tidy links no cited item whose from: names the citing task" {
   ready notes.md 3 S "T5's notes" "from: T2, T5"
-  plan_md T5 "Cites tasks/queued/notes.md."
+  plan_md T5 "$(queued_line notes.md)"
   run_bin -0 team-queue index
   committed
   run_bin -0 team-queue tidy
@@ -469,7 +497,7 @@ it builds two of tasks/queued/ideas.md."
 
 @test "tidy links no cited item whose project is none of the citing task's" {
   item elsewhere.md "summary: in the other project" "project: other" "priority: 2" "size: S"
-  plan_md T5 "Cites tasks/queued/elsewhere.md."
+  plan_md T5 "$(queued_line elsewhere.md)"
   run_bin -0 team-queue index
   committed
   run_bin -0 team-queue tidy
@@ -478,11 +506,11 @@ it builds two of tasks/queued/ideas.md."
 }
 
 @test "tidy links no item two open tasks' plans cite, which --check names, nor one only a closed task's plan cites" {
-  plan_md T2 "Cites tasks/queued/node-pin.md and tasks/queued/bootstrap-drill.md."
-  plan_md T5 "Cites tasks/queued/bootstrap-drill.md."
+  plan_md T2 "$(queued_line node-pin.md bootstrap-drill.md)"
+  plan_md T5 "$(queued_line bootstrap-drill.md)"
   opened_task T6
   event T6 closed
-  plan_md T6 "Cites tasks/queued/node-pin.md."
+  plan_md T6 "$(queued_line node-pin.md)"
   run_bin -0 team-queue index
   committed
   run_bin -0 team-queue tidy

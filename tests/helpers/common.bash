@@ -758,6 +758,13 @@ plan_md() {
   printf '%s\n' "${2:-# $1 plan}" >"$TEAM_HOME/tasks/$1/plan.md"
 }
 
+# queued_line <file>...: for each queued file, the line team-open --queued writes into a plan, by
+# which the plan cites it.
+queued_line() {
+  # shellcheck disable=SC2016 # the backticks are the line's own.
+  printf 'From the queue: `tasks/queued/%s`: a summary\n' "$@"
+}
+
 # opened_task T<n> [<path>]: append the task's thread and opened (project proj, path <path>,
 # default feature) to the sandbox's ledger, as team-open logs them, so a test whose events a
 # refusing writer (bin/lib/lifecycle.json's refusing_writers) appends has the open task the
