@@ -230,8 +230,12 @@ impl Platform for LinuxPlatform {
             .map(|text| systemd::environment(&String::from_utf8_lossy(&text))))
     }
 
+    fn socket_path_max(&self) -> usize {
+        socket::LINUX_SOCKET_PATH_MAX
+    }
+
     fn listen(&self, path: &Path) -> Result<Listener, Error> {
-        socket::listen(path)
+        socket::listen(path, self.socket_path_max())
     }
 
     fn peer(&self, stream: &UnixStream) -> Result<Peer, Error> {

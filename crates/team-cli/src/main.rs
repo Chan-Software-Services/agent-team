@@ -77,24 +77,37 @@ enum ReportCommand {
     },
 }
 
-fn platform(os: &str) -> Result<Box<dyn Platform>, Error> {
-    if os == "linux" {
-        linux()
-    } else {
-        Err(Error::unavailable(Reason::NoPlatformAdapter(os.to_owned())))
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Adapter {
+    Linux,
+    Macos,
+}
+
+impl Adapter {
+    fn for_os(os: &str) -> Result<Self, Error> {
+        match os {
+            "linux" => Ok(Self::Linux),
+            "macos" => Ok(Self::Macos),
+            _ => Err(no_adapter(os)),
+        }
     }
 }
 
-#[cfg(target_os = "linux")]
-fn linux() -> Result<Box<dyn Platform>, Error> {
-    Ok(Box::new(team_platform_linux::LinuxPlatform::from_process()?))
+fn platform(os: &str) -> Result<Box<dyn Platform>, Error> {
+    match Adapter::for_os(os)? {
+        #[cfg(target_os = "linux")]
+        Adapter::Linux => Ok(Box::new(team_platform_linux::LinuxPlatform::from_process()?)),
+        #[cfg(target_os = "macos")]
+        Adapter::Macos => Ok(Box::new(team_platform_macos::MacPlatform::from_process()?)),
+        #[cfg(not(target_os = "linux"))]
+        Adapter::Linux => Err(no_adapter(os)),
+        #[cfg(not(target_os = "macos"))]
+        Adapter::Macos => Err(no_adapter(os)),
+    }
 }
 
-#[cfg(not(target_os = "linux"))]
-fn linux() -> Result<Box<dyn Platform>, Error> {
-    Err(Error::unavailable(Reason::NoPlatformAdapter(
-        std::env::consts::OS.to_owned(),
-    )))
+fn no_adapter(os: &str) -> Error {
+    Error::unavailable(Reason::NoPlatformAdapter(os.to_owned()))
 }
 
 fn output_failed(error: &io::Error) -> Error {
@@ -295,15 +308,32 @@ mod tests {
     }
 
     #[test]
-    fn status_refuses_on_any_os_but_linux() {
-        for os in ["macos", "windows"] {
+    fn the_adapter_is_picked_by_the_os() {
+        assert_eq!(Adapter::for_os("linux"), Ok(Adapter::Linux));
+        assert_eq!(Adapter::for_os("macos"), Ok(Adapter::Macos));
+        for os in ["windows", "freebsd"] {
+            let error = Adapter::for_os(os).expect_err("refused");
+            assert_eq!(
+                (error.class, error.to_string(), exit_code(&error)),
+                (
+                    Class::Unavailable,
+                    format!("no platform adapter for {os}"),
+                    75
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn status_refuses_on_any_os_but_linux_and_macos() {
+        for os in ["windows", "freebsd"] {
             let (result, stdout) = outcome(&["team", "status"], os);
             let error = result.expect_err("refused");
             assert_eq!(
                 (error.class, error.to_string(), stdout),
                 (
                     Class::Unavailable,
-                    format!("no platform adapter for {os} until step 7"),
+                    format!("no platform adapter for {os}"),
                     String::new()
                 )
             );

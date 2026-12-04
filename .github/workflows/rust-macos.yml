@@ -9,6 +9,9 @@
 # It installs what the check needs: Homebrew's Bash 5 and GNU tools, which every team script runs
 # on there (bin/lib/platform.sh), cargo-nextest and cargo-deny at tools.lock's macOS pins, each
 # archive checked by its SHA-256, and the toolchain rust-toolchain.toml pins.
+# It sets AGENT_TEAM_LIVE_LAUNCHD=1, so team-platform-macos runs its live cases, the contract
+# suite's and one that kills its job's process and waits for launchd to start it again, each of which
+# installs a job of a name unique to the run in the runner's launchd GUI domain and removes it.
 name: Rust on macOS
 
 on:
@@ -32,6 +35,7 @@ jobs:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
       HOMEBREW_NO_ENV_HINTS: "1"
+      AGENT_TEAM_LIVE_LAUNCHD: "1"
       CARGO_NEXTEST_VERSION: 0.9.152
       CARGO_NEXTEST_SHA256: 2fadf57df4243e691f088ee3bff4f4ab9af16da0c95a1db84b5cb1685e098a76
       CARGO_DENY_VERSION: 0.20.2
