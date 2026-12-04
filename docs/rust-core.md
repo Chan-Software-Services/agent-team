@@ -619,9 +619,9 @@ Each row names the requirement and the step that builds it, and its note names t
 | 3 | No worker credential can push to the team home, so no append bypasses `teamd` | Kept: T652's check that none can |
 | 3 | A workspace test holds that no line of the Rust tree begins with a comment outside the allowlist and that every crate takes the workspace's lints, until the comment checker deletes it | Built: `tests/rust-tree-rules` |
 | 3, 5 | The engine delivers its own hand-offs: a fix round goes to the live holder's session, the reviewer it hands off from is stopped, and the round is logged as that holder's running round | Paused: the queued item that `team-next` delivers its hand-offs |
-| 4 | A queued proposal is linked to an open task only by the task's opening on it or a take, never by a mention in its plan | Kept: T723 |
+| 4 | A queued proposal is linked to an open task only by the task's opening on it, a take, or a plan's "From the queue:" line naming it, never by another mention in the plan | Kept: T723 |
 | 4 | A review's notes wait for the weekly architecture review's triage and leave as one batch, a design note as a candidate | Kept: T713's `team-queue notes` waits line |
-| 4 | A project's ready review-notes are built by one task, never one task per merged change | Kept: T723 |
+| 4 | Opening a task on a ready review-notes item with `team-open --queued` takes the project's other ready review-notes items into that task too | Kept: T723 |
 | 4 | A merge is refused while the PR's own list of steps before the merge word has one not done | Kept: T723 |
 | 5 | The coordinator's mechanical rules are the engine's checks, and the manual keeps judgment only | Paused: T662; its inventory of the coordinator's 36 rules is this step's input |
 | 5 | Every checkable rule has one registry entry, prose cites it, and `team check` holds rules, citations and the doc's tables | Paused: T677's bash registry and table generator |
