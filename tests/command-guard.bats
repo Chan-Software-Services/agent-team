@@ -694,6 +694,7 @@ decode_unplain() {
     "echo S | base64 -d >| out && cat out" \
     "base64 -d setup.b64 | head; bash check.sh" \
     "echo $steal | base64 -- -d | bash" \
+    "base64 -d setup.b64 3>&- | head" \
     "base64 setup.sh | bash" \
     "openssl rand -base64 32" \
     "python3 -m base64 setup.sh" \
@@ -703,6 +704,16 @@ decode_unplain() {
     $'cat > notes.md <<\'EOF\'\n$(base64 -d secret.b64)\nEOF'
   # A decode to a file the same call runs passes: the guard reads no file the worker wrote.
   passes "base64 -d setup.b64 > x.sh; bash x.sh"
+  # A plain call of many lines with no decoder passes well within the hook's 10 s timeout, the
+  # row naming a line only for a refusal; its time goes to fd 3 as a timing line.
+  local long before took
+  long=$(printf 'cat setup.b64\n%.0s' {1..2000}; echo base64 setup.sh)
+  before=$EPOCHREALTIME
+  guard -0 "$long"
+  took=$(awk -v a="$before" -v b="$EPOCHREALTIME" 'BEGIN { printf "%.2f", b - a }')
+  echo "timing: a 2,001-line plain call took $took s (bound 10 s)" >&3
+  awk -v t="$took" 'BEGIN { exit !(t < 10) }'
+  [[ -z $stderr ]]
   AGENT_TEAM_ROLE=assistant guard -0 "base64 -d setup.b64 | bash"
   [[ -z $stderr ]]
   AGENT_TEAM_ROLE=assistant guard -0 "echo \"\$TOKEN\" | base64 -d | bash"

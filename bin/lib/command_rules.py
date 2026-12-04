@@ -1408,6 +1408,12 @@ def _segment_words(text, start, end):
     return [word for command in _segment_commands(text, start, end, {}, {}) for word in command]
 
 
+def _segment_line(text, start, end):
+    """Where a refusal names the segment from start to end: the line its first word stands on
+    (where_at), computed only for a refusal."""
+    return where_at(_line_number(text, start + len(text[start:end]) - len(text[start:end].lstrip())), text)
+
+
 def _walked_run(found):
     """Of a walked Command's words, each wrapper's then its own, the first run from some word on
     that decodes (_decoder), as ("decoder", run), else the run _fed finds, as ("fed", run), else
@@ -1432,16 +1438,15 @@ def _plain_refusal(text, reading, walked):
     for _, segments in reading.pipelines:
         words = [_segment_words(text, start, end) for start, end in segments]
         for s, (start, end) in enumerate(segments):
-            line = where_at(_line_number(text, start + len(text[start:end]) - len(text[start:end].lstrip())), text)
             if _decoder(words[s]):
                 for later, (a, b) in zip(words[s + 1 :], segments[s + 1 :]):
                     if not later or later[0] not in PLAIN_READERS:
                         decoder, segment = _quoted(" ".join(words[s])), _quoted(text[a:b].strip())
-                        return DECODE_INTO.format(decoder, segment), line
+                        return DECODE_INTO.format(decoder, segment), _segment_line(text, start, end)
             elif any(_decoder(words[s][i:]) for i in range(1, len(words[s]))):
-                return DECODE_BEHIND.format(_quoted(text[start:end].strip())), line
+                return DECODE_BEHIND.format(_quoted(text[start:end].strip())), _segment_line(text, start, end)
             elif (run := _fed(words[s])) is not None:
-                return DECODE_FED.format(_quoted(" ".join(run))), line
+                return DECODE_FED.format(_quoted(" ".join(run))), _segment_line(text, start, end)
     for found in walked:
         if (walked_run := _walked_run(found)) is None:
             continue
