@@ -56,6 +56,7 @@
 #     planner.interview          planner-interview
 #     planner.walk               planner-walk
 #     planner.retro              retro
+#     planner.architecture       architecture
 #     planner.load-check         a planner of T0, the load check
 #   builder                      a builder whose brief has no template
 #     builder.ticket             builder-ticket
@@ -132,6 +133,7 @@ CATEGORIES = (
     "planner.interview",
     "planner.walk",
     "planner.retro",
+    "planner.architecture",
     "planner.load-check",
     "builder",
     "builder.ticket",
@@ -160,6 +162,7 @@ TEMPLATES = {
     "planner-interview": "planner.interview",
     "planner-walk": "planner.walk",
     "retro": "planner.retro",
+    "architecture": "planner.architecture",
     "builder-ticket": "builder.ticket",
     "builder-deliver": "builder.deliver",
     "builder-fix": "builder.fix",

@@ -1,4 +1,5 @@
 #!/usr/bin/env bats
+# shellcheck disable=SC2153 # TEAM_HOME is the sandbox's (helpers/common.bash)
 # bin/lib/architecture: when the weekly architecture review is due, from the ledger and the steps
 # table of its own checkout's docs/rust-core.md, and the digest of a review's window, from the
 # ledger, the queue, that checkout's ADRs and port map, and its git history. Each test runs a copy
@@ -72,6 +73,7 @@ status_json() {
   assert_equal "${lines[0]}" "$(sed -n '2s/^# //p' "$REPO_ROOT/bin/lib/architecture")"
   assert_contains "$output" "architecture status [--json]"
   assert_contains "$output" "architecture digest [T<n>] [--json]"
+  assert_contains "$output" "architecture render <html>"
   assert_contains "$output" "team-architecture-digest/1"
   run_bin -2 lib/architecture
   run_bin -2 lib/architecture status --text
@@ -571,6 +573,175 @@ git_error: cannot read origin/dev in $CODE_CHECKOUT: fatal: not a git repository
   rm "$TEAM_HOME/projects.toml"
   assert_equal "$(digest_json '[.hot_spots.base, (.git_error | startswith("cannot read agent-team'"'"'s base from the registry: "))]' T60)" \
     '[null,true]'
+}
+
+# The stub Chrome render runs through TEAM_CHROME: its --dump-dom call prints the page as dumped,
+# the height the added script wrote ($STUB_FIXTURES/height, 2400 unless set) on its root element,
+# and its --screenshot call writes a PNG's signature. Each call's arguments are a line of
+# $STUB_CALLS/chrome.log, and the page the dump read is copied to $STUB_CALLS/dumped.html.
+stub_chrome() {
+  stub_command chrome
+  export TEAM_CHROME=$BATS_TEST_TMPDIR/stubs/chrome
+  stub_script chrome <<'SH'
+height=$(cat "$STUB_FIXTURES/height" 2>/dev/null || echo 2400)
+for arg; do
+  case $arg in
+    --dump-dom) dump=1 ;;
+    --screenshot=*) printf '\x89PNG\r\n\x1a\n' >"${arg#*=}" ;;
+    file://*) page=${arg#file://} ;;
+  esac
+done
+if [[ -n ${dump:-} ]]; then
+  cp "${page//%20/ }" "$STUB_CALLS/dumped.html"
+  printf '<html lang="en" data-team-render-height="%s"><head></head><body></body></html>\n' "$height"
+fi
+SH
+}
+
+# chrome_call <n> <name>: the value of the stub Chrome's call <n>'s --<name>=<value>.
+chrome_call() {
+  sed -n "$1p" "$STUB_CALLS/chrome.log" | jq -r --arg name "--$2=" '.[] | select(startswith($name)) | .[($name | length):]'
+}
+
+# chrome_flags <n>: the stub Chrome's call <n>'s arguments but its profile, window size,
+# screenshot and page.
+chrome_flags() {
+  sed -n "$1p" "$STUB_CALLS/chrome.log" | jq -r '[.[] | select(test("^--(user-data-dir|window-size|screenshot)=") | not)] | .[:-1] | join(" ")'
+}
+
+# report_page: a report page in a directory whose name has a space, printing its path.
+report_page() {
+  local dir="$BATS_TEST_TMPDIR/task dir"
+  mkdir -p "$dir"
+  printf '%s\n' '<!doctype html>' '<html><head><title>Report</title></head>' '<body><h1>Candidates</h1></body>' '</html>' \
+    >"$dir/report.html"
+  printf '%s\n' "$dir/report.html"
+}
+
+@test "render: a dump of a copy that reads the page's height, then a 1280-pixel-wide screenshot of it, beside the page" {
+  stub_chrome
+  local page dir
+  page=$(report_page)
+  dir=${page%/*}
+  cp "$page" "$BATS_TEST_TMPDIR/before.html"
+  run_bin -0 --separate-stderr lib/architecture render "$page"
+  assert_equal "$output" "$dir/report.png"
+  assert_equal "$stderr" ""
+  assert_equal "$(head -c 8 "$dir/report.png" | od -An -tx1 | tr -d ' \n')" "89504e470d0a1a0a"
+  cmp "$page" "$BATS_TEST_TMPDIR/before.html"
+  assert_equal "$(wc -l <"$STUB_CALLS/chrome.log")" 2
+  # The first pass dumps a copy of the page, beside it, whose added script writes its height.
+  assert_equal "$(chrome_flags 1)" \
+    "--headless=new --disable-gpu --hide-scrollbars --no-first-run --no-default-browser-check --disable-extensions --disable-background-networking --disable-component-update --disable-sync --mute-audio --force-device-scale-factor=1 --virtual-time-budget=10000 --dump-dom"
+  assert_equal "$(chrome_call 1 window-size)" "1280,800"
+  local copy
+  copy=$(sed -n 1p "$STUB_CALLS/chrome.log" | jq -r 'last')
+  [[ $copy == "file://${dir// /%20}/."*.html ]]
+  assert_equal "$(grep -c 'data-team-render-height\|teamRenderHeight' "$STUB_CALLS/dumped.html")" 1
+  assert_equal "$(grep -n '</body>' "$STUB_CALLS/dumped.html" | cut -d: -f1)" 3
+  [[ $(sed -n 3p "$STUB_CALLS/dumped.html") == '<body><h1>Candidates</h1><script>'*'</script></body>' ]]
+  # The second pass screenshots the page itself at that height, beside it.
+  assert_equal "$(chrome_flags 2)" \
+    "--headless=new --disable-gpu --hide-scrollbars --no-first-run --no-default-browser-check --disable-extensions --disable-background-networking --disable-component-update --disable-sync --mute-audio --force-device-scale-factor=1 --virtual-time-budget=10000"
+  assert_equal "$(chrome_call 2 window-size)" "1280,2400"
+  assert_equal "$(sed -n 2p "$STUB_CALLS/chrome.log" | jq -r 'last')" "file://${dir// /%20}/report.html"
+  [[ $(chrome_call 2 screenshot) == "$dir/."*.png ]]
+  # Each run had a fresh profile, and nothing but the page and its PNG is left.
+  [[ ! -e $(chrome_call 1 user-data-dir) && ! -e $(chrome_call 2 user-data-dir) ]]
+  assert_equal "$(ls -A "$dir")" "report.html
+report.png"
+}
+
+@test "render: a page taller than 16,000 pixels is cut there, stderr saying so" {
+  stub_chrome
+  local page dir
+  page=$(report_page)
+  dir=${page%/*}
+  echo 23456 >"$STUB_FIXTURES/height"
+  run_bin -0 --separate-stderr lib/architecture render "$page"
+  assert_equal "$output" "$dir/report.png"
+  assert_equal "$stderr" "architecture: $page is 23456 pixels tall; its PNG holds the first 16000"
+  assert_equal "$(chrome_call 2 window-size)" "1280,16000"
+  echo 16000 >"$STUB_FIXTURES/height"
+  run_bin -0 --separate-stderr lib/architecture render "$page"
+  assert_equal "$stderr" ""
+  assert_equal "$(chrome_call 4 window-size)" "1280,16000"
+}
+
+@test "render: each Chrome run is bounded by 90 seconds, then killed 5 seconds after its TERM" {
+  stub_chrome
+  local page
+  page=$(report_page)
+  # The machine's timeout runs each call, through a stub that logs it, ahead of macOS's GNU tools.
+  command -v timeout >"$STUB_FIXTURES/timeout.real"
+  printf '%s\n' 'exec "$(<"$STUB_FIXTURES/timeout.real")" "$@"' >"$STUB_FIXTURES/timeout.sh"
+  stub_command timeout
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  run_bin -0 lib/architecture render "$page"
+  assert_equal "$(jq -r --arg chrome "$TEAM_CHROME" 'select(.[3] == $chrome) | .[:3] | join(" ")' "$STUB_CALLS/timeout.log")" "-k 5 90
+-k 5 90"
+}
+
+@test "render: with no Chrome, a failed run or no PNG, stderr says why, the old PNG goes, the page stays, exit 1" {
+  stub_chrome
+  local page dir fixture reason chrome
+  page=$(report_page)
+  dir=${page%/*}
+  cp "$page" "$BATS_TEST_TMPDIR/before.html"
+  while IFS='|' read -r fixture reason; do
+    echo old >"$dir/report.png"
+    case $fixture in
+      missing) chrome=$BATS_TEST_TMPDIR/no-chrome ;;
+      *) chrome=$BATS_TEST_TMPDIR/stubs/chrome
+         printf '%s\n' "$fixture" >"$STUB_FIXTURES/chrome.sh" ;;
+    esac
+    TEAM_CHROME=$chrome run_bin -1 --separate-stderr lib/architecture render "$page"
+    assert_equal "$output" ""
+    assert_equal "$stderr" "architecture: no PNG of $page: $reason"
+    cmp "$page" "$BATS_TEST_TMPDIR/before.html"
+    assert_equal "$(ls -A "$dir")" "report.html"
+  done <<'CASES'
+missing|no Chrome found; set TEAM_CHROME or install Google Chrome
+printf 'starting\n[ERROR] no display\n\n' >&2; exit 3|Chrome exited 3 reading the page's height: [ERROR] no display
+exit 124|Chrome timed out after 90 s reading the page's height
+echo '<html><body></body></html>'|Chrome gave no height for the page
+echo '<html data-team-render-height="0"><body></body></html>'|Chrome gave no height for the page
+for a; do if [[ $a == --dump-dom ]]; then echo '<html data-team-render-height="900">'; exit 0; fi; done; echo shot failed >&2; exit 9|Chrome exited 9 taking the screenshot: shot failed
+for a; do if [[ $a == --dump-dom ]]; then echo '<html data-team-render-height="900">'; exit 0; fi; done; exit 124|Chrome timed out after 90 s taking the screenshot
+for a; do if [[ $a == --dump-dom ]]; then echo '<html data-team-render-height="900">'; exit 0; fi; if [[ $a == --screenshot=* ]]; then echo text >"${a#*=}"; fi; done|Chrome exited 0 and wrote no PNG
+CASES
+}
+
+@test "render: a Chrome that says it wrote the screenshot whole, then hangs in its teardown, still gives the PNG" {
+  stub_chrome
+  local page dir
+  page=$(report_page)
+  dir=${page%/*}
+  cat >"$STUB_FIXTURES/chrome.sh" <<'SH'
+for a; do
+  [[ $a != --dump-dom ]] || { echo '<html data-team-render-height="900">'; exit 0; }
+  [[ $a != --screenshot=* ]] || s=${a#*=}
+done
+printf '\x89PNG\r\n\x1a\n' >"$s"
+echo "8 bytes written to file $s" >&2
+echo "Teardown watchdog expired; recording dump and terminating." >&2
+exit 2
+SH
+  run_bin -0 --separate-stderr lib/architecture render "$page"
+  assert_equal "$output" "$dir/report.png"
+  assert_equal "$stderr" ""
+}
+
+@test "render: a page that is no .html file is refused" {
+  stub_chrome
+  run_bin -2 lib/architecture render
+  run_bin -2 lib/architecture render a.html b.html
+  run_bin -2 lib/architecture render --json
+  run_bin -1 --separate-stderr lib/architecture render "$BATS_TEST_TMPDIR/report.txt"
+  assert_equal "$stderr" "architecture: $BATS_TEST_TMPDIR/report.txt is no .html file"
+  run_bin -1 --separate-stderr lib/architecture render "$BATS_TEST_TMPDIR/missing.html"
+  assert_equal "$stderr" "architecture: $BATS_TEST_TMPDIR/missing.html is no .html file"
+  [[ ! -e $STUB_CALLS/chrome.log ]]
 }
 
 # Last in the file, since it runs the real checkout: shellcheck reads its blank CODE_CHECKOUT as

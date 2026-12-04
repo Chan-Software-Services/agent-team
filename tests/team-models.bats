@@ -36,6 +36,7 @@ unmapped_templates() {
   assert_contains "$output" '"builder path=small" = { model = "sonnet", effort = "high" }'
   assert_contains "$output" "reviewer.rereview          rereview"
   assert_contains "$output" "planner.retro              retro"
+  assert_contains "$output" "planner.architecture       architecture"
   assert_contains "$output" "research, retro,
 architecture or topic. A bare dotted key"
   assert_contains "$output" "Specificity is compared in order: the category's depth"
@@ -104,7 +105,7 @@ TOML
 TOML
   run_bin -1 --separate-stderr team-models --check
   assert_equal "$output" ""
-  local known="default, coordinator, coordinator.compaction-drill, assistant, assistant.load-check, planner, planner.feature, planner.research, planner.interview, planner.walk, planner.retro, planner.load-check, builder, builder.ticket, builder.deliver, builder.fix, builder.round, builder.merge-base, builder.load-check, reviewer, reviewer.review, reviewer.rereview, reviewer.verify, reviewer.load-check, ops, ops.load-check, topic, topic.load-check"
+  local known="default, coordinator, coordinator.compaction-drill, assistant, assistant.load-check, planner, planner.feature, planner.research, planner.interview, planner.walk, planner.retro, planner.architecture, planner.load-check, builder, builder.ticket, builder.deliver, builder.fix, builder.round, builder.merge-base, builder.load-check, reviewer, reviewer.review, reviewer.rereview, reviewer.verify, reviewer.load-check, ops, ops.load-check, topic, topic.load-check"
   assert_equal "$stderr" "models.toml: \"reviewr\": unknown category 'reviewr'; known: $known
 models.toml: \"builder team=x\": unknown qualifier 'team'; one of project, path
 models.toml: \"builder path=small project=agent-team\": the qualifiers go project= first, then path=, each at most once
@@ -272,6 +273,8 @@ TOML
   assert_equal "$(field category)" "reviewer.verify"
   run_bin -0 team-models resolve --role planner --template retro
   assert_equal "$(field category)" "planner.retro"
+  run_bin -0 team-models resolve --role planner --template architecture
+  assert_equal "$(field category)" "planner.architecture"
 }
 
 @test "resolve --load-check gives the role's load-check category, whatever the template" {
@@ -335,10 +338,10 @@ TOML
   assert_equal "${lines[0]}" "category                      model   from               effort  from"
   assert_equal "${lines[1]}" "default                       opus    default            high    default"
   assert_equal "${lines[6]}" "planner                       opus    default            high    default  subagent_model haiku from planner"
-  assert_equal "${lines[22]}" "reviewer.rereview             sonnet  reviewer.rereview  high    default"
-  assert_equal "${#lines[@]}" 29
+  assert_equal "${lines[23]}" "reviewer.rereview             sonnet  reviewer.rereview  high    default"
+  assert_equal "${#lines[@]}" 30
   assert_equal "$(printf '%s\n' "${lines[@]:1}" | cut -d' ' -f1 | tr '\n' ' ')" \
-    "default coordinator coordinator.compaction-drill assistant assistant.load-check planner planner.feature planner.research planner.interview planner.walk planner.retro planner.load-check builder builder.ticket builder.deliver builder.fix builder.round builder.merge-base builder.load-check reviewer reviewer.review reviewer.rereview reviewer.verify reviewer.load-check ops ops.load-check topic topic.load-check "
+    "default coordinator coordinator.compaction-drill assistant assistant.load-check planner planner.feature planner.research planner.interview planner.walk planner.retro planner.architecture planner.load-check builder builder.ticket builder.deliver builder.fix builder.round builder.merge-base builder.load-check reviewer reviewer.review reviewer.rereview reviewer.verify reviewer.load-check ops ops.load-check topic topic.load-check "
 }
 
 @test "list --json is the array of resolve's objects, for the project and path given" {
@@ -349,7 +352,7 @@ TOML
 TOML
   run_bin -0 team-models list --json --project agent-team --path small
   local listed=$output
-  assert_equal "$(jq length <<<"$listed")" 28
+  assert_equal "$(jq length <<<"$listed")" 29
   while read -r category; do
     run_bin -0 team-models resolve --category "$category" --project agent-team --path small
     assert_equal "$(jq -c --arg c "$category" '.[] | select(.category == $c)' <<<"$listed")" "$(jq -c . <<<"$output")"

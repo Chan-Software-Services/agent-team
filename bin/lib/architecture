@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-# Tell when the next architecture review of agent-team's design is due, and gather the facts a
-# review starts from.
+# Tell when the next architecture review of agent-team's design is due, gather the facts a review
+# starts from, and render its report to a PNG.
 #
 # Usage: architecture status [--json]
 #        architecture digest [T<n>] [--json]
+#        architecture render <html>
 # An architecture review is a task opened with the path architecture (team-open). One closed with
 # no launch was opened by mistake and never ran, so it is not the last review. Its schedule is the
 # latest architecture-schedule across the ledger (team-log); every_hours 0 stops the reviews, the
 # Rust steps' included. A Rust step lands when its row of the steps table of docs/rust-core.md, read
 # from this script's own code checkout, names its task in the Done by column (T<n>) and that task
-# has a closed in the ledger. Reads ledger.jsonl, skipping lines that are not JSON, and that doc,
-# and, for digest, the rest below; writes nothing.
+# has a closed in the ledger. status and digest read ledger.jsonl, skipping lines that are not
+# JSON, and that doc, and, for digest, the rest below; they write nothing.
 # status: whether reviews are scheduled, the last review that ran, the steps landed since its
 # opening (every landed step when no review ran), and when the next is due: every_hours after the
 # later of that review's opening and the latest architecture-schedule. It is running while an
@@ -82,13 +83,131 @@
 # describes}), guard (null, or {paths, window and all, each {commits, fixes} or null not read}),
 # previous (null, or {task, report (its path or null), answered}) and steps_error. Exit 0
 # whenever the ledger reads.
+# render: write <html less .html>.png beside the page, a PNG of the page at its whole height, which
+# the architecture review's planner reads back and the coordinator attaches to its ask, and print
+# its path. Chrome is bin/lib/chrome.sh's, as team-tickets --graph finds it (the file TEAM_CHROME
+# names, else Google Chrome's app on macOS, else the first of Chrome's commands on PATH), run
+# twice, headless, each with a fresh profile directory, removed after, under a 90-second timeout,
+# then killed 5 seconds after that TERM, at a device scale of 1 and with a 10-second virtual time
+# budget, so the page's scripts (its Tailwind and Mermaid) run first. The first run dumps the DOM
+# (--dump-dom) of a copy of the page, beside it and removed after, with a script added before its
+# last </body> that writes the page's scroll height, at a window 1280 pixels wide and 800 tall,
+# into its root element's data-team-render-height; the second screenshots the page itself at a
+# window 1280 pixels wide and that tall, at most 16,000, a taller page cut there with a stderr line
+# saying so. The PNG counts when Chrome exits 0 and wrote one, or exits otherwise, the timeout's
+# included, and its stderr says "<n> bytes written to file <the screenshot's path>" of a PNG of n
+# bytes (a Mac with no display hangs in its teardown after the screenshot). With no Chrome, a run
+# that fails or times out, no height, or no PNG, stderr says why, any old PNG is removed, and the
+# exit is 1; the page is never changed. A path that is no .html file is refused, exit 1.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/team.sh" "$@"
 
-usage="usage: architecture status [--json] | architecture digest [T<n>] [--json]"
-[[ $# -ge 1 && ($1 == status || $1 == digest) ]] || usage_error "$usage"
+# The Chrome render runs: bin/lib/chrome.sh's lookup, as team-tickets --graph's.
+# shellcheck source=bin/lib/chrome.sh
+source "$TEAM_LIB/chrome.sh"
+
+# Run Chrome headless on a file URL, bounded, with a fresh profile, at a window 1280 pixels wide
+# and <height> tall, its stdout to <out> and its stderr to <err>, setting chrome_status to its
+# exit: chrome_run <out> <err> <height> <url> [<flag>...]
+chrome_run() {
+  local out=$1 err=$2 height=$3 url=$4 profile
+  shift 4
+  profile=$(team_mktemp -d)
+  chrome_status=0
+  # 90 s, as team-tickets --graph gives Chrome on a loaded machine.
+  timeout -k 5 90 "$chrome" --headless=new --disable-gpu --hide-scrollbars --no-first-run \
+    --no-default-browser-check --disable-extensions --disable-background-networking \
+    --disable-component-update --disable-sync --mute-audio --user-data-dir="$profile" \
+    --force-device-scale-factor=1 --virtual-time-budget=10000 "$@" --window-size="1280,$height" "$url" \
+    </dev/null >"$out" 2>"$err" || chrome_status=$?
+  # A Chrome helper still ending may hold it a moment longer; the EXIT trap removes it then.
+  rm -rf -- "$profile" 2>/dev/null || true
+}
+
+# The file URL of a path: file_url <path>
+file_url() {
+  printf 'file://%s\n' "$(jq -rn --arg path "$(realpath -- "$1")" '$path | split("/") | map(@uri) | join("/")')"
+}
+
+# The script render adds to the page's copy: it writes the page's scroll height into the root
+# element, again at load and every 200 ms, so the dump holds the height once the scripts have run.
+render_script="<script>(function(){function h(){document.documentElement.setAttribute('data-team-render-height',String(Math.ceil(document.documentElement.scrollHeight)))}h();addEventListener('load',h);setInterval(h,200)})()</script>"
+
+# The tallest PNG render writes, in pixels: a taller page is cut there.
+render_max_height=16000
+
+# Write <page less .html>.png, a PNG of the page at its whole height, and print its path, or say
+# why not and exit 1: render_page <page>
+render_page() {
+  local page=$1 dir name png copy content out err last height shot
+  [[ $page == *.html && -f $page ]] || die "$page is no .html file"
+  dir=$(dirname -- "$page")
+  name=$(basename -- "$page" .html)
+  png=${page%.html}.png
+  # An old PNG never stands for the page: no_png <reason>
+  no_png() {
+    rm -f -- "$png"
+    die "no PNG of $page: $1"
+  }
+  chrome=$(chrome_path)
+  [[ -n $chrome ]] || no_png "no Chrome found; set TEAM_CHROME or install Google Chrome"
+  chrome=$(chrome_binary "$chrome")
+  out=$(team_mktemp)
+  err=$(team_mktemp)
+
+  # The first run: the page's height, from a copy beside it, so its relative links still resolve.
+  content=$(cat -- "$page" && echo x)
+  content=${content%x}
+  copy=$(team_mktemp --suffix=.html "$dir/.$name.XXXXXX")
+  if [[ $content == *'</body>'* ]]; then
+    printf '%s%s</body>%s' "${content%'</body>'*}" "$render_script" "${content##*'</body>'}" >"$copy"
+  else
+    printf '%s%s\n' "$content" "$render_script" >"$copy"
+  fi
+  chrome_run "$out" "$err" 800 "$(file_url "$copy")" --dump-dom
+  rm -f -- "$copy"
+  last=$(grep -v '^[[:space:]]*$' "$err" | tail -n 1) || true
+  if ((chrome_status == 124)); then
+    no_png "Chrome timed out after 90 s reading the page's height"
+  elif ((chrome_status)); then
+    no_png "Chrome exited $chrome_status reading the page's height${last:+: $last}"
+  fi
+  height=$(grep -o 'data-team-render-height="[0-9]*"' "$out" | head -n 1) || true
+  height=${height//[!0-9]/}
+  while [[ $height == 0* ]]; do height=${height#0}; done
+  [[ -n $height ]] || no_png "Chrome gave no height for the page"
+  if ((${#height} > ${#render_max_height} || height > render_max_height)); then
+    echo "${0##*/}: $page is $height pixels tall; its PNG holds the first $render_max_height" >&2
+    height=$render_max_height
+  fi
+
+  # The second run: the page itself, at that height.
+  shot=$(team_mktemp --suffix=.png "$dir/.$name.XXXXXX")
+  chrome_run /dev/null "$err" "$height" "$(file_url "$page")" --screenshot="$shot"
+  last=$(grep -v '^[[:space:]]*$' "$err" | tail -n 1) || true
+  # A Mac with no display writes the screenshot, then hangs in its teardown until Chrome's
+  # watchdog or the timeout ends it, so a nonzero exit still takes a PNG Chrome says it wrote
+  # whole, as team-tickets --graph does.
+  if ((chrome_status)) && ! { [[ $(image_type "$shot") == png ]] && grep -qxF \
+    -e "$(($(wc -c <"$shot"))) bytes written to file $shot" \
+    -e "$(($(wc -c <"$shot"))) bytes written to file $(realpath -- "$shot")" "$err"; }; then
+    ((chrome_status != 124)) || no_png "Chrome timed out after 90 s taking the screenshot"
+    no_png "Chrome exited $chrome_status taking the screenshot${last:+: $last}"
+  fi
+  [[ $(image_type "$shot") == png ]] || no_png "Chrome exited 0 and wrote no PNG${last:+: $last}"
+  mv -f -- "$shot" "$png"
+  printf '%s\n' "$png"
+}
+
+usage="usage: architecture status [--json] | architecture digest [T<n>] [--json] | architecture render <html>"
+[[ $# -ge 1 && ($1 == status || $1 == digest || $1 == render) ]] || usage_error "$usage"
 command=$1
 shift
+if [[ $command == render ]]; then
+  [[ $# -eq 1 && $1 != -* ]] || usage_error "$usage"
+  render_page "$1"
+  exit 0
+fi
 json='' task=''
 for arg in "$@"; do
   if [[ $arg == --json && -z $json ]]; then

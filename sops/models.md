@@ -39,6 +39,7 @@ Each category falls back through its parent, the part before its last dot, to `d
 | `planner` | a planner whose brief has no template |
 | `planner.feature`, `planner.research`, `planner.interview`, `planner.walk` | the templates `planner-feature`, `planner-research`, `planner-interview`, `planner-walk` |
 | `planner.retro` | the template `retro` |
+| `planner.architecture` | the template `architecture` |
 | `planner.load-check` | a planner of T0, the load check |
 | `builder` | a builder whose brief has no template |
 | `builder.ticket`, `builder.deliver`, `builder.fix`, `builder.round`, `builder.merge-base` | the templates `builder-ticket`, `builder-deliver`, `builder-fix`, `builder-round`, `builder-merge-base` |

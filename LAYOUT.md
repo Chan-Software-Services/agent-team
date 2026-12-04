@@ -18,7 +18,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `bin/lib/`: the shared library.
     - `advisory-checks`: the checks of the team's own project that no merge waits on, one `<workflow file> <check name>` line each, a committed constant, which `team-ci-wait` and `pr_part` pass over (`sops/merging.md`).
     - `alert-scan.sh`: the outbound content scan of `team-timers`' and `team-uptime`'s posts, which posts a fixed line in place of a text the scan does not pass and keeps the text in `withheld-alerts.log` on the machine alone, which the worker, coordinator and assistant settings deny them.
-    - `architecture`: when the weekly architecture review is due (`status`), by its schedule, the last review and the Rust steps whose `Done by` task closed, read from this checkout's `docs/rust-core.md`; `team-sweep`'s `architecture-due` finding takes the same rule.
+    - `architecture`: the weekly architecture review's command: when it is due (`status`), by its schedule, the last review and the Rust steps whose `Done by` task closed, the rule `team-sweep`'s `architecture-due` takes; its facts (`digest`); and its HTML report's PNG (`render`).
     - `architecture.jq`: the architecture review's module, which includes `ledger.jq`: the steps table's rows read, the due rule and the status text, and `team-sweep`'s finding, through `ledger_jq --include architecture`.
     - `autocompact-trial.sh`: the builders' autocompaction trial, for `team-worker`: the trial arm's window, the reader of the team home's `autocompact-trial` switch and the rule that gives each task its arm.
     - `branch-names.jq`: the workers' Bash deny rules matched against a branch or a queued file's name as Claude Code matches them, a name without the matched words, and the slug a queued file's name gives, for `team-open`, which refuses such a name, and `team-queue`, which warns of such a file.
@@ -177,6 +177,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `topic-sessions.md`: the assistant's steps for a topic session, which `roles/assistant.md` points at: when to offer one, its open, its messages and its close.
   - `worker-events.md`: what a worker or the assistant does on an event few of its sessions meet, which its role points at: a send that finds two coordinators, a STOW, a resume, GitHub unreachable, a HOLD and a RESUME.
 - `templates/`: the task plan and the worker briefs `team-open` and `team-brief` render.
+  - `briefs/architecture.md`: the weekly architecture review's planner, who reads `bin/lib/architecture digest` and writes the report, its HTML page and the page's PNG.
   - `briefs/planner-walk.md`: a planner following Daniel's manual QC walk in its interview thread, capturing the page they drive.
   - `briefs/topic.md`: a topic session's brief, its task's facts, its interview thread and what Daniel asked for (`{{about}}`), opening the thread with its understanding of the topic.
   - `plan-rust-core.md`: the `## Rust core` section `team-open` puts in a plan of the team's own project alone, where `templates/plan.md` has `{{rust_core}}`.
