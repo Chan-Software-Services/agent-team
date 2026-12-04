@@ -219,6 +219,17 @@
         },
         "started_at": {
           "type": "string"
+        },
+        "unextended": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Unextended"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -318,6 +329,38 @@
           "format": "int32"
         }
       }
+    },
+    "Unextended": {
+      "type": "object",
+      "properties": {
+        "anchor": {
+          "$ref": "#/$defs/LeaseAnchor"
+        },
+        "ledger": {
+          "$ref": "#/$defs/LeaseAnchor"
+        }
+      },
+      "required": [
+        "anchor",
+        "ledger"
+      ]
+    },
+    "LeaseAnchor": {
+      "type": "object",
+      "properties": {
+        "lines": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "head": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "lines",
+        "head"
+      ]
     },
     "LeaseStatusAnswer": {
       "type": "object",
@@ -437,23 +480,6 @@
       "enum": [
         "held",
         "released"
-      ]
-    },
-    "LeaseAnchor": {
-      "type": "object",
-      "properties": {
-        "lines": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0
-        },
-        "head": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "lines",
-        "head"
       ]
     },
     "ErrorBody": {

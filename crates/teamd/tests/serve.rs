@@ -12,9 +12,12 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use team_api::client::Client;
-use team_api::wire::{AppendRequest, Fenced, ReplayStatus, canonical_home, socket_path};
+use team_api::wire::{
+    AppendRequest, Fenced, LeaseAnchor, ReplayStatus, Unextended, canonical_home, socket_path,
+};
 use team_model::chain;
 use team_model::error::{Class, Error};
+use team_model::lease::{Anchor, Lease, PROBE, Probe, State};
 use team_model::upcast::CURRENT_VERSION;
 
 const FIXTURE: &str = include_str!("../../../tests/fixtures/fold/ledger.jsonl");
@@ -89,6 +92,27 @@ impl Home {
             json!({"since": since, "holder": "box-2", "epoch": 4}).to_string(),
         )
         .expect("the fence");
+    }
+
+    fn probe(&self, anchor: Anchor) {
+        fs::create_dir_all(self.state()).expect("the state directory");
+        let probe = Probe {
+            checked_at: "2026-12-01T09:30:00Z".to_owned(),
+            reachable: true,
+            tip: Some("c1".to_owned()),
+            lease: Some(Lease {
+                holder: Some("box-1".to_owned()),
+                epoch: 3,
+                state: State::Held,
+                anchor: Some(anchor),
+                ..Lease::released()
+            }),
+        };
+        fs::write(
+            self.state().join(PROBE),
+            serde_json::to_vec(&probe).expect("the probe's bytes"),
+        )
+        .expect("the probe");
     }
 
     fn command(&self, arguments: &[&str]) -> Command {
@@ -488,6 +512,44 @@ fn a_fenced_machine_shows_its_fence_and_refuses_an_append_with_the_spec_words() 
         "box-1 is fenced since 2026-12-01T09:30:00Z: teamd appends nothing until a take clears the fence"
     );
     assert_eq!(home.text(), "");
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_holder_whose_ledger_does_not_extend_the_anchor_refuses_appends_and_says_so_until_re_anchored()
+{
+    let home = Home::new();
+    home.name_machine("box-1");
+    let head = "a".repeat(64);
+    home.probe(Anchor {
+        lines: 2,
+        head: head.clone(),
+    });
+    let mut service = home.serve(SAFETY_IDLE);
+    let client = home.connect(&mut service);
+    let error: Error = client
+        .append(&append(RAN, None))
+        .expect_err("not extending");
+    assert_eq!(error.class, Class::Refused);
+    assert_eq!(
+        error.to_string(),
+        "the team home's ledger does not extend the lease's anchor (line 2, head aaaaaaaaaaaa): it has 0 lines, the last with head ; pull the team home, or pass it with team lease take --accept-ledger on Daniel's terminal"
+    );
+    assert_eq!(
+        client.status().expect("the status").unextended,
+        Some(Unextended {
+            anchor: LeaseAnchor { lines: 2, head },
+            ledger: LeaseAnchor {
+                lines: 0,
+                head: String::new()
+            },
+        })
+    );
+    assert_eq!(home.text(), "");
+    home.probe(Anchor::of(b""));
+    assert_eq!(client.status().expect("the status").unextended, None);
+    client.append(&append(RAN, None)).expect("the append");
+    assert_eq!(home.text().lines().count(), 1);
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 

@@ -131,6 +131,11 @@ async fn listen(
         activity: Activity::new(Instant::now()),
     });
     let (stop, stopping) = watch::channel(false);
+    let watching = tokio::spawn(teamd::watch::run(
+        shared.lease.clone(),
+        teamd::watch::INTERVAL,
+        stopping.clone(),
+    ));
     let mut connections = JoinSet::new();
     tracing::info!("serving {} on {}", home.display(), socket.display());
     loop {
@@ -179,6 +184,14 @@ async fn listen(
     let written = writing
         .await
         .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())));
+    let watch_stop = watching.abort_handle();
+    if tokio::time::timeout(DRAIN, watching).await.is_err() {
+        watch_stop.abort();
+        tracing::warn!(
+            "the lease watch was still reading {} seconds after teamd stopped serving",
+            DRAIN.as_secs()
+        );
+    }
     let drained = tokio::time::timeout(DRAIN, async {
         while connections.join_next().await.is_some() {}
     })

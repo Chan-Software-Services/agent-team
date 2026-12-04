@@ -50,6 +50,14 @@ pub struct Status {
     pub effects: EffectsStatus,
     pub schedule: ScheduleStatus,
     pub started_at: String,
+    #[serde(default)]
+    pub unextended: Option<Unextended>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Unextended {
+    pub anchor: LeaseAnchor,
+    pub ledger: LeaseAnchor,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

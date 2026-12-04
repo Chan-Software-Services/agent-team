@@ -16,7 +16,8 @@ use serde::de::DeserializeOwned;
 use team_api::verbs::{Method, Target};
 use team_api::wire::{
     API_VERSION, AppendAnswer, AppendRequest, EffectsStatus, ErrorEnvelope, Fenced, Hello,
-    LeaseAnswer, LedgerStatus, ReplayStatus, ScheduleStatus, Status, http_status,
+    LeaseAnchor, LeaseAnswer, LedgerStatus, ReplayStatus, ScheduleStatus, Status, Unextended,
+    http_status,
 };
 use team_core::ledger;
 use team_core::writer::{self, Answer, Request, THIS_MACHINE, Writer};
@@ -50,6 +51,7 @@ pub struct Snapshot {
     pub chain_head: Option<String>,
     pub replay: ReplayStatus,
     pub standing: u64,
+    pub unextended: bool,
 }
 
 impl Snapshot {
@@ -65,6 +67,7 @@ impl Snapshot {
                 versions: replay.report.versions.clone(),
             },
             standing: replay.effects.interrupted().len() as u64,
+            unextended: writer.unextended().is_some(),
         }
     }
 }
@@ -251,6 +254,11 @@ fn hello(shared: &Shared) -> Hello {
 fn status(shared: &Shared) -> Result<Status, Error> {
     let snapshot = Arc::clone(&shared.snapshot.borrow());
     let fenced = writer::fenced(shared.platform.as_ref())?;
+    let unextended = if snapshot.unextended {
+        writer::unextended(shared.platform.as_ref(), &shared.identity.team_home)?
+    } else {
+        None
+    };
     Ok(Status {
         serving: true,
         fenced: fenced.map(|fence| Fenced { since: fence.since }),
@@ -264,7 +272,18 @@ fn status(shared: &Shared) -> Result<Status, Error> {
         },
         schedule: shared.schedule.borrow().clone(),
         started_at: shared.identity.started_at.clone(),
+        unextended: unextended.map(|held| Unextended {
+            anchor: wire_anchor(&held.anchor),
+            ledger: wire_anchor(&held.ledger),
+        }),
     })
+}
+
+fn wire_anchor(anchor: &team_model::lease::Anchor) -> LeaseAnchor {
+    LeaseAnchor {
+        lines: anchor.lines,
+        head: anchor.head.clone(),
+    }
 }
 
 async fn read<T: DeserializeOwned>(body: Incoming) -> Result<T, Error> {

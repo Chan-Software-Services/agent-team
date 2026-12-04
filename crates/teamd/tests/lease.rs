@@ -286,6 +286,7 @@ fn serve(
                 versions: BTreeMap::new(),
             },
             standing: 0,
+            unextended: false,
         }));
         let (_schedule_sender, schedule) = watch::channel(ScheduleStatus {
             last_run: None,

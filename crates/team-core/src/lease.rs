@@ -166,6 +166,16 @@ impl<'a> Leases<'a> {
         self.run(model::observe)
     }
 
+    pub fn watch(&self) -> Result<Done, Error> {
+        self.run(|seen| match &seen.fenced {
+            Some(fenced) => Ok(Outcome::Nothing(format!(
+                "fenced since {}, so the watch fences nothing more",
+                fenced.since
+            ))),
+            None => model::observe(seen),
+        })
+    }
+
     fn run(&self, decide: impl Fn(&Seen) -> Result<Outcome, Error>) -> Result<Done, Error> {
         let _lock = self.lock()?;
         let mut last = String::new();

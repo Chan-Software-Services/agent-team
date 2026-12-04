@@ -7,6 +7,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde_json::Value;
 use team_model::chain;
 use team_model::error::{Error, FileAction, Reason};
+use team_model::lease::{Anchor, PROBE, Probe, Reading, State};
 use team_platform::Platform;
 
 use crate::ledger::{self, Appended, chained_line, one_object};
@@ -35,6 +36,12 @@ pub struct Fenced {
     pub since: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unextended {
+    pub anchor: Anchor,
+    pub ledger: Anchor,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct FileState {
     device: u64,
@@ -50,6 +57,7 @@ pub struct Writer {
     replay: Replay,
     state: Option<FileState>,
     stale: bool,
+    unextended: Option<Unextended>,
 }
 
 impl Writer {
@@ -64,9 +72,25 @@ impl Writer {
             replay: Replay::empty(),
             state: None,
             stale: false,
+            unextended: None,
         };
         writer.replay_whole(platform)?;
+        writer.unextended = unextended(platform, home)?;
+        if let Some(held) = &writer.unextended {
+            tracing::warn!(
+                "{}",
+                Error::refused(Reason::LedgerNotExtending {
+                    anchor: held.anchor.clone(),
+                    ledger: held.ledger.clone(),
+                })
+            );
+        }
         Ok(writer)
+    }
+
+    #[must_use]
+    pub fn unextended(&self) -> Option<&Unextended> {
+        self.unextended.as_ref()
     }
 
     #[must_use]
@@ -108,6 +132,7 @@ impl Writer {
                 since: fence.since,
             }));
         }
+        self.hold_unextended(platform)?;
         self.refresh(platform)?;
         if let Some(held) = request
             .key
@@ -167,6 +192,23 @@ impl Writer {
         ledger::ledger_path(&self.home)
     }
 
+    fn hold_unextended(&mut self, platform: &dyn Platform) -> Result<(), Error> {
+        if self.unextended.is_none() {
+            return Ok(());
+        }
+        self.unextended = unextended(platform, &self.home)?;
+        match &self.unextended {
+            None => {
+                tracing::info!("the ledger extends the lease's anchor: appends pass");
+                Ok(())
+            }
+            Some(held) => Err(Error::refused(Reason::LedgerNotExtending {
+                anchor: held.anchor.clone(),
+                ledger: held.ledger.clone(),
+            })),
+        }
+    }
+
     fn wrote_only(
         &self,
         platform: &dyn Platform,
@@ -200,6 +242,31 @@ impl Writer {
         self.stale = false;
         Ok(())
     }
+}
+
+pub fn unextended(platform: &dyn Platform, home: &Path) -> Result<Option<Unextended>, Error> {
+    let Ok(machine) = platform.machine() else {
+        return Ok(None);
+    };
+    let probe = platform.read(&platform.state_dir().join(PROBE))?;
+    let Some(lease) = Reading::<Probe>::of(probe.as_deref())
+        .read()
+        .and_then(|probe| probe.lease.clone())
+        .filter(|lease| lease.state == State::Held && lease.holder.as_deref() == Some(&machine))
+    else {
+        return Ok(None);
+    };
+    let anchor = lease.anchor_or_unanchored();
+    let bytes = platform
+        .read(&ledger::ledger_path(home))?
+        .unwrap_or_default();
+    if anchor.extends(&bytes) {
+        return Ok(None);
+    }
+    Ok(Some(Unextended {
+        anchor,
+        ledger: Anchor::of(&bytes),
+    }))
 }
 
 fn file_state(path: &Path) -> Result<Option<FileState>, Error> {

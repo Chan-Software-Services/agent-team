@@ -99,6 +99,11 @@ impl LeaseService {
             .await
     }
 
+    pub async fn watch(&self) -> Result<String, Error> {
+        self.run(|leases, _| leases.watch().map(|done| answer(done).0.text))
+            .await
+    }
+
     async fn run<T, Work>(&self, work: Work) -> Result<T, Error>
     where
         T: Send + 'static,
