@@ -156,6 +156,11 @@ macro_rules! contract_suite {
         }
 
         #[test]
+        fn a_processs_ancestry_runs_through_its_parents() {
+            $crate::contract::a_processs_ancestry_runs_through_its_parents::<$subject>();
+        }
+
+        #[test]
         fn the_socket_names_its_peers_uid_and_pid() {
             $crate::contract::the_socket_names_its_peers_uid_and_pid::<$subject>();
         }
@@ -868,6 +873,37 @@ fn mode(path: &Path) -> u32 {
         .permissions()
         .mode()
         & 0o777
+}
+
+pub fn a_processs_ancestry_runs_through_its_parents<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let child = subject
+        .spawn(&shell("exec sleep 600", &[]))
+        .expect("the child spawns");
+    let ancestry = subject.ancestry(child.id());
+    subject
+        .signal(&child, Signal::Terminate)
+        .expect("the group is signalled");
+    subject.reap(child).expect("the child is reaped");
+    let ancestry = ancestry.expect("the child's ancestry");
+    assert_eq!(ancestry.get(1), Some(&process::id()), "{ancestry:?}");
+    let own = subject
+        .ancestry(process::id())
+        .expect("the test's own ancestry");
+    assert_eq!(
+        ancestry[1..],
+        own[..],
+        "the child's parents are the test's line"
+    );
+    let mut distinct = own.clone();
+    distinct.sort_unstable();
+    distinct.dedup();
+    assert_eq!(distinct.len(), own.len(), "no pid twice: {own:?}");
+    let gone = subject
+        .ancestry(u32::try_from(i32::MAX).expect("a pid"))
+        .expect_err("no process has that pid");
+    assert_eq!(gone.class, Class::Unavailable);
 }
 
 pub fn the_socket_names_its_peers_uid_and_pid<S: Subject>() {

@@ -266,11 +266,10 @@ run_fake() {
   assert_equal "$(jq -c "del(.mcpServers.team)" "$t/mcp.builder.proj.json")" '{"mcpServers":{}}'
 }
 
-@test "every planner, builder, reviewer and ops session has the team's MCP server on its own outbox and is allowed its report tool" {
+@test "every planner, builder, reviewer and ops session has the team's MCP server as its own session and is allowed its report tool" {
   open_task T7
   ops_stub
-  local role t=$TEAM_HOME/tasks/T7 real stem
-  real=$(realpath "$wt1")
+  local role t=$TEAM_HOME/tasks/T7 stem
   for role in planner builder reviewer ops; do
     if [[ $role == ops ]]; then
       run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
@@ -279,15 +278,14 @@ run_fake() {
       run_bin -0 team-worker T7 "$role" "$wt1" -- go
       stem=$role.proj
     fi
-    assert_equal "$(jq -c .mcpServers.team "$t/mcp.$stem.json")" "$(jq -cn --arg code "$REPO_ROOT" --arg role "$role" --arg wt "$real" \
-      '{command: "\($code)/bin/team", args: ["mcp", "--task", "T7", "--session", "T7-\($role)", "--outbox", "\($wt)/.scratch/task/outbox"]}')"
+    assert_equal "$(jq -c .mcpServers.team "$t/mcp.$stem.json")" "$(jq -cn --arg code "$REPO_ROOT" --arg role "$role" \
+      '{command: "\($code)/bin/team", args: ["mcp", "--task", "T7", "--session", "T7-\($role)"]}')"
     jq -e '.permissions.allow | index("mcp__team__report")' "$t/settings.$stem.json" >/dev/null
   done
-  # A ticket's builder reports as its own session, into its ticket worktree's outbox.
+  # A ticket's builder reports as its own session.
   ticket_worktree 03
   run_bin -0 team-worker T7 builder "$twt" -- "Read your brief at $(build_brief 03)"
-  assert_equal "$(jq -c '.mcpServers.team.args[4,6]' "$t/mcp.builder.proj--03.json")" \
-    "$(printf '"T7-builder-03"\n"%s/.scratch/task/outbox"' "$(realpath "$twt")")"
+  assert_equal "$(jq -c '.mcpServers.team.args' "$t/mcp.builder.proj--03.json")" '["mcp","--task","T7","--session","T7-builder-03"]'
 }
 
 

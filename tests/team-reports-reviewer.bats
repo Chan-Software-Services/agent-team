@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # The reviewer's verdict, the gate, the plain done and an ops session's done, end to end: team mcp
-# writes each report into the session's outbox, the test's teamd serve appends its events and writes
-# its verdict, and each kind's events, pending review and refusals are the fixture's. A fixture
+# sends each report over the test's teamd serve's socket, which takes it as its sender's launch's,
+# appends its events and keeps it beside its verdict under the team home, and each kind's events, pending review and refusals are the fixture's. A fixture
 # with no_brief_record: true is sent with the reviewer's brief record set aside.
 
 load helpers/common
@@ -76,30 +76,16 @@ session_of() {
     *) echo b0000001 ;;
   esac
 }
-outbox() {
-  echo "$WORKTREES/$(worktree_of "$1")/.scratch/task/outbox"
-}
 
 # Sends one report as the launch of <role> through team mcp on stdin, the test's teamd serve
-# running, and leaves team mcp's answer to the tools/call in ANSWER and the verdict in VERDICT:
-# send <role> <arguments JSON>
+# running, and leaves team mcp's answer to the tools/call in ANSWER, the report's id in id and its
+# verdict in VERDICT (mcp_report): send <role> <arguments JSON>
 send() {
-  local role=$1 arguments=$2 box
-  box=$(outbox "$role")
-  "$TEAM_CLI" status >/dev/null
-  run -0 --separate-stderr env CLAUDE_CODE_SESSION_ID="$(session_of "$role")-0000-4000-8000-000000000000" \
-    "$TEAM_CLI" mcp --task T7 --session "T7-$role" --outbox "$box" < <(
-      echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"bats","version":"1"}}}'
-      echo '{"jsonrpc":"2.0","method":"notifications/initialized"}'
-      jq -cn --argjson arguments "$arguments" '{jsonrpc: "2.0", id: 2, method: "tools/call", params: {name: "report", arguments: $arguments}}'
-    )
-  assert_equal "${#lines[@]}" 2
-  ANSWER=${lines[1]}
-  VERDICT=$(cat "$box"/*.verdict.json)
+  mcp_report T7 "$(session_of "$1")" "T7-$1" "$2"
 }
 
 @test "each verdict, gate and done report appends the fixture's events and pends its review, or gives its refusals" {
-  local fixture name arguments role before expected pending
+  local fixture name arguments role before expected pending id
   for fixture in "$FIXTURES"/*.json; do
     name=$(basename "$fixture" .json)
     arguments=$(jq -c '{kind, fields}' "$fixture")
@@ -123,7 +109,6 @@ send() {
       assert_equal "$name: $(jq -cS 'del(.ts, .v, .prev, .report_id)' <(tail -n +"$(($(wc -l <<<"$before") + 1))" "$TEAM_HOME/ledger.jsonl") | jq -cs .)" \
         "$name: $expected"
     fi
-    rm "$(outbox "$role")"/*.json
     if [[ -e $BATS_TEST_TMPDIR/brief-review.json ]]; then
       mv "$BATS_TEST_TMPDIR/brief-review.json" "$TEAM_HOME/tasks/T7/brief-review.json"
     fi
@@ -131,14 +116,13 @@ send() {
 }
 
 @test "a verdict that sends findings back names --sent-back in its next step, and an ops done logs its length and never its text" {
-  local box id
+  local id
   send reviewer "$(jq -c '{kind, fields}' "$FIXTURES/findings.json")"
-  id=$(jq -r .id <<<"$VERDICT")
+  assert_equal "$(jq -r .id <<<"$VERDICT")" "$id"
   assert_equal "$(jq -r .next <<<"$VERDICT")" "team-next T7 --report $id --sent-back <the numbers you send back, or none>"
   assert_equal "$(jq -c '[.pending[0].sent_back, (.pending | length)]' <<<"$VERDICT")" '[null,1]'
   assert_equal "$(grep -c '"event":"review"' "$TEAM_HOME/ledger.jsonl")" 0
-  box=$(outbox ops)
   send ops '{"kind":"done","fields":{"report":"customer 4411: refund"}}'
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c '[.event, .role, .report_chars, has("report")]')" '["done","ops",21,false]'
-  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl" "$box"/*.verdict.json | grep -c 'customer 4411')" 0
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl" "$TEAM_HOME/tasks/T7/reports"/*.verdict.json | grep -c 'customer 4411')" 0
 }

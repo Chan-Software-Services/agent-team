@@ -4,10 +4,10 @@ use std::path::Path;
 use std::time::{Duration, UNIX_EPOCH};
 
 use serde_json::{Value, json};
-use team_model::ids::Ts;
+use team_model::ids::{TaskId, Ts};
 use team_model::report::{
-    Body, KINDS, Outcome, Report, Verdict, outbox, report_id, report_path, tool_schema,
-    verdict_path,
+    Body, KINDS, Outcome, Report, Verdict, is_report_id, report_id, report_path, reports_dir,
+    tool_schema, verdict_path,
 };
 
 fn body(value: Value) -> Body {
@@ -160,11 +160,11 @@ fn the_tool_schema_is_one_object_whose_kind_names_every_kind() {
 }
 
 #[test]
-fn the_outbox_of_a_worktree_is_its_task_directorys_and_holds_a_report_beside_its_verdict() {
+fn teamd_keeps_a_tasks_reports_under_the_team_home_each_beside_its_verdict() {
     let id = "20261202T213300Z-0a1b2c";
     assert_eq!(
-        outbox(Path::new("/work/T7-03")),
-        Path::new("/work/T7-03/.scratch/task/outbox")
+        reports_dir(Path::new("/h"), &TaskId::new("T7").unwrap()),
+        Path::new("/h/tasks/T7/reports")
     );
     assert_eq!(
         report_path(Path::new("/o"), id),
@@ -174,6 +174,16 @@ fn the_outbox_of_a_worktree_is_its_task_directorys_and_holds_a_report_beside_its
         verdict_path(Path::new("/o"), id),
         Path::new("/o/20261202T213300Z-0a1b2c.verdict.json")
     );
+}
+
+#[test]
+fn a_report_id_is_a_plain_file_name() {
+    for id in ["20261202T213300Z-0a1b2c", "r1", "a.b_c-d"] {
+        assert!(is_report_id(id), "{id}");
+    }
+    for id in ["", ".hidden", "../x", "a/b", "a b", "r\n"] {
+        assert!(!is_report_id(id), "{id:?}");
+    }
 }
 
 #[test]

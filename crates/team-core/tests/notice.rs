@@ -6,16 +6,15 @@ use std::fs;
 use serde_json::json;
 use team_core::effects::{self, Settle};
 use team_core::notice::{self, Notice};
-use team_core::reports::outbox::{recorded, refused};
+use team_core::reports::intake::{recorded, refused};
 use team_model::effect::{EffectKey, Effects};
 use team_model::error::{Class, Reason};
 use team_model::ids::TaskId;
 use team_model::report::{
     AllowedWay, Blocked, Body, Done, Failed, Gate, Injection, MergedBase, NeedToolkit, Paused, Pr,
     Question, Report, ReviewReady, ReviewVerdict, ReviewWord, TicketDone, Verdict, report_path,
-    verdict_path,
+    reports_dir, verdict_path,
 };
-use team_model::session::{SessionLife, TaskSession};
 
 const ID: &str = "20261202T213300Z-0a1b2c";
 const TS: &str = "2026-12-02T21:34:00Z";
@@ -318,107 +317,84 @@ fn the_effect_machine_refuses_a_settle_with_no_claim_and_a_claim_on_a_done_key()
     assert!(matches!(error.reason, Reason::EffectNoClaimStanding(_)));
 }
 
-fn session(worktree: &str, life: SessionLife) -> TaskSession {
-    TaskSession {
-        task: task(),
-        session: "5eb003da".to_owned(),
-        role: "builder".to_owned(),
-        ticket: Some("03".to_owned()),
-        worktree: worktree.to_owned(),
-        project: Some("agent-team".to_owned()),
-        brief: None,
-        life,
-    }
-}
-
-fn write_verdict(outbox: &std::path::Path, report: &Report, verdict: &Verdict) {
-    fs::create_dir_all(outbox).unwrap();
+fn keep(home: &std::path::Path, task: &TaskId, report: &Report, verdict: Option<&Verdict>) {
+    let directory = reports_dir(home, task);
+    fs::create_dir_all(&directory).unwrap();
     fs::write(
-        report_path(outbox, &report.id),
+        report_path(&directory, &report.id),
         serde_json::to_vec(report).unwrap(),
     )
     .unwrap();
-    fs::write(
-        verdict_path(outbox, &verdict.id),
-        serde_json::to_vec(verdict).unwrap(),
-    )
-    .unwrap();
+    if let Some(verdict) = verdict {
+        fs::write(
+            verdict_path(&directory, &verdict.id),
+            serde_json::to_vec(verdict).unwrap(),
+        )
+        .unwrap();
+    }
 }
 
 #[test]
-fn the_notices_found_are_the_verdicts_in_every_known_worktree_s_outbox() {
+fn the_notices_found_are_the_verdicts_teamd_keeps_under_every_tasks_reports() {
     let root = tempfile::tempdir().unwrap();
-    let live = root.path().join("live");
-    let ended = root.path().join("ended");
+    let home = root.path();
     let first = report(Body::Failed(Failed {
         why: "w".to_owned(),
     }));
-    let second = Report {
-        id: "20261202T213400Z-000002".to_owned(),
-        ..first.clone()
-    };
     let waiting = Report {
         id: "20261202T213500Z-000003".to_owned(),
         ..first.clone()
     };
-    let outbox = team_model::report::outbox(&live);
-    write_verdict(
-        &outbox,
+    let other = TaskId::new("T8").unwrap();
+    let second = Report {
+        id: "20261202T213400Z-000002".to_owned(),
+        task: "T8".to_owned(),
+        ..first.clone()
+    };
+    keep(
+        home,
+        &task(),
         &first,
-        &recorded(&task(), ID, Vec::new(), Vec::new()),
+        Some(&recorded(&task(), ID, Vec::new(), Vec::new())),
     );
-    fs::write(
-        report_path(&outbox, &waiting.id),
-        serde_json::to_vec(&waiting).unwrap(),
-    )
-    .unwrap();
-    write_verdict(
-        &team_model::report::outbox(&ended),
+    keep(home, &task(), &waiting, None);
+    keep(
+        home,
+        &other,
         &second,
-        &refused("T7", &second.id, vec!["no".to_owned()]),
+        Some(&refused("T8", &second.id, vec!["no".to_owned()])),
     );
-    let sessions = [
-        session(live.to_str().unwrap(), SessionLife::Launched),
-        session(live.to_str().unwrap(), SessionLife::Resumed),
-        session(ended.to_str().unwrap(), SessionLife::Ended),
-    ];
-    let found = notice::found_in(&sessions);
-    let ids: Vec<&str> = found.iter().map(|notice| notice.id.as_str()).collect();
-    assert_eq!(ids, [ID, second.id.as_str()]);
-    assert!(found[1].text.ends_with(notice::REFUSED));
-    assert!(found.iter().all(|notice| notice.task == "T7"));
+    fs::create_dir_all(home.join("tasks/notes")).unwrap();
+    let found = notice::found_in(home);
+    let found: Vec<(&str, &str)> = found
+        .iter()
+        .map(|notice| (notice.task.as_str(), notice.id.as_str()))
+        .collect();
+    assert_eq!(found, [("T7", ID), ("T8", second.id.as_str())]);
+    assert!(notice::found_in(&home.join("missing")).is_empty());
 }
 
 #[test]
-fn a_reused_worktree_s_notice_is_under_the_report_s_task_not_the_first_launch_s() {
+fn a_kept_verdict_whose_report_does_not_read_is_still_noticed_under_its_task() {
     let root = tempfile::tempdir().unwrap();
-    let worktree = root.path().join("pool-3");
-    let report = report(Body::Failed(Failed {
-        why: "w".to_owned(),
-    }));
-    write_verdict(
-        &team_model::report::outbox(&worktree),
-        &report,
-        &recorded(&task(), ID, Vec::new(), Vec::new()),
-    );
-    let older = TaskSession {
-        task: TaskId::new("T6").unwrap(),
-        ..session(worktree.to_str().unwrap(), SessionLife::Ended)
-    };
+    let home = root.path();
     let unread = "20261202T213400Z-000002";
+    let directory = reports_dir(home, &task());
+    fs::create_dir_all(&directory).unwrap();
     fs::write(
-        verdict_path(&team_model::report::outbox(&worktree), unread),
-        serde_json::to_vec(&refused("", unread, vec!["bad".to_owned()])).unwrap(),
+        verdict_path(&directory, unread),
+        serde_json::to_vec(&refused("T7", unread, vec!["bad".to_owned()])).unwrap(),
     )
     .unwrap();
-    let sessions = [
-        older,
-        session(worktree.to_str().unwrap(), SessionLife::Launched),
-    ];
-    let found = notice::found_in(&sessions);
-    assert_eq!(found.len(), 2);
-    assert!(found.iter().all(|notice| notice.task == "T7"), "{found:?}");
+    let found = notice::found_in(home);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].task, "T7");
     assert!(found[0].text.starts_with("T7 report "), "{}", found[0].text);
+    assert!(
+        found[0].text.ends_with(notice::REFUSED),
+        "{}",
+        found[0].text
+    );
 }
 
 #[test]

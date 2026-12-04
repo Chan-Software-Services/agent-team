@@ -1,7 +1,8 @@
 pub mod builder;
-pub mod outbox;
+pub mod intake;
 pub mod reviewer;
 pub mod simple;
+pub mod store;
 
 use std::path::Path;
 

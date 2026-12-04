@@ -1,5 +1,5 @@
 use std::convert::Infallible;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::pin::pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -20,18 +20,19 @@ use team_api::wire::{
     SessionsAnswer, Status, http_status,
 };
 use team_core::ledger;
+use team_core::reports::store;
 use team_core::sessions::{self, Listed, NamedView, Poll, View};
 use team_core::writer::{self, Request, THIS_MACHINE};
 use team_harness::listing::{RunningCall, StallLimit};
 use team_model::authority::{Principal, authorize};
 use team_model::error::{Error, Reason};
 use team_model::ids::TaskId;
-use team_model::report::{outbox, report_path, verdict_path};
 use team_platform::UnixStream;
 use team_platform::socket::Hangup;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
+use crate::reports;
 use crate::serve::{Job, SharedPlatform, Snapshot};
 
 const BODY_LIMIT: usize = 1024 * 1024;
@@ -53,6 +54,10 @@ pub struct Shared {
     pub activity: Activity,
     pub observe: Observe,
     pub poll: tokio::sync::Mutex<Poll>,
+    /// The code checkout, whose `bin/lib/verdict-facts` reads a reviewer's facts.
+    pub code: PathBuf,
+    /// Held while a report is judged, so two reports under one id are never judged at once.
+    pub intake: tokio::sync::Mutex<()>,
 }
 
 pub type Observe = Arc<dyn Fn() -> Result<Vec<Listed>, Error> + Send + Sync>;
@@ -137,10 +142,10 @@ pub async fn connection(
     stream: UnixStream,
     mut stopping: watch::Receiver<bool>,
 ) {
-    let principal = shared
-        .platform
-        .peer(&stream)
-        .and_then(|peer| resolve(peer.uid, shared.identity.uid, &shared.identity.user));
+    let peer = shared.platform.peer(&stream);
+    let pid = peer.as_ref().ok().and_then(|peer| peer.pid);
+    let principal =
+        peer.and_then(|peer| resolve(peer.uid, shared.identity.uid, &shared.identity.user));
     if let Err(error) = &principal {
         tracing::info!("a peer was refused: {error}");
     }
@@ -154,7 +159,9 @@ pub async fn connection(
         let hangup = hangup.clone();
         async move {
             let _busy = shared.activity.busy();
-            Ok::<_, Infallible>(respond(answer(&shared, principal, hangup, request).await))
+            Ok::<_, Infallible>(respond(
+                answer(&shared, principal, pid, hangup, request).await,
+            ))
         }
     });
     let connection = http1::Builder::new().serve_connection(TokioIo::new(stream), service);
@@ -177,6 +184,7 @@ pub async fn connection(
 async fn answer(
     shared: &Shared,
     principal: Result<Principal, Error>,
+    pid: Option<u32>,
     hangup: Option<Arc<Hangup>>,
     request: HttpRequest<Incoming>,
 ) -> Result<Bytes, Error> {
@@ -187,6 +195,10 @@ async fn answer(
         Target::Append => json(&append(shared, hangup, request.into_body()).await?),
         Target::Sessions => json(&sessions_of(shared).await?),
         Target::ReportShow { task, id } => json(&report_show(shared, &task, &id)?),
+        Target::Report => {
+            let report = read_body(request.into_body()).await?;
+            json(&reports::take(shared, pid, report).await?)
+        }
     }
 }
 
@@ -230,39 +242,14 @@ async fn sessions_of(shared: &Shared) -> Result<SessionsAnswer, Error> {
 }
 
 fn report_show(shared: &Shared, task: &TaskId, id: &str) -> Result<ReportShowAnswer, Error> {
-    let snapshot = Arc::clone(&shared.snapshot.borrow());
-    let mut worktrees: Vec<&str> = snapshot
-        .sessions
-        .iter()
-        .filter(|session| session.task == *task)
-        .map(|session| session.worktree.as_str())
-        .collect();
-    worktrees.sort_unstable();
-    worktrees.dedup();
-    for worktree in worktrees {
-        let directory = outbox(Path::new(worktree));
-        let Some(report) = read_json(shared, &report_path(&directory, id))? else {
-            continue;
-        };
-        let verdict = read_json(shared, &verdict_path(&directory, id))?;
-        return Ok(ReportShowAnswer { report, verdict });
+    let home = shared.platform.team_home()?;
+    match store::kept(shared.platform.as_ref(), &home, task, id)? {
+        Some((report, verdict)) => Ok(ReportShowAnswer { report, verdict }),
+        None => Err(Error::refused(Reason::NoSuchReport {
+            task: task.to_string(),
+            id: id.to_owned(),
+        })),
     }
-    Err(Error::refused(Reason::NoSuchReport {
-        task: task.to_string(),
-        id: id.to_owned(),
-    }))
-}
-
-fn read_json<T: DeserializeOwned>(shared: &Shared, path: &Path) -> Result<Option<T>, Error> {
-    let Some(bytes) = shared.platform.read(path)? else {
-        return Ok(None);
-    };
-    serde_json::from_slice(&bytes).map(Some).map_err(|problem| {
-        Error::refused(Reason::ReportUnreadable {
-            path: path.to_path_buf(),
-            problem: problem.to_string(),
-        })
-    })
 }
 
 pub async fn polled(
@@ -270,8 +257,27 @@ pub async fn polled(
     observe: &Observe,
     now: std::time::Instant,
 ) -> Result<Vec<Listed>, Error> {
+    read_list(poll, observe, now, false).await
+}
+
+/// The session list read now, whatever the last read's age: a launch begun since the last read
+/// is in it.
+pub async fn refreshed(
+    poll: &tokio::sync::Mutex<Poll>,
+    observe: &Observe,
+    now: std::time::Instant,
+) -> Result<Vec<Listed>, Error> {
+    read_list(poll, observe, now, true).await
+}
+
+async fn read_list(
+    poll: &tokio::sync::Mutex<Poll>,
+    observe: &Observe,
+    now: std::time::Instant,
+    fresh: bool,
+) -> Result<Vec<Listed>, Error> {
     let mut poll = poll.lock().await;
-    if poll.due(now) {
+    if fresh || poll.due(now) {
         let observe = Arc::clone(observe);
         let listed = tokio::task::spawn_blocking(move || observe())
             .await
@@ -348,13 +354,7 @@ async fn append(
     hangup: Option<Arc<Hangup>>,
     body: Incoming,
 ) -> Result<AppendAnswer, Error> {
-    let bytes = Limited::new(body, BODY_LIMIT)
-        .collect()
-        .await
-        .map_err(|error| Error::refused(Reason::RequestUnreadable(error.to_string())))?
-        .to_bytes();
-    let request: AppendRequest = serde_json::from_slice(&bytes)
-        .map_err(|error| Error::refused(Reason::RequestUnreadable(error.to_string())))?;
+    let request: AppendRequest = read_body(body).await?;
     let job = Request {
         writer: request.writer,
         event: ledger::compact(&request.event),
@@ -377,6 +377,16 @@ async fn append(
         warnings: answer.appended.warnings,
         already: answer.already,
     })
+}
+
+async fn read_body<T: DeserializeOwned>(body: Incoming) -> Result<T, Error> {
+    let bytes = Limited::new(body, BODY_LIMIT)
+        .collect()
+        .await
+        .map_err(|error| Error::refused(Reason::RequestUnreadable(error.to_string())))?
+        .to_bytes();
+    serde_json::from_slice(&bytes)
+        .map_err(|error| Error::refused(Reason::RequestUnreadable(error.to_string())))
 }
 
 fn json(value: &impl Serialize) -> Result<Bytes, Error> {
@@ -470,6 +480,10 @@ mod tests {
         assert_eq!(
             target(&daniel, "GET", "/v1/sessions").expect("sessions"),
             Target::Sessions
+        );
+        assert_eq!(
+            target(&daniel, "POST", "/v1/reports").expect("report"),
+            Target::Report
         );
         let error = target(&daniel, "DELETE", "/v1/ledger").expect_err("no route");
         assert_eq!(error.class, Class::Refused);

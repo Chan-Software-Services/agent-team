@@ -10,6 +10,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use team_model::error::{Error, Reason};
 use team_model::ids::TaskId;
+use team_model::report::{Report, Verdict};
 use tokio::runtime::Runtime;
 
 use crate::verbs::{Method, Target};
@@ -19,6 +20,9 @@ use crate::wire::{
 };
 
 const ANSWER_WAIT: Duration = Duration::from_secs(30);
+/// A report's answer can wait on the session list, the reviewer's facts (60 seconds) and its
+/// append (30 seconds), behind another report teamd is judging.
+const REPORT_WAIT: Duration = Duration::from_secs(150);
 
 #[derive(Debug)]
 pub struct Client {
@@ -81,6 +85,14 @@ impl Client {
     pub fn append(&self, request: &AppendRequest) -> Result<AppendAnswer, Error> {
         let wait = ANSWER_WAIT + Duration::from_secs(request.wait_seconds.unwrap_or(0));
         self.call(&Target::Append, Some(body(request, &self.socket)?), wait)
+    }
+
+    pub fn report(&self, report: &Report) -> Result<Verdict, Error> {
+        self.call(
+            &Target::Report,
+            Some(body(report, &self.socket)?),
+            REPORT_WAIT,
+        )
     }
 
     fn call<T: DeserializeOwned>(

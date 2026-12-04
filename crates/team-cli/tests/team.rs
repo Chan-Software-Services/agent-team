@@ -5,7 +5,6 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use team_api::wire::{
@@ -392,7 +391,7 @@ fn report_show_json_prints_the_answer_as_one_object() {
 }
 
 #[test]
-fn report_show_of_a_report_no_outbox_holds_exits_1_naming_it() {
+fn report_show_of_a_report_teamd_does_not_keep_exits_1_naming_it() {
     let fixture = fixture();
     let error = Error::refused(Reason::NoSuchReport {
         task: "T1".to_owned(),
@@ -446,62 +445,51 @@ fn verdict_for(report: &Value, outcome: Outcome) -> Verdict {
     }
 }
 
-fn answer_reports(outbox: PathBuf, outcomes: Vec<Outcome>) -> std::thread::JoinHandle<Vec<Value>> {
+fn serve_reports(fixture: &Fixture, outcomes: Vec<Outcome>) -> std::sync::mpsc::Receiver<Value> {
+    let socket = socket_path(&fixture.runtime, &fixture.home).expect("socket");
+    let hello = json(&hello_for(&fixture.home.canonicalize().expect("canonical")));
+    let listener = UnixListener::bind(&socket).expect("bind");
+    let (sent, received) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let mut seen = Vec::new();
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while seen.len() < outcomes.len() && Instant::now() < deadline {
-            let mut names: Vec<PathBuf> = std::fs::read_dir(&outbox)
-                .map(|entries| {
-                    entries
-                        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-                        .collect()
-                })
-                .unwrap_or_default();
-            names.sort();
-            for path in names {
-                let name = path
-                    .file_name()
-                    .expect("name")
-                    .to_string_lossy()
-                    .into_owned();
-                if name.ends_with(".verdict.json") || !name.ends_with(".json") {
-                    continue;
+        let mut outcomes = outcomes.into_iter();
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+            let mut request = String::new();
+            reader.read_line(&mut request).expect("request line");
+            let mut length = 0;
+            let mut header = String::new();
+            while reader.read_line(&mut header).expect("header") > 2 {
+                if let Some(value) = header.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse().expect("a length");
                 }
-                let report: Value =
-                    serde_json::from_slice(&std::fs::read(&path).expect("report")).expect("JSON");
-                if seen.contains(&report) {
-                    continue;
-                }
-                let verdict = verdict_for(&report, outcomes[seen.len()]);
-                let id = report["id"].as_str().expect("id");
-                let temporary = outbox.join(format!(".{id}.tmp"));
-                std::fs::write(&temporary, json(&verdict)).expect("verdict");
-                std::fs::rename(&temporary, outbox.join(format!("{id}.verdict.json")))
-                    .expect("rename");
-                seen.push(report);
+                header.clear();
             }
-            std::thread::sleep(Duration::from_millis(20));
+            let mut body = vec![0; length];
+            std::io::Read::read_exact(&mut reader, &mut body).expect("body");
+            let (code, answer) = match request.split(' ').take(2).collect::<Vec<_>>()[..] {
+                [_, "/v1/hello"] => (200, hello.clone()),
+                ["POST", "/v1/reports"] => {
+                    let report: Value = serde_json::from_slice(&body).expect("a report");
+                    let verdict = verdict_for(&report, outcomes.next().expect("an outcome"));
+                    sent.send(report).expect("the test listens");
+                    (200, json(&verdict))
+                }
+                _ => (404, String::new()),
+            };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {code} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}",
+                answer.len()
+            );
         }
-        seen
-    })
+    });
+    received
 }
 
-#[test]
-fn mcp_over_stdio_writes_each_report_to_the_outbox_and_answers_teamds_verdict() {
-    let fixture = fixture();
-    let outbox = fixture.user.join("worktree/.scratch/task/outbox");
-    let watcher = answer_reports(outbox.clone(), vec![Outcome::Recorded, Outcome::Refused]);
-    let mut child = Command::new(env!("CARGO_BIN_EXE_team"))
-        .args([
-            "mcp",
-            "--task",
-            "T1",
-            "--session",
-            "T1-builder-01",
-            "--outbox",
-        ])
-        .arg(&outbox)
+fn mcp(fixture: &Fixture) -> std::process::Child {
+    Command::new(env!("CARGO_BIN_EXE_team"))
+        .args(["mcp", "--task", "T1", "--session", "T1-builder-01"])
         .env_clear()
         .env("HOME", &fixture.user)
         .env("TEAM_HOME", &fixture.home)
@@ -510,44 +498,62 @@ fn mcp_over_stdio_writes_each_report_to_the_outbox_and_answers_teamds_verdict() 
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
-        .expect("team mcp starts");
+        .expect("team mcp starts")
+}
+
+fn ask(child: &mut std::process::Child, requests: &[Value]) -> Vec<Value> {
     let mut stdin = child.stdin.take().expect("stdin");
     let mut stdout = BufReader::new(child.stdout.take().expect("stdout"));
-    let mut ask = |request: Value| -> Value {
+    let mut answers = Vec::new();
+    for request in requests {
         writeln!(stdin, "{request}").expect("request");
         if request.get("id").is_none() {
-            return Value::Null;
+            continue;
         }
         let mut line = String::new();
         stdout.read_line(&mut line).expect("answer");
-        serde_json::from_str(&line).expect("one JSON answer")
-    };
-
-    let initialized = ask(
-        serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
-        "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "claude-code"}}}),
-    );
-    assert_eq!(initialized["result"]["serverInfo"]["name"], "team");
-    assert_eq!(
-        ask(serde_json::json!({"jsonrpc": "2.0", "method": "notifications/initialized"})),
-        Value::Null
-    );
-    let listed = ask(serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}));
-    assert_eq!(listed["result"]["tools"][0]["name"], "report");
-    assert_eq!(listed["result"]["tools"][0]["inputSchema"], tool_schema());
-    let recorded = ask(
-        serde_json::json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
-        "params": {"name": "report", "arguments": {"kind": "question", "fields": {"text": "which base?"}}}}),
-    );
-    let refused = ask(
-        serde_json::json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call",
-        "params": {"name": "report", "arguments": {"kind": "blocked", "fields": {"what": "push", "why": "denied"}}}}),
-    );
+        answers.push(serde_json::from_str(&line).expect("one JSON answer"));
+    }
     drop(stdin);
     let status = child.wait().expect("team mcp ends");
-    let reports = watcher.join().expect("watcher");
-
     assert!(status.success(), "{status:?}");
+    answers
+}
+
+fn report_call(id: u32, kind: &str, fields: Value) -> Value {
+    serde_json::json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+        "params": {"name": "report", "arguments": {"kind": kind, "fields": fields}}})
+}
+
+#[test]
+fn mcp_over_stdio_sends_each_report_to_teamd_and_answers_its_verdict() {
+    let fixture = fixture();
+    let reports = serve_reports(&fixture, vec![Outcome::Recorded, Outcome::Refused]);
+    let mut child = mcp(&fixture);
+
+    let answers = ask(
+        &mut child,
+        &[
+            serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "claude-code"}}}),
+            serde_json::json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+            serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+            report_call(3, "question", serde_json::json!({"text": "which base?"})),
+            report_call(
+                4,
+                "blocked",
+                serde_json::json!({"what": "push", "why": "denied"}),
+            ),
+        ],
+    );
+    let reports: Vec<Value> = reports.try_iter().collect();
+
+    assert_eq!(answers[0]["result"]["serverInfo"]["name"], "team");
+    assert_eq!(answers[1]["result"]["tools"][0]["name"], "report");
+    assert_eq!(
+        answers[1]["result"]["tools"][0]["inputSchema"],
+        tool_schema()
+    );
     assert_eq!(reports.len(), 2, "{reports:?}");
     for (report, (kind, fields)) in reports.iter().zip([
         ("question", serde_json::json!({"text": "which base?"})),
@@ -582,29 +588,55 @@ fn mcp_over_stdio_writes_each_report_to_the_outbox_and_answers_teamds_verdict() 
     }
     let first = reports[0]["id"].as_str().expect("id");
     assert_eq!(
-        recorded["result"],
+        answers[2]["result"],
         serde_json::json!({"content": [{"type": "text",
             "text": format!("recorded: {{\"kind\":\"question\",\"report_id\":\"{first}\"}}")}],
             "isError": false})
     );
     assert_eq!(
-        refused["result"],
+        answers[3]["result"],
         serde_json::json!({"content": [{"type": "text", "text": "refused: first problem; second"}],
             "isError": true})
     );
-    let mut left: Vec<String> = std::fs::read_dir(&outbox)
-        .expect("outbox")
-        .map(|entry| {
-            entry
-                .expect("entry")
-                .file_name()
-                .to_string_lossy()
-                .into_owned()
-        })
-        .filter(|name| !name.ends_with(".json"))
-        .collect();
-    left.sort();
-    assert_eq!(left, Vec::<String>::new());
+    assert!(
+        std::fs::read_dir(&fixture.user)
+            .expect("the user's home")
+            .next()
+            .is_none(),
+        "team mcp writes no file"
+    );
+}
+
+#[test]
+fn mcp_with_no_teamd_answers_no_verdict_naming_the_report_for_report_show() {
+    let fixture = fixture();
+    let mut child = mcp(&fixture);
+
+    let answers = ask(
+        &mut child,
+        &[report_call(
+            1,
+            "paused",
+            serde_json::json!({"why": "the base moved"}),
+        )],
+    );
+
+    let said = answers[0]["result"]["content"][0]["text"]
+        .as_str()
+        .expect("text");
+    let id = said
+        .strip_prefix("no verdict for report ")
+        .and_then(|rest| rest.split_once(':'))
+        .map(|(id, _)| id)
+        .expect(said);
+    assert!(said.contains(": teamd is not running for "), "{said}");
+    assert!(
+        said.ends_with(&format!(
+            "; `team report show T1 {id}` says whether teamd kept it, and when it did not, send the report again"
+        )),
+        "{said}"
+    );
+    assert_eq!(answers[0]["result"]["isError"], serde_json::json!(true));
 }
 
 #[test]

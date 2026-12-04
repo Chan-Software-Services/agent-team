@@ -28,27 +28,14 @@ launches() {
 }
 
 # passes: r0000001's verdict report, a pass of $head with no guarded area and every findings count
-# 0, sent through team mcp into its worktree's outbox as the session's report tool sends it, to a
-# fresh teamd serve that reads the ledger the case wrote; leaves the report's id in id, for
+# 0, sent through team mcp over the socket of a fresh teamd serve that reads the ledger the case
+# wrote, as the session's report tool sends it; leaves the report's id in id, for
 # team-next T14 --report "$id".
 passes() {
-  local box=$BATS_TEST_TMPDIR/wt/.scratch/task/outbox
-  mkdir -p "$box"
-  local before
-  before=$(cd "$box" && ls)
   teamd_test_stop
-  "$TEAM_CLI" status >/dev/null
-  run -0 --separate-stderr env CLAUDE_CODE_SESSION_ID=r0000001-0000-4000-8000-000000000000 \
-    "$TEAM_CLI" mcp --task T14 --session T14-reviewer --outbox "$box" < <(
-      echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"bats","version":"1"}}}'
-      echo '{"jsonrpc":"2.0","method":"notifications/initialized"}'
-      jq -cn --arg h "$head" '{jsonrpc: "2.0", id: 2, method: "tools/call", params: {name: "report", arguments: {kind: "verdict",
-        fields: {verdict: "pass", target: $h, guarded: [],
-          findings: {blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0}}}}}'
-    )
-  assert_equal "${#lines[@]}" 2
-  id=$(cd "$box" && comm -13 <(echo "$before") <(ls) | sed -n 's/\.verdict\.json$//p')
-  [[ $id =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]]
+  mcp_report T14 r0000001 T14-reviewer "$(jq -cn --arg h "$head" '{kind: "verdict",
+    fields: {verdict: "pass", target: $h, guarded: [],
+      findings: {blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0}}}')"
 }
 
 # Daniel's message <message> in channel <channel> (the task's thread by default), from user 757:

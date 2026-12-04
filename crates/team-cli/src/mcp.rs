@@ -1,19 +1,14 @@
 use std::hash::{BuildHasher, Hasher};
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::SystemTime;
 
 use serde_json::{Value, json};
-use team_model::error::{Error, FileAction, Reason};
+use team_api::client::Client;
+use team_model::error::{Class, Error, FileAction, Reason};
 use team_model::ids::{TaskId, Ts};
-use team_model::report::{
-    Body, Outcome, Report, Verdict, report_id, report_path, tool_schema, verdict_path,
-};
+use team_model::report::{Body, Outcome, Report, Verdict, report_id, tool_schema};
 use team_platform::Platform;
-
-pub const VERDICT_WAIT: Duration = Duration::from_secs(30);
-
-const POLL: Duration = Duration::from_millis(100);
 
 const PROTOCOL: &str = "2025-06-18";
 
@@ -26,8 +21,6 @@ pub struct Server<'a> {
     pub task: TaskId,
     pub session: String,
     pub session_id: Option<String>,
-    pub outbox: PathBuf,
-    pub wait: Duration,
 }
 
 impl Server<'_> {
@@ -111,67 +104,36 @@ impl Server<'_> {
             Ok(body) => body,
             Err(cause) => return text(&format!("refused: {cause}"), true),
         };
-        let id = match self.write(body) {
-            Ok(id) => id,
-            Err(error) => return text(&format!("refused: {error}"), true),
-        };
-        match self.verdict(&id) {
-            Ok(Some(verdict)) => said(&verdict),
-            Ok(None) => text(
+        let report = self.report(body);
+        match self.send(&report) {
+            Ok(verdict) => said(&verdict),
+            Err(error) if error.class == Class::Refused => text(&format!("refused: {error}"), true),
+            Err(error) => text(
                 &format!(
-                    "teamd has not answered in {}s: your report {id} stays in the outbox and is recorded once teamd is up; nothing more to do",
-                    self.wait.as_secs()
+                    "no verdict for report {id}: {error}; `team report show {task} {id}` says whether teamd kept it, and when it did not, send the report again",
+                    id = report.id,
+                    task = report.task,
                 ),
-                false,
+                true,
             ),
-            Err(error) => text(&format!("refused: {error}"), true),
         }
     }
 
-    fn write(&self, body: Body) -> Result<String, Error> {
-        std::fs::create_dir_all(&self.outbox)
-            .map_err(|error| stream_failed(FileAction::CreateDirectory, &self.outbox, &error))?;
+    fn report(&self, body: Body) -> Report {
         let now = SystemTime::now();
         let at = Ts::at(now);
-        let id = report_id(&at, random(now));
-        let report = Report {
-            id: id.clone(),
+        Report {
+            id: report_id(&at, random(now)),
             task: self.task.to_string(),
             session: self.session.clone(),
             session_id: self.session_id.clone(),
             body,
             at: at.to_string(),
-        };
-        let mut bytes = serde_json::to_vec(&report).map_err(|cause| {
-            Error::bug(Reason::ReportUnreadable {
-                path: report_path(&self.outbox, &id),
-                problem: cause.to_string(),
-            })
-        })?;
-        bytes.push(b'\n');
-        self.platform
-            .replace_atomically(&report_path(&self.outbox, &id), &bytes)?;
-        Ok(id)
+        }
     }
 
-    fn verdict(&self, id: &str) -> Result<Option<Verdict>, Error> {
-        let path = verdict_path(&self.outbox, id);
-        let until = Instant::now() + self.wait;
-        loop {
-            if let Some(bytes) = self.platform.read(&path)? {
-                return serde_json::from_slice(&bytes).map(Some).map_err(|cause| {
-                    Error::unavailable(Reason::ReportUnreadable {
-                        path: path.clone(),
-                        problem: cause.to_string(),
-                    })
-                });
-            }
-            let left = until.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return Ok(None);
-            }
-            std::thread::sleep(left.min(POLL));
-        }
+    fn send(&self, report: &Report) -> Result<Verdict, Error> {
+        Client::connect(&self.platform.runtime_dir(), &self.platform.team_home()?)?.report(report)
     }
 }
 
@@ -214,20 +176,16 @@ fn stream_failed(action: FileAction, path: impl Into<PathBuf>, error: &std::io::
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
-    use team_platform::fake::FakePlatform;
+    use team_platform::fake::{FakePlatform, Operation};
 
     use super::*;
 
-    fn exchange(platform: &FakePlatform, outbox: &Path, lines: &[Value]) -> Vec<Value> {
+    fn exchange(platform: &FakePlatform, lines: &[Value]) -> Vec<Value> {
         let server = Server {
             platform,
             task: TaskId::new("T4").expect("task"),
             session: "T4-builder-02".to_owned(),
             session_id: None,
-            outbox: outbox.to_path_buf(),
-            wait: Duration::ZERO,
         };
         let mut input: Vec<u8> = Vec::new();
         for line in lines {
@@ -245,72 +203,10 @@ mod tests {
             .collect()
     }
 
-    fn files(dir: &Path) -> Vec<String> {
-        let mut names: Vec<String> = std::fs::read_dir(dir)
-            .map(|entries| {
-                entries
-                    .map(|entry| {
-                        entry
-                            .expect("entry")
-                            .file_name()
-                            .to_string_lossy()
-                            .into_owned()
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        names.sort();
-        names
-    }
-
     #[test]
-    fn a_report_no_verdict_answers_in_the_wait_stays_in_the_outbox() {
+    fn arguments_no_report_kind_takes_are_refused_and_sent_nowhere() {
         let root = tempfile::tempdir().expect("tempdir");
         let platform = FakePlatform::new(root.path()).expect("platform");
-        let outbox = root.path().join("worktree/.scratch/task/outbox");
-
-        let answers = exchange(
-            &platform,
-            &outbox,
-            &[
-                json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {
-                    "name": "report",
-                    "arguments": {"kind": "paused", "fields": {"why": "the base moved"}},
-                }}),
-            ],
-        );
-
-        let names = files(&outbox);
-        assert_eq!(names.len(), 1, "{names:?}");
-        let id = names[0].strip_suffix(".json").expect("a report file");
-        assert_eq!(
-            answers[0],
-            json!({"jsonrpc": "2.0", "id": 3, "result": {
-                "content": [{"type": "text", "text": format!("teamd has not answered in 0s: your report {id} stays in the outbox and is recorded once teamd is up; nothing more to do")}],
-                "isError": false,
-            }})
-        );
-        let report: Value =
-            serde_json::from_slice(&std::fs::read(outbox.join(&names[0])).expect("report"))
-                .expect("JSON");
-        assert_eq!(
-            report,
-            json!({
-                "id": id,
-                "task": "T4",
-                "session": "T4-builder-02",
-                "kind": "paused",
-                "fields": {"why": "the base moved"},
-                "at": report["at"],
-            })
-        );
-    }
-
-    #[test]
-    fn arguments_no_report_kind_takes_are_refused_and_write_nothing() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let platform = FakePlatform::new(root.path()).expect("platform");
-        let outbox = root.path().join("outbox");
         let call = |arguments: Value| {
             json!({"jsonrpc": "2.0", "id": "c", "method": "tools/call",
                 "params": {"name": "report", "arguments": arguments}})
@@ -318,7 +214,6 @@ mod tests {
 
         let answers = exchange(
             &platform,
-            &outbox,
             &[
                 call(json!({"kind": "paused", "fields": {"why": "x", "more": 1}})),
                 call(json!({"kind": "shrug", "fields": {}})),
@@ -326,7 +221,14 @@ mod tests {
             ],
         );
 
-        assert_eq!(files(&outbox), Vec::<String>::new());
+        assert!(
+            !platform
+                .operations()
+                .iter()
+                .any(|operation| matches!(operation, Operation::RuntimeDir | Operation::TeamHome)),
+            "{:?}",
+            platform.operations()
+        );
         for answer in &answers[..3] {
             let said = answer["result"]["content"][0]["text"]
                 .as_str()
@@ -343,7 +245,6 @@ mod tests {
 
         let answers = exchange(
             &platform,
-            &root.path().join("outbox"),
             &[
                 json!({"jsonrpc": "2.0", "id": 0, "method": "initialize",
                     "params": {"protocolVersion": "2025-03-26", "capabilities": {}}}),

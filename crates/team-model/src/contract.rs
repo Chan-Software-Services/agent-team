@@ -210,7 +210,7 @@ pub const REPORT_ID_FIELD: (&str, FieldType) = ("report_id", FieldType::String);
 
 const REPORT_ID_WRITER: &[(&str, &str)] = &[(REPORT_ID_FIELD.0, "teamd")];
 
-pub const REPORT_ID_ABOUT: &str = "report_id, on each kind a worker's report appends, is the id of the report teamd appended it from (team mcp's report tool, through the session's outbox) and the key it appended it under, so a report is logged once whatever restart comes between; teamd alone writes it, from step 3.";
+pub const REPORT_ID_ABOUT: &str = "report_id, on each kind a worker's report appends, is the id of the report teamd appended it from (team mcp's report tool, over teamd's socket) and the key it appended it under, so a report is logged once whatever restart comes between; teamd alone writes it, from step 3.";
 
 pub const APPENDED_FIELDS_REFUSAL: &str = "v and prev are written by the Rust append, not given";
 

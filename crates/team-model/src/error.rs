@@ -163,6 +163,12 @@ pub enum Reason {
         path: PathBuf,
         problem: String,
     },
+    ReportFromNoLaunch(Option<u32>),
+    ReportIdUnsafe(String),
+    ReportIdTaken {
+        task: String,
+        id: String,
+    },
     NoLiveProcess(String),
     SendFailed {
         socket: PathBuf,
@@ -299,6 +305,9 @@ impl Reason {
             Reason::NoSuchSession(..) => "no_such_session",
             Reason::NoSuchReport { .. } => "no_such_report",
             Reason::ReportUnreadable { .. } => "report_unreadable",
+            Reason::ReportFromNoLaunch(..) => "report_from_no_launch",
+            Reason::ReportIdUnsafe(..) => "report_id_unsafe",
+            Reason::ReportIdTaken { .. } => "report_id_taken",
             Reason::NoLiveProcess(..) => "no_live_process",
             Reason::SendFailed { .. } => "send_failed",
             Reason::SessionListNotJson { .. } => "session_list_not_json",
@@ -589,11 +598,23 @@ impl fmt::Display for Reason {
                 write!(formatter, "{} does not read: {problem}", path.display())
             }
             Reason::NoSuchReport { task, id } => {
+                write!(formatter, "teamd has judged no report {id} of {task}")
+            }
+            Reason::ReportFromNoLaunch(pid) => {
+                let pid = pid.map_or_else(|| "unknown".to_owned(), |pid| pid.to_string());
                 write!(
                     formatter,
-                    "no outbox of {task}'s sessions holds the report {id}"
+                    "the report's sender (pid {pid}) runs in no launch's process tree, so teamd takes no report from it"
                 )
             }
+            Reason::ReportIdUnsafe(id) => write!(
+                formatter,
+                "{id:?} is no report id, which is letters, digits, '-', '_' and '.', not starting with '.'"
+            ),
+            Reason::ReportIdTaken { task, id } => write!(
+                formatter,
+                "{task}'s report {id} is another report, so this one is not taken under its id"
+            ),
             Reason::NoLiveProcess(name) => {
                 write!(formatter, "{name} has no live process to send to")
             }
@@ -1081,14 +1102,33 @@ mod tests {
                     task: "T7".to_owned(),
                     id: "20261202T213300Z-0a1b2c".to_owned(),
                 },
-                "no outbox of T7's sessions holds the report 20261202T213300Z-0a1b2c",
+                "teamd has judged no report 20261202T213300Z-0a1b2c of T7",
             ),
             (
                 Reason::ReportUnreadable {
-                    path: PathBuf::from("/w/.scratch/task/outbox/r.json"),
+                    path: PathBuf::from("/h/tasks/T7/reports/r.json"),
                     problem: "expected value at line 1 column 1".to_owned(),
                 },
-                "/w/.scratch/task/outbox/r.json does not read: expected value at line 1 column 1",
+                "/h/tasks/T7/reports/r.json does not read: expected value at line 1 column 1",
+            ),
+            (
+                Reason::ReportFromNoLaunch(Some(4242)),
+                "the report's sender (pid 4242) runs in no launch's process tree, so teamd takes no report from it",
+            ),
+            (
+                Reason::ReportFromNoLaunch(None),
+                "the report's sender (pid unknown) runs in no launch's process tree, so teamd takes no report from it",
+            ),
+            (
+                Reason::ReportIdUnsafe("../x".to_owned()),
+                "\"../x\" is no report id, which is letters, digits, '-', '_' and '.', not starting with '.'",
+            ),
+            (
+                Reason::ReportIdTaken {
+                    task: "T7".to_owned(),
+                    id: "20261202T213300Z-0a1b2c".to_owned(),
+                },
+                "T7's report 20261202T213300Z-0a1b2c is another report, so this one is not taken under its id",
             ),
             (
                 Reason::NoLiveProcess("T7-builder".to_owned()),

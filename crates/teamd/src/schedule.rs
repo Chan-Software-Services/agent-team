@@ -252,14 +252,14 @@ impl Notices {
                 continue;
             }
             let gone = Settle::Failed(format!(
-                "the report {} is gone from every outbox",
+                "the report {} is gone from the reports teamd keeps",
                 claim.key.key
             ));
             let written = effects::settle(&mut effects, &claim.task, &claim.key, &gone, &ts)
                 .and_then(&mut *append);
             match written {
                 Ok(()) => lines.push(format!(
-                    "notice: {} report {} was claimed before teamd started and is gone from every outbox: settled failed",
+                    "notice: {} report {} was claimed before teamd started and is gone from the reports teamd keeps: settled failed",
                     claim.task, claim.key.key
                 )),
                 Err(error) => {

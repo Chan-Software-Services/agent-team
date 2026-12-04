@@ -58,7 +58,14 @@ fn the_verbs_are_steps_three_five_by_their_wire_names() {
     let names: Vec<&str> = Verb::ALL.iter().map(|verb| verb.name()).collect();
     assert_eq!(
         names,
-        ["hello", "append", "status", "sessions", "report_show"]
+        [
+            "hello",
+            "append",
+            "status",
+            "sessions",
+            "report_show",
+            "report"
+        ]
     );
 }
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
-# A session's report, end to end: team mcp writes it into the session's outbox, the test's teamd
-# serve appends its events and writes its verdict, and each simple kind's events and refusals are the
-# fixture's: its events, or its refused problems.
+# A session's report, end to end: team mcp sends it over the test's teamd serve's socket, which takes
+# it as its sender's launch's, appends its events and keeps it beside its verdict under the team
+# home, and each simple kind's events and refusals are the fixture's: its events, or its refused
+# problems.
 
 load helpers/common
 
@@ -55,36 +56,20 @@ launched() {
       toolkits: [], project: "proj", branch: "feat/T7-x", machine: "m"}' >>"$TEAM_HOME/ledger.jsonl"
 }
 
-# The outbox of the launch of <role>: outbox <role>
-outbox() {
-  if [[ $1 == ops ]]; then echo "$WORKTREES/ops/.scratch/task/outbox"; else echo "$WORKTREES/proj/.scratch/task/outbox"; fi
-}
-
 # The 8 hex of the launch of <role>: session_of <role>
 session_of() {
   if [[ $1 == ops ]]; then echo o0000001; else echo b0000001; fi
 }
 
 # Sends one report as the launch of <role> through team mcp on stdin, the test's teamd serve
-# running, and leaves team mcp's answer to the tools/call in ANSWER and the verdict in VERDICT:
-# send <role> <arguments JSON>
+# running, and leaves team mcp's answer to the tools/call in ANSWER, the report's id in id and its
+# verdict in VERDICT (mcp_report): send <role> <arguments JSON>
 send() {
-  local role=$1 arguments=$2 box
-  box=$(outbox "$role")
-  "$TEAM_CLI" status >/dev/null
-  run -0 --separate-stderr env CLAUDE_CODE_SESSION_ID="$(session_of "$role")-0000-4000-8000-000000000000" \
-    "$TEAM_CLI" mcp --task T7 --session "T7-$role" --outbox "$box" < <(
-      echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"bats","version":"1"}}}'
-      echo '{"jsonrpc":"2.0","method":"notifications/initialized"}'
-      jq -cn --argjson arguments "$arguments" '{jsonrpc: "2.0", id: 2, method: "tools/call", params: {name: "report", arguments: $arguments}}'
-    )
-  assert_equal "${#lines[@]}" 2
-  ANSWER=${lines[1]}
-  VERDICT=$(cat "$box"/*.verdict.json)
+  mcp_report T7 "$(session_of "$1")" "T7-$1" "$2"
 }
 
 @test "each simple kind's report appends the fixture's events, or gives its refusals" {
-  local fixture name arguments role before expected
+  local fixture name arguments role before expected id
   for fixture in "$FIXTURES"/*.json; do
     name=$(basename "$fixture" .json)
     arguments=$(jq -c '{kind, fields}' "$fixture")
@@ -104,15 +89,13 @@ send() {
       assert_equal "$name: $(jq -cS 'del(.ts, .v, .prev, .report_id)' <(tail -n +"$(($(wc -l <<<"$before") + 1))" "$TEAM_HOME/ledger.jsonl") | jq -cs .)" \
         "$name: $expected"
     fi
-    rm "$(outbox "$role")"/*.json
   done
 }
 
 @test "a report sent through team mcp lands in the ledger keyed by its id, and its verdict reads recorded" {
-  local id box
-  box=$(outbox builder)
+  local id
   send builder '{"kind":"failed","fields":{"why":"the toolchain will not install"}}'
-  id=$(jq -r .id <<<"$VERDICT")
+  assert_equal "$(jq -r .id <<<"$VERDICT")" "$id"
   assert_equal "$(jq -r .result.content[0].text <<<"$ANSWER")" \
     'recorded: {"task":"T7","event":"failed","reason":"the toolchain will not install"}'
   assert_equal "$(jq -r .result.isError <<<"$ANSWER")" false
@@ -121,7 +104,7 @@ send() {
 {"event":"failed","reason":"the toolchain will not install","task":"T7"}'
   assert_equal "$(jq -c '[.outcome, .pending, .problems, .next]' <<<"$VERDICT")" \
     "[\"recorded\",[],[],\"team-next T7 --report $id\"]"
-  assert_equal "$(jq -cS '{id, task, session, session_id, kind, fields}' "$box/$id.json")" \
+  assert_equal "$(jq -cS '{id, task, session, session_id, kind, fields}' "$TEAM_HOME/tasks/T7/reports/$id.json")" \
     "{\"fields\":{\"why\":\"the toolchain will not install\"},\"id\":\"$id\",\"kind\":\"failed\",\"session\":\"T7-builder\",\"session_id\":\"b0000001-0000-4000-8000-000000000000\",\"task\":\"T7\"}"
   run -0 "$TEAM_CLI" report show T7 "$id" --json
   assert_equal "$(jq -c '[.report.id, .verdict.outcome]' <<<"$output")" "[\"$id\",\"recorded\"]"

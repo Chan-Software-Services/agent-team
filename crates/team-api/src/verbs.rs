@@ -2,6 +2,7 @@ use std::fmt;
 
 use team_model::authority::Verb;
 use team_model::ids::TaskId;
+use team_model::report::is_report_id;
 
 pub const EVENTS_PATH: &str = "/v1/events";
 
@@ -9,6 +10,7 @@ const HELLO: &str = "/v1/hello";
 const APPEND: &str = "/v1/ledger/append";
 const STATUS: &str = "/v1/status";
 const SESSIONS: &str = "/v1/sessions";
+const REPORT: &str = "/v1/reports";
 const REPORTS: &str = "/v1/reports/";
 const REPORT_SHOW: &str = "/v1/reports/{task}/{id}";
 
@@ -20,6 +22,7 @@ pub fn route(verb: Verb) -> (Method, &'static str) {
         Verb::Status => (Method::Get, STATUS),
         Verb::Sessions => (Method::Get, SESSIONS),
         Verb::ReportShow => (Method::Get, REPORT_SHOW),
+        Verb::Report => (Method::Post, REPORT),
     }
 }
 
@@ -59,6 +62,7 @@ pub enum Target {
     Status,
     Sessions,
     ReportShow { task: TaskId, id: String },
+    Report,
 }
 
 impl Target {
@@ -70,6 +74,7 @@ impl Target {
             Target::Status => Verb::Status,
             Target::Sessions => Verb::Sessions,
             Target::ReportShow { .. } => Verb::ReportShow,
+            Target::Report => Verb::Report,
         }
     }
 
@@ -86,6 +91,7 @@ impl Target {
             Target::Status => STATUS.to_owned(),
             Target::Sessions => SESSIONS.to_owned(),
             Target::ReportShow { task, id } => format!("{REPORTS}{task}/{id}"),
+            Target::Report => REPORT.to_owned(),
         }
     }
 
@@ -96,6 +102,7 @@ impl Target {
             APPEND => Target::Append,
             STATUS => Target::Status,
             SESSIONS => Target::Sessions,
+            REPORT => Target::Report,
             other => report(other)?,
         };
         (target.method() == method).then_some(target)
@@ -105,16 +112,8 @@ impl Target {
 fn report(path: &str) -> Option<Target> {
     let (task, id) = path.strip_prefix(REPORTS)?.split_once('/')?;
     let task = TaskId::new(task).ok()?;
-    report_id(id).then(|| Target::ReportShow {
+    is_report_id(id).then(|| Target::ReportShow {
         task,
         id: id.to_owned(),
     })
-}
-
-fn report_id(id: &str) -> bool {
-    !id.is_empty()
-        && !id.starts_with('.')
-        && id
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
 }

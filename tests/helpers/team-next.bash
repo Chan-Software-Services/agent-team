@@ -506,38 +506,22 @@ EOF
 }
 
 # report <sender> <arguments JSON>: one report from T7's last launch of <sender>, a session's 8 hex
-# or a role, or <role>:<NN> for that ticket's, sent through team mcp into that launch's worktree's
-# outbox, the test's teamd serve running, as the session's report tool sends it; leaves the
+# or a role, or <role>:<NN> for that ticket's, sent through team mcp over the socket of the test's
+# teamd serve as that launch (mcp_report), as the session's report tool sends it; leaves the
 # report's id in id and its verdict in VERDICT, for team-next T7 --report "$id".
 report() {
-  local launch box before
+  local launch
   launch=$(jq -c --arg s "$1" 'select(.task == "T7" and .event == "launch")
     | select(.session == $s or .role == $s or "\(.role):\(.ticket)" == $s)' "$TEAM_HOME/ledger.jsonl" | tail -n 1)
   [[ -n $launch ]] || {
     echo "report: T7 has no launch of $1" >&2
     return 1
   }
-  box=$(jq -r .worktree <<<"$launch")/.scratch/task/outbox
-  mkdir -p "$box"
-  before=$(cd "$box" && ls)
   # teamd reads the ledger at its start and then only at its own appends, so a test's event lines
   # since its last report reach it through a fresh start.
   [[ $(cksum <"$TEAM_HOME/ledger.jsonl") == "${REPORT_LEDGER-}" ]] || teamd_test_stop
-  "$TEAM_CLI" status >/dev/null
-  run -0 --separate-stderr env CLAUDE_CODE_SESSION_ID="$(jq -r .session <<<"$launch")-0000-4000-8000-000000000000" \
-    "$TEAM_CLI" mcp --task T7 --session "T7-$(jq -r .role <<<"$launch")" --outbox "$box" < <(
-      echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"bats","version":"1"}}}'
-      echo '{"jsonrpc":"2.0","method":"notifications/initialized"}'
-      jq -cn --argjson arguments "$2" '{jsonrpc: "2.0", id: 2, method: "tools/call", params: {name: "report", arguments: $arguments}}'
-    )
-  assert_equal "${#lines[@]}" 2
-  id=$(cd "$box" && comm -13 <(echo "$before") <(ls) | sed -n 's/\.verdict\.json$//p')
-  [[ $id =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || {
-    echo "report: no one new verdict in $box: $id" >&2
-    return 1
-  }
-  # shellcheck disable=SC2034 # read by the tests
-  VERDICT=$(cat "$box/$id.verdict.json")
+  mcp_report T7 "$(jq -r .session <<<"$launch")" \
+    "$(jq -r '"T7-\(.role)" + (if (.ticket // "") != "" then "-\(.ticket)" else "" end)' <<<"$launch")" "$2"
   REPORT_LEDGER=$(cksum <"$TEAM_HOME/ledger.jsonl")
 }
 

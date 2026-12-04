@@ -83,18 +83,23 @@ pub struct Listed {
 
 impl Listed {
     fn is_session(&self, session: &str) -> bool {
-        !session.is_empty()
-            && (self.listing.id.as_deref() == Some(session)
-                || self
-                    .listing
-                    .session_id
-                    .as_deref()
-                    .is_some_and(|long| long.starts_with(session)))
+        listing_is(&self.listing, session)
     }
 
     fn is_named(&self, name: &str) -> bool {
         self.listing.name.as_deref() == Some(name)
     }
+}
+
+/// Whether `listing` is the session whose id is `session`: its id, or the start of its full id.
+#[must_use]
+pub fn listing_is(listing: &SessionListing, session: &str) -> bool {
+    !session.is_empty()
+        && (listing.id.as_deref() == Some(session)
+            || listing
+                .session_id
+                .as_deref()
+                .is_some_and(|long| long.starts_with(session)))
 }
 
 pub fn observe(harness: &dyn Harness) -> Result<Vec<Listed>, Error> {

@@ -611,7 +611,7 @@ fn a_claim_a_crash_left_standing_is_sent_again_at_start() {
     assert_eq!(gone_settle["outcome"], "failed");
     assert_eq!(
         gone_settle["detail"],
-        format!("the report {gone} is gone from every outbox")
+        format!("the report {gone} is gone from the reports teamd keeps")
     );
     assert!(lines.iter().any(|line| line.contains(gone)), "{lines:?}");
     assert!(

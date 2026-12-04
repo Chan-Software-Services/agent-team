@@ -2,6 +2,7 @@ use schemars::consts::meta_schemas::DRAFT2020_12;
 use schemars::generate::{SchemaGenerator, SchemaSettings};
 use serde_json::{Map, Value};
 use team_model::authority::Verb;
+use team_model::report::{Report, Verdict};
 
 use crate::verbs::route;
 use crate::wire::{
@@ -67,6 +68,10 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
         Verb::ReportShow => (
             None,
             Some(generator.subschema_for::<ReportShowAnswer>().to_value()),
+        ),
+        Verb::Report => (
+            Some(generator.subschema_for::<Report>().to_value()),
+            Some(generator.subschema_for::<Verdict>().to_value()),
         ),
     }
 }

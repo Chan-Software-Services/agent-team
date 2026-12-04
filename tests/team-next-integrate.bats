@@ -257,7 +257,7 @@ worktree-returned"
   assert_equal "$(tail -n 1 <<<"$output")" "nothing to launch: 03 running in session c0000002"
   built 03 three.txt >/dev/null
   h3=$(tip_merged 03)
-  # 03's builder is still busy, so its worktree, and the report in its outbox, are kept.
+  # 03's builder is still busy, so its worktree is kept.
   jq -cn '[{id: "c0000002", sessionId: "c0000002-0000", name: "T7-builder-03", kind: "background", status: "busy", state: "working"}]' \
     >"$STUB_FIXTURES/agents"
   sends builder:03 ticket-done ticket=03 commits="[\"$h3\"]" "line=three"
@@ -273,14 +273,16 @@ launched T7-builder c0000003"
 already logged done role=builder session=c0000002"
   [[ $(tail -n 1 <<<"$output") =~ ^"already handed off: T7-builder c0000003 was launched at "[0-9T:-]+Z" on brief-deliver"$ ]]
 
-  # Idle now: the rerun returns the worktree, and the report in its outbox goes with it.
+  # Idle now: the rerun returns the worktree, and the report stays where teamd keeps it, under the
+  # team home; a report teamd never judged is refused.
   jq -cn '[{id: "c0000002", sessionId: "c0000002-0000", name: "T7-builder-03", kind: "background", status: "idle", state: "blocked"}]' \
     >"$STUB_FIXTURES/agents"
   run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_contains "$output" "returned $HOME/slots/proj/3 for ticket 03"
   [[ ! -e $HOME/slots/proj/3 ]]
-  run_bin -1 --separate-stderr team-next T7 --report "$id"
-  assert_equal "$stderr" "no outbox of T7's sessions holds the report $id"
+  [[ -f $TEAM_HOME/tasks/T7/reports/$id.verdict.json ]]
+  run_bin -1 --separate-stderr team-next T7 --report nosuch
+  assert_equal "$stderr" "teamd has judged no report nosuch of T7"
   assert_equal "$(bg_calls | wc -l)" 3
   run_bin -0 team-log --check
 }

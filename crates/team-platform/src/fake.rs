@@ -77,6 +77,9 @@ pub enum Operation {
         path: PathBuf,
     },
     Peer,
+    Ancestry {
+        pid: u32,
+    },
     Spawn {
         spec: ProcessSpec,
     },
@@ -109,6 +112,7 @@ struct Tables {
     processes: Vec<(u32, ProcessSpec)>,
     scripted: BTreeMap<PathBuf, i32>,
     peer: Option<Peer>,
+    parents: BTreeMap<u32, u32>,
     next_pid: u32,
     read_tail_fails_after_append: bool,
 }
@@ -184,6 +188,12 @@ impl FakePlatform {
 
     pub fn set_peer(&self, peer: Option<Peer>) {
         self.tables().peer = peer;
+    }
+
+    /// Gives `pid` the parent `parent` in every ancestry walk; a pid this sets
+    /// no parent for has the one the OS's process table gives.
+    pub fn set_parent(&self, pid: u32, parent: u32) {
+        self.tables().parents.insert(pid, parent);
     }
 
     pub fn fail_next_read_tail_after_append(&self) {
@@ -475,6 +485,15 @@ impl Platform for FakePlatform {
             Some(peer) => Ok(peer),
             None => socket::peer(stream),
         }
+    }
+
+    fn ancestry(&self, pid: u32) -> Result<Vec<u32>, Error> {
+        self.record(Operation::Ancestry { pid });
+        let parents = self.tables().parents.clone();
+        process::walk(pid, |at| match parents.get(&at) {
+            Some(parent) => Ok(Some(*parent)),
+            None => process::parent_of(at),
+        })
     }
 
     fn spawn(&self, spec: &ProcessSpec) -> Result<Child, Error> {

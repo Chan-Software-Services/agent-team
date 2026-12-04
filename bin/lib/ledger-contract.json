@@ -12,7 +12,7 @@
     "Lines from strict_from on must meet their kind's fields; earlier lines are legacy and only need ts, task and event.",
     "Legacy lines keep shapes no kind has now: closes by hand with no lists, and plan-ready, which is not a kind, since a planner's report is done and a plan put to Daniel is asked.",
     "Every line appended by teamd ledger append carries v, its schema version (1), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, and one written after the first chained line is named by team-log --check as written outside the Rust append.",
-    "report_id, on each kind a worker's report appends, is the id of the report teamd appended it from (team mcp's report tool, through the session's outbox) and the key it appended it under, so a report is logged once whatever restart comes between; teamd alone writes it, from step 3.",
+    "report_id, on each kind a worker's report appends, is the id of the report teamd appended it from (team mcp's report tool, over teamd's socket) and the key it appended it under, so a report is logged once whatever restart comes between; teamd alone writes it, from step 3.",
     "Applied by teamd ledger append and ledger check, which ledger_append in bin/lib/team.sh, team-ask and team-log call, read by bin/lib/ledger.jq's readers and printed by team-log --help."
   ],
   "strict_from": "2026-10-23T00:00:00Z",

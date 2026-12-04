@@ -471,6 +471,49 @@ teamd_test_stop() {
   return 1
 }
 
+# as_launch <session> <command>...: runs <command> as a process of the launch of <session> (its 8
+# hex), under the shell that calls it, which the test's teamd serve lists for the while as that
+# launch's Claude process (tests/helpers/teamd-bin/claude), its session id
+# <session>-0000-4000-8000-000000000000, as CLAUDE_CODE_SESSION_ID says too: so teamd takes a report
+# the command's team mcp sends over its socket as that launch's. Run it under run, whose subshell is
+# a new process each time, so no listing teamd cached names it for another launch:
+# run [-N] as_launch <session> <command>...
+as_launch() {
+  local list=$BATS_TEST_TMPDIR/teamd-sessions.json session=$1 status=0
+  jq -cn --arg s "$session" --argjson pid "$BASHPID" \
+    '[{id: $s, sessionId: "\($s)-0000-4000-8000-000000000000", pid: $pid, kind: "background", status: "busy", state: "working"}]' \
+    >"$list.next"
+  mv "$list.next" "$list"
+  CLAUDE_CODE_SESSION_ID=$session-0000-4000-8000-000000000000 "${@:2}" || status=$?
+  rm -f "$list"
+  return "$status"
+}
+
+# mcp_report <task> <session> <name> <arguments JSON>: one report tool call as the launch of
+# <session> (as_launch) named <name>, through team mcp on stdin to the test's teamd serve, which it
+# starts when none runs; leaves team mcp's answer in ANSWER, the id of the report teamd kept in id,
+# and its verdict, as teamd keeps it under the team home, in VERDICT.
+mcp_report() {
+  local reports=$TEAM_HOME/tasks/$1/reports before
+  before=$(ls "$reports" 2>/dev/null || true)
+  "$TEAM_CLI" status >/dev/null
+  run -0 --separate-stderr as_launch "$2" "$TEAM_CLI" mcp --task "$1" --session "$3" < <(
+    echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"bats","version":"1"}}}'
+    echo '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+    jq -cn --argjson arguments "$4" '{jsonrpc: "2.0", id: 2, method: "tools/call", params: {name: "report", arguments: $arguments}}'
+  )
+  # shellcheck disable=SC2154 # lines is bats' run's
+  assert_equal "${#lines[@]}" 2
+  ANSWER=${lines[1]}
+  id=$(comm -13 <(echo "$before") <(ls "$reports") | sed -n 's/\.verdict\.json$//p')
+  [[ $id =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || {
+    echo "mcp_report: not one new verdict in $reports: $id; team mcp answered $ANSWER" >&2
+    return 1
+  }
+  # shellcheck disable=SC2034 # VERDICT is the caller's
+  VERDICT=$(<"$reports/$id.verdict.json")
+}
+
 # teamd_test_instance: the path of the instance lock of TEAM_HOME's teamd serve, under HOME's
 # state directory, named by the first 12 hex of the sha256 of the home's resolved path; a failure
 # when the home cannot be resolved.

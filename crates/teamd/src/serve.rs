@@ -169,13 +169,6 @@ async fn listen(
     }
     let (scheduled, schedule) = watch::channel(schedule_status(scheduler.as_ref()));
     let (stop, stopping) = watch::channel(false);
-    let outboxes = tokio::spawn(reports::watch_outboxes(
-        Arc::clone(&platform),
-        serving.code.clone(),
-        jobs.clone(),
-        snapshot.clone(),
-        stopping.clone(),
-    ));
     let shared = Arc::new(Shared {
         platform,
         identity,
@@ -185,6 +178,8 @@ async fn listen(
         activity: Activity::new(Instant::now()),
         observe: api::observe_harness(),
         poll: tokio::sync::Mutex::new(Poll::new()),
+        code: serving.code.clone(),
+        intake: tokio::sync::Mutex::new(()),
     });
     let notifying = tokio::spawn(reports::send_notices(
         Arc::clone(&shared),
@@ -233,9 +228,6 @@ async fn listen(
     drop(listener);
     remove_socket(&socket);
     stop.send_replace(true);
-    if let Err(error) = outboxes.await {
-        tracing::warn!("the outbox watch ended badly: {error}");
-    }
     if let Err(error) = notifying.await {
         tracing::warn!("the notices to the coordinator ended badly: {error}");
     }

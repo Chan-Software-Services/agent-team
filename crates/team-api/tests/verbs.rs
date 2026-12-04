@@ -18,6 +18,7 @@ fn every_target() -> Vec<Target> {
         Target::Status,
         Target::Sessions,
         report(),
+        Target::Report,
     ]
 }
 
@@ -39,6 +40,7 @@ fn each_verb_has_the_specs_method_and_path() {
                 Method::Get,
                 "/v1/reports/T12/r-20261202-1"
             ),
+            (Verb::Report, Method::Post, "/v1/reports"),
         ]
         .map(|(verb, method, path)| (verb, method, path.to_owned()))
     );
@@ -69,6 +71,9 @@ fn a_route_under_another_method_or_path_is_none() {
         (Method::Get, "/v1/ledger/append"),
         (Method::Get, "/v2/status"),
         (Method::Get, "/v1/status/"),
+        (Method::Get, "/v1/reports"),
+        (Method::Post, "/v1/reports/"),
+        (Method::Post, "/v1/reports/T12/r-1"),
         (Method::Get, "/v1/reports/T12"),
         (Method::Get, "/v1/reports/T12/"),
         (Method::Get, "/v1/reports/T12/a/b"),

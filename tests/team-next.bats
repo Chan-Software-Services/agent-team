@@ -300,14 +300,12 @@ launched T7-builder c0000001"
   sends builder ticket-done ticket=01 'commits=["nosha"]' "line=done"
   assert_equal "$(jq -r .outcome <<<"$VERDICT")" refused
   refused "report $id was refused, so nothing is handed on: $(jq -r '.problems | join("; ")' <<<"$VERDICT")" T7 --report "$id"
-  # A report teamd has not answered yet, here one in the outbox of a stowed session, which teamd
-  # does not watch: try again once its notice comes.
+  # A report teamd kept but has not judged yet, as when it stopped between keeping the report and
+  # its verdict: try again once its notice comes.
   local before
-  event stowed '{machine: "home-pc", worktrees: [], roles: ["builder"], sessions: ["builder"], cause: "level"}'
-  teamd_test_stop
-  before=$(state)
   jq -cn '{id: "early", task: "T7", session: "T7-builder", kind: "paused", fields: {why: "stowed"}, at: "2026-11-01T10:00:00Z"}' \
-    >"$wt/.scratch/task/outbox/early.json"
+    >"$TEAM_HOME/tasks/T7/reports/early.json"
+  before=$(state)
   run_bin -75 team-next T7 --report early
   assert_equal "$output" "teamd has not handled report early yet: run team-next T7 --report early again once its notice comes"
   assert_equal "$(state)" "$before"

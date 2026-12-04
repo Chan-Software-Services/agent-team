@@ -5,7 +5,7 @@ mod common;
 use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
-use team_core::reports::outbox::{self, Handling, Review, reviewed};
+use team_core::reports::intake::{self, Caller, Handling, Review, reviewed};
 use team_core::reports::reviewer::{Facts, verdict};
 use team_core::reports::{Sender, events};
 use team_model::ids::TaskId;
@@ -363,15 +363,20 @@ fn an_empty_or_multi_line_memory_is_refused() {
 }
 
 #[test]
-fn the_outbox_hands_a_verdict_on_with_its_launch_and_its_review_reads_pending() {
-    let bytes = serde_json::to_vec(&json!({
+fn intake_hands_a_verdict_on_with_its_launch_and_its_review_reads_pending() {
+    let sent = serde_json::from_value(json!({
         "id": "r1", "task": "T7", "session": "T7-reviewer", "kind": "verdict",
         "fields": clean("pass", "abc1234"), "at": "2026-12-04T00:00:00Z"
     }))
     .unwrap();
-    let Handling::Review(held) = common::with_context(|context| {
-        outbox::handle(context, "r1", &bytes, "/w/r0000001", &[reviewer()])
-    }) else {
+    let known = [reviewer()];
+    let caller = Caller {
+        launch: &known[0],
+        session_id: None,
+    };
+    let Handling::Review(held) =
+        common::with_context(|context| intake::handle(context, &sent, &caller, &known))
+    else {
         panic!("a verdict is handed on");
     };
     let Review {

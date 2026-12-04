@@ -50,15 +50,13 @@ enum Group {
     Report(ReportCommand),
     #[command(
         about = "Serve the team's messaging MCP server over stdio for one session",
-        after_long_help = "Reads MCP requests on stdin, one JSON-RPC message a line, and each report's verdict <id>.verdict.json from --outbox, waiting at most 30 seconds for it.\nWrites MCP answers on stdout, and each report as <id>.json into --outbox by a temporary file and a rename, with the session id CLAUDE_CODE_SESSION_ID names when it is set.\nRefuses a report's arguments that no report kind takes, writing nothing; a verdict teamd has not written in 30 seconds leaves the report in the outbox for teamd's next start."
+        after_long_help = "Reads MCP requests on stdin, one JSON-RPC message a line.\nWrites MCP answers on stdout, and sends each report to teamd over its socket, with the session id CLAUDE_CODE_SESSION_ID names when it is set and not empty; teamd takes the report as the launch whose Claude process the sender runs under, and answers its verdict.\nRefuses a report's arguments that no report kind takes, sending nothing; when teamd gives no verdict, the answer names the report's id for team report show."
     )]
     Mcp {
         #[arg(long, value_name = "TASK", help = "The task, as T<n>")]
         task: String,
         #[arg(long, value_name = "NAME", help = "The session's name")]
         session: String,
-        #[arg(long, value_name = "DIR", help = "The session's outbox directory")]
-        outbox: PathBuf,
     },
 }
 
@@ -66,7 +64,7 @@ enum Group {
 enum ReportCommand {
     #[command(
         about = "Print one report",
-        after_long_help = "Reads teamd's report_show answer: the report from the outbox of one of the task's sessions, and its verdict when teamd has written one.\nWrites nothing but stdout.\nRefuses a report no outbox of the task holds, and exits 75 when no teamd serves the team home."
+        after_long_help = "Reads teamd's report_show answer: the report as teamd keeps it under the team home, and its verdict when teamd has judged it.\nWrites nothing but stdout.\nRefuses a report teamd does not keep, and exits 75 when no teamd serves the team home."
     )]
     Show {
         #[arg(value_name = "TASK", help = "The task, as T<n>")]
@@ -154,19 +152,15 @@ fn run(command: Command, os: &str, stdout: &mut dyn Write) -> Result<(), Error> 
                 .write_all(text.as_bytes())
                 .map_err(|error| output_failed(&error))
         }
-        Group::Mcp {
-            task,
-            session,
-            outbox,
-        } => {
+        Group::Mcp { task, session } => {
             let platform = platform(os)?;
             let server = mcp::Server {
                 platform: platform.as_ref(),
                 task: TaskId::new(task)?,
                 session,
-                session_id: std::env::var("CLAUDE_CODE_SESSION_ID").ok(),
-                outbox,
-                wait: mcp::VERDICT_WAIT,
+                session_id: std::env::var("CLAUDE_CODE_SESSION_ID")
+                    .ok()
+                    .filter(|session_id| !session_id.is_empty()),
             };
             server.serve(&mut io::stdin().lock(), stdout)
         }
@@ -328,16 +322,7 @@ mod tests {
             ("windows", &["team", "report", "show", "T1", "r1"]),
             (
                 "freebsd",
-                &[
-                    "team",
-                    "mcp",
-                    "--task",
-                    "T1",
-                    "--session",
-                    "s",
-                    "--outbox",
-                    "/o",
-                ],
+                &["team", "mcp", "--task", "T1", "--session", "s"],
             ),
         ] {
             let (result, stdout) = outcome(line, os);

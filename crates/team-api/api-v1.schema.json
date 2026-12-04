@@ -40,6 +40,16 @@
       "answer": {
         "$ref": "#/$defs/ReportShowAnswer"
       }
+    },
+    "report": {
+      "method": "POST",
+      "path": "/v1/reports",
+      "request": {
+        "$ref": "#/$defs/Report"
+      },
+      "answer": {
+        "$ref": "#/$defs/Verdict"
+      }
     }
   },
   "error": {

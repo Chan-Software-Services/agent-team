@@ -335,32 +335,20 @@ SH
 }
 
 # reports <session> <kind> [<field>=<value>]...: the T1 worker of <session> reports <kind> with
-# those fields through the team CLI's MCP server, into its launch worktree's outbox, as a worker's
-# report tool does; a value that starts with [ or { is read as JSON, any other a string. Sets id to
-# the report's id.
+# those fields through the team CLI's MCP server, over teamd's socket, as a worker's report tool
+# does; a value that starts with [ or { is read as JSON, any other a string. Sets id to the report's
+# id.
 reports() {
-  local launch box before field fields='{}'
+  local launch field fields='{}'
   launch=$(jq -c --arg s "$1" 'select(.task == "T1" and .event == "launch" and .session == $s)' "$TEAM_HOME/ledger.jsonl" | tail -n 1)
   [[ -n $launch ]]
   for field in "${@:3}"; do
     fields=$(jq -c --arg k "${field%%=*}" --arg v "${field#*=}" '.[$k] = (if ($v | test("^[[{]")) then ($v | fromjson) else $v end)' <<<"$fields")
   done
-  box=$(jq -r .worktree <<<"$launch")/.scratch/task/outbox
-  mkdir -p "$box"
-  before=$(cd "$box" && ls)
   # teamd reads the ledger at its start and then only at its own appends, so the lines the scripts
   # wrote since the last report reach it through a fresh start.
   teamd_test_stop
-  "$TEAM_CLI" status >/dev/null
-  run -0 --separate-stderr env CLAUDE_CODE_SESSION_ID="$1-0000-4000-8000-000000000000" \
-    "$TEAM_CLI" mcp --task T1 --session "T1-$(jq -r .role <<<"$launch")" --outbox "$box" < <(
-      echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"bats","version":"1"}}}'
-      echo '{"jsonrpc":"2.0","method":"notifications/initialized"}'
-      jq -cn --arg kind "$2" --argjson fields "$fields" '{jsonrpc: "2.0", id: 2, method: "tools/call", params: {name: "report", arguments: {kind: $kind, fields: $fields}}}'
-    )
-  assert_equal "$(grep -c '' <<<"$output")" 2
-  id=$(cd "$box" && comm -13 <(echo "$before") <(ls) | sed -n 's/\.verdict\.json$//p')
-  [[ $id =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]]
+  mcp_report T1 "$1" "T1-$(jq -r .role <<<"$launch")" "$(jq -cn --arg kind "$2" --argjson fields "$fields" '{kind: $kind, fields: $fields}')"
 }
 
 # The ledger's T1 events from the n-th line on, each as its kind and the fields a hand-off reads.
@@ -602,6 +590,7 @@ events_from() {
   printf '%s\n' "# 02: two" "" "Blocked by: 01" >"$wt/.scratch/task/tickets/02-two.md"
   session_is "$planner" idle working
   reports "$planner" 'done' report=.scratch/task/spec.md
+  # shellcheck disable=SC2154 # id is the report mcp_report saw teamd keep
   ok team-next T1 --report "$id"
   assert_equal "$output" "already logged done role=planner session=$planner report=.scratch/task/spec.md
 no hand-off for DONE"

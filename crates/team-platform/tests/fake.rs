@@ -6,7 +6,7 @@ use std::time::Duration;
 use team_model::error::{Class, Reason};
 use team_platform::fake::{FakePlatform, Operation};
 use team_platform::{
-    Environment, Peer, Platform, ProcessSpec, ServiceSpec, ServiceStatus, Signal, Stdio,
+    Environment, Peer, Platform, ProcessSpec, ServiceSpec, ServiceStatus, Signal, Stdio, process,
 };
 
 fn spec(name: &str) -> ServiceSpec {
@@ -234,6 +234,58 @@ fn the_fake_answers_a_test_set_peer_on_its_socket_pair() {
         fake.set_peer(None);
         assert_eq!(fake.peer(&near).expect("the real peer again"), own);
     });
+}
+
+#[test]
+fn the_fake_walks_a_test_set_parent_then_the_real_process_table() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let fake = FakePlatform::new(root.path()).expect("the fake");
+    let own = std::process::id();
+    let real = fake.ancestry(own).expect("the real ancestry");
+    assert_eq!(real.first(), Some(&own));
+    fake.set_parent(4_100_001, 4_100_002);
+    fake.set_parent(4_100_002, own);
+    let set = fake.ancestry(4_100_001).expect("the set ancestry");
+    assert_eq!(set[..2], [4_100_001, 4_100_002]);
+    assert_eq!(set[2..], real[..]);
+    fake.set_parent(4_100_003, 4_100_004);
+    fake.set_parent(4_100_004, 4_100_003);
+    assert_eq!(
+        fake.ancestry(4_100_003).expect("a loop ends the walk"),
+        [4_100_003, 4_100_004]
+    );
+    assert!(
+        fake.operations()
+            .contains(&Operation::Ancestry { pid: 4_100_001 })
+    );
+}
+
+#[test]
+fn a_stat_line_gives_its_parent_even_when_the_command_holds_a_parenthesis() {
+    assert_eq!(
+        process::parent_in_stat("4242 (claude) S 4141 4242 4242 0 -1"),
+        Some(4141)
+    );
+    assert_eq!(
+        process::parent_in_stat("4242 (a) b (c) R 77 4242"),
+        Some(77)
+    );
+    assert_eq!(process::parent_in_stat("4242 claude S 4141"), None);
+    assert_eq!(process::parent_in_stat("4242 (claude) S"), None);
+}
+
+#[test]
+fn a_walk_stops_at_no_parent_at_pid_0_and_at_a_pid_met_twice() {
+    let table = [(5, 4), (4, 1), (1, 0), (9, 8), (8, 9)];
+    let parent = |pid: u32| {
+        Ok(table
+            .iter()
+            .find(|(child, _)| *child == pid)
+            .map(|(_, parent)| *parent))
+    };
+    assert_eq!(process::walk(5, parent), Ok(vec![5, 4, 1]));
+    assert_eq!(process::walk(9, parent), Ok(vec![9, 8]));
+    assert_eq!(process::walk(7, parent), Ok(vec![7]));
 }
 
 #[test]

@@ -359,6 +359,10 @@ impl Platform for MacPlatform {
         socket::peer(stream)
     }
 
+    fn ancestry(&self, pid: u32) -> Result<Vec<u32>, Error> {
+        process::ancestry(pid)
+    }
+
     fn spawn(&self, spec: &ProcessSpec) -> Result<Child, Error> {
         process::spawn(spec)
     }

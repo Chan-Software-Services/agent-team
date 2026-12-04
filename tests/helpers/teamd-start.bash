@@ -6,7 +6,9 @@
 # Sourcing it takes $BATS_TEST_TMPDIR/stubs off PATH: the test's stubs are the script under test's,
 # never a launcher's or its service's (a stub sleep counts a landing's looks in team-land.bats, so
 # each sleep here would be one more), so the launcher's own commands, its service and the client it
-# runs all run without them.
+# runs all run without them. In their place is tests/helpers/teamd-bin, whose claude is the
+# service's, so the service lists the sessions a test sends reports as and never reaches the
+# machine's claude.
 #
 # teamd_test_start <teamd>: starts the test's own service when none answers for that home, under
 # flock on $BATS_TEST_TMPDIR/teamd-start.lock, so two clients at once start one. A service answers
@@ -32,7 +34,11 @@ if [[ -n ${BATS_TEST_TMPDIR:-} ]]; then
   teamd_test_kept=()
   IFS=: read -ra teamd_test_dirs <<<"$PATH"
   for teamd_test_dir in "${teamd_test_dirs[@]}"; do
-    if [[ $teamd_test_dir != "$BATS_TEST_TMPDIR/stubs" ]]; then teamd_test_kept+=("$teamd_test_dir"); fi
+    if [[ $teamd_test_dir != "$BATS_TEST_TMPDIR/stubs" ]]; then
+      teamd_test_kept+=("$teamd_test_dir")
+    else
+      teamd_test_kept+=("$(cd -P -- "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/teamd-bin")
+    fi
   done
   PATH=$(IFS=:; printf %s "${teamd_test_kept[*]}")
 fi

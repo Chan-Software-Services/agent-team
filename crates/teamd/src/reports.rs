@@ -1,189 +1,139 @@
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use team_clock::{Clock, SystemClock};
 use team_core::notice;
 use team_core::reports::Context;
-use team_core::reports::outbox::{
-    self, Handling, Review, event_line, recorded, refused, reviewed, waiting,
+use team_core::reports::intake::{
+    self, Caller, Handling, Review, attributed, caller, event_line, recorded, refused, reviewed,
 };
 use team_core::reports::reviewer::{self, Facts, Reviewed};
-use team_core::sessions::POLL_EVERY;
+use team_core::reports::store::{self, Prior};
+use team_core::sessions::{Listed, POLL_EVERY};
 use team_core::writer::{Batch, Request};
+use team_harness::listing::SessionListing;
 use team_model::error::{Class, Error, Reason};
 use team_model::ids::TaskId;
-use team_model::report::{self, ReviewVerdict, ReviewWord, Verdict, report_path, verdict_path};
+use team_model::report::{Report, ReviewVerdict, ReviewWord, Verdict, is_report_id};
 use team_model::session::TaskSession;
-use team_platform::watch::Watch;
 use team_platform::{ProcessSpec, Stdio};
 use team_vcs::vcs::Vcs;
 use teamd::schedule::Notices;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::api::{self, Shared};
-use crate::serve::{Job, SharedPlatform, Snapshot};
+use crate::serve::{Job, SharedPlatform};
 use crate::session;
 use crate::vcs;
 
 pub const WRITER: &str = "teamd";
-const TICK: Duration = Duration::from_secs(1);
-const RESCAN: Duration = Duration::from_secs(10);
 pub const APPEND_WAIT: Duration = Duration::from_secs(30);
 const FACTS_WAIT: Duration = Duration::from_secs(60);
 const VERDICT_FACTS: &str = "bin/lib/verdict-facts";
 
-type Outboxes = BTreeMap<String, Vec<TaskSession>>;
-
-pub async fn watch_outboxes(
-    platform: SharedPlatform,
-    code: PathBuf,
-    jobs: mpsc::Sender<Job>,
-    mut snapshot: watch::Receiver<Arc<Snapshot>>,
-    mut stopping: watch::Receiver<bool>,
-) {
-    let mut outboxes = Outboxes::new();
-    let mut all: Vec<TaskSession> = Vec::new();
-    let mut watch = Watch::new(Vec::new(), TICK);
-    let mut rescan = tokio::time::interval(RESCAN);
-    let mut tick = tokio::time::interval(TICK);
-    loop {
-        all.clone_from(&snapshot.borrow_and_update().known);
-        let now = outboxes_of(&all);
-        let mut due: Vec<String> = Vec::new();
-        if now.keys().ne(outboxes.keys()) {
-            watch = Watch::new(
-                now.keys().map(|worktree| outbox_of(worktree)).collect(),
-                TICK,
-            );
-            due.extend(
-                now.keys()
-                    .filter(|worktree| !outboxes.contains_key(*worktree))
-                    .cloned(),
-            );
-        }
-        outboxes = now;
-        tokio::select! {
-            _ = stopping.wait_for(|stop| *stop) => return,
-            _ = snapshot.changed() => {}
-            _ = rescan.tick() => due.extend(outboxes.keys().cloned()),
-            _ = tick.tick() => {
-                due.extend(watch.changes().iter().filter_map(|changed| {
-                    outboxes.keys().find(|worktree| outbox_of(worktree) == *changed).cloned()
-                }));
-            }
-        }
-        due.sort();
-        due.dedup();
-        for worktree in due {
-            if *stopping.borrow() {
-                return;
-            }
-            if !outboxes.contains_key(&worktree) {
-                continue;
-            }
-            if !handle_outbox(&platform, &code, &jobs, &worktree, &all).await {
-                return;
-            }
-        }
+/// Judges a report sent over the socket by process `pid`, as the launch whose Claude process is
+/// `pid` or one of its parents, and keeps it and its verdict under the team home.
+pub async fn take(shared: &Shared, pid: Option<u32>, report: Report) -> Result<Verdict, Error> {
+    if !is_report_id(&report.id) {
+        return Err(Error::refused(Reason::ReportIdUnsafe(report.id)));
     }
-}
-
-fn outbox_of(worktree: &str) -> PathBuf {
-    report::outbox(Path::new(worktree))
-}
-
-fn outboxes_of(sessions: &[TaskSession]) -> Outboxes {
-    let mut outboxes = Outboxes::new();
-    for session in sessions.iter().filter(|session| outbox::live(session)) {
-        outboxes
-            .entry(session.worktree.clone())
-            .or_default()
-            .push(session.clone());
+    let _judging = shared.intake.lock().await;
+    let (launch, session_id, known) = launch_of(shared, pid).await?;
+    let home = shared.platform.team_home()?;
+    let platform = shared.platform.as_ref();
+    let from = Caller {
+        launch: &launch,
+        session_id,
+    };
+    let kept = attributed(&report, &from);
+    match store::prior(platform, &home, &launch.task, &kept)? {
+        Prior::Judged(verdict) => return Ok(verdict),
+        Prior::New => store::keep(platform, &home, &launch.task, &kept, None)?,
+        Prior::Unjudged => {}
     }
-    outboxes
-}
-
-async fn handle_outbox(
-    platform: &SharedPlatform,
-    code: &Path,
-    jobs: &mpsc::Sender<Job>,
-    worktree: &str,
-    all: &[TaskSession],
-) -> bool {
-    let directory = outbox_of(worktree);
-    let launches: Vec<TaskSession> = all
-        .iter()
-        .filter(|session| session.worktree == worktree)
-        .cloned()
-        .collect();
-    for id in waiting(&directory) {
-        let bytes = match platform.read(&report_path(&directory, &id)) {
-            Ok(Some(bytes)) => bytes,
-            Ok(None) => continue,
-            Err(error) => {
-                tracing::warn!("teamd could not read the report {id} in {worktree}: {error}");
-                continue;
-            }
-        };
-        let handling = match judge(platform, code, &id, bytes, worktree, &launches).await {
-            Ok(handling) => handling,
-            Err(error) => {
-                tracing::warn!("the report {id} in {worktree} waits for a later try: {error}");
-                continue;
-            }
-        };
-        let verdict = match handling {
-            Handling::Refused(verdict) => verdict,
-            Handling::Append {
+    let stopped = || Error::unavailable(Reason::TeamdNotRunning(home.clone()));
+    let handling = judge(shared, &report, &from, &known).await?;
+    let verdict = match handling {
+        Handling::Refused(verdict) => verdict,
+        Handling::Append {
+            task,
+            id,
+            events,
+            problems,
+        } => match append(&shared.jobs, &id, &events).await {
+            Appended::Done => recorded(&task, &id, events, problems),
+            Appended::Refused(error) => refused(task.as_str(), &id, vec![error.to_string()]),
+            Appended::Later(error) => return Err(error),
+            Appended::Stopped => return Err(stopped()),
+        },
+        Handling::Review(held) => {
+            let Review {
                 task,
                 id,
-                events,
-                problems,
-            } => match append(jobs, &id, &events).await {
-                Appended::Done => recorded(&task, &id, events, problems),
-                Appended::Refused(error) => refused(task.as_str(), &id, vec![error.to_string()]),
-                Appended::Later(error) => {
-                    tracing::warn!("the report {id} in {worktree} waits for a later try: {error}");
-                    continue;
-                }
-                Appended::Stopped => return false,
-            },
-            Handling::Review(held) => {
-                let Review {
-                    task,
-                    id,
-                    launch,
-                    verdict,
-                } = *held;
-                match review(platform, code, &task, &launch, &verdict, all).await {
-                    Ok(Err(problems)) => refused(task.as_str(), &id, problems),
-                    Err(error) => {
-                        tracing::warn!(
-                            "the verdict {id} in {worktree} waits for a later try: {error}"
-                        );
-                        continue;
+                launch,
+                verdict,
+            } = *held;
+            match review(
+                &shared.platform,
+                &shared.code,
+                &task,
+                &launch,
+                &verdict,
+                &known,
+            )
+            .await?
+            {
+                Err(problems) => refused(task.as_str(), &id, problems),
+                Ok(done) => match append(&shared.jobs, &id, &done.events).await {
+                    Appended::Done => reviewed(&task, &id, done),
+                    Appended::Refused(error) => {
+                        refused(task.as_str(), &id, vec![error.to_string()])
                     }
-                    Ok(Ok(done)) => match append(jobs, &id, &done.events).await {
-                        Appended::Done => reviewed(&task, &id, done),
-                        Appended::Refused(error) => {
-                            refused(task.as_str(), &id, vec![error.to_string()])
-                        }
-                        Appended::Later(error) => {
-                            tracing::warn!(
-                                "the report {id} in {worktree} waits for a later try: {error}"
-                            );
-                            continue;
-                        }
-                        Appended::Stopped => return false,
-                    },
-                }
+                    Appended::Later(error) => return Err(error),
+                    Appended::Stopped => return Err(stopped()),
+                },
             }
+        }
+    };
+    store::keep(platform, &home, &launch.task, &kept, Some(&verdict))?;
+    Ok(verdict)
+}
+
+/// The launch process `pid` runs in, its Claude process's session id, and every launch teamd
+/// knows; the session list is read again once when the last read holds no launch of `pid`.
+async fn launch_of(
+    shared: &Shared,
+    pid: Option<u32>,
+) -> Result<(TaskSession, Option<String>, Vec<TaskSession>), Error> {
+    let refused = || Error::refused(Reason::ReportFromNoLaunch(pid));
+    let Some(pid) = pid else {
+        return Err(refused());
+    };
+    let platform = Arc::clone(&shared.platform);
+    let ancestry = tokio::task::spawn_blocking(move || platform.ancestry(pid))
+        .await
+        .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))))?;
+    let now = std::time::Instant::now();
+    for fresh in [false, true] {
+        let listed = if fresh {
+            api::refreshed(&shared.poll, &shared.observe, now).await?
+        } else {
+            api::polled(&shared.poll, &shared.observe, now).await?
         };
-        write_verdict(platform, &directory, &verdict);
+        let known = shared.snapshot.borrow().known.clone();
+        let found = caller(&ancestry, &listings(listed), &known)
+            .map(|found| (found.launch.clone(), found.session_id));
+        if let Some((launch, session_id)) = found {
+            return Ok((launch, session_id, known));
+        }
     }
-    true
+    tracing::info!("a report from process {pid} was refused: it runs in no launch");
+    Err(refused())
+}
+
+fn listings(listed: Vec<Listed>) -> Vec<SessionListing> {
+    listed.into_iter().map(|listed| listed.listing).collect()
 }
 
 async fn review(
@@ -272,22 +222,21 @@ struct FactsRead {
 }
 
 async fn judge(
-    platform: &SharedPlatform,
-    code: &Path,
-    id: &str,
-    bytes: Vec<u8>,
-    worktree: &str,
-    sessions: &[TaskSession],
-) -> Result<Handling, String> {
-    let platform = Arc::clone(platform);
-    let (code, id, worktree, sessions) = (
-        code.to_path_buf(),
-        id.to_owned(),
-        worktree.to_owned(),
-        sessions.to_vec(),
+    shared: &Shared,
+    report: &Report,
+    from: &Caller<'_>,
+    known: &[TaskSession],
+) -> Result<Handling, Error> {
+    let platform = Arc::clone(&shared.platform);
+    let (code, report, launch, session_id, known) = (
+        shared.code.clone(),
+        report.clone(),
+        from.launch.clone(),
+        from.session_id.clone(),
+        known.to_vec(),
     );
     tokio::task::spawn_blocking(move || {
-        let home = platform.team_home().map_err(|error| error.to_string())?;
+        let home = platform.team_home()?;
         let github = vcs::github(Arc::clone(&platform));
         let unready;
         let vcs: &dyn Vcs = match &github {
@@ -303,10 +252,14 @@ async fn judge(
             code: &code,
             vcs,
         };
-        Ok(outbox::handle(&context, &id, &bytes, &worktree, &sessions))
+        let from = Caller {
+            launch: &launch,
+            session_id,
+        };
+        Ok(intake::handle(&context, &report, &from, &known))
     })
     .await
-    .map_err(|error| error.to_string())?
+    .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))))
 }
 
 enum Appended {
@@ -348,25 +301,18 @@ async fn append(jobs: &mpsc::Sender<Job>, id: &str, events: &[serde_json::Value]
     }
 }
 
-fn write_verdict(platform: &SharedPlatform, directory: &Path, verdict: &Verdict) {
-    let path = verdict_path(directory, &verdict.id);
-    let text = match serde_json::to_vec(verdict) {
-        Ok(text) => text,
-        Err(error) => {
-            tracing::warn!("the verdict on {} does not write: {error}", verdict.id);
-            return;
-        }
-    };
-    if let Err(error) = platform.replace_atomically(&path, &text) {
-        tracing::warn!("teamd could not write {}: {error}", path.display());
-    }
-}
-
 pub async fn send_notices(
     shared: Arc<Shared>,
     mut notices: Notices,
     mut stopping: watch::Receiver<bool>,
 ) {
+    let home = match shared.platform.team_home() {
+        Ok(home) => home,
+        Err(error) => {
+            tracing::warn!("the notices to the coordinator stopped: {error}");
+            return;
+        }
+    };
     let mut poll = tokio::time::interval(POLL_EVERY);
     loop {
         tokio::select! {
@@ -374,9 +320,8 @@ pub async fn send_notices(
             _ = poll.tick() => {}
         }
         let snapshot = Arc::clone(&shared.snapshot.borrow());
-        let known = Arc::clone(&snapshot);
-        let found = match tokio::task::spawn_blocking(move || notice::found_in(&known.known)).await
-        {
+        let reading = home.clone();
+        let found = match tokio::task::spawn_blocking(move || notice::found_in(&reading)).await {
             Ok(found) => found,
             Err(error) => {
                 tracing::warn!("the notices to the coordinator stopped: {error}");

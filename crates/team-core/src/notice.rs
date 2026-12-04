@@ -1,15 +1,12 @@
 use std::fs;
 use std::path::Path;
 
+use crate::sessions::COORDINATOR;
 use team_model::effect::{EffectKey, EffectState, Effects};
 use team_model::ids::TaskId;
 use team_model::report::{
-    self, Outcome, Report, VERDICT_SUFFIX, Verdict, report_path, verdict_path,
+    Outcome, Report, VERDICT_SUFFIX, Verdict, report_path, reports_dir, verdict_path,
 };
-use team_model::session::TaskSession;
-
-use crate::reports::outbox;
-use crate::sessions::COORDINATOR;
 
 pub const EFFECT: &str = "session-send";
 pub const TARGET: &str = COORDINATOR;
@@ -87,9 +84,10 @@ fn sender_name(session: &str) -> Option<&str> {
     words.next().is_none().then_some(session)
 }
 
+/// The notice of each verdict teamd keeps in `directory`, one task's reports, oldest first.
 #[must_use]
-pub fn found(outbox: &Path, task: &str) -> Vec<Notice> {
-    let Ok(entries) = fs::read_dir(outbox) else {
+pub fn found(directory: &Path, task: &str) -> Vec<Notice> {
+    let Ok(entries) = fs::read_dir(directory) else {
         return Vec::new();
     };
     let mut ids: Vec<String> = entries
@@ -102,40 +100,35 @@ pub fn found(outbox: &Path, task: &str) -> Vec<Notice> {
     ids.sort();
     ids.iter()
         .filter_map(|id| {
-            let bytes = fs::read(verdict_path(outbox, id)).ok()?;
+            let bytes = fs::read(verdict_path(directory, id)).ok()?;
             let verdict: Verdict = serde_json::from_slice(&bytes).ok()?;
             if verdict.id != *id {
                 return None;
             }
-            let report: Option<Report> = fs::read(report_path(outbox, id))
+            let report: Option<Report> = fs::read(report_path(directory, id))
                 .ok()
                 .and_then(|bytes| serde_json::from_slice(&bytes).ok());
-            let task = outbox::task_of(&verdict)
-                .map_or_else(|| task.to_owned(), |task| task.as_str().to_owned());
-            Some(Notice::of(&task, report.as_ref(), &verdict))
+            Some(Notice::of(task, report.as_ref(), &verdict))
         })
         .collect()
 }
 
+/// The notice of each verdict teamd keeps under the team home, task by task.
 #[must_use]
-pub fn found_in(sessions: &[TaskSession]) -> Vec<Notice> {
-    let mut seen: Vec<&str> = Vec::new();
-    let mut notices = Vec::new();
-    for session in sessions {
-        if session.worktree.is_empty() || seen.contains(&session.worktree.as_str()) {
-            continue;
-        }
-        seen.push(&session.worktree);
-        let latest = sessions
-            .iter()
-            .rfind(|later| later.worktree == session.worktree)
-            .unwrap_or(session);
-        notices.extend(found(
-            &report::outbox(Path::new(&session.worktree)),
-            latest.task.as_str(),
-        ));
-    }
-    notices
+pub fn found_in(home: &Path) -> Vec<Notice> {
+    let Ok(entries) = fs::read_dir(home.join("tasks")) else {
+        return Vec::new();
+    };
+    let mut tasks: Vec<TaskId> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter_map(|name| TaskId::new(name).ok())
+        .collect();
+    tasks.sort_by(|left, right| left.as_str().cmp(right.as_str()));
+    tasks
+        .iter()
+        .flat_map(|task| found(&reports_dir(home, task), task.as_str()))
+        .collect()
 }
 
 #[must_use]
