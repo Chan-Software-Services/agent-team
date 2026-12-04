@@ -324,7 +324,7 @@ The heartbeat (`team-timers run`, every 5 minutes on the lease holder) can run t
   The `level` step after it, no setting's either, runs `team-level tick`, which holds every running team container to the level's CPU with `docker update --cpus` (`sops/resources.md`), and is stopped after 5 minutes.
   While Docker stays hung a run takes up to about 33 minutes (these steps' limits, each command killed 10 seconds after its stop), so the lease is still renewed well inside its hour, and a checkpoint, each run's first step, comes about every 33 minutes instead of every 5.
 - A janitor run that fails (Docker not answering, a removal that failed) still writes the day's report, so the heartbeat runs it again only the next day; `~/agent-team/bin/team-janitor` by hand runs it again at once.
-- The job runs with the `PATH` that `team-timers enable` captured (on Linux, the `PATH` written into `teamd`'s unit), and both steps need `docker` on it (the sweep `claude` too): on macOS Docker Desktop's `docker` is in `/usr/local/bin`.
+- The job runs with the `PATH` that `team-timers enable` captured (the `PATH` written into `teamd`'s service, its systemd unit on Linux and its LaunchAgent on macOS), and both steps need `docker` on it (the sweep `claude` too): on macOS Docker Desktop's `docker` is in `/usr/local/bin`.
   When Docker was installed after the heartbeat was enabled, or `docker` was not on the `PATH` of the shell that enabled it, run `team-timers enable` again, with Daniel's yes as every enable needs, from a shell where `command -v docker` answers; it rewrites the job with that `PATH`.
   Until then the sweep finds no Docker to sweep and logs nothing, and the janitor fails.
 

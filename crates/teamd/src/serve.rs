@@ -1,7 +1,6 @@
 use std::fs::{self, File};
 use std::future;
 use std::io::{self, Seek, SeekFrom, Write};
-use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::process;
 use std::sync::Arc;
@@ -27,7 +26,7 @@ use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{Layer, fmt};
 
 use crate::api::{self, Activity, Identity, Shared};
-use crate::{Streams, json_line, say};
+use crate::{Streams, json_line, own_uid, say};
 use teamd::schedule::Scheduler;
 use teamd::service;
 
@@ -40,7 +39,6 @@ const FILE_ONLY: &str = "teamd::file_only";
 const QUEUED_APPENDS: usize = 64;
 const ACCEPT_RETRY: Duration = Duration::from_millis(100);
 const DRAIN: Duration = Duration::from_secs(5);
-const PROC_SELF: &str = "/proc/self";
 
 #[derive(Debug)]
 pub enum Job {
@@ -115,7 +113,7 @@ fn serve(platform: SharedPlatform, serving: Serving) -> Result<(), Error> {
     let identity = Identity {
         team_home: canonical_home(&home)?,
         started_at: format!("{:.0}", SystemClock.now()),
-        uid: own_uid()?,
+        uid: own_uid(),
         user: own_user(),
     };
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -368,12 +366,6 @@ fn write_pid(mut file: &File) -> io::Result<()> {
     file.seek(SeekFrom::Start(0))?;
     writeln!(file, "{}", process::id())?;
     file.sync_data()
-}
-
-fn own_uid() -> Result<u32, Error> {
-    fs::metadata(PROC_SELF)
-        .map(|metadata| metadata.uid())
-        .map_err(|error| unavailable(FileAction::Read, Path::new(PROC_SELF), &error))
 }
 
 fn own_user() -> String {

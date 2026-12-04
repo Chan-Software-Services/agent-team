@@ -219,9 +219,9 @@ port_lines() {
 }
 
 # The problems of the doc <doc>'s steps table: each Step cell a whole number, rising; each Needs
-# cell "-" or step numbers joined by ", ", each a step of the table and lower than its row's own;
-# each Done by cell "-" or the task id T<n> whose close lands the step (bin/lib/architecture):
-# step_lines <doc>
+# cell "-" or steps joined by ", ", each a step number or a step's phase ("3's phase 1"), each
+# step a step of the table and lower than its row's own; each Done by cell "-" or the task id T<n>
+# whose close lands the step (bin/lib/architecture): step_lines <doc>
 step_lines() {
   data_rows "$1" steps | awk -v want='Step|Needs|Done by' "$TABLE_AWK"'
     read_row($0) { n++; line[n] = row_line; step[n] = cell[col["Step"]]; needs[n] = cell[col["Needs"]]; done_by[n] = cell[col["Done by"]]; if (step[n] ~ /^[0-9]+$/) known[step[n] + 0] = 1 }
@@ -234,7 +234,7 @@ step_lines() {
         if (prev != "" && s <= prev) print line[i] ": step " s " comes after step " prev
         prev = s
         if (needs[i] == "-") continue
-        if (needs[i] !~ /^[0-9]+(, [0-9]+)*$/) { print line[i] ": step " s " needs " needs[i] ", which is neither - nor steps joined by a comma"; continue }
+        if (needs[i] !~ /^[0-9]+(\047s phase [0-9]+)?(, [0-9]+(\047s phase [0-9]+)?)*$/) { print line[i] ": step " s " needs " needs[i] ", which is neither - nor steps joined by a comma"; continue }
         k = split(needs[i], need, ", ")
         for (j = 1; j <= k; j++) {
           m = need[j] + 0
@@ -352,7 +352,7 @@ step_lines() {
 
 @test "a step that needs itself, a later step or one not in the table, and steps out of order, are named" {
   printf '%s\n' '## The order of work' '' '<!-- data: steps -->' '' '| Step | What | Needs | Ends when | Done by |' \
-    '| - | - | - | - | - |' '| 0 | a | - | x | T359 |' '| 1 | b | 1 | x | - |' '| 3 | c | 4 | x | - |' '| 2 | d | 0, 9 | x | - |' \
+    '| - | - | - | - | - |' '| 0 | a | - | x | T359 |' '| 1 | b | 1 | x | - |' "| 3 | c | 4's phase 1 | x | - |" '| 2 | d | 0, 9 | x | - |' \
     '| 4 | e | 0 and 1 | x | - |' '| x | f | - | x | - |' '' '<!-- /data: steps -->' >"$BATS_TEST_TMPDIR/doc.md"
   assert_equal "$(step_lines "$BATS_TEST_TMPDIR/doc.md")" "$(
     printf '%s\n' '8: step 1 needs itself' '9: step 3 needs step 4, a later step' '10: step 2 comes after step 3' \
@@ -405,7 +405,7 @@ step_lines() {
     '- **Adapters**: a.' '- **The fake**: f.' '- **The contract tests**: c.' '- **The capabilities report**: r.' \
     '- **Known gaps**: g.' '' '#### More' '' 'Still Platform.' '' '### The API and its doors' '' 'Doors.' '' \
     '## The order of work' '' 'Steps (H2 q1).' '' '<!-- data: steps -->' '' '| Step | What | Needs | Ends when | Done by |' \
-    '| - | - | - | - | - |' '| 0 | a | - | x | T3 |' '| 1 | b | 0 | x | T12 |' '| 3 | c | 0, 1 | x | - |' '' '<!-- /data: steps -->' '' \
+    '| - | - | - | - | - |' '| 0 | a | - | x | T3 |' '| 1 | b | 0 | x | T12 |' "| 3 | c | 0, 1's phase 2 | x | - |" '' '<!-- /data: steps -->' '' \
     '## Decisions index' '' '<!-- data: decisions -->' '' '| Id | Says | Supersedes | Lands in |' '| - | - | - | - |' \
     '| H1 | Drops the Notifier | H0, H3 | [Glossary](#glossary) |' '| H2 q1 | x | - | [The order of work](#the-order-of-work) |' \
     '| H3, H4 | x | - | superseded |' '| H5 | x | H4 | [Decisions index](#decisions-index) |' '' \

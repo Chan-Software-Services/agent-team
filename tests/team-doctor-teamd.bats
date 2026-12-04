@@ -2,8 +2,8 @@
 # team-doctor: one PASS, WARN or FAIL line per thing this machine needs, on the machine
 # tests/helpers/doctor.bash builds: every tool a version stub, the OS a stubbed uname.
 # This file: the teamd line, whether the code checkout's target/release/teamd is built and not
-# older than its sources, and on Linux whether the user service agent-team-teamd is installed,
-# active and not older than it; tests/teamd-build.bats covers bin/lib/teamd.sh itself, and
+# older than its sources, and whether the user service agent-team-teamd is installed, active and
+# not older than it; tests/teamd-build.bats covers bin/lib/teamd.sh itself, and
 # crates/teamd/tests/service.rs teamd service status.
 
 load helpers/common
@@ -85,14 +85,19 @@ pass="PASS teamd: target/release/teamd is not older than its sources, and agent-
   assert_equal "$output" "FAIL teamd: cannot read the user service agent-team-teamd: teamd: systemctl --user show agent-team-teamd failed: Failed to connect to user scope bus via local transport: No such file or directory; fix: ~/agent-team/target/release/teamd service ensure"
 }
 
-@test "on macOS the teamd line reads no service, until step 7 gives teamd one there" {
+@test "on macOS the teamd line reads agent-team-teamd's LaunchAgent as on Linux" {
   built
   on_macos
   tools_at macos
-  service_is '{"installed":false,"active":false,"main_pid":null,"since":null,"unit_current":false,"binary_current":null,"current":false}'
   run_bin -0 team-doctor
-  assert_equal "$output" "PASS teamd: target/release/teamd is not older than its sources"
-  [[ ! -e $CODE_CHECKOUT/target/release/calls ]]
+  assert_equal "$output" "$pass"
+  assert_equal "$(cat "$CODE_CHECKOUT/target/release/calls")" "TEAM_HOME=$TEAM_HOME service status --json"
+  service_is '{"installed":false,"active":false,"main_pid":null,"since":null,"unit_current":false,"binary_current":null,"current":false}'
+  run_bin -1 team-doctor
+  assert_equal "$output" "FAIL teamd: the user service agent-team-teamd is not installed; fix: $ensure"
+  service_is '{"installed":true,"active":false,"main_pid":null,"since":null,"unit_current":true,"binary_current":null,"current":false}'
+  run_bin -1 team-doctor
+  assert_equal "$output" "FAIL teamd: the user service agent-team-teamd is not active; fix: $ensure"
 }
 
 @test "a stale teamd fails on its build alone, reading no service" {

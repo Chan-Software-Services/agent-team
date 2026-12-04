@@ -1,0 +1,522 @@
+use std::ffi::OsString;
+use std::fmt::Write;
+use std::path::{Path, PathBuf};
+use std::process::ExitStatus;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use team_model::error::{Error, Reason};
+use team_platform::service::check_name;
+use team_platform::{Platform, ProcessSpec, ServiceSpec, Stdio};
+
+pub const LIMIT: Duration = Duration::from_secs(10);
+
+const HEADER: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+<plist version=\"1.0\">\n<dict>\n";
+
+const NOT_FOUND: u8 = 113;
+
+#[must_use]
+pub fn agents_directory(home: &Path) -> PathBuf {
+    home.join("Library").join("LaunchAgents")
+}
+
+fn unwritable(text: &str) -> Error {
+    Error::refused(Reason::PlistUnwritable(text.to_owned()))
+}
+
+fn escaped(text: &str) -> Result<String, Error> {
+    let mut out = String::with_capacity(text.len());
+    for character in text.chars() {
+        match character {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            '\t' | '\n' => out.push(character),
+            control if control.is_control() => return Err(unwritable(text)),
+            other => out.push(other),
+        }
+    }
+    Ok(out)
+}
+
+fn unescaped(text: &str) -> String {
+    text.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
+}
+
+fn absolute(path: &Path) -> Result<&str, Error> {
+    let text = path
+        .to_str()
+        .ok_or_else(|| unwritable(&path.to_string_lossy()))?;
+    if path.is_absolute() {
+        Ok(text)
+    } else {
+        Err(unwritable(text))
+    }
+}
+
+fn check_variable(name: &str) -> Result<(), Error> {
+    let mut characters = name.chars();
+    let starts = characters
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_');
+    if starts && characters.all(|rest| rest.is_ascii_alphanumeric() || rest == '_') {
+        Ok(())
+    } else {
+        Err(Error::refused(Reason::InvalidVariableName(name.to_owned())))
+    }
+}
+
+fn string(out: &mut String, indent: &str, text: &str) -> Result<(), Error> {
+    let _ = writeln!(out, "{indent}<string>{}</string>", escaped(text)?);
+    Ok(())
+}
+
+fn key(out: &mut String, indent: &str, name: &str) -> Result<(), Error> {
+    let _ = writeln!(out, "{indent}<key>{}</key>", escaped(name)?);
+    Ok(())
+}
+
+pub fn plist(spec: &ServiceSpec, state_dir: &Path) -> Result<String, Error> {
+    check_name(&spec.name)?;
+    let mut out = String::from(HEADER);
+    key(&mut out, "\t", "Label")?;
+    string(&mut out, "\t", &spec.name)?;
+    key(&mut out, "\t", "ProgramArguments")?;
+    out.push_str("\t<array>\n");
+    string(&mut out, "\t\t", absolute(&spec.program)?)?;
+    for arg in &spec.args {
+        string(&mut out, "\t\t", arg)?;
+    }
+    out.push_str("\t</array>\n");
+    key(&mut out, "\t", "EnvironmentVariables")?;
+    out.push_str("\t<dict>\n");
+    for (name, value) in &spec.environment {
+        check_variable(name)?;
+        key(&mut out, "\t\t", name)?;
+        string(&mut out, "\t\t", value)?;
+    }
+    out.push_str("\t</dict>\n");
+    if let Some(directory) = &spec.working_directory {
+        key(&mut out, "\t", "WorkingDirectory")?;
+        string(&mut out, "\t", absolute(directory)?)?;
+    }
+    for (name, path) in ["StandardOutPath", "StandardErrorPath"]
+        .into_iter()
+        .zip(logs(state_dir, &spec.name))
+    {
+        key(&mut out, "\t", name)?;
+        string(&mut out, "\t", absolute(&path)?)?;
+    }
+    for name in ["RunAtLoad", "KeepAlive", "AbandonProcessGroup"] {
+        key(&mut out, "\t", name)?;
+        out.push_str("\t<true/>\n");
+    }
+    key(&mut out, "\t", "ThrottleInterval")?;
+    out.push_str("\t<integer>2</integer>\n</dict>\n</plist>\n");
+    Ok(out)
+}
+
+fn element<'text>(text: &'text str, tag: &str) -> Option<(&'text str, &'text str)> {
+    let open = format!("<{tag}>");
+    let close = format!("</{tag}>");
+    let start = text.find(&open)? + open.len();
+    let length = text[start..].find(&close)?;
+    Some((
+        &text[start..start + length],
+        &text[start + length + close.len()..],
+    ))
+}
+
+#[must_use]
+pub fn logs(state_dir: &Path, name: &str) -> [PathBuf; 2] {
+    ["out", "err"].map(|extension| state_dir.join(format!("{name}.{extension}")))
+}
+
+#[must_use]
+pub fn environment(plist: &str) -> Vec<(String, String)> {
+    let Some((_, after)) = plist.split_once("<key>EnvironmentVariables</key>") else {
+        return Vec::new();
+    };
+    let Some((_, after)) = after.split_once("<dict>") else {
+        return Vec::new();
+    };
+    let Some((mut body, _)) = after.split_once("</dict>") else {
+        return Vec::new();
+    };
+    let mut variables = Vec::new();
+    while let Some((name, after)) = element(body, "key") {
+        let Some((value, after)) = element(after, "string") else {
+            break;
+        };
+        variables.push((unescaped(name), unescaped(value)));
+        body = after;
+    }
+    variables
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Job {
+    Loaded { pid: Option<u32> },
+    NotLoaded,
+}
+
+#[must_use]
+pub fn parse_print(text: &str) -> Job {
+    let pid = text.lines().find_map(|line| {
+        line.strip_prefix("\tpid = ")
+            .and_then(|pid| pid.trim().parse().ok())
+            .filter(|pid| *pid != 0)
+    });
+    Job::Loaded { pid }
+}
+
+#[must_use]
+pub fn not_found(code: Option<i32>, output: &str) -> bool {
+    code == Some(i32::from(NOT_FOUND)) || output.contains("Could not find service")
+}
+
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let of_era = year - era * 400;
+    let of_year = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
+    let of_cycle = of_era * 365 + of_era / 4 - of_era / 100 + of_year;
+    era * 146_097 + of_cycle - 719_468
+}
+
+#[must_use]
+pub fn parse_lstart(text: &str) -> Option<SystemTime> {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let [_, month, day, time, year] = words.as_slice() else {
+        return None;
+    };
+    let month = MONTHS.iter().position(|name| name == month)?;
+    let month = i64::try_from(month).ok()? + 1;
+    let day: i64 = day.parse().ok().filter(|day| (1..=31).contains(day))?;
+    let year: i64 = year.parse().ok()?;
+    let mut clock = time.split(':').map(str::parse::<i64>);
+    let (Some(Ok(hour)), Some(Ok(minute)), Some(Ok(second)), None) =
+        (clock.next(), clock.next(), clock.next(), clock.next())
+    else {
+        return None;
+    };
+    if !(0..24).contains(&hour) || !(0..60).contains(&minute) || !(0..=60).contains(&second) {
+        return None;
+    }
+    let seconds = days_from_civil(year, month, day) * 86_400 + hour * 3_600 + minute * 60 + second;
+    Some(UNIX_EPOCH + Duration::from_secs(u64::try_from(seconds).ok()?))
+}
+
+pub struct Ran {
+    pub command: String,
+    pub status: ExitStatus,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+impl Ran {
+    #[must_use]
+    pub fn failed(&self) -> Error {
+        let cause = self
+            .stderr
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .map_or_else(|| self.status.to_string(), str::to_owned);
+        Error::unavailable(Reason::ServiceCommandFailed {
+            command: self.command.clone(),
+            cause,
+        })
+    }
+}
+
+pub fn run(
+    platform: &dyn Platform,
+    program: &Path,
+    args: &[&str],
+    environment: &[(&str, &str)],
+    limit: Duration,
+) -> Result<Ran, Error> {
+    let name = program
+        .file_name()
+        .map_or_else(|| program.to_string_lossy(), |name| name.to_string_lossy());
+    let command = format!("{name} {}", args.join(" "));
+    let mut spec = ProcessSpec::new(program).args(args);
+    spec.environment = environment
+        .iter()
+        .map(|(name, value)| (OsString::from(name), OsString::from(value)))
+        .collect();
+    spec.stdout = Stdio::Capture;
+    spec.stderr = Stdio::Capture;
+    let child = platform.spawn(&spec).map_err(|error| {
+        Error::unavailable(Reason::ServiceCommandFailed {
+            command: command.clone(),
+            cause: error.to_string(),
+        })
+    })?;
+    let finished = platform.finish(child, Some(limit))?;
+    let Some(status) = finished.status else {
+        return Err(Error::unavailable(Reason::CommandTimedOut {
+            command,
+            limit,
+        }));
+    };
+    Ok(Ran {
+        command,
+        status,
+        stdout: finished.stdout,
+        stderr: finished.stderr,
+    })
+}
+
+pub fn checked(ran: Ran) -> Result<String, Error> {
+    if ran.status.success() {
+        Ok(ran.stdout)
+    } else {
+        Err(ran.failed())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spec() -> ServiceSpec {
+        ServiceSpec {
+            name: "agent-team-teamd".to_owned(),
+            description: "teamd".to_owned(),
+            program: PathBuf::from("/opt/team/teamd"),
+            args: vec!["serve".to_owned(), "a & b".to_owned()],
+            environment: vec![
+                ("TEAM_HOME".to_owned(), "/Users/me/team".to_owned()),
+                ("WORDS".to_owned(), "<a> & \"b\" 'c'\td\ne".to_owned()),
+            ],
+            working_directory: Some(PathBuf::from("/Users/me")),
+        }
+    }
+
+    const WRITTEN: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">
+<plist version=\"1.0\">
+<dict>
+\t<key>Label</key>
+\t<string>agent-team-teamd</string>
+\t<key>ProgramArguments</key>
+\t<array>
+\t\t<string>/opt/team/teamd</string>
+\t\t<string>serve</string>
+\t\t<string>a &amp; b</string>
+\t</array>
+\t<key>EnvironmentVariables</key>
+\t<dict>
+\t\t<key>TEAM_HOME</key>
+\t\t<string>/Users/me/team</string>
+\t\t<key>WORDS</key>
+\t\t<string>&lt;a&gt; &amp; &quot;b&quot; &apos;c&apos;\td
+e</string>
+\t</dict>
+\t<key>WorkingDirectory</key>
+\t<string>/Users/me</string>
+\t<key>StandardOutPath</key>
+\t<string>/Users/me/.local/state/agent-team/agent-team-teamd.out</string>
+\t<key>StandardErrorPath</key>
+\t<string>/Users/me/.local/state/agent-team/agent-team-teamd.err</string>
+\t<key>RunAtLoad</key>
+\t<true/>
+\t<key>KeepAlive</key>
+\t<true/>
+\t<key>AbandonProcessGroup</key>
+\t<true/>
+\t<key>ThrottleInterval</key>
+\t<integer>2</integer>
+</dict>
+</plist>
+";
+
+    fn state() -> PathBuf {
+        PathBuf::from("/Users/me/.local/state/agent-team")
+    }
+
+    #[test]
+    fn the_plist_holds_every_key_with_its_text_escaped() {
+        assert_eq!(plist(&spec(), &state()).expect("the plist"), WRITTEN);
+    }
+
+    #[test]
+    fn a_plist_without_a_working_directory_names_none() {
+        let spec = ServiceSpec {
+            working_directory: None,
+            environment: Vec::new(),
+            ..spec()
+        };
+        let text = plist(&spec, &state()).expect("the plist");
+        assert!(!text.contains("WorkingDirectory"), "{text}");
+        assert!(text.contains("\t<dict>\n\t</dict>\n"), "{text}");
+        assert_eq!(environment(&text), Vec::new());
+    }
+
+    #[test]
+    fn the_environment_reads_back_unescaped() {
+        let text = plist(&spec(), &state()).expect("the plist");
+        assert_eq!(environment(&text), spec().environment);
+        assert_eq!(environment("<plist></plist>"), Vec::new());
+    }
+
+    #[test]
+    fn a_control_character_is_refused() {
+        for (bad, text) in [
+            (
+                ServiceSpec {
+                    args: vec!["a\rb".to_owned()],
+                    ..spec()
+                },
+                "a\rb",
+            ),
+            (
+                ServiceSpec {
+                    environment: vec![("A".to_owned(), "x\u{1b}y".to_owned())],
+                    ..spec()
+                },
+                "x\u{1b}y",
+            ),
+            (
+                ServiceSpec {
+                    working_directory: Some(PathBuf::from("/tmp/a\u{7}")),
+                    ..spec()
+                },
+                "/tmp/a\u{7}",
+            ),
+        ] {
+            let refused = plist(&bad, &state()).expect_err("a control character");
+            assert_eq!(refused.reason, Reason::PlistUnwritable(text.to_owned()));
+        }
+    }
+
+    #[test]
+    fn a_relative_path_a_bad_name_or_variable_is_refused() {
+        let relative = ServiceSpec {
+            program: PathBuf::from("bin/teamd"),
+            ..spec()
+        };
+        assert_eq!(
+            plist(&relative, &state()).expect_err("relative").reason,
+            Reason::PlistUnwritable("bin/teamd".to_owned())
+        );
+        let named = ServiceSpec {
+            name: "a/b".to_owned(),
+            ..spec()
+        };
+        assert_eq!(
+            plist(&named, &state()).expect_err("a bad name").reason,
+            Reason::InvalidServiceName("a/b".to_owned())
+        );
+        let variable = ServiceSpec {
+            environment: vec![("TEAM-HOME".to_owned(), "x".to_owned())],
+            ..spec()
+        };
+        assert_eq!(
+            plist(&variable, &state())
+                .expect_err("a bad variable")
+                .reason,
+            Reason::InvalidVariableName("TEAM-HOME".to_owned())
+        );
+    }
+
+    const PRINTED_RUNNING: &str = "gui/501/agent-team-teamd = {
+\tactive count = 1
+\tpath = /Users/me/Library/LaunchAgents/agent-team-teamd.plist
+\ttype = LaunchAgent
+\tstate = running
+
+\tprogram = /opt/team/teamd
+\targuments = {
+\t\t/opt/team/teamd
+\t\tserve
+\t}
+
+\tenvironment = {
+\t\tpid => 7
+\t}
+
+\tpid = 4242
+\timmediate reason = speculative
+\tlast exit code = (never exited)
+}
+";
+
+    const PRINTED_WAITING: &str = "gui/501/agent-team-teamd = {
+\tactive count = 0
+\tpath = /Users/me/Library/LaunchAgents/agent-team-teamd.plist
+\ttype = LaunchAgent
+\tstate = not running
+
+\tprogram = /opt/team/teamd
+\tlast exit code = 1
+}
+";
+
+    #[test]
+    fn print_names_the_pid_of_a_running_job() {
+        assert_eq!(
+            parse_print(PRINTED_RUNNING),
+            Job::Loaded { pid: Some(4242) }
+        );
+    }
+
+    #[test]
+    fn print_of_a_loaded_job_with_no_process_names_no_pid() {
+        assert_eq!(parse_print(PRINTED_WAITING), Job::Loaded { pid: None });
+    }
+
+    #[test]
+    fn print_of_an_unloaded_job_is_not_found() {
+        let said = "Bad request.\nCould not find service \"agent-team-teamd\" in domain for user gui: 501\n";
+        assert!(not_found(Some(113), said));
+        assert!(not_found(Some(113), ""));
+        assert!(not_found(Some(1), said));
+        assert!(!not_found(
+            Some(5),
+            "Bootstrap failed: 5: Input/output error\n"
+        ));
+        assert!(!not_found(None, ""));
+    }
+
+    #[test]
+    fn lstart_reads_as_utc() {
+        assert_eq!(
+            parse_lstart("Thu Dec  4 10:22:33 2026\n"),
+            Some(UNIX_EPOCH + Duration::from_secs(1_796_379_753))
+        );
+        assert_eq!(parse_lstart("Thu Jan  1 00:00:00 1970"), Some(UNIX_EPOCH));
+        assert_eq!(
+            parse_lstart("Tue Feb 29 23:59:59 2028"),
+            Some(UNIX_EPOCH + Duration::from_secs(1_835_481_599))
+        );
+    }
+
+    #[test]
+    fn lstart_refuses_other_text() {
+        for text in [
+            "",
+            "Thu Dec  4 10:22 2026",
+            "Thu Foo  4 10:22:33 2026",
+            "Thu Dec 32 10:22:33 2026",
+            "Thu Dec  4 24:00:00 2026",
+            "Wed Dec 31 23:59:59 1969",
+            "Thu Dec  4 10:22:33 2026 extra",
+        ] {
+            assert_eq!(parse_lstart(text), None, "{text:?}");
+        }
+    }
+}
