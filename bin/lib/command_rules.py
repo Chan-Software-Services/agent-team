@@ -188,11 +188,14 @@ The rows, in order:
     exported by an earlier command, or another command that changes its refs.
   gate-delete, after team-home-write, which speaks first for the git push it cannot read plainly,
     for a worker (a session with a role but the assistant, which, like a gate agent, never had the
-    deny rules this row took over): a git push the walk finds, past git's own options, whose remote
-    word is not plain, whatever the remote, or whose remote holds no-mistakes (the gate's remote,
-    or its mirror's path) and which is not in the gate's plain form. The remote word is the one
-    that names the repository, as team-home-write reads it (the first operand, or without one
-    --repo's value); a push that names none passes, and one with an option outside that reading's
+    deny rules this row took over): a git push the walk finds, past git's own options, with a word
+    after push that is not plain, up to and with its remote word, or anywhere when no operand names
+    the remote, whatever the remote; or whose remote holds no-mistakes (the gate's remote, or its
+    mirror's path) and which is not in the gate's plain form. The remote word is the one that names
+    the repository, as team-home-write reads it (the first operand, or without one --repo's value).
+    The words before it must be plain, and with no operand all of them, since the shell splits an
+    unquoted variable or substitution into words, which may name another remote and a :refspec; so
+    a bare git push and git push -u origin HEAD pass. A push with an option outside that reading's
     plain list is refused. A plain word is written of letters, digits and _ . / : , @ % + = -
     alone (PLAIN_WORD), as the walk reads it wherever it stands in the call (plain_words): no
     quote, escape, expansion, glob or tilde, and no word the call also writes quoted. The gate's
@@ -204,8 +207,12 @@ The rows, in order:
     the push plainly (GATE_DELETE_WAY). git push's deleting flags on that remote are
     settings/worker.json's deny rules.
     Limits until step 8's team-guard (ADR 0014), not seen: a push the walk does not find (a git
-    alias for push, a subcommand held in a variable), a remote a wrapper appends (xargs git push),
-    and another remote's name or path that leads to the gate's mirror.
+    alias for push, a subcommand held in a variable); words the shell splits out of git's own -C
+    value or another option before push (git -C $d push, d holding a push of its own); a remote
+    and a :refspec git's config names (git -c remote.pushDefault=no-mistakes
+    -c remote.no-mistakes.push=:<branch> push); a remote a wrapper appends or substitutes
+    (xargs git push, xargs -I R git push R); and another remote's name or path that leads to the
+    gate's mirror.
   The kill rows, bin/lib/kill_rules.py's (its header holds their wording): a kill by name or
     pattern, tmux's kill-*, a kill of PIDs read from input, of a PID the guard cannot read before
     it runs, of a process group, every process or PID 0 or 1, and of a literal PID not proven the
@@ -1005,25 +1012,26 @@ GIT_PLACES = ("GIT_DIR", "GIT_WORK_TREE")
 
 def _push_repository(args):
     """A git push's words read plainly: (True, the repository they name, its first operand, which
-    git takes over --repo, or else its last --repo's value, or None with neither, and the word that
-    names it, --repo=<value> whole), or (False, None, None) when a word is no plain push option
-    (PUSH_PLAIN)."""
-    k, repo, named, operand = 0, None, None, None
+    git takes over --repo, or else its last --repo's value, or None with neither, and the words
+    that can name it: those up to and with that operand, or all of them with no operand), or
+    (False, None, None) when a word is no plain push option (PUSH_PLAIN)."""
+    k, repo, end, operand = 0, None, len(args), None
     while k < len(args):
         word = args[k]
         if word == "--":
-            operand = operand or (args[k + 1] if k + 1 < len(args) else None)
+            if not operand:
+                operand, end = (args[k + 1], k + 2) if k + 1 < len(args) else (None, len(args))
             break
         name, joined, value = word[2:].partition("=")
         if not word.startswith("-"):
-            operand = operand or word
+            if not operand:
+                operand, end = word, k + 1
         elif word.startswith("--") and name in PUSH_VALUED:
             if not joined:
                 if k + 1 >= len(args):
                     return False, None, None
                 value, k = args[k + 1], k + 1
-            if name == "repo":
-                repo, named = value, args[k]
+            repo = value if name == "repo" else repo
         elif word.startswith("--") and not (name in PUSH_PLAIN and (not joined or name in PUSH_JOINED)):
             return False, None, None
         elif word == "-o":
@@ -1033,7 +1041,7 @@ def _push_repository(args):
         elif not word.startswith("--") and (len(word) < 2 or any(flag not in PUSH_FLAGS for flag in word[1:])):
             return False, None, None
         k += 1
-    return (True, repo, named) if operand is None else (True, operand, operand)
+    return (True, repo, args) if operand is None else (True, operand, args[:end])
 
 
 def _home_write(command):
@@ -1101,24 +1109,22 @@ def _gate_form(command, words, args, plain):
 
 
 def _gate_delete(command, context):
-    """A worker's git push whose remote word is not plain, or one to the gate's remote or its
-    mirror outside the gate's plain form; the assistant and a gate agent, which has no role, never
-    had the deny rules this row took over."""
+    """A worker's git push with a word that is not plain among those that can name its remote, or
+    one to the gate's remote or its mirror outside the gate's plain form; the assistant and a gate
+    agent, which has no role, never had the deny rules this row took over."""
     if context.role in ("", None, "assistant"):
         return False
     for words in heads(command):
         args = _git_push(words)
         if args is None:
             continue
-        readable, repository, named = _push_repository(args)
+        readable, repository, naming = _push_repository(args)
         if not readable:
             return True
-        if named is None:
-            continue
         plain = plain_words(context.text)
-        if named not in plain or PLAIN_WORD.fullmatch(named) is None:
+        if any(word not in plain or PLAIN_WORD.fullmatch(word) is None for word in naming):
             return True
-        if GATE_REMOTE in repository and not _gate_form(command, words, args, plain):
+        if repository and GATE_REMOTE in repository and not _gate_form(command, words, args, plain):
             return True
     return False
 
@@ -1327,8 +1333,9 @@ FORCE_WAY = (
     " name and carry your commits over"
 )
 GATE_DELETE_REASON = (
-    "a worker's push passes only with a plain remote word, and one whose remote holds no-mistakes, the gate's, only"
-    " in its plain form: a :refspec there deletes a branch"
+    "a worker's push passes only with each word up to its remote word plain, every word when no operand names the"
+    " remote, and one whose remote holds no-mistakes, the gate's, only in its plain form: a :refspec there deletes a"
+    " branch"
 )
 HOME_WRITE_REASON = (
     "the team home's records change only through the team's own scripts and the assistant (a git push, commit, fetch,"
@@ -1348,9 +1355,9 @@ HOME_WRITE_WAY = (
     " -o, and no variable that may hold an option or nothing"
 )
 GATE_DELETE_WAY = (
-    "write the push plainly, git push [-u] <remote> <branch>, the remote a plain word, unquoted with no $, backtick,"
-    " backslash, glob or tilde; to the gate, git [-C <dir>] push [-u] no-mistakes <branch> (or HEAD:<branch>), each"
-    " word after push plain, and no wrapper or assignment before git"
+    "write the push plainly, git push [-u] <remote> <branch>, the remote and each word before it plain, unquoted with"
+    " no $, backtick, backslash, glob or tilde; to the gate, git [-C <dir>] push [-u] no-mistakes <branch> (or"
+    " HEAD:<branch>), each word after push plain, and no wrapper or assignment before git"
 )
 DOCKER_REASON = (
     "a container started by hand outlives the session with its volumes, and the reaper never removes it"

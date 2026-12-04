@@ -56,8 +56,9 @@
 # the team home or names its --git-dir there (the team's scripts run the team home's git), any
 # other session's but the assistant's git push, commit, fetch, merge, pull, update-ref or reset run
 # in or at the team home, or push into it, or a git push it cannot read plainly (the assistant, its
-# own writer, passes), a worker's push whose remote word is not plain, or to the gate's no-mistakes
-# remote in any form but its plain one (a :refspec deletes a branch there), a kill
+# own writer, passes), a worker's push with a word that is not plain up to its remote word (any word
+# when no operand names the remote), or to the gate's no-mistakes remote in any form but its plain
+# one (a :refspec deletes a branch there), a kill
 # that reaches what is not the session's own (by name or pattern, tmux's kill-*,
 # of PIDs read from input, of a PID it cannot read, of a process group, of a literal PID whose
 # process is not proven its own; bin/lib/kill_rules.py), and a recursive delete that reaches what is

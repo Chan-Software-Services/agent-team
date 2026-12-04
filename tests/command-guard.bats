@@ -4,9 +4,9 @@
 # coordinator's commands where a command starts, in place of the deny rules that matched their
 # names anywhere in a call's text, a change of the session's GitHub login, and a curl or wget upload
 # of a file or body to a host outside the team's own, and a worker's or the assistant's force push
-# or cd into the team's keys' directories, a worker's push whose remote word is not plain or to the
-# gate's remote in any form but its plain one, and the assistant's run of the coordinator's acts in
-# place of its deny rules that matched any call naming the script, and its GitHub writes by gh api,
+# or cd into the team's keys' directories, a worker's push with a word that is not plain up to its
+# remote word or to the gate's remote in any form but its plain one, and the assistant's run of the
+# coordinator's acts in place of its deny rules that matched any call naming the script, and its GitHub writes by gh api,
 # release, secret and variable in place of its deny rules that matched their reads too, naming the line a refusal of a
 # call of several lines stands on. Every command those rules refused when run is still refused (a test per rule),
 # and the reads, searches, diffs, commits and file writes that only name them pass, the hook and
@@ -1009,13 +1009,13 @@ passes_as_workers() {
   done
 }
 
-GATE_DELETE="a worker's push passes only with a plain remote word, and one whose remote holds no-mistakes, the gate's, only in its plain form: a :refspec there deletes a branch"
-GATE_DELETE_WAY="write the push plainly, git push [-u] <remote> <branch>, the remote a plain word, unquoted with no \$, backtick, backslash, glob or tilde; to the gate, git [-C <dir>] push [-u] no-mistakes <branch> (or HEAD:<branch>), each word after push plain, and no wrapper or assignment before git"
+GATE_DELETE="a worker's push passes only with each word up to its remote word plain, every word when no operand names the remote, and one whose remote holds no-mistakes, the gate's, only in its plain form: a :refspec there deletes a branch"
+GATE_DELETE_WAY="write the push plainly, git push [-u] <remote> <branch>, the remote and each word before it plain, unquoted with no \$, backtick, backslash, glob or tilde; to the gate, git [-C <dir>] push [-u] no-mistakes <branch> (or HEAD:<branch>), each word after push plain, and no wrapper or assignment before git"
 
 # The deny rules this row replaces ended in :* after another *, which Claude Code reads literally,
 # so they refused none of these, and no rule can say "a colon, then anything" without a start-up
 # warning. The row passes the plain forms it names and reads no other spelling (ADR 0013).
-@test "a worker's push naming the gate's remote passes only in its plain form, so no :refspec deletes a branch there" {
+@test "a worker's push whose remote holds no-mistakes passes only in its plain form" {
   local role
   for role in builder planner reviewer ops; do
     # shellcheck disable=SC2016 # the commands are text, as an agent types them
@@ -1047,14 +1047,20 @@ GATE_DELETE_WAY="write the push plainly, git push [-u] <remote> <branch>, the re
   guard -0 "git push no-mistakes :feat/T1-x"
 }
 
-# A remote held in a variable or written any other way than plainly may be the gate's.
-@test "a worker's push whose remote word is not plain is refused, whatever the remote" {
+# A remote held in a variable or written any other way than plainly may be the gate's, and the
+# shell splits an unquoted variable before it, or anywhere when no operand names the remote, into
+# words that may name the gate's and a :refspec.
+@test "a worker's push with a word that is not plain up to its remote word, or anywhere with no remote operand, is refused" {
   local role
   for role in builder planner reviewer ops; do
     # shellcheck disable=SC2016 # the commands are text, as an agent types them
     refuses_as "$role" "$GATE_DELETE" "$GATE_DELETE_WAY" 'r=origin; git push $r feat/T1-x' 'r=origin; git push "$r" feat/T1-x' \
       'git push "origin" feat/T1-x' "git push 'origin' :feat/T1-x" 'git push or\igin feat/T1-x' \
-      'r=origin; git push -u ${r} HEAD' 'r=origin; git push --repo="$r"' 'r=origin; git push -- "$r" feat/T1-x'
+      'r=origin; git push -u ${r} HEAD' 'r=origin; git push --repo="$r"' 'r=origin; git push -- "$r" feat/T1-x' \
+      "x='no no-mistakes :feat/T1-x --repo'; git push --recurse-submodules=\$x origin" \
+      "x='no no-mistakes :feat/T1-x --repo'; git push -o \$x origin" \
+      "x='y no-mistakes :feat/T1-x'; git push --repo=origin -o \$x" \
+      "x='no no-mistakes :feat/T1-x'; git push --recurse-submodules=\$x"
   done
   # shellcheck disable=SC2016 # the commands are text, as an agent types them
   passes_as_workers "git push" "git push origin" "git push -u origin HEAD" 'git push origin "$branch"' \
