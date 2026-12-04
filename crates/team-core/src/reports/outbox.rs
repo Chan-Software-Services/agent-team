@@ -119,7 +119,8 @@ pub fn handle(
     candidates: &[TaskSession],
 ) -> Handling {
     let worktree_task = candidates
-        .first()
+        .iter()
+        .find(|session| live(session))
         .map(|session| session.task.as_str().to_owned());
     let report: Report = match serde_json::from_slice(bytes) {
         Ok(report) => report,
@@ -145,15 +146,35 @@ pub fn handle(
             )],
         ));
     }
-    let Some(launch) = sender(&report, candidates) else {
-        return Handling::Refused(refused(
-            &task,
-            id,
-            vec![format!(
-                "{} is no live launch of {} in {worktree}",
-                report.session, report.task
-            )],
-        ));
+    let launch = match sender(&report, candidates) {
+        Found::Live(launch) => launch,
+        Found::Ended(ended) => {
+            let now = candidates
+                .iter()
+                .find(|session| live(session) && session.name() == ended.name())
+                .map(|session| format!("; {} is now {}", ended.name(), session.session))
+                .unwrap_or_default();
+            return Handling::Refused(refused(
+                &task,
+                id,
+                vec![format!(
+                    "{} ({}) is a launch of {} that has ended, so its report is not taken{now}",
+                    ended.name(),
+                    ended.session,
+                    ended.task
+                )],
+            ));
+        }
+        Found::Nothing => {
+            return Handling::Refused(refused(
+                &task,
+                id,
+                vec![format!(
+                    "{} is no live launch of {} in {worktree}",
+                    report.session, report.task
+                )],
+            ));
+        }
     };
     if report.task != launch.task.as_str() {
         return Handling::Refused(refused(
@@ -189,17 +210,32 @@ pub fn handle(
     }
 }
 
-fn sender<'a>(report: &Report, candidates: &'a [TaskSession]) -> Option<&'a TaskSession> {
-    let by_id = report.session_id.as_deref().and_then(|full| {
-        candidates
-            .iter()
-            .find(|session| !session.session.is_empty() && full.starts_with(&session.session))
-    });
-    by_id.or_else(|| {
-        candidates
-            .iter()
-            .find(|session| session.name() == report.session)
-    })
+enum Found<'a> {
+    Live(&'a TaskSession),
+    Ended(&'a TaskSession),
+    Nothing,
+}
+
+fn sender<'a>(report: &Report, candidates: &'a [TaskSession]) -> Found<'a> {
+    let by_id = |alive: bool| {
+        report.session_id.as_deref().and_then(|full| {
+            candidates.iter().find(|session| {
+                live(session) == alive
+                    && !session.session.is_empty()
+                    && full.starts_with(&session.session)
+            })
+        })
+    };
+    if let Some(launch) = by_id(true) {
+        return Found::Live(launch);
+    }
+    if let Some(ended) = by_id(false) {
+        return Found::Ended(ended);
+    }
+    candidates
+        .iter()
+        .find(|session| live(session) && session.name() == report.session)
+        .map_or(Found::Nothing, Found::Live)
 }
 
 fn named_task(bytes: &[u8]) -> Option<String> {

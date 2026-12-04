@@ -54,6 +54,12 @@ enum Group {
         idle_exit: Option<u64>,
         #[arg(long, help = "Run no heartbeat, whatever heartbeat-enabled says")]
         no_heartbeat: bool,
+        #[arg(
+            long,
+            value_name = "DIR",
+            help = "Run the team's scripts from this code checkout, not the one teamd was built in (a test's own)"
+        )]
+        code: Option<PathBuf>,
     },
     #[command(subcommand, about = "Install, run and read the teamd service")]
     Service(ServiceCommand),
@@ -316,11 +322,13 @@ fn run(command: Command, os: &str, streams: &mut Streams<'_>) -> Result<(), Erro
         Group::Serve {
             idle_exit,
             no_heartbeat,
+            code,
         } => serve::run(
             platform(os)?,
             serve::Serving {
                 idle_exit: idle_exit.map(Duration::from_secs),
                 heartbeat: !no_heartbeat,
+                code: code.unwrap_or_else(service::code_dir),
             },
         ),
         Group::Service(command) => run_service(command, platform(os)?.as_ref(), streams),

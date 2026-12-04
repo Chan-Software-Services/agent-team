@@ -588,8 +588,8 @@ Live team sessions: none"
   [[ $line == "Production: proj check-1 down since "*... ]] || { echo "line: $line" >&2; return 1; }
 }
 
-# denied <task> <ts> <role> <what> <why>: a denial a worker went past, as team-log --from-message
-# logs a BLOCKED that took its allowed way.
+# denied <task> <ts> <role> <what> <why>: a denial a worker went past, as teamd logs an allowed-way
+# report.
 denied() {
   ledger_line --arg t "$1" --arg ts "$2" --arg role "$3" --arg what "$4" --arg why "$5" \
     '{ts: $ts, task: $t, event: "denied", role: $role, what: $what, why: $why, session: "b0000001"}'

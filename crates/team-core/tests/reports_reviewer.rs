@@ -291,7 +291,7 @@ fn a_count_of_plain_notes_needs_their_numbers_and_findings_need_a_serious_count(
         refusal(&reviewer(), &facts(), fields),
         [
             "findings counts 2 plain notes on lines the PR changes: change lists their numbers",
-            "T7's review counts no blocking, correctness, security or real-data finding, so it is a pass: ask the reviewer to send DONE pass (and, where it sets agent-review itself, success)"
+            "T7's review counts no blocking, correctness, security or real-data finding, so it is a pass: report verdict pass (and, where you set agent-review yourself, success)"
         ]
     );
     let design_alone = with(clean("pass", "abc1234"), json!({"design": [0, 1, 1]}));

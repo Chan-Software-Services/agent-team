@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2154 # wt, sha, url and primary are helpers/team-next.bash's
-# team-next on a ticket builder's DONE <NN> from its ticket worktree: the task branch fast-forwarded
+# team-next on a ticket builder's ticket-done report from its ticket worktree: the task branch fast-forwarded
 # to it under the task's lock, its ticket and notes copied back, the worktree returned and the
-# fill run, or the line to send when it cannot be; and a task worktree builder's DONE at a cap
-# above 1. The sandbox is helpers/team-next's.
+# fill run, or the line to send when it cannot be; and a task worktree builder's ticket-done at a
+# cap above 1. The sandbox is helpers/team-next's, and each report reaches teamd through its sends.
 
 load helpers/common
 load helpers/github-api
@@ -11,6 +11,10 @@ load helpers/team-next
 
 setup() {
   team_next_sandbox
+}
+
+teardown() {
+  teamd_test_stop
 }
 
 @test "a task worktree builder's DONE <NN> in a phase whose cap is above 1 is logged, then hands off to the fill" {
@@ -22,9 +26,10 @@ setup() {
   ticket 03-third "Blocked by: 01" "Touches: three.txt"
   ticket 04-fourth "Blocked by: 02, 03" "Touches: four.txt"
   sha=$(git -C "${wt:?}" rev-parse HEAD)
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE 01 ${sha:0:8} the first"
-  assert_equal "$output" "logged ticket-done ticket=01 commits=[\"${sha:0:8}\"] note=the first
-logged done role=builder session=b0000001
+  sends b0000001 ticket-done ticket=01 commits="[\"${sha:0:8}\"]" "line=the first"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_equal "$output" "already logged ticket-done ticket=01 commits=[\"${sha:0:8}\"] note=the first
+already logged done role=builder session=b0000001
 worktree $HOME/slots/proj/2 for ticket 02
 brief $TEAM_HOME/tasks/T7/brief-build-02.md
 launched T7-builder-02 c0000001
@@ -35,9 +40,10 @@ launched T7-builder-03 c0000002"
   launched b0000009 brief-build-09
   ticket 09-ninth "Blocked by: None" "Touches: nine.txt"
   ticket 04-fourth "Blocked by: 02, 03, 09" "Touches: four.txt"
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE 09 ${sha:0:8} the ninth"
-  assert_equal "$output" "logged ticket-done ticket=09 commits=[\"${sha:0:8}\"] note=the ninth
-logged done role=builder session=b0000009
+  sends b0000009 ticket-done ticket=09 commits="[\"${sha:0:8}\"]" "line=the ninth"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_equal "$output" "already logged ticket-done ticket=09 commits=[\"${sha:0:8}\"] note=the ninth
+already logged done role=builder session=b0000009
 nothing to launch: 02 running in session c0000001; 03 running in session c0000002; 04 blocked on 02, 03"
   assert_equal "$(bg_calls | wc -l)" 2
 }
@@ -89,14 +95,16 @@ refs() {
   head=$(built 02 two.txt)
   echo "more" >"$tw/.scratch/task/build-notes/02-more.md"
   echo "not 02's" >"$tw/.scratch/task/build-notes/03.md"
+  sends builder:02 ticket-done ticket=02 commits="[\"${head:0:8}\"]" "line=the second"
+  # teamd logged the report's ticket-done, with no head; the integration logs it again with its head.
   count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE 02 ${head:0:8} the second"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_equal "$output" "integrated ticket 02: feat/T7-toil ${old:0:8}..${head:0:8} in $wt
 copied back $wt/.scratch/task/tickets/02-second.md
 copied back $wt/.scratch/task/build-notes/02.md
 copied back $wt/.scratch/task/build-notes/02-more.md
 logged ticket-done ticket=02 commits=[\"${head:0:8}\"] note=the second head=$head
-logged done role=builder session=c0000001
+already logged done role=builder session=c0000001
 returned $tw for ticket 02
 nothing to launch: 03 running in session c0000002; 04 blocked on 03"
   assert_equal "$(git -C "${wt:?}" rev-parse HEAD)" "$head"
@@ -121,32 +129,38 @@ nothing to launch: 03 running in session c0000002; 04 blocked on 03"
   local h2 h3 tip merged tw before
   integrate_ready
   h2=$(built 02 two.txt)
-  run_bin -0 team-next T7 -- "T7 DONE 02 $h2 two"
+  sends builder:02 ticket-done ticket=02 commits="[\"$h2\"]" "line=two"
+  run_bin -0 team-next T7 --report "$id"
   h3=$(built 03 three.txt) tw=$(ticket_wt 03) tip=$(git -C "${wt:?}" rev-parse HEAD)
+  sends builder:03 ticket-done ticket=03 commits="[\"$h3\"]" "line=three"
   before=$(state)$'\n'$(refs)
 
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE 03 $h3 three"
-  assert_equal "$output" "send to T7-builder-03 (c0000002): T7 the task branch moved: merge feat/T7-toil at ${tip:0:8} into your branch, run your checks again on the merged head and report DONE 03 again with that head last"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_equal "$output" "send to T7-builder-03 (c0000002): T7 the task branch moved: merge feat/T7-toil at ${tip:0:8} into your branch, run your checks again on the merged head and report ticket-done 03 again with that head last in its commits"
   assert_equal "$(state)"$'\n'"$(refs)" "$before"
 
   merged=$(tip_merged 03)
+  sends builder:03 ticket-done ticket=03 commits="[\"${h3:0:8}\"]" "line=three"
   before=$(state)$'\n'$(refs)
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE 03 ${h3:0:8} three"
-  assert_equal "$output" "send to T7-builder-03 (c0000002): T7 your DONE 03 must list the head you tested last, the HEAD of your worktree, ${merged:0:8}; run your checks on it and report DONE 03 again"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_equal "$output" "send to T7-builder-03 (c0000002): T7 your ticket-done 03 must list the head you tested last, the HEAD of your worktree, ${merged:0:8}; run your checks on it and report ticket-done 03 again"
   assert_equal "$(state)"$'\n'"$(refs)" "$before"
-  refused "abcdef1 is not a commit the HEAD of $tw holds, so ticket 03 is not handed off" \
-    T7 -- "T7 DONE 03 abcdef1 $merged three"
+  sends builder:03 ticket-done ticket=03 commits="[\"abcdef1\",\"$merged\"]" "line=three"
+  refused "abcdef1 is not a commit the HEAD of $tw holds, so ticket 03 is not handed off" T7 --report "$id"
 
   echo "edited" >"$tw/three.txt"
   echo "stray" >"$tw/stray.txt"
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE 03 $merged three"
-  assert_equal "$output" "send to T7-builder-03 (c0000002): T7 your worktree has uncommitted changes (three.txt, stray.txt): commit or remove them, run your checks again and report DONE 03 again with your head last"
+  sends builder:03 ticket-done ticket=03 commits="[\"$merged\"]" "line=three"
+  before=$(state)$'\n'$(refs)
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_equal "$output" "send to T7-builder-03 (c0000002): T7 your worktree has uncommitted changes (three.txt, stray.txt): commit or remove them, run your checks again and report ticket-done 03 again with your head last in its commits"
   assert_equal "$(state)"$'\n'"$(refs)" "$before"
 
   # Clean, merged and listed last, it lands, and the fill launches 04 in the slot 02 gave back.
   git -C "${tw:?}" checkout -q -- three.txt
   rm "$tw/stray.txt"
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE 03 $h3 $merged three"
+  sends builder:03 ticket-done ticket=03 commits="[\"$h3\",\"$merged\"]" "line=three"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_equal "$(head -n 1 <<<"$output")" "integrated ticket 03: feat/T7-toil ${h2:0:8}..${merged:0:8} in $wt"
   assert_equal "$(tail -n 3 <<<"$output")" "worktree $HOME/slots/proj/2 for ticket 04
 brief $TEAM_HOME/tasks/T7/brief-build-04.md
@@ -158,30 +172,38 @@ feat: ticket 03"
 }
 
 @test "a DONE refused before the lock's work: the ticket worktree off its branch, the task worktree moved or edited, another ticket's sender" {
-  local h2 tw2 before
+  local h2 tw2 before two
   integrate_ready
   h2=$(built 02 two.txt) tw2=$(ticket_wt 02)
+  sends builder:02 ticket-done ticket=02 commits="[\"$h2\"]" "line=two"
+  two=$id
   before=$(refs)
 
   git -C "${tw2:?}" checkout -q -b side
   refused "ticket 02's worktree $tw2 is on side, not its ticket branch feat/T7-toil--02, so nothing is integrated" \
-    T7 -- "T7 DONE 02 $h2 two"
+    T7 --report "$two"
   git -C "${tw2:?}" checkout -q feat/T7-toil--02
   git -C "${tw2:?}" branch -q -D side
 
   echo "edited" >>"$wt/one.txt"
-  refused "the task worktree $wt has changes to one.txt, so nothing fast-forwards it" T7 -- "T7 DONE 02 $h2 two"
+  refused "the task worktree $wt has changes to one.txt, so nothing fast-forwards it" T7 --report "$two"
   git -C "${wt:?}" checkout -q -- one.txt
   git -C "${wt:?}" checkout -q -b elsewhere
-  refused "the task worktree $wt is on elsewhere, so nothing fast-forwards it" T7 -- "T7 DONE 02 $h2 two"
+  refused "the task worktree $wt is on elsewhere, so nothing fast-forwards it" T7 --report "$two"
   git -C "${wt:?}" checkout -q feat/T7-toil
   git -C "${wt:?}" branch -q -D elsewhere
 
-  refused "T7-builder-03 (c0000002) is ticket 03's builder, so its DONE 02 is not integrated" \
-    T7 --from T7-builder-03 -- "T7 DONE 02 $h2 two"
-  mv "$tw2" "$BATS_TEST_TMPDIR/away"
-  refused "ticket 02's worktree $tw2 is not on this machine, so nothing is integrated" T7 -- "T7 DONE 02 $h2 two"
-  mv "$BATS_TEST_TMPDIR/away" "$tw2"
+  sends builder:03 ticket-done ticket=02 commits="[\"$h2\"]" "line=two"
+  refused "T7-builder-03 (c0000002) is ticket 03's builder, so its ticket-done 02 is not integrated" T7 --report "$id"
+  assert_equal "$(refs)" "$before"
+
+  # Ticket 02's open worktree, by the ledger, one added on another machine since: its builder's
+  # report, still in $tw2, is refused naming that one.
+  event worktree-returned "$(jq -cn --arg wt "$tw2" '{project: "proj", worktree: $wt, ticket: "02"}')"
+  event worktree-added "$(jq -c --arg wt "$HOME/slots/proj/9" 'select(.event == "worktree-added" and .ticket == "02")
+    | del(.ts, .task, .event, .v, .prev) | .worktree = $wt' "$TEAM_HOME/ledger.jsonl" | tail -n 1)"
+  sends builder:02 ticket-done ticket=02 commits="[\"$h2\"]" "line=two"
+  refused "ticket 02's worktree $HOME/slots/proj/9 is not on this machine, so nothing is integrated" T7 --report "$id"
   assert_equal "$(refs)" "$before"
 }
 
@@ -195,32 +217,34 @@ feat: ticket 03"
     {id: "c0000002", sessionId: "c0000002-0000", name: "T7-builder-03", kind: "background", status: "idle", state: "blocked"}]' \
     >"$STUB_FIXTURES/agents"
   count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
-  TEAM_CLOSE_IDLE_SECONDS=0 run_bin -0 --separate-stderr team-next T7 -- "T7 DONE 02 $h2 two"
+  sends builder:02 ticket-done ticket=02 commits="[\"$h2\"]" "line=two"
+  TEAM_CLOSE_IDLE_SECONDS=0 run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_equal "$output" "already integrated ticket 02: feat/T7-toil is at ${h2:0:8} in $wt
 copied back $wt/.scratch/task/tickets/02-second.md
 copied back $wt/.scratch/task/build-notes/02.md
 logged ticket-done ticket=02 commits=[\"$h2\"] note=two head=$h2
-logged done role=builder session=c0000001
+already logged done role=builder session=c0000001
 kept $tw: T7-builder-02 c0000001 is still busy; run this again once it is idle; the next team-next run of T7 returns it
 nothing to launch: 03 running in session c0000002; 04 blocked on 03"
   [[ -d $tw ]]
 
-  # Idle now: the same DONE again logs nothing twice and returns the worktree.
+  # Idle now: the same report again logs nothing twice and returns the worktree.
   jq -cn '[{id: "c0000001", sessionId: "c0000001-0000", name: "T7-builder-02", kind: "background", status: "idle", state: "blocked"},
     {id: "c0000002", sessionId: "c0000002-0000", name: "T7-builder-03", kind: "background", status: "idle", state: "blocked"}]' \
     >"$STUB_FIXTURES/agents"
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE 02 $h2 two"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_equal "$output" "already logged ticket-done ticket=02 commits=[\"$h2\"] note=two
 already logged done role=builder session=c0000001
 returned $tw for ticket 02
 nothing to launch: 03 running in session c0000002; 04 blocked on 03"
-  assert_equal "$(logged_from $((count + 1)) | jq -r .event)" "ticket-done
+  assert_equal "$(logged_from $((count + 1)) | jq -r '[.event, .head // empty] | join(" ")')" "ticket-done
 done
+ticket-done $h2
 worktree-returned"
   assert_equal "$(stub_calls claude | jq -c 'select(.[0] == "stop")')" '["stop","c0000001"]'
 }
 
-@test "the deliverer is launched after the phase's last integration, once, and a rerun says it is already handed off" {
+@test "the deliverer is launched after the phase's last integration, once, and a rerun of its report finds it gone with the worktree" {
   local h2 h3
   fill_ready 2
   ticket 02-second "Blocked by: 01" "Touches: two.txt"
@@ -228,21 +252,24 @@ worktree-returned"
   rm "$wt/.scratch/task/tickets/04-fourth.md"
   run_bin -0 team-next T7 --fill
   h2=$(built 02 two.txt)
-  run_bin -0 team-next T7 -- "T7 DONE 02 $h2 two"
+  sends builder:02 ticket-done ticket=02 commits="[\"$h2\"]" "line=two"
+  run_bin -0 team-next T7 --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" "nothing to launch: 03 running in session c0000002"
   built 03 three.txt >/dev/null
   h3=$(tip_merged 03)
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE 03 $h3 three"
+  sends builder:03 ticket-done ticket=03 commits="[\"$h3\"]" "line=three"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_equal "$(tail -n 3 <<<"$output")" "returned $HOME/slots/proj/3 for ticket 03
 brief $TEAM_HOME/tasks/T7/brief-deliver.md
 launched T7-builder c0000003"
   assert_equal "$(jq -c 'select(.event == "launch" and .session == "c0000003") | {brief, ticket, worktree}' "$TEAM_HOME/ledger.jsonl")" \
     "$(jq -cn --arg wt "$wt" '{brief: "brief-deliver", ticket: null, worktree: $wt}')"
 
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE 03 $h3 three"
-  assert_equal "$(head -n 2 <<<"$output")" "already logged ticket-done ticket=03 commits=[\"$h3\"] note=three
-already logged done role=builder session=c0000002"
-  [[ $(tail -n 1 <<<"$output") =~ ^"already handed off: T7-builder c0000003 was launched at "[0-9T:-]+Z" on brief-deliver"$ ]]
+  # The report was in the outbox of ticket 03's worktree, returned with it, so a rerun of it
+  # launches nothing again.
+  [[ ! -e $HOME/slots/proj/3 ]]
+  run_bin -1 --separate-stderr team-next T7 --report "$id"
+  assert_equal "$stderr" "no outbox of T7's sessions holds the report $id"
   assert_equal "$(bg_calls | wc -l)" 3
   run_bin -0 team-log --check
 }
@@ -255,15 +282,17 @@ already logged done role=builder session=c0000002"
   git -C "${wt:?}" merge -q --ff-only "$h2"
   built 03 three.txt >/dev/null
   h3=$(tip_merged 03)
-  run_bin -0 team-next T7 -- "T7 DONE 03 $h3 three"
+  sends builder:03 ticket-done ticket=03 commits="[\"$h3\"]" "line=three"
+  run_bin -0 team-next T7 --report "$id"
   assert_contains "$output" "integrated ticket 03: feat/T7-toil ${h2:0:8}..${h3:0:8} in $wt"
+  sends builder:02 ticket-done ticket=02 commits="[\"$h2\"]" "line=two"
   count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE 02 $h2 two"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_equal "$(sed -n 1,5p <<<"$output")" "already integrated ticket 02: feat/T7-toil at ${h3:0:8} holds ${h2:0:8} in $wt
 copied back $wt/.scratch/task/tickets/02-second.md
 copied back $wt/.scratch/task/build-notes/02.md
 logged ticket-done ticket=02 commits=[\"$h2\"] note=two head=$h2
-logged done role=builder session=c0000001"
+already logged done role=builder session=c0000001"
   assert_contains "$output" "returned $tw2 for ticket 02"
   assert_contains "$output" "launched T7-builder-04 "
   assert_equal "$(git -C "${wt:?}" rev-parse HEAD)" "$h3"
@@ -275,13 +304,15 @@ logged done role=builder session=c0000001"
   integrate_ready
   h2=$(built 02 two.txt) tw2=$(ticket_wt 02)
   event worktree-returned "$(jq -cn --arg wt "$tw2" '{project: "proj", worktree: $wt, ticket: "02"}')"
-  refused "T7 has no open worktree of ticket 02, so nothing is integrated" T7 -- "T7 DONE 02 $h2 two"
+  sends builder:02 ticket-done ticket=02 commits="[\"$h2\"]" "line=two"
+  refused "T7 has no open worktree of ticket 02, so nothing is integrated" T7 --report "$id"
 }
 
 @test "an integration finding the task's lock held past its wait is exit 75 with nothing changed, and a malformed wait exit 2" {
   local h2 lock before pid
   integrate_ready
   h2=$(built 02 two.txt)
+  sends builder:02 ticket-done ticket=02 commits="[\"$h2\"]" "line=two"
   lock=$HOME/.local/state/agent-team/integrate/T7.lock
   mkdir -p "${lock%/*}"
   # The holder keeps the lock until the test releases it, at most 60 seconds, so a slow start of
@@ -291,19 +322,20 @@ logged done role=builder session=c0000001"
   pid=$!
   until [[ -e $BATS_TEST_TMPDIR/held ]]; do sleep 0.1; done
   before=$(state)$'\n'$(refs)
-  TEAM_NEXT_LOCK_SECONDS=0 run_bin -75 --separate-stderr team-next T7 -- "T7 DONE 02 $h2 two"
+  TEAM_NEXT_LOCK_SECONDS=0 run_bin -75 --separate-stderr team-next T7 --report "$id"
   touch "$BATS_TEST_TMPDIR/release"
   wait "$pid"
   assert_equal "$(tail -n 1 <<<"$stderr")" "team-next: another team-next is integrating a ticket of T7 ($lock); run this again"
   assert_equal "$(state)"$'\n'"$(refs)" "$before"
-  TEAM_NEXT_LOCK_SECONDS=soon run_bin -2 team-next T7 -- "T7 DONE 02 $h2 two"
+  TEAM_NEXT_LOCK_SECONDS=soon run_bin -2 team-next T7 --report "$id"
   assert_contains "$output" "TEAM_NEXT_LOCK_SECONDS takes a whole number of seconds, got 'soon'"
 }
 
-@test "two integrations of one DONE wait on the lock while it is held, then take it in turn, the second reading the first's ticket-done" {
+@test "two integrations of one report wait on the lock while it is held, then take it in turn, the second reading the first's ticket-done" {
   local h2 lock before holder first second
   integrate_ready
   h2=$(built 02 two.txt)
+  sends builder:02 ticket-done ticket=02 commits="[\"$h2\"]" "line=two"
   lock=$HOME/.local/state/agent-team/integrate/T7.lock
   mkdir -p "${lock%/*}"
   # Held until the marker goes.
@@ -312,9 +344,9 @@ logged done role=builder session=c0000001"
   holder=$!
   until [[ -e $BATS_TEST_TMPDIR/held ]]; do sleep 0.1; done
   before=$(state)$'\n'$(refs)
-  "$REPO_ROOT/bin/team-next" T7 -- "T7 DONE 02 $h2 two" >"$BATS_TEST_TMPDIR/first" 2>&1 3>&- &
+  "$REPO_ROOT/bin/team-next" T7 --report "$id" >"$BATS_TEST_TMPDIR/first" 2>&1 3>&- &
   first=$!
-  "$REPO_ROOT/bin/team-next" T7 -- "T7 DONE 02 $h2 two" >"$BATS_TEST_TMPDIR/second" 2>&1 3>&- &
+  "$REPO_ROOT/bin/team-next" T7 --report "$id" >"$BATS_TEST_TMPDIR/second" 2>&1 3>&- &
   second=$!
   # Both wait while it is held: nothing integrated, nothing logged, both still running.
   sleep 2
@@ -325,10 +357,12 @@ logged done role=builder session=c0000001"
   wait "$holder"
   wait "$first"
   wait "$second"
-  # One integrated it; the other, taking the lock after, read its ticket-done and logged nothing twice.
+  # One integrated it; the other, taking the lock after, read its ticket-done and logged nothing twice:
+  # the ledger holds teamd's ticket-done of the report, with no head, and the one with its head.
   assert_equal "$(cat "$BATS_TEST_TMPDIR/first" "$BATS_TEST_TMPDIR/second" | grep -c '^integrated ticket 02: ')" 1
   assert_equal "$(cat "$BATS_TEST_TMPDIR/first" "$BATS_TEST_TMPDIR/second" | grep -c '^already logged ticket-done ')" 1
-  assert_equal "$(jq -c 'select(.event == "ticket-done" and .ticket == "02") | .head' "$TEAM_HOME/ledger.jsonl")" "\"$h2\""
+  assert_equal "$(jq -c 'select(.event == "ticket-done" and .ticket == "02") | .head' "$TEAM_HOME/ledger.jsonl")" "null
+\"$h2\""
   assert_equal "$(git -C "${wt:?}" rev-parse HEAD)" "$h2"
 }
 
@@ -337,7 +371,8 @@ logged done role=builder session=c0000001"
   integrate_ready
   tw2=$(ticket_wt 02) tw3=$(ticket_wt 03)
   event ticket-done '{ticket: "03", commits: ["0123456"], head: "0123456"}'
-  run_bin -0 --separate-stderr team-next T7 --from T7-builder-02 -- "T7 QUESTION which file?"
+  sends builder:02 question "text=which file?"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_equal "$(tail -n 2 <<<"$output")" "returned $tw3 for ticket 03
 no hand-off for QUESTION"
   [[ ! -d $tw3 ]]
@@ -382,7 +417,7 @@ merge_phase_one() {
 
 # ask_line <NN> <session> <tip>: the line --fill sends a built ticket's builder.
 ask_line() {
-  echo "send to T7-builder-$1 ($2): T7 your ticket $1 is not on the task branch: merge feat/T7-toil at ${3:0:8} into your branch, run your checks again on the merged head and report DONE $1 again with that head last"
+  echo "send to T7-builder-$1 ($2): T7 your ticket $1 is not on the task branch: merge feat/T7-toil at ${3:0:8} into your branch, run your checks again on the merged head and report ticket-done $1 again with that head last in its commits"
 }
 
 @test "a later phase's ticket stays off the task branch while an earlier phase holds it, and --fill brings it on once that phase merged, before it launches more" {
@@ -391,9 +426,10 @@ ask_line() {
   tw2=$(ticket_wt 02) tw3=$(ticket_wt 03)
   held="phase 1 has not merged in proj, and holds the branch until it does; once it has merged, team-next T7 --fill asks for"
   h2=$(built 02 two.txt)
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE 02 $h2 two"
-  assert_equal "$output" "logged ticket-done ticket=02 commits=[\"$h2\"] note=two
-logged done role=builder session=c0000001
+  sends builder:02 ticket-done ticket=02 commits="[\"$h2\"]" "line=two"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_equal "$output" "already logged ticket-done ticket=02 commits=[\"$h2\"] note=two
+already logged done role=builder session=c0000001
 ticket 02 is built and not on feat/T7-toil: $held it
 nothing to launch: 02 built, not on the task branch; 03 running in session c0000002; 04 blocked on 02, 03"
   assert_equal "$(git -C "${wt:?}" rev-parse HEAD)" "$held_tip"
@@ -401,10 +437,10 @@ nothing to launch: 02 built, not on the task branch; 03 running in session c0000
   run_bin -0 --separate-stderr team-tickets T7
   assert_contains "$output" "02 built   second: not on the task branch"
 
-  # 03's DONE logged by hand, as a message the coordinator holds back is: built too, its worktree
-  # kept, and nothing asked while phase 1 holds the branch.
+  # 03's report, which teamd logs, not handed on: built too, its worktree kept, and nothing asked
+  # while phase 1 holds the branch.
   h3=$(built 03 three.txt)
-  run_bin -0 team-log T7 --from-message "T7 DONE 03 $h3 three"
+  sends builder:03 ticket-done ticket=03 commits="[\"$h3\"]" "line=three"
   run_bin -0 --separate-stderr team-next T7 --fill
   assert_equal "$output" "tickets 02, 03 are built and not on feat/T7-toil: $held them
 nothing to launch: 02 built, not on the task branch; 03 built, not on the task branch; 04 blocked on 02, 03"
@@ -421,7 +457,8 @@ tickets 02, 03 are built and not on feat/T7-toil, so no ticket of phase 2 is lau
   assert_equal "$(bg_calls | wc -l)" 2
 
   m2=$(tip_merged 02)
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE 02 $m2 two"
+  sends builder:02 ticket-done ticket=02 commits="[\"$m2\"]" "line=two"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_equal "$output" "integrated ticket 02: feat/T7-toil ${merge_tip:0:8}..${m2:0:8} in $wt
 copied back $wt/.scratch/task/tickets/02-second.md
 copied back $wt/.scratch/task/build-notes/02.md
@@ -432,7 +469,8 @@ $(ask_line 03 c0000002 "$m2")
 ticket 03 is built and not on feat/T7-toil, so no ticket of phase 2 is launched in proj until it is"
 
   m3=$(tip_merged 03)
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE 03 $m3 three"
+  sends builder:03 ticket-done ticket=03 commits="[\"$m3\"]" "line=three"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_contains "$output" "integrated ticket 03: feat/T7-toil ${m2:0:8}..${m3:0:8} in $wt"
   assert_equal "$(grep '^launched' <<<"$output")" "launched T7-builder-04 c0000003
 launched T7-builder-05 c0000004"
@@ -446,9 +484,11 @@ launched T7-builder-05 c0000004"
   local h2 h3 held
   two_phases
   h2=$(built 02 two.txt)
-  run_bin -0 team-next T7 -- "T7 DONE 02 $h2 two"
+  sends builder:02 ticket-done ticket=02 commits="[\"$h2\"]" "line=two"
+  run_bin -0 team-next T7 --report "$id"
   h3=$(built 03 three.txt)
-  run_bin -0 team-next T7 -- "T7 DONE 03 $h3 three"
+  sends builder:03 ticket-done ticket=03 commits="[\"$h3\"]" "line=three"
+  run_bin -0 team-next T7 --report "$id"
   # The cap lowered to 1, a ready ticket's builder would go into the held task worktree.
   event plan-approved '{by: "Daniel", parallel: "1"}'
   ticket 05-fifth "Blocked by: None" "Phase: 2"
@@ -458,15 +498,18 @@ team-next: phase 2 waits: $held; the task worktree $wt is on that branch, so no 
     T7 --fill
 }
 
-@test "the last DONE of a held phase launches no deliverer, a rerun of it integrates nothing, and the same head integrates once the branch is free" {
-  local h2 h3
+@test "the last DONE of a held phase launches no deliverer, a rerun of it integrates nothing, and the same report integrates once the branch is free" {
+  local h2 h3 two
   two_phases
   rm "$wt/.scratch/task/tickets/04-fourth.md"
   h2=$(built 02 two.txt)
-  run_bin -0 team-next T7 -- "T7 DONE 02 $h2 two"
+  sends builder:02 ticket-done ticket=02 commits="[\"$h2\"]" "line=two"
+  two=$id
+  run_bin -0 team-next T7 --report "$id"
   h3=$(built 03 three.txt)
-  run_bin -0 team-next T7 -- "T7 DONE 03 $h3 three"
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE 03 $h3 three"
+  sends builder:03 ticket-done ticket=03 commits="[\"$h3\"]" "line=three"
+  run_bin -0 team-next T7 --report "$id"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_equal "$(head -n 2 <<<"$output")" "already logged ticket-done ticket=03 commits=[\"$h3\"] note=three
 already logged done role=builder session=c0000002"
   assert_equal "$(git -C "${wt:?}" rev-parse HEAD)" "$held_tip"
@@ -479,7 +522,7 @@ already logged done role=builder session=c0000002"
   # forwards as it is.
   event merged "$(jq -cn --arg url "$url" --arg h "$held_tip" \
     '{pr: 9, url: $url, merge: "m1", head: $h, by: "team-merge", project: "proj", phases_left: [2]}')"
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE 02 $h2 two"
+  run_bin -0 --separate-stderr team-next T7 --report "$two"
   assert_equal "$(head -n 1 <<<"$output")" "integrated ticket 02: feat/T7-toil ${held_tip:0:8}..${h2:0:8} in $wt"
   assert_contains "$output" "logged ticket-done ticket=02 commits=[\"$h2\"] note=two head=$h2"
   assert_contains "$output" "$(ask_line 03 c0000002 "$h2")"
@@ -497,7 +540,8 @@ already logged done role=builder session=c0000002"
   event pr "$(jq -cn --arg url "$url" --arg h "$(git -C "${wt:?}" rev-parse HEAD)" '{url: $url, head: $h}')"
   run_bin -0 team-next T7 --fill
   h3=$(built 03 three.txt)
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE 03 $h3 three"
+  sends builder:03 ticket-done ticket=03 commits="[\"$h3\"]" "line=three"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_contains "$output" "ticket 03 is built and not on feat/T7-toil: $url, an earlier PR of proj, is open and holds the branch until it merges; once it has merged, team-next T7 --fill asks for it"
 }
 
@@ -505,9 +549,11 @@ already logged done role=builder session=c0000002"
   local h2 h3
   two_phases
   h2=$(built 02 two.txt)
-  run_bin -0 team-next T7 -- "T7 DONE 02 $h2 two"
+  sends builder:02 ticket-done ticket=02 commits="[\"$h2\"]" "line=two"
+  run_bin -0 team-next T7 --report "$id"
   h3=$(built 03 three.txt)
-  run_bin -0 team-next T7 -- "T7 DONE 03 $h3 three"
+  sends builder:03 ticket-done ticket=03 commits="[\"$h3\"]" "line=three"
+  run_bin -0 team-next T7 --report "$id"
   # Claude Code leaves a settled session out of its list, and a message wakes it.
   rm "$STUB_FIXTURES/launches-live" "$STUB_FIXTURES/agents"
   merge_phase_one
@@ -530,13 +576,14 @@ tickets 02, 03 are built and not on feat/T7-toil, so no ticket of phase 2 is lau
 }
 
 
-# built_free: T7 after two_phases with 02 built (its DONE sent) and phase 1 merged, so the task
+# built_free: T7 after two_phases with 02 built (its report handed on) and phase 1 merged, so the task
 # branch is free and --fill is to ask 02's builder; 02's worktree is tw2.
 built_free() {
   two_phases
   h2=$(built 02 two.txt)
   tw2=$(ticket_wt 02)
-  run_bin -0 team-next T7 -- "T7 DONE 02 $h2 two"
+  sends builder:02 ticket-done ticket=02 commits="[\"$h2\"]" "line=two"
+  run_bin -0 team-next T7 --report "$id"
   merge_phase_one
 }
 
@@ -575,19 +622,21 @@ built_free() {
   local h2 h3 held
   two_phases
   h2=$(built 02 two.txt)
-  run_bin -0 team-next T7 -- "T7 DONE 02 $h2 two"
+  sends builder:02 ticket-done ticket=02 commits="[\"$h2\"]" "line=two"
+  run_bin -0 team-next T7 --report "$id"
   # The cap lowered to 1, and a ready ticket added: 03's builder was running, so 05 would go into the
   # held task worktree.
   event plan-approved '{by: "Daniel", parallel: "1"}'
   ticket 05-fifth "Blocked by: None" "Phase: 2"
   h3=$(built 03 three.txt)
   held="phase 1 has not merged in proj, and holds the branch until it does"
-  run_bin -1 --separate-stderr team-next T7 -- "T7 DONE 03 $h3 three"
-  assert_contains "$output" "logged ticket-done ticket=03 commits=[\"$h3\"] note=three"
-  assert_contains "$output" "logged done role=builder session=c0000002"
+  sends builder:03 ticket-done ticket=03 commits="[\"$h3\"]" "line=three"
+  run_bin -1 --separate-stderr team-next T7 --report "$id"
+  assert_contains "$output" "already logged ticket-done ticket=03 commits=[\"$h3\"] note=three"
+  assert_contains "$output" "already logged done role=builder session=c0000002"
   assert_contains "$stderr" "team-next: phase 2 waits: $held; the task worktree $wt is on that branch, so no ticket of phase 2 is launched there: once it has merged, run team-next T7 --fill again"
   assert_equal "$(bg_calls | wc -l)" 2
-  run_bin -1 --separate-stderr team-next T7 -- "T7 DONE 03 $h3 three"
+  run_bin -1 --separate-stderr team-next T7 --report "$id"
   assert_contains "$output" "already logged ticket-done ticket=03 commits=[\"$h3\"] note=three"
   assert_contains "$stderr" "phase 2 waits: $held"
   assert_equal "$(bg_calls | wc -l)" 2

@@ -153,6 +153,31 @@ fn a_report_from_no_live_launch_of_its_worktree_is_refused() {
 }
 
 #[test]
+fn a_report_whose_session_id_names_an_ended_launch_of_its_worktree_is_refused_not_taken_by_name() {
+    let ended = TaskSession {
+        life: SessionLife::Ended,
+        ..builder()
+    };
+    let later = session("T7", "builder", Some("03"), "0e0e0e0e", WORKTREE);
+    assert_eq!(
+        problems(handle(
+            ID,
+            &report(json!({})),
+            WORKTREE,
+            &[ended, later.clone()]
+        )),
+        [
+            "T7-builder-03 (5eb003da) is a launch of T7 that has ended, so its report is not taken; T7-builder-03 is now 0e0e0e0e"
+        ]
+    );
+    let cleared = report(json!({"session_id": "0f0f0f0f-0000-4000-8000-000000000000"}));
+    let Handling::Append { events, .. } = handle(ID, &cleared, WORKTREE, &[later]) else {
+        panic!("not appended");
+    };
+    assert_eq!(events[0]["event"], "failed");
+}
+
+#[test]
 fn a_report_naming_another_task_is_refused() {
     let verdict = handle(ID, &report(json!({"task": "T8"})), WORKTREE, &[builder()]);
     let Handling::Refused(verdict) = verdict else {

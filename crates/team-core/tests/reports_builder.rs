@@ -109,13 +109,7 @@ impl World {
         };
         let dir = tempfile::tempdir_in(base).unwrap();
         let root = dir.path().to_path_buf();
-        for made in [
-            "team",
-            "home",
-            "run",
-            "tmp",
-            "w/proj/.scratch/task/tickets",
-        ] {
+        for made in ["team", "home", "run", "tmp", "w/proj/.scratch/task/tickets"] {
             fs::create_dir_all(root.join(made)).unwrap();
         }
         fs::write(

@@ -145,6 +145,8 @@ launched T7-builder c0000001"
   # None of phase 1's left ready: refused naming phase 1's alone.
   ticket 05-fifth "Blocked by: None"
   launched b0000005 brief-build-05
+  # Launched again, so the later launch in its worktree ends no launch whose report is sent.
+  launched b0000001 brief-build-01 '["browser"]'
   sends b0000001 ticket-done ticket=01 commits="[\"${sha:0:9}\"]" "line=again"
   refused "tickets of phase 1 remain once 01 is done, but none is ready: 02 running in session c0000001; 05 running in session b0000005" \
     T7 --report "$id"
@@ -246,7 +248,7 @@ launched T7-builder c0000001"
   local named="T7's plan approval was withdrawn at 2026-11-01T10:00:00Z in Discord message 1563000000000000047"
   sends builder ticket-done ticket=01 commits="[\"$sha\"]" "line=done"
   refused "team-next: $named, so no ticket hand-off; approve the plan again first (step 3 of the manual)" T7 --report "$id"
-  sends builder review-ready sha=$sha
+  sends builder review-ready "sha=$sha"
   refused "team-next: $named, so no review hand-off; approve the plan again first (step 3 of the manual)" T7 --report "$id"
   refused "team-next: $named, so no fill hand-off; approve the plan again first (step 3 of the manual)" T7 --fill
   # A message that launches no one meets the same refusal once it would hand off.
@@ -349,7 +351,7 @@ no hand-off for DONE gate"
   launched d0000001 "" '["prod-read"]' ops
   local count answer='42 orders; the newest is Jean Dupré, 1187'
   count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
-  sends ops done "report=$answer"
+  sends ops 'done' "report=$answer"
   run_bin -0 team-next T7 --report "$id"
   assert_equal "$output" "already logged done role=ops session=d0000001 report_chars=${#answer}
 no hand-off for DONE"
@@ -358,7 +360,7 @@ no hand-off for DONE"
   assert_equal "$output" "already logged question role=ops chars=29
 no hand-off for QUESTION"
   # The coordinator's relay of the answer to Daniel is its own done.
-  run_bin -0 team-log T7 done role=ops session=d0000001 report_chars=${#answer} relay=1564000000000000007
+  run_bin -0 team-log T7 'done' role=ops session=d0000001 "report_chars=${#answer}" relay=1564000000000000007
   assert_equal "$(logged_from $((count + 1)) | grep -v '"event":"launch"')" "{\"task\":\"T7\",\"event\":\"done\",\"role\":\"ops\",\"session\":\"d0000001\",\"report_chars\":${#answer}}
 {\"task\":\"T7\",\"event\":\"question\",\"role\":\"ops\",\"chars\":29}
 {\"task\":\"T7\",\"event\":\"done\",\"role\":\"ops\",\"session\":\"d0000001\",\"report_chars\":${#answer},\"relay\":\"1564000000000000007\"}"
@@ -368,7 +370,7 @@ no hand-off for QUESTION"
   fi
   # An ops done of more than one line is its length alone too.
   answer=$'42 orders match:\n- the newest is Jean Dupré, 1187\n- 41 older ones'
-  sends ops done "report=$answer"
+  sends ops 'done' "report=$answer"
   run_bin -0 team-next T7 --report "$id"
   assert_equal "$output" "already logged done role=ops session=d0000001 report_chars=${#answer}
 no hand-off for DONE"
@@ -393,9 +395,9 @@ no hand-off for DONE"
   assert_contains "$output" "--report is given twice"
   run_bin -2 team-next T7 --report '../x'
   assert_contains "$output" "--report takes a report's id, as teamd's notice names it, got '../x'"
-  for gone in "-- 'T7 PAUSED stowed'" "--from b0000001" "--relay 1564000000000000007"; do
-    run_bin -2 team-next T7 ${gone%% *} "${gone#* }" --report "$id"
-    assert_contains "$output" "unknown option '${gone%% *}'"
+  for gone in "--|T7 PAUSED stowed" "--from|b0000001" "--relay|1564000000000000007"; do
+    run_bin -2 team-next T7 "${gone%%|*}" "${gone#*|}" --report "$id"
+    assert_contains "$output" "unknown option '${gone%%|*}'"
   done
   run_bin -2 team-next 7 --report "$id"
   assert_contains "$output" "usage: team-next T<n>"

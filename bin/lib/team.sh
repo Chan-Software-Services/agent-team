@@ -2290,14 +2290,14 @@ own_bar() (
 )
 
 # What a reviewer's verdict needs to know of the registry, as {"apps": [...], "pr_project": "..."}
-# on one line: the facts message_app_sender and message_review (bin/lib/messages.jq) take as $apps
-# and $pr_project, from the task's events (task_event_array) on stdin, its verdict word, pass or
-# findings, and the target its DONE names. pr_project: the project of the PR a pass names, by the
+# on one line: the facts teamd's verdict handling (crates/team-core/src/reports/reviewer.rs) takes
+# as apps and pr_project, from the task's events (task_event_array) on stdin, its verdict word, pass or
+# findings, and the target the verdict names. pr_project: the project of the PR a pass names, by the
 # task's pr event of that URL when it names one, else the registered project of the URL's repo,
 # or "". apps: the task's projects that own_bar gives the reviewer App, of the project of each of
 # its pr events (by its project, else the registered project of its URL's repo), whose PR
-# team-next posts the check for, of each of its reviewer launches, and pr_project. team-log's
-# --from-message and bin/lib/verdict-facts, which teamd runs on a verdict report, read it. Fails,
+# team-next posts the check for, of each of its reviewer launches, and pr_project.
+# bin/lib/verdict-facts, which teamd runs on a verdict report, reads it. Fails,
 # with team-project's or own_bar's reasons on stderr: verdict_facts <pass|findings> <target>
 verdict_facts() (
   local events word=$1 target=${2%/} apps='[]' pr_project='' repo reviewed_in bar

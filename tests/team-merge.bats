@@ -178,15 +178,19 @@ ticket() {
 @test "two tickets one builder built and delivered in one PR, with no DONE <NN>, merge as the whole task: no phases left, merged, the sweep says close it, and --fill launches nothing" {
   in_worktree
   # T515's shape: two tickets with no Phase: line, the second blocked by the first, both ticked by
-  # the one builder, whose PR the coordinator logs from its message.
+  # the one builder, whose PR teamd logs from its report.
   printf '# 01\n\nBlocked by: None\n\n- [x] the doc\n' >"$wt/.scratch/task/tickets/01-doc.md"
   printf '# 02\n\nBlocked by: 01\n\n- [x] the check\n' >"$wt/.scratch/task/tickets/02-check.md"
   event T14 plan-approved '{by: "coordinator"}'
   event T14 launch "{role: \"builder\", session: \"b0000001\", worktree: \"$wt\", toolkits: [], project: \"proj\",
     branch: \"feat/T14-tooling\", machine: \"m\", brief: \"brief\"}"
-  run_bin -0 team-log T14 --from-message "T14 PR https://github.com/owner/proj/pull/5"
-  # Logged at 02:00 with the fixture's other events, an hour before Daniel's word.
-  jq -c '.ts = "2026-10-22T02:00:00Z"' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
+  # The PR report's events as teamd appends them, the PR carrying both ticked tickets, at 02:00 with
+  # the fixture's other events, an hour before Daniel's word.
+  local ticket report=', report_id: "20261022T020000Z-0a1b2c"'
+  for ticket in 01 02; do
+    event T14 ticket-done "{ticket: \"$ticket\", commits: [\"$head\"], pr: \"https://github.com/owner/proj/pull/5\"$report}"
+  done
+  event T14 pr "{url: \"https://github.com/owner/proj/pull/5\", head: \"$head\"$report}"
   run_bin -0 team-tickets T14
   assert_equal "$output" "$(printf '%s\n' "01 done    doc" "02 done    check")"
   run_bin -0 --separate-stderr team-merge T14

@@ -18,11 +18,11 @@ The ask parks the task until Daniel answers, so `team-next` and `team-worker` re
 
 - When the task has a `plan-approved`, withdraw it with Daniel's answer: `team-log T<n> plan-approval-withdrawn discord_message=<their answer's id>`.
 - Stop the holder, the live builder the round line would have gone to (`team-state T<n>` lists it with its session id), with `claude stop <its session id>`, before the planner's launch: its commits stay in its worktree for the replan's builders, who start fresh from the new tickets.
-  Never send it `T<n> STOW`, since its `PAUSED stowed` through `team-next` would launch a `builder-round` for findings the redesign may drop.
+  Never send it `T<n> STOW`, since its `paused` `stowed` report through `team-next` would launch a `builder-round` for findings the redesign may drop.
 - Write a read file in `tasks/T<n>/` naming the task's review files (the findings files the reviews' messages named), the PR's URL and Daniel's answer verbatim.
 - Run `team-brief T<n> planner-feature --set-file read=<file>`, then `team-worker T<n> planner <the task's worktree> -- "Read your brief at <path>"`, the path being what `team-brief` printed.
   Tell the planner, in that file, to keep each done ticket whose work stands, delete those the redesign drops, and number new tickets on from the highest.
-- On the planner's DONE, take the plan to approval as step 3 of the manual says, put to Daniel whatever the task's path.
+- On the planner's `done` report, take the plan to approval as step 3 of the manual says, put to Daniel whatever the task's path.
 - Once approved, the builders rework the same branch and PR.
 
 **2** - Redesign in the architecture review: the task closes unmerged, and its class is designed across the code.

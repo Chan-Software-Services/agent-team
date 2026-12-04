@@ -205,7 +205,7 @@ The table gives each machine its states, whether it is stored or derived, where 
 | Finding | Sent back, kept as a proposal, let go, expired | Stored | A review's notes | 4 |
 | Effect | Claimed, settled (done or failed) by its effect key; interrupted derived, a claim with no settle at a start or takeover | Stored | Its kinds and machine, built at step 2, written by `teamd` alone | 2, 3, 5 |
 | Word | Logged, voided, deferred | Stored | The message ids in events | 4 |
-| Session | Its life (launched, resumed, stowed, ended) stored; its activity (busy, idle, stalled, waiting on a permission) derived | Both | `launch`, `sessions.jsonl`, the rules of `team-sweep` | 3, 5 |
+| Session | Its life (launched, resumed, stowed, ended) stored; its activity (busy, idle, stalled, waiting on a permission) derived | Both | Its life typed in `team_model::session` from `launch`, `stowed` and `closed`, which `teamd` folds to find a report's sender (step 3); `sessions.jsonl`, the rules of `team-sweep` | 3, 5 |
 | Drill | Run, with its verdict; due derived | Stored | `drills.jsonl`, `bin/lib/drills.jq` | 7 |
 | Health problem | Raised, alerting after a count of runs or a time, cleared | Derived, from each probe run and the machine's record of the last one; outside the ledger | `bin/lib/health.jq` | 5 |
 | Lease and fence | Held or released, with its epoch; stale, lost, fenced, offline | Stored, in the lease's own record, outside the ledger | `bin/team-lease`, `team-timers`' offline and back steps | 7 |
@@ -239,7 +239,7 @@ The principals are Daniel through a door; Daniel's own user at the command line;
 One table in `team-model`, the verbs table, says which verbs of the API each may call.
 The socket's peer credentials say which local user spoke, and `teamd` refuses a peer of another user.
 `teamd` issues a token per door from step 4 and per session from step 5, never shared; until then every peer of the same user is `DanielAtCommandLine`.
-A work session has no socket: it reports through the team's MCP server, which writes typed reports into an outbox in its task directory that `teamd` reads ([Ports and adapters](#ports-and-adapters)).
+A work session has no socket: it reports through `team mcp`'s `report` tool, which writes typed reports into `<worktree>/.scratch/task/outbox/`, which `teamd` watches ([Ports and adapters](#ports-and-adapters)).
 A judgment or a conversation session calls the API with its own token, held to its role's verbs, and no session can give a word.
 
 The authority policy is a guarded path in each of its forms, the authority tables of `team-model` and the rule registry's authority file, so a change to either needs Daniel's per-head word (H262 Q4).
@@ -437,7 +437,7 @@ Each harness's hook entry is an adapter of it; `bin/lib/opencode-guard.js` alrea
 
 The usage record, `usage/<machine>/<day>.jsonl`, is the neutral form of read-transcript: each harness needs a parser into it, and nothing downstream changes.
 
-Messaging is a team MCP server every session has, `team mcp`, written in Rust (T703 Q2): a session reports to the engine or to a session by name, and lists the team's sessions.
+Messaging is a team MCP server every session has, `team mcp`, written in Rust (T703 Q2): a session reports to the engine or to a session by name, and lists the team's sessions; its `report` tool is step 3's, and its `sessions` tool and `send_to_session` step 6's.
 Its delivery is the adapter's send, so the model's habit of reporting to the coordinator holds on every harness.
 Step 3 built its one tool, `report`: `team mcp` writes the report as `<id>.json` into the session's outbox, `teamd` finds its sender among the task's live launches, appends its events keyed by `report_id` and writes `<id>.verdict.json`, which `team mcp` answers with, and `team report show` reads both through the API's `report_show`.
 A reviewer's verdict is checked by `teamd` against the head its launch's brief record names and the registry's facts `bin/lib/verdict-facts` gives, its `done` appended and its `review` held in the verdict's `pending` for the coordinator's sent-back list.
@@ -923,7 +923,6 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/ledger-relay.sh` | `teamd` | `api` | 3 | Replaced by the API's claims |
 | `bin/lib/ledger.jq` | `team-model` | `none` | 2 to 5 | Step 2 deleted its contract checks; the lifecycle fold stays the readers' fold and, with its problems and `check_lifecycle`, `teamd`'s oracle until step 5 |
 | `bin/lib/lifecycle.json` | `team-model` | `none` | 2 | Generated from team-model's lifecycle table (`teamd generate lifecycle`), held by a drift test |
-| `bin/lib/messages.jq` | `retires` | `none` | 3 | Once a worker's message is a report; its `message_carried`, the tickets a PR carried, moves to the PR report's handling |
 | `bin/lib/notice.jq` | `team-model` | `none` | 4 | Notices, a kind of item |
 | `bin/lib/notices.sh` | `team-core` | `api` | 4 | |
 | `bin/lib/opencode-gate` | `stays` | `none` | - | The gate's opencode wrapper |
@@ -978,26 +977,26 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | - | - | - | - |
 | `answered` | `team-log`, `team-answer` | `answer_ask` | `api` |
 | `asked` | `team-log`, `team-ask` | a request's opening (step 4) | `api` |
-| `blocked` | `team-log` | a worker's report (step 3) | `none` |
-| `branch-renamed` | `team-log` | `team-core` | `vcs` |
+| `blocked` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
+| `branch-renamed` | `team-log`, `teamd` from a worker's report (step 3) | `team-core` | `vcs` |
 | `caught-up` | `team-catch-up` | `team-core` | `vcs` |
 | `ci` | `team-log` | `team-core` | `vcs` |
 | `ci-rerun` | `team-log` | `team-core` | `vcs` |
 | `closed` | `team-close` | `team-core` | `none` |
-| `denied` | `team-log`, `denial-log`, `content-scan`, `reply-scan` | `team-core`, from the harness adapter's report of a denial or the content scan's refusal of a post | `harness` |
+| `denied` | `team-log`, `denial-log`, `content-scan`, `reply-scan`, `teamd` from a worker's report (step 3) | `team-core`, from the harness adapter's report of a denial or the content scan's refusal of a post | `harness` |
 | `dequeued` | `team-merge` | `team-core` | `vcs` |
-| `done` | `team-log` | a worker's report (step 3) | `none` |
+| `done` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
 | `effect-claimed` | none | `teamd` | `none` |
 | `effect-settled` | none | `teamd` | `none` |
-| `failed` | `team-log` | a worker's report (step 3) | `none` |
+| `failed` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
 | `gate-lane-cleared` | `team-clean-messages` | `team-core` | `vcs` |
-| `gate-run` | `team-log` | `team-core` | `none` |
+| `gate-run` | `team-log`, `teamd` from a worker's report (step 3) | `team-core` | `none` |
 | `handoff` | `team-assistant` | a hand-off item's opening (step 6) | `api` |
 | `held` | `team-log` | `team-core`, on Daniel's word | `api` |
 | `history-rewritten` | `team-clean-messages` | `team-core` | `vcs` |
 | `image-posted` | `team-post` | a door through the API; door-neutral in the enum at step 2 (`AttachmentPosted`), on the wire at step 4 | `api` |
 | `image-retracted` | `team-post` | a door through the API; door-neutral in the enum at step 2 (`AttachmentRetracted`), on the wire at step 4 | `api` |
-| `injection` | `team-log` | a worker's report (step 3) | `none` |
+| `injection` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
 | `interview-thread` | `team-thread` | a door through the API; door-neutral in the enum at step 2 (`InterviewConversation`), on the wire at step 4 | `api` |
 | `launch` | `team-worker` | `team-core` (the session machine) | `harness` |
 | `merge-approved` | `team-log` | `give_merge_word` | `api` |
@@ -1006,12 +1005,12 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | The four retired merge-word kinds, which `sops/merging.md` names under "The retired words" | none: retired, `team-log` refuses a new one | none: retired, read only | `none` |
 | `merged` | `team-merge` | `team-core` | `vcs` |
 | `opened` | `team-open` | `team-core`; a topic's by `topic_open`, on Daniel's word | `api` |
-| `paused` | `team-log`, `team-worker` | `team-core` | `none` |
+| `paused` | `team-log`, `team-worker`, `teamd` from a worker's report (step 3) | `team-core` | `none` |
 | `plan-approval-withdrawn` | `team-log` | `withdraw_approval` | `api` |
 | `plan-approved` | `team-log` | `approve_plan` | `api` |
-| `pr` | `team-log` | a worker's report (step 3) | `vcs` |
+| `pr` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `vcs` |
 | `queued` | `team-merge` | `team-core` | `vcs` |
-| `question` | `team-log`, `team-ask` | a worker's report (step 3) | `none` |
+| `question` | `team-log`, `team-ask`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
 | `ran` | `team-run-approved` | `team-core` | `platform` |
 | `rehome-failed` | `team-resume` | `team-core` | `vcs` |
 | `rehomed` | `team-open` | `team-core` | `vcs` |
@@ -1023,7 +1022,7 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `stowed` | `team-stow` | `team-core` | `harness` |
 | `stowing` | `team-stow` | `team-core` | `harness` |
 | `thread` | `team-thread` | a door through the API; door-neutral in the enum at step 2 (`Conversation`), on the wire at step 4 | `api` |
-| `ticket-done` | `team-log` | a worker's report, the first kind (step 3), and one for each ticket a builder's PR report carried, built with no report of its own (`message_carried`) | `none` |
+| `ticket-done` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report, the first kind (step 3), and one for each ticket a builder's PR report carried, built with no report of its own | `none` |
 | `trial-marked` | `team-land` | `team-core` | `vcs` |
 | `trial-unmarked` | `team-land` | `team-core` | `vcs` |
 | `waiting` | `team-log` | `team-core` | `none` |

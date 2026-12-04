@@ -125,8 +125,8 @@ A drill runs, for real, a path the team rests on and seldom takes: a move betwee
   1. Pick a task, on a project whose tickets touch disjoint areas, whose phase has two or more tickets that may build at once: `team-tickets T<n> --check` passes with a `Touches:` line on each, and the spec's `Parallel:` line proposes 2 for that phase.
   2. Approve its plan with `parallel=2`, as the manual's step 3 says, the ask naming the cap.
   3. Start the phase with `team-next T<n> --fill`, run with the Bash timeout at 600000.
-  4. Take each `DONE <NN>` through `team-next T<n> -- '<the message>'`, as for any ticket: it integrates the ticket and fills again, or prints the line to send to `T<n>-builder-NN`, which goes word for word; run `team-next T<n> --fill` again once a room refusal clears.
-  5. The last ticket's `DONE` launches the deliverer, which ends the drill's build.
+  4. Take each `ticket-done` report through `team-next T<n> --report <id>`, as for any ticket: it integrates the ticket and fills again, or prints the line to send to `T<n>-builder-NN`, which goes word for word; run `team-next T<n> --fill` again once a room refusal clears.
+  5. The last ticket's `ticket-done` launches the deliverer, which ends the drill's build.
   6. Read the numbers from the team home's `ledger.jsonl`: a ticket's minutes run from its first `launch` of `brief-build-NN` to its `ticket-done`; the phase's wall time from the first such launch to the last `ticket-done`; its serial sum adds its tickets' minutes; its critical path is the longest chain of `blocked_by` (`team-tickets T<n> --json`) by those minutes.
 - Passes when every ticket of the phase landed by fast-forward, its `ticket-done` carrying the `head` it landed as, which the task branch holds, and the phase's wall time is below its serial sum.
 - Record: `team-drill record parallel-tickets --verdict pass --detail "T<n> phase <p> at parallel=2: built in <w> min, serial sum <s> min, critical path <c> min"`, or `--verdict fail --detail "<the step that failed and why>"`; each thing that broke becomes a task.
@@ -200,7 +200,7 @@ The handoff and the steal need a second machine the team can run on.
   2. The team moves to the second machine by a planned handoff (the handoff drill's steps 3 to 7), and the trivial task's builder is at work there, not stowed.
 - The cut:
   3. Daniel turns the second machine's network off, with Wi-Fi off from the menu bar and any Ethernet adapter unplugged, and notes the time.
-  4. Within two heartbeats (10 minutes) the second machine holds offline: `team-timers health` there says so, and its coordinator's workers answer `PAUSED held`.
+  4. Within two heartbeats (10 minutes) the second machine holds offline: `team-timers health` there says so, and its coordinator's workers report `paused` `held`.
      The builder there makes one more local commit and the coordinator there logs one more ledger line, so there is something to salvage.
 - The steal:
   5. On the PC, Daniel runs `team-resume --steal` in their own terminal and types the second machine's name when asked.

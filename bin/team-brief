@@ -421,8 +421,8 @@ if [[ -n $ticket ]]; then
     kept="is yours alone, pushed to origin only for CI's run on it," checks+=" CI's run with them,"
   fi
   values[parallel]=$'\n'"You build in a ticket worktree of your own, beside other tickets' builders: your branch \`$branch\` $kept and the task branch \`$task_branch\` is in \`${values[task_worktree]}\`."
-  values[parallel]+=$'\n'"Before your DONE: commit, merge the task branch's tip into your branch (\`git merge $task_branch\`), resolving any conflict within your ticket, $checks and list that head last in your DONE."
-  values[parallel]+=$'\n'"If the coordinator answers that the task branch moved, merge it again, run the checks again and send DONE again."
+  values[parallel]+=$'\n'"Before you report \`ticket-done\`: commit, merge the task branch's tip into your branch (\`git merge $task_branch\`), resolving any conflict within your ticket, $checks and list that head last in its \`commits\`."
+  values[parallel]+=$'\n'"If the coordinator answers that the task branch moved, merge it again, run the checks again and report \`ticket-done\` again."
 fi
 # What Daniel pointed at, when team-ui or team-thread wait kept it: the files at the top of ui/
 # (attachments, and a flat capture an older team-ui left), each capture-<k>/ with a note or an element

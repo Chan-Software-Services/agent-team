@@ -12,7 +12,9 @@ load helpers/common
 load helpers/inbox
 load helpers/merge
 
-counts="findings=blocking:0,correctness:0,security:0,real-data:0,note-change:0,note-before:0"
+teardown() {
+  teamd_test_stop
+}
 
 # T14's builder and reviewer launches in its worktree, in the project it was opened in, so
 # team-next takes the reviewer's verdict.
@@ -23,6 +25,30 @@ launches() {
     branch: \"feat/T14-tooling\"}"
   event T14 launch "{role: \"reviewer\", session: \"r0000001\", worktree: \"$wt\", toolkits: [], project: \"$project\",
     branch: \"feat/T14-tooling\"}"
+}
+
+# passes: r0000001's verdict report, a pass of $head with no guarded area and every findings count
+# 0, sent through team mcp into its worktree's outbox as the session's report tool sends it, to a
+# fresh teamd serve that reads the ledger the case wrote; leaves the report's id in id, for
+# team-next T14 --report "$id".
+passes() {
+  local box=$BATS_TEST_TMPDIR/wt/.scratch/task/outbox
+  mkdir -p "$box"
+  local before
+  before=$(cd "$box" && ls)
+  teamd_test_stop
+  "$TEAM_CLI" status >/dev/null
+  run -0 --separate-stderr env CLAUDE_CODE_SESSION_ID=r0000001-0000-4000-8000-000000000000 \
+    "$TEAM_CLI" mcp --task T14 --session T14-reviewer --outbox "$box" < <(
+      echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"bats","version":"1"}}}'
+      echo '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+      jq -cn --arg h "$head" '{jsonrpc: "2.0", id: 2, method: "tools/call", params: {name: "report", arguments: {kind: "verdict",
+        fields: {verdict: "pass", target: $h, guarded: [],
+          findings: {blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0}}}}}'
+    )
+  assert_equal "${#lines[@]}" 2
+  id=$(cd "$box" && comm -13 <(echo "$before") <(ls) | sed -n 's/\.verdict\.json$//p')
+  [[ $id =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]]
 }
 
 # Daniel's message <message> in channel <channel> (the task's thread by default), from user 757:
@@ -51,7 +77,8 @@ readers() {
 
   # team-next takes the reviewer's pass, which arms the checks wait, and the wait, once the checks
   # passed, says what to do with it.
-  run_bin -0 --separate-stderr team-next T14 --from r0000001 -- "T14 DONE pass $head $counts before=none guarded=none"
+  passes
+  run_bin -0 --separate-stderr team-next T14 --report "$id"
   assert_equal "${lines[-1]%%:*}" "checks"
   ci_wait_ends passed "$head"
   run_bin -0 --separate-stderr team-next T14 --ci
@@ -116,7 +143,8 @@ readers() {
   event T14 plan-approval-withdrawn '{discord_message: "1562661774950400001"}'
   local reasons='["T14'"'"'s plan approval was withdrawn at 2026-10-22T02:00:00Z in Discord message 1562661774950400001: approve the plan again"]'
   stub_reply claude '[]'
-  run_bin -1 --separate-stderr team-next T14 -- "T14 DONE pass $head $counts before=none guarded=none"
+  passes
+  run_bin -1 --separate-stderr team-next T14 --report "$id"
   assert_contains "$stderr" "withdrawn"
   # The sweep sends the coordinator to no merge, only to arm the pass's checks wait, which a
   # withdrawal does not refuse and whose end asks Daniel for the per-head word.

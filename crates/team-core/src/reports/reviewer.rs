@@ -405,7 +405,7 @@ fn review_problems(
     );
     if findings_ok && word == "findings" && SERIOUS.iter().all(|kind| count(kind) == 0) {
         problems.push(format!(
-            "{}'s review counts no blocking, correctness, security or real-data finding, so it is a pass: ask the reviewer to send DONE pass (and, where it sets agent-review itself, success)",
+            "{}'s review counts no blocking, correctness, security or real-data finding, so it is a pass: report verdict pass (and, where you set agent-review yourself, success)",
             sender.task
         ));
     }

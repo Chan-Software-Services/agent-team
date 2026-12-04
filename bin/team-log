@@ -2,7 +2,6 @@
 # Record an event the coordinator writes by hand in the ledger, against the ledger contract.
 #
 # Usage: team-log T<n> <event> [key=value | key-file=<path>]...
-#        team-log T<n> --from-message '<message>' [--from <session>] [--sent-back <list>] [--relay <id>] [--print]
 #        team-log --check [<file>]
 #        team-log --check-lifecycle [<file>]
 # Appends {ts (now, UTC), task, event, key: value...}, each value typed as the contract types its field.
@@ -19,7 +18,7 @@
 # event, it is logged with one "team-log: lifecycle: <problem> (logged anyway; ...)" line per
 # problem on stderr.
 # A list field (array, or numbers (a list of whole numbers), as sent_back and before are) takes
-# a JSON list, or a comma list as a worker's message writes it (commits=a0017cce,9e0e3990,
+# a JSON list, or a comma list (commits=a0017cce,9e0e3990,
 # sent_back=5,6, guarded=ci,secrets), each item trimmed, an empty item refused, and
 # none is the empty list (guarded=none).
 # A list of whole numbers stores each item of a comma list, and each numeric string of a JSON list, as a number, and refuses one that is no whole number, naming it.
@@ -29,7 +28,7 @@
 # otherwise; a field the contract types as a string, a choice or an id, any discord_* field, and a
 # whole number of 16 digits or more (which a JSON number cannot hold exactly) are always strings.
 # A url naming a repo that moved owner (bin/lib/repo-moves.json) is logged under its new owner, and
-# compared with the task's events so, from the command line and from --from-message alike.
+# compared with the task's events so.
 # note is allowed on every kind. Kinds team-log is not a writer of
 # (opened, launch, merged, closed...) are refused, and so is a merge-approved whose url is not
 # one of the task's pr events (a trailing slash aside), or with no head, or a head neither a pr
@@ -117,9 +116,8 @@
 # A plan-approved's parallel, the approved cap on each phase's tickets that build at once
 # (team-next --fill reads the latest plan-approved's), is refused unless it is one cap from 1 to
 # 3 per phase in phase order joined by commas with no spaces (parallel=2, parallel=2,1).
-# A gate-run whose cause is base-merge and whose outcome is not aborted, in either form, is logged
-# with one line on stderr saying the gated delivery brief asks no gate run for a base merge; --print,
-# which logs nothing, prints no such line.
+# A gate-run whose cause is base-merge and whose outcome is not aborted is logged
+# with one line on stderr saying the gated delivery brief asks no gate run for a base merge.
 # A wait on a PR's checks after a pass logs each of its ends and each rerun it makes as
 #   team-log T<n> ci url=<url> head=<sha> outcome=<passed|failed|infrastructure|pending> [failed=<JSON array>] [look=true]
 #   team-log T<n> ci-rerun url=<url> head=<sha> check=<name> run=<id> job=<id>
@@ -127,73 +125,14 @@
 # An event of a kind the contract marks pushed at once (Daniel's word: answered, plan-approved,
 # plan-approval-withdrawn, merge-approved, merge-default-withdrawn, merge-default-restored,
 # retro-schedule) is committed and pushed to the team home's origin
-# before team-log ends (ledger_push in bin/lib/team.sh), in either form; a push that fails, or
+# before team-log ends (ledger_push in bin/lib/team.sh); a push that fails, or
 # one not tried while the team holds offline, is one line on stderr, and the exit stays 0.
 # An event of a kind the contract marks inbox (what waits on Daniel or how it ranks: an ask, an
 # answer, a merge word, a PR or its review, a done, a park) brings the team home's waiting.md up
-# to date once, after the push, in either form (refresh_inbox in bin/lib/team.sh: team-inbox; a
+# to date once, after the push (refresh_inbox in bin/lib/team.sh: team-inbox; a
 # failure is one line on stderr, and the exit stays 0), so no one runs team-inbox after logging;
 # a fenced machine, one that lost the lease, or any while the team holds offline, leaves it to the
 # holder.
-# --from-message reads a worker's message whole (bin/lib/messages.jq) into the events the
-# coordinator's message table gives it, checks each as above, and logs them all, or with --print
-# prints them as JSON lines and logs nothing; any refusal logs none. The message starts with the
-# task and its kind on its first line. QUESTION <text> is a question; BLOCKED <text> and NEED toolkit <name> a blocked of cause
-# worker; PAUSED <why> a paused, its cause its first word's (stowed stow, held coordinator-hold,
-# offline offline, any other worker), its reason the whole why; each park carrying the sender's
-# role and session when the sender is known (--from's launch, else the only latest launch of a role
-# with no report since), and neither when it is not, a --from naming no launch refused; FAILED <why> a failed; INJECTION <where> <what> an injection (source its first
-# word). PR <url>, optionally followed by merged <base> conflicts: <files or none>, is a pr whose
-# head is the PR's on GitHub (gh pr view), and a branch-renamed when the PR's head branch is not
-# the task's in the project of the PR's repo; before the pr, a ticket-done (commits the PR's head,
-# pr its url) of each ticket the PR carried: each of the PR's project in the PR's phase, the
-# earliest of the project's tickets or, once its latest merged names phases left, the earliest of
-# those, that team-tickets T<n> --json calls neither done, built nor running and whose file has no box
-# left open ("- [ ]") outside a fenced code block, so a task one builder built and delivered whole, with no DONE <NN>, reads
-# its tickets done and its merge names no phase left (message_carried in bin/lib/messages.jq);
-# tickets team-tickets cannot read carry none, said on stderr. DONE <NN> <sha>... <line> is a ticket-done (commits
-# the shas of 7 to 40 hex digits, note the line) and the builder's done; DONE review-ready <sha> and
-# DONE merged <base> <sha> conflicts: <files or none> the builder's done, report the rest;
-# DONE pass <PR url or head> and DONE findings <path>, each followed by findings=, change=, before=,
-# design= (absent from a reviewer launched before it, logged with no design), guarded=, on a
-# rereview widening=, and, when the reviewer added a memory, memory= as team-log takes them, a
-# review and the reviewer's done, either taking --sent-back's list as sent_back (a pass's being the
-# findings that go back before the merge, which make it a findings review, as above; no other
-# message takes it);
-# DONE gate <key=value>... a gate-run;
-# any other DONE the sender's done, report the rest. An ops session's DONE, whatever its first word
-# when --from names that session, and its QUESTION, whose text may hold production data, log its
-# length in characters and never its text: the done report_chars=<n>, the question chars=<n>; its
-# BLOCKED, PAUSED, FAILED and INJECTION are logged as every role's. A message is one line, but for
-# an ops session's DONE or QUESTION, which may run to several: any other of more than one line is
-# refused saying so, never logged in part, and a DONE or QUESTION of more than one line whose sender
-# cannot be told, on a task with an ops launch, is refused naming how to name it. --relay <id>, the Discord id of
-# the coordinator's message that relayed an ops answer, is logged as that done's relay, and refused
-# with any other message; an id that is not one is a malformed command line. A review's head is the head of the brief record
-# (tasks/T<n>/<brief>.json) that the reviewer's latest launch read, else a pass's own head, else
-# it is refused naming head=. The sender is --from's launch, the latest one its session name names
-# (T<n>-<role>, or T<n>-builder-<NN> for a builder in ticket NN's worktree) or its session id,
-# refused when its role is not the kind's (builder, reviewer); else the latest launch of the kind's
-# role, for a DONE <NN> the latest builder launch of ticket NN when there is one, else the latest
-# builder launch; else the only latest launch of a role and ticket with no report since (an event
-# that ends it: a done of its role, a review, a ticket-done or a pr, and for a ticket builder only
-# a done of its session or its ticket's ticket-done); two or more are refused, naming each by its
-# session name and id.
-# A verdict, a DONE pass or DONE findings, is of one project: the project of the PR a DONE pass
-# names (the task's pr event of that URL, else the registered project of its repo), else of the
-# reviewer launch --from names, else of the task's latest reviewer launch. On a project whose
-# agent-review the reviewer App posts (when own_bar in bin/lib/team.sh gives it the App; with no
-# project known, the first such among the projects of the task's pr events and reviewer launches)
-# it is refused, logging nothing, unless --from is the session id of the latest reviewer launch in
-# that project (a launch naming no project counts in every one), the refusal naming it, "in
-# <project>" when the task's reviewer launches name more than one; the name T<n>-reviewer is
-# refused there too. So the reviews of a task's PRs in two repositories run beside each other, each
-# verdict taken from its own repository's latest reviewer. When the task's reviewer launches name
-# more than one project and the App posts for one of them, a verdict that names no PR and comes
-# with no --from is refused, naming each project's latest reviewer session, since it could be
-# either's. With no --from, a DONE pass naming a
-# PR is its project's latest reviewer launch's, and one whose sender was launched in another
-# project than the PR's is refused.
 # --check checks a ledger (default: the team home's) by teamd ledger check-contract: every line is
 # JSON with ts, task and event, and lines from strict_from on meet their kind's fields, a Discord
 # id written as a whole number (as team-log wrote one before the contract typed it), and a
@@ -213,8 +152,8 @@
 # then on is one a writer that acts before it logs appended, and each earlier line it names was
 # logged while the table only warned.
 # Refused, exit 1, before it reads or changes anything: a worker session (an AGENT_TEAM_ROLE but
-# coordinator; worker_refusal in bin/lib/team.sh), in every form, --print, --check and
-# --check-lifecycle included, but the assistant's --check and --check-lifecycle, which read a
+# coordinator; worker_refusal in bin/lib/team.sh), in every form, --check and --check-lifecycle
+# included, but the assistant's --check and --check-lifecycle, which read a
 # ledger alone, as the coordinator's do; --help still answers.
 set -euo pipefail
 
@@ -230,7 +169,7 @@ read_form=()
 [[ ${1:-} != --check && ${1:-} != --check-lifecycle ]] || read_form=(--read)
 why=$(worker_refusal "" "runs no team-log" "${read_form[@]}") && die "$why"
 
-usage="usage: team-log T<n> <event> [key=value | key-file=<path>]... | team-log T<n> --from-message '<message>' [--from <session>] [--sent-back <list>] [--relay <id>] [--print] | team-log --check [<file>] | team-log --check-lifecycle [<file>]"
+usage="usage: team-log T<n> <event> [key=value | key-file=<path>]... | team-log --check [<file>] | team-log --check-lifecycle [<file>]"
 
 if [[ ${1:-} == --check ]]; then
   [[ $# -le 2 ]] || usage_error "$usage"
@@ -553,7 +492,7 @@ if [[ $event == branch-renamed && -n ${seen[project]:-} && -n ${seen[branch]:-} 
 fi
 
 # A review's finding counts, note lists, design notes, widening findings and guarded areas, as the
-# reviewer's DONE gives them, and what its counts let it send back.
+# reviewer's verdict gives them, and what its counts let it send back.
 if [[ $event == review ]]; then
   problem=$(ledger_jq '
     def listed: (.[:-1] | join(", ")) + " and " + last;
@@ -599,7 +538,7 @@ if [[ $event == review ]]; then
         | (select(($s | type) == "array" and $s != [])
             | "a review that counts only plain notes passes: its notes are queued as the task'"'"'s review-notes follow-up, never sent back"),
           (select($word == "findings")
-            | "\($task)'"'"'s review counts no blocking, correctness, security or real-data finding, so it is a pass: ask the reviewer to send DONE pass (and, where it sets agent-review itself, success)")),
+            | "\($task)'"'"'s review counts no blocking, correctness, security or real-data finding, so it is a pass: ask the reviewer to report a pass (and, where it sets agent-review itself, success)")),
       # A design note is a plain note of one scope, queued with the other plain notes, never sent back.
       ($d | arrays | [finding_numbers_problems] | select(. != [])
         | "design lists the numbers of the plain notes that name a design smell, each a whole number above 0, once:" + lines),
@@ -675,177 +614,10 @@ inbox() {
   refresh_inbox
 }
 
-if [[ $1 != --* ]]; then
-  check_event "$@"
-  # Stamped now, after the checks, so a park's since is never later than its ts.
-  ledger_append "$(stamped "$typed")"
-  base_merge_note "$typed"
-  ledger_push
-  inbox
-  exit 0
-fi
-
-# A worker's message, read whole (bin/lib/messages.jq) into its events, each checked by
-# check_event before any is logged.
-message='' from='' sent_back='' relay='' print=''
-declare -A given=()
-while (($#)); do
-  case $1 in
-    --from-message | --from | --sent-back | --relay)
-      [[ -z ${given[$1]:-} ]] || usage_error "$1 is given twice"
-      case $1 in
-        --from-message) what="a message" ;;
-        --from) what="a session name or id" ;;
-        --relay) what="a Discord message id" ;;
-        *) what="a list" ;;
-      esac
-      [[ $# -ge 2 && -n $2 ]] || usage_error "$1 needs $what"
-      given[$1]=1
-      case $1 in
-        --from-message) message=$2 ;;
-        --from) from=$2 ;;
-        --relay)
-          [[ $2 =~ ^[1-9][0-9]{0,18}$ ]] || usage_error "--relay takes the Discord id of the relay's message, got '$2'"
-          relay=$2
-          ;;
-        *) sent_back=$2 ;;
-      esac
-      shift 2
-      ;;
-    --print) print=1 && shift ;;
-    *) usage_error "$usage" ;;
-  esac
-done
-if [[ -z ${given[--from-message]:-} ]]; then
-  for option in --from --sent-back --relay; do
-    [[ -z ${given[$option]:-} ]] || usage_error "$option is taken only with --from-message"
-  done
-  usage_error "--print is taken only with --from-message"
-fi
-
-# The task's brief records, by brief name, for a review's head.
-brief_records='{}'
-shopt -s nullglob
-files=("$TEAM_HOME/tasks/$task"/brief*.json)
-shopt -u nullglob
-if ((${#files[@]})); then
-  brief_records=$(jq -n 'reduce inputs as $r ({}; .[input_filename | split("/") | last | rtrimstr(".json")] = $r)' "${files[@]}") ||
-    die "cannot read $task's brief records: ${files[*]}"
-fi
-
-task_events_once
-# A reviewer's verdict on a project whose agent-review the reviewer App posts is taken only from the
-# session of the latest reviewer launch in the verdict's project (message_app_sender in
-# bin/lib/messages.jq), by the facts verdict_facts gives in bin/lib/team.sh.
-apps='[]' pr_project=''
-if [[ $message =~ ^[[:space:]]*T[0-9]+[[:space:]]+DONE[[:space:]]+(pass|findings)[[:space:]]+([^[:space:]]+) ]]; then
-  facts=$(verdict_facts "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" <<<"$TASK_EVENTS") || exit 1
-  json_vars apps=.apps pr_project=.pr_project <<<"$facts"
-fi
-parsed=$(jq -L "$TEAM_LIB" -c --arg task "$task" --arg message "$message" --arg from "$from" \
-  --arg sent_back "$sent_back" --arg relay "$relay" --argjson apps "$apps" --arg pr_project "$pr_project" \
-  --argjson records "$brief_records" \
-  'include "messages"; include "ledger"; . as $events
-    | $message | parse_message($task; $events; $records; $from; $sent_back; $apps; $pr_project) | message_relay($task; $message; $relay)' <<<"$TASK_EVENTS")
-problem=$(jq -r '.problems // empty | join("; ")' <<<"$parsed")
-[[ -z $problem ]] || die "$problem"
-
-# A PR's head, and its head branch against the task's in the PR's project: the pr event's head, and
-# a branch-renamed when they differ (the gate moved the branch). The URL's repo and each project's
-# are compared under their new owners (canonical_repo), and gh reads the PR under the new one.
-# github_pr <url>: sets pr_head, pr_repo_project to the PR's project, and renamed to "project=<p> branch=<b>" or ''.
-github_pr() {
-  local url=$1 repo number project='' p r view branch current names=()
-  [[ $url =~ ^https://github\.com/([^/]+/[^/]+)/pull/([0-9]+)/?$ ]]
-  repo=${BASH_REMATCH[1]} number=${BASH_REMATCH[2]}
-  repo=$(canonical_repo "$repo") || exit 1
-  while IFS= read -r p; do
-    r=$(team_project "$p" repo) || exit 1
-    names+=("$p ($r)")
-    r=$(canonical_repo "$r") || exit 1
-    [[ ${r,,} != "${repo,,}" ]] || project=$p
-  done < <(jq -r '.[] | select(.event == "opened" or .event == "worktree-added") | .project | strings' <<<"$TASK_EVENTS" | awk '!seen[$0]++')
-  if [[ -z $project ]]; then
-    ((${#names[@]})) || die "$url is in no repo of $task's projects: it has none"
-    p=$(printf ', %s' "${names[@]}")
-    die "$url is in no repo of $task's projects: ${p:2}"
-  fi
-  pr_head='' branch=''
-  if ! view=$(gh pr view "$number" --repo "$repo" --json headRefOid,headRefName 2>&1) ||
-    ! json_vars pr_head='.headRefOid | strings | select(test("^[0-9a-f]{7,40}$"))' \
-      branch='.headRefName | strings | select(. != "")' <<<"$view" 2>/dev/null ||
-    [[ -z $pr_head || -z $branch ]]; then
-    die "cannot read $url on GitHub ($(head -n 1 <<<"$view")); log it by hand: team-log $task pr url=$url head=<full sha>"
-  fi
-  current=$(ledger_jq 'task_branch($project) // ""' -r --arg project "$project" <<<"$TASK_EVENTS")
-  renamed=''
-  [[ $branch == "$current" ]] || renamed="$project $branch"
-  pr_repo_project=$project
-}
-
-# The tickets a builder's PR carried, each a ticket-done added to lines before the pr's, with the
-# PR's head as its commits and its url as its pr: each ticket of the PR's project in the PR's phase
-# that is neither done, built nor running and whose file has no box left open (a list item "[ ]"
-# outside a fenced code block, as team-tickets reads its own lines), as message_carried in
-# bin/lib/messages.jq reads team-tickets T<n> --json. Tickets team-tickets cannot read carry none,
-# said on stderr, and the pr is logged alone.
-# carried_tickets <project> <head> <url>
-carried_tickets() {
-  local project=$1 head=$2 url=$3 tickets err ticket file open=() carried
-  err=$(team_mktemp)
-  if ! tickets=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-tickets" "$task" --json 2>"$err"); then
-    echo "team-log: cannot read $task's tickets ($(grep -m 1 . "$err" || echo "team-tickets failed")), so its PR carries no ticket" >&2
-    return 0
-  fi
-  while IFS=$'\t' read -r ticket file; do
-    if awk '/^[[:space:]]*(```|~~~)/ { fence = !fence; next }
-      !fence && /^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]+\[ \]/ { found = 1; exit }
-      END { exit !found }' "$file" 2>/dev/null; then open+=("$ticket"); fi
-  done < <(jq -r --arg p "$project" '.[] | select(.project == $p) | "\(.ticket)\t\(.file)"' <<<"$tickets")
-  carried=$(jq -L "$TEAM_LIB" -r --argjson tickets "$tickets" --arg project "$project" \
-    --argjson open "$(jq -cn '$ARGS.positional' --args -- "${open[@]}")" \
-    'include "messages"; include "ledger"; message_carried($tickets; $project; $open)[]' <<<"$TASK_EVENTS")
-  while IFS= read -r ticket; do
-    [[ -n $ticket ]] || continue
-    check_event ticket-done "ticket=$ticket" "commits=$head" "pr=$url"
-    lines+=("$typed")
-  done <<<"$carried"
-}
-
-# Each event as its kind, its GitHub url or nothing, its count of fields and its key=value fields,
-# NUL-separated, read in one jq run.
-lines=()
-mapfile -d '' -t records < <(jq -j '.events[] | [.event, (.github // ""), (.fields | length | tostring),
-  (.fields[] | "\(.[0])=\(.[1])")][] | . + "\u0000"' <<<"$parsed")
-for ((i = 0; i < ${#records[@]}; i += 3 + n)); do
-  kind=${records[i]} url=${records[i + 1]} n=${records[i + 2]}
-  fields=("${records[@]:i+3:n}")
-  renamed=''
-  if [[ -n $url ]]; then
-    github_pr "$url"
-    fields+=("head=$pr_head")
-    [[ $kind != pr ]] || carried_tickets "$pr_repo_project" "$pr_head" "$url"
-  fi
-  check_event "$kind" "${fields[@]}"
-  lines+=("$typed")
-  if [[ -n $renamed ]]; then
-    check_event branch-renamed "project=${renamed%% *}" "branch=${renamed#* }"
-    lines+=("$typed")
-  fi
-done
-
-# Every event meets the contract before the first is logged, so a refusal logs nothing.
-if ((${#lines[@]})); then
-  teamd_run ledger check --writer team-log < <(printf '%s\n' "${lines[@]}")
-fi
-for line in "${lines[@]}"; do
-  line=$(stamped "$line")
-  if [[ -n $print ]]; then
-    printf '%s\n' "$line"
-  else
-    ledger_append "$line"
-    base_merge_note "$line"
-  fi
-done
+[[ $1 != --* ]] || usage_error "$usage"
+check_event "$@"
+# Stamped now, after the checks, so a park's since is never later than its ts.
+ledger_append "$(stamped "$typed")"
+base_merge_note "$typed"
 ledger_push
 inbox

@@ -148,7 +148,7 @@ fn a_launch_is_resumed_when_its_brief_s_name_starts_resume() {
 }
 
 #[test]
-fn a_launch_holds_its_fields_and_a_later_launch_of_the_same_role_and_ticket_ends_it() {
+fn a_launch_holds_its_fields_and_a_later_launch_of_the_same_role_ticket_and_project_ends_it() {
     let events = [
         launch("T7", "aaaa1111", "builder", Some("01"), "brief-build-01"),
         launch("T7", "bbbb2222", "builder", Some("02"), "brief-build-02"),
@@ -205,6 +205,30 @@ fn a_launch_holds_its_fields_and_a_later_launch_of_the_same_role_and_ticket_ends
             .map(|known| known.session.as_str())
             .collect::<Vec<_>>(),
         ["bbbb2222", "cccc3333", "dddd4444", "eeee5555"]
+    );
+    let mut other_project = launch("T7", "gggg7777", "reviewer", None, "brief-review");
+    if let EventKind::Launch(launch) = &mut other_project.kind {
+        launch.project = Some("other".to_owned());
+    }
+    let projects = Sessions::fold(&[
+        launch("T7", "cccc3333", "reviewer", None, "brief-review"),
+        other_project,
+    ]);
+    assert_eq!(
+        lives(&projects),
+        [
+            (
+                "T7".to_owned(),
+                "cccc3333".to_owned(),
+                SessionLife::Launched
+            ),
+            (
+                "T7".to_owned(),
+                "gggg7777".to_owned(),
+                SessionLife::Launched
+            ),
+        ],
+        "a launch in another of the task's projects ends no session of this one"
     );
     let reviewer = Sessions::fold(&[
         launch("T7", "cccc3333", "reviewer", None, "brief-review"),

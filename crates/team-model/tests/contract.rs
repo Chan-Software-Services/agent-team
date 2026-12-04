@@ -74,12 +74,13 @@ fn the_generated_contract_is_pretty_json_with_its_marker_first_and_a_final_newli
 const ORIGIN_DEVS_READ_BY_BEFORE_TEAMD: &str = "Read by ledger_append in bin/lib/team.sh (through bin/lib/ledger.jq) and printed by team-log --help.";
 
 #[test]
-fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the_report_id_and_the_chain_line_rewording_who_applies_it()
+fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the_report_id_the_chain_line_rewording_who_applies_it_and_the_reviews_report()
  {
     let mut origin = parse(&repo_file("tests/fixtures/ledger-contract-origin.json"));
     let mut generated = parse(&contract_json());
     without_report_id(&mut origin);
     without_report_id(&mut generated);
+    as_before_reports(&mut generated, &origin);
     let Some(object) = generated.as_object_mut() else {
         unreachable!("the contract is an object");
     };
@@ -111,6 +112,31 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the
         serde_json::to_string(&sorted(&generated)).unwrap_or_default(),
         serde_json::to_string(&sorted(&origin)).unwrap_or_default()
     );
+}
+
+fn as_before_reports(generated: &mut Value, origin: &Value) {
+    let review = &mut generated["kinds"]["review"];
+    let Some(Value::Object(optional)) = review.get_mut("optional") else {
+        unreachable!("review has optional fields");
+    };
+    assert_eq!(optional.shift_remove("report"), Some(json!("string")));
+    for (kind, now) in [
+        (
+            "review",
+            "report: the id of the reviewer's verdict report the review was handed on from (team-next --report)",
+        ),
+        (
+            "ticket-done",
+            "logged by teamd from the builder's pr report before that pr",
+        ),
+    ] {
+        let about = &mut generated["kinds"][kind]["about"];
+        assert!(
+            about.as_str().is_some_and(|text| text.contains(now)),
+            "{kind}: {about}"
+        );
+        *about = origin["kinds"][kind]["about"].clone();
+    }
 }
 
 fn without_report_id(contract: &mut Value) {

@@ -165,7 +165,7 @@ for i in $(seq "$n"); do "$team_stack" down --instance "shard$i"; done
 exit "$status"
 ```
 
-On `up`'s exit 75, `down --instance` the ones already up and send `T<n> PAUSED <its reason line>`, as for any stack.
+On `up`'s exit 75, `down --instance` the ones already up and report `paused` with `why` its reason line, as for any stack.
 A browser-driving agent gets its own the same way: `~/agent-team/bin/team-stack up --instance browser`, then `eval "$(~/agent-team/bin/team-stack env --instance browser)"`, open `http://127.0.0.1:$TH_FRONTEND_PORT` (`127.0.0.1`, not `localhost`: on macOS another process's IPv6 listener can hold the same port), and `~/agent-team/bin/team-stack down --instance browser` when done.
 
 ## Admission
@@ -186,7 +186,7 @@ A browser-driving agent gets its own the same way: `~/agent-team/bin/team-stack 
   The sweep's stop releases nothing, since it stops only a stack idle for `idle_minutes`, long past its admission's 10 minutes.
 - With no room, `up` says once on stderr that it waits and why, re-checks every 30 seconds (letting go of the lock between checks) up to `wait_minutes` from that first refusal, and then exits 75 naming the failing check with its numbers, for example `team-stack: no room for conventioner-1: stack:conventioner at minor (30%): 8.9 GiB of 9.2 GiB reserved, a stack of conventioner needs 2.8 GiB; room comes when the team's work shrinks or the level rises`, or `team-stack: no room for conventioner-1: stack:conventioner: the team is at level none: nothing starts; room comes when Daniel raises the level`.
   An admission check that meets `team-capacity`'s `capacity.lock` still held after 2 minutes is waited on the same way, and that exit 75 then reads `team-stack: no room for conventioner-1: team-capacity: another admission still holds ~/.local/state/agent-team/capacity.lock after 2 minutes`.
-  An agent that gets 75 reports `PAUSED` with that line rather than fighting for room.
+  An agent that gets 75 reports `paused` with that line rather than fighting for room.
 - Gate runs never call `team-stack`, so they are never held back; a running gate stack is reserved in the budget all the same, and their own turn-taking is Conventioner's end-to-end lock.
 - Each wait that ends, admitted or not, a refusal with `wait_minutes` 0 included, adds one line to `~/.local/state/agent-team/stacks/waits.jsonl`: `{start, end, project, task, admitted, reasons}`, the reasons being the last refusal's; the janitor reads it.
 
@@ -345,7 +345,7 @@ Builders, planners and reviewers read these before they start a stack, as their 
 
 - Start the worktree's stack only with `~/agent-team/bin/team-stack up`, never `docker compose up`, the wrapper's `up` or `docker run`, and reach it with `eval "$(~/agent-team/bin/team-stack env)"`.
   `command-guard`'s `docker-run` row holds the `docker run` part for a planner, builder or reviewer, and for a topic session: it refuses `docker run` and `docker create` (and `docker container run` and `create`), past docker's global options, and names the allowed way, `team-stack up` for the worktree's stack or the project's own script for a one-off server (Conventioner's `scripts/real-mongo-test.sh`), but to a topic session, whose settings deny `team-stack up` too, it names none.
-- On `up`'s exit 75 (no room, or a heavy run still holding the machine before a new stack's network is made), send `T<n> PAUSED <its reason line>` and wait, rather than fighting for room.
+- On `up`'s exit 75 (no room, or a heavy run still holding the machine before a new stack's network is made), report `paused` with `why` its reason line and wait, rather than fighting for room.
 - Seed only with `~/agent-team/bin/team-stack seed` (or let `up` seed a new stack), never the project's seed script, and run nothing after an `up` that may exit 75 in the same call.
 - `~/agent-team/bin/team-stack stop` a stack no longer needed, and `~/agent-team/bin/team-stack down` it when done.
 - Never prune, and never remove another task's or project's containers, volumes or networks; never test against Daniel's primary stack.

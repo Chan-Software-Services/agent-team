@@ -106,7 +106,7 @@ def typed_value($name; $want):
 # A typed review line whose sent_back names any finding as verdict findings, whatever the
 # reviewer's word: a pass whose findings go back before the merge is not ready to merge, so every
 # reader of a review's verdict (phase, team-sweep, team-inbox, team-merge) holds it back. team-log
-# applies it to every review it logs, by hand or from a worker's message; any other line is left.
+# applies it to every review it logs, and team-next to a verdict report's review; any other line is left.
 def review_sent_back:
   if .event == "review" and .verdict == "pass" and (.sent_back | type) == "array" and .sent_back != []
   then .verdict = "findings" else . end;
@@ -1245,13 +1245,18 @@ def scope_reasons($scope):
   | "\(name) is outside the approved plan's scope: \($scope | join(", "))";
 
 # The project the review at index $i of the task's events was made in, or null: the project of the
-# launch of the session of the reviewer's done logged after it with no other review between, as
-# team-log --from-message logs a verdict (its review, then its reviewer's done). Null for a review
-# logged by hand, with no such done, or whose reviewer's launch names no project.
+# launch of the session of its reviewer's done, the one teamd logged from the verdict report the
+# review names (its report, that done's report_id), or for a review from before reports, the one logged after it with no other review
+# between, as a verdict was logged before reports (its review, then its reviewer's done). Null for a
+# review logged by hand, with no such done, or whose reviewer's launch names no project.
 def review_project($i):
   . as $events
-  | (first(range($i + 1; length) | select($events[.] | .event == "review" or (.event == "done" and .role == "reviewer")))
-     // null) as $d
+  | $events[$i].report as $report
+  | (if $report != null then
+       first(range(length) | select($events[.] | .event == "done" and .role == "reviewer" and .report_id == $report))
+     else
+       first(range($i + 1; length) | select($events[.] | .event == "review" or (.event == "done" and .role == "reviewer")))
+     end // null) as $d
   | if $d == null or $events[$d].event != "done" then null
     else $events[$d].session as $session
       | ([$events[:$d][] | select(.event == "launch" and .session == $session)] | last | .project?) // null end;

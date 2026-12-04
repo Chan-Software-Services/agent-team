@@ -3,7 +3,7 @@
 # bin/lib/team.sh gives from the task's events: {"apps": [...], "pr_project": "..."} on one line,
 # the projects whose agent-review the reviewer App posts and the project of the PR a pass names.
 # teamd runs it on a verdict report, with TEAM_HOME set, until the registry reader and own_bar
-# are ported to Rust; team-log --from-message calls verdict_facts itself.
+# are ported to Rust.
 #
 # Usage: verdict-facts T<n> pass|findings <target>
 #   T<n>            the task the verdict is on

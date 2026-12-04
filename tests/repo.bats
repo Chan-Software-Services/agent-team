@@ -1350,7 +1350,7 @@ toolkit_role() {
   grep -qF 'installed `effect` version and the check command' <<<"$line"
   line=$(toolkit_role effect builder)
   grep -qF 'before you write Effect code' <<<"$line"
-  grep -qF 'run its check before your DONE or PR' <<<"$line"
+  grep -qF 'run its check before you report `ticket-done` or `pr`' <<<"$line"
   grep -qF '"Effect check" line in the PR body' <<<"$line"
   line=$(toolkit_role effect reviewer)
   grep -qF 'on the head under review' <<<"$line"
@@ -1376,7 +1376,7 @@ toolkit_role() {
   grep -qF "toolchain's version and the check command" <<<"$line"
   line=$(toolkit_role rust builder)
   grep -qF 'before you write Rust code' <<<"$line"
-  grep -qF 'run its check before you report DONE or PR' <<<"$line"
+  grep -qF 'run its check before you report `ticket-done` or `pr`' <<<"$line"
   grep -qF '"Rust check" line in the PR body' <<<"$line"
   line=$(toolkit_role rust reviewer)
   grep -qF 'on the head under review' <<<"$line"

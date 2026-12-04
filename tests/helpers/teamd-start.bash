@@ -13,7 +13,9 @@
 # the home's instance lock and its socket is there; one holding the lock with its socket gone is
 # stopping, so the start waits at most 10 seconds for it to let the lock go (exit 75 when it does
 # not). It starts setsid <teamd> serve --idle-exit 10 (TEAMD_TEST_IDLE_EXIT's seconds when set)
-# --no-heartbeat (so a test's heartbeat-enabled runs no real heartbeat) with stdin
+# --no-heartbeat (so a test's heartbeat-enabled runs no real heartbeat), and --code CODE_CHECKOUT
+# when the test made its own code checkout (so a report's scripts, bin/lib/verdict-facts and the
+# reviewer App files it reads, are the test's, as they were when the service started) with stdin
 # from /dev/null, stdout and stderr to $BATS_TEST_TMPDIR/teamd-<key>.log and every other descriptor
 # closed (fd 3 included, so bats never waits on it), then at most 5 seconds for its socket, where it
 # answers hello. The service ends on its own 10 seconds after its last request; teamd_test_stop ends
@@ -64,7 +66,8 @@ teamd_test_start() {
         # The braces keep 2>/dev/null to the one exec, which would otherwise hold it for the service.
         if ((fd > 2)); then { exec {fd}>&-; } 2>/dev/null || true; fi
       done
-      exec "${session[@]}" "$teamd" serve --idle-exit "${TEAMD_TEST_IDLE_EXIT:-10}" --no-heartbeat
+      exec "${session[@]}" "$teamd" serve --idle-exit "${TEAMD_TEST_IDLE_EXIT:-10}" --no-heartbeat \
+        ${CODE_CHECKOUT:+--code "$CODE_CHECKOUT"}
     ) </dev/null >>"$log" 2>&1 &
     service=$!
     for ((tick = 0; tick < 100; tick++)); do

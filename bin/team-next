@@ -107,7 +107,7 @@
 # MM are built ... asks for them"), and the ready tickets are launched as below. Once the branch
 # takes them, it asks the lowest-numbered one's builder, "send to T<n>-builder-NN (<id>): T<n> your
 # ticket NN is not on the task branch: merge <branch> at <tip8> into your branch, run your checks
-# again on the merged head and report DONE NN again with that head last", first relaunching it, as a
+# again on the merged head and report ticket-done NN again with that head last in its commits", first relaunching it, as a
 # running ticket's (below), when it was stowed or crashed (one only missing from the session list is
 # asked as it is, since a message wakes a settled session), or, with its worktree not on this
 # machine or no builder launched on it, names the step instead; and launches no ticket in that
@@ -177,7 +177,7 @@
 # every sha is a commit that HEAD holds (else exit 1); that HEAD holds the task branch's tip; the
 # task worktree is on the task branch with no change to a tracked file (else exit 1). The second,
 # third and fourth print instead the line to send, exit 0: "send to T<n>-builder-NN (<id>): T<n>
-# your worktree has uncommitted changes (<files>): ...", "... your DONE NN must list the head you
+# your worktree has uncommitted changes (<files>): ...", "... your ticket-done NN must list the head you
 # tested last, the HEAD of your worktree, <head8>; ...", "... the task branch moved: merge <task
 # branch> at <tip8> into your branch, ...". Then the task branch fast-forwards to that head in the
 # task worktree, "integrated ticket NN: <task branch> <old8>..<new8> in <task worktree>" ("already
@@ -654,7 +654,7 @@ read_state() {
 # brief's step 1 does, since team-catch-up may have moved it; else the STOW to send it, after
 # recovering it when gone.
 round_line() {
-  local stow="$task STOW; its PAUSED stowed goes to team-next, which launches the round" ff=''
+  local stow="$task STOW; its paused stowed report goes to team-next --report, which launches the round" ff=''
   [[ $pr == null || -z $pr ]] ||
     ff="; before you start, bring the branch to the PR's head with \`git fetch origin && git merge --ff-only origin/${pr_branch:-<its branch>}\`, and send $task BLOCKED <git's reason> if it fails"
   case $holds in
@@ -1052,10 +1052,10 @@ fi
 
 # The report's events, as teamd's verdict gives them, each with the report's id as teamd's append
 # logged it, then its pending ones, which teamd leaves to the coordinator, nothing logged yet: a
-# verdict's review, with --sent-back's list as sent_back (none the empty list, a JSON list or a
+# verdict's review, naming the report as its report, with --sent-back's list as sent_back (none the empty list, a JSON list or a
 # comma list), typed as team-log types it (review_sent_back in bin/lib/ledger.jq). The report's kind,
 # fields and session come with it; --fill and --ci have none.
-parsed='[]' report_kind='' report='null'
+parsed='[]' report_kind='' report='null' outcome='' problems=''
 if [[ -z $fill ]]; then
   report=$(sibling team report show "$task" "$report_id" --json) || exit
   json_vars report_kind=.report.kind outcome='.verdict.outcome // ""' \
@@ -1072,7 +1072,8 @@ if [[ -z $fill ]]; then
     ($sent_back | if . == "" then null elif . == "none" then [] elif startswith("[") then fromjson
       else [splits(",") | gsub("^\\s+|\\s+$"; "") | tonumber? // .] end) as $back
     | [(.verdict.events[] | . + {report_id: $id}),
-       (.verdict.pending[]? | if .event == "review" and $back != null then .sent_back = $back else . end
+       (.verdict.pending[]? | if .event == "review" then .report = $id else . end
+         | if .event == "review" and $back != null then .sent_back = $back else . end
          | canonical_event | review_sent_back)]' <<<"$report") ||
     usage_error "--sent-back takes none, a JSON list or a comma list of finding numbers, got '$sent_back'"
 fi
@@ -1212,7 +1213,7 @@ json_vars --ledger refusal='[lifecycle.asks[] | select(.id == $design and (.pass
 [[ -z $refusal ]] || die "$refusal"
 # A pass that counts a finding which goes back before the merge (a blocking, correctness, security
 # or real-data one) takes --sent-back with them, never a merge. One that counts only plain notes
-# sends nothing back: team-log refuses a --sent-back list on it, logging no review.
+# sends nothing back: team-log refuses a sent_back naming any number on it, logging no review.
 if [[ $kind == "DONE pass" ]]; then
   [[ -z $back ]] ||
     die "the pass counts $back to the builder before the merge (step 5), so there is no merge yet: run it again with --sent-back <their numbers>, and the round goes as a DONE findings' does, through the holder or builder-round"
@@ -1669,7 +1670,7 @@ built_lines() {
   else
     tip=$(git -C "$wt" rev-parse -q --verify "refs/heads/$branch") ||
       die "the task branch $branch is not in $wt, so ticket $n's builder is not asked to merge it"
-    echo "send to $task-builder-$n ($session): $task your ticket $n is not on the task branch: merge $branch at ${tip:0:8} into your branch, run your checks again on the merged head and report DONE $n again with that head last"
+    echo "send to $task-builder-$n ($session): $task your ticket $n is not on the task branch: merge $branch at ${tip:0:8} into your branch, run your checks again on the merged head and report ticket-done $n again with that head last in its commits"
     asked=1
   fi
   if (($# == 1)); then
@@ -2169,17 +2170,16 @@ if [[ $handoff == review ]]; then
     [[ -n $project ]] || die "the sending builder's launch names no project, so its review has none"
   fi
 
-  # When the key event is logged already and a reviewer's launch in the hand-off's project
-  # (launch_in in bin/lib/ledger.jq) follows it with no review made in that project since
-  # (project_reviews; a review since means the report is a later round's, the same PR head after
-  # a round that only edited its body), that launch: another repository's launch or review is
-  # none of this hand-off's.
+  # When the key event, or one logged with the same fields under another report's id (the same
+  # report sent again), is followed by a reviewer's launch in the hand-off's project (launch_in in
+  # bin/lib/ledger.jq) with no review made in that project since (project_reviews; a review since
+  # means the report is a later round's, the same PR head after a round that only edited its
+  # body), that launch: another repository's launch or review is none of this hand-off's.
   after=''
-  json_vars --ledger after="$same_def"' . as $events | ($parsed | map(select(.event == $k)) | first) as $key
-    | ([to_entries[] | select(.value | same($key)) | .key] | last) as $at
-    | if $at == null then null
-      elif any(project_reviews($project)[]; . > $at) then null
-      else first($events[$at + 1:][] | select(.event == "launch" and .role == "reviewer" and launch_in($project))) // null end
+  json_vars --ledger after='. as $events | ($parsed | map(select(.event == $k)) | first) as $key
+    | first(to_entries[] | select(.value | del(.ts, .v, .prev, .report_id) == ($key | del(.ts, .report_id))) | .key
+      | . as $at | select(any($events | project_reviews($project)[]; . > $at) | not)
+      | first($events[$at + 1:][] | select(.event == "launch" and .role == "reviewer" and launch_in($project)))) // null
     | select(. != null) | "\($task)-\(.role) \(.session) was launched at \(.ts) after its \($key.event)"' \
     -- --argjson parsed "$parsed" --arg k "$key_event" --arg task "$task" --arg project "$project" <<<"$events"
   [[ -z $after ]] || die "$kind is already handed off: $after"
@@ -2266,7 +2266,7 @@ json_vars ticket='$reported.ticket | tostring' commits='[$reported.commits[]? | 
   --arg task "$task" <<<"$events"
 [[ -z $after || -n $sender_ticket ]] || die "ticket $ticket is already handed off: $after after its ticket-done"
 [[ -z $sender_ticket || $sender_ticket == "$ticket" ]] ||
-  die "$task-builder-$sender_ticket ($sender_session) is ticket $sender_ticket's builder, so its DONE $ticket is not integrated"
+  die "$task-builder-$sender_ticket ($sender_session) is ticket $sender_ticket's builder, so its ticket-done $ticket is not integrated"
 
 tickets=$(task_tickets) || exit
 
@@ -2381,7 +2381,8 @@ integrate() {
   busy=$(phase_busy "$launch_project" "$own_phase" "$tickets") || exit
   is_built=$(ledger_jq 'built_tickets($home) | any(.[]; . == $t)' -r --arg t "$ticket" <<<"$events")
   if [[ $is_built == true ]] ||
-    ! jq -e 'any(.events[]; .event.event == "ticket-done" and .at != null)' <<<"$held" >/dev/null; then
+    ! jq -e --argjson e "$events" 'any(.events[] | select(.event.event == "ticket-done" and .at != null);
+      .event.ticket as $t | any($e[.at:][]; .event == "ticket-done" and .ticket == $t and .head != null))' <<<"$held" >/dev/null; then
     ticket_line=$(ledger_jq '[open_worktrees(.[]; $home) | select(.project == $p and (.ticket == $t or .ticket == null))]
       | [(map(select(.ticket == $t)) | last), (map(select(.ticket == null)) | last)]
       | map(if . == null then "", "" else .worktree, .branch end) | .[]' \
@@ -2399,14 +2400,14 @@ integrate() {
     # 2. Nothing in it is uncommitted.
     dirty=$(changed_files "$tw" untracked)
     if [[ -n $dirty ]]; then
-      echo "send to $name: $task your worktree has uncommitted changes ($dirty): commit or remove them, run your checks again and report DONE $ticket again with your head last"
+      echo "send to $name: $task your worktree has uncommitted changes ($dirty): commit or remove them, run your checks again and report ticket-done $ticket again with your head last in its commits"
       exit 0
     fi
     # 3. The last sha is its HEAD, and it holds every sha.
     head=$(git -C "$tw" rev-parse HEAD)
     last=$(grep . <<<"$commits" | tail -n 1)
     if [[ $(git -C "$tw" rev-parse -q --verify "$last^{commit}" 2>/dev/null) != "$head" ]]; then
-      echo "send to $name: $task your DONE $ticket must list the head you tested last, the HEAD of your worktree, ${head:0:8}; run your checks on it and report DONE $ticket again"
+      echo "send to $name: $task your ticket-done $ticket must list the head you tested last, the HEAD of your worktree, ${head:0:8}; run your checks on it and report ticket-done $ticket again"
       exit 0
     fi
     shas_held "$tw"
@@ -2427,7 +2428,7 @@ land() {
   landed=''
   [[ $tip == "$head" ]] || ! git -C "$tw" merge-base --is-ancestor HEAD "$tip" || landed=1
   if [[ -z $landed ]] && ! git -C "$tw" merge-base --is-ancestor "$tip" HEAD; then
-    echo "send to $name: $task the task branch moved: merge $task_branch at ${tip:0:8} into your branch, run your checks again on the merged head and report DONE $ticket again with that head last"
+    echo "send to $name: $task the task branch moved: merge $task_branch at ${tip:0:8} into your branch, run your checks again on the merged head and report ticket-done $ticket again with that head last in its commits"
     exit 0
   fi
   # 5. The task worktree is on the task branch, with no changes to tracked files.
@@ -2459,7 +2460,7 @@ land() {
     echo "copied back $dst/$file"
   done
   held=$(jq -c --arg head "$head" \
-    '.events |= map(if .event.event == "ticket-done" then .event.head = $head | .at = null else . end)' <<<"$held")
+    '.events |= map(if .event.event == "ticket-done" then .event.head = $head | .event |= del(.report_id) | .at = null else . end)' <<<"$held")
 }
 
 if [[ -n $sender_ticket ]]; then

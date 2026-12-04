@@ -2,7 +2,7 @@ use std::fs::{self, File};
 use std::future;
 use std::io::{self, Seek, SeekFrom, Write};
 use std::os::unix::fs::MetadataExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process;
 use std::sync::Arc;
 use std::time::Duration;
@@ -34,7 +34,6 @@ use crate::api::{self, Activity, Identity, Shared};
 use crate::{Streams, json_line, say};
 use crate::{reports, vcs};
 use teamd::schedule::{Notices, Scheduler};
-use teamd::service;
 
 pub type SharedPlatform = Arc<dyn Platform + Send + Sync>;
 
@@ -88,10 +87,11 @@ impl Snapshot {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Serving {
     pub idle_exit: Option<Duration>,
     pub heartbeat: bool,
+    pub code: PathBuf,
 }
 
 pub fn run(platform: Box<dyn Platform + Send + Sync>, serving: Serving) -> Result<(), Error> {
@@ -165,7 +165,7 @@ async fn listen(
     let writing = tokio::task::spawn_blocking(move || write(&writes, writer, queue, &published));
     let mut scheduler = serving
         .heartbeat
-        .then(|| Scheduler::new(&service::code_dir(), SystemClock.now()));
+        .then(|| Scheduler::new(&serving.code, SystemClock.now()));
     if let Some(scheduler) = &mut scheduler {
         log_schedule(scheduler.start(platform.as_ref(), SystemClock.now()));
     }
@@ -173,6 +173,7 @@ async fn listen(
     let (stop, stopping) = watch::channel(false);
     let outboxes = tokio::spawn(reports::watch_outboxes(
         Arc::clone(&platform),
+        serving.code.clone(),
         jobs.clone(),
         snapshot.clone(),
         stopping.clone(),

@@ -536,6 +536,7 @@ report() {
     echo "report: no one new verdict in $box: $id" >&2
     return 1
   }
+  # shellcheck disable=SC2034 # read by the tests
   VERDICT=$(cat "$box/$id.verdict.json")
   REPORT_LEDGER=$(cksum <"$TEAM_HOME/ledger.jsonl")
 }

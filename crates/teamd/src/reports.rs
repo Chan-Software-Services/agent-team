@@ -20,7 +20,6 @@ use team_platform::watch::Watch;
 use team_platform::{ProcessSpec, Stdio};
 use team_vcs::vcs::Vcs;
 use teamd::schedule::Notices;
-use teamd::service;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::api::{self, Shared};
@@ -39,6 +38,7 @@ type Outboxes = BTreeMap<String, Vec<TaskSession>>;
 
 pub async fn watch_outboxes(
     platform: SharedPlatform,
+    code: PathBuf,
     jobs: mpsc::Sender<Job>,
     mut snapshot: watch::Receiver<Arc<Snapshot>>,
     mut stopping: watch::Receiver<bool>,
@@ -49,7 +49,7 @@ pub async fn watch_outboxes(
     let mut rescan = tokio::time::interval(RESCAN);
     let mut tick = tokio::time::interval(TICK);
     loop {
-        all.clone_from(&snapshot.borrow_and_update().sessions);
+        all.clone_from(&snapshot.borrow_and_update().known);
         let now = outboxes_of(&all);
         let mut due: Vec<String> = Vec::new();
         if now.keys().ne(outboxes.keys()) {
@@ -80,10 +80,10 @@ pub async fn watch_outboxes(
             if *stopping.borrow() {
                 return;
             }
-            let Some(sessions) = outboxes.get(&worktree) else {
+            if !outboxes.contains_key(&worktree) {
                 continue;
-            };
-            if !handle_outbox(&platform, &jobs, &worktree, sessions, &all).await {
+            }
+            if !handle_outbox(&platform, &code, &jobs, &worktree, &all).await {
                 return;
             }
         }
@@ -107,12 +107,17 @@ fn outboxes_of(sessions: &[TaskSession]) -> Outboxes {
 
 async fn handle_outbox(
     platform: &SharedPlatform,
+    code: &Path,
     jobs: &mpsc::Sender<Job>,
     worktree: &str,
-    sessions: &[TaskSession],
     all: &[TaskSession],
 ) -> bool {
     let directory = outbox_of(worktree);
+    let launches: Vec<TaskSession> = all
+        .iter()
+        .filter(|session| session.worktree == worktree)
+        .cloned()
+        .collect();
     for id in waiting(&directory) {
         let bytes = match platform.read(&report_path(&directory, &id)) {
             Ok(Some(bytes)) => bytes,
@@ -122,7 +127,7 @@ async fn handle_outbox(
                 continue;
             }
         };
-        let handling = match judge(platform, &id, bytes, worktree, sessions).await {
+        let handling = match judge(platform, code, &id, bytes, worktree, &launches).await {
             Ok(handling) => handling,
             Err(error) => {
                 tracing::warn!("the report {id} in {worktree} waits for a later try: {error}");
@@ -147,7 +152,7 @@ async fn handle_outbox(
                     launch,
                     verdict,
                 } = *held;
-                match review(platform, &task, &launch, &verdict, all).await {
+                match review(platform, code, &task, &launch, &verdict, all).await {
                     Ok(Err(problems)) => refused(task.as_str(), &id, problems),
                     Err(error) => {
                         tracing::warn!(
@@ -178,6 +183,7 @@ async fn handle_outbox(
 
 async fn review(
     platform: &SharedPlatform,
+    code: &Path,
     task: &TaskId,
     launch: &TaskSession,
     verdict: &ReviewVerdict,
@@ -188,7 +194,7 @@ async fn review(
         ReviewWord::Pass => "pass",
         ReviewWord::Findings => "findings",
     };
-    let mut spec = ProcessSpec::new(service::code_dir().join(VERDICT_FACTS)).args([
+    let mut spec = ProcessSpec::new(code.join(VERDICT_FACTS)).args([
         task.as_str(),
         word,
         verdict.target.trim(),
@@ -262,16 +268,21 @@ struct FactsRead {
 
 async fn judge(
     platform: &SharedPlatform,
+    code: &Path,
     id: &str,
     bytes: Vec<u8>,
     worktree: &str,
     sessions: &[TaskSession],
 ) -> Result<Handling, String> {
     let platform = Arc::clone(platform);
-    let (id, worktree, sessions) = (id.to_owned(), worktree.to_owned(), sessions.to_vec());
+    let (code, id, worktree, sessions) = (
+        code.to_path_buf(),
+        id.to_owned(),
+        worktree.to_owned(),
+        sessions.to_vec(),
+    );
     tokio::task::spawn_blocking(move || {
         let home = platform.team_home().map_err(|error| error.to_string())?;
-        let code = service::code_dir();
         let github = vcs::github(Arc::clone(&platform));
         let unready;
         let vcs: &dyn Vcs = match &github {

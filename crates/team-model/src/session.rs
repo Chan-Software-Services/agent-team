@@ -167,6 +167,9 @@ impl Sessions {
                 && other.session != launch.session
                 && other.role == launch.role
                 && other.ticket == launch.ticket
+                && (other.project.is_none()
+                    || launch.project.is_none()
+                    || other.project == launch.project)
         }) {
             other.step(SessionInput::Supersede);
         }

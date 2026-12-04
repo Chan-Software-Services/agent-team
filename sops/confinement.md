@@ -25,4 +25,4 @@ Such a session reads it when a write is refused, by the kernel or by `command-gu
 ## What you do
 
 - Write only inside your write set, and change the worktree's `.git` file and its remote-tracking refs by nothing but `git fetch`.
-- A refused write is a `BLOCKED`, never another way: no broker, no file another program reads, no other command.
+- A refused write is a `blocked` report, never another way: no broker, no file another program reads, no other command.

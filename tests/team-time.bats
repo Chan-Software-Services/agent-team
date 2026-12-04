@@ -365,10 +365,9 @@ logged_at() {
 @test "a worker's park, typed worker, is classed by park_class of its words, as an old one is" {
   # T90's opened and its builder's launch at 00:00.
   t90_hours 01:00 >/dev/null
-  # A worker's BLOCKED reporting a denial, as every role's "When something is denied" asks.
-  run_bin -0 team-log T90 --from-message 'T90 BLOCKED git push denied by a deny rule'
-  logged_at 01:00
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r .cause)" worker
+  # A worker's blocked report of a denial, as every role's "When something is denied" asks, as teamd
+  # appends it.
+  echo '{"ts":"2026-10-24T01:00:00Z","task":"T90","event":"blocked","reason":"git push denied by a deny rule","cause":"worker","role":"builder","session":"s1","report_id":"20261024T010000Z-0a1b2c"}' >>"$TEAM_HOME/ledger.jsonl"
   echo '{"ts":"2026-10-24T02:00:00Z","task":"T90","event":"launch","role":"builder","session":"s2","worktree":"/w","toolkits":[]}' >>"$TEAM_HOME/ledger.jsonl"
   # The manual's own block on another task, hand-logged with no on.
   run_bin -0 team-log T90 blocked reason="waits for T31: its PR first"
