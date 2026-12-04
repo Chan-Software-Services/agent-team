@@ -596,7 +596,15 @@ fn not_held(seen: &Seen) -> Result<(), Error> {
     Err(Error::refused(reason))
 }
 
-pub fn check(seen: &Seen) -> Result<String, Error> {
+fn fencing(seen: &Seen, result: Result<Outcome, Error>) -> Result<Outcome, Error> {
+    match result {
+        Ok(Outcome::Write { .. } | Outcome::Ask(..)) => result,
+        _ if seen.lost() => Ok(fence_of(seen)),
+        _ => result,
+    }
+}
+
+fn check(seen: &Seen) -> Result<String, Error> {
     not_held(seen)?;
     Ok(format!(
         "{} holds the lease, epoch {}",
@@ -679,6 +687,10 @@ fn taken(seen: &Seen, anchor: Option<Anchor>) -> Lease {
 }
 
 pub fn take(seen: &Seen, ledger: &[u8]) -> Result<Outcome, Error> {
+    fencing(seen, take_read(seen, ledger))
+}
+
+fn take_read(seen: &Seen, ledger: &[u8]) -> Result<Outcome, Error> {
     holder_check(seen)?;
     extends_check(seen, ledger)?;
     let lease = taken(seen, None);
@@ -708,8 +720,12 @@ fn freshness(stale: bool) -> &'static str {
 }
 
 pub fn steal(seen: &Seen, ledger: &[u8], typed: Option<&Typed>) -> Result<Outcome, Error> {
+    fencing(seen, steal_read(seen, ledger, typed))
+}
+
+fn steal_read(seen: &Seen, ledger: &[u8], typed: Option<&Typed>) -> Result<Outcome, Error> {
     if !seen.held_by_other() {
-        return take(seen, ledger);
+        return take_read(seen, ledger);
     }
     extends_check(seen, ledger)?;
     let holder = seen.lease.holder_name();
@@ -736,9 +752,10 @@ pub fn steal(seen: &Seen, ledger: &[u8], typed: Option<&Typed>) -> Result<Outcom
 }
 
 pub fn renew(seen: &Seen) -> Result<Outcome, Error> {
-    if seen.lost() {
-        return Ok(fence_of(seen));
-    }
+    fencing(seen, renew_read(seen))
+}
+
+fn renew_read(seen: &Seen) -> Result<Outcome, Error> {
     not_held(seen)?;
     let epoch = seen.lease.epoch;
     Ok(Outcome::Write {
@@ -750,6 +767,10 @@ pub fn renew(seen: &Seen) -> Result<Outcome, Error> {
 }
 
 pub fn release(seen: &Seen, anchored: Option<(&str, &[u8])>) -> Result<Outcome, Error> {
+    fencing(seen, release_read(seen, anchored))
+}
+
+fn release_read(seen: &Seen, anchored: Option<(&str, &[u8])>) -> Result<Outcome, Error> {
     let epoch = seen.lease.epoch;
     if seen.lease.state == State::Released {
         return Ok(Outcome::Nothing(if epoch == 0 {
@@ -796,9 +817,10 @@ fn moved_anchor(seen: &Seen, commit: &str, ledger: &[u8]) -> Result<Anchor, Erro
 }
 
 pub fn anchor(seen: &Seen, commit: &str, ledger: &[u8]) -> Result<Outcome, Error> {
-    if seen.lost() {
-        return Ok(fence_of(seen));
-    }
+    fencing(seen, anchor_read(seen, commit, ledger))
+}
+
+fn anchor_read(seen: &Seen, commit: &str, ledger: &[u8]) -> Result<Outcome, Error> {
     not_held(seen)?;
     let current = seen.lease.anchor_or_unanchored();
     if Anchor::of(ledger) == current {
@@ -833,6 +855,10 @@ pub fn accept_ledger_prompt(seen: &Seen, ledger: &[u8]) -> String {
 }
 
 pub fn accept_ledger(seen: &Seen, ledger: &[u8], typed: &str) -> Result<Outcome, Error> {
+    fencing(seen, accept_read(seen, ledger, typed))
+}
+
+fn accept_read(seen: &Seen, ledger: &[u8], typed: &str) -> Result<Outcome, Error> {
     holder_check(seen)?;
     let next = Anchor::of(ledger);
     if typed != next.lines.to_string() {
@@ -863,10 +889,7 @@ pub fn accept_ledger(seen: &Seen, ledger: &[u8], typed: &str) -> Result<Outcome,
 }
 
 pub fn observe(seen: &Seen) -> Result<Outcome, Error> {
-    if seen.lost() {
-        return Ok(fence_of(seen));
-    }
-    check(seen).map(Outcome::Nothing)
+    fencing(seen, check(seen).map(Outcome::Nothing))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -982,6 +1005,7 @@ pub enum When {
     Lost,
     Fenced,
     NotExtending,
+    LostNotExtending,
     AtAnchor,
 }
 
@@ -993,6 +1017,7 @@ impl When {
             When::Lost => status.lost,
             When::Fenced => status.fenced,
             When::NotExtending => !status.extends,
+            When::LostNotExtending => status.lost && !status.extends,
             When::AtAnchor => status.at_anchor,
         }
     }
@@ -1065,6 +1090,14 @@ const fn row(from: &'static [Holding], event: Event, when: When, kind: Kind, to:
 }
 
 pub const TABLE: &[Row] = &[
+    row(OTHER, Event::Take, When::Lost, Kind::Fence, To::Fenced),
+    row(
+        NOT_OTHER,
+        Event::Take,
+        When::LostNotExtending,
+        Kind::Fence,
+        To::Fenced,
+    ),
     row(FRESH, Event::Take, When::Always, Kind::Retry, To::Same),
     row(STALE, Event::Take, When::Always, Kind::Refuse, To::Same),
     row(
@@ -1075,6 +1108,13 @@ pub const TABLE: &[Row] = &[
         To::Same,
     ),
     row(NOT_OTHER, Event::Take, When::Always, Kind::Write, To::Mine),
+    row(
+        ALL,
+        Event::StealUnasked,
+        When::LostNotExtending,
+        Kind::Fence,
+        To::Fenced,
+    ),
     row(
         ALL,
         Event::StealUnasked,
@@ -1099,6 +1139,13 @@ pub const TABLE: &[Row] = &[
     row(
         ALL,
         Event::StealTyped,
+        When::LostNotExtending,
+        Kind::Fence,
+        To::Fenced,
+    ),
+    row(
+        ALL,
+        Event::StealTyped,
         When::NotExtending,
         Kind::Refuse,
         To::Same,
@@ -1107,9 +1154,23 @@ pub const TABLE: &[Row] = &[
     row(
         ALL,
         Event::StealMistyped,
+        When::LostNotExtending,
+        Kind::Fence,
+        To::Fenced,
+    ),
+    row(
+        ALL,
+        Event::StealMistyped,
         When::NotExtending,
         Kind::Refuse,
         To::Same,
+    ),
+    row(
+        OTHER,
+        Event::StealMistyped,
+        When::Lost,
+        Kind::Fence,
+        To::Fenced,
     ),
     row(
         OTHER,
@@ -1129,6 +1190,7 @@ pub const TABLE: &[Row] = &[
     row(ALL, Event::Renew, When::Fenced, Kind::Refuse, To::Same),
     row(NOT_MINE, Event::Renew, When::Always, Kind::Refuse, To::Same),
     row(MINE, Event::Renew, When::Always, Kind::Write, To::Mine),
+    row(ALL, Event::Release, When::Lost, Kind::Fence, To::Fenced),
     row(
         RELEASED,
         Event::Release,
@@ -1150,6 +1212,13 @@ pub const TABLE: &[Row] = &[
         When::Always,
         Kind::Write,
         To::Released,
+    ),
+    row(
+        ALL,
+        Event::ReleaseAnchored,
+        When::Lost,
+        Kind::Fence,
+        To::Fenced,
     ),
     row(
         RELEASED,
@@ -1205,6 +1274,13 @@ pub const TABLE: &[Row] = &[
     ),
     row(MINE, Event::Anchor, When::Always, Kind::Write, To::Mine),
     row(
+        OTHER,
+        Event::AcceptRight,
+        When::Lost,
+        Kind::Fence,
+        To::Fenced,
+    ),
+    row(
         FRESH,
         Event::AcceptRight,
         When::Always,
@@ -1225,6 +1301,7 @@ pub const TABLE: &[Row] = &[
         Kind::Write,
         To::Mine,
     ),
+    row(ALL, Event::AcceptWrong, When::Lost, Kind::Fence, To::Fenced),
     row(
         FRESH,
         Event::AcceptWrong,

@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# Checks the lease's Quint spec, crates/team-core/spec/lease.qnt: quint typecheck, then quint
+# verify with Apalache on each of its seven invariants (epochNeverDecreases, oneHolderPerEpoch,
+# fencedMakesNoEffect, noEffectBelowReadEpoch, anchorOnOrigin, takeExtendsAnchor,
+# successorWaitsOrSteals) in a run of its own, bounded at 6 steps (LEASE_SPEC_STEPS, a whole
+# number from 1 to 99, for another bound), so a violation names its invariant and the others still
+# report. The runs go as many at once as TEAM_JOBS says when set (a whole number above 0, else
+# refused), else as there are CPUs, each from a temporary directory of its own (quint verify
+# writes _apalache-out/ where it runs) with an Apalache server of its own on the first free
+# loopback port from 18822 up, which quint starts and stops; each prints one line,
+# "lease-spec: <invariant> holds at <n> steps (<s>s)", or, on a violation or a failed run,
+# "lease-spec: <invariant> failed at <n> steps (<s>s)" and then the run's whole output, the
+# counterexample Apalache found among it. Then, once crates/team-core/tests/lease_spec.rs exists,
+# it runs that driver, AGENT_TEAM_QUINT=1 cargo nextest run -p team-core --test lease_spec.
+# Exit 0 when every invariant holds and the driver passed, 1 otherwise.
+# It needs quint (0.35.0, which uses Apalache 0.62.4 from QUINT_HOME, ~/.quint by default, and
+# downloads it there when it is missing) and java on PATH, and refuses, naming each one missing,
+# before it checks anything.
+#
+# Usage: tests/lease-spec [--changed [<base>] [--list]]
+# With --changed, it checks only when a lease path changed since <base> (default origin/dev: git
+# diff --name-only --no-renames <base>...HEAD) or in the working tree (git status --porcelain,
+# untracked files included): a path under crates/team-core/spec/, crates/team-core/src/lease*,
+# crates/team-model/src/lease* or tests/lease-spec itself. It prints those paths first, and with
+# none it checks nothing, says so and passes, needing neither tool; --list prints them, one per
+# line, and checks nothing. A named base that is no commit is a usage error; a missing origin/dev
+# is refused.
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# It needs no team home, as tests/run does not.
+# shellcheck disable=SC2034 # read by bin/lib/team.sh
+team_home_report=1
+# shellcheck source=bin/lib/team.sh
+source "$root/bin/lib/team.sh" "$@"
+
+usage="usage: tests/lease-spec [--changed [<base>] [--list]]"
+changed='' base='' list=''
+if (($# > 0)); then
+  [[ $1 == --changed ]] || usage_error "$usage"
+  changed=1 base=origin/dev
+  rest=("${@:2}")
+  if ((${#rest[@]} > 0)) && [[ ${rest[0]} != -* ]]; then base=${rest[0]} rest=("${rest[@]:1}"); fi
+  if ((${#rest[@]} > 0)); then
+    [[ ${#rest[@]} -eq 1 && ${rest[0]} == --list ]] || usage_error "$usage"
+    list=1
+  fi
+  if ! git -C "${root:?}" rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
+    [[ $# -gt 1 && $2 == "$base" ]] || die "no $base to compare with in $root: fetch it, or name a base (tests/lease-spec --changed <base>)"
+    usage_error "--changed: no commit $base; $usage"
+  fi
+fi
+
+steps=${LEASE_SPEC_STEPS:-6}
+[[ $steps =~ ^[1-9][0-9]?$ ]] || usage_error "LEASE_SPEC_STEPS: a whole number from 1 to 99, not $steps"
+jobs=${TEAM_JOBS:-$(nproc)}
+[[ $jobs =~ ^[1-9][0-9]*$ ]] || usage_error "TEAM_JOBS: a whole number above 0, not $jobs"
+
+spec=$root/crates/team-core/spec/lease.qnt
+invariants=(epochNeverDecreases oneHolderPerEpoch fencedMakesNoEffect noEffectBelowReadEpoch anchorOnOrigin takeExtendsAnchor successorWaitsOrSteals)
+
+# The lease paths (see the header), as an extended regular expression on a path from the root.
+lease_paths='^(crates/team-core/spec/.+|crates/team-core/src/lease.*|crates/team-model/src/lease.*|tests/lease-spec)$'
+
+# The paths changed since the base and in the working tree, both sides of a rename, as tests/run
+# reads them.
+changed_paths() {
+  local entry
+  git -C "${root:?}" diff --name-only --no-renames "$base...HEAD"
+  while IFS= read -r -d '' entry; do
+    echo "${entry:3}"
+    if [[ ${entry:0:2} == *[RC]* ]]; then IFS= read -r -d '' entry && echo "$entry"; fi
+  done < <(git -C "${root:?}" status --porcelain=v1 -z --untracked-files=all)
+}
+
+if [[ -n $changed ]]; then
+  all=$(changed_paths | LC_ALL=C sort -u) || die "cannot read the paths changed since $base in $root"
+  paths=$(grep -E -- "$lease_paths" <<<"$all") || (($? == 1)) || die "cannot select the lease paths"
+  if [[ -n $list ]]; then
+    [[ -z $paths ]] || printf '%s\n' "$paths"
+    exit 0
+  fi
+  if [[ -z $paths ]]; then
+    echo "lease-spec: no lease path changed since $base, nothing to check"
+    exit 0
+  fi
+  mapfile -t changed_lease <<<"$paths"
+  printf 'lease-spec: %s changed\n' "${changed_lease[@]}"
+fi
+
+missing=()
+for tool in quint java; do
+  command -v "$tool" >/dev/null || missing+=("$tool")
+done
+((${#missing[@]} == 0)) || die "needs ${missing[*]} on PATH (quint 0.35.0 and a Java of 17 or later)"
+
+quint typecheck "$spec" || die "quint typecheck failed on $spec"
+echo "lease-spec: quint typecheck passed"
+
+# The first free loopback port from the one given up, none listening on it.
+free_port() {
+  local port=$1
+  while (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; do port=$((port + 1)); done
+  echo "$port"
+}
+
+declare -A start_of=()
+out=$(team_mktemp -d)
+running=()
+# Each run is a process group of its own (set -m below), so ending it ends its Apalache server too.
+end_running() {
+  local pid
+  for pid in "${running[@]}"; do kill -- "-$pid" 2>/dev/null || true; done
+}
+team_exit_trap end_running
+
+# Waits for the oldest run still going, then prints its line, and its output when it failed.
+failed=0
+reap() {
+  local name=${running_names[0]} pid=${running[0]} rc=0
+  wait "$pid" || rc=$?
+  running=("${running[@]:1}") running_names=("${running_names[@]:1}")
+  if ((rc == 0)); then
+    echo "lease-spec: $name holds at $steps steps ($((SECONDS - start_of[$name]))s)"
+  else
+    echo "lease-spec: $name failed at $steps steps ($((SECONDS - start_of[$name]))s)"
+    cat "$out/$name.txt"
+    failed=1
+  fi
+}
+
+running_names=()
+port=18822
+for name in "${invariants[@]}"; do
+  while ((${#running[@]} >= jobs)); do reap; done
+  port=$(free_port "$port")
+  mkdir "$out/$name"
+  start_of[$name]=$SECONDS
+  set -m
+  (cd "$out/$name" && exec quint verify --max-steps="$steps" --invariant="$name" --server-endpoint="localhost:$port" "$spec") </dev/null >"$out/$name.txt" 2>&1 &
+  set +m
+  running+=("$!") running_names+=("$name")
+  port=$((port + 1))
+done
+while ((${#running[@]} > 0)); do reap; done
+((failed == 0)) || die "an invariant failed its check"
+
+if [[ -e $root/crates/team-core/tests/lease_spec.rs ]]; then
+  echo "lease-spec: the driver"
+  (cd "$root" && AGENT_TEAM_QUINT=1 cargo nextest run -p team-core --test lease_spec) || die "the driver failed"
+fi
