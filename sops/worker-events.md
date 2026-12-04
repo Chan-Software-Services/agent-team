@@ -5,7 +5,7 @@ Each section names the roles it is for; the coordinator's own steps for these ev
 
 ## A send finds two coordinators
 
-For the topic and the assistant, which send to `coordinator`; a work session reports through the `report` tool and sends it nothing.
+For the topic and the assistant, which send to `coordinator`; a work session reports through the `report` tool and sends it nothing unless that tool is missing or fails.
 
 When a send to `coordinator` fails with "N agents are named 'coordinator'", send it again at once to `coordinator [<ref>]`, the row "on this machine" most recently active, never one on another machine, and say nothing else, since the coordinator's sweep raises the twin.
 

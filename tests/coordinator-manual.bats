@@ -57,7 +57,7 @@ topic 5864"
 # manual_lines: the manual's lines equal it, so a PR that adds a line removes one.
 manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
-manual_bytes=29717
+manual_bytes=29775
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -385,8 +385,8 @@ worker_roles() { roles | grep -vxe coordinator -e assistant -e assistant-read; }
   discord=$(section coordinator Discord)
   # The Discord bullet: who Daniel's direct contact is, what goes to it, how, and the one line to
   # Daniel; then a topic task, the assistant's, of which the coordinator keeps only the session
-  # and the lines it sends, which no report logs.
-  grep -qxF -- "- Daniel's direct contact is the assistant in \`#assistant\`, which \`claude-assistant\` starts and you never hear: hand it each walkthrough, manual step, login or spike Daniel asks for, and each step of yours that needs their hands, with \`team-assistant send walkthrough\` or \`spike --file <body>\` and \`COORDINATOR H<n> <kind>\` sent to \`assistant\`, and tell Daniel in a line to go to \`#assistant\`. A topic task (\`team-topic\`) is the assistant's: open, plan, review, merge or ping none of it; stow, resume (\`resume\`, \`resume-crash\`) and recover its \`T<n>-topic\` session as any worker's, and log each \`T<n> PAUSED\`, \`BLOCKED\`, \`FAILED\` or \`INJECTION\` it sends (it has no \`report\` tool) with \`team-log T<n> <kind> role=topic session=T<n>-topic\`." <<<"$discord"
+  # and the lines it sends, which no report logs, as it does a worker's whose report tool failed.
+  grep -qxF -- "- Daniel's direct contact is the assistant in \`#assistant\`, which \`claude-assistant\` starts and you never hear: hand it each walkthrough, manual step, login or spike Daniel asks for, and each step of yours that needs their hands, with \`team-assistant send walkthrough\` or \`spike --file <body>\` and \`COORDINATOR H<n> <kind>\` sent to \`assistant\`, and tell Daniel in a line to go to \`#assistant\`. A topic task (\`team-topic\`) is the assistant's: open, plan, review, merge or ping none of it; stow, resume (\`resume\`, \`resume-crash\`) and recover its \`T<n>-topic\` session as any worker's, and log each \`T<n> PAUSED\`, \`BLOCKED\`, \`FAILED\` or \`INJECTION\` it sends (it has no \`report\` tool), or a worker sends when its \`report\` tool is missing or fails, with \`team-log T<n> <kind> role=<its role> session=<its name>\`." <<<"$discord"
   # The coordinator no longer keeps manual-steps.md: each new step goes to the assistant, as the
   # Discord bullet above says how.
   grep -qxF -- "- You write directly only \`tasks/\`, the projects' \`memory/<project>/\`, and the ledger through the scripts; \`manual-steps.md\` is the assistant's, so a new step only Daniel can take goes to it (Discord)." "$manual"
@@ -1095,11 +1095,11 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
 }
 
 @test "reviewers and planners add the memories the hook keeps them from writing to their task directory, and the coordinator files them at close" {
-  local line='- The hook refuses your memory directory: add each memory you would save to `.scratch/task/memory.md` instead, in the memory format'
-  # The reviewer names the file in its verdict report's memory field; the planner's done names
-  # none, since the coordinator reads the task directory's file at close.
-  grep -qxF -- "$line, and name the file in your verdict." <<<"$(section reviewer 'What you do')"
-  grep -qxF -- "$line." <<<"$(section planner 'What you do')"
+  local line='- The hook refuses your memory directory: add each memory to `.scratch/task/memory.md` instead, in the memory format.'
+  # The reviewer names the file in its verdict report's memory field, as the Talking line below
+  # says; the planner's done names none, since the coordinator reads the task directory's file at close.
+  grep -qxF -- "$line" <<<"$(section reviewer 'What you do')"
+  grep -qxF -- "$line" <<<"$(section planner 'What you do')"
   grep -qF 'the `verdict` your brief gives, with `memory` `.scratch/task/memory.md` when you added a memory' "$REPO_ROOT/roles/reviewer.md"
   grep -qF "7. **Close.** File each memory of a worker's \`.scratch/task/memory.md\` that holds in the project's memory, then run \`team-close T<n>\` once the PRs are merged:" "$manual"
   grep -qF "You write directly only \`tasks/\`, the projects' \`memory/<project>/\`," "$manual"
