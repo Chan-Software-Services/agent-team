@@ -922,7 +922,9 @@ team-merge: the heartbeat moved into teamd"
   [[ ! -e $agents/agent-team.heartbeat.plist && ! -e $HOME/.fake-launchd/agent-team.heartbeat ]]
   assert_equal "$(cut -d " " -f 1-3 "$HOME/.fake-launchd/heartbeat-calls")" "bootout lock held"
   # Once: the old job is gone, so the next merge's ensure moves nothing.
+  merge_again
   run_bin -0 --separate-stderr team-merge T14
+  assert_contains "$stderr" "team-merge: teamd is running and current"
   [[ $stderr != *heartbeat* ]]
   assert_equal "$(cut -d " " -f 1-3 "$HOME/.fake-launchd/heartbeat-calls")" "bootout lock held"
 }
