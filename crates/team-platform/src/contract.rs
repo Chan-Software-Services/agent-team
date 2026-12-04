@@ -42,6 +42,7 @@ const TEAM_HOME_FIX: &str = "name its checkout there, relative to your home dire
 
 pub trait Subject {
     type Platform: Platform + Sync;
+    const INSTALL_STARTS: bool = false;
     fn platform(root: &Path, environment: Environment) -> Result<Self::Platform, Error>;
     fn service_platform(root: &Path) -> Result<Self::Platform, String>;
 }
@@ -1032,7 +1033,7 @@ pub fn an_installed_service_reads_back<S: Subject>() {
         subject.service_environment(&name).expect("the environment"),
         None
     );
-    let before = SystemTime::now() - Duration::from_secs(2);
+    let before_install = SystemTime::now() - Duration::from_secs(2);
     subject.service_install(&spec).expect("the install");
     let installed = Installed {
         platform: &subject,
@@ -1049,10 +1050,22 @@ pub fn an_installed_service_reads_back<S: Subject>() {
     };
     assert!(!subject.service_matches(&changed).expect("the match"));
     let status = subject.service_status(&name).expect("the status");
-    assert!(
-        status.installed && status.active == status.main_pid.is_some(),
-        "an install may start the service, as launchd's RunAtLoad does: {status:?}"
-    );
+    let before = if S::INSTALL_STARTS {
+        assert!(
+            status.installed && status.active == status.main_pid.is_some(),
+            "{status:?}"
+        );
+        before_install
+    } else {
+        assert_eq!(
+            status,
+            ServiceStatus {
+                installed: true,
+                ..ServiceStatus::NOT_INSTALLED
+            }
+        );
+        SystemTime::now() - Duration::from_secs(2)
+    };
     subject.service_start(&name).expect("the start");
     let started = subject.service_status(&name).expect("the status");
     assert!(started.installed && started.active, "{started:?}");

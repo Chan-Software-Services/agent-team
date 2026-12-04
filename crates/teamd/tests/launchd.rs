@@ -1,0 +1,115 @@
+#![cfg(test)]
+#![cfg(target_os = "macos")]
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use serde_json::Value;
+
+const LAUNCHCTL: &str = r#"#!/bin/sh
+dir=$(dirname "$0")
+echo "$*" >> "$dir/launchctl-calls"
+case "$1" in
+print)
+  [ "$2" = "gui/$(id -u)" ] && exit 0
+  if [ -f "$dir/loaded" ]; then
+    printf '%s = {\n\tstate = running\n\tpid = 4242\n}\n' "$2"
+  else
+    printf 'Bad request.\nCould not find service "%s" in domain for user gui: %s\n' "$2" "$(id -u)" >&2
+    exit 113
+  fi
+  ;;
+bootout) rm -f "$dir/loaded" ;;
+*) exit 127 ;;
+esac
+"#;
+
+const PS: &str = r#"#!/bin/sh
+echo "$*" >> "$(dirname "$0")/ps-calls"
+printf 'Thu Dec  4 10:22:33 2026\n'
+"#;
+
+struct Root(PathBuf);
+
+impl Drop for Root {
+    fn drop(&mut self) {
+        let _ignored = fs::remove_dir_all(&self.0);
+    }
+}
+
+impl Root {
+    fn new() -> Root {
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("teamd-launchd-{}", std::process::id()));
+        let _ignored = fs::remove_dir_all(&path);
+        fs::create_dir_all(path.join("records")).expect("the team home");
+        fs::create_dir_all(path.join("stubs")).expect("the stubs");
+        fs::create_dir_all(path.join("Library/LaunchAgents")).expect("the agents directory");
+        fs::write(
+            path.join("Library/LaunchAgents/agent-team-teamd.plist"),
+            "<plist/>\n",
+        )
+        .expect("the plist");
+        for (name, body) in [("launchctl", LAUNCHCTL), ("ps", PS)] {
+            let stub = path.join("stubs").join(name);
+            fs::write(&stub, body).expect("the stub is written");
+            fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).expect("the stub runs");
+        }
+        fs::write(path.join("stubs/loaded"), "").expect("the job is loaded");
+        Root(path)
+    }
+
+    fn teamd(&self, arguments: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_teamd"))
+            .args(arguments)
+            .env_clear()
+            .env("HOME", &self.0)
+            .env("TEAM_HOME", self.0.join("records"))
+            .env(
+                "PATH",
+                format!("{}:/usr/bin:/bin", self.0.join("stubs").display()),
+            )
+            .output()
+            .expect("teamd runs")
+    }
+
+    fn calls(&self, program: &str) -> String {
+        fs::read_to_string(self.0.join("stubs").join(format!("{program}-calls")))
+            .unwrap_or_default()
+    }
+}
+
+#[test]
+fn teamd_reaches_launchctl_and_ps_on_its_path() {
+    let root = Root::new();
+    let status = root.teamd(&["service", "status", "--json"]);
+    assert!(status.status.success(), "{status:?}");
+    let report: Value = serde_json::from_slice(&status.stdout).expect("a JSON report");
+    assert_eq!(report["active"], Value::Bool(true), "{report}");
+    assert_eq!(report["main_pid"], Value::from(4242), "{report}");
+    assert_eq!(
+        report["since"],
+        Value::from("2026-12-04T10:22:33Z"),
+        "{report}"
+    );
+    assert_eq!(root.calls("ps"), "-o lstart= -p 4242\n");
+    let stop = root.teamd(&["service", "stop"]);
+    assert!(stop.status.success(), "{stop:?}");
+    let uid = String::from_utf8(
+        Command::new("id")
+            .arg("-u")
+            .output()
+            .expect("id runs")
+            .stdout,
+    )
+    .expect("a uid");
+    assert!(
+        root.calls("launchctl")
+            .lines()
+            .any(|line| line == format!("bootout gui/{}/agent-team-teamd", uid.trim())),
+        "{}",
+        root.calls("launchctl")
+    );
+}

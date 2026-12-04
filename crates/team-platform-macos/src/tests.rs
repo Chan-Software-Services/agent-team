@@ -259,9 +259,21 @@ fn uninstall_boots_out_and_removes_the_plist_and_an_absent_service_is_success() 
         .expect("nothing to remove");
     assert_eq!(launchd.calls(), Vec::<String>::new());
     launchd.installed();
+    let logs = ["out", "err"].map(|extension| {
+        launchd
+            .platform
+            .state_dir()
+            .join(format!("{NAME}.{extension}"))
+    });
+    for log in &logs {
+        fs::write(log, "a line\n").expect("the job's log");
+    }
     launchd.platform.service_uninstall(NAME).expect("removed");
     assert_eq!(launchd.calls(), [format!("bootout {}", target())]);
     assert!(!launchd.plist().exists(), "the plist is gone");
+    for log in &logs {
+        assert!(!log.exists(), "{} is gone", log.display());
+    }
     assert_eq!(
         launchd.platform.service_status(NAME).expect("status"),
         ServiceStatus::NOT_INSTALLED
