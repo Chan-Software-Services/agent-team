@@ -1002,13 +1002,10 @@ command-guard checks: arguments, input, command, triggers, rules; could not deci
 
 # As passes, and a builder's and an ops session's call passes the hook too: passes_as_workers <command>...
 passes_as_workers() {
-  local command role
+  local role
   passes "$@"
-  for command; do
-    for role in builder ops; do
-      AGENT_TEAM_ROLE=$role guard -0 "$command"
-      assert_equal "$stderr" ""
-    done
+  for role in builder ops; do
+    AGENT_TEAM_ROLE=$role passes "$@"
   done
 }
 
