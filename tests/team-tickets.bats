@@ -186,6 +186,17 @@ team-tickets: $tickets/05-five.md:4: a malformed Phase: line; write 'Phase: 2', 
   assert_contains "$stderr" "$tickets/02-second.md:5: a second Waits for: line (the first is line 4)"
 }
 
+@test "None is read in any letter case, plain or bold, as no blocker" {
+  fresh_tickets
+  ticket 01-first "Blocked by: none"
+  ticket 02-second "**Blocked by:** NONE"
+  ticket 03-third "Blocked by: nOnE  "
+  run_bin -0 --separate-stderr team-tickets T172 --check
+  run_bin -0 --separate-stderr team-tickets T172 --json
+  assert_equal "$(jq -c 'map([.ticket, .state, .blocked_by])' <<<"$output")" \
+    '[["01","ready",[]],["02","ready",[]],["03","ready",[]]]'
+}
+
 @test "--check refuses a Blocked by: line with anything else on it" {
   fresh_tickets
   ticket 01-first "Blocked by: None. Do it next"
