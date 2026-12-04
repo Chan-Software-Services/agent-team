@@ -224,15 +224,17 @@
 # origin out of reach, it is left as it is, with the reason and the command to run, and the exit
 # stays 0. Once fast-forwarded, it builds teamd there (teamd_build in bin/lib/teamd.sh), saying
 # "teamd built at <short sha>", or teamd_build's own line ("cannot build teamd: <reason>; ...")
-# followed by "; the next append builds it", the exit staying 0. Once built, on Linux, it runs
-# teamd service ensure, so the user service agent-team-teamd runs the new teamd, installed when
-# missing, saying ensure's line ("teamd restarted: its binary is newer than its process" and the
-# like), or "teamd did not restart: <reason>; run teamd service ensure", the exit staying 0; a
-# fenced machine runs none, saying "teamd service ensure skipped: this machine is <fence>". After
-# an ensure that worked, while the old agent-team-heartbeat timer unit is still installed, it
-# moves the heartbeat into teamd once with team-timers enable, which writes heartbeat-enabled
-# and removes the timer, saying "the heartbeat moved into teamd", or "the heartbeat did not move
-# into teamd: <reason>; run team-timers enable", the exit staying 0.
+# followed by "; the next append builds it", the exit staying 0. Once built, on Linux and macOS,
+# it runs teamd service ensure, so the service agent-team-teamd (a systemd user unit, or a
+# LaunchAgent on macOS) runs the new teamd, installed when missing, saying ensure's line ("teamd
+# restarted: its binary is newer than its process" and the like), or "teamd did not restart:
+# <reason>; run teamd service ensure", the exit staying 0; a fenced machine runs none, saying
+# "teamd service ensure skipped: this machine is <fence>". After an ensure that worked, while the
+# old heartbeat is still installed (the agent-team-heartbeat timer unit on Linux, the
+# agent-team.heartbeat LaunchAgent's plist on macOS), it moves the heartbeat into teamd once with
+# team-timers enable, which writes heartbeat-enabled and removes the old timer or job, saying
+# "the heartbeat moved into teamd", or "the heartbeat did not move into teamd: <reason>; run
+# team-timers enable", the exit staying 0.
 # Last, team-inbox takes the PR out of the team home's waiting.md; when that fails, a line on
 # stderr says so, and the exit stays 0.
 # It runs on the owner login throughout, every gh and git call and the scripts it runs, whatever
@@ -1161,11 +1163,16 @@ elif [[ $word == default ]]; then
   fi
 fi
 
-# After teamd's build on Linux: teamd service ensure, then the heartbeat's once-only move from the
-# systemd timer into teamd, each said on stderr and never failing the merge (the header says how).
+# After teamd's build on Linux and macOS: teamd service ensure, then the heartbeat's once-only
+# move from the systemd timer or the launchd job into teamd, each said on stderr and never
+# failing the merge (the header says how).
 ensure_teamd() {
-  local fenced said
-  [[ $(uname -s) == Linux ]] || return 0
+  local fenced said old
+  case $(uname -s) in
+    Linux) old=$HOME/.config/systemd/user/agent-team-heartbeat.timer ;;
+    Darwin) old=$HOME/Library/LaunchAgents/agent-team.heartbeat.plist ;;
+    *) return 0 ;;
+  esac
   if fenced=$(fence_reason); then
     echo "team-merge: teamd service ensure skipped: this machine is $fenced" >&2
     return 0
@@ -1177,7 +1184,7 @@ ensure_teamd() {
     return 0
   fi
   echo "team-merge: $(cat "$scratch/ensure")" >&2
-  [[ -e $HOME/.config/systemd/user/agent-team-heartbeat.timer ]] || return 0
+  [[ -e $old ]] || return 0
   if TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-timers" enable >/dev/null 2>"$scratch/cutover-error"; then
     echo "team-merge: the heartbeat moved into teamd" >&2
   else

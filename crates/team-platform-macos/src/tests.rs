@@ -1,0 +1,399 @@
+use std::fs;
+use std::io::ErrorKind;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::thread;
+use std::time::{Duration, UNIX_EPOCH};
+
+use team_model::error::{Class, Reason};
+use team_platform::{Capabilities, Environment, Platform, ServiceSpec, ServiceStatus};
+use tempfile::TempDir;
+
+use super::{MacPlatform, SOCKET_PATH_MAX, uid};
+
+const NAME: &str = "agent-team-test";
+
+fn stub(path: &Path, body: &str) {
+    fs::write(
+        path,
+        format!("#!/bin/sh\n[ \"$1\" = probe ] && exit 0\n{body}"),
+    )
+    .expect("the stub is written");
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("the stub runs");
+    for _ in 0..500 {
+        match Command::new(path).arg("probe").status() {
+            Err(error) if error.kind() == ErrorKind::ExecutableFileBusy => {
+                thread::sleep(Duration::from_millis(10));
+            }
+            status => {
+                assert!(
+                    status.expect("the stub starts").success(),
+                    "the stub probes"
+                );
+                return;
+            }
+        }
+    }
+    panic!("{} stayed open for writing", path.display());
+}
+
+struct Launchd {
+    root: TempDir,
+    platform: MacPlatform,
+}
+
+impl Launchd {
+    fn new() -> Self {
+        let root = tempfile::tempdir().expect("a temporary directory");
+        let dir = root.path().display().to_string();
+        let launchctl = root.path().join("launchctl");
+        stub(
+            &launchctl,
+            &format!(
+                r#"dir='{dir}'
+echo "$*" >> "$dir/calls"
+case "$1" in
+print)
+  [ "$2" = "gui/$(id -u)" ] && exit 0
+  if [ -f "$dir/loaded" ]; then
+    printf '%s = {{\n\tstate = running\n' "$2"
+    pid=$(cat "$dir/loaded")
+    [ -n "$pid" ] && printf '\tpid = %s\n' "$pid"
+    printf '}}\n'
+  else
+    printf 'Bad request.\nCould not find service "%s" in domain for user gui: %s\n' "$2" "$(id -u)" >&2
+    exit 113
+  fi
+  ;;
+bootout) rm -f "$dir/loaded" ;;
+bootstrap)
+  if [ -f "$dir/refuse" ]; then
+    printf '\nBootstrap failed: 5: Input/output error\nTry re-running the command as root\n' >&2
+    exit 5
+  fi
+  echo 4242 > "$dir/loaded"
+  ;;
+kickstart) echo 4243 > "$dir/loaded" ;;
+esac
+"#
+            ),
+        );
+        let ps = root.path().join("ps");
+        stub(
+            &ps,
+            &format!(
+                r#"echo "$LC_ALL $TZ $*" > '{dir}/ps-call'
+printf 'Thu Dec  4 10:22:33 2026\n'
+"#
+            ),
+        );
+        let mut platform = MacPlatform::new(Environment::inside(root.path()));
+        platform.launchctl = launchctl;
+        platform.ps = ps;
+        Self { root, platform }
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.root.path().join(name)
+    }
+
+    fn plist(&self) -> PathBuf {
+        self.root
+            .path()
+            .join("home/Library/LaunchAgents")
+            .join(format!("{NAME}.plist"))
+    }
+
+    fn calls(&self) -> Vec<String> {
+        fs::read_to_string(self.path("calls"))
+            .unwrap_or_default()
+            .lines()
+            .filter(|line| !line.starts_with("print "))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    fn forget_calls(&self) {
+        let _ = fs::remove_file(self.path("calls"));
+    }
+
+    fn loaded(&self, pid: Option<u32>) {
+        let text = pid.map(|pid| pid.to_string()).unwrap_or_default();
+        fs::write(self.path("loaded"), text).expect("the job is loaded");
+    }
+
+    fn unloaded(&self) {
+        let _ = fs::remove_file(self.path("loaded"));
+    }
+
+    fn installed(&self) {
+        self.platform.service_install(&spec()).expect("installed");
+        self.forget_calls();
+    }
+}
+
+fn spec() -> ServiceSpec {
+    ServiceSpec {
+        name: NAME.to_owned(),
+        description: "a test job".to_owned(),
+        program: PathBuf::from("/bin/sleep"),
+        args: vec!["600".to_owned()],
+        environment: vec![("TEAM_HOME".to_owned(), "/Users/me/team".to_owned())],
+        working_directory: None,
+    }
+}
+
+fn target() -> String {
+    format!("gui/{}/{NAME}", uid())
+}
+
+#[test]
+fn install_writes_the_plist_and_bootstraps_it() {
+    let launchd = Launchd::new();
+    launchd
+        .platform
+        .service_install(&spec())
+        .expect("installed");
+    let written = fs::read_to_string(launchd.plist()).expect("the plist is written");
+    let wanted = super::launchd::plist(&spec(), &launchd.platform.state_dir()).expect("a plist");
+    assert_eq!(written, wanted);
+    assert!(
+        launchd.platform.state_dir().is_dir(),
+        "the state dir exists"
+    );
+    assert_eq!(
+        launchd.calls(),
+        [format!(
+            "bootstrap gui/{} {}",
+            uid(),
+            launchd.plist().display()
+        )]
+    );
+    assert!(launchd.platform.service_matches(&spec()).expect("read"));
+    assert_eq!(
+        launchd.platform.service_environment(NAME).expect("read"),
+        Some(spec().environment)
+    );
+}
+
+#[test]
+fn install_over_a_loaded_job_boots_it_out_first() {
+    let launchd = Launchd::new();
+    launchd.installed();
+    launchd
+        .platform
+        .service_install(&spec())
+        .expect("installed again");
+    assert_eq!(
+        launchd.calls(),
+        [
+            format!("bootout {}", target()),
+            format!("bootstrap gui/{} {}", uid(), launchd.plist().display()),
+        ]
+    );
+}
+
+#[test]
+fn stop_boots_the_job_out_and_keeps_its_plist() {
+    let launchd = Launchd::new();
+    launchd.installed();
+    launchd.platform.service_stop(NAME).expect("stopped");
+    assert_eq!(launchd.calls(), [format!("bootout {}", target())]);
+    assert!(launchd.plist().exists(), "the plist stays");
+    assert_eq!(
+        launchd.platform.service_status(NAME).expect("status"),
+        ServiceStatus {
+            installed: true,
+            ..ServiceStatus::NOT_INSTALLED
+        }
+    );
+    launchd.forget_calls();
+    launchd.platform.service_stop(NAME).expect("stopped again");
+    assert_eq!(launchd.calls(), Vec::<String>::new());
+}
+
+#[test]
+fn start_bootstraps_an_unloaded_job_and_kickstarts_a_loaded_one() {
+    let launchd = Launchd::new();
+    launchd.installed();
+    launchd.unloaded();
+    launchd.platform.service_start(NAME).expect("started");
+    assert_eq!(
+        launchd.calls(),
+        [format!(
+            "bootstrap gui/{} {}",
+            uid(),
+            launchd.plist().display()
+        )]
+    );
+    launchd.forget_calls();
+    launchd.platform.service_start(NAME).expect("started again");
+    assert_eq!(launchd.calls(), [format!("kickstart {}", target())]);
+}
+
+#[test]
+fn restart_is_kickstart_k_bootstrapping_an_unloaded_job_first() {
+    let launchd = Launchd::new();
+    launchd.installed();
+    launchd.platform.service_restart(NAME).expect("restarted");
+    assert_eq!(launchd.calls(), [format!("kickstart -k {}", target())]);
+    launchd.unloaded();
+    launchd.forget_calls();
+    launchd.platform.service_restart(NAME).expect("restarted");
+    assert_eq!(
+        launchd.calls(),
+        [
+            format!("bootstrap gui/{} {}", uid(), launchd.plist().display()),
+            format!("kickstart -k {}", target()),
+        ]
+    );
+}
+
+#[test]
+fn uninstall_boots_out_and_removes_the_plist_and_an_absent_service_is_success() {
+    let launchd = Launchd::new();
+    launchd
+        .platform
+        .service_uninstall(NAME)
+        .expect("nothing to remove");
+    assert_eq!(launchd.calls(), Vec::<String>::new());
+    launchd.installed();
+    let logs = ["out", "err"].map(|extension| {
+        launchd
+            .platform
+            .state_dir()
+            .join(format!("{NAME}.{extension}"))
+    });
+    for log in &logs {
+        fs::write(log, "a line\n").expect("the job's log");
+    }
+    launchd.platform.service_uninstall(NAME).expect("removed");
+    assert_eq!(launchd.calls(), [format!("bootout {}", target())]);
+    assert!(!launchd.plist().exists(), "the plist is gone");
+    for log in &logs {
+        assert!(!log.exists(), "{} is gone", log.display());
+    }
+    assert_eq!(
+        launchd.platform.service_status(NAME).expect("status"),
+        ServiceStatus::NOT_INSTALLED
+    );
+}
+
+#[test]
+fn a_service_with_no_plist_is_not_installed() {
+    let launchd = Launchd::new();
+    for (verb, outcome) in [
+        ("start", launchd.platform.service_start(NAME)),
+        ("stop", launchd.platform.service_stop(NAME)),
+        ("restart", launchd.platform.service_restart(NAME)),
+    ] {
+        let error = outcome.expect_err(verb);
+        assert_eq!(error.class, Class::Refused, "{verb}");
+        assert_eq!(
+            error.reason,
+            Reason::ServiceNotInstalled(NAME.to_owned()),
+            "{verb}"
+        );
+    }
+    assert_eq!(launchd.calls(), Vec::<String>::new());
+}
+
+#[test]
+fn status_names_the_pid_and_its_start_time() {
+    let launchd = Launchd::new();
+    launchd.installed();
+    assert_eq!(
+        launchd.platform.service_status(NAME).expect("status"),
+        ServiceStatus {
+            installed: true,
+            active: true,
+            main_pid: Some(4242),
+            since: Some(UNIX_EPOCH + Duration::from_secs(1_796_379_753)),
+        }
+    );
+    assert_eq!(
+        fs::read_to_string(launchd.path("ps-call")).expect("ps ran"),
+        "C UTC0 -o lstart= -p 4242\n"
+    );
+    launchd.loaded(None);
+    assert_eq!(
+        launchd.platform.service_status(NAME).expect("status"),
+        ServiceStatus {
+            installed: true,
+            ..ServiceStatus::NOT_INSTALLED
+        }
+    );
+}
+
+#[test]
+fn a_launchctl_failure_is_unavailable_naming_its_first_stderr_line() {
+    let launchd = Launchd::new();
+    fs::write(launchd.path("refuse"), "").expect("bootstrap refuses");
+    let error = launchd
+        .platform
+        .service_install(&spec())
+        .expect_err("bootstrap fails");
+    assert_eq!(error.class, Class::Unavailable);
+    assert_eq!(
+        error.reason,
+        Reason::ServiceCommandFailed {
+            command: format!(
+                "launchctl bootstrap gui/{} {}",
+                uid(),
+                launchd.plist().display()
+            ),
+            cause: "Bootstrap failed: 5: Input/output error".to_owned(),
+        }
+    );
+}
+
+#[test]
+fn a_print_failure_other_than_not_found_is_unavailable() {
+    let launchd = Launchd::new();
+    launchd.installed();
+    stub(
+        &launchd.platform.launchctl,
+        "echo 'Unrecognized target specifier.' >&2\nexit 64\n",
+    );
+    let error = launchd
+        .platform
+        .service_status(NAME)
+        .expect_err("print fails");
+    assert_eq!(error.class, Class::Unavailable);
+    assert_eq!(
+        error.reason,
+        Reason::ServiceCommandFailed {
+            command: format!("launchctl print {}", target()),
+            cause: "Unrecognized target specifier.".to_owned(),
+        }
+    );
+}
+
+#[test]
+fn the_adapter_reports_its_capabilities_and_socket_limit() {
+    let launchd = Launchd::new();
+    assert_eq!(
+        launchd.platform.capabilities(),
+        Capabilities {
+            service_survives_logout: false,
+            ..Capabilities::ALL
+        }
+    );
+    assert_eq!(launchd.platform.socket_path_max(), SOCKET_PATH_MAX);
+    assert_eq!(SOCKET_PATH_MAX, 103);
+}
+
+#[test]
+fn a_socket_path_at_the_limit_is_bound() {
+    let launchd = Launchd::new();
+    let base = launchd.path("s");
+    let padding = SOCKET_PATH_MAX - base.as_os_str().len();
+    let path = PathBuf::from(format!("{}{}", base.display(), "y".repeat(padding)));
+    assert_eq!(path.as_os_str().len(), SOCKET_PATH_MAX);
+    let listener = launchd
+        .platform
+        .listen(&path)
+        .expect("a path at the limit is bound");
+    assert_eq!(listener.path(), path);
+}

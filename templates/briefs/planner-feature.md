@@ -8,6 +8,7 @@ Task directory: `{{task_dir}}/` in the worktree (excluded from git).
 ## Read first
 
 - The high-level plan: `{{plan}}`.
+  When this brief asks you to write or rewrite that plan, write your draft to `{{task_dir}}/plan.md`, never to the file above, which is the coordinator's to change, and name the draft after the spec in your DONE.
 {{read}}{{ui}}
 
 ## Ask Daniel only what is theirs to decide

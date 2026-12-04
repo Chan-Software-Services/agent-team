@@ -248,24 +248,41 @@ struct Streams<'io> {
     stderr: &'io mut dyn Write,
 }
 
-fn platform(os: &str) -> Result<Box<dyn Platform + Send + Sync>, Error> {
-    if os == "linux" {
-        linux()
-    } else {
-        Err(Error::unavailable(Reason::NoPlatformAdapter(os.to_owned())))
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Adapter {
+    Linux,
+    Macos,
+}
+
+impl Adapter {
+    fn for_os(os: &str) -> Result<Self, Error> {
+        match os {
+            "linux" => Ok(Self::Linux),
+            "macos" => Ok(Self::Macos),
+            _ => Err(no_adapter(os)),
+        }
     }
 }
 
-#[cfg(target_os = "linux")]
-fn linux() -> Result<Box<dyn Platform + Send + Sync>, Error> {
-    Ok(Box::new(team_platform_linux::LinuxPlatform::from_process()?))
+fn platform(os: &str) -> Result<Box<dyn Platform + Send + Sync>, Error> {
+    match Adapter::for_os(os)? {
+        #[cfg(target_os = "linux")]
+        Adapter::Linux => Ok(Box::new(team_platform_linux::LinuxPlatform::from_process()?)),
+        #[cfg(target_os = "macos")]
+        Adapter::Macos => Ok(Box::new(team_platform_macos::MacPlatform::from_process()?)),
+        #[cfg(not(target_os = "linux"))]
+        Adapter::Linux => Err(no_adapter(os)),
+        #[cfg(not(target_os = "macos"))]
+        Adapter::Macos => Err(no_adapter(os)),
+    }
 }
 
-#[cfg(not(target_os = "linux"))]
-fn linux() -> Result<Box<dyn Platform + Send + Sync>, Error> {
-    Err(Error::unavailable(Reason::NoPlatformAdapter(
-        std::env::consts::OS.to_owned(),
-    )))
+fn no_adapter(os: &str) -> Error {
+    Error::unavailable(Reason::NoPlatformAdapter(os.to_owned()))
+}
+
+fn own_uid() -> u32 {
+    rustix::process::getuid().as_raw()
 }
 
 fn output_failed(error: &io::Error) -> Error {
@@ -481,27 +498,19 @@ mod tests {
     }
 
     #[test]
-    fn every_ledger_command_refuses_on_any_os_but_linux() {
-        for os in ["macos", "windows", "freebsd"] {
-            for arguments in [
-                &["teamd", "ledger", "append", "--writer", "team-log"][..],
-                &["teamd", "ledger", "check", "--writer", "team-log"],
-                &["teamd", "ledger", "check-contract", "/nowhere"],
-                &["teamd", "ledger", "check-lifecycle"],
-                &["teamd", "ledger", "fold", "/nowhere"],
-            ] {
-                let (result, stdout) = outcome(arguments, os);
-                let error = result.expect_err("refused");
-                assert_eq!(
-                    (error.class, error.to_string(), stdout),
-                    (
-                        Class::Unavailable,
-                        format!("no platform adapter for {os} until step 7"),
-                        String::new()
-                    )
-                );
-                assert_eq!(error.exit_code(), 75);
-            }
+    fn the_adapter_is_picked_by_the_os() {
+        assert_eq!(Adapter::for_os("linux"), Ok(Adapter::Linux));
+        assert_eq!(Adapter::for_os("macos"), Ok(Adapter::Macos));
+        for os in ["windows", "freebsd"] {
+            let error = Adapter::for_os(os).expect_err("refused");
+            assert_eq!(
+                (error.class, error.to_string(), error.exit_code()),
+                (
+                    Class::Unavailable,
+                    format!("no platform adapter for {os}"),
+                    75
+                )
+            );
         }
     }
 
@@ -524,27 +533,37 @@ mod tests {
     }
 
     #[test]
-    fn the_subcommands_that_need_the_platform_refuse_on_any_os_but_linux() {
-        for os in ["macos", "windows"] {
+    fn every_command_that_needs_the_platform_refuses_on_any_os_but_linux_and_macos() {
+        for os in ["windows", "freebsd"] {
             for arguments in [
-                &["teamd", "serve"][..],
+                &["teamd", "ledger", "append", "--writer", "team-log"][..],
+                &["teamd", "ledger", "check", "--writer", "team-log"],
+                &["teamd", "ledger", "check-contract", "/nowhere"],
+                &["teamd", "ledger", "check-lifecycle"],
+                &["teamd", "ledger", "fold", "/nowhere"],
+                &["teamd", "ledger", "replay-check", "/nowhere"],
+                &["teamd", "serve"],
                 &["teamd", "serve", "--idle-exit", "10"],
                 &["teamd", "serve", "--no-heartbeat"],
-                &["teamd", "ledger", "replay-check", "/nowhere"],
                 &["teamd", "service", "ensure"],
                 &["teamd", "service", "status", "--json"],
                 &["teamd", "session", "activity", "--parse-after", "60"],
                 &["teamd", "session", "list"],
                 &["teamd", "session", "list", "--all"],
                 &["teamd", "session", "logs", "abc"],
+                &["teamd", "vcs", "pr", "https://github.com/o/r/pull/1"],
             ] {
-                let error = outcome(arguments, os).0.expect_err("refused");
+                let (result, stdout) = outcome(arguments, os);
+                let error = result.expect_err("refused");
                 assert_eq!(
-                    (error.class, error.to_string()),
+                    (error.class, error.to_string(), error.exit_code(), stdout),
                     (
                         Class::Unavailable,
-                        format!("no platform adapter for {os} until step 7")
-                    )
+                        format!("no platform adapter for {os}"),
+                        75,
+                        String::new()
+                    ),
+                    "{arguments:?}"
                 );
             }
         }
@@ -625,12 +644,12 @@ mod tests {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
-    fn on_linux_a_ledger_command_reaches_the_ledger() {
+    fn on_linux_and_macos_a_ledger_command_reaches_the_ledger() {
         let (result, _) = outcome(
             &["teamd", "ledger", "fold", "/nowhere/ledger.jsonl"],
-            "linux",
+            std::env::consts::OS,
         );
         let error = result.expect_err("no such ledger");
         assert_eq!(

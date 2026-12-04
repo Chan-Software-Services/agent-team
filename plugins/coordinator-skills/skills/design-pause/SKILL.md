@@ -21,8 +21,9 @@ The ask parks the task until Daniel answers, so `team-next` and `team-worker` re
   Never send it `T<n> STOW`, since its `paused` `stowed` report through `team-next` would launch a `builder-round` for findings the redesign may drop.
 - Write a read file in `tasks/T<n>/` naming the task's review files (the findings files the reviews' messages named), the PR's URL and Daniel's answer verbatim.
 - Run `team-brief T<n> planner-feature --set-file read=<file>`, then `team-worker T<n> planner <the task's worktree> -- "Read your brief at <path>"`, the path being what `team-brief` printed.
-  Tell the planner, in that file, to keep each done ticket whose work stands, delete those the redesign drops, and number new tickets on from the highest.
-- On the planner's `done` report, take the plan to approval as step 3 of the manual says, put to Daniel whatever the task's path.
+  Tell the planner, in that file, to write the rewritten plan to `.scratch/task/plan.md` in its worktree, never to the team-home `tasks/T<n>/plan.md`, which its `scratch-only-edits` hook refuses it.
+  Tell it there too to keep each done ticket whose work stands, delete those the redesign drops, and number new tickets on from the highest.
+- Once the planner's `done` report has gone through `team-next`, copy its draft, `.scratch/task/plan.md` in its worktree, into `tasks/T<n>/plan.md`, then take the plan to approval as step 3 of the manual says, put to Daniel whatever the task's path.
 - Once approved, the builders rework the same branch and PR.
 
 **2** - Redesign in the architecture review: the task closes unmerged, and its class is designed across the code.

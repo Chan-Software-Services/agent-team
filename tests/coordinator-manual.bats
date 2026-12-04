@@ -1126,3 +1126,13 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qF "7. **Close.** File each memory of a worker's \`.scratch/task/memory.md\` that holds in the project's memory, then run \`team-close T<n>\` once the PRs are merged:" "$manual"
   grep -qF "You write directly only \`tasks/\`, the projects' \`memory/<project>/\`," "$manual"
 }
+
+# A planner writes nothing in the team home, so a replan's planner told to rewrite the task's plan
+# there blocks on its hook: it drafts the plan in its worktree, and the coordinator copies it in.
+@test "a redesign's planner drafts the new plan in its worktree, and the coordinator copies it into the records plan before approval" {
+  local redesign
+  redesign=$(awk '/^\*\*1\*\* - / { on = 1 } /^\*\*2\*\* - / { on = 0 } on' "$plugin/skills/design-pause/SKILL.md")
+  grep -qxF '  Tell the planner, in that file, to write the rewritten plan to `.scratch/task/plan.md` in its worktree, never to the team-home `tasks/T<n>/plan.md`, which its `scratch-only-edits` hook refuses it.' <<<"$redesign"
+  grep -qxF -- '- Once the planner'"'"'s `done` report has gone through `team-next`, copy its draft, `.scratch/task/plan.md` in its worktree, into `tasks/T<n>/plan.md`, then take the plan to approval as step 3 of the manual says, put to Daniel whatever the task'"'"'s path.' <<<"$redesign"
+  grep -qxF '  When this brief asks you to write or rewrite that plan, write your draft to `{{task_dir}}/plan.md`, never to the file above, which is the coordinator'"'"'s to change, and name the draft after the spec in your DONE.' "$REPO_ROOT/templates/briefs/planner-feature.md"
+}

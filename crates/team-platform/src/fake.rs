@@ -457,12 +457,16 @@ impl Platform for FakePlatform {
             .map(|service| service.spec.environment.clone()))
     }
 
+    fn socket_path_max(&self) -> usize {
+        socket::LINUX_SOCKET_PATH_MAX
+    }
+
     fn listen(&self, path: &Path) -> Result<Listener, Error> {
         self.record(Operation::Listen {
             path: path.to_path_buf(),
         });
         self.inside(path)?;
-        socket::listen(path)
+        socket::listen(path, self.socket_path_max())
     }
 
     fn peer(&self, stream: &UnixStream) -> Result<Peer, Error> {

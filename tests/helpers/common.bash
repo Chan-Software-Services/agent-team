@@ -868,8 +868,9 @@ stub_calls() {
 # <property>=<value>... on a unit file there, which keeps each value for show (CPUQuota=<n>% as
 # CPUQuotaPerSecUSec, in systemd's form: 360% is 3.600000s); every call fails as a
 # user manager that does not answer once ~/.fake-systemd/down exists; launchctl
-# bootstrap gui/<uid> <plist>, bootout gui/<uid>/<label> and print gui/<uid>/<label>, refusing as
-# launchctl does a bootstrap of a loaded job or a bootout of one not loaded, and keeping in
+# bootstrap gui/<uid> <plist>, bootout gui/<uid>/<label>, kickstart [-k] gui/<uid>/<label>, print
+# gui/<uid> and print gui/<uid>/<label>, a loaded job's running with pid 4242, refusing as launchctl
+# does a bootstrap of a loaded job or a bootout, kickstart or print of one not loaded, and keeping in
 # ~/.fake-launchd/heartbeat-calls, for each bootstrap and bootout of agent-team.heartbeat, whether
 # the run's lock was held then and the heartbeat's plist there.
 fake_service_managers() {
@@ -973,13 +974,17 @@ case ${1:-} in
     label=$(sed -n '/<key>Label<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' "$3")
     [[ ! -e $state/$label ]] || { echo "Bootstrap failed: 5: Input/output error" >&2; exit 5; }
     cp "$3" "$state/$label" ;;
-  bootout | print)
-    label=${2#"$domain"/}
-    if [[ $2 != "$domain/$label" || ! -e $state/$label ]]; then
+  print) [[ ${2:-} != "$domain" ]] || { echo "$domain = {"; echo "}"; exit 0; } ;;&
+  bootout | print | kickstart)
+    target=${*: -1} label=${target#"$domain"/}
+    if [[ $target != "$domain/$label" || ! -e $state/$label ]]; then
       echo "Could not find service \"$label\" in domain for user gui: $(id -u)" >&2
       exit 113
     fi
-    if [[ $1 == bootout ]]; then rm "$state/$label"; else echo "$domain/$label = {"; echo "	state = running"; echo "}"; fi ;;
+    case $1 in
+      bootout) rm "$state/$label" ;;
+      print) echo "$target = {"; echo "	state = running"; echo "	pid = 4242"; echo "}" ;;
+    esac ;;
   *) echo "launchctl stub: unplanned call: $*" >&2; exit 127 ;;
 esac
 EOF
