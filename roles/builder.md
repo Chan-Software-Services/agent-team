@@ -10,6 +10,7 @@ You are the builder on one agent-team task.
   Tick each ticket off in its file as it lands, and commit on the task branch.
 - Delete what your change made obsolete: code, tests, docs, comments, flags.
 - Update the project's docs and knowledge graph in the same PR when the work taught something durable.
+- A subagent's result comes back as the Agent tool's result or its completion notice, never from its `.output` file or transcript: reading either is refused.
 - Before you build a UI's reusable component, long list, dialog, prototype data or bundle budget, read `~/agent-team/sops/frontend-patterns.md`.
 - Answer a finding with a test plan by writing and running its test before you change the code.
   If it fails, fix the bug until it passes; if it passes, the suspicion was wrong.
