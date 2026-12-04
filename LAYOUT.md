@@ -102,6 +102,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
 - `Cargo.toml`: the Cargo workspace at the root, virtual (`members = ["crates/*"]`, resolver 3), its shared package keys and the lints every crate takes (`[workspace.lints]`).
 - `CLAUDE.md`: the rules every session of this repository starts with, which `tests/repo.bats` holds to a byte cap.
 - `clippy.toml`: clippy's settings, the one place a test may unwrap, expect and panic.
+- `CONTEXT.md`: the team's glossary in the `domain-modeling` skill's format, one name for each concept with its definition, the retired names as `_Avoid_` entries under the term that replaced them, the retired senses, which `tests/rust-core-doc.bats` reads.
 - `coordinator.settings.json`: the coordinator's own settings: Discord, its hooks, its denials and the skills kept out of its listing.
 - `crates/`: the team's Rust crates, one per directory, the workspace's members, which `tests/crate-rules` holds to `docs/rust-core.md`'s crate rules; `team-model`'s tables generate `bin/lib/ledger-contract.json` and `bin/lib/lifecycle.json`.
   - `harness-claude-code/`: the Harness adapter for Claude Code: the session verbs by `claude`, send by the messaging socket and the read-transcript behind `teamd session activity`.
@@ -120,7 +121,8 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `vcs-github/`: the Vcs adapter for GitHub, by `gh` and `git` as the worker or the owner login.
 - `deny.toml`: the dependency policy, which `tests/run rust` holds the workspace to with `cargo-deny`: the licenses allowed, the advisories that fail, the bans and crates.io as the one source.
 - `docs/`: design docs, beside what a stranger reads first in `README.md`.
-  - `rust-core.md`: the Rust core's design: its principles and glossary, the record, the machines, authority, effects, the engine, the ports and the API, the crates, the order of work, what is open, the port map of each `bin/` script, ledger event kind and config file, and the decisions index.
+  - `adr/`: the team's architecture decisions, one `NNNN-kebab-title.md` each, and `README.md`, their bar, format, numbering and index, which `tests/adr.bats` holds them to.
+  - `rust-core.md`: the Rust core's design: principles, the glossary's link to `CONTEXT.md`, the record, the machines, authority, effects, the engine, the ports and the API, the crates, the order of work, what is open, the port map of each script, event kind and config file, the decisions index.
 - `LAYOUT.md`: this file, where the layout's lines and the team home's table live, which `CLAUDE.md` points to.
 - `LICENSE`: the Apache License 2.0; vendored bats-core and git filter-repo keep their own.
 - `plugins/assistant-skills/`: skills loaded only into the assistant by `bin/claude-assistant`: `walk`, through what waits on Daniel one item at a time.
@@ -179,6 +181,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `plan-rust-core.md`: the `## Rust core` section `team-open` puts in a plan of the team's own project alone, where `templates/plan.md` has `{{rust_core}}`.
   - `topic-plan.md`: a topic task's `plan.md`, which `team-topic open` writes in place of a plan: the title, Daniel's message asking for it and what they asked for (`{{about}}`).
 - `tests/`: the bats suite, one `.bats` file per script (a long one split by topic, as `team-doctor-*.bats`).
+  - `tests/adr.bats`: holds `docs/adr/` to its README's format: names and numbers, the frontmatter, each `describes` path still there, each source an id or team home path, nothing private, and the index listing each ADR once by its title.
   - `tests/bootstrap-drill`: runs `team-bootstrap` on a fresh runner for the by-hand Bootstrap workflow, and ends with the record line `team-drill import` reads from the job's log.
   - `tests/bootstrap-drill.bats`: runs `tests/bootstrap-drill` on a stub `team-bootstrap`.
   - `tests/bound-kills`: names each process search in the tests whose pids a kill may reach and that is not bound by both its owner and the test's own temporary directory.
@@ -220,7 +223,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/playwright-deps`: run as root by CI's `toolkits` job alone, installs the system libraries Playwright's pinned browsers need, fetching the apt packages the job's cache lacks first, under a time limit and with other mirrors to fall back on.
   - `tests/playwright-deps.bats`: runs `tests/playwright-deps` on a stub `node` and a stub `apt-get`, with apt's directories in the test's own.
   - `tests/README.md`: the reference for writing a test, a test helper or a CI job: how `tests/run` runs, CI's jobs, the toolkit tests and the sandbox's seams, which `CLAUDE.md` points to.
-  - `tests/rust-core-doc.bats`: holds `docs/rust-core.md` to its own rules: no retired name, each decision of its index cited once in the section it lands in, each port in the template's seven parts, each step needing earlier steps only.
+  - `tests/rust-core-doc.bats`: holds `docs/rust-core.md` to its own rules: no retired name (`CONTEXT.md`'s `_Avoid_` entries) outside the index or those lines, each decision cited once where it lands or in its ADR's sources, each port in the template's seven parts, each step needing earlier ones.
   - `tests/rust-tree-rules`: holds the Rust tree to `docs/rust-core.md`'s comment and unsafe rules (no whole-line comment, each crate on the workspace's lints with `#![forbid(unsafe_code)]`) until the comment checker replaces it, as a step of `tests/run rust`.
   - `tests/rust-tree-rules.bats`: runs `tests/rust-tree-rules` on its fixture trees and on the checkout's own.
   - `tests/shards`: splits the bats files into `tests/run bats --shard`'s shards by their seconds in the timings, and `tests/shards update` rewrites their Linux seconds from a CI run's shard jobs, keeping their macOS ones, into `tests/timings.tsv` or `--to`'s file, as CI's `shard-plan` runs it.
