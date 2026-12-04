@@ -18,7 +18,7 @@ use team_model::lease::{
     Check, Event, FENCED_PUSHES, FenceInput, Fenced, Holding, Judged, Kind, Lease, LeaseView,
     LocalLease, Offline, Outcome, POSTS, Probe, Reading, Role, Seen, State, Status, TABLE,
     TTL_MINUTES, Time, Typed, Unread, Verdict, WAITS, accept_ledger, accept_ledger_prompt, anchor,
-    decide, fence_verdict, release, renew, steal, steal_prompt, table_row, take,
+    decide, fence_verdict, observe, release, renew, steal, steal_prompt, table_row, take,
 };
 
 const ME: &str = "box";
@@ -546,6 +546,60 @@ fn renew_of_a_lost_lease_fences_this_machine() {
     }
 }
 
+#[test]
+fn every_read_of_a_lost_lease_that_writes_nothing_fences_this_machine() {
+    let lost = seen(held(OTHER, 4, 5), Some(record(ME, 3, State::Held)));
+    let stale = seen(held(OTHER, 4, 90), Some(record(ME, 3, State::Held)));
+    let released = seen(released_by(OTHER, 4), Some(record(ME, 3, State::Held)));
+    let mut anchored = released_by(OTHER, 4);
+    anchored.anchor = Some(Anchor::of(BASE));
+    let off_anchor = seen(anchored, Some(record(ME, 3, State::Held)));
+    let mistyped = Typed {
+        shown: OTHER.to_owned(),
+        typed: "mca".to_owned(),
+    };
+    let fences = [
+        ("a take retried while the holder drains", take(&lost, BASE)),
+        ("a take refused as stale", take(&stale, BASE)),
+        ("a take off the anchor", take(&off_anchor, &rewritten())),
+        ("a mistyped steal", steal(&lost, BASE, Some(&mistyped))),
+        (
+            "a steal off the anchor",
+            steal(&off_anchor, &rewritten(), None),
+        ),
+        ("a release of another's lease", release(&lost, None)),
+        ("a release already released", release(&released, None)),
+        ("an anchored release", release(&lost, Some((COMMIT, BASE)))),
+        ("an accept retried", accept_ledger(&lost, BASE, "2")),
+        ("a miscounted accept", accept_ledger(&released, BASE, "9")),
+        ("a check", observe(&lost)),
+    ];
+    for (read, result) in fences {
+        match result {
+            Ok(Outcome::Fence { fenced, .. }) => {
+                assert_eq!(fenced.epoch, Some(4), "{read}");
+                assert_eq!(fenced.holder.as_deref(), Some(OTHER), "{read}");
+            }
+            other => panic!("{read} did not fence: {other:?}"),
+        }
+    }
+    let typed = Typed {
+        shown: OTHER.to_owned(),
+        typed: OTHER.to_owned(),
+    };
+    assert_eq!(
+        steal(&lost, BASE, None),
+        Ok(Outcome::Ask(steal_prompt(&lost))),
+        "a steal's prompt is not a refusal"
+    );
+    assert_eq!(written(&steal(&lost, BASE, Some(&typed))).0.epoch, 5);
+    assert_eq!(written(&take(&released, BASE)).0.epoch, 5);
+    assert_eq!(
+        written(&accept_ledger(&released, BASE, "2")).0.epoch,
+        5,
+        "a lost machine may still take a released lease"
+    );
+}
 #[test]
 fn release_releases_its_own_lease_and_says_an_already_released_one() {
     let result = release(&mine(3), None);
