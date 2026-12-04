@@ -111,6 +111,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `team-cli/`: the `team` binary, the client of `teamd`'s API that `bin/team` runs: `team status`, and `team sessions`, `team report show` and `team mcp`, which exit 70 until they are built.
   - `team-clock/`: the Clock port: the trait, schedules in an IANA zone, deadlines, the system clock, the fake a test moves, and the contract suite both run.
   - `team-core/`: the engine over ports: its `ledger` module (the append's contract, lifecycle check, hash chain, lock, one write and `fsync`, the checks and the fold), the single writer, effects, replay, notices, reports and sessions; it never depends on an adapter.
+    - `spec/lease.qnt`: the lease's Quint spec, its seven invariants checked with Apalache by `tests/lease-spec`.
   - `team-harness/`: the Harness port: the session verbs, the session list's types, the fake and the contract suite.
   - `team-model/`: the record's types, with no I/O: ids and references, the error type, the authority types, the contract table, the event enum with schema versions and the upcaster, canonical URLs, the lifecycle, plan and effect machines with their tables and folds, and the hash chain.
   - `team-platform-linux/`: Platform's Linux adapter, with the `agent-team-teamd` user service by `systemctl --user` (`systemd`), the socket's peer credentials, the process primitive and a polled file watch; an empty crate on any other OS.
@@ -218,6 +219,8 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `team-for-tests`: the sandbox's `TEAM_CLI`, the run's prebuilt `team`, which for `team status` first starts the test's own `teamd serve` as `teamd-for-tests` does.
     - `teamd-for-tests`: the sandbox's `TEAM_TEAMD`, the run's prebuilt `teamd`, which for `teamd ledger append` first starts the test's own `teamd serve --no-heartbeat` for its team home, ending once idle.
     - `teamd-start.bash`: the start of a test's own `teamd serve` that both launchers source.
+  - `tests/lease-spec`: checks `team-core`'s lease spec with `quint typecheck` and Apalache, each invariant in a run of its own at 6 steps, as CI's `rust` job does when a lease path changed; `--changed` checks only then.
+  - `tests/lease-spec.bats`: runs `tests/lease-spec` on stub `quint`, `java` and `cargo`.
   - `tests/merge-queue-drill`: run by hand by the coordinator, since it merges real PRs; it lands two PRs at once through a scratch repository's merge queue with `team-land` in a sandbox team home, checks each trial commit, and records its run.
   - `tests/merge-queue-drill.bats`: dry-runs `tests/merge-queue-drill` on a stub `gh`, a stub `team-land` and a bare repository.
   - `tests/playwright-deps`: run as root by CI's `toolkits` job alone, installs the system libraries Playwright's pinned browsers need, fetching the apt packages the job's cache lacks first, under a time limit and with other mirrors to fall back on.
