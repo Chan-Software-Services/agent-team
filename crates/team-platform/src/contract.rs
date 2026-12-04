@@ -882,10 +882,6 @@ pub fn a_socket_path_past_the_limit_is_refused<S: Subject>() {
         )
     );
     assert!(!path.exists(), "nothing is bound");
-    let fits = PathBuf::from(format!("{}{}", base.display(), "y".repeat(padding - 1)));
-    assert_eq!(fits.as_os_str().len(), limit);
-    let listener = subject.listen(&fits).expect("a path at the limit is bound");
-    assert_eq!(listener.path(), fits);
 }
 
 pub fn a_stale_socket_is_replaced_and_a_served_one_refused<S: Subject>() {

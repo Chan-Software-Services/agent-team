@@ -371,3 +371,17 @@ fn the_adapter_reports_its_capabilities_and_socket_limit() {
     assert_eq!(launchd.platform.socket_path_max(), SOCKET_PATH_MAX);
     assert_eq!(SOCKET_PATH_MAX, 103);
 }
+
+#[test]
+fn a_socket_path_at_the_limit_is_bound() {
+    let launchd = Launchd::new();
+    let base = launchd.path("s");
+    let padding = SOCKET_PATH_MAX - base.as_os_str().len();
+    let path = PathBuf::from(format!("{}{}", base.display(), "y".repeat(padding)));
+    assert_eq!(path.as_os_str().len(), SOCKET_PATH_MAX);
+    let listener = launchd
+        .platform
+        .listen(&path)
+        .expect("a path at the limit is bound");
+    assert_eq!(listener.path(), path);
+}
