@@ -632,8 +632,7 @@ probe_denies() {
 
 # The kinds the contract marks inbox change what waits on Daniel or how it ranks: every script the
 # contract names as a writer of one brings waiting.md up to date (refresh_inbox) before it ends;
-# teamd, no script, runs team-inbox itself after a report appends one, which crates/teamd's
-# report tests hold.
+# teamd, which is no script, is left out: a report's appends wait for the heartbeat's inbox step.
 @test "every writer of an inbox kind calls refresh_inbox" {
   local contract=$REPO_ROOT/bin/lib/ledger-contract.json writer missing=()
   assert_equal "$(jq -r '[.kinds | to_entries[] | select(.value.inbox == true) | .key] | sort | join(" ")' "$contract")" \
