@@ -219,8 +219,8 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `shell_source.py`: the lexer of the tests' shell source that `tests/guard-paths` and `tests/bound-kills` share.
     - `signals.bash`: a script ended by TERM, HUP or INT in the middle of a stub's call, for the tests that show it leaves no temporary file.
     - `team-for-tests`: the sandbox's `TEAM_CLI`, the run's prebuilt `team`, which for `team status`, `team sessions` and `team report` first starts the test's own `teamd serve` as `teamd-for-tests` does.
-    - `teamd-for-tests`: the sandbox's `TEAM_TEAMD`, the run's prebuilt `teamd`, which for `teamd ledger append` first starts the test's own `teamd serve --no-heartbeat` for its team home, ending once idle.
     - `teamd-bin/`: the `claude` of a test's own `teamd serve`, which lists the sessions `as_launch` in `common.bash` sends reports as and fails any other call.
+    - `teamd-for-tests`: the sandbox's `TEAM_TEAMD`, the run's prebuilt `teamd`, which for `teamd ledger append` first starts the test's own `teamd serve --no-heartbeat` for its team home, ending once idle.
     - `teamd-start.bash`: the start of a test's own `teamd serve` that both launchers source.
   - `tests/merge-queue-drill`: run by hand by the coordinator, since it merges real PRs; it lands two PRs at once through a scratch repository's merge queue with `team-land` in a sandbox team home, checks each trial commit, and records its run.
   - `tests/merge-queue-drill.bats`: dry-runs `tests/merge-queue-drill` on a stub `gh`, a stub `team-land` and a bare repository.
