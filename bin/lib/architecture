@@ -36,11 +36,12 @@
 #              least one, the mean of the middle two for an even count (baseline 3); the
 #              review-notes share, the tasks opened in the window whose title holds "review notes"
 #              in any case, over all opened in it, topics left out of both, as a whole percent
-#              (baseline 26%); the fix-chain depth, the most follow-ups chained to a task opened in
-#              the window, where a task follows each task the from: of a review-notes item it
-#              opened names (an item of tasks/queued/ whose name holds review-notes and whose
-#              opened: names it, or one in its tasks/T<n>/queued/), so three chained follow-ups of a
-#              task give depth 3 (baseline 3); and the pauses, the asked events of an id
+#              (baseline 26%); the fix-chain depth, the longest chain, in tasks, ending in a task
+#              opened in the window, where a task follows each task the from: of a review-notes
+#              item it opened names (an item of tasks/queued/ whose name holds review-notes and
+#              whose opened: names it, or one in its tasks/T<n>/queued/), so a task, its follow-up
+#              and that one's give depth 3, and no task opened in the window that follows another
+#              gives 0 (baseline 3); and the pauses, the asked events of an id
 #              design-<head8> (team-next's, not a planner's design-1) in the window, counted by
 #              reason as their text says, a review count or the churn alarm, a pause naming both
 #              counted under each (baseline 0)

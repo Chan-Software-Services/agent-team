@@ -386,7 +386,7 @@ this_review() {
   opened "$(ago 80)" T14 feature "Something else"
   opened "$(ago 70)" T15 topic "Talk about review notes"
   # The fix-chain depth: T11 took T10's notes item, T12 T11's, and T13 a batch with T12's and T4's,
-  # so three chained follow-ups end in T13; T14's item from T13 is no review-notes item, and T13's own
+  # so a chain of four tasks ends in T13; T14's item from T13 is no review-notes item, and T13's own
   # notes item is not opened yet.
   item T11/queued/agent-team-t10-review-notes.md 'from: T10' 'opened: T11'
   item queued/agent-team-t11-review-notes.md 'from: T11' 'opened: T12'
@@ -402,7 +402,7 @@ this_review() {
   this_review
 
   assert_equal "$(digest_json .numbers T60)" \
-    '{"reviews_per_task":{"value":3,"tasks":3,"baseline":3},"notes_share":{"value":60,"notes":3,"opened":5,"baseline":26},"fix_chain":{"value":3,"chain":["T10","T11","T12","T13"],"baseline":3},"pauses":{"value":2,"reviews":2,"churn":1,"baseline":0}}'
+    '{"reviews_per_task":{"value":3,"tasks":3,"baseline":3},"notes_share":{"value":60,"notes":3,"opened":5,"baseline":26},"fix_chain":{"value":4,"chain":["T10","T11","T12","T13"],"baseline":3},"pauses":{"value":2,"reviews":2,"churn":1,"baseline":0}}'
   run_bin -0 lib/architecture digest T60
   assert_equal "$(sed -n 1,7p <<<"$output")" \
     "Numbers, $PREVIOUS_AT to $THIS_AT, architecture review T60, previous review T50:
@@ -410,8 +410,14 @@ this_review() {
 | - | - | - |
 | Reviews per task, the median over 3 tasks closed with a review | 3 | 3 |
 | Review-notes share, 3 of 5 tasks opened but topics | 60% | 26% |
-| Fix-chain depth, T10 > T11 > T12 > T13 | 3 | 3 |
+| Fix-chain depth, T10 > T11 > T12 > T13 | 4 | 3 |
 | Design pauses, 2 at a review count and 1 at the churn alarm | 2 | 0 |"
+
+  # The depth counts tasks, as the baseline's chains three deep do: with T13's batch gone, the chain
+  # of a root, its follow-up and that one's, T10 > T11 > T12, ending in T12 opened in the window, is 3.
+  rm -- "${TEAM_HOME:?}/tasks/T13/queued/agent-team-review-notes-2026-12-01.md"
+  assert_equal "$(digest_json .numbers.fix_chain T60)" '{"value":3,"chain":["T10","T11","T12"],"baseline":3}'
+  item T13/queued/agent-team-review-notes-2026-12-01.md 'from: T12, T4' 'opened: T13'
 
   # A dry run runs after T60's opening: T8 (4 reviews) and T9 (3) closing in it give the mean of the
   # middle two, 3.5, and nothing opened or paused in it.

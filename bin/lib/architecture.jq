@@ -196,12 +196,12 @@ def architecture_parents($cards):
 
 # Each follow-up's depth and chain, from architecture_parents, as {T<n>: {depth, chain}}: a task
 # with a parent of a lower number is one deeper than its deepest such parent, a task with none being
-# at depth 0, and its chain runs from that task with none to it, so it holds depth + 1 tasks.
+# at depth 1, and its chain runs from that task with none to it, so the depth counts its tasks.
 def architecture_depths($parents):
   reduce ($parents | keys_unsorted | sort_by(architecture_number))[] as $task ({};
     . as $known
     | ([$parents[$task][] | select(architecture_number < ($task | architecture_number))
-        | {depth: ($known[.].depth // 0), chain: ($known[.].chain // [.])}] | sort_by(.depth) | last) as $deepest
+        | {depth: ($known[.].depth // 1), chain: ($known[.].chain // [.])}] | sort_by(.depth) | last) as $deepest
     | if $deepest == null then . else .[$task] = {depth: ($deepest.depth + 1), chain: ($deepest.chain + [$task])} end);
 
 # bin/lib/architecture digest's JSON, over every ledger event, or null when $in.task names a task
