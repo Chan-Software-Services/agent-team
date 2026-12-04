@@ -22,7 +22,7 @@
 #            keeps a teamd run from overlapping it). It then says "the heartbeat is enabled: teamd
 #            runs <program> run every 5 minutes", with "; agent-team-heartbeat.timer stopped and
 #            removed" when it removed those units, or "the heartbeat is already enabled: ..." when
-#            the flag was there and nothing changed.
+#            the flag was there and no timer units were removed.
 #            On macOS it writes and loads agent-team.caffeinate, leaving it alone when it is loaded
 #            as defined and rewriting and reloading it when it differs, then removes the old job:
 #            its plist, then, when loaded, the job, booted out once enable holds the run's lock
@@ -33,8 +33,9 @@
 #            run every 5 minutes, and agent-team.caffeinate keeps this Mac awake while it is
 #            enabled", with "; agent-team.heartbeat stopped and removed" or "; agent-team.heartbeat
 #            removed, and unloads itself when its run in progress ends" for the old job, or "the
-#            heartbeat is already enabled: ..." when nothing changed. Only on the machine that
-#            holds the lease, and only with Daniel's yes.
+#            heartbeat is already enabled: ..." when the flag was there, agent-team.caffeinate was
+#            already loaded as defined and no old job was found. Only on the machine that holds the
+#            lease, and only with Daniel's yes.
 #   disable  Stops the heartbeat. Nothing installed is fine ("the heartbeat is not installed;
 #            nothing to disable"). It removes heartbeat-enabled, leaving teamd serving and a run in
 #            progress to end on its own, and says "the heartbeat is disabled: teamd keeps serving
