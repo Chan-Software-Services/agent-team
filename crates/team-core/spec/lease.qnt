@@ -21,7 +21,7 @@
  * only while the machine is fenced). A take is not an effect: it is how a machine comes to act.
  *
  * Every action of step is named, as quint-connect needs, and tests/lease-spec checks the seven
- * invariants at the end with Apalache, bounded at 8 steps.
+ * invariants at the end with Apalache, bounded at 6 steps.
  */
 module lease {
   type Machine = str

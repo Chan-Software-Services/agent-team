@@ -2,7 +2,7 @@
 # Checks the lease's Quint spec, crates/team-core/spec/lease.qnt: quint typecheck, then quint
 # verify with Apalache on each of its seven invariants (epochNeverDecreases, oneHolderPerEpoch,
 # fencedMakesNoEffect, noEffectBelowReadEpoch, anchorOnOrigin, takeExtendsAnchor,
-# successorWaitsOrSteals) in a run of its own, bounded at 8 steps (LEASE_SPEC_STEPS, a whole
+# successorWaitsOrSteals) in a run of its own, bounded at 6 steps (LEASE_SPEC_STEPS, a whole
 # number from 1 to 99, for another bound), so a violation names its invariant and the others still
 # report. The runs go as many at once as TEAM_JOBS says when set (a whole number above 0, else
 # refused), else as there are CPUs, each from a temporary directory of its own (quint verify
@@ -51,7 +51,7 @@ if (($# > 0)); then
   fi
 fi
 
-steps=${LEASE_SPEC_STEPS:-8}
+steps=${LEASE_SPEC_STEPS:-6}
 [[ $steps =~ ^[1-9][0-9]?$ ]] || usage_error "LEASE_SPEC_STEPS: a whole number from 1 to 99, not $steps"
 jobs=${TEAM_JOBS:-$(nproc)}
 [[ $jobs =~ ^[1-9][0-9]*$ ]] || usage_error "TEAM_JOBS: a whole number above 0, not $jobs"

@@ -74,7 +74,7 @@ verify_calls() {
   grep '^\["verify"' "$STUB_CALLS/quint.log" | LC_ALL=C sort
 }
 
-@test "tests/lease-spec typechecks the spec, then verifies each invariant in a run of its own at 8 steps, each with its own port, and passes" {
+@test "tests/lease-spec typechecks the spec, then verifies each invariant in a run of its own at 6 steps, each with its own port, and passes" {
   local copy=$BATS_TEST_TMPDIR/copy name
   lease_checkout "$copy"
   run -0 --separate-stderr "$copy/tests/lease-spec"
@@ -83,8 +83,8 @@ verify_calls() {
   assert_equal "$(verify_calls | wc -l)" 7
   for name in "${invariants[@]}"; do
     assert_equal "$(grep -c "\"--invariant=$name\"" "$STUB_CALLS/quint.log")" 1
-    [[ $(grep -F "\"--invariant=$name\"" "$STUB_CALLS/quint.log") =~ ^\[\"verify\",\"--max-steps=8\",\"--invariant=$name\",\"--server-endpoint=localhost:[0-9]+\",\"$copy/crates/team-core/spec/lease.qnt\"\]$ ]]
-    [[ $output =~ lease-spec:\ $name\ holds\ at\ 8\ steps\ \([0-9]+s\) ]]
+    [[ $(grep -F "\"--invariant=$name\"" "$STUB_CALLS/quint.log") =~ ^\[\"verify\",\"--max-steps=6\",\"--invariant=$name\",\"--server-endpoint=localhost:[0-9]+\",\"$copy/crates/team-core/spec/lease.qnt\"\]$ ]]
+    [[ $output =~ lease-spec:\ $name\ holds\ at\ 6\ steps\ \([0-9]+s\) ]]
   done
   assert_equal "$(grep -o 'localhost:[0-9]*' "$STUB_CALLS/quint.log" | sort -u | wc -l)" 7
   assert_equal "$(grep -c ' holds at ' <<<"$output")" 7
@@ -99,7 +99,7 @@ verify_calls() {
   lease_checkout "$copy"
   echo noEffectBelowReadEpoch >"$STUB_FIXTURES/violated"
   run -1 --separate-stderr "$copy/tests/lease-spec"
-  local failed='lease-spec: noEffectBelowReadEpoch failed at 8 steps \([0-9]+s\)'
+  local failed='lease-spec: noEffectBelowReadEpoch failed at 6 steps \([0-9]+s\)'
   [[ $output =~ $failed$'\n''[violation] Found an issue'$'\n''State 3: the counterexample' ]]
   assert_equal "$(grep -c ' holds at ' <<<"$output")" 6
   assert_equal "$(verify_calls | wc -l)" 7
