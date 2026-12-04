@@ -185,8 +185,13 @@ CACHES=(.cache/claude-cli-nodejs Library/Caches/claude-cli-nodejs)
   refused "tail -n 5 a0123456.output" subagent-transcript "a Bash command naming a0123456.output: $why" "$tasks"
   refused "cd $tasks && wc -c < a0123456.output" subagent-transcript "a Bash command naming a0123456.output: $why"
   refused "ls $project/$OWN/subagents/*.jsonl" subagent-transcript "a Bash command naming $project/$OWN/subagents/*.jsonl: $why"
+  # A glob is refused when what it matches on disk leads there, as a word naming it is.
+  local glob
+  for glob in "$tasks/a*.output" "$tasks/*.output" "$project/$OWN/sub*/agent-*.jsonl"; do
+    refused "cat $glob" subagent-transcript "a Bash command naming $glob: $why"
+  done
   passes "tail -n 5 $tasks/b0123456.output"
-  passes "ls $tasks $tasks/*.output"
+  passes "ls $tasks && tail -n 5 $tasks/b*.output"
 }
 
 @test "a session id that is empty, missing or no UUID owns nothing, its job directory included" {

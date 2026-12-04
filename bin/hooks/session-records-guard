@@ -83,7 +83,9 @@
 # by each place its components may reach, matched as Bash matches them (a name starting with .
 # only by a component starting with ., ** as any number of components): the place's root and what
 # lies under it are judged as below, a glob character in a name never naming a session's own
-# entry, and a glob that may match the config directory alone is too wide. A word the reading
+# entry, and a glob that may match the config directory alone is too wide. From a start under a
+# place, each path on disk the glob matches (** as *) is resolved and judged as below, so a glob
+# over a subagent's .output link is refused as the link is. A word the reading
 # cannot resolve before the command runs passes. That is the command guard's
 # kind of guard, a speed bump on the paths a command spells, whose contract
 # bin/lib/command_rules.py's header states.

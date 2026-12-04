@@ -332,18 +332,39 @@ def glob_parts(path):
     return start, rest
 
 
+def matches(start, rest):
+    """Each path on disk a glob's components after its literal start match, as component_matches
+    matches one name."""
+    if not rest:
+        yield start
+        return
+    try:
+        names = sorted(os.listdir(start))
+    except OSError:
+        return
+    for name in names:
+        if component_matches(rest[0], name):
+            yield from matches(os.path.join(start, name), rest[1:])
+
+
 def judge_glob(path, word, table, config):
     """A Bash command's refusal for an absolute path holding a glob, as judge_bash gives it, or None: judged by its literal
     start (its components before the first that holds a glob, resolved), and, from a start above a
     place, by each place the glob's components may reach (the place's root and what lies under
     it, as judge_bash judges them, a glob character left in a name never naming a session's own
-    entry) and by the config directory when it may match that alone."""
+    entry) and by the config directory when it may match that alone; from a start under a place,
+    by each path on disk it matches, resolved."""
     parts = path.split("/")
     k = next(i for i, part in enumerate(parts) if GLOB.search(part))
     found = judge_bash(os.path.realpath("/".join(parts[:k]) or "/"), word, table, config)
     if found:
         return found
     start, rest = glob_parts(path)
+    if any(relation(*place.fit(start)) == "under" for place in table):
+        for match in matches(start, rest):
+            found = judge_bash(os.path.realpath(match), word, table, config)
+            if found:
+                return found
     config_root, fold = config
     targets = [(place.root.lower() if place.fold else place.root, place.fold) for place in table]
     targets.append((config_root, fold))
