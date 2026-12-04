@@ -1,63 +1,58 @@
 #!/usr/bin/env bash
 # Run the heartbeat on the lease holder: one job every 5 minutes running `team-timers run`.
 #
-#   Linux  teamd serve, the user service agent-team-teamd (teamd service), runs this checkout's
-#          bin/team-timers run at each five-minute mark while the flag
-#          ~/.local/state/agent-team/heartbeat-enabled exists, one run at a time, and at once when
-#          it starts and the last run is over five minutes old, with the TEAM_HOME and PATH its
-#          unit was written with and TEAM_HEARTBEAT_JOB=agent-team-teamd. enable and disable set
-#          the flag; teamd keeps serving either way, since the ledger's appends need it.
-#   macOS  LaunchAgents in ~/Library/LaunchAgents, generated from one definition here and running
-#          this checkout's bin/team-timers run with the TEAM_HOME and PATH enable ran with:
-#          agent-team.heartbeat, at minutes 0, 5, ..., 55
-#          of every hour (StartCalendarInterval, which launchd runs on wake when missed in sleep),
-#          with TEAM_HEARTBEAT_JOB=agent-team.heartbeat beside TEAM_HOME and PATH, which marks a
-#          process as running inside the job, and agent-team.caffeinate, `caffeinate -i` kept
-#          alive, so this Mac does not idle-sleep while the heartbeat is enabled. A launchctl
-#          bootout of a job stops its running process, so nothing boots the heartbeat job out
-#          while a run is in progress: disable, enable and run below say how.
+#   teamd serve, the user service agent-team-teamd (teamd service; a systemd user unit on Linux, a
+#   LaunchAgent on macOS), runs this checkout's bin/team-timers run at each five-minute mark while
+#   the flag ~/.local/state/agent-team/heartbeat-enabled exists, one run at a time, and at once when
+#   it starts and the last run is over five minutes old, with the TEAM_HOME and PATH its service was
+#   written with and TEAM_HEARTBEAT_JOB=agent-team-teamd. enable and disable set the flag; teamd
+#   keeps serving either way, since the ledger's appends need it. On macOS, agent-team.caffeinate,
+#   a LaunchAgent in ~/Library/LaunchAgents keeping `caffeinate -i` alive, stops this Mac from
+#   idle-sleeping while the heartbeat is enabled. Before teamd ran it, the heartbeat was the systemd
+#   timer agent-team-heartbeat on Linux and the LaunchAgent agent-team.heartbeat on macOS, with
+#   TEAM_HEARTBEAT_JOB=agent-team.heartbeat; enable and disable remove either where they find it.
+#   A launchctl bootout of a job stops its running process, so nothing boots that old job out while
+#   a run of it is in progress: disable, enable and run below say how.
 #
 # Usage: team-timers enable | disable | status [--json] | health [--json] | run | watch [--once]
-#   enable   On Linux, runs `teamd service ensure --path`, which installs, rewrites (with this
-#            shell's PATH), starts or restarts teamd as needed and says which, writes
-#            heartbeat-enabled, and stops and removes the agent-team-heartbeat timer and service
-#            units of the systemd timer that ran the heartbeat before teamd did, when present
-#            (a run of that service in progress ends on its own; heartbeat.lock keeps a teamd run
-#            from overlapping it). It then says "the heartbeat is enabled: teamd runs <program> run
-#            every 5 minutes", with "; agent-team-heartbeat.timer stopped and removed" when it
-#            removed those units, or "the heartbeat is already enabled: ..." when the flag was
-#            there and nothing was removed.
-#            On macOS it installs the job and starts it and caffeinate. A job already installed
-#            as defined and running is left alone; one that differs is rewritten and reloaded.
-#            A loaded heartbeat job that must be reloaded (its plist changed, or missing
-#            while it is loaded) waits first for the run's lock (heartbeat.lock) for up to 60 s,
-#            then is booted out and bootstrapped while the lock is held; past the wait it is
-#            reloaded anyway, saying "team-timers: a heartbeat run still held its lock after 60 s,
-#            so the job was reloaded under it" on stderr. Only on the machine that holds the
-#            lease, and only with Daniel's yes.
+#   enable   Runs `teamd service ensure --path`, which installs, rewrites (with this shell's PATH),
+#            starts or restarts teamd as needed and says which, and writes heartbeat-enabled. On
+#            Linux it then stops and removes the old timer's agent-team-heartbeat timer and service
+#            units when present (a run of that service in progress ends on its own; heartbeat.lock
+#            keeps a teamd run from overlapping it). It then says "the heartbeat is enabled: teamd
+#            runs <program> run every 5 minutes", with "; agent-team-heartbeat.timer stopped and
+#            removed" when it removed those units, or "the heartbeat is already enabled: ..." when
+#            the flag was there and nothing changed.
+#            On macOS it writes and loads agent-team.caffeinate, leaving it alone when it is loaded
+#            as defined and rewriting and reloading it when it differs, then removes the old job:
+#            its plist, then, when loaded, the job, booted out once enable holds the run's lock
+#            (heartbeat.lock), which it waits up to 60 s for; past the wait it leaves the job
+#            loaded, saying "team-timers: a heartbeat run still held its lock after 60 s, so
+#            agent-team.heartbeat is left to unload itself when that run ends" on stderr, that run
+#            unloading it as its last act. It says "the heartbeat is enabled: teamd runs <program>
+#            run every 5 minutes, and agent-team.caffeinate keeps this Mac awake while it is
+#            enabled", with "; agent-team.heartbeat stopped and removed" or "; agent-team.heartbeat
+#            removed, and unloads itself when its run in progress ends" for the old job, or "the
+#            heartbeat is already enabled: ..." when nothing changed. Only on the machine that
+#            holds the lease, and only with Daniel's yes.
 #   disable  Stops the heartbeat. Nothing installed is fine ("the heartbeat is not installed;
-#            nothing to disable"). On Linux it removes heartbeat-enabled and any timer units
-#            enable would remove, leaving teamd serving and a run in progress to end on its own,
-#            and says "the heartbeat is disabled: teamd keeps serving and runs no heartbeat", with
-#            the same note when it removed the timer. On macOS it stops and removes the job and
-#            caffeinate, in
-#            this order: both plists are removed, so nothing loads them at the next login;
-#            caffeinate is booted out; and the heartbeat job, when loaded, is booted out at once
-#            while disable holds the run's lock, taken without waiting, or left loaded when a run
-#            holds the lock or disable runs inside the job (the fence of a heartbeat run), that
-#            run unloading it as its last act. It says "the heartbeat is disabled:
-#            agent-team.heartbeat, agent-team.caffeinate stopped and removed", or, with the job
-#            left loaded, "the heartbeat is disabled: agent-team.caffeinate stopped and both
-#            removed; agent-team.heartbeat unloads itself when its run in progress ends".
-#   status   installed, enabled, current, the last run, the last good run and health. On Linux,
-#            from `teamd service status --json` and the flag: installed is teamd's unit
-#            installed, enabled is the flag there and teamd active, and current is teamd's own
-#            (its unit as this checkout defines it, the PATH it was installed with aside, and its
-#            process not older than its binary; null when it is not installed), and a missing or
-#            stale teamd is refused as teamd_path's wait says, never built. On macOS,
-#            installed is both plists there, enabled both jobs loaded, and current whether they
-#            are what enable would write from this checkout, the PATH it was enabled
-#            with aside (null when nothing is installed). The last run is the time of the heartbeat
+#            nothing to disable"). It removes heartbeat-enabled, leaving teamd serving and a run in
+#            progress to end on its own, and says "the heartbeat is disabled: teamd keeps serving
+#            and runs no heartbeat". On Linux it removes the timer units enable would remove, with
+#            the same note. On macOS it removes agent-team.caffeinate's plist and boots its job out
+#            ("; agent-team.caffeinate stopped and removed"), then removes the old job as enable
+#            does, but without waiting for the run's lock: disable inside the old job (the fence of
+#            its run) or while a run holds the lock leaves that job loaded, its run unloading it
+#            as its last act, with enable's notes for the old job.
+#   status   installed, enabled, current, the last run, the last good run and health, from `teamd
+#            service status --json` and the flag: installed is teamd's service installed, enabled
+#            is the flag there and teamd active, and current is teamd's own (its service as this
+#            checkout defines it, the PATH it was installed with aside, and its process not older
+#            than its binary; null when it is not installed), and a missing or stale teamd is
+#            refused as teamd_path's wait says, never built. On macOS, enabled needs
+#            agent-team.caffeinate loaded too, current needs its plist as enable writes it (there
+#            while heartbeat-enabled is), and the text form has a line "caffeinate: running" or
+#            "caffeinate: not running" after enabled. The last run is the time of the heartbeat
 #            log's last line, the last good run the start of the last run that ended 0 as holder
 #            (from the health record), and health the plain health line (null off the lease);
 #            --json prints them as one object (last_run, last_good_run, health), and the text
@@ -438,8 +433,8 @@
 #            sweep and the capacity step claude too), and the reading counts the team's stacks as
 #            other programs without it: run enable again once it is there. A run that finds another
 #            still going skips. Posts go through discord_api; times in them are this machine's local
-#            time. On macOS, inside the job (TEAM_HEARTBEAT_JOB is agent-team.heartbeat) with the
-#            heartbeat's plist gone, the job was disabled while loaded: a run that starts so says
+#            time. On macOS, inside the old job (TEAM_HEARTBEAT_JOB is agent-team.heartbeat) with
+#            its plist gone, enable or disable left the job loaded: a run that starts so says
 #            "team-timers: the heartbeat was disabled, so this run unloads its job and does nothing
 #            else" on stderr, boots its job out and exits 0, before the lock or any step, with no
 #            log line or record; a run whose plist went while it ran (its own fence, or a handoff's
@@ -492,7 +487,8 @@
 # owner reads in their own terminal),
 # offline ({since}: GitHub unreachable since the UTC time, the hold; read by team-lease status, the
 # fence hook, the doctor and the session digest; whether #coordinator was told is the offline
-# notice's), and on macOS heartbeat.err, the job's stderr (on Linux teamd's journal keeps it).
+# notice's), and on macOS heartbeat.err, the old job's stderr (teamd's stderr is in its journal on
+# Linux and in agent-team-teamd.err on macOS).
 # TEAM_TIMERS_CHECKPOINT_SECONDS, TEAM_TIMERS_QUEUE_SECONDS, TEAM_TIMERS_CURRENT_SECONDS,
 # TEAM_TIMERS_FINISHED_SECONDS, TEAM_TIMERS_FINISHED_CALL_SECONDS,
 # TEAM_TIMERS_COORDINATOR_SWEEP_SECONDS, TEAM_TIMERS_UPTIME_SECONDS, TEAM_TIMERS_QUOTA_SECONDS,
@@ -585,8 +581,9 @@ JANITOR_TIMEOUT=${TEAM_TIMERS_JANITOR_SECONDS:-1200}
 # Seconds: how long after its time limit's SIGTERM a command still running is killed.
 KILL_SECONDS=${TEAM_TIMERS_KILL_SECONDS:-10}
 RUN_TIMEOUT=${TEAM_TIMERS_RUN_SECONDS:-4200}
-# Seconds: the most enable waits for a run in progress before it reloads the launchd job under it,
-# kept under the Bash tool's 120 s, since team-resume may run enable in a session.
+# Seconds: the most enable waits for a run in progress before it leaves the old launchd heartbeat
+# job to unload itself, kept under the Bash tool's 120 s, since team-resume may run enable in a
+# session.
 LOCK_SECONDS=${TEAM_TIMERS_LOCK_SECONDS:-60}
 PACK_TIMEOUT=300
 # The most of a checkpoint's problem lines (its stderr) one run logs; a count stands for the rest.
@@ -597,8 +594,8 @@ LOG_KEEP=1000
 LOG_MAX=2000
 # Days: how long the failures log keeps a line.
 FAILURES_DAYS=${TEAM_TIMERS_FAILURES_DAYS:-30}
-# The systemd timer and service that ran the heartbeat on Linux before teamd did, which enable and
-# disable remove.
+# The systemd timer and service that ran the heartbeat on Linux before teamd did, and the launchd
+# job that ran it on macOS, which enable and disable remove.
 SERVICE=agent-team-heartbeat
 HEARTBEAT_LABEL=agent-team.heartbeat
 CAFFEINATE_LABEL=agent-team.caffeinate
@@ -617,14 +614,12 @@ esac
 
 bin=$(dirname "$TEAM_LIB")
 program=$bin/team-timers
-# The PATH the launchd job runs with: this shell's for enable, the installed job's own for status.
-job_path=$PATH
 state=$HOME/.local/state/agent-team
 log=$state/heartbeat.log
 failures=$state/heartbeat-failures.log
 offline=$state/offline
 health=$state/health.json
-# While it exists, teamd serve runs the heartbeat (Linux).
+# While it exists, teamd serve runs the heartbeat.
 enabled_flag=$state/heartbeat-enabled
 units=$HOME/.config/systemd/user
 agents=$HOME/Library/LaunchAgents
@@ -647,16 +642,6 @@ manager() {
   esac
 }
 
-# Refuse values a plist would need escaped, so what is written is what runs: every value the job
-# carries is checked before it is generated.
-check_plain() {
-  local value
-  for value in "$@"; do
-    [[ $value != *[%\"\\\&\<\>$'\n']* ]] ||
-      die "cannot write the heartbeat's job: '$value' holds one of % \" \\ & < > or a newline"
-  done
-}
-
 # The start of a plist for <label>, up to its Label.
 plist_head() {
   cat <<EOF
@@ -668,35 +653,6 @@ plist_head() {
   <key>Label</key>
   <string>$1</string>
 EOF
-}
-
-heartbeat_plist() {
-  local minute
-  plist_head "$HEARTBEAT_LABEL"
-  cat <<EOF
-  <key>ProgramArguments</key>
-  <array>
-    <string>$program</string>
-    <string>run</string>
-  </array>
-  <key>EnvironmentVariables</key>
-  <dict>
-    <key>TEAM_HOME</key>
-    <string>$TEAM_HOME</string>
-    <key>PATH</key>
-    <string>$job_path</string>
-    <key>TEAM_HEARTBEAT_JOB</key>
-    <string>$HEARTBEAT_LABEL</string>
-  </dict>
-  <key>StandardErrorPath</key>
-  <string>$state/heartbeat.err</string>
-  <key>StartCalendarInterval</key>
-  <array>
-EOF
-  for ((minute = 0; minute < 60; minute += INTERVAL)); do
-    printf '    <dict>\n      <key>Minute</key>\n      <integer>%s</integer>\n    </dict>\n' "$minute"
-  done
-  printf '  </array>\n</dict>\n</plist>\n'
 }
 
 caffeinate_plist() {
@@ -716,14 +672,6 @@ caffeinate_plist() {
 EOF
 }
 
-# The plist of <label>.
-plist_of() {
-  case $1 in
-    "$HEARTBEAT_LABEL") heartbeat_plist ;;
-    "$CAFFEINATE_LABEL") caffeinate_plist ;;
-  esac
-}
-
 # Write <content> to <file> unless it already holds exactly that; fails (1) when it did.
 write_if_changed() {
   if [[ -f $2 ]] && [[ $(cat "$2") == "$1" ]]; then return 1; fi
@@ -736,14 +684,15 @@ loaded() {
   launchctl print "$domain/$1" >/dev/null 2>&1
 }
 
-# Whether this process runs inside the launchd heartbeat job, whose plist sets TEAM_HEARTBEAT_JOB.
+# Whether this process runs inside the old launchd heartbeat job, whose plist sets
+# TEAM_HEARTBEAT_JOB.
 inside_job() {
   [[ ${TEAM_HEARTBEAT_JOB:-} == "$HEARTBEAT_LABEL" ]]
 }
 
-# Whether this is a run of the launchd heartbeat job that a disable left loaded with no plist,
-# which must unload its own job: a bootout stops the job's running process, so no other process
-# may boot it out while a run is in progress.
+# Whether this is a run of the old launchd heartbeat job that enable or disable left loaded with no
+# plist, which must unload its own job: a bootout stops the job's running process, so no other
+# process may boot it out while a run is in progress.
 disabled_job() {
   inside_job && [[ $(uname -s) == Darwin && ! -e $agents/$HEARTBEAT_LABEL.plist ]]
 }
@@ -782,36 +731,65 @@ enable_systemd() {
   echo "the heartbeat is enabled: teamd runs $program run every $INTERVAL minutes$removed"
 }
 
-enable_launchd() {
-  local label plist changed lock_fd done=()
-  for label in "$HEARTBEAT_LABEL" "$CAFFEINATE_LABEL"; do
-    plist=$agents/$label.plist changed=0
-    write_if_changed "$(plist_of "$label")" "$plist" && changed=1
-    if loaded "$label"; then
-      ((changed)) || continue
-      if [[ $label == "$HEARTBEAT_LABEL" ]]; then
-        # A bootout stops a run in progress, so the reload waits for the run's lock a while.
-        exec {lock_fd}>>"$state/heartbeat.lock"
-        flock -w "$LOCK_SECONDS" "$lock_fd" ||
-          echo "team-timers: a heartbeat run still held its lock after $LOCK_SECONDS s, so the job was reloaded under it" >&2
+# Remove the old agent-team.heartbeat LaunchAgent when present: its plist first, so nothing loads it
+# at the next login, then the job, booted out only while this process holds the run's lock, since a
+# bootout stops the job's running process; <wait> is wait (enable, up to LOCK_SECONDS) or nowait
+# (disable). Inside the job, or while a run holds the lock, the job stays loaded and its run unloads
+# it as its last act (bounded_run). Sets old_job to its note for the closing line, or empty.
+remove_old_job() {
+  local lock_fd removed=0 left=0 wait=(-n)
+  old_job=''
+  [[ ! -f $agents/$HEARTBEAT_LABEL.plist ]] || { rm -f "$agents/$HEARTBEAT_LABEL.plist" && removed=1; }
+  if loaded "$HEARTBEAT_LABEL"; then
+    if inside_job; then
+      left=1
+    else
+      mkdir -p "$state"
+      exec {lock_fd}>>"$state/heartbeat.lock"
+      [[ $1 != wait ]] || wait=(-w "$LOCK_SECONDS")
+      if flock "${wait[@]}" "$lock_fd"; then
         # A run that ended meanwhile may have unloaded its job itself.
-        ! loaded "$label" || launchctl bootout "$domain/$label"
-        launchctl bootstrap "$domain" "$plist"
-        exec {lock_fd}>&-
-        done+=("$label")
-        continue
+        ! loaded "$HEARTBEAT_LABEL" || launchctl bootout "$domain/$HEARTBEAT_LABEL"
+        removed=1
+      else
+        left=1
+        [[ $1 != wait ]] || echo "team-timers: a heartbeat run still held its lock after $LOCK_SECONDS s," \
+          "so $HEARTBEAT_LABEL is left to unload itself when that run ends" >&2
       fi
-      launchctl bootout "$domain/$label"
+      exec {lock_fd}>&-
     fi
+  fi
+  if ((left)); then
+    old_job="; $HEARTBEAT_LABEL removed, and unloads itself when its run in progress ends"
+  elif ((removed)); then
+    old_job="; $HEARTBEAT_LABEL stopped and removed"
+  fi
+}
+
+# As on Linux, with caffeinate's job in place of the old timer: written and loaded, or rewritten and
+# reloaded when it differs, and the old heartbeat job removed.
+enable_launchd() {
+  local already=0 changed=0 plist=$agents/$CAFFEINATE_LABEL.plist
+  teamd_run service ensure --path
+  [[ -z $TEAMD_OUT ]] || printf '%s\n' "$TEAMD_OUT"
+  [[ ! -e $enabled_flag ]] || already=1
+  : >>"$enabled_flag"
+  if write_if_changed "$(caffeinate_plist)" "$plist"; then
+    ! loaded "$CAFFEINATE_LABEL" || launchctl bootout "$domain/$CAFFEINATE_LABEL"
     launchctl bootstrap "$domain" "$plist"
-    done+=("$label")
-  done
-  if ((${#done[@]} == 0)); then
-    echo "the heartbeat is already enabled: $HEARTBEAT_LABEL, $CAFFEINATE_LABEL"
+    changed=1
+  elif ! loaded "$CAFFEINATE_LABEL"; then
+    launchctl bootstrap "$domain" "$plist"
+    changed=1
+  fi
+  remove_old_job wait
+  if ((already && !changed)) && [[ -z $old_job ]]; then
+    echo "the heartbeat is already enabled: teamd runs $program run every $INTERVAL minutes," \
+      "and $CAFFEINATE_LABEL keeps this Mac awake while it is enabled"
     return
   fi
-  echo "the heartbeat is enabled: $HEARTBEAT_LABEL runs $program run every $INTERVAL minutes," \
-    "and $CAFFEINATE_LABEL keeps this Mac awake while it is enabled"
+  echo "the heartbeat is enabled: teamd runs $program run every $INTERVAL minutes," \
+    "and $CAFFEINATE_LABEL keeps this Mac awake while it is enabled$old_job"
 }
 
 disable_systemd() {
@@ -826,75 +804,40 @@ disable_systemd() {
   echo "the heartbeat is disabled: teamd keeps serving and runs no heartbeat$removed"
 }
 
-# The plists go first, so nothing loads them at the next login whatever happens next, then
-# caffeinate, then the heartbeat job, which is booted out only when no run is in progress, since a
-# bootout stops the job's running process: inside the job, or while a run holds its lock, the job
-# stays loaded and its run unloads it as its last act (bounded_run).
+# As on Linux, with caffeinate's job in place of the old timer: its plist goes first, so nothing loads
+# it at the next login, then its job; and the old heartbeat job removed without waiting.
 disable_launchd() {
-  local label found=0 left=0 lock_fd
-  for label in "$HEARTBEAT_LABEL" "$CAFFEINATE_LABEL"; do
-    [[ ! -f $agents/$label.plist ]] || { rm -f "$agents/$label.plist"; found=1; }
-  done
-  if loaded "$CAFFEINATE_LABEL"; then
-    launchctl bootout "$domain/$CAFFEINATE_LABEL"
-    found=1
-  fi
-  if loaded "$HEARTBEAT_LABEL"; then
-    found=1
-    if inside_job; then
-      left=1
-    else
-      mkdir -p "$state"
-      exec {lock_fd}>>"$state/heartbeat.lock"
-      if flock -n "$lock_fd"; then
-        # A run that ended meanwhile may have unloaded its job itself.
-        ! loaded "$HEARTBEAT_LABEL" || launchctl bootout "$domain/$HEARTBEAT_LABEL"
-      else
-        left=1
-      fi
-      exec {lock_fd}>&-
-    fi
-  fi
-  if ((left)); then
-    echo "the heartbeat is disabled: $CAFFEINATE_LABEL stopped and both removed;" \
-      "$HEARTBEAT_LABEL unloads itself when its run in progress ends"
-  elif ((found)); then
-    echo "the heartbeat is disabled: $HEARTBEAT_LABEL, $CAFFEINATE_LABEL stopped and removed"
-  else
+  local found=0 caffeinate=''
+  [[ ! -e $enabled_flag ]] || { rm -f "$enabled_flag" && found=1; }
+  [[ ! -f $agents/$CAFFEINATE_LABEL.plist ]] || { rm -f "$agents/$CAFFEINATE_LABEL.plist" && caffeinate=1; }
+  ! loaded "$CAFFEINATE_LABEL" || { launchctl bootout "$domain/$CAFFEINATE_LABEL" && caffeinate=1; }
+  remove_old_job nowait
+  if ((!found)) && [[ -z $caffeinate && -z $old_job ]]; then
     echo "the heartbeat is not installed; nothing to disable"
-  fi
-}
-
-# Whether the installed launchd job is what enable would write from this checkout, given the PATH
-# it was enabled with: true, false (a file missing or not as written), or null when nothing is
-# installed.
-current() {
-  local first=$agents/$HEARTBEAT_LABEL.plist second=$agents/$CAFFEINATE_LABEL.plist
-  if [[ ! -e $first && ! -e $second ]]; then
-    echo null
     return
   fi
-  if [[ ! -f $first || ! -f $second ]]; then
-    echo false
-    return
-  fi
-  job_path=$(sed -n '/^    <key>PATH<\/key>$/{n;s/^    <string>\(.*\)<\/string>$/\1/p;}' "$first" | head -n 1)
-  [[ $(cat "$first") == "$(heartbeat_plist)" && $(cat "$second") == "$(caffeinate_plist)" ]] && echo true || echo false
+  [[ -z $caffeinate ]] || caffeinate="; $CAFFEINATE_LABEL stopped and removed"
+  echo "the heartbeat is disabled: teamd keeps serving and runs no heartbeat$caffeinate$old_job"
 }
 
 status() {
   local installed=false enabled=false last=null line current installed_text good name view plain
-  if [[ $mgr == systemd ]]; then
-    # teamd serves the heartbeat: installed and current are its unit's, enabled the flag while it
-    # is active.
-    teamd_run -w 0 service status --json
-    installed=$(jq '.installed' <<<"$TEAMD_OUT")
-    current=$(jq 'if .installed then .current else null end' <<<"$TEAMD_OUT")
-    [[ ! -e $enabled_flag || $(jq '.active' <<<"$TEAMD_OUT") != true ]] || enabled=true
-  else
-    [[ ! -f $agents/$HEARTBEAT_LABEL.plist || ! -f $agents/$CAFFEINATE_LABEL.plist ]] || installed=true
-    ! { loaded "$HEARTBEAT_LABEL" && loaded "$CAFFEINATE_LABEL"; } || enabled=true
-    current=$(current)
+  local caffeinate=false plist=$agents/$CAFFEINATE_LABEL.plist
+  # teamd serves the heartbeat: installed and current are its service's, enabled the flag while it
+  # is active.
+  teamd_run -w 0 service status --json
+  installed=$(jq '.installed' <<<"$TEAMD_OUT")
+  current=$(jq 'if .installed then .current else null end' <<<"$TEAMD_OUT")
+  [[ ! -e $enabled_flag || $(jq '.active' <<<"$TEAMD_OUT") != true ]] || enabled=true
+  if [[ $mgr == launchd ]]; then
+    # On macOS, enabled needs caffeinate's job loaded too, and current its plist as enable writes
+    # it: there while heartbeat-enabled is, and if there, as defined.
+    ! loaded "$CAFFEINATE_LABEL" || caffeinate=true
+    [[ $caffeinate == true ]] || enabled=false
+    if [[ $current == true ]] && { [[ -e $enabled_flag && ! -f $plist ]] ||
+      { [[ -f $plist ]] && [[ $(cat "$plist") != "$(caffeinate_plist)" ]]; }; }; then
+      current=false
+    fi
   fi
   if [[ -s $log ]]; then
     line=$(tail -n 1 "$log")
@@ -916,8 +859,10 @@ status() {
     installed_text=$(yes_no "$installed")
     [[ $installed-$current != true-false ]] ||
       installed_text+=", but not as this checkout defines it (team-timers enable rewrites it)"
-    printf 'installed: %s\nenabled: %s\nlast run: %s\nlast good run: %s\nhealth: %s\n' "$installed_text" \
-      "$(yes_no "$enabled")" "$(jq -r '. // "never"' <<<"$last")" "$(jq -r '. // "never"' <<<"$good")" \
+    printf 'installed: %s\nenabled: %s\n' "$installed_text" "$(yes_no "$enabled")"
+    [[ $mgr != launchd ]] || printf 'caffeinate: %s\n' "$([[ $caffeinate == true ]] && echo running || echo 'not running')"
+    printf 'last run: %s\nlast good run: %s\nhealth: %s\n' "$(jq -r '. // "never"' <<<"$last")" \
+      "$(jq -r '. // "never"' <<<"$good")" \
       "$(jq -r '. // "none kept here, since this machine does not hold the lease" | ltrimstr("Health: ")' <<<"$plain")"
   fi
 }
@@ -2244,7 +2189,6 @@ watch() {
 case $command in
   enable)
     mgr=$(manager) || exit 1
-    [[ $mgr != launchd ]] || check_plain "$TEAM_HOME" "$PATH" "$program" "$state"
     mkdir -p "$state"
     "enable_$mgr"
     ;;
