@@ -213,7 +213,9 @@ The rows, in order:
     with the same, whatever its encoding; openssl base64, or any openssl command with -a or -base64,
     with -d, each spelled with one dash or two; busybox base64 and python's -m base64 alike. A
     decode to a file, to the call's own output or into a plain reader passes when it stands in no
-    substitution or function's definition, in a call holding no >(...) or coproc.
+    substitution or function's definition, in a call holding no >(...) or coproc. The call is read
+    as written and with each backslash-newline dropped, as Bash drops it, and refused when either
+    reading refuses.
     Reason: the guard does not read the decoded text, so it cannot judge what it runs (<the
     decoder's command> into <the later segment, a substitution, a coproc or a function>). Its
     allowed way: decode to a file under .scratch/ and read that file, or pipe the decoder only into
@@ -261,11 +263,10 @@ script of one's own written by an earlier call or the Write tool (one this call 
 read), or a copy or link of a guarded one; a string another interpreter runs (python3 -c, node -e,
 perl -e, a require of the capture script); a file a shell reads on stdin (cat x | bash); a text
 decoded by anything but base64, gbase64, basenc, python's -m base64 or an openssl command with
-base64, -a or -base64 (xxd -r, gunzip); a
-decoder's output written to a file (> x.sh, -o, -out) that this call or a later one runs, as
-any file the worker wrote is; what
-command_text.commands does not walk (its header lists it: ssh's remote command, nsenter, chroot,
-unshare, systemd-run, tmux send-keys, git rebase's --exec); each under an emptied environment
+base64, -a or -base64 (xxd -r, gunzip); a decoder's output written to a file (> x.sh, -o, -out)
+that this call or a later one runs, as any file the worker wrote is; what command_text.commands
+does not walk (its header lists it: ssh's remote command, nsenter, chroot, unshare, systemd-run,
+tmux send-keys, git rebase's --exec, Bash 5.3's ${ cmd; } and ${| cmd; }); each under an emptied environment
 too, so a team script one of those runs there goes unseen. Of a kill or a delete, not seen: one in
 a script file written by an earlier call or the Write tool, a package script (npm run, make),
 systemctl, launchctl, docker kill or docker rm, ssh's remote command, a single file's rm, git
@@ -1329,7 +1330,16 @@ def _plain_reader(text, reading, bodies, k, s):
 
 def decodes_sent(text):
     """The first base64 decoder the call runs whose output it sends on to what is no plain reader,
-    as (the decoder's words, where they go), or None. It reads the call's text, then each command
+    as (the decoder's words, where they go), or None: _sent's reading of the call's text as
+    written, else of the text with each backslash-newline dropped, as Bash drops it before it reads
+    a token, so an opener, a coproc or a function's parentheses a line continuation splits is read
+    too, and a comment ending in a backslash hides nothing from the first reading."""
+    joined = text.replace("\\\n", "")
+    return _sent(text) or (_sent(joined) if joined != text else None)
+
+
+def _sent(text):
+    """decodes_sent's reading of one text. It reads the text, then each command
     string the walk reads in it or in each code part call_commands walks, then those code parts (a
     heredoc's body a shell or a substitution reads among them). A pipeline segment one of whose commands,
     as the walk reads them (in a group, a compound command, a string it runs or a find -exec too),
