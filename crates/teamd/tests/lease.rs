@@ -169,7 +169,7 @@ impl Teamd {
             .expect("the fake reads")
         {
             RecordRead::Found { tip, .. } => Some(tip),
-            RecordRead::Absent | RecordRead::Unreachable(_) => None,
+            RecordRead::Absent | RecordRead::NoRemote | RecordRead::Unreachable(_) => None,
         }
     }
 
@@ -222,7 +222,7 @@ impl Teamd {
             .expect("the fake reads")
         {
             RecordRead::Found { tip, bytes } => Lease::parse(&tip, &bytes).expect("a lease"),
-            other @ (RecordRead::Absent | RecordRead::Unreachable(_)) => {
+            other @ (RecordRead::Absent | RecordRead::NoRemote | RecordRead::Unreachable(_)) => {
                 panic!("origin holds no lease: {other:?}")
             }
         }
@@ -547,9 +547,7 @@ fn a_take_with_accept_ledger_asks_for_the_count_then_takes_and_appends_ledger_ac
     );
     assert_eq!(teamd.appended(), Vec::new());
     assert_eq!(
-        client
-            .lease_take(&accept(Some("1")))
-            .expect("accepted"),
+        client.lease_take(&accept(Some("1"))).expect("accepted"),
         written("home-pc holds the lease, epoch 4, accepting the ledger at line 1")
     );
     assert_eq!(

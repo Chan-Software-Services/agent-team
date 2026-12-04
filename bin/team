@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# The agent team's client of teamd's API: its status, sessions, reports and MCP server
+# The agent team's client of teamd's API: its status, the lease, sessions, reports and MCP server
 #
 #   team status [--json]
+#   team lease status [--json] | check | renew | anchor --commit <sha>
+#   team lease take [--steal | --accept-ledger] | release [--commit <sha>]
 #   team <command> --help[=brief|full] [--json]
 #
 # A launcher: it runs team (crates/team-cli), TEAM_CLI when set (the tests' and CI's prebuilt

@@ -14,6 +14,7 @@ use team_vcs::types::{Record, RecordRead, RecordWrite};
 use crate::git::{BoundedGit, within};
 
 static SCRATCH: AtomicU64 = AtomicU64::new(0);
+const NO_SUCH_REMOTE: i32 = 2;
 
 pub fn read(
     git: &BoundedGit,
@@ -28,7 +29,13 @@ pub fn read(
     let tracking = format!("refs/remotes/{remote}/{ref_name}");
     let listed = match call.net("git ls-remote", &["ls-remote", remote, &branch])? {
         Ok(listed) => listed,
-        Err(why) => return Ok(RecordRead::Unreachable(why)),
+        Err(why) => {
+            let named = call.run(&["remote", "get-url", remote], Stdio::Null, Stdio::Null)?;
+            if named.is_some_and(|output| output.code == Some(NO_SUCH_REMOTE)) {
+                return Ok(RecordRead::NoRemote);
+            }
+            return Ok(RecordRead::Unreachable(why));
+        }
     };
     let Some(listed_tip) = listed.stdout.lines().find_map(|line| {
         let (tip, name) = line.split_once('\t')?;

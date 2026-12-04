@@ -7,8 +7,8 @@ use serde_json::{Map, Value, json};
 use team_model::contract::{CONTRACT, FieldType};
 use team_model::lifecycle::{
     Approval, Cause, CauseRow, DefaultRow, Effect, GENERATED, KindRow, LaunchRule, LifecycleState,
-    Phase, ResumeRule, Status, Stow, StowState, TABLE, TEAM_ABOUT, Table, legacy_cause, lifecycle_json,
-    park_cause,
+    Phase, ResumeRule, Status, Stow, StowState, TABLE, TEAM_ABOUT, Table, legacy_cause,
+    lifecycle_json, park_cause,
 };
 
 fn repo_file(path: &str) -> String {
@@ -1339,7 +1339,9 @@ fn the_team_tasks_lines_are_no_tasks_and_the_table_neither_checks_nor_folds_them
     let as_task = json!({"ts": "2026-11-01T00:00:00Z", "task": "T9", "event": "ledger-accepted"});
     assert_eq!(
         TABLE.problems(&LifecycleState::default(), &as_task),
-        ["T9 is not opened (no opened event), and it takes only thread and opened before its opened, not ledger-accepted"]
+        [
+            "T9 is not opened (no opened event), and it takes only thread and opened before its opened, not ledger-accepted"
+        ]
     );
     let ledger = concat!(
         r#"{"ts":"2026-11-01T00:00:00Z","task":"team","event":"ledger-accepted","machine":"m","epoch":2,"anchor":{"lines":3,"head":"a"},"ledger":{"lines":4,"head":"b"}}"#,

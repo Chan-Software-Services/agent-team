@@ -197,6 +197,10 @@ pub enum Reason {
         holder: String,
     },
     StealNoTerminal(String),
+    AcceptNoTerminal(String),
+    AssistantRefused(String),
+    LeaseUnconfirmed(String),
+    LeaseNoRemote(PathBuf),
     LeaseFenced {
         machine: String,
         why: String,
@@ -399,6 +403,10 @@ impl Reason {
             Reason::LeaseHeld { .. } => "lease_held",
             Reason::StealMistyped { .. } => "steal_mistyped",
             Reason::StealNoTerminal(..) => "steal_no_terminal",
+            Reason::AcceptNoTerminal(..) => "accept_no_terminal",
+            Reason::AssistantRefused(..) => "assistant_refused",
+            Reason::LeaseUnconfirmed(..) => "lease_unconfirmed",
+            Reason::LeaseNoRemote(..) => "lease_no_remote",
             Reason::LeaseFenced { .. } => "lease_fenced",
             Reason::LeaseReleased { .. } => "lease_released",
             Reason::LeaseHeldElsewhere { .. } => "lease_held_elsewhere",
@@ -754,6 +762,23 @@ impl fmt::Display for Reason {
             Reason::StealNoTerminal(tty) => write!(
                 formatter,
                 "no terminal to confirm the steal on ({tty}); steal only from your own terminal"
+            ),
+            Reason::AcceptNoTerminal(tty) => write!(
+                formatter,
+                "no terminal to confirm the ledger on ({tty}); accept it only from your own terminal"
+            ),
+            Reason::AssistantRefused(does) => write!(
+                formatter,
+                "an assistant session {does}: that is the coordinator's; send it your message"
+            ),
+            Reason::LeaseUnconfirmed(cause) => write!(
+                formatter,
+                "{cause}; showing the last known lease, unconfirmed"
+            ),
+            Reason::LeaseNoRemote(home) => write!(
+                formatter,
+                "the team home {} has no git remote origin, where the lease lives",
+                home.display()
             ),
             Reason::LeaseFenced { machine, why } => {
                 write!(formatter, "{machine} is {why}; team lease take clears it")
@@ -1420,6 +1445,22 @@ mod tests {
             (
                 Reason::StealNoTerminal("not a tty".to_owned()),
                 "no terminal to confirm the steal on (not a tty); steal only from your own terminal",
+            ),
+            (
+                Reason::AcceptNoTerminal("/dev/tty".to_owned()),
+                "no terminal to confirm the ledger on (/dev/tty); accept it only from your own terminal",
+            ),
+            (
+                Reason::AssistantRefused("runs no team lease take".to_owned()),
+                "an assistant session runs no team lease take: that is the coordinator's; send it your message",
+            ),
+            (
+                Reason::LeaseUnconfirmed("no teamd serves /h".to_owned()),
+                "no teamd serves /h; showing the last known lease, unconfirmed",
+            ),
+            (
+                Reason::LeaseNoRemote(PathBuf::from("/h")),
+                "the team home /h has no git remote origin, where the lease lives",
             ),
             (
                 Reason::LeaseFenced {

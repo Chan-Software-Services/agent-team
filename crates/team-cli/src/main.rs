@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod lease;
 mod mcp;
 mod report;
 mod sessions;
@@ -19,7 +20,7 @@ use team_platform::Platform;
 #[derive(Debug, Parser)]
 #[command(
     name = "team",
-    about = "The agent team's client of teamd's API: its status, sessions, reports and MCP server",
+    about = "The agent team's client of teamd's API: its status, the lease, sessions, reports and MCP server",
     disable_version_flag = true
 )]
 struct Command {
@@ -37,6 +38,11 @@ enum Group {
         #[arg(long, help = "Print one JSON object, the API's status answer")]
         json: bool,
     },
+    #[command(
+        subcommand,
+        about = "Hold the team on one machine at a time: the lease teamd serves"
+    )]
+    Lease(LeaseCommand),
     #[command(
         about = "Print the harness's sessions as teamd sees them",
         after_long_help = "Reads teamd's sessions answer.\nWrites nothing but stdout.\nRefuses when no teamd serves the team home, exiting 75.\nNot built yet: it exits 70 until a later release builds it."
@@ -58,6 +64,69 @@ enum Group {
         session: String,
         #[arg(long, value_name = "DIR", help = "The session's outbox directory")]
         outbox: PathBuf,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum LeaseCommand {
+    #[command(
+        about = "Print the lease, one \"field: value\" line each",
+        after_long_help = "Reads teamd's lease answer: the lease on origin's lease branch, with its anchor, stale, age_minutes, mine, lost, fenced, offline_since and confirmed.\nWrites nothing but stdout.\nWith GitHub unreachable it prints the last known lease marked unconfirmed and exits 75.\nWith no teamd answering it prints this machine's local records of the lease marked unconfirmed and exits 75."
+    )]
+    Status {
+        #[arg(long, help = "Print one JSON object, the API's lease")]
+        json: bool,
+    },
+    #[command(
+        about = "Say whether this machine holds the lease right now, confirmed against origin",
+        after_long_help = "Reads teamd's check answer.\nWrites nothing but stdout.\nExits 1 saying why not, naming the holder, and 75 when no teamd serves the team home or GitHub is unreachable."
+    )]
+    Check,
+    #[command(
+        about = "Take a released lease, or take again one this machine holds",
+        after_long_help = "Writes the lease through teamd: epoch + 1 when the holder changes.\nA lease another machine holds is refused, saying stale or fresh and its age.\nWith --steal it prints the lease on the controlling terminal, or the file TEAM_LEASE_TTY names, reads the holder's name typed there, and takes the lease with stolen_from; no terminal, no steal.\nWith --accept-ledger it prints the ledger's line count and head on that terminal, takes the lease only on that count typed, and teamd appends ledger-accepted.\nAn assistant session is refused.\nExits 1 refused, 75 when no teamd serves the team home, GitHub is unreachable or the lease kept moving."
+    )]
+    Take {
+        #[arg(
+            long,
+            conflicts_with = "accept_ledger",
+            help = "Steal the lease another machine holds, confirmed on your terminal"
+        )]
+        steal: bool,
+        #[arg(
+            long,
+            help = "Take the lease on a ledger that does not extend its anchor, confirmed on your terminal"
+        )]
+        accept_ledger: bool,
+    },
+    #[command(
+        about = "Renew the lease this machine holds",
+        after_long_help = "Writes a new renewed_at through teamd.\nOn a machine that lost the lease teamd fences it instead and this exits 1.\nAn assistant session is refused.\nExits 75 when no teamd serves the team home or GitHub is unreachable."
+    )]
+    Renew,
+    #[command(
+        about = "Release the lease this machine holds",
+        after_long_help = "Writes state released through teamd, with the anchor at --commit when given.\nA released lease is left as it is, exiting 0.\nAn assistant session is refused.\nExits 75 when no teamd serves the team home or GitHub is unreachable."
+    )]
+    Release {
+        #[arg(
+            long,
+            value_name = "SHA",
+            help = "The team home commit whose ledger the anchor records"
+        )]
+        commit: Option<String>,
+    },
+    #[command(
+        about = "Record the ledger's line count and head at a team home commit as the lease's anchor",
+        after_long_help = "Writes the anchor through teamd; the holder only.\nExits 1 refused, 75 when no teamd serves the team home or GitHub is unreachable."
+    )]
+    Anchor {
+        #[arg(
+            long,
+            value_name = "SHA",
+            help = "The team home commit whose ledger the anchor records"
+        )]
+        commit: String,
     },
 }
 
@@ -132,8 +201,45 @@ fn parse(arguments: &[OsString], stderr: &mut dyn Write) -> Result<Command, u8> 
         })
 }
 
-fn run(command: Command, os: &str, stdout: &mut dyn Write) -> Result<(), Error> {
+impl LeaseCommand {
+    fn verb(self) -> lease::Verb {
+        match self {
+            LeaseCommand::Status { json } => lease::Verb::Status { json },
+            LeaseCommand::Check => lease::Verb::Check,
+            LeaseCommand::Take {
+                steal,
+                accept_ledger,
+            } => lease::Verb::Take {
+                steal,
+                accept_ledger,
+            },
+            LeaseCommand::Renew => lease::Verb::Renew,
+            LeaseCommand::Release { commit } => lease::Verb::Release { commit },
+            LeaseCommand::Anchor { commit } => lease::Verb::Anchor { commit },
+        }
+    }
+}
+
+fn run(
+    command: Command,
+    os: &str,
+    env: &lease::Env,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> Result<(), Error> {
     match command.group {
+        Group::Lease(lease) => {
+            let verb = lease.verb();
+            if let Some(refused) = lease::refusal(&verb, env) {
+                return Err(refused);
+            }
+            lease::run(
+                platform(os)?.as_ref(),
+                env,
+                verb,
+                &mut lease::Out { stdout, stderr },
+            )
+        }
         Group::Status { json } => {
             let text = status::run(platform(os)?.as_ref(), json)?;
             stdout
@@ -161,7 +267,13 @@ fn main() -> ExitCode {
         Ok(command) => command,
         Err(code) => return exit(code),
     };
-    match run(command, std::env::consts::OS, &mut stdout) {
+    match run(
+        command,
+        std::env::consts::OS,
+        &lease::Env::from_process(),
+        &mut stdout,
+        &mut stderr,
+    ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             let _ignored = writeln!(stderr, "{error}");
@@ -182,7 +294,11 @@ mod tests {
     fn outcome(line: &[&str], os: &str) -> (Result<(), Error>, String) {
         let command = parse(&words(line), &mut Vec::new()).expect("the command line parses");
         let mut stdout = Vec::new();
-        let result = run(command, os, &mut stdout);
+        let env = lease::Env {
+            assistant: false,
+            tty: PathBuf::from("/nonexistent/tty"),
+        };
+        let result = run(command, os, &env, &mut stdout, &mut Vec::new());
         (result, String::from_utf8(stdout).expect("text"))
     }
 
@@ -208,6 +324,13 @@ mod tests {
             [
                 &["team"][..],
                 &["team", "status"],
+                &["team", "lease"],
+                &["team", "lease", "status"],
+                &["team", "lease", "check"],
+                &["team", "lease", "take"],
+                &["team", "lease", "renew"],
+                &["team", "lease", "release"],
+                &["team", "lease", "anchor"],
                 &["team", "sessions"],
                 &["team", "report"],
                 &["team", "report", "show"],
@@ -266,6 +389,11 @@ mod tests {
             &["team", "report", "show", "T1"],
             &["team", "mcp", "--task", "T1"],
             &["team", "help"],
+            &["team", "lease"],
+            &["team", "lease", "take", "--steal", "--accept-ledger"],
+            &["team", "lease", "anchor"],
+            &["team", "lease", "status", "--steal"],
+            &["team", "lease", "renew", "--json"],
         ] {
             let mut stderr = Vec::new();
             let code = parse(&words(line), &mut stderr).expect_err("malformed");

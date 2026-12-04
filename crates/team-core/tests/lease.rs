@@ -125,7 +125,7 @@ impl World {
             .expect("the fake reads")
         {
             RecordRead::Found { tip, .. } => Some(tip),
-            RecordRead::Absent | RecordRead::Unreachable(_) => None,
+            RecordRead::Absent | RecordRead::NoRemote | RecordRead::Unreachable(_) => None,
         }
     }
 
@@ -161,7 +161,7 @@ impl World {
             .expect("the fake reads")
         {
             RecordRead::Found { tip, bytes } => Lease::parse(&tip, &bytes).expect("a lease"),
-            other @ (RecordRead::Absent | RecordRead::Unreachable(_)) => {
+            other @ (RecordRead::Absent | RecordRead::NoRemote | RecordRead::Unreachable(_)) => {
                 panic!("origin holds no lease: {other:?}")
             }
         }
@@ -201,7 +201,7 @@ impl World {
             .expect("the fake reads")
         {
             RecordRead::Found { tip, .. } => Some(tip),
-            RecordRead::Absent | RecordRead::Unreachable(_) => None,
+            RecordRead::Absent | RecordRead::NoRemote | RecordRead::Unreachable(_) => None,
         };
         match self
             .vcs

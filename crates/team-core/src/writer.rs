@@ -12,7 +12,7 @@ use team_platform::Platform;
 use crate::ledger::{self, Appended, chained_line, one_object};
 use crate::replay::{self, Replay};
 
-pub const FENCE: &str = "fenced";
+pub use team_model::lease::FENCE;
 
 pub const THIS_MACHINE: &str = "this machine";
 

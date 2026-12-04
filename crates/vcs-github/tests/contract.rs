@@ -541,6 +541,19 @@ esac
     }
 
     #[test]
+    fn a_repository_without_the_remote_has_no_remote() {
+        let root = TempDir::new().expect("a temporary directory");
+        let vcs = adapter(root.path());
+        let repos = Repos::new();
+        let home = repos.home();
+        let _ = git_in(home, &["remote", "remove", "origin"]);
+        assert_eq!(
+            vcs.read_record(home, "origin", REF, FILE).ok(),
+            Some(RecordRead::NoRemote)
+        );
+    }
+
+    #[test]
     fn a_reason_never_holds_a_urls_credentials() {
         let root = TempDir::new().expect("a temporary directory");
         let git = root.path().join("git");

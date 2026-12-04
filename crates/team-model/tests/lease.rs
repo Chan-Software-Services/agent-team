@@ -16,9 +16,9 @@ use team_model::error::{Class, Error, Reason};
 use team_model::lease::{
     ANSWERS, ARCHIVES, ASSISTANT_POSTS, ASSISTANT_PUSHES, Act, Anchor, COORDINATOR_PUSHES, Call,
     Check, Event, FENCED_PUSHES, FenceInput, Fenced, Holding, Judged, Kind, Lease, LeaseView,
-    LocalLease, Offline, Outcome, POSTS, Probe, Reading, Role, Seen, State, Status, TABLE,
-    TTL_MINUTES, Time, Typed, Unread, Verdict, WAITS, accept_ledger, accept_ledger_prompt, anchor,
-    decide, fence_verdict, observe, release, renew, steal, steal_prompt, table_row, take,
+    LocalLease, LocalRecords, Offline, Outcome, POSTS, Probe, Reading, Role, Seen, State, Status,
+    TABLE, TTL_MINUTES, Time, Typed, Unread, Verdict, WAITS, accept_ledger, accept_ledger_prompt,
+    anchor, decide, fence_verdict, observe, release, renew, steal, steal_prompt, table_row, take,
 };
 
 const ME: &str = "box";
@@ -352,6 +352,52 @@ fn the_view_is_status_s_json() {
             "fenced": minutes_ago(2), "offline_since": minutes_ago(1), "confirmed": true
         })
     );
+}
+
+#[test]
+fn the_local_records_give_the_last_known_lease_unconfirmed() {
+    let probe = Probe {
+        checked_at: minutes_ago(3),
+        reachable: true,
+        tip: Some(COMMIT.to_owned()),
+        lease: Some(held(OTHER, 5, 90)),
+    };
+    let records = LocalRecords {
+        record: Some(serde_json::to_vec(&record(ME, 4, State::Held)).expect("serializes")),
+        probe: Some(serde_json::to_vec(&probe).expect("serializes")),
+        fenced: Some((
+            serde_json::to_vec(&fenced_at(5)).expect("serializes"),
+            now(),
+        )),
+        offline: Some((b"{}".to_vec(), time("2026-12-04T11:59:00Z"))),
+    };
+    let mut expected_seen = seen(held(OTHER, 5, 90), Some(record(ME, 4, State::Held)));
+    expected_seen.fenced = Some(fenced_at(5));
+    let offline = Offline {
+        since: minutes_ago(1),
+    };
+    assert_eq!(
+        records.last_known(ME, now()),
+        LeaseView::of(&expected_seen, Some(&offline), false)
+    );
+    assert_eq!(
+        records.seen(ME, now(), held(ME, 6, 1)),
+        Seen {
+            lease: held(ME, 6, 1),
+            ..expected_seen
+        }
+    );
+    assert_eq!(records.offline(), Some(offline));
+    for probe in [None, Some(b"{".to_vec())] {
+        let bare = LocalRecords {
+            probe,
+            ..LocalRecords::default()
+        };
+        assert_eq!(
+            bare.last_known(ME, now()),
+            LeaseView::of(&seen(Lease::released(), None), None, false)
+        );
+    }
 }
 
 #[test]

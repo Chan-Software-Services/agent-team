@@ -10,6 +10,11 @@ use crate::error::{Class, Error, Reason};
 pub const TTL_MINUTES: u64 = 60;
 pub const PROBE_FRESH_SECONDS: i64 = 180;
 pub const NO_NAME: &str = "this machine";
+pub const LOCK: &str = "lease.lock";
+pub const RECORD: &str = "lease.json";
+pub const PROBE: &str = "probe.json";
+pub const OFFLINE: &str = "offline";
+pub const FENCE: &str = "fenced";
 
 const DAY: i64 = 86_400;
 
@@ -467,6 +472,56 @@ impl LeaseView {
             offline_since: offline.map(|offline| offline.since.clone()),
             confirmed,
         }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LocalRecords {
+    pub record: Option<Vec<u8>>,
+    pub probe: Option<Vec<u8>>,
+    pub fenced: Option<(Vec<u8>, Time)>,
+    pub offline: Option<(Vec<u8>, Time)>,
+}
+
+impl LocalRecords {
+    #[must_use]
+    pub fn seen(&self, machine: &str, now: Time, lease: Lease) -> Seen {
+        Seen {
+            machine: machine.to_owned(),
+            now,
+            lease,
+            written: Reading::<LocalLease>::of(self.record.as_deref())
+                .read()
+                .cloned(),
+            fenced: self
+                .fenced
+                .as_ref()
+                .map(|(bytes, mtime)| Fenced::read(bytes, *mtime)),
+        }
+    }
+
+    #[must_use]
+    pub fn offline(&self) -> Option<Offline> {
+        self.offline
+            .as_ref()
+            .map(|(bytes, mtime)| Offline::read(bytes, *mtime))
+    }
+
+    #[must_use]
+    pub fn last_known_lease(&self) -> Option<Lease> {
+        Reading::<Probe>::of(self.probe.as_deref())
+            .read()
+            .and_then(|probe| probe.lease.clone())
+    }
+
+    #[must_use]
+    pub fn last_known(&self, machine: &str, now: Time) -> LeaseView {
+        let lease = self.last_known_lease().unwrap_or_else(Lease::released);
+        LeaseView::of(
+            &self.seen(machine, now, lease),
+            self.offline().as_ref(),
+            false,
+        )
     }
 }
 
@@ -1540,14 +1595,14 @@ impl FenceInput<'_> {
         }
         if *self.record == Reading::Unreadable {
             return Err(Block::Unread(Unread::RecordUnreadable(
-                self.state_dir.join("lease.json"),
+                self.state_dir.join(RECORD),
             )));
         }
         Ok(())
     }
 
     fn probed(&self) -> Result<Option<&Lease>, Block> {
-        let path = self.state_dir.join("probe.json");
+        let path = self.state_dir.join(PROBE);
         let probe = match self.probe {
             Reading::Absent => return Err(Block::Unread(Unread::ProbeAbsent(path))),
             Reading::Unreadable => return Err(Block::Unread(Unread::ProbeUnreadable(path))),

@@ -3,13 +3,13 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use team_api::wire::{
-    ErrorEnvelope, LeaseAnchor, LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseOutcome,
-    LeaseReleaseRequest, LeaseState, LeaseStatus, LeaseStatusAnswer, LeaseTakeRequest,
+    ErrorEnvelope, LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseOutcome,
+    LeaseReleaseRequest, LeaseStatus, LeaseStatusAnswer, LeaseTakeRequest,
 };
 use team_core::lease::{Done, Leases, Place, Ports, Shown};
 use team_model::error::{Error, Reason};
 use team_model::ids::TaskId;
-use team_model::lease::{Accepted, Anchor, LeaseView, State, Typed};
+use team_model::lease::{Accepted, Anchor, Typed};
 
 pub const ACCEPTED_KIND: &str = "ledger-accepted";
 pub const WRITER: &str = "teamd";
@@ -177,37 +177,10 @@ fn steal_holder(prompt: &str) -> Option<String> {
 
 fn status_answer(shown: &Shown) -> LeaseStatusAnswer {
     LeaseStatusAnswer {
-        lease: lease_status(&shown.view),
+        lease: LeaseStatus::of(&shown.view),
         unconfirmed: shown
             .unconfirmed
             .as_ref()
             .map(|error| ErrorEnvelope::from(error).error),
-    }
-}
-
-fn lease_status(view: &LeaseView) -> LeaseStatus {
-    let lease = &view.lease;
-    LeaseStatus {
-        holder: lease.holder.clone(),
-        epoch: lease.epoch,
-        state: match lease.state {
-            State::Held => LeaseState::Held,
-            State::Released => LeaseState::Released,
-        },
-        taken_at: lease.taken_at.clone(),
-        renewed_at: lease.renewed_at.clone(),
-        ttl_minutes: lease.ttl_minutes,
-        stolen_from: lease.stolen_from.clone(),
-        anchor: lease.anchor.as_ref().map(|anchor| LeaseAnchor {
-            lines: anchor.lines,
-            head: anchor.head.clone(),
-        }),
-        stale: view.stale,
-        age_minutes: view.age_minutes,
-        mine: view.mine,
-        lost: view.lost,
-        fenced: view.fenced.clone(),
-        offline_since: view.offline_since.clone(),
-        confirmed: view.confirmed,
     }
 }

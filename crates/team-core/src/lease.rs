@@ -9,8 +9,8 @@ use team_harness::harness::Harness;
 use team_harness::listing::SessionListing;
 use team_model::error::{Error, FileAction, Reason};
 use team_model::lease::{
-    self as model, Accepted, Fenced, Lease, LeaseView, LocalLease, Offline, Outcome, Probe,
-    Reading, Seen, Time, Typed,
+    self as model, Accepted, Fenced, Lease, LeaseView, LocalLease, LocalRecords, Offline, Outcome,
+    Probe, Reading, Seen, Time, Typed,
 };
 use team_platform::files::unavailable;
 use team_platform::{Platform, ProcessSpec, Stdio};
@@ -20,10 +20,7 @@ use team_vcs::vcs::Vcs;
 use crate::ledger::LEDGER;
 use crate::writer::FENCE;
 
-pub const LOCK: &str = "lease.lock";
-pub const RECORD: &str = "lease.json";
-pub const PROBE: &str = "probe.json";
-pub const OFFLINE: &str = "offline";
+pub use team_model::lease::{LOCK, OFFLINE, PROBE, RECORD};
 pub const REMOTE: &str = "origin";
 pub const BRANCH: &str = "lease";
 pub const LOCK_WAIT: Duration = Duration::from_secs(120);
@@ -262,6 +259,11 @@ impl<'a> Leases<'a> {
                 })?;
                 return Ok(Read::Unreachable(reason));
             }
+            RecordRead::NoRemote => {
+                return Err(Error::refused(Reason::LeaseNoRemote(
+                    self.place.home.clone(),
+                )));
+            }
             RecordRead::Absent => (String::new(), Lease::released()),
             RecordRead::Found { tip, bytes } => match Lease::parse(&tip, &bytes) {
                 Ok(lease) => (tip, lease),
@@ -313,35 +315,30 @@ impl<'a> Leases<'a> {
         remove(&self.state(FENCE))
     }
 
-    fn seen(&self, lease: Lease) -> Result<Seen, Error> {
+    fn records(&self) -> Result<LocalRecords, Error> {
         let now = self.now();
-        let written =
-            Reading::<LocalLease>::of(self.ports.platform.read(&self.state(RECORD))?.as_deref())
-                .read()
-                .cloned();
-        let path = self.state(FENCE);
-        let fenced = self
-            .ports
-            .platform
-            .read(&path)?
-            .map(|bytes| Fenced::read(&bytes, modified(&path).unwrap_or(now)));
-        Ok(Seen {
-            machine: self.place.machine.clone(),
-            now,
-            lease,
-            written,
-            fenced,
+        let stamped = |name: &str| -> Result<Option<(Vec<u8>, Time)>, Error> {
+            let path = self.state(name);
+            Ok(self
+                .ports
+                .platform
+                .read(&path)?
+                .map(|bytes| (bytes, modified(&path).unwrap_or(now))))
+        };
+        Ok(LocalRecords {
+            record: self.ports.platform.read(&self.state(RECORD))?,
+            probe: self.ports.platform.read(&self.state(PROBE))?,
+            fenced: stamped(FENCE)?,
+            offline: stamped(OFFLINE)?,
         })
     }
 
+    fn seen(&self, lease: Lease) -> Result<Seen, Error> {
+        Ok(self.records()?.seen(&self.place.machine, self.now(), lease))
+    }
+
     fn offline(&self) -> Result<Option<Offline>, Error> {
-        let path = self.state(OFFLINE);
-        let now = self.now();
-        Ok(self
-            .ports
-            .platform
-            .read(&path)?
-            .map(|bytes| Offline::read(&bytes, modified(&path).unwrap_or(now))))
+        Ok(self.records()?.offline())
     }
 
     fn last_probe(&self) -> Result<Option<Probe>, Error> {
@@ -353,7 +350,7 @@ impl<'a> Leases<'a> {
     }
 
     fn last_known(&self) -> Result<Option<Lease>, Error> {
-        Ok(self.last_probe()?.and_then(|probe| probe.lease))
+        Ok(self.records()?.last_known_lease())
     }
 
     fn write_probe(&self, probe: &Probe) -> Result<(), Error> {

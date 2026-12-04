@@ -47,6 +47,7 @@ pub struct Login {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RecordRead {
     Unreachable(String),
+    NoRemote,
     Absent,
     Found { tip: String, bytes: Vec<u8> },
 }

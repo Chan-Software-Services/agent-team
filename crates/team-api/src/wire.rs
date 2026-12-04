@@ -5,6 +5,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use team_model::chain::sha256_hex;
 use team_model::error::{Class, Error, FileAction, Reason};
+use team_model::lease::{LeaseView, State};
 
 pub const API_VERSION: u32 = 1;
 
@@ -110,6 +111,36 @@ pub struct LeaseStatus {
     pub fenced: Option<String>,
     pub offline_since: Option<String>,
     pub confirmed: bool,
+}
+
+impl LeaseStatus {
+    #[must_use]
+    pub fn of(view: &LeaseView) -> Self {
+        let lease = &view.lease;
+        LeaseStatus {
+            holder: lease.holder.clone(),
+            epoch: lease.epoch,
+            state: match lease.state {
+                State::Held => LeaseState::Held,
+                State::Released => LeaseState::Released,
+            },
+            taken_at: lease.taken_at.clone(),
+            renewed_at: lease.renewed_at.clone(),
+            ttl_minutes: lease.ttl_minutes,
+            stolen_from: lease.stolen_from.clone(),
+            anchor: lease.anchor.as_ref().map(|anchor| LeaseAnchor {
+                lines: anchor.lines,
+                head: anchor.head.clone(),
+            }),
+            stale: view.stale,
+            age_minutes: view.age_minutes,
+            mine: view.mine,
+            lost: view.lost,
+            fenced: view.fenced.clone(),
+            offline_since: view.offline_since.clone(),
+            confirmed: view.confirmed,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
