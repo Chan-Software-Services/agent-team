@@ -247,6 +247,77 @@ $forty
     (cut at 40 lines; read the rest in the review)"
 }
 
+@test "a note's number may be bold, as **<n>.**, **<n>**. or **<n>. with the bold running on, after a heading marker too, and each such item ends the block before it" {
+  {
+    echo '**3.** `bin/a:1`: **note**, the dot inside the bold.'
+    echo 'its line'
+    echo '**4**. **note**: the dot after the bold.'
+    echo 'its line'
+    echo '**5. `note`, the bold runs on.** The rest.'
+    echo 'its line'
+    echo '### **6.** note: under a heading.'
+    echo '## **7. note: a bold heading**'
+    echo '9. note: ends at each bold form.'
+    echo '**10.** not of note 9.'
+    echo '11. note: the next.'
+    echo '**12**. not of note 11.'
+    echo '13. note: and the third.'
+    echo '**14. not of note 13.**'
+    echo '- **15.** note: a list item starts nothing.'
+    echo '**15** note: no dot, no item.'
+    echo '**15.**note: no space, no item.'
+    echo '**115.** note: another number.'
+    echo '15. note: the fifteenth.'
+    echo '**bold** and **2026.**, in a line of its own, are part of it'
+  } >"$review"
+  reviewed T7 "$at" pass "$head" '{"change": [3, 4, 5, 6, 7, 9, 11, 13, 15]}'
+  run_bin -0 team-queue notes T7 proj "$at" "$review"
+  assert_equal "$(section "$head" | sed -n '5,$p')" '- Note 3 (change): `bin/a:1`: **note**, the dot inside the bold.
+    its line
+- Note 4 (change): **note**: the dot after the bold.
+    its line
+- Note 5 (change): **`note`, the bold runs on.** The rest.
+    its line
+- Note 6 (change): note: under a heading.
+- Note 7 (change): **note: a bold heading**
+- Note 9 (change): note: ends at each bold form.
+- Note 11 (change): note: the next.
+- Note 13 (change): note: and the third.
+- Note 15 (change): note: the fifteenth.
+    **bold** and **2026.**, in a line of its own, are part of it'
+}
+
+@test "a review that numbers every finding in bold has its notes queued with their text, a design note too" {
+  cat >"$review" <<'MD'
+# Review of T7
+
+## Standards
+
+**3.** `docs/a.md:22` and the header of `bin/a` (lines 1-5): **note**, scope **change**.
+The header says less than the code does.
+
+**4.** `bin/a:30`: **fix**, scope **change**.
+Not a note.
+
+**5.** `bin/b:45`, the second reader of the list: **note: design**, scope **change**.
+Two readers each keep the list.
+
+## Spec
+
+**8.** `bin/c:85`: **note**, scope **before**.
+Old code.
+MD
+  reviewed T7 "$at" pass "$head" '{"change": [3, 5], "before": [8], "design": [5]}'
+  run_bin -0 team-queue notes T7 proj "$at" "$review"
+  assert_equal "$output" "recorded notes 3, 5 and 8 of T7's review of abcdef12 in tasks/queued/proj-t7-review-notes.md"
+  assert_equal "$(section "$head" | sed -n '5,$p')" '- Note 3 (change): `docs/a.md:22` and the header of `bin/a` (lines 1-5): **note**, scope **change**.
+    The header says less than the code does.
+- Note 5 (change, design): `bin/b:45`, the second reader of the list: **note: design**, scope **change**.
+    Two readers each keep the list.
+- Note 8 (before): `bin/c:85`: **note**, scope **before**.
+    Old code.'
+}
+
 @test "a note with no line of it, a file of - and a file that cannot be read give entries saying so, and the section is still written" {
   printf '3. note: found.\n4. a finding with no such word.\n' >"$review"
   reviewed T7 "$at" pass "$head" '{"change": [3, 4], "before": [5]}'

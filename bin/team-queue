@@ -126,11 +126,13 @@
 # project's task directory, then for each number "- Note <n> (<change or before>): <the note's
 # first line, less its number and heading marker>" and the rest of its block, indented by four
 # spaces, a design note (one the review's design lists) marked in its scope, here and below, as
-# "- Note <n> (<change or before>, design): <the note's first line ...>". A note's block starts at
-# the findings file's first line "<n>. ", after one to six # and spaces or none, that holds the
-# word note in any case, and runs to the line before the next heading (a line starting #) or
-# numbered item at the line's start, its trailing blank lines dropped, and is kept to 40 lines, a
-# longer one followed by "(cut at 40 lines; read the rest in the review)". A number with no such line, every number for a
+# "- Note <n> (<change or before>, design): <the note's first line ...>". A numbered item is a line
+# starting "<n>. ", "**<n>.** ", "**<n>**. " or "**<n>. " (bold that runs on past the number, whose
+# "**" the entry's first line keeps). A note's block starts at the findings file's first line that
+# is item <n>, after one to six # and spaces or none, and holds the word note in any case, and runs
+# to the line before the next heading (a line starting #) or numbered item at the line's start, its
+# trailing blank lines dropped, and is kept to 40 lines, a longer one followed by
+# "(cut at 40 lines; read the rest in the review)". A number with no such line, every number for a
 # file of - or one that cannot be read, has the entry
 # "- Note <n> (<scope>): not found in <file>; read it in the review there", and is also printed as
 # "note <n> of T<n>'s review of <head8> was not found in <file>: its entry says so". A review is
@@ -518,19 +520,24 @@ note_entries() {
         split(pairs[i], pair, ":")
         number[i] = pair[1]; scope[i] = pair[2] (pair[3] == "design" ? ", design" : ""); asked[pair[1]] = 1
       }
+      # How a numbered item starts: "**<n>**. ", "**<n>.** ", "**<n>. " or "<n>. ".
+      numbered = "([*][*][0-9]+[*][*][.]|[*][*][0-9]+[.][*][*]|([*][*])?[0-9]+[.]) "
     }
     { sub(/\r$/, "") }
-    /^#/ || /^[0-9]+\. / { open = "" }
-    match($0, /^(#+ +)?[0-9]+\. /) {
-      n = substr($0, 1, RLENGTH)
+    /^#/ || $0 ~ ("^" numbered) { open = "" }
+    match($0, "^(#+ +)?" numbered) {
+      marker = substr($0, 1, RLENGTH)
+      first = substr($0, RLENGTH + 1)
       hashes = 0
-      if (match(n, /^#+/)) hashes = RLENGTH
-      sub(/^(#+ +)?/, "", n)
-      sub(/\. $/, "", n)
+      if (match(marker, /^#+/)) hashes = RLENGTH
+      sub(/^(#+ +)?/, "", marker)
+      n = marker
+      gsub(/[^0-9]/, "", n)
       if (hashes <= 6 && (n in asked) && !(n in lines) && tolower($0) ~ /(^|[^a-z0-9_])note([^a-z0-9_]|$)/) {
         open = n
-        first = $0
-        sub(/^(#+ +)?[0-9]+\. +/, "", first)
+        sub(/^ +/, "", first)
+        # Bold that opens before the number and runs on keeps its opening mark.
+        if (marker ~ /^[*][*][0-9]+[.] $/) first = "**" first
         block[n, ++lines[n]] = first
         next
       }
