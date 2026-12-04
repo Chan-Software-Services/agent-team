@@ -9,7 +9,7 @@ The high-level plan: `{{plan}}`.
 ## Read, in this order
 
 1. First, the facts of this review's window, in both forms: `{{team_bin}}/lib/architecture digest {{task}}` and `{{team_bin}}/lib/architecture digest {{task}} --json`.
-   It reads the team home's live ledger and queue and this checkout's history, port map and ADRs: the four numbers against their baselines, the hot spots, the review notes and redesign items waiting on this review's triage, the design pauses, the merged PRs, the ADRs, the guard family's commits and the previous review.
+   It reads the team home's live ledger and queue and the history, port map and ADRs of the team's code checkout, the one `{{team_bin}}` is in, not your worktree: the four numbers against their baselines, the hot spots, the review notes and redesign items waiting on this review's triage, the design pauses, the merged PRs, the ADRs, the guard family's commits and the previous review.
 2. The previous review, when the digest names one (`previous`): its report, `{{team_home}}/tasks/T<m>/scratch/report.md`, and Daniel's answer to it, T<m>'s `answered` event with `id` `architecture` in `{{team_home}}/ledger.jsonl`.
    A candidate Daniel rejected there is not proposed again unless there is new evidence, which you name.
 3. The design as written, in your worktree: `CONTEXT.md`, the glossary whose words every candidate uses; `docs/adr/`, the decisions a candidate does not reopen without cause; and `docs/rust-core.md`, the port's principles, steps and port map.

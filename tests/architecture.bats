@@ -2,8 +2,9 @@
 # shellcheck disable=SC2153 # TEAM_HOME is the sandbox's (helpers/common.bash)
 # bin/lib/architecture: when the weekly architecture review is due, from the ledger and the steps
 # table of its own checkout's docs/rust-core.md, and the digest of a review's window, from the
-# ledger, the queue, that checkout's ADRs and port map, and its git history. Each test runs a copy
-# of bin/ whose checkout holds a fixture doc, so the real doc's steps never decide one.
+# ledger, the queue, that checkout's ADRs and port map, and its git history. Each test but the
+# last runs a copy of bin/ whose checkout holds a fixture doc, so the real doc's steps decide none
+# of them; the last runs the real checkout.
 
 load helpers/common
 
