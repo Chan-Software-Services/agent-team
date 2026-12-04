@@ -9,8 +9,9 @@
 #        team-open --task T<n> --ticket <NN>
 #   project  a project in projects.toml (team-project --list)
 #   path     feature | bug | small | research | retro | architecture | topic (retro marks a retro
-#            task for team-retro; architecture marks an architecture review task, which starts in
-#            planning; topic is a topic session's task, which team-topic open opens, below)
+#            task for team-retro; architecture marks an architecture review task for
+#            bin/lib/architecture, which starts in planning; topic is a topic session's task, which
+#            team-topic open opens, below)
 #   type     the branch prefix: feat | fix | docs | chore | build | ci | test | refactor | perf | research
 #   slug     lower-case kebab case, at most 40 characters; the branch is <type>/T<n>-<slug>
 # Without --task, claims the next task number by creating tasks/T<n>/. With --task, opens that

@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Tell when the next architecture review of agent-team's design is due.
+#
+# Usage: architecture status [--json]
+# An architecture review is a task opened with the path architecture (team-open). One closed with
+# no launch was opened by mistake and never ran, so it is not the last review. Its schedule is the
+# latest architecture-schedule across the ledger (team-log); every_hours 0 stops the reviews, the
+# Rust steps' included. A Rust step lands when its row of the steps table of docs/rust-core.md, read
+# from this script's own code checkout, names its task in the Done by column (T<n>) and that task
+# has a closed in the ledger. Reads only ledger.jsonl, skipping lines that are not JSON, and that
+# doc, and writes nothing.
+# status: whether reviews are scheduled, the last review that ran, the steps landed since its
+# opening (every landed step when no review ran), and when the next is due: every_hours after the
+# later of that review's opening and the latest architecture-schedule. It is running while an
+# architecture task is open, and due when scheduled, none is running, and that time is past
+# (weekly) or a step landed since (step <n> (T<m>)). A doc it cannot read, or whose steps markers
+# or Done by column are missing, gives no steps and a "steps_error: <why>" line after the status
+# line, and the weekly reason still decides. With --json (schema team-architecture-status/1):
+# schedule ({every_hours, since, discord_message, task}, or null when not scheduled), last ({task,
+# opened, status} or null), running (T<n> or null), steps (each {step, task, closed}),
+# steps_error (null or why), next (or null), due, reasons (while due) and since (the earliest
+# time a reason holds from, or null when not due). Exit 0 whenever the ledger reads.
+# team-sweep reports the same rule as its architecture-due finding.
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/team.sh" "$@"
+
+usage="usage: architecture status [--json]"
+[[ $# -ge 1 && $1 == status ]] || usage_error "$usage"
+shift
+json=''
+for arg in "$@"; do
+  if [[ $arg == --json && -z $json ]]; then
+    json=1
+  else
+    usage_error "$usage"
+  fi
+done
+
+ledger=$TEAM_HOME/ledger.jsonl
+[[ -e $ledger ]] || ledger=/dev/null
+
+result=$(ledger_jq --include architecture 'ledger_events | architecture_status(architecture_steps($rows))' -nRc \
+  --arg rows "$(rust_core_steps)" "$ledger")
+
+if [[ -n $json ]]; then
+  jq . <<<"$result"
+else
+  ledger_jq --include architecture architecture_status_text -r <<<"$result"
+fi

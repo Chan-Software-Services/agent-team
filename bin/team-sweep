@@ -4,8 +4,9 @@
 # hand-offs.
 #
 # Usage: team-sweep [--json | --wait]
-# Reads only ledger.jsonl, claude agents --json, team-capacity plan --json (from the stored
-# readings), team-timers health --json (the health view, from the heartbeat's health record, the
+# Reads only ledger.jsonl, the steps table of this checkout's docs/rust-core.md, claude agents
+# --json, team-capacity plan --json (from the stored readings), team-timers health --json (the
+# health view, from the heartbeat's health record, the
 # lease record and the fence file, asked for at most 10 s, and only on a machine with a team
 # name), the registry and bin/lib/review-app while an open task awaits merge with its plan approved
 # (which projects are the team's own and whether the reviewer App is on, for merge-due, below),
@@ -251,7 +252,14 @@
 #                  team-retro status computes it (retros scheduled, no retro task open, the due
 #                  time past): "retro due since <time> (every <n>h, last retro <T<n> or none>):
 #                  run the retro skill"
-#   checkpoint-stale  after retro-due, with task and session null: the health view's alerting
+#   architecture-due  after retro-due, with task and session null: an architecture review is
+#                  due, as bin/lib/architecture status computes it (reviews scheduled, none open,
+#                  the weekly time past or a Rust step landed since the last review, by the Done
+#                  by column of docs/rust-core.md's steps table, read by one awk from this
+#                  checkout): "architecture review due since <time> (<reasons>, every <n>h, last
+#                  review <T<n> or none>): run the architecture-review skill", the reasons weekly
+#                  and step <n> (T<m>), joined by ", "
+#   checkpoint-stale  after architecture-due, with task and session null: the health view's alerting
 #                  problems whose sweep kind it is (checkpoint: failing two runs in a row or no
 #                  good checkpoint for 15 minutes; heartbeat: no run for 15 minutes), in one
 #                  finding: "checkpoint: <the problem's plain text>; next: fix what it names
@@ -525,7 +533,7 @@ own_registry() {
 look() {
   local sessions plan activity plan_file health plan_pid health_pid activity_pid queue current
   local due handoffs queue_pid='' current_pid='' due_pid='' handoffs_pid='' found queued landing rc=0
-  local own='{"projects": [], "app": null}' own_read=false
+  local own='{"projects": [], "app": null}' own_read=false steps
   sessions=$(LIVE_SESSIONS='' && live_sessions && printf '%s' "$LIVE_SESSIONS") || return 1
   run_file plan_file plan
   printf '%s\n' "$sessions" >"$plan_file.sessions"
@@ -584,18 +592,22 @@ look() {
   if ((rc <= 1)); then
     rc=0
     landing=$(merge_locks_held)
-    # One compile of ledger.jq holds the sweep and the views' findings. It reads the registry only
+    # The steps table of docs/rust-core.md, by one awk, for the architecture-due finding.
+    steps=$(rust_core_steps)
+    # One compile of ledger.jq, with architecture.jq, holds the sweep and the views' findings, the
+    # architecture-due finding among them. It reads the registry only
     # when an open task awaits merge with its plan approved: until $own is read, the program says
     # "own-needed" for such a ledger, and runs again with the registry's projects.
     while :; do
-      found=$(ledger_jq 'ledger_events
+      found=$(ledger_jq --include architecture 'ledger_events
           | if $own_read == false and default_may_hold then "own-needed"
-            else sweep($sessions; $plan; $activity; $own; $health; $self; $landing; [queued_logged($queued)])
+            else sweep($sessions; $plan; $activity; $own; $health; $self; $landing; [queued_logged($queued)];
+                [architecture_status(architecture_steps($steps)) | architecture_due_finding])
               + sweep_views($queue; $current; $due; $handoffs; $at | if . == "" then now else fromdate end) end' -nRc \
         --argjson sessions "$sessions" --argjson plan "$plan" --argjson activity "$activity" --argjson own "$own" \
         --argjson own_read "$own_read" --argjson health "$health" --arg self "${CLAUDE_CODE_SESSION_ID:-}" \
         --argjson landing "$landing" --argjson queue "$queue" --argjson current "$current" --argjson due "$due" \
-        --argjson handoffs "$handoffs" --arg at "$SWEEP_NOW" \
+        --argjson handoffs "$handoffs" --arg at "$SWEEP_NOW" --arg steps "$steps" \
         --rawfile queued <(printf '%s\n' "$queued") "$ledger") || rc=$?
       [[ $found == '"own-needed"' ]] || break
       own=$(TMPDIR=$run_tmp own_registry)

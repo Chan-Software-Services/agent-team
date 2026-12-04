@@ -2447,12 +2447,14 @@ def assistant_twin_lines($self):
 # is what it names, then the stray sessions (named like a team worker
 # whose task is closed or not in the ledger, never the load check's T0, whose session the
 # coordinator waits on for up to 30 minutes), in task number order; then the coordinator-twin,
-# assistant-twin, activity, level, retro-due and health findings. $own is own_projects' {projects,
+# assistant-twin, activity, level, retro-due, architecture-due and health findings. $own is own_projects' {projects,
 # listed, app}, or null, as merge_due_finding takes it, $health the health view, as
 # health_findings takes it, $self the sweep's own session id, as coordinator_twin_findings takes it,
 # $landing the tasks whose merge lock a process holds, as merge_due_finding takes it, and $queued
-# the queued events logged before those locks were read, as queue_wait_findings takes them.
-def sweep($sessions; $plan; $activity; $own; $health; $self; $landing; $queued):
+# the queued events logged before those locks were read, as queue_wait_findings takes them, and
+# $architecture the architecture-due findings, worked out by the caller from bin/lib/architecture.jq,
+# which includes this module and so cannot be included by it.
+def sweep($sessions; $plan; $activity; $own; $health; $self; $landing; $queued; $architecture):
   . as $events
   | by_task as $tasks
   | default_events as $withdrawals
@@ -2477,6 +2479,7 @@ def sweep($sessions; $plan; $activity; $own; $health; $self; $landing; $queued):
     + [$activity | activity_finding]
     + [$plan | level_findings]
     + [$events | retro_status | retro_due_finding]
+    + $architecture
     + [$health | health_findings];
 
 # The findings team-sweep adds after sweep's, from the views it reads beside the ledger: team-queue
