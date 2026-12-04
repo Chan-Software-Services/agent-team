@@ -590,31 +590,14 @@ proj_moved() {
   pr_field '.body = "Changes.\r\n\r\n## Before the merge word\r\n\r\n- [x] done step\r\n- [ ] open step one\r\n- [ ] open step two\r\n"'
   refused "PR #5's body has steps before the merge word not done: - [ ] open step one; when each is done, tick it in the body and run team-merge again"
   [[ $stderr != *"open step two"* ]]
-  # A deeper heading, and a comment line in a fenced block, leave the section open.
-  pr_field '.body = "## Before the merge word\n### Daniel\n- [x] done step\n```bash\n# the check\n```\n- [ ] open step\n"'
-  refused "PR #5's body has steps before the merge word not done: - [ ] open step; when each is done, tick it in the body and run team-merge again"
-  # A fence ends only at its own mark, so the other mark inside it is the block's text.
-  pr_field '.body = "## Before the merge word\n~~~\n```\n# the check\n```\n~~~\n```\n~~~\n# the check\n```\n- [ ] open step\n"'
-  refused "PR #5's body has steps before the merge word not done: - [ ] open step; when each is done, tick it in the body and run team-merge again"
   local body
-  # In the section, a shorter run, or one with text after it, closes no fence, so a # line stays code.
+  # The section runs to the end of the body and no Markdown is read, so a later heading, an HTML
+  # comment or fenced blocks after the heading hide no box.
   for body in \
-    '````markdown\n```\n# the check\n````\n' \
-    '```\n```bash\n# the check\n```\n'; do
+    '## Notes\n' \
+    '<!--\n## an old note\n-->\n' \
+    '- ```\n  cmd\n  ```\n\n```\n# the check\n```\n'; do
     pr_field ".body = \"## Before the merge word\\n${body}- [ ] open step\\n\""
-    refused "PR #5's body has steps before the merge word not done: - [ ] open step; when each is done, tick it in the body and run team-merge again"
-  done
-  # No earlier text hides the heading, whatever block it opens or leaves open.
-  for body in \
-    '````markdown\n```\n````\n' \
-    '```\ncode\n````\n' \
-    '```\n```bash\ncode\n```\n' \
-    'Text.\n\n    ```\n\n' \
-    '- ```\n  code\n  ```\n\n' \
-    '- item\n\n  ```\n  code\n\n' \
-    '<!--\n```\n-->\n\n' \
-    '```\n## Before the merge word\n```\n'; do
-    pr_field ".body = \"${body}## Before the merge word\\n\`\`\`\\n# the check\\n\`\`\`\\n- [ ] open step\\n\""
     refused "PR #5's body has steps before the merge word not done: - [ ] open step; when each is done, tick it in the body and run team-merge again"
   done
   # So a body that only quotes the heading and a box is refused too.
@@ -627,11 +610,8 @@ proj_moved() {
   for body in \
     'null' \
     '""' \
-    '"## Before the merge word\n\n- [x] done step\n- [X] another done step\n"' \
     '"## Test plan\n\n- [ ] not a merge step\n"' \
-    '"## Before the merge word\n\n- [x] done step\n\n## Test plan\n\n- [ ] not a merge step\n"' \
-    '"## Before the merge word\n```\nfenced\n````\n# Notes\n- [ ] not a merge step\n"' \
-    '"## Before the merge word\n\n    ```\n\n# Notes\n- [ ] not a merge step\n"'; do
+    '"## Test plan\n\n- [ ] not a merge step\n\n## Before the merge word\n\n- [x] done step\n- [X] another done step\n"'; do
     pr_field ".body = $body"
     run_bin -0 --separate-stderr team-merge T14 --holds "$head"
   done
