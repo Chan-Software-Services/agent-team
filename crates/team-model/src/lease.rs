@@ -596,10 +596,6 @@ fn not_held(seen: &Seen) -> Result<(), Error> {
     Err(Error::refused(reason))
 }
 
-/// Every read that finds this machine's lease lost fences it at once:
-/// whatever the decision would have been, but a write or a steal's prompt,
-/// becomes the fence, so no refused or retried call leaves the machine
-/// believing it still holds a lease another has taken.
 fn fencing(seen: &Seen, result: Result<Outcome, Error>) -> Result<Outcome, Error> {
     match result {
         Ok(Outcome::Write { .. } | Outcome::Ask(..)) => result,
@@ -892,7 +888,6 @@ fn accept_read(seen: &Seen, ledger: &[u8], typed: &str) -> Result<Outcome, Error
     })
 }
 
-/// The decision for a probe's reading and for `team lease check`.
 pub fn observe(seen: &Seen) -> Result<Outcome, Error> {
     fencing(seen, check(seen).map(Outcome::Nothing))
 }
