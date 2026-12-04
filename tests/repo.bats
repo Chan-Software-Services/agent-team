@@ -3156,11 +3156,11 @@ UNTAKEN_JOBS='{"jobs": [{"conclusion": "cancelled", "runner_id": 0, "runner_name
 
 # A rerun joins its run's concurrency group, where it would cancel a newer run of the same ref.
 @test "a macOS Rust run is left as it ended when a runner took its job, when a newer run of its branch exists, or when its jobs cannot be read" {
-  local case jobs newest want
-  while IFS='|' read -r case want newest jobs; do
+  local label jobs newest fails
+  while IFS='|' read -r label fails newest jobs; do
     rerun_step "$jobs" "$newest"
-    assert_equal "$case: $((status != 0))" "$case: $want"
-    assert_equal "$case: $(jq -c 'select(index("POST"))' "$STUB_CALLS/gh.log")" "$case: "
+    assert_equal "$label: $((status != 0))" "$label: $fails"
+    assert_equal "$label: $(jq -c 'select(index("POST"))' "$STUB_CALLS/gh.log")" "$label: "
   done <<CASES
 a step failed|0|7001|{"jobs": [{"conclusion": "failure", "runner_id": 1000025792, "steps": [{"conclusion": "failure"}]}]}
 the time limit cancelled a running job|0|7001|{"jobs": [{"conclusion": "cancelled", "runner_id": 1000025808, "steps": [{"conclusion": "cancelled"}]}]}
