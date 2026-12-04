@@ -634,6 +634,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5 | A review whose findings are only notes passes, each note recorded for the next ticket's brief or a follow-up | Kept: T659 |
 | 5 | A post is scanned for secrets, the owner's details and each project's real-data markers before it leaves, by patterns and values that are data `team-guard` reads | Kept: T682, the bash scanner, which the Rust posting commands of steps 3 and 4 run until then |
 | 5 | A PR's 3rd, 6th and each later multiple-of-3 review with findings, and the churn alarm, pause the task with an ask offering a redesign | Kept: T713's `team-next` design pause |
+| 5 | Several merges land at once, and the code checkout follows the base only when no merge is landing | Kept: T729 |
 | 6 | A decision's hand-off carries `supersedes` and `lands_in`, and a check names a superseded decision cited as current or one whose `lands_in` resolves to nothing | Paused: T677's decision links and records check |
 | 8 | Each session's writes are confined to its own roots by the kernel, on Linux | Kept: T586, this step's Linux half |
 | 8 | The hook injection corpus is data that `team-guard`'s tests read ([Verification](#verification)) | Kept: T657 |
