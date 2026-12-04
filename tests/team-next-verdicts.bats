@@ -279,6 +279,9 @@ later_ticket_live() {
 echo "HTTP 502: Bad Gateway" >&2
 exit 1
 SH
+  # The look reads GitHub again until its grace has passed in its own sleeps, which the stub
+  # counts and never waits out.
+  looks_counted
   live b0000001 120000
   run_bin -0 --separate-stderr team-next T7 --sent-back 3 -- "T7 DONE findings .scratch/task/review.md ${counts/blocking:0/blocking:1} before=none guarded=none"
   local line
@@ -287,6 +290,8 @@ SH
   assert_equal "${line%%; the checks of "${sha:0:8}" could not be read (*}" \
     "send to T7-builder (b0000001, 120k): T7 fix findings 3 in .scratch/task/review.md on the same branch, each as narrowly as it asks (a fix that would reach shapes it does not name is a T7 QUESTION first), then deliver again as your brief says$(ff_step)"
   assert_contains "$line" "$(ff_step); the checks of ${sha:0:8} could not be read (GitHub could not be read"
+  assert_contains "$line" "for 2 minutes"
+  (($(cat "$BATS_TEST_TMPDIR/looks") > 1))
 }
 
 @test "a findings verdict whose holder is at 250k or more, or gone, prints the STOW to send" {
@@ -652,6 +657,9 @@ review_round() {
 
 @test "the count is the ledger's before the run: a 3rd findings review's message run again after a 4th still asks for the 3rd" {
   local head message h3 m3
+  # The last run looks at the earlier head, which the PR no longer has, and reads GitHub again
+  # until its grace has passed in its own sleeps, which the stub counts and never waits out.
+  looks_counted
   live b0000001 120000
   ask_stub 1 "team-ask: Discord refused the post: 403 Missing Access"
   review_logged findings "$sha" '[1]' '{"blocking": 1}'
@@ -663,7 +671,9 @@ review_round() {
   run_bin -0 --separate-stderr team-next T7 --sent-back 1 -- "$message"
   assert_equal "$(tail -n 1 <<<"$output")" "$(fix_line 1 .scratch/task/rereview-4.md)"
   ask_stub
+  echo 0 >"$BATS_TEST_TMPDIR/looks"
   run_bin -0 --separate-stderr team-next T7 --from r0000013 --sent-back 1 -- "$m3"
+  (($(cat "$BATS_TEST_TMPDIR/looks") > 1))
   assert_contains "$output" "already logged review verdict=findings"
   assert_equal "$(tail -n 1 <<<"$output")" "$(paused_line "$h3" "its PR's 3rd review with findings")"
   assert_equal "$(stub_calls team-ask | jq -r '.[1]' | tail -n 1)" "design-${h3:0:8}"
