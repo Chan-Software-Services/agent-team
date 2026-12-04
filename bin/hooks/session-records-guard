@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PreToolUse hook on every worker role's Read, Grep, Glob and Bash (settings/worker.json): of the
 # session records Claude Code keeps, a session reaches only its own. Exit 2 blocks the call and
-# shows stderr to the agent; exit 0 passes it.
+# shows stderr to the agent; exit 0 passes it. Of its own, its subagents' transcripts are refused.
 #
 # Usage: session-records-guard   (the hook's input on stdin)
 #
@@ -12,7 +12,8 @@
 # Claude Code 2.1.325 and confirmed on Linux only, <sid> the session's id and <job> its job
 # directory's name:
 #   <config>/projects/      transcripts, saved tool results, subagents' transcripts; a session's
-#                           own: <project>/<sid>.jsonl and <project>/<sid>/
+#                           own: <project>/<sid>.jsonl and <project>/<sid>/, but for
+#                           <project>/<sid>/subagents/, which is refused (below)
 #   <temp>/                 background Bash output, scratchpads; own: <project>/<sid>/
 #   <config>/jobs/          each background session's state, timeline and tmp; own: <job>/, the
 #                           first 8 characters of <sid>, or the last component of CLAUDE_JOB_DIR
@@ -48,6 +49,15 @@
 #   <tool> of <path>: <name> holds every session's records, and a worker session reads none of it.
 #   <tool> rooted at <path> would search every session's records under <name>; give it a narrower path.
 # each with the path as the call gave it (a Glob's pattern, when the path is only its literal start).
+#
+# Of a session's own entries, <config>/projects/<project>/<sid>/subagents/ and what lies under it
+# are refused, to the file tools and to Bash: a subagent's .output in <temp> is a link to its
+# transcript there, and a worker's read through one has waited on Claude Code's own permission
+# prompt, which no worker can answer. The message:
+#   <tool> of <path>: it leads into this session's subagents' transcripts. A subagent's result comes back as the Agent tool's result or its completion notice, never from that file: wait for either, or ask the subagent with SendMessage.
+# with "a Bash command naming <word>" in place of "<tool> of <path>" for Bash. A search or a glob
+# that only starts above that directory passes, as does a background command's own .output, a plain
+# file.
 #
 # A Bash call is held to the same table: it is refused when a path one of its commands spells lies
 # in a place and is not the session's own. The call's text is read before anything runs, never
@@ -128,12 +138,12 @@
 # Checks: arguments, input, table, in the order they run (bin/lib/guard.sh): arguments, its
 # command line; input, the hook's input read as one JSON object with a tool_name string; table,
 # session_records.py's, whose refusing rule is named as table:<rule> by its rule field
-# (another-session, every-session, too-wide, recursive, unreadable). A refusal's stderr ends with
-# one line naming the checks that ran and where it stopped, "session-records-guard checks:
-# arguments, input, table; refused at table:<rule>.", or "...; could not decide at <at>." when it
-# could not read its input (at input), the table could not read the call (at table:unreadable), or
-# the table failed (at table); a pass prints nothing, and writes its checks to the report only when
-# TEAM_GUARD_REPORT names a file.
+# (another-session, every-session, too-wide, recursive, subagent-transcript, unreadable). A
+# refusal's stderr ends with one line naming the checks that ran and where it stopped,
+# "session-records-guard checks: arguments, input, table; refused at table:<rule>.", or "...; could
+# not decide at <at>." when it could not read its input (at input), the table could not read the
+# call (at table:unreadable), or the table failed (at table); a pass prints nothing, and writes its
+# checks to the report only when TEAM_GUARD_REPORT names a file.
 set -euo pipefail
 # A guard decides or refuses (bin/lib/team.sh), and reads nothing of the team home, so it decides
 # on a machine that names none.
@@ -171,7 +181,7 @@ verdict=$(python3 -I "$TEAM_LIB/session_records.py" <<<"$input" 2>&1) || cannot_
 rule=$(jq -er '.rule | strings' <<<"$verdict" 2>/dev/null) || cannot_decide "$verdict"
 reason=$(jq -er '.reason | strings' <<<"$verdict" 2>/dev/null) || cannot_decide "$verdict"
 case $rule in
-  another-session | every-session | too-wide | recursive) ;;
+  another-session | every-session | too-wide | recursive | subagent-transcript) ;;
   unreadable) guard_undecided ;;
   *) cannot_decide "$verdict" ;;
 esac

@@ -173,6 +173,22 @@ CACHES=(.cache/claude-cli-nodejs Library/Caches/claude-cli-nodejs)
   CLAUDE_JOB_DIR=$jobs/f74584cf passes 'cat "$CLAUDE_JOB_DIR/tmp/x"'
 }
 
+@test "naming the session's own subagent's transcript, by its .output link or its path, is refused with where the result comes from" {
+  local tasks=$temp/-home-wt/$OWN/tasks transcript=$project/$OWN/subagents/agent-a0123456.jsonl
+  local why="it leads into this session's subagents' transcripts. A subagent's result comes back as the Agent tool's result or its completion notice, never from that file: wait for either, or ask the subagent with SendMessage."
+  mkdir -p "$project/$OWN/subagents"
+  touch "$transcript" "$tasks/b0123456.output"
+  ln -s "$transcript" "$tasks/a0123456.output"
+  local output_link=$tasks/a0123456.output
+  refused "sed -n '/^## Checked/,\$p' $output_link | head -5" subagent-transcript "a Bash command naming $output_link: $why"
+  refused "cat $transcript" subagent-transcript "a Bash command naming $transcript: $why"
+  refused "tail -n 5 a0123456.output" subagent-transcript "a Bash command naming a0123456.output: $why" "$tasks"
+  refused "cd $tasks && wc -c < a0123456.output" subagent-transcript "a Bash command naming a0123456.output: $why"
+  refused "ls $project/$OWN/subagents/*.jsonl" subagent-transcript "a Bash command naming $project/$OWN/subagents/*.jsonl: $why"
+  passes "tail -n 5 $tasks/b0123456.output"
+  passes "ls $tasks $tasks/*.output"
+}
+
 @test "a session id that is empty, missing or no UUID owns nothing, its job directory included" {
   local id
   for id in "" "-" "not-a-uuid"; do

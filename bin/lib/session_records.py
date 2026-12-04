@@ -10,15 +10,17 @@ after "Blocked by session-records-guard: ", and the rule names the kind of refus
 checks line gives as table:<rule>: another-session (another session's entry of a keyed place),
 every-session (a place that holds every session's records), too-wide (a search or a word rooted at a
 keyed place's root, the config directory or above a place), recursive (a recursive reader rooted
-above the config or the temporary directory), or unreadable (input it cannot read, which the hook
-gives as could not decide). Any error of its own exits 1 with one line on stderr,
+above the config or the temporary directory), subagent-transcript (a path into the session's own
+subagents' transcripts), or unreadable (input it cannot read, which the hook gives as could not
+decide). Any error of its own exits 1 with one line on stderr,
 "session_records.py: <ErrorType>: <message>", so the hook refuses: a guard that cannot decide
 refuses. It reads nothing of the team home.
 
 places() builds the table of every session-record place, in the order a refusal picks its place by;
 the hook's header says what each holds, what a session owns there, which paths of a call are
 judged, the rule for one path, and every message. A place keyed by a session or job id lets a
-session reach its own entry and refuses every other; a place not keyed that way is refused whole.
+session reach its own entry, but for its subagents' transcripts there, and refuses every other; a
+place not keyed that way is refused whole.
 Read, Grep and Glob are judged by judge_file, Bash by decide_bash: the words its commands spell,
 read through command_text's walk and its redirections' targets, each resolved by delete_rules'
 reading of an operand, in a Context of command_rules', as the hook's header says, and the roots of
@@ -94,13 +96,15 @@ class Place:
     """One row of the table: the name a refusal shows, the root resolved with its symlinks,
     whether its volume folds case, and, for a keyed place, what a session owns there as a refusal
     says it and the test of the components below the root (already folded) that names its own
-    entry; a place refused whole has neither."""
+    entry; a place refused whole has neither. subagents is, for the place that keeps them, the test
+    of an own entry's components that names the session's subagents' transcripts."""
 
     name: str
     root: str
     fold: bool
     owns: Optional[str] = None
     own: Optional[Callable[[list], bool]] = None
+    subagents: Optional[Callable[[list], bool]] = None
 
     def fit(self, path):
         """The path and the root as they are compared: both in lower case when the volume folds."""
@@ -154,15 +158,19 @@ def places(env, session):
     config = config_directory(env)
     rows = []
 
-    def add(name, root, owns=None, own_of=None):
+    def add(name, root, owns=None, own_of=None, subagents=None):
         root = os.path.realpath(root)
         fold = folds(root, env)
         own = own_of(root, fold) if own_of else None
-        rows.append(Place(name, root, fold, owns, own))
+        rows.append(Place(name, root, fold, owns, own, subagents))
 
     def session_directory(root, fold):
         # <project>/<own>, where <own> is the session's transcript or its directory.
         return lambda parts: bool(session) and len(parts) > 1 and parts[1] in (session, session + ".jsonl")
+
+    def subagents_directory(parts):
+        # <project>/<own>/subagents, which a subagent's .output in the temporary directory links into.
+        return len(parts) > 2 and parts[2] == "subagents"
 
     def first_is(names):
         return lambda parts: parts[0] in names
@@ -187,7 +195,8 @@ def places(env, session):
         return first_is({session} if session else set())
 
     add("~/.claude/projects", f"{config}/projects",
-        "its own records, its transcript and what lies under its own session directory", session_directory)
+        "its own records, its transcript and what lies under its own session directory", session_directory,
+        subagents_directory)
     temp = os.path.realpath(temporary_directory(env))
     add(temp, temp, "what lies under its own session directory", session_directory)
     add("~/.claude/jobs", f"{config}/jobs", "what lies in its own job directory", jobs_own)
@@ -211,10 +220,23 @@ def relation(path, root):
     return None
 
 
+def judge_own(place, parts, subject):
+    """A session's own entry's refusal, as (its rule, its reason), or None: refused in its subagents' transcripts,
+    where a read through a subagent's .output link would otherwise wait on Claude Code's own
+    permission prompt."""
+    if place.subagents is None or not place.subagents(parts):
+        return None
+    return ("subagent-transcript",
+            f"{subject}: it leads into this session's subagents' transcripts. A subagent's result comes back as the "
+            "Agent tool's result or its completion notice, never from that file: wait for either, or ask the "
+            "subagent with SendMessage.")
+
+
 def judge_file(tool, real, given, table):
     """A file tool's refusal for one resolved path, as (its rule, its reason), or None: refused under a place but as the
-    session's own entry, refused whole in or at a place not keyed, and refused as too wide for a
-    Grep or Glob at a keyed place's root or above any place, naming the first row in order."""
+    session's own entry (and there as judge_own says), refused whole in or at a place not keyed,
+    and refused as too wide for a Grep or Glob at a keyed place's root or above any place, naming
+    the first row in order."""
     for place in table:
         at, root = place.fit(real)
         where = relation(at, root)
@@ -228,7 +250,11 @@ def judge_file(tool, real, given, table):
                 continue
             return ("too-wide", f"{tool} rooted at {given} would search every session's records under {place.name}; "
                     "give it a narrower path.")
-        if place.own(at[len(root) + 1:].split("/")):
+        parts = at[len(root) + 1:].split("/")
+        if place.own(parts):
+            found = judge_own(place, parts, f"{tool} of {given}")
+            if found:
+                return found
             continue
         return ("another-session",
                 f"{tool} of {given}: under {place.name} a session reads only {place.owns}, and this is another session's.")
@@ -237,7 +263,7 @@ def judge_file(tool, real, given, table):
 
 def judge_bash(real, word, table, config):
     """A Bash command's refusal for one resolved path it names, as (its rule, its reason), or None: refused in a keyed place
-    but as the session's own entry or under it, refused whole in or at a place not keyed, and
+    but as the session's own entry or under it (and there as judge_own says), refused whole in or at a place not keyed, and
     refused as too wide at a keyed place's root or at the config directory (config, resolved and
     folded as its volume folds, with the fold), which names the first row; any other passes, the
     directories above the config directory and the temporary directory among them, which only
@@ -253,7 +279,11 @@ def judge_bash(real, word, table, config):
                     f"{subject}: {place.name} holds every session's records, and a worker session reads none of it.")
         if where == "root":
             return "too-wide", f"{subject} would reach every session's records under {place.name}; name a narrower path."
-        if place.own(at[len(root) + 1:].split("/")):
+        parts = at[len(root) + 1:].split("/")
+        if place.own(parts):
+            found = judge_own(place, parts, subject)
+            if found:
+                return found
             continue
         return ("another-session",
                 f"{subject}: under {place.name} a session reads only {place.owns}, and this is another session's.")
