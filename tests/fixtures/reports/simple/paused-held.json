@@ -1,1 +1,1 @@
-{"kind":"paused","fields":{"why":"held as asked"}}
+{"kind":"paused","fields":{"why":"held as asked"},"events":[{"cause":"coordinator-hold","event":"paused","reason":"held as asked","role":"builder","session":"b0000001","task":"T7"}]}

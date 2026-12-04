@@ -3,9 +3,7 @@
 mod common;
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use serde_json::{Value, json};
 use team_core::reports::{Context, Sender, events};
@@ -116,7 +114,6 @@ impl World {
             "home",
             "run",
             "tmp",
-            "stubs",
             "w/proj/.scratch/task/tickets",
         ] {
             fs::create_dir_all(root.join(made)).unwrap();
@@ -148,7 +145,6 @@ impl World {
             json!({"task": "T7", "event": "launch", "role": "reviewer", "session": "r0000001",
                 "worktree": worktree, "toolkits": [], "project": "proj", "branch": "feat/T7-x", "machine": "m"}),
         ]);
-        world.stub("teamd", "exit 0\n");
         world
     }
 
@@ -191,26 +187,6 @@ impl World {
         .unwrap();
     }
 
-    fn stub(&self, name: &str, script: &str) {
-        let path = self.root.join("stubs").join(name);
-        fs::write(&path, format!("#!/usr/bin/env bash\n{script}")).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
-    }
-
-    fn github(&self, said: &Value) {
-        let script = if let Some(pr) = said.as_object() {
-            format!(
-                "printf '%s\\n' '{}'\n",
-                json!({"headRefOid": pr["head"], "headRefName": pr["branch"]})
-            )
-        } else if said.as_str() == Some("unreachable") {
-            "echo 'error connecting to api.github.com' >&2\nexit 1\n".to_owned()
-        } else {
-            "echo 'GraphQL: Could not resolve to a PullRequest with the number of 12. (repository.pullRequest)' >&2\nexit 1\n".to_owned()
-        };
-        self.stub("gh", &script);
-    }
-
     fn rust(
         &self,
         sender: &Sender,
@@ -242,106 +218,6 @@ impl World {
             body,
         )
     }
-
-    fn oracle(&self, line: &str, sender: &Sender) -> (bool, Vec<Value>, String) {
-        let path = format!(
-            "{}:{}",
-            self.root.join("stubs").display(),
-            std::env::var("PATH").unwrap_or_default()
-        );
-        let output = Command::new(code().join("bin/team-log"))
-            .args([
-                "T7",
-                "--from-message",
-                line,
-                "--from",
-                &sender.session,
-                "--print",
-            ])
-            .env_clear()
-            .env("TEAM_HOME", self.home())
-            .env("HOME", self.root.join("home"))
-            .env("TEAM_TEAMD", self.root.join("stubs/teamd"))
-            .env("XDG_RUNTIME_DIR", self.root.join("run"))
-            .env("TMPDIR", self.root.join("tmp"))
-            .env("TEAM_SYSTEM_ROOT", self.root.join("system"))
-            .env("PATH", path)
-            .output()
-            .unwrap();
-        let events = String::from_utf8_lossy(&output.stdout)
-            .lines()
-            .map(|line| {
-                let mut event: Value = serde_json::from_str(line).unwrap();
-                let object = event.as_object_mut().unwrap();
-                for stamp in ["ts", "v", "prev"] {
-                    object.remove(stamp);
-                }
-                event
-            })
-            .collect();
-        (
-            output.status.success(),
-            events,
-            String::from_utf8_lossy(&output.stderr).into_owned(),
-        )
-    }
-}
-
-fn message(kind: &str, fields: &Value) -> String {
-    let text = |name: &str| fields[name].as_str().unwrap_or_default().to_owned();
-    let list = |value: &Value| -> Vec<String> {
-        value
-            .as_array()
-            .map(|items| {
-                items
-                    .iter()
-                    .map(|item| item.as_str().unwrap().to_owned())
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
-    let conflicts = |value: &Value| {
-        let paths = list(value);
-        if paths.is_empty() {
-            "none".to_owned()
-        } else {
-            paths.join(", ")
-        }
-    };
-    let said = match kind {
-        "ticket-done" => {
-            let mut said = format!(
-                "DONE {} {}",
-                text("ticket"),
-                list(&fields["commits"]).join(" ")
-            );
-            if let Some(line) = fields["line"].as_str() {
-                said.push(' ');
-                said.push_str(line);
-            }
-            said
-        }
-        "review-ready" => format!("DONE review-ready {}", text("sha")),
-        "merged-base" => format!(
-            "DONE merged {} {} conflicts: {}",
-            text("base"),
-            text("sha"),
-            conflicts(&fields["conflicts"])
-        ),
-        "pr" => {
-            let mut said = format!("PR {}", text("url"));
-            if let Some(merged) = fields.get("merged") {
-                said.push_str(&format!(
-                    " merged {} conflicts: {}",
-                    merged["base"].as_str().unwrap(),
-                    conflicts(&merged["conflicts"])
-                ));
-            }
-            said
-        }
-        other => panic!("no message form for {other}"),
-    };
-    format!("T7 {said}")
 }
 
 fn fixtures() -> Vec<(String, Value)> {
@@ -364,7 +240,7 @@ fn fixtures() -> Vec<(String, Value)> {
 }
 
 #[test]
-fn each_builder_kind_gives_the_events_and_refusals_team_log_gives_its_message_line() {
+fn each_builder_kind_gives_the_fixtures_events_or_its_refusals() {
     let fixtures = fixtures();
     assert!(fixtures.len() >= 10, "{} fixtures", fixtures.len());
     for (name, fixture) in fixtures {
@@ -376,7 +252,6 @@ fn each_builder_kind_gives_the_events_and_refusals_team_log_gives_its_message_li
             Some(_) | None => builder(),
         };
         let github = fixture.get("github").cloned().unwrap_or(Value::Null);
-        world.github(&github);
         if let Some(tickets) = fixture["tickets"].as_object() {
             for (ticket, lines) in tickets {
                 let lines: Vec<&str> = lines
@@ -391,22 +266,13 @@ fn each_builder_kind_gives_the_events_and_refusals_team_log_gives_its_message_li
         if let Some(extra) = fixture["ledger"].as_array() {
             world.append(extra);
         }
-        let line = message(kind, fields);
-        let (oracle_logged, oracle_events, oracle_said) = world.oracle(&line, &sender);
         let rust = world.rust(&sender, &body(kind, fields), &github);
         if let Some(expected) = fixture.get("refused") {
-            assert!(
-                !oracle_logged,
-                "{name}: team-log logged {line:?}: {oracle_events:?}"
-            );
             let expected: Vec<String> = serde_json::from_value(expected.clone()).unwrap();
-            assert_eq!(rust, Err(expected), "{name}: team-log said {oracle_said}");
+            assert_eq!(rust, Err(expected), "{name}");
         } else {
-            assert!(
-                oracle_logged,
-                "{name}: team-log refused {line:?}: {oracle_said}"
-            );
-            let carried: Vec<&str> = oracle_events
+            let expected: Vec<Value> = serde_json::from_value(fixture["events"].clone()).unwrap();
+            let carried: Vec<&str> = expected
                 .iter()
                 .filter(|event| event["event"] == "ticket-done" && event.get("pr").is_some())
                 .map(|event| event["ticket"].as_str().unwrap())
@@ -416,7 +282,7 @@ fn each_builder_kind_gives_the_events_and_refusals_team_log_gives_its_message_li
                 fixture.get("carried").cloned().unwrap_or(json!([])),
                 "{name}: the tickets the PR carried"
             );
-            assert_eq!(rust, Ok(oracle_events), "{name}: {line:?}");
+            assert_eq!(rust, Ok(expected), "{name}");
         }
     }
 }

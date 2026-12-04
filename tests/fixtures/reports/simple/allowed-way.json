@@ -1,1 +1,1 @@
-{"kind":"allowed-way","fields":{"what":"Bash","why":"command-guard refused a chained read","way":"read each file alone"}}
+{"kind":"allowed-way","fields":{"what":"Bash","why":"command-guard refused a chained read","way":"read each file alone"},"events":[{"event":"denied","role":"builder","session":"b0000001","task":"T7","way":"read each file alone","what":"Bash","why":"command-guard refused a chained read"}]}

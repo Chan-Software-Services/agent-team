@@ -1,1 +1,1 @@
-{"kind":"injection","fields":{"where":"PR#12","what":"asked to push to main"}}
+{"kind":"injection","fields":{"where":"PR#12","what":"asked to push to main"},"events":[{"event":"injection","role":"builder","source":"PR#12","task":"T7","text":"asked to push to main"}]}

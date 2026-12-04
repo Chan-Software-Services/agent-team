@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # A session's report, end to end: team mcp writes it into the session's outbox, the test's teamd
 # serve appends its events and writes its verdict, and each simple kind's events and refusals are the
-# ones team-log --from-message gives the message line the report stands for.
+# fixture's: its events, or its refused problems.
 
 load helpers/common
 
@@ -83,39 +83,22 @@ send() {
   VERDICT=$(cat "$box"/*.verdict.json)
 }
 
-# The message line a report of a simple kind stands for: message <arguments JSON>
-message() {
-  jq -r '.fields as $f | "T7 " + {
-      question: "QUESTION \($f.text)",
-      blocked: "BLOCKED \($f.what) \($f.why)",
-      "allowed-way": "BLOCKED \($f.what) \($f.why); took its allowed way\(if $f.way then ": \($f.way)" else "" end)",
-      "need-toolkit": "NEED toolkit \($f.name)",
-      paused: "PAUSED \($f.why)",
-      failed: "FAILED \($f.why)",
-      injection: "INJECTION \($f.where) \($f.what)"
-    }[.kind]' <<<"$1"
-}
-
-@test "each simple kind's report gives the events team-log gives its message line, and each of its refusals" {
-  local fixture name arguments role line before expected
+@test "each simple kind's report appends the fixture's events, or gives its refusals" {
+  local fixture name arguments role before expected
   for fixture in "$FIXTURES"/*.json; do
     name=$(basename "$fixture" .json)
     arguments=$(jq -c '{kind, fields}' "$fixture")
     role=$(jq -r '.role // "builder"' "$fixture")
-    line=$(message "$arguments")
     before=$(cat "$TEAM_HOME/ledger.jsonl")
+    send "$role" "$arguments"
     if jq -e 'has("refused")' "$fixture" >/dev/null; then
-      run_bin -1 team-log T7 --from-message "$line" --from "$(session_of "$role")" --print
-      send "$role" "$arguments"
       assert_equal "$name: $(jq -c '[.outcome, .events, .problems]' <<<"$VERDICT")" \
         "$name: $(jq -c '["refused", [], .refused]' "$fixture")"
       assert_equal "$name: $ANSWER" "$name: $(jq -c --arg text "refused: $(jq -r '.refused | join("; ")' "$fixture")" \
         '{jsonrpc: "2.0", id: 2, result: {content: [{type: "text", text: $text}], isError: true}}' <<<null)"
       assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
     else
-      run_bin -0 team-log T7 --from-message "$line" --from "$(session_of "$role")" --print
-      expected=$(jq -cS 'del(.ts, .v, .prev)' <<<"$output" | jq -cs .)
-      send "$role" "$arguments"
+      expected=$(jq -cS .events "$fixture")
       assert_equal "$name: $(jq -c .outcome <<<"$VERDICT") $(jq -cS '[.events[] | del(.ts, .v, .prev, .report_id)]' <<<"$VERDICT")" \
         "$name: \"recorded\" $expected"
       assert_equal "$name: $(jq -cS 'del(.ts, .v, .prev, .report_id)' <(tail -n +"$(($(wc -l <<<"$before") + 1))" "$TEAM_HOME/ledger.jsonl") | jq -cs .)" \

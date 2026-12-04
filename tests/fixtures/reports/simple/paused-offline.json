@@ -1,1 +1,1 @@
-{"kind":"paused","fields":{"why":"offline: GitHub is out of reach"}}
+{"kind":"paused","fields":{"why":"offline: GitHub is out of reach"},"events":[{"cause":"offline","event":"paused","reason":"offline: GitHub is out of reach","role":"builder","session":"b0000001","task":"T7"}]}

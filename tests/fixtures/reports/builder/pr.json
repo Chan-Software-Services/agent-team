@@ -1,1 +1,1 @@
-{"kind":"pr","fields":{"url":"https://github.com/owner/proj/pull/12"},"github":{"head":"0123456789abcdef0123456789abcdef01234567","branch":"feat/T7-x"}}
+{"kind":"pr","fields":{"url":"https://github.com/owner/proj/pull/12"},"github":{"head":"0123456789abcdef0123456789abcdef01234567","branch":"feat/T7-x"},"events":[{"head":"0123456789abcdef0123456789abcdef01234567","task":"T7","event":"pr","url":"https://github.com/owner/proj/pull/12"}]}

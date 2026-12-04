@@ -1,8 +1,7 @@
 #!/usr/bin/env bats
 # The reviewer's verdict, the gate, the plain done and an ops session's done, end to end: team mcp
 # writes each report into the session's outbox, the test's teamd serve appends its events and writes
-# its verdict, and each kind's events and refusals are the ones team-log --from-message gives the
-# message line the report stands for, a verdict's review read from the verdict's pending. A fixture
+# its verdict, and each kind's events, pending review and refusals are the fixture's. A fixture
 # with no_brief_record: true is sent with the reviewer's brief record set aside.
 
 load helpers/common
@@ -99,42 +98,26 @@ send() {
   VERDICT=$(cat "$box"/*.verdict.json)
 }
 
-# The message line a report of these kinds stands for: message <arguments JSON>
-message() {
-  jq -r '.fields as $f
-    | def list($key): if $f | has($key) then " \($key)=\($f[$key] | if length == 0 then "none" else map(tostring) | join(",") end)" else "" end;
-    "T7 DONE " + if .kind == "verdict" then
-      "\($f.verdict) \($f.target) findings=\($f.findings | to_entries | map("\(.key):\(.value)") | join(","))"
-        + list("change") + list("before") + list("design") + list("guarded") + list("widening")
-        + if $f.memory then " memory=\($f.memory)" else "" end
-    elif .kind == "gate" then "gate \($f.pairs | to_entries | map("\(.key)=\(.value)") | join(" "))"
-    else $f.report end' <<<"$1"
-}
-
-@test "each verdict, gate and done report gives the events and pending review team-log gives its message line, and each of its refusals" {
-  local fixture name arguments role line before expected pending
+@test "each verdict, gate and done report appends the fixture's events and pends its review, or gives its refusals" {
+  local fixture name arguments role before expected pending
   for fixture in "$FIXTURES"/*.json; do
     name=$(basename "$fixture" .json)
     arguments=$(jq -c '{kind, fields}' "$fixture")
     role=$(jq -r '.role // "builder"' "$fixture")
-    line=$(message "$arguments")
     before=$(cat "$TEAM_HOME/ledger.jsonl")
     if jq -e '.no_brief_record' "$fixture" >/dev/null; then
       mv "$TEAM_HOME/tasks/T7/brief-review.json" "$BATS_TEST_TMPDIR/brief-review.json"
     fi
+    send "$role" "$arguments"
     if jq -e 'has("refused")' "$fixture" >/dev/null; then
-      run_bin -1 team-log T7 --from-message "$line" --from "$(session_of "$role")" --print
-      send "$role" "$arguments"
       assert_equal "$name: $(jq -c '[.outcome, .events, .pending, .problems]' <<<"$VERDICT")" \
         "$name: $(jq -c '["refused", [], [], .refused]' "$fixture")"
       assert_equal "$name: $ANSWER" "$name: $(jq -c --arg text "refused: $(jq -r '.refused | join("; ")' "$fixture")" \
         '{jsonrpc: "2.0", id: 2, result: {content: [{type: "text", text: $text}], isError: true}}' <<<null)"
       assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
     else
-      run_bin -0 team-log T7 --from-message "$line" --from "$(session_of "$role")" --print
-      expected=$(jq -cS 'select(.event != "review") | del(.ts, .v, .prev)' <<<"$output" | jq -cs .)
-      pending=$(jq -cS 'select(.event == "review") | del(.ts, .v, .prev)' <<<"$output" | jq -cs .)
-      send "$role" "$arguments"
+      expected=$(jq -cS .events "$fixture")
+      pending=$(jq -cS .pending "$fixture")
       assert_equal "$name: $(jq -c .outcome <<<"$VERDICT") $(jq -cS '[.events[] | del(.ts, .v, .prev, .report_id)]' <<<"$VERDICT") $(jq -cS .pending <<<"$VERDICT")" \
         "$name: \"recorded\" $expected $pending"
       assert_equal "$name: $(jq -cS 'del(.ts, .v, .prev, .report_id)' <(tail -n +"$(($(wc -l <<<"$before") + 1))" "$TEAM_HOME/ledger.jsonl") | jq -cs .)" \

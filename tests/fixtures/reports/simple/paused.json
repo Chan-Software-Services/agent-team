@@ -1,1 +1,1 @@
-{"kind":"paused","fields":{"why":"waiting on the base to settle"}}
+{"kind":"paused","fields":{"why":"waiting on the base to settle"},"events":[{"cause":"worker","event":"paused","reason":"waiting on the base to settle","role":"builder","session":"b0000001","task":"T7"}]}
