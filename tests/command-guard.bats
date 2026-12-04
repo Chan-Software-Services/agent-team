@@ -1000,6 +1000,18 @@ command-guard checks: arguments, input, command, triggers, rules; could not deci
   guard -0 "cd ~/.config/agent-team"
 }
 
+# As passes, and a builder's and an ops session's call passes the hook too: passes_as_workers <command>...
+passes_as_workers() {
+  local command role
+  passes "$@"
+  for command; do
+    for role in builder ops; do
+      AGENT_TEAM_ROLE=$role guard -0 "$command"
+      assert_equal "$stderr" ""
+    done
+  done
+}
+
 GATE_DELETE="a worker's push passes only with a plain remote word, and one whose remote holds no-mistakes, the gate's, only in its plain form: a :refspec there deletes a branch"
 GATE_DELETE_WAY="write the push plainly, git push [-u] <remote> <branch>, the remote a plain word, unquoted with no \$, backtick, backslash, glob or tilde; to the gate, git [-C <dir>] push [-u] no-mistakes <branch> (or HEAD:<branch>), each word after push plain, and no wrapper or assignment before git"
 
@@ -1026,7 +1038,7 @@ GATE_DELETE_WAY="write the push plainly, git push [-u] <remote> <branch>, the re
       "bash -c 'git push no-mistakes :feat/T1-x'" "git fetch no-mistakes && git push no-mistakes :feat/T1-x 2>&1 | tail -1"
   done
   # shellcheck disable=SC2016 # the commands are text, as an agent types them
-  passes "git push no-mistakes feat/T1-x" "git push -u no-mistakes feat/T1-x" "git push no-mistakes HEAD:feat/T1-x" \
+  passes_as_workers "git push no-mistakes feat/T1-x" "git push -u no-mistakes feat/T1-x" "git push no-mistakes HEAD:feat/T1-x" \
     "git push -u no-mistakes HEAD:refs/heads/feat/T1-x" "git -C /srv/wt push no-mistakes feat/T1-x" \
     'git -C "$PWD" push no-mistakes feat/T1-x' "git push no-mistakes feat/T1-x 2>&1 | tail -1" \
     "cd /srv/wt && git push no-mistakes feat/T1-x; git log -1 :/fix" "git push origin :feat/T1-x" \
@@ -1048,7 +1060,7 @@ GATE_DELETE_WAY="write the push plainly, git push [-u] <remote> <branch>, the re
       'r=origin; git push -u ${r} HEAD' 'r=origin; git push --repo="$r"' 'r=origin; git push -- "$r" feat/T1-x'
   done
   # shellcheck disable=SC2016 # the commands are text, as an agent types them
-  passes "git push" "git push origin" "git push -u origin HEAD" 'git push origin "$branch"' \
+  passes_as_workers "git push" "git push origin" "git push -u origin HEAD" 'git push origin "$branch"' \
     'git -C "$wt" push origin HEAD:feat/T1-x' "git push --repo=origin" "git push -o ci.skip origin feat/T1-x" \
     "timeout 60 git push origin feat/T1-x" "bash -c 'git push origin feat/T1-x'" \
     'git push -u origin "$(git branch --show-current)"' \
