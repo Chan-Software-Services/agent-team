@@ -986,6 +986,10 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   assert_contains "$answer" '`team-assistant send spike --file <body> --task T<n>`'
   assert_contains "$answer" 'send `COORDINATOR H<n> spike` to `assistant`'
   assert_contains "$answer" '`team-topic open --daniel <their message id> --channel <its channel> --about <file> --project agent-team architecture-<slug> "<candidate title>"`'
+  # The assistant answers the hand-off only once the topic's report is filed, so the feature task
+  # opens after the grilling, from that report.
+  assert_contains "$answer" "a last line asking the assistant to answer \`H<n>\` only once the topic's report is filed, naming the path it is filed at"
+  assert_contains "$answer" "On its \`ASSISTANT ANSWER H<n>\`, whose answer names the topic's filed report, open the candidate's work"
   assert_contains "$answer" '`team-open agent-team feature feat <slug> <title>`'
   assert_contains "$answer" '`tasks/queued/agent-team-adr-<slug>.md`'
   assert_contains "$answer" '`team-log T<n> architecture-schedule every_hours=<hours, 0 to stop> discord_message=<id>`'
