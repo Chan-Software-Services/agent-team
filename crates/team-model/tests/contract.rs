@@ -5,8 +5,8 @@ use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
 use team_model::contract::{
-    CHAIN_ABOUT, CONTRACT, Contract, EFFECT_KINDS, FieldType, GENERATED, KindSpec, NOTE_FIELD,
-    READ_BY, Writers, contract_json,
+    CHAIN_ABOUT, CONTRACT, Contract, FieldType, GENERATED, KindSpec, NOTE_FIELD, READ_BY,
+    TEAMD_KINDS, Writers, contract_json,
 };
 use team_model::event::{AttachmentPosted, DOOR_NEUTRAL, EventKind, KINDS, LEGACY_GAPS};
 
@@ -96,7 +96,7 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_and
         }
     }
     if let Some(Value::Object(kinds)) = object.get_mut("kinds") {
-        for kind in EFFECT_KINDS {
+        for kind in TEAMD_KINDS {
             assert!(
                 kinds.shift_remove(*kind).is_some(),
                 "{kind} is in the table"
@@ -110,7 +110,7 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_and
 }
 
 #[test]
-fn the_effect_kinds_are_written_by_teamd_alone_with_the_specs_fields() {
+fn the_teamd_kinds_are_written_by_teamd_alone_with_the_specs_fields() {
     let claimed = CONTRACT.kind("effect-claimed").map(KindSpec::to_json);
     assert_eq!(
         claimed,
@@ -130,10 +130,19 @@ fn the_effect_kinds_are_written_by_teamd_alone_with_the_specs_fields() {
             "optional": {"detail": "string"}
         }))
     );
+    let accepted = CONTRACT.kind("ledger-accepted").map(KindSpec::to_json);
+    assert_eq!(
+        accepted,
+        Some(json!({
+            "writer": "teamd",
+            "about": "a take that passed with team lease take --accept-ledger on Daniel's terminal: the lease's anchor it passed over and the ledger it accepted, each {lines, head}; written by teamd alone, from step 7",
+            "required": {"machine": "string", "epoch": "number", "anchor": "object", "ledger": "object"}
+        }))
+    );
     let bash_writers: BTreeSet<&str> = CONTRACT
         .kinds
         .iter()
-        .filter(|kind| !EFFECT_KINDS.contains(&kind.name))
+        .filter(|kind| !TEAMD_KINDS.contains(&kind.name))
         .flat_map(KindSpec::writers)
         .copied()
         .collect();
@@ -177,7 +186,7 @@ fn every_kind_has_exactly_one_variant_and_every_variant_one_kind() {
     let variants: Vec<&str> = KINDS.iter().map(|(kind, _, _)| *kind).collect();
     assert_eq!(variants, table);
     assert_eq!(table.iter().collect::<BTreeSet<_>>().len(), table.len());
-    assert_eq!(table.len(), 59);
+    assert_eq!(table.len(), 60);
     for (kind, variant, _) in KINDS {
         let neutral = DOOR_NEUTRAL
             .iter()

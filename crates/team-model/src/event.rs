@@ -792,4 +792,11 @@ events! {
         detail: Option<String> = "detail",
         note: Option<String> = "note",
     },
+    LedgerAccepted = "ledger-accepted" {
+        machine: String = "machine",
+        epoch: Number = "epoch",
+        anchor: Map<String, Value> = "anchor",
+        ledger: Map<String, Value> = "ledger",
+        note: Option<String> = "note",
+    },
 }
