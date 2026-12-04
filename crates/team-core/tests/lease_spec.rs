@@ -205,6 +205,7 @@ impl Lease2Spec {
             RecordRead::Found { tip, bytes } => Ok(Some(Lease::parse(&tip, &bytes)?)),
             RecordRead::Absent => Ok(None),
             RecordRead::Unreachable(reason) => Err(reason.into()),
+            RecordRead::NoRemote => Err("the driver's team home has no origin".into()),
         }
     }
 
@@ -216,7 +217,7 @@ impl Lease2Spec {
             .read_record(&machine.home, "origin", "records", LEDGER)?
         {
             RecordRead::Found { tip, bytes } => Ok((tip, bytes)),
-            other @ (RecordRead::Absent | RecordRead::Unreachable(_)) => {
+            other @ (RecordRead::Absent | RecordRead::NoRemote | RecordRead::Unreachable(_)) => {
                 Err(format!("origin holds no records branch: {other:?}").into())
             }
         }
