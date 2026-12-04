@@ -52,6 +52,11 @@ enum Group {
         idle_exit: Option<u64>,
         #[arg(long, help = "Run no heartbeat, whatever heartbeat-enabled says")]
         no_heartbeat: bool,
+        #[arg(
+            long,
+            help = "Run no lease watch, so origin is read only by a lease verb"
+        )]
+        no_lease_watch: bool,
     },
     #[command(subcommand, about = "Install, run and read the teamd service")]
     Service(ServiceCommand),
@@ -331,11 +336,13 @@ fn run(command: Command, os: &str, streams: &mut Streams<'_>) -> Result<(), Erro
         Group::Serve {
             idle_exit,
             no_heartbeat,
+            no_lease_watch,
         } => serve::run(
             platform(os)?,
             serve::Serving {
                 idle_exit: idle_exit.map(Duration::from_secs),
                 heartbeat: !no_heartbeat,
+                lease_watch: !no_lease_watch,
             },
         ),
         Group::Service(command) => run_service(command, platform(os)?.as_ref(), streams),
@@ -535,6 +542,7 @@ mod tests {
                 &["teamd", "serve"],
                 &["teamd", "serve", "--idle-exit", "10"],
                 &["teamd", "serve", "--no-heartbeat"],
+                &["teamd", "serve", "--no-lease-watch"],
                 &["teamd", "service", "ensure"],
                 &["teamd", "service", "status", "--json"],
                 &["teamd", "session", "activity", "--parse-after", "60"],

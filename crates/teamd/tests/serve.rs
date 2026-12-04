@@ -515,6 +515,85 @@ fn a_fenced_machine_shows_its_fence_and_refuses_an_append_with_the_spec_words() 
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
+fn unreachable_origin(home: &Home) {
+    for arguments in [
+        &["init", "-q", "-b", "dev"][..],
+        &[
+            "remote",
+            "add",
+            "origin",
+            "http://127.0.0.1:9/agent-team.git",
+        ],
+    ] {
+        let status = Command::new("git")
+            .arg("-C")
+            .arg(home.records())
+            .args(arguments)
+            .status()
+            .expect("git runs");
+        assert!(status.success(), "git {arguments:?}");
+    }
+}
+
+fn watched(home: &Home, arguments: &[&str]) -> Child {
+    let mut command = home.command(arguments);
+    if let Some(path) = std::env::var_os("PATH") {
+        command.env("PATH", path);
+    }
+    command
+        .stdin(Stdio::null())
+        .spawn()
+        .expect("teamd serve starts")
+}
+
+#[test]
+fn serves_lease_watch_reads_origin_at_once_writing_an_unreachable_probe() {
+    let home = Home::new();
+    home.name_machine("box-1");
+    unreachable_origin(&home);
+    let mut service = watched(
+        &home,
+        &["serve", "--idle-exit", SAFETY_IDLE, "--no-heartbeat"],
+    );
+    let _client = home.connect(&mut service);
+    let probe = home.state().join(PROBE);
+    let started = Instant::now();
+    while !probe.exists() {
+        assert!(started.elapsed() < START_WAIT, "no probe: {}", home.log());
+        thread::sleep(Duration::from_millis(20));
+    }
+    let read: Probe =
+        serde_json::from_slice(&fs::read(&probe).expect("the probe")).expect("a probe");
+    assert!(!read.reachable);
+    assert!(!home.state().join("fenced").exists());
+    let (code, _, stderr) = said(&terminate(&mut service));
+    assert_eq!(code, Some(0), "{stderr}");
+}
+
+#[test]
+fn no_lease_watch_reads_no_origin_and_writes_no_probe() {
+    let home = Home::new();
+    home.name_machine("box-1");
+    unreachable_origin(&home);
+    let mut service = watched(
+        &home,
+        &[
+            "serve",
+            "--idle-exit",
+            SAFETY_IDLE,
+            "--no-heartbeat",
+            "--no-lease-watch",
+        ],
+    );
+    let client = home.connect(&mut service);
+    client.append(&append(RAN, None)).expect("the append");
+    client.status().expect("the status");
+    thread::sleep(Duration::from_millis(500));
+    let (code, _, stderr) = said(&terminate(&mut service));
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(!home.state().join(PROBE).exists(), "{}", home.log());
+}
+
 #[test]
 fn a_holder_whose_ledger_does_not_extend_the_anchor_refuses_appends_and_says_so_until_re_anchored()
 {
