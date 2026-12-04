@@ -199,48 +199,57 @@ The rows, in order:
     holding one, of a repository's .git, of a variable the command leaves empty, by a find with no
     start path, and of a path the guard cannot read before it runs, each naming its allowed way.
   decode-unread, for every session but the assistant, a call row: a base64 decoder outside a plain
-    call, behind another command, or piped into anything but a plain reader, whatever it decodes to,
-    since the guard decodes nothing. A plain call holds only ASCII letters and digits,
-    _ . / : , @ % + = -, blanks, newlines and | ; & < > (PLAIN_CHARACTERS: no quote, backslash, $,
-    backtick, parenthesis, brace, bracket, glob, ~, !, # or ^); each run of < in it is one long or
-    three (a here-string), never a heredoc's; read_command reads in it no heredoc and no pipeline in
-    a group or a compound command; and no word of it, as WORD finds words, is one of Bash's reserved
-    words, alias, hash, enable or trap (UNPLAIN_WORDS), or holds PATH. That list is closed: Bash
-    finds what a bare name runs by alias, reserved word, function, builtin, hash table and PATH, and
-    a function needs ( or {, which no plain call holds; a reserved word would let a compound command
-    or a coproc stand in it, and trap runs its action around other commands. So in a plain call
-    every word the shell runs stands in the text as it runs, and a decoder's output leaves its
-    command only through its pipeline's later segments, its own redirections and the call's output.
-    A plain call is judged by its own words, segment by segment: one whose words decode heads its
-    command, and is refused when a later segment of its pipeline is empty or its first word, as
-    written, is no plain reader (so no path, assignment or wrapper before one): cat, head, tail,
-    xxd, od, hexdump, wc, grep, jq, cmp, file, strings or a checksum tool (cksum, sum, md5sum,
-    b2sum, shasum and the sha*sum ones); no pager is one, since less runs the program a LESSOPEN
-    names. Any other segment is refused when a run of its words from its second on decodes
-    (timeout 5 base64 -d, sudo base64 -d, echo base64 -d | tee notes.txt). A call that is not plain
-    is refused when the walk finds a decoder in it, as a run of a command's words (its wrappers'
-    words, then its own) from some word on, wherever the walk reads one (a group, a compound
-    command, a substitution, a string a shell, eval or trap runs, a find -exec, a heredoc's body),
-    or, when the call holds a backslash-newline, in the walk of its text with each dropped, as Bash
-    drops them; one in which the walk finds none passes. A decoder: base64 or gbase64, by any path,
-    with, before any --, -d, -D, a short cluster holding either before a letter that takes a value
-    (-w, -b, -o; -id and -idw0 among them) or a prefix of --decode; basenc with the same, whatever
-    its encoding; openssl base64, or any openssl command with -a or -base64, with -d, each spelled
-    with one dash or two; busybox base64 and python's -m base64 alike. A decode to a file that this
-    call or a later one runs passes, a limit of this rule, as any file the worker wrote does. Its
-    where names the line the refused segment starts on, or the line holding the walked command with
-    the decoder, or none when only the walk with backslash-newlines dropped finds it. Reasons, as
+    call, behind another command, run by xargs or parallel, or piped into anything but a plain
+    reader, whatever it decodes to, since the guard decodes nothing. A plain call holds only ASCII
+    letters and digits, _ . / : , @ % + = -, blanks, newlines and | ; & < > (PLAIN_CHARACTERS: no
+    quote, backslash, $, backtick, parenthesis, brace, bracket, glob, ~, !, # or ^); each run of <
+    in it is one long or three (a here-string), never a heredoc's; read_command reads in it no
+    heredoc and no pipeline in a group or a compound command; and no word of it, as WORD finds
+    words, is one of Bash's reserved words, alias, hash, enable or trap (UNPLAIN_WORDS), or holds
+    PATH. That list is closed: Bash finds what a bare name runs by alias, reserved word, function,
+    builtin, hash table and PATH, and a function needs ( or {, which no plain call holds; a reserved
+    word would let a compound command or a coproc stand in it, and trap runs its action around other
+    commands. So in a plain call every word the shell runs stands in the text as it runs, and a
+    decoder's output leaves its command only through its pipeline's later segments, its own
+    redirections and the call's output. A plain call is judged by its own words, segment by segment:
+    one whose words decode heads its command, and is refused when a later segment of its pipeline is
+    empty or its first word, as written, is no plain reader (so no path, assignment or wrapper
+    before one): cat, head, tail, xxd, od, hexdump, wc, grep, jq, cmp, file, strings or a checksum
+    tool (cksum, sum, md5sum, b2sum, shasum and the sha*sum ones); no pager is one, since less runs
+    the program a LESSOPEN names. Any other segment is refused when a run of its words from its
+    second on decodes (timeout 5 base64 -d, sudo base64 -d, echo base64 -d | tee notes.txt), and
+    else when a word after an xargs or a parallel in it, by any path, is a decoder's program
+    (base64, gbase64, basenc or openssl, by any path), whatever options follow it, since such a
+    command may give the program its options at run time and the guard does not read which word it
+    runs (echo -d f | xargs base64; ls | xargs base64 and xargs grep base64 too). A call that is not
+    plain is refused when the walk finds a decoder in it, as a run of a command's words (its
+    wrappers' words, then its own) from some word on, or a decoder's program after an xargs or a
+    parallel among those words, wherever the walk reads one (a group, a compound command, a
+    substitution, a string a shell, eval or trap runs, a find -exec, a heredoc's body), or, when the
+    call holds a backslash-newline, in the walk of its text with each dropped, as Bash drops them;
+    one in which the walk finds none passes. A decoder: base64 or gbase64, by any path, with, before
+    any --, -d, -D, a short cluster holding either before a letter that takes a value (-w, -b, -o;
+    -id and -idw0 among them) or a prefix of --decode; basenc with the same, whatever its encoding;
+    openssl base64, or any openssl command with -a or -base64, with -d, each spelled with one dash
+    or two; busybox base64 and python's -m base64 alike. A decode to a file that this call or a
+    later one runs passes, a limit of this rule, as any file the worker wrote does. Its where names
+    the line the refused segment starts on, or the line holding the walked command with the decoder
+    or the program, or none when only the walk with backslash-newlines dropped finds it. Reasons, as
     they print: "a base64 decoder piped into what is no plain reader (<the decoder's words> into
     <the segment as written>): the guard does not read the decoded text, so it cannot judge what
     that runs"; "a base64 decoder run behind another command (<the segment as written>): the guard
     passes a decoder only at the head of its own command, since it does not read the decoded text";
-    and "a base64 decoder (<the decoder's words>) in a call not written in plain words: the guard
-    does not read the decoded text, so it passes a decoder only in a call it reads whole, with no
-    quote, $, backslash, backtick, bracket, brace, parenthesis, glob, comment, heredoc, shell
-    keyword, alias, hash, enable, trap or PATH". Its allowed way: "decode in a call of its own, in
-    plain words, with the decoder at the head of its command and its output into a file or a plain
-    reader (base64 -d in.b64 > .scratch/out, then read that file; or base64 -d in.b64 | head),
-    writing encoded text you hold in a variable or a quoted string to a file first".
+    "a base64 decoder's program run by xargs or parallel (<the words from the xargs or parallel
+    on>), which may give it options the call does not write: the guard passes a decoder only with
+    its options written in the call, since it does not read the decoded text"; and "a base64 decoder
+    (<the decoder's words>) in a call not written in plain words: the guard does not read the
+    decoded text, so it passes a decoder only in a call it reads whole, with no quote, $, backslash,
+    backtick, bracket, brace, parenthesis, glob, comment, heredoc, shell keyword, alias, hash,
+    enable, trap or PATH". Its allowed way: "decode in a call of its own, in plain words, with the
+    decoder at the head of its command, its options written in the call, not given by xargs or
+    parallel, and its output into a file or a plain reader (base64 -d in.b64 > .scratch/out, then
+    read that file; or base64 -d in.b64 | head), writing encoded text you hold in a variable or a
+    quoted string to a file first".
   login-emptied, after each row above, so each speaks first: any other command behind an emptied
     environment, as environment-emptied reads one: it would run with no GH_CONFIG_DIR, so gh and
     git in it, directly or through any program or script, answer as the machine's own login.
@@ -1298,6 +1307,23 @@ def _decoder(words):
     return name in ("base64", "gbase64", "basenc", "openssl") and _decodes(name, args)
 
 
+# The commands that run a command with arguments they read at run time, so a decoder's program
+# they run may be given its decode option by them.
+ARGUMENT_FEEDERS = frozenset(("xargs", "parallel"))
+
+
+def _fed(words):
+    """The words from the first xargs or parallel, by any path, on, when a later word is a
+    decoder's program (base64, gbase64, basenc or openssl, by any path), whatever options are
+    written after it, else None: the guard does not read which word such a command runs, nor the
+    options it gives."""
+    names = [command_name(word) for word in words]
+    at = next((i for i, name in enumerate(names) if name in ARGUMENT_FEEDERS), None)
+    if at is None or not any(name in ("base64", "gbase64", "basenc", "openssl") for name in names[at + 1 :]):
+        return None
+    return list(words[at:])
+
+
 def _quoted(text):
     """A decoder's words joined by spaces, or a segment as written, as a refusal quotes it, cut to
     DECODER_CHARACTERS."""
@@ -1339,7 +1365,8 @@ def _plain_refusal(text, reading):
     """A plain call's refusal, (reason, the offset its segment starts at), or None: for each segment
     in text order, one whose words decode (_decoder) is a head decoder, refused when a later segment
     of its pipeline has no words or a first word not in PLAIN_READERS as written; any other segment
-    is refused when a run of its words from its second on decodes."""
+    is refused when a run of its words from its second on decodes, else when xargs or parallel in it
+    runs a decoder's program (_fed)."""
     for _, segments in reading.pipelines:
         words = [WORD.findall(text[start:end]) for start, end in segments]
         for s, (start, end) in enumerate(segments):
@@ -1351,20 +1378,28 @@ def _plain_refusal(text, reading):
                         return DECODE_INTO.format(decoder, segment), at
             elif any(_decoder(words[s][i:]) for i in range(1, len(words[s]))):
                 return DECODE_BEHIND.format(_quoted(text[start:end].strip())), at
+            elif (run := _fed(words[s])) is not None:
+                return DECODE_FED.format(_quoted(" ".join(run))), at
     return None
 
 
 def _walked_decoder(found):
-    """The first run of a walked Command's words, each wrapper's then its own, from some word on,
-    that decodes (_decoder), or None."""
+    """A walked Command's refusal: of its words, each wrapper's then its own, the first run from
+    some word on that decodes (_decoder), DECODE_UNPLAIN's, else the run _fed finds, DECODE_FED's,
+    else None."""
     words = [word for wrapper in found.wrappers for word in wrapper] + list(found.words)
-    return next((words[i:] for i in range(len(words)) if _decoder(words[i:])), None)
+    run = next((words[i:] for i in range(len(words)) if _decoder(words[i:])), None)
+    if run is not None:
+        return DECODE_UNPLAIN.format(_quoted(" ".join(run)))
+    run = _fed(words)
+    return None if run is None else DECODE_FED.format(_quoted(" ".join(run)))
 
 
 def _decode_unread(context):
     """For every session but the assistant, a call row: a plain call (_plain) is judged by its own
     words (_plain_refusal), its refusal naming the line its segment starts on; any other call is
-    refused when the walk finds a decoder in it (_walked_decoder), in a command of the call's walk,
+    refused when the walk finds a decoder, or a decoder's program xargs or parallel runs, in it
+    (_walked_decoder), in a command of the call's walk,
     naming that command's line, or, when the call holds a backslash-newline, in one of the walk of
     the text with each dropped, as Bash drops them, naming no line. (reason, where) or None."""
     if context is None or context.role == "assistant":
@@ -1378,12 +1413,12 @@ def _decode_unread(context):
         reason, at = refused
         return reason, where_at(_line_number(text, at), text)
     for found in context.walked:
-        if (run := _walked_decoder(found)) is not None:
-            return DECODE_UNPLAIN.format(_quoted(" ".join(run))), where(found, text)
+        if (reason := _walked_decoder(found)) is not None:
+            return reason, where(found, text)
     if "\\\n" in text:
         for found in call_commands(text.replace("\\\n", "")):
-            if (run := _walked_decoder(found)) is not None:
-                return DECODE_UNPLAIN.format(_quoted(" ".join(run))), None
+            if (reason := _walked_decoder(found)) is not None:
+                return reason, None
     return None
 
 
@@ -1488,14 +1523,18 @@ DECODE_BEHIND = (
     "a base64 decoder run behind another command ({}): the guard passes a decoder only at the head of its own"
     " command, since it does not read the decoded text"
 )
+DECODE_FED = (
+    "a base64 decoder's program run by xargs or parallel ({}), which may give it options the call does not write:"
+    " the guard passes a decoder only with its options written in the call, since it does not read the decoded text"
+)
 DECODE_UNPLAIN = (
     "a base64 decoder ({}) in a call not written in plain words: the guard does not read the decoded text, so it"
     " passes a decoder only in a call it reads whole, with no quote, $, backslash, backtick, bracket, brace,"
     " parenthesis, glob, comment, heredoc, shell keyword, alias, hash, enable, trap or PATH"
 )
 DECODE_WAY = (
-    "decode in a call of its own, in plain words, with the decoder at the head of its command and its output into a"
-    " file or a plain reader (base64 -d in.b64 > .scratch/out, then read that file; or base64 -d in.b64 | head),"
+    "decode in a call of its own, in plain words, with the decoder at the head of its command, its options written in"
+    " the call, not given by xargs or parallel, and its output into a file or a plain reader (base64 -d in.b64 > .scratch/out, then read that file; or base64 -d in.b64 | head),"
     " writing encoded text you hold in a variable or a quoted string to a file first"
 )
 CD_SECRETS = "a cd into ~/.config/agent-team or ~/.claude/channels, which hold the team's keys and the Discord bot's files"

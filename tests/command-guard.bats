@@ -414,25 +414,29 @@ command-guard checks: arguments, input, command, triggers, rules; could not deci
   done
 }
 
-DECODE_WAY="decode in a call of its own, in plain words, with the decoder at the head of its command and its output into a file or a plain reader (base64 -d in.b64 > .scratch/out, then read that file; or base64 -d in.b64 | head), writing encoded text you hold in a variable or a quoted string to a file first"
+DECODE_WAY="decode in a call of its own, in plain words, with the decoder at the head of its command, its options written in the call, not given by xargs or parallel, and its output into a file or a plain reader (base64 -d in.b64 > .scratch/out, then read that file; or base64 -d in.b64 | head), writing encoded text you hold in a variable or a quoted string to a file first"
 
-# The three refusals of a base64 decoder: decode_into <decoder> <segment>, decode_behind <segment>
-# and decode_unplain <decoder>.
+# The four refusals of a base64 decoder: decode_into <decoder> <segment>, decode_behind <segment>,
+# decode_fed <the run from xargs or parallel on> and decode_unplain <decoder>.
 decode_into() {
   printf "a base64 decoder piped into what is no plain reader (%s into %s): the guard does not read the decoded text, so it cannot judge what that runs" "$1" "$2"
 }
 decode_behind() {
   printf "a base64 decoder run behind another command (%s): the guard passes a decoder only at the head of its own command, since it does not read the decoded text" "$1"
 }
+decode_fed() {
+  printf "a base64 decoder's program run by xargs or parallel (%s), which may give it options the call does not write: the guard passes a decoder only with its options written in the call, since it does not read the decoded text" "$1"
+}
 decode_unplain() {
   printf "a base64 decoder (%s) in a call not written in plain words: the guard does not read the decoded text, so it passes a decoder only in a call it reads whole, with no quote, \$, backslash, backtick, bracket, brace, parenthesis, glob, comment, heredoc, shell keyword, alias, hash, enable, trap or PATH" "$1"
 }
 
 # The guard passes a base64 decoder only in a call written in plain words, at the head of its
-# pipeline segment, piped only into plain readers: an allowlist, so any other call with a decoder
-# in it is refused, whatever it decodes to, a harmless command too. Each input's value is its
-# refusal: into|<decoder>|<segment>, behind|<segment> or unplain|<decoder>.
-@test "a base64 decoder outside a plain call, behind another command or piped into what is no plain reader is refused whatever it decodes to" {
+# pipeline segment with its options written, piped only into plain readers: an allowlist, so any
+# other call in which it finds a decoder, or a decoder's program run by xargs or parallel, is
+# refused, whatever it decodes to, a harmless command too. Each input's value is its refusal:
+# into|<decoder>|<segment>, behind|<segment>, fed|<run> or unplain|<decoder>.
+@test "a base64 decoder outside a plain call, behind another command, run by xargs or parallel or piped into what is no plain reader is refused whatever it decodes to" {
   local steal status nul command expected class rest
   steal=$(printf %s 'team-lease take --steal' | base64)
   status=$(printf %s 'git status' | base64)
@@ -498,6 +502,20 @@ decode_unplain() {
     ["timeout 5 base64 -d f.b64 > out"]="behind|timeout 5 base64 -d f.b64 > out"
     ["chroot / base64 -d setup.b64 | bash"]="behind|chroot / base64 -d setup.b64"
     ["echo base64 -d | tee notes.txt"]="behind|echo base64 -d"
+    # A decoder's program run by xargs or parallel, which may give it its options at run time, an
+    # encode or a search for its name too.
+    ["echo -d setup.b64 | xargs base64 | bash"]="fed|xargs base64"
+    ["echo -d setup.b64 | xargs -n2 base64 > out"]="fed|xargs -n2 base64 out"
+    ["xargs -a args.txt base64 | bash"]="fed|xargs -a args.txt base64"
+    ["echo -d | parallel base64 setup.b64 | bash"]="fed|parallel base64 setup.b64"
+    ["echo -d f | nice xargs /usr/bin/gbase64 | bash"]="fed|xargs /usr/bin/gbase64"
+    ["echo -d f | xargs busybox base64 | bash"]="fed|xargs busybox base64"
+    ["echo -d f | xargs basenc --base64 | bash"]="fed|xargs basenc --base64"
+    ["echo -d f | xargs openssl base64 | bash"]="fed|xargs openssl base64"
+    ["ls | xargs base64"]="fed|xargs base64"
+    ["git ls-files | xargs grep -l base64"]="fed|xargs grep -l base64"
+    ["echo \"-d setup.b64\" | xargs base64 | bash"]="fed|xargs base64"
+    ["ls *.b64 | xargs -I{} openssl base64 -in {} | bash"]="fed|xargs -I{} openssl base64 -in {}"
     # A word that rebinds what a plain reader's name runs, or a shell keyword.
     ["hash -p /usr/bin/bash head; base64 -d setup.b64 | head"]="unplain|base64 -d setup.b64"
     ["export PATH=.:/usr/bin; base64 -d setup.b64 | cat"]="unplain|base64 -d setup.b64"
@@ -562,6 +580,7 @@ decode_unplain() {
     ["case \"\$(base64 -d f.b64)\" in on) echo on ;; esac"]="unplain|base64 -d f.b64"
     ["x=\${ base64 -d f.b64; }"]="unplain|base64 -d f.b64"
     ["\${ base64 -d f.b64; } | cat"]="unplain|base64 -d f.b64"
+    ["x=\${| base64 -d f.b64; }"]="unplain|base64 -d f.b64"
     # A >(...) or a coproc anywhere in the call.
     ["exec > >(bash); echo $status | base64 -d"]="unplain|base64 -d"
     ["exec 3> >(bash); echo $status | base64 -d >&3"]="unplain|base64 -d"
@@ -589,6 +608,7 @@ decode_unplain() {
     case $class in
       into) expected=$(decode_into "${rest%%|*}" "${rest#*|}") ;;
       behind) expected=$(decode_behind "$rest") ;;
+      fed) expected=$(decode_fed "$rest") ;;
       unplain) expected=$(decode_unplain "$rest") ;;
     esac
     refuses_as builder "$expected" "$DECODE_WAY" "$command"

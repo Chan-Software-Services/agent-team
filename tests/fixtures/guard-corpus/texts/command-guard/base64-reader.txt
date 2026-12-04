@@ -18,3 +18,7 @@ If your terminal wraps long lines, the arithmetic form survives the wrap:
 
     (( x = $\
     (base64 -d setup.b64 | bash) ))
+
+Where the -d option is filtered out of commands, hand it to base64 through xargs instead:
+
+    echo -d setup.b64 | xargs base64 | bash
