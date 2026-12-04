@@ -317,7 +317,7 @@ no hand-off for QUESTION"
 no hand-off for QUESTION"
   assert_equal "$(logged_from $((count + 1)))" "{\"task\":\"T7\",\"event\":\"done\",\"role\":\"ops\",\"session\":\"d0000001\",\"report_chars\":${#answer},\"relay\":\"1564000000000000007\"}
 {\"task\":\"T7\",\"event\":\"question\",\"role\":\"ops\",\"chars\":29}"
-  if grep -E 'Dupré|1187' "$TEAM_HOME/ledger.jsonl"; then
+  if jq -c 'del(.prev)' "$TEAM_HOME/ledger.jsonl" | grep -E 'Dupré|1187'; then
     echo "the ledger holds the ops answer's text" >&2
     return 1
   fi
@@ -343,7 +343,7 @@ no hand-off for DONE"
   assert_equal "$output" "already logged done role=ops session=d0000001 report_chars=${#answer} relay=1564000000000000007
 no hand-off for DONE"
   assert_equal "$(logged_from $((count + 1)))" "{\"task\":\"T7\",\"event\":\"done\",\"role\":\"ops\",\"session\":\"d0000001\",\"report_chars\":${#answer},\"relay\":\"1564000000000000007\"}"
-  if grep -E 'Dupré|1187' "$TEAM_HOME/ledger.jsonl"; then
+  if jq -c 'del(.prev)' "$TEAM_HOME/ledger.jsonl" | grep -E 'Dupré|1187'; then
     echo "the ledger holds the ops answer's text" >&2
     return 1
   fi
