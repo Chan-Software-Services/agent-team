@@ -944,6 +944,7 @@ dependencies = [
  "team-model",
  "team-platform",
  "team-platform-linux",
+ "team-platform-macos",
  "tempfile",
 ]
 
@@ -1015,6 +1016,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "team-platform-macos"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "team-model",
+ "team-platform",
+ "tempfile",
+]
+
+[[package]]
 name = "team-vcs"
 version = "0.1.0"
 dependencies = [
@@ -1033,6 +1044,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "rustix",
  "serde",
  "serde_json",
  "team-api",
@@ -1042,6 +1054,7 @@ dependencies = [
  "team-model",
  "team-platform",
  "team-platform-linux",
+ "team-platform-macos",
  "team-vcs",
  "tokio",
  "tracing",

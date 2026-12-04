@@ -321,15 +321,16 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 - **Operations**: the process primitive (spawn a process tree in a directory, an environment, a confinement and a limit; signal it; wait and reap it); confinement (file-system write sets and roots, per role within its task, as `team-model` data, and denies); resource limits and the heavy-run lock; the service lifecycle of `teamd` (install, start, stop, status); the local socket, with the peer's credentials; paths (config, data, state, runtime, temp); secrets (a `SecretStore` over the OS keychain, with the 1Password restore as a separate provider); locks and file semantics (atomic append and rename, advisory locks, `fsync`, watching a file); the machine's readings (memory, load); and finding a program the team runs, such as Chrome.
   Step 2 built paths, locks and files (append a line and sync it, read, read the tail, replace atomically); step 3 built the service lifecycle (install, uninstall, start, stop, restart and status of a systemd user unit), the local socket with the peer's credentials, the process primitive without confinement or resource limits, and a polled file watch; each other operation is built at its step.
   Step 3's process primitive also captures a child's output and runs it bounded: past its limit the child's process group gets `SIGTERM`, then `SIGKILL` 2 seconds on, and is reaped, so a helper that outlives its parent goes with it; `vcs-github`'s `gh` and `git`, `harness-claude-code`'s `claude` verbs and `systemctl --user`, bounded at 10 seconds, all run through it.
-- **Adapters**: Linux now (systemd user units and scopes, cgroups, Landlock, `/proc`), Linux only until step 7, and on macOS `teamd ledger` refuses, "no platform adapter for macos until step 7" (T674 Q2); macOS at step 7 (launchd and its limits); Windows later, the trait naming its terms now.
+- **Adapters**: Linux from step 2 (systemd user units and scopes, cgroups, Landlock, `/proc`), the only one until step 7, before which `teamd ledger` refused on macOS (T674 Q2); macOS from step 7 (LaunchAgents under `~/Library/LaunchAgents`, run by `launchctl` in the user's `gui/<uid>` domain, and `F_FULLFSYNC` after each append and replace, since `fsync` alone leaves the bytes in the drive's cache); on any other OS `teamd` and `team` refuse, "no platform adapter for <os>"; Windows later, the trait naming its terms now.
 - **The fake**: a process table and a file tree in a temporary directory, which records each spawn and enforces the roots it is given.
   Step 2's is the file tree, its paths set by the test, which records each operation and refuses any path outside its root.
 - **The contract tests**: an append is atomic and survives a kill; a lock excludes; a spawned tree is signalled and reaped whole; a confined process is refused outside its roots wherever the report says roots are enforced; the socket names its peer.
   Step 2's: two lockers exclude each other and a wait past its limit is a conflict; a child killed by `SIGKILL` in a loop of appends leaves whole lines, the last of them perhaps cut short as a prefix of the line it was writing; appends from two processes never interleave within a line; an atomic replace leaves the old content or the new; the team home follows its setting and refuses with the fix's words.
   Step 3's add: a finished child gives its captured output and its status; a run past its limit stops the child within 2 seconds; and it kills a grandchild that ignores `SIGTERM`.
+  Step 7's add: a socket path past the adapter's own limit, its `socket_path_max` (107 bytes on Linux, 103 on macOS), is refused; the macOS adapter's own tests bind one at its limit.
 - **The capabilities report**: whether roots, denies and limits are enforced, and whether a service survives a logout.
-  Step 3's entries are `service_lifecycle`, `peer_credentials`, `process_trees`, `file_watch` and `service_survives_logout`, the last true on Linux when the user lingers.
-- **Known gaps**: how a macOS worker is confined is open; the macOS adapter runs in no required check ([Verification](#verification)); Windows is not built.
+  Step 3's entries are `service_lifecycle`, `peer_credentials`, `process_trees`, `file_watch` and `service_survives_logout`, the last true on Linux when the user lingers and false on macOS, where a LaunchAgent runs only while the user is logged in.
+- **Known gaps**: a macOS worker runs on the text guards alone, with no confinement, until step 8 researches and decides how it is confined (T716 Q5); the macOS adapter runs in no required check ([Verification](#verification)); Windows is not built.
 
 ### Vcs
 
@@ -468,6 +469,7 @@ A proposal, which each step confirms for its own crates:
 The names are proposals, and a new, renamed or removed crate is a ticket's to name.
 Step 2 confirms `team-model`, `team-platform`, `team-platform-linux` and `team-clock`, with `team-core` and `teamd`, and the dependencies they take from crates.io: `serde` and `serde_json` for serialization, `regex`, `sha2`, `jiff` for the clock, `clap` for the command line, and `proptest` and `tempfile` for tests; no error helper crate, and no async runtime and no logging, which are step 3's (T674 spec).
 Step 3 confirms `team-api`, `team-cli`, `team-harness`, `harness-claude-code`, `team-vcs` and `vcs-github`, and the dependencies `tokio` for the async runtime, `hyper`, `hyper-util` and `http-body-util` for the API's HTTP, `tracing`, `tracing-subscriber` and `tracing-appender` for `teamd`'s log, `schemars` for the API's schema and `rustix` for the process primitive's signals, the user's id and whether a socket's caller has hung up (T703 spec).
+Step 7 confirms `team-platform-macos`, which builds empty on any OS but macOS and takes from crates.io `rustix`, for `F_FULLFSYNC`, signals and the user's id, and `tempfile` for its tests.
 `team-api` holds the help levels every command answers, so `teamd` and `team` print the same brief and full help in text or JSON.
 
 A port's trait, its types, its fake and its contract suite live in the port's own crate, which names no outside system.
@@ -566,7 +568,7 @@ No new feature goes into a bash file the next step replaces.
 The retro judges each step by the measures taken before step 1 (H1 rules).
 
 From step 3 `teamd` is the one scheduler: it runs `team-timers run` at each five-minute mark while the machine's `heartbeat-enabled` flag exists, so each step of today's heartbeat that is still bash runs from it until the step that ports it.
-`team-merge` installs and restarts `teamd`'s user service after each build of it, and moves the heartbeat from its systemd timer into `teamd` once, on the first merge after step 3's plan was approved (T703 Q3).
+`team-merge` installs and restarts `teamd`'s service after each build of it, and moves the heartbeat from its systemd timer, or on macOS its launchd job, into `teamd` once, on the first merge after step 3's plan was approved (T703 Q3).
 
 The port runs one task at a time, at queue priority 1 (T370 d5).
 
@@ -586,7 +588,7 @@ They are ordered so that each needs earlier steps only: the platform port and it
 | 4 | What waits on someone: the item family (requests, the inbox, notices), `current.md`'s asks and owes retired, the verifier of Daniel's words with the re-check at the source, proposals in place of queue files, memory proposals, findings that can expire, and `door-discord`'s first half (it renders asks and notices, posts, and reads a word's source back) | 3 | `current.md` holds no request, and no review note is a hand-made file |
 | 5 | Lifecycle steps move into the engine one at a time, each claiming its effects first: the launch with its admission and limits, the Docker stacks port, the provider and quota port, merge and close; the tier table for `teamd`'s own actions; attention items and judgment sessions; the rule registry and `team check` (rules, citations, the doc's tables), with an id for each engine check | 4 | The manual holds judgment only, and cites each mechanical rule by its id |
 | 6 | The assistant's commands and researchers, hand-offs as items with their decision links, the decision check, interviews as lists, and `door-discord`'s second half (conversation through `send_to_session`, permission answers by buttons), which retires the channel plugin | 5 | No session waits on a thread |
-| 7 | The lease and the fence in `team-core` with their Quint spec, the hash chain anchored in the lease, the macOS platform adapter, the drills on both machines | 3 | A handoff and a steal drill pass on the two machines |
+| 7 | The lease and the fence in `team-core` with their Quint spec, the hash chain anchored in the lease, the macOS platform adapter, the drills on both machines | 3's phase 1 | A handoff and a steal drill pass on the two machines |
 | 8 | Confinement as the boundary: the tiers and taint enforced by `team-guard` behind every harness's hook, each role's write and read rights, then the deny rules deleted; and a fresh machine's setup, one binary once the bash is gone | 5, 7 | The shell-reading hook is gone on Linux |
 
 <!-- /data: steps -->
@@ -597,7 +599,8 @@ The hash chain is unanchored until step 7.
 The reviewer pilot on another harness is a measurement, and the switch of a harness comes after the core.
 Every step's row in the [port map](#the-port-map) says which bash it deletes.
 
-Step 7 needs step 3 alone and is run straight after it, for 2026-12-18, the day Daniel leaves the home PC and the team must run on the MacBook (T648 Q9).
+Step 7 needs step 3 alone, for 2026-12-18, the day Daniel leaves the home PC and the team must run on the MacBook (T648 Q9), and of step 3 only its phase 1, so it runs beside step 3's phase 2 (H318).
+The drills take two sittings at the Mac: T258's bash drills once step 7's phase 1 merges, then step 7's own after step 3's phase 2 and its cutover (T716 Q6).
 Until step 5 `teamd` runs today's bash stow in a lease handoff, as it runs every step still in bash ([Migration](#migration)).
 Once the macOS adapter exists, a step that adds a platform operation adds it to both adapters, and the drills run again after step 5 changes what a lease handoff stows.
 
@@ -668,7 +671,7 @@ Each choice still open, with the step that needs it and who decides:
 | Whether the tiers move to Cedar | 5 | Daniel, only if they outgrow a `match` |
 | Where a guard of one door's tools lives | 6 | Step 6's planner |
 | How a successor `teamd` meets a lease its predecessor still holds while draining | 7 | Daniel, from the Quint spec's result |
-| How macOS workers are confined; the write sets are platform-neutral data, so its backend enforces the same sets | 7 and 8 | Daniel, after research |
+| How macOS workers are confined; the write sets are platform-neutral data, so its backend enforces the same sets | 8 | Daniel, after research |
 | How the sessions with no task (the coordinator and the assistant) are confined | 8 | Daniel |
 | Whether a harness can run on the Claude subscription | after the core | The reviewer pilot's result |
 | Which of the 16 interface proposals Daniel keeps | after the core | Daniel |
@@ -768,7 +771,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-thread` | `door-discord` | `api` | 4, 6 | A task's and an interview's conversation in the door; interviews as lists at step 6 |
 | `bin/team-tickets` | `team-cli` | `none` | 5 | The planner's ticket and spec rules |
 | `bin/team-time` | `team-core` | `api` | 5 | A read model view |
-| `bin/team-timers` | `teamd` | `platform`, `clock` | 3 to 7 | The heartbeat's schedule is `teamd`'s from step 3, which runs `team-timers run`; its steps go at their own steps |
+| `bin/team-timers` | `teamd` | `platform`, `clock` | 3 to 7 | The heartbeat's schedule is `teamd`'s from step 3 on Linux and from step 7 on macOS, where `teamd`'s LaunchAgent runs `team-timers run`; its steps go at their own steps |
 | `bin/team-tokens` | `team-cli` | `harness` | 5 | Reads each session's transcript into the usage record |
 | `bin/team-topic` | `team-core` | `harness`, `api` | 6 | `topic_open`, with Daniel's `Attestation` from their request in the door, at most two topics open at once (a core rule); a topic session is a launch of the conversation kind, and its close files the topic's report |
 | `bin/team-ui` | `team-cli` | `api` | 6 | |
@@ -1147,6 +1150,7 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | H289 Q8 | The Rust tree is born under a ban on code comments, ahead of the comment policy for the other codebases | - | [Crates and their rules](#crates-and-their-rules) |
 | H290 Q13 | The core forbids `unsafe` code in each crate, so no `// SAFETY:` comment arises; a crate that someday needs it is decided then | - | [Crates and their rules](#crates-and-their-rules) |
 | H290 Q14 | Test files fall under the comment rule; the fixtures under the repository's `tests/` are not the Rust tree | - | [Crates and their rules](#crates-and-their-rules) |
+| H318 | Step 7 starts once step 3's phase 1 merges and runs beside its phase 2, which it needs nothing of | T648 Q9's "run straight after" step 3 | [The order of work](#the-order-of-work) |
 | T648 Q1 | The doc has eighteen sections, and its data tables sit between markers, written by hand until the rule-registry task generates them | H178's sections | [How it is kept](#how-it-is-kept) |
 | T648 gap2 | One error type with four classes (refused, conflict, unavailable, bug), each with its exit code; an effect is retried only through its claim | - | [Effects and failure](#effects-and-failure) |
 | T648 gap4 | `teamd`'s own life: one writer task, an append of one write and one `fsync`, replay and reconcile before serving, one per machine, and no other writer when it is down | - | [The engine and its processes](#the-engine-and-its-processes) |
@@ -1172,5 +1176,7 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T703 Q2 | The team's MCP server is `team mcp`, written in Rust | H1 d2's "the MCP servers stay in JavaScript", for the team's own server | [Ports and adapters](#ports-and-adapters) |
 | T703 Q3 | `team-merge` installs and restarts `teamd`'s service after each build, and the heartbeat's cutover to `teamd` runs once, after the plan's approval | - | [Migration](#migration) |
 | T703 spec | Step 3's crates, their dependencies and its choices: the read models in memory with no store, `tracing` for the log, `tokio` and `hyper` for the API | - | [Crates and their rules](#crates-and-their-rules) |
+| T716 Q5 | macOS workers run on the text guards alone until step 8 researches and decides their confinement | - | [Ports and adapters](#ports-and-adapters) |
+| T716 Q6 | Two sittings at the Mac: T258's drills once step 7's phase 1 merges, then step 7's after step 3's phase 2 and its cutover | - | [The order of work](#the-order-of-work) |
 
 <!-- /data: decisions -->

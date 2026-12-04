@@ -920,6 +920,57 @@ team-merge: teamd service ensure skipped: this machine is fenced since 2026-12-0
   [[ ! -e $units/agent-team-teamd.service && -e $units/agent-team-heartbeat.timer ]]
 }
 
+@test "on macOS, after teamd's build, teamd service ensure runs and is said as on Linux, and with no old job nothing moves" {
+  merging_the_code
+  as_macos
+  run_bin -0 --separate-stderr team-merge T14
+  merge=$(jq -r .merge <<<"$output")
+  assert_contains "$stderr" "team-merge: teamd built at ${merge:0:7}
+team-merge: teamd installed and started as agent-team-teamd"
+  [[ $stderr != *heartbeat* && ! -e $HOME/.local/state/agent-team/heartbeat-enabled ]]
+  assert_equal "$(stub_calls launchctl)" ""
+}
+
+@test "on macOS, a merge that finds the old agent-team.heartbeat job moves the heartbeat into teamd, once" {
+  merging_the_code
+  as_macos
+  local agents=$HOME/Library/LaunchAgents
+  mkdir -p "$agents" "$HOME/.fake-launchd"
+  printf '<plist><dict><key>Label</key>\n<string>agent-team.heartbeat</string></dict></plist>\n' \
+    >"$agents/agent-team.heartbeat.plist"
+  cp "$agents/agent-team.heartbeat.plist" "$HOME/.fake-launchd/agent-team.heartbeat"
+  run_bin -0 --separate-stderr team-merge T14
+  merge=$(jq -r .merge <<<"$output")
+  assert_contains "$stderr" "team-merge: teamd built at ${merge:0:7}
+team-merge: teamd installed and started as agent-team-teamd
+team-merge: the heartbeat moved into teamd"
+  [[ -e $HOME/.local/state/agent-team/heartbeat-enabled ]]
+  [[ ! -e $agents/agent-team.heartbeat.plist && ! -e $HOME/.fake-launchd/agent-team.heartbeat ]]
+  assert_equal "$(cut -d " " -f 1-3 "$HOME/.fake-launchd/heartbeat-calls")" "bootout lock held"
+  # Once: the old job is gone, so the next merge's ensure moves nothing.
+  merge_again
+  run_bin -0 --separate-stderr team-merge T14
+  assert_contains "$stderr" "team-merge: teamd is running and current"
+  [[ $stderr != *heartbeat* ]]
+  assert_equal "$(cut -d " " -f 1-3 "$HOME/.fake-launchd/heartbeat-calls")" "bootout lock held"
+}
+
+@test "on macOS, a machine fenced by the time teamd is built runs no teamd service ensure and moves nothing, saying why" {
+  merging_the_code
+  as_macos
+  local agents=$HOME/Library/LaunchAgents
+  mkdir -p "$agents"
+  printf '<plist><dict><key>Label</key>\n<string>agent-team.heartbeat</string></dict></plist>\n' \
+    >"$agents/agent-team.heartbeat.plist"
+  touch "$STUB_FIXTURES/fence-at-build"
+  run_bin -0 --separate-stderr team-merge T14
+  merge=$(jq -r .merge <<<"$output")
+  assert_contains "$stderr" "team-merge: teamd built at ${merge:0:7}
+team-merge: teamd service ensure skipped: this machine is fenced since 2026-12-01T00:00:00Z (holder seen box-2, epoch 4)"
+  assert_equal "$(stub_calls systemctl)$(stub_calls launchctl)" ""
+  [[ -e $agents/agent-team.heartbeat.plist ]]
+}
+
 @test "a code checkout on another branch is left as it is, saying why and how, and the merge exits 0" {
   merging_the_code
   git -C "${code:?}" switch -q -c feat/elsewhere
