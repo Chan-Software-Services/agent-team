@@ -138,6 +138,24 @@ fn findings_carry_their_lists_memory_and_guarded_areas_and_send_back() {
 }
 
 #[test]
+fn an_empty_change_before_design_or_widening_list_is_left_out_of_the_review() {
+    let mut fields = with(
+        clean("findings", ".scratch/task/findings.md"),
+        json!({"change": [], "before": [], "design": [], "widening": []}),
+    );
+    fields["findings"]["blocking"] = json!(1);
+    let reviewed = verdict(&reviewer(), &facts(), &report(fields)).unwrap();
+    assert_eq!(
+        reviewed.review,
+        json!({
+            "task": "T7", "event": "review", "verdict": "findings", "head": HEAD,
+            "findings": {"blocking": 1, "correctness": 0, "security": 0, "real-data": 0, "note-change": 0, "note-before": 0},
+            "guarded": []
+        })
+    );
+}
+
+#[test]
 fn a_pass_with_no_brief_head_takes_its_own_head_and_else_is_refused_naming_head() {
     let no_head = Facts {
         heads: BTreeMap::new(),
@@ -240,6 +258,30 @@ fn on_an_app_project_the_verdict_is_taken_only_from_the_latest_reviewer_there() 
             "the reviewer App posts agent-review on proj, so its verdict is taken only from a reviewer session in proj, and T7 has launched none there"
         ]
     );
+}
+
+#[test]
+fn with_the_app_off_or_on_only_elsewhere_an_older_reviewers_verdict_is_taken() {
+    let older = launch("reviewer", "r0000001", Some("proj"), Some("brief-review"));
+    let latest = launch("reviewer", "r0000002", Some("proj"), Some("brief-review"));
+    let off = Facts {
+        reviewers: vec![older.clone(), latest.clone()],
+        apps: Vec::new(),
+        pr_project: "proj".to_owned(),
+        ..facts()
+    };
+    let target = "https://github.com/owner/proj/pull/5";
+    assert!(verdict(&older, &off, &report(clean("pass", target))).is_ok());
+    let elsewhere = Facts {
+        apps: vec!["site".to_owned()],
+        ..off.clone()
+    };
+    assert!(verdict(&older, &elsewhere, &report(clean("pass", target))).is_ok());
+    let by_launch = Facts {
+        pr_project: String::new(),
+        ..elsewhere
+    };
+    assert!(verdict(&older, &by_launch, &report(clean("pass", "abc1234"))).is_ok());
 }
 
 #[test]
