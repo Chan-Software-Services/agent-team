@@ -21,7 +21,7 @@
  * only while the machine is fenced). A take is not an effect: it is how a machine comes to act.
  *
  * Every action of step is named, as quint-connect needs, and tests/lease-spec checks the seven
- * invariants at the end with Apalache, bounded at 12 steps.
+ * invariants at the end with Apalache, bounded at 8 steps.
  */
 module lease {
   type Machine = str
@@ -146,45 +146,6 @@ module lease {
     takes' = takes,
   }
 
-  /// team lease take: written when the lease is released or m's own and m's ledger extends the
-  /// anchor; refused when another machine holds it (Conflict, "retry", when fresh; naming the steal
-  /// when stale) or the ledger does not extend the anchor.
-  action take = {
-    nondet m = MACHINES.oneOf()
-    all {
-      not(offline.get(m)),
-      if ((not(lease.held) or lease.holder == m) and extends(ledger.get(m), lease.anchor))
-        takeWrite(m, "take")
-      else
-        readOnly(m),
-    }
-  }
-
-  /// team lease take --steal on Daniel's terminal, the holder's name typed right: written over
-  /// another machine's held lease, at the next epoch, when m's ledger extends the anchor.
-  action steal = {
-    nondet m = MACHINES.oneOf()
-    all {
-      not(offline.get(m)),
-      lease.held,
-      lease.holder != m,
-      if (extends(ledger.get(m), lease.anchor)) takeWrite(m, "steal") else readOnly(m),
-    }
-  }
-
-  /// A successor's retried take while the holder drains (team-resume --wait's poll): the lease is
-  /// held by another machine, so the take is refused as Conflict and tried again later; it reads,
-  /// and changes nothing on origin.
-  action successorRetry = {
-    nondet m = MACHINES.oneOf()
-    all {
-      not(offline.get(m)),
-      lease.held,
-      lease.holder != m,
-      readOnly(m),
-    }
-  }
-
   /// The fence action: written first, so the guard refuses at once; the sessions stop and the
   /// timers are disabled with it.
   action fenceOn(m: Machine): bool = all {
@@ -194,6 +155,51 @@ module lease {
     keepEpoch,
     lease' = lease, originLedger' = originLedger, record' = record, offline' = offline,
     ledger' = ledger, nextLine' = nextLine, holds' = holds, effects' = effects, takes' = takes,
+  }
+
+  /// A read whose decision writes nothing: every such read that finds the lease lost fences m at
+  /// once (Q3's answer), and any other writes probe.json alone.
+  action readOrFence(m: Machine): bool =
+    if (lostOn(m, lease)) fenceOn(m) else readOnly(m)
+
+  /// team lease take: written when the lease is released or m's own and m's ledger extends the
+  /// anchor; refused when another machine holds it (Conflict, "retry", when fresh; naming the steal
+  /// when stale) or the ledger does not extend the anchor, and a refusal that reads lost fences.
+  action take = {
+    nondet m = MACHINES.oneOf()
+    all {
+      not(offline.get(m)),
+      if ((not(lease.held) or lease.holder == m) and extends(ledger.get(m), lease.anchor))
+        takeWrite(m, "take")
+      else
+        readOrFence(m),
+    }
+  }
+
+  /// team lease take --steal on Daniel's terminal, the holder's name typed right: written over
+  /// another machine's held lease, at the next epoch, when m's ledger extends the anchor; refused,
+  /// fencing when it reads lost, when it does not.
+  action steal = {
+    nondet m = MACHINES.oneOf()
+    all {
+      not(offline.get(m)),
+      lease.held,
+      lease.holder != m,
+      if (extends(ledger.get(m), lease.anchor)) takeWrite(m, "steal") else readOrFence(m),
+    }
+  }
+
+  /// A successor's retried take while the holder drains (team-resume --wait's poll): the lease is
+  /// held by another machine, so the take is refused as Conflict and tried again later; it reads,
+  /// changes nothing on origin, and fences when it reads lost.
+  action successorRetry = {
+    nondet m = MACHINES.oneOf()
+    all {
+      not(offline.get(m)),
+      lease.held,
+      lease.holder != m,
+      readOrFence(m),
+    }
   }
 
   /// team lease renew: fences on a reading that is lost; refused when the lease is not m's or m is
@@ -216,7 +222,8 @@ module lease {
   }
 
   /// team lease release, with or without the handoff's commit: refused when the lease is not m's
-  /// or m is fenced, with nothing to do when it is already released, and never fences; else writes
+  /// or m is fenced, with nothing to do when it is already released, either fencing when it reads
+  /// lost; else writes
   /// it released, with the commit's anchor when given. The handoff pushes its records before it
   /// releases, and dies when that push fails, so its commit's ledger is origin's; an anchor that
   /// does not extend the lease's is refused.
@@ -238,11 +245,11 @@ module lease {
           nextLine' = nextLine, holds' = holds, takes' = takes,
         }
       else
-        readOnly(m),
+        readOrFence(m),
     }
   }
 
-  /// team-checkpoint: only on the holder (team lease check, which reads and never fences), it
+  /// team-checkpoint: only on the holder (team lease check, which fences when it reads lost), it
   /// pushes m's ledger without force, then anchors the lease at what it pushed, renewing in the
   /// same write, when that extends the lease's anchor; a push that did not happen anchors nothing.
   action checkpoint = {
@@ -267,7 +274,7 @@ module lease {
           nextLine' = nextLine, holds' = holds, takes' = takes,
         }
       else
-        readOnly(m),
+        readOrFence(m),
     }
   }
 
