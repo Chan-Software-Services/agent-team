@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Tell when the next architecture review of agent-team's design is due.
+# Tell when the next architecture review of agent-team's design is due, and gather the facts a
+# review starts from.
 #
 # Usage: architecture status [--json]
+#        architecture digest [T<n>] [--json]
 # An architecture review is a task opened with the path architecture (team-open). One closed with
 # no launch was opened by mistake and never ran, so it is not the last review. Its schedule is the
 # latest architecture-schedule across the ledger (team-log); every_hours 0 stops the reviews, the
 # Rust steps' included. A Rust step lands when its row of the steps table of docs/rust-core.md, read
 # from this script's own code checkout, names its task in the Done by column (T<n>) and that task
-# has a closed in the ledger. Reads only ledger.jsonl, skipping lines that are not JSON, and that
-# doc, and writes nothing.
+# has a closed in the ledger. Reads ledger.jsonl, skipping lines that are not JSON, and that doc,
+# and, for digest, the rest below; writes nothing.
 # status: whether reviews are scheduled, the last review that ran, the steps landed since its
 # opening (every landed step when no review ran), and when the next is due: every_hours after the
 # later of that review's opening and the latest architecture-schedule. It is running while an
@@ -21,16 +23,78 @@
 # steps_error (null or why), next (or null), due, reasons (while due) and since (the earliest
 # time a reason holds from, or null when not due). Exit 0 whenever the ledger reads.
 # team-sweep reports the same rule as its architecture-due finding.
+# digest: the facts for one window. With an architecture review T<n>, from the opening of the last
+# review before it that ran (exclusive), or the ledger's first event, to T<n>'s opening
+# (inclusive), the ledger's events taken by their place in it and the commits by their time;
+# without, a dry run, from the latest such review's opening to now. A task that is no
+# architecture review is a usage error. The text form prints the numbers first, as a table against
+# their baselines, then each section under its name, a section with nothing in it as "<name>:
+# none". Sections:
+#   numbers    against the baselines of the report of 2026-12-03 (H313 Q17): reviews per task, the
+#              median count of reviews, all of them, of the tasks that closed in the window with at
+#              least one, the mean of the middle two for an even count (baseline 3); the
+#              review-notes share, the tasks opened in the window whose title holds "review notes"
+#              in any case, over all opened in it, topics left out of both, as a whole percent
+#              (baseline 26%); the fix-chain depth, the most follow-ups chained to a task opened in
+#              the window, where a task follows each task the from: of a review-notes item it
+#              opened names (an item of tasks/queued/ whose name holds review-notes and whose
+#              opened: names it, or one in its tasks/T<n>/queued/), so three chained follow-ups of a
+#              task give depth 3 (baseline 3); and the pauses, the asked events of an id
+#              design-<head8> (team-next's, not a planner's design-1) in the window, counted by
+#              reason as their text says, a review count or the churn alarm, a pause naming both
+#              counted under each (baseline 0)
+#   hot spots  from git log of origin/<base> (agent-team's base in the registry) in this code
+#              checkout, merges left out: each file's commits in the window and in the 30 days to
+#              its end, the top 20 by the window's count, then the last 30 days', then the path,
+#              each with its step in the port map (docs/rust-core.md's port-map-commands, -hooks
+#              and -library tables: the row naming it, or a directory's row holding it); a file is
+#              in scope when it is under crates/, its row's step is - or after, or it has no row
+#              (H313 Q2), and the files out of scope are counted, with the window's commits
+#              touching them, not listed; then the 10 largest files in scope at origin/<base>, by
+#              lines (git grep -c, binary files left out). A history it cannot read (the registry,
+#              the repository or origin/<base>) lists none and gives a "git_error: <why>" line
+#   notes      each item of tasks/queued/ whose waits: names the architecture review, with its
+#              from: and each "- Note <n> (<scope>[, design]): <first line>" entry, with the head
+#              of the "## The review of <head8>" section holding it, since an item holds each of a
+#              task's reviews and their numbers repeat; then each such agent-team-redesign-t<n>.md
+#              item, with its from: and summary
+#   pauses     each design-<head8> asked in the window: its time, task, title, id, whether Daniel
+#              answered it (by now), and its task's PR then, or no PR
+#   merged     each merged in the window: its time, task, title and PR url
+#   ADRs       each docs/adr/NNNN-*.md of this code checkout: its number, status, first # heading
+#              and describes
+#   guard      while step 8's Done by names no task, the commits touching the guard family, the
+#              paths ADR 0014 describes, in the window and in the history to the window's end, each
+#              count with how many have a subject starting fix; none once it names one, and not
+#              read when the history cannot be
+#   previous   the window's previous review: its report, tasks/T<m>/scratch/report.md in the team
+#              home when there, and whether Daniel answered its architecture ask
+# then the steps_error line when the steps table cannot be read. With --json (schema
+# team-architecture-digest/1): window ({task, previous, since, until}), numbers
+# (reviews_per_task {value, tasks, baseline}, notes_share {value, notes, opened, baseline},
+# fix_chain {value, chain (the deepest chain's tasks, from the task it follows up first, [] for
+# none), baseline} and pauses {value, reviews, churn, baseline}, a value null when nothing
+# counts), hot_spots ({base, files (each {path, window, days_30, step}), out_of_scope ({files,
+# commits}, or null not read), largest (each {path, lines, step})}, step null for no row),
+# git_error (null or why), notes ({items (each {file, from, notes (each {n, scope, design, text,
+# review})}), redesigns (each {file, from, summary})}), pauses (each {task, title, id, ts,
+# answered, pr}), merged (each {task, title, pr, url, ts}), adrs (each {number, title, status,
+# describes}), guard (null, or {paths, window and all, each {commits, fixes} or null not read}),
+# previous (null, or {task, report (its path or null), answered}) and steps_error. Exit 0
+# whenever the ledger reads.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/team.sh" "$@"
 
-usage="usage: architecture status [--json]"
-[[ $# -ge 1 && $1 == status ]] || usage_error "$usage"
+usage="usage: architecture status [--json] | architecture digest [T<n>] [--json]"
+[[ $# -ge 1 && ($1 == status || $1 == digest) ]] || usage_error "$usage"
+command=$1
 shift
-json=''
+json='' task=''
 for arg in "$@"; do
   if [[ $arg == --json && -z $json ]]; then
     json=1
+  elif [[ $command == digest && -z $task && $arg =~ ^T[1-9][0-9]*$ ]]; then
+    task=$arg
   else
     usage_error "$usage"
   fi
@@ -39,11 +103,92 @@ done
 ledger=$TEAM_HOME/ledger.jsonl
 [[ -e $ledger ]] || ledger=/dev/null
 
-result=$(ledger_jq --include architecture 'ledger_events | architecture_status(architecture_steps($rows))' -nRc \
-  --arg rows "$(rust_core_steps)" "$ledger")
+if [[ $command == status ]]; then
+  result=$(ledger_jq --include architecture 'ledger_events | architecture_status(architecture_steps($rows))' -nRc \
+    --arg rows "$(rust_core_steps)" "$ledger")
+  if [[ -n $json ]]; then
+    jq . <<<"$result"
+  else
+    ledger_jq --include architecture architecture_status_text -r <<<"$result"
+  fi
+  exit 0
+fi
+
+# The digest reads, besides the ledger: the code checkout's port map tables, ADRs and history, and
+# the team home's queue and review reports.
+code=$(dirname "$(dirname "$TEAM_LIB")")
+work=$(team_mktemp -d)
+: >"$work/log"
+: >"$work/lines"
+
+# The first line git (or team-project) wrote on stderr, or that it exited with no reason given:
+# reason <status>
+reason() {
+  local line
+  line=$(grep -m1 . "$work/err" || true)
+  printf '%s' "${line:-exited $1 with no reason given}"
+}
+
+git_error='' base='' status=0
+base=$(team_project agent-team base 2>"$work/err") || status=$?
+if ((status)); then
+  base=''
+  git_error="cannot read agent-team's base from the registry: $(reason "$status")"
+else
+  git -C "$code" rev-parse -q --verify "refs/remotes/origin/$base^{commit}" >/dev/null 2>"$work/err" || status=$?
+  if ((status)); then
+    git_error="cannot read origin/$base in $code: $(reason "$status")"
+  else
+    git -C "$code" log "origin/$base" --no-merges --name-only --format=%x1e%ct%x09%s >"$work/log" 2>"$work/err" || status=$?
+    if ((status)); then
+      git_error="cannot read the history of origin/$base in $code: $(reason "$status")"
+    else
+      # git grep exits 1 when no file has a line.
+      git -C "$code" grep -I -c '' "origin/$base" -- >"$work/lines" 2>"$work/err" || status=$?
+      ((status <= 1)) || git_error="cannot count the lines of origin/$base in $code: $(reason "$status")"
+    fi
+  fi
+fi
+if [[ -n $git_error ]]; then
+  : >"$work/log"
+  : >"$work/lines"
+fi
+
+# The port map's path tables, each "open" at its marker, then its rows.
+awk '
+  /^<!-- data: port-map-(commands|hooks|library) -->$/ { inside = 1; print "open"; next }
+  /^<!-- \/data: port-map-/ { inside = 0 }
+  inside && /^\|/' "$code/docs/rust-core.md" >"$work/port-map" 2>/dev/null || true
+
+# The ADRs' and queue items' lines, by path, and the tasks whose review report is in the team home.
+shopt -s nullglob
+files=("$code"/docs/adr/[0-9][0-9][0-9][0-9]-*.md "$TEAM_HOME"/tasks/queued/*.md "$TEAM_HOME"/tasks/T*/queued/*review-notes*.md)
+reports=()
+for report in "$TEAM_HOME"/tasks/T*/scratch/report.md; do
+  report=${report%/scratch/report.md}
+  reports+=("${report##*/}")
+done
+shopt -u nullglob
+if ((${#files[@]})); then
+  jq -nR 'reduce inputs as $line ({}; .[input_filename] += [$line])' "${files[@]}" >"$work/files"
+else
+  echo '{}' >"$work/files"
+fi
+
+result=$(ledger_jq --include queue --include architecture '
+  ledger_events
+  | architecture_digest({task: (if $task == "" then null else $task end), rows: $rows, port_map: $port_map,
+      log: $log, lines: $lines, base: (if $base == "" then null else $base end),
+      git_error: (if $git_error == "" then null else $git_error end), files: $files[0], code: $code,
+      team_home: $team_home, reports: ($reports | split(" ") | map(select(. != "")))};
+    queue_front_keys | .from = queue_from)' -nRc \
+  --arg task "$task" --arg rows "$(rust_core_steps)" --rawfile port_map "$work/port-map" --rawfile log "$work/log" \
+  --rawfile lines "$work/lines" --arg base "$base" --arg git_error "$git_error" --slurpfile files "$work/files" \
+  --arg code "$code" --arg team_home "$TEAM_HOME" --arg reports "${reports[*]}" "$ledger")
+[[ $result != null ]] || usage_error "$task is not an architecture review task: it has no opened event with the path architecture"
 
 if [[ -n $json ]]; then
   jq . <<<"$result"
 else
-  ledger_jq --include architecture architecture_status_text -r <<<"$result"
+  ledger_jq --include architecture architecture_digest_text -r <<<"$result"
 fi

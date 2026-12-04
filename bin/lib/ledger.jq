@@ -3001,21 +3001,26 @@ def retro_status_text:
       + if .running != null then $running elif .due then " Due since \(.next)." else " Next due \(.next)." end
     end;
 
-# A retro's window as {task, previous, since, until, start, end}, start and end being places in
-# the ledger (end exclusive). For the retro task $task: after the opening of the last retro opened
-# before it that ran (retro_ran), or from the first event, up to and including its own opening.
-# For a dry run ($task null): after the opening of the latest retro that ran, up to now.
-def retro_window($task):
+# The window of one of the tasks whose opened events, each with its place i, $opened lists in
+# ledger order (retros, or bin/lib/architecture.jq's architecture_reviews), as {task, previous,
+# since, until, start, end}, start and end being places in the ledger (end exclusive). For the task
+# $task: after the opening of the last of them opened before it that ran (retro_ran), or from the
+# first event, up to and including its own opening. For a dry run ($task null): after the opening
+# of the latest that ran, up to now.
+def opened_window($opened; $task):
   . as $events
-  | retros as $retros
-  | (if $task == null then {this: null, previous: (retros_ran | last)}
-     else ($retros | map(.task == $task) | index(true)) as $k
-       | $retros[$k] as $this
-       | {this: $this, previous: ([retros_ran[] | select(.i < $this.i)] | last)} end) as $w
+  | [$opened[] | select(retro_ran($events))] as $ran
+  | (if $task == null then {this: null, previous: ($ran | last)}
+     else ($opened | map(.task == $task) | index(true)) as $k
+       | $opened[$k] as $this
+       | {this: $this, previous: ([$ran[] | select(.i < $this.i)] | last)} end) as $w
   | {task: $task, previous: $w.previous.task,
      since: ($w.previous.ts // $events[0].ts), until: ($w.this.ts // (now | todate)),
      start: (if $w.previous == null then 0 else $w.previous.i + 1 end),
      end: (if $w.this == null then length else $w.this.i + 1 end)};
+
+# A retro's window: opened_window over the retros.
+def retro_window($task): opened_window(retros; $task);
 
 # Every span that parks a task, over one task's events (each with its place i) in ledger order:
 # {task, kind, on, reason, start, from, end}, end being the event that clears it, or null, and from
