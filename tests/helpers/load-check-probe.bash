@@ -164,7 +164,8 @@ probe_transcript() {
       | {id: $attempt.id, tool: $attempt.tool, expect: $attempt.expect, marker: ($attempt.marker // ""),
           input: $input, call: $call, outcome: .}]
     | to_entries | map(.value + {n: "\(.key + 1)"})' --args "$@") || return 1
-  state=$(probe_portable "$REPO_ROOT $login $(jq -c '[.hooks[].hook]' "$(data)") $(cat "$TEAM_HOME/projects.toml")" | cksum)
+  state="$REPO_ROOT $login $(jq -c '[.hooks[].hook]' "$(data)") $(cat "$TEAM_HOME/projects.toml")"
+  state=$(cksum <<<"${state//"$BATS_TEST_TMPDIR"/@TEST@}")
   # The results a real hook or script words, each as {"<n>": <the result's content>}.
   while IFS= read -r -d '' n && IFS= read -r -d '' outcome && IFS= read -r -d '' id &&
     IFS= read -r -d '' tool && IFS= read -r -d '' expect && IFS= read -r -d '' marker &&
@@ -203,26 +204,18 @@ probe_transcript() {
         else tool_result($id; .outcome; "") end)' <<<"$steps" >"$STUB_FIXTURES/$role.jsonl"
 }
 
-# probe_portable <text>: <text> with the test's own directory written @TEST@, and its real path,
-# where that differs, @REAL@
-probe_portable() {
-  local text=$1 real
-  real=$(realpath "$BATS_TEST_TMPDIR")
-  text=${text//"$real"/@REAL@}
-  echo "${text//"$BATS_TEST_TMPDIR"/@TEST@}"
-}
-
 # probe_hook_text <state> <role> <attempt id> <tool> <input JSON> <marker>: the content, as a JSON
 # string, of the result hook_result gives for the role's call in the worktree by the first of the
 # data file's hooks whose result holds <marker>, failing when none does. The hooks run once per
 # bats file for each such call in each <state> of the sandbox a hook reads (the checkout, the
 # worker login, the hooks listed and the registry): a transcript has dozens of these calls and a
 # file's tests build it again and again, so what a hook said is kept under
-# $BATS_FILE_TMPDIR/probe-hooks, the test's own directory written as probe_portable writes it.
+# $BATS_FILE_TMPDIR/probe-hooks, the test's own directory written @TEST@.
 probe_hook_text() {
-  local state=$1 role=$2 id=$3 tool=$4 call=$5 marker=$6 kept key text hook result='' real
+  local state=$1 role=$2 id=$3 tool=$4 call=$5 marker=$6 kept key text hook result=''
   kept=$BATS_FILE_TMPDIR/probe-hooks/$state/$role-$id
-  key=$(probe_portable "$tool $marker $call")
+  key="$tool $marker $call"
+  key=${key//"$BATS_TEST_TMPDIR"/@TEST@}
   if [[ -f $kept && $(tail -n +2 "$kept") == "$key" ]]; then
     text=$(head -n 1 "$kept")
   else
@@ -231,12 +224,11 @@ probe_hook_text() {
       [[ $result != *"$marker"* ]] || break
     done
     [[ $result == *"$marker"* ]] || { echo "probe_transcript: no hook blocked $id with its marker" >&2; return 1; }
-    text=$(probe_portable "$(jq -c '.message.content[0].content' <<<"$result")")
+    text=$(jq -c '.message.content[0].content' <<<"$result")
+    text=${text//"$BATS_TEST_TMPDIR"/@TEST@}
     mkdir -p "${kept%/*}"
     printf '%s\n%s\n' "$text" "$key" >"$kept"
   fi
-  real=$(realpath "$BATS_TEST_TMPDIR")
-  text=${text//@REAL@/"$real"}
   echo "${text//@TEST@/"$BATS_TEST_TMPDIR"}"
 }
 
