@@ -681,9 +681,81 @@ fn check_says_this_machine_holds_the_lease_and_refuses_a_lease_held_elsewhere() 
         world.leases().check().expect("held"),
         "home-pc holds the lease, epoch 2"
     );
-    world.origin(&held("laptop", 3, FRESH));
-    let error = world.leases().check().expect_err("held elsewhere");
+    let elsewhere = World::new();
+    elsewhere.origin(&held("laptop", 3, FRESH));
+    let error = elsewhere.leases().check().expect_err("held elsewhere");
     assert_eq!(error.reason.id(), "lease_held_elsewhere");
+    assert!(!elsewhere.fenced());
+}
+
+fn fences(world: &World, result: Result<Done, Error>, seen: &str) {
+    let tip = world.tip("lease");
+    assert_eq!(
+        refused_with(result),
+        (
+            Class::Refused,
+            Reason::LeaseLostFenced {
+                machine: MACHINE.to_owned(),
+                seen: seen.to_owned(),
+                outcome: "no team session was live; heartbeat disabled".to_owned(),
+            }
+        )
+    );
+    assert!(world.fenced());
+    assert_eq!(world.tip("lease"), tip);
+    assert_eq!(
+        world.logged(),
+        [format!(
+            "team-timers disable home={} fenced=yes",
+            world.home.display()
+        )]
+    );
+}
+
+#[test]
+fn a_check_that_reads_the_lease_lost_fences_this_machine() {
+    let world = World::new();
+    lost(&world);
+    let result = world.leases().check().map(Done::Nothing);
+    fences(&world, result, "laptop holds it (epoch 3)");
+}
+
+#[test]
+fn a_successors_retried_take_that_reads_the_lease_lost_fences_this_machine() {
+    let world = World::new();
+    lost(&world);
+    fences(&world, world.leases().take(), "laptop holds it (epoch 3)");
+}
+
+#[test]
+fn a_take_refused_as_stale_that_reads_the_lease_lost_fences_this_machine() {
+    let world = World::new();
+    world.mine(&held(MACHINE, 2, FRESH));
+    world.origin(&held("laptop", 3, STALE_AT));
+    fences(&world, world.leases().take(), "laptop holds it (epoch 3)");
+}
+
+#[test]
+fn a_release_that_reads_the_lease_lost_fences_this_machine() {
+    let world = World::new();
+    lost(&world);
+    fences(
+        &world,
+        world.leases().release(None),
+        "laptop holds it (epoch 3)",
+    );
+}
+
+#[test]
+fn a_release_that_reads_the_lease_released_by_its_successor_fences_this_machine() {
+    let world = World::new();
+    world.mine(&held(MACHINE, 2, FRESH));
+    world.origin(&released("laptop", 3));
+    fences(
+        &world,
+        world.leases().release(None),
+        "laptop released it (epoch 3)",
+    );
 }
 
 #[test]

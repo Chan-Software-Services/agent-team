@@ -125,10 +125,8 @@ impl<'a> Leases<'a> {
     }
 
     pub fn check(&self) -> Result<String, Error> {
-        let _lock = self.lock()?;
-        match self.read()? {
-            Read::Origin { lease, .. } => model::check(&self.seen(lease)?),
-            Read::Unreachable(reason) => Err(unreachable(reason, UNCHANGED)),
+        match self.run(model::observe)? {
+            Done::Nothing(text) | Done::Ask(text) | Done::Written { done: text, .. } => Ok(text),
         }
     }
 
