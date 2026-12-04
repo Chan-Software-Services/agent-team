@@ -14,6 +14,7 @@ sops/**
 .github/**
 .claude/settings.json
 CLAUDE.md
+CONTEXT.md
 LAYOUT.md
 README.md
 SETUP.md
