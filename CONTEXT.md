@@ -1,0 +1,160 @@
+# agent-team
+
+A team of model sessions, briefed and recorded by this repository's scripts, that takes work on Daniel's projects from a proposal to a merged change.
+Each concept here has one name, which the code, the docs and every session use (H1 d9 in `docs/rust-core.md`).
+
+## Language
+
+### Work
+
+**Project**:
+A repository the team works on, with its base and how it delivers.
+
+**Proposal**:
+Work someone thinks should happen, not yet started; proposed, approved, opened, dropped or expired.
+
+**Task**:
+Work that was started, with a goal and an end.
+Its kind is its workspace and its deliverable.
+
+**Workspace**:
+Where a task's work happens: a git worktree is one kind, a scratch directory another.
+
+**Deliverable**:
+What ends a task, each kind with its own check: a PR merged, a report filed, an answer relayed, a decision recorded, an outside effect done.
+
+**Outline**:
+The coordinator's short statement of a task when it opens it, `plan.md` today.
+
+**Plan**:
+A build task's spec and tickets, in versions; an approval names a version.
+
+**Ticket**:
+One unit of building in a plan, with what it waits for.
+
+### Sessions
+
+**Brief**:
+What one session is started with.
+
+**Session**:
+One run of a model in a role, by a brief, of one of three kinds (judgment, work, conversation).
+It has a team session id, and its harness's own id is an attribute.
+
+**Report**:
+A work session's typed message to the engine (done, a PR, a question, blocked), which the engine checks before it records the fact.
+
+**Harness**:
+The program a model session runs in, Claude Code or OpenCode.
+
+### Items
+
+**Item**:
+Something that waits on someone, of one of four kinds with one lifecycle: a request, an attention item, a notice or a hand-off.
+
+**Request**:
+An item that waits on Daniel: a question, an approval, a manual step, a pick, a permission request.
+_Avoid_: `AskPresenter`
+
+**Attention item**:
+An item that waits on a judgment session.
+_Avoid_: attention queue
+
+**Notice**:
+An item that tells Daniel of a standing problem.
+_Avoid_: `Notifier`
+
+**Hand-off**:
+An item between the assistant and the coordinator.
+
+**The inbox**:
+What waits on Daniel, a view of the open requests, which the API lists as `list_inbox`.
+_Avoid_: `list_waiting`
+
+**The queue**:
+The task queue, the proposals approved and not yet opened.
+
+### Authority
+
+**Word**:
+A message of Daniel's, as written, with its source; it answers a request or grants an action.
+
+**Attestation**:
+What a word carries so the core can verify it: its target, its validity rule and a reference to its source.
+
+**Tier**:
+How freely an action may be taken: free, approve each time, or banned even when approved.
+
+**Taint**:
+A mark on a session that has read outside text, which narrows what it may do.
+
+**Guard**:
+A check run before a tool call or a git operation, which can refuse it.
+
+**Lease**:
+The record that says which machine holds the team, with its **epoch**.
+The **fence** is what stops a machine that no longer holds it.
+
+**Lease handoff**:
+Moving the team from one machine to another.
+
+**Principal**:
+Who calls the API: Daniel through a door, Daniel's user at the command line, a session, a door, or `teamd` itself.
+
+### The core
+
+**Finding**:
+One point of a review, with its kind, its scope and what became of it.
+
+**Wait**:
+Why a task is not moving, naming the thing awaited.
+
+**Effect**:
+Something the core does outside itself: a push, a merge, a post, a launch.
+
+**Claim**:
+The event that says an effect is about to be tried; its **settle** says how it ended.
+
+**Seam**:
+Where the core meets something outside it; its kinds are the ports and the API.
+_Avoid_: two seams
+
+**Port**:
+A seam inside the process: a trait the core calls, with adapters and a fake.
+
+**Adapter**:
+One implementation of a port, for one outside system.
+
+**The API**:
+The seam between processes, `team-api`, which the `team` command and every door use.
+_Avoid_: interface seam
+
+**Door**:
+A separate process on the API that renders asks and notices to Daniel, collects their words and carries conversation to a session; `door-discord` and `door-web` are two.
+_Avoid_: interface adapter, `adapter-discord`, `adapter-web`
+
+### Design
+
+**Architecture review**:
+The weekly task that surfaces design candidates for Daniel to pick.
+
+**Candidate**:
+One proposed design change of an architecture review, picked or rejected by Daniel.
+
+**Design note**:
+A review's plain note naming a design smell, queued for the architecture review.
+
+**Design pause**:
+A task held on Daniel's answer at a PR's 3rd, 6th or later third review with findings, or at the churn alarm, in a project that sets `design_watch`.
+
+**ADR**:
+One recorded decision under `docs/adr/`, cited by its number.
+
+## Retired senses
+
+Each of these words keeps its other meaning (T648 Q7 in `docs/rust-core.md`):
+
+- "Waiting" as a name for the inbox; a task's wait keeps the word.
+- "Claim" for a worker's report.
+- "Finding" for what a sweep or the reconciler finds, which is an attention item.
+- "Handoff" for a hand-off between sessions; the lease handoff keeps it.
