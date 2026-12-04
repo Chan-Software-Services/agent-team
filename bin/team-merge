@@ -406,13 +406,17 @@ else
     [[ $state == open ]] || merge_reasons+=("PR #$number is $state, not open")
     [[ $(jq -r .isDraft "$scratch/pr") != true ]] || merge_reasons+=("PR #$number is a draft")
     # The first open box of the body's "## Before the merge word" section, which the next # or ##
-    # heading ends; a "#" line in a fenced block is no heading.
+    # heading ends; a line in a fenced block, read as CommonMark fences it, is no heading.
     box=$(jq -r 'reduce ((.body // "") | split("\n")[] | rtrimstr("\r")) as $line ({};
         if .box then .
-        elif $line | test("^## Before the merge word[ \t]*$") then {in: true}
+        elif $line | test("^ {0,3}(`{3,}[^`]*|~{3,}.*)$") then
+          ($line | capture("^ *(?<run>`+|~+)(?<rest>.*)$")) as $f
+          | if .fence == null then .fence = $f.run
+            elif ($f.rest | test("^[ \t]*$")) and (.fence as $open | $f.run | startswith($open)) then .fence = null
+            else . end
+        elif .fence == null and ($line | test("^## Before the merge word[ \t]*$")) then .in = true
         elif .in != true then .
-        elif $line | test("^[ \t]*(```[^`]*|~~~.*)$") then .fenced |= not
-        elif (.fenced | not) and ($line | test("^##? ")) then .in = false
+        elif .fence == null and ($line | test("^##? ")) then .in = false
         elif $line | startswith("- [ ] ") then .box = $line
         else . end)
       | .box // empty' "$scratch/pr") || jq_failed $?
