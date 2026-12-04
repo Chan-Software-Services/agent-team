@@ -35,7 +35,10 @@
 #                  from <machine>" and pushed, the same set team-checkpoint commits, the stowed
 #                  events with them.
 #   6. heartbeat   team-timers disable.
-#   7. release     team lease release.
+#   7. release     team lease release --commit <the commit origin's branch is at, which step 5's
+#                  push left in the team home's tracking ref: the handoff's commit>, so the
+#                  released lease's anchor names the ledger end of the commit origin has, the
+#                  stowed events in it.
 #   8. The message: "Released at 14:05 from home-pc. The `team-resume --wait` started on the other
 #      machine takes the team now; with none running there, run `team-resume` there.", or with
 #      --here "Released at 14:05 from home-pc for a restart here. After the restart, run
@@ -91,9 +94,9 @@ scratch=$(team_mktemp -d)
 NET_ERR=$scratch/net-err
 err=$scratch/err
 
-# The first line of a sibling's stderr, without its "<script>: " prefix.
+# The first line of a sibling's stderr, without its "<script>: " or "team: " prefix.
 first_error() {
-  grep -m1 . "$err" | sed -E 's/^team-[a-z-]+: //' || true
+  grep -m1 . "$err" | sed -E 's/^team(-[a-z-]+)?: //' || true
 }
 
 # Each line of stdin as "<step>: <line>": prefixed <step>
@@ -303,9 +306,12 @@ if [[ -z $finished ]]; then
   echo "heartbeat: $out"
   step_done 6
 
-  # 7. The lease.
+  # 7. The lease, anchored at the handoff's commit, which step 5 pushed (on this run or one before).
+  branch=$(git -C "$TEAM_HOME" symbolic-ref -q --short HEAD) || die "release: the team home is on no branch; nothing was released"
+  tip=$(git -C "$TEAM_HOME" rev-parse -q --verify "refs/remotes/origin/$branch^{commit}") ||
+    die "release: the team home has no origin/$branch to anchor the lease at; nothing was released"
   rc=0
-  out=$(team team lease release 2>"$err") || rc=$?
+  out=$(team team lease release --commit "$tip" 2>"$err") || rc=$?
   if ((rc == 75)); then
     echo "team-handoff: release: GitHub unreachable ($(first_error)); run team-handoff again" >&2
     exit 75

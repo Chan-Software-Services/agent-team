@@ -1252,6 +1252,16 @@ lease_json() {
   git -C "${origin:?}" show lease:lease.json
 }
 
+# ledger_anchor <rev>: the anchor the lease takes from ledger.jsonl at <rev> on the team home's
+# origin (make_team_home), compact as lease.json holds it: {"lines":<its line count>,"head":<the
+# sha256 of its last line, without the newline>}.
+ledger_anchor() {
+  local origin=$BATS_TEST_TMPDIR/origin/agent-team.git ledger
+  ledger=$(git -C "${origin:?}" show "$1:ledger.jsonl")
+  jq -cn --argjson lines "$(grep -c '' <<<"$ledger")" --arg head "$(printf %s "${ledger##*$'\n'}" | sha256sum | cut -d ' ' -f 1)" \
+    '{lines: $lines, head: $head}'
+}
+
 # Rewrite the lease on the team home's origin as if its holder last renewed <minutes> ago: a new
 # commit on the branch.
 age_lease() {
