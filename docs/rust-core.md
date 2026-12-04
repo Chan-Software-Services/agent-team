@@ -907,6 +907,7 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | Kind | Written today by | Written in the core by | Seam |
 | - | - | - | - |
 | `answered` | `team-log`, `team-answer` | `answer_ask` | `api` |
+| `architecture-schedule` | `team-log` | `team-core`, on Daniel's word | `api` |
 | `asked` | `team-log`, `team-ask` | a request's opening (step 4) | `api` |
 | `blocked` | `team-log` | a worker's report (step 3) | `none` |
 | `branch-renamed` | `team-log` | `team-core` | `vcs` |

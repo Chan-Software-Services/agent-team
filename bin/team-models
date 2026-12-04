@@ -33,8 +33,9 @@
 #   "builder path=small" = { model = "sonnet", effort = "high" }
 #   "planner" = { subagent_model = "haiku" }
 # A key is a category, then optionally " project=<registry name>" and " path=<path>", in that
-# order, single spaces between; a path is team-open's: feature, bug, small, research, retro or
-# topic. A bare dotted key (reviewer.rereview = ...) is TOML's nested table, refused: quote the key.
+# order, single spaces between; a path is team-open's: feature, bug, small, research, retro,
+# architecture or topic. A bare dotted key (reviewer.rereview = ...) is TOML's nested table,
+# refused: quote the key.
 # A value's fields, each optional, at least one:
 #   model, subagent_model     an alias opus, sonnet, haiku or fable, or a name claude-<lowercase
 #                             letters, digits, dots and dashes>, either optionally followed by
@@ -177,7 +178,7 @@ UNQUALIFIED_ROOTS = ("coordinator", "assistant")
 # The qualifiers a key may have, in their order.
 QUALIFIERS = ("project", "path")
 # team-open's paths.
-PATHS = ("feature", "bug", "small", "research", "retro", "topic")
+PATHS = ("feature", "bug", "small", "research", "retro", "architecture", "topic")
 # The fields of a line, each an axis, in their order, with the key resolve names its line by.
 FIELDS = {"model": "model_line", "effort": "effort_line", "subagent_model": "subagent_line", "subagent_effort": "subagent_effort_line"}
 MODEL = re.compile(r"(?:opus|sonnet|haiku|fable|claude-[a-z0-9.-]+)(?:\[1m\])?|default")

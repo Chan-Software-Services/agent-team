@@ -761,6 +761,15 @@
         "discord_message": "id"
       }
     },
+    "architecture-schedule": {
+      "writer": "team-log",
+      "push": true,
+      "about": "Daniel's word on how often an architecture review runs, read by bin/lib/architecture from the latest across the ledger; every_hours 0 stops the architecture reviews, the Rust steps' included",
+      "required": {
+        "every_hours": "number",
+        "discord_message": "id"
+      }
+    },
     "retro-change": {
       "writer": "team-log",
       "about": "the task it is logged on builds those proposals of retro T<m>, or, logged on T<m> itself, records were changed in place for them; proposals as Daniel's answer names them; team-retro digest reads when each landed, for the next retro to judge",

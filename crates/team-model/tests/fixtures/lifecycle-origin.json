@@ -13,7 +13,7 @@
   "asked_parks_from": "2026-11-12T12:00:00Z",
   "lifecycle_from": "2026-11-15T11:58:29Z",
   "refusing_writers": ["team-answer", "team-log", "team-ui"],
-  "start": {"feature": "planning", "research": "planning", "retro": "planning", "small": "building", "bug": "building", "topic": "planning"},
+  "start": {"feature": "planning", "research": "planning", "retro": "planning", "architecture": "planning", "small": "building", "bug": "building", "topic": "planning"},
   "phases": ["planning", "building", "in-review", "awaiting-merge", "merged-part", "merged"],
   "default": {"status": ["open"], "phases": null},
   "kinds": {
@@ -26,6 +26,7 @@
     "merge-default-withdrawn": {"status": ["open", "closed"]},
     "merge-default-restored": {"status": ["open", "closed"]},
     "retro-schedule": {"status": ["open", "closed"]},
+    "architecture-schedule": {"status": ["open", "closed"]},
     "plan-approved": {"effect": "approve"},
     "plan-approval-withdrawn": {"effect": "withdraw"},
     "launch": {"effect": "launch"},
