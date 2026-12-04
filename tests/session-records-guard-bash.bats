@@ -187,9 +187,11 @@ CACHES=(.cache/claude-cli-nodejs Library/Caches/claude-cli-nodejs)
   refused "ls $project/$OWN/subagents/*.jsonl" subagent-transcript "a Bash command naming $project/$OWN/subagents/*.jsonl: $why"
   # A glob is refused when what it matches on disk leads there, as a word naming it is.
   local glob
-  for glob in "$tasks/a*.output" "$tasks/*.output" "$project/$OWN/sub*/agent-*.jsonl"; do
+  for glob in "$tasks/a*.output" "$tasks/*.output" "$project/$OWN/sub*/agent-*.jsonl" \
+    "${temp%/*}/claude-*/-home-wt/$OWN/tasks/a0123456.output" "${temp%/*}/claude-*/-home-wt/$OWN/tasks/a*.output"; do
     refused "cat $glob" subagent-transcript "a Bash command naming $glob: $why"
   done
+  passes "tail -n 5 ${temp%/*}/claude-*/-home-wt/$OWN/tasks/b*.output"
   passes "tail -n 5 $tasks/b0123456.output"
   passes "ls $tasks && tail -n 5 $tasks/b*.output"
 }

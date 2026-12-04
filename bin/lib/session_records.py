@@ -352,19 +352,16 @@ def judge_glob(path, word, table, config):
     start (its components before the first that holds a glob, resolved), and, from a start above a
     place, by each place the glob's components may reach (the place's root and what lies under
     it, as judge_bash judges them, a glob character left in a name never naming a session's own
-    entry) and by the config directory when it may match that alone; from a start under a place,
-    by each path on disk it matches, resolved."""
+    entry) and by the config directory when it may match that alone; and then, from a start under
+    a place or one that may reach a place, by each path on disk it matches, resolved."""
     parts = path.split("/")
     k = next(i for i, part in enumerate(parts) if GLOB.search(part))
     found = judge_bash(os.path.realpath("/".join(parts[:k]) or "/"), word, table, config)
     if found:
         return found
     start, rest = glob_parts(path)
-    if any(relation(*place.fit(start)) == "under" for place in table):
-        for match in matches(start, rest):
-            found = judge_bash(os.path.realpath(match), word, table, config)
-            if found:
-                return found
+    # Whether the glob's matches on disk may lie in a place, so each is resolved below.
+    near = any(relation(*place.fit(start)) == "under" for place in table)
     config_root, fold = config
     targets = [(place.root.lower() if place.fold else place.root, place.fold) for place in table]
     targets.append((config_root, fold))
@@ -380,6 +377,12 @@ def judge_glob(path, word, table, config):
             found = judge_bash("/".join((root,) + remainder), word, table, config)
             if found:
                 return found
+            near = True
+    # Last, so a glob whose names already reach another session's records lists no directory.
+    for match in matches(start, rest) if near else ():
+        found = judge_bash(os.path.realpath(match), word, table, config)
+        if found:
+            return found
     return None
 
 

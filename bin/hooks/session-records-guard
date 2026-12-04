@@ -55,9 +55,9 @@
 # transcript there, and a worker's read through one has waited on Claude Code's own permission
 # prompt, which no worker can answer. The message:
 #   <tool> of <path>: it leads into this session's subagents' transcripts. A subagent's result comes back as the Agent tool's result or its completion notice, never from that file: wait for either, or ask the subagent with SendMessage.
-# with "a Bash command naming <word>" in place of "<tool> of <path>" for Bash. A search or a glob
-# that only starts above that directory passes, as does a background command's own .output, a plain
-# file.
+# with "a Bash command naming <word>" in place of "<tool> of <path>" for Bash. A Grep or Glob call,
+# or a Bash word with no glob, that only starts above that directory passes, as does a background
+# command's own .output, a plain file; a Bash glob is judged by what it matches on disk (below).
 #
 # A Bash call is held to the same table: it is refused when a path one of its commands spells lies
 # in a place and is not the session's own. The call's text is read before anything runs, never
@@ -83,12 +83,12 @@
 # by each place its components may reach, matched as Bash matches them (a name starting with .
 # only by a component starting with ., ** as any number of components): the place's root and what
 # lies under it are judged as below, a glob character in a name never naming a session's own
-# entry, and a glob that may match the config directory alone is too wide. From a start under a
-# place, each path on disk the glob matches (** as *) is resolved and judged as below, so a glob
-# over a subagent's .output link is refused as the link is. A word the reading
-# cannot resolve before the command runs passes. That is the command guard's
-# kind of guard, a speed bump on the paths a command spells, whose contract
-# bin/lib/command_rules.py's header states.
+# entry, and a glob that may match the config directory alone is too wide. A glob that starts
+# under a place, or may reach one from above, is then judged by each path on disk it matches (**
+# as *), resolved, so a glob over a subagent's .output link is refused as the link is. A word the
+# reading cannot resolve before the command runs passes. That is the command guard's kind of
+# guard, a speed bump on the paths a command spells, whose contract bin/lib/command_rules.py's
+# header states.
 # The rule for one path, against each place in order: in a keyed place it passes as the session's
 # own entry or under it, and any other is refused; a place refused whole, itself included, is
 # refused; a keyed place's root, or the config directory itself, which names the first place, is
