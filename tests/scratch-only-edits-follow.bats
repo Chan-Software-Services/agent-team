@@ -61,8 +61,8 @@ setup() {
   passes 'cd "$x" && cmd > $TMPDIR/x' 'cd "$x"; cd $TMPDIR && cmd > x' "pushd /etc; cmd > $wt/.scratch/x"
   # A pushd that fails stays put.
   shell -2 'pushd .scratch || cmd > x; cmd > y'
-  assert_equal "$stderr" "Blocked: this hook cannot tell where these targets point: y ($moved); spell each path out, or write files under $wt/.scratch with the Write tool.
-Blocked: this role may write files only under $wt/.scratch; write there with the Write tool, not a shell redirection or tee (tried $wt/x).
+  assert_equal "$stderr" "Blocked by scratch-only-edits: this hook cannot tell where these targets point: y ($moved); the allowed way: spell each path out, or write files under $wt/.scratch with the Write tool. $GO_BY_IT
+Blocked by scratch-only-edits: this role may write files only under $wt/.scratch (tried $wt/x); the allowed way: write there with the Write tool, not a shell redirection or tee. $GO_BY_IT
 $SHELL_CHECKS, targets; refused at targets:unknown."
 }
 

@@ -2152,6 +2152,9 @@ assert_no_answer_logged() {
     --from-message 'T7 BLOCKED command-guard a recursive delete of /var/tmp/z; took its allowed way:  left it in place'
   logs_events '{"task":"T7","event":"denied","role":"builder","what":"command-guard","why":"a kill of PID 9","session":"b0000001","way":"killed the literal PID"}' \
     --from-message 'T7 BLOCKED command-guard a kill of PID 9; took its allowed way - killed the literal PID'
+  # The roles take scratch-only-edits' allowed way too, and report it in the same form.
+  logs_events '{"task":"T7","event":"denied","role":"builder","what":"scratch-only-edits","why":"this hook cannot tell where these targets point: x","session":"b0000001","way":"(Write tool)"}' \
+    --from-message 'T7 BLOCKED scratch-only-edits this hook cannot tell where these targets point: x; took its allowed way (Write tool)'
   stub_reply claude '[]'
   run_bin -0 team-state T7 --json
   assert_equal "$(jq -c '.parks' <<<"$output")" '[]'
