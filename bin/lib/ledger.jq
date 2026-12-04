@@ -2213,7 +2213,9 @@ def task_findings($sessions; $activity):
       | if .prompted then
           if .live | dialog_open then
             finding($task; "waiting-input"; .short; .name; "\(.name) \(.short) is waiting for input, with a dialog open";
-              "read claude logs \(.short), then settle it with the recover-worker skill's dialog rung: never answer its dialog or pass it on to Daniel")
+              "read claude logs \(.short)" + if .launch.role == "ops" then
+                ": a production write's prompt is Daniel's to approve or decline on their phone, so tell them in #coordinator that it waits; settle any other dialog with the recover-worker skill's dialog rung"
+              else ", then settle it with the recover-worker skill's dialog rung: never answer its dialog or pass it on to Daniel" end)
           else
             finding($task; "waiting-input"; .short; .name; "\(.name) \(.short) is waiting for input";
               "read claude logs \(.short), then answer it in one line or put the question to Daniel with team-log \($task) asked")

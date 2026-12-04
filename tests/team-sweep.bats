@@ -440,6 +440,15 @@ T5 no-worker: no live session among its 1 launch (latest T5-builder 33333333); n
   assert_equal "$(jq -c 'map([.task, .kind, .session])' <<<"$output")" \
     '[["T3","merge-due",null],["T3","waiting-input","11111111"]]'
   no_github
+
+  # An ops session's write prompt is the one dialog Daniel answers, on their phone.
+  : >"$TEAM_HOME/ledger.jsonl"
+  opened T3
+  launch T3 ops 11111111
+  sessions "$(session 11111111 T3-ops waiting blocked)"
+  run_bin -1 team-sweep
+  next="read claude logs 11111111: a production write's prompt is Daniel's to approve or decline on their phone, so tell them in #coordinator that it waits; settle any other dialog with the recover-worker skill's dialog rung"
+  assert_equal "$output" "T3 waiting-input: T3-ops 11111111 is waiting for input, with a dialog open; next: $next"
 }
 
 @test "silent: a live, idle session with no ledger event for its task since its launch" {
