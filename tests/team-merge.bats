@@ -585,6 +585,39 @@ proj_moved() {
   refused "GitHub has not worked out yet whether PR #5 conflicts with its base; try again in a minute"
 }
 
+@test "a PR whose body has an open box under ## Before the merge word is refused, naming the first, and one with none passes" {
+  # GitHub keeps a body edited in the browser with CRLF line ends.
+  pr_field '.body = "Changes.\r\n\r\n## Before the merge word\r\n\r\n- [x] done step\r\n- [ ] open step one\r\n- [ ] open step two\r\n"'
+  refused "PR #5's body has steps before the merge word not done: - [ ] open step one; when each is done, tick it in the body and run team-merge again"
+  [[ $stderr != *"open step two"* ]]
+  local body
+  # The section runs to the end of the body and no Markdown is read, so a later heading, an HTML
+  # comment or fenced blocks after the heading hide no box.
+  for body in \
+    '## Notes\n' \
+    '<!--\n## an old note\n-->\n' \
+    '- ```\n  cmd\n  ```\n\n```\n# the check\n```\n'; do
+    pr_field ".body = \"## Before the merge word\\n${body}- [ ] open step\\n\""
+    refused "PR #5's body has steps before the merge word not done: - [ ] open step; when each is done, tick it in the body and run team-merge again"
+  done
+  # So a body that only quotes the heading and a box is refused too.
+  pr_field '.body = "```\n## Before the merge word\n- [ ] an example\n```\n"'
+  refused "PR #5's body has steps before the merge word not done: - [ ] an example; when each is done, tick it in the body and run team-merge again"
+  # A second section of that name never hides the first one's open box.
+  pr_field '.body = "## Before the merge word\n- [ ] open step\n## Before the merge word\n- [x] done step\n"'
+  refused "PR #5's body has steps before the merge word not done: - [ ] open step; when each is done, tick it in the body and run team-merge again"
+
+  for body in \
+    'null' \
+    '""' \
+    '"## Test plan\n\n- [ ] not a merge step\n"' \
+    '"## Test plan\n\n- [ ] not a merge step\n\n## Before the merge word\n\n- [x] done step\n- [X] another done step\n"'; do
+    pr_field ".body = $body"
+    run_bin -0 --separate-stderr team-merge T14 --holds "$head"
+  done
+  no_merge_call
+}
+
 @test "a PR whose base is not the project's base is refused, so main never changes here" {
   pr_field '.baseRefName = "main"'
   refused "PR #5 targets main, not proj's base dev"

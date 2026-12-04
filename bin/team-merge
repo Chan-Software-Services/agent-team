@@ -80,19 +80,23 @@
 #   reasons too when a merge-approved names the PR (or the task logged no plan approval either),
 #   each reason once, and ends with a line saying to ask Daniel for the per-head word on the head;
 #   and every check every merge gets: the PR is open, not a draft, does not conflict, and targets
-#   the project's base; every required check (the base's rules, its protection's and its rulesets'
-#   required checks, gh pr checks --required and the project's required_checks; rules that cannot be
-#   read are refused as GitHub unreadable) is present on the head and passed (a skipped one passes),
-#   a missing one naming the step on a base with a merge queue when the head is behind its base
-#   (pr_part's behind_by) and a required agent-review is not missing on it: run team-catch-up T<n>,
-#   which merges the base into the PR so the check runs on it; no check on the head is failing or
-#   pending, one no merge waits on (bin/lib/advisory-checks) aside unless required; agent-review
+#   the project's base; the PR's body holds no open box (a line starting - [ ] ) from its first
+#   line ## Before the merge word to its end, the first one named; every required check (the base's
+#   rules, its protection's and its rulesets' required checks, gh pr checks --required and the
+#   project's required_checks; rules that cannot be read are refused as GitHub unreadable) is
+#   present on the head and passed (a skipped one passes), a missing one naming the step on a base
+#   with a merge queue when the head is behind its base (pr_part's behind_by) and a required
+#   agent-review is not missing on it: run team-catch-up T<n>, which merges the base into the PR so
+#   the check runs on it; no check on the head is failing or pending, one no merge waits on
+#   (bin/lib/advisory-checks) aside unless required; agent-review
 #   is success on the head: on a project whose agent-review the reviewer App posts (own_bar), the
 #   App's latest agent-review check run whose head_sha is the head (review_check in pr_part,
 #   bin/lib/team.sh), a
 #   commit status or another App's check run of that name refused as not the App's check, on every
 #   word, else the check or status gh pr checks shows; no commit of the PR carries an agent
 #   attribution line, and the list read ends at the head.
+#   No Markdown is read in that body: no heading, fenced block or HTML block ends what follows the
+#   line ## Before the merge word, and that line counts also where such a block quotes it.
 # Then, for a project with local_checks, team-checks runs them on the PR's head (fetched from
 # origin) from the primary checkout, labelled "team-merge T<n>" under the heavy-run lock, and each
 # must pass (exit 75: the lock stayed held, try again later), a refusal giving each other one's
@@ -393,7 +397,7 @@ add_reasons() {
 head='' branch='' rules_read='' queue='' entry='' entry_read='' pr_id='' standing='' landed=''
 if jq -e 'has("error")' <<<"$facts" >/dev/null; then
   later merge_reasons "GitHub cannot be read: $(jq -r .error <<<"$facts")"
-elif ! github "$scratch" pr pr view "$number" --repo "$repo" --json isDraft,mergeable,headRefName,headRefOid,changedFiles ||
+elif ! github "$scratch" pr pr view "$number" --repo "$repo" --json isDraft,mergeable,headRefName,headRefOid,changedFiles,body ||
   ! github "$scratch" commits api "repos/$repo/pulls/$number/commits" --paginate; then
   later merge_reasons "GitHub cannot be read: $(<"$scratch/error")"
 else
@@ -404,6 +408,13 @@ else
   if [[ -z $landed ]]; then
     [[ $state == open ]] || merge_reasons+=("PR #$number is $state, not open")
     [[ $(jq -r .isDraft "$scratch/pr") != true ]] || merge_reasons+=("PR #$number is a draft")
+    # The first open box from the body's first "## Before the merge word" line to its end. No Markdown
+    # is read, so no heading, fence or HTML block ends that section, and the line opens it also where a
+    # fence quotes it.
+    box=$(jq -r '[(.body // "") | split("\n")[] | rtrimstr("\r")]
+      | (map(test("^## Before the merge word[ \t]*$")) | index(true)) as $i
+      | select($i) | first(.[$i:][] | select(startswith("- [ ] ")))' "$scratch/pr") || jq_failed $?
+    [[ -z $box ]] || merge_reasons+=("PR #$number's body has steps before the merge word not done: $box; when each is done, tick it in the body and $(run_again)")
   fi
   # A base with a merge queue lands the PR through it: the team proves a trial commit only as a
   # merge commit, and a PR already in the queue is waited on, never enqueued twice.

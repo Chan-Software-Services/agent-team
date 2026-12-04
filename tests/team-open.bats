@@ -810,6 +810,50 @@ From the queue: \`tasks/queued/fix-the-sign-in-limit.md\`: the summary of fix-th
   assert_equal "$(grep '^opened:' "$TEAM_HOME/tasks/queued/short.md")" "opened: T14"
 }
 
+@test "--queued on a review-notes item takes every other ready review-notes item of its project with it, and nothing more on another item" {
+  cat >>"$TEAM_HOME/projects.toml" <<'TOML'
+
+[other]
+repo = "owner/other"
+path = "projects/other"
+base = "main"
+delivery = "direct-pr"
+merge_method = "merge"
+required_checks = []
+task_dir = ".scratch/task"
+docs = []
+toolkits = []
+
+[other.pool]
+provider = "git"
+slots = ["slots/other/1"]
+TOML
+  scan_values_empty
+  queued_item proj-t1-review-notes.md "First notes" "project: proj" "priority: 3" "size: S"
+  queued_item proj-t2-review-notes-2.md "Second notes" "project: proj" "priority: 4" "size: S"
+  queued_item proj-t3-review-notes.md "Waiting notes" "project: proj" "priority: 3" "size: S" "after: 2999-01-01"
+  queued_item proj-t5-review-notes.md "Held notes" "project: proj" "priority: 3" "size: S" "waits: Daniel's word"
+  queued_item other-t4-review-notes.md "Another project's notes" "project: other" "priority: 3" "size: S"
+  queued_item review-notes-tool.md "No notes item" "project: proj" "priority: 1" "size: S"
+
+  # An item that is no review-notes item takes nothing with it.
+  run_bin -0 --separate-stderr team-open --queued review-notes-tool.md
+  assert_equal "$(grep -l '^opened:' "$TEAM_HOME"/tasks/queued/*.md)" "$TEAM_HOME/tasks/queued/review-notes-tool.md"
+
+  stub_reply curl '{"id":"1563000000000000002"}'
+  run_bin -0 --separate-stderr team-open --queued proj-t1-review-notes.md
+  assert_equal "$(jq -r .task <<<"$output")" "T2"
+  assert_contains "$stderr" "team-open: took proj-t1-review-notes.md for T2
+team-open: took proj-t2-review-notes-2.md for T2"
+  assert_equal "$(grep '^From the queue:' "$TEAM_HOME/tasks/T2/plan.md")" \
+    "From the queue: \`tasks/queued/proj-t1-review-notes.md\`: the summary of proj-t1-review-notes.md
+From the queue: \`tasks/queued/proj-t2-review-notes-2.md\`: the summary of proj-t2-review-notes-2.md"
+  assert_equal "$(cd "${TEAM_HOME:?}/tasks/queued" && grep '^opened: T2' ./*.md)" \
+    "./proj-t1-review-notes.md:opened: T2
+./proj-t2-review-notes-2.md:opened: T2"
+  assert_equal "$(git -C "${TEAM_HOME:?}" log -1 --format=%s)" "chore: queued take T2"
+}
+
 @test "--queued refuses an item that is not ready, and a project that is not the item's, before anything is taken" {
   printf '%s\n' '{"ts":"2026-01-01T00:00:00Z","task":"T4","event":"opened","project":"proj","path":"feature","type":"feat","title":"X","branch":"feat/T4-x","base":"main","base_sha":"0000000000000000000000000000000000000000","worktree":"/w/T4"}' \
     >"$BATS_TEST_TMPDIR/t4.jsonl"
