@@ -228,7 +228,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/rust-core-doc.bats`: holds `docs/rust-core.md` to its own rules: no retired name (`CONTEXT.md`'s `_Avoid_` entries) outside the index or those lines, each decision cited once where it lands or in its ADR's sources, each port in the template's seven parts, each step needing earlier ones.
   - `tests/rust-tree-rules`: holds the Rust tree to `docs/rust-core.md`'s comment and unsafe rules (no whole-line comment, each crate on the workspace's lints with `#![forbid(unsafe_code)]`) until the comment checker replaces it, as a step of `tests/run rust`.
   - `tests/rust-tree-rules.bats`: runs `tests/rust-tree-rules` on its fixture trees and on the checkout's own.
-  - `tests/shards`: splits the bats files into `tests/run bats --shard`'s shards by their seconds in the timings, and `tests/shards update` rewrites their Linux seconds from a CI run's shard jobs, keeping their macOS ones, into `tests/timings.tsv` or `--to`'s file, as CI's `shard-plan` runs it.
+  - `tests/shards`: splits the bats files into shards by their seconds in the timings, plans CI's count of shards from them (`plan`), and rewrites their Linux seconds from a CI run's shard jobs (`update`), keeping the macOS ones; CI's `shard-plan` runs both.
   - `tests/task-life.bats`: a whole task's life across the scripts.
   - `tests/team-cli.bats`: `bin/team` on a stub `team`, a stale build and the real one: its arguments, `TEAM_CLI`'s refusal, `team status` with no service and each help level.
   - `tests/teamd-build.bats`: `bin/lib/teamd.sh` on a copied code tree with a stub `cargo`: when `teamd` is built, under its lock, and what a failed build, a held lock, a caller's wait and `TEAM_TEAMD` give.

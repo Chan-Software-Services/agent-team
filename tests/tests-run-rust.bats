@@ -187,7 +187,7 @@ error: failed to read Cargo.lock"
   run -0 --separate-stderr env -u TEAM_JOBS -u TEAM_HOME "$copy/tests/run" rust
   assert_equal "$(cut -d' ' -f3,4 "$STUB_CALLS/rust-env" | sort -u)" "jobs=unset threads=unset"
   TEAM_JOBS=0 run -1 --separate-stderr "$copy/tests/run" rust
-  assert_contains "$stderr" "TEAM_JOBS is the count of bats files or cargo jobs to run at once, a whole number above 0, not '0'"
+  assert_contains "$stderr" "TEAM_JOBS is the count of scripts, bats files or cargo jobs to run at once, a whole number above 0, not '0'"
 }
 
 @test "tests/run rust sets RUSTC_WRAPPER to sccache only when it is unset and sccache is on PATH" {

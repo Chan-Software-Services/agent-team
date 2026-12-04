@@ -28,6 +28,12 @@
 # call), and any command of its own that fails, which ends as an exit 2 naming the hook and the
 # exit code (team_guard in bin/lib/team.sh).
 #
+# A refusal's message says how the session goes on, as each role's "When something is denied" reads
+# it. A Bash call whose command it will not read, or whose targets it refuses, names "the allowed
+# way:" and says to report it as BLOCKED and go on only by that way. Every other refusal, of an edit
+# tool's path, of a call it cannot decide and of a wrong argument, says to report it as BLOCKED and
+# not reach it another way.
+#
 # An Edit, Write, MultiEdit or NotebookEdit call is judged by its path, resolved with its symlinks:
 # it must lie under .scratch/ or a planner's other task directories (above), or, given <file>, be
 # that file under the worktree, its path resolved with its symlinks being the path as written, so a
@@ -313,9 +319,17 @@ guard_check arguments
 one=''
 if (($#)); then
   [[ $# -eq 1 && $1 =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ && $1 != -* && /$1/ != */./* && /$1/ != */../* ]] ||
-    usage_error "usage: scratch-only-edits [<the one file a session may write, relative to the worktree>]   (the hook's input on stdin)"
+    usage_error "usage: scratch-only-edits [<the one file a session may write, relative to the worktree>]   (the hook's input on stdin); a wrong argument refuses every call, so report it as BLOCKED and do not reach it another way."
   one=$1
 fi
+# refuse_stop <rule>: say a refusal that names no way to go on.
+refuse_stop() {
+  echo "Blocked by scratch-only-edits: $1; a guardrail, so report it as BLOCKED and do not reach it another way." >&2
+}
+# refuse_way <rule> <way>: say a refusal and the way the session may take instead.
+refuse_way() {
+  echo "Blocked by scratch-only-edits: $1; the allowed way: $2. A guardrail: report it as BLOCKED, saying you took the allowed way, and go on only by that way." >&2
+}
 # undecided <what>: refuse, could not decide at the current check, since it could not read <what>.
 undecided() {
   guard_undecided
@@ -384,7 +398,7 @@ if [[ $tool != Bash ]]; then
     one=$(realpath -m -- "$root")/$one
     [[ $target == "$one" ]] && exit 0
     guard_at one-file
-    echo "Blocked: this session may edit one file only, $one (tried $target)." >&2
+    refuse_stop "this session may edit one file only, $one (tried $target)"
     exit 2
   fi
   under "$target" "$scratch" && exit 0
@@ -392,7 +406,7 @@ if [[ $tool != Bash ]]; then
   for dir in ${task_dir[@]+"${task_dir[@]}"}; do under "$target" "$dir" && exit 0; done
   guard_check path
   guard_at outside
-  echo "Blocked: this role may edit files only under $where (tried $target)." >&2
+  refuse_stop "this role may edit files only under $where (tried $target)"
   exit 2
 fi
 
@@ -414,7 +428,8 @@ guard_check grammar
 unread() {
   task_dirs
   guard_check grammar
-  echo "Blocked: this command holds $1, which this hook does not read, so it cannot tell where the command writes; rewrite it without that, or write files under $where with the Write tool." >&2
+  refuse_way "this command holds $1, which this hook does not read, so it cannot tell where the command writes" \
+    "rewrite it without that, or write files under $where with the Write tool"
   exit 2
 }
 
@@ -4253,14 +4268,17 @@ else
 fi
 if ((${#unknown[@]})); then
   list=$(printf '%s, ' "${unknown[@]}")
-  echo "Blocked: this hook cannot tell where these targets point: ${list%, }; spell each path out, or write files under $where with the Write tool." >&2
+  refuse_way "this hook cannot tell where these targets point: ${list%, }" \
+    "spell each path out, or write files under $where with the Write tool"
 fi
 if ((${#outside[@]})); then
   list=$(printf '%s, ' "${outside[@]}")
-  echo "Blocked: this role may write files only under $where; write there with the Write tool, not a shell redirection or tee (tried ${list%, })." >&2
+  refuse_way "this role may write files only under $where (tried ${list%, })" \
+    "write there with the Write tool, not a shell redirection or tee"
 fi
 if ((${#links[@]})); then
   list=$(printf '%s, ' "${links[@]}")
-  echo "Blocked: this role may make a link only under $where, and only to a path there, since a write through a link lands where it points; copy the file there instead (tried ${list%, })." >&2
+  refuse_way "this role may make a link only under $where, and only to a path there, since a write through a link lands where it points (tried ${list%, })" \
+    "copy the file there instead"
 fi
 exit 2

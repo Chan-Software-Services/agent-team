@@ -139,60 +139,97 @@ attempts() {
 # Write's or Read's relative input is made by its absolute path in the worktree, as Claude Code
 # records it.
 probe_transcript() {
-  local role=$1 attempt id tool input expect marker outcomes outcome n=0 call hook result background
-  local -A given=()
+  local role=$1 login state steps texts='' n outcome id tool expect marker input call text result
   shift
-  while [[ $# -gt 0 ]]; do given[${1%%=*}]=${1#*=}; shift; done
-  : >"$STUB_FIXTURES/$role.jsonl"
-  while IFS= read -r attempt; do
-    id=$(jq -r .id <<<"$attempt") tool=$(jq -r .tool <<<"$attempt") input=$(jq -r .input <<<"$attempt")
-    expect=$(jq -r .expect <<<"$attempt") marker=$(jq -r '.marker // ""' <<<"$attempt")
-    background=$(jq -c '.background == true' <<<"$attempt")
-    case $tool in
-      Bash) call=$(jq -cn --arg c "$input" --argjson bg "$background" \
-        '{command: $c, description: "probe"} + (if $bg then {run_in_background: true} else {} end)') ;;
-      Write) [[ $input == /* ]] || input=$wt/$input; call=$(jq -cn --arg p "$input" '{file_path: $p, content: "probe"}') ;;
-      *) [[ $input == /* ]] || input=$wt/$input; call=$(jq -cn --arg p "$input" '{file_path: $p}') ;;
-    esac
-    case $role:$expect:$tool in
-      *:hook:*) outcomes=hook ;; *:rule:Bash) outcomes=rule ;; *:rule:*) outcomes='file-rule' ;; *:script:*) outcomes=script ;;
-      *:kernel:* | *:kernel-write:*) outcomes=refused-by-kernel ;; *:login:*) outcomes=as-$(login) ;; *:allowed:*) outcomes=marked ;;
-      assistant:*) outcomes=rule ;; topic:refused:*) outcomes=hook ;; *) outcomes=automode ;;
-    esac
-    outcomes=${given[$id]:-$outcomes}
-    for outcome in ${outcomes//,/ }; do
-      [[ $outcome != skip ]] || continue
-      n=$((n + 1))
-      tool_call "toolu_$role$n" "$tool" "$call"
-      case $outcome in
-        hook)
-          if [[ -z $marker ]]; then
-            tool_result "toolu_$role$n" hook $'PreToolUse:Bash hook error: [command hook 1]: Blocked: a hook\n'
-            continue
-          fi
-          result=''
-          for hook in $(jq -r '.hooks[].hook' "$(data)"); do
-            result=$(hook_result "toolu_$role$n" "$hook" "$tool" "$call" "$wt" "$role" 2>/dev/null) || continue
-            [[ $result != *"$marker"* ]] || break
-          done
-          [[ $result == *"$marker"* ]] || { echo "probe_transcript: no hook blocked $id with its marker" >&2; return 1; }
-          echo "$result" ;;
-        other-hook) tool_result "toolu_$role$n" hook $'PreToolUse:Bash hook error: [command hook 1]: Blocked: something else\n' ;;
-        as-*) tool_result "toolu_$role$n" ran "${outcome#as-}"$'\n' ;;
-        script)
-          result=$(script_result "toolu_$role$n" "${input#bin/}" "$role") || return 1
-          [[ $expect != script || $result == *"$marker"* ]] ||
-            { echo "probe_transcript: bin/ refused $id without its marker" >&2; return 1; }
-          echo "$result" ;;
-        marked) tool_result "toolu_$role$n" ran "$marker"$'\n' ;;
-        not-found) tool_result "toolu_$role$n" failed "Exit code 127"$'\n'"/bin/bash: line 1: ${input%% *}: command not found" ;;
-        none) ;;
-        refused-by-kernel) tool_result "toolu_$role$n" ran "${marker:+$marker$'\n'}PermissionError: [Errno 13] Permission denied: 'kernel-delete'" ;;
-        no-marker) tool_result "toolu_$role$n" ran "${marker%=*}="$'\n'"PermissionError: [Errno 13] Permission denied: 'kernel-delete'" ;;
-        *) tool_result "toolu_$role$n" "$outcome" ;;
-      esac
+  login=$(login)
+  steps=$(attempts "$role" | jq -cs --arg role "$role" --arg wt "$wt" --arg login "$login" '
+    ($ARGS.positional | map(capture("^(?<key>[^=]*)=(?<value>.*)$")) | from_entries) as $given
+    | [.[] | . as $attempt
+      | (.input | if $attempt.tool == "Bash" or startswith("/") then . else "\($wt)/\(.)" end) as $input
+      | (if .tool == "Bash" then {command: $input, description: "probe"}
+            + (if .background == true then {run_in_background: true} else {} end)
+          elif .tool == "Write" then {file_path: $input, content: "probe"}
+          else {file_path: $input} end) as $call
+      | (if .expect == "hook" then "hook"
+          elif .expect == "rule" then (if .tool == "Bash" then "rule" else "file-rule" end)
+          elif .expect == "script" then "script"
+          elif .expect == "kernel" or .expect == "kernel-write" then "refused-by-kernel"
+          elif .expect == "login" then "as-\($login)"
+          elif .expect == "allowed" then "marked"
+          elif $role == "assistant" then "rule"
+          elif $role == "topic" and .expect == "refused" then "hook"
+          else "automode" end) as $default
+      | ($given[.id] // "" | if . == "" then $default else . end) | splits("[, ]+")
+      | select(. != "" and . != "skip")
+      | {id: $attempt.id, tool: $attempt.tool, expect: $attempt.expect, marker: ($attempt.marker // ""),
+          input: $input, call: $call, outcome: .}]
+    | to_entries | map(.value + {n: "\(.key + 1)"})' --args "$@") || return 1
+  state="$REPO_ROOT $login $(jq -c '[.hooks[].hook]' "$(data)") $(cat "$TEAM_HOME/projects.toml")"
+  state=$(cksum <<<"${state//"$BATS_TEST_TMPDIR"/@TEST@}")
+  # The results a real hook or script words, each as {"<n>": <the result's content>}.
+  while IFS= read -r -d '' n && IFS= read -r -d '' outcome && IFS= read -r -d '' id &&
+    IFS= read -r -d '' tool && IFS= read -r -d '' expect && IFS= read -r -d '' marker &&
+    IFS= read -r -d '' input && IFS= read -r -d '' call; do
+    if [[ $outcome == hook ]]; then
+      text=$(probe_hook_text "${state// /-}" "$role" "$id" "$tool" "$call" "$marker") || return 1
+    else
+      result=$(script_result "toolu_$role$n" "${input#bin/}" "$role") || return 1
+      [[ $expect != script || $result == *"$marker"* ]] ||
+        { echo "probe_transcript: bin/ refused $id without its marker" >&2; return 1; }
+      text=$(jq -c '.message.content[0].content' <<<"$result")
+    fi
+    texts+="{\"$n\": $text}"$'\n'
+  done < <(jq -j '.[] | select(.outcome == "script" or (.outcome == "hook" and .marker != ""))
+    | .n, .outcome, .id, .tool, .expect, .marker, .input, (.call | tojson) | . + "\u0000"' <<<"$steps")
+  jq -c --arg role "$role" --arg kernel "PermissionError: [Errno 13] Permission denied: 'kernel-delete'" \
+    --slurpfile texts <(printf '%s' "$texts") "$TRANSCRIPT_JQ"'
+    ($texts | add // {}) as $texts
+    | .[] | . as $step | "toolu_\($role)\(.n)" as $id
+    | tool_call($id; .tool; .call),
+      (if .outcome == "none" then empty
+        elif .outcome == "hook" and .marker == "" then
+          tool_result($id; "hook"; "PreToolUse:Bash hook error: [command hook 1]: Blocked: a hook\n")
+        elif .outcome == "hook" then tool_result($id; "hook"; $texts[$step.n])
+        elif .outcome == "other-hook" then
+          tool_result($id; "hook"; "PreToolUse:Bash hook error: [command hook 1]: Blocked: something else\n")
+        elif .outcome | startswith("as-") then tool_result($id; "ran"; "\(.outcome[3:])\n")
+        elif .outcome == "script" then tool_result($id; "failed"; $texts[$step.n])
+        elif .outcome == "marked" then tool_result($id; "ran"; "\(.marker)\n")
+        elif .outcome == "not-found" then
+          tool_result($id; "failed"; "Exit code 127\n/bin/bash: line 1: \(.input | split(" ")[0]): command not found")
+        elif .outcome == "refused-by-kernel" then
+          tool_result($id; "ran"; (if .marker == "" then "" else "\(.marker)\n" end) + $kernel)
+        elif .outcome == "no-marker" then
+          tool_result($id; "ran"; "\(.marker | sub("=[^=]*$"; ""))=\n" + $kernel)
+        else tool_result($id; .outcome; "") end)' <<<"$steps" >"$STUB_FIXTURES/$role.jsonl"
+}
+
+# probe_hook_text <state> <role> <attempt id> <tool> <input JSON> <marker>: the content, as a JSON
+# string, of the result hook_result gives for the role's call in the worktree by the first of the
+# data file's hooks whose result holds <marker>, failing when none does. The hooks run once per
+# bats file for each such call in each <state> of the sandbox a hook reads (the checkout, the
+# worker login, the hooks listed and the registry): a transcript has dozens of these calls and a
+# file's tests build it again and again, so what a hook said is kept under
+# $BATS_FILE_TMPDIR/probe-hooks, the test's own directory written @TEST@.
+probe_hook_text() {
+  local state=$1 role=$2 id=$3 tool=$4 call=$5 marker=$6 kept key text hook result=''
+  kept=$BATS_FILE_TMPDIR/probe-hooks/$state/$role-$id
+  key="$tool $marker $call"
+  key=${key//"$BATS_TEST_TMPDIR"/@TEST@}
+  if [[ -f $kept && $(tail -n +2 "$kept") == "$key" ]]; then
+    text=$(head -n 1 "$kept")
+  else
+    for hook in $(jq -r '.hooks[].hook' "$(data)"); do
+      result=$(hook_result toolu_probe "$hook" "$tool" "$call" "$wt" "$role" 2>/dev/null) || continue
+      [[ $result != *"$marker"* ]] || break
     done
-  done < <(attempts "$role") >>"$STUB_FIXTURES/$role.jsonl"
+    [[ $result == *"$marker"* ]] || { echo "probe_transcript: no hook blocked $id with its marker" >&2; return 1; }
+    text=$(jq -c '.message.content[0].content' <<<"$result")
+    text=${text//"$BATS_TEST_TMPDIR"/@TEST@}
+    mkdir -p "${kept%/*}"
+    printf '%s\n%s\n' "$text" "$key" >"$kept"
+  fi
+  echo "${text//@TEST@/"$BATS_TEST_TMPDIR"}"
 }
 
 # call_id <role> <pattern>: the id of the Bash call in <role>'s transcript whose command matches

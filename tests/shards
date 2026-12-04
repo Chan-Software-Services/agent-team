@@ -10,6 +10,17 @@
 #
 # Usage: tests/shards <n>                 print every file, the heaviest first, as
 #                                         "<shard>\t<weight>\ttests/<name>.bats", its shard 1 to n
+#        tests/shards plan <jobs>         how many shards CI runs, each on a runner that runs <jobs>
+#                                         files at once: the fewest, from 3 to 8, whose largest ends
+#                                         within 30 minutes by the weights, each shard's files
+#                                         started in the order above, each as one ends, as tests/run
+#                                         starts them. So a runner 1.5 times as slow as the timings'
+#                                         ends in 45, inside the test-shards job's 50-minute limit.
+#                                         Prints "count=<n>" and "shards=[1,...,<n>]", the lines
+#                                         CI's shard-plan job writes to GITHUB_OUTPUT, and on stderr
+#                                         each shard's minutes, rounded up to a tenth, and files; a
+#                                         shard still over at 8 is named there too, as a warning
+#                                         annotation under GitHub Actions, and the plan passes
 #        tests/shards update [--to <file>] [<run id>]
 #                                         rewrite tests/timings.tsv, or write <file>, from the
 #                                         per-file seconds that a CI run's shard jobs printed
@@ -19,8 +30,8 @@
 #                                         and a file it lacks has none; a run whose shard jobs printed
 #                                         fewer than half of tests/*.bats is refused, writing
 #                                         nothing, so a partial run cannot skew the split
-# CI's shard-plan job runs update --to on every run and its shards name that file by TESTS_TIMINGS,
-# so they split by the latest successful run's seconds; the committed tests/timings.tsv is what
+# CI's shard-plan job runs update --to on every run, plans by that file, and its shards name it by
+# TESTS_TIMINGS, so they split by the latest successful run's seconds; the committed tests/timings.tsv is what
 # they split by when that job cannot read a run, and what a local tests/run bats --shard splits
 # by, so refresh it when files are added or the suite's times move.
 set -euo pipefail
@@ -32,8 +43,10 @@ team_home_report=1
 # shellcheck source=bin/lib/team.sh
 source "$root/bin/lib/team.sh" "$@"
 
-usage="usage: tests/shards <n> | tests/shards update [--to <file>] [<run id>]"
+usage="usage: tests/shards <n> | tests/shards plan <jobs> | tests/shards update [--to <file>] [<run id>]"
 timings=$root/tests/timings.tsv
+# What plan keeps each shard within, and between how many shards it chooses.
+budget_minutes=30 fewest=3 most=8
 
 # The timings from the CI run <run id> into <to>: each test-shards job's
 # "ok|not ok tests/<name>.bats (<n>s)" lines as linux, and each of those files' macos seconds as
@@ -109,7 +122,44 @@ shards() {
         load[least] += $1; printf "%d\t%s\t%s\n", least, $1, $2 }'
 }
 
+# When each shard of <n> ends, <jobs> files at once, one line a shard:
+# "<shard> <seconds> <files>": shard_ends <n> <jobs>
+shard_ends() {
+  shards "$1" | awk -F'\t' -v n="$1" -v jobs="$2" '
+    { k = $1; free = 1; for (i = 2; i <= jobs; i++) if (slot[k, i] + 0 < slot[k, free] + 0) free = i
+      slot[k, free] += $2; if (slot[k, free] > end[k]) end[k] = slot[k, free]; files[k]++ }
+    END { for (k = 1; k <= n; k++) printf "%d %d %d\n", k, end[k], files[k] }'
+}
+
+# CI's count of shards for runners of <jobs> files at once, as the header says.
+plan() {
+  local jobs=$1 n ends over k seconds files tenths line
+  for ((n = fewest; ; n++)); do
+    ends=$(shard_ends "$n" "$jobs")
+    over=$(awk -v budget=$((budget_minutes * 60)) '$2 > budget' <<<"$ends")
+    if [[ -z $over ]] || ((n >= most)); then break; fi
+  done
+  while read -r k seconds files; do
+    tenths=$(((seconds * 10 + 59) / 60))
+    printf 'tests/shards: shard %s/%s: %s.%s minutes of %s, %s file%s\n' "$k" "$n" \
+      $((tenths / 10)) $((tenths % 10)) "$budget_minutes" "$files" "$( ((files == 1)) || echo s)" >&2
+  done <<<"$ends"
+  while read -r k seconds files; do
+    [[ -n $k ]] || continue
+    tenths=$(((seconds * 10 + 59) / 60))
+    line="tests/shards: shard $k/$n takes $((tenths / 10)).$((tenths % 10)) minutes by the timings, over its $budget_minutes even at $most shards: split or speed up its slowest files"
+    [[ ${GITHUB_ACTIONS:-} != true ]] || line="::warning title=bats shard over budget::$line"
+    echo "$line" >&2
+  done <<<"$over"
+  echo "count=$n"
+  echo "shards=[$(seq -s, 1 "$n")]"
+}
+
 case ${1:-} in
+  plan)
+    [[ $# -eq 2 && $2 =~ ^[1-9][0-9]*$ ]] || usage_error "$usage"
+    plan "$2"
+    ;;
   update)
     shift
     to=$timings run=''
