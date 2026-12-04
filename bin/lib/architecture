@@ -74,8 +74,9 @@
 # team-architecture-digest/1): window ({task, previous, since, until}), numbers
 # (reviews_per_task {value, tasks, baseline}, notes_share {value, notes, opened, baseline},
 # fix_chain {value, chain (the deepest chain's tasks, from the task it follows up first, [] for
-# none), baseline} and pauses {value, reviews, churn, baseline}, a value null when nothing
-# counts), hot_spots ({base, files (each {path, window, days_30, step}), out_of_scope ({files,
+# none), baseline} and pauses {value, reviews, churn, baseline}; reviews_per_task's and
+# notes_share's value null and fix_chain's and pauses' 0 when nothing counts), hot_spots
+# ({base, files (each {path, window, days_30, step}), out_of_scope ({files,
 # commits}, or null not read), largest (each {path, lines, step})}, step null for no row),
 # git_error (null or why), notes ({items (each {file, from, notes (each {n, scope, design, text,
 # review})}), redesigns (each {file, from, summary})}), pauses (each {task, title, id, ts,
