@@ -167,6 +167,22 @@ then: team-open --task T8 --resume proj --ticket 02"
   assert_equal "$(cat "$new_pool/treehouse-state.json")" "$before"
 }
 
+@test "the check takes each slot's git directory from the primary's record, not from its .git file" {
+  run_bin -0 team-pool-move proj "$new_url"
+  # Slot 2's .git file names another repository's git directory; slot 3 is a repository of its own.
+  redirect_worktree_git "$new_pool/2/proj"
+  git -C "$new_pool/2/proj" status >/dev/null
+  [[ -e $BATS_TEST_TMPDIR/marker ]]
+  rm "$BATS_TEST_TMPDIR/marker"
+  git -C "${primary:?}" worktree remove --force "$new_pool/3/proj"
+  git init -q "$new_pool/3/proj"
+  run_bin -1 --separate-stderr team-pool-move proj "$new_url"
+  assert_equal "$output" ""
+  assert_contains "$stderr" "team-pool-move: the pool is moved to $new_pool and the origin is $new_url, but: slot 2: $new_pool/2/proj/.git names $BATS_TEST_TMPDIR/redirect/.git, not its git directory $(realpath "$primary")/.git/worktrees/"
+  assert_contains "$stderr" "; slot 3 at $new_pool/3/proj is not a worktree of $primary; fix each, then run this again, which only checks"
+  [[ ! -e $BATS_TEST_TMPDIR/marker ]]
+}
+
 @test "a run stopped after the rename finishes, the state rewritten, the worktrees repaired and the origin set" {
   mv -T "$old_pool" "$new_pool"
   run_bin -0 team-pool-move proj "$new_url"

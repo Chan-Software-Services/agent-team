@@ -5,6 +5,9 @@
 # Usage: team-clean-messages <worktree> [--check | --clear-gate-lane]
 # The range is origin/<base>..HEAD after git fetch origin <base>, the base being projects.toml's
 # for the project whose primary checkout the worktree belongs to (any other repo is refused).
+# git runs in the worktree with the git directory its repository's record names (worktree_git_dir
+# in bin/lib/team.sh), never the one its .git file names; a path no registered repository records
+# as a linked worktree, a primary checkout among them, is refused as not a git worktree.
 # Attribution lines are the library's (attribution_lines): a Co-Authored-By naming Claude,
 # Anthropic or an anthropic.com address (human co-authors stay), Claude-Session trailers and the
 # "Generated with Claude Code" line; the blank lines they leave at a message's end go too.
@@ -70,14 +73,16 @@ if [[ -n $clear ]]; then
   why=$(worker_refusal "" "clears no gate lane") && die "$why"
 fi
 
-git -C "$worktree" rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "$worktree is not a git worktree"
-worktree=$(git -C "$worktree" rev-parse --show-toplevel)
-# git in the worktree.
-g() { git -C "$worktree" "$@"; }
+# The worktree's root and git directory, from its repository's record (worktree_git_dir), never
+# from its .git file.
+worktree_git_dir "$worktree" || die "$worktree is not a git worktree"
+worktree=$WORKTREE_ROOT
+# git in the worktree, with the record's git directory.
+g() { wt_git "$worktree" "$@"; }
 
-# The project: the registered one whose primary checkout this worktree belongs to.
-primary=$(dirname "$(g rev-parse --path-format=absolute --git-common-dir)")
-primary=$(realpath -m -- "$primary")
+# The project: the registered one whose primary checkout this worktree belongs to, the checkout
+# above the record's common git directory (<common>/worktrees/<id>).
+primary=$(realpath -m -- "$(dirname "$(dirname "$(dirname "$WORKTREE_GIT_DIR")")")")
 project=$(team_project --find path "$primary") || exit 1
 project=${project%%$'\n'*}
 [[ -n $project ]] || die "$worktree is a worktree of $primary, which is no project's primary checkout in projects.toml"
