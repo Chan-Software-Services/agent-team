@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # team-ops-end: stopping and removing a task's ops session, and deleting its transcript, its MCP
-# logs and its session directory by the session's full uuid only, the answer file in its worktree,
-# and the reports teamd kept of it.
+# logs and its session directory by the session's full uuid only, and the answer file in its
+# worktree.
 
 load helpers/common
 
@@ -26,22 +26,6 @@ setup() {
   # The session's directory under the config directory, and another session's.
   mkdir -p "$HOME/.claude/session-env/$uuid" "$HOME/.claude/session-env/aaaaaaaa-1111-4222-8333-944455556666"
   echo env >"$HOME/.claude/session-env/$uuid/hook-1.sh"
-  # The reports teamd keeps in the team home's local scratch: the ops session's, each beside its
-  # verdict but one, the builder's of the same task, and another task's ops session's.
-  reports=$TEAM_HOME/.scratch/reports
-  mkdir -p "$reports/T5" "$reports/T6"
-  kept_report T5 20261201T100000Z-00000a T5-ops
-  kept_report T5 20261201T100001Z-00000b T5-ops
-  rm "$reports/T5/20261201T100001Z-00000b.verdict.json"
-  kept_report T5 20261201T100002Z-00000c T5-builder
-  kept_report T6 20261201T100003Z-00000d T6-ops
-}
-
-# A report teamd kept, and its verdict: kept_report <task> <id> <session>
-kept_report() {
-  jq -cn --arg id "$2" --arg task "$1" --arg session "$3" \
-    '{id: $id, task: $task, session: $session, kind: "done", fields: {report: "customer 4411"}}' >"$reports/$1/$2.json"
-  jq -cn --arg id "$2" '{id: $id, outcome: "recorded"}' >"$reports/$1/$2.verdict.json"
 }
 
 # native_cache: Claude Code's cache root on the OS the tests run on, XDG_CACHE_HOME unset, as the
@@ -138,9 +122,6 @@ ops_session() {
   # The answer file, which holds the answer, goes with it.
   assert_contains "$output" "deleted $ops_wt/.scratch/answer.md"
   [[ ! -e $ops_wt/.scratch/answer.md && -d $ops_wt/.scratch && -f $builder_wt/.scratch/answer.md ]]
-  # So do the reports teamd kept of it, which hold its answers, each with its verdict.
-  assert_contains "$output" "deleted $reports/T5/20261201T100000Z-00000a.json"$'\n'"deleted $reports/T5/20261201T100000Z-00000a.verdict.json"$'\n'"deleted $reports/T5/20261201T100001Z-00000b.json"$'\n'"deleted $ops_wt/.scratch/answer.md"
-  assert_equal "$(cd "$reports" && find . -type f | sort)" "$(printf '%s\n' ./T5/20261201T100002Z-00000c.json ./T5/20261201T100002Z-00000c.verdict.json ./T6/20261201T100003Z-00000d.json ./T6/20261201T100003Z-00000d.verdict.json)"
   assert_equal "$(stub_calls claude)" "$(printf '%s\n' '["agents","--json","--all"]' '["stop","4f2a9c1e"]' '["rm","4f2a9c1e"]')"
 }
 
@@ -178,7 +159,6 @@ SH
   assert_contains "$output" "no session named T5-ops is listed"
   assert_equal "$(stub_calls claude)" '["agents","--json","--all"]'
   [[ -f $slug/$uuid.jsonl && -d $slug/$uuid && -d $HOME/.claude/session-env/$uuid && -f ${own[0]} ]]
-  [[ -f $reports/T5/20261201T100000Z-00000a.json ]]
 }
 
 @test "a session whose full uuid cannot be resolved is refused, nothing stopped or deleted" {

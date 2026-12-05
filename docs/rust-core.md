@@ -176,7 +176,7 @@ The principals are Daniel through a door; Daniel's own user at the command line;
 One table in `team-model`, the verbs table, says which verbs of the API each may call.
 The socket's peer credentials say which local user spoke, and `teamd` refuses a peer of another user.
 `teamd` issues a token per door from step 4 and per session from step 5, never shared; until then every peer of the same user is `DanielAtCommandLine`.
-A work session holds no token: it reports through `team mcp`'s `report` tool, which sends each typed report over `teamd`'s socket, and `teamd` takes it as the report of the launch whose Claude process the socket's peer runs under, so a session can report only as itself (H322); [Ports and adapters](#ports-and-adapters) says how.
+A work session holds no token: it reports through `team mcp`'s `report` tool, which sends each typed report over `teamd`'s socket, and `teamd` takes it as the report of the launch whose Claude process the socket's peer runs under, so a session can report only as itself (H322); `teamd` judges a report only while its sender waits on that socket, and reads none back from a file; [Ports and adapters](#ports-and-adapters) says how.
 A judgment or a conversation session calls the API with its own token, held to its role's verbs, and no session can give a word.
 
 The authority policy is a guarded path in each of its forms, the authority tables of `team-model` and the rule registry's authority file, so a change to either needs Daniel's per-head word (H262 Q4).
@@ -251,6 +251,7 @@ The API carries the class and a typed reason, and the `team` command maps a clas
 An effect is retried only through its claim, under its idempotency key, so a retry is the same effect.
 A ledger append is exactly once by its key: an append carries a key, and `teamd` answers a key it has already appended with `already`, appending nothing.
 A worker's report is appended under its report's id as the key, and each event it gives carries that id in its own optional field, `report_id`, which `teamd` alone writes and its key index reads, so a report is logged once whatever restart comes between; a `done` line's `report` stays its text.
+Each event of a report also carries `report_kind` and `report_session`, and a verdict's `done` its `review` and `target`, all `teamd`'s alone, so the ledger is the report's whole record: a report sent again under an id the ledger holds is answered from those lines and appends nothing.
 A report's events are appended together, in one write under the one lock and the one key, or none of them is: one event the contract or the lifecycle refuses refuses the report, and a retry of a report already logged appends none of its events again.
 An append whose caller hangs up before `teamd` takes the ledger's lock is dropped, so a caller killed while it waits leaves no event behind, as when it appended in its own process.
 The event stream to a door is at least once, and a door drops what it has seen by sequence number.
@@ -381,14 +382,13 @@ Step 3 built its one tool, `report`: `team mcp` sends the report over `teamd`'s 
 `teamd` refuses a report whose sender runs under no launch's Claude process, and one whose `session`, `session_id` or `task` is not that launch's, so a session cannot report as another launch.
 Every process a session starts runs under its Claude process and counts as that session, so code a session runs, such as a PR's local checks a reviewer runs under `team-checks`, can report as it.
 It refuses a report whose id is not the shape `team mcp` makes, `<YYYYMMDD>T<HHMMSS>Z-` and six lowercase hex digits, and one from a launch that has ended, naming the live launch that replaced it when there is one.
-It keeps the report as `<id>.json` under `<team home>/.scratch/reports/<T>/`, local to its machine and never a record, so no commit or push carries a report's text, then appends its events keyed by `report_id` and writes its verdict `<id>.verdict.json` beside it.
-That directory is outside every worktree, but a builder's session is not write-confined, so it can write a file there.
-`team-ops-end` deletes the reports and verdicts the ops session it ends left there.
-A report `teamd` keeps with no verdict, as when it stopped between keeping and judging or an append outwaited the ledger's lock, stays on its machine, and `teamd` judges it again at each poll of the session list, at its restart first: when the ledger already holds lines with its `report_id`, the verdict is built from them and nothing is appended again; when it names no launch `teamd` knows, it is refused; a launch that has ended since gets its report refused by the check above.
-`team mcp` answers with the verdict, and notices and `team report show`, through the API's `report_show`, read only what `teamd` keeps there.
-A reviewer's verdict is checked by `teamd` against the head its launch's brief record names and the registry's facts `bin/lib/verdict-facts` gives, its `done` appended and its `review` held in the verdict's `pending` for the coordinator's sent-back list.
-After the verdict, `teamd` tells the live coordinator session "T<n> report <id> from <session>: <kind> <outcome>; next: <command>", the command being the one that takes a recorded report on, built from the verdict's id and pending list and never read from the file, and `nothing: refused, the worker was told` for a refused one, as a `session-send` effect claimed and settled in the ledger at the session list's poll, at least once and never none.
-The notice carries none of the worker's own text, since it arrives as a turn in the coordinator's session: the id is the strict shape above, and it names the report's `session` only when that reads as a launch's name, `T<n>-<role>` or `T<n>-<role>-<ticket>`, and leaves out `from <session>` otherwise.
+`teamd` keeps no report on disk and judges one only while its sender waits on the socket, so nothing it judges is read back from a file (T703 design-9a336dee): the record of a report is its lines in the ledger, keyed by `report_id`.
+When `teamd` answers neither a verdict nor a refusal, as when it is stopped or an append outwaits the ledger's lock, `team mcp` sends the report again under the same id for up to five minutes, then answers the worker that `teamd` has not answered, and a report of the same kind and fields the worker sends again goes under that id.
+A report whose id the ledger already holds is answered from the ledger's lines, appending nothing, when its task, session and kind are the ones those lines name, and refused otherwise.
+A refused report is told only to its sender, which waits for the answer; nothing is appended to the ledger and the coordinator is told nothing.
+A reviewer's verdict is checked by `teamd` against the head its launch's brief record names and the registry's facts `bin/lib/verdict-facts` gives, and its `done` appended with its `review`, which the answer and `team report show`, through the API's `report_show`, read from the ledger for the coordinator's sent-back list.
+At each poll of the session list, `teamd` tells the live coordinator session "T<n> report <id> from <name>: <kind>; next: <command>" for each report the ledger records and no settled notice has told, as a `session-send` effect claimed and settled in the ledger, at least once and never none.
+The notice is built from the ledger's record and carries none of the worker's own text, since it arrives as a turn in the coordinator's session: its id is checked again against the strict shape above, its kind is one of the `report` tool's fourteen, its name is the launch event's for the record's task and session, and `from <name>` is left out when no launch has them; the command is the one that takes a recorded report on, built from the record's id and its `review`.
 At each start the reconciler takes each claim a crash left standing by its kind's row in `team_core::effects::CHECKS`: a `session-send` is sent again, and a kind with no row is settled `failed`.
 
 - **Adapters**: `harness-claude-code` now, one process per session; `harness-opencode` after the core, one server per task; the gate already runs OpenCode behind `opencode-guard.js`.
@@ -398,6 +398,7 @@ At each start the reconciler takes each claim a crash left standing by its kind'
   `harness-claude-code` reports: a pending permission cannot be answered from outside until step 6, a compaction can be held by the hook, the pre-tool hook covers every tool, a session is its own process, and text can be sent to an idle session while it has a process.
 - **Known gaps**: what a switch from Claude Code loses outright: auto mode's classifier, which the judged check stands in for; Remote Control and the claude.ai session view, whose one kept use is the permission answer; the Discord channel plugin, until `door-discord` carries conversation; the subscription's quota windows and their economics; auto memory's writing; `claude plugin eval` for the skills' evals; a pre-compaction hold a hook can block.
   Guard coverage differs per harness, so confinement stays the boundary.
+  A session killed while its report call waits, and then resumed, may send again under a new id a report `teamd` appended without answering, which is then logged twice.
   On Claude Code nothing but the channel plugin and its own cross-session message puts text into an idle session.
 
 ### Clock and timers
@@ -1194,6 +1195,7 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T703 Q2 | The team's MCP server is `team mcp`, written in Rust | H1 d2's "the MCP servers stay in JavaScript", for the team's own server | [Ports and adapters](#ports-and-adapters) |
 | T703 Q3 | `team-merge` installs and restarts `teamd`'s service after each build, and the heartbeat's cutover to `teamd` runs once, after the plan's approval | - | [Migration](#migration) |
 | T703 spec | Step 3's crates, their dependencies and its choices: the read models in memory with no store, `tracing` for the log, `tokio` and `hyper` for the API | - | [Crates and their rules](#crates-and-their-rules) |
+| T703 design-9a336dee | `teamd` judges a report only while its sender waits on the socket and keeps no report on disk; a report is resent under its id, and an id the ledger holds is answered from the ledger; the notice is built from the ledger | - | [Ports and adapters](#ports-and-adapters) |
 | T716 Q5 | macOS workers run on the text guards alone until step 8 researches and decides their confinement | - | [Ports and adapters](#ports-and-adapters) |
 | T716 Q6 | Two sittings at the Mac: T258's drills once step 7's phase 1 merges, then step 7's after step 3's phase 2 and its cutover | - | [The order of work](#the-order-of-work) |
 

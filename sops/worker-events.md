@@ -11,10 +11,11 @@ When a send to `coordinator` fails with "N agents are named 'coordinator'", send
 
 ## Report tool
 
-For the planner, the builder, the reviewer and ops, when the `report` tool is missing or fails:
+For the planner, the builder, the reviewer and ops, when the `report` tool is missing or answers that `teamd` has not answered:
 
-- A `paused`, `blocked`, `failed` or `injection` report goes as a message: send `T<n> <KIND> <text>`, its kind in capitals, to `coordinator` with SendMessage, and the coordinator logs it.
-- Any other kind is never sent as a message, since the coordinator logs no other kind by hand: call the tool again, and if it fails again, send `T<n> BLOCKED report-tool <error>`, the error the tool gave, and wait.
+- Send `T<n> BLOCKED report-tool <the tool's answer's first line, or "missing">` to `coordinator` with SendMessage, and wait.
+- Once the coordinator answers that `teamd` serves, report again with the same kind and fields: `team mcp` sends it under the same id, so it is logged once.
+- Never send a report's content as a message: the coordinator logs no worker's report by hand.
 - A send that finds two coordinators goes as "A send finds two coordinators" says.
 
 ## On STOW

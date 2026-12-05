@@ -57,7 +57,7 @@ topic 5858"
 # manual_lines: the manual's lines equal it, so a PR that adds a line removes one.
 manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
-manual_bytes=29775
+manual_bytes=29771
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -264,21 +264,36 @@ events_section() {
   grep -qF 'the planner, the reviewer and the topic go on where `handoff.md` says' <<<"$body"
 }
 
-# The coordinator logs by hand only a PAUSED, BLOCKED, FAILED or INJECTION a worker sends when its
-# report tool fails, so any other kind, a pr or a verdict, retries the tool and then goes as a
-# BLOCKED report-tool the coordinator can log, never as a line no step of its manual takes.
-@test "each work role points a failed report tool at sops/worker-events.md, which sends only the four logged kinds as a message" {
-  local role body
+# A worker whose report tool cannot reach teamd says so with a BLOCKED report-tool line and waits
+# (ADR 0009), and once the coordinator has teamd serving it reports again under the same id, which
+# team mcp keeps, so the report is logged once and no report goes as a message the coordinator logs
+# by hand.
+@test "each work role points a failed report tool at sops/worker-events.md, which sends no report kind as a message" {
+  local role body kind
   for role in builder planner reviewer ops; do
     grep -qxF "If the \`report\` tool is missing or fails, follow \`~/agent-team/sops/worker-events.md\`'s \"Report tool\"." <<<"$(section "$role" 'Talking to the coordinator')"
     if grep -nF 'send `T<n> <KIND> <text>`' "$REPO_ROOT/roles/$role.md"; then return 1; fi
   done
   body=$(events_section 'Report tool')
-  grep -qxF 'For the planner, the builder, the reviewer and ops, when the `report` tool is missing or fails:' <<<"$body"
-  grep -qxF -- '- A `paused`, `blocked`, `failed` or `injection` report goes as a message: send `T<n> <KIND> <text>`, its kind in capitals, to `coordinator` with SendMessage, and the coordinator logs it.' <<<"$body"
-  grep -qF 'Any other kind is never sent as a message' <<<"$body"
-  grep -qF 'call the tool again, and if it fails again, send `T<n> BLOCKED report-tool <error>`' <<<"$body"
-  grep -qF 'log each `T<n> PAUSED`, `BLOCKED`, `FAILED` or `INJECTION` it sends, or a worker sends if its `report` tool is missing or fails' "$REPO_ROOT/roles/coordinator.md"
+  grep -qxF 'For the planner, the builder, the reviewer and ops, when the `report` tool is missing or answers that `teamd` has not answered:' <<<"$body"
+  grep -qxF -- '- Send `T<n> BLOCKED report-tool <the tool'"'"'s answer'"'"'s first line, or "missing">` to `coordinator` with SendMessage, and wait.' <<<"$body"
+  grep -qxF -- '- Once the coordinator answers that `teamd` serves, report again with the same kind and fields: `team mcp` sends it under the same id, so it is logged once.' <<<"$body"
+  grep -qxF -- '- Never send a report'"'"'s content as a message: the coordinator logs no worker'"'"'s report by hand.' <<<"$body"
+  # No line sends a report kind as a message: the one T<n> line it sends is the BLOCKED report-tool.
+  if grep -nF '<KIND>' <<<"$body"; then return 1; fi
+  for kind in QUESTION BLOCKED ALLOWED-WAY NEED-TOOLKIT PAUSED FAILED INJECTION TICKET-DONE REVIEW-READY MERGED-BASE PR VERDICT GATE DONE; do
+    if grep -n "T<n> $kind\\b" <<<"$body" | grep -vF 'T<n> BLOCKED report-tool <'; then return 1; fi
+  done
+  # The coordinator's step on that line: teamd made to serve, then the worker told, nothing logged.
+  grep -qF 'on a worker'"'"'s `T<n> BLOCKED report-tool`, run `teamd service ensure`, see `team status` answer, then tell it "T<n> teamd serves: report again", logging nothing.' <<<"$(section coordinator Discord)"
+  if grep -nF 'a worker sends if its `report` tool is missing or fails' "$REPO_ROOT/roles/coordinator.md"; then return 1; fi
+}
+
+# teamd's notice is built from the ledger alone, so it carries the launch's name and the kind, and a
+# refused report, which logs nothing, has none.
+@test "the manual reads each report from teamd's notice, built from the ledger, and names no refused report's" {
+  grep -qF 'sends you its notice, `T<n> report <id> from <name>: <kind>; next: <command>`; before you act, run that command' "$manual"
+  if grep -nF 'refused report' "$manual"; then return 1; fi
 }
 
 # The statement every role prompt carries, without its end: the coordinator and ops go on with
@@ -409,8 +424,8 @@ worker_roles() { roles | grep -vxe coordinator -e assistant -e assistant-read; }
   discord=$(section coordinator Discord)
   # The Discord bullet: who Daniel's direct contact is, what goes to it, how, and the one line to
   # Daniel; then a topic task, the assistant's, of which the coordinator keeps only the session
-  # and the lines it sends, which no report logs, as it does a worker's whose report tool failed.
-  grep -qxF -- "- Daniel's direct contact is the assistant in \`#assistant\`, which \`claude-assistant\` starts and you never hear: hand it each walkthrough, manual step, login or spike Daniel asks for, and each step of yours that needs their hands, with \`team-assistant send walkthrough\` or \`spike --file <body>\` and \`COORDINATOR H<n> <kind>\` sent to \`assistant\`, and tell Daniel in a line to go to \`#assistant\`. A topic task (\`team-topic\`) is the assistant's: open, plan, review, merge or ping none of it; stow, resume (\`resume\`, \`resume-crash\`) and recover its \`T<n>-topic\` session as any worker's, and log each \`T<n> PAUSED\`, \`BLOCKED\`, \`FAILED\` or \`INJECTION\` it sends, or a worker sends if its \`report\` tool is missing or fails, with \`team-log T<n> <kind> role=<its role> session=<its name>\` and the fields it asks for." <<<"$discord"
+  # and the lines it sends, which no report logs; and a worker's BLOCKED report-tool, which it answers.
+  grep -qxF -- "- Daniel's direct contact is the assistant in \`#assistant\`, which \`claude-assistant\` starts and you never hear: hand it each walkthrough, manual step, login or spike Daniel asks for, and each step of yours that needs their hands, with \`team-assistant send walkthrough\` or \`spike --file <body>\` and \`COORDINATOR H<n> <kind>\` sent to \`assistant\`, and tell Daniel in a line to go to \`#assistant\`. A topic task (\`team-topic\`) is the assistant's: open, plan, review, merge or ping none of it; stow, resume (\`resume\`, \`resume-crash\`) and recover its \`T<n>-topic\` session as any worker's, and log each \`T<n> PAUSED\`, \`BLOCKED\`, \`FAILED\` or \`INJECTION\` it sends, with \`team-log T<n> <kind> role=<its role> session=<its name>\` and the fields it asks for; on a worker's \`T<n> BLOCKED report-tool\`, run \`teamd service ensure\`, see \`team status\` answer, then tell it \"T<n> teamd serves: report again\", logging nothing." <<<"$discord"
   # The coordinator no longer keeps manual-steps.md: each new step goes to the assistant, as the
   # Discord bullet above says how.
   grep -qxF -- "- You write directly only \`tasks/\`, the projects' \`memory/<project>/\`, and the ledger through the scripts; \`manual-steps.md\` is the assistant's, so a new step only Daniel can take goes to it (Discord)." "$manual"
@@ -483,10 +498,15 @@ $WORKER_INSTRUCTIONS"
   assert_equal "$output" ""
 }
 
-@test "the manual's ops line logs the answer, once relayed, as a done with relay=, then ends the session" {
-  grep -qF 'relay its answer verbatim (its `done` report, which `team report show T<n> <id>` prints, or `.scratch/answer.md` in its worktree when the report was refused), then log the relay with `team-log T<n> done role=ops session=T<n>-ops relay=<the relay'"'"'s id>` and `team-ops-end T<n>` at once' "$manual"
+# An ops report logs its answer's length alone, so the coordinator relays the answer, and each
+# prod-write question, from .scratch/answer.md, which the ops role writes first, always.
+@test "the manual's ops line relays the answer from .scratch/answer.md, logs it as a done with relay=, then ends the session" {
+  grep -qF 'relay verbatim its worktree'"'"'s `.scratch/answer.md`, whose length its `done` logged, then log the relay with `team-log T<n> done role=ops session=T<n>-ops relay=<the relay'"'"'s id>` and `team-ops-end T<n>` at once' "$manual"
   # The field it gives is one the contract's done takes.
   jq -e '.kinds.done.optional | has("relay")' "$REPO_ROOT/bin/lib/ledger-contract.json" >/dev/null
+  grep -qF 'relay each `question` the ops agent reports (the count, the ids, each call'"'"'s filter and change) to Daniel verbatim from the same file,' "$manual"
+  section ops 'Talking to the coordinator' | grep -qxF 'Write each answer and each question to `.scratch/answer.md` first, always, replacing what it held: the coordinator relays that file, and the report logs its length alone.'
+  if grep -nF 'if your report is refused' "$REPO_ROOT/roles/ops.md"; then return 1; fi
 }
 
 @test "the manual's ops lines say each ops launch, the load check's included, needs a message of Daniel's of its own, at most an hour old" {

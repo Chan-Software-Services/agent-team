@@ -117,7 +117,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `team-platform-macos/`: Platform's macOS adapter, with the `agent-team-teamd` LaunchAgent by `launchctl` in the user's `gui/<uid>` domain, `F_FULLFSYNC` after each append and replace, and a socket path limit of 103 bytes; an empty crate on any other OS.
   - `team-platform/`: the Platform port: paths, locks and file operations, the capabilities report, the fake (a file tree that refuses any path outside its root) and the contract suite, behind the `contract-suite` feature.
   - `team-vcs/`: the Vcs port: pull requests, ancestry, the rate limit and the login, with the fake and the contract suite.
-  - `teamd/`: the `teamd` binary, wiring `team-core` to the adapters: `teamd serve`, the service on its socket, heartbeat, kept reports, notices, start reconcile; `teamd service`, its unit or LaunchAgent; `teamd ledger`, client and checks; `generate`, `session`, `vcs`; elsewhere, `generate` alone.
+  - `teamd/`: the `teamd` binary, wiring `team-core` to the adapters: `teamd serve`, the service on its socket, heartbeat, reports, notices, start reconcile; `teamd service`, its unit or LaunchAgent; `teamd ledger`, client and checks; `generate`, `session`, `vcs`; elsewhere, `generate` alone.
   - `vcs-github/`: the Vcs adapter for GitHub, by `gh` and `git` as the worker or the owner login.
 - `deny.toml`: the dependency policy, which `tests/run rust` holds the workspace to with `cargo-deny`: the licenses allowed, the advisories that fail, the bans and crates.io as the one source.
 - `docs/`: design docs, beside what a stranger reads first in `README.md`.
@@ -174,7 +174,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `resources.md`: the team's resources: its systemd user slice and each task's, `team-capacity install`, the placement of worker sessions and the gate in it, the checked assumptions, the readings per task, the learned costs, heavy runs' scopes, and the doctor's `resources` line.
   - `tmp.md`: the team's temporary files: `team-janitor tmp`'s roots, rules and list and how a line is added, the session tmp and task-named scratch, what a run says and where, the warning, the heartbeat's step, the doctor's `tmp` line and the test seams.
   - `topic-sessions.md`: the assistant's steps for a topic session, which `roles/assistant.md` points at: when to offer one, its open, its messages and its close.
-  - `worker-events.md`: what a worker or the assistant does on an event few of its sessions meet, which its role points at: a send that finds two coordinators, a STOW, a resume, GitHub unreachable, a HOLD and a RESUME.
+  - `worker-events.md`: what a worker or the assistant does on an event few of its sessions meet, which its role points at: a send that finds two coordinators, a STOW, a resume, GitHub unreachable, a HOLD and a RESUME, and a `report` tool missing or not answered ("Report tool").
 - `templates/`: the task plan and the worker briefs `team-open` and `team-brief` render.
   - `briefs/planner-walk.md`: a planner following Daniel's manual QC walk in its interview thread, capturing the page they drive.
   - `briefs/topic.md`: a topic session's brief, its task's facts, its interview thread and what Daniel asked for (`{{about}}`), opening the thread with its understanding of the topic.
@@ -275,7 +275,6 @@ The team home holds:
 | `projects.toml` | The project registry, read only through `bin/team-project`, whose `--help` documents every key |
 | `models.toml` | The model config, the model and effort each session category launches on, one line per choice, read through `bin/team-models` (the doctor's `models` line also counts its keys), whose `--help` documents the line form, the categories and the precedence |
 | `autocompact-trial` | The builders' autocompaction trial's switch, `trial=on` or `trial=off`, no file for on, which `team-worker` reads at each task's builder launch (`sops/model-trials.md`, "The builders' autocompaction trial") |
-| `.scratch/` | Each machine's own working files, never a record: `.scratch/reports/<T>/`, each report `teamd` takes, `<id>.json`, and its verdict, `<id>.verdict.json` |
 | `tasks/` | Each task's plan, briefs and archived scratch; history, kept as written |
 | `projects/` | Each project's planning (Conventioner's backlog), and its real-data markers, `projects/<project>/real-data-markers.json`, the values the outbound content scanner refuses a post for, one file per registered project, an empty list for a project with no real data (`bin/lib/content-scan --help`) |
 | `memory/` | Each registered project's Claude Code auto memory, `memory/<project>/`, which every machine and worktree of it shares once `team-config apply` points the project at it (a worker of it through `team-worker`'s settings), and the coordinator's, `memory/coordinator/`, the team home's own while it is no project's primary checkout, and the assistant's, `memory/assistant/`, which its settings name |
