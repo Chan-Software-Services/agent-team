@@ -99,11 +99,14 @@ are in no set, since no entry may be under a directory of kept.
 Not held: a broker outside the domain, which writes the host for
 the session wherever it is asked (systemd-run, the Docker daemon's bind mounts and docker cp,
 ssh), since connecting to a Unix socket by path is no Landlock right, and which the command-guard
-rows refuse instead; signals; whatever the command does inside its set, which includes two things
-a later program outside the domain trusts: the worktree's .git file, which names the git
-directory, with its config and hooks, that any later git run in the worktree uses, and the
-remote-tracking refs under refs/remotes, which a later caller that does not fetch first takes as
-the remote's; and macOS, which has no Landlock and runs on the text guard alone.
+rows refuse instead; signals; whatever the command does inside its set, which includes the
+worktree's .git file: the team's scripts never read it to find the git directory, but take it
+from the repository's worktrees/<id>/gitdir record, and a launch, a hand-off, a slot's reuse and
+a close refuse a worktree whose .git file names another; a .git file rewritten after such a check
+and before a session's git, as by a planner or reviewer still busy in the same worktree when a
+builder starts (team-worker stops idle sessions and waits up to 60 s for a busy one, and the next
+check refuses); treehouse's pool-wide reads (treehouse status) of a leased slot whose .git file
+changed; and macOS, which has no Landlock and runs on the text guard alone.
 The write domain needs ABI 3 (TRUNCATE): on ABI 2 a session file with writes enters the
 remove-only domain from the roots above, and stderr says "confine: this kernel's Landlock (ABI
 2) cannot hold writes, so this command's writes are held by the text guard alone", once per

@@ -1940,16 +1940,14 @@ pairs() {
 # resolves for it, with the other task directories given, and its job tmp:
 # role_writes <role> <session> [<task dir>...]
 role_writes() {
-  local wt git tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-T7 state=$HOME/.local/state/agent-team entries dir
+  local wt tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-T7 state=$HOME/.local/state/agent-team entries dir
   wt=$(realpath "$wt1")
-  git=$(realpath "$(git -C "${wt1:?}" rev-parse --path-format=absolute --git-common-dir)")
   entries=(dir "$wt/.scratch" dir "$tmp" file /dev/null tree /proc dir "$HOME/.chrome-devtools-axi/sessions/$2")
   if [[ $1 == planner ]]; then
     for dir in "${@:3}"; do entries+=(dir "$dir"); done
   fi
   [[ $1 == reviewer ]] || entries+=(dir "$TEAM_HOME/tasks/T7/ui")
-  [[ $1 == topic ]] || entries+=(dir "$wt" file "$git/worktrees/1/FETCH_HEAD" dir "$git/objects" dir "$git/refs/remotes"
-    dir "$git/refs/tags" dir "$git/logs/refs/remotes" dir "$state/stacks" dir "$state/capacity" file "$state/stacks.lock"
+  [[ $1 == topic ]] || entries+=(dir "$wt" dir "$state/stacks" dir "$state/capacity" file "$state/stacks.lock"
     file "$state/capacity.lock" file "$state/heavy.lock")
   # The job tmp the stub claude makes, as a running session has, which the launch adds once it has
   # the session's id.
@@ -1990,13 +1988,12 @@ write_confined() {
     write_confined "$role" "$role.proj" "$(role_writes "$role" "T7-$role")"
   done
   # The places the launch made for the set: the task directory, the session tmp and its caches,
-  # axi's session directory, the task's ui/ and the worktree's FETCH_HEAD, each but the file mode 700.
+  # axi's session directory and the task's ui/, each mode 700.
   local made
   for made in "$wt1/.scratch" "$TEAM_SYSTEM_ROOT/tmp/agent-team-T7" "$TEAM_SYSTEM_ROOT/tmp/agent-team-T7/cache" \
     "$HOME/.chrome-devtools-axi/sessions/T7-planner" "$TEAM_HOME/tasks/T7/ui"; do
     assert_equal "$(stat -c '%F %a' "$made")" "directory 700"
   done
-  [[ -f $(git -C "${wt1:?}" rev-parse --path-format=absolute --git-path FETCH_HEAD) ]]
   # On a kernel that holds writes, the planner's program writes its task directory, its ui/ and the
   # worktree, and is refused the box above the worktree.
   if (($(python3 -I "$REPO_ROOT/bin/lib/confine.py" --abi) >= 3)); then

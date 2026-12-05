@@ -194,9 +194,9 @@
 # Every topic, planner and reviewer session, T0's included, runs write-confined whatever its
 # project's confine key says: every shell command runs where the kernel refuses any write outside
 # the role's write set, which bin/lib/confine-writes names and this launch fixes, resolving the
-# worktree's own FETCH_HEAD as git names it, the session's name for chrome-devtools-axi's session
-# directory, the team home's tasks/<task>/ui, and each other open worktree's task directory as the
-# ledger names them now, so one opened later is not in a running planner's set. A builder of a
+# session's name for chrome-devtools-axi's session directory, the team home's tasks/<task>/ui, and
+# each other open worktree's task directory as the ledger names them now, so one opened later is
+# not in a running planner's set. A builder of a
 # project whose registry entry says confine = "on", and each of T0's, runs every shell command
 # where the kernel refuses a delete or rename outside the session's roots; the key is the builders'
 # switch. Both are fixed at this launch: bin/lib/confine-session writes the session's directory,
@@ -1052,17 +1052,16 @@ session_tmp=${TEAM_SYSTEM_ROOT:-}/tmp/agent-team-$task write_env='{}'
 session_args=(write --dir "$session_dir" --task "$task" --worktree "$worktree" --git-dir "$common_dir"
   --team-home "$TEAM_HOME" --home "$HOME" --session-tmp "$session_tmp")
 if [[ $confine == writes ]]; then
-  # The write set's places this launch knows: the worktree's own FETCH_HEAD as git names it, the
-  # session's name for chrome-devtools-axi's session directory, the team home's tasks/<task>/ui,
-  # each other open worktree's task directory as the ledger names them now (so one opened later is
-  # not in a running planner's set), and the Chrome server the shared settings name, which the
-  # session directory's wrapper starts with the session tmp as its TMPDIR.
-  fetch_head=$(wt_git "$worktree" rev-parse --path-format=absolute --git-path FETCH_HEAD) || exit 1
+  # The write set's places this launch knows: the session's name for chrome-devtools-axi's session
+  # directory, the team home's tasks/<task>/ui, each other open worktree's task directory as the
+  # ledger names them now (so one opened later is not in a running planner's set), and the Chrome
+  # server the shared settings name, which the session directory's wrapper starts with the session
+  # tmp as its TMPDIR.
   chrome_mcp=$(jq -r --arg code "$code" '.env.CHROME_DEVTOOLS_AXI_MCP_PATH // "" | gsub("@TEAM_CODE@"; $code)' \
     "$code/settings/worker.json") || exit 1
   [[ -n $chrome_mcp ]] ||
     die "$code/settings/worker.json names no CHROME_DEVTOOLS_AXI_MCP_PATH, the server a write-confined session's wrapper starts"
-  session_args+=(--role "$role" --fetch-head "$fetch_head" --axi-session "$name" --ui "$TEAM_HOME/tasks/$task/ui"
+  session_args+=(--role "$role" --axi-session "$name" --ui "$TEAM_HOME/tasks/$task/ui"
     --chrome-mcp "$chrome_mcp")
   task_own_dirs "$task"
   for own_dir in "${TASK_OWN_DIRS[@]}"; do
