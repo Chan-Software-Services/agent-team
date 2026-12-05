@@ -23,24 +23,25 @@ For each row of the table in order, the first refusal ends the walk: a call row 
 and decode-unread) is asked once for the whole call, given its context, even when the walk yields no
 command, and any other row once for each command in the walk's order, then, for a call with a
 backslash-newline, once for each command of the walk of its text with each dropped, as Bash drops
-them. It prints one JSON line, {"rule": <id>, "reason": <text>, "allowed": <text or null>, "where":
-<text or null>}, the reason being the text command-guard puts after "Blocked by command-guard: ",
-and the allowed way the row's, or one a delete row's refusal names of its own (a relative path read
-from a cd's directory) or team-home-write's for a git push it cannot read plainly, null for every
-row but redirection-unread, force-push, docker-run, team-home-git, team-home-write, gate-delete,
-decode-unread, env-unread and the kill and delete rows; where, for a call of more than one line, "It
-stands on line <n> of the call: <the line>", for a call row the line it names of its own, for any
-other the first line whose own walk runs the refused command, else the first holding each of its
-words (one outside a heredoc's body first), and, after a heredoc's closing line, "; the heredoc
-opened on line <n> (<its operator and marker>) ended at line <n>, so Bash runs the lines after it as
-commands", with ", and line <n> is <marker> again: that heredoc may have ended earlier than you
-meant" when a later line is its closing line again, ending in a full stop; null for a call of one
-line, or when no line of it holds the refused command, a call row names none or only the walk with
-backslash-newlines dropped finds it. It prints nothing when no row refuses, and exits 0 either way.
-Any error of its own exits 1 with one line on stderr, "command_rules.py: <ErrorType>: <message>", or
-"<row id>: <ErrorType>: <message>" when a row raised, so the hook refuses: a guard that cannot
-decide refuses. A RecursionError's message names Python's recursion limit, which its own does not:
-"RecursionError: a reading nested deeper than Python's recursion limit of <n> frames".
+them, given the context of that text. It prints one JSON line, {"rule": <id>, "reason": <text>,
+"allowed": <text or null>, "where": <text or null>}, the reason being the text command-guard puts
+after "Blocked by command-guard: ", and the allowed way the row's, or one a delete row's refusal
+names of its own (a relative path read from a cd's directory) or team-home-write's for a git push it
+cannot read plainly, null for every row but redirection-unread, force-push, docker-run,
+team-home-git, team-home-write, gate-delete, decode-unread, env-unread and the kill and delete rows;
+where, for a call of more than one line, "It stands on line <n> of the call: <the line>", for a call
+row the line it names of its own, for any other the first line whose own walk runs the refused
+command, else the first holding each of its words (one outside a heredoc's body first), and, after a
+heredoc's closing line, "; the heredoc opened on line <n> (<its operator and marker>) ended at line
+<n>, so Bash runs the lines after it as commands", with ", and line <n> is <marker> again: that
+heredoc may have ended earlier than you meant" when a later line is its closing line again, ending
+in a full stop; null for a call of one line, or when no line of it holds the refused command, a call
+row names none or only the walk with backslash-newlines dropped finds it. It prints nothing when no
+row refuses, and exits 0 either way. Any error of its own exits 1 with one line on stderr,
+"command_rules.py: <ErrorType>: <message>", or "<row id>: <ErrorType>: <message>" when a row raised,
+so the hook refuses: a guard that cannot decide refuses. A RecursionError's message names Python's
+recursion limit, which its own does not: "RecursionError: a reading nested deeper than Python's
+recursion limit of <n> frames".
 
 A command's name is its first word's basename, its quotes removed, so a path or a quoted name is
 the name; and as a reading of where a command starts took it, a word past a wrapper's options
@@ -335,9 +336,10 @@ resolved, only for a call by any session but the assistant that runs one of its 
 a call with no git, kill or delete in it reads neither.
 A row reads every command the walk yields, a shell's script file and a sourced one among them (a
 file named team-worker that bash runs is team-worker), and for a call with a backslash-newline every
-command of the walk of its text with each dropped, but for redirection-unread, which reads the
-call's text alone, the upload and delete rows, which read no file's name as curl or rm, and
-decode-unread, which reads a plain call by its segments' own words and by its walk.
+command of the walk of its text with each dropped, read in that text's context, but for
+redirection-unread, which reads the call's text alone, the upload and delete rows, which read no
+file's name as curl or rm, and decode-unread, which reads a plain call by its segments' own words
+and by its walk.
 Contract: the kill and delete rows refuse the forms an agent writes when it means no harm, each
 form tests/command-guard-kill.bats and tests/command-guard-delete.bats hold, plainly spelled, run
 directly or through the walk's wrappers and strings (bash -c, eval, a heredoc or here-string a
@@ -443,18 +445,18 @@ JOB_ID = re.compile(r"[A-Za-z0-9-]{8}")
 
 
 class Context:
-    """The call's context, each part read on a row's first use of it, so only a call with a kill,
-    a recursive delete or git in it reads the process table or the file system: the command's text;
+    """The call's context, each part read on a row's first use of it, so only a call with a kill, a
+    recursive delete or git in it reads the process table or the file system: the command's text;
     cwd, the hook input's, resolved; the worktree, CLAUDE_PROJECT_DIR when it is a directory, else
     the git top level of cwd; the job tmp, $CLAUDE_JOB_DIR/tmp when it is a directory, else
     ~/.claude/jobs/<the session id's first 8 characters>/tmp when that is one; the roots, those of
     the two that exist, resolved; the kept paths, each root and the worktree's .scratch/task; the
-    role, AGENT_TEAM_ROLE, empty in a gate agent; the team home, TEAM_HOME, which the hook
-    passes, resolved when it is a directory, which the team-home-git row reads; and the commands
-    the call runs (walked), call_commands' walk of the text, and those of its text with each
-    backslash-newline dropped, as Bash drops them (joined), which refusal and the decode-unread row
-    read. The assistant's session is read the same way, so its worktree is its directory, the
-    team home."""
+    role, AGENT_TEAM_ROLE, empty in a gate agent; the team home, TEAM_HOME, which the hook passes,
+    resolved when it is a directory, which the team-home-git row reads; and the commands the call
+    runs (walked), call_commands' walk of the text, which refusal and the decode-unread row read;
+    and joined, the context of the same call with each backslash-newline of its text dropped, as
+    Bash drops them, whose walk and readings refusal and the decode-unread row read too. The
+    assistant's session is read the same way, so its worktree is its directory, the team home."""
 
     def __init__(self, call, environ=None):
         self.call = call
@@ -467,7 +469,12 @@ class Context:
 
     @functools.cached_property
     def joined(self):
-        return call_commands(self.text.replace("\\\n", ""))
+        return self.with_text(self.text.replace("\\\n", ""))
+
+    def with_text(self, text):
+        """The context of the same call and environment with text as its command."""
+        call = dict(self.call, tool_input=dict(self.call["tool_input"], command=text))
+        return Context(call, self.environ)
 
     @functools.cached_property
     def cwd(self):
@@ -1610,7 +1617,7 @@ def _decode_unread(context):
         if (reason := _walked_decoder(found)) is not None:
             return reason, where(found, text)
     if "\\\n" in text:
-        for found in context.joined:
+        for found in context.joined.walked:
             if (reason := _walked_decoder(found)) is not None:
                 return reason, None
     return None
@@ -1939,11 +1946,11 @@ def refusal(command, context=None):
     second line, or None: a call row is asked once, given the call's context, even when the walk
     yields no command; any other row is asked for each command the text runs, given that and the
     call's context, then, for a text with a backslash-newline, for each command of the walk of the
-    text with each dropped, as Bash drops them, naming no line. The text is walked once each way:
-    the context's walks when it is the context's text."""
+    text with each dropped, as Bash drops them, given the context of that text, naming no line. The
+    text is walked once each way: the context's walks when it is the context's text."""
     own = context is not None and context.text == command
     walked = context.walked if own else call_commands(command)
-    joined = None
+    joined = joined_walk = None
     for row in ROWS:
         if row.call:
             refused = _asked(row, context)
@@ -1955,10 +1962,12 @@ def refusal(command, context=None):
                 return refused | {"where": where(found, command)}
         if "\\\n" not in command:
             continue
-        if joined is None:
-            joined = context.joined if own else call_commands(command.replace("\\\n", ""))
-        for found in joined:
-            if refused := _command_refusal(row, found, context):
+        if joined_walk is None:
+            text = command.replace("\\\n", "")
+            joined = context.joined if own else None if context is None else context.with_text(text)
+            joined_walk = joined.walked if joined is not None else call_commands(text)
+        for found in joined_walk:
+            if refused := _command_refusal(row, found, joined):
                 return refused | {"where": None}
     return None
 

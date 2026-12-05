@@ -2241,6 +2241,9 @@ GIT_CREDENTIAL="a session's GitHub login is its settings' (git credential)"
       '{cwd: $d, tool_name: "Bash", tool_input: {command: "git status"}}')"
     assert_contains "$stderr" "Blocked by command-guard: $HOME_GIT"
   done
+  # A cd after a line continuation and an indented line is read as Bash runs it.
+  refuses_as builder "$HOME_GIT" "$HOME_GIT_WAY" "true && cd $home && git commit -m x" \
+    $'true && \\\n  cd '"$home"' && git commit -m x'
   for role in ops assistant ''; do
     for command in "git -C $home status" "cd $home && git log"; do
       AGENT_TEAM_ROLE=$role guard -0 "$command"
