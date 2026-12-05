@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
 # The reviewer's verdict, the gate, the plain done and an ops session's done, end to end: team mcp
-# sends each report over the test's teamd serve's socket, which takes it as its sender's launch's,
-# appends its events and keeps it beside its verdict under the team home, and each kind's events, pending review and refusals are the fixture's. A fixture
-# with no_brief_record: true is sent with the reviewer's brief record set aside.
+# sends each report over the test's teamd serve's socket, which takes it as its sender's launch's
+# and appends its events, and each kind's events, pending review and refusals are the fixture's.
+# A fixture with no_brief_record: true is sent with the reviewer's brief record set aside.
 
 load helpers/common
 

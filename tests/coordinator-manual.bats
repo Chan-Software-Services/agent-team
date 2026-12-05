@@ -229,8 +229,9 @@ events_section() {
 # what a session does on a STOW, a hold, a resume or a twin coordinator is in the SOP, read then.
 @test "each worker role points its rare events at sops/worker-events.md, which says what to do on STOW and on a resume" {
   local role body events
-  # A role that reports through its report tool sends nothing, so only the topic, which still
-  # sends, can find two coordinators.
+  # A role that reports through its report tool sends a message only when the tool is missing or
+  # fails, which sops/worker-events.md's "Report tool" covers, so only the topic's role line names a
+  # send that finds two coordinators.
   for role in builder planner reviewer topic; do
     events="a resume or GitHub unreachable"
     [[ $role != topic ]] || events="a resume, GitHub unreachable or a send that finds two coordinators"

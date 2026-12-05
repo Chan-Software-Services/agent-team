@@ -1,8 +1,7 @@
 #!/usr/bin/env bats
 # A session's report, end to end: team mcp sends it over the test's teamd serve's socket, which takes
-# it as its sender's launch's, appends its events and keeps it beside its verdict under the team
-# home, and each simple kind's events and refusals are the fixture's: its events, or its refused
-# problems.
+# it as its sender's launch's and appends its events, and each simple kind's events and refusals are
+# the fixture's: its events, or its refused problems.
 
 load helpers/common
 
