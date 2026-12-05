@@ -1007,7 +1007,7 @@ coordinator-twin: coordinator 5e7b1c04 (background, blocked, started 2025-10-22T
   assert_contains "$output" "T3 no-worker"
 }
 
-@test "a merge ask settled by a merge-approved naming its URL no longer parks the task" {
+@test "a merge ask settled by a merge-approved naming its URL no longer parks the task, while a script ask naming it does" {
   opened T3
   launch T3 builder 11111111
   event T3 asked '{id: "merge", text: "merge it? https://github.com/o/r/pull/5 at 0123456"}'
@@ -1015,6 +1015,10 @@ coordinator-twin: coordinator 5e7b1c04 (background, blocked, started 2025-10-22T
   event T3 merge-approved '{url: "https://github.com/o/r/pull/5", discord_message: "1563000000000000001"}'
   run_bin -1 team-sweep
   assert_contains "$output" "T3 no-worker"
+  event T3 asked '{id: "startup", text: "run it before https://github.com/o/r/pull/5 merges?",
+    script: "/w/3/fix.sh", sha256: ("a" * 64)}'
+  event T3 merge-approved '{url: "https://github.com/o/r/pull/5", discord_message: "1563000000000000002"}'
+  run_bin -0 team-sweep
 }
 
 @test "awaiting merge parks a task; a later findings review on the same head does not" {
