@@ -451,8 +451,8 @@ fn parse(arguments: &[OsString], stderr: &mut dyn Write) -> Result<Command, u8> 
 fn main() -> ExitCode {
     let arguments: Vec<OsString> = std::env::args_os().collect();
     let mut stdin = io::stdin().lock();
-    let mut stdout = io::stdout().lock();
-    let mut stderr = io::stderr().lock();
+    let mut stdout = io::stdout();
+    let mut stderr = io::stderr();
     if let Some(code) = help::answer(&cli(), &arguments, &mut stdout, &mut stderr) {
         return exit(code);
     }

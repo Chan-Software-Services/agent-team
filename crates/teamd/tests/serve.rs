@@ -632,6 +632,128 @@ fn a_holder_whose_ledger_does_not_extend_the_anchor_refuses_appends_and_says_so_
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
+fn git(directory: &Path, arguments: &[&str], input: Option<&[u8]>) -> String {
+    let mut child = Command::new("git")
+        .arg("-C")
+        .arg(directory)
+        .args(arguments)
+        .env("GIT_AUTHOR_NAME", "test")
+        .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
+        .env("GIT_COMMITTER_NAME", "test")
+        .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("git runs");
+    let mut stdin = child.stdin.take().expect("git's stdin");
+    if let Some(input) = input {
+        stdin.write_all(input).expect("git's input is written");
+    }
+    drop(stdin);
+    let output = child.wait_with_output().expect("git ends");
+    assert!(
+        output.status.success(),
+        "git {arguments:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout)
+        .expect("git says text")
+        .trim()
+        .to_owned()
+}
+
+fn lease_on_origin(home: &Home, lease: &Lease) {
+    let origin = home.root.join("origin.git");
+    fs::create_dir_all(&origin).expect("the origin directory");
+    git(&origin, &["init", "-q", "--bare"], None);
+    let records = home.records();
+    git(&records, &["init", "-q", "-b", "dev"], None);
+    git(
+        &records,
+        &["remote", "add", "origin", &origin.to_string_lossy()],
+        None,
+    );
+    let bytes = serde_json::to_vec_pretty(lease).expect("the lease encodes");
+    let blob = git(&records, &["hash-object", "-w", "--stdin"], Some(&bytes));
+    let tree = git(
+        &records,
+        &["mktree"],
+        Some(format!("100644 blob {blob}\tlease.json\n").as_bytes()),
+    );
+    let commit = git(&records, &["commit-tree", &tree, "-m", "lease"], None);
+    git(
+        &records,
+        &[
+            "push",
+            "-q",
+            "origin",
+            &format!("{commit}:refs/heads/lease"),
+        ],
+        None,
+    );
+}
+
+#[test]
+fn a_holder_unprobed_at_start_whose_watch_then_reads_an_anchor_the_ledger_does_not_extend_refuses_appends()
+ {
+    let home = Home::new();
+    home.name_machine("box-1");
+    fs::write(home.ledger(), "").expect("the ledger");
+    for event in [RAN, QUEUED, NEWER] {
+        home.append_outside(event);
+    }
+    let head = "b".repeat(64);
+    lease_on_origin(
+        &home,
+        &Lease {
+            holder: Some("box-1".to_owned()),
+            epoch: 3,
+            state: State::Held,
+            taken_at: Some("2026-12-01T09:00:00Z".to_owned()),
+            renewed_at: Some("2026-12-01T09:00:00Z".to_owned()),
+            anchor: Some(Anchor {
+                lines: 5,
+                head: head.clone(),
+            }),
+            ..Lease::released()
+        },
+    );
+    assert!(!home.state().join(PROBE).exists());
+    let mut service = watched(
+        &home,
+        &["serve", "--idle-exit", SAFETY_IDLE, "--no-heartbeat"],
+    );
+    let client = home.connect(&mut service);
+    let probe = home.state().join(PROBE);
+    let started = Instant::now();
+    while !probe.exists() {
+        assert!(started.elapsed() < START_WAIT, "no probe: {}", home.log());
+        thread::sleep(Duration::from_millis(20));
+    }
+    let read: Probe =
+        serde_json::from_slice(&fs::read(&probe).expect("the probe")).expect("a probe");
+    assert!(read.reachable, "{}", home.log());
+    let error: Error = client
+        .append(&append(RAN, None))
+        .expect_err("not extending");
+    assert_eq!(error.class, Class::Refused, "{error}\n{}", home.log());
+    assert!(
+        error
+            .to_string()
+            .starts_with("the team home's ledger does not extend the lease's anchor (line 5, head bbbbbbbbbbbb): it has 3 lines"),
+        "{error}"
+    );
+    let status = client.status().expect("the status");
+    assert_eq!(
+        status.unextended.map(|held| held.anchor),
+        Some(LeaseAnchor { lines: 5, head })
+    );
+    assert_eq!(home.text().lines().count(), 3);
+    assert!(!home.state().join("fenced").exists());
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
 #[test]
 fn a_route_teamd_lacks_and_an_unreadable_request_are_refused_with_an_error_envelope() {
     let home = Home::new();
