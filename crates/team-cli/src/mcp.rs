@@ -1,7 +1,7 @@
 use std::hash::{BuildHasher, Hasher};
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Value, json};
 use team_api::client::Client;
@@ -14,17 +14,49 @@ const PROTOCOL: &str = "2025-06-18";
 
 const TOOL: &str = "report";
 
+const RESEND_WAITS: [u64; 5] = [1, 2, 4, 8, 15];
+
+const LAST_RESEND_WAIT: u64 = 15;
+
 const TOOL_DESCRIPTION: &str = "Send the coordinator a report: its kind and that kind's fields. The answer says what was recorded, or each problem that refused it.";
+
+pub trait Clock {
+    fn now(&self) -> Instant;
+}
+
+pub trait Sleeper {
+    fn sleep(&self, wait: Duration);
+}
+
+pub struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+}
+
+pub struct ThreadSleeper;
+
+impl Sleeper for ThreadSleeper {
+    fn sleep(&self, wait: Duration) {
+        std::thread::sleep(wait);
+    }
+}
 
 pub struct Server<'a> {
     pub platform: &'a dyn Platform,
     pub task: TaskId,
     pub session: String,
     pub session_id: Option<String>,
+    pub resend_for: Duration,
+    pub clock: &'a dyn Clock,
+    pub sleeper: &'a dyn Sleeper,
+    pub unanswered: Vec<Report>,
 }
 
 impl Server<'_> {
-    pub fn serve(&self, input: &mut dyn BufRead, output: &mut dyn Write) -> Result<(), Error> {
+    pub fn serve(&mut self, input: &mut dyn BufRead, output: &mut dyn Write) -> Result<(), Error> {
         let mut line = String::new();
         loop {
             line.clear();
@@ -45,7 +77,7 @@ impl Server<'_> {
         }
     }
 
-    fn answer(&self, line: &str) -> Option<Value> {
+    fn answer(&mut self, line: &str) -> Option<Value> {
         let request: Value = match serde_json::from_str(line) {
             Ok(request) => request,
             Err(cause) => {
@@ -99,24 +131,58 @@ impl Server<'_> {
         Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
     }
 
-    fn call(&self, arguments: Value) -> Value {
+    fn call(&mut self, arguments: Value) -> Value {
         let body: Body = match serde_json::from_value(arguments) {
             Ok(body) => body,
             Err(cause) => return text(&format!("refused: {cause}"), true),
         };
-        let report = self.report(body);
-        match self.send(&report) {
-            Ok(verdict) => said(&verdict),
-            Err(error) if error.class == Class::Refused => text(&format!("refused: {error}"), true),
-            Err(error) => text(
-                &format!(
-                    "no verdict for report {id}: {error}; `team report show {task} {id}` says whether teamd kept it; teamd judges a kept report again at its next poll and tells the coordinator, so send it again only when teamd did not keep it",
-                    id = report.id,
-                    task = report.task,
-                ),
-                true,
-            ),
+        let report = self.unanswered_or_new(body);
+        let began = self.clock.now();
+        let mut waits = RESEND_WAITS
+            .into_iter()
+            .chain(std::iter::repeat(LAST_RESEND_WAIT));
+        loop {
+            let error = match self.send(&report) {
+                Ok(verdict) => {
+                    self.answered(&report);
+                    return said(&verdict);
+                }
+                Err(error) if error.class == Class::Refused => {
+                    self.answered(&report);
+                    return text(&format!("refused: {error}"), true);
+                }
+                Err(error) => error,
+            };
+            let passed = self.clock.now().saturating_duration_since(began);
+            match waits.next() {
+                Some(wait) if passed < self.resend_for => {
+                    self.sleeper.sleep(Duration::from_secs(wait));
+                }
+                Some(_) | None => {
+                    return text(
+                        &format!(
+                            "teamd has not answered report {id} in {seconds}s: {error}; it is not recorded yet; report it again with the same kind and fields once teamd serves, which sends it under the same id so it is logged once, and meanwhile follow sops/worker-events.md's \"Report tool\"",
+                            id = report.id,
+                            seconds = passed.as_secs(),
+                        ),
+                        true,
+                    );
+                }
+            }
         }
+    }
+
+    fn unanswered_or_new(&mut self, body: Body) -> Report {
+        if let Some(kept) = self.unanswered.iter().find(|kept| kept.body == body) {
+            return kept.clone();
+        }
+        let report = self.report(body);
+        self.unanswered.push(report.clone());
+        report
+    }
+
+    fn answered(&mut self, report: &Report) {
+        self.unanswered.retain(|kept| kept.id != report.id);
     }
 
     fn report(&self, body: Body) -> Report {
@@ -181,11 +247,15 @@ mod tests {
     use super::*;
 
     fn exchange(platform: &FakePlatform, lines: &[Value]) -> Vec<Value> {
-        let server = Server {
+        let mut server = Server {
             platform,
             task: TaskId::new("T4").expect("task"),
             session: "T4-builder-02".to_owned(),
             session_id: None,
+            resend_for: Duration::from_secs(1),
+            clock: &SystemClock,
+            sleeper: &ThreadSleeper,
+            unanswered: Vec::new(),
         };
         let mut input: Vec<u8> = Vec::new();
         for line in lines {

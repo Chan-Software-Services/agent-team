@@ -1,6 +1,5 @@
 #![forbid(unsafe_code)]
 
-mod mcp;
 mod report;
 mod sessions;
 mod status;
@@ -13,6 +12,7 @@ use std::process::ExitCode;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use team_api::help;
 use team_api::wire::exit_code;
+use team_cli::mcp;
 use team_model::error::{Error, FileAction, Reason};
 use team_model::ids::TaskId;
 use team_platform::Platform;
@@ -50,13 +50,21 @@ enum Group {
     Report(ReportCommand),
     #[command(
         about = "Serve the team's messaging MCP server over stdio for one session",
-        after_long_help = "Reads MCP requests on stdin, one JSON-RPC message a line.\nWrites MCP answers on stdout, and sends each report to teamd over its socket, with the session id CLAUDE_CODE_SESSION_ID names when it is set and not empty; teamd takes the report as the launch whose Claude process the sender runs under, and answers its verdict.\nRefuses a report's arguments that no report kind takes, sending nothing; when teamd gives no verdict, the answer names the report's id for team report show."
+        after_long_help = "Reads MCP requests on stdin, one JSON-RPC message a line.\nWrites MCP answers on stdout, and sends each report to teamd over its socket, with the session id CLAUDE_CODE_SESSION_ID names when it is set and not empty; teamd takes the report as the launch whose Claude process the sender runs under, and answers its verdict.\nRefuses a report's arguments that no report kind takes, sending nothing.\nA report teamd does not answer with a verdict or a refusal is kept on the server's unanswered list, in memory for the life of the process, and sent again under its id after 1, 2, 4, 8 and 15 seconds, then every 15, while fewer than --resend-for seconds have passed since the call began; then the answer says it is not recorded yet, and a later call with the same kind and fields sends it again under the same id."
     )]
     Mcp {
         #[arg(long, value_name = "TASK", help = "The task, as T<n>")]
         task: String,
         #[arg(long, value_name = "NAME", help = "The session's name")]
         session: String,
+        #[arg(
+            long = "resend-for",
+            value_name = "SECONDS",
+            default_value_t = 300,
+            value_parser = clap::value_parser!(u64).range(1..),
+            help = "How long a report teamd does not answer is sent again under its id, in whole seconds from 1; 300 when not given"
+        )]
+        resend_for: u64,
     },
 }
 
@@ -152,15 +160,23 @@ fn run(command: Command, os: &str, stdout: &mut dyn Write) -> Result<(), Error> 
                 .write_all(text.as_bytes())
                 .map_err(|error| output_failed(&error))
         }
-        Group::Mcp { task, session } => {
+        Group::Mcp {
+            task,
+            session,
+            resend_for,
+        } => {
             let platform = platform(os)?;
-            let server = mcp::Server {
+            let mut server = mcp::Server {
                 platform: platform.as_ref(),
                 task: TaskId::new(task)?,
                 session,
                 session_id: std::env::var("CLAUDE_CODE_SESSION_ID")
                     .ok()
                     .filter(|session_id| !session_id.is_empty()),
+                resend_for: std::time::Duration::from_secs(resend_for),
+                clock: &mcp::SystemClock,
+                sleeper: &mcp::ThreadSleeper,
+                unanswered: Vec::new(),
             };
             server.serve(&mut io::stdin().lock(), stdout)
         }
@@ -286,12 +302,100 @@ mod tests {
             &["team", "status", "--yaml"],
             &["team", "report", "show", "T1"],
             &["team", "mcp", "--task", "T1"],
+            &[
+                "team",
+                "mcp",
+                "--task",
+                "T1",
+                "--session",
+                "s",
+                "--resend-for",
+                "0",
+            ],
+            &[
+                "team",
+                "mcp",
+                "--task",
+                "T1",
+                "--session",
+                "s",
+                "--resend-for",
+                "-1",
+            ],
+            &[
+                "team",
+                "mcp",
+                "--task",
+                "T1",
+                "--session",
+                "s",
+                "--resend-for",
+                "x",
+            ],
+            &[
+                "team",
+                "mcp",
+                "--task",
+                "T1",
+                "--session",
+                "s",
+                "--resend-for",
+                "1.5",
+            ],
             &["team", "help"],
         ] {
             let mut stderr = Vec::new();
             let code = parse(&words(line), &mut stderr).expect_err("malformed");
             assert_eq!(code, 2, "{line:?}");
             assert!(!stderr.is_empty(), "{line:?}");
+        }
+    }
+
+    #[test]
+    fn mcp_takes_resend_for_in_whole_seconds_from_1_300_when_not_given() {
+        for (line, seconds) in [
+            (&["team", "mcp", "--task", "T1", "--session", "s"][..], 300),
+            (
+                &[
+                    "team",
+                    "mcp",
+                    "--task",
+                    "T1",
+                    "--session",
+                    "s",
+                    "--resend-for",
+                    "1",
+                ],
+                1,
+            ),
+            (
+                &[
+                    "team",
+                    "mcp",
+                    "--task",
+                    "T1",
+                    "--session",
+                    "s",
+                    "--resend-for",
+                    "20",
+                ],
+                20,
+            ),
+        ] {
+            let command = parse(&words(line), &mut Vec::new()).expect("parses");
+            assert!(
+                matches!(command.group, Group::Mcp { resend_for, .. } if resend_for == seconds),
+                "{line:?}: {command:?}"
+            );
+        }
+        for level in ["--help", "--help=full"] {
+            let line = ["team", "mcp", level].map(str::to_owned);
+            let (code, stdout, _) = helped(&line);
+            assert_eq!(code, Some(0));
+            assert!(
+                stdout.contains("--resend-for <SECONDS>"),
+                "{level}: {stdout}"
+            );
         }
     }
 

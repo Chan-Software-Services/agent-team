@@ -487,9 +487,10 @@ fn serve_reports(fixture: &Fixture, outcomes: Vec<Outcome>) -> std::sync::mpsc::
     received
 }
 
-fn mcp(fixture: &Fixture) -> std::process::Child {
+fn mcp(fixture: &Fixture, more: &[&str]) -> std::process::Child {
     Command::new(env!("CARGO_BIN_EXE_team"))
         .args(["mcp", "--task", "T1", "--session", "T1-builder-01"])
+        .args(more)
         .env_clear()
         .env("HOME", &fixture.user)
         .env("TEAM_HOME", &fixture.home)
@@ -529,7 +530,7 @@ fn report_call(id: u32, kind: &str, fields: Value) -> Value {
 fn mcp_over_stdio_sends_each_report_to_teamd_and_answers_its_verdict() {
     let fixture = fixture();
     let reports = serve_reports(&fixture, vec![Outcome::Recorded, Outcome::Refused]);
-    let mut child = mcp(&fixture);
+    let mut child = mcp(&fixture, &[]);
 
     let answers = ask(
         &mut child,
@@ -608,9 +609,9 @@ fn mcp_over_stdio_sends_each_report_to_teamd_and_answers_its_verdict() {
 }
 
 #[test]
-fn mcp_with_no_teamd_answers_no_verdict_naming_the_report_for_report_show() {
+fn mcp_with_no_teamd_sends_again_for_resend_for_then_names_the_report_not_recorded() {
     let fixture = fixture();
-    let mut child = mcp(&fixture);
+    let mut child = mcp(&fixture, &["--resend-for", "1"]);
 
     let answers = ask(
         &mut child,
@@ -625,15 +626,18 @@ fn mcp_with_no_teamd_answers_no_verdict_naming_the_report_for_report_show() {
         .as_str()
         .expect("text");
     let id = said
-        .strip_prefix("no verdict for report ")
-        .and_then(|rest| rest.split_once(':'))
+        .strip_prefix("teamd has not answered report ")
+        .and_then(|rest| rest.split_once(' '))
         .map(|(id, _)| id)
         .expect(said);
-    assert!(said.contains(": teamd is not running for "), "{said}");
     assert!(
-        said.ends_with(&format!(
-            "; `team report show T1 {id}` says whether teamd kept it; teamd judges a kept report again at its next poll and tells the coordinator, so send it again only when teamd did not keep it"
+        said.starts_with(&format!(
+            "teamd has not answered report {id} in 1s: teamd is not running for "
         )),
+        "{said}"
+    );
+    assert!(
+        said.ends_with("; it is not recorded yet; report it again with the same kind and fields once teamd serves, which sends it under the same id so it is logged once, and meanwhile follow sops/worker-events.md's \"Report tool\""),
         "{said}"
     );
     assert_eq!(answers[0]["result"]["isError"], serde_json::json!(true));
