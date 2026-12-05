@@ -22,7 +22,7 @@ Such a session reads it when a write is refused, by the kernel or by `command-gu
 
 - A broker asked by a file or a socket rather than by the call's words: a service's mounts in a compose file that `docker compose up` or `team-stack up` starts, a volume made earlier and mounted by its name, and a daemon of the user's reached by its socket that runs a command outside the confinement.
 - The worktree's `.git` file, which is in a planner's and a reviewer's write set: the team's scripts never read it to find the git directory, but take it from the repository's `worktrees/<id>/gitdir` record, and a launch, a hand-off, a slot's reuse and a close refuse a worktree whose `.git` file names another.
-- A `.git` file changed after such a check and before a session's git, as by a planner or reviewer still busy in the same worktree when a builder starts: `team-worker` stops idle sessions and waits up to 60 s for a busy one, and the next check refuses.
+- A `.git` file changed after such a check and before a session's git, as by a planner or reviewer still busy in the same worktree when a builder starts: `team-worker` stops idle sessions whose work is handed on and waits up to 60 s for a busy one whose work is handed on, and the next check refuses.
 - treehouse's pool-wide reads (`treehouse status`) of a leased slot whose `.git` file changed.
 
 ## What you do
