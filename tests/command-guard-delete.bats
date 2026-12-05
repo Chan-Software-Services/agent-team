@@ -183,7 +183,7 @@ refuses_wrapped() {
     "rm -Rf /tmp/x" "rm -r -f -- /tmp/x" "/usr/bin/rm -rf /tmp/x" "'rm' -rf /tmp/x" "rm -rf build /tmp/x" \
     "rm -rf /tmp/x \"\$T\"" "xargs -r echo; rm -rf /tmp/x" "sudo -u root rm -rf /tmp/x" "nice -n 5 rm -rf /tmp/x" \
     "rm -rf {build,/tmp/x}" "rm -rf /tmp/x/../x" "command rm -rf /tmp/x" "D=/tmp/x; rm -rf \"\$D\"" \
-    "D=build; D=/tmp/x; rm -rf \"\$D\""
+    "D=build; D=/tmp/x; rm -rf \"\$D\"" $'true && \\\n  rm -rf /tmp/x'
   refuses "a recursive delete of $TMP/*, $OUTSIDE" "$DELETE_WAY" "rm -rf /tmp/*"
   refuses "a recursive delete of $TMP/[ab]*, $OUTSIDE" "$DELETE_WAY" "rm -rf /tmp/[ab]*"
   refuses "a recursive delete of /, $OUTSIDE" "$DELETE_WAY" "rm -rf /" "rm -rf --no-preserve-root /"

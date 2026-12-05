@@ -834,7 +834,8 @@ decode_unplain() {
     "bash -lc \"sh -c 'team-worker T1 ops wt'\"" 'eval "team-worker T1 ops wt"' 'echo "$(team-worker T1 ops wt)"' \
     "env --split-string='team-worker T1 ops wt'" "env -S'team-worker T1 ops wt'" \
     $'git status\nteam-worker T1 ops wt' $'cat <<EOF\n$(team-worker T1 ops wt)\nEOF' \
-    $'cat >f <<\'EOF\'\nnotes\nEOF\nteam-worker T1 ops wt' $'cat <<<"x" && team-worker T1 ops wt'
+    $'cat >f <<\'EOF\'\nnotes\nEOF\nteam-worker T1 ops wt' $'cat <<<"x" && team-worker T1 ops wt' \
+    $'ls && \\\n  team-worker T1 ops wt'
 }
 
 # Rule Bash(*team-load-check *ops*).
@@ -1327,6 +1328,12 @@ decode_unplain() {
       "git push --force-if-includes origin feat/T1-x" "ls; git push -vf origin x" \
       "if true; then>&- [[;echo 'git push --force origin x'|bash; fi"
   done
+  # A line continuation before an indented line, inside a heredoc's marker or after a redirection
+  # operator is dropped before the call is read, as Bash drops it.
+  refuses_as builder "$FORCE" "$FORCE_WAY" $'git status && \\\n  git push --force origin x' \
+    $'git -C ~/wt \\\n  push --force origin x' $'true && \\\n  2>/dev/null git push --force origin x' \
+    $'>| \\\n /dev/null git push --force origin x' $'cat <<- \\\n EOF\nx\nEOF\ngit push --force origin x\n\n' \
+    $'cat <<E\\\nOF\n$(git push --force origin x)\nEOF'
   for role in builder planner reviewer ops; do
     refuses_as "$role" "$CD_SECRETS" "" "cd ~/.config/agent-team && cd -" "pushd ~/.config/agent-team && popd" \
       "cd ~/.claude/channels/discord" 'cd "$HOME/.claude/channels"' "ls; cd /home/x/.config/agent-team/"
