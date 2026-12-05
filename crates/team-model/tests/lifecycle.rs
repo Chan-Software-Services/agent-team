@@ -858,6 +858,33 @@ fn the_fold_keeps_each_standing_park_with_its_id_the_asks_no_event_settles_and_t
 }
 
 #[test]
+fn a_merge_approved_leaves_a_script_ask_naming_its_pr_which_only_an_answered_settles() {
+    let mut ledger = Ledger::from("2026-12-05T00:00:00Z");
+    ledger.opened("feature");
+    ledger.on(
+        "asked",
+        json!({"id": "startup", "text": "run it before https://github.com/owner/proj/pull/5 merges?",
+            "script": "/w/1/fix.sh", "sha256": "a".repeat(64)}),
+    );
+    ledger.on(
+        "asked",
+        json!({"id": "merge", "text": "merge https://github.com/owner/proj/pull/5?"}),
+    );
+    ledger.on(
+        "merge-approved",
+        json!({"url": "https://github.com/owner/proj/pull/5", "head": "1111111", "discord_message": "1"}),
+    );
+    assert_eq!(
+        pick(&ledger.json()["asks"], &["id", "script"]),
+        parse(r#"[["startup","/w/1/fix.sh"]]"#)
+    );
+    assert_eq!(ledger.park_ids(), strings(&["asked-1"]));
+    ledger.on("answered", json!({"id": "startup", "answer": "yes"}));
+    assert_eq!(ledger.json()["asks"], json!([]));
+    assert_eq!(ledger.park_ids(), strings(&[]));
+}
+
+#[test]
 fn t278_a4_a_room_refusal_is_a_standing_park_of_cause_room_its_role_read_from_its_reason() {
     let mut ledger = Ledger::new();
     ledger.opened("feature");
