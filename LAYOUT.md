@@ -8,6 +8,7 @@ A new `bin/team-*` script is named in `roles/coordinator.md` too.
 
 One path per bullet and one thing per line of at most 300 characters, alphabetical within each list, so two PRs that add different things edit different lines.
 
+- `.github/workflows/`: GitHub's workflows, which `tests/README.md`'s "CI" section describes.
 - `assistant-read.settings.json`: the settings of the assistant's read session, which `claude-assistant-read` fills in: no shell or web, its one answer file, its production reads' log, Remote Control off and its role.
 - `assistant.settings.json`: the assistant's own settings, which `claude-assistant` fills in: its Discord state directory, its memory, its hooks and its denials.
 - `bin/`: the team's commands, `team`, `team-*`, `claude-assistant`, `claude-assistant-read` and `claude-coordinator`.
@@ -27,7 +28,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `channel-access.sh`: the bot's permissions in one Discord channel, worked out as Discord does from its roles and the channel's overwrites, and the doctor line reported from them, for the doctor's interview and assistant channel lines.
     - `chrome.sh`: the one lookup of a machine's Chrome, its executable and its app, which `team-doctor`'s `chrome` line and `team-tickets --graph` both take.
     - `code`: the paths every tracked path matches.
-    - `command_rules.py`: `bin/hooks/command-guard`'s rows, one per guard (ops launch, `ui-capture`, role and login vars, emptied env, lease steal, coordinator commands, assistant acts and writes, topic GitHub writes, upload, force push, team home git and writes, cd to keys, docker run, unread env).
+    - `command_rules.py`: `bin/hooks/command-guard`'s rows, among them ops launch, `ui-capture`, role and login vars, lease steal, coordinator commands, assistant acts and writes, topic GitHub writes, upload, force push, team home git and writes, cd to keys, gate delete, docker run and unread env.
     - `command_text.py`: a Bash command's code text (heredoc bodies out unless a shell may read one, `-c` strings and what is piped into a shell in) and the walk of each simple command it runs, past wrappers, into tools' strings, for `command_rules.py`; `team-tokens` takes its heredoc rule.
     - `compact-hold.sh`: the record of the coordinator's held auto-compaction, one file per session, written under its lock, and its log of each hold, tell, reminder, stow and release, for `bin/hooks/compact-hold` and `team-stowed`.
     - `confine-roots`: the roots every confined session but a write-confined one at ABI 3 has beside its own, one path per line: the team's machine state `~/.local/state/agent-team`, `~/.cargo` and `~/.cache/sccache`; guarded, and none may be in the team home, `~/.config/agent-team` or `~/.claude`.

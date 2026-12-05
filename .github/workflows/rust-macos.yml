@@ -6,6 +6,8 @@
 # --changed) and passes at once on any other, and by hand (workflow_dispatch) on the whole
 # workspace. A red one is a finding fixed in a task of its own: team-ci-wait's passing or pending
 # end and team-next's merge line name it, and gh run list --workflow rust-macos.yml lists its runs.
+# A run whose job no macOS runner takes reads red too, which rust-macos-rerun.yml's header
+# explains, and which it reruns once.
 # It installs what the check needs: Homebrew's Bash 5 and GNU tools, which every team script runs
 # on there (bin/lib/platform.sh), cargo-nextest and cargo-deny at tools.lock's macOS pins, each
 # archive checked by its SHA-256, and the toolchain rust-toolchain.toml pins.

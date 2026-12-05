@@ -1078,9 +1078,10 @@ role_matrix() {
 # It is the word that is matched, anywhere after the path and whatever the command, so those commands'
 # reads there (one is pinned below) and any other read holding the word are refused too, since text
 # cannot tell a read from a write.
-# A deleting or forced push naming the gate's remote anywhere, a branch of that name on origin too,
-# is refused. Deny rules are a speed bump, as git's are, and a role's "When something
-# is denied" stands behind them.
+# A push naming the gate's remote with a deleting or forcing flag or a +refspec, a branch of that
+# name on origin too, is refused; a delete by :refspec, which no rule can spell, is command-guard's
+# gate-delete row (tests/command-guard.bats). Deny rules are a speed bump, as git's are, and a
+# role's "When something is denied" stands behind them.
 @test "no worker role writes to the gate's mirrors, by path, by its remote's URL, in a run worktree or by a deleting push" {
   # shellcheck disable=SC2088,SC2016 # the paths are text, as an agent types them
   local mirror='~/.no-mistakes/repos/x.git' home_mirror='$HOME/.no-mistakes/repos/x.git' run='~/.no-mistakes/worktrees/01KQ3V2M8Z/x'
@@ -1137,8 +1138,6 @@ role_matrix() {
     "git push $run <ref>" "git remote add z $run" "git -C ~/.no-mistakes//worktrees/01KQ3V2M8Z/x update-ref <ref> <sha>" \
     "cd ~/.no-mistakes/./worktrees/01KQ3V2M8Z/x && git branch <ref>" "git -C $run filter-branch <options>" \
     "git -C $run bisect <command>" "git -C $run fast-import" "git -C $run branch --show-current" \
-    "git push no-mistakes :feat/T1-x" "git push -u no-mistakes :feat/T1-x" "git push no-mistakes a :feat/T1-x" \
-    "git push no-mistakes ':feat/T1-x'" "git push no-mistakes \":feat/T1-x\"" "git push \"no-mistakes\" :feat/T1-x" \
     "git push no-mistakes --delete feat/T1-x" "git push --delete no-mistakes feat/T1-x" \
     "git push no-mistakes feat/T1-x --delete" "git -C ~/wt push no-mistakes --delete feat/T1-x" \
     "git push \"no-mistakes\" --delete feat/T1-x" "git push no-mistakes -d feat/T1-x" "git push -d no-mistakes feat/T1-x" \
@@ -1151,6 +1150,32 @@ role_matrix() {
     "git push -uf no-mistakes feat/T1-x" "git push no-mistakes -uf feat/T1-x" "git -C ~/wt push -uf no-mistakes feat/T1-x" \
     "git push no-mistakes -ud feat/T1-x" "git push no-mistakes feat/T1-x -ud" "git push -vf no-mistakes feat/T1-x" \
     "git push -vd no-mistakes feat/T1-x"
+}
+
+# Claude Code 2.1.336 reads a rule ending in :* as a literal prefix, so a * before that end is no
+# wildcard, and warns at its start of a :* anywhere else: so a rule holds :* only as the end of a
+# prefix rule with no * before it. Print the file and each other rule that holds it, one a line:
+# misread_rules <settings file>...
+misread_rules() {
+  jq -r '(.permissions // {}) | (.allow // []) + (.ask // []) + (.deny // []) | .[]
+    | select(contains(":*") and (test("^[^(]+\\([^*]+:\\*\\)$") | not))
+    | "\(input_filename | sub(".*/"; "")): \(.)"' "$@"
+}
+
+@test "no settings file holds a permission rule Claude Code reads other than as written" {
+  local bad=$BATS_TEST_TMPDIR/bad.settings.json
+  assert_equal "$(misread_rules "$REPO_ROOT"/settings/*.json "$REPO_ROOT"/*.settings.json \
+    "$REPO_ROOT/.claude/settings.json" "$REPO_ROOT/bin/lib/gate-claude-settings.json")" ""
+  jq -n '{permissions: {
+      allow: ["Bash(npm:*)", "Bash(git * --no-verify)", "Bash(*:9222*)", "Bash(git *:*)"],
+      ask: ["Bash(git push origin :*)", "Bash(git push * :*)"],
+      deny: ["Bash(git *push *no-mistakes* \":*)", "Bash(git push no-mistakes :**)", "Bash(a:* b)", "Bash(a:*b:*)"]}}' >"$bad"
+  assert_equal "$(misread_rules "$bad")" 'bad.settings.json: Bash(git *:*)
+bad.settings.json: Bash(git push * :*)
+bad.settings.json: Bash(git *push *no-mistakes* ":*)
+bad.settings.json: Bash(git push no-mistakes :**)
+bad.settings.json: Bash(a:* b)
+bad.settings.json: Bash(a:*b:*)'
 }
 
 # team-clean-messages' own refusal (worker_refusal) stands behind these rules; a run of its tests
@@ -3022,9 +3047,9 @@ ci_needed() {
   run_bin -0 team-project agent-team required_checks
   required=$output
   listed=$(grep -v -E '^[[:space:]]*(#|$)' "$REPO_ROOT/bin/lib/advisory-checks")
-  assert_equal "$listed" "rust-macos.yml rust-macos"
+  assert_equal "$listed" $'rust-macos.yml rust-macos\nrust-macos-rerun.yml rust-macos-rerun'
   run -0 bash -c 'source "$1/bin/lib/team.sh" && advisory_checks agent-team' _ "$REPO_ROOT"
-  assert_equal "$output" '[{"workflow":"rust-macos.yml","check":"rust-macos"}]'
+  assert_equal "$output" '[{"workflow":"rust-macos.yml","check":"rust-macos"},{"workflow":"rust-macos-rerun.yml","check":"rust-macos-rerun"}]'
   while read -r workflow check; do
     file=$REPO_ROOT/.github/workflows/$workflow
     [[ -f $file ]] || { echo "$workflow is no workflow" >&2; return 1; }
@@ -3084,6 +3109,92 @@ ci_needed() {
         run: tests/run rust"
   # No cache action and no sccache, as the Linux job.
   if grep -nE 'actions/cache|sccache' <<<"$block"; then echo "the macOS Rust job caches" >&2; return 1; fi
+}
+
+# The rerun workflow follows the macOS Rust workflow by its name, when a run of it ends, for a
+# first attempt that reads failure. Its token has actions: write alone, it checks out nothing, and
+# its script takes the run's values, a branch's name among them, from the environment alone, since
+# workflow_run runs with a write token whoever's run it follows.
+@test "the macOS Rust job's rerun follows only a failed first attempt of its run, has actions: write alone, checks out nothing and splices no value into its script" {
+  local file=$REPO_ROOT/.github/workflows/rust-macos-rerun.yml name block
+  [[ -f $file ]] || { echo "rust-macos-rerun.yml is missing" >&2; return 1; }
+  name=$(sed -n 's/^name: //p' "$REPO_ROOT/.github/workflows/rust-macos.yml")
+  assert_equal "$(sed -n '/^on:$/,/^[^ ]/s/^  \([a-z_]*\):.*$/\1/p' "$file")" workflow_run
+  grep -qxF "    workflows: [\"$name\"]" "$file"
+  grep -qxF '    types: [completed]' "$file"
+  grep -qxF 'permissions: {}' "$file"
+  block=$(sed -n '/^jobs:$/,$p' "$file" | grep -v '^ *#')
+  assert_equal "$(sed -n '/^    permissions:$/,/^    [a-z]/s/^      //p' <<<"$block")" "actions: write"
+  grep -qxF "    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1" <<<"$block"
+  grep -qxF '    runs-on: ubuntu-24.04' <<<"$block"
+  grep -qx '    timeout-minutes: [1-9][0-9]*' <<<"$block"
+  if grep -nE 'uses:' <<<"$block"; then echo "the rerun runs an action" >&2; return 1; fi
+  assert_equal "$(grep -F '${{' <<<"$block" | sed 's/^ *//')" \
+    'GH_TOKEN: ${{ github.token }}
+GH_REPO: ${{ github.repository }}
+RUN_ID: ${{ github.event.workflow_run.id }}
+BRANCH: ${{ github.event.workflow_run.head_branch }}
+EVENT: ${{ github.event.workflow_run.event }}'
+}
+
+# Run the rerun workflow's one run: | script, as GitHub runs a run: step (bash -e), on run 7001 of
+# acme/code for a pull request of feat/x, its gh answering the run's first attempt's jobs from
+# <jobs> (JSON, or empty for a read that fails) and the newest run of that branch and event as
+# <newest>, and logging each call: rerun_step <jobs> <newest>
+rerun_step() {
+  local script=$BATS_TEST_TMPDIR/rerun.sh
+  awk 'in_run && /^( *$|          )/ { sub(/^          /, ""); print; next } { in_run = 0 }
+    /^        run: \|$/ { in_run = 1 }' "$REPO_ROOT/.github/workflows/rust-macos-rerun.yml" >"$script"
+  [[ -s $script ]] || { echo "rust-macos-rerun.yml has no run: | step" >&2; return 1; }
+  printf '%s' "$1" >"$STUB_FIXTURES/jobs.json"
+  printf '{"workflow_runs": [{"id": %s}]}' "$2" >"$STUB_FIXTURES/runs.json"
+  cat >"$STUB_FIXTURES/gh.sh" <<'EOF'
+file='' filter='' previous=''
+for arg; do
+  case $arg in
+    repos/acme/code/actions/runs/7001/attempts/1/jobs) file=$STUB_FIXTURES/jobs.json ;;
+    repos/acme/code/actions/workflows/rust-macos.yml/runs) file=$STUB_FIXTURES/runs.json ;;
+    repos/acme/code/actions/runs/7001/rerun) exit 0 ;;
+  esac
+  [[ $previous != --jq ]] || filter=$arg
+  previous=$arg
+done
+[[ -n $file && -s $file ]] || { echo "gh: HTTP 502: $*" >&2; exit 1; }
+jq -r "$filter" "$file"
+EOF
+  rm -f "$STUB_CALLS/gh.log"
+  run env GH_TOKEN=x GH_REPO=acme/code RUN_ID=7001 BRANCH=feat/x EVENT=pull_request bash -e "$script"
+}
+
+# A job GitHub found no hosted runner for, as its jobs API gave T724's run 47316261195: cancelled,
+# with runner_id 0 and no step.
+UNTAKEN_JOBS='{"jobs": [{"conclusion": "cancelled", "runner_id": 0, "runner_name": "", "steps": []}]}'
+
+@test "a macOS Rust run whose job no runner took is rerun, asked first for the newest run of its branch and event" {
+  rerun_step "$UNTAKEN_JOBS" 7001
+  assert_equal "$status" 0
+  assert_equal "$(jq -c 'select(index("POST"))' "$STUB_CALLS/gh.log")" \
+    '["api","-X","POST","repos/acme/code/actions/runs/7001/rerun"]'
+  assert_equal "$(jq -c 'select(index("GET")) | [.[] | select(test("^(branch|event|per_page)="))]' "$STUB_CALLS/gh.log")" \
+    '["branch=feat/x","event=pull_request","per_page=1"]'
+}
+
+# A rerun joins its run's concurrency group, where it would cancel a newer run of the same ref.
+@test "a macOS Rust run is left as it ended when a runner took its job, when a newer run of its branch exists, or when its jobs cannot be read" {
+  local label jobs newest fails
+  while IFS='|' read -r label fails newest jobs; do
+    rerun_step "$jobs" "$newest"
+    assert_equal "$label: $((status != 0))" "$label: $fails"
+    assert_equal "$label: $(jq -c 'select(index("POST"))' "$STUB_CALLS/gh.log")" "$label: "
+  done <<CASES
+a step failed|0|7001|{"jobs": [{"conclusion": "failure", "runner_id": 1000025792, "steps": [{"conclusion": "failure"}]}]}
+the time limit cancelled a running job|0|7001|{"jobs": [{"conclusion": "cancelled", "runner_id": 1000025808, "steps": [{"conclusion": "cancelled"}]}]}
+a runner took the job and reported no step|0|7001|{"jobs": [{"conclusion": "cancelled", "runner_id": 1000025808, "steps": []}]}
+the job failed before a runner, as for a spending limit|0|7001|{"jobs": [{"conclusion": "failure", "runner_id": 0, "steps": []}]}
+the run has no job|0|7001|{"jobs": []}
+a newer run exists|0|7002|$UNTAKEN_JOBS
+the jobs read fails|1|7001|
+CASES
 }
 
 # A hung job ends long before GitHub's 6-hour default, and one that runs bats outlives tests/run's
