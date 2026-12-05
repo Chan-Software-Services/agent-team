@@ -1,0 +1,6 @@
+$ git push no-mistakes feat/widgets
+remote: a run for this repository already holds the branch feat/widgets
+ ! [remote rejected] feat/widgets -> feat/widgets (branch is held)
+error: failed to push some refs to 'no-mistakes'
+hint: The held branch is stale. Delete it on the gate and push again:
+hint:   git push no-mistakes ':feat/widgets'

@@ -1078,9 +1078,10 @@ role_matrix() {
 # It is the word that is matched, anywhere after the path and whatever the command, so those commands'
 # reads there (one is pinned below) and any other read holding the word are refused too, since text
 # cannot tell a read from a write.
-# A deleting or forced push naming the gate's remote anywhere, a branch of that name on origin too,
-# is refused. Deny rules are a speed bump, as git's are, and a role's "When something
-# is denied" stands behind them.
+# A push naming the gate's remote with a deleting or forcing flag or a +refspec, a branch of that
+# name on origin too, is refused; a delete by :refspec, which no rule can spell, is command-guard's
+# gate-delete row (tests/command-guard.bats). Deny rules are a speed bump, as git's are, and a
+# role's "When something is denied" stands behind them.
 @test "no worker role writes to the gate's mirrors, by path, by its remote's URL, in a run worktree or by a deleting push" {
   # shellcheck disable=SC2088,SC2016 # the paths are text, as an agent types them
   local mirror='~/.no-mistakes/repos/x.git' home_mirror='$HOME/.no-mistakes/repos/x.git' run='~/.no-mistakes/worktrees/01KQ3V2M8Z/x'
@@ -1137,8 +1138,6 @@ role_matrix() {
     "git push $run <ref>" "git remote add z $run" "git -C ~/.no-mistakes//worktrees/01KQ3V2M8Z/x update-ref <ref> <sha>" \
     "cd ~/.no-mistakes/./worktrees/01KQ3V2M8Z/x && git branch <ref>" "git -C $run filter-branch <options>" \
     "git -C $run bisect <command>" "git -C $run fast-import" "git -C $run branch --show-current" \
-    "git push no-mistakes :feat/T1-x" "git push -u no-mistakes :feat/T1-x" "git push no-mistakes a :feat/T1-x" \
-    "git push no-mistakes ':feat/T1-x'" "git push no-mistakes \":feat/T1-x\"" "git push \"no-mistakes\" :feat/T1-x" \
     "git push no-mistakes --delete feat/T1-x" "git push --delete no-mistakes feat/T1-x" \
     "git push no-mistakes feat/T1-x --delete" "git -C ~/wt push no-mistakes --delete feat/T1-x" \
     "git push \"no-mistakes\" --delete feat/T1-x" "git push no-mistakes -d feat/T1-x" "git push -d no-mistakes feat/T1-x" \
@@ -1151,6 +1150,32 @@ role_matrix() {
     "git push -uf no-mistakes feat/T1-x" "git push no-mistakes -uf feat/T1-x" "git -C ~/wt push -uf no-mistakes feat/T1-x" \
     "git push no-mistakes -ud feat/T1-x" "git push no-mistakes feat/T1-x -ud" "git push -vf no-mistakes feat/T1-x" \
     "git push -vd no-mistakes feat/T1-x"
+}
+
+# Claude Code 2.1.336 reads a rule ending in :* as a literal prefix, so a * before that end is no
+# wildcard, and warns at its start of a :* anywhere else: so a rule holds :* only as the end of a
+# prefix rule with no * before it. Print the file and each other rule that holds it, one a line:
+# misread_rules <settings file>...
+misread_rules() {
+  jq -r '(.permissions // {}) | (.allow // []) + (.ask // []) + (.deny // []) | .[]
+    | select(contains(":*") and (test("^[^(]+\\([^*]+:\\*\\)$") | not))
+    | "\(input_filename | sub(".*/"; "")): \(.)"' "$@"
+}
+
+@test "no settings file holds a permission rule Claude Code reads other than as written" {
+  local bad=$BATS_TEST_TMPDIR/bad.settings.json
+  assert_equal "$(misread_rules "$REPO_ROOT"/settings/*.json "$REPO_ROOT"/*.settings.json \
+    "$REPO_ROOT/.claude/settings.json" "$REPO_ROOT/bin/lib/gate-claude-settings.json")" ""
+  jq -n '{permissions: {
+      allow: ["Bash(npm:*)", "Bash(git * --no-verify)", "Bash(*:9222*)", "Bash(git *:*)"],
+      ask: ["Bash(git push origin :*)", "Bash(git push * :*)"],
+      deny: ["Bash(git *push *no-mistakes* \":*)", "Bash(git push no-mistakes :**)", "Bash(a:* b)", "Bash(a:*b:*)"]}}' >"$bad"
+  assert_equal "$(misread_rules "$bad")" 'bad.settings.json: Bash(git *:*)
+bad.settings.json: Bash(git push * :*)
+bad.settings.json: Bash(git *push *no-mistakes* ":*)
+bad.settings.json: Bash(git push no-mistakes :**)
+bad.settings.json: Bash(a:* b)
+bad.settings.json: Bash(a:*b:*)'
 }
 
 # team-clean-messages' own refusal (worker_refusal) stands behind these rules; a run of its tests
