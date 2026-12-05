@@ -1036,22 +1036,44 @@ slot_closed() {
   assert_contains "$(line_of captures)" "WARN captures: ~/.treehouse/Conventioner-3930b8/1/Conventioner/.scratch/shots/ is left behind"
 }
 
-@test "the captures line reads a slot whose .git file names another git directory from the repository's record" {
+@test "the captures line leaves a slot whose .git file names another git directory, running no git in it" {
   only_checks 190-captures.sh
   tools_at arch
   local slot
-  # A kept slot Daniel returned by hand: detached, so its screenshots are left behind, while the
-  # other git directory's HEAD is on a branch.
+  # A kept slot Daniel returned by hand: detached, so its screenshots would be left behind, while
+  # the other git directory's HEAD is on a branch.
   slot=$(slot_with_shots 1)
   slot_opened T5 "$slot"
   slot_closed T5 "$slot" kept
+  git -C "${slot:?}" status >/dev/null
+  run_bin team-doctor
+  assert_contains "$(line_of captures)" "WARN captures: ~/.treehouse/Conventioner-3930b8/1/Conventioner/.scratch/shots/ is left behind"
   redirect_worktree_git "$slot"
   git -C "${slot:?}" status >/dev/null
   [[ -e $BATS_TEST_TMPDIR/marker ]]
   rm "$BATS_TEST_TMPDIR/marker"
   run_bin team-doctor
-  assert_contains "$(line_of captures)" "WARN captures: ~/.treehouse/Conventioner-3930b8/1/Conventioner/.scratch/shots/ is left behind"
+  assert_equal "$(line_of captures)" "$captures_pass"
   [[ ! -e $BATS_TEST_TMPDIR/marker ]]
+}
+
+@test "the captures line leaves a slot the checkout's record still names after its folder was removed, now another clone's worktree" {
+  only_checks 190-captures.sh
+  tools_at arch
+  local slot record other=$HOME/firstmate/projects/Conventioner
+  # The checkout's slot 1 is removed by hand, leaving its record, which git prunes only later.
+  slot=$HOME/.treehouse/Conventioner-3930b8/1/Conventioner
+  git -C "${CONVENTIONER:?}" worktree add -q --detach "$slot"
+  record=$(sed -n 's/^gitdir: //p' "$slot/.git")
+  rm -r "${slot:?}"
+  # Another clone sharing the pool makes its worktree at the same path, with its screenshots.
+  git clone -q "$CONVENTIONER" "$other"
+  git -C "${other:?}" worktree add -q --detach "$slot"
+  [[ -f $record/gitdir ]]
+  mkdir -p "$slot/.scratch/shots"
+  touch "$slot/.scratch/shots/page.png"
+  run_bin team-doctor
+  assert_equal "$(line_of captures)" "$captures_pass"
 }
 
 @test "the captures line leaves another clone's worktree in the pool, and judges nothing without a ledger or a registry" {

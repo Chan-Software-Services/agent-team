@@ -17,8 +17,10 @@
 #               in hex>, so the registry's slots hold on any machine with that origin. Then
 #               each slot of that pool (the registry's, each other numbered slot in their
 #               folder, and each numbered folder there) is a worktree of the checkout or
-#               missing (treehouse makes it); warns on one that is a worktree of another
-#               clone (a clone with the same folder name and origin shares the pool, and
+#               missing (treehouse makes it); warns on one the checkout's record names whose
+#               .git file does not name the git directory that record gives, with how to
+#               restore it; on one that is a worktree of another clone (a clone with the same
+#               folder name and origin shares the pool, and
 #               treehouse leases its slots only to it), naming it and how many slots are the
 #               team's, with git -C <clone> worktree remove <slot> as Daniel's fix; on an empty
 #               folder, which treehouse numbers new slots past, with its rmdir; and on a
@@ -48,12 +50,14 @@
 # The slots line of <project>, whose registered slots <slot>... are all in the treehouse pool
 # <pool> of the checkout <path>: each slot of the pool (pool_slots) and each other numbered
 # folder beside them, by number. A slot that is a worktree of the checkout, as the checkout's
-# record says (worktree_git_dir), never its .git file, or missing (treehouse makes it), is the
-# team's; one that is a worktree of another clone, which treehouse leases only to that clone,
-# warns, with how many are the team's; so does an empty folder, which treehouse numbers new slots
-# past, and a folder holding no worktree.
+# record says (worktree_git_dir), whose .git file names the git directory that record gives
+# (worktree_git_refusal), or missing (treehouse makes it), is the team's; a slot the record names
+# whose .git file does not warns with worktree_git_refusal's line; one that is a worktree of
+# another clone, which treehouse leases only to that clone, warns, with how many are the team's;
+# so does an empty folder, which treehouse numbers new slots past, and a folder holding no
+# worktree.
 check_slot_owners() {
-  local project=$1 path=$2 pool=$3 slot n dir mine common clone ours=0 all=0 found=() others='' rest='' reason fix
+  local project=$1 path=$2 pool=$3 slot n dir mine common clone line ours=0 all=0 found=() others='' rest='' reason fix
   mine=$(git -C "$path" rev-parse --path-format=absolute --git-common-dir)
   mapfile -t found < <(pool_slots treehouse "$path" "${@:4}")
   for slot in "${@:4}"; do
@@ -68,7 +72,13 @@ check_slot_owners() {
   for slot in "${found[@]}"; do
     dir=${slot%/*} n=${dir##*/}
     if [[ -e $slot/.git ]] && worktree_git_dir "$slot" "$project" && same_path "$WORKTREE_ROOT" "$slot"; then
-      all=$((all + 1)) ours=$((ours + 1))
+      all=$((all + 1))
+      line=$(worktree_git_refusal "$slot" "$project")
+      if [[ -z $line ]]; then
+        ours=$((ours + 1))
+      else
+        rest+="$n"$'\t'"slot $n: ${line%%; *}"$'\t'"${line#*; }"$'\n'
+      fi
     elif [[ -e $slot/.git ]] && common=$(git -C "$slot" rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
       all=$((all + 1))
       if same_path "$common" "$mine"; then
