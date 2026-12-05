@@ -1114,9 +1114,10 @@ if [[ -n $report_pr_url ]]; then report_pr_project=$(pr_url_project "$report_pr_
 
 # same($p): whether the event is the parsed event $p, as the ledger holds it: one teamd appended
 # for a report, by its report_id; else (a pending one, which team-log logs) by its kind's keys. A
-# logged line's ts, v and prev, which the append adds, are no part of the event.
+# logged line's ts, v and prev, which the append adds, and a report line's report_kind and
+# report_session, which teamd adds beside its report_id, are no part of the event.
 same_def='def same($p): .event == $p.event and
-  if $p.report_id then .report_id == $p.report_id and del(.ts, .v, .prev) == ($p | del(.ts))
+  if $p.report_id then .report_id == $p.report_id and del(.ts, .v, .prev, .report_kind, .report_session) == ($p | del(.ts))
   elif $p.event == "review" then .verdict == $p.verdict and same_head(.head; $p.head)
   else del(.ts, .v, .prev) == ($p | del(.ts)) end;'
 
@@ -1233,16 +1234,18 @@ fi
 # ledger does not hold yet (one teamd appended it always holds, and one it does not is refused),
 # then returns the done tickets' worktrees (return_done_tickets); a second call does nothing.
 # Each event is read as its kind, whether it is held (held, missing or nothing), its count of
-# fields and its key=value fields, NUL-separated, in one jq run.
+# fields and its key=value fields, NUL-separated, in one jq run. A reviewer's done from a report
+# shows no review or target: its review is the next line's.
 events_logged=''
 log_events() {
   local records i n name fields
   [[ -z $events_logged ]] || return 0
   events_logged=1
-  mapfile -d '' -t records < <(jq -j '.events[] | [.event.event,
+  mapfile -d '' -t records < <(jq -j 'def shown: if .report_id then del(.review, .target) else . end | del(.ts, .task, .event, .report_id);
+    .events[] | [.event.event,
     (if .at != null then "held" elif .event.report_id then "missing" else "" end),
-    (.event | del(.ts, .task, .event, .report_id) | to_entries | length | tostring),
-    (.event | del(.ts, .task, .event, .report_id) | to_entries[] | "\(.key)=\(.value | if type == "string" then . else tojson end)")][]
+    (.event | shown | to_entries | length | tostring),
+    (.event | shown | to_entries[] | "\(.key)=\(.value | if type == "string" then . else tojson end)")][]
     | . + "\u0000"' <<<"$held")
   for ((i = 0; i < ${#records[@]}; i += 3 + n)); do
     name=${records[i]} n=${records[i + 2]}
@@ -2187,7 +2190,7 @@ if [[ $handoff == review ]]; then
   # body), that launch: another repository's launch or review is none of this hand-off's.
   after=''
   json_vars --ledger after='. as $events | ($parsed | map(select(.event == $k)) | first) as $key
-    | first(to_entries[] | select(.value | del(.ts, .v, .prev, .report_id) == ($key | del(.ts, .report_id))) | .key
+    | first(to_entries[] | select(.value | del(.ts, .v, .prev, .report_id, .report_kind, .report_session) == ($key | del(.ts, .report_id))) | .key
       | . as $at | select(any($events | project_reviews($project)[]; . > $at) | not)
       | first($events[$at + 1:][] | select(.event == "launch" and .role == "reviewer" and launch_in($project)))) // null
     | select(. != null) | "\($task)-\(.role) \(.session) was launched at \(.ts) after its \($key.event)"' \

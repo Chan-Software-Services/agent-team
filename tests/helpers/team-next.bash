@@ -107,9 +107,9 @@ commit() {
   git -C "${wt:?}" rev-parse HEAD
 }
 
-# The ledger's T7 lines from the n-th on, without ts, v, prev and report_id.
+# The ledger's T7 lines from the n-th on, without ts, v, prev and the report fields teamd adds (report_id, report_kind, report_session).
 logged_from() {
-  tail -n +"$1" "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev, .report_id)'
+  tail -n +"$1" "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev, .report_id, .report_kind, .report_session)'
 }
 
 # What a refusal must leave as it was: the ledger, the task's files and the claude calls but its

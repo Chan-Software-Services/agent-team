@@ -15,6 +15,7 @@ use team_model::upcast;
 use team_platform::Platform;
 
 use crate::ledger::{Appended, not_newer, read_ledger, torn};
+use crate::reports::recorded::{self, Recorded};
 
 const NOT_JSON: &str = "not JSON";
 
@@ -64,6 +65,7 @@ pub struct Replay {
     pub lifecycles: HashMap<String, LifecycleState>,
     pub keys: HashMap<String, Appended>,
     pub sessions: Sessions,
+    pub reports: BTreeMap<String, Recorded>,
 }
 
 impl Replay {
@@ -84,6 +86,7 @@ impl Replay {
             lifecycles: HashMap::new(),
             keys: HashMap::new(),
             sessions: Sessions::new(),
+            reports: BTreeMap::new(),
         }
     }
 
@@ -117,6 +120,7 @@ impl Replay {
             self.keys
                 .entry(report.to_owned())
                 .or_insert_with(|| answered(task, kind));
+            recorded::fold(&mut self.reports, value);
         }
         let mut refusal = |machine: Machine, problems: Vec<String>| {
             self.report.bad.push(BadEvent {

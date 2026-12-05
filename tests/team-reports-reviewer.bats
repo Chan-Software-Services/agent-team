@@ -99,7 +99,7 @@ send() {
       pending=$(jq -cS .pending "$fixture")
       assert_equal "$name: $(jq -c .outcome <<<"$VERDICT") $(jq -cS '[.events[] | del(.ts, .v, .prev, .report_id)]' <<<"$VERDICT") $(jq -cS .pending <<<"$VERDICT")" \
         "$name: \"recorded\" $expected $pending"
-      assert_equal "$name: $(jq -cS 'del(.ts, .v, .prev, .report_id)' <(tail -n +"$(($(wc -l <<<"$before") + 1))" "$TEAM_HOME/ledger.jsonl") | jq -cs .)" \
+      assert_equal "$name: $(jq -cS --arg kind "$(jq -r .kind "$fixture")" --arg session "$(session_of "$role")" 'select(.report_kind == $kind and .report_session == $session) | del(.ts, .v, .prev, .report_id, .report_kind, .report_session)' <(tail -n +"$(($(wc -l <<<"$before") + 1))" "$TEAM_HOME/ledger.jsonl") | jq -cs .)" \
         "$name: $expected"
     fi
     if [[ -e $BATS_TEST_TMPDIR/brief-review.json ]]; then

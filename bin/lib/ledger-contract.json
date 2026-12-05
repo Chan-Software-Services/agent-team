@@ -12,7 +12,7 @@
     "Lines from strict_from on must meet their kind's fields; earlier lines are legacy and only need ts, task and event.",
     "Legacy lines keep shapes no kind has now: closes by hand with no lists, and plan-ready, which is not a kind, since a planner's report is done and a plan put to Daniel is asked.",
     "Every line appended by teamd ledger append carries v, its schema version (1), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, and one written after the first chained line is named by team-log --check as written outside the Rust append.",
-    "report_id, on each kind a worker's report appends, is the id of the report teamd appended it from (team mcp's report tool, over teamd's socket) and the key it appended it under, so a report is logged once whatever restart comes between; teamd alone writes it, from step 3.",
+    "report_id, report_kind and report_session, on each kind a worker's report appends, are the ledger's record of the report teamd appended it from (team mcp's report tool, over teamd's socket): report_id its id and the key it appended it under, so a report is logged once whatever restart comes between; report_kind its kind, one of the report tool's fourteen; report_session the session of the launch that sent it, as its launch gives it; teamd alone writes them, from step 3, and team_core::reports::recorded reads a report's lines back by them.",
     "Applied by teamd ledger append and ledger check, which ledger_append in bin/lib/team.sh, team-ask and team-log call, read by bin/lib/ledger.jq's readers and printed by team-log --help."
   ],
   "strict_from": "2026-10-23T00:00:00Z",
@@ -285,7 +285,7 @@
         "teamd"
       ],
       "inbox": true,
-      "about": "a worker's report; an ops session's carries report_chars, its report's length in characters, never its text, and relay, the coordinator's message in Discord that relayed it",
+      "about": "a worker's report; an ops session's carries report_chars, its report's length in characters, never its text, and relay, the coordinator's message in Discord that relayed it; a reviewer's that teamd appends from a verdict report carries review, the review it reports as teamd checked it (verdict, head, findings, and change, before, design, guarded, widening and memory when given), and target, the verdict report's target as sent",
       "required": {
         "role": "string",
         "session": "string"
@@ -294,10 +294,33 @@
         "report": "string",
         "report_chars": "number",
         "relay": "id",
-        "report_id": "string"
+        "review": "object",
+        "target": "string",
+        "report_id": "string",
+        "report_kind": [
+          "question",
+          "blocked",
+          "allowed-way",
+          "need-toolkit",
+          "paused",
+          "failed",
+          "injection",
+          "ticket-done",
+          "review-ready",
+          "merged-base",
+          "pr",
+          "verdict",
+          "gate",
+          "done"
+        ],
+        "report_session": "string"
       },
       "field_writers": {
-        "report_id": "teamd"
+        "review": "teamd",
+        "target": "teamd",
+        "report_id": "teamd",
+        "report_kind": "teamd",
+        "report_session": "teamd"
       },
       "field_when": {
         "report_chars": {
@@ -308,6 +331,16 @@
         "relay": {
           "role": [
             "ops"
+          ]
+        },
+        "review": {
+          "role": [
+            "reviewer"
+          ]
+        },
+        "target": {
+          "role": [
+            "reviewer"
           ]
         }
       }
@@ -327,10 +360,29 @@
         "repo": "string",
         "head": "string",
         "pr": "string",
-        "report_id": "string"
+        "report_id": "string",
+        "report_kind": [
+          "question",
+          "blocked",
+          "allowed-way",
+          "need-toolkit",
+          "paused",
+          "failed",
+          "injection",
+          "ticket-done",
+          "review-ready",
+          "merged-base",
+          "pr",
+          "verdict",
+          "gate",
+          "done"
+        ],
+        "report_session": "string"
       },
       "field_writers": {
-        "report_id": "teamd"
+        "report_id": "teamd",
+        "report_kind": "teamd",
+        "report_session": "teamd"
       }
     },
     "question": {
@@ -347,10 +399,29 @@
         "text": "string",
         "chars": "number",
         "discord_message": "id",
-        "report_id": "string"
+        "report_id": "string",
+        "report_kind": [
+          "question",
+          "blocked",
+          "allowed-way",
+          "need-toolkit",
+          "paused",
+          "failed",
+          "injection",
+          "ticket-done",
+          "review-ready",
+          "merged-base",
+          "pr",
+          "verdict",
+          "gate",
+          "done"
+        ],
+        "report_session": "string"
       },
       "field_writers": {
-        "report_id": "teamd"
+        "report_id": "teamd",
+        "report_kind": "teamd",
+        "report_session": "teamd"
       },
       "field_when": {
         "chars": {
@@ -505,10 +576,29 @@
         "session": "string",
         "brief": "string",
         "since": "string",
-        "report_id": "string"
+        "report_id": "string",
+        "report_kind": [
+          "question",
+          "blocked",
+          "allowed-way",
+          "need-toolkit",
+          "paused",
+          "failed",
+          "injection",
+          "ticket-done",
+          "review-ready",
+          "merged-base",
+          "pr",
+          "verdict",
+          "gate",
+          "done"
+        ],
+        "report_session": "string"
       },
       "field_writers": {
-        "report_id": "teamd"
+        "report_id": "teamd",
+        "report_kind": "teamd",
+        "report_session": "teamd"
       }
     },
     "blocked": {
@@ -530,10 +620,29 @@
         "role": "string",
         "session": "string",
         "since": "string",
-        "report_id": "string"
+        "report_id": "string",
+        "report_kind": [
+          "question",
+          "blocked",
+          "allowed-way",
+          "need-toolkit",
+          "paused",
+          "failed",
+          "injection",
+          "ticket-done",
+          "review-ready",
+          "merged-base",
+          "pr",
+          "verdict",
+          "gate",
+          "done"
+        ],
+        "report_session": "string"
       },
       "field_writers": {
-        "report_id": "teamd"
+        "report_id": "teamd",
+        "report_kind": "teamd",
+        "report_session": "teamd"
       }
     },
     "denied": {
@@ -553,10 +662,29 @@
       "optional": {
         "session": "string",
         "way": "string",
-        "report_id": "string"
+        "report_id": "string",
+        "report_kind": [
+          "question",
+          "blocked",
+          "allowed-way",
+          "need-toolkit",
+          "paused",
+          "failed",
+          "injection",
+          "ticket-done",
+          "review-ready",
+          "merged-base",
+          "pr",
+          "verdict",
+          "gate",
+          "done"
+        ],
+        "report_session": "string"
       },
       "field_writers": {
-        "report_id": "teamd"
+        "report_id": "teamd",
+        "report_kind": "teamd",
+        "report_session": "teamd"
       }
     },
     "held": {
@@ -620,10 +748,29 @@
         "head": "string"
       },
       "optional": {
-        "report_id": "string"
+        "report_id": "string",
+        "report_kind": [
+          "question",
+          "blocked",
+          "allowed-way",
+          "need-toolkit",
+          "paused",
+          "failed",
+          "injection",
+          "ticket-done",
+          "review-ready",
+          "merged-base",
+          "pr",
+          "verdict",
+          "gate",
+          "done"
+        ],
+        "report_session": "string"
       },
       "field_writers": {
-        "report_id": "teamd"
+        "report_id": "teamd",
+        "report_kind": "teamd",
+        "report_session": "teamd"
       }
     },
     "review": {
@@ -678,10 +825,29 @@
         ],
         "minutes": "object",
         "approved": "array",
-        "report_id": "string"
+        "report_id": "string",
+        "report_kind": [
+          "question",
+          "blocked",
+          "allowed-way",
+          "need-toolkit",
+          "paused",
+          "failed",
+          "injection",
+          "ticket-done",
+          "review-ready",
+          "merged-base",
+          "pr",
+          "verdict",
+          "gate",
+          "done"
+        ],
+        "report_session": "string"
       },
       "field_writers": {
-        "report_id": "teamd"
+        "report_id": "teamd",
+        "report_kind": "teamd",
+        "report_session": "teamd"
       }
     },
     "ci": {
@@ -803,10 +969,29 @@
         "branch": "string"
       },
       "optional": {
-        "report_id": "string"
+        "report_id": "string",
+        "report_kind": [
+          "question",
+          "blocked",
+          "allowed-way",
+          "need-toolkit",
+          "paused",
+          "failed",
+          "injection",
+          "ticket-done",
+          "review-ready",
+          "merged-base",
+          "pr",
+          "verdict",
+          "gate",
+          "done"
+        ],
+        "report_session": "string"
       },
       "field_writers": {
-        "report_id": "teamd"
+        "report_id": "teamd",
+        "report_kind": "teamd",
+        "report_session": "teamd"
       }
     },
     "failed": {
@@ -818,10 +1003,29 @@
         "reason": "string"
       },
       "optional": {
-        "report_id": "string"
+        "report_id": "string",
+        "report_kind": [
+          "question",
+          "blocked",
+          "allowed-way",
+          "need-toolkit",
+          "paused",
+          "failed",
+          "injection",
+          "ticket-done",
+          "review-ready",
+          "merged-base",
+          "pr",
+          "verdict",
+          "gate",
+          "done"
+        ],
+        "report_session": "string"
       },
       "field_writers": {
-        "report_id": "teamd"
+        "report_id": "teamd",
+        "report_kind": "teamd",
+        "report_session": "teamd"
       }
     },
     "retro-schedule": {
@@ -903,10 +1107,29 @@
         "text": "string"
       },
       "optional": {
-        "report_id": "string"
+        "report_id": "string",
+        "report_kind": [
+          "question",
+          "blocked",
+          "allowed-way",
+          "need-toolkit",
+          "paused",
+          "failed",
+          "injection",
+          "ticket-done",
+          "review-ready",
+          "merged-base",
+          "pr",
+          "verdict",
+          "gate",
+          "done"
+        ],
+        "report_session": "string"
       },
       "field_writers": {
-        "report_id": "teamd"
+        "report_id": "teamd",
+        "report_kind": "teamd",
+        "report_session": "teamd"
       }
     },
     "rehome-failed": {

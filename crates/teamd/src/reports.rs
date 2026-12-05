@@ -7,13 +7,15 @@ use team_core::ledger::ledger_path;
 use team_core::notice;
 use team_core::reports::Context;
 use team_core::reports::intake::{
-    self, Caller, Handling, Review, attributed, caller, event_line, recorded, refused, reviewed,
+    self, Caller, Handling, Review, Stamp, attributed, caller, event_line, recorded, refused,
+    reviewed,
 };
 use team_core::reports::reviewer::{self, Facts, Reviewed};
 use team_core::reports::store::{self, Prior};
 use team_core::sessions::{Listed, POLL_EVERY};
 use team_core::writer::{Batch, Request};
 use team_harness::listing::SessionListing;
+use team_model::contract;
 use team_model::error::{Class, Error, Reason};
 use team_model::ids::TaskId;
 use team_model::report::{Body, Report, ReviewVerdict, ReviewWord, Verdict, is_report_id};
@@ -155,7 +157,12 @@ fn logged_events(
         .filter(|line| line.get("report_id").and_then(serde_json::Value::as_str) == Some(id))
         .map(|mut line| {
             if let Some(fields) = line.as_object_mut() {
-                for added in ["ts", "report_id", "v", "prev"] {
+                fields.remove("ts");
+                for added in contract::APPENDED_FIELDS
+                    .iter()
+                    .copied()
+                    .chain(contract::REPORT_FIELDS.iter().map(|(name, _)| *name))
+                {
                     fields.remove(added);
                 }
             }
@@ -205,6 +212,11 @@ async fn judged(
     known: &[TaskSession],
 ) -> Result<Verdict, Error> {
     let stopped = || Error::unavailable(Reason::TeamdNotRunning(home.to_path_buf()));
+    let stamp = |id| Stamp {
+        id,
+        kind: report.body.kind(),
+        session: &from.launch.session,
+    };
     Ok(match judge(shared, report, from, known).await? {
         Handling::Refused(verdict) => verdict,
         Handling::Append {
@@ -212,7 +224,7 @@ async fn judged(
             id,
             events,
             problems,
-        } => match append(&shared.jobs, &id, &events).await {
+        } => match append(&shared.jobs, &stamp(&id), &events).await {
             Appended::Done => recorded(&task, &id, events, problems),
             Appended::Refused(error) => refused(task.as_str(), &id, vec![error.to_string()]),
             Appended::Later(error) => return Err(error),
@@ -236,7 +248,7 @@ async fn judged(
             .await?
             {
                 Err(problems) => refused(task.as_str(), &id, problems),
-                Ok(done) => match append(&shared.jobs, &id, &done.events).await {
+                Ok(done) => match append(&shared.jobs, &stamp(&id), &done.events).await {
                     Appended::Done => reviewed(&task, &id, done),
                     Appended::Refused(error) => {
                         refused(task.as_str(), &id, vec![error.to_string()])
@@ -416,16 +428,20 @@ enum Appended {
     Stopped,
 }
 
-async fn append(jobs: &mpsc::Sender<Job>, id: &str, events: &[serde_json::Value]) -> Appended {
+async fn append(
+    jobs: &mpsc::Sender<Job>,
+    stamp: &Stamp<'_>,
+    events: &[serde_json::Value],
+) -> Appended {
     let ts = format!("{:.0}", SystemClock.now());
     let batch = Batch {
         writer: WRITER.to_owned(),
         events: events
             .iter()
-            .map(|event| event_line(event, id, &ts))
+            .map(|event| event_line(event, stamp, &ts))
             .collect(),
         wait: Some(APPEND_WAIT),
-        key: Some(id.to_owned()),
+        key: Some(stamp.id.to_owned()),
     };
     let (reply, answer) = oneshot::channel();
     if jobs.send(Job::AppendAll(batch, reply)).await.is_err() {
@@ -441,7 +457,7 @@ async fn append(jobs: &mpsc::Sender<Job>, id: &str, events: &[serde_json::Value]
                 .iter()
                 .flat_map(|appended| &appended.warnings)
             {
-                tracing::info!("the report {id}: {warning}");
+                tracing::info!("the report {}: {warning}", stamp.id);
             }
             Appended::Done
         }

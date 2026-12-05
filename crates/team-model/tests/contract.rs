@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use serde_json::{Map, Value, json};
 use team_model::contract::{
     CHAIN_ABOUT, CONTRACT, Contract, EFFECT_KINDS, FieldType, GENERATED, KindSpec, NOTE_FIELD,
-    READ_BY, REPORT_ID_ABOUT, REPORT_ID_FIELD, REPORT_KINDS, Writers, contract_json,
+    READ_BY, REPORT_FIELDS, REPORT_ID_ABOUT, REPORT_ID_FIELD, REPORT_KINDS, Writers, contract_json,
 };
 use team_model::event::{AttachmentPosted, DOOR_NEUTRAL, EventKind, KINDS, LEGACY_GAPS};
 
@@ -120,7 +120,40 @@ fn as_before_reports(generated: &mut Value, origin: &Value) {
         unreachable!("review has optional fields");
     };
     assert_eq!(optional.shift_remove("report"), Some(json!("string")));
+    let Some(Value::Object(done)) = generated["kinds"].get_mut("done") else {
+        unreachable!("done is a kind");
+    };
+    for (field, review, target) in [
+        ("optional", json!("object"), json!("string")),
+        ("field_writers", json!("teamd"), json!("teamd")),
+        (
+            "field_when",
+            json!({"role": ["reviewer"]}),
+            json!({"role": ["reviewer"]}),
+        ),
+    ] {
+        let Some(Value::Object(fields)) = done.get_mut(field) else {
+            unreachable!("done has {field}");
+        };
+        assert_eq!(
+            fields.shift_remove("review"),
+            Some(review),
+            "done's {field}"
+        );
+        assert_eq!(
+            fields.shift_remove("target"),
+            Some(target),
+            "done's {field}"
+        );
+        if fields.is_empty() {
+            done.shift_remove(field);
+        }
+    }
     for (kind, now) in [
+        (
+            "done",
+            "a reviewer's that teamd appends from a verdict report carries review, the review it reports",
+        ),
         (
             "review",
             "report: the id of the reviewer's verdict report the review was handed on from (team-next --report)",
@@ -159,7 +192,9 @@ fn without_report_id(contract: &mut Value) {
         kind.insert("writer".to_owned(), Value::Array(writers));
         for field in ["optional", "field_writers"] {
             if let Some(Value::Object(fields)) = kind.get_mut(field) {
-                fields.shift_remove(REPORT_ID_FIELD.0);
+                for (name, _) in REPORT_FIELDS {
+                    fields.shift_remove(name);
+                }
                 if fields.is_empty() {
                     kind.shift_remove(field);
                 }
@@ -197,13 +232,15 @@ fn every_kind_a_report_appends_takes_teamd_last_and_the_report_id_written_by_tea
             spec.name
         );
         assert_eq!(
-            spec.optional.last() == Some(&REPORT_ID_FIELD),
+            spec.optional.ends_with(&REPORT_FIELDS),
             report,
             "{}",
             spec.name
         );
         assert_eq!(
-            spec.field_writers.last() == Some(&(REPORT_ID_FIELD.0, "teamd")),
+            REPORT_FIELDS
+                .iter()
+                .all(|(name, _)| spec.field_writers.contains(&(*name, "teamd"))),
             report,
             "{}",
             spec.name
@@ -212,7 +249,7 @@ fn every_kind_a_report_appends_takes_teamd_last_and_the_report_id_written_by_tea
             !spec
                 .required
                 .iter()
-                .any(|(name, _)| *name == REPORT_ID_FIELD.0),
+                .any(|(name, _)| REPORT_FIELDS.iter().any(|(field, _)| field == name)),
             "{}",
             spec.name
         );
@@ -225,6 +262,87 @@ fn every_kind_a_report_appends_takes_teamd_last_and_the_report_id_written_by_tea
     assert_eq!(
         CONTRACT.append_problems(&line, "team-log"),
         ["a failed's report_id is written by teamd, not team-log"]
+    );
+}
+
+#[test]
+fn a_reports_lines_carry_its_kind_and_session_beside_its_id_all_three_teamds_alone() {
+    assert_eq!(
+        REPORT_FIELDS,
+        [
+            ("report_id", FieldType::String),
+            ("report_kind", FieldType::OneOf(&team_model::report::KINDS)),
+            ("report_session", FieldType::String),
+        ]
+    );
+    let line = json!({"ts": "2026-12-01T00:00:00Z", "task": "T1", "event": "failed", "reason": "the build broke", "report_id": "20261201T000000Z-abc123", "report_kind": "failed", "report_session": "0a1b2c3d"});
+    assert_eq!(
+        CONTRACT.append_problems(&line, "teamd"),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        CONTRACT.append_problems(&line, "team-log"),
+        [
+            "a failed's report_id is written by teamd, not team-log",
+            "a failed's report_kind is written by teamd, not team-log",
+            "a failed's report_session is written by teamd, not team-log",
+        ]
+    );
+    let mut merged = line.clone();
+    merged["report_kind"] = json!("merged");
+    assert_eq!(
+        CONTRACT.append_problems(&merged, "teamd"),
+        [format!(
+            "report_kind must be one of {}",
+            team_model::report::KINDS.join(", ")
+        )]
+    );
+    for kind in team_model::report::KINDS {
+        let mut sent = line.clone();
+        sent["report_kind"] = json!(kind);
+        assert_eq!(
+            CONTRACT.append_problems(&sent, "teamd"),
+            Vec::<String>::new(),
+            "{kind}"
+        );
+    }
+}
+
+#[test]
+fn a_reviewers_done_from_a_verdict_carries_its_review_and_target_and_no_other_done_does() {
+    let done = json!({"ts": "2026-12-01T00:00:00Z", "task": "T1", "event": "done", "role": "reviewer", "session": "0a1b2c3d", "review": {"verdict": "pass", "head": "0123456789abcdef0123456789abcdef01234567", "findings": {"blocking": 0}, "guarded": ["none"]}, "target": "https://github.com/o/r/pull/1", "report_id": "20261201T000000Z-abc123", "report_kind": "verdict", "report_session": "0a1b2c3d"});
+    assert_eq!(
+        CONTRACT.append_problems(&done, "teamd"),
+        Vec::<String>::new()
+    );
+    let mut by_hand = done.clone();
+    for name in ["report_id", "report_kind", "report_session"] {
+        by_hand.as_object_mut().map(|fields| fields.remove(name));
+    }
+    assert_eq!(
+        CONTRACT.append_problems(&by_hand, "team-log"),
+        [
+            "a done's review is written by teamd, not team-log",
+            "a done's target is written by teamd, not team-log",
+        ]
+    );
+    let mut builders = done.clone();
+    builders["role"] = json!("builder");
+    assert_eq!(
+        CONTRACT.append_problems(&builders, "teamd"),
+        [
+            "a done's review is only for role reviewer, not \"builder\"",
+            "a done's target is only for role reviewer, not \"builder\"",
+        ]
+    );
+    let mut wrong = done.clone();
+    wrong["review"] = json!("pass");
+    wrong["target"] = json!(1);
+    assert_eq!(
+        CONTRACT.append_problems(&wrong, "teamd").len(),
+        2,
+        "{:?}",
+        CONTRACT.append_problems(&wrong, "teamd")
     );
 }
 

@@ -1,5 +1,6 @@
 use serde_json::{Map, Value};
 use team_harness::listing::SessionListing;
+use team_model::contract;
 use team_model::ids::TaskId;
 use team_model::report::{Body, Outcome, Report, ReviewVerdict, Verdict};
 use team_model::session::{SessionLife, TaskSession};
@@ -200,18 +201,34 @@ pub fn handle(
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stamp<'a> {
+    pub id: &'a str,
+    pub kind: &'a str,
+    pub session: &'a str,
+}
+
 #[must_use]
-pub fn event_line(event: &Value, id: &str, ts: &str) -> String {
+pub fn event_line(event: &Value, stamp: &Stamp<'_>, ts: &str) -> String {
     let mut line = Map::new();
     line.insert("ts".to_owned(), Value::from(ts));
     if let Some(fields) = event.as_object() {
         line.extend(
             fields
                 .iter()
-                .filter(|(key, _)| key.as_str() != "ts" && key.as_str() != "report_id")
+                .filter(|(key, _)| {
+                    key.as_str() != "ts"
+                        && !contract::REPORT_FIELDS.iter().any(|(name, _)| name == key)
+                })
                 .map(|(key, value)| (key.clone(), value.clone())),
         );
     }
-    line.insert("report_id".to_owned(), Value::from(id));
+    for (name, value) in [
+        (contract::REPORT_ID_FIELD.0, stamp.id),
+        (contract::REPORT_KIND_FIELD.0, stamp.kind),
+        (contract::REPORT_SESSION_FIELD.0, stamp.session),
+    ] {
+        line.insert(name.to_owned(), Value::from(value));
+    }
     Value::Object(line).to_string()
 }

@@ -208,9 +208,21 @@ pub const REPORT_KINDS: &[&str] = &[
 
 pub const REPORT_ID_FIELD: (&str, FieldType) = ("report_id", FieldType::String);
 
-const REPORT_ID_WRITER: &[(&str, &str)] = &[(REPORT_ID_FIELD.0, "teamd")];
+pub const REPORT_KIND_FIELD: (&str, FieldType) =
+    ("report_kind", FieldType::OneOf(&crate::report::KINDS));
 
-pub const REPORT_ID_ABOUT: &str = "report_id, on each kind a worker's report appends, is the id of the report teamd appended it from (team mcp's report tool, over teamd's socket) and the key it appended it under, so a report is logged once whatever restart comes between; teamd alone writes it, from step 3.";
+pub const REPORT_SESSION_FIELD: (&str, FieldType) = ("report_session", FieldType::String);
+
+pub const REPORT_FIELDS: [(&str, FieldType); 3] =
+    [REPORT_ID_FIELD, REPORT_KIND_FIELD, REPORT_SESSION_FIELD];
+
+const REPORT_WRITERS: &[(&str, &str)] = &[
+    (REPORT_ID_FIELD.0, "teamd"),
+    (REPORT_KIND_FIELD.0, "teamd"),
+    (REPORT_SESSION_FIELD.0, "teamd"),
+];
+
+pub const REPORT_ID_ABOUT: &str = "report_id, report_kind and report_session, on each kind a worker's report appends, are the ledger's record of the report teamd appended it from (team mcp's report tool, over teamd's socket): report_id its id and the key it appended it under, so a report is logged once whatever restart comes between; report_kind its kind, one of the report tool's fourteen; report_session the session of the launch that sent it, as its launch gives it; teamd alone writes them, from step 3, and team_core::reports::recorded reads a report's lines back by them.";
 
 pub const APPENDED_FIELDS_REFUSAL: &str = "v and prev are written by the Rust append, not given";
 
@@ -917,19 +929,31 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "a worker's report; an ops session's carries report_chars, its report's length in characters, never its text, and relay, the coordinator's message in Discord that relayed it",
+            "a worker's report; an ops session's carries report_chars, its report's length in characters, never its text, and relay, the coordinator's message in Discord that relayed it; a reviewer's that teamd appends from a verdict report carries review, the review it reports as teamd checked it (verdict, head, findings, and change, before, design, guarded, widening and memory when given), and target, the verdict report's target as sent",
         ),
         required: &[("role", FieldType::String), ("session", FieldType::String)],
         optional: &[
             ("report", FieldType::String),
             ("report_chars", FieldType::Number),
             ("relay", FieldType::Id),
+            ("review", FieldType::Object),
+            ("target", FieldType::String),
             REPORT_ID_FIELD,
+            REPORT_KIND_FIELD,
+            REPORT_SESSION_FIELD,
         ],
-        field_writers: REPORT_ID_WRITER,
+        field_writers: &[
+            ("review", "teamd"),
+            ("target", "teamd"),
+            (REPORT_ID_FIELD.0, "teamd"),
+            (REPORT_KIND_FIELD.0, "teamd"),
+            (REPORT_SESSION_FIELD.0, "teamd"),
+        ],
         field_when: &[
             ("report_chars", &[("role", &["ops"])]),
             ("relay", &[("role", &["ops"])]),
+            ("review", &[("role", &["reviewer"])]),
+            ("target", &[("role", &["reviewer"])]),
         ],
         one_of: &[],
     },
@@ -948,8 +972,10 @@ const KINDS: &[KindSpec] = &[
             ("head", FieldType::String),
             ("pr", FieldType::String),
             REPORT_ID_FIELD,
+            REPORT_KIND_FIELD,
+            REPORT_SESSION_FIELD,
         ],
-        field_writers: REPORT_ID_WRITER,
+        field_writers: REPORT_WRITERS,
         field_when: &[],
         one_of: &[],
     },
@@ -968,8 +994,10 @@ const KINDS: &[KindSpec] = &[
             ("chars", FieldType::Number),
             ("discord_message", FieldType::Id),
             REPORT_ID_FIELD,
+            REPORT_KIND_FIELD,
+            REPORT_SESSION_FIELD,
         ],
-        field_writers: REPORT_ID_WRITER,
+        field_writers: REPORT_WRITERS,
         field_when: &[("chars", &[("role", &["ops"])])],
         one_of: &[&["text", "chars"]],
     },
@@ -1124,8 +1152,10 @@ const KINDS: &[KindSpec] = &[
             ("brief", FieldType::String),
             ("since", FieldType::String),
             REPORT_ID_FIELD,
+            REPORT_KIND_FIELD,
+            REPORT_SESSION_FIELD,
         ],
-        field_writers: REPORT_ID_WRITER,
+        field_writers: REPORT_WRITERS,
         field_when: &[],
         one_of: &[],
     },
@@ -1145,8 +1175,10 @@ const KINDS: &[KindSpec] = &[
             ("session", FieldType::String),
             ("since", FieldType::String),
             REPORT_ID_FIELD,
+            REPORT_KIND_FIELD,
+            REPORT_SESSION_FIELD,
         ],
-        field_writers: REPORT_ID_WRITER,
+        field_writers: REPORT_WRITERS,
         field_when: &[],
         one_of: &[],
     },
@@ -1174,8 +1206,10 @@ const KINDS: &[KindSpec] = &[
             ("session", FieldType::String),
             ("way", FieldType::String),
             REPORT_ID_FIELD,
+            REPORT_KIND_FIELD,
+            REPORT_SESSION_FIELD,
         ],
-        field_writers: REPORT_ID_WRITER,
+        field_writers: REPORT_WRITERS,
         field_when: &[],
         one_of: &[],
     },
@@ -1246,8 +1280,8 @@ const KINDS: &[KindSpec] = &[
         retired: None,
         about: None,
         required: &[("url", FieldType::String), ("head", FieldType::String)],
-        optional: &[REPORT_ID_FIELD],
-        field_writers: REPORT_ID_WRITER,
+        optional: &REPORT_FIELDS,
+        field_writers: REPORT_WRITERS,
         field_when: &[],
         one_of: &[],
     },
@@ -1313,8 +1347,10 @@ const KINDS: &[KindSpec] = &[
             ("minutes", FieldType::Object),
             ("approved", FieldType::Array),
             REPORT_ID_FIELD,
+            REPORT_KIND_FIELD,
+            REPORT_SESSION_FIELD,
         ],
-        field_writers: REPORT_ID_WRITER,
+        field_writers: REPORT_WRITERS,
         field_when: &[],
         one_of: &[],
     },
@@ -1514,8 +1550,8 @@ const KINDS: &[KindSpec] = &[
             ("project", FieldType::String),
             ("branch", FieldType::String),
         ],
-        optional: &[REPORT_ID_FIELD],
-        field_writers: REPORT_ID_WRITER,
+        optional: &REPORT_FIELDS,
+        field_writers: REPORT_WRITERS,
         field_when: &[],
         one_of: &[],
     },
@@ -1527,8 +1563,8 @@ const KINDS: &[KindSpec] = &[
         retired: None,
         about: None,
         required: &[("reason", FieldType::String)],
-        optional: &[REPORT_ID_FIELD],
-        field_writers: REPORT_ID_WRITER,
+        optional: &REPORT_FIELDS,
+        field_writers: REPORT_WRITERS,
         field_when: &[],
         one_of: &[],
     },
@@ -1662,8 +1698,8 @@ const KINDS: &[KindSpec] = &[
             ("source", FieldType::String),
             ("text", FieldType::String),
         ],
-        optional: &[REPORT_ID_FIELD],
-        field_writers: REPORT_ID_WRITER,
+        optional: &REPORT_FIELDS,
+        field_writers: REPORT_WRITERS,
         field_when: &[],
         one_of: &[],
     },

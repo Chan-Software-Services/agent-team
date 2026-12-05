@@ -86,13 +86,13 @@ send() {
       expected=$(jq -cS .events "$fixture")
       assert_equal "$name: $(jq -c .outcome <<<"$VERDICT") $(jq -cS '[.events[] | del(.ts, .v, .prev, .report_id)]' <<<"$VERDICT")" \
         "$name: \"recorded\" $expected"
-      assert_equal "$name: $(jq -cS 'del(.ts, .v, .prev, .report_id)' <(tail -n +"$(($(wc -l <<<"$before") + 1))" "$TEAM_HOME/ledger.jsonl") | jq -cs .)" \
+      assert_equal "$name: $(jq -cS --arg kind "$(jq -r .kind "$fixture")" --arg session "$(session_of "$role")" 'select(.report_kind == $kind and .report_session == $session) | del(.ts, .v, .prev, .report_id, .report_kind, .report_session)' <(tail -n +"$(($(wc -l <<<"$before") + 1))" "$TEAM_HOME/ledger.jsonl") | jq -cs .)" \
         "$name: $expected"
     fi
   done
 }
 
-@test "a report sent through team mcp lands in the ledger keyed by its id, and its verdict reads recorded" {
+@test "a report sent through team mcp lands in the ledger keyed by its id with its kind and session, and its verdict reads recorded" {
   local id
   send builder '{"kind":"failed","fields":{"why":"the toolchain will not install"}}'
   assert_equal "$(jq -r .id <<<"$VERDICT")" "$id"
@@ -101,7 +101,7 @@ send() {
   assert_equal "$(jq -r .result.isError <<<"$ANSWER")" false
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -cS --arg id "$id" 'del(.ts, .v, .prev) | .report_id == $id, del(.report_id)')" \
     'true
-{"event":"failed","reason":"the toolchain will not install","task":"T7"}'
+{"event":"failed","reason":"the toolchain will not install","report_kind":"failed","report_session":"b0000001","task":"T7"}'
   assert_equal "$(jq -c '[.outcome, .pending, .problems, .next]' <<<"$VERDICT")" \
     "[\"recorded\",[],[],\"team-next T7 --report $id\"]"
   assert_equal "$(jq -cS '{id, task, session, session_id, kind, fields}' "$TEAM_HOME/.scratch/reports/T7/$id.json")" \

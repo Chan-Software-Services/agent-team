@@ -27,7 +27,14 @@ const GUARDED: [&str; 6] = [
 ];
 const ON_CHANGE: &str = "lines the PR changes";
 const ON_BEFORE: &str = "code the PR did not change";
-const SET_BY_TEAMD: [&str; 4] = ["ts", "task", "event", "report_id"];
+const SET_BY_TEAMD: [&str; 6] = [
+    "ts",
+    "task",
+    "event",
+    "report_id",
+    "report_kind",
+    "report_session",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Facts {
@@ -134,6 +141,11 @@ pub fn verdict(
     let done = vec![
         ("role".to_owned(), text_value("reviewer")),
         ("session".to_owned(), Value::from(sender.session.clone())),
+        (
+            "review".to_owned(),
+            Value::Object(fields.iter().cloned().collect()),
+        ),
+        ("target".to_owned(), Value::from(report.target.clone())),
     ];
     Ok(Reviewed {
         events: vec![event_value(task, "done", done)],

@@ -1,5 +1,6 @@
 pub mod builder;
 pub mod intake;
+pub mod recorded;
 pub mod reviewer;
 pub mod simple;
 pub mod store;

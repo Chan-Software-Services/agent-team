@@ -3,7 +3,7 @@
 mod common;
 
 use serde_json::{Value, json};
-use team_core::reports::intake::{self, Caller, Handling, attributed, caller, event_line};
+use team_core::reports::intake::{self, Caller, Handling, Stamp, attributed, caller, event_line};
 use team_harness::listing::SessionListing;
 use team_model::ids::TaskId;
 use team_model::report::{Outcome, Report};
@@ -268,16 +268,32 @@ fn a_report_is_kept_as_its_callers_whatever_names_it_left_out() {
 }
 
 #[test]
-fn an_event_line_is_stamped_first_and_carries_the_report_id_last() {
+fn an_event_line_is_stamped_first_and_carries_the_reports_id_kind_and_session_last() {
+    let stamp = Stamp {
+        id: ID,
+        kind: "failed",
+        session: FULL_ID,
+    };
     let line = event_line(
         &json!({"task": "T7", "event": "failed", "reason": "gone"}),
-        ID,
+        &stamp,
         "2026-12-02T21:33:01Z",
     );
     assert_eq!(
         line,
         format!(
-            r#"{{"ts":"2026-12-02T21:33:01Z","task":"T7","event":"failed","reason":"gone","report_id":"{ID}"}}"#
+            r#"{{"ts":"2026-12-02T21:33:01Z","task":"T7","event":"failed","reason":"gone","report_id":"{ID}","report_kind":"failed","report_session":"{FULL_ID}"}}"#
+        )
+    );
+    let forged = event_line(
+        &json!({"ts": "x", "report_session": "other", "event": "failed", "report_kind": "done", "report_id": "y", "reason": "gone"}),
+        &stamp,
+        "2026-12-02T21:33:01Z",
+    );
+    assert_eq!(
+        forged,
+        format!(
+            r#"{{"ts":"2026-12-02T21:33:01Z","event":"failed","reason":"gone","report_id":"{ID}","report_kind":"failed","report_session":"{FULL_ID}"}}"#
         )
     );
 }

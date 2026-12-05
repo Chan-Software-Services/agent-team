@@ -105,7 +105,15 @@ fn a_pass_logs_the_reviewers_done_and_leaves_its_review_pending_on_the_brief_hea
     let reviewed = verdict(&reviewer(), &facts(), &report(clean("pass", "abc1234"))).unwrap();
     assert_eq!(
         reviewed.events,
-        [json!({"task": "T7", "event": "done", "role": "reviewer", "session": "r0000001"})]
+        [json!({
+            "task": "T7", "event": "done", "role": "reviewer", "session": "r0000001",
+            "review": {
+                "verdict": "pass", "head": HEAD,
+                "findings": {"blocking": 0, "correctness": 0, "security": 0, "real-data": 0, "note-change": 0, "note-before": 0},
+                "guarded": []
+            },
+            "target": "abc1234"
+        })]
     );
     assert_eq!(
         reviewed.review,
@@ -137,7 +145,30 @@ fn findings_carry_their_lists_memory_and_guarded_areas_and_send_back() {
         })
     );
     assert!(reviewed.review.get("sent_back").is_none());
+    let mut carried = reviewed.review.clone();
+    if let Some(fields) = carried.as_object_mut() {
+        fields.remove("task");
+        fields.remove("event");
+    }
+    assert_eq!(reviewed.events.len(), 1);
+    assert_eq!(reviewed.events[0]["review"], carried);
+    assert_eq!(reviewed.events[0]["target"], ".scratch/task/findings.md");
     assert!(sends_back(&[reviewed.review]));
+}
+
+#[test]
+fn the_done_carries_the_target_as_sent_and_the_review_less_its_task_and_event() {
+    let mut fields = clean("pass", " abc1234 ");
+    fields["memory"] = json!(" .scratch/task/memories.md ");
+    let reviewed = verdict(&reviewer(), &facts(), &report(fields)).unwrap();
+    assert_eq!(reviewed.events[0]["target"], " abc1234 ");
+    assert_eq!(
+        reviewed.events[0]["review"]["memory"],
+        ".scratch/task/memories.md"
+    );
+    assert_eq!(reviewed.review["memory"], ".scratch/task/memories.md");
+    assert!(reviewed.events[0]["review"].get("task").is_none());
+    assert!(reviewed.events[0]["review"].get("event").is_none());
 }
 
 #[test]
@@ -452,7 +483,8 @@ fn a_gates_malformed_pairs_are_each_refused() {
     );
     assert_eq!(
         gate(json!({
-            "run": "", "Head": "x", "ts": "now", "report_id": "r", "outcome": "green",
+            "run": "", "Head": "x", "ts": "now", "report_id": "r", "report_kind": "gate",
+            "report_session": "s", "outcome": "green",
             "approved": "a,,b", "minutes": "build, a: 1, a: 2", "data": "[1,"
         }))
         .unwrap_err(),
@@ -463,6 +495,8 @@ fn a_gates_malformed_pairs_are_each_refused() {
             "the gate report's minutes: a is given twice",
             "the gate report's outcome is one of pushed, red, aborted and stopped-green, got 'green'",
             "the gate report's report_id is set by teamd",
+            "the gate report's report_kind is set by teamd",
+            "the gate report's report_session is set by teamd",
             "the gate report's run= is empty",
             "the gate report's ts is set by teamd",
             "the gate report gives no head, which a gate-run needs"
