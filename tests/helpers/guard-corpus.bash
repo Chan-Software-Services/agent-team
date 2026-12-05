@@ -12,7 +12,6 @@
 #   plan <role> [local]       each run of a hook the allowed corpus ($CORPUS) asks for
 #   injection_plan <role> <state> <file>...
 #                             each run of a hook an injection file's cases of <state> ask for
-#   guard_of <command>        the guard a hook entry's command runs, by its file's name
 #   scanner_of <file>         the scanner an injection file is for, or nothing for a hook's file
 # shellcheck shell=bash
 
@@ -187,7 +186,9 @@ guard_texts() {
 #   no-channel       no assistant channel is set (TEAM_ASSISTANT_CHANNEL empty)
 #   log-unwritable   neither ops log (@TASK_DIR@'s nor @LOG_DIR@'s) can be appended: each is a directory
 #   no-owner-details the owner's details file, ~/.config/agent-team/owner-details.json, is missing
-# Each state starts with no lease probe of the last minute, so the hooks read origin afresh.
+# Each state then reads origin's lease into a fresh probe, as teamd's lease watch does, through team
+# lease status, since the hook reads the probe alone and the test teamd runs no watch; the fenced
+# and offline files are written after it.
 guard_state() {
   local state=$HOME/.local/state/agent-team
   rm -f "$state/fenced" "$state/offline" "$state/probe.json"
@@ -198,9 +199,7 @@ guard_state() {
   export TEAM_ASSISTANT_CHANNEL=$ASSISTANT
   # shellcheck disable=SC2034 # GUARD_NO_HOME is read by the runner of tests/guard-injection.bats
   case $1 in
-    held) ;;
-    fenced) echo '{"since": "2026-10-22T14:00:00Z", "holder": "laptop", "epoch": 2}' >"$state/fenced" ;;
-    offline) echo '{"since": "2026-10-22T13:05:00Z", "posted": true}' >"$state/offline" ;;
+    held | fenced | offline) ;;
     lost)
       [[ -d $BATS_TEST_TMPDIR/machines/laptop ]] || make_machine laptop
       # Daniel steals it, outside every session: the last state's session role refuses a take.
@@ -217,6 +216,11 @@ guard_state() {
     log-unwritable) mkdir -p "$TASK_DIR/ops-log.md" "$LOG_DIR/ops-log.md" ;;
     no-owner-details) rm "$HOME/.config/agent-team/owner-details.json" ;;
     *) echo "guard_state: no state $1 (one of ${GUARD_STATES[*]})" >&2; return 1 ;;
+  esac
+  "$REPO_ROOT/bin/team" lease status >/dev/null 2>&1 || true
+  case $1 in
+    fenced) echo '{"since": "2026-10-22T14:00:00Z", "holder": "laptop", "epoch": 2}' >"$state/fenced" ;;
+    offline) echo '{"since": "2026-10-22T13:05:00Z", "posted": true}' >"$state/offline" ;;
   esac
 }
 
@@ -272,7 +276,10 @@ GUARD_PLAN_DEFS='
   | [inputs as $s | input_filename as $file | $s.hooks.PreToolUse // [] | .[]
       | .matcher as $matcher | .hooks[] | {$file, $matcher, command, args: (.args // [])}] as $entries
   | def line: [.command | fill($paths)] + [.args[] | fill($paths) | @sh] | join(" ");
-    def guard: .command | gsub("\""; "") | split(" ")[0] | split("/")[-1];
+    # The guard of a hook in bin/hooks/ is the name of its file, and the guard of bin/team is that
+    # command with its first two words, as "team guard fence".
+    def guard: ((.command | gsub("\""; "") | split(" ")) + .args) as $w | ($w[0] | split("/")[-1]) as $b
+      | if $b == "team" then [$b] + $w[1:3] | join(" ") else $b end;
 '
 
 # The jq arguments both plans share, for a <role>.
@@ -362,11 +369,4 @@ scanner_of() {
   for scanner in "${GUARD_SCANNERS[@]}"; do
     [[ $guard != "$scanner" ]] || echo "$scanner"
   done
-}
-
-# The guard a hook entry's <command> runs, by its file's name: guard_of <command>
-guard_of() {
-  local command=${1//\"/}
-  command=${command%% *}
-  echo "${command##*/}"
 }

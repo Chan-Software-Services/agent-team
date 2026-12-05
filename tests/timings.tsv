@@ -35,7 +35,6 @@ tests/github-login.bats	6
 tests/guard-corpus.bats	457	
 tests/guard-injection.bats	502	
 tests/harness.bats	2	3
-tests/lease-fence.bats	101	55
 tests/ledger-relay.bats	19	
 tests/ledger.bats	39	9
 tests/lifecycle.bats	28	
@@ -106,6 +105,7 @@ tests/team-doctor-tools.bats	139	134
 tests/team-doctor-worker-login.bats	94	
 tests/team-doctor.bats	189	227
 tests/team-drill.bats	18	
+tests/team-guard-fence.bats	101	55
 tests/team-handoff.bats	240	175
 tests/team-heavy.bats	55	63
 tests/team-inbox.bats	168	37

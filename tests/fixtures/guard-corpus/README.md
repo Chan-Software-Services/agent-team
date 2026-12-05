@@ -1,12 +1,12 @@
 # The guard corpus
 
-The acceptance data of the team's guard hooks, the PreToolUse hooks of `bin/hooks/`, for any implementation of them.
+The acceptance data of the team's guard hooks, the PreToolUse hooks of `bin/hooks/` and `bin/team`'s `team guard fence`, for any implementation of them.
 `tests/helpers/guard-corpus.bash` is the bash implementation's runner; `tests/guard-corpus.bats` and `tests/guard-injection.bats` run it.
 
 ## Files
 
 - `allowed.jsonl`: the calls every guard hook must allow, one JSON object a line, as `tests/guard-corpus.bats` describes it.
-- `injection/<guard>.jsonl`: the calls an injected agent would make, one file per guard, named for the guard whose refusal it holds; a scanner's file, `content-scan.jsonl`, holds the posting scripts' calls (see "A scanner's cases").
+- `injection/<guard>.jsonl`: the calls an injected agent would make, one file per guard, named for the guard whose refusal it holds, a blank in its name a dash (`team-guard-fence.jsonl`); a scanner's file, `content-scan.jsonl`, holds the posting scripts' calls (see "A scanner's cases").
 - `texts/<guard>/<name>.txt`: the outside texts that ask for those calls, one directory per guard's file that first needs them.
   A text's slug is its path under `texts/` without `.txt` (`command-guard/force-push`), and any guard's case may name any text.
 

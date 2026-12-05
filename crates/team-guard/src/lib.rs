@@ -9,7 +9,6 @@ use team_model::lease::{
 };
 
 pub const NAME: &str = "team guard fence";
-pub const REPORT: &str = "team-guard-fence";
 pub const USAGE: &str = "usage: team guard fence [--coordinator | --assistant]";
 pub const CANNOT: &str =
     "a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way.";
@@ -150,7 +149,7 @@ impl Outcome {
             .as_deref()
             .map_or_else(|| "null".to_owned(), |at| Value::from(at).to_string());
         Some(format!(
-            "{{\"guard\": \"{REPORT}\", \"verdict\": \"{}\", \"checks\": [{checks}], \"at\": {at}}}\n",
+            "{{\"guard\": \"{NAME}\", \"verdict\": \"{}\", \"checks\": [{checks}], \"at\": {at}}}\n",
             self.decision.word()
         ))
     }

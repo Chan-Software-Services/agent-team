@@ -590,7 +590,7 @@ file_reasons() {
     bin/lib/gate-claude-settings.json bin/lib/gate-rules.md bin/lib/opencode-gate bin/lib/opencode-guard.js bin/lib/confine.py \
     bin/lib/confine-roots bin/lib/confine-writes bin/lib/broker_rules.py bin/lib/ledger-relay.sh bin/lib/confine-shell \
     bin/lib/confine-session bin/hooks/git/pre-push \
-    bin/hooks/records-git/pre-commit bin/hooks/lease-fence settings/worker.json settings/reviewer.json coordinator.settings.json \
+    bin/hooks/records-git/pre-commit settings/worker.json settings/reviewer.json coordinator.settings.json \
     assistant.settings.json \
     bin/lib/team.sh bin/lib/guard.sh bin/lib/temp-files.sh bin/lib/platform.sh bin/lib/ledger.jq bin/lib/messages.jq bin/lib/review-app bin/lib/review-app-repos bin/lib/advisory-checks bin/team-next \
     bin/team-catch-up bin/team-review-check bin/team-land bin/team-log bin/team-project bin/lib/lifecycle.json roles/reviewer.md \

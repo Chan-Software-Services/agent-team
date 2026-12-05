@@ -82,7 +82,7 @@ fn refused_arguments_print_the_usage_and_refuse_at_arguments() {
     );
     assert_eq!(
         report(home.path()),
-        "{\"guard\": \"team-guard-fence\", \"verdict\": \"undecided\", \"checks\": [\"arguments\"], \"at\": \"arguments\"}\n"
+        "{\"guard\": \"team guard fence\", \"verdict\": \"undecided\", \"checks\": [\"arguments\"], \"at\": \"arguments\"}\n"
     );
 }
 
@@ -121,7 +121,7 @@ fn a_call_outside_the_fence_passes_silently_and_reports_its_checks() {
     assert_eq!((code, said.as_str()), (0, ""));
     assert_eq!(
         report(home.path()),
-        "{\"guard\": \"team-guard-fence\", \"verdict\": \"pass\", \"checks\": [\"arguments\", \"input\"], \"at\": null}\n"
+        "{\"guard\": \"team guard fence\", \"verdict\": \"pass\", \"checks\": [\"arguments\", \"input\"], \"at\": null}\n"
     );
 }
 

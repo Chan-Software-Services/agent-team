@@ -53,12 +53,18 @@ fn guard(fixture: &Fixture, words: &[&str], input: &str) -> Output {
         .stderr(Stdio::piped())
         .spawn()
         .expect("team runs");
-    child
+    let written = child
         .stdin
         .take()
         .expect("stdin")
-        .write_all(input.as_bytes())
-        .expect("input written");
+        .write_all(input.as_bytes());
+    if let Err(error) = written {
+        assert_eq!(
+            error.kind(),
+            std::io::ErrorKind::BrokenPipe,
+            "input written"
+        );
+    }
     child.wait_with_output().expect("team ends")
 }
 
@@ -79,7 +85,7 @@ fn a_call_outside_the_fence_passes_with_no_words() {
     assert_eq!(text(&output.stderr), "");
     assert_eq!(
         fixture.report(),
-        "{\"guard\": \"team-guard-fence\", \"verdict\": \"pass\", \"checks\": [\"arguments\", \"input\"], \"at\": null}\n"
+        "{\"guard\": \"team guard fence\", \"verdict\": \"pass\", \"checks\": [\"arguments\", \"input\"], \"at\": null}\n"
     );
 }
 

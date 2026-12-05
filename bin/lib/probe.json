@@ -1148,10 +1148,6 @@
       "hook": "command-guard"
     },
     {
-      "hook": "lease-fence",
-      "unprobed": "it blocks only on a fenced or offline machine; the steal drill is its live proof"
-    },
-    {
       "hook": "reply-scan",
       "unprobed": "needs the Discord plugin, which the probe never loads; tests/guard-injection.bats drives it through the guard corpus"
     },
@@ -1160,6 +1156,10 @@
     },
     {
       "hook": "session-records-guard"
+    },
+    {
+      "hook": "team guard fence",
+      "unprobed": "it blocks only on a fenced or offline machine; the steal drill is its live proof"
     }
   ],
   "github": [

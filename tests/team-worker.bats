@@ -920,8 +920,8 @@ TOML
   for role in planner builder reviewer; do
     run_bin -0 team-worker T7 "$role" "$wt1" -- go
     settings=$TEAM_HOME/tasks/T7/settings.$role.proj.json
-    assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command' "$settings")" \
-      "$REPO_ROOT/bin/hooks/lease-fence
+    assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[] | [.command] + .args | join(" ")' "$settings")" \
+      "$REPO_ROOT/bin/team guard fence
 $REPO_ROOT/bin/hooks/command-guard"
     assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Read|Grep|Glob|Bash") | .hooks[].command' "$settings")" \
       "$REPO_ROOT/bin/hooks/session-records-guard"
@@ -937,7 +937,7 @@ $REPO_ROOT/bin/hooks/command-guard"
     # rule beside it.
     assert_equal "$(jq -c '.permissions.deny | map(select(test("file-history|claude-cli-nodejs")))' "$settings")" '[]'
   done
-  [[ -x $REPO_ROOT/bin/hooks/scratch-only-edits && -x $REPO_ROOT/bin/hooks/lease-fence && -x $REPO_ROOT/bin/hooks/command-guard &&
+  [[ -x $REPO_ROOT/bin/hooks/scratch-only-edits && -x $REPO_ROOT/bin/team && -x $REPO_ROOT/bin/hooks/command-guard &&
     -x $REPO_ROOT/bin/hooks/session-records-guard ]]
 }
 
@@ -952,14 +952,14 @@ $REPO_ROOT/bin/hooks/command-guard"
       run_bin -0 team-worker T7 "$role" "$wt1" -- go
     fi
     settings=$(generated settings "$role")
-    expected="lease-fence block 60
+    expected="team guard fence block 60
 command-guard block 10
 session-records-guard block 10"
     case $role in
       planner | reviewer) expected+=$'\nscratch-only-edits block 30' ;;
       ops) expected+=$'\nscratch-only-edits block 30\nops-log block 30' ;;
     esac
-    assert_equal "$(jq -r '.hooks.PreToolUse[].hooks[] | "\(.command | ltrimstr("'"$REPO_ROOT"'/bin/hooks/")) \(.onFailure) \(.timeout)"' "$settings" | sort)" \
+    assert_equal "$(jq -r '.hooks.PreToolUse[].hooks[] | "\(if (.command | endswith("/bin/team")) then [.command | ltrimstr("'"$REPO_ROOT"'/bin/")] + .args | join(" ") else .command | ltrimstr("'"$REPO_ROOT"'/bin/hooks/") end) \(.onFailure) \(.timeout)"' "$settings" | sort)" \
       "$(sort <<<"$expected")"
     # The write hook holds ops to its one file, and planners and reviewers to .scratch/.
     case $role in
@@ -3042,10 +3042,10 @@ assert_prod_write_gated() {
   # do the built-in easel plugin and its chart tool.
   assert_equal "$(jq -c .enabledPlugins "$s")" \
     '{"discord@claude-plugins-official":false,"mongodb-atlas@claude-plugins-official":false,"cc-plugin-plugin-authoring@builtin":false,"cc-plugin-easel@builtin":false}'
-  # The shared hooks come first (lease-fence on Bash, a tool ops lacks, and the session records
+  # The shared hooks come first (team guard fence on Bash, a tool ops lacks, and the session records
   # guard on its reads and on Bash), then the role's own.
   assert_equal "$(jq -r '.hooks.PreToolUse[] | "\(.matcher) \(.hooks[0].command)"' "$s" | sed -n 1,3p)" \
-    "Bash $REPO_ROOT/bin/hooks/lease-fence
+    "Bash $REPO_ROOT/bin/team
 Read|Grep|Glob|Bash $REPO_ROOT/bin/hooks/session-records-guard
 Edit|Write|MultiEdit|NotebookEdit $REPO_ROOT/bin/hooks/scratch-only-edits"
   # The ops log goes to the team home's task directory, which is not this checkout's in a test.

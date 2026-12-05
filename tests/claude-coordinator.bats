@@ -143,8 +143,8 @@ assert_not_launched() {
     "$(jq -c --arg code "$REPO_ROOT" 'walk(if type == "string" then gsub("@TEAM_CODE@"; $code) else . end)' \
       "$REPO_ROOT/coordinator.settings.json")"
   assert_equal "$(jq -r '[.hooks[][].hooks[].command] | .[]' "$settings")" \
-    "\"$REPO_ROOT/bin/hooks/session-digest\""$'\n'"\"$REPO_ROOT/bin/hooks/stop-sweep\""$'\n'"\"$REPO_ROOT/bin/hooks/compact-hold\""$'\n'"\"$REPO_ROOT/bin/hooks/compact-hold\""$'\n'"\"$REPO_ROOT/bin/hooks/compact-hold\""$'\n'"\"$REPO_ROOT/bin/hooks/compact-hold\""$'\n'"\"$REPO_ROOT/bin/hooks/lease-fence\""$'\n'"\"$REPO_ROOT/bin/hooks/lease-fence\" --coordinator"$'\n'"\"$REPO_ROOT/bin/hooks/reply-scan\""
-  [[ -x $REPO_ROOT/bin/hooks/session-digest && -x $REPO_ROOT/bin/hooks/stop-sweep && -x $REPO_ROOT/bin/hooks/compact-hold && -x $REPO_ROOT/bin/hooks/lease-fence &&
+    "\"$REPO_ROOT/bin/hooks/session-digest\""$'\n'"\"$REPO_ROOT/bin/hooks/stop-sweep\""$'\n'"\"$REPO_ROOT/bin/hooks/compact-hold\""$'\n'"\"$REPO_ROOT/bin/hooks/compact-hold\""$'\n'"\"$REPO_ROOT/bin/hooks/compact-hold\""$'\n'"\"$REPO_ROOT/bin/hooks/compact-hold\""$'\n'"\"$REPO_ROOT/bin/team\" guard fence"$'\n'"\"$REPO_ROOT/bin/team\" guard fence --coordinator"$'\n'"\"$REPO_ROOT/bin/hooks/reply-scan\""
+  [[ -x $REPO_ROOT/bin/hooks/session-digest && -x $REPO_ROOT/bin/hooks/stop-sweep && -x $REPO_ROOT/bin/hooks/compact-hold && -x $REPO_ROOT/bin/team &&
     -x $REPO_ROOT/bin/hooks/reply-scan ]]
   # compact-hold holds an auto-compaction, tells the coordinator after a tool call and reminds it
   # on each prompt, with no matcher; its PreCompact entry has no onFailure, so a broken hold lets
@@ -419,10 +419,10 @@ JSON
   for tool in reply react edit_message; do
     assert_equal "$(jq -r --arg tool "mcp__plugin_discord_discord__$tool" '.hooks.PreToolUse[]
       | select(.matcher | split("|") | index($tool)) | .hooks[].command' "$settings")" \
-      "\"$REPO_ROOT/bin/hooks/lease-fence\"$([[ $tool == react ]] || printf '\n"%s"' "$REPO_ROOT/bin/hooks/reply-scan")"
+      "\"$REPO_ROOT/bin/team\" guard fence$([[ $tool == react ]] || printf '\n"%s"' "$REPO_ROOT/bin/hooks/reply-scan")"
   done
   assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command' "$settings")" \
-    "\"$REPO_ROOT/bin/hooks/lease-fence\" --coordinator"
+    "\"$REPO_ROOT/bin/team\" guard fence --coordinator"
   assert_equal "$(jq -r '[.hooks.PreToolUse[].matcher | split("|") | length] | add' "$settings")" 6
   jq -e '.hooks.PreToolUse[].matcher | test("^[A-Za-z0-9_|]+$")' "$settings"
 }

@@ -330,7 +330,7 @@ fn the_report_line_names_the_guard_its_verdict_checks_and_row() {
     assert_eq!(
         pass.report_line().as_deref(),
         Some(
-            "{\"guard\": \"team-guard-fence\", \"verdict\": \"pass\", \"checks\": [\"arguments\", \"input\", \"command\", \"triggers\"], \"at\": null}\n"
+            "{\"guard\": \"team guard fence\", \"verdict\": \"pass\", \"checks\": [\"arguments\", \"input\", \"command\", \"triggers\"], \"at\": null}\n"
         )
     );
     let mut records = holder("laptop");
@@ -339,7 +339,7 @@ fn the_report_line_names_the_guard_its_verdict_checks_and_row() {
     assert_eq!(
         refused.report_line().as_deref(),
         Some(
-            "{\"guard\": \"team-guard-fence\", \"verdict\": \"refused\", \"checks\": [\"arguments\", \"input\", \"lease\"], \"at\": \"lease:post\"}\n"
+            "{\"guard\": \"team guard fence\", \"verdict\": \"refused\", \"checks\": [\"arguments\", \"input\", \"lease\"], \"at\": \"lease:post\"}\n"
         )
     );
 }
@@ -358,7 +358,7 @@ fn a_wrong_argument_refuses_at_arguments_with_the_usage() {
     assert_eq!(
         outcome.report_line().as_deref(),
         Some(
-            "{\"guard\": \"team-guard-fence\", \"verdict\": \"undecided\", \"checks\": [\"arguments\"], \"at\": \"arguments\"}\n"
+            "{\"guard\": \"team guard fence\", \"verdict\": \"undecided\", \"checks\": [\"arguments\"], \"at\": \"arguments\"}\n"
         )
     );
 }

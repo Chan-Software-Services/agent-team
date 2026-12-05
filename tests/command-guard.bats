@@ -113,9 +113,10 @@ passes_topic_guards() {
   done
 }
 
-@test "the worker settings run command-guard beside lease-fence on Bash, and hold none of the rules it replaces" {
-  assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command' "$REPO_ROOT/settings/worker.json")" \
-    "@TEAM_CODE@/bin/hooks/lease-fence
+@test "the worker settings run command-guard beside team guard fence on Bash, and hold none of the rules it replaces" {
+  assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[] | [.command] + .args | join(" ")' \
+    "$REPO_ROOT/settings/worker.json")" \
+    "@TEAM_CODE@/bin/team guard fence
 @TEAM_CODE@/bin/hooks/command-guard"
   assert_equal "$(jq -c '[.permissions.deny[] | select(test("team-worker|team-load-check|AGENT_TEAM_|ui-capture|--steal|/bin/team-"))]' \
     "$REPO_ROOT/settings/worker.json")" '[]'

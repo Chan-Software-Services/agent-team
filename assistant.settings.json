@@ -387,7 +387,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"@TEAM_CODE@/bin/hooks/lease-fence\" --assistant",
+            "command": "\"@TEAM_CODE@/bin/team\" guard fence --assistant",
             "onFailure": "block",
             "timeout": 60
           },
@@ -404,7 +404,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"@TEAM_CODE@/bin/hooks/lease-fence\" --assistant",
+            "command": "\"@TEAM_CODE@/bin/team\" guard fence --assistant",
             "onFailure": "block",
             "timeout": 60
           },

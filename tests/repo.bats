@@ -581,7 +581,8 @@ probe_denies() {
   ((n >= 3))
 }
 
-# A hook attempt stands for the hook under bin/hooks/ whose file holds its marker.
+# A hook attempt stands for the hook under bin/hooks/ whose file holds its marker. A hook that is a
+# command of bin/team (team guard fence) is named by its words, and has a reason it has no attempt.
 @test "every PreToolUse hook of the probed roles' settings has an attempt for each role that loads it, or a reason it has none" {
   local file role hook hooks roles markers marker found probe=$REPO_ROOT/bin/lib/probe.json missing=() listed=()
   for file in "${PROBE_SETTINGS[@]}"; do
@@ -590,16 +591,22 @@ probe_denies() {
       assistant.settings.json) roles=(assistant) ;;
       *) roles=("$(basename "$file" .json)") ;;
     esac
-    # A command's first word, the quotes around a path dropped.
-    hooks=$(jq -r '.hooks.PreToolUse // [] | .[].hooks[].command | ltrimstr("\"") | split(" ")[0] | rtrimstr("\"")' "$REPO_ROOT/$file")
+    # A command's words, its args after them, the quotes around a path dropped: bin/team's command
+    # is named by its first three words, any other by its first, which is a hook of bin/hooks/.
+    hooks=$(jq -r '.hooks.PreToolUse // [] | .[].hooks[]
+      | (.command | sub("^\"(?<p>[^\"]*)\""; "\(.p)") | split(" ")) + (.args // [])
+      | if .[0] == "@TEAM_CODE@/bin/team" then "team \(.[1]) \(.[2])" else .[0] end' "$REPO_ROOT/$file")
     while IFS= read -r hook; do
       [[ -n $hook ]] || continue
-      [[ $hook == @TEAM_CODE@/bin/hooks/* ]] || { missing+=("$file: $hook is not a hook of bin/hooks/"); continue; }
-      hook=${hook#@TEAM_CODE@/bin/hooks/}
+      if [[ $hook != "team "* ]]; then
+        [[ $hook == @TEAM_CODE@/bin/hooks/* ]] || { missing+=("$file: $hook is not a hook of bin/hooks/ or a command of bin/team"); continue; }
+        hook=${hook#@TEAM_CODE@/bin/hooks/}
+      fi
       listed+=("$hook")
       jq -e --arg hook "$hook" 'any(.hooks[]; .hook == $hook)' "$probe" >/dev/null ||
         { missing+=("$hook is not in the data file's hooks"); continue; }
       ! jq -e --arg hook "$hook" 'any(.hooks[]; .hook == $hook and .unprobed != null)' "$probe" >/dev/null || continue
+      [[ $hook != "team "* ]] || { missing+=("$hook is a command of bin/team with no reason it has no attempt"); continue; }
       for role in "${roles[@]}"; do
         markers=$(jq -r --arg role "$role" '.attempts[] | select(.expect == "hook" and any(.roles[]; . == $role)) | .marker' "$probe")
         found=''
@@ -1490,17 +1497,18 @@ pretooluse_problems() {
   assert_equal "$(cd "$REPO_ROOT" && pretooluse_problems "${files[@]}")" ""
   # Each of the guards, at its timeout, and the gate's command-guard, which names the code
   # checkout by $HOME, since no-mistakes fills in no @TEAM_CODE@.
-  assert_equal "$(cd "$REPO_ROOT" && jq -r '.hooks.PreToolUse // [] | .[].hooks[] | "\(.command | sub("^\"?@TEAM_CODE@/bin/hooks/"; "") | gsub("\""; "")) \(.timeout)"' "${files[@]}" | LC_ALL=C sort -u)" \
+  assert_equal "$(cd "$REPO_ROOT" && jq -r '.hooks.PreToolUse // [] | .[].hooks[]
+    | "\(.command | sub("^\"?@TEAM_CODE@/bin/(hooks/)?"; "") | gsub("\""; ""))\(if (.command | test("bin/team\"?$")) then .args // [] | map(" " + .) | join("") else "" end) \(.timeout)"' "${files[@]}" | LC_ALL=C sort -u)" \
     "\$HOME/agent-team/bin/hooks/command-guard 10
 assistant-discord-guard 30
 command-guard 10
-lease-fence --assistant 60
-lease-fence --coordinator 60
-lease-fence 60
 ops-log 30
 reply-scan 30
 scratch-only-edits 30
-session-records-guard 10"
+session-records-guard 10
+team guard fence --assistant 60
+team guard fence --coordinator 60
+team guard fence 60"
   # The check names the file and the hook of each entry left open.
   jq -n '{hooks: {PreToolUse: [{matcher: "Bash", hooks: [
       {type: "command", command: "a-guard", timeout: 10},
@@ -1516,15 +1524,15 @@ $bad: c-guard: timeout is 121, not a whole number of seconds from 1 to 120"
 # The assistant's guards (T328): on each of the Discord plugin's five tools, its own lease fence
 # and the Discord guard that keeps it in #assistant; on Bash, its own lease fence and the worker
 # guard; on reply and edit_message, the outbound content scan. Each named hook is an executable of
-# bin/hooks/.
-@test "the assistant's settings run lease-fence --assistant and assistant-discord-guard on every Discord tool, lease-fence --assistant and command-guard on Bash, and reply-scan on reply and edit_message" {
+# bin/hooks/, but the lease fence, which is bin/team's team guard fence.
+@test "the assistant's settings run team guard fence --assistant and assistant-discord-guard on every Discord tool, team guard fence --assistant and command-guard on Bash, and reply-scan on reply and edit_message" {
   assert_equal "$(jq -c '.hooks.PreToolUse | map({matcher: (.matcher | split("|") | sort),
-      hooks: [.hooks[] | .command | sub("^\"@TEAM_CODE@/bin/hooks/"; "") | sub("\""; "")]})' "$REPO_ROOT/assistant.settings.json")" \
+      hooks: [.hooks[] | .command | sub("^\"@TEAM_CODE@/bin/(hooks/)?"; "") | sub("\""; "")]})' "$REPO_ROOT/assistant.settings.json")" \
     "$(jq -cn '[{matcher: ["reply", "react", "edit_message", "fetch_messages", "download_attachment"]
-        | map("mcp__plugin_discord_discord__" + .) | sort, hooks: ["lease-fence --assistant", "assistant-discord-guard"]},
-      {matcher: ["Bash"], hooks: ["lease-fence --assistant", "command-guard"]},
+        | map("mcp__plugin_discord_discord__" + .) | sort, hooks: ["team guard fence --assistant", "assistant-discord-guard"]},
+      {matcher: ["Bash"], hooks: ["team guard fence --assistant", "command-guard"]},
       {matcher: ["reply", "edit_message"] | map("mcp__plugin_discord_discord__" + .) | sort, hooks: ["reply-scan"]}]')"
-  [[ -x $REPO_ROOT/bin/hooks/assistant-discord-guard && -x $REPO_ROOT/bin/hooks/lease-fence && -x $REPO_ROOT/bin/hooks/command-guard &&
+  [[ -x $REPO_ROOT/bin/hooks/assistant-discord-guard && -x $REPO_ROOT/bin/team && -x $REPO_ROOT/bin/hooks/command-guard &&
     -x $REPO_ROOT/bin/hooks/reply-scan ]]
 }
 

@@ -78,7 +78,7 @@ enum Group {
 enum GuardCommand {
     #[command(
         about = "Keep a machine that lost the lease from acting: exit 2 blocks the tool call",
-        after_long_help = "Reads the hook's JSON on stdin and, for a Bash call that may run gh, a push or a team- script, the classes python3 -I $TEAM_LIB/fence_rules.py gives within 10 seconds.\nDecides from this machine's records alone: fenced, lease.json, offline and probe.json under ~/.local/state/agent-team; a probe older than 180 seconds, missing or unreadable cannot decide.\nWrites nothing on a pass; a refusal or a guard that cannot decide says \"Blocked: <why>\" and the line \"team guard fence checks: ...\" on stderr and exits 2.\nAppends one JSON line to the file TEAM_GUARD_REPORT names, on every run with checks."
+        after_long_help = "Reads the hook's JSON on stdin and, for a Bash call that may run gh, a push or a team- script, the classes python3 -I $TEAM_LIB/fence_rules.py gives within 10 seconds.\nChecks: arguments, input, command, triggers, classes, lease, fence, offline, in the order they can run; a refusal stops at lease:post, lease:answer, lease:wait, lease:archive, lease:push, fence:push, offline:push, offline:gh, offline:ci-wait or offline:wait.\nDecides from this machine's records alone: fenced, lease.json, offline and probe.json under ~/.local/state/agent-team; a probe older than 180 seconds, missing or unreadable cannot decide.\nWrites nothing on a pass; a refusal or a guard that cannot decide says \"Blocked: <why>\" and the line \"team guard fence checks: ...\" on stderr and exits 2.\nAppends one JSON line to the file TEAM_GUARD_REPORT names, on every run with checks."
     )]
     Fence {
         #[arg(

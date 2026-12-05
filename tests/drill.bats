@@ -161,10 +161,10 @@ resume_by_stealing() {
   TEAM_LEASE_TTY=$tty on_machine laptop run_bin -0 --separate-stderr team-resume --steal
 }
 
-# home-pc's lease-fence hook on a call to <tool> with <input> (JSON), as Claude Code sends it:
+# home-pc's team guard fence hook on a call to <tool> with <input> (JSON), as Claude Code sends it:
 # fence_hook <status> <tool> <input>
 fence_hook() {
-  run_bin "$1" --separate-stderr hooks/lease-fence <<<"$(jq -cn --arg tool "$2" --argjson input "$3" \
+  run_bin "$1" --separate-stderr team guard fence <<<"$(jq -cn --arg tool "$2" --argjson input "$3" \
     '{hook_event_name: "PreToolUse", cwd: env.HOME, tool_name: $tool, tool_input: $input}')"
 }
 

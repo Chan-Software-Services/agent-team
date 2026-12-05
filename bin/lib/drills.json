@@ -45,7 +45,7 @@
         "bin/team-open",
         "bin/team-checkpoint",
         "bin/team-timers",
-        "bin/hooks/lease-fence",
+        "crates/team-guard/",
         "bin/lib/doctor.d/220-lease.sh",
         "bin/lib/doctor.d/230-salvage.sh"
       ]
