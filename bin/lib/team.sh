@@ -919,8 +919,8 @@ offline_since() {
 # 13:05); the team is holding: commit locally, write handoff.md, send T<n> PAUSED offline, and
 # wait.", or with assistant its own tail, "...: keep talking with Daniel, and touch no GitHub (no
 # gh, gh-axi or git push) until your Bash calls stop being held."; fail when it does not hold.
-# The lease-fence hook, team-thread wait, team-ci-wait and the assistant's digest give it:
-# offline_hold [assistant]
+# team-thread wait, team-ci-wait and the assistant's digest give it, and team guard fence (its
+# words in crates/team-model) blocks with the same: offline_hold [assistant]
 offline_hold() {
   local since what="commit locally, write handoff.md, send T<n> PAUSED offline, and wait."
   since=$(offline_since) || return 1
@@ -939,26 +939,20 @@ offline_hold() {
 # {"checked_at": "<UTC time>", "reachable": true, "tip": "<commit>", "lease": {...}}); a machine
 # with no name or no origin, no reading from team lease status, an unreachable origin, a lease
 # commit whose lease.json teamd could not read, a lease it cannot judge, or a lease record it cannot
-# read while origin names this machine, passes the lease part, since the heartbeat owns offline. It
-# also sets LEASE_REFUSAL to what it prints (empty when it may), and LEASE_UNREAD to 1, with
-# LEASE_UNREAD_WHY the cause ("origin did not answer"), when it passed because it could not read the
-# lease, else to 0, for a caller that runs it outside a substitution: the lease-fence hook, which
-# refuses then, a guard that cannot decide. A reachable origin with no lease branch reads as
-# released, which is no cause. The lease-fence hook and team-post call it: lease_refusal <does>
+# read while origin names this machine, passes the lease part, since the heartbeat owns offline;
+# in a session, team guard fence refuses the call then, a guard that cannot decide. A reachable
+# origin with no lease branch reads as released, which is no cause. team-post, team-answer and
+# the others that act for the holder call it: lease_refusal <does>
 lease_refusal() {
-  local machine named=1
-  LEASE_REFUSAL='' LEASE_UNREAD=0 LEASE_UNREAD_WHY=''
+  local machine named=1 why
   machine=$(machine_name 2>/dev/null) || machine="this machine" named=0
-  if LEASE_REFUSAL=$(fence_reason); then
-    LEASE_REFUSAL="$machine is $LEASE_REFUSAL: a fenced machine $1"
+  if why=$(fence_reason); then
+    printf '%s\n' "$machine is $why: a fenced machine $1"
   elif ((named)) && lease_lost "$machine"; then
-    LEASE_REFUSAL="$LEASE_LOST: a machine that lost the lease $1"
+    printf '%s\n' "$LEASE_LOST: a machine that lost the lease $1"
   else
-    ((named)) || LEASE_UNREAD=1 LEASE_UNREAD_WHY="this machine has no team name"
-    LEASE_REFUSAL=''
     return 1
   fi
-  printf '%s\n' "$LEASE_REFUSAL"
 }
 
 # Print why this session may not <does>, which is the coordinator's, or fail when it may: a worker session (its
@@ -1057,84 +1051,48 @@ toolkit_refusal() {
 }
 
 # Set LEASE_LOST to why <machine> no longer holds the lease on origin, or fail when it does or
-# cannot tell (lease_refusal's lease part), setting LEASE_UNREAD to 1 and LEASE_UNREAD_WHY to the
-# cause when it cannot: no origin remote, no reading of origin from team lease status (lease_origin_tip),
-# origin unreachable now or at the probe of the last minute, a lease commit whose lease.json teamd
-# could not read, a lease it cannot judge, or, when origin's lease names this machine, a lease record
-# of this machine's that exists but cannot be read as an object. Origin's tip equal to this
-# machine's recorded commit (held), a reachable origin with no lease branch (released, at epoch 0)
-# and no lease record at all (the holder origin names decides) are readings, not causes:
-# lease_lost <machine>
-# shellcheck disable=SC2034 # LEASE_UNREAD and LEASE_UNREAD_WHY are read by lease_refusal's callers
+# cannot tell (lease_refusal's lease part): it cannot when there is no origin remote, no reading of
+# origin from team lease status (lease_origin_tip), origin unreachable now or at the probe of the
+# last minute, a lease commit whose lease.json teamd could not read, a lease it cannot judge, or,
+# when origin's lease names this machine, a lease record of this machine's that exists but cannot
+# be read as an object. Origin's tip equal to this machine's recorded commit (held), a reachable
+# origin with no lease branch (released, at epoch 0) and no lease record at all (the holder origin
+# names decides) are readings too: lease_lost <machine>
 lease_lost() {
-  local state=$HOME/.local/state/agent-team tip record checked
-  local record_unread=0
-  LEASE_LOST='' LEASE_UNREAD=0 LEASE_UNREAD_WHY=''
-  if ! git -C "$TEAM_HOME" remote get-url origin >/dev/null 2>&1; then
-    LEASE_UNREAD=1 LEASE_UNREAD_WHY="the team home has no origin remote"
-    return 1
-  fi
-  if ! lease_origin_tip "$state/probe.json"; then
-    LEASE_UNREAD=1 LEASE_UNREAD_WHY="origin did not answer"
-    if [[ -n $LEASE_PROBE_WHY ]]; then
-      LEASE_UNREAD_WHY="team lease status read no lease: $LEASE_PROBE_WHY"
-    elif ! ((LEASE_PROBED)); then
-      checked=$(jq -r '.checked_at // empty' "$state/probe.json" 2>/dev/null) || checked=''
-      LEASE_UNREAD_WHY="origin did not answer its probe${checked:+ at $checked}, which is asked again at most once a minute"
-    fi
-    return 1
-  fi
+  local state=$HOME/.local/state/agent-team tip record
+  LEASE_LOST=''
+  git -C "$TEAM_HOME" remote get-url origin >/dev/null 2>&1 || return 1
+  lease_origin_tip "$state/probe.json" || return 1
   tip=$LEASE_TIP
   [[ -n $tip ]] || return 1
   # No record is a reading (the holder origin names decides); one that cannot be read as an object
-  # leaves only another holder to judge, and is the cause when origin names this machine.
+  # leaves only another holder to judge.
   record='{}'
   if [[ -e $state/lease.json ]] && ! record=$(jq -ce 'select(type == "object")' "$state/lease.json" 2>/dev/null); then
-    record='{}' record_unread=1
+    record='{}'
   fi
   [[ $tip != "$(jq -r '.commit // empty' <<<"$record")" ]] || return 1
-  if [[ -z $LEASE_ORIGIN ]]; then
-    LEASE_UNREAD=1 LEASE_UNREAD_WHY="origin's lease commit ${tip:0:12} holds no lease.json it can read"
-    return 1
-  fi
+  [[ -n $LEASE_ORIGIN ]] || return 1
   # jq -e exits 4 when it prints nothing, the lease still held; any other failure is no reading.
-  local judged=0
   LEASE_LOST=$(jq -er --arg machine "$1" --argjson record "$record" '
     select(.holder != $machine or ($record.holder == $machine and .epoch > $record.epoch))
     | "\($machine) no longer holds the lease: origin names \(.holder) (\(.state), epoch \(.epoch))"' \
-    <<<"$LEASE_ORIGIN" 2>/dev/null) || judged=$?
-  ((judged != 0)) || return 0
-  if ((judged != 4)); then
-    LEASE_UNREAD=1 LEASE_UNREAD_WHY="origin's lease commit ${tip:0:12} could not be judged (jq exited $judged)"
-  elif ((record_unread)); then
-    LEASE_UNREAD=1 LEASE_UNREAD_WHY="this machine's lease record $state/lease.json could not be read"
-  fi
-  return 1
+    <<<"$LEASE_ORIGIN" 2>/dev/null)
 }
 
 # Set LEASE_TIP to the tip of origin's lease branch (empty when there is none) and LEASE_ORIGIN to
 # the lease it holds (one line of JSON, empty when teamd could not read it), from the probe file
 # <probe> (teamd's, {"checked_at", "reachable", "tip", "lease"}) when it is at most a minute old,
-# else after asking origin by team lease status, which writes it; LEASE_PROBED is 1 when this call
-# asked. Fails when origin was unreachable, or when team lease status left no probe of this minute
-# (no current team binary, no teamd serving the home), with LEASE_PROBE_WHY its first line on stderr:
-# lease_origin_tip <probe>
+# else after asking origin by team lease status, which writes it. Fails when origin was
+# unreachable, or when team lease status left no probe of this minute (no current team binary, no
+# teamd serving the home): lease_origin_tip <probe>
 lease_origin_tip() {
-  local cli why
-  LEASE_PROBED=0 LEASE_PROBE_WHY='' LEASE_TIP='' LEASE_ORIGIN=''
+  local cli
+  LEASE_TIP='' LEASE_ORIGIN=''
   if ! jq -e 'now - (.checked_at | fromdateiso8601) < 60' "$1" >/dev/null 2>&1; then
-    LEASE_PROBED=1
-    if ! why=$(team_cli_path 1 2>&1); then
-      LEASE_PROBE_WHY=${why%%$'\n'*}
-      return 1
-    fi
-    cli=$why
-    why=$(TEAM_HOME=$TEAM_HOME bounded "${NET_TIMEOUT:-60}" "$cli" lease status --json 2>&1 >/dev/null </dev/null) || true
-    if ! jq -e 'now - (.checked_at | fromdateiso8601) < 60' "$1" >/dev/null 2>&1; then
-      LEASE_PROBE_WHY=${why%%$'\n'*}
-      LEASE_PROBE_WHY=${LEASE_PROBE_WHY:-it wrote no probe to $1}
-      return 1
-    fi
+    cli=$(team_cli_path 1 2>/dev/null) || return 1
+    TEAM_HOME=$TEAM_HOME bounded "${NET_TIMEOUT:-60}" "$cli" lease status --json >/dev/null 2>&1 </dev/null || true
+    jq -e 'now - (.checked_at | fromdateiso8601) < 60' "$1" >/dev/null 2>&1 || return 1
   fi
   LEASE_TIP=$(jq -er 'select(.reachable == true) | .tip // ""' "$1") || return 1
   LEASE_ORIGIN=$(jq -c '.lease | objects' "$1" 2>/dev/null) || LEASE_ORIGIN=''

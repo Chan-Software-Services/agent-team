@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""lease-fence's reader: which of the commands the fence holds a Bash call runs.
+"""team guard fence's reader: which of the commands the fence holds a Bash call runs.
 
 Usage: python3 -I fence_rules.py   (the hook's input JSON on stdin)
 
-bin/hooks/lease-fence runs this file once per Bash call it does not pass at once, and decides by
-the lines it prints: one class per line, each once, in CLASSES' order, for each class of command
-the call runs, and nothing when it runs none. It reads tool_input.command from the hook's input
+team guard fence (crates/team-guard) runs this file once per Bash call it does not pass at once,
+and decides by the lines it prints: one class per line, each once, in CLASSES' order, for each
+class of command the call runs, and nothing when it runs none. It reads tool_input.command from the hook's input
 and walks each simple command the call runs, as command_text.call_commands yields them, the walk
 bin/lib/command_rules.py reads for command-guard: past the wrappers (env, command, nohup, time,
 timeout, xargs and the rest), into the strings a shell's -c, eval and find -exec run, what is
