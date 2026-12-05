@@ -62,6 +62,7 @@ pub enum Done {
 pub struct Shown {
     pub view: LeaseView,
     pub unconfirmed: Option<Error>,
+    pub fenced_now: Option<String>,
 }
 
 enum Read {
@@ -115,17 +116,24 @@ impl<'a> Leases<'a> {
             ),
         };
         let mut seen = self.seen(lease)?;
+        let mut fenced_now = None;
         if unconfirmed.is_none()
             && seen.fenced.is_none()
             && seen.lost()
-            && let Outcome::Fence { fenced, .. } = model::fence_of(&seen)
+            && let Outcome::Fence { fenced, seen: held } = model::fence_of(&seen)
         {
-            self.fence(&fenced)?;
+            let fence = Error::refused(Reason::LeaseLostFenced {
+                machine: self.place.machine.clone(),
+                seen: held,
+                outcome: self.fence(&fenced)?,
+            });
+            fenced_now = Some(fence.to_string());
             seen.fenced = Some(fenced);
         }
         Ok(Shown {
             view: LeaseView::of(&seen, offline.as_ref(), unconfirmed.is_none()),
             unconfirmed,
+            fenced_now,
         })
     }
 

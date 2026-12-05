@@ -129,8 +129,8 @@
 #                     otherwise clears the flag too, both closing the notice and posting nothing.
 #              lease  team lease status; on the holder, team lease renew once the last renewal is
 #                     15 minutes old (less a minute for the timer's slack); on a machine that lost
-#                     the lease, team lease renew at once, which fences it (stops its team
-#                     sessions and disables this heartbeat); otherwise nothing.
+#                     the lease, the status itself fences it (stops its team sessions and disables
+#                     this heartbeat) and its fence line is logged; otherwise nothing.
 #              checkpoint  On the holder, right after the lease or back step, so no slower step
 #                     widens the window of records not yet on origin: team-checkpoint, which
 #                     makes one once the last is 5 minutes old (less the same minute), so each run
@@ -1307,10 +1307,11 @@ alerts_step() {
   done < <(jq -c '.actions[]' <<<"$plan")
 }
 
-# The lease step: renew on the holder once the last renewal is RENEW_MINUTES old, and at once on
-# a machine that lost the lease, which renew fences.
+# The lease step: renew on the holder once the last renewal is RENEW_MINUTES old. A status that
+# reads the lease lost fences this machine itself and answers the fence as fenced_now, logged here;
+# a lost reading without one finds the machine fenced already, so nothing renews to fence it again.
 lease_step() {
-  local desc rc=0 holder epoch age
+  local desc rc=0 holder epoch age fenced_now
   desc=$(team team lease status --json 2>"$err") || rc=$?
   case $rc in
     0) ;;
@@ -1326,8 +1327,11 @@ lease_step() {
       ;;
   esac
   read -r holder epoch < <(jq -r '"\(.holder // "-") \(.epoch)"' <<<"$desc")
-  if jq -e '.lost' <<<"$desc" >/dev/null; then
-    renew
+  fenced_now=$(jq -r '.fenced_now // empty' <<<"$desc")
+  if [[ -n $fenced_now ]]; then
+    log lease "$fenced_now"
+  elif jq -e '.lost' <<<"$desc" >/dev/null; then
+    log lease "$holder holds the lease (epoch $epoch); $machine is $(fence_reason || echo fenced)"
   elif jq -e '.state == "released"' <<<"$desc" >/dev/null; then
     log lease "the lease is released (epoch $epoch); nothing to do"
     step_ok lease

@@ -95,6 +95,7 @@ fn lease() -> LeaseStatus {
         fenced: None,
         offline_since: None,
         confirmed: true,
+        fenced_now: None,
     }
 }
 
@@ -114,6 +115,7 @@ lost: false
 fenced: none
 offline_since: none
 confirmed: true
+fenced_now: none
 ";
 
 fn answer(outcome: LeaseOutcome, text: &str, holder: Option<&str>) -> (u16, String) {
@@ -306,7 +308,8 @@ fn status_with_no_teamd_prints_the_local_lease_marked_unconfirmed_and_exits_75()
         "{stdout}"
     );
     assert!(
-        stdout.contains("\nmine: false\n") && stdout.ends_with("\nconfirmed: false\n"),
+        stdout.contains("\nmine: false\n")
+            && stdout.ends_with("\nconfirmed: false\nfenced_now: none\n"),
         "{stdout}"
     );
     assert_eq!(

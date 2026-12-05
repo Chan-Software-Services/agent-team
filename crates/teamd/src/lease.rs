@@ -184,7 +184,10 @@ fn steal_holder(prompt: &str) -> Option<String> {
 
 fn status_answer(shown: &Shown) -> LeaseStatusAnswer {
     LeaseStatusAnswer {
-        lease: LeaseStatus::of(&shown.view),
+        lease: LeaseStatus {
+            fenced_now: shown.fenced_now.clone(),
+            ..LeaseStatus::of(&shown.view)
+        },
         unconfirmed: shown
             .unconfirmed
             .as_ref()

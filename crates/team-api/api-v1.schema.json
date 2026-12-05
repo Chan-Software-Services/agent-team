@@ -463,6 +463,13 @@
         },
         "confirmed": {
           "type": "boolean"
+        },
+        "fenced_now": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         }
       },
       "required": [

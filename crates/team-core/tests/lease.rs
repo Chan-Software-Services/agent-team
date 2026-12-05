@@ -1372,7 +1372,7 @@ fn status_reads_origin_and_shows_the_lease_as_confirmed() {
     let world = World::new();
     world.mine(&held(MACHINE, 2, FRESH));
     let shown = world.leases().status().expect("shown");
-    assert_eq!(shown.unconfirmed, None);
+    assert_eq!((shown.unconfirmed, shown.fenced_now), (None, None));
     assert_eq!(
         (shown.view.confirmed, shown.view.mine, shown.view.lost),
         (true, true, false)
@@ -1390,6 +1390,15 @@ fn status_that_reads_the_lease_lost_fences_this_machine_and_shows_it_fenced() {
         (shown.view.lost, shown.view.fenced.as_deref()),
         (true, Some(NOW))
     );
+    let fence = shown.fenced_now.expect("the fence it made");
+    assert!(
+        fence.starts_with("home-pc no longer holds the lease: laptop holds it (epoch 3); fenced home-pc: stopped coordinator (c1)"),
+        "{fence}"
+    );
+    assert!(
+        fence.ends_with("; team lease take clears the fence"),
+        "{fence}"
+    );
     assert!(world.fenced());
     assert!(world.live().is_empty());
     assert_eq!(world.tip("lease"), tip);
@@ -1400,7 +1409,10 @@ fn status_that_reads_the_lease_lost_fences_this_machine_and_shows_it_fenced() {
     assert_eq!(world.logged(), disabled);
     world.clock.advance(Duration::from_secs(60));
     let again = world.leases().status().expect("shown");
-    assert_eq!(again.view.fenced.as_deref(), Some(NOW));
+    assert_eq!(
+        (again.view.fenced.as_deref(), again.fenced_now),
+        (Some(NOW), None)
+    );
     assert_eq!(world.logged(), disabled);
 }
 

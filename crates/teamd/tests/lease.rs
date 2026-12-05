@@ -442,7 +442,27 @@ fn status_answers_the_lease_on_origin_as_seen_from_this_machine() {
         ),
         (Some("laptop"), 3, LeaseState::Held, false, true)
     );
-    assert_eq!(status.unconfirmed, None);
+    assert_eq!((status.unconfirmed, lease.fenced_now), (None, None));
+}
+
+#[test]
+fn a_status_that_fences_answers_the_fence_line_once() {
+    let teamd = Teamd::start();
+    teamd.mine(&held(MACHINE, 2, FRESH));
+    teamd.origin(&held("laptop", 3, FRESH));
+    let client = teamd.client();
+    let lease = client.lease_status().expect("the status").lease;
+    let fence = lease.fenced_now.expect("the fence line");
+    assert!(
+        fence.starts_with(
+            "home-pc no longer holds the lease: laptop holds it (epoch 3); fenced home-pc: "
+        ),
+        "{fence}"
+    );
+    assert!(lease.fenced.is_some());
+    assert!(teamd.platform.state_dir().join("fenced").exists());
+    let again = client.lease_status().expect("the status").lease;
+    assert_eq!((again.fenced.is_some(), again.fenced_now), (true, None));
 }
 
 #[test]

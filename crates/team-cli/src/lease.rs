@@ -334,6 +334,7 @@ mod tests {
             fenced: None,
             offline_since: None,
             confirmed: true,
+            fenced_now: None,
         }
     }
 
@@ -364,6 +365,7 @@ lost: false
 fenced: none
 offline_since: none
 confirmed: true
+fenced_now: none
 "
         );
     }
@@ -375,7 +377,10 @@ confirmed: true
             text.starts_with("{\n  \"holder\": \"mac\",\n  \"epoch\": 5,\n"),
             "{text}"
         );
-        assert!(text.ends_with("  \"confirmed\": true\n}\n"), "{text}");
+        assert!(
+            text.ends_with("  \"confirmed\": true,\n  \"fenced_now\": null\n}\n"),
+            "{text}"
+        );
         assert_eq!(
             serde_json::from_str::<LeaseStatus>(&text).expect("a lease"),
             lease()

@@ -266,7 +266,7 @@ checkout_state() {
   team_lease -0 status --json
   jq -e '. == {holder: null, epoch: 0, state: "released", taken_at: null, renewed_at: null,
     ttl_minutes: 60, stolen_from: null, anchor: null, stale: false, age_minutes: null, mine: false,
-    lost: false, fenced: null, offline_since: null, confirmed: true}' <<<"$output"
+    lost: false, fenced: null, offline_since: null, confirmed: true, fenced_now: null}' <<<"$output"
   team_lease -1 --separate-stderr check
   assert_contains "$stderr" "the lease is released"
 
@@ -277,7 +277,7 @@ checkout_state() {
   team_lease -0 status --json
   jq -e '(keys | sort) == (["holder", "epoch", "state", "taken_at", "renewed_at", "ttl_minutes",
       "stolen_from", "anchor", "stale", "age_minutes", "mine", "lost", "fenced", "offline_since",
-      "confirmed"] | sort)
+      "confirmed", "fenced_now"] | sort)
     and .holder == "home-pc" and .epoch == 1 and .state == "held" and .stale == true
     and .age_minutes == 61 and .mine == true and .lost == false and .fenced == null and .offline_since == null
     and .confirmed == true' <<<"$output"

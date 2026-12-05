@@ -15,6 +15,7 @@ Between those readings a machine that had lost the lease could still append, pos
 So `team-model` decides one way for every reading: a decision that ends in no write, whose reading finds the lease held by another machine, gives the fence.
 A steal's prompt and an `--accept-ledger` prompt on such a reading fence too, and still show the prompt, so the holder's name Daniel types at a steal's prompt, on their own terminal, still writes the lease and clears the fence.
 `team-core`'s lease module runs every verb but status, `check` and the watch included, through one read and decide loop that writes the fence when the model gives it, and status, which decides nothing, writes the same fence when a confirmed reading finds the lease lost.
+It answers that fence's line as `fenced_now` in the reading that wrote it, so `team-timers` logs the line rather than renewing, which would fence the machine a second time.
 `teamd`'s lease watch reads origin's lease at once and then every minute, so a machine that lost the lease while idle is fenced within a minute.
 
 ## Consequences

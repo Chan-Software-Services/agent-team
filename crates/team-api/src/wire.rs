@@ -119,6 +119,8 @@ pub struct LeaseStatus {
     pub fenced: Option<String>,
     pub offline_since: Option<String>,
     pub confirmed: bool,
+    #[serde(default)]
+    pub fenced_now: Option<String>,
 }
 
 impl LeaseStatus {
@@ -147,6 +149,7 @@ impl LeaseStatus {
             fenced: view.fenced.clone(),
             offline_since: view.offline_since.clone(),
             confirmed: view.confirmed,
+            fenced_now: None,
         }
     }
 }
