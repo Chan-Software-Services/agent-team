@@ -1021,13 +1021,18 @@ def holds_built($launch; $built):
   ($launch.ticket | type) == "string" and ($launch.ticket | IN($built[]))
     and all(.[]; .event != "launch" or .ticket != $launch.ticket);
 
+# Whether a live session (an entry of claude agents --json) has a dialog open, a permission
+# prompt say: its state is blocked, and its status is waiting or it names a waitingFor. Nothing
+# its task waits on answers one, so the sweep finds it whatever parks the task (dialog_findings).
+def dialog_open: .state == "blocked" and (.status == "waiting" or .waitingFor != null);
+
 # Whether a live session (an entry of claude agents --json) waits for input, given whether its
 # launch's builder is done with its work ($done: delivered's, superseded's or holds_built's): its state is
-# blocked, but for such a builder with no dialog open (its status idle, no waitingFor), since
-# Claude Code also calls a session blocked when its last turn's summary says it waits on
-# someone, as a builder's does after its PR ("awaiting the merge word"), and nobody answers a
-# builder whose worktree a later one has taken. The sweep's waiting-input (task_findings) and
-# the launcher's stop of finished sessions (launch_states) both read it, so they cannot differ.
+# blocked, but for such a builder idle with no waitingFor, since Claude Code also calls a session
+# blocked when its last turn's summary says it waits on someone, as a builder's does after its PR
+# ("awaiting the merge word"), and nobody answers a builder whose worktree a later one has taken.
+# The sweep's waiting-input (task_findings) and the launcher's stop of finished sessions
+# (launch_states) both read it, so they cannot differ.
 def waits_for_input($done):
   .state == "blocked" and ((.status == "idle" and .waitingFor == null and $done) | not);
 
@@ -2147,6 +2152,8 @@ def waiting_on:
 # until it is on the task branch), with no stowed after that ticket-done and no park of its ticket
 # standing. A denied is no report (the worker went past the denial), nor is a walk-note
 # (Daniel spoke, the worker did not), so these findings read the events without them.
+# dialog_findings reads it for a parked task or one due a merge too, over its sessions with a
+# dialog open alone.
 def task_findings($sessions; $activity):
   .[0].task as $task
   | map(select(.event | IN("denied", "walk-note") | not))
@@ -2204,8 +2211,15 @@ def task_findings($sessions; $activity):
     else empty end,
     ($live[]
       | if .prompted then
-          finding($task; "waiting-input"; .short; .name; "\(.name) \(.short) is waiting for input";
-            "read claude logs \(.short), then answer it in one line or put the question to Daniel with team-log \($task) asked")
+          if .live | dialog_open then
+            finding($task; "waiting-input"; .short; .name; "\(.name) \(.short) is waiting for input, with a dialog open";
+              "read claude logs \(.short)" + if .launch.role == "ops" then
+                ": a production write's prompt is Daniel's to approve or decline on their phone, so tell them in #coordinator that it waits; settle any other dialog with the recover-worker skill's dialog rung"
+              else ", then settle it with the recover-worker skill's dialog rung: never answer its dialog or pass it on to Daniel" end)
+          else
+            finding($task; "waiting-input"; .short; .name; "\(.name) \(.short) is waiting for input";
+              "read claude logs \(.short), then answer it in one line or put the question to Daniel with team-log \($task) asked")
+          end
         elif .live.status == "idle" and .quiet and .launch.role != "topic" and (IN(.launch.ticket; $parked_tickets[]) | not) then
           finding($task; "silent"; .short; .name;
             "\(.name) \(.short) is idle with no ledger event since its launch at \(.launch.ts)";
@@ -2227,6 +2241,11 @@ def task_findings($sessions; $activity):
       | finding($task; "ticket-worktree-left"; null; null;
           "ticket \($n) is done, but its worktree \($path) is still open";
           "team-close \($task) --ticket \($n)")));
+
+# The waiting-input findings of a task's live sessions with a dialog open, for a task whose
+# merge-due or park stands in for task_findings: nothing a task waits on answers a dialog.
+def dialog_findings($sessions):
+  task_findings($sessions | map(select(dialog_open)); {sessions: {}}) | select(.kind == "waiting-input");
 
 # The following defs read the whole ledger.
 
@@ -2441,7 +2460,8 @@ def assistant_twin_lines($self):
 # team-sweep's findings, over every ledger event as one array, the session list, the stow plan
 # ($plan, as level_findings takes it) and teamd session activity's object ($activity, as task_findings
 # takes it): each open task's stowing finding, then its merge-due (on the default word, judged with
-# every task's withdrawals), else its findings unless it is parked, then its queue-wait,
+# every task's withdrawals), else its findings unless it is parked, with its dialog_findings after a
+# merge-due or in a parked task's place, then its queue-wait,
 # trial-unmarked, trial-failed and trial-rules findings, then its walk-stale, parked or not, since a parked task's
 # walk still needs asking about, then its ci-due, then its park-over, parked or not, since the park
 # is what it names, then the stray sessions (named like a team worker
@@ -2458,7 +2478,8 @@ def sweep($sessions; $plan; $activity; $own; $health; $self; $landing; $queued):
   | default_events as $withdrawals
   | ([($tasks[] | select(is_open) | stowing_finding,
         ([merge_due_finding($withdrawals; $sessions; $own; $landing)] as $due
-         | if $due != [] then $due[] elif parked then empty
+         | if $due != [] then $due[], dialog_findings($sessions)
+           elif parked then dialog_findings($sessions)
            else task_findings($sessions; $activity) end),
         queue_wait_findings($landing; $queued),
         trial_unmarked_findings,
