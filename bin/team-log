@@ -126,7 +126,7 @@
 # as the contract's table below says of each field; run and job are kept as strings of digits.
 # An event of a kind the contract marks pushed at once (Daniel's word: answered, plan-approved,
 # plan-approval-withdrawn, merge-approved, merge-default-withdrawn, merge-default-restored,
-# retro-schedule) is committed and pushed to the team home's origin
+# retro-schedule, architecture-schedule) is committed and pushed to the team home's origin
 # before team-log ends (ledger_push in bin/lib/team.sh), in either form; a push that fails, or
 # one not tried while the team holds offline, is one line on stderr, and the exit stays 0.
 # An event of a kind the contract marks inbox (what waits on Daniel or how it ranks: an ask, an

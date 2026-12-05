@@ -2,10 +2,10 @@
 # docs/rust-core.md held to its own rules ("How it is kept"): no retired name, an _Avoid_ entry of
 # CONTEXT.md, outside that file's _Avoid_ lines and the doc's decisions index, each decision of its
 # index cited once in the section it lands in, or listed by the ADR it lands in, each port in the
-# template's seven parts, each step needing earlier steps only. Each check reads a doc's path, and
-# the retired names' check reads the glossary's too; each prints one line per problem, as
-# "<line>: <reason>" ("<file's name>:<line>: <reason>" for the retired names), or nothing; it runs
-# on the real files and on printf fixtures of each problem.
+# template's seven parts, each step needing earlier steps only, its Done by cell - or a task id.
+# Each check reads a doc's path, and the retired names' check reads the glossary's too; each prints
+# one line per problem, as "<line>: <reason>" ("<file's name>:<line>: <reason>" for the retired
+# names), or nothing; it runs on the real files and on printf fixtures of each problem.
 load helpers/common
 
 doc=$REPO_ROOT/docs/rust-core.md
@@ -220,13 +220,15 @@ port_lines() {
 
 # The problems of the doc <doc>'s steps table: each Step cell a whole number, rising; each Needs
 # cell "-" or steps joined by ", ", each a step number or a step's phase ("3's phase 1"), each
-# step a step of the table and lower than its row's own: step_lines <doc>
+# step a step of the table and lower than its row's own; each Done by cell "-" or the task id T<n>
+# whose close lands the step (bin/lib/architecture): step_lines <doc>
 step_lines() {
-  data_rows "$1" steps | awk -v want='Step|Needs' "$TABLE_AWK"'
-    read_row($0) { n++; line[n] = row_line; step[n] = cell[col["Step"]]; needs[n] = cell[col["Needs"]]; if (step[n] ~ /^[0-9]+$/) known[step[n] + 0] = 1 }
+  data_rows "$1" steps | awk -v want='Step|Needs|Done by' "$TABLE_AWK"'
+    read_row($0) { n++; line[n] = row_line; step[n] = cell[col["Step"]]; needs[n] = cell[col["Needs"]]; done_by[n] = cell[col["Done by"]]; if (step[n] ~ /^[0-9]+$/) known[step[n] + 0] = 1 }
     END {
       prev = ""
       for (i = 1; i <= n; i++) {
+        if (done_by[i] != "-" && done_by[i] !~ /^T[1-9][0-9]*$/) print line[i] ": step " step[i] " is done by " done_by[i] ", which is neither - nor a task id T<n>"
         if (step[i] !~ /^[0-9]+$/) { print line[i] ": step " step[i] " is not a whole number"; continue }
         s = step[i] + 0
         if (prev != "" && s <= prev) print line[i] ": step " s " comes after step " prev
@@ -256,7 +258,7 @@ step_lines() {
   assert_equal "$(port_lines "$doc")" ""
 }
 
-@test "the real doc's steps rise and each needs earlier steps only" {
+@test "the real doc's steps rise, each needs earlier steps only and each is done by - or a task id" {
   assert_equal "$(step_lines "$doc")" ""
 }
 
@@ -349,9 +351,9 @@ step_lines() {
 }
 
 @test "a step that needs itself, a later step or one not in the table, and steps out of order, are named" {
-  printf '%s\n' '## The order of work' '' '<!-- data: steps -->' '' '| Step | What | Needs | Ends when |' '| - | - | - | - |' \
-    '| 0 | a | - | x |' '| 1 | b | 1 | x |' "| 3 | c | 4's phase 1 | x |" '| 2 | d | 0, 9 | x |' '| 4 | e | 0 and 1 | x |' \
-    '| x | f | - | x |' '' '<!-- /data: steps -->' >"$BATS_TEST_TMPDIR/doc.md"
+  printf '%s\n' '## The order of work' '' '<!-- data: steps -->' '' '| Step | What | Needs | Ends when | Done by |' \
+    '| - | - | - | - | - |' '| 0 | a | - | x | T359 |' '| 1 | b | 1 | x | - |' "| 3 | c | 4's phase 1 | x | - |" '| 2 | d | 0, 9 | x | - |' \
+    '| 4 | e | 0 and 1 | x | - |' '| x | f | - | x | - |' '' '<!-- /data: steps -->' >"$BATS_TEST_TMPDIR/doc.md"
   assert_equal "$(step_lines "$BATS_TEST_TMPDIR/doc.md")" "$(
     printf '%s\n' '8: step 1 needs itself' '9: step 3 needs step 4, a later step' '10: step 2 comes after step 3' \
       '10: step 2 needs step 9, which is no step of the table' \
@@ -359,12 +361,25 @@ step_lines() {
   )"
 }
 
+@test "a Done by cell that is neither - nor a task id T<n> is named" {
+  printf '%s\n' '<!-- data: steps -->' '| Step | What | Needs | Done by |' '| - | - | - | - |' '| 0 | a | - | T359 |' \
+    '| 1 | b | 0 | t370 |' '| 2 | c | 1 | T0 |' '| 3 | d | 2 | T674, T675 |' '| 4 | e | 3 | |' '| 5 | f | 4 | done |' \
+    '| 6 | g | 5 | - |' '<!-- /data: steps -->' >"$BATS_TEST_TMPDIR/doc.md"
+  assert_equal "$(step_lines "$BATS_TEST_TMPDIR/doc.md")" "$(
+    printf '%s\n' '5: step 1 is done by t370, which is neither - nor a task id T<n>' \
+      '6: step 2 is done by T0, which is neither - nor a task id T<n>' \
+      '7: step 3 is done by T674, T675, which is neither - nor a task id T<n>' \
+      '8: step 4 is done by , which is neither - nor a task id T<n>' \
+      '9: step 5 is done by done, which is neither - nor a task id T<n>'
+  )"
+}
+
 @test "a marker with no partner, a marker name used again, a missing table and a missing column are named" {
-  printf '%s\n' '<!-- data: steps -->' '' '| Step | Needs |' '| - | - |' '| 0 | - |' '' '<!-- /data: steps -->' \
+  printf '%s\n' '<!-- data: steps -->' '' '| Step | Needs | Done by |' '| - | - | - |' '| 0 | - | - |' '' '<!-- /data: steps -->' \
     '<!-- data: steps -->' '| Step | Needs |' '<!-- /data: steps -->' '<!-- /data: steps -->' '<!-- data: steps -->' \
     >"$BATS_TEST_TMPDIR/doc.md"
   assert_equal "$(data_rows "$BATS_TEST_TMPDIR/doc.md" steps)" "$(
-    printf '%s\n' $'3\t| Step | Needs |' $'5\t| 0 | - |' '8: the marker name steps is used again, first on line 1' \
+    printf '%s\n' $'3\t| Step | Needs | Done by |' $'5\t| 0 | - | - |' '8: the marker name steps is used again, first on line 1' \
       '11: the marker <!-- /data: steps --> has no opening marker' \
       '12: the marker name steps is used again, first on line 1' \
       '12: the marker <!-- data: steps --> has no closing marker'
@@ -378,7 +393,7 @@ step_lines() {
   assert_equal "$(decision_lines "$BATS_TEST_TMPDIR/doc.md")" '0: no table sits between markers named decisions'
   printf '%s\n' '<!-- data: steps -->' '| Step | What |' '| - | - |' '| 0 | a |' '<!-- /data: steps -->' \
     >"$BATS_TEST_TMPDIR/columns.md"
-  assert_equal "$(step_lines "$BATS_TEST_TMPDIR/columns.md")" '2: the table has no Needs column'
+  assert_equal "$(step_lines "$BATS_TEST_TMPDIR/columns.md")" "$(printf '%s\n' '2: the table has no Needs column' '2: the table has no Done by column')"
 }
 
 @test "a clean doc prints nothing under every check" {
@@ -389,8 +404,8 @@ step_lines() {
     '- **Operations**: o.' '' '| Operation | What it does |' '| - | - |' '| spawn | starts (not a citation) |' '' \
     '- **Adapters**: a.' '- **The fake**: f.' '- **The contract tests**: c.' '- **The capabilities report**: r.' \
     '- **Known gaps**: g.' '' '#### More' '' 'Still Platform.' '' '### The API and its doors' '' 'Doors.' '' \
-    '## The order of work' '' 'Steps (H2 q1).' '' '<!-- data: steps -->' '' '| Step | What | Needs | Ends when |' \
-    "| - | - | - | - |" '| 0 | a | - | x |' '| 1 | b | 0 | x |' "| 3 | c | 0, 1's phase 2 | x |" '' '<!-- /data: steps -->' '' \
+    '## The order of work' '' 'Steps (H2 q1).' '' '<!-- data: steps -->' '' '| Step | What | Needs | Ends when | Done by |' \
+    '| - | - | - | - | - |' '| 0 | a | - | x | T3 |' '| 1 | b | 0 | x | T12 |' "| 3 | c | 0, 1's phase 2 | x | - |" '' '<!-- /data: steps -->' '' \
     '## Decisions index' '' '<!-- data: decisions -->' '' '| Id | Says | Supersedes | Lands in |' '| - | - | - | - |' \
     '| H1 | Drops the Notifier | H0, H3 | [Glossary](#glossary) |' '| H2 q1 | x | - | [The order of work](#the-order-of-work) |' \
     '| H3, H4 | x | - | superseded |' '| H5 | x | H4 | [Decisions index](#decisions-index) |' '' \

@@ -1,6 +1,6 @@
 ---
 name: recover-worker
-description: The recovery ladder for a stuck worker. Use when a worker is silent, idle without reporting, waiting for input it should not need, or reports the same failure twice, or when team-sweep names a silent, waiting-input or stalled session.
+description: The recovery ladder for a stuck worker. Use when a worker is silent, idle without reporting, waiting for input it should not need or at a permission prompt, or reports the same failure twice, or when team-sweep names a silent, waiting-input or stalled session.
 ---
 
 # Recover a worker
@@ -13,6 +13,17 @@ The relaunch then clears it, and `team-time` counts the stop as the usage limit 
 
 1. **Read its log.** `claude logs <session id>` shows what the worker last did and where it stands.
    Often the answer is there: a prompt it is waiting on, a question it asked in the wrong place, a finished step it never reported.
+
+On a `waiting-input` finding that names an open dialog, or a log that shows the worker at a permission prompt, take the dialog rung in place of rung 2.
+You settle it without Daniel: never answer the dialog, and never pass it to Daniel to answer.
+The one exception is an ops session's production write prompt, which Daniel approves or declines on their phone: tell them in `#coordinator` that it waits, and leave the session running.
+An ops session at any other dialog ends with `team-ops-end T<n>`, and its relaunch waits for a new request of Daniel's.
+
+- **A call the work can do without**: take rung 3, whose "Progress so far" names the call and tells the worker not to make it.
+- **A call that was the work itself**: `claude stop <session id>`, launch nothing, and treat it as a denial (hard rule 2), logging `team-log T<n> blocked cause=denial reason="<the call, asked at a permission prompt>"` (a ticket builder's with `session=`, as below).
+- **Nothing to relaunch now** (the worker's work is handed on, or its task is on a hold or a pause): `claude stop <session id>` alone, and where the park's end will relaunch it, write its brief's "Progress so far" now.
+- **An unanswered ask** that did not hold the worker's work takes `--past-ask <id>` on the relaunch.
+- Ask Daniel in `#coordinator` only for what only they can grant: an install, a setting, a production toolkit.
 
 On a `stalled` finding, take the stalled rung before rung 2.
 The finding names the tool call the worker waits on, whether it runs in the background or in a subagent, and for how long.

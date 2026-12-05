@@ -399,6 +399,58 @@ T5 no-worker: no live session among its 1 launch (latest T5-builder 33333333); n
   assert_contains "$output" "T12 waiting-input: T12-builder 5fcd3daf is waiting for input"
 }
 
+@test "waiting-input: an open dialog is found whatever parks the task, and goes to recover-worker" {
+  opened T3
+  launch T3 builder 11111111
+  # An ask nothing settles parks the task, as one did T703's while its builder sat at a prompt.
+  event T3 asked '{id: "sender", text: "Which sender?"}'
+  sessions "$(session 11111111 T3-builder waiting blocked)"
+  run_bin -1 team-sweep
+  local next="read claude logs 11111111, then settle it with the recover-worker skill's dialog rung: never answer its dialog or pass it on to Daniel"
+  assert_equal "$output" "T3 waiting-input: T3-builder 11111111 is waiting for input, with a dialog open; next: $next"
+  # Either sign of a dialog is enough.
+  sessions "$(session 11111111 T3-builder idle blocked | jq -c '. + {waitingFor: "dialog open"}')"
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c 'map([.task, .kind, .session, .next])' <<<"$output")" \
+    "$(jq -cn --arg next "$next" '[["T3", "waiting-input", "11111111", $next]]')"
+  # Blocked by its summary alone, with no dialog, it waits with the task.
+  sessions "$(session 11111111 T3-builder idle blocked)"
+  run_bin -0 team-sweep
+
+  # The other parks hide it no better.
+  local kind
+  for kind in held blocked paused waiting; do
+    : >"$TEAM_HOME/ledger.jsonl"
+    opened T3
+    launch T3 builder 11111111
+    launch T3 reviewer 22222222
+    event T3 "$kind" '{on: "Daniel", reason: "the walkthrough"}'
+    sessions "$(session 11111111 T3-builder idle)" "$(session 22222222 T3-reviewer waiting blocked)"
+    run_bin -1 team-sweep --json
+    assert_equal "$(jq -c 'map([.task, .kind, .session])' <<<"$output")" '[["T3","waiting-input","22222222"]]'
+  done
+
+  # Nor does a merge due, which stands in for the task's other findings.
+  : >"$TEAM_HOME/ledger.jsonl"
+  opened T3
+  launch T3 reviewer 11111111
+  approved_pr T3
+  sessions "$(session 11111111 T3-reviewer waiting blocked)"
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c 'map([.task, .kind, .session])' <<<"$output")" \
+    '[["T3","merge-due",null],["T3","waiting-input","11111111"]]'
+  no_github
+
+  # An ops session's write prompt is the one dialog Daniel answers, on their phone.
+  : >"$TEAM_HOME/ledger.jsonl"
+  opened T3
+  launch T3 ops 11111111
+  sessions "$(session 11111111 T3-ops waiting blocked)"
+  run_bin -1 team-sweep
+  next="read claude logs 11111111: a production write's prompt is Daniel's to approve or decline on their phone, so tell them in #coordinator that it waits; settle any other dialog with the recover-worker skill's dialog rung"
+  assert_equal "$output" "T3 waiting-input: T3-ops 11111111 is waiting for input, with a dialog open; next: $next"
+}
+
 @test "silent: a live, idle session with no ledger event for its task since its launch" {
   opened T8
   launch T8 builder 4f2a9c1e
@@ -909,7 +961,7 @@ coordinator-twin: coordinator 5e7b1c04 (background, blocked, started 2025-10-22T
   run_bin -0 team-sweep
 }
 
-@test "parked tasks never find no-worker, waiting-input or silent" {
+@test "parked tasks never find no-worker, silent or a waiting-input with no dialog open" {
   local kind
   for kind in held blocked paused; do
     : >"$TEAM_HOME/ledger.jsonl"
@@ -2038,7 +2090,7 @@ EOF
   code_checkout
   local lib=$BATS_TEST_TMPDIR/code/bin/lib
   rm -f "$lib/ledger.jq"
-  { cat "$REPO_ROOT/bin/lib/ledger.jq"; echo 'def sweep($a; $b; $c; $d; $e; $f; $g; $h): "" | halt_error(4);'; } >"$lib/ledger.jq"
+  { cat "$REPO_ROOT/bin/lib/ledger.jq"; echo 'def sweep($a; $b; $c; $d; $e; $f; $g; $h; $i): "" | halt_error(4);'; } >"$lib/ledger.jq"
   looks '[]'
   run_bin -1 --separate-stderr team-sweep --wait
   assert_equal "$stderr" "team-sweep: a look failed with exit 4 and nothing on stderr, for 5 minutes running"
@@ -2051,7 +2103,7 @@ EOF
   # A merge replaces the library under the running watch, and its next look fails on the new
   # definitions, as PR 111's change of own_covered's shape did on 2026-11-12.
   local code=$BATS_TEST_TMPDIR/code lib=$BATS_TEST_TMPDIR/code/bin/lib
-  printf '%s\n' "{ cat '$lib/ledger.jq'; echo 'def sweep(\$a; \$b; \$c; \$d; \$e; \$f; \$g; \$h): error(\"Cannot index array\");'; } >'$lib/ledger.jq.new'" \
+  printf '%s\n' "{ cat '$lib/ledger.jq'; echo 'def sweep(\$a; \$b; \$c; \$d; \$e; \$f; \$g; \$h; \$i): error(\"Cannot index array\");'; } >'$lib/ledger.jq.new'" \
     "mv '$lib/ledger.jq.new' '$lib/ledger.jq'" >"$BATS_TEST_TMPDIR/at-look.2"
   run_bin -1 --separate-stderr team-sweep --wait
   assert_equal "$output" ""
@@ -2123,6 +2175,103 @@ retro due since $(plus "$opened" 24) (every 24h, last retro T30): run the retro 
     task: null, kind: "retro-due", session: null, name: null, next: "run the retro skill",
     text: "retro due since \($next) (every 48h, last retro none): run the retro skill"}')"
   assert_equal "$(jq -r '.[0].kind' <<<"$output")" "no-worker"
+  no_github
+}
+
+# architecture_schedule <ts> <every_hours>
+architecture_schedule() {
+  ledger_line --arg ts "$1" --argjson every "$2" \
+    '{ts: $ts, task: "T713", event: "architecture-schedule", every_hours: $every, discord_message: "1563171945980370967"}'
+}
+
+# architecture_review <ts> <task>: an architecture review task opened at <ts>.
+architecture_review() {
+  ledger_line --arg ts "$1" --arg t "$2" \
+    '{ts: $ts, task: $t, event: "opened", project: "agent-team", path: "architecture", type: "research",
+      title: "Architecture review", branch: "research/\($t)-architecture", base: "dev", base_sha: "0123456", worktree: "/w/2"}'
+}
+
+# A copy of bin/ to run, whose checkout's docs/rust-core.md names T3 as step 0's Done by and T4
+# as step 1's, so the real doc's steps decide nothing: steps_checkout
+steps_checkout() {
+  CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
+  mkdir -p "$CODE_CHECKOUT/docs"
+  copy_bin "$CODE_CHECKOUT/bin"
+  printf '%s\n' '<!-- data: steps -->' '| Step | What | Needs | Ends when | Done by |' '| - | - | - | - | - |' \
+    '| 0 | a | - | x | T3 |' '| 1 | b | 0 | x | T4 |' '| 2 | c | 1 | x | - |' '<!-- /data: steps -->' \
+    >"$CODE_CHECKOUT/docs/rust-core.md"
+}
+
+@test "architecture-due: none without a schedule, with every_hours 0, before the due time, or while a review runs" {
+  steps_checkout
+  run_bin -0 team-sweep
+  architecture_schedule "$(ago 150)" 48
+  architecture_schedule "$(ago 100)" 0
+  run_bin -0 team-sweep
+  architecture_schedule "$(ago 47)" 48
+  run_bin -0 team-sweep
+  assert_equal "$output" ""
+  # A step whose Done by task is open lands nothing.
+  ledger_line --arg ts "$(ago 10)" '{ts: $ts, task: "T3", event: "opened", project: "proj", path: "feature", type: "feat",
+    title: "Work", branch: "feat/T3-work", base: "main", base_sha: "0123456", worktree: "/w/1"}'
+  launch T3 builder 33333333
+  sessions "$(session 33333333 T3-builder busy working)"
+  run_bin -0 team-sweep
+  # Due, but a review is open: its own no-worker finding comes, with no architecture-due.
+  architecture_schedule "$(ago 100)" 48
+  architecture_review "$(ago 60)" T31
+  launch T31 planner 31313131
+  sessions "$(session 33333333 T3-builder busy working)" "$(session 31313131 T31-planner busy working)"
+  run_bin -0 team-sweep
+  sessions "$(session 33333333 T3-builder busy working)"
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c 'map([.task, .kind])' <<<"$output")" '[["T31","no-worker"]]'
+}
+
+@test "architecture-due: due weekly and on a landed step, one line right after retro-due, alone still exit 1" {
+  steps_checkout
+  local since
+  since=$(ago 50)
+  architecture_schedule "$since" 48
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$stderr" ""
+  assert_equal "$output" \
+    "architecture review due since $(plus "$since" 48) (weekly, every 48h, last review none): run the architecture-review skill"
+
+  # A review that ran resets the weekly time; a step whose task closes after its opening is due again.
+  local opened done_at
+  opened=$(ago 30)
+  architecture_review "$opened" T30
+  launch T30 planner 30303030
+  event T30 closed '{archive: [], returned: [], kept: []}'
+  run_bin -0 team-sweep
+  done_at=$(ago 2)
+  ledger_line --arg ts "$(ago 3)" '{ts: $ts, task: "T4", event: "opened", project: "proj", path: "feature", type: "feat",
+    title: "Work", branch: "feat/T4-work", base: "main", base_sha: "0123456", worktree: "/w/1"}'
+  ledger_line --arg ts "$done_at" '{ts: $ts, task: "T4", event: "closed", archive: [], returned: [], kept: []}'
+  schedule "$since" 48
+  opened T5
+  run_bin -1 team-sweep
+  assert_equal "$output" "T5 no-worker: opened with no worker launched; next: launch one with team-worker, or log what is known with team-log
+retro due since $(plus "$since" 48) (every 48h, last retro none): run the retro skill
+architecture review due since $done_at (step 1 (T4), every 48h, last review T30): run the architecture-review skill"
+}
+
+@test "architecture-due in --json: task, session and name null, the architecture-review skill as its next step" {
+  steps_checkout
+  local since
+  since=$(ago 50)
+  architecture_schedule "$since" 48
+  opened T5
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c '.[1]' <<<"$output")" "$(jq -cn --arg next "$(plus "$since" 48)" '{
+    task: null, kind: "architecture-due", session: null, name: null, next: "run the architecture-review skill",
+    text: "architecture review due since \($next) (weekly, every 48h, last review none): run the architecture-review skill"}')"
+  # A doc it cannot read still leaves the weekly reason, and the sweep says nothing more.
+  rm "$CODE_CHECKOUT/docs/rust-core.md"
+  run_bin -1 --separate-stderr team-sweep --json
+  assert_equal "$stderr" ""
+  assert_equal "$(jq -c 'map(.kind)' <<<"$output")" '["no-worker","architecture-due"]'
   no_github
 }
 

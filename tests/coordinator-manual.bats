@@ -57,7 +57,7 @@ topic 5858"
 # manual_lines: the manual's lines equal it, so a PR that adds a line removes one.
 manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
-manual_bytes=29815
+manual_bytes=29848
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -206,11 +206,11 @@ manual_task_numbers() {
   assert_equal "${unnamed[*]}" ""
 }
 
-@test "the manual triggers exactly the plugin's skills, design-pause, handoff, level, recover-worker, resume, retro, stow, status-report and ui-intake" {
+@test "the manual triggers exactly the plugin's skills, architecture-review, design-pause, handoff, level, recover-worker, resume, retro, stow, status-report and ui-intake" {
   local skill
-  assert_equal "$(triggered_skills | paste -sd ' ')" "design-pause handoff level recover-worker resume retro status-report stow ui-intake"
+  assert_equal "$(triggered_skills | paste -sd ' ')" "architecture-review design-pause handoff level recover-worker resume retro status-report stow ui-intake"
   assert_equal "$(cd "$plugin/skills" && find . -mindepth 1 -maxdepth 1 -type d -printf '%P\n' | sort | paste -sd ' ')" \
-    "design-pause handoff level recover-worker resume retro status-report stow ui-intake"
+    "architecture-review design-pause handoff level recover-worker resume retro status-report stow ui-intake"
   for skill in $(triggered_skills); do
     # One line per trigger, so each stays a one-line pointer.
     assert_equal "$(grep -c "\`$skill\` skill" "$manual")" 1
@@ -926,9 +926,9 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   if grep -n 'handoff-<date>' "$stow"; then return 1; fi
 }
 
-@test "the manual and the stow and retro skills leave every records commit to the checkpoint, team-checkpoint --force when one must be durable now" {
+@test "the manual and the stow, retro and architecture-review skills leave every records commit to the checkpoint, team-checkpoint --force when one must be durable now" {
   local file
-  for file in "$manual" "$plugin/skills/stow/SKILL.md" "$plugin/skills/retro/SKILL.md"; do
+  for file in "$manual" "$plugin/skills/stow/SKILL.md" "$plugin/skills/retro/SKILL.md" "$plugin/skills/architecture-review/SKILL.md"; do
     if grep -Ein '\byou commit\b|\bcommit (the|a|it|them|approved)\b[^.;]*\brecords?\b|\brecords commit\b|commit it with the records|^[0-9]+\. \*\*[A-Za-z]+\.\*\* Commit' "$file"; then
       echo "${file#"$REPO_ROOT/"} names a hand commit of records" >&2
       return 1
@@ -940,6 +940,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -Fq 'the heartbeat runs it every 5 minutes' "$manual"
   grep -Fq "the heartbeat's checkpoint commits every record within five minutes, so never commit one by hand" "$plugin/skills/stow/SKILL.md"
   grep -Fq "never committing them by hand: the heartbeat's checkpoint commits them on \`dev\`" "$plugin/skills/retro/SKILL.md"
+  grep -Fq "never committing them by hand: the heartbeat's checkpoint commits them on \`dev\`" "$plugin/skills/architecture-review/SKILL.md"
 }
 
 @test "the retro and stow skills take Daniel's Discord answers through team-ask and team-answer, team-log answered only for one with no message" {
@@ -950,6 +951,56 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   if grep -En 'team-log T<n> (asked|answered)' "$retro"; then return 1; fi
   grep -Fq 'a Discord answer with `team-answer T<n> <ask id> <message id>`' "$stow"
   grep -Fq 'one with no message (given at the terminal) with `team-log T<n> answered id=<ask id> answer=<text>`' "$stow"
+}
+
+# T713 ticket 12: the architecture review, from team-sweep's architecture-due to its close.
+
+@test "the architecture-review skill holds its steps in order: open, brief and launch, relay, answer, act, close" {
+  local skill=$plugin/skills/architecture-review/SKILL.md steps
+  steps=$(grep -oE '^[0-9]+\. \*\*[A-Za-z ]+\.\*\*' "$skill" | sed -E 's/^[0-9]+\. \*\*(.*)\.\*\*$/\1/' | paste -sd ,)
+  assert_equal "$steps" "Open,Brief and launch,Relay,Answer,Act,Close"
+  grep -qF 'an architecture review is due (`team-sweep` says so): the `architecture-review` skill' "$manual"
+  grep -qF '`~/agent-team/bin/lib/architecture status`' "$skill"
+  grep -qF '`team-open agent-team architecture research architecture-<YYYY-MM-DD> "Architecture review <YYYY-MM-DD>"`' "$skill"
+  grep -qF '`team-brief T<n> architecture`' "$skill"
+  grep -qF "On \`T<n> DONE <path>\`, run \`team-next T<n> -- '<the message>'\`" "$skill"
+  grep -qF '`team-close T<n>`' "$skill"
+}
+
+@test "the architecture-review skill asks Daniel through team-ask with the report's PNG and takes the answer through team-answer" {
+  local skill=$plugin/skills/architecture-review/SKILL.md relay
+  relay=$(awk '/^3\. \*\*Relay\.\*\*/ { on = 1 } /^4\. / { on = 0 } on' "$skill")
+  assert_contains "$relay" '`team-ask T<n> architecture --file <file> --attach <report.png>`'
+  assert_contains "$relay" 'with no `--attach` when there is no PNG'
+  # The candidates are bold numbers, never a Markdown ordered list, which Discord renumbers.
+  assert_contains "$relay" 'one line per candidate, `**<n>** - <title>, <strength>`'
+  grep -Fq '`team-answer T<n> architecture <message id>`' "$skill"
+  # It asks only through team-ask, so it logs no asked or answered by hand.
+  if grep -En 'team-log T<n> (asked|answered)' "$skill"; then return 1; fi
+}
+
+@test "the architecture-review skill hands each pick to the assistant, records a lasting rejection and a new cadence, and acts on the notes triage" {
+  local skill=$plugin/skills/architecture-review/SKILL.md answer act
+  answer=$(awk '/^4\. \*\*Answer\.\*\*/ { on = 1 } /^5\. / { on = 0 } on' "$skill")
+  # A topic is the assistant's, on Daniel's word in #assistant: the coordinator opens none.
+  assert_contains "$answer" '`team-assistant send spike --file <body> --task T<n>`'
+  assert_contains "$answer" 'send `COORDINATOR H<n> spike` to `assistant`'
+  assert_contains "$answer" '`team-topic open --daniel <their message id> --channel <its channel> --about <file> --project agent-team architecture-<slug> "<candidate title>"`'
+  # The assistant answers the hand-off only once the topic's report is filed, so the feature task
+  # opens after the grilling, from that report.
+  assert_contains "$answer" "a last line asking the assistant to answer \`H<n>\` only once the topic's report is filed, naming the path it is filed at"
+  assert_contains "$answer" "On its \`ASSISTANT ANSWER H<n>\`, whose answer names the topic's filed report, open the candidate's work"
+  assert_contains "$answer" '`team-open agent-team feature feat <slug> <title>`'
+  assert_contains "$answer" '`tasks/queued/agent-team-adr-<slug>.md`'
+  assert_contains "$answer" '`team-log T<n> architecture-schedule every_hours=<hours, 0 to stop> discord_message=<id>`'
+  # The form the skill gives is the one team-log takes.
+  grep -Eq '^  architecture-schedule +team-log +every_hours \(number\), discord_message \(id\)' <<<"$("$REPO_ROOT/bin/team-log" --help)"
+  act=$(awk '/^5\. \*\*Act\.\*\*/ { on = 1 } /^6\. / { on = 0 } on' "$skill")
+  assert_contains "$act" '`tasks/queued/agent-team-review-notes-<YYYY-MM-DD>.md`'
+  assert_contains "$act" 'size S for up to 10 notes to patch and M above'
+  assert_contains "$act" '`takes:` every item it triages that has a note to patch'
+  assert_contains "$act" 'Delete each item whose notes are all design notes or dropped'
+  assert_contains "$act" '`team-queue take T<new> <file>`'
 }
 
 @test "the manual and the stow skill edit the current items only with team-current, and keep task progress in the ledger" {
@@ -1105,4 +1156,14 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qF 'the `DONE` your brief gives, with ` memory=.scratch/task/memory.md` after it' "$REPO_ROOT/roles/reviewer.md"
   grep -qF "7. **Close.** File each memory of a worker's \`.scratch/task/memory.md\` that holds in the project's memory, then run \`team-close T<n>\` once the PRs are merged:" "$manual"
   grep -qF "You write directly only \`tasks/\`, the projects' \`memory/<project>/\`," "$manual"
+}
+
+# A planner writes nothing in the team home, so a replan's planner told to rewrite the task's plan
+# there blocks on its hook: it drafts the plan in its worktree, and the coordinator copies it in.
+@test "a redesign's planner drafts the new plan in its worktree, and the coordinator copies it into the records plan before approval" {
+  local redesign
+  redesign=$(awk '/^\*\*1\*\* - / { on = 1 } /^\*\*2\*\* - / { on = 0 } on' "$plugin/skills/design-pause/SKILL.md")
+  grep -qxF '  Tell the planner, in that file, to write the rewritten plan to `.scratch/task/plan.md` in its worktree, never to the team-home `tasks/T<n>/plan.md`, which its `scratch-only-edits` hook refuses it.' <<<"$redesign"
+  grep -qxF -- '- Once the planner'"'"'s DONE has gone through `team-next`, copy its draft, `.scratch/task/plan.md` in its worktree, into `tasks/T<n>/plan.md`, then take the plan to approval as step 3 of the manual says, put to Daniel whatever the task'"'"'s path.' <<<"$redesign"
+  grep -qxF '  When this brief asks you to write or rewrite that plan, write your draft to `{{task_dir}}/plan.md`, never to the file above, which is the coordinator'"'"'s to change, and name the draft after the spec in your DONE.' "$REPO_ROOT/templates/briefs/planner-feature.md"
 }

@@ -699,6 +699,11 @@ events! {
         message: DoorRef = "discord_message",
         note: Option<String> = "note",
     },
+    ArchitectureSchedule = "architecture-schedule" {
+        every_hours: Number = "every_hours",
+        message: DoorRef = "discord_message",
+        note: Option<String> = "note",
+    },
     RetroChange = "retro-change" {
         retro: String = "retro",
         proposals: String = "proposals",

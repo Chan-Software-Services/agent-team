@@ -152,15 +152,18 @@ builder_launch() {
   assert_equal "$(fold_read phase)" in-review
 }
 
-@test "a small or bug task builds from its open, a research or retro task plans, and a path the table lacks plans" {
+@test "a small or bug task builds from its open, a research, retro or architecture task plans, and a path the table lacks plans" {
   local path want
-  for path in small:building bug:building research:planning retro:planning feature:planning other:planning; do
+  for path in small:building bug:building research:planning retro:planning architecture:planning feature:planning other:planning; do
     events=()
     opened "${path%%:*}"
     want=${path#*:}
     assert_equal "$path $(fold_read 'phase + " " + lifecycle.path + " " + lifecycle.since')" \
       "$path $want ${path%%:*} 2026-11-01T00:00:00Z"
   done
+  # Each path but the last is a start of the table's, the last planning by the table's default.
+  assert_equal "$(jq -r '.start | to_entries | map("\(.key):\(.value)") | join(" ")' "$REPO_ROOT/bin/lib/lifecycle.json")" \
+    "feature:planning research:planning retro:planning architecture:planning small:building bug:building topic:planning"
 }
 
 @test "a builder's report of review-ready or merged puts the task in review, and no other done does" {
@@ -478,6 +481,8 @@ problems() {
   assert_equal "$(problems merge-standing '{project: "proj", discord_message: "1", discord_channel: "2"}')" ""
   assert_equal "$(problems merge-default-withdrawn '{scope: "all", discord_message: "1", discord_channel: "2"}')" ""
   assert_equal "$(problems merge-default-restored '{scope: "proj", discord_message: "1", discord_channel: "2"}')" ""
+  assert_equal "$(problems retro-schedule '{every_hours: 168, discord_message: "1"}')" ""
+  assert_equal "$(problems architecture-schedule '{every_hours: 168, discord_message: "1"}')" ""
   assert_equal "$(problems asked '{id: "a1", text: "which?"}')" "T1 is closed, and a closed task takes no asked"
   # A closed task of another path takes no retro-change, even one naming it.
   events=()
