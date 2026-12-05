@@ -135,8 +135,7 @@ function sendOnce(paths, token, method, path, body, { timeoutMs = 30_000 } = {})
 const notListening = (error) => error.code === "ENOENT" || error.code === "ECONNREFUSED";
 
 // A status probe that is asked again: one that timed out, or whose connection the host's socket
-// reset (ECONNRESET, "read ECONNRESET" or "socket hang up"), as a host does that is busy or
-// still starting, and answers a later one.
+// reset (ECONNRESET, "read ECONNRESET" or "socket hang up"), which a later probe may not meet.
 const askedAgain = (error) => error.timedOut || error.code === "ECONNRESET";
 
 // The host's status, or null when none listens; throws for one on another protocol, but with

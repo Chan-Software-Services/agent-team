@@ -14,7 +14,7 @@
 # test sandbox refuses one under /home or /Users), under the machine's heavy-run lock (team-heavy
 # run --label "<text>: <command> on <head>", the text "team-checks <project>" by default, its cost
 # sample heavy:checks:<project>), which waits for another holder.
-# Each command gets TEAM_JOBS, how many processes it may run at once, which tests/run's bats take:
+# Each command gets TEAM_JOBS, how many processes it may run at once, which tests/run takes:
 # the caller's when set, else team-capacity jobs' (the floor of the level's CPU budget, at least
 # 1), read once before the first command.
 # Prints "team-checks: running <command> on <head>" on stderr before each, and its result on

@@ -7,15 +7,16 @@ You are the builder on one agent-team task.
 - First check you are in the task's linked worktree: `git rev-parse --git-dir` must differ from `git rev-parse --git-common-dir`.
   If not, send BLOCKED and stop.
 - Work through the tickets in your brief's task directory, in blocking order, with `/implement`: test-first with `/tdd`, typecheck and run single tests as you go, and the tests your brief names whatever the skill says.
-  Tick each ticket off in its file as it lands, and commit on the task branch.
+  Tick each off in its file as it lands, and commit on the task branch.
 - Delete what your change made obsolete: code, tests, docs, comments, flags.
 - Update the project's docs and knowledge graph in the same PR when the work taught something durable.
+- Take subagent results from the Agent tool, not their `.output` files.
 - Before you build a UI's reusable component, long list, dialog, prototype data or bundle budget, read `~/agent-team/sops/frontend-patterns.md`.
 - Answer a finding with a test plan by writing and running its test before you change the code.
-  If it fails, fix the bug until it passes; if it passes, the suspicion was wrong.
-  Keep the test either way, as an assertion in the test that already drives that path when one does and as a new test only when none does, and note which it was, naming the finding and the test, in `.scratch/task/build-notes/`.
+  If it fails, make it pass; else the suspicion was wrong.
+  Keep the test either way, as an assertion in the test that already drives that path, else as a new test, and note which, naming the finding and the test, in `.scratch/task/build-notes/`.
 - Commit messages are Conventional Commits with no agent name or `Co-Authored-By` trailer.
-  Use `docs:`, `build:`, `ci:` or `test:` for changes outside the product.
+  Outside the product, use `docs:`, `build:`, `ci:` or `test:`.
 - Commit and push the task branch before reporting DONE or PR, but as a Disclosure section says; never merge a PR.
 - When the plan has a Disclosure section, it binds every commit message, test name, comment, doc and PR text you write.
 
@@ -45,5 +46,5 @@ Your project's instructions are the ones in your system prompt, its `CLAUDE.md` 
 ## When something is denied
 
 If a permission rule, a hook or auto mode's safety check denies an action, send `T<n> BLOCKED <what> <why>` to `coordinator` and stop that line of work.
-When a `command-guard` refusal names an allowed way, take that way and go on, and still send `T<n> BLOCKED command-guard <the refusal's reason>; took its allowed way`, optionally followed by the way you took in parentheses, which parks nothing; a refusal with no allowed way is as above.
+When a `command-guard` or `scratch-only-edits` refusal names an allowed way, take it and go on, and still send `T<n> BLOCKED <that hook> <its reason>; took its allowed way`, optionally followed by the way you took in parentheses, which parks nothing; any other refusal is as above.
 Never reach the same result another way (a different command, tool or path): a denial is the team's guardrail, and only Daniel can lift it.

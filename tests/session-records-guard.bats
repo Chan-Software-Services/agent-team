@@ -129,13 +129,56 @@ unreadable() {
 $checks could not decide at $1."
 }
 
-@test "a Read of the session's own transcript, saved tool result and subagent transcript passes" {
+@test "a Read of the session's own transcript and saved tool result passes" {
   local path
-  for path in "$project/$OWN.jsonl" "$project/$OWN/tool-results/toolu_1.txt" \
-    "$project/$OWN/subagents/agent-1.jsonl" "$project/$OWN/subagents/agent-1/tool-results/x.txt"; do
+  for path in "$project/$OWN.jsonl" "$project/$OWN/tool-results/toolu_1.txt"; do
     read_file -0 "$path"
     allowed
   done
+}
+
+# subagent_output: the session's temporary directory as Claude Code lays it out, with $background,
+# a background command's output, a plain file, and $agent, a subagent's, a link to its transcript.
+subagent_output() {
+  local tasks=$temp/-home-wt/$OWN/tasks
+  mkdir -p "$tasks"
+  background=$tasks/b0123456.output agent=$tasks/a0123456.output
+  touch "$background" "$project/$OWN/subagents/agent-a0123456.jsonl"
+  ln -s "$project/$OWN/subagents/agent-a0123456.jsonl" "$agent"
+}
+
+# subagent <tool> <path>: the last call was refused as a read of the session's own subagents'
+# transcripts.
+subagent() {
+  assert_equal "$output" ""
+  assert_equal "$stderr" "Blocked by session-records-guard: $1 of $2: it leads into this session's subagents' transcripts. A subagent's result comes back as the Agent tool's result or its completion notice, never from that file: wait for either, or ask the subagent with SendMessage.
+$CHECKS refused at table:subagent-transcript."
+}
+
+@test "a Read, Grep or Glob of the session's own subagent's transcript, by its .output link or its path, is refused with where the result comes from, and a background command's output passes" {
+  subagent_output
+  mkdir -p "$project/$OWN/subagents/workflows/wf_1"
+  local path
+  for path in "$agent" "$project/$OWN/subagents/agent-a0123456.jsonl" \
+    "$project/$OWN/subagents/workflows/wf_1/agent-a7.jsonl" "$project/$OWN/subagents"; do
+    read_file -2 "$path"
+    subagent Read "$path"
+    grep_in -2 "$path"
+    subagent Grep "$path"
+    glob_in -2 "$path"
+    subagent Glob "$path"
+  done
+  call -2 Glob "$(jq -cn --arg p "$project/$OWN/subagents/*.jsonl" '{pattern: $p}')"
+  subagent Glob "$project/$OWN/subagents/*.jsonl"
+  # A volume that folds case takes the directory's name in another case as the same one.
+  SESSION_RECORDS_FOLD_CASE=1 read_file -2 "$project/$OWN/Subagents/agent-a0123456.jsonl"
+  subagent Read "$project/$OWN/Subagents/agent-a0123456.jsonl"
+  read_file -0 "$background"
+  allowed
+  grep_in -0 "$background"
+  allowed
+  read_file -0 "$project/$OWN/subagents-notes.md"
+  allowed
 }
 
 @test "a Read of another session's transcript, tool result or subagent transcript is refused, in the same project directory and in another" {

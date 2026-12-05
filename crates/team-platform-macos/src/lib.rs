@@ -1,0 +1,394 @@
+#![forbid(unsafe_code)]
+#![cfg(target_os = "macos")]
+
+pub mod launchd;
+
+use std::env;
+use std::fs::{self, File};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitStatus;
+use std::thread;
+use std::time::{Duration, Instant, SystemTime};
+
+use rustix::fs::fcntl_fullfsync;
+use rustix::io::Errno;
+use rustix::process::{Pid, kill_process_group};
+use team_model::error::{Error, FileAction, Reason};
+use team_platform::files::{self, unavailable};
+use team_platform::service::check_name;
+use team_platform::{
+    Capabilities, Child, Environment, Listener, LockGuard, Peer, Platform, ProcessSpec,
+    ServiceSpec, ServiceStatus, Signal, UnixStream, Watch, lock, process, socket,
+};
+
+use crate::launchd::{Job, LIMIT};
+
+pub const SOCKET_PATH_MAX: usize = 103;
+
+const LAUNCHCTL: &str = "launchctl";
+const PS: &str = "ps";
+const BOOTOUT_POLL: Duration = Duration::from_millis(100);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MacPlatform {
+    environment: Environment,
+    launchctl: PathBuf,
+    ps: PathBuf,
+}
+
+impl MacPlatform {
+    #[must_use]
+    pub fn new(environment: Environment) -> Self {
+        Self {
+            environment,
+            launchctl: PathBuf::from(LAUNCHCTL),
+            ps: PathBuf::from(PS),
+        }
+    }
+
+    pub fn from_process() -> Result<Self, Error> {
+        let home = env::var_os("HOME")
+            .filter(|home| !home.is_empty())
+            .map(PathBuf::from)
+            .ok_or_else(|| Error::refused(Reason::HomeUnset))?;
+        Ok(Self::new(Environment {
+            home,
+            team_home: env::var_os("TEAM_HOME"),
+            runtime: None,
+            temp: env::var_os("TMPDIR")
+                .filter(|temp| !temp.is_empty())
+                .map(PathBuf::from),
+        }))
+    }
+
+    #[must_use]
+    pub fn environment(&self) -> &Environment {
+        &self.environment
+    }
+
+    #[must_use]
+    pub fn gui_domain_answers(&self) -> bool {
+        self.launchctl(&["print", &domain()]).is_ok()
+    }
+
+    fn plist_path(&self, name: &str) -> Result<PathBuf, Error> {
+        check_name(name)?;
+        Ok(launchd::agents_directory(&self.environment.home).join(format!("{name}.plist")))
+    }
+
+    fn installed_plist(&self, name: &str) -> Result<PathBuf, Error> {
+        let path = self.plist_path(name)?;
+        if path.exists() {
+            Ok(path)
+        } else {
+            Err(Error::refused(Reason::ServiceNotInstalled(name.to_owned())))
+        }
+    }
+
+    fn run(
+        &self,
+        program: &Path,
+        args: &[&str],
+        environment: &[(&str, &str)],
+    ) -> Result<launchd::Ran, Error> {
+        launchd::run(self, program, args, environment, LIMIT)
+    }
+
+    fn launchctl(&self, args: &[&str]) -> Result<String, Error> {
+        launchd::checked(self.run(&self.launchctl, args, &[])?)
+    }
+
+    fn job(&self, name: &str) -> Result<Job, Error> {
+        let ran = self.run(&self.launchctl, &["print", &target(name)], &[])?;
+        if ran.status.success() {
+            return Ok(launchd::parse_print(&ran.stdout));
+        }
+        if launchd::not_found(ran.status.code(), &format!("{}{}", ran.stderr, ran.stdout)) {
+            return Ok(Job::NotLoaded);
+        }
+        Err(ran.failed())
+    }
+
+    fn bootstrap(&self, plist: &Path) -> Result<(), Error> {
+        let plist = plist.to_str().ok_or_else(|| {
+            Error::refused(Reason::PlistUnwritable(
+                plist.to_string_lossy().into_owned(),
+            ))
+        })?;
+        self.launchctl(&["bootstrap", &domain(), plist]).map(drop)
+    }
+
+    fn bootout(&self, name: &str) -> Result<(), Error> {
+        if self.job(name)? == Job::NotLoaded {
+            return Ok(());
+        }
+        let target = target(name);
+        self.launchctl(&["bootout", &target])?;
+        let deadline = Instant::now() + LIMIT;
+        while self.job(name)? != Job::NotLoaded {
+            if Instant::now() >= deadline {
+                return Err(Error::unavailable(Reason::ServiceCommandFailed {
+                    command: format!("launchctl bootout {target}"),
+                    cause: format!("the job was still loaded after {}s", LIMIT.as_secs()),
+                }));
+            }
+            thread::sleep(BOOTOUT_POLL);
+        }
+        Ok(())
+    }
+
+    fn started_at(&self, pid: u32) -> Result<Option<SystemTime>, Error> {
+        let pid = pid.to_string();
+        let ran = self.run(
+            &self.ps,
+            &["-o", "lstart=", "-p", &pid],
+            &[("LC_ALL", "C"), ("TZ", "UTC0")],
+        )?;
+        Ok(ran
+            .status
+            .success()
+            .then(|| launchd::parse_lstart(&ran.stdout))
+            .flatten())
+    }
+}
+
+fn uid() -> u32 {
+    rustix::process::getuid().as_raw()
+}
+
+fn domain() -> String {
+    format!("gui/{}", uid())
+}
+
+fn target(name: &str) -> String {
+    format!("gui/{}/{name}", uid())
+}
+
+fn signal_number(signal: Signal) -> rustix::process::Signal {
+    match signal {
+        Signal::Hangup => rustix::process::Signal::HUP,
+        Signal::Interrupt => rustix::process::Signal::INT,
+        Signal::Terminate => rustix::process::Signal::TERM,
+        Signal::Kill => rustix::process::Signal::KILL,
+    }
+}
+
+fn full_sync(file: &File, action: FileAction, path: &Path) -> Result<(), Error> {
+    fcntl_fullfsync(file).map_err(|errno| unavailable(action, path, &io::Error::from(errno)))
+}
+
+fn sync_directory_of(path: &Path) -> Result<(), Error> {
+    let directory = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        Some(_) | None => Path::new("."),
+    };
+    let opened =
+        File::open(directory).map_err(|error| unavailable(FileAction::Replace, path, &error))?;
+    full_sync(&opened, FileAction::Replace, path)
+}
+
+impl Platform for MacPlatform {
+    fn team_home(&self) -> Result<PathBuf, Error> {
+        self.environment.team_home()
+    }
+
+    fn machine(&self) -> Result<String, Error> {
+        self.environment.machine()
+    }
+
+    fn config_dir(&self) -> PathBuf {
+        self.environment.config_dir()
+    }
+
+    fn state_dir(&self) -> PathBuf {
+        self.environment.state_dir()
+    }
+
+    fn runtime_dir(&self) -> PathBuf {
+        self.environment.runtime_dir()
+    }
+
+    fn temp_dir(&self) -> PathBuf {
+        self.environment.temp_dir()
+    }
+
+    fn lock_exclusive(&self, path: &Path, wait: Option<Duration>) -> Result<LockGuard, Error> {
+        lock::exclusive(path, wait)
+    }
+
+    fn append_line(&self, path: &Path, bytes: &[u8]) -> Result<(), Error> {
+        let line = files::line(path, bytes)?;
+        let mut file = files::open_append(path)?;
+        file.write_all(&line)
+            .map_err(|error| unavailable(FileAction::Append, path, &error))?;
+        full_sync(&file, FileAction::Append, path)
+    }
+
+    fn read(&self, path: &Path) -> Result<Option<Vec<u8>>, Error> {
+        files::read(path)
+    }
+
+    fn read_tail(&self, path: &Path, max: u64) -> Result<Option<Vec<u8>>, Error> {
+        files::read_tail(path, max)
+    }
+
+    fn replace_atomically(&self, path: &Path, bytes: &[u8]) -> Result<(), Error> {
+        let temporary = files::write_temporary_beside(path, bytes)?;
+        let synced = File::open(&temporary)
+            .map_err(|error| unavailable(FileAction::Replace, path, &error))
+            .and_then(|file| full_sync(&file, FileAction::Replace, path));
+        if let Err(error) = synced {
+            let _ = fs::remove_file(&temporary);
+            return Err(error);
+        }
+        files::rename_over(&temporary, path)?;
+        sync_directory_of(path)
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            service_survives_logout: false,
+            ..Capabilities::ALL
+        }
+    }
+
+    fn service_install(&self, spec: &ServiceSpec) -> Result<(), Error> {
+        let state = self.state_dir();
+        let text = launchd::plist(spec, &state)?;
+        let path = self.plist_path(&spec.name)?;
+        let agents = launchd::agents_directory(&self.environment.home);
+        for directory in [&agents, &state] {
+            fs::create_dir_all(directory)
+                .map_err(|error| unavailable(FileAction::CreateDirectory, directory, &error))?;
+        }
+        self.bootout(&spec.name)?;
+        self.replace_atomically(&path, text.as_bytes())?;
+        self.bootstrap(&path)
+    }
+
+    fn service_uninstall(&self, name: &str) -> Result<(), Error> {
+        let path = self.plist_path(name)?;
+        if !path.exists() {
+            return Ok(());
+        }
+        self.bootout(name)?;
+        let [out, err] = launchd::logs(&self.state_dir(), name);
+        for path in [path, out, err] {
+            match fs::remove_file(&path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(unavailable(FileAction::Remove, &path, &error)),
+            }
+        }
+        Ok(())
+    }
+
+    fn service_start(&self, name: &str) -> Result<(), Error> {
+        let path = self.installed_plist(name)?;
+        match self.job(name)? {
+            Job::NotLoaded => self.bootstrap(&path),
+            Job::Loaded { .. } => self.launchctl(&["kickstart", &target(name)]).map(drop),
+        }
+    }
+
+    fn service_stop(&self, name: &str) -> Result<(), Error> {
+        self.installed_plist(name)?;
+        self.bootout(name)
+    }
+
+    fn service_restart(&self, name: &str) -> Result<(), Error> {
+        let path = self.installed_plist(name)?;
+        if self.job(name)? == Job::NotLoaded {
+            self.bootstrap(&path)?;
+        }
+        self.launchctl(&["kickstart", "-k", &target(name)])
+            .map(drop)
+    }
+
+    fn service_status(&self, name: &str) -> Result<ServiceStatus, Error> {
+        if !self.plist_path(name)?.exists() {
+            return Ok(ServiceStatus::NOT_INSTALLED);
+        }
+        let installed = ServiceStatus {
+            installed: true,
+            ..ServiceStatus::NOT_INSTALLED
+        };
+        let Job::Loaded { pid: Some(pid) } = self.job(name)? else {
+            return Ok(installed);
+        };
+        Ok(ServiceStatus {
+            active: true,
+            main_pid: Some(pid),
+            since: self.started_at(pid)?,
+            ..installed
+        })
+    }
+
+    fn service_matches(&self, spec: &ServiceSpec) -> Result<bool, Error> {
+        let path = self.plist_path(&spec.name)?;
+        let wanted = launchd::plist(spec, &self.state_dir())?;
+        Ok(self
+            .read(&path)?
+            .is_some_and(|text| text == wanted.as_bytes()))
+    }
+
+    fn service_environment(&self, name: &str) -> Result<Option<Vec<(String, String)>>, Error> {
+        let path = self.plist_path(name)?;
+        Ok(self
+            .read(&path)?
+            .map(|text| launchd::environment(&String::from_utf8_lossy(&text))))
+    }
+
+    fn socket_path_max(&self) -> usize {
+        SOCKET_PATH_MAX
+    }
+
+    fn listen(&self, path: &Path) -> Result<Listener, Error> {
+        socket::listen(path, self.socket_path_max())
+    }
+
+    fn peer(&self, stream: &UnixStream) -> Result<Peer, Error> {
+        socket::peer(stream)
+    }
+
+    fn spawn(&self, spec: &ProcessSpec) -> Result<Child, Error> {
+        process::spawn(spec)
+    }
+
+    fn signal(&self, child: &Child, signal: Signal) -> Result<(), Error> {
+        let Some(group) = child.group() else {
+            return Ok(());
+        };
+        let failed = |cause: String| {
+            Error::unavailable(Reason::SignalFailed {
+                group,
+                signal: signal.name().to_owned(),
+                cause,
+            })
+        };
+        let pid = i32::try_from(group)
+            .ok()
+            .and_then(Pid::from_raw)
+            .ok_or_else(|| failed("it is not a process id".to_owned()))?;
+        match kill_process_group(pid, signal_number(signal)) {
+            Ok(()) | Err(Errno::SRCH) => Ok(()),
+            Err(errno) => Err(failed(errno.to_string())),
+        }
+    }
+
+    fn wait(&self, child: &mut Child, timeout: Duration) -> Result<Option<ExitStatus>, Error> {
+        process::wait(child, timeout)
+    }
+
+    fn reap(&self, child: Child) -> Result<ExitStatus, Error> {
+        process::reap(child)
+    }
+
+    fn watch(&self, paths: &[PathBuf], interval: Duration) -> Result<Watch, Error> {
+        Ok(Watch::new(paths.to_vec(), interval))
+    }
+}
+
+#[cfg(test)]
+mod tests;

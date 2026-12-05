@@ -1,7 +1,7 @@
 ---
 layer: implementation
 kind: adr
-describes: [crates/team-platform/, crates/team-platform-linux/, crates/team-clock/]
+describes: [crates/team-platform/, crates/team-platform-linux/, crates/team-platform-macos/, crates/team-clock/]
 verified: 2026-12-03
 sources: [H271 Q1]
 status: accepted

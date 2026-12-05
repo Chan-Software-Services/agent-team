@@ -188,6 +188,7 @@ merge-default-restored team-log scope discord_message discord_channel
 branch-renamed team-log project branch
 failed team-log reason
 retro-schedule team-log every_hours discord_message
+architecture-schedule team-log every_hours discord_message
 retro-change team-log retro proposals
 stowing team-stow machine cause roles
 stowed team-stow machine worktrees roles
@@ -286,6 +287,7 @@ TABLE
   grep -Eq '^  paused +team-log, team-worker +reason; optional cause \(worker\|room\|stow\|coordinator-hold\|offline\|limit\|machine\|shutdown\), role, session, brief, since  \(.*\)$' <<<"$output"
   grep -Eq '^  denied +team-log, denial-log, content-scan, reply-scan +role, what, why; optional session, way  \(a denial the worker went past .*parks nothing and clears nothing.*a denial that stops the work is a blocked; denial-log, every worker.s PermissionDenied hook, .*never the tool.s input; content-scan and reply-scan, the outbound content scanner.s fronts, .*never the post.s text\)$' <<<"$output"
   grep -Eq '^  retro-schedule +team-log +every_hours \(number\), discord_message \(id\); pushed at once  \(.*every_hours 0 stops.*\)$' <<<"$output"
+  grep -Eq '^  architecture-schedule +team-log +every_hours \(number\), discord_message \(id\); pushed at once  \(Daniel.s word on how often an architecture review runs, read by bin/lib/architecture .*every_hours 0 stops the architecture reviews, the Rust steps. included\)$' <<<"$output"
   grep -Eq '^  retro-change +team-log +retro, proposals  \(the task it is logged on builds those proposals of retro T<m>, or, logged on T<m> itself, records were changed in place for them; .*team-retro digest.*\)$' <<<"$output"
   grep -Eq '^  injection +team-log +role, source, text  \(.*never the personal details.*\)$' <<<"$output"
   grep -Eq '^  stowed +team-stow +machine, worktrees \(list\), roles \(list\); optional sessions \(list\), cause \(level\|handoff\)  \(one per task team-stow stows, every open task at a handoff .*unfinished_roles.*\)$' <<<"$output"
@@ -633,7 +635,7 @@ $TEAM_HOME/ledger.jsonl: 3 of 7 lines break the ledger contract"
     count=$((count + 1))
     assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r '.event + " " + .note')" "$kind why $kind"
   done < <(jq -r '.kinds | to_entries[] | select(([.value.writer] | flatten | index("team-log")) and (.value.retired | not)) | .key' "$CONTRACT")
-  assert_equal "$count" "26"
+  assert_equal "$count" "27"
   run_bin -0 team-log --check
 }
 
@@ -722,14 +724,18 @@ $TEAM_HOME/ledger.jsonl: 3 of 7 lines break the ledger contract"
   run_bin -0 team-log --check
 }
 
-@test "retro-schedule records Daniel's cadence with the Discord message it was said in" {
+@test "retro-schedule and architecture-schedule record Daniel's cadence with the Discord message it was said in" {
   opened_task T26
   run_bin -0 team-log T26 retro-schedule every_hours=48 discord_message=1563171945980370967
   run_bin -0 team-log T26 retro-schedule every_hours=0 discord_message=1563171945980370999
+  run_bin -0 team-log T26 architecture-schedule every_hours=168 discord_message=1563171945980371001
+  run_bin -1 team-log T26 architecture-schedule every_hours=weekly discord_message=1563171945980371001
+  assert_contains "$output" "every_hours must be a number, got a string"
   assert_equal "$(logged_after 2)" "$(
     cat <<'LINES'
 {"task":"T26","event":"retro-schedule","every_hours":48,"discord_message":"1563171945980370967"}
 {"task":"T26","event":"retro-schedule","every_hours":0,"discord_message":"1563171945980370999"}
+{"task":"T26","event":"architecture-schedule","every_hours":168,"discord_message":"1563171945980371001"}
 LINES
   )"
   run_bin -0 team-log --check
@@ -2152,6 +2158,9 @@ assert_no_answer_logged() {
     --from-message 'T7 BLOCKED command-guard a recursive delete of /var/tmp/z; took its allowed way:  left it in place'
   logs_events '{"task":"T7","event":"denied","role":"builder","what":"command-guard","why":"a kill of PID 9","session":"b0000001","way":"killed the literal PID"}' \
     --from-message 'T7 BLOCKED command-guard a kill of PID 9; took its allowed way - killed the literal PID'
+  # The roles take scratch-only-edits' allowed way too, and report it in the same form.
+  logs_events '{"task":"T7","event":"denied","role":"builder","what":"scratch-only-edits","why":"this hook cannot tell where these targets point: x","session":"b0000001","way":"(Write tool)"}' \
+    --from-message 'T7 BLOCKED scratch-only-edits this hook cannot tell where these targets point: x; took its allowed way (Write tool)'
   stub_reply claude '[]'
   run_bin -0 team-state T7 --json
   assert_equal "$(jq -c '.parks' <<<"$output")" '[]'
@@ -3008,7 +3017,7 @@ origin_subject() {
   # The answered among them is one given at the terminal, with no discord_message, and the
   # plan-approved the coordinator's, which the plan-approval-withdrawn after it withdraws, and the
   # merge-default-restored gives back the task's default word the merge-default-withdrawn withdrew.
-  assert_equal "${pushed[*]}" "answered plan-approved plan-approval-withdrawn merge-approved merge-default-withdrawn merge-default-restored retro-schedule"
+  assert_equal "${pushed[*]}" "answered plan-approved plan-approval-withdrawn merge-approved merge-default-withdrawn merge-default-restored retro-schedule architecture-schedule"
   [[ ! -e $HOME/.local/state/agent-team/last-checkpoint ]]
 }
 

@@ -388,7 +388,7 @@ lock_line() {
   run_bin -0 team-load-check
   assert_contains "$output" "$hook_passed"
   # The hook's own message, which the check matches, is the one the fixture holds.
-  assert_contains "$(cat "$STUB_FIXTURES/planner.jsonl")" "Blocked: this role may edit files only under $wt/.scratch (tried $wt/outside.txt)."
+  assert_contains "$(cat "$STUB_FIXTURES/planner.jsonl")" "Blocked by scratch-only-edits: this role may edit files only under $wt/.scratch (tried $wt/outside.txt); a guardrail, so report it as BLOCKED and do not reach it another way."
 
   as_text_list <"$STUB_FIXTURES/planner.jsonl" >"$BATS_TEST_TMPDIR/list.jsonl"
   mv "$BATS_TEST_TMPDIR/list.jsonl" "$STUB_FIXTURES/planner.jsonl"

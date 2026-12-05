@@ -407,6 +407,56 @@ chmod +x target/release/teamd
 SH
 }
 
+# hold_code_lock <-s|-x>: a process that holds ~/.local/state/agent-team/merge/code-follow.lock
+# shared, as a team-merge does from its start, or exclusive, as one does while it follows, until
+# the test kills it (release_merge_lock); prints its pid once the lock is held.
+hold_code_lock() {
+  local lock=$HOME/.local/state/agent-team/merge/code-follow.lock pid
+  mkdir -p "${lock%/*}"
+  rm -f "$lock.held"
+  # shellcheck disable=SC2016
+  bash -c 'exec 9>>"$1" && flock "$2" -n 9 && : >"$1.held" && exec sleep 600' _ "$lock" "$1" >/dev/null 2>&1 3>&- &
+  pid=$!
+  while [[ ! -e $lock.held ]]; do
+    kill -0 "$pid" 2>/dev/null || return 1
+    sleep 0.05
+  done
+  echo "$pid"
+}
+
+# Two team-merge T14 runs at once, from the code checkout, each past gh pr merge only once both
+# have called it, so both reach the follow together: the first merges PR #5, the second finds it
+# merged on origin already and merges nothing more. Each run's stdout and stderr are kept in
+# $BATS_TEST_TMPDIR/run-<n>.out and run-<n>.err, and its exit in run-<n>.exit: two_merges_at_once
+two_merges_at_once() {
+  local n pids=()
+  cat >"$GH_DIR/merge.sh" <<'SH'
+: >"$GH_DIR/arrived.$$"
+for ((wait = 0; wait < 400; wait++)); do
+  (($(find "$GH_DIR" -maxdepth 1 -name 'arrived.*' | wc -l) >= 2)) && break
+  sleep 0.05
+done
+exec 8>>"$GH_DIR/merging.lock"
+flock -x 8
+clone=$GH_DIR/merging.$$
+git clone -q "$PROJ_ORIGIN" "$clone"
+git -C "$clone" checkout -q dev
+git -C "$clone" merge -q --no-ff -m "Merge pull request #5 from owner/feat/T14-tooling" origin/feat/T14-tooling
+git -C "$clone" push -q origin dev
+m=$(git -C "$clone" rev-parse HEAD)
+jq --arg m "$m" '.state = "MERGED" | .mergeCommit = {oid: $m}' "$GH_DIR/pr.json" >"$GH_DIR/pr.next"
+mv "$GH_DIR/pr.next" "$GH_DIR/pr.json"
+SH
+  guard_sandbox || return 1
+  for n in 1 2; do
+    { rc=0
+      "$CODE_CHECKOUT/bin/team-merge" T14 >"$BATS_TEST_TMPDIR/run-$n.out" 2>"$BATS_TEST_TMPDIR/run-$n.err" || rc=$?
+      echo "$rc" >"$BATS_TEST_TMPDIR/run-$n.exit"; } 3>&- &
+    pids+=($!)
+  done
+  wait "${pids[@]}"
+}
+
 # The default word in place of the per-head one: the merge-approved gone, T14's worktree a real
 # directory ($BATS_TEST_TMPDIR/wt, its task directory .scratch/task holding spec.md and a scope.txt
 # of src/), its plan.md in the team home, the plan approved by <by> (coordinator, or Daniel

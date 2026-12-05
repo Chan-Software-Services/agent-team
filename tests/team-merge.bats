@@ -585,6 +585,39 @@ proj_moved() {
   refused "GitHub has not worked out yet whether PR #5 conflicts with its base; try again in a minute"
 }
 
+@test "a PR whose body has an open box under ## Before the merge word is refused, naming the first, and one with none passes" {
+  # GitHub keeps a body edited in the browser with CRLF line ends.
+  pr_field '.body = "Changes.\r\n\r\n## Before the merge word\r\n\r\n- [x] done step\r\n- [ ] open step one\r\n- [ ] open step two\r\n"'
+  refused "PR #5's body has steps before the merge word not done: - [ ] open step one; when each is done, tick it in the body and run team-merge again"
+  [[ $stderr != *"open step two"* ]]
+  local body
+  # The section runs to the end of the body and no Markdown is read, so a later heading, an HTML
+  # comment or fenced blocks after the heading hide no box.
+  for body in \
+    '## Notes\n' \
+    '<!--\n## an old note\n-->\n' \
+    '- ```\n  cmd\n  ```\n\n```\n# the check\n```\n'; do
+    pr_field ".body = \"## Before the merge word\\n${body}- [ ] open step\\n\""
+    refused "PR #5's body has steps before the merge word not done: - [ ] open step; when each is done, tick it in the body and run team-merge again"
+  done
+  # So a body that only quotes the heading and a box is refused too.
+  pr_field '.body = "```\n## Before the merge word\n- [ ] an example\n```\n"'
+  refused "PR #5's body has steps before the merge word not done: - [ ] an example; when each is done, tick it in the body and run team-merge again"
+  # A second section of that name never hides the first one's open box.
+  pr_field '.body = "## Before the merge word\n- [ ] open step\n## Before the merge word\n- [x] done step\n"'
+  refused "PR #5's body has steps before the merge word not done: - [ ] open step; when each is done, tick it in the body and run team-merge again"
+
+  for body in \
+    'null' \
+    '""' \
+    '"## Test plan\n\n- [ ] not a merge step\n"' \
+    '"## Test plan\n\n- [ ] not a merge step\n\n## Before the merge word\n\n- [x] done step\n- [X] another done step\n"'; do
+    pr_field ".body = $body"
+    run_bin -0 --separate-stderr team-merge T14 --holds "$head"
+  done
+  no_merge_call
+}
+
 @test "a PR whose base is not the project's base is refused, so main never changes here" {
   pr_field '.baseRefName = "main"'
   refused "PR #5 targets main, not proj's base dev"
@@ -894,6 +927,57 @@ team-merge: teamd service ensure skipped: this machine is fenced since 2026-12-0
   [[ ! -e $units/agent-team-teamd.service && -e $units/agent-team-heartbeat.timer ]]
 }
 
+@test "on macOS, after teamd's build, teamd service ensure runs and is said as on Linux, and with no old job nothing moves" {
+  merging_the_code
+  as_macos
+  run_bin -0 --separate-stderr team-merge T14
+  merge=$(jq -r .merge <<<"$output")
+  assert_contains "$stderr" "team-merge: teamd built at ${merge:0:7}
+team-merge: teamd installed and started as agent-team-teamd"
+  [[ $stderr != *heartbeat* && ! -e $HOME/.local/state/agent-team/heartbeat-enabled ]]
+  assert_equal "$(stub_calls launchctl)" ""
+}
+
+@test "on macOS, a merge that finds the old agent-team.heartbeat job moves the heartbeat into teamd, once" {
+  merging_the_code
+  as_macos
+  local agents=$HOME/Library/LaunchAgents
+  mkdir -p "$agents" "$HOME/.fake-launchd"
+  printf '<plist><dict><key>Label</key>\n<string>agent-team.heartbeat</string></dict></plist>\n' \
+    >"$agents/agent-team.heartbeat.plist"
+  cp "$agents/agent-team.heartbeat.plist" "$HOME/.fake-launchd/agent-team.heartbeat"
+  run_bin -0 --separate-stderr team-merge T14
+  merge=$(jq -r .merge <<<"$output")
+  assert_contains "$stderr" "team-merge: teamd built at ${merge:0:7}
+team-merge: teamd installed and started as agent-team-teamd
+team-merge: the heartbeat moved into teamd"
+  [[ -e $HOME/.local/state/agent-team/heartbeat-enabled ]]
+  [[ ! -e $agents/agent-team.heartbeat.plist && ! -e $HOME/.fake-launchd/agent-team.heartbeat ]]
+  assert_equal "$(cut -d " " -f 1-3 "$HOME/.fake-launchd/heartbeat-calls")" "bootout lock held"
+  # Once: the old job is gone, so the next merge's ensure moves nothing.
+  merge_again
+  run_bin -0 --separate-stderr team-merge T14
+  assert_contains "$stderr" "team-merge: teamd is running and current"
+  [[ $stderr != *heartbeat* ]]
+  assert_equal "$(cut -d " " -f 1-3 "$HOME/.fake-launchd/heartbeat-calls")" "bootout lock held"
+}
+
+@test "on macOS, a machine fenced by the time teamd is built runs no teamd service ensure and moves nothing, saying why" {
+  merging_the_code
+  as_macos
+  local agents=$HOME/Library/LaunchAgents
+  mkdir -p "$agents"
+  printf '<plist><dict><key>Label</key>\n<string>agent-team.heartbeat</string></dict></plist>\n' \
+    >"$agents/agent-team.heartbeat.plist"
+  touch "$STUB_FIXTURES/fence-at-build"
+  run_bin -0 --separate-stderr team-merge T14
+  merge=$(jq -r .merge <<<"$output")
+  assert_contains "$stderr" "team-merge: teamd built at ${merge:0:7}
+team-merge: teamd service ensure skipped: this machine is fenced since 2026-12-01T00:00:00Z (holder seen box-2, epoch 4)"
+  assert_equal "$(stub_calls systemctl)$(stub_calls launchctl)" ""
+  [[ -e $agents/agent-team.heartbeat.plist ]]
+}
+
 @test "a code checkout on another branch is left as it is, saying why and how, and the merge exits 0" {
   merging_the_code
   git -C "${code:?}" switch -q -c feat/elsewhere
@@ -956,7 +1040,7 @@ team-merge: teamd service ensure skipped: this machine is fenced since 2026-12-0
   assert_equal "$(git -C "${code:?}" rev-parse HEAD)" "$(jq -r .merge <<<"$output")"
 }
 
-@test "a merge of any other project leaves the code checkout alone" {
+@test "a merge of any other project leaves the code checkout alone, another task landing or not" {
   code_checkout
   push_to_dev "$CODE_ORIGIN" bin-change.txt >/dev/null
   before=$(git -C "${CODE_CHECKOUT:?}" rev-parse HEAD)
@@ -964,6 +1048,74 @@ team-merge: teamd service ensure skipped: this machine is fenced since 2026-12-0
   assert_equal "$(git -C "${CODE_CHECKOUT:?}" rev-parse HEAD)" "$before"
   [[ $stderr != *"code checkout"* ]]
   [[ -z $(git -C "${CODE_CHECKOUT:?}" for-each-ref refs/remotes/origin/dev --contains "$(git -C "${CODE_ORIGIN:?}" rev-parse dev)") ]]
+  held=$(hold_merge_lock T99)
+  merge_again
+  run_bin -0 --separate-stderr team-merge T14
+  release_merge_lock "$held"
+  assert_equal "$(merged_events | wc -l)" 1
+  assert_equal "$(git -C "${CODE_CHECKOUT:?}" rev-parse HEAD)" "$before"
+  [[ $stderr != *"code checkout"* && $stderr != *"still landing"* ]]
+}
+
+@test "while another task's team-merge is landing, a merge of the code checkout's project leaves the checkout for it, naming it, and the next team-merge to end follows it, however it ends" {
+  merging_the_code
+  before=$(git -C "${code:?}" rev-parse HEAD)
+  held=$(hold_merge_lock T99)
+  run_bin -0 --separate-stderr team-merge T14
+  release_merge_lock "$held"
+  assert_equal "$(merged_events | wc -l)" 1
+  assert_equal "$(git -C "${code:?}" rev-parse HEAD)" "$before"
+  assert_equal "$(grep -c 'code checkout' <<<"$stderr")" 1
+  assert_contains "$stderr" "team-merge: the code checkout $code follows the base when the last team-merge landing ends (still landing: T99)"
+  assert_equal "$(stub_calls cargo)" ""
+  # A run refused at once ends after it, so it follows the checkout, once.
+  run_bin -1 --separate-stderr team-merge T99
+  merge=$(git -C "${PROJ_ORIGIN:?}" rev-parse dev)
+  assert_equal "$(git -C "${code:?}" rev-parse HEAD)" "$merge"
+  assert_equal "$stderr" "team-merge: unknown task T99: the ledger has no events for it
+team-merge: the code checkout $code: dev fast-forwarded to ${merge:0:7}
+team-merge: teamd built at ${merge:0:7}
+team-merge: teamd installed and started as agent-team-teamd"
+  run_bin -1 --separate-stderr team-merge T99
+  assert_equal "$stderr" "team-merge: unknown task T99: the ledger has no events for it"
+}
+
+@test "two merges of the code checkout's project that end together follow one after the other: one fast-forwards, the other finds it up to date" {
+  merging_the_code
+  two_merges_at_once
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/run-1.exit") $(cat "$BATS_TEST_TMPDIR/run-2.exit")" "0 0"
+  merge=$(git -C "${PROJ_ORIGIN:?}" rev-parse dev)
+  assert_equal "$(git -C "${code:?}" rev-parse HEAD)" "$merge"
+  stderr=$(cat "$BATS_TEST_TMPDIR"/run-[12].err)
+  assert_equal "$(grep -c "^team-merge: the code checkout $code: dev fast-forwarded to ${merge:0:7}\$" <<<"$stderr")" 1
+  assert_equal "$(grep -c "^team-merge: the code checkout $code: dev is up to date at ${merge:0:7}\$" <<<"$stderr")" 1
+  [[ $stderr != *"left as it is"* && $stderr != *"follows the base when"* ]]
+}
+
+@test "a team-merge before its merge lock holds the follow back; one that holds it past the wait leaves the checkout for it to follow" {
+  merging_the_code
+  before=$(git -C "${code:?}" rev-parse HEAD)
+  held=$(hold_code_lock -s)
+  # shellcheck disable=SC2030 # the test's own wait, read by the run below
+  export TEAM_MERGE_CODE_WAIT=1
+  run_bin -0 --separate-stderr team-merge T14
+  release_merge_lock "$held"
+  assert_equal "$(merged_events | wc -l)" 1
+  assert_equal "$(git -C "${code:?}" rev-parse HEAD)" "$before"
+  assert_contains "$stderr" "team-merge: the code checkout $code follows the base when the last team-merge running ends (another team-merge held $HOME/.local/state/agent-team/merge/code-follow.lock past a wait of 1 seconds)"
+  assert_equal "$(stub_calls cargo)" ""
+}
+
+@test "a team-merge started while another follows the code checkout waits for it, and past the wait changes nothing, exit 75" {
+  merging_the_code
+  held=$(hold_code_lock -x)
+  # shellcheck disable=SC2031 # this test's own
+  export TEAM_MERGE_CODE_WAIT=1
+  run_bin -75 --separate-stderr team-merge T14
+  release_merge_lock "$held"
+  assert_equal "$stderr" "team-merge: another team-merge is following the code checkout, and $HOME/.local/state/agent-team/merge/code-follow.lock stayed held past a wait of 1 seconds; run team-merge T14 again"
+  assert_equal "$(stub_calls gh)" ""
+  assert_equal "$(merged_events | wc -l)" 0
 }
 
 @test "a per-head merge reads no file list" {

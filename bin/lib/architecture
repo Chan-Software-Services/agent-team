@@ -1,0 +1,315 @@
+#!/usr/bin/env bash
+# Tell when the next architecture review of agent-team's design is due, gather the facts a review
+# starts from, and render its report to a PNG.
+#
+# Usage: architecture status [--json]
+#        architecture digest [T<n>] [--json]
+#        architecture render <html>
+# An architecture review is a task opened with the path architecture (team-open). One closed with
+# no launch was opened by mistake and never ran, so it is not the last review. Its schedule is the
+# latest architecture-schedule across the ledger (team-log); every_hours 0 stops the reviews, the
+# Rust steps' included. A Rust step lands when its row of the steps table of docs/rust-core.md, read
+# from this script's own code checkout, names its task in the Done by column (T<n>) and that task
+# has a closed in the ledger. status and digest read ledger.jsonl, skipping lines that are not
+# JSON, and that doc, and, for digest, the rest below; they write nothing.
+# status: whether reviews are scheduled, the last review that ran, the steps landed since its
+# opening (every landed step when no review ran), and when the next is due: every_hours after the
+# later of that review's opening and the latest architecture-schedule. It is running while an
+# architecture task is open, and due when scheduled, none is running, and that time is past
+# (weekly) or a step landed since (step <n> (T<m>)). A doc it cannot read, or whose steps markers
+# or Done by column are missing, gives no steps and a "steps_error: <why>" line after the status
+# line, and the weekly reason still decides. With --json (schema team-architecture-status/1):
+# schedule ({every_hours, since, discord_message, task}, or null when not scheduled), last ({task,
+# opened, status} or null), running (T<n> or null), steps (each {step, task, closed}),
+# steps_error (null or why), next (or null), due, reasons (while due) and since (the earliest
+# time a reason holds from, or null when not due). Exit 0 whenever the ledger reads.
+# team-sweep reports the same rule as its architecture-due finding.
+# digest: the facts for one window. With an architecture review T<n>, from the opening of the last
+# review before it that ran (exclusive), or the ledger's first event, to T<n>'s opening
+# (inclusive), the ledger's events taken by their place in it and the commits by their time;
+# without, a dry run, from the latest such review's opening to now. A task that is no
+# architecture review is a usage error. The text form prints the numbers first, as a table against
+# their baselines, then each section under its name, a section with nothing in it as "<name>:
+# none". Sections:
+#   numbers    against the baselines of the report of 2026-12-03 (H313 Q17): reviews per task, the
+#              median count of reviews, all of them, of the tasks that closed in the window with at
+#              least one, the mean of the middle two for an even count (baseline 3); the
+#              review-notes share, the tasks opened in the window whose title holds "review notes"
+#              in any case, over all opened in it, topics left out of both, as a whole percent
+#              (baseline 26%); the fix-chain depth, the longest chain, in tasks, ending in a task
+#              opened in the window, where a task follows each task the from: of a review-notes
+#              item it opened names (an item of tasks/queued/ whose name holds review-notes and
+#              whose opened: names it, or one in its tasks/T<n>/queued/), so a task, its follow-up
+#              and that one's give depth 3, and no task opened in the window that follows another
+#              gives 0 (baseline 3); and the pauses, the asked events of an id
+#              design-<head8> (team-next's, not a planner's design-1) in the window, counted by
+#              reason as their text says, a review count or the churn alarm, a pause naming both
+#              counted under each (baseline 0)
+#   hot spots  from git log of origin/<base> (agent-team's base in the registry) in this code
+#              checkout, merges left out: each file's commits in the window and in the 30 days to
+#              its end, the top 20 by the window's count, then the last 30 days', then the path,
+#              each with its step in the port map (docs/rust-core.md's port-map-commands, -hooks
+#              and -library tables: the row naming it, or a directory's row holding it); a file is
+#              in scope when it is under crates/, its row's step is - or after, or it has no row
+#              (H313 Q2), and the files out of scope are counted, with the window's commits
+#              touching them, not listed; then the 10 largest files in scope at origin/<base>, by
+#              lines (git grep -c, binary files left out). A history it cannot read (the registry,
+#              the repository or origin/<base>) lists none and gives a "git_error: <why>" line
+#   notes      each item of tasks/queued/ whose waits: names the architecture review, with its
+#              from: and each "- Note <n> (<scope>[, design]): <first line>" entry, with the head
+#              of the "## The review of <head8>" section holding it, since an item holds each of a
+#              task's reviews and their numbers repeat; then each such agent-team-redesign-t<n>.md
+#              item, with its from: and summary
+#   pauses     each design-<head8> asked in the window: its time, task, title, id, whether Daniel
+#              answered it (by now), and its task's PR then, or no PR
+#   merged     each merged in the window: its time, task, title and PR url
+#   ADRs       each docs/adr/NNNN-*.md of this code checkout: its number, status, first # heading
+#              and describes
+#   guard      while step 8's Done by names no task, the commits touching the guard family, the
+#              paths ADR 0014 describes, in the window and in the history to the window's end, each
+#              count with how many have a subject starting fix; none once it names one, and not
+#              read when the history cannot be
+#   previous   the window's previous review: its report, tasks/T<m>/scratch/report.md in the team
+#              home when there, and whether Daniel answered its architecture ask
+# then the steps_error line when the steps table cannot be read. With --json (schema
+# team-architecture-digest/1): window ({task, previous, since, until}), numbers
+# (reviews_per_task {value, tasks, baseline}, notes_share {value, notes, opened, baseline},
+# fix_chain {value, chain (the deepest chain's tasks, from the task it follows up first, [] for
+# none), baseline} and pauses {value, reviews, churn, baseline}; reviews_per_task's and
+# notes_share's value null and fix_chain's and pauses' 0 when nothing counts), hot_spots
+# ({base, files (each {path, window, days_30, step}), out_of_scope ({files,
+# commits}, or null not read), largest (each {path, lines, step})}, step null for no row),
+# git_error (null or why), notes ({items (each {file, from, notes (each {n, scope, design, text,
+# review})}), redesigns (each {file, from, summary})}), pauses (each {task, title, id, ts,
+# answered, pr}), merged (each {task, title, pr, url, ts}), adrs (each {number, title, status,
+# describes}), guard (null, or {paths, window and all, each {commits, fixes} or null not read}),
+# previous (null, or {task, report (its path or null), answered}) and steps_error. Exit 0
+# whenever the ledger reads.
+# render: write <html less .html>.png beside the page, a PNG of the page at its whole height, which
+# the architecture review's planner reads back and the coordinator attaches to its ask, and print
+# its path. Chrome is bin/lib/chrome.sh's, as team-tickets --graph finds it (the file TEAM_CHROME
+# names, else Google Chrome's app on macOS, else the first of Chrome's commands on PATH), run
+# twice, headless, each with a fresh profile directory, removed after, under a 90-second timeout,
+# then killed 5 seconds after that TERM, at a device scale of 1 and with a 10-second virtual time
+# budget, so the page's scripts (its Tailwind and Mermaid) run first. The first run dumps the DOM
+# (--dump-dom) of a copy of the page, beside it and removed after, with a script added before its
+# last </body> that writes the page's scroll height, at a window 1280 pixels wide and 800 tall,
+# into its root element's data-team-render-height; the second screenshots the page itself at a
+# window 1280 pixels wide and that tall, at most 16,000, a taller page cut there with a stderr line
+# saying so. The PNG counts when Chrome exits 0 and wrote one, or exits otherwise, the timeout's
+# included, and its stderr says "<n> bytes written to file <the screenshot's path>" of a PNG of n
+# bytes (a Mac with no display hangs in its teardown after the screenshot). With no Chrome, a run
+# that fails or times out, no height, or no PNG, stderr says why, any old PNG is removed, and the
+# exit is 1; the page is never changed. A path that is no .html file is refused, exit 1.
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/team.sh" "$@"
+
+# The Chrome render runs: bin/lib/chrome.sh's lookup, as team-tickets --graph's.
+# shellcheck source=bin/lib/chrome.sh
+source "$TEAM_LIB/chrome.sh"
+
+# Run Chrome headless on a file URL, bounded, with a fresh profile, at a window 1280 pixels wide
+# and <height> tall, its stdout to <out> and its stderr to <err>, setting chrome_status to its
+# exit: chrome_run <out> <err> <height> <url> [<flag>...]
+chrome_run() {
+  local out=$1 err=$2 height=$3 url=$4 profile
+  shift 4
+  profile=$(team_mktemp -d)
+  chrome_status=0
+  # 90 s, as team-tickets --graph gives Chrome on a loaded machine.
+  timeout -k 5 90 "$chrome" --headless=new --disable-gpu --hide-scrollbars --no-first-run \
+    --no-default-browser-check --disable-extensions --disable-background-networking \
+    --disable-component-update --disable-sync --mute-audio --user-data-dir="$profile" \
+    --force-device-scale-factor=1 --virtual-time-budget=10000 "$@" --window-size="1280,$height" "$url" \
+    </dev/null >"$out" 2>"$err" || chrome_status=$?
+  # A Chrome helper still ending may hold it a moment longer; the EXIT trap removes it then.
+  rm -rf -- "$profile" 2>/dev/null || true
+}
+
+# The file URL of a path: file_url <path>
+file_url() {
+  printf 'file://%s\n' "$(jq -rn --arg path "$(realpath -- "$1")" '$path | split("/") | map(@uri) | join("/")')"
+}
+
+# The script render adds to the page's copy: it writes the page's scroll height into the root
+# element, again at load and every 200 ms, so the dump holds the height once the scripts have run.
+render_script="<script>(function(){function h(){document.documentElement.setAttribute('data-team-render-height',String(Math.ceil(document.documentElement.scrollHeight)))}h();addEventListener('load',h);setInterval(h,200)})()</script>"
+
+# The tallest PNG render writes, in pixels: a taller page is cut there.
+render_max_height=16000
+
+# Write <page less .html>.png, a PNG of the page at its whole height, and print its path, or say
+# why not and exit 1: render_page <page>
+render_page() {
+  local page=$1 dir name png copy content out err last height shot
+  [[ $page == *.html && -f $page ]] || die "$page is no .html file"
+  dir=$(dirname -- "$page")
+  name=$(basename -- "$page" .html)
+  png=${page%.html}.png
+  # An old PNG never stands for the page: no_png <reason>
+  no_png() {
+    rm -f -- "$png"
+    die "no PNG of $page: $1"
+  }
+  chrome=$(chrome_path)
+  [[ -n $chrome ]] || no_png "no Chrome found; set TEAM_CHROME or install Google Chrome"
+  chrome=$(chrome_binary "$chrome")
+  out=$(team_mktemp)
+  err=$(team_mktemp)
+
+  # The first run: the page's height, from a copy beside it, so its relative links still resolve.
+  content=$(cat -- "$page" && echo x)
+  content=${content%x}
+  copy=$(team_mktemp --suffix=.html "$dir/.$name.XXXXXX")
+  if [[ $content == *'</body>'* ]]; then
+    printf '%s%s</body>%s' "${content%'</body>'*}" "$render_script" "${content##*'</body>'}" >"$copy"
+  else
+    printf '%s%s\n' "$content" "$render_script" >"$copy"
+  fi
+  chrome_run "$out" "$err" 800 "$(file_url "$copy")" --dump-dom
+  rm -f -- "$copy"
+  last=$(grep -v '^[[:space:]]*$' "$err" | tail -n 1) || true
+  if ((chrome_status == 124)); then
+    no_png "Chrome timed out after 90 s reading the page's height"
+  elif ((chrome_status)); then
+    no_png "Chrome exited $chrome_status reading the page's height${last:+: $last}"
+  fi
+  height=$(grep -o 'data-team-render-height="[0-9]*"' "$out" | head -n 1) || true
+  height=${height//[!0-9]/}
+  while [[ $height == 0* ]]; do height=${height#0}; done
+  [[ -n $height ]] || no_png "Chrome gave no height for the page"
+  if ((${#height} > ${#render_max_height} || height > render_max_height)); then
+    echo "${0##*/}: $page is $height pixels tall; its PNG holds the first $render_max_height" >&2
+    height=$render_max_height
+  fi
+
+  # The second run: the page itself, at that height.
+  shot=$(team_mktemp --suffix=.png "$dir/.$name.XXXXXX")
+  chrome_run /dev/null "$err" "$height" "$(file_url "$page")" --screenshot="$shot"
+  last=$(grep -v '^[[:space:]]*$' "$err" | tail -n 1) || true
+  # A Mac with no display writes the screenshot, then hangs in its teardown until Chrome's
+  # watchdog or the timeout ends it, so a nonzero exit still takes a PNG Chrome says it wrote
+  # whole, as team-tickets --graph does.
+  if ((chrome_status)) && ! { [[ $(image_type "$shot") == png ]] && grep -qxF \
+    -e "$(($(wc -c <"$shot"))) bytes written to file $shot" \
+    -e "$(($(wc -c <"$shot"))) bytes written to file $(realpath -- "$shot")" "$err"; }; then
+    ((chrome_status != 124)) || no_png "Chrome timed out after 90 s taking the screenshot"
+    no_png "Chrome exited $chrome_status taking the screenshot${last:+: $last}"
+  fi
+  [[ $(image_type "$shot") == png ]] || no_png "Chrome exited 0 and wrote no PNG${last:+: $last}"
+  mv -f -- "$shot" "$png"
+  printf '%s\n' "$png"
+}
+
+usage="usage: architecture status [--json] | architecture digest [T<n>] [--json] | architecture render <html>"
+[[ $# -ge 1 && ($1 == status || $1 == digest || $1 == render) ]] || usage_error "$usage"
+command=$1
+shift
+if [[ $command == render ]]; then
+  [[ $# -eq 1 && $1 != -* ]] || usage_error "$usage"
+  render_page "$1"
+  exit 0
+fi
+json='' task=''
+for arg in "$@"; do
+  if [[ $arg == --json && -z $json ]]; then
+    json=1
+  elif [[ $command == digest && -z $task && $arg =~ ^T[1-9][0-9]*$ ]]; then
+    task=$arg
+  else
+    usage_error "$usage"
+  fi
+done
+
+ledger=$TEAM_HOME/ledger.jsonl
+[[ -e $ledger ]] || ledger=/dev/null
+
+if [[ $command == status ]]; then
+  result=$(ledger_jq --include architecture 'ledger_events | architecture_status(architecture_steps($rows))' -nRc \
+    --arg rows "$(rust_core_steps)" "$ledger")
+  if [[ -n $json ]]; then
+    jq . <<<"$result"
+  else
+    ledger_jq --include architecture architecture_status_text -r <<<"$result"
+  fi
+  exit 0
+fi
+
+# The digest reads, besides the ledger: the code checkout's port map tables, ADRs and history, and
+# the team home's queue and review reports.
+code=$(dirname "$(dirname "$TEAM_LIB")")
+work=$(team_mktemp -d)
+: >"$work/log"
+: >"$work/lines"
+
+# The first line git (or team-project) wrote on stderr, or that it exited with no reason given:
+# reason <status>
+reason() {
+  local line
+  line=$(grep -m1 . "$work/err" || true)
+  printf '%s' "${line:-exited $1 with no reason given}"
+}
+
+git_error='' base='' status=0
+base=$(team_project agent-team base 2>"$work/err") || status=$?
+if ((status)); then
+  base=''
+  git_error="cannot read agent-team's base from the registry: $(reason "$status")"
+else
+  git -C "$code" rev-parse -q --verify "refs/remotes/origin/$base^{commit}" >/dev/null 2>"$work/err" || status=$?
+  if ((status)); then
+    git_error="cannot read origin/$base in $code: $(reason "$status")"
+  else
+    git -C "$code" log "origin/$base" --no-merges --name-only --format=%x1e%ct%x09%s >"$work/log" 2>"$work/err" || status=$?
+    if ((status)); then
+      git_error="cannot read the history of origin/$base in $code: $(reason "$status")"
+    else
+      # git grep exits 1 when no file has a line.
+      git -C "$code" grep -I -c '' "origin/$base" -- >"$work/lines" 2>"$work/err" || status=$?
+      ((status <= 1)) || git_error="cannot count the lines of origin/$base in $code: $(reason "$status")"
+    fi
+  fi
+fi
+if [[ -n $git_error ]]; then
+  : >"$work/log"
+  : >"$work/lines"
+fi
+
+# The port map's path tables, each "open" at its marker, then its rows.
+awk '
+  /^<!-- data: port-map-(commands|hooks|library) -->$/ { inside = 1; print "open"; next }
+  /^<!-- \/data: port-map-/ { inside = 0 }
+  inside && /^\|/' "$code/docs/rust-core.md" >"$work/port-map" 2>/dev/null || true
+
+# The ADRs' and queue items' lines, by path, and the tasks whose review report is in the team home.
+shopt -s nullglob
+files=("$code"/docs/adr/[0-9][0-9][0-9][0-9]-*.md "$TEAM_HOME"/tasks/queued/*.md "$TEAM_HOME"/tasks/T*/queued/*review-notes*.md)
+reports=()
+for report in "$TEAM_HOME"/tasks/T*/scratch/report.md; do
+  report=${report%/scratch/report.md}
+  reports+=("${report##*/}")
+done
+shopt -u nullglob
+if ((${#files[@]})); then
+  jq -nR 'reduce inputs as $line ({}; .[input_filename] += [$line])' "${files[@]}" >"$work/files"
+else
+  echo '{}' >"$work/files"
+fi
+
+result=$(ledger_jq --include queue --include architecture '
+  ledger_events
+  | architecture_digest({task: (if $task == "" then null else $task end), rows: $rows, port_map: $port_map,
+      log: $log, lines: $lines, base: (if $base == "" then null else $base end),
+      git_error: (if $git_error == "" then null else $git_error end), files: $files[0], code: $code,
+      team_home: $team_home, reports: ($reports | split(" ") | map(select(. != "")))};
+    queue_front_keys | .from = queue_from)' -nRc \
+  --arg task "$task" --arg rows "$(rust_core_steps)" --rawfile port_map "$work/port-map" --rawfile log "$work/log" \
+  --rawfile lines "$work/lines" --arg base "$base" --arg git_error "$git_error" --slurpfile files "$work/files" \
+  --arg code "$code" --arg team_home "$TEAM_HOME" --arg reports "${reports[*]}" "$ledger")
+[[ $result != null ]] || usage_error "$task is not an architecture review task: it has no opened event with the path architecture"
+
+if [[ -n $json ]]; then
+  jq . <<<"$result"
+else
+  ledger_jq --include architecture architecture_digest_text -r <<<"$result"
+fi

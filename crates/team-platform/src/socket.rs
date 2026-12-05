@@ -13,7 +13,7 @@ use crate::files::unavailable;
 
 pub use tokio::net::{UnixListener, UnixStream};
 
-pub const SOCKET_PATH_MAX: usize = 107;
+pub const LINUX_SOCKET_PATH_MAX: usize = 107;
 const DIRECTORY_MODE: u32 = 0o700;
 const SOCKET_MODE: u32 = 0o600;
 
@@ -55,11 +55,12 @@ pub struct Peer {
     pub pid: Option<u32>,
 }
 
-pub fn listen(path: &Path) -> Result<Listener, Error> {
-    if path.as_os_str().len() > SOCKET_PATH_MAX {
-        return Err(Error::unavailable(Reason::SocketPathTooLong(
-            path.to_path_buf(),
-        )));
+pub fn listen(path: &Path, limit: usize) -> Result<Listener, Error> {
+    if path.as_os_str().len() > limit {
+        return Err(Error::unavailable(Reason::SocketPathTooLong {
+            path: path.to_path_buf(),
+            limit,
+        }));
     }
     if let Some(parent) = path
         .parent()

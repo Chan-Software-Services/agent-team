@@ -118,6 +118,17 @@ $(cat "$REPO_ROOT/templates/plan-rust-core.md")
   run_bin -0 team-log --check
 }
 
+@test "an architecture review opens with the architecture path on a research branch, in planning" {
+  run_bin -0 --separate-stderr team-open proj architecture research architecture-2026-12-07 "Architecture review 2026-12-07"
+  assert_equal "$(jq -r '[.path, .branch] | join(" ")' <<<"$output")" "architecture research/T1-architecture-2026-12-07"
+  assert_equal "$(events opened | jq -r '[.path, .type, .title] | join(" ")')" "architecture research Architecture review 2026-12-07"
+  assert_equal "$(sed -n 5p "$TEAM_HOME/tasks/T1/plan.md")" 'Path: architecture.'
+  # ledger.jq's fold starts it in planning, by bin/lib/lifecycle.json's start.
+  assert_equal "$(jq -rs -L "$REPO_ROOT/bin/lib" 'include "ledger"; map(select(.task == "T1")) | [lifecycle.path, phase] | join(" ")' \
+    "$TEAM_HOME/ledger.jsonl")" "architecture planning"
+  run_bin -0 team-log --check
+}
+
 @test "the plan is filled in one pass, so a title is never read for placeholders itself" {
   run_bin -0 team-open proj small chore q-and-a 'Q&A {{date}} and {{task}}'
   assert_equal "$(sed -n 1p "$TEAM_HOME/tasks/T1/plan.md")" '# T1: Q&A {{date}} and {{task}}'
@@ -243,7 +254,7 @@ TOML
   run_bin -2 team-open --task 13 proj feature feat slug "Title"
   assert_contains "$output" "task must look like T<n>, got '13'"
   run_bin -2 team-open proj hotfix feat slug "Title"
-  assert_contains "$output" "path must be feature, bug, small, research, retro or topic, got 'hotfix'"
+  assert_contains "$output" "path must be feature, bug, small, research, retro, architecture or topic, got 'hotfix'"
   run_bin -2 team-open proj feature feature slug "Title"
   assert_contains "$output" "type must be feat, fix, docs, chore, build, ci, test, refactor, perf or research, got 'feature'"
   local slug
@@ -808,6 +819,50 @@ From the queue: \`tasks/queued/fix-the-sign-in-limit.md\`: the summary of fix-th
   run_bin -0 --separate-stderr team-open --queued short.md --task T14 --story E40/F01/S02
   assert_equal "$(jq -r '[.task, .path, .branch, .story] | join(" ")' <<<"$output")" "T14 feature feat/T14-short E40/F01/S02"
   assert_equal "$(grep '^opened:' "$TEAM_HOME/tasks/queued/short.md")" "opened: T14"
+}
+
+@test "--queued on a review-notes item takes every other ready review-notes item of its project with it, and nothing more on another item" {
+  cat >>"$TEAM_HOME/projects.toml" <<'TOML'
+
+[other]
+repo = "owner/other"
+path = "projects/other"
+base = "main"
+delivery = "direct-pr"
+merge_method = "merge"
+required_checks = []
+task_dir = ".scratch/task"
+docs = []
+toolkits = []
+
+[other.pool]
+provider = "git"
+slots = ["slots/other/1"]
+TOML
+  scan_values_empty
+  queued_item proj-t1-review-notes.md "First notes" "project: proj" "priority: 3" "size: S"
+  queued_item proj-t2-review-notes-2.md "Second notes" "project: proj" "priority: 4" "size: S"
+  queued_item proj-t3-review-notes.md "Waiting notes" "project: proj" "priority: 3" "size: S" "after: 2999-01-01"
+  queued_item proj-t5-review-notes.md "Held notes" "project: proj" "priority: 3" "size: S" "waits: Daniel's word"
+  queued_item other-t4-review-notes.md "Another project's notes" "project: other" "priority: 3" "size: S"
+  queued_item review-notes-tool.md "No notes item" "project: proj" "priority: 1" "size: S"
+
+  # An item that is no review-notes item takes nothing with it.
+  run_bin -0 --separate-stderr team-open --queued review-notes-tool.md
+  assert_equal "$(grep -l '^opened:' "$TEAM_HOME"/tasks/queued/*.md)" "$TEAM_HOME/tasks/queued/review-notes-tool.md"
+
+  stub_reply curl '{"id":"1563000000000000002"}'
+  run_bin -0 --separate-stderr team-open --queued proj-t1-review-notes.md
+  assert_equal "$(jq -r .task <<<"$output")" "T2"
+  assert_contains "$stderr" "team-open: took proj-t1-review-notes.md for T2
+team-open: took proj-t2-review-notes-2.md for T2"
+  assert_equal "$(grep '^From the queue:' "$TEAM_HOME/tasks/T2/plan.md")" \
+    "From the queue: \`tasks/queued/proj-t1-review-notes.md\`: the summary of proj-t1-review-notes.md
+From the queue: \`tasks/queued/proj-t2-review-notes-2.md\`: the summary of proj-t2-review-notes-2.md"
+  assert_equal "$(cd "${TEAM_HOME:?}/tasks/queued" && grep '^opened: T2' ./*.md)" \
+    "./proj-t1-review-notes.md:opened: T2
+./proj-t2-review-notes-2.md:opened: T2"
+  assert_equal "$(git -C "${TEAM_HOME:?}" log -1 --format=%s)" "chore: queued take T2"
 }
 
 @test "--queued refuses an item that is not ready, and a project that is not the item's, before anything is taken" {

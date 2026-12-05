@@ -21,6 +21,10 @@
 # tests/timings.tsv. The artifact is kept 30 days, GitHub's window for rerunning a job, so a
 # rerun shard splits by the file its run's others did. It is the one job whose token reads the
 # Actions runs (actions: read); every other job's reads the contents alone.
+# By the same timings shard-plan also says how many shards there are (tests/shards plan, for its
+# runner's CPUs, the image the shards run on), which test-shards takes as its matrix: the fewest,
+# from 3 to 8, whose largest ends within 30 minutes, so a runner 1.5 times as slow still ends
+# inside the shard job's 50 minutes; a shard still over at 8 is a warning annotation.
 # A newer run cancels an older one of the same event and ref, a pull request's (its
 # refs/pull/<n>/merge) or a branch's dispatched one, never a run of another event, which
 # team-ci-run may be waiting on, and never a merge queue's trial commit. Every curl this file runs
@@ -81,10 +85,14 @@ jobs:
       - run: tests/run shellcheck
 
   # The timings the shards split by: each bats file's seconds in the latest successful CI run,
-  # else the committed tests/timings.tsv, with one warning naming why.
+  # else the committed tests/timings.tsv, with one warning naming why; and the count of shards
+  # that keeps each within its budget by them (tests/shards plan).
   shard-plan:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      count: ${{ steps.plan.outputs.count }}
+      shards: ${{ steps.plan.outputs.shards }}
     permissions:
       contents: read # the checkout
       actions: read # the latest successful run's shard jobs and their logs
@@ -104,6 +112,10 @@ jobs:
             cp tests/timings.tsv timings/timings.tsv
           fi
           head -n 1 timings/timings.tsv
+      - name: Plan the shards
+        id: plan
+        run: |
+          TESTS_TIMINGS=timings/timings.tsv tests/shards plan "$(nproc)" >>"$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: timings
@@ -138,8 +150,8 @@ jobs:
           overwrite: true
           retention-days: 1
 
-  # The bats suite in three shards (tests/run bats --shard), each on a runner of its own, all
-  # split by shard-plan's timings (TESTS_TIMINGS), the committed tests/timings.tsv left in place
+  # The bats suite in shard-plan's shards (tests/run bats --shard), each on a runner of its own,
+  # all split by shard-plan's timings (TESTS_TIMINGS), the committed tests/timings.tsv left in place
   # for tests/repo.bats to check.
   test-shards:
     runs-on: ubuntu-24.04
@@ -147,9 +159,11 @@ jobs:
     needs: [shard-plan, teamd]
     strategy:
       fail-fast: false
-      matrix: {shard: [1, 2, 3]}
+      matrix:
+        shard: ${{ fromJSON(needs.shard-plan.outputs.shards) }}
     env:
       SHARD: ${{ matrix.shard }}
+      SHARDS: ${{ needs.shard-plan.outputs.count }}
       JQ_VERSION: 1.8.1
       JQ_SHA256: 020468de7539ce70ef1bceaf7cde2e8c4f2ca6c3afb84642aabc5c97d9fc2a0d
     steps:
@@ -184,7 +198,7 @@ jobs:
           chmod +x "$RUNNER_TEMP/teamd/teamd" "$RUNNER_TEMP/teamd/team"
           echo "TEAM_TEAMD=$RUNNER_TEMP/teamd/teamd" >>"$GITHUB_ENV"
           echo "TEAM_CLI=$RUNNER_TEMP/teamd/team" >>"$GITHUB_ENV"
-      - run: tests/run bats --shard "$SHARD/3"
+      - run: tests/run bats --shard "$SHARD/$SHARDS"
 
   # The bats files a change adds or changes, those naming a fixture it changes, and
   # tests/tests-run-clock.bats when it changes tests/run, tests/shards or the shim, with the wall

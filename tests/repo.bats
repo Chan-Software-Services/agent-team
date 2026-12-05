@@ -649,7 +649,7 @@ probe_denies() {
 @test "every writer of a push kind calls ledger_push" {
   local contract=$REPO_ROOT/bin/lib/ledger-contract.json writer missing=()
   assert_equal "$(jq -r '[.kinds | to_entries[] | select(.value.push == true) | .key] | sort | join(" ")' "$contract")" \
-    "answered closed merge-approved merge-default-restored merge-default-withdrawn merge-preapproval-withdrawn merge-preapproved merge-standing merge-standing-withdrawn merged plan-approval-withdrawn plan-approved ran retro-schedule"
+    "answered architecture-schedule closed merge-approved merge-default-restored merge-default-withdrawn merge-preapproval-withdrawn merge-preapproved merge-standing merge-standing-withdrawn merged plan-approval-withdrawn plan-approved ran retro-schedule"
   for writer in $(jq -r '[.kinds[] | select(.push == true) | .writer] | flatten | unique[]' "$contract"); do
     grep -qE '^[[:space:]]*ledger_push$' "$REPO_ROOT/bin/$writer" || missing+=("$writer")
   done
@@ -1078,9 +1078,10 @@ role_matrix() {
 # It is the word that is matched, anywhere after the path and whatever the command, so those commands'
 # reads there (one is pinned below) and any other read holding the word are refused too, since text
 # cannot tell a read from a write.
-# A deleting or forced push naming the gate's remote anywhere, a branch of that name on origin too,
-# is refused. Deny rules are a speed bump, as git's are, and a role's "When something
-# is denied" stands behind them.
+# A push naming the gate's remote with a deleting or forcing flag or a +refspec, a branch of that
+# name on origin too, is refused; a delete by :refspec, which no rule can spell, is command-guard's
+# gate-delete row (tests/command-guard.bats). Deny rules are a speed bump, as git's are, and a
+# role's "When something is denied" stands behind them.
 @test "no worker role writes to the gate's mirrors, by path, by its remote's URL, in a run worktree or by a deleting push" {
   # shellcheck disable=SC2088,SC2016 # the paths are text, as an agent types them
   local mirror='~/.no-mistakes/repos/x.git' home_mirror='$HOME/.no-mistakes/repos/x.git' run='~/.no-mistakes/worktrees/01KQ3V2M8Z/x'
@@ -1137,8 +1138,6 @@ role_matrix() {
     "git push $run <ref>" "git remote add z $run" "git -C ~/.no-mistakes//worktrees/01KQ3V2M8Z/x update-ref <ref> <sha>" \
     "cd ~/.no-mistakes/./worktrees/01KQ3V2M8Z/x && git branch <ref>" "git -C $run filter-branch <options>" \
     "git -C $run bisect <command>" "git -C $run fast-import" "git -C $run branch --show-current" \
-    "git push no-mistakes :feat/T1-x" "git push -u no-mistakes :feat/T1-x" "git push no-mistakes a :feat/T1-x" \
-    "git push no-mistakes ':feat/T1-x'" "git push no-mistakes \":feat/T1-x\"" "git push \"no-mistakes\" :feat/T1-x" \
     "git push no-mistakes --delete feat/T1-x" "git push --delete no-mistakes feat/T1-x" \
     "git push no-mistakes feat/T1-x --delete" "git -C ~/wt push no-mistakes --delete feat/T1-x" \
     "git push \"no-mistakes\" --delete feat/T1-x" "git push no-mistakes -d feat/T1-x" "git push -d no-mistakes feat/T1-x" \
@@ -1151,6 +1150,32 @@ role_matrix() {
     "git push -uf no-mistakes feat/T1-x" "git push no-mistakes -uf feat/T1-x" "git -C ~/wt push -uf no-mistakes feat/T1-x" \
     "git push no-mistakes -ud feat/T1-x" "git push no-mistakes feat/T1-x -ud" "git push -vf no-mistakes feat/T1-x" \
     "git push -vd no-mistakes feat/T1-x"
+}
+
+# Claude Code 2.1.336 reads a rule ending in :* as a literal prefix, so a * before that end is no
+# wildcard, and warns at its start of a :* anywhere else: so a rule holds :* only as the end of a
+# prefix rule with no * before it. Print the file and each other rule that holds it, one a line:
+# misread_rules <settings file>...
+misread_rules() {
+  jq -r '(.permissions // {}) | (.allow // []) + (.ask // []) + (.deny // []) | .[]
+    | select(contains(":*") and (test("^[^(]+\\([^*]+:\\*\\)$") | not))
+    | "\(input_filename | sub(".*/"; "")): \(.)"' "$@"
+}
+
+@test "no settings file holds a permission rule Claude Code reads other than as written" {
+  local bad=$BATS_TEST_TMPDIR/bad.settings.json
+  assert_equal "$(misread_rules "$REPO_ROOT"/settings/*.json "$REPO_ROOT"/*.settings.json \
+    "$REPO_ROOT/.claude/settings.json" "$REPO_ROOT/bin/lib/gate-claude-settings.json")" ""
+  jq -n '{permissions: {
+      allow: ["Bash(npm:*)", "Bash(git * --no-verify)", "Bash(*:9222*)", "Bash(git *:*)"],
+      ask: ["Bash(git push origin :*)", "Bash(git push * :*)"],
+      deny: ["Bash(git *push *no-mistakes* \":*)", "Bash(git push no-mistakes :**)", "Bash(a:* b)", "Bash(a:*b:*)"]}}' >"$bad"
+  assert_equal "$(misread_rules "$bad")" 'bad.settings.json: Bash(git *:*)
+bad.settings.json: Bash(git push * :*)
+bad.settings.json: Bash(git *push *no-mistakes* ":*)
+bad.settings.json: Bash(git push no-mistakes :**)
+bad.settings.json: Bash(a:* b)
+bad.settings.json: Bash(a:*b:*)'
 }
 
 # team-clean-messages' own refusal (worker_refusal) stands behind these rules; a run of its tests
@@ -2737,8 +2762,9 @@ ci_needed() {
   shards=$(sed -n '/^jobs:$/,$s/^  \([a-z_-]*\)-shards:$/\1/p' "$ci")
   assert_equal "$shards" test
   for id in $shards; do
-    job_block "$id-shards" | grep -qx '      matrix: {shard: \[1, 2, 3\]}' || { echo "$id-shards has no three-shard matrix" >&2; return 1; }
-    job_block "$id-shards" | grep -qxF '      - run: tests/run bats --shard "$SHARD/3"' || { echo "$id-shards runs no shard" >&2; return 1; }
+    job_block "$id-shards" | grep -A1 -x '      matrix:' | grep -qxF '        shard: ${{ fromJSON(needs.shard-plan.outputs.shards) }}' || { echo "$id-shards has no matrix of shard-plan's shards" >&2; return 1; }
+    job_block "$id-shards" | grep -qxF '      SHARDS: ${{ needs.shard-plan.outputs.count }}' || { echo "$id-shards reads no count of shard-plan's" >&2; return 1; }
+    job_block "$id-shards" | grep -qxF '      - run: tests/run bats --shard "$SHARD/$SHARDS"' || { echo "$id-shards runs no shard" >&2; return 1; }
     job_block "$id" | grep -qx "    needs: \[$id-shards, future-clock, teamd\]" || { echo "$id does not need $id-shards, future-clock and teamd" >&2; return 1; }
     job_block "$id" | grep -qx '    if: always()' || { echo "$id does not always run" >&2; return 1; }
     job_block "$id" | grep -qxF "          RESULT: \${{ needs.$id-shards.result }}" || { echo "$id reads no result of $id-shards" >&2; return 1; }
@@ -2813,6 +2839,14 @@ ci_needed() {
   grep -qxF '          path: ${{ runner.temp }}/timings' <<<"$shards"
   grep -qxF '          echo "TESTS_TIMINGS=$RUNNER_TEMP/timings/timings.tsv" >>"$GITHUB_ENV"' <<<"$shards"
   (($(grep -n 'actions/download-artifact' <<<"$shards" | head -n 1 | cut -d: -f1) < $(grep -nF 'tests/run bats --shard' <<<"$shards" | cut -d: -f1)))
+  # How many shards there are, shard-plan plans from the same timings, for the CPUs of its runner,
+  # the image the shards run on, and hands on as its outputs.
+  grep -qxF '          TESTS_TIMINGS=timings/timings.tsv tests/shards plan "$(nproc)" >>"$GITHUB_OUTPUT"' <<<"$plan"
+  (($(grep -nF 'cp tests/timings.tsv timings/timings.tsv' <<<"$plan" | cut -d: -f1) < $(grep -nF 'tests/shards plan' <<<"$plan" | cut -d: -f1)))
+  grep -qxF '        id: plan' <<<"$plan"
+  grep -qxF '      count: ${{ steps.plan.outputs.count }}' <<<"$plan"
+  grep -qxF '      shards: ${{ steps.plan.outputs.shards }}' <<<"$plan"
+  assert_equal "$(grep -x '    runs-on: .*' <<<"$plan")" "$(grep -x '    runs-on: .*' <<<"$shards")"
   # The committed tests/timings.tsv stays in place, so tests/repo.bats still checks it.
   if grep -nE 'path: tests$|timings\.tsv +tests/' <<<"$shards"; then echo "test-shards writes over tests/timings.tsv" >&2; return 1; fi
   # A hung gh ends the update before the job's limit, its failure caught like any other, and the
@@ -3013,9 +3047,9 @@ ci_needed() {
   run_bin -0 team-project agent-team required_checks
   required=$output
   listed=$(grep -v -E '^[[:space:]]*(#|$)' "$REPO_ROOT/bin/lib/advisory-checks")
-  assert_equal "$listed" "rust-macos.yml rust-macos"
+  assert_equal "$listed" $'rust-macos.yml rust-macos\nrust-macos-rerun.yml rust-macos-rerun'
   run -0 bash -c 'source "$1/bin/lib/team.sh" && advisory_checks agent-team' _ "$REPO_ROOT"
-  assert_equal "$output" '[{"workflow":"rust-macos.yml","check":"rust-macos"}]'
+  assert_equal "$output" '[{"workflow":"rust-macos.yml","check":"rust-macos"},{"workflow":"rust-macos-rerun.yml","check":"rust-macos-rerun"}]'
   while read -r workflow check; do
     file=$REPO_ROOT/.github/workflows/$workflow
     [[ -f $file ]] || { echo "$workflow is no workflow" >&2; return 1; }
@@ -3077,6 +3111,92 @@ ci_needed() {
   if grep -nE 'actions/cache|sccache' <<<"$block"; then echo "the macOS Rust job caches" >&2; return 1; fi
 }
 
+# The rerun workflow follows the macOS Rust workflow by its name, when a run of it ends, for a
+# first attempt that reads failure. Its token has actions: write alone, it checks out nothing, and
+# its script takes the run's values, a branch's name among them, from the environment alone, since
+# workflow_run runs with a write token whoever's run it follows.
+@test "the macOS Rust job's rerun follows only a failed first attempt of its run, has actions: write alone, checks out nothing and splices no value into its script" {
+  local file=$REPO_ROOT/.github/workflows/rust-macos-rerun.yml name block
+  [[ -f $file ]] || { echo "rust-macos-rerun.yml is missing" >&2; return 1; }
+  name=$(sed -n 's/^name: //p' "$REPO_ROOT/.github/workflows/rust-macos.yml")
+  assert_equal "$(sed -n '/^on:$/,/^[^ ]/s/^  \([a-z_]*\):.*$/\1/p' "$file")" workflow_run
+  grep -qxF "    workflows: [\"$name\"]" "$file"
+  grep -qxF '    types: [completed]' "$file"
+  grep -qxF 'permissions: {}' "$file"
+  block=$(sed -n '/^jobs:$/,$p' "$file" | grep -v '^ *#')
+  assert_equal "$(sed -n '/^    permissions:$/,/^    [a-z]/s/^      //p' <<<"$block")" "actions: write"
+  grep -qxF "    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1" <<<"$block"
+  grep -qxF '    runs-on: ubuntu-24.04' <<<"$block"
+  grep -qx '    timeout-minutes: [1-9][0-9]*' <<<"$block"
+  if grep -nE 'uses:' <<<"$block"; then echo "the rerun runs an action" >&2; return 1; fi
+  assert_equal "$(grep -F '${{' <<<"$block" | sed 's/^ *//')" \
+    'GH_TOKEN: ${{ github.token }}
+GH_REPO: ${{ github.repository }}
+RUN_ID: ${{ github.event.workflow_run.id }}
+BRANCH: ${{ github.event.workflow_run.head_branch }}
+EVENT: ${{ github.event.workflow_run.event }}'
+}
+
+# Run the rerun workflow's one run: | script, as GitHub runs a run: step (bash -e), on run 7001 of
+# acme/code for a pull request of feat/x, its gh answering the run's first attempt's jobs from
+# <jobs> (JSON, or empty for a read that fails) and the newest run of that branch and event as
+# <newest>, and logging each call: rerun_step <jobs> <newest>
+rerun_step() {
+  local script=$BATS_TEST_TMPDIR/rerun.sh
+  awk 'in_run && /^( *$|          )/ { sub(/^          /, ""); print; next } { in_run = 0 }
+    /^        run: \|$/ { in_run = 1 }' "$REPO_ROOT/.github/workflows/rust-macos-rerun.yml" >"$script"
+  [[ -s $script ]] || { echo "rust-macos-rerun.yml has no run: | step" >&2; return 1; }
+  printf '%s' "$1" >"$STUB_FIXTURES/jobs.json"
+  printf '{"workflow_runs": [{"id": %s}]}' "$2" >"$STUB_FIXTURES/runs.json"
+  cat >"$STUB_FIXTURES/gh.sh" <<'EOF'
+file='' filter='' previous=''
+for arg; do
+  case $arg in
+    repos/acme/code/actions/runs/7001/attempts/1/jobs) file=$STUB_FIXTURES/jobs.json ;;
+    repos/acme/code/actions/workflows/rust-macos.yml/runs) file=$STUB_FIXTURES/runs.json ;;
+    repos/acme/code/actions/runs/7001/rerun) exit 0 ;;
+  esac
+  [[ $previous != --jq ]] || filter=$arg
+  previous=$arg
+done
+[[ -n $file && -s $file ]] || { echo "gh: HTTP 502: $*" >&2; exit 1; }
+jq -r "$filter" "$file"
+EOF
+  rm -f "$STUB_CALLS/gh.log"
+  run env GH_TOKEN=x GH_REPO=acme/code RUN_ID=7001 BRANCH=feat/x EVENT=pull_request bash -e "$script"
+}
+
+# A job GitHub found no hosted runner for, as its jobs API gave T724's run 47316261195: cancelled,
+# with runner_id 0 and no step.
+UNTAKEN_JOBS='{"jobs": [{"conclusion": "cancelled", "runner_id": 0, "runner_name": "", "steps": []}]}'
+
+@test "a macOS Rust run whose job no runner took is rerun, asked first for the newest run of its branch and event" {
+  rerun_step "$UNTAKEN_JOBS" 7001
+  assert_equal "$status" 0
+  assert_equal "$(jq -c 'select(index("POST"))' "$STUB_CALLS/gh.log")" \
+    '["api","-X","POST","repos/acme/code/actions/runs/7001/rerun"]'
+  assert_equal "$(jq -c 'select(index("GET")) | [.[] | select(test("^(branch|event|per_page)="))]' "$STUB_CALLS/gh.log")" \
+    '["branch=feat/x","event=pull_request","per_page=1"]'
+}
+
+# A rerun joins its run's concurrency group, where it would cancel a newer run of the same ref.
+@test "a macOS Rust run is left as it ended when a runner took its job, when a newer run of its branch exists, or when its jobs cannot be read" {
+  local label jobs newest fails
+  while IFS='|' read -r label fails newest jobs; do
+    rerun_step "$jobs" "$newest"
+    assert_equal "$label: $((status != 0))" "$label: $fails"
+    assert_equal "$label: $(jq -c 'select(index("POST"))' "$STUB_CALLS/gh.log")" "$label: "
+  done <<CASES
+a step failed|0|7001|{"jobs": [{"conclusion": "failure", "runner_id": 1000025792, "steps": [{"conclusion": "failure"}]}]}
+the time limit cancelled a running job|0|7001|{"jobs": [{"conclusion": "cancelled", "runner_id": 1000025808, "steps": [{"conclusion": "cancelled"}]}]}
+a runner took the job and reported no step|0|7001|{"jobs": [{"conclusion": "cancelled", "runner_id": 1000025808, "steps": []}]}
+the job failed before a runner, as for a spending limit|0|7001|{"jobs": [{"conclusion": "failure", "runner_id": 0, "steps": []}]}
+the run has no job|0|7001|{"jobs": []}
+a newer run exists|0|7002|$UNTAKEN_JOBS
+the jobs read fails|1|7001|
+CASES
+}
+
 # A hung job ends long before GitHub's 6-hour default, and one that runs bats outlives tests/run's
 # file limit, so tests/run names the hung file before the job dies.
 @test "every CI job sets a whole-number timeout-minutes, above tests/run's file limit wherever it runs bats" {
@@ -3121,11 +3241,95 @@ ci_needed() {
     assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
   done
   run -2 --separate-stderr "$REPO_ROOT/tests/run" toolkits --shard 1/3
-  for k in '' 0 3x '3 4' 'update x' 'update 1 2'; do
+  for k in '' 0 3x '3 4' 'update x' 'update 1 2' plan 'plan 0' 'plan x' 'plan 4 4'; do
     # shellcheck disable=SC2086 # each form splits into its words
     run -2 --separate-stderr "$REPO_ROOT/tests/shards" $k
-    assert_equal "$stderr" "shards: usage: tests/shards <n> | tests/shards update [--to <file>] [<run id>]"
+    assert_equal "$stderr" "shards: usage: tests/shards <n> | tests/shards plan <jobs> | tests/shards update [--to <file>] [<run id>]"
   done
+}
+
+# A checkout of its own for tests/shards plan: tests/shards, bin/ and one bats file for each of the
+# seconds given, which its timings.tsv names for both platforms: planned_checkout <copy> <seconds>...
+planned_checkout() {
+  local copy=$1 seconds n=0
+  shift
+  rm -rf "${copy:?}"
+  mkdir -p "$copy/tests"
+  copy_bin "$copy/bin"
+  link_shared tests-shards "$REPO_ROOT/tests/shards" "$copy/tests/shards"
+  printf 'file\tlinux\tmacos\n' >"$copy/timings.tsv"
+  for seconds; do
+    n=$((n + 1))
+    : >"$copy/tests/f$n.bats"
+    printf 'tests/f%s.bats\t%s\t%s\n' "$n" "$seconds" "$seconds" >>"$copy/timings.tsv"
+  done
+}
+
+# plan <copy> <jobs>: the planner on the copy's own timings, outside GitHub Actions
+plan() {
+  TESTS_TIMINGS=$1/timings.tsv GITHUB_ACTIONS='' run -0 --separate-stderr "$1/tests/shards" plan "$2"
+}
+
+# so_many <n> <seconds>: <seconds>, <n> times over, a word each
+so_many() { local i; for ((i = 0; i < $1; i++)); do echo "$2"; done; }
+
+# CI's shards stay well inside their job's time limit however the suite grows: the planner names
+# the fewest, from 3, whose largest ends within 30 minutes by the timings, its files started as
+# tests/run starts them, the heaviest first, as many at once as the runner has CPUs.
+@test "tests/shards plan names the fewest shards, from 3, whose largest ends within 30 minutes by the timings" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  unset TEAM_HOME
+  # A light suite keeps three.
+  planned_checkout "$copy" 60 60 60 60
+  plan "$copy" 4
+  assert_equal "$output" $'count=3\nshards=[1,2,3]'
+  # Forty files of 15 minutes, four at once: eight a shard is 30 minutes exactly, so five shards.
+  # shellcheck disable=SC2046 # one word each
+  planned_checkout "$copy" $(so_many 40 900)
+  plan "$copy" 4
+  assert_equal "$output" $'count=5\nshards=[1,2,3,4,5]'
+  assert_equal "$stderr" "$(printf 'tests/shards: shard %s/5: 30.0 minutes of 30, 8 files\n' 1 2 3 4 5)"
+  # Eight at once, three do.
+  plan "$copy" 8
+  assert_equal "$output" $'count=3\nshards=[1,2,3]'
+  # A shard ends with its last file, not at its seconds over the files at once: five files of 1000
+  # seconds are 20.8 minutes of four slots' time, and 33.3 minutes to run.
+  # shellcheck disable=SC2046
+  planned_checkout "$copy" $(so_many 15 1000)
+  plan "$copy" 4
+  assert_equal "$output" $'count=4\nshards=[1,2,3,4]'
+  assert_equal "$(head -n 1 <<<"$stderr")" "tests/shards: shard 1/4: 16.7 minutes of 30, 4 files"
+}
+
+# No count of shards fits a file longer than the budget: the planner stops at eight and says so, on
+# GitHub as a warning annotation, and CI runs them all the same.
+@test "tests/shards plan stops at 8 shards when one still passes 30 minutes, and warns" {
+  local copy=$BATS_TEST_TMPDIR/copy warning
+  unset TEAM_HOME
+  planned_checkout "$copy" 1900 10 10 10 10 10 10 10
+  warning="tests/shards: shard 1/8 takes 31.7 minutes by the timings, over its 30 even at 8 shards: split or speed up its slowest files"
+  plan "$copy" 4
+  assert_equal "$output" $'count=8\nshards=[1,2,3,4,5,6,7,8]'
+  assert_equal "$(tail -n 1 <<<"$stderr")" "$warning"
+  TESTS_TIMINGS=$copy/timings.tsv GITHUB_ACTIONS=true run -0 --separate-stderr "$copy/tests/shards" plan 4
+  assert_equal "$output" $'count=8\nshards=[1,2,3,4,5,6,7,8]'
+  assert_equal "$(tail -n 1 <<<"$stderr")" "::warning title=bats shard over budget::$warning"
+}
+
+# The committed timings, which CI splits by when it cannot read a run's, plan within the budget on
+# a runner's four CPUs.
+@test "the committed timings plan every shard within its 30 minutes on four CPUs" {
+  local shard limit
+  unset TEAM_HOME TESTS_TIMINGS
+  # 30 minutes half again as slow ends inside the shard job's own limit.
+  limit=$(sed -n '/^  test-shards:$/,/^  [a-z_-]*:$/s/^    timeout-minutes: \([0-9]*\)$/\1/p' "$REPO_ROOT/.github/workflows/ci.yml")
+  ((limit * 2 > 30 * 3)) || { echo "test-shards' limit, '$limit' minutes, is not above 1.5 times 30" >&2; return 1; }
+  GITHUB_ACTIONS='' run -0 --separate-stderr "$REPO_ROOT/tests/shards" plan 4
+  assert_contains "$output" "count="
+  while IFS= read -r shard; do
+    [[ $shard =~ ^'tests/shards: shard '[0-9]+/[0-9]+': '([0-9]+)\.([0-9])' minutes of 30, ' ]] || { echo "no shard's line: $shard" >&2; return 1; }
+    ((10#${BASH_REMATCH[1]}${BASH_REMATCH[2]} <= 300)) || { echo "$shard" >&2; return 1; }
+  done <<<"$stderr"
 }
 
 @test "a shard with no file, n above the file count, lists none and passes, running nothing" {
@@ -3427,8 +3631,73 @@ shellcheck_checkout() {
   echo 'if [[ $1 == --version ]]; then echo "version: 9.9.9"; fi' >"$STUB_FIXTURES/shellcheck.sh"
 }
 
+# The shellcheck stub's calls that checked something, sorted, since checks run at once log in any
+# order.
+shellcheck_calls() {
+  grep -v '"--version"' "$STUB_CALLS/shellcheck.log" | LC_ALL=C sort
+}
+
+# One shellcheck reads its files one after another, so the whole tree's run is split a script to a
+# process, none left out: the scripts are those a changed .shellcheckrc selects, which is every one.
+@test "tests/run shellcheck hands every script, each once, to a shellcheck -x of its own" {
+  local copy=$BATS_TEST_TMPDIR/copy every
+  unset TEAM_HOME
+  shellcheck_checkout "$copy"
+  echo 'disable=SC2016' >"$copy/.shellcheckrc"
+  every=$("$copy/tests/run" shellcheck --changed base --list)
+  assert_contains "$every" bin/team-zzgamma
+  TEAM_JOBS=4 run -0 --separate-stderr "$copy/tests/run" shellcheck
+  assert_equal "$(head -n 1 <<<"$output")" "shellcheck 9.9.9: $(wc -l <<<"$every") scripts"
+  assert_equal "$(shellcheck_calls)" "$(awk '{ print "[\"-x\",\"" $0 "\"]" }' <<<"$every" | LC_ALL=C sort)"
+}
+
+# team-zzalpha's check waits up to 30 seconds for team-zzbeta's, so it passes its wait only when
+# both run at once, and then finishes last while its findings print first. A check that starts while
+# another holds $STUB_CALLS/busy overlaps it.
+@test "tests/run shellcheck runs TEAM_JOBS checks at once, prints findings in the scripts' order and names a check that ended any other way" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  unset TEAM_HOME
+  shellcheck_checkout "$copy"
+  rm "$copy/bin/team-zzalpha" "$copy/bin/team-zzbeta"
+  printf '#!/usr/bin/env bash\necho alpha again\n' >"$copy/bin/team-zzalpha"
+  printf '#!/usr/bin/env bash\necho beta again\n' >"$copy/bin/team-zzbeta"
+  cat >"$STUB_FIXTURES/shellcheck.sh" <<'SH'
+case ${!#} in
+  --version) echo 'version: 9.9.9' ;;
+  bin/team-zzalpha)
+    for ((i = 0; i < 300; i++)); do [[ ! -e $STUB_CALLS/beta-checked ]] || break; sleep 0.1; done
+    [[ -e $STUB_CALLS/beta-checked ]] || echo 'alpha ran alone'
+    echo 'alpha finding'
+    exit 1
+    ;;
+  bin/team-zzbeta)
+    echo 'beta finding'
+    : >"$STUB_CALLS/beta-checked"
+    exit 1
+    ;;
+esac
+SH
+  TEAM_JOBS=2 run -1 --separate-stderr "$copy/tests/run" shellcheck --changed base
+  assert_equal "$(sed -n '/ finding$\| alone$/p' <<<"$output")" $'alpha finding\nbeta finding'
+  cat >"$STUB_FIXTURES/shellcheck.sh" <<'SH'
+case ${!#} in
+  --version) echo 'version: 9.9.9' ;;
+  *)
+    mkdir "$STUB_CALLS/busy" 2>/dev/null || { echo 'two checks at once'; exit 0; }
+    sleep 0.3
+    rmdir "$STUB_CALLS/busy"
+    [[ ${!#} != bin/team-zzbeta ]] || exit 137
+    ;;
+esac
+SH
+  TEAM_JOBS=1 run -1 --separate-stderr "$copy/tests/run" shellcheck --changed base
+  [[ $output != *'two checks at once'* ]]
+  assert_contains "$output" 'shellcheck: bin/team-zzbeta ended 137'
+  [[ $output != *'bin/team-zzalpha ended'* ]]
+}
+
 # A changed script is checked alone, never the script that runs it, committed since the base or in
-# the working tree alike, with the scripts printed first and handed to one shellcheck -x.
+# the working tree alike, with the scripts printed first and handed to shellcheck -x.
 @test "tests/run shellcheck --changed checks only a changed script, printed first, against an explicit base or origin/dev" {
   local copy=$BATS_TEST_TMPDIR/copy
   unset TEAM_HOME
@@ -3462,7 +3731,7 @@ shellcheck_checkout() {
   run -0 --separate-stderr "$copy/tests/run" shellcheck --changed base --list
   assert_equal "$output" $'bin/lib/zzlib.sh\nbin/lib/zzmid.sh\nbin/team-zzgamma\ntests/zzlib.bats'
   run -0 --separate-stderr "$copy/tests/run" shellcheck --changed base
-  assert_equal "$(grep -v '"--version"' "$STUB_CALLS/shellcheck.log")" '["-x","bin/lib/zzlib.sh","bin/lib/zzmid.sh","bin/team-zzgamma","tests/zzlib.bats"]'
+  assert_equal "$(shellcheck_calls)" $'["-x","bin/lib/zzlib.sh"]\n["-x","bin/lib/zzmid.sh"]\n["-x","bin/team-zzgamma"]\n["-x","tests/zzlib.bats"]'
   # The library in the middle reaches only its own sourcers.
   git -C "${copy:?}" checkout -q -- bin/lib/zzlib.sh
   echo '# more' >>"$copy/bin/lib/zzmid.sh"
@@ -4276,7 +4545,7 @@ $(printf 'file\tlinux\tmacos\ntests/a.bats\t12\t30\ntests/b.bats\t7\t\ntests/c.b
   run -0 --separate-stderr "$copy/tests/shards" update 4242 --to "$BATS_TEST_TMPDIR/fresh.tsv"
   assert_equal "$output" "tests/shards: wrote $BATS_TEST_TMPDIR/fresh.tsv from CI run 4242"
   run -2 --separate-stderr "$copy/tests/shards" update --to
-  assert_equal "$stderr" "shards: usage: tests/shards <n> | tests/shards update [--to <file>] [<run id>]"
+  assert_equal "$stderr" "shards: usage: tests/shards <n> | tests/shards plan <jobs> | tests/shards update [--to <file>] [<run id>]"
 
   # A run that timed fewer than half the suite's files leaves the timings as they were: the run
   # timed 3 files (a, b and c), of 6 in the checkout's tests/, then of 7.

@@ -1,0 +1,20 @@
+[package]
+name = "team-platform-macos"
+version = "0.1.0"
+description = "The agent team's Platform adapter for macOS"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+team-model = { path = "../team-model", version = "0.1.0" }
+team-platform = { path = "../team-platform", version = "0.1.0" }
+rustix = { workspace = true, features = ["fs"] }
+
+[dev-dependencies]
+team-platform = { path = "../team-platform", version = "0.1.0", features = ["contract-suite"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

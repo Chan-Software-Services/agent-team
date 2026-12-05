@@ -1,13 +1,13 @@
 use std::time::Duration;
 
-use harness_claude_code::verbs::ClaudeCode;
+use harness_claude_code::verbs::{ClaudeCode, Places};
 use serde::{Serialize, Serializer};
 use serde_json::Value;
 use team_harness::harness::Harness;
 use team_harness::listing::{Activity, SessionListing};
 use team_model::error::{Error, Reason};
 
-use crate::{Streams, json_line, output_failed, say, stdin_text};
+use crate::{Adapter, Streams, json_line, no_adapter, output_failed, own_uid, say, stdin_text};
 
 const ON_STDIN: &str = "on stdin";
 
@@ -33,37 +33,24 @@ impl Serialize for Found {
 }
 
 fn adapter(os: &str) -> Result<ClaudeCode, Error> {
-    if os == "linux" {
-        linux()
-    } else {
-        Err(Error::unavailable(Reason::NoPlatformAdapter(os.to_owned())))
+    match Adapter::for_os(os)? {
+        #[cfg(target_os = "linux")]
+        Adapter::Linux => {
+            let platform = team_platform_linux::LinuxPlatform::from_process()?;
+            let places = Places::of(platform.environment(), own_uid());
+            Ok(ClaudeCode::new(Box::new(platform), places))
+        }
+        #[cfg(target_os = "macos")]
+        Adapter::Macos => {
+            let platform = team_platform_macos::MacPlatform::from_process()?;
+            let places = Places::of(platform.environment(), own_uid());
+            Ok(ClaudeCode::new(Box::new(platform), places))
+        }
+        #[cfg(not(target_os = "linux"))]
+        Adapter::Linux => Err(no_adapter(os)),
+        #[cfg(not(target_os = "macos"))]
+        Adapter::Macos => Err(no_adapter(os)),
     }
-}
-
-#[cfg(target_os = "linux")]
-fn linux() -> Result<ClaudeCode, Error> {
-    use std::os::unix::fs::MetadataExt;
-    use std::path::Path;
-
-    use harness_claude_code::verbs::Places;
-    use team_model::error::FileAction;
-    use team_platform::files::unavailable;
-    use team_platform_linux::LinuxPlatform;
-
-    let platform = LinuxPlatform::from_process()?;
-    let process = Path::new("/proc/self");
-    let uid = std::fs::metadata(process)
-        .map_err(|error| unavailable(FileAction::Read, process, &error))?
-        .uid();
-    let places = Places::of(platform.environment(), uid);
-    Ok(ClaudeCode::new(Box::new(platform), places))
-}
-
-#[cfg(not(target_os = "linux"))]
-fn linux() -> Result<ClaudeCode, Error> {
-    Err(Error::unavailable(Reason::NoPlatformAdapter(
-        std::env::consts::OS.to_owned(),
-    )))
 }
 
 fn session_list(text: &str) -> Result<Vec<Value>, Error> {
