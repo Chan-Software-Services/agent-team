@@ -590,7 +590,7 @@ events_from() {
   printf '%s\n' "# 02: two" "" "Blocked by: 01" >"$wt/.scratch/task/tickets/02-two.md"
   session_is "$planner" idle working
   reports "$planner" 'done' report=.scratch/task/spec.md
-  # shellcheck disable=SC2154 # id is the report mcp_report saw teamd keep
+  # shellcheck disable=SC2154 # id is the report mcp_report found in the ledger
   ok team-next T1 --report "$id"
   assert_equal "$output" "already logged done role=planner session=$planner report=.scratch/task/spec.md
 no hand-off for DONE"

@@ -296,19 +296,12 @@ launched T7-builder c0000001"
   refused "--next 04 is not ready once 01 is done: 04 blocked on 02" T7 --next 04 --report "$id"
 }
 
-@test "a report teamd refused is refused with its problems, and one it has not handled waits, nothing changed" {
+@test "an id no report logged in the task is refused with team's words, nothing changed" {
+  # A refused report logs no line, so its id is in no record either.
   sends builder ticket-done ticket=01 'commits=["nosha"]' "line=done"
-  assert_equal "$(jq -r .outcome <<<"$VERDICT")" refused
-  refused "report $id was refused, so nothing is handed on: $(jq -r '.problems | join("; ")' <<<"$VERDICT")" T7 --report "$id"
-  # A report teamd kept but has not judged yet, as when it stopped between keeping the report and
-  # its verdict: teamd judges it again at its next poll, so try again once its notice comes.
-  local before
-  jq -cn '{id: "20261101T100000Z-0000ea", task: "T7", session: "T7-builder", kind: "paused", fields: {why: "stowed"}, at: "2026-11-01T10:00:00Z"}' \
-    >"$TEAM_HOME/.scratch/reports/T7/20261101T100000Z-0000ea.json"
-  before=$(state)
-  run_bin -75 team-next T7 --report 20261101T100000Z-0000ea
-  assert_equal "$output" "teamd has not handled report 20261101T100000Z-0000ea yet, and judges it again at its next poll: run team-next T7 --report 20261101T100000Z-0000ea again once its notice comes"
-  assert_equal "$(state)" "$before"
+  assert_equal "$id" ""
+  refused "no report 20261101T100000Z-0000ea is logged in T7: teamd logs a report before its notice names it, and a refused report logs nothing" \
+    T7 --report 20261101T100000Z-0000ea
 }
 
 @test "any other report is logged and reported as having no hand-off" {

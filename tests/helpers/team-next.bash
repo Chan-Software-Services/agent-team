@@ -129,6 +129,13 @@ refused() {
   assert_equal "$(state)" "$before"
 }
 
+# teamd_refused <expected text>: the last report was refused by teamd, so it logged nothing and has
+# no id, and team mcp's answer names the text.
+teamd_refused() {
+  assert_equal "$id" ""
+  assert_contains "$(jq -r '.result.content[0].text' <<<"$ANSWER")" "$1"
+}
+
 # The claude calls that started a session.
 bg_calls() {
   stub_calls claude | jq -c 'select(.[0] == "--bg")'
@@ -508,7 +515,8 @@ EOF
 # report <sender> <arguments JSON>: one report from T7's last launch of <sender>, a session's 8 hex
 # or a role, or <role>:<NN> for that ticket's, sent through team mcp over the socket of the test's
 # teamd serve as that launch (mcp_report), as the session's report tool sends it; leaves the
-# report's id in id and its verdict in VERDICT, for team-next T7 --report "$id".
+# report's id in id and its record, as team report show --json reads it from the ledger, in
+# VERDICT, for team-next T7 --report "$id"; both empty for a refused report, which logs nothing.
 report() {
   local launch
   launch=$(jq -c --arg s "$1" 'select(.task == "T7" and .event == "launch")

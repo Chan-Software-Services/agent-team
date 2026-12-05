@@ -1054,35 +1054,29 @@ if [[ -n $ci ]]; then
   done
 fi
 
-# The report's events, as teamd's verdict gives them, each with the report's id as teamd's append
-# logged it, then its pending ones, which teamd leaves to the coordinator, nothing logged yet: a
+# The report's events, as the ledger's record of it gives them (team report show T<n> <id> --json),
+# each with the report's id as teamd's append logged it, less the report_kind and report_session
+# beside it, then its pending ones, which teamd leaves to the coordinator, nothing logged yet: a
 # verdict's review, naming the report as its report, with --sent-back's list as sent_back (none the empty list, a JSON list or a
 # comma list), typed as team-log types it (review_sent_back in bin/lib/ledger.jq). The report's kind,
-# fields and session come with it; --fill and --ci have none.
-parsed='[]' report_kind='' report='null' outcome='' problems=''
+# target and session come with it; --fill and --ci have none.
+parsed='[]' report_kind='' report='null'
 if [[ -z $fill ]]; then
   report=$(sibling team report show "$task" "$report_id" --json) || exit
-  json_vars report_kind=.report.kind outcome='.verdict.outcome // ""' \
-    problems='.verdict.problems // [] | join("; ")' <<<"$report"
-  if [[ -z $outcome ]]; then
-    echo "teamd has not handled report $report_id yet, and judges it again at its next poll: run team-next $task --report $report_id again once its notice comes"
-    exit 75
-  fi
-  [[ $outcome != refused ]] || die "report $report_id was refused, so nothing is handed on: $problems"
-  jq -r '.verdict.problems[]? | "team-next: \(.)"' <<<"$report" >&2
+  json_vars report_kind=.kind <<<"$report"
   # teamd's append runs no team-inbox, so an inbox kind it logged reaches waiting.md from here.
   if jq -e --slurpfile contract "$TEAM_LIB/ledger-contract.json" \
-    'any(.verdict.events[]; $contract[0].kinds[.event].inbox == true)' <<<"$report" >/dev/null; then
+    'any(.events[]; $contract[0].kinds[.event].inbox == true)' <<<"$report" >/dev/null; then
     refresh_inbox
   fi
-  if [[ -n $sent_back ]] && ! jq -e 'any(.verdict.pending[]?; .event == "review")' <<<"$report" >/dev/null; then
+  if [[ -n $sent_back ]] && ! jq -e 'any(.pending[]; .event == "review")' <<<"$report" >/dev/null; then
     usage_error "--sent-back is taken only with a reviewer's verdict report, not a $report_kind report"
   fi
   parsed=$(jq -L "$TEAM_LIB" -c --arg id "$report_id" --arg sent_back "$sent_back" 'include "ledger";
     ($sent_back | if . == "" then null elif . == "none" then [] elif startswith("[") then fromjson
       else [splits(",") | gsub("^\\s+|\\s+$"; "") | tonumber? // .] end) as $back
-    | [(.verdict.events[] | . + {report_id: $id}),
-       (.verdict.pending[]? | if .event == "review" then .report = $id else . end
+    | [(.events[] | del(.report_kind, .report_session) | . + {report_id: $id}),
+       (.pending[] | if .event == "review" then .report = $id else . end
          | if .event == "review" and $back != null then .sent_back = $back else . end
          | canonical_event | review_sent_back)]' <<<"$report") ||
     usage_error "--sent-back takes none, a JSON list or a comma list of finding numbers, got '$sent_back'"
@@ -1156,7 +1150,7 @@ phase_def='def phase_start($project): ([to_entries[] | select(.value.event == "m
     and .value.phases_left != [] and (.value.project // $project) == $project) | .key + 1] | last) // 0;'
 sender_ticket='' sender_session='' review=''
 json_vars --ledger kind='$parsed as $p | {"ticket-done": "DONE <NN>", pr: "PR", "review-ready": "DONE review-ready",
-      "merged-base": "DONE merged", verdict: "DONE \($report.fields.verdict)", gate: "DONE gate", done: "DONE",
+      "merged-base": "DONE merged", verdict: "DONE \($report.pending[0].verdict)", gate: "DONE gate", done: "DONE",
       paused: "PAUSED", question: "QUESTION", blocked: "BLOCKED", "allowed-way": "BLOCKED",
       "need-toolkit": "NEED", failed: "FAILED", injection: "INJECTION"}[$report.kind // ""] // ""
   | if . == "PAUSED" and any($p[]; .event == "paused" and park_cause == "stow") then "PAUSED stowed" else . end' \
@@ -1171,7 +1165,7 @@ json_vars --ledger kind='$parsed as $p | {"ticket-done": "DONE <NN>", pr: "PR", 
   launch_project="$launch_def sender_launch | .project // empty" \
   sender_ticket="$launch_def sender_launch | .ticket // empty" sender_session="$launch_def sender_launch | .session // empty" \
   review='$parsed | map(select(.event == "review")) | first | tojson' \
-  -- --argjson report "$(jq -c '.report // null' <<<"$report")" --argjson parsed "$parsed" <<<"$events"
+  -- --argjson report "$report" --argjson parsed "$parsed" <<<"$events"
 
 # Whether a launch of the task read brief-<name>: brief_launched <name>
 brief_launched() {
@@ -1890,7 +1884,7 @@ round_findings_file() {
     holder_findings_file "$@"
     return
   fi
-  file=$(jq -r '.report.fields.target // empty' <<<"$report")
+  file=$(jq -r '.target // empty' <<<"$report")
   if (($#)); then
     case $file in
       /*) ;;

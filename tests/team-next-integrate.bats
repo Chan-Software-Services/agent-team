@@ -282,7 +282,7 @@ already logged done role=builder session=c0000002"
   [[ ! -e $HOME/slots/proj/3 ]]
   [[ -f $TEAM_HOME/.scratch/reports/T7/$id.verdict.json ]]
   run_bin -1 --separate-stderr team-next T7 --report 20261101T000000Z-000000
-  assert_equal "$stderr" "teamd has judged no report 20261101T000000Z-000000 of T7"
+  assert_equal "$stderr" "no report 20261101T000000Z-000000 is logged in T7: teamd logs a report before its notice names it, and a refused report logs nothing"
   assert_equal "$(bg_calls | wc -l)" 3
   run_bin -0 team-log --check
 }

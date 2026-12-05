@@ -46,8 +46,7 @@ SH
   local reviews
   # The builder's: refused before anything is logged or posted.
   sends_verdict b0000001 pass "$url"
-  refused "report $id was refused, so nothing is handed on: the report's session b0000001 is not T7's latest reviewer session, T7-reviewer (r0000002): the reviewer App posts agent-review on proj, so its verdict is taken only from that session" \
-    T7 --report "$id"
+  teamd_refused "the report's session b0000001 is not T7's latest reviewer session, T7-reviewer (r0000002): the reviewer App posts agent-review on proj, so its verdict is taken only from that session"
   assert_equal "$(stub_calls team-review-check)" ""
   # The latest reviewer's: the review is logged, then the App's check posted on the reviewed head.
   reviews=$(grep -c '"event":"review"' "$TEAM_HOME/ledger.jsonl" || true)
@@ -68,8 +67,7 @@ $(arm_line "$sha")"
   pr_on_github "$sha"
   local reviews
   sends_verdict b0000001 pass "$url"
-  refused "report $id was refused, so nothing is handed on: the report's session b0000001 is not T7's latest reviewer session, T7-reviewer (r0000002): the reviewer App posts agent-review on proj, so its verdict is taken only from that session" \
-    T7 --report "$id"
+  teamd_refused "the report's session b0000001 is not T7's latest reviewer session, T7-reviewer (r0000002): the reviewer App posts agent-review on proj, so its verdict is taken only from that session"
   reviews=$(grep -c '"event":"review"' "$TEAM_HOME/ledger.jsonl" || true)
   sends_verdict r0000002 pass "$url"
   run_bin -0 --separate-stderr team-next T7 --report "$id"
@@ -127,8 +125,7 @@ SH
   event launch "$(jq -cn --arg wt "$wt" '{role: "reviewer", session: "r0000003", worktree: $wt, toolkits: [],
     branch: "feat/T7-toil", machine: "home-pc", brief: "brief-review"}')"
   sends_verdict b0000001 pass "$url"
-  refused "report $id was refused, so nothing is handed on: the report's session b0000001 is not T7's latest reviewer session, T7-reviewer (r0000003): the reviewer App posts agent-review on proj, so its verdict is taken only from that session" \
-    T7 --report "$id"
+  teamd_refused "the report's session b0000001 is not T7's latest reviewer session, T7-reviewer (r0000003): the reviewer App posts agent-review on proj, so its verdict is taken only from that session"
   assert_equal "$(stub_calls team-review-check)" ""
 }
 
@@ -333,17 +330,16 @@ SH
   # The other repository's reviewer or the builder: refused.
   for from in r0000003 b0000001; do
     sends_verdict "$from" pass "$url"
-    refused "report $id was refused, so nothing is handed on: the report's session $from is not T7's latest reviewer session in proj, T7-reviewer (r0000002): the reviewer App posts agent-review on proj, so its verdict is taken only from that session" \
-      T7 --report "$id"
+    teamd_refused "the report's session $from is not T7's latest reviewer session in proj, T7-reviewer (r0000002): the reviewer App posts agent-review on proj, so its verdict is taken only from that session"
   done
   # A later reviewer in proj ends the first one's launch, whatever other's reviewers do, so neither
   # its pass nor its findings is taken.
   launched r0000004 brief-review '["browser"]' reviewer
   launched_in other r0000005 brief-review-2 reviewer
   sends_verdict r0000002 pass "$url"
-  refused "report $id was refused, so nothing is handed on" T7 --report "$id"
+  teamd_refused "T7-reviewer (r0000002) is a launch of T7 that has ended, so its report is not taken; T7-reviewer is now r0000004"
   sends_verdict r0000002 findings .scratch/task/review.md 'findings={"blocking":2}'
-  refused "report $id was refused, so nothing is handed on" T7 --sent-back 1 --report "$id"
+  teamd_refused "T7-reviewer (r0000002) is a launch of T7 that has ended, so its report is not taken; T7-reviewer is now r0000004"
   assert_equal "$(stub_calls team-review-check)" ""
 }
 
