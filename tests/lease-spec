@@ -14,9 +14,10 @@
 # crates/team-core/tests/lease_spec.rs, which replays the spec's quint run traces against
 # team-core's lease module: AGENT_TEAM_QUINT=1 cargo nextest run -p team-core --test lease_spec.
 # Exit 0 when every invariant holds and the driver passed, 1 otherwise.
-# It needs quint (0.35.0, which uses Apalache 0.62.4 from QUINT_HOME, ~/.quint by default, and
-# downloads it there when it is missing) and java on PATH, and refuses, naming each one missing,
-# before it checks anything.
+# It needs quint (0.35.0, which uses Apalache 0.62.4 for quint verify and its Rust evaluator 0.8.0
+# for the driver's quint run, both from QUINT_HOME, ~/.quint by default, and downloads each there
+# when it is missing) and java on PATH, and refuses, naming each one missing, before it checks
+# anything.
 #
 # Usage: tests/lease-spec [--changed [<base>] [--list]]
 # With --changed, it checks only when a lease path changed since <base> (default origin/dev: git

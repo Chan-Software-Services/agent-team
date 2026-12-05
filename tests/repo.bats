@@ -3028,8 +3028,9 @@ ci_needed() {
 
 # After the workspace, the rust job checks the lease's Quint spec: on a pull request only when a
 # change reaches a lease path, installing Java, Quint and Apalache only then, and on a trial commit
-# and by hand whole; Quint and Apalache at tests/lease-spec's versions, each download checked by
-# its sha256, and Apalache unpacked where Quint looks for it, so Quint downloads nothing.
+# and by hand whole; Quint, Apalache and Quint's Rust evaluator at tests/lease-spec's versions, each
+# download checked by its sha256, and Apalache and the evaluator unpacked where Quint looks for
+# them, so Quint downloads nothing.
 @test "CI's rust job checks the lease's spec with pinned Java, Quint and Apalache, on a pull request only when a lease path changed" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml block line
   block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  rust:$/,/^  [a-z_-]*:$/p' | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#')
@@ -3038,13 +3039,18 @@ ci_needed() {
   grep -qxF '      APALACHE_VERSION: 0.62.4' <<<"$block"
   grep -qxE '      QUINT_SHA256: [0-9a-f]{64}' <<<"$block"
   grep -qxE '      APALACHE_SHA256: [0-9a-f]{64}' <<<"$block"
+  grep -qxF '      QUINT_EVALUATOR_VERSION: 0.8.0' <<<"$block"
+  grep -qxE '      QUINT_EVALUATOR_SHA256: [0-9a-f]{64}' <<<"$block"
   # The versions tests/lease-spec's header names.
   grep -qF 'quint (0.35.0, which uses Apalache 0.62.4' "$REPO_ROOT/tests/lease-spec"
+  grep -qF 'its Rust evaluator 0.8.0' "$REPO_ROOT/tests/lease-spec"
   grep -qxE '      - uses: actions/setup-java@[0-9a-f]{40} # v[0-9.]+' <<<"$block"
   grep -qxF '          java-version: ${{ env.JAVA_VERSION }}' <<<"$block"
   grep -qxF '          echo "$QUINT_SHA256  $quint" | sha256sum -c -' <<<"$block"
   grep -qxF '          echo "$APALACHE_SHA256  $archive" | sha256sum -c -' <<<"$block"
   grep -qxF '          tar -xzf "$archive" -C "$RUNNER_TEMP/quint-home/apalache-dist-$APALACHE_VERSION"' <<<"$block"
+  grep -qxF '          echo "$QUINT_EVALUATOR_SHA256  $evaluator" | sha256sum -c -' <<<"$block"
+  grep -qxF '          tar -xzf "$evaluator" -C "$RUNNER_TEMP/quint-home/rust-evaluator-v$QUINT_EVALUATOR_VERSION" quint_evaluator' <<<"$block"
   grep -qxF '          echo "QUINT_HOME=$RUNNER_TEMP/quint-home" >>"$GITHUB_ENV"' <<<"$block"
   # Every curl retries, and each download is checked before it is used.
   while IFS= read -r line; do
