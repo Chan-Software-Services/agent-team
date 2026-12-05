@@ -99,8 +99,9 @@
 # does not ignore, or a branch with commits the base does not hold ("have a builder merge
 # origin/<base> into <branch> ..."), exit 1; a base it cannot fetch, exit 75. Its git in the
 # task worktree, as every git call team-next makes in a task or ticket worktree, runs with the git
-# directory the repository's record gives (wt_git, bin/lib/team.sh), and a worktree whose .git file
-# names another git directory, or that no repository's record names, is refused, exit 1, with why.
+# directory the repository's record gives (wt_git, bin/lib/team.sh), and a worktree that no
+# repository's record names is refused, exit 1, with why; one whose .git file names another git
+# directory is refused only before a review round goes to the live builder.
 # A built ticket (team-tickets: logged done, but in a ticket worktree still open, so not on the task
 # branch) of the phase being built comes first. The task branch of its project takes none of the
 # phase's tickets while an earlier phase of the project has not merged there (no merged of the
