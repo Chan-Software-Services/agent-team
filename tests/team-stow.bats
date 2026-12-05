@@ -645,8 +645,6 @@ T1 stow-failed: $reason"
   local t2 h2 w2
   t2=$(open_ticket 02)
   h2=$(git -C "${t2:?}" rev-parse HEAD)
-  # With no stack block, the stow reads the worktrees for their branches and snapshots alone.
-  sed -i '/^\[home.stack\]/,$d' "$TEAM_HOME/projects.toml"
   echo "real change" >"$wt1/change.txt"
   echo "ticket change" >"$t2/two.txt"
   redirect_worktree_git "$wt1"
