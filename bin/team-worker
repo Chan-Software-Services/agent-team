@@ -43,9 +43,11 @@
 # registered project's primary checkout ("<worktree> is a primary checkout, not a linked
 # worktree"), a path no registered project's repository nor the code checkout's records as a
 # linked worktree ("<worktree> is not a git checkout"), and a worktree whose .git file names
-# another git directory, or is missing, a link or no file holding a gitdir line ("<root>/.git
-# names <x>, not its git directory <dir>; restore it by hand once you know why it changed: move it
-# aside and write the one line "gitdir: <dir>" to <root>/.git, so no session starts there").
+# another git directory, or is missing, a link, a directory, no regular file or no file holding a
+# gitdir line ("<root>/.git names <x>, not its git directory <dir>; restore it by hand once you
+# know why it changed: move it aside and write the one line "gitdir: <dir>" to <root>/.git, so no
+# session starts there", where "names <x>" is "is missing", "is a link", "is a directory", "is no
+# regular file" or "holds no gitdir line" for the others).
 # A topic task (its opened event's path topic, which team-topic open opens on Daniel's word) takes
 # only the role topic, its read-only conversation with Daniel, and the role topic only a topic
 # task: every other role on a topic task is refused, "T<n> is a topic, which takes only its topic
