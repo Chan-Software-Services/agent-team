@@ -213,6 +213,7 @@ pub static TABLE: Table = Table {
         ("feature", Phase::Planning),
         ("research", Phase::Planning),
         ("retro", Phase::Planning),
+        ("architecture", Phase::Planning),
         ("small", Phase::Building),
         ("bug", Phase::Building),
         ("topic", Phase::Planning),
@@ -244,6 +245,7 @@ pub static TABLE: Table = Table {
         row("merge-default-withdrawn", Some(OPEN_AND_CLOSED), None),
         row("merge-default-restored", Some(OPEN_AND_CLOSED), None),
         row("retro-schedule", Some(OPEN_AND_CLOSED), None),
+        row("architecture-schedule", Some(OPEN_AND_CLOSED), None),
         row("plan-approved", None, Some(Effect::Approve)),
         row("plan-approval-withdrawn", None, Some(Effect::Withdraw)),
         row("launch", None, Some(Effect::Launch)),
@@ -825,6 +827,7 @@ impl Table {
             i: index,
             passed: false,
             tickets: tickets.clone(),
+            script: get(event, "script").clone(),
         });
         if to_string(ts).as_str() < self.asked_parks_from {
             return;
@@ -1313,6 +1316,8 @@ pub struct Ask {
     pub i: u64,
     pub passed: bool,
     pub tickets: Value,
+    #[serde(skip_serializing_if = "Value::is_null")]
+    pub script: Value,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1742,7 +1747,7 @@ fn settles(moves: &RepoMoves, event: &Value, ask: &Ask) -> bool {
     let Value::String(url) = get(event, "url") else {
         return false;
     };
-    if !is(kind, "merge-approved") || !HTTP.is_match(url) {
+    if !is(kind, "merge-approved") || !ask.script.is_null() || !HTTP.is_match(url) {
         return false;
     }
     let url = moves.canonical_url(url);

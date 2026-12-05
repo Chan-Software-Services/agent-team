@@ -10,6 +10,9 @@
 # required_checks require; pr_part holds one the PR's server-required checks or the base's rules
 # require too, and team-ci-wait holds the rules' once it has read them, on a PR's head (but with
 # --look) and with --merge-group, the modes that read them.
-# Each workflow runs on pull requests and by hand, never on a merge queue's trial commit, and no
-# job of it is a required check, which tests/repo.bats holds.
+# No workflow listed runs on a merge queue's trial commit, and no job of one is a required check,
+# which tests/repo.bats holds. rust-macos.yml runs on pull requests and by hand.
+# rust-macos-rerun.yml runs when a run of rust-macos.yml ends, and its own check lands on dev's
+# tip, a release pull request's head.
 rust-macos.yml rust-macos
+rust-macos-rerun.yml rust-macos-rerun

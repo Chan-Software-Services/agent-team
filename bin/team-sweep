@@ -4,8 +4,9 @@
 # hand-offs.
 #
 # Usage: team-sweep [--json | --wait]
-# Reads only ledger.jsonl, claude agents --json, team-capacity plan --json (from the stored
-# readings), team-timers health --json (the health view, from the heartbeat's health record, the
+# Reads only ledger.jsonl, the steps table of this checkout's docs/rust-core.md, claude agents
+# --json, team-capacity plan --json (from the stored readings), team-timers health --json (the
+# health view, from the heartbeat's health record, the
 # lease record and the fence file, asked for at most 10 s, and only on a machine with a team
 # name), the registry and bin/lib/review-app while an open task awaits merge with its plan approved
 # (which projects are the team's own and whether the reviewer App is on, for merge-due, below),
@@ -19,9 +20,9 @@
 # reading of the machine's load), so it runs in about a second.
 # A task is open when it has events and no closed; it is parked when its phase is held, blocked
 # or awaiting-merge, when it has an ask nothing settled (no answered or merge-preapproved with its
-# id, no merge-approved whose url its text names; one that names tickets, team-ask --tickets', only
-# while none of the task's work is unfinished, so the work it does not hold is watched, and never
-# for ci-due), or when a park (held, blocked, waiting, paused)
+# id and, unless it carries a script, no merge-approved whose url its text names; one that names
+# tickets, team-ask --tickets', only while none of the task's work is unfinished, so the work it
+# does not hold is watched, and never for ci-due), or when a park (held, blocked, waiting, paused)
 # stands in the ledger's lifecycle fold; an ask a launch went past (team-worker --past-ask) and its
 # wait park nothing, so that launch's worker is watched; a park of one ticket's builder in a
 # parallel phase (one naming the session of a builder in a ticket worktree, T<n>-builder-NN, or
@@ -39,8 +40,13 @@
 #                  ticket-done), and no ticket-gone;
 #                  merged is told to close, and merged-part (a merged naming phases_left, phases
 #                  with a ticket not done) to start the next phase with team-next T<n> --fill
-#   waiting-input  a live session of an open task, not parked, whose state is blocked; never a
-#                  builder with no dialog open (its status idle, no waitingFor) that delivered: a
+#   waiting-input  a live session of an open task whose state is blocked. One with a dialog open
+#                  (its status waiting, or a waitingFor), a permission prompt say, is found whatever
+#                  parks the task and beside a merge-due, since nothing the task waits on answers it,
+#                  and its next step is the recover-worker skill's dialog rung, but for an ops
+#                  session, whose production write prompt Daniel answers on their phone. Any other
+#                  is found only while the task is neither parked nor merge-due, and never, while
+#                  its status is idle with no waitingFor, a builder that delivered: a
 #                  pr since its launch, and since the latest one only launches of a reviewer,
 #                  what another session logged of itself, an event that opens a park (held,
 #                  blocked, waiting, paused) and does not name the builder's session, and a
@@ -48,8 +54,8 @@
 #                  which Claude Code calls blocked for a last summary that says it waits on the
 #                  merge, and which is idle with a ledger event since its launch; nor one, but a
 #                  ticket's builder, that a later builder launch of its worktree superseded; nor
-#                  the latest launch of a built ticket (team-tickets), with no dialog open, which
-#                  team-next --fill asks for it
+#                  the latest launch of a built ticket (team-tickets), which team-next --fill
+#                  asks for it
 #   silent         a live, idle session of an open task, not parked, with no ledger event for the
 #                  task after that session's latest launch but denied ones (one waiting for input
 #                  is not also silent); a ticket's builder by its own events: none since its
@@ -98,7 +104,8 @@
 #                  real-data finding or left its counts out), with session null:
 #                  "awaiting the merge of <those PRs' URLs> on the default word, the approved
 #                  plan, with no ask open; next: run team-merge T<n>; on a refusal, ask Daniel for
-#                  the per-head word with team-ask", and no other finding of the task's. GitHub,
+#                  the per-head word with team-ask", and no other finding of the task's but a
+#                  waiting-input for a dialog open. GitHub,
 #                  Discord and the plan's files are not read: team-merge says when a changed path
 #                  is guarded or outside the plan's scope, the plan changed since its approval, or
 #                  a message does not read back. When the registry cannot be read, no task is
@@ -251,7 +258,14 @@
 #                  team-retro status computes it (retros scheduled, no retro task open, the due
 #                  time past): "retro due since <time> (every <n>h, last retro <T<n> or none>):
 #                  run the retro skill"
-#   checkpoint-stale  after retro-due, with task and session null: the health view's alerting
+#   architecture-due  after retro-due, with task and session null: an architecture review is
+#                  due, as bin/lib/architecture status computes it (reviews scheduled, none open,
+#                  the weekly time past or a Rust step landed since the last review, by the Done
+#                  by column of docs/rust-core.md's steps table, read by one awk from this
+#                  checkout): "architecture review due since <time> (<reasons>, every <n>h, last
+#                  review <T<n> or none>): run the architecture-review skill", the reasons weekly
+#                  and step <n> (T<m>), joined by ", "
+#   checkpoint-stale  after architecture-due, with task and session null: the health view's alerting
 #                  problems whose sweep kind it is (checkpoint: failing two runs in a row or no
 #                  good checkpoint for 15 minutes; heartbeat: no run for 15 minutes), in one
 #                  finding: "checkpoint: <the problem's plain text>; next: fix what it names
@@ -525,7 +539,7 @@ own_registry() {
 look() {
   local sessions plan activity plan_file health plan_pid health_pid activity_pid queue current
   local due handoffs queue_pid='' current_pid='' due_pid='' handoffs_pid='' found queued landing rc=0
-  local own='{"projects": [], "app": null}' own_read=false
+  local own='{"projects": [], "app": null}' own_read=false steps
   sessions=$(LIVE_SESSIONS='' && live_sessions && printf '%s' "$LIVE_SESSIONS") || return 1
   run_file plan_file plan
   printf '%s\n' "$sessions" >"$plan_file.sessions"
@@ -584,18 +598,22 @@ look() {
   if ((rc <= 1)); then
     rc=0
     landing=$(merge_locks_held)
-    # One compile of ledger.jq holds the sweep and the views' findings. It reads the registry only
+    # The steps table of docs/rust-core.md, by one awk, for the architecture-due finding.
+    steps=$(rust_core_steps)
+    # One compile of ledger.jq, with architecture.jq, holds the sweep and the views' findings, the
+    # architecture-due finding among them. It reads the registry only
     # when an open task awaits merge with its plan approved: until $own is read, the program says
     # "own-needed" for such a ledger, and runs again with the registry's projects.
     while :; do
-      found=$(ledger_jq 'ledger_events
+      found=$(ledger_jq --include architecture 'ledger_events
           | if $own_read == false and default_may_hold then "own-needed"
-            else sweep($sessions; $plan; $activity; $own; $health; $self; $landing; [queued_logged($queued)])
+            else sweep($sessions; $plan; $activity; $own; $health; $self; $landing; [queued_logged($queued)];
+                [architecture_status(architecture_steps($steps)) | architecture_due_finding])
               + sweep_views($queue; $current; $due; $handoffs; $at | if . == "" then now else fromdate end) end' -nRc \
         --argjson sessions "$sessions" --argjson plan "$plan" --argjson activity "$activity" --argjson own "$own" \
         --argjson own_read "$own_read" --argjson health "$health" --arg self "${CLAUDE_CODE_SESSION_ID:-}" \
         --argjson landing "$landing" --argjson queue "$queue" --argjson current "$current" --argjson due "$due" \
-        --argjson handoffs "$handoffs" --arg at "$SWEEP_NOW" \
+        --argjson handoffs "$handoffs" --arg at "$SWEEP_NOW" --arg steps "$steps" \
         --rawfile queued <(printf '%s\n' "$queued") "$ledger") || rc=$?
       [[ $found == '"own-needed"' ]] || break
       own=$(TMPDIR=$run_tmp own_registry)

@@ -22,6 +22,7 @@
     "feature": "planning",
     "research": "planning",
     "retro": "planning",
+    "architecture": "planning",
     "small": "building",
     "bug": "building",
     "topic": "planning"
@@ -93,6 +94,12 @@
       ]
     },
     "retro-schedule": {
+      "status": [
+        "open",
+        "closed"
+      ]
+    },
+    "architecture-schedule": {
       "status": [
         "open",
         "closed"

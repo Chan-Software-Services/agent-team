@@ -8,7 +8,8 @@
 // minted at each start (32 random bytes as hex, mode 0600) that every request carries as
 // "Authorization: Bearer <token>", compared in constant time; a missing or wrong one is answered
 // 401 and nothing else. It binds the socket first, so two hosts started at once leave one (the
-// other exits 1), then writes the token and only then answers a request.
+// other exits 1), then writes the token and only then answers a request. It closes no kept
+// connection for being idle.
 //
 //   GET  /v1/status    { protocol, pid, window: { target, url } or null }
 //   GET  /v1/targets   { engines: [{ name, available, reason, version, capabilities }], sizes,
@@ -789,6 +790,9 @@ const server = createServer(async (request, response) => {
     answer(response, 500, { error: firstLine(error) });
   }
 });
+// No idle timeout: while the host's loop is held (a WebKit library check), a request on a kept
+// connection waits unread, and the timeout would reset it. A client closes one it leaves unused.
+server.keepAliveTimeout = 0;
 
 server.on("error", (error) => {
   if (error.code === "EADDRINUSE") fail(`another host holds ${paths.socket}`);

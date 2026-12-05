@@ -27,7 +27,7 @@
 #   waits       each span that parks a task: waiting (on its on), paused and blocked until the next
 #               resumed or launch, held until the next resumed, asked (on Daniel) until the
 #               answered or merge-preapproved (retired by T276, read for history) of its id
-#               or a merge-approved whose url its text names, and each
+#               or, for an ask with no script, a merge-approved whose url its text names, and each
 #               until the task's closed, each from its since when
 #               it has one (a park logged after the fact); a span open at the window's
 #               end ends there (open), one from before its start is clipped to it (clipped); then

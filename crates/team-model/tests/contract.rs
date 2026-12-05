@@ -378,6 +378,32 @@ fn the_effect_kinds_are_written_by_teamd_alone_with_the_specs_fields() {
 }
 
 #[test]
+fn the_architecture_schedule_is_daniels_cadence_pushed_as_the_retro_schedule_is() {
+    let schedule = CONTRACT
+        .kind("architecture-schedule")
+        .map(KindSpec::to_json);
+    assert_eq!(
+        schedule,
+        Some(json!({
+            "writer": "team-log",
+            "push": true,
+            "about": "Daniel's word on how often an architecture review runs, read by bin/lib/architecture from the latest across the ledger; every_hours 0 stops the architecture reviews, the Rust steps' included",
+            "required": {"every_hours": "number", "discord_message": "id"}
+        }))
+    );
+    let retro = CONTRACT.kind("retro-schedule").map(KindSpec::to_json);
+    let without_about = |spec: Option<Value>| {
+        spec.map(|mut spec| {
+            if let Some(object) = spec.as_object_mut() {
+                object.shift_remove("about");
+            }
+            spec
+        })
+    };
+    assert_eq!(without_about(schedule), without_about(retro));
+}
+
+#[test]
 fn a_kinds_writer_keeps_its_wire_form_one_name_or_a_list() {
     let writer = |name: &str| CONTRACT.kind(name).map(|kind| kind.writer);
     assert_eq!(writer("opened"), Some(Writers::One("team-open")));
@@ -419,7 +445,7 @@ fn every_kind_has_exactly_one_variant_and_every_variant_one_kind() {
     let variants: Vec<&str> = KINDS.iter().map(|(kind, _, _)| *kind).collect();
     assert_eq!(variants, table);
     assert_eq!(table.iter().collect::<BTreeSet<_>>().len(), table.len());
-    assert_eq!(table.len(), 59);
+    assert_eq!(table.len(), 60);
     for (kind, variant, _) in KINDS {
         let neutral = DOOR_NEUTRAL
             .iter()

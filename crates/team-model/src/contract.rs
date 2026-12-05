@@ -1587,6 +1587,24 @@ const KINDS: &[KindSpec] = &[
         one_of: &[],
     },
     KindSpec {
+        name: "architecture-schedule",
+        writer: Writers::One("team-log"),
+        inbox: false,
+        push: true,
+        retired: None,
+        about: Some(
+            "Daniel's word on how often an architecture review runs, read by bin/lib/architecture from the latest across the ledger; every_hours 0 stops the architecture reviews, the Rust steps' included",
+        ),
+        required: &[
+            ("every_hours", FieldType::Number),
+            ("discord_message", FieldType::Id),
+        ],
+        optional: &[],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
         name: "retro-change",
         writer: Writers::One("team-log"),
         inbox: false,

@@ -157,6 +157,7 @@ merge-default-restored team-log scope discord_message discord_channel
 branch-renamed team-log,teamd project branch
 failed team-log,teamd reason
 retro-schedule team-log every_hours discord_message
+architecture-schedule team-log every_hours discord_message
 retro-change team-log retro proposals
 stowing team-stow machine cause roles
 stowed team-stow machine worktrees roles
@@ -254,6 +255,7 @@ TABLE
   grep -Eq '^  paused +team-log, team-worker, teamd +reason; optional cause \(worker\|room\|stow\|coordinator-hold\|offline\|limit\|machine\|shutdown\), role, session, brief, since, report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(.*\)$' <<<"$output"
   grep -Eq '^  denied +team-log, denial-log, content-scan, reply-scan, teamd +role, what, why; optional session, way, report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(a denial the worker went past .*parks nothing and clears nothing.*a denial that stops the work is a blocked; denial-log, every worker.s PermissionDenied hook, .*never the tool.s input; content-scan and reply-scan, the outbound content scanner.s fronts, .*never the post.s text\)$' <<<"$output"
   grep -Eq '^  retro-schedule +team-log +every_hours \(number\), discord_message \(id\); pushed at once  \(.*every_hours 0 stops.*\)$' <<<"$output"
+  grep -Eq '^  architecture-schedule +team-log +every_hours \(number\), discord_message \(id\); pushed at once  \(Daniel.s word on how often an architecture review runs, read by bin/lib/architecture .*every_hours 0 stops the architecture reviews, the Rust steps. included\)$' <<<"$output"
   grep -Eq '^  retro-change +team-log +retro, proposals  \(the task it is logged on builds those proposals of retro T<m>, or, logged on T<m> itself, records were changed in place for them; .*team-retro digest.*\)$' <<<"$output"
   grep -Eq '^  injection +team-log, teamd +role, source, text; optional report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(.*never the personal details.*\)$' <<<"$output"
   grep -Eq '^  stowed +team-stow +machine, worktrees \(list\), roles \(list\); optional sessions \(list\), cause \(level\|handoff\)  \(one per task team-stow stows, every open task at a handoff .*unfinished_roles.*\)$' <<<"$output"
@@ -595,7 +597,7 @@ $TEAM_HOME/ledger.jsonl: 3 of 7 lines break the ledger contract"
     count=$((count + 1))
     assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r '.event + " " + .note')" "$kind why $kind"
   done < <(jq -r '.kinds | to_entries[] | select(([.value.writer] | flatten | index("team-log")) and (.value.retired | not)) | .key' "$CONTRACT")
-  assert_equal "$count" "26"
+  assert_equal "$count" "27"
   run_bin -0 team-log --check
 }
 
@@ -684,14 +686,18 @@ $TEAM_HOME/ledger.jsonl: 3 of 7 lines break the ledger contract"
   run_bin -0 team-log --check
 }
 
-@test "retro-schedule records Daniel's cadence with the Discord message it was said in" {
+@test "retro-schedule and architecture-schedule record Daniel's cadence with the Discord message it was said in" {
   opened_task T26
   run_bin -0 team-log T26 retro-schedule every_hours=48 discord_message=1563171945980370967
   run_bin -0 team-log T26 retro-schedule every_hours=0 discord_message=1563171945980370999
+  run_bin -0 team-log T26 architecture-schedule every_hours=168 discord_message=1563171945980371001
+  run_bin -1 team-log T26 architecture-schedule every_hours=weekly discord_message=1563171945980371001
+  assert_contains "$output" "every_hours must be a number, got a string"
   assert_equal "$(logged_after 2)" "$(
     cat <<'LINES'
 {"task":"T26","event":"retro-schedule","every_hours":48,"discord_message":"1563171945980370967"}
 {"task":"T26","event":"retro-schedule","every_hours":0,"discord_message":"1563171945980370999"}
+{"task":"T26","event":"architecture-schedule","every_hours":168,"discord_message":"1563171945980371001"}
 LINES
   )"
   run_bin -0 team-log --check
@@ -2064,7 +2070,7 @@ origin_subject() {
   # The answered among them is one given at the terminal, with no discord_message, and the
   # plan-approved the coordinator's, which the plan-approval-withdrawn after it withdraws, and the
   # merge-default-restored gives back the task's default word the merge-default-withdrawn withdrew.
-  assert_equal "${pushed[*]}" "answered plan-approved plan-approval-withdrawn merge-approved merge-default-withdrawn merge-default-restored retro-schedule"
+  assert_equal "${pushed[*]}" "answered plan-approved plan-approval-withdrawn merge-approved merge-default-withdrawn merge-default-restored retro-schedule architecture-schedule"
   [[ ! -e $HOME/.local/state/agent-team/last-checkpoint ]]
 }
 
