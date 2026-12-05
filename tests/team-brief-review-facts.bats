@@ -1,9 +1,11 @@
 #!/usr/bin/env bats
+# shellcheck disable=SC2154 # wt is helpers/common.bash's task_worktree's
 # team-brief: the facts of a diff each review brief lists under ## Tests and dependencies, which
 # bin/lib/review_facts.py reads from git: the tests a head drops (dropped_tests) and the direct
 # dependencies it adds or changes (dependencies). Projects home
 # (direct-pr, base main) and conv (no-mistakes, base dev, so its briefs before the PR are the
-# before-pr/ ones); each task's worktree is a clone of a bare origin, with real git.
+# before-pr/ ones); each task's worktree is a linked worktree of its project's checkout, with real
+# git.
 # team-brief.bats holds the rest of team-brief's tests.
 
 load helpers/common
@@ -80,21 +82,10 @@ commit_all() {
   git -C "${wt:?}" rev-parse HEAD
 }
 
-# task_repo <task> <base>: the task's worktree (its opened event's) as a clone of a bare origin,
-# <base> with one commit, and the task's branch checked out from it. Sets wt.
+# task_repo <task> <base>: the task's worktree as a linked worktree of its project's checkout,
+# <base> with one commit, and the task's branch checked out from it (task_worktree). Sets wt.
 task_repo() {
-  local branch origin
-  wt=$(jq -r --arg t "$1" 'select(.task == $t and .event == "opened") | .worktree' "$TEAM_HOME/ledger.jsonl")
-  branch=$(jq -r --arg t "$1" 'select(.task == $t and .event == "opened") | .branch' "$TEAM_HOME/ledger.jsonl")
-  origin=$BATS_TEST_TMPDIR/origin/$1.git
-  mkdir -p "${origin%/*}"
-  git init -q --bare -b "$2" "$origin"
-  git clone -q "$origin" "$wt" 2>/dev/null
-  git -C "${wt:?}" checkout -q -B "$2"
-  put base.txt start
-  commit_all "chore: start" >/dev/null
-  git -C "${wt:?}" push -q -u origin "$2"
-  git -C "${wt:?}" checkout -q -b "$branch"
+  task_worktree "$@"
 }
 
 # on_base <task> <base>: what the caller wrote into wt since task_repo, committed on the task's
@@ -574,6 +565,31 @@ $(deps "$brief")
 $rule" ]]
   done
   assert_contains "$(dropped "$TEAM_HOME/tasks/T12/brief-review.md")" '- `tests/a.bats`: `one`, removed'
+}
+
+@test "a review brief from a task worktree whose .git file names another git directory derives its facts with the recorded one, as from the untouched worktree" {
+  local facts
+  open_t14
+  task_repo T14 main
+  put tests/a.bats '@test "one" {' '  true' '}' '@test "two" {' '  true' '}'
+  put requirements.txt 'requests==2.31'
+  on_base T14 main
+  put tests/a.bats '@test "one" {' '  true' '}'
+  put requirements.txt 'requests==2.32'
+  put CLAUDE.md 'Run the tests.'
+  head=$(commit_all "feat: the change")
+  review "$head"
+  facts=$(jq -c '.values | {instruction_files, dropped_tests, dependencies}' "${output%.md}.json")
+  assert_contains "$facts" '- `CLAUDE.md`, added'
+  assert_contains "$facts" '- `tests/a.bats`: `two`, removed'
+  assert_contains "$facts" '- `requirements.txt`: `requests` `==2.31` to `==2.32`'
+  redirect_worktree_git "$wt"
+  git -C "${wt:?}" status >/dev/null 2>&1 || true
+  [[ -e $BATS_TEST_TMPDIR/marker ]]
+  rm "$BATS_TEST_TMPDIR/marker"
+  review "$head"
+  [[ ! -e $BATS_TEST_TMPDIR/marker ]]
+  assert_equal "$(jq -c '.values | {instruction_files, dropped_tests, dependencies}' "${output%.md}.json")" "$facts"
 }
 
 @test "--help documents dropped_tests and dependencies beside instruction_files" {
