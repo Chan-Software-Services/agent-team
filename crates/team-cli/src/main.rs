@@ -72,7 +72,7 @@ enum Group {
 enum ReportCommand {
     #[command(
         about = "Print one report",
-        after_long_help = "Reads teamd's report_show answer: the report as teamd keeps it under the team home, and its verdict when teamd has judged it.\nWrites nothing but stdout.\nRefuses a report teamd does not keep, and exits 75 when no teamd serves the team home."
+        after_long_help = "Reads teamd's report_show answer: the ledger's record of the report, its kind, sender, events as teamd logged them, the review it waits on and its target, and teamd's next step for it.\nWrites nothing but stdout.\nRefuses an id the ledger does not hold for the task, and exits 75 when no teamd serves the team home."
     )]
     Show {
         #[arg(value_name = "TASK", help = "The task, as T<n>")]
