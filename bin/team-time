@@ -27,9 +27,10 @@
 #   wait:other; a park logged after the fact with since holds from since, not from its own ts;
 #   an asked with no park standing is a wait on Daniel until it and every ask asked while it
 #   stands are settled, each by an answered or merge-preapproved (retired by T276, read for
-#   history) with its id or a merge-approved whose url its text names, or a launch, resumed, another
-#   park or a merge-approved ends it; with no park, the last marker: a planner or ops launch
-#   planning, a builder's building, a reviewer's review, merge-approved merging, a passing review
+#   history) with its id or, for an ask with no script, a merge-approved whose url its text names,
+#   or a launch, resumed, another park or a merge-approved ends it; with no park, the last marker: a
+#   planner or ops launch planning, a builder's building, a reviewer's review, merge-approved
+#   merging, a passing review
 #   while the default word stands (the task's latest plan-approved records its plan, as one logged
 #   since T276 does, with no plan-approval-withdrawn after it, and no merge-default-withdrawn of
 #   scope task stands in its events) merging until the merged or such a withdrawal, and for history

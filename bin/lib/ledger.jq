@@ -292,15 +292,17 @@ def pr_heads($url):
 # $head may be sent.
 def head_logged($url; $head): first(pr_heads($url)[] | select(same_head(.head; $head))) // null;
 
-# Whether this event, logged after the ask $ask (an asked event), settles it: the answered with its
-# id, or for history a merge-preapproved with it (a kind retired by T276), or a merge-approved
-# whose url (a trailing slash aside) the ask's text names, not followed by a digit, since the
-# coordinator logs a merge answer as merge-approved alone as often as not; the url and the text
-# are compared with each moved repo under its new owner (canonical_url, canonical_text).
+# Whether this event, logged after the ask $ask (an asked event, or the fold's record of one),
+# settles it: the answered with its id, or for history a merge-preapproved with it (a kind retired
+# by T276), or, for an ask with no script, a merge-approved whose url (a trailing slash aside) the
+# ask's text names, not followed by a digit, since the coordinator logs a merge answer as
+# merge-approved alone as often as not; the url and the text are compared with each moved repo
+# under its new owner (canonical_url, canonical_text). A script ask is owed its own yes, which
+# team-run-approved runs it on.
 def settles($ask):
   (.event == "answered" and .id == $ask.id)
   or (.event == "merge-preapproved" and .ask == $ask.id)
-  or (.event == "merge-approved" and (.url | type) == "string" and (.url | test("^https?://"))
+  or (.event == "merge-approved" and $ask.script == null and (.url | type) == "string" and (.url | test("^https?://"))
     and ((.url | canonical_url | rtrimstr("/")) as $url | ($ask.text // "" | tostring | canonical_text) as $text
       | any($text | indices($url)[]; $text[. + ($url | length):] | test("^[0-9]") | not)));
 
@@ -595,7 +597,8 @@ def lifecycle_step($e):
             lifecycle_move(if ($e.phases_left | type) == "array" and $e.phases_left != [] then "merged-part" else "merged" end; $e.ts)
           else lifecycle_review_phase($e.ts) end
       elif $effect == "ask" then
-        .asks += [{id: $e.id, text: $e.text, ts: $e.ts, i: $i, passed: false, tickets: ($e.tickets // null)}]
+        .asks += [{id: $e.id, text: $e.text, ts: $e.ts, i: $i, passed: false, tickets: ($e.tickets // null)}
+          + if $e.script == null then {} else {script: $e.script} end]
         | if ($e.ts | tostring) < lifecycle_table.asked_parks_from then .
           else
             .counts.asked = ((.counts.asked // 0) + 1)

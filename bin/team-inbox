@@ -7,11 +7,12 @@
 # With no argument it writes the list; --post writes it, then posts it, and with --assistant posts it
 # as the posted digest's; --lines prints its lines; --item <n> names the item numbered n (each below).
 # The list holds: each ask nothing settled (an asked with no answered or merge-preapproved of its id
-# and no merge-approved whose url its text names, as team-sweep reads it), with the task, the
-# ask's id, its first line and a link to the question (its discord_message, which team-ask logs,
-# in the task's thread; else the thread); each PR ready to merge (the task's phase awaiting-merge,
-# the PR not merged, no merge-approved logged at its head and Daniel's per-head word not standing
-# for it, below), "<task> <title>: ready to merge <its full URL>"; each interview under way (an
+# and, unless it carries a script (team-ask --script), no merge-approved whose url its text names,
+# as team-sweep reads it), with the task, the ask's id, its first line and a link to the question
+# (its discord_message, which team-ask logs, in the task's thread; else the thread); each PR ready
+# to merge (the task's phase awaiting-merge, the PR not merged, no merge-approved logged at its head
+# and Daniel's per-head word not standing for it, below),
+# "<task> <title>: ready to merge <its full URL>"; each interview under way (an
 # interview-thread with no planner's done or plan-approved after it) with no walk on in that
 # thread, "<task> <title>: interview under way <its thread>", and each open topic's thread (a
 # topic task, team-topic's, from its interview-thread to its closed), "<task> <title>: topic under

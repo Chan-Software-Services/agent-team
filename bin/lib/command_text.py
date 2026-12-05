@@ -147,8 +147,10 @@ than 20 strings raises, so a guard that walks it refuses.
 Not walked: a command word built by a substitution ($(command -v curl)), a command given as one
 string where its tool takes words (sudo -s escapes each word it passes its shell), a watch or
 parallel command string after an option's value followed by another option (watch -n 5 -d '...'),
-ssh's remote command (it runs on the other host), and a command another tool runs from its
-arguments (nsenter, chroot, unshare, systemd-run, tmux send-keys, git rebase's --exec).
+ssh's remote command (it runs on the other host), a command another tool runs from its
+arguments (nsenter, chroot, unshare, systemd-run, tmux send-keys, git rebase's --exec), and a
+Bash 5.3 command substitution, ${ cmd; } or ${| cmd; }, in an unquoted heredoc's body or in
+arithmetic, where a $(...) is walked; one in a word is walked as a $(...) is.
 """
 
 import functools

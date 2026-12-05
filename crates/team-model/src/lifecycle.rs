@@ -834,6 +834,7 @@ impl Table {
             i: index,
             passed: false,
             tickets: tickets.clone(),
+            script: get(event, "script").clone(),
         });
         if to_string(ts).as_str() < self.asked_parks_from {
             return;
@@ -1332,6 +1333,8 @@ pub struct Ask {
     pub i: u64,
     pub passed: bool,
     pub tickets: Value,
+    #[serde(skip_serializing_if = "Value::is_null")]
+    pub script: Value,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1761,7 +1764,7 @@ fn settles(moves: &RepoMoves, event: &Value, ask: &Ask) -> bool {
     let Value::String(url) = get(event, "url") else {
         return false;
     };
-    if !is(kind, "merge-approved") || !HTTP.is_match(url) {
+    if !is(kind, "merge-approved") || !ask.script.is_null() || !HTTP.is_match(url) {
         return false;
     }
     let url = moves.canonical_url(url);
