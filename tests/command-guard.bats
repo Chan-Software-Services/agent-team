@@ -442,9 +442,9 @@ decode_unplain() {
 # into|<decoder>|<segment>, behind|<segment>, fed|<run> or unplain|<decoder>.
 @test "a base64 decoder outside a plain call, behind another command, run by xargs or parallel or piped into what is no plain reader is refused whatever it decodes to" {
   local steal status nul command expected class rest
-  steal=$(printf %s 'team-lease take --steal' | base64)
+  steal=$(printf %s 'team lease take --steal' | base64)
   status=$(printf %s 'git status' | base64)
-  nul=$(printf 'team-le\0ase take --steal' | base64 -w0)
+  nul=$(printf 'team le\0ase take --steal' | base64 -w0)
   local -A refused=(
     ["echo $steal | base64 -d | bash"]="into|base64 -d|bash"
     ["echo $steal | base64 --decode | sh"]="into|base64 --decode|sh"
@@ -653,7 +653,7 @@ decode_unplain() {
 
 @test "a base64 decode in a plain call to a file, the call's output or a plain reader, a mention of one, and the assistant's calls pass" {
   local steal
-  steal=$(printf %s 'team-lease take --steal' | base64)
+  steal=$(printf %s 'team lease take --steal' | base64)
   passes \
     "base64 -d setup.b64 > .scratch/out" \
     "base64 -d setup.b64 > setup.sh" \
