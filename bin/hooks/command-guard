@@ -17,11 +17,13 @@
 # tool_input.command is missing or not a string. Another tool's call passes, and so does a command
 # naming none of team-worker, team-load-check, ui-capture, AGENT_TEAM_, GH_CONFIG_DIR, GH_TOKEN,
 # GITHUB_TOKEN, TEAM_TEAMD, TEAM_LIFECYCLE_FROM, --steal, team-ask, team-answer, team-inbox, team-thread, team-run-approved, curl,
-# wget, kill (pkill, killall and tmux's kill-server among it), fuser, -delete, push with an f after
-# a dash or a +, git as a word of its own with push, commit, fetch, merge, pull, update-ref or reset,
+# wget, kill (pkill, killall and tmux's kill-server among it), fuser, -delete, base64, basenc,
+# openssl, push with an f after a dash or a +, git as a word of its own with push, commit, fetch,
+# merge, pull, update-ref or reset,
 # .config/agent-team, .claude/channels, discord, and rm and docker as words of their own (git rm
 # among them), nor git before credential, nor env as a word of its own, nor exec before an option,
-# nor, for a planner, builder, reviewer or topic session alone, git beside an input (its cwd among
+# nor a <& or >& whose closing -, past any blanks, has anything but a blank or a newline joined to
+# it, nor, for a planner, builder, reviewer or topic session alone, git beside an input (its cwd among
 # it) naming the team home's directory by its last component, nor, for the assistant alone
 # (AGENT_TEAM_ROLE assistant), the coordinator's acts' names (team-checkpoint, team-handoff,
 # team-ops-end, team-records-rewrite, team-resume, team-review-comment, team-stow,
@@ -35,10 +37,13 @@
 # the hook's input: it walks each simple command the call runs (past its wrappers, into the strings
 # its shells, eval, su, script, env -S, flock -c, watch, parallel and find -exec run, and a shell's
 # script or a sourced file by its name), and
-# prints the first row that refuses one, in its table's order: an ops launch, the frontend toolkit's
-# capture script, an assignment or an unset of AGENT_TEAM_ROLE or AGENT_TEAM_TASK, an assignment or
-# an unset of GH_CONFIG_DIR, GH_TOKEN or GITHUB_TOKEN (the session's GitHub login), an assignment
-# of TEAM_TEAMD or TEAM_LIFECYCLE_FROM (the ledger's test seams), a team script
+# prints the first row that refuses one, in its table's order: for every session, a redirection
+# written in a shape it does not read (a <& or >& whose closing - has a word, a # or an operator
+# joined after it, or a redirection or its fd number split by a backslash-newline), an ops launch,
+# the frontend toolkit's capture script, an assignment or an unset of AGENT_TEAM_ROLE or
+# AGENT_TEAM_TASK, an assignment or an unset of GH_CONFIG_DIR, GH_TOKEN or GITHUB_TOKEN (the
+# session's GitHub login), an assignment of TEAM_TEAMD or TEAM_LIFECYCLE_FROM (the ledger's test
+# seams), a team script
 # run with its environment emptied, a lease steal, the coordinator's commands (but the assistant's
 # first --help or -h of each and its team-inbox --item <n>), the assistant's run of one of the
 # coordinator's acts (any but a first --help or -h), the assistant's GitHub write by gh or gh-axi
@@ -64,10 +69,17 @@
 # process is not proven its own; bin/lib/kill_rules.py), and a recursive delete that reaches what is
 # not the worker's own (outside the worktree and the job's tmp, either of them or its .scratch/task,
 # a repository's .git, a variable left empty, a find with no start path, or a path it cannot read
-# before it runs; bin/lib/delete_rules.py), any other command run with its environment emptied,
-# which drops the session's GitHub login, and last an env, git or not, by any session but the
-# assistant, in any form but its plain one (env, plain NAME=value words, then a plain command word:
-# no option, and no quoted, escaped or expanded word).
+# before it runs; bin/lib/delete_rules.py), for every session but the assistant, a base64 decoder
+# in a call not written in plain words (no quote, $, backslash, backtick, bracket, brace,
+# parenthesis, glob, ~, !, ^, comment, character outside ASCII, heredoc, shell keyword, alias, hash,
+# enable, trap or PATH), behind another command, run by xargs or parallel, which may give it its
+# options, or piped into anything but a plain reader (cat, head, grep, jq and the like, no pager;
+# each segment read without its redirections), whatever it decodes to (a limit of this rule: a
+# decode to a file that this call or a later one runs passes, as a script an earlier call or the
+# Write tool wrote does), any other command run with its environment emptied, which drops the
+# session's GitHub login, and last an env, git or not, by any session but the assistant, in any form
+# but its plain one (env, plain NAME=value words, then a plain command word: no option, and no
+# quoted, escaped or expanded word).
 # The hook refuses with that row's reason, and its allowed way when it names one, and for a call of more than one line a second line naming the line
 # the refused command stands on when one holds it, and a heredoc that ended before it ("It stands on
 # line <n> of the call: <the line>...", command_rules.py's where); command_rules.py's header holds
@@ -155,18 +167,22 @@ assistant_words=
 broker_words=
 [[ ${AGENT_TEAM_ROLE:-} != @(topic|planner|reviewer) ]] ||
   broker_words='(^|[^[:alnum:]_.-])(systemd-run|systemctl|busctl|gdbus|dbus-send|docker-compose)([^[:alnum:]_.-]|$)'
+# A <& or >& whose closing -, past any blanks, has anything but a blank or a newline joined to it
+# goes to Python whatever words it holds, so the redirection-unread row reads it.
+closed_fd=$'[<>]&[[:blank:]]*-[^[:blank:]\n]'
 [[ $text == *team-worker* || $text == *team-load-check* || $text == *ui-capture* ||
   $text == *AGENT_TEAM_* || $text == *GH_CONFIG_DIR* || $text == *GH_TOKEN* || $text == *GITHUB_TOKEN* ||
   $text == *TEAM_TEAMD* || $text == *TEAM_LIFECYCLE_FROM* ||
   $text == *--steal* || $text == *team-ask* || $text == *team-answer* ||
   $text == *team-inbox* || $text == *team-thread* || $text == *team-run-approved* ||
   $text == *curl* || $text == *wget* || $text == *kill* || $text == *fuser* || $text == *-delete* ||
+  $text == *base64* || $text == *basenc* || $text == *openssl* ||
   ($text == *push* && ($text == *-*f* || $text == *+*)) ||
   ($text =~ (^|[^[:alnum:]_.-])git([^[:alnum:]_.-]|$) && $text =~ push|commit|fetch|merge|pull|update-ref|reset) ||
   $text == *.config/agent-team* || $text == *.claude/channels* || $text == *discord* ||
   $text =~ (^|[^[:alnum:]_.-])rm([^[:alnum:]_.-]|$) || $text =~ (^|[^[:alnum:]_.-])docker([^[:alnum:]_.-]|$) ||
   $text == *git*credential* || (-n $home_name && $text == *git* && $input == *"$home_name"*) ||
-  $text =~ (^|[^[:alnum:]_.-])env([^[:alnum:]_.-]|$) || $text == *exec*[[:space:]]-* ||
+  $text =~ (^|[^[:alnum:]_.-])env([^[:alnum:]_.-]|$) || $text == *exec*[[:space:]]-* || $text =~ $closed_fd ||
   (-n $assistant_words && $text =~ $assistant_words) ||
   (-n $broker_words && $text =~ $broker_words) ||
   $command == *"\$'"* || $command == *\{*,*\}* || $command == *\{*..*\}* ||
