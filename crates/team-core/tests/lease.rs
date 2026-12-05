@@ -415,7 +415,7 @@ fn a_take_of_a_stale_lease_held_elsewhere_is_refused_naming_the_steal() {
 fn a_steal_asks_for_the_holders_name_and_writes_the_next_epoch_once_it_is_typed() {
     let world = World::new();
     world.origin(&held("laptop", 3, FRESH));
-    let Done::Ask(prompt) = world.leases().steal(None).expect("asked") else {
+    let Done::Ask { prompt, .. } = world.leases().steal(None).expect("asked") else {
         panic!("the steal did not ask");
     };
     assert!(
@@ -471,7 +471,7 @@ fn a_steal_whose_holder_changed_since_it_was_shown_asks_again() {
         shown: "desk".to_owned(),
         typed: "desk".to_owned(),
     };
-    let Done::Ask(prompt) = world.leases().steal(Some(&typed)).expect("asked") else {
+    let Done::Ask { prompt, .. } = world.leases().steal(Some(&typed)).expect("asked") else {
         panic!("the steal did not ask again");
     };
     assert!(prompt.contains("holder: laptop"), "{prompt}");
@@ -630,7 +630,7 @@ fn accept_ledger_asks_for_the_count_then_takes_the_lease_at_the_ledger_on_disk()
     let world = World::new();
     world.origin(&anchored(released("laptop", 3), LEDGER_THREE));
     world.ledger_on_disk(LEDGER_ONE);
-    let Done::Ask(prompt) = world.leases().accept_ledger(None).expect("asked") else {
+    let Done::Ask { prompt, .. } = world.leases().accept_ledger(None).expect("asked") else {
         panic!("accept-ledger did not ask");
     };
     assert!(
@@ -714,7 +714,7 @@ fn fences(world: &World, result: Result<Done, Error>, seen: &str) {
 
 fn fences_and_asks(world: &World, result: Result<Done, Error>) -> String {
     let tip = world.tip("lease");
-    let Done::Ask(text) = result.expect("asked") else {
+    let Done::Ask { prompt: text, .. } = result.expect("asked") else {
         panic!("the read did not ask");
     };
     let fence = Error::refused(Reason::LeaseLostFenced {

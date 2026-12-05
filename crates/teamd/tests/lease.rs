@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -69,8 +70,32 @@ struct Teamd {
     home: PathBuf,
     appended: Arc<Mutex<Vec<Request>>>,
     refuse_appends: Arc<AtomicBool>,
+    log: Log,
     stop: Option<oneshot::Sender<()>>,
     server: Option<JoinHandle<()>>,
+}
+
+#[derive(Clone, Default)]
+struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Log {
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.lock().unwrap_or_else(PoisonError::into_inner)).into_owned()
+    }
 }
 
 impl Drop for Teamd {
@@ -125,13 +150,20 @@ impl Teamd {
         let refuse_appends = Arc::new(AtomicBool::new(false));
         let (stop, stopped) = oneshot::channel();
         let (ready, listening) = std_mpsc::channel();
+        let log = Log::default();
         let server = {
             let shared_platform = Arc::clone(&platform);
             let lease = LeaseService::new(factory, home.clone(), code);
             let home = home.clone();
             let appended = Arc::clone(&appended);
             let refuse_appends = Arc::clone(&refuse_appends);
+            let log = log.clone();
             thread::spawn(move || {
+                let subscriber = tracing_subscriber::fmt()
+                    .with_ansi(false)
+                    .with_writer(move || log.clone())
+                    .finish();
+                let _logging = tracing::subscriber::set_default(subscriber);
                 serve(
                     shared_platform,
                     lease,
@@ -153,6 +185,7 @@ impl Teamd {
             home,
             appended,
             refuse_appends,
+            log,
             stop: Some(stop),
             server: Some(server),
         }
@@ -463,6 +496,12 @@ fn a_status_that_fences_answers_the_fence_line_once() {
     assert!(teamd.platform.state_dir().join("fenced").exists());
     let again = client.lease_status().expect("the status").lease;
     assert_eq!((again.fenced.is_some(), again.fenced_now), (true, None));
+    assert_eq!(
+        teamd.log.text().matches(&fence).count(),
+        1,
+        "{}",
+        teamd.log.text()
+    );
 }
 
 #[test]
@@ -554,6 +593,12 @@ fn a_steal_that_asks_on_a_lost_reading_names_the_holder_after_the_fence_and_the_
     );
     let (fence, prompt) = asked.text.split_once('\n').expect("two parts");
     assert!(fence.contains("fenced home-pc"), "{fence}");
+    assert_eq!(
+        teamd.log.text().matches(fence).count(),
+        1,
+        "{}",
+        teamd.log.text()
+    );
     assert!(
         prompt.starts_with("The lease: holder: laptop, epoch 3,"),
         "{prompt}"

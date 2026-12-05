@@ -55,7 +55,10 @@ pub enum Done {
         accepted: Option<Box<Accepted>>,
     },
     Nothing(String),
-    Ask(String),
+    Ask {
+        prompt: String,
+        fenced_now: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,7 +142,9 @@ impl<'a> Leases<'a> {
 
     pub fn check(&self) -> Result<String, Error> {
         match self.run(model::observe)? {
-            Done::Nothing(text) | Done::Ask(text) | Done::Written { done: text, .. } => Ok(text),
+            Done::Nothing(text)
+            | Done::Ask { prompt: text, .. }
+            | Done::Written { done: text, .. } => Ok(text),
         }
     }
 
@@ -218,7 +223,12 @@ impl<'a> Leases<'a> {
                     }
                 },
                 Outcome::Nothing(text) => return Ok(Done::Nothing(text)),
-                Outcome::Ask(prompt) => return Ok(Done::Ask(prompt)),
+                Outcome::Ask(prompt) => {
+                    return Ok(Done::Ask {
+                        prompt,
+                        fenced_now: None,
+                    });
+                }
                 Outcome::FenceAndAsk {
                     fenced,
                     seen: held,
@@ -229,7 +239,11 @@ impl<'a> Leases<'a> {
                         seen: held,
                         outcome: self.fence(&fenced)?,
                     });
-                    return Ok(Done::Ask(format!("{fence}\n{prompt}")));
+                    let fence = fence.to_string();
+                    return Ok(Done::Ask {
+                        prompt: format!("{fence}\n{prompt}"),
+                        fenced_now: Some(fence),
+                    });
                 }
                 Outcome::Fence { fenced, seen: held } => {
                     return Err(Error::refused(Reason::LeaseLostFenced {

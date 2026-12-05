@@ -46,8 +46,11 @@ impl LeaseService {
     }
 
     pub async fn status(&self) -> Result<LeaseStatusAnswer, Error> {
-        self.run(|leases, _| leases.status().map(|shown| status_answer(&shown)))
-            .await
+        let answer = self
+            .run(|leases, _| leases.status().map(|shown| status_answer(&shown)))
+            .await?;
+        warn_fenced(answer.lease.fenced_now.as_deref());
+        Ok(answer)
     }
 
     pub async fn check(&self) -> Result<LeaseCheckAnswer, Error> {
@@ -73,11 +76,19 @@ impl LeaseService {
                 },
                 (None, None) => leases.take()?,
             };
+            let fenced_now = match &done {
+                Done::Ask { fenced_now, .. } => fenced_now.clone(),
+                Done::Written { .. } | Done::Nothing(_) => None,
+            };
             let (answer, accepted) = answer(done);
             let record = accepted.map(|accepted| record(ports, &accepted));
-            Ok(Taken { answer, record })
+            Ok((Taken { answer, record }, fenced_now))
         })
         .await
+        .map(|(taken, fenced_now)| {
+            warn_fenced(fenced_now.as_deref());
+            taken
+        })
     }
 
     pub async fn renew(&self) -> Result<LeaseAnswer, Error> {
@@ -162,7 +173,7 @@ fn answer(done: Done) -> (LeaseAnswer, Option<Box<Accepted>>) {
             },
             None,
         ),
-        Done::Ask(prompt) => (
+        Done::Ask { prompt, .. } => (
             LeaseAnswer {
                 outcome: LeaseOutcome::Ask,
                 holder: steal_holder(&prompt),
@@ -171,6 +182,12 @@ fn answer(done: Done) -> (LeaseAnswer, Option<Box<Accepted>>) {
             },
             None,
         ),
+    }
+}
+
+fn warn_fenced(fence: Option<&str>) {
+    if let Some(fence) = fence {
+        tracing::warn!("a lease read fenced this machine: {fence}");
     }
 }
 

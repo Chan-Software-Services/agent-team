@@ -94,6 +94,7 @@ Nothing new means no commit and no push; `team-close` deletes the task's `wip/<p
 ## Fencing
 
 A machine fences itself at once on any reading of origin's lease that finds another holder or a higher epoch, whichever reads it: `teamd`'s lease watch, a status, a check, a take, a renew, a release or an anchor, and a steal's or an `--accept-ledger` prompt, which still shows its prompt.
+`teamd` logs the fence's line when its watch, a status or a prompt fences, since a status exits 0 and some of its callers drop the answer.
 It writes `fenced`, stops its own coordinator, assistant and `T<n>-<role>` sessions, and disables its heartbeat; from then on `teamd` appends nothing to the ledger until a take clears the fence.
 On macOS the caffeinate job goes with the flag, and `teamd`'s LaunchAgent keeps serving, as its user unit does on Linux.
 `teamd`'s lease watch reads origin's lease as `teamd` starts and then once a minute, fencing on a lost reading, and keeps what it read in `probe.json` beside the `fenced` flag; every lease command's read of origin, `team lease status`'s included, refreshes it too.
