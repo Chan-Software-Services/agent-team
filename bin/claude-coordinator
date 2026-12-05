@@ -13,8 +13,8 @@
 # past; GitHub's protection of agent-team's dev refuses a direct push and a merge with a red check.
 #
 # The manual, roles/coordinator.md, is appended to the system prompt, and the coordinator's own
-# skills (design-pause, handoff, level, recover-worker, resume, retro, status-report, stow, ui-intake) load
-# from plugins/coordinator-skills; no worker loads either. Its settings are coordinator.settings.json with @TEAM_CODE@ (in its hook
+# skills (architecture-review, design-pause, handoff, level, recover-worker, resume, retro,
+# status-report, stow, ui-intake) load from plugins/coordinator-skills; no worker loads either. Its settings are coordinator.settings.json with @TEAM_CODE@ (in its hook
 # commands) naming this checkout, written to ~/.local/state/agent-team/coordinator.settings.json;
 # the manual, the skills, the settings and the hooks all come from this script's checkout.
 # Its session runs on the worker login when bin/lib/worker-login names one, by its settings' env

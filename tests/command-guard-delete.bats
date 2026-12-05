@@ -109,7 +109,8 @@ refuses_wrapped() {
     'D=build; rm -rf "$D"' 'D="$CLAUDE_JOB_DIR/tmp/check"; rm -rf "$D/x"' 'D=build/x; rm -rf $D' \
     'export D=build; rm -rf "$D"' 'D=build; E="$D/x"; rm -rf "$E"' 'D=build; [ -d "$D" ] && rm -rf "$D"' \
     'D=build; rm -rf "${D}" && D=src/sub && rm -rf "$D"' \
-    "bash -c 'D=build; rm -rf \"\$D\"'"
+    "bash -c 'D=build; rm -rf \"\$D\"'" $'D=build && \\\n  rm -rf "$D"' \
+    $'D="$CLAUDE_JOB_DIR/tmp/check" && \\\n  rm -rf "$D/x"' $'cd build && \\\n  rm -rf ../src/sub'
 }
 
 # An assignment holds at the delete only where Bash surely still holds it there: one at the top
@@ -183,7 +184,7 @@ refuses_wrapped() {
     "rm -Rf /tmp/x" "rm -r -f -- /tmp/x" "/usr/bin/rm -rf /tmp/x" "'rm' -rf /tmp/x" "rm -rf build /tmp/x" \
     "rm -rf /tmp/x \"\$T\"" "xargs -r echo; rm -rf /tmp/x" "sudo -u root rm -rf /tmp/x" "nice -n 5 rm -rf /tmp/x" \
     "rm -rf {build,/tmp/x}" "rm -rf /tmp/x/../x" "command rm -rf /tmp/x" "D=/tmp/x; rm -rf \"\$D\"" \
-    "D=build; D=/tmp/x; rm -rf \"\$D\""
+    "D=build; D=/tmp/x; rm -rf \"\$D\"" $'true && \\\n  rm -rf /tmp/x' $'D=build; true && \\\n  D=/tmp; rm -rf "$D/x"'
   refuses "a recursive delete of $TMP/*, $OUTSIDE" "$DELETE_WAY" "rm -rf /tmp/*"
   refuses "a recursive delete of $TMP/[ab]*, $OUTSIDE" "$DELETE_WAY" "rm -rf /tmp/[ab]*"
   refuses "a recursive delete of /, $OUTSIDE" "$DELETE_WAY" "rm -rf /" "rm -rf --no-preserve-root /"
@@ -212,6 +213,8 @@ refuses_wrapped() {
     "$CD_WAY" "(cd /tmp); rm -rf x"
   refuses "a recursive delete of $TMP/x, $OUTSIDE: x is relative, read from $TMP, where cd tmp leaves the call" \
     "$CD_WAY" "cd /tmp; cd ..; cd tmp; rm -rf x"
+  refuses "a recursive delete of $TMP/x, $OUTSIDE: x is relative, read from $TMP, where cd /tmp leaves the call" \
+    "$CD_WAY" "true && cd /tmp && rm -rf x" $'true && \\\n  cd /tmp && rm -rf x'
   # A cd with no operand beginning its list is never taken as run, so the call may still be in the cwd.
   refuses "a recursive delete of $HOME/x, $OUTSIDE: x is relative, read from $HOME, where cd may leave the call" \
     "$CD_WAY" "cd; rm -rf x"

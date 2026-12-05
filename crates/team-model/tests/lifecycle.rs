@@ -625,13 +625,14 @@ fn a_rewrite_with_no_pr_logged_moves_no_phase_while_a_review_puts_a_building_tas
 }
 
 #[test]
-fn a_small_or_bug_task_builds_from_its_open_a_research_or_retro_task_plans_and_a_path_the_table_lacks_plans()
+fn a_small_or_bug_task_builds_from_its_open_a_research_retro_or_architecture_task_plans_and_a_path_the_table_lacks_plans()
  {
     for (path, want) in [
         ("small", "building"),
         ("bug", "building"),
         ("research", "planning"),
         ("retro", "planning"),
+        ("architecture", "planning"),
         ("feature", "planning"),
         ("other", "planning"),
     ] {
@@ -646,6 +647,11 @@ fn a_small_or_bug_task_builds_from_its_open_a_research_or_retro_task_plans_and_a
             ),
             (want.to_owned(), json!(path), json!("2026-11-01T00:00:00Z")),
             "{path}"
+        );
+        assert_eq!(
+            TABLE.start.iter().any(|(listed, _)| *listed == path),
+            path != "other",
+            "{path} is a start of the table's"
         );
     }
 }
@@ -849,6 +855,33 @@ fn the_fold_keeps_each_standing_park_with_its_id_the_asks_no_event_settles_and_t
         json!([ledger.park_ids(), state["stow"], state["counts"]]),
         parse(r#"[["waiting-2"],null,{"waiting":2,"paused":1}]"#)
     );
+}
+
+#[test]
+fn a_merge_approved_leaves_a_script_ask_naming_its_pr_which_only_an_answered_settles() {
+    let mut ledger = Ledger::from("2026-12-05T00:00:00Z");
+    ledger.opened("feature");
+    ledger.on(
+        "asked",
+        json!({"id": "startup", "text": "run it before https://github.com/owner/proj/pull/5 merges?",
+            "script": "/w/1/fix.sh", "sha256": "a".repeat(64)}),
+    );
+    ledger.on(
+        "asked",
+        json!({"id": "merge", "text": "merge https://github.com/owner/proj/pull/5?"}),
+    );
+    ledger.on(
+        "merge-approved",
+        json!({"url": "https://github.com/owner/proj/pull/5", "head": "1111111", "discord_message": "1"}),
+    );
+    assert_eq!(
+        pick(&ledger.json()["asks"], &["id", "script"]),
+        parse(r#"[["startup","/w/1/fix.sh"]]"#)
+    );
+    assert_eq!(ledger.park_ids(), strings(&["asked-1"]));
+    ledger.on("answered", json!({"id": "startup", "answer": "yes"}));
+    assert_eq!(ledger.json()["asks"], json!([]));
+    assert_eq!(ledger.park_ids(), strings(&[]));
 }
 
 #[test]
@@ -1107,6 +1140,14 @@ fn a_closed_task_takes_no_event_but_a_team_wide_word_and_a_closed_retros_own_ret
             )
             .is_empty()
     );
+    for kind in ["retro-schedule", "architecture-schedule"] {
+        assert!(
+            ledger
+                .problems(kind, json!({"every_hours": 168, "discord_message": "1"}))
+                .is_empty(),
+            "{kind}"
+        );
+    }
     assert_eq!(
         ledger.problems("asked", json!({"id": "a1", "text": "which?"})),
         ["T1 is closed, and a closed task takes no asked"]

@@ -1,0 +1,51 @@
+# The one rerun of a Rust on macOS run that no macOS runner took. When GitHub finds no hosted
+# macos-15 runner for the job, it gives up on it, 15 minutes or more after the job was queued: the
+# job ends cancelled with no runner and no step, its run reads failure, and its annotation reads
+# "The job was not acquired by Runner of type hosted even after multiple attempts".
+# rust-macos.yml's timeout-minutes has no say in that wait, since it limits only a job a runner has
+# taken, so the run is asked for again here, from a Linux runner once it has ended.
+# It reruns a first attempt alone, so a run is rerun once, and only one whose every job ended that
+# way: a run a runner took keeps its red, and so does a rerun no runner takes. It leaves a run that
+# is no longer the newest of its branch and event, whose rerun would join the newer one's
+# concurrency group and cancel it.
+# GitHub runs a workflow_run workflow from the default branch's copy alone, dev's, and puts its
+# check on dev's tip, a release pull request's head, so bin/lib/advisory-checks names its job.
+name: Rust on macOS rerun
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] checks out nothing, runs nothing of the run it follows and takes its values from the environment alone
+    workflows: ["Rust on macOS"]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  rust-macos-rerun:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Rerun a run no runner took
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          EVENT: ${{ github.event.workflow_run.event }}
+        run: |
+          untaken=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/attempts/1/jobs" \
+            --jq '.jobs | length > 0 and all(.conclusion == "cancelled" and .runner_id == 0 and (.steps | length) == 0)')
+          if [[ $untaken != true ]]; then
+            echo "run $RUN_ID is left as it ended: not every job of it was cancelled with no runner and no step"
+            exit 0
+          fi
+          newest=$(gh api -X GET "repos/$GH_REPO/actions/workflows/rust-macos.yml/runs" \
+            -f branch="$BRANCH" -f event="$EVENT" -F per_page=1 --jq '.workflow_runs[0].id')
+          if [[ $newest != "$RUN_ID" ]]; then
+            echo "run $RUN_ID is left as it ended: run $newest of $BRANCH is newer, which a rerun would cancel"
+            exit 0
+          fi
+          gh api -X POST "repos/$GH_REPO/actions/runs/$RUN_ID/rerun"
+          echo "run $RUN_ID: no runner took its job, so it is rerun once"

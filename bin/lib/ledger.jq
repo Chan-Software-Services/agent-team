@@ -288,15 +288,17 @@ def pr_heads($url):
 # $head may be sent.
 def head_logged($url; $head): first(pr_heads($url)[] | select(same_head(.head; $head))) // null;
 
-# Whether this event, logged after the ask $ask (an asked event), settles it: the answered with its
-# id, or for history a merge-preapproved with it (a kind retired by T276), or a merge-approved
-# whose url (a trailing slash aside) the ask's text names, not followed by a digit, since the
-# coordinator logs a merge answer as merge-approved alone as often as not; the url and the text
-# are compared with each moved repo under its new owner (canonical_url, canonical_text).
+# Whether this event, logged after the ask $ask (an asked event, or the fold's record of one),
+# settles it: the answered with its id, or for history a merge-preapproved with it (a kind retired
+# by T276), or, for an ask with no script, a merge-approved whose url (a trailing slash aside) the
+# ask's text names, not followed by a digit, since the coordinator logs a merge answer as
+# merge-approved alone as often as not; the url and the text are compared with each moved repo
+# under its new owner (canonical_url, canonical_text). A script ask is owed its own yes, which
+# team-run-approved runs it on.
 def settles($ask):
   (.event == "answered" and .id == $ask.id)
   or (.event == "merge-preapproved" and .ask == $ask.id)
-  or (.event == "merge-approved" and (.url | type) == "string" and (.url | test("^https?://"))
+  or (.event == "merge-approved" and $ask.script == null and (.url | type) == "string" and (.url | test("^https?://"))
     and ((.url | canonical_url | rtrimstr("/")) as $url | ($ask.text // "" | tostring | canonical_text) as $text
       | any($text | indices($url)[]; $text[. + ($url | length):] | test("^[0-9]") | not)));
 
@@ -590,7 +592,8 @@ def lifecycle_step($e):
           lifecycle_move(if ($e.phases_left | type) == "array" and $e.phases_left != [] then "merged-part" else "merged" end; $e.ts)
         else lifecycle_review_phase($e.ts) end
     elif $effect == "ask" then
-      .asks += [{id: $e.id, text: $e.text, ts: $e.ts, i: $i, passed: false, tickets: ($e.tickets // null)}]
+      .asks += [{id: $e.id, text: $e.text, ts: $e.ts, i: $i, passed: false, tickets: ($e.tickets // null)}
+        + if $e.script == null then {} else {script: $e.script} end]
       | if ($e.ts | tostring) < lifecycle_table.asked_parks_from then .
         else
           .counts.asked = ((.counts.asked // 0) + 1)
@@ -2467,12 +2470,14 @@ def assistant_twin_lines($self):
 # is what it names, then the stray sessions (named like a team worker
 # whose task is closed or not in the ledger, never the load check's T0, whose session the
 # coordinator waits on for up to 30 minutes), in task number order; then the coordinator-twin,
-# assistant-twin, activity, level, retro-due and health findings. $own is own_projects' {projects,
+# assistant-twin, activity, level, retro-due, architecture-due and health findings. $own is own_projects' {projects,
 # listed, app}, or null, as merge_due_finding takes it, $health the health view, as
 # health_findings takes it, $self the sweep's own session id, as coordinator_twin_findings takes it,
 # $landing the tasks whose merge lock a process holds, as merge_due_finding takes it, and $queued
-# the queued events logged before those locks were read, as queue_wait_findings takes them.
-def sweep($sessions; $plan; $activity; $own; $health; $self; $landing; $queued):
+# the queued events logged before those locks were read, as queue_wait_findings takes them, and
+# $architecture the architecture-due findings, worked out by the caller from bin/lib/architecture.jq,
+# which includes this module and so cannot be included by it.
+def sweep($sessions; $plan; $activity; $own; $health; $self; $landing; $queued; $architecture):
   . as $events
   | by_task as $tasks
   | default_events as $withdrawals
@@ -2498,6 +2503,7 @@ def sweep($sessions; $plan; $activity; $own; $health; $self; $landing; $queued):
     + [$activity | activity_finding]
     + [$plan | level_findings]
     + [$events | retro_status | retro_due_finding]
+    + $architecture
     + [$health | health_findings];
 
 # The findings team-sweep adds after sweep's, from the views it reads beside the ledger: team-queue
@@ -3019,21 +3025,26 @@ def retro_status_text:
       + if .running != null then $running elif .due then " Due since \(.next)." else " Next due \(.next)." end
     end;
 
-# A retro's window as {task, previous, since, until, start, end}, start and end being places in
-# the ledger (end exclusive). For the retro task $task: after the opening of the last retro opened
-# before it that ran (retro_ran), or from the first event, up to and including its own opening.
-# For a dry run ($task null): after the opening of the latest retro that ran, up to now.
-def retro_window($task):
+# The window of one of the tasks whose opened events, each with its place i, $opened lists in
+# ledger order (retros, or bin/lib/architecture.jq's architecture_reviews), as {task, previous,
+# since, until, start, end}, start and end being places in the ledger (end exclusive). For the task
+# $task: after the opening of the last of them opened before it that ran (retro_ran), or from the
+# first event, up to and including its own opening. For a dry run ($task null): after the opening
+# of the latest that ran, up to now.
+def opened_window($opened; $task):
   . as $events
-  | retros as $retros
-  | (if $task == null then {this: null, previous: (retros_ran | last)}
-     else ($retros | map(.task == $task) | index(true)) as $k
-       | $retros[$k] as $this
-       | {this: $this, previous: ([retros_ran[] | select(.i < $this.i)] | last)} end) as $w
+  | [$opened[] | select(retro_ran($events))] as $ran
+  | (if $task == null then {this: null, previous: ($ran | last)}
+     else ($opened | map(.task == $task) | index(true)) as $k
+       | $opened[$k] as $this
+       | {this: $this, previous: ([$ran[] | select(.i < $this.i)] | last)} end) as $w
   | {task: $task, previous: $w.previous.task,
      since: ($w.previous.ts // $events[0].ts), until: ($w.this.ts // (now | todate)),
      start: (if $w.previous == null then 0 else $w.previous.i + 1 end),
      end: (if $w.this == null then length else $w.this.i + 1 end)};
+
+# A retro's window: opened_window over the retros.
+def retro_window($task): opened_window(retros; $task);
 
 # Every span that parks a task, over one task's events (each with its place i) in ledger order:
 # {task, kind, on, reason, start, from, end}, end being the event that clears it, or null, and from

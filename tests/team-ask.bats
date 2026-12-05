@@ -92,6 +92,25 @@ logged() {
   assert_equal "$(stub_calls curl | wc -l)" "$before"
 }
 
+@test "a --script ask naming a PR stays on waiting.md past a merge-approved of it, until its own answer, while a plain ask naming it is settled" {
+  mkdir -p "$TEAM_HOME/tasks/T7/scripts"
+  printf 'echo fixing\n' >"$TEAM_HOME/tasks/T7/scripts/fix.sh"
+  local url=https://github.com/owner/proj/pull/4
+  printf 'Run the step %s needs before its merge?\n' "$url" >"$BATS_TEST_TMPDIR/startup.md"
+  printf 'Merge %s?\n' "$url" >"$BATS_TEST_TMPDIR/merge.md"
+  TEAM_HOME=$TEAM_HOME run -0 "$REPO_ROOT/bin/team-log" T7 pr "url=$url" head=abc1234def
+  run_bin -0 team-ask T7 startup --file "$BATS_TEST_TMPDIR/startup.md" --script "$TEAM_HOME/tasks/T7/scripts/fix.sh"
+  run_bin -0 team-ask T7 merge --file "$BATS_TEST_TMPDIR/merge.md"
+  # A reply of Daniel's sent after the pr event: a message id of a minute from now.
+  local reply=$(((($(date -u +%s) + 60 - 1420070400) * 1000) << 22))
+  TEAM_HOME=$TEAM_HOME run -0 "$REPO_ROOT/bin/team-log" T7 merge-approved "url=$url" "discord_message=$reply" head=abc1234def
+  run_bin -0 team-inbox
+  assert_equal "$(jq -r '.items[].key | split(" ")[:3] | join(" ")' "$TEAM_HOME/waiting.json")" "ask T7 startup"
+  TEAM_HOME=$TEAM_HOME run -0 "$REPO_ROOT/bin/team-log" T7 answered id=startup answer=yes
+  run_bin -0 team-inbox
+  assert_equal "$(waiting_items_shown)" "Nothing waits on you."
+}
+
 @test "--script hashes the script first, ends the question with its path, its sha256 and the yes rule, and logs one asked with both" {
   mkdir -p "$TEAM_HOME/tasks/T7/scripts"
   printf 'echo fixing\n' >"$TEAM_HOME/tasks/T7/scripts/fix.sh"

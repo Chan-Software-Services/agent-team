@@ -8,6 +8,7 @@ A new `bin/team-*` script is named in `roles/coordinator.md` too.
 
 One path per bullet and one thing per line of at most 300 characters, alphabetical within each list, so two PRs that add different things edit different lines.
 
+- `.github/workflows/`: GitHub's workflows, which `tests/README.md`'s "CI" section describes.
 - `assistant-read.settings.json`: the settings of the assistant's read session, which `claude-assistant-read` fills in: no shell or web, its one answer file, its production reads' log, Remote Control off and its role.
 - `assistant.settings.json`: the assistant's own settings, which `claude-assistant` fills in: its Discord state directory, its memory, its hooks and its denials.
 - `bin/`: the team's commands, `team`, `team-*`, `claude-assistant`, `claude-assistant-read` and `claude-coordinator`.
@@ -18,6 +19,8 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `bin/lib/`: the shared library.
     - `advisory-checks`: the checks of the team's own project that no merge waits on, one `<workflow file> <check name>` line each, a committed constant, which `team-ci-wait` and `pr_part` pass over (`sops/merging.md`).
     - `alert-scan.sh`: the outbound content scan of `team-timers`' and `team-uptime`'s posts, which posts a fixed line in place of a text the scan does not pass and keeps the text in `withheld-alerts.log` on the machine alone, which the worker, coordinator and assistant settings deny them.
+    - `architecture`: the weekly architecture review's command: when it is due (`status`), by its schedule, the last review and the Rust steps whose `Done by` task closed, the rule `team-sweep`'s `architecture-due` takes; its facts (`digest`); and its HTML report's PNG (`render`).
+    - `architecture.jq`: the architecture review's module, which includes `ledger.jq`: the steps table's rows read, the due rule, the status text, `team-sweep`'s finding, and the digest and its text, through `ledger_jq --include architecture`.
     - `autocompact-trial.sh`: the builders' autocompaction trial, for `team-worker`: the trial arm's window, the reader of the team home's `autocompact-trial` switch and the rule that gives each task its arm.
     - `branch-names.jq`: the workers' Bash deny rules matched against a branch or a queued file's name as Claude Code matches them, a name without the matched words, and the slug a queued file's name gives, for `team-open`, which refuses such a name, and `team-queue`, which warns of such a file.
     - `broker_rules.py`: `command_rules.py`'s broker row, refusing a write-confined session's call to a broker outside its confinement that would write the host (`systemd-run`, a `systemctl` start, systemd's bus, a Docker host mount or bind volume, `docker cp` to the host), with no allowed way.
@@ -25,7 +28,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `channel-access.sh`: the bot's permissions in one Discord channel, worked out as Discord does from its roles and the channel's overwrites, and the doctor line reported from them, for the doctor's interview and assistant channel lines.
     - `chrome.sh`: the one lookup of a machine's Chrome, its executable and its app, which `team-doctor`'s `chrome` line and `team-tickets --graph` both take.
     - `code`: the paths every tracked path matches.
-    - `command_rules.py`: `bin/hooks/command-guard`'s rows, one per guard (ops launch, `ui-capture`, role and login vars, emptied env, lease steal, coordinator commands, assistant acts and writes, topic GitHub writes, upload, force push, team home git and writes, cd to keys, docker run, unread env).
+    - `command_rules.py`: `command-guard`'s rows, among them ops launch, role and login vars, coordinator commands, assistant acts and writes, topic GitHub writes, upload, force push, team home git and writes, cd to keys, gate delete, docker run, unread env and redirections, unplain base64 decodes.
     - `command_text.py`: a Bash command's code text (heredoc bodies out unless a shell may read one, `-c` strings and what is piped into a shell in) and the walk of each simple command it runs, past wrappers, into tools' strings, for `command_rules.py`; `team-tokens` takes its heredoc rule.
     - `compact-hold.sh`: the record of the coordinator's held auto-compaction, one file per session, written under its lock, and its log of each hold, tell, reminder, stow and release, for `bin/hooks/compact-hold` and `team-stowed`.
     - `confine-roots`: the roots every confined session but a write-confined one at ABI 3 has beside its own, one path per line: the team's machine state `~/.local/state/agent-team`, `~/.cargo` and `~/.cache/sccache`; guarded, and none may be in the team home, `~/.config/agent-team` or `~/.claude`.
@@ -177,6 +180,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `topic-sessions.md`: the assistant's steps for a topic session, which `roles/assistant.md` points at: when to offer one, its open, its messages and its close.
   - `worker-events.md`: what a worker or the assistant does on an event few of its sessions meet, which its role points at: a send that finds two coordinators, a STOW, a resume, GitHub unreachable, a HOLD and a RESUME.
 - `templates/`: the task plan and the worker briefs `team-open` and `team-brief` render.
+  - `briefs/architecture.md`: the weekly architecture review's planner, who reads `bin/lib/architecture digest` and writes the report, its HTML page and the page's PNG.
   - `briefs/planner-walk.md`: a planner following Daniel's manual QC walk in its interview thread, capturing the page they drive.
   - `briefs/topic.md`: a topic session's brief, its task's facts, its interview thread and what Daniel asked for (`{{about}}`), opening the thread with its understanding of the topic.
   - `plan-rust-core.md`: the `## Rust core` section `team-open` puts in a plan of the team's own project alone, where `templates/plan.md` has `{{rust_core}}`.
