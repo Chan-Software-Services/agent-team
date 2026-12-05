@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2154 # wt and sha are helpers/team-next.bash's
-# team-next: a worker's message taken to the task's next step. Its checks refuse with nothing
-# changed; it logs the message's events through team-log once, and a builder's DONE <NN> launches
-# the next ready ticket's builder, or the deliverer once every ticket is done, through team-brief
-# and team-worker. A ticket builder's DONE is tests/team-next-integrate.bats', the review hand-off
+# team-next: a worker's report taken to the task's next step. Its checks refuse with nothing
+# changed; it logs the report's pending review through team-log once, and a builder's DONE <NN>
+# launches the next ready ticket's builder, or the deliverer once every ticket is done, through
+# team-brief and team-worker. A ticket builder's DONE is tests/team-next-integrate.bats', the review hand-off
 # tests/team-next-review.bats', the verdicts tests/team-next-verdicts.bats', the checks wait
 # tests/team-next-ci.bats', what a passed wait prints tests/team-next-merge.bats', two repositories
 # and the reviewer App tests/team-next-repos.bats', and --fill tests/team-next-tickets.bats'; the
@@ -228,7 +228,7 @@ launched T7-builder c0000001"
   refused "T7 is on Daniel's hold since 2026-11-01T10:00:00Z (held-1): Daniel paused it; only Daniel's word lifts it: team-log T7 resumed id=held-1 discord_message=<their message id>" T7 --report "$id"
   event resumed '{}'
   event held '{reason: "Daniel: not now", cause: "daniel-hold", discord_message: "1563000000000000044"}'
-  # A message that launches nothing is refused too.
+  # A report that launches nothing is refused too.
   sends builder question "text=which way? | options: a, b"
   refused "T7 is on Daniel's hold since 2026-11-01T10:00:00Z (held-2): Daniel: not now" T7 --report "$id"
   event resumed '{id: "held-2", discord_message: "1563000000000000046"}'
@@ -251,11 +251,11 @@ launched T7-builder c0000001"
   sends builder review-ready "sha=$sha"
   refused "team-next: $named, so no review hand-off; approve the plan again first (step 3 of the manual)" T7 --report "$id"
   refused "team-next: $named, so no fill hand-off; approve the plan again first (step 3 of the manual)" T7 --fill
-  # A message that launches no one meets the same refusal once it would hand off.
+  # A report that launches no one meets the same refusal once it would hand off.
   launched r0000001 brief-review '[]' reviewer
   sends_verdict r0000001 pass "$sha"
   refused "team-next: $named, so no verdict hand-off; approve the plan again first (step 3 of the manual)" T7 --report "$id"
-  # A message that hands nothing off is logged as before.
+  # A report that hands nothing off is logged as before.
   sends b0000001 question "text=which way? | options: a, b"
   run_bin -0 team-next T7 --report "$id"
   event plan-approved '{by: "coordinator", plan: {"tasks/T7/plan.md": "ab12"}}'
