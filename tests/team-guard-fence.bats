@@ -127,7 +127,7 @@ age_probe() {
 
 @test "a reply is blocked when the lease on origin names another holder, before any fence" {
   hand_lease
-  # The steal is seen once the probe reads origin's new lease.
+  # laptop's take is seen once the probe reads origin's new lease.
   reply -0
   probe
   reply -2
