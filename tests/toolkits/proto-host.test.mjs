@@ -7,7 +7,8 @@
 // and moved by a second open in the same host; status, targets and stop; the runtime
 // directory's, socket's and token's modes and the token check; two opens at once, a killed
 // host, a stale start lock taken over by eight clients at once and by a client that read it
-// stale before another took it, a client that read no token before the host wrote its own, a
+// stale before another took it, a client that read no token before the host wrote its own, one
+// whose next request waits on a host held past Node's default idle timeout of a connection, a
 // client whose status probe a stand-in host leaves unanswered past its timeout, which asks again
 // at its first probe, while it waits on another client's lock and at its check after taking the
 // lock and, its wait spent, gives up naming that wait, and one refused 401, which ends at once,
@@ -264,6 +265,8 @@ describe("the host's life", () => {
       }
     }
     assert.equal((await proto.request("GET", "/v1/nowhere")).status, 404);
+    // Refused before its body is read: a large body's refusal still arrives.
+    assert.deepEqual(await proto.request("POST", "/v1/open", { pad: "x".repeat(8 << 20) }, { token: "" }), { status: 401, body: { error: "unauthorised" } });
 
     const open = protoSession(t);
     mkdirSync(open.dir, { mode: 0o755 });
@@ -424,6 +427,35 @@ syncBuiltinESMExports();
     assert.equal((await starting).status, 0);
     const [host] = hostsOf(proto.dir);
     assert.deepEqual([status.status, status.stderr, status.stdout], [0, "", `proto: host ${host}; no window\n`]);
+  });
+
+  test("a client's next request is answered by a host that was too busy to read it for longer than Node's server keeps an idle connection by default", async (t) => {
+    const proto = protoSession(t);
+    // Preloaded in the host: right after its first status answer its event loop is held for 7 s,
+    // past Node's default 5 s keep-alive timeout and its 1 s buffer, as a run of WebKit library checks
+    // on a loaded machine holds it, so the client's next request waits unread that long.
+    const dir = tempDir("busy-host");
+    const held = join(dir, "held");
+    const hook = join(dir, "busy.mjs");
+    writeFileSync(hook, `import { writeFileSync } from "node:fs";
+import { ServerResponse } from "node:http";
+const end = ServerResponse.prototype.end;
+let first = process.argv[1]?.endsWith("host.mjs");
+ServerResponse.prototype.end = function (...args) {
+  const ended = end.apply(this, args);
+  if (first && this.statusCode === 200 && this.req.url === "/v1/status") {
+    first = false;
+    setImmediate(() => {
+      writeFileSync(${JSON.stringify(held)}, "");
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 7_000);
+    });
+  }
+  return ended;
+};
+`);
+    const result = await proto.run(["targets"], { env: { NODE_OPTIONS: `--import=${pathToFileURL(hook).href}` } });
+    assert.ok(existsSync(held), "the host was held after its first status answer");
+    assert.deepEqual([result.status, result.stderr], [0, ""]);
   });
 
   test("a host answering another protocol number is named with its fix", async (t) => {

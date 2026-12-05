@@ -399,6 +399,58 @@ T5 no-worker: no live session among its 1 launch (latest T5-builder 33333333); n
   assert_contains "$output" "T12 waiting-input: T12-builder 5fcd3daf is waiting for input"
 }
 
+@test "waiting-input: an open dialog is found whatever parks the task, and goes to recover-worker" {
+  opened T3
+  launch T3 builder 11111111
+  # An ask nothing settles parks the task, as one did T703's while its builder sat at a prompt.
+  event T3 asked '{id: "sender", text: "Which sender?"}'
+  sessions "$(session 11111111 T3-builder waiting blocked)"
+  run_bin -1 team-sweep
+  local next="read claude logs 11111111, then settle it with the recover-worker skill's dialog rung: never answer its dialog or pass it on to Daniel"
+  assert_equal "$output" "T3 waiting-input: T3-builder 11111111 is waiting for input, with a dialog open; next: $next"
+  # Either sign of a dialog is enough.
+  sessions "$(session 11111111 T3-builder idle blocked | jq -c '. + {waitingFor: "dialog open"}')"
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c 'map([.task, .kind, .session, .next])' <<<"$output")" \
+    "$(jq -cn --arg next "$next" '[["T3", "waiting-input", "11111111", $next]]')"
+  # Blocked by its summary alone, with no dialog, it waits with the task.
+  sessions "$(session 11111111 T3-builder idle blocked)"
+  run_bin -0 team-sweep
+
+  # The other parks hide it no better.
+  local kind
+  for kind in held blocked paused waiting; do
+    : >"$TEAM_HOME/ledger.jsonl"
+    opened T3
+    launch T3 builder 11111111
+    launch T3 reviewer 22222222
+    event T3 "$kind" '{on: "Daniel", reason: "the walkthrough"}'
+    sessions "$(session 11111111 T3-builder idle)" "$(session 22222222 T3-reviewer waiting blocked)"
+    run_bin -1 team-sweep --json
+    assert_equal "$(jq -c 'map([.task, .kind, .session])' <<<"$output")" '[["T3","waiting-input","22222222"]]'
+  done
+
+  # Nor does a merge due, which stands in for the task's other findings.
+  : >"$TEAM_HOME/ledger.jsonl"
+  opened T3
+  launch T3 reviewer 11111111
+  approved_pr T3
+  sessions "$(session 11111111 T3-reviewer waiting blocked)"
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c 'map([.task, .kind, .session])' <<<"$output")" \
+    '[["T3","merge-due",null],["T3","waiting-input","11111111"]]'
+  no_github
+
+  # An ops session's write prompt is the one dialog Daniel answers, on their phone.
+  : >"$TEAM_HOME/ledger.jsonl"
+  opened T3
+  launch T3 ops 11111111
+  sessions "$(session 11111111 T3-ops waiting blocked)"
+  run_bin -1 team-sweep
+  next="read claude logs 11111111: a production write's prompt is Daniel's to approve or decline on their phone, so tell them in #coordinator that it waits; settle any other dialog with the recover-worker skill's dialog rung"
+  assert_equal "$output" "T3 waiting-input: T3-ops 11111111 is waiting for input, with a dialog open; next: $next"
+}
+
 @test "silent: a live, idle session with no ledger event for its task since its launch" {
   opened T8
   launch T8 builder 4f2a9c1e
@@ -909,7 +961,7 @@ coordinator-twin: coordinator 5e7b1c04 (background, blocked, started 2025-10-22T
   run_bin -0 team-sweep
 }
 
-@test "parked tasks never find no-worker, waiting-input or silent" {
+@test "parked tasks never find no-worker, silent or a waiting-input with no dialog open" {
   local kind
   for kind in held blocked paused; do
     : >"$TEAM_HOME/ledger.jsonl"
