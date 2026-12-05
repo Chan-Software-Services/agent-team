@@ -7,8 +7,8 @@ use serde_json::{Map, Value, json};
 use team_model::contract::{CONTRACT, FieldType};
 use team_model::lifecycle::{
     Approval, Cause, CauseRow, DefaultRow, Effect, GENERATED, KindRow, LaunchRule, LifecycleState,
-    Phase, ResumeRule, Status, Stow, StowState, TABLE, Table, legacy_cause, lifecycle_json,
-    park_cause,
+    Phase, ResumeRule, Status, Stow, StowState, TABLE, TEAM_ABOUT, Table, legacy_cause,
+    lifecycle_json, park_cause,
 };
 
 fn repo_file(path: &str) -> String {
@@ -274,6 +274,11 @@ fn the_table_transcribes_origin_devs_lifecycle_json() {
         unreachable!("the table is an object");
     };
     assert_eq!(object.shift_remove("generated"), Some(json!(GENERATED)));
+    if let Some(Value::Array(about)) = object.get_mut("about") {
+        let before = about.len();
+        about.retain(|line| line.as_str() != Some(TEAM_ABOUT));
+        assert_eq!(about.len(), before - 1);
+    }
     assert_eq!(
         serde_json::to_string(&sorted(&generated)).unwrap_or_default(),
         serde_json::to_string(&sorted(&origin)).unwrap_or_default()
@@ -1359,6 +1364,40 @@ fn check_lifecycle_gives_jqs_report_on_a_ledger_of_several_tasks_and_lines_no_ta
     let want = parse(&repo_file("tests/fixtures/lifecycle-check-report.json"));
     let report = TABLE.check_lifecycle(&ledger, TABLE.lifecycle_from);
     assert_eq!(serde_json::to_value(&report).unwrap_or_default(), want);
+}
+
+#[test]
+fn the_team_tasks_lines_are_no_tasks_and_the_table_neither_checks_nor_folds_them() {
+    let accepted = json!({"ts": "2026-11-01T00:00:00Z", "task": "team", "event": "ledger-accepted", "machine": "m", "epoch": 2, "anchor": {"lines": 3, "head": "a"}, "ledger": {"lines": 4, "head": "b"}});
+    let mut state = LifecycleState::default();
+    assert_eq!(TABLE.problems(&state, &accepted), Vec::<String>::new());
+    TABLE.step(&mut state, &accepted);
+    assert_eq!(state, LifecycleState::default());
+    assert_eq!(
+        TABLE.transition_problems([&accepted], &accepted),
+        Vec::<String>::new()
+    );
+    let as_task = json!({"ts": "2026-11-01T00:00:00Z", "task": "T9", "event": "ledger-accepted"});
+    assert_eq!(
+        TABLE.problems(&LifecycleState::default(), &as_task),
+        [
+            "T9 is not opened (no opened event), and it takes only thread and opened before its opened, not ledger-accepted"
+        ]
+    );
+    let ledger = concat!(
+        r#"{"ts":"2026-11-01T00:00:00Z","task":"team","event":"ledger-accepted","machine":"m","epoch":2,"anchor":{"lines":3,"head":"a"},"ledger":{"lines":4,"head":"b"}}"#,
+        "\n",
+        r#"{"ts":"2026-11-01T00:01:00Z","task":"team","event":"closed"}"#,
+        "\n",
+        r#"{"ts":"2026-11-01T00:02:00Z","task":"T2","event":"asked","id":"a1","text":"which?"}"#,
+        "\n"
+    );
+    assert_eq!(
+        serde_json::to_value(TABLE.check_lifecycle(ledger, None)).unwrap_or_default(),
+        parse(
+            r#"{"total":3,"from":null,"bad":[{"line":3,"task":"T2","event":"asked","ts":"2026-11-01T00:02:00Z","problems":["T2 is not opened (no opened event), and it takes only thread and opened before its opened, not asked"]}]}"#
+        )
+    );
 }
 
 const CASES: &[&str] = &[

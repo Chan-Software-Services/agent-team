@@ -173,8 +173,8 @@ quota_log() {
   assert_equal "$(quota_log | wc -l)" 1
 
   # A lease taken again is a new holding, which opens a crossing of the same window no more.
-  run -0 "$REPO_ROOT/bin/team-lease" release
-  run -0 "$REPO_ROOT/bin/team-lease" take
+  run -0 "$REPO_ROOT/bin/team" lease release
+  run -0 "$REPO_ROOT/bin/team" lease take
   run_bin -0 team-timers run
   assert_equal "$(quota_texts)" "$text"
   assert_equal "$(alerts_posted)" ""

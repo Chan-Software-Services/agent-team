@@ -66,7 +66,7 @@ guard_is() {
   tools_at arch
   # The content scan reads the owner's details and each registered project's markers.
   scan_registry
-  local passes="PASS guard hooks: scratch-only-edits, command-guard, lease-fence, lease-fence --coordinator, lease-fence --assistant and session-records-guard each pass a harmless Bash call (ls), assistant-discord-guard a read of #assistant, reply-scan a harmless reply, and session-records-guard a Read outside the session records"
+  local passes="PASS guard hooks: scratch-only-edits, command-guard, team guard fence, team guard fence --coordinator, team guard fence --assistant and session-records-guard each pass a harmless Bash call (ls), assistant-discord-guard a read of #assistant, reply-scan a harmless reply, and session-records-guard a Read outside the session records"
   run_bin -0 team-doctor
   assert_equal "$(line_of 'guard hooks')" "$passes"
   # --json gives the line too.
@@ -74,12 +74,12 @@ guard_is() {
   jq -e '.[] | select(.check == "guard hooks") | .verdict == "PASS" and .fix == ""' <<<"$output"
   # The Discord guard read #assistant itself, asking Discord nothing.
   assert_equal "$(stub_calls curl)" ""
-  # With no team home named, each still decides on ls: lease-fence refuses only what the lease
+  # With no team home named, each still decides on ls: team guard fence refuses only what the lease
   # decides, and the Discord guard needs it only for a reply's files; the content scan cannot read
   # the projects' markers, so it would block every reply, and the line says so.
   rm "$HOME/.config/agent-team/home"
   run env -u TEAM_HOME "$CODE_CHECKOUT/bin/team-doctor"
-  local fix="fix: fix each hook named in $CODE_CHECKOUT/bin/hooks, then run team-doctor again"
+  local fix="fix: fix each hook named, of $CODE_CHECKOUT/bin/hooks or $CODE_CHECKOUT/bin/team's team guard fence, then run team-doctor again"
   assert_equal "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, a harmless reply, or a Read outside the session records), reply-scan exited 2 (\"Blocked: the content scan cannot run: neither TEAM_HOME nor ~/.config/agent-team/home names the team home; name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home; every post is refused until the team home is there, since each project's real-data markers live in it.\"), so each blocks every call it guards; $fix"
   echo "$TEAM_HOME" >"$HOME/.config/agent-team/home"
   # A missing owner's details file blocks every reply too.
@@ -96,13 +96,14 @@ guard_is() {
   # A guard that dies on its own, with or without a word on stderr, and one past its timeout.
   guard_is scratch-only-edits <<<'echo "line 3: broken" >&2; echo more >&2; exit 1'
   guard_is command-guard <<<'exit 127'
-  guard_is lease-fence <<<'[[ $# -eq 0 ]] || exit 124; exit 0'
-  run_bin -1 team-doctor
-  assert_equal "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, a harmless reply, or a Read outside the session records), scratch-only-edits exited 1 (\"line 3: broken\"); command-guard exited 127; lease-fence --coordinator did not answer within its 60 s; lease-fence --assistant did not answer within its 60 s, so each blocks every call it guards; $fix"
+  # A team that answers team guard fence alone, and times out with a role flag.
+  printf '#!/usr/bin/env bash\n[[ $# -eq 2 ]] || exit 124\nexit 0\n' >"$BATS_TEST_TMPDIR/team-fence-stub"
+  chmod +x "$BATS_TEST_TMPDIR/team-fence-stub"
+  TEAM_CLI=$BATS_TEST_TMPDIR/team-fence-stub run_bin -1 team-doctor
+  assert_equal "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, a harmless reply, or a Read outside the session records), scratch-only-edits exited 1 (\"line 3: broken\"); command-guard exited 127; team guard fence --coordinator did not answer within its 60 s; team guard fence --assistant did not answer within its 60 s, so each blocks every call it guards; $fix"
   # The Discord guard fails on its own input: with no #assistant set, it cannot decide.
   guard_is scratch-only-edits <<<'exit 0'
   guard_is command-guard <<<'exit 0'
-  guard_is lease-fence <<<'exit 0'
   TEAM_ASSISTANT_CHANNEL='' run_bin -1 team-doctor
   assert_equal "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, a harmless reply, or a Read outside the session records), assistant-discord-guard exited 2 (\"Blocked: no assistant channel is set (TEAM_ASSISTANT_CHANNEL is empty), so assistant-discord-guard cannot tell #assistant; a guard that cannot decide refuses, so tell Daniel and do not reach it another way.\"), so each blocks every call it guards; $fix"
   # The session records guard fails on its own input too: the others pass a Read it cannot read.

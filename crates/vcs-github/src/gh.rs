@@ -7,13 +7,17 @@ use team_model::canonical::RepoMoves;
 use team_model::error::{Error, Reason};
 use team_platform::ProcessSpec;
 use team_vcs::lineage;
-use team_vcs::types::{Login, LoginKind, Pr, PrState, PrUrl, RateLimit};
+use team_vcs::types::{
+    Login, LoginKind, Pr, PrState, PrUrl, RateLimit, Record, RecordRead, RecordWrite,
+};
 use team_vcs::vcs::Vcs;
 
 use crate::git::{BoundedGit, SharedPlatform, bounded};
 use crate::login::Identity;
+use crate::record;
 
 pub const LIMIT: Duration = Duration::from_secs(20);
+pub const RECORD_LIMIT: Duration = Duration::from_secs(60);
 const NOT_FOUND: &str = "(HTTP 404)";
 
 #[derive(Debug, Clone)]
@@ -23,6 +27,7 @@ pub struct Settings {
     pub home: PathBuf,
     pub worker_login_file: PathBuf,
     pub limit: Duration,
+    pub record_limit: Duration,
 }
 
 impl Settings {
@@ -34,6 +39,7 @@ impl Settings {
             home: home.to_path_buf(),
             worker_login_file: worker_login_file.to_path_buf(),
             limit: LIMIT,
+            record_limit: RECORD_LIMIT,
         }
     }
 }
@@ -42,6 +48,7 @@ impl Settings {
 pub struct GitHub {
     gh: PathBuf,
     git: BoundedGit,
+    record_limit: Duration,
 }
 
 #[derive(Deserialize)]
@@ -111,6 +118,7 @@ impl GitHub {
                 limit: settings.limit,
                 platform,
             },
+            record_limit: settings.record_limit,
         })
     }
 
@@ -198,6 +206,30 @@ impl Vcs for GitHub {
                 kind: LoginKind::Owner,
             }),
         }
+    }
+
+    fn read_record(
+        &self,
+        repo: &Path,
+        remote: &str,
+        ref_name: &str,
+        file: &str,
+    ) -> Result<RecordRead, Error> {
+        record::read(&self.git, self.record_limit, repo, remote, ref_name, file)
+    }
+
+    fn write_record(
+        &self,
+        repo: &Path,
+        remote: &str,
+        ref_name: &str,
+        record: Record<'_>,
+    ) -> Result<RecordWrite, Error> {
+        record::write(&self.git, self.record_limit, repo, remote, ref_name, record)
+    }
+
+    fn file_at(&self, repo: &Path, commit: &str, path: &str) -> Result<Vec<u8>, Error> {
+        record::file_at(&self.git, self.record_limit, repo, commit, path)
     }
 }
 

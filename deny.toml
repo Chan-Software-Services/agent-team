@@ -25,6 +25,11 @@ allow = [
 ]
 unused-allowed-license = "allow"
 
+# quint-connect, the lease spec's driver in team-core's tests (a dev dependency), takes colored.
+[[licenses.exceptions]]
+crate = "colored"
+allow = ["MPL-2.0"]
+
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"

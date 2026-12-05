@@ -347,7 +347,7 @@ worker_roles() { roles | grep -vxe coordinator -e assistant -e assistant-read; }
   grep -qF "fetch_messages" "$digest"
   grep -qF 'reading the coordinator'"'"'s channels: post nothing' "$digest"
   grep -qF 'tell Daniel in #assistant where it runs, and stop nothing yourself' "$REPO_ROOT/bin/hooks/assistant-stop"
-  grep -qF 'POSTS="posts nothing to Discord; the assistant on the holder answers #assistant."' "$REPO_ROOT/bin/hooks/lease-fence"
+  grep -qF '"posts nothing to Discord; the assistant on the holder answers #assistant."' "$REPO_ROOT/crates/team-model/src/lease.rs"
   grep -qF 'keep talking with Daniel, and touch no GitHub' "$REPO_ROOT/bin/lib/team.sh"
   if grep -nE 'follow your digest|fenced|lost the lease|holds offline|Stop hook' "$REPO_ROOT/roles/assistant.md"; then return 1; fi
   # The stow reply is the one line beyond the hand-off forms it sends the coordinator.

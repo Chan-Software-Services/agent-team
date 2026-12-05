@@ -1,5 +1,5 @@
 # The archiving of the Discord threads the team makes, sourced after team.sh by team-thread,
-# team-close, team-assistant and the lease-fence hook (for THREAD_FENCE):
+# team-close and team-assistant:
 #
 #   # shellcheck source=bin/lib/threads.sh
 #   source "$TEAM_LIB/threads.sh"

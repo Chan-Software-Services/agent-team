@@ -3,7 +3,7 @@
 # and what to do first, so a restarted or compacted assistant picks its conversations up again.
 # Claude Code adds what it prints to the session's context. In order:
 #   - while the team holds offline, one line (offline_hold assistant in bin/lib/team.sh, the text
-#     the lease-fence hook blocks the assistant's GitHub calls with): keep talking with Daniel and
+#     team guard fence blocks the assistant's GitHub calls with): keep talking with Daniel and
 #     touch no GitHub;
 #   - when DISCORD_STATE_DIR (the settings' env) is not ~/.claude/channels/discord-assistant, a
 #     WARNING line: the Discord plugin may be reading the coordinator's channels, so post nothing;
@@ -33,7 +33,7 @@ event=''
 [[ -t 0 ]] || event=$(cat)
 start_source=$(jq -r '.source | strings' 2>/dev/null <<<"$event") || start_source=''
 
-# The hold, one line, while the team holds offline: the text the lease-fence hook blocks with.
+# The hold, one line, while the team holds offline: the text team guard fence blocks with.
 ! hold=$(offline_hold assistant) || echo "$hold"
 
 # The plugin's state directory: the assistant's own, or a loud line.

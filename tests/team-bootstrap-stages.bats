@@ -444,8 +444,8 @@ nothing to add: what differs is Daniel's call (the check stage lists it)"
 @test "the heartbeat is left disabled on a machine that does not hold the lease, and the lease is never taken" {
   tools_at arch
   make_machine laptop
-  "$REPO_ROOT/bin/team-lease" release >/dev/null
-  on_machine laptop "$REPO_ROOT/bin/team-lease" take >/dev/null
+  "$REPO_ROOT/bin/team" lease release >/dev/null
+  on_machine laptop "$REPO_ROOT/bin/team" lease take >/dev/null
   local lease
   lease=$(git -C "${BATS_TEST_TMPDIR:?}/origin/agent-team.git" rev-parse lease)
   run_bin -0 team-bootstrap

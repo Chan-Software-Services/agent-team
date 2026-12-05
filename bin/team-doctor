@@ -9,7 +9,8 @@
 # access.json, for its allowFrom lists and groups, whose ids no line prints, and the bot token,
 # which only the interview and assistant channel lines use, through discord_api to Discord alone;
 # no line carries a secret.
-# Read-only, but for the trust probes' sessions, which it removes.
+# Read-only, but for the trust probes' sessions, which it removes, and the lease line's team lease
+# status, which fences this machine when it reads the lease lost.
 # TEAM_OS_RELEASE names the os-release file to read instead of /etc/os-release, TEAM_1PASSWORD_APP
 # the 1Password app to look for, TEAM_CHROME the browser, TEAM_MEMINFO the file read in place
 # of /proc/meminfo, TEAM_CGROUP_ROOT the directory that stands for / where /proc/sys is read (the
@@ -67,10 +68,12 @@ report() {
   printf '%s\n' "$line"
 }
 
-# The first line a command wrote to stderr (in $err), without its "<script>: " prefix.
+# The first line a command wrote to stderr (in $err), without its "<script>: " prefix, the bin/team
+# launcher's "team: " among them.
 first_error() {
   local line
   line=$(grep -m1 . "$err" || true)
+  line=${line#team: }
   printf '%s\n' "${line#team-*: }"
 }
 

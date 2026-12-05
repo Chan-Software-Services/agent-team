@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod effects;
+pub mod lease;
 pub mod ledger;
 pub mod notice;
 pub mod replay;
