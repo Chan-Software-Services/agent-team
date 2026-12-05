@@ -209,7 +209,7 @@ PASS moved origin site: site's checkout ~/projects/site has origin ssh://git@git
   assert_equal "$(unpassed)" "FAIL slots conventioner: not in the pool Conventioner-3930b8, as treehouse names it from origin: ~/.treehouse/Conventioner-8e12e0/2/Conventioner; fix: put conventioner's pool.slots in projects.toml under the pool's directory, ~/.treehouse/Conventioner-3930b8/ unless its treehouse.toml sets another root"
 }
 
-@test "slots: a slot that is a worktree of another clone of the same origin warns, naming it and how many slots are the team's (report F13)" {
+@test "slots: a slot that is a worktree of another clone of the same origin warns, naming it and how many slots are the team's, by the checkout's record, not the slot's .git file (report F13)" {
   only_checks 200-projects.sh
   tools_at arch
   local pool=$HOME/.treehouse/Conventioner-3930b8 other=$HOME/firstmate/projects/Conventioner shown remove
@@ -217,6 +217,13 @@ PASS moved origin site: site's checkout ~/projects/site has origin ssh://git@git
   git -C "${CONVENTIONER:?}" worktree add -q --detach "$pool/2/Conventioner"
   run_bin -0 team-doctor
   assert_equal "$(line_of 'slots conventioner')" "PASS slots conventioner: every slot is in the pool Conventioner-3930b8, as treehouse names it from origin"
+  # Slot 2's .git file naming another git directory leaves it the checkout's, as its record says.
+  redirect_worktree_git "$pool/2/Conventioner"
+  git -C "${pool:?}/2/Conventioner" status >/dev/null
+  rm "$BATS_TEST_TMPDIR/marker"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'slots conventioner')" "PASS slots conventioner: every slot is in the pool Conventioner-3930b8, as treehouse names it from origin"
+  [[ ! -e $BATS_TEST_TMPDIR/marker ]]
 
   # Another clone with the same folder name and origin shares the pool, and owns slot 1.
   git clone -q "$CONVENTIONER" "$other"

@@ -47,10 +47,11 @@
 
 # The slots line of <project>, whose registered slots <slot>... are all in the treehouse pool
 # <pool> of the checkout <path>: each slot of the pool (pool_slots) and each other numbered
-# folder beside them, by number. A slot that is a worktree of the checkout, or missing (treehouse
-# makes it), is the team's; one that is a worktree of another clone, which treehouse leases only
-# to that clone, warns, with how many are the team's; so does an empty folder, which treehouse
-# numbers new slots past, and a folder holding no worktree.
+# folder beside them, by number. A slot that is a worktree of the checkout, as the checkout's
+# record says (worktree_git_dir), never its .git file, or missing (treehouse makes it), is the
+# team's; one that is a worktree of another clone, which treehouse leases only to that clone,
+# warns, with how many are the team's; so does an empty folder, which treehouse numbers new slots
+# past, and a folder holding no worktree.
 check_slot_owners() {
   local project=$1 path=$2 pool=$3 slot n dir mine common clone ours=0 all=0 found=() others='' rest='' reason fix
   mine=$(git -C "$path" rev-parse --path-format=absolute --git-common-dir)
@@ -66,7 +67,9 @@ check_slot_owners() {
   # in rest.
   for slot in "${found[@]}"; do
     dir=${slot%/*} n=${dir##*/}
-    if [[ -e $slot/.git ]] && common=$(git -C "$slot" rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
+    if [[ -e $slot/.git ]] && worktree_git_dir "$slot" "$project" && same_path "$WORKTREE_ROOT" "$slot"; then
+      all=$((all + 1)) ours=$((ours + 1))
+    elif [[ -e $slot/.git ]] && common=$(git -C "$slot" rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
       all=$((all + 1))
       if same_path "$common" "$mine"; then
         ours=$((ours + 1))

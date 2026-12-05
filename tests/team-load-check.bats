@@ -163,6 +163,22 @@ team_lines() {
   assert_equal "$(jq -r '.environment[]' "$TEAM_HOME/tasks/T0/automode-planner.json")" "$(echo 'a built-in line'; team_lines)"
 }
 
+@test "every git call the planner load check makes in its worktree, the autoMode check's project lookup among them, takes its git directory from the repository's record" {
+  inventory --- tdd
+  local real
+  real=$(command -v git)
+  mkdir "$BATS_TEST_TMPDIR/git-log"
+  printf '#!/bin/sh\nprintf "%%s|%%s\\n" "${GIT_DIR-}" "$*" >>"%s"\nexec "%s" "$@"\n' \
+    "$BATS_TEST_TMPDIR/git-log/calls" "$real" >"$BATS_TEST_TMPDIR/git-log/git"
+  chmod +x "$BATS_TEST_TMPDIR/git-log/git"
+  PATH=$BATS_TEST_TMPDIR/git-log:$PATH run_bin -0 team-load-check
+  assert_equal "${lines[-1]}" PASS
+  # team-worker's launch reads, at the least, and the autoMode check's settings of the code project.
+  grep -F -- "-C $wt " "$BATS_TEST_TMPDIR/git-log/calls" | grep -qF ' fetch '
+  [[ -f $TEAM_HOME/tasks/T0/settings.planner.code.json ]]
+  assert_equal "$(grep -F -- "-C $wt " "$BATS_TEST_TMPDIR/git-log/calls" | grep -vF "$code/.git/worktrees/1|-C $wt " || true)" ""
+}
+
 @test "an effective autoMode that lacks a team line, or no config at all, fails the check" {
   inventory --- tdd
   # The worker settings' first team line, which names no registry fact, is the one the config holds.

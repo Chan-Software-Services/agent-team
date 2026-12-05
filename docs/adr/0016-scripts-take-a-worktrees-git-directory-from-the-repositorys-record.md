@@ -13,6 +13,7 @@ A linked worktree's `.git` file is one line in the worktree, among the files a s
 The team's scripts run git in task worktrees, ticket worktrees and pool slots about 95 times across 14 files, and every new script adds more.
 
 Every such git call takes the worktree's root and git directory from the repository's record, through the library's one resolver (`worktree_git_dir`) and its runners (`wt_run`, `wt_git`), so git never reads the worktree's `.git` file.
+The doctor's slots check reads a pool slot's own git directory only when no record of the project names the slot, to name the other clone that slot belongs to.
 Where the scripts cannot pin git themselves (the next session's own git, and a pool tool's), a worktree whose `.git` file names another git directory is refused, naming the file, what it names, what it should name and the line that restores it, and nothing runs there until it is restored by hand.
 Planners and reviewers no longer write the shared git directory: their write set holds none of its objects, remote-tracking refs, tags or their logs, so the kernel keeps them to their own worktree's state.
 
