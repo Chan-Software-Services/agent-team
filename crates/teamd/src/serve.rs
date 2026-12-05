@@ -9,7 +9,9 @@ use std::time::Duration;
 use team_api::wire::{ReplayStatus, ScheduleStatus, canonical_home, socket_path};
 use team_clock::{Clock, SystemClock};
 use team_core::effects::{self, CHECKS, Claim};
-use team_core::replay::Machine;
+use team_core::notice::{self, Owed};
+use team_core::replay::{Machine, Replay};
+use team_core::reports::recorded::Recorded;
 use team_core::sessions::Poll;
 use team_core::writer::{Answer, Batch, Batched, Request, Writer};
 use team_core::{ledger, replay};
@@ -52,7 +54,19 @@ pub enum Job {
         oneshot::Sender<Result<Answer, Error>>,
     ),
     AppendAll(Batch, oneshot::Sender<Result<Batched, Error>>),
+    Recorded {
+        task: String,
+        id: String,
+        reply: oneshot::Sender<Result<Option<Found>, Error>>,
+    },
+    Owed(oneshot::Sender<Result<(Owed, Effects), Error>>),
     Stop,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    pub recorded: Recorded,
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -333,9 +347,43 @@ fn write(
                     writer.append_all_unless_gone(platform.as_ref(), &batch, &|| reply.is_closed());
                 answered(&writer, published, &batch.writer, answer, reply);
             }
+            Job::Recorded { task, id, reply } => {
+                let answer = refreshed(platform, &mut writer, published).map(|replay| {
+                    replay
+                        .reports
+                        .get(&id)
+                        .filter(|recorded| recorded.task == task)
+                        .map(|recorded| Found {
+                            name: notice::sender(recorded, replay.sessions.all())
+                                .map(TaskSession::name),
+                            recorded: recorded.clone(),
+                        })
+                });
+                if reply.send(answer).is_err() {
+                    tracing::info!("a read of {task} report {id:?} answered no one");
+                }
+            }
+            Job::Owed(reply) => {
+                let answer = refreshed(platform, &mut writer, published)
+                    .map(|replay| (notice::owed_in(replay), replay.effects.clone()));
+                if reply.send(answer).is_err() {
+                    tracing::info!("a read of the owed notices answered no one");
+                }
+            }
             Job::Stop => break,
         }
     }
+}
+
+fn refreshed<'writer>(
+    platform: &SharedPlatform,
+    writer: &'writer mut Writer,
+    published: &watch::Sender<Arc<Snapshot>>,
+) -> Result<&'writer Replay, Error> {
+    if writer.refresh(platform.as_ref())?.is_some() {
+        published.send_replace(Arc::new(Snapshot::of(writer)));
+    }
+    Ok(writer.replay())
 }
 
 fn answered<T>(

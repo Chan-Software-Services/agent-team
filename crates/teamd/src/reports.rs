@@ -1,10 +1,11 @@
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use team_clock::{Clock, SystemClock};
 use team_core::ledger::ledger_path;
-use team_core::notice;
+use team_core::notice::Owed;
 use team_core::reports::Context;
 use team_core::reports::intake::{
     self, Caller, Handling, Review, Stamp, attributed, caller, event_line, recorded, refused,
@@ -16,6 +17,7 @@ use team_core::sessions::{Listed, POLL_EVERY};
 use team_core::writer::{Batch, Request};
 use team_harness::listing::SessionListing;
 use team_model::contract;
+use team_model::effect::Effects;
 use team_model::error::{Class, Error, Reason};
 use team_model::ids::TaskId;
 use team_model::report::{Body, Report, ReviewVerdict, ReviewWord, Verdict, is_report_id};
@@ -477,22 +479,36 @@ pub async fn send_notices(
         }
     };
     let mut poll = tokio::time::interval(POLL_EVERY);
+    let mut left_out_logged = HashSet::new();
     loop {
         tokio::select! {
             _ = stopping.wait_for(|stop| *stop) => return,
             _ = poll.tick() => {}
         }
         rejudge(&shared, &home).await;
-        let snapshot = Arc::clone(&shared.snapshot.borrow());
-        let reading = home.clone();
-        let found = match tokio::task::spawn_blocking(move || notice::found_in(&reading)).await {
-            Ok(found) => found,
-            Err(error) => {
-                tracing::warn!("the notices to the coordinator stopped: {error}");
+        let (owed, effects) = match owed(&shared.jobs).await {
+            None => {
+                tracing::warn!("the notices to the coordinator stopped: the ledger writer stopped");
                 return;
             }
+            Some(Err(error)) => {
+                tracing::info!("notices wait: the ledger is unread: {error}");
+                continue;
+            }
+            Some(Ok(read)) => read,
         };
-        if !notices.pending(&found, &snapshot.effects) {
+        for left_out in owed.left_out {
+            if left_out_logged.insert((left_out.task.clone(), left_out.id.clone())) {
+                tracing::info!(
+                    "notice: {} report {:?} owes no notice: {}",
+                    left_out.task,
+                    left_out.id,
+                    left_out.why
+                );
+            }
+        }
+        let found = owed.notices;
+        if !notices.pending(&found, &effects) {
             continue;
         }
         let listings: Vec<_> =
@@ -511,7 +527,7 @@ pub async fn send_notices(
                     &listings,
                     &harness,
                     found,
-                    snapshot.effects.clone(),
+                    effects,
                     &mut |event| append_blocking(&jobs, event),
                 ),
                 Err(error) => vec![format!("notices wait: no harness: {error}")],
@@ -532,6 +548,12 @@ pub async fn send_notices(
             }
         }
     }
+}
+
+async fn owed(jobs: &mpsc::Sender<Job>) -> Option<Result<(Owed, Effects), Error>> {
+    let (reply, answer) = oneshot::channel();
+    jobs.send(Job::Owed(reply)).await.ok()?;
+    answer.await.ok()
 }
 
 fn append_blocking(jobs: &mpsc::Sender<Job>, event: String) -> Result<(), Error> {

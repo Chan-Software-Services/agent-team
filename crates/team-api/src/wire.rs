@@ -5,7 +5,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use team_model::chain::sha256_hex;
 use team_model::error::{Class, Error, FileAction, Reason};
-use team_model::report::{Report, Verdict};
 use team_model::session::{SessionActivity, SessionLife};
 
 pub const API_VERSION: u32 = 1;
@@ -190,8 +189,16 @@ pub struct SessionsAnswer {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ReportShowAnswer {
-    pub report: Report,
-    pub verdict: Option<Verdict>,
+    pub id: String,
+    pub task: String,
+    pub kind: String,
+    pub session: String,
+    pub name: Option<String>,
+    pub at: String,
+    pub events: Vec<serde_json::Value>,
+    pub pending: Vec<serde_json::Value>,
+    pub target: Option<String>,
+    pub next: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

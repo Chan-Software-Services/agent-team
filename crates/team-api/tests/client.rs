@@ -16,7 +16,6 @@ use team_api::wire::{
 };
 use team_model::error::{Class, Error, Reason};
 use team_model::ids::TaskId;
-use team_model::report::{Outcome, Report, Verdict};
 
 type Seen = Arc<Mutex<Vec<(String, String, String)>>>;
 type Answer = fn(&str, &str, &str, &Path) -> (u16, String);
@@ -94,26 +93,16 @@ const REPORT_ID: &str = "20261202T213300Z-0a1b2c";
 
 fn report_shown() -> ReportShowAnswer {
     ReportShowAnswer {
-        report: Report {
-            id: REPORT_ID.to_owned(),
-            task: "T1".to_owned(),
-            session: "T1-builder-01".to_owned(),
-            session_id: None,
-            body: serde_json::from_value(serde_json::json!({
-                "kind": "failed",
-                "fields": {"why": "the base is gone"}
-            }))
-            .expect("body"),
-            at: "2026-12-02T21:33:00Z".to_owned(),
-        },
-        verdict: Some(Verdict {
-            id: REPORT_ID.to_owned(),
-            outcome: Outcome::Recorded,
-            events: vec![serde_json::json!({"task": "T1", "event": "failed"})],
-            pending: Vec::new(),
-            problems: Vec::new(),
-            next: format!("team-next T1 --report {REPORT_ID}"),
-        }),
+        id: REPORT_ID.to_owned(),
+        task: "T1".to_owned(),
+        kind: "failed".to_owned(),
+        session: "aaaa1111".to_owned(),
+        name: Some("T1-builder-01".to_owned()),
+        at: "2026-12-02T21:33:01Z".to_owned(),
+        events: vec![serde_json::json!({"task": "T1", "event": "failed"})],
+        pending: Vec::new(),
+        target: None,
+        next: format!("team-next T1 --report {REPORT_ID}"),
     }
 }
 

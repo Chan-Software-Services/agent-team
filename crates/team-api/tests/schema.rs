@@ -243,7 +243,22 @@ fn no_committed_version_of_the_schema_loses_or_retypes_what_the_generator_now_gi
     let dir = crate_dir();
     let generated = api_schema();
     let mut versions = vec![("the working tree".to_owned(), committed())];
-    if let Some(log) = git(&dir, &["log", "--format=%H", "--", "api-v1.schema.json"]) {
+    let published = if git(&dir, &["rev-parse", "--verify", "--quiet", "origin/dev"]).is_some() {
+        "origin/dev"
+    } else {
+        "HEAD"
+    };
+    if let Some(log) = git(
+        &dir,
+        &[
+            "log",
+            "--first-parent",
+            "--format=%H",
+            published,
+            "--",
+            "api-v1.schema.json",
+        ],
+    ) {
         for sha in log.lines() {
             let text = git(&dir, &["show", &format!("{sha}:{SCHEMA_FILE}")])
                 .unwrap_or_else(|| panic!("git show {sha}:{SCHEMA_FILE} failed"));
@@ -256,7 +271,7 @@ fn no_committed_version_of_the_schema_loses_or_retypes_what_the_generator_now_gi
         let problems = breaking_changes(&parse(&text), &generated);
         assert!(
             problems.is_empty(),
-            "{SCHEMA_FILE} as of {version} is broken by the generator's output: {}",
+            "{SCHEMA_FILE} as of {version} is broken by the generator's output, and only a version dev published binds a client, the working tree's being the next one: {}",
             problems.join("; ")
         );
     }

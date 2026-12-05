@@ -13,7 +13,7 @@ use team_api::wire::{
     SessionsAnswer, Status, exit_code, http_status, socket_path,
 };
 use team_model::error::{Class, Error, Reason};
-use team_model::report::{Body, Outcome, Question, Report, Verdict, tool_schema};
+use team_model::report::{Outcome, Verdict, tool_schema};
 
 struct Fixture {
     _root: tempfile::TempDir,
@@ -320,29 +320,21 @@ const REPORT_ID: &str = "20261204T101500Z-0a1b2c";
 
 fn report_answer() -> ReportShowAnswer {
     ReportShowAnswer {
-        report: Report {
-            id: REPORT_ID.to_owned(),
-            task: "T1".to_owned(),
-            session: "T1-builder-01".to_owned(),
-            session_id: None,
-            body: Body::Question(Question {
-                text: "which base?".to_owned(),
-            }),
-            at: "2026-12-04T10:15:00Z".to_owned(),
-        },
-        verdict: Some(Verdict {
-            id: REPORT_ID.to_owned(),
-            outcome: Outcome::Recorded,
-            events: vec![serde_json::json!({"kind": "question", "report_id": REPORT_ID})],
-            pending: Vec::new(),
-            problems: Vec::new(),
-            next: format!("team-next T1 --report {REPORT_ID}"),
-        }),
+        id: REPORT_ID.to_owned(),
+        task: "T1".to_owned(),
+        kind: "question".to_owned(),
+        session: "aaaa1111".to_owned(),
+        name: Some("T1-builder-01".to_owned()),
+        at: "2026-12-04T10:15:00Z".to_owned(),
+        events: vec![serde_json::json!({"event": "question", "task": "T1", "text": "which base?"})],
+        pending: Vec::new(),
+        target: None,
+        next: format!("team-next T1 --report {REPORT_ID}"),
     }
 }
 
 #[test]
-fn report_show_prints_the_report_and_its_verdict_as_lines() {
+fn report_show_prints_the_recorded_report_as_lines() {
     let fixture = fixture();
     serve(
         &fixture,
@@ -359,12 +351,10 @@ fn report_show_prints_the_report_and_its_verdict_as_lines() {
             "\
 report:   {REPORT_ID}
 task:     T1
-session:  T1-builder-01
+session:  T1-builder-01, session aaaa1111
 at:       2026-12-04T10:15:00Z
 kind:     question
-fields:   {{\"text\":\"which base?\"}}
-verdict:  recorded
-event:    {{\"kind\":\"question\",\"report_id\":\"{REPORT_ID}\"}}
+event:    {{\"event\":\"question\",\"task\":\"T1\",\"text\":\"which base?\"}}
 next:     team-next T1 --report {REPORT_ID}
 "
         )
@@ -391,7 +381,7 @@ fn report_show_json_prints_the_answer_as_one_object() {
 }
 
 #[test]
-fn report_show_of_a_report_teamd_does_not_keep_exits_1_naming_it() {
+fn report_show_of_a_report_the_ledger_does_not_hold_exits_1_naming_it() {
     let fixture = fixture();
     let error = Error::refused(Reason::NoSuchReport {
         task: "T1".to_owned(),

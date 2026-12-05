@@ -20,7 +20,6 @@ use team_api::wire::{
     SessionsAnswer, Status, http_status,
 };
 use team_core::ledger;
-use team_core::reports::store;
 use team_core::sessions::{self, Listed, NamedView, Poll, View};
 use team_core::writer::{self, Request, THIS_MACHINE};
 use team_harness::listing::{RunningCall, StallLimit};
@@ -33,7 +32,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
 use crate::reports;
-use crate::serve::{Job, SharedPlatform, Snapshot};
+use crate::serve::{Found, Job, SharedPlatform, Snapshot};
 
 const BODY_LIMIT: usize = 1024 * 1024;
 const JSON: &str = "application/json";
@@ -192,7 +191,7 @@ async fn answer(
         Target::Status => json(&status(shared)?),
         Target::Append => json(&append(shared, hangup, request.into_body()).await?),
         Target::Sessions => json(&sessions_of(shared).await?),
-        Target::ReportShow { task, id } => json(&report_show(shared, &task, &id)?),
+        Target::ReportShow { task, id } => json(&report_show(shared, &task, &id).await?),
         Target::Report => {
             let report = read_body(request.into_body()).await?;
             json(&reports::take(shared, pid, report).await?)
@@ -239,15 +238,37 @@ async fn sessions_of(shared: &Shared) -> Result<SessionsAnswer, Error> {
     Ok(sessions_answer(sessions::view(&snapshot.sessions, &listed)))
 }
 
-fn report_show(shared: &Shared, task: &TaskId, id: &str) -> Result<ReportShowAnswer, Error> {
-    let home = shared.platform.team_home()?;
-    match store::kept(shared.platform.as_ref(), &home, task, id)? {
-        Some((report, verdict)) => Ok(ReportShowAnswer { report, verdict }),
-        None => Err(Error::refused(Reason::NoSuchReport {
+async fn report_show(shared: &Shared, task: &TaskId, id: &str) -> Result<ReportShowAnswer, Error> {
+    let (reply, answered) = oneshot::channel();
+    let stopped = || Error::unavailable(Reason::TeamdNotRunning(shared.identity.team_home.clone()));
+    shared
+        .jobs
+        .send(Job::Recorded {
             task: task.to_string(),
             id: id.to_owned(),
-        })),
-    }
+            reply,
+        })
+        .await
+        .map_err(|_| stopped())?;
+    let Some(Found { recorded, name }) = answered.await.map_err(|_| stopped())?? else {
+        return Err(Error::refused(Reason::NoSuchReport {
+            task: task.to_string(),
+            id: id.to_owned(),
+        }));
+    };
+    let verdict = recorded.verdict();
+    Ok(ReportShowAnswer {
+        id: recorded.id,
+        task: recorded.task,
+        kind: recorded.kind,
+        session: recorded.session,
+        name,
+        at: recorded.at,
+        events: recorded.events,
+        pending: verdict.pending,
+        target: recorded.target,
+        next: verdict.next,
+    })
 }
 
 pub async fn polled(

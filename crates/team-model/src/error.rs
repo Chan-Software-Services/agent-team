@@ -598,7 +598,10 @@ impl fmt::Display for Reason {
                 write!(formatter, "{} does not read: {problem}", path.display())
             }
             Reason::NoSuchReport { task, id } => {
-                write!(formatter, "teamd has judged no report {id} of {task}")
+                write!(
+                    formatter,
+                    "no report {id} is logged in {task}: teamd logs a report before its notice names it, and a refused report logs nothing"
+                )
             }
             Reason::ReportFromNoLaunch(pid) => {
                 let pid = pid.map_or_else(|| "unknown".to_owned(), |pid| pid.to_string());
@@ -1102,7 +1105,7 @@ mod tests {
                     task: "T7".to_owned(),
                     id: "20261202T213300Z-0a1b2c".to_owned(),
                 },
-                "teamd has judged no report 20261202T213300Z-0a1b2c of T7",
+                "no report 20261202T213300Z-0a1b2c is logged in T7: teamd logs a report before its notice names it, and a refused report logs nothing",
             ),
             (
                 Reason::ReportUnreadable {

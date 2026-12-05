@@ -229,8 +229,8 @@ impl Notices {
     }
 
     #[must_use]
-    pub fn pending(&self, found: &[Notice], effects: &Effects) -> bool {
-        !self.resend.is_empty() || !notice::owed(found.to_vec(), effects).is_empty()
+    pub fn pending(&self, owed: &[Notice], effects: &Effects) -> bool {
+        !self.resend.is_empty() || !notice::owed(owed.to_vec(), effects).is_empty()
     }
 
     pub fn tick(
@@ -252,14 +252,14 @@ impl Notices {
                 continue;
             }
             let gone = Settle::Failed(format!(
-                "the report {} is gone from the reports teamd keeps",
+                "the report {} owes no notice the ledger records",
                 claim.key.key
             ));
             let written = effects::settle(&mut effects, &claim.task, &claim.key, &gone, &ts)
                 .and_then(&mut *append);
             match written {
                 Ok(()) => lines.push(format!(
-                    "notice: {} report {} was claimed before teamd started and is gone from the reports teamd keeps: settled failed",
+                    "notice: {} report {} was claimed before teamd started and owes no notice the ledger records: settled failed",
                     claim.task, claim.key.key
                 )),
                 Err(error) => {

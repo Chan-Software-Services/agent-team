@@ -72,7 +72,8 @@ session_of() {
 
 # Sends one report as the launch of <role> through team mcp on stdin, the test's teamd serve
 # running, and leaves team mcp's answer to the tools/call in ANSWER, the report's id in id and its
-# verdict in VERDICT (mcp_report): send <role> <arguments JSON>
+# record as team report show --json answers it in VERDICT, both empty for a refused report
+# (mcp_report): send <role> <arguments JSON>
 send() {
   mcp_report T7 "$(session_of "$1")" "T7-$1" "$2"
 }
@@ -89,16 +90,15 @@ send() {
     fi
     send "$role" "$arguments"
     if jq -e 'has("refused")' "$fixture" >/dev/null; then
-      assert_equal "$name: $(jq -c '[.outcome, .events, .pending, .problems]' <<<"$VERDICT")" \
-        "$name: $(jq -c '["refused", [], [], .refused]' "$fixture")"
+      assert_equal "$name: $id $VERDICT" "$name:  "
       assert_equal "$name: $ANSWER" "$name: $(jq -c --arg text "refused: $(jq -r '.refused | join("; ")' "$fixture")" \
         '{jsonrpc: "2.0", id: 2, result: {content: [{type: "text", text: $text}], isError: true}}' <<<null)"
       assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
     else
       expected=$(jq -cS .events "$fixture")
       pending=$(jq -cS .pending "$fixture")
-      assert_equal "$name: $(jq -c .outcome <<<"$VERDICT") $(jq -cS '[.events[] | del(.ts, .v, .prev, .report_id)]' <<<"$VERDICT") $(jq -cS .pending <<<"$VERDICT")" \
-        "$name: \"recorded\" $expected $pending"
+      assert_equal "$name: $(jq -c '[.id, .kind, .session]' <<<"$VERDICT") $(jq -cS '[.events[] | del(.report_id, .report_kind, .report_session)]' <<<"$VERDICT") $(jq -cS .pending <<<"$VERDICT")" \
+        "$name: $(jq -cn --arg id "$id" --arg kind "$(jq -r .kind "$fixture")" --arg session "$(session_of "$role")" '[$id, $kind, $session]') $expected $pending"
       assert_equal "$name: $(jq -cS --arg kind "$(jq -r .kind "$fixture")" --arg session "$(session_of "$role")" 'select(.report_kind == $kind and .report_session == $session) | del(.ts, .v, .prev, .report_id, .report_kind, .report_session)' <(tail -n +"$(($(wc -l <<<"$before") + 1))" "$TEAM_HOME/ledger.jsonl") | jq -cs .)" \
         "$name: $expected"
     fi

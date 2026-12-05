@@ -491,12 +491,14 @@ as_launch() {
 
 # mcp_report <task> <session> <name> <arguments JSON>: one report tool call as the launch of
 # <session> (as_launch) named <name>, through team mcp on stdin to the test's teamd serve, which it
-# starts when none runs; leaves team mcp's answer in ANSWER, the id of the report teamd kept in id,
-# and its verdict, as teamd keeps it under the team home, in VERDICT.
+# starts when none runs; leaves team mcp's answer in ANSWER, the id of the report in id, the one
+# report_id of the ledger's lines the call added, and its record, as team report show --json
+# answers it from the ledger, in VERDICT; both empty for a refused report, which logs no line, and
+# a failure for any other answer that adds no line.
 mcp_report() {
-  local reports=$TEAM_HOME/.scratch/reports/$1 before
-  before=$(ls "$reports" 2>/dev/null || true)
+  local ledger=$TEAM_HOME/ledger.jsonl count
   "$TEAM_CLI" status >/dev/null
+  count=$(wc -l <"$ledger")
   run -0 --separate-stderr as_launch "$2" "$TEAM_CLI" mcp --task "$1" --session "$3" < <(
     echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"bats","version":"1"}}}'
     echo '{"jsonrpc":"2.0","method":"notifications/initialized"}'
@@ -505,13 +507,24 @@ mcp_report() {
   # shellcheck disable=SC2154 # lines is bats' run's
   assert_equal "${#lines[@]}" 2
   ANSWER=${lines[1]}
-  id=$(comm -13 <(echo "$before") <(ls "$reports") | sed -n 's/\.verdict\.json$//p')
+  id=$(tail -n +"$((count + 1))" "$ledger" | jq -r '.report_id // empty' | sort -u)
+  VERDICT=
+  if [[ -z $id ]]; then
+    jq -e '.result.isError and (.result.content[0].text | startswith("refused: "))' <<<"$ANSWER" >/dev/null || {
+      echo "mcp_report: the ledger has no new report line, and team mcp answered $ANSWER" >&2
+      return 1
+    }
+    return 0
+  fi
   [[ $id =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || {
-    echo "mcp_report: not one new verdict in $reports: $id; team mcp answered $ANSWER" >&2
+    echo "mcp_report: not one report id in the ledger's new lines: $id; team mcp answered $ANSWER" >&2
     return 1
   }
   # shellcheck disable=SC2034 # VERDICT is the caller's
-  VERDICT=$(<"$reports/$id.verdict.json")
+  VERDICT=$("$TEAM_CLI" report show "$1" "$id" --json) || {
+    echo "mcp_report: team report show $1 $id --json failed" >&2
+    return 1
+  }
 }
 
 # teamd_test_instance: the path of the instance lock of TEAM_HOME's teamd serve, under HOME's

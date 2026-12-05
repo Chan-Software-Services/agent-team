@@ -478,22 +478,54 @@
     "ReportShowAnswer": {
       "type": "object",
       "properties": {
-        "report": {
-          "$ref": "#/$defs/Report"
+        "id": {
+          "type": "string"
         },
-        "verdict": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Verdict"
-            },
-            {
-              "type": "null"
-            }
+        "task": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
           ]
+        },
+        "at": {
+          "type": "string"
+        },
+        "events": {
+          "type": "array",
+          "items": true
+        },
+        "pending": {
+          "type": "array",
+          "items": true
+        },
+        "target": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "next": {
+          "type": "string"
         }
       },
       "required": [
-        "report"
+        "id",
+        "task",
+        "kind",
+        "session",
+        "at",
+        "events",
+        "pending",
+        "next"
       ]
     },
     "Report": {
