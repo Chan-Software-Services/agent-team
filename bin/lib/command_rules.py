@@ -56,15 +56,16 @@ The rows, in order:
     end of the line right after the - (cmd 3>&- ; next), and each redirection written on one line
     with its fd number, a continuation line that starts with one indented. It reads the call's text
     as written, quotes and heredoc bodies too, so a mention of such a shape (a search pattern, a
-    commit message) is refused too; and it sees only a call the hook's trigger words send to Python,
-    which is enough, since each guarded thing's call holds a trigger word that names it. Its where
-    names the line the shape starts on. Reason, as it prints: "a redirection written in a shape the
-    guard does not read (a <& or >& whose closing - has a word, a # or an operator joined after it,
-    or a redirection or its fd number split by a backslash-newline), so it cannot tell what the call
-    runs". Its allowed way: "put a blank, or the end of the line, right after the - that closes an
-    fd (cmd 3>&- ; next), and write each redirection with its fd number on one line, indenting a
-    continuation line that starts with one (a line ending in a backslash, then an indented
-    2>/dev/null); to search for such a shape, write a pattern that does not spell it".
+    commit message) is refused too; and it sees only a call the hook sends to Python: one holding a
+    trigger word, or a <& or >& whose closing -, past any blanks, has anything but a blank or a
+    newline joined to it, as written or with its line continuations, quotes and backslashes removed.
+    Its where names the line the shape starts on. Reason, as it prints: "a redirection written in a
+    shape the guard does not read (a <& or >& whose closing - has a word, a # or an operator joined
+    after it, or a redirection or its fd number split by a backslash-newline), so it cannot tell
+    what the call runs". Its allowed way: "put a blank, or the end of the line, right after the -
+    that closes an fd (cmd 3>&- ; next), and write each redirection with its fd number on one line,
+    indenting a continuation line that starts with one (a line ending in a backslash, then an
+    indented 2>/dev/null); to search for such a shape, write a pattern that does not spell it".
   ops-launch: team-worker or team-load-check with ops among its words before team-worker's --, or
     a word ending in =ops (--role=ops). Reason: an ops session is the coordinator's to launch, on
     Daniel's request.

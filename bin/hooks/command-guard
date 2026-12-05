@@ -22,7 +22,8 @@
 # merge, pull, update-ref or reset,
 # .config/agent-team, .claude/channels, discord, and rm and docker as words of their own (git rm
 # among them), nor git before credential, nor env as a word of its own, nor exec before an option,
-# nor, for a planner, builder, reviewer or topic session alone, git beside an input (its cwd among
+# nor a <& or >& whose closing -, past any blanks, has anything but a blank or a newline joined to
+# it, nor, for a planner, builder, reviewer or topic session alone, git beside an input (its cwd among
 # it) naming the team home's directory by its last component, nor, for the assistant alone
 # (AGENT_TEAM_ROLE assistant), the coordinator's acts' names (team-checkpoint, team-handoff,
 # team-ops-end, team-records-rewrite, team-resume, team-review-comment, team-stow,
@@ -166,6 +167,9 @@ assistant_words=
 broker_words=
 [[ ${AGENT_TEAM_ROLE:-} != @(topic|planner|reviewer) ]] ||
   broker_words='(^|[^[:alnum:]_.-])(systemd-run|systemctl|busctl|gdbus|dbus-send|docker-compose)([^[:alnum:]_.-]|$)'
+# A <& or >& whose closing -, past any blanks, has anything but a blank or a newline joined to it
+# goes to Python whatever words it holds, so the redirection-unread row reads it.
+closed_fd=$'[<>]&[[:blank:]]*-[^[:blank:]\n]'
 [[ $text == *team-worker* || $text == *team-load-check* || $text == *ui-capture* ||
   $text == *AGENT_TEAM_* || $text == *GH_CONFIG_DIR* || $text == *GH_TOKEN* || $text == *GITHUB_TOKEN* ||
   $text == *TEAM_TEAMD* || $text == *TEAM_LIFECYCLE_FROM* ||
@@ -178,7 +182,7 @@ broker_words=
   $text == *.config/agent-team* || $text == *.claude/channels* || $text == *discord* ||
   $text =~ (^|[^[:alnum:]_.-])rm([^[:alnum:]_.-]|$) || $text =~ (^|[^[:alnum:]_.-])docker([^[:alnum:]_.-]|$) ||
   $text == *git*credential* || (-n $home_name && $text == *git* && $input == *"$home_name"*) ||
-  $text =~ (^|[^[:alnum:]_.-])env([^[:alnum:]_.-]|$) || $text == *exec*[[:space:]]-* ||
+  $text =~ (^|[^[:alnum:]_.-])env([^[:alnum:]_.-]|$) || $text == *exec*[[:space:]]-* || $text =~ $closed_fd ||
   (-n $assistant_words && $text =~ $assistant_words) ||
   (-n $broker_words && $text =~ $broker_words) ||
   $command == *"\$'"* || $command == *\{*,*\}* || $command == *\{*..*\}* ||

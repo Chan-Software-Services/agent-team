@@ -746,6 +746,11 @@ decode_unplain() {
   for role in builder assistant ""; do
     refuses_as "$role" "$REDIRECTION" "$REDIRECTION_WAY" "${shapes[@]}"
   done
+  # A closing - joined to a name the trigger words read only as a word of its own goes to the row too.
+  refuses_as builder "$REDIRECTION" "$REDIRECTION_WAY" ">&-rm -rf /tmp/x" "<&-docker run alpine true" ">&-env -i bash" \
+    $'>&\\\n-rm -rf /tmp/x'
+  refuses_as assistant "$REDIRECTION" "$REDIRECTION_WAY" ">&-gh pr merge 5"
+  refuses_as "" "$REDIRECTION" "$REDIRECTION_WAY" ">&-rm -rf /tmp/x"
   # A call of several lines names the line the shape starts on.
   AGENT_TEAM_ROLE=builder guard -2 $'git status\n>&-git push --force origin x'
   [[ $stderr == *$'\nIt stands on line 2 of the call: >&-git push --force origin x.\n'* ]]
