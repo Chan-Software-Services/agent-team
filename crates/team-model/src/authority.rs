@@ -115,6 +115,7 @@ pub enum Verb {
     Status,
     Sessions,
     ReportShow,
+    Report,
 }
 
 impl Verb {
@@ -124,6 +125,7 @@ impl Verb {
         Verb::Status,
         Verb::Sessions,
         Verb::ReportShow,
+        Verb::Report,
     ];
 
     #[must_use]
@@ -134,6 +136,7 @@ impl Verb {
             Verb::Status => "status",
             Verb::Sessions => "sessions",
             Verb::ReportShow => "report_show",
+            Verb::Report => "report",
         }
     }
 }

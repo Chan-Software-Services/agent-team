@@ -47,6 +47,14 @@ impl WireField for Digits {
     const FIELD_TYPE: FieldType = FieldType::Digits;
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ReportKind(pub String);
+
+impl WireField for ReportKind {
+    const FIELD_TYPE: FieldType = FieldType::OneOf(&crate::report::KINDS);
+}
+
 impl<T: WireField> WireField for Option<T> {
     const FIELD_TYPE: FieldType = T::FIELD_TYPE;
     const OPTIONAL: bool = true;
@@ -493,6 +501,11 @@ events! {
         report: Option<String> = "report",
         report_chars: Option<Number> = "report_chars",
         relay: Option<DoorRef> = "relay",
+        review: Option<Map<String, Value>> = "review",
+        target: Option<String> = "target",
+        report_id: Option<String> = "report_id",
+        report_kind: Option<ReportKind> = "report_kind",
+        report_session: Option<String> = "report_session",
         note: Option<String> = "note",
     },
     TicketDone = "ticket-done" {
@@ -501,6 +514,9 @@ events! {
         repo: Option<String> = "repo",
         head: Option<String> = "head",
         pr: Option<String> = "pr",
+        report_id: Option<String> = "report_id",
+        report_kind: Option<ReportKind> = "report_kind",
+        report_session: Option<String> = "report_session",
         note: Option<String> = "note",
     },
     Question = "question" {
@@ -508,6 +524,9 @@ events! {
         text: Option<String> = "text",
         chars: Option<Number> = "chars",
         message: Option<DoorRef> = "discord_message",
+        report_id: Option<String> = "report_id",
+        report_kind: Option<ReportKind> = "report_kind",
+        report_session: Option<String> = "report_session",
         note: Option<String> = "note",
     },
     Asked = "asked" {
@@ -558,6 +577,9 @@ events! {
         session: Option<String> = "session",
         brief: Option<String> = "brief",
         since: Option<String> = "since",
+        report_id: Option<String> = "report_id",
+        report_kind: Option<ReportKind> = "report_kind",
+        report_session: Option<String> = "report_session",
         note: Option<String> = "note",
     },
     Blocked = "blocked" {
@@ -566,6 +588,9 @@ events! {
         role: Option<String> = "role",
         session: Option<String> = "session",
         since: Option<String> = "since",
+        report_id: Option<String> = "report_id",
+        report_kind: Option<ReportKind> = "report_kind",
+        report_session: Option<String> = "report_session",
         note: Option<String> = "note",
     },
     Denied = "denied" {
@@ -574,6 +599,9 @@ events! {
         why: String = "why",
         session: Option<String> = "session",
         way: Option<String> = "way",
+        report_id: Option<String> = "report_id",
+        report_kind: Option<ReportKind> = "report_kind",
+        report_session: Option<String> = "report_session",
         note: Option<String> = "note",
     },
     Held = "held" {
@@ -602,6 +630,9 @@ events! {
     Pr = "pr" {
         url: String = "url",
         head: String = "head",
+        report_id: Option<String> = "report_id",
+        report_kind: Option<ReportKind> = "report_kind",
+        report_session: Option<String> = "report_session",
         note: Option<String> = "note",
     },
     Review = "review" {
@@ -616,6 +647,7 @@ events! {
         guarded: Option<Vec<Value>> = "guarded",
         widening: Option<Vec<u64>> = "widening",
         memory: Option<String> = "memory",
+        report: Option<String> = "report",
         note: Option<String> = "note",
     },
     GateRun = "gate-run" {
@@ -625,6 +657,9 @@ events! {
         cause: Option<GateRunCause> = "cause",
         minutes: Option<Map<String, Value>> = "minutes",
         approved: Option<Vec<Value>> = "approved",
+        report_id: Option<String> = "report_id",
+        report_kind: Option<ReportKind> = "report_kind",
+        report_session: Option<String> = "report_session",
         note: Option<String> = "note",
     },
     Ci = "ci" {
@@ -688,10 +723,16 @@ events! {
     BranchRenamed = "branch-renamed" {
         project: String = "project",
         branch: String = "branch",
+        report_id: Option<String> = "report_id",
+        report_kind: Option<ReportKind> = "report_kind",
+        report_session: Option<String> = "report_session",
         note: Option<String> = "note",
     },
     Failed = "failed" {
         reason: String = "reason",
+        report_id: Option<String> = "report_id",
+        report_kind: Option<ReportKind> = "report_kind",
+        report_session: Option<String> = "report_session",
         note: Option<String> = "note",
     },
     RetroSchedule = "retro-schedule" {
@@ -741,6 +782,9 @@ events! {
         role: String = "role",
         source: String = "source",
         text: String = "text",
+        report_id: Option<String> = "report_id",
+        report_kind: Option<ReportKind> = "report_kind",
+        report_session: Option<String> = "report_session",
         note: Option<String> = "note",
     },
     RehomeFailed = "rehome-failed" {

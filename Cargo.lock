@@ -962,10 +962,10 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
- "team-clock",
  "team-harness",
  "team-model",
  "team-platform",
+ "team-platform-linux",
  "team-vcs",
  "tempfile",
  "tracing",

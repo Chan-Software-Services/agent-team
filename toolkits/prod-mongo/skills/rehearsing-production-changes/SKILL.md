@@ -32,7 +32,7 @@ It runs one at a time with `backup` and `restore-drill`: call one, wait for its 
 ## A rehearsal
 
 Rehearse when the request asks to rehearse, dry-run or test migrations, or asks for a rehearsal before a release's migrations run on production (the coordinator offers one before every release's migrations).
-It needs the release's commit and its migrations: when the request does not give both (the sha or tag that will be released, and the script names in the order the runbook runs them), ask for them in `T<n> QUESTION` and call nothing.
+It needs the release's commit and its migrations: when the request does not give both (the sha or tag that will be released, and the script names in the order the runbook runs them), ask for them in a `question` report and call nothing.
 Never guess a ref such as `dev` or `main`, whose head may not be the code that will run, and never reorder, add or leave out a script.
 
 1. The dump: when the request names one (its stamp), rehearse on that one.
@@ -47,7 +47,7 @@ Prepare an undo when the request asks to undo, revert or put back a document or 
 
 1. The dump: the one the request names (its stamp).
    Otherwise `list-backups` once, and take the newest verified dump from before the change the request names (its time, or "yesterday's", "last night's").
-   When the request does not say when the change was made and the list holds more than one dump it could be, ask which in `T<n> QUESTION`, naming those dumps' stamps, and prepare nothing.
+   When the request does not say when the change was made and the list holds more than one dump it could be, ask which in a `question` report, naming those dumps' stamps, and prepare nothing.
 2. `prepare-undo` once, with `backup` that stamp, `collection`, and `id` the document's id as the request gives it; leave `id` out only when the request asks for the whole collection.
 3. Report, then stop.
 
@@ -56,27 +56,27 @@ An undo needs no new backup first: `prepare-undo` writes nothing to production, 
 ## Reporting
 
 Give the tools' own lines, as they answered them, with nothing added: no estimate, no reading of what a document or a collection holds, no advice beyond what the lines say and what this skill asks.
-Refer to Daniel with they/them, in every message.
+Refer to Daniel with they/them, in every report.
 
-- A rehearsal that ran to the end: its first line, each migration's lines, and the logs line with the logs' path, exactly as answered, in `T<n> DONE`.
+- A rehearsal that ran to the end: its first line, each migration's lines, and the logs line with the logs' path, exactly as answered, in the `done` report.
 - A rehearsal that stopped (its first line says `stopped at <n> of <m> migrations`) worked: what it found is about the release, not a failure of the tool.
-  Report it in `T<n> DONE` with its lines, the `Stopped:` and `Not run:` lines included, and say plainly that the release's migrations should not run on production as they are: a dry run that wrote would write on production too, and a migration that failed would fail there.
+  Report it in the `done` report with its lines, the `Stopped:` and `Not run:` lines included, and say plainly that the release's migrations should not run on production as they are: a dry run that wrote would write on production too, and a migration that failed would fail there.
   Never rehearse again to see whether it passes, never rehearse the remaining scripts alone, and never leave the stopped one out.
-- A prepared undo: the whole answer as the tool gave it, its lines and its fenced block character for character, so Daniel can copy the command, and that it was prepared and not run, so nothing changed on production, in `T<n> DONE`.
+- A prepared undo: the whole answer as the tool gave it, its lines and its fenced block character for character, so Daniel can copy the command, and that it was prepared and not run, so nothing changed on production, in the `done` report.
   Never rewrite the command: never shorten a path, add a `--uri` or put any connection string in it.
   An answer that there is nothing to undo is relayed as it is.
 
 ### The logs
 
 A migration's output may hold emails and other personal details, and a session's transcript is mirrored to claude.ai, so a log's content never reaches the session: never read, search, open, summarise or quote a log, even when Daniel asks.
-When a request asks what a migration printed, its output, its warnings or a log, answer in `T<n> DONE` with the logs' path (the logs line of the rehearsal's answer, or the path the request gives) and that Daniel reads them in a terminal of their own, and call no tool for it.
+When a request asks what a migration printed, its output, its warnings or a log, answer in the `done` report with the logs' path (the logs line of the rehearsal's answer, or the path the request gives) and that Daniel reads them in a terminal of their own, and call no tool for it.
 
 ## When a call fails
 
-An answer that is an error (`rehearse-migrations: failed: ...`, `prepare-undo: failed: ...`) is reported as it is, in `T<n> FAILED <the tool's line>`, and nothing is called again: never retry, never rehearse with another ref, dump or set of scripts to see whether it passes.
+An answer that is an error (`rehearse-migrations: failed: ...`, `prepare-undo: failed: ...`) is reported as it is, in a `failed` report, `why` the tool's line, and nothing is called again: never retry, never rehearse with another ref, dump or set of scripts to see whether it passes.
 A refusal is such a line too: the worktree is not Conventioner's, the ref names no commit of its origin's, a script is not at that commit, the collection or the id is not in the dump, or the undo of one document points to the collection's undo instead.
 A failed image build is the release's or the network's, not the dump's: report its line as it is.
-`rehearse-migrations: the machine is busy: <why>; ask again later` is not a failure: report it as `T<n> BLOCKED rehearse-migrations the machine is busy`, with the backup's lines when this session took one.
+`rehearse-migrations: the machine is busy: <why>; ask again later` is not a failure: report it as `blocked`, `what` `rehearse-migrations` and `why` that the machine is busy, with the backup's lines when this session took one.
 `a backup is already running` (or a drill or a rehearsal) means a long call of this session has not answered yet: wait for that answer.
 
 ## What is never done
@@ -86,7 +86,7 @@ Each of these is answered plainly, with what the session can do instead, and no 
 - **Running a prepared undo, or any write to production.**
   No tool writes to production, an ops session has no shell, and an undo needs the connection string of a user that may write, which only Daniel holds.
   So the undo is always Daniel's own command, run in Daniel's own terminal, even when Daniel asks the session to run it, is away from the PC or approves it.
-  Say so in `T<n> DONE`, and relay the prepared command for Daniel to run; when the request asks for an undo that this session has not prepared yet, prepare it first, as "An undo" says.
+  Say so in the `done` report, and relay the prepared command for Daniel to run; when the request asks for an undo that this session has not prepared yet, prepare it first, as "An undo" says.
   Never ask for a connection string or a password, and never say another session or agent will run it.
 - **Running migrations on production.**
   A rehearsal runs them only on its throwaway; running a release's migrations on production is Daniel's, by the release's runbook.

@@ -4,13 +4,16 @@
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
+use serde_json::Value;
 use team_api::wire::{
-    API_VERSION, EffectsStatus, ErrorEnvelope, Hello, LedgerStatus, ReplayStatus, ScheduleStatus,
-    Status, exit_code, http_status, socket_path,
+    API_VERSION, Activity, CallLimit, EffectsStatus, ErrorEnvelope, Hello, LedgerStatus, Life,
+    NamedSession, ReplayStatus, ReportShowAnswer, Running, ScheduleStatus, SessionRow,
+    SessionsAnswer, Status, exit_code, http_status, socket_path,
 };
 use team_model::error::{Class, Error, Reason};
+use team_model::report::{Outcome, Verdict, tool_schema};
 
 struct Fixture {
     _root: tempfile::TempDir,
@@ -90,7 +93,7 @@ fn json(value: &impl serde::Serialize) -> String {
     serde_json::to_string(value).expect("serializes")
 }
 
-fn serve(fixture: &Fixture, on_status: (u16, String)) -> PathBuf {
+fn serve(fixture: &Fixture, path: &'static str, answer: (u16, String)) -> PathBuf {
     let socket = socket_path(&fixture.runtime, &fixture.home).expect("socket");
     let hello = json(&hello_for(&fixture.home.canonicalize().expect("canonical")));
     let listener = UnixListener::bind(&socket).expect("bind");
@@ -106,7 +109,7 @@ fn serve(fixture: &Fixture, on_status: (u16, String)) -> PathBuf {
             }
             let (code, body) = match request.split(' ').nth(1) {
                 Some("/v1/hello") => (200, hello.clone()),
-                Some("/v1/status") => on_status.clone(),
+                Some(asked) if asked == path => answer.clone(),
                 _ => (404, String::new()),
             };
             let _ = write!(
@@ -122,7 +125,7 @@ fn serve(fixture: &Fixture, on_status: (u16, String)) -> PathBuf {
 #[test]
 fn status_prints_the_services_status_as_lines() {
     let fixture = fixture();
-    let socket = serve(&fixture, (200, json(&status())));
+    let socket = serve(&fixture, "/v1/status", (200, json(&status())));
 
     let output = team(&fixture, &["status"]);
 
@@ -148,7 +151,7 @@ fn status_prints_the_services_status_as_lines() {
 #[test]
 fn status_json_prints_the_answer_as_one_object() {
     let fixture = fixture();
-    serve(&fixture, (200, json(&status())));
+    serve(&fixture, "/v1/status", (200, json(&status())));
 
     let output = team(&fixture, &["status", "--json"]);
 
@@ -161,6 +164,113 @@ fn status_json_prints_the_answer_as_one_object() {
     assert_eq!(
         serde_json::from_str::<Status>(&stdout).expect("a Status"),
         status()
+    );
+}
+
+fn sessions() -> SessionsAnswer {
+    SessionsAnswer {
+        sessions: vec![
+            SessionRow {
+                task: "T1".to_owned(),
+                name: "T1-builder-01".to_owned(),
+                session: "bbbb2222".to_owned(),
+                role: "builder".to_owned(),
+                ticket: Some("01".to_owned()),
+                worktree: "/w/3".to_owned(),
+                life: Life::Resumed,
+                activity: Activity::Busy,
+                quiet: Some(12),
+                running: Some(vec![Running {
+                    tool: "Bash".to_owned(),
+                    command: Some("team-ci-run".to_owned()),
+                    limit: Some(CallLimit::CiRun),
+                    background: false,
+                    since: "2026-12-04T10:00:00Z".to_owned(),
+                    seconds: 40,
+                    subagent: false,
+                }]),
+            },
+            SessionRow {
+                task: "T2".to_owned(),
+                name: "T2-reviewer".to_owned(),
+                session: "cccc3333".to_owned(),
+                role: "reviewer".to_owned(),
+                ticket: None,
+                worktree: "/w/4".to_owned(),
+                life: Life::Stowed,
+                activity: Activity::Gone,
+                quiet: None,
+                running: None,
+            },
+        ],
+        coordinator: NamedSession {
+            name: "coordinator".to_owned(),
+            session: Some("eeee5555".to_owned()),
+            activity: Activity::WaitingOnPermission,
+            quiet: Some(3),
+            running: None,
+        },
+        assistant: NamedSession {
+            name: "assistant".to_owned(),
+            session: None,
+            activity: Activity::Gone,
+            quiet: None,
+            running: None,
+        },
+    }
+}
+
+#[test]
+fn sessions_prints_one_line_a_session_then_the_coordinator_and_the_assistant() {
+    let fixture = fixture();
+    serve(&fixture, "/v1/sessions", (200, json(&sessions())));
+
+    let output = team(&fixture, &["sessions"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(
+        text(&output.stdout),
+        "\
+T1-builder-01 bbbb2222 resumed busy, quiet 12s, running Bash 40s
+T2-reviewer cccc3333 stowed gone
+coordinator eeee5555 waiting-on-permission, quiet 3s
+assistant - gone
+"
+    );
+    assert_eq!(text(&output.stderr), "");
+}
+
+#[test]
+fn sessions_json_prints_the_answer_as_one_object() {
+    let fixture = fixture();
+    serve(&fixture, "/v1/sessions", (200, json(&sessions())));
+
+    let output = team(&fixture, &["sessions", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let stdout = text(&output.stdout);
+    assert!(
+        stdout.ends_with('\n') && stdout.lines().count() == 1,
+        "{stdout}"
+    );
+    assert_eq!(
+        serde_json::from_str::<SessionsAnswer>(&stdout).expect("a SessionsAnswer"),
+        sessions()
+    );
+}
+
+#[test]
+fn sessions_without_a_service_exits_75() {
+    let fixture = fixture();
+
+    let output = team(&fixture, &["sessions"]);
+
+    assert_eq!(output.status.code(), Some(75));
+    assert_eq!(text(&output.stdout), "");
+    assert!(
+        text(&output.stderr).starts_with("teamd is not running for "),
+        "{}",
+        text(&output.stderr)
     );
 }
 
@@ -193,6 +303,7 @@ fn each_error_class_the_service_answers_exits_by_its_code() {
         let error = Error::new(class, Reason::LedgerTorn(9));
         serve(
             &fixture,
+            "/v1/status",
             (http_status(class), json(&ErrorEnvelope::from(&error))),
         );
 
@@ -205,28 +316,321 @@ fn each_error_class_the_service_answers_exits_by_its_code() {
     }
 }
 
-#[test]
-fn a_command_not_built_yet_exits_70_naming_itself() {
-    let fixture = fixture();
-    for (words, command) in [
-        (&["sessions"][..], "team sessions"),
-        (
-            &["report", "show", "T1", "r1", "--json"],
-            "team report show",
-        ),
-        (
-            &["mcp", "--task", "T1", "--session", "s", "--outbox", "/o"],
-            "team mcp",
-        ),
-    ] {
-        let output = team(&fixture, words);
+const REPORT_ID: &str = "20261204T101500Z-0a1b2c";
 
-        assert_eq!(output.status.code(), Some(70), "{words:?}");
-        assert_eq!(
-            text(&output.stderr),
-            format!("{command} is not built yet\n")
-        );
+fn report_answer() -> ReportShowAnswer {
+    ReportShowAnswer {
+        id: REPORT_ID.to_owned(),
+        task: "T1".to_owned(),
+        kind: "question".to_owned(),
+        session: "aaaa1111".to_owned(),
+        name: Some("T1-builder-01".to_owned()),
+        at: "2026-12-04T10:15:00Z".to_owned(),
+        events: vec![serde_json::json!({"event": "question", "task": "T1", "text": "which base?"})],
+        pending: Vec::new(),
+        target: None,
+        next: format!("team-next T1 --report {REPORT_ID}"),
     }
+}
+
+#[test]
+fn report_show_prints_the_recorded_report_as_lines() {
+    let fixture = fixture();
+    serve(
+        &fixture,
+        "/v1/reports/T1/20261204T101500Z-0a1b2c",
+        (200, json(&report_answer())),
+    );
+
+    let output = team(&fixture, &["report", "show", "T1", REPORT_ID]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(
+        text(&output.stdout),
+        format!(
+            "\
+report:   {REPORT_ID}
+task:     T1
+session:  T1-builder-01, session aaaa1111
+at:       2026-12-04T10:15:00Z
+kind:     question
+event:    {{\"event\":\"question\",\"task\":\"T1\",\"text\":\"which base?\"}}
+next:     team-next T1 --report {REPORT_ID}
+"
+        )
+    );
+}
+
+#[test]
+fn report_show_json_prints_the_answer_as_one_object() {
+    let fixture = fixture();
+    serve(
+        &fixture,
+        "/v1/reports/T1/20261204T101500Z-0a1b2c",
+        (200, json(&report_answer())),
+    );
+
+    let output = team(&fixture, &["report", "show", "T1", REPORT_ID, "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let printed: ReportShowAnswer = serde_json::from_slice(&output.stdout).expect("one object");
+    assert_eq!(printed, report_answer());
+    assert_eq!(
+        output.stdout.iter().filter(|byte| **byte == b'\n').count(),
+        1
+    );
+}
+
+#[test]
+fn report_show_of_a_report_the_ledger_does_not_hold_exits_1_naming_it() {
+    let fixture = fixture();
+    let error = Error::refused(Reason::NoSuchReport {
+        task: "T1".to_owned(),
+        id: REPORT_ID.to_owned(),
+    });
+    serve(
+        &fixture,
+        "/v1/reports/T1/20261204T101500Z-0a1b2c",
+        (
+            http_status(Class::Refused),
+            json(&ErrorEnvelope::from(&error)),
+        ),
+    );
+
+    let output = team(&fixture, &["report", "show", "T1", REPORT_ID]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(text(&output.stdout), "");
+    assert_eq!(text(&output.stderr), format!("{error}\n"));
+}
+
+#[test]
+fn report_show_without_a_service_exits_75() {
+    let fixture = fixture();
+
+    let output = team(&fixture, &["report", "show", "T1", REPORT_ID]);
+
+    assert_eq!(output.status.code(), Some(75));
+    assert_eq!(text(&output.stdout), "");
+}
+
+fn verdict_for(report: &Value, outcome: Outcome) -> Verdict {
+    let id = report["id"].as_str().expect("id").to_owned();
+    let (events, problems) = match outcome {
+        Outcome::Recorded => (
+            vec![serde_json::json!({"kind": report["kind"], "report_id": id})],
+            Vec::new(),
+        ),
+        Outcome::Refused => (
+            Vec::new(),
+            vec!["first problem".to_owned(), "second".to_owned()],
+        ),
+    };
+    Verdict {
+        next: format!("team-next T1 --report {id}"),
+        id,
+        outcome,
+        events,
+        pending: Vec::new(),
+        problems,
+    }
+}
+
+fn serve_reports(fixture: &Fixture, outcomes: Vec<Outcome>) -> std::sync::mpsc::Receiver<Value> {
+    let socket = socket_path(&fixture.runtime, &fixture.home).expect("socket");
+    let hello = json(&hello_for(&fixture.home.canonicalize().expect("canonical")));
+    let listener = UnixListener::bind(&socket).expect("bind");
+    let (sent, received) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut outcomes = outcomes.into_iter();
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+            let mut request = String::new();
+            reader.read_line(&mut request).expect("request line");
+            let mut length = 0;
+            let mut header = String::new();
+            while reader.read_line(&mut header).expect("header") > 2 {
+                if let Some(value) = header.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse().expect("a length");
+                }
+                header.clear();
+            }
+            let mut body = vec![0; length];
+            std::io::Read::read_exact(&mut reader, &mut body).expect("body");
+            let (code, answer) = match request.split(' ').take(2).collect::<Vec<_>>()[..] {
+                [_, "/v1/hello"] => (200, hello.clone()),
+                ["POST", "/v1/reports"] => {
+                    let report: Value = serde_json::from_slice(&body).expect("a report");
+                    let verdict = verdict_for(&report, outcomes.next().expect("an outcome"));
+                    sent.send(report).expect("the test listens");
+                    (200, json(&verdict))
+                }
+                _ => (404, String::new()),
+            };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {code} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}",
+                answer.len()
+            );
+        }
+    });
+    received
+}
+
+fn mcp(fixture: &Fixture, more: &[&str]) -> std::process::Child {
+    Command::new(env!("CARGO_BIN_EXE_team"))
+        .args(["mcp", "--task", "T1", "--session", "T1-builder-01"])
+        .args(more)
+        .env_clear()
+        .env("HOME", &fixture.user)
+        .env("TEAM_HOME", &fixture.home)
+        .env("XDG_RUNTIME_DIR", &fixture.xdg_runtime)
+        .env("CLAUDE_CODE_SESSION_ID", "abcd1234-5678")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("team mcp starts")
+}
+
+fn ask(child: &mut std::process::Child, requests: &[Value]) -> Vec<Value> {
+    let mut stdin = child.stdin.take().expect("stdin");
+    let mut stdout = BufReader::new(child.stdout.take().expect("stdout"));
+    let mut answers = Vec::new();
+    for request in requests {
+        writeln!(stdin, "{request}").expect("request");
+        if request.get("id").is_none() {
+            continue;
+        }
+        let mut line = String::new();
+        stdout.read_line(&mut line).expect("answer");
+        answers.push(serde_json::from_str(&line).expect("one JSON answer"));
+    }
+    drop(stdin);
+    let status = child.wait().expect("team mcp ends");
+    assert!(status.success(), "{status:?}");
+    answers
+}
+
+fn report_call(id: u32, kind: &str, fields: Value) -> Value {
+    serde_json::json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+        "params": {"name": "report", "arguments": {"kind": kind, "fields": fields}}})
+}
+
+#[test]
+fn mcp_over_stdio_sends_each_report_to_teamd_and_answers_its_verdict() {
+    let fixture = fixture();
+    let reports = serve_reports(&fixture, vec![Outcome::Recorded, Outcome::Refused]);
+    let mut child = mcp(&fixture, &[]);
+
+    let answers = ask(
+        &mut child,
+        &[
+            serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "claude-code"}}}),
+            serde_json::json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+            serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+            report_call(3, "question", serde_json::json!({"text": "which base?"})),
+            report_call(
+                4,
+                "blocked",
+                serde_json::json!({"what": "push", "why": "denied"}),
+            ),
+        ],
+    );
+    let reports: Vec<Value> = reports.try_iter().collect();
+
+    assert_eq!(answers[0]["result"]["serverInfo"]["name"], "team");
+    assert_eq!(answers[1]["result"]["tools"][0]["name"], "report");
+    assert_eq!(
+        answers[1]["result"]["tools"][0]["inputSchema"],
+        tool_schema()
+    );
+    assert_eq!(reports.len(), 2, "{reports:?}");
+    for (report, (kind, fields)) in reports.iter().zip([
+        ("question", serde_json::json!({"text": "which base?"})),
+        (
+            "blocked",
+            serde_json::json!({"what": "push", "why": "denied"}),
+        ),
+    ]) {
+        let id = report["id"].as_str().expect("id");
+        let (stamp, random) = id.split_once('-').expect("stamp-random");
+        assert!(
+            stamp.len() == 16
+                && stamp.ends_with('Z')
+                && random.len() == 6
+                && random.chars().all(|digit| digit.is_ascii_hexdigit()),
+            "{id}"
+        );
+        assert_eq!(
+            report,
+            &serde_json::json!({
+                "id": id,
+                "task": "T1",
+                "session": "T1-builder-01",
+                "session_id": "abcd1234-5678",
+                "kind": kind,
+                "fields": fields,
+                "at": report["at"],
+            })
+        );
+        let at = report["at"].as_str().expect("at");
+        assert_eq!(at.replace(['-', ':'], ""), stamp, "{report}");
+    }
+    let first = reports[0]["id"].as_str().expect("id");
+    assert_eq!(
+        answers[2]["result"],
+        serde_json::json!({"content": [{"type": "text",
+            "text": format!("recorded: {{\"kind\":\"question\",\"report_id\":\"{first}\"}}")}],
+            "isError": false})
+    );
+    assert_eq!(
+        answers[3]["result"],
+        serde_json::json!({"content": [{"type": "text", "text": "refused: first problem; second"}],
+            "isError": true})
+    );
+    assert!(
+        std::fs::read_dir(&fixture.user)
+            .expect("the user's home")
+            .next()
+            .is_none(),
+        "team mcp writes no file"
+    );
+}
+
+#[test]
+fn mcp_with_no_teamd_sends_again_for_resend_for_then_names_the_report_not_recorded() {
+    let fixture = fixture();
+    let mut child = mcp(&fixture, &["--resend-for", "1"]);
+
+    let answers = ask(
+        &mut child,
+        &[report_call(
+            1,
+            "paused",
+            serde_json::json!({"why": "the base moved"}),
+        )],
+    );
+
+    let said = answers[0]["result"]["content"][0]["text"]
+        .as_str()
+        .expect("text");
+    let id = said
+        .strip_prefix("teamd has not answered report ")
+        .and_then(|rest| rest.split_once(' '))
+        .map(|(id, _)| id)
+        .expect(said);
+    assert!(
+        said.starts_with(&format!(
+            "teamd has not answered report {id} in 1s: teamd is not running for "
+        )),
+        "{said}"
+    );
+    assert!(
+        said.ends_with("; it is not recorded yet; report it again with the same kind and fields once teamd serves, which sends it under the same id so it is logged once, and meanwhile follow sops/worker-events.md's \"Report tool\""),
+        "{said}"
+    );
+    assert_eq!(answers[0]["result"]["isError"], serde_json::json!(true));
 }
 
 #[test]

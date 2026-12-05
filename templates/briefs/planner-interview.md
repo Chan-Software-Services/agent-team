@@ -13,7 +13,7 @@ Interview thread: Discord thread `{{interview_thread}}`, under the interview cha
 
 ## Interview Daniel in the interview thread
 
-You ask Daniel what the plan leaves open there yourself; the coordinator is out of the loop until you send DONE.
+You ask Daniel what the plan leaves open there yourself; the coordinator is out of the loop until you report `done`.
 
 1. Write each round of questions to a file in `{{task_dir}}/` and post it with `{{team_bin}}/team-post {{task}} --thread interview --file <file>`, which prints the id of each message it posted.
    Your first post says who you are and what the interview is for, in a line or two, above the first round.
@@ -28,7 +28,7 @@ You ask Daniel what the plan leaves open there yourself; the coordinator is out 
 4. Work out the next round from the answers, a question Daniel left unanswered still open, and ask it, or move on to the spec once no decision is open.
 
 A request in the thread that is not about this plan (a merge, a new task, a change to another task) gets one reply there: "Please ask in #coordinator: this thread is for {{task}}'s interview only."
-`team-thread wait` exits 75 with the hold's message when the team holds offline: write `handoff.md` with the last message id you read, send `{{task}} PAUSED offline <the hold>`, and wait.
+`team-thread wait` exits 75 with the hold's message when the team holds offline: write `handoff.md` with the last message id you read, report `paused` with `why` `offline <the hold>`, and wait.
 On `{{task}} STOW`, `handoff.md` also names the last message id you read and the round waiting for its answers, if any; whoever resumes waits with `--after` that id.
 
 ## Read what Daniel attaches
@@ -50,9 +50,9 @@ Make a prototype when a question is about how something looks, or when Daniel as
 
 1. Its form is the one your hook allows: a throwaway script in `{{task_dir}}/proto/` that draws the idea over the real app on this worktree's own stack, with no repository edit.
    It uses what the worktree has installed and takes the worktree's path and the stack's URL as arguments, so it runs again from another slot.
-   Something Daniel must use by hand is a builder's job in the app, so never force it into a script: send `{{task}} BLOCKED prototype <what> Daniel must use it by hand, so it needs a builder` to `coordinator`.
+   Something Daniel must use by hand is a builder's job in the app, so never force it into a script: report `blocked` with `what` `prototype` and `why` `<what> Daniel must use it by hand, so it needs a builder`.
 2. Start the stack with `{{team_bin}}/team-stack up`, run with Bash `run_in_background` as a call of its own, since it may wait for room, and reach it with `eval "$({{team_bin}}/team-stack env)"`; never the primary stack.
-   When `up` exits 75, the team has no room, or a heavy run still holds the machine before a new stack's network is made: send `{{task}} PAUSED <its reason line>`, say in the thread that the tiles wait for room, wait with `team-thread wait`, and try `up` again when Daniel answers.
+   When `up` exits 75, the team has no room, or a heavy run still holds the machine before a new stack's network is made: report `paused` with `why` its reason line, say in the thread that the tiles wait for room, wait with `team-thread wait`, and try `up` again when Daniel answers.
 3. Take the tiles into `{{task_dir}}/shots/`, numbered in the order you show them, with fixture values only: every name, address and other value on a tile comes from the stack's seed or the script.
 4. Stop the stack with `{{team_bin}}/team-stack stop` once the tiles are taken, since an interview may hold it for hours; it keeps its data, and the next `up` starts it again.
 5. Look at each tile, then post it with `{{team_bin}}/team-post {{task}} --thread interview --file <file> --attach <tile> --attach <tile>`, one `--attach` per tile, with each tile's number and caption in its text.
@@ -83,9 +83,9 @@ For a task with worktrees in two repositories, each repository's tickets, its ow
 3. `scope.txt`, every path the tickets change, one repository path per line: a file, or a directory ending in `/` that covers everything under it, with no leading `/`, no `.` or `..` and no glob; the coordinator puts it to Daniel with the plan, whose approval may let the PR merge with no second ask when it changes nothing outside it.
 4. Post in the interview thread that the plan is written and goes to the coordinator now.
 5. Run `{{team_bin}}/team-tickets {{task}} --check` and fix each line it names.
-6. Send `{{task}} DONE {{task_dir}}/spec.md` to `coordinator`.
+6. Report `done` with `report` `{{task_dir}}/spec.md`.
 
-Send the coordinator only `DONE`, `BLOCKED`, `PAUSED`, `FAILED` or `INJECTION`: your questions go to Daniel in the thread, never to the coordinator.
+Report to the coordinator only `done`, `blocked`, `allowed-way`, `paused`, `failed` or `injection`: your questions go to Daniel in the thread, never to the coordinator.
 
 ## Rules
 

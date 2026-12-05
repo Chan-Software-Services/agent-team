@@ -256,3 +256,108 @@ fn status_carries_the_specs_shape() {
         })
     );
 }
+
+#[test]
+fn sessions_carries_the_specs_shape() {
+    use team_api::wire::{
+        Activity, CallLimit, Life, NamedSession, Running, SessionRow, SessionsAnswer,
+    };
+    use team_model::session::{SessionActivity, SessionLife};
+    let answer = SessionsAnswer {
+        sessions: vec![SessionRow {
+            task: "T7".to_owned(),
+            name: "T7-builder-01".to_owned(),
+            session: "aaaa1111".to_owned(),
+            role: "builder".to_owned(),
+            ticket: Some("01".to_owned()),
+            worktree: "/w/aaaa1111".to_owned(),
+            life: SessionLife::Resumed.into(),
+            activity: SessionActivity::WaitingOnPermission.into(),
+            quiet: Some(40),
+            running: Some(vec![Running {
+                tool: "Bash".to_owned(),
+                command: Some("team-ci-run agent-team".to_owned()),
+                limit: Some(CallLimit::CiRun),
+                background: true,
+                since: "2026-12-04T10:00:00Z".to_owned(),
+                seconds: 40,
+                subagent: false,
+            }]),
+        }],
+        coordinator: NamedSession {
+            name: "coordinator".to_owned(),
+            session: Some("cccc3333".to_owned()),
+            activity: SessionActivity::Idle.into(),
+            quiet: Some(5),
+            running: None,
+        },
+        assistant: NamedSession {
+            name: "assistant".to_owned(),
+            session: None,
+            activity: Activity::Gone,
+            quiet: None,
+            running: None,
+        },
+    };
+    let value = serde_json::to_value(&answer).expect("serializes");
+    assert_eq!(
+        value,
+        serde_json::json!({
+            "sessions": [{
+                "task": "T7",
+                "name": "T7-builder-01",
+                "session": "aaaa1111",
+                "role": "builder",
+                "ticket": "01",
+                "worktree": "/w/aaaa1111",
+                "life": "resumed",
+                "activity": "waiting-on-permission",
+                "quiet": 40,
+                "running": [{
+                    "tool": "Bash",
+                    "command": "team-ci-run agent-team",
+                    "limit": "ci_run",
+                    "background": true,
+                    "since": "2026-12-04T10:00:00Z",
+                    "seconds": 40,
+                    "subagent": false,
+                }],
+            }],
+            "coordinator": {"name": "coordinator", "session": "cccc3333", "activity": "idle", "quiet": 5, "running": null},
+            "assistant": {"name": "assistant", "session": null, "activity": "gone", "quiet": null, "running": null},
+        })
+    );
+    assert_eq!(
+        serde_json::from_value::<SessionsAnswer>(value).expect("reads back"),
+        answer
+    );
+    for life in SessionLife::ALL {
+        assert_eq!(
+            serde_json::to_value(Life::from(*life)).expect("serializes"),
+            serde_json::json!(life.name())
+        );
+        assert_eq!(SessionLife::from(Life::from(*life)), *life);
+    }
+    for activity in SessionActivity::ALL {
+        assert_eq!(
+            serde_json::to_value(Activity::from(*activity)).expect("serializes"),
+            serde_json::json!(activity.name())
+        );
+        assert_eq!(SessionActivity::from(Activity::from(*activity)), *activity);
+    }
+    assert_eq!(
+        [
+            CallLimit::Interview,
+            CallLimit::CiRun,
+            CallLimit::Gate,
+            CallLimit::CiWait
+        ]
+        .map(|limit| serde_json::to_value(limit).expect("serializes")),
+        [
+            serde_json::json!("interview"),
+            serde_json::json!("ci_run"),
+            serde_json::json!("gate"),
+            serde_json::json!("ci_wait")
+        ]
+    );
+}

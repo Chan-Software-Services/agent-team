@@ -7,7 +7,7 @@ use team_model::ids::TaskId;
 fn report() -> Target {
     Target::ReportShow {
         task: TaskId::new("T12").expect("task"),
-        id: "r-20261202-1".to_owned(),
+        id: "20261202T101500Z-0a1b2c".to_owned(),
     }
 }
 
@@ -18,6 +18,7 @@ fn every_target() -> Vec<Target> {
         Target::Status,
         Target::Sessions,
         report(),
+        Target::Report,
     ]
 }
 
@@ -37,8 +38,9 @@ fn each_verb_has_the_specs_method_and_path() {
             (
                 Verb::ReportShow,
                 Method::Get,
-                "/v1/reports/T12/r-20261202-1"
+                "/v1/reports/T12/20261202T101500Z-0a1b2c"
             ),
+            (Verb::Report, Method::Post, "/v1/reports"),
         ]
         .map(|(verb, method, path)| (verb, method, path.to_owned()))
     );
@@ -69,6 +71,9 @@ fn a_route_under_another_method_or_path_is_none() {
         (Method::Get, "/v1/ledger/append"),
         (Method::Get, "/v2/status"),
         (Method::Get, "/v1/status/"),
+        (Method::Get, "/v1/reports"),
+        (Method::Post, "/v1/reports/"),
+        (Method::Post, "/v1/reports/T12/r-1"),
         (Method::Get, "/v1/reports/T12"),
         (Method::Get, "/v1/reports/T12/"),
         (Method::Get, "/v1/reports/T12/a/b"),

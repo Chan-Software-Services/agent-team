@@ -1,59 +1,62 @@
 #!/usr/bin/env bash
-# Take a worker's message to the task's next step: log its events, then hand the work on; or start
-# a phase's ready tickets' builders, up to its cap, after relaunching its stowed or crashed ticket
-# builders (--fill).
+# Take a worker's report, which teamd has recorded, to the task's next step: log its pending
+# review, then hand the work on; or start a phase's ready tickets' builders, up to its cap, after
+# relaunching its stowed or crashed ticket builders (--fill).
 #
-# Usage: team-next T<n> [--from <session>] [--sent-back <list>] [--relay <id>] [--next <NN>] [--checks <file>]
-#                  [--since <file>] [--template rereview|verify] -- '<the worker's message>'
+# Usage: team-next T<n> --report <id> [--sent-back <list>] [--next <NN>] [--checks <file>]
+#                  [--since <file>] [--template rereview|verify]
 #        team-next T<n> --fill [--next <NN>]
 #        team-next T<n> --ci
-#   --ci         the checks wait of a pass, with no message and no other option (below)
-#   --from       the sender, as team-log --from-message takes it, when the message cannot tell it;
-#                required with a reviewer's verdict when the reviewer App posts agent-review on the
-#                verdict's project (its PR's, else its sender's launch's): the session id of the
-#                latest reviewer launch in that project
-#   --relay      with an ops session's DONE, the Discord id of the message that relayed its answer,
-#                logged as its done's relay, as team-log --from-message takes it
-#   --sent-back  with a DONE findings message, required, the numbers sent back (none for none), logged
-#                as the review's sent_back; with a DONE pass, the numbers that go back before the
+#   --report     the id of the report teamd's notice names, as team report show T<n> <id> reads it
+#   --ci         the checks wait of a pass, with no report and no other option (below)
+#   --sent-back  with a findings verdict report, required, the numbers sent back (none for none),
+#                logged as the review's sent_back; with a pass, the numbers that go back before the
 #                merge, required while it counts a blocking, correctness, security or real-data
 #                finding. A review that counts only plain notes passes and sends nothing back
-#   --next       with a builder's DONE <NN> or --fill, the ticket to launch next (first) instead of
-#                the lowest-numbered ready one; a ticket with a Waits for: line is launched only so
+#   --next       with a builder's ticket-done report or --fill, the ticket to launch next (first)
+#                instead of the lowest-numbered ready one; a ticket with a Waits for: line is
+#                launched only so
 #   --fill       relaunch each running ticket's stowed or crashed builder, then launch the ready
-#                tickets of the phase being built up to its cap, with no message
+#                tickets of the phase being built up to its cap, with no report
 #   --checks     with a review launch, the first review's checks file (the reviewer's checks);
 #                required when the task has no review yet in the PR's project, or none since that
 #                project's latest merged part (a later phase's first review), refused once it has one
 #   --since      with a rereview launch, a file of the coordinator's words, added after the derived
 #                since; refused for the first review and for verify
 #   --template   with a review launch after the first, rereview or verify instead of the rule's
+# A report's kind is named as the hand-off reads it: DONE <NN> (ticket-done), PR (pr), DONE
+# review-ready, DONE merged (merged-base), DONE pass and DONE findings (a verdict), DONE gate, DONE
+# (done), PAUSED, QUESTION, BLOCKED (blocked or allowed-way), NEED (need-toolkit), FAILED and
+# INJECTION; a PAUSED stowed is the answer to a STOW.
 # First every check, each refusal changing nothing (no ledger line, no brief, no launch): the
-# message reads as team-log --from-message --print reads it (its refusal is team-log's, with its
-# exit code), and launch_refusal in bin/lib/ledger.jq, the one guard team-worker checks too, takes
-# a launch of the role the hand-off launches (a builder for a ticket, a findings round, a stow's
-# round or --fill, a reviewer for a review, none for a message that launches nothing): the task is
-# open ("T<n> is closed", "T<n> is not open: the ledger has no opened event for it"), not on
-# Daniel's hold ("T<n> is on Daniel's hold since <since> (<id>): <reason>; only Daniel's word lifts
-# it: ..."), and has no ask to Daniel that nothing settled and no launch went past ("T<n> has an
-# unanswered ask, <id>, since <ts>"; an ask that names tickets, team-ask --tickets', refuses no
-# message and no hand-off but its tickets' builders: such a ticket is held, below, and a verdict's
-# own design pause, design-<head8>, refuses no rerun of that verdict, below); it takes no
-# --past-ask, so a message refused for an ask is
-# logged with team-log --from-message, as the manual says. Before that guard, and for every
-# hand-off below, a task whose plan approval stands withdrawn (plan_approval in bin/lib/ledger.jq)
-# is refused naming it ("T<n>'s plan approval was withdrawn at <ts> in Discord message <id>, so no
-# <hand-off> hand-off; approve the plan again first (step 3 of the manual)").
-# Then it logs, through team-log, each of the message's events that the ledger does not already
-# hold since the sending worker's launch (the session its events name; else the task's latest
-# launch in the PR's project for a PR, and in the sender's launch's project for a QUESTION or an
-# INJECTION, so another repository's launch since does not move it; else, for any other message
-# and for one whose project cannot be told, the task's latest launch of any project): a
-# ticket-done of the same ticket, a done of the same session and report (an ops session's: of the
-# same report_chars, its relay aside), a pr of the same url and head, a review of the same head
-# and verdict, any other event with the same fields;
-# so a rerun never logs one twice. Each line it prints is one step: "logged <event> <key=value>..."
-# or "already logged <event> ...", then the hand-off's.
+# report is read from the ledger's record of it (team report show T<n> <id> --json: its kind, its
+# events as teamd logged them, its pending review and, for a verdict, its target), and an id the
+# ledger does not hold for the task is refused with team's words ("no report <id> is logged in
+# T<n>: teamd logs a report before its notice names it, and a refused report logs nothing"), exit
+# 1. When the events teamd logged for it hold a kind the contract marks inbox, which teamd's append
+# leaves waiting.md behind on, it brings waiting.md up to date (refresh_inbox in bin/lib/team.sh:
+# team-inbox; a failure is one
+# line on stderr, and the run goes on), even on a rerun or a refusal below. Then launch_refusal in
+# bin/lib/ledger.jq, the one guard team-worker checks too, takes a launch of the role the hand-off launches (a builder for a
+# ticket, a findings round, a stow's round or --fill, a reviewer for a review, none for a report
+# that launches nothing): the task is open ("T<n> is closed", "T<n> is not open: the ledger has no
+# opened event for it"), not on Daniel's hold ("T<n> is on Daniel's hold since <since> (<id>):
+# <reason>; only Daniel's word lifts it: ..."), and has no ask to Daniel that nothing settled and
+# no launch went past ("T<n> has an unanswered ask, <id>, since <ts>"; an ask that names tickets,
+# team-ask --tickets', refuses no report and no hand-off but its tickets' builders: such a ticket
+# is held, below, and a verdict's own design pause, design-<head8>, refuses no rerun of that
+# verdict, below); it takes no --past-ask, so a report refused for an ask, whose events teamd has
+# logged already, is run again once the ask is settled, as the manual says. Before that guard, and
+# for every hand-off below, a task whose plan approval stands withdrawn (plan_approval in
+# bin/lib/ledger.jq) is refused naming it ("T<n>'s plan approval was withdrawn at <ts> in Discord
+# message <id>, so no <hand-off> hand-off; approve the plan again first (step 3 of the manual)").
+# Then it prints each of the report's events: one teamd logged (by its report_id) as "already
+# logged <event> <key=value>...", and its pending review, which teamd leaves to the coordinator,
+# logged through team-log with --sent-back's list as its sent_back unless the ledger holds a review
+# of the same head and verdict since the sending reviewer's launch ("logged review ..." or
+# "already logged review ..."); so a rerun never logs one twice. A gate run that re-gates a base
+# merge, run to its end, adds one line on stderr saying the gated delivery brief asks for none.
+# Each line it prints is one step, then the hand-off's.
 # The hand-off of a builder's DONE <NN> <sha>... <line>: refused, before anything is logged, when
 # the task has no plan-approved; when the same ticket-done (its ticket and shas) is logged already
 # and a launch of the kind this hand-off makes follows it, a builder's on a build-<NN> or deliver
@@ -76,11 +79,11 @@
 # (below), at any cap. Each is launched as a builder with the toolkits of the task's latest builder
 # launch in its project (launch_in in bin/lib/ledger.jq: one naming no project counts), else of its
 # latest builder launch. A DONE <NN> with tickets of its phase left is logged and checked the same
-# way, but its hand-off is --fill's at any cap (below), the message's events logged first so that it
-# reads the DONE's ticket as done; from the task worktree with cap 1 and no built ticket, none ready
+# way, but its hand-off is --fill's at any cap (below), run once the report's events are logged, so
+# that it reads the DONE's ticket as done; from the task worktree with cap 1 and no built ticket, none ready
 # is still a refusal, where in a phase whose cap is above 1, while the phase being built has a built
 # ticket, or after a ticket worktree's integration, it is none, since others may run.
-# --fill, with no message, takes the same task checks and needs a plan-approved; it launches the
+# --fill, with no report, takes the same task checks and needs a plan-approved; it launches the
 # ready tickets of the phase being built (the earliest with a ticket not done), as team-tickets
 # T<n> --json reads them (its refusal is its own). A phase's cap is the latest plan-approved's
 # parallel (team-log), its entry for that phase, the last entry for a later phase, and 1 when the
@@ -108,7 +111,7 @@
 # MM are built ... asks for them"), and the ready tickets are launched as below. Once the branch
 # takes them, it asks the lowest-numbered one's builder, "send to T<n>-builder-NN (<id>): T<n> your
 # ticket NN is not on the task branch: merge <branch> at <tip8> into your branch, run your checks
-# again on the merged head and send DONE NN again with that head last", first relaunching it, as a
+# again on the merged head and report ticket-done NN again with that head last in its commits", first relaunching it, as a
 # running ticket's (below), when it was stowed or crashed (one only missing from the session list is
 # asked as it is, since a message wakes a settled session), or, with its worktree not on this
 # machine or no builder launched on it, names the step instead; and launches no ticket in that
@@ -123,10 +126,10 @@
 # tickets' worktrees (below), and ends, exit 1, "phase <p> waits: <why>; the task worktree <worktree>
 # is on that branch, so no ticket of phase <p> is launched there: once it has merged, run team-next
 # T<n> --fill again".
-# A DONE <NN>'s hand-off is that fill, run once the message's events are logged, so it brings a
+# A DONE <NN>'s hand-off is that fill, run once the report's events are logged, so it brings a
 # task branch to its base, launches and is refused as the fill does, with the DONE's ticket-done read
 # as logged: its ticket is done, or built while its project's task branch is held (a rerun of the
-# message ends the same, "already logged ...", exit 1, when the fill refuses).
+# report ends the same, "already logged ...", exit 1, when the fill refuses).
 # With a cap above 1, each ready ticket is launched in number order while fewer than the cap run, one
 # with no Touches: line only when none runs and nothing beside it once it does: team-open --task
 # T<n> --ticket NN (a ticket worktree, which a rerun reuses),
@@ -174,18 +177,18 @@
 # (default 60, a whole number, else exit 2) and, still held then, exit 75 "another team-next is
 # integrating a ticket of T<n> (<lock>); run this again". Its checks, in order, change nothing: the
 # ticket worktree is on this machine and on its ticket branch (else exit 1); it has no change to a
-# tracked file and no untracked file git does not ignore; the message's last sha is its HEAD, and
+# tracked file and no untracked file git does not ignore; the report's last commit is its HEAD, and
 # every sha is a commit that HEAD holds (else exit 1); that HEAD holds the task branch's tip; the
 # task worktree is on the task branch with no change to a tracked file (else exit 1). The second,
 # third and fourth print instead the line to send, exit 0: "send to T<n>-builder-NN (<id>): T<n>
-# your worktree has uncommitted changes (<files>): ...", "... your DONE NN must list the head you
+# your worktree has uncommitted changes (<files>): ...", "... your ticket-done NN must list the head you
 # tested last, the HEAD of your worktree, <head8>; ...", "... the task branch moved: merge <task
 # branch> at <tip8> into your branch, ...". Then the task branch fast-forwards to that head in the
 # task worktree, "integrated ticket NN: <task branch> <old8>..<new8> in <task worktree>" ("already
 # integrated ..." when it is there, or when the tip holds it, as after a run that ended past its
 # fast-forward with another ticket landed on top since, the fourth check then passing); the
 # ticket's file and its build notes NN.md and NN-* are copied back from the ticket worktree's task
-# directory into the task worktree's, "copied back <path>" each; the message's events are logged,
+# directory into the task worktree's, "copied back <path>" each; the report's events are logged,
 # the ticket-done with head, the head the ticket landed as (the task branch's new tip but on such a
 # rerun); and the ticket worktree is returned (below). While the task branch takes none of the
 # ticket's phase (as --fill says above), only the first three checks run and the events are logged,
@@ -228,8 +231,8 @@
 # since its phase merged at <ts>", "so its first reviewer needs --checks <file>, ..."), the
 # PR's url and head (a PR, which on a gated project team-brief briefs as a review of that PR) or
 # the reported head (review-ready; no pr); after one, it is
-# rereview, or verify when the latest review sent findings back and reviewed the head this message
-# reports (a round that only edited the PR body), --template choosing instead, and a DONE merged
+# rereview, or verify when the latest review sent findings back and reviewed the head this report
+# gives (a round that only edited the PR body), --template choosing instead, and a DONE merged
 # always a rereview; it is named
 # rereview-<k>, the lowest k from 2 whose brief no launch read, and takes the PR's url and head (a
 # PR) or the reported head (review-ready), the rest derived by team-brief (a DONE merged's head
@@ -245,8 +248,8 @@
 # blocking, correctness, security or real-data finding with no --sent-back list of the numbers
 # that go back (before the merge, so it prints no merge line), and a pass whose PR head on
 # GitHub is not the reviewed head, naming both (exit 75 when GitHub cannot be read); on a project
-# whose agent-review the reviewer App posts, a verdict whose --from is not the session id of the
-# latest reviewer launch in the verdict's project (team-log's refusal, naming it). The verdict's
+# whose agent-review the reviewer App posts, a verdict whose session is not the latest reviewer
+# launch's in the verdict's project (teamd's refusal, naming it). The verdict's
 # project is its sender's launch's: its PR is that project's latest (team-state T<n> --json
 # --project <it>; the task's latest when the launch names none), and the holder of its work that
 # project's latest builder launch in the task's own worktree (one naming no ticket, so never a
@@ -263,7 +266,7 @@
 # Then, before the hand-off line, a review with notes to queue (queued_notes in bin/lib/ledger.jq:
 # its change and before notes not sent back) has them recorded, on every run of its verdict:
 # team-next runs team-queue notes T<n> <project> <ts> <file>, with the verdict's project, the
-# review's ts as the ledger holds it and, made absolute, a DONE findings message's findings file (a
+# review's ts as the ledger holds it and, made absolute, a DONE findings report's target (a
 # relative one from the reviewer's worktree), or, for a DONE pass, review.md in the holder's task
 # directory, which holds every round's findings, else the newest rereview*.md there, or - with
 # none, and prints its lines; team-queue notes records one review's notes once. When it
@@ -281,7 +284,7 @@
 # For a pass with no PR (a review-ready, a gated or Disclosure task's, or a later phase's whose
 # earlier PR GitHub says is merged), the message telling the holder to go on with its delivery.
 # For findings, or a pass that sent some back (which team-log logs as findings): the message for
-# the holder under the mark (its name, the findings sent back and the findings file the message names,
+# the holder under the mark (its name, the findings sent back and the findings file the report names,
 # for a pass the newest of review.md and rereview*.md in the holder's task directory, as
 # team-brief derives a round's, and that each is fixed as narrowly as it asks, a fix reaching
 # shapes it does not name a T<n> QUESTION first, and on a PR, whether or not GitHub can be read,
@@ -482,15 +485,15 @@
 # are logged, then team-worker launches it, and the last line is "launched T<n>-<role> <session
 # id>". A launch that fails is finished by running the same command again, which logs nothing
 # twice.
-# Any other message is logged, and the last line says it has no hand-off: an ops session's DONE
-# among them, whatever its first word, which team-log logs as its length and never its text, as
-# it does the ops session's QUESTION.
+# Any other report is logged, and the last line says it has no hand-off: an ops session's done
+# among them, which teamd logs as its length and never its text, as it does the ops session's
+# question.
 # It never posts to Discord but through the design pause's one team-ask, and never sends a message,
 # merges, approves a plan or answers a question;
 # its writes to GitHub are the reviewer App's check at a verdict and --ci's reruns.
 # Refused, exit 1, before it reads or changes anything: a worker session (an AGENT_TEAM_ROLE but
 # coordinator; worker_refusal in bin/lib/team.sh), in every form; --help still answers. Refused
-# the same way, before any message is read or any event logged: a context mark that is missing or
+# the same way, before any report is read or any event logged: a context mark that is missing or
 # malformed (bin/lib/context-mark.sh's line), which every run reads once at its start.
 # Exit codes: 0 done, 1 refused, 2 a malformed command line; when a script it runs fails, that
 # script's own code, 75 (try again later) among them; --ci's ends as its table says.
@@ -501,14 +504,14 @@ source "$TEAM_LIB/context-mark.sh"
 why=$(worker_refusal "" "runs no team-next") && die "$why"
 
 bin=$(dirname "$TEAM_LIB")
-usage="usage: team-next T<n> [--from <session>] [--sent-back <list>] [--relay <id>] [--next <NN>] [--checks <file>] [--since <file>] [--template rereview|verify] -- '<the worker's message>' | team-next T<n> --fill [--next <NN>] | team-next T<n> --ci"
+usage="usage: team-next T<n> --report <id> [--sent-back <list>] [--next <NN>] [--checks <file>] [--since <file>] [--template rereview|verify] | team-next T<n> --fill [--next <NN>] | team-next T<n> --ci"
 
 [[ $# -ge 1 && $1 =~ ^T[0-9]+$ ]] || usage_error "$usage"
 task=$1
 shift
-log_opts=() from='' next='' checks='' since='' template_opt='' fill='' ci=''
+report_id='' sent_back='' next='' checks='' since='' template_opt='' fill='' ci=''
 declare -A given=()
-while (($#)) && [[ $1 != -- ]]; do
+while (($#)); do
   case $1 in
     --fill)
       [[ -z $fill ]] || usage_error "--fill is given twice"
@@ -520,18 +523,19 @@ while (($#)) && [[ $1 != -- ]]; do
       given[$1]=1 ci=1
       shift
       ;;
-    --from | --sent-back | --relay | --next | --checks | --since | --template)
+    --report | --sent-back | --next | --checks | --since | --template)
       [[ -z ${given[$1]:-} ]] || usage_error "$1 is given twice"
       [[ $# -ge 2 && -n $2 ]] || usage_error "$1 needs a value"
       given[$1]=1
       case $1 in
+        --report)
+          [[ $2 =~ ^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{6}$ ]] || usage_error "--report takes a report's id, as teamd's notice names it, got '$2'"
+          report_id=$2
+          ;;
+        --sent-back) sent_back=$2 ;;
         --next)
           [[ $2 =~ ^[0-9]{2}$ ]] || usage_error "--next takes a two-digit ticket number, got '$2'"
           next=$2
-          ;;
-        --relay)
-          [[ $2 =~ ^[1-9][0-9]{0,18}$ ]] || usage_error "--relay takes the Discord id of the relay's message, got '$2'"
-          log_opts+=("$1" "$2")
           ;;
         --checks) checks=$2 ;;
         --since) since=$2 ;;
@@ -539,36 +543,25 @@ while (($#)) && [[ $1 != -- ]]; do
           [[ $2 == rereview || $2 == verify ]] || usage_error "--template takes rereview or verify, got '$2'"
           template_opt=$2
           ;;
-        --from)
-          from=$2
-          log_opts+=("$1" "$2")
-          ;;
-        *) log_opts+=("$1" "$2") ;;
       esac
       shift 2
       ;;
     -*) usage_error "unknown option '$1'; $usage" ;;
-    *) usage_error "missing '--' before the worker's message; $usage" ;;
+    *) usage_error "unexpected argument '$1'; $usage" ;;
   esac
 done
 if [[ -n $ci ]]; then
-  (($# == 0 && ${#given[@]} == 1)) && [[ -z $fill ]] ||
-    usage_error "--ci takes no message and no other option: team-next T<n> --ci"
-  message=''
+  ((${#given[@]} == 1)) && [[ -z $fill ]] ||
+    usage_error "--ci takes no other option: team-next T<n> --ci"
 elif [[ -n $fill ]]; then
-  [[ $# -eq 0 ]] || usage_error "--fill takes no message; $usage"
   for opt in "${!given[@]}"; do
     [[ $opt == --next ]] || usage_error "--fill takes only --next, not $opt; $usage"
   done
-  message=''
 else
-  [[ ${1:-} == -- ]] || usage_error "missing '--' before the worker's message; $usage"
-  shift
-  message="$*"
-  [[ -n ${message//[[:space:]]/} ]] || usage_error "missing the worker's message; $usage"
+  [[ -n $report_id ]] || usage_error "missing --report <id>, the report teamd's notice names; $usage"
 fi
 
-# The context mark the fix round routes by (read_state), read before any message is read or any
+# The context mark the fix round routes by (read_state), read before any report is read or any
 # event logged, so a rerun after a fix to the file logs nothing twice.
 mark=$(context_mark) || exit 1
 
@@ -665,7 +658,7 @@ read_state() {
 # brief's step 1 does, since team-catch-up may have moved it; else the STOW to send it, after
 # recovering it when gone.
 round_line() {
-  local stow="$task STOW; its PAUSED stowed goes to team-next, which launches the round" ff=''
+  local stow="$task STOW; its paused stowed report goes to team-next --report, which launches the round" ff=''
   [[ $pr == null || -z $pr ]] ||
     ff="; before you start, bring the branch to the PR's head with \`git fetch origin && git merge --ff-only origin/${pr_branch:-<its branch>}\`, and send $task BLOCKED <git's reason> if it fails"
   case $holds in
@@ -1061,15 +1054,32 @@ if [[ -n $ci ]]; then
   done
 fi
 
-# The message's events, as team-log reads them, nothing logged yet: one compact object a line,
-# joined into one array; --fill has none.
-parsed='[]'
+# The report's events, as the ledger's record of it gives them (team report show T<n> <id> --json),
+# each with the report's id as teamd's append logged it, less the report_kind and report_session
+# beside it, then its pending ones, which teamd leaves to the coordinator, nothing logged yet: a
+# verdict's review, naming the report as its report, with --sent-back's list as sent_back (none the empty list, a JSON list or a
+# comma list), typed as team-log types it (review_sent_back in bin/lib/ledger.jq). The report's kind,
+# target and session come with it; --fill and --ci have none.
+parsed='[]' report_kind='' report='null'
 if [[ -z $fill ]]; then
-  printed=$(sibling team-log "$task" --from-message "$message" "${log_opts[@]}" --print) || exit
-  parsed_lines=()
-  while IFS= read -r line; do [[ -z $line ]] || parsed_lines+=("$line"); done <<<"$printed"
-  printf -v parsed '%s,' "${parsed_lines[@]}"
-  parsed="[${parsed%,}]"
+  report=$(sibling team report show "$task" "$report_id" --json) || exit
+  json_vars report_kind=.kind <<<"$report"
+  # teamd's append runs no team-inbox, so an inbox kind it logged reaches waiting.md from here.
+  if jq -e --slurpfile contract "$TEAM_LIB/ledger-contract.json" \
+    'any(.events[]; $contract[0].kinds[.event].inbox == true)' <<<"$report" >/dev/null; then
+    refresh_inbox
+  fi
+  if [[ -n $sent_back ]] && ! jq -e 'any(.pending[]; .event == "review")' <<<"$report" >/dev/null; then
+    usage_error "--sent-back is taken only with a reviewer's verdict report, not a $report_kind report"
+  fi
+  parsed=$(jq -L "$TEAM_LIB" -c --arg id "$report_id" --arg sent_back "$sent_back" 'include "ledger";
+    ($sent_back | if . == "" then null elif . == "none" then [] elif startswith("[") then fromjson
+      else [splits(",") | gsub("^\\s+|\\s+$"; "") | tonumber? // .] end) as $back
+    | [(.events[] | del(.report_kind, .report_session) | . + {report_id: $id}),
+       (.pending[] | if .event == "review" then .report = $id else . end
+         | if .event == "review" and $back != null then .sent_back = $back else . end
+         | canonical_event | review_sent_back)]' <<<"$report") ||
+    usage_error "--sent-back takes none, a JSON list or a comma list of finding numbers, got '$sent_back'"
 fi
 
 # pr_url_project <url>: the project of the task's open worktree whose repo holds the PR <url>, or
@@ -1090,58 +1100,46 @@ pr_url_project() {
   if [[ -n $found ]]; then echo "$found"; fi
 }
 
-# The project of the PR a PR message names (pr_url_project), or nothing: the review hand-off's
+# The project of the PR a PR report names (pr_url_project), or nothing: the review hand-off's
 # project.
-message_pr_url=$(jq -r 'map(select(.event == "pr")) | first | .url // empty' <<<"$parsed")
-message_pr_project=''
-if [[ -n $message_pr_url ]]; then message_pr_project=$(pr_url_project "$message_pr_url") || exit 1; fi
-# The project a message whose events name no session anchors its rerun on (held_prog below): a
-# PR's, the PR's project; a QUESTION's or an INJECTION's, its sender's launch's, as team-log read
-# its sender (message_sender in bin/lib/messages.jq: --from's launch, else the only launch with
-# no report since); nothing for any other, or when it cannot be told.
-anchor_project=$message_pr_project
-if [[ -z $anchor_project ]] && jq -e 'any(.[]; .event | IN("question", "injection"))' <<<"$parsed" >/dev/null; then
-  anchor_project=$(jq -L "$TEAM_LIB" -r --arg task "$task" --arg from "$from" \
-    'include "messages"; include "ledger"; message_sender($task; .; $from; null) | .sender.project // empty' <<<"$events") || exit 1
-fi
+report_pr_url=$(jq -r 'map(select(.event == "pr")) | first | .url // empty' <<<"$parsed")
+report_pr_project=''
+if [[ -n $report_pr_url ]]; then report_pr_project=$(pr_url_project "$report_pr_url") || exit 1; fi
 
-# same($p): whether the event is the parsed event $p, as a rerun finds it logged; a logged line's v
-# and prev, which teamd's append adds, are no part of the event.
+# same($p): whether the event is the parsed event $p, as the ledger holds it: one teamd appended
+# for a report, by its report_id; else (a pending one, which team-log logs) by its kind's keys. A
+# logged line's ts, v and prev, which the append adds, and a report line's report_kind and
+# report_session, which teamd adds beside its report_id, are no part of the event.
 same_def='def same($p): .event == $p.event and
-  if $p.event == "ticket-done" then .ticket == $p.ticket
-  elif $p.event == "done" then .session == $p.session and .role == $p.role and .report == $p.report
-    and .report_chars == $p.report_chars
-  elif $p.event == "pr" then .url == $p.url and same_head(.head; $p.head)
+  if $p.report_id then .report_id == $p.report_id and del(.ts, .v, .prev, .report_kind, .report_session) == ($p | del(.ts))
   elif $p.event == "review" then .verdict == $p.verdict and same_head(.head; $p.head)
   else del(.ts, .v, .prev) == ($p | del(.ts)) end;'
 
-# In one jq run over the task's events and the message's:
-# - kind: the message's kind as the hand-off reads it, for what is printed. A PAUSED stowed is the
-#   answer to a STOW: its paused event's cause is stow (park_cause in bin/lib/ledger.jq: the word
-#   stowed, alone or followed by more, "stowed, handoff.md written").
+# In one jq run over the task's events and the report's:
+# - kind: the report's kind as the hand-off reads it, for what is printed: DONE <NN> (ticket-done),
+#   PR (pr), DONE review-ready, DONE merged, DONE pass and DONE findings (a verdict, by the verdict
+#   it reports), DONE gate, DONE (done), PAUSED, QUESTION, BLOCKED (blocked or allowed-way), NEED,
+#   FAILED and INJECTION. A PAUSED stowed is the answer to a STOW: its paused event's cause is stow
+#   (park_cause in bin/lib/ledger.jq: why's word stowed, alone or followed by more).
 # - back: the findings a pass counts that go back before the merge, as text, or nothing.
-# - held: which of the message's events the ledger holds since the sender's launch, each as
-#   {event, at}, at the index of the event that holds it, or null; anchor is the sender's launch's
-#   index. A message that names no session anchors on the task's latest launch in $anchor_project
-#   (launch_in in bin/lib/ledger.jq), so another repository's launch since does not log its event
-#   again. With $anchor_project "", it anchors on the task's latest launch of any project.
+# - held: which of the report's events the ledger holds, each as {event, at}, at the index of the
+#   event that holds it, or null: one teamd appended anywhere in the task's events, by its
+#   report_id, and a pending one since the sender's launch, whose index is anchor (-1 with none).
 # - briefs: the briefs the task's launches read, one name a line (brief_launched).
 # - sender_wt, launch_project, sender_ticket, sender_session: the worktree, as a local path, the
 #   project, the ticket (a ticket worktree's builder's) and the session of the launch of the session
-#   the parsed done or paused names (a paused's as team-log names the sender; a launch of null's
-#   when it names none).
-# - review: the message's review, or null.
+#   the report's done or paused names (a launch of null's when it names none).
+# - review: the report's pending review, or null.
 launch_def='def sender_launch: ($parsed | map(select(.event == "done" or .event == "paused")) | first | .session | tostring) as $session
   | map(select(.event == "launch" and .session == $session)) | last
   | . + {worktree: (.worktree | local_path($home))};'
 held_prog="$same_def"' . as $events
   | ([$parsed[] | .session | strings] | first) as $session
-  | ([to_entries[] | select(.value.event == "launch"
-      and if $session == null then .value | launch_in($anchor_project) else .value.session == $session end) | .key]
-    | last // -1) as $anchor
+  | ([to_entries[] | select(.value.event == "launch" and .value.session == $session) | .key] | last // -1) as $anchor
   | {anchor: $anchor,
      events: [$parsed[] | . as $p
-       | {event: $p, at: ([range($anchor + 1; $events | length) | select($events[.] | same($p))] | first)}]}'
+       | {event: $p, at: ([range(if $p.report_id then 0 else $anchor + 1 end; $events | length)
+           | select($events[.] | same($p))] | first)}]}'
 kind='' back='' held='' briefs='' sender_wt='' launch_project=''
 # The index just past $project's latest merged part (a merged with phases left: a phase's PR
 # merged and the next phase still to build), 0 with none: the reviews from there on are this
@@ -1151,14 +1149,11 @@ kind='' back='' held='' briefs='' sender_wt='' launch_project=''
 phase_def='def phase_start($project): ([to_entries[] | select(.value.event == "merged" and (.value.phases_left | type) == "array"
     and .value.phases_left != [] and (.value.project // $project) == $project) | .key + 1] | last) // 0;'
 sender_ticket='' sender_session='' review=''
-json_vars --ledger kind='$message | gsub("^\\s+"; "") | [splits("\\s+")] | .[1:3]
-  | (.[1] // "") as $sub
-  | if .[0] == "DONE" and any($parsed[]; .event == "done" and .role == "ops") then "DONE"
-    elif .[0] == "DONE" and ($sub | test("^[0-9]{2}$")) then "DONE <NN>"
-    elif .[0] == "DONE" and ($sub | IN("review-ready", "merged", "pass", "findings", "gate")) then join(" ")
-    else .[0] end
-  | if . == "PAUSED" and any($parsed[]; .event == "paused" and park_cause == "stow")
-    then "PAUSED stowed" else tostring end' \
+json_vars --ledger kind='$parsed as $p | {"ticket-done": "DONE <NN>", pr: "PR", "review-ready": "DONE review-ready",
+      "merged-base": "DONE merged", verdict: "DONE \($report.pending[0].verdict)", gate: "DONE gate", done: "DONE",
+      paused: "PAUSED", question: "QUESTION", blocked: "BLOCKED", "allowed-way": "BLOCKED",
+      "need-toolkit": "NEED", failed: "FAILED", injection: "INJECTION"}[$report.kind // ""] // ""
+  | if . == "PAUSED" and any($p[]; .event == "paused" and park_cause == "stow") then "PAUSED stowed" else . end' \
   back='$parsed | map(select(.event == "review")) | first | select((.sent_back // []) == [])
     | [(.findings // {}) as $f | serious_kinds[] | select(($f[.] // 0) > 0) | {kind: ., n: $f[.]}]
     | select(. != []) | (map(.n) | add) as $total
@@ -1170,7 +1165,7 @@ json_vars --ledger kind='$message | gsub("^\\s+"; "") | [splits("\\s+")] | .[1:3
   launch_project="$launch_def sender_launch | .project // empty" \
   sender_ticket="$launch_def sender_launch | .ticket // empty" sender_session="$launch_def sender_launch | .session // empty" \
   review='$parsed | map(select(.event == "review")) | first | tojson' \
-  -- --arg message "$message" --argjson parsed "$parsed" --arg anchor_project "$anchor_project" <<<"$events"
+  -- --argjson report "$report" --argjson parsed "$parsed" <<<"$events"
 
 # Whether a launch of the task read brief-<name>: brief_launched <name>
 brief_launched() {
@@ -1184,15 +1179,15 @@ case $kind in
   *) handoff=none ;;
 esac
 [[ -z $fill ]] || handoff=fill
-[[ -z $next || $handoff == ticket || $handoff == fill ]] || usage_error "--next is taken only with a builder's DONE <NN> message, not $kind"
+[[ -z $next || $handoff == ticket || $handoff == fill ]] || usage_error "--next is taken only with a builder's ticket-done report, not a $report_kind report"
 for opt in --checks --since --template; do
   [[ -z ${given[$opt]:-} || $handoff == review ]] ||
-    usage_error "$opt is taken only with a builder's PR, DONE review-ready or DONE merged message, not $kind"
+    usage_error "$opt is taken only with a builder's pr, review-ready or merged-base report, not a $report_kind report"
 done
 [[ $kind != "DONE findings" || -n ${given[--sent-back]:-} ]] ||
-  die "a DONE findings needs --sent-back <list>, the numbers that go back to the builder (none for no fix round)"
+  die "a findings verdict needs --sent-back <list>, the numbers that go back to the builder (none for no fix round)"
 
-# The task takes a launch of the role the hand-off launches, or with none a message, by the one
+# The task takes a launch of the role the hand-off launches, or with none a report, by the one
 # guard team-worker checks (launch_refusal): open, not on Daniel's hold, no ask open.
 case $handoff in
   ticket | round | fill) launch_role=builder ;;
@@ -1223,35 +1218,45 @@ json_vars --ledger refusal='[lifecycle.asks[] | select(.id == $design and (.pass
 [[ -z $refusal ]] || die "$refusal"
 # A pass that counts a finding which goes back before the merge (a blocking, correctness, security
 # or real-data one) takes --sent-back with them, never a merge. One that counts only plain notes
-# sends nothing back: team-log refuses a --sent-back list on it, before anything is logged.
+# sends nothing back: team-log refuses a sent_back naming any number on it, logging no review.
 if [[ $kind == "DONE pass" ]]; then
   [[ -z $back ]] ||
     die "the pass counts $back to the builder before the merge (step 5), so there is no merge yet: run it again with --sent-back <their numbers>, and the round goes as a DONE findings' does, through the holder or builder-round"
 fi
 
-# log_events: logs each event the ledger does not hold yet through team-log, printing one line each,
+# log_events: prints each of the report's events, logging through team-log each pending one the
+# ledger does not hold yet (one teamd appended it always holds, and one it does not is refused),
 # then returns the done tickets' worktrees (return_done_tickets); a second call does nothing.
-# Each event is read as its kind, whether it is held, its count of fields and its key=value
-# fields, NUL-separated, in one jq run.
+# Each event is read as its kind, whether it is held (held, missing or nothing), its count of
+# fields and its key=value fields, NUL-separated, in one jq run. A reviewer's done from a report
+# shows no review or target: its review is the next line's.
 events_logged=''
 log_events() {
   local records i n name fields
   [[ -z $events_logged ]] || return 0
   events_logged=1
-  mapfile -d '' -t records < <(jq -j '.events[] | [.event.event, (if .at != null then "held" else "" end),
-    (.event | del(.ts, .task, .event) | to_entries | length | tostring),
-    (.event | del(.ts, .task, .event) | to_entries[] | "\(.key)=\(.value | if type == "string" then . else tojson end)")][]
+  mapfile -d '' -t records < <(jq -j 'def shown: if .report_id then del(.review, .target) else . end | del(.ts, .task, .event, .report_id);
+    .events[] | [.event.event,
+    (if .at != null then "held" elif .event.report_id then "missing" else "" end),
+    (.event | shown | to_entries | length | tostring),
+    (.event | shown | to_entries[] | "\(.key)=\(.value | if type == "string" then . else tojson end)")][]
     | . + "\u0000"' <<<"$held")
   for ((i = 0; i < ${#records[@]}; i += 3 + n)); do
     name=${records[i]} n=${records[i + 2]}
     fields=("${records[@]:i+3:n}")
-    if [[ -n ${records[i + 1]} ]]; then
+    if [[ ${records[i + 1]} == held ]]; then
       echo "already logged $name ${fields[*]}"
+    elif [[ ${records[i + 1]} == missing ]]; then
+      die "teamd recorded report $report_id, but $task's ledger holds no $name of it: ${fields[*]}"
     else
       sibling team-log "$task" "$name" "${fields[@]}" || exit
       echo "logged $name ${fields[*]}"
     fi
   done
+  # A gate run that re-gates a base merge, run to its end, is one the gated delivery brief asks
+  # for none of: logged all the same, with one line on stderr saying so, as team-log says it.
+  jq -r --arg task "$task" '.events[].event | select(.event == "gate-run" and .cause == "base-merge" and .outcome != "aborted")
+    | "team-next: \($task) gate run \(.run) re-gates a base merge, which the gated delivery brief asks no gate run for: a merge of the base is re-reviewed and checked by CI"' <<<"$held" >&2
   return_done_tickets
 }
 
@@ -1672,7 +1677,7 @@ built_lines() {
   else
     tip=$(git -C "$wt" rev-parse -q --verify "refs/heads/$branch") ||
       die "the task branch $branch is not in $wt, so ticket $n's builder is not asked to merge it"
-    echo "send to $task-builder-$n ($session): $task your ticket $n is not on the task branch: merge $branch at ${tip:0:8} into your branch, run your checks again on the merged head and send DONE $n again with that head last"
+    echo "send to $task-builder-$n ($session): $task your ticket $n is not on the task branch: merge $branch at ${tip:0:8} into your branch, run your checks again on the merged head and report ticket-done $n again with that head last in its commits"
     asked=1
   fi
   if (($# == 1)); then
@@ -1870,16 +1875,16 @@ holder_findings_file() {
   if [[ -n $newest ]]; then echo "${1:+$worktree/}$dir/$newest"; fi
 }
 
-# round_findings_file [absolute]: the findings file the verdict's round reads: a DONE findings
-# message's, as it writes it, else holder_findings_file's; with absolute as a whole path, a
-# message's relative one being the reviewer's, from its worktree; nothing with none.
+# round_findings_file [absolute]: the findings file the verdict's round reads: a findings verdict
+# report's target, as it writes it, else holder_findings_file's; with absolute as a whole path, a
+# report's relative one being the reviewer's, from its worktree; nothing with none.
 round_findings_file() {
   local file
   if [[ $kind != "DONE findings" ]]; then
     holder_findings_file "$@"
     return
   fi
-  file=$(jq -rn --arg m "$message" '$m | gsub("^\\s+"; "") | [splits("\\s+")] | .[3]')
+  file=$(jq -r '.target // empty' <<<"$report")
   if (($#)); then
     case $file in
       /*) ;;
@@ -1897,7 +1902,7 @@ record_notes() {
   local at file out rc said
   at=$(task_event_array "$task" | ledger_jq '. as $all | ('"$held_prog"')
     | .events[] | select(.event.event == "review") | $all[.at] | select([queued_notes] != []) | .ts' \
-    -r --argjson parsed "$parsed" --arg anchor_project "$anchor_project") || exit 1
+    -r --argjson parsed "$parsed") || exit 1
   [[ -n $at ]] || return 0
   file=$(round_findings_file absolute)
   # A pass's notes are of every round, which review.md holds; a rereview*.md holds its own alone.
@@ -1938,7 +1943,7 @@ findings_look() {
       jq -c --argjson own "$own" '.failures = $own' <<<"$looked" | ci_report "$report" "$pr_url" "$look_head" true
       echo "report $report"
       fields=("url=$pr_url" "head=$look_head" outcome=failed look=true "failed=$(jq -c 'map({name, class, kind, link, step})' <<<"$own")")
-      # A rerun of the same message logs the look once: a ci look of this head after the review
+      # A rerun of the same report logs the look once: a ci look of this head after the review
       # the ledger already held.
       logged=$(jq -r --argjson held "$held" --arg url "${pr_url%/}" --arg head "$look_head" '
         ([$held.events[] | select(.event.event == "review") | .at] | first) as $at
@@ -2165,24 +2170,23 @@ if [[ $handoff == review ]]; then
   # The hand-off's project: for a PR, the open worktree's whose repo holds it (pr_url_project);
   # else the sending builder's launch's.
   if [[ $kind == PR ]]; then
-    project=$message_pr_project
+    project=$report_pr_project
     [[ -n $project ]] || die "$url is in no repo of $task's open worktrees"
   else
     project=$launch_project
     [[ -n $project ]] || die "the sending builder's launch names no project, so its review has none"
   fi
 
-  # When the key event is logged already and a reviewer's launch in the hand-off's project
-  # (launch_in in bin/lib/ledger.jq) follows it with no review made in that project since
-  # (project_reviews; a review since means the message is a later round's, the same PR head after
-  # a round that only edited its body), that launch: another repository's launch or review is
-  # none of this hand-off's.
+  # When the key event, or one logged with the same fields under another report's id (the same
+  # report sent again), is followed by a reviewer's launch in the hand-off's project (launch_in in
+  # bin/lib/ledger.jq) with no review made in that project since (project_reviews; a review since
+  # means the report is a later round's, the same PR head after a round that only edited its
+  # body), that launch: another repository's launch or review is none of this hand-off's.
   after=''
-  json_vars --ledger after="$same_def"' . as $events | ($parsed | map(select(.event == $k)) | first) as $key
-    | ([to_entries[] | select(.value | same($key)) | .key] | last) as $at
-    | if $at == null then null
-      elif any(project_reviews($project)[]; . > $at) then null
-      else first($events[$at + 1:][] | select(.event == "launch" and .role == "reviewer" and launch_in($project))) // null end
+  json_vars --ledger after='. as $events | ($parsed | map(select(.event == $k)) | first) as $key
+    | first(to_entries[] | select(.value | del(.ts, .v, .prev, .report_id, .report_kind, .report_session) == ($key | del(.ts, .report_id))) | .key
+      | . as $at | select(any($events | project_reviews($project)[]; . > $at) | not)
+      | first($events[$at + 1:][] | select(.event == "launch" and .role == "reviewer" and launch_in($project)))) // null
     | select(. != null) | "\($task)-\(.role) \(.session) was launched at \(.ts) after its \($key.event)"' \
     -- --argjson parsed "$parsed" --arg k "$key_event" --arg task "$task" --arg project "$project" <<<"$events"
   [[ -z $after ]] || die "$kind is already handed off: $after"
@@ -2269,7 +2273,7 @@ json_vars ticket='$reported.ticket | tostring' commits='[$reported.commits[]? | 
   --arg task "$task" <<<"$events"
 [[ -z $after || -n $sender_ticket ]] || die "ticket $ticket is already handed off: $after after its ticket-done"
 [[ -z $sender_ticket || $sender_ticket == "$ticket" ]] ||
-  die "$task-builder-$sender_ticket ($sender_session) is ticket $sender_ticket's builder, so its DONE $ticket is not integrated"
+  die "$task-builder-$sender_ticket ($sender_session) is ticket $sender_ticket's builder, so its ticket-done $ticket is not integrated"
 
 tickets=$(task_tickets) || exit
 
@@ -2379,12 +2383,13 @@ integrate() {
   # The ledger as it is under the lock, so a DONE integrated meanwhile is a rerun here.
   events=$(task_event_array "$task")
   tickets=$(task_tickets) || exit
-  held=$(ledger_jq "$held_prog" -c --argjson parsed "$parsed" --arg anchor_project "" <<<"$events")
+  held=$(ledger_jq "$held_prog" -c --argjson parsed "$parsed" <<<"$events")
   own_phase=$(jq -r --arg t "$ticket" 'map(select(.ticket == $t)) | first | .phase // 1' <<<"$tickets")
   busy=$(phase_busy "$launch_project" "$own_phase" "$tickets") || exit
   is_built=$(ledger_jq 'built_tickets($home) | any(.[]; . == $t)' -r --arg t "$ticket" <<<"$events")
   if [[ $is_built == true ]] ||
-    ! jq -e 'any(.events[]; .event.event == "ticket-done" and .at != null)' <<<"$held" >/dev/null; then
+    ! jq -e --argjson e "$events" 'any(.events[] | select(.event.event == "ticket-done" and .at != null);
+      .event.ticket as $t | any($e[.at:][]; .event == "ticket-done" and .ticket == $t and .head != null))' <<<"$held" >/dev/null; then
     ticket_line=$(ledger_jq '[open_worktrees(.[]; $home) | select(.project == $p and (.ticket == $t or .ticket == null))]
       | [(map(select(.ticket == $t)) | last), (map(select(.ticket == null)) | last)]
       | map(if . == null then "", "" else .worktree, .branch end) | .[]' \
@@ -2402,14 +2407,14 @@ integrate() {
     # 2. Nothing in it is uncommitted.
     dirty=$(changed_files "$tw" untracked)
     if [[ -n $dirty ]]; then
-      echo "send to $name: $task your worktree has uncommitted changes ($dirty): commit or remove them, run your checks again and send DONE $ticket again with your head last"
+      echo "send to $name: $task your worktree has uncommitted changes ($dirty): commit or remove them, run your checks again and report ticket-done $ticket again with your head last in its commits"
       exit 0
     fi
     # 3. The last sha is its HEAD, and it holds every sha.
     head=$(git -C "$tw" rev-parse HEAD)
     last=$(grep . <<<"$commits" | tail -n 1)
     if [[ $(git -C "$tw" rev-parse -q --verify "$last^{commit}" 2>/dev/null) != "$head" ]]; then
-      echo "send to $name: $task your DONE $ticket must list the head you tested last, the HEAD of your worktree, ${head:0:8}; run your checks on it and send DONE $ticket again"
+      echo "send to $name: $task your ticket-done $ticket must list the head you tested last, the HEAD of your worktree, ${head:0:8}; run your checks on it and report ticket-done $ticket again"
       exit 0
     fi
     shas_held "$tw"
@@ -2430,7 +2435,7 @@ land() {
   landed=''
   [[ $tip == "$head" ]] || ! git -C "$tw" merge-base --is-ancestor HEAD "$tip" || landed=1
   if [[ -z $landed ]] && ! git -C "$tw" merge-base --is-ancestor "$tip" HEAD; then
-    echo "send to $name: $task the task branch moved: merge $task_branch at ${tip:0:8} into your branch, run your checks again on the merged head and send DONE $ticket again with that head last"
+    echo "send to $name: $task the task branch moved: merge $task_branch at ${tip:0:8} into your branch, run your checks again on the merged head and report ticket-done $ticket again with that head last in its commits"
     exit 0
   fi
   # 5. The task worktree is on the task branch, with no changes to tracked files.
@@ -2462,7 +2467,7 @@ land() {
     echo "copied back $dst/$file"
   done
   held=$(jq -c --arg head "$head" \
-    '.events |= map(if .event.event == "ticket-done" then .event.head = $head | .at = null else . end)' <<<"$held")
+    '.events |= map(if .event.event == "ticket-done" then .event.head = $head | .event |= del(.report_id) | .at = null else . end)' <<<"$held")
 }
 
 if [[ -n $sender_ticket ]]; then

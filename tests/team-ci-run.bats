@@ -519,7 +519,7 @@ team-ci-run: $(limit_text $((now + 1801 + 1800)) all secondary); waiting for it,
   echo '{"since": "2026-10-22T13:05:00Z", "posted": true}' >"$HOME/.local/state/agent-team/offline"
   run_bin team-ci-run proj "$branch" "$head"
   assert_equal "$status" 75
-  assert_equal "$output" "team-ci-run: GitHub is unreachable (since $(date -d 2026-10-22T13:05:00Z +%H:%M)); the team is holding: commit locally, write handoff.md, send T<n> PAUSED offline, and wait."
+  assert_equal "$output" "team-ci-run: GitHub is unreachable (since $(date -d 2026-10-22T13:05:00Z +%H:%M)); the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait."
   assert_equal "$(gh_calls)" ""
 }
 

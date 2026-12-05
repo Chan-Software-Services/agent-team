@@ -15,7 +15,7 @@
 # team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_gate, worktree_changes, memory_setting, same_path, bounded, docker_bounded, docker_silence, trust_probe,
 # pool_name, pool_status, pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin, borrow_objects,
 # only_records, records_list, records_pathspecs, origin_git, origin_reason, commit_records, fast_forward, follow_base, render_template,
-# own_project, own_projects, own_bar, advisory_checks, review_app, review_app_repos, review_app_repo_lines, base64url, review_app_jwt, review_app_api, default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions, session_context, machine_level, image_magic, image_type, discord_token, discord_api,
+# own_project, own_projects, own_bar, verdict_facts, advisory_checks, review_app, review_app_repos, review_app_repo_lines, base64url, review_app_jwt, review_app_api, default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions, session_context, machine_level, image_magic, image_type, discord_token, discord_api,
 # discord_link, daniel_message, assistant_place, interview_thread_task, topic_place, answer_message, refresh_inbox, github, base_rules, base_merge, host_merge, clean_base_merges, queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock, merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json, pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
 # DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER, PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL, TOPIC_CHANNEL, ASSISTANT_CHANNEL, OPS_REQUEST_MAX_AGE,
 # TOPIC_REQUEST_MAX_AGE, TOPIC_MAX_OPEN, and
@@ -916,13 +916,14 @@ offline_since() {
 }
 
 # Print the hold while the team holds offline (offline_since): "GitHub is unreachable (since
-# 13:05); the team is holding: commit locally, write handoff.md, send T<n> PAUSED offline, and
-# wait.", or with assistant its own tail, "...: keep talking with Daniel, and touch no GitHub (no
-# gh, gh-axi or git push) until your Bash calls stop being held."; fail when it does not hold.
+# 13:05); the team is holding: commit locally, write handoff.md, report paused offline (a topic
+# sends T<n> PAUSED offline), and wait.", or with assistant its own tail, "...: keep talking with
+# Daniel, and touch no GitHub (no gh, gh-axi or git push) until your Bash calls stop being held.";
+# fail when it does not hold.
 # The lease-fence hook, team-thread wait, team-ci-wait and the assistant's digest give it:
 # offline_hold [assistant]
 offline_hold() {
-  local since what="commit locally, write handoff.md, send T<n> PAUSED offline, and wait."
+  local since what="commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait."
   since=$(offline_since) || return 1
   [[ ${1:-} != assistant ]] ||
     what="keep talking with Daniel, and touch no GitHub (no gh, gh-axi or git push) until your Bash calls stop being held."
@@ -2306,6 +2307,47 @@ own_bar() (
     return
   fi
   echo false
+)
+
+# What a reviewer's verdict needs to know of the registry, as {"apps": [...], "pr_project": "..."}
+# on one line: the facts teamd's verdict handling (crates/team-core/src/reports/reviewer.rs) takes
+# as apps and pr_project, from the task's events (task_event_array) on stdin, its verdict word, pass or
+# findings, and the target the verdict names. pr_project: the project of the PR a pass names, by the
+# task's pr event of that URL when it names one, else the registered project of the URL's repo,
+# or "". apps: the task's projects that own_bar gives the reviewer App, of the project of each of
+# its pr events (by its project, else the registered project of its URL's repo), whose PR
+# team-next posts the check for, of each of its reviewer launches, and pr_project.
+# bin/lib/verdict-facts, which teamd runs on a verdict report, reads it. Fails,
+# with team-project's or own_bar's reasons on stderr: verdict_facts <pass|findings> <target>
+verdict_facts() (
+  local events word=$1 target=${2%/} apps='[]' pr_project='' repo reviewed_in bar
+  local -A seen_project=()
+  events=$(cat)
+  if [[ $word == pass && $target =~ ^https://github\.com/([^/]+/[^/]+)/pull/[0-9]+$ ]]; then
+    repo=${BASH_REMATCH[1]}
+    pr_project=$(jq -r --arg url "$target" '[.[] | select(.event == "pr" and (.url | strings | rtrimstr("/")) == $url)
+      | .project | strings] | last // empty' <<<"$events")
+    if [[ -z $pr_project ]]; then
+      pr_project=$(team_project --find repo "$repo") || exit 1
+      pr_project=${pr_project%%$'\n'*}
+    fi
+  fi
+  while IFS= read -r reviewed_in; do
+    if [[ $reviewed_in == repo:* ]]; then
+      reviewed_in=$(team_project --find repo "${reviewed_in#repo:}") || exit 1
+      reviewed_in=${reviewed_in%%$'\n'*}
+    fi
+    [[ -n $reviewed_in && -z ${seen_project[$reviewed_in]:-} ]] || continue
+    seen_project[$reviewed_in]=1
+    bar=$(own_bar "$reviewed_in") || exit 1
+    if [[ $(jq -r '.app? // empty' <<<"$bar") ]]; then
+      apps=$(jq -c --arg p "$reviewed_in" '. + [$p]' <<<"$apps")
+    fi
+  done < <(jq -r '(.[] | select(.event == "pr") | .project // (.url | strings
+      | capture("^https://github\\.com/(?<repo>[^/]+/[^/]+)/pull/").repo | "repo:\(.)") // empty),
+    (.[] | select(.event == "launch" and .role == "reviewer") | .project // empty), $named' \
+    --arg named "$pr_project" <<<"$events")
+  jq -cn --argjson apps "$apps" --arg pr_project "$pr_project" '{apps: $apps, pr_project: $pr_project}'
 )
 
 # The checks of the registered project <name> that no merge waits on, from this checkout's

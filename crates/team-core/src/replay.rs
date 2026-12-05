@@ -6,14 +6,16 @@ use serde_json::Value;
 use team_model::canonical::RepoMoves;
 use team_model::chain::{self, Break};
 use team_model::contract::CONTRACT;
-use team_model::effect::Effects;
+use team_model::effect::{EffectInput, EffectKey, Effects};
 use team_model::error::Error;
 use team_model::lifecycle::{LifecycleState, TABLE};
 use team_model::plan::{Plan, PlanEvent};
+use team_model::session::Sessions;
 use team_model::upcast;
 use team_platform::Platform;
 
 use crate::ledger::{Appended, not_newer, read_ledger, torn};
+use crate::reports::recorded::{self, Recorded};
 
 const NOT_JSON: &str = "not JSON";
 
@@ -58,9 +60,12 @@ pub struct Replay {
     pub breaks: Vec<Break>,
     pub unreadable: Vec<(u64, String)>,
     pub effects: Effects,
+    pub effect_tasks: HashMap<EffectKey, String>,
     pub plans: HashMap<String, Plan>,
     pub lifecycles: HashMap<String, LifecycleState>,
     pub keys: HashMap<String, Appended>,
+    pub sessions: Sessions,
+    pub reports: BTreeMap<String, Recorded>,
 }
 
 impl Replay {
@@ -76,9 +81,12 @@ impl Replay {
             breaks: Vec::new(),
             unreadable: Vec::new(),
             effects: Effects::new(),
+            effect_tasks: HashMap::new(),
             plans: HashMap::new(),
             lifecycles: HashMap::new(),
             keys: HashMap::new(),
+            sessions: Sessions::new(),
+            reports: BTreeMap::new(),
         }
     }
 
@@ -108,10 +116,11 @@ impl Replay {
         }
         let task = text(value, "task");
         let kind = text(value, "event");
-        if let Some(report) = value.get("report").and_then(Value::as_str) {
+        if let Some(report) = value.get("report_id").and_then(Value::as_str) {
             self.keys
                 .entry(report.to_owned())
                 .or_insert_with(|| answered(task, kind));
+            recorded::fold(&mut self.reports, value);
         }
         let mut refusal = |machine: Machine, problems: Vec<String>| {
             self.report.bad.push(BadEvent {
@@ -148,9 +157,13 @@ impl Replay {
         }
         match upcast::upcast(usize::try_from(number).unwrap_or(usize::MAX), value) {
             Ok(event) => {
+                if let Some((key, EffectInput::Claim)) = EffectInput::of(&event.kind) {
+                    self.effect_tasks.insert(key, task.to_owned());
+                }
                 if let Some(Err(error)) = self.effects.apply(&event.kind) {
                     refusal(Machine::Effect, vec![error.to_string()]);
                 }
+                self.sessions.apply(&event);
             }
             Err(error) => self.unreadable.push((number, error.to_string())),
         }

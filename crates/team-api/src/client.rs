@@ -9,14 +9,18 @@ use hyper_util::rt::TokioIo;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use team_model::error::{Error, Reason};
+use team_model::ids::TaskId;
+use team_model::report::{Report, Verdict};
 use tokio::runtime::Runtime;
 
 use crate::verbs::{Method, Target};
 use crate::wire::{
-    AppendAnswer, AppendRequest, ErrorEnvelope, Hello, Status, canonical_home, socket_path,
+    AppendAnswer, AppendRequest, ErrorEnvelope, Hello, ReportShowAnswer, SessionsAnswer, Status,
+    canonical_home, socket_path,
 };
 
 const ANSWER_WAIT: Duration = Duration::from_secs(30);
+const REPORT_WAIT: Duration = Duration::from_secs(150);
 
 #[derive(Debug)]
 pub struct Client {
@@ -64,9 +68,29 @@ impl Client {
         self.call(&Target::Status, None, ANSWER_WAIT)
     }
 
+    pub fn sessions(&self) -> Result<SessionsAnswer, Error> {
+        self.call(&Target::Sessions, None, ANSWER_WAIT)
+    }
+
+    pub fn report_show(&self, task: &TaskId, id: &str) -> Result<ReportShowAnswer, Error> {
+        let target = Target::ReportShow {
+            task: task.clone(),
+            id: id.to_owned(),
+        };
+        self.call(&target, None, ANSWER_WAIT)
+    }
+
     pub fn append(&self, request: &AppendRequest) -> Result<AppendAnswer, Error> {
         let wait = ANSWER_WAIT + Duration::from_secs(request.wait_seconds.unwrap_or(0));
         self.call(&Target::Append, Some(body(request, &self.socket)?), wait)
+    }
+
+    pub fn report(&self, report: &Report) -> Result<Verdict, Error> {
+        self.call(
+            &Target::Report,
+            Some(body(report, &self.socket)?),
+            REPORT_WAIT,
+        )
     }
 
     fn call<T: DeserializeOwned>(

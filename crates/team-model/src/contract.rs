@@ -192,6 +192,38 @@ pub const STRICT_FROM: &str = "2026-10-23T00:00:00Z";
 
 pub const EFFECT_KINDS: &[&str] = &["effect-claimed", "effect-settled"];
 
+pub const REPORT_KINDS: &[&str] = &[
+    "question",
+    "blocked",
+    "denied",
+    "paused",
+    "failed",
+    "injection",
+    "ticket-done",
+    "done",
+    "pr",
+    "branch-renamed",
+    "gate-run",
+];
+
+pub const REPORT_ID_FIELD: (&str, FieldType) = ("report_id", FieldType::String);
+
+pub const REPORT_KIND_FIELD: (&str, FieldType) =
+    ("report_kind", FieldType::OneOf(&crate::report::KINDS));
+
+pub const REPORT_SESSION_FIELD: (&str, FieldType) = ("report_session", FieldType::String);
+
+pub const REPORT_FIELDS: [(&str, FieldType); 3] =
+    [REPORT_ID_FIELD, REPORT_KIND_FIELD, REPORT_SESSION_FIELD];
+
+const REPORT_WRITERS: &[(&str, &str)] = &[
+    (REPORT_ID_FIELD.0, "teamd"),
+    (REPORT_KIND_FIELD.0, "teamd"),
+    (REPORT_SESSION_FIELD.0, "teamd"),
+];
+
+pub const REPORT_ID_ABOUT: &str = "report_id, report_kind and report_session, on each kind a worker's report appends, are the ledger's record of the report teamd appended it from (team mcp's report tool, over teamd's socket): report_id its id and the key it appended it under, so a report is logged once whatever restart comes between; report_kind its kind, one of the report tool's fourteen; report_session the session of the launch that sent it, as its launch gives it; teamd alone writes them, from step 3, and team_core::reports::recorded reads a report's lines back by them.";
+
 pub const APPENDED_FIELDS_REFUSAL: &str = "v and prev are written by the Rust append, not given";
 
 pub const APPENDED_FIELDS: &[&str] = &["v", "prev"];
@@ -547,6 +579,7 @@ const ABOUT: &[&str] = &[
     "Lines from strict_from on must meet their kind's fields; earlier lines are legacy and only need ts, task and event.",
     "Legacy lines keep shapes no kind has now: closes by hand with no lists, and plan-ready, which is not a kind, since a planner's report is done and a plan put to Daniel is asked.",
     CHAIN_ABOUT,
+    REPORT_ID_ABOUT,
     READ_BY,
 ];
 
@@ -891,48 +924,64 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "done",
-        writer: Writers::One("team-log"),
+        writer: Writers::List(&["team-log", "teamd"]),
         inbox: true,
         push: false,
         retired: None,
         about: Some(
-            "a worker's report; an ops session's carries report_chars, its report's length in characters, never its text, and relay, the coordinator's message in Discord that relayed it",
+            "a worker's report; an ops session's carries report_chars, its report's length in characters, never its text, and relay, the coordinator's message in Discord that relayed it; a reviewer's that teamd appends from a verdict report carries review, the review it reports as teamd checked it (verdict, head, findings, and change, before, design, guarded, widening and memory when given), and target, the verdict report's target as sent",
         ),
         required: &[("role", FieldType::String), ("session", FieldType::String)],
         optional: &[
             ("report", FieldType::String),
             ("report_chars", FieldType::Number),
             ("relay", FieldType::Id),
+            ("review", FieldType::Object),
+            ("target", FieldType::String),
+            REPORT_ID_FIELD,
+            REPORT_KIND_FIELD,
+            REPORT_SESSION_FIELD,
         ],
-        field_writers: &[],
+        field_writers: &[
+            ("review", "teamd"),
+            ("target", "teamd"),
+            (REPORT_ID_FIELD.0, "teamd"),
+            (REPORT_KIND_FIELD.0, "teamd"),
+            (REPORT_SESSION_FIELD.0, "teamd"),
+        ],
         field_when: &[
             ("report_chars", &[("role", &["ops"])]),
             ("relay", &[("role", &["ops"])]),
+            ("review", &[("role", &["reviewer"])]),
+            ("target", &[("role", &["reviewer"])]),
         ],
         one_of: &[],
     },
     KindSpec {
         name: "ticket-done",
-        writer: Writers::One("team-log"),
+        writer: Writers::List(&["team-log", "teamd"]),
         inbox: true,
         push: false,
         retired: None,
         about: Some(
-            "head is the task branch's tip a ticket landed as, which team-next logs through team-log only when it integrated the ticket from its ticket worktree, absent for a ticket built in the task worktree and for one in a ticket worktree not integrated, as while the task branch takes none of its phase (team-tickets reads that one built while the worktree is open); pr is the url of the builder's PR that carried the ticket, logged by team-log --from-message before that pr for each ticket of the PR's phase that is neither done, built nor running and has no box left open (message_carried in bin/lib/messages.jq), its commits the PR's head",
+            "head is the task branch's tip a ticket landed as, which team-next logs through team-log only when it integrated the ticket from its ticket worktree, absent for a ticket built in the task worktree and for one in a ticket worktree not integrated, as while the task branch takes none of its phase (team-tickets reads that one built while the worktree is open); pr is the url of the builder's PR that carried the ticket, logged by teamd from the builder's pr report before that pr for each ticket of the PR's phase that is neither done, built nor running and has no box left open, its commits the PR's head",
         ),
         required: &[("ticket", FieldType::String), ("commits", FieldType::Array)],
         optional: &[
             ("repo", FieldType::String),
             ("head", FieldType::String),
             ("pr", FieldType::String),
+            REPORT_ID_FIELD,
+            REPORT_KIND_FIELD,
+            REPORT_SESSION_FIELD,
         ],
-        field_writers: &[],
+        field_writers: REPORT_WRITERS,
         field_when: &[],
         one_of: &[],
     },
     KindSpec {
         name: "question",
-        writer: Writers::List(&["team-log", "team-ask"]),
+        writer: Writers::List(&["team-log", "team-ask", "teamd"]),
         inbox: false,
         push: false,
         retired: None,
@@ -944,8 +993,11 @@ const KINDS: &[KindSpec] = &[
             ("text", FieldType::String),
             ("chars", FieldType::Number),
             ("discord_message", FieldType::Id),
+            REPORT_ID_FIELD,
+            REPORT_KIND_FIELD,
+            REPORT_SESSION_FIELD,
         ],
-        field_writers: &[],
+        field_writers: REPORT_WRITERS,
         field_when: &[("chars", &[("role", &["ops"])])],
         one_of: &[&["text", "chars"]],
     },
@@ -1073,7 +1125,7 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "paused",
-        writer: Writers::List(&["team-log", "team-worker"]),
+        writer: Writers::List(&["team-log", "team-worker", "teamd"]),
         inbox: false,
         push: false,
         retired: None,
@@ -1099,14 +1151,17 @@ const KINDS: &[KindSpec] = &[
             ("session", FieldType::String),
             ("brief", FieldType::String),
             ("since", FieldType::String),
+            REPORT_ID_FIELD,
+            REPORT_KIND_FIELD,
+            REPORT_SESSION_FIELD,
         ],
-        field_writers: &[],
+        field_writers: REPORT_WRITERS,
         field_when: &[],
         one_of: &[],
     },
     KindSpec {
         name: "blocked",
-        writer: Writers::One("team-log"),
+        writer: Writers::List(&["team-log", "teamd"]),
         inbox: true,
         push: false,
         retired: None,
@@ -1119,14 +1174,23 @@ const KINDS: &[KindSpec] = &[
             ("role", FieldType::String),
             ("session", FieldType::String),
             ("since", FieldType::String),
+            REPORT_ID_FIELD,
+            REPORT_KIND_FIELD,
+            REPORT_SESSION_FIELD,
         ],
-        field_writers: &[],
+        field_writers: REPORT_WRITERS,
         field_when: &[],
         one_of: &[],
     },
     KindSpec {
         name: "denied",
-        writer: Writers::List(&["team-log", "denial-log", "content-scan", "reply-scan"]),
+        writer: Writers::List(&[
+            "team-log",
+            "denial-log",
+            "content-scan",
+            "reply-scan",
+            "teamd",
+        ]),
         inbox: false,
         push: false,
         retired: None,
@@ -1138,8 +1202,14 @@ const KINDS: &[KindSpec] = &[
             ("what", FieldType::String),
             ("why", FieldType::String),
         ],
-        optional: &[("session", FieldType::String), ("way", FieldType::String)],
-        field_writers: &[],
+        optional: &[
+            ("session", FieldType::String),
+            ("way", FieldType::String),
+            REPORT_ID_FIELD,
+            REPORT_KIND_FIELD,
+            REPORT_SESSION_FIELD,
+        ],
+        field_writers: REPORT_WRITERS,
         field_when: &[],
         one_of: &[],
     },
@@ -1204,14 +1274,14 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "pr",
-        writer: Writers::One("team-log"),
+        writer: Writers::List(&["team-log", "teamd"]),
         inbox: true,
         push: false,
         retired: None,
         about: None,
         required: &[("url", FieldType::String), ("head", FieldType::String)],
-        optional: &[],
-        field_writers: &[],
+        optional: &REPORT_FIELDS,
+        field_writers: REPORT_WRITERS,
         field_when: &[],
         one_of: &[],
     },
@@ -1222,7 +1292,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "verdict: findings whenever sent_back names a finding, whatever the reviewer's word, since a pass whose findings go back is not ready to merge (team-log logs it so); a review that counts no blocking, correctness, security or real-data finding is a pass, which team-log refuses as findings or with a sent_back; sent_back: the numbers of the findings sent back to the builder before the merge, each a blocking finding, a correctness, security or real-data note, or a plain note on a line the PR adds or changes, never one before lists; findings: the count of each kind, exactly blocking, correctness, security, real-data, note-change (plain notes on lines the PR adds or changes) and note-before (plain notes on code it did not change), each a whole number; change: the numbers of the plain notes on lines the PR adds or changes, each one not sent back queued as the task's review-notes follow-up; before: the numbers of the plain notes on code the PR did not change, each queued as a follow-up; design: the numbers of the plain notes that name a design smell, each in change or before, queued with the review's notes, held for the architecture review's triage where the project's design_watch is true, and never sent back; empty or absent for none; guarded: the guarded areas the reviewer found the change touching, each one of ci, migrations, deploy, permissions, secrets and guardrails (the team's own guards), the areas of bin/lib/guarded in its order, whose header says what each covers, empty for none; a review logged before T276 may name dependencies or settings, retired areas nothing holds a PR back for; widening: the numbers of the new findings that sit in what the last fix added for an earlier finding, so reverting that fix would end them, as a rereview marks them; empty for none; memory: the file in the task directory of the memories the reviewer added there for the coordinator to file in the project's memory at close, since the hook refuses a reviewer the memory directory",
+            "verdict: findings whenever sent_back names a finding, whatever the reviewer's word, since a pass whose findings go back is not ready to merge (team-log logs it so); a review that counts no blocking, correctness, security or real-data finding is a pass, which team-log refuses as findings or with a sent_back; sent_back: the numbers of the findings sent back to the builder before the merge, each a blocking finding, a correctness, security or real-data note, or a plain note on a line the PR adds or changes, never one before lists; findings: the count of each kind, exactly blocking, correctness, security, real-data, note-change (plain notes on lines the PR adds or changes) and note-before (plain notes on code it did not change), each a whole number; change: the numbers of the plain notes on lines the PR adds or changes, each one not sent back queued as the task's review-notes follow-up; before: the numbers of the plain notes on code the PR did not change, each queued as a follow-up; design: the numbers of the plain notes that name a design smell, each in change or before, queued with the review's notes, held for the architecture review's triage where the project's design_watch is true, and never sent back; empty or absent for none; guarded: the guarded areas the reviewer found the change touching, each one of ci, migrations, deploy, permissions, secrets and guardrails (the team's own guards), the areas of bin/lib/guarded in its order, whose header says what each covers, empty for none; a review logged before T276 may name dependencies or settings, retired areas nothing holds a PR back for; widening: the numbers of the new findings that sit in what the last fix added for an earlier finding, so reverting that fix would end them, as a rereview marks them; empty for none; memory: the file in the task directory of the memories the reviewer added there for the coordinator to file in the project's memory at close, since the hook refuses a reviewer the memory directory; report: the id of the reviewer's verdict report the review was handed on from (team-next --report), whose done, appended by teamd under that report_id, names the reviewer's session and so the review's project; absent on a review from before reports",
         ),
         required: &[
             ("verdict", FieldType::OneOf(&["pass", "findings"])),
@@ -1238,6 +1308,7 @@ const KINDS: &[KindSpec] = &[
             ("guarded", FieldType::Array),
             ("widening", FieldType::Numbers),
             ("memory", FieldType::String),
+            ("report", FieldType::String),
         ],
         field_writers: &[],
         field_when: &[],
@@ -1245,7 +1316,7 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "gate-run",
-        writer: Writers::One("team-log"),
+        writer: Writers::List(&["team-log", "teamd"]),
         inbox: false,
         push: false,
         retired: None,
@@ -1275,8 +1346,11 @@ const KINDS: &[KindSpec] = &[
             ),
             ("minutes", FieldType::Object),
             ("approved", FieldType::Array),
+            REPORT_ID_FIELD,
+            REPORT_KIND_FIELD,
+            REPORT_SESSION_FIELD,
         ],
-        field_writers: &[],
+        field_writers: REPORT_WRITERS,
         field_when: &[],
         one_of: &[],
     },
@@ -1465,7 +1539,7 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "branch-renamed",
-        writer: Writers::One("team-log"),
+        writer: Writers::List(&["team-log", "teamd"]),
         inbox: false,
         push: false,
         retired: None,
@@ -1476,21 +1550,21 @@ const KINDS: &[KindSpec] = &[
             ("project", FieldType::String),
             ("branch", FieldType::String),
         ],
-        optional: &[],
-        field_writers: &[],
+        optional: &REPORT_FIELDS,
+        field_writers: REPORT_WRITERS,
         field_when: &[],
         one_of: &[],
     },
     KindSpec {
         name: "failed",
-        writer: Writers::One("team-log"),
+        writer: Writers::List(&["team-log", "teamd"]),
         inbox: false,
         push: false,
         retired: None,
         about: None,
         required: &[("reason", FieldType::String)],
-        optional: &[],
-        field_writers: &[],
+        optional: &REPORT_FIELDS,
+        field_writers: REPORT_WRITERS,
         field_when: &[],
         one_of: &[],
     },
@@ -1630,7 +1704,7 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "injection",
-        writer: Writers::One("team-log"),
+        writer: Writers::List(&["team-log", "teamd"]),
         inbox: false,
         push: false,
         retired: None,
@@ -1642,8 +1716,8 @@ const KINDS: &[KindSpec] = &[
             ("source", FieldType::String),
             ("text", FieldType::String),
         ],
-        optional: &[],
-        field_writers: &[],
+        optional: &REPORT_FIELDS,
+        field_writers: REPORT_WRITERS,
         field_when: &[],
         one_of: &[],
     },

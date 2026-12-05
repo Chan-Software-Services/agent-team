@@ -10,10 +10,12 @@ use hyper::{Request, Response};
 use hyper_util::rt::TokioIo;
 use team_api::client::Client;
 use team_api::wire::{
-    API_VERSION, AppendAnswer, AppendRequest, EffectsStatus, ErrorEnvelope, Hello, LedgerStatus,
-    ReplayStatus, ScheduleStatus, Status, socket_path,
+    API_VERSION, Activity, AppendAnswer, AppendRequest, EffectsStatus, ErrorEnvelope, Hello,
+    LedgerStatus, NamedSession, ReplayStatus, ReportShowAnswer, ScheduleStatus, SessionsAnswer,
+    Status, socket_path,
 };
 use team_model::error::{Class, Error, Reason};
+use team_model::ids::TaskId;
 
 type Seen = Arc<Mutex<Vec<(String, String, String)>>>;
 type Answer = fn(&str, &str, &str, &Path) -> (u16, String);
@@ -69,6 +71,38 @@ fn status() -> Status {
             last_exit: None,
         },
         started_at: "2026-12-02T10:00:00Z".to_owned(),
+    }
+}
+
+fn sessions() -> SessionsAnswer {
+    let named = |name: &str| NamedSession {
+        name: name.to_owned(),
+        session: None,
+        activity: Activity::Gone,
+        quiet: None,
+        running: None,
+    };
+    SessionsAnswer {
+        sessions: Vec::new(),
+        coordinator: named("coordinator"),
+        assistant: named("assistant"),
+    }
+}
+
+const REPORT_ID: &str = "20261202T213300Z-0a1b2c";
+
+fn report_shown() -> ReportShowAnswer {
+    ReportShowAnswer {
+        id: REPORT_ID.to_owned(),
+        task: "T1".to_owned(),
+        kind: "failed".to_owned(),
+        session: "aaaa1111".to_owned(),
+        name: Some("T1-builder-01".to_owned()),
+        at: "2026-12-02T21:33:01Z".to_owned(),
+        events: vec![serde_json::json!({"task": "T1", "event": "failed"})],
+        pending: Vec::new(),
+        target: None,
+        next: format!("team-next T1 --report {REPORT_ID}"),
     }
 }
 
@@ -136,6 +170,8 @@ fn healthy(method: &str, path: &str, body: &str, home: &Path) -> (u16, String) {
     match (method, path) {
         ("GET", "/v1/hello") => (200, json(&hello_for(home))),
         ("GET", "/v1/status") => (200, json(&status())),
+        ("GET", "/v1/sessions") => (200, json(&sessions())),
+        ("GET", "/v1/reports/T1/20261202T213300Z-0a1b2c") => (200, json(&report_shown())),
         ("POST", "/v1/ledger/append") => {
             let request: AppendRequest = serde_json::from_str(body).expect("request");
             (
@@ -155,7 +191,7 @@ fn healthy(method: &str, path: &str, body: &str, home: &Path) -> (u16, String) {
 }
 
 #[test]
-fn connect_reads_hello_and_status_reads_the_services_answer() {
+fn connect_reads_hello_and_status_and_sessions_read_the_services_answers() {
     let fixture = fixture();
     serve(&fixture, healthy);
 
@@ -166,6 +202,11 @@ fn connect_reads_hello_and_status_reads_the_services_answer() {
         &hello_for(&fixture.home.canonicalize().expect("canonical"))
     );
     assert_eq!(client.status(), Ok(status()));
+    assert_eq!(client.sessions(), Ok(sessions()));
+    assert_eq!(
+        client.report_show(&TaskId::new("T1").expect("task"), REPORT_ID),
+        Ok(report_shown())
+    );
     let seen: Vec<(String, String)> = fixture
         .seen
         .lock()
@@ -175,8 +216,13 @@ fn connect_reads_hello_and_status_reads_the_services_answer() {
         .collect();
     assert_eq!(
         seen,
-        [("GET", "/v1/hello"), ("GET", "/v1/status")]
-            .map(|(method, path)| (method.to_owned(), path.to_owned()))
+        [
+            ("GET", "/v1/hello"),
+            ("GET", "/v1/status"),
+            ("GET", "/v1/sessions"),
+            ("GET", "/v1/reports/T1/20261202T213300Z-0a1b2c")
+        ]
+        .map(|(method, path)| (method.to_owned(), path.to_owned()))
     );
 }
 

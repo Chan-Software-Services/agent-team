@@ -5,23 +5,32 @@ Each section names the roles it is for; the coordinator's own steps for these ev
 
 ## A send finds two coordinators
 
-For every role and the assistant.
+For the topic and the assistant, which send to `coordinator`; a work session reports through the `report` tool and sends it nothing unless that tool is missing or fails.
 
 When a send to `coordinator` fails with "N agents are named 'coordinator'", send it again at once to `coordinator [<ref>]`, the row "on this machine" most recently active, never one on another machine, and say nothing else, since the coordinator's sweep raises the twin.
+
+## Report tool
+
+For the planner, the builder, the reviewer and ops, when the `report` tool is missing or answers that `teamd` has not answered:
+
+- Send `T<n> BLOCKED report-tool <the tool's answer's first line, or "missing">` to `coordinator` with SendMessage, and wait.
+- Once the coordinator answers that `teamd` serves, report again with the same kind and fields: `team mcp` sends it under the same id, so it is logged once.
+- Never send a report's content as a message: the coordinator logs no worker's report by hand.
+- A send that finds two coordinators goes as "A send finds two coordinators" says.
 
 ## On STOW
 
 For the builder:
 
 - On `T<n> STOW`, finish or abandon the current step (with a no-mistakes run active, wait for it first and say so in `handoff.md`), then commit what is unfinished as `wip: <what is unfinished>` on the task branch and push it, unless a Disclosure section holds your pushes: then push nothing, and the checkpoint keeps it on the team home's `wip/` until the review passes.
-- Then write `.scratch/task/handoff.md` (done, next, anything odd) and reply `T<n> PAUSED stowed`.
-- In a ticket worktree, commit and reply without pushing: the checkpoint keeps the ticket branch.
+- Then write `.scratch/task/handoff.md` (done, next, anything odd) and report `paused` with `why` `stowed`.
+- In a ticket worktree, commit and report without pushing: the checkpoint keeps the ticket branch.
 - Never rewrite a `wip:` commit later: carry on from it with new commits.
 - A test or gate run killed or aborted while a `T<n> STOW` waits is never a failure to fix: note it in `handoff.md` and run it again on resume.
 
 For the planner and the reviewer, who have nothing to commit:
 
-- On `T<n> STOW`, write `.scratch/task/handoff.md` (done, next, anything odd) and reply `T<n> PAUSED stowed`.
+- On `T<n> STOW`, write `.scratch/task/handoff.md` (done, next, anything odd) and report `paused` with `why` `stowed`.
 
 For the topic:
 
@@ -44,8 +53,8 @@ For the topic: read `.scratch/task/handoff.md` when it exists, `notes.md` and `t
 
 For the builder, the planner, the reviewer and the topic:
 
-- On a GitHub network failure (a push, `gh` or a fetch that cannot reach GitHub, or the hook's "the team is holding" block), send `T<n> PAUSED offline <what failed>` and wait, without retrying; that block is the hold, not a denial to report as BLOCKED.
-- On `T<n> HOLD`, do what STOW does, without pushing, and reply `T<n> PAUSED held`.
+- On a GitHub network failure (a push, `gh` or a fetch that cannot reach GitHub, or the hook's "the team is holding" block), report `paused` with `why` `offline <what failed>` (the topic sends `T<n> PAUSED offline <what failed>`) and wait, without retrying; that block is the hold, not a denial to report as BLOCKED.
+- On `T<n> HOLD`, do what STOW does, without pushing, and report `paused` with `why` `held` (the topic replies `T<n> PAUSED held`).
 - On `T<n> RESUME`, the builder pushes what was held and goes on; the planner, the reviewer and the topic go on where `handoff.md` says.
 
 The assistant's hold is in the hook's block itself: keep talking with Daniel, and touch no GitHub.

@@ -267,13 +267,34 @@ fn the_generated_table_is_pretty_json_with_its_marker_first_and_a_final_newline(
 }
 
 #[test]
-fn the_table_transcribes_origin_devs_lifecycle_json() {
+fn the_table_transcribes_origin_devs_lifecycle_json_but_who_logs_a_workers_park() {
     let origin = parse(&repo_file("tests/fixtures/lifecycle-origin.json"));
     let mut generated = parse(&lifecycle_json());
     let Some(object) = generated.as_object_mut() else {
         unreachable!("the table is an object");
     };
     assert_eq!(object.shift_remove("generated"), Some(json!(GENERATED)));
+    let who = |table: &Value| {
+        table["about"].as_array().and_then(|lines| {
+            lines.iter().position(|line| {
+                line.as_str()
+                    .is_some_and(|text| text.starts_with("Who logs each: "))
+            })
+        })
+    };
+    let (Some(at), Some(was)) = (who(&generated), who(&origin)) else {
+        unreachable!("both say who logs each cause");
+    };
+    let now = generated["about"][at].as_str().unwrap_or_default();
+    assert!(
+        now.contains("worker a worker's blocked, need-toolkit or other paused report (teamd)"),
+        "{now}"
+    );
+    assert!(
+        now.contains("offline a worker's paused report, its why stowed, held or offline"),
+        "{now}"
+    );
+    generated["about"][at] = origin["about"][was].clone();
     assert_eq!(
         serde_json::to_string(&sorted(&generated)).unwrap_or_default(),
         serde_json::to_string(&sorted(&origin)).unwrap_or_default()

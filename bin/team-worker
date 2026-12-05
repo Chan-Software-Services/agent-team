@@ -181,7 +181,12 @@
 # a line names them (a value of default names none), never CLAUDE_CODE_SUBAGENT_MODEL_FORCE.
 # The MCP config merges the chosen toolkits' .mcp.json servers, each but those a toolkit's
 # mcp-roles.json names for other roles only; an ops launch's servers each get AGENT_TEAM_ROLE=ops
-# in their own environment, since the production servers read no secret without it.
+# in their own environment, since the production servers read no secret without it. A planner,
+# builder, reviewer or ops session's config also holds the team's own server, "team":
+# <code>/bin/team mcp --task <task> --session <the session's name>, whose report tool,
+# mcp__team__report, its role's settings allow, and through which it reports to the coordinator
+# over teamd's socket, teamd taking each report as its sender's launch's; a topic session's holds
+# none.
 # Every topic, planner and reviewer session, T0's included, runs write-confined whatever its
 # project's confine key says: every shell command runs where the kernel refuses any write outside
 # the role's write set, which bin/lib/confine-writes names and this launch fixes, resolving the
@@ -1075,9 +1080,9 @@ jq -s -L "$TEAM_LIB" --arg code "$code" --arg task "$task" --arg taskdir "$taskd
   | if $login_env == {} then . else .env += $login_env | .autoMode.environment += [$login_line] end' \
   "$code/settings/worker.json" "$code/settings/$role.json" >"$settings"
 
-# MCP servers come only from the chosen toolkits; a toolkit's mcp-roles.json names the roles a
-# server of its starts for ({"<server>": ["builder", ...]}), and a server it does not name starts
-# for every role. An ops launch's servers are each given AGENT_TEAM_ROLE=ops in their own
+# MCP servers come from the chosen toolkits, and the team's own below; a toolkit's
+# mcp-roles.json names the roles a server of its starts for ({"<server>": ["builder", ...]}), and
+# a server it does not name starts for every role. An ops launch's servers are each given AGENT_TEAM_ROLE=ops in their own
 # environment, which the 1Password read they share (servers/op-secret.mjs) refuses to run without.
 mcp=$taskdir/mcp.$stem.json
 plugin_args=()
@@ -1098,6 +1103,13 @@ if [[ ${#mcp_files[@]} -gt 0 ]]; then
     "${mcp_files[@]}" >"$mcp"
 else
   echo '{"mcpServers": {}}' >"$mcp"
+fi
+# Every work session reports to the coordinator through the team's own server, team mcp's report
+# tool, over teamd's socket; a topic session reports nothing.
+if [[ $role != topic ]]; then
+  jq --arg code "$code" --arg task "$task" --arg session "$name" \
+    '.mcpServers.team = {command: "\($code)/bin/team", args: ["mcp", "--task", $task, "--session", $session]}' \
+    "$mcp" >"$mcp.new" && mv "$mcp.new" "$mcp"
 fi
 
 # base_file <path>: the blob id of the regular file <path> of the base tree, or fail when it has

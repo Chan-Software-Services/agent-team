@@ -5,7 +5,7 @@
 # GitHub (gh, merging for real into the bare origin) and Discord (curl).
 # After each step, team-state says the phase and team-sweep finds exactly what the coordinator
 # would have to act on.
-# The last life takes each worker's message through team-next alone, from the first ticket's
+# The last life takes each worker's report through team-next alone, from the first ticket's
 # DONE to the merge ask, as the manual's steps 4 to 6 do.
 
 load helpers/common
@@ -73,6 +73,7 @@ TOML
   printf '%s\n' 1a2b3c4d 4f2a9c1e 9c8b7a6d 5e6f7a8b 2b3c4d5e 6c7d8e9f >"$BATS_TEST_TMPDIR/ids"
   fake_claude
   fake_github
+  teamd_reads_github
   fake_discord
 }
 
@@ -310,6 +311,52 @@ level_reading() {
        stacks: [], heavy: null, gate: {running: false, memory: 0, cpu_seconds: 0}}' >>"$file"
 }
 
+teardown() {
+  teamd_test_stop
+}
+
+# teamd_reads_github: teamd, whose start takes the stubs off its PATH, finds a gh of its own after
+# them that answers its read of a pr report's PR from fake_github's file of it under $GH_DIR, and
+# fails any other call.
+teamd_reads_github() {
+  local dir=$BATS_TEST_TMPDIR/teamd-stubs
+  mkdir -p "$dir"
+  cat >"$dir/gh" <<'SH'
+#!/usr/bin/env bash
+[[ $# == 2 && $1 == api && $2 =~ ^repos/([^/]+)/([^/]+)/pulls/([0-9]+)$ ]] || { echo "unplanned teamd gh call: $*" >&2; exit 1; }
+file=$GH_DIR/${BASH_REMATCH[1]}_${BASH_REMATCH[2]}-${BASH_REMATCH[3]}.json
+[[ -f $file ]] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+jq -c '{html_url: .url, number, state: (if .state == "OPEN" then "open" else "closed" end),
+  merged_at: (if .state == "MERGED" then "2026-01-01T00:00:00Z" else null end),
+  head: {sha: .headRefOid, ref: .headRefName}, base: {ref: .baseRefName, repo: {full_name: (.url | split("/")[3:5] | join("/"))}}}' "$file"
+SH
+  chmod +x "$dir/gh"
+  PATH=${PATH/"$BATS_TEST_TMPDIR/stubs:"/"$BATS_TEST_TMPDIR/stubs:$dir:"}
+}
+
+# reports <session> <kind> [<field>=<value>]...: the T1 worker of <session> reports <kind> with
+# those fields through the team CLI's MCP server, over teamd's socket, as a worker's report tool
+# does; a value that starts with [ or { is read as JSON, any other a string. Sets id to the report's
+# id.
+reports() {
+  local launch field fields='{}'
+  launch=$(jq -c --arg s "$1" 'select(.task == "T1" and .event == "launch" and .session == $s)' "$TEAM_HOME/ledger.jsonl" | tail -n 1)
+  [[ -n $launch ]]
+  for field in "${@:3}"; do
+    fields=$(jq -c --arg k "${field%%=*}" --arg v "${field#*=}" '.[$k] = (if ($v | test("^[[{]")) then ($v | fromjson) else $v end)' <<<"$fields")
+  done
+  # teamd reads the ledger at its start and then only at its own appends, so the lines the scripts
+  # wrote since the last report reach it through a fresh start.
+  teamd_test_stop
+  mcp_report T1 "$1" "T1-$(jq -r .role <<<"$launch")" "$(jq -cn --arg kind "$2" --argjson fields "$fields" '{kind: $kind, fields: $fields}')"
+}
+
+# The ledger's T1 events from the n-th line on, each as its kind and the fields a hand-off reads.
+events_from() {
+  tail -n +"$1" "$TEAM_HOME/ledger.jsonl" |
+    jq -c '[.event, (.role // .ticket // .verdict // .by // empty), (.brief // .session // empty)] | map(tostring) | join(" ")' | jq -r .
+}
+
 @test "a task stowed for the level and resumed: Daniel lowers the level, the task stows, and comes back once the level rises" {
   load helpers/docker
   docker_stub
@@ -526,19 +573,13 @@ level_reading() {
     "thread opened worktree-added launch done plan-approved launch ticket-done launch ticket-done pr pr launch launch review review merge-approved merge-approved merged merged worktree-returned worktree-returned closed"
 }
 
-# The ledger's T1 events from the n-th line on, each as its kind and the fields a hand-off reads.
-events_from() {
-  tail -n +"$1" "$TEAM_HOME/ledger.jsonl" |
-    jq -c '[.event, (.role // .ticket // .verdict // .by // empty), (.brief // .session // empty)] | map(tostring) | join(" ")' | jq -r .
-}
-
 @test "a task driven through team-next alone, from its first ticket's DONE to the merge ask, leaves every turn in the ledger" {
   ok team-open home feature feat tooling "The tooling"
   local wt plan
   wt=$(jq -r .worktree <<<"$output") plan=$(jq -r .plan <<<"$output")
   printf '%s\n' "# T1 plan" "" "## Goal" "" "The tooling runs on its own." "" "## Why" "" "Turns." >"$plan"
 
-  # The planner's DONE goes through team-next too, which logs it and has no hand-off.
+  # The planner's report goes through team-next too, which finds it logged and has no hand-off.
   echo "- The idea." >"$BATS_TEST_TMPDIR/read"
   ok team-brief T1 planner-feature --set-file read="$BATS_TEST_TMPDIR/read"
   ok team-worker T1 planner "$wt" -- "Read your brief at $output"
@@ -548,8 +589,10 @@ events_from() {
   printf '%s\n' "# 01: one" "" "Blocked by: None" >"$wt/.scratch/task/tickets/01-one.md"
   printf '%s\n' "# 02: two" "" "Blocked by: 01" >"$wt/.scratch/task/tickets/02-two.md"
   session_is "$planner" idle working
-  ok team-next T1 -- "T1 DONE .scratch/task/spec.md"
-  assert_equal "$output" "logged done role=planner session=$planner report=.scratch/task/spec.md
+  reports "$planner" 'done' report=.scratch/task/spec.md
+  # shellcheck disable=SC2154 # id is the report mcp_report found in the ledger
+  ok team-next T1 --report "$id"
+  assert_equal "$output" "already logged done role=planner session=$planner report=.scratch/task/spec.md
 no hand-off for DONE"
   ok team-log T1 plan-approved by=coordinator
   step building no-worker:"$planner"
@@ -562,7 +605,8 @@ no hand-off for DONE"
   session_is "$first" idle working
 
   # Its DONE launches the second ticket's builder.
-  ok team-next T1 -- "T1 DONE 01 ${one:0:8} the first thing"
+  reports "$first" ticket-done ticket=01 commits="[\"${one:0:8}\"]" "line=the first thing"
+  ok team-next T1 --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" "launched T1-builder 9c8b7a6d"
   assert_contains "$(cat "$TEAM_HOME/tasks/T1/brief-build-02.md")" 'Your ticket: number 02 in `.scratch/task/tickets/`.'
   step building
@@ -573,7 +617,8 @@ no hand-off for DONE"
   session_is "$second" idle working
 
   # Every ticket done: the deliverer, its goal the plan's.
-  ok team-next T1 -- "T1 DONE 02 ${two:0:8} the second thing"
+  reports "$second" ticket-done ticket=02 commits="[\"${two:0:8}\"]" "line=the second thing"
+  ok team-next T1 --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" "launched T1-builder 5e6f7a8b"
   assert_contains "$(cat "$TEAM_HOME/tasks/T1/brief-deliver.md")" "The tooling runs on its own."
   local deliverer=5e6f7a8b url
@@ -582,16 +627,18 @@ no hand-off for DONE"
 
   # The PR launches the first reviewer on the coordinator's checks.
   echo "- The tests run the real scripts." >"$BATS_TEST_TMPDIR/checks"
-  ok team-next T1 --checks "$BATS_TEST_TMPDIR/checks" -- "T1 PR $url"
-  assert_equal "$output" "logged pr url=$url head=$two
+  reports "$deliverer" pr url="$url"
+  ok team-next T1 --checks "$BATS_TEST_TMPDIR/checks" --report "$id"
+  assert_equal "$output" "already logged pr url=$url head=$two
 brief $TEAM_HOME/tasks/T1/brief-review.md
 launched T1-reviewer 2b3c4d5e"
   step in-review
-  local reviewer=2b3c4d5e zero="blocking:0,correctness:0,security:0,real-data:0,note-change:0,note-before:0"
+  local reviewer=2b3c4d5e zero='{"blocking":0,"correctness":0,"security":0,"real-data":0,"note-change":0,"note-before":0}'
   session_is "$reviewer" idle working
 
   # Its findings go back to the deliverer, which still holds the context.
-  ok team-next T1 --sent-back 1 -- "T1 DONE findings .scratch/task/review.md findings=${zero/blocking:0/blocking:1} before=none guarded=none"
+  reports "$reviewer" verdict verdict=findings target=.scratch/task/review.md findings="${zero/\"blocking\":0/\"blocking\":1}" guarded='[]'
+  ok team-next T1 --sent-back 1 --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" \
     "send to T1-builder ($deliverer, context unknown): T1 fix findings 1 in .scratch/task/review.md on the same branch, each as narrowly as it asks (a fix that would reach shapes it does not name is a T1 QUESTION first), then deliver again as your brief says; before you start, bring the branch to the PR's head with \`git fetch origin && git merge --ff-only origin/feat/T1-tooling\`, and send T1 BLOCKED <git's reason> if it fails"
 
@@ -601,8 +648,9 @@ launched T1-reviewer 2b3c4d5e"
   fix=$(commit_and_push "$wt" fix.txt)
   pr_moves owner/home 7 "$fix"
   session_is "$deliverer" idle working
-  ok team-next T1 -- "T1 PR $url"
-  assert_equal "$output" "logged pr url=$url head=$fix
+  reports "$deliverer" pr url="$url"
+  ok team-next T1 --report "$id"
+  assert_equal "$output" "already logged pr url=$url head=$fix
 brief $TEAM_HOME/tasks/T1/brief-rereview-2.md
 launched T1-reviewer 6c7d8e9f"
   assert_contains "$(cat "$TEAM_HOME/tasks/T1/brief-rereview-2.md")" "- \`${fix:0:8}\` feat: add fix.txt"
@@ -612,7 +660,8 @@ launched T1-reviewer 6c7d8e9f"
 
   # The pass arms the checks wait, which on green prints the default word's merge line, the plan
   # being approved, and nothing posted or merged.
-  ok team-next T1 -- "T1 DONE pass $url findings=$zero before=none guarded=none"
+  reports "$rereviewer" verdict verdict=pass target="$url" findings="$zero" guarded='[]'
+  ok team-next T1 --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" "checks: arm team-next T1 --ci with Bash run_in_background unless it is already running: it waits on the checks of $url at ${fix:0:8}, then prints the merge ask or hands a red check back as a round"
   ci_wait_ends passed "$fix"
   ok team-next T1 --ci
@@ -637,12 +686,12 @@ done builder $second
 launch builder brief-deliver
 pr
 launch reviewer brief-review
-review findings
 done reviewer $reviewer
+review findings
 pr
 launch reviewer brief-rereview-2
-review pass
 done reviewer $rereviewer
+review pass
 ci"
   assert_equal "$(jq -c 'select(.event == "ticket-done") | [.ticket, .commits, .note]' "$TEAM_HOME/ledger.jsonl")" \
     "$(jq -cn --arg one "${one:0:8}" --arg two "${two:0:8}" '["01", [$one], "the first thing"], ["02", [$two], "the second thing"]' | jq -c .)"

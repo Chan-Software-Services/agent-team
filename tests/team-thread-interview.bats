@@ -757,7 +757,7 @@ channels/$THREAD/messages?after=1564000000000000200&limit=100"
   rm "$state/fenced"
 
   local hold
-  hold="team-thread: GitHub is unreachable (since $(date -d 2026-10-22T13:05:00Z +%H:%M)); the team is holding: commit locally, write handoff.md, send T<n> PAUSED offline, and wait."
+  hold="team-thread: GitHub is unreachable (since $(date -d 2026-10-22T13:05:00Z +%H:%M)); the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait."
   echo '{"since": "2026-10-22T13:05:00Z", "posted": true}' >"$state/offline"
   run_bin -75 team-thread wait T7
   assert_equal "$output" "$hold"
@@ -881,7 +881,7 @@ channels/$THREAD/messages?before=1564000000000000151&limit=100"
   rm "$state/fenced"
   echo '{"since": "2026-10-22T13:05:00Z", "posted": true}' >"$state/offline"
   run_bin -75 team-thread history T7
-  assert_equal "$output" "team-thread: GitHub is unreachable (since $(date -d 2026-10-22T13:05:00Z +%H:%M)); the team is holding: commit locally, write handoff.md, send T<n> PAUSED offline, and wait."
+  assert_equal "$output" "team-thread: GitHub is unreachable (since $(date -d 2026-10-22T13:05:00Z +%H:%M)); the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait."
   rm "$state/offline"
   assert_equal "$(stub_calls curl)" ""
 

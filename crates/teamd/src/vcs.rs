@@ -2,6 +2,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 
 use team_model::error::{Error, Reason};
+use team_vcs::types::{Login, Pr, RateLimit};
 use team_vcs::vcs::Vcs;
 use vcs_github::gh::{GitHub, Settings};
 use vcs_github::git::SharedPlatform;
@@ -15,13 +16,55 @@ fn print(vcs: &impl Vcs, url: &str, streams: &mut Streams<'_>) -> Result<(), Err
     say(streams.stdout, &json_line(&pr))
 }
 
-pub fn pr(url: &str, platform: SharedPlatform, streams: &mut Streams<'_>) -> Result<(), Error> {
+pub fn github(platform: SharedPlatform) -> Result<GitHub, Error> {
     let home = env::var_os("HOME")
         .filter(|home| !home.is_empty())
         .map(PathBuf::from)
         .ok_or_else(|| Error::refused(Reason::HomeUnset))?;
-    let github = GitHub::new(&Settings::new(&home, Path::new(WORKER_LOGIN)), platform)?;
-    print(&github, url, streams)
+    GitHub::new(&Settings::new(&home, Path::new(WORKER_LOGIN)), platform)
+}
+
+pub fn boxed(platform: SharedPlatform) -> Result<Box<dyn Vcs>, Error> {
+    Ok(Box::new(github(platform)?))
+}
+
+pub fn pr(url: &str, platform: SharedPlatform, streams: &mut Streams<'_>) -> Result<(), Error> {
+    print(&github(platform)?, url, streams)
+}
+
+pub struct Unready(pub Error);
+
+impl Vcs for Unready {
+    fn pr(&self, _url: &str) -> Result<Pr, Error> {
+        Err(self.0.clone())
+    }
+
+    fn is_ancestor(
+        &self,
+        _repo_dir: &Path,
+        _ancestor: &str,
+        _descendant: &str,
+    ) -> Result<bool, Error> {
+        Err(self.0.clone())
+    }
+
+    fn adds_only_clean_merges(
+        &self,
+        _repo_dir: &Path,
+        _from: &str,
+        _to: &str,
+        _base: &str,
+    ) -> Result<bool, Error> {
+        Err(self.0.clone())
+    }
+
+    fn rate_limit(&self) -> Result<RateLimit, Error> {
+        Err(self.0.clone())
+    }
+
+    fn login(&self) -> Result<Login, Error> {
+        Err(self.0.clone())
+    }
 }
 
 #[cfg(test)]
@@ -29,7 +72,7 @@ mod tests {
     use super::*;
     use team_model::error::Class;
     use team_vcs::fake::{FakeVcs, ScriptedGithub};
-    use team_vcs::types::{Login, LoginKind, Pr, PrState, RateLimit};
+    use team_vcs::types::{LoginKind, PrState};
 
     fn fake() -> FakeVcs {
         FakeVcs::new(ScriptedGithub {

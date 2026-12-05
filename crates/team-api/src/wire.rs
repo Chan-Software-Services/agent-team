@@ -5,6 +5,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use team_model::chain::sha256_hex;
 use team_model::error::{Class, Error, FileAction, Reason};
+use team_model::session::{SessionActivity, SessionLife};
 
 pub const API_VERSION: u32 = 1;
 
@@ -177,4 +178,133 @@ pub fn socket_path(runtime_dir: &Path, home: &Path) -> Result<PathBuf, Error> {
     let digest = sha256_hex(canonical.as_os_str().as_encoded_bytes());
     let short: String = digest.chars().take(SOCKET_HASH_DIGITS).collect();
     Ok(runtime_dir.join(format!("teamd-{short}.sock")))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SessionsAnswer {
+    pub sessions: Vec<SessionRow>,
+    pub coordinator: NamedSession,
+    pub assistant: NamedSession,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ReportShowAnswer {
+    pub id: String,
+    pub task: String,
+    pub kind: String,
+    pub session: String,
+    pub name: Option<String>,
+    pub at: String,
+    pub events: Vec<serde_json::Value>,
+    pub pending: Vec<serde_json::Value>,
+    pub target: Option<String>,
+    pub next: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SessionRow {
+    pub task: String,
+    pub name: String,
+    pub session: String,
+    pub role: String,
+    pub ticket: Option<String>,
+    pub worktree: String,
+    pub life: Life,
+    pub activity: Activity,
+    pub quiet: Option<u64>,
+    pub running: Option<Vec<Running>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct NamedSession {
+    pub name: String,
+    pub session: Option<String>,
+    pub activity: Activity,
+    pub quiet: Option<u64>,
+    pub running: Option<Vec<Running>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Running {
+    pub tool: String,
+    pub command: Option<String>,
+    pub limit: Option<CallLimit>,
+    pub background: bool,
+    pub since: String,
+    pub seconds: u64,
+    pub subagent: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Life {
+    Launched,
+    Resumed,
+    Stowed,
+    Ended,
+}
+
+impl From<SessionLife> for Life {
+    fn from(life: SessionLife) -> Self {
+        match life {
+            SessionLife::Launched => Life::Launched,
+            SessionLife::Resumed => Life::Resumed,
+            SessionLife::Stowed => Life::Stowed,
+            SessionLife::Ended => Life::Ended,
+        }
+    }
+}
+
+impl From<Life> for SessionLife {
+    fn from(life: Life) -> Self {
+        match life {
+            Life::Launched => SessionLife::Launched,
+            Life::Resumed => SessionLife::Resumed,
+            Life::Stowed => SessionLife::Stowed,
+            Life::Ended => SessionLife::Ended,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Activity {
+    Busy,
+    Idle,
+    Stalled,
+    WaitingOnPermission,
+    Gone,
+}
+
+impl From<SessionActivity> for Activity {
+    fn from(activity: SessionActivity) -> Self {
+        match activity {
+            SessionActivity::Busy => Activity::Busy,
+            SessionActivity::Idle => Activity::Idle,
+            SessionActivity::Stalled => Activity::Stalled,
+            SessionActivity::WaitingOnPermission => Activity::WaitingOnPermission,
+            SessionActivity::Gone => Activity::Gone,
+        }
+    }
+}
+
+impl From<Activity> for SessionActivity {
+    fn from(activity: Activity) -> Self {
+        match activity {
+            Activity::Busy => SessionActivity::Busy,
+            Activity::Idle => SessionActivity::Idle,
+            Activity::Stalled => SessionActivity::Stalled,
+            Activity::WaitingOnPermission => SessionActivity::WaitingOnPermission,
+            Activity::Gone => SessionActivity::Gone,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CallLimit {
+    Interview,
+    CiRun,
+    Gate,
+    CiWait,
 }

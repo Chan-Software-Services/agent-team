@@ -1,17 +1,23 @@
 use std::fs::{self, File};
 use std::future;
 use std::io::{self, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process;
 use std::sync::Arc;
 use std::time::Duration;
 
 use team_api::wire::{ReplayStatus, ScheduleStatus, canonical_home, socket_path};
 use team_clock::{Clock, SystemClock};
-use team_core::replay::Machine;
-use team_core::writer::{Answer, Request, Writer};
-use team_core::{effects, ledger, replay};
+use team_core::effects::{self, CHECKS, Claim};
+use team_core::notice::{self, Owed};
+use team_core::replay::{Machine, Replay};
+use team_core::reports::recorded::Recorded;
+use team_core::sessions::Poll;
+use team_core::writer::{Answer, Batch, Batched, Request, Writer};
+use team_core::{ledger, replay};
+use team_model::effect::Effects;
 use team_model::error::{Class, Error, FileAction, Reason};
+use team_model::session::TaskSession;
 use team_platform::socket::Hangup;
 use team_platform::{LockGuard, Platform};
 use tokio::signal::unix::{SignalKind, signal};
@@ -27,8 +33,8 @@ use tracing_subscriber::{Layer, fmt};
 
 use crate::api::{self, Activity, Identity, Shared};
 use crate::{Streams, json_line, own_uid, say};
-use teamd::schedule::Scheduler;
-use teamd::service;
+use crate::{reports, vcs};
+use teamd::schedule::{Notices, Scheduler};
 
 pub type SharedPlatform = Arc<dyn Platform + Send + Sync>;
 
@@ -47,7 +53,19 @@ pub enum Job {
         Option<Arc<Hangup>>,
         oneshot::Sender<Result<Answer, Error>>,
     ),
+    AppendAll(Batch, oneshot::Sender<Result<Batched, Error>>),
+    Recorded {
+        id: String,
+        reply: oneshot::Sender<Result<Option<Found>, Error>>,
+    },
+    Owed(oneshot::Sender<Result<(Owed, Effects), Error>>),
     Stop,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    pub recorded: Recorded,
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,6 +74,9 @@ pub struct Snapshot {
     pub chain_head: Option<String>,
     pub replay: ReplayStatus,
     pub standing: u64,
+    pub sessions: Vec<TaskSession>,
+    pub known: Vec<TaskSession>,
+    pub effects: Effects,
 }
 
 impl Snapshot {
@@ -70,14 +91,18 @@ impl Snapshot {
                 versions: replay.report.versions.clone(),
             },
             standing: replay.effects.interrupted().len() as u64,
+            sessions: replay.sessions.standing().cloned().collect(),
+            known: replay.sessions.all().to_vec(),
+            effects: replay.effects.clone(),
         }
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Serving {
     pub idle_exit: Option<Duration>,
     pub heartbeat: bool,
+    pub code: PathBuf,
 }
 
 pub fn run(platform: Box<dyn Platform + Send + Sync>, serving: Serving) -> Result<(), Error> {
@@ -103,13 +128,13 @@ pub fn replay_check(
 fn serve(platform: SharedPlatform, serving: Serving) -> Result<(), Error> {
     let home = platform.team_home()?;
     let lock = instance_lock(platform.as_ref(), &home)?;
-    let writer = Writer::open(
+    let mut writer = Writer::open(
         platform.as_ref(),
         &home,
         ledger::lifecycle_from_environment(),
     )?;
     log_replay(&writer);
-    effects::reconcile(&writer.replay().effects)?;
+    let resend = reconcile(&platform, &mut writer);
     let identity = Identity {
         team_home: canonical_home(&home)?,
         started_at: format!("{:.0}", SystemClock.now()),
@@ -120,7 +145,14 @@ fn serve(platform: SharedPlatform, serving: Serving) -> Result<(), Error> {
         .enable_all()
         .build()
         .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())))?;
-    let outcome = runtime.block_on(listen(platform, identity, writer, &home, serving));
+    let outcome = runtime.block_on(listen(
+        platform,
+        identity,
+        writer,
+        &home,
+        serving,
+        Notices::new(resend),
+    ));
     drop(lock);
     outcome
 }
@@ -131,6 +163,7 @@ async fn listen(
     writer: Writer,
     home: &Path,
     serving: Serving,
+    notices: Notices,
 ) -> Result<(), Error> {
     let idle_exit = serving.idle_exit;
     let mut terminate = signal(SignalKind::terminate()).map_err(|error| signal_failed(&error))?;
@@ -143,11 +176,12 @@ async fn listen(
     let writing = tokio::task::spawn_blocking(move || write(&writes, writer, queue, &published));
     let mut scheduler = serving
         .heartbeat
-        .then(|| Scheduler::new(&service::code_dir(), SystemClock.now()));
+        .then(|| Scheduler::new(&serving.code, SystemClock.now()));
     if let Some(scheduler) = &mut scheduler {
         log_schedule(scheduler.start(platform.as_ref(), SystemClock.now()));
     }
     let (scheduled, schedule) = watch::channel(schedule_status(scheduler.as_ref()));
+    let (stop, stopping) = watch::channel(false);
     let shared = Arc::new(Shared {
         platform,
         identity,
@@ -155,8 +189,16 @@ async fn listen(
         snapshot,
         schedule,
         activity: Activity::new(Instant::now()),
+        observe: api::observe_harness(),
+        poll: tokio::sync::Mutex::new(Poll::new()),
+        code: serving.code.clone(),
+        intake: tokio::sync::Mutex::new(()),
     });
-    let (stop, stopping) = watch::channel(false);
+    let notifying = tokio::spawn(reports::send_notices(
+        Arc::clone(&shared),
+        notices,
+        stopping.clone(),
+    ));
     let mut connections = JoinSet::new();
     tracing::info!("serving {} on {}", home.display(), socket.display());
     loop {
@@ -199,6 +241,9 @@ async fn listen(
     drop(listener);
     remove_socket(&socket);
     stop.send_replace(true);
+    if let Err(error) = notifying.await {
+        tracing::warn!("the notices to the coordinator ended badly: {error}");
+    }
     if jobs.send(Job::Stop).await.is_err() {
         tracing::warn!("the writer had already stopped");
     }
@@ -217,6 +262,39 @@ async fn listen(
         );
     }
     written
+}
+
+fn reconcile(platform: &SharedPlatform, writer: &mut Writer) -> Vec<Claim> {
+    let standing = effects::standing(writer.replay());
+    let vcs = || vcs::boxed(Arc::clone(platform));
+    let reconciled = effects::reconcile(&standing, CHECKS, &vcs);
+    for line in &reconciled.logs {
+        tracing::warn!("reconciler: {line}");
+    }
+    let mut machine = writer.replay().effects.clone();
+    let ts = format!("{:.0}", SystemClock.now());
+    for (claim, settle) in &reconciled.settles {
+        let written =
+            effects::settle(&mut machine, &claim.task, &claim.key, settle, &ts).and_then(|event| {
+                writer.append(
+                    platform.as_ref(),
+                    &Request {
+                        writer: reports::WRITER.to_owned(),
+                        event,
+                        wait: Some(reports::APPEND_WAIT),
+                        key: None,
+                    },
+                )
+            });
+        if let Err(error) = written {
+            tracing::warn!(
+                "reconciler: {} {} stays claimed: its settle was not written: {error}",
+                claim.task,
+                claim.key
+            );
+        }
+    }
+    reconciled.resend
 }
 
 fn schedule_status(scheduler: Option<&Scheduler>) -> ScheduleStatus {
@@ -256,20 +334,66 @@ fn write(
     published: &watch::Sender<Arc<Snapshot>>,
 ) {
     while let Some(job) = queue.blocking_recv() {
-        let (request, hangup, reply) = match job {
-            Job::Append(request, hangup, reply) => (request, hangup, reply),
+        match job {
+            Job::Append(request, hangup, reply) => {
+                let answer = writer.append_unless_gone(platform.as_ref(), &request, &|| {
+                    reply.is_closed() || hangup.as_ref().is_some_and(|hangup| hangup.hung_up())
+                });
+                answered(&writer, published, &request.writer, answer, reply);
+            }
+            Job::AppendAll(batch, reply) => {
+                let answer =
+                    writer.append_all_unless_gone(platform.as_ref(), &batch, &|| reply.is_closed());
+                answered(&writer, published, &batch.writer, answer, reply);
+            }
+            Job::Recorded { id, reply } => {
+                let answer = refreshed(platform, &mut writer, published).map(|replay| {
+                    replay.reports.get(&id).map(|recorded| Found {
+                        name: notice::sender(recorded, replay.sessions.all())
+                            .map(TaskSession::name),
+                        recorded: recorded.clone(),
+                    })
+                });
+                if reply.send(answer).is_err() {
+                    tracing::info!("a read of report {id:?} answered no one");
+                }
+            }
+            Job::Owed(reply) => {
+                let answer = refreshed(platform, &mut writer, published)
+                    .map(|replay| (notice::owed_in(replay), replay.effects.clone()));
+                if reply.send(answer).is_err() {
+                    tracing::info!("a read of the owed notices answered no one");
+                }
+            }
             Job::Stop => break,
-        };
-        let answer = writer.append_unless_gone(platform.as_ref(), &request, &|| {
-            reply.is_closed() || hangup.as_ref().is_some_and(|hangup| hangup.hung_up())
-        });
-        if let Err(error) = &answer {
-            tracing::info!("an append from {} was refused: {error}", request.writer);
         }
-        published.send_replace(Arc::new(Snapshot::of(&writer)));
-        if reply.send(answer).is_err() {
-            tracing::info!("an append from {} answered no one", request.writer);
-        }
+    }
+}
+
+fn refreshed<'writer>(
+    platform: &SharedPlatform,
+    writer: &'writer mut Writer,
+    published: &watch::Sender<Arc<Snapshot>>,
+) -> Result<&'writer Replay, Error> {
+    if writer.refresh(platform.as_ref())?.is_some() {
+        published.send_replace(Arc::new(Snapshot::of(writer)));
+    }
+    Ok(writer.replay())
+}
+
+fn answered<T>(
+    writer: &Writer,
+    published: &watch::Sender<Arc<Snapshot>>,
+    from: &str,
+    answer: Result<T, Error>,
+    reply: oneshot::Sender<Result<T, Error>>,
+) {
+    if let Err(error) = &answer {
+        tracing::info!("an append from {from} was refused: {error}");
+    }
+    published.send_replace(Arc::new(Snapshot::of(writer)));
+    if reply.send(answer).is_err() {
+        tracing::info!("an append from {from} answered no one");
     }
 }
 

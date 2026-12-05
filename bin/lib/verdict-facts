@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# What a reviewer's verdict on a task needs to know of the registry, the facts verdict_facts in
+# bin/lib/team.sh gives from the task's events: {"apps": [...], "pr_project": "..."} on one line,
+# the projects whose agent-review the reviewer App posts and the project of the PR a pass names.
+# teamd runs it on a verdict report, with TEAM_HOME set, until the registry reader and own_bar
+# are ported to Rust.
+#
+# Usage: verdict-facts T<n> pass|findings <target>
+#   T<n>            the task the verdict is on
+#   pass|findings   the verdict's word
+#   <target>        what the verdict names: a PR url or a head for a pass, the findings file's path for findings
+# Exit 0 printed, 1 the registry or bin/lib/review-app could not be read (the reasons on stderr),
+# 2 a malformed command line.
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/team.sh" "$@"
+
+(($# == 3)) || usage_error "takes T<n>, pass or findings, and the target"
+[[ $1 =~ ^T[1-9][0-9]*$ ]] || usage_error "the task is T<n>, not '$1'"
+[[ $2 == pass || $2 == findings ]] || usage_error "the verdict is pass or findings, not '$2'"
+[[ -n $3 ]] || usage_error "the target is empty"
+task_event_array "$1" | verdict_facts "$2" "$3"

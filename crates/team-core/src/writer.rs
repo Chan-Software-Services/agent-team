@@ -2,11 +2,12 @@ use std::fs;
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
 use team_model::chain;
 use team_model::error::{Error, FileAction, Reason};
+use team_model::ids::Ts;
 use team_platform::Platform;
 
 use crate::ledger::{self, Appended, chained_line, one_object};
@@ -27,6 +28,20 @@ pub struct Request {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Answer {
     pub appended: Appended,
+    pub already: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Batch {
+    pub writer: String,
+    pub events: Vec<String>,
+    pub wait: Option<Duration>,
+    pub key: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Batched {
+    pub appended: Vec<Appended>,
     pub already: bool,
 }
 
@@ -99,6 +114,28 @@ impl Writer {
         request: &Request,
         gone: &dyn Fn() -> bool,
     ) -> Result<Answer, Error> {
+        let batch = Batch {
+            writer: request.writer.clone(),
+            events: vec![request.event.clone()],
+            wait: request.wait,
+            key: request.key.clone(),
+        };
+        let Batched {
+            mut appended,
+            already,
+        } = self.append_all_unless_gone(platform, &batch, gone)?;
+        let appended = appended
+            .pop()
+            .ok_or_else(|| Error::refused(Reason::NotAJsonObject(request.event.clone())))?;
+        Ok(Answer { appended, already })
+    }
+
+    pub fn append_all_unless_gone(
+        &mut self,
+        platform: &dyn Platform,
+        batch: &Batch,
+        gone: &dyn Fn() -> bool,
+    ) -> Result<Batched, Error> {
         if let Some(fence) = fenced(platform)? {
             let machine = platform
                 .machine()
@@ -109,38 +146,41 @@ impl Writer {
             }));
         }
         self.refresh(platform)?;
-        if let Some(held) = request
-            .key
-            .as_ref()
-            .and_then(|key| self.replay.keys.get(key))
-        {
-            return Ok(Answer {
-                appended: held.clone(),
+        if let Some(held) = batch.key.as_ref().and_then(|key| self.replay.keys.get(key)) {
+            return Ok(Batched {
+                appended: vec![held.clone()],
                 already: true,
             });
         }
-        let line = chained_line(one_object(&request.event)?, self.replay.prev.clone());
+        let mut prev = self.replay.prev.clone();
+        let mut lines = Vec::with_capacity(batch.events.len());
+        for event in &batch.events {
+            let line = chained_line(one_object(event)?, prev);
+            prev = chain::sha256_hex(line.as_bytes());
+            lines.push(line);
+        }
         let before = self.state;
-        let appended = ledger::append_unless_gone(
+        let events: Vec<&str> = batch.events.iter().map(String::as_str).collect();
+        let appended = ledger::append_all_unless_gone(
             platform,
             &self.home,
-            &request.writer,
-            &request.event,
-            request.wait,
+            &batch.writer,
+            &events,
+            batch.wait,
             self.lifecycle_from.as_deref(),
             gone,
         )?;
-        if let Err(error) = self.fold_in(platform, before, &line) {
-            tracing::warn!("the ledger line was written but not folded in: {error}");
+        if let Err(error) = self.fold_in(platform, before, &lines) {
+            tracing::warn!("the ledger lines were written but not folded in: {error}");
             self.stale = true;
         }
-        if let Some(key) = &request.key {
+        if let (Some(key), Some(first)) = (&batch.key, appended.first()) {
             self.replay
                 .keys
                 .entry(key.clone())
-                .or_insert_with(|| appended.clone());
+                .or_insert_with(|| first.clone());
         }
-        Ok(Answer {
+        Ok(Batched {
             appended,
             already: false,
         })
@@ -150,12 +190,14 @@ impl Writer {
         &mut self,
         platform: &dyn Platform,
         before: Option<FileState>,
-        line: &str,
+        lines: &[String],
     ) -> Result<(), Error> {
         let after = file_state(&self.ledger())?;
-        if self.wrote_only(platform, before, after, line)? {
-            self.replay.fold_line(line.as_bytes())?;
-            self.replay.prev = chain::sha256_hex(line.as_bytes());
+        if self.wrote_only(platform, before, after, lines)? {
+            for line in lines {
+                self.replay.fold_line(line.as_bytes())?;
+                self.replay.prev = chain::sha256_hex(line.as_bytes());
+            }
             self.state = after;
         } else {
             self.refresh(platform)?;
@@ -172,12 +214,17 @@ impl Writer {
         platform: &dyn Platform,
         before: Option<FileState>,
         after: Option<FileState>,
-        line: &str,
+        lines: &[String],
     ) -> Result<bool, Error> {
         let Some(after) = after else {
             return Ok(false);
         };
-        let written = line.len() as u64 + 1;
+        let mut joined = Vec::with_capacity(lines.iter().map(|line| line.len() + 1).sum());
+        for line in lines {
+            joined.extend_from_slice(line.as_bytes());
+            joined.push(b'\n');
+        }
+        let written = joined.len() as u64;
         let same_file = before
             .is_none_or(|before| before.device == after.device && before.inode == after.inode);
         let length = before.map_or(0, |before| before.length) + written;
@@ -185,7 +232,7 @@ impl Writer {
             return Ok(false);
         }
         let tail = platform.read_tail(&self.ledger(), written)?;
-        Ok(tail.is_some_and(|tail| tail.strip_suffix(b"\n") == Some(line.as_bytes())))
+        Ok(tail.is_some_and(|tail| tail == joined))
     }
 
     fn replay_whole(&mut self, platform: &dyn Platform) -> Result<(), Error> {
@@ -243,34 +290,6 @@ pub fn fenced(platform: &dyn Platform) -> Result<Option<Fenced>, Error> {
                 .and_then(Value::as_str)
                 .map(str::to_owned)
         })
-        .unwrap_or_else(|| utc(modified));
+        .unwrap_or_else(|| Ts::at(modified).to_string());
     Ok(Some(Fenced { since }))
-}
-
-fn utc(at: SystemTime) -> String {
-    let seconds = at
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs());
-    let days = i64::try_from(seconds / 86_400).unwrap_or(i64::MAX);
-    let of_day = seconds % 86_400;
-    let shifted = days + 719_468;
-    let era = shifted.div_euclid(146_097);
-    let day_of_era = shifted.rem_euclid(146_097);
-    let year_of_era =
-        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let shifted_month = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
-    let month = if shifted_month < 10 {
-        shifted_month + 3
-    } else {
-        shifted_month - 9
-    };
-    let year = year_of_era + era * 400 + i64::from(month <= 2);
-    format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
-        of_day / 3_600,
-        of_day % 3_600 / 60,
-        of_day % 60
-    )
 }

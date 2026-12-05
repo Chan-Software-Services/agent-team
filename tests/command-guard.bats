@@ -1086,7 +1086,7 @@ decode_unplain() {
 @test "a team script run behind env -i, env --ignore-environment, env - or exec -c is refused, by any path" {
   # shellcheck disable=SC2088 # ~ is part of the command as an agent types it
   refuses "$EMPTIED" 'env -i team-log T7 review verdict=pass' 'env -i ~/agent-team/bin/team-merge T7' \
-    '/usr/bin/env -i PATH="$PATH" HOME="$HOME" team-log T7 review' 'env --ignore-environment team-next T7 -- x' \
+    '/usr/bin/env -i PATH="$PATH" HOME="$HOME" team-log T7 review' 'env --ignore-environment team-next T7 --report x' \
     'env --ignore-env team-close T7' 'env - team-open proj feature feat x y' 'env - A=1 team-catch-up T7' \
     'exec -c team-worker T7 builder wt -- go' 'exec -c -a x "$HOME/agent-team/bin/team-level" minor' \
     'exec -cl team-review-status url sha success x' 'env -i claude-coordinator' 'env -iC /tmp team-log T7 x' \
