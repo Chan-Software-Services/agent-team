@@ -213,11 +213,11 @@ fn local_records(platform: &dyn Platform) -> Result<LocalRecords, Error> {
     })
 }
 
-fn now() -> Time {
+pub(crate) fn now() -> Time {
     seconds(SystemTime::now()).map_or_else(|| Time::from_seconds(0), Time::from_seconds)
 }
 
-fn modified(path: &Path) -> Option<Time> {
+pub(crate) fn modified(path: &Path) -> Option<Time> {
     seconds(std::fs::metadata(path).ok()?.modified().ok()?).map(Time::from_seconds)
 }
 

@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod guard;
 mod lease;
 mod mcp;
 mod report;
@@ -7,7 +8,7 @@ mod sessions;
 mod status;
 
 use std::ffi::OsString;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -15,12 +16,13 @@ use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use team_api::help;
 use team_api::wire::exit_code;
 use team_model::error::{Error, FileAction, Reason};
+use team_model::lease::Role;
 use team_platform::Platform;
 
 #[derive(Debug, Parser)]
 #[command(
     name = "team",
-    about = "The agent team's client of teamd's API: its status, the lease, sessions, reports and MCP server",
+    about = "The agent team's client of teamd's API: its status, the lease, sessions, reports and MCP server, and its guard hooks",
     disable_version_flag = true
 )]
 struct Command {
@@ -65,6 +67,43 @@ enum Group {
         #[arg(long, value_name = "DIR", help = "The session's outbox directory")]
         outbox: PathBuf,
     },
+    #[command(
+        subcommand,
+        about = "Run a PreToolUse guard hook over the hook's JSON on stdin"
+    )]
+    Guard(GuardCommand),
+}
+
+#[derive(Debug, Subcommand)]
+enum GuardCommand {
+    #[command(
+        about = "Keep a machine that lost the lease from acting: exit 2 blocks the tool call",
+        after_long_help = "Reads the hook's JSON on stdin and, for a Bash call that may run gh, a push or a team- script, the classes python3 -I $TEAM_LIB/fence_rules.py gives within 10 seconds.\nDecides from this machine's records alone: fenced, lease.json, offline and probe.json under ~/.local/state/agent-team; a probe older than 180 seconds, missing or unreadable cannot decide.\nWrites nothing on a pass; a refusal or a guard that cannot decide says \"Blocked: <why>\" and the line \"team guard fence checks: ...\" on stderr and exits 2.\nAppends one JSON line to the file TEAM_GUARD_REPORT names, on every run with checks."
+    )]
+    Fence {
+        #[arg(
+            long,
+            conflicts_with = "assistant",
+            help = "Judge the coordinator's calls"
+        )]
+        coordinator: bool,
+        #[arg(long, help = "Judge the assistant's calls")]
+        assistant: bool,
+    },
+}
+
+impl GuardCommand {
+    fn role(&self) -> Role {
+        match self {
+            GuardCommand::Fence {
+                coordinator: true, ..
+            } => Role::Coordinator,
+            GuardCommand::Fence {
+                assistant: true, ..
+            } => Role::Assistant,
+            GuardCommand::Fence { .. } => Role::Worker,
+        }
+    }
 }
 
 #[derive(Debug, Subcommand)]
@@ -220,35 +259,57 @@ impl LeaseCommand {
     }
 }
 
+struct Env {
+    lease: lease::Env,
+    guard: guard::Settings,
+}
+
+struct Out<'a> {
+    stdout: &'a mut dyn Write,
+    stderr: &'a mut dyn Write,
+}
+
 fn run(
     command: Command,
     os: &str,
-    env: &lease::Env,
-    stdout: &mut dyn Write,
-    stderr: &mut dyn Write,
-) -> Result<(), Error> {
+    env: &Env,
+    stdin: &mut dyn Read,
+    out: &mut Out<'_>,
+) -> Result<u8, Error> {
     match command.group {
         Group::Lease(lease) => {
             let verb = lease.verb();
-            if let Some(refused) = lease::refusal(&verb, env) {
+            if let Some(refused) = lease::refusal(&verb, &env.lease) {
                 return Err(refused);
             }
             lease::run(
                 platform(os)?.as_ref(),
-                env,
+                &env.lease,
                 verb,
-                &mut lease::Out { stdout, stderr },
+                &mut lease::Out {
+                    stdout: out.stdout,
+                    stderr: out.stderr,
+                },
             )
+            .map(|()| 0)
         }
         Group::Status { json } => {
             let text = status::run(platform(os)?.as_ref(), json)?;
-            stdout
+            out.stdout
                 .write_all(text.as_bytes())
                 .map_err(|error| output_failed(&error))
+                .map(|()| 0)
         }
-        Group::Sessions { json: _ } => sessions::run(),
-        Group::Report(ReportCommand::Show { .. }) => report::show(),
-        Group::Mcp { .. } => mcp::run(),
+        Group::Sessions { json: _ } => sessions::run().map(|()| 0),
+        Group::Report(ReportCommand::Show { .. }) => report::show().map(|()| 0),
+        Group::Mcp { .. } => mcp::run().map(|()| 0),
+        Group::Guard(guard) => Ok(guard::fence(
+            guard.role(),
+            platform(os),
+            &env.guard,
+            stdin,
+            out.stderr,
+        )),
     }
 }
 
@@ -263,18 +324,32 @@ fn main() -> ExitCode {
     if let Some(code) = help::answer(&cli(), &arguments, &mut stdout, &mut stderr) {
         return exit(code);
     }
-    let command = match parse(&arguments, &mut stderr) {
+    let settings = guard::Settings::from_process();
+    let guarded = guard::named(&arguments);
+    let parsed = if guarded {
+        parse(&arguments, &mut Vec::new())
+    } else {
+        parse(&arguments, &mut stderr)
+    };
+    let command = match parsed {
         Ok(command) => command,
+        Err(_) if guarded => return exit(guard::refuse_arguments(&settings, &mut stderr)),
         Err(code) => return exit(code),
     };
     match run(
         command,
         std::env::consts::OS,
-        &lease::Env::from_process(),
-        &mut stdout,
-        &mut stderr,
+        &Env {
+            lease: lease::Env::from_process(),
+            guard: settings,
+        },
+        &mut io::stdin().lock(),
+        &mut Out {
+            stdout: &mut stdout,
+            stderr: &mut stderr,
+        },
     ) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => exit(code),
         Err(error) => {
             let _ignored = writeln!(stderr, "{error}");
             exit(exit_code(&error))
@@ -291,14 +366,26 @@ mod tests {
         line.iter().map(OsString::from).collect()
     }
 
-    fn outcome(line: &[&str], os: &str) -> (Result<(), Error>, String) {
+    fn outcome(line: &[&str], os: &str) -> (Result<u8, Error>, String) {
         let command = parse(&words(line), &mut Vec::new()).expect("the command line parses");
         let mut stdout = Vec::new();
-        let env = lease::Env {
-            assistant: false,
-            tty: PathBuf::from("/nonexistent/tty"),
+        let env = Env {
+            lease: lease::Env {
+                assistant: false,
+                tty: PathBuf::from("/nonexistent/tty"),
+            },
+            guard: guard::Settings::default(),
         };
-        let result = run(command, os, &env, &mut stdout, &mut Vec::new());
+        let result = run(
+            command,
+            os,
+            &env,
+            &mut io::empty(),
+            &mut Out {
+                stdout: &mut stdout,
+                stderr: &mut Vec::new(),
+            },
+        );
         (result, String::from_utf8(stdout).expect("text"))
     }
 
@@ -335,6 +422,8 @@ mod tests {
                 &["team", "report"],
                 &["team", "report", "show"],
                 &["team", "mcp"],
+                &["team", "guard"],
+                &["team", "guard", "fence"],
             ]
             .map(|path| path
                 .iter()
@@ -394,6 +483,9 @@ mod tests {
             &["team", "lease", "anchor"],
             &["team", "lease", "status", "--steal"],
             &["team", "lease", "renew", "--json"],
+            &["team", "guard"],
+            &["team", "guard", "fence", "--coordinator", "--assistant"],
+            &["team", "guard", "fence", "--worker"],
         ] {
             let mut stderr = Vec::new();
             let code = parse(&words(line), &mut stderr).expect_err("malformed");

@@ -1409,9 +1409,11 @@ name = "team-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "jiff 1.0.3",
  "serde",
  "serde_json",
  "team-api",
+ "team-guard",
  "team-model",
  "team-platform",
  "team-platform-linux",
@@ -1441,6 +1443,14 @@ dependencies = [
  "team-vcs",
  "tempfile",
  "tracing",
+]
+
+[[package]]
+name = "team-guard"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "team-model",
 ]
 
 [[package]]

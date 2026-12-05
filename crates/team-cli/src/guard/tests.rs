@@ -1,0 +1,220 @@
+#![cfg(target_os = "linux")]
+
+use std::fs;
+use std::path::Path;
+
+use team_guard::World;
+use team_model::error::{Error, Reason};
+use team_model::lease::{Reading, Role};
+use team_platform::Environment;
+use team_platform_linux::LinuxPlatform;
+use tempfile::TempDir;
+
+use super::{Host, Settings, fence, named, refuse_arguments};
+
+const GH: &str = r#"{"tool_name":"Bash","tool_input":{"command":"gh pr list"}}"#;
+
+fn platform(home: &Path) -> LinuxPlatform {
+    LinuxPlatform::new(Environment {
+        home: home.to_path_buf(),
+        team_home: Some(home.join("records").into_os_string()),
+        runtime: None,
+        temp: Some(home.join("tmp")),
+    })
+}
+
+fn home() -> TempDir {
+    let home = TempDir::new().expect("a temporary home");
+    fs::create_dir_all(home.path().join("records")).expect("the records");
+    fs::create_dir_all(home.path().join("tmp")).expect("the temporary directory");
+    fs::create_dir_all(home.path().join(".local/state/agent-team")).expect("the state directory");
+    home
+}
+
+fn reader(home: &Path, body: &str) -> Settings {
+    let lib = home.join("lib");
+    fs::create_dir_all(&lib).expect("the lib directory");
+    fs::write(lib.join("fence_rules.py"), body).expect("the reader");
+    Settings {
+        lib: Some(lib),
+        report: Some(home.join("report.jsonl")),
+    }
+}
+
+fn run(role: Role, home: &Path, settings: &Settings, input: &str) -> (u8, String) {
+    let mut stderr = Vec::new();
+    let code = fence(
+        role,
+        Ok(Box::new(platform(home))),
+        settings,
+        &mut input.as_bytes(),
+        &mut stderr,
+    );
+    (code, String::from_utf8(stderr).expect("text"))
+}
+
+fn report(home: &Path) -> String {
+    fs::read_to_string(home.join("report.jsonl")).unwrap_or_default()
+}
+
+#[test]
+fn only_guard_fence_names_the_guard() {
+    let words = |line: &[&str]| line.iter().map(Into::into).collect::<Vec<_>>();
+    assert!(named(&words(&["team", "guard", "fence"])));
+    assert!(named(&words(&["team", "guard", "fence", "--coordinator"])));
+    assert!(!named(&words(&["team", "guard"])));
+    assert!(!named(&words(&["team", "lease", "fence"])));
+}
+
+#[test]
+fn refused_arguments_print_the_usage_and_refuse_at_arguments() {
+    let home = home();
+    let settings = Settings {
+        lib: None,
+        report: Some(home.path().join("report.jsonl")),
+    };
+    let mut stderr = Vec::new();
+    assert_eq!(refuse_arguments(&settings, &mut stderr), 2);
+    assert_eq!(
+        String::from_utf8(stderr).expect("text"),
+        "team guard fence: usage: team guard fence [--coordinator | --assistant]\n\
+         team guard fence checks: arguments; could not decide at arguments.\n"
+    );
+    assert_eq!(
+        report(home.path()),
+        "{\"guard\": \"team-guard-fence\", \"verdict\": \"undecided\", \"checks\": [\"arguments\"], \"at\": \"arguments\"}\n"
+    );
+}
+
+#[test]
+fn a_platform_that_cannot_start_refuses_saying_why() {
+    let mut stderr = Vec::new();
+    let code = fence(
+        Role::Worker,
+        Err(Error::refused(Reason::HomeUnset)),
+        &Settings::default(),
+        &mut GH.as_bytes(),
+        &mut stderr,
+    );
+    let said = String::from_utf8(stderr).expect("text");
+    assert_eq!(code, 2);
+    assert!(
+        said.starts_with("Blocked: team guard fence cannot start ("),
+        "{said}"
+    );
+    assert!(
+        said.ends_with("team guard fence checks: arguments; could not decide at arguments.\n"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_call_outside_the_fence_passes_silently_and_reports_its_checks() {
+    let home = home();
+    let settings = reader(home.path(), "raise SystemExit(1)\n");
+    let (code, said) = run(
+        Role::Worker,
+        home.path(),
+        &settings,
+        r#"{"tool_name":"Read","tool_input":{}}"#,
+    );
+    assert_eq!((code, said.as_str()), (0, ""));
+    assert_eq!(
+        report(home.path()),
+        "{\"guard\": \"team-guard-fence\", \"verdict\": \"pass\", \"checks\": [\"arguments\", \"input\"], \"at\": null}\n"
+    );
+}
+
+#[test]
+fn no_lib_directory_cannot_decide_at_classes() {
+    let home = home();
+    let settings = Settings {
+        lib: None,
+        report: None,
+    };
+    let (code, said) = run(Role::Worker, home.path(), &settings, GH);
+    assert_eq!(code, 2);
+    assert!(
+        said.starts_with(
+            "Blocked: team guard fence could not read the command (TEAM_LIB names no directory to find fence_rules.py in); "
+        ),
+        "{said}"
+    );
+    assert!(said.ends_with("could not decide at classes.\n"), "{said}");
+}
+
+#[test]
+fn a_broken_reader_cannot_decide_naming_its_last_line() {
+    let home = home();
+    let settings = reader(
+        home.path(),
+        "import sys\nprint('first')\nprint('the reader broke', file=sys.stderr)\nsys.exit(3)\n",
+    );
+    let (code, said) = run(Role::Coordinator, home.path(), &settings, GH);
+    assert_eq!(code, 2);
+    assert!(
+        said.starts_with(
+            "Blocked: team guard fence could not read the command (the reader broke); "
+        ),
+        "{said}"
+    );
+    assert!(said.ends_with("could not decide at classes.\n"), "{said}");
+}
+
+#[test]
+fn the_reader_reads_the_hook_input_on_stdin_and_its_staged_copy_is_removed() {
+    let home = home();
+    let settings = reader(
+        home.path(),
+        "import json, sys\nprint(json.load(sys.stdin)['tool_input']['command'])\n",
+    );
+    let platform = platform(home.path());
+    let mut host = Host {
+        platform: &platform,
+        settings: &settings,
+    };
+    assert_eq!(host.classes(GH.as_bytes()), Ok("gh pr list\n".to_owned()));
+    let left = fs::read_dir(home.path().join("tmp"))
+        .expect("the temporary directory")
+        .count();
+    assert_eq!(left, 0);
+}
+
+#[test]
+fn a_silent_failing_reader_names_its_exit() {
+    let home = home();
+    let settings = reader(home.path(), "raise SystemExit(4)\n");
+    let platform = platform(home.path());
+    let mut host = Host {
+        platform: &platform,
+        settings: &settings,
+    };
+    let said = host.classes(GH.as_bytes()).expect_err("a failed reader");
+    assert!(said.starts_with("fence_rules.py exited "), "{said}");
+    assert!(said.contains('4'), "{said}");
+}
+
+#[test]
+fn records_read_absent_unreadable_and_homeless_states() {
+    let home = home();
+    let state = home.path().join(".local/state/agent-team");
+    fs::write(state.join("probe.json"), "not json").expect("the probe");
+    let settings = Settings::default();
+    let platform = platform(home.path());
+    let mut host = Host {
+        platform: &platform,
+        settings: &settings,
+    };
+    let records = host.records();
+    assert_eq!(records.record, Reading::Absent);
+    assert_eq!(records.probe, Reading::Unreadable);
+    assert_eq!(records.fenced, None);
+    assert_eq!(records.offline, None);
+    assert_eq!(records.homeless, None);
+    assert_eq!(records.state_dir, state);
+
+    fs::remove_dir(home.path().join("records")).expect("the records go");
+    let records = host.records();
+    let homeless = records.homeless.expect("a missing team home");
+    assert!(homeless.contains("records"), "{homeless}");
+}
