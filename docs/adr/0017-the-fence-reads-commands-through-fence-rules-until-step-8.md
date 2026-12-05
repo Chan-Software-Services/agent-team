@@ -18,6 +18,6 @@ A Bash command none of whose words can spell `gh`, `push` or `team-` passes on t
 
 ## Consequences
 
-- A reader that fails, hangs past the bound or prints what the guard cannot read makes the guard refuse, naming the reader's error.
+- A reader that fails or hangs past the bound makes the guard refuse, naming the reader's error.
 - `fence_rules.py`'s port map row is step 8's, and [ADR 0014](0014-guard-fixes-close-only-real-security-holes-until-step-8.md) still bounds the fixes made to it.
 - This decision ends when step 8 of `docs/rust-core.md`'s [order of work](../rust-core.md#the-order-of-work) replaces the readers with confinement.
