@@ -240,7 +240,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/timings.tsv`: each bats file's seconds on Linux in one CI run, and on macOS as the last CI run with macOS bats jobs had them, which `tests/shards` weighs it by on a local run, and on CI only when `shard-plan` cannot read the latest successful run.
   - `tests/toolkits/`: the toolkits' Node tests.
   - `tests/vendor/`: bats-core, vendored, with the two patches its `VENDOR.md` describes.
-  - `tests/worktree-git.bats`: `bin/lib/team.sh`'s worktree git runners (`worktree_git_dir`, `wt_run`, `wt_git`, `worktree_git_refusal`) and the library's own worktree reads through them, on worktrees whose `.git` file names another git directory.
+  - `tests/worktree-git.bats`: `bin/lib/team.sh`'s worktree git runners (`worktree_git_dir`, `wt_run`, `wt_git`, `worktree_git_mismatch`, `worktree_git_refusal`) and the library's own worktree reads through them, on worktrees whose `.git` file names another git directory.
 - `toolkits/`: a worker's plugin directories (`team-worker --toolkit <name>`): MCP config (`.mcp.json`, and `mcp-roles.json` for a server only some roles start), skills, hooks (`hooks/hooks.json`), role duties (`roles/<role>.md`), docs, scripts, and skill evals (`claude plugin eval`, on MCP mocks).
   - `browser/`: its session-start hook prints a banner for a UI task's builder and reviewer, whose `ui-check` skill captures and judges the screens a UI change touches.
   - `codegraph/`: for a setup trial's builders and reviewers, a session-start hook that, in a worktree with a `.codegraph/` directory, prints a banner to locate code with `codegraph explore` first, while every worker's own `bin/hooks/codegraph-sync` keeps that index up to date; no MCP server.

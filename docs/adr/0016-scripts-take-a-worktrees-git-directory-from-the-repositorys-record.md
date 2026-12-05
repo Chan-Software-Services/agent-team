@@ -14,7 +14,8 @@ The team's scripts run git in task worktrees, ticket worktrees and pool slots ab
 
 Every such git call takes the worktree's root and git directory from the repository's record, through the library's one resolver (`worktree_git_dir`) and its runners (`wt_run`, `wt_git`), so git never reads the worktree's `.git` file.
 The doctor's slots check reads a pool slot's own git directory only when no record of the project names the slot, to name the other clone that slot belongs to, or to count the slot as the team's when that directory is the checkout's own.
-Its slots check warns, with `worktree_git_refusal`'s line, on a slot the record names whose `.git` file names another git directory, and its captures check leaves that slot alone.
+Its slots check warns on a slot the record names whose `.git` file names another git directory, with what `worktree_git_mismatch` finds that file to be, and its captures check leaves that slot alone.
+The warning's fix holds none of the file's text, and runs no git in the slot or in what the file names: Daniel looks first at what it names, since when that is another repository's record of the folder, the checkout's record is the one left over to remove, and the file is restored by hand otherwise.
 Where the scripts cannot pin git themselves (the next session's own git, and a pool tool's), a worktree whose `.git` file names another git directory is refused, naming the file, what it names, what it should name and the line that restores it, and nothing runs there until it is restored by hand.
 Planners and reviewers no longer write the shared git directory: their write set holds none of its objects, remote-tracking refs, tags or their logs, so the kernel keeps them to their own worktree's state.
 

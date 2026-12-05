@@ -195,6 +195,10 @@ status 0"
   printf 'gitdir: ../../../elsewhere\n' >"$wt/.git"
   lib 'worktree_git_refusal "$wt"'
   assert_equal "$output" "$(refusal "$wt" "$gd" "names ../../../elsewhere")"
+  # What the file names is repeated with each control character and semicolon replaced.
+  printf 'gitdir: /no;where\techo\033[0m x #\n' >"$wt/.git"
+  lib 'worktree_git_refusal "$wt"'
+  assert_equal "$output" "$(refusal "$wt" "$gd" "names /no?where?echo?[0m x #")"
   lib 'worktree_git_refusal "$BATS_TEST_TMPDIR/nowhere" home; echo "status $?"'
   assert_equal "$output" "$BATS_TEST_TMPDIR/nowhere is no linked worktree of home's repository
 status 0"

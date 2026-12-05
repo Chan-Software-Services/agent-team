@@ -12,7 +12,7 @@
 # the script's help_more, if it defined one before sourcing), and provides die, usage_error, team_project, ledger_jq, rust_core_steps, json_vars, email_kind, refused_emails, ledger_append, teamd_run, ledger_push,
 # task_events, task_event_array, known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir, plan_files, script_place_refusal, local_path,
 # archive_left_out, rsync_rule, archive_task_dir, machine_name, os_release, team_os, claude_cache_dir, tool_dirs,
-# team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_gate, worktree_git_dir, wt_run, wt_git, worktree_git_refusal, worktree_changes, memory_setting, same_path, bounded, docker_bounded, docker_silence, trust_probe,
+# team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_gate, worktree_git_dir, wt_run, wt_git, worktree_git_mismatch, worktree_git_refusal, worktree_changes, memory_setting, same_path, bounded, docker_bounded, docker_silence, trust_probe,
 # pool_name, pool_status, pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin, borrow_objects,
 # only_records, records_list, records_pathspecs, origin_git, origin_reason, commit_records, fast_forward, follow_base, render_template,
 # own_project, own_projects, own_bar, advisory_checks, review_app, review_app_repos, review_app_repo_lines, base64url, review_app_jwt, review_app_api, default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions, session_context, machine_level, image_magic, image_type, discord_token, discord_api,
@@ -1246,41 +1246,53 @@ wt_git() {
   wt_run "$1" git -C "$1" "${@:2}"
 }
 
-# Why the linked worktree at or containing <path> is refused for a session's work, one line, or
-# nothing when its <root>/.git is a regular file, not a link, whose first line is "gitdir: <x>" and
-# <x> (a relative one taken from <root>) names the git directory the repository's record gives
-# (worktree_git_dir, with <project> when given). Otherwise "<root>/.git <found>, not its git
-# directory <dir>; restore it by hand once you know why it changed: move it aside and write the one
-# line "gitdir: <dir>" to <root>/.git", <found> being "is missing", "is a link", "is a directory",
-# "is no regular file", "holds no gitdir line" or "names <x>"; WORKTREE_GIT_WHY when no record
-# names it. Callers append their consequence. Always exits 0: worktree_git_refusal <path> [<project>]
-worktree_git_refusal() {
-  local file line='' named found=''
-  worktree_git_dir "$@" || {
-    printf '%s\n' "$WORKTREE_GIT_WHY"
-    return 0
-  }
+# What the .git file of the linked worktree at or containing <path> is when it does not name the git
+# directory the repository's record gives (worktree_git_dir, with <project> when given), in
+# WORKTREE_GIT_MISMATCH: "is missing", "is a link", "is a directory", "is no regular file", "holds
+# no gitdir line" or "names <x>", <x> being its first line's "gitdir: <x>" with each control
+# character and ";" replaced by "?", so a caller can repeat it in one line among others. Empty when
+# <root>/.git is a regular file, not a link, whose <x> (a relative one taken from <root>) names that
+# git directory. Returns 1, with WORKTREE_GIT_WHY, when no record names the path:
+# worktree_git_mismatch <path> [<project>]
+# shellcheck disable=SC2034 # WORKTREE_GIT_MISMATCH is the caller's to read
+worktree_git_mismatch() {
+  local file line='' named
+  WORKTREE_GIT_MISMATCH=''
+  worktree_git_dir "$@" || return 1
   file=$WORKTREE_ROOT/.git
   if [[ -L $file ]]; then
-    found='is a link'
+    WORKTREE_GIT_MISMATCH='is a link'
   elif [[ ! -e $file ]]; then
-    found='is missing'
+    WORKTREE_GIT_MISMATCH='is missing'
   elif [[ -d $file ]]; then
-    found='is a directory'
+    WORKTREE_GIT_MISMATCH='is a directory'
   elif [[ ! -f $file ]]; then
-    found='is no regular file'
+    WORKTREE_GIT_MISMATCH='is no regular file'
   else
     IFS= read -r line <"$file" 2>/dev/null || true
     if [[ $line =~ ^gitdir:\ *(.*[^[:space:]])[[:space:]]*$ ]]; then
       named=${BASH_REMATCH[1]}
-      if [[ $named == /* ]]; then same_path "$named" "$WORKTREE_GIT_DIR" || found="names $named"
-      else same_path "$WORKTREE_ROOT/$named" "$WORKTREE_GIT_DIR" || found="names $named"; fi
+      [[ $named == /* ]] || named=$WORKTREE_ROOT/$named
+      same_path "$named" "$WORKTREE_GIT_DIR" || WORKTREE_GIT_MISMATCH="names ${BASH_REMATCH[1]//[[:cntrl:];]/?}"
     else
-      found='holds no gitdir line'
+      WORKTREE_GIT_MISMATCH='holds no gitdir line'
     fi
   fi
-  [[ -z $found ]] ||
-    printf '%s\n' "$file $found, not its git directory $WORKTREE_GIT_DIR; restore it by hand once you know why it changed: move it aside and write the one line \"gitdir: $WORKTREE_GIT_DIR\" to $file"
+}
+
+# Why the linked worktree at or containing <path> is refused for a session's work, one line, or
+# nothing when worktree_git_mismatch finds its .git file names the git directory the repository's
+# record gives. Otherwise "<root>/.git <found>, not its git directory <dir>; restore it by hand once
+# you know why it changed: move it aside and write the one line "gitdir: <dir>" to <root>/.git",
+# <found> being worktree_git_mismatch's; WORKTREE_GIT_WHY when no record names it. Callers append
+# their consequence. Always exits 0: worktree_git_refusal <path> [<project>]
+worktree_git_refusal() {
+  worktree_git_mismatch "$@" || {
+    printf '%s\n' "$WORKTREE_GIT_WHY"
+    return 0
+  }
+  [[ -z $WORKTREE_GIT_MISMATCH ]] ||
+    printf '%s\n' "$WORKTREE_ROOT/.git $WORKTREE_GIT_MISMATCH, not its git directory $WORKTREE_GIT_DIR; restore it by hand once you know why it changed: move it aside and write the one line \"gitdir: $WORKTREE_GIT_DIR\" to $WORKTREE_ROOT/.git"
 }
 
 # What is not committed in the worktree <wt>, one line per kind, nothing when it is clean (files
