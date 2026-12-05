@@ -1331,7 +1331,11 @@ lease_step() {
   if [[ -n $fenced_now ]]; then
     log lease "$fenced_now"
   elif jq -e '.lost' <<<"$desc" >/dev/null; then
-    log lease "$holder holds the lease (epoch $epoch); $machine is $(fence_reason || echo fenced)"
+    if jq -e '.state == "released"' <<<"$desc" >/dev/null; then
+      log lease "the lease is released (epoch $epoch); $machine is $(fence_reason || echo fenced)"
+    else
+      log lease "$holder holds the lease (epoch $epoch); $machine is $(fence_reason || echo fenced)"
+    fi
   elif jq -e '.state == "released"' <<<"$desc" >/dev/null; then
     log lease "the lease is released (epoch $epoch); nothing to do"
     step_ok lease

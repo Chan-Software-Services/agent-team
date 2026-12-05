@@ -2224,6 +2224,25 @@ EOF
   assert_equal "$(stub_calls claude)" ""
 }
 
+@test "a lost status with no fence line of its own names a released lease as released, not held" {
+  # teamd's watch fences the machine after the fence step ran: the status reads it fenced already.
+  local since=2026-12-01T00:00:00Z
+  CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
+  mkdir -p "$CODE_CHECKOUT"
+  copy_bin "$CODE_CHECKOUT/bin"
+  rm "$CODE_CHECKOUT/bin/team"
+  cat >"$CODE_CHECKOUT/bin/team" <<SH
+#!/usr/bin/env bash
+if [[ "\$*" != "lease status --json" ]]; then exec '$REPO_ROOT/bin/team' "\$@"; fi
+echo '{"since": "$since", "holder": "laptop", "epoch": 2}' >"\$HOME/.local/state/agent-team/fenced"
+echo '{"holder": "laptop", "state": "released", "epoch": 2, "mine": false, "lost": true, "fenced": "$since", "fenced_now": null}'
+SH
+  chmod +x "$CODE_CHECKOUT/bin/team"
+  run_bin -0 team-timers run
+  assert_contains "$output" " lease: the lease is released (epoch 2); home-pc is fenced since $since (holder seen laptop, epoch 2)"
+  [[ $output != *"holds the lease"* ]]
+}
+
 @test "run without a machine name logs why and exits 1" {
   rm "$HOME/.config/agent-team/machine"
   run_bin -1 team-timers run
