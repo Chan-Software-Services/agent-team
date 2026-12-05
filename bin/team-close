@@ -11,7 +11,11 @@
 # files are fine), and the head on a remote-tracking branch of origin (not wip/* or salvage/*,
 # which a project whose origin is the team home's fetches, holding work that has not landed) or
 # the head of a merged PR of the branch in the project's repo (gh); a worktree with no commits of
-# its own has landed. A ticket worktree (team-open --ticket) is open too: its head lands held by a
+# its own has landed. Git runs in a worktree with the git directory the repository's record of its
+# worktrees names (wt_git in bin/lib/team.sh), never one the worktree's .git file names, and a
+# worktree whose .git file names another git directory has not landed, its reason "its .git file
+# names <x>, not its git directory <dir>; restore it by hand ..." (worktree_git_refusal), so
+# nothing of it is taken down, archived or returned. A ticket worktree (team-open --ticket) is open too: its head lands held by a
 # remote-tracking branch of origin (the pushed task branch it was integrated into, or its own
 # ticket branch, which its builder may push for CI's run and which is deleted there only once the
 # task branch holds it, as below) or by the head of a merged PR of the task branch.
@@ -104,8 +108,10 @@
 # A failure after the checks leaves the task half closed: fix the cause and run team-close again.
 # --ticket <NN> (two digits, alone) returns ticket NN's open worktree of an open task, as
 # team-next does once the ticket is integrated, and touches nothing else of the task: refused,
-# exit 1, for a legacy task or one with no open worktree of NN, and for a ticket worktree with
-# changes to tracked files or untracked files git does not ignore, naming them. Its sessions are
+# exit 1, for a legacy task or one with no open worktree of NN, for a ticket worktree whose .git
+# file names another git directory ("<label> cannot be returned: its .git file ...", as above),
+# and for a ticket worktree with changes to tracked files or untracked files git does not ignore,
+# naming them. Its sessions are
 # the launches since the worktree was given to the ticket (worktree-added, -moved or rehomed of
 # NN) recorded in that worktree, an ops session's never; a busy live one is waited on, the list
 # read again each second, up to TEAM_CLOSE_IDLE_SECONDS (default 20, a whole number), then exit
@@ -196,7 +202,7 @@ else
       if same_path "$wt" "$slot"; then found=1; fi
     done
     [[ -n $found ]] || die "$path appears in none of $task's launch events"
-    branch=$(git -C "$slot" symbolic-ref -q --short HEAD 2>/dev/null) ||
+    branch=$(wt_git "$slot" symbolic-ref -q --short HEAD 2>/dev/null) ||
       die "$path is not on a branch, so it cannot be $task's"
     [[ $branch =~ (^|[^[:alnum:]])$task($|[^[:digit:]]) ]] || die "$path is on $branch, which does not name $task"
     for wt in "${worktrees[@]}"; do
@@ -239,7 +245,7 @@ declare -A origin_settled=()
 held_by_pr() {
   local oid
   while IFS= read -r oid; do
-    git -C "$1" merge-base --is-ancestor "$2" "$oid" 2>/dev/null && return 0
+    wt_git "$1" merge-base --is-ancestor "$2" "$oid" 2>/dev/null && return 0
   done < <(jq -r '.[].headRefOid // empty' "$3")
   return 1
 }
@@ -248,21 +254,25 @@ held_by_pr() {
 # for a ticket worktree, is the task branch, whose merged PR may hold its head, since a ticket
 # branch has no PR of its own (its builder pushes it only for CI's run).
 unlanded() {
-  local wt=$1 project=$2 branch=$3 base=${4:-} head ahead repo found=()
-  git -C "$wt" rev-parse --is-inside-work-tree >/dev/null 2>&1 || {
+  local wt=$1 project=$2 branch=$3 base=${4:-} head ahead repo refusal found=()
+  # Its git runs with the git directory the repository's record names (wt_git), never one its .git
+  # file names, and a .git file that names another is one of the reasons.
+  worktree_git_dir "$wt" "$project" || {
     echo "it is not a git worktree"
     return
   }
+  refusal=$(worktree_git_refusal "$wt" "$project")
+  [[ -z $refusal ]] || found+=("its .git file ${refusal#"$WORKTREE_ROOT/.git "}")
   # --prune: a branch deleted on origin must not count through a stale remote-tracking ref.
-  git -C "$wt" fetch -q --prune origin 2>/dev/null || {
+  wt_git "$wt" fetch -q --prune origin 2>/dev/null || {
     echo "cannot fetch origin"
     return
   }
-  mapfile -t found < <(worktree_changes "$wt")
-  head=$(git -C "$wt" rev-parse HEAD)
+  mapfile -t -O "${#found[@]}" found < <(worktree_changes "$wt")
+  head=$(wt_git "$wt" rev-parse HEAD)
   # A snapshot's wip/* or a salvage/* on origin (a project whose origin is the team home's) holds
   # work that never landed, so neither counts.
-  ahead=$(git -C "$wt" rev-list --count "$head" --not --exclude='origin/wip/*' --exclude='origin/salvage/*' --remotes=origin)
+  ahead=$(wt_git "$wt" rev-list --count "$head" --not --exclude='origin/wip/*' --exclude='origin/salvage/*' --remotes=origin)
   if ((ahead > 0)); then
     # Not on origin: a squash or rebase merge leaves the head only as a merged PR's head.
     # The registry's repo at the end of its moves (bin/lib/repo-moves.json), where GitHub has it now.
@@ -349,7 +359,7 @@ return_worktree() {
       (cd "$primary" && env ${stack_down[@]+"${stack_down[@]}"} "$return_cmd" "$path") </dev/null >&2 ||
         die "$return_cmd failed for $path"
       # A treehouse return of a slot it finds dirty asks, and with no terminal leaves it leased.
-      ! git -C "$path" symbolic-ref -q HEAD >/dev/null || die "$return_cmd did not return $path: it is still on a branch"
+      ! wt_git "$path" symbolic-ref -q HEAD >/dev/null 2>&1 || die "$return_cmd did not return $path: it is still on a branch"
       ;;
     *) die "team-close does not return worktrees to a $(jq -r .pool.provider <<<"$facts") pool" ;;
   esac
@@ -553,7 +563,11 @@ if [[ -n $ticket ]]; then
   [[ -n $wt ]] || die "$task has no open worktree of ticket $ticket"
   project=$(field project "$wt") path=$(field worktree "$wt")
   printf -v label "%s's ticket %s worktree %s" "$task" "$ticket" "$path"
-  git -C "$path" rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "$label is not a git worktree"
+  worktree_git_dir "$path" "$project" || die "$label is not a git worktree"
+  # Its git runs with the git directory the repository's record names, and a .git file that names
+  # another refuses it before anything is stopped, archived or returned.
+  refusal=$(worktree_git_refusal "$path" "$project")
+  [[ -z $refusal ]] || die "$label cannot be returned: its .git file ${refusal#"$WORKTREE_ROOT/.git "}"
   # A ticket worktree's work lands by its committed head alone, so what is not committed is refused.
   # Its changes, one line, or nothing when it is clean: changes_of
   changes_of() { worktree_changes "$path" | paste -sd ';' | sed 's/;/; /g'; }

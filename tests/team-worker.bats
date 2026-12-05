@@ -244,8 +244,54 @@ run_fake() {
   # A primary checkout however it is spelled (report F6).
   run_bin -1 team-worker T7 builder "$(other_spelling "$primary")" -- go
   assert_contains "$output" "is a primary checkout, not a linked worktree"
+  # A worktree of a repository no project registers is no checkout the team works in.
+  local loose
+  loose=$(make_repo loose)
+  git -C "${loose:?}" worktree add -q -b feat/T0-x "$HOME/slots/loose/1"
+  run_bin -1 team-worker T0 builder "$HOME/slots/loose/1" -- go
+  assert_equal "$output" "team-worker: $HOME/slots/loose/1 is not a git checkout"
   assert_equal "$(stub_calls claude)" ""
   assert_equal "$(launches)" ""
+}
+
+@test "a worktree whose .git file names another git directory is refused for every role before anything is stopped, admitted, logged or started" {
+  open_task T7
+  local dir role
+  dir=$(realpath "$(git -C "${primary:?}" rev-parse --path-format=absolute --git-common-dir)")/worktrees/1
+  redirect_worktree_git "$wt1"
+  git -C "$wt1" status >/dev/null
+  [[ -e $BATS_TEST_TMPDIR/marker ]]
+  rm "$BATS_TEST_TMPDIR/marker"
+  for role in builder planner reviewer; do
+    refused_launch "$wt1/.git names $BATS_TEST_TMPDIR/redirect/.git, not its git directory $dir; restore it by hand once you know why it changed: move it aside and write the one line \"gitdir: $dir\" to $wt1/.git, so no session starts there" \
+      T7 "$role" "$wt1" -- go
+  done
+  [[ ! -e $BATS_TEST_TMPDIR/marker ]]
+  assert_equal "$(stub_calls claude)" ""
+  [[ ! -e $HOME/.local/state/agent-team/capacity/admitted.json ]]
+  [[ ! -e $TEAM_HOME/tasks/T7/settings.builder.proj.json ]]
+  [[ ! -e $HOME/.local/state/agent-team/prompts/T7 ]]
+}
+
+@test "every git call a launch makes in the worktree, the fetch and the instructions' reads among them, takes its git directory from the repository's record" {
+  thread T7
+  opened T7 proj feat/T7-one "$wt1"
+  local sha real dir
+  sha=$(origin_files "$primary" CLAUDE.md "PINNED-CLAUDE-MARKER")
+  real=$(command -v git)
+  mkdir "$BATS_TEST_TMPDIR/git-log"
+  printf '#!/bin/sh\nprintf "%%s|%%s\\n" "${GIT_DIR-}" "$*" >>"%s"\nexec "%s" "$@"\n' \
+    "$BATS_TEST_TMPDIR/git-log/calls" "$real" >"$BATS_TEST_TMPDIR/git-log/git"
+  chmod +x "$BATS_TEST_TMPDIR/git-log/git"
+  PATH=$BATS_TEST_TMPDIR/git-log:$PATH run_bin -0 team-worker T7 builder "$wt1" -- go
+  grep -qxF "# Project instructions: proj, from origin/main at $sha" "$(prompt_file)"
+  grep -qxF "PINNED-CLAUDE-MARKER" "$(prompt_file)"
+  dir=$(realpath "$(git -C "${primary:?}" rev-parse --path-format=absolute --git-common-dir)")/worktrees/1
+  # The fetch, the base's ls-tree and each instruction file's cat-file, at the least.
+  grep -F -- "-C $wt1 " "$BATS_TEST_TMPDIR/git-log/calls" | grep -qF ' fetch '
+  grep -F -- "-C $wt1 " "$BATS_TEST_TMPDIR/git-log/calls" | grep -qF ' ls-tree '
+  grep -F -- "-C $wt1 " "$BATS_TEST_TMPDIR/git-log/calls" | grep -qF ' cat-file '
+  assert_equal "$(grep -F -- "-C $wt1 " "$BATS_TEST_TMPDIR/git-log/calls" | grep -vF "$dir|-C $wt1 " || true)" ""
 }
 
 @test "the session starts in the worktree with the role's settings, an empty MCP config and the prompt last" {
@@ -563,6 +609,14 @@ base_link() {
   [[ ! -e $HOME/.local/state/agent-team/prompts/T7 ]]
 }
 
+# code_worktree: a worktree, $HOME/slots/loose/1 on feat/T0-x, of a code checkout of the test's own
+# (code_checkout of make_repo loose, on main), which run_bin then runs from: a repository whose
+# worktrees the scripts trust though no project registers it, so a launch there has no project.
+code_worktree() {
+  code_checkout "$(make_repo loose)"
+  git -C "${CODE_CHECKOUT:?}" worktree add -q -b feat/T0-x "$HOME/slots/loose/1"
+}
+
 @test "an ops launch and a launch with no project fetch nothing" {
   thread T7
   opened T7 proj feat/T7-one "$wt1"
@@ -573,21 +627,18 @@ base_link() {
   run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
   assert_equal "$(git -C "${primary:?}" rev-parse origin/main)" "$old"
 
-  loose=$(make_repo loose)
-  git -C "${loose:?}" worktree add -q -b feat/T0-x "$HOME/slots/loose/1"
-  old=$(git -C "${loose:?}" rev-parse origin/main)
-  origin_files "$loose" CLAUDE.md "LOOSE-MOVED-MARKER" >/dev/null
+  code_worktree
+  old=$(git -C "${CODE_CHECKOUT:?}" rev-parse origin/main)
+  origin_files "$CODE_CHECKOUT" CLAUDE.md "LOOSE-MOVED-MARKER" >/dev/null
   run_bin -0 team-worker T0 planner "$HOME/slots/loose/1" -- go
-  assert_equal "$(git -C "${loose:?}" rev-parse origin/main)" "$old"
+  assert_equal "$(git -C "${CODE_CHECKOUT:?}" rev-parse origin/main)" "$old"
 }
 
 @test "a launch with no project gets no memory directory and no project instructions, said on stderr" {
-  local loose
-  loose=$(make_repo loose)
-  git -C "${loose:?}" worktree add -q -b feat/T0-x "$HOME/slots/loose/1"
-  base_files "$loose" CLAUDE.md "LOOSE-MARKER"
+  code_worktree
+  base_files "$CODE_CHECKOUT" CLAUDE.md "LOOSE-MARKER"
   run_bin -0 --separate-stderr team-worker T0 planner "$HOME/slots/loose/1" -- go
-  assert_equal "$stderr" "team-worker: $HOME/slots/loose/1 is a worktree of $loose, which is no registered project's primary checkout in projects.toml, so T0-planner gets no project instructions and no memory directory"
+  assert_equal "$stderr" "team-worker: $HOME/slots/loose/1 is a worktree of $CODE_CHECKOUT, which is no registered project's primary checkout in projects.toml, so T0-planner gets no project instructions and no memory directory"
   assert_equal "$(jq -c 'has("autoMemoryDirectory")' "$TEAM_HOME/tasks/T0/settings.planner.json")" false
   assert_equal "$(jq -c .worktree "$TEAM_HOME/tasks/T0/settings.planner.json")" '{"bgIsolation":"none"}'
   assert_equal "$(prompt_file)" "$HOME/.local/state/agent-team/prompts/T0/planner.md"
@@ -1554,13 +1605,15 @@ logged_choices() {
 }
 
 @test "a project missing from the registry, or a broken registry, refuses the launch: nothing started or logged" {
+  # The worktree is the code checkout's, which the scripts trust whatever the registry holds.
+  code_worktree
   registry other
   thread T7
-  opened T7 proj feat/T7-one "$wt1"
-  run_bin -1 --separate-stderr team-worker T7 reviewer "$wt1" -- go
+  opened T7 proj feat/T0-x "$HOME/slots/loose/1"
+  run_bin -1 --separate-stderr team-worker T7 reviewer "$HOME/slots/loose/1" -- go
   assert_contains "$stderr" "unknown project 'proj'"
   registry --first 'confine = "maybe"' proj
-  run_bin -1 --separate-stderr team-worker T7 reviewer "$wt1" -- go
+  run_bin -1 --separate-stderr team-worker T7 reviewer "$HOME/slots/loose/1" -- go
   assert_contains "$stderr" "proj.confine: must be one of off, on"
   [[ ! -s $STUB_CALLS/claude.log ]]
   assert_equal "$(launches)" ""
@@ -1754,15 +1807,16 @@ confined_as() {
   jq -cn --arg program "$(session_directory "$1" "$2")/bash" '[$program, $program, "0", null, null]'
 }
 
-# Holds <task>'s session directory for <stem> to a launch in <worktree>: the program there, and
-# the session file with the worktree, its common git directory as git names it, the session tmp
-# team-close removes, the team home among the kept directories and the job tmp of the id the
-# launcher printed: session_written <task> <stem> <worktree> <session id>
+# Holds <task>'s session directory for <stem> to a launch in <worktree>: the program there, which
+# runs the confine-shell of the checkout run_bin ran from, and the session file with the worktree,
+# its common git directory as its record gives it, the session tmp team-close removes, the team home
+# among the kept directories and the job tmp of the id the launcher printed:
+# session_written <task> <stem> <worktree> <session id>
 session_written() {
   local dir
   dir=$(session_directory "$1" "$2")
   assert_equal "$(stat -c %a "$dir" "$dir/session.json" "$dir/bash" | tr '\n' ' ')" "700 400 500 "
-  assert_equal "$(tail -n 1 "$dir/bash")" "exec '$REPO_ROOT/bin/lib/confine-shell' --session '$dir/session.json' \"\$@\""
+  assert_equal "$(tail -n 1 "$dir/bash")" "exec '${CODE_CHECKOUT:-$REPO_ROOT}/bin/lib/confine-shell' --session '$dir/session.json' \"\$@\""
   assert_equal "$(jq -c --arg team "$(realpath "$TEAM_HOME")" \
     '[.version, .task, .home, .worktree, .git_dir, .session_tmp, .job_tmp, (.kept | index($team) != null), (.kept | length)]' "$dir/session.json")" \
     "$(jq -cn --arg task "$1" --arg home "$HOME" --arg wt "$(realpath "$3")" \
@@ -1781,7 +1835,8 @@ session_written() {
     assert_equal "$(confinement "$(generated settings "$role")")" "$(confined_as T7 "$role.proj")"
     session_written T7 "$role.proj" "$wt1" "${lines[-1]}"
   done
-  [[ $(jq -r .git_dir "$(session_directory T7 builder.proj)/session.json") == */.git ]]
+  # The common git directory the repository's record gives: the primary checkout's .git.
+  assert_equal "$(jq -r .git_dir "$(session_directory T7 builder.proj)/session.json")" "$(realpath "$primary/.git")"
   # The program runs a line where the session's roots are, as a session's prefix would.
   if (($(python3 -I "$REPO_ROOT/bin/lib/confine.py" --abi) >= 2)); then
     mkdir -p "$TEAM_SYSTEM_ROOT/tmp"
@@ -2026,10 +2081,8 @@ t0_writes() {
   assert_equal "$(t0_writes builder.proj)" '[null,false,null]'
   run_bin -0 team-worker T0 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
   assert_equal "$(confinement "$TEAM_HOME/tasks/T0/settings.ops.json")" "$UNCONFINED"
-  # A worktree of no registered project is confined too.
-  local loose
-  loose=$(make_repo loose)
-  git -C "${loose:?}" worktree add -q -b feat/T0-x "$HOME/slots/loose/1"
+  # A worktree of no registered project (the code checkout's) is confined too.
+  code_worktree
   run_bin -0 team-worker T0 builder "$HOME/slots/loose/1" -- go
   assert_equal "$(confinement "$TEAM_HOME/tasks/T0/settings.builder.json")" "$(confined_as T0 builder)"
   session_written T0 builder "$HOME/slots/loose/1" "${lines[-1]}"
@@ -2178,10 +2231,11 @@ UNLISTED="a new toolkit for a project takes Daniel's yes, then its name in that 
 @test "T0 takes the registered project at the worktree's main checkout; a worktree of no registered project gets no toolkit" {
   fixture_projects
   ops_stub
-  # proj, the setup's repository, is no project of the fixture's.
-  ops_refused "$(realpath "$wt1") is a worktree of $(realpath "$primary"), which is no registered project's primary checkout in projects.toml, so a worker there gets no toolkit (asked for: browser effect)" \
-    T0 builder "$wt1" --toolkit browser --toolkit effect -- go
-  run_bin -0 team-worker T0 builder "$wt1" -- go
+  # The code checkout's repository is no project of the fixture's.
+  code_worktree
+  ops_refused "$(realpath "$HOME/slots/loose/1") is a worktree of $CODE_CHECKOUT, which is no registered project's primary checkout in projects.toml, so a worker there gets no toolkit (asked for: browser effect)" \
+    T0 builder "$HOME/slots/loose/1" --toolkit browser --toolkit effect -- go
+  run_bin -0 team-worker T0 builder "$HOME/slots/loose/1" -- go
   run_bin -0 team-worker T0 ops "$conv_wt" --toolkit prod-read --toolkit prod-write --request "$(ops_request "$OPS_COORDINATOR")" -- go
   assert_equal "$(bg_calls | wc -l)" 2
 }
