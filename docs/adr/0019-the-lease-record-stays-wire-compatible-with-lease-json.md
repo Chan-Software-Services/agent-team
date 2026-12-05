@@ -18,5 +18,5 @@ Its one new field, `anchor`, the ledger's line count and chain head, is optional
 ## Consequences
 
 - A lease the bash wrote parses and serializes back byte for byte, which `crates/team-model/tests/lease.rs` checks.
-- An unanchored lease reads as the empty anchor, which every ledger extends, so the first take after the move anchors it.
+- An unanchored lease reads as the empty anchor, which every ledger extends, so a take passes until the first checkpoint that pushes or the first anchored release after the move anchors it.
 - A later field is added the same way, optional and skipped when unset, while any checkout still reads the record with `jq`.

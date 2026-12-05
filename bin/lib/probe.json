@@ -1159,7 +1159,7 @@
     },
     {
       "hook": "team guard fence",
-      "unprobed": "it blocks only on a fenced or offline machine; the steal drill is its live proof"
+      "unprobed": "it blocks only on a machine that is fenced, offline, reads the lease lost or has no fresh probe; the steal drill is its live proof"
     }
   ],
   "github": [
