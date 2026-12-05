@@ -297,7 +297,7 @@ EOF
 
 @test "every real template renders for each delivery with no placeholder left and no em dash" {
   assert_equal "$(templates | paste -sd ' ')" \
-    "builder-deliver builder-fix builder-merge-base builder-round builder-ticket ops planner-feature planner-interview planner-research planner-walk rereview resume resume-crash retro reviewer topic verify"
+    "architecture builder-deliver builder-fix builder-merge-base builder-round builder-ticket ops planner-feature planner-interview planner-research planner-walk rereview resume resume-crash retro reviewer topic verify"
   open_t12
   open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
   # The interview brief's thread is a task fact, logged as team-thread --interview logs it.
@@ -2032,6 +2032,41 @@ odd_names_branch() {
   assert_contains "$(<"$brief")" '`~/agent-team-records/tasks/queued/`'
   assert_contains "$(<"$brief")" 'Never propose again what Daniel rejected at an earlier retro, or what is already approved and queued, unless there is new evidence, which you name.'
   assert_contains "$(<"$brief")" 'Send `T31 DONE .work/task/report.md` to `coordinator`.'
+}
+
+@test "the architecture brief renders from the task's facts alone, its digest first, its six parts in order, its PNG rendered and read back" {
+  open_task T60 home architecture research/T60-architecture-2026-12-07 agent-team/.claude/worktrees/3 "Architecture review 2026-12-07"
+  run_bin -0 team-brief T60 architecture
+  local brief=$TEAM_HOME/tasks/T60/brief.md
+  assert_equal "$output" "$brief"
+  run_bin -0 team-brief --help
+  assert_contains "$output" "architecture (the weekly architecture review's planner, whose report.md,"
+  assert_equal "$(head -n 1 "$brief")" "# T60 brief (planner): Architecture review 2026-12-07"
+  # The reading order: the digest from team_bin in both forms, the previous report, the design as
+  # written, then the skill's first two steps and the vocabulary.
+  assert_equal "$(grep -m1 '^1\. ' "$brief")" \
+    "1. First, the facts of this review's window, in both forms: \`$REPO_ROOT/bin/lib/architecture digest T60\` and \`$REPO_ROOT/bin/lib/architecture digest T60 --json\`."
+  assert_equal "$(sed -n '/^## Read/,/^## Scope/p' "$brief" | grep -oE '^[0-9]+\. [^:,]+' | paste -sd '|')" \
+    "1. First|2. The previous review|3. The design as written|4. Then \`~/.claude/skills/improve-codebase-architecture/SKILL.md\` and its \`HTML-REPORT.md\`|5. The Skill tool's \`codebase-design\`"
+  assert_contains "$(<"$brief")" "T<m>'s \`answered\` event with \`id\` \`architecture\` in \`~/agent-team-records/ledger.jsonl\`."
+  assert_contains "$(<"$brief")" "and follow them for steps 1 and 2, exploring and then writing the HTML report, never step 3: Daniel picks a candidate in Discord, and a topic session grills it."
+  # The scope, and the standing guard focus with the first review's check.
+  assert_contains "$(<"$brief")" "A hot spot that a Rust step deletes is evidence only, never a candidate of its own."
+  assert_contains "$(<"$brief")" "The guard family, against ADRs 0007, 0013 and 0014, and its fixes"
+  assert_contains "$(<"$brief")" "When the digest names no previous review, the first candidate checks step 8's planned \`team-guard\`"
+  assert_contains "$(<"$brief")" "and T586 against P7 and the guard's fix history, so that the port carries none of the shell parsing."
+  # The report's six parts, by name and in this order, then the page and its PNG.
+  assert_contains "$(<"$brief")" '1. `report.md`, in six parts, in this order:'
+  assert_equal "$(grep -oE '^   - \*\*[^*]+\*\*' "$brief" | sed 's/^   - //' | paste -sd '|')" \
+    '**The numbers**|**Candidates**|**Notes triage**|**Pauses**|**ADR drift**|**Top recommendation**'
+  assert_contains "$(<"$brief")" 'strength `Strong`, `Worth exploring` or `Speculative`'
+  assert_contains "$(<"$brief")" '2. `report.html`: the same candidates, per `HTML-REPORT.md`.'
+  assert_contains "$(<"$brief")" "3. \`report.png\`: \`$REPO_ROOT/bin/lib/architecture render .work/task/report.html\`, which writes it beside the page and prints its path."
+  assert_contains "$(<"$brief")" "   Read it back, and fix the page and render it again until nothing in it looks off"
+  assert_contains "$(<"$brief")" 'The report never names anything outside the team home and this repository.'
+  assert_contains "$(<"$brief")" "Read \`$REPO_ROOT/sops/platform-gotchas.md\` before your first command."
+  assert_equal "$(grep -c '{{' "$brief")" 0
+  assert_equal "$(grep -n '^4\. Send' "$brief" | cut -d: -f2-)" '4. Send `T60 DONE .work/task/report.md` to `coordinator`.'
 }
 
 @test "the resume brief sends a worker relaunched after a handoff, a shutdown or a level stow to its last brief, the handoff note and the branch" {

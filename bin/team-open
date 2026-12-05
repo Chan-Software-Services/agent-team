@@ -8,8 +8,10 @@
 #        team-open --task T<n> --resume <project> [--ticket <NN>]
 #        team-open --task T<n> --ticket <NN>
 #   project  a project in projects.toml (team-project --list)
-#   path     feature | bug | small | research | retro | topic (retro marks a retro task for team-retro;
-#            topic is a topic session's task, which team-topic open opens, below)
+#   path     feature | bug | small | research | retro | architecture | topic (retro marks a retro
+#            task for team-retro; architecture marks an architecture review task for
+#            bin/lib/architecture, which starts in planning; topic is a topic session's task, which
+#            team-topic open opens, below)
 #   type     the branch prefix: feat | fix | docs | chore | build | ci | test | refactor | perf | research
 #   slug     lower-case kebab case, at most 40 characters; the branch is <type>/T<n>-<slug>
 # Without --task, claims the next task number by creating tasks/T<n>/. With --task, opens that
@@ -283,8 +285,8 @@ else
   project=$1 path=$2 type=$3 slug=$4
   shift 4
   title="$*"
-  [[ $path =~ ^(feature|bug|small|research|retro|topic)$ ]] ||
-    usage_error "path must be feature, bug, small, research, retro or topic, got '$path'"
+  [[ $path =~ ^(feature|bug|small|research|retro|architecture|topic)$ ]] ||
+    usage_error "path must be feature, bug, small, research, retro, architecture or topic, got '$path'"
   [[ $title =~ [^[:space:]] ]] || usage_error "$usage"
 fi
 # A topic opens on Daniel's word, --daniel and --channel, which go with no other path.

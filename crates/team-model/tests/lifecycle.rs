@@ -625,13 +625,14 @@ fn a_rewrite_with_no_pr_logged_moves_no_phase_while_a_review_puts_a_building_tas
 }
 
 #[test]
-fn a_small_or_bug_task_builds_from_its_open_a_research_or_retro_task_plans_and_a_path_the_table_lacks_plans()
+fn a_small_or_bug_task_builds_from_its_open_a_research_retro_or_architecture_task_plans_and_a_path_the_table_lacks_plans()
  {
     for (path, want) in [
         ("small", "building"),
         ("bug", "building"),
         ("research", "planning"),
         ("retro", "planning"),
+        ("architecture", "planning"),
         ("feature", "planning"),
         ("other", "planning"),
     ] {
@@ -646,6 +647,11 @@ fn a_small_or_bug_task_builds_from_its_open_a_research_or_retro_task_plans_and_a
             ),
             (want.to_owned(), json!(path), json!("2026-11-01T00:00:00Z")),
             "{path}"
+        );
+        assert_eq!(
+            TABLE.start.iter().any(|(listed, _)| *listed == path),
+            path != "other",
+            "{path} is a start of the table's"
         );
     }
 }
@@ -1107,6 +1113,14 @@ fn a_closed_task_takes_no_event_but_a_team_wide_word_and_a_closed_retros_own_ret
             )
             .is_empty()
     );
+    for kind in ["retro-schedule", "architecture-schedule"] {
+        assert!(
+            ledger
+                .problems(kind, json!({"every_hours": 168, "discord_message": "1"}))
+                .is_empty(),
+            "{kind}"
+        );
+    }
     assert_eq!(
         ledger.problems("asked", json!({"id": "a1", "text": "which?"})),
         ["T1 is closed, and a closed task takes no asked"]

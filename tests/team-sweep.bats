@@ -2090,7 +2090,7 @@ EOF
   code_checkout
   local lib=$BATS_TEST_TMPDIR/code/bin/lib
   rm -f "$lib/ledger.jq"
-  { cat "$REPO_ROOT/bin/lib/ledger.jq"; echo 'def sweep($a; $b; $c; $d; $e; $f; $g; $h): "" | halt_error(4);'; } >"$lib/ledger.jq"
+  { cat "$REPO_ROOT/bin/lib/ledger.jq"; echo 'def sweep($a; $b; $c; $d; $e; $f; $g; $h; $i): "" | halt_error(4);'; } >"$lib/ledger.jq"
   looks '[]'
   run_bin -1 --separate-stderr team-sweep --wait
   assert_equal "$stderr" "team-sweep: a look failed with exit 4 and nothing on stderr, for 5 minutes running"
@@ -2103,7 +2103,7 @@ EOF
   # A merge replaces the library under the running watch, and its next look fails on the new
   # definitions, as PR 111's change of own_covered's shape did on 2026-11-12.
   local code=$BATS_TEST_TMPDIR/code lib=$BATS_TEST_TMPDIR/code/bin/lib
-  printf '%s\n' "{ cat '$lib/ledger.jq'; echo 'def sweep(\$a; \$b; \$c; \$d; \$e; \$f; \$g; \$h): error(\"Cannot index array\");'; } >'$lib/ledger.jq.new'" \
+  printf '%s\n' "{ cat '$lib/ledger.jq'; echo 'def sweep(\$a; \$b; \$c; \$d; \$e; \$f; \$g; \$h; \$i): error(\"Cannot index array\");'; } >'$lib/ledger.jq.new'" \
     "mv '$lib/ledger.jq.new' '$lib/ledger.jq'" >"$BATS_TEST_TMPDIR/at-look.2"
   run_bin -1 --separate-stderr team-sweep --wait
   assert_equal "$output" ""
@@ -2175,6 +2175,103 @@ retro due since $(plus "$opened" 24) (every 24h, last retro T30): run the retro 
     task: null, kind: "retro-due", session: null, name: null, next: "run the retro skill",
     text: "retro due since \($next) (every 48h, last retro none): run the retro skill"}')"
   assert_equal "$(jq -r '.[0].kind' <<<"$output")" "no-worker"
+  no_github
+}
+
+# architecture_schedule <ts> <every_hours>
+architecture_schedule() {
+  ledger_line --arg ts "$1" --argjson every "$2" \
+    '{ts: $ts, task: "T713", event: "architecture-schedule", every_hours: $every, discord_message: "1563171945980370967"}'
+}
+
+# architecture_review <ts> <task>: an architecture review task opened at <ts>.
+architecture_review() {
+  ledger_line --arg ts "$1" --arg t "$2" \
+    '{ts: $ts, task: $t, event: "opened", project: "agent-team", path: "architecture", type: "research",
+      title: "Architecture review", branch: "research/\($t)-architecture", base: "dev", base_sha: "0123456", worktree: "/w/2"}'
+}
+
+# A copy of bin/ to run, whose checkout's docs/rust-core.md names T3 as step 0's Done by and T4
+# as step 1's, so the real doc's steps decide nothing: steps_checkout
+steps_checkout() {
+  CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
+  mkdir -p "$CODE_CHECKOUT/docs"
+  copy_bin "$CODE_CHECKOUT/bin"
+  printf '%s\n' '<!-- data: steps -->' '| Step | What | Needs | Ends when | Done by |' '| - | - | - | - | - |' \
+    '| 0 | a | - | x | T3 |' '| 1 | b | 0 | x | T4 |' '| 2 | c | 1 | x | - |' '<!-- /data: steps -->' \
+    >"$CODE_CHECKOUT/docs/rust-core.md"
+}
+
+@test "architecture-due: none without a schedule, with every_hours 0, before the due time, or while a review runs" {
+  steps_checkout
+  run_bin -0 team-sweep
+  architecture_schedule "$(ago 150)" 48
+  architecture_schedule "$(ago 100)" 0
+  run_bin -0 team-sweep
+  architecture_schedule "$(ago 47)" 48
+  run_bin -0 team-sweep
+  assert_equal "$output" ""
+  # A step whose Done by task is open lands nothing.
+  ledger_line --arg ts "$(ago 10)" '{ts: $ts, task: "T3", event: "opened", project: "proj", path: "feature", type: "feat",
+    title: "Work", branch: "feat/T3-work", base: "main", base_sha: "0123456", worktree: "/w/1"}'
+  launch T3 builder 33333333
+  sessions "$(session 33333333 T3-builder busy working)"
+  run_bin -0 team-sweep
+  # Due, but a review is open: its own no-worker finding comes, with no architecture-due.
+  architecture_schedule "$(ago 100)" 48
+  architecture_review "$(ago 60)" T31
+  launch T31 planner 31313131
+  sessions "$(session 33333333 T3-builder busy working)" "$(session 31313131 T31-planner busy working)"
+  run_bin -0 team-sweep
+  sessions "$(session 33333333 T3-builder busy working)"
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c 'map([.task, .kind])' <<<"$output")" '[["T31","no-worker"]]'
+}
+
+@test "architecture-due: due weekly and on a landed step, one line right after retro-due, alone still exit 1" {
+  steps_checkout
+  local since
+  since=$(ago 50)
+  architecture_schedule "$since" 48
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$stderr" ""
+  assert_equal "$output" \
+    "architecture review due since $(plus "$since" 48) (weekly, every 48h, last review none): run the architecture-review skill"
+
+  # A review that ran resets the weekly time; a step whose task closes after its opening is due again.
+  local opened done_at
+  opened=$(ago 30)
+  architecture_review "$opened" T30
+  launch T30 planner 30303030
+  event T30 closed '{archive: [], returned: [], kept: []}'
+  run_bin -0 team-sweep
+  done_at=$(ago 2)
+  ledger_line --arg ts "$(ago 3)" '{ts: $ts, task: "T4", event: "opened", project: "proj", path: "feature", type: "feat",
+    title: "Work", branch: "feat/T4-work", base: "main", base_sha: "0123456", worktree: "/w/1"}'
+  ledger_line --arg ts "$done_at" '{ts: $ts, task: "T4", event: "closed", archive: [], returned: [], kept: []}'
+  schedule "$since" 48
+  opened T5
+  run_bin -1 team-sweep
+  assert_equal "$output" "T5 no-worker: opened with no worker launched; next: launch one with team-worker, or log what is known with team-log
+retro due since $(plus "$since" 48) (every 48h, last retro none): run the retro skill
+architecture review due since $done_at (step 1 (T4), every 48h, last review T30): run the architecture-review skill"
+}
+
+@test "architecture-due in --json: task, session and name null, the architecture-review skill as its next step" {
+  steps_checkout
+  local since
+  since=$(ago 50)
+  architecture_schedule "$since" 48
+  opened T5
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c '.[1]' <<<"$output")" "$(jq -cn --arg next "$(plus "$since" 48)" '{
+    task: null, kind: "architecture-due", session: null, name: null, next: "run the architecture-review skill",
+    text: "architecture review due since \($next) (weekly, every 48h, last review none): run the architecture-review skill"}')"
+  # A doc it cannot read still leaves the weekly reason, and the sweep says nothing more.
+  rm "$CODE_CHECKOUT/docs/rust-core.md"
+  run_bin -1 --separate-stderr team-sweep --json
+  assert_equal "$stderr" ""
+  assert_equal "$(jq -c 'map(.kind)' <<<"$output")" '["no-worker","architecture-due"]'
   no_github
 }
 

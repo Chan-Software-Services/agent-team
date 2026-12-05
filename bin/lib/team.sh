@@ -9,7 +9,7 @@
 # exported, so every script and every session it starts runs with that one PATH. It sets
 # TEAM_HOME (unless already set, the first line of ~/.config/agent-team/home under
 # HOME) and TEAM_HOME_FROM, answers --help with the calling script's header (then runs
-# the script's help_more, if it defined one before sourcing), and provides die, usage_error, team_project, ledger_jq, json_vars, email_kind, refused_emails, ledger_append, teamd_run, ledger_push,
+# the script's help_more, if it defined one before sourcing), and provides die, usage_error, team_project, ledger_jq, rust_core_steps, json_vars, email_kind, refused_emails, ledger_append, teamd_run, ledger_push,
 # task_events, task_event_array, known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir, plan_files, script_place_refusal, local_path,
 # archive_left_out, rsync_rule, archive_task_dir, machine_name, os_release, team_os, claude_cache_dir, tool_dirs,
 # team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_gate, worktree_git_dir, wt_run, wt_git, worktree_git_refusal, worktree_changes, memory_setting, same_path, bounded, docker_bounded, docker_silence, trust_probe,
@@ -126,10 +126,29 @@ team_help() {
 }
 
 # Run jq with the ledger contract as $contract, this machine's home directory as $home, and the
-# definitions of ledger.jq: ledger_jq <filter> [jq options and files...]
+# definitions of ledger.jq, and of each module of bin/lib an --include names before them (one
+# that includes ledger.jq itself, as architecture.jq does, whose definitions the ledger's cannot
+# include): ledger_jq [--include <module>]... <filter> [jq options and files...]
 ledger_jq() {
+  local includes=''
+  while [[ ${1:-} == --include ]]; do
+    includes+="include \"$2\"; "
+    shift 2
+  done
   jq -L "$TEAM_LIB" --slurpfile contract "$TEAM_LIB/ledger-contract.json" --arg home "$HOME" \
-    "include \"ledger\"; \$contract[0] as \$contract | $1" "${@:2}"
+    "${includes}include \"ledger\"; \$contract[0] as \$contract | $1" "${@:2}"
+}
+
+# The rows of the steps table of docs/rust-core.md in this code checkout (the directory above
+# bin/), for architecture_steps in bin/lib/architecture.jq to read: "doc" once the doc has a line,
+# "open" at its <!-- data: steps --> marker, each table row after it, then "close" at its closing
+# marker; nothing, and no failure, when the doc cannot be read: rust_core_steps
+rust_core_steps() {
+  awk '
+    FNR == 1 { print "doc" }
+    $0 == "<!-- data: steps -->" { inside = 1; print "open"; next }
+    inside && $0 == "<!-- /data: steps -->" { print "close"; exit }
+    inside && /^\|/' "$(dirname "$(dirname "$TEAM_LIB")")/docs/rust-core.md" 2>/dev/null || true
 }
 
 # Read several values of one JSON document on stdin into shell variables, in one jq run: each

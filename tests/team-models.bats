@@ -36,6 +36,9 @@ unmapped_templates() {
   assert_contains "$output" '"builder path=small" = { model = "sonnet", effort = "high" }'
   assert_contains "$output" "reviewer.rereview          rereview"
   assert_contains "$output" "planner.retro              retro"
+  assert_contains "$output" "planner.architecture       architecture"
+  assert_contains "$output" "research, retro,
+architecture or topic. A bare dotted key"
   assert_contains "$output" "Specificity is compared in order: the category's depth"
 }
 
@@ -102,12 +105,12 @@ TOML
 TOML
   run_bin -1 --separate-stderr team-models --check
   assert_equal "$output" ""
-  local known="default, coordinator, coordinator.compaction-drill, assistant, assistant.load-check, planner, planner.feature, planner.research, planner.interview, planner.walk, planner.retro, planner.load-check, builder, builder.ticket, builder.deliver, builder.fix, builder.round, builder.merge-base, builder.load-check, reviewer, reviewer.review, reviewer.rereview, reviewer.verify, reviewer.load-check, ops, ops.load-check, topic, topic.load-check"
+  local known="default, coordinator, coordinator.compaction-drill, assistant, assistant.load-check, planner, planner.feature, planner.research, planner.interview, planner.walk, planner.retro, planner.architecture, planner.load-check, builder, builder.ticket, builder.deliver, builder.fix, builder.round, builder.merge-base, builder.load-check, reviewer, reviewer.review, reviewer.rereview, reviewer.verify, reviewer.load-check, ops, ops.load-check, topic, topic.load-check"
   assert_equal "$stderr" "models.toml: \"reviewr\": unknown category 'reviewr'; known: $known
 models.toml: \"builder team=x\": unknown qualifier 'team'; one of project, path
 models.toml: \"builder path=small project=agent-team\": the qualifiers go project= first, then path=, each at most once
 models.toml: \"builder project=nowhere\": project 'nowhere' is not in the registry; known: conventioner, agent-team, no-mistakes
-models.toml: \"builder path=huge\": unknown path 'huge'; one of feature, bug, small, research, retro, topic
+models.toml: \"builder path=huge\": unknown path 'huge'; one of feature, bug, small, research, retro, architecture, topic
 models.toml: \"planner\": unknown field 'modle'; one of model, effort, subagent_model, subagent_effort
 models.toml: \"reviewer\": model: 'sonet' is not opus, sonnet, haiku, fable or claude-<name>, each optionally with [1m], or default
 models.toml: \"reviewer\": effort: 'hgh' is not one of low, medium, high, xhigh, max, default
@@ -179,6 +182,19 @@ TOML
   assert_equal "$(field model) $(field model_line)" "haiku reviewer path=small"
   run_bin -0 team-models resolve --category reviewer.review --path feature
   assert_equal "$(field model_line)" "reviewer"
+}
+
+@test "an architecture review's planner takes a path=architecture line, which --check accepts" {
+  models <<'TOML'
+"planner" = { model = "opus" }
+"planner path=architecture" = { model = "sonnet", effort = "max" }
+TOML
+  run_bin -0 --separate-stderr team-models --check
+  assert_equal "$stderr" ""
+  run_bin -0 team-models resolve --role planner --project agent-team --path architecture
+  assert_equal "$(field model) $(field model_line) $(field effort)" "sonnet planner path=architecture max"
+  run_bin -0 team-models resolve --role planner --project agent-team --path retro
+  assert_equal "$(field model_line)" "planner"
 }
 
 @test "a topic session resolves as team-worker launches it, its template, project and the path topic, to the topic category" {
@@ -257,6 +273,8 @@ TOML
   assert_equal "$(field category)" "reviewer.verify"
   run_bin -0 team-models resolve --role planner --template retro
   assert_equal "$(field category)" "planner.retro"
+  run_bin -0 team-models resolve --role planner --template architecture
+  assert_equal "$(field category)" "planner.architecture"
 }
 
 @test "resolve --load-check gives the role's load-check category, whatever the template" {
@@ -294,7 +312,7 @@ TOML
   run_bin -2 --separate-stderr team-models resolve --category builder --role builder
   assert_contains "$stderr" "give --category or --role, not both"
   run_bin -2 --separate-stderr team-models resolve --role builder --path huge
-  assert_contains "$stderr" "--path 'huge' is not one of feature, bug, small, research, retro, topic"
+  assert_contains "$stderr" "--path 'huge' is not one of feature, bug, small, research, retro, architecture, topic"
   run_bin -2 --separate-stderr team-models resolve
   assert_contains "$stderr" "give --category or --role, not both"
 }
@@ -320,10 +338,10 @@ TOML
   assert_equal "${lines[0]}" "category                      model   from               effort  from"
   assert_equal "${lines[1]}" "default                       opus    default            high    default"
   assert_equal "${lines[6]}" "planner                       opus    default            high    default  subagent_model haiku from planner"
-  assert_equal "${lines[22]}" "reviewer.rereview             sonnet  reviewer.rereview  high    default"
-  assert_equal "${#lines[@]}" 29
+  assert_equal "${lines[23]}" "reviewer.rereview             sonnet  reviewer.rereview  high    default"
+  assert_equal "${#lines[@]}" 30
   assert_equal "$(printf '%s\n' "${lines[@]:1}" | cut -d' ' -f1 | tr '\n' ' ')" \
-    "default coordinator coordinator.compaction-drill assistant assistant.load-check planner planner.feature planner.research planner.interview planner.walk planner.retro planner.load-check builder builder.ticket builder.deliver builder.fix builder.round builder.merge-base builder.load-check reviewer reviewer.review reviewer.rereview reviewer.verify reviewer.load-check ops ops.load-check topic topic.load-check "
+    "default coordinator coordinator.compaction-drill assistant assistant.load-check planner planner.feature planner.research planner.interview planner.walk planner.retro planner.architecture planner.load-check builder builder.ticket builder.deliver builder.fix builder.round builder.merge-base builder.load-check reviewer reviewer.review reviewer.rereview reviewer.verify reviewer.load-check ops ops.load-check topic topic.load-check "
 }
 
 @test "list --json is the array of resolve's objects, for the project and path given" {
@@ -334,7 +352,7 @@ TOML
 TOML
   run_bin -0 team-models list --json --project agent-team --path small
   local listed=$output
-  assert_equal "$(jq length <<<"$listed")" 28
+  assert_equal "$(jq length <<<"$listed")" 29
   while read -r category; do
     run_bin -0 team-models resolve --category "$category" --project agent-team --path small
     assert_equal "$(jq -c --arg c "$category" '.[] | select(.category == $c)' <<<"$listed")" "$(jq -c . <<<"$output")"

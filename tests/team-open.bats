@@ -118,6 +118,17 @@ $(cat "$REPO_ROOT/templates/plan-rust-core.md")
   run_bin -0 team-log --check
 }
 
+@test "an architecture review opens with the architecture path on a research branch, in planning" {
+  run_bin -0 --separate-stderr team-open proj architecture research architecture-2026-12-07 "Architecture review 2026-12-07"
+  assert_equal "$(jq -r '[.path, .branch] | join(" ")' <<<"$output")" "architecture research/T1-architecture-2026-12-07"
+  assert_equal "$(events opened | jq -r '[.path, .type, .title] | join(" ")')" "architecture research Architecture review 2026-12-07"
+  assert_equal "$(sed -n 5p "$TEAM_HOME/tasks/T1/plan.md")" 'Path: architecture.'
+  # ledger.jq's fold starts it in planning, by bin/lib/lifecycle.json's start.
+  assert_equal "$(jq -rs -L "$REPO_ROOT/bin/lib" 'include "ledger"; map(select(.task == "T1")) | [lifecycle.path, phase] | join(" ")' \
+    "$TEAM_HOME/ledger.jsonl")" "architecture planning"
+  run_bin -0 team-log --check
+}
+
 @test "the plan is filled in one pass, so a title is never read for placeholders itself" {
   run_bin -0 team-open proj small chore q-and-a 'Q&A {{date}} and {{task}}'
   assert_equal "$(sed -n 1p "$TEAM_HOME/tasks/T1/plan.md")" '# T1: Q&A {{date}} and {{task}}'
@@ -243,7 +254,7 @@ TOML
   run_bin -2 team-open --task 13 proj feature feat slug "Title"
   assert_contains "$output" "task must look like T<n>, got '13'"
   run_bin -2 team-open proj hotfix feat slug "Title"
-  assert_contains "$output" "path must be feature, bug, small, research, retro or topic, got 'hotfix'"
+  assert_contains "$output" "path must be feature, bug, small, research, retro, architecture or topic, got 'hotfix'"
   run_bin -2 team-open proj feature feature slug "Title"
   assert_contains "$output" "type must be feat, fix, docs, chore, build, ci, test, refactor, perf or research, got 'feature'"
   local slug
