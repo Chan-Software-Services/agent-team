@@ -143,8 +143,8 @@ assert_not_launched() {
     "$(jq -c --arg code "$REPO_ROOT" 'walk(if type == "string" then gsub("@TEAM_CODE@"; $code) else . end)' \
       "$REPO_ROOT/coordinator.settings.json")"
   assert_equal "$(jq -r '[.hooks[][].hooks[].command] | .[]' "$settings")" \
-    "\"$REPO_ROOT/bin/hooks/session-digest\""$'\n'"\"$REPO_ROOT/bin/hooks/stop-sweep\""$'\n'"\"$REPO_ROOT/bin/hooks/compact-hold\""$'\n'"\"$REPO_ROOT/bin/hooks/compact-hold\""$'\n'"\"$REPO_ROOT/bin/hooks/compact-hold\""$'\n'"\"$REPO_ROOT/bin/hooks/compact-hold\""$'\n'"\"$REPO_ROOT/bin/hooks/lease-fence\""$'\n'"\"$REPO_ROOT/bin/hooks/lease-fence\" --coordinator"$'\n'"\"$REPO_ROOT/bin/hooks/reply-scan\""
-  [[ -x $REPO_ROOT/bin/hooks/session-digest && -x $REPO_ROOT/bin/hooks/stop-sweep && -x $REPO_ROOT/bin/hooks/compact-hold && -x $REPO_ROOT/bin/hooks/lease-fence &&
+    "\"$REPO_ROOT/bin/hooks/session-digest\""$'\n'"\"$REPO_ROOT/bin/hooks/stop-sweep\""$'\n'"\"$REPO_ROOT/bin/hooks/compact-hold\""$'\n'"\"$REPO_ROOT/bin/hooks/compact-hold\""$'\n'"\"$REPO_ROOT/bin/hooks/compact-hold\""$'\n'"\"$REPO_ROOT/bin/hooks/compact-hold\""$'\n'"\"$REPO_ROOT/bin/team\" guard fence"$'\n'"\"$REPO_ROOT/bin/team\" guard fence --coordinator"$'\n'"\"$REPO_ROOT/bin/hooks/reply-scan\""
+  [[ -x $REPO_ROOT/bin/hooks/session-digest && -x $REPO_ROOT/bin/hooks/stop-sweep && -x $REPO_ROOT/bin/hooks/compact-hold && -x $REPO_ROOT/bin/team &&
     -x $REPO_ROOT/bin/hooks/reply-scan ]]
   # compact-hold holds an auto-compaction, tells the coordinator after a tool call and reminds it
   # on each prompt, with no matcher; its PreCompact entry has no onFailure, so a broken hold lets
@@ -419,10 +419,10 @@ JSON
   for tool in reply react edit_message; do
     assert_equal "$(jq -r --arg tool "mcp__plugin_discord_discord__$tool" '.hooks.PreToolUse[]
       | select(.matcher | split("|") | index($tool)) | .hooks[].command' "$settings")" \
-      "\"$REPO_ROOT/bin/hooks/lease-fence\"$([[ $tool == react ]] || printf '\n"%s"' "$REPO_ROOT/bin/hooks/reply-scan")"
+      "\"$REPO_ROOT/bin/team\" guard fence$([[ $tool == react ]] || printf '\n"%s"' "$REPO_ROOT/bin/hooks/reply-scan")"
   done
   assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command' "$settings")" \
-    "\"$REPO_ROOT/bin/hooks/lease-fence\" --coordinator"
+    "\"$REPO_ROOT/bin/team\" guard fence --coordinator"
   assert_equal "$(jq -r '[.hooks.PreToolUse[].matcher | split("|") | length] | add' "$settings")" 6
   jq -e '.hooks.PreToolUse[].matcher | test("^[A-Za-z0-9_|]+$")' "$settings"
 }
@@ -576,11 +576,11 @@ JSON
 
 @test "with the lease held by the other machine it refuses, naming the holder and the next step" {
   make_machine laptop
-  run_bin -0 team-lease release
-  on_machine laptop run_bin -0 team-lease take
+  run_bin -0 team lease release
+  on_machine laptop run_bin -0 team lease take
   run_bin -1 --separate-stderr claude-coordinator
   assert_equal "$output" ""
-  assert_contains "$stderr" "team-lease: home-pc no longer holds the lease: laptop holds it (epoch 2"
+  assert_contains "$stderr" "home-pc no longer holds the lease: laptop holds it (epoch 2"
   assert_contains "$stderr" "claude-coordinator: laptop holds the lease: run team-resume --wait here, then hand off there once it says this machine is ready"
   assert_not_launched
   [[ ! -e $HOME/.local/state/agent-team/coordinator.settings.json ]]
@@ -589,19 +589,19 @@ JSON
 @test "with GitHub unreachable it refuses: a coordinator never starts offline" {
   git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git
   run_bin -1 --separate-stderr claude-coordinator
-  assert_contains "$stderr" "team-lease: GitHub is unreachable"
+  assert_contains "$stderr" "GitHub is unreachable"
   assert_contains "$stderr" "claude-coordinator: GitHub unreachable; a coordinator never starts offline"
   assert_not_launched
 }
 
 @test "with the lease released, or held at an epoch this machine has no record of, it refuses with the lease's reason" {
-  run_bin -0 team-lease release
+  run_bin -0 team lease release
   run_bin -1 --separate-stderr claude-coordinator
-  assert_contains "$stderr" "team-lease: the lease is released (last held by home-pc, epoch 1); take it with team-lease take"
+  assert_contains "$stderr" "the lease is released (last held by home-pc, epoch 1); take it with team lease take"
   assert_contains "$stderr" "claude-coordinator: a coordinator starts only on the machine that holds the lease"
   assert_not_launched
 
-  run_bin -0 team-lease take
+  run_bin -0 team lease take
   rm "$HOME/.local/state/agent-team/lease.json"
   run_bin -1 --separate-stderr claude-coordinator
   assert_contains "$stderr" "but this machine has no record of taking it"

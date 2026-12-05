@@ -62,11 +62,11 @@ EOF
   make_machine laptop
   # Not holding, the heartbeat belongs off.
   "$REPO_ROOT/bin/team-timers" disable >/dev/null
-  run -0 "$REPO_ROOT/bin/team-lease" release
+  run -0 "$REPO_ROOT/bin/team" lease release
   run_bin -0 team-doctor
-  assert_equal "$(line_of lease)" "WARN lease: released, epoch 1; fix: team-lease take, with Daniel's yes"
+  assert_equal "$(line_of lease)" "WARN lease: released, epoch 1; fix: team lease take, with Daniel's yes"
 
-  on_machine laptop run -0 "$REPO_ROOT/bin/team-lease" take
+  on_machine laptop run -0 "$REPO_ROOT/bin/team" lease take
   run_bin -0 team-doctor
   assert_equal "$(line_of lease)" "WARN lease: held by laptop, epoch 2, renewed 0 minutes ago; fix: team-resume --wait here, then hand off on laptop once it says this machine is ready"
 
@@ -76,7 +76,7 @@ EOF
 
   git -C "${TEAM_HOME:?}" remote remove origin
   run_bin -1 team-doctor
-  assert_equal "$(line_of lease)" "FAIL lease: the team home $TEAM_HOME has no git remote origin, where the lease lives; fix: fix what team-lease names, then run team-doctor again"
+  assert_equal "$(line_of lease)" "FAIL lease: the team home $TEAM_HOME has no git remote origin, where the lease lives; fix: fix what team lease names, then run team-doctor again"
 }
 
 @test "the lease line fails on a fenced machine, naming the holder it saw, reachable or not" {
@@ -330,11 +330,11 @@ FAIL salvage T1 site--02: ~/site-wt/2 has 1 commit on no origin branch; fix: git
   assert_equal "$(line_of heartbeat)" "PASS heartbeat: enabled, and this machine holds the lease"
   "$REPO_ROOT/bin/team-timers" disable >/dev/null
 
-  run -0 "$REPO_ROOT/bin/team-lease" release
+  run -0 "$REPO_ROOT/bin/team" lease release
   run_bin -0 team-doctor
   assert_equal "$(line_of heartbeat)" "PASS heartbeat: disabled, and this machine does not hold the lease"
 
-  on_machine laptop run -0 "$REPO_ROOT/bin/team-lease" take
+  on_machine laptop run -0 "$REPO_ROOT/bin/team" lease take
   "$CODE_CHECKOUT/bin/team-timers" enable >/dev/null
   run_bin -1 team-doctor
   assert_equal "$(line_of heartbeat)" "FAIL heartbeat: enabled, but this machine does not hold the lease; fix: team-timers disable"
@@ -416,7 +416,7 @@ EOF
   mv -f "$BATS_TEST_TMPDIR/team-timers" "$CODE_CHECKOUT/bin/team-timers"
 
   # Off the lease, whatever the record says, it keeps no health.
-  run -0 "$REPO_ROOT/bin/team-lease" release
+  run -0 "$REPO_ROOT/bin/team" lease release
   run_bin -0 team-doctor
   assert_equal "$(line_of health)" "PASS health: this machine does not hold the lease, so it keeps no health"
 }

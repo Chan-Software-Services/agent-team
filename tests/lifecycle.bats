@@ -568,6 +568,29 @@ LEDGER
   assert_equal "$output" '{"total":8,"from":'"$from"',"bad":[{"line":5,"task":"T3","event":"asked","ts":"2026-11-01T00:02:00Z","problems":["T3 is not opened (no opened event), and it takes only thread and opened before its opened, not asked"]},{"line":8,"task":"T2","event":"answered","ts":"2026-11-01T00:05:00Z","problems":["T2 is closed, and a closed task takes no answered"]}]}'
 }
 
+@test "the team task's lines are no task's: the table neither checks nor folds them" {
+  run jq -L "$REPO_ROOT/bin/lib" -nRc --slurpfile contract "$REPO_ROOT/bin/lib/ledger-contract.json" \
+    'include "ledger"; $contract[0] as $contract | check_lifecycle' <<'LEDGER'
+{"ts":"2026-11-01T00:00:00Z","task":"team","event":"ledger-accepted","machine":"m","epoch":2,"anchor":{"lines":3,"head":"a"},"ledger":{"lines":4,"head":"b"}}
+{"ts":"2026-11-01T00:01:00Z","task":"team","event":"closed"}
+{"ts":"2026-11-01T00:02:00Z","task":"T2","event":"asked","id":"a1","text":"which?"}
+LEDGER
+  assert_equal "$status" 0
+  local from
+  from=$(jq -c '.lifecycle_from' "$REPO_ROOT/bin/lib/lifecycle.json")
+  assert_equal "$output" '{"total":3,"from":'"$from"',"bad":[{"line":3,"task":"T2","event":"asked","ts":"2026-11-01T00:02:00Z","problems":["T2 is not opened (no opened event), and it takes only thread and opened before its opened, not asked"]}]}'
+  run fold_read '[{ts: "2026-11-01T00:00:00Z", task: team_task, event: "ledger-accepted"}] as $e
+    | [(lifecycle_start | lifecycle_problems($e[0])), ($e | lifecycle == lifecycle_start), ($e | transition_problems($e[0]))]'
+  assert_equal "$status" 0
+  assert_equal "$output" '[true]'
+  run jq -L "$REPO_ROOT/bin/lib" -nRc 'include "ledger"; [ledger_events[].task]' <<'LEDGER'
+{"ts":"2026-11-01T00:00:00Z","task":"team","event":"ledger-accepted","machine":"m","epoch":2,"anchor":{"lines":3,"head":"a"},"ledger":{"lines":4,"head":"b"}}
+{"ts":"2026-11-01T00:02:00Z","task":"T2","event":"opened","title":"x"}
+LEDGER
+  assert_equal "$status" 0
+  assert_equal "$output" '["T2"]'
+}
+
 @test "each typed park is ended by exactly the events its cause's row names, and by nothing else" {
   # Generated from lifecycle.json's causes: for each cause a park of its first kind (a blocked or
   # paused naming the builder's role), after an open ask a1 (the ask of a wait of cause ask), then

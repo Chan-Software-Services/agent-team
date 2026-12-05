@@ -7,6 +7,7 @@ use serde::ser::SerializeMap;
 use serde_json::{Map, Number, Value};
 
 use crate::canonical::RepoMoves;
+use crate::ids::TEAM_TASK;
 
 macro_rules! named {
     ($($name:ident { $($variant:ident = $wire:literal),+ $(,)? }),+ $(,)?) => {
@@ -156,6 +157,8 @@ pub struct Table {
     pub causes: &'static [CauseRow],
 }
 
+pub const TEAM_ABOUT: &str = "A line whose task is team (ledger-accepted, the team's, not a task's) is no task's: the table neither checks nor folds it.";
+
 pub const GENERATED: &str = "by team-model's lifecycle table (crates/team-model); edit the table, then run teamd generate lifecycle > bin/lib/lifecycle.json";
 
 const fn row(
@@ -205,6 +208,7 @@ pub static TABLE: Table = Table {
         "A stow under way is a stowing, ended by the task's stowed or stow-failed (or a launch); the fold's lifecycle_problems names a stowing while one stands, and a stowed or stow-failed with none standing, which team-stow, a writer that acts first, logs anyway and team-log --check-lifecycle names.",
         "asked_parks_from is when an asked began to park its task by itself: one logged from then on adds its ask's wait (cause ask) in the fold, and one before it parks nothing, as the ledger read it then, when team-ask logged the wait as its own waiting line, so no time or park the ledger's history showed moves.",
         "refusing_writers are the scripts whose events are their own records, logged before anything else happens, whose events the table may refuse from lifecycle_from on (null: never, warn only); every other writer acts first and logs after.",
+        TEAM_ABOUT,
     ],
     asked_parks_from: "2026-11-12T12:00:00Z",
     lifecycle_from: Some("2026-11-15T11:58:29Z"),
@@ -580,6 +584,9 @@ impl Table {
     }
 
     pub fn step(&self, state: &mut LifecycleState, event: &Value) {
+        if team_line(event) {
+            return;
+        }
         let effect = match get(event, "event") {
             Value::String(kind) => self.effect(kind),
             Value::Null | Value::Bool(_) => self.effect(""),
@@ -946,6 +953,9 @@ impl Table {
 
     #[must_use]
     pub fn problems(&self, state: &LifecycleState, event: &Value) -> Vec<String> {
+        if team_line(event) {
+            return Vec::new();
+        }
         let task = text(get(event, "task"));
         let kind = text(get(event, "event"));
         let row = self.kind(&kind);
@@ -1094,6 +1104,9 @@ impl Table {
             else {
                 continue;
             };
+            if team_line(&event) {
+                continue;
+            }
             let state = tasks.entry(task.clone()).or_default();
             let problems = self.problems(state, &event);
             if !problems.is_empty() {
@@ -1113,6 +1126,10 @@ impl Table {
             bad,
         }
     }
+}
+
+fn team_line(event: &Value) -> bool {
+    get(event, "task").as_str() == Some(TEAM_TASK)
 }
 
 fn raw_lines(ledger: &str) -> impl Iterator<Item = &str> {

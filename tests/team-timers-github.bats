@@ -319,11 +319,11 @@ EOF
 
 @test "an offline run and one off the lease make no read" {
   github_budget core 5000 4600 "$reset"
-  run -0 "$REPO_ROOT/bin/team-lease" release
+  run -0 "$REPO_ROOT/bin/team" lease release
   run_bin -0 team-timers run
   assert_equal "$(gh_calls)" ""
 
-  run -0 "$REPO_ROOT/bin/team-lease" take
+  run -0 "$REPO_ROOT/bin/team" lease take
   mkdir -p "$state"
   jq -cn --arg since "$(date -u +%FT%TZ)" '{since: $since}' >"$state/offline"
   git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git

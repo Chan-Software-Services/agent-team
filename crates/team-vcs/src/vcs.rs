@@ -2,7 +2,7 @@ use std::path::Path;
 
 use team_model::error::Error;
 
-use crate::types::{Login, Pr, RateLimit};
+use crate::types::{Login, Pr, RateLimit, Record, RecordRead, RecordWrite};
 
 pub trait Vcs {
     fn pr(&self, url: &str) -> Result<Pr, Error>;
@@ -17,4 +17,19 @@ pub trait Vcs {
     ) -> Result<bool, Error>;
     fn rate_limit(&self) -> Result<RateLimit, Error>;
     fn login(&self) -> Result<Login, Error>;
+    fn read_record(
+        &self,
+        repo: &Path,
+        remote: &str,
+        ref_name: &str,
+        file: &str,
+    ) -> Result<RecordRead, Error>;
+    fn write_record(
+        &self,
+        repo: &Path,
+        remote: &str,
+        ref_name: &str,
+        record: Record<'_>,
+    ) -> Result<RecordWrite, Error>;
+    fn file_at(&self, repo: &Path, commit: &str, path: &str) -> Result<Vec<u8>, Error>;
 }

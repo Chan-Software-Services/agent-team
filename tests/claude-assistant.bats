@@ -170,15 +170,15 @@ assert_nothing_written() {
 
 @test "with the lease held by the other machine it refuses, naming the holder and the next step" {
   make_machine laptop
-  run_bin -0 team-lease release
-  on_machine laptop run_bin -0 team-lease take
+  run_bin -0 team lease release
+  on_machine laptop run_bin -0 team lease take
   run_bin -1 --separate-stderr claude-assistant
   assert_contains "$stderr" "claude-assistant: laptop holds the lease: run team-resume --wait here, then hand off there once it says this machine is ready"
   assert_nothing_written
 }
 
 @test "with the lease released it refuses: an assistant starts only on the lease holder" {
-  run_bin -0 team-lease release
+  run_bin -0 team lease release
   run_bin -1 --separate-stderr claude-assistant
   assert_contains "$stderr" "claude-assistant: an assistant starts only on the machine that holds the lease"
   assert_nothing_written
@@ -329,7 +329,7 @@ assert_nothing_written() {
     "git -C ~/agent-team-records push origin main" "git commit -m x" "git -C ~/agent-team-records commit -m x" \
     "gh pr create --fill" "gh pr merge 5" "gh pr comment 5 --body x" "gh pr review 5 --approve" "gh pr ready 5" \
     "gh-axi pr edit 5 --title x" "gh issue create --title x" "gh-axi issue comment 3 --body x" \
-    "gh repo delete x/y" "gh repo edit --visibility public" "team-lease take --steal" "team-land T1" \
+    "gh repo delete x/y" "gh repo edit --visibility public" "team lease take --steal" "team lease take --accept-ledger" "team-land T1" \
     "$REPO_ROOT/bin/team-land https://github.com/o/r/pull/5" "claude stop 0a1b2c3d" "claude rm 0a1b2c3d" "claude attach coordinator" "claude --bg --name x go" \
     "claude -p hi" "claude --model opus --print hi" "$HOME/.local/bin/claude stop x" \
     "sudo pacman -S jq" "op read op://x/y" "cat /proc/1/environ"; do
@@ -346,14 +346,14 @@ assert_nothing_written() {
   # A run of the coordinator's acts: its command-guard hook's assistant-acts row refuses it, command
   # by command, where its deny rules refused any call naming the script.
   # shellcheck disable=SC2088
-  for command in "team-handoff laptop" "team-resume" "$REPO_ROOT/bin/team-resume --wait" "team-lease take" \
-    "team-lease release" "team-timers run" "team-timers disable" "team-stow T1" "team-checkpoint" \
+  for command in "team-handoff laptop" "team-resume" "$REPO_ROOT/bin/team-resume --wait" "team lease take" \
+    "team lease release" "team lease renew" "team-timers run" "team-timers disable" "team-stow T1" "team-checkpoint" \
     "team-config apply" "team-config capture" "team-secrets restore" "team-secrets save discord-bot-env" \
     "team-records-rewrite --plan" "team-ops-end T1" "team-stack up --worktree ~/wt" "team-stack down" \
     "team-stack stop" "team-stack seed" "team-capacity install" "team-capacity place" "claude-coordinator" \
     "team-quota usage" "team-quota usage --if-due" "$REPO_ROOT/bin/team-quota usage" \
     "$REPO_ROOT/bin/claude-coordinator --prompt x" "~/agent-team/bin/team-handoff laptop" \
-    "$REPO_ROOT/bin/team-lease take" "~/agent-team/bin/team-stack down" \
+    "$REPO_ROOT/bin/team lease take" "~/agent-team/bin/team lease release --commit abc" "~/agent-team/bin/team-stack down" \
     "team-review-comment https://github.com/o/r/pull/5 ~/agent-team-records/tasks/T1/x.md" \
     "$REPO_ROOT/bin/team-review-comment https://github.com/o/r/pull/5 x.md" "team-load-check --probe --role assistant" \
     "~/agent-team/bin/team-load-check" "team-heavy run -- git push" "$REPO_ROOT/bin/team-heavy run --label x -- sh -c x"; do
@@ -381,7 +381,7 @@ assert_nothing_written() {
     "gh pr view 5" "gh pr list" "gh-axi pr view 5" "gh pr checks 5" "gh api repos/o/r/pulls/5" \
     "gh issue view 3" "gh run view 1 --log" "ls ~/.claude/channels/discord-assistant/inbox" \
     "cat ~/.claude/channels/discord-assistant/inbox/a.png" \
-    "team-state" "team-lease status" "team-lease check" "team-timers health" "team-timers status --json" \
+    "team-state" "team lease status" "team lease check" "team lease status --json" "team-timers health" "team-timers status --json" \
     "team-config diff" "team-secrets check" "team-stack ls" "team-capacity status" "team-doctor" \
     "team-quota status" "team-quota status --json" \
     "claude agents" "claude --version" "grep -rn claude-coordinator bin" "team-proc 4242" "team-proc 4242 io cgroup" \
@@ -566,7 +566,7 @@ load_check_argv() {
   local wt=$BATS_TEST_TMPDIR/load-check
   mkdir -p "$wt"
   sessions "$(session 9f8e7d6c 9f8e7d6c-1111 assistant working)"
-  run_bin -0 team-lease release
+  run_bin -0 team lease release
   rm "$HOME/.claude/channels/discord/access.json"
   TEAM_ASSISTANT_CHANNEL='' run_bin -0 claude-assistant --load-check "$wt"
   assert_equal "$output" 4d5e6f70

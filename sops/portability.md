@@ -29,7 +29,7 @@ Two repositories hold the team, each checked out on every machine:
 | - | - | - |
 | Scripts, roles, settings, hooks, templates, plugins, toolkits | the code checkout (`Chan-Software-Services/agent-team`), `dev` | git, through merged PRs: `team-merge` fast-forwards the code checkout after merging its own project, and `team-resume` on the machine taking over |
 | Plans, briefs, the ledger, the registry | the team home (`Chan-Software-Services/agent-team-records`), `dev` | git |
-| The lease | the team home's origin, orphan branch `lease`, one `lease.json` | `team-lease` |
+| The lease | the team home's origin, orphan branch `lease`, one `lease.json` | `team lease` |
 | Each task's scratch (spec, tickets, notes, `handoff.md`) | `tasks/T<n>/scratch/` (`scratch-<project>/` for an added project) | `team-checkpoint`, `team-handoff`; restored by `team-open --resume` |
 | Work in flight | each project's origin: the task branch; the team home's origin: `wip/<project>/T<n>` | workers' pushes; `team-checkpoint` |
 | Claude user config (instructions, settings, skills, plugins) | `machine/claude/` | `team-config capture` (in a handoff), `team-config apply` (in a resume) |
@@ -50,9 +50,11 @@ Two repositories hold the team, each checked out on every machine:
   The epoch rises by one each time the holder changes, and is the fencing token.
 - Every change is a commit on the tip just read, pushed without force: a rejected push means another machine moved it first, so two machines racing end with one holder.
   `git log origin/lease` is its history.
-- `team-lease take` takes a released lease; one another machine holds is refused, saying fresh or stale.
+- The lease also holds an anchor, the ledger's line count and chain head at a commit origin has, which `team-checkpoint` writes (`team lease anchor`) once it pushed the records and `team-handoff`'s release writes as well.
+  A take refuses a team home whose ledger does not extend the anchor, so a machine that takes the team carries every line the last holder pushed; accepting such a ledger anyway is `team lease take --accept-ledger` on Daniel's terminal, which takes only on the ledger's line count typed there and logs `ledger-accepted`.
+- `team lease take` takes a released lease; one another machine holds is refused, saying fresh or stale.
   Stale (not renewed for 60 minutes) changes only that message: taking it still needs `take --steal` and the holder's name typed on a terminal, which the coordinator's deny rules and the workers' `command-guard` keep every team session from doing.
-- `claude-coordinator` and `team-worker` (all but the load check's `T0`) refuse unless `team-lease check` confirms against origin that this machine holds it; offline, they refuse too.
+- `claude-coordinator` and `team-worker` (all but the load check's `T0`) refuse unless `team lease check` confirms against origin that this machine holds it; offline, they refuse too.
 - Team sessions run with `isolatePeerMachines`, so a message to a session on another machine asks first.
 
 ## The heartbeat
@@ -91,20 +93,22 @@ Nothing new means no commit and no push; `team-close` deletes the task's `wip/<p
 
 ## Fencing
 
-A machine that finds another holder or a higher epoch (its renew, its heartbeat) fences itself: it writes `fenced`, stops its own coordinator, assistant and `T<n>-<role>` sessions, and disables its heartbeat.
+A machine fences itself at once on any reading of origin's lease that finds another holder or a higher epoch, whichever reads it: `teamd`'s lease watch, a check, a take, a renew, a release or an anchor.
+It writes `fenced`, stops its own coordinator, assistant and `T<n>-<role>` sessions, and disables its heartbeat; from then on `teamd` appends nothing to the ledger until a take clears the fence.
 On macOS the caffeinate job goes with the flag, and `teamd`'s LaunchAgent keeps serving, as its user unit does on Linux.
-The `lease-fence` hook blocks the coordinator's Discord replies, and its `git push`, `team-merge`, `team-catch-up`, `team-open` and `team-close`, from the moment a fenced machine wakes, before any heartbeat runs (it checks the remote lease at most once a minute), and blocks workers' pushes.
-It blocks the assistant's Discord replies the same way, and its `git push`, `team-assistant` and `team-current` (`lease-fence --assistant`), and `team-assistant` refuses its writing forms there by itself too.
+`teamd`'s lease watch reads origin's lease as `teamd` starts and then once a minute, fencing on a lost reading, and keeps what it read in `probe.json` beside the `fenced` flag; every lease command's read of origin, `team lease status`'s included, refreshes it too.
+The `team guard fence` hook reads that probe and asks the network nothing, so it blocks the coordinator's Discord replies, and its `git push`, `team-merge`, `team-catch-up`, `team-open` and `team-close`, from the moment a fenced machine wakes, before any heartbeat runs, and blocks workers' pushes.
+It blocks the assistant's Discord replies the same way, and its `git push`, `team-assistant` and `team-current` (`team guard fence --assistant`), and `team-assistant` refuses its writing forms there by itself too.
 It blocks `team-post`, `team-ask`, `team-answer`, `team-inbox` (its write of `waiting.md`, its `--post`, its `--item` and its `--lines`), `team-thread wait` and `team-thread archive` for every role the same way, and `team-post`, which `team-ask` posts through, `team-answer`, `team-inbox` but its `--item` and `--lines`, which only read, and `team-thread`'s `--interview`, `wait` and `archive` refuse there by themselves too, through the same check (`lease_refusal` in `bin/lib/team.sh`), as do `team-close`'s and `team-assistant`'s archiving of a thread.
-While GitHub is unreachable the hook cannot read the lease, so it refuses every call the lease decides, the coordinator's and the assistant's Discord posts, `team-answer` and their pushes and team writes included, naming the cause, until origin answers a lease probe again (asked at most once a minute); so does a machine with no name, a team home with no origin, or a lease record of its own that exists but cannot be read while origin's lease names it.
-The coordinator then works on what needs neither Discord nor GitHub, and posts what it owes once a probe reads the lease.
+While GitHub is unreachable, or the probe is missing or over 180 seconds old (no lease watch is running), the hook cannot tell who holds the lease, so it refuses every call the lease decides, the coordinator's and the assistant's Discord posts, `team-answer` and their pushes and team writes included, naming the cause, until the watch reads origin's lease again; so does a machine with no name, a team home with no origin, or a lease record of its own that exists but cannot be read while origin's lease names it.
+The coordinator then works on what needs neither Discord nor GitHub, and posts what it owes once the watch reads the lease.
 The heartbeat, which no hook sees, still posts its one outage notice to `#coordinator` and holds the workers, and `team-post`'s own check passes an unreadable lease as before.
 So a coordinator left running on a machine that lost the lease (its fence's `claude stop` failed, or `team-handoff --retire` never ran) acts on nothing the holder's coordinator owns.
 `team-doctor` on a fenced machine lists, per task worktree with work origin lacks, the command that pushes it to the team home's origin as `salvage/<project>/T<n>-<machine>`, for Daniel to run.
 Like a snapshot, a salvage never goes to the project's origin, which may be public; `team-open --resume` names the same place for a branch here with commits origin's lacks.
 A worktree whose head a salvage branch holds, with nothing uncommitted, is salvaged, and neither a salvage nor a snapshot ever counts as landed for `team-close`.
 Its `salvage records` line does the same for the team home itself, as "A crash" says.
-`team-lease take` (inside `team-resume`) clears the fence.
+`team lease take` (inside `team-resume`) clears the fence.
 
 ## Offline
 

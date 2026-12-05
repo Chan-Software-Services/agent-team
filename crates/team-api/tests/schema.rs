@@ -69,6 +69,8 @@ fn every_verb_is_in_the_schema_with_its_route() {
         route(Verb::ReportShow),
         (Method::Get, "/v1/reports/{task}/{id}")
     );
+    assert_eq!(route(Verb::LeaseStatus), (Method::Get, "/v1/lease/status"));
+    assert_eq!(route(Verb::LeaseTake), (Method::Post, "/v1/lease/take"));
 }
 
 #[test]
@@ -85,6 +87,37 @@ fn each_request_and_answer_names_its_type_and_every_named_type_is_defined() {
         json!({"$ref": "#/$defs/AppendAnswer"})
     );
     assert_eq!(verbs["status"]["answer"], json!({"$ref": "#/$defs/Status"}));
+    for (verb, request, answer) in [
+        ("lease_status", None, "LeaseStatusAnswer"),
+        ("lease_check", None, "LeaseCheckAnswer"),
+        ("lease_take", Some("LeaseTakeRequest"), "LeaseAnswer"),
+        ("lease_renew", None, "LeaseAnswer"),
+        ("lease_release", Some("LeaseReleaseRequest"), "LeaseAnswer"),
+        ("lease_anchor", Some("LeaseAnchorRequest"), "LeaseAnswer"),
+    ] {
+        let expected = request.map(|name| json!({"$ref": format!("#/$defs/{name}")}));
+        assert_eq!(verbs[verb].get("request"), expected.as_ref(), "{verb}");
+        assert_eq!(
+            verbs[verb]["answer"],
+            json!({"$ref": format!("#/$defs/{answer}")}),
+            "{verb}"
+        );
+    }
+    assert_eq!(
+        schema["$defs"]["LeaseTakeRequest"]["properties"]
+            .as_object()
+            .map(|properties| properties.keys().cloned().collect::<Vec<_>>()),
+        Some(vec!["steal".to_owned(), "accept_ledger".to_owned()])
+    );
+    assert_eq!(
+        keys(&schema["$defs"]["LeaseAccept"]["properties"]),
+        ["lines"]
+    );
+    assert_eq!(schema["$defs"]["LeaseAccept"].get("required"), None);
+    assert_eq!(
+        schema["$defs"]["LeaseAnswer"]["properties"]["warnings"]["type"],
+        json!("array")
+    );
     assert_eq!(schema["error"], json!({"$ref": "#/$defs/ErrorEnvelope"}));
     let text = api_schema_json();
     for name in keys(&schema["$defs"]) {

@@ -2,8 +2,9 @@ use std::fmt::Write;
 use std::path::Path;
 
 use team_api::client::Client;
-use team_api::wire::{Hello, Status};
+use team_api::wire::{Hello, LeaseAnchor, Status};
 use team_model::error::{Error, Reason};
+use team_model::lease::Anchor;
 use team_platform::Platform;
 
 pub fn run(platform: &dyn Platform, json: bool) -> Result<String, Error> {
@@ -53,6 +54,16 @@ pub fn lines(hello: &Hello, socket: &Path, status: &Status) -> String {
         (Some(run), Some(exit)) => format!("last run {run}, exit {exit}"),
     };
     let mut text = String::new();
+    let unextended = status.unextended.as_ref().map(|held| {
+        (
+            "anchor",
+            Error::refused(Reason::LedgerNotExtending {
+                anchor: anchor(&held.anchor),
+                ledger: anchor(&held.ledger),
+            })
+            .to_string(),
+        )
+    });
     let rows = [
         (
             "teamd",
@@ -75,10 +86,17 @@ pub fn lines(hello: &Hello, socket: &Path, status: &Status) -> String {
         ("effects", format!("{} standing", status.effects.standing)),
         ("schedule", schedule),
     ];
-    for (name, value) in rows {
+    for (name, value) in rows.into_iter().chain(unextended) {
         let _infallible = writeln!(text, "{:9} {value}", format!("{name}:"));
     }
     text
+}
+
+fn anchor(wire: &LeaseAnchor) -> Anchor {
+    Anchor {
+        lines: wire.lines,
+        head: wire.head.clone(),
+    }
 }
 
 #[cfg(test)]
@@ -86,7 +104,7 @@ mod tests {
     use std::path::PathBuf;
 
     use team_api::wire::{
-        API_VERSION, EffectsStatus, Fenced, LedgerStatus, ReplayStatus, ScheduleStatus,
+        API_VERSION, EffectsStatus, Fenced, LedgerStatus, ReplayStatus, ScheduleStatus, Unextended,
     };
 
     use super::*;
@@ -123,6 +141,7 @@ mod tests {
                 last_exit: Some(0),
             },
             started_at: "2026-12-02T10:00:00Z".to_owned(),
+            unextended: None,
         }
     }
 
@@ -181,6 +200,26 @@ schedule: last run 2026-12-02T09:00:00Z, exit 0
         assert!(
             lines(&hello(), Path::new("/run/s.sock"), &status)
                 .contains("schedule: last run 2026-12-02T09:00:00Z, no exit yet\n")
+        );
+    }
+
+    #[test]
+    fn lines_say_appends_are_refused_while_the_ledger_does_not_extend_the_anchor() {
+        let mut status = status();
+        status.unextended = Some(Unextended {
+            anchor: LeaseAnchor {
+                lines: 5,
+                head: "a".repeat(64),
+            },
+            ledger: LeaseAnchor {
+                lines: 3,
+                head: "b".repeat(64),
+            },
+        });
+        assert!(
+            lines(&hello(), Path::new("/run/s.sock"), &status).ends_with(
+                "anchor:   the team home's ledger does not extend the lease's anchor (line 5, head aaaaaaaaaaaa): it has 3 lines, the last with head bbbbbbbbbbbb; pull the team home, or pass it with team lease take --accept-ledger on Daniel's terminal\n"
+            )
         );
     }
 }

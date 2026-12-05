@@ -8,6 +8,7 @@ pub mod effect;
 pub mod error;
 pub mod event;
 pub mod ids;
+pub mod lease;
 pub mod lifecycle;
 pub mod plan;
 pub mod report;

@@ -8,7 +8,7 @@
 # Usage: team-resume [--wait | --steal]
 # One line per step, each prefixed by the step; each step is idempotent, so a run that stopped
 # anywhere, run again, finishes the resume. In order:
-#   1. github       team-lease status reads the lease from origin: GitHub unreachable is exit 75
+#   1. github       team lease status reads the lease from origin: GitHub unreachable is exit 75
 #                   with nothing changed, as at any later step that reaches origin.
 #   2. doctor       team-doctor; any FAIL stops the resume with every FAIL listed and nothing
 #                   changed, but for the lease and heartbeat lines, which steps 3, 7 and 8 put
@@ -33,7 +33,7 @@
 #   5. code         The code checkout (the directory above this script's bin/) the same way, so
 #                   the later steps run origin's code.
 #   6. config       team-config apply: the team's Claude config and each project's auto memory.
-#   7. lease        team-lease take; with --steal, team-lease take --steal on a lease another
+#   7. lease        team lease take; with --steal, team lease take --steal on a lease another
 #                   machine holds, which asks for the holder's name typed on this terminal.
 #   8. heartbeat    team-timers enable.
 #   9. worktrees    team-open --task T<n> --resume <project> for each open worktree of each open
@@ -154,10 +154,10 @@ offline() {
   exit 75
 }
 
-# The lease as team-lease status --json reads it from origin; exit 75 when origin is unreachable.
+# The lease as team lease status --json reads it from origin; exit 75 when origin is unreachable.
 read_lease() {
   local rc=0 out
-  out=$(team team-lease status --json 2>"$err") || rc=$?
+  out=$(team team lease status --json 2>"$err") || rc=$?
   ((rc != 75)) || offline "$(first_error)"
   ((rc == 0)) || die "lease: cannot read the lease: $(first_error)"
   printf '%s\n' "$out"
@@ -268,10 +268,10 @@ main() {
   # 7. The lease.
   rc=0
   if [[ -n $steal && $(elsewhere "$(read_lease)") != no ]]; then
-    out=$(team team-lease take --steal 2>"$err") || rc=$?
+    out=$(team team lease take --steal 2>"$err") || rc=$?
   else
     [[ -z $steal ]] || echo "lease: nothing to steal, so a plain take"
-    out=$(team team-lease take 2>"$err") || rc=$?
+    out=$(team team lease take 2>"$err") || rc=$?
   fi
   ((rc != 75)) || offline "$(first_error)"
   ((rc == 0)) || die "lease: $(first_error)"

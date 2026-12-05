@@ -342,9 +342,9 @@ Nothing waits on you."
     <<<"$(problem_of step-capacity)"
 
   # A run that does not hold the lease runs no capacity step, so the entry stays.
-  run -0 "$REPO_ROOT/bin/team-lease" release
+  run -0 "$REPO_ROOT/bin/team" lease release
   run_bin -0 team-timers run
-  run -0 "$REPO_ROOT/bin/team-lease" take
+  run -0 "$REPO_ROOT/bin/team" lease take
   view
   jq -e '.alerting and (.text | contains("(12 runs)"))' <<<"$(problem_of step-capacity)"
 
@@ -393,14 +393,14 @@ Nothing waits on you."
 
 @test "a machine that does not hold the lease, or is fenced, keeps no health: no problem, a null line, exit 0" {
   run_bin -0 team-timers run
-  run -0 "$REPO_ROOT/bin/team-lease" release
+  run -0 "$REPO_ROOT/bin/team" lease release
   view
   assert_equal "$view_status" 0
   jq -e '. == {schema: "team-health/1", machine: "home-pc", holding: false, ok: true, line: null, text: null, problems: []}' <<<"$view"
   run_bin -0 team-timers health
   assert_equal "$output" "home-pc does not hold the lease, so it keeps no health"
 
-  run -0 "$REPO_ROOT/bin/team-lease" take
+  run -0 "$REPO_ROOT/bin/team" lease take
   view
   jq -e '.holding' <<<"$view"
   echo '{"since": "2026-11-01T00:00:00Z"}' >"$state/fenced"
@@ -472,7 +472,7 @@ SH
     and (.health | startswith("Health: checkpoint failing since "))' <<<"$output"
 
   # Off the lease: no health kept.
-  run -0 "$REPO_ROOT/bin/team-lease" release
+  run -0 "$REPO_ROOT/bin/team" lease release
   run_bin -0 team-timers status --json
   jq -e '.health == null' <<<"$output"
   run_bin -0 team-timers status
@@ -905,11 +905,11 @@ alert: cannot judge the alerts: another writer held $lock for 1 s"
   id=$(alerts_shown | tail -n 1 | jq -r .id)
   git -C "${TEAM_HOME:?}" checkout -q dev
   before=$(alert_lines | wc -l)
-  run -0 "$REPO_ROOT/bin/team-lease" release
+  run -0 "$REPO_ROOT/bin/team" lease release
   run_bin -0 team-timers run
   assert_equal "$(alert_lines | wc -l)" "$before"
   assert_equal "$(open_alerts)" "checkpoint $id"
-  run -0 "$REPO_ROOT/bin/team-lease" take
+  run -0 "$REPO_ROOT/bin/team" lease take
   echo '{"since": "2026-11-01T00:00:00Z"}' >"$state/fenced"
   run_bin team-timers run
   assert_equal "$(alert_lines | wc -l)" "$before"
@@ -934,8 +934,8 @@ lease_round_trip() {
   run_bin -1 team-timers run
   make_machine laptop
   steal_lease laptop home-pc
-  on_machine laptop run -0 "$REPO_ROOT/bin/team-lease" release
-  run -0 "$REPO_ROOT/bin/team-lease" take
+  on_machine laptop run -0 "$REPO_ROOT/bin/team" lease release
+  run -0 "$REPO_ROOT/bin/team" lease take
 }
 
 # How many edits message <id> got.
@@ -1292,10 +1292,10 @@ SH
   local seen
   seen=$(jq -c .coordinator "$record")
   : >"$STUB_CALLS/claude.log"
-  run -0 "$REPO_ROOT/bin/team-lease" release
+  run -0 "$REPO_ROOT/bin/team" lease release
   run_bin -0 team-timers run
   stub_sleep
-  run -0 "$REPO_ROOT/bin/team-lease" take
+  run -0 "$REPO_ROOT/bin/team" lease take
   git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git
   run_bin -75 team-timers run
   git -C "${TEAM_HOME:?}" remote set-url origin "${origin:?}"

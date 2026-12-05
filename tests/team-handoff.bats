@@ -157,6 +157,7 @@ interrupt_after() {
 rm 81f08540"
   assert_equal "$(git -C "${home_origin:?}" rev-parse feat/T1-work)" "$head"
   assert_equal "$(lease_json | jq -r .state)" released
+  assert_equal "$(lease_json | jq -c .anchor)" "$(ledger_anchor "$(git -C "${team_origin:?}" log --format=%H --grep '^chore: handoff' dev)")"
 
   lease_commits=$(git -C "${team_origin:?}" rev-parse lease dev)
   run_bin -0 team-handoff
@@ -250,11 +251,27 @@ rm 81f08540"
   assert_equal "$(jq -c '[.installed, .enabled]' <<<"$output")" "[true,false]"
   assert_equal "$(lease_json | jq -c '[.holder, .epoch, .state]')" '["home-pc",1,"released"]'
 
-  # The other machine takes the lease and finds everything there.
-  on_machine laptop run -0 "$REPO_ROOT/bin/team-lease" take
-  assert_equal "$(lease_json | jq -c '[.holder, .epoch, .state]')" '["laptop",2,"held"]'
+  # The other machine pulls the records, takes the lease, whose anchor its ledger now extends, and
+  # finds everything there.
   on_machine laptop git -C "${BATS_TEST_TMPDIR:?}/machines/laptop/team" pull -q
+  on_machine laptop run -0 "$REPO_ROOT/bin/team" lease take
+  assert_equal "$(lease_json | jq -c '[.holder, .epoch, .state]')" '["laptop",2,"held"]'
   assert_equal "$(jq -r 'select(.event == "stowed") | .worktrees[0].head' "$BATS_TEST_TMPDIR/machines/laptop/team/ledger.jsonl")" "$head"
+}
+
+@test "a handoff's release leaves the lease released with the anchor of the handoff's commit" {
+  local commit lines
+  run_bin -0 --separate-stderr team-handoff
+  assert_equal "$stderr" ""
+  commit=$(git -C "${team_origin:?}" log --format=%H --grep '^chore: handoff' dev)
+  assert_equal "$(git -C "${team_origin:?}" rev-parse dev)" "$commit"
+  # The handoff's commit holds the stowed line, past the ledger end the checkpoint step anchored.
+  assert_contains "$(git -C "${team_origin:?}" show "$commit:ledger.jsonl" | tail -n 1)" '"event":"stowed"'
+  assert_equal "$(lease_json | jq -c .anchor)" "$(ledger_anchor "$commit")"
+  assert_equal "$(lease_json | jq -r .state)" released
+  lines=$(lease_json | jq .anchor.lines)
+  assert_contains "$output" "lease: home-pc released the lease, epoch 1, anchored at line $lines"
+  assert_equal "$(git -C "${team_origin:?}" log -1 --format=%s lease)" "lease: home-pc release, epoch 1, line $lines"
 }
 
 @test "the assistant step stops and removes every live assistant after the stow, and says none live on a run again" { assistant_step; }
@@ -587,10 +604,10 @@ team-handoff: stow: T1 is not stowed, as team-stow says; fix what it names, then
   assert_equal "$(untouched_state)" "$before"
 
   # Released by hand, not by a handoff: refused.
-  run -0 "$REPO_ROOT/bin/team-lease" release
+  run -0 "$REPO_ROOT/bin/team" lease release
   run_bin -1 --separate-stderr team-handoff
   assert_contains "$stderr" "the lease is released (last held by home-pc, epoch 1)"
-  run -0 "$REPO_ROOT/bin/team-lease" take
+  run -0 "$REPO_ROOT/bin/team" lease take
 
   # Offline.
   before=$(untouched_state)

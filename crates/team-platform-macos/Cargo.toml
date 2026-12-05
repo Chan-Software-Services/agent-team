@@ -7,12 +7,12 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-[dependencies]
+[target.'cfg(target_os = "macos")'.dependencies]
 team-model = { path = "../team-model", version = "0.1.0" }
 team-platform = { path = "../team-platform", version = "0.1.0" }
 rustix = { workspace = true, features = ["fs"] }
 
-[dev-dependencies]
+[target.'cfg(target_os = "macos")'.dev-dependencies]
 team-platform = { path = "../team-platform", version = "0.1.0", features = ["contract-suite"] }
 tempfile.workspace = true
 

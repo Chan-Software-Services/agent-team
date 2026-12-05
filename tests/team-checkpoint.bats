@@ -134,7 +134,8 @@ changed_in() {
 T1 home: archived .scratch/task to tasks/T1/scratch
 T1 home: pushed wip/home/T1 ${snap:0:7} (uncommitted changes on ${head:0:7})
 usage: read 0 of 0 transcripts; no day file changed
-team home: committed $(git -C "${TEAM_HOME:?}" rev-parse --short HEAD) chore: checkpoint and pushed dev"
+team home: committed $(git -C "${TEAM_HOME:?}" rev-parse --short HEAD) chore: checkpoint and pushed dev
+lease: home-pc anchored the lease at line $(lease_json | jq .anchor.lines), epoch 1"
   assert_equal "$stderr" ""
   # Each call to the team home's origin, the wip ref's read and push among them, is answered the
   # owner login.
@@ -247,6 +248,63 @@ more"
   run_bin -0 team-checkpoint --force
   assert_contains "$output" "T1 home: wip/home/T1 is up to date (${head:0:7}, no uncommitted changes)"
   assert_equal "$(wc -l <"$STUB_CALLS/git-push.log")" 2
+}
+
+@test "a checkpoint that pushed its records anchors the lease at the ledger of the commit it pushed" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  echo "spec" >"$HOME/slots/home/1/.scratch/task/spec.md"
+  run_bin -0 --separate-stderr team-checkpoint
+  assert_equal "$stderr" ""
+  local anchor
+  anchor=$(ledger_anchor dev)
+  assert_equal "$(lease_json | jq -c .anchor)" "$anchor"
+  assert_equal "${lines[-1]}" "lease: home-pc anchored the lease at line $(jq .lines <<<"$anchor"), epoch 1"
+  assert_equal "$(git -C "${team_origin:?}" log -1 --format=%s lease)" "lease: home-pc anchor, epoch 1, line $(jq .lines <<<"$anchor")"
+  assert_equal "$(lease_json | jq -r .state)" held
+}
+
+@test "a checkpoint with nothing new to push, or whose records push was refused, leaves the anchor as it was" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  echo "spec" >"$HOME/slots/home/1/.scratch/task/spec.md"
+  run_bin -0 team-checkpoint
+  local lease
+  lease=$(git -C "${team_origin:?}" rev-parse lease)
+
+  run_bin -0 team-checkpoint --force
+  [[ $output != *"lease: "* ]]
+  assert_equal "$(git -C "${team_origin:?}" rev-parse lease)" "$lease"
+
+  # A new ledger line whose push origin refuses: the checkpoint fails and anchors nothing.
+  printf '#!/bin/sh\necho "the test refuses pushes" >&2\nexit 1\n' >"$team_origin/hooks/pre-receive"
+  chmod +x "$team_origin/hooks/pre-receive"
+  jq -cn '{ts: (now | todate), task: "T1", event: "note", text: "more"}' >>"$TEAM_HOME/ledger.jsonl"
+  run_bin -1 --separate-stderr team-checkpoint --force
+  [[ $output != *"lease: "* ]]
+  rm "$team_origin/hooks/pre-receive"
+  assert_equal "$(git -C "${team_origin:?}" rev-parse lease)" "$lease"
+}
+
+@test "an anchor that fails is a warning that keeps the checkpoint's exit code, and the next checkpoint that pushes anchors again" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  echo "spec" >"$HOME/slots/home/1/.scratch/task/spec.md"
+  local lease
+  lease=$(git -C "${team_origin:?}" rev-parse lease)
+  # Origin takes the records and refuses any write of the lease.
+  printf '#!/bin/sh\nwhile read -r old new ref; do [ "$ref" != refs/heads/lease ] || { echo "the test refuses the lease" >&2; exit 1; }; done\n' \
+    >"$team_origin/hooks/pre-receive"
+  chmod +x "$team_origin/hooks/pre-receive"
+  run_bin -0 --separate-stderr team-checkpoint
+  assert_equal "$stderr" "team-checkpoint: warning: anchor: the lease moved under each of 10 attempts (last: [remote rejected] (pre-receive hook declined)); nothing changed; the next checkpoint that pushes the records anchors again"
+  assert_contains "$output" "team home: committed"
+  [[ $output != *"lease: "* ]]
+  assert_equal "$(git -C "${team_origin:?}" rev-parse lease)" "$lease"
+  [[ -f $state/last-checkpoint ]]
+
+  rm "$team_origin/hooks/pre-receive"
+  jq -cn '{ts: (now | todate), task: "T1", event: "note", text: "more"}' >>"$TEAM_HOME/ledger.jsonl"
+  run_bin -0 --separate-stderr team-checkpoint --force
+  assert_equal "$stderr" ""
+  assert_equal "$(lease_json | jq -c .anchor)" "$(ledger_anchor dev)"
 }
 
 @test "a snapshot whose head moved is pushed again, though its tree is the same" {
@@ -567,7 +625,8 @@ EOF
 T1 home: $HOME/slots/home/1/.scratch/task is empty, so nothing was archived from home
 T1 home: pushed wip/home/T1 $(git -C "${HOME:?}/slots/home/1" rev-parse --short=7 HEAD) (the branch head, no uncommitted changes)
 usage: read 0 of 0 transcripts; no day file changed
-team home: committed $(git -C "${TEAM_HOME:?}" rev-parse --short HEAD) chore: checkpoint and pushed dev"
+team home: committed $(git -C "${TEAM_HOME:?}" rev-parse --short HEAD) chore: checkpoint and pushed dev
+lease: home-pc anchored the lease at line $(lease_json | jq .anchor.lines), epoch 1"
   [[ ! -e $TEAM_HOME/tasks/T1/scratch ]]
   [[ -f $state/last-checkpoint ]]
 
@@ -1039,7 +1098,8 @@ STUB
   assert_equal "$(wc -l <<<"$stderr")" 1
   assert_contains "$output" "T1 home: pushed wip/home/T1"
   assert_contains "$output" "T2 home: pushed wip/home/T2"
-  assert_equal "$(tail -n 1 <<<"$output")" "team home: committed $(git -C "${TEAM_HOME:?}" rev-parse --short HEAD) chore: checkpoint tasks/T2/ and pushed dev"
+  assert_equal "$(tail -n 2 <<<"$output")" "team home: committed $(git -C "${TEAM_HOME:?}" rev-parse --short HEAD) chore: checkpoint tasks/T2/ and pushed dev
+lease: home-pc anchored the lease at line $(lease_json | jq .anchor.lines), epoch 1"
   assert_equal "$(team_tip)" "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)"
   assert_equal "$(git -C "${team_origin:?}" log -2 --format=%s dev)" "chore: checkpoint tasks/T2/
 chore: checkpoint ledger"
@@ -1094,7 +1154,8 @@ tasks/T1/scratch/spec.md"
 usage: usage/home-pc/2026-10-20.jsonl: 1 reply, 1 new
 usage: usage/home-pc/2026-10-21.jsonl: 3 replies, 3 new
 usage: read 3 of 3 transcripts; wrote 2 day files
-team home: committed $(git -C "${TEAM_HOME:?}" rev-parse --short HEAD) chore: checkpoint and pushed dev"
+team home: committed $(git -C "${TEAM_HOME:?}" rev-parse --short HEAD) chore: checkpoint and pushed dev
+lease: the lease is already anchored at line 0"
   assert_equal "$(changed_in dev)" "usage/home-pc/2026-10-20.jsonl
 usage/home-pc/2026-10-21.jsonl"
   # Nothing new: no commit.
@@ -1248,14 +1309,14 @@ chore: ledger T1 plan-approved"
   tip=$(team_tip) head=$(git -C "${TEAM_HOME:?}" rev-parse HEAD)
 
   make_machine laptop
-  run -0 "$REPO_ROOT/bin/team-lease" release
-  on_machine laptop run -0 "$REPO_ROOT/bin/team-lease" take
+  run -0 "$REPO_ROOT/bin/team" lease release
+  on_machine laptop run -0 "$REPO_ROOT/bin/team" lease take
   run_bin -1 --separate-stderr team-checkpoint --force
   assert_contains "$stderr" "team-checkpoint: only the machine that holds the lease checkpoints"
 
   # Offline: GitHub unreachable from the team home.
-  on_machine laptop run -0 "$REPO_ROOT/bin/team-lease" release
-  run -0 "$REPO_ROOT/bin/team-lease" take
+  on_machine laptop run -0 "$REPO_ROOT/bin/team" lease release
+  run -0 "$REPO_ROOT/bin/team" lease take
   git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git
   run_bin -75 --separate-stderr team-checkpoint --force
   assert_contains "$stderr" "team-checkpoint: GitHub unreachable; no checkpoint while offline"

@@ -133,7 +133,7 @@ Co-Authored-By: Someone <noreply@anthropic.com>"
 
 @test "with the lease released, it prints the force push with its lease on the old dev, which pushes dev alone; the rollback restores it" {
   local old new lease
-  "$REPO_ROOT/bin/team-lease" release >/dev/null
+  "$REPO_ROOT/bin/team" lease release >/dev/null
   refs_before=$(git -C "${origin:?}" for-each-ref --format='%(refname) %(objectname)')
   old=$(git -C "${origin:?}" rev-parse dev)
   lease=$(git -C "${origin:?}" rev-parse lease)

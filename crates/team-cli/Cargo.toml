@@ -1,7 +1,7 @@
 [package]
 name = "team-cli"
 version = "0.1.0"
-description = "The agent team's team command: status, sessions, report show and the team's MCP server"
+description = "The agent team's team command: status, the lease, sessions, report show, the team's MCP server and its guard hooks"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -13,11 +13,13 @@ path = "src/main.rs"
 
 [dependencies]
 team-api = { path = "../team-api", version = "0.1.0" }
+team-guard = { path = "../team-guard", version = "0.1.0" }
 team-model = { path = "../team-model", version = "0.1.0" }
 team-platform = { path = "../team-platform", version = "0.1.0" }
 serde.workspace = true
 serde_json.workspace = true
 clap.workspace = true
+jiff.workspace = true
 
 # Each OS takes its own Platform adapter alone, the one main.rs's `platform` picks there.
 [target.'cfg(target_os = "linux")'.dependencies]

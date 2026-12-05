@@ -29,7 +29,7 @@ The force push and the Support request are Daniel's alone.
 ## The day
 
 5. **Daniel says "hand off"; the coordinator runs it.** The coordinator's `handoff` skill stows every worker; `team-handoff` checkpoints, commits all records, pushes `dev`, disables the heartbeat and releases the lease; then `team-handoff --retire` stops the coordinator.
-6. **Daniel.** Check the freeze: `~/agent-team/bin/team-lease status` says released, and `git -C ~/agent-team-records status --porcelain` prints nothing.
+6. **Daniel.** Check the freeze: `~/agent-team/bin/team lease status` says released, and `git -C ~/agent-team-records status --porcelain` prints nothing.
 7. **Daniel.** `~/agent-team/bin/team-records-rewrite ~/records-rewrite`, under a minute.
    It mirrors GitHub into `~/records-rewrite/mirror.git` (its origin then removed, so no bare `git push` there can force every ref back), rewrites `dev` and `lease` in `~/records-rewrite/rewrite.git`, checks every commit, and prints the sizes and the commands of steps 8 and 9 with the old and new `dev` filled in; it pushes nothing.
    Go on only if it ends with the force push printed: any failed check stops it with exit 1 and no push command, and a `rehearsal:` line means the lease was not released.

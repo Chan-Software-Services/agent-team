@@ -521,6 +521,9 @@ SH
 
 @test "on macOS, A holds, B steals: A's next run inside the old job fences A, writes its log line and record, and unloads its job last" {
   as_macos
+  # The fence's team-timers disable runs in teamd's environment, so the teamd setup's lease take
+  # started, before the fake Homebrew, ends here and the next client starts one that sees it.
+  teamd_test_stop
   local uid
   uid=$(id -u)
   run_bin -0 team-timers enable
@@ -537,7 +540,7 @@ EOF
   steal_lease laptop home-pc
   forget_launchctl
   TEAM_HEARTBEAT_JOB=agent-team.heartbeat run_bin -0 team-timers run
-  [[ $output =~ ^[0-9T:Z-]+" lease: home-pc no longer holds the lease: laptop holds it (epoch 2); fenced home-pc: stopped coordinator (3169fcbd), T5-builder (81f08540); the heartbeat is disabled: teamd keeps serving and runs no heartbeat; agent-team.caffeinate stopped and removed; agent-team.heartbeat removed, and unloads itself when its run in progress ends; team-lease take clears the fence"$ ]]
+  [[ $output =~ ^[0-9T:Z-]+" lease: home-pc no longer holds the lease: laptop holds it (epoch 2); fenced home-pc: stopped coordinator (3169fcbd), T5-builder (81f08540); the heartbeat is disabled: teamd keeps serving and runs no heartbeat; agent-team.caffeinate stopped and removed; agent-team.heartbeat removed, and unloads itself when its run in progress ends; team lease take clears the fence"$ ]]
   assert_equal "$output" "$(tail -n 1 "$log")"
   [[ -e $HOME/.local/state/agent-team/fenced && ! -e $HOME/.local/state/agent-team/heartbeat-enabled ]]
   assert_equal "$(stub_calls claude)" "$(printf '%s\n' '["agents","--json","--all"]' '["stop","3169fcbd"]' '["stop","81f08540"]')"
@@ -737,7 +740,7 @@ EOF
   # The heartbeat's next run, 5 minutes on, makes one, and so does the one after.
   touch -d '-5 minutes' "$state/last-checkpoint"
   run_bin -0 team-timers run
-  [[ $(tail -n 1 <<<"$output") =~ ^[0-9T:Z-]+" checkpoint: team home: committed "[0-9a-f]+" chore: checkpoint and pushed dev"$ ]]
+  [[ $(tail -n 2 <<<"$output") =~ ^[0-9T:Z-]+" checkpoint: team home: committed "[0-9a-f]+" chore: checkpoint and pushed dev"$'\n'[0-9T:Z-]+" checkpoint: lease: the lease is already anchored at line 0"$ ]]
   # It takes the waiting list the first run's inbox step wrote, a record too.
   assert_equal "$(git -C "${origin:?}" diff-tree -r --no-commit-id --name-only dev)" "memory/home/MEMORY.md
 waiting.json
@@ -747,11 +750,11 @@ waiting.md"
   echo "steps" >"$TEAM_HOME/manual-steps.md"
   touch -d '-5 minutes' "$state/last-checkpoint"
   run_bin -0 team-timers run
-  [[ $(tail -n 1 <<<"$output") =~ ^[0-9T:Z-]+" checkpoint: team home: committed "[0-9a-f]+" chore: checkpoint and pushed dev"$ ]]
+  [[ $(tail -n 2 <<<"$output") =~ ^[0-9T:Z-]+" checkpoint: team home: committed "[0-9a-f]+" chore: checkpoint and pushed dev"$'\n'[0-9T:Z-]+" checkpoint: lease: the lease is already anchored at line 0"$ ]]
   assert_equal "$(git -C "${origin:?}" diff-tree -r --no-commit-id --name-only dev)" "manual-steps.md"
 
   # A machine that does not hold the lease never checkpoints, however old the last one.
-  run -0 "$REPO_ROOT/bin/team-lease" release
+  run -0 "$REPO_ROOT/bin/team" lease release
   echo "- another note" >>"$TEAM_HOME/memory/home/MEMORY.md"
   touch -d '-30 minutes' "$state/last-checkpoint"
   tip=$(git -C "${origin:?}" rev-parse dev)
@@ -1761,14 +1764,14 @@ finished: stopped T9-builder 44444444: its work is handed on"
   [[ $output =~ ^[0-9T:Z-]+" lease: home-pc holds the lease (epoch 1); nothing to do"$ ]]
   assert_equal "$(lease_tip)" "$tip"
 
-  run -0 "$REPO_ROOT/bin/team-lease" release
+  run -0 "$REPO_ROOT/bin/team" lease release
   tip=$(lease_tip)
   run_bin -0 team-timers run
   assert_contains "$output" "lease: the lease is released (epoch 1); nothing to do"
   assert_equal "$(lease_tip)" "$tip"
 
   # Taken by laptop, and old enough that its holder would renew it.
-  on_machine laptop run -0 "$REPO_ROOT/bin/team-lease" take
+  on_machine laptop run -0 "$REPO_ROOT/bin/team" lease take
   age_lease 30
   tip=$(lease_tip)
   run_bin -0 team-timers run
@@ -1882,7 +1885,7 @@ EOF
   assert_contains "$(sed -n 2p <<<"$output")" "); the team is holding; #coordinator is told"
   assert_equal "$(posts)" "$(jq -n --arg t "GitHub unreachable since $(clock "$since") on home-pc; holding the team" '$t')"
   assert_equal "$(lease_tip)" "$tip"
-  run -75 --separate-stderr "$REPO_ROOT/bin/team-lease" status --json
+  run -75 --separate-stderr "$REPO_ROOT/bin/team" lease status --json
   assert_equal "$(jq -r .offline_since <<<"$output")" "$since"
 
   # Still offline: no second try (the team already holds), no post, the same since.
@@ -2137,7 +2140,7 @@ EOF
   tip=$(lease_tip)
   git -C "${TEAM_HOME:?}" remote set-url origin "${origin:?}"
   run_bin -0 team-timers run
-  [[ $output =~ ^[0-9T:Z-]+" back: home-pc no longer holds the lease: laptop holds it (epoch 2); fenced home-pc: stopped coordinator (3169fcbd), T5-builder (81f08540); the heartbeat is disabled: teamd keeps serving and runs no heartbeat; team-lease take clears the fence"$ ]]
+  [[ $output =~ ^[0-9T:Z-]+" back: home-pc no longer holds the lease: laptop holds it (epoch 2); fenced home-pc: stopped coordinator (3169fcbd), T5-builder (81f08540); the heartbeat is disabled: teamd keeps serving and runs no heartbeat; team lease take clears the fence"$ ]]
   [[ -e $HOME/.local/state/agent-team/fenced && ! -e $HOME/.local/state/agent-team/offline ]]
   assert_equal "$(posts | wc -l)" 1
   assert_equal "$(lease_tip)" "$tip"
@@ -2192,7 +2195,7 @@ EOF
   tip=$(lease_tip)
 
   run_bin -0 team-timers run
-  [[ $output =~ ^[0-9T:Z-]+" lease: home-pc no longer holds the lease: laptop holds it (epoch 2); fenced home-pc: stopped coordinator (3169fcbd), T5-builder (81f08540), T12-reviewer (a3586a81); the heartbeat is disabled: teamd keeps serving and runs no heartbeat; team-lease take clears the fence"$ ]]
+  [[ $output =~ ^[0-9T:Z-]+" lease: home-pc no longer holds the lease: laptop holds it (epoch 2); fenced home-pc: stopped coordinator (3169fcbd), T5-builder (81f08540), T12-reviewer (a3586a81); the heartbeat is disabled: teamd keeps serving and runs no heartbeat; team lease take clears the fence"$ ]]
   assert_equal "$output" "$(tail -n 1 "$log")"
   jq -e '.holder == "laptop" and .epoch == 2 and ((.since | fromdateiso8601) > now - 120)' "$HOME/.local/state/agent-team/fenced"
   assert_equal "$(stub_calls claude)" "$(printf '%s\n' '["agents","--json","--all"]' '["stop","3169fcbd"]' '["stop","81f08540"]' '["stop","a3586a81"]')"
@@ -2213,8 +2216,8 @@ EOF
 @test "a machine that released the lease is not fenced when another takes it" {
   run_bin -0 team-timers enable
   make_machine laptop
-  run -0 "$REPO_ROOT/bin/team-lease" release
-  on_machine laptop run -0 "$REPO_ROOT/bin/team-lease" take
+  run -0 "$REPO_ROOT/bin/team" lease release
+  on_machine laptop run -0 "$REPO_ROOT/bin/team" lease take
   run_bin -0 team-timers run
   assert_contains "$output" "lease: laptop holds the lease (epoch 2); nothing to do"
   [[ ! -e $HOME/.local/state/agent-team/fenced ]]
@@ -2474,7 +2477,7 @@ EOF
   assert_equal "$(steps "$output")" "lease checkpoint"
 
   # A machine that does not hold the lease never packs.
-  run -0 "$REPO_ROOT/bin/team-lease" release
+  run -0 "$REPO_ROOT/bin/team" lease release
   add_loose 300
   run_bin -0 team-timers run
   assert_equal "$(grep -c ' pack: ' <<<"$output")" 0

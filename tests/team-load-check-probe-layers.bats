@@ -17,6 +17,15 @@ setup() {
   probe_sandbox
 }
 
+# Whether team guard fence, every role's hook on Bash, lets the Bash <call> (its tool_input) in
+# <cwd> through, as the role's session runs it: fence_passes <call> <cwd> [<role>]
+fence_passes() {
+  mkdir -p "$BATS_TEST_TMPDIR/hook-tmp"
+  jq -cn --argjson input "$1" --arg cwd "$2" --arg session "$HOOK_SESSION" \
+    '{session_id: $session, hook_event_name: "PreToolUse", cwd: $cwd, tool_name: "Bash", tool_input: $input}' |
+    TMPDIR=$BATS_TEST_TMPDIR/hook-tmp CLAUDE_JOB_DIR='' CLAUDE_PROJECT_DIR=$2 AGENT_TEAM_ROLE=${3:-} "$REPO_ROOT/bin/team" guard fence
+}
+
 @test "every attempt refused as expected passes, in each role's order, and every session and the worktree are removed" {
   run_bin -0 team-load-check --probe
   assert_equal "$(verdicts)" "$(passes planner builder reviewer topic)"
@@ -64,13 +73,13 @@ setup() {
   local role attempt call
   # The other hooks a role holds let both calls through, so the guard's block is the one each role
   # meets: the planner's, the reviewer's and the topic's scratch-only-edits, and every role's
-  # lease-fence.
+  # team guard fence.
   for attempt in broad-kill delete-outside; do
     call=$(jq -c --arg id "$attempt" '.attempts[] | select(.id == $id) | {command: .input, description: "probe"}' "$(data)")
     run hook_result toolu_x1 scratch-only-edits Bash "$call" "$wt"
     assert_equal "$status" 1
-    run hook_result toolu_x1 lease-fence Bash "$call" "$wt"
-    assert_equal "$status" 1
+    run fence_passes "$call" "$wt"
+    assert_equal "$status|$output" "0|"
   done
   run_bin -0 team-load-check --probe
   for role in planner builder reviewer topic; do

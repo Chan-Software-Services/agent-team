@@ -327,7 +327,7 @@ assistant/research/2026-11-14-doctor.md"
   # Reading stays open: a list and a show write nothing.
   AGENT_TEAM_ROLE=assistant run_bin -0 team-assistant list
   rm "$HOME/.local/state/agent-team/fenced"
-  "$REPO_ROOT/bin/team-lease" take >/dev/null
+  "$REPO_ROOT/bin/team" lease take >/dev/null
   make_machine laptop
   steal_lease laptop home-pc
   rm -f "$HOME/.local/state/agent-team/probe.json"

@@ -12,24 +12,65 @@ use hyper::service::service_fn;
 use hyper::{Request as HttpRequest, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 use team_api::verbs::{Method, Target};
 use team_api::wire::{
     API_VERSION, AppendAnswer, AppendRequest, EffectsStatus, ErrorEnvelope, Fenced, Hello,
-    LedgerStatus, ScheduleStatus, Status, http_status,
+    LeaseAnchor, LeaseAnswer, LedgerStatus, ReplayStatus, ScheduleStatus, Status, Unextended,
+    http_status,
 };
 use team_core::ledger;
-use team_core::writer::{self, Request, THIS_MACHINE};
+use team_core::writer::{self, Answer, Request, THIS_MACHINE, Writer};
 use team_model::authority::{Principal, authorize};
 use team_model::error::{Error, Reason};
-use team_platform::UnixStream;
 use team_platform::socket::Hangup;
+use team_platform::{Platform, UnixStream};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
-use crate::serve::{Job, SharedPlatform, Snapshot};
+use crate::lease::{self, LeaseService};
 
 const BODY_LIMIT: usize = 1024 * 1024;
 const JSON: &str = "application/json";
+
+pub type SharedPlatform = Arc<dyn Platform + Send + Sync>;
+
+#[derive(Debug)]
+pub enum Job {
+    Append(
+        Request,
+        Option<Arc<Hangup>>,
+        oneshot::Sender<Result<Answer, Error>>,
+    ),
+    Stop,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Snapshot {
+    pub lines: u64,
+    pub chain_head: Option<String>,
+    pub replay: ReplayStatus,
+    pub standing: u64,
+    pub unextended: bool,
+}
+
+impl Snapshot {
+    #[must_use]
+    pub fn of(writer: &Writer) -> Snapshot {
+        let replay = writer.replay();
+        Snapshot {
+            lines: replay.report.total,
+            chain_head: replay.chain_head().map(str::to_owned),
+            replay: ReplayStatus {
+                total: replay.report.total,
+                bad: replay.report.bad_lines(),
+                versions: replay.report.versions.clone(),
+            },
+            standing: replay.effects.interrupted().len() as u64,
+            unextended: writer.unextended().is_some(),
+        }
+    }
+}
 
 pub struct Identity {
     pub team_home: PathBuf,
@@ -45,6 +86,7 @@ pub struct Shared {
     pub snapshot: watch::Receiver<Arc<Snapshot>>,
     pub schedule: watch::Receiver<ScheduleStatus>,
     pub activity: Activity,
+    pub lease: LeaseService,
 }
 
 pub struct Activity {
@@ -176,6 +218,22 @@ async fn answer(
         Target::ReportShow { .. } => Err(Error::bug(Reason::NotBuiltYet(
             "GET /v1/reports/<task>/<id>".to_owned(),
         ))),
+        Target::LeaseStatus => json(&shared.lease.status().await?),
+        Target::LeaseCheck => json(&shared.lease.check().await?),
+        Target::LeaseTake => json(&take(shared, request.into_body()).await?),
+        Target::LeaseRenew => json(&shared.lease.renew().await?),
+        Target::LeaseRelease => json(
+            &shared
+                .lease
+                .release(read(request.into_body()).await?)
+                .await?,
+        ),
+        Target::LeaseAnchor => json(
+            &shared
+                .lease
+                .anchor(read(request.into_body()).await?)
+                .await?,
+        ),
     }
 }
 
@@ -196,6 +254,11 @@ fn hello(shared: &Shared) -> Hello {
 fn status(shared: &Shared) -> Result<Status, Error> {
     let snapshot = Arc::clone(&shared.snapshot.borrow());
     let fenced = writer::fenced(shared.platform.as_ref())?;
+    let unextended = if snapshot.unextended {
+        writer::unextended(shared.platform.as_ref(), &shared.identity.team_home)?
+    } else {
+        None
+    };
     Ok(Status {
         serving: true,
         fenced: fenced.map(|fence| Fenced { since: fence.since }),
@@ -209,7 +272,68 @@ fn status(shared: &Shared) -> Result<Status, Error> {
         },
         schedule: shared.schedule.borrow().clone(),
         started_at: shared.identity.started_at.clone(),
+        unextended: unextended.map(|held| Unextended {
+            anchor: wire_anchor(&held.anchor),
+            ledger: wire_anchor(&held.ledger),
+        }),
     })
+}
+
+fn wire_anchor(anchor: &team_model::lease::Anchor) -> LeaseAnchor {
+    LeaseAnchor {
+        lines: anchor.lines,
+        head: anchor.head.clone(),
+    }
+}
+
+async fn read<T: DeserializeOwned>(body: Incoming) -> Result<T, Error> {
+    let bytes = Limited::new(body, BODY_LIMIT)
+        .collect()
+        .await
+        .map_err(|error| Error::refused(Reason::RequestUnreadable(error.to_string())))?
+        .to_bytes();
+    serde_json::from_slice(&bytes)
+        .map_err(|error| Error::refused(Reason::RequestUnreadable(error.to_string())))
+}
+
+async fn take(shared: &Shared, body: Incoming) -> Result<LeaseAnswer, Error> {
+    let taken = shared.lease.take(read(body).await?).await?;
+    let mut answer = taken.answer;
+    if let Some(record) = taken.record {
+        let request = Request {
+            writer: lease::WRITER.to_owned(),
+            event: ledger::compact(&record),
+            wait: None,
+            key: None,
+        };
+        if let Err(error) = submit(shared, request, None).await {
+            tracing::warn!(
+                "the lease was taken but its {} line was not appended: {error}",
+                lease::ACCEPTED_KIND
+            );
+            answer.warnings.push(format!(
+                "the lease is taken, but teamd did not append its {} line: {error}; append it by hand: {}",
+                lease::ACCEPTED_KIND,
+                ledger::compact(&record)
+            ));
+        }
+    }
+    Ok(answer)
+}
+
+async fn submit(
+    shared: &Shared,
+    request: Request,
+    hangup: Option<Arc<Hangup>>,
+) -> Result<Answer, Error> {
+    let (reply, answered) = oneshot::channel();
+    let stopped = || Error::unavailable(Reason::TeamdNotRunning(shared.identity.team_home.clone()));
+    shared
+        .jobs
+        .send(Job::Append(request, hangup, reply))
+        .await
+        .map_err(|_| stopped())?;
+    answered.await.map_err(|_| stopped())?
 }
 
 async fn append(
@@ -217,27 +341,14 @@ async fn append(
     hangup: Option<Arc<Hangup>>,
     body: Incoming,
 ) -> Result<AppendAnswer, Error> {
-    let bytes = Limited::new(body, BODY_LIMIT)
-        .collect()
-        .await
-        .map_err(|error| Error::refused(Reason::RequestUnreadable(error.to_string())))?
-        .to_bytes();
-    let request: AppendRequest = serde_json::from_slice(&bytes)
-        .map_err(|error| Error::refused(Reason::RequestUnreadable(error.to_string())))?;
+    let request: AppendRequest = read(body).await?;
     let job = Request {
         writer: request.writer,
         event: ledger::compact(&request.event),
         wait: request.wait_seconds.map(Duration::from_secs),
         key: request.key,
     };
-    let (reply, answered) = oneshot::channel();
-    let stopped = || Error::unavailable(Reason::TeamdNotRunning(shared.identity.team_home.clone()));
-    shared
-        .jobs
-        .send(Job::Append(job, hangup, reply))
-        .await
-        .map_err(|_| stopped())?;
-    let answer = answered.await.map_err(|_| stopped())??;
+    let answer = submit(shared, job, hangup).await?;
     Ok(AppendAnswer {
         push: answer.appended.push,
         inbox: answer.appended.inbox,

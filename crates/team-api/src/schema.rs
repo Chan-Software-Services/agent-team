@@ -4,7 +4,11 @@ use serde_json::{Map, Value};
 use team_model::authority::Verb;
 
 use crate::verbs::route;
-use crate::wire::{API_VERSION, AppendAnswer, AppendRequest, ErrorEnvelope, Hello, Status};
+use crate::wire::{
+    API_VERSION, AppendAnswer, AppendRequest, ErrorEnvelope, Hello, LeaseAnchorRequest,
+    LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest,
+    Status,
+};
 
 pub const SCHEMA_FILE: &str = "crates/team-api/api-v1.schema.json";
 
@@ -58,6 +62,30 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
         ),
         Verb::Status => (None, Some(generator.subschema_for::<Status>().to_value())),
         Verb::Sessions | Verb::ReportShow => (None, None),
+        Verb::LeaseStatus => (
+            None,
+            Some(generator.subschema_for::<LeaseStatusAnswer>().to_value()),
+        ),
+        Verb::LeaseCheck => (
+            None,
+            Some(generator.subschema_for::<LeaseCheckAnswer>().to_value()),
+        ),
+        Verb::LeaseTake => (
+            Some(generator.subschema_for::<LeaseTakeRequest>().to_value()),
+            Some(generator.subschema_for::<LeaseAnswer>().to_value()),
+        ),
+        Verb::LeaseRenew => (
+            None,
+            Some(generator.subschema_for::<LeaseAnswer>().to_value()),
+        ),
+        Verb::LeaseRelease => (
+            Some(generator.subschema_for::<LeaseReleaseRequest>().to_value()),
+            Some(generator.subschema_for::<LeaseAnswer>().to_value()),
+        ),
+        Verb::LeaseAnchor => (
+            Some(generator.subschema_for::<LeaseAnchorRequest>().to_value()),
+            Some(generator.subschema_for::<LeaseAnswer>().to_value()),
+        ),
     }
 }
 

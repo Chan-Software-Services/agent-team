@@ -1208,7 +1208,7 @@ make_team_home() {
 hold_lease() {
   local origin
   origin=$(make_team_home "${1:-home-pc}")
-  "$REPO_ROOT/bin/team-lease" take >/dev/null
+  "$REPO_ROOT/bin/team" lease take >/dev/null
   echo "$origin"
 }
 
@@ -1259,6 +1259,16 @@ lease_json() {
   git -C "${origin:?}" show lease:lease.json
 }
 
+# ledger_anchor <rev>: the anchor the lease takes from ledger.jsonl at <rev> on the team home's
+# origin (make_team_home), compact as lease.json holds it: {"lines":<its line count>,"head":<the
+# sha256 of its last line, without the newline>}.
+ledger_anchor() {
+  local origin=$BATS_TEST_TMPDIR/origin/agent-team.git ledger
+  ledger=$(git -C "${origin:?}" show "$1:ledger.jsonl")
+  jq -cn --argjson lines "$(grep -c '' <<<"$ledger")" --arg head "$(printf %s "${ledger##*$'\n'}" | sha256sum | cut -d ' ' -f 1)" \
+    '{lines: $lines, head: $head}'
+}
+
 # Rewrite the lease on the team home's origin as if its holder last renewed <minutes> ago: a new
 # commit on the branch.
 age_lease() {
@@ -1293,7 +1303,7 @@ make_machine() {
 }
 
 # Run <command...> on the machine make_machine built: with its HOME and its team home, e.g.
-# `on_machine laptop run_bin -0 team-lease take`.
+# `on_machine laptop run_bin -0 team lease take`.
 on_machine() {
   local root
   root=$BATS_TEST_TMPDIR/machines/$1
@@ -1307,7 +1317,7 @@ steal_lease() {
   local tty
   tty=$BATS_TEST_TMPDIR/steal-tty
   echo "$2" >"$tty"
-  TEAM_LEASE_TTY=$tty on_machine "$1" "$REPO_ROOT/bin/team-lease" take --steal >/dev/null
+  TEAM_LEASE_TTY=$tty on_machine "$1" "$REPO_ROOT/bin/team" lease take --steal >/dev/null
 }
 
 # The subcommands of <command>, one per line and trimmed: its parts between the ;, &, && , | and

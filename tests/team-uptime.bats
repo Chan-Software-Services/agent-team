@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # team-uptime: each project's production checks, run by the heartbeat's uptime step on the lease
-# holder. home-pc holds the lease (its local record, as team-lease leaves it); the checks fetch a
+# holder. home-pc holds the lease (its local record, as team lease leaves it); the checks fetch a
 # stub production on the loopback (tests/helpers/http-check.py) with the machine's own curl, and
 # the posts reach the fake Discord (tests/helpers/inbox.bash).
 
@@ -453,7 +453,7 @@ conventioner/front-end: no longer checked as it was; its open outage is closed w
   assert_equal "$(uptime_posts)" ""
 }
 
-# Stamp the lease record with the holding that began at <at>, as team-lease's take leaves it:
+# Stamp the lease record with the holding that began at <at>, as team lease's take leaves it:
 # take_lease <at>
 take_lease() {
   local lease=$HOME/.local/state/agent-team/lease.json
