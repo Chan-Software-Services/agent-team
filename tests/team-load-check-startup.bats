@@ -10,6 +10,7 @@
 load helpers/common
 
 canary='Bash(team-load-check-canary * :*)'
+export CANARY_WARNING="Permission deny rule (--settings): $canary mixes * with the trailing :* prefix syntax, so it is matched as a literal prefix (the * is not expanded)."
 
 setup() {
   sandbox
@@ -26,7 +27,7 @@ mkdir "$start"
 cp "$settings" "$start/settings.json"
 { pwd -P; ls -A | wc -l; printf '%s\n' "${CLAUDE_CODE_SESSION_KIND-unset}"; } >"$start/where"
 if [[ ! -e $STUB_FIXTURES/no-canary ]] && jq -e '.permissions.deny | any(startswith("Bash(team-load-check-canary "))' "$settings" >/dev/null; then
-  printf '\033[33m%s\033[39m\n' 'Permission deny rule (--settings): Bash(team-load-check-canary * :*) mixes * with the trailing :* prefix syntax, so it is matched as a literal prefix (the * is not expanded).' >&2
+  printf '\033[33m%s\033[39m\n' "$CANARY_WARNING" >&2
 fi
 [[ ! -f $STUB_FIXTURES/warnings ]] || print_file "$STUB_FIXTURES/warnings" >&2
 echo ready
@@ -47,12 +48,6 @@ JSON
   cat >"$at/settings/builder.json" <<'JSON'
 {"permissions": {"deny": ["Write(@WORKTREE@/@ROLE@/@SESSION@)"], "ask": []}}
 JSON
-}
-
-# Each file of the team home and HOME, with its sha256, the stubs' call log left out, since claude
-# is called: team_and_home
-team_and_home() {
-  find "$TEAM_HOME" "$HOME" -type f -print0 | sort -z | xargs -0r sha256sum
 }
 
 @test "--startup gives claude the role's permissions as team-worker renders them, and passes a clean start" {
@@ -94,43 +89,45 @@ load check FAILED'
 load check FAILED"
 }
 
-@test "--startup fails a start that claude ends in an error or does not end in time" {
+@test "--startup fails a start that claude ends in an error or does not end in time, with claude's own reason" {
   checkout
+  # A real start warns of the canary before it fails, and that warning is never the reason.
   stub_script claude <<'SH'
-echo 'API Error: 529 overloaded' >&2
+printf '%s\n' 'API Error: 529 overloaded' "$CANARY_WARNING" >&2
 exit 1
 SH
   run_bin -1 team-load-check --startup --role builder --at "$at"
   assert_equal "$output" "FAIL: startup builder: claude exited 1: API Error: 529 overloaded
 load check FAILED"
   # A warning claude printed before it failed is still named, and stdout's last line is the reason
-  # when stderr has none.
+  # when stderr has no line but warnings.
   stub_script claude <<'SH'
-printf '%s\n' 'Permission allow rule "Nope" matches no known tool' >&2
-exit 124
+printf '%s\n' 'Permission allow rule "Nope" matches no known tool' "$CANARY_WARNING" >&2
+echo 'Error: Reached max turns (1)'
+exit 1
 SH
   run_bin -1 team-load-check --startup --role builder --at "$at"
   assert_equal "$output" 'FAIL: startup builder: Permission allow rule "Nope" matches no known tool
-FAIL: startup builder: claude did not end within 120 s: Permission allow rule "Nope" matches no known tool
+FAIL: startup builder: claude exited 1: Error: Reached max turns (1)
 load check FAILED'
   stub_script claude <<'SH'
-echo 'Error: not logged in'
-exit 3
+printf '%s\n' "$CANARY_WARNING" >&2
+exit 124
 SH
   run_bin -1 team-load-check --startup --role builder --at "$at"
-  assert_equal "$output" "FAIL: startup builder: claude exited 3: Error: not logged in
+  assert_equal "$output" "FAIL: startup builder: claude did not end within 120 s
 load check FAILED"
 }
 
 @test "--startup starts every role of this checkout but worker, reading no team home, doctor or inherited session kind" {
   local before
-  before=$(team_and_home)
+  before=$(files_state)
   CLAUDE_CODE_SESSION_KIND=bg TEAM_DOCTOR=$BATS_TEST_TMPDIR/no-doctor run_bin -0 team-load-check --startup
   assert_equal "$output" "$(for role in builder ops planner reviewer topic; do
     echo "PASS startup $role: Claude Code printed no permission-rule warning at its start under $REPO_ROOT/settings"
   done)
 PASS"
-  assert_equal "$(team_and_home)" "$before"
+  assert_equal "$(files_state | grep -vF "$STUB_CALLS/claude.log")" "$before"
   local start where
   for start in "$starts"/*; do
     mapfile -t where <"$start/where"
@@ -139,7 +136,7 @@ PASS"
       '[["disableClaudeAiConnectors","permissions","syncClaudeAiPlugins","syncClaudeAiSkills"],[]]'
   done
   assert_equal "$(stub_calls claude | jq -c 'del(.[2])' | sort -u)" \
-    '["-p","--settings","--setting-sources","","--strict-mcp-config","--permission-mode","auto","--model","haiku","--max-turns","1","--no-session-persistence","--output-format","text","Reply with the single word ready."]'
+    '["-p","--settings","--setting-sources","","--tools","","--strict-mcp-config","--permission-mode","auto","--model","haiku","--max-turns","1","--no-session-persistence","--output-format","text","Reply with the single word ready."]'
   assert_equal "$(stub_calls claude | wc -l | tr -d ' ')" 5
 }
 
@@ -156,5 +153,10 @@ PASS"
   done
   run_bin -2 --separate-stderr team-load-check --startup --role planner --at "$at"
   assert_equal "$stderr" "team-load-check: unknown role 'planner'; --startup knows builder"
+  run_bin -2 --separate-stderr team-load-check --startup --at "$at/none"
+  assert_equal "$stderr" "team-load-check: --at names no directory: $at/none"
+  rm "$at/settings/builder.json"
+  run_bin -2 --separate-stderr team-load-check --startup --at "$at"
+  assert_equal "$stderr" "team-load-check: --at names a checkout with no role's settings beside settings/worker.json: $at"
   assert_equal "$(stub_calls claude)" ""
 }

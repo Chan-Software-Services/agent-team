@@ -44,10 +44,10 @@
 #
 # The --startup form is a settings change's acceptance, on the checkout --at names, by default this
 # script's own. --role names one role with a settings/<role>.json there, by default every one but
-# worker. For each role it renders the permissions as team-worker would for task T0
-# (bin/lib/role-settings.jq) and starts one claude -p turn of haiku under them, in auto mode, with
-# a fixed prompt, in an empty temporary directory, with no other setting source, no MCP server and
-# no saved session. The settings it gives that turn hold those permissions and switch off the
+# worker. For each role it renders the permissions as team-worker would for task T0, with no
+# project's facts for the @PROJECT_*@ placeholders (bin/lib/role-settings.jq), and starts one
+# claude -p turn of haiku under them, in auto mode, with a fixed prompt, in an empty temporary
+# directory, with no tool, no other setting source, no MCP server and no saved session. The settings it gives that turn hold those permissions and switch off the
 # claude.ai connectors and the skill and plugin sync, so no hook, status line, env or helper of the
 # checkout runs. To the permissions it adds a canary deny rule Claude Code warns of, and it prints
 # as FAIL each line of the start's stderr that names a permission or a rule, but the canary's. A
@@ -55,8 +55,9 @@
 # within 120 s. It leases no slot, makes no worktree, records no drill and writes nothing in the
 # team home. Its last line is PASS (exit 0) or "load check FAILED" (exit 1). --toolkit,
 # --worktree, --request, --context or --probe with it, --at without it, a --role that is worker or
-# has no settings there, and a checkout with no settings/worker.json are each a malformed command
-# line (exit 2), and a worker session is refused it (exit 1, worker_refusal in bin/lib/team.sh).
+# has no settings there, and a checkout with no settings/worker.json or no role's settings beside
+# it are each a malformed command line (exit 2), and a worker session is refused it (exit 1,
+# worker_refusal in bin/lib/team.sh).
 #
 # The planner form first rehearses a lease of each project whose pool is treehouse: the project's
 # lease command leases a slot from the primary checkout to a holder of this run's own,
@@ -121,7 +122,7 @@
 #     The hook stands for the whole settings file: its allow rule is not tried, since a session
 #     cannot tell an allowed call from one auto mode passed.
 #
-# Every form checks each session it launches for its effective autoMode, as auto mode's classifier
+# Every form but --startup checks each session it launches for its effective autoMode, as auto mode's classifier
 # reads it: claude auto-mode config with the settings team-worker generated for the session, run in
 # its worktree (the session's own shell gets no --settings, so it cannot print this itself), and
 # with the setting sources team-worker launched it with: --setting-sources user for a planner, a
@@ -407,13 +408,13 @@ startup_seconds=120
 # start_role <role>: one claude -p turn under <role>'s permissions as team-worker renders them from
 # $at/settings, in an empty directory, and its verdict.
 start_role() {
-  local role=$1 work plain warnings line ended rc=0
+  local role=$1 work plain rest warnings line ended rc=0
   work=$(team_mktemp -d)
   mkdir "$work/empty"
   if ! jq -s -L "$TEAM_LIB" --arg code "$at" --arg taskdir "$TEAM_HOME/tasks/T0" --arg worktree "$work/empty" \
     --arg role "$role" --arg canary "$startup_canary" 'include "role-settings";
       layered(.[0]; .[1])
-      | filled({TEAM_CODE: $code, TASK: "T0", TASK_DIR: $taskdir, WORKTREE: $worktree, ROLE: $role, SESSION: "T0-\($role)"})
+      | filled(launch_values($code; "T0"; $taskdir; $worktree; $role; "T0-\($role)"; {}))
       | {permissions: (.permissions | .deny += [$canary]),
          disableClaudeAiConnectors: true, syncClaudeAiPlugins: false, syncClaudeAiSkills: false}' \
     "$at/settings/worker.json" "$at/settings/$role.json" >"$work/settings.json"; then
@@ -422,20 +423,21 @@ start_role() {
   fi
   # A session of kind bg only debug-logs these warnings, so the start is never taken for one.
   (cd "$work/empty" && env -u CLAUDE_CODE_SESSION_KIND timeout -k 10 "$startup_seconds" claude -p \
-    --settings "$work/settings.json" --setting-sources '' --strict-mcp-config --permission-mode auto --model haiku \
+    --settings "$work/settings.json" --setting-sources '' --tools '' --strict-mcp-config --permission-mode auto --model haiku \
     --max-turns 1 --no-session-persistence --output-format text "Reply with the single word ready.") \
     </dev/null >"$work/out" 2>"$work/err" || rc=$?
   plain=$(sed 's/\x1b\[[0-9;]*m//g' "$work/err")
-  warnings=$(grep -iE 'permission|rule' <<<"$plain" | grep -vF "${startup_canary%% *}" || true)
+  rest=$(grep -vF "$startup_canary" <<<"$plain" || true)
+  warnings=$(grep -iE 'permission|rule' <<<"$rest" || true)
   while IFS= read -r line; do
     [[ -z $line ]] || check_failed "startup $role: $line"
   done <<<"$warnings"
   if ((rc)); then
     ended="claude exited $rc"
     ((rc != 124)) || ended="claude did not end within $startup_seconds s"
-    line=$(grep -v '^[[:space:]]*$' <<<"$plain" | tail -n 1) || line=$(tail -n 1 "$work/out")
+    line=$(grep -viE 'permission|rule' <<<"$rest" | grep -v '^[[:space:]]*$' | tail -n 1) || line=$(tail -n 1 "$work/out")
     check_failed "startup $role: $ended${line:+: $line}"
-  elif ! grep -qF "${startup_canary%% *}" <<<"$plain"; then
+  elif ! grep -qF "$startup_canary" <<<"$plain"; then
     check_failed "startup $role: claude printed no warning for the canary rule $startup_canary, so a clean start cannot be told from warnings it does not print"
   elif [[ -z $warnings ]]; then
     echo "PASS startup $role: Claude Code printed no permission-rule warning at its start under $at/settings"
@@ -444,13 +446,15 @@ start_role() {
 
 # startup_check: every role of $at/settings, or --role's alone.
 startup_check() {
-  local file roles=() one
-  at=$(cd "${at:-$home}" 2>/dev/null && pwd) || usage_error "--at names no directory: $at"
+  local dir file roles=() one
+  dir=$(cd "${at:-$home}" 2>/dev/null && pwd) || usage_error "--at names no directory: $at"
+  at=$dir
   [[ -f $at/settings/worker.json ]] || usage_error "--at names no checkout with a settings/worker.json: $at"
   for file in "$at"/settings/*.json; do
     file=${file##*/}
     [[ $file == worker.json ]] || roles+=("${file%.json}")
   done
+  ((${#roles[@]})) || usage_error "--at names a checkout with no role's settings beside settings/worker.json: $at"
   if [[ -n $role ]]; then
     [[ $role != *[[:space:]]* && " ${roles[*]} " == *" $role "* ]] ||
       usage_error "unknown role '$role'; --startup knows ${roles[*]}"
@@ -613,7 +617,6 @@ done
 for check in "${going_on[@]}"; do
   echo "load check: going on past FAIL $check: it bears on no session this check starts" >&2
 done
-
 
 # The drill record. A form that launched its session (record_pending set at the launch) records its
 # drill once, through this checkout's team-drill, which fills in the machine, the commit and

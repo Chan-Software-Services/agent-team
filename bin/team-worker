@@ -1007,9 +1007,7 @@ facts=$(while IFS= read -r name; do team_project "$name" || exit 1; done <<<"$re
 # worktree; @ROLE@ the role; @SESSION@ the session's name; the @PROJECT_*@ four the registry's
 # projects.
 name=$task-$role${ticket:+-$ticket}
-substitute='filled({TEAM_CODE: $code, TASK: $task, TASK_DIR: $taskdir, WORKTREE: $worktree, ROLE: $role, SESSION: $session,
-  PROJECT_REPOS: $facts.repos, PROJECT_VISIBILITY: $facts.visibility, PROJECT_BASES: $facts.bases,
-  PROJECT_ORIGINS: $facts.origins})'
+substitute='filled(launch_values($code; $task; $taskdir; $worktree; $role; $session; $facts))'
 
 # Each topic, planner and reviewer session, T0's included, runs write-confined whatever its
 # project's confine key says: bin/lib/confine-session writes the session's directory here with the

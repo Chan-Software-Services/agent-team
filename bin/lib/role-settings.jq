@@ -22,6 +22,13 @@ def layered($base; $own):
           if $line == "$defaults" and any(.[]; . == "$defaults") then . else . + [$line] end))
     else . end;
 
+# launch_values(...): the placeholders of a role's settings and toolkit files and their values,
+# $facts the registry's projects' repos, visibility, bases and origins, each empty when unknown.
+def launch_values($code; $task; $taskdir; $worktree; $role; $session; $facts):
+  {TEAM_CODE: $code, TASK: $task, TASK_DIR: $taskdir, WORKTREE: $worktree, ROLE: $role, SESSION: $session,
+   PROJECT_REPOS: ($facts.repos // ""), PROJECT_VISIBILITY: ($facts.visibility // ""),
+   PROJECT_BASES: ($facts.bases // ""), PROJECT_ORIGINS: ($facts.origins // "")};
+
 # filled($values): every string of the input with each placeholder @<KEY>@ replaced by
 # $values.<KEY>, the keys taken in the order $values holds them.
 def filled($values):
