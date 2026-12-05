@@ -97,15 +97,13 @@ send() {
   send builder '{"kind":"failed","fields":{"why":"the toolchain will not install"}}'
   assert_equal "$(jq -r .id <<<"$VERDICT")" "$id"
   assert_equal "$(jq -r .result.content[0].text <<<"$ANSWER")" \
-    'recorded: {"task":"T7","event":"failed","reason":"the toolchain will not install"}'
+    "recorded: {\"task\":\"T7\",\"event\":\"failed\",\"reason\":\"the toolchain will not install\",\"report_id\":\"$id\",\"report_kind\":\"failed\",\"report_session\":\"b0000001\"}"
   assert_equal "$(jq -r .result.isError <<<"$ANSWER")" false
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -cS --arg id "$id" 'del(.ts, .v, .prev) | .report_id == $id, del(.report_id)')" \
     'true
 {"event":"failed","reason":"the toolchain will not install","report_kind":"failed","report_session":"b0000001","task":"T7"}'
   assert_equal "$(jq -c '[.task, .kind, .session, .name, .pending, .target, .next]' <<<"$VERDICT")" \
     "[\"T7\",\"failed\",\"b0000001\",\"T7-builder\",[],null,\"team-next T7 --report $id\"]"
-  assert_equal "$(jq -cS '{id, task, session, session_id, kind, fields}' "$TEAM_HOME/.scratch/reports/T7/$id.json")" \
-    "{\"fields\":{\"why\":\"the toolchain will not install\"},\"id\":\"$id\",\"kind\":\"failed\",\"session\":\"T7-builder\",\"session_id\":\"b0000001-0000-4000-8000-000000000000\",\"task\":\"T7\"}"
   run -0 "$TEAM_CLI" report show T7 "$id"
   assert_equal "$(grep -Ev '^(at|event): ' <<<"$output")" "report:   $id
 task:     T7

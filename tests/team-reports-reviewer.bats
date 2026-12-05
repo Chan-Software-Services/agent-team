@@ -118,11 +118,9 @@ send() {
   assert_equal "$(grep -c '"event":"review"' "$TEAM_HOME/ledger.jsonl")" 0
   send ops '{"kind":"done","fields":{"report":"customer 4411: refund"}}'
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c '[.event, .role, .report_chars, has("report")]')" '["done","ops",21,false]'
-  assert_equal "$(grep -c 'customer 4411' "$TEAM_HOME/ledger.jsonl" "$TEAM_HOME/.scratch/reports/T7/$id.verdict.json")" "$TEAM_HOME/ledger.jsonl:0
-$TEAM_HOME/.scratch/reports/T7/$id.verdict.json:0"
-  assert_equal "$(jq -r .fields.report "$TEAM_HOME/.scratch/reports/T7/$id.json")" "customer 4411: refund"
+  assert_equal "$(grep -rl 'customer 4411' "$TEAM_HOME")" ""
   run -0 bash -c 'source "$1/bin/lib/team.sh" && NET_ERR=$(team_mktemp) && commit_records "chore: the records"' _ "$REPO_ROOT"
   assert_equal "$(git -C "${TEAM_HOME:?}" log --oneline -1 --format=%s)" "chore: the records"
-  assert_equal "$(grep -rl --exclude-dir=.git --exclude-dir=.scratch 'customer 4411' "$TEAM_HOME")" ""
+  assert_equal "$(grep -rl --exclude-dir=.git 'customer 4411' "$TEAM_HOME")" ""
   assert_equal "$(git -C "${TEAM_HOME:?}" log -p --all | grep -c 'customer 4411')" 0
 }

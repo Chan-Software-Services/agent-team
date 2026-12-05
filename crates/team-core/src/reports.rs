@@ -3,11 +3,11 @@ pub mod intake;
 pub mod recorded;
 pub mod reviewer;
 pub mod simple;
-pub mod store;
 
 use std::path::Path;
 
 use serde_json::{Map, Value};
+use team_model::error::Error;
 use team_model::ids::TaskId;
 use team_model::report::Body;
 use team_platform::Platform;
@@ -27,9 +27,15 @@ pub struct Context<'a> {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct Logged {
-    pub events: Vec<Value>,
-    pub problems: Vec<String>,
+pub enum Unlogged {
+    Refused(Vec<String>),
+    Later(Error),
+}
+
+impl From<Vec<String>> for Unlogged {
+    fn from(problems: Vec<String>) -> Self {
+        Self::Refused(problems)
+    }
 }
 
 pub fn events(
@@ -37,8 +43,7 @@ pub fn events(
     task: &TaskId,
     sender: &Sender,
     body: &Body,
-) -> Result<Logged, Vec<String>> {
-    let mut problems = Vec::new();
+) -> Result<Vec<Value>, Unlogged> {
     let events = match body {
         Body::Question(question) => simple::question(sender, question),
         Body::Blocked(blocked) => simple::blocked(sender, blocked),
@@ -50,20 +55,21 @@ pub fn events(
         Body::TicketDone(done) => builder::ticket_done(sender, done),
         Body::ReviewReady(ready) => builder::review_ready(sender, ready),
         Body::MergedBase(merged) => builder::merged_base(sender, merged),
-        Body::Pr(pr) => builder::pr(context, task, pr, &mut problems),
+        Body::Pr(pr) => return Ok(values(task, builder::pr(context, task, pr)?)),
         Body::Verdict(_) => Err(vec![
             "the verdict report is checked with the reviewer's facts, which teamd reads".to_owned(),
         ]),
         Body::Gate(gate) => reviewer::gate(gate),
         Body::Done(done) => reviewer::done(sender, done),
     }?;
-    Ok(Logged {
-        events: events
-            .into_iter()
-            .map(|(event, fields)| event_value(task, event, fields))
-            .collect(),
-        problems,
-    })
+    Ok(values(task, events))
+}
+
+fn values(task: &TaskId, events: Vec<(&'static str, Fields)>) -> Vec<Value> {
+    events
+        .into_iter()
+        .map(|(event, fields)| event_value(task, event, fields))
+        .collect()
 }
 
 pub(crate) fn event_value(task: &TaskId, event: &str, fields: Fields) -> Value {

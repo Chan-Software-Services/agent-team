@@ -238,19 +238,25 @@ async fn sessions_of(shared: &Shared) -> Result<SessionsAnswer, Error> {
     Ok(sessions_answer(sessions::view(&snapshot.sessions, &listed)))
 }
 
-async fn report_show(shared: &Shared, task: &TaskId, id: &str) -> Result<ReportShowAnswer, Error> {
+pub async fn recorded(shared: &Shared, id: &str) -> Result<Option<Found>, Error> {
     let (reply, answered) = oneshot::channel();
     let stopped = || Error::unavailable(Reason::TeamdNotRunning(shared.identity.team_home.clone()));
     shared
         .jobs
         .send(Job::Recorded {
-            task: task.to_string(),
             id: id.to_owned(),
             reply,
         })
         .await
         .map_err(|_| stopped())?;
-    let Some(Found { recorded, name }) = answered.await.map_err(|_| stopped())?? else {
+    answered.await.map_err(|_| stopped())?
+}
+
+async fn report_show(shared: &Shared, task: &TaskId, id: &str) -> Result<ReportShowAnswer, Error> {
+    let found = recorded(shared, id)
+        .await?
+        .filter(|found| found.recorded.task == task.as_str());
+    let Some(Found { recorded, name }) = found else {
         return Err(Error::refused(Reason::NoSuchReport {
             task: task.to_string(),
             id: id.to_owned(),

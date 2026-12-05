@@ -72,7 +72,7 @@ fn from(launch: &TaskSession) -> Caller<'_> {
 }
 
 fn handle(report: &Report, caller: &Caller<'_>, known: &[TaskSession]) -> Handling {
-    common::with_context(|context| intake::handle(context, report, caller, known))
+    common::with_context(|context| intake::handle(context, report, caller, known)).unwrap()
 }
 
 fn problems(handling: Handling) -> Vec<String> {
@@ -145,13 +145,7 @@ fn a_report_from_its_launch_appends_its_events_by_its_id() {
         &from(&launch),
         std::slice::from_ref(&launch),
     );
-    let Handling::Append {
-        task,
-        id,
-        events,
-        problems,
-    } = handling
-    else {
+    let Handling::Append { task, id, events } = handling else {
         panic!("{handling:?}");
     };
     assert_eq!(task.as_str(), "T7");
@@ -160,7 +154,6 @@ fn a_report_from_its_launch_appends_its_events_by_its_id() {
         events,
         [json!({"task": "T7", "event": "failed", "reason": "the base is gone"})]
     );
-    assert_eq!(problems, Vec::<String>::new());
 }
 
 #[test]

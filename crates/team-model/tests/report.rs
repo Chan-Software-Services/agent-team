@@ -1,13 +1,11 @@
 #![cfg(test)]
 
-use std::path::Path;
 use std::time::{Duration, UNIX_EPOCH};
 
 use serde_json::{Value, json};
-use team_model::ids::{TaskId, Ts};
+use team_model::ids::Ts;
 use team_model::report::{
-    Body, KINDS, Outcome, Report, Verdict, is_report_id, report_id, report_path, reports_dir,
-    tool_schema, verdict_path,
+    Body, KINDS, Outcome, Report, Verdict, is_report_id, report_id, tool_schema,
 };
 
 fn body(value: Value) -> Body {
@@ -157,23 +155,6 @@ fn the_tool_schema_is_one_object_whose_kind_names_every_kind() {
     ] {
         assert!(text.contains(&format!("\"{field}\"")), "{field} in {text}");
     }
-}
-
-#[test]
-fn teamd_keeps_a_tasks_reports_in_the_team_home_s_local_scratch_each_beside_its_verdict() {
-    let id = "20261202T213300Z-0a1b2c";
-    assert_eq!(
-        reports_dir(Path::new("/h"), &TaskId::new("T7").unwrap()),
-        Path::new("/h/.scratch/reports/T7")
-    );
-    assert_eq!(
-        report_path(Path::new("/o"), id),
-        Path::new("/o/20261202T213300Z-0a1b2c.json")
-    );
-    assert_eq!(
-        verdict_path(Path::new("/o"), id),
-        Path::new("/o/20261202T213300Z-0a1b2c.verdict.json")
-    );
 }
 
 #[test]

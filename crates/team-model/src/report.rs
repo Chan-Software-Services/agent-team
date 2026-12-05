@@ -1,15 +1,10 @@
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::ids::{TaskId, Ts};
-
-pub const REPORTS: &str = "reports";
-pub const REPORT_SUFFIX: &str = ".json";
-pub const VERDICT_SUFFIX: &str = ".verdict.json";
+use crate::ids::Ts;
 
 pub const KINDS: [&str; 14] = [
     "question",
@@ -276,21 +271,6 @@ pub fn tool_schema() -> Value {
         schema.insert("$defs".to_owned(), defs.clone());
     }
     Value::Object(schema)
-}
-
-#[must_use]
-pub fn reports_dir(home: &Path, task: &TaskId) -> PathBuf {
-    home.join(".scratch").join(REPORTS).join(task.as_str())
-}
-
-#[must_use]
-pub fn report_path(directory: &Path, id: &str) -> PathBuf {
-    directory.join(format!("{id}{REPORT_SUFFIX}"))
-}
-
-#[must_use]
-pub fn verdict_path(directory: &Path, id: &str) -> PathBuf {
-    directory.join(format!("{id}{VERDICT_SUFFIX}"))
 }
 
 #[must_use]

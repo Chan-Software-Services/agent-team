@@ -159,16 +159,9 @@ pub enum Reason {
         task: String,
         id: String,
     },
-    ReportUnreadable {
-        path: PathBuf,
-        problem: String,
-    },
     ReportFromNoLaunch(Option<u32>),
     ReportIdUnsafe(String),
-    ReportIdTaken {
-        task: String,
-        id: String,
-    },
+    ReportIdTaken(String),
     NoLiveProcess(String),
     SendFailed {
         socket: PathBuf,
@@ -304,10 +297,9 @@ impl Reason {
             Reason::LaunchDirectoryMissing(..) => "launch_directory_missing",
             Reason::NoSuchSession(..) => "no_such_session",
             Reason::NoSuchReport { .. } => "no_such_report",
-            Reason::ReportUnreadable { .. } => "report_unreadable",
             Reason::ReportFromNoLaunch(..) => "report_from_no_launch",
             Reason::ReportIdUnsafe(..) => "report_id_unsafe",
-            Reason::ReportIdTaken { .. } => "report_id_taken",
+            Reason::ReportIdTaken(..) => "report_id_taken",
             Reason::NoLiveProcess(..) => "no_live_process",
             Reason::SendFailed { .. } => "send_failed",
             Reason::SessionListNotJson { .. } => "session_list_not_json",
@@ -594,9 +586,6 @@ impl fmt::Display for Reason {
             Reason::NoSuchSession(id) => {
                 write!(formatter, "no session {id} is in the session list")
             }
-            Reason::ReportUnreadable { path, problem } => {
-                write!(formatter, "{} does not read: {problem}", path.display())
-            }
             Reason::NoSuchReport { task, id } => {
                 write!(
                     formatter,
@@ -614,9 +603,9 @@ impl fmt::Display for Reason {
                 formatter,
                 "{id:?} is no report id, which is the report's UTC second as YYYYMMDDTHHMMSSZ, '-' and six lowercase hex digits"
             ),
-            Reason::ReportIdTaken { task, id } => write!(
+            Reason::ReportIdTaken(id) => write!(
                 formatter,
-                "{task}'s report {id} is another report, so this one is not taken under its id"
+                "report id {id} is another report's in the ledger"
             ),
             Reason::NoLiveProcess(name) => {
                 write!(formatter, "{name} has no live process to send to")
@@ -1108,13 +1097,6 @@ mod tests {
                 "no report 20261202T213300Z-0a1b2c is logged in T7: teamd logs a report before its notice names it, and a refused report logs nothing",
             ),
             (
-                Reason::ReportUnreadable {
-                    path: PathBuf::from("/h/.scratch/reports/T7/r.json"),
-                    problem: "expected value at line 1 column 1".to_owned(),
-                },
-                "/h/.scratch/reports/T7/r.json does not read: expected value at line 1 column 1",
-            ),
-            (
                 Reason::ReportFromNoLaunch(Some(4242)),
                 "the report's sender (pid 4242) runs in no launch's process tree, so teamd takes no report from it",
             ),
@@ -1127,11 +1109,8 @@ mod tests {
                 "\"../x\" is no report id, which is the report's UTC second as YYYYMMDDTHHMMSSZ, '-' and six lowercase hex digits",
             ),
             (
-                Reason::ReportIdTaken {
-                    task: "T7".to_owned(),
-                    id: "20261202T213300Z-0a1b2c".to_owned(),
-                },
-                "T7's report 20261202T213300Z-0a1b2c is another report, so this one is not taken under its id",
+                Reason::ReportIdTaken("20261202T213300Z-0a1b2c".to_owned()),
+                "report id 20261202T213300Z-0a1b2c is another report's in the ledger",
             ),
             (
                 Reason::NoLiveProcess("T7-builder".to_owned()),

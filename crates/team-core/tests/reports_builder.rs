@@ -7,7 +7,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
-use team_core::reports::{Context, Logged, Sender, events};
+use team_core::reports::{Context, Sender, Unlogged, events};
+use team_model::error::Class;
 use team_model::ids::TaskId;
 use team_model::report::Body;
 use team_platform::paths::Environment;
@@ -41,14 +42,16 @@ fn body(kind: &str, fields: &Value) -> Body {
 }
 
 fn logged(sender: &Sender, kind: &str, fields: Value) -> Vec<Value> {
-    common::with_context(|context| events(context, &task(), sender, &body(kind, &fields)))
-        .unwrap()
-        .events
+    common::with_context(|context| events(context, &task(), sender, &body(kind, &fields))).unwrap()
 }
 
 fn refused(sender: &Sender, kind: &str, fields: Value) -> Vec<String> {
-    common::with_context(|context| events(context, &task(), sender, &body(kind, &fields)))
+    match common::with_context(|context| events(context, &task(), sender, &body(kind, &fields)))
         .unwrap_err()
+    {
+        Unlogged::Refused(problems) => problems,
+        Unlogged::Later(error) => panic!("answered later: {error}"),
+    }
 }
 
 fn keys(event: &Value) -> Vec<&str> {
@@ -184,7 +187,7 @@ impl World {
         .unwrap();
     }
 
-    fn rust(&self, sender: &Sender, body: &Body, github: &Value) -> Result<Logged, Vec<String>> {
+    fn rust(&self, sender: &Sender, body: &Body, github: &Value) -> Result<Vec<Value>, Unlogged> {
         let prs = github
             .as_object()
             .map(|pr| {
@@ -261,7 +264,7 @@ fn each_builder_kind_gives_the_fixtures_events_or_its_refusals() {
         let rust = world.rust(&sender, &body(kind, fields), &github);
         if let Some(expected) = fixture.get("refused") {
             let expected: Vec<String> = serde_json::from_value(expected.clone()).unwrap();
-            assert_eq!(rust, Err(expected), "{name}");
+            assert_eq!(rust, Err(Unlogged::Refused(expected)), "{name}");
         } else {
             let expected: Vec<Value> = serde_json::from_value(fixture["events"].clone()).unwrap();
             let carried: Vec<&str> = expected
@@ -274,14 +277,7 @@ fn each_builder_kind_gives_the_fixtures_events_or_its_refusals() {
                 fixture.get("carried").cloned().unwrap_or(json!([])),
                 "{name}: the tickets the PR carried"
             );
-            assert_eq!(
-                rust,
-                Ok(Logged {
-                    events: expected,
-                    problems: Vec::new()
-                }),
-                "{name}"
-            );
+            assert_eq!(rust, Ok(expected), "{name}");
         }
     }
 }
@@ -431,24 +427,18 @@ fn a_pr_refuses_a_url_that_is_no_prs() {
 }
 
 #[test]
-fn a_pr_github_cannot_be_reached_for_is_refused_as_unavailable_and_logs_nothing() {
+fn a_pr_github_cannot_be_reached_for_is_answered_later_as_unavailable_and_logs_nothing() {
     let world = World::new();
     let before = fs::read_to_string(world.home().join("ledger.jsonl")).unwrap();
-    let problems = world
-        .rust(
-            &builder(),
-            &body("pr", &json!({"url": URL})),
-            &json!("unreachable"),
-        )
-        .unwrap_err();
-    assert_eq!(problems.len(), 1);
-    assert!(
-        problems[0].starts_with("GitHub is out of reach (")
-            && problems[0].ends_with(&format!(
-                "so the pr report of {URL} logged nothing; report it again"
-            )),
-        "{problems:?}"
+    let answer = world.rust(
+        &builder(),
+        &body("pr", &json!({"url": URL})),
+        &json!("unreachable"),
     );
+    let Err(Unlogged::Later(error)) = answer else {
+        panic!("{answer:?}");
+    };
+    assert_eq!(error.class, Class::Unavailable, "{error}");
     assert_eq!(
         fs::read_to_string(world.home().join("ledger.jsonl")).unwrap(),
         before
@@ -456,29 +446,27 @@ fn a_pr_github_cannot_be_reached_for_is_refused_as_unavailable_and_logs_nothing(
 }
 
 #[test]
-fn a_pr_carries_no_ticket_when_team_tickets_cannot_read_them() {
+fn a_pr_whose_tickets_team_tickets_cannot_read_is_refused() {
     let world = World::new();
     fs::write(
         world.root.join("w/proj/.scratch/task/tickets/1-bad.md"),
         "no number\n",
     )
     .unwrap();
-    let logged = world
-        .rust(
-            &builder(),
-            &body("pr", &json!({"url": URL})),
-            &json!({"head": HEAD, "branch": "feat/T7-x"}),
-        )
-        .unwrap();
-    assert_eq!(
-        logged.events,
-        [json!({"task": "T7", "event": "pr", "url": URL, "head": HEAD})]
+    let answer = world.rust(
+        &builder(),
+        &body("pr", &json!({"url": URL})),
+        &json!({"head": HEAD, "branch": "feat/T7-x"}),
     );
-    assert_eq!(logged.problems.len(), 1, "{:?}", logged.problems);
+    let Err(Unlogged::Refused(problems)) = answer else {
+        panic!("{answer:?}");
+    };
+    assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(
-        logged.problems[0].starts_with("teamd cannot read T7's tickets (team-tickets: ")
-            && logged.problems[0].ends_with("), so its PR carries no ticket"),
-        "{:?}",
-        logged.problems
+        problems[0].starts_with("teamd cannot read T7's tickets (team-tickets: ")
+            && problems[0].ends_with(
+                "), so it cannot say which tickets the PR carries; fix them, or report blocked with this"
+            ),
+        "{problems:?}"
     );
 }

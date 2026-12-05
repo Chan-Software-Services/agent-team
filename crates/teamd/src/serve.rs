@@ -55,7 +55,6 @@ pub enum Job {
     ),
     AppendAll(Batch, oneshot::Sender<Result<Batched, Error>>),
     Recorded {
-        task: String,
         id: String,
         reply: oneshot::Sender<Result<Option<Found>, Error>>,
     },
@@ -347,20 +346,16 @@ fn write(
                     writer.append_all_unless_gone(platform.as_ref(), &batch, &|| reply.is_closed());
                 answered(&writer, published, &batch.writer, answer, reply);
             }
-            Job::Recorded { task, id, reply } => {
+            Job::Recorded { id, reply } => {
                 let answer = refreshed(platform, &mut writer, published).map(|replay| {
-                    replay
-                        .reports
-                        .get(&id)
-                        .filter(|recorded| recorded.task == task)
-                        .map(|recorded| Found {
-                            name: notice::sender(recorded, replay.sessions.all())
-                                .map(TaskSession::name),
-                            recorded: recorded.clone(),
-                        })
+                    replay.reports.get(&id).map(|recorded| Found {
+                        name: notice::sender(recorded, replay.sessions.all())
+                            .map(TaskSession::name),
+                        recorded: recorded.clone(),
+                    })
                 });
                 if reply.send(answer).is_err() {
-                    tracing::info!("a read of {task} report {id:?} answered no one");
+                    tracing::info!("a read of report {id:?} answered no one");
                 }
             }
             Job::Owed(reply) => {

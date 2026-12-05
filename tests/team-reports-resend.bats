@@ -54,7 +54,7 @@ launched() {
 }
 
 @test "a report sent while no teamd serves is sent again under its id and recorded once when teamd starts" {
-  local requests=$BATS_TEST_TMPDIR/requests answer=$BATS_TEST_TMPDIR/answer mcp text id
+  local requests=$BATS_TEST_TMPDIR/requests answer=$BATS_TEST_TMPDIR/answer mcp text
   assert_equal "$(find "$XDG_RUNTIME_DIR" -name '*.sock')" ""
   {
     echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"bats","version":"1"}}}'
@@ -79,8 +79,4 @@ launched() {
   assert_equal "$(sed -n 2p "$answer" | jq -r .result.isError)" false
   assert_equal "$(jq -c 'select(.event == "paused") | [.cause, .reason]' "$TEAM_HOME/ledger.jsonl")" \
     '["worker","waiting on the base to settle"]'
-  id=$(jq -r 'select(.event == "paused") | .report_id' "$TEAM_HOME/ledger.jsonl")
-  assert_equal "$(ls "$TEAM_HOME/.scratch/reports/T7")" "$id.json
-$id.verdict.json"
-  assert_equal "$(jq -r .outcome "$TEAM_HOME/.scratch/reports/T7/$id.verdict.json")" recorded
 }

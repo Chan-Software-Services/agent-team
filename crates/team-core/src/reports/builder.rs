@@ -9,7 +9,7 @@ use team_model::report::{MergedBase, Pr, ReviewReady, TicketDone};
 use team_platform::{ProcessSpec, Stdio};
 
 use super::simple::{Check, Events, text_value};
-use super::{Context, Fields, Sender};
+use super::{Context, Fields, Sender, Unlogged};
 use crate::ledger::ledger_path;
 
 const CHILD_LIMIT: Duration = Duration::from_secs(60);
@@ -84,7 +84,11 @@ pub fn merged_base(sender: &Sender, merged: &MergedBase) -> Events {
     )])
 }
 
-pub fn pr(context: &Context<'_>, task: &TaskId, pr: &Pr, problems: &mut Vec<String>) -> Events {
+pub fn pr(
+    context: &Context<'_>,
+    task: &TaskId,
+    pr: &Pr,
+) -> Result<Vec<(&'static str, Fields)>, Unlogged> {
     let mut check = Check::new("pr");
     let url = check.filled("url", &pr.url);
     let parsed = pr_url(url);
@@ -101,7 +105,7 @@ pub fn pr(context: &Context<'_>, task: &TaskId, pr: &Pr, problems: &mut Vec<Stri
     }
     check.done()?;
     let Some((repo, number)) = parsed else {
-        return Err(vec![format!("the pr report's url '{url}' is no PR url")]);
+        return Err(vec![format!("the pr report's url '{url}' is no PR url")].into());
     };
     let moves = RepoMoves::embedded();
     let repo = moves.canonical_repo(repo);
@@ -110,35 +114,36 @@ pub fn pr(context: &Context<'_>, task: &TaskId, pr: &Pr, problems: &mut Vec<Stri
     let read = context
         .vcs
         .pr(&format!("{GITHUB}{repo}/pull/{number}"))
-        .map_err(|error| vec![unread(url, &error)])?;
+        .map_err(|error| unread(url, error))?;
     if !is_sha(&read.head_sha) {
         return Err(vec![format!(
             "cannot read {url} on GitHub (its head '{}' is not a sha of 7 to 40 hex digits), so the pr report logged nothing",
             read.head_sha
-        )]);
+        )]
+        .into());
     }
     if read.head_branch.is_empty() {
         return Err(vec![format!(
             "cannot read {url} on GitHub (it gives no head branch), so the pr report logged nothing"
-        )]);
+        )]
+        .into());
     }
     let renamed = (read.head_branch != task_branch(&events, &project))
         .then(|| renamed(task, &project, &read.head_branch))
         .transpose()?;
-    let mut logged: Vec<(&'static str, Fields)> =
-        carried(context, task, &events, &project, problems)
-            .into_iter()
-            .map(|ticket| {
-                (
-                    "ticket-done",
-                    fields([
-                        ("ticket", text_value(&ticket)),
-                        ("commits", Value::from(vec![read.head_sha.as_str()])),
-                        ("pr", text_value(url)),
-                    ]),
-                )
-            })
-            .collect();
+    let mut logged: Vec<(&'static str, Fields)> = carried(context, task, &events, &project)?
+        .into_iter()
+        .map(|ticket| {
+            (
+                "ticket-done",
+                fields([
+                    ("ticket", text_value(&ticket)),
+                    ("commits", Value::from(vec![read.head_sha.as_str()])),
+                    ("pr", text_value(url)),
+                ]),
+            )
+        })
+        .collect();
     logged.push((
         "pr",
         fields([
@@ -209,15 +214,15 @@ fn pr_url(url: &str) -> Option<(&str, u64)> {
     Some((repo, number.parse().ok()?))
 }
 
-fn unread(url: &str, error: &Error) -> String {
+fn unread(url: &str, error: Error) -> Unlogged {
     match error.class {
-        Class::Unavailable => format!(
-            "GitHub is out of reach ({error}), so the pr report of {url} logged nothing; report it again"
-        ),
-        Class::Refused => format!("{error}, so the pr report logged nothing"),
-        Class::Conflict | Class::Bug => {
-            format!("cannot read {url} on GitHub ({error}), so the pr report logged nothing")
+        Class::Unavailable => Unlogged::Later(error),
+        Class::Refused => {
+            Unlogged::Refused(vec![format!("{error}, so the pr report logged nothing")])
         }
+        Class::Conflict | Class::Bug => Unlogged::Refused(vec![format!(
+            "cannot read {url} on GitHub ({error}), so the pr report logged nothing"
+        )]),
     }
 }
 
@@ -355,21 +360,18 @@ fn carried(
     task: &TaskId,
     events: &[Value],
     project: &str,
-    problems: &mut Vec<String>,
-) -> Vec<String> {
-    let tickets =
-        match child(context, "team-tickets", &[task.as_str(), "--json"]).and_then(|text| {
-            serde_json::from_str::<Vec<Value>>(&text).map_err(|error| error.to_string())
-        }) {
-            Ok(tickets) => tickets,
-            Err(why) => {
-                problems.push(format!(
-                    "teamd cannot read {}'s tickets ({why}), so its PR carries no ticket",
-                    task.as_str()
-                ));
-                return Vec::new();
-            }
-        };
+) -> Result<Vec<String>, Vec<String>> {
+    let tickets = match child(context, "team-tickets", &[task.as_str(), "--json"]).and_then(
+        |text| serde_json::from_str::<Vec<Value>>(&text).map_err(|error| error.to_string()),
+    ) {
+        Ok(tickets) => tickets,
+        Err(why) => {
+            return Err(vec![format!(
+                "teamd cannot read {}'s tickets ({why}), so it cannot say which tickets the PR carries; fix them, or report blocked with this",
+                task.as_str()
+            )]);
+        }
+    };
     let mine: Vec<&Value> = tickets
         .iter()
         .filter(|ticket| ticket.get("project").and_then(Value::as_str) == Some(project))
@@ -398,7 +400,8 @@ fn carried(
         .filter(|phase| phases_left.is_none_or(|left| left.contains(phase)))
         .min_by(|one, other| jq_order(one, other))
         .unwrap_or(&Value::Null);
-    mine.iter()
+    Ok(mine
+        .iter()
         .filter(|ticket| {
             field(ticket, "phase") == phase
                 && !matches!(
@@ -410,7 +413,7 @@ fn carried(
                     .any(|number| field(ticket, "ticket").as_str() == Some(number.as_str()))
         })
         .map(|ticket| rendered(field(ticket, "ticket")))
-        .collect()
+        .collect())
 }
 
 fn has_open_box(context: &Context<'_>, ticket: &Value) -> bool {

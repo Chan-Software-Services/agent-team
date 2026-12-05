@@ -5,11 +5,11 @@ mod common;
 use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
-use team_core::reports::intake::{self, Caller, Handling, Review, reviewed};
+use team_core::reports::intake::{self, Caller, Handling, Review};
 use team_core::reports::reviewer::{Facts, sends_back, verdict};
-use team_core::reports::{Sender, events};
+use team_core::reports::{Sender, Unlogged, events};
 use team_model::ids::TaskId;
-use team_model::report::{Body, Outcome, ReviewVerdict};
+use team_model::report::{Body, ReviewVerdict};
 use team_model::session::{SessionLife, TaskSession};
 
 const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
@@ -79,13 +79,14 @@ fn body(kind: &str, fields: Value) -> Body {
 }
 
 fn logged(from: &Sender, kind: &str, fields: Value) -> Vec<Value> {
-    common::with_context(|context| events(context, &task(), from, &body(kind, fields)))
-        .unwrap()
-        .events
+    common::with_context(|context| events(context, &task(), from, &body(kind, fields))).unwrap()
 }
 
 fn refused(from: &Sender, kind: &str, fields: Value) -> Vec<String> {
-    common::with_context(|context| events(context, &task(), from, &body(kind, fields))).unwrap_err()
+    match common::with_context(|context| events(context, &task(), from, &body(kind, fields))) {
+        Err(Unlogged::Refused(problems)) => problems,
+        other => panic!("not refused: {other:?}"),
+    }
 }
 
 fn gate(pairs: Value) -> Result<Vec<Value>, Vec<String>> {
@@ -96,7 +97,10 @@ fn gate(pairs: Value) -> Result<Vec<Value>, Vec<String>> {
             &sender("coordinator", ""),
             &body("gate", json!({"pairs": pairs})),
         )
-        .map(|logged| logged.events)
+        .map_err(|unlogged| match unlogged {
+            Unlogged::Refused(problems) => problems,
+            Unlogged::Later(error) => panic!("answered later: {error}"),
+        })
     })
 }
 
@@ -406,7 +410,7 @@ fn intake_hands_a_verdict_on_with_its_launch_and_its_review_reads_pending() {
         session_id: None,
     };
     let Handling::Review(held) =
-        common::with_context(|context| intake::handle(context, &sent, &caller, &known))
+        common::with_context(|context| intake::handle(context, &sent, &caller, &known)).unwrap()
     else {
         panic!("a verdict is handed on");
     };
@@ -421,11 +425,12 @@ fn intake_hands_a_verdict_on_with_its_launch_and_its_review_reads_pending() {
         ("T7", "r1", "r0000001")
     );
     let done = verdict(&from, &facts(), &given).unwrap();
-    let written = reviewed(&task(), "r1", done.clone());
-    assert_eq!(written.outcome, Outcome::Recorded);
-    assert_eq!(written.events, done.events);
-    assert_eq!(written.pending, [done.review]);
-    assert_eq!(written.next, "team-next T7 --report r1");
+    assert_eq!(done.events.len(), 1, "{:?}", done.events);
+    assert!(!sends_back(std::slice::from_ref(&done.review)));
+    assert_eq!(
+        intake::next("T7", "r1", std::slice::from_ref(&done.review)),
+        "team-next T7 --report r1"
+    );
     let sends = verdict(
         &reviewer(),
         &facts(),
@@ -437,7 +442,7 @@ fn intake_hands_a_verdict_on_with_its_launch_and_its_review_reads_pending() {
     )
     .unwrap();
     assert_eq!(
-        reviewed(&task(), "r1", sends).next,
+        intake::next("T7", "r1", &[sends.review]),
         "team-next T7 --report r1 --sent-back <the numbers you send back, or none>"
     );
 }

@@ -4,31 +4,27 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use team_clock::{Clock, SystemClock};
-use team_core::ledger::ledger_path;
 use team_core::notice::Owed;
 use team_core::reports::Context;
 use team_core::reports::intake::{
-    self, Caller, Handling, Review, Stamp, attributed, caller, event_line, recorded, refused,
-    reviewed,
+    self, Caller, Handling, Review, Stamp, caller, event_line, refused,
 };
 use team_core::reports::reviewer::{self, Facts, Reviewed};
-use team_core::reports::store::{self, Prior};
 use team_core::sessions::{Listed, POLL_EVERY};
 use team_core::writer::{Batch, Request};
 use team_harness::listing::SessionListing;
-use team_model::contract;
 use team_model::effect::Effects;
 use team_model::error::{Class, Error, Reason};
 use team_model::ids::TaskId;
-use team_model::report::{Body, Report, ReviewVerdict, ReviewWord, Verdict, is_report_id};
+use team_model::report::{Outcome, Report, ReviewVerdict, ReviewWord, Verdict, is_report_id};
 use team_model::session::TaskSession;
-use team_platform::{Platform, ProcessSpec, Stdio};
+use team_platform::{ProcessSpec, Stdio};
 use team_vcs::vcs::Vcs;
 use teamd::schedule::Notices;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::api::{self, Shared};
-use crate::serve::{Job, SharedPlatform};
+use crate::serve::{Found, Job, SharedPlatform};
 use crate::session;
 use crate::vcs;
 
@@ -43,195 +39,43 @@ pub async fn take(shared: &Shared, pid: Option<u32>, report: Report) -> Result<V
     }
     let _judging = shared.intake.lock().await;
     let (launch, session_id, known) = launch_of(shared, pid).await?;
-    let home = shared.platform.team_home()?;
-    let platform = shared.platform.as_ref();
+    if let Some(Found { recorded, .. }) = api::recorded(shared, &report.id).await? {
+        let same = recorded.task == launch.task.as_str()
+            && recorded.session == launch.session
+            && recorded.kind == report.body.kind();
+        return if same {
+            Ok(recorded.verdict())
+        } else {
+            Err(Error::refused(Reason::ReportIdTaken(report.id)))
+        };
+    }
     let from = Caller {
         launch: &launch,
         session_id,
     };
-    let kept = attributed(&report, &from);
-    let prior = store::prior(platform, &home, &launch.task, &kept)?;
-    match prior {
-        Prior::Judged(verdict) => return Ok(verdict),
-        Prior::New => store::keep(platform, &home, &launch.task, &kept, None)?,
-        Prior::Unjudged => {}
-    }
-    settle(
-        shared,
-        &home,
-        &report,
-        &kept,
-        &from,
-        &known,
-        prior == Prior::Unjudged,
-    )
-    .await
-}
-
-pub async fn rejudge(shared: &Shared, home: &Path) {
-    for (task, id) in store::unjudged(home) {
-        if let Err(error) = rejudge_one(shared, home, &task, &id).await {
-            tracing::info!("the kept report {id} of {task} waits to be judged: {error}");
-        }
-    }
-}
-
-async fn rejudge_one(shared: &Shared, home: &Path, task: &TaskId, id: &str) -> Result<(), Error> {
-    let _judging = shared.intake.lock().await;
-    let platform = shared.platform.as_ref();
-    let report = match store::kept(platform, home, task, id) {
-        Ok(Some((report, None))) => report,
-        Ok(_) => return Ok(()),
-        Err(error) if error.class == Class::Refused => {
-            let problem = format!("the kept report does not read: {error}");
-            let verdict = refused(task.as_str(), id, vec![problem]);
-            return store::keep_verdict(platform, home, task, &verdict);
-        }
-        Err(error) => return Err(error),
-    };
-    let known = shared.snapshot.borrow().known.clone();
-    let Some(launch) = sender_of(&report, task, &known) else {
-        let problem = format!(
-            "{} is no launch of {task} teamd knows, so its kept report is not taken",
-            report.session
+    let verdict = judged(shared, &report, &from, &known).await?;
+    if verdict.outcome == Outcome::Refused {
+        tracing::info!(
+            "report {} from {} ({}) was refused: {}",
+            report.id,
+            launch.name(),
+            report.body.kind(),
+            verdict.problems.first().map_or("", String::as_str)
         );
-        let verdict = refused(task.as_str(), id, vec![problem]);
-        return store::keep_verdict(platform, home, task, &verdict);
-    };
-    let from = Caller {
-        launch: &launch,
-        session_id: report.session_id.clone(),
-    };
-    settle(shared, home, &report, &report, &from, &known, true)
-        .await
-        .map(|_| ())
-}
-
-fn sender_of(report: &Report, task: &TaskId, known: &[TaskSession]) -> Option<TaskSession> {
-    let launches: Vec<&TaskSession> = known
-        .iter()
-        .filter(|launch| launch.task == *task && launch.name() == report.session)
-        .collect();
-    let claimed = report.session_id.as_deref().unwrap_or_default();
-    launches
-        .iter()
-        .rev()
-        .find(|launch| !launch.session.is_empty() && claimed.starts_with(&launch.session))
-        .or_else(|| launches.last())
-        .map(|launch| (*launch).clone())
-}
-
-async fn settle(
-    shared: &Shared,
-    home: &Path,
-    sent: &Report,
-    kept: &Report,
-    from: &Caller<'_>,
-    known: &[TaskSession],
-    kept_before: bool,
-) -> Result<Verdict, Error> {
-    let platform = shared.platform.as_ref();
-    let logged = if kept_before {
-        logged_events(platform, home, &kept.id)?
-    } else {
-        Vec::new()
-    };
-    let verdict = if logged.is_empty() {
-        judged(shared, home, sent, from, known).await?
-    } else {
-        logged_verdict(shared, kept, from, known, logged).await?
-    };
-    store::keep(platform, home, &from.launch.task, kept, Some(&verdict))?;
+    }
     Ok(verdict)
-}
-
-fn logged_events(
-    platform: &dyn Platform,
-    home: &Path,
-    id: &str,
-) -> Result<Vec<serde_json::Value>, Error> {
-    let Some(bytes) = platform.read(&ledger_path(home))? else {
-        return Ok(Vec::new());
-    };
-    Ok(String::from_utf8_lossy(&bytes)
-        .lines()
-        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-        .filter(|line| line.get("report_id").and_then(serde_json::Value::as_str) == Some(id))
-        .map(|mut line| {
-            if let Some(fields) = line.as_object_mut() {
-                fields.remove("ts");
-                for added in contract::APPENDED_FIELDS
-                    .iter()
-                    .copied()
-                    .chain(contract::REPORT_FIELDS.iter().map(|(name, _)| *name))
-                {
-                    fields.remove(added);
-                }
-            }
-            line
-        })
-        .collect())
-}
-
-async fn logged_verdict(
-    shared: &Shared,
-    report: &Report,
-    from: &Caller<'_>,
-    known: &[TaskSession],
-    events: Vec<serde_json::Value>,
-) -> Result<Verdict, Error> {
-    let task = &from.launch.task;
-    let Body::Verdict(verdict) = &report.body else {
-        return Ok(recorded(task, &report.id, events, Vec::new()));
-    };
-    let checked = review(
-        &shared.platform,
-        &shared.code,
-        task,
-        from.launch,
-        verdict,
-        known,
-    )
-    .await?;
-    Ok(match checked {
-        Ok(done) => reviewed(
-            task,
-            &report.id,
-            Reviewed {
-                events,
-                review: done.review,
-            },
-        ),
-        Err(problems) => recorded(task, &report.id, events, problems),
-    })
 }
 
 async fn judged(
     shared: &Shared,
-    home: &Path,
     report: &Report,
     from: &Caller<'_>,
     known: &[TaskSession],
 ) -> Result<Verdict, Error> {
-    let stopped = || Error::unavailable(Reason::TeamdNotRunning(home.to_path_buf()));
-    let stamp = |id| Stamp {
-        id,
-        kind: report.body.kind(),
-        session: &from.launch.session,
-    };
-    Ok(match judge(shared, report, from, known).await? {
-        Handling::Refused(verdict) => verdict,
-        Handling::Append {
-            task,
-            id,
-            events,
-            problems,
-        } => match append(&shared.jobs, &stamp(&id), &events).await {
-            Appended::Done => recorded(&task, &id, events, problems),
-            Appended::Refused(error) => refused(task.as_str(), &id, vec![error.to_string()]),
-            Appended::Later(error) => return Err(error),
-            Appended::Stopped => return Err(stopped()),
-        },
+    let task = &from.launch.task;
+    let events = match judge(shared, report, from, known).await? {
+        Handling::Refused(verdict) => return Ok(verdict),
+        Handling::Append { events, .. } => events,
         Handling::Review(held) => {
             let Review {
                 task,
@@ -249,18 +93,37 @@ async fn judged(
             )
             .await?
             {
-                Err(problems) => refused(task.as_str(), &id, problems),
-                Ok(done) => match append(&shared.jobs, &stamp(&id), &done.events).await {
-                    Appended::Done => reviewed(&task, &id, done),
-                    Appended::Refused(error) => {
-                        refused(task.as_str(), &id, vec![error.to_string()])
-                    }
-                    Appended::Later(error) => return Err(error),
-                    Appended::Stopped => return Err(stopped()),
-                },
+                Err(problems) => return Ok(refused(task.as_str(), &id, problems)),
+                Ok(done) => done.events,
             }
         }
-    })
+    };
+    let stamp = Stamp {
+        id: &report.id,
+        kind: report.body.kind(),
+        session: &from.launch.session,
+    };
+    match append(&shared.jobs, &stamp, &events).await {
+        Appended::Done => {}
+        Appended::Refused(error) => {
+            return Ok(refused(task.as_str(), &report.id, vec![error.to_string()]));
+        }
+        Appended::Later(error) => return Err(error),
+        Appended::Stopped => {
+            return Err(Error::unavailable(Reason::TeamdNotRunning(
+                shared.identity.team_home.clone(),
+            )));
+        }
+    }
+    api::recorded(shared, &report.id)
+        .await?
+        .map(|found| found.recorded.verdict())
+        .ok_or_else(|| {
+            Error::bug(Reason::RuntimeFailed(format!(
+                "the report {} was appended, and the ledger holds none of it",
+                report.id
+            )))
+        })
 }
 
 async fn launch_of(
@@ -417,7 +280,7 @@ async fn judge(
             launch: &launch,
             session_id,
         };
-        Ok(intake::handle(&context, &report, &from, &known))
+        intake::handle(&context, &report, &from, &known)
     })
     .await
     .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))))
@@ -452,6 +315,9 @@ async fn append(
     match answer.await {
         Err(_) => Appended::Stopped,
         Ok(Err(error)) if error.class == Class::Refused => Appended::Refused(error),
+        Ok(Err(error)) if error.class == Class::Conflict => {
+            Appended::Later(Error::unavailable(error.reason))
+        }
         Ok(Err(error)) => Appended::Later(error),
         Ok(Ok(batched)) => {
             for warning in batched
@@ -471,13 +337,6 @@ pub async fn send_notices(
     mut notices: Notices,
     mut stopping: watch::Receiver<bool>,
 ) {
-    let home = match shared.platform.team_home() {
-        Ok(home) => home,
-        Err(error) => {
-            tracing::warn!("the notices to the coordinator stopped: {error}");
-            return;
-        }
-    };
     let mut poll = tokio::time::interval(POLL_EVERY);
     let mut left_out_logged = HashSet::new();
     loop {
@@ -485,7 +344,6 @@ pub async fn send_notices(
             _ = stopping.wait_for(|stop| *stop) => return,
             _ = poll.tick() => {}
         }
-        rejudge(&shared, &home).await;
         let (owed, effects) = match owed(&shared.jobs).await {
             None => {
                 tracing::warn!("the notices to the coordinator stopped: the ledger writer stopped");

@@ -1,16 +1,11 @@
 #![cfg(test)]
 
-use std::fs;
-
 use serde_json::{Value, json};
 use team_core::effects::{self, Settle};
 use team_core::notice::{self, LeftOut, Notice};
 use team_core::replay::Replay;
-use team_core::reports::intake::{recorded, refused};
 use team_model::effect::{EffectKey, Effects};
 use team_model::error::{Class, Reason};
-use team_model::ids::TaskId;
-use team_model::report::{reports_dir, verdict_path};
 
 const ID: &str = "20261202T213300Z-0a1b2c";
 const TS: &str = "2026-12-02T21:34:00Z";
@@ -160,44 +155,6 @@ fn notices_are_owed_for_the_ledger_s_records_less_those_settled_done() {
         .collect();
     assert_eq!(ids, [("T7", second), ("T7", third)]);
     assert!(owed.left_out.is_empty(), "{:?}", owed.left_out);
-}
-
-#[test]
-fn a_refused_report_owes_no_notice_whatever_its_kept_verdict_says() {
-    let root = tempfile::tempdir().unwrap();
-    let task = TaskId::new("T7").unwrap();
-    let directory = reports_dir(root.path(), &task);
-    fs::create_dir_all(&directory).unwrap();
-    fs::write(
-        verdict_path(&directory, ID),
-        serde_json::to_vec(&refused("T7", ID, vec!["no live launch".to_owned()])).unwrap(),
-    )
-    .unwrap();
-    let owed = notice::owed_in(&replayed(&[launch(SESSION, "03")]));
-    assert!(owed.notices.is_empty(), "{:?}", owed.notices);
-    assert!(owed.left_out.is_empty(), "{:?}", owed.left_out);
-}
-
-#[test]
-fn a_verdict_file_written_into_the_old_store_directory_owes_no_notice() {
-    let root = tempfile::tempdir().unwrap();
-    let task = TaskId::new("T7").unwrap();
-    let directory = reports_dir(root.path(), &task);
-    fs::create_dir_all(&directory).unwrap();
-    let forged = "20261202T213259Z-f0f0f0";
-    fs::write(
-        verdict_path(&directory, forged),
-        serde_json::to_vec(&recorded(&task, forged, Vec::new(), Vec::new())).unwrap(),
-    )
-    .unwrap();
-    let replay = replayed(&[launch(SESSION, "03"), failed(ID, SESSION)]);
-    let owed = notice::owed_in(&replay);
-    let ids: Vec<&str> = owed
-        .notices
-        .iter()
-        .map(|notice| notice.id.as_str())
-        .collect();
-    assert_eq!(ids, [ID]);
 }
 
 #[test]

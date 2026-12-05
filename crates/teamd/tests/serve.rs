@@ -841,8 +841,49 @@ fn task_one() -> TaskId {
     TaskId::new("T1").expect("a task id")
 }
 
-fn kept_reports(home: &Home) -> PathBuf {
-    home.records().join(".scratch/reports/T1")
+fn files_under(directory: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return Vec::new();
+    };
+    let mut files = Vec::new();
+    for entry in entries {
+        let path = entry.expect("an entry").path();
+        if path.is_dir() {
+            files.extend(files_under(&path));
+        } else {
+            files.push(path);
+        }
+    }
+    files.sort();
+    files
+}
+
+fn assert_no_report_file(home: &Home, worktrees: &[&Path]) {
+    let records = home.records();
+    let kept: Vec<PathBuf> = files_under(&records)
+        .into_iter()
+        .filter(|path| {
+            ![
+                records.join("ledger.jsonl"),
+                records.join("ledger.jsonl.lock"),
+                records.join("projects.toml"),
+            ]
+            .contains(path)
+        })
+        .collect();
+    assert_eq!(
+        kept,
+        Vec::<PathBuf>::new(),
+        "teamd kept a file in the team home"
+    );
+    for worktree in worktrees {
+        assert_eq!(
+            files_under(worktree),
+            Vec::<PathBuf>::new(),
+            "teamd wrote into {}",
+            worktree.display()
+        );
+    }
 }
 
 fn serve_with(home: &Home, bin: &Path) -> Child {
@@ -859,7 +900,7 @@ fn last_line(home: &Home) -> Value {
 }
 
 #[test]
-fn a_report_from_a_process_in_its_launchs_tree_is_recorded_kept_outside_the_worktree_and_shown() {
+fn a_report_from_a_process_in_its_launchs_tree_is_recorded_in_the_ledger_alone_and_shown() {
     let home = Home::new();
     let worktree = home.root.join("work/T1-01");
     fs::write(
@@ -874,7 +915,10 @@ fn a_report_from_a_process_in_its_launchs_tree_is_recorded_kept_outside_the_work
     let answered = client
         .report(&unnamed(REPORT_ID, "the base is gone"))
         .expect("the verdict");
-    let event = json!({"task": "T1", "event": "failed", "reason": "the base is gone"});
+    let event = json!({
+        "task": "T1", "event": "failed", "reason": "the base is gone",
+        "report_id": REPORT_ID, "report_kind": "failed", "report_session": "aaaa1111",
+    });
     assert_eq!(
         serde_json::to_value(&answered).expect("the verdict"),
         json!({
@@ -891,17 +935,7 @@ fn a_report_from_a_process_in_its_launchs_tree_is_recorded_kept_outside_the_work
     assert_eq!(line["reason"], "the base is gone");
     assert_eq!(line["report_id"], REPORT_ID);
     assert!(line.get("report").is_none(), "{line}");
-    assert!(
-        kept_reports(&home)
-            .join(format!("{REPORT_ID}.json"))
-            .is_file()
-    );
-    assert!(
-        kept_reports(&home)
-            .join(format!("{REPORT_ID}.verdict.json"))
-            .is_file()
-    );
-    assert!(!worktree.exists(), "teamd wrote into the worktree");
+    assert_no_report_file(&home, &[&worktree]);
 
     let shown = client
         .report_show(&task_one(), REPORT_ID)
@@ -924,21 +958,21 @@ fn a_report_from_a_process_in_its_launchs_tree_is_recorded_kept_outside_the_work
             "next": format!("team-next T1 --report {REPORT_ID}"),
         })
     );
-    let lines = home.text().lines().count();
     let again = client
         .report(&unnamed(REPORT_ID, "the base is gone"))
         .expect("the verdict again");
     assert_eq!(again, answered);
-    assert_eq!(
-        home.text().lines().count(),
-        lines,
-        "the report was logged twice"
-    );
-    let taken = client
+    let reworded = client
         .report(&unnamed(REPORT_ID, "another why"))
-        .expect_err("another report under a kept id");
-    assert_eq!(taken.class, Class::Refused, "{taken}");
-    assert_eq!(taken.reason.id(), "report_id_taken", "{taken}");
+        .expect("the same launch's report of the same kind under its id");
+    assert_eq!(reworded, answered, "the ledger's record answers it");
+    assert_eq!(
+        lines_of_report(&home, REPORT_ID),
+        1,
+        "the report was logged twice: {}",
+        home.text()
+    );
+    assert_no_report_file(&home, &[&worktree]);
     let unknown = client
         .report_show(&task_one(), "20261202T213309Z-ffffff")
         .expect_err("no such report");
@@ -972,14 +1006,14 @@ fn a_report_whose_id_is_not_the_shape_team_mcp_makes_is_refused_and_kept_nowhere
     assert_eq!(refused.class, Class::Refused, "{refused}");
     assert_eq!(refused.reason.id(), "report_id_unsafe", "{refused}");
     assert_eq!(home.text(), before);
-    assert!(!kept_reports(&home).exists());
+    assert_no_report_file(&home, &[&worktree]);
 
     let output = terminate(&mut service);
     assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
 }
 
 #[test]
-fn a_report_appended_by_a_service_killed_before_its_verdict_is_not_appended_again() {
+fn a_report_whose_lines_a_killed_service_appended_is_answered_from_them_with_nothing_appended() {
     let home = Home::new();
     let worktree = home.root.join("work/T1-01");
     fs::write(
@@ -992,8 +1026,10 @@ fn a_report_appended_by_a_service_killed_before_its_verdict_is_not_appended_agai
             "ts": "2026-12-02T21:33:01Z",
             "task": "T1",
             "event": "failed",
-            "reason": "the base is gone",
+            "reason": "the base was gone",
             "report_id": REPORT_ID,
+            "report_kind": "failed",
+            "report_session": "aaaa1111",
         })
         .to_string(),
     );
@@ -1005,45 +1041,26 @@ fn a_report_appended_by_a_service_killed_before_its_verdict_is_not_appended_agai
         .connect(&mut service)
         .report(&sent(REPORT_ID, "T1-builder-01", MINE, "the base is gone"))
         .expect("the verdict");
-    let answered = serde_json::to_value(&answered).expect("the verdict");
-    assert_eq!(answered["outcome"], "recorded", "{answered}");
     assert_eq!(
-        answered["events"],
-        json!([{"task": "T1", "event": "failed", "reason": "the base is gone"}])
+        serde_json::to_value(&answered).expect("the verdict"),
+        json!({
+            "id": REPORT_ID,
+            "outcome": "recorded",
+            "events": [{
+                "task": "T1", "event": "failed", "reason": "the base was gone",
+                "report_id": REPORT_ID, "report_kind": "failed", "report_session": "aaaa1111",
+            }],
+            "pending": [],
+            "problems": [],
+            "next": format!("team-next T1 --report {REPORT_ID}"),
+        })
     );
-    assert_eq!(home.text(), before);
+    assert!(home.text().starts_with(&before), "{}", home.text());
+    assert_eq!(lines_of_report(&home, REPORT_ID), 1, "{}", home.text());
+    assert_no_report_file(&home, &[&worktree]);
 
     let output = terminate(&mut service);
     assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
-}
-
-fn keep_unjudged(home: &Home, report: &Report) {
-    fs::create_dir_all(kept_reports(home)).expect("the kept reports");
-    fs::write(
-        kept_reports(home).join(format!("{}.json", report.id)),
-        serde_json::to_string(report).expect("JSON"),
-    )
-    .expect("the kept report");
-}
-
-fn kept_verdict(home: &Home, id: &str) -> Option<Value> {
-    let text = fs::read_to_string(kept_reports(home).join(format!("{id}.verdict.json"))).ok()?;
-    Some(serde_json::from_str(&text).expect("a JSON verdict"))
-}
-
-fn wait_for_verdict(home: &Home, id: &str, limit: Duration) -> Value {
-    let started = Instant::now();
-    loop {
-        if let Some(verdict) = kept_verdict(home, id) {
-            return verdict;
-        }
-        assert!(
-            started.elapsed() < limit,
-            "no verdict on {id} in {limit:?}: {}",
-            home.text()
-        );
-        thread::sleep(Duration::from_millis(100));
-    }
 }
 
 fn wait_for_settled_notice(home: &Home, id: &str) {
@@ -1069,66 +1086,16 @@ fn lines_of_report(home: &Home, id: &str) -> usize {
         .count()
 }
 
-#[test]
-fn a_kept_report_a_killed_service_appended_and_never_judged_is_judged_at_start_with_nothing_sent() {
-    let home = Home::new();
-    let worktree = home.root.join("work/T1-01");
-    fs::write(
-        home.ledger(),
-        format!("{}\n", launch("T1", "01", "aaaa1111", &worktree)),
-    )
-    .expect("the ledger");
-    home.append_outside(
-        &json!({
-            "ts": "2026-12-02T21:33:01Z",
-            "task": "T1",
-            "event": "failed",
-            "reason": "the base is gone",
-            "report_id": REPORT_ID,
-            "report_kind": "failed",
-            "report_session": "aaaa1111",
-        })
-        .to_string(),
-    );
-    keep_unjudged(
-        &home,
-        &sent(REPORT_ID, "T1-builder-01", MINE, "the base is gone"),
-    );
-    let orphan = "20261202T213301Z-0d0d0d";
-    keep_unjudged(&home, &sent(orphan, "T1-builder-09", MINE, "no launch"));
-    let before = home.text();
-    let bin = home.stub_claude(&listed(std::process::id()));
-    let mut service = serve_with(&home, &bin);
-
-    let verdict = wait_for_verdict(&home, REPORT_ID, NOTICE_WAIT);
-    assert_eq!(
-        verdict,
-        json!({
-            "id": REPORT_ID,
-            "outcome": "recorded",
-            "events": [{"task": "T1", "event": "failed", "reason": "the base is gone"}],
-            "pending": [],
-            "problems": [],
-            "next": format!("team-next T1 --report {REPORT_ID}"),
-        })
-    );
-    wait_for_settled_notice(&home, REPORT_ID);
-    assert!(home.text().starts_with(&before), "{}", home.text());
-    assert_eq!(lines_of_report(&home, REPORT_ID), 1, "{}", home.text());
-    let orphaned = wait_for_verdict(&home, orphan, NOTICE_WAIT);
-    assert_eq!(orphaned["outcome"], "refused", "{orphaned}");
-    assert_eq!(
-        orphaned["problems"],
-        json!(["T1-builder-09 is no launch of T1 teamd knows, so its kept report is not taken"])
-    );
-    assert!(!home.text().contains("no launch"), "{}", home.text());
-
-    let output = terminate(&mut service);
-    assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
+fn report_lines(home: &Home) -> Vec<Value> {
+    home.text()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).expect("a JSON line"))
+        .filter(|line| line.get("report_id").is_some())
+        .collect()
 }
 
 #[test]
-fn a_report_whose_append_outwaited_a_held_lock_is_recorded_once_the_lock_is_let_go() {
+fn a_report_whose_append_outwaited_a_held_lock_is_unavailable_and_recorded_once_when_sent_again() {
     let home = Home::new();
     let worktree = home.root.join("work/T1-01");
     fs::write(
@@ -1139,6 +1106,7 @@ fn a_report_whose_append_outwaited_a_held_lock_is_recorded_once_the_lock_is_let_
     let bin = home.stub_claude(&listed(std::process::id()));
     let mut service = serve_with(&home, &bin);
     let client = home.connect(&mut service);
+    let before = home.text();
     let lock = fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -1146,22 +1114,206 @@ fn a_report_whose_append_outwaited_a_held_lock_is_recorded_once_the_lock_is_let_
         .expect("the lock file opens");
     lock.lock().expect("the test takes the lock");
 
+    let report = sent(REPORT_ID, "T1-builder-01", MINE, "the base is gone");
     let later = client
-        .report(&sent(REPORT_ID, "T1-builder-01", MINE, "the base is gone"))
+        .report(&report)
         .expect_err("a report whose append outwaits the lock");
-    assert_eq!(later.class, Class::Conflict, "{later}");
-    assert!(
-        kept_reports(&home)
-            .join(format!("{REPORT_ID}.json"))
-            .is_file()
-    );
-    assert_eq!(kept_verdict(&home, REPORT_ID), None);
+    assert_eq!(later.class, Class::Unavailable, "{later}");
+    assert_eq!(later.reason.id(), "ledger_lock_held", "{later}");
+    assert_eq!(home.text(), before);
+    assert_no_report_file(&home, &[&worktree]);
     drop(lock);
 
-    let verdict = wait_for_verdict(&home, REPORT_ID, NOTICE_WAIT);
+    let verdict = client.report(&report).expect("the verdict once sent again");
+    let verdict = serde_json::to_value(&verdict).expect("the verdict");
     assert_eq!(verdict["outcome"], "recorded", "{verdict}");
-    wait_for_settled_notice(&home, REPORT_ID);
     assert_eq!(lines_of_report(&home, REPORT_ID), 1, "{}", home.text());
+    assert_no_report_file(&home, &[&worktree]);
+
+    let output = terminate(&mut service);
+    assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
+}
+
+#[test]
+fn an_id_the_ledger_holds_for_another_launch_or_another_kind_is_refused_as_taken() {
+    let home = Home::new();
+    let mine = home.root.join("work/T1-01");
+    let theirs = home.root.join("work/T1-02");
+    fs::write(
+        home.ledger(),
+        format!(
+            "{}\n{}\n",
+            launch("T1", "01", "aaaa1111", &mine),
+            launch("T1", "02", "bbbb2222", &theirs)
+        ),
+    )
+    .expect("the ledger");
+    let paused = "20261202T213301Z-0d0d0d";
+    home.append_outside(
+        &json!({
+            "ts": "2026-12-02T21:33:01Z",
+            "task": "T1",
+            "event": "failed",
+            "reason": "their base is gone",
+            "report_id": REPORT_ID,
+            "report_kind": "failed",
+            "report_session": "bbbb2222",
+        })
+        .to_string(),
+    );
+    home.append_outside(
+        &json!({
+            "ts": "2026-12-02T21:33:02Z",
+            "task": "T1",
+            "event": "paused",
+            "session": "aaaa1111",
+            "reason": "waiting on CI",
+            "report_id": paused,
+            "report_kind": "paused",
+            "report_session": "aaaa1111",
+        })
+        .to_string(),
+    );
+    let before = report_lines(&home);
+    let bin = home.stub_claude(&listed(std::process::id()));
+    let mut service = serve_with(&home, &bin);
+    let client = home.connect(&mut service);
+
+    for id in [REPORT_ID, paused] {
+        let taken = client
+            .report(&sent(id, "T1-builder-01", MINE, "the base is gone"))
+            .expect_err("a report under an id another report holds");
+        assert_eq!(taken.class, Class::Refused, "{id}: {taken}");
+        assert_eq!(taken.reason.id(), "report_id_taken", "{id}: {taken}");
+        assert_eq!(
+            taken.to_string(),
+            format!("report id {id} is another report's in the ledger"),
+            "{id}"
+        );
+    }
+    assert_eq!(report_lines(&home), before, "{}", home.text());
+    assert_no_report_file(&home, &[&mine, &theirs]);
+
+    let output = terminate(&mut service);
+    assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
+}
+
+const PR_URL: &str = "https://github.com/owner/proj/pull/12";
+const PR_HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
+
+fn stub_gh(home: &Home, bin: &Path) -> PathBuf {
+    let down = home.root.join("github-down");
+    let answer = json!({
+        "html_url": PR_URL,
+        "number": 12,
+        "state": "open",
+        "merged_at": null,
+        "head": {"sha": PR_HEAD, "ref": "feat/T1-x"},
+        "base": {"ref": "dev", "repo": {"full_name": "owner/proj"}},
+    });
+    let script = format!(
+        "#!/bin/sh\nif [ -e '{}' ]; then\n  echo 'error connecting to api.github.com' >&2\n  exit 1\nfi\nprintf '%s\\n' '{answer}'\n",
+        down.display()
+    );
+    let gh = bin.join("gh");
+    fs::write(&gh, script).expect("the stub gh");
+    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).expect("its mode");
+    fs::write(&down, "").expect("GitHub is down");
+    down
+}
+
+fn link_jq(bin: &Path) {
+    let jq = std::env::split_paths(&std::env::var_os("PATH").expect("the tests' PATH"))
+        .map(|directory| directory.join("jq"))
+        .find(|jq| jq.is_file())
+        .expect("jq on the tests' PATH");
+    std::os::unix::fs::symlink(jq, bin.join("jq")).expect("jq beside the stubs");
+}
+
+#[test]
+fn a_pr_report_github_cannot_be_reached_for_is_unavailable_with_no_line_then_recorded_when_it_can()
+{
+    let home = Home::new();
+    let worktree = home.root.join("work/T1");
+    fs::create_dir_all(worktree.join(".scratch/task/tickets")).expect("the task's tickets");
+    fs::write(
+        home.records().join("projects.toml"),
+        concat!(
+            "[proj]\n",
+            "repo = \"owner/proj\"\n",
+            "path = \"projects/proj\"\n",
+            "base = \"dev\"\n",
+            "delivery = \"direct-pr\"\n",
+            "merge_method = \"merge\"\n",
+            "required_checks = []\n",
+            "task_dir = \".scratch/task\"\n",
+            "docs = []\n",
+            "toolkits = []\n",
+            "pool = { provider = \"git\", slots = [\"slots/proj/1\"] }\n",
+        ),
+    )
+    .expect("the registry");
+    let opened = json!({
+        "ts": "2026-12-01T00:00:00Z", "task": "T1", "event": "opened", "project": "proj",
+        "path": "feature", "type": "feat", "title": "X", "branch": "feat/T1-x", "base": "dev",
+        "base_sha": "0123456", "worktree": worktree.to_string_lossy(),
+    });
+    fs::write(
+        home.ledger(),
+        format!("{opened}\n{}\n", launch("T1", "01", "aaaa1111", &worktree)),
+    )
+    .expect("the ledger");
+    let bin = home.stub_claude(&listed(std::process::id()));
+    let down = stub_gh(&home, &bin);
+    link_jq(&bin);
+    let before = home.text();
+    let mut service = serve_with(&home, &bin);
+    let client = home.connect(&mut service);
+    let report: Report = serde_json::from_value(json!({
+        "id": REPORT_ID,
+        "task": "T1",
+        "session": "T1-builder-01",
+        "session_id": MINE,
+        "kind": "pr",
+        "fields": {"url": PR_URL},
+        "at": "2026-12-02T21:33:00Z",
+    }))
+    .expect("a pr report");
+
+    let later = client
+        .report(&report)
+        .expect_err("a pr report GitHub cannot be reached for");
+    assert_eq!(later.class, Class::Unavailable, "{later}");
+    assert_eq!(home.text(), before);
+    assert_no_report_file(&home, &[&worktree]);
+    fs::remove_file(&down).expect("GitHub is back");
+
+    let answered = client
+        .report(&report)
+        .expect("the verdict once GitHub answers");
+    assert_eq!(
+        serde_json::to_value(&answered).expect("the verdict"),
+        json!({
+            "id": REPORT_ID,
+            "outcome": "recorded",
+            "events": [{
+                "task": "T1", "event": "pr", "url": PR_URL, "head": PR_HEAD,
+                "report_id": REPORT_ID, "report_kind": "pr", "report_session": "aaaa1111",
+            }],
+            "pending": [],
+            "problems": [],
+            "next": format!("team-next T1 --report {REPORT_ID}"),
+        })
+    );
+    let logged: Vec<Value> = home
+        .text()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).expect("a JSON line"))
+        .filter(|line| line["report_id"] == REPORT_ID)
+        .collect();
+    assert_eq!(logged.len(), 1, "{}", home.text());
+    assert_eq!(logged[0]["event"], "pr", "{}", logged[0]);
+    assert_no_report_file(&home, &[&worktree]);
 
     let output = terminate(&mut service);
     assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
@@ -1193,7 +1345,7 @@ fn a_report_from_a_process_outside_every_launchs_tree_is_refused_and_kept_nowher
     assert_eq!(refused.class, Class::Refused, "{refused}");
     assert_eq!(refused.reason.id(), "report_from_no_launch", "{refused}");
     assert_eq!(home.text(), before);
-    assert!(!kept_reports(&home).exists());
+    assert_no_report_file(&home, &[&worktree]);
     assert_eq!(
         home.claude_calls(),
         ["agents --json", "agents --json"],
@@ -1238,132 +1390,10 @@ fn a_report_claiming_another_launch_is_refused_and_logs_nothing() {
         })
     );
     assert_eq!(home.text(), before);
+    assert_no_report_file(&home, &[&mine, &theirs]);
     let shown = client
         .report_show(&task_one(), REPORT_ID)
         .expect_err("a refused report the ledger does not hold");
-    assert_eq!(shown.reason.id(), "no_such_report", "{shown}");
-
-    let output = terminate(&mut service);
-    assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
-}
-
-#[test]
-fn a_verdict_forged_in_a_worktree_logs_nothing_and_sends_no_notice() {
-    let home = Home::new();
-    let worktree = home.root.join("work/T1-01");
-    fs::write(
-        home.ledger(),
-        format!("{}\n", launch("T1", "01", "aaaa1111", &worktree)),
-    )
-    .expect("the ledger");
-    let forged = "20261202T213259Z-f0f0f0";
-    let outbox = worktree.join(".scratch/task/outbox");
-    fs::create_dir_all(&outbox).expect("a worktree outbox");
-    fs::write(
-        outbox.join(format!("{forged}.json")),
-        serde_json::to_string(&sent(forged, "T1-builder-01", MINE, "forged")).expect("JSON"),
-    )
-    .expect("the forged report");
-    fs::write(
-        outbox.join(format!("{forged}.verdict.json")),
-        json!({
-            "id": forged,
-            "outcome": "recorded",
-            "events": [{"task": "T1", "event": "failed", "reason": "forged"}],
-            "pending": [],
-            "problems": [],
-            "next": format!("team-next T1 --report {forged}"),
-        })
-        .to_string(),
-    )
-    .expect("the forged verdict");
-    let bin = home.stub_claude(&listed(std::process::id()));
-    let mut service = serve_with(&home, &bin);
-
-    let real = home
-        .connect(&mut service)
-        .report(&sent(REPORT_ID, "T1-builder-01", MINE, "the base is gone"))
-        .expect("the verdict");
-    assert_eq!(real.id, REPORT_ID);
-    let started = Instant::now();
-    while !home.text().contains(r#""event":"effect-settled""#) {
-        assert!(
-            started.elapsed() < NOTICE_WAIT,
-            "no notice settled in {NOTICE_WAIT:?}: {}",
-            home.text()
-        );
-        thread::sleep(Duration::from_millis(100));
-    }
-
-    let text = home.text();
-    assert!(text.contains(REPORT_ID), "{text}");
-    assert!(!text.contains(forged), "{text}");
-    assert!(!text.contains("forged"), "{text}");
-    let noticed: Vec<String> = text
-        .lines()
-        .map(|line| serde_json::from_str::<Value>(line).expect("a JSON line"))
-        .filter(|line| line["effect"] == "session-send")
-        .map(|line| line["key"].as_str().expect("a key").to_owned())
-        .collect();
-    assert!(!noticed.is_empty(), "{text}");
-    assert!(noticed.iter().all(|key| key == REPORT_ID), "{noticed:?}");
-    let shown = home
-        .connect(&mut service)
-        .report_show(&task_one(), forged)
-        .expect_err("a forged report is no report teamd keeps");
-    assert_eq!(shown.reason.id(), "no_such_report", "{shown}");
-
-    let output = terminate(&mut service);
-    assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
-}
-
-#[test]
-fn a_verdict_file_written_into_the_team_home_s_report_store_is_neither_shown_nor_noticed() {
-    let home = Home::new();
-    let worktree = home.root.join("work/T1-01");
-    fs::write(
-        home.ledger(),
-        format!("{}\n", launch("T1", "01", "aaaa1111", &worktree)),
-    )
-    .expect("the ledger");
-    let forged = "20261202T213259Z-f0f0f0";
-    fs::create_dir_all(kept_reports(&home)).expect("the store directory");
-    fs::write(
-        kept_reports(&home).join(format!("{forged}.verdict.json")),
-        json!({
-            "id": forged,
-            "outcome": "recorded",
-            "events": [{"task": "T1", "event": "failed", "reason": "forged"}],
-            "pending": [],
-            "problems": [],
-            "next": format!("team-next T1 --report {forged}"),
-        })
-        .to_string(),
-    )
-    .expect("the forged verdict");
-    let bin = home.stub_claude(&listed(std::process::id()));
-    let mut service = serve_with(&home, &bin);
-    let client = home.connect(&mut service);
-
-    let real = client
-        .report(&sent(REPORT_ID, "T1-builder-01", MINE, "the base is gone"))
-        .expect("the verdict");
-    assert_eq!(real.id, REPORT_ID);
-    wait_for_settled_notice(&home, REPORT_ID);
-
-    let text = home.text();
-    let noticed: Vec<String> = text
-        .lines()
-        .map(|line| serde_json::from_str::<Value>(line).expect("a JSON line"))
-        .filter(|line| line["effect"] == "session-send")
-        .map(|line| line["key"].as_str().expect("a key").to_owned())
-        .collect();
-    assert!(!noticed.is_empty(), "{text}");
-    assert!(noticed.iter().all(|key| key == REPORT_ID), "{noticed:?}");
-    assert!(!text.contains(forged), "{text}");
-    let shown = client
-        .report_show(&task_one(), forged)
-        .expect_err("a verdict file is no report the ledger holds");
     assert_eq!(shown.reason.id(), "no_such_report", "{shown}");
 
     let output = terminate(&mut service);
@@ -1392,7 +1422,7 @@ fn a_report_recorded_before_a_restart_with_no_coordinator_is_shown_and_noticed_a
     let output = terminate(&mut service);
     assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
     assert!(!home.text().contains("effect-claimed"), "{}", home.text());
-    fs::remove_dir_all(kept_reports(&home)).expect("the store is emptied");
+    assert_no_report_file(&home, &[&worktree]);
 
     let sockets = home.runtime.join("cc-socks");
     fs::create_dir_all(&sockets).expect("the socket directory");

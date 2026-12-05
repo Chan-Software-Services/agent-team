@@ -1,12 +1,13 @@
 use serde_json::{Map, Value};
 use team_harness::listing::SessionListing;
 use team_model::contract;
+use team_model::error::Error;
 use team_model::ids::TaskId;
 use team_model::report::{Body, Outcome, Report, ReviewVerdict, Verdict};
 use team_model::session::{SessionLife, TaskSession};
 
-use super::reviewer::{self, Reviewed};
-use super::{Context, Sender, events};
+use super::reviewer;
+use super::{Context, Sender, Unlogged, events};
 use crate::sessions::listing_is;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -15,7 +16,6 @@ pub enum Handling {
         task: TaskId,
         id: String,
         events: Vec<Value>,
-        problems: Vec<String>,
     },
     Review(Box<Review>),
     Refused(Verdict),
@@ -41,31 +41,6 @@ pub fn next(task: &str, id: &str, pending: &[Value]) -> String {
         format!("{next} --sent-back <the numbers you send back, or none>")
     } else {
         next
-    }
-}
-
-#[must_use]
-pub fn recorded(task: &TaskId, id: &str, events: Vec<Value>, problems: Vec<String>) -> Verdict {
-    Verdict {
-        id: id.to_owned(),
-        outcome: Outcome::Recorded,
-        events,
-        pending: Vec::new(),
-        problems,
-        next: next(task.as_str(), id, &[]),
-    }
-}
-
-#[must_use]
-pub fn reviewed(task: &TaskId, id: &str, reviewed: Reviewed) -> Verdict {
-    let pending = vec![reviewed.review];
-    Verdict {
-        id: id.to_owned(),
-        outcome: Outcome::Recorded,
-        events: reviewed.events,
-        next: next(task.as_str(), id, &pending),
-        pending,
-        problems: Vec::new(),
     }
 }
 
@@ -126,17 +101,21 @@ pub fn attributed(report: &Report, caller: &Caller<'_>) -> Report {
     }
 }
 
-#[must_use]
 pub fn handle(
     context: &Context<'_>,
     report: &Report,
     caller: &Caller<'_>,
     known: &[TaskSession],
-) -> Handling {
+) -> Result<Handling, Error> {
     let launch = caller.launch;
     let id = report.id.as_str();
-    let refuse =
-        |problem: String| Handling::Refused(refused(launch.task.as_str(), id, vec![problem]));
+    let refuse = |problem: String| {
+        Ok(Handling::Refused(refused(
+            launch.task.as_str(),
+            id,
+            vec![problem],
+        )))
+    };
     if !live(launch) {
         let now = known
             .iter()
@@ -179,25 +158,29 @@ pub fn handle(
         ));
     }
     if let Body::Verdict(verdict) = &report.body {
-        return Handling::Review(Box::new(Review {
+        return Ok(Handling::Review(Box::new(Review {
             task: launch.task.clone(),
             id: id.to_owned(),
             launch: launch.clone(),
             verdict: verdict.clone(),
-        }));
+        })));
     }
     let from = Sender {
         role: launch.role.clone(),
         session: launch.session.clone(),
     };
     match events(context, &launch.task, &from, &report.body) {
-        Ok(logged) => Handling::Append {
+        Ok(events) => Ok(Handling::Append {
             task: launch.task.clone(),
             id: id.to_owned(),
-            events: logged.events,
-            problems: logged.problems,
-        },
-        Err(problems) => Handling::Refused(refused(launch.task.as_str(), id, problems)),
+            events,
+        }),
+        Err(Unlogged::Refused(problems)) => Ok(Handling::Refused(refused(
+            launch.task.as_str(),
+            id,
+            problems,
+        ))),
+        Err(Unlogged::Later(error)) => Err(error),
     }
 }
 

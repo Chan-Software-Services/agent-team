@@ -3,7 +3,7 @@
 mod common;
 
 use serde_json::{Value, json};
-use team_core::reports::{Sender, events};
+use team_core::reports::{Sender, Unlogged, events};
 use team_model::ids::TaskId;
 use team_model::report::Body;
 
@@ -23,14 +23,16 @@ fn body(kind: &str, fields: Value) -> Body {
 }
 
 fn logged(sender: &Sender, kind: &str, fields: Value) -> Vec<Value> {
-    common::with_context(|context| events(context, &task(), sender, &body(kind, fields)))
-        .unwrap()
-        .events
+    common::with_context(|context| events(context, &task(), sender, &body(kind, fields))).unwrap()
 }
 
 fn refused(sender: &Sender, kind: &str, fields: Value) -> Vec<String> {
-    common::with_context(|context| events(context, &task(), sender, &body(kind, fields)))
+    match common::with_context(|context| events(context, &task(), sender, &body(kind, fields)))
         .unwrap_err()
+    {
+        Unlogged::Refused(problems) => problems,
+        Unlogged::Later(error) => panic!("answered later: {error}"),
+    }
 }
 
 fn keys(event: &Value) -> Vec<&str> {
