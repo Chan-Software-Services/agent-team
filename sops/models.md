@@ -106,6 +106,7 @@ Each category falls back through its parent, the part before its last dot, to `d
   That field wins over a line's `subagent_model`, as above, while an Agent call's own `model`, such as the one the `spec-review` skill's `--model` passes, wins over it; a change of the pin is a change of those files, never a line here.
 - Auto mode's classifier, which Claude Code chooses itself.
 - The doctor's and `team-quota`'s probes, which make no model request.
+- `team-load-check --startup`'s one turn for each role: `haiku`, named in the script, since only what Claude Code prints at its start is read; a change of it is a change of that script, never a line here.
 - Daniel's own sessions, which run on the user settings, the team home's `machine/claude/settings.json` that `team-config apply` puts on each machine; that file is also the settings' word a launch falls back to.
 
 ## Changing a line
