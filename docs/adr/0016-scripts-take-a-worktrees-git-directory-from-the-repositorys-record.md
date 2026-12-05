@@ -22,7 +22,7 @@ Planners and reviewers no longer write the shared git directory: their write set
 ## Consequences
 
 - A script runs git in a worktree with `wt_git <worktree> ...`, or another git-running command with `wt_run <worktree> ...`, never `git -C <worktree>` alone; a reader new to the code would otherwise write the plain form.
-- A path that no registered repository records as a worktree runs nothing: the runners print the reason and return 128.
+- A path that neither a registered project's repository nor the code checkout's records as a worktree runs nothing: the runners print the reason and return 128.
 - A launch, a hand-off, a slot's reuse and a close check the worktree's `.git` file with `worktree_git_refusal` and stop on its line.
 - The rule is recorded for the Vcs port of `docs/rust-core.md`, where a git operation in a worktree lives after the port.
 
