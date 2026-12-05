@@ -36,10 +36,13 @@
 # the hook's input: it walks each simple command the call runs (past its wrappers, into the strings
 # its shells, eval, su, script, env -S, flock -c, watch, parallel and find -exec run, and a shell's
 # script or a sourced file by its name), and
-# prints the first row that refuses one, in its table's order: an ops launch, the frontend toolkit's
-# capture script, an assignment or an unset of AGENT_TEAM_ROLE or AGENT_TEAM_TASK, an assignment or
-# an unset of GH_CONFIG_DIR, GH_TOKEN or GITHUB_TOKEN (the session's GitHub login), an assignment
-# of TEAM_TEAMD or TEAM_LIFECYCLE_FROM (the ledger's test seams), a team script
+# prints the first row that refuses one, in its table's order: for every session, a redirection
+# written in a shape it does not read (a <& or >& whose closing - has a word, a # or an operator
+# joined after it, or a redirection or its fd number split by a backslash-newline), an ops launch,
+# the frontend toolkit's capture script, an assignment or an unset of AGENT_TEAM_ROLE or
+# AGENT_TEAM_TASK, an assignment or an unset of GH_CONFIG_DIR, GH_TOKEN or GITHUB_TOKEN (the
+# session's GitHub login), an assignment of TEAM_TEAMD or TEAM_LIFECYCLE_FROM (the ledger's test
+# seams), a team script
 # run with its environment emptied, a lease steal, the coordinator's commands (but the assistant's
 # first --help or -h of each and its team-inbox --item <n>), the assistant's run of one of the
 # coordinator's acts (any but a first --help or -h), the assistant's GitHub write by gh or gh-axi

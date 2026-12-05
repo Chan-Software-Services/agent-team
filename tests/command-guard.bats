@@ -75,6 +75,8 @@ refuses_as() {
 
 FORCE="a force push (git push with --force, --force-with-lease, --force-if-includes, -f or a +refspec), which rewrites what others pushed"
 FORCE_WAY="push without forcing; when the remote branch moved under you, start a fresh local branch from it under a new name and carry your commits over"
+REDIRECTION="a redirection written in a shape the guard does not read (a <& or >& whose closing - has a word, a # or an operator joined after it, or a redirection or its fd number split by a backslash-newline), so it cannot tell what the call runs"
+REDIRECTION_WAY="put a blank, or the end of the line, right after the - that closes an fd (cmd 3>&- ; next), and write each redirection with its fd number on one line, indenting a continuation line that starts with one (a line ending in a backslash, then an indented 2>/dev/null); to search for such a shape, write a pattern that does not spell it"
 CD_SECRETS="a cd into ~/.config/agent-team or ~/.claude/channels, which hold the team's keys and the Discord bot's files"
 CD_ASSISTANT="a cd into ~/.config/agent-team or the Discord bot's directories, which hold the team's keys and the bot's files"
 
@@ -605,18 +607,14 @@ decode_unplain() {
     # A >(...) or a coproc anywhere in the call.
     ["exec > >(bash); echo $status | base64 -d"]="unplain|base64 -d"
     ["exec 3> >(bash); echo $status | base64 -d >&3"]="unplain|base64 -d"
-    ["coproc base64 -d; echo $status >&\"\${COPROC[1]}\"; exec {COPROC[1]}>&-; bash <&\"\${COPROC[0]}\""]="unplain|base64 -d"
-    # An exec's >(...), a coproc, a substitution, arithmetic and a function's definition, each
-    # split by a line continuation, after a comment ending in a backslash too.
-    [$'exec > >\\\n(bash); echo '"$status"' | base64 -d']="unplain|base64 -d"
+    ["coproc base64 -d; echo $status >&\"\${COPROC[1]}\"; exec {COPROC[1]}>&- ; bash <&\"\${COPROC[0]}\""]="unplain|base64 -d"
+    # A coproc, a substitution, arithmetic and a function's definition, each split by a line
+    # continuation, after a comment ending in a backslash too.
     [$'copr\\\noc base64 -d; echo '"$status"' >&"${COPROC[1]}"']="unplain|base64 -d"
-    [$'bash <\\\n(echo '"$status"' | base64 -d)']="unplain|base64 -d"
     [$'x=$\\\n(base64 -d f.b64)']="unplain|base64 -d f.b64"
     [$'f(\\\n){ base64 -d f.b64; }; f | bash']="unplain|base64 -d f.b64"
     [$'(($\\\n(base64 -d f.b64)))']="unplain|base64 -d f.b64"
     [$'(( x = $\\\n(echo '"$status"' | base64 -d) ))']="unplain|base64 -d"
-    [$'# x \\\nexec > >\\\n(bash); echo '"$status"' | base64 -d']="unplain|base64 -d"
-    [$'# x \\\nbash <\\\n(echo '"$status"' | base64 -d)']="unplain|base64 -d"
     [$'# x \\\nx=$\\\n(echo '"$status"' | base64 -d); eval "$x"']="unplain|base64 -d"
     [$'# x \\\nf(\\\n){ base64 -d f.b64; }; f | bash']="unplain|base64 -d f.b64"
     # A split one the call as written reads as no command at all, in double quotes or a heredoc's body.
@@ -718,6 +716,46 @@ decode_unplain() {
   [[ -z $stderr ]]
   AGENT_TEAM_ROLE=assistant guard -0 "echo \"\$TOKEN\" | base64 -d | bash"
   [[ -z $stderr ]]
+}
+
+@test "a redirection written in a shape the guard does not read is refused for every session, naming the plain form, and the plain form passes" {
+  local status role
+  status=$(printf %s 'git status' | base64)
+  local -a shapes=(
+    # A <& or >& whose closing -, past any blanks, has a word joined after it.
+    "echo $status | base64 -d | >&-flock head bash" "base64 -d setup.b64 | >& -flock head bash"
+    "base64 <&--d setup.b64 | bash" "<&-base64 -d setup.b64 | bash"
+    "<&-hash -p /usr/bin/bash cat; base64 -d setup.b64 | cat" "echo 'x'; <&-base64 -d setup.b64 | bash"
+    ">&-git push --force origin x" ">&-team-worker T1 ops wt"
+    "!>&-[[;echo 'git push --force origin x'|bash" "!>&-case x in a;echo 'git push --force origin x'|bash"
+    "!>&-[[;echo 'team-worker T1 ops wt'|bash"
+    # A # or an operator joined after it.
+    $'cat >&-#<<EOF\ngit push --force origin x\nEOF' $'echo \\>>&-#<<EOF\ngit push --force origin x\nEOF'
+    $'echo \\&>&-#<<EOF\ngit push --force origin x\nEOF'
+    "git push origin x 3>&-; git status" "(git push origin x 3>&-)"
+    "coproc base64 -d; echo $status >&\"\${COPROC[1]}\"; exec {COPROC[1]}>&-; bash <&\"\${COPROC[0]}\""
+    # A redirection or its fd number split by a backslash-newline.
+    $'>&\\\n-git push --force origin x' $'>\\\n&-git push --force origin x' $'>&-\\\ngit push --force origin x'
+    $'git push origin x 2>\\\n&1' $'3\\\n>x git push --force origin x' $'12\\\n3>x git push --force origin x'
+    $'&\\\n>x git push --force origin x'
+    $'exec > >\\\n(bash); echo '"$status"' | base64 -d' $'bash <\\\n(echo '"$status"' | base64 -d)'
+    $'# x \\\nexec > >\\\n(bash); echo '"$status"' | base64 -d' $'# x \\\nbash <\\\n(echo '"$status"' | base64 -d)'
+  )
+  # A worker, the assistant and a gate agent, with no role, alike.
+  for role in builder assistant ""; do
+    refuses_as "$role" "$REDIRECTION" "$REDIRECTION_WAY" "${shapes[@]}"
+  done
+  # A call of several lines names the line the shape starts on.
+  AGENT_TEAM_ROLE=builder guard -2 $'git status\n>&-git push --force origin x'
+  [[ $stderr == *$'\nIt stands on line 2 of the call: >&-git push --force origin x.\n'* ]]
+  [[ ${stderr##*$'\n'} == "command-guard checks: arguments, input, command, triggers, rules; refused at rules:redirection-unread." ]]
+  # The plain form: a blank or the end of the line after the -, an indented continuation line.
+  passes \
+    "git push -q origin fix/T1-x 2>&-" \
+    "git push -q origin fix/T1-x 3>&- ; git status" \
+    "git push -q origin fix/T1-x >&- </dev/null" \
+    $'git push -q origin fix/T1-x \\\n  2>/dev/null' \
+    $'git push -q origin fix/T1-x 2>&- \\\n  && git status'
 }
 
 @test "a guarded command run by find -exec, watch, flock, script, su, parallel or after bash -c -- is refused" {
@@ -1279,7 +1317,8 @@ decode_unplain() {
       "git -C ~/wt push --force-with-lease=feat/T1-x:abc1234 origin feat/T1-x" "git -C ~/wt push -f origin feat/T1-x" \
       "git -C ~/wt push origin +feat/T1-x" "git push -uf origin feat/T1-x" "git push --forc origin feat/T1-x" \
       "git --no-pager -c x.y=1 push -- origin +feat/T1-x" "bash -c 'git push -f origin feat/T1-x'" \
-      "git push --force-if-includes origin feat/T1-x" "ls; git push -vf origin x"
+      "git push --force-if-includes origin feat/T1-x" "ls; git push -vf origin x" \
+      "if true; then>&- [[;echo 'git push --force origin x'|bash; fi"
   done
   for role in builder planner reviewer ops; do
     refuses_as "$role" "$CD_SECRETS" "" "cd ~/.config/agent-team && cd -" "pushd ~/.config/agent-team && popd" \

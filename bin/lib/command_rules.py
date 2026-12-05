@@ -19,33 +19,52 @@ and flock with its file, their options and env's assignments, into the substitut
 arithmetic, and into the strings a shell's -c, eval, trap's action, su's and script's -c, env -S,
 flock -c, watch and parallel, and find -exec run, a shell's script file and what source or .
 reads among them, by its name.
-For each row of the table in order, the first refusal ends the walk: a call row (decode-unread
-alone) is asked once for the whole call, given its context, even when the walk yields no command,
-and any other row once for each command in the walk's order. It prints one JSON line, {"rule":
-<id>, "reason": <text>, "allowed": <text or null>, "where": <text or null>}, the reason being the
-text command-guard puts after "Blocked by command-guard: ", and the allowed way the row's, or one
-a delete row's refusal names of its own (a relative path read from a cd's directory) or
-team-home-write's for a git push it cannot read plainly, null for every row but force-push,
-docker-run, team-home-git, team-home-write, decode-unread, env-unread and the kill and delete
-rows; where, for a call of more than one line, "It stands on line <n> of the call: <the line>",
-for a call row the line it names of its own, for any other the first line whose own walk runs the
-refused command, else the first holding each of its words (one outside a heredoc's body first),
-and, after a heredoc's closing line, "; the heredoc opened on line <n> (<its operator and
+For each row of the table in order, the first refusal ends the walk: a call row (redirection-unread
+and decode-unread) is asked once for the whole call, given its context, even when the walk yields no
+command, and any other row once for each command in the walk's order. It prints one JSON line,
+{"rule": <id>, "reason": <text>, "allowed": <text or null>, "where": <text or null>}, the reason
+being the text command-guard puts after "Blocked by command-guard: ", and the allowed way the row's,
+or one a delete row's refusal names of its own (a relative path read from a cd's directory) or
+team-home-write's for a git push it cannot read plainly, null for every row but redirection-unread,
+force-push, docker-run, team-home-git, team-home-write, decode-unread, env-unread and the kill and
+delete rows; where, for a call of more than one line, "It stands on line <n> of the call: <the
+line>", for a call row the line it names of its own, for any other the first line whose own walk
+runs the refused command, else the first holding each of its words (one outside a heredoc's body
+first), and, after a heredoc's closing line, "; the heredoc opened on line <n> (<its operator and
 marker>) ended at line <n>, so Bash runs the lines after it as commands", with ", and line <n> is
-<marker> again: that heredoc may have ended earlier than you meant" when a later line is its
-closing line again, ending in a full stop; null for a call of one line, or when no line of it
-holds the refused command or a call row names none. It prints nothing when no row refuses, and
-exits 0 either way. Any error of its own exits 1 with one line on stderr, "command_rules.py:
-<ErrorType>: <message>", or "<row id>: <ErrorType>: <message>" when a row raised, so the hook
-refuses: a guard that cannot decide refuses. A RecursionError's message names Python's recursion
-limit, which its own does not: "RecursionError: a reading nested deeper than Python's recursion
-limit of <n> frames".
+<marker> again: that heredoc may have ended earlier than you meant" when a later line is its closing
+line again, ending in a full stop; null for a call of one line, or when no line of it holds the
+refused command or a call row names none. It prints nothing when no row refuses, and exits 0 either
+way. Any error of its own exits 1 with one line on stderr, "command_rules.py: <ErrorType>:
+<message>", or "<row id>: <ErrorType>: <message>" when a row raised, so the hook refuses: a guard
+that cannot decide refuses. A RecursionError's message names Python's recursion limit, which its own
+does not: "RecursionError: a reading nested deeper than Python's recursion limit of <n> frames".
 
 A command's name is its first word's basename, its quotes removed, so a path or a quoted name is
 the name; and as a reading of where a command starts took it, a word past a wrapper's options
 (and flock's file) that the walk took as an option's value may be the name too, the words after
 it its arguments; a word holding a blank never is.
 The rows, in order:
+  redirection-unread, first, for every session, a call row: a <& or >& whose closing -, past any
+    blanks, has anything but a blank, a newline or the end of the call right after it (a word, a #
+    or an operator: >&-git, >&-#, >&-;), or a backslash-newline right after a < or a >, or after a
+    <& or >& and its blanks, or right before a < or a > with only digits between (a redirection or
+    its fd number split by one) (REDIRECTION_JOINED, REDIRECTION_SPLIT). Bash returns that - as a
+    token of its own and drops a backslash-newline before it lexes, and the walk's reader, which
+    every row below reads, does not read either shape as Bash does; so the guard refuses the shape
+    rather than read more of the shell's spelling (ADR 0013). Its plain form passes: a blank or the
+    end of the line right after the - (cmd 3>&- ; next), and each redirection written on one line
+    with its fd number, a continuation line that starts with one indented. It reads the call's text
+    as written, quotes and heredoc bodies too, so a mention of such a shape (a search pattern, a
+    commit message) is refused too; and it sees only a call the hook's trigger words send to Python,
+    which is enough, since each guarded thing's call holds a trigger word that names it. Its where
+    names the line the shape starts on. Reason, as it prints: "a redirection written in a shape the
+    guard does not read (a <& or >& whose closing - has a word, a # or an operator joined after it,
+    or a redirection or its fd number split by a backslash-newline), so it cannot tell what the call
+    runs". Its allowed way: "put a blank, or the end of the line, right after the - that closes an
+    fd (cmd 3>&- ; next), and write each redirection with its fd number on one line, indenting a
+    continuation line that starts with one (a line ending in a backslash, then an indented
+    2>/dev/null); to search for such a shape, write a pattern that does not spell it".
   ops-launch: team-worker or team-load-check with ops among its words before team-worker's --, or
     a word ending in =ops (--role=ops). Reason: an ops session is the coordinator's to launch, on
     Daniel's request.
@@ -285,9 +304,9 @@ process table or a file for it (team-home-write ~/.config/agent-team/home and ea
 resolved, only for a call by any session but the assistant that runs one of its git commands), so
 a call with no git, kill or delete in it reads neither.
 A row reads every command the walk yields, a shell's script file and a sourced one among them (a
-file named team-worker that bash runs is team-worker), but for the upload and delete rows, which
-read no file's name as curl or rm, and decode-unread, which reads a plain call by its segments'
-own words and by its walk.
+file named team-worker that bash runs is team-worker), but for redirection-unread, which reads the
+call's text alone, the upload and delete rows, which read no file's name as curl or rm, and
+decode-unread, which reads a plain call by its segments' own words and by its walk.
 Contract: the kill and delete rows refuse the forms an agent writes when it means no harm, each
 form tests/command-guard-kill.bats and tests/command-guard-delete.bats hold, plainly spelled, run
 directly or through the walk's wrappers and strings (bash -c, eval, a heredoc or here-string a
@@ -1271,6 +1290,29 @@ def _docker_run(command, context):
     return False
 
 
+# A <& or >& whose closing -, past any blanks, is followed at once by anything but a blank,
+# a newline or the end of the call.
+REDIRECTION_JOINED = re.compile(r"[<>]&[ \t]*-(?![ \t\n]|\Z)")
+# A backslash-newline right after a < or >, or a <& or >& and its blanks, or right before a <
+# or > with only digits between.
+REDIRECTION_SPLIT = re.compile(r"[<>]&?[ \t]*\\\n|\\\n[0-9]*[<>]")
+
+
+def _redirection_unread(context):
+    """For every session, a call row: the first match, in text order, of REDIRECTION_JOINED or
+    REDIRECTION_SPLIT in the call's text as written, which the walk's reader does not read as Bash
+    does, so no row could judge what the call runs; (REDIRECTION_REASON, the line the match starts
+    on) or None. It reads nothing else: no walk, quote or heredoc."""
+    if context is None:
+        return None
+    text = context.text
+    matches = [match for match in (REDIRECTION_JOINED.search(text), REDIRECTION_SPLIT.search(text)) if match]
+    if not matches:
+        return None
+    first = min(matches, key=lambda match: match.start())
+    return REDIRECTION_REASON, where_at(_line_number(text, first.start()), text)
+
+
 # The commands a decoder's output may be piped into: they read it and print, run nothing of it.
 # No pager is one: less runs the program a LESSOPEN names, which a call may spell any way.
 PLAIN_READERS = frozenset(
@@ -1585,6 +1627,17 @@ DOCKER_WAY = (
     "start the worktree's stack with ~/agent-team/bin/team-stack up, or run the project's own script for a one-off"
     " server (Conventioner's scripts/real-mongo-test.sh)"
 )
+REDIRECTION_REASON = (
+    "a redirection written in a shape the guard does not read (a <& or >& whose closing - has a word, a # or an"
+    " operator joined after it, or a redirection or its fd number split by a backslash-newline), so it cannot tell"
+    " what the call runs"
+)
+REDIRECTION_WAY = (
+    "put a blank, or the end of the line, right after the - that closes an fd (cmd 3>&- ; next), and write each"
+    " redirection with its fd number on one line, indenting a continuation line that starts with one (a line ending"
+    " in a backslash, then an indented 2>/dev/null); to search for such a shape, write a pattern that does not spell"
+    " it"
+)
 DECODE_INTO = (
     "a base64 decoder piped into what is no plain reader ({} into {}): the guard does not read the decoded text, so"
     " it cannot judge what that runs"
@@ -1625,6 +1678,9 @@ LOGIN_REASON = "a session's GitHub login is its settings' ({})"
 SEAM_REASON = "the ledger's test seams are the tests' and CI's, never a session's ({})"
 
 ROWS = (
+    # First, for every call: every row below reads the walk, whose reader does not read these
+    # shapes as Bash does.
+    Row("redirection-unread", _redirection_unread, REDIRECTION_REASON, REDIRECTION_WAY, call=True),
     Row(
         "ops-launch",
         _named({"team-worker", "team-load-check"}, _ops),
