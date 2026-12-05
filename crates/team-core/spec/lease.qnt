@@ -18,7 +18,7 @@
  *
  * Effects are what a machine changes that the team sees: a lease write other than a take (renew,
  * release, anchor), a push of its ledger, and an append to its ledger (teamd's, which it refuses
- * only while the machine is fenced). A take is not an effect: it is how a machine comes to act.
+ * while the machine is fenced). A take is not an effect: it is how a machine comes to act.
  *
  * Every action of step is named, as quint-connect needs, and tests/lease-spec checks the seven
  * invariants at the end with Apalache, bounded at 6 steps.
@@ -278,7 +278,7 @@ module lease {
     }
   }
 
-  /// teamd appends a line to m's ledger while the team runs on m, refusing only while m is fenced.
+  /// teamd appends a line to m's ledger while the team runs on m, refusing while m is fenced.
   /// It reaches no origin, so it runs offline too.
   action appendLine = {
     nondet m = MACHINES.oneOf()

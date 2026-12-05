@@ -145,7 +145,7 @@ enum LeaseCommand {
     Renew,
     #[command(
         about = "Release the lease this machine holds",
-        after_long_help = "Writes state released through teamd, with the anchor at --commit when given.\nA released lease is left as it is, exiting 0.\nAn assistant session is refused.\nExits 75 when no teamd serves the team home or GitHub is unreachable."
+        after_long_help = "Writes state released through teamd, with the anchor at --commit when given.\nA released lease is left as it is, exiting 0, unless this machine's record shows it held the lease and lost it, when teamd fences it and this exits 1.\nAn assistant session is refused.\nExits 75 when no teamd serves the team home or GitHub is unreachable."
     )]
     Release {
         #[arg(
