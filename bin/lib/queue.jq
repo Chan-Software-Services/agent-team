@@ -2,9 +2,9 @@
 # after: condition is met, how the items rank, the problems team-queue index --check names, the text
 # of the index, the judging of team-queue set's table, of team-queue take and of team-queue tidy's
 # links and moves, whether the level has room for one more task, team-queue list's object and
-# findings, each waits: line's age and team-queue waits' count; and the names of a task's
+# findings, each waits: line's age and team-queue waits' count; the names of a task's
 # review-notes items and an item's front matter read from its lines, which team-next's merge line
-# shares with team-queue notes.
+# shares with team-queue notes; and the review-notes items team-open --queued takes with one.
 # Used by team-queue over the ledger's lines (jq -nR), with the items' cards (team-queue's one awk
 # pass: {file, title, keys, problems}), the registry's project names, the items that left the
 # queue, the queued files the tasks' plans cite, today's UTC date, the time now, for list
@@ -52,6 +52,16 @@ def queue_notes_name($project; $task; $k):
 def queue_notes_items($project; $task):
   (queue_notes_name($project; $task; 1) | rtrimstr(".md")) as $stem
   | map(select(startswith($stem) and endswith(".md"))) | sort_by([length, .]);
+
+# Of team-queue list's object, the other review-notes items team-open --queued takes with <file>,
+# so one task builds a project's notes: when <file> is a ready review-notes item (a name ending
+# -review-notes.md or -review-notes-<k>.md, as queue_notes_name names one), each other ready one
+# of its project, in rank order; else none.
+def queue_notes_with($file):
+  def notes: .file | test("-review-notes(-[0-9]+)?\\.md$");
+  .ready
+  | first(.[] | select(.file == $file and notes)) as $item
+  | .[] | select(.file != $file and notes and .project == $item.project);
 
 # Whether a string is a real YYYY-MM-DD date.
 def queue_date: test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$") and ((try (strptime("%Y-%m-%d") | mktime | strftime("%Y-%m-%d")) catch null) == .);
@@ -563,9 +573,9 @@ def queue_take($task; $files; $part; $cards; $events; $items):
 # ($items, queue_items') and the files that left the queue ($left, [{task, file}]), items_over being
 # queue_items over its input [<cards>, <left>]: {links, moves, index, same}. links are each item
 # that is not opened, that no other item takes, that waits on nothing (no waits:, every after:
-# met, since a plan cites a waiting item for what lands before it or after it), whose front matter
-# take can rewrite and that exactly one open task may take by its plan's citing (queue_items'
-# citing), linked to that task, {file, task, front} in name order; moves, judged once the links are written, are each finished item,
+# met), whose front matter take can rewrite and that exactly one open task may take by its plan's
+# citing (queue_items' citing), linked to that task, {file, task, front} in name order; moves,
+# judged once the links are written, are each finished item,
 # {file, task, why: "T<n> merged" or "T<n> closed"}, followed by each file it takes that is queued,
 # not finished itself, opened by no task and taken by no item that stays nor by an earlier one
 # leaving, {file, task, why: "<taker> takes it"}; index is the index's text once the links and moves

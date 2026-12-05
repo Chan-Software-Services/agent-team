@@ -164,10 +164,10 @@
 #                     fenced or offline, since a pr condition asks GitHub.
 #              queue  On the holder, after the current step, so the sweep the coordinator step runs
 #                     reads a tidy queue: team-queue tidy, which links each queued item an open
-#                     task's plan cites to that task, moves each item whose task merged whole or
-#                     closed (a feature, bug or small task's close once it merged whole) into
-#                     tasks/T<n>/queued/ with the files it takes, and rewrites the
-#                     queue's index, in one commit (bin/team-queue's header says how). Each line it
+#                     task's plan names on a From the queue: line to that task, moves each item
+#                     whose task merged whole or closed (a feature, bug or small task's close once
+#                     it merged whole) into tasks/T<n>/queued/ with the files it takes, and rewrites
+#                     the queue's index, in one commit (bin/team-queue's header says how). Each line it
 #                     prints is logged ("queue: moved node-pin.md to tasks/T5/queued/: T5 merged"),
 #                     and it logs nothing when nothing changed. It is stopped after 60 s, killed 10
 #                     s later ("queue: failed: timed out after 60 s"), and a tidy that fails (a

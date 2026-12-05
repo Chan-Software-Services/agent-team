@@ -434,16 +434,10 @@ tasks/queued/b-closed.md: T6 closed at 2026-01-02T03:04:05Z but it is still queu
   # Waiting items, which tidy never links, so neither plan could take them.
   ready g-waits.md 2 S "g" "waits: Daniel's word"
   ready h-after.md 2 S "h" "after: T5 merged"
-  plan_md T5 "# T5 plan
-
-Builds \`~/agent-team-records/tasks/queued/a-shared.md\`, tasks/queued/b-from.md, tasks/queued/c-taken.md,
-tasks/queued/e-closed.md and tasks/queued/f-other.md, before tasks/queued/g-waits.md and tasks/queued/h-after.md."
-  plan_md T6 "# T6 plan
-
-Builds tasks/queued/a-shared.md and tasks/queued/b-from.md and tasks/queued/c-taken.md, and cites
-tasks/queued/g-waits.md and tasks/queued/h-after.md."
-  plan_md T7 "Cites tasks/queued/e-closed.md."
-  plan_md T8 "Cites tasks/queued/f-other.md and tasks/queued/a-shared.md."
+  plan_md T5 "$(queued_line a-shared.md b-from.md c-taken.md e-closed.md f-other.md g-waits.md h-after.md)"
+  plan_md T6 "$(queued_line a-shared.md b-from.md c-taken.md g-waits.md h-after.md)"
+  plan_md T7 "$(queued_line e-closed.md)"
+  plan_md T8 "$(queued_line f-other.md a-shared.md)"
   run_bin -0 team-queue index
   run_bin -1 team-queue index --check
   assert_equal "$output" "tasks/queued/a-shared.md: cited by T5's and T6's plans: link it to one with team-queue take and give the other --part"

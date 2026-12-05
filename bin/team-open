@@ -57,8 +57,11 @@
 # valid one is refused, naming the form with every argument), and the title the item's, else its
 # summary; given, every argument is taken as given. Once the task is open, the plan gets the line
 # "From the queue: `tasks/queued/<file>`: <summary>" below its "## Why" comment, and team-queue take
-# T<n> <file> links the item; a take that fails is one line on stderr naming the command to run, and
-# the open still succeeds, since the heartbeat's queue step links an item a plan cites.
+# T<n> <file> links the item; a review-notes item (a name ending -review-notes.md or
+# -review-notes-<k>.md) brings every other ready review-notes item of its project with it, each with
+# its own such line and all in that one take, so one task builds a project's notes. A take that
+# fails is one line on stderr naming the command to run, and the open still succeeds, since the
+# heartbeat's queue step links each item from its line.
 # The path topic opens a topic task, on Daniel's word alone, and only with --daniel and --channel,
 # which go with no other path (a usage error), nor --queued ("a topic opens on Daniel's word alone,
 # with team-topic open"). Before anything is taken, each refused, exit 1, naming the message and
@@ -291,7 +294,8 @@ elif [[ -n $daniel || -n $channel ]]; then
   usage_error "--daniel and --channel go only with the path topic: $topic_usage"
 fi
 # A queued item: read through team-queue list before anything is taken, and refused unless it is
-# ready; the short form's arguments are derived from it.
+# ready; the short form's arguments are derived from it. The same read picks the items that come
+# with it.
 if [[ -n $queued_given ]]; then
   queue_err=$(team_mktemp)
   queue=$(TEAM_HOME=$TEAM_HOME "$bin/team-queue" list --json </dev/null 2>"$queue_err") || {
@@ -303,13 +307,17 @@ if [[ -n $queued_given ]]; then
   is_queued=false
   [[ ! $queued_file =~ ^[A-Za-z0-9][A-Za-z0-9._-]*\.md$ || $queued_file == index.md ||
     ! -f $TEAM_HOME/tasks/queued/$queued_file ]] || is_queued=true
-  # ready, the project, size, title and summary, or refuse and why, each ending in a NUL.
-  mapfile -d '' -t item < <(jq -j --arg f "$queued_file" --argjson queued "$is_queued" '
+  # ready, the project, size, title and summary, then the file and summary of each item that comes
+  # with it; or refuse and why; each ending in a NUL.
+  mapfile -d '' -t item < <(jq -j -L "$TEAM_LIB" --arg f "$queued_file" --argjson queued "$is_queued" '
+    include "queue"; include "ledger";
     (first(.ready[] | select(.file == $f)) // null) as $ready
     | (first(.waiting[] | select(.file == $f)) // null) as $waiting
     | (first(.opened[] | select(.file == $f)) // null) as $opened
     | (first(.unranked[] | select(.file == $f)) // null) as $unranked
-    | if $ready != null then ["ready", $ready.project, $ready.size, $ready.title, ($ready.summary // "")]
+    | if $ready != null then
+        ["ready", $ready.project, $ready.size, $ready.title, ($ready.summary // "")]
+        + [queue_notes_with($f) | .file, (.summary // "")]
       elif $waiting != null then
         ["refuse", "\($f) waits for \([$waiting.waits // empty] + [$waiting.after[] | select(.met | not) | .condition] | join(", ")); open it without --queued and link it with team-queue take when that is meant"]
       elif $opened != null then ["refuse", "\($f) is opened by \($opened.opened), which builds it"]
@@ -323,6 +331,11 @@ if [[ -n $queued_given ]]; then
   [[ ${item[0]:-} == ready || ${item[0]:-} == refuse ]] || die "cannot read $queued_file from team-queue list"
   [[ ${item[0]} == ready ]] || die "${item[1]}"
   item_project=${item[1]} item_size=${item[2]} item_title=${item[3]} item_summary=${item[4]}
+  # The items the task is built from, the opened one first, and their summaries.
+  queued_files=("$queued_file") queued_summaries=("$item_summary")
+  for ((i = 5; i < ${#item[@]}; i += 2)); do
+    queued_files+=("${item[i]}") queued_summaries+=("${item[i + 1]}")
+  done
   if [[ -z $project ]]; then
     project=$item_project
     if [[ $item_size == S ]]; then path=small type=fix; else path=feature type=feat; fi
@@ -588,31 +601,38 @@ on_exit() {
 }
 team_exit_trap on_exit
 
-# Once the task is open, say in its plan that it is built from the queued item, a line below the
-# "## Why" comment (after the comment's end, else before the next heading, else at the end, and
-# never twice), and link the item with team-queue take; a take that fails is one line on stderr
-# naming the command, never a failure of the open, since the heartbeat's queue step links an item
-# a plan cites: link_queued
+# Once the task is open, say in its plan that it is built from each queued item, a line each below
+# the "## Why" comment (after the comment's end, else before the next heading, else at the end, and
+# never one twice), and link them with one team-queue take; a take that fails is one line on stderr
+# naming the command, never a failure of the open, since the heartbeat's queue step links each item
+# from its line: link_queued
 link_queued() {
-  local line="From the queue: \`tasks/queued/$queued_file\`: $item_summary" out rc=0
-  if ! grep -qxF -- "$line" "$plan"; then
-    if awk -v line="$line" '
-      !done && why && /^## / { print line; print ""; done = 1 }
+  local lines='' line i out rc=0 take items='the item'
+  ((${#queued_files[@]} == 1)) || items='the items'
+  for i in "${!queued_files[@]}"; do
+    line="From the queue: \`tasks/queued/${queued_files[i]}\`: ${queued_summaries[i]}"
+    grep -qxF -- "$line" "$plan" || lines+=${lines:+$'\n\n'}$line
+  done
+  if [[ -n $lines ]]; then
+    # By the environment, since awk -v reads a summary's backslashes as escapes.
+    if lines=$lines awk '
+      !done && why && /^## / { print ENVIRON["lines"]; print ""; done = 1 }
       { print }
       !done && /^## Why$/ { why = 1; next }
-      !done && why && /-->[[:space:]]*$/ { print ""; print line; done = 1 }
-      END { if (!done) { print ""; print line } }' "$plan" >"$plan.$$"; then
+      !done && why && /-->[[:space:]]*$/ { print ""; print ENVIRON["lines"]; done = 1 }
+      END { if (!done) { print ""; print ENVIRON["lines"] } }' "$plan" >"$plan.$$"; then
       mv -f "$plan.$$" "$plan"
     else
       rm -f "$plan.$$"
-      echo "team-open: cannot write the queue's line into $plan" >&2
+      echo "team-open: cannot write the queue's lines into $plan" >&2
     fi
   fi
-  out=$(TEAM_HOME=$TEAM_HOME "$bin/team-queue" take "$task" "$queued_file" </dev/null 2>&1) || rc=$?
+  take="team-queue take $task ${queued_files[*]}"
+  out=$(TEAM_HOME=$TEAM_HOME "$bin/team-queue" take "$task" "${queued_files[@]}" </dev/null 2>&1) || rc=$?
   if ((rc == 0)); then
     [[ -z $out ]] || printf 'team-open: %s\n' "${out//$'\n'/$'\n'team-open: }" >&2
   else
-    echo "team-open: team-queue take $task $queued_file failed ($(grep -m1 . <<<"$out" || echo "no reason given")); run it to link the item: team-queue take $task $queued_file" >&2
+    echo "team-open: $take failed ($(grep -m1 . <<<"$out" || echo "no reason given")); run it to link $items: $take" >&2
   fi
 }
 

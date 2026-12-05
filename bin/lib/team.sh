@@ -3022,15 +3022,16 @@ ticket_graph_dir() {
   [[ -z $file ]] || printf '%s\n' "${file%/tickets/*}"
 }
 
-# Run <command>... without the task's merge lock (merge_lock_held), for one that may leave a
-# process behind, which would else hold the lock past the landing (a local check's own, git's
-# maintenance after a fetch). The run that takes the lock (team-merge) names its descriptor in
-# TEAM_MERGE_LOCK_FD, which team-land and the scripts it runs inherit with it; with that unset, the
-# command runs as it is: without_merge_lock <command>...
+# Run <command>... without the task's merge lock (merge_lock_held) and the code checkout's lock,
+# for one that may leave a process behind, which would else hold a lock past the landing (a local
+# check's own, git's maintenance after a fetch). team-merge names their descriptors in
+# TEAM_MERGE_LOCK_FD and TEAM_MERGE_CODE_FD, which team-land and the scripts it runs inherit with
+# them; with those unset, the command runs as it is: without_merge_lock <command>...
 without_merge_lock() (
-  merge_fd=${TEAM_MERGE_LOCK_FD:-}
+  merge_fd=${TEAM_MERGE_LOCK_FD:-} code_fd=${TEAM_MERGE_CODE_FD:-}
   [[ -z $merge_fd ]] || exec {merge_fd}>&-
-  unset TEAM_MERGE_LOCK_FD
+  [[ -z $code_fd ]] || exec {code_fd}>&-
+  unset TEAM_MERGE_LOCK_FD TEAM_MERGE_CODE_FD
   "$@"
 )
 
