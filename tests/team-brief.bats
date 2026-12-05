@@ -155,20 +155,10 @@ on_base() {
   git -C "${1:?}" checkout -q "$branch"
 }
 
-# task_repo <task> <base>: the task's worktree (its opened event's) as a clone of a bare origin,
-# <base> with one commit, and the task's branch checked out from it. Sets wt to the worktree.
+# task_repo <task> <base>: the task's worktree as a linked worktree of its project's checkout,
+# <base> with one commit, and the task's branch checked out from it (task_worktree). Sets wt.
 task_repo() {
-  local branch origin
-  wt=$(jq -r --arg t "$1" 'select(.task == $t and .event == "opened") | .worktree' "$TEAM_HOME/ledger.jsonl")
-  branch=$(jq -r --arg t "$1" 'select(.task == $t and .event == "opened") | .branch' "$TEAM_HOME/ledger.jsonl")
-  origin=$BATS_TEST_TMPDIR/origin/$1.git
-  mkdir -p "${origin%/*}"
-  git init -q --bare -b "$2" "$origin"
-  git clone -q "$origin" "$wt" 2>/dev/null
-  git -C "${wt:?}" checkout -q -B "$2"
-  commit "$wt" base.txt "chore: start" >/dev/null
-  git -C "${wt:?}" push -q -u origin "$2"
-  git -C "${wt:?}" checkout -q -b "$branch"
+  task_worktree "$@"
 }
 
 # branch_head <task> <base>: task_repo, and one commit on the task's branch, which no review has
@@ -1212,7 +1202,7 @@ EOF
       for given in derived "$old/pull/9" "$new/pull/9/"; do
         n=$((n + 1))
         : >"$TEAM_HOME/ledger.jsonl"
-        rm -rf "${TEAM_HOME:?}/tasks/T14" "${HOME:?}/agent-team/.claude/worktrees/2" "${BATS_TEST_TMPDIR:?}/origin"
+        rm -rf "${TEAM_HOME:?}/tasks/T14" "${HOME:?}/agent-team" "${BATS_TEST_TMPDIR:?}/origin"
         sed -i 's#^repo = ".*/agent-team"$#repo = "Chan-Software-Services/agent-team"#' "$TEAM_HOME/projects.toml"
         [[ $registry == new ]] || sed -i 's#^repo = "Chan-Software-Services/agent-team"$#repo = "chanjdaniel/agent-team"#' "$TEAM_HOME/projects.toml"
         open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
@@ -1238,7 +1228,7 @@ EOF
     for logged in "$old" "$new"; do
       n=$((n + 1))
       : >"$TEAM_HOME/ledger.jsonl"
-      rm -rf "${TEAM_HOME:?}/tasks/T12" "${HOME:?}/.treehouse" "${BATS_TEST_TMPDIR:?}/origin"
+      rm -rf "${TEAM_HOME:?}/tasks/T12" "${HOME:?}/.treehouse" "${HOME:?}/Documents" "${BATS_TEST_TMPDIR:?}/origin"
       sed -i 's#^repo = ".*/Conventioner"$#repo = "Chan-Software-Services/Conventioner"#' "$TEAM_HOME/projects.toml"
       [[ $registry == new ]] || sed -i 's#^repo = "Chan-Software-Services/Conventioner"$#repo = "chanjdaniel/Conventioner"#' "$TEAM_HOME/projects.toml"
       open_t12
@@ -1563,8 +1553,8 @@ SINCE
   assert_contains "$output" "team-brief: cannot fetch origin/main into ~/agent-team/.claude/worktrees/2 ("
   assert_contains "$output" "); try again later"
   assert_equal "$(task_files)" "$before"
-  # A worktree with no git is refused.
-  rm -rf "${wt:?}/.git"
+  # A worktree no record of the repository names is refused.
+  rm -rf "$(git -C "${wt:?}" rev-parse --absolute-git-dir)"
   run_bin -1 team-brief T14 rereview --name rereview-2 --set head="$head"
   assert_equal "$output" "team-brief: cannot read the worktree ~/agent-team/.claude/worktrees/2 to derive since, instruction_files, dropped_tests and dependencies: not a git checkout"
   assert_equal "$(task_files)" "$before"
@@ -1763,8 +1753,8 @@ odd_names_branch() {
   git -C "${wt:?}" remote set-url origin "$BATS_TEST_TMPDIR/nowhere.git"
   run_bin -75 team-brief T14 verify --set pr=$pr --set head="$head"
   assert_contains "$output" "team-brief: cannot fetch origin/main into ~/agent-team/.claude/worktrees/2 ("
-  # A worktree that is no git checkout.
-  rm -rf "${wt:?}/.git"
+  # A worktree no record of the repository names.
+  rm -rf "$(git -C "${wt:?}" rev-parse --absolute-git-dir)"
   run_bin -1 team-brief T14 verify --set pr=$pr --set head="$head"
   assert_equal "$output" "team-brief: cannot read the worktree ~/agent-team/.claude/worktrees/2 to derive instruction_files, dropped_tests and dependencies: not a git checkout"
   assert_equal "$(task_files)" "$before"
