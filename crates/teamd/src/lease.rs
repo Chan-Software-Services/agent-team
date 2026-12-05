@@ -175,7 +175,9 @@ fn answer(done: Done) -> (LeaseAnswer, Option<Box<Accepted>>) {
 }
 
 fn steal_holder(prompt: &str) -> Option<String> {
-    let shown = prompt.strip_prefix(STEAL_SHOWN)?;
+    let shown = prompt
+        .lines()
+        .find_map(|line| line.strip_prefix(STEAL_SHOWN))?;
     let (holder, _) = shown.rsplit_once(STEAL_EPOCH)?;
     Some(holder.to_owned())
 }

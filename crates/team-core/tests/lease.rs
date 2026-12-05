@@ -712,6 +712,32 @@ fn fences(world: &World, result: Result<Done, Error>, seen: &str) {
     );
 }
 
+fn fences_and_asks(world: &World, result: Result<Done, Error>) -> String {
+    let tip = world.tip("lease");
+    let Done::Ask(text) = result.expect("asked") else {
+        panic!("the read did not ask");
+    };
+    let fence = Error::refused(Reason::LeaseLostFenced {
+        machine: MACHINE.to_owned(),
+        seen: "laptop holds it (epoch 3)".to_owned(),
+        outcome: "no team session was live; heartbeat disabled".to_owned(),
+    })
+    .to_string();
+    let prompt = text
+        .strip_prefix(&format!("{fence}\n"))
+        .unwrap_or_else(|| panic!("the prompt does not lead with the fence: {text}"));
+    assert!(world.fenced());
+    assert_eq!(world.tip("lease"), tip);
+    assert_eq!(
+        world.logged(),
+        [format!(
+            "team-timers disable home={} fenced=yes",
+            world.home.display()
+        )]
+    );
+    prompt.to_owned()
+}
+
 #[test]
 fn a_check_that_reads_the_lease_lost_fences_this_machine() {
     let world = World::new();
@@ -733,6 +759,49 @@ fn a_take_refused_as_stale_that_reads_the_lease_lost_fences_this_machine() {
     world.mine(&held(MACHINE, 2, FRESH));
     world.origin(&held("laptop", 3, STALE_AT));
     fences(&world, world.leases().take(), "laptop holds it (epoch 3)");
+}
+
+#[test]
+fn a_steal_that_asks_on_a_reading_of_the_lease_lost_fences_this_machine_and_still_asks() {
+    let world = World::new();
+    lost(&world);
+    let prompt = fences_and_asks(&world, world.leases().steal(None));
+    assert!(prompt.contains("holder: laptop"), "{prompt}");
+}
+
+#[test]
+fn a_prompt_on_a_reading_of_the_lease_lost_leaves_the_fence_on_until_the_typed_steal_clears_it() {
+    let world = World::new();
+    lost(&world);
+    fences_and_asks(&world, world.leases().steal(None));
+    assert!(world.fenced());
+    let typed = Typed {
+        shown: "laptop".to_owned(),
+        typed: "laptop".to_owned(),
+    };
+    assert_eq!(
+        world.leases().steal(Some(&typed)).expect("stolen"),
+        written("home-pc holds the lease, epoch 4, stolen from laptop")
+    );
+    assert!(!world.fenced());
+    let lease = world.on_origin();
+    assert_eq!(
+        (
+            lease.holder.as_deref(),
+            lease.epoch,
+            lease.stolen_from.as_deref()
+        ),
+        (Some(MACHINE), 4, Some("laptop"))
+    );
+}
+
+#[test]
+fn an_accept_ledger_that_asks_on_a_reading_of_the_lease_lost_fences_this_machine_and_still_asks() {
+    let world = World::new();
+    lost(&world);
+    world.ledger_on_disk(LEDGER_TWO);
+    let prompt = fences_and_asks(&world, world.leases().accept_ledger(None));
+    assert!(prompt.contains('2'), "{prompt}");
 }
 
 #[test]
@@ -1309,6 +1378,30 @@ fn status_reads_origin_and_shows_the_lease_as_confirmed() {
         (true, true, false)
     );
     assert_eq!(shown.view.lease, world.on_origin());
+}
+
+#[test]
+fn status_that_reads_the_lease_lost_fences_this_machine_and_shows_it_fenced() {
+    let world = World::with_sessions(vec![session(Some("c1"), "coordinator", None)]);
+    lost(&world);
+    let tip = world.tip("lease");
+    let shown = world.leases().status().expect("shown");
+    assert_eq!(
+        (shown.view.lost, shown.view.fenced.as_deref()),
+        (true, Some(NOW))
+    );
+    assert!(world.fenced());
+    assert!(world.live().is_empty());
+    assert_eq!(world.tip("lease"), tip);
+    let disabled = [format!(
+        "team-timers disable home={} fenced=yes",
+        world.home.display()
+    )];
+    assert_eq!(world.logged(), disabled);
+    world.clock.advance(Duration::from_secs(60));
+    let again = world.leases().status().expect("shown");
+    assert_eq!(again.view.fenced.as_deref(), Some(NOW));
+    assert_eq!(world.logged(), disabled);
 }
 
 #[test]

@@ -114,7 +114,15 @@ impl<'a> Leases<'a> {
                 Some(unreachable(reason, UNCONFIRMED)),
             ),
         };
-        let seen = self.seen(lease)?;
+        let mut seen = self.seen(lease)?;
+        if unconfirmed.is_none()
+            && seen.fenced.is_none()
+            && seen.lost()
+            && let Outcome::Fence { fenced, .. } = model::fence_of(&seen)
+        {
+            self.fence(&fenced)?;
+            seen.fenced = Some(fenced);
+        }
         Ok(Shown {
             view: LeaseView::of(&seen, offline.as_ref(), unconfirmed.is_none()),
             unconfirmed,
@@ -157,7 +165,7 @@ impl<'a> Leases<'a> {
     pub fn accept_ledger(&self, typed: Option<&str>) -> Result<Done, Error> {
         let ledger = self.ledger_on_disk()?;
         self.run(|seen| match typed {
-            None => Ok(Outcome::Ask(model::accept_ledger_prompt(seen, &ledger))),
+            None => model::accept_ledger_ask(seen, &ledger),
             Some(typed) => model::accept_ledger(seen, &ledger, typed),
         })
     }
@@ -203,6 +211,18 @@ impl<'a> Leases<'a> {
                 },
                 Outcome::Nothing(text) => return Ok(Done::Nothing(text)),
                 Outcome::Ask(prompt) => return Ok(Done::Ask(prompt)),
+                Outcome::FenceAndAsk {
+                    fenced,
+                    seen: held,
+                    prompt,
+                } => {
+                    let fence = Error::refused(Reason::LeaseLostFenced {
+                        machine: self.place.machine.clone(),
+                        seen: held,
+                        outcome: self.fence(&fenced)?,
+                    });
+                    return Ok(Done::Ask(format!("{fence}\n{prompt}")));
+                }
                 Outcome::Fence { fenced, seen: held } => {
                     return Err(Error::refused(Reason::LeaseLostFenced {
                         machine: self.place.machine.clone(),

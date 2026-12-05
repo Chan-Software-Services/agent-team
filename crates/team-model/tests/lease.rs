@@ -15,8 +15,9 @@ use team_model::lease::{
     ANSWERS, ARCHIVES, ASSISTANT_POSTS, ASSISTANT_PUSHES, Act, Anchor, COORDINATOR_PUSHES, Call,
     Check, Event, FENCED_PUSHES, FenceInput, Fenced, Holding, Judged, Kind, Lease, LeaseView,
     LocalLease, LocalRecords, Offline, Outcome, POSTS, Probe, Reading, Role, Seen, State, Status,
-    TABLE, TTL_MINUTES, Time, Typed, Unread, Verdict, WAITS, accept_ledger, accept_ledger_prompt,
-    anchor, decide, fence_verdict, observe, release, renew, steal, steal_prompt, table_row, take,
+    TABLE, TTL_MINUTES, Time, Typed, Unread, Verdict, WAITS, accept_ledger, accept_ledger_ask,
+    accept_ledger_prompt, anchor, decide, fence_verdict, observe, release, renew, steal,
+    steal_prompt, table_row, take,
 };
 
 const ME: &str = "box";
@@ -562,15 +563,32 @@ fn every_read_of_a_lost_lease_that_writes_nothing_fences_this_machine() {
             other => panic!("{read} did not fence: {other:?}"),
         }
     }
+    let prompts = [
+        (
+            "a steal's prompt",
+            steal(&lost, BASE, None),
+            steal_prompt(&lost),
+        ),
+        (
+            "an accept's prompt",
+            accept_ledger_ask(&lost, BASE),
+            accept_ledger_prompt(&lost, BASE),
+        ),
+    ];
+    for (read, result, asked) in prompts {
+        match result {
+            Ok(Outcome::FenceAndAsk { fenced, prompt, .. }) => {
+                assert_eq!(fenced.epoch, Some(4), "{read}");
+                assert_eq!(fenced.holder.as_deref(), Some(OTHER), "{read}");
+                assert_eq!(prompt, asked, "{read} still shows its prompt");
+            }
+            other => panic!("{read} did not fence and ask: {other:?}"),
+        }
+    }
     let typed = Typed {
         shown: OTHER.to_owned(),
         typed: OTHER.to_owned(),
     };
-    assert_eq!(
-        steal(&lost, BASE, None),
-        Ok(Outcome::Ask(steal_prompt(&lost))),
-        "a steal's prompt is not a refusal"
-    );
     assert_eq!(written(&steal(&lost, BASE, Some(&typed))).0.epoch, 5);
     assert_eq!(written(&take(&released, BASE)).0.epoch, 5);
     assert_eq!(
@@ -652,6 +670,10 @@ fn accept_ledger_takes_the_lease_at_the_typed_count_and_refuses_a_wrong_one() {
             "The team home's ledger has 3 lines and does not extend the lease's anchor (line 2, head {}).\nType its line count to accept it as the team's record: ",
             &Anchor::of(BASE).head[..12]
         )
+    );
+    assert_eq!(
+        accept_ledger_ask(&before, &ledger),
+        Ok(Outcome::Ask(accept_ledger_prompt(&before, &ledger)))
     );
     let result = accept_ledger(&before, &ledger, "3");
     match &result {

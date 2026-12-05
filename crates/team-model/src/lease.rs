@@ -439,7 +439,9 @@ impl Seen {
                 next.lease = lease.clone();
                 next.fenced = None;
             }
-            Ok(Outcome::Fence { fenced, .. }) => next.fenced = Some(fenced.clone()),
+            Ok(Outcome::Fence { fenced, .. } | Outcome::FenceAndAsk { fenced, .. }) => {
+                next.fenced = Some(fenced.clone());
+            }
             Ok(Outcome::Nothing(..) | Outcome::Ask(..)) | Err(..) => {}
         }
         next
@@ -553,6 +555,11 @@ pub enum Outcome {
         seen: String,
     },
     Ask(String),
+    FenceAndAsk {
+        fenced: Fenced,
+        seen: String,
+        prompt: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -563,6 +570,7 @@ pub enum Kind {
     Retry,
     Fence,
     Ask,
+    FenceAndAsk,
 }
 
 impl Kind {
@@ -573,6 +581,7 @@ impl Kind {
             Ok(Outcome::Nothing(..)) => Kind::Nothing,
             Ok(Outcome::Fence { .. }) => Kind::Fence,
             Ok(Outcome::Ask(..)) => Kind::Ask,
+            Ok(Outcome::FenceAndAsk { .. }) => Kind::FenceAndAsk,
             Err(error) => match error.class {
                 Class::Refused | Class::Bug => Kind::Refuse,
                 Class::Conflict | Class::Unavailable => Kind::Retry,
@@ -597,20 +606,25 @@ pub fn fence_reason(fenced: &Fenced) -> String {
 
 #[must_use]
 pub fn fence_of(seen: &Seen) -> Outcome {
+    let (fenced, seen) = fenced_by(seen);
+    Outcome::Fence { fenced, seen }
+}
+
+fn fenced_by(seen: &Seen) -> (Fenced, String) {
     let holder = seen.lease.holder_name();
     let epoch = seen.lease.epoch;
     let verb = match seen.lease.state {
         State::Held => "holds",
         State::Released => "released",
     };
-    Outcome::Fence {
-        fenced: Fenced {
+    (
+        Fenced {
             since: seen.now.iso(),
             holder: Some(holder.clone()),
             epoch: Some(epoch),
         },
-        seen: format!("{holder} {verb} it (epoch {epoch})"),
-    }
+        format!("{holder} {verb} it (epoch {epoch})"),
+    )
 }
 
 fn not_held(seen: &Seen) -> Result<(), Error> {
@@ -653,7 +667,15 @@ fn not_held(seen: &Seen) -> Result<(), Error> {
 
 fn fencing(seen: &Seen, result: Result<Outcome, Error>) -> Result<Outcome, Error> {
     match result {
-        Ok(Outcome::Write { .. } | Outcome::Ask(..)) => result,
+        Ok(Outcome::Write { .. }) => result,
+        Ok(Outcome::Ask(prompt)) if seen.lost() => {
+            let (fenced, seen) = fenced_by(seen);
+            Ok(Outcome::FenceAndAsk {
+                fenced,
+                seen,
+                prompt,
+            })
+        }
         _ if seen.lost() => Ok(fence_of(seen)),
         _ => result,
     }
@@ -907,6 +929,10 @@ pub fn accept_ledger_prompt(seen: &Seen, ledger: &[u8]) -> String {
         anchor.lines,
         short(&anchor.head)
     )
+}
+
+pub fn accept_ledger_ask(seen: &Seen, ledger: &[u8]) -> Result<Outcome, Error> {
+    fencing(seen, Ok(Outcome::Ask(accept_ledger_prompt(seen, ledger))))
 }
 
 pub fn accept_ledger(seen: &Seen, ledger: &[u8], typed: &str) -> Result<Outcome, Error> {
@@ -1176,6 +1202,13 @@ pub const TABLE: &[Row] = &[
         When::NotExtending,
         Kind::Refuse,
         To::Same,
+    ),
+    row(
+        OTHER,
+        Event::StealUnasked,
+        When::Lost,
+        Kind::FenceAndAsk,
+        To::Fenced,
     ),
     row(
         OTHER,

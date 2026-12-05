@@ -371,7 +371,7 @@ checkout_state() {
   team_lease -0 check
 }
 
-@test "renew on a machine whose lease was stolen fences it, and only a take clears the fence" {
+@test "status or renew on a machine whose lease was stolen fences it, and only a take clears the fence" {
   local state=$HOME/.local/state/agent-team
   stub_script claude <<'EOF'
 case $1 in
@@ -383,15 +383,25 @@ EOF
   team_lease -0 status --json
   jq -e '.lost == false' <<<"$output"
   steal_on laptop home-pc
-  team_lease -0 status --json
-  jq -e '.lost == true and .mine == false and .fenced == null' <<<"$output"
   on_machine laptop team_lease -0 status --json
   jq -e '.lost == false and .mine == true' <<<"$output"
+  local stops
+  stops=$(printf '%s\n' '["agents","--json","--all"]' '["stop","3169fcbd"]' '["stop","a55157a7"]' '["stop","81f08540"]')
 
+  # A status that reads the lease lost fences at once, and a second fences nothing more.
+  team_lease -0 status --json
+  jq -e '.lost == true and .mine == false and .fenced != null' <<<"$output"
+  jq -e '.holder == "laptop" and .epoch == 2' "$state/fenced"
+  assert_equal "$(stub_calls claude)" "$stops"
+  team_lease -0 status --json
+  jq -e '.lost == true and .fenced != null' <<<"$output"
+  assert_equal "$(stub_calls claude)" "$stops"
+
+  : >"$STUB_CALLS/claude.log"
   team_lease -1 --separate-stderr renew
   assert_equal "$stderr" "home-pc no longer holds the lease: laptop holds it (epoch 2); fenced home-pc: stopped coordinator (3169fcbd), assistant (a55157a7); the heartbeat is not installed; nothing to disable; could not stop T5-builder (81f08540): claude stop 81f08540 failed: exit 1: error: no such session; team lease take clears the fence"
   jq -e '.holder == "laptop" and .epoch == 2' "$state/fenced"
-  assert_equal "$(stub_calls claude)" "$(printf '%s\n' '["agents","--json","--all"]' '["stop","3169fcbd"]' '["stop","a55157a7"]' '["stop","81f08540"]')"
+  assert_equal "$(stub_calls claude)" "$stops"
   lease_json | jq -e '.holder == "laptop"'
   # A check that still reads the lease lost fences again, as every lost read does.
   team_lease -1 --separate-stderr check

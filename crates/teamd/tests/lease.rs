@@ -516,6 +516,46 @@ fn a_steal_asks_naming_the_holder_then_takes_once_the_name_is_typed() {
 }
 
 #[test]
+fn a_steal_that_asks_on_a_lost_reading_names_the_holder_after_the_fence_and_the_typed_steal_clears_it()
+ {
+    let teamd = Teamd::start();
+    teamd.mine(&held(MACHINE, 2, FRESH));
+    teamd.origin(&held("laptop", 3, FRESH));
+    let client = teamd.client();
+    let asked = client
+        .lease_take(&LeaseTakeRequest {
+            steal: Some(LeaseSteal::default()),
+            accept_ledger: None,
+        })
+        .expect("asked");
+    assert_eq!(
+        (asked.outcome, asked.holder.as_deref()),
+        (LeaseOutcome::Ask, Some("laptop"))
+    );
+    let (fence, prompt) = asked.text.split_once('\n').expect("two parts");
+    assert!(fence.contains("fenced home-pc"), "{fence}");
+    assert!(
+        prompt.starts_with("The lease: holder: laptop, epoch 3,"),
+        "{prompt}"
+    );
+    assert!(teamd.platform.state_dir().join("fenced").exists());
+    let stolen = client
+        .lease_take(&LeaseTakeRequest {
+            steal: Some(LeaseSteal {
+                shown: Some("laptop".to_owned()),
+                holder: Some("laptop".to_owned()),
+            }),
+            accept_ledger: None,
+        })
+        .expect("stolen");
+    assert_eq!(
+        stolen,
+        written("home-pc holds the lease, epoch 4, stolen from laptop")
+    );
+    assert!(!teamd.platform.state_dir().join("fenced").exists());
+}
+
+#[test]
 fn a_mistyped_steal_is_refused_and_leaves_the_lease_as_it_was() {
     let teamd = Teamd::start();
     let tip = teamd.origin(&held("laptop", 3, FRESH));

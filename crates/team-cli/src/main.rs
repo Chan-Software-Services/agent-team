@@ -78,7 +78,7 @@ enum Group {
 enum GuardCommand {
     #[command(
         about = "Keep a machine that lost the lease from acting: exit 2 blocks the tool call",
-        after_long_help = "Reads the hook's JSON on stdin and, for a Bash call that may run gh, a push or a team- script, the classes python3 -I $TEAM_LIB/fence_rules.py gives within 10 seconds.\nChecks: arguments, input, command, triggers, classes, lease, fence, offline, in the order they can run; a refusal stops at lease:post, lease:answer, lease:wait, lease:archive, lease:push, fence:push, offline:push, offline:gh, offline:ci-wait or offline:wait.\nDecides from this machine's records alone: fenced, lease.json, offline and probe.json under ~/.local/state/agent-team; a probe older than 180 seconds, missing or unreadable cannot decide.\nWrites nothing on a pass; a refusal or a guard that cannot decide says \"Blocked: <why>\" and the line \"team guard fence checks: ...\" on stderr and exits 2.\nAppends one JSON line to the file TEAM_GUARD_REPORT names, on every run with checks."
+        after_long_help = "Reads the hook's JSON on stdin and, for a Bash call that may run gh, a push or a team- script, the classes python3 -I $TEAM_LIB/fence_rules.py gives within 10 seconds.\nChecks: arguments, input, command, triggers, classes, lease, fence, offline, in the order they can run; a refusal stops at lease:post, lease:answer, lease:wait, lease:archive, lease:push, fence:push, offline:push, offline:gh, offline:ci-wait or offline:wait.\nDecides from this machine's records alone: fenced, lease.json, offline and probe.json under ~/.local/state/agent-team; a probe older than 180 seconds, missing or unreadable cannot decide.\nThe fenced file is written by any lease reading that finds this machine's lease lost, a steal's or an --accept-ledger's prompt included, which still prints, and only a take clears it, the steal typed at a steal's prompt among them.\nWrites nothing on a pass; a refusal or a guard that cannot decide says \"Blocked: <why>\" and the line \"team guard fence checks: ...\" on stderr and exits 2.\nAppends one JSON line to the file TEAM_GUARD_REPORT names, on every run with checks."
     )]
     Fence {
         #[arg(
@@ -110,7 +110,7 @@ impl GuardCommand {
 enum LeaseCommand {
     #[command(
         about = "Print the lease, one \"field: value\" line each",
-        after_long_help = "Reads teamd's lease answer: the lease on origin's lease branch, with its anchor, stale, age_minutes, mine, lost, fenced, offline_since and confirmed.\nWrites nothing but stdout.\nWith GitHub unreachable it prints the last known lease marked unconfirmed and exits 75.\nWith no teamd answering it prints this machine's local records of the lease marked unconfirmed and exits 75."
+        after_long_help = "Reads teamd's lease answer: the lease on origin's lease branch, with its anchor, stale, age_minutes, mine, lost, fenced, offline_since and confirmed.\nOn a machine whose lease it confirms lost teamd fences it, as any lost reading does, and fenced says so; otherwise it writes nothing but stdout.\nWith GitHub unreachable it prints the last known lease marked unconfirmed and exits 75.\nWith no teamd answering it prints this machine's local records of the lease marked unconfirmed and exits 75."
     )]
     Status {
         #[arg(long, help = "Print one JSON object, the API's lease")]
@@ -123,7 +123,7 @@ enum LeaseCommand {
     Check,
     #[command(
         about = "Take a released lease, or take again one this machine holds",
-        after_long_help = "Writes the lease through teamd: epoch + 1 when the holder changes.\nA lease another machine holds is refused, saying stale or fresh and its age.\nWith --steal it prints the lease on the controlling terminal, or the file TEAM_LEASE_TTY names, reads the holder's name typed there, and takes the lease with stolen_from; no terminal, no steal.\nWith --accept-ledger it prints the ledger's line count and head on that terminal, takes the lease only on that count typed, and teamd appends ledger-accepted.\nAn assistant session is refused.\nExits 1 refused, 75 when no teamd serves the team home, GitHub is unreachable or the lease kept moving."
+        after_long_help = "Writes the lease through teamd: epoch + 1 when the holder changes.\nA lease another machine holds is refused, saying stale or fresh and its age.\nWith --steal it prints the lease on the controlling terminal, or the file TEAM_LEASE_TTY names, reads the holder's name typed there, and takes the lease with stolen_from; no terminal, no steal.\nWith --accept-ledger it prints the ledger's line count and head on that terminal, takes the lease only on that count typed, and teamd appends ledger-accepted.\nOn a machine that lost the lease either prompt fences it first and still prints, so the holder's name typed at the steal's prompt takes the lease and clears the fence.\nAn assistant session is refused.\nExits 1 refused, 75 when no teamd serves the team home, GitHub is unreachable or the lease kept moving."
     )]
     Take {
         #[arg(
