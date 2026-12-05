@@ -104,10 +104,17 @@ launched T7-reviewer c0000001"
   assert_equal "$(jq -c 'select(.event == "ticket-done") | .ticket' "$TEAM_HOME/ledger.jsonl" | tr '\n' ' ')" '"01" "02" '
 }
 
-@test "a PR whose tickets team-tickets cannot read logs the pr alone" {
+@test "a PR whose tickets team-tickets cannot read is refused, logging nothing, and its resend once they read is the pr" {
+  local before
   # A ticket with no Blocked by: line, which team-tickets refuses.
   ticket 09-bad
   on_github 9 "$sha"
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  sends builder pr "url=$url"
+  assert_equal "$id" ""
+  assert_equal "$(jq -r '.result.content[0].text' <<<"$ANSWER")" "refused: teamd cannot read T7's tickets (team-tickets: $wt/.scratch/task/tickets/09-bad.md: no Blocked by: line; write 'Blocked by: None' or 'Blocked by: 01, 03'), so it cannot say which tickets the PR carries; fix them, or report blocked with this"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+  ticket 09-bad "Blocked by: None"
   sends builder pr "url=$url"
   run_bin -0 --separate-stderr team-next T7 --checks "$(checks)" --report "$id"
   assert_equal "$output" "already logged pr url=$url head=$sha
