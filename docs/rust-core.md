@@ -627,6 +627,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 4 | A review's notes wait for the weekly architecture review's triage and leave as one batch, a design note as a candidate | Kept: T713's `team-queue notes` waits line |
 | 4 | Opening a task on a ready review-notes item with `team-open --queued` takes the project's other ready review-notes items into that task too | Kept: T723 |
 | 4 | A merge is refused while the PR's own list of steps before the merge word has one not done | Kept: T723 |
+| 4 | An ask for Daniel's OK to run a script stays open until its own answer, never settled by a merge word for a PR its text names | Kept: T733 |
 | 5 | The coordinator's mechanical rules are the engine's checks, and the manual keeps judgment only | Paused: T662; its inventory of the coordinator's 36 rules is this step's input |
 | 5 | Every checkable rule has one registry entry, prose cites it, and `team check` holds rules, citations and the doc's tables | Paused: T677's bash registry and table generator |
 | 5 | A plan edited after its approval is named when it happens, with the way on: approve it again, or ask Daniel | Paused: T653, with step 2 |

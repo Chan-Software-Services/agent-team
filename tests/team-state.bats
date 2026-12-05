@@ -181,9 +181,13 @@ review_facts() {
   open_task
   event T14 asked '{id: "merge", text: "merge it? https://github.com/o/r/pull/1 at 0123456"}'
   event T14 asked '{id: "merge-12", text: "merge it? https://github.com/o/r/pull/12 at 89abcde"}'
+  # A script ask waits for its own yes, so the merge word for the PR its text names leaves it.
+  event T14 asked '{id: "startup", text: "run it before https://github.com/o/r/pull/1 merges?",
+    script: "/w/14/fix.sh", sha256: ("a" * 64)}'
   event T14 merge-approved '{url: "https://github.com/o/r/pull/1/", discord_message: "1563000000000000001"}'
   run_bin -0 team-state T14 --json
-  assert_equal "$(jq -c '[.pending_asks[].id]' <<<"$output")" '["merge-12"]'
+  assert_equal "$(jq -c '[.pending_asks[].id]' <<<"$output")" '["merge-12","startup"]'
+  event T14 answered '{id: "startup", answer: "yes"}'
   # An answered or a merge-approved settles only an ask logged before it.
   event T14 answered '{id: "again", answer: "y"}'
   event T14 asked '{id: "again", text: "and https://github.com/o/r/pull/1?"}'
