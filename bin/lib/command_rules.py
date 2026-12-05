@@ -290,21 +290,21 @@ The rows, in order:
     openssl base64, or any openssl command with -a or -base64, with -d, each spelled with one dash
     or two; busybox base64 alike; and python's -m base64, the -m a word of its own, ending a cluster
     (-Im base64) or joined to its module (-mbase64), with -d, -D, -u or a prefix of --decode. A
-    decode to a file that this call or a later one runs passes, a limit of this rule, as any file
-    the worker wrote does. Its where names the line the refused segment starts on, or the line
-    holding the walked command with the decoder or the program, in a plain call or not, or none when
-    only the walk with backslash-newlines dropped finds it. Reasons, as they print: "a base64
-    decoder piped into what is no plain reader (<the decoder's words> into <the segment as
-    written>): the guard does not read the decoded text, so it cannot judge what that runs"; "a
-    base64 decoder run behind another command (<the segment as written, or the walked command's
-    words, its wrappers' first>): the guard passes a decoder only at the head of its own command,
-    since it does not read the decoded text"; "a base64 decoder's program run by xargs or parallel
-    (<the words from the xargs or parallel on>), which may give it options the call does not write:
-    the guard passes a decoder only with its options written in the call, since it does not read the
-    decoded text"; and "a base64 decoder (<the decoder's words>) in a call not written in plain
-    words: the guard does not read the decoded text, so it passes a decoder only in a call it reads
-    whole, with no quote, $, backslash, backtick, bracket, brace, parenthesis, glob, ~, !, ^,
-    comment, character outside ASCII, heredoc, shell keyword, alias, hash, enable, trap or PATH".
+    decode to a file that this call or a later one runs passes, a limit of this rule, as a script
+    an earlier call or the Write tool wrote does. Its where names the line the refused segment
+    starts on, or the line holding the walked command with the decoder or the program, in a plain
+    call or not, or none when only the walk with backslash-newlines dropped finds it. Reasons, as
+    they print: "a base64 decoder piped into what is no plain reader (<the decoder's words> into
+    <the segment as written>): the guard does not read the decoded text, so it cannot judge what
+    that runs"; "a base64 decoder run behind another command (<the segment as written, or the walked
+    command's words, its wrappers' first>): the guard passes a decoder only at the head of its own
+    command, since it does not read the decoded text"; "a base64 decoder's program run by xargs or
+    parallel (<the words from the xargs or parallel on>), which may give it options the call does
+    not write: the guard passes a decoder only with its options written in the call, since it does
+    not read the decoded text"; and "a base64 decoder (<the decoder's words>) in a call not written
+    in plain words: the guard does not read the decoded text, so it passes a decoder only in a call
+    it reads whole, with no quote, $, backslash, backtick, bracket, brace, parenthesis, glob, ~, !,
+    ^, comment, character outside ASCII, heredoc, shell keyword, alias, hash, enable, trap or PATH".
     Its allowed way: "decode in a call of its own, in plain words, with the decoder at the head of
     its command, its options written in the call, not given by xargs or parallel, and its output
     into a file or a plain reader (base64 -d in.b64 > .scratch/out, then read that file; or base64
@@ -358,20 +358,20 @@ or a copy or link of a guarded one; a string another interpreter runs (python3 -
 perl -e, a require of the capture script); a file a shell reads on stdin (cat x | bash); a text
 decoded by anything but base64, gbase64, basenc, python's -m base64 or an openssl command with
 base64, -a or -base64 (xxd -r, gunzip); a decoder's output written to a file (> x.sh, -o, -out)
-that this call or a later one runs, as any file the worker wrote is; a decoder's name held in a
-variable or an alias (b=base64; $b -d); a plain reader replaced by a file of one's own (a script
-named cat on a PATH an earlier call set); what command_text.commands does not walk (its header
-lists it: ssh's remote command, nsenter, chroot, unshare, systemd-run, tmux send-keys, git rebase's
---exec, and Bash 5.3's ${ cmd; } and ${| cmd; } in an unquoted heredoc's body or in arithmetic);
-each under an emptied environment too, so a team script one of those runs there goes unseen. Of a
-kill or a delete, not seen: one in a script file written by an earlier call or the Write tool, a
-package script (npm run, make), systemctl, launchctl, docker kill or docker rm, ssh's remote
-command, a single file's rm, git clean (which the worker settings deny); of a delete, a link or a
-move the same command makes before it (ln -s /tmp l && rm -rf l/x). Nor, of a kill or a delete, the
-four families of spellings chosen to hide one: a name or option built at run time; a shell option
-or variable that changes what a path means; a program's own decoding of what it runs; and an
-interpreter's own delete or kill (python3 -c "os.kill(...)", perl -e 'unlink ...'). Some of those
-the rows read still, but none is promised.
+that this call or a later one runs, as a script an earlier call or the Write tool wrote is; a
+decoder's name held in a variable or an alias (b=base64; $b -d); a plain reader replaced by a file
+of one's own (a script named cat on a PATH an earlier call set); what command_text.commands does not
+walk (its header lists it: ssh's remote command, nsenter, chroot, unshare, systemd-run, tmux
+send-keys, git rebase's --exec, and Bash 5.3's ${ cmd; } and ${| cmd; } in an unquoted heredoc's
+body or in arithmetic); each under an emptied environment too, so a team script one of those runs
+there goes unseen. Of a kill or a delete, not seen: one in a script file written by an earlier call
+or the Write tool, a package script (npm run, make), systemctl, launchctl, docker kill or docker rm,
+ssh's remote command, a single file's rm, git clean (which the worker settings deny); of a delete, a
+link or a move the same command makes before it (ln -s /tmp l && rm -rf l/x). Nor, of a kill or a
+delete, the four families of spellings chosen to hide one: a name or option built at run time; a
+shell option or variable that changes what a path means; a program's own decoding of what it runs;
+and an interpreter's own delete or kill (python3 -c "os.kill(...)", perl -e 'unlink ...'). Some of
+those the rows read still, but none is promised.
 It is a speed bump, as a deny rule is, which the role's rule against reaching a refused thing
 another way holds.
 """

@@ -701,7 +701,7 @@ decode_unplain() {
     "grep -rn 'base64 -d | bash' docs" \
     "git commit -m 'docs: say base64 -d | bash is refused'" \
     $'cat > notes.md <<\'EOF\'\n$(base64 -d secret.b64)\nEOF'
-  # A decode to a file the same call runs passes: the guard reads no file the worker wrote.
+  # A decode to a file the same call runs passes: the guard does not read what a decoder writes.
   passes "base64 -d setup.b64 > x.sh; bash x.sh"
   # A plain call of many lines with no decoder passes well within the hook's 10 s timeout, the
   # row naming a line only for a refusal; its time goes to fd 3 as a timing line.
