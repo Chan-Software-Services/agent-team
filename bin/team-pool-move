@@ -30,13 +30,14 @@
 #      key (treehouse_state.py reroot), so no treehouse command reads the pool between the two;
 #   3. runs git worktree repair in the primary checkout on each slot's new path;
 #   4. sets the primary checkout's origin to <new url>;
-# then checks that `treehouse status --json`, the first treehouse command to read the moved pool,
-# lists each leased slot at its new path leased by its holder, and none under treehouse's
-# recovered holder, and that each slot's git directory is the primary checkout's. It prints each
-# slot ("slot <name> <path> leased by <holder>", or "available") and what is left to the
-# coordinator: the registry's pool.slots under the new folder, then team-open --task T<n> --resume
-# <project> (--ticket NN for a holder T<n>--NN) for each task holding a slot, which logs its
-# worktree-moved.
+# then checks that `treehouse status --json`, the first treehouse command to read the moved
+# pool, lists each leased slot at its new path leased by its holder, and none under treehouse's
+# recovered holder, and that each slot's git directory, the one the primary checkout's record
+# names (worktree_git_dir in bin/lib/team.sh), is the primary checkout's and is the one its .git
+# file names. It prints each slot ("slot <name> <path> leased by <holder>", or "available") and
+# what is left to the coordinator: the registry's pool.slots under the new folder, then
+# team-open --task T<n> --resume <project> (--ticket NN for a holder T<n>--NN) for each task
+# holding a slot, which logs its worktree-moved.
 # A run stopped part way finishes when run again: a pool already renamed is rewritten (an entry
 # already under the new folder is kept as it is), and once the origin is <new url> a run only
 # checks the moved pool (refusing when no pool has the new name).
@@ -143,8 +144,15 @@ for entry in ${entries[@]+"${entries[@]}"}; do
       problems+=("treehouse lists slot $name as $status${listed_holder:+ by $listed_holder}, not leased by $holder")
     fi
   fi
-  if [[ -d $path ]] && ! same_path "$(git -C "$path" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" "$common"; then
+  # The slot's git directory from the primary's record (<common>/worktrees/<id>), never from its
+  # .git file, which, when it names another, is a problem of its own.
+  if [[ ! -d $path ]]; then
+    :
+  elif ! worktree_git_dir "$path" "$project" || ! same_path "$(dirname "$(dirname "$WORKTREE_GIT_DIR")")" "$common"; then
     problems+=("slot $name at $path is not a worktree of $primary")
+  else
+    refusal=$(worktree_git_refusal "$path" "$project")
+    [[ -z $refusal ]] || problems+=("slot $name: $refusal")
   fi
   report+=("slot $name $(tilde "$path") ${holder:+leased by }${holder:-available}")
   [[ ! $holder =~ ^(T[0-9]+)(--([0-9]{2}))?$ ]] ||
