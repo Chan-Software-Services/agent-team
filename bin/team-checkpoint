@@ -348,8 +348,12 @@ while IFS= read -r line; do say "usage: $line"; done < <(grep . <<<"$out")
 ((rc == 0)) || warn usage "$(sed -n '1s/^team-tokens: //p' "$scratch/tokens-err"); the next checkpoint exports it"
 
 # The team home's records, every one: commit them, group by group should the one commit fail, then
-# push the branch when it is ahead of origin's.
-out=$(records_by_group=1 commit_records "chore: checkpoint") || failed=1
+# push the branch when it is ahead of origin's. Its lines are kept, and said once it is done, for the
+# anchor's step to read whether it pushed.
+{
+  records_by_group=1 commit_records "chore: checkpoint" || failed=1
+} >"$scratch/records-out"
+out=$(<"$scratch/records-out")
 while IFS= read -r line; do say "$line"; done < <(grep . <<<"$out")
 pushes_in "$out"
 

@@ -215,6 +215,9 @@ EOF
   [[ ! -e $JOBS/0f178ea8/tmp/data ]]
 
   closed_job T423 0f178eb9
+  # The laptop pulls the records first, as team-resume does, since the lease's anchor names the
+  # ledger end of home-pc's last checkpoint.
+  on_machine laptop git -C "${BATS_TEST_TMPDIR:?}/machines/laptop/team" pull -q
   steal_lease laptop home-pc
   run_bin -0 team-timers run
   assert_contains "$output" "fenced home-pc"
