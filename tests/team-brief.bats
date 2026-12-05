@@ -2081,7 +2081,7 @@ odd_names_branch() {
   assert_contains "$(<"$brief")" 'The report never names anything outside the team home and this repository.'
   assert_contains "$(<"$brief")" "Read \`$REPO_ROOT/sops/platform-gotchas.md\` before your first command."
   assert_equal "$(grep -c '{{' "$brief")" 0
-  assert_equal "$(grep -n '^4\. Send' "$brief" | cut -d: -f2-)" '4. Send `T60 DONE .work/task/report.md` to `coordinator`.'
+  assert_equal "$(grep -n '^4\. Report' "$brief" | cut -d: -f2-)" '4. Report `done` with `report` `.work/task/report.md`.'
 }
 
 @test "the resume brief sends a worker relaunched after a handoff, a shutdown or a level stow to its last brief, the handoff note and the branch" {
