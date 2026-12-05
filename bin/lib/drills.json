@@ -57,6 +57,7 @@
       "proves": [
         "bin/team-load-check",
         "bin/team-worker",
+        "bin/lib/role-settings.jq",
         "bin/hooks/scratch-only-edits",
         "roles/planner.md",
         "settings/worker.json",
@@ -71,6 +72,7 @@
       "proves": [
         "bin/team-load-check",
         "bin/team-worker",
+        "bin/lib/role-settings.jq",
         "bin/team-ops-end",
         "bin/hooks/ops-log",
         "roles/ops.md",
@@ -89,6 +91,7 @@
       "proves": [
         "bin/team-load-check",
         "bin/team-worker",
+        "bin/lib/role-settings.jq",
         "bin/team-ops-end",
         "bin/hooks/ops-log",
         "roles/ops.md",
@@ -150,6 +153,7 @@
         "bin/team-load-check",
         "bin/lib/probe.json",
         "bin/team-worker",
+        "bin/lib/role-settings.jq",
         "bin/lib/confine.py",
         "bin/lib/confine-shell",
         "bin/lib/confine-session",
