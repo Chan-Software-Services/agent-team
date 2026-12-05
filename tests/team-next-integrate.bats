@@ -273,14 +273,15 @@ launched T7-builder c0000003"
 already logged done role=builder session=c0000002"
   [[ $(tail -n 1 <<<"$output") =~ ^"already handed off: T7-builder c0000003 was launched at "[0-9T:-]+Z" on brief-deliver"$ ]]
 
-  # Idle now: the rerun returns the worktree, and the report stays where teamd keeps it, under the
-  # team home; a report teamd never judged is refused.
+  # Idle now: the rerun returns the worktree, and the report is still the ledger's to show, a
+  # worktree holding none of it; an id no report logged is refused.
   jq -cn '[{id: "c0000002", sessionId: "c0000002-0000", name: "T7-builder-03", kind: "background", status: "idle", state: "blocked"}]' \
     >"$STUB_FIXTURES/agents"
   run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_contains "$output" "returned $HOME/slots/proj/3 for ticket 03"
   [[ ! -e $HOME/slots/proj/3 ]]
-  [[ -f $TEAM_HOME/.scratch/reports/T7/$id.verdict.json ]]
+  run_bin -0 team report show T7 "$id" --json
+  assert_equal "$(jq -r .kind <<<"$output")" ticket-done
   run_bin -1 --separate-stderr team-next T7 --report 20261101T000000Z-000000
   assert_equal "$stderr" "no report 20261101T000000Z-000000 is logged in T7: teamd logs a report before its notice names it, and a refused report logs nothing"
   assert_equal "$(bg_calls | wc -l)" 3

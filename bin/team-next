@@ -29,13 +29,13 @@
 # (done), PAUSED, QUESTION, BLOCKED (blocked or allowed-way), NEED (need-toolkit), FAILED and
 # INJECTION; a PAUSED stowed is the answer to a STOW.
 # First every check, each refusal changing nothing (no ledger line, no brief, no launch): the
-# report's verdict (team report show T<n> <id> --json) is read, one teamd has not handled yet
-# waiting ("teamd has not handled report <id> yet, and judges it again at its next poll: run
-# team-next T<n> --report <id> again once its notice comes", exit 75) and a refused one refused
-# with teamd's problems ("report <id> was refused, so nothing is handed on: <problems>"), and a
-# recorded one's problems, which logged it all the same, each going to stderr as a line of its
-# own. When the events teamd logged for it hold a kind the contract marks inbox, which teamd's
-# append leaves waiting.md behind on, it brings waiting.md up to date (refresh_inbox in bin/lib/team.sh: team-inbox; a failure is one
+# report is read from the ledger's record of it (team report show T<n> <id> --json: its kind, its
+# events as teamd logged them, its pending review and, for a verdict, its target), and an id the
+# ledger does not hold for the task is refused with team's words ("no report <id> is logged in
+# T<n>: teamd logs a report before its notice names it, and a refused report logs nothing"), exit
+# 1. When the events teamd logged for it hold a kind the contract marks inbox, which teamd's append
+# leaves waiting.md behind on, it brings waiting.md up to date (refresh_inbox in bin/lib/team.sh:
+# team-inbox; a failure is one
 # line on stderr, and the run goes on), even on a rerun or a refusal below. Then launch_refusal in
 # bin/lib/ledger.jq, the one guard team-worker checks too, takes a launch of the role the hand-off launches (a builder for a
 # ticket, a findings round, a stow's round or --fill, a reviewer for a review, none for a report
