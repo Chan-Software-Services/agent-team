@@ -1,7 +1,8 @@
 # lease         `team lease status`: passes held here, warns held elsewhere or released, fails
 #               when GitHub is unreachable, no teamd answers (naming the client's reason) or
 #               team lease refuses, and fails on a fenced machine ("fenced since <time> (holder
-#               seen <name>, epoch <n>)"), reachable or not.
+#               seen <name>, epoch <n>)"), reachable or not, also when its own status read
+#               has just fenced it.
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # bin and err, the doctor's
 # shellcheck disable=SC2034 # holding, for the heartbeat check
@@ -15,6 +16,10 @@ elif fenced=$(fence_reason); then
   rc=fenced
 else
   lease=$(TEAM_HOME=$TEAM_HOME "$bin/team" lease status --json 2>"$err" </dev/null) || rc=$?
+  # A status that reads the lease lost fences the machine and still exits 0.
+  if [[ $rc == 0 ]] && jq -e '.fenced != null' <<<"$lease" >/dev/null && fenced=$(fence_reason); then
+    rc=fenced
+  fi
 fi
 case $rc in
   no-name) report lease FAIL "this machine has no team name to read the lease with" "the machine line's fix, then run team-doctor again" ;;

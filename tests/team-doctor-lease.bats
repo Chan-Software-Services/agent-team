@@ -95,6 +95,17 @@ EOF
   assert_equal "$(line_of lease)" "FAIL lease: fenced since 2026-10-22T14:00:00Z (holder seen laptop, epoch 2); fix: team-resume --wait here, then hand off on the machine that holds the lease once it says this machine is ready (its take clears the fence)"
 }
 
+@test "the lease line fails on a machine its own status read fences, naming the holder it saw" {
+  only_checks 220-lease.sh
+  tools_at arch
+  make_machine laptop
+  steal_lease laptop home-pc
+  [[ ! -e $HOME/.local/state/agent-team/fenced ]]
+  run_bin -1 team-doctor
+  [[ $(line_of lease) =~ ^"FAIL lease: fenced since "[0-9T:-]+"Z (holder seen laptop, epoch 2); fix: team-resume --wait here, then hand off on the machine that holds the lease once it says this machine is ready (its take clears the fence)"$ ]]
+  jq -e '.holder == "laptop" and .epoch == 2' "$HOME/.local/state/agent-team/fenced"
+}
+
 @test "on a fenced machine, each open task's worktree holding what origin lacks gets a salvage line" {
   only_checks 230-salvage.sh
   tools_at arch

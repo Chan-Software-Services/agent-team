@@ -345,7 +345,7 @@ lease: home-pc holds the lease; this machine is ready: say 'hand off' to the coo
   before=$(laptop_state)
 
   on_machine laptop run_bin -1 --separate-stderr team-resume --wait
-  assert_equal "$stderr" "team-resume: team-doctor reports what this machine lacks; fix each, then run team-resume again (nothing changed):
+  assert_equal "$stderr" "team-resume: team-doctor reports what this machine lacks; fix each, then run team-resume again (nothing changed, unless a lease read fenced this machine):
   FAIL trust home: claude --bg in projects/home says Workspace not trusted; fix: Daniel runs claude once in projects/home"
   [[ $output != *'this machine is ready'* ]]
   # home-pc still holds the team, so Daniel fixes this before saying "hand off" there.
@@ -362,7 +362,7 @@ lease: home-pc holds the lease; this machine is ready: say 'hand off' to the coo
   before=$(laptop_state)
 
   on_machine laptop run_bin -1 --separate-stderr team-resume --wait
-  assert_equal "$stderr" "team-resume: team home: dev has 1 commit(s) origin's lacks, which the handoff's push would leave diverged; bring it level with origin's dev, then run \`team-resume --wait\` again (checked before the wait: nothing changed, and home-pc still runs the team)"
+  assert_equal "$stderr" "team-resume: team home: dev has 1 commit(s) origin's lacks, which the handoff's push would leave diverged; bring it level with origin's dev, then run \`team-resume --wait\` again (checked before the wait: nothing changed, unless a lease read fenced this machine, and home-pc still runs the team)"
   [[ $output != *'this machine is ready'* ]]
   assert_equal "$(lease_json | jq -c '[.holder, .state]')" '["home-pc","held"]'
   assert_equal "$(laptop_state)" "$before"
@@ -379,7 +379,7 @@ lease: home-pc holds the lease; this machine is ready: say 'hand off' to the coo
 
   on_machine laptop run_bin -1 --separate-stderr team-resume --wait
   assert_contains "$output" "team home: before the wait: dev is up to date at"
-  assert_equal "$stderr" "team-resume: code: dev has diverged from origin's; bring $CODE_CHECKOUT level with origin's dev, then run \`team-resume --wait\` again (checked before the wait: nothing changed, and home-pc still runs the team)"
+  assert_equal "$stderr" "team-resume: code: dev has diverged from origin's; bring $CODE_CHECKOUT level with origin's dev, then run \`team-resume --wait\` again (checked before the wait: nothing changed, unless a lease read fenced this machine, and home-pc still runs the team)"
   [[ $output != *'this machine is ready'* ]]
   assert_equal "$(git -C "${CODE_CHECKOUT:?}" rev-parse HEAD)" "$code_head"
   assert_equal "$(lease_json | jq -c '[.holder, .state]')" '["home-pc","held"]'
@@ -387,7 +387,7 @@ lease: home-pc holds the lease; this machine is ready: say 'hand off' to the coo
 
   git -C "${CODE_CHECKOUT:?}" switch -q --detach
   on_machine laptop run_bin -1 --separate-stderr team-resume --wait
-  assert_equal "$stderr" "team-resume: code: $CODE_CHECKOUT is on a detached HEAD; check out its branch, then run \`team-resume --wait\` again (checked before the wait: nothing changed, and home-pc still runs the team)"
+  assert_equal "$stderr" "team-resume: code: $CODE_CHECKOUT is on a detached HEAD; check out its branch, then run \`team-resume --wait\` again (checked before the wait: nothing changed, unless a lease read fenced this machine, and home-pc still runs the team)"
   assert_equal "$(lease_json | jq -c '[.holder, .state]')" '["home-pc","held"]'
 }
 
@@ -408,7 +408,7 @@ lease: home-pc holds the lease; this machine is ready: say 'hand off' to the coo
   before=$(laptop_state)
 
   on_machine laptop run_bin -1 --separate-stderr team-resume
-  assert_equal "$stderr" "team-resume: team-doctor reports what this machine lacks; fix each, then run team-resume again (nothing changed):
+  assert_equal "$stderr" "team-resume: team-doctor reports what this machine lacks; fix each, then run team-resume again (nothing changed, unless a lease read fenced this machine):
   FAIL tool jq: 1.6, below the minimum 1.8.1; fix: pacman -S jq"
   assert_equal "$(laptop_state)" "$before"
   assert_equal "$(coordinator_launches)" ""
@@ -439,7 +439,7 @@ SH
   before=$(laptop_state)
 
   on_machine laptop run_bin -1 --separate-stderr team-resume
-  assert_equal "$stderr" "team-resume: team-doctor reports what this machine lacks; fix each, then run team-resume again (nothing changed):
+  assert_equal "$stderr" "team-resume: team-doctor reports what this machine lacks; fix each, then run team-resume again (nothing changed, unless a lease read fenced this machine):
   FAIL trust team home: claude --bg in $laptop/team says Workspace not trusted; fix: Daniel runs claude once in $laptop/team and accepts the trust dialog"
   assert_equal "$(laptop_state)" "$before"
   assert_equal "$(lease_json | jq -c '[.holder, .state]')" '["home-pc","released"]'

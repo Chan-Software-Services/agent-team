@@ -8,11 +8,13 @@
 # Usage: team-resume [--wait | --steal]
 # One line per step, each prefixed by the step; each step is idempotent, so a run that stopped
 # anywhere, run again, finishes the resume. In order:
-#   1. github       team lease status reads the lease from origin: GitHub unreachable is exit 75
-#                   with nothing changed, as at any later step that reaches origin.
+#   1. github       team lease status reads the lease from origin, and fences this machine when
+#                   it reads the lease lost, as its read in step 3 does too: GitHub unreachable is
+#                   exit 75 with nothing changed, as at any later step that reaches origin.
 #   2. doctor       team-doctor; any FAIL stops the resume with every FAIL listed and nothing
-#                   changed, but for the lease and heartbeat lines, which steps 3, 7 and 8 put
-#                   right (a fenced machine's lease line among them: the take clears the fence).
+#                   changed, unless a lease read fenced this machine, but for the lease and
+#                   heartbeat lines, which steps 3, 7 and 8 put right (a fenced machine's lease
+#                   line among them: the take clears the fence).
 #   3. lease        Read again. Held by another machine and fresh: refused, "home-pc holds the
 #                   lease (renewed 4 min ago): run `team-resume --wait` here first, then say 'hand
 #                   off' to the coordinator there once it says this machine is ready"; with --wait,
@@ -21,10 +23,11 @@
 #                   goes stale, which refuses as below). Held elsewhere and stale: refused, naming
 #                   --steal. After the doctor, so --wait started before the handoff is a preflight
 #                   whose FAIL refuses while the old machine still runs the team; before the pull,
-#                   so a refusal changes nothing and a wait ends before the handoff's records are
-#                   pulled. Before its ready line --wait also checks steps 4 and 5 against origin as
-#                   it is, moving nothing ("team home: before the wait: ..."), so a checkout they
-#                   would refuse now (detached, diverged, local changes in the way) refuses while
+#                   so a refusal changes nothing, unless a lease read fenced this machine, and a
+#                   wait ends before the handoff's records are pulled. Before its ready line --wait
+#                   also checks steps 4 and 5 against origin as it is, moving nothing ("team home:
+#                   before the wait: ..."), so a checkout they would refuse now (detached,
+#                   diverged, local changes in the way) refuses while
 #                   the old machine still runs the team, as does a team home with commits origin's
 #                   lacks, which the handoff's push would leave diverged. Local changes to paths
 #                   only the handoff's own commit touches can still refuse step 4 after the release.
@@ -218,7 +221,7 @@ main() {
   fails=$(jq -r --argjson own "$OWN_CHECKS" '.[] | select(.verdict == "FAIL" and (.check | IN($own[]) | not))
     | "  FAIL \(.check): \(.reason)" + if .fix == "" then "" else "; fix: \(.fix)" end' <<<"$out")
   if [[ -n $fails ]]; then
-    printf 'team-resume: team-doctor reports what this machine lacks; fix each, then run team-resume again (nothing changed):\n%s\n' "$fails" >&2
+    printf 'team-resume: team-doctor reports what this machine lacks; fix each, then run team-resume again (nothing changed, unless a lease read fenced this machine):\n%s\n' "$fails" >&2
     exit 1
   fi
   echo "doctor: $(jq -r --argjson own "$OWN_CHECKS" '"\(map(select(.verdict == "PASS")) | length) passed, \(map(select(.verdict == "WARN")) | length) warned"
@@ -236,7 +239,7 @@ main() {
         [[ -z $steal ]] || break
         [[ -n $wait ]] || die "$holder holds the lease (renewed $age min ago): run \`team-resume --wait\` here first, then say 'hand off' to the coordinator there once it says this machine is ready"
         if [[ -z $said ]]; then
-          again="run \`team-resume --wait\` again (checked before the wait: nothing changed, and $holder still runs the team)"
+          again="run \`team-resume --wait\` again (checked before the wait: nothing changed, unless a lease read fenced this machine, and $holder still runs the team)"
           level "team home" "$TEAM_HOME" it "$again" --check
           level code "$code" "$code" "$again" --check
           echo "lease: $holder holds the lease; this machine is ready: say 'hand off' to the coordinator there now (waiting for its release, reading it every ${POLL_SECONDS}s; Ctrl+C stops, changing nothing)"
