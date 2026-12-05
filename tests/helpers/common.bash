@@ -1172,6 +1172,32 @@ make_repo() {
   echo "$clone"
 }
 
+# task_worktree <task> <base>: the task's worktree (its opened event's, in $TEAM_HOME/ledger.jsonl)
+# as a linked worktree of its project's checkout, $HOME/<the project's path in projects.toml>, on
+# the task's branch from <base>. The project's first call makes the checkout, with a bare origin at
+# $BATS_TEST_TMPDIR/origin/<project>.git and <base> holding one commit (base.txt) pushed, and
+# detaches it, so the worktree can check <base> out. Sets wt to the worktree.
+task_worktree() {
+  local opened project branch primary origin
+  opened=$(jq -c --arg t "$1" 'select(.task == $t and .event == "opened")' "$TEAM_HOME/ledger.jsonl")
+  project=$(jq -r .project <<<"$opened") branch=$(jq -r .branch <<<"$opened") wt=$(jq -r .worktree <<<"$opened")
+  primary=$HOME/$(awk -v s="[$project]" '$0 == s { on = 1; next } /^\[/ { on = 0 }
+    on && $1 == "path" { gsub(/"/, "", $3); print $3 }' "$TEAM_HOME/projects.toml")
+  origin=$BATS_TEST_TMPDIR/origin/$project.git
+  if [[ ! -d $origin ]]; then
+    mkdir -p "${origin%/*}"
+    git init -q --bare -b "$2" "$origin"
+    git init -q -b "$2" "$primary"
+    git -C "${primary:?}" remote add origin "$origin"
+    echo start >"$primary/base.txt"
+    git -C "${primary:?}" add base.txt
+    git -C "${primary:?}" commit -q -m "chore: start"
+    git -C "${primary:?}" push -q -u origin "$2"
+    git -C "${primary:?}" checkout -q --detach
+  fi
+  git -C "${primary:?}" worktree add -q -b "$branch" "$wt" "$2"
+}
+
 # redirect_worktree_git <worktree>: rewrite the linked <worktree>'s .git file to name the git
 # directory of a second repository, $BATS_TEST_TMPDIR/redirect (made on the first call), whose
 # config runs a script that touches $BATS_TEST_TMPDIR/marker as its core.fsmonitor and as its
