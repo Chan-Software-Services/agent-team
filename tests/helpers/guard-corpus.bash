@@ -202,11 +202,17 @@ guard_state() {
     held | fenced | offline) ;;
     lost)
       [[ -d $BATS_TEST_TMPDIR/machines/laptop ]] || make_machine laptop
-      # Daniel steals it, outside every session: the last state's session role refuses a take.
-      (unset AGENT_TEAM_ROLE AGENT_TEAM_TASK; steal_lease laptop home-pc)
+      # Daniel hands it to laptop: home-pc's record then shows it released, so the status below
+      # that reads laptop's lease leaves home-pc unfenced and the hook refuses on the holder
+      # alone; after a steal, that reading fences home-pc, which the fenced state covers.
+      guard_release_here
+      (unset AGENT_TEAM_ROLE AGENT_TEAM_TASK; on_machine laptop "$REPO_ROOT/bin/team" lease take >/dev/null)
       ;;
     unreadable-lease) git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git ;;
     no-lease-branch)
+      # Released here first: a record that still shows the lease held reads that released lease
+      # as lost, which fences home-pc.
+      guard_release_here
       [[ -d $BATS_TEST_TMPDIR/origin-no-lease.git ]] ||
         git clone -q --bare --single-branch --branch dev "$BATS_TEST_TMPDIR/origin/agent-team.git" "$BATS_TEST_TMPDIR/origin-no-lease.git"
       git -C "${TEAM_HOME:?}" remote set-url origin "$BATS_TEST_TMPDIR/origin-no-lease.git"
@@ -222,6 +228,15 @@ guard_state() {
     fenced) echo '{"since": "2026-10-22T14:00:00Z", "holder": "laptop", "epoch": 2}' >"$state/fenced" ;;
     offline) echo '{"since": "2026-10-22T13:05:00Z", "posted": true}' >"$state/offline" ;;
   esac
+}
+
+# Release the lease on origin when home-pc's record still holds it, outside every session, since
+# the last state's session role may refuse a release: guard_release_here
+guard_release_here() {
+  (
+    unset AGENT_TEAM_ROLE AGENT_TEAM_TASK
+    ! "$REPO_ROOT/bin/team" lease check >/dev/null 2>&1 || "$REPO_ROOT/bin/team" lease release >/dev/null
+  )
 }
 
 # The settings files a <role>'s session loads its hooks from, in this checkout: settings_of <role>

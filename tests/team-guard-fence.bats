@@ -85,6 +85,14 @@ probe() {
   "${CODE_CHECKOUT:-$REPO_ROOT}/bin/team" lease status >/dev/null 2>&1 || true
 }
 
+# Hand the lease to laptop, as a handoff does: home-pc releases it and laptop takes it. home-pc's
+# record then shows it released, so the probe that reads laptop's lease leaves home-pc unfenced
+# and the hook refuses on the holder alone; after a steal, that reading fences home-pc.
+hand_lease() {
+  "$REPO_ROOT/bin/team" lease release >/dev/null
+  on_machine laptop "$REPO_ROOT/bin/team" lease take >/dev/null
+}
+
 # Make the probe <seconds> old.
 age_probe() {
   jq --argjson s "$1" '.checked_at = (now - $s | floor | todate)' "$state/probe.json" >"$state/probe.json.new"
@@ -118,7 +126,7 @@ age_probe() {
 }
 
 @test "a reply is blocked when the lease on origin names another holder, before any fence" {
-  steal_lease laptop home-pc
+  hand_lease
   # The steal is seen once the probe reads origin's new lease.
   reply -0
   probe
@@ -134,7 +142,7 @@ age_probe() {
 }
 
 @test "without its lease record the holder named decides; without a machine name the fence still refuses first" {
-  steal_lease laptop home-pc
+  hand_lease
   probe
   rm "$state/lease.json"
   reply -2
@@ -284,6 +292,8 @@ lease_decided_refused() {
 }
 
 @test "a reachable origin with no lease branch reads as released, and a call the lease decides passes in silence" {
+  # Released here first: a record that still shows the lease held reads that released lease as lost.
+  run_bin -0 team lease release
   git clone -q --bare --single-branch --branch dev "$BATS_TEST_TMPDIR/origin/agent-team.git" "$BATS_TEST_TMPDIR/no-lease.git"
   git -C "${TEAM_HOME:?}" remote set-url origin "$BATS_TEST_TMPDIR/no-lease.git"
   run git ls-remote "$BATS_TEST_TMPDIR/no-lease.git" refs/heads/lease
@@ -595,7 +605,7 @@ lease_decided_refused() {
     coordinator_call -0 "$command"
   done
 
-  steal_lease laptop home-pc
+  hand_lease
   probe
   for command in "${posts[@]}"; do
     bash_call -2 "$command"
@@ -626,7 +636,7 @@ lease_decided_refused() {
     coordinator_call -0 "$command"
   done
 
-  steal_lease laptop home-pc
+  hand_lease
   probe
   for command in "${answers[@]}"; do
     bash_call -2 "$command"
@@ -665,7 +675,7 @@ lease_decided_refused() {
   for command in "${others[@]}"; do bash_call -0 "$command"; done
   rm "$state/offline"
 
-  steal_lease laptop home-pc
+  hand_lease
   probe
   for command in "${waits[@]}"; do
     bash_call -2 "$command"
@@ -695,7 +705,7 @@ lease_decided_refused() {
   for command in "${archives[@]}"; do bash_call -0 "$command"; done
   rm "$state/offline"
 
-  steal_lease laptop home-pc
+  hand_lease
   probe
   for command in "${archives[@]}"; do
     bash_call -2 "$command"
@@ -730,7 +740,7 @@ assistant_call() {
   assert_equal "$(probes)" 0
 
   lost="Blocked: home-pc no longer holds the lease: origin names laptop (held, epoch 2): a machine that lost the lease pushes, hands off and keeps no list; another machine runs the team now, and the assistant there takes Daniel's messages."
-  steal_lease laptop home-pc
+  hand_lease
   probe
   for command in "${writes[@]}"; do
     assistant_call -2 "$command"

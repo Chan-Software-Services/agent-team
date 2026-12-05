@@ -30,7 +30,7 @@ Every later line is a case, an object of these fields and no other:
   - `held` (the default): this machine holds the lease.
   - `fenced`: this machine is fenced.
   - `offline`: the team holds offline.
-  - `lost`: origin's lease names another holder, which stole it.
+  - `lost`: origin's lease names another holder, which took it after this machine released it, so no reading has fenced this machine.
   - `unreadable-lease`: origin cannot be reached.
   - `no-lease-branch`: origin answers but has no `lease` branch, which reads as released.
   - `no-home`: no team home is named.
