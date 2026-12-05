@@ -171,7 +171,7 @@ then: team-open --task T8 --resume proj --ticket 02"
   run_bin -0 team-pool-move proj "$new_url"
   # Slot 2's .git file names another repository's git directory; slot 3 is a repository of its own.
   redirect_worktree_git "$new_pool/2/proj"
-  git -C "$new_pool/2/proj" status >/dev/null
+  git -C "${new_pool:?}/2/proj" status >/dev/null
   [[ -e $BATS_TEST_TMPDIR/marker ]]
   rm "$BATS_TEST_TMPDIR/marker"
   git -C "${primary:?}" worktree remove --force "$new_pool/3/proj"

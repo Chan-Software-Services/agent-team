@@ -502,7 +502,7 @@ compose port web 80"
   local head
   head=$(git -C "${STACK_WORKTREE:?}" rev-parse HEAD)
   redirect_worktree_git "$STACK_WORKTREE"
-  git -C "$STACK_WORKTREE" status >/dev/null 2>&1 || true
+  git -C "${STACK_WORKTREE:?}" status >/dev/null 2>&1 || true
   [[ -e $BATS_TEST_TMPDIR/marker ]]
   rm "$BATS_TEST_TMPDIR/marker"
   run_bin -0 --separate-stderr team-stack up --worktree "$STACK_WORKTREE"

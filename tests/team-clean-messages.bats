@@ -419,12 +419,12 @@ SH
 
   code_checkout "$(make_repo loose)"
   git -C "${CODE_CHECKOUT:?}" worktree add -q -b feat/T8-loose "$loose"
-  git -C "$loose" commit -q --allow-empty -m $'feat: one\n\nClaude-Session: x'
+  git -C "${loose:?}" commit -q --allow-empty -m $'feat: one\n\nClaude-Session: x'
   run_bin -1 team-clean-messages "$loose" --check
   assert_contains "$output" "team-clean-messages: $loose is a worktree of $(realpath "$CODE_CHECKOUT"), which is no project's primary checkout in projects.toml"
   run_bin -1 team-clean-messages "$loose"
   assert_contains "$output" "is no project's primary checkout in projects.toml"
-  assert_equal "$(git -C "$loose" log -1 --format=%B)" $'feat: one\n\nClaude-Session: x'
+  assert_equal "$(git -C "${loose:?}" log -1 --format=%B)" $'feat: one\n\nClaude-Session: x'
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
 }
 

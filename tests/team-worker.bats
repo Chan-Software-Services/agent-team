@@ -259,7 +259,7 @@ run_fake() {
   local dir role
   dir=$(realpath "$(git -C "${primary:?}" rev-parse --path-format=absolute --git-common-dir)")/worktrees/1
   redirect_worktree_git "$wt1"
-  git -C "$wt1" status >/dev/null
+  git -C "${wt1:?}" status >/dev/null
   [[ -e $BATS_TEST_TMPDIR/marker ]]
   rm "$BATS_TEST_TMPDIR/marker"
   for role in builder planner reviewer; do

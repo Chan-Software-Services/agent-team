@@ -18,7 +18,7 @@ setup() {
 # live by a plain git status, which makes the marker, then the marker removed.
 redirected() {
   redirect_worktree_git "$1"
-  git -C "$1" status >/dev/null 2>&1 || true
+  git -C "${1:?}" status >/dev/null 2>&1 || true
   [[ -e $BATS_TEST_TMPDIR/marker ]]
   rm "$BATS_TEST_TMPDIR/marker"
 }

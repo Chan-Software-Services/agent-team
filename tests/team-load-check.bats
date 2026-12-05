@@ -546,9 +546,16 @@ isolation_pass() {
 @test "a code checkout that is no registered project's fails the planner's isolation check, naming why" {
   inventory --- tdd
   { project site; printf '%s\n' '[site.pool]' 'provider = "git"' 'slots = []'; } >"$TEAM_HOME/projects.toml"
+  # The load check and team-worker run from the code checkout itself, as on the machine: team-worker
+  # takes a worktree's git directory only from a registered project's record or its own checkout's.
+  code_checkout "$code"
+  local ignored
+  ignored=$(git -C "${code:?}" status --porcelain --ignored)
   run_bin -1 team-load-check
   assert_contains "$output" "FAIL planner: $code is no registered project's primary checkout, so neither its project instructions nor its memory directory can be shown to be the project's"
-  left_nothing
+  [[ ! -e $wt ]]
+  assert_equal "$(git -C "${code:?}" worktree list --porcelain | sed -n 's/^worktree //p')" "$code"
+  assert_equal "$(git -C "${code:?}" status --porcelain --ignored)" "$ignored"
 }
 
 # The lease rehearsal. proj's primary checkout has two treehouse slots, free, whose fake lease
