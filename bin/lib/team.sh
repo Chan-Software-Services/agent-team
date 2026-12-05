@@ -12,7 +12,7 @@
 # the script's help_more, if it defined one before sourcing), and provides die, usage_error, team_project, ledger_jq, json_vars, email_kind, refused_emails, ledger_append, teamd_run, ledger_push,
 # task_events, task_event_array, known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir, plan_files, script_place_refusal, local_path,
 # archive_left_out, rsync_rule, archive_task_dir, machine_name, os_release, team_os, claude_cache_dir, tool_dirs,
-# team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_gate, worktree_changes, memory_setting, same_path, bounded, docker_bounded, docker_silence, trust_probe,
+# team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_gate, worktree_git_dir, wt_run, wt_git, worktree_git_refusal, worktree_changes, memory_setting, same_path, bounded, docker_bounded, docker_silence, trust_probe,
 # pool_name, pool_status, pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin, borrow_objects,
 # only_records, records_list, records_pathspecs, origin_git, origin_reason, commit_records, fast_forward, follow_base, render_template,
 # own_project, own_projects, own_bar, advisory_checks, review_app, review_app_repos, review_app_repo_lines, base64url, review_app_jwt, review_app_api, default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions, session_context, machine_level, image_magic, image_type, discord_token, discord_api,
@@ -1139,13 +1139,141 @@ lease_gate() {
   die "$1 starts only on the machine that holds the lease"
 }
 
+# The linked worktree at or containing <path>, taken from its repository's record alone, never from
+# the worktree's own .git file: each <common>/worktrees/<id>/gitdir file of a trusted common git
+# directory names its worktree's <root>/.git, absolute or relative to <common>/worktrees/<id>, and
+# the deepest <root> that is <path> or holds it (both through realpath -m) wins. The trusted common
+# git directories are <project>'s primary checkout's or, with no <project>, each registered
+# project's and the code checkout's (the directory above bin/), each from git run in that checkout.
+# Sets WORKTREE_ROOT (<root>) and WORKTREE_GIT_DIR (<common>/worktrees/<id>), both resolved; fails,
+# printing nothing, with WORKTREE_GIT_WHY set, "<path> is no linked worktree of <project>'s
+# repository", or "... of a registered project's repository or of the code checkout's" with no
+# <project>. A success is kept for the process, so a script calls it once in its top-level shell
+# before its git in the worktree, and the calls in its command substitutions read it:
+# worktree_git_dir <path> [<project>]
+# shellcheck disable=SC2034 # WORKTREE_ROOT, WORKTREE_GIT_DIR and WORKTREE_GIT_WHY are the caller's to read
+declare -gA WORKTREE_GIT_FOUND=() WORKTREE_GIT_COMMONS=()
+worktree_git_dir() {
+  local path=$1 project=${2:-} want key name checkout common record line root best=0 i
+  local wt_projects=() wt_checkouts=() wt_dirs=() wt_roots=() wt_resolved=()
+  WORKTREE_ROOT='' WORKTREE_GIT_DIR='' WORKTREE_GIT_WHY="$path is no linked worktree of a registered project's repository or of the code checkout's"
+  [[ -z $project ]] || WORKTREE_GIT_WHY="$path is no linked worktree of $project's repository"
+  [[ -n $path ]] || return 1
+  want=$(realpath -m -- "$path") key=$want$'\n'$project
+  if [[ -n ${WORKTREE_GIT_FOUND[$key]+set} ]]; then
+    WORKTREE_ROOT=${WORKTREE_GIT_FOUND[$key]%%$'\n'*} WORKTREE_GIT_DIR=${WORKTREE_GIT_FOUND[$key]#*$'\n'}
+    return 0
+  fi
+  if [[ -z ${WORKTREE_GIT_COMMONS[x$project]+set} ]]; then
+    if [[ -n $project ]]; then
+      wt_checkouts=("$(team_project "$project" path 2>/dev/null || true)")
+    else
+      mapfile -t wt_projects < <(team_project --list 2>/dev/null || true)
+      for name in "${wt_projects[@]}"; do
+        [[ -z $name ]] || wt_checkouts+=("$(team_project "$name" path 2>/dev/null || true)")
+      done
+      wt_checkouts+=("$(dirname "$(dirname "$TEAM_LIB")")")
+    fi
+    WORKTREE_GIT_COMMONS[x$project]=''
+    for checkout in "${wt_checkouts[@]}"; do
+      [[ -n $checkout ]] || continue
+      # A caller's own GIT_DIR (wt_run's, around a function that resolves again) is not this checkout's.
+      common=$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+        git -C "$checkout" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || continue
+      WORKTREE_GIT_COMMONS[x$project]+=$common$'\n'
+    done
+  fi
+  while IFS= read -r common; do
+    [[ -n $common ]] || continue
+    for record in "$common"/worktrees/*/gitdir; do
+      [[ -f $record ]] || continue
+      line=''
+      IFS= read -r line <"$record" 2>/dev/null || true
+      [[ -n $line ]] || continue
+      [[ $line == /* ]] || line=${record%/gitdir}/$line
+      wt_dirs+=("${record%/gitdir}") wt_roots+=("${line%/*}")
+    done
+  done <<<"${WORKTREE_GIT_COMMONS[x$project]}"
+  ((${#wt_roots[@]})) || return 1
+  mapfile -t wt_resolved < <(realpath -m -- "${wt_roots[@]}" "${wt_dirs[@]}")
+  for i in "${!wt_roots[@]}"; do
+    root=${wt_resolved[i]}
+    [[ $want == "$root" || $want == "${root%/}"/* ]] || continue
+    if ((${#root} > best)); then
+      best=${#root} WORKTREE_ROOT=$root WORKTREE_GIT_DIR=${wt_resolved[i + ${#wt_roots[@]}]}
+    fi
+  done
+  [[ -n $WORKTREE_ROOT ]] || return 1
+  WORKTREE_GIT_WHY=''
+  WORKTREE_GIT_FOUND[$key]=$WORKTREE_ROOT$'\n'$WORKTREE_GIT_DIR
+}
+
+# Run <command...> in the linked worktree at or containing <path> with its git directory taken from
+# the repository's record (worktree_git_dir, with no project): GIT_DIR and GIT_WORK_TREE are set
+# for the command alone, so a program, origin_git, bounded or a library function, whose inner git
+# inherits them, all run with them. A path no record names runs nothing: "<script>: <why>" on
+# stderr, and 128 returned: wt_run <path> <command...>
+wt_run() {
+  worktree_git_dir "$1" || {
+    printf '%s: %s\n' "${0##*/}" "$WORKTREE_GIT_WHY" >&2
+    return 128
+  }
+  GIT_DIR=$WORKTREE_GIT_DIR GIT_WORK_TREE=$WORKTREE_ROOT "${@:2}"
+}
+
+# git in the linked worktree <path>, its git directory taken from the repository's record (wt_run);
+# -C <path> keeps relative pathspecs as they were: wt_git <path> <git arguments...>
+wt_git() {
+  wt_run "$1" git -C "$1" "${@:2}"
+}
+
+# Why the linked worktree at or containing <path> is refused for a session's work, one line, or
+# nothing when its <root>/.git is a regular file, not a link, whose first line is "gitdir: <x>" and
+# <x> (a relative one taken from <root>) names the git directory the repository's record gives
+# (worktree_git_dir, with <project> when given). Otherwise "<root>/.git <found>, not its git
+# directory <dir>; restore it by hand once you know why it changed: move it aside and write the one
+# line "gitdir: <dir>" to <root>/.git", <found> being "is missing", "is a link", "is a directory",
+# "is no regular file", "holds no gitdir line" or "names <x>"; WORKTREE_GIT_WHY when no record
+# names it. Callers append their consequence. Always exits 0: worktree_git_refusal <path> [<project>]
+worktree_git_refusal() {
+  local file line='' named found=''
+  worktree_git_dir "$@" || {
+    printf '%s\n' "$WORKTREE_GIT_WHY"
+    return 0
+  }
+  file=$WORKTREE_ROOT/.git
+  if [[ -L $file ]]; then
+    found='is a link'
+  elif [[ ! -e $file ]]; then
+    found='is missing'
+  elif [[ -d $file ]]; then
+    found='is a directory'
+  elif [[ ! -f $file ]]; then
+    found='is no regular file'
+  else
+    IFS= read -r line <"$file" 2>/dev/null || true
+    if [[ $line =~ ^gitdir:\ *(.*[^[:space:]])[[:space:]]*$ ]]; then
+      named=${BASH_REMATCH[1]}
+      if [[ $named == /* ]]; then same_path "$named" "$WORKTREE_GIT_DIR" || found="names $named"
+      else same_path "$WORKTREE_ROOT/$named" "$WORKTREE_GIT_DIR" || found="names $named"; fi
+    else
+      found='holds no gitdir line'
+    fi
+  fi
+  [[ -z $found ]] ||
+    printf '%s\n' "$file $found, not its git directory $WORKTREE_GIT_DIR; restore it by hand once you know why it changed: move it aside and write the one line \"gitdir: $WORKTREE_GIT_DIR\" to $file"
+}
+
 # What is not committed in the worktree <wt>, one line per kind, nothing when it is clean (files
-# git ignores are fine): "changes to tracked files: <files>", "untracked files: <files>".
+# git ignores are fine): "changes to tracked files: <files>", "untracked files: <files>". Its git
+# runs through wt_git; a path no repository's record names prints nothing on stdout, wt_run's line
+# on stderr, and returns 128, so a caller resolves the worktree first: worktree_changes <wt>
 worktree_changes() {
   local list
-  list=$(git -C "$1" diff --name-only HEAD | paste -sd ' ')
+  wt_run "$1" : || return
+  list=$(wt_git "$1" diff --name-only HEAD | paste -sd ' ')
   [[ -z $list ]] || echo "changes to tracked files: $list"
-  list=$(git -C "$1" ls-files --others --exclude-standard | paste -sd ' ')
+  list=$(wt_git "$1" ls-files --others --exclude-standard | paste -sd ' ')
   [[ -z $list ]] || echo "untracked files: $list"
 }
 
@@ -1402,20 +1530,24 @@ pool_entry() {
   return 1
 }
 
-# What keeps the leased slot <slot> from taking a task, as team-open checks it: worktree_changes'
-# lines, then "a non-empty task directory <task_dir>: <names>"; nothing when it is clean. Fails,
-# printing why, when <slot> is no worktree of the primary checkout <primary>:
+# What keeps the leased slot <slot> from taking a task, as team-open checks it: worktree_git_refusal's
+# line, then worktree_changes' lines, then "a non-empty task directory <task_dir>: <names>";
+# nothing when it is clean. Fails, printing why, when no repository's record names <slot> as a
+# linked worktree, or when the record that does is not the primary checkout <primary>'s:
 # slot_changes <primary> <slot> <task_dir>
 slot_changes() {
   local primary=$1 slot=$2 task_dir=$3 common list
-  common=$(git -C "$slot" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || {
+  worktree_git_dir "$slot" || {
     echo "the leased slot $slot is not a git worktree"
     return 1
   }
-  same_path "$common" "$(git -C "$primary" rev-parse --path-format=absolute --git-common-dir)" || {
+  common=$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+    git -C "$primary" rev-parse --path-format=absolute --git-common-dir)
+  same_path "$(dirname "$(dirname "$WORKTREE_GIT_DIR")")" "$common" || {
     echo "the leased slot $slot is not a worktree of $primary"
     return 1
   }
+  worktree_git_refusal "$slot"
   worktree_changes "$slot"
   if [[ -d $slot/$task_dir ]]; then
     list=$(find "$slot/$task_dir" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | paste -sd ' ')
@@ -1438,7 +1570,7 @@ secret_paths() {
 # The untracked files of the worktree <wt> that may hold a secret (secret_paths), one per line,
 # which a snapshot leaves out (files git ignores are never in one): snapshot_left_out <wt>
 snapshot_left_out() {
-  git -c core.fsmonitor=false -C "$1" ls-files -z --others --exclude-standard | secret_paths
+  wt_git "$1" -c core.fsmonitor=false ls-files -z --others --exclude-standard | secret_paths
 }
 
 # The -c options, one per line, under which git runs no command a worktree's repository config
@@ -1452,26 +1584,28 @@ inert_config() {
   while IFS= read -r key; do
     name=${key#filter.} name=${name%.*}
     printf '%s\n' "filter.$name.clean=" "filter.$name.process=" "filter.$name.required=false"
-  done < <(git -C "$1" config --name-only --get-regexp '^filter\..+\.(clean|process)$' | sort -u)
+  done < <(wt_git "$1" config --name-only --get-regexp '^filter\..+\.(clean|process)$' | sort -u)
 }
 
 # The tree of the worktree <wt> as it is, uncommitted changes and untracked files included (files
 # git ignores, and those snapshot_left_out names, are not), built in a copy of its index so the
 # worktree's own index is never touched, under inert_config, so no command of the worktree's runs;
 # it equals HEAD's tree when the worktree is clean (a file a filter cleans aside, once changed).
+# Its git runs through wt_git, the worktree's git directory taken from the repository's record.
 # Every step's status is checked, so it fails the same in a condition as under set -e: it returns
 # 1 with the failing command's own lines on stderr (git's, for a file it cannot read or a nested
 # repository with no commit), for the caller to report: worktree_tree <wt>
 worktree_tree() {
   local wt=$1 index copy tree='' rc=0 option inert=()
-  index=$(git -C "$wt" rev-parse --path-format=absolute --git-path index) || return 1
+  wt_run "$wt" : || return 1
+  index=$(wt_git "$wt" rev-parse --path-format=absolute --git-path index) || return 1
   while IFS= read -r option; do inert+=(-c "$option"); done < <(inert_config "$wt")
   copy=$(team_mktemp) || return 1
   # A copy of the real index keeps what git knows of each file's state; with none, HEAD's.
-  if [[ -f $index ]]; then cp "$index" "$copy"; else GIT_INDEX_FILE=$copy git "${inert[@]}" -C "$wt" read-tree HEAD; fi &&
-    GIT_INDEX_FILE=$copy git "${inert[@]}" -C "$wt" add -A &&
-    snapshot_left_out "$wt" | GIT_INDEX_FILE=$copy git "${inert[@]}" -C "$wt" update-index --force-remove --stdin &&
-    tree=$(GIT_INDEX_FILE=$copy git "${inert[@]}" -C "$wt" write-tree) || rc=1
+  if [[ -f $index ]]; then cp "$index" "$copy"; else GIT_INDEX_FILE=$copy wt_git "$wt" "${inert[@]}" read-tree HEAD; fi &&
+    GIT_INDEX_FILE=$copy wt_git "$wt" "${inert[@]}" add -A &&
+    snapshot_left_out "$wt" | GIT_INDEX_FILE=$copy wt_git "$wt" "${inert[@]}" update-index --force-remove --stdin &&
+    tree=$(GIT_INDEX_FILE=$copy wt_git "$wt" "${inert[@]}" write-tree) || rc=1
   team_tmp_rm "$copy"
   ((rc == 0)) || return 1
   printf '%s\n' "$tree"

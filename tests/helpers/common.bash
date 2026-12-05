@@ -1172,6 +1172,30 @@ make_repo() {
   echo "$clone"
 }
 
+# redirect_worktree_git <worktree>: rewrite the linked <worktree>'s .git file to name the git
+# directory of a second repository, $BATS_TEST_TMPDIR/redirect (made on the first call), whose
+# config runs a script that touches $BATS_TEST_TMPDIR/marker as its core.fsmonitor and as its
+# post-checkout, pre-commit and reference-transaction hooks (core.hooksPath). A git call that
+# reads the worktree's .git file runs that repository's config and makes the marker; one that
+# takes the worktree's git directory from the repository's record does not. A marker test proves
+# the fixture live first: one plain `git -C <worktree> status` makes the marker, the test removes
+# it, runs the script, and asserts the marker absent.
+redirect_worktree_git() {
+  local repo=$BATS_TEST_TMPDIR/redirect hook
+  if [[ ! -d $repo ]]; then
+    git init -q "$repo"
+    mkdir -p "$repo/.git/marker-hooks"
+    printf '#!/bin/sh\ntouch "%s"\n' "$BATS_TEST_TMPDIR/marker" >"$repo/.git/touch-marker"
+    chmod +x "$repo/.git/touch-marker"
+    for hook in post-checkout pre-commit reference-transaction; do
+      ln -s ../touch-marker "$repo/.git/marker-hooks/$hook"
+    done
+    git -C "${repo:?}" config core.fsmonitor "$repo/.git/touch-marker"
+    git -C "${repo:?}" config core.hooksPath "$repo/.git/marker-hooks"
+  fi
+  printf 'gitdir: %s\n' "$repo/.git" >"$1/.git"
+}
+
 # other_spelling <path>: another spelling of the existing <path>, its last part upper-cased, which
 # names the same directory: by itself on a case-insensitive filesystem (APFS, as on a Mac), where
 # realpath keeps the case it is given, else through a symlink so named.
