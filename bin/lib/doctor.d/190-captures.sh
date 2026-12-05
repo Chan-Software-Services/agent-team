@@ -36,7 +36,7 @@ fi
 # path per line. A slot is judged only when the ledger says who holds it, and only a worktree of the
 # project's own checkout, since a clone sharing a treehouse pool keeps its slots and what is in them.
 idle_shots() {
-  local holders projects project facts primary mine common how where slot held=() kept=() slots=()
+  local holders projects project facts primary mine how where slot held=() kept=() slots=()
   if [[ ! -f $TEAM_HOME/ledger.jsonl ]] || ! project_registry --list 2>/dev/null; then return 0; fi
   projects=$registry_reply
   holders=$(ledger_jq 'ledger_events | by_task | .[]
@@ -65,10 +65,12 @@ idle_shots() {
       [[ ! -L $slot/.scratch ]] || continue
       [[ -n $(find "$slot/.scratch/shots" -mindepth 1 -print -quit 2>/dev/null) ]] || continue
       ! pool_slot "$slot" "${held[@]}" >/dev/null || continue
-      common=$(git -C "$slot" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || continue
-      same_path "$common" "$mine" || continue
+      # A worktree of the project's own repository, as that repository's record has it
+      # (worktree_git_dir, bin/lib/team.sh), never as the slot's .git file says.
+      worktree_git_dir "$slot" "$project" || continue
+      same_path "$(dirname "$(dirname "$WORKTREE_GIT_DIR")")" "$mine" || continue
       # A kept worktree keeps what it has, until it leaves its branch by a return no close sees.
-      if pool_slot "$slot" "${kept[@]}" >/dev/null && git -C "$slot" symbolic-ref -q HEAD >/dev/null; then continue; fi
+      if pool_slot "$slot" "${kept[@]}" >/dev/null && wt_git "$slot" symbolic-ref -q HEAD >/dev/null; then continue; fi
       echo "$slot/.scratch/shots"
     done
   done <<<"$projects"

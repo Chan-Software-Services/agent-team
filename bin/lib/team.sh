@@ -1639,7 +1639,9 @@ wip_origin() {
 # of that checkout's repository config: its objects/info/alternates names that repository's
 # objects (and its shallow file, when it has one), its core.alternateRefsCommand lists none of
 # that repository's refs, and it holds what records_git_options gives a call, so a call from it
-# takes the login for the records that the team home's own git takes: borrow_objects <dir> <checkout>
+# takes the login for the records that the team home's own git takes. A linked worktree's
+# repository is the one its record names (worktree_git_dir), never its .git file's, so a caller
+# resolves a worktree before it: borrow_objects <dir> <checkout>
 borrow_objects() {
   local borrow_common borrow_option
   if [[ ! -d $1 ]]; then
@@ -1652,7 +1654,11 @@ borrow_objects() {
       git --git-dir="$1" config --add "${borrow_option%%=*}" "${borrow_option#*=}" || { rm -rf -- "$1" && return 1; }
     done
   fi
-  borrow_common=$(git -C "$2" rev-parse --path-format=absolute --git-common-dir) || return 1
+  if worktree_git_dir "$2"; then
+    borrow_common=$(dirname "$(dirname "$WORKTREE_GIT_DIR")")
+  else
+    borrow_common=$(git -C "$2" rev-parse --path-format=absolute --git-common-dir) || return 1
+  fi
   printf '%s\n' "$borrow_common/objects" >"$1/objects/info/alternates" || return 1
   rm -f "$1/shallow"
   [[ ! -f $borrow_common/shallow ]] || cp "$borrow_common/shallow" "$1/shallow"

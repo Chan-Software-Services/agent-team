@@ -384,20 +384,52 @@ T4 home: archived .scratch/task to tasks/T4/scratch"
   [[ ! -e $state/last-checkpoint ]]
 }
 
-@test "a worktree whose project is gone from the registry is that worktree's failure; its snapshot is pushed and the next task still runs" {
+@test "a worktree whose project is gone from the registry is skipped as missing, with no git run in it, and the next task still runs" {
   run_bin -0 team-open site feature feat work1 "Work 1"
   run_bin -0 team-open home feature feat work2 "Work 2"
-  echo "change 1" >"$HOME/slots/site/1/change.txt"
+  local site_wt=$HOME/slots/site/1 real_git
+  echo "change 1" >"$site_wt/change.txt"
   echo "spec 2" >"$HOME/slots/home/1/.scratch/task/spec.md"
   sed -i '/^\[site/,$d' "$TEAM_HOME/projects.toml"
+  # Every git call run in the site worktree or naming it, by its directory, its arguments or the
+  # work tree it is given, is logged.
+  real_git=$(command -v git)
+  cat >"$BATS_TEST_TMPDIR/stubs/git" <<EOF
+#!/usr/bin/env bash
+[[ "\$PWD \$* \${GIT_WORK_TREE:-}" != *"$site_wt"* ]] || echo "\$PWD \$*" >>"$STUB_CALLS/git-in.log"
+exec "$real_git" "\$@"
+EOF
+  chmod +x "$BATS_TEST_TMPDIR/stubs/git"
 
-  run_bin -1 --separate-stderr team-checkpoint
-  assert_equal "$stderr" "team-checkpoint: T1 site: cannot read site from the registry: unknown project 'site'; known: home"
-  assert_contains "$output" "T1 site: pushed wip/site/T1"
+  run_bin -0 --separate-stderr team-checkpoint
+  assert_equal "$stderr" ""
+  assert_contains "$output" "T1 site: skipped: $site_wt is missing"
   assert_contains "$output" "T2 home: archived .scratch/task to tasks/T2/scratch"
   assert_contains "$output" "T2 home: pushed wip/home/T2"
   assert_contains "$output" "team home: committed"
-  [[ ! -e $state/last-checkpoint ]]
+  assert_equal "$(cat "$STUB_CALLS/git-in.log" 2>/dev/null)" ""
+  run -1 git -C "${team_origin:?}" rev-parse -q --verify wip/site/T1
+}
+
+@test "a checkpoint of a worktree whose .git file names another git directory snapshots its real uncommitted change, its git directory taken from the repository's record" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local wt=$HOME/slots/home/1 head
+  head=$(git -C "${wt:?}" rev-parse HEAD)
+  echo "real change" >"$wt/change.txt"
+  redirect_worktree_git "$wt"
+  git -C "${wt:?}" status >/dev/null
+  [[ -e $BATS_TEST_TMPDIR/marker ]]
+  rm "$BATS_TEST_TMPDIR/marker"
+
+  run_bin -0 --separate-stderr team-checkpoint --force
+  assert_equal "$stderr" ""
+  assert_contains "$output" "T1 home: pushed wip/home/T1"
+  assert_equal "$(git -C "${team_origin:?}" show wip/home/T1:change.txt)" "real change"
+  assert_equal "$(git -C "${team_origin:?}" rev-parse wip/home/T1^)" "$head"
+  # A second run reads the snapshot it pushed back as up to date.
+  run_bin -0 --separate-stderr team-checkpoint --force
+  assert_contains "$output" "T1 home: wip/home/T1 is up to date"
+  [[ ! -e $BATS_TEST_TMPDIR/marker ]]
 }
 
 @test "a failed read or push of one worktree's wip ref is that worktree's failure alone" {

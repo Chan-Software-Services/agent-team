@@ -80,18 +80,20 @@ if [[ -n $fenced ]]; then
   if [[ -e $TEAM_HOME/ledger.jsonl ]]; then
     while IFS=$'\t' read -r task project ticket wt; do
       [[ $ticket != - ]] || ticket=''
-      top=$(git -C "$wt" rev-parse --show-toplevel 2>/dev/null) || continue
-      same_path "$top" "$wt" || continue
+      # Its git directory comes from the repository's record (worktree_git_dir, bin/lib/team.sh),
+      # never from its .git file.
+      worktree_git_dir "$wt" || continue
+      same_path "$WORKTREE_ROOT" "$wt" || continue
       # Commits on no origin branch: a checkpoint's wip/<project>/T<n> is not one, since the next
       # checkpoint replaces it and team-close deletes it.
-      count=$(git -C "$wt" rev-list --count HEAD --not --exclude='origin/wip/*' --remotes=origin)
+      count=$(wt_git "$wt" rev-list --count HEAD --not --exclude='origin/wip/*' --remotes=origin)
       mapfile -t found < <(worktree_changes "$wt")
       ((count > 0 || ${#found[@]} > 0)) || continue
       # A ticket worktree's work is its own: salvage/<project>/T<n>--NN-<machine>, its line
       # "salvage T<n> <project>--NN", so it never shares the task worktree's branch.
       ref=salvage/$project/$task${ticket:+--$ticket}-$machine
       kept=$(awk -v ref="refs/heads/$ref" '$2 == ref { print $1 }' <<<"$salvaged")
-      if ((${#found[@]} == 0)) && [[ -n $kept ]] && git -C "$wt" merge-base --is-ancestor HEAD "$kept" 2>/dev/null; then
+      if ((${#found[@]} == 0)) && [[ -n $kept ]] && wt_git "$wt" merge-base --is-ancestor HEAD "$kept" 2>/dev/null; then
         continue
       fi
       salvage=1

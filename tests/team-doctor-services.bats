@@ -1036,6 +1036,24 @@ slot_closed() {
   assert_contains "$(line_of captures)" "WARN captures: ~/.treehouse/Conventioner-3930b8/1/Conventioner/.scratch/shots/ is left behind"
 }
 
+@test "the captures line reads a slot whose .git file names another git directory from the repository's record" {
+  only_checks 190-captures.sh
+  tools_at arch
+  local slot
+  # A kept slot Daniel returned by hand: detached, so its screenshots are left behind, while the
+  # other git directory's HEAD is on a branch.
+  slot=$(slot_with_shots 1)
+  slot_opened T5 "$slot"
+  slot_closed T5 "$slot" kept
+  redirect_worktree_git "$slot"
+  git -C "${slot:?}" status >/dev/null
+  [[ -e $BATS_TEST_TMPDIR/marker ]]
+  rm "$BATS_TEST_TMPDIR/marker"
+  run_bin team-doctor
+  assert_contains "$(line_of captures)" "WARN captures: ~/.treehouse/Conventioner-3930b8/1/Conventioner/.scratch/shots/ is left behind"
+  [[ ! -e $BATS_TEST_TMPDIR/marker ]]
+}
+
 @test "the captures line leaves another clone's worktree in the pool, and judges nothing without a ledger or a registry" {
   only_checks 190-captures.sh
   tools_at arch
