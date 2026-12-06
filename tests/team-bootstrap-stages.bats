@@ -165,7 +165,7 @@ teamd: running: $ensure"
   assert_equal "$(cat "$STUB_CALLS/cargo.pwd")" "$CODE_CHECKOUT"
   assert_equal "$(cat "$STUB_CALLS/teamd.log")" "TEAM_HOME=$TEAM_HOME service ensure"
   run_bin -0 team-bootstrap --stage teamd
-  assert_equal "$output" "teamd: done: target/release/teamd is not older than its sources, and agent-team-teamd is active and not older than it"
+  assert_equal "$output" "teamd: done: target/release/teamd is not older than its sources, and agent-team-teamd is active and runs it"
   assert_equal "$(stub_calls cargo | wc -l)" 1
 
   # A service that is not installed, its binary current: only the ensure runs.
@@ -217,7 +217,7 @@ SH
 teamd: running: $CODE_CHECKOUT/target/release/teamd service ensure"
   assert_equal "$(grep -v 'status --json' "$STUB_CALLS/teamd.log")" "TEAM_HOME=$TEAM_HOME service ensure"
   run_bin -0 team-bootstrap --stage teamd
-  assert_equal "$output" "teamd: done: target/release/teamd is not older than its sources, and agent-team-teamd is active and not older than it"
+  assert_equal "$output" "teamd: done: target/release/teamd is not older than its sources, and agent-team-teamd is active and runs it"
 }
 
 @test "tools: rustup with no default toolchain gets rust-toolchain.toml's channel as its default, and a default already set is left" {

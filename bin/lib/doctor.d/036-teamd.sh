@@ -5,9 +5,10 @@
 #               `cd <code checkout> && cargo build --release --locked --bin teamd`. Built and
 #               current, it reads the user service agent-team-teamd (a systemd user unit on
 #               Linux, a LaunchAgent on macOS) with that binary's teamd service status --json, and
-#               fails when the service is not installed, not active, runs a teamd older than the
-#               binary, or its installed unit has no watchdog (watchdog_seconds 0; null, where
-#               the service manager keeps none, passes), or when its status cannot be read,
+#               fails when the service is not installed, not active, runs a binary other than it
+#               (by the file's device and inode, never start times), or its installed unit has no
+#               watchdog (watchdog_seconds 0; null, where the service manager keeps none,
+#               passes), or when its status cannot be read,
 #               the fix `<code checkout>/target/release/teamd service ensure`; it passes
 #               otherwise. It never builds, and TEAM_TEAMD does not change it. No line without
 #               a rust-toolchain.toml, as the toolchain's own line.
@@ -26,13 +27,13 @@ if [[ -f $teamd_code/rust-toolchain.toml ]]; then
   else
     teamd_why=$(jq -er 'if .installed != true then "is not installed"
       elif .active != true then "is not active"
-      elif .binary_current == false then "runs a teamd older than target/release/teamd (pid \(.main_pid // "?") since \(.since // "?"))"
+      elif .binary_current == false then "runs a binary other than target/release/teamd as it is now (pid \(.main_pid // "?") since \(.since // "?"))"
       elif .watchdog_seconds == 0 then "has no watchdog, so a teamd whose heartbeat stalls is never restarted"
       else "" end' <<<"$teamd_status" 2>/dev/null) || teamd_why="is unknown: teamd service status --json printed no status"
     if [[ -n $teamd_why ]]; then
       report teamd FAIL "the user service agent-team-teamd $teamd_why" "$teamd_ensure"
     else
-      report teamd PASS "$teamd_fresh, and agent-team-teamd is active and not older than it"
+      report teamd PASS "$teamd_fresh, and agent-team-teamd is active and runs it"
     fi
   fi
 fi

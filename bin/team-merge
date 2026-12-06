@@ -244,8 +244,8 @@
 # build teamd: <reason>; ...") followed by "; the next append builds it", the exit staying 0. Once
 # built, on Linux and macOS, it runs teamd service ensure, so the service agent-team-teamd (a
 # systemd user unit, or a LaunchAgent on macOS) runs the new teamd, installed when missing, saying
-# ensure's line ("teamd restarted: its binary is newer than its process" and the like), or "teamd
-# did not restart: <reason>; run teamd service ensure", the exit staying 0; a fenced machine runs
+# ensure's line ("teamd restarted: its process did not run the unit's binary as it is now" and the
+# like), or "teamd did not restart: <reason>; run teamd service ensure", the exit staying 0; a fenced machine runs
 # none, saying "teamd service ensure skipped: this machine is <fence>". After an ensure that worked,
 # while the old heartbeat is still installed (the agent-team-heartbeat timer unit on Linux, the
 # agent-team.heartbeat LaunchAgent's plist on macOS), it moves the heartbeat into teamd once with

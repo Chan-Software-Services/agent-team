@@ -154,6 +154,10 @@ pub enum Reason {
     ServiceNotifyFailed {
         cause: String,
     },
+    ServiceStillActive {
+        name: String,
+        pid: Option<u32>,
+    },
     UnitPathUnwritable(PathBuf),
     PlistUnwritable(String),
     InvalidVariableName(String),
@@ -386,6 +390,7 @@ impl Reason {
             Reason::ServiceNotInstalled(..) => "service_not_installed",
             Reason::ServiceCommandFailed { .. } => "service_command_failed",
             Reason::ServiceNotifyFailed { .. } => "service_notify_failed",
+            Reason::ServiceStillActive { .. } => "service_still_active",
             Reason::UnitPathUnwritable(..) => "unit_path_unwritable",
             Reason::PlistUnwritable(..) => "plist_unwritable",
             Reason::InvalidVariableName(..) => "invalid_variable_name",
@@ -683,6 +688,18 @@ impl fmt::Display for Reason {
             }
             Reason::ServiceNotifyFailed { cause } => {
                 write!(formatter, "could not notify the service manager: {cause}")
+            }
+            Reason::ServiceStillActive {
+                name,
+                pid: Some(pid),
+            } => {
+                write!(
+                    formatter,
+                    "{name} is still active after its stop (pid {pid})"
+                )
+            }
+            Reason::ServiceStillActive { name, pid: None } => {
+                write!(formatter, "{name} is still active after its stop")
             }
             Reason::UnitPathUnwritable(path) => write!(
                 formatter,
@@ -1036,6 +1053,17 @@ mod tests {
     }
 
     #[test]
+    fn a_service_still_active_after_its_stop_is_unavailable_under_its_code() {
+        let error = Error::unavailable(Reason::ServiceStillActive {
+            name: "agent-team-teamd".to_owned(),
+            pid: Some(4242),
+        });
+        assert_eq!(error.reason.id(), "service_still_active");
+        assert_eq!(error.class, Class::Unavailable);
+        assert_eq!(error.exit_code(), 75);
+    }
+
+    #[test]
     fn an_error_says_its_reason_alone() {
         let error = Error::conflict(Reason::InvalidTaskId("T0".to_owned()));
         assert_eq!(
@@ -1358,6 +1386,20 @@ mod tests {
                     cause: "Connection refused (os error 111)".to_owned(),
                 },
                 "could not notify the service manager: Connection refused (os error 111)",
+            ),
+            (
+                Reason::ServiceStillActive {
+                    name: "agent-team-teamd".to_owned(),
+                    pid: Some(4242),
+                },
+                "agent-team-teamd is still active after its stop (pid 4242)",
+            ),
+            (
+                Reason::ServiceStillActive {
+                    name: "agent-team-teamd".to_owned(),
+                    pid: None,
+                },
+                "agent-team-teamd is still active after its stop",
             ),
             (
                 Reason::UnitPathUnwritable(PathBuf::from("opt/teamd")),

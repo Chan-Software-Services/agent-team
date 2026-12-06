@@ -169,7 +169,7 @@ enum ServiceCommand {
     Start,
     #[command(
         about = "Stop the service",
-        after_long_help = "Reads the user unit agent-team-teamd.\nWrites nothing but the service's state.\nRefuses when the unit is not installed."
+        after_long_help = "Reads the user unit agent-team-teamd.\nWrites nothing but the service's state, then reads its status again and refuses, exiting 75, when it is still active.\nSays so and exits 0 when the unit is not installed."
     )]
     Stop,
     #[command(
@@ -187,7 +187,7 @@ enum ServiceCommand {
     },
     #[command(
         about = "Install, start or restart the service as it needs, saying which",
-        after_long_help = "Reads the user unit agent-team-teamd, its state and the teamd binary's modification time.\nWrites the unit when it is missing or differs but for its PATH, which an installed unit keeps unless --path is given, and the service's state.\nRefuses on a machine with no service manager."
+        after_long_help = "Reads the user unit agent-team-teamd, its state, and the file its process runs and the teamd binary, by device and inode.\nWrites the unit when it is missing or differs but for its PATH, which an installed unit keeps unless --path is given, and the service's state.\nRefuses on a machine with no service manager."
     )]
     Ensure {
         #[arg(

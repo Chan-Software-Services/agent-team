@@ -53,9 +53,9 @@ service_is() {
   echo "$1" >"$CODE_CHECKOUT/target/release/status.json"
 }
 
-pass="PASS teamd: target/release/teamd is not older than its sources, and agent-team-teamd is active and not older than it"
+pass="PASS teamd: target/release/teamd is not older than its sources, and agent-team-teamd is active and runs it"
 
-@test "the teamd line passes when target/release/teamd is not older than its sources and the service is active and not older than it" {
+@test "the teamd line passes when target/release/teamd is not older than its sources and the service is active and runs it" {
   built
   run_bin -0 team-doctor
   assert_equal "$output" "$pass"
@@ -65,7 +65,7 @@ pass="PASS teamd: target/release/teamd is not older than its sources, and agent-
   assert_equal "$output" "$pass"
 }
 
-@test "on Linux the teamd line fails when agent-team-teamd is not installed, not active, or runs an older teamd, naming teamd service ensure" {
+@test "on Linux the teamd line fails when agent-team-teamd is not installed, not active, or runs a binary other than the installed one, naming teamd service ensure" {
   built
   service_is '{"installed":false,"active":false,"main_pid":null,"since":null,"unit_current":false,"binary_current":null,"current":false}'
   run_bin -1 team-doctor
@@ -75,7 +75,7 @@ pass="PASS teamd: target/release/teamd is not older than its sources, and agent-
   assert_equal "$output" "FAIL teamd: the user service agent-team-teamd is not active; fix: $ensure"
   service_is '{"installed":true,"active":true,"main_pid":4242,"since":"2026-12-03T09:00:00Z","unit_current":true,"binary_current":false,"current":false}'
   run_bin -1 team-doctor
-  assert_equal "$output" "FAIL teamd: the user service agent-team-teamd runs a teamd older than target/release/teamd (pid 4242 since 2026-12-03T09:00:00Z); fix: $ensure"
+  assert_equal "$output" "FAIL teamd: the user service agent-team-teamd runs a binary other than target/release/teamd as it is now (pid 4242 since 2026-12-03T09:00:00Z); fix: $ensure"
   touch "$CODE_CHECKOUT/target/release/status-fails"
   run_bin -1 team-doctor
   assert_equal "$output" "FAIL teamd: cannot read the user service agent-team-teamd: teamd: systemctl --user show agent-team-teamd failed: Failed to connect to user scope bus via local transport: No such file or directory; fix: $ensure"
