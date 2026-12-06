@@ -12,10 +12,11 @@ use crate::files::{self, FileIdentity, unavailable};
 use crate::service::check_name;
 use crate::{
     Capabilities, Child, Environment, Listener, LockGuard, Notice, Peer, Platform, ProcessSpec,
-    ServiceSpec, ServiceStatus, Signal, UnixStream, Watch, lock, process, socket,
+    ServiceSpec, ServiceStatus, Signal, UnixStream, lock, process, socket,
 };
 
 const FIRST_FAKE_PID: u32 = 4_000_000;
+const PS: &str = "ps";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Operation {
@@ -32,6 +33,10 @@ pub enum Operation {
     AppendLine {
         path: PathBuf,
         bytes: Vec<u8>,
+    },
+    AppendLines {
+        path: PathBuf,
+        lines: Vec<Vec<u8>>,
     },
     Read {
         path: PathBuf,
@@ -76,6 +81,9 @@ pub enum Operation {
         path: PathBuf,
     },
     Peer,
+    Ancestry {
+        pid: u32,
+    },
     Spawn {
         spec: ProcessSpec,
     },
@@ -89,10 +97,6 @@ pub enum Operation {
     },
     Reap {
         pid: u32,
-    },
-    Watch {
-        paths: Vec<PathBuf>,
-        interval: Duration,
     },
 }
 
@@ -108,6 +112,7 @@ struct Tables {
     processes: Vec<(u32, ProcessSpec)>,
     scripted: BTreeMap<PathBuf, i32>,
     peer: Option<Peer>,
+    parents: BTreeMap<u32, u32>,
     next_pid: u32,
     read_tail_fails_after_append: bool,
     service_notify_fails: bool,
@@ -188,6 +193,10 @@ impl FakePlatform {
         self.tables().peer = peer;
     }
 
+    pub fn set_parent(&self, pid: u32, parent: u32) {
+        self.tables().parents.insert(pid, parent);
+    }
+
     pub fn fail_next_read_tail_after_append(&self) {
         self.tables().read_tail_fails_after_append = true;
     }
@@ -230,10 +239,12 @@ impl FakePlatform {
     }
 
     fn read_tail_fails(&self) -> bool {
-        let appended = self
-            .operations()
-            .iter()
-            .any(|operation| matches!(operation, Operation::AppendLine { .. }));
+        let appended = self.operations().iter().any(|operation| {
+            matches!(
+                operation,
+                Operation::AppendLine { .. } | Operation::AppendLines { .. }
+            )
+        });
         let mut tables = self.tables();
         let fails = appended && tables.read_tail_fails_after_append;
         if fails {
@@ -316,6 +327,21 @@ impl Platform for FakePlatform {
         let line = files::line(path, bytes)?;
         files::open_append(path)?
             .write_all(&line)
+            .map_err(|error| unavailable(FileAction::Append, path, &error))
+    }
+
+    fn append_lines(&self, path: &Path, lines: &[&[u8]]) -> Result<(), Error> {
+        self.record(Operation::AppendLines {
+            path: path.to_path_buf(),
+            lines: lines.iter().map(|line| line.to_vec()).collect(),
+        });
+        self.inside(path)?;
+        let joined = files::lines(path, lines)?;
+        if joined.is_empty() {
+            return Ok(());
+        }
+        files::open_append(path)?
+            .write_all(&joined)
             .map_err(|error| unavailable(FileAction::Append, path, &error))
     }
 
@@ -484,6 +510,15 @@ impl Platform for FakePlatform {
         }
     }
 
+    fn ancestry(&self, pid: u32) -> Result<Vec<u32>, Error> {
+        self.record(Operation::Ancestry { pid });
+        let parents = self.tables().parents.clone();
+        process::walk(pid, |at| match parents.get(&at) {
+            Some(parent) => Ok(Some(*parent)),
+            None => process::parent_listed_by(Path::new(PS), at),
+        })
+    }
+
     fn spawn(&self, spec: &ProcessSpec) -> Result<Child, Error> {
         self.record(Operation::Spawn { spec: spec.clone() });
         for path in spec.paths() {
@@ -542,17 +577,6 @@ impl Platform for FakePlatform {
     fn reap(&self, child: Child) -> Result<ExitStatus, Error> {
         self.record(Operation::Reap { pid: child.id() });
         process::reap(child)
-    }
-
-    fn watch(&self, paths: &[PathBuf], interval: Duration) -> Result<Watch, Error> {
-        self.record(Operation::Watch {
-            paths: paths.to_vec(),
-            interval,
-        });
-        for path in paths {
-            self.inside(path)?;
-        }
-        Ok(Watch::new(paths.to_vec(), interval))
     }
 }
 

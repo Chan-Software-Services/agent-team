@@ -19,7 +19,7 @@ use team_platform::files::{self, FileIdentity, unavailable};
 use team_platform::service::check_name;
 use team_platform::{
     Capabilities, Child, Environment, Listener, LockGuard, Notice, Peer, Platform, ProcessSpec,
-    ServiceSpec, ServiceStatus, Signal, UnixStream, Watch, lock, process, socket,
+    ServiceSpec, ServiceStatus, Signal, UnixStream, lock, process, socket,
 };
 
 use crate::launchd::{Job, LIMIT};
@@ -29,6 +29,7 @@ pub const SOCKET_PATH_MAX: usize = 103;
 const LAUNCHCTL: &str = "launchctl";
 const PS: &str = "ps";
 const LSOF: &str = "/usr/sbin/lsof";
+const ANCESTRY_PS: &str = "/bin/ps";
 const BOOTOUT_POLL: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -236,9 +237,16 @@ impl Platform for MacPlatform {
     }
 
     fn append_line(&self, path: &Path, bytes: &[u8]) -> Result<(), Error> {
-        let line = files::line(path, bytes)?;
+        self.append_lines(path, &[bytes])
+    }
+
+    fn append_lines(&self, path: &Path, lines: &[&[u8]]) -> Result<(), Error> {
+        let joined = files::lines(path, lines)?;
+        if joined.is_empty() {
+            return Ok(());
+        }
         let mut file = files::open_append(path)?;
-        file.write_all(&line)
+        file.write_all(&joined)
             .map_err(|error| unavailable(FileAction::Append, path, &error))?;
         full_sync(&file, FileAction::Append, path)
     }
@@ -376,6 +384,12 @@ impl Platform for MacPlatform {
         socket::peer(stream)
     }
 
+    fn ancestry(&self, pid: u32) -> Result<Vec<u32>, Error> {
+        process::walk(pid, |at| {
+            process::parent_listed_by(Path::new(ANCESTRY_PS), at)
+        })
+    }
+
     fn spawn(&self, spec: &ProcessSpec) -> Result<Child, Error> {
         process::spawn(spec)
     }
@@ -407,10 +421,6 @@ impl Platform for MacPlatform {
 
     fn reap(&self, child: Child) -> Result<ExitStatus, Error> {
         process::reap(child)
-    }
-
-    fn watch(&self, paths: &[PathBuf], interval: Duration) -> Result<Watch, Error> {
-        Ok(Watch::new(paths.to_vec(), interval))
     }
 }
 

@@ -9,7 +9,6 @@ pub mod paths;
 pub mod process;
 pub mod service;
 pub mod socket;
-pub mod watch;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
@@ -24,7 +23,6 @@ pub use paths::Environment;
 pub use process::{AFTER_TERMINATE, Child, Finished, ProcessSpec, Signal, Stdio};
 pub use service::{Notice, ServiceSpec, ServiceStatus};
 pub use socket::{Listener, Peer, UnixListener, UnixStream};
-pub use watch::Watch;
 
 pub trait Platform {
     fn team_home(&self) -> Result<PathBuf, Error>;
@@ -35,6 +33,7 @@ pub trait Platform {
     fn temp_dir(&self) -> PathBuf;
     fn lock_exclusive(&self, path: &Path, wait: Option<Duration>) -> Result<LockGuard, Error>;
     fn append_line(&self, path: &Path, bytes: &[u8]) -> Result<(), Error>;
+    fn append_lines(&self, path: &Path, lines: &[&[u8]]) -> Result<(), Error>;
     fn read(&self, path: &Path) -> Result<Option<Vec<u8>>, Error>;
     fn read_tail(&self, path: &Path, max: u64) -> Result<Option<Vec<u8>>, Error>;
     fn replace_atomically(&self, path: &Path, bytes: &[u8]) -> Result<(), Error>;
@@ -51,6 +50,7 @@ pub trait Platform {
     fn socket_path_max(&self) -> usize;
     fn listen(&self, path: &Path) -> Result<Listener, Error>;
     fn peer(&self, stream: &UnixStream) -> Result<Peer, Error>;
+    fn ancestry(&self, pid: u32) -> Result<Vec<u32>, Error>;
     fn spawn(&self, spec: &ProcessSpec) -> Result<Child, Error>;
     fn signal(&self, child: &Child, signal: Signal) -> Result<(), Error>;
     fn wait(&self, child: &mut Child, timeout: Duration) -> Result<Option<ExitStatus>, Error>;
@@ -58,5 +58,4 @@ pub trait Platform {
     fn finish(&self, child: Child, limit: Option<Duration>) -> Result<Finished, Error> {
         process::finish(self, child, limit)
     }
-    fn watch(&self, paths: &[PathBuf], interval: Duration) -> Result<Watch, Error>;
 }

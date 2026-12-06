@@ -19,7 +19,9 @@ use team_api::wire::{
 use team_clock::{FakeClock, Timestamp};
 use team_core::lease::Ports;
 use team_core::ledger::Appended;
+use team_core::sessions::Poll;
 use team_core::writer::{Answer, Request};
+use team_model::effect::Effects;
 use team_model::error::{Class, Error, Reason};
 use team_model::lease::{Anchor, Lease, LocalLease, State, Time};
 use team_platform::Platform;
@@ -34,6 +36,12 @@ use tempfile::TempDir;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use team_harness::fake::FakeHarness;
+
+fn unserved(what: &str) -> Error {
+    Error::conflict(Reason::RequestUnreadable(format!(
+        "the lease test's teamd serves no {what}"
+    )))
+}
 
 const MACHINE: &str = "home-pc";
 const NOW: &str = "2026-12-01T00:00:00Z";
@@ -320,6 +328,9 @@ fn serve(
             },
             standing: 0,
             unextended: false,
+            sessions: Vec::new(),
+            known: Vec::new(),
+            effects: Effects::default(),
         }));
         let (_schedule_sender, schedule) = watch::channel(ScheduleStatus {
             last_run: None,
@@ -339,6 +350,12 @@ fn serve(
             schedule,
             activity: Activity::new(tokio::time::Instant::now()),
             lease,
+            observe: Arc::new(|| Ok(Vec::new())),
+            poll: tokio::sync::Mutex::new(Poll::new()),
+            code: home.to_path_buf(),
+            intake: tokio::sync::Mutex::new(()),
+            vcs: Arc::new(|| Err(unserved("GitHub"))),
+            harness: Arc::new(|| Err(unserved("a harness"))),
         });
         tokio::spawn(async move {
             while let Some(job) = queue.recv().await {
@@ -367,6 +384,15 @@ fn serve(
                         let _ignored = reply.send(answer);
                     }
                     Job::Stop => break,
+                    Job::AppendAll(_, reply) => {
+                        let _ignored = reply.send(Err(unserved("a batch")));
+                    }
+                    Job::Recorded { reply, .. } => {
+                        let _ignored = reply.send(Err(unserved("a report")));
+                    }
+                    Job::Owed(reply) => {
+                        let _ignored = reply.send(Err(unserved("a notice")));
+                    }
                 }
             }
         });

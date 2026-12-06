@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 # bin/team: the launcher of team (crates/team-cli), which runs TEAM_CLI or the code checkout's
-# target/release/team, built first when stale (team_cli_path), and team status's words when no
-# teamd serves the team home, run by the run's prebuilt team.
+# target/release/team, built first when stale (team_cli_path), team status's words when no teamd
+# serves the team home, and team sessions against the test's own service with a stub claude, run by
+# the run's prebuilt team.
 
 load helpers/common
 
@@ -89,6 +90,30 @@ SH
   assert_equal "$output" ""
   run_bin -75 --separate-stderr team status --json
   assert_equal "$stderr" "teamd is not running for $TEAM_HOME: teamd service start, or team-timers enable to install it"
+}
+
+@test "team sessions prints the sandbox's service's sessions from the ledger and one claude agents list" {
+  stub_reply claude '[{"id":"bbbb2222","name":"T1-builder-01","state":"working","sessionId":"bbbb2222-0000"},
+ {"id":"cccc3333","name":"T1-reviewer","state":"stopped","sessionId":"cccc3333-0000"},
+ {"id":"eeee5555","name":"coordinator","state":"blocked","sessionId":"eeee5555-0000"}]'
+  cat >"$TEAM_HOME/ledger.jsonl" <<'JSONL'
+{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"launch","role":"builder","session":"aaaa1111","toolkits":[],"worktree":"/work/T1-01","ticket":"01","brief":"brief-build-01"}
+{"ts":"2026-12-01T00:01:00Z","task":"T1","event":"launch","role":"builder","session":"bbbb2222","toolkits":[],"worktree":"/work/T1-01","ticket":"01","brief":"brief-resume-build-01"}
+{"ts":"2026-12-01T00:02:00Z","task":"T1","event":"launch","role":"reviewer","session":"cccc3333","toolkits":[],"worktree":"/work/T1"}
+{"ts":"2026-12-01T00:03:00Z","task":"T2","event":"launch","role":"planner","session":"dddd4444","toolkits":[],"worktree":"/work/T2"}
+{"ts":"2026-12-01T00:04:00Z","task":"T2","event":"closed"}
+JSONL
+  run_bin -0 team sessions
+  assert_equal "$output" "T1-builder-01 bbbb2222 resumed busy
+T1-reviewer cccc3333 launched gone
+coordinator eeee5555 waiting-on-permission
+assistant - gone"
+  run_bin -0 team sessions --json
+  assert_equal "$(jq -c '[.sessions[] | [.task, .name, .session, .role, .ticket, .worktree, .life, .activity]], .coordinator.session, .assistant' <<<"$output")" '[["T1","T1-builder-01","bbbb2222","builder","01","/work/T1-01","resumed","busy"],["T1","T1-reviewer","cccc3333","reviewer",null,"/work/T1","launched","gone"]]
+"eeee5555"
+{"name":"assistant","session":null,"activity":"gone","quiet":null,"running":null}'
+  assert_equal "$(stub_calls claude)" '["agents","--json"]'
+  teamd_test_stop
 }
 
 @test "team answers help at each level, and refuses another with exit 2" {

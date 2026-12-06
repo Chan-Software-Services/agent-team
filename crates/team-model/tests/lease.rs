@@ -1049,7 +1049,7 @@ fn fenced_words(does: &str) -> String {
     )
 }
 
-const HOLDING: &str = "GitHub is unreachable (since 10:41); the team is holding: commit locally, write handoff.md, send T<n> PAUSED offline, and wait.";
+const HOLDING: &str = "GitHub is unreachable (since 10:41); the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait.";
 const ASSISTANT_HOLDING: &str = "GitHub is unreachable (since 10:41); the team is holding: keep talking with Daniel, and touch no GitHub (no gh, gh-axi or git push) until your Bash calls stop being held.";
 
 #[test]

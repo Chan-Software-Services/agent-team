@@ -2,6 +2,7 @@ use std::fmt;
 
 use team_model::authority::Verb;
 use team_model::ids::TaskId;
+use team_model::report::is_report_id;
 
 pub const EVENTS_PATH: &str = "/v1/events";
 
@@ -9,6 +10,7 @@ const HELLO: &str = "/v1/hello";
 const APPEND: &str = "/v1/ledger/append";
 const STATUS: &str = "/v1/status";
 const SESSIONS: &str = "/v1/sessions";
+const REPORT: &str = "/v1/reports";
 const REPORTS: &str = "/v1/reports/";
 const REPORT_SHOW: &str = "/v1/reports/{task}/{id}";
 const LEASE_STATUS: &str = "/v1/lease/status";
@@ -26,6 +28,7 @@ pub fn route(verb: Verb) -> (Method, &'static str) {
         Verb::Status => (Method::Get, STATUS),
         Verb::Sessions => (Method::Get, SESSIONS),
         Verb::ReportShow => (Method::Get, REPORT_SHOW),
+        Verb::Report => (Method::Post, REPORT),
         Verb::LeaseStatus => (Method::Get, LEASE_STATUS),
         Verb::LeaseCheck => (Method::Get, LEASE_CHECK),
         Verb::LeaseTake => (Method::Post, LEASE_TAKE),
@@ -71,6 +74,7 @@ pub enum Target {
     Status,
     Sessions,
     ReportShow { task: TaskId, id: String },
+    Report,
     LeaseStatus,
     LeaseCheck,
     LeaseTake,
@@ -88,6 +92,7 @@ impl Target {
             Target::Status => Verb::Status,
             Target::Sessions => Verb::Sessions,
             Target::ReportShow { .. } => Verb::ReportShow,
+            Target::Report => Verb::Report,
             Target::LeaseStatus => Verb::LeaseStatus,
             Target::LeaseCheck => Verb::LeaseCheck,
             Target::LeaseTake => Verb::LeaseTake,
@@ -110,6 +115,7 @@ impl Target {
             | Target::Append
             | Target::Status
             | Target::Sessions
+            | Target::Report
             | Target::LeaseStatus
             | Target::LeaseCheck
             | Target::LeaseTake
@@ -126,6 +132,7 @@ impl Target {
             APPEND => Target::Append,
             STATUS => Target::Status,
             SESSIONS => Target::Sessions,
+            REPORT => Target::Report,
             LEASE_STATUS => Target::LeaseStatus,
             LEASE_CHECK => Target::LeaseCheck,
             LEASE_TAKE => Target::LeaseTake,
@@ -141,16 +148,8 @@ impl Target {
 fn report(path: &str) -> Option<Target> {
     let (task, id) = path.strip_prefix(REPORTS)?.split_once('/')?;
     let task = TaskId::new(task).ok().filter(|task| !task.is_team())?;
-    report_id(id).then(|| Target::ReportShow {
+    is_report_id(id).then(|| Target::ReportShow {
         task,
         id: id.to_owned(),
     })
-}
-
-fn report_id(id: &str) -> bool {
-    !id.is_empty()
-        && !id.starts_with('.')
-        && id
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
 }

@@ -10,7 +10,6 @@ pub struct Capabilities {
     pub service_lifecycle: bool,
     pub peer_credentials: bool,
     pub process_trees: bool,
-    pub file_watch: bool,
     pub service_survives_logout: bool,
     pub service_watchdog: bool,
 }
@@ -23,7 +22,6 @@ impl Capabilities {
         service_lifecycle: true,
         peer_credentials: true,
         process_trees: true,
-        file_watch: true,
         service_survives_logout: true,
         service_watchdog: true,
     };

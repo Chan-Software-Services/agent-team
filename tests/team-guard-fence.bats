@@ -470,7 +470,7 @@ lease_decided_refused() {
   mkdir -p "$state"
   echo '{"since": "2026-10-22T13:05:00Z", "posted": true}' >"$state/offline"
   local command hold
-  hold="Blocked: GitHub is unreachable (since $(date -d 2026-10-22T13:05:00Z +%H:%M)); the team is holding: commit locally, write handoff.md, send T<n> PAUSED offline, and wait."
+  hold="Blocked: GitHub is unreachable (since $(date -d 2026-10-22T13:05:00Z +%H:%M)); the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait."
   for command in "git push" "git -C /home/x/wt push origin HEAD" "cd wt && git push" "gh pr create --fill" \
     "gh-axi pr view 6" "cd wt && gh pr checks 6 --watch" "GH_REPO=a/b gh issue list" "/usr/bin/gh api user" \
     $'git commit -m wip\ngh pr view' "echo x | gh pr comment 6 -F -" "(gh pr view)" '$(gh api user)' \
@@ -505,7 +505,7 @@ lease_decided_refused() {
   echo '{"since": "2026-10-22T13:05:00Z", "posted": true}' >"$state/offline"
   for command in "${waits[@]}"; do
     bash_call -2 "$command"
-    assert_equal "$stderr" "Blocked: GitHub is unreachable (since $(date -d 2026-10-22T13:05:00Z +%H:%M)); the team is holding: commit locally, write handoff.md, send T<n> PAUSED offline, and wait."
+    assert_equal "$stderr" "Blocked: GitHub is unreachable (since $(date -d 2026-10-22T13:05:00Z +%H:%M)); the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait."
     coordinator_call -0 "$command"
   done
   for command in "${others[@]}"; do bash_call -0 "$command"; done
@@ -530,7 +530,7 @@ lease_decided_refused() {
   echo '{"since": "2026-10-22T13:05:00Z", "posted": true}' >"$state/offline"
   for command in "${runs[@]}"; do
     bash_call -2 "$command"
-    assert_equal "$stderr" "Blocked: GitHub is unreachable (since $(date -d 2026-10-22T13:05:00Z +%H:%M)); the team is holding: commit locally, write handoff.md, send T<n> PAUSED offline, and wait."
+    assert_equal "$stderr" "Blocked: GitHub is unreachable (since $(date -d 2026-10-22T13:05:00Z +%H:%M)); the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait."
     coordinator_call -0 "$command"
   done
   for command in "${others[@]}"; do bash_call -0 "$command"; done
@@ -670,7 +670,7 @@ lease_decided_refused() {
   echo '{"since": "2026-10-22T13:05:00Z", "posted": true}' >"$state/offline"
   for command in "${waits[@]}"; do
     bash_call -2 "$command"
-    assert_equal "$stderr" "Blocked: GitHub is unreachable (since $(date -d 2026-10-22T13:05:00Z +%H:%M)); the team is holding: commit locally, write handoff.md, send T<n> PAUSED offline, and wait."
+    assert_equal "$stderr" "Blocked: GitHub is unreachable (since $(date -d 2026-10-22T13:05:00Z +%H:%M)); the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait."
   done
   for command in "${others[@]}"; do bash_call -0 "$command"; done
   rm "$state/offline"
@@ -860,7 +860,7 @@ text_only_calls() {
   done
   mkdir -p "$state"
   echo '{"since": "2026-10-22T13:05:00Z", "posted": true}' >"$state/offline"
-  hold="Blocked: GitHub is unreachable (since $(date -d 2026-10-22T13:05:00Z +%H:%M)); the team is holding: commit locally, write handoff.md, send T<n> PAUSED offline, and wait."
+  hold="Blocked: GitHub is unreachable (since $(date -d 2026-10-22T13:05:00Z +%H:%M)); the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait."
   for command in "${runs[@]}"; do
     bash_call -2 "$command"
     assert_equal "$stderr" "$hold"

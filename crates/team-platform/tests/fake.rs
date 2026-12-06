@@ -8,7 +8,7 @@ use team_model::error::{Class, Reason};
 use team_platform::fake::{FakePlatform, Operation};
 use team_platform::{
     Capabilities, Environment, FileIdentity, Notice, Peer, Platform, ProcessSpec, ServiceSpec,
-    ServiceStatus, Signal, Stdio,
+    ServiceStatus, Signal, Stdio, process,
 };
 
 fn spec(name: &str) -> ServiceSpec {
@@ -32,6 +32,8 @@ fn the_fake_records_each_operation() {
     let wait = Some(Duration::from_secs(1));
     let guard = fake.lock_exclusive(&lock, wait).expect("the lock");
     fake.append_line(&file, b"one").expect("an append");
+    fake.append_lines(&file, &[b"two", b"three"])
+        .expect("an append of lines");
     fake.read(&file).expect("a read");
     fake.read_tail(&file, 2).expect("a tail");
     fake.replace_atomically(&file, b"two\n").expect("a replace");
@@ -71,9 +73,6 @@ fn the_fake_records_each_operation() {
     fake.signal(&child, Signal::Terminate).expect("a signal");
     fake.wait(&mut child, Duration::ZERO).expect("a wait");
     fake.reap(child).expect("a reap");
-    let watched = vec![file.clone()];
-    fake.watch(&watched, Duration::from_secs(2))
-        .expect("a watch");
     assert_eq!(
         fake.operations(),
         vec![
@@ -81,6 +80,10 @@ fn the_fake_records_each_operation() {
             Operation::AppendLine {
                 path: file.clone(),
                 bytes: b"one".to_vec()
+            },
+            Operation::AppendLines {
+                path: file.clone(),
+                lines: vec![b"two".to_vec(), b"three".to_vec()]
             },
             Operation::Read { path: file.clone() },
             Operation::ReadTail {
@@ -126,10 +129,6 @@ fn the_fake_records_each_operation() {
                 timeout: Duration::ZERO
             },
             Operation::Reap { pid },
-            Operation::Watch {
-                paths: watched,
-                interval: Duration::from_secs(2)
-            },
         ]
     );
 }
@@ -300,7 +299,45 @@ fn the_fake_answers_a_test_set_peer_on_its_socket_pair() {
 }
 
 #[test]
-fn the_fake_refuses_a_socket_watch_or_spawn_path_outside_its_root() {
+fn the_fake_walks_a_test_set_parent_then_the_real_process_table() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let fake = FakePlatform::new(root.path()).expect("the fake");
+    let own = std::process::id();
+    let real = fake.ancestry(own).expect("the real ancestry");
+    assert_eq!(real.first(), Some(&own));
+    fake.set_parent(4_100_001, 4_100_002);
+    fake.set_parent(4_100_002, own);
+    let set = fake.ancestry(4_100_001).expect("the set ancestry");
+    assert_eq!(set[..2], [4_100_001, 4_100_002]);
+    assert_eq!(set[2..], real[..]);
+    fake.set_parent(4_100_003, 4_100_004);
+    fake.set_parent(4_100_004, 4_100_003);
+    assert_eq!(
+        fake.ancestry(4_100_003).expect("a loop ends the walk"),
+        [4_100_003, 4_100_004]
+    );
+    assert!(
+        fake.operations()
+            .contains(&Operation::Ancestry { pid: 4_100_001 })
+    );
+}
+
+#[test]
+fn a_walk_stops_at_no_parent_at_pid_0_and_at_a_pid_met_twice() {
+    let table = [(5, 4), (4, 1), (1, 0), (9, 8), (8, 9)];
+    let parent = |pid: u32| {
+        Ok(table
+            .iter()
+            .find(|(child, _)| *child == pid)
+            .map(|(_, parent)| *parent))
+    };
+    assert_eq!(process::walk(5, parent), Ok(vec![5, 4, 1]));
+    assert_eq!(process::walk(9, parent), Ok(vec![9, 8]));
+    assert_eq!(process::walk(7, parent), Ok(vec![7]));
+}
+
+#[test]
+fn the_fake_refuses_a_socket_or_spawn_path_outside_its_root() {
     let root = tempfile::tempdir().expect("a temporary directory");
     let fake = FakePlatform::new(root.path()).expect("the fake");
     let outside = tempfile::tempdir().expect("another temporary directory");
@@ -319,9 +356,6 @@ fn the_fake_refuses_a_socket_watch_or_spawn_path_outside_its_root() {
     };
     let refusals = [
         fake.listen(&path).map(drop).expect_err("a listen"),
-        fake.watch(std::slice::from_ref(&path), Duration::from_secs(1))
-            .map(drop)
-            .expect_err("a watch"),
         fake.spawn(&directory).map(drop).expect_err("a directory"),
         fake.spawn(&output).map(drop).expect_err("an output file"),
     ];

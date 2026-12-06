@@ -1,0 +1,1 @@
+{"kind":"merged-base","fields":{"base":"dev","sha":"abc1234","conflicts":["bin/team-log","tests/team-log.bats"]},"events":[{"report":"merged dev abc1234 conflicts: bin/team-log, tests/team-log.bats","task":"T7","event":"done","role":"builder","session":"b0000001"}]}

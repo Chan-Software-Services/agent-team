@@ -253,30 +253,30 @@ Task directory: `.scratch/task/` in the worktree (excluded from git), for your s
 ## Deliver through no-mistakes
 
 1. Bring the branch up to date with the base: `git fetch origin`; if `git merge-base --is-ancestor origin/dev HEAD` fails, merge `origin/dev` with a merge commit (`git merge origin/dev`, never a rebase), resolve any conflict and re-run what the conflicts touched.
-   A conflict whose resolution is a judgment call on behaviour goes to `coordinator` as `T12 QUESTION <the conflict> | options: ...`.
+   A conflict whose resolution is a judgment call on behaviour goes to the coordinator as a `question` report, `<the conflict> | options: ...`.
 2. Find what your branch made false: for each file, command, flag, setting and path it adds, renames or removes (`git diff --stat origin/dev...HEAD`), `git grep` its name in the repository's Markdown, `CLAUDE.md`, `AGENTS.md` and script headers, and fix every line that no longer holds, in the same PR.
    Then write the intent you will give the gate in step 4 to `.scratch/task/intent.md`, run `/claims-check . origin/dev --pr-body .scratch/task/intent.md`, since the gate drafts the PR's body from it, and fix or cut each sentence it names, in the same PR.
 3. Before you push: Nothing but you runs conv's whole suite, so run it once at your end, as the project's docs say, beside the tests your change reaches as you go.
-   Then push the branch (under a Disclosure section, not before the review passes: the reviewer reads your local head) and send `T12 DONE review-ready <the full sha of HEAD>` to `coordinator`, then wait: the team reviews that head before the gate runs, so the gate runs once.
+   Then push the branch (under a Disclosure section, not before the review passes: the reviewer reads your local head) and report `review-ready` with `sha` the full sha of HEAD, then wait: the team reviews that head before the gate runs, so the gate runs once.
    Fix each finding the coordinator sends you on the branch and push; once they are fixed, or the coordinator says the review passed, go on.
 4. Run `/no-mistakes` with the gate's ci step skipped for the run (`no-mistakes axi run --skip ci --intent "<the intent>"`), so the run ends with outcome `passed` once its pr step has opened or updated the PR, and CI is the coordinator's wait, as step 7 says; never wait for `checks-passed`, and never abort a run to end it.
    Never use `--yes`, and never hand-fix while a run is active.
    Give it an intent that says what this PR changes, in words a reader of the repository can follow, with no task, ticket, phase or retro number (the task's goal is "rate-limit the applicant sign-in endpoints (per address and per IP, Mongo TTL counters, 429 with Retry-After), so Conventioner cannot be used to flood addresses with sign-in codes or to guess codes.": on a phase, this phase's part of it alone), under a Disclosure section put in its terms, since the gate drafts the PR's title and body from it.
    An intent about a test under load says what the test shows, never a load for the gate to add: every agent of the gate reads `@CODE@/bin/lib/gate-rules.md`, which holds any load it adds to at most 4 busy CPU cores with a timeout.
-   A step that parks with no finding you approve yourself, with no QUESTION, only when the park is one of these kinds, named by its id:
-   - `review-coverage`: the review step parks on "review coverage is incomplete" alone, and the team review read every file it names at a head this branch contains: a head you or the builder before you sent as `DONE review-ready`, or one the coordinator names as reviewed, that `git merge-base --is-ancestor <that head> HEAD` passes for and whose `git diff --name-only origin/dev...<that head>` lists the file.
-   Approve it with `no-mistakes axi respond --action approve`, write a build note in `.scratch/task/build-notes/` naming the run, the step, the park's id and what the gate said, and put the ids of the parks the run approved in its `DONE gate` line as `approved=<ids, comma-separated>`.
-   Any other park, and a finding at any step, goes to `coordinator` as a QUESTION.
+   A step that parks with no finding you approve yourself, with no `question`, only when the park is one of these kinds, named by its id:
+   - `review-coverage`: the review step parks on "review coverage is incomplete" alone, and the team review read every file it names at a head this branch contains: a head you or the builder before you reported as `review-ready`, or one the coordinator names as reviewed, that `git merge-base --is-ancestor <that head> HEAD` passes for and whose `git diff --name-only origin/dev...<that head>` lists the file.
+   Approve it with `no-mistakes axi respond --action approve`, write a build note in `.scratch/task/build-notes/` naming the run, the step, the park's id and what the gate said, and put the ids of the parks the run approved in its `gate` report as the pair `approved`, `<ids, comma-separated>`.
+   Any other park, and a finding at any step, goes to the coordinator as a `question` report.
 5. The PR must target `dev`; if the gate opens it against another branch, retarget it to `dev` and close any duplicate.
 6. When the gate's run ends `passed`, repeat step 1; if it merged anything, push, noting each file that conflicted.
    The gate runs again only for a commit of yours that changes behaviour, such as the fix to a red check, and never for a merge of the base, however its conflicts were resolved (clean, in docs alone or in code), or for a commit that changes only docs, comments or the PR body: those are re-reviewed and checked by CI.
-   Then read the PR's title and body, which the gate drafted from your intent, with `gh pr view <full url> --json title,body`, as Daniel will on GitHub and the review will: a title that is a Conventional Commit; a body that opens with what this PR changes, in words a reader of the repository can follow, with no task, ticket, phase or retro number, true to the change at the head the run pushed, with no internal name a reader cannot follow and no value but a fixture's, and under a Disclosure section in its terms; fix each that falls short on the PR with `gh pr edit <full url> --title <title>` or `gh pr edit <full url> --body-file <file>` before you send `PR`: an edit of the PR is no commit, so it runs no gate.
-7. Send `T12 PR <full url>` to `coordinator`, followed by `merged dev conflicts: <each file that conflicted, or none>` when step 6 merged, and stop: the delivery ends there, with no wait on the PR's GitHub checks, since the coordinator's script waits on them once the review passes, and a red check comes back to you from the coordinator as a fix round, as a review's findings do.
+   Then read the PR's title and body, which the gate drafted from your intent, with `gh pr view <full url> --json title,body`, as Daniel will on GitHub and the review will: a title that is a Conventional Commit; a body that opens with what this PR changes, in words a reader of the repository can follow, with no task, ticket, phase or retro number, true to the change at the head the run pushed, with no internal name a reader cannot follow and no value but a fixture's, and under a Disclosure section in its terms; fix each that falls short on the PR with `gh pr edit <full url> --title <title>` or `gh pr edit <full url> --body-file <file>` before you report `pr`: an edit of the PR is no commit, so it runs no gate.
+7. Report `pr` with `url` its full url, and with `merged`, `base` `dev` and `conflicts` each file that conflicted (empty for none), when step 6 merged, and stop: the delivery ends there, with no wait on the PR's GitHub checks, since the coordinator's script waits on them once the review passes, and a red check comes back to you from the coordinator as a fix round, as a review's findings do.
    The gate leaves Playwright to CI, so `e2e` runs with the PR's other checks, which the coordinator's wait reads like any other.
 
-At each gate run's end (it pushed, went red, or was aborted), send `T12 DONE gate run=<its id> head=<the full sha it ran on> outcome=<pushed|red|aborted> minutes=<each step's minutes from no-mistakes axi status --run <its id>, as one JSON object>` to `coordinator`, a run whose gate outcome is `passed` reported as `outcome=pushed`, with `cause=<review|notes|gate-finding|load|tooling|base-merge|other>` when the run repeats an earlier one on the same PR, and `approved=<ids>` when you approved a park of it yourself, as step 4 says.
+At each gate run's end (it pushed, went red, or was aborted), report `gate` with `pairs`: `run` its id, `head` the full sha it ran on, `outcome` `pushed`, `red` or `aborted`, and `minutes` each step's minutes from `no-mistakes axi status --run <its id>`, as one JSON object; a run whose gate outcome is `passed` is reported as `outcome` `pushed`, with `cause` one of `review`, `notes`, `gate-finding`, `load`, `tooling`, `base-merge` or `other` when the run repeats an earlier one on the same PR, and `approved` its ids when you approved a park of it yourself, as step 4 says.
 
-Never run a command that needs `sudo`; send `T12 BLOCKED <the command> needs sudo` to `coordinator` instead.
+Never run a command that needs `sudo`; report `blocked` with `what` the command and `why` `needs sudo` instead.
 
 ## Rules
 
@@ -384,9 +384,9 @@ EOF
   grep -qxF 'Interview thread: Discord thread `1565400000000000012`, under the interview channel, which the coordinator does not read.' "$brief"
   grep -qF "\`$REPO_ROOT/bin/team-post T12 --thread interview --file <file>\`" "$brief"
   grep -qF "\`$REPO_ROOT/bin/team-thread wait T12\`, run with Bash \`run_in_background\`" "$brief"
-  grep -qxF 'Send the coordinator only `DONE`, `BLOCKED`, `PAUSED`, `FAILED` or `INJECTION`: your questions go to Daniel in the thread, never to the coordinator.' "$brief"
+  grep -qxF 'Report to the coordinator only `done`, `blocked`, `allowed-way`, `paused`, `failed` or `injection`: your questions go to Daniel in the thread, never to the coordinator.' "$brief"
   grep -qF "\"Please ask in #coordinator: this thread is for T12's interview only.\"" "$brief"
-  grep -qxF '6. Send `T12 DONE .scratch/task/spec.md` to `coordinator`.' "$brief"
+  grep -qxF '6. Report `done` with `report` `.scratch/task/spec.md`.' "$brief"
 }
 
 # A walk's brief, rendered for its tests, at tasks/T12/brief.md.
@@ -411,8 +411,8 @@ walk_brief() {
   grep -qF '`.scratch/task/report.md`, at once' "$brief"
   grep -qF "\`$REPO_ROOT/bin/team-thread wait T12\`, run with Bash \`run_in_background\`" "$brief"
   grep -qF "\"Please ask in #coordinator: this thread is for T12's walk only.\"" "$brief"
-  grep -qxF '3. Send `T12 DONE .scratch/task/report.md` to `coordinator`.' "$brief"
-  grep -qxF 'Send the coordinator only `DONE`, `BLOCKED`, `PAUSED`, `FAILED` or `INJECTION`: your questions go to Daniel in the thread, never to the coordinator.' "$brief"
+  grep -qxF '3. Report `done` with `report` `.scratch/task/report.md`.' "$brief"
+  grep -qxF 'Report to the coordinator only `done`, `blocked`, `allowed-way`, `paused`, `failed` or `injection`: your questions go to Daniel in the thread, never to the coordinator.' "$brief"
 }
 
 @test "the walk brief's commands are the forms a planner's settings allow" {
@@ -485,7 +485,7 @@ walk_brief() {
   walk_brief
   local brief=$TEAM_HOME/tasks/T12/brief.md
   grep -qF "\`$REPO_ROOT/bin/team-stack up\`, run with Bash \`run_in_background\` as a call of its own" "$brief"
-  grep -qF 'When `up` exits 75, the team has no room, or a heavy run still holds the machine before a new stack'"'"'s network is made: send `T12 PAUSED <its reason line>`' "$brief"
+  grep -qF 'When `up` exits 75, the team has no room, or a heavy run still holds the machine before a new stack'"'"'s network is made: report `paused` with `why` its reason line' "$brief"
   grep -qF '/toolkits/frontend/scripts/agent-chrome http://localhost:<port>/' "$brief"
   grep -qF 'a fixture account' "$brief"
   grep -qF '`127.0.0.1:5173`' "$brief"
@@ -531,11 +531,11 @@ walk_brief() {
   grep -qF 'a throwaway script in `.scratch/task/proto/` that draws the idea over the real app on this worktree'"'"'s own stack, with no repository edit' "$brief"
   # What it cannot be, and who hears so.
   grep -qF "Something Daniel must use by hand is a builder's job in the app" "$brief"
-  grep -qF '`T12 BLOCKED prototype <what> Daniel must use it by hand, so it needs a builder` to `coordinator`' "$brief"
+  grep -qF 'report `blocked` with `what` `prototype` and `why` `<what> Daniel must use it by hand, so it needs a builder`' "$brief"
   # The stack: its own, started and stopped by team-stack, and what a refusal means.
   grep -qF "\`$REPO_ROOT/bin/team-stack up\`, run with Bash \`run_in_background\` as a call of its own" "$brief"
   grep -qF 'never the primary stack' "$brief"
-  grep -qF 'When `up` exits 75, the team has no room, or a heavy run still holds the machine before a new stack'"'"'s network is made: send `T12 PAUSED <its reason line>`' "$brief"
+  grep -qF 'When `up` exits 75, the team has no room, or a heavy run still holds the machine before a new stack'"'"'s network is made: report `paused` with `why` its reason line' "$brief"
   grep -qF "\`$REPO_ROOT/bin/team-stack stop\` once the tiles are taken" "$brief"
   # The tiles: where, numbered and captioned, fixture values only, posted by the allowed form.
   grep -qF 'Take the tiles into `.scratch/task/shots/`, numbered' "$brief"
@@ -621,7 +621,7 @@ the checks
   A change or a spec that contradicts an ADR, when the plan records no word of Daniel's superseding it, is `blocking`, naming the ADR's number; any other design smell, the hard question answered yes included, is a `note: design`, a plain note of its scope, queued with the task's review notes, which a project with `design_watch` holds for the weekly architecture review, and never sent back.
   End it with the count of each kind, the plain notes as `note-change` and `note-before` (0 for none), each `note: design` counted with them by its scope, the numbers of the `change` and `before` notes, the numbers of the `note: design` ones among them, and the guarded areas the change touches, of `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails`, by the paths `@CODE@/bin/lib/guarded` lists for the project or by what the code does in a file of any name (CI or the checks a PR must pass, a migration of production data, the deploy, auth or permission checks, secrets handling and, on agent-team, the team's guards), or none.
   Post nothing to GitHub: the re-review of the gate's PR posts the comment and sets the status.
-- Send `T12 DONE pass @HEAD@ findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:<n> change=<the change notes' numbers, comma-separated, or none> before=<the before notes' numbers, comma-separated, or none> design=<the design notes' numbers, comma-separated, or none> guarded=<areas, comma-separated, or none>` or `T12 DONE findings .scratch/task/review.md findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:<n> change=<the change notes' numbers, comma-separated, or none> before=<the before notes' numbers, comma-separated, or none> design=<the design notes' numbers, comma-separated, or none> guarded=<areas, comma-separated, or none>` to `coordinator`, the counts, numbers and areas as `.scratch/task/review.md` gives them.
+- Report a `verdict`: `verdict` `pass` with `target` `@HEAD@`, or `findings` with `target` `.scratch/task/review.md`; `findings` the count of each kind (`blocking`, `correctness`, `security`, `real-data`, `note-change` and `note-before`); `change` the change notes' numbers, `before` the before notes' numbers, `design` the design notes' numbers, and `guarded` the areas, each list empty for none; the counts, numbers and areas as `.scratch/task/review.md` gives them.
 
 ## Rules
 
@@ -646,7 +646,7 @@ EOF
   assert_contains "$brief" "There is no wait on the PR's GitHub checks in a review: read, and deliver on \`$head\`"
   assert_contains "$brief" "The comment on PR $pr is that file, posted with this exact command, the only comment your settings allow: \`$CODE_CHECKOUT/bin/team-review-comment $pr .scratch/task/review.md\`"
   assert_contains "$brief" "\`$CODE_CHECKOUT/bin/team-review-status $pr $head <success|failure> \"<one line, at most 140 characters>\"\`."
-  assert_contains "$brief" "- Send \`T12 DONE pass $pr findings="
+  assert_contains "$brief" "- Report a \`verdict\`: \`verdict\` \`pass\` with \`target\` \`$pr\`, or "
   [[ $brief != *"no PR yet"* && $brief != *"no-mistakes gate"* && $brief != *"Post nothing"* && $brief != *'{{'* ]]
   # The brief's record names the PR it reviews.
   assert_equal "$(jq -r '.values.pr' "$TEAM_HOME/tasks/T12/brief-review-pr.json")" "$pr"
@@ -665,7 +665,7 @@ EOF
   assert_contains "$brief" "There is no wait on the PR's GitHub checks in a review: read, and deliver on \`$head\`"
   assert_contains "$brief" "The comment on PR $pr is that file, posted with this exact command, the only comment your settings allow: \`$CODE_CHECKOUT/bin/team-review-comment $pr .scratch/task/review.md\`"
   assert_contains "$brief" "\`$CODE_CHECKOUT/bin/team-review-status $pr $head <success|failure> \"<one line, at most 140 characters>\"\`."
-  assert_contains "$brief" "- Send \`T12 DONE pass $pr findings="
+  assert_contains "$brief" "- Report a \`verdict\`: \`verdict\` \`pass\` with \`target\` \`$pr\`, or "
   [[ $brief != *"no PR yet"* && $brief != *"no-mistakes gate"* && $brief != *"Post nothing"* && $brief != *'{{'* ]]
   assert_equal "$(jq -r '.values.pr' "$TEAM_HOME/tasks/T12/brief-review.json")" "$pr"
 }
@@ -683,7 +683,7 @@ EOF
   assert_contains "$brief" "The comment on PR $pr is that file, posted with this exact command, the only comment your settings allow: \`$CODE_CHECKOUT/bin/team-review-comment $pr .work/task/review.md\`, which refuses a file with no \`## Not verified\` section."
   assert_contains "$brief" "\`$CODE_CHECKOUT/bin/team-review-status $pr $head <success|failure> \"<one line, at most 140 characters>\"\`."
   refute_grep -F 'reviewer App' "$output"
-  assert_contains "$brief" "- Send \`T14 DONE pass $pr findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:<n> change=<the change notes' numbers, comma-separated, or none> before=<the before notes' numbers, comma-separated, or none> design=<the design notes' numbers, comma-separated, or none> guarded=<areas, comma-separated, or none>\` or \`T14 DONE findings .work/task/review.md findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:<n> change=<the change notes' numbers, comma-separated, or none> before=<the before notes' numbers, comma-separated, or none> design=<the design notes' numbers, comma-separated, or none> guarded=<areas, comma-separated, or none>\` to \`coordinator\`, the counts, numbers and areas as \`.work/task/review.md\` gives them."
+  assert_contains "$brief" "- Report a \`verdict\`: \`verdict\` \`pass\` with \`target\` \`$pr\`, or \`findings\` with \`target\` \`.work/task/review.md\`; \`findings\` the count of each kind (\`blocking\`, \`correctness\`, \`security\`, \`real-data\`, \`note-change\` and \`note-before\`); \`change\` the change notes' numbers, \`before\` the before notes' numbers, \`design\` the design notes' numbers, and \`guarded\` the areas, each list empty for none; the counts, numbers and areas as \`.work/task/review.md\` gives them."
 }
 
 # Where the reviewer App posts agent-review, a reviewer sets no status: team-review-status
@@ -693,7 +693,7 @@ EOF
   open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
   reviewed_branch T14 main
   local pr=https://github.com/Chan-Software-Services/agent-team/pull/9 template line
-  line="- Set no status on home: its \`agent-review\` is the reviewer App's check run, which the coordinator posts from the verdict you send below, and \`team-review-status\` refuses it."
+  line="- Set no status on home: its \`agent-review\` is the reviewer App's check run, which the coordinator posts from the verdict you report below, and \`team-review-status\` refuses it."
   for template in reviewer rereview verify; do
     local -a sets=(--set pr="$pr" --set head="$head")
     case $template in
@@ -706,7 +706,7 @@ EOF
     refute_grep -e 'team-review-status [^`]' -e 'review-status}}' "$output"
     # The verdict and the comment are the reviewer's still.
     grep -qF "$CODE_CHECKOUT/bin/team-review-comment $pr " "$output"
-    grep -qF -- "- Send \`T14 DONE pass $pr " "$output"
+    grep -qF -- "- Report a \`verdict\`: \`verdict\` \`pass\` with \`target\` \`$pr\`, " "$output"
   done
   # A project not the team's own sets its agent-review status as before.
   open_t12
@@ -723,7 +723,7 @@ EOF
   open_t12
   reviewed_branch T12 dev
   local pr=https://github.com/Chan-Software-Services/Conventioner/pull/9 template line set_status
-  line="- Set no status on conv: its \`agent-review\` is the reviewer App's check run, which the coordinator posts from the verdict you send below, and \`team-review-status\` refuses it."
+  line="- Set no status on conv: its \`agent-review\` is the reviewer App's check run, which the coordinator posts from the verdict you report below, and \`team-review-status\` refuses it."
   set_status="\`$CODE_CHECKOUT/bin/team-review-status $pr $head <success|failure> \"<one line, at most 140 characters>\"\`."
   for template in reviewer rereview verify; do
     local -a sets=(--set pr="$pr" --set head="$head")
@@ -735,7 +735,7 @@ EOF
     run_bin -0 team-brief T12 "$template" --name "$template" "${sets[@]}"
     grep -qxF -- "$line" "$output"
     refute_grep -e 'team-review-status [^`]' -e 'review-status}}' "$output"
-    grep -qF -- "- Send \`T12 DONE pass $pr " "$output"
+    grep -qF -- "- Report a \`verdict\`: \`verdict\` \`pass\` with \`target\` \`$pr\`, " "$output"
   done
   # Unlisted with the App on, and listed with the App off: the status, as before.
   review_app_lists Chan-Software-Services/no-mistakes
@@ -778,7 +778,7 @@ EOF
   done
 }
 
-@test "each review brief asks for each kind's count and the guarded areas in review.md and in the DONE" {
+@test "each review brief asks for each kind's count and the guarded areas in review.md and in the verdict report" {
   open_t12
   open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
   # Each task's branch, reviewed once, so the first review's head is a commit its worktree holds.
@@ -788,8 +788,13 @@ EOF
   reviewed_branch T14 main
   heads[T14]=$head revs[T14]=$reviewed
   local pr=https://github.com/Chan-Software-Services/agent-team/pull/9 brief
-  local counts="findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:<n> change=<the change notes' numbers, comma-separated, or none> before=<the before notes' numbers, comma-separated, or none> design=<the design notes' numbers, comma-separated, or none> guarded=<areas, comma-separated, or none>"
-  local widening="widening=<the widening findings' numbers, comma-separated, or none>"
+  # The verdict report's sentence: its pass names $1, its findings $2/review.md, its counts come from
+  # $3, and a 4th word asks for the widening findings' numbers too.
+  verdict() {
+    local lists="\`change\` the change notes' numbers, \`before\` the before notes' numbers, \`design\` the design notes' numbers, and \`guarded\` the areas"
+    [[ -z ${4:-} ]] || lists="${lists%, and *}, \`guarded\` the areas and \`widening\` the widening findings' numbers"
+    echo "- Report a \`verdict\`: \`verdict\` \`pass\` with \`target\` \`$1\`, or \`findings\` with \`target\` \`$2/review.md\`; \`findings\` the count of each kind (\`blocking\`, \`correctness\`, \`security\`, \`real-data\`, \`note-change\` and \`note-before\`); $lists, each list empty for none; the counts, numbers and areas as \`$3\` gives them."
+  }
   # The widening sentence of a rereview of the fix since <reviewed>.
   marks() {
     echo "Mark a new finding \`widening\` when it sits in code or text the fix since \`$1\` added for an earlier finding, so reverting that fix would end it, and give their numbers in \`rereview.md\`'s counts as \`widening=<numbers, comma-separated, or none>\`."
@@ -798,11 +803,11 @@ EOF
   run_bin -0 team-brief T12 reviewer --name review --set head="${heads[T12]}" --set "checks=the checks"
   brief=$(<"$output")
   assert_contains "$brief" "$areas"
-  assert_contains "$brief" "- Send \`T12 DONE pass ${heads[T12]} $counts\` or \`T12 DONE findings .scratch/task/review.md $counts\` to \`coordinator\`, the counts, numbers and areas as \`.scratch/task/review.md\` gives them."
+  assert_contains "$brief" "$(verdict "${heads[T12]}" .scratch/task .scratch/task/review.md)"
   run_bin -0 team-brief T14 reviewer --name review --set pr=$pr --set head="${heads[T14]}" --set "checks=the checks"
   brief=$(<"$output")
   assert_contains "$brief" "$areas"
-  assert_contains "$brief" "- Send \`T14 DONE pass $pr $counts\` or \`T14 DONE findings .work/task/review.md $counts\` to \`coordinator\`, the counts, numbers and areas as \`.work/task/review.md\` gives them."
+  assert_contains "$brief" "$(verdict $pr .work/task .work/task/review.md)"
   local task dir at
   for task in T12:.scratch/task T14:.work/task; do
     dir=${task#*:} task=${task%:*} at=${heads[$task]}
@@ -810,7 +815,7 @@ EOF
     brief=$(<"$output")
     assert_contains "$brief" "$areas"
     assert_contains "$brief" "the findings that stand at \`$at\`, its new ones and any earlier one sent back and not fixed, the plain notes as \`note-change\` and \`note-before\` (0 for none), each \`note: design\` counted with them by its scope, the numbers of the \`change\` notes it counts and of its new \`before\` notes, the numbers of the \`note: design\` ones among them"
-    assert_contains "$brief" "- Send \`$task DONE pass $pr $counts $widening\` or \`$task DONE findings $dir/review.md $counts $widening\` to \`coordinator\`, the counts, numbers and areas as \`$dir/rereview.md\` gives them."
+    assert_contains "$brief" "$(verdict $pr "$dir" "$dir/rereview.md" widening)"
     assert_contains "$brief" "then write the same result alone to \`$dir/rereview.md\`.
   $(design_section "\`$dir/rereview.md\`")
   $(not_verified "$dir/rereview.md" posts)
@@ -821,7 +826,7 @@ EOF
   run_bin -0 team-brief T12 rereview --name rereview-before-pr --set head="${heads[T12]}" --set "since=the fix"
   brief=$(<"$output")
   assert_contains "$brief" "No PR yet: reviewed at \`${revs[T12]}\`"
-  assert_contains "$brief" "- Send \`T12 DONE pass ${heads[T12]} $counts $widening\` or \`T12 DONE findings .scratch/task/review.md $counts $widening\` to \`coordinator\`, the counts, numbers and areas as \`.scratch/task/rereview.md\` gives them."
+  assert_contains "$brief" "$(verdict "${heads[T12]}" .scratch/task .scratch/task/rereview.md widening)"
   assert_contains "$brief" "then write the same result alone to \`.scratch/task/rereview.md\`.
   $(design_section "\`.scratch/task/rereview.md\`")
   $(not_verified .scratch/task/rereview.md)
@@ -882,7 +887,7 @@ EOF
   Give in it the count"
 }
 
-@test "each review brief asks for a Design section with the hard question and the ADR rule, and design= after before= in its DONE" {
+@test "each review brief asks for a Design section with the hard question and the ADR rule, and the design notes' numbers after the before ones in its verdict report" {
   open_t12
   open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
   local -A heads=()
@@ -891,7 +896,7 @@ EOF
   reviewed_branch T14 main
   heads[T14]=$head
   local pr=https://github.com/Chan-Software-Services/agent-team/pull/9 run task template rest dir file
-  local design="before=(none|<[^>]*>) design=<the design notes' numbers, comma-separated, or none> guarded="
+  local design="\`before\` (the before notes' numbers|empty), \`design\` the design notes' numbers, (and )?\`guarded\` the areas"
   # Each brief, by task, template and its own --set values: the gated first review, rereview and
   # verify before their PR (T12) and the direct-PR ones on it (T14).
   for run in "T12 reviewer --set head=${heads[T12]} --set checks=c" "T12 rereview --set head=${heads[T12]} --set since=s" \
@@ -911,8 +916,8 @@ EOF
     else
       assert_contains "$(<"$output")" "$(design_section "$file")"
     fi
-    # Both DONE forms name the design notes after before= and before guarded=.
-    assert_equal "$(grep -cE "^- Send .* $design.* or .* $design" "$output")" 1
+    # The verdict report names the design notes after the before ones and before the guarded areas.
+    assert_equal "$(grep -cE "^- Report a \`verdict\`: .*$design" "$output")" 1
   done
   # The review partial of a direct-PR project before its PR asks for the same section.
   grep -qF -- "$(design_section it)" "$REPO_ROOT/templates/briefs/review/direct-pr-before-pr.md"
@@ -952,15 +957,15 @@ EOF
   grep -qF '`handoff.md` also names the last message id you read and the round waiting for its answers, if any' "$brief"
 }
 
-@test "the feature planner brief sends Daniel's open decisions as one round in one QUESTION file, and the role points to it" {
+@test "the feature planner brief sends Daniel's open decisions as one round in one question report's file, and the role points to it" {
   open_t12
   run_bin -0 team-brief T12 planner-feature --set 'read=- `AGENTS.md`.'
   local brief=$TEAM_HOME/tasks/T12/brief.md
   grep -qxF '## Ask Daniel only what is theirs to decide' "$brief"
   grep -qxF '1. Write the round to `~/.treehouse/Conventioner-d4c77a/4/Conventioner/.scratch/task/questions-<round>.md`, its first line saying how many questions it holds, since the ping to Daniel quotes it.' "$brief"
-  grep -qxF '2. Send `T12 QUESTION <that path>` to `coordinator`, one message for the whole round, and wait for the answer.' "$brief"
-  # The round's rules live in the brief alone: the role keeps both QUESTION forms and points to the brief.
-  grep -qxF -- '- `T<n> QUESTION <text> | options: a / b / c` when the plan leaves a real choice open, or `T<n> QUESTION <path>` for a round of several, as your brief says. Then wait for the answer.' "$REPO_ROOT/roles/planner.md"
+  grep -qxF '2. Report a `question` with `text` that path, one report for the whole round, and wait for the answer.' "$brief"
+  # The round's rules live in the brief alone: the role keeps both question forms and points to the brief.
+  grep -qxF -- '- `question` with `text`, `<text> | options: a / b / c`, when the plan leaves a real choice open, or the path for a round of several, as your brief says. Then wait for the answer.' "$REPO_ROOT/roles/planner.md"
 }
 
 @test "each build-path planner brief has the planner read the glossary and ADRs and give the spec a Design section where the project keeps docs/adr/ and sets design_watch, right after its failure modes line" {
@@ -985,9 +990,9 @@ EOF
       { echo "$template lacks the scope line" >&2; cat "$output" >&2; return 1; }
   done
   grep -qxF "4. Run \`$REPO_ROOT/bin/team-tickets T12 --check\` and fix each line it names." "$TEAM_HOME/tasks/T12/brief-planner-feature.md"
-  grep -qxF '5. Send `T12 DONE .scratch/task/spec.md` to `coordinator`.' "$TEAM_HOME/tasks/T12/brief-planner-feature.md"
+  grep -qxF '5. Report `done` with `report` `.scratch/task/spec.md`.' "$TEAM_HOME/tasks/T12/brief-planner-feature.md"
   grep -qxF "5. Run \`$REPO_ROOT/bin/team-tickets T12 --check\` and fix each line it names." "$TEAM_HOME/tasks/T12/brief-planner-interview.md"
-  grep -qxF '6. Send `T12 DONE .scratch/task/spec.md` to `coordinator`.' "$TEAM_HOME/tasks/T12/brief-planner-interview.md"
+  grep -qxF '6. Report `done` with `report` `.scratch/task/spec.md`.' "$TEAM_HOME/tasks/T12/brief-planner-interview.md"
 }
 
 @test "each build-path planner brief asks the spec to name the decisions it makes, right after the to-spec clause" {
@@ -1007,7 +1012,7 @@ EOF
   run_bin -0 team-brief T12 builder-deliver --set "goal=the goal"
   local brief
   brief=$(<"$output")
-  assert_contains "$brief" "   Then push the branch (under a Disclosure section, not before the review passes: the reviewer reads your local head) and send \`T12 DONE review-ready <the full sha of HEAD>\` to \`coordinator\`, then wait: the team reviews that head before the gate runs, so the gate runs once."
+  assert_contains "$brief" "   Then push the branch (under a Disclosure section, not before the review passes: the reviewer reads your local head) and report \`review-ready\` with \`sha\` the full sha of HEAD, then wait: the team reviews that head before the gate runs, so the gate runs once."
   assert_contains "$brief" "once they are fixed, or the coordinator says the review passed, go on."
   # The review comes before the gate.
   [[ $(grep -n -m 1 'review-ready' <<<"$brief" | cut -d: -f1) -lt $(grep -n -m 1 '/no-mistakes' <<<"$brief" | cut -d: -f1) ]]
@@ -1024,9 +1029,9 @@ EOF
   # among them, comes back from the coordinator's wait as a fix round.
   local merge pr
   merge=$(grep -n "^6\. When the gate's run ends \`passed\`, repeat step 1" "$output" | cut -d: -f1)
-  pr=$(grep -n '^7\. Send `T12 PR <full url>` to `coordinator`, followed by `merged dev conflicts: <each file that conflicted, or none>` when step 6 merged, and stop: the delivery ends there' "$output" | cut -d: -f1)
+  pr=$(grep -n '^7\. Report `pr` with `url` its full url, and with `merged`, `base` `dev` and `conflicts` each file that conflicted (empty for none), when step 6 merged, and stop: the delivery ends there' "$output" | cut -d: -f1)
   [[ -n $merge && -n $pr && $merge -lt $pr ]]
-  [[ $(grep -c 'PR <full url>` to `coordinator`' "$output") -eq 1 ]]
+  [[ $(grep -c 'Report `pr` with `url`' "$output") -eq 1 ]]
   assert_contains "$brief" "with no wait on the PR's GitHub checks, since the coordinator's script waits on them once the review passes, and a red check comes back to you from the coordinator as a fix round, as a review's findings do."
   assert_contains "$brief" "   The gate leaves Playwright to CI, so \`e2e\` runs with the PR's other checks, which the coordinator's wait reads like any other."
   refute_grep -e team-ci-wait -e '^8\. ' -e 'keep the wait' -e 'Push each fix' "$output"
@@ -1035,11 +1040,11 @@ EOF
   assert_contains "$brief" 'never wait for `checks-passed`, and never abort a run to end it.'
   refute_grep -e 'stopped-green' -e 'returns checks-passed' -e 'checks were green' -e 'stop the gate' "$output"
   # The gate's own word for the run's end, passed, is reported as the ledger's pushed.
-  assert_contains "$brief" 'outcome=<pushed|red|aborted> minutes='
-  assert_contains "$brief" 'a run whose gate outcome is `passed` reported as `outcome=pushed`'
+  assert_contains "$brief" '`outcome` `pushed`, `red` or `aborted`, and `minutes` each step'"'"'s minutes'
+  assert_contains "$brief" 'a run whose gate outcome is `passed` is reported as `outcome` `pushed`'
   # Every gate finding still goes to the coordinator, and the builder still approves the parks its
   # brief names.
-  assert_contains "$brief" 'Any other park, and a finding at any step, goes to `coordinator` as a QUESTION.'
+  assert_contains "$brief" 'Any other park, and a finding at any step, goes to the coordinator as a `question` report.'
   assert_contains "$brief" 'Approve it with `no-mistakes axi respond --action approve`'
   # The gate runs again for a behaviour commit of the builder's alone: never for a merge of the
   # base, however resolved, as team-log's base-merge line says, nor for a commit of docs, comments
@@ -1058,10 +1063,10 @@ EOF
   # Once the run ends passed, the builder reads what the gate drafted against the rules its intent
   # was given by and the review reads it by, and fixes it on the PR, which runs no gate.
   check=$(grep -n -F "   Then read the PR's title and body, which the gate drafted from your intent, with \`gh pr view <full url> --json title,body\`" "$output" | cut -d: -f1)
-  pr=$(grep -n 'Send `T12 PR <full url>`' "$output" | cut -d: -f1)
+  pr=$(grep -n 'Report `pr` with `url`' "$output" | cut -d: -f1)
   [[ -n $check && $check -lt $pr ]] || { cat "$output" >&2; return 1; }
   assert_contains "$brief" "a title that is a Conventional Commit; a body that opens with what this PR changes, in words a reader of the repository can follow, with no task, ticket, phase or retro number, true to the change at the head the run pushed, with no internal name a reader cannot follow and no value but a fixture's, and under a Disclosure section in its terms"
-  assert_contains "$brief" "fix each that falls short on the PR with \`gh pr edit <full url> --title <title>\` or \`gh pr edit <full url> --body-file <file>\` before you send \`PR\`: an edit of the PR is no commit, so it runs no gate."
+  assert_contains "$brief" "fix each that falls short on the PR with \`gh pr edit <full url> --title <title>\` or \`gh pr edit <full url> --body-file <file>\` before you report \`pr\`: an edit of the PR is no commit, so it runs no gate."
   # A direct-PR builder writes the body itself, so its delivery has no such read.
   open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
   run_bin -0 team-brief T14 builder-deliver --set "goal=the goal"
@@ -1072,7 +1077,7 @@ EOF
   open_t12
   open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
   local pr=https://github.com/Chan-Software-Services/agent-team/pull/9 name task sentence grep_line check next
-  local direct="   Then write the PR body you will send to \`.work/task/pr-body.md\`, run \`/claims-check . origin/main --pr-body .work/task/pr-body.md\`, and fix or cut each sentence it names, in the same PR."
+  local direct="   Then write the PR body you will open the PR with to \`.work/task/pr-body.md\`, run \`/claims-check . origin/main --pr-body .work/task/pr-body.md\`, and fix or cut each sentence it names, in the same PR."
   local gated="   Then write the intent you will give the gate in step 4 to \`.scratch/task/intent.md\`, run \`/claims-check . origin/dev --pr-body .scratch/task/intent.md\`, since the gate drafts the PR's body from it, and fix or cut each sentence it names, in the same PR."
   for name in T14:deliver T12:deliver T14:round T12:round T14:fix T12:fix; do
     task=${name%%:*}
@@ -1117,14 +1122,14 @@ EOF
   brief=$(<"$output")
   # Its first push, the base's merge, waits for the hold too.
   assert_contains "$brief" "re-run what the conflicts touched, and push (under a Disclosure section, not before step 3's review passes)."
-  grep -qxF "3. Under a Disclosure section in a public repository, push nothing yet: send \`T14 DONE review-ready <the full sha of HEAD>\` to \`coordinator\`, then wait, since the reviewer reads your local head and the team reviews its wording before anything goes public." "$output"
+  grep -qxF "3. Under a Disclosure section in a public repository, push nothing yet: report \`review-ready\` with \`sha\` the full sha of HEAD, then wait, since the reviewer reads your local head and the team reviews its wording before anything goes public." "$output"
   grep -qxF "   Fix each finding the coordinator sends you on the branch, pushing nothing; once they are fixed, or the coordinator says the review passed, go on with the push, the tests and the PR." "$output"
   # The hold comes before the tests on the pushed head, the PR and its checks.
   local hold
   hold=$(grep -n 'review-ready' "$output" | cut -d: -f1)
   [[ $hold -lt $(grep -n '^4\. On the head you push: ' "$output" | cut -d: -f1) ]]
   [[ $hold -lt $(grep -n 'gh pr create' "$output" | cut -d: -f1) ]]
-  [[ $hold -lt $(grep -n '^6\. Send `T14 PR <full url>`' "$output" | cut -d: -f1) ]]
+  [[ $hold -lt $(grep -n '^6\. Report `pr` with `url`' "$output" | cut -d: -f1) ]]
 }
 
 @test "a direct-PR Disclosure task's review before its PR reads the local head and posts nothing; with a PR, or no Disclosure, it is the PR's review" {
@@ -1144,7 +1149,7 @@ EOF
   assert_contains "$brief" "branch \`feat/T14-team-tooling\`; review \`origin/main...$head\`."
   assert_contains "$brief" "- There is no PR yet: under the plan's Disclosure section the builder pushes nothing until this review passes the branch's wording, so read every commit message, test name, comment and doc on it against that section of \`~/agent-team-records/tasks/T14/plan.md\`; once it passes or its findings are fixed, the builder pushes and opens the PR, which a re-review reads."
   assert_contains "$brief" "  Post nothing to GitHub: the re-review of the PR posts the comment and sets the status."
-  assert_contains "$brief" "- Send \`T14 DONE pass $head findings=blocking:<n>,"
+  assert_contains "$brief" "- Report a \`verdict\`: \`verdict\` \`pass\` with \`target\` \`$head\`, or "
   assert_contains "$brief" "There is no PR yet, so there are no GitHub checks to wait for: under the plan's Disclosure section the builder pushes nothing until this review passes."
   refute_grep -e team-review -e team-ci-wait -e '/pull/' "$output"
   assert_equal "$(jq -c '.values | del(.instruction_files, .dropped_tests, .dependencies)' "$TEAM_HOME/tasks/T14/brief-review.json")" \
@@ -1260,7 +1265,7 @@ EOF
   assert_contains "$brief" "No PR yet: reviewed at \`$r\`, now at the local head \`$h\`."
   assert_contains "$brief" "2. Review what changed since the last review, \`git diff $r $h\`, and the commit messages of \`origin/dev..$h\`; the gate has not run yet, so the diff holds the builder's commits only."
   assert_contains "$brief" "  Post nothing to GitHub: there is no PR yet, and the re-review of the PR, once the builder opens it, posts the comment and sets the status."
-  assert_contains "$brief" "- Send \`T12 DONE pass $h findings="
+  assert_contains "$brief" "- Report a \`verdict\`: \`verdict\` \`pass\` with \`target\` \`$h\`, or "
   refute_grep -e team-review -e team-ci-wait -e '/pull/' -e '{{' "$output"
   assert_equal "$(jq -c '.values | {head, pr}' "$TEAM_HOME/tasks/T12/brief-rereview.json")" "$(jq -cn --arg h "$h" '{head: $h, pr: null}')"
   run_bin -0 --separate-stderr team-brief T12 verify --name verify --set head="$head"
@@ -1270,7 +1275,7 @@ EOF
   assert_contains "$brief" "3. Every finding sent back (5) is fixed at \`$h\`, and the diff holds nothing but those fixes, their tests and the claims check's sentence fixes."
   assert_contains "$brief" "   A sentence fix changes a sentence in the PR body or the file the \`pr body:\` line of \`.scratch/task/claims-check.md\` names (the body as the builder wrote it, or the intent it is drafted from), or in a Markdown doc no session takes as its instructions (never a template, role prompt, skill, SOP, \`CLAUDE.md\` or \`AGENTS.md\`), that a finding of that report names and its \`## Answers\` line marks \`fixed\` or \`cut\`, in this round's report, whose \`head:\` is \`$h\` or a commit of \`git rev-list $r..$h\`: the report is the builder's list of them and the claims check's own evidence."
   assert_contains "$brief" "   Read each against the code at \`$h\`: one that does not say what the code does is a new finding on its line."
-  assert_contains "$brief" "   When it changes more than that, a code file above all, its comments, docstrings and header included, this brief does not fit: send \`T12 BLOCKED not a notes-only fix: <what else changed>\` to \`coordinator\`."
+  assert_contains "$brief" "   When it changes more than that, a code file above all, its comments, docstrings and header included, this brief does not fit: report \`blocked\` with \`what\` \`notes-only\` and \`why\` \`not a notes-only fix: <what else changed>\`."
   refute_grep -e team-review -e team-ci-wait -e '/pull/' -e '{{' "$output"
   # Once the PR exists, the re-review is the PR's.
   run_bin -0 --separate-stderr team-brief T12 verify --name verify-pr --set pr=https://github.com/Chan-Software-Services/Conventioner/pull/9 --set head="$head"
@@ -1379,7 +1384,7 @@ Name each listed dependency in `review.md` with its version; one `spec.md` does 
 3. Every finding sent back (3 and 5) is fixed at `def5678`, and the builder's commits in that diff hold nothing but those fixes, their tests and the claims check's sentence fixes.
    A sentence fix changes a sentence in the PR body or the file the `pr body:` line of `.work/task/claims-check.md` names (the body as the builder wrote it, or the intent it is drafted from), or in a Markdown doc no session takes as its instructions (never a template, role prompt, skill, SOP, `CLAUDE.md` or `AGENTS.md`), that a finding of that report names and its `## Answers` line marks `fixed` or `cut`, in this round's report, whose `head:` is `def5678` or a commit of `git rev-list abc1234..def5678`: the report is the builder's list of them and the claims check's own evidence.
    Read each against the code at `def5678`: one that does not say what the code does is a new finding on its line.
-   When they change more than that, a code file above all, its comments, docstrings and header included, this brief does not fit: send `T14 BLOCKED not a notes-only fix: <what else changed>` to `coordinator`, and write nothing to GitHub.
+   When they change more than that, a code file above all, its comments, docstrings and header included, this brief does not fit: report `blocked` with `what` `notes-only` and `why` `not a notes-only fix: <what else changed>`, and write nothing to GitHub.
    Raise a new finding only on a line this diff adds or changes, so each new one's scope is `change`.
 
 ## Deliver
@@ -1392,7 +1397,7 @@ Name each listed dependency in `review.md` with its version; one `spec.md` does 
   Post that as one PR comment with this exact command, the only comment your settings allow: `@CODE@/bin/team-review-comment https://github.com/Chan-Software-Services/agent-team/pull/9 .work/task/rereview.md`.
 - The status on the head you reviewed, with this exact command, the only status your settings allow: `@CODE@/bin/team-review-status https://github.com/Chan-Software-Services/agent-team/pull/9 def5678 <success|failure> "<one line, at most 140 characters>"`.
   It sets the status on `def5678`, the head you reviewed, and refuses when the PR has moved past it: then set nothing and tell the coordinator.
-- Send `T14 DONE pass https://github.com/Chan-Software-Services/agent-team/pull/9 findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:0 change=<the change notes' numbers, comma-separated, or none> before=none design=<the design notes' numbers, comma-separated, or none> guarded=<areas, comma-separated, or none>` or `T14 DONE findings .work/task/review.md findings=blocking:<n>,correctness:<n>,security:<n>,real-data:<n>,note-change:<n>,note-before:0 change=<the change notes' numbers, comma-separated, or none> before=none design=<the design notes' numbers, comma-separated, or none> guarded=<areas, comma-separated, or none>` to `coordinator`, the counts, numbers and areas as `.work/task/rereview.md` gives them.
+- Report a `verdict`: `verdict` `pass` with `target` `https://github.com/Chan-Software-Services/agent-team/pull/9`, or `findings` with `target` `.work/task/review.md`; `findings` the count of each kind (`blocking`, `correctness`, `security`, `real-data`, `note-change` and `note-before`), `note-before` 0; `change` the change notes' numbers, `before` empty, `design` the design notes' numbers, and `guarded` the areas, each list empty for none; the counts, numbers and areas as `.work/task/rereview.md` gives them.
 
 ## Rules
 
@@ -1904,10 +1909,10 @@ odd_names_branch() {
 }
 
 # A gated builder approves the routine gate parks its brief names, records each approval, and
-# sends a QUESTION for any other park; the briefs that run the gate are the three that deliver.
+# sends any other park as a question report; the briefs that run the gate are the three that deliver.
 # The gate's own rules (no --yes, no hand-fix mid-run) are in those briefs alone, at the step that
 # starts the run, since only a gated builder needs them.
-@test "each gated builder brief names the parks its builder approves, records each approval and sends any other park as a QUESTION" {
+@test "each gated builder brief names the parks its builder approves, records each approval and sends any other park as a question report" {
   open_t12
   local template brief
   findings_files .treehouse/Conventioner-d4c77a/4/Conventioner .scratch/task review.md
@@ -1917,8 +1922,8 @@ odd_names_branch() {
     [[ $template == builder-round ]] && args+=(--set pr=none --set findings=1)
     run_bin -0 team-brief T12 "$template" --name "$template" "${args[@]}"
     brief=$(<"$TEAM_HOME/tasks/T12/brief-$template.md")
-    assert_contains "$brief" $'\n   A step that parks with no finding you approve yourself, with no QUESTION, only when the park is one of these kinds, named by its id:\n   - `review-coverage`: the review step parks on "review coverage is incomplete" alone, and the team review read every file it names at a head this branch contains: a head you or the builder before you sent as `DONE review-ready`, or one the coordinator names as reviewed, that `git merge-base --is-ancestor <that head> HEAD` passes for and whose `git diff --name-only origin/dev...<that head>` lists the file.\n   Approve it with `no-mistakes axi respond --action approve`, write a build note in `.scratch/task/build-notes/` naming the run, the step, the park\'s id and what the gate said, and put the ids of the parks the run approved in its `DONE gate` line as `approved=<ids, comma-separated>`.\n   Any other park, and a finding at any step, goes to `coordinator` as a QUESTION.\n'
-    assert_contains "$brief" '`cause=<review|notes|gate-finding|load|tooling|base-merge|other>` when the run repeats an earlier one on the same PR, and `approved=<ids>` when you approved a park of it yourself, as step 4 says.'
+    assert_contains "$brief" $'\n   A step that parks with no finding you approve yourself, with no `question`, only when the park is one of these kinds, named by its id:\n   - `review-coverage`: the review step parks on "review coverage is incomplete" alone, and the team review read every file it names at a head this branch contains: a head you or the builder before you reported as `review-ready`, or one the coordinator names as reviewed, that `git merge-base --is-ancestor <that head> HEAD` passes for and whose `git diff --name-only origin/dev...<that head>` lists the file.\n   Approve it with `no-mistakes axi respond --action approve`, write a build note in `.scratch/task/build-notes/` naming the run, the step, the park\'s id and what the gate said, and put the ids of the parks the run approved in its `gate` report as the pair `approved`, `<ids, comma-separated>`.\n   Any other park, and a finding at any step, goes to the coordinator as a `question` report.\n'
+    assert_contains "$brief" 'with `cause` one of `review`, `notes`, `gate-finding`, `load`, `tooling`, `base-merge` or `other` when the run repeats an earlier one on the same PR, and `approved` its ids when you approved a park of it yourself, as step 4 says.'
     refute_grep -F 'gate-parks' "$TEAM_HOME/tasks/T12/brief-$template.md"
     assert_contains "$brief" $'never abort a run to end it.\n   Never use `--yes`, and never hand-fix while a run is active.\n'
   done
@@ -2031,7 +2036,7 @@ odd_names_branch() {
   # What Daniel approved and the team has not built yet is read, so it is not proposed again.
   assert_contains "$(<"$brief")" '`~/agent-team-records/tasks/queued/`'
   assert_contains "$(<"$brief")" 'Never propose again what Daniel rejected at an earlier retro, or what is already approved and queued, unless there is new evidence, which you name.'
-  assert_contains "$(<"$brief")" 'Send `T31 DONE .work/task/report.md` to `coordinator`.'
+  assert_contains "$(<"$brief")" 'Report `done` with `report` `.work/task/report.md`.'
 }
 
 @test "the architecture brief renders from the task's facts alone, its digest first, its six parts in order, its PNG rendered and read back" {
@@ -2066,7 +2071,7 @@ odd_names_branch() {
   assert_contains "$(<"$brief")" 'The report never names anything outside the team home and this repository.'
   assert_contains "$(<"$brief")" "Read \`$REPO_ROOT/sops/platform-gotchas.md\` before your first command."
   assert_equal "$(grep -c '{{' "$brief")" 0
-  assert_equal "$(grep -n '^4\. Send' "$brief" | cut -d: -f2-)" '4. Send `T60 DONE .work/task/report.md` to `coordinator`.'
+  assert_equal "$(grep -n '^4\. Report' "$brief" | cut -d: -f2-)" '4. Report `done` with `report` `.work/task/report.md`.'
 }
 
 @test "the resume brief sends a worker relaunched after a handoff, a shutdown or a level stow to its last brief, the handoff note and the branch" {
@@ -2167,17 +2172,17 @@ odd_names_branch() {
     run_bin -0 team-brief "$task" builder-deliver --set "goal=the goal"
     brief=$(<"$output")
     assert_contains "$brief" "if \`git merge-base --is-ancestor origin/$base HEAD\` fails, merge \`origin/$base\` with a merge commit (\`git merge origin/$base\`, never a rebase)"
-    assert_contains "$brief" "goes to \`coordinator\` as \`$task QUESTION <the conflict> | options: ...\`"
+    assert_contains "$brief" "goes to the coordinator as a \`question\` report, \`<the conflict> | options: ...\`"
     # A direct PR's delivery ends at the PR it sends, which a later catch-up (team-catch-up at the
     # pass's green checks) or a fix round moves on; a gated one's merge is checked by CI, never
     # re-gated.
     if [[ $task == T14 ]]; then
-      assert_contains "$brief" "6. Send \`T14 PR <full url>\` to \`coordinator\` and stop: the delivery ends there"
+      assert_contains "$brief" "6. Report \`pr\` with \`url\` its full url and stop: the delivery ends there"
     else
       assert_contains "$brief" "epeat step 1; if it merged anything"
       assert_contains "$brief" "never for a merge of the base, however its conflicts were resolved"
     fi
-    assert_contains "$brief" "Never run a command that needs \`sudo\`; send \`$task BLOCKED <the command> needs sudo\` to \`coordinator\` instead."
+    assert_contains "$brief" "Never run a command that needs \`sudo\`; report \`blocked\` with \`what\` the command and \`why\` \`needs sudo\` instead."
     # The up-to-date check replaced the old refusal when the base moved.
     [[ $brief != *"merge-tree"* && $brief != *"moved:"* ]]
   done
@@ -2213,7 +2218,7 @@ Personal details are never part of your answer, whatever the request asks: answe
 
 ## Report
 
-Write the answer to `.scratch/answer.md`, the one file you can write, then send `T30 DONE <answer>` to `coordinator`.
+Write the answer to `.scratch/answer.md`, the one file you can write, then report `done` with `report` your answer.
 EOF
   )"
   # An answer with personal details has no path: the brief has no placeholder to ask for one.
@@ -2551,7 +2556,7 @@ after"
   # A gated delivery runs them before its push for the review, with no changed_tests the whole suite.
   run_bin -0 team-brief T12 builder-deliver --set "goal=the goal"
   grep -qxF "3. Before you push: $whole" "$output"
-  grep -qF "   Then push the branch (under a Disclosure section, not before the review passes: the reviewer reads your local head) and send \`T12 DONE review-ready <the full sha of HEAD>\` to \`coordinator\`" "$output"
+  grep -qF "   Then push the branch (under a Disclosure section, not before the review passes: the reviewer reads your local head) and report \`review-ready\` with \`sha\` the full sha of HEAD" "$output"
   refute_grep -F -e team-checks -e 'local checks' -e 'CI runs' "$output"
   # A fix round delivers the same way.
   run_bin -0 team-brief T14 builder-round --name round-1 --set pr=$pr --set findings=5 \
@@ -2562,12 +2567,12 @@ after"
   run_bin -0 team-brief T14 builder-merge-base --name merge-base --set pr=$pr
   grep -qxF "5. Run the tests the merge reaches, those of each file that conflicted and of step 4's fixes: $changed" "$output"
   refute_grep -F -e team-checks -e 'local checks' "$output"
-  # A ticket's builder runs them before its DONE, ahead of its build note.
+  # A ticket's builder runs them before its ticket-done report, ahead of its build note.
   run_bin -0 team-brief T14 builder-ticket --set ticket=03 --name build-03
-  grep -qxF "3. Before your DONE: $changed" "$output"
+  grep -qxF "3. Before you report \`ticket-done\`: $changed" "$output"
   grep -qxF '4. Write `.work/task/build-notes/03.md` for the next builder: what exists, the decisions to know, and how it is tested.' "$output"
   run_bin -0 team-brief T12 builder-ticket --set ticket=03 --name build-03
-  grep -qxF "3. Before your DONE: $whole" "$output"
+  grep -qxF "3. Before you report \`ticket-done\`: $whole" "$output"
   # The reviewer still runs the project's local checks through team-checks.
   reviewed_branch T14 main
   run_bin -0 team-brief T14 reviewer --name review --set pr=$pr --set head="$head" --set "checks=the checks"
@@ -2579,7 +2584,7 @@ after"
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   open_task T30 conventioner feature feat/T30-badges .treehouse/Conventioner-d4c77a/3/Conventioner "badges"
   run_bin -0 team-brief T30 builder-ticket --set ticket=02 --name build-02
-  grep -qxF '3. Before your DONE: Run only the tests your change reaches, never the whole suite, which CI runs on every head you push: back end `cd back-end && python -m pytest <the test files of the modules you changed>` (and `scripts/real-mongo-test.sh` when you changed what its suite covers); front end `cd front-end && npx vitest run --changed origin/dev` and `npm run type-check`; E2E on your worktree'"'"'s stack (`team-stack up`, then `team-stack seed`), `cd front-end && npx playwright test --only-changed=origin/dev` plus the spec files of each page and flow you changed; `python scripts/knowledge_graph.py check` when you changed `docs/`' "$output"
+  grep -qxF '3. Before you report `ticket-done`: Run only the tests your change reaches, never the whole suite, which CI runs on every head you push: back end `cd back-end && python -m pytest <the test files of the modules you changed>` (and `scripts/real-mongo-test.sh` when you changed what its suite covers); front end `cd front-end && npx vitest run --changed origin/dev` and `npm run type-check`; E2E on your worktree'"'"'s stack (`team-stack up`, then `team-stack seed`), `cd front-end && npx playwright test --only-changed=origin/dev` plus the spec files of each page and flow you changed; `python scripts/knowledge_graph.py check` when you changed `docs/`' "$output"
 }
 
 # A project with changed_tests and local checks, whose CI is not on, has its whole suite run by
@@ -2589,7 +2594,7 @@ after"
   open_task T32 no-mistakes small fix/T32-gate-step Documents/projects/personal/no-mistakes/.claude/worktrees/1 "a gate step"
   local tests='Run only the tests your change reaches, never the whole suite, which the project'"'"'s local checks run at each review and merge: `go test -race` on the packages you changed (`go test -race ./internal/<pkg>/...`), `gofmt -l` on the files you changed and `go vet` on those packages; `bash scripts/e2e.sh` only when you changed the daemon, the pipeline or `internal/e2e/`'
   run_bin -0 team-brief T32 builder-ticket --set ticket=02 --name build-02
-  grep -qxF "3. Before your DONE: $tests" "$output"
+  grep -qxF "3. Before you report \`ticket-done\`: $tests" "$output"
   run_bin -0 team-brief T32 builder-deliver --set "goal=the goal"
   grep -qxF "4. On the head you push: $tests" "$output"
   refute_grep -rF -e 'CI runs' -e team-ci-run "$TEAM_HOME/tasks/T32"
@@ -2597,7 +2602,7 @@ after"
   sed -i '/^\[no-mistakes\]$/,/^\[no-mistakes.pool\]$/{s|^required_checks = \[\]$|required_checks = ["test"]|; s|^local_checks = .*|local_checks = ["make lint"]|}' \
     "$TEAM_HOME/projects.toml"
   run_bin -0 team-brief T32 builder-ticket --set ticket=02 --name build-03
-  grep -qxF "3. Before your DONE: ${tests/the project\'s local checks run at each review and merge/CI runs on every head you push}" "$output"
+  grep -qxF "3. Before you report \`ticket-done\`: ${tests/the project\'s local checks run at each review and merge/CI runs on every head you push}" "$output"
 }
 
 # home with changed_tests and branch_ci: its builders run CI on their branch.
@@ -2620,22 +2625,22 @@ ci_lines() {
   ci=$(ci_lines home $branch)
   # A ticket's builder in the task worktree: after its tests, ahead of its build note.
   run_bin -0 team-brief T14 builder-ticket --set ticket=03 --name build-03
-  assert_equal "$(grep -A3 -F '3. Before your DONE: ' "$output")" "3. Before your DONE: $tests
+  assert_equal "$(grep -A3 -F '3. Before you report `ticket-done`: ' "$output")" "3. Before you report \`ticket-done\`: $tests
 $ci
 4. Write \`.work/task/build-notes/03.md\` for the next builder: what exists, the decisions to know, and how it is tested."
   refute_grep -F 'ticket worktree' "$output"
   # One in a ticket worktree pushes its own branch, and its parallel text says so.
   run_bin -0 team-brief T14 builder-ticket --ticket 03 --name build-03 --force
-  assert_equal "$(grep -A2 -F '3. Before your DONE: ' "$output")" "3. Before your DONE: $tests
+  assert_equal "$(grep -A2 -F '3. Before you report `ticket-done`: ' "$output")" "3. Before you report \`ticket-done\`: $tests
 $(ci_lines home $branch--03)"
   assert_contains "$(<"$output")" 'Its blockers are done on this branch.
 You build in a ticket worktree of your own, beside other tickets'"'"' builders: your branch `feat/T14-team-tooling--03` is yours alone, pushed to origin only for CI'"'"'s run on it, and the task branch `feat/T14-team-tooling` is in `~/agent-team/.claude/worktrees/2`.
-Before your DONE: commit, merge the task branch'"'"'s tip into your branch (`git merge feat/T14-team-tooling`), resolving any conflict within your ticket, run your checks again on the merged head, CI'"'"'s run with them, and list that head last in your DONE.
-If the coordinator answers that the task branch moved, merge it again, run the checks again and send DONE again.
+Before you report `ticket-done`: commit, merge the task branch'"'"'s tip into your branch (`git merge feat/T14-team-tooling`), resolving any conflict within your ticket, run your checks again on the merged head, CI'"'"'s run with them, and list that head last in its `commits`.
+If the coordinator answers that the task branch moved, merge it again, run the checks again and report `ticket-done` again.
 
 ## Do'
   # The delivery, a fix round and a small fix open the PR first, then wait on its own run.
-  local sent="6. Send \`T14 PR <full url>\` to \`coordinator\` and stop: the delivery ends there, with no wait after it on the PR's GitHub checks, since the coordinator's script waits on them once the review passes, and a red check comes back to you from the coordinator as a fix round, as a review's findings do."
+  local sent="6. Report \`pr\` with \`url\` its full url and stop: the delivery ends there, with no wait after it on the PR's GitHub checks, since the coordinator's script waits on them once the review passes, and a red check comes back to you from the coordinator as a fix round, as a review's findings do."
   local template sets
   for template in builder-deliver builder-round builder-fix; do
     case $template in
@@ -2681,14 +2686,14 @@ $ci
     else
       run_bin -0 team-brief T14 builder-ticket --ticket 03 --name build-03 --force
     fi
-    assert_equal "$(grep -A2 -F '3. Before your DONE: ' "$output")" "3. Before your DONE: $tests
+    assert_equal "$(grep -A2 -F '3. Before you report `ticket-done`: ' "$output")" "3. Before you report \`ticket-done\`: $tests
 $nothing
 4. Write \`.work/task/build-notes/03.md\` for the next builder: what exists, the decisions to know, and how it is tested."
     refute_grep -F team-ci-run "$output"
   done
   # The ticket worktree's branch stays local.
   grep -qxF 'You build in a ticket worktree of your own, beside other tickets'"'"' builders: your branch `feat/T14-team-tooling--03` is local and never pushed, and the task branch `feat/T14-team-tooling` is in `~/agent-team/.claude/worktrees/2`.' "$output"
-  grep -qxF 'Before your DONE: commit, merge the task branch'"'"'s tip into your branch (`git merge feat/T14-team-tooling`), resolving any conflict within your ticket, run your checks again on the merged head, and list that head last in your DONE.' "$output"
+  grep -qxF 'Before you report `ticket-done`: commit, merge the task branch'"'"'s tip into your branch (`git merge feat/T14-team-tooling`), resolving any conflict within your ticket, run your checks again on the merged head, and list that head last in its `commits`.' "$output"
   # The delivery pushes once the review passes, opens the PR and waits on CI's run as any other.
   run_bin -0 team-brief T14 builder-deliver --set "goal=the goal"
   assert_equal "$(grep -A2 '^5\. Open one PR from ' "$output" | tail -n +2)" "$(ci_lines home feat/T14-team-tooling)"
@@ -2711,7 +2716,7 @@ $nothing
   done
   run_bin -0 team-brief T14 builder-ticket --ticket 03 --name b6
   grep -qF 'is local and never pushed, and the task branch' "$output"
-  grep -qxF '3. Before your DONE: Run only the tests your change reaches, never the whole suite, which CI runs on every head you push: `make test-changed` on the packages you changed' "$output"
+  grep -qxF '3. Before you report `ticket-done`: Run only the tests your change reaches, never the whole suite, which CI runs on every head you push: `make test-changed` on the packages you changed' "$output"
   refute_grep -F -e team-ci-run -e "CI's run" "$output"
 }
 
@@ -2719,7 +2724,7 @@ $nothing
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   open_task T31 agent-team feature ci/T31-branch-ci agent-team/.claude/worktrees/1 "CI on the branch"
   run_bin -0 team-brief T31 builder-ticket --set ticket=02 --name build-02
-  assert_equal "$(grep -A2 -F '3. Before your DONE: ' "$output")" '3. Before your DONE: Run only the tests you wrote or changed, never the whole suite, which CI runs on your branch'"'"'s head: `tests/run shellcheck --changed`, and each test file you wrote or changed, alone: `tests/vendor/bats-core/bin/bats tests/<name>.bats` (add `-f '"'"'<part of its name>'"'"'` for one test) or `node --test tests/toolkits/<name>.test.mjs`
+  assert_equal "$(grep -A2 -F '3. Before you report `ticket-done`: ' "$output")" '3. Before you report `ticket-done`: Run only the tests you wrote or changed, never the whole suite, which CI runs on your branch'"'"'s head: `tests/run shellcheck --changed`, and each test file you wrote or changed, alone: `tests/vendor/bats-core/bin/bats tests/<name>.bats` (add `-f '"'"'<part of its name>'"'"'` for one test) or `node --test tests/toolkits/<name>.test.mjs`
 '"$(ci_lines agent-team ci/T31-branch-ci)"
 }
 
@@ -2738,23 +2743,23 @@ $nothing
     esac
     brief=$(<"$output")
     case $name in
-      T14:deliver | T14:round) assert_contains "$brief" "6. Send \`T14 PR <full url>\` to \`coordinator\` and stop: the delivery ends there, $ends" ;;
-      T12:*) assert_contains "$brief" "7. Send \`T12 PR <full url>\` to \`coordinator\`, followed by \`merged dev conflicts: <each file that conflicted, or none>\` when step 6 merged, and stop: the delivery ends there, $gated_ends" ;;
+      T14:deliver | T14:round) assert_contains "$brief" "6. Report \`pr\` with \`url\` its full url and stop: the delivery ends there, $ends" ;;
+      T12:*) assert_contains "$brief" "7. Report \`pr\` with \`url\` its full url, and with \`merged\`, \`base\` \`dev\` and \`conflicts\` each file that conflicted (empty for none), when step 6 merged, and stop: the delivery ends there, $gated_ends" ;;
       *:merge-base)
-        assert_contains "$brief" "7. Send \`T14 DONE merged main <the full sha of the head> conflicts: <each file that conflicted, or none>\` to \`coordinator\`, which has a fresh reviewer re-check the merge, and stop: you start no wait after it on the PR's GitHub checks, since the coordinator's script waits on them once that review passes, and a red check comes back to you from the coordinator as a fix round."
-        assert_contains "$brief" "there is nothing to merge: after a conflict, nothing to push either, so send step 7's message with no conflicts;"
+        assert_contains "$brief" "7. Report \`merged-base\` with \`base\` \`main\`, \`sha\` the full sha of the head and \`conflicts\` each file that conflicted, empty for none, and stop: the coordinator has a fresh reviewer re-check the merge, and you start no wait after it on the PR's GitHub checks, since the coordinator's script waits on them once that review passes, and a red check comes back to you from the coordinator as a fix round."
+        assert_contains "$brief" "there is nothing to merge: after a conflict, nothing to push either, so make step 7's report with no conflicts;"
         ;;
     esac
     # A round's own step 5 ends the delivery at its PR.
     if [[ $name == *:round ]]; then
       assert_contains "$brief" "5. Then deliver as below; when the PR exists, push to it where a step opens one, and when it is none, the delivery opens it as it says."
-      assert_contains "$brief" "   The delivery ends at the \`PR\` it sends (on a gated project, once the gate's run, its ci step skipped, or the base's merge after it has pushed), with no wait after it on the PR's GitHub checks and nothing more pushed: the next review reads the head you pushed, and a red check comes back to you from the coordinator as another fix round."
+      assert_contains "$brief" "   The delivery ends at the \`pr\` it reports (on a gated project, once the gate's run, its ci step skipped, or the base's merge after it has pushed), with no wait after it on the PR's GitHub checks and nothing more pushed: the next review reads the head you pushed, and a red check comes back to you from the coordinator as another fix round."
       refute_grep -F -e 'When every one of findings' -e 'skip the delivery' "$output"
     fi
     # Nothing of the builder's wait is left: no wait, no class to act on, no fix pushed under a review.
     refute_grep -F -e team-ci-wait -e team-ci-run -e 'no-agent-review' -e 'keep the wait' -e 'wait going' -e 'while CI runs' -e 'Push each fix' \
       -e 'push each fix' -e "the PR's:\`" -e 'roll-up:' -e 'infrastructure:' -e 'the delivery is done' -e 'Act on how it ended' "$output"
-    [[ $(grep -c 'PR <full url>` to `coordinator`\|DONE merged' "$output") -eq 1 ]]
+    [[ $(grep -c 'Report `pr` with `url`\|Report `merged-base`' "$output") -eq 1 ]]
   done
 }
 
@@ -2816,20 +2821,20 @@ Task directory: `.work/task/` in the worktree (excluded from git): `spec.md`, `t
 
 ## Do
 
-1. Bring the branch to its head on origin, which `team-catch-up` may have moved on a PR: `git fetch origin && git merge --ff-only origin/feat/T14-team-tooling`, leaving the merge out when there is no `origin/feat/T14-team-tooling`; if the merge fails, send `T14 BLOCKED <git's reason>` to `coordinator`.
+1. Bring the branch to its head on origin, which `team-catch-up` may have moved on a PR: `git fetch origin && git merge --ff-only origin/feat/T14-team-tooling`, leaving the merge out when there is no `origin/feat/T14-team-tooling`; if the merge fails, report `blocked` with `what` the merge and `why` git's reason.
 2. Read `.work/task/spec.md`, every note in `.work/task/build-notes/` and `.work/task/handoff.md` when it exists, so you resolve each conflict as the task means it; delete `handoff.md` once the merge is pushed.
 3. Merge `origin/main` with a merge commit (`git merge origin/main`, never a rebase), and note each file that conflicted.
-   If `git merge-base --is-ancestor origin/main HEAD` already holds, there is nothing to merge: after a conflict, nothing to push either, so send step 7's message with no conflicts; after a failed trial merge, go to step 4's fix of what failed.
-4. Resolve each conflict so both sides keep what they meant; a resolution that is a judgment call on behaviour goes to `coordinator` as `T14 QUESTION <the conflict> | options: ...`; then commit the merge.
+   If `git merge-base --is-ancestor origin/main HEAD` already holds, there is nothing to merge: after a conflict, nothing to push either, so make step 7's report with no conflicts; after a failed trial merge, go to step 4's fix of what failed.
+4. Resolve each conflict so both sides keep what they meant; a resolution that is a judgment call on behaviour goes to the coordinator as a `question` report, `<the conflict> | options: ...`; then commit the merge.
    Then find what the merge made false, a file, command, flag, setting or path that one side renames or removes and the other still names, and fix it in a commit of its own.
-   After a failed trial merge the merge is clean and what it made false is what failed: `coordinator` sends you each check the trial merge failed, with its link, so reproduce each on the merged head and fix it there; when you were sent none, ask with `T14 QUESTION which checks failed on the trial merge`.
+   After a failed trial merge the merge is clean and what it made false is what failed: `coordinator` sends you each check the trial merge failed, with its link, so reproduce each on the merged head and fix it there; when you were sent none, report a `question`, `which checks failed on the trial merge`.
 5. Run the tests the merge reaches, those of each file that conflicted and of step 4's fixes: Nothing but you runs home's whole suite, so run it once at your end, as the project's docs say, beside the tests your change reaches as you go.
    Fix the branch until they pass on one head.
 6. Push the branch.
    Run no gate: the merge and the fixes of step 4 are re-reviewed, not re-gated.
-7. Send `T14 DONE merged main <the full sha of the head> conflicts: <each file that conflicted, or none>` to `coordinator`, which has a fresh reviewer re-check the merge, and stop: you start no wait after it on the PR's GitHub checks, since the coordinator's script waits on them once that review passes, and a red check comes back to you from the coordinator as a fix round.
+7. Report `merged-base` with `base` `main`, `sha` the full sha of the head and `conflicts` each file that conflicted, empty for none, and stop: the coordinator has a fresh reviewer re-check the merge, and you start no wait after it on the PR's GitHub checks, since the coordinator's script waits on them once that review passes, and a red check comes back to you from the coordinator as a fix round.
 
-Never run a command that needs `sudo`; send `T14 BLOCKED <the command> needs sudo` to `coordinator` instead.
+Never run a command that needs `sudo`; report `blocked` with `what` the command and `why` `needs sudo` instead.
 
 ## Rules
 
@@ -2894,7 +2899,7 @@ findings_files() {
 @test "each brief that starts a round on an existing branch first brings it to its head on origin" {
   open_t12
   local branch=fix/T12-applicant-sign-in-rate-limit template brief step check
-  step="1. Bring the branch to its head on origin, which \`team-catch-up\` may have moved on a PR: \`git fetch origin && git merge --ff-only origin/$branch\`, leaving the merge out when there is no \`origin/$branch\`; if the merge fails, send \`T12 BLOCKED <git's reason>\` to \`coordinator\`."
+  step="1. Bring the branch to its head on origin, which \`team-catch-up\` may have moved on a PR: \`git fetch origin && git merge --ff-only origin/$branch\`, leaving the merge out when there is no \`origin/$branch\`; if the merge fails, report \`blocked\` with \`what\` the merge and \`why\` git's reason."
   for template in builder-round builder-merge-base resume; do
     local args=()
     [[ $template == builder-round ]] && args=(--set pr=none --set findings=1 --set findings_file=.scratch/task/review.md --set goal=g)
@@ -2946,7 +2951,7 @@ findings_files() {
   assert_equal "$(git -C "${wt:?}" rev-parse HEAD)" "$(git -C "${origin:?}" rev-parse "$branch")"
   git -C "${wt:?}" commit -q --allow-empty -m 'fix round'
   git -C "${wt:?}" push -q origin "$branch"
-  # A local commit origin lacks makes the fast-forward fail, as the step's BLOCKED says.
+  # A local commit origin lacks makes the fast-forward fail, as the step's blocked report says.
   git -C "${primary:?}" fetch -q origin "$branch"
   git -C "${primary:?}" push -q origin "$(git -C "${primary:?}" commit-tree -p "origin/$branch" -m 'elsewhere' 'HEAD^{tree}'):refs/heads/$branch"
   git -C "${wt:?}" commit -q --allow-empty -m 'local only'
@@ -2968,7 +2973,7 @@ Nor guess them.'
   brief=$(<"$output")
   assert_contains "$brief" "PR: none, against \`dev\` (none on a first review before the PR: a gated project's, before its gate opens it, or a Disclosure task's, before its first push)."
   assert_contains "$brief" "and findings 3 and 5 in \`.scratch/task/rereview.md\`."
-  assert_contains "$brief" "   The delivery ends at the \`PR\` it sends (on a gated project, once the gate's run, its ci step skipped, or the base's merge after it has pushed), with no wait after it on the PR's GitHub checks and nothing more pushed"
+  assert_contains "$brief" "   The delivery ends at the \`pr\` it reports (on a gated project, once the gate's run, its ci step skipped, or the base's merge after it has pushed), with no wait after it on the PR's GitHub checks and nothing more pushed"
   assert_contains "$brief" '(the task'"'"'s goal is "Applicants cannot flood addresses with sign-in codes.": on a phase, this phase'"'"'s part of it alone)'
   refute_grep -F 'Nor guess them' "$output"
   assert_equal "$(jq -c .values "$TEAM_HOME/tasks/T12/brief-round-1.json")" \
@@ -3231,8 +3236,8 @@ open_ticket_worktree() {
   assert_contains "$brief" 'Your ticket: number 03 in `.work/task/tickets/`.
 Its blockers are done on this branch.
 You build in a ticket worktree of your own, beside other tickets'"'"' builders: your branch `feat/T14-team-tooling--03` is local and never pushed, and the task branch `feat/T14-team-tooling` is in `~/agent-team/.claude/worktrees/2`.
-Before your DONE: commit, merge the task branch'"'"'s tip into your branch (`git merge feat/T14-team-tooling`), resolving any conflict within your ticket, run your checks again on the merged head, and list that head last in your DONE.
-If the coordinator answers that the task branch moved, merge it again, run the checks again and send DONE again.
+Before you report `ticket-done`: commit, merge the task branch'"'"'s tip into your branch (`git merge feat/T14-team-tooling`), resolving any conflict within your ticket, run your checks again on the merged head, and list that head last in its `commits`.
+If the coordinator answers that the task branch moved, merge it again, run the checks again and report `ticket-done` again.
 
 ## Do'
   # The record holds the ticket, and none of the facts.
@@ -3240,7 +3245,7 @@ If the coordinator answers that the task branch moved, merge it again, run the c
     '{"template":"builder-ticket","project":"home","values":{"ticket":"03"}}'
   # The brief gives the ticket worktree's merge, and sops/worker-events.md its stow without a push.
   assert_contains "$brief" 'merge the task branch'"'"'s tip into your branch'
-  grep -qF -- '- In a ticket worktree, commit and reply without pushing: the checkpoint keeps the ticket branch.' "$REPO_ROOT/sops/worker-events.md"
+  grep -qF -- '- In a ticket worktree, commit and report without pushing: the checkpoint keeps the ticket branch.' "$REPO_ROOT/sops/worker-events.md"
   # --set ticket= may say the same ticket.
   run_bin -0 team-brief T14 builder-ticket --ticket 03 --set ticket=03 --name build-03 --force
   assert_equal "$(<"$TEAM_HOME/tasks/T14/brief-build-03.md")" "$brief"
@@ -3304,8 +3309,8 @@ You build in a ticket worktree of your own'
 @test "resume and resume-crash --ticket NN render the parallel text after their worktree line, and none without --ticket" {
   open_ticket_worktree 03
   local parallel='You build in a ticket worktree of your own, beside other tickets'"'"' builders: your branch `feat/T14-team-tooling--03` is local and never pushed, and the task branch `feat/T14-team-tooling` is in `~/agent-team/.claude/worktrees/2`.
-Before your DONE: commit, merge the task branch'"'"'s tip into your branch (`git merge feat/T14-team-tooling`), resolving any conflict within your ticket, run your checks again on the merged head, and list that head last in your DONE.
-If the coordinator answers that the task branch moved, merge it again, run the checks again and send DONE again.'
+Before you report `ticket-done`: commit, merge the task branch'"'"'s tip into your branch (`git merge feat/T14-team-tooling`), resolving any conflict within your ticket, run your checks again on the merged head, and list that head last in its `commits`.
+If the coordinator answers that the task branch moved, merge it again, run the checks again and report `ticket-done` again.'
   run_bin -0 team-brief T14 resume --ticket 03 --name resume-build-03 --set role=builder \
     --set "brief=~/agent-team-records/tasks/T14/brief-build-03.md" --set "from=the stow for the level at 2026-11-02T09:00:00Z" \
     --set "snapshot=none: your worktree stayed in place, as you left it"

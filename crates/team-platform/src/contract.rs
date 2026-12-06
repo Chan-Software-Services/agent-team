@@ -18,7 +18,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use team_model::error::{Class, Error, FileAction, Reason};
 use tempfile::TempDir;
 
-use crate::watch::DEFAULT_INTERVAL;
 use crate::{
     AFTER_TERMINATE, Capabilities, Environment, Notice, Platform, ProcessSpec, ServiceSpec,
     ServiceStatus, Signal, Stdio, UnixStream,
@@ -91,6 +90,11 @@ macro_rules! contract_suite {
         }
 
         #[test]
+        fn appended_lines_land_together_or_not_at_all() {
+            $crate::contract::appended_lines_land_together_or_not_at_all::<$subject>();
+        }
+
+        #[test]
         fn an_unwritable_path_is_unavailable() {
             $crate::contract::an_unwritable_path_is_unavailable::<$subject>();
         }
@@ -151,6 +155,11 @@ macro_rules! contract_suite {
         }
 
         #[test]
+        fn a_processs_ancestry_runs_through_its_parents() {
+            $crate::contract::a_processs_ancestry_runs_through_its_parents::<$subject>();
+        }
+
+        #[test]
         fn the_socket_names_its_peers_uid_and_pid() {
             $crate::contract::the_socket_names_its_peers_uid_and_pid::<$subject>();
         }
@@ -163,13 +172,6 @@ macro_rules! contract_suite {
         #[test]
         fn a_stale_socket_is_replaced_and_a_served_one_refused() {
             $crate::contract::a_stale_socket_is_replaced_and_a_served_one_refused::<$subject>();
-        }
-
-        #[test]
-        fn a_watched_files_append_replace_and_removal_each_show_once() {
-            $crate::contract::a_watched_files_append_replace_and_removal_each_show_once::<
-                $subject,
-            >();
         }
 
         #[test]
@@ -420,6 +422,37 @@ pub fn an_appended_line_holds_no_newline<S: Subject>() {
         subject.read(&file).expect("the file"),
         Some(b"{\"kind\":\"a\"}\n{\"kind\":\"b\"}\n".to_vec())
     );
+}
+
+pub fn appended_lines_land_together_or_not_at_all<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let file = root.path().join("ledger.jsonl");
+    subject
+        .append_line(&file, b"{\"kind\":\"a\"}")
+        .expect("a line");
+    let refused = subject
+        .append_lines(&file, &[b"{\"kind\":\"b\"}", b"{\"kind\":\"c\"}\n"])
+        .expect_err("a batch with a newline in a line");
+    assert_eq!(refused.class, Class::Bug);
+    assert_eq!(refused.reason, Reason::LineHoldsNewline(file.clone()));
+    assert_eq!(
+        subject.read(&file).expect("the file"),
+        Some(b"{\"kind\":\"a\"}\n".to_vec())
+    );
+    subject
+        .append_lines(&file, &[b"{\"kind\":\"b\"}", b"{\"kind\":\"c\"}"])
+        .expect("two lines");
+    subject.append_lines(&file, &[]).expect("no lines");
+    assert_eq!(
+        subject.read(&file).expect("the file"),
+        Some(b"{\"kind\":\"a\"}\n{\"kind\":\"b\"}\n{\"kind\":\"c\"}\n".to_vec())
+    );
+    let missing = root.path().join("missing").join("ledger.jsonl");
+    let unwritable = subject
+        .append_lines(&missing, &[b"x"])
+        .expect_err("an append under a missing directory");
+    assert_eq!(unwritable.class, Class::Unavailable);
 }
 
 pub fn an_unwritable_path_is_unavailable<S: Subject>() {
@@ -840,6 +873,37 @@ fn mode(path: &Path) -> u32 {
         & 0o777
 }
 
+pub fn a_processs_ancestry_runs_through_its_parents<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let child = subject
+        .spawn(&shell("exec sleep 600", &[]))
+        .expect("the child spawns");
+    let ancestry = subject.ancestry(child.id());
+    subject
+        .signal(&child, Signal::Terminate)
+        .expect("the group is signalled");
+    subject.reap(child).expect("the child is reaped");
+    let ancestry = ancestry.expect("the child's ancestry");
+    assert_eq!(ancestry.get(1), Some(&process::id()), "{ancestry:?}");
+    let own = subject
+        .ancestry(process::id())
+        .expect("the test's own ancestry");
+    assert_eq!(
+        ancestry[1..],
+        own[..],
+        "the child's parents are the test's line"
+    );
+    let mut distinct = own.clone();
+    distinct.sort_unstable();
+    distinct.dedup();
+    assert_eq!(distinct.len(), own.len(), "no pid twice: {own:?}");
+    let gone = subject
+        .ancestry(u32::try_from(i32::MAX).expect("a pid"))
+        .expect_err("no process has that pid");
+    assert_eq!(gone.class, Class::Unavailable);
+}
+
 pub fn the_socket_names_its_peers_uid_and_pid<S: Subject>() {
     let root = root();
     let subject = platform::<S>(root.path());
@@ -926,32 +990,6 @@ pub fn a_stale_socket_is_replaced_and_a_served_one_refused<S: Subject>() {
         fs::read_to_string(&plain).expect("the plain file"),
         "not a socket"
     );
-}
-
-pub fn a_watched_files_append_replace_and_removal_each_show_once<S: Subject>() {
-    let root = root();
-    let subject = platform::<S>(root.path());
-    let file = root.path().join("outbox.jsonl");
-    let still = root.path().join("still.jsonl");
-    let absent = root.path().join("absent.jsonl");
-    fs::write(&file, "one\n").expect("the watched file");
-    fs::write(&still, "still\n").expect("the unchanged file");
-    let mut watch = subject
-        .watch(&[file.clone(), still.clone(), absent], DEFAULT_INTERVAL)
-        .expect("the watch");
-    assert_eq!(watch.interval(), DEFAULT_INTERVAL);
-    assert_eq!(watch.changes(), Vec::<PathBuf>::new());
-    subject.append_line(&file, b"two").expect("the append");
-    assert_eq!(watch.changes(), vec![file.clone()]);
-    assert_eq!(watch.changes(), Vec::<PathBuf>::new());
-    subject
-        .replace_atomically(&file, b"one\ntwo\n")
-        .expect("the replace");
-    assert_eq!(watch.changes(), vec![file.clone()]);
-    assert_eq!(watch.changes(), Vec::<PathBuf>::new());
-    fs::remove_file(&file).expect("the removal");
-    assert_eq!(watch.changes(), vec![file.clone()]);
-    assert_eq!(watch.changes(), Vec::<PathBuf>::new());
 }
 
 pub fn a_service_name_is_checked_and_an_unknown_one_not_installed<S: Subject>() {

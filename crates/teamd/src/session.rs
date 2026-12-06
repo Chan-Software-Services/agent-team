@@ -1,11 +1,14 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use harness_claude_code::verbs::{ClaudeCode, Places};
 use serde::{Serialize, Serializer};
 use serde_json::Value;
+use team_core::sessions;
 use team_harness::harness::Harness;
 use team_harness::listing::{Activity, SessionListing};
 use team_model::error::{Error, Reason};
+use teamd::api::Observe;
 
 use crate::{Adapter, Streams, json_line, no_adapter, output_failed, own_uid, say, stdin_text};
 
@@ -30,6 +33,14 @@ impl Serialize for Found {
                 .map(|(session_id, activity)| (session_id, activity)),
         )
     }
+}
+
+pub(crate) fn observe_harness() -> Observe {
+    Arc::new(|| sessions::observe(&adapter(std::env::consts::OS)?))
+}
+
+pub(crate) fn boxed_adapter() -> Result<Box<dyn Harness>, Error> {
+    Ok(Box::new(adapter(std::env::consts::OS)?))
 }
 
 pub(crate) fn adapter(os: &str) -> Result<ClaudeCode, Error> {

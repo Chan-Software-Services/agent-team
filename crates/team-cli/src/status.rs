@@ -1,6 +1,8 @@
 use std::fmt::Write;
 use std::path::Path;
 
+use serde::Serialize;
+
 use team_api::client::Client;
 use team_api::wire::{Hello, LeaseAnchor, Status};
 use team_model::error::{Error, Reason};
@@ -11,16 +13,20 @@ pub fn run(platform: &dyn Platform, json: bool) -> Result<String, Error> {
     let client = Client::connect(&platform.runtime_dir(), &platform.team_home()?)?;
     let status = client.status()?;
     if json {
-        return serde_json::to_string(&status)
-            .map(|text| text + "\n")
-            .map_err(|error| {
-                Error::bug(Reason::TeamdAnswerUnreadable {
-                    socket: client.socket().to_owned(),
-                    problem: error.to_string(),
-                })
-            });
+        return json_line(&client, &status);
     }
     Ok(lines(client.hello(), client.socket(), &status))
+}
+
+pub fn json_line(client: &Client, answer: &impl Serialize) -> Result<String, Error> {
+    serde_json::to_string(answer)
+        .map(|text| text + "\n")
+        .map_err(|error| {
+            Error::bug(Reason::TeamdAnswerUnreadable {
+                socket: client.socket().to_owned(),
+                problem: error.to_string(),
+            })
+        })
 }
 
 pub fn lines(hello: &Hello, socket: &Path, status: &Status) -> String {

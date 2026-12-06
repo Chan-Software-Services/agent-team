@@ -151,7 +151,7 @@ mcp__prod-write__update: Production Deploy"
   assert_equal "$(jq -c '.hooks.PermissionDenied' "$REPO_ROOT/settings/worker.json")" \
     '[{"hooks":[{"type":"command","command":"@TEAM_CODE@/bin/hooks/denial-log","args":[],"timeout":10}]}]'
   [[ -x $REPO_ROOT/bin/hooks/denial-log ]]
-  assert_equal "$(jq -c '.kinds.denied.writer' "$REPO_ROOT/bin/lib/ledger-contract.json")" '["team-log","denial-log","content-scan","reply-scan"]'
+  assert_equal "$(jq -c '.kinds.denied.writer' "$REPO_ROOT/bin/lib/ledger-contract.json")" '["team-log","denial-log","content-scan","reply-scan","teamd"]'
   run_bin -0 hooks/denial-log --help
   assert_contains "$output" "PermissionDenied"
 }

@@ -1,0 +1,1 @@
+{"kind":"ticket-done","fields":{"ticket":"03","commits":["abc1234","def5678"],"line":"the parser lands"},"events":[{"note":"the parser lands","task":"T7","event":"ticket-done","ticket":"03","commits":["abc1234","def5678"]},{"session":"b0000001","task":"T7","event":"done","role":"builder"}]}

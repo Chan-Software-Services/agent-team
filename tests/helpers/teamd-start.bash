@@ -1,14 +1,17 @@
 # shellcheck shell=bash
 # The start of a test's own teamd serve, sourced by the run's two launchers: teamd-for-tests (as
-# TEAM_TEAMD, before teamd ledger append) and team-for-tests (as TEAM_CLI, before team status), each
-# a client of the running teamd serve of TEAM_HOME.
+# TEAM_TEAMD, before teamd ledger append) and team-for-tests (as TEAM_CLI, before team status, team
+# sessions or team report), each a client of the running teamd serve of TEAM_HOME.
 #
 # Sourcing it takes $BATS_TEST_TMPDIR/stubs off PATH for the launcher's own commands and the client
 # it runs (a stub sleep counts a landing's looks in team-land.bats, so each sleep here would be one
-# more, and a stub curl would answer the readiness request), keeping the PATH it had in
-# teamd_test_path. The service runs with that PATH, stubs first, since the programs the lease runs
-# (git, gh, claude for the fence's session list and stop, systemctl for the heartbeat it disables)
-# are the test's, as they were when the scripts ran them, whichever launcher started it.
+# more, and a stub curl would answer the readiness request), putting tests/helpers/teamd-bin in
+# their place, and keeps the PATH it had, with teamd-bin first, in teamd_test_path. The service runs
+# with that PATH, since the programs the lease runs (git, gh, claude for the fence's session list
+# and stop, systemctl for the heartbeat it disables) are the test's, as they were when the scripts
+# ran them, whichever launcher started it. teamd-bin's claude lists the sessions a test sends
+# reports as while one is sent, and hands every other call to the test's claude stub; its gh runs
+# the test's $BATS_TEST_TMPDIR/teamd-stubs/gh when there is one, else the gh next on PATH.
 #
 # teamd_test_start <teamd>: starts the test's own service when none answers for that home, under
 # flock on $BATS_TEST_TMPDIR/teamd-start.lock, so two clients at once start one. A service answers
@@ -21,8 +24,11 @@
 # seconds for the lock (exit 75 when it is still held). It starts
 # setsid <teamd> serve --idle-exit 10 (TEAMD_TEST_IDLE_EXIT's seconds when set)
 # --no-heartbeat (so a test's heartbeat-enabled runs no real heartbeat) --no-lease-watch (so the
-# service reads no origin and writes no probe.json the test did not ask for) with stdin from
-# /dev/null, stdout and stderr to $BATS_TEST_TMPDIR/teamd-<key>.log and every other descriptor
+# service reads no origin and writes no probe.json the test did not ask for), and --code
+# CODE_CHECKOUT when the test made its own code checkout (so a report's scripts,
+# bin/lib/verdict-facts and the reviewer App files it reads, are the test's, as they were when the
+# service started) with stdin from /dev/null, stdout and stderr to $BATS_TEST_TMPDIR/teamd-<key>.log
+# and every other descriptor
 # closed (fd 3 included, so bats never waits on it), then at most 5 seconds for its socket, where it
 # answers hello. The service ends on its own 10 seconds after its last request; teamd_test_stop ends
 # it at once. A service that exits before it serves (a torn last line, a newer ledger) is said with
@@ -31,10 +37,16 @@
 
 teamd_test_path=$PATH
 if [[ -n ${BATS_TEST_TMPDIR:-} ]]; then
+  teamd_test_bin=$(cd -P -- "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/teamd-bin
+  teamd_test_path=$teamd_test_bin:$PATH
   teamd_test_kept=()
   IFS=: read -ra teamd_test_dirs <<<"$PATH"
   for teamd_test_dir in "${teamd_test_dirs[@]}"; do
-    if [[ $teamd_test_dir != "$BATS_TEST_TMPDIR/stubs" ]]; then teamd_test_kept+=("$teamd_test_dir"); fi
+    if [[ $teamd_test_dir != "$BATS_TEST_TMPDIR/stubs" ]]; then
+      teamd_test_kept+=("$teamd_test_dir")
+    else
+      teamd_test_kept+=("$teamd_test_bin")
+    fi
   done
   PATH=$(IFS=:; printf %s "${teamd_test_kept[*]}")
 fi
@@ -75,7 +87,8 @@ teamd_test_start() {
         if ((fd > 2)); then { exec {fd}>&-; } 2>/dev/null || true; fi
       done
       PATH=$teamd_test_path
-      exec "${session[@]}" "$teamd" serve --idle-exit "${TEAMD_TEST_IDLE_EXIT:-10}" --no-heartbeat --no-lease-watch
+      exec "${session[@]}" "$teamd" serve --idle-exit "${TEAMD_TEST_IDLE_EXIT:-10}" --no-heartbeat --no-lease-watch \
+        ${CODE_CHECKOUT:+--code "$CODE_CHECKOUT"}
     ) </dev/null >>"$log" 2>&1 &
     service=$!
     for ((tick = 0; tick < 100; tick++)); do

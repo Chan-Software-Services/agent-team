@@ -12,9 +12,16 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 use team_api::wire::ScheduleStatus;
 use team_clock::{Clock, FakeClock, Timestamp};
+use team_core::effects::{self, CHECKS};
+use team_core::notice::{self, Notice};
+use team_core::replay;
+use team_harness::fake::FakeHarness;
+use team_harness::harness::{Harness, LaunchSpec};
+use team_model::effect::Effects;
+use team_model::error::{Error, Reason};
 use team_platform::fake::{FakePlatform, Operation};
 use team_platform::{Environment, Platform, ProcessSpec, Stdio};
-use teamd::schedule::{Scheduler, Ticked};
+use teamd::schedule::{Notices, Scheduler, Ticked};
 
 static ROOTS: AtomicUsize = AtomicUsize::new(0);
 
@@ -570,7 +577,9 @@ fn the_scheduler_never_writes_the_ledger_or_any_file() {
         .filter(|operation| {
             matches!(
                 operation,
-                Operation::AppendLine { .. } | Operation::ReplaceAtomically { .. }
+                Operation::AppendLine { .. }
+                    | Operation::AppendLines { .. }
+                    | Operation::ReplaceAtomically { .. }
             )
         })
         .collect();
@@ -582,5 +591,355 @@ fn the_scheduler_never_writes_the_ledger_or_any_file() {
             .platform
             .team_home()
             .is_ok_and(|home| home == machine.root.join("records"))
+    );
+}
+
+struct Coordinated {
+    clock: FakeClock,
+    harness: FakeHarness,
+    ledger: Vec<String>,
+    notices: Notices,
+}
+
+const REPORT: &str = "20261203T120000Z-0a1b2c";
+
+fn notice(id: &str) -> Notice {
+    Notice {
+        task: "T7".to_owned(),
+        id: id.to_owned(),
+        text: format!(
+            "T7 report {id} from T7-builder-03: question recorded; next: team-next T7 --report {id}"
+        ),
+    }
+}
+
+fn effect_line(line: &str) -> serde_json::Value {
+    serde_json::from_str(line).expect("a JSON line")
+}
+
+impl Coordinated {
+    fn new(now: &str) -> Coordinated {
+        Coordinated::resuming(now, Vec::new())
+    }
+
+    fn resuming(now: &str, ledger: Vec<String>) -> Coordinated {
+        let replayed = replay::replay(joined(&ledger).as_bytes()).expect("the ledger replays");
+        let reconciled = effects::reconcile(&effects::standing(&replayed), CHECKS, &|| {
+            panic!("no check of the notice's kind needs the Vcs")
+        });
+        assert!(reconciled.settles.is_empty());
+        Coordinated {
+            clock: FakeClock::new(at(now)),
+            harness: FakeHarness::new(),
+            ledger,
+            notices: Notices::new(reconciled.resend),
+        }
+    }
+
+    fn coordinator(&self) -> String {
+        self.harness
+            .launch(
+                &LaunchSpec {
+                    name: Some("coordinator".to_owned()),
+                    ..LaunchSpec::default()
+                },
+                None,
+            )
+            .expect("the launch")
+            .id
+            .expect("its id")
+    }
+
+    fn tick(&mut self, found: &[Notice]) -> Vec<String> {
+        let listings = self.harness.list(true, None).expect("the list");
+        let effects = replay::replay(joined(&self.ledger).as_bytes())
+            .expect("the ledger replays")
+            .effects;
+        let ledger = &mut self.ledger;
+        self.notices.tick(
+            self.clock.now(),
+            &listings,
+            &self.harness,
+            found.to_vec(),
+            effects,
+            &mut |line| {
+                ledger.push(line);
+                Ok(())
+            },
+        )
+    }
+
+    fn set(&self, now: &str) {
+        self.clock.set(at(now));
+    }
+
+    fn texts(&self) -> Vec<String> {
+        self.harness
+            .sent()
+            .into_iter()
+            .map(|sent| sent.text)
+            .collect()
+    }
+
+    fn effects(&self) -> Vec<(String, String, String)> {
+        self.ledger
+            .iter()
+            .map(|line| {
+                let line = effect_line(line);
+                let field = |name: &str| line[name].as_str().unwrap_or_default().to_owned();
+                (field("event"), field("key"), field("outcome"))
+            })
+            .collect()
+    }
+}
+
+fn joined(lines: &[String]) -> String {
+    lines.iter().map(|line| format!("{line}\n")).collect()
+}
+
+fn sent_and_done(id: &str) -> Vec<(String, String, String)> {
+    vec![
+        ("effect-claimed".to_owned(), id.to_owned(), String::new()),
+        (
+            "effect-settled".to_owned(),
+            id.to_owned(),
+            "done".to_owned(),
+        ),
+    ]
+}
+
+#[test]
+fn a_notice_is_claimed_sent_to_the_coordinator_and_settled_once() {
+    let mut machine = Coordinated::new("2026-12-03T12:00:05Z");
+    let coordinator = machine.coordinator();
+    let found = [notice(REPORT)];
+    assert_eq!(machine.tick(&found), Vec::<String>::new());
+    let sent = machine.harness.sent();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].id, coordinator);
+    assert_eq!(sent[0].text, found[0].text);
+    assert!(
+        sent[0]
+            .text
+            .ends_with(&format!("next: team-next T7 --report {REPORT}"))
+    );
+    assert_eq!(machine.effects(), sent_and_done(REPORT));
+    let claimed = effect_line(&machine.ledger[0]);
+    assert_eq!(claimed["ts"], "2026-12-03T12:00:05Z");
+    assert_eq!(claimed["task"], "T7");
+    assert_eq!(claimed["effect"], "session-send");
+    assert_eq!(claimed["target"], "coordinator");
+
+    machine.set("2026-12-03T12:00:15Z");
+    assert_eq!(machine.tick(&found), Vec::<String>::new());
+    machine.set("2026-12-03T12:05:00Z");
+    assert_eq!(machine.tick(&found), Vec::<String>::new());
+    assert_eq!(machine.texts().len(), 1, "a settled notice is sent once");
+    assert_eq!(machine.ledger.len(), 2);
+}
+
+#[test]
+fn no_notice_is_written_while_the_coordinator_is_away_and_it_goes_on_its_return() {
+    let mut machine = Coordinated::new("2026-12-03T12:00:05Z");
+    let found = [notice(REPORT)];
+    assert_eq!(machine.tick(&found), Vec::<String>::new());
+    let stopped = machine.coordinator();
+    machine.harness.stop(&stopped, None).expect("the stop");
+    machine.set("2026-12-03T12:00:15Z");
+    assert_eq!(machine.tick(&found), Vec::<String>::new());
+    assert!(machine.ledger.is_empty(), "{:?}", machine.ledger);
+    assert!(machine.texts().is_empty());
+
+    machine.harness.remove(&stopped, None).expect("the removal");
+    machine.coordinator();
+    machine.set("2026-12-03T12:00:25Z");
+    machine.tick(&found);
+    assert_eq!(machine.texts(), [found[0].text.clone()]);
+    assert_eq!(machine.effects(), sent_and_done(REPORT));
+}
+
+#[test]
+fn a_claim_a_crash_left_standing_is_sent_again_at_start() {
+    let mut first = Coordinated::new("2026-12-03T12:00:05Z");
+    first.coordinator();
+    first.tick(&[notice(REPORT)]);
+    let gone = "20261203T115900Z-9f8e7d";
+    first.tick(&[notice(gone)]);
+    let crashed: Vec<String> = first
+        .ledger
+        .iter()
+        .filter(|line| effect_line(line)["event"] == "effect-claimed")
+        .cloned()
+        .collect();
+    assert_eq!(crashed.len(), 2);
+
+    let mut machine = Coordinated::resuming("2026-12-03T12:01:00Z", crashed.clone());
+    machine.coordinator();
+    let lines = machine.tick(&[notice(REPORT)]);
+    assert_eq!(machine.texts(), [notice(REPORT).text]);
+    let written = &machine.ledger[crashed.len()..];
+    let settled: Vec<serde_json::Value> = written.iter().map(|line| effect_line(line)).collect();
+    let gone_settle = settled
+        .iter()
+        .find(|line| line["key"] == gone)
+        .expect("the gone notice's settle");
+    assert_eq!(gone_settle["event"], "effect-settled");
+    assert_eq!(gone_settle["outcome"], "failed");
+    assert_eq!(
+        gone_settle["detail"],
+        format!("the report {gone} owes no notice the ledger records")
+    );
+    assert!(lines.iter().any(|line| line.contains(gone)), "{lines:?}");
+    assert!(
+        settled
+            .iter()
+            .any(|line| line["key"] == REPORT && line["outcome"] == "done")
+    );
+    let replayed = replay::replay(joined(&machine.ledger).as_bytes()).expect("the ledger");
+    assert!(effects::standing(&replayed).is_empty());
+    assert!(
+        replayed
+            .report
+            .bad
+            .iter()
+            .all(|bad| bad.machine != replay::Machine::Effect),
+        "the effect machine refuses no line: {:?}",
+        replayed.report.bad
+    );
+
+    machine.set("2026-12-03T12:01:10Z");
+    machine.tick(&[notice(REPORT)]);
+    assert_eq!(machine.texts().len(), 1);
+}
+
+#[test]
+fn a_failed_send_is_settled_failed_and_claimed_again_no_sooner_than_the_next_mark() {
+    let mut machine = Coordinated::new("2026-12-03T12:03:20Z");
+    machine.coordinator();
+    machine.harness.fail_sends(1);
+    let found = [notice(REPORT)];
+    let lines = machine.tick(&found);
+    assert!(machine.texts().is_empty());
+    let settled = effect_line(&machine.ledger[1]);
+    assert_eq!(settled["event"], "effect-settled");
+    assert_eq!(settled["outcome"], "failed");
+    let detail = settled["detail"].as_str().expect("a detail");
+    assert!(detail.contains("scripted failure"), "{detail}");
+    assert!(lines.iter().any(|line| line.contains(REPORT)), "{lines:?}");
+
+    machine.set("2026-12-03T12:04:59Z");
+    machine.tick(&found);
+    assert_eq!(machine.ledger.len(), 2, "no claim before the next mark");
+    machine.set("2026-12-03T12:05:00Z");
+    machine.tick(&found);
+    assert_eq!(machine.texts(), [found[0].text.clone()]);
+    assert_eq!(machine.effects()[2..], sent_and_done(REPORT)[..]);
+}
+
+#[test]
+fn after_three_failed_settles_a_notice_waits_for_a_new_coordinator_session() {
+    let mut machine = Coordinated::new("2026-12-03T12:03:20Z");
+    let first = machine.coordinator();
+    machine.harness.fail_sends(10);
+    let found = [notice(REPORT)];
+    let mut lines = Vec::new();
+    for now in [
+        "2026-12-03T12:03:20Z",
+        "2026-12-03T12:05:00Z",
+        "2026-12-03T12:10:00Z",
+    ] {
+        machine.set(now);
+        lines.extend(machine.tick(&found));
+    }
+    assert_eq!(machine.ledger.len(), 6);
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("waits for a new coordinator session")),
+        "{lines:?}"
+    );
+    machine.harness.fail_sends(0);
+    for now in ["2026-12-03T12:15:00Z", "2026-12-03T12:20:00Z"] {
+        machine.set(now);
+        machine.tick(&found);
+    }
+    assert_eq!(
+        machine.ledger.len(),
+        6,
+        "the same session is not tried again"
+    );
+
+    machine.harness.stop(&first, None).expect("the stop");
+    machine.harness.remove(&first, None).expect("the removal");
+    machine.coordinator();
+    machine.set("2026-12-03T12:20:10Z");
+    machine.tick(&found);
+    assert_eq!(machine.texts(), [found[0].text.clone()]);
+    assert_eq!(machine.effects()[6..], sent_and_done(REPORT)[..]);
+}
+
+#[test]
+fn a_settled_notice_is_never_claimed_again_and_a_refused_line_writes_nothing() {
+    let settled = vec![
+        format!(
+            r#"{{"ts":"2026-12-03T12:00:05Z","task":"T7","event":"effect-claimed","effect":"session-send","target":"coordinator","key":"{REPORT}"}}"#
+        ),
+        format!(
+            r#"{{"ts":"2026-12-03T12:00:05Z","task":"T7","event":"effect-settled","effect":"session-send","target":"coordinator","key":"{REPORT}","outcome":"done"}}"#
+        ),
+    ];
+    let mut machine = Coordinated::resuming("2026-12-03T12:01:00Z", settled);
+    machine.coordinator();
+    assert_eq!(machine.tick(&[notice(REPORT)]), Vec::<String>::new());
+    assert!(machine.texts().is_empty());
+    assert_eq!(machine.ledger.len(), 2);
+}
+
+#[test]
+fn a_ledger_that_refuses_the_claim_sends_nothing() {
+    let mut machine = Coordinated::new("2026-12-03T12:00:05Z");
+    machine.coordinator();
+    let listings = machine.harness.list(true, None).expect("the list");
+    let lines = machine.notices.tick(
+        machine.clock.now(),
+        &listings,
+        &machine.harness,
+        vec![notice(REPORT)],
+        Effects::new(),
+        &mut |_line| Err(Error::refused(Reason::HomeUnset)),
+    );
+    assert!(machine.texts().is_empty(), "no send without its claim");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+}
+
+#[test]
+fn the_session_list_is_read_only_while_a_notice_or_a_claim_is_pending() {
+    let effects_of = |machine: &Coordinated| {
+        replay::replay(joined(&machine.ledger).as_bytes())
+            .expect("the ledger replays")
+            .effects
+    };
+    let mut machine = Coordinated::new("2026-12-03T12:00:05Z");
+    let found = [notice(REPORT)];
+    assert!(!machine.notices.pending(&[], &effects_of(&machine)));
+    assert!(machine.notices.pending(&found, &effects_of(&machine)));
+    machine.coordinator();
+    machine.tick(&found);
+    assert!(
+        !machine.notices.pending(&found, &effects_of(&machine)),
+        "a notice settled done is not pending"
+    );
+
+    let claimed = effects::claim(
+        &mut Effects::default(),
+        "T7",
+        &notice::key(REPORT),
+        "2026-12-03T12:00:05Z",
+    )
+    .expect("the claim");
+    let resuming = Coordinated::resuming("2026-12-03T12:00:10Z", vec![claimed]);
+    assert!(
+        resuming.notices.pending(&[], &effects_of(&resuming)),
+        "a claim left standing is pending until it is settled"
     );
 }

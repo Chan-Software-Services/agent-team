@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
@@ -5,6 +6,13 @@ use std::time::Duration;
 
 use team_api::wire::ScheduleStatus;
 use team_clock::Timestamp;
+use team_core::effects::{self, Claim, Settle};
+use team_core::notice::{self, FAILED_SETTLES, Notice};
+use team_core::sessions::COORDINATOR;
+use team_harness::harness::Harness;
+use team_harness::listing::SessionListing;
+use team_model::effect::Effects;
+use team_model::error::Error;
 use team_platform::{Child, Platform, ProcessSpec, Stdio};
 
 pub const JOB: &str = "agent-team-teamd";
@@ -13,6 +21,7 @@ const HEALTH: &str = "health.json";
 const PERIOD_SECONDS: i64 = 300;
 const POLL: Duration = Duration::from_secs(1);
 const SIGNALLED: i32 = 128;
+const SEND_LIMIT: Duration = Duration::from_secs(10);
 
 struct Running {
     child: Child,
@@ -207,5 +216,160 @@ impl Scheduler {
                 vec![line]
             }
         }
+    }
+}
+
+struct Retry {
+    failures: u32,
+    not_before: Timestamp,
+    session: String,
+}
+
+pub struct Notices {
+    resend: Vec<Claim>,
+    retries: HashMap<String, Retry>,
+}
+
+pub type Append<'append> = dyn FnMut(String) -> Result<(), Error> + 'append;
+
+fn coordinator(listings: &[SessionListing]) -> Option<(&str, String)> {
+    listings
+        .iter()
+        .filter(|listing| listing.name.as_deref() == Some(COORDINATOR) && listing.is_live())
+        .find_map(|listing| {
+            listing.pid?;
+            let id = listing.id.as_deref()?;
+            Some((
+                id,
+                listing.session_id.clone().unwrap_or_else(|| id.to_owned()),
+            ))
+        })
+}
+
+impl Notices {
+    #[must_use]
+    pub fn new(resend: Vec<Claim>) -> Self {
+        Self {
+            resend,
+            retries: HashMap::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn pending(&self, owed: &[Notice], effects: &Effects) -> bool {
+        !self.resend.is_empty() || !notice::owed(owed.to_vec(), effects).is_empty()
+    }
+
+    pub fn tick(
+        &mut self,
+        now: Timestamp,
+        listings: &[SessionListing],
+        harness: &dyn Harness,
+        found: Vec<Notice>,
+        mut effects: Effects,
+        append: &mut Append<'_>,
+    ) -> Vec<String> {
+        let Some((id, session)) = coordinator(listings) else {
+            return Vec::new();
+        };
+        let ts = text(now);
+        let mut lines = Vec::new();
+        for claim in std::mem::take(&mut self.resend) {
+            if found.iter().any(|notice| notice.key() == claim.key) {
+                continue;
+            }
+            let gone = Settle::Failed(format!(
+                "the report {} owes no notice the ledger records",
+                claim.key.key
+            ));
+            let written = effects::settle(&mut effects, &claim.task, &claim.key, &gone, &ts)
+                .and_then(&mut *append);
+            match written {
+                Ok(()) => lines.push(format!(
+                    "notice: {} report {} was claimed before teamd started and owes no notice the ledger records: settled failed",
+                    claim.task, claim.key.key
+                )),
+                Err(error) => {
+                    lines.push(format!(
+                        "notice: {} report {} could not be settled: {error}",
+                        claim.task, claim.key.key
+                    ));
+                    return lines;
+                }
+            }
+        }
+        let owed = notice::owed(found, &effects);
+        self.retries
+            .retain(|id, _| owed.iter().any(|notice| notice.id == *id));
+        for notice in owed {
+            if !self.due(&notice.id, now, &session) {
+                continue;
+            }
+            let key = notice.key();
+            if let Err(error) =
+                effects::claim(&mut effects, &notice.task, &key, &ts).and_then(&mut *append)
+            {
+                lines.push(format!(
+                    "notice: {} report {} could not be claimed: {error}",
+                    notice.task, notice.id
+                ));
+                return lines;
+            }
+            let settle = match harness.send(id, &notice.text, Some(SEND_LIMIT)) {
+                Ok(()) => Settle::Done,
+                Err(error) => Settle::Failed(error.to_string()),
+            };
+            if let Err(error) = effects::settle(&mut effects, &notice.task, &key, &settle, &ts)
+                .and_then(&mut *append)
+            {
+                lines.push(format!(
+                    "notice: {} report {} was sent or tried but could not be settled: {error}",
+                    notice.task, notice.id
+                ));
+                return lines;
+            }
+            match settle {
+                Settle::Done => {
+                    self.retries.remove(&notice.id);
+                }
+                Settle::Failed(detail) => {
+                    lines.push(self.failed(&notice, &detail, now, &session));
+                }
+            }
+        }
+        lines
+    }
+
+    fn due(&self, id: &str, now: Timestamp, session: &str) -> bool {
+        self.retries.get(id).is_none_or(|retry| {
+            now >= retry.not_before && (retry.failures < FAILED_SETTLES || retry.session != session)
+        })
+    }
+
+    fn failed(&mut self, notice: &Notice, detail: &str, now: Timestamp, session: &str) -> String {
+        let not_before = mark_after(now);
+        let retry = self.retries.entry(notice.id.clone()).or_insert(Retry {
+            failures: 0,
+            not_before,
+            session: session.to_owned(),
+        });
+        if retry.session != session {
+            retry.failures = 0;
+            session.clone_into(&mut retry.session);
+        }
+        retry.failures += 1;
+        retry.not_before = not_before;
+        let then = if retry.failures >= FAILED_SETTLES {
+            format!(
+                "after {} failed sends it waits for a new coordinator session",
+                retry.failures
+            )
+        } else {
+            format!("it is tried again at {}", text(not_before))
+        };
+        format!(
+            "notice: {} report {} could not be sent: {detail}; {then}",
+            notice.task, notice.id
+        )
     }
 }

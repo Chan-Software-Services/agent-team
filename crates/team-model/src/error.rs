@@ -88,7 +88,6 @@ pub enum Reason {
     LedgerTorn(u64),
     LedgerUnwritable(PathBuf),
     NoPlatformAdapter(String),
-    NotBuiltYet(String),
     VerbNotGranted {
         principal: Principal,
         verb: Verb,
@@ -164,6 +163,13 @@ pub enum Reason {
     PromptAfterManyValuedOption,
     LaunchDirectoryMissing(PathBuf),
     NoSuchSession(String),
+    NoSuchReport {
+        task: String,
+        id: String,
+    },
+    ReportFromNoLaunch(Option<u32>),
+    ReportIdUnsafe(String),
+    ReportIdTaken(String),
     NoLiveProcess(String),
     SendFailed {
         socket: PathBuf,
@@ -367,7 +373,6 @@ impl Reason {
             Reason::LedgerTorn(..) => "ledger_torn",
             Reason::LedgerUnwritable(..) => "ledger_unwritable",
             Reason::NoPlatformAdapter(..) => "no_platform_adapter",
-            Reason::NotBuiltYet(..) => "not_built_yet",
             Reason::VerbNotGranted { .. } => "verb_not_granted",
             Reason::TeamdNotRunning(..) => "teamd_not_running",
             Reason::TeamdAlreadyServes { .. } => "teamd_already_serves",
@@ -397,6 +402,10 @@ impl Reason {
             Reason::PromptAfterManyValuedOption => "prompt_after_many_valued_option",
             Reason::LaunchDirectoryMissing(..) => "launch_directory_missing",
             Reason::NoSuchSession(..) => "no_such_session",
+            Reason::NoSuchReport { .. } => "no_such_report",
+            Reason::ReportFromNoLaunch(..) => "report_from_no_launch",
+            Reason::ReportIdUnsafe(..) => "report_id_unsafe",
+            Reason::ReportIdTaken(..) => "report_id_taken",
             Reason::NoLiveProcess(..) => "no_live_process",
             Reason::SendFailed { .. } => "send_failed",
             Reason::SessionListNotJson { .. } => "session_list_not_json",
@@ -591,9 +600,6 @@ impl fmt::Display for Reason {
             Reason::NoPlatformAdapter(os) => {
                 write!(formatter, "no platform adapter for {os}")
             }
-            Reason::NotBuiltYet(command) => {
-                write!(formatter, "{command} is not built yet")
-            }
             Reason::VerbNotGranted { principal, verb } => {
                 write!(formatter, "{principal} may not call {verb}")
             }
@@ -726,6 +732,27 @@ impl fmt::Display for Reason {
             Reason::NoSuchSession(id) => {
                 write!(formatter, "no session {id} is in the session list")
             }
+            Reason::NoSuchReport { task, id } => {
+                write!(
+                    formatter,
+                    "no report {id} is logged in {task}: teamd logs a report before its notice names it, and a refused report logs nothing"
+                )
+            }
+            Reason::ReportFromNoLaunch(pid) => {
+                let pid = pid.map_or_else(|| "unknown".to_owned(), |pid| pid.to_string());
+                write!(
+                    formatter,
+                    "the report's sender (pid {pid}) runs in no launch's process tree, so teamd takes no report from it"
+                )
+            }
+            Reason::ReportIdUnsafe(id) => write!(
+                formatter,
+                "{id:?} is no report id, which is the report's UTC second as YYYYMMDDTHHMMSSZ, '-' and six lowercase hex digits"
+            ),
+            Reason::ReportIdTaken(id) => write!(
+                formatter,
+                "report id {id} is another report's in the ledger"
+            ),
             Reason::NoLiveProcess(name) => {
                 write!(formatter, "{name} has no live process to send to")
             }
@@ -897,7 +924,7 @@ impl fmt::Display for Reason {
                 if *assistant {
                     "keep talking with Daniel, and touch no GitHub (no gh, gh-axi or git push) until your Bash calls stop being held."
                 } else {
-                    "commit locally, write handoff.md, send T<n> PAUSED offline, and wait."
+                    "commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait."
                 }
             ),
             Reason::GuardHomeless { machine, homeless } => write!(
@@ -1253,10 +1280,6 @@ mod tests {
                 "no platform adapter for windows",
             ),
             (
-                Reason::NotBuiltYet("team mcp".to_owned()),
-                "team mcp is not built yet",
-            ),
-            (
                 Reason::VerbNotGranted {
                     principal: Principal::Door,
                     verb: Verb::Append,
@@ -1424,6 +1447,29 @@ mod tests {
             (
                 Reason::NoSuchSession("4d5e6f70".to_owned()),
                 "no session 4d5e6f70 is in the session list",
+            ),
+            (
+                Reason::NoSuchReport {
+                    task: "T7".to_owned(),
+                    id: "20261202T213300Z-0a1b2c".to_owned(),
+                },
+                "no report 20261202T213300Z-0a1b2c is logged in T7: teamd logs a report before its notice names it, and a refused report logs nothing",
+            ),
+            (
+                Reason::ReportFromNoLaunch(Some(4242)),
+                "the report's sender (pid 4242) runs in no launch's process tree, so teamd takes no report from it",
+            ),
+            (
+                Reason::ReportFromNoLaunch(None),
+                "the report's sender (pid unknown) runs in no launch's process tree, so teamd takes no report from it",
+            ),
+            (
+                Reason::ReportIdUnsafe("../x".to_owned()),
+                "\"../x\" is no report id, which is the report's UTC second as YYYYMMDDTHHMMSSZ, '-' and six lowercase hex digits",
+            ),
+            (
+                Reason::ReportIdTaken("20261202T213300Z-0a1b2c".to_owned()),
+                "report id 20261202T213300Z-0a1b2c is another report's in the ledger",
             ),
             (
                 Reason::NoLiveProcess("T7-builder".to_owned()),
@@ -1644,7 +1690,7 @@ mod tests {
                     clock: "09:15".to_owned(),
                     assistant: false,
                 },
-                "GitHub is unreachable (since 09:15); the team is holding: commit locally, write handoff.md, send T<n> PAUSED offline, and wait.",
+                "GitHub is unreachable (since 09:15); the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait.",
             ),
             (
                 Reason::GuardHomeless {
