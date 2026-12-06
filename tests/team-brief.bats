@@ -799,11 +799,20 @@ EOF
   marks() {
     echo "Mark a new finding \`widening\` when it sits in code or text the fix since \`$1\` added for an earlier finding, so reverting that fix would end it, and give their numbers in \`rereview.md\`'s counts as \`widening=<numbers, comma-separated, or none>\`."
   }
+  # The line after it: a named fix is a checked one, and a widening finding's fix subtracts.
+  checked() {
+    echo "  A fix you name and a test plan's expected result are one you have checked as you check the change, and a widening finding's fix undoes or narrows what the earlier fix added (reverting it, or making the earlier finding a documented limit in the code's header), never adds to it, unless that leaves a \`blocking\` or \`note: security\` finding open, which you say."
+  }
+  # The first review's bullet, which holds no "widening".
+  names_fix() {
+    echo "- A fix you name beside a finding, and a test plan's expected result, is what the builder builds and the next review judges: name one, through the path the code already has for the case, never a choice beside a second place, field or rule that decides it, and check it as you check the change, against the states the code meets and the text it would make untrue; where you have not, name only the behaviour that must hold."
+  }
   local areas="the guarded areas the change touches, of \`ci\`, \`migrations\`, \`deploy\`, \`permissions\`, \`secrets\` and \`guardrails\`, by the paths \`$REPO_ROOT/bin/lib/guarded\` lists for the project or by what the code does in a file of any name (CI or the checks a PR must pass, a migration of production data, the deploy, auth or permission checks, secrets handling and, on agent-team, the team's guards), or none"
   run_bin -0 team-brief T12 reviewer --name review --set head="${heads[T12]}" --set "checks=the checks"
   brief=$(<"$output")
   assert_contains "$brief" "$areas"
   assert_contains "$brief" "$(verdict "${heads[T12]}" .scratch/task .scratch/task/review.md)"
+  assert_contains "$brief" "$(names_fix)"
   run_bin -0 team-brief T14 reviewer --name review --set pr=$pr --set head="${heads[T14]}" --set "checks=the checks"
   brief=$(<"$output")
   assert_contains "$brief" "$areas"
@@ -820,6 +829,7 @@ EOF
   $(design_section "\`$dir/rereview.md\`")
   $(not_verified "$dir/rereview.md" posts)
   $(marks "${revs[$task]}")
+$(checked)
   Give in it the count of each kind"
   done
   # Before its PR, a rereview marks widening findings the same way.
@@ -831,6 +841,7 @@ EOF
   $(design_section "\`.scratch/task/rereview.md\`")
   $(not_verified .scratch/task/rereview.md)
   $(marks "${revs[T12]}")
+$(checked)
   Give in it the count of each kind"
   # The first review and the verify mark none: neither reads a fix that may widen.
   refute_grep -F 'widening' "$TEAM_HOME/tasks/T12/brief-review.md"
