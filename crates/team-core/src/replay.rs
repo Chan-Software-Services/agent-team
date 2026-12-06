@@ -10,6 +10,7 @@ use team_model::effect::{EffectInput, EffectKey, Effects};
 use team_model::error::Error;
 use team_model::lifecycle::{LifecycleState, TABLE};
 use team_model::plan::{Plan, PlanEvent};
+use team_model::rename::wire_upcast;
 use team_model::session::Sessions;
 use team_model::upcast;
 use team_platform::Platform;
@@ -114,6 +115,7 @@ impl Replay {
         {
             *self.report.versions.entry(version.to_string()).or_default() += 1;
         }
+        let value = &wire_upcast(value);
         let task = text(value, "task");
         let kind = text(value, "event");
         if let Some(report) = value.get("report_id").and_then(Value::as_str) {

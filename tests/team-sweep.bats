@@ -169,7 +169,7 @@ waits() {
 # schedule <ts> <every_hours>: Daniel's retro schedule, logged on T26.
 schedule() {
   ledger_line --arg ts "$1" --argjson every "$2" \
-    '{ts: $ts, task: "T26", event: "retro-schedule", every_hours: $every, discord_message: "1563171945980370967"}'
+    '{ts: $ts, task: "T26", event: "retro-schedule", every_hours: $every, message: "1563171945980370967"}'
 }
 
 # retro <ts> <task>: a retro task opened at <ts>.
@@ -240,7 +240,7 @@ T5 no-worker: no live session among its 1 launch (latest T5-builder 33333333); n
 }
 
 @test "no-worker needs an opened or launch event, and a merged task is told to close" {
-  event T6 thread '{discord_thread: "1563"}'
+  event T6 conversation '{conversation: "1563"}'
   event T6 plan-approved '{by: "daniel"}'
   run_bin -0 team-sweep
   opened T7
@@ -1012,12 +1012,12 @@ coordinator-twin: coordinator 5e7b1c04 (background, blocked, started 2025-10-22T
   launch T3 builder 11111111
   event T3 asked '{id: "merge", text: "merge it? https://github.com/o/r/pull/5 at 0123456"}'
   run_bin -0 team-sweep
-  event T3 merge-approved '{url: "https://github.com/o/r/pull/5", discord_message: "1563000000000000001"}'
+  event T3 merge-approved '{url: "https://github.com/o/r/pull/5", message: "1563000000000000001"}'
   run_bin -1 team-sweep
   assert_contains "$output" "T3 no-worker"
   event T3 asked '{id: "startup", text: "run it before https://github.com/o/r/pull/5 merges?",
     script: "/w/3/fix.sh", sha256: ("a" * 64)}'
-  event T3 merge-approved '{url: "https://github.com/o/r/pull/5", discord_message: "1563000000000000002"}'
+  event T3 merge-approved '{url: "https://github.com/o/r/pull/5", message: "1563000000000000002"}'
   run_bin -0 team-sweep
 }
 
@@ -1065,7 +1065,7 @@ approved_pr() {
 # (merge-default-withdrawn) or its giving back (merge-default-restored) for <scope> (task, a
 # project or all), logged under <task>, in #coordinator.
 said() {
-  event "$1" "$2" "{scope: \"$3\", discord_message: \"$4\", discord_channel: \"1562000000000000000\"}"
+  event "$1" "$2" "{scope: \"$3\", message: \"$4\", channel: \"1562000000000000000\"}"
 }
 
 # Register <project> beside proj, at owner/<project>: register <project>
@@ -1095,7 +1095,7 @@ due() {
   # The per-head ask naming the PR's URL parks it again, until the merge-approved settles it.
   event T3 asked '{id: "merge", text: "Merge https://github.com/owner/proj/pull/5 at a1b2c3d?"}'
   run_bin -0 team-sweep
-  event T3 merge-approved '{url: "https://github.com/owner/proj/pull/5", discord_message: "1563000000000000002", head: "a1b2c3d"}'
+  event T3 merge-approved '{url: "https://github.com/owner/proj/pull/5", message: "1563000000000000002", head: "a1b2c3d"}'
   run_bin -1 team-sweep
   assert_contains "$output" "T3 merge-due"
 
@@ -1441,7 +1441,7 @@ rules_drop() {
   assert_equal "$output" "$(due)"
 
   # A withdrawn approval leaves the task awaiting Daniel's per-head word: parked.
-  event T3 plan-approval-withdrawn '{discord_message: "1563000000000000002"}'
+  event T3 plan-approval-withdrawn '{message: "1563000000000000002"}'
   run_bin -0 team-sweep
   approved T3
   run_bin -1 team-sweep
@@ -1520,7 +1520,7 @@ rules_drop() {
   assert_equal "$stderr" ""
   # Nor with Daniel's.
   event T3 asked '{id: "plan", text: "Approve the plan?"}'
-  event T3 plan-approved '{by: "Daniel", ask: "plan", discord_message: "1563000000000000001", plan: {"tasks/T3/plan.md": "0000"}}'
+  event T3 plan-approved '{by: "Daniel", ask: "plan", message: "1563000000000000001", plan: {"tasks/T3/plan.md": "0000"}}'
   run_bin -0 team-sweep
 
   # proj is the team's own by the code checkout's repo, and conv by its path.
@@ -2185,7 +2185,7 @@ retro due since $(plus "$opened" 24) (every 24h, last retro T30): run the retro 
 # architecture_schedule <ts> <every_hours>
 architecture_schedule() {
   ledger_line --arg ts "$1" --argjson every "$2" \
-    '{ts: $ts, task: "T713", event: "architecture-schedule", every_hours: $every, discord_message: "1563171945980370967"}'
+    '{ts: $ts, task: "T713", event: "architecture-schedule", every_hours: $every, message: "1563171945980370967"}'
 }
 
 # architecture_review <ts> <task>: an architecture review task opened at <ts>.
@@ -2367,19 +2367,19 @@ walk_at() {
 
 # A message of Daniel's on <task>'s walk at <time>: walk_note_at <task> <time>
 walk_note_at() {
-  ledger_line --arg t "$1" --arg ts "$2" '{ts: $ts, task: $t, event: "walk-note"}'
+  ledger_line --arg t "$1" --arg ts "$2" '{ts: $ts, task: $t, event: "walk-message"}'
 }
 
 @test "a stale walk's next step names the form that walk needs to start again" {
   opened T3
   launch T3 planner 4f2a9c1e
   sessions "$(session 4f2a9c1e T3-planner busy working)"
-  ledger_line --arg ts "$(ago 6)" '{ts: $ts, task: "T3", event: "walk", state: "on", thread: "interview"}'
+  ledger_line --arg ts "$(ago 6)" '{ts: $ts, task: "T3", event: "walk", state: "on", conversation_kind: "interview"}'
   run_bin -1 team-sweep
   assert_contains "$output" "if so, team-ui T3 --walk stop, then team-ui T3 --walk start --in interview"
   [[ $output != *--reseeded* ]]
   ledger_line --arg ts "$(ago 5)" '{ts: $ts, task: "T3", event: "walk", state: "off"}'
-  ledger_line --arg ts "$(ago 5)" '{ts: $ts, task: "T3", event: "walk", state: "on", thread: "interview", reseeded: "1564000000000000020", reseeded_port: 5173}'
+  ledger_line --arg ts "$(ago 5)" '{ts: $ts, task: "T3", event: "walk", state: "on", conversation_kind: "interview", reseeded: "1564000000000000020", reseeded_port: 5173}'
   run_bin -1 team-sweep
   assert_contains "$output" "if so, team-ui T3 --walk stop, then team-ui T3 --walk start --in interview --reseeded <a new message of Daniel's>"
 }
@@ -2443,8 +2443,8 @@ walk_note_at() {
 topic() {
   event "$1" opened "{project: \"proj\", path: \"topic\", type: \"research\", title: \"Interfaces\",
     branch: \"research/$1-interfaces\", base: \"main\", base_sha: \"0123456\", worktree: \"/w/1\",
-    discord_message: \"1564000000000000514\", discord_channel: \"1561234567890123456\"}"
-  event "$1" interview-thread '{discord_thread: "1571111111111111111"}'
+    message: \"1564000000000000514\", channel: \"1561234567890123456\"}"
+  event "$1" interview-conversation '{conversation: "1571111111111111111"}'
   launch "$1" topic 4f2a9c1e
 }
 
@@ -2777,7 +2777,7 @@ relaunch_t4() {
   level_record minor
   capacity_reading 0 8
   # T3 is held by Daniel before its stow, T4 relaunched: T3 is on hold, and nothing is named.
-  held_pair 'held:{reason: "Daniel: not before the release", cause: "daniel-hold", discord_message: "1500000000000000001"}' --
+  held_pair 'held:{reason: "Daniel: not before the release", cause: "daniel-hold", message: "1500000000000000001"}' --
   relaunch_t4
   run_bin -0 --separate-stderr team-sweep
   assert_equal "$output$stderr" ""

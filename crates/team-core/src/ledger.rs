@@ -11,6 +11,7 @@ use team_model::contract::CONTRACT;
 use team_model::error::{Error, FileAction, Reason};
 use team_model::lifecycle::{LifecycleReport, TABLE};
 use team_model::plan::Plan;
+use team_model::rename::{version_1_names, wire_upcast};
 use team_model::upcast::CURRENT_VERSION;
 use team_platform::Platform;
 use team_platform::lock::LockGuard;
@@ -289,15 +290,24 @@ pub fn append_all_unless_gone(
 }
 
 fn contracted(input: &str, writer: &str) -> Result<Map<String, Value>, Error> {
-    let event = Value::Object(one_object(input)?);
-    let problems = CONTRACT.append_problems(&event, writer);
-    if !problems.is_empty() {
-        return Err(Error::refused(Reason::EventRefused(problems)));
-    }
+    let event = written(Value::Object(one_object(input)?), writer)?;
     let Value::Object(object) = event else {
         return Err(Error::refused(Reason::NotAJsonObject(input.to_owned())));
     };
     Ok(object)
+}
+
+fn written(event: Value, writer: &str) -> Result<Value, Error> {
+    let old = version_1_names(&event);
+    if !old.is_empty() {
+        return Err(Error::refused(Reason::EventRefused(old)));
+    }
+    let event = wire_upcast(&event);
+    let problems = CONTRACT.append_problems(&event, writer);
+    if !problems.is_empty() {
+        return Err(Error::refused(Reason::EventRefused(problems)));
+    }
+    Ok(event)
 }
 
 fn lifecycle_warnings(
@@ -346,7 +356,7 @@ fn lifecycle_problems(ledger: &[u8], object: &Map<String, Value>) -> Result<Vec<
             continue;
         }
         not_newer(index + 1, &value)?;
-        events.push(value);
+        events.push(wire_upcast(&value));
     }
     Ok(TABLE.transition_problems(&events, &Value::Object(object.clone())))
 }
@@ -419,11 +429,7 @@ pub fn check(writer: &str, inputs: &str) -> Result<Vec<String>, Error> {
             )
             | Err(_) => return Err(Error::refused(Reason::NotAJsonObject(line.to_owned()))),
         };
-        let problems = CONTRACT.append_problems(&value, writer);
-        if !problems.is_empty() {
-            return Err(Error::refused(Reason::EventRefused(problems)));
-        }
-        checked.push(compact(&value));
+        checked.push(compact(&written(value, writer)?));
     }
     Ok(checked)
 }
@@ -452,7 +458,7 @@ pub fn check_contract(platform: &dyn Platform, path: &Path) -> Result<ContractRe
         let mut problems = match serde_json::from_slice::<Value>(line) {
             Ok(value) => {
                 not_newer(number, &value)?;
-                CONTRACT.check_problems(&value)
+                CONTRACT.check_problems(&wire_upcast(&value))
             }
             Err(_) => vec![NOT_JSON.to_owned()],
         };
@@ -495,7 +501,7 @@ pub fn fold(platform: &dyn Platform, path: &Path) -> Result<Vec<TaskFold>, Error
             order.push(task);
             Vec::new()
         });
-        events.push(value);
+        events.push(wire_upcast(&value));
     }
     Ok(order
         .into_iter()

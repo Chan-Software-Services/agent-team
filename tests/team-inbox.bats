@@ -37,15 +37,15 @@ setup() {
 # finished one, and closed T11's ask.
 waiting_ledger() {
   opened T3 "Three" >>"$TEAM_HOME/ledger.jsonl"
-  log_events '{"task":"T3","event":"thread","discord_thread":"3333"}' \
-    '{"task":"T3","event":"asked","id":"plan","text":"Approve the plan?\nThe rest of it.","discord_message":"1564000000000000003"}' \
+  log_events '{"task":"T3","event":"conversation","conversation":"3333"}' \
+    '{"task":"T3","event":"asked","id":"plan","text":"Approve the plan?\nThe rest of it.","message":"1564000000000000003"}' \
     '{"task":"T3","event":"asked","id":"port","text":"Which port?"}' \
     '{"task":"T3","event":"asked","id":"name","text":"Which name?"}' \
     '{"task":"T3","event":"answered","id":"name","answer":"Kim"}'
   opened T5 "Five" >>"$TEAM_HOME/ledger.jsonl"
   log_events '{"task":"T5","event":"asked","id":"keep","text":"Keep it?"}'
   opened T4 "Four" >>"$TEAM_HOME/ledger.jsonl"
-  log_events '{"task":"T4","event":"thread","discord_thread":"4444"}' \
+  log_events '{"task":"T4","event":"conversation","conversation":"4444"}' \
     '{"task":"T4","event":"pr","url":"https://github.com/owner/proj/pull/4","head":"abc1234def"}' \
     '{"task":"T4","event":"review","head":"abc1234def","verdict":"pass"}'
   opened T6 "Six" >>"$TEAM_HOME/ledger.jsonl"
@@ -53,11 +53,11 @@ waiting_ledger() {
   opened T8 "Eight" >>"$TEAM_HOME/ledger.jsonl"
   log_events '{"task":"T8","event":"pr","url":"https://github.com/owner/proj/pull/8","head":"8888888aaa"}' \
     '{"task":"T8","event":"review","head":"8888888aaa","verdict":"pass"}' \
-    '{"task":"T8","event":"merge-approved","url":"https://github.com/owner/proj/pull/8/","discord_message":"1564000000000000008","head":"8888888aaa"}'
+    '{"task":"T8","event":"merge-approved","url":"https://github.com/owner/proj/pull/8/","message":"1564000000000000008","head":"8888888aaa"}'
   opened T9 "Nine" >>"$TEAM_HOME/ledger.jsonl"
-  log_events '{"task":"T9","event":"interview-thread","discord_thread":"9999"}'
+  log_events '{"task":"T9","event":"interview-conversation","conversation":"9999"}'
   opened T10 "Ten" >>"$TEAM_HOME/ledger.jsonl"
-  log_events '{"task":"T10","event":"interview-thread","discord_thread":"1010"}' \
+  log_events '{"task":"T10","event":"interview-conversation","conversation":"1010"}' \
     '{"task":"T10","event":"done","role":"planner","session":"abcd1234"}'
   opened T11 "Eleven" >>"$TEAM_HOME/ledger.jsonl"
   log_events '{"task":"T11","event":"asked","id":"gone","text":"Still there?"}' \
@@ -127,11 +127,11 @@ $RANKED"
 
 @test "a walk under way is numbered as an interview is, by the thread it runs in, once, until it stops, and holds its task" {
   opened T9 "Nine" >>"$TEAM_HOME/ledger.jsonl"
-  log_events '{"task":"T9","event":"thread","discord_thread":"9000"}' \
-    '{"task":"T9","event":"interview-thread","discord_thread":"9999"}' \
-    '{"task":"T9","event":"walk","state":"on","thread":"interview"}'
+  log_events '{"task":"T9","event":"conversation","conversation":"9000"}' \
+    '{"task":"T9","event":"interview-conversation","conversation":"9999"}' \
+    '{"task":"T9","event":"walk","state":"on","conversation_kind":"interview"}'
   opened T12 "Twelve" >>"$TEAM_HOME/ledger.jsonl"
-  log_events '{"task":"T12","event":"thread","discord_thread":"1212"}' \
+  log_events '{"task":"T12","event":"conversation","conversation":"1212"}' \
     '{"task":"T12","event":"walk","state":"on"}'
   opened T14 "Fourteen" >>"$TEAM_HOME/ledger.jsonl"
   log_events '{"task":"T14","event":"walk","state":"on"}'
@@ -166,14 +166,14 @@ $RANKED"
 @test "an open topic is one item, topic under way in its thread, keyed as an interview and counting 0, from its interview-thread to its close" {
   jq -nc '{ts: "2026-10-01T10:00:00Z", task: "T12", event: "opened", project: "agent-team", path: "topic",
     type: "research", title: "Twelve", branch: "research/T12-twelve", base: "dev", base_sha: "0123456",
-    worktree: "/w/T12", discord_message: "1564000000000000012", discord_channel: "1562486564871995482"}' \
+    worktree: "/w/T12", message: "1564000000000000012", channel: "1562486564871995482"}' \
     >>"$TEAM_HOME/ledger.jsonl"
   opened T9 "Nine" >>"$TEAM_HOME/ledger.jsonl"
-  log_events '{"task":"T9","event":"interview-thread","discord_thread":"9999"}'
+  log_events '{"task":"T9","event":"interview-conversation","conversation":"9999"}'
   # Before its thread, a topic waits on nothing.
   run_bin -0 team-inbox
   assert_equal "$output" "wrote waiting.md: 1 item"
-  log_events '{"task":"T12","event":"interview-thread","discord_thread":"1212"}' \
+  log_events '{"task":"T12","event":"interview-conversation","conversation":"1212"}' \
     '{"task":"T12","event":"launch","role":"topic","session":"abcd1234","name":"T12-topic"}'
   run_bin -0 --separate-stderr team-inbox
   assert_equal "$output" "wrote waiting.md: 2 items"
@@ -355,7 +355,7 @@ $RANKED"
   assert_equal "$(waiting_items_shown)" "- **1** T4 merge: Merge https://github.com/owner/proj/pull/4? - unblocks 2 (1 task, 1 PR)
 - **2** T4 Four: ready to merge <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
 $RANKED"
-  log_events '{"task":"T4","event":"merge-approved","url":"https://github.com/owner/proj/pull/4","discord_message":"1564000000000000004","head":"abc1234def"}'
+  log_events '{"task":"T4","event":"merge-approved","url":"https://github.com/owner/proj/pull/4","message":"1564000000000000004","head":"abc1234def"}'
   run_bin -0 team-inbox
   assert_equal "$(waiting_items_shown)" "Nothing waits on you."
 }
@@ -381,7 +381,7 @@ $RANKED"
   log_events '{"task":"T6","event":"pr","url":"https://github.com/owner/proj/pull/6/","head":"6666666aaa"}' \
     '{"task":"T6","event":"review","head":"6666666aaa","verdict":"pass"}'
   opened T9 "Nine" >>"$TEAM_HOME/ledger.jsonl"
-  log_events '{"task":"T9","event":"interview-thread","discord_thread":"9999"}'
+  log_events '{"task":"T9","event":"interview-conversation","conversation":"9999"}'
   run_bin -0 team-inbox
   assert_equal "$(waiting_items_shown)" "- **1** T4 Four: ready to merge <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
 - **2** T6 Six: ready to merge <https://github.com/owner/proj/pull/6/> - unblocks 2 (1 task, 1 PR)
@@ -390,9 +390,9 @@ $RANKED"
   # A PR's key drops its URL's trailing slash.
   assert_equal "$(numbers | sed -n 2p)" "2 pr https://github.com/owner/proj/pull/6"
   # Approved at an older head, a PR still waits on Daniel's word for the new one.
-  log_events '{"task":"T4","event":"merge-approved","url":"https://github.com/owner/proj/pull/4","discord_message":"1564000000000000004","head":"abc1234def"}' \
+  log_events '{"task":"T4","event":"merge-approved","url":"https://github.com/owner/proj/pull/4","message":"1564000000000000004","head":"abc1234def"}' \
     '{"task":"T4","event":"merged","pr":4,"merge":"9999999aaa","head":"abc1234def","by":"x","url":"https://github.com/owner/proj/pull/4"}' \
-    '{"task":"T6","event":"merge-approved","url":"https://github.com/owner/proj/pull/6","discord_message":"1564000000000000006","head":"5555555aaa"}' \
+    '{"task":"T6","event":"merge-approved","url":"https://github.com/owner/proj/pull/6","message":"1564000000000000006","head":"5555555aaa"}' \
     '{"task":"T9","event":"plan-approved","by":"Daniel"}'
   run_bin -0 team-inbox
   assert_equal "$(waiting_items_shown)" "- **2** T6 Six: ready to merge <https://github.com/owner/proj/pull/6/> - unblocks 2 (1 task, 1 PR)
@@ -406,11 +406,11 @@ $RANKED"
   opened T4 "Four" >>"$TEAM_HOME/ledger.jsonl"
   log_events '{"task":"T4","event":"pr","url":"https://github.com/owner/proj/pull/4","head":"abc1234def"}' \
     '{"task":"T4","event":"review","head":"abc1234def","verdict":"pass"}' \
-    '{"task":"T4","event":"merge-approved","url":"https://github.com/owner/proj/pull/4/","discord_message":"1564000000000000004","head":"abc1234def"}'
+    '{"task":"T4","event":"merge-approved","url":"https://github.com/owner/proj/pull/4/","message":"1564000000000000004","head":"abc1234def"}'
   opened T6 "Six" >>"$TEAM_HOME/ledger.jsonl"
   log_events '{"task":"T6","event":"pr","url":"https://github.com/owner/proj/pull/6","head":"6666666aaa"}' \
     '{"task":"T6","event":"review","head":"6666666aaa","verdict":"pass"}' \
-    '{"task":"T6","event":"merge-approved","url":"https://github.com/owner/proj/pull/6","discord_message":"1564000000000000006","head":"6666666aaa"}'
+    '{"task":"T6","event":"merge-approved","url":"https://github.com/owner/proj/pull/6","message":"1564000000000000006","head":"6666666aaa"}'
   run_bin -0 team-inbox
   assert_equal "$(waiting_items_shown)" "Nothing waits on you."
 
@@ -429,7 +429,7 @@ $RANKED"
 
 @test "an item keeps its number while it stands, and a new item takes the lowest number no standing item holds" {
   opened T3 "Three" >>"$TEAM_HOME/ledger.jsonl"
-  log_events '{"task":"T3","event":"thread","discord_thread":"3333"}' \
+  log_events '{"task":"T3","event":"conversation","conversation":"3333"}' \
     '{"task":"T3","event":"asked","id":"a","text":"A?"}' \
     '{"task":"T3","event":"asked","id":"b","text":"B?"}' \
     '{"task":"T3","event":"asked","id":"c","text":"C?"}'
@@ -685,8 +685,8 @@ Resources: manual, full (90%): no reading of the machine's load yet, so no budge
   echo '{"schema": "team-real-data-markers/1", "markers": [{"id": "vendor-1", "kind": "text", "value": "Larkspur Catering"}]}' \
     >"$TEAM_HOME/projects/conventioner/real-data-markers.json"
   opened T3 "Three" >>"$TEAM_HOME/ledger.jsonl"
-  log_events '{"task":"T3","event":"thread","discord_thread":"3333"}' \
-    '{"task":"T3","event":"asked","id":"void","text":"Void the order of Larkspur Catering?","discord_message":"1564000000000000003"}'
+  log_events '{"task":"T3","event":"conversation","conversation":"3333"}' \
+    '{"task":"T3","event":"asked","id":"void","text":"Void the order of Larkspur Catering?","message":"1564000000000000003"}'
   run_bin -1 --separate-stderr team-inbox --post
   assert_equal "$output" "wrote waiting.md: 1 item"
   assert_equal "$(tail -n 2 <<<"$stderr")" "Blocked: the post holds a real-data marker of project conventioner (vendor-1); refer to the record by an id or a count instead, and post again.
@@ -710,10 +710,10 @@ content-scan checks: arguments, input, secrets, owner, real-data; refused at rea
   local n
   inbox_guild_kept
   opened T3 "Three" >>"$TEAM_HOME/ledger.jsonl"
-  log_events '{"task":"T3","event":"thread","discord_thread":"3333"}'
+  log_events '{"task":"T3","event":"conversation","conversation":"3333"}'
   for n in $(seq 1 30); do
     log_events "$(jq -nc --arg id "q$n" --arg text "$(printf "Question $n %.0s" {1..20})" \
-      '{task: "T3", event: "asked", id: $id, text: $text, discord_message: "1564000000000000001"}')"
+      '{task: "T3", event: "asked", id: $id, text: $text, message: "1564000000000000001"}')"
   done
   # The resources line is no line of waiting.md: a marker in it, through the level's reading, is
   # refused before the first message goes.
@@ -820,10 +820,10 @@ $(cat "$BATS_TEST_TMPDIR/tail")"
   local n
   inbox_guild_kept
   opened T3 "Three" >>"$TEAM_HOME/ledger.jsonl"
-  log_events '{"task":"T3","event":"thread","discord_thread":"3333"}'
+  log_events '{"task":"T3","event":"conversation","conversation":"3333"}'
   for n in $(seq 1 30); do
     log_events "$(jq -nc --arg id "q$n" --arg text "$(printf "Question $n %.0s" {1..20})" \
-      '{task: "T3", event: "asked", id: $id, text: $text, discord_message: "1564000000000000001"}')"
+      '{task: "T3", event: "asked", id: $id, text: $text, message: "1564000000000000001"}')"
   done
   run_bin -0 --separate-stderr team-inbox --post
   assert_equal "$stderr" ""
@@ -1032,7 +1032,7 @@ approved_pr() {
 # project or all), in #coordinator by default, logged under T4.
 said() {
   log_events "$(jq -nc --arg kind "$1" --arg scope "$2" --arg message "$3" --arg channel "${4:-1562486564871995482}" \
-    --arg task "${5:-T4}" '{task: $task, event: $kind, scope: $scope, discord_message: $message, discord_channel: $channel}')"
+    --arg task "${5:-T4}" '{task: $task, event: $kind, scope: $scope, message: $message, channel: $channel}')"
 }
 
 @test "a PR the default word covers waits on no word of Daniel's, while the team's own project's and one with no approval are listed" {
@@ -1053,7 +1053,7 @@ $RANKED"
   assert_equal "$(waiting_items_shown | head -n 1)" \
     "- **3** T4 merge-4: Merge https://github.com/owner/proj/pull/4 at abc1234? - unblocks 2 (1 task, 1 PR)"
   assert_equal "$(waiting_items_shown | grep -c 'pull/4')" 1
-  log_events '{"task":"T4","event":"merge-approved","url":"https://github.com/owner/proj/pull/4","discord_message":"1564000000000000003","head":"abc1234def"}'
+  log_events '{"task":"T4","event":"merge-approved","url":"https://github.com/owner/proj/pull/4","message":"1564000000000000003","head":"abc1234def"}'
   run_bin -0 team-inbox
   assert_equal "$(waiting_items_shown | grep -c 'pull/4')" 0
 
@@ -1105,7 +1105,7 @@ $RANKED"
   ready_pr T7 proj 7
   ready_pr T8 proj 8
   # T8 has Daniel's per-head word; T7 none, so it waits on one.
-  log_events '{"task":"T8","event":"merge-approved","url":"https://github.com/owner/proj/pull/8","discord_message":"1564000000000000008","head":"abc1234def"}'
+  log_events '{"task":"T8","event":"merge-approved","url":"https://github.com/owner/proj/pull/8","message":"1564000000000000008","head":"abc1234def"}'
   local pr
   for pr in 7 8; do
     log_events "{\"task\":\"T$pr\",\"event\":\"queued\",\"url\":\"https://github.com/owner/proj/pull/$pr\",\"head\":\"abc1234def\",\"project\":\"proj\"}" \
@@ -1162,7 +1162,7 @@ $RANKED"
   registry
   approved_pr T4 proj 4
   approved_pr T5 conv 5
-  log_events '{"task":"T5","event":"thread","discord_thread":"5555"}'
+  log_events '{"task":"T5","event":"conversation","conversation":"5555"}'
   said merge-default-withdrawn proj 1564100000000000001
   said merge-default-withdrawn task 1564100000000000002 5555 T5
   run_bin -0 --separate-stderr team-inbox
@@ -1173,7 +1173,7 @@ $RANKED"
 $RANKED
 -# Default merge word withdrawn for project proj since <https://discord.com/channels/$INBOX_GUILD/1562486564871995482/1564100000000000001>
 -# Default merge word withdrawn for T5 since <https://discord.com/channels/$INBOX_GUILD/5555/1564100000000000002>"
-  assert_equal "$(jq -c '.withdrawn | map([.task, .scope, .discord_message])' "$TEAM_HOME/waiting.json")" \
+  assert_equal "$(jq -c '.withdrawn | map([.task, .scope, .message.id])' "$TEAM_HOME/waiting.json")" \
     '[["T4","proj","1564100000000000001"],["T5","task","1564100000000000002"]]'
 
   # T5's giving back leaves proj's withdrawal standing, and T5's PR merges on the default word.
@@ -1200,8 +1200,8 @@ Nothing waits on you."
 @test "the retired words' events are history: they leave no PR out and name nothing" {
   registry
   ready_pr T4 proj 4
-  log_events '{"task":"T4","event":"merge-standing","project":"all","discord_message":"1564100000000000001","discord_channel":"1562486564871995482"}' \
-    '{"task":"T4","event":"merge-preapproved","project":"proj","ask":"plan","discord_message":"1564000000000000001","scope":["src/"]}'
+  log_events '{"task":"T4","event":"merge-standing","project":"all","message":"1564100000000000001","channel":"1562486564871995482"}' \
+    '{"task":"T4","event":"merge-preapproved","project":"proj","ask":"plan","message":"1564000000000000001","scope":["src/"]}'
   run_bin -0 --separate-stderr team-inbox
   assert_equal "$stderr" ""
   assert_equal "$(waiting_shown)" "**Waiting on you**
@@ -1326,12 +1326,12 @@ EOF
 @test "a list longer than one Discord message is written whole, each line cut as its clip says" {
   local n
   opened T3 "$(printf 'Title %.0s' {1..30})" >>"$TEAM_HOME/ledger.jsonl"
-  log_events '{"task":"T3","event":"thread","discord_thread":"3333"}' \
+  log_events '{"task":"T3","event":"conversation","conversation":"3333"}' \
     '{"task":"T3","event":"pr","url":"https://github.com/owner/proj/pull/3","head":"abc1234def"}' \
     '{"task":"T3","event":"review","head":"abc1234def","verdict":"pass"}'
   for n in $(seq 1 30); do
     log_events "$(jq -nc --arg id "q$n" --arg text "$(printf "Question $n %.0s" {1..20})" \
-      '{task: "T3", event: "asked", id: $id, text: $text, discord_message: "1564000000000000001"}')"
+      '{task: "T3", event: "asked", id: $id, text: $text, message: "1564000000000000001"}')"
   done
   run_bin -0 team-inbox
   assert_equal "$output" "wrote waiting.md: 31 items"

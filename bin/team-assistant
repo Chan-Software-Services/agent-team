@@ -22,7 +22,7 @@
 # research question of Daniel's), note. task and decision need Daniel's own message, --daniel
 # <message id> --channel <channel id>, which any kind may name: read from Discord now, in
 # #assistant (ASSISTANT_CHANNEL) or a thread whose parent is it (assistant_place), or in an open
-# topic's thread, the latest interview-thread of an open topic task that Discord says is a thread
+# topic's thread, the latest interview-conversation of an open topic task that Discord says is a thread
 # under the topic channel (TOPIC_CHANNEL), "the topic thread <id> of T<n>" (topic_place: a closed
 # topic's thread, an earlier one, or a non-topic task's interview thread is refused), by an
 # allowFrom author (daniel_message), never edited. A task body has the lines "Project: <name>",
@@ -158,7 +158,7 @@ lease_check() {
 }
 
 # Daniel's message <message> in <channel>, read from Discord as daniel_message gives it, held to
-# #assistant and its threads, or to an open topic's thread when a task's interview-thread names
+# #assistant and its threads, or to an open topic's thread when a task's interview-conversation names
 # <channel> (topic_place; with "again", show's read of a word already taken, a closed topic's
 # too), and refused when edited: daniel_word <message> <channel> [again]
 daniel_word() {

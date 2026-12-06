@@ -19,6 +19,7 @@ use team_core::ledger;
 use team_model::contract::contract_json;
 use team_model::error::{Error, Reason};
 use team_model::lifecycle::lifecycle_json;
+use team_model::rename::upcast_jq;
 use team_platform::Platform;
 use teamd::service;
 
@@ -154,6 +155,11 @@ enum Generated {
         after_long_help = "Reads nothing: it prints from the tables compiled into teamd.\nWrites nothing but stdout.\nRefuses nothing."
     )]
     ApiSchema,
+    #[command(
+        about = "Print the jq module of the wire's renames, committed as bin/lib/upcast.jq",
+        after_long_help = "Reads nothing: it prints from the tables compiled into teamd.\nWrites nothing but stdout.\nRefuses nothing."
+    )]
+    UpcastJq,
 }
 
 #[derive(Debug, Clone, Copy, Subcommand)]
@@ -337,6 +343,9 @@ fn run(command: Command, os: &str, streams: &mut Streams<'_>) -> Result<(), Erro
         }
         Group::Generate(Generated::ApiSchema) => {
             write!(streams.stdout, "{}", api_schema_json()).map_err(|error| output_failed(&error))
+        }
+        Group::Generate(Generated::UpcastJq) => {
+            write!(streams.stdout, "{}", upcast_jq()).map_err(|error| output_failed(&error))
         }
         Group::Ledger(command) => {
             let platform = platform(os)?;
@@ -536,6 +545,10 @@ mod tests {
             assert_eq!(
                 outcome(&["teamd", "generate", "api-schema"], os).1,
                 api_schema_json()
+            );
+            assert_eq!(
+                outcome(&["teamd", "generate", "upcast-jq"], os).1,
+                upcast_jq()
             );
         }
     }

@@ -53,7 +53,7 @@ task_events() {
   jq -cn --arg t "$1" --arg wt "$2" --arg th "$3" '
     {ts: "2026-10-24T09:00:00Z", task: $t, event: "opened", project: "shop", path: "feature", type: "feature",
      title: "A task", branch: "work", base: "main", base_sha: "0000000", worktree: $wt},
-    {ts: "2026-10-24T09:00:01Z", task: $t, event: "interview-thread", discord_thread: $th}' >>"$TEAM_HOME/ledger.jsonl"
+    {ts: "2026-10-24T09:00:01Z", task: $t, event: "interview-conversation", conversation: $th}' >>"$TEAM_HOME/ledger.jsonl"
 }
 
 # A capture as ui-capture writes it, under <ui>/capture-<k>/, of the page at <url>, taken at
@@ -102,7 +102,7 @@ sent_files() {
 
 assert_nothing_sent() {
   assert_equal "$(stub_calls curl)" ""
-  assert_equal "$(jq -c 'select(.event == "image-posted")' "$TEAM_HOME/ledger.jsonl")" ""
+  assert_equal "$(jq -c 'select(.event == "attachment-posted")' "$TEAM_HOME/ledger.jsonl")" ""
 }
 
 # Daniel's message <id> saying <text>, by <author> (757, one of allowFrom, unless given):
@@ -132,7 +132,7 @@ start_walk_on_word() {
   assert_equal "$(sent_files)" "page.png
 element.png
 page.png"
-  assert_equal "$(jq -r 'select(.event == "image-posted") | .file' "$TEAM_HOME/ledger.jsonl")" "page.png
+  assert_equal "$(jq -r 'select(.event == "attachment-posted") | .file' "$TEAM_HOME/ledger.jsonl")" "page.png
 element.png
 page.png"
 }

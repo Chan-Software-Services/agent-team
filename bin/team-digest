@@ -358,7 +358,7 @@ topics() {
   local open sessions thread id last=() found
   open=$(ledger_jq '[to_entries[] | select((.value | is_open) and (.value | is_topic))
     | {task: .key, title: (.value | map(select(.event == "opened")) | first | .title),
-       thread: (.value | map(select(.event == "interview-thread") | .discord_thread | tostring) | last),
+       thread: (.value | map(select(.event == "interview-conversation") | .conversation | door_id | tostring) | last),
        stowed: (.value | stowed_awaiting_resume)}
     | select(.thread != null)] | sort_by(.task[1:] | tonumber)' -c "$1")
   if [[ $open == '[]' ]]; then echo '[]'; return; fi

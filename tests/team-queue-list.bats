@@ -167,9 +167,9 @@ says() {
   assert_equal "$(says)" "$room"
   event T40 resumed 2026-11-13T18:20:00Z '{id: "waiting-2"}'
   assert_equal "$(says)" "no room: T40, opened at 17:26, has no worker yet"
-  event T40 held 2026-11-13T18:25:00Z '{reason: "Daniel holds it", cause: "daniel-hold", discord_message: "1000000000000000001"}'
+  event T40 held 2026-11-13T18:25:00Z '{reason: "Daniel holds it", cause: "daniel-hold", message: "1000000000000000001"}'
   assert_equal "$(says)" "$room"
-  event T40 resumed 2026-11-13T18:30:00Z '{id: "held-1", discord_message: "1000000000000000002"}'
+  event T40 resumed 2026-11-13T18:30:00Z '{id: "held-1", message: "1000000000000000002"}'
   assert_equal "$(says)" "no room: T40, opened at 17:26, has no worker yet"
   # A park of the team's own still holds it, the team launching it once it can: a room
   # refusal, a block on another task, a stow, and a stowed.
@@ -209,7 +209,7 @@ says() {
 }
 
 @test "the causes that free the room are every cause the lifecycle table counts as a wait on Daniel, and outside" {
-  assert_equal "$(jq -c -L "$REPO_ROOT/bin/lib" -n 'include "queue"; include "ledger"; queue_parked_off_team | sort')" \
+  assert_equal "$(jq -c -L "$REPO_ROOT/bin/lib" -n 'include "queue"; include "ledger"; include "upcast"; queue_parked_off_team | sort')" \
     "$(jq -c '[.causes | to_entries[] | select(.value.class == "wait:daniel" or .key == "outside") | .key] | sort' \
       "$REPO_ROOT/bin/lib/lifecycle.json")"
 }

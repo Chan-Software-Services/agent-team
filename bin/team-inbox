@@ -9,13 +9,13 @@
 # The list holds: each ask nothing settled (an asked with no answered or merge-preapproved of its id
 # and, unless it carries a script (team-ask --script), no merge-approved whose url its text names,
 # as team-sweep reads it), with the task, the ask's id, its first line and a link to the question
-# (its discord_message, which team-ask logs, in the task's thread; else the thread); each PR ready
+# (its message, which team-ask logs, in the task's thread; else the thread); each PR ready
 # to merge (the task's phase awaiting-merge, the PR not merged, no merge-approved logged at its head
 # and Daniel's per-head word not standing for it, below),
 # "<task> <title>: ready to merge <its full URL>"; each interview under way (an
-# interview-thread with no planner's done or plan-approved after it) with no walk on in that
+# interview-conversation with no planner's done or plan-approved after it) with no walk on in that
 # thread, "<task> <title>: interview under way <its thread>", and each open topic's thread (a
-# topic task, team-topic's, from its interview-thread to its closed), "<task> <title>: topic under
+# topic task, team-topic's, from its interview-conversation to its closed), "<task> <title>: topic under
 # way <its thread>", keyed as an interview is and holding no task; each walk under way (team-ui --walk,
 # on), "<task> <title>: walk under way <the thread it runs in>", or no thread with none; and the
 # asks of the team home's two lists, the coordinator's tasks/current.md, then the assistant's
@@ -28,7 +28,7 @@
 # tickets team-tickets T<n> --json says are ready; and 1 for a PR ready to merge, or for an ask
 # whose text names one of its task's PRs not merged. A current.md ask holds no task the ledger
 # knows, and a topic waits on no answer of Daniel's to go on, so each counts 0. Ties go oldest first (an ask by its asked's ts, a PR by its first pr
-# event's, an interview by its interview-thread's, a walk by its start's, a current.md ask after
+# event's, an interview by its interview-conversation's, a walk by its start's, a current.md ask after
 # every dated one, in its order), then the asks, the PRs, the interviews and the walks, each in
 # task number order. team-tickets runs once per task with an item, its stderr dropped; a task
 # whose tickets it cannot read counts none, with a line on stderr saying why.
@@ -237,7 +237,7 @@ why=$(worker_refusal "" "edits nothing in Discord" $read) && die "$why"
 if [[ -n $item ]]; then
   waiting=$TEAM_HOME/waiting.json
   [[ -e $waiting ]] || die "no waiting list yet; team-inbox writes it"
-  answer=$(jq -sc -L "$TEAM_LIB" --argjson n "$item" 'include "ledger"; waiting_item($n)' <"$waiting" 2>&1) ||
+  answer=$(jq -sc -L "$TEAM_LIB" --argjson n "$item" 'include "ledger"; include "upcast"; waiting_item($n)' <"$waiting" 2>&1) ||
     die "waiting.json cannot be read: $(grep -m 1 . <<<"$answer" || echo "jq failed"); team-inbox writes it afresh"
   jq -er '.item // empty' <<<"$answer" || die "$(jq -r .refusal <<<"$answer")"
   exit 0
@@ -503,13 +503,13 @@ at=$(date -ud "@$now" +%FT%TZ)
 if [[ -n $assistant ]]; then
   jq -nc --arg list "$(cat "$TEAM_HOME/waiting.md")" --arg head "$head_text" --arg tail "$tail_text" \
     --argjson unblocks "$([[ -n $unblocks ]] && echo true || echo false)" --argjson max "$MESSAGE_LIMIT" -L "$TEAM_LIB" '
-    include "ledger";
+    include "ledger"; include "upcast";
     [$head, ($list | split("\n") | digest_waiting($unblocks) | join("\n")), $tail] | map(select(. != ""))
     | join("\n\n") | split("\n") | post_messages($max)' >"$scratch/messages"
 else
   jq -c --arg list "$(cat "$TEAM_HOME/waiting.md")" --argjson waits "$(jq '.items != []' "$waiting")" --argjson now "$now" \
     --argjson max "$MESSAGE_LIMIT" -L "$TEAM_LIB" '
-    include "ledger";
+    include "ledger"; include "upcast";
     ($list | split("\n")) + .
     + [if $waits then "-# Answer by number, as \"1 yes, 2 no\"; posted <t:\($now):R>" else "-# Posted <t:\($now):R>" end]
     | post_messages($max)' <<<"$(sed -n 3p "$scratch/list")" >"$scratch/messages"
@@ -527,7 +527,7 @@ ids='[]' sent='[]'
 record() {
   [[ $ids != '[]' ]] || return 0
   jq --arg at "$at" --argjson ids "$ids" --argjson sent "$sent" --arg channel "$channel" -L "$TEAM_LIB" \
-    'include "ledger"; waiting_posted($at; $ids; $sent; $channel)' \
+    'include "ledger"; include "upcast"; waiting_posted($at; $ids; $sent; $channel)' \
     "$waiting" | put waiting.json
   push_post
 }

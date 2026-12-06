@@ -67,7 +67,7 @@ advance_origin() {
   assert_equal "$(stub_calls curl | wc -l)" "1"
   assert_equal "$(stub_calls curl | jq -r 'index("-d") as $i | .[$i + 1] | fromjson | .name')" \
     "T1 · proj · The team's own tooling"
-  assert_equal "$(events thread | jq -r .discord_thread)" "1563000000000000001"
+  assert_equal "$(events conversation | jq -r .conversation.id)" "1563000000000000001"
   assert_equal "$(events opened | jq -c 'del(.ts, .v, .prev)')" "$(jq -cn --arg wt "$worktree" --arg sha "$base_sha" '{
     task: "T1", event: "opened", project: "proj", path: "feature", type: "feat",
     title: "The team'"'"'s own tooling", branch: "feat/T1-team-tooling", base: "main",
@@ -124,7 +124,7 @@ $(cat "$REPO_ROOT/templates/plan-rust-core.md")
   assert_equal "$(events opened | jq -r '[.path, .type, .title] | join(" ")')" "architecture research Architecture review 2026-12-07"
   assert_equal "$(sed -n 5p "$TEAM_HOME/tasks/T1/plan.md")" 'Path: architecture.'
   # ledger.jq's fold starts it in planning, by bin/lib/lifecycle.json's start.
-  assert_equal "$(jq -rs -L "$REPO_ROOT/bin/lib" 'include "ledger"; map(select(.task == "T1")) | [lifecycle.path, phase] | join(" ")' \
+  assert_equal "$(jq -rs -L "$REPO_ROOT/bin/lib" 'include "ledger"; include "upcast"; map(select(.task == "T1")) | [lifecycle.path, phase] | join(" ")' \
     "$TEAM_HOME/ledger.jsonl")" "architecture planning"
   run_bin -0 team-log --check
 }
@@ -475,7 +475,7 @@ TOML
   [[ ! -e $slots/2 ]]
   assert_equal "$(cat "$TEAM_HOME/tasks/T1/plan.md")" "# T1: edited before the retry"
   assert_equal "$(stub_calls curl | wc -l)" "2"
-  assert_equal "$(events thread | wc -l)" "1"
+  assert_equal "$(events conversation | wc -l)" "1"
   assert_equal "$(events opened | jq -r '"\(.worktree) \(.base_sha)"')" "$slots/1 $start"
 }
 
@@ -1116,7 +1116,7 @@ taken_state() {
 topic_open_logged() {
   jq -cn --arg task "$1" --arg m "$2" --arg c "$TOPIC_ASSISTANT" '{ts: "2026-11-24T00:00:00Z", task: $task, event: "opened",
     project: "proj", path: "topic", type: "research", title: "A topic", branch: "research/\($task)-a-topic", base: "main",
-    base_sha: "0123456", worktree: "/w/\($task)", discord_message: $m, discord_channel: $c}' >>"$TEAM_HOME/ledger.jsonl"
+    base_sha: "0123456", worktree: "/w/\($task)", message: $m, channel: $c}' >>"$TEAM_HOME/ledger.jsonl"
 }
 
 @test "a topic opens on Daniel's word with no thread under #coordinator and no plan, its word on opened" {
@@ -1130,11 +1130,11 @@ topic_open_logged() {
     task: "T1", project: "proj", path: "topic", title: "The release checklist",
     branch: "research/T1-release-checklist", base: "main", base_sha: $sha, worktree: $wt,
     task_dir: "\($wt)/.scratch/task", plan: "\($home)/tasks/T1/plan.md", builder_model: "default",
-    discord_message: $m, discord_channel: $c}')"
-  assert_equal "$(events opened | jq -c '{path, type, discord_message, discord_channel}')" \
-    "{\"path\":\"topic\",\"type\":\"research\",\"discord_message\":\"$word\",\"discord_channel\":\"$TOPIC_THREAD\"}"
+    message: $m, channel: $c}')"
+  assert_equal "$(events opened | jq -c '{path, type, message, channel}')" \
+    "{\"path\":\"topic\",\"type\":\"research\",\"message\":{\"door\":\"discord\",\"id\":\"$word\"},\"channel\":{\"door\":\"discord\",\"id\":\"$TOPIC_THREAD\"}}"
   # No thread: no POST to Discord, no thread event, and team-open's plan left to team-topic open.
-  assert_equal "$(events thread)" ""
+  assert_equal "$(events conversation)" ""
   [[ $(stub_calls curl) != *POST* && $(stub_calls curl) != *"/threads\""* ]]
   [[ ! -e $TEAM_HOME/tasks/T1/plan.md ]]
   # The word is read from Discord: the thread's parent, then the message in it.
@@ -1144,7 +1144,7 @@ topic_open_logged() {
   # In #assistant itself too, its channel known without asking Discord.
   word=$(topic_word "$TOPIC_ASSISTANT")
   run_bin -0 --separate-stderr team-open --daniel "$word" --channel "$TOPIC_ASSISTANT" proj topic research toolkits "Toolkits"
-  assert_equal "$(jq -r '"\(.task) \(.discord_channel)"' <<<"$output")" "T2 $TOPIC_ASSISTANT"
+  assert_equal "$(jq -r '"\(.task) \(.channel)"' <<<"$output")" "T2 $TOPIC_ASSISTANT"
 }
 
 @test "the topic path needs Daniel's word, which goes with no other path, nor --queued or another type" {
@@ -1297,6 +1297,6 @@ topic_open_logged() {
   # A new message of Daniel's finishes it, on the same task and slot.
   new=$(topic_word "$TOPIC_THREAD")
   run_bin -0 --separate-stderr team-open --task T1 --daniel "$new" --channel "$TOPIC_THREAD" proj topic research release-checklist "The release checklist"
-  assert_equal "$(jq -r '"\(.task) \(.worktree) \(.discord_message)"' <<<"$output")" "T1 $slots/1 $new"
-  assert_equal "$(events opened | jq -r .discord_message)" "$new"
+  assert_equal "$(jq -r '"\(.task) \(.worktree) \(.message)"' <<<"$output")" "T1 $slots/1 $new"
+  assert_equal "$(events opened | jq -r .message.id)" "$new"
 }

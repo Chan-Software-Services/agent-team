@@ -162,7 +162,7 @@
 #           <time> (idle_minutes <n>), its data kept", or "not seen busy since its start at
 #           <time>"). Gate stacks are only removed as above, and unowned stacks never touched.
 #           A dev stack of a task whose walk counts now (walk_holds in bin/lib/ledger.jq: team-ui's
-#           walk is on, and Daniel's last walk-note, or its start, is at most 4 hours old) is busy
+#           walk is on, and Daniel's last walk-message, or its start, is at most 4 hours old) is busy
 #           too, since a person clicking in Chrome makes no session busy: it gets last_busy and the
 #           walk's start as walk in its record, and for each walk one line, printed and added
 #           to the sweep's log ("<time> kept <project> of <task> in <worktree>: its walk is on since

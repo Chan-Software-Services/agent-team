@@ -492,7 +492,7 @@ Only in $TEAM_HOME.pre-rewrite/tasks/T1: old.git"
   git -C "${wt:?}" add c.txt
   git -C "${wt:?}" commit -q -m "feat: c"
   echo "later" >"$wt/a.txt"
-  run_bin -0 team-log T1 plan-approved by=Daniel ask=plan discord_message=$(((($(date -u +%s) + 60 - 1420070400) * 1000) << 22))
+  run_bin -0 team-log T1 plan-approved by=Daniel ask=plan message=$(((($(date -u +%s) + 60 - 1420070400) * 1000) << 22))
   run_bin -0 team-log T1 paused cause=worker reason="waiting on Daniel"
   age_lease 75
 

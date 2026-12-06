@@ -28,7 +28,7 @@ use team_model::upcast::CURRENT_VERSION;
 const FIXTURE: &str = include_str!("../../../tests/fixtures/fold/ledger.jsonl");
 const RAN: &str = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"ran","id":"a1","exit":0}"#;
 const QUEUED: &str = r#"{"ts":"2026-12-01T00:00:01Z","task":"T2","event":"queued","url":"https://github.com/o/r/pull/1","head":"abc"}"#;
-const NEWER: &str = r#"{"ts":"2026-12-01T00:00:01Z","task":"T1","event":"thread","v":2}"#;
+const NEWER: &str = r#"{"ts":"2026-12-01T00:00:01Z","task":"T1","event":"conversation","v":3}"#;
 const SAFETY_IDLE: &str = "60";
 const START_WAIT: Duration = Duration::from_secs(20);
 const END_WAIT: Duration = Duration::from_secs(20);

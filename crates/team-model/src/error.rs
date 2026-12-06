@@ -1217,9 +1217,9 @@ mod tests {
             (
                 Reason::NewerSchema {
                     line: 3,
-                    version: 2,
+                    version: 3,
                 },
-                "line 3 is schema version 2, newer than this team-model's 1: build the current teamd",
+                "line 3 is schema version 3, newer than this team-model's 2: build the current teamd",
             ),
             (
                 Reason::UnreadableLine {

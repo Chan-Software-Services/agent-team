@@ -126,9 +126,10 @@ team_help() {
 }
 
 # Run jq with the ledger contract as $contract, this machine's home directory as $home, and the
-# definitions of ledger.jq, and of each module of bin/lib an --include names before them (one
-# that includes ledger.jq itself, as architecture.jq does, whose definitions the ledger's cannot
-# include): ledger_jq [--include <module>]... <filter> [jq options and files...]
+# definitions of ledger.jq and of upcast.jq, the wire's renames it includes (wire_upcast, which
+# takes a raw line to version 2's names), and of each module of bin/lib an --include names before
+# them (one that includes ledger.jq itself, as architecture.jq does, whose definitions the
+# ledger's cannot include): ledger_jq [--include <module>]... <filter> [jq options and files...]
 ledger_jq() {
   local includes=''
   while [[ ${1:-} == --include ]]; do
@@ -136,7 +137,7 @@ ledger_jq() {
     shift 2
   done
   jq -L "$TEAM_LIB" --slurpfile contract "$TEAM_LIB/ledger-contract.json" --arg home "$HOME" \
-    "${includes}include \"ledger\"; \$contract[0] as \$contract | $1" "${@:2}"
+    "${includes}include \"ledger\"; include \"upcast\"; \$contract[0] as \$contract | $1" "${@:2}"
 }
 
 # The rows of the steps table of docs/rust-core.md in this code checkout (the directory above
@@ -380,20 +381,20 @@ ledger_push() {
   return 0
 }
 
-# All of a task's events, in ledger order, one compact object per line, each url canonical
-# (canonical_event in bin/lib/ledger.jq; lines that are not JSON objects are skipped):
-# task_events T<n>
+# All of a task's events, in ledger order, one compact object per line, each url canonical and
+# in the wire's version 2 names (canonical_event in bin/lib/ledger.jq, then wire_upcast in
+# bin/lib/upcast.jq; lines that are not JSON objects are skipped): task_events T<n>
 task_events() {
   [[ ! -e $TEAM_HOME/ledger.jsonl ]] ||
-    ledger_jq 'fromjson? | select(type == "object" and .task == $task) | canonical_event' -cR --arg task "$1" \
+    ledger_jq 'fromjson? | select(type == "object" and .task == $task) | canonical_event | wire_upcast' -cR --arg task "$1" \
       "$TEAM_HOME/ledger.jsonl"
 }
 
-# A task's events as one compact JSON array in ledger order, each url canonical, [] when it has
-# none, in one jq run: task_event_array T<n>
+# A task's events as one compact JSON array in ledger order, each url canonical and in version 2's
+# names, as task_events reads them, [] when it has none, in one jq run: task_event_array T<n>
 task_event_array() {
   if [[ -e $TEAM_HOME/ledger.jsonl ]]; then
-    ledger_jq '[inputs | fromjson? | select(type == "object" and .task == $task) | canonical_event]' -cnR --arg task "$1" \
+    ledger_jq '[inputs | fromjson? | select(type == "object" and .task == $task) | canonical_event | wire_upcast]' -cnR --arg task "$1" \
       "$TEAM_HOME/ledger.jsonl"
   else
     echo '[]'
@@ -2208,20 +2209,20 @@ assistant_place() {
   echo "the #assistant thread $channel"
 }
 
-# The task whose interview-thread event names the Discord channel <id>, the latest such, or
+# The task whose interview-conversation event names the Discord channel <id>, the latest such, or
 # nothing when none does: interview_thread_task <id>
 interview_thread_task() {
   [[ ! -e $TEAM_HOME/ledger.jsonl ]] ||
-    jq -nrR --arg id "$1" '[inputs | fromjson? | select(type == "object" and .event == "interview-thread"
-      and ((.discord_thread // "") | tostring) == $id) | .task] | last // empty' "$TEAM_HOME/ledger.jsonl"
+    ledger_jq '[inputs | fromjson? | select(type == "object") | wire_upcast | select(.event == "interview-conversation"
+      and ((.conversation | door_id // "") | tostring) == $id) | .task] | last // empty' -nrR --arg id "$1" "$TEAM_HOME/ledger.jsonl"
 }
 
 # The daniel_message place of the Discord channel <id> when it is a topic's thread: the latest
-# interview-thread of a topic task (its latest opened's path topic) that is open, and, read from
+# interview-conversation of a topic task (its latest opened's path topic) that is open, and, read from
 # Discord (GET channels/<id>) every time, a thread (type 10, 11 or 12) whose parent is the topic
 # channel (TOPIC_CHANNEL); "the topic thread <id> of T<n>". With --closed, a closed topic's latest
 # thread is taken too, for a word read again after it was taken (team-assistant show). Fails with
-# the one reason on stderr: no task's interview-thread names it, its task is no topic, it is an
+# the one reason on stderr: no task's interview-conversation names it, its task is no topic, it is an
 # earlier thread of the topic, the topic is closed, no topic channel is set (TEAM_TOPIC_CHANNEL
 # empty), or Discord cannot read it or puts it elsewhere. assistant_place keeps its own rule, so
 # team-answer --channel never takes a topic's thread; team-assistant holds Daniel's word to
@@ -2234,7 +2235,7 @@ topic_place() {
     return 1
   }
   json_vars --ledger path='map(select(.event == "opened")) | last | .path // ""' topic='is_topic' \
-    latest='map(select(.event == "interview-thread")) | last | .discord_thread | tostring' \
+    latest='map(select(.event == "interview-conversation")) | last | .conversation | door_id | tostring' \
     status='task_status' <<<"$(task_event_array "$task")"
   [[ $topic == true ]] || {
     echo "channel $channel is the interview thread of $task, a ${path:-unopened} task, not a topic's, so Daniel's word there is not for the assistant" >&2
@@ -2269,7 +2270,7 @@ topic_place() {
 
 # Read Discord message <message> as Daniel's answer to <task>'s ask <id>, held to what an answer
 # is held to: sent after the latest asked of <id> in <events> (the task's events, one JSON
-# array), that is after its question's message (the asked's discord_message, which team-ask
+# array), that is after its question's message (the asked's message, which team-ask
 # logs), else no earlier than the asked's ts, as Discord ids order by time; Daniel's
 # (daniel_message), in the task's thread, else #coordinator, or first in <place> when given (a
 # daniel_message place, which only team-answer --channel passes, for #assistant or a thread under
@@ -2287,7 +2288,7 @@ answer_message() {
   # A Discord id holds the milliseconds since 2015-01-01 above its low 22 bits.
   sent=$(((10#$message >> 22) / 1000 + 1420070400))
   asked=$(jq -c --arg id "$id" 'map(select(.event == "asked" and .id == $id)) | last' <<<"$events") || return 1
-  question=$(jq -r '.discord_message // empty | tostring' <<<"$asked") || return 1
+  question=$(jq -r '.message.id // empty | tostring' <<<"$asked") || return 1
   if [[ $question =~ ^[1-9][0-9]{0,18}$ ]]; then
     ((10#$message > 10#$question)) || {
       echo "Discord message $message was sent at $(date -ud "@$sent" +%FT%TZ), before $task's question $id (Discord message $question), so it is not Daniel's answer to it" >&2
@@ -2305,7 +2306,7 @@ answer_message() {
     return 1
   fi
   if [[ -n ${6:-} ]]; then places+=("$6"); fi
-  thread=$(jq -r 'map(select(.event == "thread") | .discord_thread | strings) | last // empty' <<<"$events") || return 1
+  thread=$(jq -r 'map(select(.event == "conversation") | .conversation.id | strings) | last // empty' <<<"$events") || return 1
   if [[ -n $thread ]]; then places+=("the task's thread $thread"); fi
   places+=("#coordinator $COORDINATOR_CHANNEL")
   word=$(daniel_message "$message" "the answer" "${places[@]}") || return 1

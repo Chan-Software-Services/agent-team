@@ -40,8 +40,8 @@ threads_lines() {
 # T7 closed under the rule, its thread's last message <seconds> ago: closed_task <seconds ago>
 closed_task() {
   cat >>"$TEAM_HOME/ledger.jsonl" <<'LEDGER'
-{"ts":"2026-11-01T10:00:00Z","task":"T7","event":"thread","discord_thread":"1563000000000000701"}
-{"ts":"2026-11-02T10:00:00Z","task":"T7","event":"closed","archive":[],"returned":[],"kept":[],"threads":["1563000000000000701"]}
+{"ts":"2026-11-01T10:00:00Z","task":"T7","event":"conversation","conversation":"1563000000000000701"}
+{"ts":"2026-11-02T10:00:00Z","task":"T7","event":"closed","archive":[],"returned":[],"kept":[],"conversations":["1563000000000000701"]}
 LEDGER
   thread 1563000000000000701 "$COORDINATOR" "T7 · agent-team · Done" "$1"
 }
@@ -74,8 +74,8 @@ LEDGER
   make_machine laptop
   local home=$BATS_TEST_TMPDIR/machines/laptop/team
   cat >>"$home/ledger.jsonl" <<'LEDGER'
-{"ts":"2026-11-01T10:00:00Z","task":"T7","event":"thread","discord_thread":"1563000000000000701"}
-{"ts":"2026-11-02T10:00:00Z","task":"T7","event":"closed","archive":[],"returned":[],"kept":[],"threads":["1563000000000000701"]}
+{"ts":"2026-11-01T10:00:00Z","task":"T7","event":"conversation","conversation":"1563000000000000701"}
+{"ts":"2026-11-02T10:00:00Z","task":"T7","event":"closed","archive":[],"returned":[],"kept":[],"conversations":["1563000000000000701"]}
 LEDGER
   thread 1563000000000000701 "$COORDINATOR" "T7 · agent-team · Done" 172800
   on_machine laptop run_bin -0 team-timers run

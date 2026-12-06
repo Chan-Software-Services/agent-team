@@ -5,6 +5,7 @@ use serde_json::Value;
 use team_model::canonical::RepoMoves;
 use team_model::error::{Class, Error};
 use team_model::ids::TaskId;
+use team_model::rename::wire_upcast;
 use team_model::report::{MergedBase, Pr, ReviewReady, TicketDone};
 use team_platform::{ProcessSpec, Stdio};
 
@@ -244,6 +245,7 @@ fn task_events(
     Ok(String::from_utf8_lossy(&bytes)
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .map(|event| wire_upcast(&event))
         .filter(|event| event.get("task").and_then(Value::as_str) == Some(task.as_str()))
         .map(|event| moves.canonical_event(&event))
         .collect())

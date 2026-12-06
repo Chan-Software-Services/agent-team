@@ -2608,7 +2608,7 @@ Refused for room, waiting to launch, oldest refusal first:
 # <note hours> ago when given: plan_walk <task> <hours> [<note hours>]
 plan_walk() {
   jq -cn --arg t "$1" --arg ts "$(date -u -d "$2 hours ago" +%FT%TZ)" '{ts: $ts, task: $t, event: "walk", state: "on"}' >>"$TEAM_HOME/ledger.jsonl"
-  [[ -z ${3:-} ]] || jq -cn --arg t "$1" --arg ts "$(date -u -d "$3 hours ago" +%FT%TZ)" '{ts: $ts, task: $t, event: "walk-note"}' >>"$TEAM_HOME/ledger.jsonl"
+  [[ -z ${3:-} ]] || jq -cn --arg t "$1" --arg ts "$(date -u -d "$3 hours ago" +%FT%TZ)" '{ts: $ts, task: $t, event: "walk-message"}' >>"$TEAM_HOME/ledger.jsonl"
 }
 
 @test "plan: a task's walk keeps its stack out of step 2 and stows it after every other task" {
@@ -2654,7 +2654,7 @@ plan_walk() {
   plan_level 60 minor
   assert_equal "$(plan_steps | tail -n 2)" "[\"stop\",\"T3\",\"conventioner-3\",\"$HOME/wt/T3\",3]
 [\"stow\",\"T3\",4]"
-  jq -cn --arg ts "$(date -u -d '1 hour ago' +%FT%TZ)" '{ts: $ts, task: "T3", event: "walk-note"}' >>"$TEAM_HOME/ledger.jsonl"
+  jq -cn --arg ts "$(date -u -d '1 hour ago' +%FT%TZ)" '{ts: $ts, task: "T3", event: "walk-message"}' >>"$TEAM_HOME/ledger.jsonl"
   assert_equal "$(plan_steps | tail -n 1)" '["stow","T2",5]'
 }
 

@@ -8,9 +8,9 @@ load helpers/common
 setup() {
   sandbox
   cat >"$TEAM_HOME/ledger.jsonl" <<'LEDGER'
-{"ts":"2026-10-01T10:00:00Z","task":"T7","event":"thread","discord_thread":"1111"}
-{"ts":"2026-10-01T10:00:01Z","task":"T17","event":"thread","discord_thread":"9999"}
-{"ts":"2026-10-01T10:00:02Z","task":"T7","event":"thread","discord_thread":"2222"}
+{"ts":"2026-10-01T10:00:00Z","task":"T7","event":"conversation","conversation":"1111"}
+{"ts":"2026-10-01T10:00:01Z","task":"T17","event":"conversation","conversation":"9999"}
+{"ts":"2026-10-01T10:00:02Z","task":"T7","event":"conversation","conversation":"2222"}
 LEDGER
   echo "Which of the two sign-in limits stays?" >"$BATS_TEST_TMPDIR/q.md"
   # The registry and the content scanner's values files, so a post gets past the scan.
@@ -69,8 +69,8 @@ TOML
   cat >>"$TEAM_HOME/ledger.jsonl" <<LEDGER
 {"ts":"2026-10-01T10:00:00Z","task":"T7","event":"opened","project":"shop","branch":"feat/x","base":"main","base_sha":"abc1234","worktree":"$BATS_TEST_TMPDIR/wt"}
 {"ts":"2026-10-01T10:00:00Z","task":"T17","event":"opened","project":"shop","branch":"feat/y","base":"main","base_sha":"abc1234","worktree":"$BATS_TEST_TMPDIR/wt17"}
-{"ts":"2026-10-01T10:00:03Z","task":"T7","event":"interview-thread","discord_thread":"5555"}
-{"ts":"2026-10-01T10:00:04Z","task":"T17","event":"interview-thread","discord_thread":"6666"}
+{"ts":"2026-10-01T10:00:03Z","task":"T7","event":"interview-conversation","conversation":"5555"}
+{"ts":"2026-10-01T10:00:04Z","task":"T17","event":"interview-conversation","conversation":"6666"}
 LEDGER
   echo "Tile 1 is the bar as it is, tile 2 the new one." >"$IMAGES/q.md"
   scan_values_empty
@@ -113,7 +113,7 @@ logged() {
 # A ledger line for an image message <id> of <task> in <thread>: image_line <task> <thread> <id>
 image_line() {
   jq -cn --arg task "$1" --arg thread "$2" --arg id "$3" \
-    '{ts: "2026-10-01T10:00:05Z", task: $task, event: "image-posted", thread: "interview", discord_thread: $thread, discord_message: $id, file: "one.png"}' \
+    '{ts: "2026-10-01T10:00:05Z", task: $task, event: "attachment-posted", conversation_kind: "interview", conversation: $thread, message: $id, file: "one.png"}' \
     >>"$TEAM_HOME/ledger.jsonl"
 }
 
@@ -193,8 +193,8 @@ run_of() {
   assert_equal "$output" "team-post: T7 has no interview thread in the ledger; team-thread T7 --interview opens one"
   assert_equal "$(stub_calls curl)" ""
 
-  echo '{"ts":"2026-10-01T10:00:03Z","task":"T7","event":"interview-thread","discord_thread":"5555"}' >>"$TEAM_HOME/ledger.jsonl"
-  echo '{"ts":"2026-10-01T10:00:04Z","task":"T17","event":"interview-thread","discord_thread":"6666"}' >>"$TEAM_HOME/ledger.jsonl"
+  echo '{"ts":"2026-10-01T10:00:03Z","task":"T7","event":"interview-conversation","conversation":"5555"}' >>"$TEAM_HOME/ledger.jsonl"
+  echo '{"ts":"2026-10-01T10:00:04Z","task":"T17","event":"interview-conversation","conversation":"6666"}' >>"$TEAM_HOME/ledger.jsonl"
   run_bin -0 team-post T7 --thread interview --file "$BATS_TEST_TMPDIR/q.md"
   assert_equal "$output" "1564000000000000001"
   run_bin -0 team-post T7 --file "$BATS_TEST_TMPDIR/q.md"
@@ -472,7 +472,7 @@ EOF
   run_bin -0 team-post T7 --file "$BATS_TEST_TMPDIR/q.md"
   assert_equal "$(stub_calls curl | jq -c 'index("-D") as $i | del(.[$i + 1])')" \
     '["-fsS","-H","@-","-X","POST","-H","Content-Type: application/json","--max-time","20","-D","-d","{\"content\":\"Which of the two sign-in limits stays?\",\"allowed_mentions\":{\"parse\":[\"users\"]}}","https://discord.com/api/v10/channels/2222/messages"]'
-  assert_equal "$(logged image-posted)" ""
+  assert_equal "$(logged attachment-posted)" ""
 }
 
 @test "only the file's base name reaches Discord, whatever the path or the name holds" {
@@ -587,7 +587,7 @@ EOF
   as_planner -1 team-post T7 --thread interview --file "$q" --attach "$IMAGES/none.png"
   assert_equal "$output" "team-post: no image to attach: $IMAGES/none.png"
   assert_equal "$(stub_calls curl)" ""
-  assert_equal "$(logged image-posted)" ""
+  assert_equal "$(logged attachment-posted)" ""
 }
 
 @test "a worker may attach a PNG, JPEG, WebP or GIF from its task directory, each sent as its type" {
@@ -665,16 +665,16 @@ EOF
     files+=(--attach "$IMAGES/$i.png")
   done
   as_planner -0 team-post T7 --thread interview --file "$IMAGES/q.md" "${files[@]}"
-  assert_equal "$(logged image-posted | jq -c 'select(.file == "1.png" or .file == "11.png")')" \
-    '{"task":"T7","event":"image-posted","thread":"interview","discord_thread":"5555","discord_message":"1564000000000000001","file":"1.png"}
-{"task":"T7","event":"image-posted","thread":"interview","discord_thread":"5555","discord_message":"1564000000000000002","file":"11.png"}'
-  assert_equal "$(logged image-posted | wc -l)" 11
-  assert_equal "$(jq -r 'select(.event == "image-posted") | .ts' "$TEAM_HOME/ledger.jsonl" | grep -cE '^[0-9-]+T[0-9:]+Z$')" 11
+  assert_equal "$(logged attachment-posted | jq -c 'select(.file == "1.png" or .file == "11.png")')" \
+    '{"task":"T7","event":"attachment-posted","conversation_kind":"interview","conversation":{"door":"discord","id":"5555"},"message":{"door":"discord","id":"1564000000000000001"},"file":"1.png"}
+{"task":"T7","event":"attachment-posted","conversation_kind":"interview","conversation":{"door":"discord","id":"5555"},"message":{"door":"discord","id":"1564000000000000002"},"file":"11.png"}'
+  assert_equal "$(logged attachment-posted | wc -l)" 11
+  assert_equal "$(jq -r 'select(.event == "attachment-posted") | .ts' "$TEAM_HOME/ledger.jsonl" | grep -cE '^[0-9-]+T[0-9:]+Z$')" 11
   run_bin -0 team-log --check
 
   # A post with no image logs nothing.
   as_planner -0 team-post T7 --thread interview --file "$IMAGES/q.md"
-  assert_equal "$(logged image-posted | wc -l)" 11
+  assert_equal "$(logged attachment-posted | wc -l)" 11
 }
 
 @test "--attach on the task's thread posts there with the image, the coordinator's alone, and logs image-posted with thread task" {
@@ -686,14 +686,14 @@ EOF
   assert_equal "$(forms)" "$(jq -cn --arg d "$IMAGES" '[
     "payload_json={\"content\":\"Which of the two sign-in limits stays?\",\"allowed_mentions\":{\"parse\":[\"users\"]}}",
     "files[0]=@\"\($d)/tickets.png\";filename=\"tickets.png\";type=image/png"]')"
-  assert_equal "$(logged image-posted)" \
-    '{"task":"T7","event":"image-posted","thread":"task","discord_thread":"2222","discord_message":"1564000000000000001","file":"tickets.png"}'
+  assert_equal "$(logged attachment-posted)" \
+    '{"task":"T7","event":"attachment-posted","conversation_kind":"task","conversation":{"door":"discord","id":"2222"},"message":{"door":"discord","id":"1564000000000000001"},"file":"tickets.png"}'
   run_bin -0 team-log --check
 
   # --thread task is the same thread, by name.
   run_bin -0 team-post T7 --thread task --file "$BATS_TEST_TMPDIR/q.md" --attach "$IMAGES/tickets.png"
   assert_equal "$(channels | tail -n 1)" "2222"
-  assert_equal "$(logged image-posted | jq -r .thread | paste -sd ' ')" "task task"
+  assert_equal "$(logged attachment-posted | jq -r .conversation_kind | paste -sd ' ')" "task task"
 
   # A worker's attachment goes only to its own interview thread, never the task's thread.
   : >"$STUB_CALLS/curl.log"
@@ -703,7 +703,7 @@ EOF
     assert_equal "$output" "team-post: a $role session posts to Discord: that is the coordinator's; send it your message"
   done
   assert_equal "$(stub_calls curl)" ""
-  assert_equal "$(logged image-posted | wc -l)" 2
+  assert_equal "$(logged attachment-posted | wc -l)" 2
 }
 
 @test "--retract takes back only an image of the interview thread, never one of the task's thread" {
@@ -717,7 +717,7 @@ EOF
     assert_equal "$output" "team-post: the ledger records no image post 1564000000000000001 in T7's interview thread, so nothing was retracted"
   done
   assert_equal "$(stub_calls curl)" ""
-  assert_equal "$(logged image-retracted)" ""
+  assert_equal "$(logged attachment-retracted)" ""
 }
 
 @test "a failed message logs only what was sent, says so, and sends nothing after it" {
@@ -739,8 +739,8 @@ EOF
   assert_equal "$output" "1564000000000000001"
   assert_equal "$stderr" "team-post: Discord refused the post: curl: (22) The requested URL returned error: 413; 1 of 3 parts was posted, its id above"
   assert_equal "$(stub_calls curl | wc -l)" 2
-  assert_equal "$(logged image-posted | jq -r .discord_message | sort -u)" 1564000000000000001
-  assert_equal "$(logged image-posted | wc -l)" 10
+  assert_equal "$(logged attachment-posted | jq -r .message.id | sort -u)" 1564000000000000001
+  assert_equal "$(logged attachment-posted | wc -l)" 10
 }
 
 @test "--retract deletes a post the ledger records for the task as carrying images, once, and logs it" {
@@ -757,10 +757,10 @@ EOF
     "GET https://discord.com/api/v10/users/@me
 GET https://discord.com/api/v10/channels/5555/messages/1564000000000000001
 DELETE https://discord.com/api/v10/channels/5555/messages/1564000000000000001"
-  assert_equal "$(logged image-retracted)" \
-    '{"task":"T7","event":"image-retracted","thread":"interview","discord_thread":"5555","discord_message":"1564000000000000001"}'
+  assert_equal "$(logged attachment-retracted)" \
+    '{"task":"T7","event":"attachment-retracted","conversation_kind":"interview","conversation":{"door":"discord","id":"5555"},"message":{"door":"discord","id":"1564000000000000001"}}'
   # The record of what left stays.
-  assert_equal "$(logged image-posted | wc -l)" 1
+  assert_equal "$(logged attachment-posted | wc -l)" 1
   run_bin -0 team-log --check
 
   : >"$STUB_CALLS/curl.log"
@@ -787,7 +787,7 @@ EOF
     assert_equal "$output" "team-post: Discord does not show message 900 in T7's interview thread as the bot's own with images, so nothing was retracted"
     assert_equal "$(stub_calls curl | jq -r 'select(index("DELETE"))')" ""
   done
-  assert_equal "$(logged image-retracted)" ""
+  assert_equal "$(logged attachment-retracted)" ""
 }
 
 @test "--retract goes to the thread that holds the post, not the task's latest" {
@@ -815,7 +815,7 @@ https://discord.com/api/v10/channels/4444/messages/900"
   AGENT_TEAM_ROLE=builder AGENT_TEAM_TASK=T17 run_bin -1 team-post T17 --thread interview --retract 900
   assert_equal "$output" "team-post: a builder session posts to Discord: that is the coordinator's; send it your message"
   assert_equal "$(stub_calls curl)" ""
-  assert_equal "$(logged image-retracted)" ""
+  assert_equal "$(logged attachment-retracted)" ""
 }
 
 @test "a refused or rate-limited --retract logs nothing and can be run again" {
@@ -828,7 +828,7 @@ exit 22
 EOF
   run_bin -75 --separate-stderr team-post T7 --thread interview --retract 900
   assert_equal "$stderr" "team-post: Discord is rate-limiting the bot (429): try again in 3 s; nothing was retracted"
-  assert_equal "$(logged image-retracted)" ""
+  assert_equal "$(logged attachment-retracted)" ""
 
   stub_script curl <<'EOF'
 dump=$(jq -r 'index("-D") as $i | .[$i + 1]' <<<"$(jq -cn '$ARGS.positional' --args -- "$@")")
@@ -838,7 +838,7 @@ exit 22
 EOF
   run_bin -1 team-post T7 --thread interview --retract 900
   assert_equal "$output" "team-post: Discord refused the retract: curl: (22) The requested URL returned error: 403; nothing was retracted"
-  assert_equal "$(logged image-retracted)" ""
+  assert_equal "$(logged attachment-retracted)" ""
 
   discord_posts
   run_bin -0 team-post T7 --thread interview --retract 900
@@ -857,7 +857,7 @@ EOF
   as_planner -1 team-post T7 --thread interview --retract 900
   assert_equal "$output" "$refusal"
   assert_equal "$(stub_calls curl)" ""
-  assert_equal "$(logged image-retracted)" ""
+  assert_equal "$(logged attachment-retracted)" ""
 }
 
 @test "--help prints the header" {

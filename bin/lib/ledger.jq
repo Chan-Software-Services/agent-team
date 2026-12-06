@@ -8,6 +8,7 @@
 import "lifecycle" as $lifecycle;
 import "repo-moves" as $moves;
 import "stall-limits" as $stalls;
+include "upcast";
 
 # The repositories that moved owner, bin/lib/repo-moves.json, imported as data: each {from, to,
 # on}, from an owner/name compared in any case, as GitHub compares them, to spelled as GitHub
@@ -50,6 +51,11 @@ def canonical_text:
 # PR. The ledger itself keeps each line as written.
 def canonical_event: if type == "object" and (.url | type) == "string" then .url |= canonical_url else . end;
 
+# A door reference's id, the digits of {door, id} as wire_upcast (bin/lib/upcast.jq) makes every
+# older line's, or the value as written when it is no reference (null, or an old line's malformed
+# one): .message | door_id.
+def door_id: if type == "object" then .id else . end;
+
 # The task of the team's own lines (ledger-accepted), the one task that is not T<n>: the lifecycle
 # neither checks nor folds its lines, and every reader that lists tasks skips it.
 def team_task: "team";
@@ -73,9 +79,9 @@ def field_types($kind): $kind.required + ($kind.optional // {}) + {note: "string
 # starts with [ or { is JSON; any other list is a comma list, each item trimmed, none the empty
 # list, and any other object key:value pairs separated by commas, each trimmed, a value a number
 # when it reads as one. A list of whole numbers holds each item that is a whole number written as
-# a string as the number. A choice, a string, an id or digits, any discord_* field, and a whole number of
-# 16 digits or more (which a JSON number cannot hold exactly) are kept as written; anything else is
-# JSON when it parses as JSON, else a string.
+# a string as the number. A choice, a string, an id or digits, a door reference (message, channel,
+# conversation) on any kind, and a whole number of 16 digits or more (which a JSON number cannot
+# hold exactly) are kept as written; anything else is JSON when it parses as JSON, else a string.
 def typed_value($name; $want):
   def trimmed: sub("^\\s+"; "") | sub("\\s+$"; "");
   def items:
@@ -97,7 +103,7 @@ def typed_value($name; $want):
             else {value: ($parsed | map({key, value: (.value | if test("^-?[0-9]+(\\.[0-9]+)?$") then tonumber else . end)}) | from_entries)}
             end
         end
-    elif ($want | type) == "array" or ($want | IN("string", "id", "digits")) or ($name | startswith("discord_"))
+    elif ($want | type) == "array" or ($want | IN("string", "id", "digits")) or ($name | IN("message", "channel", "conversation"))
       or test("^-?[0-9]{16,}$") then {value: .}
     else {value: ((try fromjson catch null) | if . == null or (type == "number" and isnan) then $raw else . end)}
     end
@@ -392,6 +398,7 @@ def ends_launch($launch):
     or ((.event == "ticket-done" or .event == "pr") and $launch.role == "builder")
   end;
 
+
 # The state before a task's first event. The state's fields, which later readers add to rather
 # than fold again:
 #   status  unknown (no event), legacy (events but no opened), open, closed.
@@ -403,8 +410,8 @@ def ends_launch($launch):
 #   approval null before a plan-approved, then approved, or withdrawn after a
 #           plan-approval-withdrawn until the next plan-approved: while it is withdrawn nothing
 #           moves the phase to building.
-#   withdrawal the plan-approval-withdrawn's {ts, discord_message} while approval is
-#           withdrawn, else null.
+#   withdrawal the plan-approval-withdrawn's {ts, message (its message's door reference)} while
+#           approval is withdrawn, else null.
 #   prs     the task's PRs, one per repo, in the order of their latest pr events, as {url, repo,
 #           head, number, merged, verdict}: a later pr in the repo replaces its PR (keeping merged
 #           for the same url), a history-rewritten moves heads (from its old_head, or every PR's
@@ -503,14 +510,14 @@ def lifecycle_launch_ends($e):
     else .kind != "held" end;
 
 # Whether the resumed $e ends a park of the state: an id naming it ends a typed park whose cause's
-# resume is id, or daniel with $e's discord_message, Daniel's word, and an old one whatever its
+# resume is id, or daniel with $e's message, Daniel's word, and an old one whatever its
 # cause, as team-answer ends an old ask's wait; all true ends one whose cause (legacy_cause's on an
 # old line) takes all; an old line with none of id, all and brief ends every old park, and a
 # brief alone ends none.
 def lifecycle_resume_ends($e):
   lifecycle_rules as $rules
   | ($e.id != null and .id == $e.id
-     and ((.typed | not) or $rules.resume == "id" or ($rules.resume == "daniel" and $e.discord_message != null)))
+     and ((.typed | not) or $rules.resume == "id" or ($rules.resume == "daniel" and $e.message != null)))
     or ($e.all == true and $rules.all == true)
     or ($e.id == null and $e.all == null and $e.brief == null and (.typed | not));
 
@@ -554,7 +561,7 @@ def lifecycle_step($e):
         .approval = "approved" | .withdrawal = null
         | if .phase == "planning" then lifecycle_move("building"; $e.ts) else . end
       elif $effect == "withdraw" then
-        .approval = "withdrawn" | .withdrawal = {ts: $e.ts, discord_message: $e.discord_message}
+        .approval = "withdrawn" | .withdrawal = {ts: $e.ts, message: $e.message}
         | if .phase == "building" then lifecycle_move("planning"; $e.ts) else . end
       elif $effect == "launch" then
         ($e.past_ask // []) as $past
@@ -660,14 +667,14 @@ def lifecycle_launch_refusal($task; $role; $past; $hint; $ticket):
     (if $role == "ops" then empty
      else
        ([.parks[] | select(.cause == "daniel-hold")] | last // empty
-        | "\($task) is on Daniel's hold since \(.since) (\(.id)): \(.reason); only Daniel's word lifts it: team-log \($task) resumed id=\(.id) discord_message=<their message id>"),
+        | "\($task) is on Daniel's hold since \(.since) (\(.id)): \(.reason); only Daniel's word lifts it: team-log \($task) resumed id=\(.id) message=<their message id>"),
        (.asks[] | select((.passed | not) and (IN(.id; $past[]) | not)
           and (.tickets == null or ($ticket != null and IN($ticket; .tickets[]))))
         | "\($task) has an unanswered ask, \(.id), since \(.ts)" + (if $hint then "; launch past it with --past-ask \(.id)" else "" end)),
        (.asks as $asks | $past[] | select(IN($asks[].id) | not) | "--past-ask \(.) names no unanswered ask of \($task)")
      end),
     (if IN($role; "builder", "reviewer") and .approval == "withdrawn" then
-       "\($task)'s plan approval was withdrawn at \(.withdrawal.ts) in Discord message \(.withdrawal.discord_message), so it takes no \($role) until Daniel approves the plan again (plan-approved by=Daniel)"
+       "\($task)'s plan approval was withdrawn at \(.withdrawal.ts) in Discord message \(.withdrawal.message | door_id), so it takes no \($role) until Daniel approves the plan again (plan-approved by=Daniel)"
      elif IN($role; "builder", "reviewer") and .path == "feature" and .phase == "planning" then
        "\($task) is a feature task with no approved plan (no plan-approved), so it takes no \($role) yet"
      else empty end)
@@ -687,13 +694,14 @@ def launch_refusal($task; $role; $past): launch_refusal($task; $role; $past; fal
 # that status takes in the table's order; opened already), else a phase it does not take, a park
 # (a kind of effect park) with no cause, naming the causes the table gives its kind, a held while
 # Daniel's hold (a park of cause daniel-hold) stands, and a resumed whose id names no standing
-# park, an ask's wait, or Daniel's hold with no discord_message: every resumed id= the fold would
+# park, an ask's wait, or Daniel's hold with no message: every resumed id= the fold would
 # not end; a launch lifecycle_launch_refusal refuses, by its role and past_ask, so the guard and
 # the table cannot disagree; and a stowing while one stands, or a stowed or stow-failed with no
 # stowing standing. A kind the table does not list takes default. A line of the team_task is no
 # task's: nothing.
 def lifecycle_problems($e):
-  lifecycle_table as $t
+  ($e | wire_upcast) as $e
+  | lifecycle_table as $t
   | ($t.kinds[$e.event] // {}) as $row
   | ($row.status // $t.default.status) as $statuses
   | ($row.phases // $t.default.phases) as $phases
@@ -717,7 +725,7 @@ def lifecycle_problems($e):
          elif $park | lifecycle_ask_wait then
            "\($e.id) is the wait on ask \($park.ask), which ends when the ask is answered (team-answer), not with a resumed"
          elif ($park | lifecycle_rules.resume == "daniel" and (lifecycle_resume_ends($e) | not)) then
-           "\($e.id) is Daniel's hold, which only a resumed with discord_message, Daniel's word, lifts"
+           "\($e.id) is Daniel's hold, which only a resumed with message, Daniel's word, lifts"
          else empty end
      else empty end),
     (if $e.event == "launch" then lifecycle_launch_refusal($e.task; $e.role // ""; $e.past_ask // []; false; $e | launch_ticket) else empty end),
@@ -745,7 +753,8 @@ def check_lifecycle:
     | (if $raw | test("^\\s*$") then null else (try ($raw | fromjson) catch null) end) as $e
     | if ($e | type) == "object" and ($e.task | type) == "string" and ($e.event | type) == "string"
          and $e.task != team_task then
-        (.tasks[$e.task] // lifecycle_start) as $state
+        ($e | wire_upcast) as $e
+        | (.tasks[$e.task] // lifecycle_start) as $state
         | [$state | lifecycle_problems($e)] as $problems
         | (if $problems == [] then . else .bad += [{line: .total, task: $e.task, event: $e.event, ts: $e.ts, problems: $problems}] end)
         | .tasks[$e.task] = ($state | lifecycle_step($e))
@@ -808,26 +817,30 @@ def pending_asks: lifecycle | lifecycle_pending_asks;
 def unsettled_asks: . as $events | [lifecycle.asks[] | {k: .i, ask: $events[.i]}];
 
 # The task's manual QC walk: {since} while it is on, since the ts of its latest walk event when
-# that says on, with its thread when that names one (interview) and the message of Daniel's it
-# reseeded on and the one port that clears when it has one, else null, as for a task with none or a
+# that says on, with thread, its conversation_kind, when that names one (interview), and reseeded,
+# the id of Daniel's message it reseeded on, and the one port that clears when it has one, else
+# null, as for a task with none or a
 # closed one, whose walk ended
 # with it. Read by team-ui --walk, capture_refusal, team-post, task_state and walk_last_note.
 def qc_walk:
   if task_status == "closed" then null
   else map(select(.event == "walk")) | last
-    | if .state == "on" then {since: .ts} + (if .thread then {thread} else {} end) + (if .reseeded then {reseeded, reseeded_port} else {} end) else null end end;
+    | if .state == "on" then
+        {since: .ts} + (if .conversation_kind then {thread: .conversation_kind} else {} end)
+        + (if .reseeded then {reseeded: (.reseeded | door_id), reseeded_port} else {} end)
+      else null end end;
 
 # How long a walk counts with no message from Daniel, in seconds: a person clicking in Chrome makes
 # no session busy, so this is all that tells a walk under way from one left on.
 def walk_hold_seconds: 14400;
 
 # Over a task's events: when Daniel last spoke on the walk that is on, the latest of its start and
-# its walk-note events, or null with no walk on. A message that reached neither team-thread wait nor
+# its walk-message events, or null with no walk on. A message that reached neither team-thread wait nor
 # team-ui --note-file is not among them.
 def walk_last_note:
   qc_walk as $walk
   | if $walk == null then null
-    else [$walk.since, (.[] | select(.event == "walk-note") | .ts)] | max end;
+    else [$walk.since, (.[] | select(.event == "walk-message") | .ts)] | max end;
 
 # Over a task's events: whether a walk is on and still counts at the time <now> (seconds), keeping
 # its stack up and its task last to stow. Read by team-stack sweep and plan_tasks.
@@ -853,16 +866,17 @@ def latest_index($kind): [to_entries[] | select(.value.event == $kind) | .key] |
 # its latest opened's path is topic. Over a task's events as an array.
 def is_topic: (map(select(.event == "opened")) | last | .path) == "topic";
 
-# The task's interview under way: {since, thread}, the ts and discord_thread of its latest
-# interview-thread, while the task is not closed and no planner's done and no plan-approved is
-# logged after it, else null, whatever the task's phase; a topic's holds from its interview-thread
+# The task's interview under way: {since, thread}, the ts and conversation id of its latest
+# interview-conversation, while the task is not closed and no planner's done and no plan-approved
+# is logged after it, else null, whatever the task's phase; a topic's holds from its
+# interview-conversation
 # to its close, whatever is logged between, since its session logs no planner's done. Read by
 # task_state and interview_under_way.
 def qc_interview:
-  latest_index("interview-thread") as $i
+  latest_index("interview-conversation") as $i
   | if task_status != "closed" and $i >= 0 and (is_topic
       or all(.[$i + 1:][]; ((.event == "done" and .role == "planner") or .event == "plan-approved") | not))
-    then .[$i] | {since: .ts, thread: (.discord_thread | tostring)} else null end;
+    then .[$i] | {since: .ts, thread: (.conversation | door_id | tostring)} else null end;
 
 # The index of the task's latest stowed, or -1 when it has none.
 def latest_stowed: latest_index("stowed");
@@ -1002,12 +1016,12 @@ def live_session($session; $sessions):
 # a park (held, blocked, waiting, paused) and does not name the builder's session, and one that
 # ends parks (resumed, which carries no session) with no brief, after such an opening. A review,
 # an ask, an answer, a resumed naming a brief or a later builder's launch is the task asking for
-# work again; a denied (the worker went past the denial) and a walk-note (Daniel spoke, the worker
+# work again; a denied (the worker went past the denial) and a walk-message (Daniel spoke, the worker
 # did not) are neither, and are read as if not there.
 def delivered($launch):
   def effect: lifecycle_table.kinds[.event // ""].effect // null;
   $launch.role == "builder" and ($launch.ticket | type) != "string"
-  and (map(select(.event | IN("denied", "walk-note") | not)) | (map(.event == "pr") | rindex(true)) as $pr
+  and (map(select(.event | IN("denied", "walk-message") | not)) | (map(.event == "pr") | rindex(true)) as $pr
     | $pr != null
       and (.[$pr + 1:] as $after
         | all(range($after | length); . as $k | $after[$k]
@@ -1145,19 +1159,21 @@ def live_session_ids($sessions):
 def latest_asked($id): [.[] | select(.event == "asked" and .id == $id)] | last;
 
 # The task's plan approval, from its latest plan-approved or plan-approval-withdrawn, or null when
-# it has neither, as {state, by, ask, discord_message, plan, scope, parallel, ts, legacy}: state
+# it has neither, as {state, by, ask, message, plan, scope, parallel, ts, legacy}: state
 # approved or withdrawn; by, ask, plan, scope and parallel (the phases' caps) the approval's (null
-# on a withdrawal, and parallel null when it names none), discord_message and ts the latest event's; legacy true for an approval logged before T276, with no plan, which is
+# on a withdrawal, and parallel null when it names none), message (its message's door reference) and ts
+# the latest event's; legacy true for an approval logged before T276, with no plan, which is
 # read as the coordinator's whatever its by says, so no old line is Daniel's read-back word.
 def plan_approval:
   [.[] | select(.event == "plan-approved" or .event == "plan-approval-withdrawn")] | last
   | if . == null then null
     elif .event == "plan-approval-withdrawn" then
-      {state: "withdrawn", by: null, ask: null, discord_message, plan: null, scope: null, parallel: null, ts, legacy: false}
+      {state: "withdrawn", by: null, ask: null, message, plan: null, scope: null, parallel: null, ts,
+       legacy: false}
     else
       (.plan == null) as $legacy
       | {state: "approved", by: (if $legacy then "coordinator" else .by end), ask: (.ask // null),
-         discord_message: (.discord_message // null), plan: (.plan // null), scope: (.scope // null),
+         message: (.message // null), plan: (.plan // null), scope: (.scope // null),
          parallel: (.parallel // null), ts, legacy: $legacy} end;
 
 # Whether a merge-default-withdrawn or merge-default-restored covers the PRs of task $task in
@@ -1215,14 +1231,14 @@ def default_withdrawals($projects):
   | unique_by(.i) | map(del(.i));
 
 # The ledger's merge-default-withdrawn and merge-default-restored events, over every ledger event
-# as an array, in ledger order, each giving back with thread, the latest thread of the task it was
-# logged under (a string, or null), where its message may be read back: merge_authority's
+# as an array, in ledger order, each giving back with thread, the id of the latest conversation of
+# the task it was logged under (a string, or null), where its message may be read back: merge_authority's
 # $withdrawals.
 def default_events:
   . as $all
   | [$all[] | select(.event == "merge-default-withdrawn" or .event == "merge-default-restored")
      | if .event == "merge-default-restored" then
-         .task as $t | .thread = ([$all[] | select(.task == $t and .event == "thread") | .discord_thread | tostring] | last)
+         .task as $t | .thread = ([$all[] | select(.task == $t and .event == "conversation") | .conversation | door_id | tostring] | last)
        else . end];
 
 # Whether the repo, <owner>/<name>, is one of $listed, the list's repositories each at the end of
@@ -1668,7 +1684,7 @@ def unattended_review_reasons($head):
 # legacy, plan and scope, branch (task_branch), restored (that latest event when it is a giving
 # back, whose message team-merge reads back, else null), withdrawn (that latest event when it is a
 # withdrawal, else null), and for Daniel's approval its ask,
-# discord_message and asked (the latest asked of that id before the approval, or null).
+# message and asked (the latest asked of that id before the approval, or null).
 # A word holds on the ledger when it applies with no reason; team-merge checks what the ledger
 # cannot show (Discord, git, the plan's files and GitHub's) before it merges on one.
 def merge_authority($url; $head; $project; $own; $withdrawals):
@@ -1691,7 +1707,7 @@ def merge_authority($url; $head; $project; $own; $withdrawals):
   | {word: "default", applies: ($plan.state == "approved"),
      reasons: (if $plan == null then ["\($task) has no approved plan: no plan-approved is logged"]
                elif $plan.state == "withdrawn" then
-                 ["\($task)'s plan approval was withdrawn at \($plan.ts) in Discord message \($plan.discord_message): approve the plan again"]
+                 ["\($task)'s plan approval was withdrawn at \($plan.ts) in Discord message \($plan.message | door_id): approve the plan again"]
                elif ($own | own_bar_own) and $own.app == null then
                  ["the team's own project merges unattended only behind the reviewer App's check, which is not set up"]
                else [(select($own | own_bar_own) | "the team's own project merges unattended only on a plan Daniel approved, and "
@@ -1699,7 +1715,7 @@ def merge_authority($url; $head; $project; $own; $withdrawals):
                          elif $plan.by != "Daniel" then "the coordinator approved \($task)'s at \($plan.ts): ask Daniel to approve it"
                          else empty end),
                      ($cover | select(.event == "merge-default-withdrawn")
-                       | "the default word was withdrawn for \(default_scope_text) at \(.ts) in Discord message \(.discord_message), and not given back since"),
+                       | "the default word was withdrawn for \(default_scope_text) at \(.ts) in Discord message \(.message | door_id), and not given back since"),
                      (task_branch($project) | select(. == null)
                        | "\($task) logged no branch for \($project): no opened, worktree-added or branch-renamed event of it"),
                      unattended_review_reasons($head)] end),
@@ -1709,14 +1725,14 @@ def merge_authority($url; $head; $project; $own; $withdrawals):
                    restored: (if $cover.event == "merge-default-restored" then $cover else null end),
                    withdrawn: (if $cover.event == "merge-default-withdrawn" then $cover else null end)}
                + if $plan.by == "Daniel" then
-                   {ask: $plan.ask, discord_message: $plan.discord_message, asked: ($events[:$at] | latest_asked($plan.ask))}
+                   {ask: $plan.ask, message: $plan.message, asked: ($events[:$at] | latest_asked($plan.ask))}
                  else {} end end)} as $default
   | [$per_head, $default] | map(.holds = (.applies and .reasons == []))
   | {words: ., word: (first(.[] | select(.holds) | .word) // null)};
 
 # Whether the task's events hold an answered of ask $id read from Discord message $message.
 def answered_from($id; $message):
-  any(.[]; .event == "answered" and .id == $id and (.discord_message | tostring) == $message);
+  any(.[]; .event == "answered" and .id == $id and (.message | door_id | tostring) == $message);
 
 # A list of strings as text, its last two joined by "and" and the rest by commas: "1, 2 and 4".
 def and_text: if length < 2 then join("") else (.[:-1] | join(", ")) + " and " + .[-1] end;
@@ -1753,7 +1769,7 @@ def task_state($sessions; $home):
   | lifecycle as $state
   | {schema: "team-state/1", task: .[0].task, title: $opened.title, project: $opened.project,
      path: $opened.path, phase: ($state | lifecycle_phase), worktrees: worktree_list,
-     thread: (map(select(.event == "thread") | .discord_thread) | last),
+     thread: (map(select(.event == "conversation") | .conversation | door_id) | last),
      workers: $workers, last_event: last, pending_asks: ($state | lifecycle_pending_asks),
      waiting: ($state | lifecycle_waiting), parks: ($state | lifecycle_parks), stowing: ($state | lifecycle_stowing), walk: qc_walk,
      interview: qc_interview, rehome_failures: rehome_failures, checks_wait: checks_wait, pr: null,
@@ -2168,13 +2184,13 @@ def waiting_on:
 # ticket worktree whose ticket has a ticket-done since the worktree's latest worktree-added,
 # worktree-moved or rehomed of that ticket and is not built (built_tickets: its worktree is kept
 # until it is on the task branch), with no stowed after that ticket-done and no park of its ticket
-# standing. A denied is no report (the worker went past the denial), nor is a walk-note
+# standing. A denied is no report (the worker went past the denial), nor is a walk-message
 # (Daniel spoke, the worker did not), so these findings read the events without them.
 # dialog_findings reads it for a parked task or one due a merge too, over its sessions with a
 # dialog open alone.
 def task_findings($sessions; $activity):
   .[0].task as $task
-  | map(select(.event | IN("denied", "walk-note") | not))
+  | map(select(.event | IN("denied", "walk-message") | not))
   | . as $events
   | length as $count
   | ([lifecycle.parks[] | select(.passed | not) | .ticket | strings] | unique) as $parked_tickets
@@ -2268,11 +2284,12 @@ def dialog_findings($sessions):
 # The following defs read the whole ledger.
 
 # Every ledger event of a task T<n>, read as raw lines (jq -nR), as one array in ledger order, each
-# with its url canonical (canonical_event); lines that are not JSON objects with such a task,
-# the team_task's among them, are skipped.
+# with its url canonical (canonical_event), then in version 2's names (wire_upcast,
+# bin/lib/upcast.jq); lines that are not JSON objects with such a task, the team_task's among
+# them, are skipped.
 def ledger_events:
   [inputs | fromjson? | select(type == "object" and (.task | type) == "string" and (.task | test("^T[1-9][0-9]*$")))
-    | canonical_event];
+    | canonical_event | wire_upcast];
 
 # Ledger events as an object of each task's events, keyed by task id.
 def by_task: group_by(.task) | map({key: .[0].task, value: .}) | from_entries;
@@ -2360,13 +2377,13 @@ def retro_status:
   . as $events
   | retros as $retros
   | ($events | map(select(.event == "retro-schedule")) | last
-     | if . != null and (.every_hours | type) == "number" and .every_hours > 0 then {every_hours, since: .ts, discord_message, task}
+     | if . != null and (.every_hours | type) == "number" and .every_hours > 0 then {every_hours, since: .ts, message, task}
        else null end) as $schedule
   | (retros_ran | last) as $last
   | ([$retros[] | .task as $task | select($events | map(select(.task == $task)) | task_status == "open")] | last | .task) as $running
   | (if $schedule == null then null
      else ([$schedule.since, ($last.ts // empty)] | max | fromdate) + $schedule.every_hours * 3600 | floor | todate end) as $next
-  | {schema: "team-retro-status/1",
+  | {schema: "team-retro-status/2",
      schedule: $schedule,
      last: ($last | if . == null then null else .task as $task
        | {task: $task, opened: .ts, status: ($events | map(select(.task == $task)) | task_status)} end),
@@ -2730,7 +2747,7 @@ def snapshot_text:
    | "Checks waits to arm unless running: team-next \(.task) --ci (\(.url) at \(.head[:8]), since \(.since))" | clip(200)),
   (.resources // "Resources unreadable: \(.level.error // "team-level said nothing")" | clip(200)),
   ((.default_withdrawn // [])[]
-   | "Default merge word withdrawn for \(default_scope_text) since \(.ts) (Discord message \(.discord_message), \(.task))" | clip(120)),
+   | "Default merge word withdrawn for \(default_scope_text) since \(.ts) (Discord message \(.message | door_id), \(.task))" | clip(120)),
   (.production // {}
    | if .line | type == "string" then .line | clip(200)
      elif .error != null then "Production unreadable: \(.error)" | clip(200)
@@ -2842,7 +2859,7 @@ def blocked_on_counts:
 # What waits on Daniel, over every ledger event, each open task's in task number order: {items,
 # withdrawn}. items, each keyed as waiting_numbered reads it: the open asks ({key: "ask <task> <id>
 # <the asked's ts>", kind: "ask", task, title, id, text (its first line), thread (the task's
-# thread when it was asked), message (the question's discord_message)}), then the PRs ready to
+# conversation's id when it was asked), message (the question's message id)}), then the PRs ready to
 # merge ({key: "pr <url, its trailing slash dropped>", kind: "pr", task, title, url}), as
 # merge_ready_prs has them over $own (own_projects' {projects, listed, app}, or null),
 # then the interviews under way ({key: "interview <task> <thread>", kind: "interview", task, title,
@@ -2852,14 +2869,15 @@ def blocked_on_counts:
 # or null)}), then the asks of both lists of current items, $notes' of kind ask ({key: "note <id>",
 # kind: "note", task (T<n> or -), title: null, id (team-current's), text, where, list (coordinator
 # or assistant, the list's)}), in their order; each also with since, when it began (the asked's ts,
-# the PR's first pr event's, the latest interview-thread's, the walk's start's; null for a note,
+# the PR's first pr event's, the latest interview-conversation's, the walk's start's; null for a note,
 # which the ledger does not date), and unblocks, what its answer unblocks, {tasks, tickets, prs}:
 # while the item holds its task (an ask no launch went past, a PR ready to merge, an interview or a
 # walk under way), tasks is 1 for it and 1 for each other open task blocked on it
 # (blocked_on_counts) and tickets its ready tickets, $tickets' count for it ({"T<n>": n}, 0 when it
 # has none), else both are 0, as for a note or a topic, which hold no task; prs is 1 for a PR ready to merge
 # and for an ask whose text names one of its task's PRs not merged, else 0. withdrawn: the
-# withdrawals of the default merge word that stand (default_withdrawals), in ledger order; owed: the
+# withdrawals of the default merge word that stand (default_withdrawals), in ledger order, each
+# {task, scope, ts, message, channel}, the door references of its message and channel; owed: the
 # replies owed to Daniel, $notes' of kind owe, as {task, text, where, list}. $notes is both lists'
 # ask and owe lines as team-inbox reads them (current_item), [{kind, task, text, where, id, list}],
 # list coordinator when it is missing.
@@ -2881,8 +2899,8 @@ def inbox_items($own; $notes; $tickets):
         | (.ask.text | tostring) as $text
         | {key: "ask \($t.task) \(.ask.id) \(.ask.ts)", kind: "ask", task: $t.task, title: $t.title, id: .ask.id,
            text: ($text | split("\n")[0]),
-           thread: ([$events[:.k][] | select(.event == "thread") | .discord_thread | strings] | last),
-           message: (.ask.discord_message | if . == null then null else tostring end),
+           thread: ([$events[:.k][] | select(.event == "conversation") | .conversation | door_id | strings] | last),
+           message: (.ask.message | door_id | if . == null then null else tostring end),
            since: .ask.ts,
            unblocks: unblocks($t.task; $passed[.k | tostring] != true;
              if any($open_prs[]; . as $url | $text | contains($url)) then 1 else 0 end)}]
@@ -2892,21 +2910,21 @@ def inbox_items($own; $notes; $tickets):
            since: ([$events[] | select(.event == "pr" and (.url | strings | rtrimstr("/")) == $url) | .ts] | first),
            unblocks: unblocks($t.task; true; 1)}]
       + [.[] | select(.events | interview_under_way and (qc_walk.thread != "interview"))
-        | (.events | map(select(.event == "interview-thread")) | last) as $interview
-        | ($interview.discord_thread | tostring) as $thread
+        | (.events | map(select(.event == "interview-conversation")) | last) as $interview
+        | ($interview.conversation | door_id | tostring) as $thread
         | (.events | is_topic) as $topic
         | {key: "interview \(.task) \($thread)", kind: "interview", task, title, thread: $thread}
           + (if $topic then {topic: true} else {} end)
           + {since: $interview.ts, unblocks: unblocks(.task; $topic | not; 0)}]
       + [.[] | (.events | qc_walk) as $walk | select($walk != null)
-        | (if $walk.thread == "interview" then "interview-thread" else "thread" end) as $kind
+        | (if $walk.thread == "interview" then "interview-conversation" else "conversation" end) as $kind
         | {key: "walk \(.task) \($walk.since)", kind: "walk", task, title,
-           thread: (.events | map(select(.event == $kind) | .discord_thread | strings) | last), since: $walk.since,
+           thread: (.events | map(select(.event == $kind) | .conversation | door_id | strings) | last), since: $walk.since,
            unblocks: unblocks(.task; true; 0)}]
       + [$notes[] | select(.kind == "ask")
         | {key: "note \(.id)", kind: "note", task, title: null, id, text, where, list: (.list // "coordinator"),
            since: null, unblocks: {tasks: 0, tickets: 0, prs: 0}}]),
-     withdrawn: [$withdrawn[] | {task, scope, ts, discord_message, discord_channel}],
+     withdrawn: [$withdrawn[] | {task, scope, ts, message, channel}],
      owed: [$notes[] | select(.kind == "owe") | {task, text, where, list: (.list // "coordinator")}]};
 
 # The items of inbox_items, in the order given, each given its number n, from the previous
@@ -2992,8 +3010,8 @@ def waiting_text($guild):
   + if $items == [] then ["Nothing waits on you."] else [$items[].line, waiting_rank_text] end
   + [.owed[]? | "-# Owed you: \(note_text)"]
   + [.withdrawn[] | "-# Default merge word withdrawn for \(default_scope_text) since "
-      + if $guild != null then "<https://discord.com/channels/\($guild)/\(.discord_channel)/\(.discord_message)>"
-        else "message \(.discord_message) in <#\(.discord_channel)>" end]
+      + if $guild != null then "<https://discord.com/channels/\($guild)/\(.channel | door_id)/\(.message | door_id)>"
+        else "message \(.message | door_id) in <#\(.channel | door_id)>" end]
   | join("\n") + "\n";
 
 # The messages of team-inbox --post from its lines, an array: packed greedily in order, each line
@@ -3059,7 +3077,7 @@ def retro_status_text:
   (if .last == null then "" else " Last: \(.last.task), opened \(.last.opened), \(.last.status)." end) as $last
   | (if .running == null then "" else " Running \(.running)." end) as $running
   | if .schedule == null then "Retros are not scheduled." + $last + $running
-    else "Retros every \(.schedule.every_hours)h since \(.schedule.since) (Discord \(.schedule.discord_message))."
+    else "Retros every \(.schedule.every_hours)h since \(.schedule.since) (Discord \(.schedule.message | door_id))."
       + (if .last == null then " No retro yet." else $last end)
       + if .running != null then $running elif .due then " Due since \(.next)." else " Next due \(.next)." end
     end;

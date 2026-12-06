@@ -213,7 +213,7 @@ if [[ -n $opened ]]; then
   [[ $(task_status "$(task_event_array "$task")") == open ]] || { said=1; die "$task is closed: --task finishes only an open topic"; }
   opened_path=$(jq -r '.path' <<<"$opened")
   [[ $opened_path == topic ]] || { said=1; die "$task is a $opened_path task, not a topic: --task finishes only a half-open topic"; }
-  opened_message=$(jq -r '.discord_message // empty' <<<"$opened")
+  opened_message=$(jq -r '(.message | if type == "object" then .id else . end) // empty' <<<"$opened")
   [[ $opened_message == "$daniel" ]] ||
     { said=1; die "$task was opened on Daniel's message $opened_message, not $daniel: --task finishes only the topic that message opened"; }
   project=$(jq -r '.project' <<<"$opened")

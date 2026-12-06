@@ -15,7 +15,7 @@ const LIFECYCLE: &str = include_str!("../../../bin/lib/lifecycle.json");
 const RAN: &str = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"ran","id":"a1","exit":0}"#;
 const DONE: &str =
     r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"done","role":"builder","session":"s1"}"#;
-const DONE_PROBLEM: &str = "T1 is not opened (no opened event), and it takes only thread and opened before its opened, not done";
+const DONE_PROBLEM: &str = "T1 is not opened (no opened event), and it takes only conversation and opened before its opened, not done";
 
 static HOMES: AtomicUsize = AtomicUsize::new(0);
 
@@ -253,9 +253,9 @@ fn fold_prints_one_json_line_per_task() {
 #[test]
 fn a_newer_version_line_exits_75_for_every_ledger_command() {
     let home = Home::new();
-    fs::write(home.ledger(), "{\"task\":\"T1\",\"event\":\"x\",\"v\":2}\n").expect("written");
+    fs::write(home.ledger(), "{\"task\":\"T1\",\"event\":\"x\",\"v\":3}\n").expect("written");
     let words =
-        "line 1 is schema version 2, newer than this team-model's 1: build the current teamd\n";
+        "line 1 is schema version 3, newer than this team-model's 2: build the current teamd\n";
     for (arguments, stdin) in [
         (&["ledger", "check-contract"][..], ""),
         (&["ledger", "check-lifecycle"], ""),

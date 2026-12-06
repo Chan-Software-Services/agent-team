@@ -55,9 +55,9 @@
 # when it fails, which the text says as "Resources unreadable: <error>"), awaiting_resume (the open
 # tasks stowed, waiting to resume, in task number order), resources (the resources line, null when
 # level is {error}), default_withdrawn (each withdrawal of the default merge word that stands, as
-# its merge-default-withdrawn event, in ledger order), production (team-uptime status --json's
-# object, its line null with no check, or {error} with the last line team-uptime said when it
-# fails), denials (the denials line's events, each {task, ts, role, what, why}, newest first),
+# its merge-default-withdrawn event in version 2's names, as ledger_events reads it, in ledger
+# order), production (team-uptime status --json's object, its line null with no check, or {error}
+# with the last line team-uptime said when it fails), denials (the denials line's events, each {task, ts, role, what, why}, newest first),
 # sessions ({task, role, name, session, status, state, logged}, with ticket after role
 # for a ticket's builder, T<n>-builder-NN), strays (the same with
 # task_state closed, unknown or load-check instead of logged), prs ({project, repo, prs: [{number,

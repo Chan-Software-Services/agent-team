@@ -712,12 +712,12 @@ notes_clause() {
   ((${#queued[@]} > 0)) || return 0
   names=$(printf '%s\n' "${queued[@]##*/}" |
     jq -L "$TEAM_LIB" -Rnr --arg project "$pr_project" --arg task "$task" \
-      'include "queue"; include "ledger"; [inputs] | queue_notes_items($project; $task)[]') || return 1
+      'include "queue"; include "ledger"; include "upcast"; [inputs] | queue_notes_items($project; $task)[]') || return 1
   while IFS= read -r name; do [[ -z $name ]] || items+=("$TEAM_HOME/tasks/queued/$name"); done <<<"$names"
   ((${#items[@]} > 0)) || return 0
   # awk ends each file's last line, which jq -R would else join to the next file's first.
   awk '{ name = FILENAME; sub(/.*\//, "", name); print name "\t" $0 }' "${items[@]}" |
-    jq -L "$TEAM_LIB" -Rnr --arg task "$task" 'include "queue"; include "ledger";
+    jq -L "$TEAM_LIB" -Rnr --arg task "$task" 'include "queue"; include "ledger"; include "upcast";
       reduce (inputs | capture("^(?<file>[^\t]*)\t(?<line>.*)$")) as $l ({}; .[$l.file] += [$l.line])
       | [to_entries[] | select(.value | queue_front_keys | queue_from | any(.[]; . == $task))]
       | select(. != [])
@@ -1099,7 +1099,7 @@ if [[ -z $fill ]]; then
   if [[ -n $sent_back ]] && ! jq -e 'any(.pending[]; .event == "review")' <<<"$report" >/dev/null; then
     usage_error "--sent-back is taken only with a reviewer's verdict report, not a $report_kind report"
   fi
-  parsed=$(jq -L "$TEAM_LIB" -c --arg id "$report_id" --arg sent_back "$sent_back" 'include "ledger";
+  parsed=$(jq -L "$TEAM_LIB" -c --arg id "$report_id" --arg sent_back "$sent_back" 'include "ledger"; include "upcast";
     ($sent_back | if . == "" then null elif . == "none" then [] elif startswith("[") then fromjson
       else [splits(",") | gsub("^\\s+|\\s+$"; "") | tonumber? // .] end) as $back
     | [(.events[] | del(.report_kind, .report_session) | . + {report_id: $id}),
@@ -1227,7 +1227,7 @@ esac
 # plan_withdrawn_refusal
 plan_withdrawn_refusal() {
   local withdrawn
-  withdrawn=$(ledger_jq 'plan_approval | select(.state == "withdrawn") | "\(.ts) in Discord message \(.discord_message)"' -r <<<"$events")
+  withdrawn=$(ledger_jq 'plan_approval | select(.state == "withdrawn") | "\(.ts) in Discord message \(.message | door_id)"' -r <<<"$events")
   [[ -z $withdrawn ]] ||
     die "$task's plan approval was withdrawn at $withdrawn, so no $handoff hand-off; approve the plan again first (step 3 of the manual)"
 }

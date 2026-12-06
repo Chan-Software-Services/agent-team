@@ -14,7 +14,7 @@
 # Two words may merge it, read from the ledger by merge_authority in bin/lib/ledger.jq (the
 # derivation every reader shares) and tried in this order, the first that holds merging it:
 #   Daniel's per-head word, when a merge-approved event names the PR's url (the latest counts; a
-#   trailing slash aside): its discord_message is a message sent no earlier than the first event
+#   trailing slash aside): its message is a message sent no earlier than the first event
 #   that logged its head (a pr event of the url, or a review of the task since the url's first pr
 #   event; by the time in its id), in the task's thread or in #coordinator, read with the bot
 #   token through the Discord API, whose author is in allowFrom of
@@ -57,7 +57,7 @@
 #   first project's worktree) hash as the approval recorded, each one that differs, is new or is
 #   gone named, to approve it again, and files that cannot be read are refused (a legacy approval,
 #   logged before T276 with no plan, has none to compare and no scope, and reads as the
-#   coordinator's); an approval of Daniel's has its discord_message sent no earlier than the latest
+#   coordinator's); an approval of Daniel's has its message sent no earlier than the latest
 #   asked of the id it answers logged before it, and read back from Discord as a merge-approved's
 #   is; the PR's head branch is the task's branch for the project (its latest opened, worktree-added
 #   or branch-renamed event's, so a branch the gate made the builder move to counts once the
@@ -197,7 +197,7 @@
 # --<merge_method> --match-head-commit <head>, never --auto or --admin; the PR is read again and must be merged (if gh left it open with
 # auto-merge on, auto-merge is turned off and it is exit 1); then merged is appended with pr, merge,
 # head, by (naming the Discord message and its author, or "the plan the coordinator approved at
-# <ts>"), project, branch, discord_message and discord_channel (Daniel's message, left out on a plan
+# <ts>"), project, branch, message and channel (Daniel's message, left out on a plan
 # the coordinator approved), url (the PR's), approval (head for the per-head word, default for the
 # default one), local_checks (the commands that passed on head) when there were any, check_run (the
 # reviewer App's agent-review check run's id, on a project whose agent-review the reviewer App
@@ -707,13 +707,13 @@ default_word=$(jq -c '.words[] | select(.word == "default")' <<<"$authority")
 # check) and Discord shows it in one of <places> (by default the task's thread or #coordinator,
 # each "<name> <channel id>") from an allowFrom author; then by and channel name it, else its
 # reason joins the list <name>: word_from <name> <kind> <message> <since> <what> [<place>...]
-thread=$(jq -r 'map(select(.event == "thread")) | last | .discord_thread // empty' <<<"$events")
+thread=$(jq -r 'map(select(.event == "conversation")) | last | (.conversation | if type == "object" then .id else . end) // empty' <<<"$events")
 by='' channel=''
 word_from() {
   local -n word_to=$1
   local kind=$2 message=$3 since=$4 what=$5 sent places=("${@:6}") reply
   if [[ ! $message =~ ^[1-9][0-9]{0,18}$ ]]; then
-    word_to+=("$kind names discord_message '$message', which is not a Discord message id")
+    word_to+=("$kind names message '$message', which is not a Discord message id")
     return
   fi
   # A Discord id holds the milliseconds since 2015-01-01 above its low 22 bits.
@@ -759,7 +759,7 @@ pr_ts=$(jq -r '.facts.logged.ts // empty' <<<"$head_word")
 add_reasons head_reasons '.reasons[]' <<<"$head_word"
 if jq -e .applies <<<"$head_word" >/dev/null; then
   if [[ -n $pr_ts ]]; then
-    message=$(jq -r '.discord_message | tostring' <<<"$approval")
+    message=$(jq -r '(.message | if type == "object" then .id else . end) | tostring' <<<"$approval")
     word_from head_reasons merge-approved "$message" "$pr_ts" "the $(jq -r .facts.logged.event <<<"$head_word") event of $url${approved:+ at ${approved:0:7}}"
   fi
 fi
@@ -840,8 +840,8 @@ if ! jq -e .applies <<<"$head_word" >/dev/null || ((${#head_reasons[@]})); then
     # read.
     restored=$(jq -c '.facts.restored // empty' <<<"$default_word")
     if [[ -n $restored ]]; then
-      given=$(ledger_jq '"the default word was given back for \(default_scope_text) at \(.ts) in Discord message \(.discord_message)"' -r <<<"$restored")
-      said_in=$(jq -r '.discord_channel | tostring' <<<"$restored")
+      given=$(ledger_jq '"the default word was given back for \(default_scope_text) at \(.ts) in Discord message \(.message | door_id)"' -r <<<"$restored")
+      said_in=$(jq -r '(.channel | if type == "object" then .id else . end) | tostring' <<<"$restored")
       said_by=$(jq -r .task <<<"$restored")
       place=''
       if [[ $said_in == "$COORDINATOR_CHANNEL" ]]; then
@@ -852,13 +852,13 @@ if ! jq -e .applies <<<"$head_word" >/dev/null || ((${#head_reasons[@]})); then
         default_reasons+=("$given, in channel $said_in, which is neither #coordinator nor $said_by's thread")
       fi
       if [[ -n $place ]] &&
-        ! daniel_message "$(jq -r '.discord_message | tostring' <<<"$restored")" "the giving back" "$place" >/dev/null 2>"$scratch/restored"; then
+        ! daniel_message "$(jq -r '(.message | if type == "object" then .id else . end) | tostring' <<<"$restored")" "the giving back" "$place" >/dev/null 2>"$scratch/restored"; then
         default_reasons+=("$given, which does not read back: $(<"$scratch/restored")")
       fi
     fi
     if [[ $(jq -r .facts.by <<<"$default_word") == Daniel ]]; then
       ask=$(jq -r .facts.ask <<<"$default_word")
-      message=$(jq -r '.facts.discord_message | tostring' <<<"$default_word")
+      message=$(jq -r '.facts.message | if type == "object" then .id else . end | tostring' <<<"$default_word")
       asked_ts=$(jq -r '.facts.asked.ts // empty' <<<"$default_word")
       if [[ -z $asked_ts ]]; then
         default_reasons+=("plan-approved answers the ask $ask, which $task did not log before it")
@@ -1248,7 +1248,7 @@ ledger_append "$(jq -cn --arg task "$task" --argjson pr "$number" --arg merge "$
   --argjson left "${phases_left:-null}" --argjson check_run "$(jq '.review_check_run // null' <<<"$facts")" \
   '{ts: (now | todate), task: $task, event: "merged", pr: $pr, merge: $merge, head: $head, by: $by,
     project: $project, branch: $branch}
-    + if $message == "" then {} else {discord_message: $message, discord_channel: $channel} end
+    + if $message == "" then {} else {message: $message, channel: $channel} end
     + {url: $url} + if $approval == "" then {} else {approval: $approval} end
     + if $check_run == null then {} else {check_run: $check_run} end
     + if $checks == [] then {} else {local_checks: $checks} end

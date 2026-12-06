@@ -369,12 +369,12 @@ merge on the default word: run team-merge T7 for $url at $sha, agent-review succ
   # back; its giving back for every project lets it merge again.
   launched r0000004 brief-review '["browser"]' reviewer
   jq -cn '{ts: "2026-11-01T10:00:00Z", task: "T6", event: "merge-default-withdrawn", scope: "proj",
-    discord_message: "1563000000000000046", discord_channel: "1563000000000000012"}' >>"$TEAM_HOME/ledger.jsonl"
+    message: "1563000000000000046", channel: "1563000000000000012"}' >>"$TEAM_HOME/ledger.jsonl"
   sends_verdict reviewer pass "$url"
   passed --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" "merge ask: $url at $sha, agent-review success, checks green"
   launched r0000005 brief-review '["browser"]' reviewer
-  event merge-default-restored '{scope: "all", discord_message: "1563000000000000047", discord_channel: "1563000000000000012"}'
+  event merge-default-restored '{scope: "all", message: "1563000000000000047", channel: "1563000000000000012"}'
   sends_verdict reviewer pass "$url"
   passed --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" \

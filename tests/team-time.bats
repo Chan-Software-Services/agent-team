@@ -154,7 +154,7 @@ time_json() {
     echo '{"ts":"'$d'05:00:00Z","task":"T70","event":"done","role":"builder","session":"s2"}'
     # merge-approved ends a wait on Daniel and starts merging; an unknown park reason is another wait.
     echo '{"ts":"'$d'06:00:00Z","task":"T70","event":"waiting","on":"Daniel","reason":"merge-it"}'
-    echo '{"ts":"'$d'07:00:00Z","task":"T70","event":"merge-approved","url":"u","discord_message":"1"}'
+    echo '{"ts":"'$d'07:00:00Z","task":"T70","event":"merge-approved","url":"u","message":"1"}'
     echo '{"ts":"'$d'07:30:00Z","task":"T70","event":"merged","pr":1,"merge":"m","head":"h","by":"team-merge"}'
     echo '{"ts":"'$d'08:00:00Z","task":"T70","event":"held","reason":"something odd"}'
   } >>"$TEAM_HOME/ledger.jsonl"
@@ -204,7 +204,7 @@ time_json() {
     echo '{"ts":"'$d'02:00:00Z","task":"T81","event":"done","role":"reviewer","session":"s2"}'
     # The merge ask has no answered: the merge-approved naming its URL settles it.
     echo '{"ts":"'$d'02:00:00Z","task":"T81","event":"asked","id":"merge","text":"merge it? '$url' at 0123456"}'
-    echo '{"ts":"'$d'04:00:00Z","task":"T81","event":"merge-approved","url":"'$url'","discord_message":"1"}'
+    echo '{"ts":"'$d'04:00:00Z","task":"T81","event":"merge-approved","url":"'$url'","message":"1"}'
     echo '{"ts":"'$d'04:30:00Z","task":"T81","event":"merged","pr":30,"merge":"m","head":"h","by":"team-merge"}'
     echo '{"ts":"'$d'00:00:00Z","task":"T82","event":"opened","project":"p","path":"small","type":"fix","title":"x","branch":"fix/T82-x","base":"dev","base_sha":"0123456","worktree":"/w"}'
     echo '{"ts":"'$d'00:00:00Z","task":"T82","event":"launch","role":"builder","session":"s3","worktree":"/w","toolkits":[]}'
@@ -383,7 +383,7 @@ logged_at() {
 @test "a merge-approved ends an ask's wait whose text names no url of it, so the merge is merging" {
   assert_equal "$(t90_hours 04:00 '01:00 done {role: "builder", session: "s1"}' \
     '01:00 asked {id: "merge", text: "merge PR #30 at 0123456"}' \
-    '03:00 merge-approved {url: "https://github.com/chanjdaniel/agent-team/pull/30", discord_message: "1"}' \
+    '03:00 merge-approved {url: "https://github.com/chanjdaniel/agent-team/pull/30", message: "1"}' \
     '04:00 merged {pr: 30, merge: "m", head: "h", by: "team-merge"}')" '{"building":1,"merging":1,"wait:daniel":2}'
 }
 
@@ -404,19 +404,19 @@ merge_ready_rounds() {
 
   # Daniel's word on its head ends the wait: merging to the merged, the coordinator's turn after.
   assert_equal "$(t90_hours 06:00 "${rounds[@]}" \
-    '04:00 merge-approved {url: "https://github.com/chanjdaniel/agent-team/pull/30/", head: "aaaaaaa", discord_message: "1"}' \
+    '04:00 merge-approved {url: "https://github.com/chanjdaniel/agent-team/pull/30/", head: "aaaaaaa", message: "1"}' \
     '05:00 merged {pr: 30, merge: "m", head: "aaaaaaa", by: "team-merge"}')" '{"building":1,"review":1,"merging":1,"unattributed":1,"wait:daniel":2}'
   # The word at another head leaves the PR waiting on a word for the head it is at; a legacy word,
   # with no head, ends it.
   assert_equal "$(t90_hours 06:00 "${rounds[@]}" \
-    '04:00 merge-approved {url: "https://github.com/chanjdaniel/agent-team/pull/30", head: "bbbbbbb", discord_message: "1"}' \
+    '04:00 merge-approved {url: "https://github.com/chanjdaniel/agent-team/pull/30", head: "bbbbbbb", message: "1"}' \
     '04:30 done {role: "builder", session: "s1"}')" '{"building":1,"review":1,"merging":0.5,"wait:daniel":3.5}'
   assert_equal "$(t90_hours 06:00 "${rounds[@]}" \
-    '04:00 merge-approved {url: "https://github.com/chanjdaniel/agent-team/pull/30", discord_message: "1"}' \
+    '04:00 merge-approved {url: "https://github.com/chanjdaniel/agent-team/pull/30", message: "1"}' \
     '04:30 done {role: "builder", session: "s1"}')" '{"building":1,"review":1,"merging":0.5,"unattributed":1.5,"wait:daniel":2}'
   # A legacy word with no url names no PR, as team-inbox reads it: the PR still waits.
   assert_equal "$(t90_hours 06:00 "${rounds[@]}" \
-    '04:00 merge-approved {head: "aaaaaaa", discord_message: "1"}' \
+    '04:00 merge-approved {head: "aaaaaaa", message: "1"}' \
     '04:30 done {role: "builder", session: "s1"}')" '{"building":1,"review":1,"merging":0.5,"wait:daniel":3.5}'
   # Merged, nothing waits.
   assert_equal "$(t90_hours 06:00 "${rounds[@]}" '03:00 merged {pr: 30, merge: "m", head: "aaaaaaa", by: "team-merge"}')" \
@@ -425,7 +425,7 @@ merge_ready_rounds() {
 
 @test "the per-head word stands through a passing review of a new head, as team-inbox reads it, and a review that found something ends it" {
   local rounds word=(
-    '03:00 merge-approved {url: "https://github.com/chanjdaniel/agent-team/pull/30", head: "aaaaaaa", discord_message: "1"}'
+    '03:00 merge-approved {url: "https://github.com/chanjdaniel/agent-team/pull/30", head: "aaaaaaa", message: "1"}'
     '03:30 pr {url: "https://github.com/chanjdaniel/agent-team/pull/30", head: "bbbbbbb"}')
   mapfile -t rounds < <(merge_ready_rounds)
   # A merge of the base moves the head on and its re-review passes: no wait on Daniel after it.
@@ -445,7 +445,7 @@ merge_ready_rounds() {
   # Daniel's word names a fix head before its review logs it; a merge of the base then moves the
   # head on and its re-review passes: team-inbox leaves the PR out, so no wait on Daniel after it.
   assert_equal "$(t90_hours 06:00 "${rounds[@]}" \
-    '03:00 merge-approved {url: "https://github.com/chanjdaniel/agent-team/pull/30", head: "bbbbbbb", discord_message: "1"}' \
+    '03:00 merge-approved {url: "https://github.com/chanjdaniel/agent-team/pull/30", head: "bbbbbbb", message: "1"}' \
     '03:30 review {verdict: "pass", head: "bbbbbbb"}' \
     '04:00 pr {url: "https://github.com/chanjdaniel/agent-team/pull/30", head: "ccccccc"}' \
     '04:30 review {verdict: "pass", head: "ccccccc"}')" \
@@ -467,7 +467,7 @@ merge_ready_rounds() {
   # Before the fold, the later wait replaced the earlier one, and the hour after the word was merging.
   assert_equal "$(t90_hours 04:00 '01:00 waiting {on: "reviewer", reason: "the rereview"}' \
     '02:00 waiting {on: "Daniel", reason: "the merge word"}' \
-    '03:00 merge-approved {url: "https://github.com/chanjdaniel/agent-team/pull/30", discord_message: "1"}' \
+    '03:00 merge-approved {url: "https://github.com/chanjdaniel/agent-team/pull/30", message: "1"}' \
     '04:00 merged {pr: 30, merge: "m", head: "h", by: "team-merge"}')" '{"building":1,"wait:daniel":1,"wait:external":2}'
 }
 
@@ -480,7 +480,7 @@ merge_ready_rounds() {
 }
 
 @test "a passing review that sends notes back while a plan-time approval stands still starts merging" {
-  assert_equal "$(t90_hours 04:00 '00:00 merge-preapproved {project: "p", ask: "plan", discord_message: "1563000000000000001", scope: ["src/"]}' \
+  assert_equal "$(t90_hours 04:00 '00:00 merge-preapproved {project: "p", ask: "plan", message: "1563000000000000001", scope: ["src/"]}' \
     '01:00 done {role: "builder", session: "s1"}' \
     '01:00 launch {role: "reviewer", session: "s2", worktree: "/w", toolkits: []}' \
     '02:00 review {verdict: "pass", head: "aaaaaaa", sent_back: ["1"]}' \
@@ -519,7 +519,7 @@ merge_ready_rounds() {
 @test "a plan ask settled by a merge-preapproved naming its id, a kind retired by T276 read for history, leaves no wait on Daniel after it" {
   assert_equal "$(t90_hours 06:00 '01:00 done {role: "builder", session: "s1"}' \
     '01:00 asked {id: "plan", text: "approve the plan, and its merge?"}' \
-    '03:00 merge-preapproved {project: "p", ask: "plan", discord_message: "1563000000000000001", scope: ["src/"]}' \
+    '03:00 merge-preapproved {project: "p", ask: "plan", message: "1563000000000000001", scope: ["src/"]}' \
     '05:00 launch {role: "builder", session: "s2", worktree: "/w", toolkits: []}')" '{"building":2,"unattributed":2,"wait:daniel":2}'
   assert_equal "$(time_json --until 2026-10-24T06:00:00Z | jq -c '.answers')" \
     '{"answered":1,"unanswered":0,"median_minutes":120,"p90_minutes":120}'
@@ -529,7 +529,7 @@ merge_ready_rounds() {
 # and a fixing builder, then a passing review at 03:00 and the merge at 05:00.
 preapproved_rounds() {
   printf '%s\n' '00:00 asked {id: "plan", text: "approve the plan, and its merge?"}' \
-    '00:00 merge-preapproved {project: "p", ask: "plan", discord_message: "1563000000000000001", scope: ["src/"]}' \
+    '00:00 merge-preapproved {project: "p", ask: "plan", message: "1563000000000000001", scope: ["src/"]}' \
     '01:00 done {role: "builder", session: "s1"}' \
     '01:00 launch {role: "reviewer", session: "s2", worktree: "/w", toolkits: []}' \
     '01:30 review {verdict: "findings", head: "aaaaaaa"}' \
@@ -548,24 +548,24 @@ preapproved_rounds() {
   assert_equal "$(t90_hours 06:00 "${rounds[@]}")" '{"building":1.5,"review":1,"merging":2,"unattributed":1.5}'
 
   # Withdrawn before the review, the review leaves the coordinator's turn, as with no approval.
-  assert_equal "$(t90_hours 06:00 "${rounds[@]:0:9}" '02:45 merge-preapproval-withdrawn {project: "p", discord_message: "1563000000000000002"}' \
+  assert_equal "$(t90_hours 06:00 "${rounds[@]:0:9}" '02:45 merge-preapproval-withdrawn {project: "p", message: "1563000000000000002"}' \
     "${rounds[@]:9}")" '{"building":1.5,"review":1,"unattributed":3.5}'
 
   # Withdrawn after it, the merging ends there; a merge-approved after it is the per-head word's merging.
-  assert_equal "$(t90_hours 06:00 "${rounds[@]:0:11}" '04:00 merge-preapproval-withdrawn {project: "p", discord_message: "1563000000000000002"}' \
+  assert_equal "$(t90_hours 06:00 "${rounds[@]:0:11}" '04:00 merge-preapproval-withdrawn {project: "p", message: "1563000000000000002"}' \
     "${rounds[@]:11}")" '{"building":1.5,"review":1,"merging":1,"unattributed":2.5}'
-  assert_equal "$(t90_hours 06:00 "${rounds[@]:0:11}" '03:30 merge-approved {url: "u", discord_message: "1563000000000000003"}' \
-    '04:00 merge-preapproval-withdrawn {project: "p", discord_message: "1563000000000000002"}' \
+  assert_equal "$(t90_hours 06:00 "${rounds[@]:0:11}" '03:30 merge-approved {url: "u", message: "1563000000000000003"}' \
+    '04:00 merge-preapproval-withdrawn {project: "p", message: "1563000000000000002"}' \
     "${rounds[@]:11}")" '{"building":1.5,"review":1,"merging":2,"unattributed":1.5}'
 
   # Another project's withdrawal leaves this one's approval standing; a re-granted one stands again.
   assert_equal "$(t90_hours 06:00 "${rounds[@]:0:2}" \
-    '00:00 merge-preapproved {project: "q", ask: "plan", discord_message: "1563000000000000004", scope: ["lib/"]}' \
-    '00:30 merge-preapproval-withdrawn {project: "q", discord_message: "1563000000000000005"}' "${rounds[@]:2}")" \
+    '00:00 merge-preapproved {project: "q", ask: "plan", message: "1563000000000000004", scope: ["lib/"]}' \
+    '00:30 merge-preapproval-withdrawn {project: "q", message: "1563000000000000005"}' "${rounds[@]:2}")" \
     '{"building":1.5,"review":1,"merging":2,"unattributed":1.5}'
   assert_equal "$(t90_hours 06:00 "${rounds[@]:0:2}" \
-    '00:30 merge-preapproval-withdrawn {project: "p", discord_message: "1563000000000000002"}' \
-    '00:45 merge-preapproved {project: "p", ask: "plan", discord_message: "1563000000000000006", scope: ["src/"]}' "${rounds[@]:2}")" \
+    '00:30 merge-preapproval-withdrawn {project: "p", message: "1563000000000000002"}' \
+    '00:45 merge-preapproved {project: "p", ask: "plan", message: "1563000000000000006", scope: ["src/"]}' "${rounds[@]:2}")" \
     '{"building":1.5,"review":1,"merging":2,"unattributed":1.5}'
 }
 
@@ -587,18 +587,18 @@ default_rounds() {
     '{"building":1.5,"review":1,"unattributed":3.5}'
 
   # The approval withdrawn, or the default withdrawn for the task, before the review: no merging.
-  assert_equal "$(t90_hours 06:00 "${rounds[@]:0:8}" '02:45 plan-approval-withdrawn {discord_message: "1563000000000000002"}' \
+  assert_equal "$(t90_hours 06:00 "${rounds[@]:0:8}" '02:45 plan-approval-withdrawn {message: "1563000000000000002"}' \
     "${rounds[@]:8}")" '{"building":1.5,"review":1,"unattributed":3.5}'
   assert_equal "$(t90_hours 06:00 "${rounds[@]:0:8}" \
-    '02:45 merge-default-withdrawn {scope: "task", discord_message: "1563000000000000002", discord_channel: "1562"}' \
+    '02:45 merge-default-withdrawn {scope: "task", message: "1563000000000000002", channel: "1562"}' \
     "${rounds[@]:8}")" '{"building":1.5,"review":1,"unattributed":3.5}'
   # Given back for the task before the review, it stands again; withdrawn after it, the merging ends.
   assert_equal "$(t90_hours 06:00 "${rounds[@]:0:8}" \
-    '02:40 merge-default-withdrawn {scope: "task", discord_message: "1563000000000000002", discord_channel: "1562"}' \
-    '02:45 merge-default-restored {scope: "task", discord_message: "1563000000000000003", discord_channel: "1562"}' \
+    '02:40 merge-default-withdrawn {scope: "task", message: "1563000000000000002", channel: "1562"}' \
+    '02:45 merge-default-restored {scope: "task", message: "1563000000000000003", channel: "1562"}' \
     "${rounds[@]:8}")" '{"building":1.5,"review":1,"merging":2,"unattributed":1.5}'
   assert_equal "$(t90_hours 06:00 "${rounds[@]:0:10}" \
-    '04:00 merge-default-withdrawn {scope: "task", discord_message: "1563000000000000002", discord_channel: "1562"}' \
+    '04:00 merge-default-withdrawn {scope: "task", message: "1563000000000000002", channel: "1562"}' \
     "${rounds[@]:10}")" '{"building":1.5,"review":1,"merging":1,"unattributed":2.5}'
 }
 
@@ -792,7 +792,7 @@ workers_json() {
 @test "a team-thread wait counts as waiting for a message, in the foreground or the background" {
   local key
   for key in "bash team-thread wait" "background bash team-thread wait"; do
-    run -0 jq -nr -L "$REPO_ROOT/bin/lib" --arg key "$key" 'include "workers"; include "time"; include "ledger"; $key | key_class'
+    run -0 jq -nr -L "$REPO_ROOT/bin/lib" --arg key "$key" 'include "workers"; include "time"; include "ledger"; include "upcast"; $key | key_class'
     assert_equal "$output" "wait:message"
   done
 }

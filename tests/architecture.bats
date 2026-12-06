@@ -49,7 +49,7 @@ launched() {
 
 # schedule <ts> <every_hours>
 schedule() {
-  event "$1" T713 architecture-schedule "{every_hours: $2, discord_message: \"1563171945980370967\"}"
+  event "$1" T713 architecture-schedule "{every_hours: $2, message: \"1563171945980370967\"}"
 }
 
 # ago <hours>: the UTC time that many hours before now.
@@ -88,7 +88,7 @@ status_json() {
 @test "status: not scheduled with no architecture-schedule, nor with every_hours 0, even with a landed step" {
   run_bin -0 lib/architecture status
   assert_equal "$output" "Architecture reviews are not scheduled."
-  assert_equal "$(status_json)" '["team-architecture-status/1",null,null,null,[],null,null,false,[],null]'
+  assert_equal "$(status_json)" '["team-architecture-status/2",null,null,null,[],null,null,false,[],null]'
 
   schedule "$(ago 400)" 168
   schedule "$(ago 300)" 0
@@ -99,7 +99,7 @@ status_json() {
   run_bin -0 lib/architecture status
   assert_equal "$output" "Architecture reviews are not scheduled. Landed: step 0 (T3, closed $done_at)."
   assert_equal "$(status_json)" \
-    "[\"team-architecture-status/1\",null,null,null,[{\"step\":0,\"task\":\"T3\",\"closed\":\"$done_at\"}],null,null,false,[],null]"
+    "[\"team-architecture-status/2\",null,null,null,[{\"step\":0,\"task\":\"T3\",\"closed\":\"$done_at\"}],null,null,false,[],null]"
 }
 
 @test "status: due weekly once every_hours have passed since the later of the schedule and the last review's opening" {
@@ -109,14 +109,14 @@ status_json() {
   run_bin -0 lib/architecture status
   assert_equal "$output" \
     "Architecture reviews every 168h since $since (Discord 1563171945980370967). No review yet. Next due $(plus "$since" 168)."
-  assert_equal "$(status_json)" "[\"team-architecture-status/1\",168,null,null,[],null,\"$(plus "$since" 168)\",false,[],null]"
+  assert_equal "$(status_json)" "[\"team-architecture-status/2\",168,null,null,[],null,\"$(plus "$since" 168)\",false,[],null]"
 
   schedule "$since" 48
   run_bin -0 lib/architecture status
   assert_equal "$output" \
     "Architecture reviews every 48h since $since (Discord 1563171945980370967). No review yet. Due since $(plus "$since" 48) (weekly)."
   assert_equal "$(status_json)" \
-    "[\"team-architecture-status/1\",48,null,null,[],null,\"$(plus "$since" 48)\",true,[\"weekly\"],\"$(plus "$since" 48)\"]"
+    "[\"team-architecture-status/2\",48,null,null,[],null,\"$(plus "$since" 48)\",true,[\"weekly\"],\"$(plus "$since" 48)\"]"
 
   # A review that ran counts from its opening; one closed with no launch never ran, so it does not.
   local opened_at
@@ -134,7 +134,7 @@ status_json() {
   launched "$(ago 2)" T11
   closed "$(ago 1)" T11
   assert_equal "$(status_json)" \
-    "[\"team-architecture-status/1\",48,\"T9\",null,[],null,\"$(plus "$opened_at" 48)\",true,[\"weekly\"],\"$(plus "$opened_at" 48)\"]"
+    "[\"team-architecture-status/2\",48,\"T9\",null,[],null,\"$(plus "$opened_at" 48)\",true,[\"weekly\"],\"$(plus "$opened_at" 48)\"]"
 }
 
 @test "status: due when a step's Done by task closes after the last review's opening, before the weekly time" {
@@ -148,7 +148,7 @@ status_json() {
   assert_equal "$output" \
     "Architecture reviews every 168h since $since (Discord 1563171945980370967). No review yet. Landed: step 0 (T3, closed $done_at). Due since $done_at (step 0 (T3))."
   assert_equal "$(status_json)" \
-    "[\"team-architecture-status/1\",168,null,null,[{\"step\":0,\"task\":\"T3\",\"closed\":\"$done_at\"}],null,\"$(plus "$since" 168)\",true,[\"step 0 (T3)\"],\"$done_at\"]"
+    "[\"team-architecture-status/2\",168,null,null,[{\"step\":0,\"task\":\"T3\",\"closed\":\"$done_at\"}],null,\"$(plus "$since" 168)\",true,[\"step 0 (T3)\"],\"$done_at\"]"
 
   # A step that landed before the schedule was logged is due from the schedule's time.
   local later

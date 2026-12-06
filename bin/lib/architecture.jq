@@ -47,7 +47,7 @@ def architecture_status($steps):
   . as $events
   | architecture_reviews as $reviews
   | ($events | map(select(.event == "architecture-schedule")) | last
-     | if . != null and (.every_hours | type) == "number" and .every_hours > 0 then {every_hours, since: .ts, discord_message, task}
+     | if . != null and (.every_hours | type) == "number" and .every_hours > 0 then {every_hours, since: .ts, message, task}
        else null end) as $schedule
   | ([$reviews[] | select(retro_ran($events))] | last) as $last
   | ([$reviews[] | .task as $task | select($events | map(select(.task == $task)) | task_status == "open")] | last | .task) as $running
@@ -61,7 +61,7 @@ def architecture_status($steps):
      else ([$schedule.since, ($last.ts // empty)] | max | fromdate) + $schedule.every_hours * 3600 | floor | todate end) as $next
   | ($next != null and now >= ($next | fromdate)) as $weekly
   | ($schedule != null and $running == null and ($weekly or $landed != [])) as $due
-  | {schema: "team-architecture-status/1",
+  | {schema: "team-architecture-status/2",
      schedule: $schedule,
      last: ($last | if . == null then null else .task as $task
        | {task: $task, opened: .ts, status: ($events | map(select(.task == $task)) | task_status)} end),
@@ -88,7 +88,7 @@ def architecture_status_text:
   | (if .running == null then "" else " Running \(.running)." end) as $running
   | (if .steps == [] then "" else " Landed: \([.steps[] | "step \(.step) (\(.task), closed \(.closed))"] | join(", "))." end) as $landed
   | (if .schedule == null then "Architecture reviews are not scheduled." + $last + $running + $landed
-     else "Architecture reviews every \(.schedule.every_hours)h since \(.schedule.since) (Discord \(.schedule.discord_message))."
+     else "Architecture reviews every \(.schedule.every_hours)h since \(.schedule.since) (Discord \(.schedule.message | door_id))."
        + (if .last == null then " No review yet." else $last end) + $landed
        + if .running != null then $running
          elif .due then " Due since \(.since) (\(.reasons | join(", ")))."

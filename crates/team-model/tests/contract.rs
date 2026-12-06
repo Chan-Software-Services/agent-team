@@ -7,9 +7,10 @@ use serde_json::{Map, Value, json};
 use team_model::contract::{
     CHAIN_ABOUT, CONTRACT, Contract, FieldType, GENERATED, KindSpec, NOTE_FIELD, READ_BY,
     REPORT_FIELDS, REPORT_ID_ABOUT, REPORT_ID_FIELD, REPORT_KINDS, TEAM_ABOUT, TEAMD_KINDS,
-    Writers, contract_json,
+    WIRE_ABOUT, Writers, contract_json,
 };
-use team_model::event::{AttachmentPosted, DOOR_NEUTRAL, EventKind, KINDS, LEGACY_GAPS};
+use team_model::event::{AttachmentPosted, EventKind, KINDS, LEGACY_GAPS};
+use team_model::rename::{FIELDS, KINDS as RENAMED_KINDS, On};
 
 fn repo_file(path: &str) -> String {
     let full = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(path);
@@ -75,13 +76,14 @@ fn the_generated_contract_is_pretty_json_with_its_marker_first_and_a_final_newli
 const ORIGIN_DEVS_READ_BY_BEFORE_TEAMD: &str = "Read by ledger_append in bin/lib/team.sh (through bin/lib/ledger.jq) and printed by team-log --help.";
 
 #[test]
-fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the_report_id_the_chain_line_rewording_who_applies_it_and_the_reviews_report()
+fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the_report_id_the_chain_line_rewording_who_applies_it_the_reviews_report_and_version_2s_names()
  {
     let mut origin = parse(&repo_file("tests/fixtures/ledger-contract-origin.json"));
     let mut generated = parse(&contract_json());
     without_report_id(&mut origin);
     without_report_id(&mut generated);
     as_before_reports(&mut generated, &origin);
+    as_before_version_2(&mut generated, &origin);
     let Some(object) = generated.as_object_mut() else {
         unreachable!("the contract is an object");
     };
@@ -92,8 +94,9 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the
             line.as_str() != Some(CHAIN_ABOUT)
                 && line.as_str() != Some(REPORT_ID_ABOUT)
                 && line.as_str() != Some(TEAM_ABOUT)
+                && line.as_str() != Some(WIRE_ABOUT)
         });
-        assert_eq!(about.len(), before - 3);
+        assert_eq!(about.len(), before - 4);
         let read_by = about.iter().position(|line| line.as_str() == Some(READ_BY));
         assert!(
             read_by.is_some(),
@@ -115,6 +118,106 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the
         serde_json::to_string(&sorted(&generated)).unwrap_or_default(),
         serde_json::to_string(&sorted(&origin)).unwrap_or_default()
     );
+}
+
+fn version_1_name(kind: &str, field: &str) -> String {
+    let old_kind = RENAMED_KINDS
+        .iter()
+        .find(|rename| rename.new == kind)
+        .map_or(kind, |rename| rename.old);
+    FIELDS
+        .iter()
+        .find(|rename| {
+            rename.new == field
+                && match rename.on {
+                    On::Every => true,
+                    On::Kinds(kinds) => kinds.contains(&old_kind),
+                }
+        })
+        .map_or(field, |rename| rename.old)
+        .to_owned()
+}
+
+fn names_version_1(text: &str) -> bool {
+    [
+        "discord_",
+        "Discord id",
+        "Discord message",
+        "Discord threads",
+        "thread",
+        "image-posted",
+    ]
+    .iter()
+    .any(|name| text.contains(name))
+}
+
+fn as_before_version_2(generated: &mut Value, origin: &Value) {
+    let Some(Value::Object(kinds)) = generated.get_mut("kinds") else {
+        unreachable!("the contract has kinds");
+    };
+    let named: Vec<(String, Value)> = std::mem::take(kinds).into_iter().collect();
+    for (kind, mut spec) in named {
+        let old_kind = RENAMED_KINDS
+            .iter()
+            .find(|rename| rename.new == kind)
+            .map_or(kind.as_str(), |rename| rename.old)
+            .to_owned();
+        for part in ["required", "optional", "field_writers", "field_when"] {
+            if let Some(Value::Object(fields)) = spec.get_mut(part) {
+                let renamed: Map<String, Value> = std::mem::take(fields)
+                    .into_iter()
+                    .map(|(field, value)| (version_1_name(&kind, &field), value))
+                    .collect();
+                *fields = renamed;
+            }
+        }
+        let before = &origin["kinds"][&old_kind]["about"];
+        if let Some(about) = spec.get_mut("about")
+            && !before.is_null()
+            && about != before
+        {
+            let now = about.as_str().unwrap_or_default();
+            assert!(
+                before.as_str().is_some_and(names_version_1),
+                "{kind}'s about changed but named no version 1 name: {about}"
+            );
+            assert!(!now.contains("discord_"), "{kind}: {now}");
+            *about = before.clone();
+        }
+        kinds.insert(old_kind, spec);
+    }
+    let Some(Value::Array(about)) = generated.get_mut("about") else {
+        unreachable!("the contract has its about");
+    };
+    let before: Vec<&str> = origin["about"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    for line in about.iter_mut() {
+        let Some(now) = line.as_str() else {
+            continue;
+        };
+        if now == WIRE_ABOUT
+            || before.contains(&now)
+            || !now.contains("door's reference")
+                && !now.contains("\"message\"")
+                && !now.contains("interview conversation")
+        {
+            continue;
+        }
+        let Some(was) = before
+            .iter()
+            .find(|was| names_version_1(was) && was.split(' ').take(4).eq(now.split(' ').take(4)))
+        else {
+            panic!(
+                "no about line of origin's names a version 1 name where this one does not: {now}"
+            );
+        };
+        assert!(!now.contains("discord_"), "{now}");
+        *line = Value::from(*was);
+    }
 }
 
 fn as_before_reports(generated: &mut Value, origin: &Value) {
@@ -400,7 +503,7 @@ fn the_architecture_schedule_is_daniels_cadence_pushed_as_the_retro_schedule_is(
             "writer": "team-log",
             "push": true,
             "about": "Daniel's word on how often an architecture review runs, read by bin/lib/architecture from the latest across the ledger; every_hours 0 stops the architecture reviews, the Rust steps' included",
-            "required": {"every_hours": "number", "discord_message": "id"}
+            "required": {"every_hours": "number", "message": "id"}
         }))
     );
     let retro = CONTRACT.kind("retro-schedule").map(KindSpec::to_json);
@@ -459,14 +562,11 @@ fn every_kind_has_exactly_one_variant_and_every_variant_one_kind() {
     assert_eq!(table.iter().collect::<BTreeSet<_>>().len(), table.len());
     assert_eq!(table.len(), 61);
     for (kind, variant, _) in KINDS {
-        let neutral = DOOR_NEUTRAL
-            .iter()
-            .find(|(wire, _)| wire == kind)
-            .map(|(_, name)| (*name).to_owned());
-        assert_eq!(*variant, neutral.unwrap_or_else(|| camel(kind)), "{kind}");
+        assert_eq!(*variant, camel(kind), "{kind}");
     }
-    for (wire, _) in DOOR_NEUTRAL {
-        assert!(CONTRACT.kind(wire).is_some(), "{wire}");
+    for rename in RENAMED_KINDS {
+        assert!(CONTRACT.kind(rename.new).is_some(), "{}", rename.new);
+        assert!(CONTRACT.kind(rename.old).is_none(), "{}", rename.old);
     }
 }
 
@@ -510,7 +610,7 @@ fn sample(want: FieldType) -> Value {
         FieldType::Numbers => json!([1, 2]),
         FieldType::Object => json!({"key": 1}),
         FieldType::Boolean => json!(true),
-        FieldType::Id => json!("1234567890123456789"),
+        FieldType::Id => json!({"door": "discord", "id": "1234567890123456789"}),
         FieldType::Digits => json!("46591402419"),
         FieldType::OneOf(choices) => json!(choices.last().copied().unwrap_or_default()),
     }
@@ -528,7 +628,7 @@ fn a_full_line_of_each_kind_reads_as_its_variant_with_every_field() {
         line.insert("ts".to_owned(), json!("2026-12-01T00:00:00Z"));
         line.insert("task".to_owned(), json!("T1"));
         line.insert("event".to_owned(), json!(spec.name));
-        line.insert("v".to_owned(), json!(1));
+        line.insert("v".to_owned(), json!(2));
         line.insert("unknown_field".to_owned(), json!("ignored"));
         line.extend(fields.clone());
         let read = EventKind::read(spec.name, &Value::Object(line));
@@ -546,13 +646,14 @@ fn a_full_line_of_each_kind_reads_as_its_variant_with_every_field() {
 }
 
 #[test]
-fn the_door_neutral_variants_and_fields_keep_the_wire_names() {
+fn the_door_neutral_variants_read_the_wire_names_and_door_references_of_version_2() {
     let line = json!({
-        "thread": "task", "discord_thread": "11", "discord_message": "22", "file": "a.png"
+        "conversation_kind": "task", "conversation": {"door": "discord", "id": "11"},
+        "message": {"door": "discord", "id": "22"}, "file": "a.png"
     });
-    let read = EventKind::read("image-posted", &line);
+    let read = EventKind::read("attachment-posted", &line);
     let Ok(EventKind::AttachmentPosted(boxed)) = read else {
-        unreachable!("image-posted reads as AttachmentPosted: {read:?}");
+        unreachable!("attachment-posted reads as AttachmentPosted: {read:?}");
     };
     let AttachmentPosted {
         conversation,
@@ -564,14 +665,24 @@ fn the_door_neutral_variants_and_fields_keep_the_wire_names() {
         (conversation.id(), message.id(), file.as_str()),
         ("11", "22", "a.png")
     );
-    let read = EventKind::read("thread", &json!({"discord_thread": "33"}));
+    let read = EventKind::read(
+        "conversation",
+        &json!({"conversation": {"door": "discord", "id": "33"}}),
+    );
     assert!(
         matches!(read, Ok(EventKind::Conversation(ref read)) if read.conversation.id() == "33")
+    );
+    assert_eq!(
+        EventKind::read("thread", &json!({"discord_thread": "33"})).ok(),
+        Some(EventKind::Unknown {
+            kind: "thread".to_owned()
+        })
     );
     let read = EventKind::read(
         "opened",
         &json!({"project": "p", "path": "topic", "type": "t", "title": "t", "branch": "b", "base": "d",
-                "base_sha": "s", "worktree": "w", "discord_message": "44", "discord_channel": "55"}),
+                "base_sha": "s", "worktree": "w", "message": {"door": "discord", "id": "44"},
+                "channel": {"door": "discord", "id": "55"}}),
     );
     assert!(matches!(read, Ok(EventKind::Opened(ref read))
         if read.message.as_ref().map(|id| id.id()) == Some("44") && read.channel.as_ref().map(|id| id.id()) == Some("55")));

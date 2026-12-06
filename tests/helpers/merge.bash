@@ -60,9 +60,9 @@ event() {
 open_task() {
   event T14 opened '{project: "proj", path: "feature", type: "feat", title: "The tooling",
     branch: "feat/T14-tooling", base: "dev", base_sha: "0123456", worktree: "/w/1"}'
-  event T14 thread '{discord_thread: "1563"}'
+  event T14 conversation '{conversation: "1563"}'
   event T14 pr '{url: "https://github.com/owner/proj/pull/5", head: "a1b2c3d4", project: "proj"}'
-  event T14 merge-approved '{url: "https://github.com/owner/proj/pull/5", discord_message: "1562661774950400000"}'
+  event T14 merge-approved '{url: "https://github.com/owner/proj/pull/5", message: "1562661774950400000"}'
 }
 
 # A second PR of T14, in another repository unless <url> names one, logged after PR #5, so
@@ -325,7 +325,7 @@ moved_head() {
   jq -c 'select(.event != "pr" and .event != "merge-approved")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
   mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
   event T14 pr "{url: \"https://github.com/owner/proj/pull/5\", head: \"$approved\", project: \"proj\"}"
-  event T14 merge-approved "{url: \"https://github.com/owner/proj/pull/5\", discord_message: \"1562661774950400000\", head: \"$approved\"}"
+  event T14 merge-approved "{url: \"https://github.com/owner/proj/pull/5\", message: \"1562661774950400000\", head: \"$approved\"}"
 }
 
 # team-catch-up's caught-up event of PR #5, from <from> (A) to <head> (the PR's), the base dev's tip
@@ -501,7 +501,7 @@ plan_approved() {
   ledger_line --arg by "$by" --arg m "${2:-1562661774950400000}" --argjson plan "$plan" \
     --argjson scope "$(if [[ -f $task_dir/scope.txt ]]; then jq -Rsc 'split("\n") | map(select(. != ""))' "$task_dir/scope.txt"; else echo null; fi)" \
     '{ts: "2026-10-22T02:00:00Z", task: "T14", event: "plan-approved", by: $by, plan: $plan}
-      + if $by == "Daniel" then {ask: "plan-T14", discord_message: $m} else {} end
+      + if $by == "Daniel" then {ask: "plan-T14", message: $m} else {} end
       + if $scope == null then {} else {scope: $scope} end'
 }
 
@@ -565,7 +565,7 @@ guarded_case() {
 # 1562661774950400000 at 03:00): both_words [<message>] [<head>]
 both_words() {
   default_word
-  event T14 merge-approved "{url: \"https://github.com/owner/proj/pull/5\", discord_message: \"${1:-1562661774950400000}\"}
+  event T14 merge-approved "{url: \"https://github.com/owner/proj/pull/5\", message: \"${1:-1562661774950400000}\"}
     + if \"${2:-}\" == \"\" then {} else {head: \"${2:-}\"} end"
 }
 

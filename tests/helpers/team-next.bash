@@ -46,7 +46,7 @@ TOML
     >"$TEAM_HOME/tasks/T7/plan.md"
   event opened "$(jq -cn --arg wt "$wt" '{project: "proj", path: "feature", type: "feat", title: "toil",
     branch: "feat/T7-toil", base: "main", base_sha: "0123456", worktree: $wt}')"
-  event thread '{discord_thread: "1563000000000000012"}'
+  event conversation '{conversation: "1563000000000000012"}'
   event plan-approved '{by: "coordinator"}'
   ticket 01-first "Blocked by: None"
   ticket 02-second "Blocked by: 01"
@@ -480,14 +480,14 @@ if [[ $status != 0 ]]; then
   exit "$status"
 fi
 jq -cn --arg id "$2" --arg text "$(head -n 1 "$4")" '{ts: "2026-11-01T10:00:00Z", task: "T7", event: "asked", id: $id,
-  text: $text, discord_message: "1570000000000000001"}' >>"$TEAM_HOME/ledger.jsonl"
+  text: $text, message: "1570000000000000001"}' >>"$TEAM_HOME/ledger.jsonl"
 jq -cn --arg id "$2" '{task: "T7", id: $id, question: ["1570000000000000001"], ping: "1570000000000000002"}'
 SH
 }
 
 # answered <head>: Daniel's answer to the ask design-<head8>, logged as team-answer logs it.
 answered() {
-  event answered "$(jq -cn --arg id "design-${1:0:8}" '{id: $id, answer: "5", discord_message: "1570000000000000003"}')"
+  event answered "$(jq -cn --arg id "design-${1:0:8}" '{id: $id, answer: "5", message: "1570000000000000003"}')"
 }
 
 # ff_step: the step a holder's fix message on PR 9 ends with, bringing feat/T7-toil to the PR's head.

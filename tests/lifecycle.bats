@@ -16,13 +16,14 @@ on() {
     '{ts: ($from | fromdate + $n * 60 | todate), task: "T1", event: $e} + ('"${2:-{\}}"')')")
 }
 
-# fold_read <filter> [<jq option>...]: the filter's output over the events so far, with ledger.jq's
-# definitions (from FOLD_LIB when a test set it to a library of its own, else this checkout's), the
-# contract as $contract and the sandbox's HOME as $home, compact, strings raw; the options (an
-# --argjson) go to jq.
+# fold_read <filter> [<jq option>...]: the filter's output over the events so far, each read in
+# version 2's names as task_event_array reads it (wire_upcast), with ledger.jq's definitions (from
+# FOLD_LIB when a test set it to a library of its own, else this checkout's), the contract as
+# $contract and the sandbox's HOME as $home, compact, strings raw; the options (an --argjson) go to
+# jq.
 fold_read() {
   printf '%s\n' "${events[@]}" | jq -L "${FOLD_LIB:-$REPO_ROOT/bin/lib}" -scr --slurpfile contract "$REPO_ROOT/bin/lib/ledger-contract.json" \
-    --arg home "$HOME" "${@:2}" "include \"ledger\"; \$contract[0] as \$contract | $1"
+    --arg home "$HOME" "${@:2}" "include \"ledger\"; include \"upcast\"; \$contract[0] as \$contract | map(wire_upcast) | $1"
 }
 
 # opened <path>: T1 opened on <path>.
@@ -54,7 +55,7 @@ builder_launch() {
   # Each cause is logged on park kinds only, ends by the rules the fold reads, and has a class of
   # team-time's phases; each park kind's cause choices in the contract are the table's causes of it.
   run jq -L "$REPO_ROOT/bin/lib" -nc --slurpfile contract "$REPO_ROOT/bin/lib/ledger-contract.json" \
-    'include "time"; include "ledger"; $contract[0] as $contract
+    'include "time"; include "ledger"; include "upcast"; $contract[0] as $contract
     | lifecycle_table as $t
     | [$t.kinds | to_entries[] | select(.value.effect == "park") | .key] as $parks
     | [($t.causes | to_entries[] | .key as $cause | .value
@@ -81,7 +82,7 @@ builder_launch() {
 
 @test "a feature task plans, builds on its plan, is in review on its PR and awaits merge once every open PR's head passed" {
   assert_equal "$(fold_read 'task_status + " " + phase')" "unknown planning"
-  on thread '{discord_thread: "1563"}'
+  on conversation '{conversation: "1563"}'
   assert_equal "$(fold_read 'task_status + " " + phase')" "legacy planning"
   opened feature
   assert_equal "$(fold_read 'task_status + " " + phase')" "open planning"
@@ -220,7 +221,7 @@ builder_launch() {
 
 @test "T278's A1: a part merged, then a builder's ticket, reads building and the sweep does not say to close it" {
   opened feature
-  on thread '{discord_thread: "1"}'
+  on conversation '{conversation: "1"}'
   on plan-approved '{by: "coordinator"}'
   on pr '{url: "https://github.com/o/r/pull/1", head: "aaaaaaa1"}'
   on review '{verdict: "pass", head: "aaaaaaa1"}'
@@ -266,7 +267,7 @@ builder_launch() {
   assert_equal "$(fold_read 'lifecycle | .asks | map(.id)')" '["door-data","merge"]'
   assert_equal "$(fold_read 'lifecycle.stow')" '{"state":"stowed","cause":"handoff","roles":["builder"],"since":"2026-11-01T00:05:00Z","i":5}'
   on answered '{id: "door-data", text: "the old data"}'
-  on merge-approved '{url: "https://github.com/owner/proj/pull/5", head: "1111111", discord_message: "1"}'
+  on merge-approved '{url: "https://github.com/owner/proj/pull/5", head: "1111111", message: "1"}'
   assert_equal "$(fold_read 'lifecycle | .asks')" '[]'
   # The merge-approved also ended the old wait on Daniel (ticket 03's rule); a resumed naming only a
   # merge-base round's brief ends no park; a launch ends the pause and the stow, and the next
@@ -397,24 +398,24 @@ builder_launch() {
   on blocked '{reason: "Daniel to apply the settings change"}'
   on paused '{reason: "machine load"}'
   on held '{reason: "on hold by Daniel"}'
-  on merge-approved '{url: "https://github.com/owner/proj/pull/5", head: "1111111", discord_message: "1"}'
+  on merge-approved '{url: "https://github.com/owner/proj/pull/5", head: "1111111", message: "1"}'
   assert_equal "$(fold_read 'lifecycle.parks | map(.id)')" '["waiting-4","blocked-1","paused-1","held-1"]'
   assert_equal "$(fold_read 'waiting')" '{"on":"restart","reason":"machine shutdown; resume from the handoff","since":"2026-11-01T00:04:00Z"}'
   # A wait whose line carries its own cause is not an old one, whatever it says.
   on waiting '{on: "Daniel", cause: "daniel", reason: "an interview"}'
-  on merge-approved '{url: "https://github.com/owner/proj/pull/5", head: "1111111", discord_message: "2"}'
+  on merge-approved '{url: "https://github.com/owner/proj/pull/5", head: "1111111", message: "2"}'
   assert_equal "$(fold_read 'lifecycle.parks | map([.id, .typed])')" \
     '[["waiting-4",false],["blocked-1",false],["paused-1",false],["held-1",false],["waiting-5",true]]'
 }
 
 @test "legacy_cause gives every park line of an old ledger a cause, first match winning" {
-  run jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger";
+  run jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast";
     map(select(.event | IN("held", "blocked", "waiting", "paused")) | legacy_cause)
     | [length, (group_by(.) | map([.[0], length]))]' "$REPO_ROOT/tests/fixtures/ledger-2026-10-23.jsonl"
   assert_equal "$status" 0
   assert_equal "$output" '[30,[["daniel",8],["denial",9],["shutdown",6],["stow",3],["worker",4]]]'
   # One line of each rule, in the order the rules are tried.
-  run jq -L "$REPO_ROOT/bin/lib" -nrc 'include "ledger";
+  run jq -L "$REPO_ROOT/bin/lib" -nrc 'include "ledger"; include "upcast";
     {event: "paused", reason: "Stowed ad6520fc for shutdown"},
     {event: "paused", reason: "team-worker: no room for session:reviewer at minor (30%)"},
     {event: "waiting", on: "the weekly limit", reason: "until Monday"},
@@ -478,11 +479,11 @@ problems() {
   on closed '{archive: [], returned: [], kept: []}'
   assert_equal "$(problems retro-change '{retro: "T1", proposals: "1, 2"}')" ""
   assert_equal "$(problems retro-change '{retro: "T5", proposals: "1"}')" "T1 is closed, and a closed task takes no retro-change"
-  assert_equal "$(problems merge-standing '{project: "proj", discord_message: "1", discord_channel: "2"}')" ""
-  assert_equal "$(problems merge-default-withdrawn '{scope: "all", discord_message: "1", discord_channel: "2"}')" ""
-  assert_equal "$(problems merge-default-restored '{scope: "proj", discord_message: "1", discord_channel: "2"}')" ""
-  assert_equal "$(problems retro-schedule '{every_hours: 168, discord_message: "1"}')" ""
-  assert_equal "$(problems architecture-schedule '{every_hours: 168, discord_message: "1"}')" ""
+  assert_equal "$(problems merge-standing '{project: "proj", message: "1", channel: "2"}')" ""
+  assert_equal "$(problems merge-default-withdrawn '{scope: "all", message: "1", channel: "2"}')" ""
+  assert_equal "$(problems merge-default-restored '{scope: "proj", message: "1", channel: "2"}')" ""
+  assert_equal "$(problems retro-schedule '{every_hours: 168, message: "1"}')" ""
+  assert_equal "$(problems architecture-schedule '{every_hours: 168, message: "1"}')" ""
   assert_equal "$(problems asked '{id: "a1", text: "which?"}')" "T1 is closed, and a closed task takes no asked"
   # A closed task of another path takes no retro-change, even one naming it.
   events=()
@@ -492,25 +493,25 @@ problems() {
 }
 
 @test "a new task takes a thread and then its opened, and an opened task no second opened" {
-  assert_equal "$(problems thread '{discord_thread: "1563"}')" ""
-  on thread '{discord_thread: "1563"}'
+  assert_equal "$(problems conversation '{conversation: "1563"}')" ""
+  on conversation '{conversation: "1563"}'
   assert_equal "$(problems opened '{path: "feature"}')" ""
   opened feature
   assert_equal "$(problems opened '{path: "feature"}')" "T1 is opened already, at 2026-11-01T00:01:00Z"
-  assert_equal "$(problems thread '{discord_thread: "1564"}')" ""
+  assert_equal "$(problems conversation '{conversation: "1564"}')" ""
 }
 
 @test "an event of a task not opened is refused, naming what its status takes, and review as T99's first event is refused" {
   run fold_read 'transition_problems({ts: "2026-11-01T00:00:00Z", task: "T99", event: "review", verdict: "pass", head: "a1b2c3d"})'
-  assert_equal "$output" "T99 is not opened (no opened event), and it takes only thread and opened before its opened, not review"
+  assert_equal "$output" "T99 is not opened (no opened event), and it takes only conversation and opened before its opened, not review"
   # A legacy task (events, no opened) takes its closed too, as team-close of a half-opened task.
   on launch '{role: "builder", session: "b1"}'
   assert_equal "$(problems review '{verdict: "pass", head: "a1b2c3d"}')" \
-    "T1 is not opened (no opened event), and it takes only thread, opened and closed before its opened, not review"
+    "T1 is not opened (no opened event), and it takes only conversation, opened and closed before its opened, not review"
   assert_equal "$(problems closed)" ""
   # A kind the table does not list takes default: an open task only.
   assert_equal "$(problems image-posted)" \
-    "T1 is not opened (no opened event), and it takes only thread, opened and closed before its opened, not image-posted"
+    "T1 is not opened (no opened event), and it takes only conversation, opened and closed before its opened, not attachment-posted"
 }
 
 @test "a kind the table takes only in some phases is refused in the others, naming them" {
@@ -521,7 +522,7 @@ problems() {
   assert_equal "$(problems plan-approved)" ""
   FOLD_LIB=$BATS_TEST_TMPDIR/lib
   mkdir -p "$FOLD_LIB"
-  cp "$REPO_ROOT/bin/lib/ledger.jq" "$REPO_ROOT/bin/lib/repo-moves.json" "$REPO_ROOT/bin/lib/stall-limits.json" "$FOLD_LIB/"
+  cp "$REPO_ROOT/bin/lib/ledger.jq" "$REPO_ROOT/bin/lib/upcast.jq" "$REPO_ROOT/bin/lib/repo-moves.json" "$REPO_ROOT/bin/lib/stall-limits.json" "$FOLD_LIB/"
   jq '.kinds["plan-approved"].phases = ["planning", "building", "merged-part", "merged"]' "$REPO_ROOT/bin/lib/lifecycle.json" \
     >"$FOLD_LIB/lifecycle.json"
   assert_equal "$(problems plan-approved)" \
@@ -551,8 +552,8 @@ problems() {
 
 @test "check_lifecycle replays raw lines in one pass, each task's event against the state before it" {
   run jq -L "$REPO_ROOT/bin/lib" -nRc --slurpfile contract "$REPO_ROOT/bin/lib/ledger-contract.json" \
-    'include "ledger"; $contract[0] as $contract | check_lifecycle' <<'LEDGER'
-{"ts":"2026-11-01T00:00:00Z","task":"T2","event":"thread","discord_thread":"1"}
+    'include "ledger"; include "upcast"; $contract[0] as $contract | check_lifecycle' <<'LEDGER'
+{"ts":"2026-11-01T00:00:00Z","task":"T2","event":"conversation","conversation":"1"}
 {"ts":"2026-11-01T00:01:00Z","task":"T2","event":"opened","path":"small"}
 not JSON
 
@@ -565,12 +566,12 @@ LEDGER
   # from is the table's own lifecycle_from, whatever the checkout sets it to.
   local from
   from=$(jq -c '.lifecycle_from' "$REPO_ROOT/bin/lib/lifecycle.json")
-  assert_equal "$output" '{"total":8,"from":'"$from"',"bad":[{"line":5,"task":"T3","event":"asked","ts":"2026-11-01T00:02:00Z","problems":["T3 is not opened (no opened event), and it takes only thread and opened before its opened, not asked"]},{"line":8,"task":"T2","event":"answered","ts":"2026-11-01T00:05:00Z","problems":["T2 is closed, and a closed task takes no answered"]}]}'
+  assert_equal "$output" '{"total":8,"from":'"$from"',"bad":[{"line":5,"task":"T3","event":"asked","ts":"2026-11-01T00:02:00Z","problems":["T3 is not opened (no opened event), and it takes only conversation and opened before its opened, not asked"]},{"line":8,"task":"T2","event":"answered","ts":"2026-11-01T00:05:00Z","problems":["T2 is closed, and a closed task takes no answered"]}]}'
 }
 
 @test "the team task's lines are no task's: the table neither checks nor folds them" {
   run jq -L "$REPO_ROOT/bin/lib" -nRc --slurpfile contract "$REPO_ROOT/bin/lib/ledger-contract.json" \
-    'include "ledger"; $contract[0] as $contract | check_lifecycle' <<'LEDGER'
+    'include "ledger"; include "upcast"; $contract[0] as $contract | check_lifecycle' <<'LEDGER'
 {"ts":"2026-11-01T00:00:00Z","task":"team","event":"ledger-accepted","machine":"m","epoch":2,"anchor":{"lines":3,"head":"a"},"ledger":{"lines":4,"head":"b"}}
 {"ts":"2026-11-01T00:01:00Z","task":"team","event":"closed"}
 {"ts":"2026-11-01T00:02:00Z","task":"T2","event":"asked","id":"a1","text":"which?"}
@@ -578,12 +579,12 @@ LEDGER
   assert_equal "$status" 0
   local from
   from=$(jq -c '.lifecycle_from' "$REPO_ROOT/bin/lib/lifecycle.json")
-  assert_equal "$output" '{"total":3,"from":'"$from"',"bad":[{"line":3,"task":"T2","event":"asked","ts":"2026-11-01T00:02:00Z","problems":["T2 is not opened (no opened event), and it takes only thread and opened before its opened, not asked"]}]}'
+  assert_equal "$output" '{"total":3,"from":'"$from"',"bad":[{"line":3,"task":"T2","event":"asked","ts":"2026-11-01T00:02:00Z","problems":["T2 is not opened (no opened event), and it takes only conversation and opened before its opened, not asked"]}]}'
   run fold_read '[{ts: "2026-11-01T00:00:00Z", task: team_task, event: "ledger-accepted"}] as $e
     | [(lifecycle_start | lifecycle_problems($e[0])), ($e | lifecycle == lifecycle_start), ($e | transition_problems($e[0]))]'
   assert_equal "$status" 0
   assert_equal "$output" '[true]'
-  run jq -L "$REPO_ROOT/bin/lib" -nRc 'include "ledger"; [ledger_events[].task]' <<'LEDGER'
+  run jq -L "$REPO_ROOT/bin/lib" -nRc 'include "ledger"; include "upcast"; [ledger_events[].task]' <<'LEDGER'
 {"ts":"2026-11-01T00:00:00Z","task":"team","event":"ledger-accepted","machine":"m","epoch":2,"anchor":{"lines":3,"head":"a"},"ledger":{"lines":4,"head":"b"}}
 {"ts":"2026-11-01T00:02:00Z","task":"T2","event":"opened","title":"x"}
 LEDGER
@@ -595,13 +596,13 @@ LEDGER
   # Generated from lifecycle.json's causes: for each cause a park of its first kind (a blocked or
   # paused naming the builder's role), after an open ask a1 (the ask of a wait of cause ask), then
   # one event, the park ended exactly when the row says that event ends it.
-  run jq -L "$REPO_ROOT/bin/lib" -nc 'include "ledger";
+  run jq -L "$REPO_ROOT/bin/lib" -nc 'include "ledger"; include "upcast";
     [{ts: "2026-11-01T00:00:00Z", task: "T1", event: "opened", path: "feature"},
      {ts: "2026-11-01T00:01:00Z", task: "T1", event: "asked", id: "a1", text: "Which?"}] as $base
     | {"launch of its role": {event: "launch", role: "builder", session: "b9"},
        "launch of another role": {event: "launch", role: "reviewer", session: "r9"},
        "resumed id= of it": {event: "resumed", id: "@"},
-       "resumed id= of it with discord_message": {event: "resumed", id: "@", discord_message: "1"},
+       "resumed id= of it with message": {event: "resumed", id: "@", message: "1"},
        "resumed id= of another park": {event: "resumed", id: "paused-9"},
        "resumed all=true": {event: "resumed", all: true},
        "resumed brief= alone": {event: "resumed", brief: "brief-merge-base"},
@@ -611,15 +612,15 @@ LEDGER
       | ({reason: "r", cause: $cause}
          + if IN($kind; "blocked", "paused") then {role: "builder", session: "b1"} else {} end
          + if $kind == "waiting" then {on: "Daniel"} else {} end
-         + if $kind == "held" then {discord_message: "1"} else {} end
+         + if $kind == "held" then {message: "1"} else {} end
          + if $cause == "ask" then {ask: "a1"} else {} end) as $fields
       | $cases | to_entries[] | .key as $case
       | ({ts: "2026-11-01T00:03:00Z", task: "T1"} + .value | if .id == "@" then .id = "\($kind)-1" else . end) as $e
-      | ($base + [{ts: "2026-11-01T00:02:00Z", task: "T1", event: $kind} + $fields, $e] | lifecycle.parks == []) as $ended
+      | ($base + [{ts: "2026-11-01T00:02:00Z", task: "T1", event: $kind} + $fields, $e] | map(wire_upcast) | lifecycle.parks == []) as $ended
       | {"launch of its role": IN($row.launch; "any", "role"),
          "launch of another role": ($row.launch == "any"),
          "resumed id= of it": ($row.resume == "id"),
-         "resumed id= of it with discord_message": IN($row.resume; "id", "daniel"),
+         "resumed id= of it with message": IN($row.resume; "id", "daniel"),
          "resumed id= of another park": false,
          "resumed all=true": $row.all,
          "resumed brief= alone": false,
@@ -643,14 +644,14 @@ LEDGER
 @test "T278's A2: a resumed id= of a worker's block leaves Daniel's held standing" {
   opened feature
   on plan-approved '{by: "Daniel"}'
-  on held '{reason: "Daniel: hold until I say", cause: "daniel-hold", discord_message: "1"}'
+  on held '{reason: "Daniel: hold until I say", cause: "daniel-hold", message: "1"}'
   on blocked '{reason: "builder: npm registry down", cause: "worker"}'
   on resumed '{id: "blocked-1"}'
   assert_equal "$(fold_read '[phase, (lifecycle.parks | map(.id))]')" '["held",["held-1"]]'
   # all=true leaves it too, and Daniel's word lifts it.
   on resumed '{all: true}'
   assert_equal "$(fold_read '[phase, (lifecycle.parks | map(.id))]')" '["held",["held-1"]]'
-  on resumed '{id: "held-1", discord_message: "2"}'
+  on resumed '{id: "held-1", message: "2"}'
   assert_equal "$(fold_read '[phase, (lifecycle.parks | map(.id))]')" '["building",[]]'
 }
 
@@ -724,14 +725,14 @@ LEDGER
   assert_equal "$(problems resumed '{id: "held-1"}')" "T1 has no standing park held-1; its standing parks: waiting-1"
   assert_equal "$(problems resumed '{id: "waiting-1"}')" \
     "waiting-1 is the wait on ask door-data, which ends when the ask is answered (team-answer), not with a resumed"
-  on held '{reason: "Daniel: hold", cause: "daniel-hold", discord_message: "1"}'
-  assert_equal "$(problems held '{reason: "again", cause: "daniel-hold", discord_message: "2"}')" \
+  on held '{reason: "Daniel: hold", cause: "daniel-hold", message: "1"}'
+  assert_equal "$(problems held '{reason: "again", cause: "daniel-hold", message: "2"}')" \
     "T1 is on Daniel's hold already: held-1 since 2026-11-01T00:03:00Z"
-  assert_equal "$(problems resumed '{id: "held-1"}')" "held-1 is Daniel's hold, which only a resumed with discord_message, Daniel's word, lifts"
-  assert_equal "$(problems resumed '{id: "held-1", discord_message: "3"}')" ""
+  assert_equal "$(problems resumed '{id: "held-1"}')" "held-1 is Daniel's hold, which only a resumed with message, Daniel's word, lifts"
+  assert_equal "$(problems resumed '{id: "held-1", message: "3"}')" ""
   assert_equal "$(problems resumed '{all: true}')" ""
   on answered '{id: "door-data", answer: "the old data"}'
-  on resumed '{id: "held-1", discord_message: "3"}'
+  on resumed '{id: "held-1", message: "3"}'
   assert_equal "$(problems resumed '{id: "held-1"}')" "T1 has no standing park held-1; its standing parks: none"
 }
 
@@ -742,7 +743,7 @@ refusal() {
 
 @test "launch_refusal refuses a closed or unopened task, Daniel's hold, an open ask and a feature task's build before its plan" {
   # Not opened: every role, ops too.
-  on thread '{discord_thread: "1"}'
+  on conversation '{conversation: "1"}'
   assert_equal "$(refusal builder)" "T1 is not open: the ledger has no opened event for it"
   assert_equal "$(refusal ops)" "T1 is not open: the ledger has no opened event for it"
   events=()
@@ -754,11 +755,11 @@ refusal() {
   on plan-approved '{by: "Daniel"}'
   assert_equal "$(refusal builder)" ""
   # Daniel's hold refuses every role but ops, naming the word that lifts it.
-  on held '{reason: "Daniel: not before the release", cause: "daniel-hold", discord_message: "1"}'
-  assert_equal "$(refusal builder)" "T1 is on Daniel's hold since 2026-11-01T00:02:00Z (held-1): Daniel: not before the release; only Daniel's word lifts it: team-log T1 resumed id=held-1 discord_message=<their message id>"
+  on held '{reason: "Daniel: not before the release", cause: "daniel-hold", message: "1"}'
+  assert_equal "$(refusal builder)" "T1 is on Daniel's hold since 2026-11-01T00:02:00Z (held-1): Daniel: not before the release; only Daniel's word lifts it: team-log T1 resumed id=held-1 message=<their message id>"
   assert_equal "$(refusal '')" "$(refusal reviewer)"
   assert_equal "$(refusal ops)" ""
-  on resumed '{id: "held-1", discord_message: "2"}'
+  on resumed '{id: "held-1", message: "2"}'
   # An open ask refuses unless the launch names it; an id that is no open ask is refused.
   on asked '{id: "door-data", text: "Which door data?"}'
   assert_equal "$(refusal builder)" "T1 has an unanswered ask, door-data, since 2026-11-01T00:04:00Z; launch past it with --past-ask door-data"
@@ -779,7 +780,7 @@ refusal() {
   on pr '{url: "https://github.com/owner/proj/pull/5", head: "1111111"}'
   on review '{verdict: "pass", head: "1111111"}'
   on merged '{pr: 5, merge: "fedcba9", head: "1111111", by: "Daniel", url: "https://github.com/owner/proj/pull/5", phases_left: [2]}'
-  on plan-approval-withdrawn '{discord_message: "9"}'
+  on plan-approval-withdrawn '{message: "9"}'
   assert_equal "$(fold_read phase)" merged-part
   assert_equal "$(refusal builder)" "$withdrawn builder until Daniel approves the plan again (plan-approved by=Daniel)"
   assert_equal "$(refusal reviewer)" "$withdrawn reviewer until Daniel approves the plan again (plan-approved by=Daniel)"
@@ -792,7 +793,7 @@ refusal() {
   on plan-approved '{by: "Daniel"}'
   builder_launch b1
   on ticket-done '{ticket: "01"}'
-  on plan-approval-withdrawn '{discord_message: "9"}'
+  on plan-approval-withdrawn '{message: "9"}'
   assert_equal "$(fold_read phase)" planning
   withdrawn=${withdrawn/00:05:00Z/00:04:00Z}
   assert_equal "$(refusal builder)" "$withdrawn builder until Daniel approves the plan again (plan-approved by=Daniel)"
@@ -802,7 +803,7 @@ refusal() {
   on plan-approved '{by: "coordinator"}'
   on ticket-done '{ticket: "01"}'
   on "done" '{role: "builder", session: "b1", report: "05"}'
-  on plan-approval-withdrawn '{discord_message: "9"}'
+  on plan-approval-withdrawn '{message: "9"}'
   assert_equal "$(refusal builder)" "$withdrawn builder until Daniel approves the plan again (plan-approved by=Daniel)"
   assert_equal "$(refusal reviewer)" "$withdrawn reviewer until Daniel approves the plan again (plan-approved by=Daniel)"
 }
@@ -858,11 +859,11 @@ refusal() {
   opened feature
   on plan-approved '{by: "Daniel"}'
   builder_launch b1
-  on held '{reason: "Daniel: hold", cause: "daniel-hold", discord_message: "1"}'
+  on held '{reason: "Daniel: hold", cause: "daniel-hold", message: "1"}'
   on waiting '{on: "CI", cause: "outside", reason: "the runner"}'
   on stowed '{machine: "m", cause: "level", roles: ["builder"], worktrees: []}'
   assert_equal "$(fold_read stow_hold)" "held: Daniel: hold"
-  on resumed '{id: "held-1", discord_message: "2"}'
+  on resumed '{id: "held-1", message: "2"}'
   # The outside wait before the stow does not hold it (the stowed worker's own state).
   assert_equal "$(fold_read stow_hold)" "null"
   events=()

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Folds one ledger two ways and compares them: teamd ledger fold, the Rust fold, against the jq
 # fold of an oracle's ledger.jq, by default this checkout's bin/lib (a directory holding
-# ledger.jq, ledger-contract.json, lifecycle.json and repo-moves.json). The jq side reads the
-# ledger's lines as teamd does, each JSON object with a string task, groups them by task in the
-# order of each task's first line, and runs lifecycle and plan_approval over each task's
-# canonical events in ledger order. It compares the two task by task after jq -S, then teamd
+# ledger.jq, upcast.jq, ledger-contract.json, lifecycle.json and repo-moves.json). The jq side
+# reads the ledger's lines as teamd does, each JSON object with a string task, groups them by task
+# in the order of each task's first line, and runs lifecycle and plan_approval over each task's
+# canonical events, in version 2's names (wire_upcast), in ledger order. It compares the two task by task after jq -S, then teamd
 # ledger check-lifecycle (lifecycle_from as its own table gives it) with the oracle's
 # check_lifecycle, and then teamd ledger replay-check's lifecycle findings, line for line, with the
 # same check_lifecycle's total and bad. The teamd it runs is bin/lib/teamd.sh's teamd_path: TEAM_TEAMD when set,
@@ -56,7 +56,7 @@ while (($#)); do
 done
 [[ -n $ledger ]] || usage_error "$usage"
 [[ -f $ledger ]] || die "no ledger $ledger"
-for file in ledger.jq ledger-contract.json lifecycle.json repo-moves.json; do
+for file in ledger.jq upcast.jq ledger-contract.json lifecycle.json repo-moves.json; do
   [[ -f $oracle/$file ]] || die "the oracle $oracle has no $file"
 done
 
@@ -65,7 +65,7 @@ teamd=$(teamd_path) || die "no teamd to run"
 # The oracle's ledger.jq run as ledger_jq runs this checkout's.
 oracle_jq() {
   jq -L "$oracle" --slurpfile contract "$oracle/ledger-contract.json" --arg home "$HOME" \
-    "include \"ledger\"; \$contract[0] as \$contract | $1" "${@:2}"
+    "include \"ledger\"; include \"upcast\"; \$contract[0] as \$contract | $1" "${@:2}"
 }
 
 rust_fold=$(team_mktemp)
@@ -85,7 +85,7 @@ oracle_jq '
     | select(type == "object" and (.task | type) == "string")) as $e
     ({order: [], tasks: {}};
       (if .tasks | has($e.task) then . else .order += [$e.task] end)
-      | .tasks[$e.task] += [$e | canonical_event])
+      | .tasks[$e.task] += [$e | canonical_event | wire_upcast])
   | .tasks as $tasks
   | .order[]
   | {task: ., lifecycle: ($tasks[.] | lifecycle), plan_approval: ($tasks[.] | plan_approval)}' \

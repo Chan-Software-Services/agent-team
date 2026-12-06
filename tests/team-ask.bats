@@ -10,10 +10,10 @@ setup() {
   sandbox
   cat >"$TEAM_HOME/ledger.jsonl" <<'LEDGER'
 {"ts":"2026-10-01T10:00:00Z","task":"T7","event":"opened","project":"agent-team","path":"feature","type":"feat","title":"x","branch":"feat/T7-x","base":"dev","base_sha":"0123456","worktree":"/w/7"}
-{"ts":"2026-10-01T10:00:01Z","task":"T7","event":"thread","discord_thread":"2222"}
+{"ts":"2026-10-01T10:00:01Z","task":"T7","event":"conversation","conversation":"2222"}
 {"ts":"2026-10-01T10:00:02Z","task":"T8","event":"opened","project":"agent-team","path":"feature","type":"feat","title":"y","branch":"feat/T8-y","base":"dev","base_sha":"0123456","worktree":"/w/8"}
 {"ts":"2026-10-01T10:00:03Z","task":"T9","event":"opened","project":"agent-team","path":"feature","type":"feat","title":"z","branch":"feat/T9-z","base":"dev","base_sha":"0123456","worktree":"/w/9"}
-{"ts":"2026-10-01T10:00:04Z","task":"T9","event":"thread","discord_thread":"3333"}
+{"ts":"2026-10-01T10:00:04Z","task":"T9","event":"conversation","conversation":"3333"}
 {"ts":"2026-10-01T10:00:05Z","task":"T9","event":"closed","archive":[],"returned":[],"kept":[]}
 LEDGER
   echo '{"dmPolicy": "allowlist", "allowFrom": ["757"], "groups": {}, "pending": {}}' \
@@ -65,11 +65,11 @@ logged() {
   assert_equal "$(posted)" '"Which of the two sign-in limits stays?  \n\nFive tries a minute, or ten an hour."
 "<@757> T7 has a question for you in <#2222>: Which of the two sign-in limits stays?"'
   assert_equal "$(logged)" '{"task":"T7","event":"question","role":"planner","text":"Which of the two sign-in limits stays?  \n\nFive tries a minute, or ten an hour."}
-{"task":"T7","event":"asked","id":"sign-in","text":"Which of the two sign-in limits stays?","discord_message":"1564000000000000001"}'
+{"task":"T7","event":"asked","id":"sign-in","text":"Which of the two sign-in limits stays?","message":{"door":"discord","id":"1564000000000000001"}}'
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
   assert_equal "$status" 0
   # The asked is the task's wait on Daniel, with no waiting line of its own.
-  assert_equal "$(jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; map(select(.task == "T7")) | [waiting.reason, parked]' \
+  assert_equal "$(jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast"; map(select(.task == "T7")) | [waiting.reason, parked]' \
     "$TEAM_HOME/ledger.jsonl")" '["ask sign-in",true]'
   # waiting.md lists it by the end of the command, linked to the question.
   assert_equal "$(waiting_items_shown | head -n 1)" \
@@ -78,10 +78,10 @@ logged() {
 
 @test "--tickets logs the ask with the tickets it holds, which parks the task only once none of its work is unfinished" {
   run_bin -0 team-ask T7 prune --file "$BATS_TEST_TMPDIR/q.md" --tickets 03,04
-  assert_equal "$(logged)" '{"task":"T7","event":"asked","id":"prune","text":"Which of the two sign-in limits stays?","tickets":["03","04"],"discord_message":"1564000000000000001"}'
+  assert_equal "$(logged)" '{"task":"T7","event":"asked","id":"prune","text":"Which of the two sign-in limits stays?","tickets":["03","04"],"message":{"door":"discord","id":"1564000000000000001"}}'
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
   assert_equal "$status" 0
-  assert_equal "$(jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; map(select(.task == "T7")) | parked' "$TEAM_HOME/ledger.jsonl")" true
+  assert_equal "$(jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast"; map(select(.task == "T7")) | parked' "$TEAM_HOME/ledger.jsonl")" true
   # Anything but two-digit numbers joined by commas is a usage error, and nothing is posted.
   local before bad
   before=$(stub_calls curl | wc -l)
@@ -103,7 +103,7 @@ logged() {
   run_bin -0 team-ask T7 merge --file "$BATS_TEST_TMPDIR/merge.md"
   # A reply of Daniel's sent after the pr event: a message id of a minute from now.
   local reply=$(((($(date -u +%s) + 60 - 1420070400) * 1000) << 22))
-  TEAM_HOME=$TEAM_HOME run -0 "$REPO_ROOT/bin/team-log" T7 merge-approved "url=$url" "discord_message=$reply" head=abc1234def
+  TEAM_HOME=$TEAM_HOME run -0 "$REPO_ROOT/bin/team-log" T7 merge-approved "url=$url" "message=$reply" head=abc1234def
   run_bin -0 team-inbox
   assert_equal "$(jq -r '.items[].key | split(" ")[:3] | join(" ")' "$TEAM_HOME/waiting.json")" "ask T7 startup"
   TEAM_HOME=$TEAM_HOME run -0 "$REPO_ROOT/bin/team-log" T7 answered id=startup answer=yes
@@ -128,7 +128,7 @@ It runs only on a reply in Discord with a line that starts with yes, or, by its 
   assert_equal "$(logged | jq -c 'select(.event == "asked")')" \
     "$(jq -cn --arg path "$path" --arg hash "$hash" '{task: "T7", event: "asked", id: "fix",
       text: "Which of the two sign-in limits stays?", script: $path, sha256: $hash,
-      discord_message: "1564000000000000001"}')"
+      message: {door: "discord", id: "1564000000000000001"}}')"
   assert_equal "$(logged | jq -r .event)" "question
 asked"
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
@@ -181,8 +181,8 @@ asked"
   local line="An ops question of 71 characters, in T7's thread."
   assert_equal "$(posted)" "$(jq -cn --arg q "$question" '$q')
 \"<@757> T7 has a question for you in <#2222>: $line\""
-  assert_equal "$(logged)" "{\"task\":\"T7\",\"event\":\"question\",\"role\":\"ops\",\"chars\":71,\"discord_message\":\"1564000000000000001\"}
-{\"task\":\"T7\",\"event\":\"asked\",\"id\":\"write-1\",\"text\":\"$line\",\"discord_message\":\"1564000000000000001\"}"
+  assert_equal "$(logged)" "{\"task\":\"T7\",\"event\":\"question\",\"role\":\"ops\",\"chars\":71,\"message\":{\"door\":\"discord\",\"id\":\"1564000000000000001\"}}
+{\"task\":\"T7\",\"event\":\"asked\",\"id\":\"write-1\",\"text\":\"$line\",\"message\":{\"door\":\"discord\",\"id\":\"1564000000000000001\"}}"
   if grep -E 'Dupré|1187' "$TEAM_HOME/ledger.jsonl"; then
     echo "the ledger holds the ops question's text" >&2
     return 1
@@ -226,8 +226,8 @@ https://discord.com/api/v10/channels/1562486564871995482/messages"
   # The ping in #coordinator is text alone.
   assert_equal "$(posted)" '"<@757> T7 has a question for you in <#2222>: Which of the two sign-in limits stays?"'
   [[ $(tail -n 1 <<<"$posts") != *'"-F"'* ]]
-  assert_equal "$(logged | jq -c 'select(.event != "image-posted")')" '{"task":"T7","event":"asked","id":"plan","text":"Which of the two sign-in limits stays?","discord_message":"1564000000000000001"}'
-  assert_equal "$(logged | jq -c 'select(.event == "image-posted") | [.thread, .discord_thread, .discord_message, .file]')" \
+  assert_equal "$(logged | jq -c 'select(.event != "attachment-posted")')" '{"task":"T7","event":"asked","id":"plan","text":"Which of the two sign-in limits stays?","message":{"door":"discord","id":"1564000000000000001"}}'
+  assert_equal "$(logged | jq -c 'select(.event == "attachment-posted") | [.conversation_kind, .conversation.id, .message.id, .file]')" \
     '["task","2222","1564000000000000001","tickets.png"]
 ["task","2222","1564000000000000001","second.png"]'
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
@@ -355,8 +355,8 @@ EOF
 
 @test "a topic task is asked nothing, since its questions are its own, in its thread, and nothing is posted or logged" {
   printf '%s\n' \
-    '{"ts":"2026-10-01T10:00:06Z","task":"T10","event":"opened","project":"agent-team","path":"topic","type":"research","title":"t","branch":"research/T10-t","base":"dev","base_sha":"0123456","worktree":"/w/10","discord_message":"1563000000000000010","discord_channel":"1563000000000000011"}' \
-    '{"ts":"2026-10-01T10:00:07Z","task":"T10","event":"interview-thread","discord_thread":"4444"}' \
+    '{"ts":"2026-10-01T10:00:06Z","task":"T10","event":"opened","project":"agent-team","path":"topic","type":"research","title":"t","branch":"research/T10-t","base":"dev","base_sha":"0123456","worktree":"/w/10","message":"1563000000000000010","channel":"1563000000000000011"}' \
+    '{"ts":"2026-10-01T10:00:07Z","task":"T10","event":"interview-conversation","conversation":"4444"}' \
     >>"$TEAM_HOME/ledger.jsonl"
   local before
   before=$(cat "$TEAM_HOME/ledger.jsonl")

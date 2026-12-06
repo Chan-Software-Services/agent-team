@@ -3,8 +3,8 @@
 #
 # A topic, planner or reviewer session's shell runs in confine.py's write domain, which refuses
 # every write to the team home but the task's ui/ directory, the ledger included, so the three
-# kinds its scripts log (team-post's image-posted and image-retracted, team-thread wait's and
-# team-ui --capture's walk-note) go through a spool in the session tmp, which the domain lets it
+# kinds its scripts log (team-post's attachment-posted and attachment-retracted, team-thread wait's and
+# team-ui --capture's walk-message) go through a spool in the session tmp, which the domain lets it
 # write, to the hook, which Claude Code runs outside the domain after each Bash call and at the
 # session's stop, and which appends each to the ledger as the script that spooled it once every
 # check holds. No other kind is relayed, so a write-confined
@@ -18,11 +18,11 @@
 # Provides ledger_relay_kind, ledger_relay_spool and ledger_relay_run.
 # shellcheck shell=bash
 
-# Whether <kind> is one a write-confined session's scripts log, each relayed; every other kind is
-# refused: ledger_relay_kind <kind>
+# Whether <kind> is one a write-confined session's scripts log, each relayed; every other kind, a
+# version 1 name of the three among them, is refused: ledger_relay_kind <kind>
 ledger_relay_kind() {
   case $1 in
-    image-posted | image-retracted | walk-note) return 0 ;;
+    attachment-posted | attachment-retracted | walk-message) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -47,16 +47,16 @@ ledger_relay_checked() {
 
 # Spool <event> for the relay hook, the calling script its writer, after the checks ledger_append
 # runs before its lock (ledger_relay_checked); a kind not relayed is refused, "<script>: a
-# write-confined session cannot log <kind>; only image-posted, image-retracted and walk-note are
-# relayed", and so is a session that names no spool (AGENT_TEAM_LEDGER_RELAY, which confine.py
-# sets beside AGENT_TEAM_CONFINE_WRITES), each exit 1 with nothing spooled:
+# write-confined session cannot log <kind>; only attachment-posted, attachment-retracted and
+# walk-message are relayed", and so is a session that names no spool (AGENT_TEAM_LEDGER_RELAY,
+# which confine.py sets beside AGENT_TEAM_CONFINE_WRITES), each exit 1 with nothing spooled:
 # ledger_relay_spool <event>
 ledger_relay_spool() {
   local writer=${0##*/} spool=${AGENT_TEAM_LEDGER_RELAY:-} line kind entry fd tries status
   line=$(ledger_relay_checked "$1" "$writer") || exit 1
   kind=$(jq -r '.event | strings' <<<"$line")
   ledger_relay_kind "$kind" ||
-    die "a write-confined session cannot log $kind; only image-posted, image-retracted and walk-note are relayed"
+    die "a write-confined session cannot log $kind; only attachment-posted, attachment-retracted and walk-message are relayed"
   [[ $spool == /* ]] ||
     die "a write-confined session names no relay spool (AGENT_TEAM_LEDGER_RELAY), so it cannot log $kind"
   entry=$(jq -cn --arg writer "$writer" --argjson event "$line" '{writer: $writer, event: $event}')
@@ -165,8 +165,9 @@ ledger_relay_file() {
 
 # Set why to the reason the relayed <event> of <writer> is refused for the session's <task>, or
 # leave it empty and LEDGER_LINE its line: ledger_relay_check <event> <writer> <task>
-# An image's line must name one of the task's own Discord threads of its thread field, any
-# interview-thread event's for interview and any thread event's for task, since team-post
+# An image's line must name one of the task's own Discord
+# threads of its conversation_kind, any interview-conversation event's for interview and any
+# conversation event's for task, since team-post
 # --retract deletes what such a line names, in the thread that holds the post, which a reseeded
 # interview may have left behind.
 ledger_relay_check() {
@@ -176,17 +177,17 @@ ledger_relay_check() {
   if [[ $line_task != "$3" ]]; then
     why="its task is ${line_task:-none}, not this session's $3"
   elif ! ledger_relay_kind "$kind"; then
-    why="${kind:-an event of no kind} is not a relayed kind; only image-posted, image-retracted and walk-note are"
+    why="${kind:-an event of no kind} is not a relayed kind; only attachment-posted, attachment-retracted and walk-message are"
   elif ! LEDGER_LINE=$(ledger_relay_checked "$1" "$2" 2>&1); then
     why=${LEDGER_LINE##*$'\n'} LEDGER_LINE=''
     why=${why#"${0##*/}: "}
     why=${why#refusing a ledger event: }
-  elif [[ $kind == image-posted || $kind == image-retracted ]]; then
-    named=$(jq -r .discord_thread <<<"$1")
+  elif [[ $kind == attachment-* ]]; then
+    named=$(ledger_jq '.conversation | door_id' -r <<<"$1")
     place='interview thread'
-    [[ $(jq -r .thread <<<"$1") == interview ]] || place='thread'
+    [[ $(jq -r '.conversation_kind' <<<"$1") == interview ]] || place='thread'
     mapfile -t owns < <(task_events "$3" |
-      jq -r --arg kind "${place// /-}" 'select(.event == $kind) | .discord_thread | strings' | awk '!seen[$0]++')
+      ledger_jq 'select(.event == ($kind | gsub(" "; "-"))) | .conversation | door_id | strings' -r --arg kind "${place/thread/conversation}" | awk '!seen[$0]++')
     for own in "${owns[@]}"; do [[ $named != "$own" ]] || return 0; done
     if ((${#owns[@]} > 1)); then
       own=$(printf '%s, ' "${owns[@]}")
