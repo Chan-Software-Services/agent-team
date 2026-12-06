@@ -1409,6 +1409,7 @@ name = "team-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "harness-claude-code",
  "jiff 1.0.3",
  "serde",
  "serde_json",

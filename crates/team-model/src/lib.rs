@@ -3,6 +3,7 @@
 pub mod authority;
 pub mod canonical;
 pub mod chain;
+pub mod codegraph;
 pub mod contract;
 pub mod effect;
 pub mod error;

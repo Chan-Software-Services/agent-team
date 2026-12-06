@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# The agent team's client of teamd's API: its status, the lease, sessions, reports and MCP server, and its guard hooks
+# The agent team's client of teamd's API: its status, the lease, sessions, reports and MCP server, its guard hooks and the hook that only informs
 #
 #   team status [--json]
 #   team lease status [--json] | check | renew | anchor --commit <sha>
 #   team lease take [--steal | --accept-ledger] | release [--commit <sha>]
 #   team guard fence [--coordinator | --assistant]
+#   team hook codegraph-reminder
 #   team <command> --help[=brief|full] [--json]
 #
 # A launcher: it runs team (crates/team-cli), TEAM_CLI when set (the tests' and CI's prebuilt
@@ -16,6 +17,11 @@
 # which the guard judges itself, with TEAM_LIB exported for bin/lib/fence_rules.py, and a missing
 # or stale team is refused at once, never built (team_cli_path 5), since a hook never waits on a
 # build.
+# team hook is a hook's too (the workers' PreToolUse reminder) that only informs and never blocks:
+# it runs with no team home named and is never built (team_cli_path 5), as team guard is, but a
+# missing or stale team, or any failure of the launcher's or of team's, exits 0 with nothing on
+# stdout or stderr (team's stdout is passed on only when it exits 0), so the tool call goes on as
+# if the hook were not there.
 # Exits as team does: 0 done, 1 refused, 2 a malformed line, 70 a bug, 75 unavailable (no teamd
 # serving the team home among them). The launcher's own refusals, of a team home nothing names
 # or of a team it cannot build, exit 1 with one line on stderr; for team guard its refusal is the
@@ -26,6 +32,12 @@ set -euo pipefail
 team_words=("$@")
 team_home_report=1
 set --
+# The hook that only informs exits 0, silent, however it ends, the library's refusals included,
+# which an EXIT trap set before the library takes as the script's exit action.
+if [[ ${team_words[0]:-} == hook ]]; then
+  exec 2>/dev/null
+  trap 'exit 0' EXIT
+fi
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh"
 
 team_asks_help() {
@@ -47,6 +59,13 @@ team_guard_refuse() {
   team_tmp_clean
   exit 2
 }
+
+if [[ ${team_words[0]:-} == hook ]]; then
+  team_cli=$(team_cli_path 5) || exit 0
+  team_hook_out=$("$team_cli" "${team_words[@]}") || exit 0
+  [[ -z $team_hook_out ]] || printf '%s\n' "$team_hook_out"
+  exit 0
+fi
 
 team_cli_err=$(team_mktemp)
 if [[ ${team_words[0]:-} == guard ]]; then

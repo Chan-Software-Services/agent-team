@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod guard;
+mod hook;
 mod lease;
 mod report;
 mod sessions;
@@ -23,7 +24,7 @@ use team_platform::Platform;
 #[derive(Debug, Parser)]
 #[command(
     name = "team",
-    about = "The agent team's client of teamd's API: its status, the lease, sessions, reports and MCP server, and its guard hooks",
+    about = "The agent team's client of teamd's API: its status, the lease, sessions, reports and MCP server, its guard hooks and the hook that only informs",
     disable_version_flag = true
 )]
 struct Command {
@@ -79,6 +80,21 @@ enum Group {
         about = "Run a PreToolUse guard hook over the hook's JSON on stdin"
     )]
     Guard(GuardCommand),
+    #[command(
+        subcommand,
+        about = "Run a PreToolUse hook that only informs: it adds context and never blocks"
+    )]
+    Hook(HookCommand),
+}
+
+#[derive(Debug, Subcommand)]
+enum HookCommand {
+    #[command(
+        name = "codegraph-reminder",
+        about = "Remind a worker's recursive search of an indexed worktree of CodeGraph",
+        after_long_help = "Reads the hook's JSON on stdin, at most 1 MiB, AGENT_TEAM_ROLE, HOME, and whether the Bash call's worktree root, its cwd or the nearest ancestor holding .git, holds .codegraph/codegraph.db as a regular file; it runs no codegraph command and reads no other file.\nFor a planner's, builder's or reviewer's recursive search (grep -r, rg, find, git grep and the rest) of that worktree, not filtered to files CodeGraph does not index, prints one PreToolUse JSON object whose additionalContext names the codegraph_explore tool and codegraph explore with the search's pattern, and a newline.\nRefuses nothing: it is not a guard, so for anything else, a malformed line or input included, it prints nothing and exits 0."
+    )]
+    CodegraphReminder,
 }
 
 #[derive(Debug, Subcommand)]
@@ -269,6 +285,7 @@ impl LeaseCommand {
 struct Env {
     lease: lease::Env,
     guard: guard::Settings,
+    hook: hook::Settings,
 }
 
 struct Out<'a> {
@@ -351,6 +368,9 @@ fn run(
             stdin,
             out.stderr,
         )),
+        Group::Hook(HookCommand::CodegraphReminder) => {
+            Ok(hook::codegraph_reminder(&env.hook, stdin, out.stdout))
+        }
     }
 }
 
@@ -367,13 +387,15 @@ fn main() -> ExitCode {
     }
     let settings = guard::Settings::from_process();
     let guarded = guard::named(&arguments);
-    let parsed = if guarded {
+    let informing = hook::named(&arguments);
+    let parsed = if guarded || informing {
         parse(&arguments, &mut Vec::new())
     } else {
         parse(&arguments, &mut stderr)
     };
     let command = match parsed {
         Ok(command) => command,
+        Err(_) if informing => return exit(0),
         Err(_) if guarded => return exit(guard::refuse_arguments(&settings, &mut stderr)),
         Err(code) => return exit(code),
     };
@@ -383,6 +405,7 @@ fn main() -> ExitCode {
         &Env {
             lease: lease::Env::from_process(),
             guard: settings,
+            hook: hook::Settings::from_process(),
         },
         &mut io::stdin().lock(),
         &mut Out {
@@ -416,6 +439,7 @@ mod tests {
                 tty: PathBuf::from("/nonexistent/tty"),
             },
             guard: guard::Settings::default(),
+            hook: hook::Settings::default(),
         };
         let result = run(
             command,
@@ -465,6 +489,8 @@ mod tests {
                 &["team", "mcp"],
                 &["team", "guard"],
                 &["team", "guard", "fence"],
+                &["team", "hook"],
+                &["team", "hook", "codegraph-reminder"],
             ]
             .map(|path| path
                 .iter()
@@ -567,6 +593,8 @@ mod tests {
             &["team", "guard"],
             &["team", "guard", "fence", "--coordinator", "--assistant"],
             &["team", "guard", "fence", "--worker"],
+            &["team", "hook"],
+            &["team", "hook", "codegraph-reminder", "--json"],
         ] {
             let mut stderr = Vec::new();
             let code = parse(&words(line), &mut stderr).expect_err("malformed");

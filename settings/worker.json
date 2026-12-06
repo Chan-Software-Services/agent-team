@@ -538,7 +538,8 @@
         "matcher": "Bash",
         "hooks": [
           { "type": "command", "command": "@TEAM_CODE@/bin/team", "args": ["guard", "fence"], "onFailure": "block", "timeout": 60 },
-          { "type": "command", "command": "@TEAM_CODE@/bin/hooks/command-guard", "args": [], "onFailure": "block", "timeout": 10 }
+          { "type": "command", "command": "@TEAM_CODE@/bin/hooks/command-guard", "args": [], "onFailure": "block", "timeout": 10 },
+          { "type": "command", "command": "@TEAM_CODE@/bin/team", "args": ["hook", "codegraph-reminder"], "timeout": 10 }
         ]
       },
       {

@@ -987,7 +987,7 @@ TOML
     "**Trusted repo**: a worker's working directory is a linked git worktree of one of those repositories, on its task's branch, with origin at that repository on GitHub: github.com/owner/proj"
 }
 
-@test "every role's settings run the fence and command guard hooks on Bash and the session records guard on Read, Grep, Glob and Bash; the planner's and reviewer's add the edit hook" {
+@test "every role's settings run the fence and command guard hooks and then the CodeGraph reminder on Bash and the session records guard on Read, Grep, Glob and Bash; the planner's and reviewer's add the edit hook" {
   open_task T7
   local role settings
   for role in planner builder reviewer; do
@@ -995,7 +995,8 @@ TOML
     settings=$TEAM_HOME/tasks/T7/settings.$role.proj.json
     assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[] | [.command] + .args | join(" ")' "$settings")" \
       "$REPO_ROOT/bin/team guard fence
-$REPO_ROOT/bin/hooks/command-guard"
+$REPO_ROOT/bin/hooks/command-guard
+$REPO_ROOT/bin/team hook codegraph-reminder"
     assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Read|Grep|Glob|Bash") | .hooks[].command' "$settings")" \
       "$REPO_ROOT/bin/hooks/session-records-guard"
     if [[ $role == builder ]]; then
@@ -1014,7 +1015,7 @@ $REPO_ROOT/bin/hooks/command-guard"
     -x $REPO_ROOT/bin/hooks/session-records-guard ]]
 }
 
-@test "every role's generated settings keep onFailure block and the timeout on each PreToolUse hook" {
+@test "every role's generated settings keep onFailure block and the timeout on each PreToolUse guard hook, and no onFailure on the reminder" {
   open_task T7
   ops_stub
   local role settings expected
@@ -1027,6 +1028,7 @@ $REPO_ROOT/bin/hooks/command-guard"
     settings=$(generated settings "$role")
     expected="team guard fence block 60
 command-guard block 10
+team hook codegraph-reminder null 10
 session-records-guard block 10"
     case $role in
       planner | reviewer) expected+=$'\nscratch-only-edits block 30' ;;
@@ -1034,6 +1036,8 @@ session-records-guard block 10"
     esac
     assert_equal "$(jq -r '.hooks.PreToolUse[].hooks[] | "\(if (.command | endswith("/bin/team")) then [.command | ltrimstr("'"$REPO_ROOT"'/bin/")] + .args | join(" ") else .command | ltrimstr("'"$REPO_ROOT"'/bin/hooks/") end) \(.onFailure) \(.timeout)"' "$settings" | sort)" \
       "$(sort <<<"$expected")"
+    # The reminder only informs, so its entry has no onFailure at all: a failure never blocks.
+    assert_equal "$(jq '[.hooks.PreToolUse[].hooks[] | select(.args == ["hook", "codegraph-reminder"]) | has("onFailure")]' "$settings" | jq -c .)" '[false]'
     # The write hook holds ops to its one file, and planners and reviewers to .scratch/.
     case $role in
       planner | reviewer) expected='[]' ;;
