@@ -4,9 +4,11 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
+use std::process::Command;
 use std::time::Duration;
 
-use quint_connect::{Driver, State, Step, quint_run};
+use quint_connect::runner::{self, RunConfig};
+use quint_connect::{Driver, State, Step};
 use serde::Deserialize;
 use team_clock::FakeClock;
 use team_core::lease::{Leases, Place, Ports};
@@ -22,6 +24,7 @@ use tempfile::TempDir;
 const MACHINES: [&str; 2] = ["A", "B"];
 const START: &str = "2026-12-01T00:00:00Z";
 const LEDGER: &str = "ledger.jsonl";
+const DRIVER: &str = "the_lease_module_follows_the_spec";
 const SKIPPED: &str = "skipped: the lease spec's driver runs only with AGENT_TEAM_QUINT=1, as tests/lease-spec sets it, since it needs quint 0.35.0 on PATH";
 
 type Failed = Box<dyn std::error::Error + Send + Sync>;
@@ -519,16 +522,44 @@ impl State<Lease2Spec> for Team {
     }
 }
 
-#[quint_run(
-    spec = "spec/lease.qnt",
-    max_samples = 200,
-    max_steps = 20,
-    seed = "0x2716"
-)]
-fn the_lease_module_follows_the_spec() -> impl Driver {
+#[test]
+fn the_lease_module_follows_the_spec() -> quint_connect::Result {
     if std::env::var_os("AGENT_TEAM_QUINT").is_none_or(|value| value != "1") {
         eprintln!("{SKIPPED}");
-        return;
+        return Ok(());
     }
-    Lease2Spec::new().expect("the driver is built")
+    runner::run_test(
+        Lease2Spec::new().expect("the driver is built"),
+        runner::Config {
+            test_name: DRIVER.to_owned(),
+            gen_config: RunConfig {
+                spec: "spec/lease.qnt".to_owned(),
+                main: None,
+                init: None,
+                step: None,
+                max_samples: Some(200),
+                max_steps: Some(20),
+                seed: "0x2716".to_owned(),
+            },
+        },
+    )
+}
+
+#[test]
+fn a_failed_quint_run_fails_the_driver_with_quints_own_error() {
+    let said = "error: [QNT516] Release v0.8.0 not found: TypeError: fetch failed";
+    let stubs = TempDir::new().expect("a directory for the stub");
+    let quint = stubs.path().join("quint");
+    fs::write(&quint, format!("#!/bin/sh\necho '{said}' >&2\nexit 1\n"))
+        .expect("the stub is written");
+    fs::set_permissions(&quint, fs::Permissions::from_mode(0o755)).expect("the stub runs");
+    let driver = Command::new(std::env::current_exe().expect("this test binary"))
+        .args(["--exact", DRIVER, "--nocapture"])
+        .env("AGENT_TEAM_QUINT", "1")
+        .env("PATH", stubs.path())
+        .output()
+        .expect("the driver starts");
+    let shown = String::from_utf8_lossy(&driver.stderr);
+    assert!(!driver.status.success(), "{shown}");
+    assert!(shown.contains(said), "{shown}");
 }
