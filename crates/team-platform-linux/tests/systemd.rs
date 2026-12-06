@@ -6,18 +6,20 @@
 
 use std::env;
 use std::ffi::OsString;
+use std::fs;
 use std::io::ErrorKind;
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::net::{SocketAddr, UnixDatagram};
 use std::path::PathBuf;
 use std::process::{self, Command};
+use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 
 use team_model::error::{Class, Reason};
 use team_platform::fake::{FakePlatform, Operation};
-use team_platform::{Environment, Notice, Platform, ServiceSpec, ServiceStatus};
-use team_platform_linux::LinuxPlatform;
+use team_platform::{Environment, FileIdentity, Notice, Platform, ServiceSpec, ServiceStatus};
 use team_platform_linux::systemd::{environment, parse_status, status, unit_file};
+use team_platform_linux::{LinuxPlatform, running_program};
 
 fn spec() -> ServiceSpec {
     ServiceSpec {
@@ -199,6 +201,7 @@ fn a_status_is_read_from_systemctl_show() {
             main_pid: Some(4321),
             since: Some(UNIX_EPOCH + Duration::from_secs(1_764_681_234)),
             watchdog: None,
+            program: None,
         }
     );
     let stopped =
@@ -395,4 +398,60 @@ fn a_service_survives_a_logout_when_its_user_lingers() {
     let platform = LinuxPlatform::new(Environment::inside(&std::env::temp_dir()));
     assert_eq!(platform.capabilities().service_survives_logout, lingers);
     assert!(platform.capabilities().service_watchdog);
+}
+
+struct Sleeper(process::Child);
+
+impl Drop for Sleeper {
+    fn drop(&mut self) {
+        let _ignored = self.0.kill();
+        let _ignored = self.0.wait();
+    }
+}
+
+fn sleeper_running(copy: &std::path::Path) -> Sleeper {
+    fs::copy("/bin/sleep", copy).expect("a copy of sleep");
+    for _ in 0..500 {
+        match Command::new(copy).arg("300").spawn() {
+            Err(error) if error.kind() == ErrorKind::ExecutableFileBusy => {
+                thread::sleep(Duration::from_millis(10));
+            }
+            spawned => return Sleeper(spawned.expect("a running copy")),
+        }
+    }
+    Sleeper(
+        Command::new(copy)
+            .arg("300")
+            .spawn()
+            .expect("a running copy"),
+    )
+}
+
+#[test]
+fn a_running_programs_identity_is_the_file_it_executes() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let copy = root.path().join("sleep");
+    let sleeper = sleeper_running(&copy);
+    let identity = FileIdentity::of(&copy).expect("the copy's identity");
+    assert_eq!(running_program(sleeper.0.id()), Some(identity));
+}
+
+#[test]
+fn a_running_programs_identity_survives_its_files_replacement() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let copy = root.path().join("sleep");
+    let sleeper = sleeper_running(&copy);
+    let old = FileIdentity::of(&copy).expect("the copy's identity");
+    fs::remove_file(&copy).expect("a removal");
+    fs::write(&copy, "another file").expect("a new file at the path");
+    let now = FileIdentity::of(&copy).expect("the path's identity");
+    assert_ne!(old, now, "a new file is at the path");
+    assert_eq!(running_program(sleeper.0.id()), Some(old));
+}
+
+#[test]
+fn a_pid_that_cannot_exist_and_a_missing_path_have_no_identity() {
+    assert_eq!(running_program(u32::MAX), None);
+    let root = tempfile::tempdir().expect("a temporary directory");
+    assert_eq!(FileIdentity::of(&root.path().join("missing")), None);
 }

@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use team_model::error::{Error, Reason};
 use team_platform::service::check_name;
-use team_platform::{Platform, ProcessSpec, ServiceSpec, Stdio};
+use team_platform::{FileIdentity, Platform, ProcessSpec, ServiceSpec, Stdio};
 
 pub const LIMIT: Duration = Duration::from_secs(10);
 
@@ -216,6 +216,25 @@ pub fn parse_lstart(text: &str) -> Option<SystemTime> {
     }
     let seconds = days_from_civil(year, month, day) * 86_400 + hour * 3_600 + minute * 60 + second;
     Some(UNIX_EPOCH + Duration::from_secs(u64::try_from(seconds).ok()?))
+}
+
+#[must_use]
+pub fn parse_lsof_program(text: &str) -> Option<FileIdentity> {
+    let mut lines = text.lines().skip_while(|line| *line != "ftxt").skip(1);
+    let (mut device, mut inode) = (None, None);
+    for line in lines.by_ref().take_while(|line| !line.starts_with('f')) {
+        match line.split_at_checked(1) {
+            Some(("D", value)) => {
+                device = u64::from_str_radix(value.strip_prefix("0x")?, 16).ok();
+            }
+            Some(("i", value)) => inode = value.parse().ok(),
+            _ => {}
+        }
+    }
+    Some(FileIdentity {
+        device: device?,
+        inode: inode?,
+    })
 }
 
 pub struct Ran {
@@ -527,6 +546,47 @@ e</string>
             "Thu Dec  4 10:22:33 2026 extra",
         ] {
             assert_eq!(parse_lstart(text), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn lsof_program_reads_the_first_txt_set() {
+        let text = "p4242\nfcwd\nD0x1000004\ni2\nftxt\nD0x100000a\ni67890\nftxt\nD0x1\ni3\n";
+        assert_eq!(
+            parse_lsof_program(text),
+            Some(FileIdentity {
+                device: 0x0100_000a,
+                inode: 67890
+            })
+        );
+    }
+
+    #[test]
+    fn lsof_program_reads_a_txt_set_that_ends_the_text() {
+        assert_eq!(
+            parse_lsof_program("p1\nftxt\nD0xff\ni9"),
+            Some(FileIdentity {
+                device: 255,
+                inode: 9
+            })
+        );
+    }
+
+    #[test]
+    fn lsof_program_is_none_without_a_usable_txt_set() {
+        for text in [
+            "",
+            "p4242\nfcwd\nD0x1000004\ni2\n",
+            "p4242\nftxt\ni67890\n",
+            "p4242\nftxt\nD0x1000004\n",
+            "p4242\nftxt\nD0x1000004\nfcwd\ni2\n",
+            "p4242\nftxt\nD1000004\ni2\n",
+            "p4242\nftxt\nD0xzz\ni2\n",
+            "p4242\nftxt\nD0x1\nixyz\n",
+            "lsof: no such process\n",
+            "\u{0}\u{1}garbage",
+        ] {
+            assert_eq!(parse_lsof_program(text), None, "{text:?}");
         }
     }
 }

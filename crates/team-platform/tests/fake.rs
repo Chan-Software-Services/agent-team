@@ -1,4 +1,5 @@
 use std::ffi::OsString;
+use std::fs;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -6,8 +7,8 @@ use std::time::Duration;
 use team_model::error::{Class, Reason};
 use team_platform::fake::{FakePlatform, Operation};
 use team_platform::{
-    Capabilities, Environment, Notice, Peer, Platform, ProcessSpec, ServiceSpec, ServiceStatus,
-    Signal, Stdio,
+    Capabilities, Environment, FileIdentity, Notice, Peer, Platform, ProcessSpec, ServiceSpec,
+    ServiceStatus, Signal, Stdio,
 };
 
 fn spec(name: &str) -> ServiceSpec {
@@ -423,4 +424,109 @@ fn the_fake_refuses_a_setting_naming_a_team_home_outside_its_root() {
             root: root.path().to_path_buf()
         }
     );
+}
+
+#[allow(clippy::expect_used)]
+fn installed_program(root: &Path, fake: &FakePlatform) -> PathBuf {
+    let program = root.join("teamd");
+    fs::write(&program, "first").expect("a program file");
+    let service = ServiceSpec {
+        program: program.clone(),
+        ..spec("teamd")
+    };
+    fake.service_install(&service).expect("an install");
+    program
+}
+
+#[test]
+fn a_started_services_program_is_its_spec_programs_identity() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let fake = FakePlatform::new(root.path()).expect("the fake");
+    let program = installed_program(root.path(), &fake);
+    assert_eq!(
+        fake.service_status("teamd").expect("a status").program,
+        None
+    );
+    fake.service_start("teamd").expect("a start");
+    let identity = FileIdentity::of(&program).expect("the program's identity");
+    assert_eq!(
+        fake.service_status("teamd").expect("a status").program,
+        Some(identity)
+    );
+}
+
+#[test]
+fn a_file_replaced_after_the_start_leaves_the_old_identity_and_a_restart_reads_the_new() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let fake = FakePlatform::new(root.path()).expect("the fake");
+    let program = installed_program(root.path(), &fake);
+    fake.service_start("teamd").expect("a start");
+    let old = FileIdentity::of(&program).expect("the old identity");
+    let replacement = root.path().join("teamd.new");
+    fs::write(&replacement, "second").expect("a replacement");
+    fs::rename(&replacement, &program).expect("a replace");
+    let new = FileIdentity::of(&program).expect("the new identity");
+    assert_ne!(old, new, "the replacement is another file");
+    assert_eq!(
+        fake.service_status("teamd").expect("a status").program,
+        Some(old)
+    );
+    fake.service_restart("teamd").expect("a restart");
+    assert_eq!(
+        fake.service_status("teamd").expect("a status").program,
+        Some(new)
+    );
+}
+
+#[test]
+fn a_stop_clears_the_services_program() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let fake = FakePlatform::new(root.path()).expect("the fake");
+    installed_program(root.path(), &fake);
+    fake.service_start("teamd").expect("a start");
+    fake.service_stop("teamd").expect("a stop");
+    assert_eq!(
+        fake.service_status("teamd").expect("a status").program,
+        None
+    );
+}
+
+#[test]
+fn a_service_whose_program_is_missing_runs_with_no_identity() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let fake = FakePlatform::new(root.path()).expect("the fake");
+    let service = ServiceSpec {
+        program: root.path().join("missing"),
+        ..spec("teamd")
+    };
+    fake.service_install(&service).expect("an install");
+    fake.service_start("teamd").expect("a start");
+    let status = fake.service_status("teamd").expect("a status");
+    assert!(status.active);
+    assert_eq!(status.program, None);
+}
+
+#[test]
+fn keep_running_on_stop_records_the_stop_and_leaves_the_service_active() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let fake = FakePlatform::new(root.path()).expect("the fake");
+    let program = installed_program(root.path(), &fake);
+    fake.service_start("teamd").expect("a start");
+    let before = fake.service_status("teamd").expect("a status");
+    fake.keep_running_on_stop();
+    fake.service_stop("teamd").expect("a stop");
+    assert!(
+        fake.operations().contains(&Operation::ServiceStop {
+            name: "teamd".to_owned()
+        }),
+        "the stop is recorded"
+    );
+    assert_eq!(fake.service_status("teamd").expect("a status"), before);
+    assert_eq!(before.program, FileIdentity::of(&program));
+}
+
+#[test]
+fn file_identity_of_a_missing_path_is_none() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    assert_eq!(FileIdentity::of(&root.path().join("missing")), None);
 }
