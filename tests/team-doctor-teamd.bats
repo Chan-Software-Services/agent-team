@@ -2,8 +2,8 @@
 # team-doctor: one PASS, WARN or FAIL line per thing this machine needs, on the machine
 # tests/helpers/doctor.bash builds: every tool a version stub, the OS a stubbed uname.
 # This file: the teamd line, whether the code checkout's target/release/teamd is built and not
-# older than its sources, and whether the user service agent-team-teamd is installed, active and
-# not older than it; tests/teamd-build.bats covers bin/lib/teamd.sh itself, and
+# older than its sources, and whether the user service agent-team-teamd is installed, active, not
+# older than it and given a watchdog; tests/teamd-build.bats covers bin/lib/teamd.sh itself, and
 # crates/teamd/tests/service.rs teamd service status.
 
 load helpers/common
@@ -98,6 +98,19 @@ pass="PASS teamd: target/release/teamd is not older than its sources, and agent-
   service_is '{"installed":true,"active":false,"main_pid":null,"since":null,"unit_current":true,"binary_current":null,"current":false}'
   run_bin -1 team-doctor
   assert_equal "$output" "FAIL teamd: the user service agent-team-teamd is not active; fix: $ensure"
+}
+
+@test "the teamd line fails when the installed unit has no watchdog, naming teamd service ensure, and passes with one or where the manager keeps none" {
+  built
+  service_is '{"installed":true,"active":true,"main_pid":4242,"since":"2026-12-03T09:00:00Z","unit_current":false,"binary_current":true,"current":false,"watchdog_seconds":0}'
+  run_bin -1 team-doctor
+  assert_equal "$output" "FAIL teamd: the user service agent-team-teamd has no watchdog, so a teamd whose heartbeat stalls is never restarted; fix: $ensure"
+  local watchdog
+  for watchdog in 900 null; do
+    service_is "{\"installed\":true,\"active\":true,\"main_pid\":4242,\"since\":\"2026-12-03T09:00:00Z\",\"unit_current\":true,\"binary_current\":true,\"current\":true,\"watchdog_seconds\":$watchdog}"
+    run_bin -0 team-doctor
+    assert_equal "$output" "$pass"
+  done
 }
 
 @test "a stale teamd fails on its build alone, reading no service" {

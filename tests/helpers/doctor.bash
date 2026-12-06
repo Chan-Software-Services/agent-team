@@ -219,6 +219,11 @@ case $* in
 esac
 EOF
   clock_offset 0
+  # The hardware clock keeps UTC, and this boot's journal shows no step back.
+  stub_command timedatectl journalctl
+  stub_reply timedatectl no
+  stub_reply journalctl '{"__REALTIME_TIMESTAMP":"1767225601000000","__MONOTONIC_TIMESTAMP":"1000000"}
+{"__REALTIME_TIMESTAMP":"1767225602000000","__MONOTONIC_TIMESTAMP":"2000000"}'
   # The team home's secrets manifest and its description (fixtures shaped like the real ones),
   # every secret in place with its mode, holding a dummy value; the 1Password app installed.
   cp "$BATS_TEST_DIRNAME/fixtures/secrets.json" "$BATS_TEST_DIRNAME/fixtures/secrets.md" "$TEAM_HOME/machine/"
