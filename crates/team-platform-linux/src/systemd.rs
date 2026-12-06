@@ -95,8 +95,8 @@ fn check_variable(name: &str) -> Result<(), Error> {
 }
 
 fn whole_seconds(span: Duration) -> u64 {
-    let part = u64::from(span.subsec_nanos() > 0);
-    span.as_secs().saturating_add(part).max(1)
+    let round_up = u64::from(span.subsec_nanos() > 0);
+    span.as_secs().saturating_add(round_up).max(1)
 }
 
 pub fn unit_file(spec: &ServiceSpec) -> Result<String, Error> {
@@ -104,13 +104,13 @@ pub fn unit_file(spec: &ServiceSpec) -> Result<String, Error> {
     let program = unit_path(&spec.program)?;
     let mut exec = vec![word(program)];
     exec.extend(spec.args.iter().map(|arg| word(arg)));
-    let kind = if spec.watchdog.is_some() {
-        "notify\nNotifyAccess=main"
+    let start_up = if spec.watchdog.is_some() {
+        "Type=notify\nNotifyAccess=main"
     } else {
-        "exec"
+        "Type=exec"
     };
     let mut text = format!(
-        "[Unit]\nDescription={}\n\n[Service]\nType={kind}\nExecStart={}\n",
+        "[Unit]\nDescription={}\n\n[Service]\n{start_up}\nExecStart={}\n",
         description(&spec.description),
         exec.join(" ")
     );

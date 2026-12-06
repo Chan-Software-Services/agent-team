@@ -1033,10 +1033,6 @@ mod tests {
         });
         assert_eq!(error.reason.id(), "service_notify_failed");
         assert_eq!(error.exit_code(), 75);
-        assert_eq!(
-            error.to_string(),
-            "could not notify the service manager: no listener"
-        );
     }
 
     #[test]

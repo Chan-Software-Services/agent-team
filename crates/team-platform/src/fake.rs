@@ -357,18 +357,18 @@ impl Platform for FakePlatform {
         self.record(Operation::ServiceInstall { spec: spec.clone() });
         check_name(&spec.name)?;
         let mut tables = self.tables();
-        let status = tables
-            .services
-            .get(&spec.name)
-            .map_or_else(|| stopped(spec.watchdog), |service| service.status);
+        let status = tables.services.get(&spec.name).map_or_else(
+            || stopped(spec.watchdog),
+            |service| ServiceStatus {
+                watchdog: spec.watchdog,
+                ..service.status
+            },
+        );
         tables.services.insert(
             spec.name.clone(),
             FakeService {
                 spec: spec.clone(),
-                status: ServiceStatus {
-                    watchdog: spec.watchdog,
-                    ..status
-                },
+                status,
             },
         );
         Ok(())

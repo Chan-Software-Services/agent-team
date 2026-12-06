@@ -6,6 +6,7 @@
 
 use std::env;
 use std::ffi::OsString;
+use std::io::ErrorKind;
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::net::{SocketAddr, UnixDatagram};
 use std::path::PathBuf;
@@ -301,6 +302,11 @@ fn assert_each_notice_arrives(manager: &UnixDatagram, platform: &LinuxPlatform) 
         platform.service_notify(notice).expect("the notice is sent");
         assert_eq!(received(manager), datagram);
     }
+    manager
+        .set_nonblocking(true)
+        .expect("a socket that answers");
+    let more = manager.recv(&mut [0; 64]).map_err(|error| error.kind());
+    assert_eq!(more, Err(ErrorKind::WouldBlock));
 }
 
 #[test]
@@ -388,4 +394,5 @@ fn a_service_survives_a_logout_when_its_user_lingers() {
         .exists();
     let platform = LinuxPlatform::new(Environment::inside(&std::env::temp_dir()));
     assert_eq!(platform.capabilities().service_survives_logout, lingers);
+    assert!(platform.capabilities().service_watchdog);
 }
