@@ -2301,24 +2301,25 @@ def team_sessions($tasks; $sessions):
 # every task's events by id, the session list with every state (claude agents --json --all) and
 # the settings files whose hooks changed (bin/lib/hook-paths changed's lines): the coordinator and
 # the assistant, by their settings, and each worker of an open task by the shared worker settings,
-# its role's and the hooks file of each toolkit its latest launch named, or of any toolkit when no
-# launch names the session. A load check's probe in T0 is none. A stopped session reads its hooks
-# again when started; any other, an idle one a message wakes among them, keeps those it started
-# with.
+# its role's and the hooks file of each toolkit its launch named, or of any toolkit when no launch
+# names the session. A load check's probe in T0 is none, and neither is a stopped session, which
+# nothing wakes; any other, an idle one a message wakes among them, keeps the hooks it started
+# with. A name listed more than once, an earlier round's beside the latest, counts once, as the
+# session of its latest launch.
 def hooks_changed_sessions($tasks; $sessions; $changed):
-  [$sessions[] | select(.state != "stopped") | . as $session
+  reduce ($sessions[] | select(.state != "stopped") | . as $session
     | if .name == "coordinator" or .name == "assistant" then
-        {name, worker: false, files: ["\(.name).settings.json"]}
+        {name, worker: false, at: -1, files: ["\(.name).settings.json"]}
       else
         team_sessions($tasks; [$session])[]
         | select(.task_state == "open")
-        | ([($tasks[.task] // [])[] | select(.event == "launch" and live_session(.session; [$session]) != null)]
-           | last) as $launch
-        | {name, worker: true, files: (["settings/worker.json", "settings/\(.role).json"]
+        | ([($tasks[.task] // []) | to_entries[]
+            | select(.value.event == "launch" and live_session(.value.session; [$session]) != null)] | last) as $launch
+        | {name, worker: true, at: ($launch.key // -1), files: (["settings/worker.json", "settings/\(.role).json"]
             + if $launch == null then [$changed[] | select(startswith("toolkits/"))]
-              else [$launch.toolkits[]? | "toolkits/\(.)/hooks/hooks.json"] end)}
-      end
-    | select(any(.files[]; IN($changed[]))) | {name, worker}];
+              else [$launch.value.toolkits[]? | "toolkits/\(.)/hooks/hooks.json"] end)}
+      end) as $listed ({}; if .[$listed.name] == null or .[$listed.name].at < $listed.at then .[$listed.name] = $listed else . end)
+  | [.[] | select(any(.files[]; IN($changed[]))) | {name, worker}];
 
 # Sort by task number.
 def by_task_number: sort_by(.task[1:] | tonumber);

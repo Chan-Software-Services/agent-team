@@ -33,7 +33,7 @@ An open box in it is a step to do before the merge: once it is done, whoever run
 
 For the team's own code, the project whose primary checkout is the code checkout `team-merge` runs from, the checks every merge gets hold one more: the merge of the head into the base leaves every file that a hook in the base's settings runs where it is, still executable and still starting with `#!` if it did (`bin/lib/hook-paths removed`, which CI's `data` job runs too, on a pull request to `dev` and on a trial commit).
 A session reads its hooks as it starts, so a PR that moves a hooked script leaves a shim at the old path that calls the new command, and a later PR removes the shim once every session started before the move has been relaunched.
-Once the code checkout has followed a merge that changed a settings file's hooks, `team-merge` names the coordinator, the assistant and the open tasks' workers that keep the old ones: the coordinator relaunches the workers on a resume brief and tells Daniel to relaunch itself and the assistant.
+Once the code checkout has followed a merge that changed a settings file's hooks, `team-merge` names the coordinator, the assistant and the open tasks' workers that keep the old ones: the coordinator relaunches on a resume brief the workers that have work left and tells Daniel to relaunch itself and the assistant.
 
 GitHub holds one more thing once `bin/lib/worker-login` names the worker login (`sops/machine-setup.md`, "What holds each base and `main`").
 Where a base carries an update rule the worker login never bypasses, GitHub refuses a merge into it by a session's login, the worker login, so a PR merges only through `team-merge`, which runs on the owner login whatever session runs it.

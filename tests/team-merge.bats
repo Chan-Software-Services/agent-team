@@ -1185,9 +1185,11 @@ live_list() {
     "T20-builder b0000002 stopped" "T20-reviewer e0000001 working" "T21-builder b0000003 done" "T0-builder b0000004 working" "mine f0000001 working"
   run_bin -0 --separate-stderr team-merge T14
   assert_contains "$stderr" "team-merge: the merge's follow changed the hooks of these live sessions, which keep the ones they started with until relaunched: coordinator, T20-builder-02
-team-merge: relaunch on a resume brief: T20-builder-02
+team-merge: relaunch on a resume brief each that has work left: T20-builder-02
 team-merge: tell Daniel to relaunch: coordinator"
   assert_equal "$(stub_calls claude)" '["agents","--json","--all"]'
+  # The list is read as the checkout moves, before the build, during which a new launch could start.
+  [[ $stderr == *"fast-forwarded"*"tell Daniel to relaunch"*"teamd built at"* ]]
 }
 
 @test "a changed toolkit's hooks name the workers launched with it, and those no launch tells of" {
@@ -1201,8 +1203,24 @@ team-merge: tell Daniel to relaunch: coordinator"
     "assistant a0000001 working"
   run_bin -0 --separate-stderr team-merge T14
   assert_contains "$stderr" "until relaunched: T20-builder, T20-planner
-team-merge: relaunch on a resume brief: T20-builder, T20-planner"
+team-merge: relaunch on a resume brief each that has work left: T20-builder, T20-planner"
   [[ $stderr != *"tell Daniel"* ]]
+}
+
+@test "a name with earlier rounds still listed is said once, judged by its latest launch alone" {
+  merging_the_code
+  hooking 'mkdir -p toolkits/tk/hooks
+    echo "{\"hooks\": {\"Stop\": []}}" >toolkits/tk/hooks/hooks.json'
+  event T20 opened '{project: "proj", path: "fix", type: "fix", title: "x"}'
+  event T20 launch '{role: "builder", session: "b0000001", toolkits: ["tk"]}'
+  event T20 launch '{role: "reviewer", session: "e0000001", toolkits: ["tk"]}'
+  event T20 launch '{role: "builder", session: "b0000002", toolkits: []}'
+  event T20 launch '{role: "reviewer", session: "e0000002", toolkits: ["tk"]}'
+  live_list "T20-builder b0000002 working" "T20-builder b0000001 done" "T20-reviewer e0000001 done" \
+    "T20-reviewer e0000002 working"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_contains "$stderr" "until relaunched: T20-reviewer
+team-merge: relaunch on a resume brief each that has work left: T20-reviewer"
 }
 
 @test "a merge that changes no hook names no session and reads no session list" {

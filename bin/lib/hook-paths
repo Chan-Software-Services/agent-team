@@ -12,9 +12,10 @@
 #
 # The settings are the root's *.settings.json, settings/*.json, .claude/settings*.json,
 # bin/lib/gate-claude-settings.json and each toolkit's hooks/hooks.json. A hook runs a file of the
-# repository when its command, or one of its args, names it under @TEAM_CODE@/, $HOME/agent-team/,
-# $CLAUDE_PROJECT_DIR/ or ${CLAUDE_PLUGIN_ROOT}/ (the toolkit's directory); a path a command
-# builds any other way is not seen.
+# repository when its command, or one of its args, names it, double quotes aside, under
+# @TEAM_CODE@/, $HOME/agent-team/, ~/agent-team/, $CLAUDE_PROJECT_DIR/ or $CLAUDE_PLUGIN_ROOT/
+# (the toolkit's directory), either variable in braces or not; a path a command builds any other
+# way is not seen.
 #
 #   removed   Names each file a hook of <base> runs that the merge of <head> into <base> (git
 #             merge-tree's) removes or renames, makes no longer executable, or leaves without the
@@ -77,9 +78,9 @@ hooks_of() {
 paths_run() {
   jq -r --arg file "$1" "$normalize"'
     ($file | if startswith("toolkits/") then split("/")[:2] | join("/") else "" end) as $plugin
-    | [.[]?[]? | .hooks[]? | .command, .args[]?] | .[] | strings
-    | scan("(@TEAM_CODE@|\\$\\{?HOME\\}?/agent-team|\\$\\{?CLAUDE_PROJECT_DIR\\}?|\\$\\{CLAUDE_PLUGIN_ROOT\\})/([A-Za-z0-9_.+/-]+)")
-    | (if .[0] == "${CLAUDE_PLUGIN_ROOT}" then "\($plugin)/\(.[1])" else .[1] end) | normalize'
+    | [.[]?[]? | .hooks[]? | .command, .args[]?] | .[] | strings | gsub("\""; "")
+    | scan("(@TEAM_CODE@|(?:\\$\\{?HOME\\}?|~)/agent-team|\\$\\{?CLAUDE_PROJECT_DIR\\}?|\\$\\{?CLAUDE_PLUGIN_ROOT\\}?)/([A-Za-z0-9_.+/-]+)")
+    | (if .[0] | contains("CLAUDE_PLUGIN_ROOT") then "\($plugin)/\(.[1])" else .[1] end) | normalize'
 }
 
 # The mode and object of the file <path> names in <tree>, following symlinks within it, or
@@ -107,7 +108,7 @@ starts_with_shebang() {
 }
 
 removed() {
-  local base head merged rc=0 files file hooks paths path was is mode object new_mode new_object why gone=0
+  local base head merged rc=0 files file hooks paths path before after mode object new_mode new_object why failed=0
   local -a order=()
   local -A run_by=()
   base=$(commit_of "$1")
@@ -132,14 +133,14 @@ removed() {
     done <<<"$paths"
   done <<<"$files"
   for path in ${order[@]+"${order[@]}"}; do
-    was=$(file_at "$base" "$path")
+    before=$(file_at "$base" "$path")
     # A path the base does not hold (a build's product, say) is none this change takes away.
-    [[ -n $was ]] || continue
-    is=$(file_at "$merged" "$path")
-    read -r mode object <<<"$was"
-    read -r new_mode new_object <<<"$is" || true
+    [[ -n $before ]] || continue
+    after=$(file_at "$merged" "$path")
+    read -r mode object <<<"$before"
+    read -r new_mode new_object <<<"$after" || true
     why=''
-    if [[ -z $is ]]; then
+    if [[ -z $after ]]; then
       why="would be gone"
     elif [[ $mode == 100755 && $new_mode != 100755 ]]; then
       why="would no longer be executable"
@@ -148,10 +149,10 @@ removed() {
     fi
     [[ -z $why ]] || {
       echo "$path $why, though hooks in ${run_by[$path]} run it: leave a shim at that path that calls the new command"
-      gone=1
+      failed=1
     }
   done
-  return "$gone"
+  return "$failed"
 }
 
 changed() {

@@ -112,6 +112,24 @@ exec false'
     "toolkits/rust/hooks/post-edit.mjs would be gone, though hooks in toolkits/rust/hooks/hooks.json run it: $shim")"
 }
 
+@test "a hook's path is seen however its command spells the root: the variable quoted alone, or ~ for the home" {
+  git checkout -q dev
+  put_script bin/third
+  put settings/reviewer.json '{"hooks": {"Stop": [{"hooks": [
+    {"type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/bin/quota"},
+    {"type": "command", "command": "\"${HOME}\"/agent-team/bin/other"},
+    {"type": "command", "command": "bash ~/agent-team/bin/third"}]}]}}'
+  commit "feat: hook them"
+  git checkout -q -b feat/T2-thing
+  git rm -q bin/quota bin/other bin/third
+  commit
+  removed -1
+  assert_equal "$output" "$(printf '%s\n' \
+    "bin/quota would be gone, though hooks in settings/reviewer.json run it: $shim" \
+    "bin/other would be gone, though hooks in settings/reviewer.json run it: $shim" \
+    "bin/third would be gone, though hooks in settings/reviewer.json run it: $shim")"
+}
+
 @test "a hooked script that stops being runnable fails: its executable bit gone, or its #! line" {
   chmod -x bin/team
   printf 'exec true\n' >bin/hooks/axi-banner
