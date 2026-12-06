@@ -490,7 +490,7 @@ $(withdrawn_line T3 1564100000000000001 2026-10-22T03:00:00Z T3)
 $(withdrawn_line "project conv" 1564100000000000002 2026-10-22T04:00:00Z T4)
 Live team sessions: none"
   run_bin -0 team-snapshot --json
-  assert_equal "$(jq -c '.default_withdrawn | map([.task, .scope, .discord_message])' <<<"$output")" \
+  assert_equal "$(jq -c '.default_withdrawn | map([.task, .scope, .message.id])' <<<"$output")" \
     '[["T3","task","1564100000000000001"],["T4","conv","1564100000000000002"]]'
 
   # A withdrawal of every project decides for every PR, so it stands alone; its giving back ends it.

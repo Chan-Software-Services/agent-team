@@ -792,7 +792,7 @@ workers_json() {
 @test "a team-thread wait counts as waiting for a message, in the foreground or the background" {
   local key
   for key in "bash team-thread wait" "background bash team-thread wait"; do
-    run -0 jq -nr -L "$REPO_ROOT/bin/lib" --arg key "$key" 'include "workers"; include "time"; include "ledger"; $key | key_class'
+    run -0 jq -nr -L "$REPO_ROOT/bin/lib" --arg key "$key" 'include "workers"; include "time"; include "ledger"; include "upcast"; $key | key_class'
     assert_equal "$output" "wait:message"
   done
 }

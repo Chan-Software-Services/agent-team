@@ -47,7 +47,7 @@ def architecture_status($steps):
   . as $events
   | architecture_reviews as $reviews
   | ($events | map(select(.event == "architecture-schedule")) | last
-     | if . != null and (.every_hours | type) == "number" and .every_hours > 0 then {every_hours, since: .ts, discord_message, task}
+     | if . != null and (.every_hours | type) == "number" and .every_hours > 0 then {every_hours, since: .ts, discord_message: (.message | door_id), task}
        else null end) as $schedule
   | ([$reviews[] | select(retro_ran($events))] | last) as $last
   | ([$reviews[] | .task as $task | select($events | map(select(.task == $task)) | task_status == "open")] | last | .task) as $running

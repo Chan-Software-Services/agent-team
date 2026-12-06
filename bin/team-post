@@ -208,9 +208,9 @@ check_attachment() {
 }
 
 if ((retracting)); then
-  retracted=$(task_events "$task" | jq -r --arg id "$retract" 'select(.event == "image-retracted" and .discord_message == $id) | .discord_message')
+  retracted=$(task_events "$task" | jq -r --arg id "$retract" 'select(.event == "attachment-retracted" and (.message | if type == "object" then .id else . end) == $id) | (.message | if type == "object" then .id else . end)')
   [[ -z $retracted ]] || die "message $retract of $task is already retracted"
-  channel=$(task_events "$task" | jq -r --arg id "$retract" 'select(.event == "image-posted" and .thread == "interview" and .discord_message == $id) | .discord_thread' | tail -n 1)
+  channel=$(task_events "$task" | jq -r --arg id "$retract" 'select(.event == "attachment-posted" and .conversation_kind == "interview" and (.message | if type == "object" then .id else . end) == $id) | (.conversation | if type == "object" then .id else . end)' | tail -n 1)
   [[ -n $channel ]] || die "the ledger records no image post $retract in $task's interview thread, so nothing was retracted"
 else
   # A worker's files stay in the task's own place, each open worktree's task directory; ui/ holds
@@ -254,10 +254,10 @@ else
   if ((coordinator)); then
     channel=$COORDINATOR_CHANNEL
   else
-    kind=thread
-    [[ ${thread:-task} == task ]] || kind="interview-thread"
-    channel=$(task_events "$task" | jq -r --arg kind "$kind" 'select(.event == $kind) | .discord_thread | strings' | tail -n 1)
-    [[ -n $channel || $kind != thread ]] || die "$task has no Discord thread in the ledger; team-thread opens one"
+    kind=conversation
+    [[ ${thread:-task} == task ]] || kind="interview-conversation"
+    channel=$(task_events "$task" | jq -r --arg kind "$kind" 'select(.event == $kind) | (.conversation | if type == "object" then .id else . end) | strings' | tail -n 1)
+    [[ -n $channel || $kind != conversation ]] || die "$task has no Discord thread in the ledger; team-thread opens one"
     [[ -n $channel ]] || die "$task has no interview thread in the ledger; team-thread $task --interview opens one"
   fi
 fi

@@ -16,13 +16,14 @@ on() {
     '{ts: ($from | fromdate + $n * 60 | todate), task: "T1", event: $e} + ('"${2:-{\}}"')')")
 }
 
-# fold_read <filter> [<jq option>...]: the filter's output over the events so far, with ledger.jq's
-# definitions (from FOLD_LIB when a test set it to a library of its own, else this checkout's), the
-# contract as $contract and the sandbox's HOME as $home, compact, strings raw; the options (an
-# --argjson) go to jq.
+# fold_read <filter> [<jq option>...]: the filter's output over the events so far, each read in
+# version 2's names as task_event_array reads it (wire_upcast), with ledger.jq's definitions (from
+# FOLD_LIB when a test set it to a library of its own, else this checkout's), the contract as
+# $contract and the sandbox's HOME as $home, compact, strings raw; the options (an --argjson) go to
+# jq.
 fold_read() {
   printf '%s\n' "${events[@]}" | jq -L "${FOLD_LIB:-$REPO_ROOT/bin/lib}" -scr --slurpfile contract "$REPO_ROOT/bin/lib/ledger-contract.json" \
-    --arg home "$HOME" "${@:2}" "include \"ledger\"; \$contract[0] as \$contract | $1"
+    --arg home "$HOME" "${@:2}" "include \"ledger\"; include \"upcast\"; \$contract[0] as \$contract | map(wire_upcast) | $1"
 }
 
 # opened <path>: T1 opened on <path>.
@@ -54,7 +55,7 @@ builder_launch() {
   # Each cause is logged on park kinds only, ends by the rules the fold reads, and has a class of
   # team-time's phases; each park kind's cause choices in the contract are the table's causes of it.
   run jq -L "$REPO_ROOT/bin/lib" -nc --slurpfile contract "$REPO_ROOT/bin/lib/ledger-contract.json" \
-    'include "time"; include "ledger"; $contract[0] as $contract
+    'include "time"; include "ledger"; include "upcast"; $contract[0] as $contract
     | lifecycle_table as $t
     | [$t.kinds | to_entries[] | select(.value.effect == "park") | .key] as $parks
     | [($t.causes | to_entries[] | .key as $cause | .value
@@ -408,13 +409,13 @@ builder_launch() {
 }
 
 @test "legacy_cause gives every park line of an old ledger a cause, first match winning" {
-  run jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger";
+  run jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast";
     map(select(.event | IN("held", "blocked", "waiting", "paused")) | legacy_cause)
     | [length, (group_by(.) | map([.[0], length]))]' "$REPO_ROOT/tests/fixtures/ledger-2026-10-23.jsonl"
   assert_equal "$status" 0
   assert_equal "$output" '[30,[["daniel",8],["denial",9],["shutdown",6],["stow",3],["worker",4]]]'
   # One line of each rule, in the order the rules are tried.
-  run jq -L "$REPO_ROOT/bin/lib" -nrc 'include "ledger";
+  run jq -L "$REPO_ROOT/bin/lib" -nrc 'include "ledger"; include "upcast";
     {event: "paused", reason: "Stowed ad6520fc for shutdown"},
     {event: "paused", reason: "team-worker: no room for session:reviewer at minor (30%)"},
     {event: "waiting", on: "the weekly limit", reason: "until Monday"},
@@ -521,7 +522,7 @@ problems() {
   assert_equal "$(problems plan-approved)" ""
   FOLD_LIB=$BATS_TEST_TMPDIR/lib
   mkdir -p "$FOLD_LIB"
-  cp "$REPO_ROOT/bin/lib/ledger.jq" "$REPO_ROOT/bin/lib/repo-moves.json" "$REPO_ROOT/bin/lib/stall-limits.json" "$FOLD_LIB/"
+  cp "$REPO_ROOT/bin/lib/ledger.jq" "$REPO_ROOT/bin/lib/upcast.jq" "$REPO_ROOT/bin/lib/repo-moves.json" "$REPO_ROOT/bin/lib/stall-limits.json" "$FOLD_LIB/"
   jq '.kinds["plan-approved"].phases = ["planning", "building", "merged-part", "merged"]' "$REPO_ROOT/bin/lib/lifecycle.json" \
     >"$FOLD_LIB/lifecycle.json"
   assert_equal "$(problems plan-approved)" \
@@ -551,7 +552,7 @@ problems() {
 
 @test "check_lifecycle replays raw lines in one pass, each task's event against the state before it" {
   run jq -L "$REPO_ROOT/bin/lib" -nRc --slurpfile contract "$REPO_ROOT/bin/lib/ledger-contract.json" \
-    'include "ledger"; $contract[0] as $contract | check_lifecycle' <<'LEDGER'
+    'include "ledger"; include "upcast"; $contract[0] as $contract | check_lifecycle' <<'LEDGER'
 {"ts":"2026-11-01T00:00:00Z","task":"T2","event":"thread","discord_thread":"1"}
 {"ts":"2026-11-01T00:01:00Z","task":"T2","event":"opened","path":"small"}
 not JSON
@@ -570,7 +571,7 @@ LEDGER
 
 @test "the team task's lines are no task's: the table neither checks nor folds them" {
   run jq -L "$REPO_ROOT/bin/lib" -nRc --slurpfile contract "$REPO_ROOT/bin/lib/ledger-contract.json" \
-    'include "ledger"; $contract[0] as $contract | check_lifecycle' <<'LEDGER'
+    'include "ledger"; include "upcast"; $contract[0] as $contract | check_lifecycle' <<'LEDGER'
 {"ts":"2026-11-01T00:00:00Z","task":"team","event":"ledger-accepted","machine":"m","epoch":2,"anchor":{"lines":3,"head":"a"},"ledger":{"lines":4,"head":"b"}}
 {"ts":"2026-11-01T00:01:00Z","task":"team","event":"closed"}
 {"ts":"2026-11-01T00:02:00Z","task":"T2","event":"asked","id":"a1","text":"which?"}
@@ -583,7 +584,7 @@ LEDGER
     | [(lifecycle_start | lifecycle_problems($e[0])), ($e | lifecycle == lifecycle_start), ($e | transition_problems($e[0]))]'
   assert_equal "$status" 0
   assert_equal "$output" '[true]'
-  run jq -L "$REPO_ROOT/bin/lib" -nRc 'include "ledger"; [ledger_events[].task]' <<'LEDGER'
+  run jq -L "$REPO_ROOT/bin/lib" -nRc 'include "ledger"; include "upcast"; [ledger_events[].task]' <<'LEDGER'
 {"ts":"2026-11-01T00:00:00Z","task":"team","event":"ledger-accepted","machine":"m","epoch":2,"anchor":{"lines":3,"head":"a"},"ledger":{"lines":4,"head":"b"}}
 {"ts":"2026-11-01T00:02:00Z","task":"T2","event":"opened","title":"x"}
 LEDGER
@@ -595,7 +596,7 @@ LEDGER
   # Generated from lifecycle.json's causes: for each cause a park of its first kind (a blocked or
   # paused naming the builder's role), after an open ask a1 (the ask of a wait of cause ask), then
   # one event, the park ended exactly when the row says that event ends it.
-  run jq -L "$REPO_ROOT/bin/lib" -nc 'include "ledger";
+  run jq -L "$REPO_ROOT/bin/lib" -nc 'include "ledger"; include "upcast";
     [{ts: "2026-11-01T00:00:00Z", task: "T1", event: "opened", path: "feature"},
      {ts: "2026-11-01T00:01:00Z", task: "T1", event: "asked", id: "a1", text: "Which?"}] as $base
     | {"launch of its role": {event: "launch", role: "builder", session: "b9"},
@@ -615,7 +616,7 @@ LEDGER
          + if $cause == "ask" then {ask: "a1"} else {} end) as $fields
       | $cases | to_entries[] | .key as $case
       | ({ts: "2026-11-01T00:03:00Z", task: "T1"} + .value | if .id == "@" then .id = "\($kind)-1" else . end) as $e
-      | ($base + [{ts: "2026-11-01T00:02:00Z", task: "T1", event: $kind} + $fields, $e] | lifecycle.parks == []) as $ended
+      | ($base + [{ts: "2026-11-01T00:02:00Z", task: "T1", event: $kind} + $fields, $e] | map(wire_upcast) | lifecycle.parks == []) as $ended
       | {"launch of its role": IN($row.launch; "any", "role"),
          "launch of another role": ($row.launch == "any"),
          "resumed id= of it": ($row.resume == "id"),

@@ -126,7 +126,9 @@ fenced() {
 # logged as <kind>: open_thread <task> <kind> <channel> <name>
 open_thread() {
   local existing body id
-  existing=$(task_events "$1" | jq -r --arg kind "$2" 'select(.event == $kind) | .discord_thread | strings' | tail -n 1)
+  existing=$(task_events "$1" |
+    ledger_jq 'select(.event == ({event: $kind} | wire_upcast | .event)) | .conversation | door_id | strings' -r --arg kind "$2" |
+    tail -n 1)
   if [[ -n $existing ]]; then
     echo "$existing"
     return 0
@@ -190,7 +192,7 @@ read_page() {
 interview_open() {
   events=$(open_task_events "$1")
   thread_parent "$events" >/dev/null
-  thread=$(jq -r 'map(select(.event == "interview-thread") | .discord_thread | strings) | last // empty' <<<"$events")
+  thread=$(jq -r 'map(select(.event == "interview-conversation") | (.conversation | if type == "object" then .id else . end) | strings) | last // empty' <<<"$events")
   [[ -n $thread ]] || die "$1 has no interview thread in the ledger; team-thread $1 --interview opens one"
   allow=$(jq -ce '.allowFrom | select(type == "array" and length > 0) | map(tostring)' \
     "$HOME/.claude/channels/discord/access.json" 2>/dev/null) ||
@@ -400,11 +402,11 @@ if [[ ${1:-} == archive ]]; then
   # the assistant closed (team-assistant thread --close).
   ledger_jq 'ledger_events | by_task | [to_entries[] | .key as $task | .value as $events
       | select(any($events[]; .event == "closed"))
-      | [$events[] | select(.event == "closed") | .threads // [] | .[] | strings] as $named
-      | $events[] | select(.event | IN("thread", "interview-thread"))
-      | (.discord_thread | strings) as $id | select($all or ($named | index($id)))
+      | [$events[] | select(.event == "closed") | .conversations // [] | .[] | door_id | strings] as $named
+      | $events[] | select(.event | IN("conversation", "interview-conversation"))
+      | (.conversation | door_id | strings) as $id | select($all or ($named | index($id)))
       | {key: $id, value: {task: $task,
-          what: "\($task)\($q)s \(if .event == "thread" then "thread" else "interview thread" end)"}}]
+          what: "\($task)\($q)s \(if .event == "conversation" then "thread" else "interview thread" end)"}}]
     | from_entries' -nRc --argjson all "$all" --arg q "'" "$TEAM_HOME/ledger.jsonl" >"$scratch/done"
   topics=$TEAM_HOME/assistant/topics.jsonl
   if [[ -e $topics ]]; then
@@ -464,7 +466,7 @@ if [[ $# -eq 2 && $2 == --interview ]]; then
   events=$(open_task_events "$task")
   parent=$(thread_parent "$events")
   # Printing the thread already logged calls no one, so only a new one is fenced.
-  jq -e 'any(.[]; .event == "interview-thread")' <<<"$events" >/dev/null ||
+  jq -e 'any(.[]; .event == "interview-conversation")' <<<"$events" >/dev/null ||
     fenced "opens no interview thread; the coordinator on the holder does."
   open_thread "$task" interview-thread "$parent" \
     "$(jq -r 'map(select(.event == "opened")) | last | "\(.task) · \(.project) · \(.title)"' <<<"$events")"

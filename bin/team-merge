@@ -707,7 +707,7 @@ default_word=$(jq -c '.words[] | select(.word == "default")' <<<"$authority")
 # check) and Discord shows it in one of <places> (by default the task's thread or #coordinator,
 # each "<name> <channel id>") from an allowFrom author; then by and channel name it, else its
 # reason joins the list <name>: word_from <name> <kind> <message> <since> <what> [<place>...]
-thread=$(jq -r 'map(select(.event == "thread")) | last | .discord_thread // empty' <<<"$events")
+thread=$(jq -r 'map(select(.event == "conversation")) | last | (.conversation | if type == "object" then .id else . end) // empty' <<<"$events")
 by='' channel=''
 word_from() {
   local -n word_to=$1
@@ -759,7 +759,7 @@ pr_ts=$(jq -r '.facts.logged.ts // empty' <<<"$head_word")
 add_reasons head_reasons '.reasons[]' <<<"$head_word"
 if jq -e .applies <<<"$head_word" >/dev/null; then
   if [[ -n $pr_ts ]]; then
-    message=$(jq -r '.discord_message | tostring' <<<"$approval")
+    message=$(jq -r '(.message | if type == "object" then .id else . end) | tostring' <<<"$approval")
     word_from head_reasons merge-approved "$message" "$pr_ts" "the $(jq -r .facts.logged.event <<<"$head_word") event of $url${approved:+ at ${approved:0:7}}"
   fi
 fi
@@ -840,8 +840,8 @@ if ! jq -e .applies <<<"$head_word" >/dev/null || ((${#head_reasons[@]})); then
     # read.
     restored=$(jq -c '.facts.restored // empty' <<<"$default_word")
     if [[ -n $restored ]]; then
-      given=$(ledger_jq '"the default word was given back for \(default_scope_text) at \(.ts) in Discord message \(.discord_message)"' -r <<<"$restored")
-      said_in=$(jq -r '.discord_channel | tostring' <<<"$restored")
+      given=$(ledger_jq '"the default word was given back for \(default_scope_text) at \(.ts) in Discord message \(.message | door_id)"' -r <<<"$restored")
+      said_in=$(jq -r '(.channel | if type == "object" then .id else . end) | tostring' <<<"$restored")
       said_by=$(jq -r .task <<<"$restored")
       place=''
       if [[ $said_in == "$COORDINATOR_CHANNEL" ]]; then
@@ -852,7 +852,7 @@ if ! jq -e .applies <<<"$head_word" >/dev/null || ((${#head_reasons[@]})); then
         default_reasons+=("$given, in channel $said_in, which is neither #coordinator nor $said_by's thread")
       fi
       if [[ -n $place ]] &&
-        ! daniel_message "$(jq -r '.discord_message | tostring' <<<"$restored")" "the giving back" "$place" >/dev/null 2>"$scratch/restored"; then
+        ! daniel_message "$(jq -r '(.message | if type == "object" then .id else . end) | tostring' <<<"$restored")" "the giving back" "$place" >/dev/null 2>"$scratch/restored"; then
         default_reasons+=("$given, which does not read back: $(<"$scratch/restored")")
       fi
     fi

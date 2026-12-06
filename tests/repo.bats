@@ -4783,7 +4783,7 @@ briefs_without_gotchas() {
   assert_equal "$(cut -d @ -f 1 <<<"$fields" | uniq | jq -Rsc 'split("\n")[:-1]')" \
     '["ci","migrations","deploy","permissions","secrets","guardrails"]'
   assert_equal "$(cut -d @ -f 1 <<<"$fields" | uniq | jq -Rsc 'split("\n")[:-1]')" \
-    "$(jq -L "$REPO_ROOT/bin/lib" -nc 'include "ledger"; guarded_areas')"
+    "$(jq -L "$REPO_ROOT/bin/lib" -nc 'include "ledger"; include "upcast"; guarded_areas')"
   # Every line is its area, an optional @<project>, one space and a pattern.
   assert_equal "$(grep -Evc '^[a-z]+(@[a-z0-9-]+)? [^ ]' <<<"$lines" || true)" 0
   names=$(sed -n 's/^\[\([a-z0-9-]*\)\]$/\1/p' "$REPO_ROOT/tests/fixtures/projects.toml")

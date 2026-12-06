@@ -86,7 +86,7 @@ why=$(worker_refusal "$task" "asks Daniel nothing in Discord") && die "$why"
 events=$(open_task_events "$task")
 # A topic (is_topic in bin/lib/ledger.jq) talks with Daniel in its own thread, and logs no ask.
 ! ledger_jq 'is_topic' -e <<<"$events" >/dev/null || die "$task is a topic: its questions are its own, in its thread"
-thread=$(jq -r 'map(select(.event == "thread") | .discord_thread | strings) | last // empty' <<<"$events")
+thread=$(jq -r 'map(select(.event == "conversation") | (.conversation | if type == "object" then .id else . end) | strings) | last // empty' <<<"$events")
 [[ -n $thread ]] || die "$task has no Discord thread in the ledger; team-thread opens one"
 [[ -f $file && -r $file ]] || die "no file to ask: $file"
 question=$(jq -nr --rawfile text "$file" '$text | sub("^\\s+"; "") | sub("\\s+\\z"; "")')

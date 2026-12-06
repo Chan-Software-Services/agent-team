@@ -464,7 +464,7 @@ if [[ $event == merge-default-withdrawn || $event == merge-default-restored ]]; 
   channel=${seen[discord_channel]:-}
   if [[ -n $channel && $channel != "$COORDINATOR_CHANNEL" ]]; then
     task_events_once
-    thread=$(jq -r '[.[] | select(.event == "thread") | .discord_thread | select(. != null) | tostring] | last // empty' <<<"$TASK_EVENTS")
+    thread=$(jq -r '[.[] | select(.event == "conversation") | (.conversation | if type == "object" then .id else . end) | select(. != null) | tostring] | last // empty' <<<"$TASK_EVENTS")
     [[ $channel == "$thread" ]] ||
       die "discord_channel $channel is neither #coordinator's channel, $COORDINATOR_CHANNEL, nor $task's thread$(if [[ -n $thread ]]; then echo ", $thread"; else echo ": it has none"; fi)"
   fi

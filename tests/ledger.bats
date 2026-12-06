@@ -287,11 +287,12 @@ plan-approval-withdrawn"
 }
 
 # plan_approval and the phase over the events read from stdin, one JSON object per line, each of
-# T1, from an opened feature task, a minute apart: approval_of
+# T1, from an opened feature task, a minute apart, each read in version 2's names (wire_upcast):
+# approval_of
 approval_of() {
-  jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger";
+  jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast";
     [{event: "opened", path: "feature", project: "proj", worktree: "/w/1"}] + . | to_entries
-    | map(.key as $n | {ts: ("2026-11-01T00:00:00Z" | fromdate + $n * 60 | todate), task: "T1"} + .value)
+    | map(.key as $n | {ts: ("2026-11-01T00:00:00Z" | fromdate + $n * 60 | todate), task: "T1"} + .value | wire_upcast)
     | [plan_approval, phase]'
 }
 
@@ -329,20 +330,20 @@ approval_of() {
 # the team's own project as {"own": true, "app": <the reviewer App's id or null>}, or a project
 # the App posts for beside it as {"own": false, "app": <the App's id>}), with the ledger's
 # merge-default-withdrawn and merge-default-restored events <withdrawals> (a JSON array, default
-# none), a string printed raw: authority_of [<own>] [<filter>] [<withdrawals>]
+# none, read in version 2's names too), a string printed raw: authority_of [<own>] [<filter>] [<withdrawals>]
 authority_of() {
-  jq -L "$REPO_ROOT/bin/lib" -src --argjson own "${1:-false}" --argjson withdrawals "${3:-[]}" 'include "ledger";
+  jq -L "$REPO_ROOT/bin/lib" -src --argjson own "${1:-false}" --argjson withdrawals "${3:-[]}" 'include "ledger"; include "upcast";
     [{event: "opened", path: "feature", project: "proj", branch: "feat/T1-x", worktree: "/w/1"},
      {event: "pr", url: "https://github.com/o/p/pull/5", head: "a1b2c3d4"}] + . | to_entries
-    | map(.key as $n | {ts: ("2026-11-01T00:00:00Z" | fromdate + $n * 60 | todate), task: "T1"} + .value)
-    | merge_authority("https://github.com/o/p/pull/5"; "a1b2c3d4e5"; "proj"; $own; $withdrawals)
+    | map(.key as $n | {ts: ("2026-11-01T00:00:00Z" | fromdate + $n * 60 | todate), task: "T1"} + .value | wire_upcast)
+    | merge_authority("https://github.com/o/p/pull/5"; "a1b2c3d4e5"; "proj"; $own; $withdrawals | map(wire_upcast))
     | '"${2:-.}"
 }
 
 # checks_wait over the events given, one JSON object each, of T1, after an opened feature task, a
 # minute apart from 2026-11-01T00:01:00Z: waits_of <event>...
 waits_of() {
-  printf '%s\n' "$@" | jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger";
+  printf '%s\n' "$@" | jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast";
     [{event: "opened", path: "feature", project: "proj", branch: "feat/T1-x", worktree: "/w/1"}] + . | to_entries
     | map(.key as $n | {ts: ("2026-11-01T00:00:00Z" | fromdate + $n * 60 | todate), task: "T1"} + .value)
     | checks_wait'
@@ -471,10 +472,10 @@ rerun_of() {
   local call
   for call in 'failed_ci_after(0; "o/p")' 'failed_ci_after(0; "")' 'failed_ci_after(0; null)' \
     'round_wait(null; null) | .ci' 'round_wait(""; "") | .ci'; do
-    assert_equal "$(printf '%s\n' "$review" "$failed" | jq -L "$REPO_ROOT/bin/lib" -sc "include \"ledger\"; $call")" 1
+    assert_equal "$(printf '%s\n' "$review" "$failed" | jq -L "$REPO_ROOT/bin/lib" -sc "include \"ledger\"; include \"upcast\"; $call")" 1
   done
   # Another repo's PR is none of this one's.
-  assert_equal "$(printf '%s\n' "$review" "$failed" | jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; failed_ci_after(0; "o/q")')" null
+  assert_equal "$(printf '%s\n' "$review" "$failed" | jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast"; failed_ci_after(0; "o/q")')" null
 }
 
 @test "merge_authority gives the per-head word and then the default word, each with its ledger reasons and facts, and the first that holds" {
@@ -537,7 +538,7 @@ no review of the head a1b2c3d is logged, so no reviewer has passed it"
   done
   # own_in gives that bar from own_projects' answer: listed while the App is on, and none while it
   # is off or the object has no listed.
-  assert_equal "$(jq -L "$REPO_ROOT/bin/lib" -nc 'include "ledger";
+  assert_equal "$(jq -L "$REPO_ROOT/bin/lib" -nc 'include "ledger"; include "upcast";
       {projects: ["mine"], listed: ["proj"], app: 123456} as $on | ($on | .app = null) as $off
       | [own_in($on; "proj"), own_in($on; "mine"), own_in($on; "agent-team"), own_in($on; "other"),
          own_in($off; "proj"), own_in($off; "mine"), own_in({projects: [], app: 123456}; "proj")]')" \
@@ -575,7 +576,7 @@ null'
   # facts for team-merge to read back; a later withdrawal withdraws it again.
   assert_equal "$({ said withdrawn T5 proj 9; said restored T6 all 10; } | covered)" 'default
 []
-{"ts":"2026-11-01T00:10:00Z","task":"T6","event":"merge-default-restored","scope":"all","discord_message":"1510","discord_channel":"1562"}'
+{"ts":"2026-11-01T00:10:00Z","task":"T6","event":"merge-default-restored","scope":"all","message":{"door":"discord","id":"1510"},"channel":{"door":"discord","id":"1562"}}'
   assert_equal "$({ said withdrawn T5 all 9; said restored T1 task 10; said withdrawn T5 proj 11; } | covered | sed -n 1p)" null
   # A giving back of another project after a withdrawal of all leaves the PR withdrawn.
   assert_equal "$({ said withdrawn T5 all 9; said restored T5 conv 10; } | covered | sed -n 2p)" \
@@ -588,7 +589,7 @@ null'
 @test "default_restore_withdrawn says whether a giving back covers a PR whose latest covering event is a withdrawal" {
   # <events as JSON lines> | gives <task> <scope> [<projects of each task, a JSON object>]
   gives() {
-    jq -L "$REPO_ROOT/bin/lib" -sc --arg t "$1" --arg s "$2" --argjson p "${3:-{\}}" 'include "ledger";
+    jq -L "$REPO_ROOT/bin/lib" -sc --arg t "$1" --arg s "$2" --argjson p "${3:-{\}}" 'include "ledger"; include "upcast";
       default_restore_withdrawn({task: $t, scope: $s}; $p)'
   }
   local w='{"event": "merge-default-withdrawn"' r='{"event": "merge-default-restored"'
@@ -609,7 +610,7 @@ null'
   # <events as JSON lines> | standing [<projects of each task, a JSON object>]: the messages of the
   # withdrawals that stand.
   standing() {
-    jq -L "$REPO_ROOT/bin/lib" -sc --argjson p "${1:-{\}}" 'include "ledger"; default_withdrawals($p) | map(.discord_message)'
+    jq -L "$REPO_ROOT/bin/lib" -sc --argjson p "${1:-{\}}" 'include "ledger"; include "upcast"; default_withdrawals($p) | map(.discord_message)'
   }
   # <kind> <task> <scope> <message>: a merge-default event.
   said() {
@@ -631,7 +632,7 @@ null'
 
 @test "scope_reasons names each changed path outside the approved scope, a rename by both names, and none with no scope" {
   outside() {
-    jq -L "$REPO_ROOT/bin/lib" -r --argjson scope "$1" 'include "ledger"; scope_reasons($scope)'
+    jq -L "$REPO_ROOT/bin/lib" -r --argjson scope "$1" 'include "ledger"; include "upcast"; scope_reasons($scope)'
   }
   local changed='[{"path": "src/a.py"}, {"path": "README.md"}, {"path": "docs/x.md"}, {"path": "old.md", "renamed": "src/new.md"}]'
   assert_equal "$(outside '["src/", "README.md"]' <<<"$changed")" \
@@ -690,7 +691,7 @@ answered"
 
 # The library's unfinished_roles over a task's events, given one JSON event per line.
 unfinished_roles() {
-  jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; map({ts: "2026-10-24T12:00:00Z", task: "T1"} + .) | unfinished_roles'
+  jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast"; map({ts: "2026-10-24T12:00:00Z", task: "T1"} + .) | unfinished_roles'
 }
 
 @test "a builder that delivered a PR is finished: pr ends a builder, as done, review and ticket-done end theirs" {
@@ -743,7 +744,7 @@ EVENTS
 # [session, handed_on]: handed_on <role of the new launch, or "" for none>
 handed_on() {
   jq -L "$REPO_ROOT/bin/lib" -sc --arg role "$1" \
-    'include "ledger"; map({ts: "2026-10-24T12:00:00Z", task: "T1"} + .) | handed_on_launches($role; "/home/x") | map([.session, .handed_on])'
+    'include "ledger"; include "upcast"; map({ts: "2026-10-24T12:00:00Z", task: "T1"} + .) | handed_on_launches($role; "/home/x") | map([.session, .handed_on])'
 }
 
 # The launch refusals of a launch of <role> for <ticket> ("" for none), after an approved feature
@@ -751,7 +752,7 @@ handed_on() {
 refusals_for() {
   local role=$1 ticket=$2
   shift 2
-  printf '%s\n' "$@" | jq -L "$REPO_ROOT/bin/lib" -sc --arg role "$role" --arg ticket "$ticket" 'include "ledger";
+  printf '%s\n' "$@" | jq -L "$REPO_ROOT/bin/lib" -sc --arg role "$role" --arg ticket "$ticket" 'include "ledger"; include "upcast";
     [{event: "opened", path: "feature", project: "proj", branch: "feat/T1-x", worktree: "/w/1"},
      {event: "plan-approved", by: "coordinator"}] + . | map({ts: "2026-11-01T00:00:00Z", task: "T1"} + .)
     | [launch_refusal("T1"; $role; []; false; if $ticket == "" then null else $ticket end)]'
@@ -772,10 +773,10 @@ refusals_for() {
   # Answered, it holds nothing.
   assert_equal "$(refusals_for builder 03 "$scoped" '{"event": "answered", "id": "prune", "answer": "yes"}')" "[]"
   # A launch's ticket is its ticket, else its build brief's number, a resume's and a -<k> one's too.
-  assert_equal "$(jq -nc -L "$REPO_ROOT/bin/lib" 'include "ledger"; [{ticket: "03"}, {brief: "brief-build-04"},
+  assert_equal "$(jq -nc -L "$REPO_ROOT/bin/lib" 'include "ledger"; include "upcast"; [{ticket: "03"}, {brief: "brief-build-04"},
       {brief: "brief-resume-build-03-2"}, {brief: "brief-deliver"}, {}] | map(launch_ticket)')" '["03","04","03",null,null]'
   # The ledger's own check of a launch reads it so too.
-  assert_equal "$(printf '%s\n' "$scoped" | jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger";
+  assert_equal "$(printf '%s\n' "$scoped" | jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast";
       [{event: "opened", path: "feature", project: "proj", branch: "feat/T1-x", worktree: "/w/1"},
        {event: "plan-approved", by: "coordinator"}] + . | map({ts: "2026-11-01T00:00:00Z", task: "T1"} + .)
       | [transition_problems({task: "T1", event: "launch", role: "builder", session: "b1", brief: "brief-build-03"}),
@@ -859,7 +860,7 @@ EVENTS
 # Whether the task of the events read from stdin, one JSON object per line, is stowed, waiting to
 # resume.
 awaiting() {
-  jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; map({ts: "2026-11-01T12:00:00Z", task: "T1"} + .) | stowed_awaiting_resume'
+  jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast"; map({ts: "2026-11-01T12:00:00Z", task: "T1"} + .) | stowed_awaiting_resume'
 }
 
 @test "a task is stowed, waiting to resume, while its latest stowed, for the level or a handoff, names roles and no launch follows it" {
@@ -886,11 +887,11 @@ awaiting() {
 {"event": "worktree-added", "project": "lib", "branch": "feat/T1-lib", "worktree": "/w/2"}
 {"event": "branch-renamed", "project": "proj", "branch": "feat/T1-x-fresh"}'
   local lib=(jq -L "$REPO_ROOT/bin/lib" -sc)
-  assert_equal "$("${lib[@]}" 'include "ledger"; [task_branch("proj"), task_branch("lib"), task_branch("other")]' <<<"$events")" \
+  assert_equal "$("${lib[@]}" 'include "ledger"; include "upcast"; [task_branch("proj"), task_branch("lib"), task_branch("other")]' <<<"$events")" \
     '["feat/T1-x-fresh","feat/T1-lib",null]'
-  assert_equal "$("${lib[@]}" 'include "ledger"; map({task: "T1"} + .) | [open_worktrees(.[]; "/home/x") | [.project, .branch]]' <<<"$events")" \
+  assert_equal "$("${lib[@]}" 'include "ledger"; include "upcast"; map({task: "T1"} + .) | [open_worktrees(.[]; "/home/x") | [.project, .branch]]' <<<"$events")" \
     '[["proj","feat/T1-x-fresh"],["lib","feat/T1-lib"]]'
-  assert_equal "$("${lib[@]}" 'include "ledger"; [worktree_list[] | [.project, .branch]]' <<<"$events")" \
+  assert_equal "$("${lib[@]}" 'include "ledger"; include "upcast"; [worktree_list[] | [.project, .branch]]' <<<"$events")" \
     '[["proj","feat/T1-x-fresh"],["lib","feat/T1-lib"]]'
 }
 
@@ -900,14 +901,14 @@ awaiting() {
 {"event": "worktree-added", "project": "proj", "branch": "feat/T1-x--02", "base": "feat/T1-x", "worktree": "/w/3", "ticket": "02"}
 {"event": "worktree-added", "project": "proj", "branch": "feat/T1-x--03", "base": "feat/T1-x", "worktree": "/w/4", "ticket": "03"}'
   local lib=(jq -L "$REPO_ROOT/bin/lib" -sc)
-  open() { "${lib[@]}" 'include "ledger"; map({task: "T1"} + .) | [open_worktrees(.[]; "/home/x") | [.project, .ticket, .branch, .worktree]]'; }
-  listed() { "${lib[@]}" 'include "ledger"; [worktree_list[] | [.project, .ticket, .branch, .worktree, .returned]]'; }
-  archived() { "${lib[@]}" 'include "ledger"; map({task: "T1"} + .) | [archived_worktrees("/home/x") | [.ticket, .archive]]'; }
+  open() { "${lib[@]}" 'include "ledger"; include "upcast"; map({task: "T1"} + .) | [open_worktrees(.[]; "/home/x") | [.project, .ticket, .branch, .worktree]]'; }
+  listed() { "${lib[@]}" 'include "ledger"; include "upcast"; [worktree_list[] | [.project, .ticket, .branch, .worktree, .returned]]'; }
+  archived() { "${lib[@]}" 'include "ledger"; include "upcast"; map({task: "T1"} + .) | [archived_worktrees("/home/x") | [.ticket, .archive]]'; }
   assert_equal "$(open <<<"$events")" \
     '[["proj",null,"feat/T1-x","/w/1"],["lib",null,"feat/T1-lib","/w/2"],["proj","02","feat/T1-x--02","/w/3"],["proj","03","feat/T1-x--03","/w/4"]]'
   assert_equal "$(archived <<<"$events")" '[[null,"scratch"],[null,"scratch-lib"],["02","scratch--02"],["03","scratch--03"]]'
   # The task's branch is never a ticket branch, though a ticket worktree-added is the latest.
-  assert_equal "$("${lib[@]}" 'include "ledger"; [task_branch("proj"), task_branch("lib")]' <<<"$events")" '["feat/T1-x","feat/T1-lib"]'
+  assert_equal "$("${lib[@]}" 'include "ledger"; include "upcast"; [task_branch("proj"), task_branch("lib")]' <<<"$events")" '["feat/T1-x","feat/T1-lib"]'
 
   # A rename names no ticket: only the task's own worktree in proj takes it.
   events+=$'\n''{"event": "branch-renamed", "project": "proj", "branch": "feat/T1-x-fresh"}'
@@ -918,7 +919,7 @@ awaiting() {
     '[["proj",null,"feat/T1-x-fresh","/w/6"],["lib",null,"feat/T1-lib","/w/2"],["proj","02","feat/T1-x--02","/w/3"],["proj","03","feat/T1-x--03","/w/5"]]'
   assert_equal "$(listed <<<"$events")" \
     '[["proj",null,"feat/T1-x-fresh","/w/6",false],["lib",null,"feat/T1-lib","/w/2",false],["proj","02","feat/T1-x--02","/w/3",false],["proj","03","feat/T1-x--03","/w/5",false]]'
-  assert_equal "$("${lib[@]}" 'include "ledger"; task_branch("proj")' <<<"$events")" '"feat/T1-x-fresh"'
+  assert_equal "$("${lib[@]}" 'include "ledger"; include "upcast"; task_branch("proj")' <<<"$events")" '"feat/T1-x-fresh"'
 
   # A return of ticket 02's worktree returns only it; one that names its path with no ticket
   # returns nothing, since the task's own worktree in proj is elsewhere.
@@ -1216,7 +1217,7 @@ $TEAM_HOME/ledger.jsonl: 1 of 2 lines break the ledger contract"
   run jq -L "$REPO_ROOT/bin/lib" -nRc --slurpfile contract "$REPO_ROOT/bin/lib/ledger-contract.json" --arg home "$HOME" \
     --argjson sessions '[{"id": "22222222", "name": "T7-builder-02", "status": "idle"}, {"id": "33333333", "name": "T7-reviewer", "status": "busy"},
       {"id": "44444444", "name": "T9-builder-003", "status": "idle"}, {"id": "55555555", "name": "T9-merge-base", "status": "idle"}]' \
-    'include "ledger"; $contract[0] as $contract | ledger_events | by_task as $tasks
+    'include "ledger"; include "upcast"; $contract[0] as $contract | ledger_events | by_task as $tasks
       | team_sessions($tasks; $sessions)[] | [.task, .role, .ticket, .logged, .task_state]' "$TEAM_HOME/ledger.jsonl"
   assert_equal "$status" 0
   assert_equal "$output" '["T7","builder","02",true,"open"]

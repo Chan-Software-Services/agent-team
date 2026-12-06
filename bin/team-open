@@ -314,7 +314,7 @@ if [[ -n $queued_given ]]; then
   # ready, the project, size, title and summary, then the file and summary of each item that comes
   # with it; or refuse and why; each ending in a NUL.
   mapfile -d '' -t item < <(jq -j -L "$TEAM_LIB" --arg f "$queued_file" --argjson queued "$is_queued" '
-    include "queue"; include "ledger";
+    include "queue"; include "ledger"; include "upcast";
     (first(.ready[] | select(.file == $f)) // null) as $ready
     | (first(.waiting[] | select(.file == $f)) // null) as $waiting
     | (first(.opened[] | select(.file == $f)) // null) as $opened
@@ -471,7 +471,7 @@ if [[ $path == topic ]]; then
   fi
   used='' topics=()
   if [[ -e $ledger ]]; then
-    used=$(ledger_jq 'first(ledger_events[] | select(.event == "opened" and (.discord_message | tostring) == $m) | .task) // empty' \
+    used=$(ledger_jq 'first(ledger_events[] | select(.event == "opened" and (.message | door_id | tostring) == $m) | .task) // empty' \
       -nRr --arg m "$daniel" "$ledger")
     mapfile -t topics < <(ledger_jq 'ledger_events | by_task | to_entries[] | select(.value | is_open and is_topic)
       | .key' -nRr "$ledger" | sort -V)

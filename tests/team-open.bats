@@ -124,7 +124,7 @@ $(cat "$REPO_ROOT/templates/plan-rust-core.md")
   assert_equal "$(events opened | jq -r '[.path, .type, .title] | join(" ")')" "architecture research Architecture review 2026-12-07"
   assert_equal "$(sed -n 5p "$TEAM_HOME/tasks/T1/plan.md")" 'Path: architecture.'
   # ledger.jq's fold starts it in planning, by bin/lib/lifecycle.json's start.
-  assert_equal "$(jq -rs -L "$REPO_ROOT/bin/lib" 'include "ledger"; map(select(.task == "T1")) | [lifecycle.path, phase] | join(" ")' \
+  assert_equal "$(jq -rs -L "$REPO_ROOT/bin/lib" 'include "ledger"; include "upcast"; map(select(.task == "T1")) | [lifecycle.path, phase] | join(" ")' \
     "$TEAM_HOME/ledger.jsonl")" "architecture planning"
   run_bin -0 team-log --check
 }

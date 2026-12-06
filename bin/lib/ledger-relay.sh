@@ -186,7 +186,7 @@ ledger_relay_check() {
     place='interview thread'
     [[ $(jq -r .thread <<<"$1") == interview ]] || place='thread'
     mapfile -t owns < <(task_events "$3" |
-      jq -r --arg kind "${place// /-}" 'select(.event == $kind) | .discord_thread | strings' | awk '!seen[$0]++')
+      jq -r --arg kind "${place/thread/conversation}" 'select(.event == ($kind | gsub(" "; "-"))) | (.conversation | if type == "object" then .id else . end) | strings' | awk '!seen[$0]++')
     for own in "${owns[@]}"; do [[ $named != "$own" ]] || return 0; done
     if ((${#owns[@]} > 1)); then
       own=$(printf '%s, ' "${owns[@]}")

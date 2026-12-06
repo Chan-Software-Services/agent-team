@@ -209,7 +209,7 @@ says() {
 }
 
 @test "the causes that free the room are every cause the lifecycle table counts as a wait on Daniel, and outside" {
-  assert_equal "$(jq -c -L "$REPO_ROOT/bin/lib" -n 'include "queue"; include "ledger"; queue_parked_off_team | sort')" \
+  assert_equal "$(jq -c -L "$REPO_ROOT/bin/lib" -n 'include "queue"; include "ledger"; include "upcast"; queue_parked_off_team | sort')" \
     "$(jq -c '[.causes | to_entries[] | select(.value.class == "wait:daniel" or .key == "outside") | .key] | sort' \
       "$REPO_ROOT/bin/lib/lifecycle.json")"
 }

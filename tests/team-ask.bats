@@ -69,7 +69,7 @@ logged() {
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
   assert_equal "$status" 0
   # The asked is the task's wait on Daniel, with no waiting line of its own.
-  assert_equal "$(jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; map(select(.task == "T7")) | [waiting.reason, parked]' \
+  assert_equal "$(jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast"; map(select(.task == "T7")) | [waiting.reason, parked]' \
     "$TEAM_HOME/ledger.jsonl")" '["ask sign-in",true]'
   # waiting.md lists it by the end of the command, linked to the question.
   assert_equal "$(waiting_items_shown | head -n 1)" \
@@ -81,7 +81,7 @@ logged() {
   assert_equal "$(logged)" '{"task":"T7","event":"asked","id":"prune","text":"Which of the two sign-in limits stays?","tickets":["03","04"],"discord_message":"1564000000000000001"}'
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
   assert_equal "$status" 0
-  assert_equal "$(jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; map(select(.task == "T7")) | parked' "$TEAM_HOME/ledger.jsonl")" true
+  assert_equal "$(jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast"; map(select(.task == "T7")) | parked' "$TEAM_HOME/ledger.jsonl")" true
   # Anything but two-digit numbers joined by commas is a usage error, and nothing is posted.
   local before bad
   before=$(stub_calls curl | wc -l)

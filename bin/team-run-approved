@@ -75,7 +75,7 @@ asked_at=$(jq -r .ts <<<"$ask")
 since=$(jq -c --argjson k "$(jq .k <<<"$ask")" '.[$k + 1:]' <<<"$events")
 answered=$(jq -c --arg id "$id" 'map(select(.event == "answered" and .id == $id)) | last // empty' <<<"$since")
 [[ -n $answered ]] || die "$task's ask $id, at $asked_at, has no answered since: Daniel has not answered it"
-message=$(jq -r '.discord_message // empty | tostring' <<<"$answered")
+message=$(jq -r '(.message | if type == "object" then .id else . end) // empty | tostring' <<<"$answered")
 [[ -n $message ]] ||
   die "$task's ask $id, at $asked_at, runs nothing on its latest answered, at $(jq -r .ts <<<"$answered"), which names no Discord message, as one logged for an answer given at the terminal: Daniel runs the script themselves, or answers in Discord for team-answer $task $id <message id> to log"
 ran=$(jq -r --arg id "$id" 'map(select(.event == "ran" and .id == $id)) | first // empty | "\(.ts), exit \(.exit)"' <<<"$since")

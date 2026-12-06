@@ -970,7 +970,7 @@ EOF
 @test "an ask's wait a launch went past says so on the line" {
   # state_line over a state whose ask's wait is passed, as phase 2's launch past an ask leaves it.
   run jq -L "$REPO_ROOT/bin/lib" -nr --slurpfile contract "$REPO_ROOT/bin/lib/ledger-contract.json" \
-    'include "ledger"; {task: "T14", project: "proj", path: "feature", phase: "building", workers: [],
+    'include "ledger"; include "upcast"; {task: "T14", project: "proj", path: "feature", phase: "building", workers: [],
       parks: [{id: "waiting-2", kind: "waiting", cause: "ask", on: "Daniel", reason: "ask naming", since: "2026-10-22T02:15:00Z", passed: true}]}
     | state_line'
   assert_equal "$output" "T14 proj feature building | no live worker | parks: waiting-2 ask since 2026-10-22T02:15:00Z: ask naming (passed by a launch)"
@@ -1184,7 +1184,7 @@ files_read() {
   approved
   said merge-default-withdrawn proj 1563000000000000001 T9
   run_bin -0 team-state T14 --json
-  assert_equal "$(jq -c '.pr.merge_authority.words[1] | [.holds, .reasons, .facts.withdrawn.discord_message]' <<<"$output")" \
+  assert_equal "$(jq -c '.pr.merge_authority.words[1] | [.holds, .reasons, .facts.withdrawn.message.id]' <<<"$output")" \
     "$(jq -cn '[false,
       ["the default word was withdrawn for project proj at 2026-10-22T03:00:00Z in Discord message 1563000000000000001, and not given back since"],
       "1563000000000000001"]')"

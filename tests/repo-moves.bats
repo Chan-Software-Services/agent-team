@@ -125,7 +125,7 @@ all_new_owner() {
   rm -f "$BATS_TEST_TMPDIR/bin/lib/repo-moves.json"
   echo '{"moves": [{"from": "a/x", "to": "B/x", "on": "2026-11-14"}, {"from": "b/X", "to": "C/x.y", "on": "2026-11-15"}]}' \
     >"$BATS_TEST_TMPDIR/bin/lib/repo-moves.json"
-  run jq -nc -L "$BATS_TEST_TMPDIR/bin/lib" 'include "ledger";
+  run jq -nc -L "$BATS_TEST_TMPDIR/bin/lib" 'include "ledger"; include "upcast";
     (["A/X", "b/x", "C/x.y", "d/x", null] | map(canonical_repo)),
     (["https://github.com/a/x/pull/1", "https://github.com/A/x.git", "https://github.com/a/x",
       "https://github.com/a/xy/pull/1", "http://github.com/a/x/pull/1", "a/x", 7] | map(canonical_url)),

@@ -1617,7 +1617,7 @@ null'
   local notes='findings={"blocking": 1, "correctness": 0, "security": 0, "real-data": 0, "note-change": 2, "note-before": 1}'
   run_bin -0 team-log T14 review verdict=findings head=a1b2c3d "$notes" change=3,5 before=7 design=5,7 sent_back=1,3
   run_bin -0 team-log T14 review verdict=findings head=e4f5a6b "$notes" change=3,5 before=7 sent_back=1
-  assert_equal "$(logged_after 2 | jq -L "$REPO_ROOT/bin/lib" -c 'include "ledger"; select(.event == "review") | [queued_notes]')" \
+  assert_equal "$(logged_after 2 | jq -L "$REPO_ROOT/bin/lib" -c 'include "ledger"; include "upcast"; select(.event == "review") | [queued_notes]')" \
     '[{"n":5,"scope":"change","design":true},{"n":7,"scope":"before","design":true}]
 [{"n":3,"scope":"change","design":false},{"n":5,"scope":"change","design":false},{"n":7,"scope":"before","design":false}]'
 }
@@ -2216,9 +2216,9 @@ retro-schedule"
   cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before.jsonl"
 }
 
-# T14's phase and standing parks' ids, by the fold over the ledger.
+# T14's phase and standing parks' ids, by the fold over the ledger read as task_event_array reads it.
 T14_state() {
-  jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; map(select(.task == "T14")) | [phase, (lifecycle.parks | map(.id))]' \
+  jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast"; map(select(.task == "T14") | wire_upcast) | [phase, (lifecycle.parks | map(.id))]' \
     "$TEAM_HOME/ledger.jsonl"
 }
 

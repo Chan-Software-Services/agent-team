@@ -1376,7 +1376,7 @@ plan() {
   # The ledger's open tasks (plan_tasks, read as ledger_jq reads them) and the plan in one program,
   # the ledger its input.
   jq -nR -L "$TEAM_LIB" --slurpfile contract "$TEAM_LIB/ledger-contract.json" --arg home "$HOME" '
-    include "ledger"; include "capacity"; include "stack"; $contract[0] as $contract
+    include "ledger"; include "upcast"; include "capacity"; include "stack"; $contract[0] as $contract
     | capacity_plan({settings: ($given | capacity_settings), current: $level[0],
                    readings: ($readings | split("\n") | stored_readings | .readings),
                    costs: $costs[0].costs, heavy: $heavy[0], admitted: $admitted[0], now: now,

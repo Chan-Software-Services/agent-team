@@ -277,8 +277,8 @@ json_vars --ledger title='map(select(.event == "opened")) | first | .title | tos
   path='map(select(.event == "opened")) | first | .path | tostring' \
   worktrees='[open_worktrees(.[]; $home) | select(.ticket == null)] | tojson' \
   ticket_wt='[open_worktrees(.[]; $home) | select($ticket != "" and .ticket == $ticket)] | last | tojson' \
-  thread='map(select(.event == "thread")) | last | .discord_thread // empty' \
-  interview='map(select(.event == "interview-thread")) | last | .discord_thread // empty' \
+  thread='map(select(.event == "conversation")) | last | .conversation | door_id // empty' \
+  interview='map(select(.event == "interview-conversation")) | last | .conversation | door_id // empty' \
   -- --arg ticket "$ticket" <<<"$events"
 
 # A path under $HOME, as ~/...

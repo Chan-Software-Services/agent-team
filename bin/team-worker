@@ -523,7 +523,7 @@ if [[ $task != T0 ]]; then
   refusal='' thread='' worktrees='' task_path='' topic=''
   json_vars --ledger refusal='[launch_refusal($task; $role; $ARGS.positional; true)] | join("; ")' \
     task_path='[.[] | select(.event == "opened") | .path | strings] | last // ""' topic='is_topic' \
-    thread='(if is_topic then "interview-thread" else "thread" end) as $kind | any(.[]; .event == $kind)' \
+    thread='(if is_topic then "interview-conversation" else "conversation" end) as $kind | any(.[]; .event == $kind)' \
     worktrees='[open_worktrees(.[]; $home) | [.worktree, "\(.worktree) (\(.project), \(.branch))", (.project // ""), tojson]
       | map(tostring) | join("\u001f")] | join("\n")' \
     -- --arg task "$task" --arg role "$role" --args -- ${past[@]+"${past[@]}"} <<<"$events"
@@ -753,7 +753,7 @@ ops_requests=$HOME/.local/state/agent-team/ops-requests
 if [[ $role == ops ]]; then
   thread_channel=''
   if [[ $task != T0 ]]; then
-    thread_channel=$(jq -r 'map(select(.event == "thread") | .discord_thread | values | tostring) | last // empty' <<<"$events")
+    thread_channel=$(jq -r 'map(select(.event == "conversation") | (.conversation | if type == "object" then .id else . end) | values | tostring) | last // empty' <<<"$events")
   fi
   if [[ $request_channel == "$COORDINATOR_CHANNEL" ]]; then
     place="#coordinator $request_channel"

@@ -212,7 +212,7 @@ answered 1564000000000000002"
   run_bin -0 --separate-stderr team-answer T7 sign-in 1564000000000000001
   assert_equal "$stderr" ""
   assert_equal "$(logged | jq -r .event)" "answered"
-  assert_equal "$(jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; [waiting, lifecycle.parks, pending_asks]' "$TEAM_HOME/ledger.jsonl")" '[null,[],[]]'
+  assert_equal "$(jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast"; [waiting, lifecycle.parks, pending_asks]' "$TEAM_HOME/ledger.jsonl")" '[null,[],[]]'
 }
 
 @test "a message sent before the ask's question, or before its asked when no question is logged, is refused without asking Discord" {

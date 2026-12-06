@@ -237,7 +237,7 @@ why=$(worker_refusal "" "edits nothing in Discord" $read) && die "$why"
 if [[ -n $item ]]; then
   waiting=$TEAM_HOME/waiting.json
   [[ -e $waiting ]] || die "no waiting list yet; team-inbox writes it"
-  answer=$(jq -sc -L "$TEAM_LIB" --argjson n "$item" 'include "ledger"; waiting_item($n)' <"$waiting" 2>&1) ||
+  answer=$(jq -sc -L "$TEAM_LIB" --argjson n "$item" 'include "ledger"; include "upcast"; waiting_item($n)' <"$waiting" 2>&1) ||
     die "waiting.json cannot be read: $(grep -m 1 . <<<"$answer" || echo "jq failed"); team-inbox writes it afresh"
   jq -er '.item // empty' <<<"$answer" || die "$(jq -r .refusal <<<"$answer")"
   exit 0
@@ -503,13 +503,13 @@ at=$(date -ud "@$now" +%FT%TZ)
 if [[ -n $assistant ]]; then
   jq -nc --arg list "$(cat "$TEAM_HOME/waiting.md")" --arg head "$head_text" --arg tail "$tail_text" \
     --argjson unblocks "$([[ -n $unblocks ]] && echo true || echo false)" --argjson max "$MESSAGE_LIMIT" -L "$TEAM_LIB" '
-    include "ledger";
+    include "ledger"; include "upcast";
     [$head, ($list | split("\n") | digest_waiting($unblocks) | join("\n")), $tail] | map(select(. != ""))
     | join("\n\n") | split("\n") | post_messages($max)' >"$scratch/messages"
 else
   jq -c --arg list "$(cat "$TEAM_HOME/waiting.md")" --argjson waits "$(jq '.items != []' "$waiting")" --argjson now "$now" \
     --argjson max "$MESSAGE_LIMIT" -L "$TEAM_LIB" '
-    include "ledger";
+    include "ledger"; include "upcast";
     ($list | split("\n")) + .
     + [if $waits then "-# Answer by number, as \"1 yes, 2 no\"; posted <t:\($now):R>" else "-# Posted <t:\($now):R>" end]
     | post_messages($max)' <<<"$(sed -n 3p "$scratch/list")" >"$scratch/messages"
@@ -527,7 +527,7 @@ ids='[]' sent='[]'
 record() {
   [[ $ids != '[]' ]] || return 0
   jq --arg at "$at" --argjson ids "$ids" --argjson sent "$sent" --arg channel "$channel" -L "$TEAM_LIB" \
-    'include "ledger"; waiting_posted($at; $ids; $sent; $channel)' \
+    'include "ledger"; include "upcast"; waiting_posted($at; $ids; $sent; $channel)' \
     "$waiting" | put waiting.json
   push_post
 }

@@ -144,8 +144,8 @@ check_reseeded() {
   local places=() channel word sent
   while IFS= read -r channel; do
     places+=("$task's thread $channel")
-  done < <(jq -r '(map(select(.event == "interview-thread")) | last | .discord_thread | strings),
-    (map(select(.event == "thread")) | last | .discord_thread | strings)' <<<"$events")
+  done < <(jq -r '(map(select(.event == "interview-conversation")) | last | (.conversation | if type == "object" then .id else . end) | strings),
+    (map(select(.event == "conversation")) | last | (.conversation | if type == "object" then .id else . end) | strings)' <<<"$events")
   places+=("#coordinator $COORDINATOR_CHANNEL")
   word=$(daniel_message "$reseeded" "the word that the primary stack was reseeded" "${places[@]}" 2>&1) || die "$word"
   jq -e '.message.content | strings | test("seed"; "i")' <<<"$word" >/dev/null ||
@@ -164,7 +164,7 @@ check_reseeded() {
 # of the machine's holds while it reads the ledger and appends to it. Discord is read before that.
 start_interview_walk() {
   local state=$HOME/.local/state/agent-team lock other
-  ledger_jq 'any(.[]; .event == "interview-thread")' -e <<<"$events" >/dev/null ||
+  ledger_jq 'any(.[]; .event == "interview-conversation")' -e <<<"$events" >/dev/null ||
     die "$task has no interview thread in the ledger; team-thread $task --interview opens one"
   [[ -z $reseeded ]] || check_reseeded
   mkdir -p "$state"
