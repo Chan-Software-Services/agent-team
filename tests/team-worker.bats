@@ -94,7 +94,7 @@ merge_method = "merge"
 required_checks = []
 task_dir = ".scratch/task"
 docs = []
-toolkits = ["prod-read", "prod-write", "vercel-read", "prod-mongo", "browser", "codegraph", "effect", "rust", "spec-review", "kit-a", "kit-b", "kit-c"]
+toolkits = ["prod-read", "prod-write", "vercel-read", "prod-mongo", "browser", "effect", "rust", "spec-review", "kit-a", "kit-b", "kit-c"]
 $extra
 pool = { provider = "git", slots = ["slots/$name/1", "slots/$name/2"] }
 
@@ -2247,15 +2247,6 @@ t0_writes() {
   assert_equal "$(jq -c "del(.mcpServers.team)" "$TEAM_HOME/tasks/T7/mcp.planner.proj.json")" '{"mcpServers":{}}'
 }
 
-@test "the codegraph toolkit adds its plugin directory and no MCP server" {
-  open_task T7
-  run_bin -0 team-worker T7 builder "$wt1" --toolkit codegraph -- go
-  assert_equal "$(bg_calls | tail -n 1 | jq -c '[index("--plugin-dir") as $i | .[$i + 1]]')" \
-    "$(jq -cn --arg code "$REPO_ROOT" '["\($code)/toolkits/codegraph"]')"
-  assert_equal "$(jq -c "del(.mcpServers.team)" "$TEAM_HOME/tasks/T7/mcp.builder.proj.json")" '{"mcpServers":{}}'
-  assert_equal "$(launches | jq -c .toolkits)" '["codegraph"]'
-}
-
 # rust-analyzer is declared in the plugin's manifest, which Claude Code reads from the plugin
 # directory, so the toolkit adds no MCP server for any role (tests/toolkits/rust.test.mjs).
 @test "the rust toolkit adds its plugin directory and no MCP server, for the planner, the builder and the reviewer" {
@@ -2444,15 +2435,15 @@ again() {
   assert_equal "$(launches | jq -c .toolkits)" '["spec-review","browser"]'
   run_bin -0 team-log --check
   # A toolkit that is not skills-only still needs the project's line, on a delivery too.
-  unlist codegraph
+  unlist rust
   again T7
-  refused_launch "toolkit 'codegraph' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, effect, rust, kit-a, kit-b, kit-c): $UNLISTED" \
-    T7 builder "$wt1" --toolkit codegraph -- "$brief_prompt"
+  refused_launch "toolkit 'rust' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, effect, kit-a, kit-b, kit-c): $UNLISTED" \
+    T7 builder "$wt1" --toolkit rust -- "$brief_prompt"
 }
 
 @test "a ticket builder, a launch with no brief record and a reviewer get no delivery toolkit; given spec-review unlisted they launch with it, and another unlisted toolkit is refused as before" {
-  unlist spec-review codegraph
-  local unlisted="toolkit 'codegraph' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, effect, rust, kit-a, kit-b, kit-c): $UNLISTED"
+  unlist spec-review rust
+  local unlisted="toolkit 'rust' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, effect, kit-a, kit-b, kit-c): $UNLISTED"
   # launch: "<role> <template, or none for a prompt naming no brief>"
   local launch role template prompt
   for launch in "builder builder-ticket" "builder builder-merge-base" "builder resume" "builder none" \
@@ -2471,10 +2462,10 @@ again() {
     run_bin -0 team-worker T7 "$role" "$wt1" --toolkit spec-review -- "$prompt"
     assert_equal "$launch: $(plugin_dirs)" "$launch: $(jq -cn --arg k "$REPO_ROOT/toolkits" '["\($k)/spec-review"]')"
     assert_equal "$launch: $(launches | jq -c .toolkits)" "$launch: [\"spec-review\"]"
-    # codegraph has hooks/, so it is checked against the list, alone or beside spec-review.
+    # rust has hooks/, so it is checked against the list, alone or beside spec-review.
     again T7
-    refused_launch "$unlisted" T7 "$role" "$wt1" --toolkit codegraph -- "$prompt"
-    refused_launch "$unlisted" T7 "$role" "$wt1" --toolkit spec-review --toolkit codegraph -- "$prompt"
+    refused_launch "$unlisted" T7 "$role" "$wt1" --toolkit rust -- "$prompt"
+    refused_launch "$unlisted" T7 "$role" "$wt1" --toolkit spec-review --toolkit rust -- "$prompt"
   done
 }
 
@@ -2635,7 +2626,7 @@ skills_only_kit() {
     calls=$(bg_calls | wc -l) logged=$(wc -l <"$TEAM_HOME/ledger.jsonl")
     run_fake T7 planner "$wt1" --toolkit "$kit" -- go
     assert_equal "$change: $status" "$change: 1"
-    assert_equal "$change: $output" "$change: team-worker: toolkit '$kit' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, codegraph, effect, rust, spec-review, kit-a, kit-b, kit-c): $UNLISTED"
+    assert_equal "$change: $output" "$change: team-worker: toolkit '$kit' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, effect, rust, spec-review, kit-a, kit-b, kit-c): $UNLISTED"
     assert_equal "$change: $(bg_calls | wc -l) $(wc -l <"$TEAM_HOME/ledger.jsonl")" "$change: $calls $logged"
   done
   # The toolkit's own name is in that text too: one that is not lowercase letters, digits and

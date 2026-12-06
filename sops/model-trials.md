@@ -129,13 +129,14 @@ The coordinator tells Daniel at once when the trial arm's findings share or its 
 
 ### The first setup trial: CodeGraph on Conventioner
 
-- The arm is `--toolkit codegraph` on Conventioner's builders and reviewers, which the coordinator gives only once it lists `codegraph` in the project's `toolkits`.
-  The toolkit (`toolkits/codegraph/README.md`) prints a banner at session start to locate code with `codegraph explore` first.
-- Both arms already carry the user CLAUDE.md's CodeGraph instruction, to reach for CodeGraph where a `.codegraph/` directory exists, and on 2026-11-09 every Conventioner slot had one holding only its tracked `.gitignore`, with no index.
+- The arm was the codegraph toolkit on Conventioner's builders and reviewers, which printed a banner at session start to locate code with `codegraph explore` first.
+- Both arms carried the user CLAUDE.md's CodeGraph instruction, to reach for CodeGraph where a `.codegraph/` directory exists, and on 2026-11-09 every Conventioner slot had one holding only its tracked `.gitignore`, with no index.
   So the trial began as a built index plus the banner against uninitialised slots, never CodeGraph against no mention of it.
-  Since the change that pinned CodeGraph 1.6.5, on Daniel's word (2026-11-29), every worker session's own hook, `bin/hooks/codegraph-sync`, builds or syncs its slot's index in either arm, so from then on the arms differ by the banner alone.
-- It is a builder-side and reviewer-side change, so it runs to 40 tickets done and 40 reviews per arm unless Daniel picks another size, and its notes are `projects/conventioner/setup-trials/<YYYY-MM-DD>-builder-codegraph.md` and `-reviewer-codegraph.md`.
-- It needs Daniel's word on its start and its size, as every setup trial does.
+  Since the change that pinned CodeGraph 1.6.5, on Daniel's word (2026-11-29), every worker session's own hook, `bin/hooks/codegraph-sync`, builds or syncs its slot's index in either arm, so from then on the arms differed by the banner alone.
+- The arms stopped for tasks opened after T737's merge, on Daniel's word (T737 Q1), and the toolkit and its banner are gone; the trial is left open and unconcluded, with no note written.
+- From then on every planner, builder and reviewer in an indexed worktree gets CodeGraph's read-only MCP server, the search reminder hook (`team hook codegraph-reminder`) and its role's CodeGraph line, with no arm to compare.
+- The measure is `team uptake codegraph`, read from the sessions' own transcripts: the share of sessions calling CodeGraph, the calls per session, the first call's position and the searches and reads beside them, by role, with `--split` at T737's merge for the before and after.
+  `team uptake codegraph --project conventioner --since 2026-11-14T00:18:18Z` gives the trial's before; once about ten tasks have run after the merge, the coordinator puts the after reading and its stop rule (CodeGraph used by under a third of sessions) to Daniel.
 
 ## The builders' autocompaction trial
 
