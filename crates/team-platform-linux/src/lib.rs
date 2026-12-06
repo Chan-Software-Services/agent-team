@@ -4,6 +4,7 @@
 pub mod systemd;
 
 use std::env;
+use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -13,10 +14,10 @@ use std::time::Duration;
 use rustix::io::Errno;
 use rustix::process::{Pid, kill_process_group};
 use team_model::error::{Error, FileAction, Reason};
-use team_platform::files::{self, unavailable};
+use team_platform::files::{self, FileIdentity, unavailable};
 use team_platform::service::check_name;
 use team_platform::{
-    Capabilities, Child, Environment, Listener, LockGuard, Peer, Platform, ProcessSpec,
+    Capabilities, Child, Environment, Listener, LockGuard, Notice, Peer, Platform, ProcessSpec,
     ServiceSpec, ServiceStatus, Signal, UnixStream, lock, process, socket,
 };
 
@@ -25,12 +26,27 @@ const LINGER: &str = "/var/lib/systemd/linger";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinuxPlatform {
     environment: Environment,
+    notify_socket: Option<OsString>,
+}
+
+#[must_use]
+pub fn running_program(pid: u32) -> Option<FileIdentity> {
+    FileIdentity::of(&Path::new("/proc").join(pid.to_string()).join("exe"))
 }
 
 impl LinuxPlatform {
     #[must_use]
     pub fn new(environment: Environment) -> Self {
-        Self { environment }
+        Self {
+            environment,
+            notify_socket: None,
+        }
+    }
+
+    #[must_use]
+    pub fn with_notify_socket(mut self, socket: impl Into<OsString>) -> Self {
+        self.notify_socket = Some(socket.into());
+        self
     }
 
     pub fn from_process() -> Result<Self, Error> {
@@ -38,7 +54,7 @@ impl LinuxPlatform {
             .filter(|home| !home.is_empty())
             .map(PathBuf::from)
             .ok_or_else(|| Error::refused(Reason::HomeUnset))?;
-        Ok(Self::new(Environment {
+        let platform = Self::new(Environment {
             home,
             team_home: env::var_os("TEAM_HOME"),
             runtime: env::var_os("XDG_RUNTIME_DIR")
@@ -47,7 +63,11 @@ impl LinuxPlatform {
             temp: env::var_os("TMPDIR")
                 .filter(|temp| !temp.is_empty())
                 .map(PathBuf::from),
-        }))
+        });
+        Ok(match env::var_os("NOTIFY_SOCKET") {
+            Some(socket) if !socket.is_empty() => platform.with_notify_socket(socket),
+            _ => platform,
+        })
     }
 
     #[must_use]
@@ -209,17 +229,14 @@ impl Platform for LinuxPlatform {
         if !self.unit(name)?.exists() {
             return Ok(ServiceStatus::NOT_INSTALLED);
         }
-        let shown = systemd::systemctl(
-            self,
-            &[
-                "show",
-                &format!("{name}.service"),
-                "-p",
-                "LoadState,ActiveState,MainPID,ActiveEnterTimestamp",
-                "--timestamp=unix",
-            ],
-        )?;
-        Ok(systemd::parse_status(&shown))
+        let status = systemd::status(self, &format!("{name}.service"))?;
+        Ok(ServiceStatus {
+            program: status
+                .main_pid
+                .filter(|_| status.active)
+                .and_then(running_program),
+            ..status
+        })
     }
 
     fn service_matches(&self, spec: &ServiceSpec) -> Result<bool, Error> {
@@ -235,6 +252,13 @@ impl Platform for LinuxPlatform {
         Ok(self
             .read(&path)?
             .map(|text| systemd::environment(&String::from_utf8_lossy(&text))))
+    }
+
+    fn service_notify(&self, notice: Notice) -> Result<(), Error> {
+        match &self.notify_socket {
+            Some(socket) => systemd::notify(socket, notice),
+            None => Ok(()),
+        }
     }
 
     fn socket_path_max(&self) -> usize {

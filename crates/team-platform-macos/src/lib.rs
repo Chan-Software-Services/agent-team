@@ -15,10 +15,10 @@ use rustix::fs::fcntl_fullfsync;
 use rustix::io::Errno;
 use rustix::process::{Pid, kill_process_group};
 use team_model::error::{Error, FileAction, Reason};
-use team_platform::files::{self, unavailable};
+use team_platform::files::{self, FileIdentity, unavailable};
 use team_platform::service::check_name;
 use team_platform::{
-    Capabilities, Child, Environment, Listener, LockGuard, Peer, Platform, ProcessSpec,
+    Capabilities, Child, Environment, Listener, LockGuard, Notice, Peer, Platform, ProcessSpec,
     ServiceSpec, ServiceStatus, Signal, UnixStream, lock, process, socket,
 };
 
@@ -28,6 +28,7 @@ pub const SOCKET_PATH_MAX: usize = 103;
 
 const LAUNCHCTL: &str = "launchctl";
 const PS: &str = "ps";
+const LSOF: &str = "/usr/sbin/lsof";
 const ANCESTRY_PS: &str = "/bin/ps";
 const BOOTOUT_POLL: Duration = Duration::from_millis(100);
 
@@ -36,6 +37,7 @@ pub struct MacPlatform {
     environment: Environment,
     launchctl: PathBuf,
     ps: PathBuf,
+    lsof: PathBuf,
 }
 
 impl MacPlatform {
@@ -45,6 +47,7 @@ impl MacPlatform {
             environment,
             launchctl: PathBuf::from(LAUNCHCTL),
             ps: PathBuf::from(PS),
+            lsof: PathBuf::from(LSOF),
         }
     }
 
@@ -137,6 +140,21 @@ impl MacPlatform {
             thread::sleep(BOOTOUT_POLL);
         }
         Ok(())
+    }
+
+    fn running_program(&self, pid: u32) -> Option<FileIdentity> {
+        let pid = pid.to_string();
+        let ran = self
+            .run(
+                &self.lsof,
+                &["-n", "-P", "-w", "-a", "-p", &pid, "-d", "txt", "-F", "Di"],
+                &[("LC_ALL", "C")],
+            )
+            .ok()?;
+        ran.status
+            .success()
+            .then(|| launchd::parse_lsof_program(&ran.stdout))
+            .flatten()
     }
 
     fn started_at(&self, pid: u32) -> Result<Option<SystemTime>, Error> {
@@ -257,6 +275,7 @@ impl Platform for MacPlatform {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             service_survives_logout: false,
+            service_watchdog: false,
             ..Capabilities::ALL
         }
     }
@@ -329,6 +348,7 @@ impl Platform for MacPlatform {
             active: true,
             main_pid: Some(pid),
             since: self.started_at(pid)?,
+            program: self.running_program(pid),
             ..installed
         })
     }
@@ -346,6 +366,10 @@ impl Platform for MacPlatform {
         Ok(self
             .read(&path)?
             .map(|text| launchd::environment(&String::from_utf8_lossy(&text))))
+    }
+
+    fn service_notify(&self, _notice: Notice) -> Result<(), Error> {
+        Ok(())
     }
 
     fn socket_path_max(&self) -> usize {

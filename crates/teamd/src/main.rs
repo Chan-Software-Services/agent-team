@@ -41,7 +41,7 @@ enum Group {
     Generate(Generated),
     #[command(
         about = "Serve the team home's API on its socket, the one writer of its ledger",
-        after_long_help = "Reads the team home's ledger and records, and API requests on teamd-<12 hex>.sock under the runtime directory.\nWrites the team home's ledger, its socket, and its lock and log under the state directory.\nRefuses to start while another teamd serves the same team home, exiting 75.\nTrusts the ledger: a line carrying report_id, report_kind and report_session is a report's record, whoever wrote it.\nDrops a report whose sender closes its connection before the answer, its judging and an append waiting on the lock included, so nothing is recorded until the sender sends it again under its id."
+        after_long_help = "Reads the team home's ledger and records, and API requests on teamd-<12 hex>.sock under the runtime directory.\nWrites the team home's ledger, its socket, and its lock and log under the state directory.\nRefuses to start while another teamd serves the same team home, exiting 75.\nTrusts the ledger: a line carrying report_id, report_kind and report_session is a report's record, whoever wrote it.\nDrops a report whose sender closes its connection before the answer, its judging and an append waiting on the lock included, so nothing is recorded until the sender sends it again under its id.\nNotifies the service manager when it is ready, at each heartbeat mark it handles, and when it stops; with no service manager it notifies nothing."
     )]
     Serve {
         #[arg(
@@ -50,7 +50,10 @@ enum Group {
             help = "Exit once no request has come for this long"
         )]
         idle_exit: Option<u64>,
-        #[arg(long, help = "Run no heartbeat, whatever heartbeat-enabled says")]
+        #[arg(
+            long,
+            help = "Run no heartbeat, whatever heartbeat-enabled says; for runs outside the service"
+        )]
         no_heartbeat: bool,
         #[arg(
             long,
@@ -172,7 +175,7 @@ enum ServiceCommand {
     Start,
     #[command(
         about = "Stop the service",
-        after_long_help = "Reads the user unit agent-team-teamd.\nWrites nothing but the service's state.\nRefuses when the unit is not installed."
+        after_long_help = "Reads the user unit agent-team-teamd.\nWrites nothing but the service's state, then reads its status again and refuses, exiting 75, when it is still active.\nSays so and exits 0 when the unit is not installed."
     )]
     Stop,
     #[command(
@@ -190,7 +193,7 @@ enum ServiceCommand {
     },
     #[command(
         about = "Install, start or restart the service as it needs, saying which",
-        after_long_help = "Reads the user unit agent-team-teamd, its state and the teamd binary's modification time.\nWrites the unit when it is missing or differs but for its PATH, which an installed unit keeps unless --path is given, and the service's state.\nRefuses on a machine with no service manager."
+        after_long_help = "Reads the user unit agent-team-teamd, its state, and the file its process runs and the teamd binary, by device and inode.\nWrites the unit when it is missing or differs but for its PATH, which an installed unit keeps unless --path is given, and the service's state.\nRefuses on a machine with no service manager."
     )]
     Ensure {
         #[arg(

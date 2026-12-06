@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime};
 use serde_json::{Value, json};
 use team_model::error::Class;
 use team_platform::fake::{FakePlatform, Operation};
-use team_platform::{Environment, Platform, ServiceSpec};
+use team_platform::{Capabilities, Environment, Platform, ServiceSpec};
 use teamd::service::{self, Ensured, NAME, UnitPath};
 
 static ROOTS: AtomicUsize = AtomicUsize::new(0);
@@ -68,6 +68,17 @@ impl Machine {
             .open(self.binary())
             .and_then(|binary| binary.set_modified(at))
             .expect("the binary's time");
+    }
+
+    fn replace_binary_modified(&self, at: SystemTime) {
+        let fresh = self.code().join("target/release/teamd.new");
+        File::create(&fresh).expect("the new binary");
+        File::options()
+            .write(true)
+            .open(&fresh)
+            .and_then(|binary| binary.set_modified(at))
+            .expect("the new binary's time");
+        fs::rename(&fresh, self.binary()).expect("the binary replaced");
     }
 
     fn installed(&self) -> bool {
@@ -142,6 +153,7 @@ fn the_unit_runs_the_checkouts_release_binary_with_the_team_home_and_the_path() 
         ]
     );
     assert_eq!(spec.working_directory, None);
+    assert_eq!(spec.watchdog, Some(Duration::from_secs(900)));
 }
 
 #[test]
@@ -186,7 +198,7 @@ fn install_start_stop_restart_and_uninstall_run_the_platforms_lifecycle_and_say_
     assert_ne!(machine.pid(), first);
     assert_eq!(
         service::stop(platform).expect("stopped"),
-        "agent-team-teamd stopped"
+        "agent-team-teamd stopped: its status reads it inactive"
     );
     assert!(!machine.active());
     assert_eq!(
@@ -205,11 +217,10 @@ fn install_start_stop_restart_and_uninstall_run_the_platforms_lifecycle_and_say_
 }
 
 #[test]
-fn start_stop_and_restart_refuse_a_unit_not_installed() {
+fn start_and_restart_refuse_a_unit_not_installed() {
     let machine = Machine::new();
     for (verb, result) in [
         ("start", service::start(&machine.platform)),
-        ("stop", service::stop(&machine.platform)),
         ("restart", service::restart(&machine.platform)),
     ] {
         let error = result.expect_err(verb);
@@ -253,6 +264,20 @@ fn ensure_rewrites_a_unit_that_differs_and_restarts_a_running_service() {
     let ensured = machine.ensure();
     assert_eq!(ensured, Ensured::Rewritten { restarted: true });
     assert_eq!(ensured.line(), "teamd's unit rewritten and teamd restarted");
+    assert_eq!(machine.platform.services()[NAME].spec, machine.spec());
+    assert_ne!(machine.pid(), first);
+}
+
+#[test]
+fn ensure_gives_an_installed_unit_with_no_watchdog_one_and_restarts_the_service() {
+    let machine = Machine::new();
+    machine.built_at(SystemTime::now() - hours(1));
+    let mut old = machine.spec();
+    old.watchdog = None;
+    machine.platform.service_install(&old).expect("installed");
+    machine.platform.service_start(NAME).expect("started");
+    let first = machine.pid();
+    assert_eq!(machine.ensure(), Ensured::Rewritten { restarted: true });
     assert_eq!(machine.platform.services()[NAME].spec, machine.spec());
     assert_ne!(machine.pid(), first);
 }
@@ -339,7 +364,7 @@ fn ensure_starts_a_current_unit_that_is_stopped() {
 }
 
 #[test]
-fn ensure_restarts_a_service_whose_process_started_before_the_binary_was_built() {
+fn ensure_restarts_a_service_whose_binary_was_replaced_after_its_start_though_the_file_is_older() {
     let machine = Machine::new();
     machine
         .platform
@@ -347,14 +372,41 @@ fn ensure_restarts_a_service_whose_process_started_before_the_binary_was_built()
         .expect("installed");
     machine.platform.service_start(NAME).expect("started");
     let first = machine.pid();
-    machine.built_at(SystemTime::now() + hours(1));
+    let started = machine.platform.services()[NAME]
+        .status
+        .since
+        .expect("its start");
+    machine.replace_binary_modified(started - hours(1));
     let ensured = machine.ensure();
     assert_eq!(ensured, Ensured::Restarted);
     assert_eq!(
         ensured.line(),
-        "teamd restarted: its binary is newer than its process"
+        "teamd restarted: its process did not run the unit's binary as it is now"
     );
     assert_ne!(machine.pid(), first);
+    assert_eq!(machine.ensure(), Ensured::Current);
+}
+
+#[test]
+fn ensure_restarts_a_service_with_no_program_identity() {
+    let machine = Machine::new();
+    fs::remove_file(machine.binary()).expect("removed");
+    machine
+        .platform
+        .service_install(&machine.spec())
+        .expect("installed");
+    machine.platform.service_start(NAME).expect("started");
+    assert_eq!(
+        machine
+            .platform
+            .service_status(NAME)
+            .expect("status")
+            .program,
+        None
+    );
+    File::create(machine.binary()).expect("the binary is back");
+    assert_eq!(machine.ensure(), Ensured::Restarted);
+    assert_eq!(machine.lifecycle(), ["install", "start", "restart"]);
 }
 
 #[test]
@@ -375,29 +427,19 @@ fn ensure_leaves_a_running_current_service_alone() {
 }
 
 #[test]
-fn ensure_counts_a_binary_built_in_the_processs_own_second_as_current() {
+fn ensure_counts_a_binary_touched_after_the_start_as_current_while_it_is_the_same_file() {
     let machine = Machine::new();
     machine
         .platform
         .service_install(&machine.spec())
         .expect("installed");
     machine.platform.service_start(NAME).expect("started");
-    let since = machine.platform.services()[NAME]
-        .status
-        .since
-        .expect("its start");
-    let second = since
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .expect("after the epoch")
-        .as_secs();
-    machine.built_at(
-        SystemTime::UNIX_EPOCH + Duration::from_secs(second) + Duration::from_millis(999),
-    );
+    machine.built_at(SystemTime::now() + hours(1));
     assert_eq!(machine.ensure(), Ensured::Current);
 }
 
 #[test]
-fn ensure_counts_a_missing_binary_as_not_newer() {
+fn ensure_leaves_a_service_alone_whose_unit_binary_is_missing() {
     let machine = Machine::new();
     machine
         .platform
@@ -419,7 +461,8 @@ fn status_says_installed_active_and_current_in_json() {
     assert_eq!(
         json_of(),
         json!({"installed": false, "active": false, "main_pid": null, "since": null,
-               "unit_current": false, "binary_current": null, "current": false})
+               "unit_current": false, "binary_current": null, "current": false,
+               "watchdog_seconds": null})
     );
     machine.built_at(SystemTime::now() - hours(1));
     machine.ensure();
@@ -440,12 +483,19 @@ fn status_says_installed_active_and_current_in_json() {
         ),
         (&json!(true), &json!(true), &json!(true))
     );
-    machine.built_at(SystemTime::now() + hours(1));
+    machine.replace_binary_modified(SystemTime::now() - hours(1));
     let stale = json_of();
     assert_eq!(
         (&stale["binary_current"], &stale["current"]),
         (&json!(false), &json!(false))
     );
+    fs::remove_file(machine.binary()).expect("removed");
+    let missing = json_of();
+    assert_eq!(
+        (&missing["binary_current"], &missing["current"]),
+        (&json!(null), &json!(true))
+    );
+    File::create(machine.binary()).expect("the binary is back");
     service::stop(&machine.platform).expect("stopped");
     let stopped = json_of();
     assert_eq!(
@@ -483,11 +533,11 @@ fn status_text_has_a_line_for_each_and_names_the_fix() {
         "{running}"
     );
     assert_eq!(lines[2], "current: yes");
-    machine.built_at(SystemTime::now() + hours(1));
+    machine.replace_binary_modified(SystemTime::now() - hours(1));
     assert_eq!(
         text().lines().nth(2),
         Some(
-            "current: no, its binary is newer than its process (teamd service ensure restarts it)"
+            "current: no, its process does not run the unit's binary as it is now (teamd service ensure restarts it)"
         )
     );
     let mut old = spec.clone();
@@ -497,4 +547,108 @@ fn status_text_has_a_line_for_each_and_names_the_fix() {
         text().lines().nth(2),
         Some("current: no, its unit is not this checkout's (teamd service ensure rewrites it)")
     );
+}
+
+#[test]
+fn status_gives_the_installed_units_watchdog_in_json_and_text() {
+    let machine = Machine::new();
+    let spec = machine.spec();
+    let watchdog = || {
+        let report = service::status(&machine.platform, &spec).expect("status");
+        let json = serde_json::to_value(&report).expect("json");
+        (
+            json["watchdog_seconds"].clone(),
+            report.lines().get(3).cloned(),
+        )
+    };
+    let installed_with = |limit: Option<Duration>| {
+        let mut unit = spec.clone();
+        unit.watchdog = limit;
+        machine.platform.service_install(&unit).expect("installed");
+    };
+    let says = |seconds: Value, line: &str| (seconds, Some(line.to_owned()));
+    assert_eq!(watchdog(), (json!(null), None), "not installed");
+    machine.ensure();
+    assert_eq!(
+        watchdog(),
+        says(
+            json!(900),
+            "watchdog: 900 s, systemd restarts a teamd that misses it"
+        )
+    );
+    installed_with(Some(Duration::from_secs(60)));
+    assert_eq!(
+        watchdog(),
+        says(
+            json!(60),
+            "watchdog: 60 s, systemd restarts a teamd that misses it"
+        )
+    );
+    installed_with(None);
+    assert_eq!(
+        watchdog(),
+        says(
+            json!(0),
+            "watchdog: none (teamd service ensure rewrites the unit)"
+        )
+    );
+    machine.platform.set_capabilities(Capabilities {
+        service_watchdog: false,
+        ..Capabilities::ALL
+    });
+    assert_eq!(
+        watchdog(),
+        says(
+            json!(null),
+            "watchdog: teamd's own stall guard, 900 s (the service manager keeps none)"
+        )
+    );
+}
+
+#[test]
+fn stop_answers_that_its_status_reads_the_service_inactive() {
+    let machine = Machine::new();
+    machine
+        .platform
+        .service_install(&machine.spec())
+        .expect("installed");
+    machine.platform.service_start(NAME).expect("started");
+    assert_eq!(
+        service::stop(&machine.platform).expect("stopped"),
+        "agent-team-teamd stopped: its status reads it inactive"
+    );
+    assert!(machine.installed() && !machine.active());
+    assert_eq!(machine.lifecycle(), ["install", "start", "stop"]);
+}
+
+#[test]
+fn stop_refuses_a_service_that_is_still_active_naming_its_pid() {
+    let machine = Machine::new();
+    machine
+        .platform
+        .service_install(&machine.spec())
+        .expect("installed");
+    machine.platform.service_start(NAME).expect("started");
+    let pid = machine.pid().expect("a pid");
+    machine.platform.keep_running_on_stop();
+    let error = service::stop(&machine.platform).expect_err("still active");
+    assert_eq!(
+        (error.class, error.reason.id(), error.exit_code()),
+        (Class::Unavailable, "service_still_active", 75)
+    );
+    assert_eq!(
+        error.to_string(),
+        format!("agent-team-teamd is still active after its stop (pid {pid})")
+    );
+    assert!(machine.active());
+}
+
+#[test]
+fn stop_with_no_installed_service_says_so_and_records_no_stop() {
+    let machine = Machine::new();
+    assert_eq!(
+        service::stop(&machine.platform).expect("nothing to stop"),
+        "agent-team-teamd is not installed; nothing to stop"
+    );
+    assert!(machine.lifecycle().is_empty());
 }

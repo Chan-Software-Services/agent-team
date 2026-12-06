@@ -11,6 +11,7 @@ pub struct Capabilities {
     pub peer_credentials: bool,
     pub process_trees: bool,
     pub service_survives_logout: bool,
+    pub service_watchdog: bool,
 }
 
 impl Capabilities {
@@ -22,5 +23,6 @@ impl Capabilities {
         peer_credentials: true,
         process_trees: true,
         service_survives_logout: true,
+        service_watchdog: true,
     };
 }

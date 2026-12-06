@@ -989,6 +989,28 @@ if [[ ${2:-} == set-property && ${3:-} == --runtime ]]; then
   done
   exit 0
 fi
+# A started teamd unit has a main process that runs the unit's program, as systemd's MainPID says,
+# since teamd service ensure reads whether it runs the unit's binary by the identity of that file.
+# The process is the program's own serve on a home of its own under the fake's state (a program that
+# is no binary, a test's stub, leaves a main process that is gone), ending by itself after two
+# minutes without a request, so a test that never stops it leaves nothing behind.
+main_stop() {
+  local pid
+  pid=$(cat "$state/$1.MainPID" 2>/dev/null) || return 0
+  rm -f "$state/$1.MainPID"
+  if [[ $pid =~ ^[0-9]+$ ]]; then kill "$pid" 2>/dev/null || true; fi
+}
+main_start() {
+  local program pid
+  [[ $1 == agent-team-teamd.service ]] || return 0
+  program=$(sed -n 's/^ExecStart=\([^ ]*\) serve$/\1/p' "$units/$1")
+  [[ -n $program ]] || return 0
+  mkdir -p "$state/teamd-home"
+  TEAM_HOME=$state/teamd-home setsid "$program" serve --idle-exit 120 --no-heartbeat --no-lease-watch \
+    </dev/null >"$state/teamd-main.log" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
+  pid=$!
+  echo "$pid" >"$state/$1.MainPID"
+}
 verb=${2:-} now=0 quiet=0 names=()
 for arg in "${@:3}"; do
   case $arg in
@@ -1005,10 +1027,14 @@ for name in "${names[@]}"; do
 done
 case $verb in
   daemon-reload) ;;
-  enable) for name in "${names[@]}"; do touch "$state/$name.enabled"; if ((now)); then touch "$state/$name.active"; fi; done ;;
-  disable) for name in "${names[@]}"; do rm -f "$state/$name.enabled"; if ((now)); then rm -f "$state/$name.active"; fi; done ;;
-  start | restart) for name in "${names[@]}"; do touch "$state/$name.active"; echo "@$(date +%s)" >"$state/$name.ActiveEnterTimestamp"; done ;;
-  stop) for name in "${names[@]}"; do rm -f "$state/$name.active" "$state/$name.ActiveEnterTimestamp"; done ;;
+  enable) for name in "${names[@]}"; do touch "$state/$name.enabled"; if ((now)); then touch "$state/$name.active"; main_stop "$name"; main_start "$name"; fi; done ;;
+  disable) for name in "${names[@]}"; do rm -f "$state/$name.enabled"; if ((now)); then rm -f "$state/$name.active"; main_stop "$name"; fi; done ;;
+  start | restart) for name in "${names[@]}"; do
+    touch "$state/$name.active"; echo "@$(date +%s)" >"$state/$name.ActiveEnterTimestamp"
+    main_stop "$name"
+    main_start "$name"
+  done ;;
+  stop) for name in "${names[@]}"; do rm -f "$state/$name.active" "$state/$name.ActiveEnterTimestamp"; main_stop "$name"; done ;;
   is-enabled)
     if [[ -e $state/${names[0]}.enabled ]]; then ((quiet)) || echo enabled; exit 0; fi
     ((quiet)) || echo disabled

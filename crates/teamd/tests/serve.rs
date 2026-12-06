@@ -3,8 +3,9 @@
 
 use std::fs;
 use std::io::{Read, Write};
+use std::os::linux::net::SocketAddrExt;
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::UnixStream;
+use std::os::unix::net::{SocketAddr, UnixDatagram, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -133,6 +134,12 @@ impl Home {
         command
     }
 
+    fn serving(&self, idle_exit: &str) -> Command {
+        let mut command = self.command(&["serve", "--idle-exit", idle_exit]);
+        command.stdin(Stdio::null());
+        command
+    }
+
     fn stub_claude(&self, list: &Value) -> PathBuf {
         let bin = self.root.join("bin");
         fs::create_dir_all(&bin).expect("the stub directory");
@@ -156,10 +163,7 @@ impl Home {
     }
 
     fn serve(&self, idle_exit: &str) -> Child {
-        self.command(&["serve", "--idle-exit", idle_exit])
-            .stdin(Stdio::null())
-            .spawn()
-            .expect("teamd serve starts")
+        self.serving(idle_exit).spawn().expect("teamd serve starts")
     }
 
     fn connect(&self, service: &mut Child) -> Client {
@@ -422,6 +426,79 @@ fn hello_status_and_append_answer_as_the_spec_says_and_a_term_exits_0() {
         assert!(!home.text().contains(line), "{line}");
     }
     assert!(home.text().lines().all(|line| !line.contains("INFO")));
+}
+
+struct NotifySocket {
+    socket: UnixDatagram,
+    name: String,
+}
+
+impl NotifySocket {
+    fn bind() -> NotifySocket {
+        let name = format!("teamd-serve-notify-{}", std::process::id());
+        let address = SocketAddr::from_abstract_name(&name).expect("an abstract name");
+        let socket = UnixDatagram::bind_addr(&address).expect("the notify socket");
+        socket
+            .set_read_timeout(Some(END_WAIT))
+            .expect("a read timeout");
+        NotifySocket { socket, name }
+    }
+
+    fn serve(&self, home: &Home) -> Child {
+        home.serving(SAFETY_IDLE)
+            .env("NOTIFY_SOCKET", format!("@{}", self.name))
+            .spawn()
+            .expect("teamd serve starts")
+    }
+
+    fn next_skipping_alive(&self) -> String {
+        let mut buffer = [0; 64];
+        loop {
+            let length = self.socket.recv(&mut buffer).expect("a notice");
+            let notice = String::from_utf8_lossy(&buffer[..length]);
+            if notice != "WATCHDOG=1" {
+                return notice.into_owned();
+            }
+        }
+    }
+}
+
+#[test]
+fn serve_notifies_ready_and_stopping_and_a_second_start_keeps_the_ledger_whole() {
+    let home = Home::new();
+    let notices = NotifySocket::bind();
+    let mut first = notices.serve(&home);
+    assert_eq!(notices.next_skipping_alive(), "READY=1");
+    let client = Client::connect(&home.agent_runtime(), &home.records())
+        .expect("the socket answers once teamd is ready");
+    client.append(&append(RAN, None)).expect("the first append");
+    let output = terminate(&mut first);
+    assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
+    assert_eq!(notices.next_skipping_alive(), "STOPPING=1");
+    let kept = home.text();
+
+    let mut second = notices.serve(&home);
+    assert_eq!(notices.next_skipping_alive(), "READY=1");
+    let client = Client::connect(&home.agent_runtime(), &home.records())
+        .expect("the socket answers once teamd is ready again");
+    assert_eq!(home.text(), kept);
+    client
+        .append(&append(QUEUED, None))
+        .expect("an append to the second start");
+    let output = terminate(&mut second);
+    assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
+    assert_eq!(notices.next_skipping_alive(), "STOPPING=1");
+
+    let text = home.text();
+    assert!(text.starts_with(&kept), "{text}");
+    assert_eq!(text.lines().count(), 2);
+    let checked = home.one_shot(&["ledger", "check-contract"], "");
+    assert_eq!(
+        (said(&checked).0, said(&checked).1.as_str()),
+        (Some(0), "{\"total\":2,\"bad\":[]}\n"),
+        "{}",
+        said(&checked).2
+    );
 }
 
 #[test]

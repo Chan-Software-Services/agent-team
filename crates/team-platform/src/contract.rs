@@ -19,8 +19,8 @@ use team_model::error::{Class, Error, FileAction, Reason};
 use tempfile::TempDir;
 
 use crate::{
-    AFTER_TERMINATE, Capabilities, Environment, Platform, ProcessSpec, ServiceSpec, ServiceStatus,
-    Signal, Stdio, UnixStream,
+    AFTER_TERMINATE, Capabilities, Environment, Notice, Platform, ProcessSpec, ServiceSpec,
+    ServiceStatus, Signal, Stdio, UnixStream,
 };
 
 pub const CHILD_CASE: &str = "TEAM_PLATFORM_CONTRACT_CHILD";
@@ -179,6 +179,11 @@ macro_rules! contract_suite {
             $crate::contract::a_service_name_is_checked_and_an_unknown_one_not_installed::<
                 $subject,
             >();
+        }
+
+        #[test]
+        fn a_notice_with_no_service_manager_does_nothing() {
+            $crate::contract::a_notice_with_no_service_manager_does_nothing::<$subject>();
         }
 
         #[test]
@@ -655,6 +660,7 @@ pub fn capabilities_report_every_group<S: Subject>() {
         reported,
         Capabilities {
             service_survives_logout: reported.service_survives_logout,
+            service_watchdog: reported.service_watchdog,
             ..Capabilities::ALL
         }
     );
@@ -1034,6 +1040,14 @@ impl<P: Platform> Drop for Installed<'_, P> {
     }
 }
 
+pub fn a_notice_with_no_service_manager_does_nothing<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    for notice in [Notice::Ready, Notice::Alive, Notice::Stopping] {
+        subject.service_notify(notice).expect("the notice");
+    }
+}
+
 pub fn an_installed_service_reads_back<S: Subject>() {
     let root = root();
     let subject = match S::service_platform(root.path()) {
@@ -1065,6 +1079,7 @@ pub fn an_installed_service_reads_back<S: Subject>() {
             ),
         ],
         working_directory: Some(root.path().to_path_buf()),
+        watchdog: None,
     };
     assert!(!subject.service_matches(&spec).expect("the match"));
     assert_eq!(

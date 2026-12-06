@@ -2,7 +2,8 @@
 # team-handoff: the machine being left stows every open task through team-stow (its workers'
 # sessions stopped, its stacks taken down, or only stopped with --here, a checkpoint, its task
 # branches pushed, one stowed each), stops and removes the assistant, captures its Claude config, commits and pushes the team
-# home, disables its heartbeat and releases the lease; then --retire removes the coordinator.
+# home, disables its heartbeat, releases the lease and stops teamd; then --retire removes the
+# coordinator.
 # One git-pool project, home, on a bare origin; home-pc holds the lease on the team home's bare
 # origin with its heartbeat enabled, and T1 is open there with a live builder (stubbed claude);
 # with_stack gives home a stack block and T1 a running stack (stubbed docker).
@@ -137,6 +138,25 @@ untouched_state() {
   find "$HOME/.config/systemd" -type f | sort
 }
 
+# The message's line after the release, when teamd stopped.
+STOPPED='teamd is stopped: the next boot, or `team-resume`, starts it on the current binary.'
+
+# teamd's unit as systemd reads it: active or inactive.
+teamd_unit() {
+  systemctl --user show agent-team-teamd.service -p ActiveState | cut -d= -f2
+}
+
+# systemd refuses to stop teamd's unit; every other call is answered as the setup's stub answers it.
+fail_teamd_stop() {
+  cp "$STUB_FIXTURES/systemctl.sh" "$BATS_TEST_TMPDIR/systemctl-real.sh"
+  stub_script systemctl <<'SH'
+case "$*" in
+  '--user stop agent-team-teamd.service') echo "Failed to stop agent-team-teamd.service: Connection timed out" >&2; exit 1 ;;
+  *) bash "$BATS_TEST_TMPDIR/systemctl-real.sh" "$@" ;;
+esac
+SH
+}
+
 # Interrupt a handoff right after step <n>, run it again, and check it finished exactly once:
 # one stowed, one handoff commit, one release, one stop and one rm; a third run changes nothing.
 interrupt_after() {
@@ -145,7 +165,8 @@ interrupt_after() {
   assert_contains "$stderr" "team-handoff: stopped after step $1 (TEAM_HANDOFF_STOP_AFTER)"
 
   run_bin -0 team-handoff
-  [[ ${lines[-2]} == "Released at "* ]]
+  [[ ${lines[-3]} == "Released at "* ]]
+  assert_equal "${lines[-2]}" "$STOPPED"
   assert_equal "${lines[-1]}" "Config captured: CLAUDE.md (new)."
   assert_equal "$(stowed_events | jq -c 'del(.ts, .v, .prev)')" \
     "{\"task\":\"T1\",\"event\":\"stowed\",\"machine\":\"home-pc\",\"worktrees\":[{\"project\":\"home\",\"branch\":\"feat/T1-work\",\"head\":\"$head\"}],\"roles\":[\"builder\"],\"sessions\":[\"builder\"],\"cause\":\"handoff\"}"
@@ -162,7 +183,8 @@ rm 81f08540"
   lease_commits=$(git -C "${team_origin:?}" rev-parse lease dev)
   run_bin -0 team-handoff
   assert_equal "${lines[0]}" "lease: released by this handoff already, epoch 1"
-  [[ ${lines[-2]} == "Released at "* ]]
+  [[ ${lines[-3]} == "Released at "* ]]
+  assert_equal "${lines[-2]}" "$STOPPED"
   assert_equal "${lines[-1]}" "Config captured: CLAUDE.md (new)."
   assert_equal "$(git -C "${team_origin:?}" rev-parse lease dev)" "$lease_commits"
   assert_equal "$(stowed_events | wc -l)" 1
@@ -204,6 +226,7 @@ config: "
   echo "steps" >"$TEAM_HOME/manual-steps.md"
   mkdir -p "$TEAM_HOME/projects/home/backlog"
   echo "a story" >"$TEAM_HOME/projects/home/backlog/s.md"
+  assert_equal "$(teamd_unit)" active
 
   run_bin -0 --separate-stderr team-handoff
   assert_equal "$stderr" ""
@@ -219,8 +242,12 @@ config: "
   assert_contains "$output" "team home: committed $(git -C "${TEAM_HOME:?}" rev-parse --short HEAD) chore: handoff from home-pc and pushed dev"
   assert_contains "$output" "heartbeat: "
   assert_contains "$output" "lease: home-pc released the lease, epoch 1"
-  [[ ${lines[-2]} =~ ^"Released at "[0-9]{2}:[0-9]{2}" from home-pc. The \`team-resume --wait\` started on the other machine takes the team now; with none running there, run \`team-resume\` there."$ ]]
+  [[ ${lines[-3]} =~ ^"Released at "[0-9]{2}:[0-9]{2}" from home-pc. The \`team-resume --wait\` started on the other machine takes the team now; with none running there, run \`team-resume\` there."$ ]]
+  assert_equal "${lines[-2]}" "$STOPPED"
   assert_equal "${lines[-1]}" "Config captured: CLAUDE.md (new)."
+  # teamd is stopped once the lease it releases through is released.
+  [[ $output == *"lease: home-pc released the lease, epoch 1"*$'\n'"teamd: agent-team-teamd stopped"* ]]
+  assert_equal "$(teamd_unit)" inactive
   # The workers stop before the checkpoint, so it holds their worktrees' last state.
   [[ $output == *"sessions: T1: stopped and removed T1-builder"*"checkpoint: T1 home: "* ]]
 
@@ -246,7 +273,7 @@ rm 81f08540"
   assert_equal "$(git -C "${team_origin:?}" show dev:projects/home/backlog/s.md)" "a story"
   assert_equal "$(git -C "${TEAM_HOME:?}" status --porcelain)" ""
 
-  # The heartbeat is disabled, teamd keeps serving, and the lease is released.
+  # The heartbeat is disabled and the lease is released.
   run -0 "$REPO_ROOT/bin/team-timers" status --json
   assert_equal "$(jq -c '[.installed, .enabled]' <<<"$output")" "[true,false]"
   assert_equal "$(lease_json | jq -c '[.holder, .epoch, .state]')" '["home-pc",1,"released"]'
@@ -473,6 +500,52 @@ team-handoff: stow: T1 is not stowed, as team-stow says; fix what it names, then
   [[ $(jq -r .released_at <<<"$output") =~ ^[0-9-]+T[0-9:]+Z$ ]]
   assert_contains "$(jq -r .message <<<"$output")" "from home-pc. The \`team-resume --wait\` started on the other machine takes the team now; with none running there, run \`team-resume\` there."
   assert_equal "$(jq -c .captured <<<"$output")" '["Config captured: CLAUDE.md (new)."]'
+  assert_equal "$(jq -r .teamd <<<"$output")" "$STOPPED"
+  assert_contains "$stderr" "teamd: agent-team-teamd stopped"
+}
+
+@test "a teamd that will not stop is said, the message naming the command, and a run again stops it" {
+  fail_teamd_stop
+  run_bin -0 --separate-stderr team-handoff
+  [[ $stderr == "team-handoff: teamd: systemctl --user stop "*"Connection timed out; the lease is released" ]]
+  [[ ${lines[-3]} == "Released at "* ]]
+  [[ ${lines[-2]} == "teamd did not stop: systemctl --user stop "*"Connection timed out; run \`$REPO_ROOT/target/release/teamd service stop\` before the machine shuts down." ]]
+  assert_equal "$(lease_json | jq -r .state)" released
+  assert_equal "$(jq .done "$state/handoff.json")" 7
+
+  stub_script systemctl <<'SH'
+exec bash "$BATS_TEST_TMPDIR/systemctl-real.sh" "$@"
+SH
+  run_bin -0 --separate-stderr team-handoff
+  assert_equal "$stderr" ""
+  assert_equal "${lines[-2]}" "$STOPPED"
+  assert_equal "$(teamd_unit)" inactive
+  assert_equal "$(jq .done "$state/handoff.json")" 8
+}
+
+@test "a release step 1 reads through teamd is recorded as step 7 before teamd stops" {
+  TEAM_HANDOFF_STOP_AFTER=7 run_bin -1 --separate-stderr team-handoff
+  # As interrupted between the release and its record.
+  jq '.done = 6' "$state/handoff.json" >"$BATS_TEST_TMPDIR/progress"
+  cp "$BATS_TEST_TMPDIR/progress" "$state/handoff.json"
+  fail_teamd_stop
+
+  run_bin -0 --separate-stderr team-handoff
+  assert_equal "${lines[0]}" "lease: released by this handoff already, epoch 1"
+  assert_equal "$(jq .done "$state/handoff.json")" 7
+}
+
+@test "a run again after teamd stopped reads the release from this machine's record, and starts no teamd" {
+  TEAM_HANDOFF_STOP_AFTER=8 run_bin -1 --separate-stderr team-handoff
+  assert_contains "$stderr" "team-handoff: stopped after step 8 (TEAM_HANDOFF_STOP_AFTER)"
+  teamd_test_stop
+
+  run_bin -0 --separate-stderr team-handoff
+  assert_equal "$stderr" ""
+  assert_equal "${lines[0]}" "lease: released by this handoff already, epoch 1"
+  [[ ${lines[-3]} == "Released at "* ]]
+  assert_equal "${lines[-2]}" "$STOPPED"
+  flock -n "$(teamd_test_instance)" true
 }
 
 @test "a handoff takes T1's stack down, its logs saved" {
@@ -507,6 +580,9 @@ team-handoff: stow: T1 is not stowed, as team-stow says; fix what it names, then
   assert_equal "$(jq -c '{machine, epoch, here, tasks: [.tasks[] | {task, roles}]}' <<<"$output")" \
     '{"machine":"home-pc","epoch":1,"here":true,"tasks":[{"task":"T1","roles":["builder"]}]}'
   [[ $(jq -r .message <<<"$output") =~ ^"Released at "[0-9]{2}:[0-9]{2}" from home-pc for a restart here. After the restart, run \`team-resume\` here."$ ]]
+  assert_equal "$(jq -r .teamd <<<"$output")" "$STOPPED"
+  [[ $stderr == *"lease: home-pc released the lease, epoch 1"*$'\n'"teamd: agent-team-teamd stopped"* ]]
+  assert_equal "$(teamd_unit)" inactive
   assert_equal "$(git -C "${home_origin:?}" rev-parse feat/T1-work)" "$head"
   assert_equal "$(lease_json | jq -c '[.holder, .state]')" '["home-pc","released"]'
   run -0 "$REPO_ROOT/bin/team-timers" status --json
@@ -514,7 +590,8 @@ team-handoff: stow: T1 is not stowed, as team-stow says; fix what it names, then
 
   # Run again after the release, it says the same message.
   run_bin -0 team-handoff --here
-  [[ ${lines[-2]} == "Released at "*" from home-pc for a restart here. After the restart, run \`team-resume\` here." ]]
+  [[ ${lines[-3]} == "Released at "*" from home-pc for a restart here. After the restart, run \`team-resume\` here." ]]
+  assert_equal "${lines[-2]}" "$STOPPED"
 }
 
 @test "a handoff past its stow finishes only as it began, with or without --here" {
@@ -586,6 +663,7 @@ team-handoff: stow: T1 is not stowed, as team-stow says; fix what it names, then
 @test "interrupted after step 5, a run again finishes the handoff once" { interrupt_after 5; }
 @test "interrupted after step 6, a run again finishes the handoff once" { interrupt_after 6; }
 @test "interrupted after step 7, a run again finishes the handoff once" { interrupt_after 7; }
+@test "interrupted after step 8, a run again finishes the handoff once" { interrupt_after 8; }
 
 @test "a machine that does not hold the lease, or cannot reach GitHub, refuses and changes nothing" {
   local before
