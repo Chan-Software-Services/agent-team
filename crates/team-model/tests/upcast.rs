@@ -1,12 +1,18 @@
 #![cfg(test)]
 
-use serde_json::{Value, json};
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+
+use serde_json::{Map, Value, json};
+use team_model::contract::CONTRACT;
 use team_model::error::{Class, Reason};
 use team_model::event::{
     AttachmentRetracted, Closed, Conversation, HistoryRewritten, Merged, Review, ReviewVerdict,
 };
 use team_model::event::{EventKind, LEGACY_GAPS};
 use team_model::ids::{TaskId, Ts};
+use team_model::rename::{self, wire_upcast};
 use team_model::upcast::{CURRENT_VERSION, upcast, version};
 
 #[test]
@@ -51,8 +57,9 @@ fn refusal(number: usize, line: &Value) -> (Class, String) {
 }
 
 #[test]
-fn the_current_version_is_1_and_a_line_with_no_v_is_version_0() {
-    assert_eq!(CURRENT_VERSION, 1);
+fn the_current_version_is_2_and_a_line_with_no_v_is_version_0() {
+    assert_eq!(CURRENT_VERSION, 2);
+    assert_eq!(CURRENT_VERSION, rename::VERSION);
     assert_eq!(version(1, &json!({"ts": "x"})).ok(), Some(0));
     assert_eq!(version(1, &json!({"v": 1})).ok(), Some(1));
     assert_eq!(
@@ -65,7 +72,7 @@ fn the_current_version_is_1_and_a_line_with_no_v_is_version_0() {
 }
 
 #[test]
-fn a_version_0_line_reads_with_its_ts_task_and_kind() {
+fn a_version_0_line_reads_with_its_ts_task_and_its_kind_in_version_2s_name() {
     let event = upcast(
         1,
         &json!({"ts": "2026-10-22T01:00:00Z", "task": "T12", "event": "thread", "discord_thread": "11"}),
@@ -73,11 +80,11 @@ fn a_version_0_line_reads_with_its_ts_task_and_kind() {
     .expect("the line upcasts");
     assert_eq!(event.ts, Ts::new("2026-10-22T01:00:00Z").expect("a ts"));
     assert_eq!(event.task, TaskId::new("T12").expect("a task id"));
-    assert_eq!(event.kind.kind(), "thread");
+    assert_eq!(event.kind.kind(), "conversation");
 }
 
 #[test]
-fn a_version_0_discord_id_written_as_a_whole_number_becomes_its_digits() {
+fn a_version_0_discord_id_written_as_a_whole_number_becomes_a_discord_reference() {
     let line: Value = serde_json::from_str(
         r#"{"ts": "2026-10-22T01:00:00Z", "task": "T1", "event": "thread", "discord_thread": 1234567890123456789}"#,
     )
@@ -94,7 +101,7 @@ fn a_version_0_discord_id_written_as_a_whole_number_becomes_its_digits() {
     let line = json!({"ts": "2026-10-22T01:00:00Z", "task": "T1", "event": "image-retracted",
         "thread": "interview", "discord_thread": 5, "discord_message": 6});
     let EventKind::AttachmentRetracted(boxed) = read(&line) else {
-        panic!("an image-retracted reads as an AttachmentRetracted");
+        panic!("an image-retracted reads as an attachment-retracted");
     };
     let AttachmentRetracted {
         conversation,
@@ -137,10 +144,13 @@ fn a_version_0_line_missing_a_legacy_gap_reads_it_as_none() {
         archive,
         returned,
         kept,
-        threads,
+        conversations,
         ..
     } = *boxed;
-    assert_eq!((archive, returned, kept, threads), (None, None, None, None));
+    assert_eq!(
+        (archive, returned, kept, conversations),
+        (None, None, None, None)
+    );
     let merged = json!({"ts": "2026-10-20T01:00:00Z", "task": "T1", "event": "merged", "pr": 3,
         "merge": "m", "by": "Daniel"});
     let EventKind::Merged(boxed) = read(&merged) else {
@@ -175,16 +185,22 @@ fn a_version_0_line_of_a_kind_the_contract_lacks_reads_as_unknown() {
 }
 
 #[test]
-fn a_version_1_line_reads_strictly() {
+fn a_version_1_line_reads_strictly_but_for_its_door_references() {
     let line = json!({"ts": "2026-12-01T01:00:00Z", "task": "T1", "event": "thread", "discord_thread": "11",
         "v": 1, "prev": "00"});
-    assert_eq!(read(&line).kind(), "thread");
+    assert_eq!(read(&line).kind(), "conversation");
     let line = json!({"ts": "2026-12-01T01:00:00Z", "task": "T1", "event": "thread", "discord_thread": 11,
+        "v": 1, "prev": "00"});
+    let EventKind::Conversation(boxed) = read(&line) else {
+        panic!("a thread reads as a conversation");
+    };
+    assert_eq!(boxed.conversation.id(), "11");
+    let line = json!({"ts": "2026-12-01T01:00:00Z", "task": "T1", "event": "thread", "discord_thread": "1a",
         "v": 1, "prev": "00"});
     let (class, words) = refusal(4, &line);
     assert_eq!(class, Class::Bug);
     assert!(
-        words.starts_with("line 4 does not read as an event: a thread: "),
+        words.starts_with("line 4 does not read as an event: a conversation: "),
         "{words}"
     );
     let line = json!({"ts": "2026-12-01T01:00:00Z", "task": "T1", "event": "review", "verdict": "pass",
@@ -193,22 +209,146 @@ fn a_version_1_line_reads_strictly() {
 }
 
 #[test]
+fn a_version_2_line_reads_in_the_door_neutral_names_with_its_references_as_objects() {
+    let line = json!({"ts": "2026-12-06T01:00:00Z", "task": "T1", "event": "attachment-posted",
+        "conversation_kind": "task", "conversation": {"door": "discord", "id": "11"},
+        "message": {"door": "discord", "id": "22"}, "file": "a.png", "v": 2, "prev": "00"});
+    let EventKind::AttachmentPosted(boxed) = read(&line) else {
+        panic!("an attachment-posted reads as an AttachmentPosted");
+    };
+    assert_eq!(
+        (
+            boxed.conversation.id(),
+            boxed.message.id(),
+            boxed.file.as_str()
+        ),
+        ("11", "22", "a.png")
+    );
+    let fields = EventKind::AttachmentPosted(boxed)
+        .fields()
+        .expect("the fields serialize");
+    assert_eq!(
+        fields,
+        json!({"conversation_kind": "task", "conversation": {"door": "discord", "id": "11"},
+            "message": {"door": "discord", "id": "22"}, "file": "a.png"})
+    );
+    let line = json!({"ts": "2026-12-06T01:00:00Z", "task": "T1", "event": "walk-message",
+        "message": {"door": "slack", "id": "22"}, "v": 2, "prev": "00"});
+    assert_eq!(refusal(6, &line).0, Class::Bug);
+}
+
+#[test]
 fn a_version_above_the_current_is_unavailable_naming_the_line_and_the_build() {
-    let line = json!({"ts": "2026-12-01T01:00:00Z", "task": "T1", "event": "thread", "discord_thread": "11",
-        "v": 2, "prev": "00"});
+    let line = json!({"ts": "2026-12-01T01:00:00Z", "task": "T1", "event": "conversation",
+        "conversation": {"door": "discord", "id": "11"}, "v": 3, "prev": "00"});
     let error = upcast(7, &line).expect_err("a newer line is refused");
     assert_eq!(error.class, Class::Unavailable);
     assert_eq!(
         error.reason,
         Reason::NewerSchema {
             line: 7,
-            version: 2
+            version: 3
         }
     );
     assert_eq!(
         error.to_string(),
-        "line 7 is schema version 2, newer than this team-model's 1: build the current teamd"
+        "line 7 is schema version 3, newer than this team-model's 2: build the current teamd"
     );
+}
+
+fn repo_file(path: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(path)
+}
+
+fn jq_wire_upcast(lines: &str) -> Vec<Value> {
+    let mut jq = Command::new("jq")
+        .arg("-c")
+        .arg("-L")
+        .arg(repo_file("bin/lib"))
+        .arg(r#"include "upcast"; wire_upcast"#)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("jq runs");
+    jq.stdin
+        .take()
+        .expect("jq's stdin")
+        .write_all(lines.as_bytes())
+        .expect("jq reads the fixture");
+    let output = jq.wait_with_output().expect("jq ends");
+    assert!(output.status.success(), "jq failed");
+    String::from_utf8(output.stdout)
+        .expect("jq writes UTF-8")
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("jq writes JSON"))
+        .collect()
+}
+
+#[test]
+fn every_line_of_the_ledger_shapes_fixture_upcasts_as_wire_upcast_reads_it() {
+    let text = std::fs::read_to_string(repo_file("tests/fixtures/ledger-shapes/v0-v1.jsonl"))
+        .expect("the fixture reads");
+    let lines: Vec<Value> = text
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("a fixture line is JSON"))
+        .collect();
+    let by_jq = jq_wire_upcast(&text);
+    assert_eq!(by_jq.len(), lines.len());
+    assert!(lines.len() >= 48, "{} lines", lines.len());
+    for (index, (line, jq)) in lines.iter().zip(&by_jq).enumerate() {
+        let number = index + 1;
+        assert_eq!(&wire_upcast(line), jq, "line {number}");
+        assert_eq!(&wire_upcast(jq), jq, "line {number}: upcast twice is once");
+        let event = upcast(number, line).unwrap_or_else(|error| panic!("line {number}: {error}"));
+        assert_eq!(Some(event.ts.as_str()), jq["ts"].as_str(), "line {number}");
+        assert_eq!(
+            Some(event.task.as_str()),
+            jq["task"].as_str(),
+            "line {number}"
+        );
+        assert_eq!(
+            Some(event.kind.kind()),
+            jq["event"].as_str(),
+            "line {number}"
+        );
+        let Ok(Value::Object(fields)) = event.kind.fields() else {
+            panic!("line {number}: the fields serialize as an object");
+        };
+        let Some(spec) = CONTRACT.kind(event.kind.kind()) else {
+            panic!(
+                "line {number}: {} is a kind of the contract",
+                event.kind.kind()
+            );
+        };
+        let typed: Vec<&str> = spec.field_types().iter().map(|(name, _)| *name).collect();
+        let Value::Object(read) = jq else {
+            panic!("line {number}: jq read an object");
+        };
+        let untyped: Map<String, Value> = read
+            .iter()
+            .filter(|(name, _)| {
+                !typed.contains(&name.as_str())
+                    && !["ts", "task", "event", "v", "prev"].contains(&name.as_str())
+            })
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
+        for (name, value) in &fields {
+            assert_eq!(Some(value), read.get(name), "line {number}: {name}");
+        }
+        for (name, value) in read {
+            if typed.contains(&name.as_str()) && !value.is_null() {
+                assert_eq!(fields.get(name), Some(value), "line {number}: {name}");
+            }
+        }
+        for name in untyped.keys() {
+            assert!(
+                !fields.contains_key(name),
+                "line {number}: {name} is no field of the kind"
+            );
+        }
+    }
 }
 
 #[test]

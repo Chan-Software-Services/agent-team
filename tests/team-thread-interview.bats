@@ -245,7 +245,7 @@ reads() {
   assert_equal "$(stub_calls curl | jq -r 'index("-d") as $i | .[$i + 1]')" \
     '{"name":"T7 · conventioner · Sign-in limits","type":11,"auto_archive_duration":1440}'
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
-    "{\"task\":\"T7\",\"event\":\"interview-thread\",\"discord_thread\":\"$THREAD\"}"
+    "{\"task\":\"T7\",\"event\":\"interview-conversation\",\"conversation\":{\"door\":\"discord\",\"id\":\"$THREAD\"}}"
   # waiting.md lists the interview by the end of the command.
   assert_contains "$(cat "$TEAM_HOME/waiting.md")" "- **1** T7 Sign-in limits: interview under way <#$THREAD>"
 
@@ -290,7 +290,7 @@ content-scan checks: arguments, input, secrets, owner; refused at owner:name."
   assert_equal "$(stub_calls curl | jq -r 'index("-d") as $i | .[$i + 1] | fromjson | .name')" \
     "T9 · agent-team · Release checklist"
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
-    "{\"task\":\"T9\",\"event\":\"interview-thread\",\"discord_thread\":\"$THREAD\"}"
+    "{\"task\":\"T9\",\"event\":\"interview-conversation\",\"conversation\":{\"door\":\"discord\",\"id\":\"$THREAD\"}}"
   run_bin -0 --separate-stderr team-thread T7 --interview
   assert_contains "$(stub_calls curl | tail -n 1)" "\"https://discord.com/api/v10/channels/$INTERVIEW/threads\""
   run_bin -0 team-log --check
@@ -362,9 +362,9 @@ channels/$THREAD/messages?after=1564000000000000003&limit=100"
   assert_equal "$(stub_calls sleep)" ""
 }
 
-# The walk-note lines of the ledger, each its discord_message.
+# The walk-message lines of the ledger, each its message's id.
 walk_notes() {
-  jq -r 'select(.event == "walk-note") | .discord_message' "$TEAM_HOME/ledger.jsonl"
+  jq -r 'select(.event == "walk-message") | .message.id' "$TEAM_HOME/ledger.jsonl"
 }
 
 # T7's walk on, as team-ui logs it, with these fields: walk_logged [<jq object>]
@@ -382,7 +382,7 @@ walk_logged() {
   assert_equal "$(ids)" "1564000000000000002
 1564000000000000004"
   assert_equal "$(walk_notes)" 1564000000000000004
-  assert_equal "$(jq -c 'select(.event == "walk-note") | del(.v, .prev) | keys' "$TEAM_HOME/ledger.jsonl")" '["discord_message","event","task","ts"]'
+  assert_equal "$(jq -c 'select(.event == "walk-message") | del(.v, .prev) | keys' "$TEAM_HOME/ledger.jsonl")" '["event","message","task","ts"]'
   assert_equal "$(grep -c 'this one\|button' "$TEAM_HOME/ledger.jsonl" || true)" 0
   # Another member's message alone wakes no wait and is no note of Daniel's.
   say 1564000000000000005 "$OTHER" "still not"

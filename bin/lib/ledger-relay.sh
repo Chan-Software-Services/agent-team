@@ -18,11 +18,12 @@
 # Provides ledger_relay_kind, ledger_relay_spool and ledger_relay_run.
 # shellcheck shell=bash
 
-# Whether <kind> is one a write-confined session's scripts log, each relayed; every other kind is
-# refused: ledger_relay_kind <kind>
+# Whether <kind> is one a write-confined session's scripts log, each relayed, in either names: its
+# scripts log version 1's, and ledger_relay_checked gives back version 2's, which the spool holds;
+# every other kind is refused: ledger_relay_kind <kind>
 ledger_relay_kind() {
   case $1 in
-    image-posted | image-retracted | walk-note) return 0 ;;
+    image-posted | image-retracted | walk-note | attachment-posted | attachment-retracted | walk-message) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -182,7 +183,7 @@ ledger_relay_check() {
     why=${LEDGER_LINE##*$'\n'} LEDGER_LINE=''
     why=${why#"${0##*/}: "}
     why=${why#refusing a ledger event: }
-  elif [[ $kind == image-posted || $kind == image-retracted ]]; then
+  elif [[ $kind == image-* || $kind == attachment-* ]]; then
     named=$(ledger_jq 'wire_upcast | .conversation | door_id' -r <<<"$1")
     place='interview thread'
     [[ $(ledger_jq 'wire_upcast | .conversation_kind' -r <<<"$1") == interview ]] || place='thread'

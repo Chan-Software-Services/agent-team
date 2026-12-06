@@ -1,6 +1,6 @@
 use serde_json::{Map, Value};
 
-use crate::ids::TEAM_TASK;
+use crate::ids::{DoorRef, TEAM_TASK};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldType {
@@ -186,7 +186,9 @@ pub struct Contract {
 
 pub const GENERATED: &str = "by team-model's contract table (crates/team-model); edit the table, then run teamd generate contract > bin/lib/ledger-contract.json";
 
-pub const CHAIN_ABOUT: &str = "Every line appended by teamd ledger append carries v, its schema version (1), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, and one written after the first chained line is named by team-log --check as written outside the Rust append.";
+pub const CHAIN_ABOUT: &str = "Every line appended by teamd ledger append carries v, its schema version (2), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, and one written after the first chained line is named by team-log --check as written outside the Rust append.";
+
+pub const WIRE_ABOUT: &str = "Version 2 names kinds and fields door-neutrally (conversation, message, channel, conversation_kind, conversations) and writes a door's reference as an object; teamd reads a version 0 or 1 line through team-model's upcaster (team_model::rename, which bin/lib/upcast.jq's wire_upcast is generated from), and teamd ledger append takes an event in version 1's names or version 2's and writes version 2.";
 
 pub const READ_BY: &str = "Applied by teamd ledger append and ledger check, which ledger_append in bin/lib/team.sh, team-ask and team-log call, read by bin/lib/ledger.jq's readers and printed by team-log --help.";
 
@@ -448,18 +450,16 @@ pub fn type_problems(name: &str, want: FieldType, value: &Value, legacy: bool) -
             )),
         },
         FieldType::Id => {
-            let words = "must be a Discord id, a string of digits, got";
+            let words = "must be a door's reference, {\"door\": <its door>, \"id\": <its id>}, got";
             match value {
-                Value::String(text) => {
-                    (!digits(text)).then(|| format!("{name} {words} a string that is not one"))
-                }
-                Value::Number(_) if legacy => (!whole_number(value))
-                    .then(|| format!("{name} {words} a number that is not one")),
+                Value::Object(_) => DoorRef::read(value)
+                    .is_err()
+                    .then(|| format!("{name} {words} an object that is not one")),
                 Value::Null
                 | Value::Bool(_)
                 | Value::Number(_)
-                | Value::Array(_)
-                | Value::Object(_) => Some(format!("{name} {words} {}", JqType::of(value).noun())),
+                | Value::String(_)
+                | Value::Array(_) => Some(format!("{name} {words} {}", JqType::of(value).noun())),
             }
         }
         FieldType::Digits => {
@@ -593,17 +593,18 @@ fn task_id(text: &str) -> bool {
 
 const ABOUT: &[&str] = &[
     "The ledger contract: every event kind in ledger.jsonl, the script that writes it (or the list of scripts that do), and its fields.",
-    "Each field's type is string, number, array (a list), numbers (a list of whole numbers, 0 or more), object, boolean, id (a Discord id: a string of digits, which --check also takes as a whole number, the form team-log wrote before) or digits (any other whole number kept as a string of digits, as a GitHub run or job id is), or a list of the strings it may be.",
+    "Each field's type is string, number, array (a list), numbers (a list of whole numbers, 0 or more), object, boolean, id (a door's reference: the object {\"door\": <its door's name, discord>, \"id\": <its id, for discord a string of digits>}, which teamd reads from a version 0 or 1 line's string of digits or whole number) or digits (any other whole number kept as a string of digits, as a GitHub run or job id is), or a list of the strings it may be.",
     "Every line has ts (UTC, like 2026-10-22T01:00:00Z), task (T<n>) and event; note (a string) is allowed on every kind, and other fields are allowed.",
-    "A kind marked inbox changes what waits on Daniel or how it ranks (an ask, an answer, a merge word or its withdrawal, a plan's approval, a PR, its review or merge, a close, a worker's done, a ticket done, an interview thread, a walk's start or stop, a park or its end), so team-log runs team-inbox (refresh_inbox in bin/lib/team.sh) once after it logs one, as the other writers of one do at their end; a launch also moves the counts (past an ask, onto a ready ticket, ending a park on another task) but is not marked, so the heartbeat's inbox step brings them up to date.",
+    "A kind marked inbox changes what waits on Daniel or how it ranks (an ask, an answer, a merge word or its withdrawal, a plan's approval, a PR, its review or merge, a close, a worker's done, a ticket done, an interview conversation, a walk's start or stop, a park or its end), so team-log runs team-inbox (refresh_inbox in bin/lib/team.sh) once after it logs one, as the other writers of one do at their end; a launch also moves the counts (past an ask, onto a ready ticket, ending a park on another task) but is not marked, so the heartbeat's inbox step brings them up to date.",
     "A kind's field_writers names the one script that may append a line holding each field it lists, among the kind's writers; the others append the kind without it.",
     "A kind with push true records Daniel's word or an outside fact, so the script that appends it commits the ledger and pushes it to the team home's origin at once (ledger_push), not at the next checkpoint.",
-    "A kind's field_when names, for each field it lists, the values another field must hold for a line to carry it, as {\"discord_message\": {\"role\": [\"ops\"]}}: a line holding the field with any other value there is refused.",
+    "A kind's field_when names, for each field it lists, the values another field must hold for a line to carry it, as {\"message\": {\"role\": [\"ops\"]}}: a line holding the field with any other value there is refused.",
     "A kind's one_of lists sets of fields of which a line carries exactly one, as [[\"text\", \"chars\"]]: a line holding none of a set (an empty string counting as none), or more than one, is refused.",
     "Lines from strict_from on must meet their kind's fields; earlier lines are legacy and only need ts, task and event.",
     "Legacy lines keep shapes no kind has now: closes by hand with no lists, and plan-ready, which is not a kind, since a planner's report is done and a plan put to Daniel is asked.",
     TEAM_ABOUT,
     CHAIN_ABOUT,
+    WIRE_ABOUT,
     REPORT_ID_ABOUT,
     READ_BY,
 ];
@@ -616,7 +617,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "story is the backlog story the task builds (team-open --story), which team-merge marks done; builder_model is the task's builder model, on which team-worker launches every builder of the task, in each of its projects' worktrees, until a builder launched on --model switches it: team-open --builder-model's, absent on a task opened since 2026-11-24 without it, whose builders take models.toml's line, the config's word, at each launch; default (none named: the same) on one opened from 2026-11-17 with neither it nor a registry builder line, a named model on one opened then with a registry builder line; absent on a task opened before 2026-11-17, whose builders take the model of its latest builder launch when that one was on a named --model or logged a model with no model_from, else the config's line at each launch; discord_message and discord_channel, on a task of the path topic alone, are Daniel's message asking for the topic and the channel it is in (#assistant or a thread under it), which team-open read from Discord and held to TOPIC_REQUEST_MAX_AGE, so no other task's open may name the same message",
+            "story is the backlog story the task builds (team-open --story), which team-merge marks done; builder_model is the task's builder model, on which team-worker launches every builder of the task, in each of its projects' worktrees, until a builder launched on --model switches it: team-open --builder-model's, absent on a task opened since 2026-11-24 without it, whose builders take models.toml's line, the config's word, at each launch; default (none named: the same) on one opened from 2026-11-17 with neither it nor a registry builder line, a named model on one opened then with a registry builder line; absent on a task opened before 2026-11-17, whose builders take the model of its latest builder launch when that one was on a named --model or logged a model with no model_from, else the config's line at each launch; message and channel, on a task of the path topic alone, are door's references to Daniel's message asking for the topic and the channel it is in (#assistant or a thread under it), which team-open read from Discord and held to TOPIC_REQUEST_MAX_AGE, so no other task's open may name the same message",
         ),
         required: &[
             ("project", FieldType::String),
@@ -631,13 +632,13 @@ const KINDS: &[KindSpec] = &[
         optional: &[
             ("story", FieldType::String),
             ("builder_model", FieldType::String),
-            ("discord_message", FieldType::Id),
-            ("discord_channel", FieldType::Id),
+            ("message", FieldType::Id),
+            ("channel", FieldType::Id),
         ],
         field_writers: &[],
         field_when: &[
-            ("discord_message", &[("path", &["topic"])]),
-            ("discord_channel", &[("path", &["topic"])]),
+            ("message", &[("path", &["topic"])]),
+            ("channel", &[("path", &["topic"])]),
         ],
         one_of: &[],
     },
@@ -663,28 +664,28 @@ const KINDS: &[KindSpec] = &[
         one_of: &[],
     },
     KindSpec {
-        name: "thread",
+        name: "conversation",
         writer: Writers::One("team-thread"),
         inbox: false,
         push: false,
         retired: None,
         about: None,
-        required: &[("discord_thread", FieldType::Id)],
+        required: &[("conversation", FieldType::Id)],
         optional: &[],
         field_writers: &[],
         field_when: &[],
         one_of: &[],
     },
     KindSpec {
-        name: "interview-thread",
+        name: "interview-conversation",
         writer: Writers::One("team-thread"),
         inbox: true,
         push: false,
         retired: None,
         about: Some(
-            "team-thread --interview: the task's thread under the interview channel, where a planner interviews Daniel, or a topic task's under the topic channel (TOPIC_CHANNEL), where its topic session talks with them",
+            "team-thread --interview: conversation, a door's reference to the task's thread under the interview channel, where a planner interviews Daniel, or a topic task's under the topic channel (TOPIC_CHANNEL), where its topic session talks with them",
         ),
-        required: &[("discord_thread", FieldType::Id)],
+        required: &[("conversation", FieldType::Id)],
         optional: &[],
         field_writers: &[],
         field_when: &[],
@@ -697,7 +698,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "request is the link to Daniel's Discord message, on an ops launch, and discord_message its id, a message no other ops launch ran on (team-worker refuses one that did), which only an ops launch carries; category is the session's category in the team home's models.toml (sops/models.md): its role's, a template's (reviewer.rereview) or a resumed brief's, absent on a launch from before 2026-11-24; model is the model the session was launched on, and model_from where it came from: task (a builder's, its task's builder model, which the latest of the opened event and the task's builder launches decides: its builder_model unless default, a launch's model from launch or task, none after any other launch or one from before 2026-11-17 with no model), launch (team-worker --model; a builder's becomes its task's builder model), config (the line of models.toml for its category, the most specific that names a model), registry (the project's models in the registry, on a launch from before 2026-11-24), each passed as claude --model, settings (no --model passed, when nothing above names one: an ANTHROPIC_MODEL in its settings' env, else their model key, logged as written, an alias such as opus as much as a model id; the launching process's environment and managed settings are not read) or default (none of them: Claude Code's own default, model default); the models a session's replies ran on are in its transcript, which team-tokens reads as reply_models; effort is the effort the session was launched on, and effort_from where it came from: config (its models.toml line's, passed as claude --effort), settings (none passed: a CLAUDE_CODE_EFFORT_LEVEL in its settings' env, else their modelSettings' effortLevel for the model, else their effortLevel) or default (none of them), both absent on a launch from before 2026-11-24; subagent_model and subagent_effort are its line's choice for its subagents, given in its settings' env as CLAUDE_CODE_SUBAGENT_MODEL and CLAUDE_CODE_SUBAGENT_EFFORT, absent when no line names them; model_from absent on a launch from before 2026-11-17, and model too on one of those that named none, whose model was the settings' or the default; brief is the file name without .md of the first brief*.md the prompt names directly under the task's tasks/T<n>/, absent when it names none there; template is the template team-brief rendered that brief from, as its record brief-<name>.json beside it names it (verify for a verify, whose brief is named rereview-<k>), absent with no brief, with no record or one naming none, and on a launch from before 2026-11-12; autocompact is the auto-compaction window the builder launched with (team-worker passes it as claude --autocompact), from bin/lib/context-mark or, in the trial below, its arm, absent on a launch from before T615's merge and on every other role; autocompact_arm is the arm of the builders' autocompaction trial the builder ran in (bin/lib/autocompact-trial.sh), its task's, which its task's first builder launch took, and then its autocompact, absent on a task's builder while the team home's autocompact-trial is off, on every builder of a task whose first builder launch logged none, and on every other role; admission is the id of the capacity admission the launch was made on (team-capacity admit's first line), absent on T0, ops and a launch from before 2026-11-11; past_ask is the ids of the open asks the launch went past (team-worker --past-ask), which then park nothing, absent when it names none; ticket is the two-digit number of the ticket whose ticket worktree a builder launched in (team-open --ticket's), its session named T<n>-builder-NN and its branch the ticket branch, absent in a task worktree",
+            "request is the link to Daniel's message, on an ops launch, and message a door's reference to it, a message no other ops launch ran on (team-worker refuses one that did), which only an ops launch carries; category is the session's category in the team home's models.toml (sops/models.md): its role's, a template's (reviewer.rereview) or a resumed brief's, absent on a launch from before 2026-11-24; model is the model the session was launched on, and model_from where it came from: task (a builder's, its task's builder model, which the latest of the opened event and the task's builder launches decides: its builder_model unless default, a launch's model from launch or task, none after any other launch or one from before 2026-11-17 with no model), launch (team-worker --model; a builder's becomes its task's builder model), config (the line of models.toml for its category, the most specific that names a model), registry (the project's models in the registry, on a launch from before 2026-11-24), each passed as claude --model, settings (no --model passed, when nothing above names one: an ANTHROPIC_MODEL in its settings' env, else their model key, logged as written, an alias such as opus as much as a model id; the launching process's environment and managed settings are not read) or default (none of them: Claude Code's own default, model default); the models a session's replies ran on are in its transcript, which team-tokens reads as reply_models; effort is the effort the session was launched on, and effort_from where it came from: config (its models.toml line's, passed as claude --effort), settings (none passed: a CLAUDE_CODE_EFFORT_LEVEL in its settings' env, else their modelSettings' effortLevel for the model, else their effortLevel) or default (none of them), both absent on a launch from before 2026-11-24; subagent_model and subagent_effort are its line's choice for its subagents, given in its settings' env as CLAUDE_CODE_SUBAGENT_MODEL and CLAUDE_CODE_SUBAGENT_EFFORT, absent when no line names them; model_from absent on a launch from before 2026-11-17, and model too on one of those that named none, whose model was the settings' or the default; brief is the file name without .md of the first brief*.md the prompt names directly under the task's tasks/T<n>/, absent when it names none there; template is the template team-brief rendered that brief from, as its record brief-<name>.json beside it names it (verify for a verify, whose brief is named rereview-<k>), absent with no brief, with no record or one naming none, and on a launch from before 2026-11-12; autocompact is the auto-compaction window the builder launched with (team-worker passes it as claude --autocompact), from bin/lib/context-mark or, in the trial below, its arm, absent on a launch from before T615's merge and on every other role; autocompact_arm is the arm of the builders' autocompaction trial the builder ran in (bin/lib/autocompact-trial.sh), its task's, which its task's first builder launch took, and then its autocompact, absent on a task's builder while the team home's autocompact-trial is off, on every builder of a task whose first builder launch logged none, and on every other role; admission is the id of the capacity admission the launch was made on (team-capacity admit's first line), absent on T0, ops and a launch from before 2026-11-11; past_ask is the ids of the open asks the launch went past (team-worker --past-ask), which then park nothing, absent when it names none; ticket is the two-digit number of the ticket whose ticket worktree a builder launched in (team-open --ticket's), its session named T<n>-builder-NN and its branch the ticket branch, absent in a task worktree",
         ),
         required: &[
             ("role", FieldType::String),
@@ -725,7 +726,7 @@ const KINDS: &[KindSpec] = &[
             ("subagent_model", FieldType::String),
             ("subagent_effort", FieldType::String),
             ("request", FieldType::String),
-            ("discord_message", FieldType::Id),
+            ("message", FieldType::Id),
             ("brief", FieldType::String),
             ("template", FieldType::String),
             ("admission", FieldType::String),
@@ -736,7 +737,7 @@ const KINDS: &[KindSpec] = &[
         ],
         field_writers: &[],
         field_when: &[
-            ("discord_message", &[("role", &["ops"])]),
+            ("message", &[("role", &["ops"])]),
             ("ticket", &[("role", &["builder"])]),
             ("autocompact", &[("role", &["builder"])]),
             ("autocompact_arm", &[("role", &["builder"])]),
@@ -768,14 +769,14 @@ const KINDS: &[KindSpec] = &[
         push: true,
         retired: None,
         about: Some(
-            "a legacy task's lists are empty; the hand-written legacy closes before strict_from have none; threads: the task's Discord threads (its thread and interview thread), which the close leaves to the archive's rule (bin/lib/threads.sh), absent for a task with none and on the closes from before the rule",
+            "a legacy task's lists are empty; the hand-written legacy closes before strict_from have none; conversations: door's references to the task's conversations (its conversation and interview conversation), which the close leaves to the archive's rule (bin/lib/threads.sh), absent for a task with none and on the closes from before the rule",
         ),
         required: &[
             ("archive", FieldType::Array),
             ("returned", FieldType::Array),
             ("kept", FieldType::Array),
         ],
-        optional: &[("threads", FieldType::Array)],
+        optional: &[("conversations", FieldType::Array)],
         field_writers: &[],
         field_when: &[],
         one_of: &[],
@@ -787,7 +788,7 @@ const KINDS: &[KindSpec] = &[
         push: true,
         retired: None,
         about: Some(
-            "approval: the word it merged on, head (a merge-approved of the PR at its head) or default (the task's approved plan), and for history plan (a merge-preapproved of its project, retired) or standing (Daniel's merge-standing, retired); by, discord_message and discord_channel name Daniel's Discord message, or on a plan the coordinator approved, by says so with the approval's time and the two are left out; phases_left: the phases of the task with a ticket not done when the PR merged, from team-tickets, [] when every ticket was done, absent for a task with no tickets or whose tickets could not be read; a non-empty list makes the task a merged part (bin/lib/lifecycle.json), whose next phase is still to build; check_run: the id of the reviewer App's agent-review check run on the head, when the team's own project merged behind it",
+            "approval: the word it merged on, head (a merge-approved of the PR at its head) or default (the task's approved plan), and for history plan (a merge-preapproved of its project, retired) or standing (Daniel's merge-standing, retired); by, message and channel name Daniel's message, door's references to it and its channel, or on a plan the coordinator approved, by says so with the approval's time and the two are left out; phases_left: the phases of the task with a ticket not done when the PR merged, from team-tickets, [] when every ticket was done, absent for a task with no tickets or whose tickets could not be read; a non-empty list makes the task a merged part (bin/lib/lifecycle.json), whose next phase is still to build; check_run: the id of the reviewer App's agent-review check run on the head, when the team's own project merged behind it",
         ),
         required: &[
             ("pr", FieldType::Number),
@@ -798,8 +799,8 @@ const KINDS: &[KindSpec] = &[
         optional: &[
             ("project", FieldType::String),
             ("branch", FieldType::String),
-            ("discord_message", FieldType::Id),
-            ("discord_channel", FieldType::Id),
+            ("message", FieldType::Id),
+            ("channel", FieldType::Id),
             ("url", FieldType::String),
             ("local_checks", FieldType::Array),
             (
@@ -954,7 +955,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "a worker's report; an ops session's carries report_chars, its report's length in characters, never its text, and relay, the coordinator's message in Discord that relayed it; a reviewer's that teamd appends from a verdict report carries review, the review it reports as teamd checked it (verdict, head, findings, and change, before, design, guarded, widening and memory when given), and target, the verdict report's target as sent",
+            "a worker's report; an ops session's carries report_chars, its report's length in characters, never its text, and relay, a door's reference to the coordinator's message that relayed it; a reviewer's that teamd appends from a verdict report carries review, the review it reports as teamd checked it (verdict, head, findings, and change, before, design, guarded, widening and memory when given), and target, the verdict report's target as sent",
         ),
         required: &[("role", FieldType::String), ("session", FieldType::String)],
         optional: &[
@@ -1011,13 +1012,13 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "a worker's question; an ops session's carries chars, its length in characters, never its text, and discord_message, the question's first message in the task's thread when team-ask put it to Daniel",
+            "a worker's question; an ops session's carries chars, its length in characters, never its text, and message, a door's reference to the question's first message in the task's conversation when team-ask put it to Daniel",
         ),
         required: &[("role", FieldType::String)],
         optional: &[
             ("text", FieldType::String),
             ("chars", FieldType::Number),
-            ("discord_message", FieldType::Id),
+            ("message", FieldType::Id),
             REPORT_ID_FIELD,
             REPORT_KIND_FIELD,
             REPORT_SESSION_FIELD,
@@ -1033,11 +1034,11 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "a decision put to Daniel, which parks the task by itself until it is answered (the fold adds its wait, cause ask); discord_message: the question's first message in the task's thread, which team-inbox links; script and sha256: a script Daniel is asked to OK and its sha256sum, which the question names, logged together by team-ask --script, their one writer, which team-run-approved runs only once Daniel's latest answer to the ask, read back from Discord, has a line that starts with yes, or, when that answered names an item, a part with that number, every such part starting with yes, and only while the file hashes the same; tickets: the two-digit tickets the ask holds (team-ask --tickets), so that until it is answered it refuses only the launches of those tickets' builders, and parks the task only while none of its work is unfinished, where an ask with none holds the whole task",
+            "a decision put to Daniel, which parks the task by itself until it is answered (the fold adds its wait, cause ask); message: a door's reference to the question's first message in the task's conversation, which team-inbox links; script and sha256: a script Daniel is asked to OK and its sha256sum, which the question names, logged together by team-ask --script, their one writer, which team-run-approved runs only once Daniel's latest answer to the ask, read back from Discord, has a line that starts with yes, or, when that answered names an item, a part with that number, every such part starting with yes, and only while the file hashes the same; tickets: the two-digit tickets the ask holds (team-ask --tickets), so that until it is answered it refuses only the launches of those tickets' builders, and parks the task only while none of its work is unfinished, where an ask with none holds the whole task",
         ),
         required: &[("id", FieldType::String), ("text", FieldType::String)],
         optional: &[
-            ("discord_message", FieldType::Id),
+            ("message", FieldType::Id),
             ("script", FieldType::String),
             ("sha256", FieldType::String),
             ("tickets", FieldType::Array),
@@ -1053,13 +1054,10 @@ const KINDS: &[KindSpec] = &[
         push: true,
         retired: None,
         about: Some(
-            "Daniel's answer to the asked of its id; discord_message: the message team-answer read it from, never logged twice for one ask; item: the waiting list's number Daniel's message answered it by, logged by team-answer --item alone",
+            "Daniel's answer to the asked of its id; message: a door's reference to the message team-answer read it from, never logged twice for one ask; item: the waiting list's number Daniel's message answered it by, logged by team-answer --item alone",
         ),
         required: &[("id", FieldType::String), ("answer", FieldType::String)],
-        optional: &[
-            ("discord_message", FieldType::Id),
-            ("item", FieldType::Number),
-        ],
+        optional: &[("message", FieldType::Id), ("item", FieldType::Number)],
         field_writers: &[("item", "team-answer")],
         field_when: &[],
         one_of: &[],
@@ -1116,12 +1114,12 @@ const KINDS: &[KindSpec] = &[
         push: true,
         retired: None,
         about: Some(
-            "the task's plan approved by Daniel, with ask the asked it answers and discord_message their message, which team-log requires of every new line of theirs, or by the coordinator, with neither; plan each file approved, the team home's tasks/T<n>/plan.md and the task directory's spec.md and scope.txt (plan_files in bin/lib/team.sh), to its sha256, and scope scope.txt's lines, both written by team-log itself; a line with no plan is from before T276, read as the coordinator's whatever its by (plan_approval in bin/lib/ledger.jq); it stands until a later plan-approval-withdrawn; parallel the approved cap on the tickets of each phase that build at once, one from 1 to 3 per phase in phase order joined by commas (2, 2,1), the last holding for any later phase, and with none every phase builds one ticket at a time",
+            "the task's plan approved by Daniel, with ask the asked it answers and message a door's reference to their message, which team-log requires of every new line of theirs, or by the coordinator, with neither; plan each file approved, the team home's tasks/T<n>/plan.md and the task directory's spec.md and scope.txt (plan_files in bin/lib/team.sh), to its sha256, and scope scope.txt's lines, both written by team-log itself; a line with no plan is from before T276, read as the coordinator's whatever its by (plan_approval in bin/lib/ledger.jq); it stands until a later plan-approval-withdrawn; parallel the approved cap on the tickets of each phase that build at once, one from 1 to 3 per phase in phase order joined by commas (2, 2,1), the last holding for any later phase, and with none every phase builds one ticket at a time",
         ),
         required: &[("by", FieldType::OneOf(&["Daniel", "coordinator"]))],
         optional: &[
             ("ask", FieldType::String),
-            ("discord_message", FieldType::Id),
+            ("message", FieldType::Id),
             ("plan", FieldType::Object),
             ("scope", FieldType::Array),
             ("parallel", FieldType::String),
@@ -1129,7 +1127,7 @@ const KINDS: &[KindSpec] = &[
         field_writers: &[],
         field_when: &[
             ("ask", &[("by", &["Daniel"])]),
-            ("discord_message", &[("by", &["Daniel"])]),
+            ("message", &[("by", &["Daniel"])]),
         ],
         one_of: &[],
     },
@@ -1140,9 +1138,9 @@ const KINDS: &[KindSpec] = &[
         push: true,
         retired: None,
         about: Some(
-            "Daniel withdrew the task's standing plan approval in discord_message, which stops its build until the plan is approved again; team-log takes whatever message it names, since it only stops work",
+            "Daniel withdrew the task's standing plan approval in message, a door's reference, which stops its build until the plan is approved again; team-log takes whatever message it names, since it only stops work",
         ),
-        required: &[("discord_message", FieldType::Id)],
+        required: &[("message", FieldType::Id)],
         optional: &[],
         field_writers: &[],
         field_when: &[],
@@ -1245,12 +1243,12 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "Daniel's hold on the task; cause: daniel-hold; discord_message: Daniel's message saying so, which team-log requires of every new line; since: when the park began, when it is logged after the fact",
+            "Daniel's hold on the task; cause: daniel-hold; message: a door's reference to Daniel's message saying so, which team-log requires of every new line; since: when the park began, when it is logged after the fact",
         ),
         required: &[("reason", FieldType::String)],
         optional: &[
             ("cause", FieldType::OneOf(&["daniel-hold"])),
-            ("discord_message", FieldType::Id),
+            ("message", FieldType::Id),
             ("head", FieldType::String),
             ("since", FieldType::String),
         ],
@@ -1284,13 +1282,13 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "ends standing parks, by bin/lib/lifecycle.json's causes: id, the park it ends (team-state's parks name each), Daniel's hold only with discord_message, Daniel's message lifting it, and an ask's wait never; all true, every park whose cause takes all; brief alone, the file name without .md of the brief the holder was sent, on a merge-base round, which holds team-sweep's merge-due, ends none; an old line with none of the three ended every park",
+            "ends standing parks, by bin/lib/lifecycle.json's causes: id, the park it ends (team-state's parks name each), Daniel's hold only with message, a door's reference to Daniel's message lifting it, and an ask's wait never; all true, every park whose cause takes all; brief alone, the file name without .md of the brief the holder was sent, on a merge-base round, which holds team-sweep's merge-due, ends none; an old line with none of the three ended every park",
         ),
         required: &[],
         optional: &[
             ("id", FieldType::String),
             ("all", FieldType::Boolean),
-            ("discord_message", FieldType::Id),
+            ("message", FieldType::Id),
             ("brief", FieldType::String),
         ],
         field_writers: &[],
@@ -1429,12 +1427,9 @@ const KINDS: &[KindSpec] = &[
         push: true,
         retired: None,
         about: Some(
-            "Daniel's word on the PR at url, one of the task's pr events, at head, the full sha the ask named, which a pr event of url, or a review of the task since url's first pr event, logged, its discord_message sent no earlier than the first of those that logged it; team-log requires head of every new line, and earlier lines without it hold for any head; legacy lines name only the number",
+            "Daniel's word on the PR at url, one of the task's pr events, at head, the full sha the ask named, which a pr event of url, or a review of the task since url's first pr event, logged, its message sent no earlier than the first of those that logged it; team-log requires head of every new line, and earlier lines without it hold for any head; legacy lines name only the number",
         ),
-        required: &[
-            ("url", FieldType::String),
-            ("discord_message", FieldType::Id),
-        ],
+        required: &[("url", FieldType::String), ("message", FieldType::Id)],
         optional: &[("head", FieldType::String)],
         field_writers: &[],
         field_when: &[],
@@ -1454,7 +1449,7 @@ const KINDS: &[KindSpec] = &[
         required: &[
             ("project", FieldType::String),
             ("ask", FieldType::String),
-            ("discord_message", FieldType::Id),
+            ("message", FieldType::Id),
             ("scope", FieldType::Array),
         ],
         optional: &[],
@@ -1471,12 +1466,9 @@ const KINDS: &[KindSpec] = &[
             "T276: the approved plan is the merge word; withdraw it with merge-default-withdrawn",
         ),
         about: Some(
-            "Retired (T276): Daniel withdrew the task's latest merge-preapproved of project, in discord_message; team-log refuses a new one, and only team-time reads the lines logged before, for history",
+            "Retired (T276): Daniel withdrew the task's latest merge-preapproved of project, in message; team-log refuses a new one, and only team-time reads the lines logged before, for history",
         ),
-        required: &[
-            ("project", FieldType::String),
-            ("discord_message", FieldType::Id),
-        ],
+        required: &[("project", FieldType::String), ("message", FieldType::Id)],
         optional: &[],
         field_writers: &[],
         field_when: &[],
@@ -1491,12 +1483,12 @@ const KINDS: &[KindSpec] = &[
             "T276: the approved plan is the merge word; withdraw it with merge-default-withdrawn",
         ),
         about: Some(
-            "Retired (T276): Daniel's standing word that the team might merge a ready PR of project, or of every project but the team's own when project is all, said in discord_message in discord_channel; team-log refuses a new one, and no script reads the lines logged before, which --check still passes",
+            "Retired (T276): Daniel's standing word that the team might merge a ready PR of project, or of every project but the team's own when project is all, said in message in channel; team-log refuses a new one, and no script reads the lines logged before, which --check still passes",
         ),
         required: &[
             ("project", FieldType::String),
-            ("discord_message", FieldType::Id),
-            ("discord_channel", FieldType::Id),
+            ("message", FieldType::Id),
+            ("channel", FieldType::Id),
         ],
         optional: &[],
         field_writers: &[],
@@ -1512,12 +1504,12 @@ const KINDS: &[KindSpec] = &[
             "T276: the approved plan is the merge word; withdraw it with merge-default-withdrawn",
         ),
         about: Some(
-            "Retired (T276): Daniel withdrew the standing word on project, or on every project when project is all, in discord_message in discord_channel; team-log refuses a new one, and no script reads the lines logged before, which --check still passes",
+            "Retired (T276): Daniel withdrew the standing word on project, or on every project when project is all, in message in channel; team-log refuses a new one, and no script reads the lines logged before, which --check still passes",
         ),
         required: &[
             ("project", FieldType::String),
-            ("discord_message", FieldType::Id),
-            ("discord_channel", FieldType::Id),
+            ("message", FieldType::Id),
+            ("channel", FieldType::Id),
         ],
         optional: &[],
         field_writers: &[],
@@ -1531,12 +1523,12 @@ const KINDS: &[KindSpec] = &[
         push: true,
         retired: None,
         about: Some(
-            "Daniel withdrew the default merge word, the approved plan, for scope: task, the task the line is logged under, a registered project's name, every task's PRs in it, or all, every project; said in discord_message in discord_channel, #coordinator's channel or the task's thread, a message team-merge never reads back, since a withdrawal only stops merges; read across the whole ledger with merge-default-restored: for a PR, the latest of the two whose scope covers it (its task's, its project's or all) decides, and the default stands unless that is a withdrawal (merge_authority in bin/lib/ledger.jq)",
+            "Daniel withdrew the default merge word, the approved plan, for scope: task, the task the line is logged under, a registered project's name, every task's PRs in it, or all, every project; said in message in channel, door's references to the message and to #coordinator's channel or the task's conversation, a message team-merge never reads back, since a withdrawal only stops merges; read across the whole ledger with merge-default-restored: for a PR, the latest of the two whose scope covers it (its task's, its project's or all) decides, and the default stands unless that is a withdrawal (merge_authority in bin/lib/ledger.jq)",
         ),
         required: &[
             ("scope", FieldType::String),
-            ("discord_message", FieldType::Id),
-            ("discord_channel", FieldType::Id),
+            ("message", FieldType::Id),
+            ("channel", FieldType::Id),
         ],
         optional: &[],
         field_writers: &[],
@@ -1550,12 +1542,12 @@ const KINDS: &[KindSpec] = &[
         push: true,
         retired: None,
         about: Some(
-            "Daniel gave the default merge word back for scope (task, a registered project or all, as a merge-default-withdrawn's) in discord_message in discord_channel, #coordinator's channel or the thread of the task the line is logged under; team-log refuses one when no withdrawal stands that it covers, and team-merge holds it only when Discord shows the message there from an allowFrom author, so a giving back of all gives back a project or task withdrawn by name before it",
+            "Daniel gave the default merge word back for scope (task, a registered project or all, as a merge-default-withdrawn's) in message in channel, door's references to the message and to #coordinator's channel or the conversation of the task the line is logged under; team-log refuses one when no withdrawal stands that it covers, and team-merge holds it only when Discord shows the message there from an allowFrom author, so a giving back of all gives back a project or task withdrawn by name before it",
         ),
         required: &[
             ("scope", FieldType::String),
-            ("discord_message", FieldType::Id),
-            ("discord_channel", FieldType::Id),
+            ("message", FieldType::Id),
+            ("channel", FieldType::Id),
         ],
         optional: &[],
         field_writers: &[],
@@ -1604,7 +1596,7 @@ const KINDS: &[KindSpec] = &[
         ),
         required: &[
             ("every_hours", FieldType::Number),
-            ("discord_message", FieldType::Id),
+            ("message", FieldType::Id),
         ],
         optional: &[],
         field_writers: &[],
@@ -1622,7 +1614,7 @@ const KINDS: &[KindSpec] = &[
         ),
         required: &[
             ("every_hours", FieldType::Number),
-            ("discord_message", FieldType::Id),
+            ("message", FieldType::Id),
         ],
         optional: &[],
         field_writers: &[],
@@ -1793,11 +1785,11 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "a manual QC walk of the task turned on or off (team-ui --walk start or stop), only when that changes it: the walk is on while the task's latest walk is on and the task is not closed, since its ts, and while it is on each message of Daniel's in the task's thread is a walk note the coordinator captures the page with; thread interview on an on event puts the walk in the task's interview thread, where its planner captures instead; reseeded on an on event is Daniel's Discord message saying the primary stack was just reseeded, which team-ui read back before logging it, and reseeded_port the one port that message names, whose captures that walk clears for team-post",
+            "a manual QC walk of the task turned on or off (team-ui --walk start or stop), only when that changes it: the walk is on while the task's latest walk is on and the task is not closed, since its ts, and while it is on each message of Daniel's in the task's conversation is a walk message the coordinator captures the page with; conversation_kind interview on an on event puts the walk in the task's interview conversation, where its planner captures instead; reseeded on an on event is a door's reference to Daniel's message saying the primary stack was just reseeded, which team-ui read back before logging it, and reseeded_port the one port that message names, whose captures that walk clears for team-post",
         ),
         required: &[("state", FieldType::OneOf(&["on", "off"]))],
         optional: &[
-            ("thread", FieldType::OneOf(&["interview"])),
+            ("conversation_kind", FieldType::OneOf(&["interview"])),
             ("reseeded", FieldType::Id),
             ("reseeded_port", FieldType::Number),
         ],
@@ -1806,7 +1798,7 @@ const KINDS: &[KindSpec] = &[
         one_of: &[],
     },
     KindSpec {
-        name: "walk-note",
+        name: "walk-message",
         writer: Writers::List(&["team-thread", "team-ui"]),
         inbox: false,
         push: false,
@@ -1815,24 +1807,27 @@ const KINDS: &[KindSpec] = &[
             "a message of Daniel's on the walk that is on, its id when known and never its words: team-thread wait logs the latest it read in an interview walk's thread, team-ui --capture --note-file a note in a walk of the task's own thread; a walk counts for its stack and its place in the stow order for 4 hours after the latest of these and its start (walk_holds in bin/lib/ledger.jq), so a message reaching neither path does not reset that clock",
         ),
         required: &[],
-        optional: &[("discord_message", FieldType::Id)],
+        optional: &[("message", FieldType::Id)],
         field_writers: &[],
         field_when: &[],
         one_of: &[],
     },
     KindSpec {
-        name: "image-posted",
+        name: "attachment-posted",
         writer: Writers::One("team-post"),
         inbox: false,
         push: false,
         retired: None,
         about: Some(
-            "one image team-post --attach sent: its thread, the message holding it and its base name; a message of several images has one line each, and what left the machine is never removed from the ledger",
+            "one image team-post --attach sent: its conversation_kind (task or interview), door's references to its conversation and the message holding it, and its base name; a message of several images has one line each, and what left the machine is never removed from the ledger",
         ),
         required: &[
-            ("thread", FieldType::OneOf(&["interview", "task"])),
-            ("discord_thread", FieldType::Id),
-            ("discord_message", FieldType::Id),
+            (
+                "conversation_kind",
+                FieldType::OneOf(&["interview", "task"]),
+            ),
+            ("conversation", FieldType::Id),
+            ("message", FieldType::Id),
             ("file", FieldType::String),
         ],
         optional: &[],
@@ -1841,18 +1836,18 @@ const KINDS: &[KindSpec] = &[
         one_of: &[],
     },
     KindSpec {
-        name: "image-retracted",
+        name: "attachment-retracted",
         writer: Writers::One("team-post"),
         inbox: false,
         push: false,
         retired: None,
         about: Some(
-            "team-post --retract deleted the message discord_message, which image-posted lines of the task record; a copy Discord's CDN holds may outlive it",
+            "team-post --retract deleted the message that message names, a door's reference, which attachment-posted lines of the task record; a copy Discord's CDN holds may outlive it",
         ),
         required: &[
-            ("thread", FieldType::OneOf(&["interview"])),
-            ("discord_thread", FieldType::Id),
-            ("discord_message", FieldType::Id),
+            ("conversation_kind", FieldType::OneOf(&["interview"])),
+            ("conversation", FieldType::Id),
+            ("message", FieldType::Id),
         ],
         optional: &[],
         field_writers: &[],

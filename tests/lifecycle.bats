@@ -503,15 +503,15 @@ problems() {
 
 @test "an event of a task not opened is refused, naming what its status takes, and review as T99's first event is refused" {
   run fold_read 'transition_problems({ts: "2026-11-01T00:00:00Z", task: "T99", event: "review", verdict: "pass", head: "a1b2c3d"})'
-  assert_equal "$output" "T99 is not opened (no opened event), and it takes only thread and opened before its opened, not review"
+  assert_equal "$output" "T99 is not opened (no opened event), and it takes only conversation and opened before its opened, not review"
   # A legacy task (events, no opened) takes its closed too, as team-close of a half-opened task.
   on launch '{role: "builder", session: "b1"}'
   assert_equal "$(problems review '{verdict: "pass", head: "a1b2c3d"}')" \
-    "T1 is not opened (no opened event), and it takes only thread, opened and closed before its opened, not review"
+    "T1 is not opened (no opened event), and it takes only conversation, opened and closed before its opened, not review"
   assert_equal "$(problems closed)" ""
   # A kind the table does not list takes default: an open task only.
   assert_equal "$(problems image-posted)" \
-    "T1 is not opened (no opened event), and it takes only thread, opened and closed before its opened, not image-posted"
+    "T1 is not opened (no opened event), and it takes only conversation, opened and closed before its opened, not attachment-posted"
 }
 
 @test "a kind the table takes only in some phases is refused in the others, naming them" {
@@ -566,7 +566,7 @@ LEDGER
   # from is the table's own lifecycle_from, whatever the checkout sets it to.
   local from
   from=$(jq -c '.lifecycle_from' "$REPO_ROOT/bin/lib/lifecycle.json")
-  assert_equal "$output" '{"total":8,"from":'"$from"',"bad":[{"line":5,"task":"T3","event":"asked","ts":"2026-11-01T00:02:00Z","problems":["T3 is not opened (no opened event), and it takes only thread and opened before its opened, not asked"]},{"line":8,"task":"T2","event":"answered","ts":"2026-11-01T00:05:00Z","problems":["T2 is closed, and a closed task takes no answered"]}]}'
+  assert_equal "$output" '{"total":8,"from":'"$from"',"bad":[{"line":5,"task":"T3","event":"asked","ts":"2026-11-01T00:02:00Z","problems":["T3 is not opened (no opened event), and it takes only conversation and opened before its opened, not asked"]},{"line":8,"task":"T2","event":"answered","ts":"2026-11-01T00:05:00Z","problems":["T2 is closed, and a closed task takes no answered"]}]}'
 }
 
 @test "the team task's lines are no task's: the table neither checks nor folds them" {
@@ -579,7 +579,7 @@ LEDGER
   assert_equal "$status" 0
   local from
   from=$(jq -c '.lifecycle_from' "$REPO_ROOT/bin/lib/lifecycle.json")
-  assert_equal "$output" '{"total":3,"from":'"$from"',"bad":[{"line":3,"task":"T2","event":"asked","ts":"2026-11-01T00:02:00Z","problems":["T2 is not opened (no opened event), and it takes only thread and opened before its opened, not asked"]}]}'
+  assert_equal "$output" '{"total":3,"from":'"$from"',"bad":[{"line":3,"task":"T2","event":"asked","ts":"2026-11-01T00:02:00Z","problems":["T2 is not opened (no opened event), and it takes only conversation and opened before its opened, not asked"]}]}'
   run fold_read '[{ts: "2026-11-01T00:00:00Z", task: team_task, event: "ledger-accepted"}] as $e
     | [(lifecycle_start | lifecycle_problems($e[0])), ($e | lifecycle == lifecycle_start), ($e | transition_problems($e[0]))]'
   assert_equal "$status" 0
@@ -728,7 +728,7 @@ LEDGER
   on held '{reason: "Daniel: hold", cause: "daniel-hold", discord_message: "1"}'
   assert_equal "$(problems held '{reason: "again", cause: "daniel-hold", discord_message: "2"}')" \
     "T1 is on Daniel's hold already: held-1 since 2026-11-01T00:03:00Z"
-  assert_equal "$(problems resumed '{id: "held-1"}')" "held-1 is Daniel's hold, which only a resumed with discord_message, Daniel's word, lifts"
+  assert_equal "$(problems resumed '{id: "held-1"}')" "held-1 is Daniel's hold, which only a resumed with message, Daniel's word, lifts"
   assert_equal "$(problems resumed '{id: "held-1", discord_message: "3"}')" ""
   assert_equal "$(problems resumed '{all: true}')" ""
   on answered '{id: "door-data", answer: "the old data"}'

@@ -67,7 +67,7 @@ advance_origin() {
   assert_equal "$(stub_calls curl | wc -l)" "1"
   assert_equal "$(stub_calls curl | jq -r 'index("-d") as $i | .[$i + 1] | fromjson | .name')" \
     "T1 · proj · The team's own tooling"
-  assert_equal "$(events thread | jq -r .discord_thread)" "1563000000000000001"
+  assert_equal "$(events conversation | jq -r .conversation.id)" "1563000000000000001"
   assert_equal "$(events opened | jq -c 'del(.ts, .v, .prev)')" "$(jq -cn --arg wt "$worktree" --arg sha "$base_sha" '{
     task: "T1", event: "opened", project: "proj", path: "feature", type: "feat",
     title: "The team'"'"'s own tooling", branch: "feat/T1-team-tooling", base: "main",
@@ -475,7 +475,7 @@ TOML
   [[ ! -e $slots/2 ]]
   assert_equal "$(cat "$TEAM_HOME/tasks/T1/plan.md")" "# T1: edited before the retry"
   assert_equal "$(stub_calls curl | wc -l)" "2"
-  assert_equal "$(events thread | wc -l)" "1"
+  assert_equal "$(events conversation | wc -l)" "1"
   assert_equal "$(events opened | jq -r '"\(.worktree) \(.base_sha)"')" "$slots/1 $start"
 }
 
@@ -1131,10 +1131,10 @@ topic_open_logged() {
     branch: "research/T1-release-checklist", base: "main", base_sha: $sha, worktree: $wt,
     task_dir: "\($wt)/.scratch/task", plan: "\($home)/tasks/T1/plan.md", builder_model: "default",
     discord_message: $m, discord_channel: $c}')"
-  assert_equal "$(events opened | jq -c '{path, type, discord_message, discord_channel}')" \
-    "{\"path\":\"topic\",\"type\":\"research\",\"discord_message\":\"$word\",\"discord_channel\":\"$TOPIC_THREAD\"}"
+  assert_equal "$(events opened | jq -c '{path, type, message, channel}')" \
+    "{\"path\":\"topic\",\"type\":\"research\",\"message\":{\"door\":\"discord\",\"id\":\"$word\"},\"channel\":{\"door\":\"discord\",\"id\":\"$TOPIC_THREAD\"}}"
   # No thread: no POST to Discord, no thread event, and team-open's plan left to team-topic open.
-  assert_equal "$(events thread)" ""
+  assert_equal "$(events conversation)" ""
   [[ $(stub_calls curl) != *POST* && $(stub_calls curl) != *"/threads\""* ]]
   [[ ! -e $TEAM_HOME/tasks/T1/plan.md ]]
   # The word is read from Discord: the thread's parent, then the message in it.
@@ -1298,5 +1298,5 @@ topic_open_logged() {
   new=$(topic_word "$TOPIC_THREAD")
   run_bin -0 --separate-stderr team-open --task T1 --daniel "$new" --channel "$TOPIC_THREAD" proj topic research release-checklist "The release checklist"
   assert_equal "$(jq -r '"\(.task) \(.worktree) \(.discord_message)"' <<<"$output")" "T1 $slots/1 $new"
-  assert_equal "$(events opened | jq -r .discord_message)" "$new"
+  assert_equal "$(events opened | jq -r .message.id)" "$new"
 }

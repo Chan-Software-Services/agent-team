@@ -398,10 +398,6 @@ def ends_launch($launch):
     or ((.event == "ticket-done" or .event == "pr") and $launch.role == "builder")
   end;
 
-# An event of any version with its fields in version 2's names (wire_upcast) and its kind as the
-# lifecycle table names it, version 1's, which lifecycle_problems reads its row by and names in its
-# texts: what the table's checks read, from a raw line or an event about to be logged.
-def lifecycle_event: .event as $kind | wire_upcast | .event = $kind;
 
 # The state before a task's first event. The state's fields, which later readers add to rather
 # than fold again:
@@ -414,7 +410,7 @@ def lifecycle_event: .event as $kind | wire_upcast | .event = $kind;
 #   approval null before a plan-approved, then approved, or withdrawn after a
 #           plan-approval-withdrawn until the next plan-approved: while it is withdrawn nothing
 #           moves the phase to building.
-#   withdrawal the plan-approval-withdrawn's {ts, discord_message (its message's id)} while
+#   withdrawal the plan-approval-withdrawn's {ts, message (its message's door reference)} while
 #           approval is withdrawn, else null.
 #   prs     the task's PRs, one per repo, in the order of their latest pr events, as {url, repo,
 #           head, number, merged, verdict}: a later pr in the repo replaces its PR (keeping merged
@@ -565,7 +561,7 @@ def lifecycle_step($e):
         .approval = "approved" | .withdrawal = null
         | if .phase == "planning" then lifecycle_move("building"; $e.ts) else . end
       elif $effect == "withdraw" then
-        .approval = "withdrawn" | .withdrawal = {ts: $e.ts, discord_message: ($e.message | door_id)}
+        .approval = "withdrawn" | .withdrawal = {ts: $e.ts, message: $e.message}
         | if .phase == "building" then lifecycle_move("planning"; $e.ts) else . end
       elif $effect == "launch" then
         ($e.past_ask // []) as $past
@@ -678,7 +674,7 @@ def lifecycle_launch_refusal($task; $role; $past; $hint; $ticket):
        (.asks as $asks | $past[] | select(IN($asks[].id) | not) | "--past-ask \(.) names no unanswered ask of \($task)")
      end),
     (if IN($role; "builder", "reviewer") and .approval == "withdrawn" then
-       "\($task)'s plan approval was withdrawn at \(.withdrawal.ts) in Discord message \(.withdrawal.discord_message), so it takes no \($role) until Daniel approves the plan again (plan-approved by=Daniel)"
+       "\($task)'s plan approval was withdrawn at \(.withdrawal.ts) in Discord message \(.withdrawal.message | door_id), so it takes no \($role) until Daniel approves the plan again (plan-approved by=Daniel)"
      elif IN($role; "builder", "reviewer") and .path == "feature" and .phase == "planning" then
        "\($task) is a feature task with no approved plan (no plan-approved), so it takes no \($role) yet"
      else empty end)
@@ -704,7 +700,7 @@ def launch_refusal($task; $role; $past): launch_refusal($task; $role; $past; fal
 # stowing standing. A kind the table does not list takes default. A line of the team_task is no
 # task's: nothing.
 def lifecycle_problems($e):
-  ($e | lifecycle_event) as $e
+  ($e | wire_upcast) as $e
   | lifecycle_table as $t
   | ($t.kinds[$e.event] // {}) as $row
   | ($row.status // $t.default.status) as $statuses
@@ -729,7 +725,7 @@ def lifecycle_problems($e):
          elif $park | lifecycle_ask_wait then
            "\($e.id) is the wait on ask \($park.ask), which ends when the ask is answered (team-answer), not with a resumed"
          elif ($park | lifecycle_rules.resume == "daniel" and (lifecycle_resume_ends($e) | not)) then
-           "\($e.id) is Daniel's hold, which only a resumed with discord_message, Daniel's word, lifts"
+           "\($e.id) is Daniel's hold, which only a resumed with message, Daniel's word, lifts"
          else empty end
      else empty end),
     (if $e.event == "launch" then lifecycle_launch_refusal($e.task; $e.role // ""; $e.past_ask // []; false; $e | launch_ticket) else empty end),
@@ -757,7 +753,7 @@ def check_lifecycle:
     | (if $raw | test("^\\s*$") then null else (try ($raw | fromjson) catch null) end) as $e
     | if ($e | type) == "object" and ($e.task | type) == "string" and ($e.event | type) == "string"
          and $e.task != team_task then
-        ($e | lifecycle_event) as $e
+        ($e | wire_upcast) as $e
         | (.tasks[$e.task] // lifecycle_start) as $state
         | [$state | lifecycle_problems($e)] as $problems
         | (if $problems == [] then . else .bad += [{line: .total, task: $e.task, event: $e.event, ts: $e.ts, problems: $problems}] end)
@@ -1163,21 +1159,21 @@ def live_session_ids($sessions):
 def latest_asked($id): [.[] | select(.event == "asked" and .id == $id)] | last;
 
 # The task's plan approval, from its latest plan-approved or plan-approval-withdrawn, or null when
-# it has neither, as {state, by, ask, discord_message, plan, scope, parallel, ts, legacy}: state
+# it has neither, as {state, by, ask, message, plan, scope, parallel, ts, legacy}: state
 # approved or withdrawn; by, ask, plan, scope and parallel (the phases' caps) the approval's (null
-# on a withdrawal, and parallel null when it names none), discord_message (its message's id) and ts
+# on a withdrawal, and parallel null when it names none), message (its message's door reference) and ts
 # the latest event's; legacy true for an approval logged before T276, with no plan, which is
 # read as the coordinator's whatever its by says, so no old line is Daniel's read-back word.
 def plan_approval:
   [.[] | select(.event == "plan-approved" or .event == "plan-approval-withdrawn")] | last
   | if . == null then null
     elif .event == "plan-approval-withdrawn" then
-      {state: "withdrawn", by: null, ask: null, discord_message: (.message | door_id), plan: null, scope: null, parallel: null, ts,
+      {state: "withdrawn", by: null, ask: null, message, plan: null, scope: null, parallel: null, ts,
        legacy: false}
     else
       (.plan == null) as $legacy
       | {state: "approved", by: (if $legacy then "coordinator" else .by end), ask: (.ask // null),
-         discord_message: ((.message | door_id) // null), plan: (.plan // null), scope: (.scope // null),
+         message: (.message // null), plan: (.plan // null), scope: (.scope // null),
          parallel: (.parallel // null), ts, legacy: $legacy} end;
 
 # Whether a merge-default-withdrawn or merge-default-restored covers the PRs of task $task in
@@ -1688,7 +1684,7 @@ def unattended_review_reasons($head):
 # legacy, plan and scope, branch (task_branch), restored (that latest event when it is a giving
 # back, whose message team-merge reads back, else null), withdrawn (that latest event when it is a
 # withdrawal, else null), and for Daniel's approval its ask,
-# discord_message and asked (the latest asked of that id before the approval, or null).
+# message and asked (the latest asked of that id before the approval, or null).
 # A word holds on the ledger when it applies with no reason; team-merge checks what the ledger
 # cannot show (Discord, git, the plan's files and GitHub's) before it merges on one.
 def merge_authority($url; $head; $project; $own; $withdrawals):
@@ -1711,7 +1707,7 @@ def merge_authority($url; $head; $project; $own; $withdrawals):
   | {word: "default", applies: ($plan.state == "approved"),
      reasons: (if $plan == null then ["\($task) has no approved plan: no plan-approved is logged"]
                elif $plan.state == "withdrawn" then
-                 ["\($task)'s plan approval was withdrawn at \($plan.ts) in Discord message \($plan.discord_message): approve the plan again"]
+                 ["\($task)'s plan approval was withdrawn at \($plan.ts) in Discord message \($plan.message | door_id): approve the plan again"]
                elif ($own | own_bar_own) and $own.app == null then
                  ["the team's own project merges unattended only behind the reviewer App's check, which is not set up"]
                else [(select($own | own_bar_own) | "the team's own project merges unattended only on a plan Daniel approved, and "
@@ -1729,7 +1725,7 @@ def merge_authority($url; $head; $project; $own; $withdrawals):
                    restored: (if $cover.event == "merge-default-restored" then $cover else null end),
                    withdrawn: (if $cover.event == "merge-default-withdrawn" then $cover else null end)}
                + if $plan.by == "Daniel" then
-                   {ask: $plan.ask, discord_message: $plan.discord_message, asked: ($events[:$at] | latest_asked($plan.ask))}
+                   {ask: $plan.ask, message: $plan.message, asked: ($events[:$at] | latest_asked($plan.ask))}
                  else {} end end)} as $default
   | [$per_head, $default] | map(.holds = (.applies and .reasons == []))
   | {words: ., word: (first(.[] | select(.holds) | .word) // null)};
@@ -2381,7 +2377,7 @@ def retro_status:
   . as $events
   | retros as $retros
   | ($events | map(select(.event == "retro-schedule")) | last
-     | if . != null and (.every_hours | type) == "number" and .every_hours > 0 then {every_hours, since: .ts, discord_message: (.message | door_id), task}
+     | if . != null and (.every_hours | type) == "number" and .every_hours > 0 then {every_hours, since: .ts, message, task}
        else null end) as $schedule
   | (retros_ran | last) as $last
   | ([$retros[] | .task as $task | select($events | map(select(.task == $task)) | task_status == "open")] | last | .task) as $running
@@ -2881,7 +2877,7 @@ def blocked_on_counts:
 # has none), else both are 0, as for a note or a topic, which hold no task; prs is 1 for a PR ready to merge
 # and for an ask whose text names one of its task's PRs not merged, else 0. withdrawn: the
 # withdrawals of the default merge word that stand (default_withdrawals), in ledger order, each
-# {task, scope, ts, discord_message, discord_channel}, the ids of its message and channel; owed: the
+# {task, scope, ts, message, channel}, the door references of its message and channel; owed: the
 # replies owed to Daniel, $notes' of kind owe, as {task, text, where, list}. $notes is both lists'
 # ask and owe lines as team-inbox reads them (current_item), [{kind, task, text, where, id, list}],
 # list coordinator when it is missing.
@@ -2928,7 +2924,7 @@ def inbox_items($own; $notes; $tickets):
       + [$notes[] | select(.kind == "ask")
         | {key: "note \(.id)", kind: "note", task, title: null, id, text, where, list: (.list // "coordinator"),
            since: null, unblocks: {tasks: 0, tickets: 0, prs: 0}}]),
-     withdrawn: [$withdrawn[] | {task, scope, ts, discord_message: (.message | door_id), discord_channel: (.channel | door_id)}],
+     withdrawn: [$withdrawn[] | {task, scope, ts, message, channel}],
      owed: [$notes[] | select(.kind == "owe") | {task, text, where, list: (.list // "coordinator")}]};
 
 # The items of inbox_items, in the order given, each given its number n, from the previous
@@ -3014,8 +3010,8 @@ def waiting_text($guild):
   + if $items == [] then ["Nothing waits on you."] else [$items[].line, waiting_rank_text] end
   + [.owed[]? | "-# Owed you: \(note_text)"]
   + [.withdrawn[] | "-# Default merge word withdrawn for \(default_scope_text) since "
-      + if $guild != null then "<https://discord.com/channels/\($guild)/\(.discord_channel)/\(.discord_message)>"
-        else "message \(.discord_message) in <#\(.discord_channel)>" end]
+      + if $guild != null then "<https://discord.com/channels/\($guild)/\(.channel | door_id)/\(.message | door_id)>"
+        else "message \(.message | door_id) in <#\(.channel | door_id)>" end]
   | join("\n") + "\n";
 
 # The messages of team-inbox --post from its lines, an array: packed greedily in order, each line
@@ -3081,7 +3077,7 @@ def retro_status_text:
   (if .last == null then "" else " Last: \(.last.task), opened \(.last.opened), \(.last.status)." end) as $last
   | (if .running == null then "" else " Running \(.running)." end) as $running
   | if .schedule == null then "Retros are not scheduled." + $last + $running
-    else "Retros every \(.schedule.every_hours)h since \(.schedule.since) (Discord \(.schedule.discord_message))."
+    else "Retros every \(.schedule.every_hours)h since \(.schedule.since) (Discord \(.schedule.message | door_id))."
       + (if .last == null then " No retro yet." else $last end)
       + if .running != null then $running elif .due then " Due since \(.next)." else " Next due \(.next)." end
     end;

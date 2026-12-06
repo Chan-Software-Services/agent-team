@@ -72,7 +72,7 @@ looked_in() {
   run_bin -0 --separate-stderr team-answer T7 sign-in 1564000000000000001
   assert_equal "$output" $'Five a minute.\n\n  Keep "ten an hour" for the API, `not` the site.  '
   assert_equal "$stderr" ""
-  assert_equal "$(logged)" '{"task":"T7","event":"answered","id":"sign-in","answer":"Five a minute.\n\n  Keep \"ten an hour\" for the API, `not` the site.  ","discord_message":"1564000000000000001"}
+  assert_equal "$(logged)" '{"task":"T7","event":"answered","id":"sign-in","answer":"Five a minute.\n\n  Keep \"ten an hour\" for the API, `not` the site.  ","message":{"door":"discord","id":"1564000000000000001"}}
 {"task":"T7","event":"resumed","id":"waiting-1"}'
   assert_equal "$(looked_in)" "2222"
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
@@ -166,7 +166,7 @@ resumed"
   run_bin -0 team-answer T7 sign-in 1564000000000000002
   assert_equal "$output" "(added) And reset it daily."
   # The wait was cleared by the first answer, so the addition logs no second resumed.
-  assert_equal "$(logged | jq -r '[.event, .discord_message // "-"] | join(" ")')" "answered 1564000000000000001
+  assert_equal "$(logged | jq -r '[.event, .message.id // "-"] | join(" ")')" "answered 1564000000000000001
 resumed -
 answered 1564000000000000002"
 }
@@ -292,7 +292,7 @@ channel() {
   assert_equal "$(looked_in)" "$ASSISTANT_THREAD"
   assert_equal "$(stub_calls curl | jq -r '.[-1]' | head -n 1)" "https://discord.com/api/v10/channels/$ASSISTANT_THREAD"
   assert_equal "$(logged | jq -c 'select(.event == "answered")')" \
-    '{"task":"T7","event":"answered","id":"sign-in","answer":"Five a minute.","discord_message":"1564000000000000001"}'
+    '{"task":"T7","event":"answered","id":"sign-in","answer":"Five a minute.","message":{"door":"discord","id":"1564000000000000001"}}'
   # #assistant itself is read with no channel lookup.
   message "$ASSISTANT" 1564000000000000002 757 "Ten a minute."
   run_bin -0 team-answer T7 sign-in 1564000000000000002 --channel "$ASSISTANT"
@@ -394,9 +394,9 @@ logged_since() {
   run_bin -0 --separate-stderr team-answer --item 5 1564000000000000010
   assert_equal "$output" "no"
   assert_equal "$stderr" ""
-  assert_equal "$(logged_since)" '{"task":"T7","event":"answered","id":"sign-in","answer":"3 yes, 5 no","discord_message":"1564000000000000010","item":3}
+  assert_equal "$(logged_since)" '{"task":"T7","event":"answered","id":"sign-in","answer":"3 yes, 5 no","message":{"door":"discord","id":"1564000000000000010"},"item":3}
 {"task":"T7","event":"resumed","id":"waiting-1"}
-{"task":"T8","event":"answered","id":"port","answer":"3 yes, 5 no","discord_message":"1564000000000000010","item":5}
+{"task":"T8","event":"answered","id":"port","answer":"3 yes, 5 no","message":{"door":"discord","id":"1564000000000000010"},"item":5}
 {"task":"T8","event":"resumed","id":"waiting-1"}'
   # Each task's thread is looked in first, then #coordinator.
   assert_equal "$(looked_in)" "2222

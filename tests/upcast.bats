@@ -141,24 +141,12 @@ OTHERS
   assert_equal "$output" 0
 }
 
-@test "no reader in bin/ names an old kind or field, but the writers ticket 04 moves, the library's output keys and what reads no ledger line" {
+@test "no reader in bin/ names an old kind or field, but the writers ticket 04 moves and what reads no ledger line" {
   # Each allowance is a file and a part of the one or more lines it allows, tab-separated.
   local allowed found
   allowed=$(cat <<'ALLOWED'
-# What the writers write until ticket 04, and the kinds a write-confined session relays.
+# What the writers write until ticket 04.
 bin/team-ask	then .discord_message = $message
-bin/lib/ledger-relay.sh	image-posted | image-retracted | walk-note) return 0
-bin/lib/ledger-relay.sh	[[ $kind == image-posted || $kind == image-retracted ]]
-# The library's output keys, which keep Rust's fold's names until ticket 03.
-bin/team-merge	.facts.discord_message
-bin/team-log	plan_approval | select(.state == "withdrawn")
-bin/team-next	plan_approval | select(.state == "withdrawn")
-bin/lib/architecture.jq	(Discord \(.schedule.discord_message))
-bin/lib/ledger.jq	(Discord \(.schedule.discord_message))
-bin/lib/ledger.jq	\(.withdrawal.discord_message)
-bin/lib/ledger.jq	$plan.discord_message
-bin/lib/ledger.jq	/\(.discord_channel)/\(.discord_message)>
-bin/lib/ledger.jq	message \(.discord_message) in <#\(.discord_channel)>
 # No ledger line: Discord's active threads, team-level's records, team-assistant's subcommand.
 bin/team-thread	'.threads // empty | .[]
 bin/lib/capacity.jq	((.discord_message // "") | type == "string")

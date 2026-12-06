@@ -19,7 +19,7 @@ const NOTHING: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7
 const RAN: &str = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"ran","id":"a1","exit":0}"#;
 const DONE: &str =
     r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"done","role":"builder","session":"s1"}"#;
-const DONE_PROBLEM: &str = "T1 is not opened (no opened event), and it takes only thread and opened before its opened, not done";
+const DONE_PROBLEM: &str = "T1 is not opened (no opened event), and it takes only conversation and opened before its opened, not done";
 const SAFETY_IDLE: &str = "60";
 const START_WAIT: Duration = Duration::from_secs(20);
 const END_WAIT: Duration = Duration::from_secs(20);
@@ -220,7 +220,7 @@ fn append_prints_the_bookkeeping_and_writes_a_chained_line_through_the_service()
         (Some(0), "true false T1 ran\n".to_owned(), String::new())
     );
     let line = format!(
-        "{},\"v\":1,\"prev\":\"{NOTHING}\"}}",
+        "{},\"v\":2,\"prev\":\"{NOTHING}\"}}",
         RAN.trim_end_matches('}')
     );
     assert_eq!(home.text(), format!("{line}\n"));

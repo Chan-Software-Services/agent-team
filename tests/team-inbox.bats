@@ -1173,7 +1173,7 @@ $RANKED"
 $RANKED
 -# Default merge word withdrawn for project proj since <https://discord.com/channels/$INBOX_GUILD/1562486564871995482/1564100000000000001>
 -# Default merge word withdrawn for T5 since <https://discord.com/channels/$INBOX_GUILD/5555/1564100000000000002>"
-  assert_equal "$(jq -c '.withdrawn | map([.task, .scope, .discord_message])' "$TEAM_HOME/waiting.json")" \
+  assert_equal "$(jq -c '.withdrawn | map([.task, .scope, .message.id])' "$TEAM_HOME/waiting.json")" \
     '[["T4","proj","1564100000000000001"],["T5","task","1564100000000000002"]]'
 
   # T5's giving back leaves proj's withdrawal standing, and T5's PR merges on the default word.

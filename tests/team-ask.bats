@@ -65,7 +65,7 @@ logged() {
   assert_equal "$(posted)" '"Which of the two sign-in limits stays?  \n\nFive tries a minute, or ten an hour."
 "<@757> T7 has a question for you in <#2222>: Which of the two sign-in limits stays?"'
   assert_equal "$(logged)" '{"task":"T7","event":"question","role":"planner","text":"Which of the two sign-in limits stays?  \n\nFive tries a minute, or ten an hour."}
-{"task":"T7","event":"asked","id":"sign-in","text":"Which of the two sign-in limits stays?","discord_message":"1564000000000000001"}'
+{"task":"T7","event":"asked","id":"sign-in","text":"Which of the two sign-in limits stays?","message":{"door":"discord","id":"1564000000000000001"}}'
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
   assert_equal "$status" 0
   # The asked is the task's wait on Daniel, with no waiting line of its own.
@@ -78,7 +78,7 @@ logged() {
 
 @test "--tickets logs the ask with the tickets it holds, which parks the task only once none of its work is unfinished" {
   run_bin -0 team-ask T7 prune --file "$BATS_TEST_TMPDIR/q.md" --tickets 03,04
-  assert_equal "$(logged)" '{"task":"T7","event":"asked","id":"prune","text":"Which of the two sign-in limits stays?","tickets":["03","04"],"discord_message":"1564000000000000001"}'
+  assert_equal "$(logged)" '{"task":"T7","event":"asked","id":"prune","text":"Which of the two sign-in limits stays?","tickets":["03","04"],"message":{"door":"discord","id":"1564000000000000001"}}'
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
   assert_equal "$status" 0
   assert_equal "$(jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast"; map(select(.task == "T7")) | parked' "$TEAM_HOME/ledger.jsonl")" true
@@ -128,7 +128,7 @@ It runs only on a reply in Discord with a line that starts with yes, or, by its 
   assert_equal "$(logged | jq -c 'select(.event == "asked")')" \
     "$(jq -cn --arg path "$path" --arg hash "$hash" '{task: "T7", event: "asked", id: "fix",
       text: "Which of the two sign-in limits stays?", script: $path, sha256: $hash,
-      discord_message: "1564000000000000001"}')"
+      message: {door: "discord", id: "1564000000000000001"}}')"
   assert_equal "$(logged | jq -r .event)" "question
 asked"
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
@@ -181,8 +181,8 @@ asked"
   local line="An ops question of 71 characters, in T7's thread."
   assert_equal "$(posted)" "$(jq -cn --arg q "$question" '$q')
 \"<@757> T7 has a question for you in <#2222>: $line\""
-  assert_equal "$(logged)" "{\"task\":\"T7\",\"event\":\"question\",\"role\":\"ops\",\"chars\":71,\"discord_message\":\"1564000000000000001\"}
-{\"task\":\"T7\",\"event\":\"asked\",\"id\":\"write-1\",\"text\":\"$line\",\"discord_message\":\"1564000000000000001\"}"
+  assert_equal "$(logged)" "{\"task\":\"T7\",\"event\":\"question\",\"role\":\"ops\",\"chars\":71,\"message\":{\"door\":\"discord\",\"id\":\"1564000000000000001\"}}
+{\"task\":\"T7\",\"event\":\"asked\",\"id\":\"write-1\",\"text\":\"$line\",\"message\":{\"door\":\"discord\",\"id\":\"1564000000000000001\"}}"
   if grep -E 'Dupré|1187' "$TEAM_HOME/ledger.jsonl"; then
     echo "the ledger holds the ops question's text" >&2
     return 1
@@ -226,8 +226,8 @@ https://discord.com/api/v10/channels/1562486564871995482/messages"
   # The ping in #coordinator is text alone.
   assert_equal "$(posted)" '"<@757> T7 has a question for you in <#2222>: Which of the two sign-in limits stays?"'
   [[ $(tail -n 1 <<<"$posts") != *'"-F"'* ]]
-  assert_equal "$(logged | jq -c 'select(.event != "image-posted")')" '{"task":"T7","event":"asked","id":"plan","text":"Which of the two sign-in limits stays?","discord_message":"1564000000000000001"}'
-  assert_equal "$(logged | jq -c 'select(.event == "image-posted") | [.thread, .discord_thread, .discord_message, .file]')" \
+  assert_equal "$(logged | jq -c 'select(.event != "attachment-posted")')" '{"task":"T7","event":"asked","id":"plan","text":"Which of the two sign-in limits stays?","message":{"door":"discord","id":"1564000000000000001"}}'
+  assert_equal "$(logged | jq -c 'select(.event == "attachment-posted") | [.conversation_kind, .conversation.id, .message.id, .file]')" \
     '["task","2222","1564000000000000001","tickets.png"]
 ["task","2222","1564000000000000001","second.png"]'
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check

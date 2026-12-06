@@ -33,7 +33,7 @@ load helpers/merge
   assert_equal "$(merged_events)" "$(jq -cn --arg m "$merge" --arg h "$head" '{task: "T14", event: "merged",
     pr: 5, merge: $m, head: $h,
     by: "Discord message 1562661774950400000 in the task'"'"'s thread 1563, from daniel (757)",
-    project: "proj", branch: "feat/T14-tooling", discord_message: "1562661774950400000", discord_channel: "1563",
+    project: "proj", branch: "feat/T14-tooling", message: {door: "discord", id: "1562661774950400000"}, channel: {door: "discord", id: "1563"},
     url: "https://github.com/owner/proj/pull/5", approval: "head"}')"
   assert_equal "$(jq -c . <<<"$output")" "$(jq -cn --arg m "$merge" --arg h "$head" '{task: "T14",
     pr: "https://github.com/owner/proj/pull/5", merge: $m, head: $h,
@@ -366,7 +366,7 @@ proj_moved() {
 
 @test "an approval sent before the PR's pr event is refused without asking Discord" {
   # 1562631575961600000 is 01:00, an hour before the pr event at 02:00.
-  jq -c 'if .event == "merge-approved" then .discord_message = "1562631575961600000" else . end' \
+  jq -c 'if .event == "merge-approved" then .message.id = "1562631575961600000" else . end' \
     "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
   mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
   refused "Discord message 1562631575961600000 was sent at 2026-10-22T01:00:00Z, before the pr event of https://github.com/owner/proj/pull/5 at 2026-10-22T02:00:00Z, so it is not Daniel's word on this PR"
@@ -556,7 +556,7 @@ proj_moved() {
 }
 
 @test "an approval whose message is not a Discord message id is refused without asking Discord" {
-  jq -c 'if .event == "merge-approved" then .discord_message = "1562661774950400000/../x" else . end' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
+  jq -c 'if .event == "merge-approved" then .message.id = "1562661774950400000/../x" else . end' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
   mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
   refused "merge-approved names discord_message '1562661774950400000/../x', which is not a Discord message id"
   assert_equal "$(stub_calls curl)" ""
@@ -1272,7 +1272,7 @@ team-merge: relaunch on a resume brief each that has work left: T20-reviewer"
   echo "# T14 spec, edited" >"$BATS_TEST_TMPDIR/wt/.scratch/task/spec.md"
   files src/tooling.py .github/workflows/test.yml
   run_bin -0 team-merge T14
-  assert_equal "$(merged_events | jq -r '[.approval, .discord_message] | join(" ")')" "head 1562661774950400000"
+  assert_equal "$(merged_events | jq -r '[.approval, .message.id] | join(" ")')" "head 1562661774950400000"
   assert_equal "$(posts)" ""
   [[ -z $(stub_calls gh | jq -c 'select(.[1] // "" | test("/files"))') ]]
 }

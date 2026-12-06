@@ -102,7 +102,7 @@ sent_files() {
 
 assert_nothing_sent() {
   assert_equal "$(stub_calls curl)" ""
-  assert_equal "$(jq -c 'select(.event == "image-posted")' "$TEAM_HOME/ledger.jsonl")" ""
+  assert_equal "$(jq -c 'select(.event == "attachment-posted")' "$TEAM_HOME/ledger.jsonl")" ""
 }
 
 # Daniel's message <id> saying <text>, by <author> (757, one of allowFrom, unless given):
@@ -132,7 +132,7 @@ start_walk_on_word() {
   assert_equal "$(sent_files)" "page.png
 element.png
 page.png"
-  assert_equal "$(jq -r 'select(.event == "image-posted") | .file' "$TEAM_HOME/ledger.jsonl")" "page.png
+  assert_equal "$(jq -r 'select(.event == "attachment-posted") | .file' "$TEAM_HOME/ledger.jsonl")" "page.png
 element.png
 page.png"
 }

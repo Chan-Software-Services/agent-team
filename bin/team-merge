@@ -858,7 +858,7 @@ if ! jq -e .applies <<<"$head_word" >/dev/null || ((${#head_reasons[@]})); then
     fi
     if [[ $(jq -r .facts.by <<<"$default_word") == Daniel ]]; then
       ask=$(jq -r .facts.ask <<<"$default_word")
-      message=$(jq -r '.facts.discord_message | tostring' <<<"$default_word")
+      message=$(jq -r '.facts.message | if type == "object" then .id else . end | tostring' <<<"$default_word")
       asked_ts=$(jq -r '.facts.asked.ts // empty' <<<"$default_word")
       if [[ -z $asked_ts ]]; then
         default_reasons+=("plan-approved answers the ask $ask, which $task did not log before it")

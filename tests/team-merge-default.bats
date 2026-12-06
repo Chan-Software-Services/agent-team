@@ -48,7 +48,7 @@ OWN_REASON="the team's own project merges unattended only behind the reviewer Ap
   assert_equal "$(merged_events)" "$(jq -cn --arg m "$MERGE_SHA" --arg h "$head" '{task: "T14", event: "merged",
     pr: 5, merge: $m, head: $h,
     by: "Discord message 1562661774950400000 in the task'"'"'s thread 1563, from daniel (757)",
-    project: "proj", branch: "feat/T14-tooling", discord_message: "1562661774950400000", discord_channel: "1563",
+    project: "proj", branch: "feat/T14-tooling", message: {door: "discord", id: "1562661774950400000"}, channel: {door: "discord", id: "1563"},
     url: "https://github.com/owner/proj/pull/5", approval: "default"}')"
   assert_equal "$(reads | jq -r '.[-1]')" "https://discord.com/api/v10/channels/1563/messages/1562661774950400000"
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
@@ -294,7 +294,7 @@ discord_has() {
   plan_md T14
   event T14 plan-approved '{by: "Daniel"}'
   run_bin -0 team-merge T14
-  assert_equal "$(merged_events | jq -r '[.approval, .discord_message] | join(" ")')" "head 1562661774950400000"
+  assert_equal "$(merged_events | jq -r '[.approval, .message.id] | join(" ")')" "head 1562661774950400000"
   assert_equal "$(posts)" ""
 }
 
@@ -863,7 +863,7 @@ OWN_LEGACY="the team's own project merges unattended only on a plan Daniel appro
   assert_equal "$(merged_events)" "$(jq -cn --arg m "$MERGE_SHA" --arg h "$head" '{task: "T14", event: "merged",
     pr: 5, merge: $m, head: $h,
     by: "Discord message 1562661774950400000 in the task'"'"'s thread 1563, from daniel (757)",
-    project: "agent-team", branch: "feat/T14-tooling", discord_message: "1562661774950400000", discord_channel: "1563",
+    project: "agent-team", branch: "feat/T14-tooling", message: {door: "discord", id: "1562661774950400000"}, channel: {door: "discord", id: "1563"},
     url: "https://github.com/owner/proj/pull/5", approval: "default", check_run: 4242}')"
   assert_equal "$(reads | jq -r '.[-1]')" "https://discord.com/api/v10/channels/1563/messages/1562661774950400000"
   assert_equal "$(posts | wc -l)" 1

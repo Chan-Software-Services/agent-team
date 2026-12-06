@@ -227,14 +227,6 @@ pub const LEGACY_GAPS: &[(&str, &str)] = &[
     ("history-rewritten", "branch"),
 ];
 
-pub const DOOR_NEUTRAL: &[(&str, &str)] = &[
-    ("thread", "Conversation"),
-    ("interview-thread", "InterviewConversation"),
-    ("walk-note", "WalkMessage"),
-    ("image-posted", "AttachmentPosted"),
-    ("image-retracted", "AttachmentRetracted"),
-];
-
 one_of! {
     LaunchModelFrom {
         Task = "task",
@@ -341,14 +333,14 @@ one_of! {
         On = "on",
         Off = "off",
     },
-    WalkThread {
+    WalkConversationKind {
         Interview = "interview",
     },
-    AttachmentPostedThread {
+    AttachmentPostedConversationKind {
         Interview = "interview",
         Task = "task",
     },
-    AttachmentRetractedThread {
+    AttachmentRetractedConversationKind {
         Interview = "interview",
     },
     EffectSettledOutcome {
@@ -369,8 +361,8 @@ events! {
         worktree: String = "worktree",
         story: Option<String> = "story",
         builder_model: Option<String> = "builder_model",
-        message: Option<DoorRef> = "discord_message",
-        channel: Option<DoorRef> = "discord_channel",
+        message: Option<DoorRef> = "message",
+        channel: Option<DoorRef> = "channel",
         note: Option<String> = "note",
     },
     WorktreeAdded = "worktree-added" {
@@ -382,12 +374,12 @@ events! {
         ticket: Option<String> = "ticket",
         note: Option<String> = "note",
     },
-    Conversation = "thread" {
-        conversation: DoorRef = "discord_thread",
+    Conversation = "conversation" {
+        conversation: DoorRef = "conversation",
         note: Option<String> = "note",
     },
-    InterviewConversation = "interview-thread" {
-        conversation: DoorRef = "discord_thread",
+    InterviewConversation = "interview-conversation" {
+        conversation: DoorRef = "conversation",
         note: Option<String> = "note",
     },
     Launch = "launch" {
@@ -406,7 +398,7 @@ events! {
         subagent_model: Option<String> = "subagent_model",
         subagent_effort: Option<String> = "subagent_effort",
         request: Option<String> = "request",
-        message: Option<DoorRef> = "discord_message",
+        message: Option<DoorRef> = "message",
         brief: Option<String> = "brief",
         template: Option<String> = "template",
         admission: Option<String> = "admission",
@@ -427,7 +419,7 @@ events! {
         archive: Option<Vec<Value>> = "archive",
         returned: Option<Vec<Value>> = "returned",
         kept: Option<Vec<Value>> = "kept",
-        threads: Option<Vec<Value>> = "threads",
+        conversations: Option<Vec<Value>> = "conversations",
         note: Option<String> = "note",
     },
     Merged = "merged" {
@@ -437,8 +429,8 @@ events! {
         by: String = "by",
         project: Option<String> = "project",
         branch: Option<String> = "branch",
-        message: Option<DoorRef> = "discord_message",
-        channel: Option<DoorRef> = "discord_channel",
+        message: Option<DoorRef> = "message",
+        channel: Option<DoorRef> = "channel",
         url: Option<String> = "url",
         local_checks: Option<Vec<Value>> = "local_checks",
         approval: Option<MergedApproval> = "approval",
@@ -523,7 +515,7 @@ events! {
         role: String = "role",
         text: Option<String> = "text",
         chars: Option<Number> = "chars",
-        message: Option<DoorRef> = "discord_message",
+        message: Option<DoorRef> = "message",
         report_id: Option<String> = "report_id",
         report_kind: Option<ReportKind> = "report_kind",
         report_session: Option<String> = "report_session",
@@ -532,7 +524,7 @@ events! {
     Asked = "asked" {
         id: String = "id",
         text: String = "text",
-        message: Option<DoorRef> = "discord_message",
+        message: Option<DoorRef> = "message",
         script: Option<String> = "script",
         sha256: Option<String> = "sha256",
         tickets: Option<Vec<Value>> = "tickets",
@@ -541,7 +533,7 @@ events! {
     Answered = "answered" {
         id: String = "id",
         answer: String = "answer",
-        message: Option<DoorRef> = "discord_message",
+        message: Option<DoorRef> = "message",
         item: Option<Number> = "item",
         note: Option<String> = "note",
     },
@@ -560,14 +552,14 @@ events! {
     PlanApproved = "plan-approved" {
         by: PlanApprovedBy = "by",
         ask: Option<String> = "ask",
-        message: Option<DoorRef> = "discord_message",
+        message: Option<DoorRef> = "message",
         plan: Option<Map<String, Value>> = "plan",
         scope: Option<Vec<Value>> = "scope",
         parallel: Option<String> = "parallel",
         note: Option<String> = "note",
     },
     PlanApprovalWithdrawn = "plan-approval-withdrawn" {
-        message: DoorRef = "discord_message",
+        message: DoorRef = "message",
         note: Option<String> = "note",
     },
     Paused = "paused" {
@@ -607,7 +599,7 @@ events! {
     Held = "held" {
         reason: String = "reason",
         cause: Option<HeldCause> = "cause",
-        message: Option<DoorRef> = "discord_message",
+        message: Option<DoorRef> = "message",
         head: Option<String> = "head",
         since: Option<String> = "since",
         note: Option<String> = "note",
@@ -623,7 +615,7 @@ events! {
     Resumed = "resumed" {
         id: Option<String> = "id",
         all: Option<bool> = "all",
-        message: Option<DoorRef> = "discord_message",
+        message: Option<DoorRef> = "message",
         brief: Option<String> = "brief",
         note: Option<String> = "note",
     },
@@ -680,44 +672,44 @@ events! {
     },
     MergeApproved = "merge-approved" {
         url: String = "url",
-        message: DoorRef = "discord_message",
+        message: DoorRef = "message",
         head: Option<String> = "head",
         note: Option<String> = "note",
     },
     MergePreapproved = "merge-preapproved" {
         project: String = "project",
         ask: String = "ask",
-        message: DoorRef = "discord_message",
+        message: DoorRef = "message",
         scope: Vec<Value> = "scope",
         note: Option<String> = "note",
     },
     MergePreapprovalWithdrawn = "merge-preapproval-withdrawn" {
         project: String = "project",
-        message: DoorRef = "discord_message",
+        message: DoorRef = "message",
         note: Option<String> = "note",
     },
     MergeStanding = "merge-standing" {
         project: String = "project",
-        message: DoorRef = "discord_message",
-        channel: DoorRef = "discord_channel",
+        message: DoorRef = "message",
+        channel: DoorRef = "channel",
         note: Option<String> = "note",
     },
     MergeStandingWithdrawn = "merge-standing-withdrawn" {
         project: String = "project",
-        message: DoorRef = "discord_message",
-        channel: DoorRef = "discord_channel",
+        message: DoorRef = "message",
+        channel: DoorRef = "channel",
         note: Option<String> = "note",
     },
     MergeDefaultWithdrawn = "merge-default-withdrawn" {
         scope: String = "scope",
-        message: DoorRef = "discord_message",
-        channel: DoorRef = "discord_channel",
+        message: DoorRef = "message",
+        channel: DoorRef = "channel",
         note: Option<String> = "note",
     },
     MergeDefaultRestored = "merge-default-restored" {
         scope: String = "scope",
-        message: DoorRef = "discord_message",
-        channel: DoorRef = "discord_channel",
+        message: DoorRef = "message",
+        channel: DoorRef = "channel",
         note: Option<String> = "note",
     },
     BranchRenamed = "branch-renamed" {
@@ -737,12 +729,12 @@ events! {
     },
     RetroSchedule = "retro-schedule" {
         every_hours: Number = "every_hours",
-        message: DoorRef = "discord_message",
+        message: DoorRef = "message",
         note: Option<String> = "note",
     },
     ArchitectureSchedule = "architecture-schedule" {
         every_hours: Number = "every_hours",
-        message: DoorRef = "discord_message",
+        message: DoorRef = "message",
         note: Option<String> = "note",
     },
     RetroChange = "retro-change" {
@@ -805,26 +797,26 @@ events! {
     },
     Walk = "walk" {
         state: WalkState = "state",
-        thread: Option<WalkThread> = "thread",
+        conversation_kind: Option<WalkConversationKind> = "conversation_kind",
         reseeded: Option<DoorRef> = "reseeded",
         reseeded_port: Option<Number> = "reseeded_port",
         note: Option<String> = "note",
     },
-    WalkMessage = "walk-note" {
-        message: Option<DoorRef> = "discord_message",
+    WalkMessage = "walk-message" {
+        message: Option<DoorRef> = "message",
         note: Option<String> = "note",
     },
-    AttachmentPosted = "image-posted" {
-        thread: AttachmentPostedThread = "thread",
-        conversation: DoorRef = "discord_thread",
-        message: DoorRef = "discord_message",
+    AttachmentPosted = "attachment-posted" {
+        conversation_kind: AttachmentPostedConversationKind = "conversation_kind",
+        conversation: DoorRef = "conversation",
+        message: DoorRef = "message",
         file: String = "file",
         note: Option<String> = "note",
     },
-    AttachmentRetracted = "image-retracted" {
-        thread: AttachmentRetractedThread = "thread",
-        conversation: DoorRef = "discord_thread",
-        message: DoorRef = "discord_message",
+    AttachmentRetracted = "attachment-retracted" {
+        conversation_kind: AttachmentRetractedConversationKind = "conversation_kind",
+        conversation: DoorRef = "conversation",
+        message: DoorRef = "message",
         note: Option<String> = "note",
     },
     EffectClaimed = "effect-claimed" {

@@ -35,7 +35,7 @@ fn withdrawn(minute: u32) -> Value {
     event(
         minute,
         "plan-approval-withdrawn",
-        json!({"discord_message": "9"}),
+        json!({"message": {"door": "discord", "id": "9"}}),
     )
 }
 
@@ -133,25 +133,25 @@ fn a_plan_with_no_approval_is_drafted_and_other_events_move_nothing() {
 fn plan_approval_is_jqs_object_for_a_full_a_legacy_and_a_withdrawn_approval() {
     let full = Plan::fold(&[approved(
         1,
-        json!({"by": "Daniel", "plan": {"plan.md": "aa11"}, "ask": "a1", "discord_message": "77",
+        json!({"by": "Daniel", "plan": {"plan.md": "aa11"}, "ask": "a1", "message": {"door": "discord", "id": "77"},
             "scope": "phase 1", "parallel": "2"}),
     )]);
     assert_eq!(
         serde_json::to_string(&full.approval_json()).unwrap_or_default(),
-        r#"{"state":"approved","by":"Daniel","ask":"a1","discord_message":"77","plan":{"plan.md":"aa11"},"scope":"phase 1","parallel":"2","ts":"2026-11-01T00:01:00Z","legacy":false}"#
+        r#"{"state":"approved","by":"Daniel","ask":"a1","message":{"door":"discord","id":"77"},"plan":{"plan.md":"aa11"},"scope":"phase 1","parallel":"2","ts":"2026-11-01T00:01:00Z","legacy":false}"#
     );
     let legacy = Plan::fold(&[approved(1, json!({"by": "Daniel"}))]);
     assert_eq!(
         serde_json::to_string(&legacy.approval_json()).unwrap_or_default(),
-        r#"{"state":"approved","by":"coordinator","ask":null,"discord_message":null,"plan":null,"scope":null,"parallel":null,"ts":"2026-11-01T00:01:00Z","legacy":true}"#
+        r#"{"state":"approved","by":"coordinator","ask":null,"message":null,"plan":null,"scope":null,"parallel":null,"ts":"2026-11-01T00:01:00Z","legacy":true}"#
     );
     let gone = Plan::fold(&[approved(1, json!({"by": "Daniel"})), withdrawn(2)]);
     assert_eq!(
         serde_json::to_string(&gone.approval_json()).unwrap_or_default(),
-        r#"{"state":"withdrawn","by":null,"ask":null,"discord_message":"9","plan":null,"scope":null,"parallel":null,"ts":"2026-11-01T00:02:00Z","legacy":false}"#
+        r#"{"state":"withdrawn","by":null,"ask":null,"message":{"door":"discord","id":"9"},"plan":null,"scope":null,"parallel":null,"ts":"2026-11-01T00:02:00Z","legacy":false}"#
     );
     let unsaid = Plan::fold(&[event(1, "plan-approval-withdrawn", json!({}))]);
-    assert_eq!(unsaid.approval_json()["discord_message"], Value::Null);
+    assert_eq!(unsaid.approval_json()["message"], Value::Null);
     assert_eq!(unsaid.state, PlanState::Withdrawn);
 }
 

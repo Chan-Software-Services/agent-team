@@ -52,7 +52,7 @@ LEDGER
 
   assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "1"
   assert_equal "$(jq -c 'del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
-    '{"task":"T7","event":"thread","discord_thread":"1563000000000000001"}'
+    '{"task":"T7","event":"conversation","conversation":{"door":"discord","id":"1563000000000000001"}}'
   jq -e '.ts | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$")' "$TEAM_HOME/ledger.jsonl"
 
   run_bin -0 team-thread T7 conventioner "Sign-in limits"

@@ -142,6 +142,102 @@ pub fn new_kind(old: &str) -> Option<&'static str> {
 }
 
 #[must_use]
+pub fn wire_upcast(line: &Value) -> Value {
+    let Value::Object(fields) = line else {
+        return line.clone();
+    };
+    let Some(Value::String(old)) = fields.get("event") else {
+        return line.clone();
+    };
+    let kind = new_kind(old).unwrap_or(old.as_str()).to_owned();
+    let mut upcast = Map::with_capacity(fields.len());
+    for (name, value) in fields {
+        let name = if name == "event" {
+            name.as_str()
+        } else {
+            new_field(&kind, name).unwrap_or(name.as_str())
+        };
+        let value = if name == "event" {
+            Value::from(kind.as_str())
+        } else {
+            value.clone()
+        };
+        upcast.insert(name.to_owned(), value);
+    }
+    for reference in REFERENCES {
+        if !on(reference.on, &kind) {
+            continue;
+        }
+        if let Some(value) = upcast.get_mut(reference.field) {
+            *value = match (reference.shape, &*value) {
+                (Shape::One, _) => door_reference(value),
+                (Shape::List, Value::Array(items)) => {
+                    Value::Array(items.iter().map(door_reference).collect())
+                }
+                (
+                    Shape::List,
+                    Value::Null
+                    | Value::Bool(_)
+                    | Value::Number(_)
+                    | Value::String(_)
+                    | Value::Object(_),
+                ) => value.clone(),
+            };
+        }
+    }
+    Value::Object(upcast)
+}
+
+#[must_use]
+pub fn door_id(value: &Value) -> &Value {
+    match value {
+        Value::Object(reference) => reference.get("id").unwrap_or(&Value::Null),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_) => {
+            value
+        }
+    }
+}
+
+fn new_field(kind: &str, old: &str) -> Option<&'static str> {
+    FIELDS
+        .iter()
+        .find(|rename| rename.old == old && on_old(rename.on, kind))
+        .map(|rename| rename.new)
+}
+
+fn on_old(on: On, kind: &str) -> bool {
+    match on {
+        On::Every => true,
+        On::Kinds(kinds) => kinds.iter().any(|old| new_kind(old).unwrap_or(old) == kind),
+    }
+}
+
+fn on(on: On, kind: &str) -> bool {
+    match on {
+        On::Every => true,
+        On::Kinds(kinds) => kinds.contains(&kind),
+    }
+}
+
+fn door_reference(value: &Value) -> Value {
+    let id = match value {
+        Value::String(text) => text.clone(),
+        Value::Number(number) => number.to_string(),
+        Value::Null | Value::Bool(_) | Value::Array(_) | Value::Object(_) => {
+            return value.clone();
+        }
+    };
+    if !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()) {
+        let mut reference = Map::new();
+        reference.insert("door".to_owned(), Value::from(DOOR));
+        reference.insert("id".to_owned(), Value::from(id));
+        Value::Object(reference)
+    } else {
+        value.clone()
+    }
+}
+
+#[must_use]
 pub fn upcast_jq() -> String {
     let mut text = format!("# @generated {GENERATED}\n#\n");
     for line in ABOUT {

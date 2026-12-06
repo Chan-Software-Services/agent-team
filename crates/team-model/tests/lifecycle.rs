@@ -10,6 +10,7 @@ use team_model::lifecycle::{
     Phase, ResumeRule, Status, Stow, StowState, TABLE, TEAM_ABOUT, Table, legacy_cause,
     lifecycle_json, park_cause,
 };
+use team_model::rename::KINDS as RENAMED_KINDS;
 
 fn repo_file(path: &str) -> String {
     let full = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(path);
@@ -267,13 +268,44 @@ fn the_generated_table_is_pretty_json_with_its_marker_first_and_a_final_newline(
 }
 
 #[test]
-fn the_table_transcribes_origin_devs_lifecycle_json_but_who_logs_a_workers_park() {
+fn the_table_transcribes_origin_devs_lifecycle_json_but_who_logs_a_workers_park_and_version_2s_names()
+ {
     let origin = parse(&repo_file("tests/fixtures/lifecycle-origin.json"));
     let mut generated = parse(&lifecycle_json());
     let Some(object) = generated.as_object_mut() else {
         unreachable!("the table is an object");
     };
     assert_eq!(object.shift_remove("generated"), Some(json!(GENERATED)));
+    if let Some(Value::Object(kinds)) = object.get_mut("kinds") {
+        let named: Vec<(String, Value)> = std::mem::take(kinds).into_iter().collect();
+        for (kind, row) in named {
+            assert!(
+                RENAMED_KINDS.iter().all(|rename| rename.old != kind),
+                "{kind}"
+            );
+            let old = RENAMED_KINDS
+                .iter()
+                .find(|rename| rename.new == kind)
+                .map_or(kind.as_str(), |rename| rename.old)
+                .to_owned();
+            kinds.insert(old, row);
+        }
+    }
+    if let Some(Value::Array(about)) = object.get_mut("about") {
+        let causes = about.iter().position(|line| {
+            line.as_str()
+                .is_some_and(|text| text.starts_with("causes gives"))
+        });
+        let Some(at) = causes else {
+            unreachable!("the table says what each cause is");
+        };
+        let now = about[at].as_str().unwrap_or_default().to_owned();
+        assert!(
+            now.contains("daniel, only with message, Daniel's word"),
+            "{now}"
+        );
+        about[at] = Value::from(now.replace("only with message", "only with discord_message"));
+    }
     if let Some(Value::Array(about)) = object.get_mut("about") {
         let before = about.len();
         about.retain(|line| line.as_str() != Some(TEAM_ABOUT));
@@ -526,7 +558,10 @@ fn the_tables_causes_name_park_kinds_and_team_time_classes_and_the_contract_type
 fn a_feature_task_plans_builds_is_in_review_and_awaits_merge_once_every_open_prs_head_passed() {
     let mut ledger = Ledger::new();
     assert_eq!(ledger.status_phase(), "unknown planning");
-    ledger.on("thread", json!({"discord_thread": "1563"}));
+    ledger.on(
+        "conversation",
+        json!({"conversation": {"door": "discord", "id": "1563"}}),
+    );
     assert_eq!(ledger.status_phase(), "legacy planning");
     ledger.opened("feature");
     assert_eq!(ledger.status_phase(), "open planning");
@@ -772,7 +807,10 @@ fn after_a_merge_a_builder_launch_or_a_ticket_done_builds_again_and_a_pr_is_in_r
 fn t278_a1_a_part_merged_then_a_builders_ticket_reads_building() {
     let mut ledger = Ledger::new();
     ledger.opened("feature");
-    ledger.on("thread", json!({"discord_thread": "1"}));
+    ledger.on(
+        "conversation",
+        json!({"conversation": {"door": "discord", "id": "1"}}),
+    );
     ledger.on("plan-approved", json!({"by": "coordinator"}));
     ledger.on(
         "pr",
@@ -868,7 +906,7 @@ fn the_fold_keeps_each_standing_park_with_its_id_the_asks_no_event_settles_and_t
     );
     ledger.on(
         "merge-approved",
-        json!({"url": "https://github.com/owner/proj/pull/5", "head": "1111111", "discord_message": "1"}),
+        json!({"url": "https://github.com/owner/proj/pull/5", "head": "1111111", "message": {"door": "discord", "id": "1"}}),
     );
     assert_eq!(ledger.json()["asks"], json!([]));
     assert_eq!(ledger.park_ids(), strings(&["paused-1"]));
@@ -898,7 +936,7 @@ fn a_merge_approved_leaves_a_script_ask_naming_its_pr_which_only_an_answered_set
     );
     ledger.on(
         "merge-approved",
-        json!({"url": "https://github.com/owner/proj/pull/5", "head": "1111111", "discord_message": "1"}),
+        json!({"url": "https://github.com/owner/proj/pull/5", "head": "1111111", "message": {"door": "discord", "id": "1"}}),
     );
     assert_eq!(
         pick(&ledger.json()["asks"], &["id", "script"]),
@@ -961,7 +999,7 @@ fn a_merge_approved_ends_an_old_wait_on_daniel_and_no_other_park() {
     ledger.on("held", json!({"reason": "on hold by Daniel"}));
     ledger.on(
         "merge-approved",
-        json!({"url": "https://github.com/owner/proj/pull/5", "head": "1111111", "discord_message": "1"}),
+        json!({"url": "https://github.com/owner/proj/pull/5", "head": "1111111", "message": {"door": "discord", "id": "1"}}),
     );
     assert_eq!(
         ledger.park_ids(),
@@ -973,7 +1011,7 @@ fn a_merge_approved_ends_an_old_wait_on_daniel_and_no_other_park() {
     );
     ledger.on(
         "merge-approved",
-        json!({"url": "https://github.com/owner/proj/pull/5", "head": "1111111", "discord_message": "2"}),
+        json!({"url": "https://github.com/owner/proj/pull/5", "head": "1111111", "message": {"door": "discord", "id": "2"}}),
     );
     assert_eq!(
         ledger.parks(&["id", "typed"]),
@@ -1146,7 +1184,7 @@ fn a_closed_task_takes_no_event_but_a_team_wide_word_and_a_closed_retros_own_ret
         ledger
             .problems(
                 "merge-standing",
-                json!({"project": "proj", "discord_message": "1", "discord_channel": "2"})
+                json!({"project": "proj", "message": {"door": "discord", "id": "1"}, "channel": {"door": "discord", "id": "2"}})
             )
             .is_empty()
     );
@@ -1154,7 +1192,7 @@ fn a_closed_task_takes_no_event_but_a_team_wide_word_and_a_closed_retros_own_ret
         ledger
             .problems(
                 "merge-default-withdrawn",
-                json!({"scope": "all", "discord_message": "1", "discord_channel": "2"})
+                json!({"scope": "all", "message": {"door": "discord", "id": "1"}, "channel": {"door": "discord", "id": "2"}})
             )
             .is_empty()
     );
@@ -1162,14 +1200,17 @@ fn a_closed_task_takes_no_event_but_a_team_wide_word_and_a_closed_retros_own_ret
         ledger
             .problems(
                 "merge-default-restored",
-                json!({"scope": "proj", "discord_message": "1", "discord_channel": "2"})
+                json!({"scope": "proj", "message": {"door": "discord", "id": "1"}, "channel": {"door": "discord", "id": "2"}})
             )
             .is_empty()
     );
     for kind in ["retro-schedule", "architecture-schedule"] {
         assert!(
             ledger
-                .problems(kind, json!({"every_hours": 168, "discord_message": "1"}))
+                .problems(
+                    kind,
+                    json!({"every_hours": 168, "message": {"door": "discord", "id": "1"}})
+                )
                 .is_empty(),
             "{kind}"
         );
@@ -1192,10 +1233,16 @@ fn a_new_task_takes_a_thread_and_then_its_opened_and_an_opened_task_no_second_op
     let mut ledger = Ledger::new();
     assert!(
         ledger
-            .problems("thread", json!({"discord_thread": "1563"}))
+            .problems(
+                "conversation",
+                json!({"conversation": {"door": "discord", "id": "1563"}})
+            )
             .is_empty()
     );
-    ledger.on("thread", json!({"discord_thread": "1563"}));
+    ledger.on(
+        "conversation",
+        json!({"conversation": {"door": "discord", "id": "1563"}}),
+    );
     assert!(
         ledger
             .problems("opened", json!({"path": "feature"}))
@@ -1208,7 +1255,10 @@ fn a_new_task_takes_a_thread_and_then_its_opened_and_an_opened_task_no_second_op
     );
     assert!(
         ledger
-            .problems("thread", json!({"discord_thread": "1564"}))
+            .problems(
+                "conversation",
+                json!({"conversation": {"door": "discord", "id": "1564"}})
+            )
             .is_empty()
     );
 }
@@ -1221,21 +1271,21 @@ fn an_event_of_a_task_not_opened_is_refused_naming_what_its_status_takes() {
             &none,
             &json!({"ts": "2026-11-01T00:00:00Z", "task": "T99", "event": "review", "verdict": "pass", "head": "a1b2c3d"})
         ),
-        ["T99 is not opened (no opened event), and it takes only thread and opened before its opened, not review"]
+        ["T99 is not opened (no opened event), and it takes only conversation and opened before its opened, not review"]
     );
     let mut ledger = Ledger::new();
     ledger.on("launch", json!({"role": "builder", "session": "b1"}));
     assert_eq!(
         ledger.problems("review", json!({"verdict": "pass", "head": "a1b2c3d"})),
         [
-            "T1 is not opened (no opened event), and it takes only thread, opened and closed before its opened, not review"
+            "T1 is not opened (no opened event), and it takes only conversation, opened and closed before its opened, not review"
         ]
     );
     assert!(ledger.problems("closed", json!({})).is_empty());
     assert_eq!(
-        ledger.problems("image-posted", json!({})),
+        ledger.problems("attachment-posted", json!({})),
         [
-            "T1 is not opened (no opened event), and it takes only thread, opened and closed before its opened, not image-posted"
+            "T1 is not opened (no opened event), and it takes only conversation, opened and closed before its opened, not attachment-posted"
         ]
     );
 }
@@ -1348,7 +1398,7 @@ fn a_park_with_no_cause_breaks_the_table_naming_its_kinds_causes_and_a_typed_one
 #[test]
 fn check_lifecycle_replays_raw_lines_in_one_pass_each_tasks_event_against_the_state_before_it() {
     let ledger = concat!(
-        r#"{"ts":"2026-11-01T00:00:00Z","task":"T2","event":"thread","discord_thread":"1"}"#,
+        r#"{"ts":"2026-11-01T00:00:00Z","task":"T2","event":"conversation","conversation":{"door":"discord","id":"1"}}"#,
         "\n",
         r#"{"ts":"2026-11-01T00:01:00Z","task":"T2","event":"opened","path":"small"}"#,
         "\nnot JSON\n\n",
@@ -1365,7 +1415,7 @@ fn check_lifecycle_replays_raw_lines_in_one_pass_each_tasks_event_against_the_st
     assert_eq!(
         serde_json::to_value(&report).unwrap_or_default(),
         parse(
-            r#"{"total":8,"from":"2026-11-15T11:58:29Z","bad":[{"line":5,"task":"T3","event":"asked","ts":"2026-11-01T00:02:00Z","problems":["T3 is not opened (no opened event), and it takes only thread and opened before its opened, not asked"]},{"line":8,"task":"T2","event":"answered","ts":"2026-11-01T00:05:00Z","problems":["T2 is closed, and a closed task takes no answered"]}]}"#
+            r#"{"total":8,"from":"2026-11-15T11:58:29Z","bad":[{"line":5,"task":"T3","event":"asked","ts":"2026-11-01T00:02:00Z","problems":["T3 is not opened (no opened event), and it takes only conversation and opened before its opened, not asked"]},{"line":8,"task":"T2","event":"answered","ts":"2026-11-01T00:05:00Z","problems":["T2 is closed, and a closed task takes no answered"]}]}"#
         )
     );
     let unset = TABLE.check_lifecycle(ledger, None);
@@ -1402,7 +1452,7 @@ fn the_team_tasks_lines_are_no_tasks_and_the_table_neither_checks_nor_folds_them
     assert_eq!(
         TABLE.problems(&LifecycleState::default(), &as_task),
         [
-            "T9 is not opened (no opened event), and it takes only thread and opened before its opened, not ledger-accepted"
+            "T9 is not opened (no opened event), and it takes only conversation and opened before its opened, not ledger-accepted"
         ]
     );
     let ledger = concat!(
@@ -1416,7 +1466,7 @@ fn the_team_tasks_lines_are_no_tasks_and_the_table_neither_checks_nor_folds_them
     assert_eq!(
         serde_json::to_value(TABLE.check_lifecycle(ledger, None)).unwrap_or_default(),
         parse(
-            r#"{"total":3,"from":null,"bad":[{"line":3,"task":"T2","event":"asked","ts":"2026-11-01T00:02:00Z","problems":["T2 is not opened (no opened event), and it takes only thread and opened before its opened, not asked"]}]}"#
+            r#"{"total":3,"from":null,"bad":[{"line":3,"task":"T2","event":"asked","ts":"2026-11-01T00:02:00Z","problems":["T2 is not opened (no opened event), and it takes only conversation and opened before its opened, not asked"]}]}"#
         )
     );
 }
@@ -1425,7 +1475,7 @@ const CASES: &[&str] = &[
     "launch of its role",
     "launch of another role",
     "resumed id= of it",
-    "resumed id= of it with discord_message",
+    "resumed id= of it with message",
     "resumed id= of another park",
     "resumed all=true",
     "resumed brief= alone",
@@ -1439,8 +1489,8 @@ fn closing_event(case: &str, kind: &str) -> Value {
         "launch of its role" => json!({"event": "launch", "role": "builder", "session": "b9"}),
         "launch of another role" => json!({"event": "launch", "role": "reviewer", "session": "r9"}),
         "resumed id= of it" => json!({"event": "resumed", "id": id}),
-        "resumed id= of it with discord_message" => {
-            json!({"event": "resumed", "id": id, "discord_message": "1"})
+        "resumed id= of it with message" => {
+            json!({"event": "resumed", "id": id, "message": {"door": "discord", "id": "1"}})
         }
         "resumed id= of another park" => json!({"event": "resumed", "id": "paused-9"}),
         "resumed all=true" => json!({"event": "resumed", "all": true}),
@@ -1457,7 +1507,7 @@ fn row_ends(row: &CauseRow, case: &str) -> bool {
         "launch of its role" => matches!(row.launch, LaunchRule::Any | LaunchRule::Role),
         "launch of another role" => row.launch == LaunchRule::Any,
         "resumed id= of it" => row.resume == ResumeRule::Id,
-        "resumed id= of it with discord_message" => {
+        "resumed id= of it with message" => {
             matches!(row.resume, ResumeRule::Id | ResumeRule::Daniel)
         }
         "resumed all=true" => row.all,
@@ -1480,7 +1530,7 @@ fn typed_park(row: &CauseRow) -> Value {
             map.insert("on".to_owned(), json!("Daniel"));
         }
         if kind == "held" {
-            map.insert("discord_message".to_owned(), json!("1"));
+            map.insert("message".to_owned(), json!({"door": "discord", "id": "1"}));
         }
         if row.cause == Cause::Ask {
             map.insert("ask".to_owned(), json!("a1"));
@@ -1537,7 +1587,7 @@ fn t278_a2_a_resumed_id_of_a_workers_block_leaves_daniels_held_standing() {
     ledger.on("plan-approved", json!({"by": "Daniel"}));
     ledger.on(
         "held",
-        json!({"reason": "Daniel: hold until I say", "cause": "daniel-hold", "discord_message": "1"}),
+        json!({"reason": "Daniel: hold until I say", "cause": "daniel-hold", "message": {"door": "discord", "id": "1"}}),
     );
     ledger.on(
         "blocked",
@@ -1553,7 +1603,10 @@ fn t278_a2_a_resumed_id_of_a_workers_block_leaves_daniels_held_standing() {
         (ledger.phase(), ledger.park_ids()),
         ("held".to_owned(), strings(&["held-1"]))
     );
-    ledger.on("resumed", json!({"id": "held-1", "discord_message": "2"}));
+    ledger.on(
+        "resumed",
+        json!({"id": "held-1", "message": {"door": "discord", "id": "2"}}),
+    );
     assert_eq!(
         (ledger.phase(), ledger.park_ids()),
         ("building".to_owned(), Vec::new())
@@ -1725,24 +1778,25 @@ fn a_second_held_while_daniels_hold_stands_and_a_resumed_id_the_fold_would_not_e
     );
     ledger.on(
         "held",
-        json!({"reason": "Daniel: hold", "cause": "daniel-hold", "discord_message": "1"}),
+        json!({"reason": "Daniel: hold", "cause": "daniel-hold", "message": {"door": "discord", "id": "1"}}),
     );
     assert_eq!(
         ledger.problems(
             "held",
-            json!({"reason": "again", "cause": "daniel-hold", "discord_message": "2"})
+            json!({"reason": "again", "cause": "daniel-hold", "message": {"door": "discord", "id": "2"}})
         ),
         ["T1 is on Daniel's hold already: held-1 since 2026-11-01T00:03:00Z"]
     );
     assert_eq!(
         ledger.problems("resumed", json!({"id": "held-1"})),
-        [
-            "held-1 is Daniel's hold, which only a resumed with discord_message, Daniel's word, lifts"
-        ]
+        ["held-1 is Daniel's hold, which only a resumed with message, Daniel's word, lifts"]
     );
     assert!(
         ledger
-            .problems("resumed", json!({"id": "held-1", "discord_message": "3"}))
+            .problems(
+                "resumed",
+                json!({"id": "held-1", "message": {"door": "discord", "id": "3"}})
+            )
             .is_empty()
     );
     assert!(ledger.problems("resumed", json!({"all": true})).is_empty());
@@ -1750,7 +1804,10 @@ fn a_second_held_while_daniels_hold_stands_and_a_resumed_id_the_fold_would_not_e
         "answered",
         json!({"id": "door-data", "answer": "the old data"}),
     );
-    ledger.on("resumed", json!({"id": "held-1", "discord_message": "3"}));
+    ledger.on(
+        "resumed",
+        json!({"id": "held-1", "message": {"door": "discord", "id": "3"}}),
+    );
     assert_eq!(
         ledger.problems("resumed", json!({"id": "held-1"})),
         ["T1 has no standing park held-1; its standing parks: none"]
@@ -1761,7 +1818,10 @@ fn a_second_held_while_daniels_hold_stands_and_a_resumed_id_the_fold_would_not_e
 fn launch_refusal_refuses_a_closed_or_unopened_task_daniels_hold_an_open_ask_and_a_feature_tasks_build_before_its_plan()
  {
     let mut ledger = Ledger::new();
-    ledger.on("thread", json!({"discord_thread": "1"}));
+    ledger.on(
+        "conversation",
+        json!({"conversation": {"door": "discord", "id": "1"}}),
+    );
     let not_open = ["T1 is not open: the ledger has no opened event for it"];
     assert_eq!(ledger.refusal("builder", &[]), not_open);
     assert_eq!(ledger.refusal("ops", &[]), not_open);
@@ -1786,7 +1846,7 @@ fn launch_refusal_refuses_a_closed_or_unopened_task_daniels_hold_an_open_ask_and
     assert!(ledger.refusal("builder", &[]).is_empty());
     ledger.on(
         "held",
-        json!({"reason": "Daniel: not before the release", "cause": "daniel-hold", "discord_message": "1"}),
+        json!({"reason": "Daniel: not before the release", "cause": "daniel-hold", "message": {"door": "discord", "id": "1"}}),
     );
     assert_eq!(
         ledger.refusal("builder", &[]),
@@ -1796,7 +1856,10 @@ fn launch_refusal_refuses_a_closed_or_unopened_task_daniels_hold_an_open_ask_and
     );
     assert_eq!(ledger.refusal("", &[]), ledger.refusal("reviewer", &[]));
     assert!(ledger.refusal("ops", &[]).is_empty());
-    ledger.on("resumed", json!({"id": "held-1", "discord_message": "2"}));
+    ledger.on(
+        "resumed",
+        json!({"id": "held-1", "message": {"door": "discord", "id": "2"}}),
+    );
     ledger.on(
         "asked",
         json!({"id": "door-data", "text": "Which door data?"}),
@@ -1841,7 +1904,10 @@ fn a_withdrawn_plan_approval_refuses_a_builder_and_a_reviewer_on_every_path_and_
         json!({"pr": 5, "merge": "fedcba9", "head": "1111111", "by": "Daniel",
             "url": "https://github.com/owner/proj/pull/5", "phases_left": [2]}),
     );
-    ledger.on("plan-approval-withdrawn", json!({"discord_message": "9"}));
+    ledger.on(
+        "plan-approval-withdrawn",
+        json!({"message": {"door": "discord", "id": "9"}}),
+    );
     assert_eq!(ledger.phase(), "merged-part");
     assert_eq!(ledger.state().approval, Some(Approval::Withdrawn));
     assert_eq!(ledger.refusal("builder", &[]), withdrawn("5:00", "builder"));
@@ -1860,7 +1926,10 @@ fn a_withdrawn_plan_approval_refuses_a_builder_and_a_reviewer_on_every_path_and_
     ledger.on("plan-approved", json!({"by": "Daniel"}));
     ledger.builder_launch("b1");
     ledger.on("ticket-done", json!({"ticket": "01"}));
-    ledger.on("plan-approval-withdrawn", json!({"discord_message": "9"}));
+    ledger.on(
+        "plan-approval-withdrawn",
+        json!({"message": {"door": "discord", "id": "9"}}),
+    );
     assert_eq!(ledger.phase(), "planning");
     assert_eq!(ledger.refusal("builder", &[]), withdrawn("4:00", "builder"));
     let mut ledger = Ledger::new();
@@ -1871,7 +1940,10 @@ fn a_withdrawn_plan_approval_refuses_a_builder_and_a_reviewer_on_every_path_and_
         "done",
         json!({"role": "builder", "session": "b1", "report": "05"}),
     );
-    ledger.on("plan-approval-withdrawn", json!({"discord_message": "9"}));
+    ledger.on(
+        "plan-approval-withdrawn",
+        json!({"message": {"door": "discord", "id": "9"}}),
+    );
     assert_eq!(ledger.refusal("builder", &[]), withdrawn("4:00", "builder"));
     assert_eq!(
         ledger.refusal("reviewer", &[]),
@@ -2289,7 +2361,7 @@ fn a_moved_repos_pr_is_one_pr_under_either_owner() {
 
 const KINDS: &[&str] = &[
     "opened",
-    "thread",
+    "conversation",
     "closed",
     "plan-approved",
     "plan-approval-withdrawn",
@@ -2319,7 +2391,7 @@ const KINDS: &[&str] = &[
     "worktree-returned",
     "retro-change",
     "merge-standing",
-    "image-posted",
+    "attachment-posted",
 ];
 
 const ODD: &[&str] = &[
@@ -2466,7 +2538,7 @@ fn generated_event(kind_index: usize, bytes: &[u8; 16], n: usize) -> Value {
         &["1111111", "2222222"],
         bytes[1] / 7,
     );
-    put("discord_message", bytes[2] / 7, &["1", "2"], bytes[3] / 7);
+    put("message", bytes[2] / 7, &["1", "2"], bytes[3] / 7);
     put("retro", bytes[4] / 7, &["T1", "T2"], bytes[5] / 7);
     put(
         "report",
@@ -2578,7 +2650,7 @@ proptest! {
         cause in 0..Cause::ALL.len(),
         case in 0..CASES.len(),
         noise in prop::collection::vec(
-            prop::sample::select(vec!["thread", "plan-approved", "pr", "review", "queued", "image-posted", "stowing"]),
+            prop::sample::select(vec!["conversation", "plan-approved", "pr", "review", "queued", "attachment-posted", "stowing"]),
             0..6,
         ),
     ) {
@@ -2619,7 +2691,7 @@ fn a_default_row_of_the_tests_own_names_the_kinds_its_status_takes() {
         Vec::<String>::new()
     );
     let mut fresh = Ledger::new();
-    fresh.on("thread", json!({}));
+    fresh.on("conversation", json!({}));
     let mut unknown = LifecycleState::new();
     unknown.status = Status::Unknown;
     assert_eq!(
@@ -2628,7 +2700,7 @@ fn a_default_row_of_the_tests_own_names_the_kinds_its_status_takes() {
             &json!({"ts": "2026-11-01T00:00:00Z", "task": "T5", "event": "review"})
         ),
         [
-            "T5 is not opened (no opened event), and it takes only thread and opened before its opened, not review"
+            "T5 is not opened (no opened event), and it takes only conversation and opened before its opened, not review"
         ]
     );
 }
@@ -2662,7 +2734,7 @@ fn a_stowed_keeps_daniels_hold_an_outside_wait_and_its_roles_launches_marked_sto
     ledger.builder_launch("b1");
     ledger.on(
         "held",
-        json!({"reason": "Daniel: hold", "cause": "daniel-hold", "discord_message": "1"}),
+        json!({"reason": "Daniel: hold", "cause": "daniel-hold", "message": {"door": "discord", "id": "1"}}),
     );
     ledger.on(
         "waiting",
@@ -2681,7 +2753,10 @@ fn a_stowed_keeps_daniels_hold_an_outside_wait_and_its_roles_launches_marked_sto
         pick(&ledger.json()["running"], &["session", "stowed"]),
         parse(r#"[["b1",true]]"#)
     );
-    ledger.on("resumed", json!({"id": "held-1", "discord_message": "2"}));
+    ledger.on(
+        "resumed",
+        json!({"id": "held-1", "message": {"door": "discord", "id": "2"}}),
+    );
     assert_eq!(ledger.park_ids(), strings(&["waiting-1"]));
 }
 

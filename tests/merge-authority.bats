@@ -113,7 +113,7 @@ readers() {
   event T14 answered '{id: "plan-T14", answer: "yes", discord_message: "1562661774950400000"}'
   launches
   readers true '[]' default
-  assert_equal "$(merged_events | jq -r .discord_message)" 1562661774950400000
+  assert_equal "$(merged_events | jq -r .message.id)" 1562661774950400000
 }
 
 @test "a legacy approval, logged before T276 with no plan, is the coordinator's and holds for a product project" {

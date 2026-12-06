@@ -122,11 +122,11 @@ thread_posts() {
   assert_equal "$output" "T1 topic open in <#1563000000000000001>: session 4f2a9c1e"
   assert_equal "$stderr" ""
 
-  assert_equal "$(events opened | jq -c '{task, project, path, type, title, branch, discord_message, discord_channel}')" \
+  assert_equal "$(events opened | jq -c '{task, project, path, type, title, branch, message, channel}')" \
     "$(jq -cn --arg m "$daniel" --arg c "$ASKED_IN" '{task: "T1", project: "proj", path: "topic", type: "research",
-      title: "The release checklist", branch: "research/T1-release-checklist", discord_message: $m, discord_channel: $c}')"
-  assert_equal "$(events thread)" ""
-  assert_equal "$(events interview-thread | jq -r .discord_thread)" "1563000000000000001"
+      title: "The release checklist", branch: "research/T1-release-checklist", message: {door: "discord", id: $m}, channel: {door: "discord", id: $c}}')"
+  assert_equal "$(events conversation)" ""
+  assert_equal "$(events interview-conversation | jq -r .conversation.id)" "1563000000000000001"
   assert_equal "$(thread_posts)" "https://discord.com/api/v10/channels/$TOPICS/threads"
   assert_equal "$(stub_calls curl | jq -r 'select(any(.[]; . == "POST")) | index("-d") as $i | .[$i + 1] | fromjson | .name')" \
     "T1 · proj · The release checklist"
@@ -281,7 +281,7 @@ Daniel wants to design the release checklist: what it checks, when it runs, wher
   # Its opened is logged, so the rerun takes it as opened and reads no word again: no hour to say.
   [[ $stderr != *"has no opened yet"* ]]
   assert_equal "$(events opened | wc -l)" "1"
-  assert_equal "$(events interview-thread)" ""
+  assert_equal "$(events interview-conversation)" ""
   [[ ! -e $TEAM_HOME/tasks/T1/plan.md ]]
 
   mv -f "$real_thread" "$CODE_CHECKOUT/bin/team-thread"
@@ -296,7 +296,7 @@ Daniel wants to design the release checklist: what it checks, when it runs, wher
   assert_equal "$output" "T1 topic open in <#1563000000000000001>: session 4f2a9c1e"
   assert_equal "$(cat "$TEAM_HOME/tasks/T1/plan.md")" "$(cat "$BATS_TEST_TMPDIR/plan.before")"
   assert_equal "$(ls "$TEAM_HOME/tasks")" "T1"
-  assert_equal "$(events opened | wc -l) $(events interview-thread | wc -l) $(events launch | wc -l)" "1 1 1"
+  assert_equal "$(events opened | wc -l) $(events interview-conversation | wc -l) $(events launch | wc -l)" "1 1 1"
   assert_equal "$(thread_posts | wc -l)" "1"
   assert_equal "$(stub_calls claude | jq -c 'select(.[0] == "--bg")' | wc -l)" "1"
   run_bin -0 team-log --check
@@ -323,7 +323,7 @@ Daniel wants to design the release checklist: what it checks, when it runs, wher
   AGENT_TEAM_ROLE=assistant run_bin -0 --separate-stderr team-topic open --task T1 --daniel "$new" --channel "$ASKED_IN" \
     --about "$about" --project proj release-checklist "The release checklist"
   assert_equal "$output" "T1 topic open in <#1563000000000000001>: session 4f2a9c1e"
-  assert_equal "$(events opened | jq -r .discord_message)" "$new"
+  assert_equal "$(events opened | jq -r .message.id)" "$new"
   assert_equal "$(events launch | wc -l)" "1"
 }
 
@@ -393,7 +393,7 @@ SH
     --about "$about" --project proj release-checklist "The release checklist"
   assert_equal "$output" ""
   assert_equal "$(grep '^team-topic:' <<<"$stderr")" "team-topic: T1 is open with no session yet: no room (team-capacity: no room for session:topic at level minor: 2.0 GiB free of the 6.0 GiB budget); run team-topic open --task T1 --daniel $daniel --channel $ASKED_IN --about $about --project proj release-checklist The\\ release\\ checklist again once there is"
-  assert_equal "$(events opened | jq -r .task) $(events interview-thread | jq -r .task) $(events launch | wc -l)" "T1 T1 0"
+  assert_equal "$(events opened | jq -r .task) $(events interview-conversation | jq -r .task) $(events launch | wc -l)" "T1 T1 0"
   [[ -e $TEAM_HOME/tasks/T1/plan.md && -e $TEAM_HOME/tasks/T1/brief.md ]]
   run_bin -0 team-log --check
 

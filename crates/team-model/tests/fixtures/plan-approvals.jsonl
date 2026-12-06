@@ -1,60 +1,60 @@
-{"name":"generated-000","approval":{"state":"withdrawn","by":null,"ask":null,"discord_message":"9","plan":null,"scope":null,"parallel":null,"ts":"2026-11-12T12:00:00Z","legacy":false}}
-{"name":"generated-001","approval":{"state":"withdrawn","by":null,"ask":null,"discord_message":"9","plan":null,"scope":null,"parallel":null,"ts":"2026-11-12T12:04:00Z","legacy":false}}
-{"name":"generated-002","approval":{"state":"approved","by":"coordinator","ask":null,"discord_message":"77","plan":null,"scope":null,"parallel":null,"ts":"2026-11-12T11:59:00Z","legacy":true}}
-{"name":"generated-003","approval":{"state":"withdrawn","by":null,"ask":null,"discord_message":"9","plan":null,"scope":null,"parallel":null,"ts":"2026-11-12T11:59:00Z","legacy":false}}
+{"name":"generated-000","approval":{"state":"withdrawn","by":null,"ask":null,"message":{"door":"discord","id":"9"},"plan":null,"scope":null,"parallel":null,"ts":"2026-11-12T12:00:00Z","legacy":false}}
+{"name":"generated-001","approval":{"state":"withdrawn","by":null,"ask":null,"message":{"door":"discord","id":"9"},"plan":null,"scope":null,"parallel":null,"ts":"2026-11-12T12:04:00Z","legacy":false}}
+{"name":"generated-002","approval":{"state":"approved","by":"coordinator","ask":null,"message":{"door":"discord","id":"77"},"plan":null,"scope":null,"parallel":null,"ts":"2026-11-12T11:59:00Z","legacy":true}}
+{"name":"generated-003","approval":{"state":"withdrawn","by":null,"ask":null,"message":{"door":"discord","id":"9"},"plan":null,"scope":null,"parallel":null,"ts":"2026-11-12T11:59:00Z","legacy":false}}
 {"name":"generated-004","approval":null}
 {"name":"generated-005","approval":null}
-{"name":"generated-006","approval":{"state":"approved","by":"coordinator","ask":null,"discord_message":null,"plan":{"plan.md":"aa11"},"scope":null,"parallel":null,"ts":"2026-11-12T11:57:00Z","legacy":false}}
+{"name":"generated-006","approval":{"state":"approved","by":"coordinator","ask":null,"message":null,"plan":{"plan.md":"aa11"},"scope":null,"parallel":null,"ts":"2026-11-12T11:57:00Z","legacy":false}}
 {"name":"generated-007","approval":null}
 {"name":"generated-008","approval":null}
-{"name":"generated-009","approval":{"state":"approved","by":"coordinator","ask":null,"discord_message":"77","plan":null,"scope":null,"parallel":null,"ts":"2026-11-12T12:06:00Z","legacy":true}}
+{"name":"generated-009","approval":{"state":"approved","by":"coordinator","ask":null,"message":{"door":"discord","id":"77"},"plan":null,"scope":null,"parallel":null,"ts":"2026-11-12T12:06:00Z","legacy":true}}
 {"name":"generated-010","approval":null}
-{"name":"generated-011","approval":{"state":"withdrawn","by":null,"ask":null,"discord_message":"9","plan":null,"scope":null,"parallel":null,"ts":"2026-11-01T00:09:00Z","legacy":false}}
-{"name":"generated-012","approval":{"state":"approved","by":"coordinator","ask":null,"discord_message":null,"plan":null,"scope":"phase 1","parallel":null,"ts":"2026-11-12T12:04:00Z","legacy":true}}
-{"name":"generated-013","approval":{"state":"withdrawn","by":null,"ask":null,"discord_message":"9","plan":null,"scope":null,"parallel":null,"ts":"2026-11-01T00:15:00Z","legacy":false}}
-{"name":"generated-014","approval":{"state":"withdrawn","by":null,"ask":null,"discord_message":"9","plan":null,"scope":null,"parallel":null,"ts":"2026-11-01T00:10:00Z","legacy":false}}
+{"name":"generated-011","approval":{"state":"withdrawn","by":null,"ask":null,"message":{"door":"discord","id":"9"},"plan":null,"scope":null,"parallel":null,"ts":"2026-11-01T00:09:00Z","legacy":false}}
+{"name":"generated-012","approval":{"state":"approved","by":"coordinator","ask":null,"message":null,"plan":null,"scope":"phase 1","parallel":null,"ts":"2026-11-12T12:04:00Z","legacy":true}}
+{"name":"generated-013","approval":{"state":"withdrawn","by":null,"ask":null,"message":{"door":"discord","id":"9"},"plan":null,"scope":null,"parallel":null,"ts":"2026-11-01T00:15:00Z","legacy":false}}
+{"name":"generated-014","approval":{"state":"withdrawn","by":null,"ask":null,"message":{"door":"discord","id":"9"},"plan":null,"scope":null,"parallel":null,"ts":"2026-11-01T00:10:00Z","legacy":false}}
 {"name":"generated-015","approval":null}
 {"name":"generated-016","approval":null}
 {"name":"generated-017","approval":null}
 {"name":"generated-018","approval":null}
-{"name":"generated-019","approval":{"state":"approved","by":"Daniel","ask":null,"discord_message":null,"plan":{},"scope":"phase 1","parallel":null,"ts":"2026-11-12T12:05:00Z","legacy":false}}
-{"name":"generated-020","approval":{"state":"withdrawn","by":null,"ask":null,"discord_message":"9","plan":null,"scope":null,"parallel":null,"ts":"2026-11-01T00:14:00Z","legacy":false}}
-{"name":"generated-021","approval":{"state":"approved","by":"coordinator","ask":null,"discord_message":null,"plan":{},"scope":"phase 1","parallel":null,"ts":"2026-11-01T00:13:00Z","legacy":false}}
+{"name":"generated-019","approval":{"state":"approved","by":"Daniel","ask":null,"message":null,"plan":{},"scope":"phase 1","parallel":null,"ts":"2026-11-12T12:05:00Z","legacy":false}}
+{"name":"generated-020","approval":{"state":"withdrawn","by":null,"ask":null,"message":{"door":"discord","id":"9"},"plan":null,"scope":null,"parallel":null,"ts":"2026-11-01T00:14:00Z","legacy":false}}
+{"name":"generated-021","approval":{"state":"approved","by":"coordinator","ask":null,"message":null,"plan":{},"scope":"phase 1","parallel":null,"ts":"2026-11-01T00:13:00Z","legacy":false}}
 {"name":"generated-022","approval":null}
-{"name":"generated-023","approval":{"state":"withdrawn","by":null,"ask":null,"discord_message":"9","plan":null,"scope":null,"parallel":null,"ts":"2026-11-01T00:12:00Z","legacy":false}}
-{"name":"generated-024","approval":{"state":"approved","by":"coordinator","ask":null,"discord_message":"77","plan":null,"scope":"phase 1","parallel":null,"ts":"2026-11-12T12:17:00Z","legacy":true}}
+{"name":"generated-023","approval":{"state":"withdrawn","by":null,"ask":null,"message":{"door":"discord","id":"9"},"plan":null,"scope":null,"parallel":null,"ts":"2026-11-01T00:12:00Z","legacy":false}}
+{"name":"generated-024","approval":{"state":"approved","by":"coordinator","ask":null,"message":{"door":"discord","id":"77"},"plan":null,"scope":"phase 1","parallel":null,"ts":"2026-11-12T12:17:00Z","legacy":true}}
 {"name":"generated-025","approval":null}
-{"name":"generated-026","approval":{"state":"withdrawn","by":null,"ask":null,"discord_message":"9","plan":null,"scope":null,"parallel":null,"ts":"2026-11-12T12:16:00Z","legacy":false}}
+{"name":"generated-026","approval":{"state":"withdrawn","by":null,"ask":null,"message":{"door":"discord","id":"9"},"plan":null,"scope":null,"parallel":null,"ts":"2026-11-12T12:16:00Z","legacy":false}}
 {"name":"generated-027","approval":null}
-{"name":"generated-028","approval":{"state":"approved","by":"coordinator","ask":null,"discord_message":null,"plan":null,"scope":"phase 1","parallel":null,"ts":"2026-11-12T12:05:00Z","legacy":true}}
-{"name":"generated-029","approval":{"state":"approved","by":"coordinator","ask":null,"discord_message":"77","plan":{},"scope":null,"parallel":null,"ts":"2026-11-12T12:07:00Z","legacy":false}}
+{"name":"generated-028","approval":{"state":"approved","by":"coordinator","ask":null,"message":null,"plan":null,"scope":"phase 1","parallel":null,"ts":"2026-11-12T12:05:00Z","legacy":true}}
+{"name":"generated-029","approval":{"state":"approved","by":"coordinator","ask":null,"message":{"door":"discord","id":"77"},"plan":{},"scope":null,"parallel":null,"ts":"2026-11-12T12:07:00Z","legacy":false}}
 {"name":"generated-030","approval":null}
 {"name":"generated-031","approval":null}
-{"name":"generated-032","approval":{"state":"approved","by":"Daniel","ask":"a2","discord_message":"77","plan":{"plan.md":"aa11"},"scope":"phase 1","parallel":null,"ts":"2026-11-01T00:16:00Z","legacy":false}}
-{"name":"generated-033","approval":{"state":"approved","by":"coordinator","ask":null,"discord_message":"77","plan":null,"scope":null,"parallel":null,"ts":"2026-11-12T11:59:00Z","legacy":true}}
-{"name":"generated-034","approval":{"state":"approved","by":"coordinator","ask":null,"discord_message":null,"plan":null,"scope":"phase 1","parallel":null,"ts":"2026-11-01T00:10:00Z","legacy":true}}
-{"name":"generated-035","approval":{"state":"approved","by":"coordinator","ask":null,"discord_message":null,"plan":null,"scope":null,"parallel":null,"ts":"2026-11-12T12:07:00Z","legacy":true}}
-{"name":"generated-036","approval":{"state":"approved","by":"Daniel","ask":"door-data","discord_message":null,"plan":{"plan.md":"bb22","spec.md":"cc33"},"scope":null,"parallel":null,"ts":"2026-11-12T11:58:00Z","legacy":false}}
+{"name":"generated-032","approval":{"state":"approved","by":"Daniel","ask":"a2","message":{"door":"discord","id":"77"},"plan":{"plan.md":"aa11"},"scope":"phase 1","parallel":null,"ts":"2026-11-01T00:16:00Z","legacy":false}}
+{"name":"generated-033","approval":{"state":"approved","by":"coordinator","ask":null,"message":{"door":"discord","id":"77"},"plan":null,"scope":null,"parallel":null,"ts":"2026-11-12T11:59:00Z","legacy":true}}
+{"name":"generated-034","approval":{"state":"approved","by":"coordinator","ask":null,"message":null,"plan":null,"scope":"phase 1","parallel":null,"ts":"2026-11-01T00:10:00Z","legacy":true}}
+{"name":"generated-035","approval":{"state":"approved","by":"coordinator","ask":null,"message":null,"plan":null,"scope":null,"parallel":null,"ts":"2026-11-12T12:07:00Z","legacy":true}}
+{"name":"generated-036","approval":{"state":"approved","by":"Daniel","ask":"door-data","message":null,"plan":{"plan.md":"bb22","spec.md":"cc33"},"scope":null,"parallel":null,"ts":"2026-11-12T11:58:00Z","legacy":false}}
 {"name":"generated-037","approval":null}
-{"name":"generated-038","approval":{"state":"withdrawn","by":null,"ask":null,"discord_message":"9","plan":null,"scope":null,"parallel":null,"ts":"2026-11-01T00:05:00Z","legacy":false}}
+{"name":"generated-038","approval":{"state":"withdrawn","by":null,"ask":null,"message":{"door":"discord","id":"9"},"plan":null,"scope":null,"parallel":null,"ts":"2026-11-01T00:05:00Z","legacy":false}}
 {"name":"generated-039","approval":null}
-{"name":"generated-040","approval":{"state":"withdrawn","by":null,"ask":null,"discord_message":"9","plan":null,"scope":null,"parallel":null,"ts":"2026-11-01T00:01:00Z","legacy":false}}
-{"name":"generated-041","approval":{"state":"approved","by":"coordinator","ask":null,"discord_message":null,"plan":null,"scope":null,"parallel":"2","ts":"2026-11-12T12:01:00Z","legacy":true}}
-{"name":"generated-042","approval":{"state":"approved","by":"coordinator","ask":"a2","discord_message":null,"plan":null,"scope":null,"parallel":null,"ts":"2026-11-12T12:08:00Z","legacy":true}}
+{"name":"generated-040","approval":{"state":"withdrawn","by":null,"ask":null,"message":{"door":"discord","id":"9"},"plan":null,"scope":null,"parallel":null,"ts":"2026-11-01T00:01:00Z","legacy":false}}
+{"name":"generated-041","approval":{"state":"approved","by":"coordinator","ask":null,"message":null,"plan":null,"scope":null,"parallel":"2","ts":"2026-11-12T12:01:00Z","legacy":true}}
+{"name":"generated-042","approval":{"state":"approved","by":"coordinator","ask":"a2","message":null,"plan":null,"scope":null,"parallel":null,"ts":"2026-11-12T12:08:00Z","legacy":true}}
 {"name":"generated-043","approval":null}
 {"name":"generated-044","approval":null}
-{"name":"generated-045","approval":{"state":"approved","by":"Daniel","ask":null,"discord_message":"77","plan":{"plan.md":"aa11"},"scope":null,"parallel":null,"ts":"2026-11-01T00:14:00Z","legacy":false}}
+{"name":"generated-045","approval":{"state":"approved","by":"Daniel","ask":null,"message":{"door":"discord","id":"77"},"plan":{"plan.md":"aa11"},"scope":null,"parallel":null,"ts":"2026-11-01T00:14:00Z","legacy":false}}
 {"name":"generated-046","approval":null}
-{"name":"generated-047","approval":{"state":"withdrawn","by":null,"ask":null,"discord_message":"9","plan":null,"scope":null,"parallel":null,"ts":"2026-11-12T11:56:00Z","legacy":false}}
+{"name":"generated-047","approval":{"state":"withdrawn","by":null,"ask":null,"message":{"door":"discord","id":"9"},"plan":null,"scope":null,"parallel":null,"ts":"2026-11-12T11:56:00Z","legacy":false}}
 {"name":"generated-048","approval":null}
-{"name":"generated-049","approval":{"state":"withdrawn","by":null,"ask":null,"discord_message":"9","plan":null,"scope":null,"parallel":null,"ts":"2026-11-12T12:07:00Z","legacy":false}}
+{"name":"generated-049","approval":{"state":"withdrawn","by":null,"ask":null,"message":{"door":"discord","id":"9"},"plan":null,"scope":null,"parallel":null,"ts":"2026-11-12T12:07:00Z","legacy":false}}
 {"name":"generated-050","approval":null}
 {"name":"generated-051","approval":null}
-{"name":"generated-052","approval":{"state":"withdrawn","by":null,"ask":null,"discord_message":"9","plan":null,"scope":null,"parallel":null,"ts":"2026-11-01T00:07:00Z","legacy":false}}
+{"name":"generated-052","approval":{"state":"withdrawn","by":null,"ask":null,"message":{"door":"discord","id":"9"},"plan":null,"scope":null,"parallel":null,"ts":"2026-11-01T00:07:00Z","legacy":false}}
 {"name":"generated-053","approval":null}
 {"name":"generated-054","approval":null}
-{"name":"generated-055","approval":{"state":"withdrawn","by":null,"ask":null,"discord_message":"9","plan":null,"scope":null,"parallel":null,"ts":"2026-11-12T11:58:00Z","legacy":false}}
+{"name":"generated-055","approval":{"state":"withdrawn","by":null,"ask":null,"message":{"door":"discord","id":"9"},"plan":null,"scope":null,"parallel":null,"ts":"2026-11-12T11:58:00Z","legacy":false}}
 {"name":"generated-056","approval":null}
 {"name":"generated-057","approval":null}
-{"name":"generated-058","approval":{"state":"approved","by":"coordinator","ask":null,"discord_message":null,"plan":null,"scope":null,"parallel":"2","ts":"2026-11-12T11:59:00Z","legacy":true}}
-{"name":"generated-059","approval":{"state":"withdrawn","by":null,"ask":null,"discord_message":"9","plan":null,"scope":null,"parallel":null,"ts":"2026-11-12T12:13:00Z","legacy":false}}
+{"name":"generated-058","approval":{"state":"approved","by":"coordinator","ask":null,"message":null,"plan":null,"scope":null,"parallel":"2","ts":"2026-11-12T11:59:00Z","legacy":true}}
+{"name":"generated-059","approval":{"state":"withdrawn","by":null,"ask":null,"message":{"door":"discord","id":"9"},"plan":null,"scope":null,"parallel":null,"ts":"2026-11-12T12:13:00Z","legacy":false}}

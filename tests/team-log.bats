@@ -114,8 +114,8 @@ refuses_event() {
     cat <<'TABLE'
 opened team-open project path type title branch base base_sha worktree
 worktree-added team-open project branch base base_sha worktree
-thread team-thread discord_thread
-interview-thread team-thread discord_thread
+conversation team-thread conversation
+interview-conversation team-thread conversation
 launch team-worker role session worktree toolkits
 worktree-returned team-close project worktree
 closed team-close archive returned kept
@@ -135,7 +135,7 @@ answered team-log,team-answer id answer
 handoff team-assistant id kind from state
 ran team-run-approved id exit
 plan-approved team-log by
-plan-approval-withdrawn team-log discord_message
+plan-approval-withdrawn team-log message
 paused team-log,team-worker,teamd reason
 blocked team-log,teamd reason
 denied team-log,denial-log,content-scan,reply-scan,teamd role what why
@@ -147,17 +147,17 @@ review team-log verdict head
 gate-run team-log,teamd run head outcome
 ci team-log url head outcome
 ci-rerun team-log url head check run job
-merge-approved team-log url discord_message
-merge-preapproved team-log project ask discord_message scope
-merge-preapproval-withdrawn team-log project discord_message
-merge-standing team-log project discord_message discord_channel
-merge-standing-withdrawn team-log project discord_message discord_channel
-merge-default-withdrawn team-log scope discord_message discord_channel
-merge-default-restored team-log scope discord_message discord_channel
+merge-approved team-log url message
+merge-preapproved team-log project ask message scope
+merge-preapproval-withdrawn team-log project message
+merge-standing team-log project message channel
+merge-standing-withdrawn team-log project message channel
+merge-default-withdrawn team-log scope message channel
+merge-default-restored team-log scope message channel
 branch-renamed team-log,teamd project branch
 failed team-log,teamd reason
-retro-schedule team-log every_hours discord_message
-architecture-schedule team-log every_hours discord_message
+retro-schedule team-log every_hours message
+architecture-schedule team-log every_hours message
 retro-change team-log retro proposals
 stowing team-stow machine cause roles
 stowed team-stow machine worktrees roles
@@ -167,9 +167,9 @@ injection team-log,teamd role source text
 rehome-failed team-resume project branch machine reason
 rehomed team-open project branch worktree machine
 walk team-ui state
-walk-note team-thread,team-ui
-image-posted team-post thread discord_thread discord_message file
-image-retracted team-post thread discord_thread discord_message
+walk-message team-thread,team-ui
+attachment-posted team-post conversation_kind conversation message file
+attachment-retracted team-post conversation_kind conversation message
 effect-claimed teamd effect target key
 effect-settled teamd effect target key outcome
 ledger-accepted teamd machine epoch anchor ledger
@@ -177,32 +177,32 @@ TABLE
   )
   actual=$(jq -r '.kinds | to_entries[] | [.key, ([.value.writer] | flatten | join(",")), (.value.required | keys_unsorted[])] | join(" ")' "$CONTRACT")
   assert_equal "$actual" "$expected"
-  assert_equal "$(jq -c '.kinds.launch.optional' "$CONTRACT")" '{"project":"string","branch":"string","machine":"string","category":"string","model":"string","model_from":["task","launch","config","registry","settings","default"],"effort":"string","effort_from":["config","settings","default"],"subagent_model":"string","subagent_effort":"string","request":"string","discord_message":"id","brief":"string","template":"string","admission":"string","past_ask":"array","ticket":"string","autocompact":"string","autocompact_arm":"string"}'
+  assert_equal "$(jq -c '.kinds.launch.optional' "$CONTRACT")" '{"project":"string","branch":"string","machine":"string","category":"string","model":"string","model_from":["task","launch","config","registry","settings","default"],"effort":"string","effort_from":["config","settings","default"],"subagent_model":"string","subagent_effort":"string","request":"string","message":"id","brief":"string","template":"string","admission":"string","past_ask":"array","ticket":"string","autocompact":"string","autocompact_arm":"string"}'
   assert_equal "$(jq -c '.kinds.review.required.verdict' "$CONTRACT")" '["pass","findings"]'
-  assert_equal "$(jq -c '.kinds.answered.optional' "$CONTRACT")" '{"discord_message":"id","item":"number"}'
-  assert_equal "$(jq -c '.kinds.asked.optional' "$CONTRACT")" '{"discord_message":"id","script":"string","sha256":"string","tickets":"array"}'
+  assert_equal "$(jq -c '.kinds.answered.optional' "$CONTRACT")" '{"message":"id","item":"number"}'
+  assert_equal "$(jq -c '.kinds.asked.optional' "$CONTRACT")" '{"message":"id","script":"string","sha256":"string","tickets":"array"}'
   assert_equal "$(jq -c '.kinds.ran.required' "$CONTRACT")" '{"id":"string","exit":"number"}'
   assert_equal "$(jq -c '.kinds.done.optional' "$CONTRACT")" '{"report":"string","report_chars":"number","relay":"id","review":"object","target":"string","report_id":"string","report_kind":["question","blocked","allowed-way","need-toolkit","paused","failed","injection","ticket-done","review-ready","merged-base","pr","verdict","gate","done"],"report_session":"string"}'
-  assert_equal "$(jq -c '.kinds.question | [.optional, .one_of]' "$CONTRACT")" '[{"text":"string","chars":"number","discord_message":"id","report_id":"string","report_kind":["question","blocked","allowed-way","need-toolkit","paused","failed","injection","ticket-done","review-ready","merged-base","pr","verdict","gate","done"],"report_session":"string"},[["text","chars"]]]'
-  assert_equal "$(jq -c '[.kinds[] | (.required, .optional // {}) | to_entries[] | select(.key | startswith("discord_")) | .value] | unique' "$CONTRACT")" '["id"]'
+  assert_equal "$(jq -c '.kinds.question | [.optional, .one_of]' "$CONTRACT")" '[{"text":"string","chars":"number","message":"id","report_id":"string","report_kind":["question","blocked","allowed-way","need-toolkit","paused","failed","injection","ticket-done","review-ready","merged-base","pr","verdict","gate","done"],"report_session":"string"},[["text","chars"]]]'
+  assert_equal "$(jq -c '[.kinds[] | (.required, .optional // {}) | to_entries[] | select(.key | IN("conversation", "message", "channel")) | .value] | unique' "$CONTRACT")" '["id"]'
   assert_equal "$(jq -c '[.kinds.waiting, .kinds.blocked, .kinds.paused, .kinds.held | .optional.since]' "$CONTRACT")" '["string","string","string","string"]'
   # Each park kind's cause, its choices bin/lib/lifecycle.json's causes of the kind, and the fields
   # beside it: Daniel's message on a held, the ask on a waiting, the worker on a blocked and a paused.
   assert_equal "$(jq -c '[.kinds.held, .kinds.waiting, .kinds.blocked, .kinds.paused | .optional | del(.since)]' "$CONTRACT")" \
-    '[{"cause":["daniel-hold"],"discord_message":"id","head":"string"},{"cause":["ask","daniel","outside"],"ask":"string"},{"cause":["task","worker","denial"],"role":"string","session":"string","report_id":"string","report_kind":["question","blocked","allowed-way","need-toolkit","paused","failed","injection","ticket-done","review-ready","merged-base","pr","verdict","gate","done"],"report_session":"string"},{"cause":["worker","room","stow","coordinator-hold","offline","limit","machine","shutdown"],"role":"string","session":"string","brief":"string","report_id":"string","report_kind":["question","blocked","allowed-way","need-toolkit","paused","failed","injection","ticket-done","review-ready","merged-base","pr","verdict","gate","done"],"report_session":"string"}]'
+    '[{"cause":["daniel-hold"],"message":"id","head":"string"},{"cause":["ask","daniel","outside"],"ask":"string"},{"cause":["task","worker","denial"],"role":"string","session":"string","report_id":"string","report_kind":["question","blocked","allowed-way","need-toolkit","paused","failed","injection","ticket-done","review-ready","merged-base","pr","verdict","gate","done"],"report_session":"string"},{"cause":["worker","room","stow","coordinator-hold","offline","limit","machine","shutdown"],"role":"string","session":"string","brief":"string","report_id":"string","report_kind":["question","blocked","allowed-way","need-toolkit","paused","failed","injection","ticket-done","review-ready","merged-base","pr","verdict","gate","done"],"report_session":"string"}]'
   assert_equal "$(jq -c '[.kinds.closed.required[]]' "$CONTRACT")" '["array","array","array"]'
-  assert_equal "$(jq -c '.kinds["merge-preapproved"].required' "$CONTRACT")" '{"project":"string","ask":"string","discord_message":"id","scope":"array"}'
+  assert_equal "$(jq -c '.kinds["merge-preapproved"].required' "$CONTRACT")" '{"project":"string","ask":"string","message":"id","scope":"array"}'
   assert_equal "$(jq -c '[.kinds["merge-standing", "merge-standing-withdrawn"].required]' "$CONTRACT")" \
-    '[{"project":"string","discord_message":"id","discord_channel":"id"},{"project":"string","discord_message":"id","discord_channel":"id"}]'
+    '[{"project":"string","message":"id","channel":"id"},{"project":"string","message":"id","channel":"id"}]'
   assert_equal "$(jq -c '[.kinds["merge-default-withdrawn", "merge-default-restored"] | [.required, .push]]' "$CONTRACT")" \
-    '[[{"scope":"string","discord_message":"id","discord_channel":"id"},true],[{"scope":"string","discord_message":"id","discord_channel":"id"},true]]'
+    '[[{"scope":"string","message":"id","channel":"id"},true],[{"scope":"string","message":"id","channel":"id"},true]]'
   assert_equal "$(jq -c '.kinds.review.optional' "$CONTRACT")" '{"agent_review":"string","sent_back":"numbers","findings":"object","change":"numbers","before":"numbers","design":"numbers","guarded":"array","widening":"numbers","memory":"string","report":"string"}'
   assert_equal "$(jq -c '.kinds.merged.optional.approval' "$CONTRACT")" '["head","default","plan","standing"]'
   assert_equal "$(jq -c '.kinds.walk.required.state' "$CONTRACT")" '["on","off"]'
   assert_equal "$(jq -c '[.kinds.ci | .required.outcome, .optional]' "$CONTRACT")" '[["passed","failed","infrastructure","pending"],{"failed":"array","look":"boolean"}]'
   assert_equal "$(jq -c '.kinds["ci-rerun"].required' "$CONTRACT")" '{"url":"string","head":"string","check":"string","run":"digits","job":"digits"}'
   assert_equal "$(jq -c '.kinds["plan-approved"] | [.required, .optional]' "$CONTRACT")" \
-    '[{"by":["Daniel","coordinator"]},{"ask":"string","discord_message":"id","plan":"object","scope":"array","parallel":"string"}]'
+    '[{"by":["Daniel","coordinator"]},{"ask":"string","message":"id","plan":"object","scope":"array","parallel":"string"}]'
   [[ $STRICT_FROM =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]
 }
 
@@ -231,32 +231,32 @@ TABLE
       return 1
     }
   done
-  grep -Eq '^  opened +team-open +project, path, type, title, branch, base, base_sha, worktree; optional story, builder_model, discord_message \(id\), discord_channel \(id\)  \(story is the backlog story .*team-merge marks done; builder_model is the task.s builder model, .*default .*; discord_message and discord_channel, on a task of the path topic alone, are Daniel.s message asking for the topic .*\)$' <<<"$output"
+  grep -Eq '^  opened +team-open +project, path, type, title, branch, base, base_sha, worktree; optional story, builder_model, message \(id\), channel \(id\)  \(story is the backlog story .*team-merge marks done; builder_model is the task.s builder model, .*default .*; message and channel, on a task of the path topic alone, are door.s references to Daniel.s message asking for the topic .*\)$' <<<"$output"
   grep -Eq '^  review +team-log +verdict \(pass\|findings\), head; optional agent_review, sent_back \(list of whole numbers\), findings \(object\), change \(list of whole numbers\), before \(list of whole numbers\), design \(list of whole numbers\), guarded \(list\), widening \(list of whole numbers\), memory, report  \(verdict: findings whenever sent_back names a finding, whatever the reviewer.s word, .*sent_back: the numbers of the findings sent back .*findings: the count of each kind.*change: the numbers of the plain notes on lines the PR adds or changes.*before: the numbers of the plain notes .*design: the numbers of the plain notes that name a design smell, each in change or before, queued with the review'"'"'s notes, held for the architecture review'"'"'s triage where the project'"'"'s design_watch is true, and never sent back; empty or absent for none; guarded: the guarded areas.*widening: the numbers of the new findings that sit in what the last fix added for an earlier finding, so reverting that fix would end them, as a rereview marks them; empty for none; memory: the file in the task directory of the memories.*; report: the id of the reviewer'"'"'s verdict report the review was handed on from .*\)$' <<<"$output"
   local retired
   for retired in merge-preapproved merge-preapproval-withdrawn merge-standing merge-standing-withdrawn; do
     grep -Eq "^  $retired +team-log +.*; pushed at once  \\(Retired \\(T276\\): .*team-log refuses a new one.*\\)$" <<<"$output"
   done
-  grep -Eq '^  merge-default-withdrawn +team-log +scope, discord_message \(id\), discord_channel \(id\); pushed at once  \(Daniel withdrew the default merge word.*task, the task the line is logged under.*the latest of the two whose scope covers it .*decides.*\)$' <<<"$output"
-  grep -Eq '^  merge-default-restored +team-log +scope, discord_message \(id\), discord_channel \(id\); pushed at once  \(Daniel gave the default merge word back.*team-merge holds it only when Discord shows the message .*from an allowFrom author.*\)$' <<<"$output"
+  grep -Eq '^  merge-default-withdrawn +team-log +scope, message \(id\), channel \(id\); pushed at once  \(Daniel withdrew the default merge word.*task, the task the line is logged under.*the latest of the two whose scope covers it .*decides.*\)$' <<<"$output"
+  grep -Eq '^  merge-default-restored +team-log +scope, message \(id\), channel \(id\); pushed at once  \(Daniel gave the default merge word back.*team-merge holds it only when Discord shows the message .*from an allowFrom author.*\)$' <<<"$output"
   grep -Eq '^  merged +team-merge +pr \(number\), merge, head, by; optional .*approval \(head\|default\|plan\|standing\), phases_left \(list of whole numbers\), check_run \(number\); pushed at once  \(approval: .*\)$' <<<"$output"
   grep -Eq '^  gate-run +team-log, teamd +run, head, outcome \(pushed\|red\|aborted\|stopped-green\); optional cause \(review\|notes\|gate-finding\|load\|tooling\|base-merge\|other\), minutes \(object\), approved \(list\), report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(.*approved the ids of the parks the builder approved itself.*\)$' <<<"$output"
-  grep -Eq '^  closed +team-close +archive \(list\), returned \(list\), kept \(list\); optional threads \(list\); pushed at once  \(.*legacy.*threads: the task.s Discord threads .*bin/lib/threads\.sh.*\)$' <<<"$output"
-  grep -Eq '^  walk-note +team-thread, team-ui +-; optional discord_message \(id\)  \(a message of Daniel.s on the walk that is on.*never its words.*\)$' <<<"$output"
-  grep -Eq '^  walk +team-ui +state \(on\|off\); optional thread \(interview\), reseeded \(id\), reseeded_port \(number\)  \(a manual QC walk of the task.*team-ui --walk.*\)$' <<<"$output"
-  grep -Eq '^  merge-approved +team-log +url, discord_message \(id\); optional head; pushed at once  \(.*team-log requires head of every new line.*\)$' <<<"$output"
-  grep -Eq '^  launch +team-worker +role, session, worktree, toolkits \(list\); optional project, branch, machine, category, model, model_from \(task\|launch\|config\|registry\|settings\|default\), effort, effort_from \(config\|settings\|default\), subagent_model, subagent_effort, request, discord_message \(id\), brief, template, admission, past_ask \(list\), ticket, autocompact, autocompact_arm  \(request is the link to Daniel.s Discord message, on an ops launch, and discord_message its id, a message no other ops launch ran on \(team-worker refuses one that did\), which only an ops launch carries; category is the session.s category in the team home.s models.toml .*; model is the model the session was launched on, and model_from where it came from: .*config \(the line of models.toml for its category.*; effort is the effort the session was launched on, and effort_from where it came from: config .*; autocompact is the auto-compaction window the builder launched with .*; autocompact_arm is the arm of the builders. autocompaction trial the builder ran in .*; admission is the id of the capacity admission the launch was made on \(team-capacity admit.s first line\), absent on T0, ops and a launch from before 2026-11-11; past_ask is the ids of the open asks the launch went past \(team-worker --past-ask\), which then park nothing, absent when it names none; ticket is the two-digit number of the ticket whose ticket worktree a builder launched in .*\)$' <<<"$output"
-  grep -Eq '^  answered +team-log, team-answer +id, answer; optional discord_message \(id\), item \(number\); pushed at once  \(Daniel.s answer to the asked of its id; .*never logged twice for one ask; item: .*team-answer --item alone\)$' <<<"$output"
-  grep -Eq '^  asked +team-log, team-ask +id, text; optional discord_message \(id\), script, sha256, tickets \(list\)  \(a decision put to Daniel, which parks the task by itself until it is answered .*script and sha256: .*together.*team-run-approved.*tickets: .*team-ask --tickets.*\)$' <<<"$output"
+  grep -Eq '^  closed +team-close +archive \(list\), returned \(list\), kept \(list\); optional conversations \(list\); pushed at once  \(.*legacy.*conversations: door.s references to the task.s conversations .*bin/lib/threads\.sh.*\)$' <<<"$output"
+  grep -Eq '^  walk-message +team-thread, team-ui +-; optional message \(id\)  \(a message of Daniel.s on the walk that is on.*never its words.*\)$' <<<"$output"
+  grep -Eq '^  walk +team-ui +state \(on\|off\); optional conversation_kind \(interview\), reseeded \(id\), reseeded_port \(number\)  \(a manual QC walk of the task.*team-ui --walk.*\)$' <<<"$output"
+  grep -Eq '^  merge-approved +team-log +url, message \(id\); optional head; pushed at once  \(.*team-log requires head of every new line.*\)$' <<<"$output"
+  grep -Eq '^  launch +team-worker +role, session, worktree, toolkits \(list\); optional project, branch, machine, category, model, model_from \(task\|launch\|config\|registry\|settings\|default\), effort, effort_from \(config\|settings\|default\), subagent_model, subagent_effort, request, message \(id\), brief, template, admission, past_ask \(list\), ticket, autocompact, autocompact_arm  \(request is the link to Daniel.s message, on an ops launch, and message a door.s reference to it, a message no other ops launch ran on \(team-worker refuses one that did\), which only an ops launch carries; category is the session.s category in the team home.s models.toml .*; model is the model the session was launched on, and model_from where it came from: .*config \(the line of models.toml for its category.*; effort is the effort the session was launched on, and effort_from where it came from: config .*; autocompact is the auto-compaction window the builder launched with .*; autocompact_arm is the arm of the builders. autocompaction trial the builder ran in .*; admission is the id of the capacity admission the launch was made on \(team-capacity admit.s first line\), absent on T0, ops and a launch from before 2026-11-11; past_ask is the ids of the open asks the launch went past \(team-worker --past-ask\), which then park nothing, absent when it names none; ticket is the two-digit number of the ticket whose ticket worktree a builder launched in .*\)$' <<<"$output"
+  grep -Eq '^  answered +team-log, team-answer +id, answer; optional message \(id\), item \(number\); pushed at once  \(Daniel.s answer to the asked of its id; .*never logged twice for one ask; item: .*team-answer --item alone\)$' <<<"$output"
+  grep -Eq '^  asked +team-log, team-ask +id, text; optional message \(id\), script, sha256, tickets \(list\)  \(a decision put to Daniel, which parks the task by itself until it is answered .*script and sha256: .*together.*team-run-approved.*tickets: .*team-ask --tickets.*\)$' <<<"$output"
   grep -Eq '^  ran +team-run-approved +id, exit \(number\); pushed at once  \(.*\)$' <<<"$output"
   grep -Eq '^  waiting +team-log +on, reason; optional cause \(ask\|daniel\|outside\), ask, since  \(.*cause: why, .*daniel when on is Daniel.*\)$' <<<"$output"
-  grep -Eq '^  resumed +team-log, team-answer +-; optional id, all \(boolean\), discord_message \(id\), brief +\(ends standing parks, by bin/lib/lifecycle.json.s causes: id, .*all true, .*brief alone, .*ends none; .*\)$' <<<"$output"
+  grep -Eq '^  resumed +team-log, team-answer +-; optional id, all \(boolean\), message \(id\), brief +\(ends standing parks, by bin/lib/lifecycle.json.s causes: id, .*all true, .*brief alone, .*ends none; .*\)$' <<<"$output"
   grep -Eq '^  blocked +team-log, teamd +reason; optional cause \(task\|worker\|denial\), role, session, since, report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(.*since: when the park began, when it is logged after the fact\)$' <<<"$output"
-  grep -Eq '^  held +team-log +reason; optional cause \(daniel-hold\), discord_message \(id\), head, since  \(Daniel.s hold on the task; .*\)$' <<<"$output"
+  grep -Eq '^  held +team-log +reason; optional cause \(daniel-hold\), message \(id\), head, since  \(Daniel.s hold on the task; .*\)$' <<<"$output"
   grep -Eq '^  paused +team-log, team-worker, teamd +reason; optional cause \(worker\|room\|stow\|coordinator-hold\|offline\|limit\|machine\|shutdown\), role, session, brief, since, report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(.*\)$' <<<"$output"
   grep -Eq '^  denied +team-log, denial-log, content-scan, reply-scan, teamd +role, what, why; optional session, way, report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(a denial the worker went past .*parks nothing and clears nothing.*a denial that stops the work is a blocked; denial-log, every worker.s PermissionDenied hook, .*never the tool.s input; content-scan and reply-scan, the outbound content scanner.s fronts, .*never the post.s text\)$' <<<"$output"
-  grep -Eq '^  retro-schedule +team-log +every_hours \(number\), discord_message \(id\); pushed at once  \(.*every_hours 0 stops.*\)$' <<<"$output"
-  grep -Eq '^  architecture-schedule +team-log +every_hours \(number\), discord_message \(id\); pushed at once  \(Daniel.s word on how often an architecture review runs, read by bin/lib/architecture .*every_hours 0 stops the architecture reviews, the Rust steps. included\)$' <<<"$output"
+  grep -Eq '^  retro-schedule +team-log +every_hours \(number\), message \(id\); pushed at once  \(.*every_hours 0 stops.*\)$' <<<"$output"
+  grep -Eq '^  architecture-schedule +team-log +every_hours \(number\), message \(id\); pushed at once  \(Daniel.s word on how often an architecture review runs, read by bin/lib/architecture .*every_hours 0 stops the architecture reviews, the Rust steps. included\)$' <<<"$output"
   grep -Eq '^  retro-change +team-log +retro, proposals  \(the task it is logged on builds those proposals of retro T<m>, or, logged on T<m> itself, records were changed in place for them; .*team-retro digest.*\)$' <<<"$output"
   grep -Eq '^  injection +team-log, teamd +role, source, text; optional report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(.*never the personal details.*\)$' <<<"$output"
   grep -Eq '^  stowed +team-stow +machine, worktrees \(list\), roles \(list\); optional sessions \(list\), cause \(level\|handoff\)  \(one per task team-stow stows, every open task at a handoff .*unfinished_roles.*\)$' <<<"$output"
@@ -532,7 +532,7 @@ LINES
     cat <<'LINES'
 {"task":"T14","event":"ticket-done","ticket":"12","commits":["1234567"]}
 {"task":"T14","event":"pr","url":"https://github.com/Chan-Software-Services/agent-team/pull/5","head":"1234567","note":"true"}
-{"task":"T14","event":"merge-approved","url":"https://github.com/Chan-Software-Services/agent-team/pull/5","discord_message":"1563000000000000123456789","head":"1234567"}
+{"task":"T14","event":"merge-approved","url":"https://github.com/Chan-Software-Services/agent-team/pull/5","message":{"door":"discord","id":"1563000000000000123456789"},"head":"1234567"}
 LINES
   )"
 }
@@ -543,13 +543,13 @@ LINES
   run_bin -0 team-log T14 resumed all=true discord_channel=1562486564871995482 ref=1565336870932582522 count=42 big=999999999999999
   assert_equal "$(logged_after 2)" "$(
     cat <<'LINES'
-{"task":"T14","event":"asked","id":"q1","text":"Which?","discord_message":"1564584780744491089"}
-{"task":"T14","event":"resumed","all":true,"discord_channel":"1562486564871995482","ref":"1565336870932582522","count":42,"big":999999999999999}
+{"task":"T14","event":"asked","id":"q1","text":"Which?","message":{"door":"discord","id":"1564584780744491089"}}
+{"task":"T14","event":"resumed","all":true,"channel":{"door":"discord","id":"1562486564871995482"},"ref":"1565336870932582522","count":42,"big":999999999999999}
 LINES
   )"
   # A declared id is a string of digits: anything else is refused.
   run_bin -1 team-log T14 asked id=q2 text=Which? discord_message=m1563
-  assert_contains "$output" "discord_message must be a Discord id, a string of digits, got a string that is not one"
+  assert_contains "$output" "message must be a door's reference, {\"door\": <its door>, \"id\": <its id>}, got a string"
   assert_equal "$(logged_after 2 | wc -l)" "2"
 }
 
@@ -564,9 +564,9 @@ LINES
 {"ts":"$STRICT_FROM","task":"T14","event":"answered","id":"q1","answer":"Five","discord_message":"m1563"}
 LEDGER
   run_bin -1 team-log --check
-  assert_equal "$output" "$TEAM_HOME/ledger.jsonl:5: discord_message must be a Discord id, a string of digits, got a number that is not one
-$TEAM_HOME/ledger.jsonl:6: discord_message must be a Discord id, a string of digits, got a number that is not one
-$TEAM_HOME/ledger.jsonl:7: discord_message must be a Discord id, a string of digits, got a string that is not one
+  assert_equal "$output" "$TEAM_HOME/ledger.jsonl:5: message must be a door's reference, {\"door\": <its door>, \"id\": <its id>}, got a number
+$TEAM_HOME/ledger.jsonl:6: message must be a door's reference, {\"door\": <its door>, \"id\": <its id>}, got a number
+$TEAM_HOME/ledger.jsonl:7: message must be a door's reference, {\"door\": <its door>, \"id\": <its id>}, got a string
 $TEAM_HOME/ledger.jsonl: 3 of 7 lines break the ledger contract"
 }
 
@@ -625,7 +625,7 @@ $TEAM_HOME/ledger.jsonl: 3 of 7 lines break the ledger contract"
   assert_contains "$output" "review needs verdict"
   assert_contains "$output" "review needs head"
   run_bin -1 team-log T26 retro-schedule every_hours=48
-  assert_contains "$output" "retro-schedule needs discord_message"
+  assert_contains "$output" "retro-schedule needs message"
   run_bin -1 team-log T26 retro-schedule discord_message=1563171945980370967
   assert_contains "$output" "retro-schedule needs every_hours"
   run_bin -1 team-log T26 retro-schedule every_hours=often discord_message=1563171945980370967
@@ -696,9 +696,9 @@ $TEAM_HOME/ledger.jsonl: 3 of 7 lines break the ledger contract"
   assert_contains "$output" "every_hours must be a number, got a string"
   assert_equal "$(logged_after 2)" "$(
     cat <<'LINES'
-{"task":"T26","event":"retro-schedule","every_hours":48,"discord_message":"1563171945980370967"}
-{"task":"T26","event":"retro-schedule","every_hours":0,"discord_message":"1563171945980370999"}
-{"task":"T26","event":"architecture-schedule","every_hours":168,"discord_message":"1563171945980371001"}
+{"task":"T26","event":"retro-schedule","every_hours":48,"message":{"door":"discord","id":"1563171945980370967"}}
+{"task":"T26","event":"retro-schedule","every_hours":0,"message":{"door":"discord","id":"1563171945980370999"}}
+{"task":"T26","event":"architecture-schedule","every_hours":168,"message":{"door":"discord","id":"1563171945980371001"}}
 LINES
   )"
   run_bin -0 team-log --check
@@ -978,7 +978,7 @@ sha() {
   message=$(soon)
   run_bin -0 team-log T14 plan-approved by=Daniel ask=plan discord_message="$message"
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
-    "{\"task\":\"T14\",\"event\":\"plan-approved\",\"by\":\"Daniel\",\"ask\":\"plan\",\"discord_message\":\"$message\",\"plan\":$plan,\"scope\":[\"bin/team-log\",\"tests/\"]}"
+    "{\"task\":\"T14\",\"event\":\"plan-approved\",\"by\":\"Daniel\",\"ask\":\"plan\",\"message\":{\"door\":\"discord\",\"id\":\"$message\"},\"plan\":$plan,\"scope\":[\"bin/team-log\",\"tests/\"]}"
   run_bin -0 team-log --check
   # The worktree the task moved to is the one read.
   mkdir -p "$BATS_TEST_TMPDIR/wt2/.scratch/task"
@@ -1097,14 +1097,14 @@ sha() {
   assert_equal "$output" "team-log: T14 has no plan approval standing, so plan-approval-withdrawn withdraws nothing"
   run_bin -0 team-log T14 plan-approved by=coordinator
   run_bin -1 team-log T14 plan-approval-withdrawn
-  assert_contains "$output" "plan-approval-withdrawn needs discord_message"
+  assert_contains "$output" "plan-approval-withdrawn needs message"
   run_bin -1 team-log T14 plan-approval-withdrawn discord_message=01563
   assert_equal "$output" "team-log: discord_message 01563 is not a Discord id"
   local message
   message=$(soon)
   run_bin -0 team-log T14 plan-approval-withdrawn discord_message="$message"
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
-    "{\"task\":\"T14\",\"event\":\"plan-approval-withdrawn\",\"discord_message\":\"$message\"}"
+    "{\"task\":\"T14\",\"event\":\"plan-approval-withdrawn\",\"message\":{\"door\":\"discord\",\"id\":\"$message\"}}"
   run_bin -1 team-log T14 plan-approval-withdrawn discord_message="$(soon)"
   assert_equal "$output" "team-log: T14 has no plan approval standing, so plan-approval-withdrawn withdraws nothing"
   # Only Daniel approves again after their withdrawal: the coordinator alone never undoes it.
@@ -1238,7 +1238,7 @@ default_events() {
   assert_equal "$output" ""
   assert_equal "$stderr" ""
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
-    "{\"task\":\"T14\",\"event\":\"merge-default-withdrawn\",\"scope\":\"task\",\"discord_message\":\"$message\",\"discord_channel\":\"1563000000000000001\"}"
+    "{\"task\":\"T14\",\"event\":\"merge-default-withdrawn\",\"scope\":\"task\",\"message\":{\"door\":\"discord\",\"id\":\"$message\"},\"channel\":{\"door\":\"discord\",\"id\":\"1563000000000000001\"}}"
   # A project the task's events never name, and every project, in #coordinator.
   run_bin -0 team-log T14 merge-default-withdrawn scope=conv discord_message="$(soon)" discord_channel=$COORDINATOR
   run_bin -0 team-log T14 merge-default-withdrawn scope=all discord_message="$(soon)" discord_channel=$COORDINATOR
@@ -1279,9 +1279,9 @@ merge-default-restored T14 all"
   run_bin -1 team-log T14 merge-default-withdrawn discord_message="$(soon)" discord_channel=$COORDINATOR
   assert_contains "$output" "merge-default-withdrawn needs scope"
   run_bin -1 team-log T14 merge-default-withdrawn scope=proj discord_channel=$COORDINATOR
-  assert_contains "$output" "merge-default-withdrawn needs discord_message"
+  assert_contains "$output" "merge-default-withdrawn needs message"
   run_bin -1 team-log T14 merge-default-withdrawn scope=proj discord_message="$(soon)"
-  assert_contains "$output" "merge-default-withdrawn needs discord_channel"
+  assert_contains "$output" "merge-default-withdrawn needs channel"
   assert_equal "$(default_events)" ""
   # A closed task's own PRs merge no more, so scope=task names nothing there; a project or all does.
   run_bin -0 team-log T14 merge-default-withdrawn scope=task discord_message="$(soon)" discord_channel=$COORDINATOR
@@ -1681,8 +1681,8 @@ null'
   assert_contains "$output" "merged events are written by team-merge, not team-log"
   run_bin -1 team-log T14 closed 'archive=[]' 'returned=[]' 'kept=[]'
   assert_contains "$output" "closed events are written by team-close, not team-log"
-  run_bin -1 team-log T14 thread discord_thread=1563
-  assert_contains "$output" "thread events are written by team-thread, not team-log"
+  run_bin -1 team-log T14 conversation conversation=1563
+  assert_contains "$output" "conversation events are written by team-thread, not team-log"
   assert_ledger_empty
 }
 
@@ -1794,7 +1794,7 @@ $file: 1 of 4 lines break the lifecycle table, 1 of them from its lifecycle_from
   # parks of opened tasks carry no cause, which the table holds new lines to (252 before typed parks).
   file=$REPO_ROOT/tests/fixtures/ledger-2026-10-23.jsonl
   run_bin -0 team-log --check-lifecycle "$file"
-  assert_equal "${lines[0]}" "$file:1: T1 launch: T1 is not opened (no opened event), and it takes only thread and opened before its opened, not launch"
+  assert_equal "${lines[0]}" "$file:1: T1 launch: T1 is not opened (no opened event), and it takes only conversation and opened before its opened, not launch"
   assert_equal "$(grep -c ': a [a-z]* needs a cause, one of ' <<<"$output")" 15
   assert_equal "${lines[-1]}" "$file: 267 of 436 lines break the lifecycle table, 0 of them from its lifecycle_from on"
 }
@@ -1941,7 +1941,7 @@ $TEAM_HOME/ledger.jsonl: 3 of 4 lines break the ledger contract"
 
 @test "an ops answer's relay is logged by hand on the ops session's done, and only there" {
   open_t7
-  logs_events '{"task":"T7","event":"done","role":"ops","session":"T7-ops","relay":"1564000000000000007"}' \
+  logs_events '{"task":"T7","event":"done","role":"ops","session":"T7-ops","relay":{"door":"discord","id":"1564000000000000007"}}' \
     'done' role=ops session=T7-ops relay=1564000000000000007
   refuses_event 'team-log: refusing a ledger event: a done'"'"'s relay is only for role ops, not "builder"' \
     'done' role=builder session=b0000001 relay=1564000000000000008
@@ -2193,7 +2193,7 @@ retro-schedule"
     >"$TEAM_HOME/ledger.jsonl"
   local note="(logged anyway; bin/lib/lifecycle.json refuses it from its lifecycle_from, not set yet)"
   local closed="T1 is closed, and a closed task takes no"
-  local unopened="T99 is not opened (no opened event), and it takes only thread and opened before its opened, not review"
+  local unopened="T99 is not opened (no opened event), and it takes only conversation and opened before its opened, not review"
   with_lifecycle_from null
   run_bin -0 --separate-stderr team-log T1 held discord_message=1564000000000000020 reason="after close"
   assert_equal "$stderr" "team-log: lifecycle: $closed held $note"
@@ -2243,7 +2243,7 @@ T14_state() {
     >>"$TEAM_HOME/ledger.jsonl"
   cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before.jsonl"
   local note="(logged anyway; bin/lib/lifecycle.json refuses it from its lifecycle_from, not set yet)"
-  local hold="held-1 is Daniel's hold, which only a resumed with discord_message, Daniel's word, lifts"
+  local hold="held-1 is Daniel's hold, which only a resumed with message, Daniel's word, lifts"
   local again="T14 is on Daniel's hold already: held-1 since 2026-01-01T00:01:00Z"
   local none="T14 has no standing park blocked-1; its standing parks: held-1, waiting-1"
   local ask="waiting-1 is the wait on ask door, which ends when the ask is answered (team-answer), not with a resumed"

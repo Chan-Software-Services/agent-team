@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
 # The ledger relay of a write-confined session: ledger_append in bin/lib/team.sh spools the three
-# relayed kinds (image-posted, image-retracted, walk-note) to AGENT_TEAM_LEDGER_RELAY through
+# relayed kinds (image-posted, image-retracted, walk-note, which teamd's check gives back in version
+# 2's names, attachment-posted, attachment-retracted, walk-message) to AGENT_TEAM_LEDGER_RELAY through
 # bin/lib/ledger-relay.sh and refuses every other kind, and bin/hooks/ledger-relay, which Claude
 # Code runs outside the domain, appends each spooled event to the ledger as its writer once every
 # check holds. Tested by outcome: the real team-post against a stub Discord, the real hook on
@@ -125,7 +126,7 @@ release_lock() {
   assert_equal "$stderr" ""
   cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before"
   assert_equal "$(jq -c '.event |= del(.ts)' "$SPOOL")" \
-    '{"writer":"team-post","event":{"task":"T7","event":"image-posted","thread":"interview","discord_thread":"5555","discord_message":"1564000000000000001","file":"one.png"}}'
+    '{"writer":"team-post","event":{"task":"T7","event":"attachment-posted","conversation_kind":"interview","conversation":{"door":"discord","id":"5555"},"message":{"door":"discord","id":"1564000000000000001"},"file":"one.png"}}'
   local spooled
   spooled=$(jq -c .event "$SPOOL")
 
@@ -133,17 +134,17 @@ release_lock() {
   assert_equal "$output$stderr" ""
   # The ledger's new line is the spooled event exactly, its time included, then teamd's chain.
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.v, .prev)')" "$spooled"
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c '[keys_unsorted[-2:], .v]')" '[["v","prev"],1]'
-  assert_equal "$(logged image-posted | wc -l)" 1
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c '[keys_unsorted[-2:], .v]')" '[["v","prev"],2]'
+  assert_equal "$(logged attachment-posted | wc -l)" 1
   assert_equal "$(relay_files)" ""
   run_bin -0 team-log --check
 
   confined -0 team-post T7 --thread interview --retract 1564000000000000001
   assert_equal "$output" "retracted 1564000000000000001"
-  assert_equal "$(logged image-retracted)" ""
+  assert_equal "$(logged attachment-retracted)" ""
   relay -0 Stop
-  assert_equal "$(logged image-retracted)" \
-    '{"task":"T7","event":"image-retracted","thread":"interview","discord_thread":"5555","discord_message":"1564000000000000001"}'
+  assert_equal "$(logged attachment-retracted)" \
+    '{"task":"T7","event":"attachment-retracted","conversation_kind":"interview","conversation":{"door":"discord","id":"5555"},"message":{"door":"discord","id":"1564000000000000001"}}'
   confined -1 team-post T7 --thread interview --retract 1564000000000000001
   assert_equal "$output" "team-post: message 1564000000000000001 of T7 is already retracted"
   run_bin -0 team-log --check
@@ -156,15 +157,15 @@ release_lock() {
   AGENT_TEAM_CONFINE_WRITES=1 AGENT_TEAM_LEDGER_RELAY=$SPOOL run -1 "$BATS_TEST_TMPDIR/scripts/team-log" "$resumed"
   assert_equal "$output" "team-log: a write-confined session cannot log resumed; only image-posted, image-retracted and walk-note are relayed"
   AGENT_TEAM_CONFINE_WRITES=1 AGENT_TEAM_LEDGER_RELAY=$SPOOL run -1 "$BATS_TEST_TMPDIR/scripts/evil" "$(line x T7 image-posted 900 | jq -c .event)"
-  assert_equal "$output" "evil: refusing a ledger event: image-posted events are written by team-post, not evil"
+  assert_equal "$output" "evil: refusing a ledger event: attachment-posted events are written by team-post, not evil"
   AGENT_TEAM_CONFINE_WRITES=1 AGENT_TEAM_LEDGER_RELAY=$SPOOL run -1 "$BATS_TEST_TMPDIR/scripts/evil" 'not json'
   assert_equal "$output" "evil: not a JSON object for the ledger: not json"
   [[ ! -e $SPOOL ]]
   # A session with no spool named logs nothing either.
   logger team-post
   AGENT_TEAM_CONFINE_WRITES=1 run -1 "$BATS_TEST_TMPDIR/scripts/team-post" "$(line x T7 image-posted 900 | jq -c .event)"
-  assert_equal "$output" "team-post: a write-confined session names no relay spool (AGENT_TEAM_LEDGER_RELAY), so it cannot log image-posted"
-  assert_equal "$(logged image-posted)$(logged resumed)" ""
+  assert_equal "$output" "team-post: a write-confined session names no relay spool (AGENT_TEAM_LEDGER_RELAY), so it cannot log attachment-posted"
+  assert_equal "$(logged attachment-posted)$(logged resumed)" ""
 }
 
 @test "each forged line is refused, kept and said, with exit 2 after a Bash call and 0 at the stop, and the good lines are appended" {
@@ -185,14 +186,14 @@ release_lock() {
   assert_equal "$output" ""
   assert_equal "$stderr" "ledger-relay: refused a relayed event: its task is T17, not this session's T7
 ledger-relay: refused a relayed event: resumed is not a relayed kind; only image-posted, image-retracted and walk-note are
-ledger-relay: refused a relayed event: image-posted events are written by team-post, not team-ui
-ledger-relay: refused a relayed event: walk-note events are written by team-thread or team-ui, not team-post
+ledger-relay: refused a relayed event: attachment-posted events are written by team-post, not team-ui
+ledger-relay: refused a relayed event: walk-message events are written by team-thread or team-ui, not team-post
 ledger-relay: refused a relayed event: it is not one JSON object with a writer and an event
 ledger-relay: refused a relayed event: it is not one JSON object with a writer and an event
 ledger-relay: refused a relayed event: its Discord thread is 2222, not T7's interview thread 5555
 ledger-relay: refused a relayed event: its Discord thread is 9999, not T7's interview thread 5555"
   assert_equal "$(cat "$REFUSED")" "$(head -n 8 "$BATS_TEST_TMPDIR/spooled")"
-  assert_equal "$(jq -c 'select(.task == "T7" and (.event | IN("image-posted", "walk-note"))) | .discord_message' "$TEAM_HOME/ledger.jsonl")" '"904"
+  assert_equal "$(jq -c 'select(.task == "T7" and (.event | IN("attachment-posted", "walk-message"))) | .message.id' "$TEAM_HOME/ledger.jsonl")" '"904"
 "905"'
   assert_equal "$(logged resumed)" ""
   assert_equal "$(relay_files)" "ledger-relay.refused.jsonl"
@@ -203,7 +204,7 @@ ledger-relay: refused a relayed event: its Discord thread is 9999, not T7's inte
   relay -0 --separate-stderr Stop
   assert_equal "$stderr" "ledger-relay: refused a relayed event: its task is T8, not this session's T7"
   assert_equal "$(wc -l <"$REFUSED")" 9
-  assert_equal "$(jq -c 'select(.discord_message == "906")' "$TEAM_HOME/ledger.jsonl")" ""
+  assert_equal "$(jq -c 'select(.message.id == "906")' "$TEAM_HOME/ledger.jsonl")" ""
 }
 
 @test "an image line of any of the task's interview threads is appended, an earlier one's included, and one of no thread of the task's refused" {
@@ -219,10 +220,10 @@ ledger-relay: refused a relayed event: its Discord thread is 9999, not T7's inte
   relay -2 --separate-stderr
   assert_equal "$stderr" "ledger-relay: refused a relayed event: its Discord thread is 9999, not one of T7's interview threads 5555, 6666
 ledger-relay: refused a relayed event: its Discord thread is 2222, not one of T7's interview threads 5555, 6666"
-  assert_equal "$(jq -r 'select(.task == "T7" and (.event | IN("image-posted", "image-retracted"))) | "\(.event) \(.discord_thread) \(.discord_message)"' \
-    "$TEAM_HOME/ledger.jsonl")" "image-retracted 5555 901
-image-posted 5555 902
-image-posted 6666 903"
+  assert_equal "$(jq -r 'select(.task == "T7" and (.event | IN("attachment-posted", "attachment-retracted"))) | "\(.event) \(.conversation.id) \(.message.id)"' \
+    "$TEAM_HOME/ledger.jsonl")" "attachment-retracted 5555 901
+attachment-posted 5555 902
+attachment-posted 6666 903"
   assert_equal "$(jq -r .event.discord_message "$REFUSED")" "904
 905"
   run_bin -0 team-log --check
@@ -235,7 +236,7 @@ image-posted 6666 903"
   line team-post T7 image-posted 902 >>"$SPOOL"
   relay -0 --separate-stderr
   assert_equal "$output$stderr" ""
-  assert_equal "$(logged image-posted | jq -r .discord_message)" "901
+  assert_equal "$(logged attachment-posted | jq -r .message.id)" "901
 902"
 }
 
@@ -255,14 +256,14 @@ image-posted 6666 903"
   wait "$pid" || true
   release_lock
   assert_equal "$(relay_files | sed -E 's/[0-9]+/<pid>/')" "ledger-relay.<pid>.jsonl"
-  assert_equal "$(logged image-posted)$(logged walk-note)" ""
+  assert_equal "$(logged attachment-posted)$(logged walk-message)" ""
 
   # A run that appended the first line before it was killed: the line is in the ledger already.
   jq -c .event "$RELAY_DIR"/ledger-relay.[0-9]*.jsonl | head -n 1 >>"$TEAM_HOME/ledger.jsonl"
   line team-post T7 image-posted 903 >"$SPOOL"
   relay -0 --separate-stderr
   assert_equal "$output$stderr" ""
-  assert_equal "$(jq -r 'select(.event | IN("image-posted", "walk-note")) | .discord_message' "$TEAM_HOME/ledger.jsonl")" "901
+  assert_equal "$(jq -r 'select(.event | IN("attachment-posted", "walk-message")) | .message.id' "$TEAM_HOME/ledger.jsonl")" "901
 902
 903"
   assert_equal "$(relay_files)" ""
@@ -292,7 +293,7 @@ image-posted 6666 903"
   wait "$hooks"
   relay -0
   assert_equal "$(cat "$BATS_TEST_TMPDIR/hooks.err")" ""
-  assert_equal "$(logged image-posted | jq -r .discord_message | LC_ALL=C sort)" "$(printf '%s\n' 1{10..29} 2{10..29} | LC_ALL=C sort)"
+  assert_equal "$(logged attachment-posted | jq -r .message.id | LC_ALL=C sort)" "$(printf '%s\n' 1{10..29} 2{10..29} | LC_ALL=C sort)"
   assert_equal "$(relay_files)" ""
 }
 
@@ -311,7 +312,7 @@ image-posted 6666 903"
   mv "$SPOOL" "$RELAY_DIR/ledger-relay.1.jsonl"
   release_lock
   wait "$pid"
-  assert_equal "$(jq -r .event.discord_message "$SPOOL")" 901
+  assert_equal "$(jq -r .event.message.id "$SPOOL")" 901
   assert_equal "$(cat "$RELAY_DIR/ledger-relay.1.jsonl")" ""
 }
 
@@ -345,7 +346,7 @@ image-posted 6666 903"
   rm "$SPOOL" "$REFUSED"
 
   AGENT_TEAM_ROLE=planner AGENT_TEAM_TASK=T7 run_bin -0 team-post T7 --thread interview --file "$IMAGES/q.md" --attach "$IMAGES/one.png"
-  assert_equal "$(logged image-posted | jq -r .discord_message)" "1564000000000000001"
+  assert_equal "$(logged attachment-posted | jq -r .message.id)" "1564000000000000001"
   assert_equal "$(relay_files)" ""
 }
 
@@ -354,12 +355,12 @@ image-posted 6666 903"
   event=$(line x T7 image-posted 901 | jq -c .event)
   logger team-thread
   LEDGER_WRITER=team-post run -1 "$BATS_TEST_TMPDIR/scripts/team-thread" "$event"
-  assert_equal "$output" "team-thread: refusing a ledger event: image-posted events are written by team-post, not team-thread"
+  assert_equal "$output" "team-thread: refusing a ledger event: attachment-posted events are written by team-post, not team-thread"
   # A script of the same name elsewhere is not the hook.
   logger ledger-relay
   LEDGER_WRITER=team-post run -1 "$BATS_TEST_TMPDIR/scripts/ledger-relay" "$event"
-  assert_equal "$output" "ledger-relay: refusing a ledger event: image-posted events are written by team-post, not ledger-relay"
-  assert_equal "$(logged image-posted)" ""
+  assert_equal "$output" "ledger-relay: refusing a ledger event: attachment-posted events are written by team-post, not ledger-relay"
+  assert_equal "$(logged attachment-posted)" ""
 }
 
 @test "settings/worker.json runs the hook in exec form after each Bash call and at the stop, with 30 seconds" {
@@ -397,8 +398,8 @@ image-posted 6666 903"
   assert_equal "$status: $output: $stderr" "0: 1564000000000000001: "
   cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before"
   assert_equal "$(jq -r .reachable "$HOME/.local/state/agent-team/probe.json")" true
-  assert_equal "$(jq -r '.writer + " " + .event.event' "$SPOOL")" "team-post image-posted"
+  assert_equal "$(jq -r '.writer + " " + .event.event' "$SPOOL")" "team-post attachment-posted"
 
   relay -0
-  assert_equal "$(logged image-posted | jq -r .discord_message)" "1564000000000000001"
+  assert_equal "$(logged attachment-posted | jq -r .message.id)" "1564000000000000001"
 }

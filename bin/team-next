@@ -1227,7 +1227,7 @@ esac
 # plan_withdrawn_refusal
 plan_withdrawn_refusal() {
   local withdrawn
-  withdrawn=$(ledger_jq 'plan_approval | select(.state == "withdrawn") | "\(.ts) in Discord message \(.discord_message)"' -r <<<"$events")
+  withdrawn=$(ledger_jq 'plan_approval | select(.state == "withdrawn") | "\(.ts) in Discord message \(.message | door_id)"' -r <<<"$events")
   [[ -z $withdrawn ]] ||
     die "$task's plan approval was withdrawn at $withdrawn, so no $handoff hand-off; approve the plan again first (step 3 of the manual)"
 }

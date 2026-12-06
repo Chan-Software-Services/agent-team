@@ -353,7 +353,7 @@ fn a_report_id_in_the_ledger_at_start_is_a_key_already_held() {
             push: answer.appended.push,
             inbox: answer.appended.inbox,
             task: "T1".to_owned(),
-            kind: "thread".to_owned(),
+            kind: "conversation".to_owned(),
             warnings: Vec::new(),
         }
     );
@@ -493,7 +493,7 @@ fn a_torn_or_newer_ledger_refuses_to_open_with_the_appends_words() {
     assert_eq!(torn.exit_code(), 70);
     let newer = format!(
         "{RAN}\n{}\n",
-        r#"{"ts":"2026-12-01T00:00:01Z","task":"T1","event":"thread","v":2}"#
+        r#"{"ts":"2026-12-01T00:00:01Z","task":"T1","event":"conversation","v":3}"#
     );
     fs::write(home.ledger(), newer).expect("a newer ledger");
     let newer = home.open().expect_err("newer");

@@ -2920,7 +2920,7 @@ assert_prod_write_gated() {
   assert_equal "$(launches)" "$(jq -cn --arg wt "$wt1" --arg r "$request" '{task: "T7", event: "launch",
     role: "ops", session: "5b3c0d2f", worktree: $wt, toolkits: ["prod-read"], project: "proj",
     branch: "feat/T7-one", machine: "home-pc", category: "ops", model: "default", model_from: "default", effort: "default", effort_from: "default", request: $r,
-    discord_message: ($r | split("/") | last)}')"
+    message: {door: "discord", id: ($r | split("/") | last)}}')"
   run_bin -0 team-log --check
 }
 
@@ -2931,7 +2931,7 @@ assert_prod_write_gated() {
   request=$(ops_request 1563)
   run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
   assert_equal "$(stub_calls curl | jq -r '.[-1]')" "https://discord.com/api/v10/channels/1563/messages/${request##*/}"
-  assert_equal "$(launches | jq -c '[.request, .discord_message]')" "$(jq -cn --arg r "$request" '[$r, ($r | split("/") | last)]')"
+  assert_equal "$(launches | jq -c '[.request, .message.id]')" "$(jq -cn --arg r "$request" '[$r, ($r | split("/") | last)]')"
   request=$(ops_request --ago 3540 1563)
   run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
   run_bin -0 team-log --check
