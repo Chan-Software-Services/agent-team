@@ -136,7 +136,7 @@
 # --item runs it): prints the standing item numbered n, as "ask <task> <id>", "pr <task> <url>",
 # "interview <task> <thread>", "walk <task> <thread>" ("walk <task>" for a walk with no thread) or
 # "note <task or -> <id>", a note of the assistant's list with " assistant" after it. It reads
-# waiting.json alone, with no lock, no Discord and no lease check (the lease-fence hook blocks it on
+# waiting.json alone, with no lock, no Discord and no lease check (team guard fence blocks it on
 # a fenced machine), and refuses with exit 1 a number no standing item holds: "item <n> no longer
 # waits: the list posted <time> showed it as <its line>" when the latest post showed it, else "no
 # item <n> waits; the list holds 1, 2 and 4" (or "nothing waits"); and a waiting.json that is
@@ -232,8 +232,8 @@ read=''
 [[ -z $item$lines ]] || read=--read
 why=$(worker_refusal "" "edits nothing in Discord" $read) && die "$why"
 
-# --item reads waiting.json alone: no lock, no Discord and no lease check, which the lease-fence
-# hook makes on a fenced machine.
+# --item reads waiting.json alone: no lock, no Discord and no lease check, which team guard fence
+# makes on a fenced machine.
 if [[ -n $item ]]; then
   waiting=$TEAM_HOME/waiting.json
   [[ -e $waiting ]] || die "no waiting list yet; team-inbox writes it"

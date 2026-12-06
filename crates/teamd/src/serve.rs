@@ -6,19 +6,18 @@ use std::process;
 use std::sync::Arc;
 use std::time::Duration;
 
-use team_api::wire::{ReplayStatus, ScheduleStatus, canonical_home, socket_path};
+use harness_claude_code::verbs::ClaudeCode;
+use team_api::wire::{ScheduleStatus, canonical_home, socket_path};
 use team_clock::{Clock, SystemClock};
 use team_core::effects::{self, CHECKS, Claim};
-use team_core::notice::{self, Owed};
+use team_core::lease::Ports;
+use team_core::notice;
 use team_core::replay::{Machine, Replay};
-use team_core::reports::recorded::Recorded;
 use team_core::sessions::Poll;
-use team_core::writer::{Answer, Batch, Batched, Request, Writer};
+use team_core::writer::{Request, Writer};
 use team_core::{ledger, replay};
-use team_model::effect::Effects;
 use team_model::error::{Class, Error, FileAction, Reason};
 use team_model::session::TaskSession;
-use team_platform::socket::Hangup;
 use team_platform::{LockGuard, Platform};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -31,12 +30,13 @@ use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{Layer, fmt};
 
-use crate::api::{self, Activity, Identity, Shared};
-use crate::{Streams, json_line, own_uid, say};
-use crate::{reports, vcs};
+use teamd::api::{self, Activity, Found, Identity, Job, Shared, SharedPlatform, Snapshot};
+use teamd::lease::{LeasePorts, LeaseService, PortsFactory};
+use teamd::reports;
 use teamd::schedule::{Notices, Scheduler};
+use vcs_github::gh::GitHub;
 
-pub type SharedPlatform = Arc<dyn Platform + Send + Sync>;
+use crate::{Streams, json_line, own_uid, say, session, vcs};
 
 const LOG_DIRECTORY: &str = "teamd";
 const LOG_PREFIX: &str = "teamd.log";
@@ -46,63 +46,12 @@ const QUEUED_APPENDS: usize = 64;
 const ACCEPT_RETRY: Duration = Duration::from_millis(100);
 const DRAIN: Duration = Duration::from_secs(5);
 
-#[derive(Debug)]
-pub enum Job {
-    Append(
-        Request,
-        Option<Arc<Hangup>>,
-        oneshot::Sender<Result<Answer, Error>>,
-    ),
-    AppendAll(Batch, oneshot::Sender<Result<Batched, Error>>),
-    Recorded {
-        id: String,
-        reply: oneshot::Sender<Result<Option<Found>, Error>>,
-    },
-    Owed(oneshot::Sender<Result<(Owed, Effects), Error>>),
-    Stop,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Found {
-    pub recorded: Recorded,
-    pub name: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Snapshot {
-    pub lines: u64,
-    pub chain_head: Option<String>,
-    pub replay: ReplayStatus,
-    pub standing: u64,
-    pub sessions: Vec<TaskSession>,
-    pub known: Vec<TaskSession>,
-    pub effects: Effects,
-}
-
-impl Snapshot {
-    fn of(writer: &Writer) -> Snapshot {
-        let replay = writer.replay();
-        Snapshot {
-            lines: replay.report.total,
-            chain_head: replay.chain_head().map(str::to_owned),
-            replay: ReplayStatus {
-                total: replay.report.total,
-                bad: replay.report.bad_lines(),
-                versions: replay.report.versions.clone(),
-            },
-            standing: replay.effects.interrupted().len() as u64,
-            sessions: replay.sessions.standing().cloned().collect(),
-            known: replay.sessions.all().to_vec(),
-            effects: replay.effects.clone(),
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Serving {
     pub idle_exit: Option<Duration>,
     pub heartbeat: bool,
     pub code: PathBuf,
+    pub lease_watch: bool,
 }
 
 pub fn run(platform: Box<dyn Platform + Send + Sync>, serving: Serving) -> Result<(), Error> {
@@ -181,24 +130,40 @@ async fn listen(
         log_schedule(scheduler.start(platform.as_ref(), SystemClock.now()));
     }
     let (scheduled, schedule) = watch::channel(schedule_status(scheduler.as_ref()));
-    let (stop, stopping) = watch::channel(false);
+    let lease = LeaseService::new(
+        real_ports(Arc::clone(&platform)),
+        home.to_path_buf(),
+        serving.code.clone(),
+    );
+    let github = Arc::clone(&platform);
     let shared = Arc::new(Shared {
         platform,
         identity,
+        lease,
         jobs: jobs.clone(),
         snapshot,
         schedule,
         activity: Activity::new(Instant::now()),
-        observe: api::observe_harness(),
+        observe: session::observe_harness(),
         poll: tokio::sync::Mutex::new(Poll::new()),
         code: serving.code.clone(),
         intake: tokio::sync::Mutex::new(()),
+        vcs: Arc::new(move || vcs::boxed(Arc::clone(&github))),
+        harness: Arc::new(session::boxed_adapter),
     });
+    let (stop, stopping) = watch::channel(false);
     let notifying = tokio::spawn(reports::send_notices(
         Arc::clone(&shared),
         notices,
         stopping.clone(),
     ));
+    let watching = serving.lease_watch.then(|| {
+        tokio::spawn(teamd::watch::run(
+            shared.lease.clone(),
+            teamd::watch::INTERVAL,
+            stopping.clone(),
+        ))
+    });
     let mut connections = JoinSet::new();
     tracing::info!("serving {} on {}", home.display(), socket.display());
     loop {
@@ -250,6 +215,16 @@ async fn listen(
     let written = writing
         .await
         .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())));
+    if let Some(watching) = watching {
+        let watch_stop = watching.abort_handle();
+        if tokio::time::timeout(DRAIN, watching).await.is_err() {
+            watch_stop.abort();
+            tracing::warn!(
+                "the lease watch was still reading {} seconds after teamd stopped serving",
+                DRAIN.as_secs()
+            );
+        }
+    }
     let drained = tokio::time::timeout(DRAIN, async {
         while connections.join_next().await.is_some() {}
     })
@@ -516,5 +491,32 @@ fn unavailable(action: FileAction, path: &Path, error: &io::Error) -> Error {
         action,
         path: path.to_path_buf(),
         cause: error.to_string(),
+    })
+}
+
+struct RealPorts {
+    platform: SharedPlatform,
+    github: GitHub,
+    harness: ClaudeCode,
+}
+
+impl LeasePorts for RealPorts {
+    fn ports(&self) -> Ports<'_> {
+        Ports {
+            platform: self.platform.as_ref(),
+            vcs: &self.github,
+            clock: &SystemClock,
+            harness: &self.harness,
+        }
+    }
+}
+
+fn real_ports(platform: SharedPlatform) -> PortsFactory {
+    Arc::new(move || {
+        Ok(Box::new(RealPorts {
+            github: vcs::github(Arc::clone(&platform))?,
+            harness: session::adapter(std::env::consts::OS)?,
+            platform: Arc::clone(&platform),
+        }) as Box<dyn LeasePorts>)
     })
 }

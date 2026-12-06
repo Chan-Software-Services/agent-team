@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use crate::authority::{Principal, Verb};
 use crate::ids::Adapter;
+use crate::lease::Anchor;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Class {
@@ -188,6 +189,102 @@ pub enum Reason {
         cause: String,
     },
     InvalidWorkerLogin(PathBuf),
+    LeaseMalformed {
+        tip: String,
+    },
+    LeaseHeld {
+        holder: String,
+        epoch: u64,
+        stale: bool,
+        age_minutes: Option<i64>,
+    },
+    StealMistyped {
+        typed: String,
+        holder: String,
+    },
+    StealNoTerminal(String),
+    AcceptNoTerminal(String),
+    AssistantRefused(String),
+    LeaseUnconfirmed(String),
+    LeaseNoRemote(PathBuf),
+    LeaseFenced {
+        machine: String,
+        why: String,
+    },
+    LeaseReleased {
+        holder: Option<String>,
+        epoch: u64,
+    },
+    LeaseHeldElsewhere {
+        machine: String,
+        holder: String,
+        epoch: u64,
+        age_minutes: Option<i64>,
+        was_mine: bool,
+    },
+    LeaseUnrecorded {
+        machine: String,
+        epoch: u64,
+    },
+    LeaseEpochUnwritten {
+        machine: String,
+        epoch: u64,
+        written: u64,
+    },
+    LeaseLostFenced {
+        machine: String,
+        seen: String,
+        outcome: String,
+    },
+    AnchorNotExtended {
+        commit: String,
+        line: u64,
+    },
+    LedgerNotExtending {
+        anchor: Anchor,
+        ledger: Anchor,
+    },
+    AcceptLedgerMiscount {
+        typed: String,
+        lines: u64,
+    },
+    GithubUnreachable {
+        reason: String,
+        what: String,
+    },
+    LeaseMoved {
+        attempts: u32,
+        last: String,
+    },
+    LeaseLockHeld {
+        path: PathBuf,
+        wait: Duration,
+    },
+    LeaseRefusalFenced {
+        machine: String,
+        why: String,
+        does: String,
+    },
+    LeaseRefusalLost {
+        machine: String,
+        holder: String,
+        state: String,
+        epoch: u64,
+        does: String,
+    },
+    OfflineHold {
+        clock: String,
+        assistant: bool,
+    },
+    GuardHomeless {
+        machine: String,
+        homeless: String,
+    },
+    GuardLeaseUnread {
+        machine: String,
+        cause: String,
+        blocked: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -311,6 +408,31 @@ impl Reason {
             Reason::CommandFailed { .. } => "command_failed",
             Reason::UnreadableAnswer { .. } => "unreadable_answer",
             Reason::InvalidWorkerLogin(..) => "invalid_worker_login",
+            Reason::LeaseMalformed { .. } => "lease_malformed",
+            Reason::LeaseHeld { .. } => "lease_held",
+            Reason::StealMistyped { .. } => "steal_mistyped",
+            Reason::StealNoTerminal(..) => "steal_no_terminal",
+            Reason::AcceptNoTerminal(..) => "accept_no_terminal",
+            Reason::AssistantRefused(..) => "assistant_refused",
+            Reason::LeaseUnconfirmed(..) => "lease_unconfirmed",
+            Reason::LeaseNoRemote(..) => "lease_no_remote",
+            Reason::LeaseFenced { .. } => "lease_fenced",
+            Reason::LeaseReleased { .. } => "lease_released",
+            Reason::LeaseHeldElsewhere { .. } => "lease_held_elsewhere",
+            Reason::LeaseUnrecorded { .. } => "lease_unrecorded",
+            Reason::LeaseEpochUnwritten { .. } => "lease_epoch_unwritten",
+            Reason::LeaseLostFenced { .. } => "lease_lost_fenced",
+            Reason::AnchorNotExtended { .. } => "anchor_not_extended",
+            Reason::LedgerNotExtending { .. } => "ledger_not_extending",
+            Reason::AcceptLedgerMiscount { .. } => "accept_ledger_miscount",
+            Reason::GithubUnreachable { .. } => "github_unreachable",
+            Reason::LeaseMoved { .. } => "lease_moved",
+            Reason::LeaseLockHeld { .. } => "lease_lock_held",
+            Reason::LeaseRefusalFenced { .. } => "lease_refusal_fenced",
+            Reason::LeaseRefusalLost { .. } => "lease_refusal_lost",
+            Reason::OfflineHold { .. } => "offline_hold",
+            Reason::GuardHomeless { .. } => "guard_homeless",
+            Reason::GuardLeaseUnread { .. } => "guard_lease_unread",
         }
     }
 }
@@ -644,6 +766,179 @@ impl fmt::Display for Reason {
                 "{} is not one login=<a GitHub login> line",
                 path.display()
             ),
+            Reason::LeaseMalformed { tip } => write!(
+                formatter,
+                "origin's lease branch at {} holds no lease: lease.json is missing or malformed",
+                Short(tip)
+            ),
+            Reason::LeaseHeld {
+                holder,
+                epoch,
+                stale,
+                age_minutes,
+            } => write!(
+                formatter,
+                "the lease is held by {holder} (epoch {epoch}), {}: renewed {} minutes ago; release it there first (team lease release, or a handoff), or steal it with team lease take --steal in your own terminal",
+                if *stale { "stale" } else { "fresh" },
+                Minutes(*age_minutes)
+            ),
+            Reason::StealMistyped { typed, holder } => write!(
+                formatter,
+                "'{typed}' is not the holder's name, {holder}; nothing stolen"
+            ),
+            Reason::StealNoTerminal(tty) => write!(
+                formatter,
+                "no terminal to confirm the steal on ({tty}); steal only from your own terminal"
+            ),
+            Reason::AcceptNoTerminal(tty) => write!(
+                formatter,
+                "no terminal to confirm the ledger on ({tty}); accept it only from your own terminal"
+            ),
+            Reason::AssistantRefused(does) => write!(
+                formatter,
+                "an assistant session {does}: that is the coordinator's; send it your message"
+            ),
+            Reason::LeaseUnconfirmed(cause) => write!(
+                formatter,
+                "{cause}; showing the last known lease, unconfirmed"
+            ),
+            Reason::LeaseNoRemote(home) => write!(
+                formatter,
+                "the team home {} has no git remote origin, where the lease lives",
+                home.display()
+            ),
+            Reason::LeaseFenced { machine, why } => {
+                write!(formatter, "{machine} is {why}; team lease take clears it")
+            }
+            Reason::LeaseReleased { holder, epoch } => write!(
+                formatter,
+                "the lease is released (last held by {}, epoch {epoch}); take it with team lease take",
+                holder.as_deref().unwrap_or("nobody")
+            ),
+            Reason::LeaseHeldElsewhere {
+                machine,
+                holder,
+                epoch,
+                age_minutes,
+                was_mine,
+            } => write!(
+                formatter,
+                "{machine} {} the lease: {holder} holds it (epoch {epoch}, renewed {} minutes ago)",
+                if *was_mine {
+                    "no longer holds"
+                } else {
+                    "does not hold"
+                },
+                Minutes(*age_minutes)
+            ),
+            Reason::LeaseUnrecorded { machine, epoch } => write!(
+                formatter,
+                "the lease names {machine} at epoch {epoch}, but this machine has no record of taking it; run team lease take to take it again"
+            ),
+            Reason::LeaseEpochUnwritten {
+                machine,
+                epoch,
+                written,
+            } => write!(
+                formatter,
+                "the lease names {machine} at epoch {epoch}, but this machine last wrote epoch {written}; run team lease take to take it again"
+            ),
+            Reason::LeaseLostFenced {
+                machine,
+                seen,
+                outcome,
+            } => write!(
+                formatter,
+                "{machine} no longer holds the lease: {seen}; fenced {machine}: {outcome}; team lease take clears the fence"
+            ),
+            Reason::AnchorNotExtended { commit, line } => write!(
+                formatter,
+                "the ledger at {} does not extend the lease's anchor, line {line}",
+                Short(commit)
+            ),
+            Reason::LedgerNotExtending { anchor, ledger } => write!(
+                formatter,
+                "the team home's ledger does not extend the lease's anchor (line {}, head {}): it has {} lines, the last with head {}; pull the team home, or pass it with team lease take --accept-ledger on Daniel's terminal",
+                anchor.lines,
+                Short(&anchor.head),
+                ledger.lines,
+                Short(&ledger.head)
+            ),
+            Reason::AcceptLedgerMiscount { typed, lines } => write!(
+                formatter,
+                "'{typed}' is not the ledger's line count, {lines}; nothing taken"
+            ),
+            Reason::GithubUnreachable { reason, what } => {
+                write!(formatter, "GitHub is unreachable ({reason}); {what}")
+            }
+            Reason::LeaseMoved { attempts, last } => write!(
+                formatter,
+                "the lease moved under each of {attempts} attempts (last: {last}); nothing changed"
+            ),
+            Reason::LeaseLockHeld { path, wait } => write!(
+                formatter,
+                "another lease command has held {} for {}; try again",
+                path.display(),
+                Wait(*wait)
+            ),
+            Reason::LeaseRefusalFenced { machine, why, does } => {
+                write!(formatter, "{machine} is {why}: a fenced machine {does}")
+            }
+            Reason::LeaseRefusalLost {
+                machine,
+                holder,
+                state,
+                epoch,
+                does,
+            } => write!(
+                formatter,
+                "{machine} no longer holds the lease: origin names {holder} ({state}, epoch {epoch}): a machine that lost the lease {does}"
+            ),
+            Reason::OfflineHold { clock, assistant } => write!(
+                formatter,
+                "GitHub is unreachable (since {clock}); the team is holding: {}",
+                if *assistant {
+                    "keep talking with Daniel, and touch no GitHub (no gh, gh-axi or git push) until your Bash calls stop being held."
+                } else {
+                    "commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait."
+                }
+            ),
+            Reason::GuardHomeless { machine, homeless } => write!(
+                formatter,
+                "team guard fence cannot tell whether {machine} holds the lease, since {homeless}; a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way."
+            ),
+            Reason::GuardLeaseUnread {
+                machine,
+                cause,
+                blocked,
+            } => write!(
+                formatter,
+                "team guard fence cannot read the lease ({cause}), so it cannot tell whether {machine} still holds it; a guard that cannot decide refuses, so {}",
+                if *blocked {
+                    "report it as BLOCKED and do not reach it another way."
+                } else {
+                    "wait for GitHub to answer and do not reach it another way."
+                }
+            ),
+        }
+    }
+}
+
+struct Short<'a>(&'a str);
+
+impl fmt::Display for Short<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.0.get(..12).unwrap_or(self.0))
+    }
+}
+
+struct Minutes(Option<i64>);
+
+impl fmt::Display for Minutes {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            Some(minutes) => write!(formatter, "{minutes}"),
+            None => Ok(()),
         }
     }
 }
@@ -1170,6 +1465,183 @@ mod tests {
             (
                 Reason::InvalidWorkerLogin(PathBuf::from("/code/bin/lib/worker-login")),
                 "/code/bin/lib/worker-login is not one login=<a GitHub login> line",
+            ),
+            (
+                Reason::LeaseMalformed {
+                    tip: "0123456789abcdef".to_owned(),
+                },
+                "origin's lease branch at 0123456789ab holds no lease: lease.json is missing or malformed",
+            ),
+            (
+                Reason::LeaseHeld {
+                    holder: "mac".to_owned(),
+                    epoch: 4,
+                    stale: false,
+                    age_minutes: Some(3),
+                },
+                "the lease is held by mac (epoch 4), fresh: renewed 3 minutes ago; release it there first (team lease release, or a handoff), or steal it with team lease take --steal in your own terminal",
+            ),
+            (
+                Reason::StealMistyped {
+                    typed: "mca".to_owned(),
+                    holder: "mac".to_owned(),
+                },
+                "'mca' is not the holder's name, mac; nothing stolen",
+            ),
+            (
+                Reason::StealNoTerminal("not a tty".to_owned()),
+                "no terminal to confirm the steal on (not a tty); steal only from your own terminal",
+            ),
+            (
+                Reason::AcceptNoTerminal("/dev/tty".to_owned()),
+                "no terminal to confirm the ledger on (/dev/tty); accept it only from your own terminal",
+            ),
+            (
+                Reason::AssistantRefused("runs no team lease take".to_owned()),
+                "an assistant session runs no team lease take: that is the coordinator's; send it your message",
+            ),
+            (
+                Reason::LeaseUnconfirmed("no teamd serves /h".to_owned()),
+                "no teamd serves /h; showing the last known lease, unconfirmed",
+            ),
+            (
+                Reason::LeaseNoRemote(PathBuf::from("/h")),
+                "the team home /h has no git remote origin, where the lease lives",
+            ),
+            (
+                Reason::LeaseFenced {
+                    machine: "arch".to_owned(),
+                    why: "fenced since 2026-12-01T00:00:00Z".to_owned(),
+                },
+                "arch is fenced since 2026-12-01T00:00:00Z; team lease take clears it",
+            ),
+            (
+                Reason::LeaseReleased {
+                    holder: None,
+                    epoch: 2,
+                },
+                "the lease is released (last held by nobody, epoch 2); take it with team lease take",
+            ),
+            (
+                Reason::LeaseHeldElsewhere {
+                    machine: "arch".to_owned(),
+                    holder: "mac".to_owned(),
+                    epoch: 5,
+                    age_minutes: None,
+                    was_mine: true,
+                },
+                "arch no longer holds the lease: mac holds it (epoch 5, renewed  minutes ago)",
+            ),
+            (
+                Reason::LeaseUnrecorded {
+                    machine: "arch".to_owned(),
+                    epoch: 5,
+                },
+                "the lease names arch at epoch 5, but this machine has no record of taking it; run team lease take to take it again",
+            ),
+            (
+                Reason::LeaseEpochUnwritten {
+                    machine: "arch".to_owned(),
+                    epoch: 5,
+                    written: 4,
+                },
+                "the lease names arch at epoch 5, but this machine last wrote epoch 4; run team lease take to take it again",
+            ),
+            (
+                Reason::LeaseLostFenced {
+                    machine: "arch".to_owned(),
+                    seen: "mac holds it (epoch 6)".to_owned(),
+                    outcome: "no team session was live".to_owned(),
+                },
+                "arch no longer holds the lease: mac holds it (epoch 6); fenced arch: no team session was live; team lease take clears the fence",
+            ),
+            (
+                Reason::AnchorNotExtended {
+                    commit: "fedcba9876543210".to_owned(),
+                    line: 12,
+                },
+                "the ledger at fedcba987654 does not extend the lease's anchor, line 12",
+            ),
+            (
+                Reason::LedgerNotExtending {
+                    anchor: Anchor {
+                        lines: 3,
+                        head: "aaaaaaaaaaaaaaaa".to_owned(),
+                    },
+                    ledger: Anchor {
+                        lines: 2,
+                        head: "bbbbbbbbbbbbbbbb".to_owned(),
+                    },
+                },
+                "the team home's ledger does not extend the lease's anchor (line 3, head aaaaaaaaaaaa): it has 2 lines, the last with head bbbbbbbbbbbb; pull the team home, or pass it with team lease take --accept-ledger on Daniel's terminal",
+            ),
+            (
+                Reason::AcceptLedgerMiscount {
+                    typed: "40".to_owned(),
+                    lines: 41,
+                },
+                "'40' is not the ledger's line count, 41; nothing taken",
+            ),
+            (
+                Reason::GithubUnreachable {
+                    reason: "git fetch timed out".to_owned(),
+                    what: "nothing changed".to_owned(),
+                },
+                "GitHub is unreachable (git fetch timed out); nothing changed",
+            ),
+            (
+                Reason::LeaseMoved {
+                    attempts: 10,
+                    last: "stale info".to_owned(),
+                },
+                "the lease moved under each of 10 attempts (last: stale info); nothing changed",
+            ),
+            (
+                Reason::LeaseLockHeld {
+                    path: PathBuf::from("/state/lease.lock"),
+                    wait: Duration::from_secs(120),
+                },
+                "another lease command has held /state/lease.lock for 120s; try again",
+            ),
+            (
+                Reason::LeaseRefusalFenced {
+                    machine: "arch".to_owned(),
+                    why: "fenced since 2026-12-01T00:00:00Z".to_owned(),
+                    does: "pushes nothing; commit locally and stop.".to_owned(),
+                },
+                "arch is fenced since 2026-12-01T00:00:00Z: a fenced machine pushes nothing; commit locally and stop.",
+            ),
+            (
+                Reason::LeaseRefusalLost {
+                    machine: "arch".to_owned(),
+                    holder: "mac".to_owned(),
+                    state: "held".to_owned(),
+                    epoch: 7,
+                    does: "archives no thread; the coordinator on the holder does.".to_owned(),
+                },
+                "arch no longer holds the lease: origin names mac (held, epoch 7): a machine that lost the lease archives no thread; the coordinator on the holder does.",
+            ),
+            (
+                Reason::OfflineHold {
+                    clock: "09:15".to_owned(),
+                    assistant: false,
+                },
+                "GitHub is unreachable (since 09:15); the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait.",
+            ),
+            (
+                Reason::GuardHomeless {
+                    machine: "arch".to_owned(),
+                    homeless: "the team home is missing".to_owned(),
+                },
+                "team guard fence cannot tell whether arch holds the lease, since the team home is missing; a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way.",
+            ),
+            (
+                Reason::GuardLeaseUnread {
+                    machine: "arch".to_owned(),
+                    cause: "origin did not answer".to_owned(),
+                    blocked: false,
+                },
+                "team guard fence cannot read the lease (origin did not answer), so it cannot tell whether arch still holds it; a guard that cannot decide refuses, so wait for GitHub to answer and do not reach it another way.",
             ),
         ];
         let mut ids = std::collections::BTreeMap::new();

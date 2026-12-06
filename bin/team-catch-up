@@ -54,7 +54,7 @@
 # one is missing", the merge's full sha, and last the next step: arm team-next T<n> --ci,
 # the checks wait on the merge, which then prints the merge ask at the reviewed head (or the
 # default word's merge, when it covers it).
-# The coordinator runs it; lease-fence blocks it on a machine that lost the lease, as its git push
+# The coordinator runs it; team guard fence blocks it on a machine that lost the lease, as its git push
 # and team-merge.
 # Refused, exit 1, before it reads or changes anything: a worker session (an AGENT_TEAM_ROLE but
 # coordinator; worker_refusal in bin/lib/team.sh), in every form; --help still answers.

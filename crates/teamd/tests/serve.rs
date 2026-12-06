@@ -14,11 +14,13 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use team_api::client::Client;
 use team_api::wire::{
-    Activity, AppendRequest, Fenced, NamedSession, ReplayStatus, canonical_home, socket_path,
+    Activity, AppendRequest, Fenced, LeaseAnchor, NamedSession, ReplayStatus, Unextended,
+    canonical_home, socket_path,
 };
 use team_model::chain;
 use team_model::error::{Class, Error};
 use team_model::ids::TaskId;
+use team_model::lease::{Anchor, Lease, PROBE, Probe, State};
 use team_model::report::Report;
 use team_model::upcast::CURRENT_VERSION;
 
@@ -94,6 +96,27 @@ impl Home {
             json!({"since": since, "holder": "box-2", "epoch": 4}).to_string(),
         )
         .expect("the fence");
+    }
+
+    fn probe(&self, anchor: Anchor) {
+        fs::create_dir_all(self.state()).expect("the state directory");
+        let probe = Probe {
+            checked_at: "2026-12-01T09:30:00Z".to_owned(),
+            reachable: true,
+            tip: Some("c1".to_owned()),
+            lease: Some(Lease {
+                holder: Some("box-1".to_owned()),
+                epoch: 3,
+                state: State::Held,
+                anchor: Some(anchor),
+                ..Lease::released()
+            }),
+        };
+        fs::write(
+            self.state().join(PROBE),
+            serde_json::to_vec(&probe).expect("the probe's bytes"),
+        )
+        .expect("the probe");
     }
 
     fn command(&self, arguments: &[&str]) -> Command {
@@ -515,6 +538,245 @@ fn a_fenced_machine_shows_its_fence_and_refuses_an_append_with_the_spec_words() 
         "box-1 is fenced since 2026-12-01T09:30:00Z: teamd appends nothing until a take clears the fence"
     );
     assert_eq!(home.text(), "");
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+fn unreachable_origin(home: &Home) {
+    for arguments in [
+        &["init", "-q", "-b", "dev"][..],
+        &[
+            "remote",
+            "add",
+            "origin",
+            "http://127.0.0.1:9/agent-team.git",
+        ],
+    ] {
+        let status = Command::new("git")
+            .arg("-C")
+            .arg(home.records())
+            .args(arguments)
+            .status()
+            .expect("git runs");
+        assert!(status.success(), "git {arguments:?}");
+    }
+}
+
+fn watched(home: &Home, arguments: &[&str]) -> Child {
+    let mut command = home.command(arguments);
+    if let Some(path) = std::env::var_os("PATH") {
+        command.env("PATH", path);
+    }
+    command
+        .stdin(Stdio::null())
+        .spawn()
+        .expect("teamd serve starts")
+}
+
+#[test]
+fn serves_lease_watch_reads_origin_at_once_writing_an_unreachable_probe() {
+    let home = Home::new();
+    home.name_machine("box-1");
+    unreachable_origin(&home);
+    let mut service = watched(
+        &home,
+        &["serve", "--idle-exit", SAFETY_IDLE, "--no-heartbeat"],
+    );
+    let _client = home.connect(&mut service);
+    let probe = home.state().join(PROBE);
+    let started = Instant::now();
+    while !probe.exists() {
+        assert!(started.elapsed() < START_WAIT, "no probe: {}", home.log());
+        thread::sleep(Duration::from_millis(20));
+    }
+    let read: Probe =
+        serde_json::from_slice(&fs::read(&probe).expect("the probe")).expect("a probe");
+    assert!(!read.reachable);
+    assert!(!home.state().join("fenced").exists());
+    let (code, _, stderr) = said(&terminate(&mut service));
+    assert_eq!(code, Some(0), "{stderr}");
+}
+
+#[test]
+fn no_lease_watch_reads_no_origin_and_writes_no_probe() {
+    let home = Home::new();
+    home.name_machine("box-1");
+    unreachable_origin(&home);
+    let mut service = watched(
+        &home,
+        &[
+            "serve",
+            "--idle-exit",
+            SAFETY_IDLE,
+            "--no-heartbeat",
+            "--no-lease-watch",
+        ],
+    );
+    let client = home.connect(&mut service);
+    client.append(&append(RAN, None)).expect("the append");
+    client.status().expect("the status");
+    thread::sleep(Duration::from_millis(500));
+    let (code, _, stderr) = said(&terminate(&mut service));
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(!home.state().join(PROBE).exists(), "{}", home.log());
+}
+
+#[test]
+fn a_holder_whose_ledger_does_not_extend_the_anchor_refuses_appends_and_says_so_until_re_anchored()
+{
+    let home = Home::new();
+    home.name_machine("box-1");
+    let head = "a".repeat(64);
+    home.probe(Anchor {
+        lines: 2,
+        head: head.clone(),
+    });
+    let mut service = home.serve(SAFETY_IDLE);
+    let client = home.connect(&mut service);
+    let error: Error = client
+        .append(&append(RAN, None))
+        .expect_err("not extending");
+    assert_eq!(error.class, Class::Refused);
+    assert_eq!(
+        error.to_string(),
+        "the team home's ledger does not extend the lease's anchor (line 2, head aaaaaaaaaaaa): it has 0 lines, the last with head ; pull the team home, or pass it with team lease take --accept-ledger on Daniel's terminal"
+    );
+    assert_eq!(
+        client.status().expect("the status").unextended,
+        Some(Unextended {
+            anchor: LeaseAnchor { lines: 2, head },
+            ledger: LeaseAnchor {
+                lines: 0,
+                head: String::new()
+            },
+        })
+    );
+    assert_eq!(home.text(), "");
+    home.probe(Anchor::of(b""));
+    assert_eq!(client.status().expect("the status").unextended, None);
+    client.append(&append(RAN, None)).expect("the append");
+    assert_eq!(home.text().lines().count(), 1);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+fn git(directory: &Path, arguments: &[&str], input: Option<&[u8]>) -> String {
+    let mut child = Command::new("git")
+        .arg("-C")
+        .arg(directory)
+        .args(arguments)
+        .env("GIT_AUTHOR_NAME", "test")
+        .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
+        .env("GIT_COMMITTER_NAME", "test")
+        .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("git runs");
+    let mut stdin = child.stdin.take().expect("git's stdin");
+    if let Some(input) = input {
+        stdin.write_all(input).expect("git's input is written");
+    }
+    drop(stdin);
+    let output = child.wait_with_output().expect("git ends");
+    assert!(
+        output.status.success(),
+        "git {arguments:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout)
+        .expect("git says text")
+        .trim()
+        .to_owned()
+}
+
+fn lease_on_origin(home: &Home, lease: &Lease) {
+    let origin = home.root.join("origin.git");
+    fs::create_dir_all(&origin).expect("the origin directory");
+    git(&origin, &["init", "-q", "--bare"], None);
+    let records = home.records();
+    git(&records, &["init", "-q", "-b", "dev"], None);
+    git(
+        &records,
+        &["remote", "add", "origin", &origin.to_string_lossy()],
+        None,
+    );
+    let bytes = serde_json::to_vec_pretty(lease).expect("the lease encodes");
+    let blob = git(&records, &["hash-object", "-w", "--stdin"], Some(&bytes));
+    let tree = git(
+        &records,
+        &["mktree"],
+        Some(format!("100644 blob {blob}\tlease.json\n").as_bytes()),
+    );
+    let commit = git(&records, &["commit-tree", &tree, "-m", "lease"], None);
+    git(
+        &records,
+        &[
+            "push",
+            "-q",
+            "origin",
+            &format!("{commit}:refs/heads/lease"),
+        ],
+        None,
+    );
+}
+
+#[test]
+fn a_holder_unprobed_at_start_whose_watch_then_reads_an_anchor_the_ledger_does_not_extend_refuses_appends()
+ {
+    let home = Home::new();
+    home.name_machine("box-1");
+    fs::write(home.ledger(), "").expect("the ledger");
+    for event in [RAN, QUEUED, NEWER] {
+        home.append_outside(event);
+    }
+    let head = "b".repeat(64);
+    lease_on_origin(
+        &home,
+        &Lease {
+            holder: Some("box-1".to_owned()),
+            epoch: 3,
+            state: State::Held,
+            taken_at: Some("2026-12-01T09:00:00Z".to_owned()),
+            renewed_at: Some("2026-12-01T09:00:00Z".to_owned()),
+            anchor: Some(Anchor {
+                lines: 5,
+                head: head.clone(),
+            }),
+            ..Lease::released()
+        },
+    );
+    assert!(!home.state().join(PROBE).exists());
+    let mut service = watched(
+        &home,
+        &["serve", "--idle-exit", SAFETY_IDLE, "--no-heartbeat"],
+    );
+    let client = home.connect(&mut service);
+    let probe = home.state().join(PROBE);
+    let started = Instant::now();
+    while !probe.exists() {
+        assert!(started.elapsed() < START_WAIT, "no probe: {}", home.log());
+        thread::sleep(Duration::from_millis(20));
+    }
+    let read: Probe =
+        serde_json::from_slice(&fs::read(&probe).expect("the probe")).expect("a probe");
+    assert!(read.reachable, "{}", home.log());
+    let error: Error = client
+        .append(&append(RAN, None))
+        .expect_err("not extending");
+    assert_eq!(error.class, Class::Refused, "{error}\n{}", home.log());
+    assert!(
+        error
+            .to_string()
+            .starts_with("the team home's ledger does not extend the lease's anchor (line 5, head bbbbbbbbbbbb): it has 3 lines"),
+        "{error}"
+    );
+    let status = client.status().expect("the status");
+    assert_eq!(
+        status.unextended.map(|held| held.anchor),
+        Some(LeaseAnchor { lines: 5, head })
+    );
+    assert_eq!(home.text().lines().count(), 3);
+    assert!(!home.state().join("fenced").exists());
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 

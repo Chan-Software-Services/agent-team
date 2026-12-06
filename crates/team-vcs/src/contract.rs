@@ -14,7 +14,7 @@ use team_model::error::{Class, Error};
 use tempfile::TempDir;
 
 use crate::fake::ScriptedGithub;
-use crate::types::{Login, LoginKind, Pr, PrState, RateLimit};
+use crate::types::{Login, LoginKind, Pr, PrState, RateLimit, Record, RecordRead, RecordWrite};
 use crate::vcs::Vcs;
 
 pub const WORKER: &str = "some-worker";
@@ -92,6 +92,33 @@ macro_rules! contract_suite {
         fn the_login_reads_as_set_for_either_kind() {
             $crate::contract::the_login_reads_as_set_for_either_kind::<$subject>();
         }
+
+        #[test]
+        fn a_written_record_reads_back() {
+            $crate::contract::a_written_record_reads_back::<$subject>();
+        }
+
+        #[test]
+        fn a_write_on_a_stale_parent_is_rejected_never_forced() {
+            $crate::contract::a_write_on_a_stale_parent_is_rejected_never_forced::<$subject>();
+        }
+
+        #[test]
+        fn an_unreachable_remote_is_unavailable_never_a_rejection() {
+            $crate::contract::an_unreachable_remote_is_unavailable_never_a_rejection::<$subject>();
+        }
+
+        #[test]
+        fn an_absent_ref_reads_as_absent() {
+            $crate::contract::an_absent_ref_reads_as_absent::<$subject>();
+        }
+
+        #[test]
+        fn a_files_bytes_read_at_a_commit_and_a_missing_path_is_refused() {
+            $crate::contract::a_files_bytes_read_at_a_commit_and_a_missing_path_is_refused::<
+                $subject,
+            >();
+        }
     };
 }
 
@@ -154,6 +181,12 @@ impl Repos {
             &["init", "-q", "--bare", "-b", "main", "repo.git"],
         );
         repos.run(repos.dir.path(), &["clone", "-q", "repo.git", "work"]);
+        for (key, value) in [
+            ("user.name", "Contract"),
+            ("user.email", "contract@example.invalid"),
+        ] {
+            let _ = repos.git(&["config", key, value]);
+        }
         let _ = repos.commit("base.txt", "one\ntwo\nthree\n", "the base starts");
         repos
     }
@@ -183,6 +216,16 @@ impl Repos {
             String::from_utf8_lossy(&output.stderr)
         );
         String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    }
+
+    #[must_use]
+    pub fn home(&self) -> &Path {
+        &self.work
+    }
+
+    #[must_use]
+    pub fn nowhere(&self) -> PathBuf {
+        self.dir.path().join("missing.git")
     }
 
     #[must_use]
@@ -415,4 +458,117 @@ pub fn the_login_reads_as_set_for_either_kind<S: Subject>() {
         let (_root, vcs) = subject::<S>(&github);
         assert_eq!(vcs.login().ok(), Some(github.login));
     }
+}
+
+pub const REF: &str = "records";
+pub const FILE: &str = "record.json";
+
+fn record<'a>(bytes: &'a [u8], parent: Option<&'a str>) -> Record<'a> {
+    Record {
+        file: FILE,
+        bytes,
+        parent,
+        message: "a record is written",
+    }
+}
+
+fn written(answer: Result<RecordWrite, Error>) -> String {
+    match answer.expect("the write is answered") {
+        RecordWrite::Written(tip) => tip,
+        other @ (RecordWrite::Rejected(_) | RecordWrite::Unreachable(_)) => {
+            panic!("the record is not written: {other:?}")
+        }
+    }
+}
+
+fn found(bytes: &[u8], tip: &str) -> RecordRead {
+    RecordRead::Found {
+        tip: tip.to_owned(),
+        bytes: bytes.to_vec(),
+    }
+}
+
+pub fn a_written_record_reads_back<S: Subject>() {
+    let repos = Repos::new();
+    let (_root, vcs) = subject::<S>(&scripted(Vec::new(), LoginKind::Worker));
+    let home = repos.home();
+    let first = b"{\"epoch\": 1}\n".as_slice();
+    let second = b"{\"epoch\": 2}\n\xff\x00 not text\r\n".as_slice();
+    let tip = written(vcs.write_record(home, "origin", REF, record(first, None)));
+    assert_eq!(
+        vcs.read_record(home, "origin", REF, FILE).ok(),
+        Some(found(first, &tip))
+    );
+    let next = written(vcs.write_record(home, "origin", REF, record(second, Some(&tip))));
+    assert_ne!(next, tip, "a write makes a new tip");
+    assert_eq!(
+        vcs.read_record(home, "origin", REF, FILE).ok(),
+        Some(found(second, &next))
+    );
+}
+
+pub fn a_write_on_a_stale_parent_is_rejected_never_forced<S: Subject>() {
+    let repos = Repos::new();
+    let (_root, vcs) = subject::<S>(&scripted(Vec::new(), LoginKind::Worker));
+    let home = repos.home();
+    let stale = written(vcs.write_record(home, "origin", REF, record(b"first\n", None)));
+    let tip = written(vcs.write_record(home, "origin", REF, record(b"second\n", Some(&stale))));
+    for parent in [Some(stale.as_str()), None] {
+        match vcs
+            .write_record(home, "origin", REF, record(b"lost\n", parent))
+            .expect("the write is answered")
+        {
+            RecordWrite::Rejected(reason) => assert!(!reason.is_empty(), "a rejection says why"),
+            other @ (RecordWrite::Written(_) | RecordWrite::Unreachable(_)) => {
+                panic!("a write on {parent:?} is not rejected: {other:?}")
+            }
+        }
+    }
+    assert_eq!(
+        vcs.read_record(home, "origin", REF, FILE).ok(),
+        Some(found(b"second\n", &tip))
+    );
+}
+
+pub fn an_unreachable_remote_is_unavailable_never_a_rejection<S: Subject>() {
+    let repos = Repos::new();
+    let mut github = scripted(Vec::new(), LoginKind::Worker);
+    github.reachable = false;
+    let (_root, vcs) = subject::<S>(&github);
+    let home = repos.home();
+    let nowhere = repos.nowhere();
+    let _ = repos.git(&["remote", "add", "gone", &nowhere.to_string_lossy()]);
+    match vcs.read_record(home, "gone", REF, FILE) {
+        Ok(RecordRead::Unreachable(reason)) => assert!(!reason.is_empty(), "it says why"),
+        other => panic!("an unreachable remote reads as {other:?}"),
+    }
+    match vcs.write_record(home, "gone", REF, record(b"held\n", None)) {
+        Ok(RecordWrite::Unreachable(reason)) => assert!(!reason.is_empty(), "it says why"),
+        other => panic!("a write to an unreachable remote is {other:?}"),
+    }
+}
+
+pub fn an_absent_ref_reads_as_absent<S: Subject>() {
+    let repos = Repos::new();
+    let (_root, vcs) = subject::<S>(&scripted(Vec::new(), LoginKind::Worker));
+    assert_eq!(
+        vcs.read_record(repos.home(), "origin", REF, FILE).ok(),
+        Some(RecordRead::Absent)
+    );
+}
+
+pub fn a_files_bytes_read_at_a_commit_and_a_missing_path_is_refused<S: Subject>() {
+    let repos = Repos::new();
+    let (_root, vcs) = subject::<S>(&scripted(Vec::new(), LoginKind::Worker));
+    let home = repos.home();
+    let first = written(vcs.write_record(home, "origin", REF, record(b"first\n", None)));
+    let _ = written(vcs.write_record(home, "origin", REF, record(b"second\n", Some(&first))));
+    assert_eq!(
+        vcs.file_at(home, &first, FILE).ok(),
+        Some(b"first\n".to_vec())
+    );
+    let error = vcs
+        .file_at(home, &first, "missing.json")
+        .expect_err("no such file");
+    assert_eq!(error.class, Class::Refused, "{error}");
 }

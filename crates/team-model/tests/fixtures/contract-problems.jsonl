@@ -8,6 +8,10 @@
 {"name": "task_shape", "check": "append", "writer": "team-log", "line": {"ts": "2026-11-01T00:00:00Z", "task": "T0", "event": "failed", "reason": "x"}, "problems": ["task must look like T<n>"]}
 {"name": "task_shape", "check": "check", "line": {"ts": "2026-11-01T00:00:00Z", "task": "t1", "event": "failed", "reason": "x"}, "problems": ["task must look like T<n>"]}
 {"name": "task_shape", "check": "check", "line": {"ts": "2026-11-01T00:00:00Z", "task": "T12\n", "event": "failed", "reason": "x"}, "problems": []}
+{"name": "team_task", "check": "append", "writer": "teamd", "line": {"ts": "2026-12-05T00:00:00Z", "task": "team", "event": "ledger-accepted", "machine": "m", "epoch": 2, "anchor": {"lines": 3, "head": "a"}, "ledger": {"lines": 4, "head": "b"}}, "problems": []}
+{"name": "team_task", "check": "check", "line": {"ts": "2026-12-05T00:00:00Z", "task": "T5", "event": "ledger-accepted", "machine": "m", "epoch": 2, "anchor": {"lines": 3, "head": "a"}, "ledger": {"lines": 4, "head": "b"}}, "problems": ["ledger-accepted is the team's, not a task's: its task must be team"]}
+{"name": "team_task", "check": "append", "writer": "team-log", "line": {"ts": "2026-12-05T00:00:00Z", "task": "team", "event": "failed", "reason": "x"}, "problems": ["task must look like T<n>: team is only for ledger-accepted"]}
+{"name": "team_task", "check": "check", "line": {"ts": "2026-12-05T00:00:00Z", "task": "Team", "event": "failed", "reason": "x"}, "problems": ["task must look like T<n>"]}
 {"name": "event_name", "check": "append", "writer": "team-log", "line": {"ts": "2026-11-01T00:00:00Z", "task": "T1", "event": "", "reason": "x"}, "problems": ["event must be a kind's name"]}
 {"name": "event_name", "check": "check", "line": {"ts": "2026-11-01T00:00:00Z", "task": "T1", "event": 5}, "problems": ["event must be a kind's name"]}
 {"name": "line_problems_together", "check": "append", "writer": "team-log", "line": {"ts": "now", "task": "T01"}, "problems": ["missing event", "ts must be a UTC time like 2026-10-22T01:00:00Z", "task must look like T<n>"]}

@@ -86,6 +86,7 @@ fn status() -> Status {
             last_exit: None,
         },
         started_at: "2026-12-02T10:00:00Z".to_owned(),
+        unextended: None,
     }
 }
 

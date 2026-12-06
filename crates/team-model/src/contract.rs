@@ -1,5 +1,7 @@
 use serde_json::{Map, Value};
 
+use crate::ids::TEAM_TASK;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldType {
     String,
@@ -190,7 +192,11 @@ pub const READ_BY: &str = "Applied by teamd ledger append and ledger check, whic
 
 pub const STRICT_FROM: &str = "2026-10-23T00:00:00Z";
 
-pub const EFFECT_KINDS: &[&str] = &["effect-claimed", "effect-settled"];
+pub const TEAMD_KINDS: &[&str] = &["effect-claimed", "effect-settled", "ledger-accepted"];
+
+pub const TEAM_KINDS: &[&str] = &["ledger-accepted"];
+
+pub const TEAM_ABOUT: &str = "ledger-accepted is the team's, not a task's: its lines carry the task team, the one task that is not T<n>, which no other kind takes, the lifecycle table does not check and every reader that lists tasks skips.";
 
 pub const REPORT_KINDS: &[&str] = &[
     "question",
@@ -382,10 +388,28 @@ pub fn line_problems(line: &Value) -> Vec<String> {
     {
         problems.push("ts must be a UTC time like 2026-10-22T01:00:00Z".to_owned());
     }
-    if let Some(task) = object.get("task")
-        && !task.as_str().is_some_and(task_id)
-    {
-        problems.push("task must look like T<n>".to_owned());
+    let team_kind = object
+        .get("event")
+        .and_then(Value::as_str)
+        .is_some_and(|event| TEAM_KINDS.contains(&event));
+    if let Some(task) = object.get("task") {
+        let text = task.as_str().map(jq_line_end);
+        if text == Some(TEAM_TASK) {
+            if !team_kind {
+                problems.push(format!(
+                    "task must look like T<n>: {TEAM_TASK} is only for {}",
+                    TEAM_KINDS.join(", ")
+                ));
+            }
+        } else if !text.is_some_and(task_id) {
+            problems.push("task must look like T<n>".to_owned());
+        } else if let Some(event) = object.get("event").and_then(Value::as_str)
+            && team_kind
+        {
+            problems.push(format!(
+                "{event} is the team's, not a task's: its task must be {TEAM_TASK}"
+            ));
+        }
     }
     if let Some(event) = object.get("event")
         && !event.as_str().is_some_and(|name| !name.is_empty())
@@ -578,6 +602,7 @@ const ABOUT: &[&str] = &[
     "A kind's one_of lists sets of fields of which a line carries exactly one, as [[\"text\", \"chars\"]]: a line holding none of a set (an empty string counting as none), or more than one, is refused.",
     "Lines from strict_from on must meet their kind's fields; earlier lines are legacy and only need ts, task and event.",
     "Legacy lines keep shapes no kind has now: closes by hand with no lists, and plan-ready, which is not a kind, since a planner's report is done and a plan put to Daniel is asked.",
+    TEAM_ABOUT,
     CHAIN_ABOUT,
     REPORT_ID_ABOUT,
     READ_BY,
@@ -1869,6 +1894,26 @@ const KINDS: &[KindSpec] = &[
             ("outcome", FieldType::OneOf(&["done", "failed"])),
         ],
         optional: &[("detail", FieldType::String)],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "ledger-accepted",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "a take that passed with team lease take --accept-ledger on Daniel's terminal: the lease's anchor it passed over and the ledger it accepted, each {lines, head}; written by teamd alone, from step 7",
+        ),
+        required: &[
+            ("machine", FieldType::String),
+            ("epoch", FieldType::Number),
+            ("anchor", FieldType::Object),
+            ("ledger", FieldType::Object),
+        ],
+        optional: &[],
         field_writers: &[],
         field_when: &[],
         one_of: &[],

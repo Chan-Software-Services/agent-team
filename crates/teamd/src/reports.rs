@@ -19,14 +19,12 @@ use team_model::ids::TaskId;
 use team_model::report::{Outcome, Report, ReviewVerdict, ReviewWord, Verdict, is_report_id};
 use team_model::session::TaskSession;
 use team_platform::{ProcessSpec, Stdio};
+use team_vcs::types::{Login, Pr, RateLimit, Record, RecordRead, RecordWrite};
 use team_vcs::vcs::Vcs;
-use teamd::schedule::Notices;
 use tokio::sync::{mpsc, oneshot, watch};
 
-use crate::api::{self, Shared};
-use crate::serve::{Found, Job, SharedPlatform};
-use crate::session;
-use crate::vcs;
+use crate::api::{self, Found, Job, Shared, SharedPlatform};
+use crate::schedule::Notices;
 
 pub const WRITER: &str = "teamd";
 pub const APPEND_WAIT: Duration = Duration::from_secs(30);
@@ -252,6 +250,7 @@ async fn judge(
     known: &[TaskSession],
 ) -> Result<Handling, Error> {
     let platform = Arc::clone(&shared.platform);
+    let github = Arc::clone(&shared.vcs);
     let (code, report, launch, session_id, known) = (
         shared.code.clone(),
         report.clone(),
@@ -261,20 +260,12 @@ async fn judge(
     );
     tokio::task::spawn_blocking(move || {
         let home = platform.team_home()?;
-        let github = vcs::github(Arc::clone(&platform));
-        let unready;
-        let vcs: &dyn Vcs = match &github {
-            Ok(github) => github,
-            Err(error) => {
-                unready = vcs::Unready(error.clone());
-                &unready
-            }
-        };
+        let vcs: Box<dyn Vcs> = github().unwrap_or_else(|error| Box::new(Unready(error)));
         let context = Context {
             platform: platform.as_ref(),
             home: &home,
             code: &code,
-            vcs,
+            vcs: vcs.as_ref(),
         };
         let from = Caller {
             launch: &launch,
@@ -378,12 +369,13 @@ pub async fn send_notices(
                 }
             };
         let jobs = shared.jobs.clone();
+        let harness = Arc::clone(&shared.harness);
         let ticked = tokio::task::spawn_blocking(move || {
-            let lines = match session::adapter(std::env::consts::OS) {
+            let lines = match harness() {
                 Ok(harness) => notices.tick(
                     SystemClock.now(),
                     &listings,
-                    &harness,
+                    harness.as_ref(),
                     found,
                     effects,
                     &mut |event| append_blocking(&jobs, event),
@@ -430,4 +422,63 @@ fn append_blocking(jobs: &mpsc::Sender<Job>, event: String) -> Result<(), Error>
     jobs.blocking_send(Job::Append(request, None, reply))
         .map_err(|_| stopped())?;
     answer.blocking_recv().map_err(|_| stopped())?.map(|_| ())
+}
+
+struct Unready(Error);
+
+impl Vcs for Unready {
+    fn pr(&self, _url: &str) -> Result<Pr, Error> {
+        Err(self.0.clone())
+    }
+
+    fn is_ancestor(
+        &self,
+        _repo_dir: &Path,
+        _ancestor: &str,
+        _descendant: &str,
+    ) -> Result<bool, Error> {
+        Err(self.0.clone())
+    }
+
+    fn adds_only_clean_merges(
+        &self,
+        _repo_dir: &Path,
+        _from: &str,
+        _to: &str,
+        _base: &str,
+    ) -> Result<bool, Error> {
+        Err(self.0.clone())
+    }
+
+    fn rate_limit(&self) -> Result<RateLimit, Error> {
+        Err(self.0.clone())
+    }
+
+    fn login(&self) -> Result<Login, Error> {
+        Err(self.0.clone())
+    }
+
+    fn read_record(
+        &self,
+        _repo: &Path,
+        _remote: &str,
+        _ref_name: &str,
+        _file: &str,
+    ) -> Result<RecordRead, Error> {
+        Err(self.0.clone())
+    }
+
+    fn write_record(
+        &self,
+        _repo: &Path,
+        _remote: &str,
+        _ref_name: &str,
+        _record: Record<'_>,
+    ) -> Result<RecordWrite, Error> {
+        Err(self.0.clone())
+    }
+
+    fn file_at(&self, _repo: &Path, _commit: &str, _path: &str) -> Result<Vec<u8>, Error> {
+        Err(self.0.clone())
+    }
 }

@@ -3,12 +3,14 @@
 # TEAM_TEAMD, before teamd ledger append) and team-for-tests (as TEAM_CLI, before team status, team
 # sessions or team report), each a client of the running teamd serve of TEAM_HOME.
 #
-# Sourcing it takes $BATS_TEST_TMPDIR/stubs off PATH: the test's stubs are the script under test's,
-# never a launcher's or its service's (a stub sleep counts a landing's looks in team-land.bats, so
-# each sleep here would be one more), so the launcher's own commands, its service and the client it
-# runs all run without them. In their place is tests/helpers/teamd-bin, whose claude is the
-# service's, so the service lists the sessions a test sends reports as and never reaches the
-# machine's claude.
+# Sourcing it takes $BATS_TEST_TMPDIR/stubs off PATH for the launcher's own commands and the client
+# it runs (a stub sleep counts a landing's looks in team-land.bats, so each sleep here would be one
+# more, and a stub curl would answer the readiness request), putting tests/helpers/teamd-bin in
+# their place, and keeps the PATH it had, with teamd-bin first, in teamd_test_path. The service runs
+# with that PATH, since the programs the lease runs (git, gh, claude for the fence's session list
+# and stop, systemctl for the heartbeat it disables) are the test's, as they were when the scripts
+# ran them, whichever launcher started it. teamd-bin's claude lists the sessions a test sends
+# reports as while one is sent, and hands every other call to the test's claude stub.
 #
 # teamd_test_start <teamd>: starts the test's own service when none answers for that home, under
 # flock on $BATS_TEST_TMPDIR/teamd-start.lock, so two clients at once start one. A service answers
@@ -20,24 +22,29 @@
 # answer and holds the home's instance lock is taken to be stopping, so the start waits at most 10
 # seconds for the lock (exit 75 when it is still held). It starts
 # setsid <teamd> serve --idle-exit 10 (TEAMD_TEST_IDLE_EXIT's seconds when set)
-# --no-heartbeat (so a test's heartbeat-enabled runs no real heartbeat), and --code CODE_CHECKOUT
-# when the test made its own code checkout (so a report's scripts, bin/lib/verdict-facts and the
-# reviewer App files it reads, are the test's, as they were when the service started) with stdin
-# from /dev/null, stdout and stderr to $BATS_TEST_TMPDIR/teamd-<key>.log and every other descriptor
+# --no-heartbeat (so a test's heartbeat-enabled runs no real heartbeat) --no-lease-watch (so the
+# service reads no origin and writes no probe.json the test did not ask for), and --code
+# CODE_CHECKOUT when the test made its own code checkout (so a report's scripts,
+# bin/lib/verdict-facts and the reviewer App files it reads, are the test's, as they were when the
+# service started) with stdin from /dev/null, stdout and stderr to $BATS_TEST_TMPDIR/teamd-<key>.log
+# and every other descriptor
 # closed (fd 3 included, so bats never waits on it), then at most 5 seconds for its socket, where it
 # answers hello. The service ends on its own 10 seconds after its last request; teamd_test_stop ends
 # it at once. A service that exits before it serves (a torn last line, a newer ledger) is said with
 # its log's last line, and the launcher exits as it did; one that never answers is exit 75. A home
 # that cannot be resolved starts nothing, left to the client to refuse in its words.
 
+teamd_test_path=$PATH
 if [[ -n ${BATS_TEST_TMPDIR:-} ]]; then
+  teamd_test_bin=$(cd -P -- "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/teamd-bin
+  teamd_test_path=$teamd_test_bin:$PATH
   teamd_test_kept=()
   IFS=: read -ra teamd_test_dirs <<<"$PATH"
   for teamd_test_dir in "${teamd_test_dirs[@]}"; do
     if [[ $teamd_test_dir != "$BATS_TEST_TMPDIR/stubs" ]]; then
       teamd_test_kept+=("$teamd_test_dir")
     else
-      teamd_test_kept+=("$(cd -P -- "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/teamd-bin")
+      teamd_test_kept+=("$teamd_test_bin")
     fi
   done
   PATH=$(IFS=:; printf %s "${teamd_test_kept[*]}")
@@ -45,7 +52,7 @@ fi
 
 teamd_test_start() {
   local teamd=$1 home=${TEAM_HOME:-} resolved key instance runtime socket directory start log service code tick
-  local session=()
+  local session=() setsid
   if [[ -z $home ]] || ! resolved=$(cd -P -- "$home" 2>/dev/null && pwd -P); then
     return 0
   fi
@@ -70,14 +77,16 @@ teamd_test_start() {
       exit 75
     fi
     log=$directory/teamd-$key.log
-    if command -v setsid >/dev/null; then session=(setsid); fi
+    # Its path, found with the stubs off PATH, so the PATH the service gets cannot start a stub setsid.
+    if setsid=$(command -v setsid); then session=("$setsid"); fi
     (
       for open in /dev/fd/*; do
         fd=${open##*/}
         # The braces keep 2>/dev/null to the one exec, which would otherwise hold it for the service.
         if ((fd > 2)); then { exec {fd}>&-; } 2>/dev/null || true; fi
       done
-      exec "${session[@]}" "$teamd" serve --idle-exit "${TEAMD_TEST_IDLE_EXIT:-10}" --no-heartbeat \
+      PATH=$teamd_test_path
+      exec "${session[@]}" "$teamd" serve --idle-exit "${TEAMD_TEST_IDLE_EXIT:-10}" --no-heartbeat --no-lease-watch \
         ${CODE_CHECKOUT:+--code "$CODE_CHECKOUT"}
     ) </dev/null >>"$log" 2>&1 &
     service=$!

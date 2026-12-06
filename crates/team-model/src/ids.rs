@@ -72,11 +72,25 @@ macro_rules! string_id {
     };
 }
 
+pub const TEAM_TASK: &str = "team";
+
 string_id!(
     TaskId,
-    |text| prefixed_ordinal(text, 'T'),
+    |text| text == TEAM_TASK || prefixed_ordinal(text, 'T'),
     Reason::InvalidTaskId
 );
+
+impl TaskId {
+    #[must_use]
+    pub fn team() -> TaskId {
+        TaskId(TEAM_TASK.to_owned())
+    }
+
+    #[must_use]
+    pub fn is_team(&self) -> bool {
+        self.0 == TEAM_TASK
+    }
+}
 
 string_id!(
     TicketNumber,
@@ -339,6 +353,24 @@ mod tests {
         assert_eq!(TaskId::new("T674").unwrap().as_str(), "T674");
         assert_eq!(TaskId::new("T1").unwrap().to_string(), "T1");
         for bad in ["T0", "T07", "674", "t674", "T", "T6a", ""] {
+            assert_eq!(
+                refused(TaskId::new(bad)),
+                Reason::InvalidTaskId(bad.to_owned())
+            );
+        }
+        assert!(!TaskId::new("T674").unwrap().is_team());
+    }
+
+    #[test]
+    fn task_id_reserves_team_for_the_team_level_lines() {
+        assert_eq!(TEAM_TASK, "team");
+        let team = TaskId::team();
+        assert_eq!(team.as_str(), "team");
+        assert!(team.is_team());
+        assert_eq!(TaskId::new("team").unwrap(), team);
+        assert_eq!(serde_json::to_string(&team).unwrap(), "\"team\"");
+        assert_eq!(serde_json::from_str::<TaskId>("\"team\"").unwrap(), team);
+        for bad in ["Team", "teams", "team ", "Tteam"] {
             assert_eq!(
                 refused(TaskId::new(bad)),
                 Reason::InvalidTaskId(bad.to_owned())

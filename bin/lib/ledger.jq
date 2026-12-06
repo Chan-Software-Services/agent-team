@@ -50,6 +50,10 @@ def canonical_text:
 # PR. The ledger itself keeps each line as written.
 def canonical_event: if type == "object" and (.url | type) == "string" then .url |= canonical_url else . end;
 
+# The task of the team's own lines (ledger-accepted), the one task that is not T<n>: the lifecycle
+# neither checks nor folds its lines, and every reader that lists tasks skips it.
+def team_task: "team";
+
 # A jq type, or a field type of the contract, as a noun: "a list", "a number", "null".
 def noun:
   {array: "a list", numbers: "a list of whole numbers", object: "an object", boolean: "a boolean", number: "a number",
@@ -535,102 +539,104 @@ def lifecycle_review_phase($ts): lifecycle_review_phase($ts; ["building", "in-re
 # fields say); a launch with a ticket also records its session's ticket (tickets), and every
 # event keeps the running launches (running).
 def lifecycle_step($e):
-  (lifecycle_table.kinds[$e.event // ""].effect // null) as $effect
-  | .seen as $i
-  | .seen += 1
-  | if .status == "unknown" then .status = "legacy" else . end
-  | if $effect == "open" then
-      if IN(.status; "unknown", "legacy") then
-        .status = "open" | .path = $e.path | .opened_at = $e.ts
-        | lifecycle_move(lifecycle_table.start[$e.path // ""] // "planning"; $e.ts) | .since = $e.ts
+  if $e.task == team_task then . else
+    (lifecycle_table.kinds[$e.event // ""].effect // null) as $effect
+    | .seen as $i
+    | .seen += 1
+    | if .status == "unknown" then .status = "legacy" else . end
+    | if $effect == "open" then
+        if IN(.status; "unknown", "legacy") then
+          .status = "open" | .path = $e.path | .opened_at = $e.ts
+          | lifecycle_move(lifecycle_table.start[$e.path // ""] // "planning"; $e.ts) | .since = $e.ts
+        else . end
+      elif $effect == "close" then .status = "closed"
+      elif $effect == "approve" then
+        .approval = "approved" | .withdrawal = null
+        | if .phase == "planning" then lifecycle_move("building"; $e.ts) else . end
+      elif $effect == "withdraw" then
+        .approval = "withdrawn" | .withdrawal = {ts: $e.ts, discord_message: $e.discord_message}
+        | if .phase == "building" then lifecycle_move("planning"; $e.ts) else . end
+      elif $effect == "launch" then
+        ($e.past_ask // []) as $past
+        | (if $e.role == "builder" and IN(.phase; "planning", "merged-part", "merged") and .approval != "withdrawn"
+           then lifecycle_move("building"; $e.ts) else . end)
+        | .asks |= map(if IN(.id; $past[]) then .passed = true else . end)
+        | .parks |= map(select(lifecycle_launch_ends($e) | not) | if .ask != null and IN(.ask; $past[]) then .passed = true else . end)
+        | .stow = null
+        | if ($e.ticket | type) == "string" and ($e.session | type) == "string" then .tickets[$e.session] = $e.ticket else . end
+        | if $e.role == "ops" then .
+          else .running = [.running[] | select((.stowed | not) and [.role, .ticket] != [$e.role, ($e.ticket // null)])]
+            + [{role: $e.role, ticket: ($e.ticket // null), session: ($e.session // null), builds: ($e | launch_ticket), stowed: false}]
+          end
+      elif $effect == "build" then
+        if IN(.phase; "planning", "merged-part", "merged") and .approval != "withdrawn" then lifecycle_move("building"; $e.ts) else . end
+      elif $effect == "done" then
+        if $e.role == "builder" and .phase == "building" and ($e.report // "" | tostring | test("^(review-ready|merged) "))
+        then lifecycle_move("in-review"; $e.ts) else . end
+      elif $effect == "pr" then
+        (first($e.url | strings | capture("^https://github\\.com/(?<r>[^/]+/[^/]+)/") | .r | ascii_downcase) // $e.url) as $repo
+        | (.prs | map(select(.repo == $repo)) | first) as $old
+        | .prs = (.prs | map(select(.repo != $repo)))
+          + [{url: $e.url, repo: $repo, head: $e.head,
+              number: (first($e.url | strings | capture("/pull/(?<n>[0-9]+)/?$") | .n | tonumber) // null),
+              merged: ($old != null and $old.url == $e.url and $old.merged), verdict: lifecycle_verdict($e.head)}]
+        | lifecycle_review_phase($e.ts; lifecycle_table.phases)
+      elif $effect == "review" then
+        .reviews += [{head: $e.head, verdict: $e.verdict}]
+        | .prs |= map(if same_head(.head; $e.head) then .verdict = $e.verdict else . end)
+        | lifecycle_review_phase($e.ts)
+      elif $effect == "rewrite" then
+        any(.prs[]; same_head($e.old_head; .head)) as $named
+        | . as $state
+        | .prs |= map(if ($named | not) or same_head($e.old_head; .head) then .head = $e.head | .verdict = ($state | lifecycle_verdict($e.head)) else . end)
+        | if .prs == [] then . else lifecycle_review_phase($e.ts) end
+      elif $effect == "merge" then
+        .prs as $prs
+        | .prs |= map(if merged_names($e; $prs) then .merged = true else . end)
+        | if lifecycle_open_prs == [] then
+            lifecycle_move(if ($e.phases_left | type) == "array" and $e.phases_left != [] then "merged-part" else "merged" end; $e.ts)
+          else lifecycle_review_phase($e.ts) end
+      elif $effect == "ask" then
+        .asks += [{id: $e.id, text: $e.text, ts: $e.ts, i: $i, passed: false, tickets: ($e.tickets // null)}
+          + if $e.script == null then {} else {script: $e.script} end]
+        | if ($e.ts | tostring) < lifecycle_table.asked_parks_from then .
+          else
+            .counts.asked = ((.counts.asked // 0) + 1)
+            | .parks += [{id: "asked-\(.counts.asked)", kind: "waiting", cause: "ask", typed: true, on: "Daniel",
+                reason: "ask \($e.id)", role: null, session: null, ticket: null, ask: $e.id, since: $e.ts, ts: $e.ts,
+                i: $i, passed: false, asked: true, tickets: ($e.tickets // null)}]
+          end
+      elif $effect == "settle" then
+        .asks |= map(. as $ask | select($e | settles($ask) | not))
+        | if $e.event == "merge-approved" then .parks |= map(select(lifecycle_old_wait_on_daniel | not)) else . end
+        | .asks as $asks
+        | .parks |= map(select(lifecycle_ask_wait and (.ask as $ask | all($asks[]; .id != $ask)) | not))
+      elif $effect == "park" then
+        .counts[$e.event] = ((.counts[$e.event] // 0) + 1)
+        | if $e.event == "waiting" and $e.cause == "ask" and $e.ask != null
+          then .parks |= map(select(.asked == true and .ask == $e.ask | not)) else . end
+        | . as $state
+        | .parks += [{id: "\($e.event)-\(.counts[$e.event])", kind: $e.event, cause: ($e | park_cause),
+            typed: ($e.cause != null), on: ($e.on // null), reason: ($e.reason // null), role: ($e | park_role),
+            session: ($e.session // null), ticket: ($e | park_ticket($state)), ask: ($e.ask // null),
+            since: ($e.since // $e.ts), ts: $e.ts, i: $i, passed: false,
+            builds: ({ticket: ($e | park_ticket($state)), brief: $e.brief} | launch_ticket)}]
+      elif $effect == "resume" then
+        .parks |= map(select(lifecycle_resume_ends($e) | not))
+      elif $effect == "stowing" then
+        .stow = {state: "stowing", cause: ($e.cause // null), roles: ($e.roles // []), since: $e.ts, i: $i}
+      elif $effect == "stowed" then
+        .stow = {state: "stowed", cause: ($e.cause // null), roles: ($e.roles // []), since: $e.ts, i: $i}
+        | .running |= map(.stowed = true)
+      elif $effect == "stow-failed" then
+        (if .stow.state == "stowing" then .stow else {cause: null, roles: []} end) as $stowing
+        | .stow = {state: "failed", cause: $stowing.cause, roles: $stowing.roles, since: $e.ts, i: $i, reason: ($e.reason // null)}
+      elif $effect == "worktree" and ($e.ticket | type) == "string" then
+        if $e.event == "worktree-added" then .ticket_worktrees |= (if index([$e.ticket]) then . else . + [$e.ticket] end)
+        else .ticket_worktrees |= map(select(. != $e.ticket)) end
       else . end
-    elif $effect == "close" then .status = "closed"
-    elif $effect == "approve" then
-      .approval = "approved" | .withdrawal = null
-      | if .phase == "planning" then lifecycle_move("building"; $e.ts) else . end
-    elif $effect == "withdraw" then
-      .approval = "withdrawn" | .withdrawal = {ts: $e.ts, discord_message: $e.discord_message}
-      | if .phase == "building" then lifecycle_move("planning"; $e.ts) else . end
-    elif $effect == "launch" then
-      ($e.past_ask // []) as $past
-      | (if $e.role == "builder" and IN(.phase; "planning", "merged-part", "merged") and .approval != "withdrawn"
-         then lifecycle_move("building"; $e.ts) else . end)
-      | .asks |= map(if IN(.id; $past[]) then .passed = true else . end)
-      | .parks |= map(select(lifecycle_launch_ends($e) | not) | if .ask != null and IN(.ask; $past[]) then .passed = true else . end)
-      | .stow = null
-      | if ($e.ticket | type) == "string" and ($e.session | type) == "string" then .tickets[$e.session] = $e.ticket else . end
-      | if $e.role == "ops" then .
-        else .running = [.running[] | select((.stowed | not) and [.role, .ticket] != [$e.role, ($e.ticket // null)])]
-          + [{role: $e.role, ticket: ($e.ticket // null), session: ($e.session // null), builds: ($e | launch_ticket), stowed: false}]
-        end
-    elif $effect == "build" then
-      if IN(.phase; "planning", "merged-part", "merged") and .approval != "withdrawn" then lifecycle_move("building"; $e.ts) else . end
-    elif $effect == "done" then
-      if $e.role == "builder" and .phase == "building" and ($e.report // "" | tostring | test("^(review-ready|merged) "))
-      then lifecycle_move("in-review"; $e.ts) else . end
-    elif $effect == "pr" then
-      (first($e.url | strings | capture("^https://github\\.com/(?<r>[^/]+/[^/]+)/") | .r | ascii_downcase) // $e.url) as $repo
-      | (.prs | map(select(.repo == $repo)) | first) as $old
-      | .prs = (.prs | map(select(.repo != $repo)))
-        + [{url: $e.url, repo: $repo, head: $e.head,
-            number: (first($e.url | strings | capture("/pull/(?<n>[0-9]+)/?$") | .n | tonumber) // null),
-            merged: ($old != null and $old.url == $e.url and $old.merged), verdict: lifecycle_verdict($e.head)}]
-      | lifecycle_review_phase($e.ts; lifecycle_table.phases)
-    elif $effect == "review" then
-      .reviews += [{head: $e.head, verdict: $e.verdict}]
-      | .prs |= map(if same_head(.head; $e.head) then .verdict = $e.verdict else . end)
-      | lifecycle_review_phase($e.ts)
-    elif $effect == "rewrite" then
-      any(.prs[]; same_head($e.old_head; .head)) as $named
-      | . as $state
-      | .prs |= map(if ($named | not) or same_head($e.old_head; .head) then .head = $e.head | .verdict = ($state | lifecycle_verdict($e.head)) else . end)
-      | if .prs == [] then . else lifecycle_review_phase($e.ts) end
-    elif $effect == "merge" then
-      .prs as $prs
-      | .prs |= map(if merged_names($e; $prs) then .merged = true else . end)
-      | if lifecycle_open_prs == [] then
-          lifecycle_move(if ($e.phases_left | type) == "array" and $e.phases_left != [] then "merged-part" else "merged" end; $e.ts)
-        else lifecycle_review_phase($e.ts) end
-    elif $effect == "ask" then
-      .asks += [{id: $e.id, text: $e.text, ts: $e.ts, i: $i, passed: false, tickets: ($e.tickets // null)}
-        + if $e.script == null then {} else {script: $e.script} end]
-      | if ($e.ts | tostring) < lifecycle_table.asked_parks_from then .
-        else
-          .counts.asked = ((.counts.asked // 0) + 1)
-          | .parks += [{id: "asked-\(.counts.asked)", kind: "waiting", cause: "ask", typed: true, on: "Daniel",
-              reason: "ask \($e.id)", role: null, session: null, ticket: null, ask: $e.id, since: $e.ts, ts: $e.ts,
-              i: $i, passed: false, asked: true, tickets: ($e.tickets // null)}]
-        end
-    elif $effect == "settle" then
-      .asks |= map(. as $ask | select($e | settles($ask) | not))
-      | if $e.event == "merge-approved" then .parks |= map(select(lifecycle_old_wait_on_daniel | not)) else . end
-      | .asks as $asks
-      | .parks |= map(select(lifecycle_ask_wait and (.ask as $ask | all($asks[]; .id != $ask)) | not))
-    elif $effect == "park" then
-      .counts[$e.event] = ((.counts[$e.event] // 0) + 1)
-      | if $e.event == "waiting" and $e.cause == "ask" and $e.ask != null
-        then .parks |= map(select(.asked == true and .ask == $e.ask | not)) else . end
-      | . as $state
-      | .parks += [{id: "\($e.event)-\(.counts[$e.event])", kind: $e.event, cause: ($e | park_cause),
-          typed: ($e.cause != null), on: ($e.on // null), reason: ($e.reason // null), role: ($e | park_role),
-          session: ($e.session // null), ticket: ($e | park_ticket($state)), ask: ($e.ask // null),
-          since: ($e.since // $e.ts), ts: $e.ts, i: $i, passed: false,
-          builds: ({ticket: ($e | park_ticket($state)), brief: $e.brief} | launch_ticket)}]
-    elif $effect == "resume" then
-      .parks |= map(select(lifecycle_resume_ends($e) | not))
-    elif $effect == "stowing" then
-      .stow = {state: "stowing", cause: ($e.cause // null), roles: ($e.roles // []), since: $e.ts, i: $i}
-    elif $effect == "stowed" then
-      .stow = {state: "stowed", cause: ($e.cause // null), roles: ($e.roles // []), since: $e.ts, i: $i}
-      | .running |= map(.stowed = true)
-    elif $effect == "stow-failed" then
-      (if .stow.state == "stowing" then .stow else {cause: null, roles: []} end) as $stowing
-      | .stow = {state: "failed", cause: $stowing.cause, roles: $stowing.roles, since: $e.ts, i: $i, reason: ($e.reason // null)}
-    elif $effect == "worktree" and ($e.ticket | type) == "string" then
-      if $e.event == "worktree-added" then .ticket_worktrees |= (if index([$e.ticket]) then . else . + [$e.ticket] end)
-      else .ticket_worktrees |= map(select(. != $e.ticket)) end
-    else . end
-  | .running |= map(. as $l | select($e | ends_launch($l) | not));
+    | .running |= map(. as $l | select($e | ends_launch($l) | not))
+  end;
 
 # The task's state: its events, in ledger order, folded from lifecycle_start.
 def lifecycle: reduce .[] as $e (lifecycle_start; lifecycle_step($e));
@@ -684,7 +690,8 @@ def launch_refusal($task; $role; $past): launch_refusal($task; $role; $past; fal
 # park, an ask's wait, or Daniel's hold with no discord_message: every resumed id= the fold would
 # not end; a launch lifecycle_launch_refusal refuses, by its role and past_ask, so the guard and
 # the table cannot disagree; and a stowing while one stands, or a stowed or stow-failed with no
-# stowing standing. A kind the table does not list takes default.
+# stowing standing. A kind the table does not list takes default. A line of the team_task is no
+# task's: nothing.
 def lifecycle_problems($e):
   lifecycle_table as $t
   | ($t.kinds[$e.event] // {}) as $row
@@ -692,7 +699,8 @@ def lifecycle_problems($e):
   | ($row.phases // $t.default.phases) as $phases
   | def kinds_taken($status): [$t.kinds | to_entries[] | select(.value.status // $t.default.status | index([$status])) | .key];
     def listed($word): if length < 2 then join("") else "\(.[:-1] | join(", ")) \($word) \(.[-1])" end;
-  if (.status | IN($statuses[]))
+  if $e.task == team_task then empty
+  elif (.status | IN($statuses[]))
      or (.status == "closed" and $e.retro == $e.task and ("closed-own-retro" | IN($statuses[]))) then
     (if $phases == null or (.phase | IN($phases[])) then empty
      else "\($e.task) is \(.phase) since \(.since), and \($e.event) is taken only while it is \($phases | listed("or"))" end),
@@ -728,13 +736,15 @@ def transition_problems($e): lifecycle | lifecycle_problems($e);
 
 # The replay of a ledger read as raw lines (jq -nR) against the table, in one pass: each line that
 # is a JSON object with a task and an event checked against its task's state before it
-# (lifecycle_problems), then folded into it; any other line is team-log --check's to name. As
+# (lifecycle_problems), then folded into it; a line of the team_task is counted and skipped, and
+# any other line is team-log --check's to name. As
 # {total (the lines), from (the table's lifecycle_from), bad: [{line, task, event, ts, problems}]}.
 def check_lifecycle:
   reduce inputs as $raw ({total: 0, tasks: {}, bad: []};
     .total += 1
     | (if $raw | test("^\\s*$") then null else (try ($raw | fromjson) catch null) end) as $e
-    | if ($e | type) == "object" and ($e.task | type) == "string" and ($e.event | type) == "string" then
+    | if ($e | type) == "object" and ($e.task | type) == "string" and ($e.event | type) == "string"
+         and $e.task != team_task then
         (.tasks[$e.task] // lifecycle_start) as $state
         | [$state | lifecycle_problems($e)] as $problems
         | (if $problems == [] then . else .bad += [{line: .total, task: $e.task, event: $e.event, ts: $e.ts, problems: $problems}] end)
@@ -2258,8 +2268,8 @@ def dialog_findings($sessions):
 # The following defs read the whole ledger.
 
 # Every ledger event of a task T<n>, read as raw lines (jq -nR), as one array in ledger order, each
-# with its url canonical (canonical_event); lines that are not JSON objects with such a task are
-# skipped.
+# with its url canonical (canonical_event); lines that are not JSON objects with such a task,
+# the team_task's among them, are skipped.
 def ledger_events:
   [inputs | fromjson? | select(type == "object" and (.task | type) == "string" and (.task | test("^T[1-9][0-9]*$")))
     | canonical_event];

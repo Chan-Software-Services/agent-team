@@ -176,13 +176,13 @@ The handoff and the steal need a second machine the team can run on.
   4. Daniel says "hand off" to the coordinator on Discord; the `handoff` skill stows the workers, runs `team-handoff`, posts "Released at ..." and retires.
   5. The wait on the second machine ends: it pulls, applies the config, takes the lease, enables the heartbeat, re-homes each open worktree, writes its report and starts the coordinator, which Daniel pins.
   6. On Daniel's word, the coordinator there relaunches only the trivial task's builder and leaves the other tasks stowed.
-  7. Check there: `team-lease status` names the second machine at an epoch one higher; the resume report has no failure; the builder's resume brief names the handoff; the builder makes one commit and pushes it; a message of Daniel's in `#coordinator` is answered from there; the coordinator there lists no other session named `coordinator` in its `ListAgents`; `team-timers health` is healthy after one heartbeat (5 minutes).
+  7. Check there: `team lease status` names the second machine at an epoch one higher; the resume report has no failure; the builder's resume brief names the handoff; the builder makes one commit and pushes it; a message of Daniel's in `#coordinator` is answered from there; the coordinator there lists no other session named `coordinator` in its `ListAgents`; `team-timers health` is healthy after one heartbeat (5 minutes).
 - Back:
   8. On the PC, Daniel runs `team-resume --wait` and waits for "this machine is ready".
   9. Daniel says "hand off" to the coordinator on the second machine.
   10. The wait on the PC ends as in step 5; Daniel pins the coordinator.
   11. The coordinator's `resume` skill relaunches every stowed role.
-  12. Check on the PC: `team-lease status` names the PC at an epoch two higher than before the drill; `git log origin/lease` in the team home shows the two takes and no `stolen_from`; the resume report has no failure; each `worktree-moved` is expected; the trivial task's branch holds the commit made on the second machine; the second machine's heartbeat is disabled (`team-timers status` there) and its `team-doctor` shows it holds no lease; the coordinator on the PC lists no other session named `coordinator` in its `ListAgents`.
+  12. Check on the PC: `team lease status` names the PC at an epoch two higher than before the drill; `git log origin/lease` in the team home shows the two takes and no `stolen_from`; the resume report has no failure; each `worktree-moved` is expected; the trivial task's branch holds the commit made on the second machine; the second machine's heartbeat is disabled (`team-timers status` there) and its `team-doctor` shows it holds no lease; the coordinator on the PC lists no other session named `coordinator` in its `ListAgents`.
 - After:
   13. The coordinator lets the trivial task finish or closes it, and records: `team-drill record handoff --verdict pass --detail "to <machine> and back, epochs <a> to <b>"`, or `--verdict fail --detail "<the step that failed and why>"`.
   14. Each thing that broke becomes a task, and the coordinator posts the list.
@@ -192,7 +192,7 @@ The handoff and the steal need a second machine the team can run on.
 
 - Who: the coordinator and Daniel, at both machines.
   Duration: 1.25 hours; in one sitting after the handoff drill, 2.75 hours for both.
-- When: after a change to the lease, resume, open, checkpoint or timers scripts, the `lease-fence` hook or the doctor's lease and salvage lines, and when the doctor's line names it.
+- When: after a change to the lease, resume, open, checkpoint or timers scripts, the `team guard fence` hook or the doctor's lease and salvage lines, and when the doctor's line names it.
 - The old holder is always the second machine, so the PC is never the machine cut off and the team ends on the PC.
 - It follows `sops/portability.md`, "A crash" and "Fencing".
 - Before:
@@ -206,11 +206,11 @@ The handoff and the steal need a second machine the team can run on.
   5. On the PC, Daniel runs `team-resume --steal` in their own terminal and types the second machine's name when asked.
   6. It takes the lease with `stolen_from` set, re-homes each open worktree from the later of origin's branch and the checkpoint's snapshot, writes its report and starts the coordinator, which Daniel pins.
   7. The coordinator's `resume` skill relaunches the trivial task's builder with the crash brief.
-  8. Check on the PC: `team-lease status` names the PC, `git log origin/lease` shows the take with `stolen_from`; the report's task has `crashed` naming the second machine and its checkpoint; the builder's brief says what may be missing; the ledger has no `rehome-failed`.
+  8. Check on the PC: `team lease status` names the PC, `git log origin/lease` shows the take with `stolen_from`; the report's task has `crashed` naming the second machine and its checkpoint; the builder's brief says what may be missing; the ledger has no `rehome-failed`.
 - The fence:
   9. Daniel turns the second machine's network on the same way, with Wi-Fi on from the menu bar and any Ethernet adapter plugged back in.
   10. Within one heartbeat it finds the new holder and fences itself: its coordinator and workers are stopped, its heartbeat disabled.
-  11. Check there: a Bash call in any session left there is blocked by `lease-fence`; `team-doctor` shows the fence, its `salvage records` line names the ledger line of step 4 as unpushed, and its `salvage T<n> agent-team` line the builder's commit of step 4, each with the commands that push them.
+  11. Check there: a Bash call in any session left there is blocked by `team guard fence`; `team-doctor` shows the fence, its `salvage records` line names the ledger line of step 4 as unpushed, and its `salvage T<n> agent-team` line the builder's commit of step 4, each with the commands that push them.
   12. Daniel runs those commands there; `team-doctor` there then passes both lines.
   13. Check on the PC: the team home's origin has `salvage/records/<machine>-<epoch>` and `salvage/agent-team/T<n>-<machine>`.
 - After:

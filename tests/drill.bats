@@ -161,10 +161,10 @@ resume_by_stealing() {
   TEAM_LEASE_TTY=$tty on_machine laptop run_bin -0 --separate-stderr team-resume --steal
 }
 
-# home-pc's lease-fence hook on a call to <tool> with <input> (JSON), as Claude Code sends it:
+# home-pc's team guard fence hook on a call to <tool> with <input> (JSON), as Claude Code sends it:
 # fence_hook <status> <tool> <input>
 fence_hook() {
-  run_bin "$1" --separate-stderr hooks/lease-fence <<<"$(jq -cn --arg tool "$2" --argjson input "$3" \
+  run_bin "$1" --separate-stderr team guard fence <<<"$(jq -cn --arg tool "$2" --argjson input "$3" \
     '{hook_event_name: "PreToolUse", cwd: env.HOME, tool_name: $tool, tool_input: $input}')"
 }
 
@@ -433,11 +433,12 @@ Only in $TEAM_HOME.pre-rewrite/tasks/T1: old.git"
 }
 
 @test "stale lease: laptop takes it only once it is stale and with --steal; home-pc's next heartbeat fences it, and its hook blocks a reply and a push" {
-  on_machine laptop run_bin -1 --separate-stderr team-lease take
+  # A fresh lease is a conflict (75), to retry once the holder releases; a stale one is refused (1).
+  on_machine laptop run_bin -75 --separate-stderr team lease take
   assert_contains "$stderr" "the lease is held by home-pc (epoch 1), fresh: renewed 0 minutes ago"
 
   age_lease 61
-  on_machine laptop run_bin -1 --separate-stderr team-lease take
+  on_machine laptop run_bin -1 --separate-stderr team lease take
   assert_contains "$stderr" "the lease is held by home-pc (epoch 1), stale: renewed 61 minutes ago"
   assert_equal "$(lease_json | jq -c '[.holder, .epoch]')" '["home-pc",1]'
 

@@ -17,7 +17,7 @@
 #   - the script, its symbolic links resolved, is a file under one of the task's open worktrees
 #     or the team home's tasks/T<n>/;
 #   - its sha256 now is the ask's, or the refusal names both hashes;
-#   - this machine holds the lease, confirmed against origin (team-lease check), as for a launch;
+#   - this machine holds the lease, confirmed against origin (team lease check), as for a launch;
 #   - that message, read back from Discord now, holds as team-answer held it (answer_message in
 #     bin/lib/team.sh: Daniel's, in the task's thread or #coordinator, sent after the question,
 #     never edited), or the refusal gives its reason;

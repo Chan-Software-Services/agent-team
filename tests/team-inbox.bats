@@ -1390,7 +1390,7 @@ EOF
   assert_equal "$output" "interview T9 9999"
   assert_equal "$(inbox_calls)" "$calls"
 
-  # It takes no lock, and a fenced machine's own check is left to the lease-fence hook.
+  # It takes no lock, and a fenced machine's own check is left to the team guard fence hook.
   local lock
   exec {lock}>>"$HOME/.local/state/agent-team/inbox.lock"
   flock "$lock"

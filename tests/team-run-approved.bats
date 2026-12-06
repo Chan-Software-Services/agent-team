@@ -249,10 +249,10 @@ SCRIPT
 
 @test "refused with nothing run: a machine that does not hold the lease" {
   approve fix "$WT/scripts/fix.sh"
-  run "$REPO_ROOT/bin/team-lease" release
+  run "$REPO_ROOT/bin/team" lease release
   [[ $status -eq 0 ]]
-  # team-lease check's reason comes first, as for a launch.
-  refuses "an approved script starts only on the machine that holds the lease" fix 'team-lease: the lease is released (last held by home-pc, epoch 1); take it with team-lease take
+  # team lease check's reason comes first, as for a launch.
+  refuses "an approved script starts only on the machine that holds the lease" fix 'the lease is released (last held by home-pc, epoch 1); take it with team lease take
 '
 }
 

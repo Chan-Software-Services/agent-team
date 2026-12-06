@@ -19,6 +19,12 @@ fn every_target() -> Vec<Target> {
         Target::Sessions,
         report(),
         Target::Report,
+        Target::LeaseStatus,
+        Target::LeaseCheck,
+        Target::LeaseTake,
+        Target::LeaseRenew,
+        Target::LeaseRelease,
+        Target::LeaseAnchor,
     ]
 }
 
@@ -41,6 +47,12 @@ fn each_verb_has_the_specs_method_and_path() {
                 "/v1/reports/T12/20261202T101500Z-0a1b2c"
             ),
             (Verb::Report, Method::Post, "/v1/reports"),
+            (Verb::LeaseStatus, Method::Get, "/v1/lease/status"),
+            (Verb::LeaseCheck, Method::Get, "/v1/lease/check"),
+            (Verb::LeaseTake, Method::Post, "/v1/lease/take"),
+            (Verb::LeaseRenew, Method::Post, "/v1/lease/renew"),
+            (Verb::LeaseRelease, Method::Post, "/v1/lease/release"),
+            (Verb::LeaseAnchor, Method::Post, "/v1/lease/anchor"),
         ]
         .map(|(verb, method, path)| (verb, method, path.to_owned()))
     );
@@ -78,9 +90,13 @@ fn a_route_under_another_method_or_path_is_none() {
         (Method::Get, "/v1/reports/T12/"),
         (Method::Get, "/v1/reports/T12/a/b"),
         (Method::Get, "/v1/reports/x12/r-1"),
+        (Method::Get, "/v1/reports/team/r-1"),
         (Method::Get, "/v1/reports/T12/.."),
         (Method::Get, "/v1/reports/T12/r%201"),
         (Method::Get, EVENTS_PATH),
+        (Method::Post, "/v1/lease/status"),
+        (Method::Get, "/v1/lease/take"),
+        (Method::Post, "/v1/lease"),
     ];
     for (method, path) in misses {
         assert_eq!(Target::parse(method, path), None, "{method} {path}");

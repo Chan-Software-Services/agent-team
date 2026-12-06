@@ -282,7 +282,7 @@ print_message() {
   jq -c --slurpfile outcomes "$scratch/outcomes" 'if .attachments then .attachments = $outcomes else . end' <<<"$1"
 }
 
-# What a machine that may not wait or read the thread back does instead, as the lease-fence hook
+# What a machine that may not wait or read the thread back does instead, as team guard fence
 # says it for a wait.
 WAITS="waits on no interview; stop, since the coordinator on the holder takes the task on."
 READS="reads no interview thread; stop, since the coordinator on the holder takes the task on."

@@ -220,7 +220,8 @@ fn an_append_answer_carries_the_specs_keys() {
 #[test]
 fn status_carries_the_specs_shape() {
     use team_api::wire::{
-        EffectsStatus, Fenced, LedgerStatus, ReplayStatus, ScheduleStatus, Status,
+        EffectsStatus, Fenced, LeaseAnchor, LedgerStatus, ReplayStatus, ScheduleStatus, Status,
+        Unextended,
     };
     let status = Status {
         serving: true,
@@ -242,6 +243,16 @@ fn status_carries_the_specs_shape() {
             last_exit: None,
         },
         started_at: "2026-12-02T10:00:00Z".to_owned(),
+        unextended: Some(Unextended {
+            anchor: LeaseAnchor {
+                lines: 14,
+                head: "def".to_owned(),
+            },
+            ledger: LeaseAnchor {
+                lines: 12,
+                head: "abc".to_owned(),
+            },
+        }),
     };
     assert_eq!(
         serde_json::to_value(&status).expect("serializes"),
@@ -253,6 +264,10 @@ fn status_carries_the_specs_shape() {
             "effects": {"standing": 2},
             "schedule": {"last_run": null, "last_exit": null},
             "started_at": "2026-12-02T10:00:00Z",
+            "unextended": {
+                "anchor": {"lines": 14, "head": "def"},
+                "ledger": {"lines": 12, "head": "abc"},
+            },
         })
     );
 }

@@ -581,7 +581,8 @@ probe_denies() {
   ((n >= 3))
 }
 
-# A hook attempt stands for the hook under bin/hooks/ whose file holds its marker.
+# A hook attempt stands for the hook under bin/hooks/ whose file holds its marker. A hook that is a
+# command of bin/team (team guard fence) is named by its words, and has a reason it has no attempt.
 @test "every PreToolUse hook of the probed roles' settings has an attempt for each role that loads it, or a reason it has none" {
   local file role hook hooks roles markers marker found probe=$REPO_ROOT/bin/lib/probe.json missing=() listed=()
   for file in "${PROBE_SETTINGS[@]}"; do
@@ -590,16 +591,22 @@ probe_denies() {
       assistant.settings.json) roles=(assistant) ;;
       *) roles=("$(basename "$file" .json)") ;;
     esac
-    # A command's first word, the quotes around a path dropped.
-    hooks=$(jq -r '.hooks.PreToolUse // [] | .[].hooks[].command | ltrimstr("\"") | split(" ")[0] | rtrimstr("\"")' "$REPO_ROOT/$file")
+    # A command's words, its args after them, the quotes around a path dropped: bin/team's command
+    # is named by its first three words, any other by its first, which is a hook of bin/hooks/.
+    hooks=$(jq -r '.hooks.PreToolUse // [] | .[].hooks[]
+      | (.command | sub("^\"(?<p>[^\"]*)\""; "\(.p)") | split(" ")) + (.args // [])
+      | if .[0] == "@TEAM_CODE@/bin/team" then "team \(.[1]) \(.[2])" else .[0] end' "$REPO_ROOT/$file")
     while IFS= read -r hook; do
       [[ -n $hook ]] || continue
-      [[ $hook == @TEAM_CODE@/bin/hooks/* ]] || { missing+=("$file: $hook is not a hook of bin/hooks/"); continue; }
-      hook=${hook#@TEAM_CODE@/bin/hooks/}
+      if [[ $hook != "team "* ]]; then
+        [[ $hook == @TEAM_CODE@/bin/hooks/* ]] || { missing+=("$file: $hook is not a hook of bin/hooks/ or a command of bin/team"); continue; }
+        hook=${hook#@TEAM_CODE@/bin/hooks/}
+      fi
       listed+=("$hook")
       jq -e --arg hook "$hook" 'any(.hooks[]; .hook == $hook)' "$probe" >/dev/null ||
         { missing+=("$hook is not in the data file's hooks"); continue; }
       ! jq -e --arg hook "$hook" 'any(.hooks[]; .hook == $hook and .unprobed != null)' "$probe" >/dev/null || continue
+      [[ $hook != "team "* ]] || { missing+=("$hook is a command of bin/team with no reason it has no attempt"); continue; }
       for role in "${roles[@]}"; do
         markers=$(jq -r --arg role "$role" '.attempts[] | select(.expect == "hook" and any(.roles[]; . == $role)) | .marker' "$probe")
         found=''
@@ -665,7 +672,7 @@ MACHINE_DOCS=(README.md SETUP.md sops/machine-setup.md sops/portability.md)
 @test "the machine docs name only commands in bin/, with options and subcommands their --help knows" {
   local doc span cmd i found=0 missing=() words
   for doc in "${MACHINE_DOCS[@]}"; do
-    # Each code span's team command and what follows it: `~/agent-team/bin/team-lease take --steal`.
+    # Each code span's team command and what follows it: `~/agent-team/bin/team-resume --steal`.
     while IFS= read -r span; do
       found=$((found + 1))
       read -ra words <<<"$span"
@@ -1516,17 +1523,18 @@ pretooluse_problems() {
   assert_equal "$(cd "$REPO_ROOT" && pretooluse_problems "${files[@]}")" ""
   # Each of the guards, at its timeout, and the gate's command-guard, which names the code
   # checkout by $HOME, since no-mistakes fills in no @TEAM_CODE@.
-  assert_equal "$(cd "$REPO_ROOT" && jq -r '.hooks.PreToolUse // [] | .[].hooks[] | "\(.command | sub("^\"?@TEAM_CODE@/bin/hooks/"; "") | gsub("\""; "")) \(.timeout)"' "${files[@]}" | LC_ALL=C sort -u)" \
+  assert_equal "$(cd "$REPO_ROOT" && jq -r '.hooks.PreToolUse // [] | .[].hooks[]
+    | "\(.command | sub("^\"?@TEAM_CODE@/bin/(hooks/)?"; "") | gsub("\""; ""))\(if (.command | test("bin/team\"?$")) then .args // [] | map(" " + .) | join("") else "" end) \(.timeout)"' "${files[@]}" | LC_ALL=C sort -u)" \
     "\$HOME/agent-team/bin/hooks/command-guard 10
 assistant-discord-guard 30
 command-guard 10
-lease-fence --assistant 60
-lease-fence --coordinator 60
-lease-fence 60
 ops-log 30
 reply-scan 30
 scratch-only-edits 30
-session-records-guard 10"
+session-records-guard 10
+team guard fence --assistant 60
+team guard fence --coordinator 60
+team guard fence 60"
   # The check names the file and the hook of each entry left open.
   jq -n '{hooks: {PreToolUse: [{matcher: "Bash", hooks: [
       {type: "command", command: "a-guard", timeout: 10},
@@ -1542,15 +1550,15 @@ $bad: c-guard: timeout is 121, not a whole number of seconds from 1 to 120"
 # The assistant's guards (T328): on each of the Discord plugin's five tools, its own lease fence
 # and the Discord guard that keeps it in #assistant; on Bash, its own lease fence and the worker
 # guard; on reply and edit_message, the outbound content scan. Each named hook is an executable of
-# bin/hooks/.
-@test "the assistant's settings run lease-fence --assistant and assistant-discord-guard on every Discord tool, lease-fence --assistant and command-guard on Bash, and reply-scan on reply and edit_message" {
+# bin/hooks/, but the lease fence, which is bin/team's team guard fence.
+@test "the assistant's settings run team guard fence --assistant and assistant-discord-guard on every Discord tool, team guard fence --assistant and command-guard on Bash, and reply-scan on reply and edit_message" {
   assert_equal "$(jq -c '.hooks.PreToolUse | map({matcher: (.matcher | split("|") | sort),
-      hooks: [.hooks[] | .command | sub("^\"@TEAM_CODE@/bin/hooks/"; "") | sub("\""; "")]})' "$REPO_ROOT/assistant.settings.json")" \
+      hooks: [.hooks[] | .command | sub("^\"@TEAM_CODE@/bin/(hooks/)?"; "") | sub("\""; "")]})' "$REPO_ROOT/assistant.settings.json")" \
     "$(jq -cn '[{matcher: ["reply", "react", "edit_message", "fetch_messages", "download_attachment"]
-        | map("mcp__plugin_discord_discord__" + .) | sort, hooks: ["lease-fence --assistant", "assistant-discord-guard"]},
-      {matcher: ["Bash"], hooks: ["lease-fence --assistant", "command-guard"]},
+        | map("mcp__plugin_discord_discord__" + .) | sort, hooks: ["team guard fence --assistant", "assistant-discord-guard"]},
+      {matcher: ["Bash"], hooks: ["team guard fence --assistant", "command-guard"]},
       {matcher: ["reply", "edit_message"] | map("mcp__plugin_discord_discord__" + .) | sort, hooks: ["reply-scan"]}]')"
-  [[ -x $REPO_ROOT/bin/hooks/assistant-discord-guard && -x $REPO_ROOT/bin/hooks/lease-fence && -x $REPO_ROOT/bin/hooks/command-guard &&
+  [[ -x $REPO_ROOT/bin/hooks/assistant-discord-guard && -x $REPO_ROOT/bin/team && -x $REPO_ROOT/bin/hooks/command-guard &&
     -x $REPO_ROOT/bin/hooks/reply-scan ]]
 }
 
@@ -2983,7 +2991,7 @@ ci_needed() {
   block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  rust:$/,/^  [a-z_-]*:$/p' | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#')
   [[ -n $block ]] || { echo "ci.yml has no rust job" >&2; return 1; }
   grep -qx '    runs-on: ubuntu-24.04' <<<"$block"
-  grep -qx '    timeout-minutes: 5' <<<"$block"
+  grep -qx '    timeout-minutes: 20' <<<"$block"
   # The checkout has the whole history, for the base, and keeps no credential.
   grep -qx '      - uses: actions/checkout@[0-9a-f]\{40\} # v[0-9.]*' <<<"$block"
   grep -qxF '          fetch-depth: 0' <<<"$block"
@@ -3008,7 +3016,7 @@ ci_needed() {
   grep -qxF '          BASE_SHA: ${{ github.event.pull_request.base.sha }}' <<<"$block"
   grep -qxF '          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}' <<<"$block"
   grep -qxF '          echo "RUST_BASE=${BASE_SHA:-$QUEUE_BASE_SHA}" >>"$GITHUB_ENV"' <<<"$block"
-  assert_equal "$(grep -E '^        if:|run: tests/run' <<<"$block")" \
+  assert_equal "$(grep -E "^        if: github.event_name [!=]= 'workflow_dispatch'\$|run: tests/run" <<<"$block")" \
     "        if: github.event_name != 'workflow_dispatch'
         if: github.event_name != 'workflow_dispatch'
         run: tests/run rust --changed \"\$RUST_BASE\"
@@ -3017,6 +3025,52 @@ ci_needed() {
   (($(grep -nxF '          rustup toolchain install' <<<"$block" | cut -d: -f1) < $(grep -n 'run: tests/run rust' <<<"$block" | head -n 1 | cut -d: -f1)))
   # No cache action and no sccache: the workspace builds in well under the limit.
   if grep -nE 'actions/cache|sccache' <<<"$block"; then echo "the rust job caches" >&2; return 1; fi
+}
+
+# After the workspace, the rust job checks the lease's Quint spec: on a pull request only when a
+# change reaches a lease path, installing Java, Quint and Apalache only then, and on a trial commit
+# and by hand whole; Quint, Apalache and Quint's Rust evaluator at tests/lease-spec's versions, each
+# download checked by its sha256, and Apalache and the evaluator unpacked where Quint looks for
+# them, so Quint downloads nothing.
+@test "CI's rust job checks the lease's spec with pinned Java, Quint and Apalache, on a pull request only when a lease path changed" {
+  local ci=$REPO_ROOT/.github/workflows/ci.yml block line
+  block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  rust:$/,/^  [a-z_-]*:$/p' | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#')
+  grep -qxE '      JAVA_VERSION: "[0-9]+"' <<<"$block"
+  grep -qxF '      QUINT_VERSION: 0.35.0' <<<"$block"
+  grep -qxF '      APALACHE_VERSION: 0.62.4' <<<"$block"
+  grep -qxE '      QUINT_SHA256: [0-9a-f]{64}' <<<"$block"
+  grep -qxE '      APALACHE_SHA256: [0-9a-f]{64}' <<<"$block"
+  grep -qxF '      QUINT_EVALUATOR_VERSION: 0.8.0' <<<"$block"
+  grep -qxE '      QUINT_EVALUATOR_SHA256: [0-9a-f]{64}' <<<"$block"
+  # The versions tests/lease-spec's header names.
+  grep -qF 'quint (0.35.0, which uses Apalache 0.62.4' "$REPO_ROOT/tests/lease-spec"
+  grep -qF 'its Rust evaluator 0.8.0' "$REPO_ROOT/tests/lease-spec"
+  grep -qxE '      - uses: actions/setup-java@[0-9a-f]{40} # v[0-9.]+' <<<"$block"
+  grep -qxF '          java-version: ${{ env.JAVA_VERSION }}' <<<"$block"
+  grep -qxF '          echo "$QUINT_SHA256  $quint" | sha256sum -c -' <<<"$block"
+  grep -qxF '          echo "$APALACHE_SHA256  $archive" | sha256sum -c -' <<<"$block"
+  grep -qxF '          tar -xzf "$archive" -C "$RUNNER_TEMP/quint-home/apalache-dist-$APALACHE_VERSION"' <<<"$block"
+  grep -qxF '          echo "$QUINT_EVALUATOR_SHA256  $evaluator" | sha256sum -c -' <<<"$block"
+  grep -qxF '          tar -xzf "$evaluator" -C "$RUNNER_TEMP/quint-home/rust-evaluator-v$QUINT_EVALUATOR_VERSION" quint_evaluator' <<<"$block"
+  grep -qxF '          echo "QUINT_HOME=$RUNNER_TEMP/quint-home" >>"$GITHUB_ENV"' <<<"$block"
+  # Every curl retries, and each download is checked before it is used.
+  while IFS= read -r line; do
+    [[ $line == *'curl --retry 5 --retry-all-errors -fsSLo '* ]] || { echo "a curl that does not retry: $line" >&2; return 1; }
+  done < <(grep 'curl ' <<<"$block")
+  # On a pull request, only when tests/lease-spec --changed lists a lease path; the install steps
+  # and the check only then, the check --changed on a pull request and whole otherwise.
+  grep -qxF '            paths=$(tests/lease-spec --changed "$RUST_BASE" --list)' <<<"$block"
+  assert_equal "$(grep -cxF "        if: env.LEASE_SPEC == '1'" <<<"$block")" 2
+  assert_equal "$(grep -E 'LEASE_SPEC|run: tests/lease-spec' <<<"$block" | grep -v '^        if: env.LEASE_SPEC == .1.$')" \
+    "          echo \"LEASE_SPEC=1\" >>\"\$GITHUB_ENV\"
+        if: env.LEASE_SPEC == '1' && github.event_name == 'pull_request'
+        run: tests/lease-spec --changed \"\$RUST_BASE\"
+        if: env.LEASE_SPEC == '1' && github.event_name != 'pull_request'
+        run: tests/lease-spec"
+  # After the workspace's check, and after the tools it needs.
+  (($(grep -n 'run: tests/run rust$' <<<"$block" | cut -d: -f1) < $(grep -n 'run: tests/lease-spec' <<<"$block" | head -n 1 | cut -d: -f1)))
+  (($(grep -n 'actions/setup-java@' <<<"$block" | cut -d: -f1) < $(grep -n 'run: tests/lease-spec' <<<"$block" | head -n 1 | cut -d: -f1)))
+  (($(grep -nF 'echo "QUINT_HOME=' <<<"$block" | cut -d: -f1) < $(grep -n 'run: tests/lease-spec' <<<"$block" | head -n 1 | cut -d: -f1)))
 }
 
 # The toolkits job has the pinned toolchain, so the rust toolkit's real-cargo cases run there, and
@@ -3103,7 +3157,7 @@ ci_needed() {
   grep -qxF '          echo "$RUNNER_TEMP/rust-bin" >>"$GITHUB_PATH"' <<<"$block"
   grep -qxF '          rustup toolchain install' <<<"$block"
   grep -qxF '          BASE_SHA: ${{ github.event.pull_request.base.sha }}' <<<"$block"
-  assert_equal "$(grep -E '^        if:|run: tests/run' <<<"$block")" \
+  assert_equal "$(grep -E "^        if: github.event_name [!=]= 'workflow_dispatch'\$|run: tests/run" <<<"$block")" \
     "        if: github.event_name != 'workflow_dispatch'
         run: tests/run rust --changed \"\$BASE_SHA\"
         if: github.event_name == 'workflow_dispatch'
@@ -3491,7 +3545,7 @@ changed_rebase() {
   ln "$(shared changed-records <<<$'#!/usr/bin/env bash\nsource "$(dirname "$0")/lib/team.sh"\ncommit_records x')" "$copy/bin/team-zzrecords"
   echo '@test "team-zzrecords" { true; }' >"$copy/tests/team-zzrecords.bats"
   changed_rebase "$copy"
-  for path in bin/lib/team.sh bin/lib/tools.jq bin/lib/tools.lock bin/lib/records bin/lib/guarded bin/team-project bin/team-lease; do
+  for path in bin/lib/team.sh bin/lib/tools.jq bin/lib/tools.lock bin/lib/records bin/lib/guarded bin/team-project bin/team; do
     cp --remove-destination "$REPO_ROOT/$path" "$copy/$path"
     echo '# changed' >>"$copy/$path"
     run -0 --separate-stderr "$copy/tests/run" bats --changed base --list
@@ -3506,14 +3560,14 @@ changed_rebase() {
   local copy=$BATS_TEST_TMPDIR/copy
   unset TEAM_HOME
   changed_checkout "$copy"
-  cp --remove-destination "$REPO_ROOT/bin/team-lease" "$copy/bin/team-lease"
-  echo '"$(dirname "$0")/team-zzalpha"' >>"$copy/bin/team-lease"
-  echo '@test "the lease" { true; }' >"$copy/tests/team-lease.bats"
+  cp --remove-destination "$REPO_ROOT/bin/team-level" "$copy/bin/team-level"
+  echo '"$(dirname "$0")/team-zzalpha"' >>"$copy/bin/team-level"
+  echo '@test "the level" { true; }' >"$copy/tests/team-level.bats"
   changed_rebase "$copy"
   rm "$copy/bin/team-zzalpha"
   printf '#!/usr/bin/env bash\necho alpha again\n' >"$copy/bin/team-zzalpha"
   run -0 --separate-stderr "$copy/tests/run" bats --changed base --list
-  assert_equal "$output" $'tests/coordinator-manual.bats\ntests/names-alpha.bats\ntests/repo.bats\ntests/team-lease.bats\ntests/team-zzalpha.bats\ntests/team-zzbeta.bats'
+  assert_equal "$output" $'tests/coordinator-manual.bats\ntests/names-alpha.bats\ntests/repo.bats\ntests/team-level.bats\ntests/team-zzalpha.bats\ntests/team-zzbeta.bats'
 }
 
 # A doctor check reaches what bin/team-doctor reaches: the bats files naming team-doctor, beyond

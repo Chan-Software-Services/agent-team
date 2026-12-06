@@ -36,5 +36,11 @@ team-platform-linux = { path = "../team-platform-linux", version = "0.1.0" }
 [target.'cfg(target_os = "macos")'.dependencies]
 team-platform-macos = { path = "../team-platform-macos", version = "0.1.0" }
 
+[dev-dependencies]
+team-platform = { path = "../team-platform", version = "0.1.0", features = ["contract-suite"] }
+team-vcs = { path = "../team-vcs", version = "0.1.0", features = ["contract-suite"] }
+team-harness = { path = "../team-harness", version = "0.1.0", features = ["contract-suite"] }
+tempfile.workspace = true
+
 [lints]
 workspace = true

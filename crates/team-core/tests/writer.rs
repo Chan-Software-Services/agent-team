@@ -10,9 +10,10 @@ use std::time::{Duration, Instant, SystemTime};
 
 use team_core::ledger::{self, Appended};
 use team_core::replay;
-use team_core::writer::{Batch, Fenced, Request, Writer, fenced};
+use team_core::writer::{Batch, Fenced, Request, Unextended, Writer, fenced};
 use team_model::chain;
 use team_model::error::{Class, Error, Reason};
+use team_model::lease::{Anchor, Lease, PROBE, Probe, State};
 use team_model::lifecycle::TABLE;
 use team_platform::Platform;
 use team_platform::fake::FakePlatform;
@@ -73,6 +74,46 @@ impl Home {
         let path = state.join("fenced");
         fs::write(&path, text).expect("the fence");
         path
+    }
+
+    fn probe(&self, lease: &Lease) {
+        let state = self.platform.state_dir();
+        fs::create_dir_all(&state).expect("the state directory");
+        let probe = Probe {
+            checked_at: "2026-12-01T09:30:00Z".to_owned(),
+            reachable: true,
+            tip: Some("c1".to_owned()),
+            lease: Some(lease.clone()),
+        };
+        fs::write(
+            state.join(PROBE),
+            serde_json::to_vec(&probe).expect("the probe's bytes"),
+        )
+        .expect("the probe");
+    }
+
+    fn two_lines_then_one(&self) -> (String, String) {
+        let mut writer = self.open().expect("the writer");
+        writer
+            .append(&self.platform, &request("team-run-approved", RAN, None))
+            .expect("the first line");
+        let one = self.text();
+        writer
+            .append(&self.platform, &request("team-merge", QUEUED, None))
+            .expect("the second line");
+        let two = self.text();
+        fs::write(self.ledger(), &one).expect("the shorter ledger");
+        (one, two)
+    }
+}
+
+fn held(holder: &str, anchor: Anchor) -> Lease {
+    Lease {
+        holder: Some(holder.to_owned()),
+        epoch: 3,
+        state: State::Held,
+        anchor: Some(anchor),
+        ..Lease::released()
     }
 }
 
@@ -458,4 +499,106 @@ fn a_torn_or_newer_ledger_refuses_to_open_with_the_appends_words() {
     let newer = home.open().expect_err("newer");
     assert_eq!(newer.class, Class::Unavailable);
     assert_eq!(newer.exit_code(), 75);
+}
+
+#[test]
+fn a_holder_whose_ledger_does_not_extend_the_anchor_appends_nothing_with_the_takes_words() {
+    let home = Home::new();
+    home.name_machine("box-1");
+    let (one, two) = home.two_lines_then_one();
+    let anchor = Anchor::of(two.as_bytes());
+    home.probe(&held("box-1", anchor.clone()));
+    let mut writer = home.open().expect("the writer");
+    let unextended = Unextended {
+        anchor: anchor.clone(),
+        ledger: Anchor::of(one.as_bytes()),
+    };
+    assert_eq!(writer.unextended(), Some(&unextended));
+    let error = writer
+        .append(&home.platform, &request("team-run-approved", RAN, None))
+        .expect_err("not extending");
+    assert_eq!(error.class, Class::Refused);
+    assert_eq!(
+        error.reason,
+        Reason::LedgerNotExtending {
+            anchor: unextended.anchor.clone(),
+            ledger: unextended.ledger.clone()
+        }
+    );
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "the team home's ledger does not extend the lease's anchor (line 2, head {}): it has 1 lines, the last with head {}; pull the team home, or pass it with team lease take --accept-ledger on Daniel's terminal",
+            &anchor.head[..12],
+            &unextended.ledger.head[..12]
+        )
+    );
+    assert_eq!(home.text(), one);
+}
+
+#[test]
+fn a_ledger_pulled_to_extend_the_anchor_lets_appends_pass() {
+    let home = Home::new();
+    home.name_machine("box-1");
+    let (_, two) = home.two_lines_then_one();
+    home.probe(&held("box-1", Anchor::of(two.as_bytes())));
+    let mut writer = home.open().expect("the writer");
+    writer
+        .append(&home.platform, &request("team-run-approved", RAN, None))
+        .expect_err("not extending");
+    fs::write(home.ledger(), &two).expect("the pulled ledger");
+    writer
+        .append(&home.platform, &request("team-run-approved", RAN, None))
+        .expect("the append");
+    assert_eq!(home.text().lines().count(), 3);
+    assert_eq!(writer.unextended(), None);
+    assert_folded_as_a_full_replay(&home, &writer);
+}
+
+#[test]
+fn an_accept_ledger_take_that_re_anchors_lets_appends_pass() {
+    let home = Home::new();
+    home.name_machine("box-1");
+    let (one, two) = home.two_lines_then_one();
+    home.probe(&held("box-1", Anchor::of(two.as_bytes())));
+    let mut writer = home.open().expect("the writer");
+    writer
+        .append(&home.platform, &request("team-run-approved", RAN, None))
+        .expect_err("not extending");
+    home.probe(&held("box-1", Anchor::of(one.as_bytes())));
+    writer
+        .append(&home.platform, &request("team-run-approved", RAN, None))
+        .expect("the append");
+    assert_eq!(home.text().lines().count(), 2);
+    assert_eq!(writer.unextended(), None);
+}
+
+#[test]
+fn a_lease_held_elsewhere_released_or_unprobed_holds_no_append() {
+    let elsewhere = Anchor {
+        lines: 2,
+        head: "a".repeat(64),
+    };
+    let leases = [
+        Some(held("box-2", elsewhere.clone())),
+        Some(Lease {
+            state: State::Released,
+            ..held("box-1", elsewhere)
+        }),
+        None,
+    ];
+    for lease in leases {
+        let home = Home::new();
+        home.name_machine("box-1");
+        let (one, _) = home.two_lines_then_one();
+        if let Some(lease) = &lease {
+            home.probe(lease);
+        }
+        let mut writer = home.open().expect("the writer");
+        assert_eq!(writer.unextended(), None, "{lease:?}");
+        writer
+            .append(&home.platform, &request("team-run-approved", RAN, None))
+            .expect("the append");
+        assert!(home.text().starts_with(&one));
+    }
 }

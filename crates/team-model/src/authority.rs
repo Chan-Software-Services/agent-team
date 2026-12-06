@@ -116,6 +116,12 @@ pub enum Verb {
     Sessions,
     ReportShow,
     Report,
+    LeaseStatus,
+    LeaseCheck,
+    LeaseTake,
+    LeaseRenew,
+    LeaseRelease,
+    LeaseAnchor,
 }
 
 impl Verb {
@@ -126,6 +132,12 @@ impl Verb {
         Verb::Sessions,
         Verb::ReportShow,
         Verb::Report,
+        Verb::LeaseStatus,
+        Verb::LeaseCheck,
+        Verb::LeaseTake,
+        Verb::LeaseRenew,
+        Verb::LeaseRelease,
+        Verb::LeaseAnchor,
     ];
 
     #[must_use]
@@ -137,6 +149,12 @@ impl Verb {
             Verb::Sessions => "sessions",
             Verb::ReportShow => "report_show",
             Verb::Report => "report",
+            Verb::LeaseStatus => "lease_status",
+            Verb::LeaseCheck => "lease_check",
+            Verb::LeaseTake => "lease_take",
+            Verb::LeaseRenew => "lease_renew",
+            Verb::LeaseRelease => "lease_release",
+            Verb::LeaseAnchor => "lease_anchor",
         }
     }
 }

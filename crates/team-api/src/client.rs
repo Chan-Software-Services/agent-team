@@ -15,12 +15,14 @@ use tokio::runtime::Runtime;
 
 use crate::verbs::{Method, Target};
 use crate::wire::{
-    AppendAnswer, AppendRequest, ErrorEnvelope, Hello, ReportShowAnswer, SessionsAnswer, Status,
-    canonical_home, socket_path,
+    AppendAnswer, AppendRequest, ErrorEnvelope, Hello, LeaseAnchorRequest, LeaseAnswer,
+    LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest, ReportShowAnswer,
+    SessionsAnswer, Status, canonical_home, socket_path,
 };
 
 const ANSWER_WAIT: Duration = Duration::from_secs(30);
 const REPORT_WAIT: Duration = Duration::from_secs(150);
+const LEASE_WAIT: Duration = Duration::from_secs(30 + 120 + 10 * 60 * 2);
 
 #[derive(Debug)]
 pub struct Client {
@@ -90,6 +92,42 @@ impl Client {
             &Target::Report,
             Some(body(report, &self.socket)?),
             REPORT_WAIT,
+        )
+    }
+
+    pub fn lease_status(&self) -> Result<LeaseStatusAnswer, Error> {
+        self.call(&Target::LeaseStatus, None, LEASE_WAIT)
+    }
+
+    pub fn lease_check(&self) -> Result<LeaseCheckAnswer, Error> {
+        self.call(&Target::LeaseCheck, None, LEASE_WAIT)
+    }
+
+    pub fn lease_take(&self, request: &LeaseTakeRequest) -> Result<LeaseAnswer, Error> {
+        self.call(
+            &Target::LeaseTake,
+            Some(body(request, &self.socket)?),
+            LEASE_WAIT,
+        )
+    }
+
+    pub fn lease_renew(&self) -> Result<LeaseAnswer, Error> {
+        self.call(&Target::LeaseRenew, None, LEASE_WAIT)
+    }
+
+    pub fn lease_release(&self, request: &LeaseReleaseRequest) -> Result<LeaseAnswer, Error> {
+        self.call(
+            &Target::LeaseRelease,
+            Some(body(request, &self.socket)?),
+            LEASE_WAIT,
+        )
+    }
+
+    pub fn lease_anchor(&self, request: &LeaseAnchorRequest) -> Result<LeaseAnswer, Error> {
+        self.call(
+            &Target::LeaseAnchor,
+            Some(body(request, &self.socket)?),
+            LEASE_WAIT,
         )
     }
 

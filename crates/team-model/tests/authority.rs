@@ -64,9 +64,46 @@ fn the_verbs_are_steps_three_five_by_their_wire_names() {
             "status",
             "sessions",
             "report_show",
-            "report"
+            "report",
+            "lease_status",
+            "lease_check",
+            "lease_take",
+            "lease_renew",
+            "lease_release",
+            "lease_anchor",
         ]
     );
+}
+
+const LEASE: [Verb; 6] = [
+    Verb::LeaseStatus,
+    Verb::LeaseCheck,
+    Verb::LeaseTake,
+    Verb::LeaseRenew,
+    Verb::LeaseRelease,
+    Verb::LeaseAnchor,
+];
+
+#[test]
+fn daniel_at_the_command_line_holds_each_lease_verb() {
+    for verb in LEASE {
+        assert_eq!(authorize(&Principal::DanielAtCommandLine, verb), Ok(()));
+        assert_eq!(authorize(&Principal::Engine, verb), Ok(()));
+    }
+}
+
+#[test]
+fn no_session_or_door_holds_a_lease_verb() {
+    for principal in every_principal().into_iter().filter(|principal| {
+        !matches!(
+            principal,
+            Principal::Engine | Principal::DanielAtCommandLine
+        )
+    }) {
+        for verb in LEASE {
+            assert!(authorize(&principal, verb).is_err(), "{principal} {verb}");
+        }
+    }
 }
 
 #[test]

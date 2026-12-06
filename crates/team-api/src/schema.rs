@@ -6,8 +6,9 @@ use team_model::report::{Report, Verdict};
 
 use crate::verbs::route;
 use crate::wire::{
-    API_VERSION, AppendAnswer, AppendRequest, ErrorEnvelope, Hello, ReportShowAnswer,
-    SessionsAnswer, Status,
+    API_VERSION, AppendAnswer, AppendRequest, ErrorEnvelope, Hello, LeaseAnchorRequest,
+    LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest,
+    ReportShowAnswer, SessionsAnswer, Status,
 };
 
 pub const SCHEMA_FILE: &str = "crates/team-api/api-v1.schema.json";
@@ -72,6 +73,30 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
         Verb::Report => (
             Some(generator.subschema_for::<Report>().to_value()),
             Some(generator.subschema_for::<Verdict>().to_value()),
+        ),
+        Verb::LeaseStatus => (
+            None,
+            Some(generator.subschema_for::<LeaseStatusAnswer>().to_value()),
+        ),
+        Verb::LeaseCheck => (
+            None,
+            Some(generator.subschema_for::<LeaseCheckAnswer>().to_value()),
+        ),
+        Verb::LeaseTake => (
+            Some(generator.subschema_for::<LeaseTakeRequest>().to_value()),
+            Some(generator.subschema_for::<LeaseAnswer>().to_value()),
+        ),
+        Verb::LeaseRenew => (
+            None,
+            Some(generator.subschema_for::<LeaseAnswer>().to_value()),
+        ),
+        Verb::LeaseRelease => (
+            Some(generator.subschema_for::<LeaseReleaseRequest>().to_value()),
+            Some(generator.subschema_for::<LeaseAnswer>().to_value()),
+        ),
+        Verb::LeaseAnchor => (
+            Some(generator.subschema_for::<LeaseAnchorRequest>().to_value()),
+            Some(generator.subschema_for::<LeaseAnswer>().to_value()),
         ),
     }
 }

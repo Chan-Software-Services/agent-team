@@ -35,7 +35,7 @@
 # approves the plan again (plan-approved by=Daniel)"); and a builder or reviewer of a feature task
 # still planning ("T<n> is a feature task with no approved plan (no plan-approved), so it takes no
 # <role> yet"). It also refuses a task with no Discord thread, a worktree not one of the task's open
-# worktrees, and a launch on a machine that does not hold the lease (`team-lease check`, confirmed
+# worktrees, and a launch on a machine that does not hold the lease (`team lease check`, confirmed
 # against origin) or cannot reach GitHub.
 # A topic task (its opened event's path topic, which team-topic open opens on Daniel's word) takes
 # only the role topic, its read-only conversation with Daniel, and the role topic only a topic
