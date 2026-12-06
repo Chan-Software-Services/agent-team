@@ -9,7 +9,7 @@
 # The list holds: each ask nothing settled (an asked with no answered or merge-preapproved of its id
 # and, unless it carries a script (team-ask --script), no merge-approved whose url its text names,
 # as team-sweep reads it), with the task, the ask's id, its first line and a link to the question
-# (its discord_message, which team-ask logs, in the task's thread; else the thread); each PR ready
+# (its message, which team-ask logs, in the task's thread; else the thread); each PR ready
 # to merge (the task's phase awaiting-merge, the PR not merged, no merge-approved logged at its head
 # and Daniel's per-head word not standing for it, below),
 # "<task> <title>: ready to merge <its full URL>"; each interview under way (an

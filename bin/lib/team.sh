@@ -2270,7 +2270,7 @@ topic_place() {
 
 # Read Discord message <message> as Daniel's answer to <task>'s ask <id>, held to what an answer
 # is held to: sent after the latest asked of <id> in <events> (the task's events, one JSON
-# array), that is after its question's message (the asked's discord_message, which team-ask
+# array), that is after its question's message (the asked's message, which team-ask
 # logs), else no earlier than the asked's ts, as Discord ids order by time; Daniel's
 # (daniel_message), in the task's thread, else #coordinator, or first in <place> when given (a
 # daniel_message place, which only team-answer --channel passes, for #assistant or a thread under
