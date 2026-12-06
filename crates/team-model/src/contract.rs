@@ -188,7 +188,7 @@ pub const GENERATED: &str = "by team-model's contract table (crates/team-model);
 
 pub const CHAIN_ABOUT: &str = "Every line appended by teamd ledger append carries v, its schema version (2), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, and one written after the first chained line is named by team-log --check as written outside the Rust append.";
 
-pub const WIRE_ABOUT: &str = "Version 2 names kinds and fields door-neutrally (conversation, message, channel, conversation_kind, conversations) and writes a door's reference as an object; teamd reads a version 0 or 1 line through team-model's upcaster (team_model::rename, which bin/lib/upcast.jq's wire_upcast is generated from), and teamd ledger append takes an event in version 1's names or version 2's and writes version 2.";
+pub const WIRE_ABOUT: &str = "Version 2 names kinds and fields door-neutrally (conversation, message, channel, conversation_kind, conversations) and writes a door's reference as an object; teamd reads a version 0 or 1 line through team-model's upcaster (team_model::rename, which bin/lib/upcast.jq's wire_upcast is generated from), and teamd ledger append refuses a kind or field in version 1's name, naming the new one, and writes version 2, a reference's digits made the object.";
 
 pub const READ_BY: &str = "Applied by teamd ledger append and ledger check, which ledger_append in bin/lib/team.sh, team-ask and team-log call, read by bin/lib/ledger.jq's readers and printed by team-log --help.";
 
