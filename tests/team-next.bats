@@ -353,7 +353,7 @@ no hand-off for QUESTION"
   run_bin -0 team-log T7 'done' role=ops session=d0000001 "report_chars=${#answer}" relay=1564000000000000007
   assert_equal "$(logged_from $((count + 1)) | grep -v '"event":"launch"')" "{\"task\":\"T7\",\"event\":\"done\",\"role\":\"ops\",\"session\":\"d0000001\",\"report_chars\":${#answer}}
 {\"task\":\"T7\",\"event\":\"question\",\"role\":\"ops\",\"chars\":29}
-{\"task\":\"T7\",\"event\":\"done\",\"role\":\"ops\",\"session\":\"d0000001\",\"report_chars\":${#answer},\"relay\":\"1564000000000000007\"}"
+{\"task\":\"T7\",\"event\":\"done\",\"role\":\"ops\",\"session\":\"d0000001\",\"report_chars\":${#answer},\"relay\":{\"door\":\"discord\",\"id\":\"1564000000000000007\"}}"
   if jq -c 'del(.prev)' "$TEAM_HOME/ledger.jsonl" | grep -E 'Dupré|1187'; then
     echo "the ledger holds the ops answer's text" >&2
     return 1

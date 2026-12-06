@@ -18,8 +18,9 @@
 # architecture task is open, and due when scheduled, none is running, and that time is past
 # (weekly) or a step landed since (step <n> (T<m>)). A doc it cannot read, or whose steps markers
 # or Done by column are missing, gives no steps and a "steps_error: <why>" line after the status
-# line, and the weekly reason still decides. With --json (schema team-architecture-status/1):
-# schedule ({every_hours, since, discord_message, task}, or null when not scheduled), last ({task,
+# line, and the weekly reason still decides. With --json (schema team-architecture-status/2):
+# schedule ({every_hours, since, message, task}, message a door's reference, or null when not
+# scheduled), last ({task,
 # opened, status} or null), running (T<n> or null), steps (each {step, task, closed}),
 # steps_error (null or why), next (or null), due, reasons (while due) and since (the earliest
 # time a reason holds from, or null when not due). Exit 0 whenever the ledger reads.

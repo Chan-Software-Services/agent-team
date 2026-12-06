@@ -569,7 +569,7 @@ events_from() {
 
   # Every line came from a script, in the order the life ran.
   assert_equal "$(jq -r .event "$TEAM_HOME/ledger.jsonl" | paste -sd ' ')" \
-    "thread opened worktree-added launch done plan-approved launch ticket-done launch ticket-done pr pr launch launch review review merge-approved merge-approved merged merged worktree-returned worktree-returned closed"
+    "conversation opened worktree-added launch done plan-approved launch ticket-done launch ticket-done pr pr launch launch review review merge-approved merge-approved merged merged worktree-returned worktree-returned closed"
 }
 
 @test "a task driven through team-next alone, from its first ticket's DONE to the merge ask, leaves every turn in the ledger" {
@@ -671,7 +671,7 @@ launched T1-reviewer 6c7d8e9f"
 
   # The ledger holds every turn, each written by a script, and meets its contract.
   run_bin -0 team-log --check
-  assert_equal "$(events_from 1)" "thread
+  assert_equal "$(events_from 1)" "conversation
 opened
 launch planner brief
 done planner $planner

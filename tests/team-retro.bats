@@ -66,7 +66,7 @@ at() {
   assert_equal "$output" "Retros are not scheduled."
   run_bin -0 team-retro status --json
   assert_equal "$(jq -c . <<<"$output")" \
-    '{"schema":"team-retro-status/1","schedule":null,"last":null,"running":null,"next":null,"due":false}'
+    '{"schema":"team-retro-status/2","schedule":null,"last":null,"running":null,"next":null,"due":false}'
 
   local opened
   opened=$(ago 100)
@@ -91,8 +91,8 @@ at() {
     "Retros every 48h since $since (Discord 1563171945980370967). No retro yet. Next due $(plus "$since" 48)."
   run_bin -0 team-retro status --json
   assert_equal "$(jq -c . <<<"$output")" "$(jq -cn --arg since "$since" --arg next "$(plus "$since" 48)" '{
-    schema: "team-retro-status/1",
-    schedule: {every_hours: 48, since: $since, discord_message: "1563171945980370967", task: "T26"},
+    schema: "team-retro-status/2",
+    schedule: {every_hours: 48, since: $since, message: {door: "discord", id: "1563171945980370967"}, task: "T26"},
     last: null, running: null, next: $next, due: false}')"
 }
 

@@ -778,10 +778,10 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qF '`team-log T<n> merge-default-restored scope=<task|project|all> discord_message=<id> discord_channel=<id>`' "$sop"
   run "$REPO_ROOT/bin/team-log" --help
   assert_equal "$status" 0
-  grep -qE '^  plan-approved +team-log +by \(Daniel\|coordinator\); optional ask, discord_message \(id\), plan \(object\), scope \(list\)' <<<"$output"
-  grep -qE '^  plan-approval-withdrawn +team-log +discord_message \(id\)' <<<"$output"
-  grep -qE '^  merge-default-withdrawn +team-log +scope, discord_message \(id\), discord_channel \(id\)' <<<"$output"
-  grep -qE '^  merge-default-restored +team-log +scope, discord_message \(id\), discord_channel \(id\)' <<<"$output"
+  grep -qE '^  plan-approved +team-log +by \(Daniel\|coordinator\); optional ask, message \(id\), plan \(object\), scope \(list\)' <<<"$output"
+  grep -qE '^  plan-approval-withdrawn +team-log +message \(id\)' <<<"$output"
+  grep -qE '^  merge-default-withdrawn +team-log +scope, message \(id\), channel \(id\)' <<<"$output"
+  grep -qE '^  merge-default-restored +team-log +scope, message \(id\), channel \(id\)' <<<"$output"
   # The order, the files the approval hashes, and the giving back of all said plainly.
   grep -qF '1. The per-head word, when a `merge-approved` names the PR'"'"'s URL.' "$sop"
   grep -qF '2. The default word, when none does, or when the per-head word does not hold for a reason of its own.' "$sop"
@@ -1057,7 +1057,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   assert_contains "$answer" '`tasks/queued/agent-team-adr-<slug>.md`'
   assert_contains "$answer" '`team-log T<n> architecture-schedule every_hours=<hours, 0 to stop> discord_message=<id>`'
   # The form the skill gives is the one team-log takes.
-  grep -Eq '^  architecture-schedule +team-log +every_hours \(number\), discord_message \(id\)' <<<"$("$REPO_ROOT/bin/team-log" --help)"
+  grep -Eq '^  architecture-schedule +team-log +every_hours \(number\), message \(id\)' <<<"$("$REPO_ROOT/bin/team-log" --help)"
   act=$(awk '/^5\. \*\*Act\.\*\*/ { on = 1 } /^6\. / { on = 0 } on' "$skill")
   assert_contains "$act" '`tasks/queued/agent-team-review-notes-<YYYY-MM-DD>.md`'
   assert_contains "$act" 'size S for up to 10 notes to patch and M above'

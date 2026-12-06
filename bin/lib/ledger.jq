@@ -2383,7 +2383,7 @@ def retro_status:
   | ([$retros[] | .task as $task | select($events | map(select(.task == $task)) | task_status == "open")] | last | .task) as $running
   | (if $schedule == null then null
      else ([$schedule.since, ($last.ts // empty)] | max | fromdate) + $schedule.every_hours * 3600 | floor | todate end) as $next
-  | {schema: "team-retro-status/1",
+  | {schema: "team-retro-status/2",
      schedule: $schedule,
      last: ($last | if . == null then null else .task as $task
        | {task: $task, opened: .ts, status: ($events | map(select(.task == $task)) | task_status)} end),

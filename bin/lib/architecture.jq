@@ -61,7 +61,7 @@ def architecture_status($steps):
      else ([$schedule.since, ($last.ts // empty)] | max | fromdate) + $schedule.every_hours * 3600 | floor | todate end) as $next
   | ($next != null and now >= ($next | fromdate)) as $weekly
   | ($schedule != null and $running == null and ($weekly or $landed != [])) as $due
-  | {schema: "team-architecture-status/1",
+  | {schema: "team-architecture-status/2",
      schedule: $schedule,
      last: ($last | if . == null then null else .task as $task
        | {task: $task, opened: .ts, status: ($events | map(select(.task == $task)) | task_status)} end),
