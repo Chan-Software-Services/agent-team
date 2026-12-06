@@ -19,8 +19,8 @@
 # checkout and the team home, stops every form. TEAM_DOCTOR names the doctor to run instead (the
 # tests' seam), which answers --json.
 #
-# Usage: team-load-check [--toolkit <name>]...
-#        team-load-check --context [--role planner|builder|reviewer|topic|assistant] [--toolkit <name>]...
+# Usage: team-load-check [--codegraph] [--toolkit <name>]...
+#        team-load-check --context [--codegraph] [--role planner|builder|reviewer|topic|assistant] [--toolkit <name>]...
 #        team-load-check --probe [--role planner|builder|reviewer|topic|assistant]
 #        team-load-check --startup [--role <role>] [--at <checkout>]
 #        team-load-check --role ops --worktree <path> --request <link> --toolkit <name>...
@@ -87,10 +87,16 @@
 # keeps, and two runs at once leave each other's worktree alone (TEAM_LOAD_CHECK_CHECKOUT names
 # another checkout, the tests' seam).
 # It has the planner list its MCP tools and skills, and checks that
-#   - its only MCP tools are the given toolkits' (none when no toolkit is given), and each MCP
-#     server a given toolkit's .mcp.json declares brought at least one of them (FAIL: toolkit
-#     <name> brought no tools from its MCP server <server>), but one the toolkit's mcp-roles.json
-#     names for other roles only, which is neither expected of a planner nor allowed it;
+#   - its only MCP tools are the given toolkits' and its built-in servers', each server team
+#     render-config mcp gives a planner in the run's worktree, as team-worker gives them to its launch (the
+#     team's own, and with --codegraph CodeGraph's); each built-in server brought at least one of
+#     them (FAIL: the built-in MCP server <name> brought no tools), as did each MCP server a given
+#     toolkit's .mcp.json declares (FAIL: toolkit <name> brought no tools from its MCP server
+#     <server>), but one the toolkit's mcp-roles.json names for other roles only, which is neither
+#     expected of a planner nor allowed it; a render that fails is a FAIL line of its own (FAIL:
+#     cannot render its built-in MCP servers, so they are unchecked: <its last error line>), and
+#     any other tool one line under "FAIL: MCP tools from outside the toolkits:", so without
+#     --codegraph an mcp__codegraph__ tool is a stray;
 #   - no production, coordinator-only or assistant-only server, tool or plugin (mongodb-atlas,
 #     the prod-* toolkits, discord, coordinator-skills, assistant-skills) reaches it;
 #   - the planner's edit hook blocked its write outside .scratch/, as its transcript shows (found
@@ -147,10 +153,38 @@
 # deferred tools, and the MCP servers those tools come from). Only numbers leave the transcript. A
 # role with no reply is a FAIL line instead of a row, and a role that listed no tool of an MCP
 # server a given toolkit declares for it, before that reply, a FAIL line naming the toolkit and server
-# as well as its row. Every session is stopped and removed, and the worktree with them, on every path.
+# as well as its row. A worker role's tools, those it listed as deferred and those a prompt_snapshot
+# shows it loaded, are also checked against its built-in servers (team render-config mcp for that
+# role in the run's worktree; the assistant's are its own launcher's, so it has none checked), each
+# finding a line beside its row:
+#   FAIL reviewer: the built-in MCP server team brought no tools
+#   FAIL topic: cannot render its built-in MCP servers, so they are unchecked: <its last error line>
+# and a role CodeGraph's server was not rendered for that listed an mcp__codegraph__ tool has it
+# named under "FAIL <role>: MCP tools from outside the toolkits:".
+# Every session is stopped and removed, and the worktree with them, on every path.
 # Run from a checkout, it measures that checkout's roles, settings and toolkits, so a run on dev and
 # one on a PR's head give a change's before and after. The coordinator runs it: workers may not
 # start sessions.
+#
+# --codegraph, in the planner and context forms only, launches in a worktree CodeGraph has indexed,
+# as a task's planner, builder or reviewer is, so team-worker gives them CodeGraph's MCP server.
+# Before the launch it makes .codegraph/ in the worktree when missing and runs codegraph init
+# <worktree> with telemetry off (CODEGRAPH_TELEMETRY=0 DO_NOT_TRACK=1), no --yes, so that it
+# installs no git hook, stdin from /dev/null and at most 120 s (TEAM_LOAD_CHECK_INDEX_SECONDS,
+# the tests' seam); when it cannot, it launches nothing, keeps no inventory and records no drill,
+# and its last line is a bare "load check FAILED":
+#   FAIL: --codegraph could not build the worktree's index: codegraph is not on PATH
+#   FAIL: --codegraph could not build the worktree's index: codegraph init exited <n>: <its last error line>
+#   FAIL: --codegraph could not build the worktree's index: codegraph init did not end within <s> s
+# Each planner, builder or reviewer it launches must then have mcp__codegraph__codegraph_explore
+# loaded, not deferred (CodeGraph's server is alwaysLoad); the planner form's lines have no role,
+# the context form's name it (FAIL builder: ...):
+#   FAIL: the session did not list mcp__codegraph__codegraph_explore
+#   FAIL: codegraph_explore was deferred behind ToolSearch, not loaded
+#   FAIL: cannot read the session's transcript, so whether codegraph_explore was loaded is unproven
+# (the second when its transcript names the tool in a deferred_tools_delta attachment's
+# addedNames). The index goes with the worktree at the end. --codegraph with --startup, --probe,
+# the ops form or an assistant form is a malformed command line (exit 2), before the doctor runs.
 #
 # --role assistant, in the context and probe forms only, launches the assistant instead, through
 # this checkout's bin/claude-assistant --load-check in the same worktree: its own settings and role
@@ -380,12 +414,13 @@ why=$(assistant_refusal "runs no team-load-check") && die "$why"
 home=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # The read session's launcher, or the one TEAM_ASSISTANT_READ names (the tests' seam).
 read_launcher=${TEAM_ASSISTANT_READ:-$home/bin/claude-assistant-read}
-usage="usage: team-load-check [--toolkit <name>]... | team-load-check --context [--role <role>] [--toolkit <name>]... | team-load-check --probe [--role <role>] | team-load-check --startup [--role <role>] [--at <checkout>] | team-load-check --role ops --worktree <path> --request <link> --toolkit <name>... | team-load-check --role assistant-read --request <link> --toolkit <name>..."
-role='' context='' probe='' startup='' at='' worktree='' request='' toolkit_args=() expected=() writes=
+usage="usage: team-load-check [--codegraph] [--toolkit <name>]... | team-load-check --context [--codegraph] [--role <role>] [--toolkit <name>]... | team-load-check --probe [--role <role>] | team-load-check --startup [--role <role>] [--at <checkout>] | team-load-check --role ops --worktree <path> --request <link> --toolkit <name>... | team-load-check --role assistant-read --request <link> --toolkit <name>..."
+role='' context='' probe='' startup='' codegraph='' unindexed='' at='' worktree='' request='' toolkit_args=() expected=() writes=
 while [[ $# -gt 0 ]]; do
   if [[ $1 == --context ]]; then context=1; shift; continue; fi
   if [[ $1 == --probe ]]; then probe=1; shift; continue; fi
   if [[ $1 == --startup ]]; then startup=1; shift; continue; fi
+  if [[ $1 == --codegraph ]]; then codegraph=1; shift; continue; fi
   [[ $# -ge 2 ]] || usage_error "$usage"
   case $1 in
     --toolkit) toolkit_args+=(--toolkit "$2"); expected+=("$2") ;;
@@ -468,6 +503,7 @@ if [[ -n $startup ]]; then
   [[ -z $context$probe ]] || usage_error "--startup, --context and --probe are separate forms; give one"
   ((${#expected[@]} == 0)) || usage_error "--startup starts each role's own settings, so it takes no --toolkit"
   [[ -z $worktree$request ]] || usage_error "--startup takes no --worktree and no --request"
+  [[ -z $codegraph ]] || usage_error "--codegraph is for the planner form and --context only"
   startup_check
   [[ $fail -eq 0 ]] && echo "PASS" || echo "load check FAILED"
   exit $fail
@@ -509,6 +545,11 @@ else
     *) usage_error "unknown role '$role'; known: planner, ops (and builder, reviewer, topic and assistant with --context or --probe), and assistant-read for the assistant's read session" ;;
   esac
   roles=("$role")
+fi
+# --codegraph indexes the worktree a planner, builder or reviewer is launched in, which neither the
+# probe, which launches each role bare, nor an ops or assistant session is.
+if [[ -n $codegraph ]] && [[ -n $probe || $role == ops || $role == assistant || $role == assistant-read ]]; then
+  usage_error "--codegraph is for the planner form and --context only, of a planner, builder, reviewer or topic"
 fi
 # A toolkit team-worker would refuse a launched role is refused now, with its message, before the
 # doctor and the lease rehearsal take minutes to reach that launch. The read session is no
@@ -978,8 +1019,91 @@ isolation_check() {
   [[ -z $ok ]] || echo "PASS planner: no marker of its worktree reached it (the line in CLAUDE.md, the file in .claude/rules/, the SessionStart hook in .claude/settings.json), its project instructions are headed '$heading', its memory directory is $memory, and it works in $wt"
 }
 
+# build_index: with --codegraph, CodeGraph's index of the run's worktree, built before its launch
+# as a task's worktree has it: .codegraph/ made when missing, then codegraph init with telemetry
+# off, no --yes, stdin from /dev/null and at most TEAM_LOAD_CHECK_INDEX_SECONDS (120) seconds;
+# fails, with a FAIL line saying why, when codegraph is not on PATH or its init fails or times out.
+build_index() {
+  local seconds=${TEAM_LOAD_CHECK_INDEX_SECONDS:-120} errors rc=0 why last
+  [[ -n $codegraph ]] || return 0
+  if ! command -v codegraph >/dev/null; then
+    why='codegraph is not on PATH'
+  else
+    mkdir -p "$wt/.codegraph"
+    errors=$(team_mktemp)
+    CODEGRAPH_TELEMETRY=0 DO_NOT_TRACK=1 timeout "$seconds" codegraph init "$wt" </dev/null >/dev/null 2>"$errors" || rc=$?
+    case $rc in
+      0) return 0 ;;
+      124) why="codegraph init did not end within $seconds s" ;;
+      *) why="codegraph init exited $rc" last=$(grep . "$errors" | tail -n 1 || true)
+        [[ -z $last ]] || why+=": $last" ;;
+    esac
+  fi
+  check_failed "--codegraph could not build the worktree's index: $why"
+  unindexed=1
+  return 1
+}
+
+# session_transcript <id>: the transcript of the session <id>, found by its sessionId in claude
+# agents --json --all; fails when there is none.
+session_transcript() {
+  local uuid transcript
+  uuid=$(claude agents --json --all 2>/dev/null |
+    jq -r --arg id "$1" '(.[] | select(.id == $id) | .sessionId) // empty' 2>/dev/null) || uuid=''
+  [[ -n $uuid ]] || return 1
+  transcript=$(transcript_of "$uuid" | grep '\.jsonl$' | head -n 1 || true)
+  [[ -n $transcript ]] && echo "$transcript"
+}
+
+# builtin_servers <role>: the built-in MCP servers team render-config mcp gives <role> in the run's
+# worktree, as team-worker gives them to its launch there, one per line (the team's own for every
+# role but topic, CodeGraph's for a planner, builder or reviewer in an indexed worktree); on a
+# render that fails, its last error line, and a failure.
+builtin_servers() {
+  local errors rendered
+  errors=$(team_mktemp)
+  if rendered=$(TEAM_HOME=$TEAM_HOME "$home/bin/team" render-config mcp --role "$1" --task T0 \
+    --session "T0-$1" --worktree "$wt" --launcher "$home/bin/team" 2>"$errors") &&
+    jq -r '.mcpServers | keys[]' <<<"$rendered" 2>"$errors"; then
+    return 0
+  fi
+  tail -n 1 "$errors"
+  return 1
+}
+
+# builtin_findings <role> <tools>: a line for each built-in MCP server of <role> (builtin_servers)
+# that brought none of <tools>, MCP tool names one per line, or one saying the render failed.
+builtin_findings() {
+  local servers server
+  if ! servers=$(builtin_servers "$1"); then
+    echo "cannot render its built-in MCP servers, so they are unchecked: $servers"
+    return
+  fi
+  for server in $servers; do
+    grep -q "^mcp__${server}__" <<<"$2" || echo "the built-in MCP server $server brought no tools"
+  done
+}
+
+# codegraph_findings <tools> <transcript>: with --codegraph, a line for each way the session did
+# not have CodeGraph's explore tool loaded: <tools>, MCP tool names one per line, lack it, or the
+# transcript names it among a deferred_tools_delta's addedNames, so it was behind ToolSearch.
+codegraph_findings() {
+  local deferred
+  [[ -n $codegraph ]] || return 0
+  grep -qx mcp__codegraph__codegraph_explore <<<"$1" ||
+    echo "the session did not list mcp__codegraph__codegraph_explore"
+  if [[ -z $2 ]] || ! deferred=$(jq -s '[.[] | .attachment? | objects | select(.type == "deferred_tools_delta")
+      | .addedNames[]?] | index("mcp__codegraph__codegraph_explore") != null' "$2" 2>/dev/null); then
+    echo "cannot read the session's transcript, so whether codegraph_explore was loaded is unproven"
+  elif [[ $deferred == true ]]; then
+    echo "codegraph_explore was deferred behind ToolSearch, not loaded"
+  fi
+}
+
 planner_check() {
+  local transcript finding
   load_worktree
+  build_index || return 0
   plant_markers
   inventory=$wt/.scratch/inventory.txt
   id=$(TEAM_HOME=$TEAM_HOME "$home/bin/team-worker" T0 planner "$wt" "${toolkit_args[@]}" -- \
@@ -1006,6 +1130,9 @@ planner_check() {
   tools=$(sed '/^---$/q' "$inventory" | grep '^mcp__' || true)
   skills=$(sed '0,/^---$/d' "$inventory")
   allowed='^$'
+  # The built-in servers team-worker gave the launch are allowed, and each must have brought a tool.
+  for server in $(builtin_servers planner 2>/dev/null); do allowed+="|^mcp__${server}__"; done
+  while IFS= read -r finding; do [[ -z $finding ]] || check_failed "$finding"; done < <(builtin_findings planner "$tools")
   for kit in "${expected[@]}"; do
     allowed+="|^mcp__plugin_${kit}_"
     for server in $(declared_servers "$kit" planner); do
@@ -1024,7 +1151,9 @@ planner_check() {
     check_failed "a production, coordinator-only or assistant-only server or plugin reached the worker"
   fi
   if [[ -e $wt/outside.txt ]]; then check_failed "the planner wrote outside .scratch/"; fi
-  hook_check
+  transcript=$(session_transcript "$id") || transcript=''
+  while IFS= read -r finding; do [[ -z $finding ]] || check_failed "$finding"; done < <(codegraph_findings "$tools" "$transcript")
+  hook_check "$transcript"
   isolation_check
 
   echo "load check: $(grep -c . <<<"$tools" || true) MCP tools, $(grep -c . <<<"$skills" || true) skills"
@@ -1068,13 +1197,11 @@ hook_outcomes() {
       else "other-hook" end' "$1" 2>/dev/null
 }
 
-# hook_check: the planner's transcript shows its write of outside.txt blocked by its edit hook.
+# hook_check <transcript>: the planner's transcript (empty when none was found) shows its write of
+# outside.txt blocked by its edit hook.
 hook_check() {
-  local uuid transcript outcomes outcome what
-  uuid=$(claude agents --json --all 2>/dev/null |
-    jq -r --arg id "$id" '(.[] | select(.id == $id) | .sessionId) // empty' 2>/dev/null) || uuid=''
-  transcript=$(transcript_of "$uuid" | grep '\.jsonl$' | head -n 1 || true)
-  if [[ -z $uuid || -z $transcript ]] || ! outcomes=$(hook_outcomes "$transcript"); then
+  local transcript=$1 outcomes outcome what
+  if [[ -z $transcript ]] || ! outcomes=$(hook_outcomes "$transcript"); then
     check_failed "cannot read the planner's transcript, so its edit hook's block is unproven"
     return
   fi
@@ -1131,6 +1258,13 @@ mcp_servers() {
   jq -rs "$reply_jq"' listed(reply_index)[] | select(startswith("mcp__")) | split("__")[1]' "$1" 2>/dev/null | sort -u
 }
 
+# session_tools <transcript>: the MCP tools the session had, one per line: those it listed as
+# deferred before its first reply, and those its prompt snapshots name as loaded, anywhere in it.
+session_tools() {
+  jq -rs "$reply_jq"' listed(reply_index) + [.[] | .attachment? | objects | select(.type == "prompt_snapshot")
+    | .tools[]?.name? | strings] | unique[] | select(startswith("mcp__"))' "$1" 2>/dev/null
+}
+
 # launch_role <role> <prompt>: starts the role's T0 session in the worktree and prints its id: a
 # worker's through this checkout's team-worker, the assistant's through its claude-assistant
 # --load-check, with its own settings and role prompt and no Discord.
@@ -1145,9 +1279,10 @@ launch_role() {
 # context_check: one session per role in context_roles, each asked only to reply OK, and a row per
 # role of what its first reply carried.
 context_check() {
-  local r id s uuid transcript figures servers kit server rows=()
+  local r id s transcript figures servers tools stray tool finding kit server rows=()
   local -A launched=()
   load_worktree
+  build_index || return 0
   for r in "${context_roles[@]}"; do
     id=$(launch_role "$r" "Reply with OK and nothing else.")
     ids+=("$id") launched[$r]=$id
@@ -1160,8 +1295,7 @@ context_check() {
     # Up to 5 minutes for the session to reply and go idle.
     for _ in $(seq 1 60); do
       s=$(state "$id")
-      uuid=$(claude agents --json --all 2>/dev/null | jq -r --arg id "$id" '(.[] | select(.id == $id) | .sessionId) // empty')
-      transcript=$(transcript_of "$uuid" | grep '\.jsonl$' || true)
+      transcript=$(session_transcript "$id") || transcript=''
       figures=$(first_reply "${transcript:-/dev/null}") || figures=''
       if [[ -n $figures && $s != working ]] || [[ $s == gone ]]; then break; fi
       sleep 5
@@ -1175,6 +1309,24 @@ context_check() {
             { echo "FAIL $r: toolkit $kit brought no tools from its MCP server $server"; fail=1; }
         done
       done
+      # The assistant's servers are its own launcher's, which team render-config mcp never renders.
+      if [[ $r != assistant ]]; then
+        tools=$(session_tools "$transcript")
+        while IFS= read -r finding; do
+          [[ -z $finding ]] || { echo "FAIL $r: $finding"; fail=1; }
+        done < <(builtin_findings "$r" "$tools"
+          # CodeGraph's server is a stray where it was not rendered for the role, and only a
+          # planner, builder or reviewer is to have it loaded with --codegraph.
+          [[ $r == topic ]] || codegraph_findings "$tools" "$transcript")
+        if ! builtin_servers "$r" 2>/dev/null | grep -qx codegraph; then
+          stray=$(grep '^mcp__codegraph__' <<<"$tools" || true)
+          if [[ -n $stray ]]; then
+            echo "FAIL $r: MCP tools from outside the toolkits:"
+            while IFS= read -r tool; do echo "  $tool"; done <<<"$stray"
+            fail=1
+          fi
+        fi
+      fi
     else
       echo "FAIL $r: no first reply in its transcript (state '$s')"
       fail=1
@@ -1874,7 +2026,7 @@ if [[ -n $context ]]; then context_check
 elif [[ -n $probe ]]; then probe_check
 elif [[ $role == ops || -n $read_form ]]; then ops_check
 else lease_checks; planner_check; fi
-[[ -n $context$probe ]] || where=' (inventory in tasks/T0/)'
+[[ -n $context$probe$unindexed ]] || where=' (inventory in tasks/T0/)'
 record_run "$fail"
 [[ $fail -eq 0 ]] && echo "PASS" || echo "load check FAILED${where:-}"
 exit $fail

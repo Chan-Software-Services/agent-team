@@ -1,7 +1,7 @@
 {"type":"permission-mode","permissionMode":"auto","sessionId":"1a1a1a1a-0000-4000-8000-000000000001"}
 {"type":"user","message":{"role":"user","content":"Reply with OK and nothing else."}}
 {"type":"attachment","attachment":{"type":"skill_listing","content":"- tdd: a skill body that never leaves the transcript","skillCount":3,"isInitial":true,"names":["tdd","implement","grilling"]}}
-{"type":"attachment","attachment":{"type":"deferred_tools_delta","addedNames":["Monitor","WebFetch","TaskCreate"],"removedNames":[]}}
+{"type":"attachment","attachment":{"type":"deferred_tools_delta","addedNames":["Monitor","WebFetch","TaskCreate","mcp__team__report"],"removedNames":[]}}
 {"type":"assistant","message":{"id":"msg_p1","role":"assistant","content":[{"type":"text","text":"OK"}],"usage":{"input_tokens":6,"cache_creation_input_tokens":30000,"cache_read_input_tokens":12000,"output_tokens":4}}}
 {"type":"attachment","attachment":{"type":"skill_listing","skillCount":1,"isInitial":false,"names":["later"]}}
 {"type":"assistant","message":{"id":"msg_p2","role":"assistant","content":[{"type":"text","text":"OK"}],"usage":{"input_tokens":9,"cache_creation_input_tokens":100,"cache_read_input_tokens":42006,"output_tokens":2}}}
