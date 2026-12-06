@@ -17,12 +17,13 @@ use crate::verbs::{Method, Target};
 use crate::wire::{
     AppendAnswer, AppendRequest, ErrorEnvelope, Hello, LeaseAnchorRequest, LeaseAnswer,
     LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest, ReportShowAnswer,
-    SessionsAnswer, Status, canonical_home, socket_path,
+    SessionsAnswer, Status, UptakeAnswer, UptakeQuery, canonical_home, socket_path,
 };
 
 const ANSWER_WAIT: Duration = Duration::from_secs(30);
 const REPORT_WAIT: Duration = Duration::from_secs(150);
 const LEASE_WAIT: Duration = Duration::from_secs(30 + 120 + 10 * 60 * 2);
+pub const UPTAKE_WAIT: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Debug)]
 pub struct Client {
@@ -85,6 +86,14 @@ impl Client {
     pub fn append(&self, request: &AppendRequest) -> Result<AppendAnswer, Error> {
         let wait = ANSWER_WAIT + Duration::from_secs(request.wait_seconds.unwrap_or(0));
         self.call(&Target::Append, Some(body(request, &self.socket)?), wait)
+    }
+
+    pub fn uptake(&self, query: &UptakeQuery) -> Result<UptakeAnswer, Error> {
+        self.call(
+            &Target::Uptake,
+            Some(body(query, &self.socket)?),
+            UPTAKE_WAIT,
+        )
     }
 
     pub fn report(&self, report: &Report) -> Result<Verdict, Error> {

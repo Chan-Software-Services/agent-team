@@ -40,11 +40,23 @@ fn each_principal_has_the_specs_verbs() {
             (Principal::DanielAtCommandLine, Verb::ALL),
             (
                 session(SessionKind::Judgment, "reviewer"),
-                &[Verb::Hello, Verb::Status, Verb::Sessions, Verb::ReportShow][..]
+                &[
+                    Verb::Hello,
+                    Verb::Status,
+                    Verb::Sessions,
+                    Verb::ReportShow,
+                    Verb::Uptake,
+                ][..]
             ),
             (
                 session(SessionKind::Conversation, "assistant"),
-                &[Verb::Hello, Verb::Status, Verb::Sessions, Verb::ReportShow][..]
+                &[
+                    Verb::Hello,
+                    Verb::Status,
+                    Verb::Sessions,
+                    Verb::ReportShow,
+                    Verb::Uptake,
+                ][..]
             ),
             (session(SessionKind::Work, "builder"), &[][..]),
             (Principal::DanielThroughDoor, &[][..]),
@@ -64,6 +76,7 @@ fn the_verbs_are_steps_three_five_by_their_wire_names() {
             "status",
             "sessions",
             "report_show",
+            "uptake",
             "report",
             "lease_status",
             "lease_check",
@@ -126,6 +139,7 @@ fn a_verb_the_principal_lacks_is_refused_naming_both() {
         ),
         (Principal::DanielThroughDoor, Verb::Status),
         (Principal::Door, Verb::ReportShow),
+        (session(SessionKind::Work, "builder"), Verb::Uptake),
     ]
     .into_iter()
     .map(|(principal, verb)| {
@@ -153,6 +167,10 @@ fn a_verb_the_principal_lacks_is_refused_naming_both() {
                 "a door acting for Daniel may not call status"
             ),
             (Class::Refused, "a door may not call report_show"),
+            (
+                Class::Refused,
+                "a builder's work session may not call uptake"
+            ),
         ]
         .map(|(class, words)| (class, words.to_owned()))
     );

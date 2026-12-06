@@ -18,6 +18,7 @@ fn every_target() -> Vec<Target> {
         Target::Status,
         Target::Sessions,
         report(),
+        Target::Uptake,
         Target::Report,
         Target::LeaseStatus,
         Target::LeaseCheck,
@@ -46,6 +47,7 @@ fn each_verb_has_the_specs_method_and_path() {
                 Method::Get,
                 "/v1/reports/T12/20261202T101500Z-0a1b2c"
             ),
+            (Verb::Uptake, Method::Post, "/v1/uptake"),
             (Verb::Report, Method::Post, "/v1/reports"),
             (Verb::LeaseStatus, Method::Get, "/v1/lease/status"),
             (Verb::LeaseCheck, Method::Get, "/v1/lease/check"),

@@ -39,6 +39,7 @@ use tokio::time::Instant;
 
 use crate::lease::{self, LeaseService};
 use crate::reports;
+use crate::uptake;
 
 const BODY_LIMIT: usize = 1024 * 1024;
 const JSON: &str = "application/json";
@@ -257,6 +258,7 @@ async fn answer(
         Target::Append => json(&append(shared, hangup, request.into_body()).await?),
         Target::Sessions => json(&sessions_of(shared).await?),
         Target::ReportShow { task, id } => json(&report_show(shared, &task, &id).await?),
+        Target::Uptake => json(&uptake::answer(shared, read(request.into_body()).await?).await?),
         Target::Report => {
             let report = read(request.into_body()).await?;
             json(&reports::take(shared, pid, report).await?)
