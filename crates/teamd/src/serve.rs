@@ -164,7 +164,7 @@ async fn listen(
             }
             () = next_wake(scheduler.as_ref()) => {
                 if let Some(scheduler) = &mut scheduler {
-                    log_schedule(scheduler.tick(shared.platform.as_ref(), SystemClock.now()));
+                    log_schedule(scheduler.tick(shared.platform.as_ref(), SystemClock.now()).lines);
                 }
                 scheduled.send_replace(schedule_status(scheduler.as_ref()));
             }
