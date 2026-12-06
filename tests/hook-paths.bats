@@ -181,6 +181,6 @@ exec false'
       echo "$file has hooks that bin/lib/hook-paths never reads" >&2
       return 1
     }
-  done < <(git -C "$REPO_ROOT" ls-files -- '*.json' ':(exclude)tests' ':(exclude)servers')
+  done < <(git -C "${REPO_ROOT:?}" ls-files -- '*.json' ':(exclude)tests' ':(exclude)servers')
   ((hooked > 5))
 }
