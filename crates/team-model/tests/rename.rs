@@ -261,7 +261,9 @@ fn the_jq_module_carries_its_generated_marker_and_one_def() {
 #[test]
 fn a_line_in_version_1s_names_is_named_kind_and_field_with_what_to_write() {
     assert_eq!(
-        version_1_names(&json!({"event": "image-posted", "thread": "task", "discord_thread": "1", "discord_message": "2", "file": "a.png"})),
+        version_1_names(
+            &json!({"event": "image-posted", "thread": "task", "discord_thread": "1", "discord_message": "2", "file": "a.png"})
+        ),
         [
             "image-posted is version 1's name; write attachment-posted",
             "image-posted.thread is version 1's name; write conversation_kind",
@@ -270,7 +272,9 @@ fn a_line_in_version_1s_names_is_named_kind_and_field_with_what_to_write() {
         ]
     );
     assert_eq!(
-        version_1_names(&json!({"event": "merged", "discord_message": "2", "discord_channel": "3"})),
+        version_1_names(
+            &json!({"event": "merged", "discord_message": "2", "discord_channel": "3"})
+        ),
         [
             "merged.discord_message is version 1's name; write message",
             "merged.discord_channel is version 1's name; write channel",
@@ -287,9 +291,15 @@ fn a_line_in_version_1s_names_is_named_kind_and_field_with_what_to_write() {
     for kind in KINDS {
         assert_eq!(
             version_1_names(&json!({"event": kind.old})),
-            [format!("{} is version 1's name; write {}", kind.old, kind.new)]
+            [format!(
+                "{} is version 1's name; write {}",
+                kind.old, kind.new
+            )]
         );
-        assert_eq!(version_1_names(&json!({"event": kind.new})), Vec::<String>::new());
+        assert_eq!(
+            version_1_names(&json!({"event": kind.new})),
+            Vec::<String>::new()
+        );
     }
 }
 
