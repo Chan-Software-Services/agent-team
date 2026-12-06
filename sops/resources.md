@@ -251,7 +251,7 @@ Who asks:
 
 An admission that fails for another reason (a malformed `capacity.json`, no reading to size the budget by) fails the caller with its reason.
 A held lock's 75 is "not now" to each caller as no room is; `team-open`'s room check says which it met: `no room to open a task: <reason>` for no room, `cannot tell yet whether a task fits: <reason>` for the lock.
-`team-worker` logs its own 75 as the task's park, `paused cause=room role=<role>` with the admission's line as its reason, and the coordinator launches it again on `team-sweep`'s `level-launch` finding ("Shrinking and growing back"); a worker that gets a stack's 75 reports `PAUSED` with it.
+`team-worker` logs its own 75 as the task's park, `paused cause=room role=<role>` with the admission's line as its reason, and the coordinator launches it again on `team-sweep`'s `level-launch` finding ("Shrinking and growing back"); a worker that gets a stack's 75 reports `paused` with it.
 
 ## Stowing
 

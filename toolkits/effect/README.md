@@ -7,7 +7,7 @@ The version-matched sources already ship with the project (`node_modules/effect/
 ## When the coordinator gives it
 
 To the planner, the builder and the reviewer of a task on an Effect project: `team-worker T<n> builder <worktree> --toolkit effect -- ...`, and the same for the planner and the reviewer.
-A project whose tasks write Effect code lists it in its `toolkits` in `projects.toml`, so a worker that asks with `NEED toolkit effect` is relaunched with it at once.
+A project whose tasks write Effect code lists it in its `toolkits` in `projects.toml`, so a worker that reports `need-toolkit` `effect` is relaunched with it at once.
 A task on a project with no Effect code, and ops, never get it.
 `roles/planner.md`, `roles/builder.md` and `roles/reviewer.md` here give the `effect-v4` duty, which `team-worker` appends to the system prompt of a planner, builder or reviewer that loads the toolkit, so a session without it never reads the line: the planner invokes it before it specs Effect code and puts the installed `effect` version and the check command in the spec, the builder invokes it before writing Effect code, runs its check before delivering and puts an "Effect check" line in the PR body, and the reviewer runs its check on the head under review and judges the diff against its trap table and its still-type-checks list.
 Its MCP server starts only for the builder and the reviewer, as `mcp-roles.json` says, since a planner runs no dev server, and reaches an app only where the session's worktree runs a Foldkit dev server with a page of it open in a browser, as a builder or reviewer of a Foldkit UI task has with the browser toolkit's Chrome.

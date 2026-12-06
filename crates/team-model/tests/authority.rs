@@ -64,6 +64,7 @@ fn the_verbs_are_steps_three_five_by_their_wire_names() {
             "status",
             "sessions",
             "report_show",
+            "report",
             "lease_status",
             "lease_check",
             "lease_take",

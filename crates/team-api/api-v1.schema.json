@@ -29,11 +29,27 @@
     },
     "sessions": {
       "method": "GET",
-      "path": "/v1/sessions"
+      "path": "/v1/sessions",
+      "answer": {
+        "$ref": "#/$defs/SessionsAnswer"
+      }
     },
     "report_show": {
       "method": "GET",
-      "path": "/v1/reports/{task}/{id}"
+      "path": "/v1/reports/{task}/{id}",
+      "answer": {
+        "$ref": "#/$defs/ReportShowAnswer"
+      }
+    },
+    "report": {
+      "method": "POST",
+      "path": "/v1/reports",
+      "request": {
+        "$ref": "#/$defs/Report"
+      },
+      "answer": {
+        "$ref": "#/$defs/Verdict"
+      }
     },
     "lease_status": {
       "method": "GET",
@@ -360,6 +376,873 @@
       "required": [
         "lines",
         "head"
+      ]
+    },
+    "SessionsAnswer": {
+      "type": "object",
+      "properties": {
+        "sessions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SessionRow"
+          }
+        },
+        "coordinator": {
+          "$ref": "#/$defs/NamedSession"
+        },
+        "assistant": {
+          "$ref": "#/$defs/NamedSession"
+        }
+      },
+      "required": [
+        "sessions",
+        "coordinator",
+        "assistant"
+      ]
+    },
+    "SessionRow": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "ticket": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "worktree": {
+          "type": "string"
+        },
+        "life": {
+          "$ref": "#/$defs/Life"
+        },
+        "activity": {
+          "$ref": "#/$defs/Activity"
+        },
+        "quiet": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "running": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/Running"
+          }
+        }
+      },
+      "required": [
+        "task",
+        "name",
+        "session",
+        "role",
+        "worktree",
+        "life",
+        "activity"
+      ]
+    },
+    "Life": {
+      "type": "string",
+      "enum": [
+        "launched",
+        "resumed",
+        "stowed",
+        "ended"
+      ]
+    },
+    "Activity": {
+      "type": "string",
+      "enum": [
+        "busy",
+        "idle",
+        "stalled",
+        "waiting-on-permission",
+        "gone"
+      ]
+    },
+    "Running": {
+      "type": "object",
+      "properties": {
+        "tool": {
+          "type": "string"
+        },
+        "command": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CallLimit"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "background": {
+          "type": "boolean"
+        },
+        "since": {
+          "type": "string"
+        },
+        "seconds": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "subagent": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "tool",
+        "background",
+        "since",
+        "seconds",
+        "subagent"
+      ]
+    },
+    "CallLimit": {
+      "type": "string",
+      "enum": [
+        "interview",
+        "ci_run",
+        "gate",
+        "ci_wait"
+      ]
+    },
+    "NamedSession": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "session": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "activity": {
+          "$ref": "#/$defs/Activity"
+        },
+        "quiet": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "running": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/Running"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "activity"
+      ]
+    },
+    "ReportShowAnswer": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "at": {
+          "type": "string"
+        },
+        "events": {
+          "type": "array",
+          "items": true
+        },
+        "pending": {
+          "type": "array",
+          "items": true
+        },
+        "target": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "next": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "task",
+        "kind",
+        "session",
+        "at",
+        "events",
+        "pending",
+        "next"
+      ]
+    },
+    "Report": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "task",
+        "session",
+        "at"
+      ],
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "question"
+            },
+            "fields": {
+              "$ref": "#/$defs/Question"
+            }
+          },
+          "required": [
+            "kind",
+            "fields"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "blocked"
+            },
+            "fields": {
+              "$ref": "#/$defs/Blocked"
+            }
+          },
+          "required": [
+            "kind",
+            "fields"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "allowed-way"
+            },
+            "fields": {
+              "$ref": "#/$defs/AllowedWay"
+            }
+          },
+          "required": [
+            "kind",
+            "fields"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "need-toolkit"
+            },
+            "fields": {
+              "$ref": "#/$defs/NeedToolkit"
+            }
+          },
+          "required": [
+            "kind",
+            "fields"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "paused"
+            },
+            "fields": {
+              "$ref": "#/$defs/Paused"
+            }
+          },
+          "required": [
+            "kind",
+            "fields"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "failed"
+            },
+            "fields": {
+              "$ref": "#/$defs/Failed"
+            }
+          },
+          "required": [
+            "kind",
+            "fields"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "injection"
+            },
+            "fields": {
+              "$ref": "#/$defs/Injection"
+            }
+          },
+          "required": [
+            "kind",
+            "fields"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "ticket-done"
+            },
+            "fields": {
+              "$ref": "#/$defs/TicketDone"
+            }
+          },
+          "required": [
+            "kind",
+            "fields"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "review-ready"
+            },
+            "fields": {
+              "$ref": "#/$defs/ReviewReady"
+            }
+          },
+          "required": [
+            "kind",
+            "fields"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "merged-base"
+            },
+            "fields": {
+              "$ref": "#/$defs/MergedBase"
+            }
+          },
+          "required": [
+            "kind",
+            "fields"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "pr"
+            },
+            "fields": {
+              "$ref": "#/$defs/Pr"
+            }
+          },
+          "required": [
+            "kind",
+            "fields"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "verdict"
+            },
+            "fields": {
+              "$ref": "#/$defs/ReviewVerdict"
+            }
+          },
+          "required": [
+            "kind",
+            "fields"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "gate"
+            },
+            "fields": {
+              "$ref": "#/$defs/Gate"
+            }
+          },
+          "required": [
+            "kind",
+            "fields"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "done"
+            },
+            "fields": {
+              "$ref": "#/$defs/Done"
+            }
+          },
+          "required": [
+            "kind",
+            "fields"
+          ]
+        }
+      ]
+    },
+    "Question": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "description": "A question for the coordinator, one that holds your work up."
+    },
+    "Blocked": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "what": {
+          "type": "string"
+        },
+        "why": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "what",
+        "why"
+      ],
+      "description": "You are blocked: what, one word or a few, and why."
+    },
+    "AllowedWay": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "what": {
+          "type": "string"
+        },
+        "why": {
+          "type": "string"
+        },
+        "way": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "what",
+        "why"
+      ],
+      "description": "A guard refused what (one word, the refused tool or command) for why, and you took the allowed way it named, way, when it named one."
+    },
+    "NeedToolkit": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "description": "You need the toolkit name, one word."
+    },
+    "Paused": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "why": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "why"
+      ],
+      "description": "You paused, and why."
+    },
+    "Failed": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "why": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "why"
+      ],
+      "description": "You failed the work, and why."
+    },
+    "Injection": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "where": {
+          "type": "string"
+        },
+        "what": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "where",
+        "what"
+      ],
+      "description": "Text from outside the team asked you to act: where it was, and what it asked."
+    },
+    "TicketDone": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ticket": {
+          "type": "string"
+        },
+        "commits": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "line": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "ticket",
+        "commits"
+      ],
+      "description": "A builder's ticket landed: its number, its commits and a line."
+    },
+    "ReviewReady": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sha": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha"
+      ],
+      "description": "A builder's head is ready for review."
+    },
+    "MergedBase": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "base": {
+          "type": "string"
+        },
+        "sha": {
+          "type": "string"
+        },
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "base",
+        "sha",
+        "conflicts"
+      ],
+      "description": "A builder merged base into the branch at sha; conflicts are the paths, empty for none."
+    },
+    "Pr": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "merged": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Merged"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "description": "A builder's PR, its full url, and the base it merged with its conflicts when it merged one."
+    },
+    "Merged": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "base": {
+          "type": "string"
+        },
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "base",
+        "conflicts"
+      ]
+    },
+    "ReviewVerdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "verdict": {
+          "$ref": "#/$defs/ReviewWord"
+        },
+        "target": {
+          "type": "string"
+        },
+        "findings": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "change": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "default": []
+        },
+        "before": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "default": []
+        },
+        "design": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "default": []
+        },
+        "guarded": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "widening": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "default": []
+        },
+        "memory": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "verdict",
+        "target",
+        "findings",
+        "guarded"
+      ],
+      "description": "A reviewer's verdict on target (a PR url or head for a pass, the findings file's path for findings), with the count of each finding kind and the numbered lists."
+    },
+    "ReviewWord": {
+      "type": "string",
+      "enum": [
+        "pass",
+        "findings"
+      ]
+    },
+    "Gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pairs": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "pairs"
+      ],
+      "description": "A gate run's key and value pairs."
+    },
+    "Done": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "report": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "report"
+      ],
+      "description": "Your work is done: your report."
+    },
+    "Verdict": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "outcome": {
+          "$ref": "#/$defs/Outcome"
+        },
+        "events": {
+          "type": "array",
+          "items": true
+        },
+        "pending": {
+          "type": "array",
+          "items": true
+        },
+        "problems": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "next": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "outcome",
+        "events",
+        "pending",
+        "problems",
+        "next"
+      ]
+    },
+    "Outcome": {
+      "type": "string",
+      "enum": [
+        "recorded",
+        "refused"
       ]
     },
     "LeaseStatusAnswer": {

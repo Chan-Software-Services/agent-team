@@ -2,7 +2,6 @@
 
 mod guard;
 mod lease;
-mod mcp;
 mod report;
 mod sessions;
 mod status;
@@ -15,7 +14,9 @@ use std::process::ExitCode;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use team_api::help;
 use team_api::wire::exit_code;
+use team_cli::mcp;
 use team_model::error::{Error, FileAction, Reason};
+use team_model::ids::TaskId;
 use team_model::lease::Role;
 use team_platform::Platform;
 
@@ -47,7 +48,7 @@ enum Group {
     Lease(LeaseCommand),
     #[command(
         about = "Print the harness's sessions as teamd sees them",
-        after_long_help = "Reads teamd's sessions answer.\nWrites nothing but stdout.\nRefuses when no teamd serves the team home, exiting 75.\nNot built yet: it exits 70 until a later release builds it."
+        after_long_help = "Reads teamd's sessions answer.\nWrites nothing but stdout.\nRefuses when no teamd serves the team home, exiting 75."
     )]
     Sessions {
         #[arg(long, help = "Print one JSON object")]
@@ -57,15 +58,21 @@ enum Group {
     Report(ReportCommand),
     #[command(
         about = "Serve the team's messaging MCP server over stdio for one session",
-        after_long_help = "Reads MCP requests on stdin, and teamd's answers.\nWrites MCP answers on stdout, and reports into --outbox.\nRefuses when no teamd serves the team home, exiting 75.\nNot built yet: it exits 70 until a later release builds it."
+        after_long_help = "Reads MCP requests on stdin, one JSON-RPC message a line.\nWrites MCP answers on stdout, and sends each report to teamd over its socket, with the session id CLAUDE_CODE_SESSION_ID names when it is set and not empty; teamd takes the report as the launch whose Claude process the sender runs under, and answers its verdict.\nRefuses a report's arguments that no report kind takes, sending nothing.\nA report teamd does not answer with a verdict or a refusal is kept on the server's unanswered list, in memory for the life of the process, and sent again under its id after 1, 2, 4, 8 and 15 seconds, then every 15, while fewer than --resend-for seconds have passed since the call began; then the answer says it is not recorded yet, and a later call with the same kind and fields sends it again under the same id.\nReads no cancel: a call Claude Code cancels runs its resends on, and when teamd answers within them the report leaves the list, so a later call with the same kind and fields sends it under a new id and it is logged twice."
     )]
     Mcp {
         #[arg(long, value_name = "TASK", help = "The task, as T<n>")]
         task: String,
         #[arg(long, value_name = "NAME", help = "The session's name")]
         session: String,
-        #[arg(long, value_name = "DIR", help = "The session's outbox directory")]
-        outbox: PathBuf,
+        #[arg(
+            long = "resend-for",
+            value_name = "SECONDS",
+            default_value_t = 300,
+            value_parser = clap::value_parser!(u64).range(1..),
+            help = "How long a report teamd does not answer is sent again under its id, in whole seconds from 1; 300 when not given"
+        )]
+        resend_for: u64,
     },
     #[command(
         subcommand,
@@ -173,7 +180,7 @@ enum LeaseCommand {
 enum ReportCommand {
     #[command(
         about = "Print one report",
-        after_long_help = "Reads teamd's answer for the report.\nWrites nothing but stdout.\nRefuses a report teamd does not hold, and exits 75 when no teamd serves the team home.\nNot built yet: it exits 70 until a later release builds it."
+        after_long_help = "Reads teamd's report_show answer: the ledger's record of the report, its kind, sender, events as teamd logged them, the review it waits on and its target, and teamd's next step for it.\nWrites nothing but stdout.\nRefuses an id the ledger does not hold for the task, and exits 75 when no teamd serves the team home."
     )]
     Show {
         #[arg(value_name = "TASK", help = "The task, as T<n>")]
@@ -300,9 +307,43 @@ fn run(
                 .map_err(|error| output_failed(&error))
                 .map(|()| 0)
         }
-        Group::Sessions { json: _ } => sessions::run().map(|()| 0),
-        Group::Report(ReportCommand::Show { .. }) => report::show().map(|()| 0),
-        Group::Mcp { .. } => mcp::run().map(|()| 0),
+        Group::Sessions { json } => {
+            let text = sessions::run(platform(os)?.as_ref(), json)?;
+            out.stdout
+                .write_all(text.as_bytes())
+                .map_err(|error| output_failed(&error))
+                .map(|()| 0)
+        }
+        Group::Report(ReportCommand::Show { task, id, json }) => {
+            let platform = platform(os)?;
+            let text = report::show(platform.as_ref(), &TaskId::new(task)?, &id, json)?;
+            out.stdout
+                .write_all(text.as_bytes())
+                .map_err(|error| output_failed(&error))
+                .map(|()| 0)
+        }
+        Group::Mcp {
+            task,
+            session,
+            resend_for,
+        } => {
+            let platform = platform(os)?;
+            let mut server = mcp::Server {
+                platform: platform.as_ref(),
+                task: TaskId::new(task)?,
+                session,
+                session_id: std::env::var("CLAUDE_CODE_SESSION_ID")
+                    .ok()
+                    .filter(|session_id| !session_id.is_empty()),
+                resend_for: std::time::Duration::from_secs(resend_for),
+                clock: &mcp::SystemClock,
+                sleeper: &mcp::ThreadSleeper,
+                unanswered: Vec::new(),
+            };
+            server
+                .serve(&mut io::BufReader::new(stdin), out.stdout)
+                .map(|()| 0)
+        }
         Group::Guard(guard) => Ok(guard::fence(
             guard.role(),
             platform(os),
@@ -477,6 +518,46 @@ mod tests {
             &["team", "status", "--yaml"],
             &["team", "report", "show", "T1"],
             &["team", "mcp", "--task", "T1"],
+            &[
+                "team",
+                "mcp",
+                "--task",
+                "T1",
+                "--session",
+                "s",
+                "--resend-for",
+                "0",
+            ],
+            &[
+                "team",
+                "mcp",
+                "--task",
+                "T1",
+                "--session",
+                "s",
+                "--resend-for",
+                "-1",
+            ],
+            &[
+                "team",
+                "mcp",
+                "--task",
+                "T1",
+                "--session",
+                "s",
+                "--resend-for",
+                "x",
+            ],
+            &[
+                "team",
+                "mcp",
+                "--task",
+                "T1",
+                "--session",
+                "s",
+                "--resend-for",
+                "1.5",
+            ],
             &["team", "help"],
             &["team", "lease"],
             &["team", "lease", "take", "--steal", "--accept-ledger"],
@@ -495,10 +576,9 @@ mod tests {
     }
 
     #[test]
-    fn sessions_report_show_and_mcp_are_bugs_until_their_tickets_land() {
-        for (line, command) in [
-            (&["team", "sessions", "--json"][..], "team sessions"),
-            (&["team", "report", "show", "T1", "r1"], "team report show"),
+    fn mcp_takes_resend_for_in_whole_seconds_from_1_300_when_not_given() {
+        for (line, seconds) in [
+            (&["team", "mcp", "--task", "T1", "--session", "s"][..], 300),
             (
                 &[
                     "team",
@@ -507,23 +587,39 @@ mod tests {
                     "T1",
                     "--session",
                     "s",
-                    "--outbox",
-                    "/o",
+                    "--resend-for",
+                    "1",
                 ],
-                "team mcp",
+                1,
+            ),
+            (
+                &[
+                    "team",
+                    "mcp",
+                    "--task",
+                    "T1",
+                    "--session",
+                    "s",
+                    "--resend-for",
+                    "20",
+                ],
+                20,
             ),
         ] {
-            let (result, stdout) = outcome(line, "linux");
-            let error = result.expect_err("not built yet");
-            assert_eq!(
-                (error.class, error.to_string(), stdout),
-                (
-                    Class::Bug,
-                    format!("{command} is not built yet"),
-                    String::new()
-                )
+            let command = parse(&words(line), &mut Vec::new()).expect("parses");
+            assert!(
+                matches!(command.group, Group::Mcp { resend_for, .. } if resend_for == seconds),
+                "{line:?}: {command:?}"
             );
-            assert_eq!(exit_code(&error), 70);
+        }
+        for level in ["--help", "--help=full"] {
+            let line = ["team", "mcp", level].map(str::to_owned);
+            let (code, stdout, _) = helped(&line);
+            assert_eq!(code, Some(0));
+            assert!(
+                stdout.contains("--resend-for <SECONDS>"),
+                "{level}: {stdout}"
+            );
         }
     }
 
@@ -545,9 +641,19 @@ mod tests {
     }
 
     #[test]
-    fn status_refuses_on_any_os_but_linux_and_macos() {
-        for os in ["windows", "freebsd"] {
-            let (result, stdout) = outcome(&["team", "status"], os);
+    fn every_command_refuses_on_any_os_but_linux_and_macos() {
+        for (os, line) in [
+            ("windows", &["team", "status"][..]),
+            ("freebsd", &["team", "status"]),
+            ("windows", &["team", "sessions"]),
+            ("freebsd", &["team", "sessions", "--json"]),
+            ("windows", &["team", "report", "show", "T1", "r1"]),
+            (
+                "freebsd",
+                &["team", "mcp", "--task", "T1", "--session", "s"],
+            ),
+        ] {
+            let (result, stdout) = outcome(line, os);
             let error = result.expect_err("refused");
             assert_eq!(
                 (error.class, error.to_string(), stdout),

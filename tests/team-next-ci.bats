@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2154 # sha, url and counts are helpers/team-next.bash's
+# shellcheck disable=SC2154 # sha, url and id are helpers/team-next.bash's
 # team-next's checks wait: a reviewer's pass ends on the arm line, and team-next T7 --ci waits on
 # the PR's checks through the team-ci-wait stub (ci_wait_ends), reruns infrastructure, hands a red
 # check back as a round, and is refused or stopped where a wait does not fit. What a passed wait
@@ -11,6 +11,11 @@ load helpers/team-next
 
 setup() {
   team_next_sandbox
+  teamd_reads_github
+}
+
+teardown() {
+  teamd_test_stop
 }
 
 # The failures red_checks logs on its ci: each one's name, class, kind, link and step.
@@ -107,8 +112,9 @@ reruns_logged() {
   reviewing "$sha"
   moved=$(commit two.txt "feat: after the review")
   pr_on_github "$moved"
+  sends_verdict reviewer pass "$url"
   refused "the PR's head $moved moved past the reviewed head $sha, so the pass is not taken; re-review the new head" \
-    T7 -- "T7 DONE pass $url $counts before=none guarded=none"
+    T7 --report "$id"
 }
 
 @test "a pass on a PR logs the review and ends on the arm line, with no merge line, even on pending checks" {
@@ -116,13 +122,14 @@ reruns_logged() {
   reviewing "$sha"
   pr_on_github "$sha" 0 '[{"name": "agent-review", "bucket": "pass", "state": "SUCCESS"}, {"name": "test", "bucket": "pending", "state": "PENDING"}]'
   count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE pass $url $counts before=none guarded=ci"
-  assert_equal "$output" "logged review verdict=pass head=$sha findings={\"blocking\":0,\"correctness\":0,\"security\":0,\"real-data\":0,\"note-change\":0,\"note-before\":0} before=[] guarded=[\"ci\"]
-logged done role=reviewer session=r0000002
+  sends_verdict reviewer pass "$url" "guarded=[\"ci\"]"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_equal "$output" "already logged done role=reviewer session=r0000002
+logged review verdict=pass head=$sha findings={\"blocking\":0,\"correctness\":0,\"note-before\":0,\"note-change\":0,\"real-data\":0,\"security\":0} guarded=[\"ci\"] report=$id
 $(arm_line "$sha")"
   assert_equal "$(logged_from $((count + 1)) | jq -c '{event, verdict, head, guarded, role, session}')" \
-    "$(jq -cn --arg h "$sha" '{event: "review", verdict: "pass", head: $h, guarded: ["ci"], role: null, session: null},
-      {event: "done", verdict: null, head: null, guarded: null, role: "reviewer", session: "r0000002"}' | jq -c .)"
+    "$(jq -cn --arg h "$sha" '{event: "done", verdict: null, head: null, guarded: null, role: "reviewer", session: "r0000002"},
+      {event: "review", verdict: "pass", head: $h, guarded: ["ci"], role: null, session: null}' | jq -c .)"
   assert_equal "$(outside_calls)" ""
   assert_equal "$(bg_calls)" ""
 }
@@ -131,7 +138,8 @@ $(arm_line "$sha")"
   local other=fedcba9876543210fedcba9876543210fedcba98 text
   reviewing "$sha"
   pr_on_github "$sha"
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE pass $url $counts before=none guarded=none"
+  sends_verdict reviewer pass "$url"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
   # The deadline logs ci pending and re-arms, exit 75.
   text="team-ci-wait: 90 minutes, and checks still pending on ${sha:0:7}: test (in_progress, run 7 in_progress): run team-ci-wait again to wait on them, or report BLOCKED"
   ci_wait_ends deadline "$sha" 75 "$text"
@@ -166,7 +174,8 @@ re-arm: the checks of ${sha:0:8} are still pending after 90 minutes ($text): run
   local count
   reviewing "$sha"
   pr_on_github "$sha"
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE pass $url $counts before=none guarded=none"
+  sends_verdict reviewer pass "$url"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
   count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
   reruns_on_github "$sha"
   # Two shards of run 7 that never started (and their roll-up), a checkout that failed in run 8's
@@ -200,7 +209,8 @@ merge on the default word: run team-merge T7 for $url at $sha, agent-review succ
   local link=https://github.com/owner/proj/actions/runs/7/job blocked
   reviewing "$sha"
   pr_on_github "$sha"
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE pass $url $counts before=none guarded=none"
+  sends_verdict reviewer pass "$url"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
   reruns_on_github "$sha"
   # The rerun is logged, then the wait ends unreadable: the coordinator re-arms.
   ci_ends "$(infra "smoke-shards (1)" never-started 7 10; rollup smoke 7 12)" unreadable
@@ -240,7 +250,8 @@ blocked: the checks build of $url at ${sha:0:8} failed as infrastructure with no
   local count link=https://github.com/owner/proj/actions/runs/7/job/10
   reviewing "$sha"
   pr_on_github "$sha"
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE pass $url $counts before=none guarded=none"
+  sends_verdict reviewer pass "$url"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
   reruns_on_github "$sha"
   count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
   # GitHub refuses the rerun.
@@ -288,7 +299,8 @@ SH
   reviewing "$sha"
   pr_on_github "$sha"
   live b0000001 120000
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE pass $url $counts before=none guarded=none"
+  sends_verdict reviewer pass "$url"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
   count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
   red_checks "$sha"
   run_bin -0 --separate-stderr team-next T7 --ci
@@ -325,12 +337,12 @@ The PR's failures, \`test-shards (2)\`, \`build\`, \`data\` and \`lint\`, are th
   live b0000001 260000
   run_bin -0 --separate-stderr team-next T7 --ci
   assert_equal "$(tail -n 1 <<<"$output")" \
-    "send to T7-builder (b0000001, 260k): T7 STOW; its PAUSED stowed goes to team-next, which launches the round"
+    "send to T7-builder (b0000001, 260k): T7 STOW; its paused stowed report goes to team-next --report, which launches the round"
   review_logged pass "$sha" '[]'
   live
   run_bin -0 --separate-stderr team-next T7 --ci
   assert_equal "$(tail -n 1 <<<"$output")" \
-    "T7-builder b0000001 is gone: recover it (the recover-worker skill), then send it T7 STOW; its PAUSED stowed goes to team-next, which launches the round"
+    "T7-builder b0000001 is gone: recover it (the recover-worker skill), then send it T7 STOW; its paused stowed report goes to team-next --report, which launches the round"
   assert_equal "$(ci_logged)" "[\"$url\",\"$sha\",\"failed\"]
 [\"$url\",\"$sha\",\"failed\"]
 [\"$url\",\"$sha\",\"failed\"]"
@@ -345,12 +357,14 @@ The PR's failures, \`test-shards (2)\`, \`build\`, \`data\` and \`lint\`, are th
   reviewing "$sha"
   pr_on_github "$sha"
   live b0000001 260000
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE pass $url $counts before=none guarded=none"
+  sends_verdict reviewer pass "$url"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
   red_checks "$sha"
   run_bin -0 --separate-stderr team-next T7 --ci
   assert_equal "$(tail -n 1 <<<"$output")" \
-    "send to T7-builder (b0000001, 260k): T7 STOW; its PAUSED stowed goes to team-next, which launches the round"
-  run_bin -0 --separate-stderr team-next T7 -- "T7 PAUSED stowed"
+    "send to T7-builder (b0000001, 260k): T7 STOW; its paused stowed report goes to team-next --report, which launches the round"
+  sends builder paused "why=stowed"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_equal "$(tail -n 2 <<<"$output")" "brief $TEAM_HOME/tasks/T7/brief-round-1.md
 launched T7-builder c0000001"
   assert_equal "$(record round-1 | jq -cS .)" "$(jq -cnS --arg url "$url" --arg r "$report" --arg s "$short" '{template: "builder-round",
@@ -359,19 +373,21 @@ launched T7-builder c0000001"
   assert_contains "$(<"$TEAM_HOME/tasks/T7/brief-round-1.md")" \
     "and findings the failed checks test-shards (2), build, data and lint of $short in \`$report\`."
   # A second stow after that launch launches nothing.
-  run_bin -0 --separate-stderr team-next T7 -- "T7 PAUSED stowed"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" "no hand-off for PAUSED stowed: no review's sent-back findings or failed checks wait for a round"
   # The round's PR goes to a rereview, not a verify, whose since says the checks failed on the pass.
   fix=$(commit two.txt "fix: the failed checks")
-  on_github 9 "$fix"
-  run_bin -0 --separate-stderr team-next T7 -- "T7 PR $url"
+  pr_on_github "$fix"
+  sends builder pr "url=$url"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_contains "$output" "brief $TEAM_HOME/tasks/T7/brief-rereview-2.md"
   assert_equal "$(record rereview-2 | jq -r .template)" rereview
   grep -qxF "The last review, of \`$short\`, passed; then the checks test-shards (2), build, data and lint failed on it, which this round fixed." \
     "$TEAM_HOME/tasks/T7/brief-rereview-2.md"
   # A stow after a pass with no failed ci since launches nothing.
   review_logged pass "$fix" '[]'
-  run_bin -0 --separate-stderr team-next T7 -- "T7 PAUSED stowed"
+  sends builder paused "why=stowed"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" "no hand-off for PAUSED stowed: no review's sent-back findings or failed checks wait for a round"
   assert_equal "$(bg_calls | wc -l)" 2
 }
@@ -402,7 +418,8 @@ launched T7-builder c0000001"
 @test "--ci reads the ledger again when a wait ends: a hold, an ask, a findings review or a catch-up logged meanwhile stops it, with no ci logged, no rerun and no hand-off; a new pass's facts are taken" {
   reviewing "$sha"
   pr_on_github "$sha"
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE pass $url $counts before=none guarded=none"
+  sends_verdict reviewer pass "$url"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
   reruns_on_github "$sha"
   # Daniel's hold logged while the checks went green: no ci, no merge line.
   ci_ends passed
@@ -445,14 +462,14 @@ launched T7-builder c0000001"
 
 @test "the merge line of --ci names each queued review-notes item from the task, and each note's number and first line, a design note's too, cut at 100 characters" {
   local ninety long item=$TEAM_HOME/tasks/queued/proj-t7-review-notes
-  local notes=${counts/note-change:0,note-before:0/note-change:1,note-before:1}
   ninety=$(printf 'é%.0s' {1..90})
   reviewing "$sha"
   pr_on_github "$sha"
   # The first line of note 3 is 100 characters and more, of two bytes each past its start.
   long="**note**: ${ninety}${ninety}"
   printf '%s\n' "3. $long" "Its second line." "5. **note**: five." >"$wt/.scratch/task/review.md"
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE pass $url $notes change=5 before=3 guarded=none"
+  sends_verdict reviewer pass "$url" 'findings={"note-change":1,"note-before":1}' 'change=[5]' 'before=[3]'
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
   # Later items of the task's, one that other tasks' reviews fed too, and one not from T7.
   # One saved with no final newline, whose last line is its own.
   printf '%s\n%s\n%s\n%s\n%s' --- "from: T7" --- "# notes" "- Note 9 (before): nine." >"$item-10.md"
@@ -468,7 +485,8 @@ launched T7-builder c0000001"
   local lock=$HOME/.local/state/agent-team/ci/T7.lock fd
   reviewing "$sha"
   pr_on_github "$sha"
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE pass $url $counts before=none guarded=none"
+  sends_verdict reviewer pass "$url"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
   ci_wait_ends passed "$sha"
   mkdir -p "${lock%/*}"
   exec {fd}>>"$lock"
@@ -483,13 +501,11 @@ launched T7-builder c0000001"
   assert_equal "$(tail -n 1 <<<"$output")" "merge on the default word: run team-merge T7 for $url at $sha, agent-review success, checks green"
 }
 
-@test "--ci takes no message and no other option, and --help documents it, the pass's arm line and the round on failed checks" {
-  run_bin -2 team-next T7 --ci -- "T7 DONE pass $url $counts before=none guarded=none"
-  assert_contains "$output" "--ci takes no message and no other option: team-next T<n> --ci"
-  run_bin -2 team-next T7 --from r0000002 --ci
-  assert_contains "$output" "--ci takes no message and no other option"
+@test "--ci takes no other option, and --help documents it, the pass's arm line and the round on failed checks" {
+  run_bin -2 team-next T7 --ci --report 20261101T100000Z-0000a1
+  assert_contains "$output" "--ci takes no other option: team-next T<n> --ci"
   run_bin -2 team-next T7 --ci --sent-back 1
-  assert_contains "$output" "--ci takes no message and no other option"
+  assert_contains "$output" "--ci takes no other option"
   run_bin -2 team-next T7 --ci --ci
   assert_contains "$output" "--ci is given twice"
   run_bin -0 team-next --help

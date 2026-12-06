@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# The claude of a test's own teamd serve, which tests/helpers/teamd-start.bash puts first on its
+# PATH, ahead of the test's stubs: while a report is sent (as_launch in tests/helpers/common.bash
+# writes $BATS_TEST_TMPDIR/teamd-sessions.json for the while), agents --json prints the sessions it
+# lists, and every other call, the lease's included, runs the test's claude stub,
+# $BATS_TEST_TMPDIR/stubs/claude. With no stub, agents --json prints [] and any other call fails,
+# so the service never reaches the machine's claude.
+set -euo pipefail
+tmp=${BATS_TEST_TMPDIR:?claude: BATS_TEST_TMPDIR is not set}
+list=$tmp/teamd-sessions.json
+if [[ $* == "agents --json" && -e $list ]]; then
+  printf '%s\n' "$(<"$list")"
+elif [[ -x $tmp/stubs/claude ]]; then
+  exec "$tmp/stubs/claude" "$@"
+elif [[ $* == "agents --json" ]]; then
+  echo '[]'
+else
+  echo "claude: a test's teamd serve with no claude stub answers only agents --json, not $*" >&2
+  exit 1
+fi

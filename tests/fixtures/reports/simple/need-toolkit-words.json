@@ -1,0 +1,1 @@
+{"kind":"need-toolkit","fields":{"name":"rust nightly"},"refused":["the need-toolkit report's name is one word, the toolkit's; got 'rust nightly'"]}

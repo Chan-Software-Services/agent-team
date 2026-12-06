@@ -52,7 +52,7 @@ The high-level plan: `{{plan}}`.
      "Keep as is" is a good outcome: a retro with fewer than seven proposals, or none, is a good retro when the evidence supports no more.
    - **SOP review**: each entry of `sops/platform-gotchas.md`, with keep, merge (and with which) or drop, and why; and whether its problem recurred in the window, with the events, since an entry whose problem recurred is prose that does not hold, a candidate for a stronger form.
    - **Considered, not proposed**: one line each.
-2. Send `{{task}} DONE {{task_dir}}/report.md` to `coordinator`.
+2. Report `done` with `report` `{{task_dir}}/report.md`.
 
 ## Daniel's bar for the SOP
 

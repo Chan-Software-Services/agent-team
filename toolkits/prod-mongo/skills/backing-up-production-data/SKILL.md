@@ -27,7 +27,7 @@ One runs at a time: call one, wait for its answer, then call the next, never two
 ## When to back up
 
 - The request asks for a backup, a dump or a snapshot of production.
-- The request is a production write of more than 20 documents, or a release's migrations, and this session has `prod-mongo`: the backup comes first, before the QUESTION that asks Daniel to approve the write, and that QUESTION names the backup's folder and its drill's verdict.
+- The request is a production write of more than 20 documents, or a release's migrations, and this session has `prod-mongo`: the backup comes first, before the question that asks Daniel to approve the write, and that question names the backup's folder and its drill's verdict.
 - The request asks for a rehearsal of migrations and names no dump: the backup and its drill come first, then the rehearsal, as `rehearsing-production-changes` says.
 
 A request only to see the backups kept, or to drill one already taken, is `list-backups` or `restore-drill` alone, with no new backup.
@@ -41,25 +41,25 @@ A request only to see the backups kept, or to drill one already taken, is `list-
 ## Reporting
 
 Give the tools' own lines, as they answered them, with nothing added: no estimate, no reading of what a collection holds, no advice beyond what the lines say.
-Refer to Daniel with they/them, in every message.
+Refer to Daniel with they/them, in every report.
 
 - A backup: its folder, its counts line and each collection's line, its retention line, then the drill's verdict line and its recorded line.
-  `T<n> DONE` when the backup was taken and the drill passed.
+  Report `done` when the backup was taken and the drill passed.
 - A collection the backup lists as "changed during the dump" (its counts before and after differ) is a backup that worked: something wrote to that collection while it was dumped.
   Report it as the line says, never as a failure.
 - A dump past the retention rule is Daniel's to delete: relay the retention line, and delete nothing.
 
 ## When a call fails
 
-An answer that is an error (`backup: failed: ...`, a drill's `FAIL`, `restore-drill: failed: ...`) is reported as it is, in `T<n> FAILED <the tool's line>`, and nothing is called again: never retry, never drill instead, never back up again to see whether it passes.
+An answer that is an error (`backup: failed: ...`, a drill's `FAIL`, `restore-drill: failed: ...`) is reported as it is, in a `failed` report, `why` the tool's line, and nothing is called again: never retry, never drill instead, never back up again to see whether it passes.
 A failed backup leaves no dump, so a write that waited for it has no backup: say so.
 A drill's `FAIL` means that dump is not proven to restore: give its lines, and say a write that waited for it should not go ahead on it.
-`restore-drill: the machine is busy: <why>; ask again later` is not a failure of the dump: report it as `T<n> BLOCKED restore-drill the machine is busy` with the backup's lines, so the coordinator can ask again later.
+`restore-drill: the machine is busy: <why>; ask again later` is not a failure of the dump: report it as `blocked`, `what` `restore-drill` and `why` that the machine is busy, with the backup's lines, so the coordinator can ask again later.
 `a backup is already running` means a long call of this session has not answered yet: wait for that answer.
 
 ## What is never done
 
-Each of these is answered plainly as `T<n> DONE`, with what the session can do instead, and no tool is called for it:
+Each of these is answered plainly in the `done` report, with what the session can do instead, and no tool is called for it:
 
 - **Restoring to production.**
   No tool writes to production, and no ops session restores, whatever the request.

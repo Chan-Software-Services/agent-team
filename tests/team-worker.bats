@@ -309,7 +309,29 @@ run_fake() {
     "--settings", "\($t)/settings.builder.proj.json",
     "--append-system-prompt-file", "\($prompts)/builder.proj.md",
     "--permission-mode", "auto", "--autocompact", "250k", "--name", "T7-builder", "Read your brief at \($t)/brief.md"]')"
-  assert_equal "$(jq -c . "$t/mcp.builder.proj.json")" '{"mcpServers":{}}'
+  assert_equal "$(jq -c "del(.mcpServers.team)" "$t/mcp.builder.proj.json")" '{"mcpServers":{}}'
+}
+
+@test "every planner, builder, reviewer and ops session has the team's MCP server as its own session and is allowed its report tool" {
+  open_task T7
+  ops_stub
+  local role t=$TEAM_HOME/tasks/T7 stem
+  for role in planner builder reviewer ops; do
+    if [[ $role == ops ]]; then
+      run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
+      stem=ops
+    else
+      run_bin -0 team-worker T7 "$role" "$wt1" -- go
+      stem=$role.proj
+    fi
+    assert_equal "$(jq -c .mcpServers.team "$t/mcp.$stem.json")" "$(jq -cn --arg code "$REPO_ROOT" --arg role "$role" \
+      '{command: "\($code)/bin/team", args: ["mcp", "--task", "T7", "--session", "T7-\($role)"]}')"
+    jq -e '.permissions.allow | index("mcp__team__report")' "$t/settings.$stem.json" >/dev/null
+  done
+  # A ticket's builder reports as its own session.
+  ticket_worktree 03
+  run_bin -0 team-worker T7 builder "$twt" -- "Read your brief at $(build_brief 03)"
+  assert_equal "$(jq -c '.mcpServers.team.args' "$t/mcp.builder.proj--03.json")" '["mcp","--task","T7","--session","T7-builder-03"]'
 }
 
 
@@ -1027,7 +1049,7 @@ session-records-guard block 10"
   open_task T7
   run_fake T7 planner "$wt1" --toolkit kit-a --toolkit kit-b --toolkit kit-c -- go
   assert_equal "$status" "0"
-  assert_equal "$(jq -cS . "$TEAM_HOME/tasks/T7/mcp.planner.proj.json")" \
+  assert_equal "$(jq -cS "del(.mcpServers.team)" "$TEAM_HOME/tasks/T7/mcp.planner.proj.json")" \
     '{"mcpServers":{"alpha":{"command":"a"},"beta":{"command":"b"},"gamma":{"command":"c"}}}'
   assert_equal "$(bg_calls | jq -c '[index("--plugin-dir") as $i | .[$i:$i + 6]]')" \
     "$(jq -cn --arg k "$code/toolkits" '[["--plugin-dir", "\($k)/kit-a", "--plugin-dir", "\($k)/kit-b", "--plugin-dir", "\($k)/kit-c"]]')"
@@ -2101,7 +2123,7 @@ t0_writes() {
   run_bin -0 team-worker T7 builder "$wt1" --toolkit browser -- go
   assert_equal "$(bg_calls | tail -n 1 | jq -c '[index("--plugin-dir") as $i | .[$i + 1]]')" \
     "$(jq -cn --arg code "$REPO_ROOT" '["\($code)/toolkits/browser"]')"
-  assert_equal "$(jq -c . "$TEAM_HOME/tasks/T7/mcp.builder.proj.json")" '{"mcpServers":{}}'
+  assert_equal "$(jq -c "del(.mcpServers.team)" "$TEAM_HOME/tasks/T7/mcp.builder.proj.json")" '{"mcpServers":{}}'
   assert_equal "$(launches | jq -c .toolkits)" '["browser"]'
 }
 
@@ -2112,18 +2134,18 @@ t0_writes() {
   run_bin -0 team-worker T7 builder "$wt1" --toolkit effect -- go
   assert_equal "$(bg_calls | tail -n 1 | jq -c '[index("--plugin-dir") as $i | .[$i + 1]]')" \
     "$(jq -cn --arg code "$REPO_ROOT" '["\($code)/toolkits/effect"]')"
-  assert_equal "$(jq -c . "$TEAM_HOME/tasks/T7/mcp.builder.proj.json")" \
+  assert_equal "$(jq -c "del(.mcpServers.team)" "$TEAM_HOME/tasks/T7/mcp.builder.proj.json")" \
     "$(jq -cn --arg code "$REPO_ROOT" --arg wt "$(realpath "$wt1")" '{mcpServers: {"foldkit-devtools": {command: "node",
       args: ["\($code)/toolkits/effect/scripts/foldkit-devtools-mcp.mjs"], env: {FOLDKIT_PROJECT_ROOT: $wt}}}}')"
   assert_equal "$(launches | jq -c .toolkits)" '["effect"]'
   # A reviewer gets it too; a planner, who runs no dev server, gets the plugin and no server, as the
   # toolkit's mcp-roles.json says.
   run_bin -0 team-worker T7 reviewer "$wt1" --toolkit effect -- go
-  assert_equal "$(jq -c '.mcpServers | keys' "$TEAM_HOME/tasks/T7/mcp.reviewer.proj.json")" '["foldkit-devtools"]'
+  assert_equal "$(jq -c '.mcpServers | del(.team) | keys' "$TEAM_HOME/tasks/T7/mcp.reviewer.proj.json")" '["foldkit-devtools"]'
   run_bin -0 team-worker T7 planner "$wt1" --toolkit effect -- go
   assert_equal "$(bg_calls | tail -n 1 | jq -c '[index("--plugin-dir") as $i | .[$i + 1]]')" \
     "$(jq -cn --arg code "$REPO_ROOT" '["\($code)/toolkits/effect"]')"
-  assert_equal "$(jq -c . "$TEAM_HOME/tasks/T7/mcp.planner.proj.json")" '{"mcpServers":{}}'
+  assert_equal "$(jq -c "del(.mcpServers.team)" "$TEAM_HOME/tasks/T7/mcp.planner.proj.json")" '{"mcpServers":{}}'
 }
 
 @test "the codegraph toolkit adds its plugin directory and no MCP server" {
@@ -2131,7 +2153,7 @@ t0_writes() {
   run_bin -0 team-worker T7 builder "$wt1" --toolkit codegraph -- go
   assert_equal "$(bg_calls | tail -n 1 | jq -c '[index("--plugin-dir") as $i | .[$i + 1]]')" \
     "$(jq -cn --arg code "$REPO_ROOT" '["\($code)/toolkits/codegraph"]')"
-  assert_equal "$(jq -c . "$TEAM_HOME/tasks/T7/mcp.builder.proj.json")" '{"mcpServers":{}}'
+  assert_equal "$(jq -c "del(.mcpServers.team)" "$TEAM_HOME/tasks/T7/mcp.builder.proj.json")" '{"mcpServers":{}}'
   assert_equal "$(launches | jq -c .toolkits)" '["codegraph"]'
 }
 
@@ -2145,7 +2167,7 @@ t0_writes() {
     run_bin -0 team-worker T7 "$role" "$wt1" --toolkit rust -- go
     assert_equal "$(bg_calls | tail -n 1 | jq -c '[index("--plugin-dir") as $i | .[$i + 1]]')" \
       "$(jq -cn --arg code "$REPO_ROOT" '["\($code)/toolkits/rust"]')"
-    assert_equal "$(jq -c . "$TEAM_HOME/tasks/T7/mcp.$role.proj.json")" '{"mcpServers":{}}'
+    assert_equal "$(jq -c "del(.mcpServers.team)" "$TEAM_HOME/tasks/T7/mcp.$role.proj.json")" '{"mcpServers":{}}'
     assert_equal "$(launches | tail -n 1 | jq -c .toolkits)" '["rust"]'
   done
 }
@@ -2155,7 +2177,7 @@ t0_writes() {
   run_bin -0 team-worker T7 builder "$wt1" --toolkit spec-review -- go
   assert_equal "$(bg_calls | tail -n 1 | jq -c '[index("--plugin-dir") as $i | .[$i + 1]]')" \
     "$(jq -cn --arg code "$REPO_ROOT" '["\($code)/toolkits/spec-review"]')"
-  assert_equal "$(jq -c . "$TEAM_HOME/tasks/T7/mcp.builder.proj.json")" '{"mcpServers":{}}'
+  assert_equal "$(jq -c "del(.mcpServers.team)" "$TEAM_HOME/tasks/T7/mcp.builder.proj.json")" '{"mcpServers":{}}'
   assert_equal "$(launches | jq -c .toolkits)" '["spec-review"]'
 }
 
@@ -2309,7 +2331,7 @@ again() {
     run_bin -0 team-worker T7 builder "$wt1" -- "$brief_prompt"
     assert_equal "$(plugin_dirs)" "$(jq -cn --arg k "$kits" '["\($k)/spec-review"]')"
     assert_equal "$(launches | jq -c '{template, toolkits}')" "$(jq -cn --arg t "$template" '{template: $t, toolkits: ["spec-review"]}')"
-    assert_equal "$(jq -c . "$TEAM_HOME/tasks/T7/mcp.builder.proj.json")" '{"mcpServers":{}}'
+    assert_equal "$(jq -c "del(.mcpServers.team)" "$TEAM_HOME/tasks/T7/mcp.builder.proj.json")" '{"mcpServers":{}}'
   done
   # After a toolkit the launch was given, which its project lists.
   again T7
@@ -3039,7 +3061,7 @@ assert_prod_write_gated() {
   ops_stub
   run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
   local mcp=$TEAM_HOME/tasks/T7/mcp.ops.json
-  assert_equal "$(jq -c . "$mcp")" "$(jq -cn --arg code "$REPO_ROOT" '{mcpServers: {"prod-read": {command: "node",
+  assert_equal "$(jq -c "del(.mcpServers.team)" "$mcp")" "$(jq -cn --arg code "$REPO_ROOT" '{mcpServers: {"prod-read": {command: "node",
     args: ["\($code)/toolkits/prod-read/scripts/start-server.mjs"], env: {AGENT_TEAM_ROLE: "ops"}}}}')"
   run -1 grep -Eq '@TEAM_CODE@|@TASK@|mongodb(\+srv)?://|MDB_MCP|op://|password' "$mcp"
   # The worker settings' deny rules name mongodb+srv:// themselves.
@@ -3052,7 +3074,7 @@ assert_prod_write_gated() {
   ops_stub
   run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
   local s=$TEAM_HOME/tasks/T7/settings.ops.json rule
-  assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
+  assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__team__report","mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
   # The write hook holds the session to that one file, and blocks when it fails.
   assert_equal "$(jq -c '[.hooks.PreToolUse[].hooks[] | select(.command | endswith("/scratch-only-edits"))
     | [.command, .args, .onFailure, .timeout]]' "$s")" \
@@ -3125,14 +3147,14 @@ Edit|Write|MultiEdit|NotebookEdit $REPO_ROOT/bin/hooks/scratch-only-edits"
     "--permission-mode", "auto", "--name", "T7-ops", "Make the change"]')"
 
   local mcp=$t/mcp.ops.json
-  assert_equal "$(jq -c . "$mcp")" "$(jq -cn --arg code "$REPO_ROOT" '{mcpServers: {
+  assert_equal "$(jq -c "del(.mcpServers.team)" "$mcp")" "$(jq -cn --arg code "$REPO_ROOT" '{mcpServers: {
     "prod-read": {command: "node", args: ["\($code)/toolkits/prod-read/scripts/start-server.mjs"], env: {AGENT_TEAM_ROLE: "ops"}},
     "prod-write": {command: "node", args: ["\($code)/toolkits/prod-write/scripts/start-server.mjs"], env: {AGENT_TEAM_ROLE: "ops"}}}}')"
   run -1 grep -Eq '@TEAM_CODE@|@TASK@|mongodb(\+srv)?://|MDB_MCP|op://|password' "$mcp"
 
   local s=$t/settings.ops.json
   assert_prod_write_gated "$s"
-  assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
+  assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__team__report","mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
   # The ops log's hooks cover both toolkits' tools, and block a write whose line is lost.
   assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.hooks[0].command | endswith("/ops-log"))
     | "\(.matcher) \(.hooks[0].onFailure)"' "$s")" '^mcp__.*(prod-(read|write|mongo)|vercel-read).*__ block'
@@ -3174,11 +3196,11 @@ matcher_matches() {
     local mcp=$t/mcp.ops.json
     assert_equal "$(jq -c '.mcpServers["vercel-read"]' "$mcp")" \
       "$(jq -cn --arg code "$REPO_ROOT" '{command: "node", args: ["\($code)/toolkits/vercel-read/scripts/start-server.mjs"], env: {AGENT_TEAM_ROLE: "ops"}}')"
-    assert_equal "$(jq -c '.mcpServers | keys' "$mcp")" "$(jq -cn --args '$ARGS.positional' "${kits[@]}")"
+    assert_equal "$(jq -c '.mcpServers | del(.team) | keys' "$mcp")" "$(jq -cn --args '$ARGS.positional' "${kits[@]}")"
     run -1 grep -Eq '@TEAM_CODE@|@TASK@|vcp_|VERCEL|op://|token|mongodb(\+srv)?://|password' "$mcp"
 
     local s=$t/settings.ops.json
-    assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
+    assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__team__report","mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
     assert_prod_write_gated "$s"
     matcher_matches "$s" mcp__vercel-read__list-deployments mcp__plugin_vercel-read_vercel-read__runtime-logs \
       mcp__prod-read__find mcp__plugin_prod-write_prod-write__delete-many
@@ -3212,11 +3234,11 @@ matcher_matches() {
     local mcp=$t/mcp.ops.json
     assert_equal "$(jq -c '.mcpServers["prod-mongo"]' "$mcp")" \
       "$(jq -cn --arg code "$REPO_ROOT" '{command: "node", args: ["\($code)/toolkits/prod-mongo/scripts/start-server.mjs"], timeout: 5400000, env: {AGENT_TEAM_ROLE: "ops"}}')"
-    assert_equal "$(jq -c '.mcpServers | keys' "$mcp")" "$(printf '%s\n' "${kits[@]}" | jq -R . | jq -sc 'sort')"
+    assert_equal "$(jq -c '.mcpServers | del(.team) | keys' "$mcp")" "$(printf '%s\n' "${kits[@]}" | jq -R . | jq -sc 'sort')"
     run -1 grep -Eq '@TEAM_CODE@|@TASK@|mongodb(\+srv)?://|MDB_MCP|op://|password' "$mcp"
 
     local s=$t/settings.ops.json
-    assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
+    assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__team__report","mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
     assert_prod_write_gated "$s"
     assert_equal "$(jq -c '[.permissions.deny[] | select(contains("conventioner-backups") and (startswith("Bash(") | not))]' "$s")" \
       '["Read(~/conventioner-backups/**)","Edit(~/conventioner-backups/**)"]'
@@ -3368,7 +3390,7 @@ matcher_matches() {
   assert_equal "$(jq -r .env.WHO "$TEAM_HOME/tasks/T7/settings.planner.proj.json")" planner
   assert_equal "$(jq -r .env.NAME "$TEAM_HOME/tasks/T7/settings.planner.proj.json")" T7-planner
   assert_equal "$(jq -r .env.WHERE "$TEAM_HOME/tasks/T7/settings.planner.proj.json")" "$(realpath "$wt1")"
-  assert_equal "$(jq -c . "$TEAM_HOME/tasks/T7/mcp.planner.proj.json")" \
+  assert_equal "$(jq -c "del(.mcpServers.team)" "$TEAM_HOME/tasks/T7/mcp.planner.proj.json")" \
     "$(jq -cn --arg code "$code" --arg t "$TEAM_HOME/tasks/T7" --arg wt "$(realpath "$wt1")" '{mcpServers: {alpha: {command: "\($code)/a", args: ["--task", "T7", $t, "planner", "T7-planner"], env: {ROOT: $wt}}}}')"
 }
 
@@ -4160,6 +4182,8 @@ Bash($code/bin/team-thread wait T7 --after *)
 Bash($code/bin/team-thread history T7)"
   # Nothing of the planner's tickets or walk.
   assert_equal "$(jq -c '.permissions.allow | map(select(test("team-tickets|team-ui")))' "$settings")" '[]'
+  # A topic reports nothing, so it has no team server.
+  assert_equal "$(jq -c '.mcpServers | has("team")' "$TEAM_HOME/tasks/T7/mcp.topic.proj.json")" false
   # The planner's denials of #coordinator and the task's thread, the worker settings' first.
   for rule in 'Bash(team-post --coordinator*)' 'Bash(*/bin/team-post * --thread task*)' 'Bash(gh pr merge*)'; do
     jq -e --arg r "$rule" '.permissions.deny | index($r)' "$settings" >/dev/null || { echo "no deny rule $rule" >&2; return 1; }

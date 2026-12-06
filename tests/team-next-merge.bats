@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2154 # sha, url and counts are helpers/team-next.bash's
+# shellcheck disable=SC2154 # primary, wt, sha, url and id are helpers/team-next.bash's
 # team-next T7 --ci's passed end: the merge ask and its words (the default word, guarded areas,
 # counts that keep the merge Daniel's), the catch-up of a PR behind its base, the merge queue, and
 # the builder-merge-base step. The sandbox is helpers/team-next's.
@@ -10,6 +10,11 @@ load helpers/team-next
 
 setup() {
   team_next_sandbox
+  teamd_reads_github
+}
+
+teardown() {
+  teamd_test_stop
 }
 
 @test "--ci on checks that passed logs ci passed of the waited head and prints the merge ask's facts, never posting or merging" {
@@ -17,7 +22,8 @@ setup() {
   reviewing "$sha"
   pr_on_github "$sha"
   ci_wait_ends passed "$sha"
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE pass $url $counts before=none guarded=ci"
+  sends_verdict reviewer pass "$url" "guarded=[\"ci\"]"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
   count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
   run_bin -0 --separate-stderr team-next T7 --ci
   assert_equal "$output" "logged ci url=$url head=$sha outcome=passed
@@ -33,10 +39,11 @@ merge ask: $url at $sha, agent-review success, checks green; the review found gu
   reviewing "$sha"
   printf '%s\n' "4. **note**: four." "5. **note**: five." >"$wt/.scratch/task/review.md"
   pr_on_github "$sha" 0 '[{"name": "agent-review", "bucket": "pass", "state": "SUCCESS"}, {"name": "test", "bucket": "pending", "state": "PENDING"}]'
-  passed -- "T7 DONE pass $url ${counts%:0}:2 before=4,5 guarded=none"
+  sends_verdict reviewer pass "$url" 'findings={"note-before":2}' 'before=[4,5]'
+  passed --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" \
     "merge on the default word: run team-merge T7 for $url at $sha, agent-review success, checks pending: test; plain notes queued in tasks/queued/proj-t7-review-notes.md: n4 **note**: four.; n5 **note**: five.; say so in the ask"
-  run_bin -0 --separate-stderr team-next T7 -- "T7 DONE pass $url ${counts%:0}:2 before=4,5 guarded=none"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_contains "$output" "already logged review verdict=pass head=$sha"
   assert_contains "$output" "already logged done role=reviewer session=r0000002"
   assert_equal "$(tail -n 1 <<<"$output")" "$(arm_line "$sha")"
@@ -71,7 +78,8 @@ on_origin() {
   reviewing "$sha"
   pr_on_github "$sha" 3
   live b0000001 120000
-  passed -- "T7 DONE pass $url $counts before=none guarded=none"
+  sends_verdict reviewer pass "$url"
+  passed --report "$id"
   assert_contains "$output" "logged ci url=$url head=$sha outcome=passed"
   assert_equal "$(tail -n 2 <<<"$output")" \
     "merge base: $url is 3 behind main, and merges it cleanly: run team-catch-up T7, which needs no rereview (step 6)
@@ -88,12 +96,14 @@ then, once the checks pass on its merge: merge on the default word: run team-mer
   printf '%s\n' "4. **note**: four." "5. **note**: five." >"$wt/.scratch/task/review.md"
   pr_on_github "$sha" 3
   live b0000001 120000
-  passed -- "T7 DONE pass $url $counts before=none guarded=none"
+  sends_verdict reviewer pass "$url"
+  passed --report "$id"
   assert_equal "$(tail -n 2 <<<"$output")" \
     "merge base: $url is 3 behind main, and merges it cleanly: run team-catch-up T7, which needs no rereview (step 6)
 then, once the checks pass on its merge: merge on the default word: run team-merge T7 for $url at $sha"
   launched r0000003 brief-review '["browser"]' reviewer
-  passed -- "T7 DONE pass $url ${counts/note-before:0/note-before:2} before=4,5 guarded=ci"
+  sends_verdict reviewer pass "$url" "guarded=[\"ci\"]" 'findings={"note-before":2}' 'before=[4,5]'
+  passed --report "$id"
   assert_equal "$(tail -n 2 <<<"$output")" \
     "merge base: $url is 3 behind main, and merges it cleanly: run team-catch-up T7, which needs no rereview (step 6)
 then, once the checks pass on its merge: merge ask: $url at $sha; the review found guarded areas: ci, so the default word does not hold; plain notes queued in tasks/queued/proj-t7-review-notes.md: n4 **note**: four.; n5 **note**: five.; say so in the ask"
@@ -105,7 +115,8 @@ then, once the checks pass on its merge: merge ask: $url at $sha; the review fou
   reviewing "$sha"
   pr_on_github "$sha" 3
   live b0000001 120000
-  passed -- "T7 DONE pass $url $counts before=none guarded=none"
+  sends_verdict reviewer pass "$url"
+  passed --report "$id"
   assert_contains "$output" "logged ci url=$url head=$sha outcome=passed"
   assert_equal "$(tail -n 1 <<<"$output")" \
     "merge base: $url is 3 behind main and conflicts on one.txt, so it merges main first (step 6): render team-brief T7 builder-merge-base, send its path to T7-builder (b0000001, 120k) and log team-log T7 resumed brief=<its file name without .md>, which holds team-sweep's merge-due"
@@ -129,7 +140,8 @@ then, once the checks pass on its merge: merge ask: $url at $sha; the review fou
   reviewing "$sha"
   pr_on_github "$sha" 3
   live b0000001 120000
-  passed -- "T7 DONE pass $url $counts before=none guarded=none"
+  sends_verdict reviewer pass "$url"
+  passed --report "$id"
   assert_contains "$output" "logged ci url=$url head=$sha outcome=passed"
   [[ $output != *"merge base"* && $output != *team-catch-up* ]]
   assert_equal "$(tail -n 1 <<<"$output")" \
@@ -153,7 +165,8 @@ then, once the checks pass on its merge: merge ask: $url at $sha; the review fou
   reviewing "$sha"
   pr_on_github "$sha" 0
   live b0000001 120000
-  passed -- "T7 DONE pass $url $counts before=none guarded=none"
+  sends_verdict reviewer pass "$url"
+  passed --report "$id"
   assert_contains "$(tail -n 1 <<<"$output")" "merge on the default word: run team-merge T7"
   # Beside a rules failure too, the PR's own failures lead: a roll-up whose shards the queue
   # cancelled once test failed reads as the rules' with no run open.
@@ -175,7 +188,8 @@ then, once the checks pass on its merge: merge ask: $url at $sha; the review fou
   reviewing "$sha"
   pr_on_github "$sha" 0
   live b0000001 120000
-  passed -- "T7 DONE pass $url $counts before=none guarded=none"
+  sends_verdict reviewer pass "$url"
+  passed --report "$id"
   assert_contains "$(tail -n 1 <<<"$output")" "merge on the default word: run team-merge T7"
   # Rules failures beside infrastructure: the rules step alone, naming only the rules checks.
   jq -cn --arg url "$url" --arg head "$sha" '{ts: "2026-10-23T09:00:00Z", task: "T7", event: "queued", url: $url, head: $head, project: "proj"},
@@ -217,7 +231,8 @@ then, once the checks pass on its merge: merge ask: $url at $sha; the review fou
   reviewing "$sha"
   pr_on_github "$sha" 0
   live b0000001 120000
-  passed -- "T7 DONE pass $url $counts before=none guarded=none"
+  sends_verdict reviewer pass "$url"
+  passed --report "$id"
   local merge_line="merge on the default word: run team-merge T7 for $url at $sha, agent-review success, checks green"
   assert_equal "$(tail -n 1 <<<"$output")" "$merge_line"
   # runners_line <time>: the line after a runner backlog drop at <time>.
@@ -275,7 +290,8 @@ then, once the checks pass on its merge: merge ask: $url at $sha; the review fou
   reviewing "$sha"
   pr_on_github "$sha" 0
   live b0000001 120000
-  passed -- "T7 DONE pass $url $counts before=none guarded=none"
+  sends_verdict reviewer pass "$url"
+  passed --report "$id"
   jq -cn --arg url "$url" --arg head "$sha" '{ts: "2026-10-23T09:00:00Z", task: "T7", event: "pr", url: "https://github.com/owner/other/pull/3", head: "0123456"},
     {ts: "2026-10-23T10:00:00Z", task: "T7", event: "dequeued", url: $url, head: $head, reason: "checks_timed_out"}' \
     >>"$TEAM_HOME/ledger.jsonl"
@@ -301,7 +317,8 @@ then, once the checks pass on its merge: merge ask: $url at $sha; the review fou
   reviewing "$sha"
   pr_on_github "$sha" 3
   live b0000001 120000
-  passed -- "T7 DONE pass $url $counts before=none guarded=none"
+  sends_verdict reviewer pass "$url"
+  passed --report "$id"
   assert_contains "$output" "logged ci url=$url head=$sha outcome=passed"
   assert_equal "$(tail -n 1 <<<"$output")" \
     "merge base: $url is 3 behind main (whether the merge is clean is not known: the PR's branch feat/T7-toil and main cannot be fetched into $primary: fatal: couldn't find remote ref refs/heads/feat/T7-toil), so it merges main first (step 6): render team-brief T7 builder-merge-base, send its path to T7-builder (b0000001, 120k) and log team-log T7 resumed brief=<its file name without .md>, which holds team-sweep's merge-due"
@@ -309,7 +326,8 @@ then, once the checks pass on its merge: merge ask: $url at $sha; the review fou
   on_origin
   reviewing 0123456789abcdef0123456789abcdef01234567
   pr_on_github 0123456789abcdef0123456789abcdef01234567 3
-  passed -- "T7 DONE pass $url $counts before=none guarded=none"
+  sends_verdict reviewer pass "$url"
+  passed --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" \
     "merge base: $url is 3 behind main (whether the merge is clean is not known: merge-tree: 0123456789abcdef0123456789abcdef01234567 - not something we can merge), so it merges main first (step 6): render team-brief T7 builder-merge-base, send its path to T7-builder (b0000001, 120k) and log team-log T7 resumed brief=<its file name without .md>, which holds team-sweep's merge-due"
   assert_equal "$(outside_calls)" ""
@@ -319,7 +337,8 @@ then, once the checks pass on its merge: merge ask: $url at $sha; the review fou
   local merge=fedcba9876543210fedcba9876543210fedcba98
   reviewing "$sha"
   pr_on_github "$sha"
-  passed -- "T7 DONE pass $url $counts before=none guarded=none"
+  sends_verdict reviewer pass "$url"
+  passed --report "$id"
   # team-catch-up made the merge from the reviewed head, and GitHub shows it as the PR's head.
   event caught-up "$(jq -cn --arg url "$url" --arg h "$sha" --arg m "$merge" '{url: $url, from: $h, head: $m,
     base: "1111111111111111111111111111111111111111"}')"
@@ -336,12 +355,14 @@ merge on the default word: run team-merge T7 for $url at $sha, agent-review succ
 @test "--ci after a pass while the default word holds says to merge on it, unless the review found guarded areas or the default is withdrawn" {
   reviewing "$sha"
   pr_on_github "$sha"
-  passed -- "T7 DONE pass $url $counts before=none guarded=none"
+  sends_verdict reviewer pass "$url"
+  passed --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" \
     "merge on the default word: run team-merge T7 for $url at $sha, agent-review success, checks green"
   # A later review that found a guarded area brings the merge back to Daniel.
   launched r0000003 brief-review '["browser"]' reviewer
-  passed -- "T7 DONE pass $url $counts before=none guarded=ci,secrets"
+  sends_verdict reviewer pass "$url" "guarded=[\"ci\",\"secrets\"]"
+  passed --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" \
     "merge ask: $url at $sha, agent-review success, checks green; the review found guarded areas: ci, secrets, so the default word does not hold"
   # A withdrawal of the default word for the task's project, logged under another task, holds it
@@ -349,18 +370,21 @@ merge on the default word: run team-merge T7 for $url at $sha, agent-review succ
   launched r0000004 brief-review '["browser"]' reviewer
   jq -cn '{ts: "2026-11-01T10:00:00Z", task: "T6", event: "merge-default-withdrawn", scope: "proj",
     discord_message: "1563000000000000046", discord_channel: "1563000000000000012"}' >>"$TEAM_HOME/ledger.jsonl"
-  passed -- "T7 DONE pass $url $counts before=none guarded=none"
+  sends_verdict reviewer pass "$url"
+  passed --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" "merge ask: $url at $sha, agent-review success, checks green"
   launched r0000005 brief-review '["browser"]' reviewer
   event merge-default-restored '{scope: "all", discord_message: "1563000000000000047", discord_channel: "1563000000000000012"}'
-  passed -- "T7 DONE pass $url $counts before=none guarded=none"
+  sends_verdict reviewer pass "$url"
+  passed --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" \
     "merge on the default word: run team-merge T7 for $url at $sha, agent-review success, checks green"
   # A guarded area a review names only from the areas retired since (T276) holds nothing back.
   launched r0000006 brief-review '["browser"]' reviewer
   event review "$(jq -cn --arg h "$sha" '{verdict: "pass", head: $h, guarded: ["settings"],
     findings: {blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0}}')"
-  passed -- "T7 DONE pass $url $counts before=none guarded=none"
+  sends_verdict reviewer pass "$url"
+  passed --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" \
     "merge on the default word: run team-merge T7 for $url at $sha, agent-review success, checks green"
   assert_equal "$(outside_calls)" ""
@@ -372,21 +396,23 @@ merge on the default word: run team-merge T7 for $url at $sha, agent-review succ
   pr_on_github "$sha"
   live b0000001 120000
   echo "# review" >"$wt/.scratch/task/review.md"
-  back=${counts/correctness:0/correctness:1}
-  back="${back/note-change:0/note-change:2} change=2,3"
   local why="the pass counts 1 correctness finding, which goes back to the builder before the merge (step 5), so there is no merge yet: run it again with --sent-back <their numbers>, and the round goes as a DONE findings' does, through the holder or builder-round"
-  refused "$why" T7 -- "T7 DONE pass $url $back before=none guarded=none"
-  refused "$why" T7 --sent-back none -- "T7 DONE pass $url $back before=none guarded=none"
-  refused "the pass counts 1 security finding, which goes back" T7 -- "T7 DONE pass $url ${counts/security:0/security:1} before=none guarded=none"
+  sends_verdict reviewer pass "$url" 'findings={"security":1}'
+  refused "the pass counts 1 security finding, which goes back" T7 --report "$id"
+  sends_verdict reviewer pass "$url" 'findings={"correctness":1,"note-change":2}' 'change=[2,3]'
+  back=$id
+  refused "$why" T7 --report "$back"
+  refused "$why" T7 --sent-back none --report "$back"
   count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
-  run_bin -0 --separate-stderr team-next T7 --sent-back 1,2,3 -- "T7 DONE pass $url $back before=none guarded=none"
+  run_bin -0 --separate-stderr team-next T7 --sent-back 1,2,3 --report "$back"
   assert_equal "$(logged_from $((count + 1)) | jq -c 'select(.event == "review") | {verdict, sent_back}')" '{"verdict":"findings","sent_back":[1,2,3]}'
   assert_equal "$(tail -n 1 <<<"$output")" \
     "send to T7-builder (b0000001, 120k): T7 fix findings 1, 2 and 3 in .scratch/task/review.md on the same branch, each as narrowly as it asks (a fix that would reach shapes it does not name is a T7 QUESTION first), then deliver again as your brief says$(ff_step)"
   # No merge line: the fix message's only merge is its ff-only step.
   [[ ${output//git merge --ff-only/} != *merge* ]]
   # The holder's stow launches the round, as after findings.
-  run_bin -0 --separate-stderr team-next T7 -- "T7 PAUSED stowed"
+  sends builder paused why=stowed
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_contains "$output" "brief $TEAM_HOME/tasks/T7/brief-round-1.md"
   assert_equal "$(record round-1 | jq -r .values.findings)" "1, 2 and 3"
   assert_equal "$(outside_calls)" ""
@@ -399,10 +425,12 @@ merge on the default word: run team-merge T7 for $url at $sha, agent-review succ
   echo "# review" >"$wt/.scratch/task/review.md"
   echo "# rereview" >"$wt/.scratch/task/rereview-2.md"
   touch -d 2026-11-01T10:00:00Z "$wt/.scratch/task/review.md" "$wt/.scratch/task/rereview-2.md"
-  run_bin -0 --separate-stderr team-next T7 --sent-back 1 -- "T7 DONE pass $url ${counts/correctness:0/correctness:1} before=none guarded=none"
+  sends_verdict reviewer pass "$url" 'findings={"correctness":1}'
+  run_bin -0 --separate-stderr team-next T7 --sent-back 1 --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" \
     "send to T7-builder (b0000001, 120k): T7 fix findings 1 in .scratch/task/rereview-2.md on the same branch, each as narrowly as it asks (a fix that would reach shapes it does not name is a T7 QUESTION first), then deliver again as your brief says$(ff_step)"
-  run_bin -0 --separate-stderr team-next T7 -- "T7 PAUSED stowed"
+  sends builder paused why=stowed
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_equal "$(record round-1 | jq -r .values.findings_file)" .scratch/task/rereview-2.md
 }
 
@@ -411,14 +439,16 @@ merge on the default word: run team-merge T7 for $url at $sha, agent-review succ
   launched b0000002 brief-round-1 '["browser"]'
   reviewing "$sha"
   pr_on_github "$sha"
-  passed -- "T7 DONE pass $url $counts before=none guarded=none"
+  sends_verdict reviewer pass "$url"
+  passed --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" \
     "merge ask: $url at $sha, agent-review success, checks green; the review of 0123456 at 2026-11-01T10:00:00Z counted 1 security finding, so the default word does not hold"
   # A review that logged no counts, and a real-data one, are named too.
   event review '{verdict: "findings", head: "89abcde", sent_back: [2], guarded: []}'
   review_logged findings fedcba9 '[1]' '{"real-data": 2}'
   launched r0000003 brief-review '["browser"]' reviewer
-  passed -- "T7 DONE pass $url $counts before=none guarded=ci"
+  sends_verdict reviewer pass "$url" "guarded=[\"ci\"]"
+  passed --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" \
     "merge ask: $url at $sha, agent-review success, checks green; the review found guarded areas: ci, so the default word does not hold; the review of 0123456 at 2026-11-01T10:00:00Z counted 1 security finding, the review of 89abcde at 2026-11-01T10:00:00Z logged no counts and the review of fedcba9 at 2026-11-01T10:00:00Z counted 2 real-data findings, so the default word does not hold"
   assert_equal "$(outside_calls)" ""
@@ -430,10 +460,12 @@ merge on the default word: run team-merge T7 for $url at $sha, agent-review succ
   git -C "${CODE_CHECKOUT:?}" remote set-url origin git@github.com:owner/proj.git
   reviewing "$sha"
   pr_on_github "$sha"
-  passed -- "T7 DONE pass $url $counts before=none guarded=none"
+  sends_verdict reviewer pass "$url"
+  passed --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" "merge ask: $url at $sha, agent-review success, checks green"
   launched r0000003 brief-review '["browser"]' reviewer
-  passed -- "T7 DONE pass $url $counts before=none guarded=guardrails"
+  sends_verdict reviewer pass "$url" "guarded=[\"guardrails\"]"
+  passed --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" \
     "merge ask: $url at $sha, agent-review success, checks green; the review found guarded areas: guardrails"
   [[ $output != *"default word"* ]]
@@ -445,7 +477,8 @@ merge on the default word: run team-merge T7 for $url at $sha, agent-review succ
   git -C "${CODE_CHECKOUT:?}" remote set-url origin git@github.com:owner/proj.git
   reviewing "$sha"
   pr_on_github "$sha" 0 "[${macos/BUCKET/fail}]"
-  passed -- "T7 DONE pass $url $counts before=none guarded=none"
+  sends_verdict reviewer pass "$url"
+  passed --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" \
     "merge ask: $url at $sha, agent-review success, checks green; no merge waits on rust-macos, which failed, so fix it in a task of its own"
   pr_on_github "$sha" 0 "[${macos/BUCKET/pending}]"

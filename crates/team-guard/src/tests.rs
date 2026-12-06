@@ -284,7 +284,7 @@ fn an_offline_hold_refuses_a_workers_push_with_its_local_clock() {
     assert_eq!(
         lines(&outcome),
         [
-            "Blocked: GitHub is unreachable (since 10:15); the team is holding: commit locally, write handoff.md, send T<n> PAUSED offline, and wait.",
+            "Blocked: GitHub is unreachable (since 10:15); the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait.",
             "team guard fence checks: arguments, input, command, triggers, classes, fence, offline; refused at offline:gh.",
         ]
     );

@@ -49,7 +49,7 @@ A decision of `docs/rust-core.md`'s decisions index may have its home in an ADR,
 - [0006: Each rule is stated once: one home, every other mention cites it](0006-each-rule-is-stated-once.md) - a table that can be generated is, and no decision is restated
 - [0007: Confinement is the boundary: a guard reading a command's text is a speed bump](0007-confinement-is-the-boundary.md) - what a session can reach is what its confinement lets it reach
 - [0008: Development runs without waiting on Daniel: their word is for merges, their own decisions and the irreversible](0008-development-runs-without-waiting-on-daniel.md) - the builder and reviewer loop runs on its own, and Daniel guards three gates
-- [0009: A blocked worker ends visibly, never stuck silently](0009-a-blocked-worker-ends-visibly.md) - it sends BLOCKED or prompts where Daniel sees it, and the sweep finds the rest
+- [0009: A blocked worker ends visibly, never stuck silently](0009-a-blocked-worker-ends-visibly.md) - it reports blocked or prompts where Daniel sees it, and the sweep finds the rest
 - [0010: Every worker is its own background session, and production access is the ops role's alone, launched on Daniel's request](0010-every-worker-is-its-own-background-session.md) - never a coordinator subagent, and no production toolkit in any other role
 - [0011: The records live in a private team home apart from this public repository, and a project's knowledge lives in that project](0011-records-live-in-a-private-team-home.md) - two checked path lists keep every record out of the public code
 - [0012: The whole test suite runs in CI on free runners, never on the machine](0012-the-whole-test-suite-runs-in-ci.md) - a worker runs only the checks its change touches

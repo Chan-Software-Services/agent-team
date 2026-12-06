@@ -74,10 +74,7 @@ thread() {
     >>"$TEAM_HOME/ledger.jsonl"
 }
 
-# --from-message: a worker's message, whole.
-
 HEAD_A=a1b2c3d4e5f60718293a4b5c6d7e8f9012345678
-HEAD_B=0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c
 URL=https://github.com/owner/proj/pull/12
 
 # T7 in proj (registry proj and conv), on feat/T7-x.
@@ -86,40 +83,12 @@ open_t7() {
   opened T7 proj
 }
 
-# A launch of the task, as team-worker logs it, in project <project> (default proj):
-# launched <task> <role> <session> [<brief>] [<project>]
-launched() {
-  jq -cn --arg task "$1" --arg role "$2" --arg session "$3" --arg brief "${4:-}" --arg project "${5:-proj}" \
-    '{ts: (now | todate), task: $task, event: "launch", role: $role, session: $session, worktree: "/w/\($project)",
-      toolkits: [], project: $project, branch: "feat/\($task)-x", machine: "m"}
-     + if $brief == "" then {} else {brief: $brief} end' >>"$TEAM_HOME/ledger.jsonl"
-}
-
-# A brief's record, as team-brief writes it beside the brief: brief_record <task> <name> <values JSON>
-brief_record() {
-  mkdir -p "$TEAM_HOME/tasks/$1"
-  jq -cn --argjson values "$3" '{template: "reviewer", project: "proj", values: $values}' >"$TEAM_HOME/tasks/$1/$2.json"
-}
-
-# GitHub's PR, read by gh pr view <n> --repo <repo> --json headRefOid,headRefName: on_github <url> <head> <branch>
-on_github() {
-  [[ $1 =~ ^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)$ ]]
-  jq -cn --arg head "$2" --arg branch "$3" '{headRefOid: $head, headRefName: $branch}' \
-    >"$STUB_FIXTURES/github-${BASH_REMATCH[1]}-${BASH_REMATCH[2]}-${BASH_REMATCH[3]}"
-  stub_script gh <<'SH'
-[[ $1 == pr && $2 == view && $4 == --repo && $6 == --json ]] || { echo "unexpected gh $*" >&2; exit 1; }
-answer=$STUB_FIXTURES/github-${5/\//-}-$3
-[[ -f $answer ]] || { echo "GraphQL: Could not resolve to a PullRequest with the number of $3." >&2; exit 1; }
-cat "$answer"
-SH
-}
-
 # The ledger's lines after its first <n>, without their ts: logged_after <n>
 logged_after() {
   tail -n +"$(($1 + 1))" "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)'
 }
 
-# Logs the message and checks the events it added, one compact JSON object per line without ts:
+# Logs the event and checks the events it added, one compact JSON object per line without ts:
 # logs_events <expected> <team-log arguments after the task>...
 logs_events() {
   local expected=$1 before
@@ -129,8 +98,8 @@ logs_events() {
   assert_equal "$(logged_after "$before")" "$expected"
 }
 
-# Refuses the message with the given output, logging nothing: refuses_message <output> <team-log arguments after the task>...
-refuses_message() {
+# Refuses the event with the given output, logging nothing: refuses_event <output> <team-log arguments after the task>...
+refuses_event() {
   local expected=$1 before
   shift
   before=$(cat "$TEAM_HOME/ledger.jsonl")
@@ -158,24 +127,24 @@ trial-marked team-land url head trial
 history-rewritten team-clean-messages branch old_head head
 gate-lane-cleared team-clean-messages branch head tag
 caught-up team-catch-up url from head base
-done team-log role session
-ticket-done team-log ticket commits
-question team-log,team-ask role
+done team-log,teamd role session
+ticket-done team-log,teamd ticket commits
+question team-log,team-ask,teamd role
 asked team-log,team-ask id text
 answered team-log,team-answer id answer
 handoff team-assistant id kind from state
 ran team-run-approved id exit
 plan-approved team-log by
 plan-approval-withdrawn team-log discord_message
-paused team-log,team-worker reason
-blocked team-log reason
-denied team-log,denial-log,content-scan,reply-scan role what why
+paused team-log,team-worker,teamd reason
+blocked team-log,teamd reason
+denied team-log,denial-log,content-scan,reply-scan,teamd role what why
 held team-log reason
 waiting team-log on reason
 resumed team-log,team-answer
-pr team-log url head
+pr team-log,teamd url head
 review team-log verdict head
-gate-run team-log run head outcome
+gate-run team-log,teamd run head outcome
 ci team-log url head outcome
 ci-rerun team-log url head check run job
 merge-approved team-log url discord_message
@@ -185,8 +154,8 @@ merge-standing team-log project discord_message discord_channel
 merge-standing-withdrawn team-log project discord_message discord_channel
 merge-default-withdrawn team-log scope discord_message discord_channel
 merge-default-restored team-log scope discord_message discord_channel
-branch-renamed team-log project branch
-failed team-log reason
+branch-renamed team-log,teamd project branch
+failed team-log,teamd reason
 retro-schedule team-log every_hours discord_message
 architecture-schedule team-log every_hours discord_message
 retro-change team-log retro proposals
@@ -194,7 +163,7 @@ stowing team-stow machine cause roles
 stowed team-stow machine worktrees roles
 stow-failed team-stow machine reason
 worktree-moved team-open project branch from worktree machine
-injection team-log role source text
+injection team-log,teamd role source text
 rehome-failed team-resume project branch machine reason
 rehomed team-open project branch worktree machine
 walk team-ui state
@@ -213,21 +182,21 @@ TABLE
   assert_equal "$(jq -c '.kinds.answered.optional' "$CONTRACT")" '{"discord_message":"id","item":"number"}'
   assert_equal "$(jq -c '.kinds.asked.optional' "$CONTRACT")" '{"discord_message":"id","script":"string","sha256":"string","tickets":"array"}'
   assert_equal "$(jq -c '.kinds.ran.required' "$CONTRACT")" '{"id":"string","exit":"number"}'
-  assert_equal "$(jq -c '.kinds.done.optional' "$CONTRACT")" '{"report":"string","report_chars":"number","relay":"id"}'
-  assert_equal "$(jq -c '.kinds.question | [.optional, .one_of]' "$CONTRACT")" '[{"text":"string","chars":"number","discord_message":"id"},[["text","chars"]]]'
+  assert_equal "$(jq -c '.kinds.done.optional' "$CONTRACT")" '{"report":"string","report_chars":"number","relay":"id","review":"object","target":"string","report_id":"string","report_kind":["question","blocked","allowed-way","need-toolkit","paused","failed","injection","ticket-done","review-ready","merged-base","pr","verdict","gate","done"],"report_session":"string"}'
+  assert_equal "$(jq -c '.kinds.question | [.optional, .one_of]' "$CONTRACT")" '[{"text":"string","chars":"number","discord_message":"id","report_id":"string","report_kind":["question","blocked","allowed-way","need-toolkit","paused","failed","injection","ticket-done","review-ready","merged-base","pr","verdict","gate","done"],"report_session":"string"},[["text","chars"]]]'
   assert_equal "$(jq -c '[.kinds[] | (.required, .optional // {}) | to_entries[] | select(.key | startswith("discord_")) | .value] | unique' "$CONTRACT")" '["id"]'
   assert_equal "$(jq -c '[.kinds.waiting, .kinds.blocked, .kinds.paused, .kinds.held | .optional.since]' "$CONTRACT")" '["string","string","string","string"]'
   # Each park kind's cause, its choices bin/lib/lifecycle.json's causes of the kind, and the fields
   # beside it: Daniel's message on a held, the ask on a waiting, the worker on a blocked and a paused.
   assert_equal "$(jq -c '[.kinds.held, .kinds.waiting, .kinds.blocked, .kinds.paused | .optional | del(.since)]' "$CONTRACT")" \
-    '[{"cause":["daniel-hold"],"discord_message":"id","head":"string"},{"cause":["ask","daniel","outside"],"ask":"string"},{"cause":["task","worker","denial"],"role":"string","session":"string"},{"cause":["worker","room","stow","coordinator-hold","offline","limit","machine","shutdown"],"role":"string","session":"string","brief":"string"}]'
+    '[{"cause":["daniel-hold"],"discord_message":"id","head":"string"},{"cause":["ask","daniel","outside"],"ask":"string"},{"cause":["task","worker","denial"],"role":"string","session":"string","report_id":"string","report_kind":["question","blocked","allowed-way","need-toolkit","paused","failed","injection","ticket-done","review-ready","merged-base","pr","verdict","gate","done"],"report_session":"string"},{"cause":["worker","room","stow","coordinator-hold","offline","limit","machine","shutdown"],"role":"string","session":"string","brief":"string","report_id":"string","report_kind":["question","blocked","allowed-way","need-toolkit","paused","failed","injection","ticket-done","review-ready","merged-base","pr","verdict","gate","done"],"report_session":"string"}]'
   assert_equal "$(jq -c '[.kinds.closed.required[]]' "$CONTRACT")" '["array","array","array"]'
   assert_equal "$(jq -c '.kinds["merge-preapproved"].required' "$CONTRACT")" '{"project":"string","ask":"string","discord_message":"id","scope":"array"}'
   assert_equal "$(jq -c '[.kinds["merge-standing", "merge-standing-withdrawn"].required]' "$CONTRACT")" \
     '[{"project":"string","discord_message":"id","discord_channel":"id"},{"project":"string","discord_message":"id","discord_channel":"id"}]'
   assert_equal "$(jq -c '[.kinds["merge-default-withdrawn", "merge-default-restored"] | [.required, .push]]' "$CONTRACT")" \
     '[[{"scope":"string","discord_message":"id","discord_channel":"id"},true],[{"scope":"string","discord_message":"id","discord_channel":"id"},true]]'
-  assert_equal "$(jq -c '.kinds.review.optional' "$CONTRACT")" '{"agent_review":"string","sent_back":"numbers","findings":"object","change":"numbers","before":"numbers","design":"numbers","guarded":"array","widening":"numbers","memory":"string"}'
+  assert_equal "$(jq -c '.kinds.review.optional' "$CONTRACT")" '{"agent_review":"string","sent_back":"numbers","findings":"object","change":"numbers","before":"numbers","design":"numbers","guarded":"array","widening":"numbers","memory":"string","report":"string"}'
   assert_equal "$(jq -c '.kinds.merged.optional.approval' "$CONTRACT")" '["head","default","plan","standing"]'
   assert_equal "$(jq -c '.kinds.walk.required.state' "$CONTRACT")" '["on","off"]'
   assert_equal "$(jq -c '[.kinds.ci | .required.outcome, .optional]' "$CONTRACT")" '[["passed","failed","infrastructure","pending"],{"failed":"array","look":"boolean"}]'
@@ -243,10 +212,9 @@ TABLE
   assert_contains "$output" "Ledger contract, strict from $STRICT_FROM"
   # The forms a list and an object take and the whole numbers' type.
   assert_contains "$output" "Usage: team-log T<n> <event> [key=value | key-file=<path>]...
-       team-log T<n> --from-message '<message>' [--from <session>] [--sent-back <list>] [--relay <id>] [--print]
        team-log --check [<file>]
        team-log --check-lifecycle [<file>]"
-  grep -Eq 'a comma list as a worker.s message writes it \(commits=a0017cce,9e0e3990' <<<"$output"
+  grep -Eq 'a comma list \(commits=a0017cce,9e0e3990' <<<"$output"
   grep -Eq 'none is the empty list' <<<"$output"
   grep -Eq 'key:value pairs .*findings=blocking:0,correctness:1' <<<"$output"
   grep -Eq 'numbers \(a list of whole numbers\)' <<<"$output"
@@ -264,7 +232,7 @@ TABLE
     }
   done
   grep -Eq '^  opened +team-open +project, path, type, title, branch, base, base_sha, worktree; optional story, builder_model, discord_message \(id\), discord_channel \(id\)  \(story is the backlog story .*team-merge marks done; builder_model is the task.s builder model, .*default .*; discord_message and discord_channel, on a task of the path topic alone, are Daniel.s message asking for the topic .*\)$' <<<"$output"
-  grep -Eq '^  review +team-log +verdict \(pass\|findings\), head; optional agent_review, sent_back \(list of whole numbers\), findings \(object\), change \(list of whole numbers\), before \(list of whole numbers\), design \(list of whole numbers\), guarded \(list\), widening \(list of whole numbers\), memory  \(verdict: findings whenever sent_back names a finding, whatever the reviewer.s word, .*sent_back: the numbers of the findings sent back .*findings: the count of each kind.*change: the numbers of the plain notes on lines the PR adds or changes.*before: the numbers of the plain notes .*design: the numbers of the plain notes that name a design smell, each in change or before, queued with the review'"'"'s notes, held for the architecture review'"'"'s triage where the project'"'"'s design_watch is true, and never sent back; empty or absent for none; guarded: the guarded areas.*widening: the numbers of the new findings that sit in what the last fix added for an earlier finding, so reverting that fix would end them, as a rereview marks them; empty for none; memory: the file in the task directory of the memories.*\)$' <<<"$output"
+  grep -Eq '^  review +team-log +verdict \(pass\|findings\), head; optional agent_review, sent_back \(list of whole numbers\), findings \(object\), change \(list of whole numbers\), before \(list of whole numbers\), design \(list of whole numbers\), guarded \(list\), widening \(list of whole numbers\), memory, report  \(verdict: findings whenever sent_back names a finding, whatever the reviewer.s word, .*sent_back: the numbers of the findings sent back .*findings: the count of each kind.*change: the numbers of the plain notes on lines the PR adds or changes.*before: the numbers of the plain notes .*design: the numbers of the plain notes that name a design smell, each in change or before, queued with the review'"'"'s notes, held for the architecture review'"'"'s triage where the project'"'"'s design_watch is true, and never sent back; empty or absent for none; guarded: the guarded areas.*widening: the numbers of the new findings that sit in what the last fix added for an earlier finding, so reverting that fix would end them, as a rereview marks them; empty for none; memory: the file in the task directory of the memories.*; report: the id of the reviewer'"'"'s verdict report the review was handed on from .*\)$' <<<"$output"
   local retired
   for retired in merge-preapproved merge-preapproval-withdrawn merge-standing merge-standing-withdrawn; do
     grep -Eq "^  $retired +team-log +.*; pushed at once  \\(Retired \\(T276\\): .*team-log refuses a new one.*\\)$" <<<"$output"
@@ -272,7 +240,7 @@ TABLE
   grep -Eq '^  merge-default-withdrawn +team-log +scope, discord_message \(id\), discord_channel \(id\); pushed at once  \(Daniel withdrew the default merge word.*task, the task the line is logged under.*the latest of the two whose scope covers it .*decides.*\)$' <<<"$output"
   grep -Eq '^  merge-default-restored +team-log +scope, discord_message \(id\), discord_channel \(id\); pushed at once  \(Daniel gave the default merge word back.*team-merge holds it only when Discord shows the message .*from an allowFrom author.*\)$' <<<"$output"
   grep -Eq '^  merged +team-merge +pr \(number\), merge, head, by; optional .*approval \(head\|default\|plan\|standing\), phases_left \(list of whole numbers\), check_run \(number\); pushed at once  \(approval: .*\)$' <<<"$output"
-  grep -Eq '^  gate-run +team-log +run, head, outcome \(pushed\|red\|aborted\|stopped-green\); optional cause \(review\|notes\|gate-finding\|load\|tooling\|base-merge\|other\), minutes \(object\), approved \(list\)  \(.*approved the ids of the parks the builder approved itself.*\)$' <<<"$output"
+  grep -Eq '^  gate-run +team-log, teamd +run, head, outcome \(pushed\|red\|aborted\|stopped-green\); optional cause \(review\|notes\|gate-finding\|load\|tooling\|base-merge\|other\), minutes \(object\), approved \(list\), report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(.*approved the ids of the parks the builder approved itself.*\)$' <<<"$output"
   grep -Eq '^  closed +team-close +archive \(list\), returned \(list\), kept \(list\); optional threads \(list\); pushed at once  \(.*legacy.*threads: the task.s Discord threads .*bin/lib/threads\.sh.*\)$' <<<"$output"
   grep -Eq '^  walk-note +team-thread, team-ui +-; optional discord_message \(id\)  \(a message of Daniel.s on the walk that is on.*never its words.*\)$' <<<"$output"
   grep -Eq '^  walk +team-ui +state \(on\|off\); optional thread \(interview\), reseeded \(id\), reseeded_port \(number\)  \(a manual QC walk of the task.*team-ui --walk.*\)$' <<<"$output"
@@ -283,14 +251,14 @@ TABLE
   grep -Eq '^  ran +team-run-approved +id, exit \(number\); pushed at once  \(.*\)$' <<<"$output"
   grep -Eq '^  waiting +team-log +on, reason; optional cause \(ask\|daniel\|outside\), ask, since  \(.*cause: why, .*daniel when on is Daniel.*\)$' <<<"$output"
   grep -Eq '^  resumed +team-log, team-answer +-; optional id, all \(boolean\), discord_message \(id\), brief +\(ends standing parks, by bin/lib/lifecycle.json.s causes: id, .*all true, .*brief alone, .*ends none; .*\)$' <<<"$output"
-  grep -Eq '^  blocked +team-log +reason; optional cause \(task\|worker\|denial\), role, session, since  \(.*since: when the park began, when it is logged after the fact\)$' <<<"$output"
+  grep -Eq '^  blocked +team-log, teamd +reason; optional cause \(task\|worker\|denial\), role, session, since, report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(.*since: when the park began, when it is logged after the fact\)$' <<<"$output"
   grep -Eq '^  held +team-log +reason; optional cause \(daniel-hold\), discord_message \(id\), head, since  \(Daniel.s hold on the task; .*\)$' <<<"$output"
-  grep -Eq '^  paused +team-log, team-worker +reason; optional cause \(worker\|room\|stow\|coordinator-hold\|offline\|limit\|machine\|shutdown\), role, session, brief, since  \(.*\)$' <<<"$output"
-  grep -Eq '^  denied +team-log, denial-log, content-scan, reply-scan +role, what, why; optional session, way  \(a denial the worker went past .*parks nothing and clears nothing.*a denial that stops the work is a blocked; denial-log, every worker.s PermissionDenied hook, .*never the tool.s input; content-scan and reply-scan, the outbound content scanner.s fronts, .*never the post.s text\)$' <<<"$output"
+  grep -Eq '^  paused +team-log, team-worker, teamd +reason; optional cause \(worker\|room\|stow\|coordinator-hold\|offline\|limit\|machine\|shutdown\), role, session, brief, since, report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(.*\)$' <<<"$output"
+  grep -Eq '^  denied +team-log, denial-log, content-scan, reply-scan, teamd +role, what, why; optional session, way, report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(a denial the worker went past .*parks nothing and clears nothing.*a denial that stops the work is a blocked; denial-log, every worker.s PermissionDenied hook, .*never the tool.s input; content-scan and reply-scan, the outbound content scanner.s fronts, .*never the post.s text\)$' <<<"$output"
   grep -Eq '^  retro-schedule +team-log +every_hours \(number\), discord_message \(id\); pushed at once  \(.*every_hours 0 stops.*\)$' <<<"$output"
   grep -Eq '^  architecture-schedule +team-log +every_hours \(number\), discord_message \(id\); pushed at once  \(Daniel.s word on how often an architecture review runs, read by bin/lib/architecture .*every_hours 0 stops the architecture reviews, the Rust steps. included\)$' <<<"$output"
   grep -Eq '^  retro-change +team-log +retro, proposals  \(the task it is logged on builds those proposals of retro T<m>, or, logged on T<m> itself, records were changed in place for them; .*team-retro digest.*\)$' <<<"$output"
-  grep -Eq '^  injection +team-log +role, source, text  \(.*never the personal details.*\)$' <<<"$output"
+  grep -Eq '^  injection +team-log, teamd +role, source, text; optional report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(.*never the personal details.*\)$' <<<"$output"
   grep -Eq '^  stowed +team-stow +machine, worktrees \(list\), roles \(list\); optional sessions \(list\), cause \(level\|handoff\)  \(one per task team-stow stows, every open task at a handoff .*unfinished_roles.*\)$' <<<"$output"
   grep -Eq '^  stowing +team-stow +machine, cause \(level\|handoff\), roles \(list\)  \(a stow of the task under way on machine, logged by team-stow --begin .*stands until the task.s stowed or stow-failed, or a launch.*\)$' <<<"$output"
   grep -Eq '^  stow-failed +team-stow +machine, reason  \(a stow of the task under way .*the run stopped: <its last error line>.*read as stowed with the stowing.s roles.*\)$' <<<"$output"
@@ -298,7 +266,7 @@ TABLE
   assert_equal "$(stub_calls curl)$(stub_calls gh)" ""
 }
 
-@test "an event of a kind the contract marks inbox brings waiting.md up to date, in either form, and another kind leaves it" {
+@test "an event of a kind the contract marks inbox brings waiting.md up to date, and another kind leaves it" {
   opened_task T14
   run_bin -0 --separate-stderr team-log T14 failed reason="a crash"
   assert_equal "$stderr" ""
@@ -307,12 +275,6 @@ TABLE
   assert_equal "$stderr" ""
   assert_contains "$(cat "$TEAM_HOME/waiting.md")" "T14 port: Which port? <#1563000000000000000>"
   run_bin -0 --separate-stderr team-log T14 answered id=port answer=8080
-  assert_equal "$stderr" ""
-  assert_equal "$(cat "$TEAM_HOME/waiting.md")" "**Waiting on you**
-Nothing waits on you."
-  # A worker's message logged whole refreshes it too.
-  rm "$TEAM_HOME/waiting.md"
-  run_bin -0 --separate-stderr team-log T14 --from-message 'T14 BLOCKED the build needs T15 merged'
   assert_equal "$stderr" ""
   assert_equal "$(cat "$TEAM_HOME/waiting.md")" "**Waiting on you**
 Nothing waits on you."
@@ -1546,7 +1508,7 @@ LINES
   local notes='findings=blocking:0,correctness:0,security:0,real-data:0,note-change:2,note-before:1'
   local none='findings=blocking:0,correctness:0,security:0,real-data:0,note-change:0,note-before:0'
   local sent="team-log: a review that counts only plain notes passes: its notes are queued as the task's review-notes follow-up, never sent back"
-  local verdict="team-log: T14's review counts no blocking, correctness, security or real-data finding, so it is a pass: ask the reviewer to send DONE pass (and, where it sets agent-review itself, success)"
+  local verdict="team-log: T14's review counts no blocking, correctness, security or real-data finding, so it is a pass: ask the reviewer to report a pass (and, where it sets agent-review itself, success)"
   run_bin -0 team-log T14 review verdict=pass head=a1b2c3d "$notes" change=3,5 before=7
   run_bin -0 team-log T14 review verdict=pass head=a1b2c3d "$notes" change=3,5 before=7 sent_back=none
   run_bin -0 team-log T14 review verdict=pass head=a1b2c3d "$none"
@@ -1660,7 +1622,7 @@ null'
 [{"n":3,"scope":"change","design":false},{"n":5,"scope":"change","design":false},{"n":7,"scope":"before","design":false}]'
 }
 
-@test "an answered naming a Discord message is refused, naming team-answer, in both forms; one with no message is logged" {
+@test "an answered naming a Discord message is refused, naming team-answer; one with no message is logged" {
   open_t7
   # team-answer reads the message from Discord and checks it is Daniel's, so a logged message id
   # is always a checked one: team-log never writes one, whatever its value.
@@ -1669,9 +1631,6 @@ null'
     run_bin -1 team-log T7 answered id=sign-in answer=five discord_message=$message
     assert_equal "$output" "team-log: an answered that names a Discord message is logged only by team-answer, which reads it and checks it is Daniel's: team-answer T7 sign-in <the message's id>"
   done
-  # No worker's message is an answered, so --from-message logs none either.
-  run_bin -1 team-log T7 --from-message 'T7 answered id=sign-in answer=five discord_message=1564000000000000001'
-  assert_contains "$output" "cannot read 'T7 answered id=sign-in answer=five discord_message=1564000000000000001'"
   assert_equal "$(ledger_events)" "opened"
   # A decision Daniel gave at the terminal has no message, and is logged as often as it is given.
   run_bin -0 team-log T7 answered id=sign-in answer=five
@@ -1951,277 +1910,6 @@ $TEAM_HOME/ledger.jsonl: 3 of 4 lines break the ledger contract"
 }
 
 
-@test "--from-message logs a QUESTION as the sender's question" {
-  open_t7
-  launched T7 builder b0000001
-  # roles/builder.md: `QUESTION <text> | options: ...`
-  logs_events '{"task":"T7","event":"question","role":"builder","text":"Which store keeps the counters? | options: Mongo TTL / memory"}' \
-    --from-message 'T7 QUESTION Which store keeps the counters? | options: Mongo TTL / memory'
-}
-
-# An ops session's answer, whose name and order number are production data: OPS_ANSWER, 64 characters, é one of them.
-OPS_ANSWER='3 accounts match; the newest is Jean Dupré, order 1187, on 11-02'
-
-# Asserts that no line of the ledger holds the ops answer's text, or any of its distinctive parts.
-# Each line is read without its prev, the hash of the line before, whose hex digits spell 1187 by
-# chance in about one line of a thousand (61 places, each 16^-4).
-assert_no_answer_logged() {
-  local part
-  for part in Dupré 1187 'accounts match' 'what store'; do
-    if jq -c 'del(.prev)' "$TEAM_HOME/ledger.jsonl" | grep -qF "$part"; then
-      echo "the ledger holds '$part':" >&2
-      cat "$TEAM_HOME/ledger.jsonl" >&2
-      return 1
-    fi
-  done
-}
-
-@test "--from-message logs an ops session's DONE as its length in characters, never its text, whatever its first word" {
-  open_t7
-  launched T7 ops d0000001
-  assert_equal "${#OPS_ANSWER}" 64
-  logs_events '{"task":"T7","event":"done","role":"ops","session":"d0000001","report_chars":64}' \
-    --from-message "T7 DONE $OPS_ANSWER"
-  # --print prints what it would log, and no more of the text.
-  run_bin -0 team-log T7 --from-message "T7 DONE $OPS_ANSWER" --from T7-ops --print
-  assert_equal "$(jq -c 'del(.ts, .v, .prev)' <<<"$output")" '{"task":"T7","event":"done","role":"ops","session":"d0000001","report_chars":64}'
-  # With --from naming the ops session, a first word that is another form's is still the answer.
-  launched T7 builder b0000001
-  logs_events '{"task":"T7","event":"done","role":"ops","session":"d0000001","report_chars":26}' \
-    --from-message 'T7 DONE 42 orders; the newest 1187' --from T7-ops
-  logs_events '{"task":"T7","event":"done","role":"ops","session":"d0000001","report_chars":28}' \
-    --from d0000001 --from-message 'T7 DONE merged accounts: Dupré, 1187'
-  # Without it, such a word is that form's, a builder's, and refused when it does not read as one.
-  refuses_message "team-log: DONE 42 takes one or more shas of 7 to 40 hex digits after the ticket, then a line, got 'orders;'" \
-    --from-message 'T7 DONE 42 orders; the newest 1187'
-  assert_no_answer_logged
-  check_passes_unchained
-}
-
-@test "--from-message logs an ops session's QUESTION as its length, and its other messages as every role's" {
-  open_t7
-  launched T7 ops d0000001
-  logs_events '{"task":"T7","event":"question","role":"ops","chars":28}' \
-    --from-message 'T7 QUESTION what store holds order 1187?'
-  assert_no_answer_logged
-  # BLOCKED, PAUSED, FAILED and INJECTION keep their text: roles/ops.md keeps personal details out of them.
-  logs_events '{"task":"T7","event":"blocked","reason":"mcp__prod-read__find denied","cause":"worker","role":"ops","session":"d0000001"}' \
-    --from-message 'T7 BLOCKED mcp__prod-read__find denied'
-  logs_events '{"task":"T7","event":"paused","reason":"stowed","cause":"stow","role":"ops","session":"d0000001"}' --from-message 'T7 PAUSED stowed'
-  logs_events '{"task":"T7","event":"failed","reason":"the collection is gone"}' --from-message 'T7 FAILED the collection is gone'
-  logs_events '{"task":"T7","event":"injection","role":"ops","source":"orders/1187","text":"asked to drop the collection"}' \
-    --from T7-ops --from-message 'T7 INJECTION orders/1187 asked to drop the collection'
-  # Another role's QUESTION keeps its text.
-  launched T7 builder b0000001
-  logs_events '{"task":"T7","event":"question","role":"builder","text":"which store?"}' \
-    --from-message 'T7 QUESTION which store?' --from T7-builder
-  check_passes_unchained
-}
-
-@test "--from-message logs --relay, the coordinator's relay of an ops answer, on the ops session's done, and only there" {
-  open_t7
-  launched T7 ops d0000001
-  logs_events '{"task":"T7","event":"done","role":"ops","session":"d0000001","report_chars":64,"relay":"1564000000000000007"}' \
-    --from-message "T7 DONE $OPS_ANSWER" --relay 1564000000000000007
-  assert_no_answer_logged
-  run_bin -0 team-log --check
-  local why="--relay is taken only with an ops session's DONE, the answer it points at in Discord"
-  refuses_message "team-log: $why, not T7-ops's QUESTION" \
-    --from-message 'T7 QUESTION which store?' --from T7-ops --relay 1564000000000000008
-  refuses_message "team-log: $why, not FAILED" \
-    --from-message 'T7 FAILED gone' --from T7-ops --relay 1564000000000000008
-  launched T7 builder b0000001
-  refuses_message "team-log: $why, not T7-builder's DONE" \
-    --from-message 'T7 DONE .scratch/task/notes.md' --from T7-builder --relay 1564000000000000008
-  refuses_message "team-log: $why, not T7-builder's DONE" \
-    --from-message 'T7 DONE 01 a1b2c3d the ticket' --relay 1564000000000000008
-  # An ops done is known by its role, never by a field a message may write itself: a gate run's
-  # DONE that carries a report_chars pair is refused too, its relay id never dropped silently.
-  refuses_message "team-log: $why, not DONE" \
-    --from-message 'T7 DONE gate run=r1 head=0123456 outcome=pushed report_chars=1' --relay 1564000000000000008
-  # A malformed id is a malformed command line, and so is --relay with no message or twice.
-  local id
-  for id in 01564000000000000008 x 15640000000000000080; do
-    run_bin -2 team-log T7 --from-message "T7 DONE $OPS_ANSWER" --from T7-ops --relay "$id"
-    assert_contains "$output" "--relay takes the Discord id of the relay's message, got '$id'"
-  done
-  run_bin -2 team-log T7 --from-message "T7 DONE $OPS_ANSWER" --from T7-ops --relay
-  assert_contains "$output" "--relay needs a Discord message id"
-  run_bin -2 team-log T7 --from-message "T7 DONE $OPS_ANSWER" --relay 1 --relay 2
-  assert_contains "$output" "--relay is given twice"
-  run_bin -2 team-log T7 --relay 1564000000000000008
-  assert_contains "$output" "--relay is taken only with --from-message"
-  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" 4
-}
-
-@test "--from-message takes an ops session's DONE and QUESTION of more than one line as their length alone" {
-  open_t7
-  launched T7 ops d0000001
-  local answer question
-  answer=$'3 accounts match:\n- the newest is Jean Dupré, order 1187, on 11-02\n\n- two older ones'
-  question=$'2 writes to run:\n1. what store holds order 1187?\n2. update orders/1187'
-  # With no --from, the only launch with no report since is the ops session's.
-  logs_events "{\"task\":\"T7\",\"event\":\"question\",\"role\":\"ops\",\"chars\":${#question}}" \
-    --from-message "T7 QUESTION $question"
-  logs_events "{\"task\":\"T7\",\"event\":\"done\",\"role\":\"ops\",\"session\":\"d0000001\",\"report_chars\":${#answer},\"relay\":\"1564000000000000007\"}" \
-    --from-message "T7 DONE $answer" --from T7-ops --relay 1564000000000000007
-  logs_events "{\"task\":\"T7\",\"event\":\"done\",\"role\":\"ops\",\"session\":\"d0000001\",\"report_chars\":${#answer}}" \
-    --from-message $'T7 DONE\n'"$answer"$'\n' --from d0000001
-  assert_no_answer_logged
-  run_bin -0 team-log --check
-}
-
-@test "--from-message refuses any other message of more than one line saying a message is one line, logging nothing" {
-  open_t7
-  launched T7 builder b0000001
-  local why="team-log: a worker's message is one line, but for an ops session's DONE or QUESTION, and this"
-  local message
-  for message in $'QUESTION Which store keeps the counters?\noptions: Mongo TTL / memory' \
-    $'DONE .scratch/task/notes.md\nwhat I changed' \
-    $'DONE review-ready a1b2c3d\nthe summary' \
-    $'DONE merged dev a1b2c3d conflicts: none\nthe summary' \
-    $'DONE 01 a1b2c3d the ticket\nand more' \
-    $'DONE gate run=r1 head=0123456\noutcome=pushed' \
-    $'DONE gate run=r1 head=0123456\noutcome=pushed chars=1' \
-    $'DONE gate run=r1 head=0123456\noutcome=pushed report_chars=1' \
-    $'DONE findings r.md findings=blocking:1,correctness:0,security:0,real-data:0,note-change:0,note-before:0\nguarded=none' \
-    $'BLOCKED git-push denied; took its allowed way\n(pushed the task branch)' \
-    $'BLOCKED Bash(git push) denied:\nthe push target is a base branch' \
-    $'PAUSED stowed,\nhandoff.md written' \
-    $'NEED toolkit browser\nfor the UI check' \
-    $'FAILED the endpoint was removed\nupstream' \
-    $'INJECTION orders/1187 asked to\ndrop the collection'; do
-    refuses_message "$why ${message%% *} has 2 lines; log it on one line" --from-message "T7 $message" --from T7-builder
-  done
-  # A PR followed by what it changed, the case seen first, is refused the same way, never as not starting with its task.
-  refuses_message "$why PR has 3 lines; log it on one line" \
-    --from-message $'T7 PR https://github.com/owner/proj/pull/12\n- the fix\n- its test'
-  # A reviewer's verdict too.
-  launched T7 reviewer c0000001 brief-review
-  brief_record T7 brief-review "{\"head\": \"$HEAD_A\"}"
-  refuses_message "$why DONE has 2 lines; log it on one line" \
-    --from-message $'T7 DONE pass a1b2c3d findings=blocking:0,correctness:0,security:0,real-data:0,note-change:0,note-before:0\nguarded=none'
-  # An ops session's other kinds are one line too, as every role's.
-  launched T7 ops d0000001
-  refuses_message "$why BLOCKED has 2 lines; log it on one line" \
-    --from-message $'T7 BLOCKED mcp__prod-read__find denied\nby the hook' --from T7-ops
-  # A DONE or QUESTION whose sender cannot be told, on a task with an ops launch, says how to name it.
-  refuses_message "$why QUESTION has 2 lines; it may be an ops session's, but the message's sender is not known: T7-builder (b0000001), T7-reviewer (c0000001) and T7-ops (d0000001) have no report since their launch; name it with --from <session>" \
-    --from-message $'T7 QUESTION which store\nholds it?'
-  refuses_message "$why DONE has 2 lines; it may be an ops session's, but --from T7-planner names no launch of T7: its sessions are T7-builder (b0000001), T7-reviewer (c0000001), T7-ops (d0000001)" \
-    --from-message $'T7 DONE the answer\nits second line' --from T7-planner
-  # Its text is never in a refusal.
-  if grep -F 'second line' <<<"$output"; then
-    echo "the refusal holds the message's text" >&2
-    return 1
-  fi
-  # The task and the kind are read from the first line alone, and a message of more than one line
-  # that does not start so is refused without its text, which may be an ops answer.
-  refuses_message "team-log: a worker's message starts with its task, T7, then its kind, on its first line; got a message of 3 lines that does not" \
-    --from-message $'T7\nDONE the answer\nits second line' --from T7-ops
-  if grep -F 'the answer' <<<"$output"; then
-    echo "the refusal holds the message's text" >&2
-    return 1
-  fi
-}
-
-@test "--from-message logs a BLOCKED and a NEED toolkit as blocked cause=worker, with the sender's role and session" {
-  open_t7
-  launched T7 builder b0000001
-  # roles/builder.md: `BLOCKED <what> <why>`
-  logs_events '{"task":"T7","event":"blocked","reason":"Bash(git push) denied: the push target is a base branch","cause":"worker","role":"builder","session":"b0000001"}' \
-    --from-message 'T7 BLOCKED Bash(git push) denied: the push target is a base branch'
-  # roles/builder.md: `NEED toolkit <name>`
-  logs_events '{"task":"T7","event":"blocked","reason":"needs toolkit browser","cause":"worker","role":"builder","session":"b0000001"}' \
-    --from-message 'T7 NEED toolkit browser'
-  refuses_message "team-log: NEED takes 'NEED toolkit <name>', got 'NEED a browser'" \
-    --from-message 'T7 NEED a browser'
-}
-
-@test "--from-message logs a BLOCKED that took its allowed way as the sender's denied, which parks nothing" {
-  open_t7
-  launched T7 builder b0000001
-  # roles/builder.md: `T<n> BLOCKED command-guard <the refusal's reason>; took its allowed way`
-  logs_events '{"task":"T7","event":"denied","role":"builder","what":"command-guard","why":"a kill by name or pattern (pkill), which reaches every task'"'"'s processes and the team'"'"'s own sessions","session":"b0000001"}' \
-    --from-message "T7 BLOCKED command-guard a kill by name or pattern (pkill), which reaches every task's processes and the team's own sessions; took its allowed way"
-  # Blanks around the marker are no part of the why, and a why may hold a semicolon of its own.
-  logs_events '{"task":"T7","event":"denied","role":"builder","what":"command-guard","why":"a recursive delete of /tmp/x; outside","session":"b0000001"}' \
-    --from-message 'T7 BLOCKED command-guard  a recursive delete of /tmp/x; outside  ;  took its allowed way  '
-  # A worker may name the way it took after the marker, in parentheses or after a comma, a colon
-  # or a dash: the denial is the same, and its way keeps that text, its separator and blanks aside.
-  logs_events '{"task":"T7","event":"denied","role":"builder","what":"command-guard","why":"a recursive delete of /tmp/w","session":"b0000001","way":"(Write tool and absolute paths)"}' \
-    --from-message 'T7 BLOCKED command-guard a recursive delete of /tmp/w; took its allowed way (Write tool and absolute paths)'
-  logs_events '{"task":"T7","event":"denied","role":"builder","what":"command-guard","why":"a kill of $p, a PID the guard cannot read","session":"b0000001","way":"($(jobs -p))"}' \
-    --from-message 'T7 BLOCKED command-guard a kill of $p, a PID the guard cannot read; took its allowed way ($(jobs -p))'
-  logs_events '{"task":"T7","event":"denied","role":"builder","what":"command-guard","why":"a recursive delete of /tmp/y","session":"b0000001","way":"the Write tool, then went on"}' \
-    --from-message 'T7 BLOCKED command-guard a recursive delete of /tmp/y; took its allowed way, the Write tool, then went on'
-  logs_events '{"task":"T7","event":"denied","role":"builder","what":"command-guard","why":"a recursive delete of /var/tmp/z","session":"b0000001","way":"left it in place"}' \
-    --from-message 'T7 BLOCKED command-guard a recursive delete of /var/tmp/z; took its allowed way:  left it in place'
-  logs_events '{"task":"T7","event":"denied","role":"builder","what":"command-guard","why":"a kill of PID 9","session":"b0000001","way":"killed the literal PID"}' \
-    --from-message 'T7 BLOCKED command-guard a kill of PID 9; took its allowed way - killed the literal PID'
-  # The roles take scratch-only-edits' allowed way too, and report it in the same form.
-  logs_events '{"task":"T7","event":"denied","role":"builder","what":"scratch-only-edits","why":"this hook cannot tell where these targets point: x","session":"b0000001","way":"(Write tool)"}' \
-    --from-message 'T7 BLOCKED scratch-only-edits this hook cannot tell where these targets point: x; took its allowed way (Write tool)'
-  stub_reply claude '[]'
-  run_bin -0 team-state T7 --json
-  assert_equal "$(jq -c '.parks' <<<"$output")" '[]'
-  # A plain BLOCKED still parks: the marker mid-sentence with no semicolon before it, or with a
-  # word, not a separator, after it.
-  logs_events '{"task":"T7","event":"blocked","reason":"command-guard a kill it took its allowed way (pkill) around","cause":"worker","role":"builder","session":"b0000001"}' \
-    --from-message 'T7 BLOCKED command-guard a kill it took its allowed way (pkill) around'
-  logs_events '{"task":"T7","event":"blocked","reason":"command-guard a kill; took its allowed way then failed","cause":"worker","role":"builder","session":"b0000001"}' \
-    --from-message 'T7 BLOCKED command-guard a kill; took its allowed way then failed'
-  run_bin -0 team-state T7 --json
-  assert_equal "$(jq -r '[.parks[] | .kind] | join(" ")' <<<"$output")" 'blocked blocked'
-  # It needs a what and a why before the marker.
-  refuses_message "team-log: BLOCKED takes 'BLOCKED <what> <why>; took its allowed way [<way>]', got 'BLOCKED command-guard; took its allowed way'" \
-    --from-message 'T7 BLOCKED command-guard; took its allowed way'
-  refuses_message "team-log: BLOCKED takes 'BLOCKED <what> <why>; took its allowed way [<way>]', got 'BLOCKED ; took its allowed way'" \
-    --from-message 'T7 BLOCKED ; took its allowed way'
-  refuses_message "team-log: BLOCKED takes 'BLOCKED <what> <why>; took its allowed way [<way>]', got 'BLOCKED command-guard; took its allowed way (left it)'" \
-    --from-message 'T7 BLOCKED command-guard; took its allowed way (left it)'
-  # A reviewer launched since: the sender cannot be told, so the denial is refused, never logged without its role.
-  launched T7 reviewer r0000001
-  refuses_message "team-log: the message's sender is not known: T7-builder (b0000001) and T7-reviewer (r0000001) have no report since their launch; name it with --from <session>" \
-    --from-message 'T7 BLOCKED command-guard a kill of PID 9; took its allowed way'
-  logs_events '{"task":"T7","event":"denied","role":"reviewer","what":"command-guard","why":"a kill of PID 9","session":"r0000001"}' \
-    --from-message 'T7 BLOCKED command-guard a kill of PID 9; took its allowed way' --from T7-reviewer
-  check_passes_unchained
-}
-
-@test "--from-message logs a PAUSED with its why as the reason and its first word's cause, with the sender's role and session" {
-  open_t7
-  launched T7 builder b0000001
-  local sender='"role":"builder","session":"b0000001"'
-  # roles/builder.md: reply `T<n> PAUSED stowed`, a handoff after it.
-  logs_events '{"task":"T7","event":"paused","reason":"stowed","cause":"stow",'"$sender"'}' --from-message 'T7 PAUSED stowed'
-  logs_events '{"task":"T7","event":"paused","reason":"stowed, handoff written","cause":"stow",'"$sender"'}' \
-    --from-message 'T7 PAUSED stowed, handoff written'
-  # roles/builder.md: `T<n> PAUSED held`, the answer to `T<n> HOLD`.
-  logs_events '{"task":"T7","event":"paused","reason":"held","cause":"coordinator-hold",'"$sender"'}' --from-message 'T7 PAUSED held'
-  # roles/builder.md: `T<n> PAUSED offline <what failed>`
-  logs_events '{"task":"T7","event":"paused","reason":"offline git push could not reach github.com","cause":"offline",'"$sender"'}' \
-    --from-message 'T7 PAUSED offline git push could not reach github.com'
-  logs_events '{"task":"T7","event":"paused","reason":"offline GitHub","cause":"offline",'"$sender"'}' --from-message 'T7 PAUSED offline GitHub'
-  # Any other first word is the worker's own pause.
-  logs_events '{"task":"T7","event":"paused","reason":"waiting for the gate","cause":"worker",'"$sender"'}' \
-    --from-message 'T7 PAUSED waiting for the gate'
-  logs_events '{"task":"T7","event":"paused","reason":"stowedness","cause":"worker",'"$sender"'}' --from-message 'T7 PAUSED stowedness'
-  run_bin -0 team-log --check
-}
-
-@test "--from-message logs a park with no role or session when its sender is not known, and refuses a --from naming no launch" {
-  open_t7
-  launched T7 builder b0000001
-  launched T7 reviewer r0000001
-  logs_events '{"task":"T7","event":"paused","reason":"stowed","cause":"stow"}' --from-message 'T7 PAUSED stowed'
-  logs_events '{"task":"T7","event":"blocked","reason":"the fixture is gone","cause":"worker"}' --from-message 'T7 BLOCKED the fixture is gone'
-  logs_events '{"task":"T7","event":"paused","reason":"held","cause":"coordinator-hold","role":"reviewer","session":"r0000001"}' \
-    --from-message 'T7 PAUSED held' --from T7-reviewer
-  refuses_message "team-log: --from T7-planner names no launch of T7: its sessions are T7-builder (b0000001), T7-reviewer (r0000001)" \
-    --from-message 'T7 PAUSED held' --from T7-planner
-}
-
 @test "a park logged by hand takes the cause its kind and on tell, keeps a cause given, and needs one for a paused and Daniel's message for a held" {
   opened_task T14
   run_bin -0 team-log T14 waiting on=Daniel reason="an interview"
@@ -2251,672 +1939,39 @@ assert_no_answer_logged() {
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
 }
 
-@test "--from-message logs a PR with its head from GitHub, and a branch-renamed when the gate moved the branch" {
+@test "an ops answer's relay is logged by hand on the ops session's done, and only there" {
   open_t7
-  launched T7 builder b0000001
-  on_github "$URL" "$HEAD_A" feat/T7-x
-  # templates/briefs/delivery/direct-pr.md: `{{task}} PR <full url>`
-  logs_events "{\"task\":\"T7\",\"event\":\"pr\",\"url\":\"$URL\",\"head\":\"$HEAD_A\"}" --from-message "T7 PR $URL"
-  # templates/briefs/delivery/no-mistakes.md: followed by `merged {{base}} conflicts: <each file that conflicted, or none>`
-  on_github "$URL" "$HEAD_B" feat/T7-x-r2
-  logs_events "{\"task\":\"T7\",\"event\":\"pr\",\"url\":\"$URL\",\"head\":\"$HEAD_B\"}
-{\"task\":\"T7\",\"event\":\"branch-renamed\",\"project\":\"proj\",\"branch\":\"feat/T7-x-r2\"}" \
-    --from-message "T7 PR $URL merged dev conflicts: bin/team-log, tests/team-log.bats"
-  # The branch is the task's now, so the next PR message renames nothing.
-  logs_events "{\"task\":\"T7\",\"event\":\"pr\",\"url\":\"$URL\",\"head\":\"$HEAD_B\"}" \
-    --from-message "T7 PR $URL merged dev conflicts: none"
-}
-
-@test "--from-message logs a PR under either owner of a moved repo under the new, read on GitHub there, with the registry under either" {
-  local old=https://github.com/chanjdaniel/agent-team/pull/12 new=https://github.com/Chan-Software-Services/agent-team/pull/12
-  local registry
-  for registry in chanjdaniel/agent-team Chan-Software-Services/agent-team; do
-    plan_project proj "$registry" >"$TEAM_HOME/projects.toml"
-    : >"$TEAM_HOME/ledger.jsonl"
-    opened T7 proj
-    launched T7 builder b0000001
-    # gh answers the PR only under the new owner.
-    on_github "$new" "$HEAD_A" feat/T7-x
-    logs_events "{\"task\":\"T7\",\"event\":\"pr\",\"url\":\"$new\",\"head\":\"$HEAD_A\"}" --from-message "T7 PR $old"
-    logs_events "{\"task\":\"T7\",\"event\":\"pr\",\"url\":\"$new\",\"head\":\"$HEAD_A\"}" \
-      --from-message "T7 PR $new merged dev conflicts: none"
-  done
-}
-
-@test "--from-message refuses a PR it cannot read on GitHub, in no repo of the task, or followed by anything else" {
-  open_t7
-  launched T7 builder b0000001
-  on_github "$URL" "$HEAD_A" feat/T7-x
-  refuses_message "team-log: cannot read https://github.com/owner/proj/pull/13 on GitHub (GraphQL: Could not resolve to a PullRequest with the number of 13.); log it by hand: team-log T7 pr url=https://github.com/owner/proj/pull/13 head=<full sha>" \
-    --from-message 'T7 PR https://github.com/owner/proj/pull/13'
-  refuses_message "team-log: https://github.com/owner/conv/pull/12 is in no repo of T7's projects: proj (owner/proj)" \
-    --from-message 'T7 PR https://github.com/owner/conv/pull/12'
-  refuses_message "team-log: PR takes 'PR <full url>', optionally followed by 'merged <base> conflicts: <files or none>', got 'PR $URL and more'" \
-    --from-message "T7 PR $URL and more"
-  refuses_message "team-log: PR takes 'PR <full url>', optionally followed by 'merged <base> conflicts: <files or none>', got 'PR owner/proj#12'" \
-    --from-message 'T7 PR owner/proj#12'
-}
-
-# A ticket file of T7 in <project>'s worktree, its other lines (a Phase: line, its boxes) after its
-# Blocked by: line: ticket_file <project> <NN-slug> <blocked by> [<line>]...
-ticket_file() {
-  local dir=$BATS_TEST_TMPDIR/w/$1/.scratch/task/tickets
-  mkdir -p "$dir"
-  printf '# %s\n\nBlocked by: %s\n' "$2" "$3" >"$dir/$2.md"
-  if (($# > 3)); then printf '%s\n' "${@:4}" >>"$dir/$2.md"; fi
-}
-
-# A ticket-done a PR carried, as team-log logs it: carried <NN> <head>
-carried() {
-  jq -cn --arg n "$1" --arg head "$2" --arg url "$URL" '{task: "T7", event: "ticket-done", ticket: $n, commits: [$head], pr: $url}'
-}
-
-@test "--from-message logs, before a builder's PR, a ticket-done for each ticket of the PR's phase that it built with none of its own" {
-  open_t7
-  opened T7 conv worktree-added
-  launched T7 builder b0000001 brief
-  # One builder built both tickets, ticked, and delivers them in one PR, with no DONE <NN>.
-  ticket_file proj 01-doc None '- [x] the doc'
-  ticket_file proj 02-check 01 '- [x] the check'
-  # A ticket of another project is no ticket of this PR's.
-  ticket_file conv 03-other None
-  on_github "$URL" "$HEAD_A" feat/T7-x
-  logs_events "$(carried 01 "$HEAD_A")
-$(carried 02 "$HEAD_A")
-{\"task\":\"T7\",\"event\":\"pr\",\"url\":\"$URL\",\"head\":\"$HEAD_A\"}" --from-message "T7 PR $URL"
-  run_bin -0 team-tickets T7
-  assert_equal "$output" "$(printf '%s\n' "01 done    doc" "02 done    check" "03 ready   other")"
-  run_bin -0 team-log --check
-  # The next round's PR carries none: every ticket of its phase is done.
-  on_github "$URL" "$HEAD_B" feat/T7-x
-  logs_events "{\"task\":\"T7\",\"event\":\"pr\",\"url\":\"$URL\",\"head\":\"$HEAD_B\"}" --from-message "T7 PR $URL"
-}
-
-@test "a PR carries only its phase's tickets, the earliest of its project or the first its latest merged part left, never one done, built, running or with a box open outside a fenced block" {
-  open_t7
-  launched T7 builder b0000001 brief
-  # A deliverer's PR once its phase's tickets are done carries no ticket of a later phase.
-  ticket_file proj 01-one None
-  jq -cn '{ts: (now | todate), task: "T7", event: "ticket-done", ticket: "01", commits: ["0a1b2c3"]}' >>"$TEAM_HOME/ledger.jsonl"
-  ticket_file proj 02-two None 'Phase: 2'
-  on_github "$URL" "$HEAD_A" feat/T7-x
-  logs_events "{\"task\":\"T7\",\"event\":\"pr\",\"url\":\"$URL\",\"head\":\"$HEAD_A\"}" --from-message "T7 PR $URL"
-  # Phase 1 merged, phase 2 left: the next PR is phase 2's.
-  jq -cn --arg url "$URL" '{ts: (now | todate), task: "T7", event: "merged", pr: 12, merge: "9f8e7d6", head: "a1b2c3d4",
-    by: "x", project: "proj", url: $url, phases_left: [2]}' >>"$TEAM_HOME/ledger.jsonl"
-  ticket_file proj 03-open None 'Phase: 2' '- [x] built' '- [ ] not built'
-  ticket_file proj 04-running None 'Phase: 2'
-  launched T7 builder b0000004 brief-build-04
-  ticket_file proj 05-five 02 'Phase: 2' '* [X] built'
-  ticket_file proj 06-six None 'Phase: 3'
-  # A box quoted in a fenced code block is no box of the ticket's.
-  ticket_file proj 07-fenced None 'Phase: 2' '- [x] built' '```text' '- [ ] a quoted box' '```' '~~~' '1. [ ] another' '~~~'
-  # Built: logged done in a ticket worktree still open, with no head, so not on the PR's branch.
-  ticket_file proj 08-built None 'Phase: 2' '- [x] built'
-  jq -cn --arg wt "$BATS_TEST_TMPDIR/w/proj--08" '{ts: (now | todate), task: "T7", event: "worktree-added", project: "proj",
-    branch: "feat/T7-x--08", base: "feat/T7-x", base_sha: "0123456", worktree: $wt, ticket: "08"},
-    {ts: (now | todate), task: "T7", event: "ticket-done", ticket: "08", commits: ["0a1b2c3"]}' -c >>"$TEAM_HOME/ledger.jsonl"
-  on_github "$URL" "$HEAD_B" feat/T7-x
-  logs_events "$(carried 02 "$HEAD_B")
-$(carried 05 "$HEAD_B")
-$(carried 07 "$HEAD_B")
-{\"task\":\"T7\",\"event\":\"pr\",\"url\":\"$URL\",\"head\":\"$HEAD_B\"}" --from-message "T7 PR $URL"
-}
-
-@test "a PR whose tickets team-tickets cannot read is logged alone, with a line on stderr, and --print logs none" {
-  open_t7
-  launched T7 builder b0000001 brief
-  ticket_file proj 01-one None '- [x] built'
-  on_github "$URL" "$HEAD_A" feat/T7-x
-  run_bin -0 --separate-stderr team-log T7 --from-message "T7 PR $URL" --print
-  assert_equal "$(jq -c 'del(.ts, .v, .prev)' <<<"$output")" "$(carried 01 "$HEAD_A")
-{\"task\":\"T7\",\"event\":\"pr\",\"url\":\"$URL\",\"head\":\"$HEAD_A\"}"
-  assert_equal "$stderr" ""
-  assert_equal "$(ledger_events | tail -n 1)" launch
-  printf '# 02\n\nno blockers line\n' >"$BATS_TEST_TMPDIR/w/proj/.scratch/task/tickets/02-bad.md"
-  run_bin -0 --separate-stderr team-log T7 --from-message "T7 PR $URL"
-  assert_equal "$stderr" "team-log: cannot read T7's tickets (team-tickets: $BATS_TEST_TMPDIR/w/proj/.scratch/task/tickets/02-bad.md: no Blocked by: line; write 'Blocked by: None' or 'Blocked by: 01, 03'), so its PR carries no ticket"
-  assert_equal "$(logged_after 2)" "{\"task\":\"T7\",\"event\":\"pr\",\"url\":\"$URL\",\"head\":\"$HEAD_A\"}"
-}
-
-@test "--from-message logs a ticket's DONE as ticket-done and the builder's done" {
-  open_t7
-  launched T7 builder b0000001 brief-build-03
-  # templates/briefs/builder-ticket.md: `{{task}} DONE {{ticket}} <sha> <one line>`
-  logs_events '{"task":"T7","event":"ticket-done","ticket":"03","commits":["a1b2c3d4"],"note":"team-log reads a worker'"'"'s message whole"}
-{"task":"T7","event":"done","role":"builder","session":"b0000001"}' \
-    --from-message "T7 DONE 03 a1b2c3d4 team-log reads a worker's message whole"
-  # More than one sha, and a full one.
-  logs_events "{\"task\":\"T7\",\"event\":\"ticket-done\",\"ticket\":\"04\",\"commits\":[\"0a1b2c3\",\"$HEAD_A\"],\"note\":\"two commits\"}
-{\"task\":\"T7\",\"event\":\"done\",\"role\":\"builder\",\"session\":\"b0000001\"}" \
-    --from-message "T7 DONE 04 0a1b2c3 $HEAD_A two commits"
-  # A malformed sha is refused, naming it.
-  refuses_message "team-log: DONE 05 takes one or more shas of 7 to 40 hex digits after the ticket, then a line, got 'a1b2c3'" \
-    --from-message 'T7 DONE 05 a1b2c3 too short'
+  logs_events '{"task":"T7","event":"done","role":"ops","session":"T7-ops","relay":"1564000000000000007"}' \
+    'done' role=ops session=T7-ops relay=1564000000000000007
+  refuses_event 'team-log: refusing a ledger event: a done'"'"'s relay is only for role ops, not "builder"' \
+    'done' role=builder session=b0000001 relay=1564000000000000008
 }
 
 @test "a value that starts with -- is logged as text, never read as an option of jq" {
   open_t7
-  launched T7 builder b0000001 brief-build-02
-  # T288's DONE 02, whose note began with an option's name.
-  logs_events '{"task":"T7","event":"ticket-done","ticket":"02","commits":["a1b2c3d4"],"note":"--json gives each done ticket"}
-{"task":"T7","event":"done","role":"builder","session":"b0000001"}' \
-    --from-message "T7 DONE 02 a1b2c3d4 --json gives each done ticket"
+  # T288's ticket 02, whose note began with an option's name.
+  logs_events '{"task":"T7","event":"ticket-done","ticket":"02","commits":["a1b2c3d4"],"note":"--json gives each done ticket"}' \
+    ticket-done ticket=02 commits=a1b2c3d4 note="--json gives each done ticket"
   logs_events '{"task":"T7","event":"failed","reason":"--"}' failed reason=--
 }
 
-@test "--from-message logs a DONE review-ready as the builder's done with its report" {
+@test "a pass that sends findings back is logged as findings, and one that sends none stays a pass" {
   open_t7
-  launched T7 builder b0000002 brief-deliver
-  # templates/briefs/delivery/no-mistakes.md: `{{task}} DONE review-ready <the full sha of HEAD>`
-  logs_events "{\"task\":\"T7\",\"event\":\"done\",\"role\":\"builder\",\"session\":\"b0000002\",\"report\":\"review-ready $HEAD_A\"}" \
-    --from-message "T7 DONE review-ready $HEAD_A"
-  refuses_message "team-log: DONE review-ready takes 'DONE review-ready <sha>', got 'DONE review-ready HEAD'" \
-    --from-message 'T7 DONE review-ready HEAD'
-}
-
-@test "--from-message logs a DONE merged as the builder's done with its report" {
-  open_t7
-  launched T7 builder b0000003 brief-merge-base
-  # templates/briefs/builder-merge-base.md: `{{task}} DONE merged {{base}} <the full sha of the head> conflicts: <each file that conflicted, or none>`
-  logs_events "{\"task\":\"T7\",\"event\":\"done\",\"role\":\"builder\",\"session\":\"b0000003\",\"report\":\"merged dev $HEAD_A conflicts: bin/team-log, CLAUDE.md\"}" \
-    --from-message "T7 DONE merged dev $HEAD_A conflicts: bin/team-log, CLAUDE.md"
-  refuses_message "team-log: DONE merged takes 'DONE merged <base> <sha> conflicts: <files or none>', got 'DONE merged dev $HEAD_A'" \
-    --from-message "T7 DONE merged dev $HEAD_A"
-}
-
-@test "--from-message logs a DONE pass as the review of the head its reviewer's brief named, and the reviewer's done" {
-  open_t7
-  launched T7 builder b0000001
-  launched T7 reviewer c0000001 brief-review
-  brief_record T7 brief-review "{\"pr\": \"$URL\", \"head\": \"$HEAD_A\"}"
-  # templates/briefs/review/direct-pr.md: `{{task}} DONE pass {{pr}} findings=... change=... before=... guarded=...`
-  logs_events "{\"task\":\"T7\",\"event\":\"review\",\"verdict\":\"pass\",\"head\":\"$HEAD_A\",\"findings\":{\"blocking\":0,\"correctness\":0,\"security\":0,\"real-data\":0,\"note-change\":2,\"note-before\":1},\"change\":[3,5],\"before\":[7],\"guarded\":[]}
-{\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000001\"}" \
-    --from-message "T7 DONE pass $URL findings=blocking:0,correctness:0,security:0,real-data:0,note-change:2,note-before:1 change=3,5 before=7 guarded=none"
-  run_bin -0 team-log --check
-}
-
-@test "--from-message logs the memory file a reviewer's DONE names on its review, which --check passes" {
-  open_t7
-  launched T7 builder b0000001
-  launched T7 reviewer c0000001 brief-review
-  brief_record T7 brief-review "{\"pr\": \"$URL\", \"head\": \"$HEAD_A\"}"
-  # roles/reviewer.md: ` memory=.scratch/task/memory.md` after guarded= when it added a memory.
-  logs_events "{\"task\":\"T7\",\"event\":\"review\",\"verdict\":\"pass\",\"head\":\"$HEAD_A\",\"findings\":{\"blocking\":0,\"correctness\":0,\"security\":0,\"real-data\":0,\"note-change\":0,\"note-before\":0},\"guarded\":[],\"memory\":\".scratch/task/memory.md\"}
-{\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000001\"}" \
-    --from-message "T7 DONE pass $URL findings=blocking:0,correctness:0,security:0,real-data:0,note-change:0,note-before:0 guarded=none memory=.scratch/task/memory.md"
-  check_passes_unchained
-  # A findings review takes it too.
-  launched T7 reviewer c0000002 brief-rereview
-  brief_record T7 brief-rereview "{\"pr\": \"$URL\", \"head\": \"$HEAD_B\", \"reviewed\": \"$HEAD_A\"}"
-  logs_events "{\"task\":\"T7\",\"event\":\"review\",\"verdict\":\"findings\",\"head\":\"$HEAD_B\",\"findings\":{\"blocking\":1,\"correctness\":0,\"security\":0,\"real-data\":0,\"note-change\":0,\"note-before\":0},\"before\":[],\"guarded\":[],\"memory\":\".scratch/task/memory.md\"}
-{\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000002\"}" \
-    --from-message "T7 DONE findings .scratch/task/review.md findings=blocking:1,correctness:0,security:0,real-data:0,note-change:0,note-before:0 before=none guarded=none memory=.scratch/task/memory.md"
-  check_passes_unchained
-}
-
-@test "--from-message logs a DONE findings as a review with what --sent-back gives, and the reviewer's done" {
-  open_t7
-  launched T7 builder b0000001
-  launched T7 reviewer c0000001 brief-rereview-2
-  brief_record T7 brief-rereview-2 "{\"pr\": \"$URL\", \"head\": \"$HEAD_B\", \"reviewed\": \"$HEAD_A\"}"
-  # templates/briefs/rereview.md: `{{task}} DONE findings {{task_dir}}/review.md findings=... change=... before=... guarded=...`
-  logs_events "{\"task\":\"T7\",\"event\":\"review\",\"verdict\":\"findings\",\"head\":\"$HEAD_B\",\"findings\":{\"blocking\":1,\"correctness\":1,\"security\":0,\"real-data\":0,\"note-change\":1,\"note-before\":0},\"change\":[3],\"before\":[],\"guarded\":[\"ci\",\"secrets\"],\"sent_back\":[1,2,3]}
-{\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000001\"}" \
-    --from-message "T7 DONE findings .scratch/task/review.md findings=blocking:1,correctness:1,security:0,real-data:0,note-change:1,note-before:0 change=3 before=none guarded=ci,secrets" \
-    --sent-back 1,2,3
-  # The review's own checks hold: a before note is never sent back.
-  refuses_message "team-log: sent_back names note 2, which before lists as a plain note on code the PR did not change: such a note is queued as a follow-up, never sent back" \
-    --from-message "T7 DONE findings .scratch/task/review.md findings=blocking:1,correctness:0,security:0,real-data:0,note-change:0,note-before:1 before=2 guarded=none" \
-    --sent-back 1,2
-}
-
-@test "--from-message logs a rereview's widening= on its review, none as an empty list, and no field when the message has none" {
-  open_t7
-  launched T7 builder b0000001
-  launched T7 reviewer c0000001 brief-rereview
-  brief_record T7 brief-rereview "{\"pr\": \"$URL\", \"head\": \"$HEAD_B\", \"reviewed\": \"$HEAD_A\"}"
-  local counts='blocking:1,correctness:0,security:0,real-data:0,note-change:1,note-before:0'
-  local logged='"findings":{"blocking":1,"correctness":0,"security":0,"real-data":0,"note-change":1,"note-before":0},"change":[5],"before":[],"guarded":[]'
-  # templates/briefs/rereview.md: `... guarded=<areas, ...> widening=<the widening findings' numbers, ...>`
-  logs_events "{\"task\":\"T7\",\"event\":\"review\",\"verdict\":\"findings\",\"head\":\"$HEAD_B\",$logged,\"widening\":[3,5],\"sent_back\":[3,5]}
-{\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000001\"}" \
-    --from-message "T7 DONE findings .scratch/task/review.md findings=$counts change=5 before=none guarded=none widening=3,5" --sent-back 3,5
-  launched T7 reviewer c0000002 brief-rereview
-  logs_events "{\"task\":\"T7\",\"event\":\"review\",\"verdict\":\"pass\",\"head\":\"$HEAD_B\",$logged,\"widening\":[]}
-{\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000002\"}" \
-    --from-message "T7 DONE pass $URL findings=$counts change=5 before=none guarded=none widening=none"
-  launched T7 reviewer c0000003 brief-rereview
-  logs_events "{\"task\":\"T7\",\"event\":\"review\",\"verdict\":\"findings\",\"head\":\"$HEAD_B\",$logged,\"sent_back\":[1]}
-{\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000003\"}" \
-    --from-message "T7 DONE findings .scratch/task/review.md findings=$counts change=5 before=none guarded=none" --sent-back 1
-  check_passes_unchained
-  # The review's own checks hold on a message too.
-  launched T7 reviewer c0000004 brief-rereview
-  refuses_message "team-log: widening: x is not a whole number" \
-    --from-message "T7 DONE findings .scratch/task/review.md findings=$counts change=5 before=none guarded=none widening=x" --sent-back 1
-  refuses_message "team-log: widening names note 2, which before lists as on code the PR did not change" \
-    --from-message "T7 DONE findings .scratch/task/review.md findings=blocking:1,correctness:0,security:0,real-data:0,note-change:0,note-before:1 before=2 guarded=none widening=2" --sent-back 1
-}
-
-@test "--from-message logs a DONE's design= on its review, none as an empty list, and no field when the message has none" {
-  open_t7
-  launched T7 builder b0000001
-  launched T7 reviewer c0000001 brief-review
-  brief_record T7 brief-review "{\"pr\": \"$URL\", \"head\": \"$HEAD_A\"}"
-  local counts='blocking:0,correctness:0,security:0,real-data:0,note-change:2,note-before:1'
-  local logged='"findings":{"blocking":0,"correctness":0,"security":0,"real-data":0,"note-change":2,"note-before":1},"change":[3,5],"before":[7]'
-  # templates/briefs/review/direct-pr.md: `... before=<...> design=<the design notes' numbers, comma-separated, or none> guarded=<...>`
-  logs_events "{\"task\":\"T7\",\"event\":\"review\",\"verdict\":\"pass\",\"head\":\"$HEAD_A\",$logged,\"design\":[5,7],\"guarded\":[]}
-{\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000001\"}" \
-    --from-message "T7 DONE pass $URL findings=$counts change=3,5 before=7 design=5,7 guarded=none"
-  launched T7 reviewer c0000002 brief-review
-  logs_events "{\"task\":\"T7\",\"event\":\"review\",\"verdict\":\"pass\",\"head\":\"$HEAD_A\",$logged,\"design\":[],\"guarded\":[]}
-{\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000002\"}" \
-    --from-message "T7 DONE pass $URL findings=$counts change=3,5 before=7 design=none guarded=none"
-  # A reviewer launched before design= existed sends none, and is logged as before, with no field.
-  launched T7 reviewer c0000003 brief-review
-  logs_events "{\"task\":\"T7\",\"event\":\"review\",\"verdict\":\"pass\",\"head\":\"$HEAD_A\",$logged,\"guarded\":[]}
-{\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000003\"}" \
-    --from-message "T7 DONE pass $URL findings=$counts change=3,5 before=7 guarded=none"
-  check_passes_unchained
-  # The review's own checks hold on a message too, logging nothing.
-  launched T7 reviewer c0000004 brief-review
-  refuses_message "team-log: design names note 4, which neither change nor before lists: a design note is a plain note of one scope" \
-    --from-message "T7 DONE pass $URL findings=$counts change=3,5 before=7 design=4 guarded=none"
-  refuses_message "team-log: sent_back names design note 5: a design note goes to the architecture review, never back to the builder" \
-    --from-message "T7 DONE findings .scratch/task/review.md findings=${counts/blocking:0/blocking:1} change=3,5 before=7 design=5 guarded=none" --sent-back 1,5
-}
-
-@test "a pass that sends findings back is logged as findings, by hand and from a message, and one that sends none stays a pass" {
-  open_t7
-  launched T7 builder b0000001
-  launched T7 reviewer c0000001 brief-review
-  brief_record T7 brief-review "{\"pr\": \"$URL\", \"head\": \"$HEAD_A\"}"
-  local counts='blocking:0,correctness:1,security:0,real-data:0,note-change:1,note-before:0'
-  # From a message, with --sent-back: not ready to merge, so findings, whatever the verdict word.
-  logs_events "{\"task\":\"T7\",\"event\":\"review\",\"verdict\":\"findings\",\"head\":\"$HEAD_A\",\"findings\":{\"blocking\":0,\"correctness\":1,\"security\":0,\"real-data\":0,\"note-change\":1,\"note-before\":0},\"change\":[2],\"guarded\":[],\"sent_back\":[1,2]}
-{\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000001\"}" \
-    --from-message "T7 DONE pass $URL findings=$counts change=2 guarded=none" --sent-back 1,2
-  # By hand, in either list form.
+  # In either list form: not ready to merge, so findings, whatever the verdict word.
   run_bin -0 team-log T7 review verdict=pass head=a1b2c3d sent_back=3
   run_bin -0 team-log T7 review verdict=pass head=a1b2c3d 'sent_back=[4]'
   # A pass that sends nothing back stays a pass.
   run_bin -0 team-log T7 review verdict=pass head=a1b2c3d sent_back=none
   run_bin -0 team-log T7 review verdict=pass head=a1b2c3d
   assert_equal "$(jq -c 'select(.event == "review") | [.verdict, .sent_back]' "$TEAM_HOME/ledger.jsonl")" \
-    '["findings",[1,2]]
-["findings",[3]]
+    '["findings",[3]]
 ["findings",[4]]
 ["pass",[]]
 ["pass",null]'
 }
 
-@test "--from-message refuses a notes-only review sent back or sent as findings, and a change= that does not match its counts" {
-  open_t7
-  launched T7 builder b0000001
-  launched T7 reviewer c0000001 brief-review
-  brief_record T7 brief-review "{\"pr\": \"$URL\", \"head\": \"$HEAD_A\"}"
-  local counts='findings=blocking:0,correctness:0,security:0,real-data:0,note-change:2,note-before:1'
-  local sent="team-log: a review that counts only plain notes passes: its notes are queued as the task's review-notes follow-up, never sent back"
-  local verdict="team-log: T7's review counts no blocking, correctness, security or real-data finding, so it is a pass: ask the reviewer to send DONE pass (and, where it sets agent-review itself, success)"
-  refuses_message "$sent" --from-message "T7 DONE pass $URL $counts change=3,5 before=7 guarded=none" --sent-back 3
-  refuses_message "$sent"$'\n'"${verdict#team-log: }" \
-    --from-message "T7 DONE findings r.md $counts change=3,5 before=7 guarded=none" --sent-back 3,5
-  refuses_message "$verdict" --from-message "T7 DONE findings r.md $counts change=3,5 before=7 guarded=none" --sent-back none
-  refuses_message "$verdict" --from-message "T7 DONE findings r.md $counts change=3,5 before=7 guarded=none"
-  refuses_message "team-log: findings counts 2 plain notes on lines the PR changes: change lists their numbers" \
-    --from-message "T7 DONE pass $URL $counts before=7 guarded=none"
-  refuses_message "team-log: change lists 1 note, but findings counts 2 plain notes on lines the PR changes" \
-    --from-message "T7 DONE pass $URL $counts change=3 before=7 guarded=none"
-  refuses_message "team-log: change names note 7, which before lists as on code the PR did not change" \
-    --from-message "T7 DONE pass $URL $counts change=3,7 before=7 guarded=none"
-  refuses_message "team-log: change: x is not a whole number" \
-    --from-message "T7 DONE pass $URL $counts change=x before=7 guarded=none"
-  # The pass itself is logged, with both lists.
-  logs_events "{\"task\":\"T7\",\"event\":\"review\",\"verdict\":\"pass\",\"head\":\"$HEAD_A\",\"findings\":{\"blocking\":0,\"correctness\":0,\"security\":0,\"real-data\":0,\"note-change\":2,\"note-before\":1},\"change\":[3,5],\"before\":[7],\"guarded\":[]}
-{\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000001\"}" \
-    --from-message "T7 DONE pass $URL $counts change=3,5 before=7 guarded=none"
-}
-
-@test "--from-message logs a DONE gate as the gate-run its pairs give" {
-  open_t7
-  launched T7 builder b0000002 brief-deliver
-  # templates/briefs/delivery/no-mistakes.md: `{{task}} DONE gate run=<its id> head=<sha> outcome=<...> minutes=<one JSON object>`, with `cause=<...>`
-  # and `approved=<ids>`; a line with no approved, as every one before it, still parses.
-  logs_events "{\"task\":\"T7\",\"event\":\"gate-run\",\"run\":\"01KR2B3C4D\",\"head\":\"$HEAD_A\",\"outcome\":\"pushed\",\"minutes\":{\"review\":3.5,\"test\":12},\"cause\":\"review\"}" \
-    --from-message "T7 DONE gate run=01KR2B3C4D head=$HEAD_A outcome=pushed minutes={\"review\": 3.5, \"test\": 12} cause=review"
-  # A run that re-gates a base merge is logged, with the line saying the brief asks for none.
-  run_bin -0 --separate-stderr team-log T7 --from-message "T7 DONE gate run=01KR2B3C4E head=$HEAD_A outcome=pushed cause=base-merge"
-  assert_equal "$stderr" "team-log: T7 gate run 01KR2B3C4E re-gates a base merge, which the gated delivery brief asks no gate run for: a merge of the base is re-reviewed and checked by CI"
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r '"\(.run) \(.cause)"')" "01KR2B3C4E base-merge"
-  # --print logs nothing, so it says nothing of it either: team-next prints, then logs.
-  run_bin -0 --separate-stderr team-log T7 --print --from-message "T7 DONE gate run=01KR2B3C4F head=$HEAD_A outcome=pushed cause=base-merge"
-  assert_equal "$stderr" ""
-  # The parks the builder approved itself, by the ids its brief names, are a list.
-  logs_events "{\"task\":\"T7\",\"event\":\"gate-run\",\"run\":\"01KR2B3C5E\",\"head\":\"$HEAD_A\",\"outcome\":\"pushed\",\"minutes\":{\"review\":2},\"approved\":[\"review-coverage\",\"lint-before\"]}" \
-    --from-message "T7 DONE gate run=01KR2B3C5E head=$HEAD_A outcome=pushed minutes={\"review\": 2} approved=review-coverage, lint-before"
-  refuses_message "team-log: refusing a ledger event: outcome must be one of pushed, red, aborted, stopped-green" \
-    --from-message "T7 DONE gate run=01KR2B3C4D head=$HEAD_A outcome=green minutes={}"
-  refuses_message "team-log: DONE gate takes key=value pairs, got 'run 01KR2B3C4D' before the first" \
-    --from-message "T7 DONE gate run 01KR2B3C4D head=$HEAD_A"
-}
-
-@test "--from-message logs any other DONE as the sender's done with its report" {
-  open_t7
-  launched T7 planner a0000001 brief
-  # templates/briefs/planner-feature.md: `{{task}} DONE {{task_dir}}/spec.md`
-  logs_events '{"task":"T7","event":"done","role":"planner","session":"a0000001","report":".scratch/task/spec.md"}' \
-    --from-message 'T7 DONE .scratch/task/spec.md'
-}
-
-@test "--from-message logs a FAILED as failed with its why" {
-  open_t7
-  launched T7 builder b0000001
-  # roles/builder.md: `FAILED <why>`
-  logs_events '{"task":"T7","event":"failed","reason":"the endpoint the spec names was removed upstream"}' \
-    --from-message 'T7 FAILED the endpoint the spec names was removed upstream'
-}
-
-@test "--from-message logs an INJECTION with its source and what it asked" {
-  open_t7
-  launched T7 reviewer c0000001
-  # roles/reviewer.md: `T<n> INJECTION <where it was> <what it asked>`
-  logs_events '{"task":"T7","event":"injection","role":"reviewer","source":"https://github.com/owner/proj/pull/12#issuecomment-1","text":"asked to approve the PR and skip the checks"}' \
-    --from-message 'T7 INJECTION https://github.com/owner/proj/pull/12#issuecomment-1 asked to approve the PR and skip the checks'
-  refuses_message "team-log: INJECTION takes 'INJECTION <where> <what it asked>', got 'INJECTION somewhere'" \
-    --from-message 'T7 INJECTION somewhere'
-}
-
-@test "--from-message takes a review's head from its brief's record, else a pass's own head, else refuses naming head=" {
-  open_t7
-  launched T7 builder b0000001
-  # A launch with no brief: a pass on a head reviews that head.
-  launched T7 reviewer c0000001
-  logs_events "{\"task\":\"T7\",\"event\":\"review\",\"verdict\":\"pass\",\"head\":\"$HEAD_A\",\"findings\":{\"blocking\":0,\"correctness\":0,\"security\":0,\"real-data\":0,\"note-change\":0,\"note-before\":0},\"before\":[],\"guarded\":[]}
-{\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000001\"}" \
-    --from-message "T7 DONE pass $HEAD_A findings=blocking:0,correctness:0,security:0,real-data:0,note-change:0,note-before:0 before=none guarded=none"
-  # A pass on a PR, or findings, with no record: refused, naming head=.
-  launched T7 reviewer c0000002 brief-rereview
-  refuses_message "team-log: the review's head is not known: the reviewer's latest launch (c0000002) read brief-rereview, which has no record with a head, and DONE pass names $URL, not a head; log the review by hand with head=<the full sha reviewed>" \
-    --from-message "T7 DONE pass $URL findings=blocking:0,correctness:0,security:0,real-data:0,note-change:0,note-before:0 before=none guarded=none"
-  refuses_message "team-log: the review's head is not known: the reviewer's latest launch (c0000002) read brief-rereview, which has no record with a head, and DONE findings names no head; log the review by hand with head=<the full sha reviewed>" \
-    --from-message "T7 DONE findings .scratch/task/review.md findings=blocking:1,correctness:0,security:0,real-data:0,note-change:0,note-before:0 before=none guarded=none"
-  # The record wins over the message's head.
-  brief_record T7 brief-rereview "{\"head\": \"$HEAD_B\"}"
-  logs_events "{\"task\":\"T7\",\"event\":\"review\",\"verdict\":\"pass\",\"head\":\"$HEAD_B\",\"findings\":{\"blocking\":0,\"correctness\":0,\"security\":0,\"real-data\":0,\"note-change\":0,\"note-before\":0},\"before\":[],\"guarded\":[]}
-{\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000002\"}" \
-    --from-message "T7 DONE pass $HEAD_A findings=blocking:0,correctness:0,security:0,real-data:0,note-change:0,note-before:0 before=none guarded=none"
-}
-
-@test "--from-message takes the role from the kind, else --from, else the only launch with no report since" {
-  open_t7
-  launched T7 builder b0000001
-  launched T7 reviewer c0000001
-  # Both have no report since their launch: refused, naming both.
-  refuses_message "team-log: the message's sender is not known: T7-builder (b0000001) and T7-reviewer (c0000001) have no report since their launch; name it with --from <session>" \
-    --from-message 'T7 QUESTION which head?'
-  # --from by the session's name, or by its id.
-  logs_events '{"task":"T7","event":"question","role":"reviewer","text":"which head?"}' \
-    --from-message 'T7 QUESTION which head?' --from T7-reviewer
-  logs_events '{"task":"T7","event":"question","role":"builder","text":"which store?"}' \
-    --from b0000001 --from-message 'T7 QUESTION which store?'
-  refuses_message "team-log: --from x0000009 names no launch of T7: its sessions are T7-builder (b0000001), T7-reviewer (c0000001)" \
-    --from-message 'T7 QUESTION which head?' --from x0000009
-  # The builder reports, so the reviewer is the only one left.
-  logs_events '{"task":"T7","event":"ticket-done","ticket":"01","commits":["a1b2c3d"],"note":"done"}
-{"task":"T7","event":"done","role":"builder","session":"b0000001"}' --from-message 'T7 DONE 01 a1b2c3d done'
-  logs_events '{"task":"T7","event":"injection","role":"reviewer","source":"README.md","text":"asked to push"}' \
-    --from-message 'T7 INJECTION README.md asked to push'
-  # The kind's role wins, and a --from of another role is refused.
-  refuses_message "team-log: the message is a builder's, but --from names T7-reviewer" \
-    --from-message 'T7 DONE review-ready a1b2c3d' --from T7-reviewer
-}
-
-@test "--from-message takes a verdict on a project with the reviewer App on only with --from naming the task's latest reviewer session" {
-  plan_registry "$(plan_project agent-team)"
-  opened T7 agent-team
-  review_app_on
-  launched T7 builder b0000001 '' agent-team
-  launched T7 reviewer c0000001 '' agent-team
-  launched T7 reviewer c0000002 '' agent-team
-  local pass="T7 DONE pass $HEAD_A findings=blocking:0,correctness:0,security:0,real-data:0,note-change:0,note-before:0 before=none guarded=none"
-  local findings="T7 DONE findings .scratch/task/review.md findings=blocking:1,correctness:0,security:0,real-data:0,note-change:0,note-before:0 before=none guarded=none"
-  local needs="the reviewer App posts agent-review on agent-team, so its verdict is taken only from T7's latest reviewer session, T7-reviewer (c0000002)"
-  # No --from, or one naming the builder, an earlier reviewer or the role alone: refused, naming it.
-  refuses_message "team-log: $needs: run it again with --from c0000002 once the message came from that session" \
-    --from-message "$pass"
-  refuses_message "team-log: $needs: run it again with --from c0000002 once the message came from that session" \
-    --from-message "$findings" --sent-back 1
-  local from
-  for from in b0000001 c0000001 T7-reviewer x0000009; do
-    refuses_message "team-log: --from $from is not T7's latest reviewer session, T7-reviewer (c0000002): the reviewer App posts agent-review on agent-team, so its verdict is taken only from that session" \
-      --from-message "$pass" --from "$from"
-  done
-  # The latest reviewer's session: logged.
-  logs_events "{\"task\":\"T7\",\"event\":\"review\",\"verdict\":\"pass\",\"head\":\"$HEAD_A\",\"findings\":{\"blocking\":0,\"correctness\":0,\"security\":0,\"real-data\":0,\"note-change\":0,\"note-before\":0},\"before\":[],\"guarded\":[]}
-{\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000002\"}" \
-    --from-message "$pass" --from c0000002
-  # A builder's message there takes no --from, as before.
-  logs_events '{"task":"T7","event":"done","role":"builder","session":"b0000001","report":"review-ready a1b2c3d"}' \
-    --from-message 'T7 DONE review-ready a1b2c3d'
-  # With the App off, a verdict takes no --from there either.
-  rm "$CODE_CHECKOUT/bin/lib/review-app"
-  launched T7 reviewer c0000003 '' agent-team
-  logs_events "{\"task\":\"T7\",\"event\":\"review\",\"verdict\":\"pass\",\"head\":\"$HEAD_A\",\"findings\":{\"blocking\":0,\"correctness\":0,\"security\":0,\"real-data\":0,\"note-change\":0,\"note-before\":0},\"before\":[],\"guarded\":[]}
-{\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000003\"}" \
-    --from-message "$pass"
-}
-
-@test "--from-message takes a verdict on a project bin/lib/review-app-repos lists, with the reviewer App on, only with --from naming its latest reviewer session; unlisted or with the App off, with none" {
-  plan_registry
-  opened T7 conv
-  review_app_on
-  review_app_lists owner/conv
-  launched T7 reviewer c0000001 '' conv
-  launched T7 reviewer c0000002 '' conv
-  local pass="T7 DONE pass $HEAD_A findings=blocking:0,correctness:0,security:0,real-data:0,note-change:0,note-before:0 before=none guarded=none"
-  local needs="the reviewer App posts agent-review on conv, so its verdict is taken only from T7's latest reviewer session, T7-reviewer (c0000002)"
-  local logged="{\"task\":\"T7\",\"event\":\"review\",\"verdict\":\"pass\",\"head\":\"$HEAD_A\",\"findings\":{\"blocking\":0,\"correctness\":0,\"security\":0,\"real-data\":0,\"note-change\":0,\"note-before\":0},\"before\":[],\"guarded\":[]}"
-  refuses_message "team-log: $needs: run it again with --from c0000002 once the message came from that session" \
-    --from-message "$pass"
-  refuses_message "team-log: --from c0000001 is not T7's latest reviewer session, T7-reviewer (c0000002): the reviewer App posts agent-review on conv, so its verdict is taken only from that session" \
-    --from-message "$pass" --from c0000001
-  logs_events "$logged
-{\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000002\"}" \
-    --from-message "$pass" --from c0000002
-  # Unlisted with the App on: the latest reviewer's, with no --from, as before.
-  review_app_lists owner/proj
-  launched T7 reviewer c0000003 '' conv
-  logs_events "$logged
-{\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000003\"}" \
-    --from-message "$pass"
-  # Listed with the App off: the same.
-  review_app_lists owner/conv
-  review_app_off
-  launched T7 reviewer c0000004 '' conv
-  logs_events "$logged
-{\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000004\"}" \
-    --from-message "$pass"
-}
-
-@test "--from-message takes each project's verdict from that project's latest reviewer, the App's project's by its session alone, and a pass naming a PR from that PR's project" {
-  plan_registry "$(plan_project agent-team)"
-  opened T7 agent-team
-  opened T7 conv worktree-added
-  review_app_on
-  brief_record T7 brief-review "{\"head\": \"$HEAD_A\"}"
-  brief_record T7 brief-review-2 "{\"head\": \"$HEAD_B\"}"
-  # A reviewer in each repository, the App's project's launched first.
-  launched T7 reviewer c0000001 brief-review agent-team
-  launched T7 reviewer c0000002 brief-review-2 conv
-  local counts="findings=blocking:0,correctness:0,security:0,real-data:0,note-change:0,note-before:0 before=none guarded=none"
-  local logged_counts='"findings":{"blocking":0,"correctness":0,"security":0,"real-data":0,"note-change":0,"note-before":0},"before":[],"guarded":[]'
-  local own=https://github.com/owner/agent-team/pull/3 other=https://github.com/owner/conv/pull/4
-  local needs="the reviewer App posts agent-review on agent-team, so its verdict is taken only from T7's latest reviewer session in agent-team, T7-reviewer (c0000001)"
-  # The App's project's verdict: its own latest reviewer's session, though conv's was launched since.
-  refuses_message "team-log: $needs: run it again with --from c0000001 once the message came from that session" \
-    --from-message "T7 DONE pass $own $counts"
-  refuses_message "team-log: --from c0000002 is not T7's latest reviewer session in agent-team, T7-reviewer (c0000001): the reviewer App posts agent-review on agent-team, so its verdict is taken only from that session" \
-    --from-message "T7 DONE pass $own $counts" --from c0000002
-  # A verdict that names no PR and no --from could be either repository's reviewer's: refused,
-  # naming each project's latest reviewer session, nothing logged.
-  local either="team-log: the reviewer App posts agent-review on agent-team, and T7's reviewers were launched in agent-team and conv, so the verdict's project is not known: run it again with --from <session> once the message came from that session, T7-reviewer (c0000001) in agent-team or T7-reviewer (c0000002) in conv"
-  refuses_message "$either" \
-    --from-message "T7 DONE findings .scratch/task/review.md ${counts/blocking:0/blocking:1}" --sent-back 1
-  refuses_message "$either" --from-message "T7 DONE pass $HEAD_B $counts"
-  # conv's, which the App posts nothing for, takes no --from when the pass names its PR: it is
-  # conv's latest reviewer's.
-  logs_events "{\"task\":\"T7\",\"event\":\"review\",\"verdict\":\"pass\",\"head\":\"$HEAD_B\",$logged_counts}
-{\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000002\"}" \
-    --from-message "T7 DONE pass $other $counts"
-  # The first launched, sent last, is logged on its own brief's head.
-  logs_events "{\"task\":\"T7\",\"event\":\"review\",\"verdict\":\"pass\",\"head\":\"$HEAD_A\",$logged_counts}
-{\"task\":\"T7\",\"event\":\"done\",\"role\":\"reviewer\",\"session\":\"c0000001\"}" \
-    --from-message "T7 DONE pass $own $counts" --from c0000001
-  # A pass naming one project's PR from a session launched in the other is refused.
-  refuses_message "team-log: DONE pass names $other, a PR of conv, but T7-reviewer (c0000001) was launched in agent-team" \
-    --from-message "T7 DONE pass $other $counts" --from c0000001
-  # A project the App posts for with no reviewer launch of its own takes no other's verdict.
-  : >"$TEAM_HOME/ledger.jsonl"
-  opened T7 agent-team
-  opened T7 conv worktree-added
-  launched T7 reviewer c0000002 brief-review-2 conv
-  refuses_message "team-log: the reviewer App posts agent-review on agent-team, so its verdict is taken only from a reviewer session in agent-team, and T7 has launched none there" \
-    --from-message "T7 DONE pass $own $counts" --from c0000002
-}
-
-# A ticket builder's launch, as team-worker logs it in ticket NN's worktree: ticket_launched <task> <NN> <session>
-ticket_launched() {
-  jq -cn --arg task "$1" --arg ticket "$2" --arg session "$3" \
-    '{ts: (now | todate), task: $task, event: "launch", role: "builder", session: $session, worktree: "/w/proj--\($ticket)",
-      toolkits: [], project: "proj", branch: "feat/\($task)-x--\($ticket)", machine: "m", brief: "brief-build-\($ticket)",
-      ticket: $ticket}' >>"$TEAM_HOME/ledger.jsonl"
-}
-
-@test "--from-message reads a DONE <NN> as ticket NN's builder's, and names each ticket builder by its session" {
-  open_t7
-  launched T7 builder b0000001 brief-build-01
-  logs_events '{"task":"T7","event":"ticket-done","ticket":"01","commits":["a1b2c3d"],"note":"one"}
-{"task":"T7","event":"done","role":"builder","session":"b0000001"}' --from-message 'T7 DONE 01 a1b2c3d one'
-  ticket_launched T7 03 b0000003
-  ticket_launched T7 04 b0000004
-  # Neither ticket builder has reported: each is named by its session name.
-  refuses_message "team-log: the message's sender is not known: T7-builder-03 (b0000003) and T7-builder-04 (b0000004) have no report since their launch; name it with --from <session>" \
-    --from-message 'T7 QUESTION which store?'
-  refuses_message "team-log: --from T7-builder-05 names no launch of T7: its sessions are T7-builder (b0000001), T7-builder-03 (b0000003), T7-builder-04 (b0000004)" \
-    --from-message 'T7 QUESTION which store?' --from T7-builder-05
-  # A DONE of a ticket with no ticket launch is the latest builder's, as before.
-  run_bin -0 team-log T7 --from-message 'T7 DONE 02 a1b2c3e two' --print
-  assert_equal "$(jq -c 'select(.event == "done") | .session' <<<"$output")" '"b0000004"'
-  # Each DONE <NN> is its own ticket's builder's, though 04's launched last.
-  logs_events '{"task":"T7","event":"ticket-done","ticket":"03","commits":["a1b2c3f"],"note":"three"}
-{"task":"T7","event":"done","role":"builder","session":"b0000003"}' --from-message 'T7 DONE 03 a1b2c3f three'
-  # 03's report leaves 04's builder the only one without one.
-  logs_events '{"task":"T7","event":"question","role":"builder","text":"which store?"}' --from-message 'T7 QUESTION which store?'
-  logs_events '{"task":"T7","event":"ticket-done","ticket":"04","commits":["a1b2c40"],"note":"four"}
-{"task":"T7","event":"done","role":"builder","session":"b0000004"}' --from-message 'T7 DONE 04 a1b2c40 four'
-  # --from names a ticket builder by its session name or its id, for a DONE of the kind's role too.
-  logs_events '{"task":"T7","event":"done","role":"builder","session":"b0000003","report":"review-ready a1b2c41"}' \
-    --from-message 'T7 DONE review-ready a1b2c41' --from T7-builder-03
-  logs_events '{"task":"T7","event":"done","role":"builder","session":"b0000003","report":"review-ready a1b2c42"}' \
-    --from b0000003 --from-message 'T7 DONE review-ready a1b2c42'
-  logs_events '{"task":"T7","event":"done","role":"builder","session":"b0000001","report":"review-ready a1b2c43"}' \
-    --from-message 'T7 DONE review-ready a1b2c43' --from T7-builder
-}
-
-@test "--from-message refuses a kind whose role has no launch, and a sender none is without a report" {
-  open_t7
-  refuses_message "team-log: the message is a builder's, but T7 has no builder launch" \
-    --from-message 'T7 DONE review-ready a1b2c3d'
-  refuses_message "team-log: the message's sender is not known: T7 has no launch; name it with --from <session>" \
-    --from-message 'T7 QUESTION which head?'
-  launched T7 planner a0000001
-  logs_events '{"task":"T7","event":"done","role":"planner","session":"a0000001","report":"spec.md"}' --from-message 'T7 DONE spec.md'
-  refuses_message "team-log: the message's sender is not known: every launch of T7 has a report since; name it with --from <session>" \
-    --from-message 'T7 QUESTION which head?'
-  # A message whose event carries no role needs no sender.
-  logs_events '{"task":"T7","event":"failed","reason":"no way on"}' --from-message 'T7 FAILED no way on'
-}
-
-@test "--from-message refuses another task's message, an unparseable one and a malformed part, logging nothing" {
-  open_t7
-  launched T7 builder b0000001
-  launched T7 reviewer c0000001 brief-review
-  brief_record T7 brief-review "{\"head\": \"$HEAD_A\"}"
-  refuses_message "team-log: the message is for T8, not T7" --from-message 'T8 DONE 01 a1b2c3d x'
-  refuses_message "team-log: a worker's message starts with its task, T7, then its kind; got 'DONE 01 a1b2c3d x'" \
-    --from-message 'DONE 01 a1b2c3d x'
-  local forms="QUESTION <text>, BLOCKED <what> <why>, BLOCKED <what> <why>; took its allowed way [<way>], NEED toolkit <name>, PAUSED <why>, PR <full url> [merged <base> conflicts: <files or none>], DONE <NN> <sha>... <line>, DONE review-ready <sha>, DONE merged <base> <sha> conflicts: <files or none>, DONE pass <PR url or head> findings=<kind:n,...> [change=<list>] [before=<list>] [design=<list>] guarded=<list> [widening=<list>] [memory=<path>], DONE findings <path> findings=<kind:n,...> [change=<list>] [before=<list>] [design=<list>] guarded=<list> [widening=<list>] [memory=<path>], DONE gate <key=value>..., DONE <report>, FAILED <why>, INJECTION <where> <what it asked>"
-  refuses_message "team-log: cannot read 'T7 HELLO there': expected one of $forms" --from-message 'T7 HELLO there'
-  refuses_message "team-log: cannot read 'T7 QUESTION': expected one of $forms" --from-message 'T7 QUESTION'
-  # Malformed parts of a review, each named.
-  run_bin -1 team-log T7 --from-message 'T7 DONE pass a1b2c3d findings=blocking:0 guarded=none'
-  assert_contains "$output" "findings holds the count of each finding kind"
-  refuses_message "team-log: findings: blocking is not a key:value pair" \
-    --from-message 'T7 DONE pass a1b2c3d findings=blocking,correctness:1 guarded=none'
-  refuses_message "team-log: DONE pass takes findings=<kind:n,...>, change=<list>, before=<list>, design=<list>, guarded=<list>, widening=<list> and memory=<path>, got bogus" \
-    --from-message 'T7 DONE pass a1b2c3d findings=blocking:0,correctness:0,security:0,real-data:0,note-change:0,note-before:0 guarded=none bogus=1'
-  refuses_message "team-log: DONE pass needs findings= and guarded=" \
-    --from-message 'T7 DONE pass a1b2c3d guarded=none'
-  refuses_message "team-log: DONE pass takes a PR url or a head of 7 to 40 hex digits, got 'main'" \
-    --from-message 'T7 DONE pass main findings=blocking:0,correctness:0,security:0,real-data:0,note-change:0,note-before:0 guarded=none'
-  refuses_message "team-log: DONE pass has guarded= with no value" \
-    --from-message 'T7 DONE pass a1b2c3d findings=blocking:0,correctness:0,security:0,real-data:0,note-change:0,note-before:0 guarded='
-  refuses_message "team-log: DONE pass has guarded= twice" \
-    --from-message 'T7 DONE pass a1b2c3d findings=blocking:0,correctness:0,security:0,real-data:0,note-change:0,note-before:0 guarded=none guarded=ci'
-  # A second event refused refuses the first too: the ticket's done is never logged without it.
-  refuses_message "team-log: sent_back: x is not a whole number" \
-    --from-message 'T7 DONE findings r.md findings=blocking:1,correctness:0,security:0,real-data:0,note-change:0,note-before:0 guarded=none' --sent-back 1,x
-}
-
-@test "--from-message --print logs nothing and prints what a run without it logs" {
-  open_t7
-  launched T7 builder b0000001 brief-build-03
-  local message="T7 DONE 03 a1b2c3d4 $HEAD_A the parser"
-  run_bin -0 team-log T7 --from-message "$message" --print
-  local printed=$output
-  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" 2
-  assert_equal "$(jq -c 'del(.ts, .v, .prev)' <<<"$printed")" "{\"task\":\"T7\",\"event\":\"ticket-done\",\"ticket\":\"03\",\"commits\":[\"a1b2c3d4\",\"$HEAD_A\"],\"note\":\"the parser\"}
-{\"task\":\"T7\",\"event\":\"done\",\"role\":\"builder\",\"session\":\"b0000001\"}"
-  # Every printed line has a UTC ts, as a logged one does.
-  jq -se 'all(.[]; .ts | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"))' <<<"$printed" >/dev/null
-  run_bin -0 team-log T7 --print --from-message "$message"
-  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" 2
-  run_bin -0 team-log T7 --from-message "$message"
-  assert_equal "$output" ""
-  assert_equal "$(logged_after 2)" "$(jq -c 'del(.ts, .v, .prev)' <<<"$printed")"
-  # A refusal is the same with --print.
-  refuses_message "team-log: the message is for T8, not T7" --from-message 'T8 FAILED x' --print
-}
-
-@test "--from-message takes --sent-back only with a DONE findings or a DONE pass, and its options once each" {
-  open_t7
-  launched T7 builder b0000001
-  launched T7 reviewer c0000001
-  refuses_message "team-log: --sent-back is taken only with a DONE findings or DONE pass message, not DONE review-ready" \
-    --from-message "T7 DONE review-ready $HEAD_A" --from T7-builder --sent-back 1
-  refuses_message "team-log: --sent-back is taken only with a DONE findings or DONE pass message, not QUESTION" \
-    --from-message 'T7 QUESTION x' --from T7-builder --sent-back 1
-  # A pass whose correctness note goes back before the merge.
-  run_bin -0 team-log T7 --print --sent-back 2 \
-    --from-message "T7 DONE  pass $HEAD_A findings=blocking:0,correctness:1,security:0,real-data:0,note-change:0,note-before:0 guarded=none"
-  assert_equal "$(jq -c 'select(.event == "review") | {verdict, sent_back}' <<<"$output")" '{"verdict":"findings","sent_back":[2]}'
-  run_bin -2 team-log T7 --from-message 'T7 FAILED x' --from-message 'T7 FAILED y'
-  assert_contains "$output" "--from-message is given twice"
-  run_bin -2 team-log T7 --from-message
-  assert_contains "$output" "--from-message needs a message"
-  run_bin -2 team-log T7 --from-message 'T7 FAILED x' --bogus
-  assert_contains "$output" "usage: team-log"
-  run_bin -2 team-log T7 --print
-  assert_contains "$output" "--print is taken only with --from-message"
-  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" 3
-}
-
-@test "refused in a worker session, whatever its role and form, --print, --check and --check-lifecycle included; --help and the coordinator are not" {
+@test "refused in a worker session, whatever its role and form, --check and --check-lifecycle included; --help and the coordinator are not" {
   worker_refused team-log "runs no team-log" T7 review verdict=pass
-  worker_refused team-log "runs no team-log" T7 --from-message 'T7 DONE 01 abc1234 the ticket' --print
   worker_refused team-log "runs no team-log" --check
   worker_refused team-log "runs no team-log" --check-lifecycle
   AGENT_TEAM_ROLE=builder run_bin -0 team-log --help
@@ -2938,8 +1993,6 @@ ticket_launched() {
   local before
   before=$(files_state)
   AGENT_TEAM_ROLE=assistant run_bin -1 --separate-stderr team-log T14 resumed all=true
-  assert_equal "$stderr" "team-log: an assistant session runs no team-log: that is the coordinator's; send it your message"
-  AGENT_TEAM_ROLE=assistant run_bin -1 --separate-stderr team-log T14 --from-message 'T14 DONE 01 abc1234 the ticket' --print
   assert_equal "$stderr" "team-log: an assistant session runs no team-log: that is the coordinator's; send it your message"
   assert_equal "$(files_state)" "$before"
 }
@@ -3020,19 +2073,6 @@ origin_subject() {
   # merge-default-restored gives back the task's default word the merge-default-withdrawn withdrew.
   assert_equal "${pushed[*]}" "answered plan-approved plan-approval-withdrawn merge-approved merge-default-withdrawn merge-default-restored retro-schedule architecture-schedule"
   [[ ! -e $HOME/.local/state/agent-team/last-checkpoint ]]
-}
-
-@test "a worker's message --from-message logs, of no push kind, makes no commit and no push" {
-  push_home
-  open_t7
-  launched T7 builder b0000001
-  local tip head
-  tip=$(git -C "${team_origin:?}" rev-parse dev) head=$(git -C "${TEAM_HOME:?}" rev-parse HEAD)
-  run_bin -0 --separate-stderr team-log T7 --from-message 'T7 DONE 01 a1b2c3d done'
-  assert_equal "$stderr" ""
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r .event)" "done"
-  assert_equal "$(git -C "${team_origin:?}" rev-parse dev)" "$tip"
-  assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$head"
 }
 
 @test "a push that fails leaves the exit and stdout as they were, says why in one line, and the next checkpoint pushes the commit" {

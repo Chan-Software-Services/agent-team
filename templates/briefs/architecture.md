@@ -40,7 +40,7 @@ When the digest names no previous review, the first candidate checks step 8's pl
 3. `report.png`: `{{team_bin}}/lib/architecture render {{task_dir}}/report.html`, which writes it beside the page and prints its path.
    Read it back, and fix the page and render it again until nothing in it looks off: no clipped text, no overlap, no unstyled or unrendered part.
    When it cannot be rendered, or its styling or diagrams do not load, say so in `report.md`; the review still goes on with the text.
-4. Send `{{task}} DONE {{task_dir}}/report.md` to `coordinator`.
+4. Report `done` with `report` `{{task_dir}}/report.md`.
 
 ## Rules
 

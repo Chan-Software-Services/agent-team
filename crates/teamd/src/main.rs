@@ -41,7 +41,7 @@ enum Group {
     Generate(Generated),
     #[command(
         about = "Serve the team home's API on its socket, the one writer of its ledger",
-        after_long_help = "Reads the team home's ledger and records, and API requests on teamd-<12 hex>.sock under the runtime directory.\nWrites the team home's ledger, its socket, and its lock and log under the state directory.\nRefuses to start while another teamd serves the same team home, exiting 75."
+        after_long_help = "Reads the team home's ledger and records, and API requests on teamd-<12 hex>.sock under the runtime directory.\nWrites the team home's ledger, its socket, and its lock and log under the state directory.\nRefuses to start while another teamd serves the same team home, exiting 75.\nTrusts the ledger: a line carrying report_id, report_kind and report_session is a report's record, whoever wrote it.\nDrops a report whose sender closes its connection before the answer, its judging and an append waiting on the lock included, so nothing is recorded until the sender sends it again under its id."
     )]
     Serve {
         #[arg(
@@ -52,6 +52,12 @@ enum Group {
         idle_exit: Option<u64>,
         #[arg(long, help = "Run no heartbeat, whatever heartbeat-enabled says")]
         no_heartbeat: bool,
+        #[arg(
+            long,
+            value_name = "DIR",
+            help = "Run the team's scripts from this code checkout, not the one teamd was built in (a test's own)"
+        )]
+        code: Option<PathBuf>,
         #[arg(
             long,
             help = "Run no lease watch, so origin is read only by a lease verb"
@@ -336,12 +342,14 @@ fn run(command: Command, os: &str, streams: &mut Streams<'_>) -> Result<(), Erro
         Group::Serve {
             idle_exit,
             no_heartbeat,
+            code,
             no_lease_watch,
         } => serve::run(
             platform(os)?,
             serve::Serving {
                 idle_exit: idle_exit.map(Duration::from_secs),
                 heartbeat: !no_heartbeat,
+                code: code.unwrap_or_else(service::code_dir),
                 lease_watch: !no_lease_watch,
             },
         ),

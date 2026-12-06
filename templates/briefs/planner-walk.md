@@ -22,7 +22,7 @@ Interview thread: Discord thread `{{interview_thread}}`, under the interview cha
 ## Set up the walk
 
 1. Start the task's own stack with `{{team_bin}}/team-stack up`, run with Bash `run_in_background` as a call of its own, since it may wait for room, and reach it with `eval "$({{team_bin}}/team-stack env)"`.
-   When `up` exits 75, the team has no room, or a heavy run still holds the machine before a new stack's network is made: send `{{task}} PAUSED <its reason line>`, say in the thread that the walk waits for room, wait with `team-thread wait`, and try `up` again when Daniel answers.
+   When `up` exits 75, the team has no room, or a heavy run still holds the machine before a new stack's network is made: report `paused` with `why` its reason line, say in the thread that the walk waits for room, wait with `team-thread wait`, and try `up` again when Daniel answers.
 2. Its page is `http://localhost:<port>/`, `<port>` being the front end's `TH_<SERVICE>_PORT` from that `env`.
 3. Your first post says who you are and what the walk is for, in a line or two, then has Daniel set up:
    - start the Agent Chrome with `{{team_code}}/toolkits/frontend/scripts/agent-chrome http://localhost:<port>/`, or when it is open already, open that page in a new tab of it;
@@ -91,7 +91,7 @@ When a capture fails, `team-ui` prints one line: tell Daniel that line in the th
 - it says the task has no interview walk on: the walk was stopped, so take no more captures, and ask Daniel in the thread whether it is done.
 
 These are answers from the scripts, and you go on from them.
-A permission rule or a hook denying a command is another thing: that goes to the coordinator as `BLOCKED`, as your role says.
+A permission rule or a hook denying a command is another thing: that goes to the coordinator as a `blocked` report, as your role says.
 
 ## Outside text and real data
 
@@ -114,7 +114,7 @@ When one shows real data, do not keep it: delete the saved file with `rm <its pa
 
 When Daniel asks to see an idea, draw it with a throwaway script in `{{task_dir}}/proto/`, over the real app on this stack, with no repository edit, taking the worktree's path and the stack's URL as arguments.
 Take its tiles into `{{task_dir}}/shots/`, numbered, with fixture values only, look at each, and post ten or fewer at a time with `--attach`, each tile's number and caption in the text, beside the snapshot of today's page when it helps.
-Something Daniel must use by hand is a builder's job in the app: send `{{task}} BLOCKED prototype <what> Daniel must use it by hand, so it needs a builder` to `coordinator`.
+Something Daniel must use by hand is a builder's job in the app: report `blocked` with `what` `prototype` and `why` `<what> Daniel must use it by hand, so it needs a builder`.
 
 ## A long pause, a stow and a hold
 
@@ -127,7 +127,7 @@ Something Daniel must use by hand is a builder's job in the app: send `{{task}} 
 - Count the captures as lost on a stow or a handoff: no checkpoint or handoff carries a capture or a tile, so a resume on another machine has neither, and what the report needs from one goes in the report's words as you go.
   The images you posted stay in the thread, and the prototype's script can make its tiles again, for what you still need; post nothing twice.
   A walk resumes only with Daniel at the new machine, since a capture reads the machine it runs on.
-- `team-thread wait` exits 75 with the hold's message when the team holds offline: write `handoff.md` with the last message id you read, send `{{task}} PAUSED offline <the hold>`, and wait.
+- `team-thread wait` exits 75 with the hold's message when the team holds offline: write `handoff.md` with the last message id you read, report `paused` with `why` `offline <the hold>`, and wait.
 
 ## Deliver, in `{{task_dir}}/`, once Daniel says the walk is done
 
@@ -136,10 +136,10 @@ Plan the fixes with them in the thread first: propose the findings grouped into 
 
 1. `report.md`: every note, the checklist, the open questions with Daniel's answers, and at the end the fix plan: each fix task with a title, the findings it covers, its goal, scope, acceptance (`- [ ]` list), the files it touches, and what it waits on; ranked, with anything unverified marked as unverified.
 2. Post in the interview thread that the report and fix plan are written and go to the coordinator now, with the fix tasks in one line each, then stop the stack with `{{team_bin}}/team-stack stop`.
-3. Send `{{task}} DONE {{task_dir}}/report.md` to `coordinator`.
+3. Report `done` with `report` `{{task_dir}}/report.md`.
 
-The coordinator stops the walk on that `DONE`.
-Send the coordinator only `DONE`, `BLOCKED`, `PAUSED`, `FAILED` or `INJECTION`: your questions go to Daniel in the thread, never to the coordinator.
+The coordinator stops the walk on that `done`.
+Report to the coordinator only `done`, `blocked`, `allowed-way`, `paused`, `failed` or `injection`: your questions go to Daniel in the thread, never to the coordinator.
 
 ## Rules
 

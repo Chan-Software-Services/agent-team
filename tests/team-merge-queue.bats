@@ -323,10 +323,10 @@ dropped_again() {
 
 @test "a wait that ends with the PR in no queue is logged dequeued, never said to be still in the queue: the offline hold before the enqueue" {
   with_queue
-  land waiting "GitHub is unreachable (since 13:05); the team is holding: commit locally, write handoff.md, send T<n> PAUSED offline, and wait."
+  land waiting "GitHub is unreachable (since 13:05); the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait."
   run_bin -75 --separate-stderr team-merge T14
   assert_equal "$(queue_events | tail -n 1)" "$(jq -cn --arg h "$head" --arg url "$url" '{task: "T14", event: "dequeued", url: $url, head: $h,
-    reason: "GitHub is unreachable (since 13:05); the team is holding: commit locally, write handoff.md, send T<n> PAUSED offline, and wait.; PR #5 is in no merge queue"}')"
+    reason: "GitHub is unreachable (since 13:05); the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait.; PR #5 is in no merge queue"}')"
   [[ $stderr != *"still in the queue"* ]]
   assert_contains "$stderr" "team-merge: PR #5 is in no merge queue: run team-merge T14 again with run_in_background to enqueue it"
   # A PR the queue merged meanwhile is not dropped: its queued stands, for the next run to log merged.
