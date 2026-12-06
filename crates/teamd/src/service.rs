@@ -32,6 +32,7 @@ pub fn spec(team_home: &Path, code: &Path, path: &str) -> Result<ServiceSpec, Er
             ("PATH".to_owned(), path.to_owned()),
         ],
         working_directory: None,
+        watchdog: None,
     })
 }
 

@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 
 use team_model::error::{Class, Reason};
-use team_platform::{Capabilities, Environment, Platform, ServiceSpec, ServiceStatus};
+use team_platform::{Capabilities, Environment, Notice, Platform, ServiceSpec, ServiceStatus};
 use tempfile::TempDir;
 
 use super::{MacPlatform, SOCKET_PATH_MAX, uid};
@@ -141,6 +141,7 @@ fn spec() -> ServiceSpec {
         args: vec!["600".to_owned()],
         environment: vec![("TEAM_HOME".to_owned(), "/Users/me/team".to_owned())],
         working_directory: None,
+        watchdog: None,
     }
 }
 
@@ -310,6 +311,7 @@ fn status_names_the_pid_and_its_start_time() {
             active: true,
             main_pid: Some(4242),
             since: Some(UNIX_EPOCH + Duration::from_secs(1_796_379_753)),
+            watchdog: None,
         }
     );
     assert_eq!(
@@ -377,11 +379,40 @@ fn the_adapter_reports_its_capabilities_and_socket_limit() {
         launchd.platform.capabilities(),
         Capabilities {
             service_survives_logout: false,
+            service_watchdog: false,
             ..Capabilities::ALL
         }
     );
     assert_eq!(launchd.platform.socket_path_max(), SOCKET_PATH_MAX);
     assert_eq!(SOCKET_PATH_MAX, 103);
+}
+
+#[test]
+fn launchd_keeps_no_watchdog_and_takes_every_notice() {
+    let launchd = Launchd::new();
+    let watched = ServiceSpec {
+        watchdog: Some(Duration::from_secs(900)),
+        ..spec()
+    };
+    launchd
+        .platform
+        .service_install(&watched)
+        .expect("installed");
+    assert!(launchd.platform.service_matches(&spec()).expect("read"));
+    assert!(launchd.platform.service_matches(&watched).expect("read"));
+    assert_eq!(
+        launchd
+            .platform
+            .service_status(NAME)
+            .expect("status")
+            .watchdog,
+        None
+    );
+    launchd.forget_calls();
+    for notice in [Notice::Ready, Notice::Alive, Notice::Stopping] {
+        launchd.platform.service_notify(notice).expect("a notice");
+    }
+    assert_eq!(launchd.calls(), Vec::<String>::new());
 }
 
 #[test]

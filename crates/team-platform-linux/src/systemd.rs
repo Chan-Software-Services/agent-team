@@ -1,11 +1,16 @@
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::fmt::Write;
+use std::io::{self, ErrorKind};
+use std::os::linux::net::SocketAddrExt;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::net::{SocketAddr, UnixDatagram};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
 use team_model::error::{Error, Reason};
 use team_platform::service::check_name;
-use team_platform::{Platform, ProcessSpec, ServiceSpec, ServiceStatus, Stdio};
+use team_platform::{Notice, Platform, ProcessSpec, ServiceSpec, ServiceStatus, Stdio};
 
 pub const LIMIT: Duration = Duration::from_secs(10);
 
@@ -89,13 +94,23 @@ fn check_variable(name: &str) -> Result<(), Error> {
     }
 }
 
+fn whole_seconds(span: Duration) -> u64 {
+    let part = u64::from(span.subsec_nanos() > 0);
+    span.as_secs().saturating_add(part).max(1)
+}
+
 pub fn unit_file(spec: &ServiceSpec) -> Result<String, Error> {
     check_name(&spec.name)?;
     let program = unit_path(&spec.program)?;
     let mut exec = vec![word(program)];
     exec.extend(spec.args.iter().map(|arg| word(arg)));
+    let kind = if spec.watchdog.is_some() {
+        "notify\nNotifyAccess=main"
+    } else {
+        "exec"
+    };
     let mut text = format!(
-        "[Unit]\nDescription={}\n\n[Service]\nType=exec\nExecStart={}\n",
+        "[Unit]\nDescription={}\n\n[Service]\nType={kind}\nExecStart={}\n",
         description(&spec.description),
         exec.join(" ")
     );
@@ -106,6 +121,13 @@ pub fn unit_file(spec: &ServiceSpec) -> Result<String, Error> {
     for (name, value) in &spec.environment {
         check_variable(name)?;
         let _ = writeln!(text, "Environment={}", quoted(&format!("{name}={value}")));
+    }
+    if let Some(watchdog) = spec.watchdog {
+        let _ = writeln!(
+            text,
+            "WatchdogSec={}\nWatchdogSignal=SIGTERM\nTimeoutAbortSec=30",
+            whole_seconds(watchdog)
+        );
     }
     text.push_str(
         "Restart=always\nRestartSec=2\nKillMode=process\n\n[Install]\nWantedBy=default.target\n",
@@ -153,27 +175,50 @@ pub fn environment(unit: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+fn time_span(text: &str) -> Option<Duration> {
+    text.split_whitespace()
+        .try_fold(Duration::ZERO, |sum, word| {
+            let digits = word.find(|character: char| !character.is_ascii_digit())?;
+            let (number, unit) = word.split_at(digits);
+            let unit = match unit {
+                "us" => Duration::from_micros(1),
+                "ms" => Duration::from_millis(1),
+                "s" => Duration::from_secs(1),
+                "min" => Duration::from_secs(60),
+                "h" => Duration::from_secs(60 * 60),
+                "d" => Duration::from_secs(24 * 60 * 60),
+                "w" => Duration::from_secs(7 * 24 * 60 * 60),
+                _ => return None,
+            };
+            sum.checked_add(unit.checked_mul(number.parse().ok()?)?)
+        })
+}
+
 pub fn parse_status(text: &str) -> ServiceStatus {
     let fields: BTreeMap<&str, &str> = text
         .lines()
         .filter_map(|line| line.split_once('='))
         .collect();
     let field = |name: &str| fields.get(name).copied().unwrap_or_default();
-    let installed = field("LoadState") == "loaded";
-    if !installed || field("ActiveState") != "active" {
-        return ServiceStatus {
-            installed,
-            ..ServiceStatus::NOT_INSTALLED
-        };
+    if field("LoadState") != "loaded" {
+        return ServiceStatus::NOT_INSTALLED;
+    }
+    let stopped = ServiceStatus {
+        installed: true,
+        watchdog: time_span(field("WatchdogUSec")).filter(|span| !span.is_zero()),
+        ..ServiceStatus::NOT_INSTALLED
+    };
+    if field("ActiveState") != "active" {
+        return stopped;
     }
     ServiceStatus {
-        installed,
         active: true,
         main_pid: field("MainPID").parse().ok().filter(|pid| *pid != 0),
         since: field("ActiveEnterTimestamp")
             .strip_prefix('@')
             .and_then(|seconds| seconds.parse().ok())
             .map(|seconds| UNIX_EPOCH + Duration::from_secs(seconds)),
+        ..stopped
     }
 }
 
@@ -220,6 +265,47 @@ fn run(
     } else {
         stderr
     }))
+}
+
+pub fn status(platform: &dyn Platform, unit: &str) -> Result<ServiceStatus, Error> {
+    let shown = systemctl(
+        platform,
+        &[
+            "show",
+            unit,
+            "-p",
+            "LoadState,ActiveState,MainPID,ActiveEnterTimestamp,WatchdogUSec",
+            "--timestamp=unix",
+        ],
+    )?;
+    Ok(parse_status(&shown))
+}
+
+fn notify_address(socket: &OsStr) -> io::Result<SocketAddr> {
+    match socket.as_bytes() {
+        [b'@', name @ ..] => SocketAddr::from_abstract_name(name),
+        [b'/', ..] => SocketAddr::from_pathname(socket),
+        _ => Err(io::Error::new(
+            ErrorKind::Unsupported,
+            "NOTIFY_SOCKET is neither a path nor an abstract name",
+        )),
+    }
+}
+
+pub fn notify(socket: &OsStr, notice: Notice) -> Result<(), Error> {
+    let state: &[u8] = match notice {
+        Notice::Ready => b"READY=1",
+        Notice::Alive => b"WATCHDOG=1",
+        Notice::Stopping => b"STOPPING=1",
+    };
+    notify_address(socket)
+        .and_then(|address| UnixDatagram::unbound()?.send_to_addr(state, &address))
+        .map(drop)
+        .map_err(|error| {
+            Error::unavailable(Reason::ServiceNotifyFailed {
+                cause: format!("{}: {error}", socket.to_string_lossy()),
+            })
+        })
 }
 
 #[must_use]

@@ -303,6 +303,7 @@ mod tests {
                 ("WORDS".to_owned(), "<a> & \"b\" 'c'\td\ne".to_owned()),
             ],
             working_directory: Some(PathBuf::from("/Users/me")),
+            watchdog: None,
         }
     }
 
@@ -351,6 +352,15 @@ e</string>
     #[test]
     fn the_plist_holds_every_key_with_its_text_escaped() {
         assert_eq!(plist(&spec(), &state()).expect("the plist"), WRITTEN);
+    }
+
+    #[test]
+    fn a_watchdog_changes_nothing_in_the_plist() {
+        let watched = ServiceSpec {
+            watchdog: Some(Duration::from_secs(900)),
+            ..spec()
+        };
+        assert_eq!(plist(&watched, &state()).expect("the plist"), WRITTEN);
     }
 
     #[test]

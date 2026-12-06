@@ -18,7 +18,7 @@ use team_model::error::{Error, FileAction, Reason};
 use team_platform::files::{self, unavailable};
 use team_platform::service::check_name;
 use team_platform::{
-    Capabilities, Child, Environment, Listener, LockGuard, Peer, Platform, ProcessSpec,
+    Capabilities, Child, Environment, Listener, LockGuard, Notice, Peer, Platform, ProcessSpec,
     ServiceSpec, ServiceStatus, Signal, UnixStream, Watch, lock, process, socket,
 };
 
@@ -249,6 +249,7 @@ impl Platform for MacPlatform {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             service_survives_logout: false,
+            service_watchdog: false,
             ..Capabilities::ALL
         }
     }
@@ -338,6 +339,10 @@ impl Platform for MacPlatform {
         Ok(self
             .read(&path)?
             .map(|text| launchd::environment(&String::from_utf8_lossy(&text))))
+    }
+
+    fn service_notify(&self, _notice: Notice) -> Result<(), Error> {
+        Ok(())
     }
 
     fn socket_path_max(&self) -> usize {

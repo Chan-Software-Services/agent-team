@@ -151,6 +151,9 @@ pub enum Reason {
         command: String,
         cause: String,
     },
+    ServiceNotifyFailed {
+        cause: String,
+    },
     UnitPathUnwritable(PathBuf),
     PlistUnwritable(String),
     InvalidVariableName(String),
@@ -382,6 +385,7 @@ impl Reason {
             Reason::InvalidServiceName(..) => "invalid_service_name",
             Reason::ServiceNotInstalled(..) => "service_not_installed",
             Reason::ServiceCommandFailed { .. } => "service_command_failed",
+            Reason::ServiceNotifyFailed { .. } => "service_notify_failed",
             Reason::UnitPathUnwritable(..) => "unit_path_unwritable",
             Reason::PlistUnwritable(..) => "plist_unwritable",
             Reason::InvalidVariableName(..) => "invalid_variable_name",
@@ -676,6 +680,9 @@ impl fmt::Display for Reason {
             }
             Reason::ServiceCommandFailed { command, cause } => {
                 write!(formatter, "{command} failed: {cause}")
+            }
+            Reason::ServiceNotifyFailed { cause } => {
+                write!(formatter, "could not notify the service manager: {cause}")
             }
             Reason::UnitPathUnwritable(path) => write!(
                 formatter,
@@ -1020,6 +1027,19 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_service_notice_is_unavailable_under_its_code() {
+        let error = Error::unavailable(Reason::ServiceNotifyFailed {
+            cause: "no listener".to_owned(),
+        });
+        assert_eq!(error.reason.id(), "service_notify_failed");
+        assert_eq!(error.exit_code(), 75);
+        assert_eq!(
+            error.to_string(),
+            "could not notify the service manager: no listener"
+        );
+    }
+
+    #[test]
     fn an_error_says_its_reason_alone() {
         let error = Error::conflict(Reason::InvalidTaskId("T0".to_owned()));
         assert_eq!(
@@ -1336,6 +1356,12 @@ mod tests {
                     cause: "Failed to connect to bus: No medium found".to_owned(),
                 },
                 "systemctl --user start agent-team failed: Failed to connect to bus: No medium found",
+            ),
+            (
+                Reason::ServiceNotifyFailed {
+                    cause: "Connection refused (os error 111)".to_owned(),
+                },
+                "could not notify the service manager: Connection refused (os error 111)",
             ),
             (
                 Reason::UnitPathUnwritable(PathBuf::from("opt/teamd")),
