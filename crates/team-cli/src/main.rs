@@ -3,6 +3,7 @@
 mod guard;
 mod hook;
 mod lease;
+mod render;
 mod report;
 mod sessions;
 mod status;
@@ -24,7 +25,7 @@ use team_platform::Platform;
 #[derive(Debug, Parser)]
 #[command(
     name = "team",
-    about = "The agent team's client of teamd's API: its status, the lease, sessions, reports and MCP server, its guard hooks and the hook that only informs",
+    about = "The agent team's client of teamd's API: its status, the lease, sessions, reports and MCP server, its guard hooks, the hook that only informs and the launch's rendered config",
     disable_version_flag = true
 )]
 struct Command {
@@ -85,6 +86,44 @@ enum Group {
         about = "Run a PreToolUse hook that only informs: it adds context and never blocks"
     )]
     Hook(HookCommand),
+    #[command(
+        name = "render-config",
+        subcommand,
+        about = "Print a launch's config in its harness's format"
+    )]
+    RenderConfig(RenderCommand),
+}
+
+#[derive(Debug, Subcommand)]
+enum RenderCommand {
+    #[command(
+        about = "Print the launch's built-in MCP servers in Claude Code's format",
+        after_long_help = "Reads whether --worktree holds .codegraph/codegraph.db as a regular file and where PATH finds codegraph; it needs no team home and no teamd, and runs nothing.\nPrints one JSON object and a newline: mcpServers holds team, the team's messaging server run as --launcher mcp, for every role but topic, and codegraph, CodeGraph's read-only MCP server at codegraph's absolute path, always loaded and with telemetry off, for a planner, builder or reviewer whose worktree is indexed when codegraph is found.\nRefuses, exiting 1 with one line on stderr, an unknown role, a relative --worktree or --launcher, and a worktree that is not a directory."
+    )]
+    Mcp {
+        #[arg(
+            long,
+            value_name = "ROLE",
+            help = "The launch's role: planner, builder, reviewer, ops or topic"
+        )]
+        role: String,
+        #[arg(long, value_name = "TASK", help = "The task, as T<n>")]
+        task: String,
+        #[arg(long, value_name = "NAME", help = "The session's name")]
+        session: String,
+        #[arg(
+            long,
+            value_name = "PATH",
+            help = "The launch's worktree, an absolute path"
+        )]
+        worktree: PathBuf,
+        #[arg(
+            long,
+            value_name = "PATH",
+            help = "The team program the team server runs, an absolute path"
+        )]
+        launcher: PathBuf,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -371,6 +410,28 @@ fn run(
         Group::Hook(HookCommand::CodegraphReminder) => {
             Ok(hook::codegraph_reminder(&env.hook, stdin, out.stdout))
         }
+        Group::RenderConfig(RenderCommand::Mcp {
+            role,
+            task,
+            session,
+            worktree,
+            launcher,
+        }) => {
+            let text = render::mcp(
+                platform(os)?.as_ref(),
+                render::McpRequest {
+                    role,
+                    task,
+                    session,
+                    worktree,
+                    launcher,
+                },
+            )?;
+            out.stdout
+                .write_all(text.as_bytes())
+                .map_err(|error| output_failed(&error))
+                .map(|()| 0)
+        }
     }
 }
 
@@ -491,6 +552,8 @@ mod tests {
                 &["team", "guard", "fence"],
                 &["team", "hook"],
                 &["team", "hook", "codegraph-reminder"],
+                &["team", "render-config"],
+                &["team", "render-config", "mcp"],
             ]
             .map(|path| path
                 .iter()
@@ -595,6 +658,9 @@ mod tests {
             &["team", "guard", "fence", "--worker"],
             &["team", "hook"],
             &["team", "hook", "codegraph-reminder", "--json"],
+            &["team", "render-config"],
+            &["team", "render-config", "settings"],
+            &["team", "render-config", "mcp", "--role", "builder"],
         ] {
             let mut stderr = Vec::new();
             let code = parse(&words(line), &mut stderr).expect_err("malformed");
@@ -679,6 +745,24 @@ mod tests {
             (
                 "freebsd",
                 &["team", "mcp", "--task", "T1", "--session", "s"],
+            ),
+            (
+                "windows",
+                &[
+                    "team",
+                    "render-config",
+                    "mcp",
+                    "--role",
+                    "builder",
+                    "--task",
+                    "T1",
+                    "--session",
+                    "s",
+                    "--worktree",
+                    "/",
+                    "--launcher",
+                    "/bin/team",
+                ],
             ),
         ] {
             let (result, stdout) = outcome(line, os);

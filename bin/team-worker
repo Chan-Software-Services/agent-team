@@ -192,12 +192,18 @@
 # a line names them (a value of default names none), never CLAUDE_CODE_SUBAGENT_MODEL_FORCE.
 # The MCP config merges the chosen toolkits' .mcp.json servers, each but those a toolkit's
 # mcp-roles.json names for other roles only; an ops launch's servers each get AGENT_TEAM_ROLE=ops
-# in their own environment, since the production servers read no secret without it. A planner,
-# builder, reviewer or ops session's config also holds the team's own server, "team":
-# <code>/bin/team mcp --task <task> --session <the session's name>, whose report tool,
+# in their own environment, since the production servers read no secret without it. Over them go
+# the launch's built-in servers, which <code>/bin/team render-config mcp prints from team-model's
+# table, each replacing a toolkit's server of the same name; a render that fails dies with
+# "could not render the launch's built-in MCP servers: <its last stderr line>" before anything is
+# launched. A planner, builder, reviewer or ops session's config holds the team's own server,
+# "team": <code>/bin/team mcp --task <task> --session <the session's name>, whose report tool,
 # mcp__team__report, its role's settings allow, and through which it reports to the coordinator
 # over teamd's socket, teamd taking each report as its sender's launch's; a topic session's holds
-# none.
+# none. A planner's, builder's or reviewer's also holds "codegraph", CodeGraph's read-only server
+# (codegraph serve --mcp, always loaded, telemetry off), when its worktree holds
+# .codegraph/codegraph.db and PATH finds codegraph, so codegraph_explore, which worker.json
+# allows, is in its tools; a first session in a slot whose index is still being built gets none.
 # Every topic, planner and reviewer session, T0's included, runs write-confined whatever its
 # project's confine key says: every shell command runs where the kernel refuses any write outside
 # the role's write set, which bin/lib/confine-writes names and this launch fixes, resolving the
@@ -1122,13 +1128,14 @@ if [[ ${#mcp_files[@]} -gt 0 ]]; then
 else
   echo '{"mcpServers": {}}' >"$mcp"
 fi
-# Every work session reports to the coordinator through the team's own server, team mcp's report
-# tool, over teamd's socket; a topic session reports nothing.
-if [[ $role != topic ]]; then
-  jq --arg code "$code" --arg task "$task" --arg session "$name" \
-    '.mcpServers.team = {command: "\($code)/bin/team", args: ["mcp", "--task", $task, "--session", $session]}' \
-    "$mcp" >"$mcp.new" && mv "$mcp.new" "$mcp"
-fi
+# The launch's built-in servers, the team's own and CodeGraph's, come from team render-config mcp
+# and replace a toolkit's server of the same name.
+render_errors=$(team_mktemp)
+builtin=$("$code/bin/team" render-config mcp --role "$role" --task "$task" --session "$name" \
+  --worktree "$worktree" --launcher "$code/bin/team" 2>"$render_errors") ||
+  die "could not render the launch's built-in MCP servers: $(tail -n 1 "$render_errors")"
+jq --argjson builtin "$builtin" '.mcpServers += $builtin.mcpServers' "$mcp" >"$mcp.new" || exit 1
+mv "$mcp.new" "$mcp"
 
 # base_file <path>: the blob id of the regular file <path> of the base tree, or fail when it has
 # none there (no entry, a directory, a link, a submodule).

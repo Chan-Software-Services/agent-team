@@ -14,7 +14,7 @@
   "promptCacheTtl": "1h",
   "statusLine": { "type": "command", "command": "@TEAM_CODE@/bin/team-quota line", "padding": 0 },
   "permissions": {
-    "allow": ["mcp__team__report"],
+    "allow": ["mcp__team__report", "mcp__codegraph__codegraph_explore"],
     "deny": [
       "AskUserQuestion",
       "Artifact",

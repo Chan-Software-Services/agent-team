@@ -285,6 +285,12 @@ pub enum Reason {
         cause: String,
         blocked: bool,
     },
+    UnknownLaunchRole(String),
+    PathNotAbsolute {
+        option: String,
+        path: PathBuf,
+    },
+    WorktreeNotADirectory(PathBuf),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -433,6 +439,9 @@ impl Reason {
             Reason::OfflineHold { .. } => "offline_hold",
             Reason::GuardHomeless { .. } => "guard_homeless",
             Reason::GuardLeaseUnread { .. } => "guard_lease_unread",
+            Reason::UnknownLaunchRole(..) => "unknown_launch_role",
+            Reason::PathNotAbsolute { .. } => "path_not_absolute",
+            Reason::WorktreeNotADirectory(..) => "worktree_not_a_directory",
         }
     }
 }
@@ -919,6 +928,20 @@ impl fmt::Display for Reason {
                 } else {
                     "wait for GitHub to answer and do not reach it another way."
                 }
+            ),
+            Reason::UnknownLaunchRole(text) => write!(
+                formatter,
+                "'{text}' is not a launch's role: planner, builder, reviewer, ops or topic"
+            ),
+            Reason::PathNotAbsolute { option, path } => write!(
+                formatter,
+                "{option} names {}, which is not an absolute path",
+                path.display()
+            ),
+            Reason::WorktreeNotADirectory(path) => write!(
+                formatter,
+                "the worktree {} is not a directory",
+                path.display()
             ),
         }
     }
@@ -1642,6 +1665,21 @@ mod tests {
                     blocked: false,
                 },
                 "team guard fence cannot read the lease (origin did not answer), so it cannot tell whether arch still holds it; a guard that cannot decide refuses, so wait for GitHub to answer and do not reach it another way.",
+            ),
+            (
+                Reason::UnknownLaunchRole("coordinator".to_owned()),
+                "'coordinator' is not a launch's role: planner, builder, reviewer, ops or topic",
+            ),
+            (
+                Reason::PathNotAbsolute {
+                    option: "--worktree".to_owned(),
+                    path: PathBuf::from("work/tree"),
+                },
+                "--worktree names work/tree, which is not an absolute path",
+            ),
+            (
+                Reason::WorktreeNotADirectory(PathBuf::from("/work/tree")),
+                "the worktree /work/tree is not a directory",
             ),
         ];
         let mut ids = std::collections::BTreeMap::new();
