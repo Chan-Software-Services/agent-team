@@ -30,6 +30,7 @@ use teamd::api::{self, Activity, Identity, Job, Shared, SharedPlatform, Snapshot
 use teamd::lease::{LeasePorts, LeaseService, PortsFactory};
 use teamd::schedule::Scheduler;
 use teamd::service;
+use teamd::watchdog::{self, Watchdog};
 use vcs_github::gh::GitHub;
 
 use crate::{Streams, json_line, own_uid, say, session, vcs};
@@ -116,6 +117,15 @@ async fn listen(
     if let Some(scheduler) = &mut scheduler {
         log_schedule(scheduler.start(platform.as_ref(), SystemClock.now()));
     }
+    let watchdog = if serving.heartbeat {
+        Watchdog::start(
+            Arc::clone(&platform),
+            watchdog::LIMIT,
+            Box::new(watchdog::stop_stalled_teamd),
+        )
+    } else {
+        Watchdog::unguarded(Arc::clone(&platform))
+    };
     let (scheduled, schedule) = watch::channel(schedule_status(scheduler.as_ref()));
     let lease = LeaseService::new(
         real_ports(Arc::clone(&platform)),
@@ -141,6 +151,7 @@ async fn listen(
     });
     let mut connections = JoinSet::new();
     tracing::info!("serving {} on {}", home.display(), socket.display());
+    watchdog.ready();
     loop {
         let idle_at = idle_exit.map(|idle| shared.activity.idle_at(idle));
         tokio::select! {
@@ -164,7 +175,11 @@ async fn listen(
             }
             () = next_wake(scheduler.as_ref()) => {
                 if let Some(scheduler) = &mut scheduler {
-                    log_schedule(scheduler.tick(shared.platform.as_ref(), SystemClock.now()).lines);
+                    let ticked = scheduler.tick(shared.platform.as_ref(), SystemClock.now());
+                    log_schedule(ticked.lines);
+                    if ticked.beat {
+                        watchdog.alive();
+                    }
                 }
                 scheduled.send_replace(schedule_status(scheduler.as_ref()));
             }
@@ -178,6 +193,7 @@ async fn listen(
             }
         }
     }
+    watchdog.stopping();
     drop(listener);
     remove_socket(&socket);
     stop.send_replace(true);

@@ -41,7 +41,7 @@ enum Group {
     Generate(Generated),
     #[command(
         about = "Serve the team home's API on its socket, the one writer of its ledger",
-        after_long_help = "Reads the team home's ledger and records, and API requests on teamd-<12 hex>.sock under the runtime directory.\nWrites the team home's ledger, its socket, and its lock and log under the state directory.\nRefuses to start while another teamd serves the same team home, exiting 75."
+        after_long_help = "Reads the team home's ledger and records, and API requests on teamd-<12 hex>.sock under the runtime directory.\nWrites the team home's ledger, its socket, and its lock and log under the state directory.\nRefuses to start while another teamd serves the same team home, exiting 75.\nNotifies the service manager when it is ready, at each heartbeat mark it handles, and when it stops; with no service manager it notifies nothing."
     )]
     Serve {
         #[arg(
@@ -50,7 +50,10 @@ enum Group {
             help = "Exit once no request has come for this long"
         )]
         idle_exit: Option<u64>,
-        #[arg(long, help = "Run no heartbeat, whatever heartbeat-enabled says")]
+        #[arg(
+            long,
+            help = "Run no heartbeat, whatever heartbeat-enabled says; for runs outside the service"
+        )]
         no_heartbeat: bool,
         #[arg(
             long,

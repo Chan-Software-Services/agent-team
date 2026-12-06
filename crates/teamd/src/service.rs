@@ -7,6 +7,8 @@ use team_clock::Timestamp;
 use team_model::error::{Error, Reason};
 use team_platform::{Platform, ServiceSpec, ServiceStatus};
 
+use crate::watchdog;
+
 pub const NAME: &str = "agent-team-teamd";
 
 #[must_use]
@@ -32,7 +34,7 @@ pub fn spec(team_home: &Path, code: &Path, path: &str) -> Result<ServiceSpec, Er
             ("PATH".to_owned(), path.to_owned()),
         ],
         working_directory: None,
-        watchdog: None,
+        watchdog: Some(watchdog::LIMIT),
     })
 }
 
@@ -175,6 +177,7 @@ pub struct Report {
     pub unit_current: bool,
     pub binary_current: Option<bool>,
     pub current: bool,
+    pub watchdog_seconds: Option<u64>,
 }
 
 pub fn status(platform: &dyn Platform, spec: &ServiceSpec) -> Result<Report, Error> {
@@ -182,6 +185,8 @@ pub fn status(platform: &dyn Platform, spec: &ServiceSpec) -> Result<Report, Err
     let unit_current =
         status.installed && platform.service_matches(&with_installed_path(platform, spec)?)?;
     let binary_current = status.active.then(|| !binary_newer(&spec.program, &status));
+    let watchdog_seconds = (status.installed && platform.capabilities().service_watchdog)
+        .then(|| status.watchdog.map_or(0, |limit| limit.as_secs()));
     Ok(Report {
         installed: status.installed,
         active: status.active,
@@ -193,6 +198,7 @@ pub fn status(platform: &dyn Platform, spec: &ServiceSpec) -> Result<Report, Err
         unit_current,
         binary_current,
         current: unit_current && binary_current != Some(false),
+        watchdog_seconds,
     })
 }
 
@@ -224,6 +230,19 @@ impl Report {
             "current: no, its binary is newer than its process (teamd service ensure restarts it)"
                 .to_owned()
         };
-        vec![installed, active, current]
+        let mut lines = vec![installed, active, current];
+        if self.installed {
+            lines.push(match self.watchdog_seconds {
+                Some(0) => "watchdog: none (teamd service ensure rewrites the unit)".to_owned(),
+                Some(seconds) => {
+                    format!("watchdog: {seconds} s, systemd restarts a teamd that misses it")
+                }
+                None => format!(
+                    "watchdog: teamd's own stall guard, {} s (the service manager keeps none)",
+                    watchdog::LIMIT.as_secs()
+                ),
+            });
+        }
+        lines
     }
 }

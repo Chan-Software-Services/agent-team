@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime};
 use serde_json::{Value, json};
 use team_model::error::Class;
 use team_platform::fake::{FakePlatform, Operation};
-use team_platform::{Environment, Platform, ServiceSpec};
+use team_platform::{Capabilities, Environment, Platform, ServiceSpec};
 use teamd::service::{self, Ensured, NAME, UnitPath};
 
 static ROOTS: AtomicUsize = AtomicUsize::new(0);
@@ -142,6 +142,7 @@ fn the_unit_runs_the_checkouts_release_binary_with_the_team_home_and_the_path() 
         ]
     );
     assert_eq!(spec.working_directory, None);
+    assert_eq!(spec.watchdog, Some(Duration::from_secs(900)));
 }
 
 #[test]
@@ -253,6 +254,20 @@ fn ensure_rewrites_a_unit_that_differs_and_restarts_a_running_service() {
     let ensured = machine.ensure();
     assert_eq!(ensured, Ensured::Rewritten { restarted: true });
     assert_eq!(ensured.line(), "teamd's unit rewritten and teamd restarted");
+    assert_eq!(machine.platform.services()[NAME].spec, machine.spec());
+    assert_ne!(machine.pid(), first);
+}
+
+#[test]
+fn ensure_gives_an_installed_unit_with_no_watchdog_one_and_restarts_the_service() {
+    let machine = Machine::new();
+    machine.built_at(SystemTime::now() - hours(1));
+    let mut old = machine.spec();
+    old.watchdog = None;
+    machine.platform.service_install(&old).expect("installed");
+    machine.platform.service_start(NAME).expect("started");
+    let first = machine.pid();
+    assert_eq!(machine.ensure(), Ensured::Rewritten { restarted: true });
     assert_eq!(machine.platform.services()[NAME].spec, machine.spec());
     assert_ne!(machine.pid(), first);
 }
@@ -419,7 +434,8 @@ fn status_says_installed_active_and_current_in_json() {
     assert_eq!(
         json_of(),
         json!({"installed": false, "active": false, "main_pid": null, "since": null,
-               "unit_current": false, "binary_current": null, "current": false})
+               "unit_current": false, "binary_current": null, "current": false,
+               "watchdog_seconds": null})
     );
     machine.built_at(SystemTime::now() - hours(1));
     machine.ensure();
@@ -496,5 +512,61 @@ fn status_text_has_a_line_for_each_and_names_the_fix() {
     assert_eq!(
         text().lines().nth(2),
         Some("current: no, its unit is not this checkout's (teamd service ensure rewrites it)")
+    );
+}
+
+#[test]
+fn status_gives_the_installed_units_watchdog_in_json_and_text() {
+    let machine = Machine::new();
+    let spec = machine.spec();
+    let watchdog = || {
+        let report = service::status(&machine.platform, &spec).expect("status");
+        let json = serde_json::to_value(&report).expect("json");
+        (
+            json["watchdog_seconds"].clone(),
+            report.lines().get(3).cloned(),
+        )
+    };
+    let installed_with = |limit: Option<Duration>| {
+        let mut unit = spec.clone();
+        unit.watchdog = limit;
+        machine.platform.service_install(&unit).expect("installed");
+    };
+    let says = |seconds: Value, line: &str| (seconds, Some(line.to_owned()));
+    assert_eq!(watchdog(), (json!(null), None), "not installed");
+    machine.ensure();
+    assert_eq!(
+        watchdog(),
+        says(
+            json!(900),
+            "watchdog: 900 s, systemd restarts a teamd that misses it"
+        )
+    );
+    installed_with(Some(Duration::from_secs(60)));
+    assert_eq!(
+        watchdog(),
+        says(
+            json!(60),
+            "watchdog: 60 s, systemd restarts a teamd that misses it"
+        )
+    );
+    installed_with(None);
+    assert_eq!(
+        watchdog(),
+        says(
+            json!(0),
+            "watchdog: none (teamd service ensure rewrites the unit)"
+        )
+    );
+    machine.platform.set_capabilities(Capabilities {
+        service_watchdog: false,
+        ..Capabilities::ALL
+    });
+    assert_eq!(
+        watchdog(),
+        says(
+            json!(null),
+            "watchdog: teamd's own stall guard, 900 s (the service manager keeps none)"
+        )
     );
 }
