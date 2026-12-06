@@ -23,6 +23,7 @@ coordinator.settings.json
 assistant.settings.json
 assistant-read.settings.json
 .gitignore
+.codegraph/.gitignore
 .shellcheckrc
 rust-toolchain.toml
 Cargo.toml
