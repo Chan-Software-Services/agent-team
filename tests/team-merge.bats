@@ -1118,6 +1118,112 @@ team-merge: teamd installed and started as agent-team-teamd"
   assert_equal "$(merged_events | wc -l)" 0
 }
 
+# The code checkout's base with tools/hook.sh hooked by the coordinator's settings and the shared
+# worker settings, pushed to origin's dev and followed by the code checkout, and PR #5's branch on
+# it with <change>, Bash run in the branch's clone, committed; after merging_the_code: hooking <change>
+hooking() {
+  local start=$BATS_TEST_TMPDIR/start pr_clone=$BATS_TEST_TMPDIR/pr
+  mkdir -p "$start/tools" "$start/settings"
+  printf '#!/usr/bin/env bash\nexec true\n' >"$start/tools/hook.sh"
+  chmod +x "$start/tools/hook.sh"
+  echo '{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "\"@TEAM_CODE@/tools/hook.sh\""}]}]}}' \
+    >"$start/coordinator.settings.json"
+  echo '{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "@TEAM_CODE@/tools/hook.sh", "args": []}]}]}}' \
+    >"$start/settings/worker.json"
+  echo '{"permissions": {}}' >"$start/settings/builder.json"
+  git -C "${start:?}" add -A
+  git -C "${start:?}" commit -q -m "feat: the hooks"
+  git -C "${start:?}" push -q origin dev
+  # The checkout's untracked copies of the code give way to the base's.
+  rm -f "${code:?}/coordinator.settings.json" "${code:?}/settings/worker.json" "${code:?}/settings/builder.json"
+  git -C "${code:?}" pull -q --ff-only origin dev
+  git -C "${pr_clone:?}" fetch -q origin
+  git -C "${pr_clone:?}" reset -q --hard origin/dev
+  (cd "${pr_clone:?}" && eval "$1")
+  git -C "${pr_clone:?}" add -A
+  git -C "${pr_clone:?}" commit -q -m "feat: the change"
+  git -C "${pr_clone:?}" push -q -f origin feat/T14-tooling
+  head=$(git -C "${pr_clone:?}" rev-parse HEAD)
+  green_pr
+}
+
+# The live session list claude agents answers with, one "<name> <short id> <state>" each:
+# live_list <session>...
+live_list() {
+  stub_reply claude "$(printf '%s\n' "$@" | jq -Rnc '[inputs | split(" ") | {name: .[0], id: .[1], sessionId: "\(.[1])-0000", state: .[2]}]')"
+}
+
+@test "a merge of the code checkout's project that would take a hooked script from running sessions is refused, naming it" {
+  merging_the_code
+  hooking 'git rm -q tools/hook.sh'
+  refused "the merge would break running sessions' hooks: tools/hook.sh would be gone, though hooks in coordinator.settings.json, settings/worker.json run it: leave a shim at that path that calls the new command"
+}
+
+@test "a merge that moves a hooked script and leaves a shim at its old path merges" {
+  merging_the_code
+  # shellcheck disable=SC2016 # Bash the helper runs in the branch's clone
+  hooking 'git mv tools/hook.sh tools/new.sh
+    printf "#!/usr/bin/env bash\nexec \"\$(dirname \"\$0\")/new.sh\" \"\$@\"\n" >tools/hook.sh
+    chmod +x tools/hook.sh'
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | wc -l)" 1
+  [[ $stderr != *relaunch* ]]
+}
+
+@test "after following a merge that changes hooks, team-merge names the live sessions that started with others, and who relaunches them" {
+  merging_the_code
+  # shellcheck disable=SC2016 # Bash the helper runs in the branch's clone
+  hooking 'echo "{\"hooks\": {}}" >coordinator.settings.json
+    echo "{\"hooks\": {\"Stop\": []}}" >settings/builder.json'
+  event T20 opened '{project: "proj", path: "fix", type: "fix", title: "x"}'
+  event T21 opened '{project: "proj", path: "fix", type: "fix", title: "y"}'
+  event T21 closed '{}'
+  # Idle sessions count, since a message wakes them with the hooks they started with; a stopped one,
+  # a closed task's, a load check's probe, a role whose settings kept their hooks and one that is no
+  # team session do not.
+  live_list "coordinator c0000001 done" "assistant a0000001 working" "T20-builder-02 b0000001 working" \
+    "T20-builder b0000002 stopped" "T20-reviewer e0000001 working" "T21-builder b0000003 done" "T0-builder b0000004 working" "mine f0000001 working"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_contains "$stderr" "team-merge: the merge's follow changed the hooks of these live sessions, which keep the ones they started with until relaunched: coordinator, T20-builder-02
+team-merge: relaunch on a resume brief: T20-builder-02
+team-merge: tell Daniel to relaunch: coordinator"
+  assert_equal "$(stub_calls claude)" '["agents","--json","--all"]'
+}
+
+@test "a changed toolkit's hooks name the workers launched with it, and those no launch tells of" {
+  merging_the_code
+  hooking 'mkdir -p toolkits/tk/hooks
+    echo "{\"hooks\": {\"Stop\": []}}" >toolkits/tk/hooks/hooks.json'
+  event T20 opened '{project: "proj", path: "fix", type: "fix", title: "x"}'
+  event T20 launch '{role: "builder", session: "b0000001", toolkits: ["tk"]}'
+  event T20 launch '{role: "reviewer", session: "e0000001", toolkits: ["other"]}'
+  live_list "T20-builder b0000001 working" "T20-reviewer e0000001 working" "T20-planner d0000001 working" \
+    "assistant a0000001 working"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_contains "$stderr" "until relaunched: T20-builder, T20-planner
+team-merge: relaunch on a resume brief: T20-builder, T20-planner"
+  [[ $stderr != *"tell Daniel"* ]]
+}
+
+@test "a merge that changes no hook names no session and reads no session list" {
+  merging_the_code
+  hooking 'echo "words" >tool.sh'
+  live_list "coordinator c0000001 working"
+  run_bin -0 --separate-stderr team-merge T14
+  [[ $stderr != *relaunch* ]]
+  assert_equal "$(stub_calls claude)" ""
+}
+
+@test "a session list that cannot be read after a change of hooks is said, and the merge exits 0" {
+  merging_the_code
+  # shellcheck disable=SC2016 # Bash the helper runs in the branch's clone
+  hooking 'echo "{\"hooks\": {}}" >coordinator.settings.json'
+  stub_reply claude 'no daemon' 1
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | wc -l)" 1
+  assert_contains "$stderr" "team-merge: the merge's follow changed the hooks of coordinator.settings.json, but the live sessions cannot be read (claude agents --json --all): relaunch every session that started with them"
+}
+
 @test "a per-head merge reads no file list" {
   run_bin -0 team-merge T14
   [[ -z $(stub_calls gh | jq -c 'select(.[1] | test("/files$"))') ]]

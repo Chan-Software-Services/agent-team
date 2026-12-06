@@ -94,7 +94,10 @@
 #   bin/lib/team.sh), a
 #   commit status or another App's check run of that name refused as not the App's check, on every
 #   word, else the check or status gh pr checks shows; no commit of the PR carries an agent
-#   attribution line, and the list read ends at the head.
+#   attribution line, and the list read ends at the head; and, for a project whose primary checkout
+#   is the code checkout this runs from, the merge of the head into origin's base leaves every file
+#   the base's hooks run in place, since each session started before the merge keeps running them
+#   (bin/lib/hook-paths removed, on the PR's branch and the base fetched into that checkout).
 #   No Markdown is read in that body: no heading, fenced block or HTML block ends what follows the
 #   line ## Before the merge word, and that line counts also where such a block quotes it.
 # Then, for a project with local_checks, team-checks runs them on the PR's head (fetched from
@@ -116,8 +119,8 @@
 # dequeued logged with the reasons, since a trial commit that carries agent-review lands whatever
 # this run says, unless every reason is one that cannot be told now, which leaves it queued and says
 # so: GitHub unread, a conflict GitHub has not worked out yet for a PR in no queue or whose queue
-# entry could not be read, the plan's files unread, the head not fetched for the local checks, and
-# local checks that could not run (team-checks exit 75), each
+# entry could not be read, the plan's files unread, the head not fetched for the local checks or
+# for the hooks check, and local checks that could not run (team-checks exit 75), each
 # classed where it is made; every other reason is a refusal that stands, a Discord message that
 # cannot be read back and a head not fetched to check a word among them, which fails closed at the
 # cost of a second enqueue. A PR GitHub does not let out is said, nothing logged; and a queued that
@@ -251,7 +254,13 @@
 # agent-team.heartbeat LaunchAgent's plist on macOS), it moves the heartbeat into teamd once with
 # team-timers enable, which writes heartbeat-enabled and removes the old timer or job, saying "the
 # heartbeat moved into teamd", or "the heartbeat did not move into teamd: <reason>; run team-timers
-# enable", the exit staying 0.
+# enable", the exit staying 0. Last of the follow, when settings files' hooks differ between the
+# checkout's old and new head (bin/lib/hook-paths changed), it names the coordinator, the assistant
+# and the open tasks' workers that are not stopped and whose hooks are in those files, since they
+# keep the hooks they started with until relaunched (hooks_changed_sessions in bin/lib/ledger.jq,
+# over claude agents --json --all): the workers to relaunch on a resume brief, and the coordinator
+# and the assistant to tell Daniel of. It names none when no such session's hooks changed; a
+# session list that cannot be read is said, naming the settings files, the exit staying 0.
 # Last, team-inbox takes the PR out of the team home's waiting.md; when that fails, a line on
 # stderr says so, and the exit stays 0.
 # It runs on the owner login throughout, every gh and git call and the scripts it runs, whatever
@@ -328,6 +337,32 @@ ensure_teamd() {
 code=$(cd "$(dirname "$TEAM_LIB")/.." && pwd -P)
 code_due=${code_lock%/*}/code-follow-due code_merged_base='' code_followed=''
 
+# The live team sessions whose hooks the follow of the code checkout from <old> to <new> changed,
+# said with who relaunches each: a session keeps the hooks it started with, whose scripts the
+# merge's check keeps in place, until it is relaunched. Nothing when no hook changed, and it never
+# fails the run. <dir> holds its files: name_relaunches <old> <new> <dir>
+name_relaunches() {
+  local changed files named workers others
+  if ! changed=$("$TEAM_LIB/hook-paths" changed "$code" "$1" "$2" 2>"$3/hooks-error"); then
+    echo "team-merge: which sessions' hooks the merge's follow changed cannot be told ($(grep -m1 . "$3/hooks-error" || echo "hook-paths failed")): relaunch the live sessions if ${1:0:7}..${2:0:7} changed a settings file's hooks" >&2
+    return 0
+  fi
+  [[ -n $changed ]] || return 0
+  files=${changed//$'\n'/, }
+  if ! bounded 30 claude agents --json --all </dev/null 2>/dev/null | jq -ce 'select(type == "array")' >"$3/sessions" 2>/dev/null ||
+    ! named=$(ledger_jq '(ledger_events | by_task) as $tasks | hooks_changed_sessions($tasks; $sessions[0]; $changed / "\n")' \
+      -nRc --slurpfile sessions "$3/sessions" --arg changed "$changed" "$TEAM_HOME/ledger.jsonl" 2>/dev/null); then
+    echo "team-merge: the merge's follow changed the hooks of $files, but the live sessions cannot be read (claude agents --json --all): relaunch every session that started with them" >&2
+    return 0
+  fi
+  [[ $named != '[]' ]] || return 0
+  echo "team-merge: the merge's follow changed the hooks of these live sessions, which keep the ones they started with until relaunched: $(jq -r 'map(.name) | join(", ")' <<<"$named")" >&2
+  workers=$(jq -r 'map(select(.worker).name) | join(", ")' <<<"$named")
+  others=$(jq -r 'map(select(.worker | not).name) | join(", ")' <<<"$named")
+  [[ -z $workers ]] || echo "team-merge: relaunch on a resume brief: $workers" >&2
+  [[ -z $others ]] || echo "team-merge: tell Daniel to relaunch: $others" >&2
+}
+
 # The code checkout follows the base, once, as the run that took the code checkout's lock ends
 # (never a --holds run): when this run merged the project whose primary checkout it is
 # (code_merged_base), or an earlier run left the follow to the last one to end (code_due names the
@@ -340,7 +375,7 @@ code_due=${code_lock%/*}/code-follow-due code_merged_base='' code_followed=''
 # follow one after the other, the second finding it up to date. A wait that runs out leaves the
 # follow due to the run that held the lock. It never fails the run: code_follow
 code_follow() {
-  local due_base='' still dir
+  local due_base='' still dir before='' after=''
   [[ ${TEAM_MERGE_CODE_PID:-} == "$$" && -z ${holds:-} && -z $code_followed ]] || return 0
   code_followed=1
   # The task's lock goes first, if this run still holds it, so it does not count itself landing.
@@ -370,8 +405,10 @@ code_follow() {
   due_base=${code_merged_base:-$due_base}
   if [[ -n $due_base ]] && dir=$(team_mktemp -d); then
     NET_ERR=$dir/net-err
+    before=$(git -C "$code" rev-parse -q --verify HEAD) || before=''
     if follow_base "$code" "$due_base"; then
       echo "team-merge: the code checkout $code: $FF_RESULT" >&2
+      after=$(git -C "$code" rev-parse -q --verify HEAD) || after=''
       # The merged sources' teamd, built now so no script waits on its build later.
       if teamd_build 2>"$dir/teamd-error"; then
         echo "team-merge: teamd built at $(git -C "$code" rev-parse --short=7 HEAD)" >&2
@@ -386,6 +423,7 @@ code_follow() {
   # Let go by its descriptor, so a process a step above left behind with it (git's maintenance
   # after the fetch) holds nothing once this run ends.
   flock -u "$TEAM_MERGE_CODE_FD" || true
+  [[ -z $before || -z $after || $before == "$after" ]] || name_relaunches "$before" "$after" "$dir"
 }
 
 # code_follow as the run ends otherwise than at the end of the script (a refusal, a dequeued, a
@@ -866,6 +904,23 @@ if ! jq -e .applies <<<"$head_word" >/dev/null || ((${#head_reasons[@]})); then
           jq_failed $?
         while IFS= read -r line; do if [[ -n $line ]]; then default_reasons+=("$line"); fi; done <<<"$outside"
       fi
+    fi
+  fi
+fi
+
+# A merge into the code checkout must leave every file the base's hooks run where it is, since each
+# session started before it keeps running them (bin/lib/hook-paths removed, which CI's data job
+# runs on the PR too): judged on the merge of the head into the base as origin has it now.
+if [[ ${state:-} == open && -n $head ]] && same_path "$(team_project "$project" path)" "$code"; then
+  if ! fetch_pr; then
+    later merge_reasons "whether the merge leaves every hooked script in place cannot be told: $branch and $base cannot be fetched into $primary: $fetch_error"
+  else
+    rc=0
+    "$TEAM_LIB/hook-paths" removed "$primary" "origin/$base" "$head" >"$scratch/hooked" 2>"$scratch/hooked-error" || rc=$?
+    if ((rc == 1)) && [[ -s $scratch/hooked ]]; then
+      while IFS= read -r line; do merge_reasons+=("the merge would break running sessions' hooks: $line"); done <"$scratch/hooked"
+    elif ((rc != 0)); then
+      merge_reasons+=("whether the merge leaves every hooked script in place cannot be told: $(grep -m1 . "$scratch/hooked-error" || echo "hook-paths exited $rc")")
     fi
   fi
 fi

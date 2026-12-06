@@ -1,0 +1,187 @@
+#!/usr/bin/env bash
+# What the hooks of a code checkout's settings run: a session reads its hooks as it starts and
+# keeps running them after the checkout moves under it, and a hook whose script is gone exits 127,
+# which blocks every call a blocking hook matches. So a change must leave each such file where it
+# is, which ci.yml's data job checks on a pull request to dev and on a merge queue's trial commit,
+# and team-merge on a merge into the code checkout's base; and a move of the checkout that changes
+# a session's hooks reaches that session only when it is relaunched, which team-merge says.
+#
+# Usage: hook-paths removed <repo> <base> <head>
+#        hook-paths changed <repo> <old> <new>
+#        hook-paths settings <repo> <rev>
+#
+# The settings are the root's *.settings.json, settings/*.json, .claude/settings*.json,
+# bin/lib/gate-claude-settings.json and each toolkit's hooks/hooks.json. A hook runs a file of the
+# repository when its command, or one of its args, names it under @TEAM_CODE@/, $HOME/agent-team/,
+# $CLAUDE_PROJECT_DIR/ or ${CLAUDE_PLUGIN_ROOT}/ (the toolkit's directory); a path a command
+# builds any other way is not seen.
+#
+#   removed   Names each file a hook of <base> runs that the merge of <head> into <base> (git
+#             merge-tree's) removes or renames, makes no longer executable, or leaves without the
+#             #! line it started with, a symlink read as the file it leads to within the tree. What
+#             a change leaves at the old path is its shim: it has to call the new command with what
+#             the old hook passes it, which nothing here reads, and it stays until every session
+#             started before the merge has been relaunched, since a later change that removes it
+#             passes, the base's settings naming it no more.
+#   changed   Names each settings file whose hooks differ between <old> and <new>, one added or
+#             removed with hooks among them.
+#   settings  Names the settings files of <rev>.
+#
+# Exit 0, or 1 when removed names a file, each on a line of stdout saying what goes wrong and what
+# to do; 2 a malformed command line; 3 when it cannot be told (a commit that cannot be read, a
+# merge with conflicts, settings that are not JSON).
+set -euo pipefail
+# No team home is read, so CI and a checkout that names none run it.
+# shellcheck disable=SC2034 # read by bin/lib/team.sh
+team_home_report=1
+source "$(dirname "${BASH_SOURCE[0]}")/team.sh" "$@"
+
+# A path with its . and .. parts taken out, one that leaves the tree still starting with ..
+normalize='def normalize:
+  reduce (split("/")[] | select(. != "" and . != ".")) as $part ([];
+    if $part == ".." and length > 0 and last != ".." then .[:-1] else . + [$part] end) | join("/");'
+
+# It cannot be told: untold <why>
+untold() {
+  echo "hook-paths: $*" >&2
+  exit 3
+}
+
+# The commit <rev> names: commit_of <rev>
+commit_of() {
+  git -C "$repo" rev-parse -q --verify "$1^{commit}" || untold "$1 is no commit in $repo"
+}
+
+# The settings files of <tree>, one per line: settings_files <tree>
+settings_files() {
+  local files
+  files=$(git -C "$repo" ls-tree -r --name-only "$1") || untold "the files of $1 cannot be read"
+  grep -E '^([^/]+\.settings\.json|settings/[^/]+\.json|\.claude/settings[^/]*\.json|bin/lib/gate-claude-settings\.json|toolkits/[^/]+/hooks/hooks\.json)$' \
+    <<<"$files" || true
+}
+
+# The hooks of the settings <file> in <commit> as one line of JSON with its keys sorted, {} when it
+# has none or <commit> has no such file: hooks_of <commit> <file>
+hooks_of() {
+  local entry
+  entry=$(git -C "$repo" ls-tree "$1" -- "$2") || untold "the files of $1 cannot be read"
+  if [[ -z $entry ]]; then
+    echo '{}'
+    return
+  fi
+  git -C "$repo" cat-file blob "$1:$2" | jq -ScM '.hooks // {}' 2>/dev/null ||
+    untold "$2 at ${1:0:7} is not JSON"
+}
+
+# The repository paths the hooks on stdin run, those of the settings <file>: paths_run <file>
+paths_run() {
+  jq -r --arg file "$1" "$normalize"'
+    ($file | if startswith("toolkits/") then split("/")[:2] | join("/") else "" end) as $plugin
+    | [.[]?[]? | .hooks[]? | .command, .args[]?] | .[] | strings
+    | scan("(@TEAM_CODE@|\\$\\{?HOME\\}?/agent-team|\\$\\{?CLAUDE_PROJECT_DIR\\}?|\\$\\{CLAUDE_PLUGIN_ROOT\\})/([A-Za-z0-9_.+/-]+)")
+    | (if .[0] == "${CLAUDE_PLUGIN_ROOT}" then "\($plugin)/\(.[1])" else .[1] end) | normalize'
+}
+
+# The mode and object of the file <path> names in <tree>, following symlinks within it, or
+# nothing when it names none: file_at <tree> <path>
+file_at() {
+  local path=$2 entry mode type object target hops
+  for ((hops = 0; hops < 10; hops++)); do
+    entry=$(git -C "$repo" ls-tree "$1" -- "$path") || untold "the files of $1 cannot be read"
+    [[ -n $entry ]] || return 0
+    read -r mode type object _ <<<"$entry"
+    [[ $type == blob ]] || return 0
+    if [[ $mode != 120000 ]]; then
+      echo "$mode $object"
+      return
+    fi
+    target=$(git -C "$repo" cat-file blob "$object")
+    [[ $target != /* ]] || return 0
+    path=$(jq -rn --arg path "$(dirname "$path")/$target" "$normalize"'$path | normalize')
+  done
+}
+
+# Whether the object <object> starts with #!: starts_with_shebang <object>
+starts_with_shebang() {
+  [[ $(git -C "$repo" cat-file blob "$1" 2>/dev/null | head -c 2 | tr -d '\0') == '#!' ]]
+}
+
+removed() {
+  local base head merged rc=0 files file hooks paths path was is mode object new_mode new_object why gone=0
+  local -a order=()
+  local -A run_by=()
+  base=$(commit_of "$1")
+  head=$(commit_of "$2")
+  merged=$(git -C "$repo" merge-tree --write-tree --no-messages "$base" "$head" 2>/dev/null) || rc=$?
+  ((rc != 1)) || untold "the merge of $2 into $1 conflicts"
+  ((rc == 0)) || untold "git merge-tree of $2 into $1 failed (exit $rc)"
+  merged=${merged%%$'\n'*}
+  files=$(settings_files "$base")
+  while IFS= read -r file; do
+    [[ -n $file ]] || continue
+    hooks=$(hooks_of "$base" "$file")
+    paths=$(paths_run "$file" <<<"$hooks")
+    while IFS= read -r path; do
+      [[ -n $path ]] || continue
+      if [[ -z ${run_by[$path]:-} ]]; then
+        order+=("$path")
+        run_by[$path]=$file
+      elif [[ ", ${run_by[$path]}, " != *", $file, "* ]]; then
+        run_by[$path]+=", $file"
+      fi
+    done <<<"$paths"
+  done <<<"$files"
+  for path in ${order[@]+"${order[@]}"}; do
+    was=$(file_at "$base" "$path")
+    # A path the base does not hold (a build's product, say) is none this change takes away.
+    [[ -n $was ]] || continue
+    is=$(file_at "$merged" "$path")
+    read -r mode object <<<"$was"
+    read -r new_mode new_object <<<"$is" || true
+    why=''
+    if [[ -z $is ]]; then
+      why="would be gone"
+    elif [[ $mode == 100755 && $new_mode != 100755 ]]; then
+      why="would no longer be executable"
+    elif starts_with_shebang "$object" && ! starts_with_shebang "$new_object"; then
+      why="would no longer start with a #! line"
+    fi
+    [[ -z $why ]] || {
+      echo "$path $why, though hooks in ${run_by[$path]} run it: leave a shim at that path that calls the new command"
+      gone=1
+    }
+  done
+  return "$gone"
+}
+
+changed() {
+  local old new old_files new_files files file before after
+  old=$(commit_of "$1")
+  new=$(commit_of "$2")
+  old_files=$(settings_files "$old")
+  new_files=$(settings_files "$new")
+  files=$(printf '%s\n%s\n' "$old_files" "$new_files" | LC_ALL=C sort -u)
+  while IFS= read -r file; do
+    [[ -n $file ]] || continue
+    before=$(hooks_of "$old" "$file")
+    after=$(hooks_of "$new" "$file")
+    [[ $before == "$after" ]] || echo "$file"
+  done <<<"$files"
+}
+
+usage="usage: hook-paths removed <repo> <base> <head> | changed <repo> <old> <new> | settings <repo> <rev>"
+case ${1:-} in
+  removed | changed) [[ $# -eq 4 ]] || usage_error "$usage" ;;
+  settings) [[ $# -eq 3 ]] || usage_error "$usage" ;;
+  *) usage_error "$usage" ;;
+esac
+command=$1 repo=$2
+shift 2
+case $command in
+  removed) removed "$@" ;;
+  changed) changed "$@" ;;
+  settings)
+    rev=$(commit_of "$1")
+    settings_files "$rev"
+    ;;
+esac

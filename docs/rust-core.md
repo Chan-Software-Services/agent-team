@@ -857,6 +857,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/guarded` | `team-model` | `none` | 5 | Config: the short list |
 | `bin/lib/harness.sh` | `harness-claude-code` | `harness` | 3, 5 | Not built: T656's verbs are the Harness port's operations from step 3; bash's callers move to the port at step 5 |
 | `bin/lib/health.jq` | `team-model` | `none` | 5 | Health problems, their own machine |
+| `bin/lib/hook-paths` | `team-guard` | `vcs` | 8 | Holds a merge from taking a script that running sessions' hooks run, and names the settings whose hooks a move changed |
 | `bin/lib/kill_rules.py` | `team-guard` | `harness` | 8 | |
 | `bin/lib/launch.sh` | `harness-claude-code` | `harness` | 5 | |
 | `bin/lib/ledger-contract.json` | `team-model` | `none` | 2 | Generated from team-model's contract table (`teamd generate contract`), held by a drift test |

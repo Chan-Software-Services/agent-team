@@ -43,7 +43,9 @@
 # always on a trial commit and by hand. The data job refuses what the PR
 # adds that the public repository never takes: a secret (gitleaks, over its commits) and a real
 # email address or an image (bin/lib/data-check code, over what it adds), naming paths and kinds,
-# never a value. The zizmor job audits the workflows offline and fails on any finding, each accepted
+# never a value; and, on a change bound for dev, a change that takes away a script that the
+# base's hooks run, which a session started before the merge would go on running
+# (bin/lib/hook-paths removed). The zizmor job audits the workflows offline and fails on any finding, each accepted
 # one ignored on its own line with its audit and reason.
 name: CI
 
@@ -495,9 +497,9 @@ jobs:
         run: tests/lease-spec
 
   # What the PR adds: no secret in its commits, no real email address, no image and no
-  # node_modules/ path in its files.
-  # On a merge queue's trial commit, what it adds to the commit the queue built it on.
-  # By hand, what the ref adds since origin/dev.
+  # node_modules/ path in its files; and what it takes away: no script the base's hooks run.
+  # On a merge queue's trial commit, what it changes in the commit the queue built it on.
+  # By hand, what the ref changes since origin/dev.
   data:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -530,6 +532,19 @@ jobs:
         run: gitleaks git --no-banner --redact=100 --verbose --log-opts="$PR_BASE..$PR_HEAD" .
       - name: No real email address, image or package tree in what the PR adds
         run: bin/lib/data-check code "$PR_BASE" "$PR_HEAD"
+      # A pull request's checkout is its merge commit, whose first parent is the base as it is now
+      # (future-clock's note); a trial commit's base is the merge group's, and by hand it is
+      # origin/dev's merge base.
+      - name: No hooked script taken from a running session
+        if: github.base_ref != 'main' && github.event.merge_group.base_ref != 'refs/heads/main'
+        env:
+          EVENT: ${{ github.event_name }}
+          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          base=$QUEUE_BASE_SHA
+          [[ $EVENT != pull_request ]] || base=$(git rev-parse HEAD^1)
+          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)
+          bin/lib/hook-paths removed . "$base" HEAD
 
   # The repository's workflows and any action or Dependabot config, offline, so it needs no token.
   # zizmor-online.yml runs the same zizmor online, never required: bump the pin in both.

@@ -2297,6 +2297,29 @@ def team_sessions($tasks; $sessions):
        task_state: (if $name.task == "T0" then "load-check" elif $events == null then "unknown"
          elif $events | is_open then "open" else "closed" end)}];
 
+# The live team sessions whose hooks a move of the code checkout changed, as {name, worker}, from
+# every task's events by id, the session list with every state (claude agents --json --all) and
+# the settings files whose hooks changed (bin/lib/hook-paths changed's lines): the coordinator and
+# the assistant, by their settings, and each worker of an open task by the shared worker settings,
+# its role's and the hooks file of each toolkit its latest launch named, or of any toolkit when no
+# launch names the session. A load check's probe in T0 is none. A stopped session reads its hooks
+# again when started; any other, an idle one a message wakes among them, keeps those it started
+# with.
+def hooks_changed_sessions($tasks; $sessions; $changed):
+  [$sessions[] | select(.state != "stopped") | . as $session
+    | if .name == "coordinator" or .name == "assistant" then
+        {name, worker: false, files: ["\(.name).settings.json"]}
+      else
+        team_sessions($tasks; [$session])[]
+        | select(.task_state == "open")
+        | ([($tasks[.task] // [])[] | select(.event == "launch" and live_session(.session; [$session]) != null)]
+           | last) as $launch
+        | {name, worker: true, files: (["settings/worker.json", "settings/\(.role).json"]
+            + if $launch == null then [$changed[] | select(startswith("toolkits/"))]
+              else [$launch.toolkits[]? | "toolkits/\(.)/hooks/hooks.json"] end)}
+      end
+    | select(any(.files[]; IN($changed[]))) | {name, worker}];
+
 # Sort by task number.
 def by_task_number: sort_by(.task[1:] | tonumber);
 

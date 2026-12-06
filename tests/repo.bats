@@ -2565,6 +2565,20 @@ COMMANDS
   done
 }
 
+# The code checkout follows dev, so only a change bound for dev can take a hooked script from a
+# running session; a promotion to main follows moves dev already took.
+@test "CI's data job holds the hooked scripts to their paths on a change bound for dev, against the base its merge commit or trial commit was built on" {
+  local ci=$REPO_ROOT/.github/workflows/ci.yml step
+  step=$(sed -n '/^  data:$/,/^  [a-z]/p' "$ci" | sed -n '/^      - name: No hooked script taken from a running session$/,/^      - \|^  [a-z]/p')
+  grep -qxF "        if: github.base_ref != 'main' && github.event.merge_group.base_ref != 'refs/heads/main'" <<<"$step"
+  grep -qxF '          EVENT: ${{ github.event_name }}' <<<"$step"
+  grep -qxF '          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}' <<<"$step"
+  grep -qxF '          base=$QUEUE_BASE_SHA' <<<"$step"
+  grep -qxF '          [[ $EVENT != pull_request ]] || base=$(git rev-parse HEAD^1)' <<<"$step"
+  grep -qxF '          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)' <<<"$step"
+  grep -qxF '          bin/lib/hook-paths removed . "$base" HEAD' <<<"$step"
+}
+
 # What breaks the zizmor rule in the checkout <dir>, one per line: each tracked YAML line whose
 # zizmor ignore names no audit or gives no reason after the bracket, as <path>:<line>, and each
 # zizmor config file, which would ignore by file or wholesale: zizmor_problems <dir>
