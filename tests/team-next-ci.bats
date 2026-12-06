@@ -18,28 +18,6 @@ teardown() {
   teamd_test_stop
 }
 
-# teamd_reads_github: teamd, whose start takes the stubs off its PATH, finds a gh of its own after
-# them that answers its read of a pr report's PR <n> in any repo from on_github's fixture of <n>,
-# else at $GH_HEAD on feat/T7-toil (pr_on_github's), open on main, and fails any other call.
-teamd_reads_github() {
-  local dir=$BATS_TEST_TMPDIR/teamd-stubs
-  mkdir -p "$dir"
-  cat >"$dir/gh" <<'SH'
-#!/usr/bin/env bash
-[[ $# == 2 && $1 == api && $2 =~ ^repos/([^/]+/[^/]+)/pulls/([0-9]+)$ ]] || { echo "unplanned teamd gh call: $*" >&2; exit 1; }
-repo=${BASH_REMATCH[1]} n=${BASH_REMATCH[2]}
-if [[ -f $STUB_FIXTURES/github-$n ]]; then
-  pr=$(cat "$STUB_FIXTURES/github-$n")
-else
-  pr=$(jq -cn --arg h "${GH_HEAD:?}" '{headRefOid: $h, headRefName: "feat/T7-toil"}')
-fi
-jq -c --arg repo "$repo" --arg n "$n" '{html_url: "https://github.com/\($repo)/pull/\($n)", number: ($n | tonumber),
-  state: "open", merged_at: null, head: {sha: .headRefOid, ref: .headRefName}, base: {ref: "main", repo: {full_name: $repo}}}' <<<"$pr"
-SH
-  chmod +x "$dir/gh"
-  PATH=${PATH/"$BATS_TEST_TMPDIR/stubs:"/"$BATS_TEST_TMPDIR/stubs:$dir:"}
-}
-
 # The failures red_checks logs on its ci: each one's name, class, kind, link and step.
 red_logged() {
   jq -c '.failures | map({name, class, kind, link, step})' "$STUB_FIXTURES/team-ci-wait.out"

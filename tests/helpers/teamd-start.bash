@@ -10,7 +10,8 @@
 # with that PATH, since the programs the lease runs (git, gh, claude for the fence's session list
 # and stop, systemctl for the heartbeat it disables) are the test's, as they were when the scripts
 # ran them, whichever launcher started it. teamd-bin's claude lists the sessions a test sends
-# reports as while one is sent, and hands every other call to the test's claude stub.
+# reports as while one is sent, and hands every other call to the test's claude stub; its gh runs
+# the test's $BATS_TEST_TMPDIR/teamd-stubs/gh when there is one, else the gh next on PATH.
 #
 # teamd_test_start <teamd>: starts the test's own service when none answers for that home, under
 # flock on $BATS_TEST_TMPDIR/teamd-start.lock, so two clients at once start one. A service answers

@@ -315,15 +315,15 @@ teardown() {
   teamd_test_stop
 }
 
-# teamd_reads_github: teamd, whose start takes the stubs off its PATH, finds a gh of its own after
-# them that answers its read of a pr report's PR from fake_github's file of it under $GH_DIR, and
-# fails any other call.
+# teamd_reads_github: teamd's gh (tests/helpers/teamd-bin/gh) runs $BATS_TEST_TMPDIR/teamd-stubs/gh,
+# which answers its read of a pr report's PR from fake_github's file of it under $GH_DIR and hands
+# every other call to the test's gh stub; the script under test runs the stub alone, as ever.
 teamd_reads_github() {
   local dir=$BATS_TEST_TMPDIR/teamd-stubs
   mkdir -p "$dir"
   cat >"$dir/gh" <<'SH'
 #!/usr/bin/env bash
-[[ $# == 2 && $1 == api && $2 =~ ^repos/([^/]+)/([^/]+)/pulls/([0-9]+)$ ]] || { echo "unplanned teamd gh call: $*" >&2; exit 1; }
+[[ $# == 2 && $1 == api && $2 =~ ^repos/([^/]+)/([^/]+)/pulls/([0-9]+)$ ]] || exec "$BATS_TEST_TMPDIR/stubs/gh" "$@"
 file=$GH_DIR/${BASH_REMATCH[1]}_${BASH_REMATCH[2]}-${BASH_REMATCH[3]}.json
 [[ -f $file ]] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
 jq -c '{html_url: .url, number, state: (if .state == "OPEN" then "open" else "closed" end),
@@ -331,7 +331,6 @@ jq -c '{html_url: .url, number, state: (if .state == "OPEN" then "open" else "cl
   head: {sha: .headRefOid, ref: .headRefName}, base: {ref: .baseRefName, repo: {full_name: (.url | split("/")[3:5] | join("/"))}}}' "$file"
 SH
   chmod +x "$dir/gh"
-  PATH=${PATH/"$BATS_TEST_TMPDIR/stubs:"/"$BATS_TEST_TMPDIR/stubs:$dir:"}
 }
 
 # reports <session> <kind> [<field>=<value>]...: the T1 worker of <session> reports <kind> with

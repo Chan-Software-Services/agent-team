@@ -197,6 +197,28 @@ rollup() {
 
 url=https://github.com/owner/proj/pull/9
 
+# teamd_reads_github: teamd's gh (tests/helpers/teamd-bin/gh) runs $BATS_TEST_TMPDIR/teamd-stubs/gh,
+# which answers its read of a pr report's PR <n> in any repo from on_github's fixture of <n>, else
+# at $GH_HEAD on feat/T7-toil (pr_on_github's), open on main, and hands every other call to the
+# test's gh stub; the script under test runs the stub alone, as ever.
+teamd_reads_github() {
+  local dir=$BATS_TEST_TMPDIR/teamd-stubs
+  mkdir -p "$dir"
+  cat >"$dir/gh" <<'SH'
+#!/usr/bin/env bash
+[[ $# == 2 && $1 == api && $2 =~ ^repos/([^/]+/[^/]+)/pulls/([0-9]+)$ ]] || exec "$BATS_TEST_TMPDIR/stubs/gh" "$@"
+repo=${BASH_REMATCH[1]} n=${BASH_REMATCH[2]}
+if [[ -f $STUB_FIXTURES/github-$n ]]; then
+  pr=$(cat "$STUB_FIXTURES/github-$n")
+else
+  pr=$(jq -cn --arg h "${GH_HEAD:?}" '{headRefOid: $h, headRefName: "feat/T7-toil"}')
+fi
+jq -c --arg repo "$repo" --arg n "$n" '{html_url: "https://github.com/\($repo)/pull/\($n)", number: ($n | tonumber),
+  state: "open", merged_at: null, head: {sha: .headRefOid, ref: .headRefName}, base: {ref: "main", repo: {full_name: $repo}}}' <<<"$pr"
+SH
+  chmod +x "$dir/gh"
+}
+
 # on_github <PR number> <head> [<head branch>]: the gh stub answers gh pr view <number> --repo
 # owner/proj with that head and head branch (the task's by default); any other PR is not found.
 on_github() {

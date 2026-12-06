@@ -93,18 +93,9 @@ SH
 }
 
 @test "team sessions prints the sandbox's service's sessions from the ledger and one claude agents list" {
-  local bin=$BATS_TEST_TMPDIR/claude-bin
-  mkdir -p "$bin"
-  cat >"$bin/claude" <<SH
-#!/bin/sh
-echo "\$*" >>"$BATS_TEST_TMPDIR/claude-calls"
-cat <<'LIST'
-[{"id":"bbbb2222","name":"T1-builder-01","state":"working","sessionId":"bbbb2222-0000"},
+  stub_reply claude '[{"id":"bbbb2222","name":"T1-builder-01","state":"working","sessionId":"bbbb2222-0000"},
  {"id":"cccc3333","name":"T1-reviewer","state":"stopped","sessionId":"cccc3333-0000"},
- {"id":"eeee5555","name":"coordinator","state":"blocked","sessionId":"eeee5555-0000"}]
-LIST
-SH
-  chmod +x "$bin/claude"
+ {"id":"eeee5555","name":"coordinator","state":"blocked","sessionId":"eeee5555-0000"}]'
   cat >"$TEAM_HOME/ledger.jsonl" <<'JSONL'
 {"ts":"2026-12-01T00:00:00Z","task":"T1","event":"launch","role":"builder","session":"aaaa1111","toolkits":[],"worktree":"/work/T1-01","ticket":"01","brief":"brief-build-01"}
 {"ts":"2026-12-01T00:01:00Z","task":"T1","event":"launch","role":"builder","session":"bbbb2222","toolkits":[],"worktree":"/work/T1-01","ticket":"01","brief":"brief-resume-build-01"}
@@ -112,16 +103,16 @@ SH
 {"ts":"2026-12-01T00:03:00Z","task":"T2","event":"launch","role":"planner","session":"dddd4444","toolkits":[],"worktree":"/work/T2"}
 {"ts":"2026-12-01T00:04:00Z","task":"T2","event":"closed"}
 JSONL
-  PATH=$bin:$PATH run_bin -0 team sessions
+  run_bin -0 team sessions
   assert_equal "$output" "T1-builder-01 bbbb2222 resumed busy
 T1-reviewer cccc3333 launched gone
 coordinator eeee5555 waiting-on-permission
 assistant - gone"
-  PATH=$bin:$PATH run_bin -0 team sessions --json
+  run_bin -0 team sessions --json
   assert_equal "$(jq -c '[.sessions[] | [.task, .name, .session, .role, .ticket, .worktree, .life, .activity]], .coordinator.session, .assistant' <<<"$output")" '[["T1","T1-builder-01","bbbb2222","builder","01","/work/T1-01","resumed","busy"],["T1","T1-reviewer","cccc3333","reviewer",null,"/work/T1","launched","gone"]]
 "eeee5555"
 {"name":"assistant","session":null,"activity":"gone","quiet":null,"running":null}'
-  assert_equal "$(cat "$BATS_TEST_TMPDIR/claude-calls")" "agents --json"
+  assert_equal "$(stub_calls claude)" '["agents","--json"]'
   teamd_test_stop
 }
 
