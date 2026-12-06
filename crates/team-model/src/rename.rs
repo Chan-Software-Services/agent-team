@@ -1,0 +1,239 @@
+use serde_json::{Map, Value};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KindRename {
+    pub old: &'static str,
+    pub new: &'static str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum On {
+    Every,
+    Kinds(&'static [&'static str]),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FieldRename {
+    pub old: &'static str,
+    pub new: &'static str,
+    pub on: On,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shape {
+    One,
+    List,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reference {
+    pub field: &'static str,
+    pub on: On,
+    pub shape: Shape,
+}
+
+pub const VERSION: u64 = 2;
+
+pub const DOOR: &str = "discord";
+
+pub const KINDS: &[KindRename] = &[
+    KindRename {
+        old: "thread",
+        new: "conversation",
+    },
+    KindRename {
+        old: "interview-thread",
+        new: "interview-conversation",
+    },
+    KindRename {
+        old: "walk-note",
+        new: "walk-message",
+    },
+    KindRename {
+        old: "image-posted",
+        new: "attachment-posted",
+    },
+    KindRename {
+        old: "image-retracted",
+        new: "attachment-retracted",
+    },
+];
+
+pub const FIELDS: &[FieldRename] = &[
+    FieldRename {
+        old: "discord_thread",
+        new: "conversation",
+        on: On::Kinds(&[
+            "thread",
+            "interview-thread",
+            "image-posted",
+            "image-retracted",
+        ]),
+    },
+    FieldRename {
+        old: "discord_message",
+        new: "message",
+        on: On::Every,
+    },
+    FieldRename {
+        old: "discord_channel",
+        new: "channel",
+        on: On::Every,
+    },
+    FieldRename {
+        old: "thread",
+        new: "conversation_kind",
+        on: On::Kinds(&["image-posted", "image-retracted", "walk"]),
+    },
+    FieldRename {
+        old: "threads",
+        new: "conversations",
+        on: On::Kinds(&["closed"]),
+    },
+];
+
+pub const REFERENCES: &[Reference] = &[
+    Reference {
+        field: "conversation",
+        on: On::Every,
+        shape: Shape::One,
+    },
+    Reference {
+        field: "message",
+        on: On::Every,
+        shape: Shape::One,
+    },
+    Reference {
+        field: "channel",
+        on: On::Every,
+        shape: Shape::One,
+    },
+    Reference {
+        field: "relay",
+        on: On::Kinds(&["done"]),
+        shape: Shape::One,
+    },
+    Reference {
+        field: "reseeded",
+        on: On::Kinds(&["walk"]),
+        shape: Shape::One,
+    },
+    Reference {
+        field: "conversations",
+        on: On::Kinds(&["closed"]),
+        shape: Shape::List,
+    },
+];
+
+pub const GENERATED: &str = "by team-model's rename table (crates/team-model); edit the table, then run teamd generate upcast-jq > bin/lib/upcast.jq";
+
+pub const ABOUT: &[&str] = &[
+    "The wire's door-neutral names, schema version 2: wire_upcast takes a ledger line of any version, 0, 1 or 2, to version 2's names and shapes, and passes a line already in them unchanged.",
+    "It renames the line's kind, then each field the table renames on that kind, then makes each door reference, a string of digits or a whole number, the object {\"door\": \"discord\", \"id\": \"<digits>\"}; anything but an object with a string event it leaves as it is, and it writes no v.",
+    "ledger_jq in bin/lib/team.sh includes it, and ledger_events in bin/lib/ledger.jq applies it after canonical_event, so the library's readers read version 2's names only.",
+];
+
+#[must_use]
+pub fn new_kind(old: &str) -> Option<&'static str> {
+    KINDS
+        .iter()
+        .find(|rename| rename.old == old)
+        .map(|rename| rename.new)
+}
+
+#[must_use]
+pub fn upcast_jq() -> String {
+    let mut text = format!("# @generated {GENERATED}\n#\n");
+    for line in ABOUT {
+        text.push_str("# ");
+        text.push_str(line);
+        text.push('\n');
+    }
+    text.push_str("\ndef wire_upcast:\n");
+    text.push_str(&format!(
+        "  def door_reference: if (type == \"string\" or type == \"number\") and (tostring | test(\"\\\\A[0-9]+\\\\z\")) then {{\"door\": {}, \"id\": tostring}} else . end;\n",
+        json(&Value::from(DOOR))
+    ));
+    text.push_str(
+        "  def door_references: if type == \"array\" then map(door_reference) else . end;\n",
+    );
+    text.push_str("  if type == \"object\" and (.event | type) == \"string\" then\n");
+    text.push_str(&format!(
+        "    .event = ({}[.event] // .event)\n",
+        json(&kind_map())
+    ));
+    text.push_str("    | .event as $kind\n");
+    text.push_str(&format!(
+        "    | ({} + ({}[$kind] // {{}})) as $fields\n",
+        json(&every_field_map()),
+        json(&kind_field_map())
+    ));
+    text.push_str(
+        "    | (if any(keys_unsorted[]; $fields[.] != null) then with_entries(.key |= ($fields[.] // .)) else . end)\n",
+    );
+    for reference in REFERENCES {
+        let field = json(&Value::from(reference.field));
+        let apply = match reference.shape {
+            Shape::One => "door_reference",
+            Shape::List => "door_references",
+        };
+        let when = match reference.on {
+            On::Every => format!("has({field})"),
+            On::Kinds(kinds) => format!(
+                "($kind | IN({})) and has({field})",
+                kinds
+                    .iter()
+                    .map(|kind| json(&Value::from(*kind)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        };
+        text.push_str(&format!(
+            "    | (if {when} then .[{field}] |= {apply} else . end)\n"
+        ));
+    }
+    text.push_str("  else . end;\n");
+    text
+}
+
+fn kind_map() -> Value {
+    Value::Object(
+        KINDS
+            .iter()
+            .map(|rename| (rename.old.to_owned(), Value::from(rename.new)))
+            .collect(),
+    )
+}
+
+fn every_field_map() -> Value {
+    Value::Object(
+        FIELDS
+            .iter()
+            .filter(|rename| rename.on == On::Every)
+            .map(|rename| (rename.old.to_owned(), Value::from(rename.new)))
+            .collect(),
+    )
+}
+
+fn kind_field_map() -> Value {
+    let mut kinds: Map<String, Value> = Map::new();
+    for rename in FIELDS {
+        let On::Kinds(on) = rename.on else {
+            continue;
+        };
+        for kind in on {
+            let kind = new_kind(kind).unwrap_or(kind);
+            let fields = kinds
+                .entry(kind.to_owned())
+                .or_insert_with(|| Value::Object(Map::new()));
+            if let Value::Object(fields) = fields {
+                fields.insert(rename.old.to_owned(), Value::from(rename.new));
+            }
+        }
+    }
+    Value::Object(kinds)
+}
+
+fn json(value: &Value) -> String {
+    value.to_string()
+}
