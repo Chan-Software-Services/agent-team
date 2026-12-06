@@ -8,7 +8,7 @@ use crate::verbs::route;
 use crate::wire::{
     API_VERSION, AppendAnswer, AppendRequest, ErrorEnvelope, Hello, LeaseAnchorRequest,
     LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest,
-    ReportShowAnswer, SessionsAnswer, Status,
+    ReportShowAnswer, SessionsAnswer, Status, UptakeAnswer, UptakeQuery,
 };
 
 pub const SCHEMA_FILE: &str = "crates/team-api/api-v1.schema.json";
@@ -69,6 +69,10 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
         Verb::ReportShow => (
             None,
             Some(generator.subschema_for::<ReportShowAnswer>().to_value()),
+        ),
+        Verb::Uptake => (
+            Some(generator.subschema_for::<UptakeQuery>().to_value()),
+            Some(generator.subschema_for::<UptakeAnswer>().to_value()),
         ),
         Verb::Report => (
             Some(generator.subschema_for::<Report>().to_value()),

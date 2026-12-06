@@ -291,6 +291,11 @@ pub enum Reason {
         path: PathBuf,
     },
     WorktreeNotADirectory(PathBuf),
+    SplitOutsideWindow {
+        split: String,
+        since: Option<String>,
+        until: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -442,6 +447,7 @@ impl Reason {
             Reason::UnknownLaunchRole(..) => "unknown_launch_role",
             Reason::PathNotAbsolute { .. } => "path_not_absolute",
             Reason::WorktreeNotADirectory(..) => "worktree_not_a_directory",
+            Reason::SplitOutsideWindow { .. } => "split_outside_window",
         }
     }
 }
@@ -943,6 +949,17 @@ impl fmt::Display for Reason {
                 "the worktree {} is not a directory",
                 path.display()
             ),
+            Reason::SplitOutsideWindow {
+                split,
+                since,
+                until,
+            } => match since {
+                Some(since) => write!(
+                    formatter,
+                    "the split {split} is not strictly between --since {since} and --until {until}"
+                ),
+                None => write!(formatter, "the split {split} is not before --until {until}"),
+            },
         }
     }
 }
@@ -1680,6 +1697,22 @@ mod tests {
             (
                 Reason::WorktreeNotADirectory(PathBuf::from("/work/tree")),
                 "the worktree /work/tree is not a directory",
+            ),
+            (
+                Reason::SplitOutsideWindow {
+                    split: "2026-12-01T00:00:00Z".to_owned(),
+                    since: Some("2026-12-02T00:00:00Z".to_owned()),
+                    until: "2026-12-03T00:00:00Z".to_owned(),
+                },
+                "the split 2026-12-01T00:00:00Z is not strictly between --since 2026-12-02T00:00:00Z and --until 2026-12-03T00:00:00Z",
+            ),
+            (
+                Reason::SplitOutsideWindow {
+                    split: "2026-12-04T00:00:00Z".to_owned(),
+                    since: None,
+                    until: "2026-12-03T00:00:00Z".to_owned(),
+                },
+                "the split 2026-12-04T00:00:00Z is not before --until 2026-12-03T00:00:00Z",
             ),
         ];
         let mut ids = std::collections::BTreeMap::new();

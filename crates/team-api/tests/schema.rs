@@ -71,6 +71,7 @@ fn every_verb_is_in_the_schema_with_its_route() {
     );
     assert_eq!(route(Verb::LeaseStatus), (Method::Get, "/v1/lease/status"));
     assert_eq!(route(Verb::LeaseTake), (Method::Post, "/v1/lease/take"));
+    assert_eq!(route(Verb::Uptake), (Method::Post, "/v1/uptake"));
 }
 
 #[test]
@@ -96,6 +97,7 @@ fn each_request_and_answer_names_its_type_and_every_named_type_is_defined() {
         json!({"$ref": "#/$defs/ReportShowAnswer"})
     );
     for (verb, request, answer) in [
+        ("uptake", Some("UptakeQuery"), "UptakeAnswer"),
         ("lease_status", None, "LeaseStatusAnswer"),
         ("lease_check", None, "LeaseCheckAnswer"),
         ("lease_take", Some("LeaseTakeRequest"), "LeaseAnswer"),
@@ -151,6 +153,43 @@ fn each_request_and_answer_names_its_type_and_every_named_type_is_defined() {
     assert_eq!(
         schema["$defs"]["Activity"]["enum"],
         json!(["busy", "idle", "stalled", "waiting-on-permission", "gone"])
+    );
+    assert_eq!(schema["$defs"]["UptakeTool"]["enum"], json!(["codegraph"]));
+    assert_eq!(
+        schema["$defs"]["UptakePeriod"]["enum"],
+        json!(["before", "after", "all"])
+    );
+    assert_eq!(
+        schema["$defs"]["UptakeArm"]["enum"],
+        json!(["-", "codegraph"])
+    );
+    assert_eq!(
+        keys(&schema["$defs"]["UptakeGroup"]["properties"]),
+        [
+            "role",
+            "period",
+            "arm",
+            "sessions",
+            "read",
+            "missing",
+            "using",
+            "share",
+            "calls",
+            "mcp",
+            "cli",
+            "calls_per_session",
+            "calls_per_using",
+            "first",
+            "after_search",
+            "searches_per_session",
+            "reads_per_session",
+            "end_context",
+            "subagent_calls"
+        ]
+    );
+    assert_eq!(
+        keys(&schema["$defs"]["UptakeStopRule"]["properties"]),
+        ["read", "using", "share", "under_a_third"]
     );
     assert_eq!(
         schema["$defs"]["Life"]["enum"],

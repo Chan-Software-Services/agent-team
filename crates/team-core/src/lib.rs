@@ -7,6 +7,7 @@ pub mod notice;
 pub mod replay;
 pub mod reports;
 pub mod sessions;
+pub mod uptake;
 pub mod writer;
 
 #[must_use]

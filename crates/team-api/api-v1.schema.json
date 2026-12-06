@@ -41,6 +41,16 @@
         "$ref": "#/$defs/ReportShowAnswer"
       }
     },
+    "uptake": {
+      "method": "POST",
+      "path": "/v1/uptake",
+      "request": {
+        "$ref": "#/$defs/UptakeQuery"
+      },
+      "answer": {
+        "$ref": "#/$defs/UptakeAnswer"
+      }
+    },
     "report": {
       "method": "POST",
       "path": "/v1/reports",
@@ -620,6 +630,259 @@
         "events",
         "pending",
         "next"
+      ]
+    },
+    "UptakeQuery": {
+      "type": "object",
+      "properties": {
+        "tool": {
+          "$ref": "#/$defs/UptakeTool"
+        },
+        "project": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "since": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "until": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "split": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "tool"
+      ]
+    },
+    "UptakeTool": {
+      "type": "string",
+      "enum": [
+        "codegraph"
+      ]
+    },
+    "UptakeAnswer": {
+      "type": "object",
+      "properties": {
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UptakeGroup"
+          }
+        },
+        "stop_rule": {
+          "$ref": "#/$defs/UptakeStopRule"
+        }
+      },
+      "required": [
+        "groups",
+        "stop_rule"
+      ]
+    },
+    "UptakeGroup": {
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string"
+        },
+        "period": {
+          "$ref": "#/$defs/UptakePeriod"
+        },
+        "arm": {
+          "$ref": "#/$defs/UptakeArm"
+        },
+        "sessions": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "read": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "missing": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "using": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "share": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "calls": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "mcp": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "cli": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "calls_per_session": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "calls_per_using": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "first": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UptakeSpread"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "after_search": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "searches_per_session": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reads_per_session": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "end_context": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "subagent_calls": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "role",
+        "period",
+        "arm",
+        "sessions",
+        "read",
+        "missing",
+        "using",
+        "calls",
+        "mcp",
+        "cli",
+        "after_search",
+        "subagent_calls"
+      ]
+    },
+    "UptakePeriod": {
+      "type": "string",
+      "enum": [
+        "before",
+        "after",
+        "all"
+      ]
+    },
+    "UptakeArm": {
+      "type": "string",
+      "enum": [
+        "-",
+        "codegraph"
+      ]
+    },
+    "UptakeSpread": {
+      "type": "object",
+      "properties": {
+        "median": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "min": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "max": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "median",
+        "min",
+        "max"
+      ]
+    },
+    "UptakeStopRule": {
+      "type": "object",
+      "properties": {
+        "read": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "using": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "share": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "under_a_third": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "read",
+        "using",
+        "under_a_third"
       ]
     },
     "Report": {

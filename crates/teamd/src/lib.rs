@@ -5,4 +5,5 @@ pub mod lease;
 pub mod reports;
 pub mod schedule;
 pub mod service;
+pub mod uptake;
 pub mod watch;
