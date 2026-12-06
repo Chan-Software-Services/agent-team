@@ -112,6 +112,11 @@ refute_grep() {
   if grep -n "$@"; then return 1; fi
 }
 
+# The first review's bullet on naming a fix, which holds no "widening" and follows its Not verified bullet.
+names_fix() {
+  echo "- A fix you name beside a finding, and a test plan's expected result, is what the builder builds and the next review judges: name one, through the path the code already has for the case, never a choice beside a second place, field or rule that decides it, and check it as you check the change, against the states the code meets and the text it would make untrue; where you have not, name only the behaviour that must hold."
+}
+
 # The sentence asking for <file>'s Not verified section, with the clause on team-review-comment
 # when a re-review's brief posts it (a first review's posting line names it instead):
 # not_verified <file> [posts].
@@ -615,6 +620,7 @@ the checks
 - Local checks: none.
   Run them on `@HEAD@` with `@CODE@/bin/team-checks conv @HEAD@`, which runs them as `team-merge` does, in a fresh shared clone checked out at that head, and say in `.scratch/task/review.md` whether it passed; a failure is **blocking**, and they set no GitHub status.
 - Before its counts, `.scratch/task/review.md` holds a `## Not verified` section: each behaviour this change touches that neither your reading, a test, CI nor a check proved (on a platform CI does not run, against a real outside service or real data, or a step only Daniel can take), each with what would prove it, or the line `none`; it is no finding and moves no count.
+- A fix you name beside a finding, and a test plan's expected result, is what the builder builds and the next review judges: name one, through the path the code already has for the case, never a choice beside a second place, field or rule that decides it, and check it as you check the change, against the states the code meets and the text it would make untrue; where you have not, name only the behaviour that must hold.
 - There is no PR yet: the builder stopped before the no-mistakes gate, which runs once this review passes or its findings are fixed, and reviews the code line by line after you.
 - Write your findings to `.scratch/task/review.md`, numbered, each with its file and line, one kind, `blocking`, `note: correctness`, `note: security`, `note: real-data`, `note: design` or `note`, and one scope, `change` (a line the branch adds or changes) or `before` (code it did not change).
   Before `## Not verified`, it holds a `## Design` section answering, for the whole change, "does this add a special case where a design change would remove the class?" in one or two sentences, and, when the project keeps `docs/adr/`, naming the ADRs the change touches.
@@ -803,10 +809,6 @@ EOF
   checked() {
     echo "  A fix you name and a test plan's expected result are one you have checked as you check the change, and a widening finding's fix undoes or narrows what the earlier fix added (reverting it, or making the earlier finding a documented limit in the code's header), never adds to it, unless that leaves a \`blocking\` or \`note: security\` finding open, which you say."
   }
-  # The first review's bullet, which holds no "widening".
-  names_fix() {
-    echo "- A fix you name beside a finding, and a test plan's expected result, is what the builder builds and the next review judges: name one, through the path the code already has for the case, never a choice beside a second place, field or rule that decides it, and check it as you check the change, against the states the code meets and the text it would make untrue; where you have not, name only the behaviour that must hold."
-  }
   local areas="the guarded areas the change touches, of \`ci\`, \`migrations\`, \`deploy\`, \`permissions\`, \`secrets\` and \`guardrails\`, by the paths \`$REPO_ROOT/bin/lib/guarded\` lists for the project or by what the code does in a file of any name (CI or the checks a PR must pass, a migration of production data, the deploy, auth or permission checks, secrets handling and, on agent-team, the team's guards), or none"
   run_bin -0 team-brief T12 reviewer --name review --set head="${heads[T12]}" --set "checks=the checks"
   brief=$(<"$output")
@@ -865,11 +867,13 @@ $(checked)
   run_bin -0 team-brief T12 reviewer --name review --set head="${heads[T12]}" --set "checks=the checks"
   assert_contains "$(<"$output")" "they set no GitHub status.
 - $(not_verified .scratch/task/review.md)
+$(names_fix)
 - There is no PR yet:"
   run_bin -0 team-brief T14 reviewer --name review --set pr=$pr --set head="${heads[T14]}" --set "checks=the checks"
   brief=$(<"$output")
   assert_contains "$brief" "they set no GitHub status.
 - $(not_verified .work/task/review.md)
+$(names_fix)
 - Write your findings to"
   # Only its posting line, which a first review before its PR never renders, names the refusal.
   assert_contains "$brief" "\`$REPO_ROOT/bin/team-review-comment $pr .work/task/review.md\`, which refuses a file with no \`## Not verified\` section."
