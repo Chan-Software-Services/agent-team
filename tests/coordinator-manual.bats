@@ -57,7 +57,7 @@ topic 5858"
 # manual_lines: the manual's lines equal it, so a PR that adds a line removes one.
 manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
-manual_bytes=29802
+manual_bytes=29800
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -280,13 +280,16 @@ events_section() {
   grep -qxF -- '- Send `T<n> BLOCKED report-tool <the tool'"'"'s answer'"'"'s first line, or "missing">` to `coordinator` with SendMessage, and wait.' <<<"$body"
   grep -qxF -- '- Once the coordinator answers that `teamd` serves, report again with the same kind and fields: `team mcp` sends it under the same id, so it is logged once.' <<<"$body"
   grep -qxF -- '- Never send a report'"'"'s content as a message: the coordinator logs no worker'"'"'s report by hand.' <<<"$body"
+  # teamd serving mends neither a tool still missing, since team mcp starts only with the session,
+  # nor a refusal of a sender in no launch's process tree, so the section says what to send then.
+  grep -qxF -- '- A tool still missing once `teamd` serves, or a refusal saying the sender runs in no launch'"'"'s process tree, is a limit `teamd` cannot mend: `team mcp` starts only with the session, and `teamd` takes a report only from a launch'"'"'s process tree, so only a new start of the session mends it. Send `T<n> BLOCKED report-tool <that line> after teamd serves` once, and wait.' <<<"$body"
   # No line sends a report kind as a message: the one T<n> line it sends is the BLOCKED report-tool.
   if grep -nF '<KIND>' <<<"$body"; then return 1; fi
   for kind in QUESTION BLOCKED ALLOWED-WAY NEED-TOOLKIT PAUSED FAILED INJECTION TICKET-DONE REVIEW-READY MERGED-BASE PR VERDICT GATE DONE; do
     if grep -n "T<n> $kind\\b" <<<"$body" | grep -vF 'T<n> BLOCKED report-tool <'; then return 1; fi
   done
   # The coordinator's step on that line: teamd made to serve, then the worker told, nothing logged.
-  grep -qF 'on a worker'"'"'s `T<n> BLOCKED report-tool`, run `teamd service ensure`, see `team status` answer, then tell it "T<n> teamd serves: report again", logging nothing.' <<<"$(section coordinator Discord)"
+  grep -qF 'on a worker'"'"'s `T<n> BLOCKED report-tool`, run `teamd service ensure` till `team status` answers, tell it "T<n> teamd serves: report again", logging nothing; stow and resume one `after teamd serves`.' <<<"$(section coordinator Discord)"
   if grep -nF 'a worker sends if its `report` tool is missing or fails' "$REPO_ROOT/roles/coordinator.md"; then return 1; fi
 }
 
@@ -426,7 +429,7 @@ worker_roles() { roles | grep -vxe coordinator -e assistant -e assistant-read; }
   # The Discord bullet: who Daniel's direct contact is, what goes to it, how, and the one line to
   # Daniel; then a topic task, the assistant's, of which the coordinator keeps only the session
   # and the lines it sends, which no report logs; and a worker's BLOCKED report-tool, which it answers.
-  grep -qxF -- "- Daniel's direct contact is the assistant in \`#assistant\`, which \`claude-assistant\` starts and you never hear: hand it each walkthrough, manual step, login or spike Daniel asks for, and each step of yours that needs their hands, with \`team-assistant send walkthrough\` or \`spike --file <body>\` and \`COORDINATOR H<n> <kind>\` sent to \`assistant\`, and tell Daniel in a line to go to \`#assistant\`. A topic task (\`team-topic\`) is the assistant's: open, plan, review, merge or ping none of it; stow, resume (\`resume\`, \`resume-crash\`) and recover its \`T<n>-topic\` session as any worker's, and log each \`T<n> PAUSED\`, \`BLOCKED\`, \`FAILED\` or \`INJECTION\` it sends, with \`team-log T<n> <kind> role=<its role> session=<its name>\` and the fields it asks for; on a worker's \`T<n> BLOCKED report-tool\`, run \`teamd service ensure\`, see \`team status\` answer, then tell it \"T<n> teamd serves: report again\", logging nothing." <<<"$discord"
+  grep -qxF -- "- Daniel's direct contact is the assistant in \`#assistant\`, which \`claude-assistant\` starts and you never hear: hand it each walkthrough, manual step, login or spike Daniel asks for, and each step needing their hands, with \`team-assistant send walkthrough\` or \`spike --file <body>\` and \`COORDINATOR H<n> <kind>\` sent to \`assistant\`, and send Daniel to \`#assistant\`. A topic task (\`team-topic\`) is the assistant's: open, plan, review, merge or ping none of it; stow, resume (\`resume\`, \`resume-crash\`) and recover its \`T<n>-topic\` session as any worker's, and log each \`T<n> PAUSED\`, \`BLOCKED\`, \`FAILED\` or \`INJECTION\` it sends, with \`team-log T<n> <kind> role=<its role> session=<its name>\` and its fields; on a worker's \`T<n> BLOCKED report-tool\`, run \`teamd service ensure\` till \`team status\` answers, tell it \"T<n> teamd serves: report again\", logging nothing; stow and resume one \`after teamd serves\`." <<<"$discord"
   # The coordinator no longer keeps manual-steps.md: each new step goes to the assistant, as the
   # Discord bullet above says how.
   grep -qxF -- "- You write directly only \`tasks/\`, the projects' \`memory/<project>/\`, and the ledger through the scripts; \`manual-steps.md\` is the assistant's, so a new step only Daniel can take goes to it (Discord)." "$manual"

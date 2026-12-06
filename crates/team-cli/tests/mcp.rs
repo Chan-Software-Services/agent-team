@@ -317,6 +317,44 @@ fn the_give_up_answer_names_the_id_and_a_same_fields_call_sends_it_again() {
 }
 
 #[test]
+fn a_cancelled_call_teamd_answered_is_sent_again_under_a_new_id_by_a_same_fields_call() {
+    let fixture = fixture(|count, report| match count {
+        0 => envelope(&unavailable()),
+        _ => recorded(report),
+    });
+    let time = Time::new();
+    let mut server = server(&fixture, &time, 300);
+    let request = |id: u64| {
+        json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": {"name": "report", "arguments":
+                {"kind": "paused", "fields": {"why": "the base moved"}}}})
+    };
+    let cancelled = json!({"jsonrpc": "2.0", "method": "notifications/cancelled",
+        "params": {"requestId": 1, "reason": "the user stopped it"}});
+    let mut output = Vec::new();
+
+    server
+        .serve(
+            &mut format!("{}\n{cancelled}\n{}\n", request(1), request(2)).as_bytes(),
+            &mut output,
+        )
+        .expect("serves");
+
+    let answers: Vec<Value> = String::from_utf8(output)
+        .expect("utf-8")
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("one JSON answer a line"))
+        .collect();
+    assert_eq!(answers.len(), 2, "{answers:?}");
+    let posts = posts(&fixture);
+    assert_eq!(posts.len(), 3, "{posts:?}");
+    assert_eq!(identity(&posts[1]), identity(&posts[0]));
+    assert_ne!(posts[2]["id"], posts[0]["id"], "{posts:?}");
+    assert_eq!(time.waits(), [1]);
+    assert!(server.unanswered.is_empty());
+}
+
+#[test]
 fn no_socket_at_all_is_resent_on_the_schedule_then_given_up() {
     let root = tempfile::tempdir().expect("tempdir");
     let home: PathBuf = root.path().join("records");

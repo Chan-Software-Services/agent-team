@@ -15,6 +15,7 @@ For the planner, the builder, the reviewer and ops, when the `report` tool is mi
 
 - Send `T<n> BLOCKED report-tool <the tool's answer's first line, or "missing">` to `coordinator` with SendMessage, and wait.
 - Once the coordinator answers that `teamd` serves, report again with the same kind and fields: `team mcp` sends it under the same id, so it is logged once.
+- A tool still missing once `teamd` serves, or a refusal saying the sender runs in no launch's process tree, is a limit `teamd` cannot mend: `team mcp` starts only with the session, and `teamd` takes a report only from a launch's process tree, so only a new start of the session mends it. Send `T<n> BLOCKED report-tool <that line> after teamd serves` once, and wait.
 - Never send a report's content as a message: the coordinator logs no worker's report by hand.
 - A send that finds two coordinators goes as "A send finds two coordinators" says.
 

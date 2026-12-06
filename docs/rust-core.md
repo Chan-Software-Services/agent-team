@@ -177,7 +177,7 @@ The principals are Daniel through a door; Daniel's own user at the command line;
 One table in `team-model`, the verbs table, says which verbs of the API each may call.
 The socket's peer credentials say which local user spoke, and `teamd` refuses a peer of another user.
 `teamd` issues a token per door from step 4 and per session from step 5, never shared; until then every peer of the same user is `DanielAtCommandLine`.
-A work session holds no token: it reports through `team mcp`'s `report` tool, which sends each typed report over `teamd`'s socket, and `teamd` takes it as the report of the launch whose Claude process the socket's peer runs under, so a session can report only as itself (H322); `teamd` judges a report only while its sender waits on that socket, and reads none back from a file; [Ports and adapters](#ports-and-adapters) says how.
+A work session holds no token: it reports through `team mcp`'s `report` tool, which sends each typed report over `teamd`'s socket, and `teamd` takes it as the report of the launch whose Claude process the socket's peer runs under, so through the socket a session can report only as itself (H322); `teamd` judges a report only while its sender waits on that socket, and reads none back from a file but the ledger, whose lines are what is trusted, so until tokens whatever writes the ledger can forge a report; [Ports and adapters](#ports-and-adapters) says how.
 A judgment or a conversation session calls the API with its own token, held to its role's verbs, and no session can give a word.
 
 The authority policy is a guarded path in each of its forms, the authority tables of `team-model` and the rule registry's authority file, so a change to either needs Daniel's per-head word (H262 Q4).
@@ -380,10 +380,12 @@ The usage record, `usage/<machine>/<day>.jsonl`, is the neutral form of read-tra
 Messaging is a team MCP server every session has, `team mcp`, written in Rust (T703 Q2): a session reports to the engine or to a session by name, and lists the team's sessions; its `report` tool is step 3's, and its `sessions` tool and `send_to_session` step 6's.
 Its delivery is the adapter's send, so the model's habit of reporting to the coordinator holds on every harness.
 Step 3 built its one tool, `report`: `team mcp` sends the report over `teamd`'s socket, and `teamd` takes the socket's peer pid, walks its parents through Platform's ancestry to the nearest that is a launch's Claude process in the session list, and takes the report as that launch's.
-`teamd` refuses a report whose sender runs under no launch's Claude process, and one whose `session`, `session_id` or `task` is not that launch's, so a session cannot report as another launch.
+`teamd` refuses a report whose sender runs under no launch's Claude process, and one whose `session`, `session_id` or `task` is not that launch's, so a session cannot report through the socket as another launch.
 Every process a session starts runs under its Claude process and counts as that session, so code a session runs, such as a PR's local checks a reviewer runs under `team-checks`, can report as it.
 It refuses a report whose id is not the shape `team mcp` makes, `<YYYYMMDD>T<HHMMSS>Z-` and six lowercase hex digits, and one from a launch that has ended, naming the live launch that replaced it when there is one.
-`teamd` keeps no report on disk and judges one only while its sender waits on the socket, so nothing it judges is read back from a file (T703 design-9a336dee): the record of a report is its lines in the ledger, keyed by `report_id`.
+`teamd` keeps no report on disk and judges one only while its sender waits on the socket, so no report it judges is read back from a file but the ledger (T703 design-9a336dee): the record of a report is its lines in the ledger, keyed by `report_id`.
+The ledger is what is trusted: `teamd` replays a ledger changed outside it, and takes any line carrying `report_id`, `report_kind` and `report_session` as a record, so until tokens a same-user process that writes such lines, or appends as writer `teamd`, forges a report past every check of the intake, shown and handed on as that session's; a builder is write-confined only where its project sets `confine=on`.
+A sender that closes its connection before the answer ends its report's judging, and drops its append while it waits on the ledger's lock: nothing is recorded until the sender's resend under the same id, which is judged afresh.
 When `teamd` answers neither a verdict nor a refusal, as when it is stopped or an append outwaits the ledger's lock, `team mcp` sends the report again under the same id for up to five minutes, then answers the worker that `teamd` has not answered, and a report of the same kind and fields the worker sends again goes under that id.
 A report whose id the ledger already holds is answered from the ledger's lines, appending nothing, when its task, session and kind are the ones those lines name, and refused otherwise.
 A refused report is told only to its sender, which waits for the answer; nothing is appended to the ledger and the coordinator is told nothing.
@@ -400,6 +402,8 @@ At each start the reconciler takes each claim a crash left standing by its kind'
 - **Known gaps**: what a switch from Claude Code loses outright: auto mode's classifier, which the judged check stands in for; Remote Control and the claude.ai session view, whose one kept use is the permission answer; the Discord channel plugin, until `door-discord` carries conversation; the subscription's quota windows and their economics; auto memory's writing; `claude plugin eval` for the skills' evals; a pre-compaction hold a hook can block.
   Guard coverage differs per harness, so confinement stays the boundary.
   A session killed while its report call waits, and then resumed, may send again under a new id a report `teamd` appended without answering, which is then logged twice.
+  So may a call Claude Code cancels: `team mcp` reads no cancel and runs the call's resends on, and when `teamd` answers within the window the report is taken off the unanswered list, so the worker's next call of the same kind and fields sends a new id and the report is logged twice.
+  A tool `team mcp` never started stays missing however `teamd` serves, as does a report from a process under no launch's Claude process: only a new start of the session mends either.
   On Claude Code nothing but the channel plugin and its own cross-session message puts text into an idle session.
 
 ### Clock and timers

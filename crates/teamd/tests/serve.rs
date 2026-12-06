@@ -1135,6 +1135,58 @@ fn a_report_whose_append_outwaited_a_held_lock_is_unavailable_and_recorded_once_
 }
 
 #[test]
+fn a_report_whose_sender_closed_while_its_append_waited_on_the_lock_is_dropped_and_recorded_when_sent_again()
+ {
+    let home = Home::new();
+    let worktree = home.root.join("work/T1-01");
+    fs::write(
+        home.ledger(),
+        format!("{}\n", launch("T1", "01", "aaaa1111", &worktree)),
+    )
+    .expect("the ledger");
+    let bin = home.stub_claude(&listed(std::process::id()));
+    let mut service = serve_with(&home, &bin);
+    let _ready = home.connect(&mut service);
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(home.records().join("ledger.jsonl.lock"))
+        .expect("the lock file opens");
+    lock.lock().expect("the test takes the lock");
+
+    let body = serde_json::to_string(&sent(REPORT_ID, "T1-builder-01", MINE, "the base is gone"))
+        .expect("the report");
+    let mut stream = UnixStream::connect(home.socket()).expect("the socket answers");
+    stream
+        .write_all(
+            format!(
+                "POST /v1/reports HTTP/1.1\r\nHost: teamd\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .as_bytes(),
+        )
+        .expect("the report is written");
+    thread::sleep(Duration::from_secs(2));
+    drop(stream);
+    thread::sleep(Duration::from_secs(1));
+    drop(lock);
+    thread::sleep(Duration::from_secs(2));
+    assert_eq!(lines_of_report(&home, REPORT_ID), 0, "{}", home.text());
+
+    let verdict = home
+        .connect(&mut service)
+        .report(&sent(REPORT_ID, "T1-builder-01", MINE, "the base is gone"))
+        .expect("the verdict once sent again");
+    let verdict = serde_json::to_value(&verdict).expect("the verdict");
+    assert_eq!(verdict["outcome"], "recorded", "{verdict}");
+    assert_eq!(lines_of_report(&home, REPORT_ID), 1, "{}", home.text());
+    assert_no_report_file(&home, &[&worktree]);
+
+    let output = terminate(&mut service);
+    assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
+}
+
+#[test]
 fn an_id_the_ledger_holds_for_another_launch_or_another_kind_is_refused_as_taken() {
     let home = Home::new();
     let mine = home.root.join("work/T1-01");
