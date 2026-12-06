@@ -43,6 +43,7 @@ fn the_fake_records_each_operation() {
         fake.runtime_dir(),
         fake.temp_dir(),
     );
+    assert_eq!(fake.find_program("codegraph"), None);
     let _ = fake.capabilities();
     let service = spec("teamd");
     fake.service_install(&service).expect("an install");
@@ -97,6 +98,9 @@ fn the_fake_records_each_operation() {
             Operation::StateDir,
             Operation::RuntimeDir,
             Operation::TempDir,
+            Operation::FindProgram {
+                name: "codegraph".to_owned()
+            },
             Operation::Capabilities,
             Operation::ServiceInstall { spec: service },
             Operation::ServiceStart {
@@ -359,6 +363,10 @@ fn the_fake_refuses_an_environment_outside_its_root() {
         },
         Environment {
             temp: None,
+            ..Environment::inside(root.path())
+        },
+        Environment {
+            search_path: Some(std::env::join_paths([root.path(), outside.path()]).expect("a PATH")),
             ..Environment::inside(root.path())
         },
     ];

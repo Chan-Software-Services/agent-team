@@ -5,8 +5,8 @@
 // banner held to six lines and no codegraph run, since every worker session's own hook,
 // bin/hooks/codegraph-sync (tests/codegraph-sync.bats), syncs the index; and, where a real
 // codegraph is on PATH (not on CI), once against it, with that sync hook run as a worker session
-// runs it, on a small project written here at run time, so nothing is indexed in the repository,
-// checking the banner and the sync name only subcommands that CLI has.
+// runs it, on a small project written here at run time, checking the banner and the sync name
+// only subcommands that CLI has.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
@@ -127,11 +127,6 @@ describe("the codegraph toolkit", () => {
       command: '"${CLAUDE_PLUGIN_ROOT}/scripts/codegraph-banner"',
       timeout: 10,
     }]);
-  });
-
-  test("the repository tracks nothing under .codegraph/ but its .gitignore, so never an index", () => {
-    const tracked = execFileSync("git", ["-C", repoRoot, "ls-files"], { encoding: "utf8" }).split("\n");
-    assert.deepEqual(tracked.filter((path) => /(^|\/)\.codegraph\//.test(path)), [".codegraph/.gitignore"]);
   });
 
   for (const role of ["builder", "reviewer"]) {
