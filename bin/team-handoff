@@ -7,7 +7,11 @@
 # One line per step; each step is idempotent, so a run interrupted anywhere, run again, finishes
 # the handoff. In order:
 #   1. lease       This machine holds the lease, confirmed against origin (team lease check), or
-#                  exit 1 (75 when GitHub is unreachable) with nothing changed. --check is this
+#                  exit 1 (75 when GitHub is unreachable) with nothing changed. A handoff whose
+#                  release is recorded (step 7) goes on to steps 8 and 9, reading that release from
+#                  this machine's own lease record (~/.local/state/agent-team/lease.json, which
+#                  teamd writes) and asking no teamd, which it has stopped or is about to; one
+#                  interrupted before that record was made reads it through teamd. --check is this
 #                  step alone.
 #   2. stow        team-stow --all --cause handoff --down, its lines passed through: each open
 #                  task's branches checked against origin's before any of its sessions stops (a
@@ -39,17 +43,25 @@
 #                  push left in the team home's tracking ref: the handoff's commit>, so the
 #                  released lease's anchor names the ledger end of the commit origin has, the
 #                  stowed events in it.
-#   8. The message: "Released at 14:05 from home-pc. The `team-resume --wait` started on the other
+#   8. teamd       teamd service stop, "teamd: <its line>": teamd, which the release goes through,
+#                  stopped once the lease is released and checked stopped, so the next boot, or
+#                  team-resume, starts it on the current binary; on every run that gets here. One
+#                  that will not stop is said ("team-handoff: teamd: <why>; the lease is
+#                  released"), the step is not recorded done, and the handoff goes on.
+#   9. The message: "Released at 14:05 from home-pc. The `team-resume --wait` started on the other
 #      machine takes the team now; with none running there, run `team-resume` there.", or with
 #      --here "Released at 14:05 from home-pc for a restart here. After the restart, run
-#      `team-resume` here.", then "Config captured: CLAUDE.md (new), skills/stow (changed)."
-#      naming what step 4 captured, or "Config captured: nothing.", then a line for each thing it
-#      did not capture ("Config: settings.json left to Daniel: it has an env key, which may hold a
-#      secret.").
-#      --json prints {machine, epoch, released_at, here, message, captured, tasks} instead, here
-#      true for --here, captured being the message's config lines, tasks each open task's latest
-#      stowed from this machine as {task, worktrees, roles, sessions}, and the step lines go to
-#      stderr. A machine whose lease its handoff already released prints the message again.
+#      `team-resume` here.", then "teamd is stopped: the next boot, or `team-resume`, starts it on
+#      the current binary.", or "teamd did not stop: <why>; run `<this checkout>/target/release/teamd
+#      service stop` before the machine shuts down.", then "Config captured: CLAUDE.md (new),
+#      skills/stow (changed)." naming what step 4 captured, or "Config captured: nothing.", then a
+#      line for each thing it did not capture ("Config: settings.json left to Daniel: it has an env
+#      key, which may hold a secret.").
+#      --json prints {machine, epoch, released_at, here, message, teamd, captured, tasks} instead,
+#      here true for --here, message being the release line, teamd the message's teamd line,
+#      captured its config lines, tasks each open task's latest stowed from this machine as {task,
+#      worktrees, roles, sessions}, and the step lines go to stderr. A machine whose lease its
+#      handoff already released prints the message again.
 # --retire, once the message is posted: refuses while this machine holds the lease, then starts a
 # detached process (its own session) that, 3 s after the call returns, runs claude stop
 # and claude rm for each session named coordinator in any state but stopped (claude agents --json
@@ -182,21 +194,36 @@ step_done() {
   fi
 }
 
-# 1. The lease: held here, or released by this very handoff.
-held_rc=0
-team team lease check >/dev/null 2>"$err" || held_rc=$?
-if ((held_rc == 75)); then
-  echo "team-handoff: GitHub unreachable; no handoff while offline ($(first_error))" >&2
-  exit 75
-fi
-held_why=$(first_error)
-rc=0
-lease=$(team team lease status --json 2>"$err") || rc=$?
-if ((rc == 75)); then
-  echo "team-handoff: GitHub unreachable; no handoff while offline ($(first_error))" >&2
-  exit 75
-elif ((rc)); then
-  die "cannot read the lease: $(first_error)"
+# This machine's own lease record, which teamd writes, when it shows released the very lease whose
+# release this handoff recorded (step 7); fails otherwise.
+recorded_release() {
+  local recorded
+  recorded=$(jq -ce 'select(.done >= 7)' "$progress" 2>/dev/null) || return 1
+  jq -ce --arg machine "$machine" --argjson recorded "$recorded" \
+    'select(.state == "released" and .holder == $machine and .epoch == $recorded.epoch and .taken_at == $recorded.taken_at)' \
+    "$record" 2>/dev/null
+}
+
+# 1. The lease: held here, or released by this very handoff. Past its recorded release the handoff
+# has stopped teamd, or is about to, so a run again asks it nothing.
+held_rc=0 held_why=''
+if lease=$(recorded_release); then
+  held_rc=1
+else
+  team team lease check >/dev/null 2>"$err" || held_rc=$?
+  if ((held_rc == 75)); then
+    echo "team-handoff: GitHub unreachable; no handoff while offline ($(first_error))" >&2
+    exit 75
+  fi
+  held_why=$(first_error)
+  rc=0
+  lease=$(team team lease status --json 2>"$err") || rc=$?
+  if ((rc == 75)); then
+    echo "team-handoff: GitHub unreachable; no handoff while offline ($(first_error))" >&2
+    exit 75
+  elif ((rc)); then
+    die "cannot read the lease: $(first_error)"
+  fi
 fi
 epoch=$(jq -r .epoch <<<"$lease") taken_at=$(jq -r '.taken_at // ""' <<<"$lease")
 saved=$(jq -c --argjson epoch "$epoch" --arg taken "$taken_at" \
@@ -318,10 +345,26 @@ if [[ -z $finished ]]; then
   fi
   ((rc == 0)) || die "release: $(first_error)"
   echo "lease: $out"
-  step_done 7
+fi
+# The release, made just now or found by step 1: recorded before teamd stops, so that a run again
+# reads it with no teamd.
+step_done 7
+
+# 8. teamd, once the lease it releases through is released. teamd_run dies on a failure, so it runs
+# in a subshell, which writes why to err.
+if out=$( (exec {lock_fd}>&- && teamd_run service stop && printf '%s\n' "$TEAMD_OUT") 2>"$err"); then
+  cat "$err" >&2
+  echo "teamd: $out"
+  teamd_line="teamd is stopped: the next boot, or \`team-resume\`, starts it on the current binary."
+  step_done 8
+else
+  stop_why=$(first_error)
+  echo "team-handoff: teamd: $stop_why; the lease is released" >&2
+  code=$(dirname "$bin")
+  teamd_line="teamd did not stop: $stop_why; run \`${code/#"$HOME"/\~}/target/release/teamd service stop\` before the machine shuts down."
 fi
 
-# 8. The message.
+# 9. The message.
 released_at=$(jq -r '.written_at // empty' "$record" 2>/dev/null) || released_at=''
 [[ -n $released_at ]] || released_at=$(date -u +%FT%TZ)
 if [[ $here == true ]]; then
@@ -338,11 +381,11 @@ if [[ $mode == json ]]; then
       | $tasks[$task] | map(select(.event == "stowed" and .machine == $machine)) | last
       | select(. != null) | {task: $task, worktrees, roles, sessions}]
     | {machine: $machine, epoch: $epoch, released_at: $released, here: $here, message: $message,
-      captured: $captured, tasks: .}' \
+      teamd: $teamd, captured: $captured, tasks: .}' \
     -nR --arg machine "$machine" --argjson epoch "$epoch" --arg released "$released_at" --argjson here "$here" \
-    --arg message "$message" \
+    --arg message "$message" --arg teamd "$teamd_line" \
     --argjson captured "$captured" "$TEAM_HOME/ledger.jsonl" >&"$json_fd"
 else
-  echo "$message"
+  printf '%s\n' "$message" "$teamd_line"
   jq -r '.[]' <<<"$captured"
 fi

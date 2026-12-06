@@ -184,7 +184,8 @@ posts() {
   head=$(git -C "${wt:?}" rev-parse HEAD)
 
   run_bin -0 team-handoff
-  [[ ${lines[-2]} == "Released at "*" from home-pc. The \`team-resume --wait\` started on the other machine takes the team now; with none running there, run \`team-resume\` there." ]]
+  [[ ${lines[-3]} == "Released at "*" from home-pc. The \`team-resume --wait\` started on the other machine takes the team now; with none running there, run \`team-resume\` there." ]]
+  assert_equal "${lines[-2]}" "teamd is stopped: the next boot, or \`team-resume\`, starts it on the current binary."
   assert_equal "${lines[-1]}" "Config captured: nothing."
   assert_equal "$(git -C "${home_origin:?}" rev-parse feat/T1-work)" "$head"
   # The builder's session and the assistant's went; the coordinator retires itself after posting.
@@ -297,7 +298,8 @@ nothing to launch: 02 running in session $old; 03 blocked on 02"
   run_bin -0 --separate-stderr team-handoff --here
   assert_contains "$output" "sessions: T1: stopped and removed T1-builder ($builder)"
   assert_contains "$output" "stacks: T1 home: stackfix-1 is stopped, its data kept"
-  [[ ${lines[-2]} == "Released at "*" from home-pc for a restart here. After the restart, run \`team-resume\` here." ]]
+  [[ ${lines[-3]} == "Released at "*" from home-pc for a restart here. After the restart, run \`team-resume\` here." ]]
+  assert_equal "${lines[-2]}" "teamd is stopped: the next boot, or \`team-resume\`, starts it on the current binary."
   TEAM_HANDOFF_RETIRE_SECONDS=0 run_bin -0 team-handoff --retire
   local tries=0
   until [[ -z $(session_id coordinator) ]] || ((tries++ > 100)); do sleep 0.1; done
@@ -315,6 +317,8 @@ nothing to launch: 02 running in session $old; 03 blocked on 02"
   run_bin -0 --separate-stderr team-resume
   assert_equal "$stderr" ""
   report=$(reported)
+  # The shutdown stopped teamd, and the resume's first step starts it.
+  assert_equal "${lines[0]}" "teamd: teamd started"
   assert_contains "$output" "lease: home-pc holds the lease, epoch 1"
   assert_contains "$output" "T1: stowed here on home-pc: a same-machine resume"
   assert_equal "$(lease_json | jq -c '[.holder, .epoch, .state, .stolen_from]')" '["home-pc",1,"held",null]'
@@ -355,8 +359,13 @@ nothing to launch: 02 running in session $old; 03 blocked on 02"
   until [[ -z $(session_id coordinator) ]] || ((tries++ > 100)); do sleep 0.1; done
   assert_equal "$(home_pc_sessions)" ""
 
-  # The freeze holds: the lease is released and the team home is clean. Daniel runs the rewrite,
-  # then the force push it printed.
+  # The freeze holds: the lease is released and the team home is clean. Daniel's check of it, with
+  # teamd stopped by the handoff (the test's own serve, which the fake systemd does not run, is
+  # ended here), reads the last known lease. Daniel runs the rewrite, then the force push it printed.
+  teamd_test_stop
+  run -75 --separate-stderr "$TEAM_CLI_FOR_TESTS" lease status
+  assert_equal "${lines[0]}" "UNCONFIRMED: teamd does not answer; this is the last known lease"
+  assert_contains "$output" "state: released"
   assert_equal "$(lease_json | jq -r .state)" released
   assert_equal "$(git -C "${TEAM_HOME:?}" status --porcelain)" ""
   local old new

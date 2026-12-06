@@ -98,6 +98,8 @@ SH
 
   make_machine laptop
   laptop=$BATS_TEST_TMPDIR/machines/laptop
+  # laptop's teamd is installed and running, as team-bootstrap leaves a machine.
+  on_machine laptop "$TEAMD_FOR_TESTS" service ensure >/dev/null
   daniel_heard "$HOME"
   daniel_heard "$laptop/home"
   code_checkout
@@ -151,13 +153,14 @@ laptop_state() {
     -name sessions.json -prune -o -print 2>/dev/null | sort
 }
 
-@test "after a handoff, laptop resumes: doctor, pull, code, config, lease, heartbeat, worktree, report and coordinator" {
+@test "after a handoff, laptop resumes: teamd, doctor, pull, code, config, lease, heartbeat, worktree, report and coordinator" {
   hand_off
 
   on_machine laptop run_bin -0 --separate-stderr team-resume
   report=$(reported)
   assert_equal "$stderr" ""
-  assert_equal "${lines[0]}" "github: origin answers; the lease is released by home-pc, epoch 1"
+  assert_equal "${lines[0]}" "teamd: teamd is running and current"
+  assert_equal "${lines[1]}" "github: origin answers; the lease is released by home-pc, epoch 1"
   assert_contains "$output" "doctor: WARN lease: released, epoch 1"
   assert_contains "$output" "doctor: 1 passed, 1 warned"
   assert_contains "$output" "team home: dev fast-forwarded to $(git -C "${team_origin:?}" rev-parse --short=7 dev)"
@@ -251,6 +254,8 @@ assistant: started, with its stow note and its digest"
   run_bin -0 --separate-stderr team-resume
   report=$(reported)
   assert_equal "$stderr" ""
+  # The shutdown stopped teamd.
+  assert_equal "${lines[0]}" "teamd: teamd started"
   assert_contains "$output" "lease: home-pc holds the lease, epoch 1"
   assert_contains "$output" "T1: stowed here on home-pc: a same-machine resume"
   assert_contains "$output" "coordinator: started, with the resume skill and the report"
@@ -285,6 +290,31 @@ assistant: started, with its stow note and its digest"
     '[{"task":"T1","here":false,"stowed":null,"crashed":null}]'
   assert_equal "$(jq -c '.tasks[0].worktrees[0] | [.worktree, .moved, .head, .snapshot]' "$report")" "[\"$wt\",false,\"$head\",null]"
   assert_equal "$(cat "$wt/a.txt")" "live"
+}
+
+@test "a teamd that is stopped is started by the resume's first step, and the resume goes on" {
+  hand_off
+  on_machine laptop systemctl --user stop agent-team-teamd.service
+
+  on_machine laptop run_bin -0 --separate-stderr team-resume
+  assert_equal "$stderr" ""
+  assert_equal "${lines[0]}" "teamd: teamd started"
+  assert_contains "$output" "lease: laptop holds the lease, epoch 2"
+}
+
+@test "a teamd that cannot be ensured stops the resume at its first step, with nothing changed" {
+  hand_off
+  local before
+  before=$(laptop_state)
+  touch "$laptop/home/.fake-systemd/down"
+
+  on_machine laptop run_bin -1 --separate-stderr team-resume
+  [[ $stderr == "team-resume: teamd: systemctl --user "*" failed: Failed to connect to user scope bus"*"; fix it, then run team-resume again" ]]
+  assert_equal "$output" ""
+  [[ ! -e $BATS_TEST_TMPDIR/doctor.runs ]]
+  assert_equal "$(laptop_state)" "$before"
+  assert_equal "$(lease_json | jq -c '[.holder, .state]')" '["home-pc","released"]'
+  assert_equal "$(coordinator_launches)" ""
 }
 
 @test "while home-pc holds a fresh lease, the resume refuses and changes nothing" {
@@ -513,7 +543,7 @@ team-doctor-trust-home"
   assert_equal "$(lease_json | jq -r .state)" released
 }
 
-@test "offline, the resume exits 75 at its first step, before the doctor, changing nothing" {
+@test "offline, the resume exits 75 at its github step, before the doctor, changing nothing" {
   hand_off
   git -C "${laptop:?}/team" remote set-url origin "https://127.0.0.1:9/agent-team.git"
   local before
