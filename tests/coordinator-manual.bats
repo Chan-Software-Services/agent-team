@@ -805,7 +805,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qF '("-# Default merge word withdrawn for <T<n>, project <name> or every project> since <link>")' "$sop"
   grep -qF '"-# Default merge word withdrawn for \(default_scope_text) since "' "$REPO_ROOT/bin/lib/ledger.jq"
   grep -qF '"Default merge word withdrawn for <T<n>, project <name> or every project> since <ts> (Discord message <id>, <task>)"' "$sop"
-  grep -qF '"Default merge word withdrawn for \(default_scope_text) since \(.ts) (Discord message \(.discord_message), \(.task))"' "$REPO_ROOT/bin/lib/ledger.jq"
+  grep -qF '"Default merge word withdrawn for \(default_scope_text) since \(.ts) (Discord message \(.message | door_id), \(.task))"' "$REPO_ROOT/bin/lib/ledger.jq"
   grep -qF '"on the plan you approved, <link>" or "on the plan the coordinator approved at <ts>"' "$sop"
   grep -qF 'on="the plan you approved, https://discord.com/channels/' "$REPO_ROOT/bin/team-merge"
   grep -qF 'the plan the coordinator approved at' "$REPO_ROOT/bin/team-merge"
