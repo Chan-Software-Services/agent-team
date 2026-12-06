@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use team_api::client::Client;
 use team_api::wire::{
     LeaseAccept, LeaseAnchorRequest, LeaseAnswer, LeaseOutcome, LeaseReleaseRequest, LeaseState,
-    LeaseSteal, LeaseTakeRequest, ReplayStatus, ScheduleStatus, socket_path,
+    LeaseSteal, LeaseTakeRequest, ReplayStatus, ScheduleStatus, canonical_home, socket_path,
 };
 use team_clock::{FakeClock, Timestamp};
 use team_core::lease::Ports;
@@ -329,7 +329,7 @@ fn serve(
         let shared = Arc::new(Shared {
             platform: platform.clone(),
             identity: Identity {
-                team_home: home.to_path_buf(),
+                team_home: canonical_home(home).expect("the home"),
                 started_at: NOW.to_owned(),
                 uid: UID,
                 user: "daniel".to_owned(),
