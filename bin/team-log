@@ -309,14 +309,14 @@ typed=$(ledger_jq '
 # blocked on a task is task, any other worker; a paused has no default.
 case $event in
   held | blocked | waiting | paused)
-    typed=$(jq -c '
-      if .event == "held" and .discord_message == null then
+    typed=$(ledger_jq '
+      if .event == "held" and (wire_upcast | .message) == null then
         "a held is Daniel'"'"'s hold, and needs discord_message, the id of Daniel'"'"'s message saying so" | halt_error(1)
       elif .cause != null then .
       elif .event == "held" then .cause = "daniel-hold"
       elif .event == "waiting" then .cause = (if (.on // "" | tostring | ascii_downcase) == "daniel" then "daniel" else "outside" end)
       elif .event == "blocked" then .cause = (if (.on // "" | tostring | test("^[Tt][0-9]+$")) then "task" else "worker" end)
-      else "a paused needs cause=, one of limit, machine, shutdown, worker" | halt_error(1) end' <<<"$typed" 2>&1) ||
+      else "a paused needs cause=, one of limit, machine, shutdown, worker" | halt_error(1) end' -c <<<"$typed" 2>&1) ||
       die "${typed%$'\n'}"
     ;;
   # A resumed names what it ends, so one never lifts every park again.

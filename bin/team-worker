@@ -746,7 +746,7 @@ fi
 # An ops launch runs on one message of Daniel's, the one --request links: in #coordinator or the
 # task's latest thread (T0's in #coordinator only), sent at most OPS_REQUEST_MAX_AGE seconds ago by
 # the time in its id, asked for by no other ops launch (a launch of role ops in the ledger naming
-# it, as its discord_message or at the end of an older one's request, or a line of T0's record,
+# it, as its message or at the end of an older one's request, or a line of T0's record,
 # since T0 logs nothing), and Daniel's by Discord's own word (daniel_message). Each refusal comes
 # before the session list is read, the session's settings are written or anything is started.
 ops_requests=$HOME/.local/state/agent-team/ops-requests
@@ -770,10 +770,10 @@ if [[ $role == ops ]]; then
     die "Discord message $request_message was sent at $(date -ud "@$sent" +%FT%TZ), more than $((OPS_REQUEST_MAX_AGE / 60)) minutes before this launch, the limit for an ops request: ask Daniel for a new message"
   used=''
   if [[ -e $TEAM_HOME/ledger.jsonl ]]; then
-    used=$(jq -rnR --arg m "$request_message" 'first(inputs | fromjson?
-      | select(type == "object" and .event == "launch" and .role == "ops")
-      | select((.discord_message | tostring) == $m or (.request | strings | test("(^|[^0-9])" + $m + "$"))))
-      | "\(.task)\u0027s ops launch \(.session) at \(.ts)"' "$TEAM_HOME/ledger.jsonl")
+    used=$(ledger_jq 'first(inputs | fromjson? | objects | wire_upcast
+      | select(.event == "launch" and .role == "ops")
+      | select((.message | door_id | tostring) == $m or (.request | strings | test("(^|[^0-9])" + $m + "$"))))
+      | "\(.task)\u0027s ops launch \(.session) at \(.ts)"' -rnR --arg m "$request_message" "$TEAM_HOME/ledger.jsonl")
   fi
   if [[ -z $used && -f $ops_requests ]]; then
     used=$(awk -v m="$request_message" '$1 == m { print "T0\047s ops launch " $3 " at " $2 " (~/.local/state/agent-team/ops-requests)"; exit }' "$ops_requests")

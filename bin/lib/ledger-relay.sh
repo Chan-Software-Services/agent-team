@@ -165,8 +165,9 @@ ledger_relay_file() {
 
 # Set why to the reason the relayed <event> of <writer> is refused for the session's <task>, or
 # leave it empty and LEDGER_LINE its line: ledger_relay_check <event> <writer> <task>
-# An image's line must name one of the task's own Discord threads of its thread field, any
-# interview-thread event's for interview and any thread event's for task, since team-post
+# An image's line, read in the new names (wire_upcast), must name one of the task's own Discord
+# threads of its conversation_kind, any interview-conversation event's for interview and any
+# conversation event's for task, since team-post
 # --retract deletes what such a line names, in the thread that holds the post, which a reseeded
 # interview may have left behind.
 ledger_relay_check() {
@@ -182,11 +183,11 @@ ledger_relay_check() {
     why=${why#"${0##*/}: "}
     why=${why#refusing a ledger event: }
   elif [[ $kind == image-posted || $kind == image-retracted ]]; then
-    named=$(jq -r .discord_thread <<<"$1")
+    named=$(ledger_jq 'wire_upcast | .conversation | door_id' -r <<<"$1")
     place='interview thread'
-    [[ $(jq -r .thread <<<"$1") == interview ]] || place='thread'
+    [[ $(ledger_jq 'wire_upcast | .conversation_kind' -r <<<"$1") == interview ]] || place='thread'
     mapfile -t owns < <(task_events "$3" |
-      jq -r --arg kind "${place/thread/conversation}" 'select(.event == ($kind | gsub(" "; "-"))) | (.conversation | if type == "object" then .id else . end) | strings' | awk '!seen[$0]++')
+      ledger_jq 'select(.event == ($kind | gsub(" "; "-"))) | .conversation | door_id | strings' -r --arg kind "${place/thread/conversation}" | awk '!seen[$0]++')
     for own in "${owns[@]}"; do [[ $named != "$own" ]] || return 0; done
     if ((${#owns[@]} > 1)); then
       own=$(printf '%s, ' "${owns[@]}")

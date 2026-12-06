@@ -108,3 +108,77 @@ LINES
   run -0 bash -c 'source "$1/bin/lib/team.sh" && task_event_array T1 | jq -c ".[]"' _ "$REPO_ROOT"
   assert_equal "$output" "$want"
 }
+
+# old_name_reads: the extended regex of a read of an old kind or field: a field path
+# (.discord_message), a kind compared (.event == "thread", $kind == image-posted), a kind in IN(),
+# or a case arm of kinds. .thread is left out, since it still names output keys of the library's
+# (qc_walk's, the waiting items', team-state's walk), while the library reads conversation_kind.
+old_name_reads() {
+  local kinds='thread|interview-thread|walk-note|image-posted|image-retracted' s='[[:space:]]'
+  printf '%s' "\.(discord_thread|discord_message|discord_channel|threads)\b|[!=]=$s*\"?($kinds)\"?([^a-z-]|\$)|IN\([^)]*\"($kinds)\"|^$s*\"?($kinds)\"?($s*\|$s*\"?($kinds)\"?)*$s*\)"
+}
+
+@test "the grep for an old name's read finds each form of a read, and no write or new name" {
+  local read
+  read=$(old_name_reads)
+  run -0 grep -cE -e "$read" <<'READS'
+select(.event == "thread") | .discord_thread
+.discord_message | tostring
+(.discord_channel | tostring)
+.closed.threads // []
+select(.event | IN("conversation", "interview-thread"))
+[[ $kind == image-retracted ]]
+if .event != "walk-note" then . else empty end
+    image-posted | image-retracted) return 0 ;;
+READS
+  assert_equal "$output" 8
+  run -1 grep -cE -e "$read" <<'OTHERS'
+{ts: (now | todate), task: $task, event: "walk-note", discord_message: $id}
+select(.event == "conversation") | .conversation | door_id
+select(.event == "interview-conversation") | .conversation_kind
+"\($task)'s \(if .event == "conversation" then "thread" else "interview thread" end)"
+OTHERS
+  assert_equal "$output" 0
+}
+
+@test "no reader in bin/ names an old kind or field, but the writers ticket 04 moves, the library's output keys and what reads no ledger line" {
+  # Each allowance is a file and a part of the one or more lines it allows, tab-separated.
+  local allowed found
+  allowed=$(cat <<'ALLOWED'
+# What the writers write until ticket 04, and the kinds a write-confined session relays.
+bin/team-ask	then .discord_message = $message
+bin/lib/ledger-relay.sh	image-posted | image-retracted | walk-note) return 0
+bin/lib/ledger-relay.sh	[[ $kind == image-posted || $kind == image-retracted ]]
+# The library's output keys, which keep Rust's fold's names until ticket 03.
+bin/team-merge	.facts.discord_message
+bin/team-log	plan_approval | select(.state == "withdrawn")
+bin/team-next	plan_approval | select(.state == "withdrawn")
+bin/lib/architecture.jq	(Discord \(.schedule.discord_message))
+bin/lib/ledger.jq	(Discord \(.schedule.discord_message))
+bin/lib/ledger.jq	\(.withdrawal.discord_message)
+bin/lib/ledger.jq	$plan.discord_message
+bin/lib/ledger.jq	/\(.discord_channel)/\(.discord_message)>
+bin/lib/ledger.jq	message \(.discord_message) in <#\(.discord_channel)>
+# No ledger line: Discord's active threads, team-level's records, team-assistant's subcommand.
+bin/team-thread	'.threads // empty | .[]
+bin/lib/capacity.jq	((.discord_message // "") | type == "string")
+bin/team-assistant	  thread)
+ALLOWED
+  )
+  found=$(cd "$REPO_ROOT" && grep -rnE --exclude=upcast.jq --exclude=ledger-contract.json -e "$(old_name_reads)" bin/) ||
+    [[ $? == 1 ]]
+  run -0 awk -F '\t' '
+    NR == FNR { if ($0 != "" && $0 !~ /^#/) { file[++n] = $1; part[n] = $2 }; next }
+    $0 == "" { next }
+    {
+      path = $0; sub(/:.*/, "", path); text = substr($0, length(path) + 2); line = text; sub(/:.*/, "", line)
+      text = substr(text, length(line) + 2)
+      if (text ~ /^[[:space:]]*#/) next
+      ok = 0
+      for (i = 1; i <= n; i++) if (file[i] == path && index(text, part[i])) { ok = 1; used[i] = 1 }
+      if (!ok) print path ":" line " reads an old name: " text
+    }
+    END { for (i = 1; i <= n; i++) if (!used[i]) print "no line of " file[i] " holds the allowed " part[i] }' \
+    <(printf '%s\n' "$allowed") <(printf '%s\n' "$found")
+  assert_equal "$output" ""
+}

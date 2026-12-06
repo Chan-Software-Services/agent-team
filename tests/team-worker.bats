@@ -3025,6 +3025,12 @@ assert_prod_write_gated() {
   ledger_line --arg r "$request" '{ts: "2026-11-01T10:00:00Z", task: "T5", event: "launch", role: "ops", session: "0d0d0d0d", worktree: "/w", toolkits: ["prod-read"], request: $r}'
   run_bin team-worker T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
   assert_equal "$output" "team-worker: Discord message $id asked for T5's ops launch 0d0d0d0d at 2026-11-01T10:00:00Z already: each ops launch needs a new message of Daniel's"
+  # A launch in the new names (version 2's) holds its message as a door reference.
+  request=$(ops_request "$OPS_COORDINATOR")
+  id=${request##*/}
+  ledger_line --arg m "$id" '{ts: "2026-11-01T11:00:00Z", task: "T5", event: "launch", role: "ops", session: "0c0c0c0c", worktree: "/w", toolkits: ["prod-read"], message: {door: "discord", id: $m}}'
+  run_bin team-worker T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
+  assert_equal "$output" "team-worker: Discord message $id asked for T5's ops launch 0c0c0c0c at 2026-11-01T11:00:00Z already: each ops launch needs a new message of Daniel's"
   request=$(ops_request "$OPS_COORDINATOR")
   id=${request##*/}
   ledger_line --arg r "https://discord.com/channels/1/2/9$id" '{ts: "2026-11-01T10:00:00Z", task: "T5", event: "launch", role: "ops", session: "0e0e0e0e", worktree: "/w", toolkits: ["prod-read"], request: $r}'
