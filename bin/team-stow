@@ -14,7 +14,7 @@
 # team-sweep names one standing 30 minutes.
 # One line per step and task; each step is idempotent, so a run interrupted anywhere, run again,
 # finishes the stow. In order:
-#   lease       This machine holds the lease, confirmed against origin (team-lease check), or
+#   lease       This machine holds the lease, confirmed against origin (team lease check), or
 #               exit 1 (75 when GitHub is unreachable) with nothing changed.
 #   branches    Each task's branches checked against origin's, as step 4 does, before any of its
 #               sessions stops: a branch that has diverged from origin's, or is neither here nor
@@ -233,14 +233,14 @@ if [[ -n $json ]]; then exec {json_fd}>&1 1>&2; fi
 
 # The lease: held here, confirmed against origin.
 rc=0
-team team-lease check >/dev/null 2>"$err" || rc=$?
+team team lease check >/dev/null 2>"$err" || rc=$?
 if ((rc == 75)); then
   echo "team-stow: GitHub unreachable; no stow while offline ($(first_error))" >&2
   exit 75
 elif ((rc)); then
   die "$(first_error); nothing was stowed"
 fi
-lease=$(team team-lease status --json 2>/dev/null | jq -c 'objects') || lease=''
+lease=$(team team lease status --json 2>/dev/null | jq -c 'objects') || lease=''
 [[ -n $lease ]] || lease='{}'
 echo "lease: $machine holds the lease, $(jq -r '"epoch \(.epoch)"' <<<"$lease")"
 

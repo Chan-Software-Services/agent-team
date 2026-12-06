@@ -57,7 +57,7 @@ topic 5858"
 # manual_lines: the manual's lines equal it, so a PR that adds a line removes one.
 manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
-manual_bytes=29848
+manual_bytes=29846
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -347,7 +347,7 @@ worker_roles() { roles | grep -vxe coordinator -e assistant -e assistant-read; }
   grep -qF "fetch_messages" "$digest"
   grep -qF 'reading the coordinator'"'"'s channels: post nothing' "$digest"
   grep -qF 'tell Daniel in #assistant where it runs, and stop nothing yourself' "$REPO_ROOT/bin/hooks/assistant-stop"
-  grep -qF 'POSTS="posts nothing to Discord; the assistant on the holder answers #assistant."' "$REPO_ROOT/bin/hooks/lease-fence"
+  grep -qF '"posts nothing to Discord; the assistant on the holder answers #assistant."' "$REPO_ROOT/crates/team-model/src/lease.rs"
   grep -qF 'keep talking with Daniel, and touch no GitHub' "$REPO_ROOT/bin/lib/team.sh"
   if grep -nE 'follow your digest|fenced|lost the lease|holds offline|Stop hook' "$REPO_ROOT/roles/assistant.md"; then return 1; fi
   # The stow reply is the one line beyond the hand-off forms it sends the coordinator.

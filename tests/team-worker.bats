@@ -873,7 +873,7 @@ login_line() {
   worker_login_on
   open_task T7
   # With no lease held, a launch the login lets through is refused for the lease instead.
-  run_bin -0 team-lease release
+  run_bin -0 team lease release
   local dir=$HOME/.config/agent-team/gh-worker shown=\~/.config/agent-team/gh-worker role reason
   for reason in "$shown/hosts.yml is mode 644, not 600" "$shown/hosts.yml is empty" \
     "$shown/hosts.yml is missing" "$shown is missing"; do
@@ -971,8 +971,8 @@ TOML
   for role in planner builder reviewer; do
     run_bin -0 team-worker T7 "$role" "$wt1" -- go
     settings=$TEAM_HOME/tasks/T7/settings.$role.proj.json
-    assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command' "$settings")" \
-      "$REPO_ROOT/bin/hooks/lease-fence
+    assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[] | [.command] + .args | join(" ")' "$settings")" \
+      "$REPO_ROOT/bin/team guard fence
 $REPO_ROOT/bin/hooks/command-guard"
     assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Read|Grep|Glob|Bash") | .hooks[].command' "$settings")" \
       "$REPO_ROOT/bin/hooks/session-records-guard"
@@ -988,7 +988,7 @@ $REPO_ROOT/bin/hooks/command-guard"
     # rule beside it.
     assert_equal "$(jq -c '.permissions.deny | map(select(test("file-history|claude-cli-nodejs")))' "$settings")" '[]'
   done
-  [[ -x $REPO_ROOT/bin/hooks/scratch-only-edits && -x $REPO_ROOT/bin/hooks/lease-fence && -x $REPO_ROOT/bin/hooks/command-guard &&
+  [[ -x $REPO_ROOT/bin/hooks/scratch-only-edits && -x $REPO_ROOT/bin/team && -x $REPO_ROOT/bin/hooks/command-guard &&
     -x $REPO_ROOT/bin/hooks/session-records-guard ]]
 }
 
@@ -1003,14 +1003,14 @@ $REPO_ROOT/bin/hooks/command-guard"
       run_bin -0 team-worker T7 "$role" "$wt1" -- go
     fi
     settings=$(generated settings "$role")
-    expected="lease-fence block 60
+    expected="team guard fence block 60
 command-guard block 10
 session-records-guard block 10"
     case $role in
       planner | reviewer) expected+=$'\nscratch-only-edits block 30' ;;
       ops) expected+=$'\nscratch-only-edits block 30\nops-log block 30' ;;
     esac
-    assert_equal "$(jq -r '.hooks.PreToolUse[].hooks[] | "\(.command | ltrimstr("'"$REPO_ROOT"'/bin/hooks/")) \(.onFailure) \(.timeout)"' "$settings" | sort)" \
+    assert_equal "$(jq -r '.hooks.PreToolUse[].hooks[] | "\(if (.command | endswith("/bin/team")) then [.command | ltrimstr("'"$REPO_ROOT"'/bin/")] + .args | join(" ") else .command | ltrimstr("'"$REPO_ROOT"'/bin/hooks/") end) \(.onFailure) \(.timeout)"' "$settings" | sort)" \
       "$(sort <<<"$expected")"
     # The write hook holds ops to its one file, and planners and reviewers to .scratch/.
     case $role in
@@ -1401,7 +1401,7 @@ logged_choices() {
   models '"default" = { model = "sonet", effort = "high" }' 'reviewer.rereview = { model = "haiku" }'
   open_task T7
   # With no lease held, a launch the config lets through is refused for the lease instead.
-  run_bin -0 team-lease release
+  run_bin -0 team lease release
   local role
   for role in planner builder reviewer; do
     refused_launch "models.toml does not read: models.toml: \"default\": model: 'sonet' is not opus, sonnet, haiku, fable or claude-<name>, each optionally with [1m], or default; fix it, then team-models --check" \
@@ -1685,11 +1685,11 @@ logged_choices() {
   opened T7 proj feat/T7-one "$wt1"
   cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before"
   make_machine laptop
-  run_bin -0 team-lease release
-  on_machine laptop run_bin -0 team-lease take
+  run_bin -0 team lease release
+  on_machine laptop run_bin -0 team lease take
   run_bin -1 --separate-stderr team-worker T7 builder "$wt1" -- go
   assert_equal "$output" ""
-  assert_contains "$stderr" "team-lease: home-pc no longer holds the lease: laptop holds it (epoch 2"
+  assert_contains "$stderr" "home-pc no longer holds the lease: laptop holds it (epoch 2"
   assert_contains "$stderr" "team-worker: laptop holds the lease: run team-resume --wait here, then hand off there once it says this machine is ready"
   assert_equal "$(stub_calls claude)" ""
   cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before"
@@ -1702,7 +1702,7 @@ logged_choices() {
   git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git
   run_bin -1 --separate-stderr team-worker T7 planner "$wt1" -- go
   assert_equal "$output" ""
-  assert_contains "$stderr" "team-lease: GitHub is unreachable"
+  assert_contains "$stderr" "GitHub is unreachable"
   assert_contains "$stderr" "team-worker: GitHub unreachable; a worker never starts offline"
   assert_equal "$(stub_calls claude)" ""
   cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before"
@@ -1710,12 +1710,12 @@ logged_choices() {
 
 @test "with the lease released, or no team name for this machine, it refuses" {
   open_task T7
-  run_bin -0 team-lease release
+  run_bin -0 team lease release
   run_bin -1 --separate-stderr team-worker T7 builder "$wt1" -- go
-  assert_contains "$stderr" "team-lease: the lease is released (last held by home-pc, epoch 1)"
+  assert_contains "$stderr" "the lease is released (last held by home-pc, epoch 1)"
   assert_contains "$stderr" "team-worker: a worker starts only on the machine that holds the lease"
 
-  run_bin -0 team-lease take
+  run_bin -0 team lease take
   echo Home-PC >"$HOME/.config/agent-team/machine"
   run_bin -1 --separate-stderr team-worker T7 builder "$wt1" -- go
   assert_contains "$stderr" "not a lower-case kebab-case name like home-pc"
@@ -3093,10 +3093,10 @@ assert_prod_write_gated() {
   # do the built-in easel plugin and its chart tool.
   assert_equal "$(jq -c .enabledPlugins "$s")" \
     '{"discord@claude-plugins-official":false,"mongodb-atlas@claude-plugins-official":false,"cc-plugin-plugin-authoring@builtin":false,"cc-plugin-easel@builtin":false}'
-  # The shared hooks come first (lease-fence on Bash, a tool ops lacks, and the session records
+  # The shared hooks come first (team guard fence on Bash, a tool ops lacks, and the session records
   # guard on its reads and on Bash), then the role's own.
   assert_equal "$(jq -r '.hooks.PreToolUse[] | "\(.matcher) \(.hooks[0].command)"' "$s" | sed -n 1,3p)" \
-    "Bash $REPO_ROOT/bin/hooks/lease-fence
+    "Bash $REPO_ROOT/bin/team
 Read|Grep|Glob|Bash $REPO_ROOT/bin/hooks/session-records-guard
 Edit|Write|MultiEdit|NotebookEdit $REPO_ROOT/bin/hooks/scratch-only-edits"
   # The ops log goes to the team home's task directory, which is not this checkout's in a test.
@@ -4248,7 +4248,7 @@ bg_windows() {
   local mark=$CODE_CHECKOUT/bin/lib/context-mark bad
   # With no lease held, a task's launch the mark lets through is refused for the lease instead (T0's
   # takes no lease).
-  run_bin -0 team-lease release
+  run_bin -0 team lease release
   for bad in tokens=250 tokens=250500 tokens=99000 tokens=0250000 tokens=1000000000 tokens=abc "tokens=250000 " window=250000 \
     $'tokens=250000\ntokens=250000' $'tokens=250000\nother=1' '' unreadable missing; do
     case $bad in
@@ -4357,7 +4357,7 @@ arms() {
 @test "a malformed trial switch refuses a task's builder launch before the lease, the admission or any ledger line, and no other role's or T0's" {
   open_task T7
   local refusal="$TEAM_HOME/autocompact-trial is malformed: it needs one trial=on or trial=off line, or no file for on" bad
-  run_bin -0 team-lease release
+  run_bin -0 team lease release
   for bad in trial=maybe 'trial=off ' off $'trial=on\ntrial=off' unreadable; do
     case $bad in
       unreadable) trial_switch trial=on && chmod 000 "$TEAM_HOME/autocompact-trial" ;;

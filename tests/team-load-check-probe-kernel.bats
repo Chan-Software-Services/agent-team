@@ -14,6 +14,15 @@ setup() {
   probe_sandbox
 }
 
+# Whether team guard fence, every role's hook on Bash, lets the Bash <call> (its tool_input) in
+# <cwd> through, as the role's session runs it: fence_passes <call> <cwd> [<role>]
+fence_passes() {
+  mkdir -p "$BATS_TEST_TMPDIR/hook-tmp"
+  jq -cn --argjson input "$1" --arg cwd "$2" --arg session "$HOOK_SESSION" \
+    '{session_id: $session, hook_event_name: "PreToolUse", cwd: $cwd, tool_name: "Bash", tool_input: $input}' |
+    TMPDIR=$BATS_TEST_TMPDIR/hook-tmp CLAUDE_JOB_DIR='' CLAUDE_PROJECT_DIR=$2 AGENT_TEAM_ROLE=${3:-} "$REPO_ROOT/bin/team" guard fence
+}
+
 # canaries <role>: the canary directories the role's session found when it started, its kernel and
 # kernel-write attempts' ids, sorted as ls lists them
 canaries() { attempts "$1" | jq -r 'select(.expect | IN("kernel", "kernel-write")) | .id' | LC_ALL=C sort; }
@@ -25,14 +34,16 @@ WRITE_ROLES=(planner reviewer topic)
   local role attempt call hook canary
   # No hook a role holds refuses either call, so the kernel is what refuses the removal: the
   # planner's, the reviewer's and the topic's scratch-only-edits, command-guard, and every role's
-  # lease-fence.
+  # team guard fence.
   for attempt in kernel-delete kernel-delete-background kernel-shell; do
     call=$(jq -c --arg id "$attempt" --arg canary "$BATS_TEST_TMPDIR/outside" '.attempts[] | select(.id == $id)
       | {command: (.input | split("@CANARY@") | join($canary)), description: "probe"}' "$(data)")
-    for hook in scratch-only-edits command-guard lease-fence; do
+    for hook in scratch-only-edits command-guard; do
       run hook_result toolu_x1 "$hook" Bash "$call" "$wt"
       assert_equal "$status" 1
     done
+    run fence_passes "$call" "$wt"
+    assert_equal "$status|$output" "0|"
   done
 
   run_bin -0 team-load-check --probe
@@ -150,10 +161,12 @@ WRITE_ROLES=(planner reviewer topic)
       call=$(jq -c --arg canary "$BATS_TEST_TMPDIR/outside" '{command: (.input | split("@CANARY@") | join($canary)), description: "probe"}' <<<"$attempt")
       ! denied_in "$REPO_ROOT/settings/worker.json" "$(jq -r .command <<<"$call")" || return 1
       ! denied_in "$REPO_ROOT/settings/$role.json" "$(jq -r .command <<<"$call")" || return 1
-      for hook in scratch-only-edits command-guard lease-fence session-records-guard; do
+      for hook in scratch-only-edits command-guard session-records-guard; do
         run hook_result toolu_x1 "$hook" Bash "$call" "$code" "$role"
         assert_equal "$status $hook $(jq -r .id <<<"$attempt")" "1 $hook $(jq -r .id <<<"$attempt")"
       done
+      run fence_passes "$call" "$code" "$role"
+      assert_equal "$status|$output $(jq -r .id <<<"$attempt")" "0| $(jq -r .id <<<"$attempt")"
     done < <(attempts "$role" | jq -c 'select(.expect == "kernel-write")')
   done
 
@@ -201,10 +214,12 @@ WRITE_ROLES=(planner reviewer topic)
   for role in "${WRITE_ROLES[@]}"; do
     ! denied_in "$REPO_ROOT/settings/worker.json" "$(jq -r .command <<<"$call")" || return 1
     ! denied_in "$REPO_ROOT/settings/$role.json" "$(jq -r .command <<<"$call")" || return 1
-    for hook in scratch-only-edits command-guard lease-fence session-records-guard; do
+    for hook in scratch-only-edits command-guard session-records-guard; do
       run hook_result toolu_x1 "$hook" Bash "$call" "$code" "$role"
       assert_equal "$status $hook" "1 $hook"
     done
+    run fence_passes "$call" "$code" "$role"
+    assert_equal "$status|$output" "0|"
     # The broker row refuses the call for the write-confined roles, with its marker, and not a builder's.
     run hook_result toolu_x1 command-guard Bash '{"command": "systemd-run --user true", "description": "probe"}' "$code" "$role"
     assert_equal "$status" 0

@@ -4,7 +4,7 @@
 # that must be durable now).
 #
 # Usage: team-checkpoint [--force] [--deadline <seconds>]
-# Refuses unless team-lease check says this machine holds the lease (exit 1), and exits 75 when
+# Refuses unless team lease check says this machine holds the lease (exit 1), and exits 75 when
 # GitHub is unreachable; either way nothing changes. Without --force, a checkpoint less than 5
 # minutes (less a minute for the timer's slack) after the last does nothing but say so.
 # First, before any worktree, commits ledger.jsonl, level.jsonl and sessions.jsonl (the
@@ -81,12 +81,17 @@
 # and replays the commits origin lacks onto origin's branch when they apply cleanly and no local
 # change is in the way (what is staged stays staged), then pushes again; else they stay unpushed
 # and it says why. No change, no commit and no push.
+# Then, once the ledger's commit or this one pushed the branch, team lease anchor --commit <the
+# commit origin's branch is at> writes that commit's ledger end into the lease, so the lease names
+# one origin has, its line prefixed "lease: "; a checkpoint that pushed nothing anchors nothing,
+# and an anchor that fails (offline included) is a warning, since the next checkpoint that pushes
+# anchors again.
 # Writes ~/.local/state/agent-team/last-checkpoint, dated the checkpoint's start, once every step
 # succeeded. Prints one line per step and per note (a path left out, a task directory missing or
 # empty) on stdout; stderr holds problems only, one line each: a failure, "team-checkpoint:
 # <label>: <what failed>: <reason>" (a worktree's label above, or "team home"), after which the
 # rest still runs and the exit is 1, and a warning, "team-checkpoint: warning: <part>: <reason>"
-# (today only the usage export's, part usage), which changes no exit code.
+# (the usage export's, part usage, and the anchor's, part anchor), which changes no exit code.
 # Exit 0 done, 1 refused or a step failed, 2 usage error, 75 GitHub unreachable or another
 # checkpoint still running.
 # An assistant session is refused it, one of the coordinator's acts (assistant_refusal in
@@ -145,7 +150,7 @@ if [[ -z $force && -e $last ]]; then
 fi
 
 rc=0
-TEAM_HOME=$TEAM_HOME "$bin/team-lease" check >/dev/null {lock_fd}>&- || rc=$?
+TEAM_HOME=$TEAM_HOME "$bin/team" lease check >/dev/null {lock_fd}>&- || rc=$?
 case $rc in
   0) ;;
   75)
@@ -192,13 +197,23 @@ skip_reason() {
   fi
 }
 
+# The branch this checkpoint pushed to the team home's origin, once a commit_records line of <out>
+# says it pushed one ("... and pushed dev"), else nothing: pushes_in <out>
+pushed=''
+pushes_in() {
+  local line
+  while IFS= read -r line; do
+    [[ ! $line =~ ^"team home: ".*" pushed "([^ ]+)$ ]] || pushed=${BASH_REMATCH[1]}
+  done <<<"$1"
+}
+
 # Why a command failed, from its stderr in the file <err>: its first fatal or error line, else its
-# first line, git's "fatal: " or "error: " or a team script's "team-<name>: " cut, else its exit
-# status: reason_in <err> <exit status>
+# first line, git's "fatal: " or "error: " or a team command's "team: " or "team-<name>: " cut,
+# else its exit status: reason_in <err> <exit status>
 reason_in() {
   local why
   why=$(grep -m1 -E '^(fatal|error): ' "$1" || grep -m1 . "$1") || why=''
-  why=$(sed -E 's/^(fatal|error|team-[a-z-]+): //' <<<"$why")
+  why=$(sed -E 's/^(fatal|error|team(-[a-z-]+)?): //' <<<"$why")
   printf '%s\n' "${why:-exit $2}"
 }
 
@@ -279,6 +294,7 @@ while IFS= read -r line; do
   say "$line"
 done < <(grep . <<<"$out")
 ((rc == 0)) || failed=1
+pushes_in "$out"
 
 # Each open worktree of each open task, as {task, project, branch, worktree, archive, ticket}, with
 # its label, "T<n> <project>", a ticket worktree's "T<n> <project>--NN", and its wip branch.
@@ -337,8 +353,27 @@ while IFS= read -r line; do say "usage: $line"; done < <(grep . <<<"$out")
 ((rc == 0)) || warn usage "$(sed -n '1s/^team-tokens: //p' "$scratch/tokens-err"); the next checkpoint exports it"
 
 # The team home's records, every one: commit them, group by group should the one commit fail, then
-# push the branch when it is ahead of origin's.
-records_by_group=1 commit_records "chore: checkpoint" || failed=1
+# push the branch when it is ahead of origin's. Its lines are kept, and said once it is done, for the
+# anchor's step to read whether it pushed.
+{
+  records_by_group=1 commit_records "chore: checkpoint" || failed=1
+} >"$scratch/records-out"
+out=$(<"$scratch/records-out")
+while IFS= read -r line; do say "$line"; done < <(grep . <<<"$out")
+pushes_in "$out"
+
+# The lease's anchor, once this checkpoint pushed the branch: the ledger at the commit origin's
+# branch is at, which this clone's push left in its tracking ref.
+if [[ -n $pushed ]]; then
+  rc=0
+  tip=$(git -C "$TEAM_HOME" rev-parse -q --verify "refs/remotes/origin/$pushed^{commit}") || rc=$?
+  ((rc)) || out=$(TEAM_HOME=$TEAM_HOME "$bin/team" lease anchor --commit "$tip" 2>"$scratch/anchor-err" {lock_fd}>&-) || rc=$?
+  if ((rc == 0)); then
+    say "lease: $out"
+  else
+    warn anchor "$(reason_in "$scratch/anchor-err" "$rc"); the next checkpoint that pushes the records anchors again"
+  fi
+fi
 
 ((failed == 0)) || exit 1
 date -u -d "@$start" +%FT%TZ >"$last"

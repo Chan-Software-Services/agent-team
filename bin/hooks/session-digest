@@ -6,7 +6,7 @@
 # to reconcile it before taking new work, so a restarted coordinator rebuilds its picture before
 # anything else. Claude Code adds what it prints to the session's context.
 # When the snapshot fails it prints the error and what to do by hand instead. Either way, while
-# the team holds (the offline flag, which team-lease status reads for offline_since, is there),
+# the team holds (the offline flag, which team lease status reads for offline_since, is there),
 # it then says so in one line, since the offline watch takes a hold already on as no change and
 # a compaction would otherwise lose it. On a start, resume or clear (any source but compact, read
 # from the event's JSON on stdin, and when it cannot be read), it then asks for one ListAgents

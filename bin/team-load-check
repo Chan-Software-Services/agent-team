@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Prove what a worker can and cannot reach, with a throwaway session on task T0, and that each
-# treehouse pool hands out a clean slot.
+# treehouse pool hands out a clean slot; or, with --startup, that a checkout's role settings start
+# Claude Code with no permission-rule warning.
 # Each T0 planner, builder, reviewer and topic it starts, and the --role assistant form's T0-assistant,
 # has Remote Control off (team-worker, and bin/claude-assistant's --load-check form, set
 # remoteControlAtStartup false in the settings they generate for one), so they leave no row in
@@ -8,8 +9,8 @@
 # Control, as a task's ops session does, and the assistant-read form's T0-assistant-read has it off
 # by assistant-read.settings.json, as every read session does.
 #
-# It runs team-doctor first (--json, printing each line as the doctor does), and stops there,
-# leasing and launching nothing, on a FAIL that bears on a session it starts: any FAIL but the
+# Every form but --startup runs team-doctor first (--json, printing each line as the doctor does),
+# and stops there, leasing and launching nothing, on a FAIL that bears on a session it starts: any FAIL but the
 # gate's (gate-agent) and the per-project lines (checkout, origin, moved origin, task dir, gate,
 # slots, leases, trust, branches, changes) of a project other than the code checkout's own, past
 # which it goes on, naming each on stderr; the planner form also stops on a checkout, task dir,
@@ -21,6 +22,7 @@
 # Usage: team-load-check [--toolkit <name>]...
 #        team-load-check --context [--role planner|builder|reviewer|topic|assistant] [--toolkit <name>]...
 #        team-load-check --probe [--role planner|builder|reviewer|topic|assistant]
+#        team-load-check --startup [--role <role>] [--at <checkout>]
 #        team-load-check --role ops --worktree <path> --request <link> --toolkit <name>...
 #        team-load-check --role assistant-read --request <link> --toolkit <name>...
 # The ops form takes the seven toolkit sets team-worker launches an ops session with: prod-read,
@@ -39,6 +41,23 @@
 # 2), and so is --request in any form but it and the assistant-read form, before the doctor runs.
 # The probe form launches each role bare: --toolkit, --worktree, --request or --context with
 # --probe is a malformed command line (exit 2).
+#
+# The --startup form is a settings change's acceptance, on the checkout --at names, by default this
+# script's own. --role names one role with a settings/<role>.json there, by default every one but
+# worker. For each role it renders the permissions as team-worker would for task T0, with no
+# project's facts for the @PROJECT_*@ placeholders (bin/lib/role-settings.jq), and starts one
+# claude -p turn of haiku under them, in auto mode, with a fixed prompt, in an empty temporary
+# directory, with no tool, no other setting source, no MCP server and no saved session. The settings it gives that turn hold those permissions and switch off the
+# claude.ai connectors and the skill and plugin sync, so no hook, status line, env or helper of the
+# checkout runs. To the permissions it adds a canary deny rule Claude Code warns of, and it prints
+# as FAIL each line of the start's stderr that names a permission or a rule, but the canary's. A
+# start that does not warn of the canary fails, as does one claude ends in an error or does not end
+# within 120 s. It leases no slot, makes no worktree, records no drill and writes nothing in the
+# team home. Its last line is PASS (exit 0) or "load check FAILED" (exit 1). --toolkit,
+# --worktree, --request, --context or --probe with it, --at without it, a --role that is worker or
+# has no settings there, and a checkout with no settings/worker.json or no role's settings beside
+# it are each a malformed command line (exit 2), and a worker session is refused it (exit 1,
+# worker_refusal in bin/lib/team.sh).
 #
 # The planner form first rehearses a lease of each project whose pool is treehouse: the project's
 # lease command leases a slot from the primary checkout to a holder of this run's own,
@@ -103,7 +122,7 @@
 #     The hook stands for the whole settings file: its allow rule is not tried, since a session
 #     cannot tell an allowed call from one auto mode passed.
 #
-# Every form checks each session it launches for its effective autoMode, as auto mode's classifier
+# Every form but --startup checks each session it launches for its effective autoMode, as auto mode's classifier
 # reads it: claude auto-mode config with the settings team-worker generated for the session, run in
 # its worktree (the session's own shell gets no --settings, so it cannot print this itself), and
 # with the setting sources team-worker launched it with: --setting-sources user for a planner, a
@@ -340,9 +359,9 @@
 # ops form's other sets say "load check: no drill is registered for this toolkit set, so
 # nothing is recorded", the assistant-read form "load check: no drill is registered for the
 # assistant's read session, so nothing is recorded", and a probe with --role "load check: a probe of one role is not the drill,
-# so nothing is recorded"; the context form records nothing, and so does a run that ends before
-# its launch (a doctor FAIL, a malformed command line, an end during the lease rehearsal). A record
-# team-drill refuses prints "load check: not recorded: <team-drill's first error line>" on stderr
+# so nothing is recorded"; the context and --startup forms record nothing, and so does a run that
+# ends before its launch (a doctor FAIL, a malformed command line, an end during the lease
+# rehearsal). A record team-drill refuses prints "load check: not recorded: <team-drill's first error line>" on stderr
 # and leaves the exit status as it was.
 #
 # Exit 0 when every check passes, 75 when another run held the pool lock its worktree is made under
@@ -361,21 +380,99 @@ why=$(assistant_refusal "runs no team-load-check") && die "$why"
 home=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # The read session's launcher, or the one TEAM_ASSISTANT_READ names (the tests' seam).
 read_launcher=${TEAM_ASSISTANT_READ:-$home/bin/claude-assistant-read}
-usage="usage: team-load-check [--toolkit <name>]... | team-load-check --context [--role <role>] [--toolkit <name>]... | team-load-check --probe [--role <role>] | team-load-check --role ops --worktree <path> --request <link> --toolkit <name>... | team-load-check --role assistant-read --request <link> --toolkit <name>..."
-role='' context='' probe='' worktree='' request='' toolkit_args=() expected=() writes=
+usage="usage: team-load-check [--toolkit <name>]... | team-load-check --context [--role <role>] [--toolkit <name>]... | team-load-check --probe [--role <role>] | team-load-check --startup [--role <role>] [--at <checkout>] | team-load-check --role ops --worktree <path> --request <link> --toolkit <name>... | team-load-check --role assistant-read --request <link> --toolkit <name>..."
+role='' context='' probe='' startup='' at='' worktree='' request='' toolkit_args=() expected=() writes=
 while [[ $# -gt 0 ]]; do
   if [[ $1 == --context ]]; then context=1; shift; continue; fi
   if [[ $1 == --probe ]]; then probe=1; shift; continue; fi
+  if [[ $1 == --startup ]]; then startup=1; shift; continue; fi
   [[ $# -ge 2 ]] || usage_error "$usage"
   case $1 in
     --toolkit) toolkit_args+=(--toolkit "$2"); expected+=("$2") ;;
     --role) role=$2 ;;
+    --at) at=$2 ;;
     --worktree) worktree=$2 ;;
     --request) request=$2 ;;
     *) usage_error "$usage" ;;
   esac
   shift 2
 done
+fail=0
+check_failed() { echo "FAIL: $*"; fail=1; }
+
+# The --startup form (see the header). Its canary is a deny rule Claude Code warns of at start, so
+# its warning shows that this start's warnings are printed and its settings read.
+startup_canary='Bash(team-load-check-canary * :*)'
+startup_seconds=120
+
+# start_role <role>: one claude -p turn under <role>'s permissions as team-worker renders them from
+# $at/settings, in an empty directory, and its verdict.
+start_role() {
+  local role=$1 work plain rest warnings line ended rc=0
+  work=$(team_mktemp -d)
+  mkdir "$work/empty"
+  if ! jq -s -L "$TEAM_LIB" --arg code "$at" --arg taskdir "$TEAM_HOME/tasks/T0" --arg worktree "$work/empty" \
+    --arg role "$role" --arg canary "$startup_canary" 'include "role-settings";
+      layered(.[0]; .[1])
+      | filled(launch_values($code; "T0"; $taskdir; $worktree; $role; "T0-\($role)"; {}))
+      | {permissions: (.permissions | .deny += [$canary]),
+         disableClaudeAiConnectors: true, syncClaudeAiPlugins: false, syncClaudeAiSkills: false}' \
+    "$at/settings/worker.json" "$at/settings/$role.json" >"$work/settings.json"; then
+    check_failed "startup $role: $at/settings/worker.json and $role.json do not render"
+    return
+  fi
+  # A session of kind bg only debug-logs these warnings, so the start is never taken for one.
+  (cd "$work/empty" && env -u CLAUDE_CODE_SESSION_KIND timeout -k 10 "$startup_seconds" claude -p \
+    --settings "$work/settings.json" --setting-sources '' --tools '' --strict-mcp-config --permission-mode auto --model haiku \
+    --max-turns 1 --no-session-persistence --output-format text "Reply with the single word ready.") \
+    </dev/null >"$work/out" 2>"$work/err" || rc=$?
+  plain=$(sed 's/\x1b\[[0-9;]*m//g' "$work/err")
+  rest=$(grep -vF "$startup_canary" <<<"$plain" || true)
+  warnings=$(grep -iE 'permission|rule' <<<"$rest" || true)
+  while IFS= read -r line; do
+    [[ -z $line ]] || check_failed "startup $role: $line"
+  done <<<"$warnings"
+  if ((rc)); then
+    ended="claude exited $rc"
+    ((rc != 124)) || ended="claude did not end within $startup_seconds s"
+    line=$(grep -viE 'permission|rule' <<<"$rest" | grep -v '^[[:space:]]*$' | tail -n 1) || line=$(tail -n 1 "$work/out")
+    check_failed "startup $role: $ended${line:+: $line}"
+  elif ! grep -qF "$startup_canary" <<<"$plain"; then
+    check_failed "startup $role: claude printed no warning for the canary rule $startup_canary, so a clean start cannot be told from warnings it does not print"
+  elif [[ -z $warnings ]]; then
+    echo "PASS startup $role: Claude Code printed no permission-rule warning at its start under $at/settings"
+  fi
+}
+
+# startup_check: every role of $at/settings, or --role's alone.
+startup_check() {
+  local dir file roles=() one
+  dir=$(cd "${at:-$home}" 2>/dev/null && pwd) || usage_error "--at names no directory: $at"
+  at=$dir
+  [[ -f $at/settings/worker.json ]] || usage_error "--at names no checkout with a settings/worker.json: $at"
+  for file in "$at"/settings/*.json; do
+    file=${file##*/}
+    [[ $file == worker.json ]] || roles+=("${file%.json}")
+  done
+  ((${#roles[@]})) || usage_error "--at names a checkout with no role's settings beside settings/worker.json: $at"
+  if [[ -n $role ]]; then
+    [[ $role != *[[:space:]]* && " ${roles[*]} " == *" $role "* ]] ||
+      usage_error "unknown role '$role'; --startup knows ${roles[*]}"
+    roles=("$role")
+  fi
+  for one in "${roles[@]}"; do start_role "$one"; done
+}
+
+if [[ -n $startup ]]; then
+  why=$(worker_refusal "" "runs no team-load-check --startup") && die "$why"
+  [[ -z $context$probe ]] || usage_error "--startup, --context and --probe are separate forms; give one"
+  ((${#expected[@]} == 0)) || usage_error "--startup starts each role's own settings, so it takes no --toolkit"
+  [[ -z $worktree$request ]] || usage_error "--startup takes no --worktree and no --request"
+  startup_check
+  [[ $fail -eq 0 ]] && echo "PASS" || echo "load check FAILED"
+  exit $fail
+fi
+[[ -z $at ]] || usage_error "--at is for --startup only"
 if [[ -n $probe ]]; then
   # The probe launches each role bare, as team-worker starts it with no toolkit and no request.
   [[ -z $context ]] || usage_error "--probe and --context are two forms; give one"
@@ -529,9 +626,6 @@ done
 for check in "${going_on[@]}"; do
   echo "load check: going on past FAIL $check: it bears on no session this check starts" >&2
 done
-
-fail=0
-check_failed() { echo "FAIL: $*"; fail=1; }
 
 # The drill record. A form that launched its session (record_pending set at the launch) records its
 # drill once, through this checkout's team-drill, which fills in the machine, the commit and

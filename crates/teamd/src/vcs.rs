@@ -16,12 +16,15 @@ fn print(vcs: &impl Vcs, url: &str, streams: &mut Streams<'_>) -> Result<(), Err
 }
 
 pub fn pr(url: &str, platform: SharedPlatform, streams: &mut Streams<'_>) -> Result<(), Error> {
+    print(&github(platform)?, url, streams)
+}
+
+pub(crate) fn github(platform: SharedPlatform) -> Result<GitHub, Error> {
     let home = env::var_os("HOME")
         .filter(|home| !home.is_empty())
         .map(PathBuf::from)
         .ok_or_else(|| Error::refused(Reason::HomeUnset))?;
-    let github = GitHub::new(&Settings::new(&home, Path::new(WORKER_LOGIN)), platform)?;
-    print(&github, url, streams)
+    GitHub::new(&Settings::new(&home, Path::new(WORKER_LOGIN)), platform)
 }
 
 #[cfg(test)]

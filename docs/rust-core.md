@@ -93,6 +93,7 @@ The enum's names and its opaque references are door-neutral from step 2 (`thread
 
 Every entity has a team id, and an id from outside (a harness's session, a door's message, a PR) is an opaque reference with its adapter's kind, stored once, on the entity it belongs to (T648 gap8).
 The team ids are a task's, a ticket's, an ask's, a park's and a hand-off's, each validated on construction (`TaskId`, `TicketNumber`, `AskId`, `ParkId`, `HandoffId`).
+A task id is `T<n>` or the one reserved word `team`, the task of the team's own lines, which only `ledger-accepted` carries: the ledger contract refuses it on any other kind and `T<n>` on that one, the lifecycle table neither checks nor folds its lines, and every reader that lists tasks (`ledger_events` in `bin/lib/ledger.jq`, `teamd`'s report route) skips it (T716 q11).
 An outside id is typed as an `ExternalRef`, its adapter (`DoorDiscord`, `HarnessClaudeCode` or `VcsGithub`) and its id, and a door's message, conversation or channel is a `DoorRef`, an `ExternalRef` whose adapter is a door; at step 2 only the door references in the event enum are typed so, a session and a PR staying strings.
 A session's team id comes with the session machine at step 3, a word's with the word's machine at step 4, and an effect's id is its effect key.
 
@@ -101,7 +102,9 @@ A chained line holds its own `prev`, so the hash of the last line commits to the
 A line with no `v` after the first chained line was written outside the Rust append, and `team-log --check` names it; no line is rewritten to repair a break.
 A handoff or a checkpoint writes the last sequence number and the chain head into the lease, and a resuming `teamd` refuses a ledger that does not extend it (H259 r4).
 The chain shows a rewrite or a deletion in the middle and, with the lease, a truncation; it does not stop a forged append, which only `teamd` being the only writer does, and no worker's credentials reaching the team home (H258).
-Until step 7 the chain is unanchored ([The order of work](#the-order-of-work)).
+The lease's anchor is the ledger's line count and chain head: each checkpoint that pushes the records writes it, as does each lease handoff's release, and each take checks that the ledger extends it.
+Only `team lease take --accept-ledger`, typed on Daniel's terminal, passes a ledger that does not, and `teamd` records it as a `ledger-accepted` line (T716 Q4).
+While a holding machine's ledger does not extend the anchor, its `teamd` refuses every append and `team status` shows the anchor.
 There is one append path, and from step 3 `teamd` is the only writer ([Migration](#migration)).
 
 Each side store becomes ledger events, a projection, a declared metric or text, but the lease, which is none of these (H272 Q9):
@@ -146,7 +149,7 @@ The table gives each machine its states, whether it is stored or derived, where 
 | Session | Its life (launched, resumed, stowed, ended) stored; its activity (busy, idle, stalled, waiting on a permission) derived | Both | `launch`, `sessions.jsonl`, the rules of `team-sweep` | 3, 5 |
 | Drill | Run, with its verdict; due derived | Stored | `drills.jsonl`, `bin/lib/drills.jq` | 7 |
 | Health problem | Raised, alerting after a count of runs or a time, cleared | Derived, from each probe run and the machine's record of the last one; outside the ledger | `bin/lib/health.jq` | 5 |
-| Lease and fence | Held or released, with its epoch; stale, lost, fenced, offline | Stored, in the lease's own record, outside the ledger | `bin/team-lease`, `team-timers`' offline and back steps | 7 |
+| Lease and fence | Held or released, with its epoch; stale, lost, fenced, offline | Stored, in the lease's own record, outside the ledger | `team-core`'s lease module, `teamd`'s lease watch; `team-timers`' offline and back steps | 7 |
 
 <!-- /data: machines -->
 
@@ -297,7 +300,8 @@ The digest's schedule is the clock port's ([Ports and adapters](#ports-and-adapt
 Handoff between machines is a hard requirement, and macOS is a host (H1 d1).
 The lease, the epoch and the fence are one module of `team-core`, one closed state type every command reads.
 The lease is the one record outside the ledger, since it decides who may write the ledger, and it carries the chain head ([The record](#the-record)).
-Until step 7 `teamd` reads the fence file bash keeps, and a fenced machine's `teamd` refuses to append.
+`teamd` serves the lease's verbs, which `team lease` calls, and its lease watch reads origin's lease at once and then every minute into the probe, fencing the machine at once on a reading that finds the lease lost ([ADR 0018](adr/0018-a-machine-fences-at-once-on-a-lost-reading.md)); a fenced machine's `teamd` refuses to append.
+A successor that meets a fresh lease its predecessor still holds while draining is refused as one to retry, never as final, and takes it only after the release or by a steal on Daniel's terminal (T716 Q3).
 
 Diagnostics go to `teamd`'s log under the platform's state path, never into the ledger (T648 gap7).
 A proposal, which step 5 confirms ([The order of work](#the-order-of-work)):
@@ -461,16 +465,17 @@ A proposal, which each step confirms for its own crates:
 | `team-vcs`, `vcs-github` | The Vcs port (git, GitHub, both logins, the reviewer App) and its adapter | `team-model`, and `team-platform` for the adapter |
 | `team-harness`, `harness-claude-code`, `harness-opencode` | The harness port and one adapter each, with its hook entry for the guard contract | `team-model`, `team-platform` |
 | `team-clock`, `team-stacks`, `team-provider`, `team-fetch` | The four small ports of H273 Q14, each with its adapter crate once it names an outside system (`stacks-docker`, `provider-anthropic`) | `team-model` |
-| `team-guard` | The guard a harness's hook and git's hooks run: the tier table, taint, the fence check | `team-model` |
+| `team-guard` | A library, run as `team guard` by a harness's hook and git's hooks: the tier table, taint, the fence check, of which step 7 holds the fence ([ADR 0016](adr/0016-team-guard-is-a-library-run-as-team-guard.md)) | `team-model` |
 | `team-api` | The API's wire types, its schema and its client | `team-model` |
 | `teamd` | From step 2 the one-shot `teamd ledger` and `teamd generate` commands bash calls; from step 3 the service: wires `team-core` to one adapter per port and serves the API | all of the above |
-| `team-cli` | The `team` command, a client of the API, which only reads the records when `teamd` is down; and `team check`, which reads the code checkout | `team-api`, `team-model` |
+| `team-cli` | The `team` command, a client of the API, which only reads the records when `teamd` is down; `team check`, which reads the code checkout; and `team guard` | `team-api`, `team-guard`, `team-model`, `team-platform` and the OS's adapter |
 | `door-discord`, `door-web` later | One door each, a separate process | `team-api` only |
 
 The names are proposals, and a new, renamed or removed crate is a ticket's to name.
 Step 2 confirms `team-model`, `team-platform`, `team-platform-linux` and `team-clock`, with `team-core` and `teamd`, and the dependencies they take from crates.io: `serde` and `serde_json` for serialization, `regex`, `sha2`, `jiff` for the clock, `clap` for the command line, and `proptest` and `tempfile` for tests; no error helper crate, and no async runtime and no logging, which are step 3's (T674 spec).
 Step 3 confirms `team-api`, `team-cli`, `team-harness`, `harness-claude-code`, `team-vcs` and `vcs-github`, and the dependencies `tokio` for the async runtime, `hyper`, `hyper-util` and `http-body-util` for the API's HTTP, `tracing`, `tracing-subscriber` and `tracing-appender` for `teamd`'s log, `schemars` for the API's schema and `rustix` for the process primitive's signals, the user's id and whether a socket's caller has hung up (T703 spec).
 Step 7 confirms `team-platform-macos`, which builds empty on any OS but macOS and takes from crates.io `rustix`, for `F_FULLFSYNC`, signals and the user's id, and `tempfile` for its tests.
+Step 7 also confirms `team-guard`, which takes `serde_json`, and `quint-connect` as a dev dependency of `team-core` alone, for the lease's spec, with one `deny.toml` exception for the crate `colored` (MPL-2.0) it pulls in (T716 Q2).
 `team-api` holds the help levels every command answers, so `teamd` and `team` print the same brief and full help in text or JSON.
 
 A port's trait, its types, its fake and its contract suite live in the port's own crate, which names no outside system.
@@ -522,10 +527,10 @@ The core is checked in layers, each with the steps it runs at:
 | The rule registry | `team check`: every rule's home and test exist, every `[R:<id>]` names a current rule, and a line stating a rule matches its sentence | Step 5 on, in CI |
 | The doc's tables | `team check`: the columns `team-model` holds are generated, and the rest checked against the tree and the enum ([How it is kept](#how-it-is-kept)) | Step 5 on, in CI |
 | Linked decisions | `teamd` opens an attention item for a superseded decision cited as current, and for one whose `lands_in` resolves to nothing | Step 6 on, a standing check |
-| The lease's spec | A Quint spec of the epoch fence, the steal, offline and a draining successor, checked with Apalache and driven against `team-core`'s lease code through `quint-connect`, so the spec cannot drift | Step 7 |
+| The lease's spec | A Quint spec of the epoch fence, the steal, offline and a draining successor, `crates/team-core/spec/lease.qnt`, checked with Apalache by `tests/lease-spec`, which CI's `rust` job runs on a PR that changes a lease path, and driven against `team-core`'s lease code through `quint-connect`, so the spec cannot drift | Step 7 |
 | The injection corpus | `team-guard` against the corpus built for today's hooks; every guard fails closed and says which checks ran | Step 8 |
 | Port contract suites | Every adapter and the fake of a port pass the port's one suite | With each port |
-| The drills | A handoff and a steal on the two machines | Step 7 |
+| The drills | A handoff and a steal on the two machines, on the Rust lease and fence under the bash handoff and resume, then again after phase 3 | Step 7 |
 
 The property tests, the fold check and the replay hold the typed machines to their tables and to the jq fold they replace (H263 L4-5).
 The lease's spec is checked with Apalache and driven against `team-core`'s lease code (H263 Q3).
@@ -596,12 +601,13 @@ They are ordered so that each needs earlier steps only: the platform port and it
 
 `door-discord` is built in two halves, at steps 4 and 6, and every script of the [port map](#the-port-map) has a step, the operations scripts among them (T648 Q5).
 
-The hash chain is unanchored until step 7.
+From step 7 the hash chain is anchored in the lease ([The record](#the-record)).
 The reviewer pilot on another harness is a measurement, and the switch of a harness comes after the core.
 Every step's row in the [port map](#the-port-map) says which bash it deletes.
 
 Step 7 needs step 3 alone, for 2026-12-18, the day Daniel leaves the home PC and the team must run on the MacBook (T648 Q9), and of step 3 only its phase 1, so it runs beside step 3's phase 2 (H318).
 The drills take two sittings at the Mac: T258's bash drills once step 7's phase 1 merges, then step 7's own after step 3's phase 2 and its cutover (T716 Q6).
+Step 7's phase 2 is the lease and the fence in Rust, and its phase 3, `team handoff` and `team resume` in Rust, runs after 2026-12-18 as a task of its own, with the drills again after it; until then the drills run on the Rust lease and fence under the bash handoff and resume (T716 Q1).
 Until step 5 `teamd` runs today's bash stow in a lease handoff, as it runs every step still in bash ([Migration](#migration)).
 Once the macOS adapter exists, a step that adds a platform operation adds it to both adapters, and the drills run again after step 5 changes what a lease handoff stows.
 
@@ -670,12 +676,10 @@ Each choice still open, with the step that needs it and who decides:
 
 | Open | Step | Who decides |
 | - | - | - |
-| Where `team-guard` lives: its own binary or a subcommand of `team` | 7 | Step 7's planner, since the fence is the first guard in Rust |
 | Whether a ticket's identity includes its text | 5 | Daniel |
 | Whether the engine bounds a builder's relaunches | 5 | Daniel |
 | Whether the tiers move to Cedar | 5 | Daniel, only if they outgrow a `match` |
 | Where a guard of one door's tools lives | 6 | Step 6's planner |
-| How a successor `teamd` meets a lease its predecessor still holds while draining | 7 | Daniel, from the Quint spec's result |
 | How macOS workers are confined; the write sets are platform-neutral data, so its backend enforces the same sets | 8 | Daniel, after research |
 | How the sessions with no task (the coordinator and the assistant) are confined | 8 | Daniel |
 | Whether a harness can run on the Claude subscription | after the core | The reviewer pilot's result |
@@ -688,10 +692,6 @@ The idea comes from omo's DAG engine note, which keys a node by a fingerprint of
 Whether the engine bounds a builder's relaunches, where a relaunch becomes automatic: `team-next` names them `resume-build-NN`, then `-2`, `-3` and so on, with no bound.
 One proposal: the engine counts them, and past a bound hands the ticket to the coordinator's `recover-worker` judgment instead of relaunching again.
 The idea comes from omo's DAG engine note, where a lost child is readmitted at most three times: https://github.com/code-yeongyu/oh-my-openagent/blob/9b85b90dc4e3e6593e35ca3830b0c2c92f1d1656/packages/senpi-task/src/dag/AGENTS.md.
-
-How a successor `teamd` meets a lease its predecessor still holds while draining.
-One proposal: it treats the refusal as one to retry, never as final, watching the holder's pid and claiming the lease again once that process is gone, and never watching its own pid.
-The idea comes from omo's DAG engine note's rule for a lease held by a live holder: https://github.com/code-yeongyu/oh-my-openagent/blob/9b85b90dc4e3e6593e35ca3830b0c2c92f1d1656/packages/senpi-task/src/dag/AGENTS.md.
 
 ## The port map
 
@@ -707,7 +707,7 @@ The columns:
 
 A row added for a path or a kind the tables lack follows the first line of this section for a command, and these rules:
 
-- A guard is `team-guard`, seam `harness`, step 8, unless it is the fence (step 7).
+- A guard is `team-guard`, seam `harness`, step 8.
 - A Claude Code hook that is not a guard is `harness-claude-code`, seam `harness`, at the step of what it shows or holds.
 - A script that runs `git` or `gh` reaches `vcs`; one that runs `claude` reaches `harness`; one that runs `docker` reaches `stacks`; one that posts to or reads Discord is `door-discord`, seam `api`.
 
@@ -720,7 +720,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/claude-assistant` | `team-core` | `harness` | 6 | Starts the assistant's session, a launch of the conversation kind |
 | `bin/claude-assistant-read` | `team-core` | `harness` | 6 | Starts and ends the assistant's read session, one production question each |
 | `bin/claude-coordinator` | `team-core` | `harness` | 5 | Starts the coordinator's session, a launch of the judgment kind |
-| `bin/team` | `team-cli` | `api` | 8 | Runs the `team` binary for bash; goes with the bash |
+| `bin/team` | `team-cli` | `api` | 8 | Runs the `team` binary for bash and for the hooks that run `team guard`; goes with the bash |
 | `bin/team-answer` | `team-core` | `api` | 4 | `answer_ask`, with Daniel's `Attestation` |
 | `bin/team-ask` | `team-core` | `api` | 4 | Opens a request, an item each door renders |
 | `bin/team-assistant` | `team-core` | `api` | 6 | Hand-offs, items between the assistant and the coordinator |
@@ -728,7 +728,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-brief` | `team-core` | `vcs` | 5 | Briefs from `templates/` |
 | `bin/team-capacity` | `team-core` | `platform` | 5 | The admission rule of a launch; the limits are Platform's |
 | `bin/team-catch-up` | `team-core` | `vcs` | 5 | |
-| `bin/team-checkpoint` | `team-core` | `vcs` | 7 | Pushes the records; writes the chain head into the lease at step 7 |
+| `bin/team-checkpoint` | `team-core` | `vcs` | 5 | Pushes the records, then anchors the lease at the pushed commit through `team lease anchor` |
 | `bin/team-checks` | `team-core` | `vcs`, `platform` | 5 | A shared clone at the head, under the heavy-run lock |
 | `bin/team-ci-run` | `team-core` | `vcs` | 5 | |
 | `bin/team-ci-wait` | `team-core` | `vcs` | 5 | |
@@ -739,12 +739,11 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-digest` | `teamd` | `clock`, `api` | 6 | The posted digest: a timer of the clock port fires once per slot of `assistant/digest.json`'s schedule; its sections are read model queries a door renders |
 | `bin/team-doctor` | `team-cli` | `platform`, `vcs` | 8 | Its checks become probes `teamd` runs |
 | `bin/team-drill` | `team-core` | `none` | 7 | A drill's run becomes a ledger event |
-| `bin/team-handoff` | `team-core` | `platform`, `vcs` | 7 | The lease handoff |
+| `bin/team-handoff` | `team-core` | `platform`, `vcs` | 7 | The lease handoff, whose release goes through `team lease`; Rust at step 7's phase 3, after 2026-12-18 |
 | `bin/team-heavy` | `team-platform` | `platform` | 5 | The heavy-run lock and its scope: the trait here, each OS's body in its own crate |
 | `bin/team-inbox` | `team-core` | `api` | 4 | The inbox, a projection; `list_inbox` |
 | `bin/team-janitor` | `team-core` | `stacks`, `platform` | 5 | Docker, `/tmp` and the home directory's caches |
 | `bin/team-land` | `team-core` | `vcs` | 5 | The merge queue |
-| `bin/team-lease` | `team-core` | `vcs`, `platform` | 7 | The lease, the epoch and the fence |
 | `bin/team-level` | `team-core` | `platform` | 5 | The resource level, a declared metric |
 | `bin/team-load-check` | `team-cli` | `harness`, `platform`, `vcs` | 8 | Probes what a worker reaches |
 | `bin/team-log` | `team-core` | `api` | 3 to 5 | The append goes through `teamd` from step 3, and a worker's reports are `teamd`'s (`--from-message` deleted); Daniel's words at step 4, the rest at step 5; `--check` and `--check-lifecycle` read `teamd`'s reports from step 2 |
@@ -760,7 +759,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-queue` | `team-core` | `none` | 4 | Proposals in place of queue files |
 | `bin/team-quota` | `team-core` | `provider` | 5 | |
 | `bin/team-records-rewrite` | `team-cli` | `vcs` | 8 | A one-off cutover; may retire instead |
-| `bin/team-resume` | `team-core` | `platform`, `vcs` | 7 | The lease |
+| `bin/team-resume` | `team-core` | `platform`, `vcs` | 7 | The lease, taken through `team lease`; Rust at step 7's phase 3, after 2026-12-18 |
 | `bin/team-retro` | `team-core` | `none` | 5 | |
 | `bin/team-review-check` | `team-core` | `vcs` | 5 | The reviewer App's check |
 | `bin/team-review-comment` | `team-cli` | `vcs` | 5 | A reviewer's report |
@@ -802,7 +801,6 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/hooks/git/pre-commit` | `team-guard` | `vcs` | 8 | |
 | `bin/hooks/git/pre-merge-commit` | `team-guard` | `vcs` | 8 | |
 | `bin/hooks/git/pre-push` | `team-guard` | `vcs` | 8 | |
-| `bin/hooks/lease-fence` | `team-guard` | `harness` | 7 | The fence |
 | `bin/hooks/ledger-relay` | `teamd` | `api` | 3 | Replaced by the API's claims |
 | `bin/hooks/ops-log` | `harness-claude-code` | `harness` | 5 | |
 | `bin/hooks/records-git/pre-commit` | `team-guard` | `vcs` | 8 | |
@@ -850,7 +848,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/drills.jq` | `team-model` | `none` | 7 | |
 | `bin/lib/drills.json` | `team-model` | `none` | 7 | Config: the drill registry |
 | `bin/lib/error-view.sh` | `team-cli` | `api` | 5 | |
-| `bin/lib/fence_rules.py` | `team-guard` | `none` | 7 | |
+| `bin/lib/fence_rules.py` | `team-guard` | `none` | 8 | The command classes `team guard fence` reads ([ADR 0017](adr/0017-the-fence-reads-commands-through-fence-rules-until-step-8.md)) |
 | `bin/lib/gate-claude-settings.json` | `stays` | `none` | - | Config: the gate's Claude settings |
 | `bin/lib/gate-config.awk` | `team-cli` | `none` | 8 | |
 | `bin/lib/gate-rules.md` | `stays` | `none` | - | Text: the rules the gate's agents read |
@@ -885,6 +883,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/review-app` | `vcs-github` | `vcs` | 5 | Config: the reviewer App |
 | `bin/lib/review-app-repos` | `vcs-github` | `vcs` | 5 | Config: the repositories beside the team's own whose agent-review the reviewer App posts |
 | `bin/lib/review_facts.py` | `team-core` | `vcs` | 5 | |
+| `bin/lib/role-settings.jq` | `harness-claude-code` | `harness` | 5 | The launch's settings rendering, which the load check's start-up form takes too |
 | `bin/lib/session-activity` | `harness-claude-code` | `harness` | 3 | The adapter's read-transcript (`teamd session activity`) |
 | `bin/lib/session-purge.sh` | `harness-claude-code` | `harness` | 5 | The records operation |
 | `bin/lib/session_records.py` | `harness-claude-code` | `harness` | 8 | The table is the adapter's records operation; the rule on it is `team-guard`'s |
@@ -943,6 +942,7 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `injection` | `team-log` | a worker's report (step 3) | `none` |
 | `interview-thread` | `team-thread` | a door through the API; door-neutral in the enum at step 2 (`InterviewConversation`), on the wire at step 4 | `api` |
 | `launch` | `team-worker` | `team-core` (the session machine) | `harness` |
+| `ledger-accepted` | `teamd`, on `team lease take --accept-ledger` | `team-core`'s lease module, on Daniel's typed word | `vcs` |
 | `merge-approved` | `team-log` | `give_merge_word` | `api` |
 | `merge-default-restored` | `team-log` | `team-core`, on Daniel's word | `api` |
 | `merge-default-withdrawn` | `team-log` | `withdraw_approval` | `api` |
@@ -1184,7 +1184,14 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T703 Q2 | The team's MCP server is `team mcp`, written in Rust | H1 d2's "the MCP servers stay in JavaScript", for the team's own server | [Ports and adapters](#ports-and-adapters) |
 | T703 Q3 | `team-merge` installs and restarts `teamd`'s service after each build, and the heartbeat's cutover to `teamd` runs once, after the plan's approval | - | [Migration](#migration) |
 | T703 spec | Step 3's crates, their dependencies and its choices: the read models in memory with no store, `tracing` for the log, `tokio` and `hyper` for the API | - | [Crates and their rules](#crates-and-their-rules) |
+| T716 Q1 | Step 7's phase 3, `team handoff` and `team resume` in Rust, runs after 2026-12-18 as a task of its own, and until then the drills run on the Rust lease and fence under the bash handoff and resume | - | [The order of work](#the-order-of-work) |
+| T716 Q2 | One `deny.toml` exception, for the crate `colored` (MPL-2.0) that `quint-connect` pulls in as `team-core`'s dev dependency | - | [Crates and their rules](#crates-and-their-rules) |
+| T716 Q3 | A successor that meets a fresh lease its draining predecessor still holds retries until the release, never treating the refusal as final, and takes only then or by a steal on Daniel's terminal | - | [The engine and its processes](#the-engine-and-its-processes) |
+| T716 Q4 | A take refuses a ledger that does not extend the lease's anchor, and only `team lease take --accept-ledger`, typed on Daniel's terminal, passes it, as a `ledger-accepted` line | - | [The record](#the-record) |
 | T716 Q5 | macOS workers run on the text guards alone until step 8 researches and decides their confinement | - | [Ports and adapters](#ports-and-adapters) |
 | T716 Q6 | Two sittings at the Mac: T258's drills once step 7's phase 1 merges, then step 7's after step 3's phase 2 and its cutover | - | [The order of work](#the-order-of-work) |
+| T716 q11 | `ledger-accepted` lines carry the reserved task id `team`, a `TaskId` of its own that the ledger contract allows on that kind alone and every task reader skips | - | [The record](#the-record) |
+| T716 q3-fence | Every read that finds the lease lost fences the machine at once, not only a renew or the probe | - | [ADR 0018](adr/0018-a-machine-fences-at-once-on-a-lost-reading.md) |
+| T716 team-guard | `team-guard` is a library crate, run as `team guard`, a subcommand of the `team` binary, and not a binary of its own | - | [ADR 0016](adr/0016-team-guard-is-a-library-run-as-team-guard.md) |
 
 <!-- /data: decisions -->

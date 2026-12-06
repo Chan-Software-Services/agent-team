@@ -369,7 +369,7 @@ image-posted 6666 903"
     '[{"type":"command","command":"@TEAM_CODE@/bin/hooks/ledger-relay","args":[],"timeout":30}]'
 }
 
-@test "team-post in a real write domain spools its line, and the lease probe it cannot cache says nothing" {
+@test "team-post in a real write domain spools its line, and the lease probe teamd writes for it, outside the domain, says nothing" {
   local confine=$REPO_ROOT/bin/lib/confine.py abi main git sdir server
   abi=$(python3 -I "$confine" --abi)
   ((abi >= 3)) || skip "this machine's Landlock ABI is $abi, and the write domain needs 3"
@@ -396,7 +396,7 @@ image-posted 6666 903"
     "$(printf '%q ' "$REPO_ROOT/bin/team-post" T7 --thread interview --file "$IMAGES/q.md" --attach "$IMAGES/one.png")"
   assert_equal "$status: $output: $stderr" "0: 1564000000000000001: "
   cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before"
-  [[ ! -e $HOME/.local/state/agent-team/probe.json ]]
+  assert_equal "$(jq -r .reachable "$HOME/.local/state/agent-team/probe.json")" true
   assert_equal "$(jq -r '.writer + " " + .event.event' "$SPOOL")" "team-post image-posted"
 
   relay -0

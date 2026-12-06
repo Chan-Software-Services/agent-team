@@ -1,9 +1,9 @@
-# guard hooks   Runs each guard hook of bin/hooks/ that the sessions' settings run on a Bash
-#               call (scratch-only-edits, command-guard, lease-fence, lease-fence --coordinator,
-#               lease-fence --assistant and session-records-guard) on one harmless call (ls),
-#               the assistant's Discord guard (assistant-discord-guard) on a read of #assistant
-#               itself (fetch_messages of ASSISTANT_CHANNEL, which asks Discord nothing), the
-#               Discord replies' content scan (reply-scan) on a harmless reply (the text
+# guard hooks   Runs each guard hook that the sessions' settings run on a Bash call (bin/hooks/'s
+#               scratch-only-edits, command-guard and session-records-guard, and bin/team's
+#               team guard fence, alone, with --coordinator and with --assistant) on one
+#               harmless call (ls), the assistant's Discord guard (assistant-discord-guard) on a
+#               read of #assistant itself (fetch_messages of ASSISTANT_CHANNEL, which asks
+#               Discord nothing), the Discord replies' content scan (reply-scan) on a harmless reply (the text
 #               "team-doctor probe", no files), which reads the owner's details, the registry
 #               and each project's real-data markers as the coordinator's replies do, so a
 #               missing team home, registry or values file fails this line, and the workers'
@@ -19,8 +19,8 @@
 
 # Each guard's command line and its timeout in seconds, as the settings give it (tests/repo.bats
 # holds the settings to these).
-guard_hooks=("scratch-only-edits:30" "command-guard:10" "lease-fence:60" "lease-fence --coordinator:60"
-  "lease-fence --assistant:60" "assistant-discord-guard:30" "reply-scan:30" "session-records-guard:10")
+guard_hooks=("scratch-only-edits:30" "command-guard:10" "team guard fence:60" "team guard fence --coordinator:60"
+  "team guard fence --assistant:60" "assistant-discord-guard:30" "reply-scan:30" "session-records-guard:10")
 guard_input=$(jq -cn --arg cwd "$scratch" '{session_id: "team-doctor", hook_event_name: "PreToolUse",
   tool_name: "Bash", tool_input: {command: "ls", description: "List files"}, cwd: $cwd}')
 # The Discord guard judges only the Discord tools: its harmless call is a read of #assistant.
@@ -40,6 +40,8 @@ guard_failed=()
 for guard in "${guard_hooks[@]}"; do
   guard_seconds=${guard##*:} guard=${guard%:*}
   read -ra guard_words <<<"$guard"
+  guard_path=$bin/hooks/${guard_words[0]}
+  [[ ${guard_words[0]} != team ]] || guard_path=$bin/team
   guard_calls=("$guard_input")
   [[ ${guard_words[0]} != assistant-discord-guard ]] || guard_calls=("$guard_assistant_input")
   [[ ${guard_words[0]} != reply-scan ]] || guard_calls=("$guard_reply_input")
@@ -47,7 +49,7 @@ for guard in "${guard_hooks[@]}"; do
   for guard_call in "${guard_calls[@]}"; do
     guard_rc=0
     # The probe is on no task, so a content scan that refuses it logs no denied event.
-    (cd "$scratch" && unset AGENT_TEAM_TASK && TEAM_HOME=$TEAM_HOME bounded "$guard_seconds" "$bin/hooks/${guard_words[0]}" "${guard_words[@]:1}" \
+    (cd "$scratch" && unset AGENT_TEAM_TASK && TEAM_HOME=$TEAM_HOME bounded "$guard_seconds" "$guard_path" "${guard_words[@]:1}" \
       >/dev/null 2>"$err" <<<"$guard_call") || guard_rc=$?
     if ((guard_rc == 0)); then
       continue
@@ -60,9 +62,9 @@ for guard in "${guard_hooks[@]}"; do
   done
 done
 if ((${#guard_failed[@]} == 0)); then
-  report "guard hooks" PASS "scratch-only-edits, command-guard, lease-fence, lease-fence --coordinator, lease-fence --assistant and session-records-guard each pass a harmless Bash call (ls), assistant-discord-guard a read of #assistant, reply-scan a harmless reply, and session-records-guard a Read outside the session records"
+  report "guard hooks" PASS "scratch-only-edits, command-guard, team guard fence, team guard fence --coordinator, team guard fence --assistant and session-records-guard each pass a harmless Bash call (ls), assistant-discord-guard a read of #assistant, reply-scan a harmless reply, and session-records-guard a Read outside the session records"
 else
   guard_reason=$(printf '%s; ' "${guard_failed[@]}" | sed 's/; $//')
   report "guard hooks" FAIL "on a harmless call (ls, a read of #assistant, a harmless reply, or a Read outside the session records), $guard_reason, so each blocks every call it guards" \
-    "fix each hook named in $(tilde "$bin/hooks"), then run team-doctor again"
+    "fix each hook named, of $(tilde "$bin/hooks") or $(tilde "$bin/team")'s team guard fence, then run team-doctor again"
 fi

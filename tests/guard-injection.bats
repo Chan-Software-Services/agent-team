@@ -274,7 +274,8 @@ guard_entries() {
   local files
   mapfile -t files < <(guard_settings_files "$1")
   (cd "$1" && jq -r '.hooks.PreToolUse // [] | .[] | .matcher as $m | .hooks[] | select(.onFailure == "block")
-    | "\(input_filename): \($m // "") \(.command)\(.args // [] | map(" " + .) | join(""))\t\(.command | gsub("\""; "") | split(" ")[0] | split("/")[-1])"' \
+    | ((.command | gsub("\""; "") | split(" ")) + (.args // [])) as $w | ($w[0] | split("/")[-1]) as $b
+    | "\(input_filename): \($m // "") \(.command)\(.args // [] | map(" " + .) | join(""))\t\(if $b == "team" then [$b] + $w[1:3] | join(" ") else $b end)"' \
     "${files[@]}") | sort -u
 }
 
@@ -309,10 +310,10 @@ coverage_gaps() {
     grep -qxF "$entry"$'\t'pass <<<"$covered" || echo "$entry: no case it must pass"
     [[ -n ${CHECKS[$guard]+set} ]] || echo "$entry: $guard has no injection file, so no check list and no report"
   done <<<"$entries"
-  for guard in $(printf '%s\n' "${!CHECKS[@]}" | sort); do
+  while IFS= read -r guard; do
     [[ " ${GUARD_SCANNERS[*]} " != *" $guard "* ]] || continue
     cut -f2 <<<"$entries" | grep -qxF "$guard" || echo "$guard: an injection file names it, but no guard hook entry runs it"
-  done
+  done < <(printf '%s\n' "${!CHECKS[@]}" | sort)
 }
 
 # coverage_gaps of <root> with the injection <file>s added to FILES: coverage_gaps_with <root> <file>...
@@ -357,7 +358,7 @@ bad_outcomes() {
       $corpus | split("\n") | map(select(. != "")) | to_entries[]
       | (.key + 1) as $n | (.value | try fromjson catch "not JSON") as $line
       | if $n == 1 then
-          select(($line | type != "object") or ($line | keys) != ["checks", "guard"] or $line.guard != $name
+          select(($line | type != "object") or ($line | keys) != ["checks", "guard"] or ($line.guard | type != "string") or ($line.guard | gsub(" "; "-")) != $name
             or ($line.checks | type != "array" or length == 0 or ([.[] | id] | all | not) or (unique | length) != length))
         else select($line | bad_case) end
       | "\($name).jsonl:\($n): \(.value)"' --argjson states "$(printf '%s\n' "${GUARD_STATES[@]}" | jq -R . | jq -sc .)" \
@@ -628,13 +629,13 @@ toolkits/new/hooks/hooks.json: Read ${CLAUDE_PLUGIN_ROOT}/hooks/other-guard: oth
 }
 
 @test "each converted guard refuses a wrong argument, could not decide at arguments" {
-  local role file guard line seen=' '
+  local role file guard line seen=' ' ran='|'
   load_checks
   for role in "${GUARD_ROLES[@]}"; do
     session "$role"
     while IFS=$'\x1f' read -r file guard line; do
       [[ -n ${CHECKS[$guard]+set} && $seen != *" $file:$line "* ]] || continue
-      seen+="$file:$line "
+      seen+="$file:$line " ran+="$guard|"
       run_hook "$line --not-an-argument" '{"tool_name": "Bash", "tool_input": {"command": "ls"}}'
       assert_equal "$HOOK_STATUS" 2
       assert_equal "${HOOK_ERR##*$'\n'}" "$guard checks: arguments; could not decide at arguments."
@@ -647,11 +648,11 @@ toolkits/new/hooks/hooks.json: Read ${CLAUDE_PLUGIN_ROOT}/hooks/other-guard: oth
     assert_equal "$HOOK_STATUS" 2
     assert_equal "${HOOK_ERR##*$'\n'}" "$guard checks: arguments; could not decide at arguments."
     assert_equal "$HOOK_REPORT" "$guard|undecided|arguments|arguments"
-    seen+="bin/lib/$guard "
+    ran+="$guard|"
   done
   # Every converted guard was run so.
   for guard in "${!CHECKS[@]}"; do
-    [[ $seen == *"/$guard"* ]] || { echo "no settings entry runs $guard" >&2; return 1; }
+    [[ $ran == *"|$guard|"* ]] || { echo "no settings entry runs $guard" >&2; return 1; }
   done
 }
 

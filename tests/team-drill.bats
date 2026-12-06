@@ -101,6 +101,8 @@ row_of() {
   hold_lease home-pc >/dev/null
   make_machine laptop
   steal_lease laptop home-pc
+  # The take wrote teamd's probe this minute, which a read trusts; the steal is seen past it.
+  rm "$HOME/.local/state/agent-team/probe.json"
   run_bin -1 team-drill record compaction --verdict pass
   assert_equal "$output" "team-drill: home-pc no longer holds the lease: origin names laptop (held, epoch 2): a machine that lost the lease records no drill"
   [[ ! -e $RECORD ]]

@@ -32,7 +32,7 @@ impl Serialize for Found {
     }
 }
 
-fn adapter(os: &str) -> Result<ClaudeCode, Error> {
+pub(crate) fn adapter(os: &str) -> Result<ClaudeCode, Error> {
     match Adapter::for_os(os)? {
         #[cfg(target_os = "linux")]
         Adapter::Linux => {

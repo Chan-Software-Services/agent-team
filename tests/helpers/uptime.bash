@@ -27,7 +27,7 @@
 # uptime_bodies            each post's whole body, one compact JSON line per post, in order
 # uptime_holder [<machine>]
 #                          names this machine <machine> (default home-pc) and writes the lease
-#                          record team-lease leaves on its holder, with no origin
+#                          record team lease leaves on its holder, with no origin
 # uptime_state <filter>    jq <filter> on the state file, ~/.local/state/agent-team/uptime.json
 # shellcheck shell=bash
 

@@ -1,0 +1,293 @@
+#![forbid(unsafe_code)]
+
+use std::path::PathBuf;
+
+use serde_json::Value;
+use team_model::lease::{
+    Act, Call, FenceInput, Fenced, LocalLease, Offline, Probe, Reading, Role, Time, Verdict,
+    fence_verdict,
+};
+
+pub const NAME: &str = "team guard fence";
+pub const USAGE: &str = "usage: team guard fence [--coordinator | --assistant]";
+pub const CANNOT: &str =
+    "a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way.";
+
+const DISCORD: [&str; 3] = [
+    "mcp__plugin_discord_discord__reply",
+    "mcp__plugin_discord_discord__react",
+    "mcp__plugin_discord_discord__edit_message",
+];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Records {
+    pub machine: Option<String>,
+    pub homeless: Option<String>,
+    pub state_dir: PathBuf,
+    pub fenced: Option<Fenced>,
+    pub offline: Option<Offline>,
+    pub record: Reading<LocalLease>,
+    pub probe: Reading<Probe>,
+    pub now: Time,
+    pub utc_offset: i64,
+}
+
+impl Records {
+    #[must_use]
+    pub fn input(&self) -> FenceInput<'_> {
+        FenceInput {
+            machine: self.machine.as_deref(),
+            homeless: self.homeless.as_deref(),
+            state_dir: &self.state_dir,
+            fenced: self.fenced.as_ref(),
+            offline: self.offline.as_ref(),
+            record: &self.record,
+            probe: &self.probe,
+            now: self.now,
+            utc_offset: self.utc_offset,
+        }
+    }
+}
+
+pub trait World {
+    fn classes(&mut self, input: &[u8]) -> Result<String, String>;
+    fn records(&mut self) -> Records;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decision {
+    Pass,
+    Refused,
+    Undecided,
+}
+
+impl Decision {
+    #[must_use]
+    pub fn word(self) -> &'static str {
+        match self {
+            Decision::Pass => "pass",
+            Decision::Refused => "refused",
+            Decision::Undecided => "undecided",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outcome {
+    pub checks: Vec<&'static str>,
+    pub decision: Decision,
+    pub at: Option<String>,
+    pub said: Option<String>,
+}
+
+impl Outcome {
+    fn pass(checks: Vec<&'static str>) -> Self {
+        Self {
+            checks,
+            decision: Decision::Pass,
+            at: None,
+            said: None,
+        }
+    }
+
+    fn undecided(mut checks: Vec<&'static str>, at: &'static str, why: &str) -> Self {
+        if !checks.contains(&at) {
+            checks.push(at);
+        }
+        Self {
+            checks,
+            decision: Decision::Undecided,
+            at: Some(at.to_owned()),
+            said: Some(format!("Blocked: {why}")),
+        }
+    }
+
+    #[must_use]
+    pub fn arguments_refused() -> Self {
+        Self {
+            checks: vec!["arguments"],
+            decision: Decision::Undecided,
+            at: Some("arguments".to_owned()),
+            said: Some(format!("{NAME}: {USAGE}")),
+        }
+    }
+
+    #[must_use]
+    pub fn unable(why: &str) -> Self {
+        Self::undecided(vec!["arguments"], "arguments", why)
+    }
+
+    #[must_use]
+    pub fn stderr(&self) -> String {
+        let (Some(at), Some(said)) = (&self.at, &self.said) else {
+            return String::new();
+        };
+        let words = match self.decision {
+            Decision::Pass => return String::new(),
+            Decision::Refused => "refused at",
+            Decision::Undecided => "could not decide at",
+        };
+        format!(
+            "{said}\n{NAME} checks: {}; {words} {at}.\n",
+            self.checks.join(", ")
+        )
+    }
+
+    #[must_use]
+    pub fn report_line(&self) -> Option<String> {
+        if self.checks.is_empty() {
+            return None;
+        }
+        let checks = self
+            .checks
+            .iter()
+            .map(|check| Value::from(*check).to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let at = self
+            .at
+            .as_deref()
+            .map_or_else(|| "null".to_owned(), |at| Value::from(at).to_string());
+        Some(format!(
+            "{{\"guard\": \"{NAME}\", \"verdict\": \"{}\", \"checks\": [{checks}], \"at\": {at}}}\n",
+            self.decision.word()
+        ))
+    }
+
+    #[must_use]
+    pub fn exit_code(&self) -> u8 {
+        match self.decision {
+            Decision::Pass => 0,
+            Decision::Refused | Decision::Undecided => 2,
+        }
+    }
+}
+
+#[must_use]
+pub fn fence(role: Role, input: &[u8], world: &mut impl World) -> Outcome {
+    let mut checks = vec!["arguments", "input"];
+    let value = serde_json::from_slice::<Value>(input).ok();
+    let Some(tool) = value
+        .as_ref()
+        .and_then(Value::as_object)
+        .and_then(|object| object.get("tool_name"))
+        .and_then(Value::as_str)
+    else {
+        return Outcome::undecided(
+            checks,
+            "input",
+            &format!("{NAME} could not read the hook's input (JSON with a tool_name); {CANNOT}"),
+        );
+    };
+    if DISCORD.contains(&tool) {
+        return judge(checks, role, Call::Discord, world);
+    }
+    if tool != "Bash" {
+        return Outcome::pass(checks);
+    }
+    checks.push("command");
+    let Some(command) = value
+        .as_ref()
+        .and_then(|value| value.pointer("/tool_input/command"))
+        .and_then(Value::as_str)
+    else {
+        return Outcome::undecided(
+            checks,
+            "command",
+            &format!(
+                "{NAME} could not read the Bash call's command (a string at tool_input.command); {CANNOT}"
+            ),
+        );
+    };
+    checks.push("triggers");
+    if !triggers(command) {
+        return Outcome::pass(checks);
+    }
+    checks.push("classes");
+    let classes = match world.classes(input) {
+        Ok(classes) => classes,
+        Err(last) => {
+            return Outcome::undecided(
+                checks,
+                "classes",
+                &format!("{NAME} could not read the command ({last}); {CANNOT}"),
+            );
+        }
+    };
+    judge(checks, role, Call::Bash(&acts(&classes)), world)
+}
+
+fn judge(
+    mut checks: Vec<&'static str>,
+    role: Role,
+    call: Call<'_>,
+    world: &mut impl World,
+) -> Outcome {
+    let records = world.records();
+    let judged = fence_verdict(&records.input(), role, call);
+    checks.extend(judged.checks.iter().map(|check| check.name()));
+    match judged.verdict {
+        Verdict::Pass => Outcome::pass(checks),
+        Verdict::Refuse { at, reason } => Outcome {
+            checks,
+            decision: Decision::Refused,
+            at: Some(at),
+            said: Some(format!("Blocked: {reason}")),
+        },
+        Verdict::CannotDecide { at, reason, .. } => Outcome {
+            checks,
+            decision: Decision::Undecided,
+            at: Some(at.name().to_owned()),
+            said: Some(format!("Blocked: {reason}")),
+        },
+    }
+}
+
+#[must_use]
+pub fn triggers(command: &str) -> bool {
+    let stripped = command.replace("\\\n", "").replace("$\"", "\"");
+    let unquoted = stripped
+        .chars()
+        .filter(|character| !matches!(character, '\'' | '"' | '\\'))
+        .collect::<String>();
+    let text = format!("{command}\n{unquoted}");
+    ["gh", "push", "team-"]
+        .iter()
+        .any(|word| text.contains(word))
+        || command.contains("$'")
+        || in_order(command, &["{", ",", "}"])
+        || in_order(command, &["{", "..", "}"])
+}
+
+fn in_order(text: &str, parts: &[&str]) -> bool {
+    let mut rest = text;
+    for part in parts {
+        let Some(at) = rest.find(part) else {
+            return false;
+        };
+        rest = &rest[at + part.len()..];
+    }
+    true
+}
+
+#[must_use]
+pub fn acts(classes: &str) -> Vec<Act> {
+    classes
+        .lines()
+        .filter_map(|line| match line {
+            "post" => Some(Act::Post),
+            "answer" => Some(Act::Answer),
+            "wait" => Some(Act::Wait),
+            "archive" => Some(Act::Archive),
+            "push" => Some(Act::Push),
+            "team_write" => Some(Act::TeamWrite),
+            "assistant_write" => Some(Act::AssistantWrite),
+            "gh" => Some(Act::Gh),
+            "ci_wait" => Some(Act::CiWait),
+            _ => None,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests;

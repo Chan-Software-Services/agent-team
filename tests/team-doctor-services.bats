@@ -676,7 +676,7 @@ EOF
   # A file that runs no command-guard at all, or not on Bash, warns; the gate still runs.
   local pre
   for pre in '[]' '[{"matcher": "Edit", "hooks": [{"type": "command", "command": "\"$HOME/agent-team/bin/hooks/command-guard\""}]}]' \
-    '[{"matcher": "Bash", "hooks": [{"type": "command", "command": "\"$HOME/agent-team/bin/hooks/lease-fence\""}]}]' \
+    '[{"matcher": "Bash", "hooks": [{"type": "command", "command": "\"$HOME/agent-team/bin/team\"", "args": ["guard", "fence"]}]}]' \
     '[{"matcher": "Bash", "hooks": [{"type": "http", "url": "http://127.0.0.1/$HOME/agent-team/bin/hooks/command-guard"}]}]' \
     '[{"matcher": "Bash", "hooks": [{"type": "command", "command": "'"'"'$HOME/agent-team/bin/hooks/command-guard'"'"'"}]}]'; do
     gate_settings "$pre"
