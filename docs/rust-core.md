@@ -86,10 +86,11 @@ One ledger, `ledger.jsonl` in the team home, append-only, is the only truth; eve
 
 Events are one closed enum in `team-model`, one variant per kind.
 A schema for clients that are not Rust is generated from the enum, as `ledger-contract.json` is the contract today.
-Every line appended from step 2's switch carries `v`, its schema version (1 from step 2), `team-model` holds an upcaster from each old version to the current one, and the ledger is never rewritten (H271 Q4).
+Every line appended from step 2's switch carries `v`, its schema version (1 from step 2, 2 from step 4), `team-model` holds an upcaster from each old version to the current one, and the ledger is never rewritten (H271 Q4).
 Lines written before step 2 carry none and read as version 0.
 The kinds and fields named for Discord (`thread`, `interview-thread`, `walk-note`, `image-posted`, `image-retracted`, and the Discord fields of 23 kinds) are door-neutral, and each reference to a door's message or conversation is an opaque reference, the door's kind and its id (H273 Q13).
-The enum's names and its opaque references are door-neutral from step 2 (`thread` is `Conversation`, `interview-thread` `InterviewConversation`, `walk-note` `WalkMessage`, `image-posted` `AttachmentPosted`, `image-retracted` `AttachmentRetracted`, and a `discord_` field drops its prefix, `discord_thread` becoming `conversation`), and the wire keeps today's kind and field names until step 4, when the readers move to Rust and an upcaster from the old names reads the old lines (T674 Q1).
+The enum's names and its opaque references are door-neutral from step 2 (`thread` is `Conversation`, `interview-thread` `InterviewConversation`, `walk-note` `WalkMessage`, `image-posted` `AttachmentPosted`, `image-retracted` `AttachmentRetracted`, and a `discord_` field drops its prefix, `discord_thread` becoming `conversation`), and the wire carries them from schema version 2, at step 4 (T674 Q1): the kinds `conversation`, `interview-conversation`, `walk-message`, `attachment-posted` and `attachment-retracted`, the fields `conversation`, `message`, `channel`, `conversation_kind` and `conversations`, and a door's reference as an object naming its door, `{"door": "discord", "id": "<digits>"}`.
+`team-model`'s upcaster reads versions 0 and 1 from one table of the renames (`team_model::rename`), and bash reads every line through `bin/lib/upcast.jq`, generated from the same table; `teamd ledger append` refuses a kind or field in version 1's name, naming the new one.
 
 Every entity has a team id, and an id from outside (a harness's session, a door's message, a PR) is an opaque reference with its adapter's kind, stored once, on the entity it belongs to (T648 gap8).
 The team ids are a task's, a ticket's, an ask's, a park's and a hand-off's, each validated on construction (`TaskId`, `TicketNumber`, `AskId`, `ParkId`, `HandoffId`).
@@ -929,6 +930,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/tools.jq` | `team-cli` | `platform` | 8 | |
 | `bin/lib/tools.lock` | `team-cli` | `platform` | 8 | Config: the pinned tools |
 | `bin/lib/treehouse_state.py` | `team-cli` | `vcs` | 8 | With `team-pool-move` |
+| `bin/lib/upcast.jq` | `team-model` | `none` | 5 | Generated from team-model's rename table (`teamd generate upcast-jq`), held by a drift test; goes when the last jq reader does |
 | `bin/lib/uptime.jq` | `team-model` | `none` | 4 | |
 | `bin/lib/vendor/` | `stays` | `none` | - | Vendored: git filter-repo |
 | `bin/lib/verdict-facts` | `team-core` | `none` | 5 | What a reviewer's verdict needs of the registry, which `teamd` runs until the registry reader and `own_bar` are ported |
@@ -949,12 +951,15 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `answered` | `team-log`, `team-answer` | `answer_ask` | `api` |
 | `architecture-schedule` | `team-log` | `team-core`, on Daniel's word | `api` |
 | `asked` | `team-log`, `team-ask` | a request's opening (step 4) | `api` |
+| `attachment-posted` | `team-post` | a door through the API | `api` |
+| `attachment-retracted` | `team-post` | a door through the API | `api` |
 | `blocked` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
 | `branch-renamed` | `team-log`, `teamd` from a worker's report (step 3) | `team-core` | `vcs` |
 | `caught-up` | `team-catch-up` | `team-core` | `vcs` |
 | `ci` | `team-log` | `team-core` | `vcs` |
 | `ci-rerun` | `team-log` | `team-core` | `vcs` |
 | `closed` | `team-close` | `team-core` | `none` |
+| `conversation` | `team-thread` | a door through the API | `api` |
 | `denied` | `team-log`, `denial-log`, `content-scan`, `reply-scan`, `teamd` from a worker's report (step 3) | `team-core`, from the harness adapter's report of a denial or the content scan's refusal of a post | `harness` |
 | `dequeued` | `team-merge` | `team-core` | `vcs` |
 | `done` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
@@ -966,10 +971,8 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `handoff` | `team-assistant` | a hand-off item's opening (step 6) | `api` |
 | `held` | `team-log` | `team-core`, on Daniel's word | `api` |
 | `history-rewritten` | `team-clean-messages` | `team-core` | `vcs` |
-| `image-posted` | `team-post` | a door through the API; door-neutral in the enum at step 2 (`AttachmentPosted`), on the wire at step 4 | `api` |
-| `image-retracted` | `team-post` | a door through the API; door-neutral in the enum at step 2 (`AttachmentRetracted`), on the wire at step 4 | `api` |
 | `injection` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
-| `interview-thread` | `team-thread` | a door through the API; door-neutral in the enum at step 2 (`InterviewConversation`), on the wire at step 4 | `api` |
+| `interview-conversation` | `team-thread` | a door through the API | `api` |
 | `launch` | `team-worker` | `team-core` (the session machine) | `harness` |
 | `ledger-accepted` | `teamd`, on `team lease take --accept-ledger` | `team-core`'s lease module, on Daniel's typed word | `vcs` |
 | `merge-approved` | `team-log` | `give_merge_word` | `api` |
@@ -994,13 +997,12 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `stow-failed` | `team-stow` | `team-core` | `harness` |
 | `stowed` | `team-stow` | `team-core` | `harness` |
 | `stowing` | `team-stow` | `team-core` | `harness` |
-| `thread` | `team-thread` | a door through the API; door-neutral in the enum at step 2 (`Conversation`), on the wire at step 4 | `api` |
 | `ticket-done` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report, the first kind (step 3), and one for each ticket a builder's PR report carried, built with no report of its own | `none` |
 | `trial-marked` | `team-land` | `team-core` | `vcs` |
 | `trial-unmarked` | `team-land` | `team-core` | `vcs` |
 | `waiting` | `team-log` | `team-core` | `none` |
 | `walk` | `team-ui` | `team-core` | `api` |
-| `walk-note` | `team-thread`, `team-ui` | a door through the API; door-neutral in the enum at step 2 (`WalkMessage`), on the wire at step 4 | `api` |
+| `walk-message` | `team-thread`, `team-ui` | a door through the API | `api` |
 | `worktree-added` | `team-open` | `team-core` | `vcs` |
 | `worktree-moved` | `team-open` | `team-core` | `vcs` |
 | `worktree-returned` | `team-close` | `team-core` | `vcs` |
