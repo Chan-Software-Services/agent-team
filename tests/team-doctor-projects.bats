@@ -202,6 +202,12 @@ PASS moved origin site: site's checkout ~/projects/site has origin ssh://git@git
   assert_equal "$(line_of 'moved origins')" "PASS moved origins: read 2 origins (the code checkout's and the team home's), and none names a moved repository of bin/lib/repo-moves.json"
 }
 
+# slot_restore <file> <record>: the slots line's fix for a slot the checkout's record <record>
+# names whose .git file <file> names another git directory.
+slot_restore() {
+  printf '%s\n' "restore $1 by hand once you know why it changed: move it aside and write the one line \"gitdir: $2\" to it"
+}
+
 @test "a treehouse slot outside the pool its origin names fails the slots line" {
   tools_at arch
   sed -i 's#\.treehouse/Conventioner-3930b8/2/#.treehouse/Conventioner-8e12e0/2/#' "$TEAM_HOME/projects.toml"
@@ -209,14 +215,25 @@ PASS moved origin site: site's checkout ~/projects/site has origin ssh://git@git
   assert_equal "$(unpassed)" "FAIL slots conventioner: not in the pool Conventioner-3930b8, as treehouse names it from origin: ~/.treehouse/Conventioner-8e12e0/2/Conventioner; fix: put conventioner's pool.slots in projects.toml under the pool's directory, ~/.treehouse/Conventioner-3930b8/ unless its treehouse.toml sets another root"
 }
 
-@test "slots: a slot that is a worktree of another clone of the same origin warns, naming it and how many slots are the team's (report F13)" {
+@test "slots: a slot that is a worktree of another clone of the same origin warns, naming it and how many slots are the team's, and on a slot whose .git file names another git directory than the checkout's record gives (report F13)" {
   only_checks 200-projects.sh
   tools_at arch
-  local pool=$HOME/.treehouse/Conventioner-3930b8 other=$HOME/firstmate/projects/Conventioner shown remove
+  local pool=$HOME/.treehouse/Conventioner-3930b8 other=$HOME/firstmate/projects/Conventioner shown remove gitdir file
   # Slot 2 is this checkout's worktree and slot 1 does not exist: both pass, as treehouse makes 1.
   git -C "${CONVENTIONER:?}" worktree add -q --detach "$pool/2/Conventioner"
   run_bin -0 team-doctor
   assert_equal "$(line_of 'slots conventioner')" "PASS slots conventioner: every slot is in the pool Conventioner-3930b8, as treehouse names it from origin"
+  # Slot 2's .git file naming another git directory warns with what it names and what the
+  # checkout's record gives, running no git in the slot, and the slot is not counted the team's.
+  file=$(realpath "$pool/2/Conventioner")/.git
+  gitdir=$(sed -n 's/^gitdir: //p' "$file")
+  redirect_worktree_git "$pool/2/Conventioner"
+  git -C "${pool:?}/2/Conventioner" status >/dev/null
+  rm "$BATS_TEST_TMPDIR/marker"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'slots conventioner')" "WARN slots conventioner: slot 2: $file names $BATS_TEST_TMPDIR/redirect/.git, not its git directory $(realpath "$gitdir"); fix: $(slot_restore "$file" "$(realpath "$gitdir")")"
+  [[ ! -e $BATS_TEST_TMPDIR/marker ]]
+  printf 'gitdir: %s\n' "$gitdir" >"$file"
 
   # Another clone with the same folder name and origin shares the pool, and owns slot 1.
   git clone -q "$CONVENTIONER" "$other"
@@ -234,6 +251,43 @@ PASS moved origin site: site's checkout ~/projects/site has origin ssh://git@git
   assert_equal "$(line_of 'slots conventioner')" "WARN slots conventioner: slot 1 is a worktree of ~/firstmate/projects/Conventioner; slot 3 is a worktree of ~/firstmate/projects/Conventioner, so 1 of 3 slots are the team's; fix: Daniel's, once nothing in it is needed by that clone: $remove $shown/1/Conventioner; $remove $shown/3/Conventioner"
   # The doctor only looked.
   assert_equal "$(git -C "${other:?}" worktree list --porcelain | grep -c '^worktree ')" 3
+}
+
+@test "slots: a slot the checkout's record still names after its folder was removed, now another clone's worktree, warns and is not the team's" {
+  only_checks 200-projects.sh
+  tools_at arch
+  local pool=$HOME/.treehouse/Conventioner-3930b8 other=$HOME/firstmate/projects/Conventioner slot file record
+  slot=$pool/1/Conventioner
+  # The checkout's slot 1 is removed by hand, leaving its record, which git prunes only later.
+  git -C "${CONVENTIONER:?}" worktree add -q --detach "$slot"
+  record=$(realpath "$(sed -n 's/^gitdir: //p' "$slot/.git")")
+  rm -r "${slot:?}"
+  # Another clone sharing the pool makes its worktree at the same path.
+  git clone -q "$CONVENTIONER" "$other"
+  git -C "${other:?}" remote set-url origin https://github.com/Chan-Software-Services/Conventioner.git
+  git -C "${other:?}" worktree add -q --detach "$slot"
+  [[ -f $record/gitdir ]]
+  file=$(realpath "$slot")/.git
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'slots conventioner')" "WARN slots conventioner: slot 1: $file names $(sed -n 's/^gitdir: //p' "$file"), not its git directory $record; fix: $(slot_restore "$file" "$record")"
+}
+
+@test "slots: a slot whose .git file names another git directory keeps that file's text out of the fix, and its control characters and semicolons out of the reason" {
+  only_checks 200-projects.sh
+  tools_at arch
+  local pool=$HOME/.treehouse/Conventioner-3930b8 file record line named
+  git -C "${CONVENTIONER:?}" worktree add -q --detach "$pool/2/Conventioner"
+  file=$(realpath "$pool/2/Conventioner")/.git
+  record=$(realpath "$(sed -n 's/^gitdir: //p' "$file")")
+  for line in 'gitdir: /nowhere; echo x #' $'gitdir: /nowhere\techo x #'; do
+    printf '%s\n' "$line" >"$file"
+    named=${line#gitdir: } named=${named//[$'\t';]/?}
+    run_bin -0 team-doctor
+    assert_equal "$(line_of 'slots conventioner')" "WARN slots conventioner: slot 2: $file names $named, not its git directory $record; fix: $(slot_restore "$file" "$record")"
+    run_bin -0 --separate-stderr team-doctor --json
+    assert_equal "$(jq -c '.[] | select(.check == "slots conventioner") | [.reason, .fix]' <<<"$output")" \
+      "$(jq -nc --arg reason "slot 2: $file names $named, not its git directory $record" --arg fix "$(slot_restore "$file" "$record")" '[$reason, $fix]')"
+  done
 }
 
 @test "slots: a slot that is an empty folder, or holds no worktree, warns (T45)" {

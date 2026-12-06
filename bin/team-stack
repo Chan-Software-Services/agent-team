@@ -22,24 +22,27 @@
 #           only docker compose ls, ps, inspect, stats --no-stream and, with --all, system df,
 #           volume ls and network ls.
 #
-# The other subcommands act on one worktree's stack. The worktree is --worktree, else the git
-# top level of the current directory, and must be a linked worktree: a primary checkout's stack
-# is Daniel's primary stack, which team-stack never starts, uses or removes. Its project is the
-# registered one whose primary checkout the worktree belongs to (team-project --find path), and
-# must have a stack block. Its stack is the one the stack block's compose wrapper resolves for
-# the worktree, named by <wrapper> config --format json, made of the containers, volumes and
-# networks Docker labels with that Compose project. Each refuses a stack that is not the team's
-# (any of its objects not of class team), and first clears the caller's COMPOSE_PROJECT_NAME,
-# COMPOSE_FILE, TH_DIR, TH_PORTS, every TH_*_PORT and the TEAM_* variables, so an exported
-# identity never redirects it. The wrapper runs from the worktree with TH_DIR set and, after the
-# config call, the five TEAM_* variables: the labels read back from the stack's containers for
-# a stack that exists (Compose recreates containers whose labels change), the task's for a new one.
-# With --instance <name> ([a-z0-9][a-z0-9_-]*, Compose's rule for a project name), each acts on
-# an instance of the worktree instead: an extra stack of it, for end-to-end runs in parallel,
-# the Compose project <stack>-<name>, <stack> being the name the first config call gives. Every
-# wrapper call after that one passes COMPOSE_PROJECT_NAME=<stack>-<name> and TH_PORTS=auto, so
-# Docker assigns its ports. An instance is the worktree's task's like its stack, started with
-# TEAM_KIND=e2e, and admitted, seeded and taken down as a stack is.
+# The other subcommands act on one worktree's stack. The worktree is --worktree, else the linked
+# worktree the current directory is in, its root and git directory those its repository's record
+# names (worktree_git_dir in bin/lib/team.sh), never its .git file's, and git reads its HEAD
+# with them; a path no registered repository records as a linked worktree is refused, and a
+# primary checkout's stack is Daniel's primary stack, which team-stack never starts, uses or
+# removes. Its project is the registered one whose primary checkout the worktree belongs to
+# (team-project --find path), and must have a stack block. Its stack is the one the stack
+# block's compose wrapper resolves for the worktree, named by <wrapper> config --format json,
+# made of the containers, volumes and networks Docker labels with that Compose project. Each
+# refuses a stack that is not the team's (any of its objects not of class team), and first
+# clears the caller's COMPOSE_PROJECT_NAME, COMPOSE_FILE, TH_DIR, TH_PORTS, every TH_*_PORT and
+# the TEAM_* variables, so an exported identity never redirects it. The wrapper runs from the
+# worktree with TH_DIR set and, after the config call, the five TEAM_* variables: the labels
+# read back from the stack's containers for a stack that exists (Compose recreates containers
+# whose labels change), the task's for a new one. With --instance <name> ([a-z0-9][a-z0-9_-]*,
+# Compose's rule for a project name), each acts on an instance of the worktree instead: an extra
+# stack of it, for end-to-end runs in parallel, the Compose project <stack>-<name>, <stack>
+# being the name the first config call gives. Every wrapper call after that one passes
+# COMPOSE_PROJECT_NAME=<stack>-<name> and TH_PORTS=auto, so Docker assigns its ports. An
+# instance is the worktree's task's like its stack, started with TEAM_KIND=e2e, and admitted,
+# seeded and taken down as a stack is.
 # up        Starts the stack of the worktree's task: the open task (opened or added, not returned,
 #           not closed) whose ledger worktree is this one, however spelled, else --task, which must
 #           name an open task and agree with the ledger. A team stack of another task is taken
@@ -591,19 +594,24 @@ clear_identity() {
   done < <(compgen -e)
 }
 
-# The worktree to act on (<path>, or the git top level it is in) and its project: WT, PROJECT,
-# STACK (its stack block, JSON), LOG_SERVICES (its log_services), TASK_DIR and WRAPPER. A
-# primary checkout is refused, and so is a worktree of no registered project or of one without
-# a stack block: resolve_worktree <path>
+# The worktree to act on (<path>, or the linked worktree it is in) and its project: WT, PROJECT,
+# STACK (its stack block, JSON), LOG_SERVICES (its log_services), TASK_DIR and WRAPPER. The
+# worktree's root and git directory come from its repository's record (worktree_git_dir), never
+# from its .git file. A primary checkout (a registered project's path, or the nearest directory
+# above <path> holding a .git, when no record names <path>) is refused, and so is a worktree of no
+# registered project or of one without a stack block: resolve_worktree <path>
 resolve_worktree() {
-  local path=$1 git_dir common primary
-  git -C "$path" rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "$path is not a git worktree"
-  WT=$(git -C "$path" rev-parse --show-toplevel)
-  git_dir=$(git -C "$WT" rev-parse --path-format=absolute --git-dir)
-  common=$(git -C "$WT" rev-parse --path-format=absolute --git-common-dir)
-  ! same_path "$git_dir" "$common" ||
-    die "$WT is a primary checkout, whose stack is Daniel's primary stack, which team-stack never starts, uses or removes; run it in a task's linked worktree"
-  primary=$(realpath -m -- "$(dirname "$common")")
+  local path=$1 dir primary
+  if ! worktree_git_dir "$path"; then
+    dir=$(realpath -m -- "$path")
+    while [[ $dir != / && ! -e $dir/.git && ! -L $dir/.git ]]; do dir=$(dirname "$dir"); done
+    [[ -z $(team_project --find path "$dir" 2>/dev/null) ]] ||
+      die "$dir is a primary checkout, whose stack is Daniel's primary stack, which team-stack never starts, uses or removes; run it in a task's linked worktree"
+    die "$path is not a git worktree"
+  fi
+  WT=$WORKTREE_ROOT
+  # The primary checkout above the record's common git directory (<common>/worktrees/<id>).
+  primary=$(realpath -m -- "$(dirname "$(dirname "$(dirname "$WORKTREE_GIT_DIR")")")")
   PROJECT=$(team_project --find path "$primary") || exit 1
   PROJECT=${PROJECT%%$'\n'*}
   [[ -n $PROJECT ]] || die "$WT is a worktree of $primary, which is no project's primary checkout in projects.toml"
@@ -851,7 +859,7 @@ seed_pid_live() {
 # with no <seen>. SEED_CLAIMED is 1 when the record says this team-stack runs the seed, else
 # empty (another one moved it first): claim_seed [<seen>]
 claim_seed() {
-  SEED_COMMIT=$(git -C "$WT" rev-parse --verify -q HEAD 2>/dev/null) || SEED_COMMIT=''
+  SEED_COMMIT=$(wt_git "$WT" rev-parse --verify -q HEAD 2>/dev/null) || SEED_COMMIT=''
   record_update "$STACK_NAME" 'if $seen == null or .seed == $seen
     then .schema = "team-stack/1"
       | .seed = {state: "running", at: (now | floor | todate), commit: (if $commit == "" then null else $commit end), pid: $pid}

@@ -4,7 +4,7 @@
 #
 # Usage: confine-session write --dir <directory> --task <task> --worktree <path> --git-dir <path>
 #                              --team-home <path> --home <path> [--session-tmp <path>]
-#                              [--role <role> --chrome-mcp <path> [--fetch-head <path>]
+#                              [--role <role> --chrome-mcp <path>
 #                               [--axi-session <name>] [--ui <path>] [--task-dir <path>]...]
 #        confine-session job --dir <directory> --session-id <8 hexadecimal characters>
 #
@@ -31,12 +31,12 @@
 # write --role <role> writes a write-confined session's directory, for a topic, planner or reviewer:
 # it reads bin/lib/confine-writes beside this file, keeps the rows naming <role>, and resolves each
 # row's ~/ (the home) and placeholders: @SCRATCH@ the worktree's .scratch, @TASK_DIRS@ each
-# --task-dir (one entry each, none with none), @SESSION_TMP@, @WORKTREE@ and @GIT_COMMON@ (the
-# resolved worktree and git directory), @FETCH_HEAD@ --fetch-head, @UI@ --ui, @AXI@
-# <home>/.chrome-devtools-axi/sessions/<--axi-session>, and @JOB_TMP@, which job resolves. It makes,
+# --task-dir (one entry each, none with none), @SESSION_TMP@, @WORKTREE@ (the resolved worktree),
+# @UI@ --ui, @AXI@ <home>/.chrome-devtools-axi/sessions/<--axi-session>, and @JOB_TMP@, which job
+# resolves. It makes,
 # each missing directory mode 700, the rows' @SCRATCH@, @SESSION_TMP@, @UI@ and @AXI@, the session
 # tmp's cache/ when an env row names it, the rows' directories under ~/.local/state/agent-team, and
-# an empty @FETCH_HEAD@ and lock file there; then it leaves out of the write
+# an empty lock file there; then it leaves out of the write
 # set each dir or file row whose path is still missing, saying on stderr "confine-session: left
 # <path> out of the <role>'s write set, since it is missing", and adds to session.json, version 1
 # still, role, writes (a list of {kind, path}) and env (an object of the env rows' names and
@@ -44,9 +44,9 @@
 # program, chrome-devtools-mcp.mjs, mode 400: it sets process.env.TMPDIR to the session tmp, then
 # imports the server --chrome-mcp names, so chrome-devtools-axi's server, which its bridge starts
 # with no TMPDIR, keeps its temporary files in the session tmp. Without --role it writes neither
-# key nor that file, and takes away a file an earlier write left; --fetch-head, --axi-session,
-# --ui, --task-dir and --chrome-mcp are taken only with --role (exit 2), --chrome-mcp always, and
-# each of the first three when a kept row names its placeholder.
+# key nor that file, and takes away a file an earlier write left; --axi-session, --ui, --task-dir
+# and --chrome-mcp are taken only with --role (exit 2), --chrome-mcp always, and each of the first
+# two when a kept row names its placeholder.
 #
 # write refuses (exit 1, "confine-session: <reason>"):
 #   - a <directory> or a checkout path holding a single quote, a newline, " -" or "zsh"
@@ -173,7 +173,7 @@ readable_row() {
   while [[ $text =~ @([A-Za-z_]*)@ ]]; do
     placeholder=${BASH_REMATCH[1]}
     case $placeholder in
-    SCRATCH | TASK_DIRS | SESSION_TMP | JOB_TMP | WORKTREE | FETCH_HEAD | GIT_COMMON | UI | AXI) ;;
+    SCRATCH | TASK_DIRS | SESSION_TMP | JOB_TMP | WORKTREE | UI | AXI) ;;
     *) return 1 ;;
     esac
     text=${text/"@$placeholder@"/}
@@ -194,8 +194,6 @@ resolved() {
   text=${text//@SCRATCH@/"$worktree/.scratch"}
   text=${text//@SESSION_TMP@/"$session_tmp"}
   text=${text//@WORKTREE@/"$worktree"}
-  text=${text//@GIT_COMMON@/"$git_dir"}
-  text=${text//@FETCH_HEAD@/"$fetch_head"}
   text=${text//@UI@/"$ui"}
   text=${text//@AXI@/"$home/.chrome-devtools-axi/sessions/$axi_session"}
   text=${text//@JOB_TMP@/"${2-}"}
@@ -247,7 +245,7 @@ write | job) ;;
 esac
 
 dir='' task='' worktree='' git_dir='' team_home='' home='' session_tmp='' session_id=''
-role='' has_role='' role_options='' fetch_head='' axi_session='' ui='' chrome_mcp='' task_dirs=()
+role='' has_role='' role_options='' axi_session='' ui='' chrome_mcp='' task_dirs=()
 while (($# > 0)); do
   (($# > 1)) || usage_error "$1 takes a value"
   case $command:$1 in
@@ -259,7 +257,6 @@ while (($# > 0)); do
   write:--home) home=$2 ;;
   write:--session-tmp) session_tmp=$2 ;;
   write:--role) role=$2 has_role=1 ;;
-  write:--fetch-head) fetch_head=$2 role_options=1 ;;
   write:--axi-session) axi_session=$2 role_options=1 ;;
   write:--ui) ui=$2 role_options=1 ;;
   write:--task-dir) task_dirs+=("$2") role_options=1 ;;
@@ -298,7 +295,7 @@ if [[ $command == job ]]; then
   exit 0
 fi
 [[ -n $has_role || -z $role_options ]] ||
-  usage_error "--fetch-head, --axi-session, --ui, --task-dir and --chrome-mcp are taken only with --role"
+  usage_error "--axi-session, --ui, --task-dir and --chrome-mcp are taken only with --role"
 
 [[ $task =~ ^[A-Za-z0-9._-]+$ ]] || usage_error "--task takes a task's id"
 for value in "$worktree" "$git_dir" "$team_home" "$home"; do
@@ -339,7 +336,7 @@ if [[ -n $has_role ]]; then
   for ((i = 0; i < ${#ROWS[@]}; i += 2)); do
     template=${ROWS[i + 1]}
     [[ $template != *@JOB_TMP@* ]] || continue
-    for needed in FETCH_HEAD:--fetch-head:$fetch_head AXI:--axi-session:$axi_session UI:--ui:$ui; do
+    for needed in AXI:--axi-session:$axi_session UI:--ui:$ui; do
       IFS=: read -r placeholder option value <<<"$needed"
       [[ $template != *"@$placeholder@"* || -n $value ]] || usage_error "the $role's rows take $option"
     done
@@ -349,7 +346,7 @@ if [[ -n $has_role ]]; then
       WRITES+=("${ROWS[i]}" "$path")
       case ${ROWS[i]}:$template in
       dir:@SCRATCH@ | dir:@SESSION_TMP@ | dir:@UI@ | dir:@AXI@ | dir:"~/.local/state/agent-team/"*) make_dirs+=("$path") ;;
-      file:@FETCH_HEAD@ | file:"~/.local/state/agent-team/"*) make_files+=("$path") ;;
+      file:"~/.local/state/agent-team/"*) make_files+=("$path") ;;
       esac
     done
   done
@@ -376,8 +373,8 @@ done
 chmod 700 "$dir"
 
 # What a write-confined session's rules need there, each directory made mode 700 down from the
-# first missing one, and FETCH_HEAD and the team state's lock files empty; then the rows whose path
-# is still missing left out.
+# first missing one, and the team state's lock files empty; then the rows whose path is still
+# missing left out.
 writes='' env=''
 if [[ -n $has_role ]]; then
   for path in "${make_dirs[@]}"; do

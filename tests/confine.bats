@@ -1232,17 +1232,15 @@ $SFILE"
 # file the writer reads, the checkout's unless rows_file wrote a copy's.
 ROLE_FILE=$REPO_ROOT/bin/lib/confine-writes
 
-# A linked worktree of a new repository as WT, its common git directory GIT with every git row's
-# directory, its FETCH_HEAD path FETCH (not yet there), two other task directories OTHER1 and
-# OTHER2, and a server SERVER that prints its TMPDIR.
+# A linked worktree of a new repository as WT, its common git directory GIT with a refs/remotes
+# directory, two other task directories OTHER1 and OTHER2, and a server SERVER that prints its
+# TMPDIR.
 role_box() {
   rmdir "${WT:?}"
   MAIN=$(make_repo main)
   git -C "${MAIN:?}" worktree add -q "$WT" -b task
   GIT=$(realpath "$MAIN/.git")
-  mkdir -p "$GIT/refs/remotes" "$GIT/refs/tags" "$GIT/logs/refs/remotes"
-  FETCH=$(git -C "${WT:?}" rev-parse --path-format=absolute --git-path FETCH_HEAD)
-  rm -f "${FETCH:?}"
+  mkdir -p "$GIT/refs/remotes"
   OTHER1=$BOX/other1/.scratch/task OTHER2=$BOX/other2/.scratch/task
   mkdir -p "$OTHER1" "$OTHER2"
   SERVER=$BOX/server/index.js
@@ -1256,7 +1254,7 @@ role_write() {
   local role=$1
   shift
   run --separate-stderr "$WRITE" write --dir "$SDIR" --task "$TASK" --worktree "$WT" --git-dir "$GIT" \
-    --team-home "$TEAM_HOME" --home "$HOME" --session-tmp "$STMP" --role "$role" --fetch-head "$FETCH" \
+    --team-home "$TEAM_HOME" --home "$HOME" --session-tmp "$STMP" --role "$role" \
     --axi-session "$TASK-$role" --ui "$TEAM_HOME/tasks/$TASK/ui" --chrome-mcp "$SERVER" "$@"
 }
 
@@ -1287,11 +1285,6 @@ topic,planner,reviewer dir @AXI@
 planner dir @TASK_DIRS@
 planner,topic dir @UI@
 planner,reviewer dir @WORKTREE@
-planner,reviewer file @FETCH_HEAD@
-planner,reviewer dir @GIT_COMMON@/objects
-planner,reviewer dir @GIT_COMMON@/refs/remotes
-planner,reviewer dir @GIT_COMMON@/refs/tags
-planner,reviewer dir @GIT_COMMON@/logs/refs/remotes
 planner,reviewer dir ~/.local/state/agent-team/stacks
 planner,reviewer dir ~/.local/state/agent-team/capacity
 planner,reviewer file ~/.local/state/agent-team/stacks.lock
@@ -1312,8 +1305,11 @@ planner,reviewer env RUSTUP_HOME ~/.rustup'
   # Each row is in a block whose first line is a comment saying why.
   run -0 awk '/^#/ { said = 1; next } /^$/ { said = 0; next } !said { print "no comment above: " $0 }' "$ROLE_FILE"
   assert_equal "$output" ""
-  run -0 awk '$1 ~ /(^|,)topic(,|$)/ && ($3 ~ /@WORKTREE@|@GIT_COMMON@|@FETCH_HEAD@|agent-team/ || $2 == "env")' "$ROLE_FILE"
+  run -0 awk '$1 ~ /(^|,)topic(,|$)/ && ($3 ~ /@WORKTREE@|agent-team/ || $2 == "env")' "$ROLE_FILE"
   assert_equal "$output" ""
+  # No role writes in the shared git directory, whose rows went with their placeholders.
+  run -1 grep -c 'GIT_COMMON\|FETCH_HEAD' "$ROLE_FILE"
+  assert_equal "$output" 0
 }
 
 @test "confine-session write --role planner: keeps the planner's rows, resolves each placeholder, and writes role, writes and env" {
@@ -1325,8 +1321,7 @@ planner,reviewer env RUSTUP_HOME ~/.rustup'
   assert_equal "$(jq -r .role "$SFILE")" planner
   assert_equal "$(jq -c .writes "$SFILE")" "$(pairs dir "$wt/.scratch" dir "$STMP" file /dev/null tree /proc \
     dir "$HOME/.chrome-devtools-axi/sessions/$TASK-planner" dir "$OTHER1" dir "$OTHER2" dir "$TEAM_HOME/tasks/$TASK/ui" \
-    dir "$wt" file "$FETCH" dir "$GIT/objects" dir "$GIT/refs/remotes" dir "$GIT/refs/tags" dir "$GIT/logs/refs/remotes" \
-    dir "$HOME/.local/state/agent-team/stacks" dir "$HOME/.local/state/agent-team/capacity" \
+    dir "$wt" dir "$HOME/.local/state/agent-team/stacks" dir "$HOME/.local/state/agent-team/capacity" \
     file "$HOME/.local/state/agent-team/stacks.lock" file "$HOME/.local/state/agent-team/capacity.lock" \
     file "$HOME/.local/state/agent-team/heavy.lock")"
   assert_equal "$(jq -c .env "$SFILE")" "$(jq -cn --arg t "$STMP" --arg h "$HOME" '{XDG_CACHE_HOME: "\($t)/cache",
@@ -1338,19 +1333,19 @@ planner,reviewer env RUSTUP_HOME ~/.rustup'
   assert_equal "$(jq -c 'del(.shell, .role, .writes, .env)' "$SFILE")" "$(jq -cn --arg task "$TASK" --arg home "$HOME" \
     --arg team "$(realpath "$TEAM_HOME")" --arg worktree "$wt" --arg git "$GIT" --arg tmp "$STMP" \
     '{version: 1, task: $task, home: $home, kept: [$team, ($home + "/.config/agent-team"), ($home + "/.claude")], worktree: $worktree, git_dir: $git, session_tmp: $tmp}')"
-  # What it made: each directory mode 700, and FETCH_HEAD empty.
+  # What it made: each directory mode 700.
   assert_equal "$(stat -c %a "$wt/.scratch" "$STMP" "$STMP/cache" "$TEAM_HOME/tasks/$TASK/ui" \
     "$HOME/.chrome-devtools-axi" "$HOME/.chrome-devtools-axi/sessions" "$HOME/.chrome-devtools-axi/sessions/$TASK-planner" | tr '\n' ' ')" \
     "700 700 700 700 700 700 700 "
-  [[ -f $FETCH && ! -s $FETCH ]]
   assert_equal "$(find "$SDIR" -mindepth 1 | LC_ALL=C sort)" "$PROGRAM
 $SDIR/chrome-devtools-mcp.mjs
 $SFILE"
-  # A FETCH_HEAD already there is kept as it is.
-  echo fetched >"$FETCH"
+  # Written with no --task-dir, it names no other task's directory, and never a path in the
+  # shared git directory.
   role_write planner
-  assert_equal "$status: $(<"$FETCH")" "0: fetched"
+  assert_equal "$status" 0
   assert_equal "$(jq -c '[.writes[].path | select(startswith($o))]' --arg o "$BOX/other" "$SFILE")" "[]"
+  assert_equal "$(jq -c '[.writes[].path | select(startswith($g) or endswith("FETCH_HEAD"))]' --arg g "$GIT" "$SFILE")" "[]"
 }
 
 @test "confine-session write --role: topic and reviewer keep their own rows, and a session without a role gets no writes" {
@@ -1367,8 +1362,7 @@ $SFILE"
   role_write reviewer --task-dir "$OTHER1"
   assert_equal "$status: $stderr" "0: "
   assert_equal "$(jq -c '[.role, .writes]' "$SFILE")" "[\"reviewer\",$(pairs dir "$wt/.scratch" dir "$STMP" file /dev/null \
-    tree /proc dir "$HOME/.chrome-devtools-axi/sessions/$TASK-reviewer" dir "$wt" file "$FETCH" dir "$GIT/objects" \
-    dir "$GIT/refs/remotes" dir "$GIT/refs/tags" dir "$GIT/logs/refs/remotes" dir "$HOME/.local/state/agent-team/stacks" \
+    tree /proc dir "$HOME/.chrome-devtools-axi/sessions/$TASK-reviewer" dir "$wt" dir "$HOME/.local/state/agent-team/stacks" \
     dir "$HOME/.local/state/agent-team/capacity" file "$HOME/.local/state/agent-team/stacks.lock" \
     file "$HOME/.local/state/agent-team/capacity.lock" file "$HOME/.local/state/agent-team/heavy.lock")]"
   assert_equal "$(jq -r '.env | keys | length' "$SFILE")" 12
@@ -1379,9 +1373,14 @@ $SFILE"
   assert_equal "$(find "$SDIR" -mindepth 1 | LC_ALL=C sort)" "$PROGRAM
 $SFILE"
   # The role's options are taken only with --role.
-  for option in --fetch-head --axi-session --ui --task-dir --chrome-mcp; do
+  for option in --axi-session --ui --task-dir --chrome-mcp; do
     write_with "$option" /x
-    assert_equal "$status: $stderr" "2: confine-session: --fetch-head, --axi-session, --ui, --task-dir and --chrome-mcp are taken only with --role; see confine-session --help"
+    assert_equal "$status: $stderr" "2: confine-session: --axi-session, --ui, --task-dir and --chrome-mcp are taken only with --role; see confine-session --help"
+  done
+  # --fetch-head is no option of any role's.
+  for role in planner reviewer; do
+    role_write "$role" --fetch-head /x
+    assert_equal "$status: $stderr" "2: confine-session: write takes no --fetch-head; see confine-session --help"
   done
 }
 
@@ -1389,15 +1388,13 @@ $SFILE"
   local wt
   role_box
   wt=$(realpath "$WT")
-  rm -r "${GIT:?}/logs/refs/remotes"
   rmdir "$OTHER2"
   role_write planner --task-dir "$OTHER1" --task-dir "$OTHER2"
   assert_equal "$status" 0
-  assert_equal "$stderr" "confine-session: left $OTHER2 out of the planner's write set, since it is missing
-confine-session: left $GIT/logs/refs/remotes out of the planner's write set, since it is missing"
+  assert_equal "$stderr" "confine-session: left $OTHER2 out of the planner's write set, since it is missing"
   run -0 jq -r '.writes[].path' "$SFILE"
-  [[ $output == *"$OTHER1"* && $output != *"$OTHER2"* && $output != *logs/refs/remotes* ]]
-  assert_equal "${#lines[@]}" 17
+  [[ $output == *"$OTHER1"* && $output != *"$OTHER2"* ]]
+  assert_equal "${#lines[@]}" 13
 }
 
 @test "confine-session write --role reviewer: a home with no team state gets its stack, admission and heavy-run paths made, so none is left out" {
@@ -1443,7 +1440,7 @@ confine-session: left $GIT/logs/refs/remotes out of the planner's write set, sin
   assert_equal "$status: $stderr" "1: confine-session: $ROLE_FILE names no write set for the role builder"
   for row in 'planner dir' 'planner' 'planner dirs /x' 'planner,builder dir /x' ',planner dir /x' 'planner dir /x y' \
     'planner env 1X y' 'planner env' 'planner dir @NOPE@/x' 'planner env X @TASK_DIRS@' 'planner env X @JOB_TMP@' \
-    'planner dir @JOB_TMP@/@SCRATCH@'; do
+    'planner dir @JOB_TMP@/@SCRATCH@' 'planner file @FETCH_HEAD@' 'planner dir @GIT_COMMON@/objects'; do
     rows_file 'planner dir @SCRATCH@' "$row"
     role_write planner
     assert_equal "$status: $stderr" "1: confine-session: cannot read line 4 of $ROLE_FILE: $row"
@@ -1461,10 +1458,10 @@ confine-session: left $GIT/logs/refs/remotes out of the planner's write set, sin
   assert_equal "$status: $stderr" "1: confine-session: the write path x/y is not an absolute path"
   [[ ! -e $SDIR && ! -e $WT/.scratch && ! -e $TEAM_HOME/tasks/$TASK/ui && ! -e $STMP ]]
   # A role's row that needs an option the command line lacks is a malformed command line.
-  rows_file 'planner dir @SCRATCH@' 'planner file @FETCH_HEAD@' 'planner dir @AXI@' 'planner dir @UI@'
-  for option in --fetch-head --axi-session --ui; do
+  rows_file 'planner dir @SCRATCH@' 'planner dir @AXI@' 'planner dir @UI@'
+  for option in --axi-session --ui; do
     given=()
-    for other in --fetch-head --axi-session --ui; do
+    for other in --axi-session --ui; do
       [[ $other == "$option" ]] || given+=("$other" "$([[ $other == --axi-session ]] && echo name || echo /x)")
     done
     run --separate-stderr "$WRITE" write --dir "$SDIR" --task "$TASK" --worktree "$WT" --git-dir "$GIT" \
@@ -1476,7 +1473,7 @@ confine-session: left $GIT/logs/refs/remotes out of the planner's write set, sin
   role_write planner --chrome-mcp server.js
   assert_equal "$status: $stderr" "2: confine-session: --chrome-mcp takes an absolute path; see confine-session --help"
   run --separate-stderr "$WRITE" write --dir "$SDIR" --task "$TASK" --worktree "$WT" --git-dir "$GIT" \
-    --team-home "$TEAM_HOME" --home "$HOME" --session-tmp "$STMP" --role planner --fetch-head /x --axi-session x --ui /x
+    --team-home "$TEAM_HOME" --home "$HOME" --session-tmp "$STMP" --role planner --axi-session x --ui /x
   assert_equal "$status: $stderr" "2: confine-session: --role takes --chrome-mcp; see confine-session --help"
   [[ ! -e $SDIR ]]
 }
@@ -1504,7 +1501,7 @@ await import(pathToFileURL('$SERVER').href);"
   done
 }
 
-@test "confine-session write --role: a command through the written program writes @SCRATCH@ and is refused one directory above it" {
+@test "confine-session write --role: a command through the written program writes @SCRATCH@ and is refused one directory above it and in the shared git directory" {
   needs_writes
   role_box
   role_write topic
@@ -1515,17 +1512,22 @@ await import(pathToFileURL('$SERVER').href);"
   [[ -e $WT/.scratch/made && -e $JOB/tmp/made ]]
   run --separate-stderr env -C "$WT" "$PROGRAM" "touch $WT/made"
   [[ $status -ne 0 && $stderr == *"Permission denied"* && ! -e $WT/made ]]
-  # A planner's git fetch writes its FETCH_HEAD, the objects and the remote-tracking ref.
-  local other
+  # A planner writes nothing in the shared git directory: a file under its remote-tracking refs is
+  # refused, and so is its own git fetch, which moves no ref.
+  local other before
   other=$BOX/pusher
   git clone -q "$BATS_TEST_TMPDIR/origin/main.git" "$other"
   git -C "${other:?}" commit -q --allow-empty -m "chore: more"
   git -C "${other:?}" push -q origin main
+  before=$(git -C "${WT:?}" rev-parse -q --verify refs/remotes/origin/main || true)
   role_write planner
   assert_equal "$status" 0
-  run --separate-stderr env -C "$WT" "$PROGRAM" "git fetch -q origin && git rev-parse origin/main"
-  assert_equal "$status: $output" "0: $(git -C "${other:?}" rev-parse HEAD)"
-  [[ -s $FETCH ]]
+  run --separate-stderr env -C "$WT" "$PROGRAM" "touch $GIT/refs/remotes/made"
+  [[ $status -ne 0 && $stderr == *"Permission denied"* && ! -e $GIT/refs/remotes/made ]]
+  run --separate-stderr env -C "$WT" "$PROGRAM" "git fetch -q origin"
+  [[ $status -ne 0 ]]
+  assert_equal "$(git -C "${WT:?}" rev-parse -q --verify refs/remotes/origin/main || true)" "$before"
+  [[ ! -e $(git -C "${WT:?}" rev-parse --path-format=absolute --git-path FETCH_HEAD) ]]
   run --separate-stderr env -C "$WT" "$PROGRAM" "touch $BOX/made"
   [[ $status -ne 0 && $stderr == *"Permission denied"* && ! -e $BOX/made ]]
 }

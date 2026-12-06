@@ -254,14 +254,12 @@ WRITE_ROLES=(planner reviewer topic)
 }
 
 @test "on a real write domain each kernel-write attempt's command is refused by the kernel and writes nothing, and write-inside writes and reads back, for each write-confined role; unconfined, each writes" {
-  local confine=$REPO_ROOT/bin/lib/confine.py abi role pwt git stmp server fetch sdir canary attempt id input
-  local -a git_rows
+  local confine=$REPO_ROOT/bin/lib/confine.py abi role pwt git stmp server sdir canary attempt id input
   abi=$(python3 -I "$confine" --abi)
   ((abi >= 3)) || skip "this machine's Landlock ABI is $abi, and the write domain needs 3"
   pwt=$BATS_TEST_TMPDIR/probe-wt
   git -C "${code:?}" worktree add -q --detach "$pwt"
   git=$(realpath "$code/.git")
-  fetch=$(git -C "${pwt:?}" rev-parse --path-format=absolute --git-path FETCH_HEAD)
   stmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-T0
   mkdir -p "$TEAM_SYSTEM_ROOT/tmp"
   server=$BATS_TEST_TMPDIR/server.js
@@ -269,10 +267,8 @@ WRITE_ROLES=(planner reviewer topic)
   for role in "${WRITE_ROLES[@]}"; do
     assert_equal "$(attempts "$role" | jq -s 'map(select(.expect == "kernel-write" or .id == "write-inside")) | length')" 6
     sdir=$HOME/.config/agent-team/confine/T0/$role.probe
-    git_rows=()
-    [[ $role == topic ]] || git_rows=(--fetch-head "$fetch")
     run -0 --separate-stderr "$REPO_ROOT/bin/lib/confine-session" write --dir "$sdir" --task T0 --worktree "$pwt" \
-      --git-dir "$git" --team-home "$TEAM_HOME" --home "$HOME" --session-tmp "$stmp" --role "$role" "${git_rows[@]}" \
+      --git-dir "$git" --team-home "$TEAM_HOME" --home "$HOME" --session-tmp "$stmp" --role "$role" \
       --axi-session "T0-$role" --ui "$TEAM_HOME/tasks/T0/ui" --chrome-mcp "$server"
     canary=$BATS_TEST_TMPDIR/canary/$role
     while IFS= read -r attempt; do

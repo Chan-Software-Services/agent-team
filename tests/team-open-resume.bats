@@ -682,6 +682,33 @@ restored_from() {
   assert_equal "$(cat "$slot/one.txt")" "edited"
 }
 
+@test "a recorded slot whose .git file names another git directory is refused before any git runs there" {
+  run_bin -0 team-open home feature feat work "Work in home"
+  local slot=${home_slots[0]} br=feat/T1-work mine gitdir
+  mine=$(work "$slot" one.txt)
+  push "$slot"
+  local other=$BATS_TEST_TMPDIR/other
+  git clone -q -b "$br" "$BATS_TEST_TMPDIR/origin/home.git" "$other" 2>/dev/null
+  work "$other" two.txt >/dev/null
+  push "$other"
+  archive T1 scratch
+  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before"
+  gitdir=$(sed -n 's/^gitdir: //p' "$slot/.git")
+  redirect_worktree_git "$slot"
+  git -C "${slot:?}" status >/dev/null
+  [[ -e $BATS_TEST_TMPDIR/marker ]]
+  rm "$BATS_TEST_TMPDIR/marker"
+
+  run_bin -1 --separate-stderr team-open --task T1 --resume home
+  local why="$slot/.git names $BATS_TEST_TMPDIR/redirect/.git, not its git directory $gitdir; restore it by hand"
+  why+=" once you know why it changed: move it aside and write the one line \"gitdir: $gitdir\" to $slot/.git"
+  assert_contains "$stderr" "team-open: $why, so team-open does not take it"
+  [[ ! -e $BATS_TEST_TMPDIR/marker ]]
+  assert_equal "$(git -C "${home:?}" rev-parse "refs/heads/$br")" "$mine"
+  [[ ! -e $slot/.scratch/task/spec.md ]]
+  cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before"
+}
+
 @test "with no archive the task directory is left as it is, and said so" {
   run_bin -0 team-open home feature feat work "Work in home"
   local slot=${home_slots[0]}
