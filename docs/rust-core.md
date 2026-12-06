@@ -348,7 +348,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
   Step 3 built a PR's read (`pr`), a head's ancestry (`is_ancestor`) and lineage (`adds_only_clean_merges`), the rate limit (`rate_limit`) and the login in use (`login`); each other operation is built by the step that first uses it.
 - **Adapters**: `vcs-github` now; none other planned.
 - **The fake**: bare repositories in a temporary directory and a scripted GitHub, as the bats suite's stubs are.
-- **The contract tests**: a lineage that adds only clean merges is told from one that adds a commit; a push that is not a fast-forward is refused; a check's state on an exact head is read; an unreachable host is unavailable, never a pass.
+- **The contract tests**: a lineage that adds only clean merges is told from one that adds a commit; a push that is not a fast-forward is refused; a check's state on an exact head is read; an unreachable host is unavailable, never a pass; a git operation in a linked worktree uses the git directory the repository's worktrees record names, whatever the worktree's `.git` file names, and a worktree whose `.git` file names another is refused before a session works there.
 - **The capabilities report**: which logins exist, whether the merge queue is on, whether the reviewer App is named, and for which repositories beside the team's own it posts.
 - **Known gaps**: while GitHub is unreachable the team holds; a repository that moved owner answers under both names.
 
@@ -650,6 +650,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5 | A PR's 3rd, 6th and each later multiple-of-3 review with findings, and the churn alarm, pause the task with an ask offering a redesign | Kept: T713's `team-next` design pause |
 | 5 | An architecture review is due weekly and when a Rust step lands, as an attention item | Kept: T713's `bin/lib/architecture` and `architecture-due` |
 | 5 | Several merges land at once, and the code checkout follows the base only when no merge is landing | Kept: T729 |
+| 5 | Every git operation in a task worktree takes the worktree's git directory from the repository's own record, never from the worktree's .git file, and a launch, a hand-off, a slot's reuse and a close refuse a worktree whose .git file names another | Kept: T714 |
 | 6 | A decision's hand-off carries `supersedes` and `lands_in`, and a check names a superseded decision cited as current or one whose `lands_in` resolves to nothing | Paused: T677's decision links and records check |
 | 8 | Each session's writes are confined to its own roots by the kernel, on Linux | Kept: T586, this step's Linux half |
 | 8 | The hook injection corpus is data that `team-guard`'s tests read ([Verification](#verification)) | Kept: T657 |
@@ -730,7 +731,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-ask` | `team-core` | `api` | 4 | Opens a request, an item each door renders |
 | `bin/team-assistant` | `team-core` | `api` | 6 | Hand-offs, items between the assistant and the coordinator |
 | `bin/team-bootstrap` | `team-cli` | `platform` | 8 | A fresh machine |
-| `bin/team-brief` | `team-core` | `none` | 5 | Briefs from `templates/` |
+| `bin/team-brief` | `team-core` | `vcs` | 5 | Briefs from `templates/` |
 | `bin/team-capacity` | `team-core` | `platform` | 5 | The admission rule of a launch; the limits are Platform's |
 | `bin/team-catch-up` | `team-core` | `vcs` | 5 | |
 | `bin/team-checkpoint` | `team-core` | `vcs` | 5 | Pushes the records, then anchors the lease at the pushed commit through `team lease anchor` |
@@ -750,11 +751,11 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-janitor` | `team-core` | `stacks`, `platform` | 5 | Docker, `/tmp` and the home directory's caches |
 | `bin/team-land` | `team-core` | `vcs` | 5 | The merge queue |
 | `bin/team-level` | `team-core` | `platform` | 5 | The resource level, a declared metric |
-| `bin/team-load-check` | `team-cli` | `harness`, `platform` | 8 | Probes what a worker reaches |
+| `bin/team-load-check` | `team-cli` | `harness`, `platform`, `vcs` | 8 | Probes what a worker reaches |
 | `bin/team-log` | `team-core` | `api` | 3 to 5 | The append goes through `teamd` from step 3, and a worker's reports are `teamd`'s (`--from-message` deleted); Daniel's words at step 4, the rest at step 5; `--check` and `--check-lifecycle` read `teamd`'s reports from step 2 |
 | `bin/team-merge` | `team-core` | `vcs`, `api` | 5 | `give_merge_word`; the verifier it calls is step 4's |
 | `bin/team-models` | `team-core` | `none` | 5 | The model and effort config's reader (`sops/models.md`); its types are `team-model`'s |
-| `bin/team-next` | `team-core` | `api` | 5 | Lifecycle actions |
+| `bin/team-next` | `team-core` | `api`, `vcs` | 5 | Lifecycle actions |
 | `bin/team-open` | `team-core` | `vcs`, `api` | 5 | |
 | `bin/team-ops-end` | `team-core` | `harness` | 5 | Ends an ops session and purges its records |
 | `bin/team-pool-move` | `team-cli` | `vcs` | 8 | Moves a project's worktree pool with its origin |
@@ -772,7 +773,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-run-approved` | `team-core` | `platform`, `api` | 5 | Bound to the approved bytes, with a single-use `Attestation` |
 | `bin/team-secrets` | `team-platform` | `platform` | 8 | `SecretStore` and the 1Password provider |
 | `bin/team-snapshot` | `team-core` | `api` | 5 | A read model view; `status` |
-| `bin/team-stack` | `team-core` | `stacks` | 5 | |
+| `bin/team-stack` | `team-core` | `stacks`, `vcs` | 5 | |
 | `bin/team-state` | `team-core` | `api` | 5 | A read model view |
 | `bin/team-stow` | `team-core` | `harness`, `vcs` | 5 | |
 | `bin/team-stowed` | `team-core` | `harness` | 5 | Releases a held compaction |
@@ -785,7 +786,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-topic` | `team-core` | `harness`, `api` | 6 | `topic_open`, with Daniel's `Attestation` from their request in the door, at most two topics open at once (a core rule); a topic session is a launch of the conversation kind, and its close files the topic's report |
 | `bin/team-ui` | `team-cli` | `api` | 6 | |
 | `bin/team-uptime` | `teamd` | `clock`, `api` | 4 | An outage is a notice |
-| `bin/team-worker` | `team-core` | `harness`, `platform` | 5 | The launch: a session in its task's confinement and limit |
+| `bin/team-worker` | `team-core` | `harness`, `platform`, `vcs` | 5 | The launch: a session in its task's confinement and limit |
 
 <!-- /data: port-map-commands -->
 
@@ -863,6 +864,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/guarded` | `team-model` | `none` | 5 | Config: the short list |
 | `bin/lib/harness.sh` | `harness-claude-code` | `harness` | 3, 5 | Not built: T656's verbs are the Harness port's operations from step 3; bash's callers move to the port at step 5 |
 | `bin/lib/health.jq` | `team-model` | `none` | 5 | Health problems, their own machine |
+| `bin/lib/hook-paths` | `team-guard` | `vcs` | 8 | Holds a merge to leaving each script that running sessions' hooks run, or a shim in its place, and names the settings whose hooks a move changed |
 | `bin/lib/kill_rules.py` | `team-guard` | `harness` | 8 | |
 | `bin/lib/launch.sh` | `harness-claude-code` | `harness` | 5 | |
 | `bin/lib/ledger-contract.json` | `team-model` | `none` | 2 | Generated from team-model's contract table (`teamd generate contract`), held by a drift test |

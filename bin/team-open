@@ -17,7 +17,8 @@
 # Without --task, claims the next task number by creating tasks/T<n>/. With --task, opens that
 # task, keeping an existing tasks/T<n>/plan.md, and refuses a task that already has an opened
 # event; after a failure, re-running with --task finishes the half-open task in the slot that
-# holds its branch.
+# holds its branch, unless that slot's .git file names another git directory than the repository
+# records for it (worktree_git_refusal in bin/lib/team.sh), which is refused, the slot left as it is.
 # Fetches the base in the primary checkout and puts a trusted slot on the branch from origin/<base>
 # (no upstream). Before taking a slot, in every form, the primary checkout follows the base, so the
 # lease and return commands run from it are current: on the base, with no local changes to tracked
@@ -37,12 +38,14 @@
 # checkout with the task as the holder, and the path it prints is taken. A treehouse pool's trusted
 # slots are the registry's and each other numbered one in their pool's folder (<pool>/<n>/<folder>,
 # which treehouse may make past an empty folder). A path that is not a trusted slot, or no worktree
-# of the primary checkout, or a slot with changes to tracked files, untracked files or a non-empty
-# task directory, is refused, naming them, and handed back through the return command: with --force
-# --if-lease-holder T<n> when this run leased it and the pool did not report it dirty before, so
-# what the lease's own pre-warm changed is discarded and the lease always ends; else without, so a
-# slot with changes stays leased, for Daniel to look at (a slot dirty before its lease, or leased by
-# an earlier run, may hold someone's work). Then makes the task directory (refused, and the slot
+# of the primary checkout, or a slot whose .git file names another git directory than the
+# repository records for it, or with changes to tracked files, untracked files or a non-empty task
+# directory, is refused, naming them. One whose .git file is so stays leased to the task, never
+# handed back, since the return runs git in it; any other is handed back through the return
+# command: with --force --if-lease-holder T<n> when this run leased it and the pool did not report
+# it dirty before, so what the lease's own pre-warm changed is discarded and the lease always ends;
+# else without, so a slot with changes stays leased, for Daniel to look at (a slot dirty before its
+# lease, or leased by an earlier run, may hold someone's work). Then makes the task directory (refused, and the slot
 # removed or returned again, unless git ignores it), writes tasks/T<n>/plan.md from
 # templates/plan.md, with templates/plan-rust-core.md as its ## Rust core section only on the team's
 # own project (own_project), opens the thread (team-thread) and appends opened; a topic, neither
@@ -126,7 +129,8 @@
 # no opened event or with a closed one, and for a project the task already has an open worktree in.
 # With --resume, makes this machine's worktree for the open task T<n>'s open worktree in <project>,
 # as the machine taking the team over does: a worktree of the primary checkout already holding the
-# task's branch (the recorded one, re-rooted to this HOME, first, then one the pool trusts), else
+# task's branch (the recorded one, re-rooted to this HOME, first, then one the pool trusts; refused,
+# before any git runs in it, when its .git file names another git directory), else
 # the recorded path when the pool trusts it and it is free (a git pool: an on-demand one is made
 # again at the same path), else one from the pool as above. The branch is made equal to origin's:
 # created from it, or fast-forwarded to it (refused when the worktree holding it has
@@ -811,7 +815,12 @@ take_treehouse_slot() {
   if [[ -n $changes ]]; then
     mapfile -t found <<<"$changes"
     list=$(printf '%s; ' "${found[@]}")
-    if [[ -n $force_return ]]; then
+    if [[ -n $(worktree_git_refusal "$trusted" "$project") ]]; then
+      # Its return runs git there, so it is left as it is, still leased.
+      leased='' force_return=''
+      die "the leased slot $trusted is not clean: ${list%; }; it is not handed back to $return_cmd, so it stays" \
+        "leased to $lease_holder, for Daniel to look at"
+    elif [[ -n $force_return ]]; then
       die "the leased slot $trusted is not clean: ${list%; }; it was clean before this lease, so the lease" \
         "command's pre-warm made these changes, which the return discards"
     elif [[ -n $dirty ]]; then
@@ -823,9 +832,9 @@ take_treehouse_slot() {
   fi
 
   if [[ -n $start ]]; then
-    git -C "$trusted" switch -q --no-track -c "$branch" "$start" || die "cannot switch the leased slot $trusted to $branch"
+    wt_git "$trusted" switch -q --no-track -c "$branch" "$start" || die "cannot switch the leased slot $trusted to $branch"
   else
-    git -C "$trusted" switch -q "$branch" || die "cannot switch the leased slot $trusted to $branch"
+    wt_git "$trusted" switch -q "$branch" || die "cannot switch the leased slot $trusted to $branch"
   fi
   worktree=$trusted added=1 leased='' force_return=''
 }
@@ -836,7 +845,7 @@ release_slot() {
     git) git -C "$primary" worktree remove --force "$worktree" ;;
     treehouse)
       (cd "$worktree" && rmdir -p -- "$task_dir" 2>/dev/null) || true
-      git -C "$worktree" switch -q --detach
+      wt_git "$worktree" switch -q --detach
       leased=$worktree
       ;;
   esac
@@ -854,7 +863,7 @@ slot_at() {
 # origin's head, a branch here with commits origin's lacks is refused, and with no worktree holding
 # it, the recorded slot when free, else one from the pool, is put on it.
 resume_slot() {
-  local wt holder='' salvage ref url found=() list
+  local wt holder='' salvage ref url found=() list refusal
   for wt in "${!holds[@]}"; do
     [[ ${holds[$wt]} != "$branch" ]] && continue
     if same_path "$wt" "$recorded"; then
@@ -864,6 +873,10 @@ resume_slot() {
       [[ -n $holder ]] || die "$branch is checked out in $wt, which is not one of $project's slots"
     fi
   done
+  if [[ -n $holder ]]; then
+    refusal=$(worktree_git_refusal "$holder" "$project")
+    [[ -z $refusal ]] || die "$refusal, so team-open does not take it"
+  fi
   if [[ -n $here && -n $target && $here != "$target" ]] && ! git -C "$primary" merge-base --is-ancestor "$here" "$target"; then
     # To the team home's origin, as a snapshot goes: the project's origin may be public.
     url=$(wip_origin) || exit 1
@@ -881,7 +894,7 @@ resume_slot() {
         die "$holder has uncommitted changes (${list%; }) on $branch at ${here:0:7}, which is behind" \
           "$target_name at ${target:0:7}; save or discard them, then run this again"
       fi
-      git -C "$holder" merge -q --ff-only "$target" || die "cannot fast-forward $holder to $target_name"
+      wt_git "$holder" merge -q --ff-only "$target" || die "cannot fast-forward $holder to $target_name"
     fi
     worktree=$holder
     return
@@ -925,12 +938,12 @@ apply_snapshot() {
       fi
     elif [[ $current == "$(git -C "$primary" rev-parse "$wip^{tree}")" ]]; then
       echo "team-open: $ref ${wip:0:7} (the checkpoint of $at) is already applied in $worktree" >&2
-    elif [[ $current != "$(git -C "$worktree" rev-parse "HEAD^{tree}")" ]]; then
+    elif [[ $current != "$(wt_git "$worktree" rev-parse "HEAD^{tree}")" ]]; then
       reason="$worktree has uncommitted changes other than the snapshot's, so it is not applied over them"
     else
       patch=$(team_mktemp)
       git -C "$primary" diff --binary "$parent" "$wip" >"$patch"
-      if ! git -C "$worktree" apply --whitespace=nowarn "$patch"; then
+      if ! wt_git "$worktree" apply --whitespace=nowarn "$patch"; then
         team_tmp_rm "$patch"
         die "cannot apply $ref ${wip:0:7} to $worktree"
       fi
@@ -969,8 +982,11 @@ if [[ -n $resume ]]; then
 else
   for wt in "${!holds[@]}"; do
     [[ ${holds[$wt]} == "$branch" ]] || continue
-    worktree=$(slot_at "$wt")
-    [[ -n $worktree ]] || die "$branch is checked out in $wt, which is not one of $project's slots"
+    holding=$(slot_at "$wt")
+    [[ -n $holding ]] || die "$branch is checked out in $wt, which is not one of $project's slots"
+    refusal=$(worktree_git_refusal "$holding" "$project")
+    [[ -z $refusal ]] || die "$refusal, so team-open does not take it"
+    worktree=$holding
   done
 fi
 if [[ -z $worktree ]]; then
@@ -991,17 +1007,20 @@ if [[ -z $worktree ]]; then
     *) die "team-open does not take worktrees from a $provider pool" ;;
   esac
 fi
+# Each git below runs in the worktree with its git directory from the repository's record (wt_git),
+# found once here, so the calls in command substitutions read it.
+wt_run "$worktree" : || exit 1
 if [[ -n $resume ]]; then
   :
 elif [[ -n $ticket ]]; then
-  base_sha=$(git -C "$worktree" merge-base HEAD "$tip")
+  base_sha=$(wt_git "$worktree" merge-base HEAD "$tip")
 else
-  base_sha=$(git -C "$worktree" merge-base HEAD "origin/$base")
+  base_sha=$(wt_git "$worktree" merge-base HEAD "origin/$base")
 fi
 
 # The task directory must never be committed: refuse a project whose git does not ignore it.
 mkdir -p "$worktree/$task_dir"
-if ! git -C "$worktree" check-ignore -q -- "$task_dir"; then
+if ! wt_git "$worktree" check-ignore -q -- "$task_dir"; then
   [[ -z $added ]] || release_slot
   die "git does not ignore $task_dir in $project; add it to the project's .gitignore first"
 fi
@@ -1039,7 +1058,7 @@ if [[ -n $resume ]]; then
   fi
 
   jq -n --arg task "$task" --arg project "$project" --arg branch "$branch" --arg worktree "$worktree" \
-    --arg task_dir "$worktree/$task_dir" --arg head "$(git -C "$worktree" rev-parse HEAD)" --arg from "$recorded" \
+    --arg task_dir "$worktree/$task_dir" --arg head "$(wt_git "$worktree" rev-parse HEAD)" --arg from "$recorded" \
     --argjson moved "$moved" --argjson archive "$restored" --argjson snapshot "$snapshot" --argjson nn "$nn" \
     '{task: $task, project: $project, branch: $branch, worktree: $worktree, task_dir: $task_dir, head: $head,
       from: $from, moved: $moved, archive: $archive, snapshot: $snapshot} + if $nn then {ticket: $nn} else {} end'

@@ -479,6 +479,27 @@ TOML
   assert_equal "$(events opened | jq -r '"\(.worktree) \(.base_sha)"')" "$slots/1 $start"
 }
 
+@test "a half-open task's slot whose .git file names another git directory is refused, and not taken" {
+  stub_reply curl '{"message":"Missing Access"}'
+  run_bin -1 team-open proj feature feat flaky "Flaky"
+  local slot=$slots/1 gitdir
+  gitdir=$(sed -n 's/^gitdir: //p' "$slot/.git")
+  redirect_worktree_git "$slot"
+  git -C "${slot:?}" status >/dev/null
+  [[ -e $BATS_TEST_TMPDIR/marker ]]
+  rm "$BATS_TEST_TMPDIR/marker"
+
+  stub_reply curl '{"id":"1563000000000000009"}'
+  run_bin -1 --separate-stderr team-open --task T1 proj feature feat flaky "Flaky"
+  local why="$slot/.git names $BATS_TEST_TMPDIR/redirect/.git, not its git directory $gitdir; restore it by hand"
+  why+=" once you know why it changed: move it aside and write the one line \"gitdir: $gitdir\" to $slot/.git"
+  assert_contains "$stderr" "team-open: $why, so team-open does not take it"
+  [[ ! -e $BATS_TEST_TMPDIR/marker ]]
+  assert_equal "$(git -C "${primary:?}" worktree list | wc -l)" "2"
+  assert_equal "$(stub_calls curl | wc -l)" "1"
+  assert_equal "$(events opened)" ""
+}
+
 @test "stderr lists the other open tasks in the same project only, with paths on this machine" {
   cat >"$TEAM_HOME/ledger.jsonl" <<'LEDGER'
 {"ts":"2026-10-22T02:00:00Z","task":"T2","event":"opened","project":"proj","path":"small","type":"fix","title":"Still going","branch":"fix/T2-going","base":"main","base_sha":"abc1234","worktree":"/Users/someone/w/2"}

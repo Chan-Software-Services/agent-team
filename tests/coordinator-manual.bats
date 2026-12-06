@@ -57,7 +57,7 @@ topic 5858"
 # manual_lines: the manual's lines equal it, so a PR that adds a line removes one.
 manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
-manual_bytes=29846
+manual_bytes=29840
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -941,6 +941,13 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -Fq "the heartbeat's checkpoint commits every record within five minutes, so never commit one by hand" "$plugin/skills/stow/SKILL.md"
   grep -Fq "never committing them by hand: the heartbeat's checkpoint commits them on \`dev\`" "$plugin/skills/retro/SKILL.md"
   grep -Fq "never committing them by hand: the heartbeat's checkpoint commits them on \`dev\`" "$plugin/skills/architecture-review/SKILL.md"
+}
+
+@test "the manual has teamd restarted unasked on a stale heartbeat alone, then the timers checked and a checkpoint forced" {
+  local own
+  own=$(section coordinator 'What you do, and what you leave alone')
+  assert_contains "$own" "- Installs, settings changes and restarts need Daniel's yes;"
+  grep -qxF -- "- One restart needs no ask, by Daniel's lasting yes: on \`team-timers health\`'s \`heartbeat\` problem, restart \`agent-team-teamd\` (\`~/agent-team/target/release/teamd service restart\`), check \`team-timers status\` shows a fresh run, then \`team-checkpoint --force\`." <<<"$own"
 }
 
 @test "the retro and stow skills take Daniel's Discord answers through team-ask and team-answer, team-log answered only for one with no message" {

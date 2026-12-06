@@ -5,9 +5,10 @@
 #               leave out); the fix removes those, whatever their age. Warns too on a non-empty
 #               .scratch/shots/ in a project's slot held by no open task, which team-close removes
 #               from each worktree it returns, the fix removing it: a slot of an open task, a
-#               kept worktree still on a branch, another clone's worktree and a slot whose .scratch
-#               is a link are left alone, and no slot is judged without a ledger and a registry to
-#               read.
+#               kept worktree still on a branch, another clone's worktree, a slot whose .git file
+#               does not name the git directory its repository's record gives and a slot whose
+#               .scratch is a link are left alone, and no slot is judged without a ledger and a
+#               registry to read.
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # registry_reply, the doctor's
 
@@ -36,7 +37,7 @@ fi
 # path per line. A slot is judged only when the ledger says who holds it, and only a worktree of the
 # project's own checkout, since a clone sharing a treehouse pool keeps its slots and what is in them.
 idle_shots() {
-  local holders projects project facts primary mine common how where slot held=() kept=() slots=()
+  local holders projects project facts primary mine how where slot held=() kept=() slots=()
   if [[ ! -f $TEAM_HOME/ledger.jsonl ]] || ! project_registry --list 2>/dev/null; then return 0; fi
   projects=$registry_reply
   holders=$(ledger_jq 'ledger_events | by_task | .[]
@@ -65,10 +66,14 @@ idle_shots() {
       [[ ! -L $slot/.scratch ]] || continue
       [[ -n $(find "$slot/.scratch/shots" -mindepth 1 -print -quit 2>/dev/null) ]] || continue
       ! pool_slot "$slot" "${held[@]}" >/dev/null || continue
-      common=$(git -C "$slot" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || continue
-      same_path "$common" "$mine" || continue
+      # A worktree of the project's own repository, as that repository's record has it
+      # (worktree_git_dir, bin/lib/team.sh), whose .git file names the git directory that record
+      # gives (worktree_git_refusal), which runs no git in the slot.
+      worktree_git_dir "$slot" "$project" || continue
+      same_path "$(dirname "$(dirname "$WORKTREE_GIT_DIR")")" "$mine" || continue
+      [[ -z $(worktree_git_refusal "$slot" "$project") ]] || continue
       # A kept worktree keeps what it has, until it leaves its branch by a return no close sees.
-      if pool_slot "$slot" "${kept[@]}" >/dev/null && git -C "$slot" symbolic-ref -q HEAD >/dev/null; then continue; fi
+      if pool_slot "$slot" "${kept[@]}" >/dev/null && wt_git "$slot" symbolic-ref -q HEAD >/dev/null; then continue; fi
       echo "$slot/.scratch/shots"
     done
   done <<<"$projects"

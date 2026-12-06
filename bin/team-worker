@@ -7,7 +7,9 @@
 #   task       T<n>, e.g. T1
 #   role       planner | builder | reviewer | ops | topic (a topic task's one role, and only its)
 #   worktree   a linked git worktree of the task's repo (never a primary checkout), one of the
-#              task's open worktrees (opened or added, not returned)
+#              task's open worktrees (opened or added, not returned); its git directory is the one
+#              its repository's record gives (worktree_git_dir in bin/lib/team.sh), never what its
+#              own .git file names, and every git the launch runs in it is pinned there
 #   --model    not for ops: the model alias or name to launch on instead of the config's
 #              (models.toml, below), such as opus for a model trial's paired review
 #              (sops/model-trials.md); a planner's or a reviewer's is that launch's alone, while a
@@ -36,7 +38,16 @@
 # still planning ("T<n> is a feature task with no approved plan (no plan-approved), so it takes no
 # <role> yet"). It also refuses a task with no Discord thread, a worktree not one of the task's open
 # worktrees, and a launch on a machine that does not hold the lease (`team lease check`, confirmed
-# against origin) or cannot reach GitHub.
+# against origin) or cannot reach GitHub. Before anything is stopped, admitted, logged or started,
+# for every role, it refuses a worktree that does not exist ("<worktree> does not exist"), a
+# registered project's primary checkout ("<worktree> is a primary checkout, not a linked
+# worktree"), a path no registered project's repository nor the code checkout's records as a
+# linked worktree ("<worktree> is not a git checkout"), and a worktree whose .git file names
+# another git directory, or is missing, a link, a directory, no regular file or no file holding a
+# gitdir line ("<root>/.git names <x>, not its git directory <dir>; restore it by hand once you
+# know why it changed: move it aside and write the one line "gitdir: <dir>" to <root>/.git, so no
+# session starts there", where "names <x>" is "is missing", "is a link", "is a directory", "is no
+# regular file" or "holds no gitdir line" for the others).
 # A topic task (its opened event's path topic, which team-topic open opens on Daniel's word) takes
 # only the role topic, its read-only conversation with Daniel, and the role topic only a topic
 # task: every other role on a topic task is refused, "T<n> is a topic, which takes only its topic
@@ -185,15 +196,15 @@
 # Every topic, planner and reviewer session, T0's included, runs write-confined whatever its
 # project's confine key says: every shell command runs where the kernel refuses any write outside
 # the role's write set, which bin/lib/confine-writes names and this launch fixes, resolving the
-# worktree's own FETCH_HEAD as git names it, the session's name for chrome-devtools-axi's session
-# directory, the team home's tasks/<task>/ui, and each other open worktree's task directory as the
-# ledger names them now, so one opened later is not in a running planner's set. A builder of a
+# session's name for chrome-devtools-axi's session directory, the team home's tasks/<task>/ui, and
+# each other open worktree's task directory as the ledger names them now, so one opened later is
+# not in a running planner's set. A builder of a
 # project whose registry entry says confine = "on", and each of T0's, runs every shell command
 # where the kernel refuses a delete or rename outside the session's roots; the key is the builders'
 # switch. Both are fixed at this launch: bin/lib/confine-session writes the session's directory,
 # ~/.config/agent-team/confine/<task>/<the stem below>/, holding session.json, the roots (the
-# worktree's real path, its common git directory as git names it now, the session tmp
-# /tmp/agent-team-<task>, the team home among the directories no root may be in), a write-confined
+# worktree's real path, its common git directory as its repository's record gives it, the session
+# tmp /tmp/agent-team-<task>, the team home among the directories no root may be in), a write-confined
 # session's role, write set and env, and the program bash, and the settings' env names that program
 # as CLAUDE_CODE_SHELL and CLAUDE_CODE_SHELL_PREFIX, so no shell runs before the domain and no
 # later call asks the environment or the worktree's own files for a root; a refusal of
@@ -437,12 +448,20 @@ if [[ $role == builder ]]; then
   if [[ $task != T0 ]]; then trial=$(autocompact_trial) || exit 1; fi
 fi
 
-# A worker runs only in a linked worktree, so it can never edit a primary checkout.
+# A worker runs only in a linked worktree, so it can never edit a primary checkout. Its git directory
+# comes from the repository's record (worktree_git_dir), never from its own .git file, and a .git
+# file that names any other git directory refuses the launch; every git in it below is pinned there.
 real=$(realpath -e -- "$worktree" 2>/dev/null) || die "$worktree does not exist"
 worktree=$real
-git_dir=$(git -C "$worktree" rev-parse --absolute-git-dir 2>/dev/null) || die "$worktree is not a git checkout"
-common_dir=$(realpath -- "$(git -C "$worktree" rev-parse --path-format=absolute --git-common-dir)")
-! same_path "$git_dir" "$common_dir" || die "$worktree is a primary checkout, not a linked worktree"
+if ! worktree_git_dir "$worktree"; then
+  [[ -z $(team_project --find path "$worktree" 2>/dev/null) ]] || die "$worktree is a primary checkout, not a linked worktree"
+  die "$worktree is not a git checkout"
+fi
+why=$(worktree_git_refusal "$worktree")
+[[ -z $why ]] || die "$why, so no session starts there"
+common_dir=$(<"$WORKTREE_GIT_DIR/commondir") || die "$WORKTREE_GIT_DIR has no commondir file, so no session starts there"
+[[ $common_dir == /* ]] || common_dir=$WORKTREE_GIT_DIR/$common_dir
+common_dir=$(realpath -e -- "$common_dir") || die "$WORKTREE_GIT_DIR/commondir names no directory, so no session starts there"
 
 # The briefs the prompt names, read as the session reads them: each word naming a file called
 # brief*.md, its quotes, brackets and trailing punctuation dropped, ~/, $HOME/ and ${HOME}/
@@ -550,7 +569,7 @@ fi
 # launch fields are unchanged.
 launch_project=$project main_checkout=''
 if [[ -z $launch_project ]] && { ((${#toolkits[@]})) || [[ $role != ops ]]; }; then
-  main_checkout=$(git -C "$worktree" worktree list --porcelain | sed -n '1s/^worktree //p')
+  main_checkout=$(wt_git "$worktree" worktree list --porcelain | sed -n '1s/^worktree //p')
   launch_project=$(team_project --find path "$main_checkout" | head -n 1) || exit 1
 fi
 
@@ -773,7 +792,7 @@ if [[ $role != ops ]]; then
     base=$(team_project "$launch_project" base) || exit 1
     base_ref=origin/$base
     fetch_rc=0
-    fetch_err=$(GIT_TERMINAL_PROMPT=0 bounded "$FETCH_SECONDS" git -C "$worktree" fetch --quiet --no-tags origin \
+    fetch_err=$(GIT_TERMINAL_PROMPT=0 wt_run "$worktree" bounded "$FETCH_SECONDS" git -C "$worktree" fetch --quiet --no-tags origin \
       "+refs/heads/$base:refs/remotes/origin/$base" 2>&1 >/dev/null) || fetch_rc=$?
     if ((fetch_rc)); then
       if ((fetch_rc == 124)); then
@@ -786,7 +805,7 @@ if [[ $role != ops ]]; then
       fi
       echo "team-worker: could not fetch $base_ref in $worktree's repository ($fetch_why), so $task-$role gets $launch_project's instructions as $base_ref last stood here" >&2
     fi
-    base_sha=$(git -C "$worktree" rev-parse --verify --quiet "refs/remotes/$base_ref^{commit}") ||
+    base_sha=$(wt_git "$worktree" rev-parse --verify --quiet "refs/remotes/$base_ref^{commit}") ||
       die "$worktree's repository has no $base_ref, where $launch_project's instructions for $task-$role come from: fetch it (git -C $worktree fetch origin $base) and launch again"
     memory=$(memory_setting "$launch_project")
   fi
@@ -1031,17 +1050,16 @@ session_tmp=${TEAM_SYSTEM_ROOT:-}/tmp/agent-team-$task write_env='{}'
 session_args=(write --dir "$session_dir" --task "$task" --worktree "$worktree" --git-dir "$common_dir"
   --team-home "$TEAM_HOME" --home "$HOME" --session-tmp "$session_tmp")
 if [[ $confine == writes ]]; then
-  # The write set's places this launch knows: the worktree's own FETCH_HEAD as git names it, the
-  # session's name for chrome-devtools-axi's session directory, the team home's tasks/<task>/ui,
-  # each other open worktree's task directory as the ledger names them now (so one opened later is
-  # not in a running planner's set), and the Chrome server the shared settings name, which the
-  # session directory's wrapper starts with the session tmp as its TMPDIR.
-  fetch_head=$(git -C "$worktree" rev-parse --path-format=absolute --git-path FETCH_HEAD) || exit 1
+  # The write set's places this launch knows: the session's name for chrome-devtools-axi's session
+  # directory, the team home's tasks/<task>/ui, each other open worktree's task directory as the
+  # ledger names them now (so one opened later is not in a running planner's set), and the Chrome
+  # server the shared settings name, which the session directory's wrapper starts with the session
+  # tmp as its TMPDIR.
   chrome_mcp=$(jq -r --arg code "$code" '.env.CHROME_DEVTOOLS_AXI_MCP_PATH // "" | gsub("@TEAM_CODE@"; $code)' \
     "$code/settings/worker.json") || exit 1
   [[ -n $chrome_mcp ]] ||
     die "$code/settings/worker.json names no CHROME_DEVTOOLS_AXI_MCP_PATH, the server a write-confined session's wrapper starts"
-  session_args+=(--role "$role" --fetch-head "$fetch_head" --axi-session "$name" --ui "$TEAM_HOME/tasks/$task/ui"
+  session_args+=(--role "$role" --axi-session "$name" --ui "$TEAM_HOME/tasks/$task/ui"
     --chrome-mcp "$chrome_mcp")
   task_own_dirs "$task"
   for own_dir in "${TASK_OWN_DIRS[@]}"; do
@@ -1104,7 +1122,7 @@ fi
 # none there (no entry, a directory, a link, a submodule).
 base_file() {
   local entry meta mode type id name
-  entry=$(git -C "$worktree" ls-tree --full-tree -z "$base_sha" -- "$1" | tr -d '\0') || return
+  entry=$(wt_git "$worktree" ls-tree --full-tree -z "$base_sha" -- "$1" | tr -d '\0') || return
   meta=${entry%%$'\t'*} name=${entry#*$'\t'}
   read -r mode type id <<<"$meta"
   [[ $name == "$1" && ($mode == 100644 || $mode == 100755) ]] || return 1
@@ -1163,7 +1181,7 @@ write_system_prompt() {
     if [[ $mode == 100644 || $mode == 100755 ]]; then
       blob[$path]=$id
     elif [[ $mode == 120000 ]]; then
-      target=$(git -C "$worktree" cat-file blob "$id") || return
+      target=$(wt_git "$worktree" cat-file blob "$id") || return
       if ! resolved=$(link_path "$target"); then
         echo "team-worker: $launch_project's $path at $base_ref is a symbolic link to $target, outside the repository, so $task-$role is not given it" >&2
       elif ! id=$(base_file "$resolved"); then
@@ -1174,7 +1192,7 @@ write_system_prompt() {
     else
       echo "team-worker: $launch_project's $path at $base_ref is a $type, not a file, so $task-$role is not given it" >&2
     fi
-  done < <(git -C "$worktree" ls-tree --full-tree "$base_sha" -- CLAUDE.md AGENTS.md)
+  done < <(wt_git "$worktree" ls-tree --full-tree "$base_sha" -- CLAUDE.md AGENTS.md)
   if ((${#blob[@]} == 0)); then
     echo "team-worker: $launch_project has no CLAUDE.md or AGENTS.md at $base_ref ($base_sha), so $task-$role gets no project instructions" >&2
     return 0
@@ -1188,7 +1206,7 @@ write_system_prompt() {
       printf '\n%s\n' "\`AGENTS.md\` at \`$base_ref\` is the same file as \`CLAUDE.md\`, so it is given once."
       continue
     fi
-    text=$(git -C "$worktree" cat-file blob "${blob[$path]}") || return
+    text=$(wt_git "$worktree" cat-file blob "${blob[$path]}") || return
     if [[ -n ${link[$path]:-} ]]; then
       printf '\nContents of `%s` at `%s`, a symbolic link to `%s`:\n\n%s\n' "$path" "$base_ref" "${link[$path]}" "$text"
     else

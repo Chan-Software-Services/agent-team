@@ -97,7 +97,11 @@
 # or pushes, and refuses the fill, moving no branch and launching nothing, naming the step that
 # clears it: the task worktree off the task branch, or with changes to tracked files or files git
 # does not ignore, or a branch with commits the base does not hold ("have a builder merge
-# origin/<base> into <branch> ..."), exit 1; a base it cannot fetch, exit 75.
+# origin/<base> into <branch> ..."), exit 1; a base it cannot fetch, exit 75. Its git in the
+# task worktree, as every git call team-next makes in a task or ticket worktree, runs with the git
+# directory the repository's record gives (wt_git, bin/lib/team.sh), and a worktree that no
+# repository's record names is refused, exit 1, with why; one whose .git file names another git
+# directory is refused only before a review round goes to the live builder.
 # A built ticket (team-tickets: logged done, but in a ticket worktree still open, so not on the task
 # branch) of the phase being built comes first. The task branch of its project takes none of the
 # phase's tickets while an earlier phase of the project has not merged there (no merged of the
@@ -288,6 +292,10 @@
 # that it first brings the branch to the PR's head with git merge --ff-only, a T<n> BLOCKED when
 # that fails), else the T<n> STOW to
 # send it (after recovering it when gone), or no hand-off when nothing was sent back.
+# A hand-off to the live holder (a findings round's or a pass's go-on line, and --ci's round) is
+# refused first, exit 1, nothing logged and no line printed, when the holder's task worktree's .git
+# file does not name the git directory the repository's record gives: "<why>, so T<n>-builder
+# takes no hand-off there"; a holder that is gone is recovered as before.
 # The findings round's look: when findings go back on a PR, before that line, one look at the
 # reviewed head, team-ci-wait --no-agent-review --json --look <url> <head> (the review's own
 # agent-review is no check). Its failures of class pr (the PR's own) are written to the report
@@ -615,7 +623,9 @@ ci_report() {
 # latest builder launch there (one naming no project counts), the task's latest when it has none,
 # so a task with a PR in each of two repositories hands each review to its own. The holder is
 # always a launch naming no ticket, in the task's own worktree, which holds the PR's branch: a
-# later phase's ticket builder, in a worktree of its own, never holds a review's work.
+# later phase's ticket builder, in a worktree of its own, never holds a review's work. That
+# worktree, holder_wt, is the state's latest open one naming no ticket in the PR's project, else in
+# the task's first project (holder_project), which holder_refusal checks.
 read_state() {
   local in=${1:-} state_opts=() holder_session=''
   if [[ -n $in ]]; then
@@ -633,9 +643,11 @@ read_state() {
   # and head; whether that head is the reviewed one; the fix round's findings (sent), the
   # reviewed head's first 8 characters, and the PR's facts for a merge base; the PR's branch for
   # a fix round's step, GitHub's or, when GitHub cannot be read, the task's own branch in the
-  # PR's project.
+  # PR's project; the holder's worktree, the latest open one naming no ticket in the PR's project,
+  # else in the task's first project, and that project.
   pr='' holder='' session='' holds='' context='' pr_error='' pr_url='' pr_reason='' live_head='' reviewed=''
-  same='' sent='' short='' behind='' base='' pr_project='' branch='' pr_branch='' queue=''
+  same='' sent='' short='' behind='' base='' pr_project='' branch='' pr_branch='' queue='' holder_wt=''
+  holder_project=''
   local own='[.workers[] | select(.role == "builder" and (.ticket | type) != "string")] | last'
   json_vars --ledger pr='.pr | if (.state? // "") == "merged" then null else . end | tojson' holder="$own"' | . != null' \
     session="$own"' | .session | tostring' \
@@ -653,10 +665,24 @@ read_state() {
       // ([.worktrees[] | select(.project == $pr.project and .ticket == null and (.returned | not))] | last | .branch)
       // empty' \
     queue='.pr | objects | .queue != null' \
+    holder_project='(.pr | objects | .project) // .project // empty' \
+    holder_wt='((.pr | objects | .project) // .project) as $p
+      | [.worktrees[] | select(.project == $p and .ticket == null and (.returned | not))] | last | .worktree // empty' \
     -- --argjson review "$review" --argjson mark "$mark" <<<"$state"
   [[ $holder == true ]] || die "$task has no builder launch in its own worktree, so no builder holds the review's work"
   who="$task-builder ($session, $context)"
   gone="$task-builder $session is gone: recover it (the recover-worker skill), then send it"
+}
+
+# holder_refusal: refused, with nothing changed, when the holder's worktree (read_state's
+# holder_wt) is refused for a session's work: its .git file does not name the git directory the
+# repository's record gives (worktree_git_refusal), so the holder takes no hand-off there. Run
+# before a line that hands a review's work to the live holder: round_line's holds line and the go-on
+# line, and only there.
+holder_refusal() {
+  local line
+  line=$(worktree_git_refusal "$holder_wt" "$holder_project")
+  [[ -z $line ]] || die "$line, so $task-builder takes no hand-off there"
 }
 
 # round_line <what>: a fix round's hand-off, from read_state's variables, for findings sent back
@@ -1035,6 +1061,7 @@ if [[ -n $ci ]]; then
         fi
         review=$wait_review
         read_state "$wait_project"
+        [[ $holds != holds ]] || holder_refusal
         report=$TEAM_HOME/tasks/$task/ci-${wait_head:0:8}.md
         ci_report "$report" "$wait_url" "$ci_head" false <<<"$ended"
         echo "report $report"
@@ -1552,11 +1579,14 @@ tilde() {
 }
 
 # changed_files <worktree> [untracked]: its changes to tracked files, then with untracked its
-# untracked files git does not ignore, joined by ", ", or nothing.
+# untracked files git does not ignore, joined by ", ", or nothing. Its git runs with the worktree's
+# git directory taken from the repository's record (wt_git), which the caller resolves first; a
+# path no record names prints nothing on stdout, wt_run's line on stderr, and returns 128.
 changed_files() {
+  wt_run "$1" : || return
   {
-    git -C "$1" diff --name-only HEAD
-    [[ -z ${2:-} ]] || git -C "$1" ls-files --others --exclude-standard
+    wt_git "$1" diff --name-only HEAD
+    [[ -z ${2:-} ]] || wt_git "$1" ls-files --others --exclude-standard
   } | paste -sd, | sed 's/,/, /g'
 }
 
@@ -1565,9 +1595,11 @@ changed_files() {
 # ticket of the project (the project's next phase after a merged part), fetches origin's base,
 # through origin_git, into the task worktree in <project> and, when the task branch is its ancestor
 # and not at it, adds "<worktree> <branch> <base> <head> <base's tip>", tab-separated, to moves, for
-# move_to_base; a branch that holds the base already adds nothing. Refused, having moved no branch,
-# when the worktree is off its branch or has uncommitted changes, or the branch has commits the base
-# does not hold (exit 1), or the base cannot be fetched (exit 75).
+# move_to_base; a branch that holds the base already adds nothing. Its git runs with the worktree's
+# git directory taken from the repository's record (wt_git and wt_run). Refused, having moved no
+# branch, when no repository's record names the worktree, the worktree is off its branch or has
+# uncommitted changes, or the branch has commits the base does not hold (exit 1), or the base cannot
+# be fetched (exit 75).
 base_due() {
   local project=$1 p=$2 ticket_list=$3 line wt branch base on dirty head onto why stop mine rc=0 NET_ERR
   mine=$(jq -c --arg proj "$project" '[.[] | select(.project == $proj) | .phase // 1] | unique' <<<"$ticket_list")
@@ -1581,25 +1613,26 @@ base_due() {
   [[ -n $wt ]] || die "$task has no open worktree in $project"
   why="phase $p starts after a merged part, but" stop="no ticket of phase $p is launched"
   [[ -d $wt ]] || die "$why the task worktree $wt is not on this machine, so $stop"
+  worktree_git_dir "$wt" || die "$why $WORKTREE_GIT_WHY, so $stop"
   base=$(team_project "$project" base) || exit 1
-  on=$(git -C "$wt" symbolic-ref -q --short HEAD) || on="a detached HEAD"
+  on=$(wt_git "$wt" symbolic-ref -q --short HEAD) || on="a detached HEAD"
   [[ $on == "$branch" ]] ||
     die "$why the task worktree $wt is on $on, not $branch, so it is not brought to origin/$base and $stop: check out $branch there, then run team-next $task --fill again"
   dirty=$(changed_files "$wt" untracked)
   [[ -z $dirty ]] ||
     die "$why the task worktree $wt has uncommitted changes ($dirty), so $branch is not brought to origin/$base and $stop: commit or remove them, then run team-next $task --fill again"
   NET_ERR=$(team_mktemp)
-  origin_git -C "$wt" fetch -q --no-write-fetch-head origin "+refs/heads/$base:refs/remotes/origin/$base" || rc=$?
+  wt_run "$wt" origin_git -C "$wt" fetch -q --no-write-fetch-head origin "+refs/heads/$base:refs/remotes/origin/$base" || rc=$?
   if ((rc != 0)); then
     echo "${0##*/}: $why origin's $base cannot be fetched into $wt ($(origin_reason "$rc")), so $branch is not brought to it and $stop: run team-next $task --fill again once it can be" >&2
     team_tmp_rm "$NET_ERR"
     exit 75
   fi
   team_tmp_rm "$NET_ERR"
-  head=$(git -C "$wt" rev-parse HEAD)
-  onto=$(git -C "$wt" rev-parse "refs/remotes/origin/$base")
-  ! git -C "$wt" merge-base --is-ancestor "$onto" HEAD || return 0
-  git -C "$wt" merge-base --is-ancestor HEAD "$onto" ||
+  head=$(wt_git "$wt" rev-parse HEAD)
+  onto=$(wt_git "$wt" rev-parse "refs/remotes/origin/$base")
+  ! wt_git "$wt" merge-base --is-ancestor "$onto" HEAD || return 0
+  wt_git "$wt" merge-base --is-ancestor HEAD "$onto" ||
     die "$why $branch at ${head:0:8} holds commits origin/$base at ${onto:0:8} does not, so it is not brought to origin/$base and $stop: have a builder merge origin/$base into $branch in $wt (a merge commit, never a rebase), then run team-next $task --fill again"
   moves+=("$wt"$'\t'"$branch"$'\t'"$base"$'\t'"$head"$'\t'"$onto")
 }
@@ -1609,7 +1642,7 @@ move_to_base() {
   local move wt branch base head onto
   for move in "${moves[@]}"; do
     IFS=$'\t' read -r wt branch base head onto <<<"$move"
-    git -C "$wt" merge -q --ff-only "$onto" >&2 ||
+    wt_git "$wt" merge -q --ff-only "$onto" >&2 ||
       die "phase $1 starts after a merged part, but $branch in $wt cannot fast-forward to origin/$base at ${onto:0:8}; its reason is above"
     echo "brought phase $1's task branch to origin/$base: $branch ${head:0:8}..${onto:0:8} in $wt"
   done
@@ -1670,7 +1703,8 @@ built_lines() {
   elif [[ -z $session ]]; then
     echo "ticket $n has no builder to ask: merge its branch into $branch in $wt, then run team-close $task --ticket $n"
   else
-    tip=$(git -C "$wt" rev-parse -q --verify "refs/heads/$branch") ||
+    worktree_git_dir "$wt" || die "$WORKTREE_GIT_WHY, so ticket $n's builder is not asked to merge it"
+    tip=$(wt_git "$wt" rev-parse -q --verify "refs/heads/$branch") ||
       die "the task branch $branch is not in $wt, so ticket $n's builder is not asked to merge it"
     echo "send to $task-builder-$n ($session): $task your ticket $n is not on the task branch: merge $branch at ${tip:0:8} into your branch, run your checks again on the merged head and send DONE $n again with that head last"
     asked=1
@@ -2068,6 +2102,11 @@ if [[ $handoff == verdict ]]; then
     [[ $same == true ]] ||
       die "the PR's head $live_head moved past the reviewed head $reviewed, so the pass is not taken; re-review the new head"
   fi
+  # A hand-off to the live holder, a fix round or a pass with no PR to go on with, is refused
+  # before anything is logged when the holder's worktree is refused for its work.
+  if [[ $holds == holds ]] && { [[ $sent != '[]' ]] || [[ $kind != "DONE findings" && $pr == null ]]; }; then
+    holder_refusal
+  fi
   log_events
 
   # The reviewer App's check, posted once the review is logged, for a PR of a project whose
@@ -2196,9 +2235,10 @@ if [[ $handoff == review ]]; then
     # The reported head must be the HEAD of the sending builder's worktree.
     worktree=$sender_wt
     [[ -d $worktree ]] || die "the sending builder's worktree $worktree is not on this machine"
-    if ! head=$(git -C "$worktree" rev-parse -q --verify "$reported^{commit}" 2>/dev/null) ||
-      [[ $head != "$(git -C "$worktree" rev-parse HEAD)" ]]; then
-      die "$reported is not the HEAD of $worktree ($(git -C "$worktree" rev-parse --short=8 HEAD)), so it is not reviewed"
+    worktree_git_dir "$worktree" || die "$WORKTREE_GIT_WHY, so it is not reviewed"
+    if ! head=$(wt_git "$worktree" rev-parse -q --verify "$reported^{commit}" 2>/dev/null) ||
+      [[ $head != "$(wt_git "$worktree" rev-parse HEAD)" ]]; then
+      die "$reported is not the HEAD of $worktree ($(wt_git "$worktree" rev-parse --short=8 HEAD)), so it is not reviewed"
     fi
     [[ $kind == "DONE merged" ]] || sets=(--set "head=$head")
   fi
@@ -2310,13 +2350,15 @@ json_vars known='any(.[]; .ticket == $t)' listed='map(.ticket) | sort | if . == 
   -- --arg t "$ticket" --arg n "$next" <<<"$tickets"
 [[ $known == true ]] || die "$task has no ticket $ticket: its tickets are $listed"
 
-# shas_held <worktree>: refused unless every sha is a commit the HEAD of <worktree> holds.
+# shas_held <worktree>: refused unless every sha is a commit the HEAD of <worktree> holds, its git
+# run with the worktree's git directory taken from the repository's record (wt_git).
 shas_held() {
   local sha commit
+  worktree_git_dir "$1" || die "$WORKTREE_GIT_WHY, so ticket $ticket is not handed off"
   while IFS= read -r sha; do
     [[ -n $sha ]] || continue
-    if ! commit=$(git -C "$1" rev-parse -q --verify "$sha^{commit}" 2>/dev/null) ||
-      ! git -C "$1" merge-base --is-ancestor "$commit" HEAD 2>/dev/null; then
+    if ! commit=$(wt_git "$1" rev-parse -q --verify "$sha^{commit}" 2>/dev/null) ||
+      ! wt_git "$1" merge-base --is-ancestor "$commit" HEAD 2>/dev/null; then
       die "$sha is not a commit the HEAD of $1 holds, so ticket $ticket is not handed off"
     fi
   done <<<"$commits"
@@ -2396,7 +2438,8 @@ integrate() {
     [[ -n $task_wt ]] || die "$task has no open worktree in $launch_project, so nothing is integrated"
     # 1. The ticket worktree is here, on its ticket branch.
     [[ -d $tw ]] || die "ticket $ticket's worktree $tw is not on this machine, so nothing is integrated"
-    on=$(git -C "$tw" symbolic-ref -q --short HEAD) || on="a detached HEAD"
+    worktree_git_dir "$tw" || die "$WORKTREE_GIT_WHY, so nothing is integrated"
+    on=$(wt_git "$tw" symbolic-ref -q --short HEAD) || on="a detached HEAD"
     [[ $on == "$branch" ]] ||
       die "ticket $ticket's worktree $tw is on $on, not its ticket branch $branch, so nothing is integrated"
     # 2. Nothing in it is uncommitted.
@@ -2406,9 +2449,9 @@ integrate() {
       exit 0
     fi
     # 3. The last sha is its HEAD, and it holds every sha.
-    head=$(git -C "$tw" rev-parse HEAD)
+    head=$(wt_git "$tw" rev-parse HEAD)
     last=$(grep . <<<"$commits" | tail -n 1)
-    if [[ $(git -C "$tw" rev-parse -q --verify "$last^{commit}" 2>/dev/null) != "$head" ]]; then
+    if [[ $(wt_git "$tw" rev-parse -q --verify "$last^{commit}" 2>/dev/null) != "$head" ]]; then
       echo "send to $name: $task your DONE $ticket must list the head you tested last, the HEAD of your worktree, ${head:0:8}; run your checks on it and send DONE $ticket again"
       exit 0
     fi
@@ -2425,27 +2468,28 @@ integrate() {
 land() {
   # 4. Its HEAD holds the task branch's tip, unless the tip holds its HEAD: a run that ended
   # after its fast-forward, with another ticket landed on top since, left it integrated.
-  tip=$(git -C "$task_wt" rev-parse -q --verify "refs/heads/$task_branch") ||
+  worktree_git_dir "$task_wt" || die "$WORKTREE_GIT_WHY, so nothing is integrated"
+  tip=$(wt_git "$task_wt" rev-parse -q --verify "refs/heads/$task_branch") ||
     die "the task branch $task_branch is not in $task_wt, so nothing is integrated"
   landed=''
-  [[ $tip == "$head" ]] || ! git -C "$tw" merge-base --is-ancestor HEAD "$tip" || landed=1
-  if [[ -z $landed ]] && ! git -C "$tw" merge-base --is-ancestor "$tip" HEAD; then
+  [[ $tip == "$head" ]] || ! wt_git "$tw" merge-base --is-ancestor HEAD "$tip" || landed=1
+  if [[ -z $landed ]] && ! wt_git "$tw" merge-base --is-ancestor "$tip" HEAD; then
     echo "send to $name: $task the task branch moved: merge $task_branch at ${tip:0:8} into your branch, run your checks again on the merged head and send DONE $ticket again with that head last"
     exit 0
   fi
   # 5. The task worktree is on the task branch, with no changes to tracked files.
-  on=$(git -C "$task_wt" symbolic-ref -q --short HEAD) || on="a detached HEAD"
+  on=$(wt_git "$task_wt" symbolic-ref -q --short HEAD) || on="a detached HEAD"
   [[ $on == "$task_branch" ]] || die "the task worktree $task_wt is on $on, so nothing fast-forwards it"
   dirty=$(changed_files "$task_wt")
   [[ -z $dirty ]] || die "the task worktree $task_wt has changes to $dirty, so nothing fast-forwards it"
 
-  old=$(git -C "$task_wt" rev-parse HEAD)
+  old=$(wt_git "$task_wt" rev-parse HEAD)
   if [[ $old == "$head" ]]; then
     echo "already integrated ticket $ticket: $task_branch is at ${head:0:8} in $task_wt"
   elif [[ -n $landed ]]; then
     echo "already integrated ticket $ticket: $task_branch at ${tip:0:8} holds ${head:0:8} in $task_wt"
   else
-    git -C "$task_wt" merge -q --ff-only "$head" >&2 ||
+    wt_git "$task_wt" merge -q --ff-only "$head" >&2 ||
       die "the task branch $task_branch in $task_wt cannot fast-forward to ${head:0:8}; its reason is above"
     echo "integrated ticket $ticket: $task_branch ${old:0:8}..${head:0:8} in $task_wt"
   fi

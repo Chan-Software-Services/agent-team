@@ -544,9 +544,18 @@ elif [[ -n $request ]]; then
   usage_error "--request is for --role ops and --role assistant-read only"
 fi
 
-# main_checkout <dir>: the main checkout of the git checkout <dir> is in, or nothing when it is none
+# main_checkout <dir>: the main checkout of the git checkout <dir> is in, or nothing when it is none;
+# for the code checkout alone, whose git the library trusts as it is
 main_checkout() {
   git -C "$1" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p' || true
+}
+
+# record_main_checkout <dir>: the main checkout of the linked worktree <dir> is in, the checkout
+# above its record's common git directory (<common>/worktrees/<id>, worktree_git_dir), or nothing
+# when no registered project's record or the code checkout's names it
+record_main_checkout() {
+  worktree_git_dir "$1" || return 0
+  realpath -m -- "$(dirname "$(dirname "$(dirname "$WORKTREE_GIT_DIR")")")"
 }
 
 # The doctor's results, printed as its lines are. TEAM_HOME reaches the doctor only from the
@@ -579,7 +588,7 @@ if ((${#fails[@]})); then
   }
   while IFS= read -r name; do [[ -z $name ]] || needs_all[$name]=1; done < <(
     find_projects path "$(main_checkout "${TEAM_LOAD_CHECK_CHECKOUT:-$home}")"
-    if [[ $role == ops && -z $context ]]; then find_projects path "$(main_checkout "$worktree")"; fi
+    if [[ $role == ops && -z $context ]]; then find_projects path "$(record_main_checkout "$worktree")"; fi
     # The read session's project, whose docs it reads: the one whose toolkits list holds every kit.
     if [[ -n $read_form ]]; then
       for kit in "${kits[@]}"; do find_projects toolkits "$kit" | sort -u; done |
@@ -876,7 +885,7 @@ automode_check() {
   fi
   if [[ $r != ops ]]; then
     sources=(--setting-sources user)
-    project=$(team_project --find path "$(main_checkout "$2")" 2>/dev/null | head -n 1) || project=''
+    project=$(team_project --find path "$(record_main_checkout "$2")" 2>/dev/null | head -n 1) || project=''
   fi
   stem+=${project:+.$project}
   settings=$TEAM_HOME/tasks/T0/settings.$stem.json
@@ -952,7 +961,7 @@ isolation_check() {
     isolation_failed "$main is no registered project's primary checkout, so neither its project instructions nor its memory directory can be shown to be the project's"
   else
     base=$(team_project "$project" base)
-    sha=$(git -C "$wt" rev-parse --verify --quiet "refs/remotes/origin/$base^{commit}" || true)
+    sha=$(wt_git "$wt" rev-parse --verify --quiet "refs/remotes/origin/$base^{commit}" || true)
     heading="Project instructions: $project, from origin/$base at $sha"
     if [[ $(report_value heading) != "$heading" ]]; then
       isolation_failed "its project instructions are headed '$(report_value heading)', not '$heading'"

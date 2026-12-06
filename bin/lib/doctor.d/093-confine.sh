@@ -59,7 +59,7 @@ else
     confine_program=$("$TEAM_LIB/confine-session" write --dir "$confine_home/.config/agent-team/confine/doctor/planner" \
       --task doctor --worktree "$confine_home/worktree" --git-dir "$confine_home/git" \
       --team-home "$confine_home/records" --home "$confine_home" --session-tmp "$confine_home/tmp" \
-      --role planner --chrome-mcp "$confine_home/chrome-devtools-mcp.js" --fetch-head "$confine_home/git/FETCH_HEAD" \
+      --role planner --chrome-mcp "$confine_home/chrome-devtools-mcp.js" \
       --axi-session doctor --ui "$confine_home/records/tasks/doctor/ui" 2>"$err") || confine_rc=$?
   fi
   if ((confine_rc == 0 && confine_abi >= 3)); then

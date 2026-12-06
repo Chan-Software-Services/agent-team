@@ -640,3 +640,30 @@ T1 stow-failed: $reason"
   assert_equal "$(stowed_events | jq -c 'select(.task == "T1") | .sessions')" '["builder"]'
   run -1 git -C "${home_origin:?}" rev-parse -q --verify feat/T1-work1--02
 }
+
+@test "a task worktree and a ticket worktree whose .git files name another git directory are read from the repository's record: the branch pushed, the snapshots kept" {
+  local t2 h2 w2
+  t2=$(open_ticket 02)
+  h2=$(git -C "${t2:?}" rev-parse HEAD)
+  echo "real change" >"$wt1/change.txt"
+  echo "ticket change" >"$t2/two.txt"
+  redirect_worktree_git "$wt1"
+  redirect_worktree_git "$t2"
+  git -C "${wt1:?}" status >/dev/null
+  [[ -e $BATS_TEST_TMPDIR/marker ]]
+  rm "$BATS_TEST_TMPDIR/marker"
+  : >"$STUB_CALLS/claude.log"
+
+  run_bin -0 --separate-stderr team-stow T1
+  assert_equal "$stderr" ""
+  assert_contains "$output" "branches: T1 home: pushed feat/T1-work1 at ${head1:0:7}"
+  assert_contains "$output" "branches: T1 home: uncommitted changes in $wt1 go with the checkpoint's wip/home/T1, which team-resume applies"
+  w2=$(git -C "${team_origin:?}" rev-parse wip/home/T1--02)
+  assert_contains "$output" "branches: T1 home--02: feat/T1-work1--02 with its uncommitted changes in $t2 is kept as wip/home/T1--02 at ${w2:0:7}, never pushed"
+  assert_equal "$(git -C "${home_origin:?}" rev-parse feat/T1-work1)" "$head1"
+  assert_equal "$(git -C "${team_origin:?}" show wip/home/T1:change.txt)" "real change"
+  assert_equal "$(git -C "${team_origin:?}" rev-parse "$w2^1")" "$h2"
+  assert_equal "$(stow_kinds)" "T1 stowing
+T1 stowed"
+  [[ ! -e $BATS_TEST_TMPDIR/marker ]]
+}

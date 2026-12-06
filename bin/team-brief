@@ -174,6 +174,10 @@
 # instruction_files' are, at most 30 then "- and <n> more in <the files>"; with none, one line
 # saying so. A git failure of the helper's is refused: "cannot list the dropped tests
 # <range> changes in <worktree> (<git's reason>)".
+# The git these four derived facts read in the worktree, the fetches and bin/lib/review_facts.py's
+# included, runs with the git directory the repository's record gives (wt_git and wt_run in
+# bin/lib/team.sh), never one the worktree's .git file names; a worktree no repository's record
+# names is refused as "cannot read the worktree <worktree> to derive <keys>: not a git checkout".
 # dependencies, in the same templates, is derived the same way and never set:
 # bin/lib/review_facts.py dependencies (its header gives the manifests and the lines it reads) reads
 # the same range's changed package.json, requirements*.in, requirements*.txt (a lock file aside) and
@@ -732,19 +736,21 @@ if ((${#git_keys[@]})); then
   if deriving since; then
     reviewed=${values[reviewed]} heads=(reviewed head)
   fi
-  if [[ ! -d $wt ]] || ! git -C "$wt" rev-parse --git-dir >/dev/null 2>&1; then
+  # Resolved here, in the top-level shell, so the git below, in command substitutions too, runs
+  # with the git directory the repository's record gives (wt_git, wt_run).
+  if [[ ! -d $wt ]] || ! worktree_git_dir "$wt"; then
     die "cannot read the worktree $(tilde "$wt") to derive $deriving_git: not a git checkout"
   fi
   export GIT_TERMINAL_PROMPT=0
-  if ! fetched=$(git -C "$wt" fetch --quiet origin "+refs/heads/$base:refs/remotes/origin/$base" 2>&1); then
+  if ! fetched=$(wt_git "$wt" fetch --quiet origin "+refs/heads/$base:refs/remotes/origin/$base" 2>&1); then
     echo "${0##*/}: cannot fetch origin/$base into $(tilde "$wt") ($(head -n 1 <<<"$fetched")); try again later" >&2
     exit 75
   fi
   for key in "${heads[@]}"; do
     sha=${values[$key]}
-    git -C "$wt" rev-parse --verify --quiet "$sha^{commit}" >/dev/null ||
-      git -C "$wt" fetch --quiet origin "$sha" >/dev/null 2>&1 || true
-    git -C "$wt" rev-parse --verify --quiet "$sha^{commit}" >/dev/null ||
+    wt_git "$wt" rev-parse --verify --quiet "$sha^{commit}" >/dev/null ||
+      wt_git "$wt" fetch --quiet origin "$sha" >/dev/null 2>&1 || true
+    wt_git "$wt" rev-parse --verify --quiet "$sha^{commit}" >/dev/null ||
       die "$key $sha is in neither $(tilde "$wt") nor its origin; --set $key= to a commit it holds"
   done
 fi
@@ -753,7 +759,7 @@ fi
 # against the base, as the reviewer's diff origin/<base>...<head> has it, and what it is to them.
 if deriving instruction_files; then
   range=refs/remotes/origin/$base...$head shown="origin/$base...$head"
-  diff=(git -C "$wt" -c core.quotePath=false diff --name-status -M --no-relative --no-ext-diff --no-textconv)
+  diff=(wt_git "$wt" -c core.quotePath=false diff --name-status -M --no-relative --no-ext-diff --no-textconv)
   if ! why_not=$("${diff[@]}" "$range" 2>&1 >/dev/null); then
     die "cannot list the instruction files $shown changes in $(tilde "$wt")${why_not:+ ($(head -n 1 <<<"$why_not"))}"
   fi
@@ -815,7 +821,7 @@ fi
 if deriving dropped_tests; then
   shown="origin/$base...$head"
   said=$(team_mktemp)
-  if ! facts=$(python3 -I "$TEAM_LIB/review_facts.py" tests "$wt" "refs/remotes/origin/$base" "$head" 2>"$said"); then
+  if ! facts=$(wt_run "$wt" python3 -I "$TEAM_LIB/review_facts.py" tests "$wt" "refs/remotes/origin/$base" "$head" 2>"$said"); then
     reason=$(tail -n 1 "$said")
     team_tmp_rm "$said"
     die "cannot list the dropped tests $shown changes in $(tilde "$wt") (${reason:-bin/lib/review_facts.py failed})"
@@ -847,7 +853,7 @@ fi
 if deriving dependencies; then
   shown="origin/$base...$head"
   said=$(team_mktemp)
-  if ! facts=$(python3 -I "$TEAM_LIB/review_facts.py" dependencies "$wt" "refs/remotes/origin/$base" "$head" \
+  if ! facts=$(wt_run "$wt" python3 -I "$TEAM_LIB/review_facts.py" dependencies "$wt" "refs/remotes/origin/$base" "$head" \
     "$wt/${values[task_dir]}/spec.md" 2>"$said"); then
     reason=$(tail -n 1 "$said")
     team_tmp_rm "$said"
@@ -882,7 +888,7 @@ fi
 # The derived since: what the branch did since the reviewed head, read from the worktree's git
 # fetched above.
 if deriving since; then
-  short() { git -C "$wt" rev-parse --short=8 "$1"; }
+  short() { wt_git "$wt" rev-parse --short=8 "$1"; }
   lines=()
   if [[ $review != null ]]; then
     of=$(jq -r .head <<<"$review")
@@ -906,21 +912,21 @@ if deriving since; then
         ;;
     esac
   fi
-  if ! git -C "$wt" merge-base --is-ancestor "$reviewed" "$head"; then
+  if ! wt_git "$wt" merge-base --is-ancestor "$reviewed" "$head"; then
     lines+=("" "The branch was rewritten: \`$(short "$reviewed")\` is not an ancestor of \`$(short "$head")\`, so compare with \`git range-diff $reviewed...$head\`.")
   else
-    mapfile -t own < <(git -C "$wt" rev-list --reverse --topo-order "$reviewed..$head" "^refs/remotes/origin/$base")
-    all=$(git -C "$wt" rev-list --count "$reviewed..$head")
+    mapfile -t own < <(wt_git "$wt" rev-list --reverse --topo-order "$reviewed..$head" "^refs/remotes/origin/$base")
+    all=$(wt_git "$wt" rev-list --count "$reviewed..$head")
     if ((${#own[@]} == 0 && all == 0)); then
       lines+=("" "No commit since \`$(short "$reviewed")\`.")
     elif ((${#own[@]})); then
       lines+=("" "The branch's own commits since \`$(short "$reviewed")\`, the ones to review:" "")
       for commit in "${own[@]}"; do
-        line="- \`$(short "$commit")\` $(git -C "$wt" log -1 --format=%s "$commit")"
-        read -r -a parents <<<"$(git -C "$wt" log -1 --format=%P "$commit")"
+        line="- \`$(short "$commit")\` $(wt_git "$wt" log -1 --format=%s "$commit")"
+        read -r -a parents <<<"$(wt_git "$wt" log -1 --format=%P "$commit")"
         for parent in "${parents[@]:1}"; do
-          git -C "$wt" merge-base --is-ancestor "$parent" "refs/remotes/origin/$base" || continue
-          if conflicts=$(git -C "$wt" merge-tree --write-tree --name-only --no-messages "${parents[0]}" "$parent"); then
+          wt_git "$wt" merge-base --is-ancestor "$parent" "refs/remotes/origin/$base" || continue
+          if conflicts=$(wt_git "$wt" merge-tree --write-tree --name-only --no-messages "${parents[0]}" "$parent"); then
             line+=": a merge of \`origin/$base\`, no conflicts"
           elif (($? == 1)); then
             line+=": a merge of \`origin/$base\`, conflicts in $(tail -n +2 <<<"$conflicts" | sed '/^$/d; s/.*/`&`/' |

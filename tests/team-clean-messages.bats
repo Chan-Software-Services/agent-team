@@ -203,6 +203,36 @@ $three docs: message only
   run_bin -0 team-clean-messages "$wt" --check
 }
 
+# The worktree's git directory comes from the repository's record, never from its .git file: on a
+# worktree whose .git file names another repository, whose hooks and fsmonitor touch a marker, the
+# check and the rewrite run on the record's git directory, as on an untouched worktree.
+@test "a worktree whose .git file names another git directory is checked and rewritten through the record's git directory" {
+  commit "feat: one" a
+  commit "$attributed" b
+  local old new
+  old=$(git -C "${wt:?}" rev-parse HEAD)
+  cp "$wt/.git" "$BATS_TEST_TMPDIR/dot-git"
+  redirect_worktree_git "$wt"
+  git -C "${wt:?}" status >/dev/null 2>&1 || true
+  [[ -e $BATS_TEST_TMPDIR/marker ]]
+  rm "$BATS_TEST_TMPDIR/marker"
+
+  run_bin -1 --separate-stderr team-clean-messages "$wt" --check
+  assert_contains "$output" "Claude-Session: 0785a670"
+  run_bin -0 --separate-stderr team-clean-messages "$wt"
+  assert_contains "$stderr" "rewrote the messages of 1 of 2 commits"
+  [[ ! -e $BATS_TEST_TMPDIR/marker ]]
+
+  new=$(git -C "${primary:?}" rev-parse feat/T7-thing)
+  [[ $new != "$old" ]]
+  assert_equal "$output" "git -C $wt push --force-with-lease=feat/T7-thing: origin feat/T7-thing"
+  assert_equal "$(git -C "${primary:?}" cat-file commit "$new" | sed '1,/^$/d')" $'feat: two\n\nBody line.\n\nCo-authored-by: Grace Human <grace@example.invalid>'
+  assert_equal "$(git -C "${primary:?}" rev-parse "$new~1")" "$(git -C "${primary:?}" rev-parse "$old~1")"
+  cp "$BATS_TEST_TMPDIR/dot-git" "$wt/.git"
+  assert_equal "$(git -C "${wt:?}" rev-parse HEAD)" "$new"
+  assert_equal "$(git -C "${wt:?}" status --porcelain)" ""
+}
+
 @test "a rewrite never signs, whatever the git config says" {
   git config --global commit.gpgsign true
   git config --global gpg.program false
@@ -370,14 +400,31 @@ SH
   assert_unchanged
 }
 
-@test "refused, with nothing changed, in a worktree of an unregistered repo" {
-  local other
+# A repository no project registers records no worktree the scripts trust, so its checkout and its
+# worktrees are not git worktrees here; a worktree of the code checkout, which the record trusts
+# though no project registers it, is no project's.
+@test "refused, with nothing changed, in an unregistered repo and in a worktree of no project's primary checkout" {
+  local other path loose=$HOME/slots/loose/1
   other=$(make_repo other)
   git -C "${other:?}" commit -q --allow-empty -m $'feat: one\n\nClaude-Session: x'
-  run_bin -1 team-clean-messages "$other" --check
+  git -C "${other:?}" worktree add -q -b feat/T8-other "$HOME/slots/other/1"
+  for path in "$other" "$HOME/slots/other/1"; do
+    run_bin -1 team-clean-messages "$path" --check
+    assert_contains "$output" "team-clean-messages: $path is not a git worktree"
+    run_bin -1 team-clean-messages "$path"
+    assert_contains "$output" "team-clean-messages: $path is not a git worktree"
+  done
+  run_bin -1 team-clean-messages "$primary"
+  assert_contains "$output" "team-clean-messages: $primary is not a git worktree"
+
+  code_checkout "$(make_repo loose)"
+  git -C "${CODE_CHECKOUT:?}" worktree add -q -b feat/T8-loose "$loose"
+  git -C "${loose:?}" commit -q --allow-empty -m $'feat: one\n\nClaude-Session: x'
+  run_bin -1 team-clean-messages "$loose" --check
+  assert_contains "$output" "team-clean-messages: $loose is a worktree of $(realpath "$CODE_CHECKOUT"), which is no project's primary checkout in projects.toml"
+  run_bin -1 team-clean-messages "$loose"
   assert_contains "$output" "is no project's primary checkout in projects.toml"
-  run_bin -1 team-clean-messages "$other"
-  assert_contains "$output" "is no project's primary checkout in projects.toml"
+  assert_equal "$(git -C "${loose:?}" log -1 --format=%B)" $'feat: one\n\nClaude-Session: x'
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
 }
 

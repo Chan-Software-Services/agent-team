@@ -722,6 +722,58 @@ assert_unchanged() {
   assert_unchanged
 }
 
+# The reason a worktree <wt> whose .git file redirect_worktree_git rewrote is refused, without the
+# leading path: its .git file names the second repository's, not the git directory <dir> its
+# original .git file, kept in $BATS_TEST_TMPDIR/dotgit, named: redirected_reason <wt>
+redirected_reason() {
+  local dir
+  dir=$(sed 's/^gitdir: //' "$BATS_TEST_TMPDIR/dotgit")
+  echo "its .git file names $BATS_TEST_TMPDIR/redirect/.git, not its git directory $dir; restore it by hand once you know why it changed: move it aside and write the one line \"gitdir: $dir\" to $1/.git"
+}
+
+# Keep <wt>'s .git file, rewrite it with redirect_worktree_git, and prove the fixture live: a plain
+# git call in <wt> makes the marker, which is then removed: redirect_live <wt>
+redirect_live() {
+  cp "$1/.git" "$BATS_TEST_TMPDIR/dotgit"
+  redirect_worktree_git "$1"
+  git -C "${1:?}" status >/dev/null 2>&1 || true
+  [[ -e $BATS_TEST_TMPDIR/marker ]]
+  rm "$BATS_TEST_TMPDIR/marker"
+}
+
+@test "a worktree whose .git file names another git directory has not landed, and closes once the file is restored" {
+  open_home_task
+  work_and_push "$wt" pushed.txt
+  redirect_live "$wt"
+
+  run_bin -1 team-close T1
+  assert_contains "$output" "team-close: T1 cannot close, so nothing changed:"
+  assert_contains "$output" "$wt (home, feat/T1-work) has not landed: $(redirected_reason "$wt")"
+  [[ ! -e $BATS_TEST_TMPDIR/marker ]]
+  assert_unchanged
+
+  cp "$BATS_TEST_TMPDIR/dotgit" "$wt/.git"
+  run_bin -0 team-close T1
+  [[ ! -e $wt ]]
+  assert_equal "$(cat "$TEAM_HOME/tasks/T1/scratch/spec.md")" "spec"
+  assert_equal "$(events closed | jq -c .returned)" "$(jq -cn --arg wt "$wt" '[$wt]')"
+}
+
+@test "a treehouse slot whose .git file names another git directory is refused before the project's return command" {
+  run_bin -0 team-open conv feature feat move "Move it"
+  local slot=${conv_slots[0]}
+  work_and_push "$slot" move.txt
+  redirect_live "$slot"
+  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/ledger.before"
+
+  run_bin -1 team-close T1
+  assert_contains "$output" "$slot (conv, feat/T1-move) has not landed: $(redirected_reason "$slot")"
+  [[ ! -e $BATS_TEST_TMPDIR/marker ]]
+  assert_equal "$(stub_calls th-return.sh)" ""
+  [[ ! -e $TEAM_HOME/tasks/T1/scratch ]]
+  cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/ledger.before"
+}
+
 @test "a research worktree with no commits of its own has landed at origin's base" {
   run_bin -0 team-open home research research look-around "Look around"
   local slot=${home_slots[0]}
@@ -1746,6 +1798,25 @@ rm 8d8d8d8d"
 
   run_bin -1 team-close T1 --ticket 03
   assert_equal "$output" "team-close: T1's ticket 03 worktree $twt has changes to tracked files: README.md; untracked files: new.txt, so nothing was returned"
+  assert_equal "$(claude_actions)" ""
+  [[ ! -e $TEAM_HOME/tasks/T1/scratch--03 ]]
+  cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/ledger.before"
+  assert_equal "$(home_worktrees)" "$(cat "$BATS_TEST_TMPDIR/worktrees.before")"
+}
+
+@test "--ticket refuses a ticket worktree whose .git file names another git directory, and changes nothing" {
+  open_home_task
+  open_ticket 03
+  launch T1 builder 7c7c7c7c "$twt"
+  sessions "$(session 7c7c7c7c T1-builder-03 idle blocked)"
+  commit_in "$twt" ticket.txt
+  integrate
+  redirect_live "$twt"
+  remember_before
+
+  run_bin -1 team-close T1 --ticket 03
+  assert_equal "$output" "team-close: T1's ticket 03 worktree $twt cannot be returned: $(redirected_reason "$twt")"
+  [[ ! -e $BATS_TEST_TMPDIR/marker ]]
   assert_equal "$(claude_actions)" ""
   [[ ! -e $TEAM_HOME/tasks/T1/scratch--03 ]]
   cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/ledger.before"
