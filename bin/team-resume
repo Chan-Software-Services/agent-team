@@ -8,14 +8,19 @@
 # Usage: team-resume [--wait | --steal]
 # One line per step, each prefixed by the step; each step is idempotent, so a run that stopped
 # anywhere, run again, finishes the resume. In order:
-#   1. github       team lease status reads the lease from origin, and fences this machine when
-#                   it reads the lease lost, as its read in step 3 does too: GitHub unreachable is
+#   1. teamd        teamd service ensure: the installed service started when it is stopped, as
+#                   every handoff leaves it, and a machine that did not reboot since does not start
+#                   it itself. One that fails refuses with nothing changed. Before the lease read,
+#                   which with no teamd serving reads as GitHub unreachable, and before the doctor,
+#                   which fails a stopped teamd.
+#   2. github       team lease status reads the lease from origin, and fences this machine when
+#                   it reads the lease lost, as its read in step 4 does too: GitHub unreachable is
 #                   exit 75 with nothing changed, as at any later step that reaches origin.
-#   2. doctor       team-doctor; any FAIL stops the resume with every FAIL listed and nothing
+#   3. doctor       team-doctor; any FAIL stops the resume with every FAIL listed and nothing
 #                   changed, unless a lease read fenced this machine, but for the lease and
-#                   heartbeat lines, which steps 3, 7 and 8 put right (a fenced machine's lease
+#                   heartbeat lines, which steps 4, 8 and 9 put right (a fenced machine's lease
 #                   line among them: the take clears the fence).
-#   3. lease        Read again. Held by another machine and fresh: refused, "home-pc holds the
+#   4. lease        Read again. Held by another machine and fresh: refused, "home-pc holds the
 #                   lease (renewed 4 min ago): run `team-resume --wait` here first, then say 'hand
 #                   off' to the coordinator there once it says this machine is ready"; with --wait,
 #                   "lease: home-pc holds the lease; this machine is ready: say 'hand off' to the
@@ -25,21 +30,21 @@
 #                   whose FAIL refuses while the old machine still runs the team; before the pull,
 #                   so a refusal changes nothing, unless a lease read fenced this machine, and a
 #                   wait ends before the handoff's records are pulled. Before its ready line --wait
-#                   also checks steps 4 and 5 against origin as it is, moving nothing ("team home:
+#                   also checks steps 5 and 6 against origin as it is, moving nothing ("team home:
 #                   before the wait: ..."), so a checkout they would refuse now (detached,
 #                   diverged, local changes in the way) refuses while
 #                   the old machine still runs the team, as does a team home with commits origin's
 #                   lacks, which the handoff's push would leave diverged. Local changes to paths
-#                   only the handoff's own commit touches can still refuse step 4 after the release.
-#   4. team home    The team home's branch fast-forwarded to origin's (fetch, then merge
+#                   only the handoff's own commit touches can still refuse step 5 after the release.
+#   5. team home    The team home's branch fast-forwarded to origin's (fetch, then merge
 #                   --ff-only); a branch that has diverged, or local changes in the way, refuses.
-#   5. code         The code checkout (the directory above this script's bin/) the same way, so
+#   6. code         The code checkout (the directory above this script's bin/) the same way, so
 #                   the later steps run origin's code.
-#   6. config       team-config apply: the team's Claude config and each project's auto memory.
-#   7. lease        team lease take; with --steal, team lease take --steal on a lease another
+#   7. config       team-config apply: the team's Claude config and each project's auto memory.
+#   8. lease        team lease take; with --steal, team lease take --steal on a lease another
 #                   machine holds, which asks for the holder's name typed on this terminal.
-#   8. heartbeat    team-timers enable.
-#   9. worktrees    team-open --task T<n> --resume <project> for each open worktree of each open
+#   9. heartbeat    team-timers enable.
+#  10. worktrees    team-open --task T<n> --resume <project> for each open worktree of each open
 #                   task, its task worktrees first, then each ticket worktree with --ticket NN
 #                   (made from wip/<project>/T<n>--NN, team-open's header says how), one line
 #                   each ("T1 home: ...", "T1 home--02: ..." for a ticket worktree); one that
@@ -65,7 +70,7 @@
 #                   same-machine resume": team-open finds each of its worktrees where it was,
 #                   and the stacks its stow stopped wait there, their data kept, for a relaunched
 #                   worker's team-stack up.
-#  10. report       tasks/resume-<date>-<time>.json (this machine's date and time, HHMMSS, with
+#  11. report       tasks/resume-<date>-<time>.json (this machine's date and time, HHMMSS, with
 #                   -2, -3 ... after it should a report of that second exist), one per run, so a
 #                   run never overwrites an earlier one: {machine, epoch, stolen_from,
 #                   written_at, tasks}, each task {task, here, stowed, crashed, worktrees,
@@ -85,9 +90,9 @@
 #                   stowed with uncommitted changes), failures [{project, branch, reason}], with
 #                   ticket for a ticket worktree's, reason all team-open printed. Not committed:
 #                   the resume skill deletes the day's reports.
-#  11. coordinator  claude-coordinator, with a first prompt naming the report and the resume skill;
+#  12. coordinator  claude-coordinator, with a first prompt naming the report and the resume skill;
 #                   then "Pin the coordinator in `claude agents` (Ctrl+T)."
-#  12. assistant    claude-assistant, with a first prompt naming its stow note and its digest; then
+#  13. assistant    claude-assistant, with a first prompt naming its stow note and its digest; then
 #                   "Pin the assistant in `claude agents` (Ctrl+T)." One that does not start is
 #                   said on stderr, "assistant: <its first error>; start it with claude-assistant
 #                   once that is fixed", the coordinator left running, and the resume exits 1.
@@ -185,7 +190,7 @@ crash_facts() {
       roles: .crashed.roles}' <<<"$2"
 }
 
-# Step 4 or 5: <checkout>'s branch fast-forwarded to origin's, each line said as <step>, a refusal
+# Step 5 or 6: <checkout>'s branch fast-forwarded to origin's, each line said as <step>, a refusal
 # naming the checkout as <what> and ending "then <then>"; with --check, only whether it can be
 # (and, for the team home, whether it holds commits origin's lacks), moving nothing.
 # level <step> <checkout> <what> <then> [--check]
@@ -203,16 +208,22 @@ level() {
   echo "$step: ${check:+before the wait: }$FF_RESULT"
 }
 
-# The whole run is one function, read before it starts, so the pulls of steps 4 and 5 may change
+# The whole run is one function, read before it starts, so the pulls of steps 5 and 6 may change
 # this very file under it.
 main() {
   local lease out rc fails holder age where code again
 
-  # 1. GitHub.
+  # 1. teamd. teamd_run dies on a failure, so it runs in a subshell, which writes why to err.
+  out=$( (exec {lock_fd}>&- && teamd_run service ensure && printf '%s\n' "$TEAMD_OUT") 2>"$err") ||
+    die "teamd: $(first_error); fix it, then run team-resume again"
+  cat "$err" >&2
+  echo "teamd: $out"
+
+  # 2. GitHub.
   lease=$(read_lease)
   echo "github: origin answers; $(jq -r '"the lease is \(.state)" + if .holder then " by \(.holder)" else "" end + ", epoch \(.epoch)"' <<<"$lease")"
 
-  # 2. The doctor: TEAM_HOME reaches it only from the environment, so its team home line says
+  # 3. The doctor: TEAM_HOME reaches it only from the environment, so its team home line says
   # what named the team home.
   rc=0
   out=$("$doctor" --json 2>"$err" {lock_fd}>&-) || rc=$?
@@ -227,7 +238,7 @@ main() {
   echo "doctor: $(jq -r --argjson own "$OWN_CHECKS" '"\(map(select(.verdict == "PASS")) | length) passed, \(map(select(.verdict == "WARN")) | length) warned"
     + ([.[] | select(.verdict == "FAIL") | .check] | if . == [] then "" else ", \(join(" and ")) left to the resume" end)' <<<"$out")"
 
-  # 3. The lease, read again: another machine's fresh lease refuses, or is waited for.
+  # 4. The lease, read again: another machine's fresh lease refuses, or is waited for.
   code=$(cd "$bin/.." && pwd -P)
   local said=''
   while true; do
@@ -256,19 +267,19 @@ main() {
   done
   [[ -z $said ]] || echo "lease: $(jq -r 'if .state == "released" then "released by \(.holder)" else "held by \(.holder)" end + ", epoch \(.epoch)"' <<<"$lease")"
 
-  # 4. The team home, up to date with origin's.
+  # 5. The team home, up to date with origin's.
   level "team home" "$TEAM_HOME" it "run team-resume again"
 
-  # 5. The code checkout, up to date with origin's.
+  # 6. The code checkout, up to date with origin's.
   level code "$code" "$code" "run team-resume again"
 
-  # 6. The team's Claude config.
+  # 7. The team's Claude config.
   rc=0
   out=$(team team-config apply 2>"$err") || rc=$?
   ((rc == 0)) || die "config: team-config apply failed: $(first_error); run team-resume again once it is fixed"
   [[ -z $out ]] || prefixed config <<<"$out"
 
-  # 7. The lease.
+  # 8. The lease.
   rc=0
   if [[ -n $steal && $(elsewhere "$(read_lease)") != no ]]; then
     out=$(team team lease take --steal 2>"$err") || rc=$?
@@ -281,11 +292,11 @@ main() {
   echo "lease: $out"
   lease=$(read_lease)
 
-  # 8. The heartbeat.
+  # 9. The heartbeat.
   out=$(team team-timers enable 2>"$err") || die "heartbeat: $(first_error); run team-resume again"
   echo "heartbeat: $out"
 
-  # 9. Each open task's worktrees, made here.
+  # 10. Each open task's worktrees, made here.
   local entry task project ticket label reason tasks='[]' failed=0 task_json moved
   local -a open=()
   if [[ -e $TEAM_HOME/ledger.jsonl ]]; then
@@ -343,7 +354,7 @@ main() {
   done
   ((${#open[@]})) || echo "worktrees: no open task"
 
-  # 10. The report.
+  # 11. The report.
   local report stamp n=1
   stamp=$(date +%F-%H%M%S)
   report=$TEAM_HOME/tasks/resume-$stamp.json
@@ -358,7 +369,7 @@ main() {
   mv -f "$report.$$" "$report"
   echo "report: $report"
 
-  # 11. The coordinator.
+  # 12. The coordinator.
   rc=0
   out=$(team claude-coordinator --prompt "You are the coordinator, resuming the team on $machine. Follow the \`resume\` skill with the report $report." "$TEAM_HOME" 2>"$err") || rc=$?
   ((rc == 0)) || die "coordinator: $(first_error); start it with claude-coordinator once that is fixed, and tell it to follow the resume skill with $report"
@@ -366,7 +377,7 @@ main() {
   echo "coordinator: started, with the resume skill and the report"
   echo "Pin the coordinator in \`claude agents\` (Ctrl+T)."
 
-  # 12. The assistant, beside the coordinator; the coordinator runs whether it starts or not.
+  # 13. The assistant, beside the coordinator; the coordinator runs whether it starts or not.
   local assistant=1
   rc=0
   out=$(team claude-assistant --prompt "You are the assistant, resuming on $machine. Read assistant/handoff.md first, then follow your digest." 2>"$err") || rc=$?
