@@ -3,6 +3,8 @@ use std::time::{Duration, SystemTime};
 
 use team_model::error::{Error, Reason};
 
+use crate::files::FileIdentity;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServiceSpec {
     pub name: String,
@@ -21,6 +23,7 @@ pub struct ServiceStatus {
     pub main_pid: Option<u32>,
     pub since: Option<SystemTime>,
     pub watchdog: Option<Duration>,
+    pub program: Option<FileIdentity>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +40,7 @@ impl ServiceStatus {
         main_pid: None,
         since: None,
         watchdog: None,
+        program: None,
     };
 }
 

@@ -14,7 +14,7 @@ use std::time::Duration;
 use rustix::io::Errno;
 use rustix::process::{Pid, kill_process_group};
 use team_model::error::{Error, FileAction, Reason};
-use team_platform::files::{self, unavailable};
+use team_platform::files::{self, FileIdentity, unavailable};
 use team_platform::service::check_name;
 use team_platform::{
     Capabilities, Child, Environment, Listener, LockGuard, Notice, Peer, Platform, ProcessSpec,
@@ -27,6 +27,11 @@ const LINGER: &str = "/var/lib/systemd/linger";
 pub struct LinuxPlatform {
     environment: Environment,
     notify_socket: Option<OsString>,
+}
+
+#[must_use]
+pub fn running_program(pid: u32) -> Option<FileIdentity> {
+    FileIdentity::of(&Path::new("/proc").join(pid.to_string()).join("exe"))
 }
 
 impl LinuxPlatform {
@@ -217,7 +222,14 @@ impl Platform for LinuxPlatform {
         if !self.unit(name)?.exists() {
             return Ok(ServiceStatus::NOT_INSTALLED);
         }
-        systemd::status(self, &format!("{name}.service"))
+        let status = systemd::status(self, &format!("{name}.service"))?;
+        Ok(ServiceStatus {
+            program: status
+                .main_pid
+                .filter(|_| status.active)
+                .and_then(running_program),
+            ..status
+        })
     }
 
     fn service_matches(&self, spec: &ServiceSpec) -> Result<bool, Error> {

@@ -7,7 +7,9 @@ use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 
 use team_model::error::{Class, Reason};
-use team_platform::{Capabilities, Environment, Notice, Platform, ServiceSpec, ServiceStatus};
+use team_platform::{
+    Capabilities, Environment, FileIdentity, Notice, Platform, ServiceSpec, ServiceStatus,
+};
 use tempfile::TempDir;
 
 use super::{MacPlatform, SOCKET_PATH_MAX, uid};
@@ -88,9 +90,19 @@ printf 'Thu Dec  4 10:22:33 2026\n'
 "#
             ),
         );
+        let lsof = root.path().join("lsof");
+        stub(
+            &lsof,
+            &format!(
+                r#"echo "$LC_ALL $*" > '{dir}/lsof-call'
+printf 'p4242\nfcwd\nD0x1000004\ni2\nftxt\nD0x100000a\ni67890\n'
+"#
+            ),
+        );
         let mut platform = MacPlatform::new(Environment::inside(root.path()));
         platform.launchctl = launchctl;
         platform.ps = ps;
+        platform.lsof = lsof;
         Self { root, platform }
     }
 
@@ -312,11 +324,19 @@ fn status_names_the_pid_and_its_start_time() {
             main_pid: Some(4242),
             since: Some(UNIX_EPOCH + Duration::from_secs(1_796_379_753)),
             watchdog: None,
+            program: Some(FileIdentity {
+                device: 0x0100_000a,
+                inode: 67890
+            }),
         }
     );
     assert_eq!(
         fs::read_to_string(launchd.path("ps-call")).expect("ps ran"),
         "C UTC0 -o lstart= -p 4242\n"
+    );
+    assert_eq!(
+        fs::read_to_string(launchd.path("lsof-call")).expect("lsof ran"),
+        "C -n -P -w -a -p 4242 -d txt -F Di\n"
     );
     launchd.loaded(None);
     assert_eq!(
@@ -427,4 +447,47 @@ fn a_socket_path_at_the_limit_is_bound() {
         .listen(&path)
         .expect("a path at the limit is bound");
     assert_eq!(listener.path(), path);
+}
+
+#[test]
+fn a_failing_lsof_leaves_the_program_unknown() {
+    let mut launchd = Launchd::new();
+    launchd.installed();
+    stub(&launchd.path("lsof"), "exit 1\n");
+    let status = launchd.platform.service_status(NAME).expect("status");
+    assert_eq!(status.main_pid, Some(4242));
+    assert_eq!(status.program, None);
+    launchd.platform.lsof = launchd.path("missing-lsof");
+    let status = launchd.platform.service_status(NAME).expect("status");
+    assert_eq!(status.main_pid, Some(4242));
+    assert_eq!(status.program, None);
+}
+
+#[test]
+fn the_real_lsof_names_the_file_a_process_runs() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let copy = root.path().join("sleeper");
+    fs::copy("/bin/sleep", &copy).expect("a copy of sleep");
+    fs::set_permissions(&copy, fs::Permissions::from_mode(0o755)).expect("the copy runs");
+    let mut child = loop {
+        match Command::new(&copy).arg("30").spawn() {
+            Err(error) if error.kind() == ErrorKind::ExecutableFileBusy => {
+                thread::sleep(Duration::from_millis(10));
+            }
+            spawned => break spawned.expect("the copy starts"),
+        }
+    };
+    let platform = MacPlatform::new(Environment::inside(root.path()));
+    let mut found = None;
+    for _ in 0..500 {
+        found = platform.running_program(child.id());
+        if found.is_some() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    child.kill().expect("the child stops");
+    child.wait().expect("the child is reaped");
+    assert_eq!(found, FileIdentity::of(&copy));
+    assert!(found.is_some());
 }

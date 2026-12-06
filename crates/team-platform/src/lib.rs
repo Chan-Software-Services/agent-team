@@ -18,6 +18,7 @@ use std::time::Duration;
 use team_model::error::Error;
 
 pub use capabilities::Capabilities;
+pub use files::FileIdentity;
 pub use lock::LockGuard;
 pub use paths::Environment;
 pub use process::{AFTER_TERMINATE, Child, Finished, ProcessSpec, Signal, Stdio};
