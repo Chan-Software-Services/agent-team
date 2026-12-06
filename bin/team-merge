@@ -96,8 +96,9 @@
 #   word, else the check or status gh pr checks shows; no commit of the PR carries an agent
 #   attribution line, and the list read ends at the head; and, for a project whose primary checkout
 #   is the code checkout this runs from, the merge of the head into origin's base leaves every file
-#   the base's hooks run in place, since each session started before the merge keeps running them
-#   (bin/lib/hook-paths removed, on the PR's branch and the base fetched into that checkout).
+#   the base's hooks run in place, or a shim there, since each session started before the merge
+#   keeps running them (bin/lib/hook-paths removed, on the PR's branch and the base fetched into
+#   that checkout).
 #   No Markdown is read in that body: no heading, fenced block or HTML block ends what follows the
 #   line ## Before the merge word, and that line counts also where such a block quotes it.
 # Then, for a project with local_checks, team-checks runs them on the PR's head (fetched from
@@ -912,9 +913,9 @@ if ! jq -e .applies <<<"$head_word" >/dev/null || ((${#head_reasons[@]})); then
   fi
 fi
 
-# A merge into the code checkout must leave every file the base's hooks run where it is, since each
-# session started before it keeps running them (bin/lib/hook-paths removed, which CI's data job
-# runs on the PR too): judged on the merge of the head into the base as origin has it now.
+# A merge into the code checkout must leave every file the base's hooks run where it is, or a shim
+# there, since each session started before it keeps running them (bin/lib/hook-paths removed, which
+# CI's data job runs on the PR too): judged on the merge of the head into the base as origin has it.
 if [[ ${state:-} == open && -n $head ]] && same_path "$(team_project "$project" path)" "$code"; then
   if ! fetch_pr; then
     later merge_reasons "whether the merge leaves every hooked script in place cannot be told: $branch and $base cannot be fetched into $primary: $fetch_error"

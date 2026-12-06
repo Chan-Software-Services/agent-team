@@ -1156,14 +1156,14 @@ live_list() {
 @test "a merge of the code checkout's project that would take a hooked script from running sessions is refused, naming it" {
   merging_the_code
   hooking 'git rm -q tools/hook.sh'
-  refused "the merge would break running sessions' hooks: tools/hook.sh would be gone, though hooks in coordinator.settings.json, settings/worker.json run it: leave a shim at that path that calls the new command"
+  refused "the merge would break running sessions' hooks: tools/hook.sh would be gone, though hooks in coordinator.settings.json, settings/worker.json run it: leave a shim at that path that calls the new command: #!/usr/bin/env bash and the one line exec \"\$(dirname \"\${BASH_SOURCE[0]}\")/<path to it from there>\" <its words> \"\$@\""
 }
 
 @test "a merge that moves a hooked script and leaves a shim at its old path merges" {
   merging_the_code
   # shellcheck disable=SC2016 # Bash the helper runs in the branch's clone
   hooking 'git mv tools/hook.sh tools/new.sh
-    printf "#!/usr/bin/env bash\nexec \"\$(dirname \"\$0\")/new.sh\" \"\$@\"\n" >tools/hook.sh
+    printf "#!/usr/bin/env bash\nexec \"\$(dirname \"\${BASH_SOURCE[0]}\")/new.sh\" \"\$@\"\n" >tools/hook.sh
     chmod +x tools/hook.sh'
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(merged_events | wc -l)" 1

@@ -33,6 +33,9 @@ An open box in it is a step to do before the merge: once it is done, whoever run
 
 For the team's own code, the project whose primary checkout is the code checkout `team-merge` runs from, the checks every merge gets hold one more: the merge of the head into the base leaves every file that a hook in the base's settings runs where it is, still executable and still starting with `#!` if it did (`bin/lib/hook-paths removed`, which CI's `data` job runs too, on a pull request to `dev` and on a trial commit).
 A session reads its hooks as it starts, so a PR that moves a hooked script leaves a shim at the old path that calls the new command, and a later PR removes the shim once every session started before the move has been relaunched.
+A shim is `#!/usr/bin/env bash`, comment and blank lines, and the one line `exec "$(dirname "${BASH_SOURCE[0]}")/<path from its directory>" <words> "$@"`, each word plain (letters, digits and `_ . , : = @ % + / -`); under `bin/` it opens with a header comment, as every script there does.
+It has to lead to a file the merge leaves runnable, and where the settings run the old script no more, to one their hooks now run: any other change to that script is refused, but for a symlink to such a file, or `exit 0` as the one line where the settings drop the hook and gain no command.
+A hooked file that is no bash script takes no shim, so there it stays as it was or becomes such a symlink.
 Once the code checkout has followed a merge that changed a settings file's hooks, `team-merge` names the coordinator, the assistant and the open tasks' workers that keep the old ones: the coordinator relaunches on a resume brief the workers that have work left and tells Daniel to relaunch itself and the assistant.
 
 GitHub holds one more thing once `bin/lib/worker-login` names the worker login (`sops/machine-setup.md`, "What holds each base and `main`").

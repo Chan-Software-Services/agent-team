@@ -43,8 +43,8 @@
 # always on a trial commit and by hand. The data job refuses what the PR
 # adds that the public repository never takes: a secret (gitleaks, over its commits) and a real
 # email address or an image (bin/lib/data-check code, over what it adds), naming paths and kinds,
-# never a value; and, on a change bound for dev, a change that takes away a script that the
-# base's hooks run, which a session started before the merge would go on running
+# never a value; and, on a change bound for dev, a change that leaves a script that the base's
+# hooks run unfit for a session started before the merge, which would go on running it
 # (bin/lib/hook-paths removed). The zizmor job audits the workflows offline and fails on any finding, each accepted
 # one ignored on its own line with its audit and reason.
 name: CI

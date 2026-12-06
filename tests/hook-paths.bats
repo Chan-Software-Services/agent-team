@@ -57,7 +57,31 @@ removed() {
   run_bin "$1" --separate-stderr lib/hook-paths removed "$repo" "${2:-dev}" "${3:-HEAD}"
 }
 
-shim='leave a shim at that path that calls the new command'
+shim='leave a shim at that path that calls the new command: #!/usr/bin/env bash and the one line exec "$(dirname "${BASH_SOURCE[0]}")/<path to it from there>" <its words> "$@"'
+
+forward='exec "$(dirname "${BASH_SOURCE[0]}")/../team" guard fence "$@"'
+
+# Both settings that ran the old fence run <path> instead, the coordinator's with <word>:
+# run_instead <path> [<word>]
+run_instead() {
+  put coordinator.settings.json "$(jq -n --arg command "\"@TEAM_CODE@/$1\"${2:+ $2}" \
+    '{hooks: {PreToolUse: [{matcher: "Bash", hooks: [{type: "command", command: $command, onFailure: "block"}]}]}}')"
+  put settings/worker.json "$(jq -n --arg command "@TEAM_CODE@/$1" \
+    '{hooks: {PreToolUse: [{matcher: "Bash", hooks: [{type: "command", command: $command, args: ["guard", "fence"]}]}]}}')"
+}
+
+# The old fence's path holds a bash script of <line>...: left_as <line>...
+left_as() {
+  rm -f bin/hooks/lease-fence
+  printf '%s\n' '#!/usr/bin/env bash' "$@" >bin/hooks/lease-fence
+  chmod +x bin/hooks/lease-fence
+  git add bin/hooks/lease-fence
+}
+
+# What removed says of the old fence changed under <settings>, which run it no more: unshimmed <settings>
+unshimmed() {
+  echo "bin/hooks/lease-fence would change, though hooks in $1 ran it and run it no more after the merge: leave it as it was, or $shim (exit 0 as that line where they drop the hook and gain none)"
+}
 
 @test "a change that deletes a hooked script with no shim fails, naming it and the hooks that run it" {
   git rm -q bin/hooks/lease-fence
@@ -72,10 +96,106 @@ shim='leave a shim at that path that calls the new command'
 exec "$(dirname "${BASH_SOURCE[0]}")/fence" "$@"'
   chmod +x bin/hooks/lease-fence
   git add bin/hooks/lease-fence
-  put settings/worker.json '{"hooks": {}}'
+  run_instead bin/hooks/fence --coordinator
   commit
   removed -0
   assert_equal "$output$stderr" ""
+}
+
+@test "a shim that calls a path the merge does not hold fails, naming the old path" {
+  git mv bin/hooks/lease-fence bin/hooks/fence
+  put bin/hooks/lease-fence '#!/usr/bin/env bash
+exec "$(dirname "${BASH_SOURCE[0]}")/fense" "$@"'
+  chmod +x bin/hooks/lease-fence
+  git add bin/hooks/lease-fence
+  commit
+  removed -1
+  assert_equal "$output" "bin/hooks/lease-fence would exec bin/hooks/fense, which the merge does not leave runnable, though hooks in coordinator.settings.json, settings/worker.json run it: $shim"
+  left_as 'exec "$(dirname "${BASH_SOURCE[0]}")/fence" "$@"'
+  commit
+  removed -0
+}
+
+@test "a shim of the exact form whose target the merged settings run passes, comments beside its one line" {
+  run_instead bin/team --coordinator
+  left_as '# The fence moved into bin/team.' '' "$forward"
+  commit
+  removed -0
+  assert_equal "$output$stderr" ""
+}
+
+@test "where the merged settings run a hooked script no more, one changed into anything but such a shim fails" {
+  local both='coordinator.settings.json, settings/worker.json'
+  run_instead bin/team --coordinator
+  commit
+  removed -0
+  left_as "$forward" 'true'
+  commit
+  removed -1
+  assert_equal "$output" "$(unshimmed "$both")"
+  # A shim to what those settings do not run, and one whose words are shell, are none.
+  left_as 'exec "$(dirname "${BASH_SOURCE[0]}")/../other" "$@"'
+  commit
+  removed -1
+  assert_equal "$output" "$(unshimmed "$both")"
+  left_as 'exec "$(dirname "${BASH_SOURCE[0]}")/../team" $(false) "$@"'
+  commit
+  removed -1
+  assert_equal "$output" "$(unshimmed "$both")"
+}
+
+@test "a symlink at the old path to what the merged settings run passes, one to anything else fails" {
+  put bin/hooks/fence '#!/usr/bin/env bash
+exec false'
+  chmod +x bin/hooks/fence
+  put bin/other '#!/usr/bin/env bash
+exec other'
+  git add bin/hooks/fence bin/other
+  ln -sfn fence bin/hooks/lease-fence
+  git add bin/hooks/lease-fence
+  run_instead bin/hooks/fence
+  commit
+  removed -0
+  ln -sfn ../other bin/hooks/lease-fence
+  git add bin/hooks/lease-fence
+  commit
+  removed -1
+  assert_equal "$output" "$(unshimmed 'coordinator.settings.json, settings/worker.json')"
+}
+
+@test "exit 0 is the shim of a hook the merged settings drop outright, not of one they replace" {
+  put coordinator.settings.json '{"hooks": {}}'
+  put settings/worker.json "$(jq '.hooks.PreToolUse[0].hooks |= map(select(.args != []))' settings/worker.json)"
+  left_as 'exit 0'
+  commit
+  removed -0
+  run_instead bin/team --coordinator
+  commit
+  removed -1
+  assert_equal "$output" "$(unshimmed coordinator.settings.json)"
+}
+
+@test "a hooked file that is no bash script takes no shim: it stays as it was, or becomes a symlink" {
+  put toolkits/rust/hooks/hooks.json '{"hooks": {}}'
+  commit
+  removed -0
+  put toolkits/rust/hooks/post-edit.mjs '#!/usr/bin/env bash
+exit 0'
+  commit
+  removed -1
+  assert_contains "$output" "toolkits/rust/hooks/post-edit.mjs would change, though hooks in toolkits/rust/hooks/hooks.json ran it"
+}
+
+@test "shim says what a file is as a shim, and nothing of any other" {
+  left_as '# why it is here' "$forward"
+  run_bin -0 lib/hook-paths shim bin/hooks/lease-fence
+  assert_equal "$output" "exec ../team"
+  left_as 'exit 0'
+  run_bin -0 lib/hook-paths shim bin/hooks/lease-fence
+  assert_equal "$output" "exit"
+  run_bin -1 lib/hook-paths shim bin/team
+  assert_equal "$output" ""
+  run_bin -3 lib/hook-paths shim bin/nowhere
 }
 
 @test "a symlink at the old path to a script that runs passes, and one that leads nowhere fails" {
@@ -168,6 +288,15 @@ exec false'
   assert_contains "$stderr" " is not JSON"
 }
 
+@test "settings of the merge that are not JSON cannot be told where they judge what took a hooked script's place" {
+  put settings/worker.json '{"hooks": '
+  left_as 'exit 0'
+  commit
+  removed -3
+  assert_contains "$stderr" "hook-paths: settings/worker.json at "
+  assert_equal "$output" ""
+}
+
 @test "changed names the settings files whose hooks differ, one added or removed among them" {
   put coordinator.settings.json '{"hooks": {}, "model": "x"}'
   jq '.env = {A: "b"}' settings/worker.json >w && mv w settings/worker.json
@@ -186,6 +315,7 @@ exec false'
   run_bin -2 lib/hook-paths
   run_bin -2 lib/hook-paths removed "$repo" dev
   run_bin -2 lib/hook-paths gone "$repo" dev HEAD
+  run_bin -2 lib/hook-paths shim
 }
 
 # A settings file the check does not read would let a merge take its hooks' files unsaid.
