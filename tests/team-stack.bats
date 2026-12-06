@@ -493,12 +493,39 @@ compose port web 80"
   assert_equal "$(docker_calls)" ""
 }
 
+# The worktree's git directory comes from the repository's record, never from its .git file: a
+# worktree whose .git file names another repository, whose hooks and fsmonitor touch a marker, is
+# its project's, its seed's commit is its own HEAD, and down (as team-close runs it) removes its
+# stack, with the marker never touched.
+@test "a worktree whose .git file names another git directory is resolved through the record's git directory by up, its seed and down" {
+  open_task T22
+  local head
+  head=$(git -C "${STACK_WORKTREE:?}" rev-parse HEAD)
+  redirect_worktree_git "$STACK_WORKTREE"
+  git -C "${STACK_WORKTREE:?}" status >/dev/null 2>&1 || true
+  [[ -e $BATS_TEST_TMPDIR/marker ]]
+  rm "$BATS_TEST_TMPDIR/marker"
+  run_bin -0 --separate-stderr team-stack up --worktree "$STACK_WORKTREE"
+  assert_equal "$(stack_labels | jq -r .task)" T22
+  assert_equal "$(record '.seed | [.state, .commit]')" "[\"done\",\"$head\"]"
+  run_bin -0 --separate-stderr team-stack down --worktree "$STACK_WORKTREE"
+  assert_equal "$output" "team-stack: $PROJECT is removed, its logs in $STACK_WORKTREE/.scratch/task/stack-logs"
+  [[ ! -e $BATS_TEST_TMPDIR/marker ]]
+}
+
+# A repository no project registers records no worktree the scripts trust, so its worktrees are
+# not git worktrees here; a worktree of the code checkout, which the record trusts though no
+# project registers it, is no project's.
 @test "a worktree of no registered project, or of a project without a stack block, is refused" {
   local other
   other=$(make_repo other)
   git -C "${other:?}" worktree add -q -b work "$HOME/worktrees/other-1"
   run_bin -1 --separate-stderr team-stack down --worktree "$HOME/worktrees/other-1"
-  assert_equal "$stderr" "team-stack: $HOME/worktrees/other-1 is a worktree of $other, which is no project's primary checkout in projects.toml"
+  assert_equal "$stderr" "team-stack: $HOME/worktrees/other-1 is not a git worktree"
+  code_checkout "$(make_repo loose)"
+  git -C "${CODE_CHECKOUT:?}" worktree add -q -b work "$HOME/worktrees/loose-1"
+  run_bin -1 --separate-stderr team-stack down --worktree "$HOME/worktrees/loose-1"
+  assert_equal "$stderr" "team-stack: $HOME/worktrees/loose-1 is a worktree of $(realpath "$CODE_CHECKOUT"), which is no project's primary checkout in projects.toml"
   sed -i '/^\[shop.stack\]$/,$d' "$TEAM_HOME/projects.toml"
   run_bin -1 --separate-stderr team-stack down --worktree "$STACK_WORKTREE"
   assert_equal "$stderr" "team-stack: shop has no stack block in projects.toml, so team-stack manages no stacks of it"

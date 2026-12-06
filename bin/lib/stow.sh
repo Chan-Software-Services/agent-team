@@ -60,7 +60,7 @@ stow_say() {
 stow_branches() {
   STOW_QUIET=${1:-0}
   local entry task list note project branch wt ticket label repo mine rc remote origin_head head
-  local uncommitted left problem
+  local uncommitted left problem run
   STOW_WORKTREES=() STOW_NOTES=() STOW_PROBLEMS=() STOW_PUSHES=()
   for entry in "${STOW_OPEN[@]}"; do
     task=$(jq -r .task <<<"$entry")
@@ -71,15 +71,20 @@ stow_branches() {
         continue
       fi
       label="$task $project"
-      repo=$wt
-      git -C "$wt" rev-parse --git-dir >/dev/null 2>&1 || repo=$(team_project "$project" path)
-      mine=$(git -C "$repo" rev-parse -q --verify "refs/heads/$branch^{commit}") || mine=''
+      # The worktree's git runs with its git directory taken from the repository's record (wt_run);
+      # with the worktree gone, the project's checkout stands in.
+      repo=$wt run=(wt_run "$wt")
+      if [[ ! -d $wt ]] || ! worktree_git_dir "$wt"; then
+        repo=$(team_project "$project" path)
+        run=()
+      fi
+      mine=$("${run[@]}" git -C "$repo" rev-parse -q --verify "refs/heads/$branch^{commit}") || mine=''
       rc=0
-      remote=$(origin_git -C "$repo" ls-remote origin "refs/heads/$branch") || rc=$?
+      remote=$("${run[@]}" origin_git -C "$repo" ls-remote origin "refs/heads/$branch") || rc=$?
       ((rc == 0)) || die "$label: cannot read $branch on origin: $(origin_reason "$rc"); nothing was stowed"
       origin_head=${remote%%[[:space:]]*}
-      if [[ -n $origin_head ]] && ! git -C "$repo" cat-file -e "$origin_head^{commit}" 2>/dev/null; then
-        origin_git -C "$repo" fetch -q --no-write-fetch-head origin "+refs/heads/$branch:refs/remotes/origin/$branch" || rc=$?
+      if [[ -n $origin_head ]] && ! "${run[@]}" git -C "$repo" cat-file -e "$origin_head^{commit}" 2>/dev/null; then
+        "${run[@]}" origin_git -C "$repo" fetch -q --no-write-fetch-head origin "+refs/heads/$branch:refs/remotes/origin/$branch" || rc=$?
         ((rc == 0)) || die "$label: cannot fetch $branch from origin: $(origin_reason "$rc"); nothing was stowed"
       fi
       head=$origin_head problem=''
@@ -89,13 +94,13 @@ stow_branches() {
         stow_say "branches: $label: $branch is not here; origin has it at ${origin_head:0:7}"
       elif [[ $mine == "$origin_head" ]]; then
         stow_say "branches: $label: $branch is on origin at ${mine:0:7}"
-      elif [[ -z $origin_head ]] || git -C "$repo" merge-base --is-ancestor "$origin_head" "$mine"; then
+      elif [[ -z $origin_head ]] || "${run[@]}" git -C "$repo" merge-base --is-ancestor "$origin_head" "$mine"; then
         head=$mine
         STOW_PUSHES+=("$label"$'\t'"$repo"$'\t'"$branch"$'\t'"$mine")
-      elif git -C "$repo" merge-base --is-ancestor "$mine" "$origin_head"; then
+      elif "${run[@]}" git -C "$repo" merge-base --is-ancestor "$mine" "$origin_head"; then
         stow_say "branches: $label: origin's $branch is ahead of this machine's, at ${origin_head:0:7}"
       else
-        problem="$branch ($project) has diverged from origin: $(git -C "$repo" rev-list --count "$origin_head..$mine") commits here and $(git -C "$repo" rev-list --count "$mine..$origin_head") there"
+        problem="$branch ($project) has diverged from origin: $("${run[@]}" git -C "$repo" rev-list --count "$origin_head..$mine") commits here and $("${run[@]}" git -C "$repo" rev-list --count "$mine..$origin_head") there"
       fi
       if [[ -n $problem ]]; then
         STOW_PROBLEMS+=("$task: $problem")
@@ -135,19 +140,22 @@ stow_kept_in_wip() {
 # Whether the ref <wip> on the team home's origin holds the worktree <wt> as it is now, by the
 # checkpoint's snapshot rule: its HEAD, with nothing uncommitted (but the files left out as
 # secrets), REPLY head; or a snapshot of <task> whose parent is its HEAD and whose tree is its
-# tree, REPLY snapshot; REPLY the ref's commit either way: stow_wip_holds <task> <wip> <wt>
+# tree, REPLY snapshot; REPLY the ref's commit either way. Its git in the worktree takes the git
+# directory from the repository's record (wt_git), and a worktree no record names holds nothing:
+# stow_wip_holds <task> <wip> <wt>
 stow_wip_holds() {
   local task=$1 wip=$2 wt=$3 url borrow remote ref head tree
   REPLY=''
+  worktree_git_dir "$wt" || return 1
   url=$(wip_origin) && borrow=$(team_mktemp -d)/borrow.git && borrow_objects "$borrow" "$wt" || return 1
   remote=$(origin_git --git-dir="$borrow" ls-remote "$url" "refs/heads/$wip") || return 1
   ref=${remote%%[[:space:]]*}
-  [[ -n $ref ]] && git -C "$wt" cat-file -e "$ref^{commit}" 2>/dev/null || return 1
-  head=$(git -C "$wt" rev-parse HEAD) && tree=$(worktree_tree "$wt") || return 1
-  if [[ $ref == "$head" && $tree == "$(git -C "$wt" rev-parse "$head^{tree}")" ]]; then
+  [[ -n $ref ]] && wt_git "$wt" cat-file -e "$ref^{commit}" 2>/dev/null || return 1
+  head=$(wt_git "$wt" rev-parse HEAD) && tree=$(worktree_tree "$wt") || return 1
+  if [[ $ref == "$head" && $tree == "$(wt_git "$wt" rev-parse "$head^{tree}")" ]]; then
     REPLY='head'
-  elif is_snapshot "$wt" "$ref" "$task" && [[ $(git -C "$wt" rev-parse "$ref^1") == "$head" ]] &&
-    [[ $(git -C "$wt" rev-parse "$ref^{tree}") == "$tree" ]]; then
+  elif wt_run "$wt" is_snapshot "$wt" "$ref" "$task" && [[ $(wt_git "$wt" rev-parse "$ref^1") == "$head" ]] &&
+    [[ $(wt_git "$wt" rev-parse "$ref^{tree}") == "$tree" ]]; then
     REPLY=snapshot
   else
     return 1
@@ -165,8 +173,8 @@ stow_wip_holds() {
 stow_ticket() {
   local task=$1 project=$2 branch=$3 wt=$4 ticket=$5 label="$1 $2--$5" wip="wip/$2/$1--$5" mine kind ref
   local left problem
-  if [[ -d $wt && $(git -C "$wt" symbolic-ref -q HEAD 2>/dev/null) == "refs/heads/$branch" ]] &&
-    mine=$(git -C "$wt" rev-parse -q --verify "refs/heads/$branch^{commit}") && stow_wip_holds "$task" "$wip" "$wt"; then
+  if [[ -d $wt ]] && worktree_git_dir "$wt" && [[ $(wt_git "$wt" symbolic-ref -q HEAD 2>/dev/null) == "refs/heads/$branch" ]] &&
+    mine=$(wt_git "$wt" rev-parse -q --verify "refs/heads/$branch^{commit}") && stow_wip_holds "$task" "$wip" "$wt"; then
     kind=${REPLY%% *} ref=${REPLY#* }
   else
     problem="$branch ($project, ticket $ticket) is not kept: $wip on the team home's origin does not hold the head and uncommitted changes of $wt on $branch, and a ticket branch is kept only by the checkpoint"
@@ -188,15 +196,17 @@ stow_ticket() {
     '. + [{project: $p, branch: $b, head: $h} + (if $u then {uncommitted: true} else {} end) + {ticket: $t}]' <<<"$list")
 }
 
-# Push each of STOW_PUSHES, saying each; one that fails refuses its task (STOW_REFUSED), and the
+# Push each of STOW_PUSHES, saying each, from a linked worktree with its git directory taken from
+# the repository's record (wt_run); one that fails refuses its task (STOW_REFUSED), and the
 # others are still pushed.
 stow_push() {
-  local push label repo branch mine rc
+  local push label repo branch mine rc run
   for push in "${STOW_PUSHES[@]}"; do
     IFS=$'\t' read -r label repo branch mine <<<"$push"
     [[ -z ${STOW_REFUSED[${label%% *}]:-} ]] || continue
-    rc=0
-    origin_git -C "$repo" push -q origin "refs/heads/$branch:refs/heads/$branch" || rc=$?
+    rc=0 run=()
+    ! worktree_git_dir "$repo" || run=(wt_run "$repo")
+    "${run[@]}" origin_git -C "$repo" push -q origin "refs/heads/$branch:refs/heads/$branch" || rc=$?
     if ((rc)); then
       STOW_REFUSED[${label%% *}]="cannot push $branch: $(origin_reason "$rc")"
       continue

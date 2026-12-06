@@ -197,6 +197,32 @@ SH
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
 }
 
+@test "a leased slot whose .git file names another git directory is refused as not clean, and stays leased, not handed back" {
+  local slot=${slots[0]} gitdir
+  gitdir=$(sed -n 's/^gitdir: //p' "$slot/.git")
+  redirect_worktree_git "$slot"
+  git -C "${slot:?}" status >/dev/null
+  [[ -e $BATS_TEST_TMPDIR/marker ]]
+  rm "$BATS_TEST_TMPDIR/marker"
+  # The lease's pre-warm leaves the slot so, after the pool read it.
+  cp "$slot/.git" "$BATS_TEST_TMPDIR/redirected-git"
+  printf 'gitdir: %s\n' "$gitdir" >"$slot/.git"
+  echo 'cp "$BATS_TEST_TMPDIR/redirected-git" .git' >"$BATS_TEST_TMPDIR/prewarm"
+
+  run_bin -1 --separate-stderr team-open proj feature feat moved "Moved"
+  local why="$slot/.git names $BATS_TEST_TMPDIR/redirect/.git, not its git directory $gitdir; restore it by hand"
+  why+=" once you know why it changed: move it aside and write the one line \"gitdir: $gitdir\" to $slot/.git"
+  local kept="it is not handed back to $primary/scripts/th-return.sh, so it stays leased to T1, for Daniel to look at"
+  assert_contains "$stderr" "team-open: the leased slot $slot is not clean: $why; $kept"
+  [[ ! -e $BATS_TEST_TMPDIR/marker ]]
+  assert_equal "$(stub_calls th-return.sh)" ""
+  assert_equal "$(pool_leases)" "$slot T1"
+  run git -C "${primary:?}" branch --list 'feat/T1-moved'
+  assert_equal "$output" ""
+  [[ ! -e $TEAM_HOME/tasks/T1 ]]
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
+}
+
 @test "a re-run takes the slot an earlier run left leased to the task, and never leases another" {
   echo changed >>"${slots[0]}/README.md"
   run_bin -1 team-open proj feature feat dirty "Dirty"

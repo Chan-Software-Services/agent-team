@@ -1172,6 +1172,56 @@ make_repo() {
   echo "$clone"
 }
 
+# task_worktree <task> <base>: the task's worktree (its opened event's, in $TEAM_HOME/ledger.jsonl)
+# as a linked worktree of its project's checkout, $HOME/<the project's path in projects.toml>, on
+# the task's branch from <base>. The project's first call makes the checkout, with a bare origin at
+# $BATS_TEST_TMPDIR/origin/<project>.git and <base> holding one commit (base.txt) pushed, and
+# detaches it, so the worktree can check <base> out. Sets wt to the worktree.
+task_worktree() {
+  local opened project branch primary origin
+  opened=$(jq -c --arg t "$1" 'select(.task == $t and .event == "opened")' "$TEAM_HOME/ledger.jsonl")
+  project=$(jq -r .project <<<"$opened") branch=$(jq -r .branch <<<"$opened") wt=$(jq -r .worktree <<<"$opened")
+  primary=$HOME/$(awk -v s="[$project]" '$0 == s { on = 1; next } /^\[/ { on = 0 }
+    on && $1 == "path" { gsub(/"/, "", $3); print $3 }' "$TEAM_HOME/projects.toml")
+  origin=$BATS_TEST_TMPDIR/origin/$project.git
+  if [[ ! -d $origin ]]; then
+    mkdir -p "${origin%/*}"
+    git init -q --bare -b "$2" "$origin"
+    git init -q -b "$2" "$primary"
+    git -C "${primary:?}" remote add origin "$origin"
+    echo start >"$primary/base.txt"
+    git -C "${primary:?}" add base.txt
+    git -C "${primary:?}" commit -q -m "chore: start"
+    git -C "${primary:?}" push -q -u origin "$2"
+    git -C "${primary:?}" checkout -q --detach
+  fi
+  git -C "${primary:?}" worktree add -q -b "$branch" "$wt" "$2"
+}
+
+# redirect_worktree_git <worktree>: rewrite the linked <worktree>'s .git file to name the git
+# directory of a second repository, $BATS_TEST_TMPDIR/redirect (made on the first call), whose
+# config runs a script that touches $BATS_TEST_TMPDIR/marker as its core.fsmonitor and as its
+# post-checkout, pre-commit and reference-transaction hooks (core.hooksPath). A git call that
+# reads the worktree's .git file runs that repository's config and makes the marker; one that
+# takes the worktree's git directory from the repository's record does not. A marker test proves
+# the fixture live first: one plain `git -C <worktree> status` makes the marker, the test removes
+# it, runs the script, and asserts the marker absent.
+redirect_worktree_git() {
+  local repo=$BATS_TEST_TMPDIR/redirect hook
+  if [[ ! -d $repo ]]; then
+    git init -q "$repo"
+    mkdir -p "$repo/.git/marker-hooks"
+    printf '#!/bin/sh\ntouch "%s"\n' "$BATS_TEST_TMPDIR/marker" >"$repo/.git/touch-marker"
+    chmod +x "$repo/.git/touch-marker"
+    for hook in post-checkout pre-commit reference-transaction; do
+      ln -s ../touch-marker "$repo/.git/marker-hooks/$hook"
+    done
+    git -C "${repo:?}" config core.fsmonitor "$repo/.git/touch-marker"
+    git -C "${repo:?}" config core.hooksPath "$repo/.git/marker-hooks"
+  fi
+  printf 'gitdir: %s\n' "$repo/.git" >"$1/.git"
+}
+
 # other_spelling <path>: another spelling of the existing <path>, its last part upper-cased, which
 # names the same directory: by itself on a case-insensitive filesystem (APFS, as on a Mac), where
 # realpath keeps the case it is given, else through a symlink so named.

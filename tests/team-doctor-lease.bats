@@ -214,6 +214,32 @@ FAIL salvage T1 site--02: ~/site-wt/2 has 1 commit on no origin branch; fix: git
   assert_equal "$(worktree_salvage)" "PASS salvage: no task worktree here holds work that neither origin nor a salvage branch keeps"
 }
 
+@test "on a fenced machine, a worktree whose .git file names another git directory gets its salvage line from the repository's record" {
+  only_checks 230-salvage.sh
+  tools_at arch
+  # T1's worktree with a commit on no origin branch, its .git file then naming another git directory.
+  local task_wt=$HOME/site-wt/1 team_origin
+  git -C "${SITE:?}" worktree add -q -b feat/T1-x "$task_wt" origin/main
+  jq -cn --arg wt "$task_wt" '{ts: "2026-10-23T09:00:00Z", task: "T1", event: "opened", project: "site",
+    path: "small", type: "feat", title: "x", branch: "feat/T1-x", base: "main", base_sha: "0000000", worktree: $wt}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+  git -C "${task_wt:?}" commit -q --allow-empty -m "feat: the task's"
+  redirect_worktree_git "$task_wt"
+  git -C "${task_wt:?}" status >/dev/null
+  [[ -e $BATS_TEST_TMPDIR/marker ]]
+  rm "$BATS_TEST_TMPDIR/marker"
+
+  make_machine laptop
+  steal_lease laptop home-pc
+  "$REPO_ROOT/bin/team-timers" disable >/dev/null
+  echo '{"since": "2026-10-22T14:00:00Z", "holder": "laptop", "epoch": 2}' >"$HOME/.local/state/agent-team/fenced"
+  run_bin -1 team-doctor
+  team_origin=$(git -C "${TEAM_HOME:?}" remote get-url origin)
+  assert_equal "$(worktree_salvage)" \
+    "FAIL salvage T1 site: ~/site-wt/1 has 1 commit on no origin branch; fix: git -C ~/site-wt/1 push $team_origin HEAD:refs/heads/salvage/site/T1-home-pc"
+  [[ ! -e $BATS_TEST_TMPDIR/marker ]]
+}
+
 @test "on a fenced machine, the team home's records origin lacks get a salvage records line, whose fix keeps them on a salvage branch" {
   only_checks 230-salvage.sh
   tools_at arch

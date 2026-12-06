@@ -163,6 +163,22 @@ team_lines() {
   assert_equal "$(jq -r '.environment[]' "$TEAM_HOME/tasks/T0/automode-planner.json")" "$(echo 'a built-in line'; team_lines)"
 }
 
+@test "every git call the planner load check makes in its worktree, the autoMode check's project lookup among them, takes its git directory from the repository's record" {
+  inventory --- tdd
+  local real
+  real=$(command -v git)
+  mkdir "$BATS_TEST_TMPDIR/git-log"
+  printf '#!/bin/sh\nprintf "%%s|%%s\\n" "${GIT_DIR-}" "$*" >>"%s"\nexec "%s" "$@"\n' \
+    "$BATS_TEST_TMPDIR/git-log/calls" "$real" >"$BATS_TEST_TMPDIR/git-log/git"
+  chmod +x "$BATS_TEST_TMPDIR/git-log/git"
+  PATH=$BATS_TEST_TMPDIR/git-log:$PATH run_bin -0 team-load-check
+  assert_equal "${lines[-1]}" PASS
+  # team-worker's launch reads, at the least, and the autoMode check's settings of the code project.
+  grep -F -- "-C $wt " "$BATS_TEST_TMPDIR/git-log/calls" | grep -qF ' fetch '
+  [[ -f $TEAM_HOME/tasks/T0/settings.planner.code.json ]]
+  assert_equal "$(grep -F -- "-C $wt " "$BATS_TEST_TMPDIR/git-log/calls" | grep -vF "$code/.git/worktrees/1|-C $wt " || true)" ""
+}
+
 @test "an effective autoMode that lacks a team line, or no config at all, fails the check" {
   inventory --- tdd
   # The worker settings' first team line, which names no registry fact, is the one the config holds.
@@ -546,9 +562,16 @@ isolation_pass() {
 @test "a code checkout that is no registered project's fails the planner's isolation check, naming why" {
   inventory --- tdd
   { project site; printf '%s\n' '[site.pool]' 'provider = "git"' 'slots = []'; } >"$TEAM_HOME/projects.toml"
+  # The load check and team-worker run from the code checkout itself, as on the machine: team-worker
+  # takes a worktree's git directory only from a registered project's record or its own checkout's.
+  code_checkout "$code"
+  local ignored
+  ignored=$(git -C "${code:?}" status --porcelain --ignored)
   run_bin -1 team-load-check
   assert_contains "$output" "FAIL planner: $code is no registered project's primary checkout, so neither its project instructions nor its memory directory can be shown to be the project's"
-  left_nothing
+  [[ ! -e $wt ]]
+  assert_equal "$(git -C "${code:?}" worktree list --porcelain | sed -n 's/^worktree //p')" "$code"
+  assert_equal "$(git -C "${code:?}" status --porcelain --ignored)" "$ignored"
 }
 
 # The lease rehearsal. proj's primary checkout has two treehouse slots, free, whose fake lease

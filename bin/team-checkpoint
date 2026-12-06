@@ -29,21 +29,24 @@
 # team-handoff, by hand), every worktree is taken, however long they take.
 #   1. A worktree that is missing, on another branch than its recorded one (a ticket worktree's
 #      ticket branch), or locked by a running git command (index.lock) is skipped with a line
-#      saying why.
+#      saying why; one that no registered project's repository (nor the code checkout's) records
+#      as a linked worktree, as when its project is gone from the registry, counts as missing,
+#      with no git run in it.
 #   2. Its task directory is mirrored into tasks/T<n>/scratch/ (the project the task was opened
 #      in) or tasks/T<n>/scratch-<project>/ (one added later), a ticket worktree's into its task
 #      worktree's with --NN after it (scratch--03), as team-close does; a missing or
 #      empty one is a line saying so and archives nothing. It is mirrored less what
 #      archive_left_out (bin/lib/team.sh) leaves out, each named on a line; a mirror that fails
 #      is that worktree's failure, with rsync's reason, and so is a failed registry lookup of its
-#      project (one the registry no longer has), which skips its archive alone.
+#      project, which skips its archive alone.
 #   3. Its work is kept on the team home's origin, never the project's (which may be public), as
 #      refs/heads/wip/<project>/T<n> (a ticket worktree's wip/<project>/T<n>--NN, so a task's
 #      worktrees never overwrite each other's), pushed from the worktree to that origin's URL in place of
 #      what is there (the one forced push, a script's, never on a task branch, and no PR's head;
 #      a project's first push sends its history there once): its uncommitted changes (tracked or
 #      untracked; ignored files excluded) as a snapshot commit, built from a temporary index with
-#      the worktree's HEAD as parent; untracked files that may hold a secret (a name starting
+#      the worktree's HEAD as parent; every git call in the worktree takes its git directory from
+#      the repository's record (wt_git, bin/lib/team.sh), never from its .git file; untracked files that may hold a secret (a name starting
 #      with .env or ending with .pem or .key, or the end of a target in machine/secrets.json) are
 #      left out, each named on a line; with none, the branch head itself, so a branch never
 #      pushed is kept too and an older snapshot is gone.
@@ -177,18 +180,20 @@ warn() {
   echo "team-checkpoint: warning: $1: $2" >&2
 }
 
-# Why the worktree <wt> of <branch> is skipped, or nothing when it is checkpointed.
+# Why the worktree <wt> of <branch> is skipped into why, empty when it is checkpointed. Run in the
+# top-level shell, so the worktree's git directory found here (worktree_git_dir) is kept for the
+# snapshot's git: skip_reason <wt> <branch>
 skip_reason() {
-  local wt=$1 branch=$2 top current
-  if [[ ! -d $wt ]] || ! top=$(git -C "$wt" rev-parse --show-toplevel 2>/dev/null) ||
-    ! same_path "$top" "$wt"; then
-    echo "$wt is missing"
-  elif ! current=$(git -C "$wt" symbolic-ref -q --short HEAD); then
-    echo "$wt is on a detached HEAD, not $branch"
+  local wt=$1 branch=$2 current
+  why=''
+  if [[ ! -d $wt ]] || ! worktree_git_dir "$wt" || ! same_path "$WORKTREE_ROOT" "$wt"; then
+    why="$wt is missing"
+  elif ! current=$(wt_git "$wt" symbolic-ref -q --short HEAD); then
+    why="$wt is on a detached HEAD, not $branch"
   elif [[ $current != "$branch" ]]; then
-    echo "$wt is on $current, not $branch"
-  elif [[ -e $(git -C "$wt" rev-parse --path-format=absolute --git-path index.lock) ]]; then
-    echo "a git command is running in $wt (index.lock)"
+    why="$wt is on $current, not $branch"
+  elif [[ -e $(wt_git "$wt" rev-parse --path-format=absolute --git-path index.lock) ]]; then
+    why="a git command is running in $wt (index.lock)"
   fi
 }
 
@@ -231,7 +236,7 @@ snapshot() {
     return
   fi
   [[ -z $left ]] || say "$label: left out of $wip, as files that may hold a secret: $left"
-  { head=$(git -C "$wt" rev-parse HEAD) && head_tree=$(git -C "$wt" rev-parse "$head^{tree}"); } 2>"$err" || rc=$?
+  { head=$(wt_git "$wt" rev-parse HEAD) && head_tree=$(wt_git "$wt" rev-parse "$head^{tree}"); } 2>"$err" || rc=$?
   if ((rc)); then
     fail "$label: cannot read the head of $wt: $(reason_in "$err" "$rc")"
     return
@@ -254,12 +259,12 @@ snapshot() {
       return
     fi
   else
-    if [[ -n $old ]] && git -C "$wt" cat-file -e "$old^{commit}" 2>/dev/null && is_snapshot "$wt" "$old" "$task" &&
-      [[ $(git -C "$wt" rev-parse "$old^{tree}") == "$tree" && $(git -C "$wt" rev-parse "$old^1") == "$head" ]]; then
+    if [[ -n $old ]] && wt_git "$wt" cat-file -e "$old^{commit}" 2>/dev/null && wt_run "$wt" is_snapshot "$wt" "$old" "$task" &&
+      [[ $(wt_git "$wt" rev-parse "$old^{tree}") == "$tree" && $(wt_git "$wt" rev-parse "$old^1") == "$head" ]]; then
       say "$label: $wip is up to date (${old:0:7})"
       return
     fi
-    commit=$(git -C "$wt" commit-tree "$tree" -p "$head" \
+    commit=$(wt_git "$wt" commit-tree "$tree" -p "$head" \
       -m "$(snapshot_message "$task" "$machine" "$(date -u -d "@$start" +%FT%TZ)")" 2>"$err") || rc=$?
     if ((rc)); then
       fail "$label: cannot write the snapshot commit of $wip: $(reason_in "$err" "$rc")"
@@ -317,7 +322,7 @@ for wt_json in "${worktrees[@]}"; do
     skipped+=("$label")
     continue
   fi
-  why=$(skip_reason "$wt" "$branch")
+  skip_reason "$wt" "$branch"
   if [[ -n $why ]]; then
     say "$label: skipped: $why"
     continue
