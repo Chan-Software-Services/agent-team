@@ -3,7 +3,7 @@
 mod common;
 
 use serde_json::{Value, json};
-use team_core::reports::intake::{self, Caller, Handling, Stamp, attributed, caller, event_line};
+use team_core::reports::intake::{self, Caller, Handling, Stamp, caller, event_line};
 use team_harness::listing::SessionListing;
 use team_model::ids::TaskId;
 use team_model::report::{Outcome, Report};
@@ -82,7 +82,7 @@ fn problems(handling: Handling) -> Vec<String> {
             assert!(verdict.events.is_empty());
             verdict.problems
         }
-        Handling::Append { events, .. } => panic!("appended {events:?}"),
+        Handling::Append(events) => panic!("appended {events:?}"),
         Handling::Review(review) => panic!("held for review {review:?}"),
     }
 }
@@ -138,18 +138,16 @@ fn a_live_launch_is_preferred_to_an_ended_one_of_the_same_claude_process() {
 }
 
 #[test]
-fn a_report_from_its_launch_appends_its_events_by_its_id() {
+fn a_report_from_its_launch_appends_its_events() {
     let launch = builder();
     let handling = handle(
         &report(json!({})),
         &from(&launch),
         std::slice::from_ref(&launch),
     );
-    let Handling::Append { task, id, events } = handling else {
+    let Handling::Append(events) = handling else {
         panic!("{handling:?}");
     };
-    assert_eq!(task.as_str(), "T7");
-    assert_eq!(id, ID);
     assert_eq!(
         events,
         [json!({"task": "T7", "event": "failed", "reason": "the base is gone"})]
@@ -197,7 +195,7 @@ fn a_report_claiming_another_session_id_is_refused() {
             "the report names session id {claimed}, and its sender's is 5eb003da"
         )]
     );
-    let Handling::Append { .. } = handle(&report(json!({"session_id": null})), &from(&launch), &[])
+    let Handling::Append(_) = handle(&report(json!({"session_id": null})), &from(&launch), &[])
     else {
         panic!("a report naming no session id is taken as its sender's");
     };
@@ -250,14 +248,6 @@ fn a_kinds_own_refusals_are_the_verdicts_problems() {
         )),
         ["the failed report's why is empty"]
     );
-}
-
-#[test]
-fn a_report_is_kept_as_its_callers_whatever_names_it_left_out() {
-    let launch = builder();
-    let kept = attributed(&report(json!({"session_id": null})), &from(&launch));
-    assert_eq!(kept.session, "T7-builder-03");
-    assert_eq!(kept.session_id.as_deref(), Some(FULL_ID));
 }
 
 #[test]

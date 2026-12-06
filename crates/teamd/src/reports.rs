@@ -75,7 +75,7 @@ async fn judged(
     let task = &from.launch.task;
     let events = match judge(shared, report, from, known).await? {
         Handling::Refused(verdict) => return Ok(verdict),
-        Handling::Append { events, .. } => events,
+        Handling::Append(events) => events,
         Handling::Review(held) => {
             let Review {
                 task,

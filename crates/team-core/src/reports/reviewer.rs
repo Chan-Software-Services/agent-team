@@ -47,7 +47,6 @@ pub struct Facts {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reviewed {
     pub events: Vec<Value>,
-    pub review: Value,
 }
 
 #[must_use]
@@ -149,7 +148,6 @@ pub fn verdict(
     ];
     Ok(Reviewed {
         events: vec![event_value(task, "done", done)],
-        review: event_value(task, "review", fields),
     })
 }
 

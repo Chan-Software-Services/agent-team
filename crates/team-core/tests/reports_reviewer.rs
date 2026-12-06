@@ -6,8 +6,10 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 use team_core::reports::intake::{self, Caller, Handling, Review};
-use team_core::reports::reviewer::{Facts, sends_back, verdict};
+use team_core::reports::recorded::fold;
+use team_core::reports::reviewer::{Facts, Reviewed, sends_back, verdict};
 use team_core::reports::{Sender, Unlogged, events};
+use team_model::contract::{REPORT_ID_FIELD, REPORT_KIND_FIELD, REPORT_SESSION_FIELD};
 use team_model::ids::TaskId;
 use team_model::report::{Body, ReviewVerdict};
 use team_model::session::{SessionLife, TaskSession};
@@ -104,6 +106,21 @@ fn gate(pairs: Value) -> Result<Vec<Value>, Vec<String>> {
     })
 }
 
+fn pending(reviewed: &Reviewed) -> Value {
+    let mut reports = BTreeMap::new();
+    for event in &reviewed.events {
+        let mut line = event.clone();
+        line[REPORT_ID_FIELD.0] = json!("r1");
+        line[REPORT_KIND_FIELD.0] = json!("verdict");
+        line[REPORT_SESSION_FIELD.0] = json!("T7-reviewer");
+        line["ts"] = json!("2026-01-01T00:00:00Z");
+        fold(&mut reports, &line);
+    }
+    let mut pending = reports["r1"].verdict().pending;
+    assert_eq!(pending.len(), 1);
+    pending.remove(0)
+}
+
 #[test]
 fn a_pass_logs_the_reviewers_done_and_leaves_its_review_pending_on_the_brief_head() {
     let reviewed = verdict(&reviewer(), &facts(), &report(clean("pass", "abc1234"))).unwrap();
@@ -120,14 +137,14 @@ fn a_pass_logs_the_reviewers_done_and_leaves_its_review_pending_on_the_brief_hea
         })]
     );
     assert_eq!(
-        reviewed.review,
+        pending(&reviewed),
         json!({
             "task": "T7", "event": "review", "verdict": "pass", "head": HEAD,
             "findings": {"blocking": 0, "correctness": 0, "security": 0, "real-data": 0, "note-change": 0, "note-before": 0},
             "guarded": []
         })
     );
-    assert!(!sends_back(&[reviewed.review]));
+    assert!(!sends_back(&[pending(&reviewed)]));
 }
 
 #[test]
@@ -140,7 +157,7 @@ fn findings_carry_their_lists_memory_and_guarded_areas_and_send_back() {
     });
     let reviewed = verdict(&reviewer(), &facts(), &report(fields)).unwrap();
     assert_eq!(
-        reviewed.review,
+        pending(&reviewed),
         json!({
             "task": "T7", "event": "review", "verdict": "findings", "head": HEAD,
             "findings": {"blocking": 1, "correctness": 0, "security": 0, "real-data": 0, "note-change": 2, "note-before": 1},
@@ -148,8 +165,8 @@ fn findings_carry_their_lists_memory_and_guarded_areas_and_send_back() {
             "memory": ".scratch/task/memories.md"
         })
     );
-    assert!(reviewed.review.get("sent_back").is_none());
-    let mut carried = reviewed.review.clone();
+    assert!(pending(&reviewed).get("sent_back").is_none());
+    let mut carried = pending(&reviewed);
     if let Some(fields) = carried.as_object_mut() {
         fields.remove("task");
         fields.remove("event");
@@ -157,7 +174,7 @@ fn findings_carry_their_lists_memory_and_guarded_areas_and_send_back() {
     assert_eq!(reviewed.events.len(), 1);
     assert_eq!(reviewed.events[0]["review"], carried);
     assert_eq!(reviewed.events[0]["target"], ".scratch/task/findings.md");
-    assert!(sends_back(&[reviewed.review]));
+    assert!(sends_back(&[pending(&reviewed)]));
 }
 
 #[test]
@@ -170,7 +187,7 @@ fn the_done_carries_the_target_as_sent_and_the_review_less_its_task_and_event() 
         reviewed.events[0]["review"]["memory"],
         ".scratch/task/memories.md"
     );
-    assert_eq!(reviewed.review["memory"], ".scratch/task/memories.md");
+    assert_eq!(pending(&reviewed)["memory"], ".scratch/task/memories.md");
     assert!(reviewed.events[0]["review"].get("task").is_none());
     assert!(reviewed.events[0]["review"].get("event").is_none());
 }
@@ -184,7 +201,7 @@ fn an_empty_change_before_design_or_widening_list_is_left_out_of_the_review() {
     fields["findings"]["blocking"] = json!(1);
     let reviewed = verdict(&reviewer(), &facts(), &report(fields)).unwrap();
     assert_eq!(
-        reviewed.review,
+        pending(&reviewed),
         json!({
             "task": "T7", "event": "review", "verdict": "findings", "head": HEAD,
             "findings": {"blocking": 1, "correctness": 0, "security": 0, "real-data": 0, "note-change": 0, "note-before": 0},
@@ -200,7 +217,7 @@ fn a_pass_with_no_brief_head_takes_its_own_head_and_else_is_refused_naming_head(
         ..facts()
     };
     let reviewed = verdict(&reviewer(), &no_head, &report(clean("pass", "abc1234"))).unwrap();
-    assert_eq!(reviewed.review["head"], "abc1234");
+    assert_eq!(pending(&reviewed)["head"], "abc1234");
     assert_eq!(
         refusal(
             &reviewer(),
@@ -426,9 +443,9 @@ fn intake_hands_a_verdict_on_with_its_launch_and_its_review_reads_pending() {
     );
     let done = verdict(&from, &facts(), &given).unwrap();
     assert_eq!(done.events.len(), 1, "{:?}", done.events);
-    assert!(!sends_back(std::slice::from_ref(&done.review)));
+    assert!(!sends_back(&[pending(&done)]));
     assert_eq!(
-        intake::next("T7", "r1", std::slice::from_ref(&done.review)),
+        intake::next("T7", "r1", &[pending(&done)]),
         "team-next T7 --report r1"
     );
     let sends = verdict(
@@ -442,7 +459,7 @@ fn intake_hands_a_verdict_on_with_its_launch_and_its_review_reads_pending() {
     )
     .unwrap();
     assert_eq!(
-        intake::next("T7", "r1", &[sends.review]),
+        intake::next("T7", "r1", &[pending(&sends)]),
         "team-next T7 --report r1 --sent-back <the numbers you send back, or none>"
     );
 }

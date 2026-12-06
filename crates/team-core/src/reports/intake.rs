@@ -12,11 +12,7 @@ use crate::sessions::listing_is;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Handling {
-    Append {
-        task: TaskId,
-        id: String,
-        events: Vec<Value>,
-    },
+    Append(Vec<Value>),
     Review(Box<Review>),
     Refused(Verdict),
 }
@@ -89,18 +85,6 @@ pub fn caller<'a>(
     })
 }
 
-#[must_use]
-pub fn attributed(report: &Report, caller: &Caller<'_>) -> Report {
-    Report {
-        session: caller.launch.name(),
-        session_id: caller
-            .session_id
-            .clone()
-            .or_else(|| report.session_id.clone()),
-        ..report.clone()
-    }
-}
-
 pub fn handle(
     context: &Context<'_>,
     report: &Report,
@@ -170,11 +154,7 @@ pub fn handle(
         session: launch.session.clone(),
     };
     match events(context, &launch.task, &from, &report.body) {
-        Ok(events) => Ok(Handling::Append {
-            task: launch.task.clone(),
-            id: id.to_owned(),
-            events,
-        }),
+        Ok(events) => Ok(Handling::Append(events)),
         Err(Unlogged::Refused(problems)) => Ok(Handling::Refused(refused(
             launch.task.as_str(),
             id,
