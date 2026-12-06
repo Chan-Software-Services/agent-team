@@ -19,6 +19,12 @@ struct Running {
     start: Timestamp,
 }
 
+#[derive(Debug)]
+pub struct Ticked {
+    pub lines: Vec<String>,
+    pub beat: bool,
+}
+
 pub struct Scheduler {
     program: PathBuf,
     next_mark: Timestamp,
@@ -91,10 +97,20 @@ impl Scheduler {
         lines
     }
 
-    pub fn tick(&mut self, platform: &dyn Platform, now: Timestamp) -> Vec<String> {
-        let mut lines = self.poll(platform, now);
-        if now >= self.next_mark {
-            let mark = self.next_mark;
+    pub fn tick(&mut self, platform: &dyn Platform, now: Timestamp) -> Ticked {
+        let mut lines = Vec::new();
+        let went_back = self.went_back(now);
+        if went_back {
+            lines.push(format!(
+                "heartbeat: the clock went back: the next mark, {}, is over five minutes after {}, so a mark is due now",
+                text(self.next_mark),
+                text(now)
+            ));
+        }
+        lines.extend(self.poll(platform, now));
+        let beat = went_back || now >= self.next_mark;
+        if beat {
+            let mark = if went_back { now } else { self.next_mark };
             self.next_mark = mark_after(now);
             if enabled(platform) {
                 match &self.running {
@@ -110,12 +126,15 @@ impl Scheduler {
                 }
             }
         }
-        lines
+        Ticked { lines, beat }
     }
 
     #[must_use]
     pub fn next_wake(&self, now: Timestamp) -> Duration {
-        let to_mark = Duration::try_from(now.duration_until(self.next_mark)).unwrap_or_default();
+        if self.went_back(now) {
+            return Duration::ZERO;
+        }
+        let to_mark = self.to_mark(now);
         if self.running.is_some() {
             to_mark.min(POLL)
         } else {
@@ -129,6 +148,14 @@ impl Scheduler {
             last_run: self.last_run.map(text),
             last_exit: self.last_exit,
         }
+    }
+
+    fn to_mark(&self, now: Timestamp) -> Duration {
+        Duration::try_from(now.duration_until(self.next_mark)).unwrap_or_default()
+    }
+
+    fn went_back(&self, now: Timestamp) -> bool {
+        self.to_mark(now) > Duration::from_secs(PERIOD_SECONDS.unsigned_abs())
     }
 
     fn run(&mut self, platform: &dyn Platform, now: Timestamp) -> Vec<String> {
