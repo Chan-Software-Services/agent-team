@@ -83,6 +83,7 @@ fn a_killed_service_comes_back() {
             args: vec!["-c".to_owned(), "exec sleep 600".to_owned()],
             environment: Vec::new(),
             working_directory: Some(root.path().to_path_buf()),
+            watchdog: None,
         })
         .expect("the install");
     let installed = Installed {

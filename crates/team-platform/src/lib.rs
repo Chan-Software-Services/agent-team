@@ -21,7 +21,7 @@ pub use capabilities::Capabilities;
 pub use lock::LockGuard;
 pub use paths::Environment;
 pub use process::{AFTER_TERMINATE, Child, Finished, ProcessSpec, Signal, Stdio};
-pub use service::{ServiceSpec, ServiceStatus};
+pub use service::{Notice, ServiceSpec, ServiceStatus};
 pub use socket::{Listener, Peer, UnixListener, UnixStream};
 pub use watch::Watch;
 
@@ -46,6 +46,7 @@ pub trait Platform {
     fn service_status(&self, name: &str) -> Result<ServiceStatus, Error>;
     fn service_matches(&self, spec: &ServiceSpec) -> Result<bool, Error>;
     fn service_environment(&self, name: &str) -> Result<Option<Vec<(String, String)>>, Error>;
+    fn service_notify(&self, notice: Notice) -> Result<(), Error>;
     fn socket_path_max(&self) -> usize;
     fn listen(&self, path: &Path) -> Result<Listener, Error>;
     fn peer(&self, stream: &UnixStream) -> Result<Peer, Error>;

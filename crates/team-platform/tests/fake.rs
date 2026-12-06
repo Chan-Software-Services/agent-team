@@ -6,7 +6,8 @@ use std::time::Duration;
 use team_model::error::{Class, Reason};
 use team_platform::fake::{FakePlatform, Operation};
 use team_platform::{
-    Environment, Peer, Platform, ProcessSpec, ServiceSpec, ServiceStatus, Signal, Stdio,
+    Capabilities, Environment, Notice, Peer, Platform, ProcessSpec, ServiceSpec, ServiceStatus,
+    Signal, Stdio,
 };
 
 fn spec(name: &str) -> ServiceSpec {
@@ -17,6 +18,7 @@ fn spec(name: &str) -> ServiceSpec {
         args: vec!["run".to_owned()],
         environment: vec![("TEAM_HOME".to_owned(), "/srv/team".to_owned())],
         working_directory: None,
+        watchdog: None,
     }
 }
 
@@ -204,6 +206,72 @@ fn the_fake_keeps_a_service_table() {
         refused.reason,
         Reason::InvalidServiceName("../teamd".to_owned())
     );
+}
+
+#[test]
+fn the_fake_records_each_service_notice_in_order() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let fake = FakePlatform::new(root.path()).expect("the fake");
+    for notice in [Notice::Ready, Notice::Alive, Notice::Stopping] {
+        fake.service_notify(notice).expect("a notice");
+    }
+    assert_eq!(
+        fake.operations(),
+        [Notice::Ready, Notice::Alive, Notice::Stopping]
+            .map(|notice| Operation::ServiceNotify { notice })
+    );
+}
+
+#[test]
+fn the_fake_fails_each_service_notice_once_told_to() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let fake = FakePlatform::new(root.path()).expect("the fake");
+    fake.service_notify(Notice::Ready).expect("a notice");
+    fake.fail_service_notify();
+    for notice in [Notice::Alive, Notice::Stopping] {
+        let failed = fake.service_notify(notice).expect_err("a failed notice");
+        assert_eq!(failed.class, Class::Unavailable);
+        assert_eq!(
+            failed.to_string(),
+            "could not notify the service manager: the fake platform fails this notice"
+        );
+    }
+    assert_eq!(fake.operations().len(), 3, "a failed notice is recorded");
+}
+
+#[test]
+fn the_fake_reports_the_capabilities_a_test_sets() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let fake = FakePlatform::new(root.path()).expect("the fake");
+    assert_eq!(fake.capabilities(), Capabilities::ALL);
+    let without = Capabilities {
+        service_watchdog: false,
+        ..Capabilities::ALL
+    };
+    fake.set_capabilities(without);
+    assert_eq!(fake.capabilities(), without);
+}
+
+#[test]
+fn the_fake_holds_the_watchdog_of_a_services_installed_spec() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let fake = FakePlatform::new(root.path()).expect("the fake");
+    let watched = ServiceSpec {
+        watchdog: Some(Duration::from_secs(900)),
+        ..spec("teamd")
+    };
+    let held = || fake.service_status("teamd").expect("a status").watchdog;
+    assert_eq!(held(), None, "no service is installed");
+    fake.service_install(&watched).expect("an install");
+    assert_eq!(held(), watched.watchdog);
+    fake.service_start("teamd").expect("a start");
+    assert_eq!(held(), watched.watchdog);
+    fake.service_restart("teamd").expect("a restart");
+    assert_eq!(held(), watched.watchdog);
+    fake.service_stop("teamd").expect("a stop");
+    assert_eq!(held(), watched.watchdog);
+    fake.service_install(&spec("teamd")).expect("a reinstall");
+    assert_eq!(held(), None, "the reinstalled spec has no watchdog");
 }
 
 #[test]
