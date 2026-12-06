@@ -19,17 +19,13 @@
 #               folder, and each numbered folder there) is a worktree of the checkout or
 #               missing (treehouse makes it); warns on one the checkout's record names whose
 #               .git file does not name the git directory that record gives, with how to
-#               restore it, or, when the file names another git directory, with Daniel's look
-#               at what it names first: when that is another repository's record of the
-#               folder (its gitdir file names the slot's .git), the checkout's record is the one
-#               left over, to remove with rm -r, and the file stays as it is; the reason shows
-#               what the file names with each control character and ";" replaced by "?", and
-#               the fix holds none of its text; on one that is a worktree of another clone (a
-#               clone with the same folder name and origin shares the pool, and treehouse
-#               leases its slots only to it), naming it and how many slots are the
-#               team's, with git -C <clone> worktree remove <slot> as Daniel's fix; on an empty
-#               folder, which treehouse numbers new slots past, with its rmdir; and on a
-#               folder holding no worktree.
+#               restore it by hand; the reason shows what the file names with each control
+#               character and ";" replaced by "?", and the fix holds none of its text; on one
+#               that is a worktree of another clone (a clone with the same folder name and
+#               origin shares the pool, and treehouse leases its slots only to it), naming it
+#               and how many slots are the team's, with git -C <clone> worktree remove <slot>
+#               as Daniel's fix; on an empty folder, which treehouse numbers new slots past,
+#               with its rmdir; and on a folder holding no worktree.
 #   leases      treehouse pools only: `treehouse status --json` in the checkout; warns naming
 #               each slot of the pool leased to a closed task, to an open task whose worktree in
 #               the project is not that slot (a lease a failed team-open left), or to a holder
@@ -58,11 +54,9 @@
 # record says (worktree_git_dir), whose .git file names the git directory that record gives
 # (worktree_git_mismatch), or missing (treehouse makes it), is the team's; a slot the record names
 # whose .git file does not warns with what that file is, as worktree_git_mismatch words it, and how
-# to restore it, or, when it names another git directory, that what it names comes first: when
-# that is another repository's record of the folder, the checkout's record is the one to remove;
-# one that is a worktree of another clone, which treehouse leases only to that clone, warns, with
-# how many are the team's; so does an empty folder, which treehouse numbers new slots past, and a
-# folder holding no worktree.
+# to restore it; one that is a worktree of another clone, which treehouse leases only to that
+# clone, warns, with how many are the team's; so does an empty folder, which treehouse numbers new
+# slots past, and a folder holding no worktree.
 check_slot_owners() {
   local project=$1 path=$2 pool=$3 slot n dir mine common clone line ours=0 all=0 found=() others='' rest='' reason fix
   mine=$(git -C "$path" rev-parse --path-format=absolute --git-common-dir)
@@ -87,8 +81,6 @@ check_slot_owners() {
       fi
       line=$WORKTREE_ROOT/.git
       fix="restore $line by hand once you know why it changed: move it aside and write the one line \"gitdir: $WORKTREE_GIT_DIR\" to it"
-      [[ $WORKTREE_GIT_MISMATCH != names\ * ]] ||
-        fix="Daniel looks first at what $line names: when that is another repository's record of this folder (its gitdir file names $line), the checkout's record $WORKTREE_GIT_DIR is the one left over, so remove it (rm -r $WORKTREE_GIT_DIR) and leave $line as it is, else $fix"
       rest+="$n"$'\t'"slot $n: $line $WORKTREE_GIT_MISMATCH, not its git directory $WORKTREE_GIT_DIR"$'\t'"$fix"$'\n'
     elif [[ -e $slot/.git ]] && common=$(git -C "$slot" rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
       all=$((all + 1))

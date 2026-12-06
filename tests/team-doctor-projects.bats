@@ -202,10 +202,10 @@ PASS moved origin site: site's checkout ~/projects/site has origin ssh://git@git
   assert_equal "$(line_of 'moved origins')" "PASS moved origins: read 2 origins (the code checkout's and the team home's), and none names a moved repository of bin/lib/repo-moves.json"
 }
 
-# slot_remedy <file> <record>: the slots line's fix for a slot the checkout's record <record>
+# slot_restore <file> <record>: the slots line's fix for a slot the checkout's record <record>
 # names whose .git file <file> names another git directory.
-slot_remedy() {
-  printf '%s\n' "Daniel looks first at what $1 names: when that is another repository's record of this folder (its gitdir file names $1), the checkout's record $2 is the one left over, so remove it (rm -r $2) and leave $1 as it is, else restore $1 by hand once you know why it changed: move it aside and write the one line \"gitdir: $2\" to it"
+slot_restore() {
+  printf '%s\n' "restore $1 by hand once you know why it changed: move it aside and write the one line \"gitdir: $2\" to it"
 }
 
 @test "a treehouse slot outside the pool its origin names fails the slots line" {
@@ -231,7 +231,7 @@ slot_remedy() {
   git -C "${pool:?}/2/Conventioner" status >/dev/null
   rm "$BATS_TEST_TMPDIR/marker"
   run_bin -0 team-doctor
-  assert_equal "$(line_of 'slots conventioner')" "WARN slots conventioner: slot 2: $file names $BATS_TEST_TMPDIR/redirect/.git, not its git directory $(realpath "$gitdir"); fix: $(slot_remedy "$file" "$(realpath "$gitdir")")"
+  assert_equal "$(line_of 'slots conventioner')" "WARN slots conventioner: slot 2: $file names $BATS_TEST_TMPDIR/redirect/.git, not its git directory $(realpath "$gitdir"); fix: $(slot_restore "$file" "$(realpath "$gitdir")")"
   [[ ! -e $BATS_TEST_TMPDIR/marker ]]
   printf 'gitdir: %s\n' "$gitdir" >"$file"
 
@@ -269,7 +269,7 @@ slot_remedy() {
   [[ -f $record/gitdir ]]
   file=$(realpath "$slot")/.git
   run_bin -0 team-doctor
-  assert_equal "$(line_of 'slots conventioner')" "WARN slots conventioner: slot 1: $file names $(sed -n 's/^gitdir: //p' "$file"), not its git directory $record; fix: $(slot_remedy "$file" "$record")"
+  assert_equal "$(line_of 'slots conventioner')" "WARN slots conventioner: slot 1: $file names $(sed -n 's/^gitdir: //p' "$file"), not its git directory $record; fix: $(slot_restore "$file" "$record")"
 }
 
 @test "slots: a slot whose .git file names another git directory keeps that file's text out of the fix, and its control characters and semicolons out of the reason" {
@@ -283,10 +283,10 @@ slot_remedy() {
     printf '%s\n' "$line" >"$file"
     named=${line#gitdir: } named=${named//[$'\t';]/?}
     run_bin -0 team-doctor
-    assert_equal "$(line_of 'slots conventioner')" "WARN slots conventioner: slot 2: $file names $named, not its git directory $record; fix: $(slot_remedy "$file" "$record")"
+    assert_equal "$(line_of 'slots conventioner')" "WARN slots conventioner: slot 2: $file names $named, not its git directory $record; fix: $(slot_restore "$file" "$record")"
     run_bin -0 --separate-stderr team-doctor --json
     assert_equal "$(jq -c '.[] | select(.check == "slots conventioner") | [.reason, .fix]' <<<"$output")" \
-      "$(jq -nc --arg reason "slot 2: $file names $named, not its git directory $record" --arg fix "$(slot_remedy "$file" "$record")" '[$reason, $fix]')"
+      "$(jq -nc --arg reason "slot 2: $file names $named, not its git directory $record" --arg fix "$(slot_restore "$file" "$record")" '[$reason, $fix]')"
   done
 }
 
