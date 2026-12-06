@@ -118,6 +118,35 @@ old_name_reads() {
   printf '%s' "\.(discord_thread|discord_message|discord_channel|threads)\b|[!=]=$s*\"?($kinds)\"?([^a-z-]|\$)|IN\([^)]*\"($kinds)\"|^$s*\"?($kinds)\"?($s*\|$s*\"?($kinds)\"?)*$s*\)"
 }
 
+# old_name_writes: the extended regex of a write of an old field or kind in a jq object or a JSON
+# line: a key (discord_message: $id, "threads":) or the kind given as event ("event":"thread").
+old_name_writes() {
+  local kinds='thread|interview-thread|walk-note|image-posted|image-retracted' s='[[:space:]]'
+  printf '%s' "(^|[^a-z_.])(discord_thread|discord_message|discord_channel|threads)\"?$s*:[^:]|event\"?:$s*\"($kinds)\""
+}
+
+@test "the grep for an old name's write finds each form of a write, and no read or new name" {
+  local write
+  write=$(old_name_writes)
+  run -0 grep -cE -e "$write" <<'WRITES'
+{ts: (now | todate), task: $task, event: "walk-note", discord_message: $id}
+'{ts: (now | todate), task: $task, event: $kind, discord_thread: $thread}'
++ (if $threads == [] then {} else {threads: $threads} end)
+{"ts":"2026-10-01T00:00:00Z","task":"T1","event":"thread","conversation":"1"}
+{"event": "image-posted", "conversation": "1"}
++ if $message == "" then {} else {discord_message: $message, discord_channel: $channel} end
+WRITES
+  assert_equal "$output" 6
+  run -1 grep -cE -e "$write" <<'OTHERS'
+{ts: (now | todate), task: $task, event: "walk-message", message: $id}
++ (if $threads == [] then {} else {conversations: $threads} end)
+select(.event == "thread") | .discord_thread
+.closed.threads // []
+{"event": "conversation", "conversation": "1"}
+OTHERS
+  assert_equal "$output" 0
+}
+
 @test "the grep for an old name's read finds each form of a read, and no write or new name" {
   local read
   read=$(old_name_reads)
@@ -141,19 +170,18 @@ OTHERS
   assert_equal "$output" 0
 }
 
-@test "no reader in bin/ names an old kind or field, but the writers ticket 04 moves and what reads no ledger line" {
+@test "no reader or writer in bin/ names an old kind or field, but what reads or writes no ledger line" {
   # Each allowance is a file and a part of the one or more lines it allows, tab-separated.
   local allowed found
   allowed=$(cat <<'ALLOWED'
-# What the writers write until ticket 04.
-bin/team-ask	then .discord_message = $message
 # No ledger line: Discord's active threads, team-level's records, team-assistant's subcommand.
 bin/team-thread	'.threads // empty | .[]
 bin/lib/capacity.jq	((.discord_message // "") | type == "string")
+bin/team-level	{discord_message: $message}
 bin/team-assistant	  thread)
 ALLOWED
   )
-  found=$(cd "$REPO_ROOT" && grep -rnE --exclude=upcast.jq --exclude=ledger-contract.json -e "$(old_name_reads)" bin/) ||
+  found=$(cd "$REPO_ROOT" && grep -rnE --exclude=upcast.jq --exclude=ledger-contract.json -e "$(old_name_reads)" -e "$(old_name_writes)" bin/) ||
     [[ $? == 1 ]]
   run -0 awk -F '\t' '
     NR == FNR { if ($0 != "" && $0 !~ /^#/) { file[++n] = $1; part[n] = $2 }; next }
@@ -164,7 +192,7 @@ ALLOWED
       if (text ~ /^[[:space:]]*#/) next
       ok = 0
       for (i = 1; i <= n; i++) if (file[i] == path && index(text, part[i])) { ok = 1; used[i] = 1 }
-      if (!ok) print path ":" line " reads an old name: " text
+      if (!ok) print path ":" line " reads or writes an old name: " text
     }
     END { for (i = 1; i <= n; i++) if (!used[i]) print "no line of " file[i] " holds the allowed " part[i] }' \
     <(printf '%s\n' "$allowed") <(printf '%s\n' "$found")

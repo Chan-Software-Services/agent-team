@@ -10,10 +10,10 @@ setup() {
   sandbox
   cat >"$TEAM_HOME/ledger.jsonl" <<'LEDGER'
 {"ts":"2026-10-01T10:00:00Z","task":"T7","event":"opened","project":"agent-team","path":"feature","type":"feat","title":"x","branch":"feat/T7-x","base":"dev","base_sha":"0123456","worktree":"/w/7"}
-{"ts":"2026-10-01T10:00:01Z","task":"T7","event":"thread","discord_thread":"2222"}
+{"ts":"2026-10-01T10:00:01Z","task":"T7","event":"conversation","conversation":"2222"}
 {"ts":"2026-10-01T10:00:02Z","task":"T8","event":"opened","project":"agent-team","path":"feature","type":"feat","title":"y","branch":"feat/T8-y","base":"dev","base_sha":"0123456","worktree":"/w/8"}
 {"ts":"2026-10-01T10:00:03Z","task":"T9","event":"opened","project":"agent-team","path":"feature","type":"feat","title":"z","branch":"feat/T9-z","base":"dev","base_sha":"0123456","worktree":"/w/9"}
-{"ts":"2026-10-01T10:00:04Z","task":"T9","event":"thread","discord_thread":"3333"}
+{"ts":"2026-10-01T10:00:04Z","task":"T9","event":"conversation","conversation":"3333"}
 {"ts":"2026-10-01T10:00:05Z","task":"T9","event":"closed","archive":[],"returned":[],"kept":[]}
 LEDGER
   echo '{"dmPolicy": "allowlist", "allowFrom": ["757"], "groups": {}, "pending": {}}' \
@@ -103,7 +103,7 @@ logged() {
   run_bin -0 team-ask T7 merge --file "$BATS_TEST_TMPDIR/merge.md"
   # A reply of Daniel's sent after the pr event: a message id of a minute from now.
   local reply=$(((($(date -u +%s) + 60 - 1420070400) * 1000) << 22))
-  TEAM_HOME=$TEAM_HOME run -0 "$REPO_ROOT/bin/team-log" T7 merge-approved "url=$url" "discord_message=$reply" head=abc1234def
+  TEAM_HOME=$TEAM_HOME run -0 "$REPO_ROOT/bin/team-log" T7 merge-approved "url=$url" "message=$reply" head=abc1234def
   run_bin -0 team-inbox
   assert_equal "$(jq -r '.items[].key | split(" ")[:3] | join(" ")' "$TEAM_HOME/waiting.json")" "ask T7 startup"
   TEAM_HOME=$TEAM_HOME run -0 "$REPO_ROOT/bin/team-log" T7 answered id=startup answer=yes
@@ -355,8 +355,8 @@ EOF
 
 @test "a topic task is asked nothing, since its questions are its own, in its thread, and nothing is posted or logged" {
   printf '%s\n' \
-    '{"ts":"2026-10-01T10:00:06Z","task":"T10","event":"opened","project":"agent-team","path":"topic","type":"research","title":"t","branch":"research/T10-t","base":"dev","base_sha":"0123456","worktree":"/w/10","discord_message":"1563000000000000010","discord_channel":"1563000000000000011"}' \
-    '{"ts":"2026-10-01T10:00:07Z","task":"T10","event":"interview-thread","discord_thread":"4444"}' \
+    '{"ts":"2026-10-01T10:00:06Z","task":"T10","event":"opened","project":"agent-team","path":"topic","type":"research","title":"t","branch":"research/T10-t","base":"dev","base_sha":"0123456","worktree":"/w/10","message":"1563000000000000010","channel":"1563000000000000011"}' \
+    '{"ts":"2026-10-01T10:00:07Z","task":"T10","event":"interview-conversation","conversation":"4444"}' \
     >>"$TEAM_HOME/ledger.jsonl"
   local before
   before=$(cat "$TEAM_HOME/ledger.jsonl")

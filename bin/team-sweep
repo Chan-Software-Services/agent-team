@@ -81,7 +81,7 @@
 #                  stowed; next: run team-stow T<n>, which finishes the stow or logs stow-failed"
 #   walk-stale     an open task, parked or not, with session null, whose walk is on with no message
 #                  from Daniel for over 4 hours (walk_holds in bin/lib/ledger.jq: since the latest of
-#                  its start and its walk-note events), so it no longer keeps its stack up or stows
+#                  its start and its walk-message events), so it no longer keeps its stack up or stows
 #                  last: "T<n> walk-stale: its walk has had no message from Daniel since <time>, over
 #                  4 hours, ...; next: ask Daniel whether it goes on: if not, team-ui T<n> --walk
 #                  stop; if so, team-ui T<n> --walk stop, then team-ui T<n> --walk start", with the

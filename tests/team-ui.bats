@@ -55,7 +55,7 @@ open_task() {
 
 # interview_thread <task>: the event team-thread --interview writes.
 interview_thread() {
-  jq -cn --arg task "$1" '{ts: "2026-10-25T10:01:00Z", task: $task, event: "interview-thread", discord_thread: "1563000000000000009"}' >>"$TEAM_HOME/ledger.jsonl"
+  jq -cn --arg task "$1" '{ts: "2026-10-25T10:01:00Z", task: $task, event: "interview-conversation", conversation: "1563000000000000009"}' >>"$TEAM_HOME/ledger.jsonl"
 }
 
 # register_conventioner: the registry naming Conventioner, with its task directory.
@@ -201,7 +201,7 @@ $ui/1563-screenshot.png"
   echo page >"$STUB_FIXTURES/capture-kind"
   printf 'check the page state\n' >"$BATS_TEST_TMPDIR/note"
   run_bin -0 team-ui T7 --capture --note-file "$BATS_TEST_TMPDIR/note"
-  jq -cn '{ts: "2026-10-25T10:01:00Z", task: "T7", event: "thread", discord_thread: "1563000000000000007"}' >>"$TEAM_HOME/ledger.jsonl"
+  jq -cn '{ts: "2026-10-25T10:01:00Z", task: "T7", event: "conversation", conversation: "1563000000000000007"}' >>"$TEAM_HOME/ledger.jsonl"
   register_conventioner
   run_bin -0 team-brief T7 builder-fix --set 'read=- `AGENTS.md`.' --set commits=fix --set goal=g
   local brief=$TEAM_HOME/tasks/T7/brief.md
@@ -707,7 +707,7 @@ THREAD=1563000000000000009
 
 @test "the word may be in the task's thread or #coordinator" {
   interview_thread T7
-  jq -cn '{ts: "2026-10-25T10:02:00Z", task: "T7", event: "thread", discord_thread: "1563000000000000010"}' >>"$TEAM_HOME/ledger.jsonl"
+  jq -cn '{ts: "2026-10-25T10:02:00Z", task: "T7", event: "conversation", conversation: "1563000000000000010"}' >>"$TEAM_HOME/ledger.jsonl"
   local id
   id=$(word_id)
   discord_word 1563000000000000010 "$id" "the primary on 5173 is reseeded"

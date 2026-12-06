@@ -304,7 +304,7 @@ T2"
   mkdir -p "$slot/.scratch/task"
   echo "spec" >"$slot/.scratch/task/spec.md"
   work_and_push "$slot" feature.txt
-  echo '{"ts":"2026-10-01T10:00:02Z","task":"T1","event":"interview-thread","discord_thread":"5555"}' >>"$TEAM_HOME/ledger.jsonl"
+  echo '{"ts":"2026-10-01T10:00:02Z","task":"T1","event":"interview-conversation","conversation":"5555"}' >>"$TEAM_HOME/ledger.jsonl"
   echo '{"allowFrom": ["757"], "groups": {}}' >"$HOME/.claude/channels/discord/access.json"
   export SKETCH=$BATS_TEST_TMPDIR/sketch.png
   printf '\x89PNG\r\n\x1a\nsketch' >"$SKETCH"
@@ -2184,7 +2184,7 @@ main"
 # threaded_task <thread's seconds ago> <interview's seconds ago>
 threaded_task() {
   run_bin -0 team-open home feature feat work "Do the work"
-  ledger_line '{ts: "2026-10-22T02:01:00Z", task: "T1", event: "interview-thread", discord_thread: "1563000000000000702"}'
+  ledger_line '{ts: "2026-10-22T02:01:00Z", task: "T1", event: "interview-conversation", conversation: "1563000000000000702"}'
   threads_discord
   thread 1563000000000000001 "$COORDINATOR" "T1 · home · Do the work" "$1"
   thread 1563000000000000702 "$INTERVIEW" "T1 · home · Do the work" "$2"

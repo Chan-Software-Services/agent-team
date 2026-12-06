@@ -13,7 +13,7 @@ setup() {
   sandbox
   cat >"$TEAM_HOME/ledger.jsonl" <<'LEDGER'
 {"ts":"2026-10-01T10:00:00Z","task":"T7","event":"opened","project":"conventioner","path":"feature","type":"feat","title":"Sign-in limits","branch":"feat/T7-x","base":"dev","base_sha":"0123456","worktree":"/w/7"}
-{"ts":"2026-10-01T10:00:01Z","task":"T7","event":"thread","discord_thread":"2222"}
+{"ts":"2026-10-01T10:00:01Z","task":"T7","event":"conversation","conversation":"2222"}
 LEDGER
   echo "{\"dmPolicy\": \"allowlist\", \"allowFrom\": [\"$DANIEL\"], \"groups\": {\"1562486564871995482\": {\"requireMention\": false, \"allowFrom\": [\"$DANIEL\"]}}, \"pending\": {}}" \
     >"$HOME/.claude/channels/discord/access.json"
@@ -223,7 +223,7 @@ cdn_calls() {
 
 # The task's interview thread, logged as team-thread --interview logs it.
 interview_logged() {
-  echo "{\"ts\":\"2026-10-01T10:00:02Z\",\"task\":\"T7\",\"event\":\"interview-thread\",\"discord_thread\":\"$THREAD\"}" \
+  echo "{\"ts\":\"2026-10-01T10:00:02Z\",\"task\":\"T7\",\"event\":\"interview-conversation\",\"conversation\":\"$THREAD\"}" \
     >>"$TEAM_HOME/ledger.jsonl"
 }
 
@@ -261,7 +261,7 @@ reads() {
 
 # Open topic task T9, as team-open logs one: a topic in the ledger.
 topic_opened() {
-  echo '{"ts":"2026-10-01T11:00:00Z","task":"T9","event":"opened","project":"agent-team","path":"topic","type":"research","title":"Release checklist","branch":"research/T9-release-checklist","base":"dev","base_sha":"0123456","worktree":"/w/9","discord_message":"1571000000000000100","discord_channel":"1570965039278596199"}' \
+  echo '{"ts":"2026-10-01T11:00:00Z","task":"T9","event":"opened","project":"agent-team","path":"topic","type":"research","title":"Release checklist","branch":"research/T9-release-checklist","base":"dev","base_sha":"0123456","worktree":"/w/9","message":"1571000000000000100","channel":"1570965039278596199"}' \
     >>"$TEAM_HOME/ledger.jsonl"
 }
 
@@ -374,7 +374,7 @@ walk_logged() {
 
 @test "wait logs Daniel's latest message as one walk note, its id and time and never its words, while the walk is in the interview thread" {
   interview_logged
-  walk_logged '{thread: "interview"}'
+  walk_logged '{conversation_kind: "interview"}'
   say 1564000000000000002 "$DANIEL" "This button is off."
   say 1564000000000000003 "$OTHER" "not this one"
   say 1564000000000000004 "$DANIEL" "And this one."
@@ -399,7 +399,7 @@ walk_logged() {
   walk_logged
   run_bin -0 team-thread wait T7 --after 1564000000000000001
   assert_equal "$(walk_notes)" ""
-  walk_logged '{thread: "interview"}'
+  walk_logged '{conversation_kind: "interview"}'
   jq -cn --arg ts "$(date -u +%FT%TZ)" '{ts: $ts, task: "T7", event: "walk", state: "off"}' >>"$TEAM_HOME/ledger.jsonl"
   run_bin -0 team-thread wait T7 --after 1564000000000000001
   assert_equal "$(walk_notes)" ""
@@ -407,7 +407,7 @@ walk_logged() {
 
 @test "a walk note that cannot be logged says so and still prints Daniel's message" {
   interview_logged
-  walk_logged '{thread: "interview"}'
+  walk_logged '{conversation_kind: "interview"}'
   say 1564000000000000002 "$DANIEL" "Still printed."
   mkdir "$TEAM_HOME/ledger.jsonl.lock"
   run_bin -0 --separate-stderr team-thread wait T7 --after 1564000000000000001
@@ -784,7 +784,7 @@ channels/$THREAD/messages?after=1564000000000000200&limit=100"
 # The interview thread of topic task T9, as team-thread --interview logs it.
 topic_interview_logged() {
   topic_opened
-  echo "{\"ts\":\"2026-10-01T11:00:02Z\",\"task\":\"T9\",\"event\":\"interview-thread\",\"discord_thread\":\"$THREAD\"}" \
+  echo "{\"ts\":\"2026-10-01T11:00:02Z\",\"task\":\"T9\",\"event\":\"interview-conversation\",\"conversation\":\"$THREAD\"}" \
     >>"$TEAM_HOME/ledger.jsonl"
 }
 

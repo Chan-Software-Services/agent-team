@@ -28,7 +28,7 @@
 # that is not open ("T<n> is closed", or "T<n> is not open: the ledger has no opened event for
 # it"); for every role but ops, a task on Daniel's hold ("T<n> is on Daniel's hold since <since>
 # (<id>): <reason>; only Daniel's word lifts it: team-log T<n> resumed id=<id>
-# discord_message=<their message id>"), a task with an unanswered ask no --past-ask and no earlier
+# message=<their message id>"), a task with an unanswered ask no --past-ask and no earlier
 # launch's past_ask names ("T<n> has an unanswered ask, <id>, since <ts>; launch past it with
 # --past-ask <id>"), an ask that names tickets only for a builder of one of them (its ticket
 # worktree's ticket, else its brief-build-NN or brief-resume-build-NN), and a --past-ask naming none ("--past-ask <id> names no unanswered ask of
@@ -53,7 +53,7 @@
 # task: every other role on a topic task is refused, "T<n> is a topic, which takes only its topic
 # session", and topic on any other, "the topic role is only a topic task's: T<n> is a <path> task",
 # before the thread check and launch_refusal's refusals above, with nothing started or logged; T0
-# takes topic as it takes every role. A topic's thread is its latest interview-thread, since it has
+# takes topic as it takes every role. A topic's thread is its latest interview-conversation, since it has
 # none under #coordinator: one with none is refused, "T<n> is a topic with no thread; team-topic
 # open opens it". The session is T<n>-topic, launched with
 # settings/topic.json: the planner's interview commands for its own task, team-thread history, the
@@ -298,11 +298,11 @@
 # sent at most OPS_REQUEST_MAX_AGE seconds (an hour, bin/lib/team.sh) before the launch by the
 # time in its id, was asked for by no other ops launch, and is Daniel's: read back from that
 # channel with daniel_message, its author in allowFrom. A message is used by any task's launch of
-# role ops that names it, as its discord_message or at the end of its request (a launch logged
-# before discord_message was), and by a line of ~/.local/state/agent-team/ops-requests, to which
+# role ops that names it, as its message or at the end of its request (a launch logged
+# before message was), and by a line of ~/.local/state/agent-team/ops-requests, to which
 # T0's ops launch, which logs nothing, appends "<message id> <UTC time> <session>" once its session
 # starts; so a relaunch needs a new message. The launch logs request (the link) and
-# discord_message (its id).
+# message (its id).
 # Nothing in the worktree configures or instructs a planner, builder, reviewer or topic session:
 # each launches with --setting-sources user, so no project or local settings (the worktree's
 # .claude/ settings, hooks, rules, skills, commands and agents) and no CLAUDE.md or AGENTS.md of the
@@ -1314,7 +1314,7 @@ fi
 
 if [[ $task != T0 ]]; then
   ledger_append "$(jq -cn --arg task "$task" --arg role "$role" --arg session "$id" --arg worktree "$worktree" \
-    --arg machine "$machine" --arg admission "$admission" --arg category "$category" --arg model "$model" --arg model_from "$model_from" --arg effort "$effort" --arg effort_from "$effort_from" --arg subagent_model "$subagent_model" --arg subagent_effort "$subagent_effort" --arg autocompact "$autocompact" --arg autocompact_arm "$autocompact_arm" --arg request "$request" --arg discord_message "$request_message" --arg brief "$brief" --arg template "$template" --arg ticket "$ticket" --argjson at "${worktree_event:-null}" --argjson past "$(jq -cn '$ARGS.positional' --args -- ${past[@]+"${past[@]}"})" --args '{ts: (now | todate), task: $task,
+    --arg machine "$machine" --arg admission "$admission" --arg category "$category" --arg model "$model" --arg model_from "$model_from" --arg effort "$effort" --arg effort_from "$effort_from" --arg subagent_model "$subagent_model" --arg subagent_effort "$subagent_effort" --arg autocompact "$autocompact" --arg autocompact_arm "$autocompact_arm" --arg request "$request" --arg message "$request_message" --arg brief "$brief" --arg template "$template" --arg ticket "$ticket" --argjson at "${worktree_event:-null}" --argjson past "$(jq -cn '$ARGS.positional' --args -- ${past[@]+"${past[@]}"})" --args '{ts: (now | todate), task: $task,
       event: "launch", role: $role, session: $session, worktree: $worktree, toolkits: $ARGS.positional}
       + ($at // {} | {project, branch} | with_entries(select(.value != null)))
       + {machine: $machine}
@@ -1325,7 +1325,7 @@ if [[ $task != T0 ]]; then
       + (if $autocompact == "" then {} else {autocompact: $autocompact} end)
       + (if $autocompact_arm == "" then {} else {autocompact_arm: $autocompact_arm} end)
       + (if $request == "" then {} else {request: $request} end)
-      + (if $discord_message == "" then {} else {discord_message: $discord_message} end)
+      + (if $message == "" then {} else {message: $message} end)
       + (if $brief == "" then {} else {brief: $brief} end)
       + (if $template == "" then {} else {template: $template} end)
       + (if $past == [] then {} else {past_ask: $past} end)

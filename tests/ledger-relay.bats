@@ -1,7 +1,6 @@
 #!/usr/bin/env bats
 # The ledger relay of a write-confined session: ledger_append in bin/lib/team.sh spools the three
-# relayed kinds (image-posted, image-retracted, walk-note, which teamd's check gives back in version
-# 2's names, attachment-posted, attachment-retracted, walk-message) to AGENT_TEAM_LEDGER_RELAY through
+# relayed kinds (attachment-posted, attachment-retracted, walk-message) to AGENT_TEAM_LEDGER_RELAY through
 # bin/lib/ledger-relay.sh and refuses every other kind, and bin/hooks/ledger-relay, which Claude
 # Code runs outside the domain, appends each spooled event to the ledger as its writer once every
 # check holds. Tested by outcome: the real team-post against a stub Discord, the real hook on
@@ -40,9 +39,9 @@ TOML
   # The content scan every post runs needs its values files, empty here.
   scan_values_empty
   cat >"$TEAM_HOME/ledger.jsonl" <<LEDGER
-{"ts":"2026-10-01T10:00:00Z","task":"T7","event":"thread","discord_thread":"2222"}
+{"ts":"2026-10-01T10:00:00Z","task":"T7","event":"conversation","conversation":"2222"}
 {"ts":"2026-10-01T10:00:00Z","task":"T7","event":"opened","project":"shop","branch":"feat/x","base":"main","base_sha":"abc1234","worktree":"$WT"}
-{"ts":"2026-10-01T10:00:03Z","task":"T7","event":"interview-thread","discord_thread":"5555"}
+{"ts":"2026-10-01T10:00:03Z","task":"T7","event":"interview-conversation","conversation":"5555"}
 LEDGER
   echo "Tile 1 is the bar as it is, tile 2 the new one." >"$IMAGES/q.md"
   printf '\x89PNG\r\n\x1a\n\0\0\0\rIHDR' >"$IMAGES/one.png"
@@ -90,9 +89,9 @@ relay_files() {
 line() {
   jq -cn --arg writer "$1" --arg task "$2" --arg kind "$3" --arg id "$4" --arg channel "${5:-5555}" '{writer: $writer, event: (
     {ts: "2026-10-01T11:00:00Z", task: $task, event: $kind}
-    + if $kind == "image-posted" then {thread: "interview", discord_thread: $channel, discord_message: $id, file: "one.png"}
-      elif $kind == "image-retracted" then {thread: "interview", discord_thread: $channel, discord_message: $id}
-      elif $kind == "walk-note" then {discord_message: $id}
+    + if $kind == "attachment-posted" then {conversation_kind: "interview", conversation: $channel, message: $id, file: "one.png"}
+      elif $kind == "attachment-retracted" then {conversation_kind: "interview", conversation: $channel, message: $id}
+      elif $kind == "walk-message" then {message: $id}
       else {} end)}'
 }
 
@@ -155,37 +154,37 @@ release_lock() {
   logger evil
   local resumed='{"ts":"2026-10-01T11:00:00Z","task":"T7","event":"resumed"}'
   AGENT_TEAM_CONFINE_WRITES=1 AGENT_TEAM_LEDGER_RELAY=$SPOOL run -1 "$BATS_TEST_TMPDIR/scripts/team-log" "$resumed"
-  assert_equal "$output" "team-log: a write-confined session cannot log resumed; only image-posted, image-retracted and walk-note are relayed"
-  AGENT_TEAM_CONFINE_WRITES=1 AGENT_TEAM_LEDGER_RELAY=$SPOOL run -1 "$BATS_TEST_TMPDIR/scripts/evil" "$(line x T7 image-posted 900 | jq -c .event)"
+  assert_equal "$output" "team-log: a write-confined session cannot log resumed; only attachment-posted, attachment-retracted and walk-message are relayed"
+  AGENT_TEAM_CONFINE_WRITES=1 AGENT_TEAM_LEDGER_RELAY=$SPOOL run -1 "$BATS_TEST_TMPDIR/scripts/evil" "$(line x T7 attachment-posted 900 | jq -c .event)"
   assert_equal "$output" "evil: refusing a ledger event: attachment-posted events are written by team-post, not evil"
   AGENT_TEAM_CONFINE_WRITES=1 AGENT_TEAM_LEDGER_RELAY=$SPOOL run -1 "$BATS_TEST_TMPDIR/scripts/evil" 'not json'
   assert_equal "$output" "evil: not a JSON object for the ledger: not json"
   [[ ! -e $SPOOL ]]
   # A session with no spool named logs nothing either.
   logger team-post
-  AGENT_TEAM_CONFINE_WRITES=1 run -1 "$BATS_TEST_TMPDIR/scripts/team-post" "$(line x T7 image-posted 900 | jq -c .event)"
+  AGENT_TEAM_CONFINE_WRITES=1 run -1 "$BATS_TEST_TMPDIR/scripts/team-post" "$(line x T7 attachment-posted 900 | jq -c .event)"
   assert_equal "$output" "team-post: a write-confined session names no relay spool (AGENT_TEAM_LEDGER_RELAY), so it cannot log attachment-posted"
   assert_equal "$(logged attachment-posted)$(logged resumed)" ""
 }
 
 @test "each forged line is refused, kept and said, with exit 2 after a Bash call and 0 at the stop, and the good lines are appended" {
   {
-    line team-post T17 image-posted 901
+    line team-post T17 attachment-posted 901
     line team-log T7 resumed ''
-    line team-ui T7 image-posted 902
-    line team-post T7 walk-note 903
+    line team-ui T7 attachment-posted 902
+    line team-post T7 walk-message 903
     echo 'not json'
     echo '{"writer":"team-post","event":{"task":"T7"}} {"writer":"team-post"}'
-    line team-post T7 image-posted 907 2222
-    line team-post T7 image-retracted 908 9999
-    line team-post T7 image-posted 904
-    line team-thread T7 walk-note 905
+    line team-post T7 attachment-posted 907 2222
+    line team-post T7 attachment-retracted 908 9999
+    line team-post T7 attachment-posted 904
+    line team-thread T7 walk-message 905
   } >"$SPOOL"
   cp "$SPOOL" "$BATS_TEST_TMPDIR/spooled"
   relay -2 --separate-stderr
   assert_equal "$output" ""
   assert_equal "$stderr" "ledger-relay: refused a relayed event: its task is T17, not this session's T7
-ledger-relay: refused a relayed event: resumed is not a relayed kind; only image-posted, image-retracted and walk-note are
+ledger-relay: refused a relayed event: resumed is not a relayed kind; only attachment-posted, attachment-retracted and walk-message are
 ledger-relay: refused a relayed event: attachment-posted events are written by team-post, not team-ui
 ledger-relay: refused a relayed event: walk-message events are written by team-thread or team-ui, not team-post
 ledger-relay: refused a relayed event: it is not one JSON object with a writer and an event
@@ -200,7 +199,7 @@ ledger-relay: refused a relayed event: its Discord thread is 9999, not T7's inte
   run_bin -0 team-log --check
 
   # At the stop it says the same and ends 0; a refusal is added to the kept ones.
-  line team-post T8 image-posted 906 >"$SPOOL"
+  line team-post T8 attachment-posted 906 >"$SPOOL"
   relay -0 --separate-stderr Stop
   assert_equal "$stderr" "ledger-relay: refused a relayed event: its task is T8, not this session's T7"
   assert_equal "$(wc -l <"$REFUSED")" 9
@@ -209,13 +208,13 @@ ledger-relay: refused a relayed event: its Discord thread is 9999, not T7's inte
 
 @test "an image line of any of the task's interview threads is appended, an earlier one's included, and one of no thread of the task's refused" {
   # A reseeded interview opens a new thread; a retract goes to the thread that holds the post.
-  echo '{"ts":"2026-10-01T10:30:00Z","task":"T7","event":"interview-thread","discord_thread":"6666"}' >>"$TEAM_HOME/ledger.jsonl"
+  echo '{"ts":"2026-10-01T10:30:00Z","task":"T7","event":"interview-conversation","conversation":"6666"}' >>"$TEAM_HOME/ledger.jsonl"
   {
-    line team-post T7 image-retracted 901 5555
-    line team-post T7 image-posted 902 5555
-    line team-post T7 image-posted 903 6666
-    line team-post T7 image-posted 904 9999
-    line team-post T7 image-posted 905 2222
+    line team-post T7 attachment-retracted 901 5555
+    line team-post T7 attachment-posted 902 5555
+    line team-post T7 attachment-posted 903 6666
+    line team-post T7 attachment-posted 904 9999
+    line team-post T7 attachment-posted 905 2222
   } >"$SPOOL"
   relay -2 --separate-stderr
   assert_equal "$stderr" "ledger-relay: refused a relayed event: its Discord thread is 9999, not one of T7's interview threads 5555, 6666
@@ -224,16 +223,16 @@ ledger-relay: refused a relayed event: its Discord thread is 2222, not one of T7
     "$TEAM_HOME/ledger.jsonl")" "attachment-retracted 5555 901
 attachment-posted 5555 902
 attachment-posted 6666 903"
-  assert_equal "$(jq -r .event.discord_message "$REFUSED")" "904
+  assert_equal "$(jq -r .event.message "$REFUSED")" "904
 905"
   run_bin -0 team-log --check
 }
 
 @test "a line already in the task's events is skipped, so a rerun appends nothing twice" {
-  line team-post T7 image-posted 901 >"$SPOOL"
+  line team-post T7 attachment-posted 901 >"$SPOOL"
   relay -0
-  line team-post T7 image-posted 901 >"$SPOOL"
-  line team-post T7 image-posted 902 >>"$SPOOL"
+  line team-post T7 attachment-posted 901 >"$SPOOL"
+  line team-post T7 attachment-posted 902 >>"$SPOOL"
   relay -0 --separate-stderr
   assert_equal "$output$stderr" ""
   assert_equal "$(logged attachment-posted | jq -r .message.id)" "901
@@ -241,8 +240,8 @@ attachment-posted 6666 903"
 }
 
 @test "a kill mid-run leaves the taken spool, and the next run appends each event of it once, before the new spool" {
-  line team-post T7 image-posted 901 >"$SPOOL"
-  line team-thread T7 walk-note 902 >>"$SPOOL"
+  line team-post T7 attachment-posted 901 >"$SPOOL"
+  line team-thread T7 walk-message 902 >>"$SPOOL"
   # The ledger's lock is held, so the hook stops at its first append, where it is killed.
   local pid
   hold_lock "$TEAM_HOME/ledger.jsonl.lock"
@@ -260,7 +259,7 @@ attachment-posted 6666 903"
 
   # A run that appended the first line before it was killed: the line is in the ledger already.
   jq -c .event "$RELAY_DIR"/ledger-relay.[0-9]*.jsonl | head -n 1 >>"$TEAM_HOME/ledger.jsonl"
-  line team-post T7 image-posted 903 >"$SPOOL"
+  line team-post T7 attachment-posted 903 >"$SPOOL"
   relay -0 --separate-stderr
   assert_equal "$output$stderr" ""
   assert_equal "$(jq -r 'select(.event | IN("attachment-posted", "walk-message")) | .message.id' "$TEAM_HOME/ledger.jsonl")" "901
@@ -276,7 +275,7 @@ attachment-posted 6666 903"
     (
       for i in {10..29}; do
         AGENT_TEAM_CONFINE_WRITES=1 AGENT_TEAM_LEDGER_RELAY=$SPOOL "$BATS_TEST_TMPDIR/scripts/team-post" \
-          "$(line team-post T7 image-posted "$writer$i" | jq -c .event)"
+          "$(line team-post T7 attachment-posted "$writer$i" | jq -c .event)"
       done
     ) 3>&- &
     pids+=($!)
@@ -304,7 +303,7 @@ attachment-posted 6666 903"
   local pid tries=0
   hold_lock "$SPOOL"
   AGENT_TEAM_CONFINE_WRITES=1 AGENT_TEAM_LEDGER_RELAY=$SPOOL "$BATS_TEST_TMPDIR/scripts/team-post" \
-    "$(line x T7 image-posted 901 | jq -c .event)" 3>&- &
+    "$(line x T7 attachment-posted 901 | jq -c .event)" 3>&- &
   pid=$!
   until find "/proc/$pid/fd" -lname "$SPOOL" 2>/dev/null | grep -q . || ((++tries > 200)); do sleep 0.05; done
   sleep 0.2
@@ -321,7 +320,7 @@ attachment-posted 6666 903"
   relay -0 --separate-stderr
   assert_equal "$output$stderr" ""
   AGENT_TEAM_ROLE=builder AGENT_TEAM_TASK=T9 run_bin -0 hooks/ledger-relay <<<'{"hook_event_name":"PostToolUse"}'
-  line team-post T7 image-posted 901 >"$BATS_TEST_TMPDIR/elsewhere"
+  line team-post T7 attachment-posted 901 >"$BATS_TEST_TMPDIR/elsewhere"
   ln -s "$BATS_TEST_TMPDIR/elsewhere" "$SPOOL"
   relay -0 --separate-stderr
   assert_equal "$output$stderr" ""
@@ -330,7 +329,7 @@ attachment-posted 6666 903"
 
   # A session of a role that is not write-confined never relays the task's spool, even a forged
   # line, so a refusal is never said to a session that did not spool it; the spool waits for one.
-  line team-post T7 image-posted 902 9999 >"$SPOOL"
+  line team-post T7 attachment-posted 902 9999 >"$SPOOL"
   local role
   for role in builder ops coordinator ''; do
     AGENT_TEAM_ROLE=$role AGENT_TEAM_TASK=T7 run_bin -0 --separate-stderr hooks/ledger-relay <<<'{"hook_event_name":"PostToolUse"}'
@@ -341,7 +340,7 @@ attachment-posted 6666 903"
   for role in topic reviewer; do
     AGENT_TEAM_ROLE=$role AGENT_TEAM_TASK=T7 run_bin -2 --separate-stderr hooks/ledger-relay <<<'{"hook_event_name":"PostToolUse"}'
     assert_equal "$stderr" "ledger-relay: refused a relayed event: its Discord thread is 9999, not T7's interview thread 5555"
-    line team-post T7 image-posted 902 9999 >"$SPOOL"
+    line team-post T7 attachment-posted 902 9999 >"$SPOOL"
   done
   rm "$SPOOL" "$REFUSED"
 
@@ -352,7 +351,7 @@ attachment-posted 6666 903"
 
 @test "ledger_append reads LEDGER_WRITER only in the relay hook itself" {
   local event
-  event=$(line x T7 image-posted 901 | jq -c .event)
+  event=$(line x T7 attachment-posted 901 | jq -c .event)
   logger team-thread
   LEDGER_WRITER=team-post run -1 "$BATS_TEST_TMPDIR/scripts/team-thread" "$event"
   assert_equal "$output" "team-thread: refusing a ledger event: attachment-posted events are written by team-post, not team-thread"

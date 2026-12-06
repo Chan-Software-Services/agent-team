@@ -48,7 +48,7 @@ discord_has() {
 # said <kind> <task> <scope> <message> [<channel>]: a merge-default-withdrawn or
 # merge-default-restored logged under <task>, in the task's thread by default.
 said() {
-  event "$2" "$1" "{scope: \"$3\", discord_message: \"$4\", discord_channel: \"${5:-1563}\"}"
+  event "$2" "$1" "{scope: \"$3\", message: \"$4\", channel: \"${5:-1563}\"}"
 }
 
 # Feed the case to every reader and check what each says: readers <holds> <ledger reasons as a JSON
@@ -110,7 +110,7 @@ readers() {
 
 @test "Daniel's approval on a product project, read back from their message: the default word holds, and merges" {
   default_word Daniel
-  event T14 answered '{id: "plan-T14", answer: "yes", discord_message: "1562661774950400000"}'
+  event T14 answered '{id: "plan-T14", answer: "yes", message: "1562661774950400000"}'
   launches
   readers true '[]' default
   assert_equal "$(merged_events | jq -r .message.id)" 1562661774950400000
@@ -127,7 +127,7 @@ readers() {
 @test "a withdrawn approval: no reader says the default word holds, and team-next takes no verdict" {
   default_word coordinator
   launches
-  event T14 plan-approval-withdrawn '{discord_message: "1562661774950400001"}'
+  event T14 plan-approval-withdrawn '{message: "1562661774950400001"}'
   local reasons='["T14'"'"'s plan approval was withdrawn at 2026-10-22T02:00:00Z in Discord message 1562661774950400001: approve the plan again"]'
   stub_reply claude '[]'
   passes
@@ -155,7 +155,7 @@ readers() {
 @test "Daniel's approval on the team's own project, with the reviewer App off: the default word does not hold" {
   review_app_off
   default_word Daniel
-  event T14 answered '{id: "plan-T14", answer: "yes", discord_message: "1562661774950400000"}'
+  event T14 answered '{id: "plan-T14", answer: "yes", message: "1562661774950400000"}'
   as_project agent-team
   launches
   readers false '["the team'"'"'s own project merges unattended only behind the reviewer App'"'"'s check, which is not set up"]' refused
@@ -211,7 +211,7 @@ readers() {
   as_project agent-team
   app_on
   default_word Daniel
-  event T14 answered '{id: "plan-T14", answer: "yes", discord_message: "1562661774950400000"}'
+  event T14 answered '{id: "plan-T14", answer: "yes", message: "1562661774950400000"}'
   launches
   readers true '[]' default
   assert_equal "$(merged_events | jq -r .check_run)" 4242
@@ -247,7 +247,7 @@ readers() {
   app_on
   app_runs
   default_word Daniel
-  event T14 answered '{id: "plan-T14", answer: "yes", discord_message: "1562661774950400000"}'
+  event T14 answered '{id: "plan-T14", answer: "yes", message: "1562661774950400000"}'
   launches
   # The check team-next posts at the pass is not on GitHub's stub, so the checks wait's line names it
   # missing, as team-merge does.

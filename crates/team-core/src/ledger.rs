@@ -11,7 +11,7 @@ use team_model::contract::CONTRACT;
 use team_model::error::{Error, FileAction, Reason};
 use team_model::lifecycle::{LifecycleReport, TABLE};
 use team_model::plan::Plan;
-use team_model::rename::wire_upcast;
+use team_model::rename::{version_1_names, wire_upcast};
 use team_model::upcast::CURRENT_VERSION;
 use team_platform::Platform;
 use team_platform::lock::LockGuard;
@@ -290,15 +290,24 @@ pub fn append_all_unless_gone(
 }
 
 fn contracted(input: &str, writer: &str) -> Result<Map<String, Value>, Error> {
-    let event = wire_upcast(&Value::Object(one_object(input)?));
-    let problems = CONTRACT.append_problems(&event, writer);
-    if !problems.is_empty() {
-        return Err(Error::refused(Reason::EventRefused(problems)));
-    }
+    let event = written(Value::Object(one_object(input)?), writer)?;
     let Value::Object(object) = event else {
         return Err(Error::refused(Reason::NotAJsonObject(input.to_owned())));
     };
     Ok(object)
+}
+
+fn written(event: Value, writer: &str) -> Result<Value, Error> {
+    let old = version_1_names(&event);
+    if !old.is_empty() {
+        return Err(Error::refused(Reason::EventRefused(old)));
+    }
+    let event = wire_upcast(&event);
+    let problems = CONTRACT.append_problems(&event, writer);
+    if !problems.is_empty() {
+        return Err(Error::refused(Reason::EventRefused(problems)));
+    }
+    Ok(event)
 }
 
 fn lifecycle_warnings(
@@ -420,12 +429,7 @@ pub fn check(writer: &str, inputs: &str) -> Result<Vec<String>, Error> {
             )
             | Err(_) => return Err(Error::refused(Reason::NotAJsonObject(line.to_owned()))),
         };
-        let value = wire_upcast(&value);
-        let problems = CONTRACT.append_problems(&value, writer);
-        if !problems.is_empty() {
-            return Err(Error::refused(Reason::EventRefused(problems)));
-        }
-        checked.push(compact(&value));
+        checked.push(compact(&written(value, writer)?));
     }
     Ok(checked)
 }

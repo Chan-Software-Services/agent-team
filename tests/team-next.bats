@@ -225,17 +225,17 @@ launched T7-builder c0000001"
   # An old held reads as Daniel's hold (legacy_cause), and a typed one is refused alike.
   event held '{reason: "Daniel paused it"}'
   sends builder ticket-done ticket=01 commits="[\"$sha\"]" "line=done"
-  refused "T7 is on Daniel's hold since 2026-11-01T10:00:00Z (held-1): Daniel paused it; only Daniel's word lifts it: team-log T7 resumed id=held-1 discord_message=<their message id>" T7 --report "$id"
+  refused "T7 is on Daniel's hold since 2026-11-01T10:00:00Z (held-1): Daniel paused it; only Daniel's word lifts it: team-log T7 resumed id=held-1 message=<their message id>" T7 --report "$id"
   event resumed '{}'
-  event held '{reason: "Daniel: not now", cause: "daniel-hold", discord_message: "1563000000000000044"}'
+  event held '{reason: "Daniel: not now", cause: "daniel-hold", message: "1563000000000000044"}'
   # A report that launches nothing is refused too.
   sends builder question "text=which way? | options: a, b"
   refused "T7 is on Daniel's hold since 2026-11-01T10:00:00Z (held-2): Daniel: not now" T7 --report "$id"
-  event resumed '{id: "held-2", discord_message: "1563000000000000046"}'
+  event resumed '{id: "held-2", message: "1563000000000000046"}'
   event asked '{id: "scope", text: "Which scope?"}'
   sends builder ticket-done ticket=01 commits="[\"$sha\"]" "line=done"
   refused "T7 has an unanswered ask, scope, since 2026-11-01T10:00:00Z" T7 --report "$id"
-  event answered '{id: "scope", text: "This one.", discord_message: "1563000000000000045"}'
+  event answered '{id: "scope", text: "This one.", message: "1563000000000000045"}'
   grep -v plan-approved "$TEAM_HOME/ledger.jsonl" >"$BATS_TEST_TMPDIR/l" && cp "$BATS_TEST_TMPDIR/l" "$TEAM_HOME/ledger.jsonl"
   refused "T7 has no plan-approved, so no ticket hand-off" T7 --report "$id"
   event plan-approved '{by: "coordinator"}'
@@ -244,7 +244,7 @@ launched T7-builder c0000001"
 }
 
 @test "refused with nothing changed while the plan approval is withdrawn, naming the withdrawal, until the plan is approved again" {
-  event plan-approval-withdrawn '{discord_message: "1563000000000000047"}'
+  event plan-approval-withdrawn '{message: "1563000000000000047"}'
   local named="T7's plan approval was withdrawn at 2026-11-01T10:00:00Z in Discord message 1563000000000000047"
   sends builder ticket-done ticket=01 commits="[\"$sha\"]" "line=done"
   refused "team-next: $named, so no ticket hand-off; approve the plan again first (step 3 of the manual)" T7 --report "$id"
@@ -270,7 +270,7 @@ launched T7-builder c0000001"
   event asked '{id: "scope", text: "Which scope?"}'
   sends builder ticket-done ticket=01 commits="[\"$sha\"]" "line=done"
   refused "T7 has an unanswered ask, scope" T7 --report "$id"
-  event answered '{id: "scope", text: "This one.", discord_message: "1563000000000000045"}'
+  event answered '{id: "scope", text: "This one.", message: "1563000000000000045"}'
   run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_equal "$output" "already logged ticket-done ticket=01 commits=[\"$sha\"] note=done
 already logged done role=builder session=b0000001

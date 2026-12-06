@@ -786,7 +786,7 @@ queued_line() {
 # park's since, a Discord message's age) reads them.
 opened_task() {
   jq -cn --arg task "$1" --arg path "${2:-feature}" '"2026-01-01T00:00:00Z" as $ts
-    | {ts: $ts, task: $task, event: "thread", discord_thread: "1563000000000000000"},
+    | {ts: $ts, task: $task, event: "conversation", conversation: "1563000000000000000"},
       {ts: $ts, task: $task, event: "opened", project: "proj", path: $path, type: "feat", title: "X",
        branch: "feat/\($task)-x", base: "dev", base_sha: "0000000000000000000000000000000000000000",
        worktree: "/w/\($task)"}' >>"$TEAM_HOME/ledger.jsonl"

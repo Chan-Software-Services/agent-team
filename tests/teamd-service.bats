@@ -20,7 +20,7 @@ SCRIPT
 # Append a thread event for task <task> to TEAM_HOME's ledger: thread <task>
 thread() {
   run --separate-stderr "$BATS_TEST_TMPDIR/bin/team-thread" \
-    "{\"ts\":\"2026-10-22T02:00:00Z\",\"task\":\"$1\",\"event\":\"thread\",\"discord_thread\":\"1563\"}"
+    "{\"ts\":\"2026-10-22T02:00:00Z\",\"task\":\"$1\",\"event\":\"conversation\",\"conversation\":\"1563\"}"
   assert_equal "$stderr" ""
   assert_equal "$status" 0
 }
@@ -113,9 +113,9 @@ service_pid() {
 }
 
 @test "a service that cannot start is said with its log's last line and its exit, nothing appended" {
-  printf '{"ts":"2026-10-22T02:00:00Z","task":"T1","event":"thread"' >"$TEAM_HOME/ledger.jsonl"
+  printf '{"ts":"2026-10-22T02:00:00Z","task":"T1","event":"conversation"' >"$TEAM_HOME/ledger.jsonl"
   run --separate-stderr "$TEAM_TEAMD" ledger append --writer team-thread \
-    <<<'{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"thread","discord_thread":"1563"}'
+    <<<'{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"conversation","conversation":"1563"}'
   assert_equal "$status" 70
   assert_equal "$output" ""
   assert_equal "$stderr" "the ledger's last line is torn at byte 0: append nothing until it is mended by hand"

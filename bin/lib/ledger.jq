@@ -79,9 +79,9 @@ def field_types($kind): $kind.required + ($kind.optional // {}) + {note: "string
 # starts with [ or { is JSON; any other list is a comma list, each item trimmed, none the empty
 # list, and any other object key:value pairs separated by commas, each trimmed, a value a number
 # when it reads as one. A list of whole numbers holds each item that is a whole number written as
-# a string as the number. A choice, a string, an id or digits, any discord_* field, and a whole number of
-# 16 digits or more (which a JSON number cannot hold exactly) are kept as written; anything else is
-# JSON when it parses as JSON, else a string.
+# a string as the number. A choice, a string, an id or digits, a door reference (message, channel,
+# conversation) on any kind, and a whole number of 16 digits or more (which a JSON number cannot
+# hold exactly) are kept as written; anything else is JSON when it parses as JSON, else a string.
 def typed_value($name; $want):
   def trimmed: sub("^\\s+"; "") | sub("\\s+$"; "");
   def items:
@@ -103,7 +103,7 @@ def typed_value($name; $want):
             else {value: ($parsed | map({key, value: (.value | if test("^-?[0-9]+(\\.[0-9]+)?$") then tonumber else . end)}) | from_entries)}
             end
         end
-    elif ($want | type) == "array" or ($want | IN("string", "id", "digits")) or ($name | startswith("discord_"))
+    elif ($want | type) == "array" or ($want | IN("string", "id", "digits")) or ($name | IN("message", "channel", "conversation"))
       or test("^-?[0-9]{16,}$") then {value: .}
     else {value: ((try fromjson catch null) | if . == null or (type == "number" and isnan) then $raw else . end)}
     end
@@ -667,7 +667,7 @@ def lifecycle_launch_refusal($task; $role; $past; $hint; $ticket):
     (if $role == "ops" then empty
      else
        ([.parks[] | select(.cause == "daniel-hold")] | last // empty
-        | "\($task) is on Daniel's hold since \(.since) (\(.id)): \(.reason); only Daniel's word lifts it: team-log \($task) resumed id=\(.id) discord_message=<their message id>"),
+        | "\($task) is on Daniel's hold since \(.since) (\(.id)): \(.reason); only Daniel's word lifts it: team-log \($task) resumed id=\(.id) message=<their message id>"),
        (.asks[] | select((.passed | not) and (IN(.id; $past[]) | not)
           and (.tickets == null or ($ticket != null and IN($ticket; .tickets[]))))
         | "\($task) has an unanswered ask, \(.id), since \(.ts)" + (if $hint then "; launch past it with --past-ask \(.id)" else "" end)),

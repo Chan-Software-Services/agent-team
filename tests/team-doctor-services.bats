@@ -851,11 +851,11 @@ RECORDS_FIX="fix what it names in the team home (team-log --check and team-proje
   tools_at arch
   local empty
   empty=$(printf '' | sha256sum | cut -d' ' -f1)
-  printf '%s\n' "{\"ts\":\"2026-10-24T01:00:00Z\",\"task\":\"T1\",\"event\":\"thread\",\"discord_thread\":\"1563\",\"v\":1,\"prev\":\"$empty\"}" \
+  printf '%s\n' "{\"ts\":\"2026-10-24T01:00:00Z\",\"task\":\"T1\",\"event\":\"conversation\",\"conversation\":\"1563\",\"v\":1,\"prev\":\"$empty\"}" \
     >"$TEAM_HOME/ledger.jsonl"
   run_bin -0 team-doctor
   assert_equal "$(line_of records)" "PASS records: the ledger meets its contract (1 line), the registry passes (2 projects) and machine/secrets.md describes every enabled secret"
-  echo '{"ts":"2026-10-24T01:01:00Z","task":"T2","event":"thread","discord_thread":"1564"}' >>"$TEAM_HOME/ledger.jsonl"
+  echo '{"ts":"2026-10-24T01:01:00Z","task":"T2","event":"conversation","conversation":"1564"}' >>"$TEAM_HOME/ledger.jsonl"
   run_bin -1 team-doctor
   assert_equal "$(line_of records)" "FAIL records: $TEAM_HOME/ledger.jsonl:2: carries no v after the chain began at line 1, so it was written outside the Rust append (1 of 2 lines break the ledger contract); fix: $RECORDS_FIX"
 }

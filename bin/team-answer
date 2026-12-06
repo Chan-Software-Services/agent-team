@@ -18,11 +18,11 @@
 # the bot token through the Discord API from the task's thread, else #coordinator, and its author
 # must be in the top-level allowFrom of the Discord plugin's ~/.claude/channels/discord/access.json,
 # as team-merge checks merge-approved. It must have been sent after the latest asked of <id>:
-# after its question's message (the asked's discord_message, which team-ask logs), else no
+# after its question's message (the asked's message, which team-ask logs), else no
 # earlier than the asked's ts, as team-merge holds an approval to its PR's time; and never
 # edited, so the text logged is the text Daniel sent (answer_message in bin/lib/team.sh, which
 # team-run-approved holds the answer it runs on to as well); and it must have text. Then it logs
-# answered id=<id> answer=<the message's text, verbatim> discord_message=<its id>, which ends the
+# answered id=<id> answer=<the message's text, verbatim> message=<its id>, which ends the
 # ask's wait (the one its asked parks, or an old waiting cause=ask ask=<id>), with no resumed;
 # for each old wait on it still standing (a waiting reason="ask <id>" with no cause, from before
 # team-ask typed it) it logs resumed id=<that wait's id>, ending it alone; then it commits the
@@ -80,7 +80,7 @@ if [[ -n $item ]]; then
   read -r kind task id list <<<"$named"
   case $kind in
     ask) ;;
-    pr) die "item $item is $task's PR $id, which Daniel's word merges: on a merge word, log team-log $task merge-approved url=$id discord_message=$message head=<the full sha you asked on>, then run team-merge $task" ;;
+    pr) die "item $item is $task's PR $id, which Daniel's word merges: on a merge word, log team-log $task merge-approved url=$id message=$message head=<the full sha you asked on>, then run team-merge $task" ;;
     interview) die "item $item is $task's interview, which Daniel answers in <#$id>; nothing is logged" ;;
     walk)
       where="its task's thread"
@@ -127,7 +127,7 @@ fi
 
 ledger_append "$(jq -nc --arg ts "$(date -u +%FT%TZ)" --arg task "$task" --arg id "$id" --arg message "$message" \
   --argjson word "$word" --arg item "$item" '{ts: $ts, task: $task, event: "answered", id: $id, answer: $word.message.content,
-    discord_message: $message} + if $item == "" then {} else {item: ($item | tonumber)} end')"
+    message: $message} + if $item == "" then {} else {item: ($item | tonumber)} end')"
 # A typed wait on the ask (team-ask's, cause ask) ends with the answered, which settles its ask;
 # an old one, its line with no cause, ends with a resumed naming it.
 old_waits=$(ledger_jq 'lifecycle.parks[] | select((.typed | not) and .kind == "waiting" and .reason == "ask \($id)") | .id' \

@@ -43,7 +43,7 @@ event() {
 open_task() {
   event T14 opened '{project: "proj", path: "feature", type: "feat", title: "The tooling",
     branch: "feat/T14-tooling", base: "main", base_sha: "0123456", worktree: "/w/1"}'
-  event T14 thread '{discord_thread: "1563"}'
+  event T14 conversation '{conversation: "1563"}'
   event T14 launch '{role: "builder", session: "59709d99", worktree: "/w/1", toolkits: [],
     project: "proj", branch: "feat/T14-tooling"}'
 }
@@ -184,7 +184,7 @@ review_facts() {
   # A script ask waits for its own yes, so the merge word for the PR its text names leaves it.
   event T14 asked '{id: "startup", text: "run it before https://github.com/o/r/pull/1 merges?",
     script: "/w/14/fix.sh", sha256: ("a" * 64)}'
-  event T14 merge-approved '{url: "https://github.com/o/r/pull/1/", discord_message: "1563000000000000001"}'
+  event T14 merge-approved '{url: "https://github.com/o/r/pull/1/", message: "1563000000000000001"}'
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c '[.pending_asks[].id]' <<<"$output")" '["merge-12","startup"]'
   event T14 answered '{id: "startup", answer: "yes"}'
@@ -200,13 +200,13 @@ review_facts() {
   event T14 asked '{id: "plan", text: "Approve the plan, and its merge?"}'
   event T14 asked '{id: "name", text: "Which name?"}'
   event T14 asked '{id: "other", text: "And this?"}'
-  event T14 merge-preapproved '{project: "proj", ask: "plan", discord_message: "1563000000000000001", scope: ["src/"]}'
+  event T14 merge-preapproved '{project: "proj", ask: "plan", message: "1563000000000000001", scope: ["src/"]}'
   event T14 answered '{id: "name", answer: "team-state"}'
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c '[.pending_asks[].id]' <<<"$output")" '["other"]'
   # It settles only an ask logged before it, and only the one it names.
   event T14 asked '{id: "plan", text: "Approve the new plan?"}'
-  event T15 merge-preapproved '{project: "proj", ask: "plan", discord_message: "1563000000000000002", scope: ["src/"]}'
+  event T15 merge-preapproved '{project: "proj", ask: "plan", message: "1563000000000000002", scope: ["src/"]}'
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c '[.pending_asks[].id]' <<<"$output")" '["other","plan"]'
 }
@@ -564,7 +564,7 @@ TOML
   open_task
   event T14 pr '{url: "https://github.com/owner/proj/pull/5", head: "1111111"}'
   event T14 history-rewritten "{branch: \"feat/T14-tooling\", old_head: \"1111111\", head: \"${head:0:8}\"}"
-  event T14 merge-approved '{url: "https://github.com/owner/proj/pull/5", discord_message: "1564"}'
+  event T14 merge-approved '{url: "https://github.com/owner/proj/pull/5", message: "1564"}'
   view='{"number": 5, "state": "OPEN", "baseRefName": "main", "headRefOid": "'"$head"'"}'
   checks='[
     {"name": "shellcheck", "bucket": "pass", "state": "SUCCESS"},
@@ -611,9 +611,9 @@ TOML
   event T14 pr '{url: "https://github.com/owner/proj/pull/5", head: "1111111"}'
   event T14 pr '{url: "https://github.com/other/repo/pull/5", head: "3333333"}'
   event T14 pr '{url: "https://github.com/owner/proj/pull/5", head: "1111111"}'
-  event T14 merge-approved '{url: "https://github.com/owner/proj/pull/4", discord_message: "1564"}'
-  event T14 merge-approved '{url: "https://github.com/other/repo/pull/5", discord_message: "1565"}'
-  event T14 merge-approved '{pr: 5, discord_message: "1566"}'
+  event T14 merge-approved '{url: "https://github.com/owner/proj/pull/4", message: "1564"}'
+  event T14 merge-approved '{url: "https://github.com/other/repo/pull/5", message: "1565"}'
+  event T14 merge-approved '{pr: 5, message: "1566"}'
   stub_github '{"number": 5, "state": "MERGED", "baseRefName": "main", "headRefOid": "'"$head"'"}' \
     '[{"name": "agent-review", "bucket": "fail", "state": "FAILURE"}]' '[]'
   run_bin -0 team-state T14 --json
@@ -630,7 +630,7 @@ TOML
   event T14 pr '{url: "https://github.com/owner/proj/pull/5", head: "1111111"}'
   event T14 review '{verdict: "pass", head: "1111111"}'
   ledger_line '{ts: "2026-10-22T03:00:00Z", task: "T14", event: "merge-approved",
-    url: "https://github.com/owner/proj/pull/5", head: "1111111", discord_message: "1564"}'
+    url: "https://github.com/owner/proj/pull/5", head: "1111111", message: "1564"}'
   event T14 review '{verdict: "findings", head: "1111111"}'
   event T14 pr '{url: "https://github.com/owner/proj/pull/5", head: "'"${head:0:7}"'"}'
   event T14 review '{verdict: "pass", head: "'"${head:0:7}"'"}'
@@ -778,7 +778,7 @@ EOF
   open_task
   event T14 plan-approved '{by: "Daniel"}'
   event T14 pr "{url: \"https://github.com/owner/proj/pull/5\", head: \"$head\"}"
-  event T14 merge-approved '{url: "https://github.com/owner/proj/pull/5", discord_message: "1564"}'
+  event T14 merge-approved '{url: "https://github.com/owner/proj/pull/5", message: "1564"}'
   stub_reply claude '[{"id": "59709d99", "sessionId": "59709d99-7687", "name": "T14-builder", "status": "idle", "state": "working"}]'
   github_down
   run_bin -0 team-state T14 --json
@@ -982,14 +982,14 @@ EOF
   # A: a feature task's interview ends at the planner's done, while the phase stays planning.
   ledger_line '{ts: "2026-10-22T02:00:00Z", task: "T14", event: "opened", project: "proj", path: "feature",
     type: "feat", title: "The tooling", branch: "feat/T14-tooling", base: "main", worktree: "/w/1"}'
-  ledger_line '{ts: "2026-10-22T02:10:00Z", task: "T14", event: "interview-thread", discord_thread: "1563000000000000001"}'
+  ledger_line '{ts: "2026-10-22T02:10:00Z", task: "T14", event: "interview-conversation", conversation: "1563000000000000001"}'
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c '[.phase, .interview]' <<<"$output")" '["planning",{"since":"2026-10-22T02:10:00Z","thread":"1563000000000000001"}]'
   event T14 "done" '{role: "planner"}'
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c '[.phase, .interview]' <<<"$output")" '["planning",null]'
   # B: an interview under way stands while a blocked park does, and ends at a plan-approved.
-  ledger_line '{ts: "2026-10-22T03:00:00Z", task: "T14", event: "interview-thread", discord_thread: "1563000000000000002"}'
+  ledger_line '{ts: "2026-10-22T03:00:00Z", task: "T14", event: "interview-conversation", conversation: "1563000000000000002"}'
   event T14 blocked '{reason: "a denied push"}'
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c '[.phase, .interview.thread]' <<<"$output")" '["blocked","1563000000000000002"]'
@@ -999,14 +999,14 @@ EOF
   # C: a small task opens in building, and its interview stands there.
   ledger_line '{ts: "2026-10-22T04:00:00Z", task: "T15", event: "opened", project: "proj", path: "small",
     type: "fix", title: "A fix", branch: "fix/T15-fix", base: "main", worktree: "/w/2"}'
-  ledger_line '{ts: "2026-10-22T04:10:00Z", task: "T15", event: "interview-thread", discord_thread: "1563000000000000003"}'
+  ledger_line '{ts: "2026-10-22T04:10:00Z", task: "T15", event: "interview-conversation", conversation: "1563000000000000003"}'
   run_bin -0 team-state T15 --json
   assert_equal "$(jq -c '[.phase, .interview.thread]' <<<"$output")" '["building","1563000000000000003"]'
   # D: a topic's interview stands from its interview-thread, past a done, and ends at its close.
   ledger_line '{ts: "2026-10-22T05:00:00Z", task: "T16", event: "opened", project: "proj", path: "topic",
     type: "research", title: "A topic", branch: "research/T16-topic", base: "main", worktree: "/w/3",
-    discord_message: "1564000000000000016", discord_channel: "1562486564871995482"}'
-  ledger_line '{ts: "2026-10-22T05:10:00Z", task: "T16", event: "interview-thread", discord_thread: "1563000000000000004"}'
+    message: "1564000000000000016", channel: "1562486564871995482"}'
+  ledger_line '{ts: "2026-10-22T05:10:00Z", task: "T16", event: "interview-conversation", conversation: "1563000000000000004"}'
   event T16 "done" '{role: "planner"}'
   run_bin -0 team-state T16 --json
   assert_equal "$(jq -c .interview <<<"$output")" '{"since":"2026-10-22T05:10:00Z","thread":"1563000000000000004"}'
@@ -1037,14 +1037,14 @@ EOF
   assert_equal "$output" "T14 proj feature building | no live worker | walk on since 2026-10-22T05:00:00Z | parks: waiting-1 daniel since 2026-10-22T02:00:00Z: walk the import page"
   # A walk in the task's interview thread says so, in both forms.
   ledger_line '{ts: "2026-10-22T05:10:00Z", task: "T14", event: "walk", state: "off"}'
-  ledger_line '{ts: "2026-10-22T05:20:00Z", task: "T14", event: "walk", state: "on", thread: "interview"}'
+  ledger_line '{ts: "2026-10-22T05:20:00Z", task: "T14", event: "walk", state: "on", conversation_kind: "interview"}'
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c .walk <<<"$output")" '{"since":"2026-10-22T05:20:00Z","thread":"interview"}'
   run_bin -0 team-state T14
   assert_equal "$output" "T14 proj feature building | no live worker | walk on since 2026-10-22T05:20:00Z in its interview thread | parks: waiting-1 daniel since 2026-10-22T02:00:00Z: walk the import page"
   # Daniel's word that the primary stack was reseeded goes with it, in the JSON.
   ledger_line '{ts: "2026-10-22T05:30:00Z", task: "T14", event: "walk", state: "off"}'
-  ledger_line '{ts: "2026-10-22T05:40:00Z", task: "T14", event: "walk", state: "on", thread: "interview", reseeded: "1564000000000000020", reseeded_port: 5173}'
+  ledger_line '{ts: "2026-10-22T05:40:00Z", task: "T14", event: "walk", state: "on", conversation_kind: "interview", reseeded: "1564000000000000020", reseeded_port: 5173}'
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c .walk <<<"$output")" '{"since":"2026-10-22T05:40:00Z","thread":"interview","reseeded":"1564000000000000020","reseeded_port":5173}'
   # A walk left on ends with its task.
@@ -1094,7 +1094,7 @@ approved() {
 # in #coordinator.
 said() {
   ledger_line --arg t "${4:-T14}" --arg e "$1" --arg s "$2" --arg m "$3" \
-    '{ts: "2026-10-22T03:00:00Z", task: $t, event: $e, scope: $s, discord_message: $m, discord_channel: "1562486564871995482"}'
+    '{ts: "2026-10-22T03:00:00Z", task: $t, event: $e, scope: $s, message: $m, channel: "1562486564871995482"}'
 }
 
 # Whether gh was asked for PR #5's file list.

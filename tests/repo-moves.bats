@@ -55,7 +55,7 @@ event() {
 opened() {
   event "$1" opened '{project: "conv", path: "feature", type: "feat", title: "The move",
     branch: "feat/'"$1"'-move", base: "dev", base_sha: "0123456", worktree: "/w/1"}'
-  event "$1" thread '{discord_thread: "1563"}'
+  event "$1" conversation '{conversation: "1563"}'
   event "$1" launch '{role: "builder", session: "59709d99", worktree: "/w/1", toolkits: [],
     project: "conv", branch: "feat/'"$1"'-move"}'
 }
@@ -66,7 +66,7 @@ across_the_move() {
   opened T14
   event T14 pr "{url: \"$old\", head: \"$head\", project: \"conv\"}"
   event T14 review "{head: \"$head\", verdict: \"pass\"}"
-  event T14 merge-approved "{url: \"$old\", discord_message: \"1562661774950400000\", head: \"$head\"}"
+  event T14 merge-approved "{url: \"$old\", message: \"1562661774950400000\", head: \"$head\"}"
   event T14 pr "{url: \"$new\", head: \"$head\", project: \"conv\"}"
   event T14 ci "{url: \"$new\", head: \"$head\", outcome: \"passed\"}"
 }
@@ -103,11 +103,11 @@ all_new_owner() {
   opened T15
   event T15 pr "{url: \"${old%7}8\", head: \"$head\", project: \"conv\"}"
   event T15 review "{head: \"$head\", verdict: \"pass\"}"
-  event T15 merge-approved "{url: \"${new%7}8\", discord_message: \"1562661774950400001\", head: \"$head\"}"
+  event T15 merge-approved "{url: \"${new%7}8\", message: \"1562661774950400001\", head: \"$head\"}"
   # T16: an ask naming the old URL, answered by a merge-approved of the new.
   opened T16
   event T16 asked "{id: \"merge\", text: \"Merge ${old%7}9 at ${head:0:7}?\"}"
-  event T16 merge-approved "{url: \"${new%7}9\", discord_message: \"1562661774950400002\"}"
+  event T16 merge-approved "{url: \"${new%7}9\", message: \"1562661774950400002\"}"
   run_bin -0 team-inbox
   assert_equal "$output" "wrote waiting.md: 1 item"
   assert_equal "$(jq -r '.items[] | "\(.n) \(.key)"' "$TEAM_HOME/waiting.json")" "1 pr $new"

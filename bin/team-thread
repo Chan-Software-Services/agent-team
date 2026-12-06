@@ -13,12 +13,12 @@
 #        team-thread history T<n>
 #        team-thread archive [--all] [--dry-run]
 #   <task> <project> <title>  Opens the task's thread under #coordinator, named "T<n> · <project>
-#             · <title>", logs it as thread and prints its id; one already logged is printed
+#             · <title>", logs it as conversation and prints its id; one already logged is printed
 #             without calling Discord.
 #   --interview  Opens the open task's interview thread under the interview channel
 #             (INTERVIEW_CHANNEL in bin/lib/team.sh), a topic task's (opened with the path topic)
 #             under the topic channel (TOPIC_CHANNEL), named as its thread from its opened event,
-#             logs it as interview-thread and prints its id, or prints the one already logged.
+#             logs it as interview-conversation and prints its id, or prints the one already logged.
 #             A new one brings the team home's waiting.md up to date (refresh_inbox in
 #             bin/lib/team.sh: team-inbox; a failure is one line on stderr, and the exit stays 0).
 #             The plugin delivers nothing from that channel, so the coordinator never hears what
@@ -47,7 +47,7 @@
 #             the limit, first bytes of another kind, a failed download or a ui/ it cannot write
 #             in. None of these ends the wait.
 #             While the task's walk is on in this thread, it first logs the latest of them as a
-#             walk-note, its id and the time, never its words, which keeps the walk counting
+#             walk-message, its id and the time, never its words, which keeps the walk counting
 #             (walk_holds in bin/lib/ledger.jq); a line that cannot be logged is said on stderr, and
 #             the messages still print.
 #   history   Prints every message of the open task's latest interview thread, Daniel's and the
@@ -62,7 +62,7 @@
 #             allows: the team home's waiting.json (what waiting.md lists, its owed replies
 #             included) names nothing of it, by its task or its id, and its last message is at
 #             least a day old. Its work is done when a task's closed event names it (team-close
-#             logs the task's thread and interview thread as threads, and archives each the rule
+#             logs the task's thread and interview thread as conversations, and archives each the rule
 #             allows then) or the assistant closed its topic (team-assistant thread --close, in
 #             the team home's assistant/topics.jsonl); --all adds every thread and interview
 #             thread of each closed task, the closes from before the rule among them. It reads
@@ -127,7 +127,7 @@ fenced() {
 open_thread() {
   local existing body id
   existing=$(task_events "$1" |
-    ledger_jq 'select(.event == ({event: $kind} | wire_upcast | .event)) | .conversation | door_id | strings' -r --arg kind "$2" |
+    ledger_jq 'select(.event == $kind) | .conversation | door_id | strings' -r --arg kind "$2" |
     tail -n 1)
   if [[ -n $existing ]]; then
     echo "$existing"
@@ -144,7 +144,7 @@ open_thread() {
     -d "$body" | jq -r .id 2>/dev/null || true)
   [[ $id =~ ^[0-9]+$ ]] || die "Discord did not return a thread id"
   ledger_append "$(jq -cn --arg task "$1" --arg kind "$2" --arg thread "$id" \
-    '{ts: (now | todate), task: $task, event: $kind, discord_thread: $thread}')"
+    '{ts: (now | todate), task: $task, event: $kind, conversation: $thread}')"
   echo "$id"
 }
 
@@ -298,7 +298,7 @@ log_walk_note() {
   walk=$(task_event_array "$1" | ledger_jq 'qc_walk.thread // empty' -r) || walk=''
   [[ $walk == interview ]] || return 0
   id=$(tail -n 1 "$2" | jq -r .id)
-  (ledger_append "$(jq -cn --arg task "$1" --arg id "$id" '{ts: (now | todate), task: $task, event: "walk-note", discord_message: $id}')") ||
+  (ledger_append "$(jq -cn --arg task "$1" --arg id "$id" '{ts: (now | todate), task: $task, event: "walk-message", message: $id}')") ||
     echo "${0##*/}: could not log the walk note of message $id, so this message does not keep $1's walk counting" >&2
 }
 
@@ -468,7 +468,7 @@ if [[ $# -eq 2 && $2 == --interview ]]; then
   # Printing the thread already logged calls no one, so only a new one is fenced.
   jq -e 'any(.[]; .event == "interview-conversation")' <<<"$events" >/dev/null ||
     fenced "opens no interview thread; the coordinator on the holder does."
-  open_thread "$task" interview-thread "$parent" \
+  open_thread "$task" interview-conversation "$parent" \
     "$(jq -r 'map(select(.event == "opened")) | last | "\(.task) · \(.project) · \(.title)"' <<<"$events")"
   # The interview is listed in waiting.md once its thread is logged; one already logged changed nothing.
   if ((${#LEDGER_KINDS[@]})); then
@@ -481,4 +481,4 @@ fi
 task=$1 project=$2 title=$3
 [[ $task =~ ^T[1-9][0-9]*$ ]] || usage_error "task must look like T<n>, got '$task'"
 if why=$(worker_refusal "$task" "opens a Discord thread"); then die "$why"; fi
-open_thread "$task" thread "$COORDINATOR_CHANNEL" "$task · $project · $title"
+open_thread "$task" conversation "$COORDINATOR_CHANNEL" "$task · $project · $title"

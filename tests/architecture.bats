@@ -49,7 +49,7 @@ launched() {
 
 # schedule <ts> <every_hours>
 schedule() {
-  event "$1" T713 architecture-schedule "{every_hours: $2, discord_message: \"1563171945980370967\"}"
+  event "$1" T713 architecture-schedule "{every_hours: $2, message: \"1563171945980370967\"}"
 }
 
 # ago <hours>: the UTC time that many hours before now.

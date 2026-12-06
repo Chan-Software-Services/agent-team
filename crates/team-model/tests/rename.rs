@@ -3,10 +3,11 @@
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use team_model::contract::{CONTRACT, FieldType};
 use team_model::rename::{
     DOOR, FIELDS, GENERATED, KINDS, On, REFERENCES, Shape, VERSION, new_kind, upcast_jq,
+    version_1_names,
 };
 
 static VERSION_1: LazyLock<Value> = LazyLock::new(|| {
@@ -255,4 +256,53 @@ fn the_jq_module_carries_its_generated_marker_and_one_def() {
         .collect();
     assert_eq!(defs, ["def wire_upcast:"]);
     assert!(text.ends_with("  else . end;\n"));
+}
+
+#[test]
+fn a_line_in_version_1s_names_is_named_kind_and_field_with_what_to_write() {
+    assert_eq!(
+        version_1_names(&json!({"event": "image-posted", "thread": "task", "discord_thread": "1", "discord_message": "2", "file": "a.png"})),
+        [
+            "image-posted is version 1's name; write attachment-posted",
+            "image-posted.thread is version 1's name; write conversation_kind",
+            "image-posted.discord_thread is version 1's name; write conversation",
+            "image-posted.discord_message is version 1's name; write message",
+        ]
+    );
+    assert_eq!(
+        version_1_names(&json!({"event": "merged", "discord_message": "2", "discord_channel": "3"})),
+        [
+            "merged.discord_message is version 1's name; write message",
+            "merged.discord_channel is version 1's name; write channel",
+        ]
+    );
+    assert_eq!(
+        version_1_names(&json!({"event": "walk", "state": "on", "thread": "interview"})),
+        ["walk.thread is version 1's name; write conversation_kind"]
+    );
+    assert_eq!(
+        version_1_names(&json!({"event": "closed", "threads": ["1"]})),
+        ["closed.threads is version 1's name; write conversations"]
+    );
+    for kind in KINDS {
+        assert_eq!(
+            version_1_names(&json!({"event": kind.old})),
+            [format!("{} is version 1's name; write {}", kind.old, kind.new)]
+        );
+        assert_eq!(version_1_names(&json!({"event": kind.new})), Vec::<String>::new());
+    }
+}
+
+#[test]
+fn a_line_in_version_2s_names_or_no_event_has_no_version_1_name() {
+    for line in [
+        json!({"event": "attachment-posted", "conversation_kind": "task", "conversation": "1", "message": "2"}),
+        json!({"event": "walk", "state": "on", "conversation_kind": "interview"}),
+        json!({"event": "closed", "conversations": ["1"]}),
+        json!({"event": "asked", "thread": "a field no table renames on asked"}),
+        json!({"discord_message": "2"}),
+        json!(["discord_message"]),
+    ] {
+        assert_eq!(version_1_names(&line), Vec::<String>::new(), "{line}");
+    }
 }

@@ -70,7 +70,7 @@ COORDINATOR=1562486564871995482
 
 # A thread of the task, as team-thread logs it: thread <task> <id>
 thread() {
-  jq -cn --arg task "$1" --arg id "$2" '{ts: (now | todate), task: $task, event: "thread", discord_thread: $id}' \
+  jq -cn --arg task "$1" --arg id "$2" '{ts: (now | todate), task: $task, event: "conversation", conversation: $id}' \
     >>"$TEAM_HOME/ledger.jsonl"
 }
 
@@ -527,7 +527,7 @@ LINES
   opened_task T14
   run_bin -0 team-log T14 ticket-done ticket=12 'commits=["1234567"]'
   run_bin -0 team-log T14 pr url=https://github.com/Chan-Software-Services/agent-team/pull/5 head=1234567 note=true
-  run_bin -0 team-log T14 merge-approved url=https://github.com/Chan-Software-Services/agent-team/pull/5 discord_message=1563000000000000123456789 head=1234567
+  run_bin -0 team-log T14 merge-approved url=https://github.com/Chan-Software-Services/agent-team/pull/5 message=1563000000000000123456789 head=1234567
   assert_equal "$(logged_after 2)" "$(
     cat <<'LINES'
 {"task":"T14","event":"ticket-done","ticket":"12","commits":["1234567"]}
@@ -539,8 +539,8 @@ LINES
 
 @test "a Discord id is stored as a string, declared or not, and so is any whole number of 16 digits or more" {
   opened_task T14
-  run_bin -0 team-log T14 asked id=q1 text=Which? discord_message=1564584780744491089
-  run_bin -0 team-log T14 resumed all=true discord_channel=1562486564871995482 ref=1565336870932582522 count=42 big=999999999999999
+  run_bin -0 team-log T14 asked id=q1 text=Which? message=1564584780744491089
+  run_bin -0 team-log T14 resumed all=true channel=1562486564871995482 ref=1565336870932582522 count=42 big=999999999999999
   assert_equal "$(logged_after 2)" "$(
     cat <<'LINES'
 {"task":"T14","event":"asked","id":"q1","text":"Which?","message":{"door":"discord","id":"1564584780744491089"}}
@@ -548,9 +548,28 @@ LINES
 LINES
   )"
   # A declared id is a string of digits: anything else is refused.
-  run_bin -1 team-log T14 asked id=q2 text=Which? discord_message=m1563
+  run_bin -1 team-log T14 asked id=q2 text=Which? message=m1563
   assert_contains "$output" "message must be a door's reference, {\"door\": <its door>, \"id\": <its id>}, got a string"
   assert_equal "$(logged_after 2 | wc -l)" "2"
+}
+
+@test "a key or a kind in version 1's name is refused naming the new one, before anything is read, and nothing is logged" {
+  opened_task T14
+  printf '%s\n' 1564584780744491089 >"$BATS_TEST_TMPDIR/message"
+  for given in "held reason=r discord_message=1564584780744491089:message=:discord_message=" \
+    "merge-default-withdrawn scope=task message=1564584780744491089 discord_channel=$COORDINATOR:channel=:discord_channel=" \
+    "held reason=r discord_message-file=$BATS_TEST_TMPDIR/message:message=:discord_message=" \
+    "walk state=on thread=interview:conversation_kind=:thread=" \
+    "closed threads=1563:conversations=:threads=" \
+    "thread conversation=1563:conversation:thread" \
+    "image-posted conversation=1563:attachment-posted:image-posted" \
+    "walk-note:walk-message:walk-note"; do
+    IFS=: read -r call new old <<<"$given"
+    # shellcheck disable=SC2086 # the call is its words
+    run_bin -1 team-log T14 $call
+    assert_equal "$output" "team-log: takes $new ($old is version 1's name)"
+  done
+  assert_equal "$(logged_after 2)" ""
 }
 
 @test "--check accepts a Discord id written as a whole number, as dev's team-log wrote two, and nothing else in its place" {
@@ -588,10 +607,10 @@ $TEAM_HOME/ledger.jsonl: 3 of 7 lines break the ledger contract"
       | "\(.key)=\(if .key == "head" then "a1b2c3d4" elif .key == "project" then "proj" elif .key == "ask" then "x y"
           elif .key == "scope" and ($k | startswith("merge-default-")) then "task" elif .key == "scope" then "[\"src/\"]" elif .key == "branch" then "feat/T14-x-fresh"
           elif .key == "retro" then "T150" elif .key == "by" and $k == "plan-approved" then "coordinator"
-          elif .key == "discord_channel" then $coordinator
+          elif .key == "channel" then $coordinator
           else .value | if type == "array" then .[0] elif . == "array" then "[]" elif . == "number" or . == "digits" then "7" elif . == "id" then $soon else "x y" end end)"),
       (select($k == "merge-approved") | "head=a1b2c3d4"),
-      (select($k == "paused") | "cause=limit"), (select($k == "held") | "discord_message=\($soon)"),
+      (select($k == "paused") | "cause=limit"), (select($k == "held") | "message=\($soon)"),
       (select($k == "resumed") | "all=true"),
       (.kinds[$k].one_of // [] | .[] | "\(.[0])=x y")' "$CONTRACT")
     run_bin -0 team-log T14 "$kind" "${args[@]}" "note=why $kind"
@@ -626,9 +645,9 @@ $TEAM_HOME/ledger.jsonl: 3 of 7 lines break the ledger contract"
   assert_contains "$output" "review needs head"
   run_bin -1 team-log T26 retro-schedule every_hours=48
   assert_contains "$output" "retro-schedule needs message"
-  run_bin -1 team-log T26 retro-schedule discord_message=1563171945980370967
+  run_bin -1 team-log T26 retro-schedule message=1563171945980370967
   assert_contains "$output" "retro-schedule needs every_hours"
-  run_bin -1 team-log T26 retro-schedule every_hours=often discord_message=1563171945980370967
+  run_bin -1 team-log T26 retro-schedule every_hours=often message=1563171945980370967
   assert_contains "$output" "every_hours must be a number, got a string"
   run_bin -1 team-log T26 injection role=builder 'source=https://github.com/chanjdaniel/agent-team/pull/9'
   assert_contains "$output" "injection needs text"
@@ -689,10 +708,10 @@ $TEAM_HOME/ledger.jsonl: 3 of 7 lines break the ledger contract"
 
 @test "retro-schedule and architecture-schedule record Daniel's cadence with the Discord message it was said in" {
   opened_task T26
-  run_bin -0 team-log T26 retro-schedule every_hours=48 discord_message=1563171945980370967
-  run_bin -0 team-log T26 retro-schedule every_hours=0 discord_message=1563171945980370999
-  run_bin -0 team-log T26 architecture-schedule every_hours=168 discord_message=1563171945980371001
-  run_bin -1 team-log T26 architecture-schedule every_hours=weekly discord_message=1563171945980371001
+  run_bin -0 team-log T26 retro-schedule every_hours=48 message=1563171945980370967
+  run_bin -0 team-log T26 retro-schedule every_hours=0 message=1563171945980370999
+  run_bin -0 team-log T26 architecture-schedule every_hours=168 message=1563171945980371001
+  run_bin -1 team-log T26 architecture-schedule every_hours=weekly message=1563171945980371001
   assert_contains "$output" "every_hours must be a number, got a string"
   assert_equal "$(logged_after 2)" "$(
     cat <<'LINES'
@@ -709,7 +728,7 @@ LINES
   local task_dir=$BATS_TEST_TMPDIR/wt/.scratch/task message
   run_bin -0 team-log T14 asked id=plan 'text=Approve the plan?'
   message=$(soon)
-  run_bin -0 team-log T14 plan-approved by=Daniel ask=plan discord_message="$message" parallel=2
+  run_bin -0 team-log T14 plan-approved by=Daniel ask=plan message="$message" parallel=2
   echo "# the spec" >"$task_dir/spec.md"
   run_bin -0 team-log T14 plan-approved by=coordinator parallel=2,1,3
   assert_equal "$(tail -n 2 "$TEAM_HOME/ledger.jsonl" | jq -c '{by, parallel}')" "$(
@@ -721,7 +740,7 @@ LINES
   local before value
   before=$(cat "$TEAM_HOME/ledger.jsonl")
   for value in 4 0 2,4 "2, 1" "2," ,2 two 12 "[2]"; do
-    run_bin -1 team-log T14 plan-approved by=Daniel ask=plan discord_message="$message" "parallel=$value"
+    run_bin -1 team-log T14 plan-approved by=Daniel ask=plan message="$message" "parallel=$value"
     assert_equal "$output" "team-log: parallel takes a cap from 1 to 3 per phase joined by commas (parallel=2 or parallel=2,1), got '$value'"
   done
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
@@ -832,21 +851,21 @@ LINES
   opened_task T14
   opened_task T13
   local five=https://github.com/owner/proj/pull/5 seven=https://github.com/other/repo/pull/7
-  run_bin -1 team-log T14 merge-approved url=$five discord_message=1563
+  run_bin -1 team-log T14 merge-approved url=$five message=1563
   assert_contains "$output" "$five is not a PR of T14's pr events; it has none"
   assert_equal "$(logged_after 4)" ""
   run_bin -0 team-log T14 pr url=$five/ head=a1b2c3d
   run_bin -0 team-log T14 pr url=$seven head=e4f5a6b
   run_bin -0 team-log T13 pr url=https://github.com/owner/proj/pull/9 head=0a1b2c3
-  run_bin -1 team-log T14 merge-approved url=https://github.com/owner/proj/pull/9 discord_message=1563
+  run_bin -1 team-log T14 merge-approved url=https://github.com/owner/proj/pull/9 message=1563
   assert_contains "$output" "https://github.com/owner/proj/pull/9 is not a PR of T14's pr events:"
   assert_contains "$output" "  $five/"
   assert_contains "$output" "  $seven"
-  run_bin -1 team-log T14 merge-approved pr=5 discord_message=1563
+  run_bin -1 team-log T14 merge-approved pr=5 message=1563
   assert_contains "$output" "merge-approved needs url"
   assert_equal "$(logged_after 4 | wc -l)" "3"
-  run_bin -0 team-log T14 merge-approved url=$five discord_message="$(soon)" head=a1b2c3d4e5f60718293a4b5c6d7e8f9012345678
-  run_bin -0 team-log T14 merge-approved url=$seven/ discord_message="$(soon)" head=e4f5a6b
+  run_bin -0 team-log T14 merge-approved url=$five message="$(soon)" head=a1b2c3d4e5f60718293a4b5c6d7e8f9012345678
+  run_bin -0 team-log T14 merge-approved url=$seven/ message="$(soon)" head=e4f5a6b
   assert_equal "$(tail -n 2 "$TEAM_HOME/ledger.jsonl" | jq -r .url)" "$five"$'\n'"$seven/"
 }
 
@@ -856,16 +875,16 @@ LINES
   run_bin -0 team-log T14 pr url=$five head=a1b2c3d
   run_bin -0 team-log T14 pr url=$five head=0123456789abcdef0123456789abcdef01234567
   run_bin -0 team-log T14 pr url=https://github.com/owner/proj/pull/6 head=e4f5a6b
-  run_bin -1 team-log T14 merge-approved url=$five discord_message=1563
+  run_bin -1 team-log T14 merge-approved url=$five message=1563
   assert_contains "$output" "merge-approved needs head, the full sha of the PR's head Daniel was asked on"
-  run_bin -1 team-log T14 merge-approved url=$five discord_message=1563 head=e4f5a6b7
+  run_bin -1 team-log T14 merge-approved url=$five message=1563 head=e4f5a6b7
   assert_equal "$output" "team-log: head e4f5a6b7 is not a head the pr events of $five, or the reviews since, logged:
   a1b2c3d
   0123456789abcdef0123456789abcdef01234567"
-  run_bin -1 team-log T14 merge-approved url=$five discord_message=1563 head=a1b2c3
+  run_bin -1 team-log T14 merge-approved url=$five message=1563 head=a1b2c3
   assert_equal "$(logged_after 2 | wc -l)" "3"
-  run_bin -0 team-log T14 merge-approved url=$five discord_message="$(soon)" head=A1B2C3D4E5F60718293A4B5C6D7E8F9012345678
-  run_bin -0 team-log T14 merge-approved url=$five/ discord_message="$(soon)" head=0123456789abcdef0123456789abcdef01234567
+  run_bin -0 team-log T14 merge-approved url=$five message="$(soon)" head=A1B2C3D4E5F60718293A4B5C6D7E8F9012345678
+  run_bin -0 team-log T14 merge-approved url=$five/ message="$(soon)" head=0123456789abcdef0123456789abcdef01234567
   run_bin -0 team-log --check
 }
 
@@ -877,8 +896,8 @@ LINES
   run_bin -0 team-log T14 pr url=$five head=a1b2c3d
   run_bin -0 team-log T14 review verdict=findings head=a1b2c3d
   run_bin -0 team-log T14 review verdict=pass head=$fix
-  run_bin -0 team-log T14 merge-approved url=$five discord_message="$(soon)" head=$fix
-  run_bin -1 team-log T14 merge-approved url=$five discord_message="$(soon)" head=c3d4e5f
+  run_bin -0 team-log T14 merge-approved url=$five message="$(soon)" head=$fix
+  run_bin -1 team-log T14 merge-approved url=$five message="$(soon)" head=c3d4e5f
   assert_contains "$output" "team-log: head c3d4e5f is not a head the pr events of $five, or the reviews since, logged:
   a1b2c3d
   $fix"
@@ -892,7 +911,7 @@ LINES
   run_bin -0 team-log T14 review verdict=pass head=$fix
   local reviewed
   reviewed=$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r .ts)
-  run_bin -1 team-log T14 merge-approved url=$five discord_message=1562661774950400000 head=$fix
+  run_bin -1 team-log T14 merge-approved url=$five message=1562661774950400000 head=$fix
   assert_equal "$output" "team-log: Discord message 1562661774950400000 was sent at 2026-10-22T03:00:00Z, before the review event that first logged head $fix at $reviewed, so it is not Daniel's word on that head"
   assert_equal "$(logged_after 2 | wc -l)" "2"
 }
@@ -908,7 +927,7 @@ NEW_FIVE=https://github.com/Chan-Software-Services/agent-team/pull/5
     run_bin -0 team-log T14 pr "url=$url" head=$head
     run_bin -0 team-log T14 ci "url=$url" head=$head outcome=passed
     run_bin -0 team-log T14 ci-rerun "url=$url" head=$head check=test run=42 job=43
-    run_bin -0 team-log T14 merge-approved "url=$url" discord_message="$(soon)" head=$head
+    run_bin -0 team-log T14 merge-approved "url=$url" message="$(soon)" head=$head
   done
   assert_equal "$(logged_after 2 | jq -r '"\(.event) \(.url)"')" "$(for _ in 1 2 3; do
     printf '%s\n' "pr $NEW_FIVE" "ci $NEW_FIVE" "ci-rerun $NEW_FIVE" "merge-approved $NEW_FIVE"
@@ -928,15 +947,15 @@ NEW_FIVE=https://github.com/Chan-Software-Services/agent-team/pull/5
   # T14's PR was logged under the old owner before the move, as the real ledger holds it.
   jq -cn --arg url "$OLD_FIVE" --arg head "$head" '{ts: (now | todate), task: "T14", event: "pr", url: $url, head: $head}' \
     >>"$TEAM_HOME/ledger.jsonl"
-  run_bin -0 team-log T14 merge-approved url=$NEW_FIVE discord_message="$(soon)" head=$head
-  run_bin -0 team-log T14 merge-approved url=$OLD_FIVE/ discord_message="$(soon)" head=$head
+  run_bin -0 team-log T14 merge-approved url=$NEW_FIVE message="$(soon)" head=$head
+  run_bin -0 team-log T14 merge-approved url=$OLD_FIVE/ message="$(soon)" head=$head
   assert_equal "$(tail -n 2 "$TEAM_HOME/ledger.jsonl" | jq -r .url)" "$NEW_FIVE"$'\n'"$NEW_FIVE/"
   # T15's, logged under the new owner, takes Daniel's word under the old.
   run_bin -0 team-log T15 pr url=$NEW_FIVE head=$head
-  run_bin -0 team-log T15 merge-approved url=$OLD_FIVE discord_message="$(soon)" head=$head
+  run_bin -0 team-log T15 merge-approved url=$OLD_FIVE message="$(soon)" head=$head
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r .url)" "$NEW_FIVE"
   # A head no pr event of the PR logged is refused under either owner, naming the PR under the new.
-  run_bin -1 team-log T14 merge-approved url=$OLD_FIVE discord_message="$(soon)" head=e4f5a6b
+  run_bin -1 team-log T14 merge-approved url=$OLD_FIVE message="$(soon)" head=e4f5a6b
   assert_equal "$output" "team-log: head e4f5a6b is not a head the pr events of $NEW_FIVE, or the reviews since, logged:
   $head"
 }
@@ -947,7 +966,7 @@ plan_task() {
   plan_registry
   mkdir -p "$BATS_TEST_TMPDIR/wt/.scratch/task"
   jq -cn --arg wt "$BATS_TEST_TMPDIR/wt" '"2026-01-01T00:00:00Z" as $ts
-    | {ts: $ts, task: "T14", event: "thread", discord_thread: "1563000000000000000"},
+    | {ts: $ts, task: "T14", event: "conversation", conversation: "1563000000000000000"},
       {ts: $ts, task: "T14", event: "opened", project: "proj", path: "feature", type: "feat", title: "X",
        branch: "feat/T14-x", base: "dev", base_sha: "0123456", worktree: $wt}' >>"$TEAM_HOME/ledger.jsonl"
   plan_md T14
@@ -976,7 +995,7 @@ sha() {
   run_bin -0 team-log T14 asked id=plan 'text=Approve the plan?'
   local message
   message=$(soon)
-  run_bin -0 team-log T14 plan-approved by=Daniel ask=plan discord_message="$message"
+  run_bin -0 team-log T14 plan-approved by=Daniel ask=plan message="$message"
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
     "{\"task\":\"T14\",\"event\":\"plan-approved\",\"by\":\"Daniel\",\"ask\":\"plan\",\"message\":{\"door\":\"discord\",\"id\":\"$message\"},\"plan\":$plan,\"scope\":[\"bin/team-log\",\"tests/\"]}"
   run_bin -0 team-log --check
@@ -1002,29 +1021,29 @@ sha() {
   run_bin -1 team-log T14 plan-approved
   assert_equal "$output" "team-log: by names who approved the plan, Daniel or coordinator, got ''"
   run_bin -1 team-log T14 plan-approved by=Daniel
-  assert_equal "$output" "team-log: Daniel's approval names the ask it answers and their message: team-log T14 plan-approved by=Daniel ask=<id> discord_message=<id>"
+  assert_equal "$output" "team-log: Daniel's approval names the ask it answers and their message: team-log T14 plan-approved by=Daniel ask=<id> message=<id>"
   run_bin -1 team-log T14 plan-approved by=Daniel ask=plan
-  assert_equal "$output" "team-log: Daniel's approval names the ask it answers and their message: team-log T14 plan-approved by=Daniel ask=<id> discord_message=<id>"
-  run_bin -1 team-log T14 plan-approved by=Daniel discord_message="$(soon)"
-  assert_equal "$output" "team-log: Daniel's approval names the ask it answers and their message: team-log T14 plan-approved by=Daniel ask=<id> discord_message=<id>"
-  run_bin -1 team-log T14 plan-approved by=Daniel ask=other discord_message="$(soon)"
+  assert_equal "$output" "team-log: Daniel's approval names the ask it answers and their message: team-log T14 plan-approved by=Daniel ask=<id> message=<id>"
+  run_bin -1 team-log T14 plan-approved by=Daniel message="$(soon)"
+  assert_equal "$output" "team-log: Daniel's approval names the ask it answers and their message: team-log T14 plan-approved by=Daniel ask=<id> message=<id>"
+  run_bin -1 team-log T14 plan-approved by=Daniel ask=other message="$(soon)"
   assert_equal "$output" "team-log: T14 logged no asked with id other, so the plan approval answers no ask of it"
   # 1562661774950400000 is 2026-10-22T03:00:00Z, before the ask logged now.
-  run_bin -1 team-log T14 plan-approved by=Daniel ask=plan discord_message=1562661774950400000
+  run_bin -1 team-log T14 plan-approved by=Daniel ask=plan message=1562661774950400000
   assert_equal "$output" "team-log: Discord message 1562661774950400000 was sent at 2026-10-22T03:00:00Z, before the asked plan at $asked, so it is not Daniel's answer to that ask"
   local message
   for message in 0 01563 15630000000000001234567; do
-    run_bin -1 team-log T14 plan-approved by=Daniel ask=plan discord_message=$message
-    assert_equal "$output" "team-log: discord_message $message is not a Discord id"
+    run_bin -1 team-log T14 plan-approved by=Daniel ask=plan message=$message
+    assert_equal "$output" "team-log: message $message is not a Discord id"
   done
   run_bin -1 team-log T14 plan-approved by=coordinator ask=plan
   assert_equal "$output" "team-log: the coordinator's approval takes no ask, which only Daniel's names: team-log T14 plan-approved by=coordinator"
-  run_bin -1 team-log T14 plan-approved by=coordinator discord_message="$(soon)"
-  assert_equal "$output" "team-log: the coordinator's approval takes no discord_message, which only Daniel's names: team-log T14 plan-approved by=coordinator"
+  run_bin -1 team-log T14 plan-approved by=coordinator message="$(soon)"
+  assert_equal "$output" "team-log: the coordinator's approval takes no message, which only Daniel's names: team-log T14 plan-approved by=coordinator"
   run_bin -1 team-log T14 plan-approved by=coordinator 'plan={"tasks/T14/plan.md":"0"}'
-  assert_equal "$output" "team-log: plan is recorded by team-log itself, from the plan's files and scope.txt: give by=Daniel ask=<id> discord_message=<id>, or by=coordinator"
+  assert_equal "$output" "team-log: plan is recorded by team-log itself, from the plan's files and scope.txt: give by=Daniel ask=<id> message=<id>, or by=coordinator"
   run_bin -1 team-log T14 plan-approved by=coordinator scope=src/
-  assert_equal "$output" "team-log: scope is recorded by team-log itself, from the plan's files and scope.txt: give by=Daniel ask=<id> discord_message=<id>, or by=coordinator"
+  assert_equal "$output" "team-log: scope is recorded by team-log itself, from the plan's files and scope.txt: give by=Daniel ask=<id> message=<id>, or by=coordinator"
   rm "$TEAM_HOME/tasks/T14/plan.md"
   run_bin -1 team-log T14 plan-approved by=coordinator
   assert_equal "$output" "team-log: T14 has no plan at tasks/T14/plan.md, so there is no plan to approve"
@@ -1036,7 +1055,7 @@ sha() {
   before=$(cat "$TEAM_HOME/ledger.jsonl")
   run_bin -1 team-log T14 plan-approved by=coordinator
   assert_equal "$output" "team-log: T14 is closed, so it takes no plan-approved"
-  run_bin -1 team-log T14 plan-approval-withdrawn discord_message="$(soon)"
+  run_bin -1 team-log T14 plan-approval-withdrawn message="$(soon)"
   assert_equal "$output" "team-log: T14 is closed, so it takes no plan-approval-withdrawn"
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
 }
@@ -1080,11 +1099,11 @@ sha() {
   assert_equal "$output" "team-log: T14's plan is approved already by coordinator, at $approved, with the same files and caps, so a second approval means nothing"
   # Daniel's approval of the same files stands on its own, and a changed file is a new plan.
   run_bin -0 team-log T14 asked id=plan 'text=Approve the plan?'
-  run_bin -0 team-log T14 plan-approved by=Daniel ask=plan discord_message="$(soon)"
-  run_bin -1 team-log T14 plan-approved by=Daniel ask=plan discord_message="$(soon)"
+  run_bin -0 team-log T14 plan-approved by=Daniel ask=plan message="$(soon)"
+  run_bin -1 team-log T14 plan-approved by=Daniel ask=plan message="$(soon)"
   assert_contains "$output" "team-log: T14's plan is approved already by Daniel, at "
   printf '%s\n' "src/" "docs/" >"$scope"
-  run_bin -0 team-log T14 plan-approved by=Daniel ask=plan discord_message="$(soon)"
+  run_bin -0 team-log T14 plan-approved by=Daniel ask=plan message="$(soon)"
   assert_equal "$(jq -r 'select(.event == "plan-approved") | .by' "$TEAM_HOME/ledger.jsonl" | paste -sd ,)" "coordinator,Daniel,Daniel"
   # An approval logged before T276, with no plan, reads as the coordinator's and never as these files.
   echo '{"ts":"2026-11-01T00:00:00Z","task":"T14","event":"plan-approved","by":"coordinator"}' >>"$TEAM_HOME/ledger.jsonl"
@@ -1093,33 +1112,33 @@ sha() {
 
 @test "plan-approval-withdrawn withdraws the approval standing, and only Daniel's approval may follow it" {
   plan_task
-  run_bin -1 team-log T14 plan-approval-withdrawn discord_message="$(soon)"
+  run_bin -1 team-log T14 plan-approval-withdrawn message="$(soon)"
   assert_equal "$output" "team-log: T14 has no plan approval standing, so plan-approval-withdrawn withdraws nothing"
   run_bin -0 team-log T14 plan-approved by=coordinator
   run_bin -1 team-log T14 plan-approval-withdrawn
   assert_contains "$output" "plan-approval-withdrawn needs message"
-  run_bin -1 team-log T14 plan-approval-withdrawn discord_message=01563
-  assert_equal "$output" "team-log: discord_message 01563 is not a Discord id"
+  run_bin -1 team-log T14 plan-approval-withdrawn message=01563
+  assert_equal "$output" "team-log: message 01563 is not a Discord id"
   local message
   message=$(soon)
-  run_bin -0 team-log T14 plan-approval-withdrawn discord_message="$message"
+  run_bin -0 team-log T14 plan-approval-withdrawn message="$message"
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
     "{\"task\":\"T14\",\"event\":\"plan-approval-withdrawn\",\"message\":{\"door\":\"discord\",\"id\":\"$message\"}}"
-  run_bin -1 team-log T14 plan-approval-withdrawn discord_message="$(soon)"
+  run_bin -1 team-log T14 plan-approval-withdrawn message="$(soon)"
   assert_equal "$output" "team-log: T14 has no plan approval standing, so plan-approval-withdrawn withdraws nothing"
   # Only Daniel approves again after their withdrawal: the coordinator alone never undoes it.
   local before
   before=$(cat "$TEAM_HOME/ledger.jsonl")
   run_bin -1 team-log T14 plan-approved by=coordinator
-  assert_equal "$output" "team-log: T14's plan approval was withdrawn at $(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r .ts) in Discord message $message, so only Daniel approves it again: team-log T14 plan-approved by=Daniel ask=<id> discord_message=<id>"
+  assert_equal "$output" "team-log: T14's plan approval was withdrawn at $(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r .ts) in Discord message $message, so only Daniel approves it again: team-log T14 plan-approved by=Daniel ask=<id> message=<id>"
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
   # The same files approved again by Daniel, after the withdrawal, are a new approval, and the
   # coordinator may approve a changed plan once Daniel's stands.
   run_bin -0 team-log T14 asked id=again 'text=Approve the plan again?'
-  run_bin -0 team-log T14 plan-approved by=Daniel ask=again discord_message="$(soon)"
-  run_bin -0 team-log T14 plan-approval-withdrawn discord_message="$(soon)"
+  run_bin -0 team-log T14 plan-approved by=Daniel ask=again message="$(soon)"
+  run_bin -0 team-log T14 plan-approval-withdrawn message="$(soon)"
   run_bin -0 team-log T14 asked id=third 'text=Approve it once more?'
-  run_bin -0 team-log T14 plan-approved by=Daniel ask=third discord_message="$(soon)"
+  run_bin -0 team-log T14 plan-approved by=Daniel ask=third message="$(soon)"
   echo "# the spec, changed" >"$BATS_TEST_TMPDIR/wt/.scratch/task/spec.md"
   run_bin -0 team-log T14 plan-approved by=coordinator
   run_bin -0 team-log --check
@@ -1127,7 +1146,7 @@ sha() {
 
 @test "--check takes plan-approved in every shape the real ledger's lines have, and refuses a by but Daniel or coordinator" {
   # The six shapes of the 220 lines on 2026-11-11: coordinator's and Daniel's, each with and with
-  # no note, and Daniel's with a discord_message, as a string or a whole number.
+  # no note, and Daniel's with a message, as a string or a whole number.
   printf '%s\n' \
     '{"ts":"2026-11-01T00:00:00Z","task":"T1","event":"plan-approved","by":"coordinator"}' \
     '{"ts":"2026-11-01T00:00:00Z","task":"T1","event":"plan-approved","by":"coordinator","note":"small"}' \
@@ -1158,10 +1177,10 @@ sha() {
   local before kind
   before=$(cat "$TEAM_HOME/ledger.jsonl")
   local -A args=(
-    [merge-preapproved]="project=proj ask=plan discord_message=$(soon) scope=src/"
-    [merge-preapproval-withdrawn]="project=proj discord_message=$(soon)"
-    [merge-standing]="project=proj discord_message=$(soon) discord_channel=$COORDINATOR"
-    [merge-standing-withdrawn]="project=all discord_message=$(soon) discord_channel=$COORDINATOR"
+    [merge-preapproved]="project=proj ask=plan message=$(soon) scope=src/"
+    [merge-preapproval-withdrawn]="project=proj message=$(soon)"
+    [merge-standing]="project=proj message=$(soon) channel=$COORDINATOR"
+    [merge-standing-withdrawn]="project=all message=$(soon) channel=$COORDINATOR"
   )
   for kind in merge-preapproved merge-preapproval-withdrawn merge-standing merge-standing-withdrawn; do
     # shellcheck disable=SC2086 # each kind's pairs, split on blanks
@@ -1189,8 +1208,8 @@ sha() {
   jq -cn --arg wt "$BATS_TEST_TMPDIR/wt" '"2026-01-01T00:00:00Z" as $ts
     | {ts: $ts, task: "T15", event: "opened", project: "proj", path: "topic", type: "research", title: "Talk",
        branch: "research/T15-talk", base: "dev", base_sha: "0123456", worktree: $wt,
-       discord_message: "1563000000000000015", discord_channel: "1563000000000000016"},
-      {ts: $ts, task: "T15", event: "interview-thread", discord_thread: "1563000000000000017"},
+       message: "1563000000000000015", channel: "1563000000000000016"},
+      {ts: $ts, task: "T15", event: "interview-conversation", conversation: "1563000000000000017"},
       {ts: $ts, task: "T14", event: "pr", url: $url, head: $head}' \
     --arg url "$URL" --arg head "$HEAD_A" >>"$TEAM_HOME/ledger.jsonl"
   # Even with a plan file and an ask in its records, a topic takes no approval.
@@ -1199,10 +1218,10 @@ sha() {
   local before kind
   before=$(cat "$TEAM_HOME/ledger.jsonl")
   local -A args=(
-    [plan-approved]="by=Daniel ask=plan discord_message=$(soon)"
-    [plan-approval-withdrawn]="discord_message=$(soon)"
-    [merge-approved]="url=$URL discord_message=$(soon) head=$HEAD_A"
-    [merge-preapproved]="project=proj ask=plan discord_message=$(soon) scope=src/"
+    [plan-approved]="by=Daniel ask=plan message=$(soon)"
+    [plan-approval-withdrawn]="message=$(soon)"
+    [merge-approved]="url=$URL message=$(soon) head=$HEAD_A"
+    [merge-preapproved]="project=proj ask=plan message=$(soon) scope=src/"
   )
   for kind in plan-approved plan-approval-withdrawn merge-approved merge-preapproved; do
     # shellcheck disable=SC2086 # each kind's pairs, split on blanks
@@ -1214,9 +1233,9 @@ sha() {
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
   # The feature task takes the three that are not retired, and the fourth is refused as retired.
   run_bin -0 team-log T14 plan-approved by=coordinator
-  run_bin -0 team-log T14 plan-approval-withdrawn discord_message="$(soon)"
-  run_bin -0 team-log T14 merge-approved url="$URL" discord_message="$(soon)" head="$HEAD_A"
-  run_bin -1 team-log T14 merge-preapproved project=proj ask=plan discord_message="$(soon)" scope=src/
+  run_bin -0 team-log T14 plan-approval-withdrawn message="$(soon)"
+  run_bin -0 team-log T14 merge-approved url="$URL" message="$(soon)" head="$HEAD_A"
+  run_bin -1 team-log T14 merge-preapproved project=proj ask=plan message="$(soon)" scope=src/
   assert_equal "$output" "team-log: merge-preapproved is retired by T276: the approved plan is the merge word; withdraw it with merge-default-withdrawn"
   assert_equal "$(tail -n 3 "$TEAM_HOME/ledger.jsonl" | jq -r '"\(.task) \(.event)"')" "T14 plan-approved
 T14 plan-approval-withdrawn
@@ -1234,15 +1253,15 @@ default_events() {
   thread T14 1563000000000000001
   local message
   message=$(soon)
-  run_bin -0 --separate-stderr team-log T14 merge-default-withdrawn scope=task discord_message="$message" discord_channel=1563000000000000001
+  run_bin -0 --separate-stderr team-log T14 merge-default-withdrawn scope=task message="$message" channel=1563000000000000001
   assert_equal "$output" ""
   assert_equal "$stderr" ""
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
     "{\"task\":\"T14\",\"event\":\"merge-default-withdrawn\",\"scope\":\"task\",\"message\":{\"door\":\"discord\",\"id\":\"$message\"},\"channel\":{\"door\":\"discord\",\"id\":\"1563000000000000001\"}}"
   # A project the task's events never name, and every project, in #coordinator.
-  run_bin -0 team-log T14 merge-default-withdrawn scope=conv discord_message="$(soon)" discord_channel=$COORDINATOR
-  run_bin -0 team-log T14 merge-default-withdrawn scope=all discord_message="$(soon)" discord_channel=$COORDINATOR
-  run_bin -0 team-log T14 merge-default-restored scope=all discord_message="$(soon)" discord_channel=$COORDINATOR
+  run_bin -0 team-log T14 merge-default-withdrawn scope=conv message="$(soon)" channel=$COORDINATOR
+  run_bin -0 team-log T14 merge-default-withdrawn scope=all message="$(soon)" channel=$COORDINATOR
+  run_bin -0 team-log T14 merge-default-restored scope=all message="$(soon)" channel=$COORDINATOR
   assert_equal "$(default_events)" "merge-default-withdrawn T14 task
 merge-default-withdrawn T14 conv
 merge-default-withdrawn T14 all
@@ -1254,16 +1273,16 @@ merge-default-restored T14 all"
   plan_registry
   local kind message channel before
   for kind in merge-default-withdrawn merge-default-restored; do
-    run_bin -1 team-log T14 $kind scope=web discord_message="$(soon)" discord_channel=$COORDINATOR
+    run_bin -1 team-log T14 $kind scope=web message="$(soon)" channel=$COORDINATOR
     assert_equal "$output" "team-log: scope web is neither task, the task it is logged under, all, every project, nor a project projects.toml names: proj, conv"
     for message in 0 01566 15660000000000001234567 soon; do
-      run_bin -1 team-log T14 $kind scope=proj discord_message=$message discord_channel=$COORDINATOR
-      assert_equal "$output" "team-log: discord_message $message is not a Discord id"
-      run_bin -1 team-log T14 $kind scope=proj discord_message="$(soon)" discord_channel=$message
-      assert_equal "$output" "team-log: discord_channel $message is not a Discord id"
+      run_bin -1 team-log T14 $kind scope=proj message=$message channel=$COORDINATOR
+      assert_equal "$output" "team-log: message $message is not a Discord id"
+      run_bin -1 team-log T14 $kind scope=proj message="$(soon)" channel=$message
+      assert_equal "$output" "team-log: channel $message is not a Discord id"
     done
-    run_bin -1 team-log T14 $kind scope=proj discord_message="$(soon)" discord_channel=1563000000000000009
-    assert_equal "$output" "team-log: discord_channel 1563000000000000009 is neither #coordinator's channel, $COORDINATOR, nor T14's thread: it has none"
+    run_bin -1 team-log T14 $kind scope=proj message="$(soon)" channel=1563000000000000009
+    assert_equal "$output" "team-log: channel 1563000000000000009 is neither #coordinator's channel, $COORDINATOR, nor T14's thread: it has none"
   done
   # The task's latest thread, never an earlier one or another task's.
   opened_task T14
@@ -1272,27 +1291,27 @@ merge-default-restored T14 all"
   thread T15 1563000000000000003
   for kind in merge-default-withdrawn merge-default-restored; do
     for channel in 1563000000000000001 1563000000000000003; do
-      run_bin -1 team-log T14 $kind scope=all discord_message="$(soon)" discord_channel=$channel
-      assert_equal "$output" "team-log: discord_channel $channel is neither #coordinator's channel, $COORDINATOR, nor T14's thread, 1563000000000000002"
+      run_bin -1 team-log T14 $kind scope=all message="$(soon)" channel=$channel
+      assert_equal "$output" "team-log: channel $channel is neither #coordinator's channel, $COORDINATOR, nor T14's thread, 1563000000000000002"
     done
   done
-  run_bin -1 team-log T14 merge-default-withdrawn discord_message="$(soon)" discord_channel=$COORDINATOR
+  run_bin -1 team-log T14 merge-default-withdrawn message="$(soon)" channel=$COORDINATOR
   assert_contains "$output" "merge-default-withdrawn needs scope"
-  run_bin -1 team-log T14 merge-default-withdrawn scope=proj discord_channel=$COORDINATOR
+  run_bin -1 team-log T14 merge-default-withdrawn scope=proj channel=$COORDINATOR
   assert_contains "$output" "merge-default-withdrawn needs message"
-  run_bin -1 team-log T14 merge-default-withdrawn scope=proj discord_message="$(soon)"
+  run_bin -1 team-log T14 merge-default-withdrawn scope=proj message="$(soon)"
   assert_contains "$output" "merge-default-withdrawn needs channel"
   assert_equal "$(default_events)" ""
   # A closed task's own PRs merge no more, so scope=task names nothing there; a project or all does.
-  run_bin -0 team-log T14 merge-default-withdrawn scope=task discord_message="$(soon)" discord_channel=$COORDINATOR
+  run_bin -0 team-log T14 merge-default-withdrawn scope=task message="$(soon)" channel=$COORDINATOR
   echo '{"ts":"2026-11-01T09:00:00Z","task":"T14","event":"closed","archive":[],"returned":[],"kept":[]}' >>"$TEAM_HOME/ledger.jsonl"
   before=$(cat "$TEAM_HOME/ledger.jsonl")
   for kind in merge-default-withdrawn merge-default-restored; do
-    run_bin -1 team-log T14 $kind scope=task discord_message="$(soon)" discord_channel=$COORDINATOR
+    run_bin -1 team-log T14 $kind scope=task message="$(soon)" channel=$COORDINATOR
     assert_equal "$output" "team-log: T14 is closed, so scope=task names no PR it may still merge: name its project, or all"
   done
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
-  run_bin -0 --separate-stderr team-log T14 merge-default-withdrawn scope=proj discord_message="$(soon)" discord_channel=$COORDINATOR
+  run_bin -0 --separate-stderr team-log T14 merge-default-withdrawn scope=proj message="$(soon)" channel=$COORDINATOR
   assert_equal "$stderr" ""
 }
 
@@ -1301,7 +1320,7 @@ merge-default-restored T14 all"
   opened_task T14
   opened_task T15
   opened T16 conv
-  local said=(discord_message="$(soon)" discord_channel="$COORDINATOR") scope
+  local said=(message="$(soon)" channel="$COORDINATOR") scope
   for scope in task proj all; do
     run_bin -1 team-log T14 merge-default-restored scope=$scope "${said[@]}"
     assert_equal "$output" "team-log: no withdrawal of the default word stands that scope=$scope of T14 covers, so merge-default-restored gives nothing back"
@@ -1628,7 +1647,7 @@ null'
   # is always a checked one: team-log never writes one, whatever its value.
   local message
   for message in 1564000000000000001 m1563; do
-    run_bin -1 team-log T7 answered id=sign-in answer=five discord_message=$message
+    run_bin -1 team-log T7 answered id=sign-in answer=five message=$message
     assert_equal "$output" "team-log: an answered that names a Discord message is logged only by team-answer, which reads it and checks it is Daniel's: team-answer T7 sign-in <the message's id>"
   done
   assert_equal "$(ledger_events)" "opened"
@@ -1644,14 +1663,14 @@ null'
   # team-answer --item checks Daniel's message names the number, so team-log never writes one.
   run_bin -1 team-log T7 answered id=sign-in answer=five item=3
   assert_equal "$output" "team-log: an answered that names an item of the waiting list is logged only by team-answer --item, which reads Daniel's message and checks it names that number: team-answer --item 3 <the message's id>"
-  run_bin -1 team-log T7 answered id=sign-in answer=five item=3 discord_message=1564000000000000001
+  run_bin -1 team-log T7 answered id=sign-in answer=five item=3 message=1564000000000000001
   assert_contains "$output" "team-answer --item 3 <the message's id>"
   assert_equal "$(ledger_events)" "opened"
   # --check takes the field as a number, and refuses it as anything else.
-  echo '{"ts":"2026-11-01T10:00:09Z","task":"T7","event":"answered","id":"sign-in","answer":"3 yes","discord_message":"1564000000000000001","item":3}' \
+  echo '{"ts":"2026-11-01T10:00:09Z","task":"T7","event":"answered","id":"sign-in","answer":"3 yes","message":"1564000000000000001","item":3}' \
     >>"$TEAM_HOME/ledger.jsonl"
   run_bin -0 team-log --check
-  echo '{"ts":"2026-11-01T10:00:10Z","task":"T7","event":"answered","id":"sign-in","answer":"3 yes","discord_message":"1564000000000000001","item":"3"}' \
+  echo '{"ts":"2026-11-01T10:00:10Z","task":"T7","event":"answered","id":"sign-in","answer":"3 yes","message":"1564000000000000001","item":"3"}' \
     >>"$TEAM_HOME/ledger.jsonl"
   run_bin -1 team-log --check
   assert_contains "$output" "item must be a number, got a string"
@@ -1698,7 +1717,7 @@ null'
   run_bin -0 team-log T14 blocked 'reason=usage limit: the weekly limit' since=2026-10-25T14:58:00Z
   run_bin -0 team-log T15 waiting on=Daniel reason=x since=2026-10-25T14:58:00Z
   run_bin -0 team-log T16 paused cause=machine reason=x since=2026-10-25T14:51:44Z
-  run_bin -0 team-log T17 held discord_message=1564000000000000020 reason=x since=2026-10-25T14:58:00Z
+  run_bin -0 team-log T17 held message=1564000000000000020 reason=x since=2026-10-25T14:58:00Z
   assert_equal "$(tail -n 4 "$TEAM_HOME/ledger.jsonl" | jq -r '[.event, .since] | join(" ")')" "$(
     printf '%s\n' 'blocked 2026-10-25T14:58:00Z' 'waiting 2026-10-25T14:58:00Z' 'paused 2026-10-25T14:51:44Z' 'held 2026-10-25T14:58:00Z'
   )"
@@ -1751,7 +1770,7 @@ LEDGER
 
 @test "--check-lifecycle names a closed task's event, and exits 1 only for one from lifecycle_from on" {
   cat >"$TEAM_HOME/ledger.jsonl" <<'LEDGER'
-{"ts":"2026-11-01T00:00:00Z","task":"T1","event":"thread","discord_thread":"1563"}
+{"ts":"2026-11-01T00:00:00Z","task":"T1","event":"conversation","conversation":"1563"}
 {"ts":"2026-11-01T00:01:00Z","task":"T1","event":"opened","project":"proj","path":"small"}
 {"ts":"2026-11-01T00:02:00Z","task":"T1","event":"closed","archive":[],"returned":[],"kept":[]}
 {"ts":"2026-11-01T00:03:00Z","task":"T1","event":"held","reason":"on hold by Daniel"}
@@ -1842,7 +1861,7 @@ not json
 {"ts":"$STRICT_FROM","task":"T14","event":"ticket-partial","ticket":"09"}
 {"ts":"$STRICT_FROM","task":"T14","event":"review","verdict":"fine","head":"a1b2c3d","note":7}
 {"ts":"$STRICT_FROM","task":"T14","event":"pr","url":"","head":"a1b2c3d"}
-{"ts":"$STRICT_FROM","task":"T14","event":"thread","discord_thread":"1563"}
+{"ts":"$STRICT_FROM","task":"T14","event":"conversation","conversation":"1563"}
 LEDGER
   run_bin -1 team-log --check
   assert_equal "$output" "$(
@@ -1920,7 +1939,7 @@ $TEAM_HOME/ledger.jsonl: 3 of 4 lines break the ledger contract"
   run_bin -0 team-log T14 blocked cause=denial reason="Bash(git push) denied"
   run_bin -0 team-log T14 waiting on=Daniel cause=outside reason="kept as given"
   run_bin -0 team-log T14 paused cause=limit reason="the weekly limit"
-  run_bin -0 team-log T14 held discord_message=1564000000000000020 reason="Daniel holds it for the release"
+  run_bin -0 team-log T14 held message=1564000000000000020 reason="Daniel holds it for the release"
   assert_equal "$(logged_after 2 | jq -r '[.event, .on // "-", .cause] | join(" ")')" "$(printf '%s\n' \
     "waiting Daniel daniel" "waiting daniel daniel" "waiting GitHub outside" "blocked T31 task" "blocked - worker" \
     "blocked - denial" "waiting Daniel outside" "paused - limit" "held - daniel-hold")"
@@ -1930,9 +1949,9 @@ $TEAM_HOME/ledger.jsonl: 3 of 4 lines break the ledger contract"
   run_bin -1 team-log T14 paused reason="the machine is busy"
   assert_equal "$output" "team-log: a paused needs cause=, one of limit, machine, shutdown, worker"
   run_bin -1 team-log T14 held reason="Daniel holds it"
-  assert_equal "$output" "team-log: a held is Daniel's hold, and needs discord_message, the id of Daniel's message saying so"
+  assert_equal "$output" "team-log: a held is Daniel's hold, and needs message, the id of Daniel's message saying so"
   # A cause the kind does not take is the contract's refusal.
-  run_bin -1 team-log T14 held discord_message=1564000000000000020 cause=limit reason="x"
+  run_bin -1 team-log T14 held message=1564000000000000020 cause=limit reason="x"
   assert_contains "$output" "cause must be one of daniel-hold"
   run_bin -1 team-log T14 blocked cause=stow reason="x"
   assert_contains "$output" "cause must be one of task, worker, denial"
@@ -2047,10 +2066,10 @@ origin_subject() {
       | "\(.key)=\(if .key == "head" then "a1b2c3d4" elif .key == "project" then "proj" elif .key == "ask" then "x y"
           elif .key == "scope" and ($k | startswith("merge-default-")) then "task" elif .key == "scope" then "[\"src/\"]" elif .key == "branch" then "feat/T14-x-fresh"
           elif .key == "retro" then "T150" elif .key == "by" and $k == "plan-approved" then "coordinator"
-          elif .key == "discord_channel" then $coordinator
+          elif .key == "channel" then $coordinator
           else .value | if type == "array" then .[0] elif . == "array" then "[]" elif . == "number" or . == "digits" then "7" elif . == "id" then $soon else "x y" end end)"),
       (select($k == "merge-approved") | "head=a1b2c3d4"),
-      (select($k == "paused") | "cause=limit"), (select($k == "held") | "discord_message=\($soon)"),
+      (select($k == "paused") | "cause=limit"), (select($k == "held") | "message=\($soon)"),
       (select($k == "resumed") | "all=true"),
       (.kinds[$k].one_of // [] | .[] | "\(.[0])=x y")' "$CONTRACT")
     tip=$(git -C "${team_origin:?}" rev-parse dev)
@@ -2068,7 +2087,7 @@ origin_subject() {
       assert_equal "$(git -C "${team_origin:?}" rev-parse dev)" "$tip"
     fi
   done < <(jq -r '.kinds | to_entries[] | select(([.value.writer] | flatten | index("team-log")) and (.value.retired | not)) | .key' "$CONTRACT")
-  # The answered among them is one given at the terminal, with no discord_message, and the
+  # The answered among them is one given at the terminal, with no message, and the
   # plan-approved the coordinator's, which the plan-approval-withdrawn after it withdraws, and the
   # merge-default-restored gives back the task's default word the merge-default-withdrawn withdrew.
   assert_equal "${pushed[*]}" "answered plan-approved plan-approval-withdrawn merge-approved merge-default-withdrawn merge-default-restored retro-schedule architecture-schedule"
@@ -2177,7 +2196,7 @@ origin_subject() {
   assert_equal "$output" ""
   assert_equal "$stderr" ""
   git -C "${TEAM_HOME:?}" init -q -b dev
-  run_bin -0 --separate-stderr team-log T14 retro-schedule every_hours=48 discord_message="$(soon)"
+  run_bin -0 --separate-stderr team-log T14 retro-schedule every_hours=48 message="$(soon)"
   assert_equal "$output" ""
   assert_equal "$stderr" ""
   assert_equal "$(git -C "${TEAM_HOME:?}" rev-list --all | wc -l)" 0
@@ -2195,7 +2214,7 @@ retro-schedule"
   local closed="T1 is closed, and a closed task takes no"
   local unopened="T99 is not opened (no opened event), and it takes only conversation and opened before its opened, not review"
   with_lifecycle_from null
-  run_bin -0 --separate-stderr team-log T1 held discord_message=1564000000000000020 reason="after close"
+  run_bin -0 --separate-stderr team-log T1 held message=1564000000000000020 reason="after close"
   assert_equal "$stderr" "team-log: lifecycle: $closed held $note"
   run_bin -0 --separate-stderr team-log T1 asked id=late text="asked after close"
   assert_equal "$stderr" "team-log: lifecycle: $closed asked $note"
@@ -2207,7 +2226,7 @@ retro-schedule"
   head -2 "$TEAM_HOME/ledger.jsonl" >"$BATS_TEST_TMPDIR/before.jsonl"
   cp "$BATS_TEST_TMPDIR/before.jsonl" "$TEAM_HOME/ledger.jsonl"
   with_lifecycle_from 2026-01-01T00:00:00Z
-  run_bin -1 team-log T1 held discord_message=1564000000000000020 reason="after close"
+  run_bin -1 team-log T1 held message=1564000000000000020 reason="after close"
   assert_equal "$output" "team-log: refusing a ledger event: lifecycle: $closed held"
   run_bin -1 team-log T1 asked id=late text="asked after close"
   assert_equal "$output" "team-log: refusing a ledger event: lifecycle: $closed asked"
@@ -2237,7 +2256,7 @@ T14_state() {
 {"task":"T14","event":"resumed","brief":"brief-merge-base"}'
   # Daniel's hold, a typed wait on an ask, then each resumed or held the fold would not take.
   printf '%s\n' \
-    '{"ts":"2026-01-01T00:01:00Z","task":"T14","event":"held","cause":"daniel-hold","discord_message":"1564000000000000020","reason":"hold"}' \
+    '{"ts":"2026-01-01T00:01:00Z","task":"T14","event":"held","cause":"daniel-hold","message":"1564000000000000020","reason":"hold"}' \
     '{"ts":"2026-01-01T00:02:00Z","task":"T14","event":"asked","id":"door","text":"Which door?"}' \
     '{"ts":"2026-01-01T00:03:00Z","task":"T14","event":"waiting","on":"Daniel","cause":"ask","ask":"door","reason":"ask door"}' \
     >>"$TEAM_HOME/ledger.jsonl"
@@ -2250,7 +2269,7 @@ T14_state() {
   with_lifecycle_from null
   run_bin -0 --separate-stderr team-log T14 resumed id=held-1
   assert_equal "$stderr" "team-log: lifecycle: $hold $note"
-  run_bin -0 --separate-stderr team-log T14 held discord_message=1567157155797139609 reason=again
+  run_bin -0 --separate-stderr team-log T14 held message=1567157155797139609 reason=again
   assert_equal "$stderr" "team-log: lifecycle: $again $note"
   run_bin -0 --separate-stderr team-log T14 resumed id=blocked-1
   assert_equal "$stderr" "team-log: lifecycle: $none, held-2 $note"
@@ -2263,14 +2282,14 @@ T14_state() {
   with_lifecycle_from 2026-01-01T00:00:00Z
   run_bin -1 team-log T14 resumed id=held-1
   assert_equal "$output" "team-log: refusing a ledger event: lifecycle: $hold"
-  run_bin -1 team-log T14 held discord_message=1567157155797139609 reason=again
+  run_bin -1 team-log T14 held message=1567157155797139609 reason=again
   assert_equal "$output" "team-log: refusing a ledger event: lifecycle: $again"
   run_bin -1 team-log T14 resumed id=blocked-1
   assert_equal "$output" "team-log: refusing a ledger event: lifecycle: $none"
   run_bin -1 team-log T14 resumed id=waiting-1
   assert_equal "$output" "team-log: refusing a ledger event: lifecycle: $ask"
   cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before.jsonl"
-  run_bin -0 --separate-stderr team-log T14 resumed id=held-1 discord_message=1567157155797139610
+  run_bin -0 --separate-stderr team-log T14 resumed id=held-1 message=1567157155797139610
   assert_equal "$stderr" ""
   assert_equal "$(T14_state)" '["planning",["waiting-1"]]'
 }

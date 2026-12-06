@@ -1851,7 +1851,7 @@ fn launch_refusal_refuses_a_closed_or_unopened_task_daniels_hold_an_open_ask_and
     assert_eq!(
         ledger.refusal("builder", &[]),
         [
-            "T1 is on Daniel's hold since 2026-11-01T00:02:00Z (held-1): Daniel: not before the release; only Daniel's word lifts it: team-log T1 resumed id=held-1 discord_message=<their message id>"
+            "T1 is on Daniel's hold since 2026-11-01T00:02:00Z (held-1): Daniel: not before the release; only Daniel's word lifts it: team-log T1 resumed id=held-1 message=<their message id>"
         ]
     );
     assert_eq!(ledger.refusal("", &[]), ledger.refusal("reviewer", &[]));

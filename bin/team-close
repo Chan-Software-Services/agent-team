@@ -82,8 +82,8 @@
 # refs/remotes/team-home/ (team-open --resume's) in the project's primary checkout, one that
 # cannot be deleted, or an origin that cannot be read, reported on stderr with the command that
 # deletes it, failing nothing; and
-# closed with archive, returned and kept, and threads, the task's Discord thread and interview
-# thread (the thread and interview-thread events' ids, left out when it has none), which
+# closed with archive, returned and kept, and conversations, the task's Discord thread and interview
+# thread (the conversation and interview-conversation events' ids, left out when it has none), which
 # team-thread archive reads. Prints {task, stopped, removed, archive, returned, kept},
 # removed naming the ops session team-ops-end ended first.
 # Then the ledger, its closed and worktree-returned lines with it, is committed and pushed to the
@@ -792,7 +792,7 @@ ledger_append "$(jq -cn --arg task "$task" --argjson archive "$(json_list "${arc
   --argjson returned "$(json_list "${returned[@]}")" --argjson kept "$(json_list "${kept_paths[@]}")" --arg note "$note" \
   --argjson threads "$threads" \
   '{ts: (now | todate), task: $task, event: "closed", archive: $archive, returned: $returned, kept: $kept}
-    + (if $threads == [] then {} else {threads: $threads} end) + if $note == "" then {} else {note: $note} end')"
+    + (if $threads == [] then {} else {conversations: $threads} end) + if $note == "" then {} else {note: $note} end')"
 
 jq -n --arg task "$task" --argjson stopped "$(json_list "${stopped[@]}")" --argjson removed "$(json_list "${removed[@]}")" \
   --argjson archive "$(json_list "${archived[@]}")" --argjson returned "$(json_list "${returned[@]}")" \

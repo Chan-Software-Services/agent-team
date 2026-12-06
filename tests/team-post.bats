@@ -8,9 +8,9 @@ load helpers/common
 setup() {
   sandbox
   cat >"$TEAM_HOME/ledger.jsonl" <<'LEDGER'
-{"ts":"2026-10-01T10:00:00Z","task":"T7","event":"thread","discord_thread":"1111"}
-{"ts":"2026-10-01T10:00:01Z","task":"T17","event":"thread","discord_thread":"9999"}
-{"ts":"2026-10-01T10:00:02Z","task":"T7","event":"thread","discord_thread":"2222"}
+{"ts":"2026-10-01T10:00:00Z","task":"T7","event":"conversation","conversation":"1111"}
+{"ts":"2026-10-01T10:00:01Z","task":"T17","event":"conversation","conversation":"9999"}
+{"ts":"2026-10-01T10:00:02Z","task":"T7","event":"conversation","conversation":"2222"}
 LEDGER
   echo "Which of the two sign-in limits stays?" >"$BATS_TEST_TMPDIR/q.md"
   # The registry and the content scanner's values files, so a post gets past the scan.
@@ -69,8 +69,8 @@ TOML
   cat >>"$TEAM_HOME/ledger.jsonl" <<LEDGER
 {"ts":"2026-10-01T10:00:00Z","task":"T7","event":"opened","project":"shop","branch":"feat/x","base":"main","base_sha":"abc1234","worktree":"$BATS_TEST_TMPDIR/wt"}
 {"ts":"2026-10-01T10:00:00Z","task":"T17","event":"opened","project":"shop","branch":"feat/y","base":"main","base_sha":"abc1234","worktree":"$BATS_TEST_TMPDIR/wt17"}
-{"ts":"2026-10-01T10:00:03Z","task":"T7","event":"interview-thread","discord_thread":"5555"}
-{"ts":"2026-10-01T10:00:04Z","task":"T17","event":"interview-thread","discord_thread":"6666"}
+{"ts":"2026-10-01T10:00:03Z","task":"T7","event":"interview-conversation","conversation":"5555"}
+{"ts":"2026-10-01T10:00:04Z","task":"T17","event":"interview-conversation","conversation":"6666"}
 LEDGER
   echo "Tile 1 is the bar as it is, tile 2 the new one." >"$IMAGES/q.md"
   scan_values_empty
@@ -113,7 +113,7 @@ logged() {
 # A ledger line for an image message <id> of <task> in <thread>: image_line <task> <thread> <id>
 image_line() {
   jq -cn --arg task "$1" --arg thread "$2" --arg id "$3" \
-    '{ts: "2026-10-01T10:00:05Z", task: $task, event: "image-posted", thread: "interview", discord_thread: $thread, discord_message: $id, file: "one.png"}' \
+    '{ts: "2026-10-01T10:00:05Z", task: $task, event: "attachment-posted", conversation_kind: "interview", conversation: $thread, message: $id, file: "one.png"}' \
     >>"$TEAM_HOME/ledger.jsonl"
 }
 
@@ -193,8 +193,8 @@ run_of() {
   assert_equal "$output" "team-post: T7 has no interview thread in the ledger; team-thread T7 --interview opens one"
   assert_equal "$(stub_calls curl)" ""
 
-  echo '{"ts":"2026-10-01T10:00:03Z","task":"T7","event":"interview-thread","discord_thread":"5555"}' >>"$TEAM_HOME/ledger.jsonl"
-  echo '{"ts":"2026-10-01T10:00:04Z","task":"T17","event":"interview-thread","discord_thread":"6666"}' >>"$TEAM_HOME/ledger.jsonl"
+  echo '{"ts":"2026-10-01T10:00:03Z","task":"T7","event":"interview-conversation","conversation":"5555"}' >>"$TEAM_HOME/ledger.jsonl"
+  echo '{"ts":"2026-10-01T10:00:04Z","task":"T17","event":"interview-conversation","conversation":"6666"}' >>"$TEAM_HOME/ledger.jsonl"
   run_bin -0 team-post T7 --thread interview --file "$BATS_TEST_TMPDIR/q.md"
   assert_equal "$output" "1564000000000000001"
   run_bin -0 team-post T7 --file "$BATS_TEST_TMPDIR/q.md"

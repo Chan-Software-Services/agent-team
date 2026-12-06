@@ -6,7 +6,7 @@
 # Usage: ledger-relay, with Claude Code's hook event on stdin
 #
 # A topic, planner or reviewer session's shell runs in confine.py's write domain, where
-# ledger_append spools image-posted, image-retracted and walk-note events to the session tmp's
+# ledger_append spools attachment-posted, attachment-retracted and walk-message events to the session tmp's
 # ledger-relay.jsonl and refuses every other kind (bin/lib/ledger-relay.sh). Claude Code runs this
 # hook in exec form, outside the domain, so it writes the ledger for them. In a session whose
 # AGENT_TEAM_ROLE is topic, planner or reviewer, when
@@ -16,9 +16,9 @@
 # line's writer when every check holds: the line is one JSON object with a writer and an event,
 # the event's task is the session's AGENT_TEAM_TASK, its kind is one of the three, it meets the
 # ledger contract with the writer one of its kind's writers (teamd ledger check, through
-# bin/lib/ledger-relay.sh's ledger_relay_checked), and an image-posted or image-retracted event
-# names one of the task's own Discord threads of its thread field, as any of the ledger's
-# interview-thread or thread events of the task names it; a line identical to one already in the
+# bin/lib/ledger-relay.sh's ledger_relay_checked), and an attachment-posted or attachment-retracted
+# event names one of the task's own Discord threads of its conversation_kind field, as any of the
+# ledger's interview-conversation or conversation events of the task names it; a line identical to one already in the
 # ledger, but for the hash chain teamd adds, is skipped. Then it removes the taken file. A
 # taken file a killed run left is processed first, the oldest first, so a rerun appends nothing
 # twice; one run at a time per task, on a lock of the spool's directory waited on 20 s at most,

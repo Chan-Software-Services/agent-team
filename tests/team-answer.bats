@@ -9,7 +9,7 @@ setup() {
   sandbox
   cat >"$TEAM_HOME/ledger.jsonl" <<'LEDGER'
 {"ts":"2026-10-01T10:00:00Z","task":"T7","event":"opened","project":"agent-team","path":"feature","type":"feat","title":"x","branch":"feat/T7-x","base":"dev","base_sha":"0123456","worktree":"/w/7"}
-{"ts":"2026-10-01T10:00:01Z","task":"T7","event":"thread","discord_thread":"2222"}
+{"ts":"2026-10-01T10:00:01Z","task":"T7","event":"conversation","conversation":"2222"}
 {"ts":"2026-10-01T10:00:02Z","task":"T7","event":"asked","id":"sign-in","text":"Which of the two sign-in limits stays?"}
 {"ts":"2026-10-01T10:00:03Z","task":"T7","event":"waiting","on":"Daniel","reason":"ask sign-in"}
 LEDGER
@@ -217,7 +217,7 @@ answered 1564000000000000002"
 
 @test "a message sent before the ask's question, or before its asked when no question is logged, is refused without asking Discord" {
   # team-ask logs the question's message: an answer must come after it.
-  echo '{"ts":"2026-10-30T10:00:00Z","task":"T7","event":"asked","id":"sign-in","text":"Again: which limit stays?","discord_message":"1564000000000000005"}' \
+  echo '{"ts":"2026-10-30T10:00:00Z","task":"T7","event":"asked","id":"sign-in","text":"Again: which limit stays?","message":"1564000000000000005"}' \
     >>"$TEAM_HOME/ledger.jsonl"
   local before
   before=$(cat "$TEAM_HOME/ledger.jsonl")
@@ -310,8 +310,8 @@ channel() {
   # An open topic's thread takes a hand-off's word (team-assistant), never an answer.
   jq -nc '{ts: "2026-10-01T10:00:00Z", task: "T5", event: "opened", project: "agent-team", path: "topic",
     type: "research", title: "Five", branch: "research/T5-five", base: "dev", base_sha: "0123456", worktree: "/w/5",
-    discord_message: "1564000000000000005", discord_channel: "1570965039278596199"}' >>"$TEAM_HOME/ledger.jsonl"
-  echo '{"ts":"2026-10-01T10:00:01Z","task":"T5","event":"interview-thread","discord_thread":"1571000000000000005"}' >>"$TEAM_HOME/ledger.jsonl"
+    message: "1564000000000000005", channel: "1570965039278596199"}' >>"$TEAM_HOME/ledger.jsonl"
+  echo '{"ts":"2026-10-01T10:00:01Z","task":"T5","event":"interview-conversation","conversation":"1571000000000000005"}' >>"$TEAM_HOME/ledger.jsonl"
   channel 1571000000000000005 1572000000000000500
   TEAM_TOPIC_CHANNEL=1572000000000000500 run_bin -1 --separate-stderr team-answer T7 sign-in 1564000000000000001 --channel 1571000000000000005
   assert_equal "$stderr" "team-answer: channel 1571000000000000005 is neither #assistant ($ASSISTANT) nor a thread under it, so Daniel's word there is not for the assistant"
@@ -358,14 +358,14 @@ COORDINATOR=1562486564871995482
 listed() {
   cat >>"$TEAM_HOME/ledger.jsonl" <<'LEDGER'
 {"ts":"2026-10-01T10:00:00Z","task":"T8","event":"opened","project":"agent-team","path":"feature","type":"feat","title":"y","branch":"feat/T8-y","base":"dev","base_sha":"0123456","worktree":"/w/8"}
-{"ts":"2026-10-01T10:00:01Z","task":"T8","event":"thread","discord_thread":"8888"}
+{"ts":"2026-10-01T10:00:01Z","task":"T8","event":"conversation","conversation":"8888"}
 {"ts":"2026-10-01T10:00:02Z","task":"T8","event":"asked","id":"port","text":"Which port?"}
 {"ts":"2026-10-01T10:00:03Z","task":"T8","event":"waiting","on":"Daniel","reason":"ask port"}
 {"ts":"2026-10-01T10:00:00Z","task":"T9","event":"opened","project":"agent-team","path":"feature","type":"feat","title":"Nine","branch":"feat/T9-z","base":"dev","base_sha":"0123456","worktree":"/w/9"}
 {"ts":"2026-10-01T10:00:01Z","task":"T9","event":"pr","url":"https://github.com/o/r/pull/9","head":"9999999aaa"}
 {"ts":"2026-10-01T10:00:02Z","task":"T9","event":"review","head":"9999999aaa","verdict":"pass"}
 {"ts":"2026-10-01T10:00:00Z","task":"T10","event":"opened","project":"agent-team","path":"feature","type":"feat","title":"Ten","branch":"feat/T10-w","base":"dev","base_sha":"0123456","worktree":"/w/10"}
-{"ts":"2026-10-01T10:00:01Z","task":"T10","event":"interview-thread","discord_thread":"1010"}
+{"ts":"2026-10-01T10:00:01Z","task":"T10","event":"interview-conversation","conversation":"1010"}
 LEDGER
   TEAM_HOME=$TEAM_HOME "$REPO_ROOT/bin/team-inbox" >/dev/null
   jq '.items |= map(.n = ({T7: 3, T8: 5, T9: 2, T10: 4}[.task]))' "$TEAM_HOME/waiting.json" >"$BATS_TEST_TMPDIR/waiting.json"
@@ -505,7 +505,7 @@ TABLE
     "$TEAM_HOME/waiting.json" >"$BATS_TEST_TMPDIR/w" && mv "$BATS_TEST_TMPDIR/w" "$TEAM_HOME/waiting.json"
   message "$COORDINATOR" 1564000000000000010 757 "2 yes, 4 yes, 6 yes, 7 yes"
   run_bin -1 --separate-stderr team-answer --item 2 1564000000000000010
-  assert_equal "$stderr" "team-answer: item 2 is T9's PR https://github.com/o/r/pull/9, which Daniel's word merges: on a merge word, log team-log T9 merge-approved url=https://github.com/o/r/pull/9 discord_message=1564000000000000010 head=<the full sha you asked on>, then run team-merge T9"
+  assert_equal "$stderr" "team-answer: item 2 is T9's PR https://github.com/o/r/pull/9, which Daniel's word merges: on a merge word, log team-log T9 merge-approved url=https://github.com/o/r/pull/9 message=1564000000000000010 head=<the full sha you asked on>, then run team-merge T9"
   run_bin -1 --separate-stderr team-answer --item 4 1564000000000000010
   assert_equal "$stderr" "team-answer: item 4 is T10's interview, which Daniel answers in <#1010>; nothing is logged"
   run_bin -1 --separate-stderr team-answer --item 6 1564000000000000010
@@ -519,7 +519,7 @@ TABLE
 @test "a walk's number is refused, naming the thread its notes go to, with nothing read or logged" {
   cat >>"$TEAM_HOME/ledger.jsonl" <<'LEDGER'
 {"ts":"2026-10-01T10:00:00Z","task":"T11","event":"opened","project":"agent-team","path":"feature","type":"feat","title":"Eleven","branch":"feat/T11-v","base":"dev","base_sha":"0123456","worktree":"/w/11"}
-{"ts":"2026-10-01T10:00:01Z","task":"T11","event":"thread","discord_thread":"1111"}
+{"ts":"2026-10-01T10:00:01Z","task":"T11","event":"conversation","conversation":"1111"}
 {"ts":"2026-10-01T10:00:02Z","task":"T11","event":"walk","state":"on"}
 {"ts":"2026-10-01T10:00:00Z","task":"T12","event":"opened","project":"agent-team","path":"feature","type":"feat","title":"Twelve","branch":"feat/T12-u","base":"dev","base_sha":"0123456","worktree":"/w/12"}
 {"ts":"2026-10-01T10:00:02Z","task":"T12","event":"walk","state":"on"}

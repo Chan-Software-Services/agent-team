@@ -108,7 +108,7 @@ OWN_REASON="the team's own project merges unattended only behind the reviewer Ap
 
 @test "a withdrawn plan approval is refused, naming the withdrawal, without asking Discord, and an approval again merges" {
   default_word Daniel
-  event T14 plan-approval-withdrawn '{discord_message: "1562676874444800000"}'
+  event T14 plan-approval-withdrawn '{message: "1562676874444800000"}'
   refused "T14's plan approval was withdrawn at 2026-10-22T02:00:00Z in Discord message 1562676874444800000: approve the plan again" \
     "$(ask_per_head)"
   assert_equal "$(grep -c '^  ' <<<"$stderr")" 2
@@ -121,7 +121,7 @@ OWN_REASON="the team's own project merges unattended only behind the reviewer Ap
 # A merge-default-<kind> logged under <task> for <scope> in Discord message <message>, in <channel>
 # (#coordinator's by default): default_said <kind> <task> <scope> <message> [<channel>]
 default_said() {
-  event "$2" "merge-default-$1" "{scope: \"$3\", discord_message: \"$4\", discord_channel: \"${5:-$COORDINATOR}\"}"
+  event "$2" "merge-default-$1" "{scope: \"$3\", message: \"$4\", channel: \"${5:-$COORDINATOR}\"}"
 }
 
 # Discord's message <message> in <channel> (#coordinator's by default), by user <author> (757,
@@ -165,7 +165,7 @@ discord_has() {
   # In the thread of the task it was logged under, read there.
   merge_again
   jq -c 'select(.event != "merge-default-restored")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
-  event T9 thread '{discord_thread: "1999"}'
+  event T9 conversation '{conversation: "1999"}'
   default_said restored T9 all 1562692000000000000 1999
   discord_has 1562692000000000000 1999
   rm -f "$STUB_CALLS/curl.log"
@@ -215,8 +215,8 @@ discord_has() {
   jq -c 'select(.event != "merge-approved")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
   passed
   event T14 asked '{id: "plan-T14", text: "Approve the plan, and the merge with it?"}'
-  event T14 merge-preapproved '{project: "proj", ask: "plan-T14", discord_message: "1562661774950400000", scope: ["src/"]}'
-  event T14 merge-standing "{project: \"all\", discord_message: \"1562661774950400000\", discord_channel: \"$COORDINATOR\"}"
+  event T14 merge-preapproved '{project: "proj", ask: "plan-T14", message: "1562661774950400000", scope: ["src/"]}'
+  event T14 merge-standing "{project: \"all\", message: \"1562661774950400000\", channel: \"$COORDINATOR\"}"
   approved_by 757 "$COORDINATOR"
   refused "no merge-approved event for https://github.com/owner/proj/pull/5: Daniel's word is not recorded" \
     "T14 has no approved plan: no plan-approved is logged" "$(ask_per_head)"
@@ -282,7 +282,7 @@ discord_has() {
 @test "the team's own project is refused on the default word after a per-head word that does not hold, both reasons named" {
   own_by_repo
   default_word Daniel
-  event T14 merge-approved '{url: "https://github.com/owner/proj/pull/5", discord_message: "1562661774950400000"}'
+  event T14 merge-approved '{url: "https://github.com/owner/proj/pull/5", message: "1562661774950400000"}'
   approved_by 999
   refused "Discord message 1562661774950400000 is by daniel (999), who is not in allowFrom" "$OWN_REASON" "$(ask_per_head)"
   assert_equal "$(grep -c '^  ' <<<"$stderr")" 3
@@ -735,7 +735,7 @@ GET channels/$COORDINATOR"
 
 @test "a default merge with no thread posts nothing, saying so, and the merged event stands for the digest" {
   default_word Daniel
-  jq -c 'select(.event != "thread")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
+  jq -c 'select(.event != "conversation")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
   approved_by 757 "$COORDINATOR"
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(posts)" ""

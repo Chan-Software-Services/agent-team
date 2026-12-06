@@ -529,10 +529,10 @@ events_from() {
 
   # 6. Merge on Daniel's word in the thread, one word for each PR; each merges on its own.
   daniel_says "merge home's"
-  ok team-log T1 merge-approved url="$home_url" discord_message="$message" head="$home_head"
+  ok team-log T1 merge-approved url="$home_url" message="$message" head="$home_head"
   local home_message=$message
   daniel_says "merge conv's"
-  ok team-log T1 merge-approved url="$conv_url" discord_message="$message" head="$conv_head"
+  ok team-log T1 merge-approved url="$conv_url" message="$message" head="$conv_head"
   step awaiting-merge
   ok team-merge T1 --pr "$home_url"
   local merge

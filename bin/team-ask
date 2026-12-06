@@ -11,14 +11,14 @@
 # ~/.claude/channels/discord/access.json: "<@id> T<n> has a question for you in <#thread>: <first
 # line>", the question's first line cut to 200 characters. Once both are posted it logs, in
 # order: question role=<role> text=<the question> when --from names the worker role that asked
-# it; asked id=<id> text=<the question's first line> discord_message=<the question's first
+# it; asked id=<id> text=<the question's first line> message=<the question's first
 # message>, which parks the task by itself until the ask is answered (the lifecycle fold in
 # bin/lib/ledger.jq adds its wait). Then team-inbox lists the ask, numbered, in the team home's
 # waiting.md; when that fails, a line on stderr says so, and the ask stands.
 # --from ops, an ops session's question, which may hold production data, is posted whole in the
 # thread, but its first line is the fixed line "An ops question of <n> characters, in T<n>'s
 # thread." in the ping and the asked's text, n its length in characters, and its question is
-# logged as question role=ops chars=<n> discord_message=<the question's first message>, never
+# logged as question role=ops chars=<n> message=<the question's first message>, never
 # its text.
 # --script asks Daniel to OK running a script, which team-run-approved T<n> <id> then runs only
 # while the file hashes the same: before anything is posted it hashes the file (a regular file,
@@ -36,7 +36,7 @@
 # none of its work is unfinished (parked in bin/lib/ledger.jq); with none, it holds the whole task.
 # --attach <image>, repeatable, posts the image with the question in the task's thread through
 # team-post --attach (on the question's first message and on), which checks each image before
-# anything is posted and logs it as image-posted; the ping carries none.
+# anything is posted and logs it as attachment-posted; the ping carries none.
 # Before anything is posted, the whole question as posted, the --script lines included, and the
 # ping pass the outbound content scan in one run (bin/lib/content-scan --what team-ask --task
 # T<n>), an ops question with no exception: a secret, one of the owner's details or a registered
@@ -153,7 +153,7 @@ fi
 
 for event in "${lines[@]}"; do
   ledger_append "$(jq -c --arg ts "$(date -u +%FT%TZ)" --arg message "$(head -n 1 <<<"$asked")" \
-    '.ts = $ts | if .event == "asked" or (.event == "question" and .role == "ops") then .discord_message = $message else . end' <<<"$event")"
+    '.ts = $ts | if .event == "asked" or (.event == "question" and .role == "ops") then .message = $message else . end' <<<"$event")"
 done
 refresh_inbox
 jq -nc --arg task "$task" --arg id "$id" --arg asked "$asked" --arg ping "$ping" \

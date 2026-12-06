@@ -690,9 +690,9 @@ $WORKER_INSTRUCTIONS"
   approve=$(grep '^3\. \*\*Approve\.\*\*' "$manual")
   grep -qF 'approve a small plan yourself with `team-log T<n> plan-approved by=coordinator`' <<<"$approve"
   grep -qF 'the ask listing `scope.txt` and saying the approval is the merge word' <<<"$approve"
-  grep -qF 'log their yes with `team-log T<n> plan-approved by=Daniel ask=<id> discord_message=<id>`, which records the plan'"'"'s files and scope itself' <<<"$approve"
+  grep -qF 'log their yes with `team-log T<n> plan-approved by=Daniel ask=<id> message=<id>`, which records the plan'"'"'s files and scope itself' <<<"$approve"
   grep -qF 'for agent-team only Daniel'"'"'s is a merge word, yours starting the build alone' <<<"$approve"
-  grep -qF 'their withdrawal, `team-log T<n> plan-approval-withdrawn discord_message=<id>`, stops the build until they approve it again.' <<<"$approve"
+  grep -qF 'their withdrawal, `team-log T<n> plan-approval-withdrawn message=<id>`, stops the build until they approve it again.' <<<"$approve"
   [[ $approve != *merge-preapproved* ]]
 }
 
@@ -714,7 +714,7 @@ $WORKER_INSTRUCTIONS"
   merge=$(awk '/^6\. \*\*Merge\.\*\*/ { on = 1 } /^7\. / { on = 0 } on' "$manual")
   grep -qF "A PR merges only on Daniel's per-head word or on the default word, the task's approved plan, unasked but never for agent-team until the reviewer App is set up, on a short-list path (\`bin/lib/guarded\`), a security or real-data finding, a changed plan or a withdrawal (\`~/agent-team/sops/merging.md\`); and never red:" <<<"$rule"
   grep -qF 'or when `team-next` or `team-state` says the default word covers it, run `team-merge T<n>` with no ask and tell them, naming those notes' <<<"$merge"
-  grep -qF 'the default word holds for any head whose review passed, until the plan changes or Daniel withdraws it for the task, a project or all, `team-log T<n> merge-default-withdrawn scope=<task|project|all> discord_message=<id> discord_channel=<id>` (`merge-default-restored` gives it back);' <<<"$merge"
+  grep -qF 'the default word holds for any head whose review passed, until the plan changes or Daniel withdraws it for the task, a project or all, `team-log T<n> merge-default-withdrawn scope=<task|project|all> message=<id> channel=<id>` (`merge-default-restored` gives it back);' <<<"$merge"
   grep -qF 'on a refusal of the default word, ask Daniel for the per-head word with `team-ask`, its text naming the PR'"'"'s URL, or approve a changed plan again as step 3 says;' <<<"$merge"
   grep -qF 'after a merge on the default word, post with `team-post` the text of any post it says failed' <<<"$merge"
   # The texts the manual quotes are the scripts' own.
@@ -770,12 +770,12 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   for kind in merge-approved plan-approved plan-approval-withdrawn merge-default-withdrawn merge-default-restored; do
     grep -qF "\`$kind\`" "$sop"
   done
-  grep -qF '`team-log T<n> merge-approved url=<PR url> discord_message=<id> head=<the full sha it asked on>`' "$sop"
-  grep -qF '`team-log T<n> plan-approved by=Daniel ask=<id> discord_message=<id>`' "$sop"
+  grep -qF '`team-log T<n> merge-approved url=<PR url> message=<id> head=<the full sha it asked on>`' "$sop"
+  grep -qF '`team-log T<n> plan-approved by=Daniel ask=<id> message=<id>`' "$sop"
   grep -qF '`team-log T<n> plan-approved by=coordinator`' "$sop"
-  grep -qF '`team-log T<n> plan-approval-withdrawn discord_message=<id>`' "$sop"
-  grep -qF '`team-log T<n> merge-default-withdrawn scope=<task|project|all> discord_message=<id> discord_channel=<id>`' "$sop"
-  grep -qF '`team-log T<n> merge-default-restored scope=<task|project|all> discord_message=<id> discord_channel=<id>`' "$sop"
+  grep -qF '`team-log T<n> plan-approval-withdrawn message=<id>`' "$sop"
+  grep -qF '`team-log T<n> merge-default-withdrawn scope=<task|project|all> message=<id> channel=<id>`' "$sop"
+  grep -qF '`team-log T<n> merge-default-restored scope=<task|project|all> message=<id> channel=<id>`' "$sop"
   run "$REPO_ROOT/bin/team-log" --help
   assert_equal "$status" 0
   grep -qE '^  plan-approved +team-log +by \(Daniel\|coordinator\); optional ask, message \(id\), plan \(object\), scope \(list\)' <<<"$output"
@@ -1055,7 +1055,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   assert_contains "$answer" "On its \`ASSISTANT ANSWER H<n>\`, whose answer names the topic's filed report, open the candidate's work"
   assert_contains "$answer" '`team-open agent-team feature feat <slug> <title>`'
   assert_contains "$answer" '`tasks/queued/agent-team-adr-<slug>.md`'
-  assert_contains "$answer" '`team-log T<n> architecture-schedule every_hours=<hours, 0 to stop> discord_message=<id>`'
+  assert_contains "$answer" '`team-log T<n> architecture-schedule every_hours=<hours, 0 to stop> message=<id>`'
   # The form the skill gives is the one team-log takes.
   grep -Eq '^  architecture-schedule +team-log +every_hours \(number\), message \(id\)' <<<"$("$REPO_ROOT/bin/team-log" --help)"
   act=$(awk '/^5\. \*\*Act\.\*\*/ { on = 1 } /^6\. / { on = 0 } on' "$skill")
@@ -1198,7 +1198,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qxF -- "- A reply that answers by number (\"3 yes, 5 no\") goes to each number's item, which \`team-inbox --item <n>\` names: an ask's answer is \`team-answer --item <n> <message id>\`, a PR's merge word its \`merge-approved\` as step 6 says, and an interview is answered in its thread; tell Daniel of a number that no longer waits, as \`--item\` says." <<<"$discord"
   # Step 6 is the one that logs the merge word, as the routing line points.
   grep -qE '^6\. \*\*Merge\.\*\*' "$manual"
-  grep -qF 'log the message it came in with `team-log T<n> merge-approved url=<PR url> discord_message=<id> head=<the full sha you asked on>`' "$manual"
+  grep -qF 'log the message it came in with `team-log T<n> merge-approved url=<PR url> message=<id> head=<the full sha you asked on>`' "$manual"
   # The status-report skill leads with the count and the item that unblocks the most, and posts the
   # ranked list once the answer is sent.
   grep -qxF -- "- Lead with what waits on Daniel: say in the answer's first line how many items wait, or that nothing does, and name the first item of \`waiting.md\`, the one whose answer unblocks the most; once the answer is sent run \`team-inbox --post\`, which posts the numbered list as the newest message in \`#coordinator\`, ranked by how much work each answer unblocks with the count on each line, so Daniel answers right under it; never repeat its list, and in a task's thread name that task's items by their numbers in the team home's \`waiting.md\`; when it fails, list them yourself from the snapshot, the ones holding the most work first." "$skill"

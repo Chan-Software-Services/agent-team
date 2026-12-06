@@ -38,7 +38,7 @@
 #   --name      write tasks/T<n>/brief-<suffix>.md (kebab case) instead of tasks/T<n>/brief.md
 #   --force     replace an existing brief
 # Placeholders are {{key}}. The task's facts fill task, title, path, project, repo, base, branch,
-# worktree, task_dir, plan, thread, interview_thread (the task's latest interview-thread, unset
+# worktree, task_dir, plan, thread, interview_thread (the task's latest interview-conversation, unset
 # without one), team_home, team_code (this code checkout, where a brief points for code such as
 # sops/), team_bin, local_checks (the project's, each in backticks and joined with ", ", or
 # "none"), tests (the tests a builder runs: with the project's changed_tests, "Run only the tests

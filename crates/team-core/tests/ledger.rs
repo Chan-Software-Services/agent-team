@@ -90,7 +90,7 @@ fn chained(event: &str, prev: &str) -> String {
     compact(&value)
 }
 
-fn refusal(result: Result<Appended, team_model::error::Error>) -> (Class, String) {
+fn refusal<T: std::fmt::Debug>(result: Result<T, team_model::error::Error>) -> (Class, String) {
     let error = result.expect_err("the append is refused");
     (error.class, error.to_string())
 }
@@ -141,27 +141,44 @@ fn an_append_keeps_the_keys_in_the_order_given() {
 }
 
 #[test]
-fn an_append_in_version_1s_names_is_written_in_version_2s_and_one_in_version_2s_as_given() {
+fn an_append_in_version_1s_names_is_refused_naming_each_and_appends_nothing() {
     let home = Home::new();
     let old = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"image-posted","thread":"task","discord_thread":"11","discord_message":22,"file":"a.png"}"#;
-    let new = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"attachment-posted","conversation_kind":"task","conversation":{"door":"discord","id":"11"},"message":{"door":"discord","id":"22"},"file":"a.png"}"#;
-    let appended = home.append("team-post", old).expect("appended");
-    assert_eq!(appended.kind, "attachment-posted");
-    assert_eq!(home.text(), format!("{}\n", chained(new, NOTHING)));
-    let first = home.text();
-    let appended = home.append("team-post", new).expect("appended");
-    assert_eq!(appended.kind, "attachment-posted");
+    let words = "refusing a ledger event: image-posted is version 1's name; write attachment-posted; image-posted.thread is version 1's name; write conversation_kind; image-posted.discord_thread is version 1's name; write conversation; image-posted.discord_message is version 1's name; write message";
     assert_eq!(
-        home.text(),
-        format!(
-            "{first}{}\n",
-            chained(new, &sha256_hex(first.trim_end().as_bytes()))
+        refusal(home.append("team-post", old)),
+        (Class::Refused, words.to_owned())
+    );
+    assert_eq!(
+        refusal(check("team-post", old)),
+        (Class::Refused, words.to_owned())
+    );
+    assert_eq!(
+        refusal(home.append(
+            "team-log",
+            r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"held","reason":"r","discord_message":"22"}"#
+        )),
+        (
+            Class::Refused,
+            "refusing a ledger event: held.discord_message is version 1's name; write message"
+                .to_owned()
         )
     );
+    assert!(!home.ledger().exists());
+}
+
+#[test]
+fn an_append_in_version_2s_names_is_written_as_given_with_an_id_as_its_doors_reference() {
+    let home = Home::new();
+    let given = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"attachment-posted","conversation_kind":"task","conversation":"11","message":{"door":"discord","id":"22"},"file":"a.png"}"#;
+    let new = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"attachment-posted","conversation_kind":"task","conversation":{"door":"discord","id":"11"},"message":{"door":"discord","id":"22"},"file":"a.png"}"#;
+    let appended = home.append("team-post", given).expect("appended");
+    assert_eq!(appended.kind, "attachment-posted");
+    assert_eq!(home.text(), format!("{}\n", chained(new, NOTHING)));
     let refused = home
         .append(
             "team-thread",
-            r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"walk-note","discord_message":"2a"}"#,
+            r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"walk-message","message":"2a"}"#,
         )
         .expect_err("a reference that is not one is refused");
     assert_eq!(

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Post a file's text, and images with it, to Discord through its REST API, with no plugin and no
-# gateway: to a task's thread (the ledger's latest thread event for the task), its interview thread
-# (--thread interview: the latest interview-thread event, which team-thread --interview logs) or
+# gateway: to a task's thread (the ledger's latest conversation event for the task), its interview thread
+# (--thread interview: the latest interview-conversation event, which team-thread --interview logs) or
 # to #coordinator (text only), never to a channel named by id. Unlike discord_api alone, it
 # refuses on a machine that is fenced or that lost the lease (lease_refusal in bin/lib/team.sh, as
 # team guard fence does), and posts nothing then. Its own check passes a lease it cannot read,
@@ -25,11 +25,11 @@
 #              order, a message taking at most 10 files and 25 MiB in all, its text and framing
 #              counted; more than the text's parts hold go on messages of their own. A file over
 #              20 MiB, an empty one, or one with a control character in its name is refused. Each
-#              image posted is one image-posted event in the ledger, with its thread, message id
+#              image posted is one attachment-posted event in the ledger, with its conversation, message id
 #              and file name, appended once its message is sent.
 #   --retract  Deletes a message the ledger records for the task as carrying images in its
 #              interview thread, once Discord shows it as the bot's own (GET users/@me, then the
-#              message) with an attachment, and logs image-retracted; any other id, an image of
+#              message) with an attachment, and logs attachment-retracted; any other id, an image of
 #              the task's thread among them, one already retracted, or one Discord shows
 #              otherwise, is refused, and nothing is deleted. Prints
 #              "retracted <id>". A copy Discord's CDN holds may outlive it.
@@ -317,7 +317,7 @@ if ((retracting)); then
     -D "$scratch/headers" >/dev/null 2>"$scratch/error" ||
     call_failed retract "nothing was retracted" "no answer"
   ledger_append "$(jq -cn --arg task "$task" --arg channel "$channel" --arg id "$retract" \
-    '{ts: (now | todate), task: $task, event: "image-retracted", thread: "interview", discord_thread: $channel, discord_message: $id}')"
+    '{ts: (now | todate), task: $task, event: "attachment-retracted", conversation_kind: "interview", conversation: $channel, message: $id}')"
   echo "retracted $retract"
   exit 0
 fi
@@ -363,7 +363,7 @@ for ((part = 0; part < total; part++)); do
       ((carried_by[i] == part)) || continue
       ledger_append "$(jq -cn --arg task "$task" --arg channel "$channel" --arg id "$id" --arg file "${names[i]}" \
         --arg thread "${thread:-task}" \
-        '{ts: (now | todate), task: $task, event: "image-posted", thread: $thread, discord_thread: $channel, discord_message: $id, file: $file}')"
+        '{ts: (now | todate), task: $task, event: "attachment-posted", conversation_kind: $thread, conversation: $channel, message: $id, file: $file}')"
     done
     continue
   fi

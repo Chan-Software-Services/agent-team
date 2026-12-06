@@ -25,25 +25,31 @@
 # An object field takes a JSON object, or key:value pairs separated by commas (findings=blocking:0,correctness:1,security:0,real-data:0,note-change:2,note-before:0),
 # each trimmed, a value a number when it reads as one; a list or object value that starts with [ or { is read only as JSON.
 # Any other value is stored as JSON when it parses as JSON (a number, true) and as a string
-# otherwise; a field the contract types as a string, a choice or an id, any discord_* field, and a
-# whole number of 16 digits or more (which a JSON number cannot hold exactly) are always strings.
+# otherwise; a field the contract types as a string, a choice or an id, a door reference (message,
+# channel, conversation), and a whole number of 16 digits or more (which a JSON number cannot hold
+# exactly) are always strings; teamd ledger append makes a door reference's id the object
+# {"door": "discord", "id": "<id>"}.
+# The kinds and keys are version 2's, the wire's door-neutral names: one in version 1's name, which
+# bin/lib/upcast.jq renames, is refused before anything else is read, logging nothing, naming the
+# new one: "team-log: takes message= (discord_message= is version 1's name)", as channel= for
+# discord_channel= is, and conversation for the kind thread.
 # A url naming a repo that moved owner (bin/lib/repo-moves.json) is logged under its new owner, and
 # compared with the task's events so.
 # note is allowed on every kind. Kinds team-log is not a writer of
 # (opened, launch, merged, closed...) are refused, and so is a merge-approved whose url is not
 # one of the task's pr events (a trailing slash aside), or with no head, or a head neither a pr
 # event of that url nor a review of the task since its first pr event logged (heads compare by
-# the shorter one's prefix, at least 7 characters), or whose discord_message, a Discord id, was
+# the shorter one's prefix, at least 7 characters), or whose message, a Discord id, was
 # sent before the first of those events that logged the head; so is an asked with a script or a
 # sha256, which only team-ask --script logs, with the question that names both; so is an
-# answered that names a discord_message, whatever its value, since only team-answer logs one,
+# answered that names a message, whatever its value, since only team-answer logs one,
 # having read the message and checked it is Daniel's (an answered with no message, given at the
 # terminal, is logged), and an answered that names an item, the waiting list's number, since only
 # team-answer --item logs one, having checked the message names it. A plan-approved
-# (by=Daniel ask=<id> discord_message=<id>, or by=coordinator) records plan, each of the plan's
+# (by=Daniel ask=<id> message=<id>, or by=coordinator) records plan, each of the plan's
 # files that exists (tasks/T<n>/plan.md, and the task directory's spec.md and scope.txt; plan_files
 # in bin/lib/team.sh) to its sha256, and scope, scope.txt's non-blank lines, when it exists; it is
-# refused for a by but Daniel or coordinator; Daniel's with no ask or discord_message, an ask the
+# refused for a by but Daniel or coordinator; Daniel's with no ask or message, an ask the
 # task never logged, or a message that is no Discord id or was sent before the latest asked of
 # that id; the coordinator's with either, or while the approval standing is withdrawn, which
 # only Daniel's approval ends; a plan or scope given, which team-log records itself; a
@@ -52,7 +58,7 @@
 # lists no path or holds a line that is no clean repository path (a string with no leading /, no .
 # or .. segment, no empty segment, no glob character *?[ and no whitespace; a directory ends in /);
 # and a second approval whose by, plan and parallel equal the one standing (plan_approval in
-# bin/lib/ledger.jq). A plan-approval-withdrawn (discord_message=<id>, Daniel's message, which
+# bin/lib/ledger.jq). A plan-approval-withdrawn (message=<id>, Daniel's message, which
 # team-log takes as named, since a withdrawal only stops work) is refused for a closed task, a
 # message that is no Discord id, and when no approval stands. On a topic task (path topic,
 # team-topic's), which has no plan, PR or merge, plan-approved, plan-approval-withdrawn,
@@ -63,10 +69,10 @@
 # merge-preapproval-withdrawn, merge-standing and merge-standing-withdrawn, retired by T276, since
 # the approved plan is the merge word, which merge-default-withdrawn withdraws; --check still passes
 # the lines logged before. A merge-default-withdrawn, Daniel's withdrawal of the default merge word,
-# or a merge-default-restored, its giving back (scope=<task|project|all> discord_message=<id>
-# discord_channel=<id>), is refused when its scope is neither task (the task it is logged under),
+# or a merge-default-restored, its giving back (scope=<task|project|all> message=<id>
+# channel=<id>), is refused when its scope is neither task (the task it is logged under),
 # all (every project) nor a project team-project --list names, when it is task on a closed task,
-# when its discord_message or discord_channel is no Discord id, and when its discord_channel is
+# when its message or channel is no Discord id, and when its channel is
 # neither #coordinator's channel nor the task's latest thread, naming both; a merge-default-restored
 # is refused too when no PR it covers has a withdrawal as the latest of the two kinds covering it,
 # over the whole ledger (a task's PRs in each project of its opened and worktree-added events;
@@ -95,8 +101,8 @@
 # refused naming any before lists, since a before note is on code the PR did not change, and may
 # name a finding sent_back does not. A park (waiting, blocked, paused, held) carries a cause, one
 # bin/lib/lifecycle.json's causes give its kind, and a cause= given is kept: a held is
-# daniel-hold, Daniel's hold, and is refused without discord_message
-# ("a held is Daniel's hold, and needs discord_message, the id of Daniel's message saying so"); a
+# daniel-hold, Daniel's hold, and is refused without message
+# ("a held is Daniel's hold, and needs message, the id of Daniel's message saying so"); a
 # waiting on=Daniel (any case) is daniel, on anyone else outside (ask is an asked's own wait, which
 # it parks itself); a blocked on=T<m> is task, any other worker (denial, for a denial that stops the
 # work, is given); a paused has no default and is refused without one ("a paused needs cause=, one
@@ -105,12 +111,12 @@
 # both times; no other kind takes since. A resumed names what it ends, and is refused with none of
 # id, all=true and brief
 # ("resumed needs id=<a standing park>, all=true or brief=<brief>; team-state T<n> lists the
-# standing parks"): id=<park> ends that park, Daniel's hold only with discord_message, their word
+# standing parks"): id=<park> ends that park, Daniel's hold only with message, their word
 # lifting it, and never an ask's wait, which its ask's answer ends; all=true every standing park
 # whose cause in bin/lib/lifecycle.json takes all (all but Daniel's hold and an ask's wait);
 # brief=<brief> alone, a merge-base round's holder brief, none. The lifecycle table names a resumed
 # id= the fold would not end (of no standing park, of an ask's wait, of Daniel's hold with no
-# discord_message) and a held while Daniel's hold stands, warned or refused as above.
+# message) and a held while Daniel's hold stands, warned or refused as above.
 # A retro-change is refused when its retro names a
 # task with no opened event of path retro, or a retro with no answered of id retro.
 # A plan-approved's parallel, the approved cap on each phase's tickets that build at once
@@ -236,6 +242,21 @@ check_event() {
 event=$1
 shift
 
+# A kind or a key in version 1's name, one wire_upcast (bin/lib/upcast.jq) renames, is refused
+# naming the new one before anything else is read, as teamd ledger append would refuse it.
+local keys=() old
+for pair in "$@"; do
+  key=${pair%%=*}
+  keys+=("${key%-file}")
+done
+old=$(ledger_jq '
+  ({event: $event} | wire_upcast | .event) as $kind
+  | if $kind != $event then "takes \($kind) (\($event) is version 1'"'"'s name)"
+    else first($ARGS.positional[] as $key | {event: $event, ($key): null} | wire_upcast | keys_unsorted[]
+      | select(. != "event" and . != $key) | "takes \(.)= (\($key)= is version 1'"'"'s name)") // empty end' \
+  -nr --arg event "$event" --args -- "${keys[@]}")
+[[ -z $old ]] || die "$old"
+
 # A topic (is_topic in bin/lib/ledger.jq) has no plan, PR or merge, so no plan approval or merge
 # word is ever logged on it, whatever its thread says: those kinds are refused first.
 case $event in
@@ -286,7 +307,7 @@ fi
 # waiting list's number, which team-answer --item checks the message names.
 [[ $event != answered || -z ${seen[item]:-} ]] ||
   die "an answered that names an item of the waiting list is logged only by team-answer --item, which reads Daniel's message and checks it names that number: team-answer --item ${seen[item]} <the message's id>"
-[[ $event != answered || -z ${seen[discord_message]:-} ]] ||
+[[ $event != answered || -z ${seen[message]:-} ]] ||
   die "an answered that names a Discord message is logged only by team-answer, which reads it and checks it is Daniel's: team-answer $task ${seen[id]:-<id>} <the message's id>"
 
 # Each value is typed by the contract when it names the field, and by whether it parses as JSON
@@ -310,8 +331,8 @@ typed=$(ledger_jq '
 case $event in
   held | blocked | waiting | paused)
     typed=$(ledger_jq '
-      if .event == "held" and (wire_upcast | .message) == null then
-        "a held is Daniel'"'"'s hold, and needs discord_message, the id of Daniel'"'"'s message saying so" | halt_error(1)
+      if .event == "held" and .message == null then
+        "a held is Daniel'"'"'s hold, and needs message, the id of Daniel'"'"'s message saying so" | halt_error(1)
       elif .cause != null then .
       elif .event == "held" then .cause = "daniel-hold"
       elif .event == "waiting" then .cause = (if (.on // "" | tostring | ascii_downcase) == "daniel" then "daniel" else "outside" end)
@@ -345,7 +366,7 @@ if [[ $event == merge-approved && -n ${seen[url]:-} ]]; then
         + (reduce ($mine[] | .head) as $h ([]; if IN(.[]; $h) then . else . + [$h] end) | map("\n  " + .) | add) end' \
     -r --arg url "${seen[url]}" --arg head "${seen[head]:-}" --arg events "$task's pr events" <<<"$TASK_EVENTS")
   [[ -z $problem ]] || die "$problem"
-  message=${seen[discord_message]:-}
+  message=${seen[message]:-}
   # A Discord id holds the milliseconds since 2015-01-01 above its low 22 bits.
   if [[ $message =~ ^[1-9][0-9]{0,18}$ ]]; then
     logged=$(ledger_jq 'head_logged($url | canonical_url; $head) | "\(.ts) \(.event)"' \
@@ -368,37 +389,37 @@ if [[ $event == plan-approved || $event == plan-approval-withdrawn ]]; then
     die "$task is closed, so it takes no $event"
 fi
 if [[ $event == plan-approval-withdrawn ]]; then
-  message=${seen[discord_message]:-}
-  [[ ! $message =~ ^[0-9]+$ || $message =~ ^[1-9][0-9]{0,18}$ ]] || die "discord_message $message is not a Discord id"
+  message=${seen[message]:-}
+  [[ ! $message =~ ^[0-9]+$ || $message =~ ^[1-9][0-9]{0,18}$ ]] || die "message $message is not a Discord id"
   ledger_jq 'plan_approval | . != null and .state == "approved"' -e <<<"$TASK_EVENTS" >/dev/null ||
     die "$task has no plan approval standing, so plan-approval-withdrawn withdraws nothing"
 fi
 if [[ $event == plan-approved ]]; then
   for key in plan scope; do
     [[ -z ${seen[$key]:-} ]] ||
-      die "$key is recorded by team-log itself, from the plan's files and scope.txt: give by=Daniel ask=<id> discord_message=<id>, or by=coordinator"
+      die "$key is recorded by team-log itself, from the plan's files and scope.txt: give by=Daniel ask=<id> message=<id>, or by=coordinator"
   done
   by=${seen[by]:-}
   [[ $by == Daniel || $by == coordinator ]] ||
     die "by names who approved the plan, Daniel or coordinator, got '$by'"
   if [[ $by == Daniel ]]; then
-    [[ -n ${seen[ask]:-} && -n ${seen[discord_message]:-} ]] ||
-      die "Daniel's approval names the ask it answers and their message: team-log $task plan-approved by=Daniel ask=<id> discord_message=<id>"
+    [[ -n ${seen[ask]:-} && -n ${seen[message]:-} ]] ||
+      die "Daniel's approval names the ask it answers and their message: team-log $task plan-approved by=Daniel ask=<id> message=<id>"
     asked=$(ledger_jq 'latest_asked($id) | .ts // empty' -r --arg id "${seen[ask]}" <<<"$TASK_EVENTS")
     [[ -n $asked ]] || die "$task logged no asked with id ${seen[ask]}, so the plan approval answers no ask of it"
-    message=${seen[discord_message]}
-    [[ $message =~ ^[1-9][0-9]{0,18}$ ]] || die "discord_message $message is not a Discord id"
+    message=${seen[message]}
+    [[ $message =~ ^[1-9][0-9]{0,18}$ ]] || die "message $message is not a Discord id"
     # A Discord id holds the milliseconds since 2015-01-01 above its low 22 bits.
     sent=$(((10#$message >> 22) / 1000 + 1420070400))
     ((sent >= $(date -ud "$asked" +%s))) ||
       die "Discord message $message was sent at $(date -ud "@$sent" +%FT%TZ), before the asked ${seen[ask]} at $asked, so it is not Daniel's answer to that ask"
   else
-    for key in ask discord_message; do
+    for key in ask message; do
       [[ -z ${seen[$key]:-} ]] || die "the coordinator's approval takes no $key, which only Daniel's names: team-log $task plan-approved by=coordinator"
     done
     withdrawn=$(ledger_jq 'plan_approval | select(.state == "withdrawn") | "\(.ts) in Discord message \(.message | door_id)"' -r <<<"$TASK_EVENTS")
     [[ -z $withdrawn ]] ||
-      die "$task's plan approval was withdrawn at $withdrawn, so only Daniel approves it again: team-log $task plan-approved by=Daniel ask=<id> discord_message=<id>"
+      die "$task's plan approval was withdrawn at $withdrawn, so only Daniel approves it again: team-log $task plan-approved by=Daniel ask=<id> message=<id>"
   fi
   [[ -f $TEAM_HOME/tasks/$task/plan.md ]] || die "$task has no plan at tasks/$task/plan.md, so there is no plan to approve"
   plan=$(plan_files "$task") || die "cannot read $task's plan files"
@@ -458,15 +479,15 @@ if [[ $event == merge-default-withdrawn || $event == merge-default-restored ]]; 
     if [[ -z $registered ]]; then names=': it names none'; else names=": $(sed ':a;N;$!ba;s/\n/, /g' <<<"$registered")"; fi
     die "scope $scope is neither task, the task it is logged under, all, every project, nor a project projects.toml names$names"
   fi
-  for key in discord_message discord_channel; do
+  for key in message channel; do
     [[ -z ${seen[$key]:-} || ${seen[$key]} =~ ^[1-9][0-9]{0,18}$ ]] || die "$key ${seen[$key]} is not a Discord id"
   done
-  channel=${seen[discord_channel]:-}
+  channel=${seen[channel]:-}
   if [[ -n $channel && $channel != "$COORDINATOR_CHANNEL" ]]; then
     task_events_once
     thread=$(jq -r '[.[] | select(.event == "conversation") | (.conversation | if type == "object" then .id else . end) | select(. != null) | tostring] | last // empty' <<<"$TASK_EVENTS")
     [[ $channel == "$thread" ]] ||
-      die "discord_channel $channel is neither #coordinator's channel, $COORDINATOR_CHANNEL, nor $task's thread$(if [[ -n $thread ]]; then echo ", $thread"; else echo ": it has none"; fi)"
+      die "channel $channel is neither #coordinator's channel, $COORDINATOR_CHANNEL, nor $task's thread$(if [[ -n $thread ]]; then echo ", $thread"; else echo ": it has none"; fi)"
   fi
   if [[ $event == merge-default-restored && -n $scope ]]; then
     ledger=$TEAM_HOME/ledger.jsonl

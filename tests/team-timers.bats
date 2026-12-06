@@ -1110,7 +1110,7 @@ inbox: failed: cannot write $TEAM_HOME/waiting.md: it is a directory"
 # TEAM_HOME), as opened_task does for proj: agent_team_task <task> [<team home>]
 agent_team_task() {
   jq -cn --arg task "$1" '"2026-01-01T00:00:00Z" as $ts
-    | {ts: $ts, task: $task, event: "thread", discord_thread: "1563000000000000000"},
+    | {ts: $ts, task: $task, event: "conversation", conversation: "1563000000000000000"},
       {ts: $ts, task: $task, event: "opened", project: "agent-team", path: "feature", type: "feat", title: "X",
        branch: "feat/\($task)-x", base: "dev", base_sha: "0000000000000000000000000000000000000000",
        worktree: "/w/\($task)"}' >>"${2:-$TEAM_HOME}/ledger.jsonl"
@@ -1675,8 +1675,8 @@ JSON
   # with a done of its own logged by hand. T4's planner beside it, handed on by its done once its
   # plan is approved, is stopped, so the step ran.
   log_events <<LINES
-T5 {event: "opened", project: "proj", path: "topic", type: "research", title: "Interfaces", branch: "research/T5-interfaces", base: "main", base_sha: "0123456", worktree: "$wt1", discord_message: "1564000000000000514", discord_channel: "1561234567890123456"}
-T5 {event: "interview-thread", discord_thread: "1571111111111111111"}
+T5 {event: "opened", project: "proj", path: "topic", type: "research", title: "Interfaces", branch: "research/T5-interfaces", base: "main", base_sha: "0123456", worktree: "$wt1", message: "1564000000000000514", channel: "1561234567890123456"}
+T5 {event: "interview-conversation", conversation: "1571111111111111111"}
 launch T5 topic 12121212 $wt1
 T5 {event: "paused", reason: "stowed", cause: "stow", role: "topic", session: "12121212"}
 T5 {event: "stowed", machine: "home-pc", cause: "level", roles: ["topic"], sessions: ["topic"], worktrees: []}

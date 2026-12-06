@@ -1554,7 +1554,7 @@ impl LifecycleState {
                 .find(|park| park.cause.is(Cause::DanielHold))
             {
                 refusals.push(format!(
-                    "{task} is on Daniel's hold since {} ({}): {}; only Daniel's word lifts it: team-log {task} resumed id={} discord_message=<their message id>",
+                    "{task} is on Daniel's hold since {} ({}): {}; only Daniel's word lifts it: team-log {task} resumed id={} message=<their message id>",
                     text(&hold.since),
                     hold.id,
                     text(&hold.reason),

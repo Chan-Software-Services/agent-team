@@ -877,7 +877,7 @@ echo "Started background session 4f2a9c1e (T7-builder). Attach with: claude atta
 EOF
   fake_process 4242 1 - claude --bg
   capacity_room $((16 * 1073741824))
-  jq -cn --arg wt "$wt" '{ts: (now | todate), task: "T7", event: "thread", discord_thread: "1563"},
+  jq -cn --arg wt "$wt" '{ts: (now | todate), task: "T7", event: "conversation", conversation: "1563"},
     {ts: (now | todate), task: "T7", event: "opened", project: "proj", path: "feature", type: "feat", title: "A task",
       branch: "feat/T7-task", base: "main", base_sha: "0123456", worktree: $wt},
     {ts: (now | todate), task: "T7", event: "plan-approved", by: "coordinator"}' >>"$TEAM_HOME/ledger.jsonl"

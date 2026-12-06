@@ -1363,7 +1363,7 @@ walk_on() {
 
 # A message of Daniel's on T7's walk, <hours> ago: walk_note <hours>
 walk_note() {
-  jq -cn --arg ts "$(date -u -d "$1 hours ago" +%FT%TZ)" '{ts: $ts, task: "T7", event: "walk-note"}' >>"$TEAM_HOME/ledger.jsonl"
+  jq -cn --arg ts "$(date -u -d "$1 hours ago" +%FT%TZ)" '{ts: $ts, task: "T7", event: "walk-message"}' >>"$TEAM_HOME/ledger.jsonl"
 }
 
 @test "sweep leaves up a stack past idle_minutes while its task's walk is on, and says so once per walk" {

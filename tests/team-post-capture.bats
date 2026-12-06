@@ -53,7 +53,7 @@ task_events() {
   jq -cn --arg t "$1" --arg wt "$2" --arg th "$3" '
     {ts: "2026-10-24T09:00:00Z", task: $t, event: "opened", project: "shop", path: "feature", type: "feature",
      title: "A task", branch: "work", base: "main", base_sha: "0000000", worktree: $wt},
-    {ts: "2026-10-24T09:00:01Z", task: $t, event: "interview-thread", discord_thread: $th}' >>"$TEAM_HOME/ledger.jsonl"
+    {ts: "2026-10-24T09:00:01Z", task: $t, event: "interview-conversation", conversation: $th}' >>"$TEAM_HOME/ledger.jsonl"
 }
 
 # A capture as ui-capture writes it, under <ui>/capture-<k>/, of the page at <url>, taken at

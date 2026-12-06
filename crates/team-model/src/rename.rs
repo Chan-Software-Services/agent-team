@@ -189,6 +189,30 @@ pub fn wire_upcast(line: &Value) -> Value {
 }
 
 #[must_use]
+pub fn version_1_names(line: &Value) -> Vec<String> {
+    let Value::Object(fields) = line else {
+        return Vec::new();
+    };
+    let Some(Value::String(old)) = fields.get("event") else {
+        return Vec::new();
+    };
+    let kind = new_kind(old).unwrap_or(old.as_str());
+    let mut names = Vec::new();
+    if kind != old {
+        names.push(format!("{old} is version 1's name; write {kind}"));
+    }
+    for name in fields.keys() {
+        if name == "event" {
+            continue;
+        }
+        if let Some(new) = new_field(kind, name) {
+            names.push(format!("{old}.{name} is version 1's name; write {new}"));
+        }
+    }
+    names
+}
+
+#[must_use]
 pub fn door_id(value: &Value) -> &Value {
     match value {
         Value::Object(reference) => reference.get("id").unwrap_or(&Value::Null),

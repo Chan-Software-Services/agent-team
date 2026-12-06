@@ -35,7 +35,7 @@ launched() {
 
 # schedule <ts> <every_hours>
 schedule() {
-  event "$1" T26 retro-schedule "{every_hours: $2, discord_message: \"1563171945980370967\"}"
+  event "$1" T26 retro-schedule "{every_hours: $2, message: \"1563171945980370967\"}"
 }
 
 # ago <hours>: the UTC time that many hours before now.
@@ -325,8 +325,8 @@ LINES
 @test "digest: an ops session's question, logged as its length, reads as that, and its ask by its fixed line" {
   opened "$(at 00:00)" T9 retro
   opened "$(at 00:30)" T1 research
-  event "$(at 01:00)" T1 question '{role: "ops", chars: 71, discord_message: "1564000000000000001"}'
-  event "$(at 01:00)" T1 asked '{id: "write-1", text: "An ops question of 71 characters, in T1'"'"'s thread.", discord_message: "1564000000000000001"}'
+  event "$(at 01:00)" T1 question '{role: "ops", chars: 71, message: "1564000000000000001"}'
+  event "$(at 01:00)" T1 asked '{id: "write-1", text: "An ops question of 71 characters, in T1'"'"'s thread.", message: "1564000000000000001"}'
   event "$(at 02:00)" T1 question '{role: "ops", chars: 28}'
   opened "$(at 05:00)" T10 retro
   run_bin -0 team-retro digest T10 --json
@@ -429,8 +429,8 @@ LINES
   opened "$(at 00:00)" T2 feature
   event "$(at 01:00)" T1 asked '{id: "merge", text: "merge it? https://github.com/o/r/pull/3 at 0123456"}'
   event "$(at 01:00)" T2 asked '{id: "merge", text: "merge it? https://github.com/o/r/pull/30 at 89abcde"}'
-  event "$(at 03:00)" T1 merge-approved '{url: "https://github.com/o/r/pull/3", discord_message: "1563000000000000001"}'
-  event "$(at 03:00)" T2 merge-approved '{url: "https://github.com/o/r/pull/3", discord_message: "1563000000000000002"}'
+  event "$(at 03:00)" T1 merge-approved '{url: "https://github.com/o/r/pull/3", message: "1563000000000000001"}'
+  event "$(at 03:00)" T2 merge-approved '{url: "https://github.com/o/r/pull/3", message: "1563000000000000002"}'
   opened "$(at 05:00)" T9 retro
   run_bin -0 team-retro digest T9 --json
   assert_equal "$(jq -r '.waits.spans[] | [.task, .kind, .from[11:16], .to[11:16], .open] | join(" ")' <<<"$output")" "$(
@@ -443,8 +443,8 @@ LINES
   opened "$(at 00:00)" T2 feature
   event "$(at 01:00)" T1 asked '{id: "plan", text: "approve the plan, and its merge?"}'
   event "$(at 01:00)" T2 asked '{id: "plan", text: "approve the plan, and its merge?"}'
-  event "$(at 03:00)" T1 merge-preapproved '{project: "p", ask: "plan", discord_message: "1563000000000000001", scope: ["src/"]}'
-  event "$(at 03:00)" T2 merge-preapproved '{project: "p", ask: "other", discord_message: "1563000000000000002", scope: ["src/"]}'
+  event "$(at 03:00)" T1 merge-preapproved '{project: "p", ask: "plan", message: "1563000000000000001", scope: ["src/"]}'
+  event "$(at 03:00)" T2 merge-preapproved '{project: "p", ask: "other", message: "1563000000000000002", scope: ["src/"]}'
   opened "$(at 05:00)" T9 retro
   run_bin -0 team-retro digest T9 --json
   assert_equal "$(jq -r '.waits.spans[] | [.task, .kind, .from[11:16], .to[11:16], .open] | join(" ")' <<<"$output")" "$(

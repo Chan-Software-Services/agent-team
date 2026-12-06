@@ -54,7 +54,7 @@ ledger_line() {
 }
 
 thread() {
-  ledger_line --arg t "$1" '{ts: (now | todate), task: $t, event: "thread", discord_thread: "1563"}'
+  ledger_line --arg t "$1" '{ts: (now | todate), task: $t, event: "conversation", conversation: "1563"}'
 }
 
 # opened <task> <project> <branch> <worktree> [<more fields as a jq object>]: a feature task opened
@@ -2721,7 +2721,7 @@ allowed_in() {
 # Daniel's decision: a walk's planner captures through team-ui, and its walk gives it no MCP server.
 @test "a planner launched while its interview walk is on gets no frontend server, and is still refused the toolkit" {
   open_task T7
-  jq -cn '{ts: "2026-10-25T10:02:00Z", task: "T7", event: "walk", state: "on", thread: "interview"}' >>"$TEAM_HOME/ledger.jsonl"
+  jq -cn '{ts: "2026-10-25T10:02:00Z", task: "T7", event: "walk", state: "on", conversation_kind: "interview"}' >>"$TEAM_HOME/ledger.jsonl"
   run_bin -2 team-worker T7 planner "$wt1" --toolkit frontend -- go
   assert_contains "$output" "toolkit 'frontend' is Daniel's own"
   run_bin -0 team-worker T7 planner "$wt1" -- go
@@ -2796,8 +2796,8 @@ allowed_in() {
   open_task T7
   # Daniel's hold refuses every role but ops, naming the word that lifts it.
   ledger_line '{ts: "2026-11-11T09:00:00Z", task: "T7", event: "held", reason: "Daniel: not before the release",
-    cause: "daniel-hold", discord_message: "1563000000000000044"}'
-  refused_launch "T7 is on Daniel's hold since 2026-11-11T09:00:00Z (held-1): Daniel: not before the release; only Daniel's word lifts it: team-log T7 resumed id=held-1 discord_message=<their message id>" \
+    cause: "daniel-hold", message: "1563000000000000044"}'
+  refused_launch "T7 is on Daniel's hold since 2026-11-11T09:00:00Z (held-1): Daniel: not before the release; only Daniel's word lifts it: team-log T7 resumed id=held-1 message=<their message id>" \
     T7 builder "$wt1" -- go
   ops_stub
   run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
@@ -2816,7 +2816,7 @@ allowed_in() {
   run_bin -0 team-log --check
   # A launch with no --past-ask logs none.
   ledger_line '{ts: "2026-11-11T09:40:00Z", task: "T7", event: "answered", id: "scope", text: "This one.",
-    discord_message: "1563000000000000045"}'
+    message: "1563000000000000045"}'
   run_bin -0 team-worker T7 builder "$wt1" -- go
   assert_equal "$(launches | jq -c 'has("past_ask")')" $'true\nfalse'
 }
@@ -2955,7 +2955,7 @@ assert_prod_write_gated() {
 
 @test "an ops request outside #coordinator and the task's latest thread is refused naming both; T0's outside #coordinator" {
   open_task T7
-  ledger_line '{ts: (now | todate), task: "T7", event: "thread", discord_thread: "1564"}'
+  ledger_line '{ts: (now | todate), task: "T7", event: "conversation", conversation: "1564"}'
   ops_stub
   local request
   request=$(ops_request 1565)
@@ -3018,7 +3018,7 @@ assert_prod_write_gated() {
   assert_equal "$(stub_calls claude)" ""
   assert_equal "$(jq -c 'select(.event == "launch") | .session' "$TEAM_HOME/ledger.jsonl")" '"5b3c0d2f"'
 
-  # A launch from before discord_message was logged names the id at the end of its request; a
+  # A launch from before message was logged names the id at the end of its request; a
   # builder's launch, or a request whose id only ends in the same digits, used none.
   request=$(ops_request "$OPS_COORDINATOR")
   id=${request##*/}
@@ -4143,9 +4143,9 @@ JSON
 open_topic() {
   ledger_line --arg t "$1" --arg wt "$wt1" '{ts: (now | todate), task: $t, event: "opened", project: "proj", path: "topic",
     type: "research", title: "A topic", branch: "research/\($t)-a-topic", base: "main", base_sha: "0123456", worktree: $wt,
-    discord_message: "1564000000000000514", discord_channel: "1570000000000000100"}'
+    message: "1564000000000000514", channel: "1570000000000000100"}'
   [[ ${2:-} == --no-thread ]] ||
-    ledger_line --arg t "$1" '{ts: (now | todate), task: $t, event: "interview-thread", discord_thread: "1564"}'
+    ledger_line --arg t "$1" '{ts: (now | todate), task: $t, event: "interview-conversation", conversation: "1564"}'
 }
 
 @test "a topic task takes only its topic session, and the topic role only a topic task, refused before anything starts" {
@@ -4166,7 +4166,7 @@ open_topic() {
 @test "a topic launches on its interview thread with no thread under #coordinator, and one with none is refused" {
   open_topic T7 --no-thread
   refused_launch "T7 is a topic with no thread; team-topic open opens it" T7 topic "$wt1" -- go
-  ledger_line '{ts: (now | todate), task: "T7", event: "interview-thread", discord_thread: "1564"}'
+  ledger_line '{ts: (now | todate), task: "T7", event: "interview-conversation", conversation: "1564"}'
   run_bin -0 team-worker T7 topic "$wt1" -- go
   assert_equal "$output" "4f2a9c1e"
   assert_equal "$(launches | jq -c '[.role, .session, .project, .branch]')" '["topic","4f2a9c1e","proj","research/T7-a-topic"]'

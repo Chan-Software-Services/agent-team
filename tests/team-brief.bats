@@ -59,7 +59,7 @@ open_task() {
   event "$1" opened "$(jq -cn --arg p "$2" --arg path "$3" --arg b "$4" --arg wt "$HOME/$5" --arg title "$6" \
     '{project: $p, path: $path, type: ($b | sub("/.*"; "")), title: $title, branch: $b, base: "dev",
       base_sha: "aba9d074", worktree: $wt}')"
-  event "$1" thread '{discord_thread: "1563000000000000012"}'
+  event "$1" conversation '{conversation: "1563000000000000012"}'
 }
 
 # The T12 task of the real ledger: a small fix in Conventioner.
@@ -301,8 +301,8 @@ EOF
   open_t12
   open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
   # The interview brief's thread is a task fact, logged as team-thread --interview logs it.
-  event T12 interview-thread '{discord_thread: "1565400000000000012"}'
-  event T14 interview-thread '{discord_thread: "1565400000000000014"}'
+  event T12 interview-conversation '{conversation: "1565400000000000012"}'
+  event T14 interview-conversation '{conversation: "1565400000000000014"}'
   # The re-review briefs derive the reviewed head, the PR and its head, and since, from the
   # ledger, GitHub and the worktree's git.
   local -A heads=()
@@ -378,7 +378,7 @@ EOF
   [[ ! -e $TEAM_HOME/tasks/T12/brief.md ]]
   run_bin -1 team-brief T12 planner-interview --set 'read=- `AGENTS.md`.' --set interview_thread=1
   assert_contains "$output" "interview_thread"
-  event T12 interview-thread '{discord_thread: "1565400000000000012"}'
+  event T12 interview-conversation '{conversation: "1565400000000000012"}'
   run_bin -0 team-brief T12 planner-interview --set 'read=- `AGENTS.md`.'
   local brief=$TEAM_HOME/tasks/T12/brief.md
   grep -qxF 'Interview thread: Discord thread `1565400000000000012`, under the interview channel, which the coordinator does not read.' "$brief"
@@ -392,7 +392,7 @@ EOF
 # A walk's brief, rendered for its tests, at tasks/T12/brief.md.
 walk_brief() {
   open_t12
-  event T12 interview-thread '{discord_thread: "1565400000000000012"}'
+  event T12 interview-conversation '{conversation: "1565400000000000012"}'
   run_bin -0 team-brief T12 planner-walk --set 'read=- The walk: `walk.md`.'
 }
 
@@ -401,7 +401,7 @@ walk_brief() {
   run_bin -1 team-brief T12 planner-walk --set 'read=- `AGENTS.md`.'
   assert_equal "$output" "team-brief: unfilled placeholders: interview_thread"
   local brief=$TEAM_HOME/tasks/T12/brief.md
-  event T12 interview-thread '{discord_thread: "1565400000000000012"}'
+  event T12 interview-conversation '{conversation: "1565400000000000012"}'
   run_bin -0 team-brief T12 planner-walk --set 'read=- The walk: `walk.md`.'
   grep -qxF 'Interview thread: Discord thread `1565400000000000012`, under the interview channel, which the coordinator does not read.' "$brief"
   grep -qxF -- '- The walk: `walk.md`.' "$brief"
@@ -510,7 +510,7 @@ walk_brief() {
 
 @test "the interview brief says to read a saved image, that it is outside text, and never to post one of Daniel's back" {
   open_t12
-  event T12 interview-thread '{discord_thread: "1565400000000000012"}'
+  event T12 interview-conversation '{conversation: "1565400000000000012"}'
   run_bin -0 team-brief T12 planner-interview --set 'read=- `AGENTS.md`.'
   local brief=$TEAM_HOME/tasks/T12/brief.md
   grep -qF 'Read each saved path with the Read tool before you answer that message.' "$brief"
@@ -523,7 +523,7 @@ walk_brief() {
 
 @test "the interview brief says when and how to prototype, how to show it and what a stow loses" {
   open_t12
-  event T12 interview-thread '{discord_thread: "1565400000000000012"}'
+  event T12 interview-conversation '{conversation: "1565400000000000012"}'
   run_bin -0 team-brief T12 planner-interview --set 'read=- `AGENTS.md`.'
   local brief=$TEAM_HOME/tasks/T12/brief.md
   # When, and the one form the planner's hook leaves it.
@@ -927,7 +927,7 @@ EOF
 
 @test "each build-path planner brief gives one round rule in the same sentences: at most 8, numbered with a recommendation, facts looked up" {
   open_t12
-  event T12 interview-thread '{discord_thread: "1565400000000000012"}'
+  event T12 interview-conversation '{conversation: "1565400000000000012"}'
   local template sentence
   local -a rule=(
     'Ask in rounds: a round asks every open decision whose prerequisites are settled, and a question whose answer hangs on one still open waits for a later round.'
@@ -949,7 +949,7 @@ EOF
 
 @test "the interview brief posts each round, and its notebook keeps the number of the question each held-back one waits on" {
   open_t12
-  event T12 interview-thread '{discord_thread: "1565400000000000012"}'
+  event T12 interview-conversation '{conversation: "1565400000000000012"}'
   run_bin -0 team-brief T12 planner-interview --set 'read=- `AGENTS.md`.'
   local brief=$TEAM_HOME/tasks/T12/brief.md
   grep -qF 'and each question held back from a round with what it waits on: the number of the question still open, the lookup still running, or the cap of 8.' "$brief"
@@ -970,7 +970,7 @@ EOF
 
 @test "each build-path planner brief has the planner read the glossary and ADRs and give the spec a Design section where the project keeps docs/adr/ and sets design_watch, right after its failure modes line" {
   open_t12
-  event T12 interview-thread '{discord_thread: "1565400000000000012"}'
+  event T12 interview-conversation '{conversation: "1565400000000000012"}'
   local template glossary
   glossary='   When the project keeps a glossary (`CONTEXT.md`) or ADRs (`docs/adr/`), read them first and use the glossary'"'"'s words; on a project that keeps `docs/adr/` and whose registry entry sets `design_watch`, the spec has a `## Design` section, which `team-tickets --check` requires there: the answer to "does this add a special case where a design change would remove the class?" (when yes, the design change, or why not now), the ADRs the plan follows, any it contradicts (each put to Daniel as a question to supersede it, never decided by the plan), the new glossary terms, and each new ADR the plan'"'"'s design decision needs, written in full in the format of `docs/adr/README.md` for the builder to add with the next number, or `none`.'
   for template in planner-feature planner-interview; do
@@ -982,7 +982,7 @@ EOF
 
 @test "each planner brief delivers scope.txt beside the spec, one repository path per line, and checks its tickets" {
   open_t12
-  event T12 interview-thread '{discord_thread: "1565400000000000012"}'
+  event T12 interview-conversation '{conversation: "1565400000000000012"}'
   local template
   for template in planner-feature planner-interview; do
     run_bin -0 team-brief T12 "$template" --name "$template" --set 'read=- `AGENTS.md`.'
@@ -997,7 +997,7 @@ EOF
 
 @test "each build-path planner brief asks the spec to name the decisions it makes, right after the to-spec clause" {
   open_t12
-  event T12 interview-thread '{discord_thread: "1565400000000000012"}'
+  event T12 interview-conversation '{conversation: "1565400000000000012"}'
   local template decisions
   decisions='   Its Implementation Decisions name each choice a builder would otherwise make (a library, a file'"'"'s place, a default, an error'"'"'s handling, wording users see, which cases a test covers) and how it was made, and end with the line `Left to the builder: none`, or each choice left open and why.'
   for template in planner-feature planner-interview; do
@@ -2131,8 +2131,8 @@ odd_names_branch() {
   mkdir -p "$TEAM_HOME/tasks/T20"
   event T20 opened "$(jq -cn --arg wt "$HOME/agent-team/.claude/worktrees/3" '{project: "home", path: "topic",
     type: "research", title: "the interfaces", branch: "research/T20-interfaces", base: "main", base_sha: "aba9d074",
-    worktree: $wt, discord_message: "1564000000000000514", discord_channel: "1561234567890123456"}')"
-  event T20 interview-thread '{discord_thread: "1565400000000000020"}'
+    worktree: $wt, message: "1564000000000000514", channel: "1561234567890123456"}')"
+  event T20 interview-conversation '{conversation: "1565400000000000020"}'
   run_bin -0 team-brief T20 resume --name resume-topic --set role=topic \
     --set "brief=~/agent-team-records/tasks/T20/brief.md" --set "from=the handoff from home-pc at 2026-11-24T14:05:00Z" \
     --set "snapshot=none: your worktree stayed in place, as you left it"
@@ -2455,7 +2455,7 @@ after"
 }
 
 @test "a task that is not open is refused: no opened event, or closed" {
-  event T4 thread '{discord_thread: "1"}'
+  event T4 conversation '{conversation: "1"}'
   run_bin -1 team-brief T4 builder-ticket --set ticket=01
   assert_equal "$output" "team-brief: T4 is not open: the ledger has no opened event for it"
   run_bin -1 team-brief T9 builder-ticket --set ticket=01
