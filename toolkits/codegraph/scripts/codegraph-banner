@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# The retired codegraph toolkit's SessionStart hook, an exit 0 shim for the sessions launched with
+# that toolkit before its removal, which run this path on a resume or a compaction. Remove it once
+# every such session has been relaunched.
+exit 0
