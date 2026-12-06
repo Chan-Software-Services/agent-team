@@ -13,7 +13,7 @@ use team_model::error::{Class, Reason};
 use tempfile::TempDir;
 
 use crate::fake::{ScriptedCall, ScriptedTranscript};
-use crate::harness::{Harness, HarnessCapabilities, LaunchSpec};
+use crate::harness::{Harness, HarnessCapabilities, LaunchSpec, SessionCalls, ToolCall};
 use crate::listing::{Activity, RunningCall, SessionListing, StallLimit};
 
 const SESSION_ID: &str = "0b5e7a1d-2c3d-4e5f-8a9b-0c1d2e3f4a5b";
@@ -31,6 +31,7 @@ pub trait Subject {
         session: &SessionListing,
         transcript: &ScriptedTranscript,
     );
+    fn script_calls(harness: &Self::Harness, root: &Path, harness_id: &str, calls: &SessionCalls);
     fn listen(harness: &Self::Harness, root: &Path, session: &SessionListing) -> Self::Inbox;
     fn received(harness: &Self::Harness, inbox: Self::Inbox) -> Vec<String>;
 }
@@ -98,6 +99,23 @@ macro_rules! contract_suite {
         #[test]
         fn a_transcript_with_no_started_at_is_refused() {
             $crate::contract::a_transcript_with_no_started_at_is_refused::<$subject>();
+        }
+
+        #[test]
+        fn tool_calls_come_in_transcript_order_with_the_subagents_after_and_flagged() {
+            $crate::contract::tool_calls_come_in_transcript_order_with_the_subagents_after_and_flagged::<
+                $subject,
+            >();
+        }
+
+        #[test]
+        fn a_session_with_no_transcript_has_no_tool_calls() {
+            $crate::contract::a_session_with_no_transcript_has_no_tool_calls::<$subject>();
+        }
+
+        #[test]
+        fn the_end_context_is_the_last_usage_s_sum() {
+            $crate::contract::the_end_context_is_the_last_usage_s_sum::<$subject>();
         }
 
         #[test]
@@ -199,6 +217,14 @@ fn call(id: &str, tool: &str, command: Option<&str>, at: SystemTime) -> Scripted
         ended: false,
         background: false,
         subagent: false,
+    }
+}
+
+fn tool_call(tool: &str, command: Option<&str>, subagent: bool) -> ToolCall {
+    ToolCall {
+        tool: tool.to_owned(),
+        command: command.map(str::to_owned),
+        subagent,
     }
 }
 
@@ -474,6 +500,73 @@ pub fn a_transcript_with_no_started_at_is_refused<S: Subject>() {
         .expect_err("no startedAt");
     assert_eq!(failure.class, Class::Refused);
     assert_eq!(failure.reason, Reason::NoStartedAt("0b5e7a1d".to_owned()));
+}
+
+pub fn tool_calls_come_in_transcript_order_with_the_subagents_after_and_flagged<S: Subject>() {
+    let root = root();
+    let harness = S::harness(root.path());
+    let scripted = SessionCalls {
+        calls: vec![
+            tool_call("Bash", Some("codegraph explore Harness"), false),
+            tool_call("Grep", None, true),
+            tool_call("Read", None, false),
+            tool_call("Bash", Some("rg tool_calls crates"), true),
+            tool_call("Bash", Some("cargo test\n-p team-harness"), false),
+        ],
+        end_context: Some(120_000),
+    };
+    S::script_calls(&harness, root.path(), "0b5e7a1d", &scripted);
+    let read = harness
+        .tool_calls("0b5e7a1d", None)
+        .expect("the read")
+        .expect("the session's calls");
+    assert_eq!(
+        read.calls,
+        vec![
+            tool_call("Bash", Some("codegraph explore Harness"), false),
+            tool_call("Read", None, false),
+            tool_call("Bash", Some("cargo test\n-p team-harness"), false),
+            tool_call("Grep", None, true),
+            tool_call("Bash", Some("rg tool_calls crates"), true),
+        ]
+    );
+}
+
+pub fn a_session_with_no_transcript_has_no_tool_calls<S: Subject>() {
+    let root = root();
+    let harness = S::harness(root.path());
+    let scripted = SessionCalls {
+        calls: vec![tool_call("Read", None, false)],
+        end_context: Some(10),
+    };
+    S::script_calls(&harness, root.path(), "0b5e7a1d", &scripted);
+    assert_eq!(
+        harness.tool_calls(UNKNOWN_ID, None).expect("the read"),
+        None
+    );
+}
+
+pub fn the_end_context_is_the_last_usage_s_sum<S: Subject>() {
+    let root = root();
+    let harness = S::harness(root.path());
+    let with_usage = SessionCalls {
+        calls: vec![tool_call("Bash", Some("ls"), false)],
+        end_context: Some(98_765),
+    };
+    let without_usage = SessionCalls {
+        calls: vec![tool_call("Read", None, false)],
+        end_context: None,
+    };
+    S::script_calls(&harness, root.path(), "0b5e7a1d", &with_usage);
+    S::script_calls(&harness, root.path(), "0c0ffee0", &without_usage);
+    assert_eq!(
+        harness.tool_calls("0b5e7a1d", None).expect("the read"),
+        Some(with_usage)
+    );
+    assert_eq!(
+        harness.tool_calls("0c0ffee0", None).expect("the read"),
+        Some(without_usage)
+    );
 }
 
 pub fn the_capabilities_are_the_spec_s<S: Subject>() {
