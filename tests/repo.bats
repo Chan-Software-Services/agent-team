@@ -692,16 +692,37 @@ MACHINE_DOCS=(README.md SETUP.md sops/machine-setup.md sops/portability.md)
   ((found >= 20))
 }
 
+# What is wrong with the executable <script> of bin/ as one that answers --help with its header and
+# exit 0, or nothing. A shim left at an old hook's path (bin/lib/hook-paths shim) hands --help to
+# what it runs, so it owes its header alone: help_breaks <script>
+help_breaks() {
+  local header said
+  header=$(sed -n '2s/^# \{0,1\}//p' "$1")
+  [[ -n $header ]] || { echo "$1 has no header comment"; return; }
+  ! "$REPO_ROOT/bin/lib/hook-paths" shim "$1" >/dev/null || return 0
+  guard_sandbox || return 1
+  said=$("$1" --help </dev/null 2>&1) || { echo "$1 --help exits $?"; return; }
+  [[ ${said%%$'\n'*} == "$header" ]] || echo "$1 --help opens with another line than its header's"
+}
+
 @test "every executable in bin/ answers --help with its header and exit 0" {
-  local script found=0 header
+  local script found=0
   while IFS= read -r script; do
     found=$((found + 1))
-    header=$(sed -n '2s/^# \{0,1\}//p' "$REPO_ROOT/bin/$script")
-    [[ -n $header ]] || { echo "bin/$script has no header comment" >&2; return 1; }
-    run_bin -0 "$script" --help </dev/null
-    assert_equal "${lines[0]}" "$header"
+    assert_equal "$(help_breaks "$REPO_ROOT/bin/$script")" ""
   done < <(cd "$REPO_ROOT/bin" && find . -type f -perm -u+x -printf '%P\n' | sort)
   ((found >= 5))
+}
+
+@test "a shim in bin/ owes a header but no --help of its own, and any other script owes both" {
+  local script=$BATS_TEST_TMPDIR/old-hook forward='exec "$(dirname "${BASH_SOURCE[0]}")/new-hook" "$@"'
+  printf '%s\n' '#!/usr/bin/env bash' '# The hook moved to new-hook.' "$forward" >"$script"
+  chmod +x "$script"
+  assert_equal "$(help_breaks "$script")" ""
+  printf '%s\n' '#!/usr/bin/env bash' "$forward" >"$script"
+  assert_equal "$(help_breaks "$script")" "$script has no header comment"
+  printf '%s\n' '#!/usr/bin/env bash' '# A hook of its own.' 'true' 'echo other' >"$script"
+  assert_equal "$(help_breaks "$script")" "$script --help opens with another line than its header's"
 }
 
 # The jq programs in <root>'s bin, tests and toolkits (bin/lib's .jq modules and node_modules
@@ -2564,6 +2585,20 @@ COMMANDS
       return 1
     fi
   done
+}
+
+# The code checkout follows dev, so only a change bound for dev can take a hooked script from a
+# running session; a promotion to main follows moves dev already took.
+@test "CI's data job holds the hooked scripts to their paths on a change bound for dev, against the base its merge commit or trial commit was built on" {
+  local ci=$REPO_ROOT/.github/workflows/ci.yml step
+  step=$(sed -n '/^  data:$/,/^  [a-z]/p' "$ci" | sed -n '/^      - name: No hooked script taken from a running session$/,/^      - \|^  [a-z]/p')
+  grep -qxF "        if: github.base_ref != 'main' && github.event.merge_group.base_ref != 'refs/heads/main'" <<<"$step"
+  grep -qxF '          EVENT: ${{ github.event_name }}' <<<"$step"
+  grep -qxF '          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}' <<<"$step"
+  grep -qxF '          base=$QUEUE_BASE_SHA' <<<"$step"
+  grep -qxF '          [[ $EVENT != pull_request ]] || base=$(git rev-parse HEAD^1)' <<<"$step"
+  grep -qxF '          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)' <<<"$step"
+  grep -qxF '          bin/lib/hook-paths removed . "$base" HEAD' <<<"$step"
 }
 
 # What breaks the zizmor rule in the checkout <dir>, one per line: each tracked YAML line whose
