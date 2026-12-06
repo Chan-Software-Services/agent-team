@@ -65,6 +65,8 @@ declare -gA FORMAT=(
 # the user manager delegates cpu and memory and the team's slice is installed (team-capacity);
 # /tmp is a memory file system a tenth full (tmp_reading); the Go build cache is the sandbox's
 # ~/.cache/go-build, absent until a test makes it (TEAM_GO_CACHE), never what the go stub says;
+# the hardware clock keeps UTC and this boot's journal shows no step back (timedatectl and
+# journalctl stubs);
 # and a reading of the machine's load and one of the model windows were just taken, as a good
 # heartbeat run just ended.
 doctor_machine() {

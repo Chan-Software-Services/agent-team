@@ -26,9 +26,9 @@ hardware_clock_step() {
 }
 
 if [[ $os == arch ]]; then
-  if ! hardware_local=$(bounded 10 timedatectl show -p LocalRTC --value 2>"$err" </dev/null); then
+  if ! hardware_local_rtc=$(bounded 10 timedatectl show -p LocalRTC --value 2>"$err" </dev/null); then
     report hardware-clock WARN "cannot read whether the hardware clock keeps local time: $(grep . "$err" | tail -n 1 || echo "timedatectl failed and said nothing")" "check that timedatectl answers, then run team-doctor again"
-  elif [[ $hardware_local == yes ]]; then
+  elif [[ $hardware_local_rtc == yes ]]; then
     report hardware-clock WARN "the hardware clock keeps local time (LocalRTC=yes), so each boot starts off by the zone's offset until NTP steps it" "sudo timedatectl set-local-rtc 0"
   elif ! hardware_step=$(hardware_clock_step); then
     report hardware-clock WARN "cannot read this boot's journal" "check that journalctl -b 0 reads, then run team-doctor again"
