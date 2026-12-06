@@ -99,8 +99,8 @@ send() {
       pending=$(jq -cS .pending "$fixture")
       assert_equal "$name: $(jq -c '[.id, .kind, .session]' <<<"$VERDICT") $(jq -cS '[.events[] | del(.report_id, .report_kind, .report_session)]' <<<"$VERDICT") $(jq -cS .pending <<<"$VERDICT")" \
         "$name: $(jq -cn --arg id "$id" --arg kind "$(jq -r .kind "$fixture")" --arg session "$(session_of "$role")" '[$id, $kind, $session]') $expected $pending"
-      assert_equal "$name: $(jq -cS --arg kind "$(jq -r .kind "$fixture")" --arg session "$(session_of "$role")" 'select(.report_kind == $kind and .report_session == $session) | del(.ts, .v, .prev, .report_id, .report_kind, .report_session)' <(tail -n +"$(($(wc -l <<<"$before") + 1))" "$TEAM_HOME/ledger.jsonl") | jq -cs .)" \
-        "$name: $expected"
+      assert_equal "$name: $(jq -cSs '[(map([.report_id, .report_kind, .report_session]) | unique), map(del(.ts, .v, .prev, .report_id, .report_kind, .report_session))]' <(tail -n +"$(($(wc -l <<<"$before") + 1))" "$TEAM_HOME/ledger.jsonl"))" \
+        "$name: $(jq -cS --arg id "$id" --arg kind "$(jq -r .kind "$fixture")" --arg session "$(session_of "$role")" '[[[$id, $kind, $session]], .events]' "$fixture")"
     fi
     if [[ -e $BATS_TEST_TMPDIR/brief-review.json ]]; then
       mv "$BATS_TEST_TMPDIR/brief-review.json" "$TEAM_HOME/tasks/T7/brief-review.json"
