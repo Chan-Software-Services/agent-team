@@ -15,8 +15,9 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use team_api::client::{Client, Events};
 use team_api::wire::{
-    Activity, AppendRequest, Fenced, LeaseAnchor, NamedSession, ReplayStatus, StreamFrame,
-    Unextended, canonical_home, socket_path,
+    Activity, AppendRequest, ConversationArchiveRequest, ConversationKind, ConversationOpenRequest,
+    Fenced, LeaseAnchor, NamedSession, PostRequest, PostTo, ReplayStatus, StreamFrame, Unextended,
+    canonical_home, socket_path,
 };
 use team_model::chain;
 use team_model::error::{Class, Error};
@@ -892,14 +893,11 @@ fn a_route_teamd_lacks_and_an_unreadable_request_are_refused_with_an_error_envel
 }
 
 #[test]
-fn each_route_of_phase_two_answers_that_it_is_not_built_yet() {
+fn each_route_of_phase_two_after_posting_answers_that_it_is_not_built_yet() {
     let home = Home::new();
     let mut service = home.serve(SAFETY_IDLE);
     home.connect(&mut service);
     for (method, path, verb) in [
-        ("POST", "/v1/posts", "post"),
-        ("POST", "/v1/conversations/open", "conversation_open"),
-        ("POST", "/v1/conversations/archive", "conversation_archive"),
         ("POST", "/v1/asks", "ask"),
         ("POST", "/v1/answers", "answer_ask"),
         ("POST", "/v1/words/read", "read_word"),
@@ -2075,4 +2073,381 @@ fn a_report_recorded_before_a_restart_with_no_coordinator_is_shown_and_noticed_a
 
     let output = terminate(&mut service);
     assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
+}
+
+const CONVERSATION: &str = r#"{"ts":"2026-12-07T10:00:00Z","task":"T1","event":"conversation","conversation":{"door":"discord","id":"500"}}"#;
+const INTERRUPTED: &str = "interrupted at teamd's start: the post may have gone";
+
+fn door_home() -> (Home, String) {
+    let home = Home::new();
+    let config = home.root.join(".config/agent-team");
+    fs::create_dir_all(&config).expect("the config directory");
+    let details = config.join("owner-details.json");
+    fs::write(
+        &details,
+        r#"{"schema": "team-owner-details/1", "details": []}"#,
+    )
+    .expect("the owner's details");
+    fs::set_permissions(&details, fs::Permissions::from_mode(0o600)).expect("their mode");
+    fs::write(
+        home.records().join("projects.toml"),
+        concat!(
+            "[proj]\n",
+            "repo = \"owner/proj\"\n",
+            "path = \"projects/proj\"\n",
+            "base = \"dev\"\n",
+            "delivery = \"direct-pr\"\n",
+            "merge_method = \"merge\"\n",
+            "required_checks = []\n",
+            "task_dir = \".scratch/task\"\n",
+            "docs = []\n",
+            "toolkits = []\n",
+            "pool = { provider = \"git\", slots = [\"slots/proj/1\"] }\n",
+        ),
+    )
+    .expect("the registry");
+    let markers = home.records().join("projects/proj");
+    fs::create_dir_all(&markers).expect("the project's records");
+    fs::write(
+        markers.join("real-data-markers.json"),
+        r#"{"schema": "team-real-data-markers/1", "markers": []}"#,
+    )
+    .expect("its markers");
+    fs::write(home.ledger(), "").expect("the ledger");
+    home.append_outside(CONVERSATION);
+    let made = said(&home.one_shot(&["door", "token", "--door", "discord"], ""));
+    assert_eq!(made.0, Some(0), "{}", made.2);
+    let token = fs::read_to_string(token_file(&home)).expect("the token");
+    (home, token.trim().to_owned())
+}
+
+fn serve_on_path(home: &Home) -> Child {
+    let mut command = home.serving(SAFETY_IDLE);
+    command.env("PATH", std::env::var_os("PATH").expect("the tests' PATH"));
+    command.spawn().expect("teamd serve starts")
+}
+
+fn door_job(door: &Client, events: &mut Events) -> team_api::wire::DoorJob {
+    loop {
+        match door
+            .next_frame(events, Duration::from_secs(60))
+            .expect("a frame")
+        {
+            Some(StreamFrame::Job { data }) => return data,
+            Some(StreamFrame::Ledger { .. }) => {}
+            None => panic!("the door's stream ended"),
+        }
+    }
+}
+
+fn post_in_thread(
+    home: &Home,
+    request: PostRequest,
+) -> thread::JoinHandle<Result<team_api::wire::PostAnswer, Error>> {
+    let runtime = home.agent_runtime();
+    let records = home.records();
+    thread::spawn(move || Client::connect(&runtime, &records)?.post(&request))
+}
+
+fn post_to_t1(home: &Home, text: &str, attach: Vec<PathBuf>) -> PostRequest {
+    let file = home.root.join("post.txt");
+    fs::write(&file, text).expect("the post's text");
+    PostRequest {
+        to: PostTo::Task,
+        task: Some("T1".to_owned()),
+        file: Some(file),
+        attach,
+        retract: None,
+    }
+}
+
+fn ledger_lines(home: &Home) -> Vec<Value> {
+    home.text()
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("a ledger line"))
+        .collect()
+}
+
+fn effect_lines(home: &Home) -> Vec<Value> {
+    ledger_lines(home)
+        .into_iter()
+        .skip(1)
+        .map(|mut line| {
+            let object = line.as_object_mut().expect("an object");
+            for stamp in ["ts", "v", "prev", "key"] {
+                if stamp != "key" || object.get("event") != Some(&json!("effect-claimed")) {
+                    object.remove(stamp);
+                }
+            }
+            line
+        })
+        .collect()
+}
+
+#[test]
+fn a_post_runs_the_doors_post_job_and_appends_its_settle_and_each_attachment_under_its_key() {
+    let (home, token) = door_home();
+    let image = home.root.join("shot.png");
+    fs::write(&image, b"\x89PNG\r\n\x1a\nnot really").expect("the image");
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let caller = post_in_thread(
+        &home,
+        post_to_t1(&home, "the text\n\n", vec![image.clone()]),
+    );
+
+    let job = door_job(&door, &mut jobs);
+    assert_eq!(job.kind, team_api::wire::DoorJobKind::Post);
+    assert_eq!(
+        Value::Object(job.fields.clone()),
+        json!({
+            "place": {"door": "discord", "id": "500"},
+            "text": "the text",
+            "attachments": [{"path": image, "name": "shot.png"}],
+            "mentions": "users",
+            "flags": 0,
+        })
+    );
+    let claimed = ledger_lines(&home).pop().expect("the claim");
+    assert_eq!(claimed["event"], json!("effect-claimed"));
+    assert_eq!(claimed["effect"], json!("door-post"));
+    assert_eq!(claimed["target"], json!("500"));
+    door.door_result(
+        &job.id,
+        &team_api::wire::DoorJobResult(
+            json!({
+                "messages": [{"door": "discord", "id": "601"}, {"door": "discord", "id": "602"}],
+                "attachments": [{"message": {"door": "discord", "id": "601"}, "name": "shot.png"}],
+            })
+            .as_object()
+            .expect("an object")
+            .clone(),
+        ),
+    )
+    .expect("the result is taken");
+    let answer = caller.join().expect("the caller ends").expect("the post");
+    assert_eq!(answer.messages, ["601", "602"]);
+    assert_eq!(claimed["key"], json!(answer.post));
+    assert!(answer.post.starts_with("post-"), "{}", answer.post);
+
+    let key = answer.post.as_str();
+    assert_eq!(
+        effect_lines(&home),
+        [
+            json!({"task": "T1", "event": "effect-claimed", "effect": "door-post", "target": "500", "key": key}),
+            json!({"task": "T1", "event": "effect-settled", "effect": "door-post", "target": "500", "outcome": "done"}),
+            json!({
+                "task": "T1", "event": "attachment-posted", "conversation_kind": "task",
+                "conversation": {"door": "discord", "id": "500"},
+                "message": {"door": "discord", "id": "601"}, "file": "shot.png",
+            }),
+        ]
+    );
+    let settled = &ledger_lines(&home)[2];
+    assert_eq!(settled["key"], json!(key));
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_post_refused_before_the_door_logs_nothing_and_says_why() {
+    let (home, _token) = door_home();
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let before = home.text();
+    let blank = client
+        .post(&post_to_t1(&home, " \n\n", Vec::new()))
+        .expect_err("a blank post is refused");
+    let file = home.root.join("post.txt");
+    assert_eq!(
+        (blank.class, blank.to_string()),
+        (
+            Class::Refused,
+            format!("nothing to post: {} is blank", file.display())
+        )
+    );
+    let interview = client
+        .post(&PostRequest {
+            to: PostTo::Interview,
+            ..post_to_t1(&home, "a question", Vec::new())
+        })
+        .expect_err("a post to an interview thread the ledger lacks is refused");
+    assert_eq!(
+        interview.to_string(),
+        "T1 has no interview thread in the ledger; team conversation open T1 --interview opens one"
+    );
+    let retract = client
+        .post(&PostRequest {
+            to: PostTo::Interview,
+            file: None,
+            retract: Some("601".to_owned()),
+            ..post_to_t1(&home, "", Vec::new())
+        })
+        .expect_err("a retract of an image the ledger lacks is refused");
+    assert_eq!(
+        retract.to_string(),
+        "the ledger records no image post 601 in T1's interview thread, so nothing was retracted"
+    );
+    home.fence("2026-12-07T09:00:00Z");
+    let fenced = client
+        .post(&post_to_t1(&home, "the text", Vec::new()))
+        .expect_err("a fenced machine posts nothing");
+    assert_eq!(fenced.class, Class::Refused);
+    assert!(
+        fenced
+            .to_string()
+            .ends_with("posts nothing to Discord; the coordinator on the holder answers there."),
+        "{fenced}"
+    );
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn with_no_door_a_post_waits_its_deadline_and_is_unavailable_with_only_its_failed_settle_logged() {
+    let (home, _token) = door_home();
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let started = Instant::now();
+    let error = client
+        .post(&post_to_t1(&home, "the text", Vec::new()))
+        .expect_err("no door posts nothing");
+    assert!(started.elapsed() >= Duration::from_secs(30), "{error}");
+    let words =
+        "door-discord is not connected: the post to T1's thread was not done; nothing is logged";
+    assert_eq!(
+        (error.class, error.exit_code(), error.to_string()),
+        (Class::Unavailable, 75, words.to_owned())
+    );
+    let lines = effect_lines(&home);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(lines[0]["event"], json!("effect-claimed"));
+    assert_eq!(
+        lines[1],
+        json!({
+            "task": "T1", "event": "effect-settled", "effect": "door-post", "target": "500",
+            "outcome": "failed", "detail": words,
+        })
+    );
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_teamd_killed_between_a_posts_claim_and_its_result_settles_it_failed_at_its_next_start() {
+    let (home, token) = door_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let caller = post_in_thread(&home, post_to_t1(&home, "the text", Vec::new()));
+    let job = door_job(&door, &mut jobs);
+    assert_eq!(job.kind, team_api::wire::DoorJobKind::Post);
+    service.kill().expect("teamd is killed");
+    let _status = service.wait();
+    let error = caller
+        .join()
+        .expect("the caller ends")
+        .expect_err("the caller loses its post");
+    assert_eq!((error.class, error.exit_code()), (Class::Unavailable, 75));
+    let claimed = effect_lines(&home);
+    assert_eq!(claimed.len(), 1, "{claimed:?}");
+    let key = claimed[0]["key"].clone();
+
+    let mut again = serve_on_path(&home);
+    home.connect(&mut again);
+    let lines = ledger_lines(&home);
+    let settled = lines.last().expect("the settle");
+    assert_eq!(settled["event"], json!("effect-settled"));
+    assert_eq!(settled["effect"], json!("door-post"));
+    assert_eq!(settled["key"], key);
+    assert_eq!(settled["outcome"], json!("failed"));
+    assert_eq!(settled["detail"], json!(INTERRUPTED));
+    assert!(home.log().contains(INTERRUPTED), "{}", home.log());
+    assert_eq!(said(&terminate(&mut again)).0, Some(0));
+}
+
+#[test]
+fn a_conversation_opens_through_the_door_once_and_logs_as_team_thread_did_and_archives() {
+    let (home, token) = door_home();
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let request = ConversationOpenRequest {
+        kind: ConversationKind::Interview,
+        task: Some("T1".to_owned()),
+        name: "T1 · proj · a title".to_owned(),
+        from: None,
+    };
+    let runtime = home.agent_runtime();
+    let records = home.records();
+    let asked = request.clone();
+    let caller =
+        thread::spawn(move || Client::connect(&runtime, &records)?.conversation_open(&asked));
+    let job = door_job(&door, &mut jobs);
+    assert_eq!(job.kind, team_api::wire::DoorJobKind::ConversationOpen);
+    assert_eq!(
+        Value::Object(job.fields.clone()),
+        json!({"parent": "interview", "name": "T1 · proj · a title"})
+    );
+    door.door_result(
+        &job.id,
+        &team_api::wire::DoorJobResult(
+            json!({"conversation": {"door": "discord", "id": "700"}})
+                .as_object()
+                .expect("an object")
+                .clone(),
+        ),
+    )
+    .expect("the result is taken");
+    let opened = caller.join().expect("the caller ends").expect("the open");
+    assert_eq!((opened.conversation.as_str(), opened.opened), ("700", true));
+    let logged = ledger_lines(&home).pop().expect("the line");
+    assert_eq!(
+        (&logged["task"], &logged["event"], &logged["conversation"]),
+        (
+            &json!("T1"),
+            &json!("interview-conversation"),
+            &json!({"door": "discord", "id": "700"})
+        )
+    );
+    let before = home.text();
+    let again = client.conversation_open(&request).expect("the logged one");
+    assert_eq!((again.conversation.as_str(), again.opened), ("700", false));
+    assert_eq!(home.text(), before);
+
+    let runtime = home.agent_runtime();
+    let records = home.records();
+    let archiving = thread::spawn(move || {
+        Client::connect(&runtime, &records)?.conversation_archive(&ConversationArchiveRequest {
+            conversation: "700".to_owned(),
+        })
+    });
+    let job = door_job(&door, &mut jobs);
+    assert_eq!(job.kind, team_api::wire::DoorJobKind::ConversationArchive);
+    assert_eq!(
+        Value::Object(job.fields.clone()),
+        json!({"conversation": {"door": "discord", "id": "700"}})
+    );
+    door.door_result(
+        &job.id,
+        &team_api::wire::DoorJobResult(
+            json!({"already": true})
+                .as_object()
+                .expect("an object")
+                .clone(),
+        ),
+    )
+    .expect("the result is taken");
+    let archived = archiving
+        .join()
+        .expect("the caller ends")
+        .expect("the archive");
+    assert!(archived.already);
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }

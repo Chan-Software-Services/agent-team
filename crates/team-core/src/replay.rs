@@ -15,6 +15,7 @@ use team_model::session::Sessions;
 use team_model::upcast;
 use team_platform::Platform;
 
+use crate::conversations::Conversations;
 use crate::items::Items;
 use crate::ledger::{Appended, not_newer, read_ledger, torn};
 use crate::reports::recorded::{self, Recorded};
@@ -73,6 +74,7 @@ pub struct Replay {
     pub reports: BTreeMap<String, Recorded>,
     pub items: Items,
     pub words: Words,
+    pub conversations: Conversations,
 }
 
 impl Replay {
@@ -96,6 +98,7 @@ impl Replay {
             reports: BTreeMap::new(),
             items: Items::new(),
             words: Words::new(),
+            conversations: Conversations::new(),
         }
     }
 
@@ -174,6 +177,7 @@ impl Replay {
                     refusal(Machine::Effect, vec![error.to_string()]);
                 }
                 self.sessions.apply(&event);
+                self.conversations.apply(&event);
                 if let Some(Err(error)) = self.items.apply(number, &event) {
                     refusal(Machine::Item, vec![error.to_string()]);
                 }

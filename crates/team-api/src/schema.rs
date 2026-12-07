@@ -6,9 +6,11 @@ use team_model::report::{Report, Verdict};
 
 use crate::verbs::route;
 use crate::wire::{
-    API_VERSION, AppendAnswer, AppendRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope,
-    EventsQuery, Hello, LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest,
-    LeaseStatusAnswer, LeaseTakeRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame,
+    API_VERSION, AppendAnswer, AppendRequest, ConversationArchiveAnswer,
+    ConversationArchiveRequest, ConversationOpenAnswer, ConversationOpenRequest, DoorJobResult,
+    DoorResultAnswer, ErrorEnvelope, EventsQuery, Hello, LeaseAnchorRequest, LeaseAnswer,
+    LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest, PostAnswer,
+    PostRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame,
 };
 
 pub const SCHEMA_FILE: &str = "crates/team-api/api-v1.schema.json";
@@ -106,13 +108,35 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
             Some(generator.subschema_for::<DoorJobResult>().to_value()),
             Some(generator.subschema_for::<DoorResultAnswer>().to_value()),
         ),
-        Verb::Post
-        | Verb::ConversationOpen
-        | Verb::ConversationArchive
-        | Verb::Ask
-        | Verb::AnswerAsk
-        | Verb::ReadWord
-        | Verb::LogWord => (None, None),
+        Verb::Post => (
+            Some(generator.subschema_for::<PostRequest>().to_value()),
+            Some(generator.subschema_for::<PostAnswer>().to_value()),
+        ),
+        Verb::ConversationOpen => (
+            Some(
+                generator
+                    .subschema_for::<ConversationOpenRequest>()
+                    .to_value(),
+            ),
+            Some(
+                generator
+                    .subschema_for::<ConversationOpenAnswer>()
+                    .to_value(),
+            ),
+        ),
+        Verb::ConversationArchive => (
+            Some(
+                generator
+                    .subschema_for::<ConversationArchiveRequest>()
+                    .to_value(),
+            ),
+            Some(
+                generator
+                    .subschema_for::<ConversationArchiveAnswer>()
+                    .to_value(),
+            ),
+        ),
+        Verb::Ask | Verb::AnswerAsk | Verb::ReadWord | Verb::LogWord => (None, None),
     }
 }
 

@@ -20,6 +20,7 @@ use team_api::wire::{
     Hello, LeaseAnchor, LeaseAnswer, LedgerStatus, NamedSession, ReplayStatus, ReportShowAnswer,
     Running, ScheduleStatus, SessionRow, SessionsAnswer, Status, Unextended, http_status,
 };
+use team_core::conversations::TaskConversations;
 use team_core::ledger;
 use team_core::notice::Owed;
 use team_core::reports::recorded::Recorded;
@@ -40,6 +41,7 @@ use tokio::time::Instant;
 
 use crate::doors::Doors;
 use crate::lease::{self, LeaseService};
+use crate::posts;
 use crate::reports;
 use crate::stream::{self, EventBody};
 
@@ -62,6 +64,10 @@ pub enum Job {
         reply: oneshot::Sender<Result<Option<Found>, Error>>,
     },
     Owed(oneshot::Sender<Result<(Owed, Effects), Error>>),
+    Conversations {
+        task: String,
+        reply: oneshot::Sender<Result<Option<TaskConversations>, Error>>,
+    },
     Stop,
 }
 
@@ -352,13 +358,22 @@ async fn answer(
                 .anchor(read(request.into_body()).await?)
                 .await?,
         ),
-        Target::Post
-        | Target::ConversationOpen
-        | Target::ConversationArchive
-        | Target::Ask
-        | Target::AnswerAsk
-        | Target::ReadWord
-        | Target::LogWord => Err(not_built(target.verb())),
+        Target::Post => {
+            worker_post(&principal)?;
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| posts::post(shared, request)).await?)
+        }
+        Target::ConversationOpen => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| posts::open(shared, request)).await?)
+        }
+        Target::ConversationArchive => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| posts::archive(shared, request)).await?)
+        }
+        Target::Ask | Target::AnswerAsk | Target::ReadWord | Target::LogWord => {
+            Err(not_built(target.verb()))
+        }
     }
 }
 
@@ -370,6 +385,29 @@ fn door_of(principal: &Principal) -> Option<DoorKind> {
         | Principal::Engine
         | Principal::Session { .. } => None,
     }
+}
+
+fn worker_post(principal: &Principal) -> Result<(), Error> {
+    match principal {
+        Principal::Session { .. } => Err(Error::bug(Reason::NotBuiltYet(
+            "a worker session's team post".to_owned(),
+        ))),
+        Principal::DanielThroughDoor
+        | Principal::DanielAtCommandLine
+        | Principal::Door { .. }
+        | Principal::Engine => Ok(()),
+    }
+}
+
+async fn detached<T, F, Fut>(shared: &Arc<Shared>, work: F) -> Result<T, Error>
+where
+    T: Send + 'static,
+    F: FnOnce(Arc<Shared>) -> Fut,
+    Fut: Future<Output = Result<T, Error>> + Send + 'static,
+{
+    tokio::spawn(work(Arc::clone(shared)))
+        .await
+        .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))))
 }
 
 fn not_built(verb: Verb) -> Error {

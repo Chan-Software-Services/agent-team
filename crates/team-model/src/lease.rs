@@ -1594,6 +1594,21 @@ impl FenceInput<'_> {
         self.machine.unwrap_or(NO_NAME)
     }
 
+    #[must_use]
+    pub fn lease_refusal(&self, does: &str) -> Option<Reason> {
+        if let Some(fenced) = self.fenced {
+            return Some(Reason::LeaseRefusalFenced {
+                machine: self.name().to_owned(),
+                why: fence_reason(fenced),
+                does: does.to_owned(),
+            });
+        }
+        match self.lease_block(does) {
+            Err(Block::Refuse(reason)) => Some(reason),
+            Ok(()) | Err(Block::Unread(_)) => None,
+        }
+    }
+
     fn lease_block(&self, does: &str) -> Result<(), Block> {
         let machine = self.name();
         if let Some(homeless) = self.homeless {

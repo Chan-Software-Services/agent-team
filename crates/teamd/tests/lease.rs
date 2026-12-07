@@ -388,6 +388,9 @@ fn serve(
                         let _ignored = reply.send(answer);
                     }
                     Job::Stop => break,
+                    Job::Conversations { reply, .. } => {
+                        let _ignored = reply.send(Err(unserved("a conversations read")));
+                    }
                     Job::AppendAll(_, reply) => {
                         let _ignored = reply.send(Err(unserved("a batch")));
                     }

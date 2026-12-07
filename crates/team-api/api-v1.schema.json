@@ -125,15 +125,33 @@
     },
     "post": {
       "method": "POST",
-      "path": "/v1/posts"
+      "path": "/v1/posts",
+      "request": {
+        "$ref": "#/$defs/PostRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/PostAnswer"
+      }
     },
     "conversation_open": {
       "method": "POST",
-      "path": "/v1/conversations/open"
+      "path": "/v1/conversations/open",
+      "request": {
+        "$ref": "#/$defs/ConversationOpenRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/ConversationOpenAnswer"
+      }
     },
     "conversation_archive": {
       "method": "POST",
-      "path": "/v1/conversations/archive"
+      "path": "/v1/conversations/archive",
+      "request": {
+        "$ref": "#/$defs/ConversationArchiveRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/ConversationArchiveAnswer"
+      }
     },
     "ask": {
       "method": "POST",
@@ -1672,6 +1690,147 @@
       },
       "required": [
         "id"
+      ]
+    },
+    "PostRequest": {
+      "type": "object",
+      "properties": {
+        "to": {
+          "$ref": "#/$defs/PostTo"
+        },
+        "task": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "file": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "attach": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "retract": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "to"
+      ]
+    },
+    "PostTo": {
+      "type": "string",
+      "enum": [
+        "task",
+        "interview",
+        "coordinator",
+        "assistant"
+      ]
+    },
+    "PostAnswer": {
+      "type": "object",
+      "properties": {
+        "post": {
+          "type": "string"
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "retracted": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "post",
+        "messages"
+      ]
+    },
+    "ConversationOpenRequest": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/ConversationKind"
+        },
+        "task": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "name"
+      ]
+    },
+    "ConversationKind": {
+      "type": "string",
+      "enum": [
+        "task",
+        "interview",
+        "topic",
+        "assistant"
+      ]
+    },
+    "ConversationOpenAnswer": {
+      "type": "object",
+      "properties": {
+        "conversation": {
+          "type": "string"
+        },
+        "opened": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "conversation",
+        "opened"
+      ]
+    },
+    "ConversationArchiveRequest": {
+      "type": "object",
+      "properties": {
+        "conversation": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "conversation"
+      ]
+    },
+    "ConversationArchiveAnswer": {
+      "type": "object",
+      "properties": {
+        "already": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "already"
       ]
     },
     "ErrorEnvelope": {

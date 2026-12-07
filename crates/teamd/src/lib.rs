@@ -3,6 +3,7 @@
 pub mod api;
 pub mod doors;
 pub mod lease;
+pub mod posts;
 pub mod reports;
 pub mod schedule;
 pub mod service;

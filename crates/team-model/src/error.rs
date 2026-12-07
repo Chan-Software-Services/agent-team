@@ -347,6 +347,13 @@ pub enum Reason {
         after: u64,
         lines: u64,
     },
+    PostRefused(String),
+    ConversationRefused(String),
+    DoorFailed {
+        door: DoorKind,
+        what: String,
+        reason: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -523,6 +530,9 @@ impl Reason {
             Reason::DoorDidNotAnswer { .. } => "door_did_not_answer",
             Reason::NoSuchDoorJob(_) => "no_such_door_job",
             Reason::TokenNamesNoDoor => "token_names_no_door",
+            Reason::PostRefused(_) => "post_refused",
+            Reason::ConversationRefused(_) => "conversation_refused",
+            Reason::DoorFailed { .. } => "door_failed",
             Reason::EventsPastTheLedger { .. } => "events_past_the_ledger",
         }
     }
@@ -1106,6 +1116,10 @@ impl fmt::Display for Reason {
                 formatter,
                 "the ledger has {lines} lines, so there is no line {after} to stream after"
             ),
+            Reason::PostRefused(why) | Reason::ConversationRefused(why) => formatter.write_str(why),
+            Reason::DoorFailed { door, what, reason } => {
+                write!(formatter, "{door} could not do {what}: {reason}")
+            }
         }
     }
 }
@@ -1997,6 +2011,22 @@ mod tests {
             (
                 Reason::EventsPastTheLedger { after: 9, lines: 4 },
                 "the ledger has 4 lines, so there is no line 9 to stream after",
+            ),
+            (
+                Reason::PostRefused("nothing to post: /t/post is blank".to_owned()),
+                "nothing to post: /t/post is blank",
+            ),
+            (
+                Reason::ConversationRefused("T7 has no interview conversation".to_owned()),
+                "T7 has no interview conversation",
+            ),
+            (
+                Reason::DoorFailed {
+                    door: DoorKind::Discord,
+                    what: "the post to T1's thread".to_owned(),
+                    reason: "Discord answered 403; nothing was posted".to_owned(),
+                },
+                "door-discord could not do the post to T1's thread: Discord answered 403; nothing was posted",
             ),
         ];
         let mut ids = std::collections::BTreeMap::new();

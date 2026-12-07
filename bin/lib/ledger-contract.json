@@ -11,7 +11,7 @@
     "A kind's one_of lists sets of fields of which a line carries exactly one, as [[\"text\", \"chars\"]]: a line holding none of a set (an empty string counting as none), or more than one, is refused.",
     "Lines from strict_from on must meet their kind's fields; earlier lines are legacy and only need ts, task and event.",
     "Legacy lines keep shapes no kind has now: closes by hand with no lists, and plan-ready, which is not a kind, since a planner's report is done and a plan put to Daniel is asked.",
-    "ledger-accepted is the team's, not a task's: its lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an item's and a word's kinds (item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed) take either a task or team, for an item or a word of the team's own, and no other kind takes team.",
+    "ledger-accepted is the team's, not a task's: its lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's and a word's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator), and no other kind takes team.",
     "Every line appended by teamd ledger append carries v, its schema version (2), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, and one written after the first chained line is named by team-log --check as written outside the Rust append.",
     "Version 2 names kinds and fields door-neutrally (conversation, message, channel, conversation_kind, conversations) and writes a door's reference as an object; teamd reads a version 0 or 1 line through team-model's upcaster (team_model::rename, which bin/lib/upcast.jq's wire_upcast is generated from), and teamd ledger append refuses a kind or field in version 1's name, naming the new one, and writes version 2, a reference's digits made the object.",
     "report_id, report_kind and report_session, on each kind a worker's report appends, are the ledger's record of the report teamd appended it from (team mcp's report tool, over teamd's socket): report_id its id and the key it appended it under, so a report is logged once whatever restart comes between; report_kind its kind, one of the report tool's fourteen; report_session the session of the launch that sent it, as its launch gives it; teamd alone writes them, from step 3, and team_core::reports::recorded reads a report's lines back by them.",
@@ -66,15 +66,15 @@
       }
     },
     "conversation": {
-      "writer": "team-thread",
+      "writer": "teamd",
       "required": {
         "conversation": "id"
       }
     },
     "interview-conversation": {
-      "writer": "team-thread",
+      "writer": "teamd",
       "inbox": true,
-      "about": "team-thread --interview: conversation, a door's reference to the task's thread under the interview channel, where a planner interviews Daniel, or a topic task's under the topic channel (TOPIC_CHANNEL), where its topic session talks with them",
+      "about": "team conversation open --interview or --topic: conversation, a door's reference to the task's thread under the interview channel, where a planner interviews Daniel, or a topic task's under the topic channel (TOPIC_CHANNEL), where its topic session talks with them",
       "required": {
         "conversation": "id"
       }
@@ -1172,7 +1172,7 @@
     "walk": {
       "writer": "team-ui",
       "inbox": true,
-      "about": "a manual QC walk of the task turned on or off (team-ui --walk start or stop), only when that changes it: the walk is on while the task's latest walk is on and the task is not closed, since its ts, and while it is on each message of Daniel's in the task's conversation is a walk message the coordinator captures the page with; conversation_kind interview on an on event puts the walk in the task's interview conversation, where its planner captures instead; reseeded on an on event is a door's reference to Daniel's message saying the primary stack was just reseeded, which team-ui read back before logging it, and reseeded_port the one port that message names, whose captures that walk clears for team-post",
+      "about": "a manual QC walk of the task turned on or off (team-ui --walk start or stop), only when that changes it: the walk is on while the task's latest walk is on and the task is not closed, since its ts, and while it is on each message of Daniel's in the task's conversation is a walk message the coordinator captures the page with; conversation_kind interview on an on event puts the walk in the task's interview conversation, where its planner captures instead; reseeded on an on event is a door's reference to Daniel's message saying the primary stack was just reseeded, which team-ui read back before logging it, and reseeded_port the one port that message names, whose captures that walk clears for team post",
       "required": {
         "state": [
           "on",
@@ -1199,8 +1199,8 @@
       }
     },
     "attachment-posted": {
-      "writer": "team-post",
-      "about": "one image team-post --attach sent: its conversation_kind (task or interview), door's references to its conversation and the message holding it, and its base name; a message of several images has one line each, and what left the machine is never removed from the ledger",
+      "writer": "teamd",
+      "about": "one image team post --attach sent, appended by teamd with the post's settle: its conversation_kind (task or interview), door's references to its conversation and the message holding it, and its base name; a message of several images has one line each, and what left the machine is never removed from the ledger",
       "required": {
         "conversation_kind": [
           "interview",
@@ -1212,8 +1212,8 @@
       }
     },
     "attachment-retracted": {
-      "writer": "team-post",
-      "about": "team-post --retract deleted the message that message names, a door's reference, which attachment-posted lines of the task record; a copy Discord's CDN holds may outlive it",
+      "writer": "teamd",
+      "about": "team post --retract deleted the message that message names, a door's reference, which attachment-posted lines of the task record; a copy Discord's CDN holds may outlive it",
       "required": {
         "conversation_kind": [
           "interview"

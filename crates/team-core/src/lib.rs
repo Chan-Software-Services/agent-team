@@ -1,7 +1,10 @@
 #![forbid(unsafe_code)]
 
+pub mod conversations;
 pub mod door;
+pub mod door_post;
 pub mod effects;
+pub mod fence;
 pub mod items;
 pub mod lease;
 pub mod ledger;

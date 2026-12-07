@@ -16,14 +16,16 @@ use tokio::task::JoinHandle;
 
 use crate::verbs::{Method, Target};
 use crate::wire::{
-    AppendAnswer, AppendRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope, Hello,
-    LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer,
-    LeaseTakeRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame, canonical_home,
-    socket_path,
+    AppendAnswer, AppendRequest, ConversationArchiveAnswer, ConversationArchiveRequest,
+    ConversationOpenAnswer, ConversationOpenRequest, DoorJobResult, DoorResultAnswer,
+    ErrorEnvelope, Hello, LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest,
+    LeaseStatusAnswer, LeaseTakeRequest, PostAnswer, PostRequest, ReportShowAnswer, SessionsAnswer,
+    Status, StreamFrame, canonical_home, socket_path,
 };
 
 const ANSWER_WAIT: Duration = Duration::from_secs(30);
 const REPORT_WAIT: Duration = Duration::from_secs(150);
+const POST_WAIT: Duration = Duration::from_secs(30 + 30 + 30 + 30);
 const LEASE_WAIT: Duration = Duration::from_secs(30 + 120 + 10 * 60 * 2);
 
 #[derive(Debug)]
@@ -150,6 +152,32 @@ impl Client {
             &Target::LeaseAnchor,
             Some(body(request, &self.socket)?),
             LEASE_WAIT,
+        )
+    }
+
+    pub fn post(&self, request: &PostRequest) -> Result<PostAnswer, Error> {
+        self.call(&Target::Post, Some(body(request, &self.socket)?), POST_WAIT)
+    }
+
+    pub fn conversation_open(
+        &self,
+        request: &ConversationOpenRequest,
+    ) -> Result<ConversationOpenAnswer, Error> {
+        self.call(
+            &Target::ConversationOpen,
+            Some(body(request, &self.socket)?),
+            POST_WAIT,
+        )
+    }
+
+    pub fn conversation_archive(
+        &self,
+        request: &ConversationArchiveRequest,
+    ) -> Result<ConversationArchiveAnswer, Error> {
+        self.call(
+            &Target::ConversationArchive,
+            Some(body(request, &self.socket)?),
+            POST_WAIT,
         )
     }
 

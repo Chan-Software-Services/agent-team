@@ -381,6 +381,13 @@ fn write(
                     tracing::info!("a read of the owed notices answered no one");
                 }
             }
+            Job::Conversations { task, reply } => {
+                let answer = refreshed(platform, &mut writer, published)
+                    .map(|replay| replay.conversations.of(&task).cloned());
+                if reply.send(answer).is_err() {
+                    tracing::info!("a read of {task}'s conversations answered no one");
+                }
+            }
             Job::Stop => break,
         }
     }

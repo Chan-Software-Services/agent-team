@@ -172,7 +172,7 @@ fn an_append_in_version_2s_names_is_written_as_given_with_an_id_as_its_doors_ref
     let home = Home::new();
     let given = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"attachment-posted","conversation_kind":"task","conversation":"11","message":{"door":"discord","id":"22"},"file":"a.png"}"#;
     let new = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"attachment-posted","conversation_kind":"task","conversation":{"door":"discord","id":"11"},"message":{"door":"discord","id":"22"},"file":"a.png"}"#;
-    let appended = home.append("team-post", given).expect("appended");
+    let appended = home.append("teamd", given).expect("appended");
     assert_eq!(appended.kind, "attachment-posted");
     assert_eq!(home.text(), format!("{}\n", chained(new, NOTHING)));
     let refused = home

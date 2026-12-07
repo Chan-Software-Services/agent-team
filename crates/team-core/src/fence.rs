@@ -1,0 +1,79 @@
+use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::de::DeserializeOwned;
+use team_model::error::Reason;
+use team_model::lease::{
+    FENCE, FenceInput, Fenced, OFFLINE, Offline, PROBE, RECORD, Reading, Time,
+};
+use team_platform::Platform;
+
+#[must_use]
+pub fn lease_refusal(platform: &dyn Platform, does: &str) -> Option<Reason> {
+    let directory = platform.state_dir();
+    let now = now();
+    let stamped = |name: &str| -> Option<(Vec<u8>, Time)> {
+        let path = directory.join(name);
+        match platform.read(&path) {
+            Ok(None) => None,
+            Ok(Some(bytes)) => Some((bytes, modified(&path).unwrap_or(now))),
+            Err(_) => Some((Vec::new(), modified(&path).unwrap_or(now))),
+        }
+    };
+    let machine = platform.machine().ok();
+    let homeless = homeless(platform);
+    let fenced = stamped(FENCE).map(|(bytes, mtime)| Fenced::read(&bytes, mtime));
+    let offline = stamped(OFFLINE).map(|(bytes, mtime)| Offline::read(&bytes, mtime));
+    let record = reading(platform, &directory.join(RECORD));
+    let probe = reading(platform, &directory.join(PROBE));
+    FenceInput {
+        machine: machine.as_deref(),
+        homeless: homeless.as_deref(),
+        state_dir: &directory,
+        fenced: fenced.as_ref(),
+        offline: offline.as_ref(),
+        record: &record,
+        probe: &probe,
+        now,
+        utc_offset: utc_offset(),
+    }
+    .lease_refusal(does)
+}
+
+fn reading<T: DeserializeOwned>(platform: &dyn Platform, path: &Path) -> Reading<T> {
+    match platform.read(path) {
+        Ok(bytes) => Reading::of(bytes.as_deref()),
+        Err(_) => Reading::Unreadable,
+    }
+}
+
+fn homeless(platform: &dyn Platform) -> Option<String> {
+    match platform.team_home() {
+        Err(error) => Some(error.to_string()),
+        Ok(home) if !home.is_dir() => Some(format!(
+            "the team home {} is not a directory",
+            home.display()
+        )),
+        Ok(_) => None,
+    }
+}
+
+fn utc_offset() -> i64 {
+    i64::from(
+        jiff::tz::TimeZone::system()
+            .to_offset(jiff::Timestamp::now())
+            .seconds(),
+    )
+}
+
+fn now() -> Time {
+    seconds(SystemTime::now()).map_or_else(|| Time::from_seconds(0), Time::from_seconds)
+}
+
+fn modified(path: &Path) -> Option<Time> {
+    seconds(std::fs::metadata(path).ok()?.modified().ok()?).map(Time::from_seconds)
+}
+
+fn seconds(at: SystemTime) -> Option<i64> {
+    i64::try_from(at.duration_since(UNIX_EPOCH).ok()?.as_secs()).ok()
+}

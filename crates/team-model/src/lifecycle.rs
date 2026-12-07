@@ -158,7 +158,7 @@ pub struct Table {
     pub causes: &'static [CauseRow],
 }
 
-pub const TEAM_ABOUT: &str = "A line whose task is team (ledger-accepted, or an item's or a word's line of the team's own) is no task's: the table neither checks nor folds it.";
+pub const TEAM_ABOUT: &str = "A line whose task is team (ledger-accepted, or an effect's, an item's or a word's line of the team's own) is no task's: the table neither checks nor folds it.";
 
 pub const GENERATED: &str = "by team-model's lifecycle table (crates/team-model); edit the table, then run teamd generate lifecycle > bin/lib/lifecycle.json";
 

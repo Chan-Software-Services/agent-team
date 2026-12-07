@@ -5,9 +5,9 @@ use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
 use team_model::contract::{
-    CHAIN_ABOUT, CONTRACT, Contract, FieldType, GENERATED, KindSpec, NOTE_FIELD, READ_BY,
-    REPORT_FIELDS, REPORT_ID_ABOUT, REPORT_ID_FIELD, REPORT_KINDS, TEAM_ABOUT, TEAMD_KINDS,
-    WIRE_ABOUT, Writers, contract_json,
+    CHAIN_ABOUT, CONTRACT, Contract, DOOR_KINDS, FieldType, GENERATED, KindSpec, NOTE_FIELD,
+    READ_BY, REPORT_FIELDS, REPORT_ID_ABOUT, REPORT_ID_FIELD, REPORT_KINDS, TEAM_ABOUT,
+    TEAMD_KINDS, WIRE_ABOUT, Writers, contract_json,
 };
 use team_model::event::{AttachmentPosted, EventKind, KINDS, LEGACY_GAPS};
 use team_model::rename::{FIELDS, KINDS as RENAMED_KINDS, On};
@@ -84,6 +84,7 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the
     without_report_id(&mut generated);
     as_before_reports(&mut generated, &origin);
     as_before_version_2(&mut generated, &origin);
+    as_before_the_door(&mut generated, &origin);
     let Some(object) = generated.as_object_mut() else {
         unreachable!("the contract is an object");
     };
@@ -107,7 +108,7 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the
         }
     }
     if let Some(Value::Object(kinds)) = object.get_mut("kinds") {
-        for kind in TEAMD_KINDS {
+        for kind in TEAMD_KINDS.iter().filter(|kind| !DOOR_KINDS.contains(kind)) {
             assert!(
                 kinds.shift_remove(*kind).is_some(),
                 "{kind} is in the table"
@@ -149,6 +150,21 @@ fn names_version_1(text: &str) -> bool {
     ]
     .iter()
     .any(|name| text.contains(name))
+}
+
+fn as_before_the_door(generated: &mut Value, origin: &Value) {
+    for kind in DOOR_KINDS {
+        let old_kind = RENAMED_KINDS
+            .iter()
+            .find(|rename| rename.new == *kind)
+            .map_or(*kind, |rename| rename.old);
+        let spec = &mut generated["kinds"][old_kind];
+        assert_eq!(spec["writer"], json!("teamd"), "{kind}");
+        spec["writer"] = origin["kinds"][old_kind]["writer"].clone();
+        if let Some(about) = spec.get_mut("about") {
+            *about = origin["kinds"][old_kind]["about"].clone();
+        }
+    }
 }
 
 fn as_before_version_2(generated: &mut Value, origin: &Value) {

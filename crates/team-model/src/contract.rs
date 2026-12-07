@@ -195,6 +195,10 @@ pub const READ_BY: &str = "Applied by teamd ledger append and ledger check, whic
 pub const STRICT_FROM: &str = "2026-10-23T00:00:00Z";
 
 pub const TEAMD_KINDS: &[&str] = &[
+    "conversation",
+    "interview-conversation",
+    "attachment-posted",
+    "attachment-retracted",
     "effect-claimed",
     "effect-settled",
     "item-opened",
@@ -210,7 +214,16 @@ pub const TEAMD_KINDS: &[&str] = &[
 
 pub const TEAM_KINDS: &[&str] = &["ledger-accepted"];
 
+pub const DOOR_KINDS: &[&str] = &[
+    "conversation",
+    "interview-conversation",
+    "attachment-posted",
+    "attachment-retracted",
+];
+
 pub const TEAM_OR_TASK_KINDS: &[&str] = &[
+    "effect-claimed",
+    "effect-settled",
     "item-opened",
     "item-surfaced",
     "item-reminded",
@@ -221,7 +234,7 @@ pub const TEAM_OR_TASK_KINDS: &[&str] = &[
     "word-confirmed",
 ];
 
-pub const TEAM_ABOUT: &str = "ledger-accepted is the team's, not a task's: its lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an item's and a word's kinds (item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed) take either a task or team, for an item or a word of the team's own, and no other kind takes team.";
+pub const TEAM_ABOUT: &str = "ledger-accepted is the team's, not a task's: its lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's and a word's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator), and no other kind takes team.";
 
 pub const REPORT_KINDS: &[&str] = &[
     "question",
@@ -692,7 +705,7 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "conversation",
-        writer: Writers::One("team-thread"),
+        writer: Writers::One("teamd"),
         inbox: false,
         push: false,
         retired: None,
@@ -705,12 +718,12 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "interview-conversation",
-        writer: Writers::One("team-thread"),
+        writer: Writers::One("teamd"),
         inbox: true,
         push: false,
         retired: None,
         about: Some(
-            "team-thread --interview: conversation, a door's reference to the task's thread under the interview channel, where a planner interviews Daniel, or a topic task's under the topic channel (TOPIC_CHANNEL), where its topic session talks with them",
+            "team conversation open --interview or --topic: conversation, a door's reference to the task's thread under the interview channel, where a planner interviews Daniel, or a topic task's under the topic channel (TOPIC_CHANNEL), where its topic session talks with them",
         ),
         required: &[("conversation", FieldType::Id)],
         optional: &[],
@@ -1812,7 +1825,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "a manual QC walk of the task turned on or off (team-ui --walk start or stop), only when that changes it: the walk is on while the task's latest walk is on and the task is not closed, since its ts, and while it is on each message of Daniel's in the task's conversation is a walk message the coordinator captures the page with; conversation_kind interview on an on event puts the walk in the task's interview conversation, where its planner captures instead; reseeded on an on event is a door's reference to Daniel's message saying the primary stack was just reseeded, which team-ui read back before logging it, and reseeded_port the one port that message names, whose captures that walk clears for team-post",
+            "a manual QC walk of the task turned on or off (team-ui --walk start or stop), only when that changes it: the walk is on while the task's latest walk is on and the task is not closed, since its ts, and while it is on each message of Daniel's in the task's conversation is a walk message the coordinator captures the page with; conversation_kind interview on an on event puts the walk in the task's interview conversation, where its planner captures instead; reseeded on an on event is a door's reference to Daniel's message saying the primary stack was just reseeded, which team-ui read back before logging it, and reseeded_port the one port that message names, whose captures that walk clears for team post",
         ),
         required: &[("state", FieldType::OneOf(&["on", "off"]))],
         optional: &[
@@ -1841,12 +1854,12 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "attachment-posted",
-        writer: Writers::One("team-post"),
+        writer: Writers::One("teamd"),
         inbox: false,
         push: false,
         retired: None,
         about: Some(
-            "one image team-post --attach sent: its conversation_kind (task or interview), door's references to its conversation and the message holding it, and its base name; a message of several images has one line each, and what left the machine is never removed from the ledger",
+            "one image team post --attach sent, appended by teamd with the post's settle: its conversation_kind (task or interview), door's references to its conversation and the message holding it, and its base name; a message of several images has one line each, and what left the machine is never removed from the ledger",
         ),
         required: &[
             (
@@ -1864,12 +1877,12 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "attachment-retracted",
-        writer: Writers::One("team-post"),
+        writer: Writers::One("teamd"),
         inbox: false,
         push: false,
         retired: None,
         about: Some(
-            "team-post --retract deleted the message that message names, a door's reference, which attachment-posted lines of the task record; a copy Discord's CDN holds may outlive it",
+            "team post --retract deleted the message that message names, a door's reference, which attachment-posted lines of the task record; a copy Discord's CDN holds may outlive it",
         ),
         required: &[
             ("conversation_kind", FieldType::OneOf(&["interview"])),

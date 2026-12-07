@@ -236,6 +236,9 @@ fn serve(
             while let Some(job) = queue.recv().await {
                 match job {
                     Job::Stop => break,
+                    Job::Conversations { reply, .. } => {
+                        let _ignored = reply.send(Err(unserved("a conversations read")));
+                    }
                     Job::Append(_, _, reply) => {
                         let _ignored = reply.send(Err(unserved("an append")));
                     }
