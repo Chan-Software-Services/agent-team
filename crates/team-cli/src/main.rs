@@ -1034,7 +1034,7 @@ mod tests {
         ] {
             assert!(parse(&words(line), &mut Vec::new()).is_ok(), "{line:?}");
         }
-        let (result, stdout) = outcome(&["team", "word", "log", "{"], "linux");
+        let (result, stdout) = outcome(&["team", "word", "log", "{"], std::env::consts::OS);
         let error = result.expect_err("refused");
         assert_eq!((error.class, stdout), (Class::Refused, String::new()));
         assert!(
