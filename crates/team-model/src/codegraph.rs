@@ -797,7 +797,7 @@ fn describes(words: &[String]) -> bool {
         .get(..options(words, &[]))
         .unwrap_or_default()
         .iter()
-        .any(|word| word != "--" && word.contains(['v', 'V']))
+        .any(|word| word.contains(['v', 'V']))
 }
 
 fn options(words: &[String], valued: &[&str]) -> usize {
