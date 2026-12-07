@@ -30,28 +30,28 @@ after_opened() {
 }
 
 @test "an event that meets the contract is appended by its writer" {
-  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"conversation","conversation":"1563"}'
+  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":"1563"}'
   assert_equal "$status" "0"
-  assert_equal "$(jq -c 'del(.v, .prev)' "$TEAM_HOME/ledger.jsonl")" '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"conversation","conversation":{"door":"discord","id":"1563"}}'
+  assert_equal "$(jq -c 'del(.v, .prev)' "$TEAM_HOME/ledger.jsonl")" '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":{"door":"discord","id":"1563"}}'
   assert_equal "$(jq -c .v "$TEAM_HOME/ledger.jsonl")" 2
-  append_as team-thread '{"ts":"2026-10-22T02:01:00Z","task":"T7","event":"conversation","conversation":{"door":"discord","id":"1564"}}'
+  append_as team-thread '{"ts":"2026-10-22T02:01:00Z","task":"T7","event":"walk-message","message":{"door":"discord","id":"1564"}}'
   assert_equal "$status" "0"
-  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.prev)')" '{"ts":"2026-10-22T02:01:00Z","task":"T7","event":"conversation","conversation":{"door":"discord","id":"1564"},"v":2}'
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.prev)')" '{"ts":"2026-10-22T02:01:00Z","task":"T7","event":"walk-message","message":{"door":"discord","id":"1564"},"v":2}'
 }
 
 @test "an event is refused, with nothing appended, when it breaks the contract" {
-  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"conversation"}'
+  append_as team-log '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"plan-approval-withdrawn"}'
   assert_equal "$status" "1"
-  assert_contains "$output" "team-thread: refusing a ledger event: conversation needs conversation"
+  assert_contains "$output" "team-log: refusing a ledger event: plan-approval-withdrawn needs message"
   # A door's reference is an object naming a door teamd knows; an event is upcast first, so a
   # reference's digits, string or whole number, become one, and anything else stays as written.
-  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"conversation","conversation":{"door":"slack","id":"1563"}}'
-  assert_contains "$output" "conversation must be a door's reference, {\"door\": <its door>, \"id\": <its id>}, got an object that is not one"
-  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"conversation","conversation":true}'
-  assert_contains "$output" "conversation must be a door's reference, {\"door\": <its door>, \"id\": <its id>}, got a boolean"
-  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"conversation","conversation":"t1563"}'
-  assert_contains "$output" "conversation must be a door's reference, {\"door\": <its door>, \"id\": <its id>}, got a string"
-  append_as team-thread '{"task":"T7","event":"conversation","conversation":"1563"}'
+  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":{"door":"slack","id":"1563"}}'
+  assert_contains "$output" "message must be a door's reference, {\"door\": <its door>, \"id\": <its id>}, got an object that is not one"
+  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":true}'
+  assert_contains "$output" "message must be a door's reference, {\"door\": <its door>, \"id\": <its id>}, got a boolean"
+  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":"t1563"}'
+  assert_contains "$output" "message must be a door's reference, {\"door\": <its door>, \"id\": <its id>}, got a string"
+  append_as team-thread '{"task":"T7","event":"walk-message","message":"1563"}'
   assert_contains "$output" "missing ts"
   append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"thred","conversation":"1563"}'
   assert_contains "$output" "unknown event kind 'thred'"
@@ -91,17 +91,17 @@ after_opened() {
   printf '%s\n' '#!/usr/bin/env bash' 'echo "a first line" >&2' 'echo "teamd: its last line" >&2' 'exit 70' \
     >"$BATS_TEST_TMPDIR/teamd"
   chmod +x "$BATS_TEST_TMPDIR/teamd"
-  TEAM_TEAMD=$BATS_TEST_TMPDIR/teamd append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"conversation","conversation":"1563"}'
+  TEAM_TEAMD=$BATS_TEST_TMPDIR/teamd append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":"1563"}'
   assert_equal "$status" "1"
   assert_equal "$output" "team-thread: teamd: its last line"
   chmod -x "$BATS_TEST_TMPDIR/teamd"
-  TEAM_TEAMD=$BATS_TEST_TMPDIR/teamd append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"conversation","conversation":"1563"}'
+  TEAM_TEAMD=$BATS_TEST_TMPDIR/teamd append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":"1563"}'
   assert_equal "$status" "1"
   assert_equal "$output" "team-thread: TEAM_TEAMD names $BATS_TEST_TMPDIR/teamd, which is not an executable file"
   # A teamd that ends saying nothing, killed by a signal, is named by its exit.
   printf '%s\n' '#!/usr/bin/env bash' 'kill -9 $$' >"$BATS_TEST_TMPDIR/teamd"
   chmod +x "$BATS_TEST_TMPDIR/teamd"
-  TEAM_TEAMD=$BATS_TEST_TMPDIR/teamd append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"conversation","conversation":"1563"}'
+  TEAM_TEAMD=$BATS_TEST_TMPDIR/teamd append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":"1563"}'
   assert_equal "$status" "1"
   assert_equal "$output" "team-thread: teamd exited 137 and said nothing"
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl" 2>/dev/null)" ""
@@ -122,7 +122,7 @@ SCRIPT
   printf '%s\n' '#!/usr/bin/env bash' 'echo "teamd: refused" >&2' 'exit 1' >"$BATS_TEST_TMPDIR/teamd"
   chmod +x "$BATS_TEST_TMPDIR/teamd"
   local mine='mine-task mine-event mine-push mine-inbox mine-writer mine-checked mine-problems mine-teamd mine-err mine-out mine-line '
-  TEAM_TEAMD=$BATS_TEST_TMPDIR/teamd run "$script" '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"conversation","conversation":"1563"}'
+  TEAM_TEAMD=$BATS_TEST_TMPDIR/teamd run "$script" '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":"1563"}'
   assert_equal "$status" "1"
   assert_equal "$output" "team-thread: teamd: refused
 $mine"
@@ -244,7 +244,7 @@ $mine"
 @test "an event is refused when the appending script is not the kind's writer" {
   append_as team-log '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"conversation","conversation":"1563"}'
   assert_equal "$status" "1"
-  assert_contains "$output" "conversation events are written by team-thread, not team-log"
+  assert_contains "$output" "conversation events are written by teamd, not team-log"
   append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"resumed"}'
   assert_contains "$output" "resumed events are written by team-log or team-answer, not team-thread"
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
@@ -707,7 +707,7 @@ answered"
 
 @test "team-thread's event passes the strict check" {
   scan_registry
-  stub_reply curl '{"id":"1563000000000000001"}'
+  discord_stub
   run_bin -0 team-thread T7 conventioner "Sign-in limits"
   run_bin -0 team-log --check
 }
@@ -1043,18 +1043,18 @@ closed_t1() {
 @test "a writer outside refusing_writers appends an event the lifecycle table refuses, saying nothing, in either mode" {
   closed_t1
   local stowed='{"ts":"2026-11-02T00:00:00Z","task":"T1","event":"stowed","machine":"home-pc","worktrees":[],"roles":[]}'
-  local thread='{"ts":"2026-11-02T00:00:00Z","task":"T1","event":"conversation","conversation":"1564"}'
+  local added='{"ts":"2026-11-02T00:00:00Z","task":"T1","event":"worktree-added","project":"lib","branch":"feat/T1-lib","base":"dev","base_sha":"0000000","worktree":"/w/2"}'
   local from
   for from in null 2026-01-01T00:00:00Z; do
     with_lifecycle_from "$from"
     append_as team-stow "$stowed"
     assert_equal "$status" "0"
     assert_equal "$output" ""
-    append_as team-thread "$thread"
+    append_as team-open "$added"
     assert_equal "$status" "0"
     assert_equal "$output" ""
   done
-  assert_equal "$(jq -r .event "$TEAM_HOME/ledger.jsonl" | tail -n +4 | paste -sd ' ')" "stowed conversation stowed conversation"
+  assert_equal "$(jq -r .event "$TEAM_HOME/ledger.jsonl" | tail -n +4 | paste -sd ' ')" "stowed worktree-added stowed worktree-added"
 }
 
 @test "a refusing writer's event the table refuses is warned and logged before lifecycle_from, and refused from it on" {
@@ -1121,14 +1121,14 @@ home_socket() {
 @test "an append while the home's teamd is down waits its seconds and dies with the not-running words, appending nothing" {
   # The run's binary itself, never the launcher, so no service starts.
   TEAM_TEAMD=$TEAMD_FOR_TESTS append_as team-thread \
-    '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"conversation","conversation":"1563"}' 1
+    '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":"1563"}' 1
   assert_equal "$status" "1"
   assert_equal "$output" "team-thread: teamd is not running for $(resolved_home): teamd service start, or team-timers enable to install it"
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
 }
 
 @test "an append whose home's socket reaches the service of another home is refused, appending to neither" {
-  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"conversation","conversation":"1563"}'
+  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":"1563"}'
   assert_equal "$status" "0"
   local first_socket other_socket first=$TEAM_HOME
   first_socket=$(home_socket)
@@ -1137,7 +1137,7 @@ home_socket() {
   other_socket=$(TEAM_HOME=$BATS_TEST_TMPDIR/other home_socket)
   ln -s "$first_socket" "$other_socket"
   TEAM_HOME=$BATS_TEST_TMPDIR/other TEAM_TEAMD=$TEAMD_FOR_TESTS append_as team-thread \
-    '{"ts":"2026-10-22T02:01:00Z","task":"T8","event":"conversation","conversation":"1564"}' 1
+    '{"ts":"2026-10-22T02:01:00Z","task":"T8","event":"walk-message","message":"1564"}' 1
   assert_equal "$status" "1"
   assert_equal "$output" "team-thread: the teamd at $other_socket serves $(resolved_home), not $(TEAM_HOME=$BATS_TEST_TMPDIR/other resolved_home)"
   assert_equal "$(cat "$BATS_TEST_TMPDIR/other/ledger.jsonl")" ""
@@ -1146,14 +1146,14 @@ home_socket() {
 
 @test "an append whose key was appended answers already and writes nothing" {
   # Bash's appends carry no key; the API's caller sends one, here with the machine's own curl.
-  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"conversation","conversation":"1563"}'
+  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":"1563"}'
   assert_equal "$status" "0"
   local curl socket request answer
   curl=$(PATH=${PATH#"$BATS_TEST_TMPDIR/stubs:"} command -v curl)
   socket=$(home_socket)
-  request='{"writer":"team-thread","event":{"ts":"2026-10-22T02:01:00Z","task":"T8","event":"conversation","conversation":"1564"},"key":"T8-thread"}'
+  request='{"writer":"team-thread","event":{"ts":"2026-10-22T02:01:00Z","task":"T8","event":"walk-message","message":"1564"},"key":"T8-thread"}'
   answer=$("$curl" -q -sS --unix-socket "$socket" -H 'Content-Type: application/json' --data-binary "$request" http://teamd/v1/ledger/append)
-  jq -e '.already == false and .task == "T8" and .kind == "conversation"' <<<"$answer"
+  jq -e '.already == false and .task == "T8" and .kind == "walk-message"' <<<"$answer"
   answer=$("$curl" -q -sS --unix-socket "$socket" -H 'Content-Type: application/json' --data-binary "$request" http://teamd/v1/ledger/append)
   jq -e '.already == true and .task == "T8"' <<<"$answer"
   assert_equal "$(jq -r .task "$TEAM_HOME/ledger.jsonl" | paste -sd' ')" "T7 T8"
@@ -1162,7 +1162,7 @@ home_socket() {
 @test "a fenced machine's append is refused with the fence's words, appending nothing" {
   mkdir -p "$HOME/.local/state/agent-team"
   printf '%s\n' '{"since":"2026-10-22T14:00:00Z","holder":"box-2","epoch":4}' >"$HOME/.local/state/agent-team/fenced"
-  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"conversation","conversation":"1563"}'
+  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":"1563"}'
   assert_equal "$status" "1"
   # The sandbox names no machine.
   assert_equal "$output" "team-thread: this machine is fenced since 2026-10-22T14:00:00Z: teamd appends nothing until a take clears the fence"
@@ -1176,10 +1176,10 @@ sha256_of() {
 
 @test "a first append to an empty ledger is version 2, its prev the hash of nothing" {
   : >"$TEAM_HOME/ledger.jsonl"
-  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"conversation","conversation":"1563"}'
+  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":"1563"}'
   assert_equal "$status" "0"
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" \
-    "{\"ts\":\"2026-10-22T02:00:00Z\",\"task\":\"T7\",\"event\":\"conversation\",\"conversation\":{\"door\":\"discord\",\"id\":\"1563\"},\"v\":2,\"prev\":\"$(printf '' | sha256_of)\"}"
+    "{\"ts\":\"2026-10-22T02:00:00Z\",\"task\":\"T7\",\"event\":\"walk-message\",\"message\":{\"door\":\"discord\",\"id\":\"1563\"},\"v\":2,\"prev\":\"$(printf '' | sha256_of)\"}"
 }
 
 @test "an append after version 0 lines chains from the hash of every byte before it" {
@@ -1187,7 +1187,7 @@ sha256_of() {
     '{"ts":"2026-10-22T01:10:00Z","task":"T8","event":"conversation","conversation":"1563"}' >"$TEAM_HOME/ledger.jsonl"
   local before
   before=$(sha256_of <"$TEAM_HOME/ledger.jsonl")
-  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T9","event":"conversation","conversation":"1564"}'
+  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T9","event":"walk-message","message":"1564"}'
   assert_equal "$status" "0"
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r '"\(.v) \(.prev)"')" "2 $before"
   # The lines before it are left byte for byte.
@@ -1195,8 +1195,8 @@ sha256_of() {
 }
 
 @test "two appends chain: the second's prev is the hash of the first line without its newline" {
-  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"conversation","conversation":"1563"}'
-  append_as team-thread '{"ts":"2026-10-22T02:01:00Z","task":"T8","event":"conversation","conversation":"1564"}'
+  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":"1563"}'
+  append_as team-thread '{"ts":"2026-10-22T02:01:00Z","task":"T8","event":"walk-message","message":"1564"}'
   assert_equal "$status" "0"
   local first
   first=$(sed -n 1p "$TEAM_HOME/ledger.jsonl")
@@ -1208,7 +1208,7 @@ sha256_of() {
 @test "an event that already holds v or prev is refused, appending nothing" {
   local field
   for field in '"v":1' '"prev":"00"'; do
-    append_as team-thread "{\"ts\":\"2026-10-22T02:00:00Z\",\"task\":\"T7\",\"event\":\"conversation\",\"conversation\":\"1563\",$field}"
+    append_as team-thread "{\"ts\":\"2026-10-22T02:00:00Z\",\"task\":\"T7\",\"event\":\"walk-message\",\"message\":\"1563\",$field}"
     assert_equal "$status" "1"
     assert_equal "$output" "team-thread: refusing a ledger event: v and prev are written by the Rust append, not given"
   done
@@ -1219,15 +1219,15 @@ sha256_of() {
   printf '%s\n%s' '{"ts":"2026-10-22T01:00:00Z","task":"T7","event":"conversation","conversation":"1562"}' \
     '{"ts":"2026-10-22T01:10:00Z","task":"T8","ev' >"$TEAM_HOME/ledger.jsonl"
   cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before.jsonl"
-  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T9","event":"conversation","conversation":"1564"}'
+  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T9","event":"walk-message","message":"1564"}'
   assert_equal "$status" "1"
   assert_equal "$output" "team-thread: the ledger's last line is torn at byte 87: append nothing until it is mended by hand"
   cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before.jsonl"
 }
 
 @test "team-log --check names a line written by >> after a chained one" {
-  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"conversation","conversation":"1563"}'
-  echo '{"ts":"2026-10-22T02:01:00Z","task":"T8","event":"conversation","conversation":"1564"}' >>"$TEAM_HOME/ledger.jsonl"
+  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":"1563"}'
+  echo '{"ts":"2026-10-22T02:01:00Z","task":"T8","event":"walk-message","message":"1564"}' >>"$TEAM_HOME/ledger.jsonl"
   run_bin -1 --separate-stderr team-log --check
   assert_equal "$stderr" "$TEAM_HOME/ledger.jsonl:2: carries no v after the chain began at line 1, so it was written outside the Rust append
 $TEAM_HOME/ledger.jsonl: 1 of 2 lines break the ledger contract"
