@@ -5,6 +5,9 @@ use team_clock::Timestamp;
 use team_model::error::{Error, Reason};
 use team_platform::{FileIdentity, Platform, ServiceSpec, ServiceStatus};
 
+use team_model::ids::DoorKind;
+
+use crate::doors;
 use crate::watchdog;
 
 pub const NAME: &str = "agent-team-teamd";
@@ -120,6 +123,7 @@ pub enum Ensured {
     Rewritten { restarted: bool },
     Started,
     Restarted,
+    TokenRead,
     Current,
 }
 
@@ -139,6 +143,9 @@ impl Ensured {
             Ensured::Restarted => format!(
                 "{program} restarted: its process did not run the unit's binary as it is now"
             ),
+            Ensured::TokenRead => {
+                format!("{program} restarted: it had not read the door's new token")
+            }
             Ensured::Current => format!("{program} is running and current"),
         }
     }
@@ -210,6 +217,25 @@ pub fn ensure(
         return Ok(Ensured::Restarted);
     }
     Ok(Ensured::Current)
+}
+
+pub fn ensure_all(
+    platform: &dyn Platform,
+    spec: &ServiceSpec,
+    door_spec: &ServiceSpec,
+    path: UnitPath,
+) -> Result<(Ensured, Ensured), Error> {
+    let mut written = false;
+    for door in DoorKind::ALL {
+        written |= doors::write_token(platform, *door, false)?;
+    }
+    let mut teamd = ensure(platform, spec, path)?;
+    if written && teamd == Ensured::Current {
+        restart(platform)?;
+        teamd = Ensured::TokenRead;
+    }
+    let door = ensure(platform, door_spec, UnitPath::Kept)?;
+    Ok((teamd, door))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

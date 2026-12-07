@@ -202,7 +202,7 @@ enum ServiceCommand {
     },
     #[command(
         about = "Install, start or restart the services as they need, saying which",
-        after_long_help = "Reads the user units agent-team-teamd and agent-team-door-discord, their state, and the file each process runs and the teamd and door-discord binaries, by device and inode.\nWrites each door's token file when it is missing, as teamd door token does, then teamd's unit when it is missing or differs but for its PATH, which an installed unit keeps unless --path is given, then door-discord's unit when it is missing or differs, and each service's state, saying a line for teamd and then one for door-discord.\nRefuses on a machine with no service manager."
+        after_long_help = "Reads the user units agent-team-teamd and agent-team-door-discord, their state, and the file each process runs and the teamd and door-discord binaries, by device and inode.\nWrites each door's token file when it is missing or blank, as teamd door token does, then teamd's unit when it is missing or differs but for its PATH, which an installed unit keeps unless --path is given, then door-discord's unit when it is missing or differs, and each service's state, saying a line for teamd and then one for door-discord.\nRestarts a running, current teamd when it wrote a token, since teamd reads the tokens only at its start and on SIGHUP.\nRefuses on a machine with no service manager."
     )]
     Ensure {
         #[arg(
@@ -450,18 +450,14 @@ fn run_service(
                 .join("\n")
         }
         ServiceCommand::Ensure { path } => {
-            for door in DoorKind::ALL {
-                doors::write_token(platform, *door, false)?;
-            }
             let path = if path {
                 service::UnitPath::Given
             } else {
                 service::UnitPath::Kept
             };
-            let teamd = service::ensure(platform, &spec()?, path)?;
+            let (teamd, door) = service::ensure_all(platform, &spec()?, &door_spec()?, path)?;
             say(streams.stdout, &teamd.line(service::Unit::Teamd))?;
-            service::ensure(platform, &door_spec()?, service::UnitPath::Kept)?
-                .line(service::Unit::DoorDiscord)
+            door.line(service::Unit::DoorDiscord)
         }
     };
     say(streams.stdout, &line)

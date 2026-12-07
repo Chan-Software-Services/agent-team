@@ -269,7 +269,7 @@ pub fn write_token(platform: &dyn Platform, door: DoorKind, rotate: bool) -> Res
         .map_err(|error| unavailable(FileAction::CreateDirectory, &directory, &error))?;
     fs::set_permissions(&directory, Permissions::from_mode(DIRECTORY_MODE))
         .map_err(|error| unavailable(FileAction::CreateDirectory, &directory, &error))?;
-    if !rotate && path.is_file() {
+    if !rotate && fs::read_to_string(&path).is_ok_and(|kept| !kept.trim().is_empty()) {
         fs::set_permissions(&path, Permissions::from_mode(TOKEN_MODE))
             .map_err(|error| unavailable(FileAction::Replace, &path, &error))?;
         return Ok(false);
