@@ -408,6 +408,44 @@ codegraph_server() {
   assert_equal "$(jq -c .mcpServers.beta "$mcp")" '{"command":"b"}'
 }
 
+# The CodeGraph line is the CodeGraph server's duty, roles/servers/codegraph/<role>.md, which
+# team-worker appends to a session's system prompt exactly when its MCP config holds the server.
+@test "a planner, builder or reviewer with CodeGraph's server is told to reach for it before grep, after the role and its toolkits' duties; one without the server is not" {
+  open_task T7
+  local line='In a worktree with a CodeGraph index (`.codegraph/`), find and understand code with the `codegraph_explore` tool, or `codegraph explore "<names or a question>"`, before grep, find or whole-file reads; grep stays right for literal text, config and files CodeGraph does not index'
+  local role file duty
+  for role in planner builder reviewer; do
+    duty="- $line."
+    [[ $role != reviewer ]] || duty="- $line, and still read the exact lines you cite."
+    assert_equal "$role: $(cat "$REPO_ROOT/roles/servers/codegraph/$role.md")" "$role: ## The CodeGraph server
+
+$duty"
+    run -1 grep -F 'codegraph_explore' "$REPO_ROOT/roles/$role.md"
+  done
+  # No index: no server, and no duty.
+  stub_command codegraph
+  for role in planner builder reviewer; do
+    run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    run -1 grep -F 'CodeGraph' "$(prompt_file)"
+  done
+  index_worktree "$wt1"
+  for role in planner builder reviewer; do
+    run_bin -0 team-worker T7 "$role" "$wt1" --toolkit rust -- go
+    file=$(prompt_file)
+    assert_equal "$role: $(sed -n '/^# Project instructions/q; p' "$file")" "$role: $(cat "$REPO_ROOT/roles/$role.md")
+
+$(cat "$REPO_ROOT/toolkits/rust/roles/$role.md")
+
+$(cat "$REPO_ROOT/roles/servers/codegraph/$role.md")"
+  done
+  open_topic T8
+  run_bin -0 team-worker T8 topic "$wt1" -- go
+  run -1 grep -F 'CodeGraph' "$(prompt_file)"
+  ops_stub
+  run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
+  assert_equal "$(prompt_file)" "$REPO_ROOT/roles/ops.md"
+}
+
 @test "a launch whose built-in servers cannot be rendered dies naming team's last line, with no session started or logged" {
   fake_checkout
   mv "$code/bin/team" "$code/bin/team.real"

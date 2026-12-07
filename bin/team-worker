@@ -322,7 +322,9 @@
 # the role, the toolkit's roles/<role>.md where it has one, after a blank line, in the order the
 # launch logs its toolkits and once each (a toolkit with no file for the role adds nothing, and one
 # whose file cannot be read refuses the launch, exit 1, before any session starts or anything is
-# logged), then a section headed with the project, origin/<base> and its commit holding the root
+# logged), then each built-in server's duty for the role, roles/servers/<server>/<role>.md where it
+# exists, after a blank line, exactly when the launch's MCP config holds that server (so only a
+# session with CodeGraph's server is told to reach for it before grep), then a section headed with the project, origin/<base> and its commit holding the root
 # CLAUDE.md and the root AGENTS.md as that ref has them in the worktree's repository, once the
 # launch has fetched the base branch from origin (git fetch of that one ref, no tags, no credential
 # prompt, given 30 seconds), so a launch right after a merge reads what the merge left. A fetch that
@@ -1136,6 +1138,8 @@ builtin=$("$code/bin/team" render-config mcp --role "$role" --task "$task" --ses
   die "could not render the launch's built-in MCP servers: $(tail -n 1 "$render_errors")"
 jq --argjson builtin "$builtin" '.mcpServers += $builtin.mcpServers' "$mcp" >"$mcp.new" || exit 1
 mv "$mcp.new" "$mcp"
+# write_system_prompt gives each of them its duty for the role, where it has one.
+mapfile -t builtin_servers < <(jq -r '.mcpServers | keys[]' <<<"$builtin")
 
 # base_file <path>: the blob id of the regular file <path> of the base tree, or fail when it has
 # none there (no entry, a directory, a link, a submodule).
@@ -1173,7 +1177,8 @@ link_path() {
 # The system prompt of a planner, builder, reviewer or topic session, on stdout: its role's prompt,
 # then each launch toolkit's duty for the role, toolkits/<kit>/roles/<role>.md where it exists,
 # after a blank line, in the order the launch logs its toolkits and once each (one that exists but
-# cannot be read fails it), then, when its project's base has either, the root CLAUDE.md and
+# cannot be read fails it), then each built-in server's duty for the role in the same way,
+# roles/servers/<server>/<role>.md for each server team render-config mcp gave the launch, then, when its project's base has either, the root CLAUDE.md and
 # AGENTS.md as origin/<base> holds them, under a heading naming the project, the ref and its commit,
 # the second left out when it is the same file. A root file that is a symbolic link is given the
 # text of the file it names in the base tree, so a link to the other file is the same file, given
@@ -1188,6 +1193,13 @@ write_system_prompt() {
     [[ $seen != *" $kit "* ]] || continue
     seen+="$kit "
     duty=$code/toolkits/$kit/roles/$role.md
+    [[ -e $duty || -L $duty ]] || continue
+    printf '\n'
+    cat -- "$duty" || return
+  done
+  local server
+  for server in "${builtin_servers[@]}"; do
+    duty=$code/roles/servers/$server/$role.md
     [[ -e $duty || -L $duty ]] || continue
     printf '\n'
     cat -- "$duty" || return
@@ -1244,7 +1256,7 @@ write_system_prompt() {
 # An ops session gets no shell, no web and no other outbound tool, and its role's prompt as it is.
 # Every other role loads user settings only, so nothing of the worktree's .claude/ and none of its
 # instruction files reach it, and its system prompt is generated: the role's prompt, then its
-# toolkits' duties for the role, then its project's instructions from the base branch.
+# toolkits' and its built-in servers' duties for the role, then its project's instructions from the base branch.
 restricted=() sources=() system_prompt=$code/roles/$role.md
 if [[ $role == ops ]]; then
   restricted=(--restricted --tools "Read,Glob,Grep,Edit,Write,ToolSearch,SendMessage,ListAgents,Skill")

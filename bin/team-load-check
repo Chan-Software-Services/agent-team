@@ -167,7 +167,8 @@
 # start sessions.
 #
 # --codegraph, in the planner and context forms only, launches in a worktree CodeGraph has indexed,
-# as a task's planner, builder or reviewer is, so team-worker gives them CodeGraph's MCP server.
+# as a task's planner, builder or reviewer is, so team-worker gives them CodeGraph's MCP server,
+# and its duty (roles/servers/codegraph/) in their system prompts, which the context form counts.
 # Before the launch it makes .codegraph/ in the worktree when missing and runs codegraph init
 # <worktree> with telemetry off (CODEGRAPH_TELEMETRY=0 DO_NOT_TRACK=1), no --yes, so that it
 # installs no git hook, stdin from /dev/null and at most 120 s (TEAM_LOAD_CHECK_INDEX_SECONDS,
