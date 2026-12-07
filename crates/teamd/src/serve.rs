@@ -37,6 +37,7 @@ use teamd::reports;
 use teamd::schedule::{Notices, Scheduler};
 use teamd::stream;
 use teamd::watchdog::{self, Watchdog};
+use teamd::words::{Recheck, Rechecks};
 use vcs_github::gh::GitHub;
 
 use crate::{Streams, json_line, own_uid, say, session, vcs};
@@ -151,6 +152,7 @@ async fn listen(
         serving.code.clone(),
     );
     let github = Arc::clone(&platform);
+    let (rechecks, wanted) = Rechecks::channel();
     let shared = Arc::new(Shared {
         platform,
         identity,
@@ -167,6 +169,7 @@ async fn listen(
         harness: Arc::new(session::boxed_adapter),
         doors,
         keep_alive: stream::KEEP_ALIVE,
+        rechecks,
     });
     let (stop, stopping) = watch::channel(false);
     let notifying = tokio::spawn(reports::send_notices(
@@ -181,6 +184,12 @@ async fn listen(
             stopping.clone(),
         ))
     });
+    let rechecking = tokio::spawn(teamd::words::rechecking(
+        Arc::clone(&shared),
+        wanted,
+        stopping.clone(),
+    ));
+    shared.rechecks.want(Recheck::All);
     let mut connections = JoinSet::new();
     tracing::info!("serving {} on {}", home.display(), socket.display());
     watchdog.ready();
@@ -214,6 +223,7 @@ async fn listen(
                     log_schedule(ticked.lines);
                     if ticked.beat {
                         watchdog.alive();
+                        shared.rechecks.want(Recheck::Deferred);
                     }
                 }
                 scheduled.send_replace(schedule_status(scheduler.as_ref()));
@@ -232,6 +242,9 @@ async fn listen(
     drop(listener);
     remove_socket(&socket);
     stop.send_replace(true);
+    if let Err(error) = rechecking.await {
+        tracing::warn!("the re-check of Daniel's words ended badly: {error}");
+    }
     if let Err(error) = notifying.await {
         tracing::warn!("the notices to the coordinator ended badly: {error}");
     }

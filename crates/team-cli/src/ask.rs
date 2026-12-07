@@ -149,7 +149,7 @@ pub fn answer(
     Ok(answer.text.iter().map(|line| format!("{line}\n")).collect())
 }
 
-fn after(command: &str, push: Option<&PushDue>, stderr: &mut dyn Write) {
+pub(crate) fn after(command: &str, push: Option<&PushDue>, stderr: &mut dyn Write) {
     let lib = lib();
     if let Some(push) = push {
         let mut arguments = push.tasks.clone();

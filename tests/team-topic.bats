@@ -40,29 +40,24 @@ slots = ["slots/proj/1", "slots/proj/2"]
 TOML
   # The content scanner's values files for this registry, so a thread's name gets past the scan.
   scan_values_empty
-  export TEAM_ASSISTANT_CHANNEL=$ASSISTANT TEAM_INTERVIEW_CHANNEL=$TOPICS DISCORD_DIR=$BATS_TEST_TMPDIR/discord
+  export TEAM_ASSISTANT_CHANNEL=$ASSISTANT TEAM_INTERVIEW_CHANNEL=$TOPICS
   export TEAM_TOPIC_CHANNEL=$TOPICS
-  mkdir -p "$DISCORD_DIR"
-  # The topic's thread opens through the door on the stub Discord, as 1563000000000000001.
+  # The topic's thread opens through the door on the stub Discord, as 1563000000000000001, and
+  # Daniel's word is read through the door from there.
   discord_stub 1563000000000000001
-  echo '{"dmPolicy": "allowlist", "allowFrom": ["757"], "groups": {}, "pending": {}}' \
-    >"$HOME/.claude/channels/discord/access.json"
-  # The fake Discord of the scripts' own reads: GET channels/<c>/messages/<m> answers
-  # $DISCORD_DIR/<c>-<m>.json, GET channels/<c> answers $DISCORD_DIR/channel-<c>.json; anything else
-  # fails as curl -f does on a 404.
+  # The scripts' own reads of a channel with the bot token (assistant_place): GET channels/<c>
+  # answers the stub Discord's $DISCORD_STUB_DIR/channel-<c>.json, the file the door reads too;
+  # anything else fails as curl -f does on a 404.
   stub_script curl <<'STUB'
 url=${*: -1}
-if [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)/messages/([0-9]+)$ &&
-  -f $DISCORD_DIR/${BASH_REMATCH[1]}-${BASH_REMATCH[2]}.json ]]; then
-  cat "$DISCORD_DIR/${BASH_REMATCH[1]}-${BASH_REMATCH[2]}.json"
-elif [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)$ && -f $DISCORD_DIR/channel-${BASH_REMATCH[1]}.json ]]; then
-  cat "$DISCORD_DIR/channel-${BASH_REMATCH[1]}.json"
+if [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)$ && -f $DISCORD_STUB_DIR/channel-${BASH_REMATCH[1]}.json ]]; then
+  cat "$DISCORD_STUB_DIR/channel-${BASH_REMATCH[1]}.json"
 else
   echo "curl: (22) The requested URL returned error: 404" >&2
   exit 22
 fi
 STUB
-  jq -n --arg id "$ASKED_IN" --arg p "$ASSISTANT" '{id: $id, type: 11, parent_id: $p}' >"$DISCORD_DIR/channel-$ASKED_IN.json"
+  jq -n --arg id "$ASKED_IN" --arg p "$ASSISTANT" '{id: $id, type: 11, parent_id: $p}' >"$DISCORD_STUB_DIR/channel-$ASKED_IN.json"
   # claude: the session list is $STUB_FIXTURES/agents.json (none at first), a launch adds its
   # session to it, idle, makes its job tmp, and prints its id.
   echo '[]' >"$STUB_FIXTURES/agents.json"
@@ -87,13 +82,13 @@ STUB
 # that time as Discord's ids do: word <channel>
 word() {
   local n ms id
-  n=$(($(cat "$DISCORD_DIR/count" 2>/dev/null || echo 0) + 1))
-  echo "$n" >"$DISCORD_DIR/count"
+  n=$(($(cat "$DISCORD_STUB_DIR/count" 2>/dev/null || echo 0) + 1))
+  echo "$n" >"$DISCORD_STUB_DIR/count"
   ms=$(($(date +%s%3N) - 60000))
   id=$((((ms - 1420070400000) << 22) | n))
   jq -n --arg c "$1" --arg id "$id" \
     '{id: $id, channel_id: $c, content: "Yes, open a topic on the checklist.", author: {id: "757", username: "daniel"}, edited_timestamp: null}' \
-    >"$DISCORD_DIR/$1-$id.json"
+    >"$DISCORD_STUB_DIR/message-$1-$id.json"
   echo "$id"
 }
 
@@ -251,16 +246,16 @@ Daniel wants to design the release checklist: what it checks, when it runs, wher
   assert_equal "$(stub_calls curl)" ""
 
   # Daniel's word is team-open's to hold, its refusal passed on with nothing opened.
-  jq '.author.id = "999"' "$DISCORD_DIR/$ASKED_IN-$daniel.json" >"$DISCORD_DIR/other.json"
-  mv "$DISCORD_DIR/other.json" "$DISCORD_DIR/$ASKED_IN-$daniel.json"
+  jq '.author.id = "999"' "$DISCORD_STUB_DIR/message-$ASKED_IN-$daniel.json" >"$DISCORD_STUB_DIR/other.json"
+  mv "$DISCORD_STUB_DIR/other.json" "$DISCORD_STUB_DIR/message-$ASKED_IN-$daniel.json"
   AGENT_TEAM_ROLE=assistant run_bin -1 --separate-stderr team-topic open --daniel "$daniel" --channel "$ASKED_IN" \
     --about "$BATS_TEST_TMPDIR/full.md" --project proj ingest "The ingest"
-  assert_contains "$stderr" "team-open: Discord message $daniel in channel $ASKED_IN cannot open a topic: Discord message $daniel is by daniel (999), who is not in allowFrom"
+  assert_contains "$stderr" "team-open: Discord message $daniel in channel $ASKED_IN cannot open a topic: message $daniel is not Daniel's: its author is daniel (999)"
   assert_equal "$(taken_state)" "$before"
   # With a number of Daniel's, a refusal that took nothing names no half-open task to finish.
   AGENT_TEAM_ROLE=assistant run_bin -1 --separate-stderr team-topic open --task T9 --daniel "$daniel" --channel "$ASKED_IN" \
     --about "$about" --project proj ingest "The ingest"
-  assert_contains "$stderr" "who is not in allowFrom"
+  assert_contains "$stderr" "is not Daniel's: its author is daniel (999)"
   [[ $stderr != *"half open"* ]]
   assert_equal "$(taken_state)" "$before"
 }

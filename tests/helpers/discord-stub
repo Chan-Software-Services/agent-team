@@ -28,9 +28,10 @@
 # authorized is whether its Authorization was "Bot " and DISCORD_STUB_TOKEN; body is a JSON body, or
 # multipart's payload_json, and files multipart's file names. The ids it gives count up from
 # --first-id (1561000000000001001 by default), each message's attachments taking one each after
-# it. It writes the port to <dir>/port once it listens, and exits once no call came for
-# --idle-exit seconds (30 by default) or <dir> is gone.
-# Usage: tests/helpers/discord-stub <dir> [--idle-exit <seconds>] [--first-id <id>]
+# it. It writes the port to <dir>/port once it listens, and exits once <dir> is gone, and once
+# process <pid> is when --while <pid> is given (the test's own, which a test may wait on for longer
+# than any idle time), else once no call came for --idle-exit seconds (30 by default).
+# Usage: tests/helpers/discord-stub <dir> [--idle-exit <seconds> | --while <pid>] [--first-id <id>]
 import json
 import os
 import sys
@@ -40,7 +41,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 DEFAULT_BOT = "1561000000000000002"
 FIRST_ID = 1561000000000001001
-USAGE = "usage: tests/helpers/discord-stub <dir> [--idle-exit <seconds>] [--first-id <id>]"
+USAGE = "usage: tests/helpers/discord-stub <dir> [--idle-exit <seconds> | --while <pid>] [--first-id <id>]"
 
 
 def main():
@@ -49,11 +50,14 @@ def main():
         sys.exit(USAGE)
     directory = args[0]
     idle = 30.0
+    owner = None
     first = FIRST_ID
     rest = args[1:]
     while rest:
         if rest[0] == "--idle-exit" and len(rest) >= 2:
             idle = float(rest[1])
+        elif rest[0] == "--while" and len(rest) >= 2 and rest[1].isdigit():
+            owner = int(rest[1])
         elif rest[0] == "--first-id" and len(rest) >= 2 and rest[1].isdigit():
             first = int(rest[1])
         else:
@@ -118,9 +122,21 @@ def main():
     with open(port_file + ".new", "w", encoding="utf-8") as written:
         written.write(f"{server.server_address[1]}\n")
     os.replace(port_file + ".new", port_file)
-    while os.path.isdir(directory) and time.monotonic() - state["last"] < idle:
+    while os.path.isdir(directory) and (
+        alive(owner) if owner is not None else time.monotonic() - state["last"] < idle
+    ):
         server.handle_request()
     server.server_close()
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
 
 
 def read_body(content_type, raw):

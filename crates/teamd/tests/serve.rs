@@ -17,13 +17,13 @@ use team_api::client::{Client, Events};
 use team_api::wire::{
     Activity, AnswerAskAnswer, AnswerAskRequest, AppendRequest, AskAnswer, AskRequest,
     ConversationArchiveRequest, ConversationKind, ConversationOpenRequest, Fenced, LeaseAnchor,
-    NamedSession, PostRequest, PostTo, ReplayStatus, StreamFrame, Unextended, canonical_home,
-    socket_path,
+    LogWordRequest, NamedSession, PostRequest, PostTo, ReadWordAnswer, ReadWordRequest,
+    ReplayStatus, StreamFrame, Unextended, WordMessage, canonical_home, socket_path,
 };
 use team_model::chain;
 use team_model::error::{Class, Error};
 use team_model::ids::TaskId;
-use team_model::lease::{Anchor, Lease, PROBE, Probe, State};
+use team_model::lease::{Anchor, Lease, PROBE, Probe, RECORD, State};
 use team_model::report::Report;
 use team_model::upcast::CURRENT_VERSION;
 
@@ -889,35 +889,6 @@ fn a_route_teamd_lacks_and_an_unreadable_request_are_refused_with_an_error_envel
             .starts_with("the teamd API could not read the request: missing field `writer`"),
         "{body}"
     );
-    assert_eq!(home.text(), "");
-    assert_eq!(said(&terminate(&mut service)).0, Some(0));
-}
-
-#[test]
-fn each_route_of_phase_two_after_asking_answers_that_it_is_not_built_yet() {
-    let home = Home::new();
-    let mut service = home.serve(SAFETY_IDLE);
-    home.connect(&mut service);
-    for (method, path, verb) in [
-        ("POST", "/v1/words/read", "read_word"),
-        ("POST", "/v1/words/log", "log_word"),
-    ] {
-        let (status, body) = home.raw(&format!(
-            "{method} {path} HTTP/1.1\r\nHost: teamd\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
-        ));
-        assert_eq!(
-            (status, body),
-            (
-                500,
-                json!({"error": {
-                    "class": "bug",
-                    "reason": "not_built_yet",
-                    "message": format!("teamd's {verb} is not built yet")
-                }})
-            ),
-            "{method} {path}"
-        );
-    }
     assert_eq!(home.text(), "");
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
@@ -2714,5 +2685,395 @@ fn a_forged_edited_early_or_misplaced_answer_is_refused_in_the_verifiers_words_l
         assert_eq!((error.class, error.to_string()), (Class::Refused, words));
     }
     assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+const PR: &str = r#"{"ts":"2026-12-07T10:02:00Z","task":"T1","event":"pr","url":"https://github.com/owner/proj/pull/7","head":"abcdef1234567"}"#;
+const MERGE_WORD: &str = "1579438571520000000";
+const PLAN_WORD: &str = "1579438319861760000";
+const DELETED_WORD: &str = "1579438571520000001";
+
+fn read_word_in_thread(
+    home: &Home,
+    request: ReadWordRequest,
+) -> thread::JoinHandle<Result<ReadWordAnswer, Error>> {
+    let runtime = home.agent_runtime();
+    let records = home.records();
+    thread::spawn(move || Client::connect(&runtime, &records)?.read_word(&request))
+}
+
+fn merge_word_request() -> ReadWordRequest {
+    ReadWordRequest {
+        message: MERGE_WORD.to_owned(),
+        kind: "merge".to_owned(),
+        task: Some("T1".to_owned()),
+        places: Vec::new(),
+        since: None,
+    }
+}
+
+#[test]
+fn team_word_read_reads_daniels_message_through_the_door_in_the_kinds_places_and_answers_its_place()
+{
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let caller = read_word_in_thread(&home, merge_word_request());
+    let read = door_job(&door, &mut jobs);
+    assert_eq!(read.kind, team_api::wire::DoorJobKind::ReadSource);
+    assert_eq!(
+        Value::Object(read.fields.clone()),
+        json!({
+            "message": {"door": "discord", "id": MERGE_WORD},
+            "places": [{"door": "discord", "id": "500"}, "coordinator"],
+        })
+    );
+    door.door_result(
+        &read.id,
+        &door_answer(&found(true, false, "2026-12-07T10:05:00Z", "500")),
+    )
+    .expect("the read's result is taken");
+    assert_eq!(
+        caller.join().expect("the caller ends").expect("the word"),
+        ReadWordAnswer {
+            place: "the task's thread 500".to_owned(),
+            channel: "500".to_owned(),
+            who: "daniel (111)".to_owned(),
+            message: WordMessage {
+                id: MERGE_WORD.to_owned(),
+                content: "The new one.".to_owned(),
+                created: "2026-12-07T10:05:00Z".to_owned(),
+            },
+        }
+    );
+
+    for (answer, since, words) in [
+        (
+            found(true, true, "2026-12-07T10:05:00Z", "500"),
+            None,
+            format!(
+                "message {MERGE_WORD} was edited, so it is not the text Daniel sent; ask for the word again in a new message"
+            ),
+        ),
+        (
+            found(false, false, "2026-12-07T10:05:00Z", "500"),
+            None,
+            format!("message {MERGE_WORD} is not Daniel's: its author is bot (7)"),
+        ),
+        (
+            found(true, false, "2026-12-07T10:03:00Z", "500"),
+            Some("2026-12-07T10:04:00Z"),
+            format!("message {MERGE_WORD} was sent before 2026-12-07T10:04:00Z"),
+        ),
+    ] {
+        let caller = read_word_in_thread(
+            &home,
+            ReadWordRequest {
+                since: since.map(str::to_owned),
+                ..merge_word_request()
+            },
+        );
+        let read = door_job(&door, &mut jobs);
+        door.door_result(&read.id, &door_answer(&answer))
+            .expect("the read's result is taken");
+        let refusal = caller
+            .join()
+            .expect("the caller ends")
+            .expect_err("a refusal");
+        assert_eq!(refusal.class, Class::Refused, "{refusal}");
+        assert!(
+            refusal.to_string().starts_with(&words),
+            "{refusal} / {words}"
+        );
+    }
+
+    let early = Client::connect(&home.agent_runtime(), &home.records())
+        .expect("a client")
+        .read_word(&ReadWordRequest {
+            since: Some("2026-12-07T11:00:00Z".to_owned()),
+            ..merge_word_request()
+        })
+        .expect_err("a message its id says was sent before the bound");
+    assert_eq!(early.class, Class::Refused, "{early}");
+    assert_eq!(
+        early.to_string(),
+        format!("message {MERGE_WORD} was sent before 2026-12-07T11:00:00Z")
+    );
+
+    let unknown = Client::connect(&home.agent_runtime(), &home.records())
+        .expect("a client")
+        .read_word(&ReadWordRequest {
+            kind: "anything".to_owned(),
+            ..merge_word_request()
+        })
+        .expect_err("an unknown kind");
+    assert_eq!(unknown.class, Class::Refused, "{unknown}");
+    assert!(unknown.to_string().contains("merge"), "{unknown}");
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn team_word_log_appends_the_word_once_verified_and_logs_nothing_on_a_refusal() {
+    let (home, token) = asking_home();
+    home.append_outside(PR);
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let line = json!({
+        "ts": "2026-12-07T10:06:00Z", "task": "T1", "event": "merge-approved",
+        "url": "https://github.com/owner/proj/pull/7", "message": MERGE_WORD, "head": "abcdef1234567",
+    });
+    let log = |line: Value| {
+        let runtime = home.agent_runtime();
+        let records = home.records();
+        thread::spawn(move || {
+            Client::connect(&runtime, &records)?.log_word(&LogWordRequest { line })
+        })
+    };
+
+    let before = home.text();
+    let caller = log(line.clone());
+    let read = door_job(&door, &mut jobs);
+    door.door_result(
+        &read.id,
+        &door_answer(&found(true, false, "2026-12-07T10:01:00Z", "500")),
+    )
+    .expect("the read's result is taken");
+    let early = caller
+        .join()
+        .expect("the caller ends")
+        .expect_err("a word sent before the head");
+    assert!(
+        early.to_string().starts_with(&format!(
+            "message {MERGE_WORD} was sent before the pr event that first logged head abcdef1234567 at 2026-12-07T10:02:00Z"
+        )),
+        "{early}"
+    );
+    assert_eq!(home.text(), before);
+
+    let caller = log(line);
+    let read = door_job(&door, &mut jobs);
+    door.door_result(
+        &read.id,
+        &door_answer(&found(true, false, "2026-12-07T10:05:00Z", "500")),
+    )
+    .expect("the read's result is taken");
+    let answer = caller.join().expect("the caller ends").expect("the word");
+    assert_eq!(answer.word, format!("merge-approved/T1/{MERGE_WORD}"));
+    let mut logged = ledger_lines(&home).pop().expect("the word's line");
+    let object = logged.as_object_mut().expect("an object");
+    for stamp in ["v", "prev", "key"] {
+        object.remove(stamp);
+    }
+    assert_eq!(
+        logged,
+        json!({
+            "ts": "2026-12-07T10:06:00Z", "task": "T1", "event": "merge-approved",
+            "url": "https://github.com/owner/proj/pull/7", "head": "abcdef1234567",
+            "message": {"door": "discord", "id": MERGE_WORD},
+        })
+    );
+
+    let coordinators = Client::connect(&home.agent_runtime(), &home.records())
+        .expect("a client")
+        .log_word(&LogWordRequest {
+            line: json!({"ts": "2026-12-07T10:07:00Z", "task": "T1", "event": "plan-approved", "by": "coordinator", "message": PLAN_WORD}),
+        })
+        .expect_err("the coordinator's approval");
+    assert_eq!(coordinators.class, Class::Refused, "{coordinators}");
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+fn hold_here(home: &Home) {
+    home.name_machine("box-1");
+    fs::create_dir_all(home.state()).expect("the state directory");
+    let lease = Lease {
+        holder: Some("box-1".to_owned()),
+        epoch: 3,
+        state: State::Held,
+        ..Lease::released()
+    };
+    fs::write(
+        home.state().join(RECORD),
+        json!({
+            "commit": "c1", "holder": "box-1", "epoch": 3, "state": "held",
+            "taken_at": "2026-12-07T09:00:00Z", "written_at": "2026-12-07T09:00:00Z",
+        })
+        .to_string(),
+    )
+    .expect("the lease record");
+    fs::write(
+        home.state().join(PROBE),
+        serde_json::to_vec(&Probe {
+            checked_at: "2026-12-07T09:30:00Z".to_owned(),
+            reachable: true,
+            tip: Some("c1".to_owned()),
+            lease: Some(lease),
+        })
+        .expect("the probe's bytes"),
+    )
+    .expect("the probe");
+}
+
+fn word_lines(home: &Home) -> Vec<Value> {
+    ledger_lines(home)
+        .into_iter()
+        .filter(|line| {
+            line["event"]
+                .as_str()
+                .is_some_and(|event| event.starts_with("word-"))
+        })
+        .map(|mut line| {
+            let object = line.as_object_mut().expect("an object");
+            for stamp in ["ts", "v", "prev", "key"] {
+                object.remove(stamp);
+            }
+            line
+        })
+        .collect()
+}
+
+fn serve_holding(home: &Home) -> Child {
+    let bin = home.stub_claude(&json!([]));
+    let mut command = home.command(&[
+        "serve",
+        "--idle-exit",
+        SAFETY_IDLE,
+        "--no-heartbeat",
+        "--no-lease-watch",
+    ]);
+    command.stdin(Stdio::null()).env(
+        "PATH",
+        format!(
+            "{}:{}",
+            bin.display(),
+            std::env::var("PATH").expect("the tests' PATH")
+        ),
+    );
+    command.spawn().expect("teamd serve starts")
+}
+
+fn reread(door: &Client, jobs: &mut Events, message: &str, answer: &Value) {
+    let read = door_job(door, jobs);
+    assert_eq!(read.kind, team_api::wire::DoorJobKind::ReadSource);
+    assert_eq!(
+        read.fields["message"],
+        json!({"door": "discord", "id": message})
+    );
+    door.door_result(&read.id, &door_answer(answer))
+        .expect("the read's result is taken");
+}
+
+fn wait_for_word_lines(home: &Home, count: usize) -> Vec<Value> {
+    let start = Instant::now();
+    loop {
+        let lines = word_lines(home);
+        if lines.len() >= count || start.elapsed() > Duration::from_secs(30) {
+            return lines;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn the_holders_start_reads_each_word_in_force_again_voiding_an_edited_or_deleted_one_and_deferring_an_unread_one_until_it_reads_unchanged()
+ {
+    let (home, token) = asking_home();
+    home.append_outside(PR);
+    home.append_outside(&format!(
+        r#"{{"ts":"2026-12-07T10:03:00Z","task":"T1","event":"merge-approved","url":"https://github.com/owner/proj/pull/7","head":"abcdef1234567","message":{{"door":"discord","id":"{MERGE_WORD}"}}}}"#
+    ));
+    home.append_outside(&format!(
+        r#"{{"ts":"2026-12-07T10:03:30Z","task":"T1","event":"merge-approved","url":"https://github.com/owner/proj/pull/8","head":"abcdef7654321","message":{{"door":"discord","id":"{DELETED_WORD}"}}}}"#
+    ));
+    home.append_outside(&format!(
+        r#"{{"ts":"2026-12-07T10:04:00Z","task":"T1","event":"plan-approved","by":"Daniel","ask":"plan","plan":{{"plan.md":"0"}},"message":{{"door":"discord","id":"{PLAN_WORD}"}}}}"#
+    ));
+    hold_here(&home);
+    let mut service = serve_holding(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    reread(
+        &door,
+        &mut jobs,
+        MERGE_WORD,
+        &found(true, true, "2026-12-07T10:05:00Z", "500"),
+    );
+    reread(
+        &door,
+        &mut jobs,
+        DELETED_WORD,
+        &json!({"read": "not-found"}),
+    );
+    reread(
+        &door,
+        &mut jobs,
+        PLAN_WORD,
+        &json!({"read": "unreachable", "reason": "Discord answered 503"}),
+    );
+    let merge = format!("merge-approved/T1/{MERGE_WORD}");
+    let deleted = format!("merge-approved/T1/{DELETED_WORD}");
+    let plan = format!("plan-approved/T1/{PLAN_WORD}");
+    assert_eq!(
+        wait_for_word_lines(&home, 3),
+        [
+            json!({"task": "T1", "event": "word-voided", "word": merge, "reason": "edited"}),
+            json!({"task": "T1", "event": "word-voided", "word": deleted, "reason": "deleted"}),
+            json!({"task": "T1", "event": "word-deferred", "word": plan, "reason": "Discord answered 503"}),
+        ]
+    );
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+
+    let mut service = serve_holding(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    reread(
+        &door,
+        &mut jobs,
+        PLAN_WORD,
+        &found(true, false, "2026-12-07T10:05:00Z", "500"),
+    );
+    assert_eq!(
+        wait_for_word_lines(&home, 4)[3..],
+        [json!({"task": "T1", "event": "word-confirmed", "word": plan})]
+    );
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_machine_that_holds_no_lease_reads_no_word_again_at_its_start() {
+    let (home, token) = asking_home();
+    home.append_outside(PR);
+    home.append_outside(&format!(
+        r#"{{"ts":"2026-12-07T10:03:00Z","task":"T1","event":"merge-approved","url":"https://github.com/owner/proj/pull/7","head":"abcdef1234567","message":{{"door":"discord","id":"{MERGE_WORD}"}}}}"#
+    ));
+    let mut service = serve_holding(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let caller = read_word_in_thread(&home, merge_word_request());
+    let read = door_job(&door, &mut jobs);
+    assert_eq!(
+        read.fields["places"],
+        json!([{"door": "discord", "id": "500"}, "coordinator"]),
+        "the first job is the read asked for, not a re-check"
+    );
+    door.door_result(
+        &read.id,
+        &door_answer(&found(true, false, "2026-12-07T10:05:00Z", "500")),
+    )
+    .expect("the read's result is taken");
+    caller.join().expect("the caller ends").expect("the word");
+    assert_eq!(word_lines(&home), Vec::<Value>::new());
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }

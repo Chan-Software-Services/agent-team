@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2154 # head, approved and discord are helpers/merge.bash's
+# shellcheck disable=SC2154 # head and approved are helpers/merge.bash's
 # The one table of merge_authority's readers: each case is one ledger and registry of T14's PR #5
 # of proj (helpers/merge.bash: green on GitHub, its plan's files real), whose reviewer's pass
 # team-next takes, and then team-sweep, team-state --json and team-merge read it, with GitHub and
@@ -38,11 +38,10 @@ passes() {
       findings: {blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0}}}')"
 }
 
-# Daniel's message <message> in channel <channel> (the task's thread by default), from user 757:
-# discord_has <message> [<channel>]
+# Daniel's message <message> on the stub Discord, in channel <channel> (the task's thread by default),
+# from user 757: discord_has <message> [<channel>]
 discord_has() {
-  jq -n --arg id "$1" --arg channel "${2:-1563}" '{id: $id, channel_id: $channel, content: "yes", author: {id: "757", username: "daniel"}}' \
-    >"$discord/${2:-1563}-$1.json"
+  daniel_said "$1" "${2:-1563}"
 }
 
 # said <kind> <task> <scope> <message> [<channel>]: a merge-default-withdrawn or

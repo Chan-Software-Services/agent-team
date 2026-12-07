@@ -124,6 +124,7 @@ surfaced() {
   run_bin -0 team ask T7 merge --file "$BATS_TEST_TMPDIR/merge.md"
   # A reply of Daniel's sent after the pr event: a message id of a minute from now.
   local reply=$(((($(date -u +%s) + 60 - 1420070400) * 1000) << 22))
+  daniel_said "$reply"
   TEAM_HOME=$TEAM_HOME run -0 "$REPO_ROOT/bin/team-log" T7 merge-approved "url=$url" "message=$reply" head=abc1234def
   run_bin -0 team-inbox
   assert_equal "$(jq -r '.items[].key | split(" ")[:3] | join(" ")' "$TEAM_HOME/waiting.json")" "ask T7 startup"

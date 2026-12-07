@@ -34,6 +34,8 @@ EOF
   fake_process 4242 1 - claude --bg
   # A reading of the machine with room for every launch, so team-capacity admit takes none.
   capacity_room $((16 * 1073741824))
+  # The stub Discord an ops launch reads Daniel's request from, through team word read's door.
+  discord_stub
 }
 
 # The claude calls that started a session, one JSON array each.
@@ -121,12 +123,14 @@ generated() {
 }
 
 # ops_refused <message> <argument>...: the launcher run with those arguments exits 1 with
-# <message> and nothing else on stderr, starts no session, reads no session list and logs nothing.
+# <message> and nothing else on stderr, starts no session, reads no session list but teamd's and logs nothing.
 ops_refused() {
   run_bin team-worker "${@:2}"
   assert_equal "$status" 1
   assert_equal "$output" "team-worker: $1"
-  assert_equal "$(stub_calls claude)" ""
+  # teamd lists the sessions (claude agents --json) to tell who reads Daniel's request through team
+  # word read; no other claude call is made.
+  assert_equal "$(stub_calls claude | jq -c 'select(. != ["agents", "--json"])')" ""
   assert_equal "$(launches)" ""
 }
 
@@ -2218,7 +2222,7 @@ UNLISTED="a new toolkit for a project takes Daniel's yes, then its name in that 
   # One toolkit listed and one not: the launch is refused, before Discord is read.
   ops_refused "toolkit 'vercel-read' is not one of conventioner's toolkits in projects.toml (prod-read, prod-write): $UNLISTED" \
     T8 ops "$conv_wt" --toolkit prod-read --toolkit vercel-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(message_reads)" ""
   # The project is the one the ledger's open worktree names, whichever checkout the worktree is of.
   thread T9
   opened T9 agent-team feat/T9-conv "$conv_wt2"
@@ -2915,8 +2919,8 @@ assert_prod_write_gated() {
     "--settings", "\($t)/settings.ops.json",
     "--append-system-prompt-file", "\($code)/roles/ops.md",
     "--permission-mode", "auto", "--name", "T7-ops", "Answer the request"]')"
-  # The message is read back from #coordinator, the one place its link names.
-  assert_equal "$(stub_calls curl | jq -r '.[-1]')" "https://discord.com/api/v10/channels/$OPS_COORDINATOR/messages/${request##*/}"
+  # The message is read back from #coordinator, the one place its link names, through the door.
+  assert_equal "$(message_reads)" "$OPS_COORDINATOR ${request##*/}"
   assert_equal "$(launches)" "$(jq -cn --arg wt "$wt1" --arg r "$request" '{task: "T7", event: "launch",
     role: "ops", session: "5b3c0d2f", worktree: $wt, toolkits: ["prod-read"], project: "proj",
     branch: "feat/T7-one", machine: "home-pc", category: "ops", model: "default", model_from: "default", effort: "default", effort_from: "default", request: $r,
@@ -2930,7 +2934,7 @@ assert_prod_write_gated() {
   local request
   request=$(ops_request 1563)
   run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
-  assert_equal "$(stub_calls curl | jq -r '.[-1]')" "https://discord.com/api/v10/channels/1563/messages/${request##*/}"
+  assert_equal "$(message_reads)" "1563 ${request##*/}"
   assert_equal "$(launches | jq -c '[.request, .message.id]')" "$(jq -cn --arg r "$request" '[$r, ($r | split("/") | last)]')"
   request=$(ops_request --ago 3540 1563)
   run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
@@ -2949,7 +2953,7 @@ assert_prod_write_gated() {
     assert_equal "$output" "team-worker: --request must link Daniel's Discord message, https://discord.com/channels/<guild>/<channel>/<message>, got '$bad'"
   done
   assert_equal "$(stub_calls claude)" ""
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(message_reads)" ""
   assert_equal "$(launches)" ""
 }
 
@@ -2964,23 +2968,25 @@ assert_prod_write_gated() {
   request=$(ops_request 1563)
   ops_refused "the request links a message in channel 1563, which is neither #coordinator ($OPS_COORDINATOR) nor T7's thread (1564): an ops launch needs Daniel's message in one of them" T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
   ops_refused "the request links a message in channel 1563, not #coordinator ($OPS_COORDINATOR): T0, the load check, has no thread, so its ops launch needs Daniel's message there" T0 ops "$wt1" --toolkit prod-read --request "$request" -- go
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(message_reads)" ""
 }
 
-@test "an ops request Discord cannot show, or by an author not in allowFrom, is refused with its reason" {
+@test "an ops request Discord cannot show, not Daniel's or edited is refused with the verifier's reason" {
   open_task T7
   ops_stub
   local request id
   request=$(ops_request "$OPS_COORDINATOR")
   id=${request##*/}
-  rm "$BATS_TEST_TMPDIR/ops-request/$OPS_COORDINATOR-$id.json"
-  ops_refused "Discord message $id cannot be fetched from #coordinator $OPS_COORDINATOR: curl: (22) The requested URL returned error: 404" T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
+  rm "$DISCORD_STUB_DIR/message-$OPS_COORDINATOR-$id.json"
+  ops_refused "message $id is not in #coordinator or the task's latest conversation" T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
   request=$(ops_request --author 999 1563)
   id=${request##*/}
-  ops_refused "Discord message $id is by daniel (999), who is not in allowFrom of ~/.claude/channels/discord/access.json" T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
-  echo '{"allowFrom": "757"}' >"$HOME/.claude/channels/discord/access.json"
+  ops_refused "message $id is not Daniel's: its author is daniel (999)" T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
   request=$(ops_request 1563)
-  ops_refused "cannot read allowFrom from ~/.claude/channels/discord/access.json, so the ops request cannot be checked" T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
+  id=${request##*/}
+  jq '.edited_timestamp = "2026-11-01T10:05:00.000000+00:00"' "$DISCORD_STUB_DIR/message-1563-$id.json" >"$DISCORD_STUB_DIR/m"
+  mv "$DISCORD_STUB_DIR/m" "$DISCORD_STUB_DIR/message-1563-$id.json"
+  ops_refused "message $id was edited, so it is not the text Daniel sent; ask for the word again in a new message" T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
 }
 
 @test "an ops request sent more than an hour before the launch is refused naming when, before Discord is read" {
@@ -2993,7 +2999,7 @@ assert_prod_write_gated() {
   sent=$(date -ud "@$(((id >> 22) / 1000 + 1420070400))" +%FT%TZ)
   ops_refused "Discord message $id was sent at $sent, more than 60 minutes before this launch, the limit for an ops request: ask Daniel for a new message" T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
   ops_refused "Discord message $id was sent at $sent, more than 60 minutes before this launch, the limit for an ops request: ask Daniel for a new message" T0 ops "$wt1" --toolkit prod-read --request "$request" -- go
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(message_reads)" ""
 }
 
 @test "an ops request another ops launch used is refused naming that launch: in the ledger, an older launch's request, or T0's record" {
@@ -3361,6 +3367,9 @@ matcher_matches() {
 
   stub_reply claude "not json"
   rm "$STUB_FIXTURES/claude.sh"
+  # teamd's own look-up of who reads Daniel's request lists no session, so the list team-worker
+  # cannot read is its own.
+  echo '[]' >"$BATS_TEST_TMPDIR/teamd-sessions.json"
   run_bin -1 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
   assert_contains "$output" "cannot read the live session list"
   assert_equal "$(bg_calls)" ""

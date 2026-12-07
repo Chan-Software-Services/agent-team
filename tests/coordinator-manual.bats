@@ -778,10 +778,10 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qF '`team-log T<n> merge-default-restored scope=<task|project|all> message=<id> channel=<id>`' "$sop"
   run "$REPO_ROOT/bin/team-log" --help
   assert_equal "$status" 0
-  grep -qE '^  plan-approved +team-log +by \(Daniel\|coordinator\); optional ask, message \(id\), plan \(object\), scope \(list\)' <<<"$output"
+  grep -qE '^  plan-approved +team-log, teamd +by \(Daniel\|coordinator\); optional ask, message \(id\), plan \(object\), scope \(list\)' <<<"$output"
   grep -qE '^  plan-approval-withdrawn +team-log +message \(id\)' <<<"$output"
   grep -qE '^  merge-default-withdrawn +team-log +scope, message \(id\), channel \(id\)' <<<"$output"
-  grep -qE '^  merge-default-restored +team-log +scope, message \(id\), channel \(id\)' <<<"$output"
+  grep -qE '^  merge-default-restored +teamd +scope, message \(id\), channel \(id\)' <<<"$output"
   # The order, the files the approval hashes, and the giving back of all said plainly.
   grep -qF '1. The per-head word, when a `merge-approved` names the PR'"'"'s URL.' "$sop"
   grep -qF '2. The default word, when none does, or when the per-head word does not hold for a reason of its own.' "$sop"
@@ -812,12 +812,12 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qF "the team's own project merges unattended only behind the reviewer App's check, which is not set up" "$sop"
   grep -qF "the team's own project merges unattended only behind the reviewer App's check, which is not set up" "$REPO_ROOT/bin/lib/ledger.jq"
   grep -qF 'A release to `main`: it stays Daniel'"'"'s own' "$sop"
-  # Each merge kind the manual and the SOP name is a kind of the contract, written by team-log, but
-  # merge-due, team-sweep's finding.
+  # Each merge kind the manual and the SOP name is a kind of the contract, written by team-log, or by
+  # teamd for the words team-log logs through team word log, but merge-due, team-sweep's finding.
   grep -qF '`merge-due` finding' "$sop"
   grep -qF '"merge-due"' "$REPO_ROOT/bin/lib/ledger.jq"
   for kind in $(grep -ohE '`(merge|plan)-[a-z-]+`' "$manual" "$sop" | tr -d '`' | grep -vx merge-due | sort -u); do
-    assert_equal "$(jq -r --arg k "$kind" '[.kinds[$k].writer // empty] | flatten | index("team-log") != null' "$contract")" true
+    assert_equal "$(jq -r --arg k "$kind" '[.kinds[$k].writer // empty] | flatten | (index("team-log") != null or index("teamd") != null)' "$contract")" true
   done
   # The review briefs' guarded areas and the stow skill's row of Daniel's decisions.
   grep -qF 'and the guarded areas the change touches, of `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails`' "$REPO_ROOT/templates/briefs/review/direct-pr.md"
@@ -1056,8 +1056,8 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   assert_contains "$answer" '`team-open agent-team feature feat <slug> <title>`'
   assert_contains "$answer" '`tasks/queued/agent-team-adr-<slug>.md`'
   assert_contains "$answer" '`team-log T<n> architecture-schedule every_hours=<hours, 0 to stop> message=<id>`'
-  # The form the skill gives is the one team-log takes.
-  grep -Eq '^  architecture-schedule +team-log +every_hours \(number\), message \(id\)' <<<"$("$REPO_ROOT/bin/team-log" --help)"
+  # The form the skill gives is the one team-log takes, which teamd appends once it read the message back.
+  grep -Eq '^  architecture-schedule +teamd +every_hours \(number\), message \(id\)' <<<"$("$REPO_ROOT/bin/team-log" --help)"
   act=$(awk '/^5\. \*\*Act\.\*\*/ { on = 1 } /^6\. / { on = 0 } on' "$skill")
   assert_contains "$act" '`tasks/queued/agent-team-review-notes-<YYYY-MM-DD>.md`'
   assert_contains "$act" 'size S for up to 10 notes to patch and M above'

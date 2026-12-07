@@ -285,7 +285,10 @@ merged"
   opened_task T7
   local at='"ts":"2026-11-11T02:00:00Z","task":"T7"'
   local plan='"plan":{"tasks/T7/plan.md":"ab12"},"scope":["src/"]'
+  # Daniel's carries their message, which teamd appends for team word log once it read it back.
   append_as team-log "{$at,\"event\":\"plan-approved\",\"by\":\"Daniel\",\"ask\":\"plan\",\"message\":\"1563\",$plan}"
+  assert_equal "$output" "team-log: refusing a ledger event: a plan-approved's message is written by teamd, not team-log"
+  append_as teamd "{$at,\"event\":\"plan-approved\",\"by\":\"Daniel\",\"ask\":\"plan\",\"message\":\"1563\",$plan}"
   assert_equal "$status" "0"
   append_as team-log "{$at,\"event\":\"plan-approved\",\"by\":\"coordinator\",$plan}"
   assert_equal "$status" "0"
@@ -297,9 +300,11 @@ plan-approval-withdrawn"
 
   append_as team-log "{$at,\"event\":\"plan-approved\",\"by\":\"daniel\"}"
   assert_contains "$output" "by must be one of Daniel, coordinator"
-  append_as team-log "{$at,\"event\":\"plan-approved\",\"by\":\"coordinator\",\"ask\":\"plan\",\"message\":\"1563\"}"
+  append_as teamd "{$at,\"event\":\"plan-approved\",\"by\":\"coordinator\",\"ask\":\"plan\",\"message\":\"1563\"}"
   assert_contains "$output" "ask"
   assert_contains "$output" "message"
+  append_as team-log "{$at,\"event\":\"plan-approved\",\"by\":\"coordinator\",\"ask\":\"plan\"}"
+  assert_contains "$output" "ask"
   append_as team-log "{$at,\"event\":\"plan-approved\",\"by\":\"coordinator\",\"plan\":[\"tasks/T7/plan.md\"],\"scope\":\"src/\"}"
   assert_contains "$output" "plan must be an object, got a list; scope must be a list, got a string"
   append_as team-log "{$at,\"event\":\"plan-approval-withdrawn\"}"
@@ -327,16 +332,16 @@ approval_of() {
   local launch='{"event": "launch", "role": "builder", "session": "b1"}'
   assert_equal "$(approval_of </dev/null)" '[null,"planning"]'
   assert_equal "$(approval_of <<<"$daniel")" \
-    '[{"state":"approved","by":"Daniel","ask":"plan","message":{"door":"discord","id":"1563"},"plan":{"tasks/T1/plan.md":"ab12"},"scope":["src/"],"parallel":null,"ts":"2026-11-01T00:01:00Z","legacy":false},"building"]'
+    '[{"state":"approved","by":"Daniel","ask":"plan","message":{"door":"discord","id":"1563"},"plan":{"tasks/T1/plan.md":"ab12"},"scope":["src/"],"parallel":null,"ts":"2026-11-01T00:01:00Z","legacy":false,"word":"logged"},"building"]'
   assert_equal "$(approval_of <<<"$coordinator")" \
-    '[{"state":"approved","by":"coordinator","ask":null,"message":null,"plan":{"tasks/T1/plan.md":"cd34"},"scope":null,"parallel":null,"ts":"2026-11-01T00:01:00Z","legacy":false},"building"]'
+    '[{"state":"approved","by":"coordinator","ask":null,"message":null,"plan":{"tasks/T1/plan.md":"cd34"},"scope":null,"parallel":null,"ts":"2026-11-01T00:01:00Z","legacy":false,"word":null},"building"]'
   # A line from before T276 has no plan: never Daniel's read-back word, whatever its by.
   assert_equal "$(approval_of <<<"$legacy")" \
-    '[{"state":"approved","by":"coordinator","ask":null,"message":{"door":"discord","id":"1565"},"plan":null,"scope":null,"parallel":null,"ts":"2026-11-01T00:01:00Z","legacy":true},"building"]'
+    '[{"state":"approved","by":"coordinator","ask":null,"message":{"door":"discord","id":"1565"},"plan":null,"scope":null,"parallel":null,"ts":"2026-11-01T00:01:00Z","legacy":true,"word":null},"building"]'
   # A withdrawal takes the building task back to planning, where no builder launch or ticket-done
   # moves it, until the plan is approved again.
   assert_equal "$(printf '%s\n' "$daniel" "$withdrawn" | approval_of)" \
-    '[{"state":"withdrawn","by":null,"ask":null,"message":{"door":"discord","id":"1564"},"plan":null,"scope":null,"parallel":null,"ts":"2026-11-01T00:02:00Z","legacy":false},"planning"]'
+    '[{"state":"withdrawn","by":null,"ask":null,"message":{"door":"discord","id":"1564"},"plan":null,"scope":null,"parallel":null,"ts":"2026-11-01T00:02:00Z","legacy":false,"word":null},"planning"]'
   assert_equal "$(printf '%s\n' "$daniel" "$withdrawn" "$launch" '{"event": "ticket-done", "ticket": "01", "commits": ["a1b2c3d"]}' | approval_of | jq -c '[.[0].state, .[1]]')" \
     '["withdrawn","planning"]'
   assert_equal "$(printf '%s\n' "$daniel" "$withdrawn" "$coordinator" | approval_of | jq -c '[.[0].state, .[0].by, .[1]]')" \
@@ -346,6 +351,20 @@ approval_of() {
   # A withdrawal once the PR is up leaves the review phase as it is.
   assert_equal "$(printf '%s\n' "$daniel" "$launch" '{"event": "pr", "url": "https://github.com/o/p/pull/5", "head": "a1b2c3d"}' "$withdrawn" \
     | approval_of | jq -c '[.[0].state, .[1]]')" '["withdrawn","in-review"]'
+  # Daniel's word carries its re-check's state: a voided or deferred one does not stand
+  # (plan_stands), and a deferred one read back unchanged stands again.
+  local word='"word": "plan-approved/T1/1563"'
+  stands() {
+    jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast";
+      [{event: "opened", path: "feature", project: "proj", worktree: "/w/1"}] + . | map({task: "T1"} + . | wire_upcast)
+      | [plan_approval.word, plan_stands]'
+  }
+  assert_equal "$(stands <<<"$daniel")" '["logged",true]'
+  assert_equal "$(printf '%s\n' "$daniel" "{\"event\": \"word-voided\", $word, \"reason\": \"edited\"}" | stands)" '["voided",false]'
+  assert_equal "$(printf '%s\n' "$daniel" "{\"event\": \"word-deferred\", $word, \"reason\": \"503\"}" | stands)" '["deferred",false]'
+  assert_equal "$(printf '%s\n' "$daniel" "{\"event\": \"word-deferred\", $word, \"reason\": \"503\"}" "{\"event\": \"word-confirmed\", $word}" | stands)" '["logged",true]'
+  # The coordinator's approval names no word of Daniel's, so no re-check reaches it.
+  assert_equal "$(stands <<<"$coordinator")" '[null,true]'
 }
 
 # merge_authority over the events read from stdin, as approval_of reads them, for PR 5 of proj at

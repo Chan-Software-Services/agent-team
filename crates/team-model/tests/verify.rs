@@ -5,8 +5,8 @@ use team_model::error::Class;
 use team_model::event::WordVoidedReason;
 use team_model::ids::{DoorRef, Ts};
 use team_model::verify::{
-    Bound, Check, Place, PlaceRule, Role, Since, SourceRead, Stage, Verified, WordContext,
-    places_text, verify,
+    Bound, Check, Place, PlaceRule, ReadKind, Role, Since, SourceRead, Stage, Verified,
+    WordContext, places_text, verify, verify_read,
 };
 
 const MESSAGE: &str = "1562000000000000001";
@@ -432,7 +432,7 @@ fn an_answer_counts_under_assistant_only_when_its_command_names_it_and_a_restore
     named.places.push(PlaceRule::Role(Role::Assistant));
     assert_eq!(
         places_text(&named.places),
-        "the task's conversation, #coordinator or #assistant or a conversation under it"
+        "the task's conversation, #coordinator, or #assistant or a conversation under it"
     );
     assert!(verify(answer.kind, &under_assistant, &named).is_ok());
     let restore = &kinds()[4];
@@ -521,5 +521,216 @@ fn a_recheck_voids_a_word_for_each_check_but_an_outage_a_bound_and_no_text() -> 
         })?,
         None
     );
+    Ok(())
+}
+
+#[test]
+fn each_kind_team_word_read_takes_lists_its_places_from_the_scripts_and_refuses_a_word_elsewhere()
+-> Result<(), String> {
+    const INTERVIEW: &str = "1562000000000000102";
+    let interview = door(INTERVIEW)?;
+    let table: Vec<(&str, WordKind, &str, String)> = ReadKind::ALL
+        .iter()
+        .map(|kind| {
+            kind.rules(&[], Some(&interview))
+                .map(|rules| (kind.name(), kind.word(), kind.words(), places_text(&rules)))
+                .map_err(|error| error.to_string())
+        })
+        .collect::<Result<_, _>>()?;
+    let task_or_coordinator = || "the task's conversation or #coordinator".to_owned();
+    assert_eq!(
+        table,
+        vec![
+            (
+                "answer",
+                WordKind::RequestAnswer,
+                "an answer",
+                task_or_coordinator()
+            ),
+            (
+                "script-yes",
+                WordKind::ScriptYes,
+                "a script's yes",
+                task_or_coordinator()
+            ),
+            (
+                "merge",
+                WordKind::MergeForHead,
+                "a merge word",
+                task_or_coordinator()
+            ),
+            (
+                "plan",
+                WordKind::PlanApproval,
+                "a plan approval",
+                task_or_coordinator()
+            ),
+            (
+                "restore",
+                WordKind::DefaultRestore,
+                "a default merge word's restore",
+                "#coordinator or the task's latest conversation".to_owned()
+            ),
+            (
+                "lift",
+                WordKind::HoldLift,
+                "a hold's lift",
+                task_or_coordinator()
+            ),
+            (
+                "schedule",
+                WordKind::Schedule,
+                "a schedule word",
+                task_or_coordinator()
+            ),
+            (
+                "ops",
+                WordKind::OpsLink,
+                "an ops request",
+                "#coordinator or the task's latest conversation".to_owned()
+            ),
+            (
+                "load-check",
+                WordKind::OpsLink,
+                "a load check's request",
+                "#coordinator".to_owned()
+            ),
+            (
+                "topic",
+                WordKind::RequestAnswer,
+                "a topic's request",
+                "#assistant or a conversation under it".to_owned()
+            ),
+            (
+                "assistant",
+                WordKind::RequestAnswer,
+                "Daniel's word to the assistant",
+                "#assistant or a conversation under it, or a topic's conversation".to_owned()
+            ),
+            (
+                "production-read",
+                WordKind::OpsLink,
+                "a production read's request",
+                "#assistant or a conversation under it".to_owned()
+            ),
+            (
+                "reseed",
+                WordKind::RequestAnswer,
+                "a reseed word",
+                format!("conversation {INTERVIEW}, the task's latest conversation or #coordinator")
+            ),
+        ]
+    );
+    let named = [door(ELSEWHERE)?];
+    let with_place = |kind: ReadKind| -> Result<String, String> {
+        match kind.rules(&named, None) {
+            Ok(rules) => Ok(places_text(&rules)),
+            Err(error) => Err(error.to_string()),
+        }
+    };
+    assert_eq!(
+        with_place(ReadKind::Answer)?,
+        "#assistant or a conversation under it"
+    );
+    assert_eq!(
+        with_place(ReadKind::Restore)?,
+        format!("conversation {ELSEWHERE}")
+    );
+    for kind in [
+        ReadKind::Ops,
+        ReadKind::LoadCheck,
+        ReadKind::Topic,
+        ReadKind::Assistant,
+        ReadKind::ProductionRead,
+    ] {
+        assert_eq!(
+            with_place(kind)?,
+            places_text(&kind.rules(&[], None).map_err(|error| error.to_string())?),
+            "{}",
+            kind.name()
+        );
+    }
+    for (kind, places) in [
+        (ReadKind::ScriptYes, task_or_coordinator()),
+        (ReadKind::Merge, task_or_coordinator()),
+        (ReadKind::Plan, task_or_coordinator()),
+        (ReadKind::Lift, task_or_coordinator()),
+        (ReadKind::Schedule, task_or_coordinator()),
+        (
+            ReadKind::Reseed,
+            "the task's latest conversation or #coordinator".to_owned(),
+        ),
+    ] {
+        assert_eq!(
+            with_place(kind),
+            Err(format!(
+                "{} counts only in {places}, so no --place names another place for it",
+                kind.words()
+            ))
+        );
+    }
+    let refusal = kind_of_read(ReadKind::Merge, &named)
+        .err()
+        .map(|error| (error.class, error.reason.id().to_owned()));
+    assert_eq!(refusal, Some((Class::Refused, "word_refused".to_owned())));
+    for kind in ReadKind::ALL {
+        let rules = kind
+            .rules(&[], Some(&interview))
+            .map_err(|error| error.to_string())?;
+        let context = WordContext {
+            message: door(MESSAGE)?,
+            stage: Stage::First,
+            target: kind.name().to_owned(),
+            conversations: vec![door(TASK_CONVERSATION)?, door(LATEST_CONVERSATION)?],
+            since: None,
+            places: rules.clone(),
+        };
+        let elsewhere = Fields {
+            place: place(ELSEWHERE, Role::Interview)?,
+            ..good(&kinds()[0])?
+        }
+        .read();
+        let refused = verify_read(*kind, &elsewhere, &context)
+            .err()
+            .map(|refusal| (refusal.check, refusal.error.to_string()));
+        assert_eq!(
+            refused,
+            Some((
+                Check::OutOfPlace,
+                format!(
+                    "message {MESSAGE} is in conversation {ELSEWHERE} (an interview), and {} counts only in {}",
+                    kind.words(),
+                    places_text(&rules)
+                )
+            )),
+            "{}",
+            kind.name()
+        );
+    }
+    Ok(())
+}
+
+fn kind_of_read(
+    kind: ReadKind,
+    named: &[DoorRef],
+) -> Result<Vec<PlaceRule>, team_model::error::Error> {
+    kind.rules(named, None)
+}
+
+#[test]
+fn a_message_in_its_bound_messages_second_is_before_it_only_when_its_id_is_lower()
+-> Result<(), String> {
+    let bound = Bound::Message {
+        message: door("1579438571520000100")?,
+        created: ts(BOUND)?,
+    };
+    assert!(bound.excludes(&door("1579438571520000099")?, &ts(BOUND)?));
+    assert!(!bound.excludes(&door("1579438571520000100")?, &ts(BOUND)?));
+    assert!(!bound.excludes(&door("1579438571520000101")?, &ts(BOUND)?));
+    assert!(bound.excludes(&door("1579438571520000101")?, &ts("2026-12-07T09:59:59Z")?));
+    assert!(!bound.excludes(&door("1579438571520000099")?, &ts("2026-12-07T10:00:01Z")?));
+    let at = Bound::At(ts(BOUND)?);
+    assert!(at.excludes(&door("1579438571520000101")?, &ts("2026-12-07T09:59:59Z")?));
+    assert!(!at.excludes(&door("1579438571520000099")?, &ts(BOUND)?));
     Ok(())
 }

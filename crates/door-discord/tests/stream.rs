@@ -190,6 +190,7 @@ fn serve_teamd(
             harness: Arc::new(|| Err(unserved("a harness"))),
             doors: Doors::new().expect("the doors"),
             keep_alive: Duration::from_secs(15),
+            rechecks: teamd::words::Rechecks::channel().0,
         });
         tokio::spawn(async move {
             while let Some(job) = queue.recv().await {

@@ -19,13 +19,9 @@ setup() {
   cat >"$TEAM_HOME/ledger.jsonl" <<'LEDGER'
 {"ts":"2026-10-01T10:00:00Z","task":"T7","event":"opened","project":"agent-team","path":"feature","type":"feat","title":"x","branch":"feat/T7-x","base":"dev","base_sha":"0123456","worktree":"/w/7"}
 LEDGER
-  echo '{"dmPolicy": "allowlist", "allowFrom": ["757"], "groups": {}, "pending": {}}' \
-    >"$HOME/.claude/channels/discord/access.json"
   origin=$(make_team_home home-pc)
-  discord=$BATS_TEST_TMPDIR/discord
-  mkdir -p "$discord"
-  export DISCORD_DIR=$discord
-  stub_discord
+  discord_stub
+  stub_channels
   channel "$THREAD" "$ASSISTANT"
   channel "$OTHER_THREAD" 1562000000000000999
   message "$THREAD" "$DANIEL" 757 $'Open a task for the doctor\'s slow line.\n  Queue it.  '
@@ -33,19 +29,17 @@ LEDGER
   printf 'Project: agent-team\nWhen: queue\nModel: opus\n\nThe doctor takes 40 s on its docker line.\n' >"$body"
 }
 
-# The fake Discord API of the reads: GET channels/<c>/messages/<m> answers
-# $DISCORD_DIR/<c>-<m>.json, GET channels/<c> answers $DISCORD_DIR/channel-<c>.json; anything else
-# fails as curl -f does on a 404. A thread opens through the door, against the stub Discord
-# (discord_stub).
-stub_discord() {
+# The bot token's reads of a channel, which team-assistant still makes to hold a thread to
+# #assistant or a topic (assistant_place and topic_place in bin/lib/team.sh): GET channels/<c>
+# answers the stub Discord's (discord_stub) channel-<c>.json, the file the door reads too, and
+# anything else fails as curl -f does on a 404, the token on stdin kept in $DISCORD_STUB_DIR/stdin.
+# Daniel's messages are read through team word read and the door, never by curl.
+stub_channels() {
   stub_script curl <<'EOF'
-cat >>"$DISCORD_DIR/stdin"
+cat >>"$DISCORD_STUB_DIR/stdin"
 url=${*: -1}
-if [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)/messages/([0-9]+)$ &&
-  -f $DISCORD_DIR/${BASH_REMATCH[1]}-${BASH_REMATCH[2]}.json ]]; then
-  cat "$DISCORD_DIR/${BASH_REMATCH[1]}-${BASH_REMATCH[2]}.json"
-elif [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)$ && -f $DISCORD_DIR/channel-${BASH_REMATCH[1]}.json ]]; then
-  cat "$DISCORD_DIR/channel-${BASH_REMATCH[1]}.json"
+if [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)$ && -f $DISCORD_STUB_DIR/channel-${BASH_REMATCH[1]}.json ]]; then
+  cat "$DISCORD_STUB_DIR/channel-${BASH_REMATCH[1]}.json"
 else
   echo "curl: (22) The requested URL returned error: 404" >&2
   exit 22
@@ -53,17 +47,22 @@ fi
 EOF
 }
 
-# Thread <id> under channel <parent>: channel <id> <parent>
+# Thread <id> under channel <parent> on the stub Discord: channel <id> <parent>
 channel() {
-  jq -n --arg id "$1" --arg p "$2" '{id: $id, type: 11, parent_id: $p}' >"$discord/channel-$1.json"
+  jq -n --arg id "$1" --arg p "$2" '{id: $id, type: 11, parent_id: $p}' >"$DISCORD_STUB_DIR/channel-$1.json"
 }
 
-# Message <id> in channel <channel> by author <author id>, saying <content>:
+# The stub Discord's file of message <id> in channel <channel>: message_file <channel> <id>
+message_file() {
+  echo "$DISCORD_STUB_DIR/message-$1-$2.json"
+}
+
+# Message <id> in channel <channel> by author <author id>, saying <content>, on the stub Discord:
 # message <channel> <id> <author> <content>
 message() {
   jq -n --arg c "$1" --arg id "$2" --arg a "$3" --arg text "$4" \
     '{id: $id, channel_id: $c, content: $text, author: {id: $a, username: "daniel"}, edited_timestamp: null}' \
-    >"$discord/$1-$2.json"
+    >"$(message_file "$1" "$2")"
 }
 
 # The ledger's events after the setup's, without their ts.
@@ -141,10 +140,11 @@ Model: opus
 
 The doctor takes 40 s on its docker line."
   assert_equal "$(handoffs)" "{\"id\":\"H1\",\"event\":\"sent\",\"kind\":\"task\",\"from\":\"assistant\",\"to\":\"coordinator\",\"daniel_message\":\"$DANIEL\",\"daniel_channel\":\"$THREAD\"}"
-  # The thread is read to be under #assistant, then Daniel's message from it, the token on stdin.
-  assert_equal "$(stub_calls curl | jq -r '.[-1]')" "https://discord.com/api/v10/channels/$THREAD
-https://discord.com/api/v10/channels/$THREAD/messages/$DANIEL"
-  [[ $(cat "$discord/stdin") == "Authorization: Bot $FAKE_DISCORD_TOKEN"* ]]
+  # The thread is read to be under #assistant, the token on stdin, then Daniel's message from it
+  # through the door.
+  assert_equal "$(stub_calls curl | jq -r '.[-1]')" "https://discord.com/api/v10/channels/$THREAD"
+  [[ $(cat "$DISCORD_STUB_DIR/stdin") == "Authorization: Bot $FAKE_DISCORD_TOKEN"* ]]
+  assert_equal "$(message_reads)" "$THREAD $DANIEL"
   # The thread is known to be the assistant's, for its Discord guard.
   assert_equal "$(cat "$HOME/.local/state/agent-team/assistant-threads")" "$THREAD"
   # A decision in #assistant itself, naming a task, is logged on that task and pushed with it.
@@ -233,19 +233,19 @@ assistant/research/2026-11-14-doctor.md"
   before=$(records_state)
   message "$THREAD" "$DANIEL" 999 "Open a task."
   AGENT_TEAM_ROLE=assistant run_bin -1 --separate-stderr team-assistant send task --file "$body" --daniel "$DANIEL" --channel "$THREAD"
-  assert_equal "$stderr" "team-assistant: Discord message $DANIEL is by daniel (999), who is not in allowFrom of ~/.claude/channels/discord/access.json"
+  assert_equal "$stderr" "team-assistant: message $DANIEL is not Daniel's: its author is daniel (999)"
   message "$THREAD" "$DANIEL" 757 "Open a task."
-  jq '.edited_timestamp = "2026-11-14T10:05:00+00:00"' "$discord/$THREAD-$DANIEL.json" >"$discord/edited.json"
-  mv "$discord/edited.json" "$discord/$THREAD-$DANIEL.json"
+  jq '.edited_timestamp = "2026-11-14T10:05:00+00:00"' "$(message_file "$THREAD" "$DANIEL")" >"$DISCORD_STUB_DIR/edited.json"
+  mv "$DISCORD_STUB_DIR/edited.json" "$(message_file "$THREAD" "$DANIEL")"
   AGENT_TEAM_ROLE=assistant run_bin -1 --separate-stderr team-assistant send task --file "$body" --daniel "$DANIEL" --channel "$THREAD"
-  assert_equal "$stderr" "team-assistant: Discord message $DANIEL was edited at 2026-11-14T10:05:00+00:00, so its text may not be what Daniel first sent: ask them to say it again as a new message"
+  assert_equal "$stderr" "team-assistant: message $DANIEL was edited, so it is not the text Daniel sent; ask for the word again in a new message"
   message "$OTHER_THREAD" "$DANIEL" 757 "Open a task."
   AGENT_TEAM_ROLE=assistant run_bin -1 --separate-stderr team-assistant send task --file "$body" --daniel "$DANIEL" --channel "$OTHER_THREAD"
   assert_equal "$stderr" "team-assistant: channel $OTHER_THREAD is neither #assistant ($ASSISTANT) nor a thread under it, so Daniel's word there is not for the assistant"
   AGENT_TEAM_ROLE=assistant run_bin -1 --separate-stderr team-assistant send task --file "$body" --daniel "$DANIEL" --channel "$COORDINATOR"
   assert_equal "$stderr" "team-assistant: channel $COORDINATOR cannot be read from Discord, so it is not known to be under #assistant ($ASSISTANT): curl: (22) The requested URL returned error: 404"
   AGENT_TEAM_ROLE=assistant run_bin -1 --separate-stderr team-assistant send task --file "$body" --daniel 1571000000000000999 --channel "$THREAD"
-  assert_equal "$stderr" "team-assistant: Discord message 1571000000000000999 cannot be fetched from the #assistant thread $THREAD: curl: (22) The requested URL returned error: 404"
+  assert_equal "$stderr" "team-assistant: message 1571000000000000999 is not in #assistant or a conversation under it, or a topic's conversation"
   TEAM_ASSISTANT_CHANNEL='' AGENT_TEAM_ROLE=assistant run_bin -1 --separate-stderr team-assistant send task --file "$body" --daniel "$DANIEL" --channel "$THREAD"
   assert_equal "$stderr" "team-assistant: no assistant channel is set (TEAM_ASSISTANT_CHANNEL is empty), so Daniel's word cannot be held to #assistant"
   assert_equal "$(records_state)" "$before"
@@ -400,15 +400,15 @@ Open a task for the doctor's slow line.
 
 @test "show exits 1 when Daniel's message no longer reads as theirs and unedited" {
   AGENT_TEAM_ROLE=assistant run_bin -0 team-assistant send task --file "$body" --daniel "$DANIEL" --channel "$THREAD"
-  jq '.edited_timestamp = "2026-11-14T10:05:00+00:00" | .content = "Open it now."' "$discord/$THREAD-$DANIEL.json" >"$discord/edited.json"
-  mv "$discord/edited.json" "$discord/$THREAD-$DANIEL.json"
+  jq '.edited_timestamp = "2026-11-14T10:05:00+00:00" | .content = "Open it now."' "$(message_file "$THREAD" "$DANIEL")" >"$DISCORD_STUB_DIR/edited.json"
+  mv "$DISCORD_STUB_DIR/edited.json" "$(message_file "$THREAD" "$DANIEL")"
   run_bin -1 --separate-stderr team-assistant show H1
   assert_contains "$output" "The doctor takes 40 s on its docker line."
   [[ $output != *"Open it now."* ]]
-  assert_equal "$stderr" "team-assistant: Discord message $DANIEL was edited at 2026-11-14T10:05:00+00:00, so its text may not be what Daniel first sent: ask them to say it again as a new message"
-  rm "$discord/$THREAD-$DANIEL.json"
+  assert_equal "$stderr" "team-assistant: message $DANIEL was edited, so it is not the text Daniel sent; ask for the word again in a new message"
+  rm "$(message_file "$THREAD" "$DANIEL")"
   run_bin -1 --separate-stderr team-assistant show H1
-  assert_equal "$stderr" "team-assistant: Discord message $DANIEL cannot be fetched from the #assistant thread $THREAD: curl: (22) The requested URL returned error: 404"
+  assert_equal "$stderr" "team-assistant: message $DANIEL is not in #assistant or a conversation under it, or a topic's conversation"
   run_bin -1 --separate-stderr team-assistant show H2
   assert_equal "$stderr" "team-assistant: no hand-off H2 in assistant/handoffs.jsonl"
 }
@@ -611,6 +611,21 @@ LEDGER
   message "$INTERVIEW_THREAD" "$TOPIC_WORD" 757 "Make it a task."
 }
 
+@test "a topic's thread counts as the topic's when the topic channel is the interview channel too, as the team's channels file has it" {
+  open_topic
+  export TEAM_INTERVIEW_CHANNEL=$TOPICS
+  channel "$INTERVIEW_THREAD" "$TOPICS"
+  AGENT_TEAM_ROLE=assistant run_bin -0 --separate-stderr team-assistant send task --file "$body" \
+    --daniel "$TOPIC_WORD" --channel "$TOPIC_THREAD"
+  assert_equal "$output" "H1 assistant/handoffs/H1.md"
+  # teamd reads the word without the task as an interview's, which the assistant takes no word in.
+  run_bin -1 team word read "$TOPIC_WORD" --kind assistant --place "the topic thread $TOPIC_THREAD"
+  assert_equal "$output" "message $TOPIC_WORD is in conversation $TOPIC_THREAD (an interview), and Daniel's word to the assistant counts only in #assistant or a conversation under it, or a topic's conversation"
+  # Nor does a feature task's interview thread under that channel count as a topic's.
+  run_bin -1 team word read "$TOPIC_WORD" --kind assistant --task T7 --place "a thread $INTERVIEW_THREAD"
+  assert_contains "$output" "(an interview), and Daniel's word to the assistant counts only in "
+}
+
 @test "a hand-off takes Daniel's message in an open topic's thread under the topic channel, named the topic thread of its task" {
   open_topic
   AGENT_TEAM_ROLE=assistant run_bin -0 --separate-stderr team-assistant send task --file "$body" \
@@ -620,9 +635,9 @@ LEDGER
   assert_equal "$(sed -n 7,8p "$TEAM_HOME/assistant/handoffs/H1.md")" "daniel_message: $TOPIC_WORD
 daniel_channel: $TOPIC_THREAD"
   assert_equal "$(handoffs)" "{\"id\":\"H1\",\"event\":\"sent\",\"kind\":\"task\",\"from\":\"assistant\",\"to\":\"coordinator\",\"daniel_message\":\"$TOPIC_WORD\",\"daniel_channel\":\"$TOPIC_THREAD\"}"
-  # Discord says the thread is under the topic channel, then gives Daniel's message from it.
-  assert_equal "$(stub_calls curl | jq -r '.[-1]')" "https://discord.com/api/v10/channels/$TOPIC_THREAD
-https://discord.com/api/v10/channels/$TOPIC_THREAD/messages/$TOPIC_WORD"
+  # Discord says the thread is under the topic channel, then the door gives Daniel's message from it.
+  assert_equal "$(stub_calls curl | jq -r '.[-1]')" "https://discord.com/api/v10/channels/$TOPIC_THREAD"
+  assert_equal "$(message_reads)" "$TOPIC_THREAD $TOPIC_WORD"
   # A topic's thread is not the assistant's, for its Discord guard.
   [[ ! -e $HOME/.local/state/agent-team/assistant-threads ]]
   assert_equal "$(pushed | head -n 3)" "chore: handoff H1 task
@@ -658,7 +673,7 @@ Make it a task: the widget's interface."
   AGENT_TEAM_ROLE=assistant run_bin -1 --separate-stderr team-assistant send task --file "$body" \
     --daniel "$TOPIC_WORD" --channel "$TOPIC_THREAD"
   assert_equal "$stderr" "team-assistant: channel $TOPIC_THREAD is not a thread under the topic channel ($TOPICS), as Discord reads it, so it is not T5's topic thread"
-  rm "$discord/channel-$TOPIC_THREAD.json"
+  rm "$DISCORD_STUB_DIR/channel-$TOPIC_THREAD.json"
   AGENT_TEAM_ROLE=assistant run_bin -1 --separate-stderr team-assistant send task --file "$body" \
     --daniel "$TOPIC_WORD" --channel "$TOPIC_THREAD"
   assert_equal "$stderr" "team-assistant: channel $TOPIC_THREAD cannot be read from Discord, so it is not known to be under the topic channel ($TOPICS): curl: (22) The requested URL returned error: 404"

@@ -777,8 +777,8 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-land` | `team-core` | `vcs` | 5 | The merge queue |
 | `bin/team-level` | `team-core` | `platform` | 5 | The resource level, a declared metric |
 | `bin/team-load-check` | `team-cli` | `harness`, `platform`, `vcs` | 8 | Probes what a worker reaches |
-| `bin/team-log` | `team-core` | `api` | 3 to 5 | The append goes through `teamd` from step 3, and a worker's reports are `teamd`'s (`--from-message` deleted); Daniel's words at step 4, the rest at step 5; `--check` and `--check-lifecycle` read `teamd`'s reports from step 2 |
-| `bin/team-merge` | `team-core` | `vcs`, `api` | 5 | `give_merge_word`; the verifier it calls is step 4's |
+| `bin/team-log` | `team-core` | `api` | 3 to 5 | The append goes through `teamd` from step 3, and a worker's reports are `teamd`'s (`--from-message` deleted); Daniel's words through `teamd`'s verifier from step 4 (`team word log`), the rest at step 5; `--check` and `--check-lifecycle` read `teamd`'s reports from step 2 |
+| `bin/team-merge` | `team-core` | `vcs`, `api` | 5 | `give_merge_word`; it reads Daniel's words through `team word read`, step 4's verifier |
 | `bin/team-models` | `team-core` | `none` | 5 | The model and effort config's reader (`sops/models.md`); its types are `team-model`'s |
 | `bin/team-next` | `team-core` | `api`, `vcs` | 5 | Lifecycle actions |
 | `bin/team-open` | `team-core` | `vcs`, `api` | 5 | |
@@ -952,7 +952,7 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | Kind | Written today by | Written in the core by | Seam |
 | - | - | - | - |
 | `answered` | `team-log` (no `message` or `item`), `teamd` (`team answer`) | `answer_ask` | `api` |
-| `architecture-schedule` | `team-log` | `team-core`, on Daniel's word | `api` |
+| `architecture-schedule` | `teamd` (`team word log`, which `team-log` runs) | `team-core`, on Daniel's word | `api` |
 | `asked` | `team-log` (no `script` or `sha256`), `teamd` (`team ask`) | a request's opening (step 4) | `api` |
 | `attachment-posted` | `teamd`, for `team post` (step 4) | a door through the API | `api` |
 | `attachment-retracted` | `teamd`, for `team post --retract` (step 4) | a door through the API | `api` |
@@ -978,24 +978,24 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `interview-conversation` | `teamd`, for `team conversation open` (step 4) | a door through the API | `api` |
 | `launch` | `team-worker` | `team-core` (the session machine) | `harness` |
 | `ledger-accepted` | `teamd`, on `team lease take --accept-ledger` | `team-core`'s lease module, on Daniel's typed word | `vcs` |
-| `merge-approved` | `team-log` | `give_merge_word` | `api` |
-| `merge-default-restored` | `team-log` | `team-core`, on Daniel's word | `api` |
+| `merge-approved` | `teamd` (`team word log`, which `team-log` runs) | `give_merge_word` | `api` |
+| `merge-default-restored` | `teamd` (`team word log`, which `team-log` runs) | `team-core`, on Daniel's word | `api` |
 | `merge-default-withdrawn` | `team-log` | `withdraw_approval` | `api` |
 | The four retired merge-word kinds, which `sops/merging.md` names under "The retired words" | none: retired, `team-log` refuses a new one | none: retired, read only | `none` |
 | `merged` | `team-merge` | `team-core` | `vcs` |
 | `opened` | `team-open` | `team-core`; a topic's by `topic_open`, on Daniel's word | `api` |
 | `paused` | `team-log`, `team-worker`, `teamd` from a worker's report (step 3) | `team-core` | `none` |
 | `plan-approval-withdrawn` | `team-log` | `withdraw_approval` | `api` |
-| `plan-approved` | `team-log` | `approve_plan` | `api` |
+| `plan-approved` | `team-log` (the coordinator's), `teamd` (Daniel's, `team word log`, which `team-log` runs) | `approve_plan` | `api` |
 | `pr` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `vcs` |
 | `queued` | `team-merge` | `team-core` | `vcs` |
 | `question` | `team-log`, `teamd` from `team ask` and a worker's report (step 3) | a worker's report (step 3) | `none` |
 | `ran` | `team-run-approved` | `team-core` | `platform` |
 | `rehome-failed` | `team-resume` | `team-core` | `vcs` |
 | `rehomed` | `team-open` | `team-core` | `vcs` |
-| `resumed` | `team-log`, `teamd` (`team answer`) | `team-core` | `none` |
+| `resumed` | `team-log` (no `message`), `teamd` (`team answer`, and with a `message`, `team word log`, which `team-log` runs) | `team-core` | `none` |
 | `retro-change` | `team-log` | `team-core` | `none` |
-| `retro-schedule` | `team-log` | `team-core`, on Daniel's word | `api` |
+| `retro-schedule` | `teamd` (`team word log`, which `team-log` runs) | `team-core`, on Daniel's word | `api` |
 | `review` | `team-log` | a reviewer's report (step 3) | `none` |
 | `stow-failed` | `team-stow` | `team-core` | `harness` |
 | `stowed` | `team-stow` | `team-core` | `harness` |

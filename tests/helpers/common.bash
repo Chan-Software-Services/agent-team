@@ -817,13 +817,14 @@ DISCORD_STUB_DANIEL=757
 # base exported as TEAM_DISCORD_API, the sandbox's fake bot token as DISCORD_STUB_TOKEN; the Discord
 # plugin's access.json with allowFrom [DISCORD_STUB_DANIEL]; the door's token written by teamd door
 # token --door discord; and the run's door-discord, DOOR_DISCORD_FOR_TESTS (prebuilt_for_tests,
-# TEAM_DOOR_DISCORD's when set). The stub exits once no call came for 30 seconds, or with the test's
-# directory. tests/helpers/door-for-tests then starts the door against it. A second call in a test
-# keeps the stub the first started, its ids and fixtures with it.
+# TEAM_DOOR_DISCORD's when set). The stub exits with the shell that called discord_stub, the test's
+# own (never a command substitution's), or with the test's directory, so a test may go any time
+# between its calls. tests/helpers/door-for-tests then starts the door against it. A second call in
+# a test keeps the stub the first started, its ids and fixtures with it.
 discord_stub() {
   export DISCORD_STUB_DIR=$BATS_TEST_TMPDIR/discord-api DISCORD_STUB_TOKEN=$FAKE_DISCORD_TOKEN
   [[ -z ${TEAM_DISCORD_API:-} || ! -s $DISCORD_STUB_DIR/port ]] || return 0
-  local tick port=''
+  local tick port='' test_shell=$BASHPID
   # The door first, which a run builds once, so the stub's idle clock starts with the test. teamd
   # serve reads a door's token at its start, so a service the test started already is stopped, and
   # the next call starts one that reads it.
@@ -838,7 +839,7 @@ discord_stub() {
       fd=${open##*/}
       if ((fd > 2)); then { exec {fd}>&- ; } 2>/dev/null || true; fi
     done
-    exec "$REPO_ROOT/tests/helpers/discord-stub" "$DISCORD_STUB_DIR" ${1:+--first-id "$1"}
+    exec "$REPO_ROOT/tests/helpers/discord-stub" "$DISCORD_STUB_DIR" --while "$test_shell" ${1:+--first-id "$1"}
   ) </dev/null >>"$BATS_TEST_TMPDIR/discord-stub.log" 2>&1 &
   for ((tick = 0; tick < 100; tick++)); do
     [[ ! -s $DISCORD_STUB_DIR/port ]] || { read -r port <"$DISCORD_STUB_DIR/port" && break; }
@@ -847,6 +848,23 @@ discord_stub() {
   [[ -n $port ]] || { echo "discord_stub: the stub Discord did not listen within 5 seconds" >&2 && return 1; }
   export TEAM_DISCORD_API=http://127.0.0.1:$port/api/v10
   echo "{\"allowFrom\": [\"$DISCORD_STUB_DANIEL\"], \"groups\": {}}" >"$HOME/.claude/channels/discord/access.json"
+}
+
+# daniel_said <id> [<channel>] [<content>]: message <id> on the stub Discord (discord_stub, called
+# first in the test's own shell), in <channel> (#coordinator's when not given), from Daniel
+# (DISCORD_STUB_DANIEL), saying <content> ("yes" when not given): the word a script reads back
+# through team word read or team word log. The door times it by its id.
+daniel_said() {
+  local channel=${2:-1562486564871995482}
+  jq -n --arg id "$1" --arg c "$channel" --arg text "${3:-yes}" --arg a "$DISCORD_STUB_DANIEL" \
+    '{id: $id, channel_id: $c, content: $text, author: {id: $a, username: "daniel"}}' >"$DISCORD_STUB_DIR/message-$channel-$1.json"
+}
+
+# message_reads: the stub Discord's (discord_stub) reads of a message by id, through the door for
+# team word read, one "<channel> <message>" per line, in order.
+message_reads() {
+  [[ ! -e $DISCORD_STUB_DIR/calls.jsonl ]] ||
+    jq -r 'select(.method == "GET") | .path | capture("^channels/(?<c>[0-9]+)/messages/(?<m>[0-9]+)$") | "\(.c) \(.m)"' "$DISCORD_STUB_DIR/calls.jsonl"
 }
 
 # thread_opens: the threads the stub Discord was asked to open, one {parent, name} per line in order.

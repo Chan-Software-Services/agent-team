@@ -1045,35 +1045,35 @@ From the queue: \`tasks/queued/proj-t2-review-notes-2.md\`: the summary of proj-
 }
 
 # A topic's word: #assistant, a thread under it and one under another channel, as Discord answers
-# them, and Daniel (757) in the plugin's allowFrom.
+# them.
 TOPIC_ASSISTANT=1570965039278596199
 TOPIC_THREAD=1571000000000000001
 TOPIC_OTHER=1571000000000000002
 
-# The fake Discord of a topic's open: GET channels/<c>/messages/<m> answers
-# $DISCORD_DIR/<c>-<m>.json, GET channels/<c> answers $DISCORD_DIR/channel-<c>.json; anything else
-# fails as curl -f does on a 404: topic_discord
+# The Discord of a topic's open. team-open's own read of the channel (assistant_place, with the
+# bot token) goes to the curl stub: GET channels/<c> answers $DISCORD_STUB_DIR/channel-<c>.json,
+# anything else fails as curl -f does on a 404. Daniel's word is read through the door from the
+# stub Discord (discord_stub), which answers the same channel files: topic_discord
 topic_discord() {
-  export TEAM_ASSISTANT_CHANNEL=$TOPIC_ASSISTANT DISCORD_DIR=$BATS_TEST_TMPDIR/discord
-  mkdir -p "$DISCORD_DIR"
-  echo '{"dmPolicy": "allowlist", "allowFrom": ["757"], "groups": {}, "pending": {}}' \
-    >"$HOME/.claude/channels/discord/access.json"
+  export TEAM_ASSISTANT_CHANNEL=$TOPIC_ASSISTANT
   stub_script curl <<'STUB'
 url=${*: -1}
-if [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)/messages/([0-9]+)$ &&
-  -f $DISCORD_DIR/${BASH_REMATCH[1]}-${BASH_REMATCH[2]}.json ]]; then
-  cat "$DISCORD_DIR/${BASH_REMATCH[1]}-${BASH_REMATCH[2]}.json"
-elif [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)$ && -f $DISCORD_DIR/channel-${BASH_REMATCH[1]}.json ]]; then
-  cat "$DISCORD_DIR/channel-${BASH_REMATCH[1]}.json"
+if [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)$ && -f $DISCORD_STUB_DIR/channel-${BASH_REMATCH[1]}.json ]]; then
+  cat "$DISCORD_STUB_DIR/channel-${BASH_REMATCH[1]}.json"
 else
   echo "curl: (22) The requested URL returned error: 404" >&2
   exit 22
 fi
 STUB
   jq -n --arg id "$TOPIC_THREAD" --arg p "$TOPIC_ASSISTANT" '{id: $id, type: 11, parent_id: $p}' \
-    >"$DISCORD_DIR/channel-$TOPIC_THREAD.json"
+    >"$DISCORD_STUB_DIR/channel-$TOPIC_THREAD.json"
   jq -n --arg id "$TOPIC_OTHER" '{id: $id, type: 11, parent_id: "1562486564871995482"}' \
-    >"$DISCORD_DIR/channel-$TOPIC_OTHER.json"
+    >"$DISCORD_STUB_DIR/channel-$TOPIC_OTHER.json"
+}
+
+# The stub Discord's file of message <id> in channel <channel>: topic_message <channel> <id>
+topic_message() {
+  echo "$DISCORD_STUB_DIR/message-$1-$2.json"
 }
 
 # Print the id of a new message in <channel> by <author> (757, Daniel, by default), sent <seconds>
@@ -1088,13 +1088,13 @@ topic_word() {
     esac
     shift 2
   done
-  n=$(($(cat "$DISCORD_DIR/count" 2>/dev/null || echo 0) + 1))
-  echo "$n" >"$DISCORD_DIR/count"
+  n=$(($(cat "$DISCORD_STUB_DIR/count" 2>/dev/null || echo 0) + 1))
+  echo "$n" >"$DISCORD_STUB_DIR/count"
   ms=$(($(date +%s%3N) - ago * 1000))
   id=$((((ms - 1420070400000) << 22) | n))
   jq -n --arg c "$1" --arg id "$id" --arg a "$author" \
     '{id: $id, channel_id: $c, content: "Open a topic on the checklist.", author: {id: $a, username: "daniel"}, edited_timestamp: null}' \
-    >"$DISCORD_DIR/$1-$id.json"
+    >"$(topic_message "$1" "$id")"
   echo "$id"
 }
 
@@ -1132,9 +1132,10 @@ topic_open_logged() {
   assert_equal "$(thread_opens)" ""
   [[ $(stub_calls curl) != *POST* ]]
   [[ ! -e $TEAM_HOME/tasks/T1/plan.md ]]
-  # The word is read from Discord: the thread's parent, then the message in it.
-  assert_equal "$(stub_calls curl | jq -r '.[-1]')" \
-    "$(printf '%s\n' "https://discord.com/api/v10/channels/$TOPIC_THREAD" "https://discord.com/api/v10/channels/$TOPIC_THREAD/messages/$word")"
+  # The word is read from Discord: the thread's parent by team-open, then the message in it through
+  # the door, never with the bot token by team-open.
+  assert_equal "$(stub_calls curl | jq -r '.[-1]')" "https://discord.com/api/v10/channels/$TOPIC_THREAD"
+  assert_equal "$(message_reads)" "$TOPIC_THREAD $word"
   run_bin -0 team-log --check
   # In #assistant itself too, its channel known without asking Discord.
   word=$(topic_word "$TOPIC_ASSISTANT")
@@ -1168,6 +1169,7 @@ topic_open_logged() {
   assert_equal "$stderr" "team-open: a topic opens on Daniel's word alone, with team-topic open"
   assert_equal "$(taken_state)" "$before"
   assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(message_reads)" ""
 }
 
 @test "a word not Daniel's, edited, outside #assistant and its threads, over an hour old or used is refused before anything is taken" {
@@ -1176,14 +1178,14 @@ topic_open_logged() {
   before=$(taken_state)
   word=$(topic_word --author 999 "$TOPIC_THREAD")
   run_bin -1 --separate-stderr team-open --daniel "$word" --channel "$TOPIC_THREAD" proj topic research ingest "Ingest"
-  assert_equal "$stderr" "team-open: Discord message $word in channel $TOPIC_THREAD cannot open a topic: Discord message $word is by daniel (999), who is not in allowFrom of ~/.claude/channels/discord/access.json"
+  assert_equal "$stderr" "team-open: Discord message $word in channel $TOPIC_THREAD cannot open a topic: message $word is not Daniel's: its author is daniel (999)"
   assert_equal "$(taken_state)" "$before"
 
   word=$(topic_word "$TOPIC_THREAD")
-  jq '.edited_timestamp = "2026-11-24T10:05:00+00:00"' "$DISCORD_DIR/$TOPIC_THREAD-$word.json" >"$DISCORD_DIR/edited.json"
-  mv "$DISCORD_DIR/edited.json" "$DISCORD_DIR/$TOPIC_THREAD-$word.json"
+  jq '.edited_timestamp = "2026-11-24T10:05:00+00:00"' "$(topic_message "$TOPIC_THREAD" "$word")" >"$DISCORD_STUB_DIR/edited.json"
+  mv "$DISCORD_STUB_DIR/edited.json" "$(topic_message "$TOPIC_THREAD" "$word")"
   run_bin -1 --separate-stderr team-open --daniel "$word" --channel "$TOPIC_THREAD" proj topic research ingest "Ingest"
-  assert_equal "$stderr" "team-open: Discord message $word in channel $TOPIC_THREAD was edited at 2026-11-24T10:05:00+00:00, so its text may not be what Daniel first sent: ask them to say it again as a new message"
+  assert_equal "$stderr" "team-open: Discord message $word in channel $TOPIC_THREAD cannot open a topic: message $word was edited, so it is not the text Daniel sent; ask for the word again in a new message"
   assert_equal "$(taken_state)" "$before"
 
   word=$(topic_word "$TOPIC_OTHER")
@@ -1193,18 +1195,17 @@ topic_open_logged() {
   run_bin -1 --separate-stderr team-open --daniel "$word" --channel 1562486564871995482 proj topic research ingest "Ingest"
   assert_contains "$stderr" "cannot open a topic: channel 1562486564871995482 cannot be read from Discord, so it is not known to be under #assistant"
   word=$(topic_word "$TOPIC_THREAD")
-  rm "$DISCORD_DIR/$TOPIC_THREAD-$word.json"
+  rm "$(topic_message "$TOPIC_THREAD" "$word")"
   run_bin -1 --separate-stderr team-open --daniel "$word" --channel "$TOPIC_THREAD" proj topic research ingest "Ingest"
-  assert_equal "$stderr" "team-open: Discord message $word in channel $TOPIC_THREAD cannot open a topic: Discord message $word cannot be fetched from the #assistant thread $TOPIC_THREAD: curl: (22) The requested URL returned error: 404"
+  assert_equal "$stderr" "team-open: Discord message $word in channel $TOPIC_THREAD cannot open a topic: message $word is not in #assistant or a conversation under it"
   assert_equal "$(taken_state)" "$before"
 
   word=$(topic_word --ago 3700 "$TOPIC_THREAD")
-  : >"$STUB_CALLS/curl.log"
   run_bin -1 --separate-stderr team-open --daniel "$word" --channel "$TOPIC_THREAD" proj topic research ingest "Ingest"
   assert_contains "$stderr" "team-open: Discord message $word in channel $TOPIC_THREAD was sent at "
   assert_contains "$stderr" ", more than 60 minutes before this open, the limit for a topic's request: ask Daniel for a new message"
   # The age is read from the id, before Discord's message is.
-  [[ $(stub_calls curl) != *"/messages/"* ]]
+  [[ $(message_reads) != *" $word"* ]]
   assert_equal "$(taken_state)" "$before"
 
   word=$(topic_word "$TOPIC_THREAD")

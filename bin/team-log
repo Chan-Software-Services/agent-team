@@ -128,6 +128,13 @@
 #   team-log T<n> ci url=<url> head=<sha> outcome=<passed|failed|infrastructure|pending> [failed=<JSON array>] [look=true]
 #   team-log T<n> ci-rerun url=<url> head=<sha> check=<name> run=<id> job=<id>
 # as the contract's table below says of each field; run and job are kept as strings of digits.
+# Daniel's granting words, a merge-approved, their plan-approved, a merge-default-restored, a
+# resumed with a message, a retro-schedule and an architecture-schedule, are checked as above and
+# then logged by team word log, which has teamd read the message back through the door
+# (door-discord) and run its verifier for the word's kind (team_model::verify's table: Daniel's
+# by allowFrom, unedited, sent no earlier than its bound, in a place the kind counts in), append
+# the line under writer teamd, push it and bring waiting.md up to date; its refusal is team-log's,
+# exit 1, and exit 75 when teamd or the door cannot read the message, logging nothing either way.
 # An event of a kind the contract marks pushed at once (Daniel's word: answered, plan-approved,
 # plan-approval-withdrawn, merge-approved, merge-default-withdrawn, merge-default-restored,
 # retro-schedule, architecture-schedule) is committed and pushed to the team home's origin
@@ -380,7 +387,8 @@ fi
 # A plan approval says who approved which plan: Daniel, answering an ask the task logged in a
 # message sent no earlier than it, or the coordinator, with neither; team-log records the plan's
 # files (plan_files in bin/lib/team.sh) and scope.txt's lines itself, refuses an approval of a
-# closed task or of no plan, a second one by the same approver of the same files, and the
+# closed task or of no plan, a second one by the same approver of the same files while the first
+# stands (a voided or deferred word of Daniel's does not), and the
 # coordinator's after Daniel's withdrawal, which only their approval ends. A withdrawal
 # needs an approval standing (plan_approval in bin/lib/ledger.jq).
 if [[ $event == plan-approved || $event == plan-approval-withdrawn ]]; then
@@ -443,7 +451,7 @@ if [[ $event == plan-approved ]]; then
   fi
   parallel=null
   [[ ! -v seen[parallel] ]] || parallel=$(jq -cn --arg p "${seen[parallel]}" '$p')
-  standing=$(ledger_jq 'plan_approval | select(.state == "approved" and .by == $by and .plan == $plan and .parallel == $parallel) | .ts' \
+  standing=$(ledger_jq 'plan_approval | select(.state == "approved" and (.word // "logged") == "logged" and .by == $by and .plan == $plan and .parallel == $parallel) | .ts' \
     -r --arg by "$by" --argjson plan "$plan" --argjson parallel "$parallel" <<<"$TASK_EVENTS")
   [[ -z $standing ]] || die "$task's plan is approved already by $by, at $standing, with the same files and caps, so a second approval means nothing"
   typed=$(jq -c --argjson plan "$plan" --argjson scope "$scope" '.plan = $plan | if $scope == null then . else .scope = $scope end' <<<"$typed")
@@ -635,8 +643,21 @@ inbox() {
   refresh_inbox
 }
 
+# Daniel's granting words (merge-approved, their plan-approved, merge-default-restored, a resumed
+# with a message, retro-schedule and architecture-schedule) are logged by team word log, which has
+# teamd read the message back through the door, verify it and append the line under writer teamd,
+# then push and refresh waiting.md; a refusal logs nothing. The rest are team-log's own appends.
+granting() {
+  jq -e '.event as $e | ($e | IN("merge-approved", "merge-default-restored", "retro-schedule", "architecture-schedule"))
+    or ($e == "plan-approved" and .by == "Daniel") or ($e == "resumed" and .message != null)' <<<"$1" >/dev/null
+}
+
 [[ $1 != --* ]] || usage_error "$usage"
 check_event "$@"
+if granting "$typed"; then
+  TEAM_HOME=$TEAM_HOME "$TEAM_LIB/../team" word log "$(stamped "$typed")"
+  exit 0
+fi
 # Stamped now, after the checks, so a park's since is never later than its ts.
 ledger_append "$(stamped "$typed")"
 base_merge_note "$typed"

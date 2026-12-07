@@ -640,6 +640,16 @@ pub(crate) async fn run<J: Serialize, A: DeserializeOwned>(
     what: &str,
     job: &J,
 ) -> Result<A, Error> {
+    run_within(shared, kind, what, job, DEADLINE).await
+}
+
+pub(crate) async fn run_within<J: Serialize, A: DeserializeOwned>(
+    shared: &Shared,
+    kind: JobKind,
+    what: &str,
+    job: &J,
+    wait: Duration,
+) -> Result<A, Error> {
     let fields = match serde_json::to_value(job) {
         Ok(Value::Object(fields)) => fields,
         Ok(_) | Err(_) => {
@@ -655,7 +665,7 @@ pub(crate) async fn run<J: Serialize, A: DeserializeOwned>(
             kind,
             what: what.to_owned(),
             fields,
-            wait: DEADLINE,
+            wait,
         })
         .await?;
     serde_json::from_value(Value::Object(result.0)).map_err(|error| {

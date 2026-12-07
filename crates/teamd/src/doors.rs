@@ -119,6 +119,11 @@ impl Doors {
         }
     }
 
+    #[must_use]
+    pub fn connected(&self, door: DoorKind) -> bool {
+        self.state().streams.contains_key(&door)
+    }
+
     pub fn disconnect(&self, door: DoorKind, connection: u64) {
         let mut state = self.state();
         if state.jobs.disconnect(door, connection) {

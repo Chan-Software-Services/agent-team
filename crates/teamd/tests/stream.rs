@@ -231,6 +231,7 @@ fn serve(
             harness: Arc::new(|| Err(unserved("a harness"))),
             doors: Doors::new().expect("the doors"),
             keep_alive,
+            rechecks: teamd::words::Rechecks::channel().0,
         });
         tokio::spawn(async move {
             while let Some(job) = queue.recv().await {

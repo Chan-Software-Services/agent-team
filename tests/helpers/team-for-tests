@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
 # The team every test runs, as TEAM_CLI (tests/helpers/common.bash's sandbox): the run's prebuilt
 # binary, TEAM_CLI_FOR_TESTS, run with the arguments given. For team status, team lease, team
-# sessions, team report, team post, team ask, team answer and team conversation, which ask the
-# running teamd serve of TEAM_HOME, it first starts the test's own service when none serves that
-# home, as teamd-for-tests does for an append, and runs with the test's stubs off PATH
-# (tests/helpers/teamd-start.bash says how); for team post, team ask, team answer and team
-# conversation in a test that called discord_stub, it starts the test's door too
-# (tests/helpers/door-for-tests). team ask and team answer run with the test's PATH, stubs and
-# all, as the scripts they replaced did, since the client runs bin/lib/ledger-push and team-inbox
-# after the append, which a test stubs as it stubbed them then. A help
+# sessions, team report, team post, team ask, team answer, team word and team conversation, which
+# ask the running teamd serve of TEAM_HOME, it first starts the test's own service when none serves
+# that home, as teamd-for-tests does for an append, and runs with the test's stubs off PATH
+# (tests/helpers/teamd-start.bash says how); for team post, team ask, team answer, team word and
+# team conversation in a test that called discord_stub, it starts the test's door too
+# (tests/helpers/door-for-tests). team ask, team answer and team word run with the test's PATH,
+# stubs and all, as the scripts they replaced did, since the client runs bin/lib/ledger-push and
+# team-inbox after an append, which a test stubs as it stubbed them then. A help
 # request starts nothing. A test of one with no service runs TEAM_CLI_FOR_TESTS itself.
 # team-for-tests <team arguments>
 set -euo pipefail
 
 team=${TEAM_CLI_FOR_TESTS:?team-for-tests: TEAM_CLI_FOR_TESTS names no team}
-if [[ ${1:-} != @(status|lease|sessions|report|post|ask|answer|conversation) ]]; then
+if [[ ${1:-} != @(status|lease|sessions|report|post|ask|answer|word|conversation) ]]; then
   exec "$team" "$@"
 fi
 for word in "$@"; do
@@ -23,8 +23,8 @@ done
 test_path=$PATH
 source "$(dirname "${BASH_SOURCE[0]}")/teamd-start.bash"
 teamd_test_start "${TEAMD_FOR_TESTS:?team-for-tests: TEAMD_FOR_TESTS names no teamd}"
-if [[ $1 == @(post|ask|answer|conversation) && -n ${DOOR_DISCORD_FOR_TESTS:-} && -n ${TEAM_DISCORD_API:-} ]]; then
+if [[ $1 == @(post|ask|answer|word|conversation) && -n ${DOOR_DISCORD_FOR_TESTS:-} && -n ${TEAM_DISCORD_API:-} ]]; then
   "$(dirname "${BASH_SOURCE[0]}")/door-for-tests" >&2
 fi
-if [[ $1 == @(ask|answer) ]]; then PATH=$test_path; fi
+if [[ $1 == @(ask|answer|word) ]]; then PATH=$test_path; fi
 exec "$team" "$@"

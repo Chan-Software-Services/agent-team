@@ -32,22 +32,8 @@ setup() {
   mkdir -p "$TASK_DIR" "$UI"
   Q=$TASK_DIR/q.md
   echo "This is the page you are on." >"$Q"
-  echo '{"allowFrom": ["757"]}' >"$HOME/.claude/channels/discord/access.json"
   # The refresh of the waiting list after a walk starts or stops calls Discord for nothing.
   inbox_guild_kept
-  export DISCORD_DIR=$BATS_TEST_TMPDIR/discord
-  mkdir -p "$DISCORD_DIR"
-  # A post gets a new message id; a read of a message gets $DISCORD_DIR/<id>.json, or a 404.
-  stub_script curl <<'EOF'
-cat >/dev/null
-url=${*: -1}
-if [[ $url =~ /messages/([0-9]+)$ ]]; then
-  if [[ -f $DISCORD_DIR/${BASH_REMATCH[1]}.json ]]; then cat "$DISCORD_DIR/${BASH_REMATCH[1]}.json"; exit 0; fi
-  echo "curl: (22) The requested URL returned error: 404" >&2
-  exit 22
-fi
-printf '{"id":"%d","channel_id":"5555"}\n' "$((1564000000000000000 + $(wc -l <"$STUB_CALLS/curl.log")))"
-EOF
 }
 
 # The ledger events of an open task on <worktree> with the interview thread <thread>, and its
@@ -133,7 +119,8 @@ assert_nothing_sent() {
 # daniel_says <id> <text> [<author>]
 daniel_says() {
   jq -n --arg id "$1" --arg text "$2" --arg a "${3:-757}" \
-    '{id: $id, content: $text, author: {id: $a, username: "daniel"}}' >"$DISCORD_DIR/$1.json"
+    '{id: $id, channel_id: "5555", content: $text, author: {id: $a, username: "daniel"}}' \
+    >"$DISCORD_STUB_DIR/message-5555-$1.json"
 }
 
 # A Discord message id sent now.
@@ -267,7 +254,7 @@ ui-pick.md"
   as_planner -1 team-ui T22 --walk start --in interview --reseeded "$id"
   assert_contains "$output" "a planner session runs no team-ui"
   run_bin -1 --separate-stderr team-ui T22 --walk start --in interview --reseeded "$id"
-  assert_contains "$stderr" "is by daniel (999), who is not in allowFrom"
+  assert_contains "$stderr" "is not Daniel's: its author is daniel (999)"
   assert_equal "$(jq -c 'select(.event == "walk")' "$TEAM_HOME/ledger.jsonl")" ""
 }
 

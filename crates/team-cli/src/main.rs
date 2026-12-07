@@ -8,6 +8,7 @@ mod post;
 mod report;
 mod sessions;
 mod status;
+mod word;
 
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
@@ -201,7 +202,7 @@ enum Group {
 enum WordCommand {
     #[command(
         about = "Read a message back through the door and verify it as Daniel's word",
-        after_long_help = "Sends the read_word verb to teamd, which reads the message through the door and runs the verifier for --kind.\nWrites nothing but stdout: the place, channel, author and message.\nExits 1 refused, 75 when the door cannot read it.\nNot built yet: it exits 70 until a later release builds it."
+        after_long_help = "Sends the read_word verb to teamd, which reads the message back through the door (door-discord's read-source) and runs the verifier for --kind, whose table in team_model::verify lists the places each kind counts in: answer, script-yes, merge, plan, restore, lift, schedule, ops, load-check, topic, assistant, production-read or reseed.\nWith --task, the task's conversations are its places; each --place, a channel id or a name ending in one (\"#coordinator 1562...\"), is where the door reads, refused for a kind that counts in its own places alone.\n--since takes a UTC time or a message id, and a word sent before it is refused.\nThe message must be Daniel's, never edited, and in a place its kind counts in.\nWrites nothing but stdout: one JSON line, {place, channel, who, message: {id, content, created}}.\nRefuses a work session (\"a <role> session reads no word of Daniel's\").\nExits 1 refused, 2 a malformed command line, 75 when teamd or the door cannot read it."
     )]
     Read {
         #[arg(value_name = "MESSAGE", help = "The message's id")]
@@ -221,7 +222,7 @@ enum WordCommand {
     },
     #[command(
         about = "Log a granting word of Daniel's after reading it back and verifying it",
-        after_long_help = "Sends the log_word verb to teamd, which reads the line's message back through the door, verifies it and appends the line.\nRefuses a word the verifier refuses, logging nothing.\nNot built yet: it exits 70 until a later release builds it."
+        after_long_help = "bin/team-log's way to log a granting word: merge-approved, Daniel's plan-approved, merge-default-restored, resumed with a message, retro-schedule or architecture-schedule.\nSends the log_word verb to teamd, which reads the line's message back through the door, verifies it with the kind's places and its bound (a merge-approved's message sent no earlier than the event that first logged its head, a plan-approved's than its ask), and appends the line under writer teamd.\nThen runs bin/lib/ledger-push when teamd's answer says push, and bin/team-inbox, a failure of which is one line on stderr, the word standing.\nRefuses, logging nothing: any other line, a word the verifier refuses, a machine that is fenced or lost the lease, and a work session.\nExits 1 refused, 2 a malformed command line, 75 when teamd or the door cannot read it."
     )]
     Log {
         #[arg(value_name = "LINE", help = "The word's ledger line, as JSON")]
@@ -620,8 +621,31 @@ fn run(
             )?;
             write_out(out, &text)
         }
-        Group::Word(WordCommand::Read { .. }) => Err(not_built("team word read")),
-        Group::Word(WordCommand::Log { .. }) => Err(not_built("team word log")),
+        Group::Word(WordCommand::Read {
+            message,
+            kind,
+            task,
+            place,
+            since,
+        }) => {
+            let platform = platform(os)?;
+            let text = word::read(
+                platform.as_ref(),
+                word::Read {
+                    message,
+                    kind,
+                    task,
+                    places: place,
+                    since,
+                },
+            )?;
+            write_out(out, &text)
+        }
+        Group::Word(WordCommand::Log { line }) => {
+            let platform = platform(os)?;
+            let text = word::log(platform.as_ref(), &line, out.stderr)?;
+            write_out(out, &text)
+        }
         Group::Post {
             task,
             coordinator,
@@ -688,10 +712,6 @@ fn write_out(out: &mut Out<'_>, text: &str) -> Result<u8, Error> {
         .write_all(text.as_bytes())
         .map_err(|error| output_failed(&error))
         .map(|()| 0)
-}
-
-fn not_built(command: &str) -> Error {
-    Error::bug(Reason::NotBuiltYet(command.to_owned()))
 }
 
 fn exit(code: u8) -> ExitCode {
@@ -990,46 +1010,40 @@ mod tests {
     }
 
     #[test]
-    fn each_command_of_phase_two_after_posting_exits_70_saying_it_is_not_built_yet() {
-        for (line, command) in [
-            (
-                &["team", "word", "read", "1562", "--kind", "merge"][..],
-                "team word read",
-            ),
-            (
-                &[
-                    "team",
-                    "word",
-                    "read",
-                    "1562",
-                    "--kind",
-                    "answer",
-                    "--task",
-                    "T1",
-                    "--place",
-                    "coordinator",
-                    "--place",
-                    "conversation",
-                    "--since",
-                    "2026-12-07T10:00:00Z",
-                ],
-                "team word read",
-            ),
-            (&["team", "word", "log", "{}"], "team word log"),
+    fn team_word_read_takes_its_kind_task_places_and_since_and_log_refuses_a_line_that_is_not_json()
+    {
+        for line in [
+            &["team", "word", "read", "1562", "--kind", "merge"][..],
+            &[
+                "team",
+                "word",
+                "read",
+                "1562",
+                "--kind",
+                "answer",
+                "--task",
+                "T1",
+                "--place",
+                "#coordinator 77",
+                "--place",
+                "78",
+                "--since",
+                "2026-12-07T10:00:00Z",
+            ],
+            &["team", "word", "log", "{}"],
         ] {
-            let (result, stdout) = outcome(line, "linux");
-            let error = result.expect_err("not built yet");
-            assert_eq!(
-                (error.class, error.to_string(), stdout),
-                (
-                    Class::Bug,
-                    format!("{command} is not built yet"),
-                    String::new()
-                ),
-                "{line:?}"
-            );
-            assert_eq!(exit_code(&error), 70);
+            assert!(parse(&words(line), &mut Vec::new()).is_ok(), "{line:?}");
         }
+        let (result, stdout) = outcome(&["team", "word", "log", "{"], "linux");
+        let error = result.expect_err("refused");
+        assert_eq!((error.class, stdout), (Class::Refused, String::new()));
+        assert!(
+            error
+                .to_string()
+                .starts_with("team word log takes one ledger line, a JSON object: "),
+            "{error}"
+        );
+        assert_eq!(exit_code(&error), 1);
     }
 
     #[test]

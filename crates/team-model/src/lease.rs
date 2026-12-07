@@ -1726,6 +1726,7 @@ pub const POSTS: &str = "posts nothing to Discord; the coordinator on the holder
 pub const ASSISTANT_POSTS: &str =
     "posts nothing to Discord; the assistant on the holder answers #assistant.";
 pub const ANSWERS: &str = "logs no answer; the coordinator on the holder takes Daniel's answers.";
+pub const WORDS: &str = "logs no word of Daniel's; the coordinator on the holder logs them.";
 pub const WAITS: &str =
     "waits on no interview; stop, since the coordinator on the holder takes the task on.";
 pub const ARCHIVES: &str = "archives no thread; the coordinator on the holder does.";

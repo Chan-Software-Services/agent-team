@@ -352,6 +352,7 @@ pub enum Reason {
     AskRefused(String),
     AskNotLogged(String),
     AnswerRefused(String),
+    WordRefused(String),
     DoorFailed {
         door: DoorKind,
         what: String,
@@ -538,6 +539,7 @@ impl Reason {
             Reason::AskRefused(_) => "ask_refused",
             Reason::AskNotLogged(_) => "ask_not_logged",
             Reason::AnswerRefused(_) => "answer_refused",
+            Reason::WordRefused(_) => "word_refused",
             Reason::DoorFailed { .. } => "door_failed",
             Reason::EventsPastTheLedger { .. } => "events_past_the_ledger",
         }
@@ -1126,7 +1128,8 @@ impl fmt::Display for Reason {
             | Reason::ConversationRefused(why)
             | Reason::AskRefused(why)
             | Reason::AskNotLogged(why)
-            | Reason::AnswerRefused(why) => formatter.write_str(why),
+            | Reason::AnswerRefused(why)
+            | Reason::WordRefused(why) => formatter.write_str(why),
             Reason::DoorFailed { door, what, reason } => {
                 write!(formatter, "{door} could not do {what}: {reason}")
             }
@@ -2045,6 +2048,12 @@ mod tests {
             (
                 Reason::AnswerRefused("T7 never asked port; it has asked nothing".to_owned()),
                 "T7 never asked port; it has asked nothing",
+            ),
+            (
+                Reason::WordRefused(
+                    "a merge word counts only in #coordinator, so no --place names another place for it".to_owned(),
+                ),
+                "a merge word counts only in #coordinator, so no --place names another place for it",
             ),
             (
                 Reason::DoorFailed {

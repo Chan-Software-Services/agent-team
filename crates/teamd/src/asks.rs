@@ -13,14 +13,14 @@ use team_core::door::JobKind;
 use team_core::items;
 use team_core::writer::Batched;
 use team_core::{door_post, effects, ledger};
-use team_model::authority::{Principal, SessionKind, WordKind};
+use team_model::authority::{Principal, SessionKind};
 use team_model::chain::sha256_hex;
 use team_model::effect::{EffectKey, Effects};
 use team_model::error::{Error, Reason};
 use team_model::ids::{DoorRef, ItemId, TaskId, Ts};
 use team_model::lease::{ANSWERS, POSTS};
 use team_model::lifecycle::{Status, TABLE};
-use team_model::verify::{self, Bound, PlaceRule, Role, Since, SourceRead, Stage, WordContext};
+use team_model::verify::{self, Bound, ReadKind, Role, Since, SourceRead, Stage, WordContext};
 
 use crate::api::Shared;
 use crate::posts::{
@@ -498,16 +498,22 @@ pub async fn answer(
         .into_iter()
         .filter_map(|conversation| DoorRef::discord(conversation).ok())
         .collect::<Vec<_>>();
-    let (places, rules) = match &request.channel {
+    let kind = if script {
+        ReadKind::ScriptYes
+    } else {
+        ReadKind::Answer
+    };
+    let (places, named) = match &request.channel {
         Some(channel) => {
             if !discord_id(channel) {
                 return Err(answer_refused(&format!(
                     "{channel} is not a Discord channel id"
                 )));
             }
+            let channel = DoorRef::discord(channel.as_str())?;
             (
-                vec![DoorPlace::Conversation(DoorRef::discord(channel.as_str())?)],
-                vec![PlaceRule::Role(Role::Assistant)],
+                vec![DoorPlace::Conversation(channel.clone())],
+                vec![channel],
             )
         }
         None => (
@@ -518,12 +524,10 @@ pub async fn answer(
                 .into_iter()
                 .chain([DoorPlace::Channel(DoorChannel::Coordinator)])
                 .collect(),
-            vec![
-                PlaceRule::TaskConversation,
-                PlaceRule::Role(Role::Coordinator),
-            ],
+            Vec::new(),
         ),
     };
+    let rules = kind.rules(&named, None)?;
     let reference = DoorRef::discord(message)?;
     let what = format!("the read of message {message}");
     let read: SourceAnswer = run(
@@ -536,11 +540,6 @@ pub async fn answer(
         },
     )
     .await?;
-    let kind = if script {
-        WordKind::ScriptYes
-    } else {
-        WordKind::RequestAnswer
-    };
     let context = WordContext {
         message: reference.clone(),
         stage: Stage::First,
@@ -549,8 +548,8 @@ pub async fn answer(
         since: Some(since(&task, &id, &asked)?),
         places: rules,
     };
-    let verified =
-        verify::verify(kind, &source_read(read)?, &context).map_err(|refusal| refusal.error)?;
+    let verified = verify::verify_read(kind, &source_read(read)?, &context)
+        .map_err(|refusal| refusal.error)?;
     if verified.content.trim().is_empty() {
         return Err(Error::refused(Reason::WordHasNoText(message.to_owned())));
     }
@@ -660,7 +659,7 @@ async fn numbered(
     Err(answer_refused(&refusal))
 }
 
-fn since(task: &TaskId, id: &str, asked: &Value) -> Result<Since, Error> {
+pub(crate) fn since(task: &TaskId, id: &str, asked: &Value) -> Result<Since, Error> {
     let question = asked
         .get("message")
         .map(items::door_id)
@@ -683,7 +682,7 @@ fn since(task: &TaskId, id: &str, asked: &Value) -> Result<Since, Error> {
     })
 }
 
-fn snowflake_time(id: &str) -> Result<Ts, Error> {
+pub(crate) fn snowflake_time(id: &str) -> Result<Ts, Error> {
     let milliseconds = id
         .parse::<u64>()
         .ok()
@@ -692,7 +691,7 @@ fn snowflake_time(id: &str) -> Result<Ts, Error> {
     Ok(Ts::at(UNIX_EPOCH + Duration::from_millis(milliseconds)))
 }
 
-fn source_read(answer: SourceAnswer) -> Result<SourceRead, Error> {
+pub(crate) fn source_read(answer: SourceAnswer) -> Result<SourceRead, Error> {
     Ok(match answer {
         SourceAnswer::NotFound => SourceRead::NotFound,
         SourceAnswer::Unreachable { reason } => SourceRead::Unreachable { reason },
@@ -723,7 +722,7 @@ fn source_read(answer: SourceAnswer) -> Result<SourceRead, Error> {
     })
 }
 
-fn push_due(batched: &Batched) -> Option<PushDue> {
+pub(crate) fn push_due(batched: &Batched) -> Option<PushDue> {
     if !batched.appended.iter().any(|appended| appended.push) {
         return None;
     }
@@ -742,7 +741,7 @@ fn push_due(batched: &Batched) -> Option<PushDue> {
     Some(due)
 }
 
-async fn events_of(shared: &Arc<Shared>, task: &TaskId) -> Result<Vec<Value>, Error> {
+pub(crate) async fn events_of(shared: &Arc<Shared>, task: &TaskId) -> Result<Vec<Value>, Error> {
     let path = ledger::ledger_path(&shared.platform.team_home()?);
     let platform = Arc::clone(&shared.platform);
     let task = task.as_str().to_owned();
@@ -751,7 +750,11 @@ async fn events_of(shared: &Arc<Shared>, task: &TaskId) -> Result<Vec<Value>, Er
         .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))))
 }
 
-fn open(task: &TaskId, events: &[Value], refused: fn(&str) -> Error) -> Result<(), Error> {
+pub(crate) fn open(
+    task: &TaskId,
+    events: &[Value],
+    refused: fn(&str) -> Error,
+) -> Result<(), Error> {
     match TABLE.fold(events).status {
         Status::Open => Ok(()),
         Status::Closed | Status::ClosedOwnRetro => Err(refused(&format!("{task} is closed"))),
@@ -761,7 +764,7 @@ fn open(task: &TaskId, events: &[Value], refused: fn(&str) -> Error) -> Result<(
     }
 }
 
-fn task_of(task: &str, refused: fn(&str) -> Error) -> Result<TaskId, Error> {
+pub(crate) fn task_of(task: &str, refused: fn(&str) -> Error) -> Result<TaskId, Error> {
     let parsed = TaskId::new(task)?;
     if parsed.is_team() {
         return Err(refused(&format!("{task} names no task")));
@@ -783,7 +786,7 @@ fn ask_id(id: &str, refused: fn(&str) -> Error) -> Result<String, Error> {
     }
 }
 
-fn discord_id(id: &str) -> bool {
+pub(crate) fn discord_id(id: &str) -> bool {
     (1..=19).contains(&id.len())
         && !id.starts_with('0')
         && id.bytes().all(|byte| byte.is_ascii_digit())

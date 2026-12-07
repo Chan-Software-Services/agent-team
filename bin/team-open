@@ -452,12 +452,9 @@ if [[ $path == topic ]]; then
   sent=$(((10#$daniel >> 22) / 1000 + 1420070400))
   (($(date +%s) - sent <= TOPIC_REQUEST_MAX_AGE)) ||
     die "$where was sent at $(date -ud "@$sent" +%FT%TZ), more than $((TOPIC_REQUEST_MAX_AGE / 60)) minutes before this open, the limit for a topic's request: ask Daniel for a new message"
-  word=$(daniel_message "$daniel" "the topic's request" "$place" 2>"$word_err") ||
+  word=$(daniel_message "$daniel" topic "" "$place" 2>"$word_err") ||
     die "$where cannot open a topic: $(grep -m 1 . "$word_err")"
   team_tmp_rm "$word_err"
-  edited=$(jq -r '.message.edited_timestamp // empty' <<<"$word")
-  [[ -z $edited ]] ||
-    die "$where was edited at $edited, so its text may not be what Daniel first sent: ask them to say it again as a new message"
   topic_wait=${TEAM_TOPIC_OPEN_WAIT_SECONDS:-60}
   [[ $topic_wait =~ ^[1-9][0-9]*$ ]] ||
     die "TEAM_TOPIC_OPEN_WAIT_SECONDS must be a whole number of seconds from 1, not '$topic_wait'"

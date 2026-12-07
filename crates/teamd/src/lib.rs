@@ -12,3 +12,4 @@ pub mod service;
 pub mod stream;
 pub mod watch;
 pub mod watchdog;
+pub mod words;

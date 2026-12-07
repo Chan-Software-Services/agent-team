@@ -161,23 +161,23 @@ lease_check() {
 # Daniel's message <message> in <channel>, read from Discord as daniel_message gives it, held to
 # #assistant and its threads, or to an open topic's thread when a task's interview-conversation names
 # <channel> (topic_place; with "again", show's read of a word already taken, a closed topic's
-# too), and refused when edited: daniel_word <message> <channel> [again]
+# too), and refused when edited (the verifier's word kind assistant). A topic's thread is read with
+# its task, since the topic channel may be the interview channel too, so Discord alone cannot tell a
+# topic's thread from an interview's: teamd counts it as the topic's when that task is a topic whose
+# latest interview-conversation it is: daniel_word <message> <channel> [again]
 daniel_word() {
-  local place read_in word edited
+  local place read_in word topic=''
   if [[ $2 != "$ASSISTANT_CHANNEL" && -n $(interview_thread_task "$2") ]]; then
     place=$(topic_place "$2" ${3:+--closed} 2>"$scratch/error") || die "$(<"$scratch/error")"
     # daniel_message reads a place by the id it ends in, so it is given the name up to the id.
     read_in="the topic thread $2"
+    topic=${place##* of }
   else
     place=$(assistant_place "$2" 2>"$scratch/error") || die "$(<"$scratch/error")"
     read_in=$place
   fi
-  word=$(daniel_message "$1" "Daniel's word" "$read_in" 2>"$scratch/error") || die "$(<"$scratch/error")"
-  word=$(jq -c --arg place "$place" '.place = $place' <<<"$word")
-  edited=$(jq -r '.message.edited_timestamp // empty' <<<"$word")
-  [[ -z $edited ]] ||
-    die "Discord message $1 was edited at $edited, so its text may not be what Daniel first sent: ask them to say it again as a new message"
-  printf '%s\n' "$word"
+  word=$(daniel_message "$1" assistant "$topic" "$read_in" 2>"$scratch/error") || die "$(<"$scratch/error")"
+  jq -c --arg place "$place" '.place = $place' <<<"$word"
 }
 
 # Commit the hand-off's records and push them, saying on stderr when they are not on origin:

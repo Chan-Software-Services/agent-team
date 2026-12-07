@@ -141,13 +141,8 @@ on_word() {
 # Refuse unless Daniel's message $reseeded says the primary stack was just reseeded, and names its
 # one port, read back from Discord, and set $reseeded_port to that port: check_reseeded
 check_reseeded() {
-  local places=() channel word sent
-  while IFS= read -r channel; do
-    places+=("$task's thread $channel")
-  done < <(jq -r '(map(select(.event == "interview-conversation")) | last | (.conversation | if type == "object" then .id else . end) | strings),
-    (map(select(.event == "conversation")) | last | (.conversation | if type == "object" then .id else . end) | strings)' <<<"$events")
-  places+=("#coordinator $COORDINATOR_CHANNEL")
-  word=$(daniel_message "$reseeded" "the word that the primary stack was reseeded" "${places[@]}" 2>&1) || die "$word"
+  local word sent
+  word=$(daniel_message "$reseeded" reseed "$task" 2>&1) || die "$word"
   jq -e '.message.content | strings | test("seed"; "i")' <<<"$word" >/dev/null ||
     die "Discord message $reseeded does not say the primary stack was reseeded: ask Daniel to say so in a new message"
   # A Discord id holds the milliseconds since 2015-01-01 above its low 22 bits.

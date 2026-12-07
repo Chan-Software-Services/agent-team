@@ -10,8 +10,8 @@ use crate::wire::{
     AskRequest, ConversationArchiveAnswer, ConversationArchiveRequest, ConversationOpenAnswer,
     ConversationOpenRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope, EventsQuery, Hello,
     LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer,
-    LeaseTakeRequest, PostAnswer, PostRequest, ReportShowAnswer, SessionsAnswer, Status,
-    StreamFrame,
+    LeaseTakeRequest, LogWordAnswer, LogWordRequest, PostAnswer, PostRequest, ReadWordAnswer,
+    ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame,
 };
 
 pub const SCHEMA_FILE: &str = "crates/team-api/api-v1.schema.json";
@@ -145,7 +145,14 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
             Some(generator.subschema_for::<AnswerAskRequest>().to_value()),
             Some(generator.subschema_for::<AnswerAskAnswer>().to_value()),
         ),
-        Verb::ReadWord | Verb::LogWord => (None, None),
+        Verb::ReadWord => (
+            Some(generator.subschema_for::<ReadWordRequest>().to_value()),
+            Some(generator.subschema_for::<ReadWordAnswer>().to_value()),
+        ),
+        Verb::LogWord => (
+            Some(generator.subschema_for::<LogWordRequest>().to_value()),
+            Some(generator.subschema_for::<LogWordAnswer>().to_value()),
+        ),
     }
 }
 

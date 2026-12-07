@@ -17,8 +17,9 @@ use team_api::verbs::{Method, Target};
 use team_api::wire::DoorJobResult;
 use team_api::wire::{
     API_VERSION, AppendAnswer, AppendRequest, CallLimit, EffectsStatus, ErrorEnvelope, Fenced,
-    Hello, LeaseAnchor, LeaseAnswer, LedgerStatus, NamedSession, ReplayStatus, ReportShowAnswer,
-    Running, ScheduleStatus, SessionRow, SessionsAnswer, Status, Unextended, http_status,
+    Hello, LeaseAnchor, LeaseAnswer, LeaseOutcome, LedgerStatus, NamedSession, ReplayStatus,
+    ReportShowAnswer, Running, ScheduleStatus, SessionRow, SessionsAnswer, Status, Unextended,
+    http_status,
 };
 use team_core::conversations::TaskConversations;
 use team_core::ledger;
@@ -46,6 +47,7 @@ use crate::post_sender;
 use crate::posts;
 use crate::reports;
 use crate::stream::{self, EventBody};
+use crate::words::{self, Recheck, Rechecks};
 
 const BODY_LIMIT: usize = 1024 * 1024;
 const JSON: &str = "application/json";
@@ -135,6 +137,7 @@ pub struct Shared {
     pub harness: HarnessFactory,
     pub doors: Doors,
     pub keep_alive: Duration,
+    pub rechecks: Rechecks,
 }
 
 pub type Observe = Arc<dyn Fn() -> Result<Vec<Listed>, Error> + Send + Sync>;
@@ -388,7 +391,20 @@ async fn answer(
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| asks::answer(shared, request)).await?)
         }
-        Target::ReadWord | Target::LogWord => Err(not_built(target.verb())),
+        Target::ReadWord => {
+            let sender = post_sender::sender(shared, caller.pid).await?;
+            asks::worker_refusal(&sender, "reads no word of Daniel's")?;
+            authorize(&sender, Verb::ReadWord)?;
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| words::read(shared, request)).await?)
+        }
+        Target::LogWord => {
+            let sender = post_sender::sender(shared, caller.pid).await?;
+            asks::worker_refusal(&sender, "logs no word of Daniel's")?;
+            authorize(&sender, Verb::LogWord)?;
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| words::log(shared, request)).await?)
+        }
     }
 }
 
@@ -411,10 +427,6 @@ where
     tokio::spawn(work(Arc::clone(shared)))
         .await
         .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))))
-}
-
-fn not_built(verb: Verb) -> Error {
-    Error::bug(Reason::NotBuiltYet(format!("teamd's {}", verb.name())))
 }
 
 fn hello(shared: &Shared) -> Hello {
@@ -619,6 +631,9 @@ async fn read<T: DeserializeOwned>(body: Incoming) -> Result<T, Error> {
 async fn take(shared: &Shared, body: Incoming) -> Result<LeaseAnswer, Error> {
     let taken = shared.lease.take(read(body).await?).await?;
     let mut answer = taken.answer;
+    if answer.outcome == LeaseOutcome::Written {
+        shared.rechecks.want(Recheck::All);
+    }
     if let Some(record) = taken.record {
         let request = Request {
             writer: lease::WRITER.to_owned(),

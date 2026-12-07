@@ -50,7 +50,7 @@ OWN_REASON="the team's own project merges unattended only behind the reviewer Ap
     by: "Discord message 1562661774950400000 in the task'"'"'s thread 1563, from daniel (757)",
     project: "proj", branch: "feat/T14-tooling", message: {door: "discord", id: "1562661774950400000"}, channel: {door: "discord", id: "1563"},
     url: "https://github.com/owner/proj/pull/5", approval: "default"}')"
-  assert_equal "$(reads | jq -r '.[-1]')" "https://discord.com/api/v10/channels/1563/messages/1562661774950400000"
+  assert_equal "$(reads | tail -n 1)" "1563 1562661774950400000"
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
   assert_equal "$status" 0
 }
@@ -124,11 +124,11 @@ default_said() {
   event "$2" "merge-default-$1" "{scope: \"$3\", message: \"$4\", channel: \"${5:-$COORDINATOR}\"}"
 }
 
-# Discord's message <message> in <channel> (#coordinator's by default), by user <author> (757,
+# Message <message> on the stub Discord, in <channel> (#coordinator's by default), by user <author> (757,
 # Daniel, by default): discord_has <message> [<channel>] [<author>]
 discord_has() {
   jq -n --arg m "$1" --arg c "${2:-$COORDINATOR}" --arg a "${3:-757}" \
-    '{id: $m, channel_id: $c, content: "give it back", author: {id: $a, username: "daniel"}}' >"$discord/${2:-$COORDINATOR}-$1.json"
+    '{id: $m, channel_id: $c, content: "give it back", author: {id: $a, username: "daniel"}}' >"$DISCORD_STUB_DIR/message-${2:-$COORDINATOR}-$1.json"
 }
 
 @test "the default word withdrawn for the task, its project or every project is refused, naming the withdrawal, its message never read" {
@@ -160,7 +160,7 @@ discord_has() {
   run_bin -0 team-merge T14
   assert_equal "$(merged_events | jq -r '[.approval, .by] | join(" ")')" "default the plan $COORDINATOR_PLAN"
   # The giving back's message is read, the withdrawal's never.
-  assert_equal "$(reads | jq -r '.[-1]')" "https://discord.com/api/v10/channels/$COORDINATOR/messages/1562692000000000000"
+  assert_equal "$(reads | tail -n 1)" "$COORDINATOR 1562692000000000000"
 
   # In the thread of the task it was logged under, read there.
   merge_again
@@ -168,26 +168,26 @@ discord_has() {
   event T9 conversation '{conversation: "1999"}'
   default_said restored T9 all 1562692000000000000 1999
   discord_has 1562692000000000000 1999
-  rm -f "$STUB_CALLS/curl.log"
+  rm -f "$DISCORD_STUB_DIR/calls.jsonl"
   run_bin -0 team-merge T14
-  assert_equal "$(reads | jq -r '.[-1]')" "https://discord.com/api/v10/channels/1999/messages/1562692000000000000"
+  assert_equal "$(reads)" "1999 1562692000000000000"
 }
 
-@test "a giving back Discord cannot show, by an author not in allowFrom, or in a channel neither #coordinator nor its task's thread holds nothing" {
+@test "a giving back Discord cannot show, by an author who is not Daniel, or in a channel neither #coordinator nor its task's thread holds nothing" {
   default_word
   default_said withdrawn T9 proj 1562676874444800000
   default_said restored T9 all 1562692000000000000
   local given="the default word was given back for every project at 2026-10-22T02:00:00Z in Discord message 1562692000000000000"
-  refused "$given, which does not read back: Discord message 1562692000000000000 cannot be fetched from #coordinator $COORDINATOR: curl: (22) The requested URL returned error: 404" \
+  refused "$given, which does not read back: message 1562692000000000000 is not in conversation 1562486564871995482" \
     "$(ask_per_head)"
   assert_equal "$(grep -c '^  ' <<<"$stderr")" 2
   discord_has 1562692000000000000 "$COORDINATOR" 999
-  refused "$given, which does not read back: Discord message 1562692000000000000 is by daniel (999), who is not in allowFrom of ~/.claude/channels/discord/access.json"
+  refused "$given, which does not read back: message 1562692000000000000 is not Daniel's: its author is daniel (999)"
   # T14's thread is not T9's, so a giving back logged under T9 is never read there.
   jq -c 'select(.event != "merge-default-restored")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
   default_said restored T9 all 1562692000000000000 1563
   discord_has 1562692000000000000 1563
-  rm -f "$STUB_CALLS/curl.log"
+  rm -f "$DISCORD_STUB_DIR/calls.jsonl"
   refused "$given, in channel 1563, which is neither #coordinator nor T9's thread"
   assert_equal "$(reads)" ""
 }
@@ -228,7 +228,7 @@ discord_has() {
   default_word Daniel
   # 1562631575961600000 is 01:00, an hour before the ask at 02:00.
   plan_approved Daniel 1562631575961600000
-  refused "Discord message 1562631575961600000 was sent at 2026-10-22T01:00:00Z, before the asked plan-T14 at 2026-10-22T02:00:00Z, so it is not Daniel's word on this PR" \
+  refused "message 1562631575961600000 was sent before 2026-10-22T02:00:00Z, the asked plan-T14, so it is not Daniel's word on this PR" \
     "$(ask_per_head)"
   assert_equal "$(reads)" ""
 
@@ -238,13 +238,13 @@ discord_has() {
   assert_equal "$(reads)" ""
 }
 
-@test "an approval of Daniel's that Discord cannot show, or by an author not in allowFrom, is refused" {
+@test "an approval of Daniel's that Discord cannot show, or by an author who is not Daniel, is refused" {
   default_word Daniel
-  rm "$discord/1563-1562661774950400000.json"
-  refused "Discord message 1562661774950400000 cannot be fetched from the task's thread 1563 or #coordinator $COORDINATOR" \
+  rm "$DISCORD_STUB_DIR/message-1563-1562661774950400000.json"
+  refused "message 1562661774950400000 is not in the task's conversation or #coordinator" \
     "$(ask_per_head)"
   approved_by 999
-  refused "Discord message 1562661774950400000 is by daniel (999), who is not in allowFrom" "$(ask_per_head)"
+  refused "message 1562661774950400000 is not Daniel's: its author is daniel (999)" "$(ask_per_head)"
 }
 
 @test "the team's own project is refused on the default word by repo, by name and by path, with any approval, reading nothing more" {
@@ -284,7 +284,7 @@ discord_has() {
   default_word Daniel
   event T14 merge-approved '{url: "https://github.com/owner/proj/pull/5", message: "1562661774950400000"}'
   approved_by 999
-  refused "Discord message 1562661774950400000 is by daniel (999), who is not in allowFrom" "$OWN_REASON" "$(ask_per_head)"
+  refused "message 1562661774950400000 is not Daniel's: its author is daniel (999)" "$OWN_REASON" "$(ask_per_head)"
   assert_equal "$(grep -c '^  ' <<<"$stderr")" 3
   assert_equal "$(tail -n 1 <<<"$stderr")" "  $(ask_per_head)"
 }
@@ -866,7 +866,7 @@ OWN_LEGACY="the team's own project merges unattended only on a plan Daniel appro
     by: "Discord message 1562661774950400000 in the task'"'"'s thread 1563, from daniel (757)",
     project: "agent-team", branch: "feat/T14-tooling", message: {door: "discord", id: "1562661774950400000"}, channel: {door: "discord", id: "1563"},
     url: "https://github.com/owner/proj/pull/5", approval: "default", check_run: 4242}')"
-  assert_equal "$(reads | jq -r '.[-1]')" "https://discord.com/api/v10/channels/1563/messages/1562661774950400000"
+  assert_equal "$(reads | tail -n 1)" "1563 1562661774950400000"
   assert_equal "$(posts | wc -l)" 1
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
   assert_equal "$status" 0

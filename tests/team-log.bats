@@ -5,6 +5,7 @@ load helpers/common
 
 setup() {
   sandbox
+  discord_stub
   CONTRACT=$REPO_ROOT/bin/lib/ledger-contract.json
   STRICT_FROM=$(jq -r .strict_from "$CONTRACT")
 }
@@ -14,9 +15,12 @@ ledger_without_ts() {
   jq -c 'del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
-# A Discord message id sent a minute from now: soon
+# A Discord message id sent a minute from now, Daniel's message in #coordinator on the stub
+# Discord the setup started: soon
 soon() {
-  echo $(((($(date -u +%s) + 60 - 1420070400) * 1000) << 22))
+  local id=$(((($(date -u +%s) + 60 - 1420070400) * 1000) << 22))
+  daniel_said "$id"
+  echo "$id"
 }
 
 assert_ledger_empty() {
@@ -134,7 +138,7 @@ asked team-log,teamd id text
 answered team-log,teamd id answer
 handoff team-assistant id kind from state
 ran team-run-approved id exit
-plan-approved team-log by
+plan-approved team-log,teamd by
 plan-approval-withdrawn team-log message
 paused team-log,team-worker,teamd reason
 blocked team-log,teamd reason
@@ -147,17 +151,17 @@ review team-log verdict head
 gate-run team-log,teamd run head outcome
 ci team-log url head outcome
 ci-rerun team-log url head check run job
-merge-approved team-log url message
+merge-approved teamd url message
 merge-preapproved team-log project ask message scope
 merge-preapproval-withdrawn team-log project message
 merge-standing team-log project message channel
 merge-standing-withdrawn team-log project message channel
 merge-default-withdrawn team-log scope message channel
-merge-default-restored team-log scope message channel
+merge-default-restored teamd scope message channel
 branch-renamed team-log,teamd project branch
 failed team-log,teamd reason
-retro-schedule team-log every_hours message
-architecture-schedule team-log every_hours message
+retro-schedule teamd every_hours message
+architecture-schedule teamd every_hours message
 retro-change team-log retro proposals
 stowing team-stow machine cause roles
 stowed team-stow machine worktrees roles
@@ -246,13 +250,13 @@ TABLE
     grep -Eq "^  $retired +team-log +.*; pushed at once  \\(Retired \\(T276\\): .*team-log refuses a new one.*\\)$" <<<"$output"
   done
   grep -Eq '^  merge-default-withdrawn +team-log +scope, message \(id\), channel \(id\); pushed at once  \(Daniel withdrew the default merge word.*task, the task the line is logged under.*the latest of the two whose scope covers it .*decides.*\)$' <<<"$output"
-  grep -Eq '^  merge-default-restored +team-log +scope, message \(id\), channel \(id\); pushed at once  \(Daniel gave the default merge word back.*team-merge holds it only when Discord shows the message .*from an allowFrom author.*\)$' <<<"$output"
+  grep -Eq '^  merge-default-restored +teamd +scope, message \(id\), channel \(id\); pushed at once  \(Daniel gave the default merge word back.*teamd appends it for team word log once its verifier reads the message there as Daniel.s, unedited, and so does team-merge before it acts.*\)$' <<<"$output"
   grep -Eq '^  merged +team-merge +pr \(number\), merge, head, by; optional .*approval \(head\|default\|plan\|standing\), phases_left \(list of whole numbers\), check_run \(number\); pushed at once  \(approval: .*\)$' <<<"$output"
   grep -Eq '^  gate-run +team-log, teamd +run, head, outcome \(pushed\|red\|aborted\|stopped-green\); optional cause \(review\|notes\|gate-finding\|load\|tooling\|base-merge\|other\), minutes \(object\), approved \(list\), report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(.*approved the ids of the parks the builder approved itself.*\)$' <<<"$output"
   grep -Eq '^  closed +team-close +archive \(list\), returned \(list\), kept \(list\); optional conversations \(list\); pushed at once  \(.*legacy.*conversations: door.s references to the task.s conversations .*bin/lib/threads\.sh.*\)$' <<<"$output"
   grep -Eq '^  walk-message +team-thread, team-ui +-; optional message \(id\)  \(a message of Daniel.s on the walk that is on.*never its words.*\)$' <<<"$output"
   grep -Eq '^  walk +team-ui +state \(on\|off\); optional conversation_kind \(interview\), reseeded \(id\), reseeded_port \(number\)  \(a manual QC walk of the task.*team-ui --walk.*\)$' <<<"$output"
-  grep -Eq '^  merge-approved +team-log +url, message \(id\); optional head; pushed at once  \(.*team-log requires head of every new line.*\)$' <<<"$output"
+  grep -Eq '^  merge-approved +teamd +url, message \(id\); optional head; pushed at once  \(.*team-log requires head of every new line.*\)$' <<<"$output"
   grep -Eq '^  launch +team-worker +role, session, worktree, toolkits \(list\); optional project, branch, machine, category, model, model_from \(task\|launch\|config\|registry\|settings\|default\), effort, effort_from \(config\|settings\|default\), subagent_model, subagent_effort, request, message \(id\), brief, template, admission, past_ask \(list\), ticket, autocompact, autocompact_arm  \(request is the link to Daniel.s message, on an ops launch, and message a door.s reference to it, a message no other ops launch ran on \(team-worker refuses one that did\), which only an ops launch carries; category is the session.s category in the team home.s models.toml .*; model is the model the session was launched on, and model_from where it came from: .*config \(the line of models.toml for its category.*; effort is the effort the session was launched on, and effort_from where it came from: config .*; autocompact is the auto-compaction window the builder launched with .*; autocompact_arm is the arm of the builders. autocompaction trial the builder ran in .*; admission is the id of the capacity admission the launch was made on \(team-capacity admit.s first line\), absent on T0, ops and a launch from before 2026-11-11; past_ask is the ids of the open asks the launch went past \(team-worker --past-ask\), which then park nothing, absent when it names none; ticket is the two-digit number of the ticket whose ticket worktree a builder launched in .*\)$' <<<"$output"
   grep -Eq '^  answered +team-log, teamd +id, answer; optional message \(id\), item \(number\); pushed at once  \(Daniel.s answer to the asked of its id; .*never logged twice for one ask; item: .*team answer --item alone\)$' <<<"$output"
   grep -Eq '^  asked +team-log, teamd +id, text; optional message \(id\), script, sha256, tickets \(list\)  \(a decision put to Daniel, which parks the task by itself until it is answered .*script and sha256: .*together.*team-run-approved.*tickets: .*team ask --tickets.*\)$' <<<"$output"
@@ -263,8 +267,8 @@ TABLE
   grep -Eq '^  held +team-log +reason; optional cause \(daniel-hold\), message \(id\), head, since  \(Daniel.s hold on the task; .*\)$' <<<"$output"
   grep -Eq '^  paused +team-log, team-worker, teamd +reason; optional cause \(worker\|room\|stow\|coordinator-hold\|offline\|limit\|machine\|shutdown\), role, session, brief, since, report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(.*\)$' <<<"$output"
   grep -Eq '^  denied +team-log, denial-log, content-scan, reply-scan, teamd +role, what, why; optional session, way, report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(a denial the worker went past .*parks nothing and clears nothing.*a denial that stops the work is a blocked; denial-log, every worker.s PermissionDenied hook, .*never the tool.s input; content-scan and reply-scan, the outbound content scanner.s fronts, .*never the post.s text\)$' <<<"$output"
-  grep -Eq '^  retro-schedule +team-log +every_hours \(number\), message \(id\); pushed at once  \(.*every_hours 0 stops.*\)$' <<<"$output"
-  grep -Eq '^  architecture-schedule +team-log +every_hours \(number\), message \(id\); pushed at once  \(Daniel.s word on how often an architecture review runs, read by bin/lib/architecture .*every_hours 0 stops the architecture reviews, the Rust steps. included\)$' <<<"$output"
+  grep -Eq '^  retro-schedule +teamd +every_hours \(number\), message \(id\); pushed at once  \(.*every_hours 0 stops.*\)$' <<<"$output"
+  grep -Eq '^  architecture-schedule +teamd +every_hours \(number\), message \(id\); pushed at once  \(Daniel.s word on how often an architecture review runs, .*read by bin/lib/architecture .*every_hours 0 stops the architecture reviews, the Rust steps. included\)$' <<<"$output"
   grep -Eq '^  retro-change +team-log +retro, proposals  \(the task it is logged on builds those proposals of retro T<m>, or, logged on T<m> itself, records were changed in place for them; .*team-retro digest.*\)$' <<<"$output"
   grep -Eq '^  injection +team-log, teamd +role, source, text; optional report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(.*never the personal details.*\)$' <<<"$output"
   grep -Eq '^  stowed +team-stow +machine, worktrees \(list\), roles \(list\); optional sessions \(list\), cause \(level\|handoff\)  \(one per task team-stow stows, every open task at a handoff .*unfinished_roles.*\)$' <<<"$output"
@@ -535,12 +539,14 @@ LINES
   opened_task T14
   run_bin -0 team-log T14 ticket-done ticket=12 'commits=["1234567"]'
   run_bin -0 team-log T14 pr url=https://github.com/Chan-Software-Services/agent-team/pull/5 head=1234567 note=true
-  run_bin -0 team-log T14 merge-approved url=https://github.com/Chan-Software-Services/agent-team/pull/5 message=1563000000000000123456789 head=1234567
+  local message
+  message=$(soon)
+  run_bin -0 team-log T14 merge-approved url=https://github.com/Chan-Software-Services/agent-team/pull/5 message="$message" head=1234567
   assert_equal "$(logged_after 2)" "$(
-    cat <<'LINES'
+    cat <<LINES
 {"task":"T14","event":"ticket-done","ticket":"12","commits":["1234567"]}
 {"task":"T14","event":"pr","url":"https://github.com/Chan-Software-Services/agent-team/pull/5","head":"1234567","note":"true"}
-{"task":"T14","event":"merge-approved","url":"https://github.com/Chan-Software-Services/agent-team/pull/5","message":{"door":"discord","id":"1563000000000000123456789"},"head":"1234567"}
+{"task":"T14","event":"merge-approved","url":"https://github.com/Chan-Software-Services/agent-team/pull/5","message":{"door":"discord","id":"$message"},"head":"1234567"}
 LINES
   )"
 }
@@ -603,7 +609,8 @@ $TEAM_HOME/ledger.jsonl: 3 of 7 lines break the ledger contract"
   # a kind with one_of sets the first field of each (a question its text); a paused its cause, a
   # held Daniel's message and a resumed all=true, which team-log requires of each; plan-approved
   # the coordinator's, of the task's plan, and plan-approval-withdrawn, after it, its withdrawal;
-  # merge-default-withdrawn scope=task, and merge-default-restored, after it, gives it back.
+  # merge-default-withdrawn scope=task, and merge-default-restored, after it, gives it back. The
+# granting words teamd writes for team-log's line (team word log) count as team-log's.
   plan_registry
   opened T14 proj
   plan_md T14
@@ -624,7 +631,7 @@ $TEAM_HOME/ledger.jsonl: 3 of 7 lines break the ledger contract"
     run_bin -0 team-log T14 "$kind" "${args[@]}" "note=why $kind"
     count=$((count + 1))
     assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r '.event + " " + .note')" "$kind why $kind"
-  done < <(jq -r '.kinds | to_entries[] | select(([.value.writer] | flatten | index("team-log")) and (.value.retired | not)) | .key' "$CONTRACT")
+  done < <(jq -r '.kinds | to_entries[] | select(([.value.writer] | flatten | index("team-log")) or (.key | IN("merge-approved", "merge-default-restored", "retro-schedule", "architecture-schedule"))) | select(.value.retired | not) | .key' "$CONTRACT")
   assert_equal "$count" "27"
   run_bin -0 team-log --check
 }
@@ -716,6 +723,9 @@ $TEAM_HOME/ledger.jsonl: 3 of 7 lines break the ledger contract"
 
 @test "retro-schedule and architecture-schedule record Daniel's cadence with the Discord message it was said in" {
   opened_task T26
+  daniel_said 1563171945980370967
+  daniel_said 1563171945980370999
+  daniel_said 1563171945980371001
   run_bin -0 team-log T26 retro-schedule every_hours=48 message=1563171945980370967
   run_bin -0 team-log T26 retro-schedule every_hours=0 message=1563171945980370999
   run_bin -0 team-log T26 architecture-schedule every_hours=168 message=1563171945980371001
@@ -2094,7 +2104,7 @@ origin_subject() {
     else
       assert_equal "$(git -C "${team_origin:?}" rev-parse dev)" "$tip"
     fi
-  done < <(jq -r '.kinds | to_entries[] | select(([.value.writer] | flatten | index("team-log")) and (.value.retired | not)) | .key' "$CONTRACT")
+  done < <(jq -r '.kinds | to_entries[] | select(([.value.writer] | flatten | index("team-log")) or (.key | IN("merge-approved", "merge-default-restored", "retro-schedule", "architecture-schedule"))) | select(.value.retired | not) | .key' "$CONTRACT")
   # The answered among them is one given at the terminal, with no message, and the
   # plan-approved the coordinator's, which the plan-approval-withdrawn after it withdraws, and the
   # merge-default-restored gives back the task's default word the merge-default-withdrawn withdrew.
@@ -2297,6 +2307,7 @@ T14_state() {
   run_bin -1 team-log T14 resumed id=waiting-1
   assert_equal "$output" "team-log: refusing a ledger event: lifecycle: $ask"
   cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before.jsonl"
+  daniel_said 1567157155797139610
   run_bin -0 --separate-stderr team-log T14 resumed id=held-1 message=1567157155797139610
   assert_equal "$stderr" ""
   assert_equal "$(T14_state)" '["planning",["waiting-1"]]'

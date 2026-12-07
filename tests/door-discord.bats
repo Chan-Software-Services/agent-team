@@ -95,3 +95,23 @@ door_log() {
   assert_equal "$(tail -n 1 "$DISCORD_STUB_DIR/calls.jsonl")" \
     '{"method":"POST","path":"channels/1562486564871995482/messages","authorized":false,"body":{"content":"hi"}}'
 }
+
+@test "the stub Discord lives as long as the shell it is tied to, past any idle time, and exits with it" {
+  local dir=$BATS_TEST_TMPDIR/tied owner stub tick
+  mkdir -p "$dir"
+  sleep 30 &
+  owner=$!
+  "$REPO_ROOT/tests/helpers/discord-stub" "$dir" --idle-exit 0.2 --while "$owner" </dev/null >/dev/null 2>&1 &
+  stub=$!
+  for ((tick = 0; tick < 100; tick++)); do [[ ! -s $dir/port ]] || break; sleep 0.05; done
+  [[ -s $dir/port ]]
+  # No call comes for well past the idle time, and the stub still answers.
+  sleep 1
+  kill -0 "$stub"
+  kill "$owner"
+  wait "$owner" 2>/dev/null || true
+  for ((tick = 0; tick < 100; tick++)); do kill -0 "$stub" 2>/dev/null || break; sleep 0.05; done
+  run ! kill -0 "$stub"
+  # discord_stub ties the test's stub to the test's own shell.
+  pgrep -u "$(id -u)" -f -- "discord-stub $BATS_TEST_TMPDIR/discord-api --while $BASHPID" >/dev/null
+}

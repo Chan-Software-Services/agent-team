@@ -216,6 +216,15 @@ pub const TEAM_KINDS: &[&str] = &["ledger-accepted"];
 
 pub const REQUEST_KINDS: &[&str] = &["asked", "answered", "resumed"];
 
+pub const WORD_LOG_KINDS: &[&str] = &[
+    "merge-approved",
+    "merge-default-restored",
+    "plan-approved",
+    "retro-schedule",
+    "architecture-schedule",
+    "resumed",
+];
+
 pub const DOOR_KINDS: &[&str] = &[
     "conversation",
     "interview-conversation",
@@ -1151,12 +1160,12 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "plan-approved",
-        writer: Writers::One("team-log"),
+        writer: Writers::List(&["team-log", "teamd"]),
         inbox: true,
         push: true,
         retired: None,
         about: Some(
-            "the task's plan approved by Daniel, with ask the asked it answers and message a door's reference to their message, which team-log requires of every new line of theirs, or by the coordinator, with neither; plan each file approved, the team home's tasks/T<n>/plan.md and the task directory's spec.md and scope.txt (plan_files in bin/lib/team.sh), to its sha256, and scope scope.txt's lines, both written by team-log itself; a line with no plan is from before T276, read as the coordinator's whatever its by (plan_approval in bin/lib/ledger.jq); it stands until a later plan-approval-withdrawn; parallel the approved cap on the tickets of each phase that build at once, one from 1 to 3 per phase in phase order joined by commas (2, 2,1), the last holding for any later phase, and with none every phase builds one ticket at a time",
+            "the task's plan approved by Daniel, with ask the asked it answers and message a door's reference to their message, which team-log requires of every new line of theirs and teamd appends for team word log once its verifier read it back, or by the coordinator, with neither; plan each file approved, the team home's tasks/T<n>/plan.md and the task directory's spec.md and scope.txt (plan_files in bin/lib/team.sh), to its sha256, and scope scope.txt's lines, both written by team-log itself; a line with no plan is from before T276, read as the coordinator's whatever its by (plan_approval in bin/lib/ledger.jq); it stands until a later plan-approval-withdrawn; parallel the approved cap on the tickets of each phase that build at once, one from 1 to 3 per phase in phase order joined by commas (2, 2,1), the last holding for any later phase, and with none every phase builds one ticket at a time",
         ),
         required: &[("by", FieldType::OneOf(&["Daniel", "coordinator"]))],
         optional: &[
@@ -1166,7 +1175,7 @@ const KINDS: &[KindSpec] = &[
             ("scope", FieldType::Array),
             ("parallel", FieldType::String),
         ],
-        field_writers: &[],
+        field_writers: &[("message", "teamd")],
         field_when: &[
             ("ask", &[("by", &["Daniel"])]),
             ("message", &[("by", &["Daniel"])]),
@@ -1324,7 +1333,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "ends standing parks, by bin/lib/lifecycle.json's causes: id, the park it ends (team-state's parks name each), Daniel's hold only with message, a door's reference to Daniel's message lifting it, and an ask's wait never; all true, every park whose cause takes all; brief alone, the file name without .md of the brief the holder was sent, on a merge-base round, which holds team-sweep's merge-due, ends none; an old line with none of the three ended every park",
+            "ends standing parks, by bin/lib/lifecycle.json's causes: id, the park it ends (team-state's parks name each), Daniel's hold only with message, a door's reference to Daniel's message lifting it, which teamd appends for team word log once its verifier read it back, and an ask's wait never; all true, every park whose cause takes all; brief alone, the file name without .md of the brief the holder was sent, on a merge-base round, which holds team-sweep's merge-due, ends none; an old line with none of the three ended every park",
         ),
         required: &[],
         optional: &[
@@ -1333,7 +1342,7 @@ const KINDS: &[KindSpec] = &[
             ("message", FieldType::Id),
             ("brief", FieldType::String),
         ],
-        field_writers: &[],
+        field_writers: &[("message", "teamd")],
         field_when: &[],
         one_of: &[],
     },
@@ -1464,12 +1473,12 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "merge-approved",
-        writer: Writers::One("team-log"),
+        writer: Writers::One("teamd"),
         inbox: true,
         push: true,
         retired: None,
         about: Some(
-            "Daniel's word on the PR at url, one of the task's pr events, at head, the full sha the ask named, which a pr event of url, or a review of the task since url's first pr event, logged, its message sent no earlier than the first of those that logged it; team-log requires head of every new line, and earlier lines without it hold for any head; legacy lines name only the number",
+            "Daniel's word on the PR, appended by teamd for team word log (team-log's line) once its verifier read message back, at url, one of the task's pr events, at head, the full sha the ask named, which a pr event of url, or a review of the task since url's first pr event, logged, its message sent no earlier than the first of those that logged it; team-log requires head of every new line, and earlier lines without it hold for any head; legacy lines name only the number",
         ),
         required: &[("url", FieldType::String), ("message", FieldType::Id)],
         optional: &[("head", FieldType::String)],
@@ -1579,12 +1588,12 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "merge-default-restored",
-        writer: Writers::One("team-log"),
+        writer: Writers::One("teamd"),
         inbox: true,
         push: true,
         retired: None,
         about: Some(
-            "Daniel gave the default merge word back for scope (task, a registered project or all, as a merge-default-withdrawn's) in message in channel, door's references to the message and to #coordinator's channel or the conversation of the task the line is logged under; team-log refuses one when no withdrawal stands that it covers, and team-merge holds it only when Discord shows the message there from an allowFrom author, so a giving back of all gives back a project or task withdrawn by name before it",
+            "Daniel gave the default merge word back for scope (task, a registered project or all, as a merge-default-withdrawn's) in message in channel, door's references to the message and to #coordinator's channel or the conversation of the task the line is logged under; team-log refuses one when no withdrawal stands that it covers, and teamd appends it for team word log once its verifier reads the message there as Daniel's, unedited, and so does team-merge before it acts, so a giving back of all gives back a project or task withdrawn by name before it",
         ),
         required: &[
             ("scope", FieldType::String),
@@ -1629,12 +1638,12 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "retro-schedule",
-        writer: Writers::One("team-log"),
+        writer: Writers::One("teamd"),
         inbox: false,
         push: true,
         retired: None,
         about: Some(
-            "Daniel's word on how often a retro runs, read by team-retro from the latest across the ledger; every_hours 0 stops the retros",
+            "Daniel's word on how often a retro runs, appended by teamd for team word log once its verifier read message back, read by team-retro from the latest across the ledger; every_hours 0 stops the retros",
         ),
         required: &[
             ("every_hours", FieldType::Number),
@@ -1647,12 +1656,12 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "architecture-schedule",
-        writer: Writers::One("team-log"),
+        writer: Writers::One("teamd"),
         inbox: false,
         push: true,
         retired: None,
         about: Some(
-            "Daniel's word on how often an architecture review runs, read by bin/lib/architecture from the latest across the ledger; every_hours 0 stops the architecture reviews, the Rust steps' included",
+            "Daniel's word on how often an architecture review runs, appended by teamd for team word log once its verifier read message back, read by bin/lib/architecture from the latest across the ledger; every_hours 0 stops the architecture reviews, the Rust steps' included",
         ),
         required: &[
             ("every_hours", FieldType::Number),

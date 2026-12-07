@@ -206,29 +206,16 @@ esac
 SH
 }
 
-# The stub Discord, through the door, opens thread 1563 under #coordinator and takes each post;
-# curl reads the messages daniel_says posted in it, and anything else is a 404.
+# The stub Discord, through the door, opens thread 1563 under #coordinator, takes each post and
+# answers team word read with the messages daniel_says wrote in it.
 fake_discord() {
-  export DISCORD_MESSAGES=$BATS_TEST_TMPDIR/messages
-  mkdir -p "$DISCORD_MESSAGES"
   discord_stub 1563
-  stub_script curl <<'SH'
-url=${*: -1}
-case $url in
-  https://discord.com/api/v10/channels/1563/messages/*)
-    if [[ -f $DISCORD_MESSAGES/${url##*/} ]]; then cat "$DISCORD_MESSAGES/${url##*/}"; else
-      echo "curl: (22) The requested URL returned error: 404" >&2; exit 22
-    fi ;;
-  *) echo "curl: (22) The requested URL returned error: 404" >&2; exit 22 ;;
-esac
-SH
 }
 
 # Daniel (757) says <text> in the thread now; sets message to its id, which holds the time sent.
 daniel_says() {
-  message=$((($(date +%s%3N) - 1420070400000) << 22 | $(find "$DISCORD_MESSAGES" -type f | wc -l)))
-  jq -n --arg id "$message" --arg text "$1" '{id: $id, channel_id: "1563", content: $text,
-    author: {id: "757", username: "daniel"}}' >"$DISCORD_MESSAGES/$message"
+  message=$((($(date +%s%3N) - 1420070400000) << 22 | $(find "$DISCORD_STUB_DIR" -name 'message-*' | wc -l)))
+  daniel_said "$message" 1563 "$1"
 }
 
 # The worker's part: a commit of <file> in <worktree>, pushed to its branch on origin; prints the

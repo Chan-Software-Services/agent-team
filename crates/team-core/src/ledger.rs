@@ -297,7 +297,7 @@ fn contracted(input: &str, writer: &str) -> Result<Map<String, Value>, Error> {
     Ok(object)
 }
 
-fn written(event: Value, writer: &str) -> Result<Value, Error> {
+pub fn written(event: Value, writer: &str) -> Result<Value, Error> {
     let old = version_1_names(&event);
     if !old.is_empty() {
         return Err(Error::refused(Reason::EventRefused(old)));
@@ -503,7 +503,7 @@ pub fn task_events(platform: &dyn Platform, path: &Path, task: &str) -> Result<V
     Ok(events)
 }
 
-pub fn fold(platform: &dyn Platform, path: &Path) -> Result<Vec<TaskFold>, Error> {
+pub fn by_task(platform: &dyn Platform, path: &Path) -> Result<Vec<(String, Vec<Value>)>, Error> {
     let ledger = read_ledger(platform, path)?;
     let mut order: Vec<String> = Vec::new();
     let mut tasks: HashMap<String, Vec<Value>> = HashMap::new();
@@ -525,11 +525,18 @@ pub fn fold(platform: &dyn Platform, path: &Path) -> Result<Vec<TaskFold>, Error
         .into_iter()
         .map(|task| {
             let events = tasks.remove(&task).unwrap_or_default();
-            TaskFold {
-                lifecycle: TABLE.fold(&events).to_json(),
-                plan_approval: Plan::fold(&events).approval_json(),
-                task,
-            }
+            (task, events)
+        })
+        .collect())
+}
+
+pub fn fold(platform: &dyn Platform, path: &Path) -> Result<Vec<TaskFold>, Error> {
+    Ok(by_task(platform, path)?
+        .into_iter()
+        .map(|(task, events)| TaskFold {
+            lifecycle: TABLE.fold(&events).to_json(),
+            plan_approval: Plan::fold(&events).approval_json(),
+            task,
         })
         .collect())
 }

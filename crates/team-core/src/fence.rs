@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::de::DeserializeOwned;
 use team_model::error::Reason;
 use team_model::lease::{
-    FENCE, FenceInput, Fenced, OFFLINE, Offline, PROBE, RECORD, Reading, Time,
+    FENCE, FenceInput, Fenced, LocalLease, OFFLINE, Offline, PROBE, RECORD, Reading, State, Time,
 };
 use team_platform::Platform;
 
@@ -38,6 +38,20 @@ pub fn lease_refusal(platform: &dyn Platform, does: &str) -> Option<Reason> {
         utc_offset: utc_offset(),
     }
     .lease_refusal(does)
+}
+
+#[must_use]
+pub fn holds_here(platform: &dyn Platform) -> bool {
+    let Ok(machine) = platform.machine() else {
+        return false;
+    };
+    let held = match reading::<LocalLease>(platform, &platform.state_dir().join(RECORD)) {
+        Reading::Read(lease) => {
+            lease.state == State::Held && lease.holder.as_deref() == Some(machine.as_str())
+        }
+        Reading::Absent | Reading::Unreadable => false,
+    };
+    held && lease_refusal(platform, "").is_none()
 }
 
 fn reading<T: DeserializeOwned>(platform: &dyn Platform, path: &Path) -> Reading<T> {

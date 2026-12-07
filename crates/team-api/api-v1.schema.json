@@ -175,11 +175,23 @@
     },
     "read_word": {
       "method": "POST",
-      "path": "/v1/words/read"
+      "path": "/v1/words/read",
+      "request": {
+        "$ref": "#/$defs/ReadWordRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/ReadWordAnswer"
+      }
     },
     "log_word": {
       "method": "POST",
-      "path": "/v1/words/log"
+      "path": "/v1/words/log",
+      "request": {
+        "$ref": "#/$defs/LogWordRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/LogWordAnswer"
+      }
     }
   },
   "error": {
@@ -2012,6 +2024,111 @@
         "task",
         "id",
         "text"
+      ]
+    },
+    "ReadWordRequest": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "task": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "places": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "since": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "message",
+        "kind"
+      ]
+    },
+    "ReadWordAnswer": {
+      "type": "object",
+      "properties": {
+        "place": {
+          "type": "string"
+        },
+        "channel": {
+          "type": "string"
+        },
+        "who": {
+          "type": "string"
+        },
+        "message": {
+          "$ref": "#/$defs/WordMessage"
+        }
+      },
+      "required": [
+        "place",
+        "channel",
+        "who",
+        "message"
+      ]
+    },
+    "WordMessage": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "content": {
+          "type": "string"
+        },
+        "created": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "content",
+        "created"
+      ]
+    },
+    "LogWordRequest": {
+      "type": "object",
+      "properties": {
+        "line": true
+      },
+      "required": [
+        "line"
+      ]
+    },
+    "LogWordAnswer": {
+      "type": "object",
+      "properties": {
+        "word": {
+          "type": "string"
+        },
+        "push": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PushDue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "word"
       ]
     },
     "ErrorEnvelope": {

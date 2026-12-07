@@ -20,8 +20,9 @@ use crate::wire::{
     ConversationArchiveAnswer, ConversationArchiveRequest, ConversationOpenAnswer,
     ConversationOpenRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope, Hello,
     LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer,
-    LeaseTakeRequest, PostAnswer, PostRequest, ReportShowAnswer, SessionsAnswer, Status,
-    StreamFrame, canonical_home, socket_path,
+    LeaseTakeRequest, LogWordAnswer, LogWordRequest, PostAnswer, PostRequest, ReadWordAnswer,
+    ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame, canonical_home,
+    socket_path,
 };
 
 const ANSWER_WAIT: Duration = Duration::from_secs(30);
@@ -29,6 +30,7 @@ const REPORT_WAIT: Duration = Duration::from_secs(150);
 const POST_WAIT: Duration = Duration::from_secs(30 + 30 + 30 + 30);
 const ASK_WAIT: Duration = Duration::from_secs(30 + 30 + 30 + 30 + 30 + 30);
 const ANSWER_ASK_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 30);
+const WORD_WAIT: Duration = Duration::from_secs(60 + 30 + 30);
 const LEASE_WAIT: Duration = Duration::from_secs(30 + 120 + 10 * 60 * 2);
 
 #[derive(Debug)]
@@ -171,6 +173,22 @@ impl Client {
             &Target::AnswerAsk,
             Some(body(request, &self.socket)?),
             ANSWER_ASK_WAIT,
+        )
+    }
+
+    pub fn read_word(&self, request: &ReadWordRequest) -> Result<ReadWordAnswer, Error> {
+        self.call(
+            &Target::ReadWord,
+            Some(body(request, &self.socket)?),
+            WORD_WAIT,
+        )
+    }
+
+    pub fn log_word(&self, request: &LogWordRequest) -> Result<LogWordAnswer, Error> {
+        self.call(
+            &Target::LogWord,
+            Some(body(request, &self.socket)?),
+            WORD_WAIT,
         )
     }
 

@@ -2125,49 +2125,27 @@ discord_link() {
   echo "${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"
 }
 
-# Read Daniel's word from Discord: message <id> from the first of the places that has it, through
-# discord_api, its author one of Daniel's ids (the top-level allowFrom of the Discord plugin's
-# ~/.claude/channels/discord/access.json), so a decision of theirs is read from Discord, never
-# taken on a model's word. Each place is a name ending in its channel id, as "#coordinator 1562...".
-# Prints {place, channel, who: "<username> (<author id>)", message: <Discord's message>}. Fails
-# with the one reason on stderr: no allowFrom or no token ("..., so <what> cannot be checked"),
-# no place has the message (each place's error), or its author is not in allowFrom.
-# daniel_message <message id> <what> <place>...
+# Read Daniel's word: message <id> of word kind <kind>, through team word read, which has teamd read
+# it back through the door (door-discord's read-source) and run its verifier for the kind, whose
+# table (team_model::verify) lists the places each kind counts in; so a decision of theirs is read
+# from Discord, never taken on a model's word, and no script reads a message with the bot token.
+# <task> (T<n>, or "" for none) gives the task's conversations as places; --since <time or message
+# id> refuses a message sent before it; each <place> is a name ending in its channel id, as
+# "#coordinator 1562...", where the door reads. Prints {place, channel, who: "<username> (<author
+# id>)", message: {id, content, created}}; fails with the verifier's one reason on stderr, exit 1
+# refused and 75 when teamd or the door cannot read it.
+# daniel_message <message id> <kind> <task or ""> [--since <time or message id>] [<place>...]
 daniel_message() {
-  local message=$1 what=$2 allow found='' place reply miss misses=() tried who
-  allow=$(jq -ce '.allowFrom | select(type == "array") | map(tostring)' \
-    "$HOME/.claude/channels/discord/access.json" 2>/dev/null) || {
-    echo "cannot read allowFrom from ~/.claude/channels/discord/access.json, so $what cannot be checked" >&2
-    return 1
-  }
-  discord_token >/dev/null || {
-    echo "no DISCORD_BOT_TOKEN in ~/.claude/channels/discord/.env, so $what cannot be checked" >&2
-    return 1
-  }
-  miss=$(team_mktemp)
-  for place in "${@:3}"; do
-    if reply=$(discord_api "channels/${place##* }/messages/$message" 2>"$miss") &&
-      jq -e --arg m "$message" 'type == "object" and .id == $m and (.author.id | type) == "string"' <<<"$reply" >/dev/null 2>&1; then
-      found=$place
-      break
-    fi
-    misses+=("$(grep -m1 . "$miss" || echo "not that message")")
-  done
-  team_tmp_rm "$miss"
-  if [[ -z $found ]]; then
-    tried=$(printf '%s\n' "${@:3}" | sed '$!s/$/ or/' | paste -sd ' ')
-    echo "Discord message $message cannot be fetched from $tried: $(printf '%s\n' "${misses[@]}" | sort -u | paste -sd ';' | sed 's/;/; /g')" >&2
-    return 1
+  local message=$1 kind=$2 task=$3 arguments=()
+  shift 3
+  [[ -z $task ]] || arguments+=(--task "$task")
+  if [[ ${1:-} == --since ]]; then
+    arguments+=(--since "$2")
+    shift 2
   fi
-  who="$(jq -r '.author.username // "unknown"' <<<"$reply") ($(jq -r '.author.id' <<<"$reply"))"
-  if jq -e --argjson allow "$allow" '.author.id as $a | $allow | index($a) | not' <<<"$reply" >/dev/null; then
-    echo "Discord message $message is by $who, who is not in allowFrom of ~/.claude/channels/discord/access.json" >&2
-    return 1
-  fi
-  jq -c --arg place "$found" --arg channel "${found##* }" --arg who "$who" \
-    '{place: $place, channel: $channel, who: $who, message: .}' <<<"$reply"
+  for place in "$@"; do arguments+=(--place "$place"); done
+  TEAM_HOME=$TEAM_HOME "$TEAM_LIB/../team" word read "$message" --kind "$kind" "${arguments[@]}"
 }
-
 # The assistant's thread list: the ids of the threads under #assistant found so far, one per
 # line, appended by the assistant's Discord guard, team-assistant thread and assistant_place
 # (assistant_thread_keep), and named by the start digest's catch-up step. It is trusted by
@@ -2280,47 +2258,19 @@ topic_place() {
   echo "the topic thread $channel of $task"
 }
 
-# Read Discord message <message> as Daniel's answer to <task>'s ask <id>, held to what an answer
-# is held to: sent after the latest asked of <id> in <events> (the task's events, one JSON
-# array), that is after its question's message (the asked's message, which team ask
-# logs), else no earlier than the asked's ts, as Discord ids order by time; Daniel's
-# (daniel_message), in the task's thread, else #coordinator; and never edited, so its text is the
-# text Daniel sent. Prints daniel_message's {place, channel, who, message}, the text being
-# .message.content; fails with the one reason on stderr. team-run-approved holds an answer to it
-# (teamd's answer verb, team answer, holds one in crates/teamd/src/asks.rs):
-# answer_message <task> <id> <message> <events>
+# Read Discord message <message> as Daniel's yes to <task>'s script ask <id> (daniel_message, kind
+# script-yes): sent after the latest asked of <id> in <events> (the task's events, one JSON array),
+# that is after its question's message (the asked's message, which team ask logs), else no earlier
+# than the asked's ts; Daniel's, in the task's conversation, else #coordinator, and never edited.
+# Prints daniel_message's {place, channel, who, message}, the text being .message.content; fails
+# with the one reason on stderr. team-run-approved holds an answer to it (teamd's answer verb, team
+# answer, holds one in crates/teamd/src/asks.rs): answer_message <task> <id> <message> <events>
 answer_message() {
-  local task=$1 id=$2 message=$3 events=$4 sent asked question asked_ts thread places=() word edited
-  [[ $message =~ ^[1-9][0-9]{0,18}$ ]] || {
-    echo "$message is not a Discord message id, so it is not Daniel's answer to $task's $id" >&2
+  local task=$1 id=$2 message=$3 events=$4 since
+  since=$(jq -r --arg id "$id" 'map(select(.event == "asked" and .id == $id)) | last
+    | ((.message | if type == "object" then .id else . end | strings | select(test("^[1-9][0-9]{0,18}$"))) // .ts // empty)' <<<"$events") ||
     return 1
-  }
-  # A Discord id holds the milliseconds since 2015-01-01 above its low 22 bits.
-  sent=$(((10#$message >> 22) / 1000 + 1420070400))
-  asked=$(jq -c --arg id "$id" 'map(select(.event == "asked" and .id == $id)) | last' <<<"$events") || return 1
-  question=$(jq -r '.message.id // empty | tostring' <<<"$asked") || return 1
-  if [[ $question =~ ^[1-9][0-9]{0,18}$ ]]; then
-    ((10#$message > 10#$question)) || {
-      echo "Discord message $message was sent at $(date -ud "@$sent" +%FT%TZ), before $task's question $id (Discord message $question), so it is not Daniel's answer to it" >&2
-      return 1
-    }
-  else
-    asked_ts=$(jq -r .ts <<<"$asked") || return 1
-    ((sent >= $(date -ud "$asked_ts" +%s))) || {
-      echo "Discord message $message was sent at $(date -ud "@$sent" +%FT%TZ), before $task asked $id at $asked_ts, so it is not Daniel's answer to it" >&2
-      return 1
-    }
-  fi
-  thread=$(jq -r 'map(select(.event == "conversation") | .conversation.id | strings) | last // empty' <<<"$events") || return 1
-  if [[ -n $thread ]]; then places+=("the task's thread $thread"); fi
-  places+=("#coordinator $COORDINATOR_CHANNEL")
-  word=$(daniel_message "$message" "the answer" "${places[@]}") || return 1
-  edited=$(jq -r '.message.edited_timestamp // empty' <<<"$word") || return 1
-  [[ -z $edited ]] || {
-    echo "Discord message $message was edited at $edited, so its text may not be what Daniel first sent: ask them to send the answer again as a new message" >&2
-    return 1
-  }
-  printf '%s\n' "$word"
+  daniel_message "$message" script-yes "$task" ${since:+--since "$since"}
 }
 
 # Bring the team home's waiting.md up to date with this checkout's team-inbox, at the end of a
