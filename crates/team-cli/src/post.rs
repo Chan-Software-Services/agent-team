@@ -17,12 +17,7 @@ pub struct Asked {
     pub retract: Option<String>,
 }
 
-pub fn run(platform: &dyn Platform, role: Option<&str>, asked: Asked) -> Result<String, Error> {
-    if role.is_some_and(|role| !matches!(role, "coordinator" | "assistant")) {
-        return Err(Error::bug(Reason::NotBuiltYet(
-            "a worker session's team post".to_owned(),
-        )));
-    }
+pub fn run(platform: &dyn Platform, asked: Asked) -> Result<String, Error> {
     let request = request(asked)?;
     let client = Client::connect(&platform.runtime_dir(), &platform.team_home()?)?;
     let answer = client.post(&request)?;

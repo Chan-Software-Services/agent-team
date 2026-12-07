@@ -138,7 +138,7 @@ enum Group {
     Word(WordCommand),
     #[command(
         about = "Post a text through the door to a task's conversation, #coordinator, #assistant or an interview",
-        after_long_help = "Sends the post verb to teamd, which reads the file's text (its trailing blank lines and spaces dropped), checks each image, scans the text and the images' names (bin/lib/content-scan --what team-post), claims the door-post effect, has door-discord post it and appends the settle, and each image's attachment-posted, in one batch under the post's key.\nPrints each message's id, one per line, or \"retracted <id>\" for --retract.\nRefuses, posting nothing: a missing or blank file, an image that is missing, empty, over 20 MiB or named with a control character, an image to a channel, a task with no conversation logged, a machine that is fenced or lost the lease, and a text the content scan refuses.\nA worker session's post is not built yet: it exits 70.\nExits 1 refused, 2 a malformed command line, 75 when teamd or door-discord does not answer (door-discord down: \"door-discord is not connected: <what> was not done; nothing is logged\", and only the post's failed settle is logged)."
+        after_long_help = "Sends the post verb to teamd, which reads the file's text (its trailing blank lines and spaces dropped), checks each image, scans the text and the images' names (bin/lib/content-scan --what team-post), claims the door-post effect, has door-discord post it and appends the settle, and each image's attachment-posted, in one batch under the post's key.\nPrints each message's id, one per line, or \"retracted <id>\" for --retract.\nRefuses, posting nothing: a missing or blank file, an image that is missing, empty, over 20 MiB or named with a control character, an image to a channel, a task with no conversation logged, a machine that is fenced or lost the lease, and a text the content scan refuses.\nA work session's post, known by its process (one under a launch's Claude process is that launch's), goes only to its own task's interview conversation, a planner's question or a topic session's message, or retracts one of its images there; teamd runs bin/lib/post-checks' file rules on it before the scan, and refuses any other: \"a <role> posts only to its own task's interview conversation\".\nExits 1 refused, 2 a malformed command line, 75 when teamd or door-discord does not answer (door-discord down: \"door-discord is not connected: <what> was not done; nothing is logged\", and only the post's failed settle is logged)."
     )]
     Post {
         #[arg(
@@ -449,7 +449,6 @@ impl LeaseCommand {
 struct Env {
     lease: lease::Env,
     guard: guard::Settings,
-    role: Option<String>,
 }
 
 struct Out<'a> {
@@ -541,7 +540,6 @@ fn run(
             let platform = platform(os)?;
             let text = post::run(
                 platform.as_ref(),
-                env.role.as_deref(),
                 post::Asked {
                     task,
                     coordinator,
@@ -631,9 +629,6 @@ fn main() -> ExitCode {
         &Env {
             lease: lease::Env::from_process(),
             guard: settings,
-            role: std::env::var("AGENT_TEAM_ROLE")
-                .ok()
-                .filter(|role| !role.is_empty()),
         },
         &mut io::stdin().lock(),
         &mut Out {
@@ -659,10 +654,6 @@ mod tests {
     }
 
     fn outcome(line: &[&str], os: &str) -> (Result<u8, Error>, String) {
-        outcome_as(line, os, None)
-    }
-
-    fn outcome_as(line: &[&str], os: &str, role: Option<&str>) -> (Result<u8, Error>, String) {
         let command = parse(&words(line), &mut Vec::new()).expect("the command line parses");
         let mut stdout = Vec::new();
         let env = Env {
@@ -671,7 +662,6 @@ mod tests {
                 tty: PathBuf::from("/nonexistent/tty"),
             },
             guard: guard::Settings::default(),
-            role: role.map(str::to_owned),
         };
         let result = run(
             command,
@@ -976,28 +966,6 @@ mod tests {
                 "{line:?}"
             );
             assert_eq!(exit_code(&error), 70);
-        }
-    }
-
-    #[test]
-    fn a_worker_sessions_post_exits_70_until_ticket_09_builds_it() {
-        for role in ["builder", "planner", "topic", "reviewer"] {
-            let (result, stdout) = outcome_as(
-                &["team", "post", "--interview", "T1", "--file", "t.md"],
-                "linux",
-                Some(role),
-            );
-            let error = result.expect_err("not built yet");
-            assert_eq!(
-                (error.class, error.to_string(), stdout, exit_code(&error)),
-                (
-                    Class::Bug,
-                    "a worker session's team post is not built yet".to_owned(),
-                    String::new(),
-                    70
-                ),
-                "{role}"
-            );
         }
     }
 

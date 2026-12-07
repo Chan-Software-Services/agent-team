@@ -16,9 +16,10 @@ use team_api::wire::{
 };
 use team_clock::{Clock, SystemClock};
 use team_core::conversations::TaskConversations;
-use team_core::door::{DEADLINE, JobKind};
+use team_core::door::{self, DEADLINE, JobKind};
 use team_core::writer::{Batch, Request};
 use team_core::{door_post, effects, fence};
+use team_model::authority::Principal;
 use team_model::effect::EffectKey;
 use team_model::error::{Error, Reason};
 use team_model::ids::{DoorKind, DoorRef, TaskId};
@@ -31,9 +32,11 @@ use crate::doors;
 
 pub const WRITER: &str = "teamd";
 pub const SCAN_LIMIT: Duration = Duration::from_secs(30);
+pub const CHECKS_LIMIT: Duration = Duration::from_secs(30);
 const APPEND_WAIT: Duration = Duration::from_secs(30);
 const MAX_FILE: u64 = 20 * 1024 * 1024;
 const SCANNER: &str = "bin/lib/content-scan";
+const POST_CHECKS: &str = "bin/lib/post-checks";
 const INTERVIEW_FENCE: &str = "opens no interview thread; the coordinator on the holder does.";
 
 struct Place {
@@ -45,14 +48,26 @@ struct Place {
     named: String,
 }
 
-pub async fn post(shared: Arc<Shared>, request: PostRequest) -> Result<PostAnswer, Error> {
+pub async fn post(
+    shared: Arc<Shared>,
+    sender: Principal,
+    request: PostRequest,
+) -> Result<PostAnswer, Error> {
+    let interview_of = (request.to == PostTo::Interview)
+        .then_some(request.task.as_deref())
+        .flatten();
+    let worker = door::worker_post(&sender, interview_of)?;
     match request.retract.clone() {
         Some(message) => retract(&shared, &request, &message).await,
-        None => send(&shared, &request).await,
+        None => send(&shared, worker.as_ref(), &request).await,
     }
 }
 
-async fn send(shared: &Arc<Shared>, request: &PostRequest) -> Result<PostAnswer, Error> {
+async fn send(
+    shared: &Arc<Shared>,
+    worker: Option<&TaskId>,
+    request: &PostRequest,
+) -> Result<PostAnswer, Error> {
     let Some(file) = &request.file else {
         return Err(refused("a post names its text's file (--file)"));
     };
@@ -84,6 +99,9 @@ async fn send(shared: &Arc<Shared>, request: &PostRequest) -> Result<PostAnswer,
         POSTS
     };
     lease_refusal(shared, does).await?;
+    if let Some(task) = worker {
+        post_checks(shared, task, file, &request.attach).await?;
+    }
     scan(
         shared,
         "team-post",
@@ -516,6 +534,65 @@ async fn lease_refusal(shared: &Arc<Shared>, does: &'static str) -> Result<(), E
     refusal.map_or(Ok(()), |reason| Err(Error::refused(reason)))
 }
 
+async fn post_checks(
+    shared: &Arc<Shared>,
+    task: &TaskId,
+    file: &Path,
+    attach: &[PathBuf],
+) -> Result<(), Error> {
+    let mut arguments: Vec<OsString> = vec![
+        task.as_str().into(),
+        "--file".into(),
+        file.as_os_str().to_owned(),
+    ];
+    for image in attach {
+        arguments.extend(["--attach".into(), image.as_os_str().to_owned()]);
+    }
+    let shown = format!("{POST_CHECKS} {task}");
+    let said = bounded(shared, POST_CHECKS, arguments, (shown, CHECKS_LIMIT)).await?;
+    match said {
+        Ok(()) => Ok(()),
+        Err(said) => Err(refused(&said)),
+    }
+}
+
+async fn bounded(
+    shared: &Arc<Shared>,
+    program: &str,
+    arguments: Vec<OsString>,
+    (shown, limit): (String, Duration),
+) -> Result<Result<(), String>, Error> {
+    let home = shared.platform.team_home()?;
+    let mut spec = ProcessSpec::new(shared.code.join(program)).args(arguments);
+    spec.environment = vec![("TEAM_HOME".into(), home.into_os_string())];
+    spec.unset_environment = vec!["AGENT_TEAM_ROLE".into(), "AGENT_TEAM_TASK".into()];
+    spec.stdin = Stdio::Null;
+    spec.stdout = Stdio::Capture;
+    spec.stderr = Stdio::Capture;
+    let running = Arc::clone(&shared.platform);
+    let finished = tokio::task::spawn_blocking(move || {
+        let child = running.spawn(&spec)?;
+        running.finish(child, Some(limit))
+    })
+    .await
+    .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))))?;
+    match finished.status {
+        None => Err(Error::unavailable(Reason::CommandTimedOut {
+            command: shown,
+            limit,
+        })),
+        Some(status) if status.success() => Ok(Ok(())),
+        Some(status) => {
+            let said = finished.stderr.trim();
+            Ok(Err(if said.is_empty() {
+                format!("{program} exited {status}")
+            } else {
+                said.to_owned()
+            }))
+        }
+    }
+}
+
 async fn scan(
     shared: &Arc<Shared>,
     what: &str,
@@ -523,7 +600,6 @@ async fn scan(
     file: &Path,
     names: &[String],
 ) -> Result<(), Error> {
-    let home = shared.platform.team_home()?;
     let staged = if names.is_empty() {
         None
     } else {
@@ -539,34 +615,12 @@ async fn scan(
     if let Some(staged) = &staged {
         arguments.extend(["--file".into(), staged.path.clone().into_os_string()]);
     }
-    let mut spec = ProcessSpec::new(shared.code.join(SCANNER)).args(arguments);
-    spec.environment = vec![("TEAM_HOME".into(), home.into_os_string())];
-    spec.unset_environment = vec!["AGENT_TEAM_ROLE".into(), "AGENT_TEAM_TASK".into()];
-    spec.stdin = Stdio::Null;
-    spec.stdout = Stdio::Capture;
-    spec.stderr = Stdio::Capture;
-    let running = Arc::clone(&shared.platform);
-    let finished = tokio::task::spawn_blocking(move || {
-        let child = running.spawn(&spec)?;
-        running.finish(child, Some(SCAN_LIMIT))
-    })
-    .await
-    .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))))?;
+    let shown = format!("{SCANNER} --what {what}");
+    let said = bounded(shared, SCANNER, arguments, (shown, SCAN_LIMIT)).await;
     drop(staged);
-    match finished.status {
-        None => Err(Error::unavailable(Reason::CommandTimedOut {
-            command: format!("{SCANNER} --what {what}"),
-            limit: SCAN_LIMIT,
-        })),
-        Some(status) if status.success() => Ok(()),
-        Some(status) => {
-            let said = finished.stderr.trim();
-            Err(refused(&if said.is_empty() {
-                format!("{SCANNER} exited {status}")
-            } else {
-                said.to_owned()
-            }))
-        }
+    match said? {
+        Ok(()) => Ok(()),
+        Err(said) => Err(refused(&said)),
     }
 }
 

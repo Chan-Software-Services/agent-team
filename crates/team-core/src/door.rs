@@ -2,10 +2,37 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use serde_json::{Map, Value};
+use team_model::authority::Principal;
 use team_model::error::{Error, Reason};
-use team_model::ids::DoorKind;
+use team_model::ids::{DoorKind, TaskId};
 
 pub const DEADLINE: Duration = Duration::from_secs(30);
+
+pub const INTERVIEW_POSTERS: &[&str] = &["planner", "topic"];
+
+pub fn worker_post(
+    sender: &Principal,
+    interview_of: Option<&str>,
+) -> Result<Option<TaskId>, Error> {
+    let Principal::Session { role, task, .. } = sender else {
+        return Ok(None);
+    };
+    task.as_ref()
+        .filter(|own| {
+            INTERVIEW_POSTERS.contains(&role.as_str()) && interview_of == Some(own.as_str())
+        })
+        .map(|own| Some(own.clone()))
+        .ok_or_else(|| {
+            let article = if role.starts_with(['a', 'e', 'i', 'o', 'u']) {
+                "an"
+            } else {
+                "a"
+            };
+            Error::refused(Reason::PostRefused(format!(
+                "{article} {role} posts only to its own task's interview conversation"
+            )))
+        })
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum JobKind {

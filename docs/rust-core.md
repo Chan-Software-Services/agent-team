@@ -904,6 +904,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/opencode-probe.mjs` | `harness-opencode` | `harness` | after | The doctor's proof, through the gate's OpenCode on a fake model, that `opencode-guard.js` still refuses a denied call |
 | `bin/lib/outbound.py` | `team-guard` | `harness` | 8 | |
 | `bin/lib/platform.sh` | `retires` | `platform` | 8 | Rust needs no GNU tools on macOS |
+| `bin/lib/post-checks` | `team-guard` | `none` | 8 | A worker's post's file rules, which `teamd` runs until `team-guard` takes them |
 | `bin/lib/prices.json` | `team-model` | `provider` | 5 | Config: model prices |
 | `bin/lib/probe.json` | `team-cli` | `harness` | 8 | Config: the refusal probe |
 | `bin/lib/queue.jq` | `team-model` | `none` | 4 | Proposals and their readiness |

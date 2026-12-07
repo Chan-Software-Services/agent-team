@@ -6,13 +6,10 @@ use std::time::Duration;
 use team_clock::{Clock, SystemClock};
 use team_core::notice::Owed;
 use team_core::reports::Context;
-use team_core::reports::intake::{
-    self, Caller, Handling, Review, Stamp, caller, event_line, refused,
-};
+use team_core::reports::intake::{self, Caller, Handling, Review, Stamp, event_line, refused};
 use team_core::reports::reviewer::{self, Facts, Reviewed};
-use team_core::sessions::{Listed, POLL_EVERY};
+use team_core::sessions::POLL_EVERY;
 use team_core::writer::{Batch, Request};
-use team_harness::listing::SessionListing;
 use team_model::effect::Effects;
 use team_model::error::{Class, Error, Reason};
 use team_model::ids::TaskId;
@@ -24,6 +21,7 @@ use team_vcs::vcs::Vcs;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::api::{self, Found, Job, Shared, SharedPlatform};
+use crate::post_sender;
 use crate::schedule::Notices;
 
 pub const WRITER: &str = "teamd";
@@ -132,30 +130,11 @@ async fn launch_of(
     let Some(pid) = pid else {
         return Err(refused());
     };
-    let platform = Arc::clone(&shared.platform);
-    let ancestry = tokio::task::spawn_blocking(move || platform.ancestry(pid))
-        .await
-        .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))))?;
-    let now = std::time::Instant::now();
-    for fresh in [false, true] {
-        let listed = if fresh {
-            api::refreshed(&shared.poll, &shared.observe, now).await?
-        } else {
-            api::polled(&shared.poll, &shared.observe, now).await?
-        };
-        let known = shared.snapshot.borrow().known.clone();
-        let found = caller(&ancestry, &listings(listed), &known)
-            .map(|found| (found.launch.clone(), found.session_id));
-        if let Some((launch, session_id)) = found {
-            return Ok((launch, session_id, known));
-        }
+    if let Some(found) = post_sender::launch_under(shared, pid).await? {
+        return Ok((found.launch, found.session_id, found.known));
     }
     tracing::info!("a report from process {pid} was refused: it runs in no launch");
     Err(refused())
-}
-
-fn listings(listed: Vec<Listed>) -> Vec<SessionListing> {
-    listed.into_iter().map(|listed| listed.listing).collect()
 }
 
 async fn review(

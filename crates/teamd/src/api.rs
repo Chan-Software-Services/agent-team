@@ -41,6 +41,7 @@ use tokio::time::Instant;
 
 use crate::doors::Doors;
 use crate::lease::{self, LeaseService};
+use crate::post_sender;
 use crate::posts;
 use crate::reports;
 use crate::stream::{self, EventBody};
@@ -359,9 +360,10 @@ async fn answer(
                 .await?,
         ),
         Target::Post => {
-            worker_post(&principal)?;
+            let sender = post_sender::sender(shared, caller.pid).await?;
+            authorize(&sender, Verb::Post)?;
             let request = read(request.into_body()).await?;
-            json(&detached(shared, |shared| posts::post(shared, request)).await?)
+            json(&detached(shared, |shared| posts::post(shared, sender, request)).await?)
         }
         Target::ConversationOpen => {
             let request = read(request.into_body()).await?;
@@ -384,18 +386,6 @@ fn door_of(principal: &Principal) -> Option<DoorKind> {
         | Principal::DanielThroughDoor
         | Principal::Engine
         | Principal::Session { .. } => None,
-    }
-}
-
-fn worker_post(principal: &Principal) -> Result<(), Error> {
-    match principal {
-        Principal::Session { .. } => Err(Error::bug(Reason::NotBuiltYet(
-            "a worker session's team post".to_owned(),
-        ))),
-        Principal::DanielThroughDoor
-        | Principal::DanielAtCommandLine
-        | Principal::Door { .. }
-        | Principal::Engine => Ok(()),
     }
 }
 

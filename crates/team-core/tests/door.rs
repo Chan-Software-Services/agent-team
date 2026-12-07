@@ -3,9 +3,10 @@
 use std::time::Duration;
 
 use serde_json::{Map, json};
-use team_core::door::{DEADLINE, Delivery, Job, JobKind, Jobs};
+use team_core::door::{DEADLINE, Delivery, Job, JobKind, Jobs, worker_post};
+use team_model::authority::{Principal, SessionKind};
 use team_model::error::{Class, Reason};
-use team_model::ids::DoorKind;
+use team_model::ids::{DoorKind, TaskId};
 
 fn job(id: &str, kind: JobKind, what: &str) -> Job {
     let mut fields = Map::new();
@@ -172,4 +173,65 @@ fn a_newer_connection_replaces_the_older_and_the_older_ending_leaves_it_connecte
         jobs.queue(job("j-2", JobKind::ConversationArchive, "the archive")),
         Some(second)
     );
+}
+
+fn work(role: &str, task: &str) -> Principal {
+    Principal::Session {
+        kind: SessionKind::Work,
+        role: role.to_owned(),
+        task: TaskId::new(task).ok(),
+    }
+}
+
+#[test]
+fn a_planner_or_a_topic_session_posts_to_its_own_tasks_interview_conversation_as_that_task() {
+    for role in ["planner", "topic"] {
+        assert_eq!(
+            worker_post(&work(role, "T7"), Some("T7")),
+            Ok(TaskId::new("T7").ok()),
+            "{role}"
+        );
+    }
+}
+
+#[test]
+fn any_other_post_of_a_work_session_is_refused_with_the_specs_words() {
+    let cases = [
+        ("planner", "T7", None, "a planner"),
+        ("planner", "T7", Some("T17"), "a planner"),
+        ("topic", "T7", None, "a topic"),
+        ("topic", "T7", Some("T17"), "a topic"),
+        ("builder", "T7", Some("T7"), "a builder"),
+        ("reviewer", "T7", Some("T7"), "a reviewer"),
+        ("ops", "T7", Some("T7"), "an ops"),
+    ];
+    for (role, own, interview, named) in cases {
+        let refused = worker_post(&work(role, own), interview).expect_err(role);
+        assert_eq!(refused.class, Class::Refused, "{role}");
+        assert_eq!(
+            refused.reason,
+            Reason::PostRefused(format!(
+                "{named} posts only to its own task's interview conversation"
+            )),
+            "{role} {interview:?}"
+        );
+    }
+}
+
+#[test]
+fn a_session_with_no_task_is_refused_and_every_other_principal_meets_no_worker_rule() {
+    let taskless = Principal::Session {
+        kind: SessionKind::Work,
+        role: "planner".to_owned(),
+        task: None,
+    };
+    assert!(worker_post(&taskless, Some("T7")).is_err());
+    for principal in [
+        Principal::DanielAtCommandLine,
+        Principal::DanielThroughDoor,
+        Principal::Engine,
+    ] {
+        assert_eq!(worker_post(&principal, None), Ok(None), "{principal}");
+        assert_eq!(worker_post(&principal, Some("T7")), Ok(None), "{principal}");
+    }
 }
