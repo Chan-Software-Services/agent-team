@@ -172,6 +172,14 @@ attachment-posted team-post conversation_kind conversation message file
 attachment-retracted team-post conversation_kind conversation message
 effect-claimed teamd effect target key
 effect-settled teamd effect target key outcome
+item-opened teamd item kind owes waits text
+item-surfaced teamd item place messages
+item-reminded teamd item message
+item-expired teamd item
+item-closed teamd item reason
+word-voided teamd word reason
+word-deferred teamd word reason
+word-confirmed teamd word
 ledger-accepted teamd machine epoch anchor ledger
 TABLE
   )
