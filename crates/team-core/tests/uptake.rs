@@ -430,14 +430,6 @@ fn the_groups_go_by_role_then_period_then_arm_each_only_when_it_holds_a_launch()
             ("reviewer".to_owned(), Period::All, Arm::Codegraph, 1),
         ]
     );
-    assert_eq!(
-        [Period::Before, Period::After, Period::All].map(Period::word),
-        ["before", "after", "all"]
-    );
-    assert_eq!(
-        [Arm::Codegraph, Arm::Without].map(Arm::word),
-        ["codegraph", "-"]
-    );
 }
 
 #[test]

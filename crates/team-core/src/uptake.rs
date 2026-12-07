@@ -45,31 +45,10 @@ pub enum Period {
     All,
 }
 
-impl Period {
-    #[must_use]
-    pub fn word(self) -> &'static str {
-        match self {
-            Period::Before => "before",
-            Period::After => "after",
-            Period::All => "all",
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Arm {
     Without,
     Codegraph,
-}
-
-impl Arm {
-    #[must_use]
-    pub fn word(self) -> &'static str {
-        match self {
-            Arm::Without => "-",
-            Arm::Codegraph => TOOL,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
