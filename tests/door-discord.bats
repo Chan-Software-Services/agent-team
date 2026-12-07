@@ -30,6 +30,20 @@ door_log() {
   assert_equal "$(door_log | grep -c "connected to teamd's stream")" 1
 }
 
+@test "a door that started half its idle time ago or more is stopped and a fresh one started, so none idles out under a command" {
+  run --separate-stderr "$REPO_ROOT/tests/helpers/door-for-tests"
+  assert_equal "$status" 0
+  local old
+  old=$(<"$BATS_TEST_TMPDIR/door-discord.pid")
+  echo $((EPOCHSECONDS - 5)) >"$BATS_TEST_TMPDIR/door-discord.started"
+  run --separate-stderr "$REPO_ROOT/tests/helpers/door-for-tests"
+  assert_equal "$status" 0
+  run ! kill -0 "$old"
+  [[ $(<"$BATS_TEST_TMPDIR/door-discord.pid") != "$old" ]]
+  kill -0 "$(<"$BATS_TEST_TMPDIR/door-discord.pid")"
+  assert_equal "$(door_log | grep -c "connected to teamd's stream")" 2
+}
+
 @test "the door logs neither token" {
   run --separate-stderr "$REPO_ROOT/tests/helpers/door-for-tests"
   assert_equal "$status" 0

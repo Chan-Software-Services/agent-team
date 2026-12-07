@@ -7,9 +7,12 @@
 # and every other descriptor closed (fd 3 included, so bats never waits on it), its pid in
 # $BATS_TEST_TMPDIR/door-discord.pid. It then waits at most 10 seconds for the door's log
 # (door-discord/ under the sandbox's state directory) to say one more time that it connected to
-# teamd's stream. A door it started that still runs is left as it is. Exit 0 once the door is
-# connected; 1 with the reason when discord_stub was not called or the door exits first (the last
-# line of its output); 75 when it never connects.
+# teamd's stream. A door it started that still runs is left as it is while it started less than
+# half its idle time ago, so it cannot reach its idle exit before the caller's job comes, its last
+# job being no earlier than its start; an older one is stopped (TERM, then KILL after 5 seconds)
+# and a fresh door started, its start in $BATS_TEST_TMPDIR/door-discord.started. Exit 0 once the
+# door is connected; 1 with the reason when discord_stub was not called or the door exits first
+# (the last line of its output); 75 when it never connects.
 # Usage: tests/helpers/door-for-tests
 set -euo pipefail
 
@@ -20,8 +23,19 @@ if [[ -z $door || -z ${TEAM_DISCORD_API:-} ]]; then
 fi
 directory=${BATS_TEST_TMPDIR:?door-for-tests: BATS_TEST_TMPDIR is not set}
 pid_file=$directory/door-discord.pid
+started_file=$directory/door-discord.started
+idle=${DOOR_TEST_IDLE_EXIT:-10}
 if [[ -s $pid_file ]] && kill -0 "$(<"$pid_file")" 2>/dev/null; then
-  exit 0
+  if [[ -s $started_file ]] && ((2 * (EPOCHSECONDS - $(<"$started_file")) < idle)); then
+    exit 0
+  fi
+  old=$(<"$pid_file")
+  kill "$old" 2>/dev/null || true
+  for ((tick = 0; tick < 100; tick++)); do
+    kill -0 "$old" 2>/dev/null || break
+    sleep 0.05
+  done
+  kill -KILL "$old" 2>/dev/null || true
 fi
 source "$(dirname "${BASH_SOURCE[0]}")/teamd-start.bash"
 teamd_test_start "${TEAMD_FOR_TESTS:?door-for-tests: TEAMD_FOR_TESTS names no teamd}"
@@ -39,10 +53,11 @@ if setsid=$(command -v setsid); then session=("$setsid"); fi
     if ((fd > 2)); then { exec {fd}>&-; } 2>/dev/null || true; fi
   done
   PATH=$teamd_test_path
-  exec "${session[@]}" "$door" serve --idle-exit "${DOOR_TEST_IDLE_EXIT:-10}"
+  exec "${session[@]}" "$door" serve --idle-exit "$idle"
 ) </dev/null >>"$directory/door-discord.out" 2>&1 &
 service=$!
 echo "$service" >"$pid_file"
+echo "$EPOCHSECONDS" >"$started_file"
 for ((tick = 0; tick < 200; tick++)); do
   if (($(connected) > before)); then exit 0; fi
   if ! kill -0 "$service" 2>/dev/null; then
