@@ -62,7 +62,8 @@
 #         that was stopped, or whose memory no look read, leaves no sample, said on stderr, and a
 #         sample that cannot be written is a line on stderr: neither changes the exit status.
 #         An INT, TERM or HUP to team-heavy (a Ctrl-C in its terminal, or stop) ends the
-#         command's whole tree, as stop says, and team-heavy then exits with the command's status.
+#         command's whole tree, as stop says, and team-heavy then exits with the command's status;
+#         one that lands as the run is about to start its command starts none, and exits 143.
 #         Under a run already (TEAM_HEAVY_HELD set), the command runs at once, inside its parent's
 #         group and scope, with no sample of its own: a nested heavy command, tests/run as a local
 #         check in team-checks say, would otherwise wait for itself.
@@ -191,9 +192,13 @@ cpu_of() {
     NR == 2 { printf "%.2f\n", secs($1) + secs($2) }' "$1"
 }
 
-# Succeed while process group <pgid> has a process that is not a zombie.
+# Succeed while process group <pgid> has a process that is not a zombie, or may have one: a ps
+# that fails has not said it is gone. procps's ps ends on a signal even where it inherits it as
+# ignored, so one to team-heavy's whole group can end it.
 group_alive() {
-  ps -A -o pgid= -o stat= | awk -v g="$1" '$1 == g && $2 !~ /^Z/ { found = 1 } END { exit !found }'
+  local table
+  table=$(ps -A -o pgid= -o stat=) || return 0
+  awk -v g="$1" '$1 == g && $2 !~ /^Z/ { found = 1 } END { exit !found }' <<<"$table"
 }
 
 # The resident memory of the run's process tree, in bytes: every process of process group <pgid>
@@ -281,9 +286,9 @@ write_cost() {
   fi
 }
 
-# The run's state, for the signal handler: the command's pid (its process group's id), its scope
-# and whether a stop was asked.
-child='' unit='' stopping=0
+# The run's state, for the signal handler: the command's pid (its process group's id), $! as it was
+# ahead of the command's start, its scope and whether a stop was asked.
+child='' prior_bg='' unit='' stopping=0
 
 # The run's state: its admission's id, for the exit handler, and the file of admit's stderr, each
 # empty until it is made.
@@ -300,12 +305,26 @@ run_exit() {
   fi
 }
 
-# Stop the command's whole tree: its scope, then TERM to its process group.
+# Stop the command's whole tree: its scope, then its process group. A signal can land after the
+# command's start and before child holds it, where $! is the command's already and no longer
+# prior_bg's.
 stop_tree() {
+  # A further signal is ignored, here and by end_group's sleep: one to team-heavy's whole group
+  # would otherwise end that sleep, and team-heavy with it, before the command.
+  trap '' INT TERM HUP
   stopping=1
-  [[ -n $child ]] || exit 143
+  [[ -n $child || ${!-} == "$prior_bg" ]] || child=$!
+  [[ -n $child ]] || end_unstarted
   [[ -z $unit ]] || systemctl --user stop "$unit" >/dev/null 2>&1 || true
   kill -TERM -- "-$child" 2>/dev/null || true
+  # Here, since a signal that lands before the wait leaves nothing to cut the wait short.
+  end_group
+}
+
+# End a run that was stopped before it started its command.
+end_unstarted() {
+  echo "${0##*/}: the run was stopped before its command started, so it leaves no cost sample" >&2
+  exit 143
 }
 
 # The stopped run's process group: KILLed once KILL_SECONDS have passed with any of it left.
@@ -397,6 +416,7 @@ cmd_run() {
   done
 
   tmp=$(team_mktemp -d)
+  prior_bg=${!-}
   trap stop_tree INT TERM HUP
   started=$tmp/started
   if [[ $(uname -s) == Linux ]]; then
@@ -430,7 +450,7 @@ cmd_run() {
     sample_peak "$child" "$tmp/peak" scope_use "$unit" {fd}>&- &
     sampler=$!
     wait "$child" || rc=$?
-    if [[ ! -e $started ]] && ((!stopping)); then
+    if [[ ! -e $started ]]; then
       why="systemd-run could not start this run's scope (exit $rc), so it runs in a process group of its own"
       kill "$sampler" 2>/dev/null || true
       wait "$sampler" 2>/dev/null || true
@@ -441,6 +461,10 @@ cmd_run() {
     fi
   fi
   if [[ -z $unit ]]; then
+    # No command runs here, a refused scope's systemd-run having ended: child and prior_bg are set
+    # for this start, and a stop that has already come starts nothing.
+    prior_bg=${!-} child=''
+    ((!stopping)) || end_unstarted
     [[ -z $why ]] || echo "${0##*/}: $why" >&2
     TEAM_HEAVY_HELD=1 "$@" {fd}>&- &
     child=$!
@@ -449,9 +473,8 @@ cmd_run() {
     sampler=$!
     wait "$child" || rc=$?
   fi
-  # A signal cuts the wait short: what is left goes, and the command's status is the next wait's.
+  # A signal cuts the wait short: the command's status is the next wait's.
   if ((stopping)); then
-    end_group
     status=0
     wait "$child" 2>/dev/null || status=$?
     ((status == 127)) || rc=$status

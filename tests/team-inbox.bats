@@ -1471,12 +1471,6 @@ EOF
   assert_equal "$(files_state)" "$before"
 }
 
-# Each file under the team home and HOME with its sha256, one per line: what a run that writes
-# nothing leaves as it was.
-home_files() {
-  find "$TEAM_HOME" "$HOME" -type f -print0 | sort -z | xargs -0r sha256sum
-}
-
 @test "--lines prints the waiting lines as --post shows them, numbered as a run would number them, writing no file and posting nothing" {
   waiting_ledger
   said merge-default-withdrawn all 1564100000000000001

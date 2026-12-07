@@ -935,11 +935,28 @@ EOF
   ln -f "$BATS_RUN_TMPDIR/shared/leave-behind-on-fetch" "$BATS_TEST_TMPDIR/stubs/git"
 }
 
-# Each file under the team home, HOME and the stubs' call log, with its sha256, one per line, so a
-# test can show a run read and changed nothing, but the log of a uname stub, which the library
-# calls as it is sourced (bin/lib/platform.sh): files_state
+# Each file under <dir>... with its sha256, one per line, so two listings show whether a run between
+# them changed a file, but those that change whatever it does: what teamd writes for itself, its
+# daily logs under HOME and TEAM_HOME's instance lock (teamd_test_instance), since a test's service
+# logs and stops when it has been idle, however long the run takes, and the next one takes the lock
+# afresh; and the log of a uname stub, which the library calls as it is sourced
+# (bin/lib/platform.sh): files_under <dir>...
+files_under() {
+  local instance
+  instance=$(teamd_test_instance) || instance=''
+  find "$@" -type f ! -path "$HOME/.local/state/agent-team/teamd/teamd.log.*" ! -path "$instance" \
+    ! -path "$STUB_CALLS/uname.log" -print0 | sort -z | xargs -0r sha256sum
+}
+
+# files_under of the team home and HOME, for a run that may call stubs: home_files
+home_files() {
+  files_under "$TEAM_HOME" "$HOME"
+}
+
+# files_under of the team home, HOME and the stubs' call logs, so a test can show a run read and
+# changed nothing: files_state
 files_state() {
-  find "$TEAM_HOME" "$HOME" "$STUB_CALLS" -type f ! -path "$STUB_CALLS/uname.log" -print0 | sort -z | xargs -0r sha256sum
+  files_under "$TEAM_HOME" "$HOME" "$STUB_CALLS"
 }
 
 # <script> <arg>... refuses a worker session of each role, planner, builder, reviewer and ops, of
@@ -963,16 +980,17 @@ worker_refused() {
 # <script> <arg>... runs in an assistant session, a read the coordinator's commands let it make
 # (worker_refusal's --read), exiting <code> and printing on stdout and stderr what the coordinator's
 # run prints, with no file of the team home (its git state among them) or HOME changed by either
-# run; the assistant's run is bats' last, for the caller's checks: assistant_reads <code> <script> [<arg>...]
+# run (home_files); the assistant's run is bats' last, for the caller's checks:
+# assistant_reads <code> <script> [<arg>...]
 assistant_reads() {
   local code=$1 script=$2 before printed
   shift 2
-  before=$(find "$TEAM_HOME" "$HOME" -type f -print0 | sort -z | xargs -0r sha256sum)
+  before=$(home_files)
   AGENT_TEAM_ROLE=coordinator run_bin "-$code" --separate-stderr "$script" "$@"
   printed=$output$'\n--\n'$stderr
   AGENT_TEAM_ROLE=assistant run_bin "-$code" --separate-stderr "$script" "$@"
   assert_equal "$output"$'\n--\n'"$stderr" "$printed"
-  assert_equal "$(find "$TEAM_HOME" "$HOME" -type f -print0 | sort -z | xargs -0r sha256sum)" "$before"
+  assert_equal "$(home_files)" "$before"
 }
 
 # The CPU seconds the shell's waited-for children have used so far, in CPU: cpu_now. Read with the

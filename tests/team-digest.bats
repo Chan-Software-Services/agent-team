@@ -481,10 +481,10 @@ SH
   event 2026-11-24T13:01:00Z T20 interview-thread '{conversation: "2020"}'
   thread_last 2020 600
   local before
-  before=$(find "$TEAM_HOME" "$HOME" -type f -print0 | sort -z | xargs -0r sha256sum)
+  before=$(home_files)
   run_bin -0 team-digest draft
   assert_equal "${lines[-1]}" "- T20 Cache design <#2020>: session none, last message 10 min ago"
-  assert_equal "$(find "$TEAM_HOME" "$HOME" -type f -print0 | sort -z | xargs -0r sha256sum)" "$before"
+  assert_equal "$(home_files)" "$before"
   # One call, a GET: no -X, no body.
   assert_equal "$(stub_calls curl | jq -c 'map(select(IN("-X", "-d", "--data-binary", "--data")))')" '[]'
   assert_equal "$(stub_calls curl | wc -l)" 1

@@ -139,10 +139,9 @@ verify_calls() {
   assert_equal "$(grep ' holds at ' <<<"$output" | cut -d' ' -f2)" "$(printf '%s\n' "${invariants[@]}")"
 }
 
-@test "tests/lease-spec, ended by TERM, ends each run it started with the processes below it, and leaves no temporary file" {
-  local copy=$BATS_TEST_TMPDIR/copy pid tries
-  lease_checkout "$copy"
-  # Each verify run starts a child, as quint starts its Apalache server, and waits in the stub.
+# A quint whose every verify run starts a child, as quint starts its Apalache server, writes both
+# pids to children, makes started and waits in the stub.
+stalled_runs() {
   {
     echo 'if [[ $1 == verify ]]; then'
     echo '  sleep 60 &'
@@ -150,8 +149,11 @@ verify_calls() {
     stalled "$BATS_TEST_TMPDIR/started"
     echo 'fi'
   } | stub_script quint
-  signalled TERM "$BATS_TEST_TMPDIR/started" "$copy/tests/lease-spec"
-  ((status != 0))
+}
+
+# Each process in children has ended, or does within 5 seconds.
+assert_runs_ended() {
+  local pid tries
   [[ -s $BATS_TEST_TMPDIR/children ]]
   for pid in $(<"$BATS_TEST_TMPDIR/children"); do
     tries=0
@@ -160,6 +162,37 @@ verify_calls() {
       sleep 0.05
     done
   done
+}
+
+@test "tests/lease-spec, ended by TERM, ends each run it started with the processes below it, and leaves no temporary file" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  lease_checkout "$copy"
+  stalled_runs
+  signalled TERM "$BATS_TEST_TMPDIR/started" "$copy/tests/lease-spec"
+  ((status != 0))
+  assert_runs_ended
+  assert_equal "$(leftovers)" ""
+}
+
+@test "tests/lease-spec, ended by TERM as soon as it has started a run, ends that run too" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  lease_checkout "$copy"
+  stalled_runs
+  mkfifo "$BATS_TEST_TMPDIR/signalled.fifo"
+  # On a loaded machine a TERM can reach tests/lease-spec just after a run's start. This one does:
+  # at the script's first "set +m", which follows that start, once the run waits in the stub.
+  cat >"$BATS_TEST_TMPDIR/term-after-a-start" <<'SH'
+term_after_a_start() {
+  [[ $BASH_COMMAND == 'set +m' ]] || return 0
+  local tries=0
+  until [[ -e $STARTED ]] || ((++tries > 400)); do sleep 0.05; done
+  kill -TERM "$$"
+}
+[[ $0 != */tests/lease-spec ]] || trap term_after_a_start DEBUG
+SH
+  STARTED=$BATS_TEST_TMPDIR/started BASH_ENV=$BATS_TEST_TMPDIR/term-after-a-start \
+    run -143 env --default-signal=TERM "$copy/tests/lease-spec" 3>&-
+  assert_runs_ended
   assert_equal "$(leftovers)" ""
 }
 
