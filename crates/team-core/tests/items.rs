@@ -1,7 +1,11 @@
 #![cfg(test)]
 
+use std::path::Path;
+
+use serde_json::{Value, json};
+use team_core::items;
 use team_core::replay::{self, Machine, Replay};
-use team_model::ids::{ItemId, WordId};
+use team_model::ids::{ItemId, TaskId, WordId};
 
 const T12_ASK: &str = "request/T12/plan/2026-12-07T10:00:00Z";
 const T12_REASK: &str = "request/T12/plan/2026-12-07T10:04:00Z";
@@ -361,4 +365,165 @@ fn an_append_after_the_start_steps_the_held_item_as_a_replay_from_the_start_does
     let whole = replay::replay(ledger().as_bytes()).expect("the whole ledger");
     assert_eq!(items(&replay), items(&whole));
     assert_eq!(words(&replay), words(&whole));
+}
+
+#[test]
+fn numbered_parts_read_a_reply_as_daniel_types_it() {
+    let table: &[(&str, u32, &[&str])] = &[
+        ("3 yes, 5 no", 3, &["yes"]),
+        ("3 yes\n5 no", 3, &["yes"]),
+        ("3 yes\r\n5 no", 3, &["yes"]),
+        ("#3 yes", 3, &["yes"]),
+        ("3. yes", 3, &["yes"]),
+        ("3) yes", 3, &["yes"]),
+        ("3: yes", 3, &["yes"]),
+        ("3 - yes", 3, &["yes"]),
+        ("- 3 yes", 3, &["yes"]),
+        ("* 3 yes", 3, &["yes"]),
+        ("3 yes, run it, 5 no", 3, &["yes, run it"]),
+        ("3 and 5 yes", 3, &["yes"]),
+        ("3 and 5 yes", 5, &["yes"]),
+        ("3 AND 5 yes", 5, &["yes"]),
+        ("3, 5: yes", 3, &["yes"]),
+        ("5 no; 3 & 4 yes", 3, &["yes"]),
+        ("3 yes\n3 and run it twice", 3, &["yes", "and run it twice"]),
+        ("approve 3 and 5", 5, &[""]),
+        ("approve 3 and 5", 3, &[]),
+        ("yes, 3 more questions first", 3, &["more questions first"]),
+        ("ok, 3 minutes", 3, &["minutes"]),
+        ("3, yes", 3, &[]),
+        ("yes", 3, &[]),
+        ("T7 yes", 3, &[]),
+        ("yes to 3", 3, &[]),
+        ("1-2 yes", 1, &[]),
+        ("2026 was busy", 2, &[]),
+        ("3yes", 3, &[]),
+        ("band 5 yes", 5, &[]),
+        ("0 yes", 0, &[]),
+        ("3 :yes", 3, &[":yes"]),
+    ];
+    for (reply, n, want) in table {
+        let mine: Vec<String> = items::numbered_parts(reply)
+            .into_iter()
+            .filter(|part| part.n == *n)
+            .map(|part| part.text)
+            .collect();
+        assert_eq!(mine, *want, "{reply:?} for {n}");
+    }
+    let named: Vec<u32> = items::numbered_parts("5 yes, 4 no, 5 again")
+        .into_iter()
+        .map(|part| part.n)
+        .collect();
+    assert_eq!(named, [5, 4, 5]);
+}
+
+#[test]
+fn and_text_joins_the_last_two_with_and_and_the_rest_with_commas() {
+    let text = |words: &[&str]| {
+        items::and_text(
+            &words
+                .iter()
+                .map(|word| (*word).to_owned())
+                .collect::<Vec<_>>(),
+        )
+    };
+    assert_eq!(text(&[]), "");
+    assert_eq!(text(&["1"]), "1");
+    assert_eq!(text(&["1", "2"]), "1 and 2");
+    assert_eq!(text(&["1", "2", "4"]), "1, 2 and 4");
+}
+
+#[test]
+fn a_question_is_its_files_text_trimmed_and_its_ping_line_is_its_first_or_the_ops_line() {
+    assert_eq!(
+        items::question_text("\n\n  Which port?  \nThe second line.\n\n"),
+        "Which port?  \nThe second line."
+    );
+    assert_eq!(items::question_text(" \n\t\n"), "");
+    assert_eq!(
+        items::first_line("Which port?  \nThe second line."),
+        "Which port?"
+    );
+    let task = TaskId::new("T7").expect("a task");
+    assert_eq!(
+        items::ops_line("Row 4 é holds\nmore", &task),
+        "An ops question of 18 characters, in T7's thread."
+    );
+    assert_eq!(
+        items::with_script("Run it?", Path::new("/w/run.sh"), "ab12"),
+        "Run it?\n\nScript: /w/run.sh\nsha256: ab12\nIt runs only on a reply in Discord with a line that starts with yes, or, by its number on the waiting list, \"<number> yes\"."
+    );
+}
+
+#[test]
+fn the_ping_mentions_each_of_daniels_ids_and_cuts_the_line_at_200_characters() {
+    let access = json!({"allowFrom": ["757", 758, "not-an-id", null]});
+    let mentions = items::mentions(&access);
+    assert_eq!(mentions, ["<@757>", "<@758>"]);
+    assert_eq!(
+        items::mentions(&json!({"allowFrom": "757"})),
+        Vec::<String>::new()
+    );
+    let task = TaskId::new("T7").expect("a task");
+    assert_eq!(
+        items::ping(&mentions, &task, "500", "Which port?"),
+        "<@757> <@758> T7 has a question for you in <#500>: Which port?"
+    );
+    let long = "é".repeat(201);
+    let cut = items::ping(&mentions, &task, "500", &long);
+    assert!(cut.ends_with(&format!("{}...", "é".repeat(197))), "{cut}");
+    let exact = "a".repeat(200);
+    assert!(items::ping(&mentions, &task, "500", &exact).ends_with(&format!(": {exact}")));
+}
+
+#[test]
+fn a_recorded_path_under_a_home_is_read_under_this_machines_home() {
+    assert_eq!(
+        items::local_path("/home/dan/w/1", "/Users/d/"),
+        "/Users/d/w/1"
+    );
+    assert_eq!(items::local_path("/Users/dan", "/home/d"), "/home/d");
+    assert_eq!(items::local_path("/srv/w", "/home/d"), "/srv/w");
+}
+
+#[test]
+fn the_open_worktrees_follow_adds_moves_and_returns() {
+    let events: Vec<Value> = [
+        json!({"task": "T7", "event": "opened", "project": "p", "branch": "b", "worktree": "/home/x/p/1"}),
+        json!({"task": "T7", "event": "worktree-added", "project": "q", "branch": "b", "worktree": "/home/x/q/1"}),
+        json!({"task": "T7", "event": "worktree-added", "project": "p", "branch": "b2", "worktree": "/home/x/p/2", "ticket": "03"}),
+        json!({"task": "T7", "event": "worktree-moved", "project": "q", "worktree": "/home/x/q/9", "from": "/home/x/q/1"}),
+        json!({"task": "T7", "event": "worktree-returned", "project": "p", "worktree": "/home/x/p/2", "ticket": "03"}),
+    ]
+    .into();
+    assert_eq!(
+        items::open_worktrees(&events, "/home/d"),
+        ["/home/d/p/1", "/home/d/q/9"]
+    );
+}
+
+#[test]
+fn an_asks_record_reads_its_ids_its_answers_and_its_old_untyped_waits() {
+    let events: Vec<Value> = [
+        json!({"ts": "2026-12-07T10:00:00Z", "task": "T7", "event": "opened", "path": "standard"}),
+        json!({"ts": "2026-12-07T10:00:01Z", "task": "T7", "event": "waiting", "reason": "ask port"}),
+        json!({"ts": "2026-12-07T10:00:02Z", "task": "T7", "event": "asked", "id": "port", "text": "Which?"}),
+        json!({"ts": "2026-12-07T10:00:03Z", "task": "T7", "event": "asked", "id": "login", "text": "Who?", "message": {"door": "discord", "id": "9"}}),
+        json!({"ts": "2026-12-07T10:00:04Z", "task": "T7", "event": "answered", "id": "port", "answer": "1", "message": {"door": "discord", "id": "11"}}),
+    ]
+    .into();
+    assert_eq!(items::asked_ids(&events), ["login", "port"]);
+    assert_eq!(
+        items::latest_asked(&events, "login").and_then(|asked| asked.get("message")),
+        Some(&json!({"door": "discord", "id": "9"}))
+    );
+    assert!(items::latest_asked(&events, "plan").is_none());
+    assert!(items::answered_from(&events, "port", "11"));
+    assert!(!items::answered_from(&events, "port", "12"));
+    assert!(!items::answered_from(&events, "login", "11"));
+    assert_eq!(items::old_waits(&events, "port"), ["waiting-1"]);
+    assert_eq!(items::old_waits(&events, "login"), Vec::<String>::new());
+    assert!(!items::is_topic(&events));
+    let topic = [json!({"task": "T8", "event": "opened", "path": "topic"})];
+    assert!(items::is_topic(&topic));
 }

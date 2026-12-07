@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use serde_json::{Map, Value, json};
 use team_model::contract::{
     CHAIN_ABOUT, CONTRACT, Contract, DOOR_KINDS, FieldType, GENERATED, KindSpec, NOTE_FIELD,
-    READ_BY, REPORT_FIELDS, REPORT_ID_ABOUT, REPORT_ID_FIELD, REPORT_KINDS, REQUEST_KINDS, TEAM_ABOUT,
-    TEAMD_KINDS, WIRE_ABOUT, Writers, contract_json,
+    READ_BY, REPORT_FIELDS, REPORT_ID_ABOUT, REPORT_ID_FIELD, REPORT_KINDS, REQUEST_KINDS,
+    TEAM_ABOUT, TEAMD_KINDS, WIRE_ABOUT, Writers, contract_json,
 };
 use team_model::event::{AttachmentPosted, EventKind, KINDS, LEGACY_GAPS};
 use team_model::rename::{FIELDS, KINDS as RENAMED_KINDS, On};

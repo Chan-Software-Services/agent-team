@@ -349,6 +349,9 @@ pub enum Reason {
     },
     PostRefused(String),
     ConversationRefused(String),
+    AskRefused(String),
+    AskNotLogged(String),
+    AnswerRefused(String),
     DoorFailed {
         door: DoorKind,
         what: String,
@@ -532,6 +535,9 @@ impl Reason {
             Reason::TokenNamesNoDoor => "token_names_no_door",
             Reason::PostRefused(_) => "post_refused",
             Reason::ConversationRefused(_) => "conversation_refused",
+            Reason::AskRefused(_) => "ask_refused",
+            Reason::AskNotLogged(_) => "ask_not_logged",
+            Reason::AnswerRefused(_) => "answer_refused",
             Reason::DoorFailed { .. } => "door_failed",
             Reason::EventsPastTheLedger { .. } => "events_past_the_ledger",
         }
@@ -1116,7 +1122,11 @@ impl fmt::Display for Reason {
                 formatter,
                 "the ledger has {lines} lines, so there is no line {after} to stream after"
             ),
-            Reason::PostRefused(why) | Reason::ConversationRefused(why) => formatter.write_str(why),
+            Reason::PostRefused(why)
+            | Reason::ConversationRefused(why)
+            | Reason::AskRefused(why)
+            | Reason::AskNotLogged(why)
+            | Reason::AnswerRefused(why) => formatter.write_str(why),
             Reason::DoorFailed { door, what, reason } => {
                 write!(formatter, "{door} could not do {what}: {reason}")
             }
@@ -2019,6 +2029,22 @@ mod tests {
             (
                 Reason::ConversationRefused("T7 has no interview conversation".to_owned()),
                 "T7 has no interview conversation",
+            ),
+            (
+                Reason::AskRefused(
+                    "T7 is a topic: its questions are its own, in its thread".to_owned(),
+                ),
+                "T7 is a topic: its questions are its own, in its thread",
+            ),
+            (
+                Reason::AskNotLogged(
+                    "the question was not posted, so nothing is logged".to_owned(),
+                ),
+                "the question was not posted, so nothing is logged",
+            ),
+            (
+                Reason::AnswerRefused("T7 never asked port; it has asked nothing".to_owned()),
+                "T7 never asked port; it has asked nothing",
             ),
             (
                 Reason::DoorFailed {

@@ -7,7 +7,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use team_core::ledger::{
     self, Appended, LOCK, TAIL_BYTES, append, append_all_unless_gone, check, check_contract,
-    check_lifecycle, compact, fold, lifecycle_from,
+    check_lifecycle, compact, fold, lifecycle_from, task_events,
 };
 use team_model::chain::{self, sha256_hex};
 use team_model::error::{Class, Reason};
@@ -752,6 +752,39 @@ fn fold_gives_each_task_in_the_order_of_its_first_line() {
         ]
     );
     assert_ne!(folds[0].plan_approval, Value::Null);
+}
+
+#[test]
+fn task_events_gives_one_tasks_lines_in_ledger_order_and_none_with_no_ledger() {
+    let home = Home::new();
+    assert_eq!(
+        task_events(&home.platform, &home.ledger(), "T1").expect("no ledger"),
+        Vec::<Value>::new()
+    );
+    let approved =
+        r#"{"ts":"2026-12-01T00:00:02Z","task":"T2","event":"plan-approved","by":"coordinator"}"#;
+    home.write(&format!(
+        "{QUEUED}\n{DONE}\n[1]\n{{\"task\":7}}\nnot json\n{approved}\n"
+    ));
+    let t2: Vec<Value> = [QUEUED, approved]
+        .iter()
+        .map(|line| serde_json::from_str(line).expect("JSON"))
+        .collect();
+    assert_eq!(
+        task_events(&home.platform, &home.ledger(), "T2").expect("T2's lines"),
+        t2
+    );
+    assert_eq!(
+        task_events(&home.platform, &home.ledger(), "T3").expect("no lines"),
+        Vec::<Value>::new()
+    );
+    home.write("{\"task\":\"T1\",\"event\":\"x\",\"v\":3}\n");
+    assert_eq!(
+        task_events(&home.platform, &home.ledger(), "T1")
+            .expect_err("a newer line")
+            .class,
+        Class::Unavailable
+    );
 }
 
 #[test]

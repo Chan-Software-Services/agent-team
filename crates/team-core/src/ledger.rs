@@ -485,6 +485,24 @@ pub fn check_lifecycle(
     Ok(TABLE.check_lifecycle(&String::from_utf8_lossy(&ledger), lifecycle_from))
 }
 
+pub fn task_events(platform: &dyn Platform, path: &Path, task: &str) -> Result<Vec<Value>, Error> {
+    let Some(ledger) = platform.read(path)? else {
+        return Ok(Vec::new());
+    };
+    let mut events = Vec::new();
+    for (index, line) in lines(&ledger).enumerate() {
+        let Ok(value) = serde_json::from_slice::<Value>(line) else {
+            continue;
+        };
+        if value.get("task").and_then(Value::as_str) != Some(task) {
+            continue;
+        }
+        not_newer(index + 1, &value)?;
+        events.push(wire_upcast(&value));
+    }
+    Ok(events)
+}
+
 pub fn fold(platform: &dyn Platform, path: &Path) -> Result<Vec<TaskFold>, Error> {
     let ledger = read_ledger(platform, path)?;
     let mut order: Vec<String> = Vec::new();

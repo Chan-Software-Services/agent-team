@@ -155,11 +155,23 @@
     },
     "ask": {
       "method": "POST",
-      "path": "/v1/asks"
+      "path": "/v1/asks",
+      "request": {
+        "$ref": "#/$defs/AskRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/AskAnswer"
+      }
     },
     "answer_ask": {
       "method": "POST",
-      "path": "/v1/answers"
+      "path": "/v1/answers",
+      "request": {
+        "$ref": "#/$defs/AnswerAskRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/AnswerAskAnswer"
+      }
     },
     "read_word": {
       "method": "POST",
@@ -1831,6 +1843,175 @@
       },
       "required": [
         "already"
+      ]
+    },
+    "AskRequest": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "script": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tickets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "attach": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "task",
+        "id",
+        "file"
+      ]
+    },
+    "AskAnswer": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "question": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ping": {
+          "type": "string"
+        },
+        "push": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PushDue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "task",
+        "id",
+        "question",
+        "ping"
+      ]
+    },
+    "PushDue": {
+      "type": "object",
+      "properties": {
+        "tasks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "tasks",
+        "kinds"
+      ]
+    },
+    "AnswerAskRequest": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "item": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "message": {
+          "type": "string"
+        },
+        "channel": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "message"
+      ]
+    },
+    "AnswerAskAnswer": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "push": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PushDue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "task",
+        "id",
+        "text"
       ]
     },
     "ErrorEnvelope": {

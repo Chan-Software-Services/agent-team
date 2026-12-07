@@ -16,16 +16,19 @@ use tokio::task::JoinHandle;
 
 use crate::verbs::{Method, Target};
 use crate::wire::{
-    AppendAnswer, AppendRequest, ConversationArchiveAnswer, ConversationArchiveRequest,
-    ConversationOpenAnswer, ConversationOpenRequest, DoorJobResult, DoorResultAnswer,
-    ErrorEnvelope, Hello, LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest,
-    LeaseStatusAnswer, LeaseTakeRequest, PostAnswer, PostRequest, ReportShowAnswer, SessionsAnswer,
-    Status, StreamFrame, canonical_home, socket_path,
+    AnswerAskAnswer, AnswerAskRequest, AppendAnswer, AppendRequest, AskAnswer, AskRequest,
+    ConversationArchiveAnswer, ConversationArchiveRequest, ConversationOpenAnswer,
+    ConversationOpenRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope, Hello,
+    LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer,
+    LeaseTakeRequest, PostAnswer, PostRequest, ReportShowAnswer, SessionsAnswer, Status,
+    StreamFrame, canonical_home, socket_path,
 };
 
 const ANSWER_WAIT: Duration = Duration::from_secs(30);
 const REPORT_WAIT: Duration = Duration::from_secs(150);
 const POST_WAIT: Duration = Duration::from_secs(30 + 30 + 30 + 30);
+const ASK_WAIT: Duration = Duration::from_secs(30 + 30 + 30 + 30 + 30 + 30);
+const ANSWER_ASK_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 30);
 const LEASE_WAIT: Duration = Duration::from_secs(30 + 120 + 10 * 60 * 2);
 
 #[derive(Debug)]
@@ -157,6 +160,18 @@ impl Client {
 
     pub fn post(&self, request: &PostRequest) -> Result<PostAnswer, Error> {
         self.call(&Target::Post, Some(body(request, &self.socket)?), POST_WAIT)
+    }
+
+    pub fn ask(&self, request: &AskRequest) -> Result<AskAnswer, Error> {
+        self.call(&Target::Ask, Some(body(request, &self.socket)?), ASK_WAIT)
+    }
+
+    pub fn answer_ask(&self, request: &AnswerAskRequest) -> Result<AnswerAskAnswer, Error> {
+        self.call(
+            &Target::AnswerAsk,
+            Some(body(request, &self.socket)?),
+            ANSWER_ASK_WAIT,
+        )
     }
 
     pub fn conversation_open(

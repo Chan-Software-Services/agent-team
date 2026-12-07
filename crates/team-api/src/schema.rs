@@ -6,11 +6,12 @@ use team_model::report::{Report, Verdict};
 
 use crate::verbs::route;
 use crate::wire::{
-    API_VERSION, AppendAnswer, AppendRequest, ConversationArchiveAnswer,
-    ConversationArchiveRequest, ConversationOpenAnswer, ConversationOpenRequest, DoorJobResult,
-    DoorResultAnswer, ErrorEnvelope, EventsQuery, Hello, LeaseAnchorRequest, LeaseAnswer,
-    LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest, PostAnswer,
-    PostRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame,
+    API_VERSION, AnswerAskAnswer, AnswerAskRequest, AppendAnswer, AppendRequest, AskAnswer,
+    AskRequest, ConversationArchiveAnswer, ConversationArchiveRequest, ConversationOpenAnswer,
+    ConversationOpenRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope, EventsQuery, Hello,
+    LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer,
+    LeaseTakeRequest, PostAnswer, PostRequest, ReportShowAnswer, SessionsAnswer, Status,
+    StreamFrame,
 };
 
 pub const SCHEMA_FILE: &str = "crates/team-api/api-v1.schema.json";
@@ -136,7 +137,15 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
                     .to_value(),
             ),
         ),
-        Verb::Ask | Verb::AnswerAsk | Verb::ReadWord | Verb::LogWord => (None, None),
+        Verb::Ask => (
+            Some(generator.subschema_for::<AskRequest>().to_value()),
+            Some(generator.subschema_for::<AskAnswer>().to_value()),
+        ),
+        Verb::AnswerAsk => (
+            Some(generator.subschema_for::<AnswerAskRequest>().to_value()),
+            Some(generator.subschema_for::<AnswerAskAnswer>().to_value()),
+        ),
+        Verb::ReadWord | Verb::LogWord => (None, None),
     }
 }
 
