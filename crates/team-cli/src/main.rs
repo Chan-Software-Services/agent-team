@@ -87,29 +87,42 @@ enum Group {
         after_long_help = "Sends the ask verb to teamd, which reads the file's text (its leading and trailing blank lines and spaces dropped), checks each image, scans the question, the ping and the images' names (bin/lib/content-scan --what team-ask), claims the door-post effect, has door-discord post the question in the task's conversation and then the ping in #coordinator, \"<@id> T<n> has a question for you in <#conversation>: <first line>\", the line cut to 200 characters, and appends, in one batch under the post's key, the question line when --from names a role, the asked line, item-surfaced for the conversation and for #coordinator, the settle and each image's attachment-posted.\n--from ops posts the question whole but logs only its length, and the ping and the asked carry \"An ops question of <n> characters, in T<n>'s thread.\".\n--script ends the question with the script's real path, its sha256 and the yes rule team-run-approved holds, and the asked carries script and sha256; a script outside the task's open worktrees and its task directory is refused.\n--tickets NN,... holds only those tickets until the ask is answered.\nThen runs bin/lib/ledger-push when teamd's answer says push, and bin/team-inbox, a failure of which is one line on stderr, the ask standing.\nPrints {task, id, question: [<its message ids>], ping: <the ping's message id>}.\nRefuses, posting nothing: a task that is not open, a topic, a task with no conversation logged, a missing or blank file, a script that is missing or out of place, no Daniel id to ping, a machine that is fenced or lost the lease, a question the content scan refuses, and a work session (\"a <role> session asks Daniel nothing in Discord: that is the coordinator's; send it your message\").\nA question that is not posted logs only the post's failed settle; a ping that fails leaves the question posted and logs only the failed settle, saying \"the question is posted in T<n>'s thread as <ids>, but the ping in #coordinator was not, so nothing is logged\".\nExits 1 refused, 2 a malformed command line, 75 when teamd or door-discord does not answer."
     )]
     Ask {
-        #[arg(value_name = "TASK", help = "The task, as T<n>")]
+        #[arg(value_name = "TASK", value_parser = ask::task, help = "The task, as T<n>")]
         task: String,
-        #[arg(value_name = "ID", help = "The ask's id")]
+        #[arg(value_name = "ID", value_parser = ask::id, help = "The ask's id")]
         id: String,
         #[arg(
             long,
             value_name = "QUESTION",
+            value_parser = ask::path,
             help = "The file of the question's text"
         )]
         file: PathBuf,
-        #[arg(long, value_name = "ROLE", help = "The role whose question it is")]
+        #[arg(
+            long,
+            value_name = "ROLE",
+            value_parser = ask::role,
+            help = "The role whose question it is"
+        )]
         from: Option<String>,
         #[arg(
             long,
             value_name = "PATH",
+            value_parser = ask::path,
             help = "The script whose run the ask asks for"
         )]
         script: Option<PathBuf>,
-        #[arg(long, value_name = "NN,...", help = "The tickets the ask is about")]
+        #[arg(
+            long,
+            value_name = "NN,...",
+            value_parser = ask::tickets,
+            help = "The tickets the ask is about"
+        )]
         tickets: Option<String>,
         #[arg(
             long,
             value_name = "IMAGE",
+            value_parser = ask::path,
             help = "An image to post with the question"
         )]
         attach: Vec<PathBuf>,
@@ -129,10 +142,11 @@ enum Group {
         #[arg(
             long,
             value_name = "CHANNEL",
+            value_parser = ask::message,
             help = "The channel the message is in, #assistant or a conversation under it"
         )]
         channel: Option<String>,
-        #[arg(long, value_name = "N", help = "The inbox's number of the ask")]
+        #[arg(long, value_name = "N", value_parser = ask::item, help = "The inbox's number of the ask")]
         item: Option<u32>,
     },
     #[command(subcommand, about = "Read and log Daniel's words through the verifier")]
@@ -434,17 +448,36 @@ impl Command {
         if let Group::Answer { words, item, .. } = &self.group {
             let wanted = if item.is_some() { 1 } else { 3 };
             if words.len() != wanted {
-                let mut team = cli();
-                team.build();
                 let message = "takes T<n> <id> <message>, or <message> with --item <n>";
                 let kind = clap::error::ErrorKind::WrongNumberOfValues;
-                return Err(match team.find_subcommand_mut("answer") {
-                    Some(answer) => answer.error(kind, message),
-                    None => team.error(kind, message),
-                });
+                return Err(answer_usage(kind, message));
+            }
+            let checks: &[WordCheck] = if item.is_some() {
+                &[ask::message]
+            } else {
+                &[ask::task, ask::id, ask::message]
+            };
+            for (word, check) in words.iter().zip(checks) {
+                if let Err(message) = check(word) {
+                    return Err(answer_usage(
+                        clap::error::ErrorKind::ValueValidation,
+                        &message,
+                    ));
+                }
             }
         }
         Ok(self)
+    }
+}
+
+type WordCheck = fn(&str) -> Result<String, String>;
+
+fn answer_usage(kind: clap::error::ErrorKind, message: &str) -> clap::Error {
+    let mut team = cli();
+    team.build();
+    match team.find_subcommand_mut("answer") {
+        Some(answer) => answer.error(kind, message),
+        None => team.error(kind, message),
     }
 }
 

@@ -19,8 +19,76 @@ pub struct Asked {
     pub attach: Vec<PathBuf>,
 }
 
+pub fn task(word: &str) -> Result<String, String> {
+    TaskId::new(word)
+        .map(|_| word.to_owned())
+        .map_err(|_| format!("{word} is not a task, which is T<n>"))
+}
+
+pub fn id(word: &str) -> Result<String, String> {
+    let mut bytes = word.bytes();
+    let first = bytes
+        .next()
+        .is_some_and(|byte| byte.is_ascii_alphanumeric());
+    if first && bytes.all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte)) {
+        Ok(word.to_owned())
+    } else {
+        Err(format!(
+            "{word} is not an ask's id, which is letters, digits, dot, dash and underscore"
+        ))
+    }
+}
+
+pub fn message(word: &str) -> Result<String, String> {
+    if (1..=19).contains(&word.len())
+        && !word.starts_with('0')
+        && word.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        Ok(word.to_owned())
+    } else {
+        Err(format!(
+            "{word} is not a Discord id, which is up to 19 digits, the first not 0"
+        ))
+    }
+}
+
+pub fn item(word: &str) -> Result<u32, String> {
+    word.parse::<u32>()
+        .ok()
+        .filter(|number| (1..=999).contains(number) && !word.starts_with('0'))
+        .ok_or_else(|| format!("--item takes a number from 1 to 999, not {word}"))
+}
+
+pub fn role(word: &str) -> Result<String, String> {
+    if !word.is_empty() && word.bytes().all(|byte| byte.is_ascii_lowercase()) {
+        Ok(word.to_owned())
+    } else {
+        Err(format!(
+            "--from names a role in lower-case letters, not {word}"
+        ))
+    }
+}
+
+pub fn tickets(word: &str) -> Result<String, String> {
+    if word
+        .split(',')
+        .all(|ticket| ticket.len() == 2 && ticket.bytes().all(|byte| byte.is_ascii_digit()))
+    {
+        Ok(word.to_owned())
+    } else {
+        Err("--tickets takes two-digit ticket numbers joined by commas, as 03,04".to_owned())
+    }
+}
+
+pub fn path(word: &str) -> Result<PathBuf, String> {
+    if word.is_empty() {
+        Err("a path is not empty".to_owned())
+    } else {
+        Ok(PathBuf::from(word))
+    }
+}
+
 pub fn ask(platform: &dyn Platform, asked: Asked, stderr: &mut dyn Write) -> Result<String, Error> {
-    TaskId::new(&asked.task)?;
     let request = AskRequest {
         task: asked.task,
         id: asked.id,
@@ -67,10 +135,8 @@ pub fn answer(
             channel: answered.channel,
         }
     } else {
-        let task = words.next().unwrap_or_default();
-        TaskId::new(&task)?;
         AnswerAskRequest {
-            task: Some(task),
+            task: words.next(),
             id: words.next(),
             item: None,
             message: words.next().unwrap_or_default(),
