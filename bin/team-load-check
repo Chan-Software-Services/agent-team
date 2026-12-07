@@ -1102,7 +1102,7 @@ codegraph_findings() {
 }
 
 planner_check() {
-  local transcript finding
+  local transcript finding servers
   load_worktree
   build_index || return 0
   plant_markers
@@ -1131,8 +1131,10 @@ planner_check() {
   tools=$(sed '/^---$/q' "$inventory" | grep '^mcp__' || true)
   skills=$(sed '0,/^---$/d' "$inventory")
   allowed='^$'
-  # The built-in servers team-worker gave the launch are allowed, and each must have brought a tool.
-  for server in $(builtin_servers planner 2>/dev/null); do allowed+="|^mcp__${server}__"; done
+  # The built-in servers team-worker gave the launch are allowed, and each must have brought a tool;
+  # a render that failed allows none, since its output is its error line.
+  servers=$(builtin_servers planner 2>/dev/null) || servers=''
+  for server in $servers; do allowed+="|^mcp__${server}__"; done
   while IFS= read -r finding; do [[ -z $finding ]] || check_failed "$finding"; done < <(builtin_findings planner "$tools")
   for kit in "${expected[@]}"; do
     allowed+="|^mcp__plugin_${kit}_"
