@@ -3,6 +3,7 @@ use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
@@ -41,6 +42,7 @@ pub struct Answer {
     pub status: u16,
     pub headers: Vec<(String, String)>,
     pub body: String,
+    pub delay: Duration,
 }
 
 pub fn ok(body: Value) -> Answer {
@@ -48,6 +50,7 @@ pub fn ok(body: Value) -> Answer {
         status: 200,
         headers: Vec::new(),
         body: body.to_string(),
+        delay: Duration::ZERO,
     }
 }
 
@@ -56,6 +59,7 @@ pub fn status(status: u16, body: Value) -> Answer {
         status,
         headers: Vec::new(),
         body: body.to_string(),
+        delay: Duration::ZERO,
     }
 }
 
@@ -65,7 +69,12 @@ pub fn limited(retry_after: &str) -> Answer {
         headers: vec![("retry-after".to_owned(), retry_after.to_owned())],
         body: serde_json::json!({"message": "You are being rate limited.", "retry_after": 1.0})
             .to_string(),
+        delay: Duration::ZERO,
     }
+}
+
+pub fn slow(delay: Duration, body: Value) -> Answer {
+    Answer { delay, ..ok(body) }
 }
 
 #[derive(Default)]
@@ -211,6 +220,7 @@ async fn answer(routes: &Mutex<Routes>, request: Request<Incoming>) -> Response<
             serde_json::json!({"message": "Unknown route in the fake", "code": 0}),
         )
     });
+    tokio::time::sleep(found.delay).await;
     let mut response = Response::builder()
         .status(StatusCode::from_u16(found.status).expect("a status"))
         .header("content-type", "application/json");

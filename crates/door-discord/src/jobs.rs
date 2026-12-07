@@ -53,10 +53,25 @@ impl Door {
 
     #[must_use]
     pub fn answer(&self, job: &DoorJob) -> DoorJobResult {
-        let deadline = job
-            .deadline
-            .parse::<Timestamp>()
-            .unwrap_or_else(|_| Timestamp::now());
+        let given = job.deadline.parse::<Timestamp>().ok();
+        let deadline = given.unwrap_or_else(Timestamp::now);
+        if given.is_some_and(|given| given <= Timestamp::now()) {
+            let reason = format!(
+                "the {} job's deadline, {}, passed before door-discord reached it, so nothing was done",
+                job.kind.name(),
+                job.deadline
+            );
+            return match job.kind {
+                DoorJobKind::ReadSource => door::result(&SourceAnswer::Unreachable { reason }),
+                DoorJobKind::Post
+                | DoorJobKind::Edit
+                | DoorJobKind::Retract
+                | DoorJobKind::ConversationOpen
+                | DoorJobKind::ConversationArchive => {
+                    door::failed(&DoorFailure::new(DoorFailureClass::Unavailable, reason))
+                }
+            };
+        }
         match job.kind {
             DoorJobKind::ReadSource => door::result(&match door::fields::<ReadSourceJob>(job) {
                 Ok(fields) => self.read_source(&fields, deadline),

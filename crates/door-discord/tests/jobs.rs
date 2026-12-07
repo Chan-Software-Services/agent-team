@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use door_discord::config::{Channels, Discord};
 use door_discord::discord::Api;
 use door_discord::jobs::Door;
-use fake::{FakeDiscord, limited, ok, status};
+use fake::{FakeDiscord, limited, ok, slow, status};
 use serde_json::{Map, Value, json};
 use team_api::door::DoorChannel;
 use team_api::wire::{DoorJob, DoorJobKind, DoorJobResult};
@@ -337,6 +337,81 @@ fn post_sends_attachments_on_the_first_message_as_multipart() {
     assert!(text.ends_with(&format!("--{boundary}--\r\n")));
 }
 
+fn form_files(call: &fake::Call) -> Vec<String> {
+    call.text()
+        .split("name=\"files[")
+        .skip(1)
+        .map(|part| {
+            let (index, rest) = part.split_once("]\"; filename=\"").expect("a file part");
+            let (name, _) = rest.split_once('"').expect("a file name");
+            format!("{index} {name}")
+        })
+        .collect()
+}
+
+#[test]
+fn post_puts_at_most_ten_files_on_a_message_and_the_rest_on_the_next() {
+    let fixture = Fixture::new();
+    fixture.discord.on(
+        &format!("POST channels/{INTERVIEW}/messages"),
+        vec![ok(json!({"id": "911"})), ok(json!({"id": "912"}))],
+    );
+    let attachments: Vec<Value> = (1..=11)
+        .map(|number| {
+            let name = format!("{number}.png");
+            json!({"path": fixture.file(&name, PNG), "name": name})
+        })
+        .collect();
+    let answer =
+        fixture.post(json!({"place": "interview", "text": "look", "attachments": attachments}));
+    assert_eq!(answer["messages"], json!([discord("911"), discord("912")]));
+    let calls = fixture.discord.calls();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(
+        form_files(&calls[0]),
+        (1..=10)
+            .map(|number| format!("{} {number}.png", number - 1))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(form_files(&calls[1]), ["0 11.png"]);
+    assert_eq!(
+        answer["attachments"][10],
+        json!({"message": discord("912"), "name": "11.png"})
+    );
+}
+
+#[test]
+fn post_sends_files_that_pass_twenty_five_mib_together_on_requests_of_their_own() {
+    let fixture = Fixture::new();
+    fixture.discord.on(
+        &format!("POST channels/{INTERVIEW}/messages"),
+        vec![ok(json!({"id": "913"})), ok(json!({"id": "914"}))],
+    );
+    let mut twenty = PNG.to_vec();
+    twenty.resize(20 * 1024 * 1024, 0);
+    let mut five = PNG.to_vec();
+    five.resize(5 * 1024 * 1024, 0);
+    let answer = fixture.post(json!({
+        "place": "interview",
+        "text": "look",
+        "attachments": [
+            {"path": fixture.file("twenty.png", &twenty), "name": "twenty.png"},
+            {"path": fixture.file("five.png", &five), "name": "five.png"},
+        ],
+    }));
+    assert_eq!(answer["messages"], json!([discord("913"), discord("914")]));
+    let calls = fixture.discord.calls();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(form_files(&calls[0]), ["0 twenty.png"]);
+    assert_eq!(form_files(&calls[1]), ["0 five.png"]);
+    assert!(
+        calls
+            .iter()
+            .all(|call| (call.body.len() as u64) <= 25 * 1024 * 1024),
+        "a request passed 25 MiB"
+    );
+}
+
 #[test]
 fn post_refuses_an_empty_or_missing_attachment_and_posts_nothing() {
     let fixture = Fixture::new();
@@ -389,6 +464,36 @@ fn post_answers_unavailable_on_a_429_past_its_deadline() {
 }
 
 #[test]
+fn a_job_whose_deadline_passed_before_the_door_reached_it_is_unavailable_and_calls_nothing() {
+    let fixture = Fixture::new();
+    fixture.discord.on(
+        &format!("POST channels/{COORDINATOR}/messages"),
+        vec![ok(json!({"id": "905"}))],
+    );
+    let deadline = jiff::Timestamp::now()
+        .checked_sub(Duration::from_secs(1))
+        .expect("a deadline");
+    let Value::Object(fields) = json!({"place": "coordinator", "text": "hello"}) else {
+        panic!("the fields are an object");
+    };
+    let DoorJobResult(answer) = fixture.door.answer(&DoorJob {
+        id: "job-0000000a-2".to_owned(),
+        kind: DoorJobKind::Post,
+        deadline: format!("{deadline:.0}"),
+        fields,
+    });
+    let (class, reason) = failure(&answer);
+    assert_eq!(class, "unavailable");
+    assert_eq!(
+        reason,
+        format!(
+            "the post job's deadline, {deadline:.0}, passed before door-discord reached it, so nothing was done"
+        )
+    );
+    assert!(fixture.discord.calls().is_empty());
+}
+
+#[test]
 fn post_answers_the_ids_posted_before_a_5xx_and_sends_nothing_after_it() {
     let fixture = Fixture::new();
     fixture.discord.on(
@@ -417,6 +522,35 @@ fn post_to_a_missing_conversation_is_not_found() {
     let fixture = Fixture::new();
     let answer = fixture.post(json!({"place": discord("700000000000000007"), "text": "hello"}));
     assert_eq!(failure(&answer).0, "not-found");
+}
+
+#[test]
+fn a_discord_call_with_no_answer_within_ten_seconds_is_unavailable() {
+    let fixture = Fixture::new();
+    fixture.discord.on(
+        &format!("PATCH channels/{COORDINATOR}/messages/{MESSAGE}"),
+        vec![slow(Duration::from_secs(14), json!({"id": MESSAGE}))],
+    );
+    let started = Instant::now();
+    let answer = fixture.run(
+        DoorJobKind::Edit,
+        json!({"message": discord(MESSAGE), "place": "coordinator", "text": "fixed"}),
+        Duration::from_secs(60),
+    );
+    let took = started.elapsed();
+    assert_eq!(
+        failure(&answer),
+        (
+            "unavailable".to_owned(),
+            format!(
+                "Discord did not answer PATCH channels/{COORDINATOR}/messages/{MESSAGE} within 10 seconds"
+            )
+        )
+    );
+    assert!(
+        took >= Duration::from_secs(10) && took < Duration::from_secs(13),
+        "{took:?}"
+    );
 }
 
 #[test]
