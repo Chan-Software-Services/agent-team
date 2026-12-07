@@ -49,11 +49,11 @@ pub static TABLE: &[Transition] = &[
     row(NONE, WordInput::Defer, Err(WordRefusal::NeverLogged)),
     row(NONE, WordInput::Confirm, Err(WordRefusal::NeverLogged)),
     row(NONE, WordInput::Void, Err(WordRefusal::NeverLogged)),
-    row(LOGGED, WordInput::Log, Err(WordRefusal::LoggedAlready)),
+    row(LOGGED, WordInput::Log, Ok(WordState::Logged)),
     row(LOGGED, WordInput::Defer, Ok(WordState::Deferred)),
     row(LOGGED, WordInput::Confirm, Err(WordRefusal::NotDeferred)),
     row(LOGGED, WordInput::Void, Ok(WordState::Voided)),
-    row(DEFERRED, WordInput::Log, Err(WordRefusal::LoggedAlready)),
+    row(DEFERRED, WordInput::Log, Ok(WordState::Deferred)),
     row(
         DEFERRED,
         WordInput::Defer,

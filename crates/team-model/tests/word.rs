@@ -83,11 +83,11 @@ fn each_transition_of_the_word_machine_is_the_specs() {
             "none defer never-logged",
             "none confirm never-logged",
             "none void never-logged",
-            "logged log logged-already",
+            "logged log logged",
             "logged defer deferred",
             "logged confirm not-deferred",
             "logged void voided",
-            "deferred log logged-already",
+            "deferred log deferred",
             "deferred defer deferred-already",
             "deferred confirm logged",
             "deferred void voided",
@@ -120,13 +120,6 @@ fn each_refusal_is_refused_with_its_words_and_moves_nothing() -> Result<(), Stri
     assert_eq!(words.state(&word), None);
     assert_eq!(words.step(&word, WordInput::Log), Ok(WordState::Logged));
     assert_eq!(
-        refused(words.step(&word, WordInput::Log)),
-        said(
-            "word_logged_already",
-            "word merge-approved/T12/1562000000000000001 was logged already"
-        )
-    );
-    assert_eq!(
         refused(words.step(&word, WordInput::Confirm)),
         said(
             "word_not_deferred",
@@ -142,6 +135,13 @@ fn each_refusal_is_refused_with_its_words_and_moves_nothing() -> Result<(), Stri
         )
     );
     assert_eq!(words.step(&word, WordInput::Void), Ok(WordState::Voided));
+    assert_eq!(
+        refused(words.step(&word, WordInput::Log)),
+        said(
+            "word_logged_already",
+            "word merge-approved/T12/1562000000000000001 was logged already"
+        )
+    );
     assert_eq!(
         refused(words.step(&word, WordInput::Confirm)),
         said(
@@ -208,6 +208,27 @@ fn a_word_id_takes_a_word_kind_a_task_or_team_and_a_message_id() -> Result<(), S
         WordId::new("held/T12/1").map_err(|error| error.to_string()),
         Err("'held/T12/1' is not a word id, which looks like <the word's kind>/<task>/<its message id>".to_owned())
     );
+    Ok(())
+}
+
+#[test]
+fn a_second_line_of_a_word_held_logs_nothing_new_and_leaves_its_state() -> Result<(), String> {
+    let approved = |pr: &str| {
+        event(
+            "T12",
+            "merge-approved",
+            &json!({"url": format!("https://github.com/a/b/pull/{pr}"), "message": message("12")}),
+        )
+    };
+    let word = id("merge-approved/T12/12")?;
+    let mut words = Words::new();
+    for pr in ["1", "2"] {
+        assert_eq!(words.apply(&approved(pr)?), Some(Ok(WordState::Logged)));
+    }
+    assert_eq!(words.step(&word, WordInput::Defer), Ok(WordState::Deferred));
+    assert_eq!(words.apply(&approved("3")?), Some(Ok(WordState::Deferred)));
+    assert_eq!(words.state(&word), Some(WordState::Deferred));
+    assert_eq!(words.step(&word, WordInput::Confirm), Ok(WordState::Logged));
     Ok(())
 }
 

@@ -38,7 +38,9 @@ impl Words {
         if let Ok(state) = &stepped {
             match self.index.get(&id) {
                 Some(&at) => {
-                    if let Some(word) = self.held.get_mut(at) {
+                    if let Some(word) = self.held.get_mut(at)
+                        && word.state != *state
+                    {
                         word.state = *state;
                         word.changed = line;
                     }

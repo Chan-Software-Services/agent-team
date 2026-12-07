@@ -66,7 +66,7 @@ const LEDGER: &[(&str, &[&str], &[&str])] = &[
         &["answered/T12/102 logged", "merge-approved/T12/103 logged"],
     ),
     (
-        r#"{"ts":"2026-12-07T10:05:30Z","task":"T12","event":"merge-approved","url":"https://github.com/o/r/pull/1","message":"103"}"#,
+        r#"{"ts":"2026-12-07T10:05:30Z","task":"T12","event":"merge-approved","url":"https://github.com/o/r/pull/2","message":"103"}"#,
         &[
             "request/T12/plan/2026-12-07T10:00:00Z answered",
             "notice/door-discord opened",
@@ -306,6 +306,18 @@ fn each_item_and_word_keeps_its_task_and_the_lines_that_opened_and_last_changed_
     };
     assert_eq!(word("answered/T12/102"), ("T12".to_owned(), 5, 5));
     assert_eq!(word("merge-approved/T12/103"), ("T12".to_owned(), 7, 12));
+    // Line 8 is a second line of that word, one message approving a second PR: no change.
+    let first: String = LEDGER
+        .iter()
+        .take(8)
+        .map(|(line, _, _)| format!("{line}\n"))
+        .collect();
+    let before = replay::replay(first.as_bytes()).expect("the first eight lines");
+    let held = before
+        .words
+        .get(&WordId::new("merge-approved/T12/103").expect("a word id"))
+        .expect("the word is held");
+    assert_eq!((held.logged, held.changed), (7, 7));
     assert_eq!(word("plan-approved/T12/104"), ("T12".to_owned(), 10, 13));
     assert_eq!(word("resumed/T12/105"), ("T12".to_owned(), 18, 18));
     assert!(
@@ -336,11 +348,6 @@ fn a_line_either_machine_refuses_is_reported_naming_the_machine_and_its_words() 
                     "item notice/door-discord was never surfaced, so it cannot be reminded"
                         .to_owned()
                 ]
-            ),
-            (
-                8,
-                Machine::Word,
-                vec!["word merge-approved/T12/103 was logged already".to_owned()]
             ),
             (
                 14,
