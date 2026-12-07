@@ -26,7 +26,7 @@ use team_platform::Platform;
 #[derive(Debug, Parser)]
 #[command(
     name = "team",
-    about = "The agent team's client of teamd's API: its status, the lease, sessions, reports and MCP server, its guard hooks and the hook that only informs",
+    about = "The agent team's client of teamd's API: its status, the lease, sessions, reports and MCP server, its guard hooks, the hook that only informs, a launch's rendered config and CodeGraph's uptake",
     disable_version_flag = true
 )]
 struct Command {

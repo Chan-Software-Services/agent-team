@@ -1,7 +1,7 @@
 [package]
 name = "team-cli"
 version = "0.1.0"
-description = "The agent team's team command: status, the lease, sessions, report show, the team's MCP server, its guard hooks and the hook that only informs"
+description = "The agent team's team command: status, the lease, sessions, report show, the team's MCP server, its guard hooks, the hook that only informs, a launch's rendered config and CodeGraph's uptake"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
