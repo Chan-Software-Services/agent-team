@@ -99,10 +99,14 @@ mark_sent() {
   SENT_LINES=$(wc -l <"$TEAM_HOME/ledger.jsonl")
 }
 
+# The stub Discord's calls since mark_sent, of any method, one JSON line each.
+sent_calls() {
+  [[ ! -e $DISCORD_STUB_DIR/calls.jsonl ]] || tail -n "+$((SENT_CALLS + 1))" "$DISCORD_STUB_DIR/calls.jsonl"
+}
+
 # The stub Discord's POSTs since mark_sent, one JSON line each.
 sent_posts() {
-  [[ ! -e $DISCORD_STUB_DIR/calls.jsonl ]] ||
-    tail -n "+$((SENT_CALLS + 1))" "$DISCORD_STUB_DIR/calls.jsonl" | jq -c 'select(.method == "POST")'
+  sent_calls | jq -c 'select(.method == "POST")'
 }
 
 # The image files each post since mark_sent sends, one per line.
@@ -110,8 +114,9 @@ sent_files() {
   sent_posts | jq -r 'select(.path | endswith("/messages")) | .files[]?'
 }
 
+# No call at all reached the stub Discord since mark_sent, and no image was logged.
 assert_nothing_sent() {
-  assert_equal "$(sent_posts)" ""
+  assert_equal "$(sent_calls)" ""
   assert_equal "$(tail -n "+$((SENT_LINES + 1))" "$TEAM_HOME/ledger.jsonl" | jq -c 'select(.event == "attachment-posted")')" ""
 }
 

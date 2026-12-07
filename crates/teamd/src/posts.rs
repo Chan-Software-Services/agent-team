@@ -585,7 +585,10 @@ pub(crate) async fn bounded(
         Some(status) => {
             let said = finished.stderr.trim();
             Ok(Err(if said.is_empty() {
-                format!("{program} exited {status}")
+                status.code().map_or_else(
+                    || format!("{program} was ended by a signal and said nothing"),
+                    |code| format!("{program} exited {code} and said nothing"),
+                )
             } else {
                 said.to_owned()
             }))

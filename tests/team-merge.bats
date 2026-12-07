@@ -577,6 +577,11 @@ proj_moved() {
   refused "message 1562661774950400000 is not Daniel's: its author is daniel (999)"
 }
 
+@test "an approval the door cannot check, its allowFrom not a list, is refused and nothing is logged" {
+  echo '{"allowFrom": "757"}' >"$HOME/.claude/channels/discord/access.json"
+  refused "door-discord could not read message 1562661774950400000: cannot read allowFrom from ~/.claude/channels/discord/access.json, so the source cannot be read; nothing is logged"
+}
+
 @test "a PR that is not open, is a draft or conflicts is refused" {
   pr_field '.state = "CLOSED"'
   refused "PR #5 is closed, not open"
