@@ -23,7 +23,8 @@
 #                                 that answer removes.
 #   anything else                 404, {"message": "Unknown route", "code": 0}.
 # A <dir>/answer-<METHOD>-<path, its slashes as _>.json, {status, body, retry_after?}, answers that
-# route in place of the rules, removed once answered unless it holds "keep": true.
+# route in place of the rules, removed once answered unless it holds "keep": true; with "after": <n>
+# the route's next <n> calls take the rules first, each counting it down.
 # Each call is one JSON line of <dir>/calls.jsonl, {method, path, authorized, body?, files?}:
 # authorized is whether its Authorization was "Bot " and DISCORD_STUB_TOKEN; body is a JSON body, or
 # multipart's payload_json, and files multipart's file names. The ids it gives count up from
@@ -191,6 +192,9 @@ def route(directory, state, method, path, body, files):
     file = lambda name: os.path.join(directory, name)
     scripted = file(f"answer-{method}-{path.replace('/', '_')}.json")
     answer = read_json(scripted)
+    if isinstance(answer, dict) and int(answer.get("after", 0)) > 0:
+        write_json(scripted, {**answer, "after": int(answer["after"]) - 1})
+        answer = None
     if isinstance(answer, dict):
         if not answer.get("keep"):
             os.remove(scripted)

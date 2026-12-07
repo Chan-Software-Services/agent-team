@@ -221,6 +221,25 @@ run_of() {
   assert_equal "$(discord_calls POST /messages$ | jq -r .authorized | uniq)" true
 }
 
+@test "a 429 on a later part exits 75 naming the part posted and its id, and logs only its settle and its images" {
+  interview_task
+  png "$IMAGES/one.png"
+  body "$(run_of a 1500)"$'\n\n'"$(run_of b 1500)"$'\n\n'"$(run_of c 1500)"
+  discord_answers POST 2222 '{"status": 429, "body": {"message": "You are being rate limited.", "retry_after": 3600, "global": false}, "retry_after": 3600, "after": 1}'
+  local before
+  before=$(($(wc -l <"$TEAM_HOME/ledger.jsonl") + 1))
+  run_bin -75 --separate-stderr team post T7 --file "$BATS_TEST_TMPDIR/body.md" --attach "$IMAGES/one.png"
+  # The part posted is named with its id in the reason; nothing goes to stdout.
+  local reason="Discord is rate-limiting the bot (429) on POST channels/2222/messages: try again in 3600 s, past the job's deadline; 1 of 3 parts was posted: 1561000000000001001"
+  assert_equal "$output" ""
+  assert_equal "$stderr" "door-discord could not do the post to T7's thread: $reason"
+  assert_equal "$(discord_calls POST /messages$ | wc -l)" 2
+  assert_equal "$(kinds_from "$before" | paste -sd ' ')" "effect-claimed effect-settled attachment-posted"
+  assert_equal "$(logged effect-settled | jq -c '[.outcome, .detail]')" "$(jq -cn --arg reason "$reason" '["failed", $reason]')"
+  assert_equal "$(logged attachment-posted | jq -r '.message.id + " " + .file')" "1561000000000001001 one.png"
+  run_bin -0 team-log --check
+}
+
 @test "Discord rate-limiting past the job's deadline exits 75, the claim settled failed" {
   discord_answers POST 2222 '{"status": 429, "body": {"message": "You are being rate limited.", "retry_after": 3600, "global": false}, "retry_after": 3600}'
   run_bin -75 --separate-stderr team post T7 --file "$BATS_TEST_TMPDIR/q.md"
@@ -271,6 +290,37 @@ TOML
   assert_equal "${stderr_lines[-1]}" "content-scan checks: arguments, input, secrets, owner; refused at owner:name."
   [[ ! -e $DISCORD_STUB_DIR/calls.jsonl ]]
   assert_equal "$(logged effect-claimed)" ""
+}
+
+@test "a content scanner that fails in any way refuses the post, exit 1, and nothing is sent or claimed" {
+  export CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
+  mkdir -p "$CODE_CHECKOUT"
+  copy_bin "$CODE_CHECKOUT/bin"
+  # The copy's content-scan is a hard link to the run's shared copy, so it is removed, not written.
+  rm -f "$CODE_CHECKOUT/bin/lib/content-scan"
+  printf '#!/usr/bin/env bash\nexit 9\n' >"$CODE_CHECKOUT/bin/lib/content-scan"
+  chmod +x "$CODE_CHECKOUT/bin/lib/content-scan"
+  run_bin -1 --separate-stderr team post T7 --file "$BATS_TEST_TMPDIR/q.md"
+  assert_equal "$output" ""
+  assert_equal "$stderr" "bin/lib/content-scan exited 9 and said nothing"
+  run_bin -1 --separate-stderr team post --coordinator --file "$BATS_TEST_TMPDIR/q.md"
+  assert_equal "$output" ""
+  [[ ! -e $DISCORD_STUB_DIR/calls.jsonl ]]
+  assert_equal "$(logged effect-claimed)" ""
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" 3
+}
+
+@test "only the file's base name reaches Discord, whatever the path" {
+  interview_task
+  mkdir -p "$IMAGES/dir/sub"
+  png "$IMAGES/dir/sub/shot.png"
+  run_bin -0 team post --interview T7 --file "$IMAGES/q.md" --attach "$IMAGES/dir/sub/shot.png"
+  assert_equal "$(discord_calls POST /messages$ | jq -c .files)" '["shot.png"]'
+  assert_equal "$(logged attachment-posted | jq -r .file)" shot.png
+  if grep -qF "$IMAGES" "$DISCORD_STUB_DIR/calls.jsonl"; then
+    echo "the path reached Discord" >&2
+    return 1
+  fi
 }
 
 @test "each image posted is one ledger line, with its thread, message and name, under the contract, in the settle's batch" {
@@ -347,6 +397,19 @@ TOML
   run_bin -1 --separate-stderr team post --interview T7 --retract "$id"
   assert_equal "$stderr" "message $id of T7 is already retracted"
   assert_equal "$(discord_calls DELETE . | wc -l)" 1
+}
+
+@test "--retract goes to the interview thread that holds the post, not the task's latest" {
+  interview_task
+  png "$IMAGES/one.png"
+  run_bin -0 team post --interview T7 --file "$IMAGES/q.md" --attach "$IMAGES/one.png"
+  local id=$output
+  echo '{"ts":"2026-10-01T10:00:06Z","task":"T7","event":"interview-conversation","conversation":"7777"}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+  run_bin -0 team post --interview T7 --retract "$id"
+  assert_equal "$output" "retracted $id"
+  assert_equal "$(discord_calls DELETE . | jq -r .path)" "channels/5555/messages/$id"
+  assert_equal "$(logged attachment-retracted | jq -r .conversation.id)" 5555
 }
 
 @test "--retract refuses any other id: a text post, an image of the task's thread, another task's image, an unknown one" {
