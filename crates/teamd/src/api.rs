@@ -39,6 +39,7 @@ use team_vcs::vcs::Vcs;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
+use crate::asks;
 use crate::doors::Doors;
 use crate::lease::{self, LeaseService};
 use crate::post_sender;
@@ -373,9 +374,21 @@ async fn answer(
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| posts::archive(shared, request)).await?)
         }
-        Target::Ask | Target::AnswerAsk | Target::ReadWord | Target::LogWord => {
-            Err(not_built(target.verb()))
+        Target::Ask => {
+            let sender = post_sender::sender(shared, caller.pid).await?;
+            asks::worker_refusal(&sender, "asks Daniel nothing in Discord")?;
+            authorize(&sender, Verb::Ask)?;
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| asks::ask(shared, request)).await?)
         }
+        Target::AnswerAsk => {
+            let sender = post_sender::sender(shared, caller.pid).await?;
+            asks::worker_refusal(&sender, "logs no answer of Daniel's")?;
+            authorize(&sender, Verb::AnswerAsk)?;
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| asks::answer(shared, request)).await?)
+        }
+        Target::ReadWord | Target::LogWord => Err(not_built(target.verb())),
     }
 }
 

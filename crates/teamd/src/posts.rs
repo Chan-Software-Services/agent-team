@@ -17,7 +17,7 @@ use team_api::wire::{
 use team_clock::{Clock, SystemClock};
 use team_core::conversations::TaskConversations;
 use team_core::door::{self, DEADLINE, JobKind};
-use team_core::writer::{Batch, Request};
+use team_core::writer::{Batch, Batched, Request};
 use team_core::{door_post, effects, fence};
 use team_model::authority::Principal;
 use team_model::effect::EffectKey;
@@ -33,9 +33,9 @@ use crate::doors;
 pub const WRITER: &str = "teamd";
 pub const SCAN_LIMIT: Duration = Duration::from_secs(30);
 pub const CHECKS_LIMIT: Duration = Duration::from_secs(30);
-const APPEND_WAIT: Duration = Duration::from_secs(30);
+pub(crate) const APPEND_WAIT: Duration = Duration::from_secs(30);
 const MAX_FILE: u64 = 20 * 1024 * 1024;
-const SCANNER: &str = "bin/lib/content-scan";
+pub(crate) const SCANNER: &str = "bin/lib/content-scan";
 const POST_CHECKS: &str = "bin/lib/post-checks";
 const INTERVIEW_FENCE: &str = "opens no interview thread; the coordinator on the holder does.";
 
@@ -184,13 +184,13 @@ async fn send(
     }
 }
 
-enum Failure {
+pub(crate) enum Failure {
     Door(DoorFailure),
     Teamd(Error),
 }
 
 impl Failure {
-    fn reason(&self) -> String {
+    pub(crate) fn reason(&self) -> String {
         match self {
             Failure::Door(failure) => failure.reason.clone(),
             Failure::Teamd(error) => error.to_string(),
@@ -198,7 +198,7 @@ impl Failure {
     }
 }
 
-fn went(reason: &str, messages: &[String]) -> String {
+pub(crate) fn went(reason: &str, messages: &[String]) -> String {
     if messages.is_empty() {
         reason.to_owned()
     } else {
@@ -206,7 +206,7 @@ fn went(reason: &str, messages: &[String]) -> String {
     }
 }
 
-fn door_failed(what: &str, failure: &DoorFailure, messages: &[String]) -> Error {
+pub(crate) fn door_failed(what: &str, failure: &DoorFailure, messages: &[String]) -> Error {
     let reason = Reason::DoorFailed {
         door: DoorKind::Discord,
         what: what.to_owned(),
@@ -478,7 +478,7 @@ async fn place(shared: &Shared, request: &PostRequest) -> Result<Place, Error> {
     }
 }
 
-fn attachment(path: &Path) -> Result<DoorAttachment, Error> {
+pub(crate) fn attachment(path: &Path) -> Result<DoorAttachment, Error> {
     let shown = path.display();
     let metadata = std::fs::metadata(path)
         .ok()
@@ -525,7 +525,7 @@ fn conversation_refused(why: &str) -> Error {
     Error::refused(Reason::ConversationRefused(why.to_owned()))
 }
 
-async fn lease_refusal(shared: &Arc<Shared>, does: &'static str) -> Result<(), Error> {
+pub(crate) async fn lease_refusal(shared: &Arc<Shared>, does: &'static str) -> Result<(), Error> {
     let platform = Arc::clone(&shared.platform);
     let refusal =
         tokio::task::spawn_blocking(move || fence::lease_refusal(platform.as_ref(), does))
@@ -551,17 +551,17 @@ async fn post_checks(
     let shown = format!("{POST_CHECKS} {task}");
     let said = bounded(shared, POST_CHECKS, arguments, (shown, CHECKS_LIMIT)).await?;
     match said {
-        Ok(()) => Ok(()),
+        Ok(_) => Ok(()),
         Err(said) => Err(refused(&said)),
     }
 }
 
-async fn bounded(
+pub(crate) async fn bounded(
     shared: &Arc<Shared>,
     program: &str,
     arguments: Vec<OsString>,
     (shown, limit): (String, Duration),
-) -> Result<Result<(), String>, Error> {
+) -> Result<Result<String, String>, Error> {
     let home = shared.platform.team_home()?;
     let mut spec = ProcessSpec::new(shared.code.join(program)).args(arguments);
     spec.environment = vec![("TEAM_HOME".into(), home.into_os_string())];
@@ -581,7 +581,7 @@ async fn bounded(
             command: shown,
             limit,
         })),
-        Some(status) if status.success() => Ok(Ok(())),
+        Some(status) if status.success() => Ok(Ok(finished.stdout)),
         Some(status) => {
             let said = finished.stderr.trim();
             Ok(Err(if said.is_empty() {
@@ -607,24 +607,34 @@ async fn scan(
         listed.push('\n');
         Some(Staged::write(shared, listed.as_bytes())?)
     };
+    let mut files = vec![file];
+    if let Some(staged) = &staged {
+        files.push(&staged.path);
+    }
+    scan_files(shared, what, task, &files).await
+}
+
+pub(crate) async fn scan_files(
+    shared: &Arc<Shared>,
+    what: &str,
+    task: Option<&TaskId>,
+    files: &[&Path],
+) -> Result<(), Error> {
     let mut arguments: Vec<OsString> = vec!["--what".into(), what.into()];
     if let Some(task) = task {
         arguments.extend(["--task".into(), task.as_str().into()]);
     }
-    arguments.extend(["--file".into(), file.as_os_str().to_owned()]);
-    if let Some(staged) = &staged {
-        arguments.extend(["--file".into(), staged.path.clone().into_os_string()]);
+    for file in files {
+        arguments.extend(["--file".into(), file.as_os_str().to_owned()]);
     }
     let shown = format!("{SCANNER} --what {what}");
-    let said = bounded(shared, SCANNER, arguments, (shown, SCAN_LIMIT)).await;
-    drop(staged);
-    match said? {
-        Ok(()) => Ok(()),
+    match bounded(shared, SCANNER, arguments, (shown, SCAN_LIMIT)).await? {
+        Ok(_) => Ok(()),
         Err(said) => Err(refused(&said)),
     }
 }
 
-async fn run<J: Serialize, A: DeserializeOwned>(
+pub(crate) async fn run<J: Serialize, A: DeserializeOwned>(
     shared: &Shared,
     kind: JobKind,
     what: &str,
@@ -672,7 +682,7 @@ pub async fn conversations(
     answered.await.map_err(|_| stopped())?
 }
 
-async fn append_one(shared: &Shared, event: String) -> Result<(), Error> {
+pub(crate) async fn append_one(shared: &Shared, event: String) -> Result<(), Error> {
     let (reply, answered) = oneshot::channel();
     let stopped = || Error::unavailable(Reason::TeamdNotRunning(shared.identity.team_home.clone()));
     let request = Request {
@@ -689,7 +699,11 @@ async fn append_one(shared: &Shared, event: String) -> Result<(), Error> {
     answered.await.map_err(|_| stopped())?.map(|_| ())
 }
 
-async fn append_all(shared: &Shared, events: Vec<String>, key: &str) -> Result<(), Error> {
+pub(crate) async fn append_all(
+    shared: &Shared,
+    events: Vec<String>,
+    key: &str,
+) -> Result<Batched, Error> {
     let (reply, answered) = oneshot::channel();
     let stopped = || Error::unavailable(Reason::TeamdNotRunning(shared.identity.team_home.clone()));
     let batch = Batch {
@@ -703,14 +717,14 @@ async fn append_all(shared: &Shared, events: Vec<String>, key: &str) -> Result<(
         .send(Job::AppendAll(batch, reply))
         .await
         .map_err(|_| stopped())?;
-    answered.await.map_err(|_| stopped())?.map(|_| ())
+    answered.await.map_err(|_| stopped())?
 }
 
-fn now() -> String {
+pub(crate) fn now() -> String {
     format!("{:.0}", SystemClock.now())
 }
 
-fn random_hex() -> Result<String, Error> {
+pub(crate) fn random_hex() -> Result<String, Error> {
     let mut bytes = [0_u8; 4];
     getrandom::fill(&mut bytes).map_err(|error| {
         Error::unavailable(Reason::RuntimeFailed(format!(
@@ -720,12 +734,12 @@ fn random_hex() -> Result<String, Error> {
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
-struct Staged {
-    path: PathBuf,
+pub(crate) struct Staged {
+    pub(crate) path: PathBuf,
 }
 
 impl Staged {
-    fn write(shared: &Shared, bytes: &[u8]) -> Result<Staged, Error> {
+    pub(crate) fn write(shared: &Shared, bytes: &[u8]) -> Result<Staged, Error> {
         let path = shared.platform.temp_dir().join(format!(
             "teamd-scan.{}.{}",
             std::process::id(),
