@@ -14,12 +14,6 @@ setup() {
   code_checkout
 }
 
-# The team home's and HOME's files with their sums, less the test's own teamd serve's lock and log
-# (team-for-tests starts it for team lease, refused or not).
-home_files() {
-  find "$TEAM_HOME" "$HOME" -type f ! -path "$HOME/.local/state/agent-team/teamd*" -print0 | sort -z | xargs -0r sha256sum
-}
-
 # Run <script> [<arg>...] as the assistant: refused, exit 1, naming <does>, and nothing in the
 # team home or HOME written.
 refused() {

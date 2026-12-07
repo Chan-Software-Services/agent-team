@@ -103,6 +103,26 @@ service_pid() {
   assert_equal "$(jq -r .task "$TEAM_HOME/ledger.jsonl" | paste -sd' ')" "T1 T2"
 }
 
+@test "files_state and home_files hold while the service logs, stops and another starts, and see every other file of the team home and HOME change" {
+  thread T1
+  local state=$HOME/.local/state/agent-team first before home file
+  first=$(service_pid)
+  before=$(files_state) home=$(home_files)
+  # The first service logs its stop, and the second takes the instance lock and logs its start.
+  teamd_test_stop
+  "$TEAM_CLI" status >/dev/null
+  [[ $(service_pid) != "$first" ]]
+  assert_equal "$(files_state)" "$before"
+  assert_equal "$(home_files)" "$home"
+  # Its neighbours still count, in the state directory and in its logs' directory too.
+  for file in "$TEAM_HOME/ledger.jsonl" "$HOME/a-file" "$state/a-file" "$state/teamd/a-file"; do
+    before=$(files_state) home=$(home_files)
+    echo changed >>"$file"
+    assert_contains "$(diff <(echo "$before") <(files_state))" "  $file"
+    assert_contains "$(diff <(echo "$home") <(home_files))" "  $file"
+  done
+}
+
 @test "with_lifecycle_from stops the service, so the next append's service reads the cutover" {
   thread T1
   local first
