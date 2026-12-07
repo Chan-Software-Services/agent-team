@@ -61,7 +61,7 @@ enum Group {
     Report(ReportCommand),
     #[command(
         subcommand,
-        about = "Count how planner, builder and reviewer sessions took up a toolkit"
+        about = "Count how planner, builder and reviewer sessions took up CodeGraph"
     )]
     Uptake(UptakeCommand),
     #[command(
