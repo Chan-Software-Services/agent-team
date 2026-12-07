@@ -2128,7 +2128,7 @@ discord_link() {
 # Read Daniel's word: message <id> of word kind <kind>, through team word read, which has teamd read
 # it back through the door (door-discord's read-source) and run its verifier for the kind, whose
 # table (team_model::verify) lists the places each kind counts in; so a decision of theirs is read
-# from Discord, never taken on a model's word, and no script reads a message with the bot token.
+# from Discord, never taken on a model's word, and no script reads a word back with the bot token.
 # <task> (T<n>, or "" for none) gives the task's conversations as places; --since <time or message
 # id> refuses a message sent before it; each <place> is a name ending in its channel id, as
 # "#coordinator 1562...", where the door reads. Prints {place, channel, who: "<username> (<author

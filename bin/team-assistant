@@ -69,8 +69,8 @@
 # auto_archive_duration 1440, so a quiet one leaves the channel list after a day, and logs
 # nothing); adds its id to the thread list, ~/.local/state/agent-team/assistant-threads, and
 # prints it. Before that teamd passes the title as sent through the outbound content scan
-# (bin/lib/content-scan --what team-assistant, on no task): a secret, one of the owner's details
-# or a registered project's real-data marker refuses it with exit 1, as does a scan that cannot run
+# (bin/lib/content-scan --what team-assistant, on no task), its secrets check alone: a secret
+# refuses it with exit 1, as does a scan that cannot run
 # or ends in any other way, its stderr then the last thing printed (the checks line last whenever
 # the scanner decides), and no thread opens. send and answer are not scanned: they
 # write hand-offs into the team home, which are records the owner keeps, not posts.

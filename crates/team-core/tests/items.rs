@@ -306,7 +306,6 @@ fn each_item_and_word_keeps_its_task_and_the_lines_that_opened_and_last_changed_
     };
     assert_eq!(word("answered/T12/102"), ("T12".to_owned(), 5, 5));
     assert_eq!(word("merge-approved/T12/103"), ("T12".to_owned(), 7, 12));
-    // Line 8 is a second line of that word, one message approving a second PR: no change.
     let first: String = LEDGER
         .iter()
         .take(8)

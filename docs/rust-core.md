@@ -470,7 +470,7 @@ Daniel talks to sessions, by any door that reaches them, and no one has to addre
 The door is the one human-facing concept: a separate process on the API that renders asks and notices, collects attested words and carries conversation to a session through `send_to_session`, which `teamd` delivers through the harness port's send (H272 Q6).
 Discord stays the door, behind the API, one door among possible others: `door-discord` now, `door-web` later (H267 Q1).
 Today's door is the Discord channel plugin inside the coordinator's and the assistant's sessions; `door-discord` retires it, its first half at step 4 and its second at step 6.
-The first half is built, a service of its own beside `teamd` ([The engine and its processes](#the-engine-and-its-processes)): it does every Discord post and every read of a word's source, so no bash script posts with the bot token or reads a word back.
+The first half is built, a service of its own beside `teamd` ([The engine and its processes](#the-engine-and-its-processes)): it does the posts of `team post`, `team ask` and the conversation verbs and every read of a word's source, so no bash script reads a word back with the bot token.
 
 The API has a command side and an event side.
 The command side is typed requests with typed refusals: `answer_ask`, `approve_plan`, `give_merge_word`, `withdraw_approval`, `hand_off_lease`, `answer_permission`, `status`, `list_inbox`, `send_to_session` and the task verbs.

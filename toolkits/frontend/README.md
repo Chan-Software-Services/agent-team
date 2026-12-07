@@ -44,7 +44,7 @@ A walk in an interview thread (`team-ui T<n> --walk start --in interview`, on Da
 - Google's usage statistics, CrUX lookups and the server's update checks are off.
 - The Agent Chrome runs with the mock keychain and the basic password store, so it never reads or adds a "Chrome Safe Storage" item in Daniel's login keychain, and no keychain prompt appears for a Chrome a test starts.
 - A capture's files stay on the machine that took it: Daniel's session writes it to `.scratch/ui` in its checkout (git-ignored, and outside a task's `.scratch/task/`, which archives carry; an archive leaves out a `ui/` there anyway, and every image anywhere in it), and the coordinator's intake (`team-ui`) to the team home's `tasks/T<n>/ui/`, which the team home's git ignores, so no checkpoint or handoff carries it; `team-close` removes it with the task, and `team-doctor`'s `captures` line reports one left behind.
-  A walk's planner posts `page.png` and `element.png` of a capture, and never its text, in its interview thread, under `team post`'s guards (`bin/team post`'s header): the page must be on the task's own stack, or on the one port named by Daniel's word, at the walk's start, that the primary was just reseeded, so `localhost` alone never clears one.
+  A walk's planner posts `page.png` and `element.png` of a capture, and never its text, in its interview thread, under `team post`'s guards (`bin/lib/post-checks`' header): the page must be on the task's own stack, or on the one port named by Daniel's word, at the walk's start, that the primary was just reseeded, so `localhost` alone never clears one.
 
 ## What it runs
 
