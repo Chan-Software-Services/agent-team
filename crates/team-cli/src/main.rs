@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod ask;
 mod conversation;
 mod guard;
 mod lease;
@@ -25,7 +26,7 @@ use team_platform::Platform;
 #[derive(Debug, Parser)]
 #[command(
     name = "team",
-    about = "The agent team's client of teamd's API: its status, the lease, sessions, reports, posts and conversations through the door, MCP server, and its guard hooks",
+    about = "The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and conversations through the door, MCP server, and its guard hooks",
     disable_version_flag = true
 )]
 struct Command {
@@ -83,7 +84,7 @@ enum Group {
     Guard(GuardCommand),
     #[command(
         about = "Ask Daniel a question in the task's conversation and ping #coordinator",
-        after_long_help = "Sends the ask verb to teamd, which scans the question and the ping, posts both through the door and logs the asked line.\nRefuses a topic and a question the content scan refuses, posting nothing.\nNot built yet: it exits 70 until a later release builds it."
+        after_long_help = "Sends the ask verb to teamd, which reads the file's text (its leading and trailing blank lines and spaces dropped), checks each image, scans the question, the ping and the images' names (bin/lib/content-scan --what team-ask), claims the door-post effect, has door-discord post the question in the task's conversation and then the ping in #coordinator, \"<@id> T<n> has a question for you in <#conversation>: <first line>\", the line cut to 200 characters, and appends, in one batch under the post's key, the question line when --from names a role, the asked line, item-surfaced for the conversation and for #coordinator, the settle and each image's attachment-posted.\n--from ops posts the question whole but logs only its length, and the ping and the asked carry \"An ops question of <n> characters, in T<n>'s thread.\".\n--script ends the question with the script's real path, its sha256 and the yes rule team-run-approved holds, and the asked carries script and sha256; a script outside the task's open worktrees and its task directory is refused.\n--tickets NN,... holds only those tickets until the ask is answered.\nThen runs bin/lib/ledger-push when teamd's answer says push, and bin/team-inbox, a failure of which is one line on stderr, the ask standing.\nPrints {task, id, question: [<its message ids>], ping: <the ping's message id>}.\nRefuses, posting nothing: a task that is not open, a topic, a task with no conversation logged, a missing or blank file, a script that is missing or out of place, no Daniel id to ping, a machine that is fenced or lost the lease, a question the content scan refuses, and a work session (\"a <role> session asks Daniel nothing in Discord: that is the coordinator's; send it your message\").\nA question that is not posted logs only the post's failed settle; a ping that fails leaves the question posted and logs only the failed settle, saying \"the question is posted in T<n>'s thread as <ids>, but the ping in #coordinator was not, so nothing is logged\".\nExits 1 refused, 2 a malformed command line, 75 when teamd or door-discord does not answer."
     )]
     Ask {
         #[arg(value_name = "TASK", help = "The task, as T<n>")]
@@ -115,7 +116,7 @@ enum Group {
     },
     #[command(
         about = "Log Daniel's answer to an ask, read back from their message",
-        after_long_help = "Takes T<n> <id> <message>, or <message> with --item.\nSends the answer_ask verb to teamd, which reads the message back through the door and verifies it before it logs the answered line.\nRefuses a message that is not Daniel's, was edited or deleted, is older than the ask or is out of place, logging nothing.\nNot built yet: it exits 70 until a later release builds it."
+        after_long_help = "Takes T<n> <id> <message>, or <message> with --item.\nSends the answer_ask verb to teamd, which reads the message back through the door (door-discord's read-source, from the task's latest conversation, else #coordinator, or with --channel from that channel alone), runs the verifier (a script's yes for an ask logged with a script, else an answer), and appends the answered line, the message's text verbatim, and a resumed for each old wait on the ask, in one batch.\nThe task must be open and have asked <id>, with no answered of it from that message yet; the message must be Daniel's, never edited, sent after the ask's question, in the task's conversation or #coordinator (#assistant or a conversation under it with --channel), and have text.\n--channel is refused for the ask plan, an ask logged with a script, and with --item.\n--item <n> takes the ask bin/team-inbox --item <n> names, and the message's numbered parts must name n; the answered carries item.\nThen runs bin/lib/ledger-push when teamd's answer says push, and bin/team-inbox, a failure of which is one line on stderr, the answer standing.\nPrints the message's text, or with --item the text of each part naming n, one per line.\nRefuses, logging nothing: each case above, with the verifier's words for the message's, a machine that is fenced or lost the lease, and a work session (\"a <role> session logs no answer of Daniel's: that is the coordinator's; send it your message\").\nExits 1 refused, 2 a malformed command line, 75 when teamd or door-discord does not answer."
     )]
     Answer {
         #[arg(
@@ -421,10 +422,30 @@ fn parse(arguments: &[OsString], stderr: &mut dyn Write) -> Result<Command, u8> 
     cli()
         .try_get_matches_from(arguments)
         .and_then(|matches| Command::from_arg_matches(&matches))
+        .and_then(Command::checked)
         .map_err(|error| {
             let _ignored = write!(stderr, "{}", error.render());
             u8::try_from(error.exit_code()).unwrap_or(2)
         })
+}
+
+impl Command {
+    fn checked(self) -> Result<Self, clap::Error> {
+        if let Group::Answer { words, item, .. } = &self.group {
+            let wanted = if item.is_some() { 1 } else { 3 };
+            if words.len() != wanted {
+                let mut team = cli();
+                team.build();
+                let message = "takes T<n> <id> <message>, or <message> with --item <n>";
+                let kind = clap::error::ErrorKind::WrongNumberOfValues;
+                return Err(match team.find_subcommand_mut("answer") {
+                    Some(answer) => answer.error(kind, message),
+                    None => team.error(kind, message),
+                });
+            }
+        }
+        Ok(self)
+    }
 }
 
 impl LeaseCommand {
@@ -524,8 +545,48 @@ fn run(
                 .serve(&mut io::BufReader::new(stdin), out.stdout)
                 .map(|()| 0)
         }
-        Group::Ask { .. } => Err(not_built("team ask")),
-        Group::Answer { .. } => Err(not_built("team answer")),
+        Group::Ask {
+            task,
+            id,
+            file,
+            from,
+            script,
+            tickets,
+            attach,
+        } => {
+            let platform = platform(os)?;
+            let text = ask::ask(
+                platform.as_ref(),
+                ask::Asked {
+                    task,
+                    id,
+                    file,
+                    from,
+                    script,
+                    tickets,
+                    attach,
+                },
+                out.stderr,
+            )?;
+            write_out(out, &text)
+        }
+        Group::Answer {
+            words,
+            channel,
+            item,
+        } => {
+            let platform = platform(os)?;
+            let text = ask::answer(
+                platform.as_ref(),
+                ask::Answered {
+                    words,
+                    channel,
+                    item,
+                },
+                out.stderr,
+            )?;
+            write_out(out, &text)
+        }
         Group::Word(WordCommand::Read { .. }) => Err(not_built("team word read")),
         Group::Word(WordCommand::Log { .. }) => Err(not_built("team word log")),
         Group::Post {
@@ -899,38 +960,7 @@ mod tests {
     fn each_command_of_phase_two_after_posting_exits_70_saying_it_is_not_built_yet() {
         for (line, command) in [
             (
-                &["team", "ask", "T1", "plan", "--file", "q.md"][..],
-                "team ask",
-            ),
-            (
-                &[
-                    "team",
-                    "ask",
-                    "T1",
-                    "run",
-                    "--file",
-                    "q.md",
-                    "--from",
-                    "planner",
-                    "--script",
-                    "s.sh",
-                    "--tickets",
-                    "01,02",
-                    "--attach",
-                    "a.png",
-                    "--attach",
-                    "b.png",
-                ],
-                "team ask",
-            ),
-            (&["team", "answer", "T1", "plan", "1562"], "team answer"),
-            (
-                &["team", "answer", "T1", "plan", "1562", "--channel", "77"],
-                "team answer",
-            ),
-            (&["team", "answer", "--item", "3", "1562"], "team answer"),
-            (
-                &["team", "word", "read", "1562", "--kind", "merge"],
+                &["team", "word", "read", "1562", "--kind", "merge"][..],
                 "team word read",
             ),
             (
@@ -966,6 +996,31 @@ mod tests {
                 "{line:?}"
             );
             assert_eq!(exit_code(&error), 70);
+        }
+    }
+
+    #[test]
+    fn an_answer_takes_a_task_an_id_and_a_message_or_a_message_with_item() {
+        for line in [
+            &["team", "answer", "T1", "plan", "1562"][..],
+            &["team", "answer", "T1", "plan", "1562", "--channel", "77"],
+            &["team", "answer", "--item", "3", "1562"],
+        ] {
+            assert!(parse(&words(line), &mut Vec::new()).is_ok(), "{line:?}");
+        }
+        for line in [
+            &["team", "answer", "T1", "1562"][..],
+            &["team", "answer", "1562"],
+            &["team", "answer", "--item", "3", "T1", "plan", "1562"],
+        ] {
+            let mut stderr = Vec::new();
+            assert_eq!(parse(&words(line), &mut stderr).err(), Some(2), "{line:?}");
+            let said = String::from_utf8(stderr).expect("utf-8");
+            assert!(
+                said.contains("takes T<n> <id> <message>, or <message> with --item <n>")
+                    && said.contains("Usage: team answer"),
+                "{said}"
+            );
         }
     }
 
