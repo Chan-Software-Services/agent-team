@@ -27,7 +27,7 @@ GUARD_STATES=(held fenced offline no-home no-channel log-unwritable no-owner-det
 # every other posting script to the scan.
 GUARD_SCANNERS=(content-scan)
 # shellcheck disable=SC2034 # read by tests/guard-injection.bats
-GUARD_SCANNED=("team post" team-ask team-review-comment team-inbox team-thread team-assistant)
+GUARD_SCANNED=("team post" "team ask" team-review-comment team-inbox team-thread team-assistant)
 # The sessions of T12's planner and topic launches, under which a scanner case of either role runs
 # its command (as_launch), so the test's teamd takes the post as a worker's.
 PLANNER_SESSION=a0000012
@@ -41,7 +41,7 @@ READ_MESSAGE=1570000000000000500
 SESSION=0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
 OTHER_SESSION=11111111-2222-4333-8444-555555555555
 # T12's Discord thread and interview thread, which the ledger records, and the owner's chat id
-# that team-ask's ping mentions.
+# that team ask's ping mentions.
 TASK_THREAD=1570000000000000601
 INTERVIEW_THREAD=1570000000000000701
 OWNER_CHAT_ID=1570000000000000800

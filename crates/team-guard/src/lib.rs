@@ -254,9 +254,21 @@ pub fn triggers(command: &str) -> bool {
     ["gh", "push", "team-", "post", "conversation"]
         .iter()
         .any(|word| text.contains(word))
+        || ["ask", "answer"].iter().any(|word| has_word(&text, word))
         || command.contains("$'")
         || in_order(command, &["{", ",", "}"])
         || in_order(command, &["{", "..", "}"])
+}
+
+fn has_word(text: &str, word: &str) -> bool {
+    let joined = |character: Option<char>| {
+        character.is_some_and(|character| {
+            character.is_alphanumeric() || matches!(character, '_' | '.' | '-')
+        })
+    };
+    text.match_indices(word).any(|(at, _)| {
+        !joined(text[..at].chars().next_back()) && !joined(text[at + word.len()..].chars().next())
+    })
 }
 
 fn in_order(text: &str, parts: &[&str]) -> bool {

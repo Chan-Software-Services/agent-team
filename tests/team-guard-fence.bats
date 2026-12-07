@@ -177,7 +177,7 @@ lease_decided_refused() {
   assert_equal "$stderr:$checks" "$1:team guard fence checks: arguments, input, command, triggers, classes, lease; could not decide at lease."
   coordinator_call -2 "team-merge T7"
   assert_equal "$stderr:$checks" "$1:team guard fence checks: arguments, input, command, triggers, classes, lease; could not decide at lease."
-  coordinator_call -2 "team-answer T7 sign-in 1564000000000000001"
+  coordinator_call -2 "team answer T7 sign-in 1564000000000000001"
   assert_equal "$stderr" "$1"
   assistant_call -2 "git push"
   assert_equal "$stderr:$checks" "$1:team guard fence checks: arguments, input, command, triggers, classes, lease; could not decide at lease."
@@ -381,7 +381,7 @@ lease_decided_refused() {
   assert_equal "$checks" "team guard fence checks: arguments, input, lease; refused at lease:post."
   bash_call -2 "team post T7 --file q.md"
   assert_equal "$checks" "$lease lease:post."
-  coordinator_call -2 "team-answer T7 sign-in 1564000000000000001"
+  coordinator_call -2 "team answer T7 sign-in 1564000000000000001"
   assert_equal "$checks" "$lease lease:answer."
   coordinator_call -2 "team-thread wait T7"
   assert_equal "$checks" "$lease lease:wait."
@@ -591,15 +591,15 @@ lease_decided_refused() {
   assert_equal "$(probes)" 0
 }
 
-@test "team post, team-ask and team-inbox are blocked for workers and the coordinator alike when fenced or when origin names another holder" {
+@test "team post, team ask and team-inbox are blocked for workers and the coordinator alike when fenced or when origin names another holder" {
   local command posts=("team post T7 --file q.md" "/home/x/agent-team/bin/team post --coordinator --file q.md"
     "cd wt && team post T7 --file q.md" $'team-log T7 note\nteam post T7 --file q.md'
     "team post --interview T7 --file q.md --attach a.png --attach b.png"
     "/home/x/agent-team/bin/team post --interview T7 --retract 1564000000000000001"
-    "team-ask T7 sign-in --file q.md" "TZ=UTC ~/agent-team/bin/team-ask T7 sign-in --file q.md --from planner"
+    "team ask T7 sign-in --file q.md" "TZ=UTC ~/agent-team/bin/team ask T7 sign-in --file q.md --from planner"
     "team-inbox" "/home/x/agent-team/bin/team-inbox")
   local others=("echo team post" "grep -rn 'team post' bin" "team poster T7" "team-log T7 note"
-    "team-asked T7" "team-inboxes" "cat bin/team-inbox")
+    "team asked T7" "team-inboxes" "cat bin/team-inbox" "team status --json > tasks/T7/ask.md")
   for command in "${posts[@]}" "${others[@]}"; do
     bash_call -0 "$command"
     coordinator_call -0 "$command"
@@ -626,11 +626,11 @@ lease_decided_refused() {
   done
 }
 
-@test "team-answer is blocked for workers and the coordinator alike when fenced or when origin names another holder" {
-  local command answers=("team-answer T7 sign-in 1564000000000000001"
-    "/home/x/agent-team/bin/team-answer T7 sign-in 1564000000000000001"
-    "cd wt && TZ=UTC ~/agent-team/bin/team-answer T7 sign-in 1564000000000000001")
-  local others=("echo team-answer" "grep -rn 'team-answer' bin" "team-answered T7" "cat bin/team-answer")
+@test "team answer is blocked for workers and the coordinator alike when fenced or when origin names another holder" {
+  local command answers=("team answer T7 sign-in 1564000000000000001"
+    "/home/x/agent-team/bin/team answer T7 sign-in 1564000000000000001"
+    "cd wt && TZ=UTC ~/agent-team/bin/team answer --item 3 1564000000000000001")
+  local others=("echo team answer" "grep -rn 'team answer' bin" "team answered T7" "cat bin/team")
   for command in "${answers[@]}" "${others[@]}"; do
     bash_call -0 "$command"
     coordinator_call -0 "$command"
@@ -804,7 +804,7 @@ text_only_calls() {
   calls=(
     $'cat > handoff.md <<\'EOF\'\nNext:\ngh pr create --fill\ngit push origin HEAD\nteam-ci-run shop feat/x abc\nteam-thread wait T7\nteam post --coordinator --file q.md\nteam-merge T7\nteam-current\nEOF'
     $'cat > handoff.md <<EOF\nNext:\ngh pr create --fill\n  git push\nEOF'
-    $'python3 - <<\'PY\'\nimport pathlib\npathlib.Path("note.md").write_text("""\ngh pr create --fill\ngit push\nteam-answer T7 yes\n""")\nPY'
+    $'python3 - <<\'PY\'\nimport pathlib\npathlib.Path("note.md").write_text("""\ngh pr create --fill\ngit push\nteam answer T7 yes 1\n""")\nPY'
     $'echo \'next: run\ngh pr create\ngit push\' > note.md'
     'printf "%s\n" "then; gh pr create" "and; git push" >> notes.md'
     "echo 'run \`gh pr view 6\` and \`git push\`, then \`team-ci-wait\`' >> notes.md"
