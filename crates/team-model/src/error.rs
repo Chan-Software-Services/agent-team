@@ -292,7 +292,6 @@ pub enum Reason {
         cause: String,
         blocked: bool,
     },
-    NotBuiltYet(String),
     InvalidItemId(String),
     InvalidWordId(String),
     ItemNeverOpened(String),
@@ -508,7 +507,6 @@ impl Reason {
             Reason::OfflineHold { .. } => "offline_hold",
             Reason::GuardHomeless { .. } => "guard_homeless",
             Reason::GuardLeaseUnread { .. } => "guard_lease_unread",
-            Reason::NotBuiltYet(..) => "not_built_yet",
             Reason::InvalidItemId(..) => "invalid_item_id",
             Reason::InvalidWordId(..) => "invalid_word_id",
             Reason::ItemNeverOpened(..) => "item_never_opened",
@@ -1044,7 +1042,6 @@ impl fmt::Display for Reason {
                     "wait for GitHub to answer and do not reach it another way."
                 }
             ),
-            Reason::NotBuiltYet(command) => write!(formatter, "{command} is not built yet"),
             Reason::InvalidItemId(id) => write!(
                 formatter,
                 "'{id}' is not an item id, which looks like request/<task>/<ask id>/<asked's time>, request/<task or team>/<6 hex>, request/pr/<PR url>, request/interview/<task>/<conversation>, request/topic/<task>/<conversation>, request/walk/<task>/<walk's start>, notice/<source> or notice/<source>/<key>"
@@ -1897,10 +1894,6 @@ mod tests {
                     blocked: false,
                 },
                 "team guard fence cannot read the lease (origin did not answer), so it cannot tell whether arch still holds it; a guard that cannot decide refuses, so wait for GitHub to answer and do not reach it another way.",
-            ),
-            (
-                Reason::NotBuiltYet("team ask".to_owned()),
-                "team ask is not built yet",
             ),
             (
                 Reason::InvalidItemId("request/T1".to_owned()),

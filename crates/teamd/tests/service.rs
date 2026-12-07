@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use team_model::error::Class;
 use team_platform::fake::{FakePlatform, Operation};
 use team_platform::{Capabilities, Environment, Platform, ServiceSpec};
-use teamd::service::{self, Ensured, NAME, UnitPath};
+use teamd::service::{self, DOOR_NAME, Ensured, NAME, Unit, UnitPath};
 
 static ROOTS: AtomicUsize = AtomicUsize::new(0);
 
@@ -34,6 +34,7 @@ impl Machine {
         fs::create_dir_all(root.join("records")).expect("the team home");
         fs::create_dir_all(root.join("code/target/release")).expect("the code");
         File::create(root.join("code/target/release/teamd")).expect("the binary");
+        File::create(root.join("code/target/release/door-discord")).expect("the door's binary");
         let platform = FakePlatform::with_environment(
             &root,
             Environment {
@@ -60,6 +61,18 @@ impl Machine {
             "/usr/local/bin:/usr/bin",
         )
         .expect("the spec")
+    }
+
+    fn door_binary(&self) -> PathBuf {
+        self.code().join("target/release/door-discord")
+    }
+
+    fn door_spec(&self) -> ServiceSpec {
+        service::door_spec(
+            &self.platform.team_home().expect("the team home"),
+            &self.code(),
+        )
+        .expect("the door's spec")
     }
 
     fn built_at(&self, at: SystemTime) {
@@ -128,6 +141,17 @@ impl Machine {
 
     fn ensure(&self) -> Ensured {
         service::ensure(&self.platform, &self.spec(), UnitPath::Kept).expect("ensured")
+    }
+
+    fn door_pid(&self) -> Option<u32> {
+        self.platform
+            .services()
+            .get(DOOR_NAME)
+            .and_then(|service| service.status.main_pid)
+    }
+
+    fn report(&self) -> service::Report {
+        service::status(&self.platform, &self.spec(), &self.door_spec()).expect("status")
     }
 }
 
@@ -241,7 +265,7 @@ fn ensure_installs_and_starts_a_missing_unit() {
     let ensured = machine.ensure();
     assert_eq!(ensured, Ensured::Installed);
     assert_eq!(
-        ensured.line(),
+        ensured.line(Unit::Teamd),
         "teamd installed and started as agent-team-teamd"
     );
     assert!(machine.active());
@@ -263,7 +287,10 @@ fn ensure_rewrites_a_unit_that_differs_and_restarts_a_running_service() {
     let first = machine.pid();
     let ensured = machine.ensure();
     assert_eq!(ensured, Ensured::Rewritten { restarted: true });
-    assert_eq!(ensured.line(), "teamd's unit rewritten and teamd restarted");
+    assert_eq!(
+        ensured.line(Unit::Teamd),
+        "teamd's unit rewritten and teamd restarted"
+    );
     assert_eq!(machine.platform.services()[NAME].spec, machine.spec());
     assert_ne!(machine.pid(), first);
 }
@@ -293,8 +320,12 @@ fn ensure_and_status_judge_the_unit_by_the_path_it_was_installed_with() {
         .service_install(&installed)
         .expect("installed");
     machine.platform.service_start(NAME).expect("started");
-    let report = service::status(&machine.platform, &machine.spec()).expect("status");
-    assert!(report.unit_current && report.current, "{report:?}");
+    let report =
+        service::status(&machine.platform, &machine.spec(), &machine.door_spec()).expect("status");
+    assert!(
+        report.teamd.unit_current && report.teamd.current,
+        "{report:?}"
+    );
     assert_eq!(machine.ensure(), Ensured::Current);
     assert_eq!(
         machine.platform.services()[NAME].spec,
@@ -303,8 +334,8 @@ fn ensure_and_status_judge_the_unit_by_the_path_it_was_installed_with() {
     );
     let mut moved = machine.spec();
     moved.program = machine.root.join("elsewhere/target/release/teamd");
-    let report = service::status(&machine.platform, &moved).expect("status");
-    assert!(!report.unit_current, "{report:?}");
+    let report = service::status(&machine.platform, &moved, &machine.door_spec()).expect("status");
+    assert!(!report.teamd.unit_current, "{report:?}");
     assert_eq!(
         service::ensure(&machine.platform, &moved, UnitPath::Kept).expect("ensured"),
         Ensured::Rewritten { restarted: true }
@@ -346,7 +377,10 @@ fn ensure_rewrites_a_unit_that_differs_and_starts_a_stopped_service() {
     machine.platform.service_install(&old).expect("installed");
     let ensured = machine.ensure();
     assert_eq!(ensured, Ensured::Rewritten { restarted: false });
-    assert_eq!(ensured.line(), "teamd's unit rewritten and teamd started");
+    assert_eq!(
+        ensured.line(Unit::Teamd),
+        "teamd's unit rewritten and teamd started"
+    );
     assert!(machine.active());
 }
 
@@ -359,7 +393,7 @@ fn ensure_starts_a_current_unit_that_is_stopped() {
         .expect("installed");
     let ensured = machine.ensure();
     assert_eq!(ensured, Ensured::Started);
-    assert_eq!(ensured.line(), "teamd started");
+    assert_eq!(ensured.line(Unit::Teamd), "teamd started");
     assert!(machine.active());
 }
 
@@ -380,7 +414,7 @@ fn ensure_restarts_a_service_whose_binary_was_replaced_after_its_start_though_th
     let ensured = machine.ensure();
     assert_eq!(ensured, Ensured::Restarted);
     assert_eq!(
-        ensured.line(),
+        ensured.line(Unit::Teamd),
         "teamd restarted: its process did not run the unit's binary as it is now"
     );
     assert_ne!(machine.pid(), first);
@@ -421,7 +455,7 @@ fn ensure_leaves_a_running_current_service_alone() {
     let first = machine.pid();
     let ensured = machine.ensure();
     assert_eq!(ensured, Ensured::Current);
-    assert_eq!(ensured.line(), "teamd is running and current");
+    assert_eq!(ensured.line(Unit::Teamd), "teamd is running and current");
     assert_eq!(machine.pid(), first);
     assert_eq!(machine.lifecycle(), ["install", "start"]);
 }
@@ -455,14 +489,19 @@ fn status_says_installed_active_and_current_in_json() {
     let machine = Machine::new();
     let spec = machine.spec();
     let json_of = || {
-        serde_json::to_value(service::status(&machine.platform, &spec).expect("status"))
-            .expect("json")
+        serde_json::to_value(
+            service::status(&machine.platform, &spec, &machine.door_spec()).expect("status"),
+        )
+        .expect("json")
     };
     assert_eq!(
         json_of(),
         json!({"installed": false, "active": false, "main_pid": null, "since": null,
                "unit_current": false, "binary_current": null, "current": false,
-               "watchdog_seconds": null})
+               "watchdog_seconds": null,
+               "door_discord": {"installed": false, "active": false, "main_pid": null,
+                                "since": null, "unit_current": false,
+                                "binary_current": null, "current": false}})
     );
     machine.built_at(SystemTime::now() - hours(1));
     machine.ensure();
@@ -513,31 +552,32 @@ fn status_text_has_a_line_for_each_and_names_the_fix() {
     let machine = Machine::new();
     let spec = machine.spec();
     let text = || {
-        service::status(&machine.platform, &spec)
+        service::status(&machine.platform, &spec, &machine.door_spec())
             .expect("status")
             .lines()
             .join("\n")
     };
     assert_eq!(
         text(),
-        "installed: no (teamd service ensure installs it)\nactive: no\ncurrent: no"
+        "teamd installed: no (teamd service ensure installs it)\nteamd active: no\nteamd current: no\n\
+         door-discord installed: no (teamd service ensure installs it)\ndoor-discord active: no\ndoor-discord current: no"
     );
     machine.built_at(SystemTime::now() - hours(1));
     machine.ensure();
     let pid = machine.pid().expect("a pid");
     let running = text();
     let lines: Vec<&str> = running.lines().collect();
-    assert_eq!(lines[0], "installed: yes");
+    assert_eq!(lines[0], "teamd installed: yes");
     assert!(
-        lines[1].starts_with(&format!("active: yes, pid {pid} since 20")),
+        lines[1].starts_with(&format!("teamd active: yes, pid {pid} since 20")),
         "{running}"
     );
-    assert_eq!(lines[2], "current: yes");
+    assert_eq!(lines[2], "teamd current: yes");
     machine.replace_binary_modified(SystemTime::now() - hours(1));
     assert_eq!(
         text().lines().nth(2),
         Some(
-            "current: no, its process does not run the unit's binary as it is now (teamd service ensure restarts it)"
+            "teamd current: no, its process does not run the unit's binary as it is now (teamd service ensure restarts it)"
         )
     );
     let mut old = spec.clone();
@@ -545,7 +585,9 @@ fn status_text_has_a_line_for_each_and_names_the_fix() {
     machine.platform.service_install(&old).expect("rewritten");
     assert_eq!(
         text().lines().nth(2),
-        Some("current: no, its unit is not this checkout's (teamd service ensure rewrites it)")
+        Some(
+            "teamd current: no, its unit is not this checkout's (teamd service ensure rewrites it)"
+        )
     );
 }
 
@@ -554,11 +596,15 @@ fn status_gives_the_installed_units_watchdog_in_json_and_text() {
     let machine = Machine::new();
     let spec = machine.spec();
     let watchdog = || {
-        let report = service::status(&machine.platform, &spec).expect("status");
+        let report =
+            service::status(&machine.platform, &spec, &machine.door_spec()).expect("status");
         let json = serde_json::to_value(&report).expect("json");
         (
             json["watchdog_seconds"].clone(),
-            report.lines().get(3).cloned(),
+            report
+                .lines()
+                .into_iter()
+                .find(|line| line.starts_with("teamd watchdog: ")),
         )
     };
     let installed_with = |limit: Option<Duration>| {
@@ -573,7 +619,7 @@ fn status_gives_the_installed_units_watchdog_in_json_and_text() {
         watchdog(),
         says(
             json!(900),
-            "watchdog: 900 s, systemd restarts a teamd that misses it"
+            "teamd watchdog: 900 s, systemd restarts a teamd that misses it"
         )
     );
     installed_with(Some(Duration::from_secs(60)));
@@ -581,7 +627,7 @@ fn status_gives_the_installed_units_watchdog_in_json_and_text() {
         watchdog(),
         says(
             json!(60),
-            "watchdog: 60 s, systemd restarts a teamd that misses it"
+            "teamd watchdog: 60 s, systemd restarts a teamd that misses it"
         )
     );
     installed_with(None);
@@ -589,7 +635,7 @@ fn status_gives_the_installed_units_watchdog_in_json_and_text() {
         watchdog(),
         says(
             json!(0),
-            "watchdog: none (teamd service ensure rewrites the unit)"
+            "teamd watchdog: none (teamd service ensure rewrites the unit)"
         )
     );
     machine.platform.set_capabilities(Capabilities {
@@ -600,7 +646,7 @@ fn status_gives_the_installed_units_watchdog_in_json_and_text() {
         watchdog(),
         says(
             json!(null),
-            "watchdog: teamd's own stall guard, 900 s (the service manager keeps none)"
+            "teamd watchdog: teamd's own stall guard, 900 s (the service manager keeps none)"
         )
     );
 }
@@ -651,4 +697,165 @@ fn stop_with_no_installed_service_says_so_and_records_no_stop() {
         "agent-team-teamd is not installed; nothing to stop"
     );
     assert!(machine.lifecycle().is_empty());
+}
+
+fn ensure_door(machine: &Machine) -> Ensured {
+    service::ensure(&machine.platform, &machine.door_spec(), UnitPath::Kept).expect("ensured")
+}
+
+#[test]
+fn the_doors_unit_runs_the_checkouts_door_discord_serve_with_the_team_home_and_no_watchdog() {
+    let machine = Machine::new();
+    let spec = machine.door_spec();
+    assert_eq!(spec.name, "agent-team-door-discord");
+    assert_eq!(spec.program, machine.door_binary());
+    assert_eq!(spec.args, vec!["serve".to_owned()]);
+    assert_eq!(
+        spec.environment,
+        vec![(
+            "TEAM_HOME".to_owned(),
+            machine.root.join("records").display().to_string()
+        )]
+    );
+    assert_eq!(spec.working_directory, None);
+    assert_eq!(
+        spec.watchdog, None,
+        "door-discord tells the service manager nothing, so a watchdog would kill it"
+    );
+    assert_eq!(
+        (Unit::Teamd.name(), Unit::DoorDiscord.name()),
+        (NAME, DOOR_NAME)
+    );
+}
+
+#[test]
+fn ensure_installs_starts_and_keeps_the_doors_unit_current_saying_each_in_its_own_words() {
+    let machine = Machine::new();
+    let installed = ensure_door(&machine);
+    assert_eq!(installed, Ensured::Installed);
+    assert_eq!(
+        installed.line(Unit::DoorDiscord),
+        "door-discord installed and started as agent-team-door-discord"
+    );
+    assert_eq!(
+        machine.platform.services()[DOOR_NAME].spec,
+        machine.door_spec()
+    );
+    let first = machine.door_pid().expect("a pid");
+    assert_eq!(
+        ensure_door(&machine).line(Unit::DoorDiscord),
+        "door-discord is running and current"
+    );
+    assert_eq!(machine.door_pid(), Some(first));
+    let started = machine.platform.services()[DOOR_NAME]
+        .status
+        .since
+        .expect("its start");
+    let fresh = machine.code().join("target/release/door-discord.new");
+    File::create(&fresh).expect("the new binary");
+    File::options()
+        .write(true)
+        .open(&fresh)
+        .and_then(|binary| binary.set_modified(started - hours(1)))
+        .expect("the new binary's time");
+    fs::rename(&fresh, machine.door_binary()).expect("the binary replaced");
+    let restarted = ensure_door(&machine);
+    assert_eq!(restarted, Ensured::Restarted);
+    assert_eq!(
+        restarted.line(Unit::DoorDiscord),
+        "door-discord restarted: its process did not run the unit's binary as it is now"
+    );
+    assert_ne!(machine.door_pid(), Some(first));
+    machine
+        .platform
+        .service_stop(DOOR_NAME)
+        .expect("the door stopped");
+    assert_eq!(
+        ensure_door(&machine).line(Unit::DoorDiscord),
+        "door-discord started"
+    );
+    let mut old = machine.door_spec();
+    old.args = vec!["serve".to_owned(), "--idle-exit".to_owned(), "9".to_owned()];
+    machine.platform.service_install(&old).expect("rewritten");
+    assert_eq!(
+        ensure_door(&machine).line(Unit::DoorDiscord),
+        "door-discord's unit rewritten and door-discord restarted"
+    );
+    assert_eq!(
+        machine.platform.services()[DOOR_NAME].spec,
+        machine.door_spec()
+    );
+    assert!(
+        !machine.installed(),
+        "the door's ensure leaves teamd's unit alone"
+    );
+}
+
+#[test]
+fn status_names_both_units_in_json_and_text_and_judges_the_door_by_its_own_binary() {
+    let machine = Machine::new();
+    machine.built_at(SystemTime::now() - hours(1));
+    machine.ensure();
+    let report = machine.report();
+    let json = serde_json::to_value(&report).expect("json");
+    assert_eq!(
+        (&json["installed"], &json["door_discord"]["installed"]),
+        (&json!(true), &json!(false))
+    );
+    assert_eq!(
+        report.lines()[4..],
+        [
+            "door-discord installed: no (teamd service ensure installs it)",
+            "door-discord active: no",
+            "door-discord current: no"
+        ]
+    );
+    ensure_door(&machine);
+    let pid = machine.door_pid().expect("a pid");
+    let json = serde_json::to_value(machine.report()).expect("json");
+    let door = &json["door_discord"];
+    assert_eq!(
+        (
+            &door["installed"],
+            &door["active"],
+            &door["main_pid"],
+            &door["unit_current"],
+            &door["binary_current"],
+            &door["current"]
+        ),
+        (
+            &json!(true),
+            &json!(true),
+            &json!(pid),
+            &json!(true),
+            &json!(true),
+            &json!(true)
+        )
+    );
+    assert_eq!(door.get("watchdog_seconds"), None, "{door}");
+    let lines = machine.report().lines();
+    assert_eq!(lines[4], "door-discord installed: yes");
+    assert!(
+        lines[5].starts_with(&format!("door-discord active: yes, pid {pid} since 20")),
+        "{lines:?}"
+    );
+    assert_eq!(lines[6], "door-discord current: yes");
+    assert_eq!(lines.len(), 7, "{lines:?}");
+    let fresh = machine.code().join("target/release/door-discord.new");
+    File::create(&fresh).expect("the new binary");
+    fs::rename(&fresh, machine.door_binary()).expect("the binary replaced");
+    let json = serde_json::to_value(machine.report()).expect("json");
+    assert_eq!(
+        (
+            &json["binary_current"],
+            &json["door_discord"]["binary_current"],
+            &json["door_discord"]["current"]
+        ),
+        (&json!(true), &json!(false), &json!(false)),
+        "a door built after its start is stale, teamd still current"
+    );
+    assert_eq!(
+        machine.report().lines()[6],
+        "door-discord current: no, its process does not run the unit's binary as it is now (teamd service ensure restarts it)"
+    );
 }

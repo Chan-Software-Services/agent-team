@@ -190,13 +190,16 @@ teamd_active() {
 @test "on Linux, enable installs and starts teamd as agent-team-teamd with this shell's PATH and writes heartbeat-enabled" {
   run_bin -0 team-timers enable
   assert_equal "$output" "$(printf '%s\n' "teamd installed and started as agent-team-teamd" \
+    "door-discord installed and started as agent-team-door-discord" \
     "the heartbeat is enabled: teamd runs $REPO_ROOT/bin/team-timers run every 5 minutes")"
   grep -qx 'ExecStart=.*/target/release/teamd serve' "$units/agent-team-teamd.service"
   grep -qxF "Environment=\"TEAM_HOME=$TEAM_HOME\"" "$units/agent-team-teamd.service"
   grep -qxF "Environment=\"PATH=$PATH\"" "$units/agent-team-teamd.service"
   [[ -e $HOME/.local/state/agent-team/heartbeat-enabled ]]
   assert_equal "$(systemd_calls)" "$(printf '%s\n' '["--user","daemon-reload"]' \
-    '["--user","enable","agent-team-teamd.service"]' '["--user","start","agent-team-teamd.service"]')"
+    '["--user","enable","agent-team-teamd.service"]' '["--user","start","agent-team-teamd.service"]' \
+    '["--user","daemon-reload"]' '["--user","enable","agent-team-door-discord.service"]' \
+    '["--user","start","agent-team-door-discord.service"]')"
   # No old timer, no caffeinate and no LaunchAgent on Linux.
   [[ ! -e $units/agent-team-heartbeat.timer && ! -e $agents ]]
   assert_equal "$(stub_calls launchctl)" ""
@@ -206,6 +209,7 @@ teamd_active() {
   as_macos
   run_bin -0 team-timers enable
   assert_equal "$output" "$(printf '%s\n' "teamd installed and started as agent-team-teamd" \
+    "door-discord installed and started as agent-team-door-discord" \
     "the heartbeat is enabled: teamd runs $REPO_ROOT/bin/team-timers run every 5 minutes, and agent-team.caffeinate keeps this Mac awake while it is enabled")"
   [[ -e $HOME/.local/state/agent-team/heartbeat-enabled ]]
   teamd_active
@@ -221,7 +225,7 @@ teamd_active() {
   run_bin -0 team-timers enable
   : >"$STUB_CALLS/systemctl.log"
   run_bin -0 team-timers enable
-  assert_equal "$output" "$(printf '%s\n' "teamd is running and current" \
+  assert_equal "$output" "$(printf '%s\n' "teamd is running and current" "door-discord is running and current" \
     "the heartbeat is already enabled: teamd runs $REPO_ROOT/bin/team-timers run every 5 minutes")"
   assert_equal "$(systemd_calls)" ""
 
@@ -264,7 +268,7 @@ teamd_active() {
 @test "on Linux, enable and disable stop and remove the old heartbeat timer and service, leaving a run of it to end" {
   old_timer_units
   run_bin -0 team-timers enable
-  assert_equal "${lines[1]}" "the heartbeat is enabled: teamd runs $REPO_ROOT/bin/team-timers run every 5 minutes; agent-team-heartbeat.timer stopped and removed"
+  assert_equal "${lines[2]}" "the heartbeat is enabled: teamd runs $REPO_ROOT/bin/team-timers run every 5 minutes; agent-team-heartbeat.timer stopped and removed"
   [[ ! -e $units/agent-team-heartbeat.timer && ! -e $units/agent-team-heartbeat.service ]]
   [[ ! -e $HOME/.fake-systemd/agent-team-heartbeat.timer.active ]]
   assert_equal "$(systemd_calls | grep heartbeat)" '["--user","disable","--now","agent-team-heartbeat.timer"]'
@@ -287,7 +291,7 @@ teamd_active() {
   run_bin -0 team-timers enable
   : >"$STUB_CALLS/launchctl.log"
   run_bin -0 team-timers enable
-  assert_equal "$output" "$(printf '%s\n' "teamd is running and current" \
+  assert_equal "$output" "$(printf '%s\n' "teamd is running and current" "door-discord is running and current" \
     "the heartbeat is already enabled: teamd runs $REPO_ROOT/bin/team-timers run every 5 minutes, and agent-team.caffeinate keeps this Mac awake while it is enabled")"
   assert_equal "$(stub_calls launchctl | grep -v '"print"')" ""
 
@@ -295,7 +299,7 @@ teamd_active() {
   echo "<!-- stale -->" >>"$agents/agent-team.caffeinate.plist"
   : >"$STUB_CALLS/launchctl.log"
   run_bin -0 team-timers enable
-  assert_equal "${lines[1]}" "$enabled"
+  assert_equal "${lines[2]}" "$enabled"
   assert_equal "$(stub_calls launchctl | grep -v '"print"')" "$(printf '%s\n' \
     "[\"bootout\",\"gui/$uid/agent-team.caffeinate\"]" \
     "[\"bootstrap\",\"gui/$uid\",\"$agents/agent-team.caffeinate.plist\"]")"
@@ -305,7 +309,7 @@ teamd_active() {
   launchctl bootout "gui/$uid/agent-team.caffeinate"
   : >"$STUB_CALLS/launchctl.log"
   run_bin -0 team-timers enable
-  assert_equal "${lines[1]}" "$enabled"
+  assert_equal "${lines[2]}" "$enabled"
   assert_equal "$(stub_calls launchctl | grep -v '"print"')" \
     "[\"bootstrap\",\"gui/$uid\",\"$agents/agent-team.caffeinate.plist\"]"
 
@@ -561,7 +565,8 @@ EOF
   old_heartbeat_job
   forget_launchctl
   run_bin -0 --separate-stderr team-timers enable
-  assert_equal "$output" "$(printf '%s\n' "teamd installed and started as agent-team-teamd" "$enabled; agent-team.heartbeat stopped and removed")"
+  assert_equal "$output" "$(printf '%s\n' "teamd installed and started as agent-team-teamd" \
+    "door-discord installed and started as agent-team-door-discord" "$enabled; agent-team.heartbeat stopped and removed")"
   assert_equal "$stderr" ""
   assert_equal "$(stub_calls launchctl | grep -v '"print"')" "$(printf '%s\n' \
     "[\"bootstrap\",\"gui/$uid\",\"$agents/agent-team.caffeinate.plist\"]" "[\"bootout\",\"gui/$uid/agent-team.heartbeat\"]")"
@@ -575,7 +580,7 @@ EOF
   # A wait with no limit would never end, the outer flock holding the lock it waits for, so no stopwatch
   # is needed: the job is left only once the wait gave up.
   TEAM_TIMERS_LOCK_SECONDS=1 run -0 --separate-stderr flock "$lock" "$REPO_ROOT/bin/team-timers" enable
-  assert_equal "$output" "$(printf '%s\n' "teamd is running and current" \
+  assert_equal "$output" "$(printf '%s\n' "teamd is running and current" "door-discord is running and current" \
     "$enabled; agent-team.heartbeat removed, and unloads itself when its run in progress ends")"
   assert_equal "$stderr" "team-timers: a heartbeat run still held its lock after 1 s, so agent-team.heartbeat is left to unload itself when that run ends"
   assert_equal "$(stub_calls launchctl | grep -v '"print"')" ""

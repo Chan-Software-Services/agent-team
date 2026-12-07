@@ -16,8 +16,9 @@
 #
 # Usage: team-timers enable | disable | status [--json] | health [--json] | run | watch [--once]
 #   enable   Runs `teamd service ensure --path`, which installs, rewrites (with this shell's PATH),
-#            starts or restarts teamd as needed and says which, and writes heartbeat-enabled. On
-#            Linux it then stops and removes the old timer's agent-team-heartbeat timer and service
+#            starts or restarts teamd, then door-discord, as needed and says which, a line each,
+#            and writes heartbeat-enabled.
+#            On Linux it then stops and removes the old timer's agent-team-heartbeat timer and service
 #            units when present (a run of that service in progress ends on its own; heartbeat.lock
 #            keeps a teamd run from overlapping it). It then says "the heartbeat is enabled: teamd
 #            runs <program> run every 5 minutes", with "; agent-team-heartbeat.timer stopped and

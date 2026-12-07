@@ -255,10 +255,10 @@
 # read is said, naming the settings files, the exit staying 0. Then it builds teamd there
 # (teamd_build in bin/lib/teamd.sh), saying "teamd built at <short sha>", or teamd_build's own line
 # ("cannot build teamd: <reason>; ...") followed by "; the next append builds it", the exit staying
-# 0. Once built, on Linux and macOS, it runs teamd service ensure, so the service agent-team-teamd
-# (a systemd user unit, or a LaunchAgent on macOS) runs the new teamd, installed when missing,
-# saying ensure's line ("teamd restarted: its process did not run the unit's binary as it is now" and the
-# like), or
+# 0. Once built, on Linux and macOS, it runs teamd service ensure, so the services agent-team-teamd
+# and agent-team-door-discord (systemd user units, or LaunchAgents on macOS) run the new teamd and
+# door-discord, each installed when missing, saying ensure's two lines, teamd's then door-discord's
+# ("teamd restarted: its process did not run the unit's binary as it is now" and the like), or
 # "teamd did not restart: <reason>; run teamd service ensure", the exit staying 0; a fenced machine
 # runs none, saying "teamd service ensure skipped: this machine is <fence>". After an ensure that
 # worked, while the old heartbeat is still installed (the agent-team-heartbeat timer unit on Linux,
@@ -327,7 +327,7 @@ ensure_teamd() {
     echo "team-merge: teamd did not restart: ${said#team-merge: }; run teamd service ensure" >&2
     return 0
   fi
-  echo "team-merge: $(cat "$dir/ensure")" >&2
+  sed 's/^/team-merge: /' "$dir/ensure" >&2
   [[ -e $old ]] || return 0
   if TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-timers" enable >/dev/null 2>"$dir/cutover-error"; then
     echo "team-merge: the heartbeat moved into teamd" >&2

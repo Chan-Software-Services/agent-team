@@ -2,6 +2,8 @@
 # tests/helpers/teamd-for-tests and team-for-tests, the sandbox's TEAM_TEAMD and TEAM_CLI: a test's
 # first append or team status starts its own teamd serve for its team home, later ones reuse it,
 # teamd_test_stop ends it at once, and it ends by itself once idle, so no test needs a teardown.
+# Last, teamd service ensure and status over the sandbox's fake systemd: the door's token, then the
+# units agent-team-teamd and agent-team-door-discord.
 
 load helpers/common
 
@@ -197,4 +199,65 @@ SCRIPT
   thread T1
   assert_equal "$(jq -r .task "$TEAM_HOME/ledger.jsonl")" T1
   wait "$holder"
+}
+
+# The user units teamd service ensure writes, under the fake systemd's HOME.
+units() {
+  echo "$HOME/.config/systemd/user"
+}
+
+@test "teamd service ensure writes the door's token, then installs, starts and keeps current both units, and status names both" {
+  fake_service_managers
+  local token=$HOME/.local/state/agent-team/doors/discord.token
+  [[ ! -e $token ]]
+  run --separate-stderr env TEAM_HOME="$TEAM_HOME" "$TEAMD_FOR_TESTS" service ensure
+  assert_equal "$stderr" ""
+  assert_equal "$status" 0
+  assert_equal "$output" "$(printf '%s\n' "teamd installed and started as agent-team-teamd" \
+    "door-discord installed and started as agent-team-door-discord")"
+  # The token first, 32 bytes as hex, 0600.
+  [[ $(cat "$token") =~ ^[0-9a-f]{64}$ ]]
+  assert_equal "$(stat -c %a "$token")" 600
+  # The door's unit runs the checkout's door-discord serve on the team home, with no watchdog.
+  local door
+  door=$(units)/agent-team-door-discord.service
+  grep -qx "ExecStart=$REPO_ROOT/target/release/door-discord serve" "$door"
+  grep -qxF "Environment=\"TEAM_HOME=$TEAM_HOME\"" "$door"
+  grep -qx 'Type=exec' "$door"
+  run grep -c '^Watchdog\|^Environment="PATH=' "$door"
+  assert_equal "$output" 0
+  [[ -e $HOME/.fake-systemd/agent-team-teamd.service.active && -e $HOME/.fake-systemd/agent-team-door-discord.service.active ]]
+  assert_equal "$(stub_calls systemctl | grep -E '"(enable|start|restart)"')" "$(printf '%s\n' \
+    '["--user","enable","agent-team-teamd.service"]' '["--user","start","agent-team-teamd.service"]' \
+    '["--user","enable","agent-team-door-discord.service"]' '["--user","start","agent-team-door-discord.service"]')"
+  run --separate-stderr env TEAM_HOME="$TEAM_HOME" "$TEAMD_FOR_TESTS" service status --json
+  assert_equal "$status" 0
+  assert_equal "$(jq -c '[.installed, .active, .door_discord.installed, .door_discord.active]' <<<"$output")" \
+    '[true,true,true,true]'
+  run --separate-stderr env TEAM_HOME="$TEAM_HOME" "$TEAMD_FOR_TESTS" service status
+  assert_equal "$status" 0
+  assert_equal "$(grep -c '^teamd ' <<<"$output") $(grep -c '^door-discord ' <<<"$output")" "4 3"
+  assert_equal "$(grep '^door-discord installed' <<<"$output")" "door-discord installed: yes"
+  # Again: both current, nothing started.
+  : >"$STUB_CALLS/systemctl.log"
+  run --separate-stderr env TEAM_HOME="$TEAM_HOME" "$TEAMD_FOR_TESTS" service ensure
+  assert_equal "$status" 0
+  assert_equal "$output" "$(printf '%s\n' "teamd is running and current" "door-discord is running and current")"
+  assert_equal "$(stub_calls systemctl | grep -E '"(enable|start|restart)"')" ""
+  # Stopped by hand, the door alone is started again; its token is kept.
+  local kept
+  kept=$(cat "$token")
+  rm "$HOME/.fake-systemd/agent-team-door-discord.service.active"
+  : >"$STUB_CALLS/systemctl.log"
+  run --separate-stderr env TEAM_HOME="$TEAM_HOME" "$TEAMD_FOR_TESTS" service ensure
+  assert_equal "$status" 0
+  assert_equal "${lines[1]}" "door-discord started"
+  assert_equal "$(stub_calls systemctl | grep -E '"(enable|start|restart)"')" '["--user","start","agent-team-door-discord.service"]'
+  assert_equal "$(cat "$token")" "$kept"
+  # An older door unit is rewritten and its door restarted.
+  sed -i 's/ serve$/ serve --old/' "$door"
+  run --separate-stderr env TEAM_HOME="$TEAM_HOME" "$TEAMD_FOR_TESTS" service ensure
+  assert_equal "$status" 0
+  assert_equal "${lines[1]}" "door-discord's unit rewritten and door-discord restarted"
+  grep -qx "ExecStart=$REPO_ROOT/target/release/door-discord serve" "$door"
 }

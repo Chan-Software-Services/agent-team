@@ -14,14 +14,16 @@ echo "$*" >> "$dir/launchctl-calls"
 case "$1" in
 print)
   [ "$2" = "gui/$(id -u)" ] && exit 0
-  if [ -f "$dir/loaded" ]; then
+  if [ -f "$dir/loaded-${2##*/}" ]; then
     printf '%s = {\n\tstate = running\n\tpid = 4242\n}\n' "$2"
   else
     printf 'Bad request.\nCould not find service "%s" in domain for user gui: %s\n' "$2" "$(id -u)" >&2
     exit 113
   fi
   ;;
-bootout) rm -f "$dir/loaded" ;;
+bootout) rm -f "$dir/loaded-${2##*/}" ;;
+bootstrap) : >"$dir/loaded-$(basename "$3" .plist)" ;;
+kickstart) exit 0 ;;
 *) exit 127 ;;
 esac
 "#;
@@ -41,23 +43,28 @@ impl Drop for Root {
 
 impl Root {
     fn new() -> Root {
+        let root = Root::empty("loaded");
+        fs::write(
+            root.0.join("Library/LaunchAgents/agent-team-teamd.plist"),
+            "<plist/>\n",
+        )
+        .expect("the plist");
+        fs::write(root.0.join("stubs/loaded-agent-team-teamd"), "").expect("the job is loaded");
+        root
+    }
+
+    fn empty(name: &str) -> Root {
         let path = Path::new(env!("CARGO_TARGET_TMPDIR"))
-            .join(format!("teamd-launchd-{}", std::process::id()));
+            .join(format!("teamd-launchd-{name}-{}", std::process::id()));
         let _ignored = fs::remove_dir_all(&path);
         fs::create_dir_all(path.join("records")).expect("the team home");
         fs::create_dir_all(path.join("stubs")).expect("the stubs");
         fs::create_dir_all(path.join("Library/LaunchAgents")).expect("the agents directory");
-        fs::write(
-            path.join("Library/LaunchAgents/agent-team-teamd.plist"),
-            "<plist/>\n",
-        )
-        .expect("the plist");
         for (name, body) in [("launchctl", LAUNCHCTL), ("ps", PS)] {
             let stub = path.join("stubs").join(name);
             fs::write(&stub, body).expect("the stub is written");
             fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).expect("the stub runs");
         }
-        fs::write(path.join("stubs/loaded"), "").expect("the job is loaded");
         Root(path)
     }
 
@@ -111,5 +118,64 @@ fn teamd_reaches_launchctl_and_ps_on_its_path() {
             .any(|line| line == format!("bootout gui/{}/agent-team-teamd", uid.trim())),
         "{}",
         root.calls("launchctl")
+    );
+}
+
+#[test]
+fn teamd_service_ensure_writes_the_doors_token_then_installs_both_launch_agents_and_status_names_both()
+ {
+    let root = Root::empty("ensure");
+    let ensure = root.teamd(&["service", "ensure"]);
+    assert!(ensure.status.success(), "{ensure:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&ensure.stdout),
+        "teamd installed and started as agent-team-teamd\n\
+         door-discord installed and started as agent-team-door-discord\n"
+    );
+    let token = fs::read_to_string(root.0.join(".local/state/agent-team/doors/discord.token"))
+        .expect("the door's token");
+    assert_eq!(token.trim_end().len(), 64, "{token:?}");
+    let calls = root.calls("launchctl");
+    for label in ["agent-team-teamd", "agent-team-door-discord"] {
+        let plist = root
+            .0
+            .join("Library/LaunchAgents")
+            .join(format!("{label}.plist"));
+        assert!(plist.is_file(), "{plist:?}");
+        assert!(
+            calls.lines().any(|line| line.starts_with("bootstrap gui/")
+                && line.ends_with(&format!("/{label}.plist"))),
+            "{calls}"
+        );
+    }
+    let door = fs::read_to_string(
+        root.0
+            .join("Library/LaunchAgents/agent-team-door-discord.plist"),
+    )
+    .expect("the door's plist");
+    assert!(
+        door.contains("/target/release/door-discord</string>"),
+        "{door}"
+    );
+    assert!(door.contains("<string>serve</string>"), "{door}");
+    let status = root.teamd(&["service", "status", "--json"]);
+    assert!(status.status.success(), "{status:?}");
+    let report: Value = serde_json::from_slice(&status.stdout).expect("a JSON report");
+    assert_eq!(
+        (
+            &report["installed"],
+            &report["active"],
+            &report["door_discord"]["installed"],
+            &report["door_discord"]["active"],
+            &report["door_discord"]["main_pid"]
+        ),
+        (
+            &Value::Bool(true),
+            &Value::Bool(true),
+            &Value::Bool(true),
+            &Value::Bool(true),
+            &Value::from(4242)
+        ),
+        "{report}"
     );
 }

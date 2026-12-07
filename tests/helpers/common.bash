@@ -1062,11 +1062,12 @@ if [[ ${2:-} == set-property && ${3:-} == --runtime ]]; then
   done
   exit 0
 fi
-# A started teamd unit has a main process that runs the unit's program, as systemd's MainPID says,
-# since teamd service ensure reads whether it runs the unit's binary by the identity of that file.
-# The process is the program's own serve on a home of its own under the fake's state (a program that
-# is no binary, a test's stub, leaves a main process that is gone), ending by itself after two
-# minutes without a request, so a test that never stops it leaves nothing behind.
+# A started teamd or door-discord unit has a main process that runs the unit's program, as
+# systemd's MainPID says, since teamd service ensure reads whether it runs the unit's binary by the
+# identity of that file. The process is the program's own serve on a home of its own under the
+# fake's state (a program that is no binary, a test's stub, leaves a main process that is gone),
+# ending by itself after two minutes without a request, so a test that never stops it leaves
+# nothing behind.
 main_stop() {
   local pid
   pid=$(cat "$state/$1.MainPID" 2>/dev/null) || return 0
@@ -1074,13 +1075,17 @@ main_stop() {
   if [[ $pid =~ ^[0-9]+$ ]]; then kill "$pid" 2>/dev/null || true; fi
 }
 main_start() {
-  local program pid
-  [[ $1 == agent-team-teamd.service ]] || return 0
+  local program pid serving=()
+  case $1 in
+    agent-team-teamd.service) serving=(--no-heartbeat --no-lease-watch) ;;
+    agent-team-door-discord.service) ;;
+    *) return 0 ;;
+  esac
   program=$(sed -n 's/^ExecStart=\([^ ]*\) serve$/\1/p' "$units/$1")
   [[ -n $program ]] || return 0
   mkdir -p "$state/teamd-home"
-  TEAM_HOME=$state/teamd-home setsid "$program" serve --idle-exit 120 --no-heartbeat --no-lease-watch \
-    </dev/null >"$state/teamd-main.log" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
+  TEAM_HOME=$state/teamd-home setsid "$program" serve --idle-exit 120 "${serving[@]}" \
+    </dev/null >"$state/${1%.service}-main.log" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
   pid=$!
   echo "$pid" >"$state/$1.MainPID"
 }

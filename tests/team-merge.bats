@@ -859,16 +859,20 @@ team-merge: teamd built at ${merge:0:7}"
 team-merge: cannot build teamd: error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error; the log: $code/target/teamd-build.log; run cargo build --release --locked --bin teamd in $code; the next append builds it"
 }
 
-@test "after teamd's build, teamd service ensure installs and starts teamd, saying its line, and with no old timer nothing moves" {
+@test "after teamd's build, teamd service ensure writes the door's token and installs and starts teamd and door-discord, saying both lines, and with no old timer nothing moves" {
   merging_the_code
   run_bin -0 --separate-stderr team-merge T14
   merge=$(jq -r .merge <<<"$output")
   assert_contains "$stderr" "team-merge: teamd built at ${merge:0:7}
-team-merge: teamd installed and started as agent-team-teamd"
+team-merge: teamd installed and started as agent-team-teamd
+team-merge: door-discord installed and started as agent-team-door-discord"
   [[ -f $HOME/.config/systemd/user/agent-team-teamd.service && -e $HOME/.fake-systemd/agent-team-teamd.service.active ]]
   # The unit runs this checkout's teamd, with the team home and the PATH of the merge's shell.
   grep -qx "ExecStart=$REPO_ROOT/target/release/teamd serve" "$HOME/.config/systemd/user/agent-team-teamd.service"
   grep -qx "Environment=\"TEAM_HOME=$TEAM_HOME\"" "$HOME/.config/systemd/user/agent-team-teamd.service"
+  # The door's unit runs this checkout's door-discord, with its token written first.
+  grep -qx "ExecStart=$REPO_ROOT/target/release/door-discord serve" "$HOME/.config/systemd/user/agent-team-door-discord.service"
+  [[ -e $HOME/.fake-systemd/agent-team-door-discord.service.active && -s $HOME/.local/state/agent-team/doors/discord.token ]]
   [[ $stderr != *heartbeat* && ! -e $HOME/.local/state/agent-team/heartbeat-enabled ]]
 }
 
@@ -883,6 +887,7 @@ team-merge: teamd installed and started as agent-team-teamd"
   merge=$(jq -r .merge <<<"$output")
   assert_contains "$stderr" "team-merge: teamd built at ${merge:0:7}
 team-merge: teamd installed and started as agent-team-teamd
+team-merge: door-discord installed and started as agent-team-door-discord
 team-merge: the heartbeat moved into teamd"
   [[ -e $HOME/.local/state/agent-team/heartbeat-enabled ]]
   [[ ! -e $units/agent-team-heartbeat.timer && ! -e $units/agent-team-heartbeat.service ]]
@@ -897,6 +902,7 @@ team-merge: the heartbeat moved into teamd"
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(merged_events | wc -l)" 1
   assert_contains "$stderr" "team-merge: teamd installed and started as agent-team-teamd
+team-merge: door-discord installed and started as agent-team-door-discord
 team-merge: the heartbeat did not move into teamd: "
   assert_contains "$stderr" "; run team-timers enable"
   [[ -e $units/agent-team-heartbeat.timer ]]
@@ -930,13 +936,14 @@ team-merge: teamd service ensure skipped: this machine is fenced since 2026-12-0
   [[ ! -e $units/agent-team-teamd.service && -e $units/agent-team-heartbeat.timer ]]
 }
 
-@test "on macOS, after teamd's build, teamd service ensure runs and is said as on Linux, and with no old job nothing moves" {
+@test "on macOS, after teamd's build, teamd service ensure runs and both its lines are said as on Linux, and with no old job nothing moves" {
   merging_the_code
   as_macos
   run_bin -0 --separate-stderr team-merge T14
   merge=$(jq -r .merge <<<"$output")
   assert_contains "$stderr" "team-merge: teamd built at ${merge:0:7}
-team-merge: teamd installed and started as agent-team-teamd"
+team-merge: teamd installed and started as agent-team-teamd
+team-merge: door-discord installed and started as agent-team-door-discord"
   [[ $stderr != *heartbeat* && ! -e $HOME/.local/state/agent-team/heartbeat-enabled ]]
   assert_equal "$(stub_calls launchctl)" ""
 }
@@ -953,6 +960,7 @@ team-merge: teamd installed and started as agent-team-teamd"
   merge=$(jq -r .merge <<<"$output")
   assert_contains "$stderr" "team-merge: teamd built at ${merge:0:7}
 team-merge: teamd installed and started as agent-team-teamd
+team-merge: door-discord installed and started as agent-team-door-discord
 team-merge: the heartbeat moved into teamd"
   [[ -e $HOME/.local/state/agent-team/heartbeat-enabled ]]
   [[ ! -e $agents/agent-team.heartbeat.plist && ! -e $HOME/.fake-launchd/agent-team.heartbeat ]]
@@ -960,7 +968,8 @@ team-merge: the heartbeat moved into teamd"
   # Once: the old job is gone, so the next merge's ensure moves nothing.
   merge_again
   run_bin -0 --separate-stderr team-merge T14
-  assert_contains "$stderr" "team-merge: teamd is running and current"
+  assert_contains "$stderr" "team-merge: teamd is running and current
+team-merge: door-discord is running and current"
   [[ $stderr != *heartbeat* ]]
   assert_equal "$(cut -d " " -f 1-3 "$HOME/.fake-launchd/heartbeat-calls")" "bootout lock held"
 }
@@ -1078,7 +1087,8 @@ team-merge: teamd service ensure skipped: this machine is fenced since 2026-12-0
   assert_equal "$stderr" "team-merge: unknown task T99: the ledger has no events for it
 team-merge: the code checkout $code: dev fast-forwarded to ${merge:0:7}
 team-merge: teamd built at ${merge:0:7}
-team-merge: teamd installed and started as agent-team-teamd"
+team-merge: teamd installed and started as agent-team-teamd
+team-merge: door-discord installed and started as agent-team-door-discord"
   run_bin -1 --separate-stderr team-merge T99
   assert_equal "$stderr" "team-merge: unknown task T99: the ledger has no events for it"
 }

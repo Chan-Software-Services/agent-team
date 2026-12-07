@@ -8,6 +8,31 @@ use team_platform::{FileIdentity, Platform, ServiceSpec, ServiceStatus};
 use crate::watchdog;
 
 pub const NAME: &str = "agent-team-teamd";
+pub const DOOR_NAME: &str = "agent-team-door-discord";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unit {
+    Teamd,
+    DoorDiscord,
+}
+
+impl Unit {
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Unit::Teamd => NAME,
+            Unit::DoorDiscord => DOOR_NAME,
+        }
+    }
+
+    #[must_use]
+    pub fn program(self) -> &'static str {
+        match self {
+            Unit::Teamd => "teamd",
+            Unit::DoorDiscord => "door-discord",
+        }
+    }
+}
 
 #[must_use]
 pub fn code_dir() -> PathBuf {
@@ -33,6 +58,18 @@ pub fn spec(team_home: &Path, code: &Path, path: &str) -> Result<ServiceSpec, Er
         ],
         working_directory: None,
         watchdog: Some(watchdog::LIMIT),
+    })
+}
+
+pub fn door_spec(team_home: &Path, code: &Path) -> Result<ServiceSpec, Error> {
+    Ok(ServiceSpec {
+        name: DOOR_NAME.to_owned(),
+        description: "The agent team's Discord door, which runs teamd's Discord jobs".to_owned(),
+        program: code.join("target/release/door-discord"),
+        args: vec!["serve".to_owned()],
+        environment: vec![("TEAM_HOME".to_owned(), text(team_home)?)],
+        working_directory: None,
+        watchdog: None,
     })
 }
 
@@ -88,20 +125,21 @@ pub enum Ensured {
 
 impl Ensured {
     #[must_use]
-    pub fn line(self) -> String {
+    pub fn line(self, unit: Unit) -> String {
+        let program = unit.program();
         match self {
-            Ensured::Installed => format!("teamd installed and started as {NAME}"),
+            Ensured::Installed => format!("{program} installed and started as {}", unit.name()),
             Ensured::Rewritten { restarted: true } => {
-                "teamd's unit rewritten and teamd restarted".to_owned()
+                format!("{program}'s unit rewritten and {program} restarted")
             }
             Ensured::Rewritten { restarted: false } => {
-                "teamd's unit rewritten and teamd started".to_owned()
+                format!("{program}'s unit rewritten and {program} started")
             }
-            Ensured::Started => "teamd started".to_owned(),
-            Ensured::Restarted => {
-                "teamd restarted: its process did not run the unit's binary as it is now".to_owned()
-            }
-            Ensured::Current => "teamd is running and current".to_owned(),
+            Ensured::Started => format!("{program} started"),
+            Ensured::Restarted => format!(
+                "{program} restarted: its process did not run the unit's binary as it is now"
+            ),
+            Ensured::Current => format!("{program} is running and current"),
         }
     }
 }
@@ -115,7 +153,9 @@ fn runs_installed(program: &Path, status: &ServiceStatus) -> Option<bool> {
 }
 
 fn with_installed_path(platform: &dyn Platform, spec: &ServiceSpec) -> Result<ServiceSpec, Error> {
-    let installed = platform.service_environment(NAME)?.unwrap_or_default();
+    let installed = platform
+        .service_environment(&spec.name)?
+        .unwrap_or_default();
     let Some((_, path)) = installed.iter().find(|(name, _)| name == "PATH") else {
         return Ok(spec.clone());
     };
@@ -139,10 +179,11 @@ pub fn ensure(
     spec: &ServiceSpec,
     path: UnitPath,
 ) -> Result<Ensured, Error> {
-    let status = platform.service_status(NAME)?;
+    let name = &spec.name;
+    let status = platform.service_status(name)?;
     if !status.installed {
         platform.service_install(spec)?;
-        platform.service_start(NAME)?;
+        platform.service_start(name)?;
         return Ok(Ensured::Installed);
     }
     let spec = &match path {
@@ -152,27 +193,27 @@ pub fn ensure(
     if !platform.service_matches(spec)? {
         platform.service_install(spec)?;
         if status.active {
-            platform.service_restart(NAME)?;
+            platform.service_restart(name)?;
         } else {
-            platform.service_start(NAME)?;
+            platform.service_start(name)?;
         }
         return Ok(Ensured::Rewritten {
             restarted: status.active,
         });
     }
     if !status.active {
-        platform.service_start(NAME)?;
+        platform.service_start(name)?;
         return Ok(Ensured::Started);
     }
     if runs_installed(&spec.program, &status) == Some(false) {
-        platform.service_restart(NAME)?;
+        platform.service_restart(name)?;
         return Ok(Ensured::Restarted);
     }
     Ok(Ensured::Current)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Report {
+pub struct UnitReport {
     pub installed: bool,
     pub active: bool,
     pub main_pid: Option<u32>,
@@ -180,17 +221,25 @@ pub struct Report {
     pub unit_current: bool,
     pub binary_current: Option<bool>,
     pub current: bool,
-    pub watchdog_seconds: Option<u64>,
 }
 
-pub fn status(platform: &dyn Platform, spec: &ServiceSpec) -> Result<Report, Error> {
-    let status = platform.service_status(NAME)?;
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Report {
+    #[serde(flatten)]
+    pub teamd: UnitReport,
+    pub watchdog_seconds: Option<u64>,
+    pub door_discord: UnitReport,
+}
+
+fn unit_status(
+    platform: &dyn Platform,
+    spec: &ServiceSpec,
+) -> Result<(UnitReport, ServiceStatus), Error> {
+    let status = platform.service_status(&spec.name)?;
     let unit_current =
         status.installed && platform.service_matches(&with_installed_path(platform, spec)?)?;
     let binary_current = runs_installed(&spec.program, &status);
-    let watchdog_seconds = (status.installed && platform.capabilities().service_watchdog)
-        .then(|| status.watchdog.map_or(0, |limit| limit.as_secs()));
-    Ok(Report {
+    let report = UnitReport {
         installed: status.installed,
         active: status.active,
         main_pid: status.main_pid,
@@ -201,13 +250,30 @@ pub fn status(platform: &dyn Platform, spec: &ServiceSpec) -> Result<Report, Err
         unit_current,
         binary_current,
         current: unit_current && binary_current != Some(false),
+    };
+    Ok((report, status))
+}
+
+pub fn status(
+    platform: &dyn Platform,
+    spec: &ServiceSpec,
+    door: &ServiceSpec,
+) -> Result<Report, Error> {
+    let (teamd, status) = unit_status(platform, spec)?;
+    let watchdog_seconds = (status.installed && platform.capabilities().service_watchdog)
+        .then(|| status.watchdog.map_or(0, |limit| limit.as_secs()));
+    let (door_discord, _) = unit_status(platform, door)?;
+    Ok(Report {
+        teamd,
         watchdog_seconds,
+        door_discord,
     })
 }
 
-impl Report {
+impl UnitReport {
     #[must_use]
-    pub fn lines(&self) -> Vec<String> {
+    pub fn lines(&self, unit: Unit) -> Vec<String> {
+        let program = unit.program();
         let installed = if self.installed {
             "installed: yes".to_owned()
         } else {
@@ -233,19 +299,32 @@ impl Report {
             "current: no, its process does not run the unit's binary as it is now (teamd service ensure restarts it)"
                 .to_owned()
         };
-        let mut lines = vec![installed, active, current];
-        if self.installed {
+        [installed, active, current]
+            .into_iter()
+            .map(|line| format!("{program} {line}"))
+            .collect()
+    }
+}
+
+impl Report {
+    #[must_use]
+    pub fn lines(&self) -> Vec<String> {
+        let mut lines = self.teamd.lines(Unit::Teamd);
+        if self.teamd.installed {
             lines.push(match self.watchdog_seconds {
-                Some(0) => "watchdog: none (teamd service ensure rewrites the unit)".to_owned(),
+                Some(0) => {
+                    "teamd watchdog: none (teamd service ensure rewrites the unit)".to_owned()
+                }
                 Some(seconds) => {
-                    format!("watchdog: {seconds} s, systemd restarts a teamd that misses it")
+                    format!("teamd watchdog: {seconds} s, systemd restarts a teamd that misses it")
                 }
                 None => format!(
-                    "watchdog: teamd's own stall guard, {} s (the service manager keeps none)",
+                    "teamd watchdog: teamd's own stall guard, {} s (the service manager keeps none)",
                     watchdog::LIMIT.as_secs()
                 ),
             });
         }
+        lines.extend(self.door_discord.lines(Unit::DoorDiscord));
         lines
     }
 }

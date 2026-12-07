@@ -162,7 +162,8 @@ laptop_state() {
   report=$(reported)
   assert_equal "$stderr" ""
   assert_equal "${lines[0]}" "teamd: teamd is running and current"
-  assert_equal "${lines[1]}" "github: origin answers; the lease is released by home-pc, epoch 1"
+  assert_equal "${lines[1]}" "teamd: door-discord is running and current"
+  assert_equal "${lines[2]}" "github: origin answers; the lease is released by home-pc, epoch 1"
   assert_contains "$output" "doctor: WARN lease: released, epoch 1"
   assert_contains "$output" "doctor: 1 passed, 1 warned"
   assert_contains "$output" "team home: dev fast-forwarded to $(git -C "${team_origin:?}" rev-parse --short=7 dev)"
