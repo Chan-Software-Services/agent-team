@@ -52,17 +52,21 @@ door_log() {
   [[ $(<"$BATS_TEST_TMPDIR/door-discord.out") != *"$FAKE_DISCORD_TOKEN"* ]]
 }
 
-@test "the door exits once no job came for its idle time" {
+@test "the door exits once no job came for its idle time, which files_state and home_files leave out" {
   DOOR_TEST_IDLE_EXIT=1 run --separate-stderr "$REPO_ROOT/tests/helpers/door-for-tests"
   assert_equal "$status" 0
-  local pid tick
+  local pid tick before home
   pid=$(<"$BATS_TEST_TMPDIR/door-discord.pid")
+  before=$(files_state) home=$(home_files)
   for ((tick = 0; tick < 100; tick++)); do
     kill -0 "$pid" 2>/dev/null || break
     sleep 0.05
   done
   run ! kill -0 "$pid"
   [[ $(door_log) == *"no job came for the idle time, so door-discord exits"* ]]
+  # The door logged its exit, as a test's door may under any run a test holds to changing nothing.
+  assert_equal "$(files_state)" "$before"
+  assert_equal "$(home_files)" "$home"
 }
 
 @test "the door refuses to start without its token, saying how to make one" {

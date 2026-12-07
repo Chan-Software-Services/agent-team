@@ -939,12 +939,14 @@ EOF
 # them changed a file, but those that change whatever it does: what teamd writes for itself, its
 # daily logs under HOME and TEAM_HOME's instance lock (teamd_test_instance), since a test's service
 # logs and stops when it has been idle, however long the run takes, and the next one takes the lock
-# afresh; and the log of a uname stub, which the library calls as it is sourced
-# (bin/lib/platform.sh): files_under <dir>...
+# afresh; the test door's daily logs (tests/helpers/door-for-tests), which logs and exits when idle
+# too; and the log of a uname stub, which the library calls as it is sourced (bin/lib/platform.sh):
+# files_under <dir>...
 files_under() {
-  local instance
+  local instance state=$HOME/.local/state/agent-team
   instance=$(teamd_test_instance) || instance=''
-  find "$@" -type f ! -path "$HOME/.local/state/agent-team/teamd/teamd.log.*" ! -path "$instance" \
+  find "$@" -type f ! -path "$state/teamd/teamd.log.*" \
+    ! -path "$state/door-discord/door-discord.log.*" ! -path "$instance" \
     ! -path "$STUB_CALLS/uname.log" -print0 | sort -z | xargs -0r sha256sum
 }
 
